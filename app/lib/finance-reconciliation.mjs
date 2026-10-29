@@ -10,7 +10,7 @@ export function reconcileFinanceRows(bankRows, transactions) {
   const bank = bankRows.map(row => ({...row,date:normalizeFinanceDate(row.date)}));
   const dates = bank.map(row=>row.date).sort();
   const from=dates[0], to=dates.at(-1);
-  const systemRows=transactions.filter(row=>{const date=normalizeFinanceDate(row.transactionDate);return date>=from && date<=to;});
+  const systemRows=transactions.filter(row=>row.status!=='cancelled'&&!row.cancelledAt).filter(row=>{const date=normalizeFinanceDate(row.transactionDate);return date>=from && date<=to;});
   const used = new Set();
   const unmatchedBank=bank.filter(row=>{
     const index=systemRows.findIndex((item,i)=>!used.has(i) && normalizeFinanceDate(item.transactionDate)===row.date && Number(item.debit)-Number(item.credit)===row.amount);

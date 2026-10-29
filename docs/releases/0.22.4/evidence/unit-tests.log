@@ -1,0 +1,17 @@
+✔ advance search normalizes Persian names, whitespace, word order and current or recorded identity (12.5045ms)
+✔ advance search handles numeric/date formats and matches every requested term within the same row (1.907ms)
+✔ personnel report clips multi-month leave and only annual leave consumes the baseline (11.3475ms)
+✔ baseline boundary is inclusive and advances use the requested dates and status (0.9239ms)
+✔ Jalali report dates reject impossible days and support leap years (30.0069ms)
+✔ money grouping permits continued typing, deletion, Persian digits and caret edits without turning decimals into integers (1.9877ms)
+✔ personnel numbers use natural numeric order across Persian digits, inactive rows and coded identities (1.3594ms)
+✔ baseline hourly entry accepts hours and hour-minute notation without changing existing stored minutes (13.65ms)
+✔ annual baseline contributes to the report and nine hourly hours carry to a day exactly once (1.2874ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 438.5836

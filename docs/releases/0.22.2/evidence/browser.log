@@ -1,0 +1,11 @@
+✔ advance amount grouping, row editing and ledger search work on desktop and mobile (3372.8615ms)
+✔ leave-only screen displays another recorder and excludes payroll sections in both widths (2242.49ms)
+✔ leave-only accounts can edit, cancel and record absence on desktop and mobile (4938.2939ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6018.4751

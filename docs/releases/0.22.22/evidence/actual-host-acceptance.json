@@ -1,0 +1,53 @@
+{
+  "version": "0.22.22",
+  "environment": "isolated-local-real-data-copy",
+  "sourceSnapshot": "migration-copy-2026-10-15",
+  "productionMutated": false,
+  "roles": [
+    {
+      "who": "azizi",
+      "editGranted": true,
+      "workGranted": true,
+      "noPayrollDisclosure": true
+    },
+    {
+      "who": "yazdan",
+      "editGranted": true,
+      "workGranted": true,
+      "noPayrollDisclosure": true
+    }
+  ],
+  "pages": [
+    {
+      "who": "azizi",
+      "width": 1440,
+      "moduleEdit": true,
+      "removedOutputFields": true,
+      "workRecords": true
+    },
+    {
+      "who": "azizi",
+      "width": 390,
+      "moduleEdit": true,
+      "removedOutputFields": true,
+      "workRecords": true
+    },
+    {
+      "who": "yazdan",
+      "width": 1440,
+      "moduleEdit": true,
+      "removedOutputFields": true,
+      "workRecords": true
+    },
+    {
+      "who": "yazdan",
+      "width": 390,
+      "moduleEdit": true,
+      "removedOutputFields": true,
+      "workRecords": true
+    }
+  ],
+  "browserWorkSubmit": true,
+  "originalInventoryUnchanged": true,
+  "pendingOutputEdit": true
+}

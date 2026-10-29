@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="fa" dir="rtl"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>آزمون فهرست کامل کلین‌روم</title></head><body><div id="root"></div><script type="module">
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import {CleanroomRequestsView} from '../../app/page.tsx';
+import '../../app/globals.css';
+const requests=Array.from({length:251},(_,i)=>({id:'REQ-'+String(i).padStart(3,'0'),requestNo:'CR-'+i,productionOrderId:'',orderCode:i===0?'PO-123':'',productName:'درخواست قطعه',bomRevisionId:'',bomRevisionNo:0,cleanroomWarehouseId:'clean',status:['requested','partially_delivered','delivered','cancelled'][i%4],neededDate:i===0?'۱۴۰۵/۷/۲':'1405/07/12',notes:'',requestedByUserId:'supervisor',requestedByName:'سرپرست',completedByName:'',completedAt:'',createdAt:i===0?'2026-09-23 01:00:00':'2026-10-03 01:00:00',lines:[{id:'LINE-'+i,requestId:'REQ-'+String(i).padStart(3,'0'),bomLineId:'',section:'',itemName:'قطعه',itemCode:i===0?'PART-42':'',unit:'عدد',perProductQty:0,requestedQty:0,deliveredQty:i%4===2?7:0,consumedQty:0,inventoryItemId:'stock',lotNumber:'',updatedAt:''}]}));
+const user={id:'usr-vahedi',displayName:'واحدی',roleTitle:'مسئول انبار کلین‌روم',permissions:[{viewId:'cleanroom-requests',canView:1,canRecord:1,canEdit:1,canApprove:1}]};
+createRoot(document.getElementById('root')).render(React.createElement(CleanroomRequestsView,{currentUser:user,products:[],revisions:[],bomLines:[],orders:[],requests,history:[],cleanroomStock:[{id:'stock',itemName:'قطعه',unit:'عدد',currentQty:100,lotNumber:''}],canDeliver:true,onChanged:async()=>{}}));
+</script></body></html>

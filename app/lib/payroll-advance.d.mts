@@ -1,0 +1,3 @@
+export function advanceRevision(row: Record<string, unknown>): string;
+export function summarizePayrollAdvances(advances: ReadonlyArray<{id: string; personnelId: string; status: string; firstDeductionPeriod: string; amount: number}>, entries: ReadonlyArray<{personnelId: string; periodLabel: string}>, periodLabel: string): {periodLabel: string; isValidPeriod: boolean; activeIds: string[]; activeCount: number; originalAmountAllTime: number; missingPayrollIds: string[]; missingPayrollCount: number; missingPayrollPersonnelCount: number};
+export function advanceMatchesSearch(advance: Record<string, unknown>, person: {fullName?: string; personnelNo?: string} | undefined, query: string, scope?: 'record' | 'personnel' | 'recorder'): boolean;

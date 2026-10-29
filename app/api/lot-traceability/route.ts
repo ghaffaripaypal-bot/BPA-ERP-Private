@@ -1,6 +1,8 @@
+import {canReadMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
 import { getD1 } from "../../../db";
 import { requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { traceEvidenceGaps } from "../../lib/definition-readiness.mjs";
+import {readCatalogIdentities,resolveTraceIdentity} from '../../lib/catalog-identity.mjs';
 
 type TraceEvent = { id: string; stage: string; title: string; date: string; detail: string; user: string; quantity: number; unit: string; lot: string; rank: number };
 
@@ -19,7 +21,7 @@ export async function GET(request: Request) {
       ["quality_releases", "lot_number", "created_at"],
       ["packaging_batches", "final_lot", "created_at"],
       ["sterile_dispatches", "lot_number", "created_at"],
-      ["production_plans", "lot_number", "created_at"],
+      ...(canReadMonthlyPlan(user) ? [["production_plans", "lot_number", "created_at"]] : []),
       ["production_orders", "lot_number", "created_at"],
       ["inventory_movements", "lot_number", "created_at"],
       ["qc_inspections", "lot_number", "inspected_at"],
@@ -51,11 +53,11 @@ export async function GET(request: Request) {
       target_count as targetCount, status, created_by_name as createdByName FROM production_orders
       WHERE lot_number IN (${marks}) ORDER BY work_date`).bind(JSON.stringify(lots)).all<Record<string, unknown>>();
     const [plans, releases, movements, dispatches, finishedItems, qcInspections] = await Promise.all([
-      d1.prepare(`SELECT id, plan_code as planCode, product_name as productName, bom_revision_no as bomRevisionNo,
+      canReadMonthlyPlan(user) ? d1.prepare(`SELECT id, plan_code as planCode, product_name as productName, bom_revision_no as bomRevisionNo,
         target_count as targetCount, start_date as startDate, due_date as dueDate, lot_number as lotNumber,
         status, created_by_name as createdByName, created_at as createdAt FROM production_plans
         WHERE lot_number IN (${marks}) OR id IN (SELECT plan_id FROM production_orders WHERE lot_number IN (${marks}))
-        ORDER BY created_at`).bind(JSON.stringify(lots), JSON.stringify(lots)).all<Record<string, unknown>>(),
+        ORDER BY created_at`).bind(JSON.stringify(lots), JSON.stringify(lots)).all<Record<string, unknown>>() : Promise.resolve({results:[] as Record<string,unknown>[]}),
       d1.prepare(`SELECT id, release_no as releaseNo, source_type as sourceType, source_record_id as sourceRecordId,
         item_name as itemName, unit, quantity, lot_number as lotNumber, status, qc_by_name as qcByName,
         qc_comment as qcComment, qc_at as qcAt, received_by_name as receivedByName, received_at as receivedAt,
@@ -71,8 +73,8 @@ export async function GET(request: Request) {
         driver_name as driverName, vehicle_plate as vehiclePlate, created_by_name as createdByName,
         created_at as createdAt FROM sterile_dispatches WHERE lot_number IN (${marks}) ORDER BY created_at`)
         .bind(JSON.stringify(lots)).all<Record<string, unknown>>(),
-      d1.prepare(`SELECT i.current_qty as currentQty FROM inventory_items i JOIN warehouses w ON w.id = i.warehouse_id
-        WHERE w.code IN ('WH-FIN', 'WH-FP') AND i.lot_number IN (${marks})`).bind(JSON.stringify(lots)).all<{ currentQty: number }>(),
+      d1.prepare(`SELECT i.current_qty as currentQty,i.catalog_item_id as catalogItemId FROM inventory_items i JOIN warehouses w ON w.id = i.warehouse_id
+        WHERE w.code IN ('WH-FIN', 'WH-FP') AND i.lot_number IN (${marks})`).bind(JSON.stringify(lots)).all<{ currentQty: number;catalogItemId:string }>(),
       d1.prepare(`SELECT id, inspection_no as inspectionNo, template_name as templateName, stage, product_name as productName,
         lot_number as lotNumber, received_qty as receivedQty, sample_size as sampleSize, accepted_qty as acceptedQty,
         rejected_qty as rejectedQty, result, inspected_by_name as inspectedByName, inspected_at as inspectedAt
@@ -92,9 +94,9 @@ export async function GET(request: Request) {
       .bind(JSON.stringify(moduleRefs)).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };
     const moduleIds = modules.results.map(row => String(row.id));
     const moduleConsumptions = moduleIds.length ? await d1.prepare(`SELECT reference_no as moduleRecordId,
-      item_name as itemName, lot_number as lotNumber, unit, -quantity as quantity
+      item_name as itemName, lot_number as lotNumber, unit, -SUM(quantity) as quantity
       FROM inventory_movements WHERE reference_no IN (${idList})
-      AND movement_type = 'production_consume' AND quantity < 0 ORDER BY created_at, id`)
+      AND movement_type = 'production_consume' GROUP BY reference_no,item_id,item_name,lot_number,unit HAVING SUM(quantity)<0 ORDER BY MIN(created_at),MIN(id)`)
       .bind(JSON.stringify(moduleIds)).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };
 
     // Follow persisted WIP debits back to their producing module. Never infer a
@@ -109,13 +111,13 @@ export async function GET(request: Request) {
         m.healthy_count as healthyCount,m.repair_pending_count as repairPendingCount
         FROM module_records m WHERE m.id IN (
           SELECT q.source_record_id FROM quality_releases q WHERE EXISTS(SELECT 1 FROM json_each(?) f WHERE q.lot_number=json_extract(f.value,'$.lotNumber') AND q.item_name=json_extract(f.value,'$.itemName'))
-          UNION SELECT v.reference_no FROM inventory_movements v WHERE v.quantity>0 AND EXISTS(SELECT 1 FROM json_each(?) f WHERE v.lot_number=json_extract(f.value,'$.lotNumber') AND v.item_name=json_extract(f.value,'$.itemName'))
+          UNION SELECT v.reference_no FROM inventory_movements v WHERE v.quantity>0 AND v.movement_type='production_output' AND EXISTS(SELECT 1 FROM json_each(?) f WHERE v.lot_number=json_extract(f.value,'$.lotNumber') AND v.item_name=json_extract(f.value,'$.itemName'))
         ) ORDER BY m.created_at,m.id`).bind(JSON.stringify(frontier),JSON.stringify(frontier)).all<Record<string,unknown>>();
       const fresh=parents.results.filter(row=>!visitedModules.has(String(row.id)));
       if(!fresh.length)break;
       const ids=fresh.map(row=>String(row.id));ids.forEach(id=>visitedModules.add(id));moduleIds.push(...ids);modules.results.push(...fresh);
-      const inputs=await d1.prepare(`SELECT reference_no as moduleRecordId,item_name as itemName,lot_number as lotNumber,unit,-quantity as quantity
-        FROM inventory_movements WHERE reference_no IN (${idList}) AND movement_type='production_consume' AND quantity<0 ORDER BY created_at,id`)
+      const inputs=await d1.prepare(`SELECT reference_no as moduleRecordId,item_name as itemName,lot_number as lotNumber,unit,-SUM(quantity) as quantity
+        FROM inventory_movements WHERE reference_no IN (${idList}) AND movement_type='production_consume' GROUP BY reference_no,item_id,item_name,lot_number,unit HAVING SUM(quantity)<0 ORDER BY MIN(created_at),MIN(id)`)
         .bind(JSON.stringify(ids)).all<Record<string,unknown>>();
       moduleConsumptions.results.push(...inputs.results);frontier=inputs.results;
       if(depth===99 && frontier.length)throw new Error('TRACE_DEPTH_LIMIT: زنجیره بیش از حد طولانی است؛ گزارش ناقص نمایش داده نشد.');
@@ -124,7 +126,7 @@ export async function GET(request: Request) {
     // An upstream module owns its output Lot, not the Lot being searched.
     // Keep ambiguous/missing output identity blank rather than inventing a link.
     const moduleOutputs = moduleIds.length ? await d1.prepare(`SELECT reference_no as moduleId,lot_number as lot
-      FROM inventory_movements WHERE reference_no IN (${idList}) AND quantity>0 AND lot_number<>''
+      FROM inventory_movements WHERE reference_no IN (${idList}) AND quantity>0 AND movement_type='production_output' AND lot_number<>''
       UNION SELECT source_record_id as moduleId,lot_number as lot FROM quality_releases
       WHERE source_record_id IN (${idList}) AND lot_number<>''`)
       .bind(JSON.stringify(moduleIds),JSON.stringify(moduleIds)).all<{moduleId:string;lot:string}>() : {results:[]};
@@ -151,9 +153,9 @@ export async function GET(request: Request) {
       item_name as itemName, lot_number as lotNumber, unit, quantity FROM packaging_consumptions
       WHERE packaging_batch_id IN (${idList}) ORDER BY created_at`).bind(JSON.stringify(batchIds)).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };
     const assemblyConsumptions = workflowIds.length ? await d1.prepare(`SELECT a.workflow_record_id as workflowRecordId,
-      a.item_name as itemName, a.unit, a.quantity, l.lot_number as lotNumber
+      a.item_name as itemName, a.unit, SUM(a.quantity) as quantity, l.lot_number as lotNumber
       FROM assembly_consumptions a LEFT JOIN cleanroom_material_request_lines l ON l.id = a.request_line_id
-      WHERE a.workflow_record_id IN (${idList}) ORDER BY a.created_at`).bind(JSON.stringify(workflowIds)).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };
+      WHERE a.workflow_record_id IN (${idList}) GROUP BY a.workflow_record_id,a.request_line_id,a.item_name,a.unit,l.lot_number HAVING SUM(a.quantity)>0 ORDER BY MIN(a.created_at)`).bind(JSON.stringify(workflowIds)).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };
     const componentLots = [...new Set([...assemblyConsumptions.results, ...moduleConsumptions.results].map((row) => String(row.lotNumber || "")).filter(Boolean))];
     const linkedInspections=await d1.prepare(`SELECT id,inspection_no as inspectionNo,template_name as templateName,stage,product_name as productName,
       lot_number as lotNumber,received_qty as receivedQty,sample_size as sampleSize,accepted_qty as acceptedQty,rejected_qty as rejectedQty,
@@ -192,12 +194,13 @@ export async function GET(request: Request) {
     for (const row of directlyRelated.results) events.push({ id: `pack-${row.id}`, stage: "بسته‌بندی", title: `${row.batchNo} · ${row.productName}`, date: String(row.packagingDate), detail: `BOM ${row.bomRevisionNo} · Lot ${row.sourceLot} ← ورودی | خروجی → ${row.finalLot} · ضایعات ${row.scrapQty}`, user: String(row.createdByName), quantity: Number(row.packedQty), unit: "عدد", lot: String(row.finalLot), rank: 60 });
     for (const row of dispatches.results) events.push({ id: `dispatch-${row.id}`, stage: "خروج از کارخانه", title: `${row.dispatchNo} · ${row.itemName}`, date: `${row.dispatchDate}${row.dispatchTime ? ` ${row.dispatchTime}` : ""}`, detail: `${row.destinationName} · تحویل ${row.recipientName}${row.waybillNo ? ` · بارنامه ${row.waybillNo}` : ""}${row.driverName ? ` · راننده ${row.driverName}` : ""}${row.vehiclePlate ? ` · پلاک ${row.vehiclePlate}` : ""}`, user: String(row.createdByName), quantity: Number(row.quantity), unit: String(row.unit), lot: String(row.lotNumber), rank: 90 });
     events.sort((a, b) => a.rank - b.rank || a.date.localeCompare(b.date));
-    const productName = String(directlyRelated.results[0]?.productName || modules.results[0]?.productName || releases.results.find((row) => !String(row.itemName).includes("ضایعات"))?.itemName || orders.results[0]?.productName || plans.results[0]?.productName || "نامشخص");
+    const identity=resolveTraceIdentity([...directlyRelated.results,...modules.results,...orders.results,...plans.results,...allWorkflows.filter(row=>row.formType==='production')].map(row=>row.productName),finishedItems.results.map(row=>row.catalogItemId),await readCatalogIdentities(d1));
+    const productName=identity.productName;
     return Response.json({ recentLots: recent.results, trace: {
-      requestedLot, relatedLots: lots, productName, events,
-      evidenceGaps: traceEvidenceGaps({ productName, hasProduction: modules.results.length + allWorkflows.length > 0,
+      requestedLot, relatedLots: lots, productName, events,identitySource:identity.source,
+      evidenceGaps: [...identity.issues,...traceEvidenceGaps({ productName, hasProduction: modules.results.length + allWorkflows.length > 0,
         hasMovements: movements.results.length > 0,
-        hasConsumption: assemblyConsumptions.results.length + moduleConsumptions.results.length + packagingConsumptions.results.length > 0 }),
+        hasConsumption: assemblyConsumptions.results.length + moduleConsumptions.results.length + packagingConsumptions.results.length > 0 })],
       inputs: {
         injectionMaterials: allWorkflows.filter((row) => row.materialLot).map((row) => ({ itemName: row.materialName, lotNumber: row.materialLot })),
         assemblyParts: [...assemblyConsumptions.results, ...moduleConsumptions.results],

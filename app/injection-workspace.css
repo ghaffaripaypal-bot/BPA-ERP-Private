@@ -1,0 +1,14 @@
+.injection-plan-cards{display:none}
+.injection-plan-page .injection-status-actions{display:flex;flex-wrap:wrap;gap:8px;margin-block:8px}
+.injection-plan-page .injection-status-actions button,.injection-plan-page .approval-queue-card button{min-height:44px;min-width:44px}
+.injection-plan-page .injection-list-table button{min-height:44px;min-width:44px}
+.injection-plan-page .injection-list-table .table-subline{white-space:normal}
+@media(max-width:760px){
+ .injection-plan-cards{display:block}.injection-plan-page .injection-list-table{display:none}
+ .injection-device{margin-block:16px}.injection-device h4{font-size:16px;margin:12px 0;color:var(--ink)}
+ .injection-program{border:1px solid var(--line);border-radius:12px;background:var(--paper);margin-block:10px;padding:12px;overflow-wrap:anywhere}
+ .injection-program summary{display:list-item;min-height:44px;cursor:pointer;color:var(--ink)}.injection-program summary>*{display:block;margin-block:4px}.injection-program summary small{font-size:12px;color:var(--muted)}
+ .injection-program ul{list-style:none;padding:0;margin:12px 0}.injection-program li{padding-block:12px;border-top:1px solid var(--line)}.injection-program h5{font-size:14px;margin:0 0 8px}.injection-program p{font-size:13px;margin-block:8px}
+ .injection-program dl{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-block:12px}.injection-program dt{color:var(--muted);font-size:12px}.injection-program dd{margin:4px 0;font-size:14px}
+ .injection-program-actions .bpa-button{width:100%;margin-top:8px}
+}

@@ -1,0 +1,10 @@
+import {createRoot} from 'react-dom/client';
+import {FinanceCounterpartyPicker,FinanceCounterpartiesPanel} from '../../app/components/FinanceCounterparties';
+import '../../app/globals.css';
+import '../../app/design-system.css';
+if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');
+const parties=[{id:'P',canonicalId:'P',name:'علی تأمین',kind:'supplier',code:'SUP-REAL',isActive:true,revision:1},{id:'Q',canonicalId:'Q',name:'حسن قدیم',kind:'personnel',code:'EMP-REAL',isActive:false,revision:1}];
+const readonly=new URL(location.href).searchParams.has('readonly');
+const rows=Array.from({length:125},(_,i)=>({id:'T'+i,transactionDate:'1405/08/01',accountId:'A',description:'سند آزمایشی '+i,originalText:'املای اولیه '+i,counterpartyId:'P',referenceName:'علی تأمین',referenceKind:'supplier',referenceCode:'SUP-REAL',debit:0,credit:i+1,status:i===124?'cancelled':'active',canLink:i!==124,revision:'r'+i}));
+window.fetch=async(input,init)=>{if(init?.method==='POST')throw Error('No fixture business writes expected');const q=new URL(String(input),location.origin).searchParams,permissions={canRecord:!readonly,canManage:!readonly,canMerge:!readonly};if(q.get('mode'))return Response.json({rows:rows.slice(q.get('cursor')?100:0,q.get('cursor')?125:100),nextCursor:q.get('cursor')?null:'100',permissions});return Response.json({counterparties:parties,permissions});};
+createRoot(document.getElementById('root')!).render(<main dir="rtl"><form id="picker"><FinanceCounterpartyPicker required/><button>ثبت آزمایشی غیرفعال</button></form><FinanceCounterpartiesPanel/></main>);

@@ -1,7 +1,11 @@
 import { env } from "cloudflare:workers";
-import { canCreatePurchaseRequest, hasRolePermission, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { canCreatePurchaseRequest, hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { purchaseReadScope } from "../../../db/purchase-access";
 import { getD1 } from "../../../db";
+import {ownsBackground} from "../../lib/appearance.mjs";
+import {DAILY_REPORT_RECIPIENT} from '../../lib/daily-work-report.mjs';
+import {ensureDailyReportSchema} from '../../../db/daily-work-reports';
+import {resolveSterileWarehouseAccess} from '../../lib/sterile-case.mjs';
 
 const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
 
@@ -15,7 +19,8 @@ export async function POST(request: Request) {
     const url = new URL(request.url);
     const kind = url.searchParams.get("kind");
     const conversationId = url.searchParams.get("conversationId") || "";
-    if (kind !== "chat" && kind !== "purchase") return Response.json({ error: "نوع پیوست معتبر نیست." }, { status: 400 });
+    const dispatchId=url.searchParams.get('dispatchId')||'';
+    if (kind !== "chat" && kind !== "purchase" && kind !== "daily-report" && kind !== 'sterile') return Response.json({ error: "نوع پیوست معتبر نیست." }, { status: 400 });
     const size = Number(request.headers.get("content-length") || 0);
     if (!Number.isFinite(size) || size <= 0 || size > MAX_ATTACHMENT_BYTES) {
       return Response.json({ error: "حجم پیوست باید حداکثر ۵۰ مگابایت باشد." }, { status: 413 });
@@ -27,9 +32,18 @@ export async function POST(request: Request) {
       await requireRolePermission(user, "chat", "record");
       const member = conversationId ? await getD1().prepare("SELECT id FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1").bind(conversationId, user.id).first() : null;
       if (!member) return Response.json({ error: "به این گفت‌وگو دسترسی ندارید." }, { status: 403 });
+    } else if(kind==='sterile') {
+      await requireRolePermission(user,'sterile-dispatch','record');
+      const d1=getD1(),access=await resolveSterileWarehouseAccess(d1,user,{canView:await hasRolePermission(user,'sterile-dispatch','view'),canRecord:true,isManager:isProductionManager(user)||user.roleTitle.includes('سرپرست انبارها')});
+      if(!access.canCreate||!access.warehouse)return Response.json({error:'اجازهٔ بارگذاری مدرک این انبار را ندارید.'},{status:403});
+      const item=await d1.prepare('SELECT status FROM sterile_dispatches WHERE id=? AND warehouse_id=?').bind(dispatchId,access.warehouse.id).first<{status:string}>();
+      if(!item)return Response.json({error:'پرونده پیدا نشد.'},{status:404});
+      if(item.status!=='dispatched_open')return Response.json({error:'پرونده بسته شده و مدارک آن قابل تغییر نیست.'},{status:409});
+    } else if(kind==='daily-report') {
+      await requireRolePermission(user,'daily-reports','record');
     } else {
       await requireRolePermission(user, "purchase", "record");
-      if (!canCreatePurchaseRequest(user)) return Response.json({ error: "ثبت پیوست خرید فقط برای سرپرست انبارها فعال است." }, { status: 403 });
+      if (!canCreatePurchaseRequest(user)) return Response.json({ error: "ثبت پیوست خرید برای این حساب مجاز نیست." }, { status: 403 });
     }
     const files = (env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES;
     if (!files) return Response.json({ error: "فضای فایل هنوز فعال نیست." }, { status: 503 });
@@ -38,7 +52,7 @@ export async function POST(request: Request) {
     // The Worker and DOM declarations describe the same native stream differently.
     await files.put(key, request.body as Parameters<R2Bucket["put"]>[1], {
       httpMetadata: { contentType, contentDisposition: `attachment; filename="${safeName(originalName)}"` },
-      customMetadata: { kind, ownerUserId: user.id, conversationId, requestId: "", originalName, size: String(size) },
+      customMetadata: { kind, ownerUserId: user.id, conversationId, requestId: "", dispatchId, originalName, size: String(size) },
     });
     return Response.json({ attachment: { name: originalName, type: contentType, data: `r2:${key}`, size } }, { status: 201 });
   } catch (error) {
@@ -52,17 +66,37 @@ export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     const key = new URL(request.url).searchParams.get("key") || "";
-    if (!key.startsWith("attachments/") && !key.startsWith("profiles/")) return Response.json({ error: "فایل معتبر نیست." }, { status: 400 });
+    if (!key.startsWith("attachments/") && !key.startsWith("profiles/") && !key.startsWith('backgrounds/')) return Response.json({ error: "فایل معتبر نیست." }, { status: 400 });
     const files = (env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES;
     if (!files) return Response.json({ error: "فضای فایل هنوز فعال نیست." }, { status: 503 });
     const object = await files.get(key);
     if (!object) return Response.json({ error: "فایل پیدا نشد." }, { status: 404 });
     const metadata = object.customMetadata || {};
-    if (key.startsWith("profiles/")) {
+    if(key.startsWith('backgrounds/')) {
+      const current=await getD1().prepare('SELECT background_key as backgroundKey FROM user_appearance_preferences WHERE user_id=?').bind(user.id).first<{backgroundKey:string}>();
+      if(!ownsBackground(key,user.id,metadata)||current?.backgroundKey!==key)return Response.json({error:'به این پس‌زمینه دسترسی ندارید.'},{status:403});
+    } else if (key.startsWith("profiles/")) {
       // Profile photos are visible only to signed-in factory users.
     } else if (metadata.kind === "chat") {
       const member = await getD1().prepare("SELECT id FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1").bind(metadata.conversationId || "", user.id).first();
       if (!member) return Response.json({ error: "به این فایل دسترسی ندارید." }, { status: 403 });
+    } else if(metadata.kind==='sterile'&&key.startsWith('attachments/sterile/')) {
+      await requireRolePermission(user,'sterile-dispatch','view');
+      const d1=getD1(),access=await resolveSterileWarehouseAccess(d1,user,{canView:true,canRecord:await hasRolePermission(user,'sterile-dispatch','record'),isManager:isProductionManager(user)||user.roleTitle.includes('سرپرست انبارها')});
+      if(!access.canView||!access.warehouse)return Response.json({error:'به مدارک این انبار دسترسی ندارید.'},{status:403});
+      const item=await d1.prepare('SELECT status FROM sterile_dispatches WHERE id=? AND warehouse_id=?').bind(metadata.dispatchId||'',access.warehouse.id).first<{status:string}>();
+      const linked=item?await d1.prepare('SELECT id FROM sterile_dispatch_documents WHERE dispatch_id=? AND file_key=?').bind(metadata.dispatchId||'',key).first():null;
+      const ownDraft=item?.status==='dispatched_open'&&metadata.ownerUserId===user.id&&access.canCreate;
+      if(!linked&&!ownDraft)return Response.json({error:'به این مدرک دسترسی ندارید.'},{status:403});
+    } else if(metadata.kind==='daily-report'&&key.startsWith('attachments/daily-report/')) {
+      await requireRolePermission(user,'daily-reports','view');
+      if(metadata.ownerUserId!==user.id){
+        if(user.id!==DAILY_REPORT_RECIPIENT)return Response.json({error:'به این گزارش دسترسی ندارید.'},{status:403});
+        const db=getD1();await ensureDailyReportSchema(db);
+        const linked=await db.prepare(`SELECT r.id FROM daily_work_reports r WHERE r.recipient_user_id=? AND r.status='submitted'
+          AND EXISTS(SELECT 1 FROM json_each(r.attachments) f WHERE json_extract(f.value,'$.data')=?) LIMIT 1`).bind(user.id,`r2:${key}`).first();
+        if(!linked)return Response.json({error:'این پیوست هنوز در گزارش ارسالی قرار ندارد.'},{status:403});
+      }
     } else if (metadata.kind === "purchase" && key.startsWith('attachments/purchase/')) {
       await requireRolePermission(user,'purchase','view');
       const scope=await purchaseReadScope(user,'p');
@@ -79,7 +113,7 @@ export async function GET(request: Request) {
     object.writeHttpMetadata(headers as unknown as Parameters<typeof object.writeHttpMetadata>[0]);
     headers.set("Cache-Control", "private, no-store");
     headers.set("X-Content-Type-Options", "nosniff");
-    if (key.startsWith("profiles/")) {
+    if (key.startsWith("profiles/") || key.startsWith('backgrounds/')) {
       headers.set("Content-Disposition", "inline");
     } else {
       const name=(metadata.originalName || 'attachment').replace(/[\\"\r\n]/g,'-');

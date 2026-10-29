@@ -4,7 +4,7 @@ import { hasRolePermission, requireSessionUser } from "../../../db/auth";
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    if (!await hasRolePermission(user, "admin", "view")) return Response.json({ error: "دسترسی مشاهده کاربران برای نقش شما فعال نیست." }, { status: 403 });
+    if (!await hasRolePermission(user, "admin:users", "view")) return Response.json({ error: "دسترسی مشاهده کاربران برای نقش شما فعال نیست." }, { status: 403 });
     return Response.json({ users: await listUsers() });
   } catch (error) {
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;

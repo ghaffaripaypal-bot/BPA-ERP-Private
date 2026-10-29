@@ -1,32 +1,145 @@
 "use client";
+import LeaveEntitlement from './components/LeaveEntitlement';
+import ManualAttendance from './components/ManualAttendance';
+import type {EntitlementBalance} from './lib/leave-entitlement.mjs';
+import {createPayrollResponseGate,payrollFormSnapshot} from "./lib/payroll-response-state.mjs";
+import {BankReconciliationPanel} from './components/BankReconciliation';
+import {FinanceCounterpartyPicker,FinanceCounterpartiesPanel} from "./components/FinanceCounterparties";
+import {PhysicalPackagingPanel} from './components/PhysicalPackagingPanel';
+import {isDaneshDeferredLine} from './lib/assembly-label-handoff.mjs';
+import {PHYSICAL_PACKAGING_VERSION,splitPhysicalPackaging} from './lib/physical-packaging-policy.mjs';
+import {PAYROLL_INPUT_COLUMNS} from "./lib/payroll-input-template.mjs";
+import {ManagerDailyLog} from "./sections/ManagerDailyLog";
+import {loadWarehouseLedgerExport} from './lib/warehouse-ledger-export.mjs';
+import {PAYROLL_MONEY_POLICY,PAYROLL_MONEY_COLUMNS,assertPayrollInputTemplate,assertPayrollRialHeaders} from "./lib/payroll-money-unit.mjs";
+import {readWarehouseLedgerFilters,writeWarehouseLedgerFilters,type WarehouseLedgerFilters} from './lib/warehouse-ledger-filters.mjs';
+import {releaseCanReceive} from "./lib/qc-receipt-policy.mjs";
+import {PurchaseCatalogPicker} from "./components/PurchaseCatalogPicker";
+import {NewPasswordConditions} from "./components/NewPasswordConditions";
+import {ActiveSessions} from './components/ActiveSessions';
+import {PersonnelIban} from "./components/PersonnelIban";
+import {dailyReportPolicy} from './lib/daily-report-policy.mjs';
+import {flushSync} from "react-dom";
+import {readLabelHandoff,packagingHandoffLines,calculateHandoffLabelQuantity} from './lib/assembly-label-handoff.mjs';
+import {productionDeliveryPresentation} from './lib/production-delivery-presentation.mjs';
+import {ProductionSupplyPanel} from './components/ProductionSupplyPanel';
+import {SterileCasePanel} from './components/SterileCasePanel';
+import {summarizeSupply} from './lib/production-supply-summary.mjs';
+import {formatStockQuantity} from './lib/stock-quantity.mjs';
+import {AssemblyOpeningStock} from "./components/AssemblyOpeningStock";
+import {ComponentProcessing} from "./components/ComponentProcessing";
+import {productionEntryAvailability} from "./lib/production-entry-availability.mjs";
+import {canReadMonthlyPlan} from './lib/monthly-plan-policy.mjs';
+import {canReadFlowReport} from './lib/flow-report-policy.mjs';
+import {FlowReconciliationReport} from './components/FlowReconciliationReport';
+import {PackagingReceiptPanel, type PackagingPendingReceipt} from './components/PackagingReceiptPanel';
+import {ReadyProductPackaging} from './components/ReadyProductPackaging';
+import {InjectionMaterialDeliveryDialog} from "./components/InjectionMaterialDeliveryDialog";
+import {withStaplerPackagingRequirements} from "./lib/stapler-packaging-rules.mjs";
+import {calculatePackagingConsumption,packagingMaterialKind} from './lib/packaging-consumption.mjs';
+import {downloadErpWorkbook} from './lib/erp-workbook.mjs';
+import {InjectionPlanCards} from "./components/InjectionPlanCards";
+import {injectionProgramWindow} from "./lib/injection-program-window.mjs";
+import "./injection-workspace.css";
+import {WorkspaceHeading,WorkspaceSubnav,ActionButton} from "./components/Workspace";
+import "./design-system.css";
+import "./reports-uiux.css";
+import {CollectionFilterStatus} from './components/CollectionFilterStatus';
+import './components/collection-filter-status.css';
+import {SortableTable} from './components/SortableTable';
+import {loadReportData,reportSources} from './lib/management-report-data.mjs';
+import {createDisplayClock,observeDisplayFetch,bindDisplayClockLifecycle,displayClockLabel} from './lib/display-clock.mjs';
+import type {DisplayClock,ClockReading,DisplayClockSample} from './lib/display-clock.mjs';
+import {matchesPurchaseList,purchasePersonKey} from './lib/purchase-list-filters.mjs';
+import {reportRangeError,inReportRange} from './lib/management-report-filters.mjs';
+import {reportLabel,reportTimestamp} from './lib/report-labels.mjs';
+import {formatReportInstant} from './lib/report-time.mjs';
+import {ReportTable} from './components/ReportTable';
+
+import {performanceStandards} from './lib/production-standards.mjs';
+import DetailedAccessEditor from "./components/DetailedAccessEditor";
+import {permissionAllows} from "./lib/access-policy.mjs";
+import {leakTestParts,duplicateProductionOriginal,productionRecordStatus,productionRecordStatusLabels,supportActivities,disassemblyActivity,activityProducts,isSharedTrocar,sharedTrocarName,requestStockLabel} from './lib/production-activity.mjs';
+import {GramWeightField,InjectionMachineMoldFields} from "./components/InjectionEntryFields";
+import {InjectionConsumptionFields} from './components/InjectionConsumptionFields';
+import {InjectionColorDescriptions,InjectionStopsEditor,InjectionDailySummary} from "./components/InjectionDailyFields";
+import {InjectionStatsEditor} from './sections/InjectionStatsEditor';
+import {IndependentProductionStatistics} from './sections/IndependentProductionStatistics';
+import {RECORD_MODE_STATISTICS,canRecordIndependentStatistics,productionRecordModeForUser,isStatisticsRecord} from './lib/production-record-mode.mjs';
+import {DuplicateProductionCancel,ProductionRecordEditor,ProductionEditHistory,PersonnelWorkRecords,ProductionConsumptionStatus,type ProductionConsumption} from './sections/ProductionEdits';
+import {canBackgroundRefresh,installBackgroundRefresh} from "./lib/background-refresh.mjs";
+import {committedPurchase,mergeCommittedPurchases,purchaseSnapshotCaughtUp} from "./lib/purchase-committed-state.mjs";
+import {InjectionBatchForm} from './components/InjectionBatchForm';
+import {injectionPlansForTab} from './lib/injection-workflow-policy.mjs';
+import {injectionOperationFetch,deadlineFetch} from './lib/injection-plan-client.mjs';
+import {loadInitialSession} from './lib/session-startup.mjs';
+import {FinanceAmounts,FinanceAmountForm,FinanceAmountSubmit,FinanceTransactionReview} from "./components/FinanceAmounts";
+import {DetailDrawer} from "./components/DetailDrawer";
+import {MonthlyRecordValue} from './components/MonthlyRecordValue';
+import {CatalogIdentityPanel} from './sections/CatalogIdentityPanel';
+import {CollectionTable} from "./components/CollectionTable";
+import {LazyDetails} from "./components/LazyDetails";
+import {readableError,statusText,traceText,installPersianValidation,tableSearchText} from "./lib/ui-feedback.mjs";
+import {advanceMatchesSearch,summarizePayrollAdvances} from "./lib/payroll-advance.mjs";
 import {moneyEdit,normalizeFinanceSearch} from "./lib/money-input.mjs";
+import {financeLedgerWindow} from "./lib/finance-ledger-window.mjs";
 import {PersonnelSummary} from "./sections/PersonnelSummary";
+import {DailyWorkReports,DailyReportReminder} from './sections/DailyWorkReports';
 import {leaveCategoryLabels} from "./lib/personnel-summary.mjs";
+import {sortPersonnel,leaveBalanceLabel,LEAVE_DAY_MINUTES} from "./lib/payroll-leave.mjs";
 import {purchaseSmsNotice} from "./lib/purchase-sms-result.mjs";
+import {completeSmsTest} from "./lib/sms-diagnostics.mjs";
 import { reconcileFinanceRows } from "./lib/finance-reconciliation.mjs";
-import {QcWorkspace} from './sections/QcWorkspace';
-import {QcSourceImport} from './sections/QcSourceImport';
+import qcProductionSources from './data/qc-production-sources.json';
+import {qcProductionChoices} from './lib/qc-entry.mjs';
 import {Time24Picker} from './components/Time24Picker';
+import {FormReview,focusReviewTarget,type FormIssue} from "./components/FormReview";
+import {refreshCommittedRecord,productionExitReview} from "./lib/form-review.mjs";
+import {formFingerprint,markFormSaved,requestFormContextChange,changeFormSelect,requestWorkspaceChange} from "./lib/form-context.mjs";
+import {installAppHistory,pushAppLocation,replaceAppLocation} from "./lib/app-history.mjs";
+import {purchaseReceiptQuantity,purchaseItemsReview,purchaseQuantity,purchaseProgress,purchaseReceiptDraft,purchaseDelayLabel} from "./lib/purchase-form.mjs";
+import {PurchaseProgress} from "./components/PurchaseProgress";
+import {PurchaseReceiptEditor,PurchaseReceiptReadback,type PurchaseReceiptState,type PurchaseReceiptInput,type PurchaseDelay} from "./components/purchase-receipt";
+import {PurchaseCleanroomCustody} from "./components/PurchaseCleanroomCustody";
+import {warehouseQuantity,warehouseFormReview,clearDeliveredDraft} from "./lib/warehouse-form.mjs";
+import {selectCleanroomRequests} from './lib/cleanroom-request-list.mjs';
+import {warehouseCatalog} from './lib/warehouse-catalog.mjs';
 import {qcSection, qcSections} from './lib/qc-workspace.mjs';
-import {injectionStatusLabels,normalizedAccountName} from './lib/injection-workflow-policy.mjs';
+import {injectionStatusLabels,isInjectionExecutor} from './lib/injection-workflow-policy.mjs';
 import {ProductionProgressReport} from './sections/ProductionProgressReport';
 import {NotificationCenter} from "./components/NotificationCenter";
+import {RoleWorkbench,type WorkbenchTask} from "./sections/RoleWorkbench";
+import {workbenchTarget} from "./lib/workbench-navigation.mjs";
+import {AppearanceProvider,AppearanceSettings} from './components/Appearance';
+import {PushProvider,PushPreferences} from './components/PushPreferences';
+import {findVisibleWorkbenchTarget} from './lib/workbench-focus.mjs';
 import {PurchaseAttachment} from "./components/PurchaseAttachment";
 import { operationFetch } from "./lib/operation-request.mjs";
 import { OperationRecovery } from "./components/OperationRecovery";
 import { isStaplerPilotProduct } from "./lib/stapler-output.mjs";
 import { productionPeriod, periodHasEnded, sameProductionMonth } from "./lib/production-period.mjs";
 import { containDialogFocus } from "./lib/dialog-focus.mjs";
-import { cleanroomMatches, validDelivery } from "./lib/cleanroom-matching.mjs";
+import { cleanroomMatches, validDelivery, deliveryReview } from "./lib/cleanroom-matching.mjs";
 import { PersonnelPicker } from "./sections/PersonnelPicker";
 import { helperMinutes, moduleLaborMinutes, moduleParticipants, laborSummary } from "./lib/module-labor.mjs";
 import { definitionRequest } from "./lib/qc-definition-request.mjs";
 import { displayDigits, reportFilterSummary } from "./lib/display-format.mjs";
+import {cleanroomProductionReport,cleanroomReportSheets,cleanroomProductionLot} from './lib/cleanroom-production-report.mjs';
 import { STAPLER_STAGES } from "./lib/stapler-pilot.mjs";
 import { roleAllowsView } from "./lib/role-policy.mjs";
+import { isQaOwner, QA_ROLE_TITLE } from "./lib/qa-role.mjs";
+import {planCalendarIssue,productionDateKey,OPEN_PURCHASE_STATES,OPEN_CLEANROOM_STATES} from './lib/factory-integrity.mjs';
+import {ProductionKpiScopePanel} from './components/ProductionKpiScopePanel';
+import {canReadScopedKpis} from './lib/report-plan-scope-client.mjs';
+import {LoginMethods,SmsLogin} from './components/LoginMethods';
+import {SecondFactorPrompt,SecondFactorSettings} from './components/SecondFactor';
+import {watchIdleSession} from './lib/idle-session.mjs';
+import {BomCalculationWarning} from './components/BomCalculationWarning';
+import {safeBomAmount} from './lib/bom-amount.mjs';
 import { bomReadiness } from "./lib/definition-readiness.mjs";
 import { parseIntegerInput } from "./lib/integer-input.mjs";
-import { buildModuleContext, moduleReturnParts, previousModuleSources, parseReturnDetails, updateDetailRow, qualityYield, belongsToModule as matchesBomModule } from "./lib/module-context.mjs";
+import { buildModuleContext, moduleReturnParts, moduleWasteParts, modulePartLabel, previousModuleSources, parseReturnDetails, updateDetailRow, qualityYield, belongsToModule as matchesBomModule } from "./lib/module-context.mjs";
+import {SupportWorkFields,emptySupportWork} from './components/SupportWorkFields';
 
 import {
   FormEvent,
@@ -37,6 +150,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -44,6 +158,7 @@ import {
 import type { WorkBook } from "xlsx-js-style";
 import {
   authoritativeInjectionMolds,
+  isAssemblyPersonnel,
   modulesForProduct,
 } from "./data/factory-source-data";
 import {
@@ -71,69 +186,33 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.15"
+const APP_VERSION = "0.23.1"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
+const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
+const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
+const QcSourceImport = lazy(() => import('./sections/QcSourceImport').then(module => ({default: module.QcSourceImport})));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
 
 async function writeRtlWorkbook(workbook: WorkBook, fileName: string) {
-  const XLSX = await loadXlsx();
-  workbook.Workbook = workbook.Workbook || {};
-  workbook.Workbook.Views = [
-    { ...(workbook.Workbook.Views?.[0] || {}), RTL: true },
-  ];
-  for (const sheetName of workbook.SheetNames) {
-    const sheet = workbook.Sheets[sheetName];
-    if (!sheet?.["!ref"]) continue;
-    const range = XLSX.utils.decode_range(sheet["!ref"]);
-    const widths: number[] = [];
-    for (let row = range.s.r; row <= range.e.r; row += 1) {
-      for (let column = range.s.c; column <= range.e.c; column += 1) {
-        const cell = sheet[XLSX.utils.encode_cell({ r: row, c: column })];
-        if (!cell) continue;
-        const header = row === range.s.r;
-        cell.s = {
-          ...(cell.s || {}),
-          font: {
-            ...(cell.s?.font || {}),
-            name: "Vazir",
-            sz: header ? 11 : 10,
-            bold: header,
-          },
-          alignment: {
-            ...(cell.s?.alignment || {}),
-            horizontal: "right",
-            vertical: "center",
-            readingOrder: 2,
-            wrapText: true,
-          },
-          ...(header
-            ? { fill: { patternType: "solid", fgColor: { rgb: "DCEAF5" } } }
-            : {}),
-        };
-        widths[column] = Math.max(
-          widths[column] || 0,
-          String(cell.v ?? "").length,
-        );
-      }
-    }
-    sheet["!cols"] = widths.map((width) => ({
-      wch: Math.min(38, Math.max(12, width + 3)),
-    }));
-    sheet["!rows"] = [{ hpt: 26 }];
-  }
-  await XLSX.writeFile(workbook, fileName);
+  await downloadErpWorkbook(await loadXlsx(),workbook,fileName);
 }
 
-async function exportVisibleTablesToExcel(viewLabel: string) {
+export async function exportVisibleTablesToExcel(viewLabel: string) {
   const tables = Array.from(
     document.querySelectorAll<HTMLTableElement>(".content table"),
   ).filter((table) => table.getClientRects().length > 0);
   if (!tables.length) return 0;
+  const preparations:Promise<void>[]=[];
+  document.dispatchEvent(new CustomEvent('bpa:prepare-workbook',{detail:preparations}));
+  await Promise.all(preparations);
   const XLSX = await loadXlsx();
   const workbook = XLSX.utils.book_new();
+  const models=new Map<HTMLTableElement,{headings:string[];rows:unknown[][]}>();
+  document.dispatchEvent(new CustomEvent('bpa:collect-workbook',{detail:models}));
   tables.forEach((table, index) => {
-    const sheet = XLSX.utils.table_to_sheet(table, { raw: true });
+    const model=models.get(table);
+    const sheet = model?XLSX.utils.aoa_to_sheet([model.headings,...model.rows]):XLSX.utils.table_to_sheet(table, { raw: true });
     XLSX.utils.book_append_sheet(workbook, sheet, `جدول ${index + 1}`);
   });
   const safeLabel = viewLabel.replace(/[\\/:*?"<>|]/g, "-").trim() || "report";
@@ -143,6 +222,7 @@ async function exportVisibleTablesToExcel(viewLabel: string) {
 
 type View =
   | "dashboard"
+  | "daily-reports"
   | "chat"
   | "ppc"
   | "module"
@@ -151,6 +231,7 @@ type View =
   | "production-dossier"
   | "progress"
   | "injection-plan"
+  | "injection-materials"
   | "qc-inspections"
   | "nonconformities"
   | "bom"
@@ -171,6 +252,7 @@ type View =
   | "lot-traceability"
   | "performance"
   | "payroll"
+  | "leave"
   | "shift-definitions"
   | "system-alerts"
   | "admin"
@@ -341,7 +423,7 @@ function OperationFeedback({
         <span>!</span>
         <div>
           <b>انجام عملیات ممکن نشد</b>
-          <small>{error}</small>
+          <small>{readableError(error)}</small>
         </div>
       </div>
     );
@@ -362,37 +444,6 @@ function OperationFeedback({
         </button>
       )}
     </div>
-  );
-}
-
-function CollapsibleFilters({
-  title = "فیلترها",
-  summary,
-  children,
-  defaultOpen = false,
-}: {
-  title?: string;
-  summary: string;
-  children: ReactNode;
-  defaultOpen?: boolean;
-}) {
-  const [open, setOpen] = useState(defaultOpen);
-  return (
-    <section className={`collapsible-filters ${open ? "is-open" : ""}`}>
-      <button
-        type="button"
-        className="collapsible-filters-toggle"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <span>
-          <b>{title}</b>
-          <small>{summary}</small>
-        </span>
-        <i aria-hidden="true">{open ? "−" : "+"}</i>
-      </button>
-      {open && <div className="collapsible-filters-body">{children}</div>}
-    </section>
   );
 }
 
@@ -433,7 +484,7 @@ function useActionDialog() {
   return { openDialog, dialogNode };
 }
 
-function useResponsiveTableCards(viewKey: string) {
+export function useResponsiveTableCards(viewKey: string) {
   useEffect(() => {
     let frame = 0;
     const applyLabels = () => {
@@ -460,7 +511,7 @@ function useResponsiveTableCards(viewKey: string) {
             )
             .forEach((row) => {
               Array.from(row.cells).forEach((cell, index) => {
-                if (cell.colSpan <= 1 && labels[index])
+                if (cell.colSpan <= 1 && labels[index] && !cell.dataset.label)
                   cell.dataset.label = labels[index];
               });
               row.dataset.mobileCardReady = "true";
@@ -474,8 +525,10 @@ function useResponsiveTableCards(viewKey: string) {
     };
     schedule();
     const observer = new MutationObserver(schedule);
-    const root = document.querySelector(".content");
-    if (root) observer.observe(root, { childList: true, subtree: true });
+    // The authenticated .content node may mount after this effect. Observe the
+    // document until then so tables loaded with the session still get labels.
+    const root = document.querySelector(".content") || document.body;
+    observer.observe(root, { childList: true, subtree: true });
     return () => {
       observer.disconnect();
       window.cancelAnimationFrame(frame);
@@ -510,7 +563,7 @@ function DataFeedback({
       <span>!</span>
       <div>
         <b>دریافت {label} انجام نشد</b>
-        <small>{error}</small>
+        <small>{readableError(error)}</small>
       </div>
       {onRetry && (
         <button type="button" className="secondary" onClick={onRetry}>
@@ -521,7 +574,8 @@ function DataFeedback({
   );
 }
 
-function useUnsavedFormChanges() {
+export function useUnsavedFormChanges() {
+  const stateNotification = useRef<number | null>(null);
   const baselines = useRef(new WeakMap<HTMLFormElement, string>());
   const dirtyForms = useRef(new Set<HTMLFormElement>());
   const [hasUnsavedFormChanges, setHasUnsavedFormChanges] = useState(false);
@@ -531,15 +585,21 @@ function useUnsavedFormChanges() {
     !form.hasAttribute("data-no-unsaved-guard") &&
     !form.closest(".action-dialog");
 
-  const snapshot = (form: HTMLFormElement) => JSON.stringify(
+  const snapshot = (form: HTMLFormElement) => formFingerprint(
     Array.from(form.elements).filter((element) => element instanceof HTMLInputElement || element instanceof HTMLSelectElement || element instanceof HTMLTextAreaElement)
       .map((element) => {
         const field = element as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
-        return [field.name, field.value, field instanceof HTMLInputElement ? field.checked : null];
+        return {name:field.name,value:field.value,checked:field instanceof HTMLInputElement?field.checked:null,context:field.hasAttribute("data-form-context")};
       }),
   );
 
-  const syncDirtyState = () => setHasUnsavedFormChanges(dirtyForms.current.size > 0);
+  const syncDirtyState = () => {
+    for (const form of dirtyForms.current) if (!form.isConnected) dirtyForms.current.delete(form);
+    // Browsers may run microtasks between capture and React bubbling listeners.
+    // Defer the parent commit to the next task so the first typed character survives.
+    if(stateNotification.current)window.clearTimeout(stateNotification.current);
+    stateNotification.current = window.setTimeout(() => {stateNotification.current=null;setHasUnsavedFormChanges(dirtyForms.current.size > 0);}, 0);
+  };
 
   useEffect(() => {
     const formFor = (event: Event) => {
@@ -556,6 +616,7 @@ function useUnsavedFormChanges() {
       rememberBaseline(form);
       if (snapshot(form) === baselines.current.get(form)) dirtyForms.current.delete(form);
       else dirtyForms.current.add(form);
+      form.dataset.bpaUnsaved=dirtyForms.current.has(form)?"true":"false";
       syncDirtyState();
     };
     const resetForm = (event: Event) => {
@@ -563,11 +624,25 @@ function useUnsavedFormChanges() {
       if (!form || !isTrackedForm(form)) return;
       window.setTimeout(() => {
         baselines.current.set(form, snapshot(form));
-        dirtyForms.current.delete(form);
+        dirtyForms.current.delete(form);form.dataset.bpaUnsaved="false";
         syncDirtyState();
       });
     };
+    const markSaved = (event: Event) => {
+      const form = event.target;
+      if (!(form instanceof HTMLFormElement) || !isTrackedForm(form)) return;
+      baselines.current.set(form, snapshot(form));
+      dirtyForms.current.delete(form);form.dataset.bpaUnsaved="false";
+      syncDirtyState();
+    };
+    const markUnsaved = (event: Event) => {
+      const form = event.target;
+      if (!(form instanceof HTMLFormElement) || !isTrackedForm(form)) return;
+      dirtyForms.current.add(form);form.dataset.bpaUnsaved="true";
+      syncDirtyState();
+    };
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      for (const form of dirtyForms.current) if (!form.isConnected) dirtyForms.current.delete(form);
       if (!dirtyForms.current.size) return;
       event.preventDefault();
       event.returnValue = "";
@@ -580,20 +655,27 @@ function useUnsavedFormChanges() {
     document.addEventListener("input", updateDirtyState, true);
     document.addEventListener("change", updateDirtyState, true);
     document.addEventListener("reset", resetForm, true);
+    document.addEventListener("bpa:form-saved", markSaved, true);
+    document.addEventListener("bpa:form-unsaved", markUnsaved, true);
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => {
+      if(stateNotification.current)window.clearTimeout(stateNotification.current);
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("click", onClick, true);
       document.removeEventListener("focusin", updateDirtyState, true);
       document.removeEventListener("input", updateDirtyState, true);
       document.removeEventListener("change", updateDirtyState, true);
       document.removeEventListener("reset", resetForm, true);
+      document.removeEventListener("bpa:form-saved", markSaved, true);
+      document.removeEventListener("bpa:form-unsaved", markUnsaved, true);
       window.removeEventListener("beforeunload", onBeforeUnload);
     };
   }, []);
 
   const discardUnsavedFormChanges = useCallback(() => {
+    for(const form of dirtyForms.current)form.dataset.bpaUnsaved="false";
     dirtyForms.current.clear();
+    if(stateNotification.current)window.clearTimeout(stateNotification.current);
     setHasUnsavedFormChanges(false);
   }, []);
 
@@ -611,6 +693,9 @@ type MasterDefinition = {
 };
 
 type ModuleRecord = {
+  consumption?:ProductionConsumption|null;
+  recordMode?:string;
+  revision?:number;editHistory?:string;startTime?:string;endTime?:string;notes?:string;
   operationDetails?: string;
   helpers?: Array<{ personnelId: string; name: string; startTime: string; endTime: string; downtimeMinutes: number; actualMinutes: number }>;
   id: string;
@@ -670,6 +755,10 @@ type RolePermission = {
 
 type ChatMode = "direct" | "group" | "channel";
 type BackupHistory = {
+  bytes?: number | null;
+  backupStatus?: string;
+  downloadAvailable?: boolean;
+  metadataUnknown?: boolean;
   id: string;
   action: string;
   fileName: string;
@@ -687,6 +776,9 @@ type PersonnelRecord = {
   department: string;
   jobTitle: string;
   mobile: string;
+  agreedSalary: number;
+  leaveUsedDaysTo14050601: number;
+  leaveUsedMinutesTo14050601: number;
   employmentStartDate: string;
   maritalStatus: string;
   childrenCount: number;
@@ -747,6 +839,7 @@ type PayrollEntry = {
   createdByName: string;
   createdAt: string;
   updatedAt: string;
+  dailyReportFine?:number;
 };
 type AttendanceRecord = {
   id: string;
@@ -759,13 +852,15 @@ type AttendanceRecord = {
   firstIn: string;
   lastOut: string;
   workedMinutes: number;
-  overtimeMinutes: number;
-  undertimeMinutes: number;
-  delayMinutes: number;
-  earlyLeaveMinutes: number;
-  hourlyLeaveMinutes: number;
+  overtimeMinutes: number|null;
+  undertimeMinutes: number|null;
+  delayMinutes: number|null;
+  earlyLeaveMinutes: number|null;
+  hourlyLeaveMinutes: number|null;
   sourceFile: string;
   createdAt: string;
+  calculationPending?:boolean;
+  attendanceSource?:string;
 };
 type PersonnelLeave = {
   id: string;
@@ -783,7 +878,10 @@ type PersonnelLeave = {
   status: string;
   createdByName: string;
   createdAt: string;
+  revision: string;
   leaveCategory?: "annual" | "sick" | "incentive" | "absence";
+  annualMinutes?:number|null;
+  unpaidMinutes?:number|null;
 };
 type PayrollAdvance = {
   id: string;
@@ -800,6 +898,7 @@ type PayrollAdvance = {
   createdByName: string;
   createdAt: string;
   updatedAt: string;
+  revision: string;
 };
 type PayrollImportBatch = {
   id: string;
@@ -827,6 +926,10 @@ type FinanceAccount = {
   isActive: number | boolean;
 };
 type FinanceTransaction = {
+  status?:string;can_edit?:boolean;can_delete?:boolean;lock_reason?:string|null;cancellationReason?:string;cancelledAt?:string;cancelledByName?:string;
+  isOfficialInvoice?: boolean;
+  invoiceReceived?: boolean;
+  entrySource?: "account" | "tehran";
   revision: string;
   runningBalance: number;
   id: string;
@@ -835,6 +938,7 @@ type FinanceTransaction = {
   transactionDate: string;
   transactionType: string;
   counterparty: string;
+  counterpartyId?: string | null;
   description: string;
   category: string;
   debit: number;
@@ -908,6 +1012,7 @@ const maintenanceTableLabels: Record<string, string> = {
 };
 
 type Warehouse = {
+  shortageAuthorized?: boolean;
   id: string;
   code: string;
   name: string;
@@ -917,6 +1022,7 @@ type Warehouse = {
   isActive: number | boolean;
 };
 type InventoryItem = {
+  outboundAvailability?: {status:string;reason:string;physicalQty:number|null;pooledOnHandQty:number|null;pooledReservedQty:number|null;pooledAvailableQty:number|null;maxOutboundQty:number|null};
   id: string;
   warehouseId: string;
   catalogItemId: string;
@@ -931,6 +1037,7 @@ type InventoryItem = {
   reorderQty: number;
   lastMovementAt: string;
 };
+type PackagingStockItem = Pick<InventoryItem, "id" | "warehouseId" | "catalogItemId" | "itemName" | "unit" | "lotNumber" | "currentQty"> & {catalogCode?:string};
 type CleanroomStockItem = Pick<InventoryItem, "id" | "itemName" | "unit" | "lotNumber" | "currentQty"> & { catalogCode?: string };
 
 type InventoryCatalogItem = {
@@ -946,13 +1053,17 @@ type InventoryCatalogItem = {
   reservedQty: number;
   availableQty: number;
   updatedAt: string;
+  warehouseBalances?:{warehouseId:string;reservedQty:number}[];
 };
 type InventoryMovement = {
+  ledgerType?: "in"|"out"|"transfer"|"other";
   id: string;
   movementType:
     | "in"
     | "out"
     | "return"
+    | "ledger_baseline_in"
+    | "ledger_baseline_out"
     | "initial_import"
     | "count_adjustment_in"
     | "count_adjustment_out";
@@ -978,6 +1089,8 @@ type InventoryCardex = {
   warehouseId: string;
   totalIn: number;
   totalOut: number;
+  ledgerBalance?:number;reconciliationDifference?:number;
+  reconciliation?:{id:string;itemName:string;lotNumber:string;unit:string;currentQty:number;ledgerBalance:number;difference:number}[];
   balance: number;
   entries: Array<
     InventoryMovement & {
@@ -1137,11 +1250,17 @@ type CatalogProduct = {
   name: string;
   family: string;
   variant: string;
-  bomStatus: "ready" | "needs_source";
+  bomStatus: "ready" | "needs_source" | "needs_review";
+  canCreateRevision?: boolean;
+  requiresManagementChange?: boolean;
   isActive: number | boolean;
   createdAt: string;
 };
 type BomRevision = {
+  isUsed?: boolean;
+  canEdit?: boolean;
+  canEditMetadata?: boolean;
+  metadataRevision?: number;
   id: string;
   productId: string;
   revisionNo: number;
@@ -1173,9 +1292,13 @@ type FormCorrection = {
   createdAt: string;
 };
 type PurchaseRequest = {
+  sourceType?: string; source_type?: string;
   id: string;
   requestNo: string;
-  status: "pending" | "approved" | "purchasing" | "rejected" | "purchased" | "received";
+  status: "pending" | "under_review" | "approved" | "purchasing" | "rejected" | "purchased" | "partially_received" | "received";
+  receiptTrackingVersion?: number;
+  receiptState?: PurchaseReceiptState;
+  delay?: PurchaseDelay;
   subject: string;
   warehouseId: string;
   supplierName: string;
@@ -1214,6 +1337,7 @@ type PurchaseHistory = {
   createdAt: string;
 };
 type WarehouseTransfer = {
+  isPurchaseCleanroom?: boolean;
   id: string;
   transferNo: string;
   status: "requested" | "dispatched" | "received";
@@ -1254,7 +1378,10 @@ type QualityRelease = {
   unit: string;
   quantity: number;
   lotNumber: string;
-  status: "pending_qc" | "qc_approved" | "qc_rejected" | "received";
+  status: "pending_qc" | "qc_approved" | "qc_rejected" | "received" | "voided" | "cancelled" | "rejected" | "quarantine" | "quarantined" | "hold";
+  canReceive?: number | boolean;
+  qcStatus?: string;
+  qcGracePolicy?: {active:boolean;startsAt:string|null;expiresAt:string|null};
   qcByName: string;
   qcComment: string;
   qcAt: string;
@@ -1379,6 +1506,7 @@ type Nonconformity = {
 };
 type NcrPerson = { id: string; displayName: string; roleTitle: string };
 type MonthlyReportRow = {
+  recordCounts?:{plans:number;production:number;injection:number;packaging:number;packagingScrap:number;finalReceived:number;materialEntries:number};
   productName: string;
   target: number;
   production: number;
@@ -1392,6 +1520,8 @@ type MonthlyReportRow = {
   achievement: number;
 };
 type MonthlyReport = {
+  evidenceVersion?:number;
+  recordCounts?:{production:number;injection:number;packaging:number;finalReceived:number};
   planMonth: string;
   rows: MonthlyReportRow[];
   materials: Array<{
@@ -1408,7 +1538,7 @@ type MonthlyReport = {
     finalReceived: number;
     scrap: number;
   };
-  blockers: { pendingQc: number; openNcr: number; openCleanroom: number; openInjection?: number; unresolvedSources?: number; pendingOutput?: number };
+  blockers: { pendingReceipt?: number; pendingQc: number; openNcr: number; openCleanroom: number; openInjection?: number; unresolvedSources?: number; pendingOutput?: number };
   warnings: { lowStock: number; openPurchases: number };
   readyToClose: boolean;
 };
@@ -1436,16 +1566,21 @@ type MonthlyClosingHistory = {
   createdAt: string;
 };
 type UserNotification = {
+  dedupeKey?: string;
+  requestKey?: string;
   id: string;
   title: string;
   detail: string;
   targetView: View;
+  targetRecordId?: string;
+  targetRecordType?: string;
   isRead: number | boolean;
   readAt: string;
   createdAt: string;
 };
 type InjectionWeeklyPlan = {
   id: string;
+  batchId?:string;batchRowNo?:number;estimatedMinutes?:number;availableMinutes?:number;
   weekLabel: string;
   planId: string;
   productName: string;
@@ -1479,6 +1614,8 @@ type InjectionMaterial = {
   supplier: string;
 };
 type InjectionMaterialRequest = {
+  programRowId?:string;
+  expectedOutputName?:string;
   id: string;
   requestNo: string;
   requestDate: string;
@@ -1491,6 +1628,10 @@ type InjectionMaterialRequest = {
   requestedKg: number;
   approvedKg: number;
   deliveredKg: number;
+  deliveredColorGrams?: number | null;
+  deliveredColorItemId?: string;
+  deliveredColorName?: string;
+  deliveredColorLot?: string;
   consumedKg: number;
   colorType: string;
   colorName: string;
@@ -1498,6 +1639,7 @@ type InjectionMaterialRequest = {
   colorWeightKg: number;
   colorPercent: number;
   dryingTemperature: number;
+  dryingDurationMinutes: number;
   status: string;
   notes: string;
   requestedByName: string;
@@ -1527,6 +1669,9 @@ type ProductionPlanRecord = {
 };
 
 type ProductionOrder = {
+  canChangeBom?: boolean;
+  actualStartDate?:string;
+  actualLastDate?:string;
   id: string;
   orderCode: string;
   planId: string;
@@ -1548,6 +1693,7 @@ type ProductionOrder = {
   createdAt: string;
 };
 type CleanroomRequestLine = {
+  omitted?: number | boolean;
   id: string;
   requestId: string;
   bomLineId: string;
@@ -1568,6 +1714,7 @@ type CleanroomMaterialRequest = {
   requestNo: string;
   productionOrderId: string;
   orderCode: string;
+  productionOrderStatus?: string;
   productName: string;
   bomRevisionId: string;
   bomRevisionNo: number;
@@ -1591,7 +1738,13 @@ type CleanroomRequestHistory = {
   createdAt: string;
 };
 type PackagingSource = {
+  declaredQty?:number;
+  receivedQty?:number|null;
+  discrepancyReason?:string;
+  receivedByName?:string;
   id: string;
+  productId?:string;
+  productCode?:string;
   releaseNo: string;
   sourceWorkflowRecordId: string;
   productName: string;
@@ -1605,6 +1758,7 @@ type PackagingSource = {
   sourceInventoryItemId: string;
   currentQty: number;
   remainingReleaseQty: number;
+  labelHandoff?:unknown;
 };
 type PackagingConsumption = {
   id: string;
@@ -1617,6 +1771,7 @@ type PackagingConsumption = {
   quantity: number;
 };
 type PackagingBatch = {
+  returnedToAssemblyQty?: number;
   id: string;
   batchNo: string;
   sourceReleaseId: string;
@@ -1699,6 +1854,9 @@ type LotTrace = {
 };
 
 type WorkflowRecord = {
+  consumption?:ProductionConsumption|null;
+  recordMode?:string;
+  revision?:number;editHistory?:string;
   operationDetails?: string;
   id: string;
   formType: "production" | "injection" | "qc";
@@ -1744,7 +1902,9 @@ type WorkflowRecord = {
   }>;
   notes: string;
   createdByName: string;
+  createdByUserId?: string;
   createdAt: string;
+  releaseStatus?:string;
 };
 
 type ProductionPersonnel = Pick<
@@ -1787,6 +1947,7 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
     group: "داشبورد",
   },
   { id: "chat", label: "گفت‌وگوی سازمانی", icon: "◌", group: "گفت‌وگو" },
+  { id: "daily-reports", label: "گزارش کار روزانه", icon: "▤", group: "داشبورد" },
   {
     id: "plan",
     label: "برنامه تولید ماهانه",
@@ -1818,6 +1979,7 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
     group: "برنامه‌ریزی و تولید",
   },
   { id: "injection-plan", label: "برنامه تزریق", icon: "◫", group: "تزریق" },
+  { id: "injection-materials", label: "درخواست روزانه مواد تزریق", icon: "▣", group: "تزریق" },
   { id: "module", label: "ثبت آمار ماژول", icon: "＋", group: "تولید" },
   { id: "forms", label: "ثبت روزانه واحد", icon: "□", group: "تولید" },
   {
@@ -1891,7 +2053,7 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
     icon: "≠",
     group: "گزارش‌ها",
   },
-  { id: "lot-traceability", label: "ردیابی", icon: "⌕", group: "کنترل کیفیت" },
+  { id: "lot-traceability", label: "جست‌وجوی ردیابی Lot", icon: "⌕", group: "کنترل کیفیت" },
   { id: "performance", label: "عملکرد پرسنل", icon: "◷", group: "گزارش‌ها" },
   { id: "system-alerts", label: "نیازمند اقدام", icon: "!", group: "گزارش‌ها" },
   {
@@ -1900,6 +2062,7 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
     icon: "◷",
     group: "حقوق و دستمزد",
   },
+  {id:"leave",label:"مرخصی و غیبت پرسنل",icon:"◷",group:"حقوق و دستمزد"},
   {
     id: "shift-definitions",
     label: "تعریف شیفت‌ها",
@@ -1925,6 +2088,7 @@ function GlobalSelectSearch() {
   const [target, setTarget] = useState<HTMLSelectElement | null>(null);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+  const dialogRef = useRef<HTMLElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const resultRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const close = useCallback(() => {
@@ -2000,6 +2164,7 @@ function GlobalSelectSearch() {
 
   useEffect(() => {
     if (!target) return;
+    const releaseFocus = containDialogFocus(dialogRef.current);
     const body = document.body;
     const root = document.documentElement;
     const previous = {
@@ -2018,6 +2183,7 @@ function GlobalSelectSearch() {
       document.removeEventListener("keydown", onEscape);
       body.style.overflow = previous.overflow;
       root.style.overscrollBehavior = previous.overscrollBehavior;
+      releaseFocus();
     };
   }, [close, target]);
 
@@ -2052,7 +2218,7 @@ function GlobalSelectSearch() {
     <div className="select-search-backdrop" role="presentation" onMouseDown={(event) => {
       if (event.target === event.currentTarget) close();
     }}>
-      <section className="select-search-dialog" role="dialog" aria-modal="true" aria-label={fieldLabel}>
+      <section ref={dialogRef} className="select-search-dialog" role="dialog" aria-modal="true" aria-label={fieldLabel}>
         <header>
           <div><small>انتخاب از فهرست</small><h2>{fieldLabel}</h2></div>
           <button type="button" onClick={close} aria-label="بستن">×</button>
@@ -2226,11 +2392,12 @@ function userVisibleViews(user: FactoryUser): Set<View> {
   if (user.permissions?.length) {
     const views = new Set(
       user.permissions
-        .filter((permission) => Boolean(permission.canView) && roleAllowsView(user.roleTitle, permission.viewId))
+        .filter((permission) => Boolean(permission.canView) && roleAllowsView(user.roleTitle, permission.viewId) && (permission.viewId!=="plan" || canReadMonthlyPlan(user)))
         .map((permission) => permission.viewId as View),
     );
     views.add("dashboard");
     views.add("profile");
+    if(permissionAllows(user,"warehouse:injection"))views.add("injection-materials");
     return views;
   }
   // Missing permission data must fail closed. Dashboard and profile are the
@@ -2238,61 +2405,28 @@ function userVisibleViews(user: FactoryUser): Set<View> {
   return roleVisibleViews("__permission_data_missing__");
 }
 
-function WorkspaceSubnav({
-  label,
-  items,
-  active,
-  onChange,
-}: {
-  label: string;
-  items: Array<{ id: string; label: string }>;
-  active: string;
-  onChange: (id: string) => void;
-}) {
-  const tabsRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    tabsRef.current
-      ?.querySelector<HTMLElement>("[aria-selected='true']")
-      ?.scrollIntoView({ block: "nearest", inline: "center" });
-  }, [active]);
-  return (
-    <div
-      ref={tabsRef}
-      className="workspace-subnav no-print"
-      role="tablist"
-      aria-label={label}
-    >
-      {items.map((item) => (
-        <button
-          type="button"
-          role="tab"
-          aria-selected={active === item.id}
-          className={active === item.id ? "active" : ""}
-          key={item.id}
-          onClick={() => onChange(item.id)}
-        >
-          {item.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 function PageContext({
   item,
   notice,
+  onNavigate,
 }: {
-  item?: { label: string; group: NavGroup };
+  item?: { id: View; label: string; group: NavGroup };
   notice: string;
+  onNavigate: (view: View) => void;
 }) {
+  const groupTarget = item
+    ? navItems.find((candidate) => candidate.group === item.group)?.id
+    : undefined;
   return (
     <>
       <nav className="page-context no-print" aria-label="مسیر فعلی صفحه">
-        <span>سامانه BPA</span>
+        <button type="button" className="page-context-link" onClick={() => onNavigate("dashboard")}>سامانه BPA</button>
         <i>‹</i>
-        <span>{item?.group || "نمای کلی"}</span>
+        {groupTarget ? (
+          <button type="button" className="page-context-link" onClick={() => onNavigate(groupTarget)}>{item?.group}</button>
+        ) : <span>نمای کلی</span>}
         <i>‹</i>
-        <strong>{item?.label || "کارهای من"}</strong>
+        {item ? <button type="button" className="page-context-link current" onClick={() => onNavigate(item.id)}>{item.label}</button> : <strong>کارهای من</strong>}
       </nav>
       {notice && (
         <div
@@ -2374,6 +2508,8 @@ function userCan(
   viewId: View,
   action: "record" | "edit" | "approve",
 ) {
+  if(viewId==="plan" && !canReadMonthlyPlan(user))return false;
+  if(viewId==="injection-materials")return permissionAllows(user,"warehouse:injection",action);
   if (!roleAllowsView(user.roleTitle, viewId)) return false;
   const permission = user.permissions?.find((row) => row.viewId === viewId);
   // سطح دسترسی باید پیش‌فرضِ بسته داشته باشد؛ نبودن رکورد مجوز به معنی اجازه‌دادن نیست.
@@ -2498,12 +2634,14 @@ function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUser }) {
   };
   const remove = async (row: MasterDefinition) => {
     const confirmed = await openDialog({
+      fields: [{name:"confirmCode",label:"کد تعریف را برای تأیید حذف وارد کنید",hint:row.code,required:true}],
       title: "حذف کامل تعریف پایه",
       description: `تعریف «${row.name}» حذف می‌شود؛ عنوان ذخیره‌شده در سوابق قدیمی تغییر نمی‌کند.`,
       confirmLabel: "حذف کامل",
       tone: "danger",
     });
     if (!confirmed) return;
+    if(confirmed.confirmCode?.trim()!==row.code){setError("کد تأیید با تعریف انتخاب‌شده مطابقت ندارد؛ حذف انجام نشد.");return;}
     const response = await fetch("/api/master-definitions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -2584,7 +2722,7 @@ function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUser }) {
             <small>۱۰، ۲۰، ۳۰… فاصله‌گذاری عمدی است؛ مثلاً با ۱۵ می‌توانید گزینه‌ای را بین ۱۰ و ۲۰ قرار دهید.</small>
           </label>
         </div>
-        {error && <div className="form-error">{error}</div>}
+        {error && <div className="form-error">{readableError(error)}</div>}
         {message && <div className="profile-success">{message}</div>}
         <div className="form-actions">
           <button className="primary" disabled={saving}>
@@ -2604,7 +2742,7 @@ function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUser }) {
           <span className="badge blue">{formatNumber(rows.length)} ردیف</span>
         </div>
         <div className="responsive-table">
-          <table>
+          <SortableTable>
             <thead>
               <tr>
                 <th>ترتیب</th>
@@ -2618,7 +2756,7 @@ function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUser }) {
               {rows.map((row) => (
                 <tr key={row.id}>
                   <td>{formatNumber(row.sortOrder)}</td>
-                  <td dir="ltr">{row.code}</td>
+                  <td dir="ltr">{<bdi dir="ltr">{row.code}</bdi>}</td>
                   <td>
                     <b>{row.name}</b>
                   </td>
@@ -2630,7 +2768,7 @@ function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUser }) {
                     </span>
                   </td>
                   <td>
-                    <div className="row-actions">
+                    <details className="row-action-menu"><summary>اقدامات تعریف</summary><div className="row-actions">
                       {canEdit && <button
                         type="button"
                         className="row-edit"
@@ -2652,12 +2790,12 @@ function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUser }) {
                       >
                         حذف کامل
                       </button>}
-                    </div>
+                    </div></details>
                   </td>
                 </tr>
               ))}
             </tbody>
-          </table>
+          </SortableTable>
         </div>
       </article>
       {dialogNode}
@@ -2784,27 +2922,7 @@ type PerformanceStandard = {
   minPerHour: number;
   maxPerHour: number;
 };
-const performanceStandards: PerformanceStandard[] = [
-  { moduleName: "QC قفل", minPerHour: 81, maxPerHour: 91 },
-  { moduleName: "پرچ بغل", minPerHour: 120, maxPerHour: 130 },
-  { moduleName: "پرس کلیپس", minPerHour: 250, maxPerHour: 275 },
-  { moduleName: "مونتاژ کلیپس", minPerHour: 106, maxPerHour: 116 },
-  { moduleName: "چک قفل و پرس لوله", minPerHour: 95, maxPerHour: 105 },
-  { moduleName: "مغزی کانولا", minPerHour: 120, maxPerHour: 175 },
-  { moduleName: "مونتاژ شیر کانولا", minPerHour: 120, maxPerHour: 175 },
-  { moduleName: "پرس لوله و قفل", minPerHour: 95, maxPerHour: 105 },
-  { moduleName: "مونتاژ فک فلزی", minPerHour: 40, maxPerHour: 45 },
-  { moduleName: "هولدر اسلایدر", minPerHour: 75, maxPerHour: 85 },
-  { moduleName: "ماندرن ۲", minPerHour: 42, maxPerHour: 55 },
-  { moduleName: "QC پوشر", minPerHour: 56, maxPerHour: 62 },
-  { moduleName: "QC نهایی", minPerHour: 56, maxPerHour: 62 },
-  { moduleName: "ربات پوشر", minPerHour: 64, maxPerHour: 68 },
-  { moduleName: "QC سوزن", minPerHour: 56, maxPerHour: 62 },
-  { moduleName: "مونتاژ ناخنی", minPerHour: 105, maxPerHour: 115 },
-  { moduleName: "ماندرن ۱", minPerHour: 68, maxPerHour: 81 },
-  { moduleName: "بسته‌بندی تروکار ۱۰ دوقلو", minPerHour: 70, maxPerHour: 85 },
-  { moduleName: "ماژول ۲ ماندرن", minPerHour: 68, maxPerHour: 81 },
-];
+
 
 const qcChecklist = {
   incoming: [
@@ -2896,7 +3014,7 @@ async function deliverSignedSmsRelay(relayRequest?: SmsRelayRequest | null) {
       "X-BPA-Signature": relayRequest.signature,
     },
     body: relayRequest.body,
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(30000),
   });
   const responseText = await response.text();
   if (response.status === 429)
@@ -2945,12 +3063,14 @@ function UserAvatar({
   avatarKey?: string;
   large?: boolean;
 }) {
+  const [failedKey,setFailedKey] = useState("");
   return (
     <span className={`user-avatar ${large ? "large" : ""}`}>
-      {avatarKey ? (
+      {avatarKey && avatarKey !== failedKey ? (
         <img
-          src={`/api/files?key=${encodeURIComponent(avatarKey)}`}
+          src={`/api/files?key=${encodeURIComponent(avatarKey)}&size=avatar`}
           alt={`عکس ${name}`}
+          onError={() => setFailedKey(avatarKey)}
         />
       ) : (
         name.slice(0, 1)
@@ -2965,7 +3085,7 @@ const workflowTabs: {
   step: string;
 }[] = [
   { id: "production", label: "ثبت تولید روزانه", step: "۱" },
-  { id: "injection", label: "تزریق", step: "۲" },
+  { id: "injection", label: "ثبت تزریق روزانه", step: "۲" },
 ];
 
 function allowedWorkflowTypes(user: FactoryUser): WorkflowRecord["formType"][] {
@@ -3019,9 +3139,11 @@ function toJalaliString(date: Date) {
 }
 
 function normalizeJalaliDate(value: string) {
+  value=String(value||"").replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g,d=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
+  if(!value)return "";
   if (/^\d{4}-\d{2}-\d{2}/.test(value) && Number(value.slice(0, 4)) > 1500) {
     return toJalaliString(
-      new Date(value.length === 10 ? `${value}T00:00:00Z` : value),
+      new Date(value.length === 10 ? `${value}T00:00:00Z` : !/[zZ]|[+-]\d\d:?\d\d$/.test(value) ? `${value.replace(" ","T")}Z` : value),
     );
   }
   return value.replaceAll("-", "/");
@@ -3029,6 +3151,7 @@ function normalizeJalaliDate(value: string) {
 
 function formatJalaliDateTime(value: string) {
   if (!value) return "—";
+  if (/^(?:13|14)\d{2}[/-]\d{2}[/-]\d{2}/.test(value))return displayDigits(value.replaceAll("-", "/"));
   const source =
     /^\d{4}-\d{2}-\d{2}(?:\s|T)/.test(value) &&
     !/[zZ]|[+-]\d\d:?\d\d$/.test(value)
@@ -3083,9 +3206,10 @@ function Time24Input({ name, label }: { name: string; label: string }) {
   return <Time24Picker name={name} label={label} required/>;
 }
 
-function JalaliDatePicker({
+export function JalaliDatePicker({
   label,
   required = false,
+  allowTextInput = false,
   name = "",
   defaultValue = "",
   value: controlledValue,
@@ -3093,16 +3217,26 @@ function JalaliDatePicker({
 }: {
   label: string;
   required?: boolean;
+  allowTextInput?: boolean;
   name?: string;
   defaultValue?: string;
   value?: string;
   onChange?: (value: string) => void;
 }) {
+  const fieldIdentity=useId();
+  const dateInput = useRef<HTMLInputElement>(null);
+  const picker = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const field=dateInput.current,form=field?.form;
+    if(!form || !name)return;
+    const canonicalize=(event:FormDataEvent)=>{if(event.formData.has(name))event.formData.set(name,String(field?.value || "").replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))));};
+    form.addEventListener("formdata",canonicalize);return ()=>form.removeEventListener("formdata",canonicalize);
+  },[name]);
   const normalizedDefault = normalizeJalaliDate(
     controlledValue ?? defaultValue,
   );
-  const initial = normalizedDefault.split("/").map(Number);
   const todayValue = toJalaliString(new Date());
+  const initial = (normalizedDefault&&!reportRangeError(normalizedDefault,"")?normalizedDefault:todayValue).split("/").map(Number);
   const [internalValue, setInternalValue] = useState(
     normalizedDefault || todayValue,
   );
@@ -3112,12 +3246,39 @@ function JalaliDatePicker({
     onChange?.(nextValue);
   };
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const dismissOutside = (event: Event) => {
+      if (event.target instanceof Node && !picker.current?.contains(event.target)) setOpen(false);
+    };
+    const dismissEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      // Close the calendar first, without also closing its parent edit dialog.
+      event.stopPropagation();
+      setOpen(false);
+      picker.current?.querySelector<HTMLButtonElement>(".calendar-trigger")?.focus();
+    };
+    document.addEventListener("pointerdown", dismissOutside, true);
+    document.addEventListener("focusin", dismissOutside, true);
+    document.addEventListener("keydown", dismissEscape, true);
+    return () => {
+      document.removeEventListener("pointerdown", dismissOutside, true);
+      document.removeEventListener("focusin", dismissOutside, true);
+      document.removeEventListener("keydown", dismissEscape, true);
+    };
+  }, [open]);
   const [viewYear, setViewYear] = useState(
     initial[0] || Number(todayValue.slice(0, 4)),
   );
   const [viewMonth, setViewMonth] = useState(
     initial[1] || Number(todayValue.slice(5, 7)),
   );
+  useEffect(()=>{
+    if(!normalizedDefault||reportRangeError(normalizedDefault,""))return;
+    const [year,month]=normalizedDefault.split("/").map(Number);
+    if(year&&month){setViewYear(year);setViewMonth(month);setInternalValue(normalizedDefault);}
+  },[normalizedDefault]);
   const daysInMonth =
     viewMonth <= 6
       ? 31
@@ -3161,29 +3322,36 @@ function JalaliDatePicker({
 
   return (
     <label className="jalali-field">
-      <span>{label}</span>
-      <div className="jalali-picker">
+      <span>{label}{required&&<span className="field-required" aria-hidden="true"> *</span>}</span>
+      <div className="jalali-picker" ref={picker}>
         <input
+          ref={dateInput}
+          id={fieldIdentity}
           name={name}
-          value={value}
+          value={displayDigits(value)}
           required={required}
           aria-required={required}
-          readOnly={!required}
-          onChange={(event) => { if (required) setValue(event.target.value.replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))); }}
-          pattern={required ? "[0-9]{4}/(0[1-9]|1[0-2])/(0[1-9]|[12][0-9]|3[01])" : undefined}
-          placeholder="۱۴۰۵/۰۶/۰۱"
-          onClick={() => setOpen(!open)}
+          readOnly={!required && !allowTextInput}
+          onChange={(event) => { if (required || allowTextInput) setValue(event.target.value.replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))); }}
+          pattern={required || allowTextInput ? "[0-9۰-۹]{4}/(0[1-9]|1[0-2]|۰[۱-۹]|۱[۰-۲])/(0[1-9]|[12][0-9]|3[01]|۰[۱-۹]|[۱۲][۰-۹]|۳[۰۱])" : undefined}
+          placeholder={required?displayDigits(todayValue):"انتخاب تاریخ"}
+          onClick={() => {
+            if(!open){const date=normalizeJalaliDate(value||todayValue);const [year,month]=(reportRangeError(date,"")?todayValue:date).split("/").map(Number);setViewYear(year);setViewMonth(month);}
+            setOpen(!open);
+          }}
           aria-label={`${label} شمسی`}
         />
         <button
           type="button"
           className="calendar-trigger"
+          aria-label={`باز کردن تقویم ${label}`}
+          aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
           ▦
         </button>
         {open && (
-          <div className="calendar-popover">
+          <div className="calendar-popover" role="dialog" aria-label={`تقویم ${label}`}>
             <div className="calendar-head">
               <button type="button" onClick={() => changeMonth(1)}>
                 ‹
@@ -3359,12 +3527,15 @@ function JalaliMonthPicker({ name = "planMonth" }: { name?: string }) {
 }
 
 export function Login({
-  onLogin,
+  onLogin, onSmsLogin, sessionExpired=false,
 }: {
-  onLogin: (identity: string, pin: string) => Promise<string | null>;
+  onSmsLogin?: (user: FactoryUser) => void; sessionExpired?: boolean;
+  onLogin: (identity: string, pin: string) => Promise<string | null | {secondFactorRequired:true;method:string;message?:string}>;
 }) {
   const [identity, setIdentity] = useState("");
   const [pin, setPin] = useState("");
+  const [loginMethod,setLoginMethod]=useState<'password'|'sms'>('password');
+  const [secondFactor,setSecondFactor]=useState<{method:string;message?:string}|null>(null);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
@@ -3383,7 +3554,8 @@ export function Login({
     setSubmitting(true);
     setError("");
     const loginError = await onLogin(identity, pin);
-    if (loginError) setError(loginError);
+    if (typeof loginError==='string') setError(loginError);
+    else if(loginError?.secondFactorRequired){setSecondFactor(loginError);setPin('');}
     setSubmitting(false);
   };
   const requestRecovery = async (event: FormEvent) => {
@@ -3425,8 +3597,8 @@ export function Login({
           <img src="/persian-arsa-logo.png" alt="لوگوی پرشین ارسا" />
         </div>
         <div>
-          <p className="eyebrow light">سامانه یکپارچه کارخانه</p>
-          <h1>BPA ERP</h1>
+          <p className="eyebrow light">کارخانه پرشین ارسا</p>
+          <h1>EVOTEC</h1>
           <p className="brand-copy">
             تولید، کنترل کیفیت، انبار و گزارش مدیریت؛ همه در یک مسیر متصل.
           </p>
@@ -3465,26 +3637,28 @@ export function Login({
             <div className="brand-mark">
               <img src="/persian-arsa-logo.png" alt="لوگوی پرشین ارسا" />
             </div>
-            <b>BPA ERP</b>
+            <b>کارخانه پرشین ارسا <small dir="ltr">EVOTEC</small></b>
           </div>
           <p className="eyebrow">ورود به سامانه</p>
           <h2>خوش آمدید</h2>
           <p className="muted">
-            نام کاربری و رمز ورود شخصی خود را وارد کنید؛ دسترسی‌ها متناسب با نقش شما
+            نام کاربری یا شماره موبایل و رمز ورود شخصی خود را وارد کنید؛ دسترسی‌ها متناسب با نقش شما
             اعمال می‌شود.
           </p>
-          <form onSubmit={submit}>
+          {sessionExpired&&<p className="notice" role="status">به‌دلیل سه ساعت بی‌فعالیتی از حساب خارج شدید؛ دوباره وارد شوید.</p>}
+          {!secondFactor&&onSmsLogin&&<div className="login-method-tabs" role="group" aria-label="روش ورود"><button type="button" aria-pressed={loginMethod==='password'} disabled={submitting} onClick={()=>{setLoginMethod('password');setError('');}}>ورود با رمز</button><button type="button" aria-pressed={loginMethod==='sms'} disabled={submitting} onClick={()=>{setLoginMethod('sms');setError('');setPin('');}}>ورود پیامکی</button></div>}
+          {!secondFactor&&<form onSubmit={event=>{if(loginMethod==='password')void submit(event);else event.preventDefault();}}>
             <label>
-              نام کاربری یا ایمیل
+              نام کاربری، شماره موبایل یا ایمیل
               <input
                 value={identity}
                 onChange={(event) => setIdentity(event.target.value)}
                 autoComplete="username"
-                placeholder="مثلاً milad.zamani"
+                placeholder="نام کاربری یا شماره موبایل ثبت‌شده"
                 required
               />
             </label>
-            <label>
+            {loginMethod==='password'&&<label>
               رمز ورود
               <input
                 type="password"
@@ -3497,9 +3671,9 @@ export function Login({
                 maxLength={12}
                 required
               />
-            </label>
-            {error && <div className="form-error">{error}</div>}
-            <button
+            </label>}
+            {error && <div className="form-error">{readableError(error)}</div>}
+            {loginMethod==='password'&&<button
               className="primary login-button"
               type="submit"
               disabled={!identity.trim() || pin.length < 6 || submitting}
@@ -3511,8 +3685,10 @@ export function Login({
                   ورود به سامانه <span>←</span>
                 </>
               )}
-            </button>
-          </form>
+            </button>}
+          </form>}
+          {!secondFactor&&loginMethod==='sms'&&onSmsLogin&&<SmsLogin identity={identity} onAuthenticated={onSmsLogin}/>}
+          {secondFactor&&onSmsLogin&&<SecondFactorPrompt method={secondFactor.method} message={secondFactor.message} onAuthenticated={onSmsLogin} onBack={()=>{setSecondFactor(null);setPin('');setError('');}}/>}
           <button
             type="button"
             className="wide-link"
@@ -3535,7 +3711,7 @@ export function Login({
                   برای همان شماره پیامک شود.
                 </p>
                 <label>
-                  نام کاربری یا ایمیل
+                  نام کاربری، شماره موبایل یا ایمیل
                   <input
                     value={recoveryIdentity}
                     onChange={(event) =>
@@ -3636,11 +3812,12 @@ export function Login({
                     onChange={(event) => setRecoveryNewPin(event.target.value)}
                     type="password"
                 style={{ textAlign: "right" }}
-                    inputMode="numeric"
+                    autoComplete="new-password"
                     minLength={6}
                     required
                   />
                 </label>
+                <NewPasswordConditions password={recoveryNewPin} username={recoveryIdentity} mobile={recoveryContact} />
                 <label>
                   تکرار رمز ورود جدید
                   <input
@@ -3650,7 +3827,7 @@ export function Login({
                     }
                     type="password"
                 style={{ textAlign: "right" }}
-                    inputMode="numeric"
+                    autoComplete="new-password"
                     minLength={6}
                     required
                   />
@@ -3683,469 +3860,117 @@ export function Login({
   );
 }
 
-function Dashboard({
-  setView,
+const auditWarehouseTabs = [
+  ["stock", "همه انبارها"], ["in", "ورود به انبار"], ["out", "خروج و تحویل"],
+  ["return", "برگشت به انبار"],
+  ["history", "گردش و سوابق"], ["suggestions", "پیشنهادهای تولید و QC"],
+  ["catalog", "کالاها و لیبل‌ها"], ["define", "تعریف انبارها"],
+  ["import", "ورود اولیه Excel"], ["access", "دسترسی انبارها"],
+] as const;
+const auditFinanceTabs = [
+  ["ledger", "گردش و مانده"], ["transaction", "ثبت دریافت / پرداخت"],
+  ["tehran", "پرداخت از تهران"], ["official-invoices", "فاکتور رسمی"],
+  ["expenses", "گزارش هزینه و دریافت"], ["accounts", "تعریف بانک و تنخواه"],
+  ["reconciliation", "مغایرت‌گیری"], ["categories", "دسته‌بندی‌های مالی"],
+] as const;
+const auditPayrollTabs = [
+  ["reconciliation", "ورود و مغایرت‌گیری"], ["payroll", "محاسبات دوره"],
+  ["attendance", "حضور و غیاب"], ["manual-attendance", "تردد دستی و اصلاح"], ["leaves", "مرخصی"],
+  ["absences", "ثبت غیبت"], ["summary", "گزارش پرسنل و مبنای مرخصی"],
+  ["advances", "مساعده"], ["personnel", "فهرست پرسنل"],
+] as const;
+const auditDailyFormTabs = [
+  ["production", "ثبت تولید روزانه"],
+  ["injection", "ثبت تزریق روزانه"],
+] as const;
+const auditInjectionTabs = [
+  ["schedule", "برنامه تزریق"],
+  ["approval", "منتظر تأیید یزدان"],
+  ["archive", "آرشیو برنامه‌های تزریق"],
+  ["report", "گزارش تزریق"],
+] as const;
+type PayrollTab = (typeof auditPayrollTabs)[number][0];
+type DailyFormTab = (typeof auditDailyFormTabs)[number][0];
+type InjectionTab = (typeof auditInjectionTabs)[number][0];
+const auditSection = (view: View, section?: string) => {
+  if (view === "qc-inspections") return qcSection(section);
+  const tabs = view === "warehouse" ? auditWarehouseTabs : view === "finance" ? auditFinanceTabs : view === "payroll" ? auditPayrollTabs : view === "forms" ? auditDailyFormTabs : view === "injection-plan" ? auditInjectionTabs : null;
+  return tabs?.find(([id]) => id === section)?.[0] || tabs?.[0]?.[0] || "";
+};
+
+export function AuditRouteDirectory({
   allowedViews,
-  records,
-  plans,
-  inventoryItems,
-  transfers,
-  loading,
-  canRecordModule,
-  canReviewPerformance,
-  canOpenPlan,
-  canOpenExecution,
+  onNavigate,
 }: {
-  setView: (view: View) => void;
   allowedViews: Set<View>;
-  records: ModuleRecord[];
-  plans: ProductionPlanRecord[];
-  inventoryItems: InventoryItem[];
-  transfers: WarehouseTransfer[];
-  loading: boolean;
-  canRecordModule: boolean;
-  canReviewPerformance: boolean;
-  canOpenPlan: boolean;
-  canOpenExecution: boolean;
+  onNavigate: (view: View, section?: string) => void;
 }) {
-  const today = toJalaliString(new Date());
-  const totals = records.reduce(
-    (sum, record) => ({
-      total: sum.total + record.totalCount,
-      healthy: sum.healthy + record.healthyCount,
-      repairRequired: sum.repairRequired + record.repairPendingCount,
-      repairedCorrected: sum.repairedCorrected + record.repairedCount,
-      previousReturns: sum.previousReturns + record.returnedCount,
-      minutes: sum.minutes + moduleLaborMinutes(record),
-    }),
-    {
-      total: 0,
-      healthy: 0,
-      repairRequired: 0,
-      repairedCorrected: 0,
-      previousReturns: 0,
-      minutes: 0,
-    },
-  );
-  const repairRate = totals.total
-    ? Math.round((totals.repairRequired / totals.total) * 1000) / 10
-    : 0;
-  const activePlans = plans.filter((plan) => plan.status === "active");
-  const todayPlans = activePlans.filter(
-    (plan) => plan.startDate <= today && plan.dueDate >= today,
-  );
-  const visiblePlans = todayPlans.length ? todayPlans : activePlans.slice(0, 4);
-  const lowStock = inventoryItems.filter(
-    (item) =>
-      Number(item.minQty) > 0 && Number(item.currentQty) <= Number(item.minQty),
-  );
-  const pendingPerformance = records.filter(
-    (record) => record.performanceState === "pending_supervisor",
-  );
-  const pendingTransfers = transfers.filter(
-    (transfer) => transfer.status !== "received",
-  );
-  const todayRecords = records.filter((record) => record.workDate === today);
-  const latestPlan = activePlans[0] || plans[0];
-  const latestBatchCode =
-    latestPlan?.planBatchCode || latestPlan?.planCode || "";
-  const latestPlanRows = latestPlan
-    ? plans.filter(
-        (plan) => (plan.planBatchCode || plan.planCode) === latestBatchCode,
-      )
-    : [];
-  const latestBatchTarget = latestPlanRows.reduce(
-    (sum, plan) => sum + Number(plan.targetCount),
-    0,
-  );
-  const roleTasks: Array<{
-    label: string;
-    detail: string;
-    view: View;
-    tone: string;
-  }> = [];
-  if (canRecordModule)
-    roleTasks.push({
-      label: "ثبت آمار ماژول امروز",
-      detail: `${formatNumber(todayRecords.length)} ثبت امروز`,
-      view: "module",
-      tone: "blue",
-    });
-  if (canReviewPerformance)
-    roleTasks.push({
-      label: "تأیید عملکرد پرسنل",
-      detail: `${formatNumber(pendingPerformance.length)} مورد منتظر بررسی`,
-      view: "performance",
-      tone: pendingPerformance.length ? "amber" : "green",
-    });
-  if (pendingTransfers.length)
-    roleTasks.push({
-      label: "پیگیری حواله‌های انبار",
-      detail: `${formatNumber(pendingTransfers.length)} حواله باز`,
-      view: "transfer",
-      tone: "amber",
-    });
-  if (lowStock.length)
-    roleTasks.push({
-      label: "رسیدگی به کسری موجودی",
-      detail: `${formatNumber(lowStock.length)} هشدار`,
-      view: "warehouse",
-      tone: "red",
-    });
-  if (!roleTasks.length)
-    roleTasks.push({
-      label: "مشاهده گزارش‌های مدیریتی",
-      detail: "اقدام فوری ثبت نشده است",
-      view: "reports",
-      tone: "green",
-    });
-  const availableTasks = roleTasks.filter(task => allowedViews.has(task.view));
-  if (!canOpenPlan && !canOpenExecution && !canRecordModule) {
-    const shortcuts: Array<{view: View; title: string; description: string}> = [
-      {view: "cleanroom-requests", title: "درخواست قطعات و تحویل", description: "مشاهده درخواست‌ها، ثبت تحویل و پیگیری اقلام"},
-      {view: "purchase", title: "درخواست و پیگیری خرید", description: "درخواست جدید، وضعیت خرید و رسید انبار"},
-      {view: "warehouse", title: "موجودی و گردش انبار", description: "موجودی قابل مشاهده و عملیات مجاز انبار"},
-      {view: "qc-inspections", title: "کنترل کیفیت", description: "بازرسی‌ها و سوابق کنترل کیفیت"},
-      {view: "sterile-dispatch", title: "خروج برای استریل", description: "پیگیری حواله‌های خروج کارخانه"},
-      {view: "payroll", title: "پرسنل و حضور", description: "حضور، مرخصی و کارپوشه پرسنل"},
-      {view: "chat", title: "گفت‌وگوی سازمانی", description: "پیام‌ها و هماهنگی‌های کاری"},
-    ].filter(item => allowedViews.has(item.view as View)) as Array<{view: View; title: string; description: string}>;
-    return <><section className="welcome-row"><div><p className="eyebrow">کارپوشه امروز</p><h1>کارهای من</h1><p>مسیرهای کاری در دسترس شما</p></div></section>
-      <div className="workspace-shortcuts">{shortcuts.map(item => <article className="panel workspace-shortcut" key={item.view}><h3>{item.title}</h3><p>{item.description}</p><button className="secondary" type="button" onClick={() => setView(item.view)}>بازکردن {item.title} ←</button></article>)}</div></>;
-  }
-  return (
-    <>
-      <section className="welcome-row">
-        <div>
-          <p className="eyebrow">نمای کلی امروز</p>
-          <h1>تابلوی تولید کارخانه</h1>
-          <p className="muted">
-            پیگیری برنامه‌های جاری، ماژول‌های تولید و وضعیت کنترل کیفیت
-          </p>
+  const [query, setQuery] = useState("");
+  const groups = [...new Set(navItems.filter(item => allowedViews.has(item.id)).map(item => item.group))].map(group => ({
+    group,
+    routes: navItems.filter(item => item.group === group && allowedViews.has(item.id)).flatMap(item =>
+      item.id === "qc-inspections"
+        ? qcSections.map(([section, label]) => ({ id: item.id, label, section }))
+        : item.id === "warehouse" || item.id === "finance" || item.id === "payroll" || item.id === "forms" || item.id === "injection-plan"
+          ? (item.id === "warehouse" ? auditWarehouseTabs : item.id === "finance" ? auditFinanceTabs : item.id === "payroll" ? auditPayrollTabs : item.id === "forms" ? auditDailyFormTabs : auditInjectionTabs).map(([section, label]) => ({ id: item.id, label, section }))
+        : [{ id: item.id, label: item.label, section: "" }],
+    ),
+  }));
+  const count = groups.reduce((total, group) => total + group.routes.length, 0);
+  const needle = normalizeSelectSearch(query);
+  const filtered = needle
+    ? groups.map(({ group, routes }) => ({
+        group,
+        routes: normalizeSelectSearch(group).includes(needle)
+          ? routes
+          : routes.filter(route => normalizeSelectSearch(route.label).includes(needle)),
+      })).filter(({ routes }) => routes.length > 0)
+    : groups;
+  return <section className="panel audit-route-panel" aria-labelledby="audit-route-title">
+    <div className="panel-head">
+      <div>
+        <p className="eyebrow">ممیز جامع سامانه</p>
+        <h2 id="audit-route-title">همهٔ فرم‌ها و مسیرهای قابل بررسی</h2>
+        <p className="form-hint">از اینجا مستقیم وارد هر بخش شوید. فرم‌های کنترل کیفیت جداگانه فهرست شده‌اند.</p>
+      </div>
+      <span className="badge blue">{formatNumber(count)} مسیر</span>
+    </div>
+    <label className="audit-route-search">جست‌وجو در همهٔ فرم‌ها و مسیرها
+      <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="مثلاً قطعات تزریقی، خرید یا انبار" />
+    </label>
+    <div className="audit-route-groups">
+      {filtered.map(({group,routes}) => <details key={group} open={Boolean(needle) || group === "کنترل کیفیت"}>
+        <summary>{group}<span>{formatNumber(routes.length)}</span></summary>
+        <div className="audit-route-links">
+          {routes.map(route => <button type="button" key={`${route.id}:${route.section}`} onClick={() => onNavigate(route.id,route.section)}>
+            {route.label}<span aria-hidden="true">←</span>
+          </button>)}
         </div>
-        <button
-          className="primary"
-          onClick={() => setView(canRecordModule ? "module" : "reports")}
-        >
-          <span>{canRecordModule ? "＋" : "↗"}</span>{" "}
-          {canRecordModule ? "ثبت آمار امروز" : "مشاهده گزارش‌ها"}
-        </button>
-      </section>
+      </details>)}
+    </div>
+    {needle && !filtered.length && <p role="status">فرم یا مسیری با این عبارت پیدا نشد.</p>}
+  </section>;
+}
 
-      <section className="notice">
-        <div className="pulse" />
-        <b>تابلوی امروز کارخانه</b>
-        <span>
-          {loading
-            ? "در حال دریافت اطلاعات…"
-            : `${formatNumber(todayRecords.length)} ثبت امروز · ${formatNumber(visiblePlans.length)} برنامه در جریان · بدون داده آزمایشی`}
-        </span>
-      </section>
-
-      <section
-        className="panel role-workbench"
-        aria-labelledby="my-tasks-title"
-      >
-        <div className="panel-head">
-          <div>
-            <p className="eyebrow">کارپوشه نقش شما</p>
-            <h2 id="my-tasks-title">کارهای من</h2>
-          </div>
-          <span className="badge blue">
-            {formatNumber(roleTasks.length)} مسیر
-          </span>
-        </div>
-        <div className="role-task-grid">
-          {roleTasks.slice(0, 4).map((task) => (
-            <button
-              type="button"
-              key={`${task.view}-${task.label}`}
-              onClick={() => setView(task.view)}
-            >
-              <span className={`badge ${task.tone}`}>{task.detail}</span>
-              <b>{task.label}</b>
-              <i aria-hidden="true">←</i>
-            </button>
-          ))}
-        </div>
-      </section>
-
-      <section className="kpi-grid">
-        <article className="kpi-card accent-card">
-          <div className="kpi-top">
-            <span>آخرین برنامه ماهانه</span>
-            <b className={`badge ${latestPlan ? "green" : "neutral"}`}>
-              {latestPlan
-                ? `${formatNumber(latestPlanRows.length)} محصول`
-                : "بدون برنامه"}
-            </b>
-          </div>
-          <strong>{latestPlan ? formatNumber(latestBatchTarget) : "—"}</strong>
-          <div className="progress">
-            <i style={{ width: latestPlan ? "8%" : "0%" }} />
-          </div>
-          <small>
-            {latestPlan
-              ? `${latestPlanRows.map((plan) => plan.productName).join("، ")} · ${latestPlan.planMonth}`
-              : "از بخش برنامه تولید، اولین برنامه را ثبت کنید."}
-          </small>
-        </article>
-        <article className="kpi-card">
-          <div className="kpi-top">
-            <span>تولید سالم ثبت‌شده</span>
-            <b className="badge blue">داده واقعی</b>
-          </div>
-          <strong>{formatNumber(totals.healthy)}</strong>
-          <small>از {formatNumber(totals.total)} عدد تولید ناخالص</small>
-        </article>
-        <article className="kpi-card">
-          <div className="kpi-top">
-            <span>نفر–محصول ثبت‌شده</span>
-            <b className="badge neutral">
-              {formatNumber(
-                new Set(records.flatMap(record => moduleParticipants(record).map(person => person.personnelId || person.name))).size,
-              )}{" "}
-              اپراتور
-            </b>
-          </div>
-          <strong>
-            {(totals.minutes / 60).toLocaleString("fa-IR", {
-              maximumFractionDigits: 1,
-            })}
-          </strong>
-          <small>ساعت کارکرد واقعی ثبت‌شده</small>
-        </article>
-        <article className="kpi-card">
-          <div className="kpi-top">
-            <span>نرخ تعمیری ثبت‌شده</span>
-            <b className="badge amber">محاسبه خودکار</b>
-          </div>
-          <strong>{repairRate.toLocaleString("fa-IR")}٪</strong>
-          <small>
-            {formatNumber(totals.repairRequired)} تعمیری · {formatNumber(totals.repairedCorrected)} اصلاح‌شده
-          </small>
-        </article>
-      </section>
-
-      <section className="factory-board">
-        <article className="panel board-card plan-board">
-          <div className="panel-head">
-            <div>
-              <p className="eyebrow">۱. کار امروز</p>
-              <h3>برنامه‌های در جریان</h3>
-            </div>
-            <span className="badge blue">
-              {formatNumber(visiblePlans.length)} برنامه
-            </span>
-          </div>
-          {visiblePlans.length ? (
-            <ul className="board-list">
-              {visiblePlans.slice(0, 3).map((plan) => (
-                <li key={plan.id}>
-                  <span>▦</span>
-                  <div>
-                    <b>{plan.productName}</b>
-                    <small>
-                      {plan.planCode} · هدف {formatNumber(plan.targetCount)} ·
-                      تا {normalizeJalaliDate(plan.dueDate)}
-                    </small>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="board-empty">
-              برای امروز برنامهٔ فعالی ثبت نشده است.
-            </p>
-          )}
-          <button className="wide-link" onClick={() => setView("plan")}>
-            برنامه تولید را باز کن ←
-          </button>
-        </article>
-        <article
-          className={`panel board-card ${lowStock.length ? "alert-board" : "safe-board"}`}
-        >
-          <div className="panel-head">
-            <div>
-              <p className="eyebrow">۲. تامین و انبار</p>
-              <h3>هشدار موجودی</h3>
-            </div>
-            <span className={`badge ${lowStock.length ? "red" : "green"}`}>
-              {lowStock.length
-                ? `${formatNumber(lowStock.length)} هشدار`
-                : "کافی"}
-            </span>
-          </div>
-          {lowStock.length ? (
-            <ul className="board-list">
-              {lowStock.slice(0, 3).map((item) => (
-                <li key={item.id}>
-                  <span>!</span>
-                  <div>
-                    <b>{item.itemName}</b>
-                    <small>
-                      {formatNumber(item.currentQty)} از حداقل{" "}
-                      {formatNumber(item.minQty)} {item.unit} ·{" "}
-                      {item.lotNumber || "بدون Lot"}
-                    </small>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="board-empty">هیچ قلمی در حداقل موجودی نیست.</p>
-          )}
-          <button className="wide-link" onClick={() => setView("warehouse")}>
-            موجودی و هشدارها ←
-          </button>
-        </article>
-        <article
-          className={`panel board-card ${pendingPerformance.length || pendingTransfers.length ? "attention-board" : "safe-board"}`}
-        >
-          <div className="panel-head">
-            <div>
-              <p className="eyebrow">۳. اقدام سرپرست</p>
-              <h3>موارد منتظر تأیید</h3>
-            </div>
-            <span
-              className={`badge ${pendingPerformance.length || pendingTransfers.length ? "amber" : "green"}`}
-            >
-              {formatNumber(
-                pendingPerformance.length + pendingTransfers.length,
-              )}{" "}
-              مورد
-            </span>
-          </div>
-          <ul className="board-list">
-            <li>
-              <span>◷</span>
-              <div>
-                <b>عملکرد پرسنل</b>
-                <small>
-                  {pendingPerformance.length
-                    ? `${formatNumber(pendingPerformance.length)} فرم منتظر تأیید سرپرست`
-                    : "فرم تأییدنشده‌ای وجود ندارد"}
-                </small>
-              </div>
-            </li>
-            <li>
-              <span>⇄</span>
-              <div>
-                <b>حواله‌های انبار</b>
-                <small>
-                  {pendingTransfers.length
-                    ? `${formatNumber(pendingTransfers.length)} حواله منتظر ارسال یا دریافت`
-                    : "حواله بازی وجود ندارد"}
-                </small>
-              </div>
-            </li>
-          </ul>
-          <button
-            className="wide-link"
-            onClick={() =>
-              setView(canReviewPerformance ? "performance" : "transfer")
-            }
-          >
-            {canReviewPerformance
-              ? "کارپوشه تأیید عملکرد ←"
-              : "مشاهده حواله‌ها ←"}
-          </button>
-        </article>
-      </section>
-
-      <section className="dashboard-grid">
-        <article className="panel activity-panel">
-          <div className="panel-head">
-            <div>
-              <h3>آخرین ثبت‌های امروز</h3>
-              <p>ماژول‌های ثبت‌شده در تاریخ {today}</p>
-            </div>
-            <span className="live">
-              <i /> زنده
-            </span>
-          </div>
-          <ul className="activity-list">
-            {todayRecords.length ? (
-              todayRecords.slice(0, 5).map((record) => (
-                <li key={record.id}>
-                  <span className="activity-icon done">✓</span>
-                  <div>
-                    <b>{record.moduleName}</b>
-                    <small>
-                      ثبت توسط {record.operatorName} · تعمیری{" "}
-                      {formatNumber(record.repairPendingCount)} · مرجوعی مرحله قبل{" "}
-                      {formatNumber(record.returnedCount)}
-                    </small>
-                  </div>
-                  <strong>{formatNumber(record.healthyCount)} سالم</strong>
-                </li>
-              ))
-            ) : (
-              <li>
-                <span className="activity-icon wait">…</span>
-                <div>
-                  <b>هنوز ثبت امروز نداریم</b>
-                  <small>{canRecordModule ? "اولین فرم ماژول را ثبت کنید." : "هنوز ثبت قابل مشاهده‌ای برای امروز وجود ندارد."}</small>
-                </div>
-                <strong>باز</strong>
-              </li>
-            )}
-          </ul>
-          <button
-            className="wide-link"
-            onClick={() => setView(canRecordModule ? "module" : "reports")}
-          >
-            {canRecordModule ? "ثبت آمار امروز ←" : "مشاهده گزارش ماژول‌ها ←"}
-          </button>
-        </article>
-      </section>
-
-      {allowedViews.has("plan") && (
-      <section className="panel today-plan">
-        <div className="panel-head">
-          <div>
-            <h3>
-              {latestPlan
-                ? `برنامه فعال ${latestPlan.productName}`
-                : "هنوز برنامه تولیدی ثبت نشده است"}
-            </h3>
-            <p>
-              {latestPlan
-                ? `هدف ${formatNumber(latestPlan.targetCount)} عدد · موعد ${displayDigits(normalizeJalaliDate(latestPlan.dueDate))}`
-                : "اولین برنامه واقعی را ثبت کنید؛ برنامه نمونه حذف شده است."}
-            </p>
-          </div>
-          {canOpenPlan && <button className="ghost" onClick={() => setView("plan")}>
-            {latestPlan ? "مشاهده برنامه" : "ثبت برنامه"}
-          </button>}
-        </div>
-        <div className="empty-plan-flow">
-          <span>{latestPlan ? "مرحله بعد" : "شروع"}</span>
-          <div>
-            <b>
-              {latestPlan
-                ? "پیگیری اجرای برنامه تولید"
-                : "ثبت برنامه ماهانه توسط مدیر تولید"}
-            </b>
-            <small>
-              {latestPlan
-                ? "وضعیت اجرای برنامه و اقدام‌های مرتبط را پیگیری کنید."
-                : "هیچ عدد آزمایشی در این بخش نمایش داده نمی‌شود."}
-            </small>
-            {canOpenExecution && <button type="button" className="text-button" onClick={() => setView("work-orders")}>مشاهده برنامه اجرایی ←</button>}
-          </div>
-        </div>
-      </section>
-      )}
-    </>
-  );
+function Dashboard({user,allowedViews,onNavigate,onTask,onNotice,notices}: {
+  user: FactoryUser; allowedViews:Set<View>;
+  onNavigate:(view:View,section?:string)=>void;
+  onTask:(task:WorkbenchTask)=>void;
+  onNotice:(notice:UserNotification)=>void;
+  notices:UserNotification[];
+}) {
+  return <div className="role-workbench"><DailyReportReminder userId={user.id} onOpen={()=>onNavigate('daily-reports')}/><RoleWorkbench key={user.id} user={user} allowedViews={allowedViews}
+    notices={notices} onNavigate={(target,section)=>onNavigate(target as View,section)} onTask={onTask}
+    onNotice={notice=>{const original=notices.find(row=>row.id===notice.id);if(original)onNotice(original);}}
+    directory={isQaOwner(user)?<AuditRouteDirectory allowedViews={allowedViews} onNavigate={onNavigate}/>:undefined}/></div>;
 }
 
 function OperationDetails({ value }: { value?: string }) {
-  let details: Record<string, string> = {};
+  let details: Record<string, any> = {};
   try { details = JSON.parse(value || "{}"); } catch { return null; }
-  const labels: Record<string,string> = { counter: "شمارنده", productSize: "سایز / مدل", productionConditions: "شرایط تولید", exitDate: "تاریخ خروج", lotNumber: "لات نامبر", needleType: "نوع سوزن" };
-  return <>{Object.entries(labels).filter(([key]) => typeof details?.[key] === "string" && details[key]).map(([key,label]) => <small className="table-subline" key={key}>{label}: {key === "needleType" ? details[key] === "fire" ? "فایر" : "محصول نهایی" : details[key]}</small>)}</>;
+  const labels: Record<string,string> = { counter: "شمارنده", productSize: "سایز / مدل", productionConditions: "شرایط تولید", exitDate: "تاریخ خروج", lotNumber: "لات نامبر", needleType: "نوع سوزن", jawCondition:"وضعیت فک فلزی",disassemblySize:"سایز دمونتاژ", workInstruction: "دستورالعمل کار" };
+  if(details.supportWork){const work=details.supportWork;labels.supportWork='قطعهٔ فعالیت جانبی';details.supportWork=`${work.partName} · ${formatNumber(work.quantity)} عدد · سایز ${displayDigits(work.size)}${work.productName?' · '+work.productName:''}`;}
+  return <><InjectionDailySummary value={details.injection}/>{Object.entries(labels).filter(([key]) => typeof details?.[key] === "string" && details[key]).map(([key,label]) => <small className="table-subline" key={key}>{label}: {key === "needleType" ? details[key] === "fire" ? "فایر" : "محصول نهایی" : key==="jawCondition"?details[key]==="new"?"نو":"دمونتاژی":details[key]}</small>)}{Array.isArray(details.leakTests)&&details.leakTests.map((row:any)=><small key={row.part} className="table-subline">{row.part==="canula"?"کانولا":"اولتراسونیک"}: کل {formatNumber(row.totalCount)} · نشتی {formatNumber(row.leakCount)}</small>)}{Array.isArray(details.defectRows)&&details.defectRows.map((row:any)=><small key={row.reason} className="table-subline">{row.reason}: {formatNumber(row.count)}</small>)}</>;
 }
 
 function moduleOptionsForProduct(productName: string) {
@@ -4195,14 +4020,21 @@ export function ModuleForm({
   const returnReasonOptions = activeDefinitions("scrap_reason").map(
     (row) => row.name,
   );
-  const moduleProducts = products.filter((product) =>
-    Boolean(product.isActive),
-  );
+  const canChoosePhysicalMode=canRecordIndependentStatistics(currentUser);
+  const [physicalMode,setPhysicalMode]=useState(()=>productionRecordModeForUser(currentUser)==='operational');
+  useEffect(()=>setPhysicalMode(productionRecordModeForUser(currentUser)==='operational'),[currentUser.id]);
+  const statisticsOnly=canChoosePhysicalMode&&!physicalMode;
+  const moduleProducts = activityProducts(products);
   const [productName, setProductName] = useState(moduleProducts[0]?.name || "");
+  const [leakCounts,setLeakCounts]=useState({canula:0,ultrasonic:0});
+  const [leakTotals,setLeakTotals]=useState({canula:0,ultrasonic:0});
+  const [disassemblySize,setDisassemblySize]=useState("");
   const [module, setModule] = useState("");
   const [activityType, setActivityType] = useState<"production" | "support">("production");
   const [activityName, setActivityName] = useState("");
-  const supportActivities = ["نظافت", "پلیسه‌گیری", "تزریق"] as const;
+  const [supportWork,setSupportWork]=useState(emptySupportWork);
+  const [workInstruction, setWorkInstruction] = useState("");
+
   const isSupportActivity = activityType === "support";
   const [personnel, setPersonnel] = useState<PersonnelRecord[]>([]);
   const [shifts, setShifts] = useState<WorkShift[]>([]);
@@ -4226,13 +4058,15 @@ export function ModuleForm({
   ]);
   const [wasteRows, setWasteRows] = useState<Array<{ part: string; count: number; reason: string; detail: string }>>([]);
   const [savedId, setSavedId] = useState("");
+  const [savedConsumption,setSavedConsumption]=useState<ProductionConsumption|null|undefined>(undefined);
+  const [refreshWarning,setRefreshWarning]=useState("");
   const [draftNotice, setDraftNotice] = useState("");
   const [draftRevision, setDraftRevision] = useState(0);
   const draftForm = useRef<HTMLFormElement>(null);
   const restoringContext = useRef<{ product: string; module: string } | null>(null);
   const [draftAvailable, setDraftAvailable] = useState(false);
   useEffect(() => { try { setDraftAvailable(Boolean(localStorage.getItem(`bpa-module-draft-${currentUser.id}`))); } catch {} }, [currentUser.id]);
-  const [inventoryPreview, setInventoryPreview] = useState<{ key: string; inputs: Array<{ name: string; requiredQty: number; availableQty: number; shortage: number; reusable: boolean }>; output: string; outputQty: number; destination: string; issues: string[] } | null>(null);
+  const [inventoryPreview, setInventoryPreview] = useState<{ key: string; inputs: Array<{ name: string; unit?: string; requiredQty: number; availableQty: number; cleanroomQty?:number; shortage: number; reusable: boolean }>; output: string; outputQty: number; destination: string; issues: string[] } | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const previewKey = JSON.stringify({ productName, moduleName: module, totalCount: total, healthyCount: healthy, wasteRows });
   const previewInventory = async () => {
@@ -4248,6 +4082,7 @@ export function ModuleForm({
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  useEffect(()=>{if(module==='تست نشتی'&&!isSupportActivity){const parts=leakTestParts(productName),all=parts.reduce((n,p)=>n+leakTotals[p],0),leaks=parts.reduce((n,p)=>n+leakCounts[p],0);setTotal(all);setHealthy(Math.max(0,all-leaks));setRepairRequired(leaks);}},[module,isSupportActivity,leakTotals,leakCounts,productName]);
   const accountedTotal = healthy + repairRequired;
   const countsBalanced = accountedTotal === total;
   const correctedCountValid = repairedCorrected <= healthy;
@@ -4267,12 +4102,22 @@ export function ModuleForm({
         Number(b.status === "active") - Number(a.status === "active") ||
         b.revisionNo - a.revisionNo,
     )[0];
-  const productModuleLines = useMemo(() => bomLines.filter(line => line.bomRevisionId === activeRevision?.id), [bomLines, activeRevision?.id]);
-  const availableModules = useMemo(() => buildModuleContext(modulesForProduct(productName), productModuleLines), [productName, productModuleLines]);
+  const productModuleLines = useMemo(() => {
+    if(!isSharedTrocar(productName))return bomLines.filter(line=>line.bomRevisionId===activeRevision?.id);
+    const ids=new Set(products.filter(p=>sharedTrocarName(p.name)===productName).map(p=>p.id));
+    const revisionIds=new Set([...ids].map(id=>revisions.filter(r=>r.productId===id).sort((a,b)=>Number(b.status==='active')-Number(a.status==='active')||b.revisionNo-a.revisionNo)[0]?.id));
+    return bomLines.filter(line=>revisionIds.has(line.bomRevisionId));
+  }, [bomLines, activeRevision?.id,productName,products,revisions]);
+  const [flowOptions,setFlowOptions]=useState<{productName:string;active:boolean;routes:Array<{label:string;title:string;group:string;parts:string[]}>}>({productName:'',active:false,routes:[]});
+  const [flowError,setFlowError]=useState('');
+  useEffect(()=>{let cancelled=false;setFlowError('');setFlowOptions({productName,active:false,routes:[]});if(!productName||isSupportActivity)return;fetch('/api/module-records?optionsFor='+encodeURIComponent(productName),{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||'دریافت مسیر ماژول انجام نشد.');if(!cancelled)setFlowOptions({...d,productName});}).catch(e=>{if(!cancelled)setFlowError(e.message);});return()=>{cancelled=true;};},[productName,isSupportActivity]);
+  // Old-product routes must never drive selection during the new product's render.
+  const productFlowOptions=flowOptions.productName===productName?flowOptions:null;
+  const availableModules = useMemo(() => (productFlowOptions?.active?productFlowOptions.routes:buildModuleContext(modulesForProduct(productName), productModuleLines)).filter(row=>!isSharedTrocar(productName)||!/بسته.?بندی/.test(row.label)), [productName, productModuleLines,productFlowOptions]);
   const moduleOptions = useMemo(() => availableModules.map(row => row.label), [availableModules]);
   const previousSources = useMemo(() => previousModuleSources(module, availableModules, productModuleLines), [module, availableModules, productModuleLines]);
   const previousParts = useMemo(() => moduleReturnParts(module, availableModules, productModuleLines), [module, availableModules, productModuleLines]);
-  const ownParts = availableModules.find(row => row.label === module)?.parts || [];
+  const ownParts = moduleWasteParts(productName,module,availableModules);
   const actualMinutes = effectiveWorkMinutes(
     startTime,
     endTime,
@@ -4290,7 +4135,9 @@ export function ModuleForm({
     ? performanceStandard.maxPerHour * effectiveHours
     : 0;
   const performanceResult =
-    !performanceStandard
+    helpers.length > 0
+      ? "نیازمند استاندارد تیمی"
+      : !performanceStandard
       ? "استاندارد تعریف نشده"
       : !actualMinutes
       ? "ثبت ساعت مفید لازم است"
@@ -4300,6 +4147,28 @@ export function ModuleForm({
           ? "بالاتر از حداکثر"
           : "داخل بازه";
 
+  const reviewIssues:FormIssue[]=[];
+  if(flowError&&!isSupportActivity)reviewIssues.push({target:'module-work',message:flowError});
+  if(personnelLoading)reviewIssues.push({target:"module-work",message:"منتظر دریافت فهرست پرسنل و شیفت‌ها بمانید."});
+  if(personnelLoadError)reviewIssues.push({target:"module-work",message:personnelLoadError});
+  if(!operatorName)reviewIssues.push({target:"module-work",message:"پرسنل اصلی را انتخاب کنید."});
+  if(isSupportActivity?!activityName:!productName||!module)reviewIssues.push({target:"module-work",message:isSupportActivity?"فعالیت جانبی را انتخاب کنید.":"محصول و ماژول همان محصول را انتخاب کنید."});
+  if(actualMinutes<=0)reviewIssues.push({target:"module-time",message:"ساعت شروع، پایان و توقف باید کارکرد مفید بیشتر از صفر ایجاد کنند."});
+  for(const [index,row] of helpers.entries()){
+    if(!row.personnelId){reviewIssues.push({target:"module-work",message:`پرسنل نفر کمکی ${index+1} را انتخاب کنید یا ردیف خالی را حذف کنید.`});continue;}
+    try{helperMinutes({...row,startTime:row.startTime||startTime,endTime:row.endTime||endTime,downtimeMinutes:row.downtimeMinutes??downtimeMinutes},{startTime,endTime});}catch(reason){reviewIssues.push({target:"module-work",message:`نفر کمکی ${index+1}: ${reason instanceof Error?reason.message:"بازه کار معتبر نیست."}`});}
+  }
+  if(isSupportActivity&&disassemblyActivity(activityName)&&!disassemblySize)reviewIssues.push({target:"module-work",message:"سایز قطعهٔ دمونتاژ را انتخاب کنید."});
+  const hasSupportWork=Boolean(supportWork.partName||supportWork.quantity||supportWork.size||supportWork.productName);
+  if(isSupportActivity&&(['پلیسه‌گیری','اصلاح پک‌های مرجوعی'].includes(activityName)||hasSupportWork)&&(!supportWork.partName.trim()||!supportWork.size.trim()||!Number.isSafeInteger(supportWork.quantity)||supportWork.quantity<=0))reviewIssues.push({target:'module-work',message:'نام قطعه، تعداد صحیح مثبت و سایز فعالیت جانبی را تکمیل کنید.'});
+  if(!isSupportActivity&&module==='تست نشتی')for(const part of leakTestParts(productName))if(leakCounts[part]>leakTotals[part])reviewIssues.push({target:'module-counts',message:`نشتی ${part==='canula'?'کانولا':'اولتراسونیک'} بیشتر از تعداد کل همان قطعه است.`});
+  if(!isSupportActivity){
+    if(!countsBalanced)reviewIssues.push({target:"module-counts",message:"جمع سالم و تعمیری باید برابر تعداد کل باشد."});
+    if(!correctedCountValid)reviewIssues.push({target:"module-counts",message:"تعمیری اصلاح‌شده زیرمجموعه سالم است و نباید بیشتر از آن باشد."});
+    if(previousModuleReturnDetailTotal!==previousModuleReturn||returnRows.some(row=>row.count>0&&!previousParts.includes(row.part)))reviewIssues.push({target:"module-returns",message:"جمع و قطعات مرجوعی را با تعداد مرجوعی و مرحله قبل تطبیق دهید."});
+    if(wasteRows.some(row=>!ownParts.includes(row.part)||!Number.isSafeInteger(row.count)||row.count<=0))reviewIssues.push({target:"module-waste",message:"هر ردیف ضایعات باید قطعه همین ماژول و تعداد صحیح مثبت داشته باشد."});
+  }
+
   const loadModulePersonnel = useCallback(async () => {
     setPersonnelLoading(true);
     setPersonnelLoadError("");
@@ -4307,14 +4176,14 @@ export function ModuleForm({
       const response = await fetch("/api/payroll", { cache: "no-store" });
       const data = await response.json() as { personnel?: PersonnelRecord[]; shifts?: WorkShift[]; error?: string };
       if (!response.ok) throw new Error(data.error || "فهرست پرسنل دریافت نشد.");
-      setPersonnel(data.personnel || []);
+      setPersonnel(sortPersonnel(data.personnel || []));
       setShifts(data.shifts || []);
     } catch (error) { setPersonnelLoadError(error instanceof Error ? error.message : "فهرست پرسنل دریافت نشد."); }
     finally { setPersonnelLoading(false); }
   }, []);
   useEffect(() => { void loadModulePersonnel(); }, [loadModulePersonnel]);
 
-  const assemblyOperators = personnel.filter((person) => Boolean(person.isActive));
+  const assemblyOperators = personnel.filter(isAssemblyPersonnel);
 
   useEffect(() => {
     if (
@@ -4325,9 +4194,8 @@ export function ModuleForm({
   }, [moduleProducts, productName]);
 
   useEffect(() => {
-    if (moduleOptions.length && !moduleOptions.includes(module))
-      setModule(moduleOptions[0]);
-    if (!moduleOptions.length && module) setModule("");
+    // A queued route refresh may run after a user's selection; validate the latest value.
+    setModule(current => moduleOptions.includes(current) ? current : moduleOptions[0] || "");
   }, [module, moduleOptions]);
 
   useEffect(() => {
@@ -4337,7 +4205,7 @@ export function ModuleForm({
       { part: "", count: 0, reason: "سایر", detail: "" },
     ]);
     setPreviousModuleReturn(0);
-    setWasteRows([]);
+    setWasteRows([]);setLeakCounts({canula:0,ultrasonic:0});setLeakTotals({canula:0,ultrasonic:0});
   }, [productName, module]);
 
   const saveDraft = (form: HTMLFormElement) => {
@@ -4345,7 +4213,7 @@ export function ModuleForm({
     try { localStorage.setItem(
       `bpa-module-draft-${currentUser.id}`,
       JSON.stringify({
-        version: 2, operatorName, operatorPersonnelId, helpers, startTime, endTime, activityType, activityName,
+        version: 7, recordMode: statisticsOnly ? RECORD_MODE_STATISTICS : 'operational', supportWork, leakCounts, leakTotals, disassemblySize, operatorName, operatorPersonnelId, helpers, startTime, endTime, activityType, activityName, workInstruction,
         values,
         productName,
         module,
@@ -4363,13 +4231,31 @@ export function ModuleForm({
     );
     setDraftAvailable(true);
     } catch { setError("ذخیره پیش‌نویس روی این دستگاه ممکن نشد؛ فرم را نبندید."); return; }
+    form.dispatchEvent(new Event("bpa:form-saved", { bubbles: true }));
     setDraftNotice("پیش‌نویس روی همین دستگاه ذخیره شد؛ هنوز به سوابق تولید اضافه نشده است.");
   };
 
-  const restoreDraft = () => {
+  const deleteDraft = async () => {
+    const confirmed = await openDialog({
+      title: "حذف پیش‌نویس این دستگاه",
+      description: "نسخهٔ ذخیره‌شدهٔ این فرم حذف می‌شود. اطلاعاتی که اکنون در فرم باز است تا زمان خروج باقی می‌ماند و هنوز ثبت تولید نیست.",
+      confirmLabel: "حذف پیش‌نویس",
+      tone: "danger",
+    });
+    if (!confirmed) return;
+    try {
+      localStorage.removeItem(`bpa-module-draft-${currentUser.id}`);
+      setDraftAvailable(false);
+      draftForm.current?.dispatchEvent(new Event("bpa:form-unsaved", { bubbles: true }));
+      setDraftNotice("پیش‌نویس ذخیره‌شده حذف شد؛ اطلاعات فرم باز را پیش از خروج ثبت یا دوباره ذخیره کنید.");
+    } catch { setError("حذف پیش‌نویس روی این دستگاه ممکن نشد؛ دوباره تلاش کنید."); }
+  };
+
+  const applyDraft = () => {
     try {
       const saved = JSON.parse(localStorage.getItem(`bpa-module-draft-${currentUser.id}`) || "null");
       if (!saved || typeof saved !== "object" || !moduleProducts.some(product => product.name === saved.productName)) throw new Error("محصول پیش‌نویس در فهرست جاری نیست؛ ابتدا تعاریف را بررسی کنید.");
+      if(canChoosePhysicalMode)setPhysicalMode(productionRecordModeForUser(currentUser,saved.recordMode)==='operational');
       restoringContext.current = { product: saved.productName, module: String(saved.module || "") };
       setProductName(saved.productName); setModule(String(saved.module || ""));
       const count = (value: unknown) => Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : 0;
@@ -4379,6 +4265,10 @@ export function ModuleForm({
       setHelpers(Array.isArray(saved.helpers) ? saved.helpers : []);
       setStartTime(String(saved.startTime || "07:00")); setEndTime(String(saved.endTime || "17:00"));
       setActivityType(saved.activityType === "support" ? "support" : "production"); setActivityName(String(saved.activityName || ""));
+      setWorkInstruction(String(saved.workInstruction || ""));
+      setLeakCounts({canula:count(saved.leakCounts?.canula),ultrasonic:count(saved.leakCounts?.ultrasonic)});
+      setLeakTotals({canula:count(saved.leakTotals?.canula),ultrasonic:count(saved.leakTotals?.ultrasonic)});setDisassemblySize(String(saved.disassemblySize||""));
+      setSupportWork(saved.supportWork||emptySupportWork());
       setReturnRows(Array.isArray(saved.returnRows) ? saved.returnRows : []); setWasteRows(Array.isArray(saved.wasteRows) ? saved.wasteRows : []);
       setInventoryPreview(null);
       window.requestAnimationFrame(() => {
@@ -4389,62 +4279,30 @@ export function ModuleForm({
           Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(field, String(value ?? ""));
           field.dispatchEvent(new Event("input", { bubbles: true })); field.dispatchEvent(new Event("change", { bubbles: true }));
         }
+        draftForm.current?.dispatchEvent(new Event("bpa:form-saved", { bubbles: true }));
       });
       setDraftRevision(value => value + 1);
       setDraftNotice("پیش‌نویس بازیابی شد؛ پرسنل، شیفت و موجودی را پیش از ثبت بررسی کنید.");
     } catch (error) { setError(error instanceof Error ? error.message : "پیش‌نویس خوانده نشد."); }
   };
 
+  const restoreDraft=()=>void requestFormContextChange(draftForm.current,applyDraft);
+
+  const clearModuleEntry=()=>{setLeakCounts({canula:0,ultrasonic:0});setLeakTotals({canula:0,ultrasonic:0});setTotal(0);setHealthy(0);setRepairRequired(0);setRepairedCorrected(0);setWashing(0);setPreviousModuleReturn(0);setReturnRows([]);setWasteRows([]);setHelpers([]);setSupportWork(emptySupportWork());setWorkInstruction("");setInventoryPreview(null);setSavedId("");setError("");setDraftRevision(value=>value+1);};
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!isSupportActivity && (!countsBalanced || !correctedCountValid)) return;
-    if (!isSupportActivity && (!productName || !module)) {
-      setError("ابتدا محصول و سپس ماژول همان محصول را انتخاب کنید.");
-      return;
-    }
-    if (isSupportActivity && !activityName) {
-      setError("فعالیت جانبی را انتخاب کنید.");
-      return;
-    }
-    if (helpers.some(row => !row.personnelId)) {
-      setError("پرسنل هر ردیف نفر کمکی را انتخاب کنید یا ردیف خالی را حذف کنید.");
-      return;
-    }
-    if (!operatorName) {
-      setError("نام پرسنل را انتخاب کنید.");
-      return;
-    }
-    if (actualMinutes <= 0) {
-      setError(
-        "ساعت شروع، پایان و توقف باید کارکرد مفید بیشتر از صفر ایجاد کنند.",
-      );
-      return;
-    }
-    if (
-      !isSupportActivity &&
-      previousModuleReturnDetailTotal !== previousModuleReturn
-    ) {
-      setError(
-        "جمع ردیف‌های مرجوعی ماژول قبل باید با تعداد مرجوعی برابر باشد.",
-      );
-      return;
-    }
-    if (!isSupportActivity && returnRows.some(row => row.count > 0 && !previousParts.includes(row.part))) {
-      setError("قطعه مرجوعی باید از ارتباط ثبت‌شده مرحله قبل انتخاب شود؛ در صورت نبود ارتباط، ابتدا مسیر تولید را تأیید کنید.");
-      return;
-    }
-    if (!isSupportActivity && wasteRows.some(row => !ownParts.includes(row.part) || !Number.isSafeInteger(row.count) || row.count <= 0)) {
-      setError("برای هر ردیف ضایعات، قطعه همین ماژول و تعداد صحیح مثبت انتخاب کنید.");
-      return;
-    }
+    if(saving)return;
+    if(reviewIssues.length){setError(reviewIssues[0].message);focusReviewTarget(draftForm.current,reviewIssues[0].target);return;}
     setSaving(true);
     setError("");
+    setSavedId("");setSavedConsumption(undefined);setRefreshWarning("");
     const form = new FormData(event.currentTarget);
     try {
       const response = await operationFetch("/api/module-records", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          ...(statisticsOnly?{recordMode:RECORD_MODE_STATISTICS,inventoryPolicy:'if_available'}:{}),
           workDate: form.get("workDate"),
           operatorUserId: operatorPersonnelId,
           operatorPersonnelId,
@@ -4472,21 +4330,25 @@ export function ModuleForm({
             (row) => Number(row.count) > 0,
           ),
           wasteRows: isSupportActivity ? [] : wasteRows,
-          needleType: !isSupportActivity && module === "ربات سوزن" ? form.get("needleType") : "",
-          performanceMinPerHour: isSupportActivity ? 0 : performanceStandard?.minPerHour || 0,
-          performanceMaxPerHour: isSupportActivity ? 0 : performanceStandard?.maxPerHour || 0,
+          needleType: !isSupportActivity && ["ربات سوزن","QC سوزن"].includes(module) ? form.get("needleType") : "",
+          performanceMinPerHour: isSupportActivity || helpers.length ? 0 : performanceStandard?.minPerHour || 0,
+          performanceMaxPerHour: isSupportActivity || helpers.length ? 0 : performanceStandard?.maxPerHour || 0,
           notes: form.get("notes"),
+          workInstruction,supportWork:isSupportActivity&&hasSupportWork?supportWork:undefined,jawCondition:!isSupportActivity&&["مونتاژ فک فلزی","QC مرحلهٔ نهایی"].includes(module)?form.get("jawCondition"):undefined,disassemblySize:isSupportActivity?disassemblySize:undefined,
+          leakTests:!isSupportActivity&&module==='تست نشتی'?leakTestParts(productName).map(part=>({part,totalCount:leakTotals[part],leakCount:leakCounts[part]})):undefined,
+          defectRows: module==='تست نشتی'?leakTestParts(productName).map(part=>({reason:part==='canula'?'نشتی کانولا':'نشتی اولتراسونیک',count:leakCounts[part]})).filter(row=>row.count>0):[],
         }),
       }, currentUser.id);
       const data = (await response.json()) as {
-        record?: { id?: string };
+        record?: { id?: string;consumption?:ProductionConsumption|null };
         error?: string;
       };
       if (!response.ok) throw new Error(data.error || "ثبت فرم انجام نشد.");
       try { localStorage.removeItem(`bpa-module-draft-${currentUser.id}`); setDraftAvailable(false); } catch {}
+      markFormSaved(draftForm.current);
       setSavedId(data.record?.id || "ثبت جدید");
-      await onSaved();
-      window.setTimeout(() => setSavedId(""), 4500);
+      setSavedConsumption(data.record?.consumption);
+      setRefreshWarning(await refreshCommittedRecord(onSaved));
     } catch (submitError) {
       setError(
         submitError instanceof Error
@@ -4540,15 +4402,19 @@ export function ModuleForm({
 
   if (!canRecord) return (
     <section className="form-page module-readonly">
+      <AssemblyOpeningStock />
+      <ComponentProcessing />
       <OperationRecovery endpoint="/api/module-records" userId={currentUser.id} canCancel={false} onResolved={onSaved} />
       <div className="welcome-row compact"><div><p className="eyebrow">ثبت آمار ماژول · فقط مشاهده</p><h1>گزارش آمار ماژول</h1><p className="muted">نقش شما اجازهٔ مشاهده دارد؛ برای ثبت یا اصلاح، سطح «ثبت» یا «ویرایش» این بخش را در مدیریت نقش‌ها فعال کنید.</p></div><span className="draft-chip">● فقط مشاهده</span></div>
       <div className="notice"><div className="pulse" /><span>فرم ثبت برای این نقش بسته است و هیچ درخواست ثبتی از این صفحه ارسال نمی‌شود.</span></div>
-      <article className="panel table-panel"><div className="panel-head"><div><h3>آخرین ثبت‌های ماژول</h3><p>تاریخچهٔ قابل مشاهده برای این نقش</p></div><span className="badge blue">{historyLoading ? "در حال دریافت…" : historyError ? "دریافت ناموفق" : `${formatNumber(records.length)} ردیف`}</span></div><div className="table-wrap"><table className="mobile-card-table"><thead><tr><th>تاریخ</th><th>محصول / ماژول</th><th>اپراتور</th><th>تعداد کل</th><th>سالم</th><th>شیفت</th><th>مرجوعی / ضایعات قطعات</th></tr></thead><tbody>{records.length ? records.map((record) => <tr key={record.id}><td data-label="تاریخ">{record.workDate}</td><td data-label="محصول / ماژول">{record.productName} · {record.moduleName}<OperationDetails value={record.operationDetails} /></td><td data-label="اپراتور">{record.operatorName}{record.helpers?.map(helper => <small className="table-subline" key={helper.personnelId}>کمکی: {helper.name} · {helper.startTime} تا {helper.endTime} · {formatNumber(helper.actualMinutes)} دقیقه</small>)}</td><td data-label="تعداد کل">{formatNumber(record.totalCount)}</td><td data-label="سالم">{formatNumber(record.healthyCount)}</td><td data-label="شیفت">{record.shift}</td><td data-label="مرجوعی / ضایعات قطعات"><details><summary>مشاهده جزئیات</summary>{parseReturnDetails(record.previousModuleReturnDetails).map((row, i) => <p key={`return-${i}`}>مرجوعی: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}{(record.wasteRows || []).map((row, i) => <p key={`waste-${i}`}>ضایعات: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}</details></td></tr>) : <tr><td colSpan={7} className="empty-cell">{historyLoading ? "در حال دریافت سوابق…" : historyError ? "دریافت سوابق ناموفق بود؛ از دکمه تلاش دوباره استفاده کنید." : "هنوز رکوردی برای نمایش وجود ندارد."}</td></tr>}</tbody></table></div></article>
+      <article className="panel table-panel"><div className="panel-head"><div><h3>آخرین ثبت‌های ماژول</h3><p>تاریخچهٔ قابل مشاهده برای این نقش</p></div><span className="badge blue">{historyLoading ? "در حال دریافت…" : historyError ? "دریافت ناموفق" : `${formatNumber(records.length)} ردیف`}</span></div><div className="table-wrap module-readonly-table"><SortableTable className="mobile-card-table"><thead><tr><th>تاریخ</th><th>محصول / ماژول</th><th>اپراتور</th><th>تعداد کل</th><th>سالم</th><th>شیفت</th><th>مرجوعی / ضایعات قطعات</th></tr></thead><tbody>{records.length ? records.map((record) => <tr key={record.id}><td data-label="تاریخ">{displayDigits(record.workDate)}</td><td data-label="محصول / ماژول">{record.productName} · {record.moduleName}{isStatisticsRecord(record)&&<ProductionConsumptionStatus record={record}/>}<OperationDetails value={record.operationDetails} /></td><td data-label="اپراتور">{record.operatorName}{record.helpers?.map(helper => <small className="table-subline" key={helper.personnelId}>کمکی: {helper.name} · {helper.startTime} تا {helper.endTime} · {formatNumber(helper.actualMinutes)} دقیقه</small>)}</td><td data-label="تعداد کل">{formatNumber(record.totalCount)}</td><td data-label="سالم">{formatNumber(record.healthyCount)}</td><td data-label="شیفت">{record.shift}</td><td data-label="مرجوعی / ضایعات قطعات"><details><summary>مشاهده جزئیات</summary>{parseReturnDetails(record.previousModuleReturnDetails).map((row, i) => <p key={`return-${i}`}>مرجوعی: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}{(record.wasteRows || []).map((row, i) => <p key={`waste-${i}`}>ضایعات: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}</details></td></tr>) : <tr><td colSpan={7} className="empty-cell">{historyLoading ? "در حال دریافت سوابق…" : historyError ? "دریافت سوابق ناموفق بود؛ از دکمه تلاش دوباره استفاده کنید." : "هنوز رکوردی برای نمایش وجود ندارد."}</td></tr>}</tbody></SortableTable></div></article>
       {dialogNode}
     </section>
   );
   return (
     <section className="form-page">
+      <AssemblyOpeningStock />
+      <ComponentProcessing />
       <div className="welcome-row compact">
         <div>
           <p className="eyebrow">فرم روزانه اپراتور</p>
@@ -4559,6 +4425,12 @@ export function ModuleForm({
         </div>
         <span className="draft-chip">پیش‌نویس روی این دستگاه</span>
       </div>
+      {canChoosePhysicalMode&&<div role="group" aria-label="نوع ثبت جدید" className="panel">
+        <p>نوع ثبت جدید</p>
+        <button type="button" className="secondary" aria-pressed={!physicalMode} disabled={saving} onClick={()=>{if(physicalMode)void requestFormContextChange(draftForm.current,()=>{clearModuleEntry();setPhysicalMode(false);});}}>ثبت آمار</button>{" "}
+        <button type="button" className="secondary" aria-pressed={physicalMode} disabled={saving} onClick={()=>{if(!physicalMode)void requestFormContextChange(draftForm.current,()=>{clearModuleEntry();setPhysicalMode(true);});}}>ثبت با گردش انبار</button>
+        <p className="form-hint">ثبت با گردش انبار فقط برای کار جدید با موجودی واقعی و مسیر مصوب است؛ مواد مصرف و خروجی ساخته می‌شود. آمارهای قبلی را دوباره ثبت نکنید.</p>
+      </div>}
       <div className="module-layout">
         <form key={draftRevision} ref={draftForm} className="panel module-form" onSubmit={submit}>
           <OperationRecovery endpoint="/api/module-records" userId={currentUser.id} onResolved={async(result)=>{
@@ -4567,12 +4439,18 @@ export function ModuleForm({
               try { localStorage.removeItem(`bpa-module-draft-${currentUser.id}`);setDraftAvailable(false); } catch {}
               setTotal(0);setHealthy(0);setRepairRequired(0);setRepairedCorrected(0);setWashing(0);setPreviousModuleReturn(0);setReturnRows([]);setWasteRows([]);
             }
-            await onSaved();
+            if(result.status==="committed"){setSavedId("ثبت بازیابی‌شده");setSavedConsumption(undefined);try{const response=await fetch("/api/module-records"),data=await response.json();if(response.ok)setSavedConsumption(data.records?.find((record:ModuleRecord)=>record.id===result.documentId)?.consumption);}catch{}setRefreshWarning(await refreshCommittedRecord(onSaved));}
+            else await onSaved();
           }} />
+          {savedId&&<div className="module-save-receipt" role="status"><strong>فرم ثبت شد · {savedId}</strong>{statisticsOnly&&(savedConsumption!==undefined?<ProductionConsumptionStatus record={{consumption:savedConsumption}}/>:<p>وضعیت مصرف را از رسید موجود در سوابق بررسی کنید.</p>)}{refreshWarning&&<p>{refreshWarning}</p>}</div>}
+          {error&&<div className="form-error" role="alert">{readableError(error)}</div>}
+          <FormReview issues={reviewIssues} formRef={draftForm} busy={saving}/>
+          {statisticsOnly&&<p className="form-hint">اگر مواد کافی باشد، مصرف واقعی هم ثبت می‌شود؛ در صورت کمبود فقط آمار ذخیره می‌شود.</p>}
+          <fieldset disabled={saving} className="module-fields">
           {draftNotice && <div className="notice" role="status">{draftNotice}</div>}
-          {draftAvailable && <div className="notice"><span>پیش‌نویس ذخیره‌شده دارید.</span> <button type="button" className="secondary" onClick={restoreDraft}>بازیابی پیش‌نویس</button></div>}
+          {draftAvailable && <div className="notice module-draft-actions"><span>پیش‌نویس ذخیره‌شده دارید.</span> <button type="button" className="secondary" onClick={restoreDraft}>بازیابی پیش‌نویس</button> <button type="button" className="secondary red-text" onClick={() => void deleteDraft()}>حذف پیش‌نویس</button></div>}
           {personnelLoading && <p role="status">در حال دریافت پرسنل و شیفت‌ها…</p>}
-          <div className="form-section-head">
+          <div className="form-section-head" data-review-target="module-work" tabIndex={-1}>
             <span>۱</span>
             <div>
               <h3>مشخصات کار</h3>
@@ -4588,11 +4466,11 @@ export function ModuleForm({
             <label>
               نوع ثبت
               <select
+                data-form-context="true" name="activityType"
                 value={activityType}
                 onChange={(event) => {
                   const next = event.target.value as "production" | "support";
-                  setActivityType(next);
-                  if (next === "production") setActivityName("");
+                  void changeFormSelect(event,activityType,()=>{clearModuleEntry();setActivityType(next);if(next==="production")setActivityName("");});
                 }}
               >
                 <option value="production">تولید مستقیم محصول</option>
@@ -4602,7 +4480,7 @@ export function ModuleForm({
             {isSupportActivity ? (
               <label>
                 فعالیت جانبی
-                <select value={activityName} onChange={(event) => setActivityName(event.target.value)} required>
+                <select data-form-context="true" value={activityName} onChange={event=>void changeFormSelect(event,activityName,value=>{clearModuleEntry();setActivityName(value);})} required>
                   <option value="">انتخاب فعالیت</option>
                   {supportActivities.map((item) => <option key={item} value={item}>{item}</option>)}
                 </select>
@@ -4612,11 +4490,11 @@ export function ModuleForm({
                 محصول
                 <select
                   value={productName}
-                  onChange={(event) => { setProductName(event.target.value); setModule(""); }}
+                  data-form-context="true" onChange={event=>void changeFormSelect(event,productName,value=>{clearModuleEntry();setProductName(value);setModule("");})}
                   required
                 >
                   <option value="">انتخاب محصول</option>
-                  {moduleProducts.map((product) => <option key={product.id} value={product.name}>{product.name}</option>)}
+                  {moduleProducts.map((product) => <option key={product.id} value={product.name}>{product.name}{product.shared?" · فعالیت مشترک":" · محصول مشخص"}</option>)}
                 </select>
               </label>
             )}
@@ -4624,6 +4502,7 @@ export function ModuleForm({
               disabled={saving || personnelLoading || Boolean(personnelLoadError)}
               unavailable={helpers.map(row => row.personnelId)}
               onChange={id => { setOperatorPersonnelId(id); setOperatorName(assemblyOperators.find(person => person.id === id)?.fullName || ""); }} />
+            <small className="form-hint">{formatNumber(assemblyOperators.length)} نفر فعال در مونتاژ، بسته‌بندی و سرپرستی تولید؛ نام و کد پرسنلی قابل جست‌وجو است.</small>
             <label>
               شیفت
               <select name="shift" defaultValue={shifts.find((shift) => Boolean(shift.isActive))?.code || "1"}>
@@ -4658,15 +4537,13 @@ export function ModuleForm({
           {!isSupportActivity && <>
             <label className="full-field">
               نام ماژول
-              <select value={module} onChange={(e) => setModule(e.target.value)} required disabled={!productName || !moduleOptions.length}>
+              <select name="moduleName" value={module} data-form-context="true" onChange={event=>void changeFormSelect(event,module,value=>{clearModuleEntry();setModule(value);})} required disabled={!productName || !moduleOptions.length}>
                 <option value="">{productName ? moduleOptions.length ? "انتخاب ماژول" : "برای این محصول هنوز ماژول تعریف نشده" : "ابتدا محصول را انتخاب کنید"}</option>
-                {moduleOptions.map((item) => {
-                  const standard = performanceStandards.find((row) => row.moduleName === item);
-                  return <option key={item} value={item}>{item}{standard ? ` · استاندارد ${standard.minPerHour} تا ${standard.maxPerHour} در ساعت` : ""}</option>;
-                })}
+                {['main','packaging'].map(group=><optgroup key={group} label={group==='packaging'?'ماژول‌های بسته‌بندی':'ماژول‌های اصلی'}>{availableModules.filter(item=>item.group===group).map(row=><option key={row.label} value={row.label}>{row.title||row.label}</option>)}</optgroup>)}
               </select>
             </label>
-            {module === "ربات سوزن" && <label>نوع سوزن<select name="needleType" required defaultValue=""><option value="" disabled>انتخاب نوع سوزن</option><option value="fire">فایر</option><option value="final">محصول نهایی</option></select></label>}
+            {["ربات سوزن","QC سوزن"].includes(module) && <label>نوع سوزن<select name="needleType" required defaultValue=""><option value="" disabled>انتخاب نوع سوزن</option><option value="fire">فایر</option><option value="final">محصول نهایی</option></select></label>}
+            {["مونتاژ فک فلزی","QC مرحلهٔ نهایی"].includes(module)&&<label>وضعیت فک فلزی<select name="jawCondition" required defaultValue=""><option value="">انتخاب وضعیت</option><option value="new">نو</option><option value="disassembled">دمونتاژی</option></select></label>}
             <div className="context-strip">
               <span>محصول مرتبط</span><b>{productName || "انتخاب نشده"}</b>
               <span>ماژول‌های قابل انتخاب</span><b>{formatNumber(moduleOptions.length)} مورد</b>
@@ -4674,6 +4551,11 @@ export function ModuleForm({
           </>}
           {isSupportActivity && <div className="context-strip"><span>ثبت ساعت فعالیت</span><b>{activityName || "انتخاب نشده"}</b><span>خروجی و ضایعات تزریق</span><b>فقط در فرم تخصصی تزریق</b></div>}
 
+          {!isSupportActivity && isSharedTrocar(productName) && <p className="form-hint">این انتخاب فقط برای فعالیت مشترک است؛ موجودی و خروج سینگل/دوقلو مستقل می‌مانند. برای بسته‌بندی محصول مشخص را انتخاب کنید.</p>}
+          {isSupportActivity&&disassemblyActivity(activityName)&&<label>سایز قطعهٔ دمونتاژ<select name="disassemblySize" required value={disassemblySize} onChange={e=>setDisassemblySize(e.target.value)}><option value="">انتخاب سایز</option>{['5','10','12'].map(size=><option value={size} key={size}>{displayDigits(size)}</option>)}</select></label>}
+          {isSupportActivity&&!disassemblyActivity(activityName)&&<SupportWorkFields value={supportWork} onChange={setSupportWork} products={moduleProducts} partNames={bomLines.map(line=>line.itemName)} required={['پلیسه‌گیری','اصلاح پک‌های مرجوعی'].includes(activityName)}/>}
+          {!statisticsOnly&&!isSupportActivity&&<p className="form-hint">پیش‌تولید ماژول به برنامه یا دستور ابلاغ‌شده وابسته نیست؛ مواد از موجودی آزاد مونتاژ مصرف می‌شوند. اعلام تولید محصول نهایی همچنان از دستور تولید انجام می‌شود.</p>}
+          {!isSupportActivity && module==='تست نشتی' && <section className="panel"><h3>آمار مستقل تست نشتی</h3>{leakTestParts(productName).map(part=><div className="fields three" key={part}><label>تعداد کل {part==='canula'?'کانولا':'اولتراسونیک'}<IntegerInput value={leakTotals[part]} onValueChange={value=>setLeakTotals(c=>({...c,[part]:value}))}/></label><label>نشتی {part==='canula'?'کانولا':'اولتراسونیک'}<IntegerInput value={leakCounts[part]} onValueChange={value=>setLeakCounts(c=>({...c,[part]:value}))}/></label><p>سالم: {formatNumber(Math.max(0,leakTotals[part]-leakCounts[part]))}</p></div>)}<p className="form-hint">هر ایراد با تعداد کل همان قطعه کنترل می‌شود؛ آمار پایین جمع آزمون‌هاست و موجودی جدید ایجاد نمی‌کند.</p></section>}
           {!isSupportActivity && STAPLER_STAGES.find(stage => stage.name === module)?.qualityOnly && <p className="form-hint">این عملیات، تعداد انجام‌شده و نفرـساعت را ثبت می‌کند؛ تعداد ثبت‌شده دوباره به موجودی محصول یا ماژول اضافه نمی‌شود.</p>}
           {!isSupportActivity && <>
           <div className="form-section-head separated">
@@ -4686,16 +4568,16 @@ export function ModuleForm({
           <div className="fields four numeric-fields">
             <label htmlFor="module-total-count">
               تعداد کل
-              <IntegerInput id="module-total-count" value={total} onValueChange={setTotal} />
+              <IntegerInput id="module-total-count" disabled={module==='تست نشتی'} data-review-target="module-counts" value={total} onValueChange={setTotal} />
             </label>
             <label className="healthy" htmlFor="module-healthy-count">
               تعداد سالم
-              <IntegerInput id="module-healthy-count" value={healthy} onValueChange={setHealthy} />
+              <IntegerInput id="module-healthy-count" disabled={module==='تست نشتی'} value={healthy} onValueChange={setHealthy} />
             </label>
             <label htmlFor="module-repair-count">
               تعداد تعمیری
               <IntegerInput
-                id="module-repair-count"
+                id="module-repair-count" disabled={module==='تست نشتی'}
                 value={repairRequired}
                 onValueChange={setRepairRequired}
               />
@@ -4743,7 +4625,7 @@ export function ModuleForm({
           </div>
 
           </>}
-          <div className="form-section-head separated">
+          <div className="form-section-head separated" data-review-target="module-time" tabIndex={-1}>
             <span>{isSupportActivity ? "۲" : "۳"}</span>
             <div>
               <h3>زمان و توقف</h3>
@@ -4797,23 +4679,26 @@ export function ModuleForm({
             </label>
           </div>
           {!isSupportActivity && <div
-            className={`balance-check ${performanceResult === "داخل بازه" ? "ok" : performanceResult === "ثبت ساعت مفید لازم است" ? "" : "bad"}`}
+            className={`balance-check ${performanceResult === "داخل بازه" ? "ok" : ["کمتر از حداقل", "بالاتر از حداکثر"].includes(performanceResult) ? "bad" : ""}`}
           >
             <span>◷</span>
             <div>
               <b>ارزیابی عملکرد با ساعت مفید</b>
               <small>
-                {performanceStandard
-                  ? `خروجی سالم: ${formatNumber(performanceOutput)} · بازه مجاز این زمان: ${formatNumber(Math.round(expectedMinimum))} تا ${formatNumber(Math.round(expectedMaximum))}`
-                  : "برای این ماژول هنوز استاندارد تاریخی تعریف نشده است."}
+                ساعت مفید: {formatNumber(actualMinutes)} دقیقه (شروع تا پایان، منهای توقف).
+                {helpers.length > 0
+                  ? " برای ثبت چندنفره، استاندارد تیمی یا نفرـساعت باید تأیید شود؛ ارزیابی فردی اعمال نمی‌شود. ثبت آمار و زمان نفرات مجاز است."
+                  : performanceStandard
+                    ? ` استاندارد: ${formatNumber(performanceStandard.minPerHour)} تا ${formatNumber(performanceStandard.maxPerHour)} عدد سالم در ساعت · خروجی سالم: ${formatNumber(performanceOutput)} · بازهٔ ارزیابی این زمان (مانع ثبت نیست): ${formatNumber(Math.round(expectedMinimum))} تا ${formatNumber(Math.round(expectedMaximum))}`
+                    : " برای این ماژول حداقل و حداکثر تعداد سالم در یک ساعت باید تعریف شود؛ برای هر ساعت تعریف جدا لازم نیست. ثبت آمار مجاز است و بدون استاندارد قضاوت عملکرد انجام نمی‌شود."}
               </small>
             </div>
             <strong>{performanceResult}</strong>
           </div>}
-          {personnelLoadError && <div className="form-error" role="alert">{personnelLoadError} <button type="button" onClick={() => void loadModulePersonnel()}>دریافت دوباره فهرست پرسنل</button></div>}
+          {personnelLoadError && <div className="form-error" role="alert">{readableError(personnelLoadError)} <button type="button" onClick={() => void loadModulePersonnel()}>دریافت دوباره فهرست پرسنل</button></div>}
 
           {!isSupportActivity && <>
-          <div className="form-section-head separated">
+          <div className="form-section-head separated" data-review-target="module-returns" tabIndex={-1}>
             <span>۴</span>
             <div>
               <h3>مرجوعی ماژول قبل به تفکیک قطعه</h3>
@@ -4912,13 +4797,13 @@ export function ModuleForm({
             ＋ افزودن ردیف مرجوعی
           </button>
           </>}
-          {!isSupportActivity && <section aria-label="ضایعات قطعات ماژول">
+          {!isSupportActivity && <section aria-label="ضایعات قطعات ماژول" data-review-target="module-waste" tabIndex={-1}>
             <h3>ضایعات به تفکیک قطعه</h3>
-            {STAPLER_STAGES.find(stage => stage.name === module)?.inputs.filter(input => input.kind === "reusable").map(input => <p className="form-hint" key={input.name}>{input.name}: ابزار گردشی خط است؛ مصرف استاندارد صفر و کسر موجودی فقط بابت ضایعات ثبت‌شده انجام می‌شود.</p>)}
-            <p className="form-hint">هر ردیف، تعداد قطعه ضایع‌شده همین ماژول است؛ با تعداد ماژول‌های تولیدشده جمع نمی‌شود و مرجوعی مرحله قبل نیست.</p>
+            {!statisticsOnly && STAPLER_STAGES.find(stage => stage.name === module)?.inputs.filter(input => input.kind === "reusable").map(input => <p className="form-hint" key={input.name}>{input.name}: ابزار گردشی خط است؛ مصرف استاندارد صفر و کسر موجودی فقط بابت ضایعات ثبت‌شده انجام می‌شود.</p>)}
+            <p className="form-hint">{statisticsOnly?'ضایعات همراه آمار ثبت می‌شوند؛ مصرف واقعی فقط با مسیر معتبر و موجودی کامل، یک‌باره ثبت می‌شود.':/کلیپس/.test(productName)?'ضایعات ورودی مرحله و بلیستر، تایوک و گریدپیپر همین سایز قابل ثبت است؛ مقدار ضایعات از موجودی واقعی مونتاژ کسر می‌شود.':'هر ردیف، تعداد قطعه ضایع‌شده همین ماژول است؛ با تعداد ماژول‌های تولیدشده جمع نمی‌شود و مرجوعی مرحله قبل نیست.'}</p>
             {wasteRows.map((row, index) => <div className="defect-row detailed" key={index}>
               <select aria-label={`قطعه ضایعات ${index + 1}`} value={row.part} required onChange={event => { const value = event.currentTarget.value; setWasteRows(all => updateDetailRow(all, index, "part", value)); }}>
-                <option value="">انتخاب قطعه همین ماژول</option>{ownParts.map(part => <option key={part}>{part}</option>)}
+                <option value="">انتخاب قطعهٔ ضایعات</option>{ownParts.map(part => <option key={part} value={part}>{modulePartLabel(part,productName)}</option>)}
               </select>
               <IntegerInput aria-label={`تعداد ضایعات ${index + 1}`} value={row.count} onValueChange={value => setWasteRows(all => updateDetailRow(all, index, "count", value))} />
               <input aria-label={`علت ضایعات ${index + 1}`} placeholder="علت ضایعات" value={row.reason} onChange={event => { const value = event.currentTarget.value; setWasteRows(all => updateDetailRow(all, index, "reason", value)); }} />
@@ -4927,15 +4812,25 @@ export function ModuleForm({
             </div>)}
             <button type="button" className="add-row" onClick={() => setWasteRows(all => [...all, { part: "", count: 0, reason: "", detail: "" }])}>افزودن ردیف ضایعات</button>
           </section>}
-          {!isSupportActivity && availableModules.some(row => STAPLER_STAGES.some(stage => stage.name === row.label)) && <section className="inventory-preview" aria-label="پیش‌نمایش اثر ثبت">
-            <button type="button" disabled={previewLoading || total <= 0} onClick={() => void previewInventory()}>{previewLoading ? "در حال محاسبه…" : "بررسی مصرف و موجودی پیش از ثبت"}</button>
+          {!statisticsOnly && !isSupportActivity && (productFlowOptions?.active||availableModules.some(row => STAPLER_STAGES.some(stage => stage.name === row.label))) && <section className="inventory-preview" aria-label="پیش‌نمایش اثر ثبت">
+            <button type="button" className="secondary" disabled={previewLoading || total <= 0} onClick={() => void previewInventory()}>{previewLoading ? "در حال محاسبه…" : "بررسی مصرف و موجودی پیش از ثبت"}</button>
             <p className="form-hint">این بررسی موجودی را رزرو نمی‌کند؛ هنگام ثبت دوباره کنترل می‌شود.</p>
             {inventoryPreview?.key === previewKey && <>
               {inventoryPreview.issues.map((issue, index) => <p role="alert" className="form-error" key={index}>{issue}</p>)}
-              <div className="table-wrap"><table><thead><tr><th>قلم</th><th>نیاز</th><th>موجودی قابل مصرف</th><th>کسری</th></tr></thead><tbody>{inventoryPreview.inputs.map((row, index) => <tr key={index}><td>{row.name}</td><td>{row.reusable ? "صفر؛ فقط ضایعات" : formatNumber(row.requiredQty)}</td><td>{row.reusable ? "ابزار گردشی" : formatNumber(row.availableQty)}</td><td>{formatNumber(row.shortage)}</td></tr>)}</tbody></table></div>
+              <div className="table-wrap"><SortableTable><thead><tr><th>قلم</th><th>نیاز</th><th>قابل مصرف در مونتاژ</th><th>کسری</th></tr></thead><tbody>{inventoryPreview.inputs.map((row, index) => <tr key={index}><td>{row.name}<small className="table-subline">{row.unit||'عدد'}</small></td><td>{row.reusable ? "صفر؛ فقط ضایعات" : formatStockQuantity(row.requiredQty)}</td><td>{row.reusable ? "ابزار گردشی" : <>{formatStockQuantity(row.availableQty)}<small className="table-subline">کلین‌روم: {formatStockQuantity(row.cleanroomQty||0)} · نیازمند تحویل</small></>}</td><td>{formatStockQuantity(row.shortage)}</td></tr>)}</tbody></SortableTable></div>
               <p>خروجی: {inventoryPreview.output || "تعیین نشده"} · {formatNumber(inventoryPreview.outputQty)} عدد · {inventoryPreview.destination}</p>
             </>}
           </section>}
+          <label className="full-field note-field">
+            دستورالعمل کار / روش انجام
+            <textarea
+              name="workInstruction"
+              value={workInstruction}
+              onChange={(event) => setWorkInstruction(event.target.value)}
+              placeholder="دستورالعمل یا شرح کار را همراه با زمان شروع و پایان ثبت کنید…"
+            />
+            <small className="form-hint">زمان این دستورالعمل از ساعت شروع، پایان و توقف همین فرم ثبت می‌شود.</small>
+          </label>
           <label className="full-field note-field">
             توضیحات اپراتور
             <textarea
@@ -4943,11 +4838,13 @@ export function ModuleForm({
               placeholder="در صورت نیاز توضیح تکمیلی بنویسید…"
             />
           </label>
-          {error && <div className="form-error">{error}</div>}
+          </fieldset>
+          <p className="form-hint">{reviewIssues.length?`${formatNumber(reviewIssues.length)} مورد در راهنمای بالای فرم نیازمند بررسی است.`:"کنترل‌های اولیه کامل است؛ تاریخ و شیفت را بازبینی کنید."}</p>
           <div className="form-actions">
             <button
               type="button"
-              className="secondary"
+              className="secondary module-draft-save"
+              disabled={saving}
               onClick={(event) => saveDraft(event.currentTarget.form!)}
             >
               ذخیره پیش‌نویس
@@ -4960,7 +4857,7 @@ export function ModuleForm({
                 (!isSupportActivity && (!countsBalanced || !correctedCountValid || previousModuleReturnDetailTotal !== previousModuleReturn))
               }
             >
-              {saving ? "در حال ذخیره…" : "ثبت نهایی فرم"}
+              {saving ? "در حال ذخیره…" : statisticsOnly ? "ثبت آمار" : "ثبت نهایی فرم"}
             </button>
           </div>
         </form>
@@ -5015,12 +4912,12 @@ export function ModuleForm({
         <div className="panel-head">
           <div>
             <h3>سوابق ثبت‌شده</h3>
-            <p>فرم اصلی قفل است؛ اصلاحیه با تاریخ، ساعت و کاربر ثبت می‌شود.</p>
+            <p>ویرایش مجاز همراه با سابقه قبل و بعد، نام کاربر و زمان تغییر ثبت می‌شود.</p>
           </div>
           <span className="badge blue">{historyLoading ? "در حال دریافت…" : historyError ? "دریافت ناموفق" : `${formatNumber(records.length)} ثبت`}</span>
         </div>
         <div className="responsive-table">
-          <table>
+          <SortableTable>
             <thead>
               <tr>
                 <th>تاریخ</th>
@@ -5033,16 +4930,16 @@ export function ModuleForm({
                 <th>مرجوعی ماژول قبل</th>
                 <th>ضایعات قطعات</th>
                 <th>کارکرد واقعی</th>
-                <th>اصلاحیه</th>
+                <th>ویرایش / سابقه</th>
               </tr>
             </thead>
             <tbody>
               {records.length ? (
-                records.slice(0, 10).map((record) => (
+                records.map((record) => (
                   <tr key={record.id}>
-                    <td>{record.workDate}</td>
+                    <td>{displayDigits(record.workDate)}</td>
                     <td>
-                      <b>{record.moduleName}</b><OperationDetails value={record.operationDetails} />
+                      <b>{record.moduleName}</b>{isStatisticsRecord(record)&&<ProductionConsumptionStatus record={record}/>}<OperationDetails value={record.operationDetails} /><ProductionEditHistory record={record}/>
                     </td>
                     <td>{record.operatorName}{record.helpers?.map(helper => <small className="table-subline" key={helper.personnelId}>کمکی: {helper.name} · {helper.startTime} تا {helper.endTime} · {formatNumber(helper.actualMinutes)} دقیقه</small>)}</td>
                     <td>{formatNumber(record.totalCount)}</td>
@@ -5058,18 +4955,7 @@ export function ModuleForm({
                     <td>{(record.wasteRows || []).length ? record.wasteRows!.map((row, index) => <small className="table-subline" key={index}>{row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</small>) : "—"}</td>
                     <td>{formatNumber(record.actualMinutes)} دقیقه</td>
                     <td>
-                      {currentUser.roleTitle.includes("مدیر تولید") ||
-                      record.operatorUserId === currentUser.id ? (
-                        <button
-                          type="button"
-                          className="row-edit"
-                          onClick={() => void requestModuleCorrection(record)}
-                        >
-                          ثبت اصلاحیه
-                        </button>
-                      ) : (
-                        "—"
-                      )}
+                      {userCan(currentUser,'module','edit')?<ProductionRecordEditor record={record} type="module" userId={currentUser.id} onSaved={onSaved} DatePicker={JalaliDatePicker} catalog={{products,revisions,bomLines,personnel:assemblyOperators,shifts}}/>:currentUser.roleTitle.includes("مدیر تولید")||isQaOwner(currentUser)||record.operatorUserId===currentUser.id?<button type="button" className="row-edit" onClick={()=>void requestModuleCorrection(record)}>ثبت اصلاحیه</button>:"—"}
                     </td>
                   </tr>
                 ))
@@ -5081,7 +4967,7 @@ export function ModuleForm({
                 </tr>
               )}
             </tbody>
-          </table>
+          </SortableTable>
         </div>
       </article>
       <OperationFeedback
@@ -5131,11 +5017,11 @@ function ProductionPlan({
     Boolean(product.isActive),
   );
   const canCreatePlan =
-    (currentUser.roleTitle.includes("مدیر تولید") ||
+    (currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser) ||
       /برنامه.?ریزی/.test(currentUser.roleTitle)) &&
     userCan(currentUser, "plan", "record");
   const canEditPlan =
-    (currentUser.roleTitle.includes("مدیر تولید") ||
+    (currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser) ||
       /برنامه.?ریزی/.test(currentUser.roleTitle)) &&
     userCan(currentUser, "plan", "edit");
 
@@ -5193,6 +5079,13 @@ function ProductionPlan({
     } finally {
       setSaving(false);
     }
+  };
+
+  const correctBatchMonth=async(plan:ProductionPlanRecord)=>{
+    const batchCode=plan.planBatchCode||plan.planCode;
+    const values=await openDialog({title:`اصلاح ماه برنامه ${batchCode}`,description:'ماه همهٔ ردیف‌های همین برنامه اصلاح می‌شود؛ شناسه‌ها، هدف‌ها و سوابق تولید حفظ می‌شوند. ماه بسته‌شده قابل تغییر مستقیم نیست.',confirmLabel:'ثبت اصلاح ماه با سابقه',fields:[{name:'planMonth',label:'ماه و سال درست، مانند مهر 1405',required:true},{name:'reason',label:'علت اصلاح ماه',type:'textarea',required:true}]});
+    if(!values)return;setSaving(true);setError('');
+    try{const r=await fetch('/api/production-plans',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'correct-batch-month',batchCode,expectedMonth:plan.planMonth,...values})});const result=await r.json();if(!r.ok)throw Error(result.error);await onChanged();setSavedCode(`ماه برنامه ${batchCode} اصلاح شد؛ سابقهٔ تغییر ثبت شد.`);}catch(e){setError(readableError(e));}finally{setSaving(false);}
   };
 
   const editPlan = async (plan: ProductionPlanRecord) => {
@@ -5416,7 +5309,7 @@ function ProductionPlan({
             </div>
             {planLines.map((line, index) => (
               <div className="plan-product-row" key={line.key}>
-                <b>{index + 1}</b>
+                <b>{formatNumber(index + 1)}</b>
                 <label>
                   محصول
                   <select
@@ -5517,7 +5410,7 @@ function ProductionPlan({
               placeholder="توضیح، اولویت مشتری یا نکته مدیریتی…"
             />
           </label>
-          {error && <div className="form-error">{error}</div>}
+          {error && <div className="form-error">{readableError(error)}</div>}
           <div className="form-actions">
             <button
               type="button"
@@ -5536,7 +5429,7 @@ function ProductionPlan({
       <section className="kpi-grid plan-kpis">
         <article className="kpi-card">
           <span>تعداد برنامه‌های ثبت‌شده</span>
-          <strong>{formatNumber(plans.length)}</strong>
+          <strong>{loading ? "در حال دریافت…" : loadError ? "نامشخص" : formatNumber(plans.length)}</strong>
           <small>بدون داده نمایشی</small>
         </article>
         <article className="kpi-card">
@@ -5546,14 +5439,14 @@ function ProductionPlan({
           </strong>
           <small>
             {latestPlan
-              ? `شروع ${normalizeJalaliDate(latestPlan.startDate)}`
+              ? `شروع ${displayDigits(normalizeJalaliDate(latestPlan.startDate))}`
               : "—"}
           </small>
         </article>
         <article className="kpi-card">
           <span>مهلت پایان</span>
           <strong className="plan-text-value">
-            {latestPlan ? normalizeJalaliDate(latestPlan.dueDate) : "—"}
+            {latestPlan ? displayDigits(normalizeJalaliDate(latestPlan.dueDate)) : "—"}
           </strong>
           <small>{latestPlan ? "در انتظار ساخت دستور تولید" : "—"}</small>
         </article>
@@ -5575,7 +5468,7 @@ function ProductionPlan({
           </span>
         </div>
         <div className="responsive-table">
-          <table>
+          <CollectionTable label="برنامه‌های تولید" loading={loading} error={loadError}>
             <thead>
               <tr>
                 <th>کد برنامه / ردیف</th>
@@ -5592,7 +5485,7 @@ function ProductionPlan({
                 activePlans.map((plan) => {
                   const overdue = plan.dueDate < toJalaliString(new Date());
                   return (
-                    <tr key={plan.id}>
+                    <tr key={plan.id} data-workbench-record={plan.id} tabIndex={-1}>
                       <td>
                         <b>{plan.planBatchCode || plan.planCode}</b>
                         <small className="table-subline">
@@ -5604,14 +5497,14 @@ function ProductionPlan({
                       <td>
                         <b>{plan.productName}</b>
                         <small className="table-subline">
-                          {plan.planMonth}
+                          {displayDigits(plan.planMonth)}
                         </small>
                       </td>
                       <td>{formatNumber(plan.targetCount)}</td>
                       <td>
-                        {normalizeJalaliDate(plan.startDate)}
+                        {displayDigits(normalizeJalaliDate(plan.startDate))}
                         <small className="table-subline">
-                          تا {normalizeJalaliDate(plan.dueDate)}
+                          تا {displayDigits(normalizeJalaliDate(plan.dueDate))}
                         </small>
                       </td>
                       <td>{plan.createdByName}</td>
@@ -5624,14 +5517,14 @@ function ProductionPlan({
                       </td>
                       {canEditPlan && (
                         <td>
-                          <div className="page-actions">
+                          <details className="row-menu"><summary>اقدامات برنامه</summary><div className="page-actions">
                             <button
                               type="button"
                               className="row-edit"
                               onClick={() => void editPlan(plan)}
                             >
                               {overdue ? "تمدید / اصلاح" : "ویرایش با سابقه"}
-                            </button>
+                            </button>{planCalendarIssue(plan)&&<button type="button" className="secondary" disabled={saving} onClick={()=>void correctBatchMonth(plan)}>اصلاح ماه برنامه</button>}
                             <button
                               type="button"
                               className="row-delete"
@@ -5639,7 +5532,7 @@ function ProductionPlan({
                             >
                               بستن برنامه
                             </button>
-                          </div>
+                          </div></details>
                         </td>
                       )}
                     </tr>
@@ -5653,7 +5546,7 @@ function ProductionPlan({
                 </tr>
               )}
             </tbody>
-          </table>
+          </CollectionTable>
         </div>
       </article>
       <article className="panel table-panel archive-panel">
@@ -5677,7 +5570,7 @@ function ProductionPlan({
         </div>
         {showArchive && (
           <div className="responsive-table">
-            <table>
+            <CollectionTable label="برنامه‌های تولید" loading={loading} error={loadError}>
               <thead>
                 <tr>
                   <th>کد برنامه / ردیف</th>
@@ -5691,7 +5584,7 @@ function ProductionPlan({
               <tbody>
                 {archivedPlans.length ? (
                   archivedPlans.map((plan) => (
-                    <tr key={plan.id}>
+                    <tr key={plan.id} data-workbench-record={plan.id} tabIndex={-1}>
                       <td>
                         <b>{plan.planBatchCode || plan.planCode}</b>
                         <small className="table-subline">
@@ -5703,14 +5596,14 @@ function ProductionPlan({
                       <td>
                         <b>{plan.productName}</b>
                         <small className="table-subline">
-                          {plan.planMonth}
+                          {displayDigits(plan.planMonth)}
                         </small>
                       </td>
                       <td>{formatNumber(plan.targetCount)}</td>
                       <td>
-                        {normalizeJalaliDate(plan.startDate)}
+                        {displayDigits(normalizeJalaliDate(plan.startDate))}
                         <small className="table-subline">
-                          تا {normalizeJalaliDate(plan.dueDate)}
+                          تا {displayDigits(normalizeJalaliDate(plan.dueDate))}
                         </small>
                       </td>
                       <td>{plan.createdByName}</td>
@@ -5727,7 +5620,7 @@ function ProductionPlan({
                   </tr>
                 )}
               </tbody>
-            </table>
+            </CollectionTable>
           </div>
         )}
       </article>
@@ -5771,7 +5664,8 @@ const bomRows = [
   ["لیبل ۴ تکه", "بسته‌بندی ثانویه", "—", "۱", "عدد"],
 ] as const;
 
-function ProductionOrdersView({
+export function ProductionOrdersView({
+  loading=false, loadError="", onRetry,
   currentUser,
   users,
   plans,
@@ -5780,7 +5674,9 @@ function ProductionOrdersView({
   lines,
   orders,
   onChanged,
+  onOpenProduction,
 }: {
+  loading?: boolean; loadError?: string; onRetry?: () => void;
   currentUser: FactoryUser;
   users: FactoryUser[];
   plans: ProductionPlanRecord[];
@@ -5789,6 +5685,7 @@ function ProductionOrdersView({
   lines: BomLine[];
   orders: ProductionOrder[];
   onChanged: () => Promise<void>;
+  onOpenProduction?: (orderId: string) => void;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
   const activePlans = plans.filter((plan) => plan.status === "active");
@@ -5805,17 +5702,17 @@ function ProductionOrdersView({
     selectedPlan?.productName || "",
   );
   const matchingRevisions = revisions
-    .filter((revision) => revision.productId === selectedProduct?.id)
-    .sort((a, b) => b.revisionNo - a.revisionNo);
+    .filter((revision) => revision.productId === selectedProduct?.id&&['active','available'].includes(revision.status))
+    .sort((a, b) => Number(b.status==='active')-Number(a.status==='active')||b.revisionNo - a.revisionNo);
   const allocatedCount = orders.filter(order => order.planId === selectedPlan?.id).reduce((sum, order) => sum + Number(order.targetCount || 0), 0);
   const remainingCount = Math.max(0, Number(selectedPlan?.targetCount || 0) - allocatedCount);
   const canCreate =
-    /مدیر تولید|برنامه.?ریزی/.test(currentUser.roleTitle) &&
+    (/مدیر تولید|برنامه.?ریزی/.test(currentUser.roleTitle) || isQaOwner(currentUser)) &&
     userCan(currentUser, "work-orders", "record");
   const canClose = userCan(currentUser, "work-orders", "record") &&
-    /مدیر تولید|برنامه.?ریزی|سرپرست تولید|کمک.?سرپرست تولید/.test(
+    (/مدیر تولید|برنامه.?ریزی|سرپرست تولید|کمک.?سرپرست تولید/.test(
       currentUser.roleTitle,
-    );
+    ) || isQaOwner(currentUser));
   const visibleOrders = canCreate
     ? orders
     : orders.filter(
@@ -5877,6 +5774,20 @@ function ProductionOrdersView({
       setSaving(false);
     }
   };
+  const changeOrderBom = async (order: ProductionOrder) => {
+    if (!order.canChangeBom || currentUser.id !== "usr-milad-zamani") return;
+    const oldRevision = revisions.find(row => row.id === order.bomRevisionId);
+    const next = revisions.filter(row => row.productId === oldRevision?.productId && row.status === "active" && row.id !== order.bomRevisionId);
+    if (next.length !== 1) {setError("ابتدا نسخهٔ جدید و فعال BOM همین محصول را با علت تأیید مدیر بسازید؛ سپس دستور شروع‌نشده را به آن متصل کنید.");return;}
+    const values = await openDialog({title:"استثنای تغییر BOM دستور شروع‌نشده",description:`${order.orderCode} از نسخه ${order.bomRevisionNo} به ${next[0].bomName || `نسخه ${next[0].revisionNo}`} منتقل می‌شود؛ تعداد، تاریخ و سوابق تولید تغییر نمی‌کنند.`,confirmLabel:"تأیید مدیر و تغییر نسخه",fields:[{name:"changeReason",label:"علت استثنا",required:true,type:"textarea"}]});
+    if (!values?.changeReason.trim()) return;
+    setError("");setMessage("");
+    try {
+      const response=await fetch("/api/production-orders",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"change-bom",id:order.id,bomRevisionId:next[0].id,expectedBomRevisionId:order.bomRevisionId,changeReason:values.changeReason.trim()})});
+      const data=await response.json() as {error?:string};if(!response.ok)throw Error(data.error || "تغییر نسخه انجام نشد.");
+      setMessage("نسخهٔ دستور با تأیید مدیر و ثبت علت در تاریخچه تغییر کرد.");await onChanged();
+    } catch(error){setError(error instanceof Error?error.message:"تغییر نسخه انجام نشد.");}
+  };
   const closeOrder = async (id: string) => {
     const values = await openDialog({
       title: "ثبت انجام ابلاغ تولید",
@@ -5907,6 +5818,7 @@ function ProductionOrdersView({
     setMessage(`انجام ابلاغ با تاریخ ${completedDate} ثبت شد.`);
     await onChanged();
   };
+  if(loading||loadError)return <section><h1>ابلاغ‌های تولید</h1><DataFeedback loading={loading} error={loadError} onRetry={onRetry} label="برنامه و ابلاغ تولید"/></section>;
   return (
     <section>
       <div className="welcome-row compact">
@@ -5947,7 +5859,7 @@ function ProductionOrdersView({
                 <option value="">انتخاب برنامه</option>
                 {activePlans.map((plan) => (
                   <option value={plan.id} key={plan.id}>
-                    {plan.productName} · {plan.planMonth} · هدف{" "}
+                    {plan.productName} · {displayDigits(plan.planMonth)} · هدف{" "}
                     {formatNumber(plan.targetCount)}
                   </option>
                 ))}
@@ -5965,16 +5877,17 @@ function ProductionOrdersView({
                 </option>
                 {matchingRevisions.map((revision) => (
                   <option value={revision.id} key={revision.id}>
-                    {revision.bomName || "BOM"} · نسخه {revision.revisionNo}
+                    {revision.bomName || "BOM"} · نسخه {formatNumber(revision.revisionNo)}
                   </option>
                 ))}
               </select>
             </label>
             <JalaliDatePicker
-              label="تاریخ اجرا"
+              label="تاریخ برنامه‌ریزی‌شدهٔ اجرا"
               name="workDate"
               defaultValue={toJalaliString(new Date())}
             />
+            <p className="form-hint">این تاریخ برنامه است؛ تولید زودتر مجاز است و تاریخ واقعی در آمار تولید ثبت می‌شود.</p>
           </div>
           <div className="fields two">
             <label htmlFor="production-order-target-count">
@@ -6034,6 +5947,8 @@ function ProductionOrdersView({
           </div>
         </form>
       )}
+      {!canCreate && <OperationFeedback error={error} message={message} />}
+      {canCreate && <ProductionSupplyPanel DatePicker={JalaliDatePicker} key={orders.map(o=>o.id+o.status).join(',')}/> }
       <article className="panel table-panel">
         <div className="panel-head">
           <div>
@@ -6049,11 +5964,11 @@ function ProductionOrdersView({
           </span>
         </div>
         <div className="responsive-table">
-          <table>
+          <SortableTable>
             <thead>
               <tr>
                 <th>کد ابلاغ</th>
-                <th>تاریخ اجرا</th>
+                <th>برنامه / تولید واقعی</th>
                 <th>محصول</th>
                 <th>ریز BOM</th>
                 <th>تعداد</th>
@@ -6072,14 +5987,14 @@ function ProductionOrdersView({
                         ? "زودتر از برنامه"
                         : "دیرتر از برنامه";
                   return (
-                    <tr key={order.id}>
+                    <tr key={order.id} data-workbench-record={order.id} tabIndex={-1}>
                       <td>
-                        <b>{order.orderCode}</b>
+                        <b>{<bdi dir="ltr">{order.orderCode}</bdi>}</b>
                         <small className="table-subline">
                           {order.planCode}
                         </small>
                       </td>
-                      <td>{order.workDate}</td>
+                      <td>برنامه: {displayDigits(order.workDate)}<small className="table-subline">{order.actualStartDate?`شروع واقعی: ${displayDigits(order.actualStartDate)} · آخرین تولید: ${displayDigits(order.actualLastDate||order.actualStartDate)}`:'آمار تولید ثبت نشده'}</small></td>
                       <td>{order.productName}</td>
                       <td>
                         <details>
@@ -6103,17 +6018,21 @@ function ProductionOrdersView({
                       <td>{order.responsibleName}</td>
                       <td>
                         {order.status === "released" ? (
-                          canClose ? (
-                            <button
-                              type="button"
-                              className="row-edit"
-                              onClick={() => void closeOrder(order.id)}
-                            >
-                              ✓ ثبت انجام
-                            </button>
-                          ) : (
-                            <span className="status active">در اجرا</span>
-                          )
+                          <div className="row-actions">
+                            {order.canChangeBom && currentUser.id === "usr-milad-zamani" && <button type="button" className="secondary" onClick={()=>void changeOrderBom(order)}>استثنای تغییر BOM</button>}
+                            {onOpenProduction && <button type="button" className="secondary" onClick={() => onOpenProduction(order.id)}>بازکردن فرم تولید</button>}
+                            {canClose ? (
+                              <button
+                                type="button"
+                                className="row-edit"
+                                onClick={() => void closeOrder(order.id)}
+                              >
+                                ✓ ثبت انجام
+                              </button>
+                            ) : (
+                              <span className="status active">در اجرا</span>
+                            )}
+                          </div>
                         ) : (
                           <span className="status done">
                             انجام: {order.completedDate || "تاریخ ثبت نشده"}
@@ -6134,7 +6053,7 @@ function ProductionOrdersView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </SortableTable>
         </div>
       </article>
       {dialogNode}
@@ -6210,6 +6129,8 @@ function calculateMaterialNeeds(
   items: InventoryItem[],
   catalogItems: InventoryCatalogItem[] = [],
 ) {
+  const issues:Array<{lineId:string;itemName:string;reason:string}>=[];
+  const invalidCatalogIds=new Set<string>();
   const grouped = new Map<
     string,
     {
@@ -6235,8 +6156,10 @@ function calculateMaterialNeeds(
     for (const line of lines.filter(
       (item) => item.bomRevisionId === revision.id,
     )) {
-      const perUnit = parseBomQuantity(line.quantity);
-      if (!perUnit) continue;
+      const checked = safeBomAmount(line, catalogItems);
+      if (!checked.valid){if(line.catalogItemId)invalidCatalogIds.add(line.catalogItemId);issues.push({lineId:line.id,itemName:line.itemName,reason:checked.reason});continue;}
+      if(!checked.amount)continue;
+      const perUnit = checked.amount;
       const unit = bomLineUnit(line, catalogItems);
       const catalogItemId = line.catalogItemId?.trim() || "";
       const key = catalogItemId
@@ -6266,7 +6189,8 @@ function calculateMaterialNeeds(
       grouped.set(key, current);
     }
   }
-  return Array.from(grouped.values())
+  return Object.assign(Array.from(grouped.values())
+    .filter(need=>!need.catalogItemIds.some(id=>invalidCatalogIds.has(id)))
     .map((need) => {
       const matchingItems = need.catalogItemIds.length
         ? items.filter((item) =>
@@ -6314,7 +6238,7 @@ function calculateMaterialNeeds(
     .sort(
       (a, b) =>
         b.shortage - a.shortage || a.itemName.localeCompare(b.itemName, "fa"),
-    );
+    ),{issues});
 }
 
 function isAssemblyBomLine(line: BomLine) {
@@ -6333,8 +6257,15 @@ export function CleanroomRequestsView({
   cleanroomStock,
   requests,
   history,
+  loading = false,
+  loadError = "",
+  loadedAt = "",
   onChanged,
+  focusRequestId,
+  focusToken,
+  canDeliver: deliveryAllowed = false,
 }: {
+  canDeliver?: boolean;
   currentUser: FactoryUser;
   products: CatalogProduct[];
   revisions: BomRevision[];
@@ -6343,65 +6274,119 @@ export function CleanroomRequestsView({
   cleanroomStock: CleanroomStockItem[];
   requests: CleanroomMaterialRequest[];
   history: CleanroomRequestHistory[];
+  loading?: boolean;
+  loadError?: string;
+  loadedAt?: string;
   onChanged: () => Promise<void>;
+  focusRequestId?: string;
+  focusToken?: number;
 }) {
   const [requestRows, setRequestRows] = useState([
-    { id: "row-1", inventoryItemId: "", requestedQty: "" },
+    { id: "row-1", inventoryItemId: "" },
   ]);
   const [nextRowNumber, setNextRowNumber] = useState(2);
   const [deliveryDraft, setDeliveryDraft] = useState<
-    Record<string, { inventoryItemId: string; quantity: string }>
+    Record<string, { inventoryItemId: string; quantity: string; removed?: boolean }>
   >({});
+  const [closedOrderReasons,setClosedOrderReasons]=useState<Record<string,string>>({});
+  const [cancelDrafts,setCancelDrafts]=useState<Record<string,{reason:string;confirmation:string}>>({});
   const [requestSearch, setRequestSearch] = useState("");
-  const [requestStatus, setRequestStatus] = useState("open");
+  const [requestStatus, setRequestStatus] = useState("all");
+  const [requestSort, setRequestSort] = useState("created-desc");
+  const [focusedOnlyId, setFocusedOnlyId] = useState("");
+  const [requestPageSize, setRequestPageSize] = useState(20);
+  const [visibleRequestCount, setVisibleRequestCount] = useState(20);
+  const [historySearch, setHistorySearch] = useState("");
+  const [visibleHistoryCount, setVisibleHistoryCount] = useState(20);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 760px)");
+    const update = () => setRequestPageSize(media.matches ? 20 : 100);
+    update();media.addEventListener("change",update);
+    return () => media.removeEventListener("change",update);
+  }, []);
+  useEffect(() => setVisibleRequestCount(requestPageSize), [requestSearch,requestStatus,requestSort,requestPageSize]);
+  useEffect(() => setVisibleHistoryCount(requestPageSize), [historySearch,requestPageSize]);
+  // Focus a notification target once; polling must not overwrite the user's filters.
+  const appliedRequestFocus=useRef("");
+  const openedRequestFocus=useRef("");
+  const requestFocusKey=focusRequestId?JSON.stringify([focusRequestId,focusToken]):"";
+  useEffect(() => {
+    if (!requestFocusKey) {
+      appliedRequestFocus.current="";openedRequestFocus.current="";setFocusedOnlyId("");
+      return;
+    }
+    if (loading || appliedRequestFocus.current===requestFocusKey) return;
+    const request = requests.find(row => row.id === focusRequestId);
+    if (!request) return;
+    appliedRequestFocus.current=requestFocusKey;
+    setFocusedOnlyId(request.id);setRequestStatus("all");setRequestSearch(request.requestNo);
+  }, [focusRequestId,requestFocusKey,loading,requests]);
+  useEffect(() => {
+    if (!requestFocusKey || loading || openedRequestFocus.current===requestFocusKey) return;
+    const card = document.getElementById(`cleanroom-request-${focusRequestId}`);
+    if (!(card instanceof HTMLDetailsElement)) return;
+    openedRequestFocus.current=requestFocusKey;
+    card.open = true;
+    card.scrollIntoView({block:"center",behavior:"smooth"});
+    card.querySelector("summary")?.focus({preventScroll:true});
+  }, [focusRequestId,requestFocusKey,focusedOnlyId,loading,visibleRequestCount,requests]);
+  const requestFormRef=useRef<HTMLFormElement>(null);
+  const deliveryForms=useRef<Record<string,HTMLFormElement|null>>({});
+  const operationBusy=useRef(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [productId, setProductId] = useState("");
   const [selectedModule, setSelectedModule] = useState("");
   const [printRequest, setPrintRequest] = useState<CleanroomMaterialRequest | null>(null);
-  const selectedRevision = revisions.filter(row => row.productId === productId && row.status === "active").sort((a, b) => b.revisionNo - a.revisionNo)[0];
-  const productLines = bomLines.filter(row => row.bomRevisionId === selectedRevision?.id);
-  const requestModules = [...new Set(productLines.filter(line=>cleanroomStock.some(item=>cleanroomMatches(line,item))).map(line=>line.section))].filter(Boolean).map(label=>({label}));
-  const selectableBomLines = productLines.filter(row => !selectedModule || matchesBomModule(row.section, selectedModule));
-  const contextualRequest = Boolean(productId);
-  const availableProducts = products.filter(product=>product.isActive && revisions.some(revision=>revision.productId===product.id && revision.status==='active' && bomLines.some(line=>line.bomRevisionId===revision.id && cleanroomStock.some(item=>cleanroomMatches(line,item)))));
-  const selectableStock = contextualRequest ? cleanroomStock.filter(item=>selectableBomLines.some(line=>cleanroomMatches(line,item))) : cleanroomStock;
+  // Cleanroom requests are intentionally inventory-first: the requester chooses
+  // from the complete live Cleanroom stock list. Product/module filtering belongs
+  // to production planning and must not hide valid warehouse items here.
+  const selectableStock = cleanroomStock;
   const changeRequestContext = () => {
-    setRequestRows([{ id: "row-1", inventoryItemId: "", requestedQty: "" }]);
+    setRequestRows([{ id: "row-1", inventoryItemId: "" }]);
     setNextRowNumber(2);
   };
   const cleanroomItems = cleanroomStock;
   const hasCompleteRequestRows =
     requestRows.length > 0 &&
-    requestRows.every((row) => row.inventoryItemId && Number(row.requestedQty)>0) &&
+    requestRows.every((row) => cleanroomStock.some(item=>item.id===row.inventoryItemId&&item.currentQty>0)) &&
     new Set(requestRows.map((row) => row.inventoryItemId)).size === requestRows.length;
-  const updateRequestRow = (
-    id: string,
-    field: "inventoryItemId" | "requestedQty",
-    value: string,
-  ) =>
+  const updateRequestRow = (id: string, value: string) =>
     setRequestRows((rows) =>
-      rows.map((row) => (row.id === id ? { ...row, [field]: value } : row)),
+      rows.map((row) => (row.id === id ? { ...row, inventoryItemId: value } : row)),
     );
   const addRequestRow = () => {
     setRequestRows((rows) => [
       ...rows,
-      { id: `row-${nextRowNumber}`, inventoryItemId: "", requestedQty: "" },
+      { id: `row-${nextRowNumber}`, inventoryItemId: "" },
     ]);
     setNextRowNumber((value) => value + 1);
   };
   const removeRequestRow = (id: string) =>
     setRequestRows((rows) => rows.length > 1 ? rows.filter((row) => row.id !== id) : rows);
-  const canCreate = userCan(currentUser,"cleanroom-requests","record") && /سرپرست تولید|کمک.?سرپرست تولید/.test(
+  const canCreate = userCan(currentUser,"cleanroom-requests","record") && (/سرپرست تولید|کمک.?سرپرست تولید/.test(
     currentUser.roleTitle,
-  );
-  const canDeliver = userCan(currentUser,"cleanroom-requests","approve") && (
-    currentUser.roleTitle.includes("انبار کلین‌روم") ||
-    currentUser.roleTitle.includes("سرپرست انبارها"));
+  ) || isQaOwner(currentUser));
+  const canDeliver = deliveryAllowed && userCan(currentUser,"cleanroom-requests","approve");
+  const canCancel=userCan(currentUser,'cleanroom-requests','approve')&&(isQaOwner(currentUser)||/مدیر تولید|مدیر کل|ادمین سیستم/.test(currentUser.roleTitle));
+  const cancelRemainder=async(request:CleanroomMaterialRequest)=>{
+    if(operationBusy.current)return;
+    operationBusy.current=true;setSaving(true);setError('');setMessage('');
+    try{
+      const response=await operationFetch('/api/cleanroom-material-requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'cancel',requestId:request.id,reason:cancelDrafts[request.id]?.reason||'',confirmation:cancelDrafts[request.id]?.confirmation||'',expectedStatus:request.status,expectedLines:request.lines.map(line=>({id:line.id,deliveredQty:line.deliveredQty}))})},currentUser.id);
+      const result=await response.json();if(!response.ok)throw Error(result.error||'لغو مانده انجام نشد.');
+      setDeliveryDraft(all=>clearDeliveredDraft(all,request.lines) as typeof all);markFormSaved(deliveryForms.current[request.id]);
+      setMessage('فقط مانده درخواست لغو شد؛ تحویل‌های قبلی و موجودی تغییر نکردند.');
+      const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
+    }catch(e){setError(e instanceof Error?e.message:'لغو مانده انجام نشد.');}finally{operationBusy.current=false;setSaving(false);}
+  };
 
   const createRequest = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if(operationBusy.current || !hasCompleteRequestRows)return;
+    operationBusy.current=true;
+    const formElement=event.currentTarget;
     setSaving(true);
     setError("");
     setMessage("");
@@ -6416,18 +6401,17 @@ export function CleanroomRequestsView({
           productId,
           neededDate: form.get("neededDate"),
           notes: form.get("notes"),
-          lines: requestRows.map((row) => ({
-            inventoryItemId: row.inventoryItemId,
-            requestedQty: row.requestedQty,
-          })),
+          lines: requestRows.map((row) => ({ inventoryItemId: row.inventoryItemId })),
         }),
       }, currentUser.id);
       const data = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(data.error || "ثبت درخواست انجام نشد.");
       setMessage("درخواست قطعات کلین‌روم ثبت و برای مسئول انبار ارسال شد.");
-      setRequestRows([{ id: "row-1", inventoryItemId: "", requestedQty: "" }]);
+      setRequestRows([{ id: "row-1", inventoryItemId: "" }]);
       setNextRowNumber(2);
-      await onChanged();
+      formElement.reset();markFormSaved(formElement);
+      const warning=await refreshCommittedRecord(onChanged);
+      if(warning)setMessage(previous=>`${previous} ${warning}`);
     } catch (requestError) {
       setError(
         requestError instanceof Error
@@ -6435,20 +6419,22 @@ export function CleanroomRequestsView({
           : "ثبت درخواست انجام نشد.",
       );
     } finally {
-      setSaving(false);
+      operationBusy.current=false;setSaving(false);
     }
   };
 
   const deliver = async (request: CleanroomMaterialRequest) => {
+    if(operationBusy.current)return;
     if (!validDelivery(request, cleanroomItems, deliveryDraft)) { setError("قلم موجودی و تعداد مثبت در محدوده موجودی را مشخص کنید."); return; }
+    operationBusy.current=true;
     setSaving(true);
     setError("");
     setMessage("");
     try {
-      const fulfillments = request.lines.map((line) => ({
+      const fulfillments = request.lines.filter(line=>!deliveryDraft[line.id]?.removed && !line.omitted && Number(line.deliveredQty)===0).map((line) => ({
         lineId: line.id,
         inventoryItemId: deliveryDraft[line.id]?.inventoryItemId || cleanroomItems.find(item => cleanroomMatches(line,item))?.id || "",
-        quantity: deliveryDraft[line.id]?.quantity || "",
+        quantity: deliveryDraft[line.id]?.quantity?.trim() ? warehouseQuantity(deliveryDraft[line.id].quantity) : "",
       }));
       const response = await operationFetch("/api/cleanroom-material-requests", {
         method: "POST",
@@ -6458,14 +6444,19 @@ export function CleanroomRequestsView({
           requestId: request.id,
           deliveryDate: toJalaliString(new Date()),
           fulfillments,
+          omittedLineIds: request.lines.filter(line=>deliveryDraft[line.id]?.removed).map(line=>line.id),
           comment: "تحویل دستی قطعات به مونتاژ",
+          closedOrderReason:closedOrderReasons[request.id]||'',
         }),
       }, currentUser.id);
       const data = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(data.error || "ثبت تحویل انجام نشد.");
-      setMessage("تحویل ثبت شد؛ از کلین‌روم کسر و به موجودی مونتاژ اضافه شد.");
-      setDeliveryDraft({});
-      await onChanged();
+      setMessage(fulfillments.some(row=>row.quantity !== "") ? "تحویل ثبت شد؛ از کلین‌روم کسر و به موجودی مونتاژ اضافه شد." : "کنارگذاشتن اقلام پیش از تحویل ثبت شد.");
+      setDeliveryDraft(all=>clearDeliveredDraft(all,request.lines) as typeof all);
+      markFormSaved(deliveryForms.current[request.id]);
+      setTimeout(()=>markFormSaved(deliveryForms.current[request.id]),0);
+      const warning=await refreshCommittedRecord(onChanged);
+      if(warning)setMessage(previous=>`${previous} ${warning}`);
     } catch (deliveryError) {
       setError(
         deliveryError instanceof Error
@@ -6473,11 +6464,19 @@ export function CleanroomRequestsView({
           : "ثبت تحویل انجام نشد.",
       );
     } finally {
-      setSaving(false);
+      operationBusy.current=false;setSaving(false);
     }
   };
 
-  const filteredRequests = requests.filter(request => (requestStatus === "all" || (["requested","partially_delivered"].includes(request.status) ? requestStatus === "open" : requestStatus === "closed")) && `${request.requestNo} ${request.requestedByName} ${request.productName} ${request.lines.map(row=>row.itemName).join(" ")}`.includes(requestSearch.trim()));
+  const hasDeliveryDraft=(request:CleanroomMaterialRequest)=>request.lines.some(line=>Boolean(deliveryDraft[line.id]?.quantity?.trim() || deliveryDraft[line.id]?.removed));
+  const filteredRequests = selectCleanroomRequests(requests, {status:requestStatus,search:requestSearch,sort:requestSort,
+    focusId:focusedOnlyId,pinnedIds:requests.filter(hasDeliveryDraft).map(request=>request.id)});
+  const openRequestCount=requests.filter(row=>OPEN_CLEANROOM_STATES.includes(row.status)).length;
+  const closedRequestCount=requests.filter(row=>['delivered','cancelled'].includes(row.status)).length;
+  const historyNeedle = normalizeSelectSearch(historySearch);
+  const filteredHistory = history.filter(entry => !historyNeedle || normalizeSelectSearch(
+    `${entry.createdAt} ${requests.find(request => request.id === entry.requestId)?.requestNo || ""} ${entry.action} ${entry.detail} ${entry.createdByName}`,
+  ).includes(historyNeedle));
   const statusLabel: Record<string, string> = {
     requested: "در انتظار تحویل",
     partially_delivered: "تحویل ناقص",
@@ -6488,10 +6487,10 @@ export function CleanroomRequestsView({
     <section className="cleanroom-requests-view">
       <div className="welcome-row compact">
         <div>
-          <p className="eyebrow">اتصال BOM، دستور تولید و موجودی</p>
+          <p className="eyebrow">درخواست قطعه و تحویل به مونتاژ</p>
           <h1>درخواست قطعات از انبار کلین‌روم</h1>
           <p className="muted">
-            محصول و قطعه از ارتباط BOM با موجودی کلین‌روم انتخاب می‌شوند. مقدار درخواستی را وارد کنید؛ مسئول انبار مقدار تحویل واقعی را ثبت می‌کند.
+            همهٔ اقلام موجود انبار کلین‌روم در فهرست دیده می‌شوند. درخواست‌کننده تعداد وارد نمی‌کند؛ مسئول انبار مقدار واقعی تحویل را ثبت می‌کند.
           </p>
         </div>
         <span className="revision-chip">
@@ -6503,13 +6502,23 @@ export function CleanroomRequestsView({
         </span>
       </div>
       <OperationRecovery endpoint="/api/cleanroom-material-requests" userId={currentUser.id} canCancel={canCreate} title="نتیجه درخواست قبلی کلین‌روم" onResolved={async(result)=>{
-        setError("");if(result.status==="committed"){setRequestRows([{id:"row-1",inventoryItemId:"",requestedQty:""}]);setNextRowNumber(2);}await onChanged();
+        setError("");if(result.status==="committed")setMessage("درخواست قبلی ثبت شده است؛ دوباره ثبت نکنید.");
+        const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
       }} />
       <OperationRecovery endpoint="/api/cleanroom-material-requests" userId={currentUser.id} action="deliver" canCancel={canDeliver} title="نتیجه تحویل قبلی کلین‌روم" onResolved={async(result)=>{
-        setError("");if(result.status==="committed")setDeliveryDraft({});await onChanged();
+        setError("");if(result.status==="committed"){
+          const request=requests.find(row=>row.id===result.documentId);
+          if(request){setDeliveryDraft(all=>clearDeliveredDraft(all,request.lines) as typeof all);markFormSaved(deliveryForms.current[request.id]);}
+          setMessage("تحویل قبلی ثبت شده است؛ دوباره ثبت نکنید.");
+        }const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
+      }} />
+      <OperationRecovery endpoint="/api/cleanroom-material-requests" userId={currentUser.id} action="cancel" canCancel={canCancel} title="نتیجه لغو ماندهٔ قبلی کلین‌روم" onResolved={async(result)=>{
+        setError("");if(result.status==="committed")setMessage("لغو مانده قبلاً ثبت شده است؛ دوباره ثبت نکنید.");
+        const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
       }} />
       {canCreate && (
-        <form className="panel production-plan-form" onSubmit={createRequest}>
+        <form ref={requestFormRef} className="panel production-plan-form" onSubmit={createRequest}>
+          <fieldset className="warehouse-field-lock" disabled={saving}>
           <div className="panel-head">
             <div>
               <h3>درخواست جدید مونتاژ</h3>
@@ -6523,34 +6532,19 @@ export function CleanroomRequestsView({
             name="neededDate"
             defaultValue={toJalaliString(new Date())}
           />
-          <div className="fields three">
-            <label>محصول
-              <select data-searchable-select="true" value={productId} onChange={event => { setProductId(event.currentTarget.value); setSelectedModule(""); changeRequestContext(); }}>
-                <option value="">درخواست عمومی از موجودی</option>
-                {availableProducts.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
-              </select>
-            </label>
-            <label>ماژول
-              <select value={selectedModule} disabled={!contextualRequest} onChange={event => { setSelectedModule(event.currentTarget.value); changeRequestContext(); }}>
-                <option value="">همه قطعات محصول انتخاب‌شده</option>
-                {requestModules.map(row => <option key={row.label} value={row.label}>{row.label}</option>)}
-              </select>
-            </label>
-          </div>
-          {contextualRequest && !selectedRevision && <p className="form-error">برای این انتخاب BOM معتبر در دسترس نیست؛ فهرست محصول دیگری جایگزین نمی‌شود.</p>}
           <p className="form-hint">
-            جست‌وجو با کد، نام قطعه و Lot در دسترس است. این درخواست مستقل است؛ بدون ارتباط واقعی به برنامه، تأمین آن به برنامه‌ای نسبت داده نمی‌شود.
+            جست‌وجو با کد، نام قطعه و Lot در دسترس است؛ فهرست کامل موجودی کلین‌روم نمایش داده می‌شود و درخواست به محصول یا ماژول محدود نمی‌شود.
           </p>
           <div className="cleanroom-request-rows">
             {requestRows.map((row, index) => (
-              <div className="fields two cleanroom-request-row" key={row.id}>
+              <div className="fields cleanroom-request-row" key={row.id}>
                 <label>
                   کالا · ردیف {formatNumber(index + 1)}
                   <select
                     data-searchable-select="true"
                     value={row.inventoryItemId}
                     onChange={(event) =>
-                      updateRequestRow(row.id, "inventoryItemId", event.target.value)
+                      updateRequestRow(row.id, event.target.value)
                     }
                     aria-label={`انتخاب کالای ردیف ${index + 1}`}
                   >
@@ -6559,17 +6553,16 @@ export function CleanroomRequestsView({
                       <option
                         key={item.id}
                         value={item.id}
-                        disabled={requestRows.some(
+                        disabled={item.currentQty<=0||requestRows.some(
                           (other) =>
                             other.id !== row.id && other.inventoryItemId === item.id,
                         )}
                       >
-                        {item.catalogCode || "بدون کد"} - {item.itemName} · Lot {item.lotNumber || "—"} · موجودی {formatNumber(item.currentQty)} {item.unit}
+                        {item.catalogCode || "بدون کد"} - {requestStockLabel(item)}{!["usr-vahedi","usr-yazdan"].includes(currentUser.id)?` · Lot ${item.lotNumber || "—"}`:""} · موجودی {formatNumber(item.currentQty)} {item.unit}{item.currentQty<=0?' · ناموجود؛ قابل تحویل نیست':''}
                       </option>
                     ))}
                   </select>
                 </label>
-                <label>مقدار درخواستی<input aria-label={`مقدار درخواستی ردیف ${index+1}`} type="number" required min="0" step="any" value={row.requestedQty} onChange={event=>updateRequestRow(row.id,'requestedQty',event.currentTarget.value)}/></label>
                 <div className="form-actions cleanroom-row-actions">
                   {requestRows.length > 1 && (
                     <button
@@ -6601,40 +6594,48 @@ export function CleanroomRequestsView({
               {saving ? "در حال ثبت…" : "ارسال درخواست به کلین‌روم"}
             </button>
           </div>
+          </fieldset>
         </form>
       )}
-      {error && <div className="form-error">{error}</div>}
-      {message && <div className="profile-success">{message}</div>}
+      {error && <div role="alert" className="form-error">{readableError(error)}</div>}
+      {message && <div role="status" className="profile-success">{message}</div>}
       {printRequest && <section className="panel cleanroom-request-print" dir="rtl">
         <div className="no-print form-actions"><button type="button" onClick={() => window.print()}>چاپ این درخواست</button><button type="button" onClick={() => setPrintRequest(null)}>بستن پیش‌نمایش</button></div>
         <h2>درخواست قطعات از انبار کلین‌روم</h2>
-        <p>{printRequest.requestNo} · {printRequest.productName} · {printRequest.orderCode}</p>
-        <p>تاریخ نیاز: {printRequest.neededDate} · درخواست‌کننده: {printRequest.requestedByName}</p>
-        <table><thead><tr><th>قطعه</th><th>درخواستی</th><th>تحویل‌شده</th><th>واحد</th></tr></thead><tbody>
+        <p>{<bdi dir="ltr">{printRequest.requestNo}</bdi>} · {printRequest.productName} · {<bdi dir="ltr">{printRequest.orderCode}</bdi>}</p>
+        <p>تاریخ نیاز: {displayDigits(printRequest.neededDate)} · درخواست‌کننده: {printRequest.requestedByName}</p>
+        <SortableTable><thead><tr><th>قطعه</th><th>درخواستی</th><th>تحویل‌شده</th><th>واحد</th></tr></thead><tbody>
           {printRequest.lines.map(line => <tr key={line.id}><td>{line.itemName}</td><td>{line.requestedQty > 0 ? formatNumber(line.requestedQty) : "تعیین تعداد هنگام تحویل"}</td><td>{formatNumber(line.deliveredQty)}</td><td>{line.unit}</td></tr>)}
-        </tbody></table>
+        </tbody></SortableTable>
         <p>تکمیل‌کننده تحویل: {printRequest.completedByName || "هنوز تکمیل نشده"} · {printRequest.completedAt}</p>
         <p>{printRequest.notes}</p>
       </section>}
       <div className="panel cleanroom-filters">
-        <label>جست‌وجوی درخواست<input type="search" value={requestSearch} onChange={event=>setRequestSearch(event.target.value)} placeholder="شماره، درخواست‌کننده یا قطعه…" /></label>
-        <label>وضعیت<select value={requestStatus} onChange={event=>setRequestStatus(event.target.value)}><option value="open">در انتظار / تحویل ناقص</option><option value="closed">تکمیل‌شده / لغوشده</option><option value="all">همه درخواست‌ها</option></select></label>
-        <p>درخواست‌های باز: {formatNumber(requests.filter(row=>["requested","partially_delivered"].includes(row.status)).length)} · برای مشاهده اقلام، روی درخواست بزنید.</p>
+        <label>جست‌وجوی درخواست<input type="search" value={requestSearch} onChange={event=>{setFocusedOnlyId("");setRequestSearch(event.target.value);}} placeholder="شماره، کد قطعه، درخواست‌کننده یا دستور…" /></label>
+        <label>وضعیت<select aria-label="وضعیت درخواست‌ها" value={requestStatus} onChange={event=>{setFocusedOnlyId("");setRequestStatus(event.target.value);}}><option value="all">همه درخواست‌ها ({formatNumber(requests.length)})</option><option value="open">در انتظار / تحویل ناقص ({formatNumber(openRequestCount)})</option><option value="closed">تکمیل‌شده / لغوشده ({formatNumber(closedRequestCount)})</option></select></label>
+        <label>ترتیب<select aria-label="ترتیب درخواست‌ها" value={requestSort} onChange={event=>setRequestSort(event.target.value)}><option value="created-desc">جدیدترین ثبت</option><option value="created-asc">قدیمی‌ترین ثبت</option><option value="needed-asc">نزدیک‌ترین تاریخ نیاز</option><option value="needed-desc">دورترین تاریخ نیاز</option></select></label>
+        <p>{formatNumber(filteredRequests.length)} درخواست مطابق فیلتر از {formatNumber(requests.length)} · باز: {formatNumber(openRequestCount)} · تکمیل‌شده / لغوشده: {formatNumber(closedRequestCount)} · برای مشاهده اقلام، روی درخواست بزنید.</p>
+        {(requestSearch || requestStatus!=='all' || focusedOnlyId) && <button type="button" className="secondary" onClick={()=>{setRequestSearch('');setRequestStatus('all');setFocusedOnlyId('');}}>نمایش همه درخواست‌ها</button>}
+        {focusedOnlyId && <p className="form-hint" role="status">درخواست مرتبط باز شد. برای دیدن فهرست کامل، جست‌وجو را پاک کنید.</p>}
+        {loadedAt && <p className="form-hint">آخرین دریافت موفق: <bdi dir="ltr">{loadedAt}</bdi>{loadError ? " · اطلاعات ممکن است قدیمی باشد" : loading ? " · در حال تازه‌سازی…" : ""}</p>}
       </div>
-      {!filteredRequests.length && <p role="status" className="panel">درخواستی با این وضعیت و جست‌وجو پیدا نشد.</p>}
+      {focusRequestId && !loading && !loadError && !requests.some(row=>row.id===focusRequestId) && <p className="panel notice" role="status">درخواست مرتبط در فهرست مجاز پیدا نشد؛ ممکن است حذف شده یا دسترسی آن تغییر کرده باشد.</p>}
+      {!filteredRequests.length && <p role="status" className="panel">{loading && !loadedAt ? "در حال دریافت درخواست‌های کلین‌روم…" : loadError ? "دریافت درخواست‌ها ناموفق بود؛ فهرست فعلی قابل اتکا نیست. از «تلاش دوباره» استفاده کنید." : "درخواستی با این وضعیت و جست‌وجو پیدا نشد."}</p>}
+      {requests.some(hasDeliveryDraft) && <p className="form-hint" role="status">درخواست‌های دارای مقدارِ تحویل ثبت‌نشده هنگام جست‌وجو و تغییر فیلتر هم دیده می‌شوند تا پیش‌نویس از دست نرود.</p>}
       <div className="request-board">
-        {filteredRequests.map((request) => (
-          <details className="panel table-panel cleanroom-request-card" key={request.id}>
-            <summary className="panel-head">
+        {filteredRequests.filter((request,index)=>index<visibleRequestCount || hasDeliveryDraft(request)).map((request) => (
+          <details className={`panel table-panel cleanroom-request-card${request.id===focusRequestId?" notification-target-row":""}`} key={request.id} id={`cleanroom-request-${request.id}`}>
+            <summary className="panel-head" tabIndex={0}>
               <div>
                 <h3>
-                  {request.requestNo} · {request.productName}
+                  {<bdi dir="ltr">{request.requestNo}</bdi>} · {request.productName}
                 </h3>
                 <span className="form-hint">{formatNumber(request.lines.length)} قلم · مشاهده جزئیات و تحویل ▾</span>
                 <p>
-                  {request.orderCode} · نیاز: {request.neededDate} ·
+                  {<bdi dir="ltr">{request.orderCode}</bdi>} · نیاز: {displayDigits(request.neededDate)} ·
                   درخواست‌کننده: {request.requestedByName}
                 </p>
+                <p className="form-hint">ثبت: {request.createdAt ? displayDigits(formatJalaliDateTime(request.createdAt)) : 'نامشخص'}</p>
               </div>
               <span
                 className={`status ${request.status === "delivered" ? "done" : "active"}`}
@@ -6643,8 +6644,10 @@ export function CleanroomRequestsView({
               </span>
             </summary>
             <button type="button" className="secondary no-print" onClick={() => setPrintRequest(request)}>پیش‌نمایش چاپ درخواست</button>
-            <div className="responsive-table">
-              <table>
+            {['closed','cancelled'].includes(request.productionOrderStatus||'')&&['requested','partially_delivered'].includes(request.status)&&<p className="notice" role="status">دستور مرتبط {request.orderCode} بسته یا لغو شده، اما این درخواست باز است. واقعیت تحویل باید بررسی شود؛ بدون تحویل واقعی آن را تحویل‌شده نکنید. مدیر مجاز می‌تواند فقط مانده را با ثبت علت لغو کند.</p>}
+            <form ref={node=>{deliveryForms.current[request.id]=node;}} onSubmit={event=>{event.preventDefault();void deliver(request);}} aria-label={`تحویل ${request.requestNo}`}>
+            <div className="responsive-table" data-review-target="delivery-start">
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>گروه</th>
@@ -6662,10 +6665,6 @@ export function CleanroomRequestsView({
                 </thead>
                 <tbody>
                   {request.lines.map((line) => {
-                    const remaining = Math.max(
-                      0,
-                      Number(line.requestedQty) - Number(line.deliveredQty),
-                    );
                     const usable = Math.max(
                       0,
                       Number(line.deliveredQty) - Number(line.consumedQty || 0),
@@ -6678,6 +6677,8 @@ export function CleanroomRequestsView({
                       inventoryItemId: automaticItem?.id || "",
                       quantity: "",
                     };
+                    const immutable = Boolean(line.omitted) || Number(line.deliveredQty)>0;
+                    const removed = Boolean(draft.removed);
                     return (
                       <tr key={line.id}>
                         <td data-label="گروه">{line.section || "—"}</td>
@@ -6686,6 +6687,7 @@ export function CleanroomRequestsView({
                           <small className="table-subline">
                             {line.itemCode || "بدون کد"}
                           </small>
+                          {line.omitted ? <small className="table-subline">پیش از تحویل کنار گذاشته شد</small> : removed ? <small className="table-subline">از این تحویل حذف می‌شود؛ پس از ثبت در سابقه می‌ماند</small> : null}
                         </td>
                         <td data-label="درخواست">
                           {line.requestedQty > 0 ? formatNumber(line.requestedQty) : "تعیین تعداد هنگام تحویل"} {line.unit}
@@ -6693,7 +6695,7 @@ export function CleanroomRequestsView({
                         <td data-label="تحویل‌شده">
                           {formatNumber(line.deliveredQty)}
                           <small className="table-subline">
-                            {line.requestedQty > 0 ? `مانده تحویل: ${formatNumber(remaining)}` : line.deliveredQty > 0 ? "تحویل این قلم ثبت شد" : "در انتظار تعیین تعداد توسط انبار"}
+                            {line.omitted ? "کنارگذاشته‌شده پیش از تحویل" : line.deliveredQty > 0 ? "تحویل این قلم ثبت شد" : "در انتظار تعیین تعداد توسط انبار"}
                           </small>
                         </td>
                         <td data-label="مصرف مونتاژ">
@@ -6707,38 +6709,32 @@ export function CleanroomRequestsView({
                             <td data-label="قلم موجودی کلین‌روم">
                               <select
                                 aria-label={`قلم تحویلی ${line.itemName}`}
-                                disabled={saving || !cleanroomItems.some(item=>cleanroomMatches(line,item))}
+                                disabled={saving || immutable || removed || !cleanroomItems.some(item=>cleanroomMatches(line,item))}
                                 value={draft.inventoryItemId}
-                                onChange={(event) =>
-                                  setDeliveryDraft((all) => ({
-                                    ...all,
-                                    [line.id]: {
-                                      ...draft,
-                                      inventoryItemId: event.target.value,
-                                    },
-                                  }))
-                                }
+                                data-searchable-select="true"
+                                onChange={event=>{
+                                  const field=event.currentTarget,next=field.value;field.value=draft.inventoryItemId;
+                                  void requestFormContextChange(field.form,()=>{setDeliveryDraft(all=>({...all,[line.id]:{inventoryItemId:next,quantity:""}}));},false);
+                                }}
                               >
                                 <option value="">انتخاب قلم واقعی</option>
                                 {cleanroomItems.filter(item => cleanroomMatches(line,item)).map((item) => (
                                   <option key={item.id} value={item.id}>
                                     {item.itemName} · موجودی{" "}
                                     {formatNumber(item.currentQty)} {item.unit}{" "}
-                                    · Lot {item.lotNumber || "—"}
+                                    {!["usr-vahedi","usr-yazdan"].includes(currentUser.id)?` · Lot ${item.lotNumber || "—"}`:""}
                                   </option>
                                 ))}
                               </select>
                               {!cleanroomItems.some(item=>cleanroomMatches(line,item)) && <p className="cleanroom-stock-notice">موجودی قابل تحویل برای این قلم پیدا نشد. مسئول کاتالوگ باید تطبیق نام، کد و واحد کالا با موجودی کلین‌روم را بررسی کند.</p>}
                             </td>
-                            <td data-label="تعداد واقعی تحویل">
+                            <td data-label="تعداد واقعی تحویل" data-review-target={`delivery-${line.id}`}>
                               <input
                                 className="table-input"
-                                type="number"
-                                min="0"
-                                max={line.requestedQty > 0 ? remaining : cleanroomItems.find(item => item.id === draft.inventoryItemId)?.currentQty}
-                                disabled={saving || !draft.inventoryItemId || (line.requestedQty === 0 && line.deliveredQty > 0)}
+                                type="text" inputMode="decimal"
+                                name={`quantity-${line.id}`}
+                                disabled={saving || immutable || removed || !draft.inventoryItemId}
                                 aria-label={`تعداد واقعی تحویل ${line.itemName}`}
-                                step="0.001"
                                 value={draft.quantity}
                                 onChange={(event) =>
                                   setDeliveryDraft((all) => ({
@@ -6751,6 +6747,8 @@ export function CleanroomRequestsView({
                                 }
                                 placeholder="تعداد"
                               />
+                              <small className="table-subline">ماندهٔ این Lot: {formatNumber(cleanroomItems.find(item=>item.id===draft.inventoryItemId)?.currentQty || 0)} {line.unit}</small>
+                              {!immutable && <><input type="hidden" name={`omitted-${line.id}`} value={removed ? "1" : "0"} /><button type="button" className="secondary" disabled={saving} onClick={()=>setDeliveryDraft(all=>({...all,[line.id]:{...draft,removed:!removed}}))}>{removed ? "بازگرداندن ردیف" : "حذف ردیف از تحویل"}</button></>}
                             </td>
                           </>
                         )}
@@ -6758,22 +6756,30 @@ export function CleanroomRequestsView({
                     );
                   })}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
             {canDeliver && ["requested", "partially_delivered"].includes(request.status) && (
+              <>
+              {['closed','cancelled'].includes(request.productionOrderStatus||'')&&<label>علت ثبت تحویل واقعی برای دستور بسته<textarea required minLength={5} value={closedOrderReasons[request.id]||''} onChange={event=>setClosedOrderReasons(all=>({...all,[request.id]:event.currentTarget.value}))}/></label>}
+              <FormReview issues={deliveryReview(request,cleanroomItems,deliveryDraft)} formRef={{current:deliveryForms.current[request.id]||null}} busy={saving}/>
               <div className="form-actions">
                 <button
-                  type="button"
+                  type="submit"
                   className="primary"
-                  disabled={saving || !validDelivery(request, cleanroomItems, deliveryDraft)}
-                  onClick={() => void deliver(request)}
+                  disabled={saving || !validDelivery(request, cleanroomItems, deliveryDraft)||['closed','cancelled'].includes(request.productionOrderStatus||'')&&(closedOrderReasons[request.id]||'').trim().length<5}
                 >
-                  ثبت تحویل دستی
+                  {saving ? "در حال ثبت…" : "ثبت تحویل به مونتاژ"}
                 </button>
               </div>
+              </>
             )}
+            </form>
+            {canCancel&&['requested','partially_delivered'].includes(request.status)&&<details className="panel no-print"><summary>لغو فقط مانده درخواست</summary><p>تحویل‌های ثبت‌شده، مصرف و موجودی تغییر نمی‌کنند. شماره درخواست را برای تأیید وارد کنید: <bdi dir="ltr">{request.requestNo}</bdi></p><label>علت لغو مانده<textarea maxLength={1000} value={cancelDrafts[request.id]?.reason||''} onChange={event=>{const value=event.currentTarget.value;setCancelDrafts(all=>({...all,[request.id]:{confirmation:all[request.id]?.confirmation||'',reason:value}}));}}/></label><label>شماره درخواست برای تأیید<input dir="ltr" value={cancelDrafts[request.id]?.confirmation||''} onChange={event=>{const value=event.currentTarget.value;setCancelDrafts(all=>({...all,[request.id]:{reason:all[request.id]?.reason||'',confirmation:value}}));}}/></label><button type="button" className="danger" disabled={saving||(cancelDrafts[request.id]?.reason||'').trim().length<5||cancelDrafts[request.id]?.confirmation!==request.requestNo} onClick={()=>void requestFormContextChange(deliveryForms.current[request.id],()=>void cancelRemainder(request),false)}>لغو مانده با ثبت سابقه</button></details>}
           </details>
         ))}
+      </div>
+      <div className="warehouse-stock-pagination" role="status"><span>{formatNumber(filteredRequests.filter((request,index)=>index<visibleRequestCount || hasDeliveryDraft(request)).length)} از {formatNumber(filteredRequests.length)} درخواست</span>
+        {visibleRequestCount<filteredRequests.length && <button type="button" className="secondary" onClick={()=>setVisibleRequestCount(count=>count+requestPageSize)}>نمایش {formatNumber(requestPageSize)} درخواست بعدی</button>}
       </div>
       <article className="panel table-panel">
         <div className="panel-head">
@@ -6782,11 +6788,14 @@ export function CleanroomRequestsView({
             <p>هر ثبت و تحویل با کاربر و زمان نگهداری می‌شود.</p>
           </div>
           <span className="badge blue">
-            {formatNumber(history.length)} رویداد
+            {formatNumber(filteredHistory.length)} رویداد
           </span>
         </div>
+        <label className="audit-route-search">جست‌وجوی تاریخچهٔ درخواست و تحویل
+          <input type="search" value={historySearch} onChange={event=>setHistorySearch(event.target.value)} placeholder="شماره درخواست، تاریخ، عملیات یا کاربر" />
+        </label>
         <div className="responsive-table">
-          <table>
+          <SortableTable>
             <thead>
               <tr>
                 <th>زمان</th>
@@ -6797,10 +6806,10 @@ export function CleanroomRequestsView({
               </tr>
             </thead>
             <tbody>
-              {history.length ? (
-                history.slice(0, 100).map((entry) => (
+              {filteredHistory.length ? (
+                filteredHistory.slice(0, visibleHistoryCount).map((entry) => (
                   <tr key={entry.id}>
-                    <td>{normalizeJalaliDate(entry.createdAt)}</td>
+                    <td>{displayDigits(normalizeJalaliDate(entry.createdAt))}</td>
                     <td>
                       {requests.find(
                         (request) => request.id === entry.requestId,
@@ -6811,6 +6820,8 @@ export function CleanroomRequestsView({
                         ? "ثبت درخواست"
                         : entry.action === "delivered"
                           ? "تحویل کامل"
+                          : entry.action === "cancel_remaining"
+                            ? "لغو مانده"
                           : "تحویل ناقص"}
                     </td>
                     <td>{entry.detail}</td>
@@ -6820,12 +6831,15 @@ export function CleanroomRequestsView({
               ) : (
                 <tr>
                   <td colSpan={5} className="empty-cell">
-                    هنوز رویدادی ثبت نشده است.
+                    {historyNeedle ? "رویدادی با این عبارت پیدا نشد." : "هنوز رویدادی ثبت نشده است."}
                   </td>
                 </tr>
               )}
             </tbody>
-          </table>
+          </SortableTable>
+        </div>
+        <div className="warehouse-stock-pagination" role="status"><span>{formatNumber(Math.min(visibleHistoryCount,filteredHistory.length))} از {formatNumber(filteredHistory.length)} رویداد</span>
+          {visibleHistoryCount<filteredHistory.length && <button type="button" className="secondary" onClick={()=>setVisibleHistoryCount(count=>count+requestPageSize)}>نمایش {formatNumber(requestPageSize)} رویداد بعدی</button>}
         </div>
       </article>
     </section>
@@ -6838,7 +6852,9 @@ function isPackagingBomLine(line: BomLine) {
   );
 }
 
-function PackagingView({
+export function PackagingView({
+  pendingReceipts = [],
+  packagingStockItems,
   currentUser,
   sources,
   batches,
@@ -6849,6 +6865,8 @@ function PackagingView({
 }: {
   currentUser: FactoryUser;
   sources: PackagingSource[];
+  pendingReceipts?:PackagingPendingReceipt[];
+  packagingStockItems?: PackagingStockItem[];
   batches: PackagingBatch[];
   bomLines: BomLine[];
   warehouses: Warehouse[];
@@ -6861,7 +6879,7 @@ function PackagingView({
   );
   const [sourceId, setSourceId] = useState("");
   const [packedQty, setPackedQty] = useState(0);
-  const [scrapQty, setScrapQty] = useState(0);
+  const [returnedToAssemblyQty, setReturnedToAssemblyQty] = useState(0);
   const [draft, setDraft] = useState<
     Record<string, { inventoryItemId: string; quantity: string }>
   >({});
@@ -6872,22 +6890,21 @@ function PackagingView({
   const selectedSource = availableSources.find(
     (source) => source.id === sourceId,
   );
-  const packagingLines = bomLines.filter(
-    (line) =>
-      line.bomRevisionId === selectedSource?.bomRevisionId &&
-      isPackagingBomLine(line),
-  );
+  const packagingRequirements=(()=>{try{return {lines:splitPhysicalPackaging(bomLines.filter(line=>line.bomRevisionId===selectedSource?.bomRevisionId).filter(isDaneshDeferredLine)).product.map(line=>({...line,ruleSource:undefined as string | undefined,allowedCatalogIds:undefined as string[] | undefined})),error:''};}catch(e){return {lines:[],error:e instanceof Error?e.message:'ضریب بسته‌بندی معتبر نیست.'};}})();
+  const packagingLines=packagingRequirements.lines.map(line=>({...line,bomRevisionId:selectedSource?.bomRevisionId||'',notes:'notes' in line?String(line.notes||''):''})).filter(isPackagingBomLine);
+  const automaticConsumption=(()=>{try{if(packagingRequirements.error)throw new Error(packagingRequirements.error);const result=calculatePackagingConsumption(packagingLines,packedQty);
+ if(packedQty>0)for(const line of packagingLines)if(!packagingMaterialKind(line))result.quantities[line.id]=calculateHandoffLabelQuantity(line,packedQty,(packagingStockItems||[]).map(i=>({id:i.catalogItemId,code:i.catalogCode||'',baseUnit:i.unit})),selectedSource?.productName).quantity;
+ return {...result,error:''};}catch(e){return {quantities:{} as Record<string,number>,boxConsumedQty:0,cartonConsumedQty:0,error:e instanceof Error?e.message:'ضریب مصرف معتبر نیست.'};}})();
   const packagingWarehouse = warehouses.find(
     (warehouse) => warehouse.code === "WH-PACK",
   );
-  const packagingItems = inventoryItems.filter(
+  const packagingItems = (packagingStockItems ?? inventoryItems.filter(item=>item.warehouseId===packagingWarehouse?.id)).filter(
     (item) =>
-      item.warehouseId === packagingWarehouse?.id &&
       item.id !== selectedSource?.sourceInventoryItemId &&
       Number(item.currentQty) > 0,
   );
   const canCreate =
-    userCan(currentUser, "packaging", "record");
+    currentUser.id === "usr-danesh" && userCan(currentUser, "packaging", "record") && permissionAllows(currentUser,"packaging:batches","record");
   const authenticityBatch = batches.find(
     (batch) => batch.id === authenticityBatchId,
   );
@@ -6898,7 +6915,7 @@ function PackagingView({
   const chooseSource = (id: string) => {
     setSourceId(id);
     setPackedQty(0);
-    setScrapQty(0);
+    setReturnedToAssemblyQty(0);
     setDraft({});
     setError("");
   };
@@ -6928,10 +6945,12 @@ function PackagingView({
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     try {
+      if(automaticConsumption.error)throw Error(automaticConsumption.error);
       const response = await operationFetch("/api/packaging-batches", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          flowVersion: PHYSICAL_PACKAGING_VERSION,
           sourceReleaseId: sourceId,
           packagingDate: form.get("packagingDate"),
           finalLot: form.get("finalLot"),
@@ -6942,7 +6961,7 @@ function PackagingView({
           cartonConsumedQty: form.get("cartonConsumedQty"),
           cartonScrapQty: form.get("cartonScrapQty"),
           packedQty,
-          scrapQty,
+          returnedToAssemblyQty,
           notes: form.get("notes"),
           consumptions: packagingLines.map((line) => ({
             bomLineId: line.id,
@@ -6954,10 +6973,10 @@ function PackagingView({
       const data = (await response.json()) as { error?: string };
       if (!response.ok)
         throw new Error(data.error || "ثبت بسته‌بندی انجام نشد.");
-      setMessage("بچ بسته‌بندی ثبت شد و خروجی برای QC نهایی ارسال گردید.");
+      setMessage("لیبل و جعبه ثبت شد؛ بچ آماده دریافت شمارش‌شده قوام‌زاده است.");
       setSourceId("");
       setPackedQty(0);
-      setScrapQty(0);
+      setReturnedToAssemblyQty(0);
       setDraft({});
       await onChanged();
     } catch (submitError) {
@@ -6971,10 +6990,13 @@ function PackagingView({
     }
   };
   const statusLabel: Record<string, string> = {
-    pending_qc: "در انتظار QC نهایی",
-    qc_approved: "تأیید QC؛ آماده انبار نهایی",
+    ready_carton: "آماده تحویل به قوام‌زاده",
+    pending_carton: "منتظر دریافت و تکمیل کارتن",
+    pending_qc: "در انتظار دریافت",
+    qc_approved: "آماده دریافت انبار نهایی",
     qc_rejected: "رد QC",
     received: "وارد محصول نهایی شد",
+    voided: "باطل‌شده پس از اصلاح آمار",
     pending_final_qc: "در انتظار QC نهایی",
   };
   return (
@@ -6984,17 +7006,21 @@ function PackagingView({
           <p className="eyebrow">تکمیل محصول و ردیابی Lot</p>
           <h1>ثبت بسته‌بندی محصول</h1>
           <p className="muted">
-            محصول مونتاژشده از بچ دریافت‌شده انتخاب می‌شود؛ مصرف تایوک، لیبل،
-            جعبه و کارتن از موجودی واقعی کم و خروجی برای QC نهایی ارسال می‌شود.
+            محصول از دریافت واقعی دانش انتخاب می‌شود؛ لیبل محصول و جعبه طبق BOM مصرف و سپس برای دریافت شمارش‌شده و تکمیل کارتن به قوام‌زاده تحویل می‌شود.
           </p>
         </div>
         <span className="revision-chip">
           {canCreate ? "ثبت خانم دانش" : "مشاهده مدیریتی"}
         </span>
       </div>
+      <PackagingReceiptPanel currentUser={currentUser} receipts={pendingReceipts} history={sources} onChanged={onChanged}/>
+      {selectedSource && selectedSource.receivedQty == null && <p className="notice warning">این بچ سابقه دریافت شمارش‌شده دانش ندارد؛ ابتدا دریافت واقعی و مغایرت با تولید تعیین تکلیف شود. سوابق قبلی حفظ شده‌اند.</p>}
+      {readLabelHandoff(selectedSource?.labelHandoff)&&<p className="notice">این بچ بدون لیبل از مونتاژ رسیده است؛ فقط لیبل محصول و جعبه در این مرحله مصرف می‌شوند؛ کارتن و لیبل کارتن با قوام‌زاده است. اقلامی که قبلاً در مونتاژ مصرف شده‌اند دوباره کم نمی‌شوند.</p>}
+      <ReadyProductPackaging currentUser={currentUser} DatePicker={JalaliDatePicker} onChanged={onChanged}/>
+      <PhysicalPackagingPanel currentUser={currentUser} DatePicker={JalaliDatePicker} onChanged={onChanged}/>
       <OperationRecovery endpoint="/api/packaging-batches" userId={currentUser.id} canCancel={canCreate} onResolved={async(result)=>{
         setError("");
-        if(result.status==="committed"){setSourceId("");setPackedQty(0);setScrapQty(0);setDraft({});}
+        if(result.status==="committed"){setSourceId("");setPackedQty(0);setReturnedToAssemblyQty(0);setDraft({});}
         await onChanged();
       }} />
       {canCreate && (
@@ -7003,20 +7029,19 @@ function PackagingView({
             <div>
               <h3>بچ بسته‌بندی جدید</h3>
               <p>
-                منبع فقط بچ مونتاژی است که QC شده و وارد انبار بسته‌بندی شده
-                باشد.
+                محصول و Lot مونتاژشده‌ای را انتخاب کنید که واقعاً تحویل انبار بسته‌بندی شده است. QC مانع عملیات نیست؛ دریافت و شمارش واقعی الزامی است.
               </p>
             </div>
           </div>
           <div className="fields four">
             <label>
-              بچ مونتاژ دریافت‌شده
-              <select
+              محصول مونتاژشده تحویل‌گرفته‌شده برای بسته‌بندی
+              <select aria-label="محصول مونتاژشده تحویل‌گرفته‌شده برای بسته‌بندی"
                 value={sourceId}
                 onChange={(event) => chooseSource(event.target.value)}
                 required
               >
-                <option value="">انتخاب بچ</option>
+                <option value="">انتخاب محصول و Lot دریافت‌شده</option>
                 {availableSources.map((source) => (
                   <option key={source.id} value={source.id}>
                     {source.releaseNo} · {source.productName} · Lot{" "}
@@ -7034,8 +7059,9 @@ function PackagingView({
               defaultValue={toJalaliString(new Date())}
             />
             <label>
-              کانتر بسته‌بندی
+              شماره شمارنده بسته‌بندی (اختیاری)
               <input name="packagingCounter" />
+              <small>اگر شمارنده دستگاه ندارید، خالی بگذارید؛ تعداد محصول در فیلد تعداد بسته‌بندی‌شده وارد می‌شود.</small>
             </label>
             <label>
               Lot محصول نهایی
@@ -7079,13 +7105,13 @@ function PackagingView({
               />
             </label>
             <label>
-              ضایعات بسته‌بندی
-              <input
+              مرجوعی بسته‌بندی به مونتاژ
+              <input name="returnedToAssemblyQty"
                 type="number"
                 min="0"
-                value={scrapQty || ""}
+                value={returnedToAssemblyQty || ""}
                 onChange={(event) =>
-                  setScrapQty(Math.max(0, Number(event.target.value)))
+                  setReturnedToAssemblyQty(Math.max(0, Number(event.target.value)))
                 }
               />
             </label>
@@ -7102,24 +7128,20 @@ function PackagingView({
           <div className="fields four">
             <label>
               جعبه مصرفی
-              <input name="boxConsumedQty" type="number" min="0" />
+              <input name="boxConsumedQty" type="number" min="0" value={automaticConsumption.boxConsumedQty} readOnly />
             </label>
             <label>
               ضایعات جعبه
               <input name="boxScrapQty" type="number" min="0" />
             </label>
-            <label>
-              کارتن مصرفی
-              <input name="cartonConsumedQty" type="number" min="0" />
-            </label>
-            <label>
-              ضایعات کارتن
-              <input name="cartonScrapQty" type="number" min="0" />
-            </label>
+            <p className="notice">کارتن و لیبل کارتن در مرحله قوام‌زاده و از موجودی انبار خودش مصرف می‌شود.</p>
           </div>
+
+          {automaticConsumption.error && <p className="form-error" role="alert">{automaticConsumption.error}</p>}
+          {selectedSource && ['box'].some(kind=>!packagingLines.some(line=>packagingMaterialKind(line)===kind)) && <p className="form-hint" role="status">ضریب {['box'].filter(kind=>!packagingLines.some(line=>packagingMaterialKind(line)===kind)).map(kind=>kind==='box'?'جعبه':'کارتن').join(' و ')} در BOM این محصول تعریف نشده است؛ صفر نمایش‌داده‌شده به معنی بی‌نیازی محصول نیست و ضریب حدس زده نمی‌شود.</p>}
           {selectedSource && (
             <div className="responsive-table">
-              <table>
+              <SortableTable className="mobile-card-table">
                 <thead>
                   <tr>
                     <th>گروه</th>
@@ -7138,17 +7160,17 @@ function PackagingView({
                       };
                       return (
                         <tr key={line.id}>
-                          <td>{line.section}</td>
-                          <td>
+                          <td data-label="گروه">{line.section}</td>
+                          <td data-label="قلم بسته‌بندی">
                             <b>{line.itemName}</b>
                             <small className="table-subline">
-                              {line.itemCode || "بدون کد"}
+                              {line.ruleSource ? "نوع واقعی را از موجودی انتخاب کنید" : line.itemCode || "بدون کد"}
                             </small>
                           </td>
-                          <td>
+                          <td data-label="مصرف استاندارد">
                             {line.quantity} {line.unit}
                           </td>
-                          <td>
+                          <td data-label="نوع و موجودی واقعی">
                             <select
                               value={row.inventoryItemId}
                               onChange={(event) =>
@@ -7163,7 +7185,7 @@ function PackagingView({
                               required
                             >
                               <option value="">انتخاب موجودی</option>
-                              {packagingItems.map((item) => (
+                              {packagingItems.filter(item=>!line.allowedCatalogIds || line.allowedCatalogIds.includes(item.catalogItemId)).map((item) => (
                                 <option key={item.id} value={item.id}>
                                   {item.itemName} · Lot {item.lotNumber || "—"}{" "}
                                   · مانده {formatNumber(item.currentQty)}{" "}
@@ -7172,13 +7194,14 @@ function PackagingView({
                               ))}
                             </select>
                           </td>
-                          <td>
+                          <td data-label="مصرف واقعی">
                             <input
                               className="table-input"
                               type="number"
                               min="0.001"
                               step="0.001"
-                              value={row.quantity}
+                              value={automaticConsumption.quantities[line.id] ?? row.quantity}
+                              readOnly
                               onChange={(event) =>
                                 setDraft((all) => ({
                                   ...all,
@@ -7202,9 +7225,10 @@ function PackagingView({
                     </tr>
                   )}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           )}
+          {selectedSource?.receivedQty!=null&&<p className="notice full-field">اعلام تولید: {formatNumber(selectedSource.declaredQty??selectedSource.quantity)}؛ دریافت شمارش‌شده: {formatNumber(selectedSource.receivedQty)}؛ تحویل‌گیرنده: {selectedSource.receivedByName||"—"}{selectedSource.discrepancyReason?`؛ علت مغایرت: ${selectedSource.discrepancyReason}`:""}</p>}
           <label className="full-field note-field">
             توضیحات
             <textarea
@@ -7212,7 +7236,7 @@ function PackagingView({
               placeholder="مغایرت چاپ، لیبل، جعبه یا توضیحات بچ"
             />
           </label>
-          {error && <div className="form-error">{error}</div>}
+          {error && <div className="form-error">{readableError(error)}</div>}
           <div className="form-actions">
             <button
               className="primary"
@@ -7220,17 +7244,18 @@ function PackagingView({
                 saving ||
                 !selectedSource ||
                 !packedQty ||
-                !packagingLines.length
+                !packagingLines.length ||
+                selectedSource.receivedQty == null
               }
             >
-              {saving ? "در حال ثبت…" : "ثبت و ارسال برای QC نهایی"}
+              {saving ? "در حال ثبت…" : "ثبت لیبل و جعبه؛ آماده تحویل به قوام‌زاده"}
             </button>
           </div>
         </form>
       )}
-      {error && !canCreate && <div className="form-error">{error}</div>}
+      {error && !canCreate && <div className="form-error">{readableError(error)}</div>}
       {message && <div className="profile-success">{message}</div>}
-      <article className="panel authenticity-action no-print">
+      {permissionAllows(currentUser,"packaging:authenticity") && <article className="panel authenticity-action no-print">
         <div className="panel-head">
           <div>
             <h3>درخواست و چاپ اصالت</h3>
@@ -7247,7 +7272,7 @@ function PackagingView({
               value={authenticityBatchId}
               onChange={(event) => setAuthenticityBatchId(event.target.value)}
             >
-              <option value="">انتخاب بچ</option>
+              <option value="">انتخاب محصول و Lot دریافت‌شده</option>
               {batches.map((batch) => (
                 <option value={batch.id} key={batch.id}>
                   {batch.batchNo} · {batch.productName} · Lot {batch.finalLot}
@@ -7266,8 +7291,8 @@ function PackagingView({
             </button>
           </div>
         </div>
-      </article>
-      {authenticityBatch && (
+      </article>}
+      {permissionAllows(currentUser,"packaging:authenticity") && authenticityBatch && (
         <article className="authenticity-print">
           <h1>درخواست چاپ برچسب اصالت کالا</h1>
           <dl>
@@ -7289,7 +7314,7 @@ function PackagingView({
             </div>
             <div>
               <dt>تاریخ بسته‌بندی</dt>
-              <dd>{authenticityBatch.packagingDate}</dd>
+              <dd>{displayDigits(authenticityBatch.packagingDate)}</dd>
             </div>
             <div>
               <dt>درخواست‌کننده</dt>
@@ -7312,13 +7337,13 @@ function PackagingView({
           <span className="badge blue">{formatNumber(batches.length)} بچ</span>
         </div>
         <div className="responsive-table">
-          <table>
+          <SortableTable>
             <thead>
               <tr>
                 <th>بچ</th>
                 <th>محصول / BOM</th>
                 <th>Lot اولیه → نهایی</th>
-                <th>سالم / ضایعات</th>
+                <th>بسته‌بندی / مرجوعی</th>
                 <th>اقلام مصرفی</th>
                 <th>ثبت‌کننده</th>
                 <th>وضعیت</th>
@@ -7331,7 +7356,7 @@ function PackagingView({
                     <td>
                       <b>{batch.batchNo}</b>
                       <small className="table-subline">
-                        {batch.packagingDate}
+                        {displayDigits(batch.packagingDate)}
                       </small>
                     </td>
                     <td>
@@ -7346,7 +7371,8 @@ function PackagingView({
                     <td className="green-text">
                       {formatNumber(batch.packedQty)}
                       <small className="table-subline red-text">
-                        ضایعات: {formatNumber(batch.scrapQty)}
+                        مرجوعی مونتاژ: {formatNumber(batch.returnedToAssemblyQty || 0)}
+                        {batch.scrapQty>0 && ` · ضایعات قدیمی: ${formatNumber(batch.scrapQty)}`}
                       </small>
                     </td>
                     <td>
@@ -7375,30 +7401,43 @@ function PackagingView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </SortableTable>
         </div>
       </article>
     </section>
   );
 }
 
-function SterileDispatchView({
+export function SterileDispatchView({
   currentUser,
   items,
   dispatches,
   canCreate,
+  untraceableCount=0,
+  loading = false,
+  loadError = "",
+  onRetry,
   onChanged,
 }: {
   currentUser: FactoryUser;
   items: InventoryItem[];
   dispatches: SterileDispatch[];
   canCreate: boolean;
+  untraceableCount?:number;
+  loading?: boolean;
+  loadError?: string;
+  onRetry?: () => Promise<void>;
   onChanged: () => Promise<void>;
 }) {
   const [itemId, setItemId] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [caseId,setCaseId]=useState('');
+  const isMissingLot = (item: InventoryItem) =>
+    ["", "—", "-", "بدون", "نامشخص"].includes((item.lotNumber || "").trim());
+  const missingLotItems = items.filter(isMissingLot);
+  const orderedItems = [...items].sort((a, b) => Number(isMissingLot(a)) - Number(isMissingLot(b)));
   const selectedItem = items.find((item) => item.id === itemId);
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -7450,8 +7489,8 @@ function SterileDispatchView({
           <p className="eyebrow">آخرین مرحله گردش داخل کارخانه</p>
           <h1>خروج محصول نهایی برای استریل</h1>
           <p className="muted">
-            این فرم فقط خروج از کارخانه را ثبت می‌کند. پیگیری، برگشت و نتیجه
-            استریل در دفتر مرکزی انجام می‌شود.
+            خروج از کارخانه یک بار از موجودی کم می‌شود؛ مدارک و رسید شرکت استریل
+            در پروندهٔ همان خروج تکمیل می‌شوند.
           </p>
         </div>
         <span className="revision-chip">پایان گردش کارخانه</span>
@@ -7459,33 +7498,47 @@ function SterileDispatchView({
       <OperationRecovery endpoint="/api/sterile-dispatches" userId={currentUser.id} canCancel={canCreate} onResolved={async(result)=>{
         setError("");if(result.status==="committed")setItemId("");await onChanged();
       }} />
+      {!loading && !loadError && missingLotItems.length > 0 && (
+        <p className="notice" role="status" style={{ display: "block" }}>
+          <strong>{formatNumber(untraceableCount || missingLotItems.length)} ردیف موجودی فاقد شماره لات است.</strong>{" "}
+          این هشدار مانع ثبت خروج نیست؛ شماره لات فقط با سند مرجع و تأیید مسئول تکمیل می‌شود.{" "}
+          <a href="#sterile-missing-lot-items">مشاهده فهرست اقلام فاقد شماره لات</a>
+        </p>
+      )}
       {canCreate && (
         <form className="panel production-plan-form" onSubmit={submit}>
+          <fieldset className="module-fields" disabled={saving || loading || Boolean(loadError)}>
           <div className="panel-head">
             <div>
               <h3>حواله خروج جدید</h3>
               <p>
-                محصول فقط از موجودی تأییدشده انبار محصول نهایی و بر اساس Lot
-                انتخاب می‌شود.
+                محصول از موجودی مجاز انبار محصول نهایی انتخاب می‌شود؛ ثبت نشدن
+                شماره لات فقط هشدار دارد و مانع ثبت خروج نیست.
               </p>
             </div>
           </div>
           <div className="fields three">
             <label>
-              محصول و Lot
+              محصول و شماره لات
               <select
                 value={itemId}
                 onChange={(event) => setItemId(event.target.value)}
+                aria-describedby={selectedItem && isMissingLot(selectedItem) ? "sterile-lot-warning" : undefined}
                 required
               >
                 <option value="">انتخاب موجودی محصول نهایی</option>
-                {items.map((item) => (
+                {orderedItems.map((item) => (
                   <option key={item.id} value={item.id}>
-                    {item.itemName} · Lot {item.lotNumber || "—"} · موجودی{" "}
+                    {item.itemName} · {isMissingLot(item) ? "فاقد شماره لات — نیازمند تکمیل" : `شماره لات ${item.lotNumber}`} · موجودی{" "}
                     {formatNumber(item.currentQty)} {item.unit}
                   </option>
                 ))}
               </select>
+              {selectedItem && isMissingLot(selectedItem) && (
+                <span id="sterile-lot-warning" className="notice" role="status">
+                  شماره لات ثبت نشده؛ این هشدار مانع ثبت نیست. تکمیل شماره لات نیازمند سند مرجع و تأیید مسئول است.
+                </span>
+              )}
             </label>
             <label>
               تعداد خروج
@@ -7545,17 +7598,29 @@ function SterileDispatchView({
               placeholder="شرایط تحویل، تعداد کارتن یا توضیح تکمیلی"
             />
           </label>
-          {error && <div className="form-error">{error}</div>}
+          {error && <div className="form-error">{readableError(error)}</div>}
           <div className="form-actions">
             <button className="primary" disabled={saving || !selectedItem}>
               {saving ? "در حال ثبت…" : "ثبت خروج و کسر موجودی"}
             </button>
           </div>
+          </fieldset>
         </form>
       )}
-      {error && !canCreate && <div className="form-error">{error}</div>}
+      {error && !canCreate && <div className="form-error">{readableError(error)}</div>}
       {message && <div className="profile-success">{message}</div>}
-      <article className="panel table-panel">
+      {!loading && !loadError && missingLotItems.length > 0 && (
+        <article id="sterile-missing-lot-items" className="panel">
+          <h3>اقلام فاقد شماره لات</h3>
+          <ul>
+            {missingLotItems.map((item) => (
+              <li key={item.id}>{item.itemName} · موجودی {formatNumber(item.currentQty)} {item.unit} · شماره لات ثبت نشده</li>
+            ))}
+          </ul>
+        </article>
+      )}
+      <DataFeedback loading={loading} error={loadError} label="حواله‌های خروج استریل" onRetry={onRetry} />
+      {!loading && !loadError && <article className="panel table-panel">
         <div className="panel-head">
           <div>
             <h3>دفتر حواله‌های خروج برای استریل</h3>
@@ -7565,11 +7630,11 @@ function SterileDispatchView({
             </p>
           </div>
           <span className="badge blue">
-            {formatNumber(dispatches.length)} حواله
+            {loading ? "در حال دریافت…" : loadError ? "نامشخص" : `${formatNumber(dispatches.length)} حواله`}
           </span>
         </div>
         <div className="responsive-table">
-          <table>
+          <CollectionTable label="حواله‌های استریل">
             <thead>
               <tr>
                 <th>حواله</th>
@@ -7595,7 +7660,7 @@ function SterileDispatchView({
                       </small>
                     </td>
                     <td>
-                      {dispatch.dispatchDate}
+                      {displayDigits(dispatch.dispatchDate)}
                       <small className="table-subline">
                         {dispatch.dispatchTime || "ساعت ثبت نشده"}
                       </small>
@@ -7623,9 +7688,10 @@ function SterileDispatchView({
                     </td>
                     <td>{dispatch.createdByName}</td>
                     <td>
-                      <span className="status done">
-                        خارج‌شده؛ پایان کارخانه
+                      <span className={'status '+(dispatch.status==='dispatched_open'?'pending':'done')}>
+                        {dispatch.status==='dispatched_open'?'مدارک در حال تکمیل':'خارج‌شده؛ پایان کارخانه'}
                       </span>
+                      <button type="button" className="secondary" onClick={()=>setCaseId(dispatch.id)}>پرونده و مدارک</button>
                     </td>
                   </tr>
                 ))
@@ -7637,9 +7703,10 @@ function SterileDispatchView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </CollectionTable>
         </div>
-      </article>
+      </article>}
+      {caseId&&<SterileCasePanel key={caseId} dispatchId={caseId} userId={currentUser.id} canRecord={canCreate} onClose={()=>setCaseId('')} onChanged={onChanged}/>}
     </section>
   );
 }
@@ -7693,7 +7760,7 @@ function LegacyBomView({
     for (const revision of productRevisions) {
       const option = document.createElement("option");
       option.value = revision.id;
-      option.textContent = `${revision.bomName || "BOM"} · نسخه {revision.revisionNo} · نسخه ${revision.revisionNo}${revision.status === "active" ? " (فعال)" : ""}`;
+      option.textContent = `${revision.bomName || "BOM"} · نسخه ${formatNumber(revision.revisionNo)}${revision.status === "active" ? " (فعال)" : ""}`;
       option.selected = revision.id === activeRevision?.id;
       selector.append(option);
     }
@@ -7912,7 +7979,7 @@ function LegacyBomView({
                 <span>{product.bomStatus === "ready" ? "✓" : "!"}</span>
                 <b>{product.name}</b>
                 <small>
-                  {product.code} · {product.variant} ·{" "}
+                  {<bdi dir="ltr">{product.code}</bdi>} · {product.variant} ·{" "}
                   {product.bomStatus === "ready" ? "BOM آماده" : "کاردکس لازم"}
                 </small>
               </button>
@@ -7936,7 +8003,7 @@ function LegacyBomView({
             />
           </div>
           <div className="responsive-table">
-            <table>
+            <SortableTable>
               <thead>
                 <tr>
                   <th>گروه</th>
@@ -7987,7 +8054,7 @@ function LegacyBomView({
                   </tr>
                 )}
               </tbody>
-            </table>
+            </SortableTable>
           </div>
           <div className="bom-foot">
             <span>{rows.length.toLocaleString("fa-IR")} قلم در نسخه فعال</span>
@@ -8099,7 +8166,7 @@ function LegacyBomView({
 }
 
 /* eslint-enable @typescript-eslint/no-unused-vars */
-function BomView({
+export function BomView({
   currentUser,
   products,
   revisions,
@@ -8151,6 +8218,9 @@ function BomView({
     productRevisions.find((revision) => revision.id === selectedRevisionId) ||
     productRevisions.find((revision) => revision.status === "active") ||
     productRevisions[0];
+  const canEditRevision = isManager && activeRevision?.canEdit === true;
+  const canEditRevisionMetadata=isManager&&(activeRevision?.canEditMetadata===true||canEditRevision);
+  const canCreateRevision = isManager && selectedProduct?.canCreateRevision === true;
   const rows = lines.filter(
     (line) =>
       line.bomRevisionId === activeRevision?.id &&
@@ -8164,8 +8234,8 @@ function BomView({
   });
 
   const definitionIssues = useMemo(() => bomReadiness(
-    lines.filter(line => line.bomRevisionId === activeRevision?.id), catalogItems,
-  ), [lines, activeRevision?.id, catalogItems]);
+    lines.filter(line => line.bomRevisionId === activeRevision?.id), catalogItems, {productCode:selectedProduct?.code||''},
+  ), [lines, activeRevision?.id, catalogItems, selectedProduct?.code]);
 
   const selectBomProduct = (productId: string) => {
     setSelectedProductId(productId);
@@ -8221,7 +8291,7 @@ function BomView({
     }
   };
   const addRevision = async () => {
-    if (!selectedProduct) return;
+    if (!selectedProduct || !canCreateRevision) return;
     const values = await openDialog({
       title: "ایجاد BOM جدید",
       description: activeRevision
@@ -8229,6 +8299,7 @@ function BomView({
         : `نسخه جدید و خالی برای «${selectedProduct.name}» ساخته می‌شود.`,
       confirmLabel: "ایجاد BOM",
       fields: [
+        ...(selectedProduct.requiresManagementChange ? [{name:"changeReason",label:"علت استثنای تغییر BOM با تأیید مدیر",required:true,type:"textarea" as const}] : []),
         {
           name: "bomName",
           label: "نام BOM",
@@ -8250,9 +8321,11 @@ function BomView({
         action: "create-revision",
         productId: selectedProduct.id,
         sourceRevisionId: activeRevision?.id || "",
+        asAlternative:Boolean(activeRevision),
         bomName: values.bomName.trim(),
         sourceName: "",
         notes: values.notes,
+        changeReason: values.changeReason || "",
       });
       const createdRevision = data.revisions
         ?.filter((revision) => revision.productId === selectedProduct.id)
@@ -8270,7 +8343,7 @@ function BomView({
     }
   };
   const editRevision = async () => {
-    if (!activeRevision) return;
+    if (!activeRevision || !canEditRevisionMetadata) return;
     const values = await openDialog({
       title: "ویرایش مشخصات BOM",
       description:
@@ -8294,7 +8367,8 @@ function BomView({
     if (!values?.bomName.trim()) return;
     try {
       await mutate({
-        action: "update-revision",
+        action: activeRevision.canEditMetadata?'update-revision-label':'update-revision',
+        expectedMetadataRevision:activeRevision.metadataRevision||0,
         revisionId: activeRevision.id,
         bomName: values.bomName.trim(),
         notes: values.notes,
@@ -8307,7 +8381,7 @@ function BomView({
     }
   };
   const deleteRevision = async () => {
-    if (!activeRevision) return;
+    if (!activeRevision || !canEditRevision) return;
     const confirmed = await openDialog({
       title: "حذف BOM",
       description: `BOM «${activeRevision.bomName || activeRevision.revisionNo}» و ردیف‌های آن حذف می‌شود. سوابق تولید ثبت‌شده تغییر نمی‌کنند.`,
@@ -8375,7 +8449,7 @@ function BomView({
   };
   const addLine = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!activeRevision) return;
+    if (!activeRevision || !canEditRevision) return;
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     try {
@@ -8504,7 +8578,7 @@ function BomView({
           </h1>
           <p className="muted">
             هر نسخه مستقل نگهداری می‌شود؛ حذف، فقط تنظیمات کاتالوگ را پاک می‌کند
-            و سوابق ثبت‌شده باقی می‌ماند.
+            و نسخه‌های استفاده‌شده قفل و سوابق ثبت‌شده محفوظ‌اند.
           </p>
         </div>
         <span className="revision-chip">
@@ -8513,6 +8587,7 @@ function BomView({
             : "نیازمند BOM"}
         </span>
       </div>
+      {activeRevision?.status==='draft'&&<div className="notice">این BOM پیش‌نویسِ نیازمند تکمیل است؛ فعلاً در دستور تولید قابل انتخاب نیست.</div>}
       <DataFeedback
         loading={loading && !products.length}
         error={loadError}
@@ -8561,7 +8636,7 @@ function BomView({
                   onClick={() => selectBomProduct(product.id)}
                 >
                   <b>{product.name}</b>
-                  <small>{product.code} · {product.variant}</small>
+                  <small>{<bdi dir="ltr">{product.code}</bdi>} · {product.variant}</small>
                 </button>
               )) : <p>محصولی با این عبارت پیدا نشد.</p>}
             </div>
@@ -8587,8 +8662,8 @@ function BomView({
                 <span>{product.bomStatus === "ready" ? "✓" : "!"}</span>
                 <b>{product.name}</b>
                 <small>
-                  {product.code} · {product.variant} ·{" "}
-                  {product.bomStatus === "ready" ? "BOM آماده" : "نیازمند BOM"}
+                  {<bdi dir="ltr">{product.code}</bdi>} · {product.variant} ·{" "}
+                  {product.bomStatus === "ready" ? "BOM آماده" : product.bomStatus === "needs_review" ? "ردیف‌های BOM نیازمند تکمیل" : "نیازمند BOM"}
                 </small>
               </button>
             )) : !loading && !loadError && (
@@ -8612,12 +8687,12 @@ function BomView({
                   type="button"
                   className="primary"
                   onClick={() => void addRevision()}
-                  disabled={!selectedProduct}
+                  disabled={!canCreateRevision}
                 >
                   ＋ BOM جدید
                 </button>
               )}
-              {isManager && activeRevision && (
+              {canEditRevision && activeRevision && (
                 <button type="button" className="secondary" onClick={() => {
                   const form = document.getElementById("bom-add-line");
                   form?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -8651,7 +8726,7 @@ function BomView({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
-              {isManager && activeRevision && (
+              {canEditRevisionMetadata && activeRevision && (
                 <>
                   <button
                     type="button"
@@ -8660,19 +8735,20 @@ function BomView({
                   >
                     ویرایش نام BOM
                   </button>
-                  <button
+                  {canEditRevision&&<button
                     type="button"
                     className="row-delete"
                     onClick={() => void deleteRevision()}
                   >
                     حذف BOM
-                  </button>
+                  </button>}
                 </>
               )}
             </div>
           </div>
+          {activeRevision?.isUsed && <p className="inline-notice" role="status">این نسخه در برنامه یا تولید استفاده شده و قفل است؛ سوابق تغییر نمی‌کنند. استثنای مدیر فقط با نسخهٔ جدید و ثبت علت انجام می‌شود.</p>}
           <div className="responsive-table">
-            <table className="mobile-card-table bom-lines-table">
+            <SortableTable className="mobile-card-table bom-lines-table">
               <thead>
                 <tr>
                   <th>گروه</th>
@@ -8680,7 +8756,7 @@ function BomView({
                   <th>کد یکتای کالا / گرید</th>
                   <th>کالای مرکزی انبار</th>
                   <th>مقدار مصرف</th>
-                  {isManager && <th>عملیات</th>}
+                  {canEditRevision && <th>عملیات</th>}
                 </tr>
               </thead>
               <tbody>
@@ -8699,7 +8775,7 @@ function BomView({
                           {row.itemCode || "—"}
                         </td>
                         <td data-label="کالای مرکزی انبار">
-                          {isManager ? (
+                          {canEditRevision ? (
                             <div className="bom-catalog-picker">
                               <button
                                 type="button"
@@ -8757,7 +8833,7 @@ function BomView({
                                             void updateCatalogLink(row, item.id);
                                           }}
                                         >
-                                          <b>{item.code} — {item.name}</b>
+                                          <b>{<bdi dir="ltr">{item.code}</bdi>} — {item.name}</b>
                                           <small>{item.baseUnit}{item.category ? ` · ${item.category}` : ""}</small>
                                         </button>
                                       ))}
@@ -8767,7 +8843,7 @@ function BomView({
                             </div>
                           ) : linked ? (
                             <>
-                              <b>{linked.code}</b>
+                              <b>{<bdi dir="ltr">{linked.code}</bdi>}</b>
                               <small className="table-subline">
                                 {linked.name}
                               </small>
@@ -8781,7 +8857,7 @@ function BomView({
                         <td data-label="مقدار مصرف">
                           {displayDigits(row.quantity)} {linked?.baseUnit || row.unit}
                         </td>
-                        {isManager && (
+                        {canEditRevision && (
                           <td data-label="عملیات">
                             <button
                               type="button"
@@ -8804,15 +8880,15 @@ function BomView({
                   })
                 ) : (
                   <tr>
-                    <td colSpan={isManager ? 6 : 5} className="empty-cell">
+                    <td colSpan={canEditRevision ? 6 : 5} className="empty-cell">
                       برای این محصول BOM آماده نیست.
                     </td>
                   </tr>
                 )}
               </tbody>
-            </table>
+            </SortableTable>
           </div>
-          {isManager && activeRevision && (
+          {canEditRevision && activeRevision && (
             <form
               id="bom-add-line"
               key={`add-line-${activeRevision.id}`}
@@ -8951,8 +9027,8 @@ function BomView({
               <button
                 className="row-delete"
                 type="button"
+                disabled={!selectedProduct || Boolean(selectedProduct.requiresManagementChange)}
                 onClick={() => void deleteProduct()}
-                disabled={!selectedProduct}
               >
                 حذف کامل محصول
               </button>
@@ -8973,7 +9049,7 @@ function BomView({
   );
 }
 
-function InjectionMaterialRequestsPanel({
+export function InjectionMaterialRequestsPanel({
   currentUser,
   compact = false,
   onUpdated,
@@ -8989,22 +9065,25 @@ function InjectionMaterialRequestsPanel({
   const colorDefinitions = activeDefinitions("color");
   const [requests, setRequests] = useState<InjectionMaterialRequest[]>([]);
   const [materials, setMaterials] = useState<InjectionMaterial[]>([]);
+  const [programOptions,setProgramOptions]=useState<any[]>([]);
+  const [deliveryRow,setDeliveryRow]=useState<InjectionMaterialRequest|null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const canCreate =
     (currentUser.roleTitle.includes("تزریق") ||
-      currentUser.roleTitle.includes("مدیر تولید")) &&
-    userCan(currentUser, "forms", "record");
+      currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser)) &&
+    userCan(currentUser, "forms", "record") && permissionAllows(currentUser,'warehouse:injection','record');
   const canWarehouse =
     (currentUser.roleTitle.includes("انبار") ||
-      currentUser.roleTitle.includes("مدیر تولید")) &&
-    userCan(currentUser, "warehouse", "approve");
+      currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser)) &&
+    userCan(currentUser, "warehouse", "approve") && permissionAllows(currentUser,'warehouse:injection','approve');
   const load = useCallback(async () => {
     const response = await fetch("/api/injection-material-requests", {
       cache: "no-store",
     });
     const data = (await response.json()) as {
       requests?: InjectionMaterialRequest[];
+      programOptions?:any[];
       materials?: InjectionMaterial[];
       error?: string;
     };
@@ -9014,6 +9093,7 @@ function InjectionMaterialRequestsPanel({
     }
     setRequests(data.requests || []);
     setMaterials(data.materials || []);
+    setProgramOptions(data.programOptions||[]);
     onUpdated?.(data.requests || []);
   }, [onUpdated]);
   useEffect(() => {
@@ -9031,10 +9111,10 @@ function InjectionMaterialRequestsPanel({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "create",
+          programRowId:form.get("programRowId"),
           requestDate: form.get("requestDate"),
           machineCode: form.get("machineCode"),
           moldCode: form.get("moldCode"),
-          partName: form.get("partName"),
           materialItemId: form.get("materialItemId"),
           requestedKg: form.get("requestedKg"),
           colorType: form.get("colorType"),
@@ -9043,6 +9123,7 @@ function InjectionMaterialRequestsPanel({
           colorWeightKg: form.get("colorWeightKg"),
           colorPercent: form.get("colorPercent"),
           dryingTemperature: form.get("dryingTemperature"),
+          dryingDurationHours: form.get("dryingDurationHours"),
           notes: form.get("notes"),
         }),
       });
@@ -9061,12 +9142,9 @@ function InjectionMaterialRequestsPanel({
     row: InjectionMaterialRequest,
     action: "approve" | "deliver" | "return-remainder",
   ) => {
+    if(action==="deliver"){setDeliveryRow(row);return;}
     const suggested =
-      action === "approve"
-        ? row.requestedKg
-        : action === "deliver"
-          ? row.approvedKg
-          : row.deliveredKg - row.consumedKg;
+      action === "approve" ? row.requestedKg : row.deliveredKg - row.consumedKg;
     let entered = suggested;
     if (action !== "return-remainder") {
       const values = await openDialog({
@@ -9137,8 +9215,10 @@ function InjectionMaterialRequestsPanel({
           {formatNumber(requests.length)} درخواست
         </span>
       </div>
+      {deliveryRow&&<InjectionMaterialDeliveryDialog key={deliveryRow.id} row={deliveryRow} materials={materials} userId={currentUser.id} onClose={()=>setDeliveryRow(null)} onCommitted={load}/>}
       {canCreate && (
         <form className="warehouse-form" onSubmit={submit}>
+          <label>ردیف برنامهٔ تأییدشدهٔ تزریق<select name="programRowId" onChange={e=>{const p=programOptions.find(p=>p.id===e.target.value),f=e.currentTarget.form;if(p&&f){const machine=f.elements.namedItem("machineCode") as HTMLSelectElement|null,mold=f.elements.namedItem("moldCode") as HTMLSelectElement|null;if(machine)machine.value=p.machineCode;if(mold)mold.value=p.moldCode;}}}><option value="">انتخاب برنامه؛ درخواست قدیمیِ مستقل فقط بدون برنامهٔ متصل مجاز است</option>{programOptions.map(p=><option key={p.id} value={p.id}>{p.machineCode} · {p.partName} · {p.startDate} تا {p.endDate}</option>)}</select></label>
           <div className="fields four">
             <JalaliDatePicker
               label="تاریخ درخواست"
@@ -9170,10 +9250,7 @@ function InjectionMaterialRequestsPanel({
                 ))}
               </select>
             </label>
-            <label>
-              قطعه
-              <input name="partName" required />
-            </label>
+            <label>زمان خشک‌کن (ساعت)<input name="dryingDurationHours" type="number" min="0" step="0.1" placeholder="مثلاً ۳٫۵" /></label>
           </div>
           <div className="fields four">
             <label>
@@ -9250,14 +9327,14 @@ function InjectionMaterialRequestsPanel({
           </div>
         </form>
       )}
-      {error && <div className="form-error">{error}</div>}
+      {error && <div className="form-error">{readableError(error)}</div>}
       <div className="responsive-table">
-        <table>
+        <SortableTable>
           <thead>
             <tr>
-              <th>شماره / تاریخ</th>
+              <th>ردیف</th><th>شماره / تاریخ</th>
               <th>دستگاه / قالب</th>
-              <th>قطعه</th>
+              <th>خشک‌کن</th>
               <th>ماده / Lot</th>
               <th>درخواست / تحویل / مصرف</th>
               <th>رنگ</th>
@@ -9267,19 +9344,20 @@ function InjectionMaterialRequestsPanel({
           </thead>
           <tbody>
             {requests.length ? (
-              requests.map((row) => (
-                <tr key={row.id}>
+              requests.map((row,index) => (
+                <tr key={row.id} data-workbench-record={row.id} tabIndex={-1}>
+                  <td>{formatNumber(index+1)}</td>
                   <td>
-                    <b>{row.requestNo}</b>
+                    <b>{<bdi dir="ltr">{row.requestNo}</bdi>}</b>
                     <small className="table-subline">
-                      {normalizeJalaliDate(row.requestDate)}
+                      {displayDigits(normalizeJalaliDate(row.requestDate))}
                     </small>
                   </td>
                   <td>
                     {row.machineCode}
-                    <small className="table-subline">{row.moldCode}</small>
+                    <small className="table-subline">{row.moldCode} · {moldDefinitions.find(m=>m.code===row.moldCode)?.name||row.partName}{row.programRowId?" · متصل به برنامهٔ تزریق":""}</small>
                   </td>
-                  <td>{row.partName}</td>
+                  <td>{row.dryingDurationMinutes?`${formatNumber(row.dryingDurationMinutes/60)} ساعت`:"ثبت نشده"}<small className="table-subline">{formatNumber(row.dryingTemperature)} °C</small></td>
                   <td>
                     <b>{row.materialName}</b>
                     <small className="table-subline">
@@ -9293,6 +9371,8 @@ function InjectionMaterialRequestsPanel({
                   </td>
                   <td>
                     {row.colorType || "—"} {row.colorName || ""}
+                    <small className="table-subline">رنگ تحویلی: {row.deliveredColorGrams==null?"نامشخص":`${formatNumber(row.deliveredColorGrams)} گرم`}</small>
+                    {row.deliveredColorItemId&&<small className="table-subline">{row.deliveredColorName} · Lot {row.deliveredColorLot||"—"}</small>}
                     <small className="table-subline">
                       {row.colorPercent ? `${row.colorPercent}%` : ""}
                     </small>
@@ -9341,13 +9421,13 @@ function InjectionMaterialRequestsPanel({
               ))
             ) : (
               <tr>
-                <td colSpan={8} className="empty-cell">
+                <td colSpan={9} className="empty-cell">
                   هنوز درخواست مواد تزریق ثبت نشده است.
                 </td>
               </tr>
             )}
           </tbody>
-        </table>
+        </SortableTable>
       </div>
       {dialogNode}
     </article>
@@ -9355,6 +9435,9 @@ function InjectionMaterialRequestsPanel({
 }
 
 export function FormsView({
+  initialFormType = "production",
+  initialOrderId = "",
+  onFormTypeChange,
   plans,
   productionOrders,
   currentUser,
@@ -9367,6 +9450,9 @@ export function FormsView({
   warehouses,
   onChanged,
 }: {
+  initialFormType?: DailyFormTab;
+  initialOrderId?: string;
+  onFormTypeChange?: (formType: DailyFormTab) => void;
   plans: ProductionPlanRecord[];
   productionOrders: ProductionOrder[];
   cleanroomRequests: CleanroomMaterialRequest[];
@@ -9382,11 +9468,36 @@ export function FormsView({
   onChanged: () => Promise<void>;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
+  const canChoosePhysicalMode=canRecordIndependentStatistics(currentUser);
+  const [physicalMode,setPhysicalMode]=useState(()=>productionRecordModeForUser(currentUser)==='operational');
+  useEffect(()=>setPhysicalMode(productionRecordModeForUser(currentUser)==='operational'),[currentUser.id]);
+  const statisticsOnly=canChoosePhysicalMode&&!physicalMode;
+  const entryAvailability = productionEntryAvailability(products, productionOrders);
+  const exitForm=useRef<HTMLFormElement>(null);
+  const [workspacePane,setWorkspacePane]=useState("entry");
+  const [contextRevision,setContextRevision]=useState(0);
+  const [refreshWarning,setRefreshWarning]=useState("");
   const allowedFormTypes = allowedWorkflowTypes(currentUser);
   const roleDefault: WorkflowRecord["formType"] =
-    allowedFormTypes[0] || "production";
+    allowedFormTypes.includes(initialFormType) ? initialFormType : allowedFormTypes[0] || "production";
   const [formType, setFormType] =
     useState<WorkflowRecord["formType"]>(roleDefault);
+  const [historyQuery, setHistoryQuery] = useState("");
+  const [historyProduct,setHistoryProduct]=useState("");
+  useEffect(()=>setHistoryProduct(""),[formType]);
+  const [historyKind,setHistoryKind]=useState("current");
+  const [historyFrom,setHistoryFrom]=useState("");
+  const [historyTo,setHistoryTo]=useState("");
+  const [historyPageSize, setHistoryPageSize] = useState(20);
+  const [historyVisibleCount, setHistoryVisibleCount] = useState(20);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 760px)");
+    const update = () => setHistoryPageSize(media.matches ? 20 : 100);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  useEffect(() => { setHistoryVisibleCount(historyPageSize); }, [historyQuery, historyPageSize,historyProduct,historyKind,historyFrom,historyTo,formType]);
   const [selectedPlanId, setSelectedPlanId] = useState(
     plans.find((plan) => plan.status === "active")?.id || plans[0]?.id || "",
   );
@@ -9419,7 +9530,9 @@ export function FormsView({
   const [injectionMaterialRequests, setInjectionMaterialRequests] = useState<
     InjectionMaterialRequest[]
   >([]);
+  const [injectionRequestSearch,setInjectionRequestSearch]=useState("");
   const [injectionOutputItemName, setInjectionOutputItemName] = useState("");
+  const [injectionWeightReset, setInjectionWeightReset] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [savedId, setSavedId] = useState("");
@@ -9427,13 +9540,20 @@ export function FormsView({
     productionOrders.find(
       (order) => order.id === selectedOrderId && order.status === "released",
     ) || productionOrders.find((order) => order.status === "released");
-  const staplerOutput = formType === "production" && isStaplerPilotProduct(selectedOrder?.productName || "");
+  const [readyFlowActive,setReadyFlowActive]=useState(false);
+  const staplerOutput = formType === "production" && (isStaplerPilotProduct(selectedOrder?.productName || "")||readyFlowActive);
   const [sourceModuleId, setSourceModuleId] = useState("");
-  const [outputSources, setOutputSources] = useState<Array<{id:string;workDate:string;remainingQty:number}>>([]);
+  const [outputSources, setOutputSources] = useState<Array<{id:string;workDate:string;remainingQty:number;labelHandoff?:unknown}>>([]);
   const [sourceLoading, setSourceLoading] = useState(false);
   const [sourceError, setSourceError] = useState("");
   const [outputWarehouses, setOutputWarehouses] = useState<Array<Pick<Warehouse, "id" | "code" | "name">>>([]);
   const [destinationError, setDestinationError] = useState("");
+  useEffect(() => {
+    if (initialOrderId && productionOrders.some((order) => order.id === initialOrderId && order.status === "released")) {
+      setSelectedOrderId(initialOrderId);
+    }
+  }, [initialOrderId, productionOrders]);
+
   useEffect(() => {
     let cancelled = false;
     setOutputWarehouses([]); setDestinationError("");
@@ -9447,12 +9567,12 @@ export function FormsView({
   const [sourceRefresh, setSourceRefresh] = useState(0);
   useEffect(() => {
     let cancelled=false;setSourceModuleId("");setOutputSources([]);setSourceError("");
-    if (!staplerOutput) { setSourceLoading(false); return; }
+    if (formType!=="production"||!selectedOrder?.productName) { setReadyFlowActive(false);setSourceLoading(false); return; }
     setSourceLoading(true);
     const params = new URLSearchParams({action:"module-output-sources",productName:selectedOrder?.productName || "",workOrder:selectedOrder?.orderCode || ""});
-    fetch(`/api/workflow-records?${params}`,{cache:"no-store"}).then(async response=>{const data=await response.json();if(!response.ok)throw Error(data.error || "دریافت خروجی ماژول انجام نشد.");if(!cancelled)setOutputSources(data.sources || []);}).catch(error=>{if(!cancelled)setSourceError(error.message);}).finally(()=>{if(!cancelled)setSourceLoading(false);});
+    fetch(`/api/workflow-records?${params}`,{cache:"no-store"}).then(async response=>{const data=await response.json();if(!response.ok)throw Error(data.error || "دریافت خروجی ماژول انجام نشد.");if(!cancelled){setReadyFlowActive(Boolean(data.active));setOutputSources(data.sources || []);}}).catch(error=>{if(!cancelled)setSourceError(error.message);}).finally(()=>{if(!cancelled)setSourceLoading(false);});
     return ()=>{cancelled=true;};
-  },[staplerOutput,selectedOrder?.id,selectedOrder?.productName,selectedOrder?.orderCode,sourceRefresh]);
+  },[formType,selectedOrder?.id,selectedOrder?.productName,selectedOrder?.orderCode,sourceRefresh]);
   const selectedOutputSource=outputSources.find(row=>row.id===sourceModuleId);
   const selectedPlan =
     formType === "production" && selectedOrder
@@ -9518,13 +9638,16 @@ export function FormsView({
     ],
   );
   const packingWarehouse = outputWarehouses.find(
-    (warehouse) => warehouse.code === (staplerOutput ? "WH-FP" : "WH-PACK"),
+    (warehouse) => warehouse.code === (isStaplerPilotProduct(selectedOrder?.productName||"")&&!readLabelHandoff(selectedOutputSource?.labelHandoff) ? "WH-FP" : "WH-PACK"),
   );
+  const deliveryPresentation=productionDeliveryPresentation({stapler:isStaplerPilotProduct(selectedOrder?.productName||''),requiresSource:staplerOutput,source:selectedOutputSource,warehouseName:packingWarehouse?.name});
   const usableInjectionRequests = injectionMaterialRequests.filter(
     (row) =>
       ["delivered", "in_use"].includes(row.status) &&
       Number(row.deliveredKg) > Number(row.consumedKg),
   );
+  const injectionRequestNeedle=normalizeSelectSearch(injectionRequestSearch);
+  const searchedInjectionRequests=usableInjectionRequests.filter(row=>row.id===injectionMaterialRequestId || !injectionRequestNeedle || normalizeSelectSearch([row.requestNo,row.materialName,row.materialLot,row.machineCode,row.moldCode,row.partName].join(' ')).includes(injectionRequestNeedle));
   const selectedInjectionRequest = usableInjectionRequests.find(
     (row) => row.id === injectionMaterialRequestId,
   );
@@ -9537,7 +9660,7 @@ export function FormsView({
           ? `WO-${selectedPlan.planCode}`
           : "—";
   const labels = {
-    production: "اعلام خروج محصول از کلین‌روم",
+    production: "اعلام تولید محصول",
     injection: "تزریق",
     qc: "کنترل کیفیت",
   };
@@ -9559,10 +9682,21 @@ export function FormsView({
     ),
   );
   if (!qcDefectPartOptions.includes("سایر")) qcDefectPartOptions.push("سایر");
-  const isManager = currentUser.roleTitle.includes("مدیر تولید");
-  const visibleRecords = records.filter((record) =>
-    allowedFormTypes.includes(record.formType),
-  );
+  const isManager = currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser);
+  const historyFormTypes=currentUser.id==='usr-yazdan'?[...new Set([...allowedFormTypes,'injection' as const])]:allowedFormTypes;
+  const visibleRecords = records.filter((record) => historyFormTypes.includes(record.formType));
+  const [historyStatus,setHistoryStatus]=useState('active');
+  const historyCandidates=visibleRecords.filter(r=>(historyStatus==='all'||(historyStatus==='active'?r.result!=='cancelled':productionRecordStatus(r)===historyStatus))&&(historyKind==='all'||r.formType===(historyKind==='current'?formType:historyKind)) && (!historyFrom||normalizeJalaliDate(r.workDate)>=historyFrom) && (!historyTo||normalizeJalaliDate(r.workDate)<=historyTo));
+  const historyProductName=(r:WorkflowRecord)=>r.formType==='injection'?(r.moduleName||r.moldCode||r.productName):r.productName;
+  const historyProducts=[...new Set(historyCandidates.map(historyProductName).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'fa'));
+  const productHistory=historyProduct?historyCandidates.filter(r=>historyProductName(r)===historyProduct):historyCandidates;
+  const normalizedHistoryQuery = normalizeSelectSearch(historyQuery);
+  const filteredHistoryRecords = normalizedHistoryQuery ? productHistory.filter(record =>
+    [record.workDate, record.workOrderCode, record.productName, record.moduleName,
+      record.machineCode, record.createdByName, record.planCode, record.materialLot,record.notes,record.operationDetails,String(record.totalCount),String(record.acceptedCount),record.id]
+      .some(value => normalizeSelectSearch(String(value || "")).includes(normalizedHistoryQuery))) : productHistory;
+  const shownHistoryRecords = filteredHistoryRecords;
+  useEffect(()=>{let gone=false;if(formType==='injection'&&permissionAllows(currentUser,'warehouse:injection'))void fetch('/api/injection-material-requests',{cache:'no-store'}).then(async r=>{if(!r.ok)throw Error('دریافت درخواست‌های تحویل‌شده انجام نشد.');const d=await r.json();if(!gone)setInjectionMaterialRequests(d.requests||[]);}).catch(e=>{if(!gone)setError(e.message);});return()=>{gone=true;};},[formType,currentUser.id]);
   const requestCorrection = async (record: WorkflowRecord) => {
     const values = await openDialog({
       title: "ثبت اصلاحیه فرم قفل‌شده",
@@ -9600,10 +9734,17 @@ export function FormsView({
   };
 
   useEffect(() => {
-    void fetch("/api/payroll", { cache: "no-store" }).then(async (response) => {
-      const data = (await response.json()) as { shifts?: WorkShift[] };
-      if (response.ok) setShifts(data.shifts || []);
-    });
+    void fetch("/api/payroll", { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const data = (await response.json().catch(() => ({}))) as {
+          shifts?: WorkShift[];
+        };
+        setShifts(data.shifts || []);
+      })
+      .catch(() => {
+        // A transient payroll read must not surface an unhandled rejection in forms.
+      });
   }, []);
 
   useEffect(() => {
@@ -9663,6 +9804,10 @@ export function FormsView({
   }, [allowedFormTypes, formType]);
 
   useEffect(() => {
+    if (allowedFormTypes.includes(initialFormType)) setFormType(initialFormType);
+  }, [initialFormType, currentUser.id]);
+
+  useEffect(() => {
     setTotal(0);
     setAccepted(0);
     setRepaired(0);
@@ -9710,8 +9855,12 @@ export function FormsView({
       : formType === "injection"
         ? accepted + scrap === total
         : accepted + rejected === total;
+  const clearExitEntry=()=>{setTotal(0);setAccepted(0);setRepaired(0);setScrap(0);setRejected(0);setWasteRows([]);setInspectionRows([emptyProductionInspection()]);setSavedId("");setError("");setContextRevision(value=>value+1);};
+  const exitIssues=formType==="production"?productionExitReview({order:selectedOrder,bom:selectedBomRevision,total,shift:"derived",destination:packingWarehouse,stapler:staplerOutput,sourceLoading,sourceError,sources:outputSources,sourceId:sourceModuleId}):[];
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if(saving)return;
+    if(exitIssues.length){setError(exitIssues[0].message);focusReviewTarget(exitForm.current,exitIssues[0].target);return;}
     const form = new FormData(event.currentTarget);
     if (
       !allowedFormTypes.includes(formType) ||
@@ -9742,14 +9891,14 @@ export function FormsView({
     if (
       formType === "production" &&
       (!selectedOrder?.productName ||
-        !selectedOrder.lotNumber)
+        !String(form.get("outputLotNumber")??"").trim())
     ) {
       setError("محصول و Lot باید در برنامه اجرایی مشخص شده باشند.");
       return;
     }
     if (staplerOutput && (!selectedOutputSource || sourceLoading || total > Number(selectedOutputSource.remainingQty))) { setError("خروجی ماژول را انتخاب کنید و تعداد خروج را تا سقف مانده آن وارد کنید."); return; }
     setSaving(true);
-    setError("");
+    setError("");setRefreshWarning("");setSavedId("");
     try {
       const response = await operationFetch("/api/workflow-records", {
         method: "POST",
@@ -9775,7 +9924,7 @@ export function FormsView({
           sourceModuleId: staplerOutput ? sourceModuleId : "",
           cleanroomRequestId: "",
           workDate: form.get("workDate"),
-          shift: shiftCode,
+          shift: formType==="production"?"":shiftCode,
           moduleName:
             formType === "injection"
               ? form.get("outputItemName")
@@ -9785,11 +9934,16 @@ export function FormsView({
           injectionMaterialRequestId,
           materialName:
             selectedInjectionRequest?.materialName || form.get("materialName"),
-          colorName:
-            selectedInjectionRequest?.colorName || form.get("colorName"),
+          colorName:form.get("colorName"),
+          masterbatchName:form.get("masterbatchName"),
+          machineStops:formType==='injection'?JSON.parse(String(form.get('machineStops')||'[]')):undefined,
+          injectionConsumption:formType==='injection'?JSON.parse(String(form.get('injectionConsumption')||'null')):undefined,
+          returnedMaterialKg:formType==='injection'?form.get('returnedMaterialKg'):undefined,
+          polystyreneKg:formType==='injection'?form.get('polystyreneKg'):undefined,
           materialLot:
             selectedInjectionRequest?.materialLot || form.get("materialLot"),
           counter: form.get("counter"),
+          productionConditions:form.get("productionConditions"),
           productSize: form.get("productSize"),
           exitDate: form.get("exitDate"),
           qcStage: formType === "production" ? "" : qcStage,
@@ -9846,6 +10000,7 @@ export function FormsView({
       };
       if (!response.ok) throw new Error(data.error || "ثبت فرم انجام نشد.");
       setSavedId(data.record?.id || "ثبت جدید");
+      if(formType === "injection") setInjectionWeightReset(value=>value+1);
       if (staplerOutput) setSourceRefresh(v=>v+1);
       setTotal(0);
       setAccepted(0);
@@ -9854,8 +10009,9 @@ export function FormsView({
       setRejected(0);
       setWasteRows([]);
       setInspectionRows([emptyProductionInspection()]);
-      await onChanged();
-      window.setTimeout(() => setSavedId(""), 4000);
+      markFormSaved(exitForm.current);
+      setRefreshWarning(await refreshCommittedRecord(onChanged));
+      window.setTimeout(()=>markFormSaved(exitForm.current),0);
     } catch (submitError) {
       setError(
         submitError instanceof Error
@@ -9881,30 +10037,15 @@ export function FormsView({
 
   return (
     <section>
-      <div className="welcome-row compact">
-        <div>
-          <p className="eyebrow">گردش متصل کارخانه</p>
-          <h1>
-            {isManager
-              ? "فرم‌های تولید و تزریق"
-              : `فرم روزانه ${labels[roleDefault]}`}
-          </h1>
-          <p className="muted">
-            دسترسی این صفحه بر اساس سمت کاربر محدود شده و هر ثبت به دستور تولید
-            متصل می‌شود.
-          </p>
-        </div>
-        <span className="revision-chip">
-          دسترسی نقش: {currentUser.roleTitle}
-        </span>
-      </div>
-      <OperationRecovery endpoint="/api/workflow-records" userId={currentUser.id} canCancel={userCan(currentUser,"forms","record")} onResolved={async(result)=>{
+      <WorkspaceHeading title={statisticsOnly&&formType==="production"?"فرم روزانه آمار تولید محصول":isManager?"فرم‌های تولید و تزریق":`فرم روزانه ${labels[roleDefault]}`} description={statisticsOnly&&formType==="production"?"آمار تولید محصول را با تاریخ واقعی و شماره لات ثبت کنید.":"ثبت هر فعالیت به دستور تولید و دسترسی نقش شما متصل است."} meta={`دسترسی نقش: ${currentUser.roleTitle}`}/>
+      {!(statisticsOnly&&formType==="production")&&<OperationRecovery endpoint="/api/workflow-records" userId={currentUser.id} canCancel={userCan(currentUser,"forms","record")} onResolved={async(result)=>{
         setError("");
         if(result.status==="committed"){
           setSourceRefresh(v=>v+1);setTotal(0);setAccepted(0);setRepaired(0);setScrap(0);setRejected(0);setWasteRows([]);setInspectionRows([emptyProductionInspection()]);
         }
-        await onChanged();
-      }} />
+        if(result.status==="committed"){setSavedId("ثبت بازیابی‌شده");markFormSaved(exitForm.current);setRefreshWarning(await refreshCommittedRecord(onChanged));}
+        else await onChanged();
+      }} />}
       <div className="workflow-tabs">
         {workflowTabs
           .filter((tab) => allowedFormTypes.includes(tab.id))
@@ -9912,7 +10053,7 @@ export function FormsView({
             <Fragment key={tab.id}>
               <button
                 className={formType === tab.id ? "active" : ""}
-                onClick={() => setFormType(tab.id)}
+                disabled={saving} onClick={()=>{if(tab.id===formType)return;void requestFormContextChange(exitForm.current,()=>{clearExitEntry();setFormType(tab.id);if(tab.id==="production"||tab.id==="injection")onFormTypeChange?.(tab.id);});}}
               >
                 <b>{tab.step}</b>
                 <span>{tab.label}</span>
@@ -9921,14 +10062,17 @@ export function FormsView({
             </Fragment>
           ))}
       </div>
-      {formType === "injection" && (
-        <InjectionMaterialRequestsPanel
-          currentUser={currentUser}
-          compact
-          onUpdated={setInjectionMaterialRequests}
-        />
-      )}
-      {!userCan(currentUser, "forms", "record") ? <p className="notice">دسترسی شما به این فرم فقط مشاهده است. ثبت جدید برای این نقش فعال نیست.</p> : formType === "production" &&
+      {canChoosePhysicalMode&&formType==="production"&&userCan(currentUser,"forms","record")&&workspacePane==="entry"&&<div role="group" aria-label="نوع ثبت جدید" className="panel">
+        <p>نوع ثبت جدید</p>
+        <button type="button" className="secondary" aria-pressed={!physicalMode} disabled={saving} onClick={()=>{if(physicalMode)void requestFormContextChange(exitForm.current,()=>{clearExitEntry();setPhysicalMode(false);});}}>ثبت آمار</button>{" "}
+        <button type="button" className="secondary" aria-pressed={physicalMode} disabled={saving} onClick={()=>{if(!physicalMode)void requestFormContextChange(exitForm.current,()=>{clearExitEntry();setPhysicalMode(true);});}}>ثبت با گردش انبار</button>
+        <p className="form-hint">ثبت با گردش انبار به دستور تولید باز و منبع واقعی محصول کامل نیاز دارد و حوالهٔ تحویل به بسته‌بندی می‌سازد. آمارهای قبلی را دوباره ثبت نکنید.</p>
+      </div>}
+      <WorkspaceSubnav label="ثبت و سوابق تولید" items={[{id:"entry",label:"ثبت جدید"},{id:"history",label:`سوابق ثبت‌ها (${formatNumber(filteredHistoryRecords.length)})`}]} active={workspacePane} onChange={pane=>{if(!saving)setWorkspacePane(pane);}}/>
+      <div className="bpa-pane" hidden={workspacePane!=="entry"} role="tabpanel" aria-label="ثبت جدید">
+      {formType === "injection" && <p className="notice"><a href="/?view=injection-materials">درخواست روزانه مواد، پیگیری تأیید و تحویل انبار ←</a></p>}
+
+      {!userCan(currentUser, "forms", "record") ? <p className="notice">دسترسی شما به این فرم فقط مشاهده است. ثبت جدید برای این نقش فعال نیست.</p> : formType === "production" && statisticsOnly ? <IndependentProductionStatistics formRef={exitForm} onSavingChange={setSaving} products={products} userId={currentUser.id} onSaved={onChanged} DatePicker={JalaliDatePicker} today={toJalaliString(new Date())}/> : formType === "production" &&
       !productionOrders.some((order) => order.status === "released") ? (
         <div className="notice">
           <div className="pulse" />
@@ -9945,7 +10089,11 @@ export function FormsView({
           <span>بدون برنامه فعال، فرم‌های تولید و QC قابل ثبت نیستند.</span>
         </div>
       ) : (
-        <form key={formType} className="panel workflow-form" onSubmit={submit}>
+        <form ref={exitForm} key={`${formType}:${contextRevision}`} className="panel workflow-form" onSubmit={submit}>
+          {savedId&&<div role="status" className="module-save-receipt"><strong>فرم ثبت شد · {savedId}</strong>{refreshWarning&&<p>{refreshWarning}</p>}</div>}
+          {error&&<div className="form-error" role="alert">{readableError(error)}</div>}
+          {formType==="production"&&<><p className="form-hint">این فرم اعلام تولید محصول است؛ ثبت موفق یعنی ارسال برای بررسی QC، نه تأیید کیفیت یا خروج فیزیکی انبار. آمار اپراتور و ضایعات در فرم ماژول، و بازرسی در بخش QC ثبت می‌شوند.</p><FormReview issues={exitIssues} formRef={exitForm} busy={saving}/></>}
+          <fieldset disabled={saving} className="module-fields">
           <div className="panel-head">
             <div>
               <h3>فرم روزانه {labels[formType]}</h3>
@@ -9996,14 +10144,12 @@ export function FormsView({
               <label>
                 محصول از دستور تولید باز
                 <select
-                  value={selectedOrder?.id || ""}
-                  onChange={(event) => {
-                    setSelectedOrderId(event.target.value);
-                  }}
+                  data-form-context="true" data-review-target="exit-order" value={selectedOrder?.id || ""}
+                  onChange={event=>void changeFormSelect(event,selectedOrder?.id||"",value=>{clearExitEntry();setSelectedOrderId(value);})}
                 >
-                  {productionOrders
-                    .filter((order) => order.status === "released")
-                    .map((order) => (
+                  {entryAvailability.availableOrders.length === 0 && <option value="">دستور تولید ابلاغ‌شده‌ای در دسترس نیست</option>}
+                  {entryAvailability.availableOrders
+                    .map((order: ProductionOrder) => (
                       <option value={order.id} key={order.id}>
                         {order.orderCode} · {order.productName} · Lot{" "}
                         {order.lotNumber || "—"}
@@ -10014,19 +10160,17 @@ export function FormsView({
                   فقط دستورهای «ابلاغ‌شده» برای ثبت عملیاتی نمایش داده می‌شوند؛
                   تعریف محصول در Product Master به‌تنهایی مجوز ثبت تولید نیست.
                 </small>
+                {entryAvailability.unavailableProducts.length > 0 && (
+                  <details className="form-hint" data-production-unavailable="true">
+                    <summary>محصولات بدون دستور تولید باز ({formatNumber(entryAvailability.unavailableProducts.length)})</summary>
+                    <p>این محصولات در کاتالوگ فعال‌اند؛ برای ثبت تولید، عبدلی باید دستور تولید را صادر و ابلاغ کند.</p>
+                    <ul>{entryAvailability.unavailableProducts.map((product: CatalogProduct) => (
+                      <li key={product.id}>{product.name} · {product.code} — دستور تولید باز ندارد</li>
+                    ))}</ul>
+                  </details>
+                )}
               </label>
-            ) : formType === "injection" ? (
-              <label>
-                مرجع فرم
-                <input
-                  value={
-                    selectedInjectionRequest?.requestNo ||
-                    "از بخش درخواست مواد انتخاب کنید"
-                  }
-                  readOnly
-                />
-              </label>
-            ) : (
+            ) : formType === "injection" ? null : (
               <label>
                 محصول / ردیف برنامه
                 <select
@@ -10041,7 +10185,7 @@ export function FormsView({
                     .map((plan) => (
                       <option value={plan.id} key={plan.id}>
                         {plan.productName} · هدف:{" "}
-                        {formatNumber(plan.targetCount)} · {plan.planMonth}
+                        {formatNumber(plan.targetCount)} · {displayDigits(plan.planMonth)}
                       </option>
                     ))}
                 </select>
@@ -10051,13 +10195,13 @@ export function FormsView({
               label={formType === "production" ? "تاریخ تولید" : "تاریخ"}
               name="workDate"
               defaultValue={
-                selectedOrder?.workDate || toJalaliString(new Date())
+                toJalaliString(new Date())
               }
             />
-            <label>
+            {formType!=="production"&&<label>
               شیفت کاری
               <select
-                name="shift"
+                data-review-target="exit-shift" name="shift"
                 value={shiftCode}
                 onChange={(event) => setShiftCode(event.target.value)}
                 required
@@ -10072,7 +10216,7 @@ export function FormsView({
                   </option>
                 ))}
               </select>
-            </label>
+            </label>}
           </div>
           {formType === "production" && (
             <>
@@ -10094,34 +10238,22 @@ export function FormsView({
                 </p>
               </div>
               {staplerOutput ? <div className="fields two">
-                <label>خروجی بسته‌بندی ماژول<select aria-label="خروجی بسته‌بندی ماژول" value={sourceModuleId} onChange={event=>setSourceModuleId(event.target.value)} required disabled={sourceLoading}>
+                <label>منبع تولید آمادهٔ تحویل<select aria-label="منبع تولید آمادهٔ تحویل" data-review-target="exit-source" value={sourceModuleId} onChange={event=>setSourceModuleId(event.target.value)} required disabled={sourceLoading}>
                   <option value="">{sourceLoading ? "در حال دریافت…" : "انتخاب منبع خروج"}</option>
-                  {outputSources.map(row=><option key={row.id} value={row.id}>{row.workDate} · {row.id} · مانده {formatNumber(row.remainingQty)} عدد</option>)}
+                  {outputSources.map(row=><option key={row.id} value={row.id}>{displayDigits(row.workDate)} · {row.id} · مانده {formatNumber(row.remainingQty)} عدد</option>)}
                 </select></label>
-                <p className="form-hint">قطعات در ثبت ماژول مصرف شده‌اند. این فرم فقط مانده همان خروجی را به QC نهایی می‌فرستد.</p>
-                {sourceError && <p role="alert">{sourceError}</p>}
+                <p className="form-hint">قطعات در ثبت ماژول مصرف شده‌اند؛ این فرم فقط تعداد تولید همان منبع را اعلام می‌کند و قطعات دوباره مصرف نمی‌شوند.</p>
+                {sourceError && <p role="alert">{readableError(sourceError)}</p>}
                 {!sourceLoading && !sourceError && !outputSources.length && <p className="notice">خروجی بسته‌بندیِ دارای مانده پیدا نشد. ابتدا آمار ماژول بسته‌بندی را ثبت کنید؛ خروجی‌های قدیمیِ دارای بچ QC دوباره قابل خروج نیستند.</p>}
                 <button type="button" className="secondary" disabled={sourceLoading} onClick={()=>setSourceRefresh(v=>v+1)}>تازه‌سازی منابع خروج</button>
               </div> : null}
               <div className="fields three" key={`output-details-${selectedOrder?.id}`}>
-                <label>سایز / مدل محصول<input name="productSize" defaultValue={selectedProduct?.variant || ""} maxLength={120} /></label>
+                <p className="form-hint">مشخصات محصول: {selectedOrder?.productName} · {selectedProduct?.variant}</p>
                 <label>شمارنده<input name="counter" maxLength={120} placeholder="شناسه تعریف‌شده در کارخانه" /></label>
-                <JalaliDatePicker label="تاریخ خروج از کلین‌روم" name="exitDate" defaultValue={toJalaliString(new Date())} />
+                <label>شرایط تولید<input name="productionConditions" maxLength={500}/></label>
+
               </div>
               <div className="fields three">
-                <label>
-                  {staplerOutput ? "محصول آماده QC نهایی" : "محصول تحویلی به بسته‌بندی"}
-                  <select
-                    name="outputItemName"
-                    value={selectedOrder?.productName || ""}
-                    disabled
-                  >
-                    <option>
-                      {selectedOrder?.productName ||
-                        "از برنامه اجرایی انتخاب کنید"}
-                    </option>
-                  </select>
-                </label>
                 <label>
                   Lot تحویل مونتاژ
                   <input
@@ -10134,23 +10266,25 @@ export function FormsView({
                 <label>
                   مسیر تحویل
                   <input
-                    value={staplerOutput ? `QC نهایی → ${packingWarehouse?.name || "انبار محصول نهایی"}` : `QC → ${packingWarehouse?.name || "انبار بسته‌بندی"} → انبار محصول نهایی`}
+                    value={deliveryPresentation.route}
                     disabled
                   />
                 </label>
               </div>
               <p className="form-hint">
-                {staplerOutput ? "این محصول قبلاً در ماژول بسته‌بندی شده است؛ پس از ثبت خروج فقط یک بچ برای QC نهایی ساخته می‌شود." : "خروجی با Lot این فرم پس از QC وارد بسته‌بندی و سپس انبار محصول نهایی می‌شود."}
+                {deliveryPresentation.note}
               </p>
-              <p className="notice">این فرم فقط اعلام خروج محصول است. اپراتور و ضایعات در آمار ماژول ثبت می‌شوند؛ نمونه‌برداری و نتیجه بازرسی را مسئول QC ثبت می‌کند.</p>
+              <p className="notice">این فرم فقط اعلام تولید محصول است. اپراتور و ضایعات در آمار ماژول ثبت می‌شوند؛ نمونه‌برداری و نتیجه بازرسی را مسئول QC ثبت می‌کند.</p>
             </>
           )}
           {formType === "injection" && (
             <>
+              <p className="form-hint">مصرف این فرم از یکی از حواله‌های واقعاً تحویل‌شدهٔ انبار کسر می‌شود. نام ماده، Lot، دستگاه یا قالب را جست‌وجو کنید و حوالهٔ درست را انتخاب کنید.</p>
+              <label>جست‌وجوی مواد تحویل‌گرفته‌شده<input type="search" aria-label="جست‌وجوی مواد تحویل‌گرفته‌شده" value={injectionRequestSearch} onChange={event=>setInjectionRequestSearch(event.target.value)} placeholder="نام ماده، Lot، شماره حواله، دستگاه یا قالب"/></label>
               <div className="fields three">
                 <label>
-                  درخواست مواد تحویل‌شده
-                  <select
+                  مواد تحویل‌گرفته‌شده از انبار
+                  <select aria-label="مواد تحویل‌گرفته‌شده از انبار"
                     value={injectionMaterialRequestId}
                     onChange={(event) => {
                       const id = event.target.value;
@@ -10158,36 +10292,21 @@ export function FormsView({
                       const row = usableInjectionRequests.find(
                         (item) => item.id === id,
                       );
-                      if (row) setInjectionOutputItemName(row.partName);
+                      if (row) setInjectionOutputItemName(row.expectedOutputName || row.partName);
                     }}
                     required
                   >
-                    <option value="">انتخاب درخواست</option>
-                    {usableInjectionRequests.map((row) => (
+                    <option value="">انتخاب حوالهٔ تحویل‌شده</option>
+                    {searchedInjectionRequests.map((row) => (
                       <option key={row.id} value={row.id}>
                         {row.requestNo} · {row.materialName} · Lot{" "}
                         {row.materialLot || "—"} · مانده{" "}
-                        {formatNumber(row.deliveredKg - row.consumedKg)} kg
+                        {formatNumber(row.deliveredKg - row.consumedKg)} کیلوگرم
                       </option>
                     ))}
                   </select>
                 </label>
-                <label>
-                  دستگاه
-                  <input
-                    name="machineCode"
-                    value={selectedInjectionRequest?.machineCode || ""}
-                    readOnly
-                  />
-                </label>
-                <label>
-                  قالب
-                  <input
-                    name="moldCode"
-                    value={selectedInjectionRequest?.moldCode || ""}
-                    readOnly
-                  />
-                </label>
+                <InjectionMachineMoldFields requestId={injectionMaterialRequestId} machineCode={selectedInjectionRequest?.machineCode || ""} moldCode={selectedInjectionRequest?.moldCode || ""}/>
               </div>
               <div className="fields four">
                 <label>
@@ -10202,75 +10321,16 @@ export function FormsView({
                   />
                 </label>
                 <label>
-                  رنگ / مستربچ
-                  <input
-                    name="colorName"
-                    value={selectedInjectionRequest?.colorName || "بدون رنگ"}
-                    readOnly
-                  />
-                </label>
-                <label>
                   سیکل تزریق (ثانیه)
                   <input name="cycleSeconds" type="number" min="0" step="0.1" />
                 </label>
-                <label>
-                  مصرف ماده (kg)
-                  <input
-                    name="materialKg"
-                    type="number"
-                    min="0.001"
-                    max={
-                      selectedInjectionRequest
-                        ? selectedInjectionRequest.deliveredKg -
-                          selectedInjectionRequest.consumedKg
-                        : undefined
-                    }
-                    step="0.001"
-                    required
-                  />
-                </label>
               </div>
+              <InjectionConsumptionFields key={`material-${injectionMaterialRequestId}-${injectionWeightReset}`} totalCount={total} acceptedCount={accepted} scrapCount={scrap} onTotal={setTotal} maxKg={selectedInjectionRequest ? selectedInjectionRequest.deliveredKg-selectedInjectionRequest.consumedKg : undefined}/>
+              <InjectionColorDescriptions key={`descriptions-${injectionMaterialRequestId}-${injectionWeightReset}`} colorName={selectedInjectionRequest?.colorName||''} masterbatchName={selectedInjectionRequest?.deliveredColorName||''}/>
+              <InjectionStopsEditor key={`stops-${injectionWeightReset}`}/>
               <div className="fields three">
-                <label>
-                  ضایعات قطعه (kg)
-                  <input
-                    name="scrapPartWeightKg"
-                    type="number"
-                    min="0"
-                    step="0.001"
-                  />
-                </label>
-                <label>
-                  راهگاه (kg)
-                  <input
-                    name="runnerScrapKg"
-                    type="number"
-                    min="0"
-                    step="0.001"
-                  />
-                </label>
-                <label>
-                  کلوخه (kg)
-                  <input name="clumpKg" type="number" min="0" step="0.001" />
-                </label>
-                <label>
-                  مواد برگشتی (kg)
-                  <input
-                    name="returnedMaterialKg"
-                    type="number"
-                    min="0"
-                    step="0.001"
-                  />
-                </label>
-                <label>
-                  پلی‌استایرن (kg)
-                  <input
-                    name="polystyreneKg"
-                    type="number"
-                    min="0"
-                    step="0.001"
-                  />
-                </label>
+                <GramWeightField key={`returned-${injectionWeightReset}`} name="returnedMaterialKg" label="مواد برگشتی"/>
+                <GramWeightField key={`ps-${injectionWeightReset}`} name="polystyreneKg" label="پلی‌استایرن"/>
                 <label>
                   هدف تزریق
                   <input
@@ -10482,8 +10542,8 @@ export function FormsView({
             className={`fields ${formType === "production" ? "three" : "three"} numeric-fields workflow-counts`}
           >
             <label htmlFor="workflow-total-count">
-              {formType === "production" ? "تعداد خروجی محصول" : formType === "qc" ? "تعداد نمونه" : "تعداد کل"}
-              <IntegerInput id="workflow-total-count" value={total} onValueChange={setTotal} />
+              {formType === "production" ? "تعداد تولید محصول" : formType === "qc" ? "تعداد نمونه" : "تعداد کل"}
+              <IntegerInput data-review-target="exit-count" id="workflow-total-count" value={total} onValueChange={setTotal} />
             </label>
             {formType !== "production" && (<label className="healthy" htmlFor="workflow-accepted-count">
               {formType === "qc" ? "تعداد قبول" : "تعداد سالم"}
@@ -10543,67 +10603,58 @@ export function FormsView({
               جمع علت‌های رد باید با تعداد رد QC برابر باشد.
             </div>
           )}
-          {error && <div className="form-error">{error}</div>}
+          </fieldset>
+          {formType==="production"&&<p className="form-hint">{exitIssues.length?`${formatNumber(exitIssues.length)} مورد در راهنمای بالای فرم نیازمند بررسی است.`:"مرجع و مقدار خروج آماده‌اند؛ تاریخ، Lot و مشخصات محصول را بازبینی کنید."}</p>}
           <div className="form-actions">
-            <button
-              className="primary"
-              type="submit"
-              disabled={
-                saving || !balanced || total <= 0 || !qcReady || !qcDefectsReady
-              }
-            >
-              {saving ? "در حال ذخیره…" : `ثبت نهایی فرم ${labels[formType]}`}
-            </button>
+            <ActionButton type="submit" busy={saving} busyLabel="در حال ذخیره…" disabled={!balanced || total <= 0 || !qcReady || !qcDefectsReady}>
+              {formType==="production"?"ثبت تولید برای بررسی QC":`ثبت نهایی فرم ${labels[formType]}`}
+            </ActionButton>
           </div>
         </form>
       )}
-      <article className="panel table-panel workflow-history">
+      </div>
+      <article id="workflow-history" role="tabpanel" aria-label="سوابق ثبت‌ها" hidden={workspacePane!=="history"} className="panel table-panel workflow-history bpa-pane">
         <div className="panel-head">
           <div>
             <h3>سوابق فرم‌های قابل مشاهده</h3>
             <p>
-              هر ثبت پس از نهایی‌شدن قفل می‌شود؛ در صورت اشتباه، اصلاحیه جداگانه
-              همراه تاریخ، ساعت و نام کاربر ثبت می‌شود.
+              سابقهٔ هر ثبت حفظ می‌شود؛ عارف‌نیا می‌تواند آمار تزریق خودش را تا ۲۴ ساعت پس از ثبت اولیه با علت و تاریخچه اصلاح کند. آمار تزریق تأیید یزدان نمی‌خواهد.
             </p>
           </div>
-          <span className="badge green">
-            {formatNumber(visibleRecords.length)} ثبت
-          </span>
+          <span className="badge green">{formatNumber(filteredHistoryRecords.length)} ثبت{historyQuery ? ` از ${formatNumber(visibleRecords.length)}` : ""}</span>
         </div>
+        <div className="fields four history-filters"><label>وضعیت ثبت<select aria-label="وضعیت ثبت" value={historyStatus} onChange={e=>setHistoryStatus(e.target.value)}><option value="active">ثبت‌های فعال</option><option value="all">همه، همراه حذف‌شده‌ها</option>{Object.entries(productionRecordStatusLabels).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label><button className="secondary" type="button" onClick={()=>{setHistoryKind('current');setHistoryProduct('');setHistoryFrom('');setHistoryTo('');setHistoryQuery('');setHistoryStatus('active');}}>پاک‌کردن فیلترها</button>
+          <label>نوع سوابق<select aria-label="نوع سوابق" value={historyKind} onChange={e=>{setHistoryKind(e.target.value);setHistoryProduct('');}}><option value="current">فرم انتخاب‌شده</option><option value="all">همه فرم‌های مجاز</option>{historyFormTypes.map(k=><option key={k} value={k}>{labels[k]}</option>)}</select></label>
+          <label>محصول / قالب<select aria-label="محصول / قالب" value={historyProduct} onChange={e=>setHistoryProduct(e.target.value)}><option value="">همه محصولات / قالب‌ها</option>{historyProducts.map(name=><option key={name}>{name}</option>)}</select></label>
+          <JalaliDatePicker label="سوابق از تاریخ" value={historyFrom} onChange={setHistoryFrom}/>
+          <JalaliDatePicker label="سوابق تا تاریخ" value={historyTo} onChange={setHistoryTo}/>
+        </div>
+        <label className="workflow-history-search">جست‌وجو در سوابق انتخاب‌شده
+          <input type="search" value={historyQuery} onChange={event => setHistoryQuery(event.target.value)} placeholder="تاریخ، محصول، دستور یا ثبت‌کننده" />
+        </label>
         <div className="responsive-table">
-          <table>
+          <SortableTable rowLimit={historyVisibleCount}>
             <thead>
               <tr>
-                <th>نوع فرم</th>
+                <th>ردیف</th><th>محصول / قالب</th>
                 <th>تاریخ</th>
                 <th>دستور تولید</th>
-                <th>BOM</th>
                 <th>شرح</th>
                 <th>کل/نمونه</th>
                 <th>خروج اعلام‌شده / قبول QC</th>
                 <th>ضایعات/رد</th>
                 <th>ثبت‌کننده</th>
-                <th>وضعیت</th>
-                <th>اصلاحیه</th>
+                <th>وضعیت</th><th>ویرایش / حذف / سابقه</th>
               </tr>
             </thead>
             <tbody>
-              {visibleRecords.length ? (
-                visibleRecords.map((record) => (
-                  <tr key={record.id}>
+              {shownHistoryRecords.length ? (
+                shownHistoryRecords.map((record,index) => (
+                  <tr key={record.id} data-workflow-record={record.id}>
+                    <td>{formatNumber(index+1)}</td><td><b>{historyProductName(record)||"—"}</b><small className="table-subline">{labels[record.formType]}</small>{record.machineCode&&<small className="table-subline">{record.machineCode}</small>}</td>
+                    <td>{displayDigits(normalizeJalaliDate(record.workDate))}</td>
                     <td>
-                      <span className="status active">
-                        {labels[record.formType]}
-                      </span>
-                    </td>
-                    <td>{normalizeJalaliDate(record.workDate)}</td>
-                    <td>
-                      <b>{record.workOrderCode}</b>
-                    </td>
-                    <td>
-                      {record.formType === "production" && record.bomRevisionNo
-                        ? `BOM ${record.bomRevisionNo}`
-                        : "—"}
+                      <b>{record.workOrderCode||"—"}</b>{record.formType==="production"&&record.bomRevisionNo>0&&<small className="table-subline">BOM {formatNumber(record.bomRevisionNo)}</small>}
                     </td>
                     <td>
                       {record.moduleName ||
@@ -10614,7 +10665,7 @@ export function FormsView({
                           final: "کنترل نهایی",
                         }[record.qcStage] ??
                           record.qcStage)}
-                      <OperationDetails value={record.operationDetails} />
+                      <OperationDetails value={record.operationDetails} /><ProductionEditHistory record={record}/>
                     </td>
                     <td>{formatNumber(record.totalCount)}</td>
                     <td className={record.formType === "production" ? "" : "green-text"}>
@@ -10625,36 +10676,27 @@ export function FormsView({
                     <td className="red-text">
                       {formatNumber(record.scrapCount + record.rejectedCount)}
                     </td>
-                    <td>{record.createdByName}</td>
+                    <td>{record.createdByName}</td><td>{isStatisticsRecord(record)?<>{record.result==='cancelled'&&<span className="badge blue">ابطال‌شده</span>}<ProductionConsumptionStatus record={record}/></>:<span className="badge blue">{productionRecordStatusLabels[productionRecordStatus(record)]||productionRecordStatus(record)}</span>}</td>
                     <td>
-                      <span className="status done">قفل‌شده</span>
-                    </td>
-                    <td>
-                      {isManager ||
-                      record.createdByName === currentUser.displayName ? (
-                        <button
-                          type="button"
-                          className="row-edit"
-                          onClick={() => void requestCorrection(record)}
-                        >
-                          ثبت اصلاحیه
-                        </button>
-                      ) : (
-                        "—"
-                      )}
+                      {record.result==='cancelled'?<ProductionEditHistory record={record}/>:record.formType==='injection'?<InjectionStatsEditor record={record} userId={currentUser.id} canEdit={userCan(currentUser,'forms','edit')} onSaved={onChanged} DatePicker={JalaliDatePicker}/>:record.formType==='production'&&userCan(currentUser,'forms','edit')?<ProductionRecordEditor record={record} type="workflow" userId={currentUser.id} onSaved={onChanged} DatePicker={JalaliDatePicker}/>:isManager||record.createdByName===currentUser.displayName?<button type="button" className="row-edit" onClick={()=>void requestCorrection(record)}>ثبت اصلاحیه</button>:"—"}
+                      {userCan(currentUser,'forms','edit')&&duplicateProductionOriginal(record,visibleRecords.filter(row=>isStatisticsRecord(row)===isStatisticsRecord(record)))&&<DuplicateProductionCancel record={record} original={duplicateProductionOriginal(record,visibleRecords.filter(row=>isStatisticsRecord(row)===isStatisticsRecord(record)))} userId={currentUser.id} onSaved={onChanged}/>}
                     </td>
                   </tr>
                 ))
               ) : (
                 <tr>
                   <td colSpan={11} className="empty-cell">
-                    هنوز فرمی برای این واحد ثبت نشده است.
+                    {historyQuery ? "فرمی مطابق جست‌وجو پیدا نشد." : "هنوز فرمی برای این واحد ثبت نشده است."}
                   </td>
                 </tr>
               )}
             </tbody>
-          </table>
+          </SortableTable>
         </div>
+        {filteredHistoryRecords.length > 0 && <div className="warehouse-stock-pagination">
+          <span role="status">نمایش {formatNumber(Math.min(historyVisibleCount, filteredHistoryRecords.length))} از {formatNumber(filteredHistoryRecords.length)} ثبت مجاز</span>
+          {historyVisibleCount < filteredHistoryRecords.length && <button className="secondary" type="button" onClick={() => setHistoryVisibleCount(count => count + historyPageSize)}>{formatNumber(historyPageSize)} ثبت بعدی</button>}
+        </div>}
       </article>
       {savedId && (
         <div className="toast">
@@ -10663,7 +10705,7 @@ export function FormsView({
             <b>
               {savedId.includes("اصلاحیه")
                 ? "اصلاحیه در سابقه فرم ثبت شد"
-                : "فرم به دستور تولید متصل و ذخیره شد"}
+                : formType==='injection'?'آمار تزریق ثبت شد؛ تأیید یزدان لازم نیست':"فرم به دستور تولید متصل و ذخیره شد"}
             </b>
             <small>{savedId}</small>
           </div>
@@ -10674,8 +10716,16 @@ export function FormsView({
   );
 }
 
-function MaterialNeedsView({
+type IssuedMaterialOrder={id:string;orderCode?:string;productName:string;targetCount:number;status:string;bomRevisionId?:string;bomRevisionNo?:number};
+type MaterialNeedsSnapshot={parentPlanVisible?:boolean;issuedOrders?:IssuedMaterialOrder[];plans:ProductionPlanRecord[];products:CatalogProduct[];revisions:BomRevision[];lines:BomLine[];items:InventoryItem[];catalogItems:InventoryCatalogItem[]};
+export function MaterialNeedsWorkspace({canCreatePurchase,onOpenPurchase}:{canCreatePurchase:boolean;onOpenPurchase:(items:any[])=>void}){return <ProductionSupplyPanel DatePicker={JalaliDatePicker} canCreatePurchase={canCreatePurchase} onOpenPurchase={onOpenPurchase}/>;}
+
+export function MaterialNeedsView({
+  parentPlanVisible = true,
+  issuedOrders = [],
   plans,
+  loading = false,
+  loadError = "",
   products,
   revisions,
   lines,
@@ -10684,7 +10734,11 @@ function MaterialNeedsView({
   onOpenPurchase,
   canCreatePurchase,
 }: {
+  parentPlanVisible?:boolean;
+  issuedOrders?:IssuedMaterialOrder[];
   plans: ProductionPlanRecord[];
+  loading?: boolean;
+  loadError?: string;
   products: CatalogProduct[];
   revisions: BomRevision[];
   lines: BomLine[];
@@ -10693,38 +10747,11 @@ function MaterialNeedsView({
   onOpenPurchase: () => void;
   canCreatePurchase: boolean;
 }) {
-  const [liveItems, setLiveItems] = useState<InventoryItem[] | null>(null);
-  const [liveCatalogItems, setLiveCatalogItems] = useState<
-    InventoryCatalogItem[] | null
-  >(null);
   const [selectedPlanId, setSelectedPlanId] = useState("all");
-  useEffect(() => {
-    let active = true;
-    void fetch("/api/warehouses", { cache: "no-store" })
-      .then(async (response) => ({
-        ok: response.ok,
-        data: (await response.json()) as {
-          items?: InventoryItem[];
-          catalogItems?: InventoryCatalogItem[];
-        },
-      }))
-      .then(({ ok, data }) => {
-        if (active && ok) {
-          if (Array.isArray(data.items)) setLiveItems(data.items);
-          if (Array.isArray(data.catalogItems))
-            setLiveCatalogItems(data.catalogItems);
-        }
-      })
-      .catch(() => {
-        /* The normal application inventory remains available as fallback. */
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-  const availableItems = liveItems ?? items;
-  const availableCatalogItems = liveCatalogItems ?? catalogItems;
-  const activePlans = plans.filter((plan) => plan.status === "active");
+  const availableItems=items;
+  const availableCatalogItems=catalogItems;
+  const effectivePlans:ProductionPlanRecord[]=parentPlanVisible?plans:issuedOrders.map(order=>({id:order.id,planCode:order.orderCode||order.id,planBatchCode:"",planMonth:"",productName:order.productName,bomRevisionId:order.bomRevisionId||"",bomRevisionNo:order.bomRevisionNo||0,targetCount:order.targetCount,startDate:"",dueDate:"",lotNumber:"",priority:"normal",status:"active",notes:"",createdByUserId:"",createdByName:"",createdAt:""}));
+  const activePlans = effectivePlans.filter((plan) => plan.status === "active");
   const filteredPlans =
     selectedPlanId === "all"
       ? activePlans
@@ -10744,11 +10771,10 @@ function MaterialNeedsView({
     <section>
       <div className="welcome-row compact">
         <div>
-          <p className="eyebrow">BOM فعال × برنامه‌های ماهانه × موجودی انبار</p>
+          <p className="eyebrow">{parentPlanVisible?"BOM فعال × برنامه‌های ماهانه × موجودی انبار":"نیاز دستورهای ابلاغ‌شده × موجودی انبار مجاز"}</p>
           <h1>کسری مواد و پیشنهاد خرید</h1>
           <p className="muted">
-            نمای پیش‌فرض، نیاز تجمیعی همه برنامه‌های فعال است. برای بررسی یک
-            برنامه، آن را از فیلتر انتخاب کنید.
+            {parentPlanVisible?"نمای پیش‌فرض، نیاز تجمیعی همه برنامه‌های فعال است. برای بررسی یک برنامه، آن را از فیلتر انتخاب کنید.":"این بخش فقط نیاز دستورهای ابلاغ‌شده را نشان می‌دهد؛ برنامهٔ ماهانه و هدف‌های ابلاغ‌نشده نمایش داده نمی‌شوند."}
           </p>
         </div>
         {canCreatePurchase && (
@@ -10760,12 +10786,12 @@ function MaterialNeedsView({
       <article className="panel">
         <div className="fields two">
           <label>
-            مبنای محاسبه MRP
+            {parentPlanVisible?"مبنای محاسبه MRP":"مبنای نیاز دستورهای ابلاغ‌شده"}
             <select
               value={selectedPlanId}
               onChange={(event) => setSelectedPlanId(event.target.value)}
             >
-              <option value="all">تجمیع همه برنامه‌های فعال</option>
+              <option value="all">{parentPlanVisible?"تجمیع همه برنامه‌های فعال":"همهٔ دستورهای ابلاغ‌شده"}</option>
               {activePlans.map((plan) => (
                 <option key={plan.id} value={plan.id}>
                   {plan.planCode} · {plan.productName} ·{" "}
@@ -10776,19 +10802,21 @@ function MaterialNeedsView({
           </label>
           <div className="form-hint">
             {selectedPlanId === "all"
-              ? `${formatNumber(activePlans.length)} برنامه فعال در محاسبه هستند.`
-              : "نیاز و کسری فقط برای برنامه انتخاب‌شده محاسبه می‌شود."}
+              ? `${formatNumber(activePlans.length)} ${parentPlanVisible?"برنامه فعال":"دستور ابلاغ‌شده"} در محاسبه هستند.`
+              : parentPlanVisible?"نیاز و کسری فقط برای برنامه انتخاب‌شده محاسبه می‌شود.":"نیاز و کسری فقط برای دستور انتخاب‌شده محاسبه می‌شود."}
           </div>
         </div>
       </article>
-      <div className="report-kpis">
+      <DataFeedback loading={loading} error={loadError} label="اطلاعات گزارش تولید و موجودی"/>
+      {!loading&&!loadError&&<BomCalculationWarning productIds={filteredPlans.map(p=>catalogProductForPlan(products,p.productName)?.id||"")} revisions={revisions} lines={lines} catalogItems={availableCatalogItems}/>}
+      {!loading && !loadError && <div className="report-kpis">
         <article className="panel">
-          <span>برنامه در محاسبه</span>
+          <span>{parentPlanVisible?"برنامه در محاسبه":"دستور در محاسبه"}</span>
           <strong>{formatNumber(filteredPlans.length)}</strong>
           <small>
             {selectedPlanId === "all"
-              ? "تجمیع برنامه‌های فعال"
-              : "فیلتر برنامه انتخاب‌شده"}
+              ? (parentPlanVisible?"تجمیع برنامه‌های فعال":"تجمیع دستورهای ابلاغ‌شده")
+              : (parentPlanVisible?"فیلتر برنامه انتخاب‌شده":"فیلتر دستور انتخاب‌شده")}
           </small>
         </article>
         <article className="panel">
@@ -10808,9 +10836,9 @@ function MaterialNeedsView({
         <article className="panel">
           <span>وضعیت موجودی</span>
           <strong>{shortageCount ? "نیازمند اقدام" : "کافی"}</strong>
-          <small>موجودی همه انبارها تجمیع شده است</small>
+          <small>موجودی انبارهای مجاز تجمیع شده است</small>
         </article>
-      </div>
+      </div>}
       <article className="panel table-panel">
         <div className="panel-head">
           <div>
@@ -10822,11 +10850,11 @@ function MaterialNeedsView({
           </span>
         </div>
         <div className="responsive-table">
-          <table>
+          <CollectionTable label="نیاز مواد" loading={loading} error={loadError}>
             <thead>
               <tr>
                 <th>قلم</th>
-                <th>برنامه‌های مرتبط</th>
+                <th>{parentPlanVisible?"برنامه‌های مرتبط":"دستورهای مرتبط"}</th>
                 <th>نیاز برنامه</th>
                 <th>موجودی ثبت‌شده</th>
                 <th>کسری / مازاد</th>
@@ -10857,12 +10885,12 @@ function MaterialNeedsView({
               ) : (
                 <tr>
                   <td colSpan={5} className="empty-cell">
-                    برای محاسبه، برنامه فعال و BOM دارای مقدار مصرف لازم است.
+                    {parentPlanVisible?"برای محاسبه، برنامه فعال و BOM دارای مقدار مصرف لازم است.":"دستور ابلاغ‌شده با BOM معتبر برای محاسبه پیدا نشد."}
                   </td>
                 </tr>
               )}
             </tbody>
-          </table>
+          </CollectionTable>
         </div>
       </article>
     </section>
@@ -10882,6 +10910,7 @@ type ActionAlert = {
   examples: string[];
 };
 function SystemAlertsView({
+  loading=false, loadError="", onRetry,
   items,
   products,
   revisions,
@@ -10891,6 +10920,7 @@ function SystemAlertsView({
   orders,
   onNavigate,
 }: {
+  loading?: boolean; loadError?: string; onRetry?: () => void;
   items: InventoryItem[];
   products: CatalogProduct[];
   revisions: BomRevision[];
@@ -10922,9 +10952,9 @@ function SystemAlertsView({
           return !revisionLines.length || revisionLines.some((line) => !line.catalogItemId);
         })(),
     );
-    const pendingApproval = purchases.filter((request) => request.status === "pending");
+    const pendingApproval = purchases.filter((request) => request.status === "pending" || request.status === "under_review");
     const awaitingPurchase = purchases.filter((request) => request.status === "approved" || request.status === "purchasing");
-    const awaitingReceipt = purchases.filter((request) => request.status === "purchased");
+    const awaitingReceipt = purchases.filter((request) => request.status === "purchased" || request.status === "partially_received");
     const rejected = releases.filter((release) => release.status === "qc_rejected");
     const pendingQc = releases.filter((release) => release.status === "pending_qc");
     const openOrders = orders.filter((order) => order.status === "released");
@@ -11074,6 +11104,7 @@ function SystemAlertsView({
         : null,
     ].filter((alert): alert is ActionAlert => Boolean(alert)).sort((left, right) => levelOrder[left.level] - levelOrder[right.level]);
   }, [items, lines, orders, products, purchases, releases, revisions]);
+  if(loading||loadError)return <section><h1>نیازمند اقدام</h1><DataFeedback loading={loading} error={loadError} onRetry={onRetry} label="تمام منابع هشدارهای مدیریتی"/><p className="muted">تا دریافت کامل موجودی، BOM، خرید، QC و دستورهای تولید، جمع هشدارها نمایش داده نمی‌شود.</p></section>;
   return (
     <section>
       <div className="welcome-row compact">
@@ -11157,6 +11188,8 @@ export function WarehouseView({
   permissions,
   onChanged,
   initialMovementType = "in",
+  activeSection = "stock",
+  onSectionChange,
 }: {
   currentUser: FactoryUser;
   users: FactoryUser[];
@@ -11175,15 +11208,22 @@ export function WarehouseView({
     accesses?: WarehouseAccess[];
   }) => void;
   initialMovementType?: "in" | "out" | "return";
+  activeSection?: string;
+  onSectionChange?: (section:string)=>void;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
   const [movementType, setMovementType] = useState<"in" | "out" | "return">(
     initialMovementType,
   );
+  const movementFormRef=useRef<HTMLFormElement>(null);
+  const movementBusy=useRef(false);
+  const [movementItemId,setMovementItemId]=useState("");
+  const [movementQuantity,setMovementQuantity]=useState("");
   const [selectedWarehouseId, setSelectedWarehouseId] = useState("");
   const [centralItemPickerOpen, setCentralItemPickerOpen] = useState(false);
   const [centralItemPickerQuery, setCentralItemPickerQuery] = useState("");
   const [selectedCentralItemId, setSelectedCentralItemId] = useState("");
+  const [includeNewWarehouseItem,setIncludeNewWarehouseItem]=useState(false);
   const [warehouseIdForImport, setWarehouseIdForImport] = useState("");
   const [movementError, setMovementError] = useState("");
   const [message, setMessage] = useState("");
@@ -11192,8 +11232,105 @@ export function WarehouseView({
   const [fileRows, setFileRows] = useState<string[][]>([]);
   const [importMap, setImportMap] = useState<Record<string, number>>({});
   const [importing, setImporting] = useState(false);
-  const [stockQuery, setStockQuery] = useState("");
-  const [stockWarehouseId, setStockWarehouseId] = useState("all");
+  const [stockFilters, setStockFilters] = useState({query: "", warehouseId: "all"});
+  const stockQuery = stockFilters.query;
+  const stockWarehouseId = warehouses.some(w => w.isActive && w.id === stockFilters.warehouseId) ? stockFilters.warehouseId : "all";
+  const filterAccountRef = useRef(currentUser.id);
+  const filterScopeKey = JSON.stringify(warehouses.filter(w => w.isActive).map(w => w.id).sort());
+  const writeStockFilters = (next: typeof stockFilters, replace = false) => {
+    const url = new URL(window.location.href);
+    if (next.warehouseId !== "all") url.searchParams.set("stockWarehouse", next.warehouseId);
+    else url.searchParams.delete("stockWarehouse");
+    if (next.query) url.searchParams.set("stockQuery", next.query);
+    else url.searchParams.delete("stockQuery");
+    if (url.href !== window.location.href) window.history[replace ? "replaceState" : "pushState"](window.history.state, "", url);
+    setStockFilters(next);
+  };
+  const setStockQuery = (query: string) => writeStockFilters({query: query.slice(0, 200), warehouseId: stockWarehouseId});
+  const setStockWarehouseId = (warehouseId: string) => writeStockFilters({query: stockQuery,
+    warehouseId: warehouses.some(w => w.isActive && w.id === warehouseId) ? warehouseId : "all"});
+  const clearStockFilters = () => writeStockFilters({query: "", warehouseId: "all"});
+  useEffect(() => {
+    const restore = () => {
+      const params = new URLSearchParams(window.location.search);
+      const warehouseId = params.get("stockWarehouse") || "all";
+      const changedAccount = filterAccountRef.current !== currentUser.id;
+      filterAccountRef.current = currentUser.id;
+      writeStockFilters({query: changedAccount ? "" : (params.get("stockQuery") || "").slice(0, 200),
+        warehouseId: !changedAccount && warehouses.some(w => w.isActive && w.id === warehouseId) ? warehouseId : "all"}, true);
+    };
+    restore();
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+    // URL restoration depends on the authorized account/scope, never on the edited filter values.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser.id, filterScopeKey]);
+  const [printingStock, setPrintingStock] = useState(false);
+  useEffect(() => {
+    const before = () => flushSync(() => setPrintingStock(true));
+    const after = () => setPrintingStock(false);
+    window.addEventListener("beforeprint", before);
+    window.addEventListener("afterprint", after);
+    return () => { window.removeEventListener("beforeprint", before); window.removeEventListener("afterprint", after); };
+  }, []);
+  const [showReorder,setShowReorder]=useState(false);
+  const [catalogQuery, setCatalogQuery] = useState("");
+  const [historyFilters,setHistoryFilters] = useState<WarehouseLedgerFilters>(()=>readWarehouseLedgerFilters(new URLSearchParams()).filters);
+  const [historyReady,setHistoryReady] = useState(false);
+  const [historyUrlError,setHistoryUrlError] = useState("");
+  const historyAccountRef=useRef(currentUser.id);
+  const historyScopeKey=JSON.stringify(warehouses.map(w=>w.id).sort());
+  const historyCatalogIds=new Set(items.map(i=>i.catalogItemId));
+  const historyCatalogOptions=catalogItems.filter(c=>historyCatalogIds.has(c.id));
+  const historyQuery=historyFilters.q;
+  const parsedHistory=readWarehouseLedgerFilters(writeWarehouseLedgerFilters(new URLSearchParams(),historyFilters));
+  const historyFilterError=historyUrlError || parsedHistory.error || (historyFilters.warehouseId&&!warehouses.some(w=>w.id===historyFilters.warehouseId)
+    ? 'شناسهٔ انبار انتخاب‌شده معتبر نیست یا دسترسی آن تغییر کرده است.' : historyFilters.catalogItemId&&!historyCatalogOptions.some(c=>c.id===historyFilters.catalogItemId)
+    ? 'شناسهٔ کالای مرکزی معتبر نیست یا در انبارهای مجاز نگاشت قطعی ندارد.' : '');
+  const historyHasFilters=Boolean(historyFilters.type!=='all'||historyFilters.warehouseId||historyFilters.catalogItemId||historyFilters.from||historyFilters.to||historyQuery);
+  const writeHistoryFilters=(next:WarehouseLedgerFilters,replace=false)=>{
+    const url=new URL(window.location.href);
+    url.search=writeWarehouseLedgerFilters(url.searchParams,next,'ledger').toString();
+    if(url.href!==window.location.href)window.history[replace?'replaceState':'pushState'](window.history.state,'',url);
+    setHistoryUrlError("");setHistoryPage(0);setHistoryFilters(next);
+  };
+  const updateHistoryFilters=(patch:Partial<WarehouseLedgerFilters>)=>writeHistoryFilters({...historyFilters,...patch});
+  const setHistoryQuery=(q:string)=>updateHistoryFilters({q:q.slice(0,100)});
+  useEffect(()=>{
+    const restore=()=>{
+      const changed=historyAccountRef.current!==currentUser.id;historyAccountRef.current=currentUser.id;
+      const restored=readWarehouseLedgerFilters(changed?new URLSearchParams():new URLSearchParams(window.location.search),changed?'':'ledger');
+      // Keep unknown IDs and invalid ranges visible; never silently widen to all.
+      setHistoryUrlError(restored.error);setHistoryPage(0);setHistoryFilters(restored.filters);setHistoryReady(true);
+      if(changed){const url=new URL(window.location.href);url.search=writeWarehouseLedgerFilters(url.searchParams,restored.filters,'ledger').toString();window.history.replaceState(window.history.state,'',url);}
+    };
+    restore();window.addEventListener('popstate',restore);return()=>window.removeEventListener('popstate',restore);
+  },[currentUser.id,historyScopeKey]);
+  const [warehousePageSize, setWarehousePageSize] = useState(20);
+  const [stockVisibleCount, setStockVisibleCount] = useState(20);
+  const [catalogVisibleCount, setCatalogVisibleCount] = useState(20);
+  const [historyPage, setHistoryPage] = useState(0);
+  const [historyRecords, setHistoryRecords] = useState<(InventoryMovement & {ledgerType?:string})[]>([]);
+  const [historyTotal, setHistoryTotal] = useState(0);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState("");
+  const [historyRetry, setHistoryRetry] = useState(0);
+  const [historyExporting,setHistoryExporting]=useState(false);
+  const [historyDetail,setHistoryDetail]=useState<InventoryMovement|null>(null);
+  const historySizeChosen=useRef(false);
+  const historyDetailButton=useRef<HTMLButtonElement|null>(null);
+  const historyExportRows=useRef<InventoryMovement[]>([]);
+  const historyExportKey=useRef('');historyExportKey.current=JSON.stringify([currentUser.id,historyFilters]);
+  useEffect(()=>{if(!historyDetail)return;const close=(e:KeyboardEvent)=>{if(e.key==='Escape'){setHistoryDetail(null);historyDetailButton.current?.focus();}};window.addEventListener('keydown',close);return()=>window.removeEventListener('keydown',close);},[historyDetail]);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 760px)");
+    const update = () => {if(!historySizeChosen.current)setWarehousePageSize(media.matches ? 20 : 100);};
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  useEffect(() => { setStockVisibleCount(warehousePageSize); }, [stockQuery, stockWarehouseId, warehousePageSize]);
+  useEffect(() => { setCatalogVisibleCount(warehousePageSize); }, [catalogQuery, warehousePageSize]);
   const [stockSort, setStockSort] = useState<
     | "warehouse"
     | "item"
@@ -11208,20 +11345,35 @@ export function WarehouseView({
   const [stockSortDirection, setStockSortDirection] = useState<"asc" | "desc">(
     "asc",
   );
-  const [movementSort, setMovementSort] = useState<
-    | "type"
-    | "date"
-    | "warehouse"
-    | "item"
-    | "quantity"
-    | "lot"
-    | "requester"
-    | "deliverer"
-    | "keeper"
-  >("date");
-  const [movementSortDirection, setMovementSortDirection] = useState<
-    "asc" | "desc"
-  >("desc");
+  const movementSort=historyFilters.sort;
+  const movementSortDirection=historyFilters.direction;
+  useEffect(() => { setHistoryPage(0); }, [warehousePageSize]);
+  useEffect(() => {
+    if (activeSection !== "history" || !historyReady) return;
+    const controller = new AbortController();
+    setHistoryRecords([]);
+    setHistoryTotal(0);
+    setHistoryError("");
+    if(historyFilterError){setHistoryLoading(false);return;}
+    setHistoryLoading(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const params = writeWarehouseLedgerFilters(new URLSearchParams({action:"movement-history",page:String(historyPage),pageSize:String(warehousePageSize)}),historyFilters);
+        const response = await fetch(`/api/warehouses?${params}`, { cache: "no-store", signal: controller.signal });
+        const data = await response.json() as { movements?: (InventoryMovement & {ledgerType?:string})[]; total?: number; error?: string };
+        if (!response.ok) throw new Error(data.error || "دریافت سوابق انبار انجام نشد.");
+        if (!controller.signal.aborted) {
+          setHistoryRecords(data.movements || []);
+          setHistoryTotal(Number(data.total || 0));
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) setHistoryError(error instanceof Error ? error.message : "دریافت سوابق انبار انجام نشد.");
+      } finally {
+        if (!controller.signal.aborted) setHistoryLoading(false);
+      }
+    }, historyQuery ? 250 : 0);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [activeSection, historyReady, historyPage, warehousePageSize, historyFilters, historyFilterError, currentUser.id, historyScopeKey, historyRetry, movements[0]?.id]);
   const [cardex, setCardex] = useState<InventoryCardex | null>(null);
   const [cardexLoading, setCardexLoading] = useState(false);
   const [editingWarehouseId, setEditingWarehouseId] = useState("");
@@ -11229,9 +11381,10 @@ export function WarehouseView({
     Boolean(warehouse.isActive),
   );
   const recordWarehouses = activeWarehouses.filter(w => permissions.recordWarehouseIds?.includes(w.id));
+  useEffect(()=>{setIncludeNewWarehouseItem(false);},[selectedWarehouseId]);
   const editingWarehouse =
     warehouses.find((warehouse) => warehouse.id === editingWarehouseId) || null;
-  const warehouseSuggestions = workflowRecords
+  const warehouseSuggestions = (activeSection === "suggestions" ? workflowRecords : [])
     .filter(
       (record) =>
         record.formType === "injection" &&
@@ -11286,7 +11439,13 @@ export function WarehouseView({
       item.warehouseId === selectedWarehouseId && Number(item.currentQty) > 0,
   );
   const catalogById = useMemo(() => new Map(catalogItems.map(item => [item.id, item])), [catalogItems]);
-  const activeCentralItems = useMemo(() => catalogItems.filter((item) => Boolean(item.isActive)), [catalogItems]);
+  const catalogNeedle = normalizeSelectSearch(catalogQuery);
+  const scopedWarehouseCatalog = warehouseCatalog(catalogItems,items,stockWarehouseId);
+  const filteredCatalogItems = scopedWarehouseCatalog.filter(item => !catalogNeedle || normalizeSelectSearch(
+    `${item.code} ${item.name} ${item.category} ${item.baseUnit} ${item.barcode || ""}`,
+  ).includes(catalogNeedle));
+  const displayedCatalogItems = filteredCatalogItems.slice(0, catalogVisibleCount);
+  const activeCentralItems = useMemo(() => warehouseCatalog(catalogItems.filter((item) => Boolean(item.isActive)),items,selectedWarehouseId,{includeNew:includeNewWarehouseItem}), [catalogItems,items,selectedWarehouseId,includeNewWarehouseItem]);
   const visibleCentralItems = activeCentralItems.filter((item) => {
     const needle = normalizeSelectSearch(centralItemPickerQuery);
     return !needle || normalizeSelectSearch(
@@ -11298,7 +11457,7 @@ export function WarehouseView({
   );
   const reorderAlerts = items.filter(
     (item) =>
-      Number(item.minQty) > 0 && Number(item.currentQty) <= Number(item.minQty),
+      (stockWarehouseId==='all'||item.warehouseId===stockWarehouseId)&&Number(item.minQty) > 0 && Number(item.currentQty) <= Number(item.minQty),
   );
   const movementLabel =
     movementType === "in"
@@ -11311,6 +11470,8 @@ export function WarehouseView({
     out: "خروج",
     return: "برگشت",
     initial_import: "موجودی اولیه",
+    ledger_baseline_in:"سند مبنای افزایشی کاردکس — بدون تغییر موجودی",
+    ledger_baseline_out:"سند مبنای کاهشی کاردکس — بدون تغییر موجودی",
     count_adjustment_in: "اصلاح افزایشی انبارگردانی",
     count_adjustment_out: "اصلاح کاهشی انبارگردانی",
   };
@@ -11699,8 +11860,21 @@ export function WarehouseView({
     setMessage("حداقل موجودی و سفارش پیشنهادی ذخیره شد.");
   };
 
+  const selectedMovementItem=stockForMovement.find(item=>item.id===movementItemId);
+  const outboundLotItems=stockForMovement.filter(item=>selectedMovementItem
+    && (selectedMovementItem.catalogItemId ? item.catalogItemId===selectedMovementItem.catalogItemId : item.id===selectedMovementItem.id)
+    && item.unit===selectedMovementItem.unit);
+  const outboundAvailability=selectedMovementItem?.outboundAvailability;
+  const outboundMax=outboundAvailability?.status==='known' && typeof outboundAvailability.maxOutboundQty==='number' ? Math.min(selectedMovementItem?.currentQty??0,outboundAvailability.maxOutboundQty) : selectedMovementItem?.currentQty;
+  const movementIssues=warehouseFormReview({warehouses:recordWarehouses,sourceId:selectedWarehouseId,items:movementType==="out"?stockForMovement:activeCentralItems,itemId:movementType==="out"?selectedMovementItem?.id:selectedCentralItemId,quantity:movementQuantity,stock:movementType==="out",outbound:movementType==="out"});
+  const movementQuantityError=movementQuantity.trim()?movementIssues.find(issue=>issue.target==="quantity")?.message:undefined;
+  const clearMovement=()=>{setMovementItemId("");setMovementQuantity("");setSelectedCentralItemId("");setCentralItemPickerOpen(false);setCentralItemPickerQuery("");};
+  const changeMovementType=(value:"in"|"out"|"return")=>{if(value!==movementType)void requestFormContextChange(movementFormRef.current,()=>{clearMovement();setMovementType(value);});};
   const submitMovement = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if(movementBusy.current)return;
+    if(movementIssues.length){focusReviewTarget(movementFormRef.current,movementIssues[0].target);return;}
+    movementBusy.current=true;
     const formElement = event.currentTarget;
     setMovementError("");
     setMessage("");
@@ -11714,14 +11888,14 @@ export function WarehouseView({
           action: "record-movement",
           movementType,
           warehouseId: form.get("warehouseId"),
-          itemId: form.get("itemId"),
+          itemId: movementType==="out"?selectedMovementItem?.id:form.get("itemId"),
           catalogItemId: form.get("catalogItemId"),
           itemName: form.get("itemName"),
           itemCategory: form.get("itemCategory"),
-          quantity: form.get("quantity"),
+          quantity: warehouseQuantity(movementQuantity),
           unit: form.get("unit"),
           supplier: movementType === "out" ? "" : form.get("supplier"),
-          lotNumber: form.get("lotNumber"),
+          lotNumber: movementType==="out"?selectedMovementItem?.lotNumber:form.get("lotNumber"),
           movementDate: form.get("movementDate"),
           requesterName: form.get("requesterName"),
           delivererName: form.get("delivererName"),
@@ -11736,20 +11910,17 @@ export function WarehouseView({
         movements?: InventoryMovement[];
       };
       if (!response.ok) throw new Error(data.error || "ثبت گردش انجام نشد.");
-      applyResponse(data);
-      formElement.reset();
-      setSelectedCentralItemId("");
-      setCentralItemPickerQuery("");
-      setCentralItemPickerOpen(false);
+      formElement.reset();clearMovement();markFormSaved(formElement);
       setMessage(
         `${movementLabel} با نام درخواست‌کننده، تحویل‌دهنده و انباردار ثبت شد.`,
       );
+      const warning=await refreshCommittedRecord(async()=>applyResponse(data));if(warning)setMessage(previous=>`${previous} ${warning}`);
     } catch (error) {
       setMovementError(
         error instanceof Error ? error.message : "ثبت گردش انجام نشد.",
       );
     } finally {
-      setSaving(false);
+      movementBusy.current=false;setSaving(false);
     }
   };
 
@@ -11854,7 +12025,7 @@ export function WarehouseView({
       return row;
     });
   const normalizedStockQuery = normalizeSelectSearch(stockQuery);
-  const visibleStockItems = items.filter(
+  const visibleStockItems = (activeSection === "stock" ? items : []).filter(
     (item) =>
       (stockWarehouseId === "all" || item.warehouseId === stockWarehouseId) &&
       (!normalizedStockQuery ||
@@ -11915,14 +12086,7 @@ export function WarehouseView({
     }
   };
   const toggleMovementSort = (key: typeof movementSort) => {
-    if (movementSort === key)
-      setMovementSortDirection((direction) =>
-        direction === "asc" ? "desc" : "asc",
-      );
-    else {
-      setMovementSort(key);
-      setMovementSortDirection(key === "date" ? "desc" : "asc");
-    }
+    updateHistoryFilters({sort:key,direction:movementSort===key?(movementSortDirection==='asc'?'desc':'asc'):key==='date'?'desc':'asc'});
   };
   const sortedStockItems = [...stockSummaryRows].sort((left, right) => {
     const leftCatalog = catalogById.get(left.catalogItemId);
@@ -11960,33 +12124,7 @@ export function WarehouseView({
         : String(a).localeCompare(String(b), "fa");
     return stockSortDirection === "asc" ? result : -result;
   });
-  const sortedMovements = [...movements].sort((left, right) => {
-    const value = (item: InventoryMovement) =>
-      movementSort === "type"
-        ? movementLabels[item.movementType]
-        : movementSort === "date"
-          ? item.movementDate
-          : movementSort === "warehouse"
-            ? item.warehouseName
-            : movementSort === "item"
-              ? item.itemName
-              : movementSort === "quantity"
-                ? Number(item.quantity)
-                : movementSort === "lot"
-                  ? item.lotNumber
-                  : movementSort === "requester"
-                    ? item.requesterName
-                    : movementSort === "deliverer"
-                      ? item.delivererName
-                      : item.keeperName;
-    const a = value(left);
-    const b = value(right);
-    const result =
-      typeof a === "number" && typeof b === "number"
-        ? a - b
-        : String(a).localeCompare(String(b), "fa");
-    return movementSortDirection === "asc" ? result : -result;
-  });
+  const displayedStockItems = printingStock ? sortedStockItems : sortedStockItems.slice(0, stockVisibleCount);
   const stockHeader = (label: string, key: typeof stockSort) => (
     <th>
       <button
@@ -12076,6 +12214,11 @@ export function WarehouseView({
       setCardexLoading(false);
     }
   };
+  const reconcileCardexItem=async(row:NonNullable<InventoryCardex['reconciliation']>[number])=>{
+    const answer=await openDialog({title:'ثبت سند مبنای کاردکس',description:`${row.itemName} · Lot ${row.lotNumber||'ثبت نشده'}: موجودی ${formatNumber(row.currentQty)}، ماندهٔ اسناد ${formatNumber(row.ledgerBalance)} و اختلاف ${formatNumber(row.difference)} ${row.unit}. سند با تاریخ امروز ساخته می‌شود؛ موجودی فیزیکی تغییر نمی‌کند و ورود تاریخی ساختگی نیست.`,confirmLabel:'ثبت سند مبنا با حفظ موجودی',fields:[{name:'reason',label:'علت و مرجع بررسی مانده',type:'textarea',required:true}]});
+    if(!answer)return;
+    try{const response=await fetch('/api/warehouses',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'record-ledger-baseline',itemId:row.id,expectedQty:row.currentQty,expectedLedger:row.ledgerBalance,reason:answer.reason})});const result=await response.json();if(!response.ok)throw Error(result.error);setCardex(null);setMessage(`سند ${result.referenceNo} ثبت شد؛ موجودی تغییر نکرد. کاردکس را دوباره باز کنید.`);applyResponse(result);}catch(e){setMovementError(readableError(e));}
+  };
   const exportCardex = async () => {
     const XLSX = await loadXlsx();
     if (!cardex) return;
@@ -12102,6 +12245,34 @@ export function WarehouseView({
     );
     await writeRtlWorkbook(book, `BPA-cardex-${cardex.catalogItem.code}.xlsx`);
   };
+
+  const ledgerHeadings=['نوع','تاریخ','انبار','کالا','مقدار','واحد','Lot','درخواست‌کننده','تحویل‌دهنده','انباردار','سند','توضیحات'];
+  const ledgerCells=(r:InventoryMovement)=>[r.ledgerType==='transfer'?`انتقال — ${movementLabels[r.movementType]||r.movementType}`:movementLabels[r.movementType]||r.movementType,r.movementDate,r.warehouseName,r.itemName,r.quantity,r.unit,r.lotNumber,r.requesterName,r.delivererName,r.keeperName,r.referenceNo,r.notes];
+  const readCompleteHistory=async()=>{
+    if(historyFilterError)throw Error(historyFilterError);
+    const key=historyExportKey.current;
+    const rows=await loadWarehouseLedgerExport<InventoryMovement>(writeWarehouseLedgerFilters(new URLSearchParams(),historyFilters),async params=>{
+      const response=await fetch('/api/warehouses?'+params,{cache:'no-store'});const data=await response.json();if(!response.ok)throw Error(data.error||'دریافت خروجی کامل انجام نشد.');return data;
+    });
+    if(key!==historyExportKey.current)throw Error('فیلتر یا حساب کاربری هنگام ساخت خروجی تغییر کرد؛ دوباره تلاش کنید.');
+    historyExportRows.current=rows;return rows;
+  };
+  const exportCompleteHistory=async()=>{setHistoryExporting(true);setHistoryError('');try{const rows=await readCompleteHistory(),xlsx=await loadXlsx(),book=xlsx.utils.book_new();xlsx.utils.book_append_sheet(book,xlsx.utils.aoa_to_sheet([ledgerHeadings,...rows.map(ledgerCells)]),'گردش انبار');await writeRtlWorkbook(book,'BPA-warehouse-ledger.xlsx');}catch(e){setHistoryError(readableError(e));}finally{setHistoryExporting(false);}};
+  const printCompleteHistory=async()=>{
+    const preview=window.open('','_blank');if(!preview){setHistoryError('اجازه بازشدن پنجره چاپ را در مرورگر فعال کنید.');return;}
+    setHistoryExporting(true);setHistoryError('');try{
+      const rows=await readCompleteHistory(),doc=preview.document;doc.documentElement.lang='fa';doc.documentElement.dir='rtl';doc.title='گردش انبار';
+      const style=doc.createElement('style');style.textContent=`@font-face{font-family:Vazir;src:url(${new URL('/fonts/Vazir.ttf',location.origin).href})}body{font-family:Vazir,sans-serif;direction:rtl;padding:16px}table{border-collapse:collapse;width:100%;font-size:10px}td,th{border:1px solid #999;padding:5px;text-align:right}thead{display:table-header-group}@page{size:A4 landscape;margin:10mm}`;doc.head.append(style);
+      const title=doc.createElement('h1');title.textContent='گردش انبار';doc.body.append(title);const scope=doc.createElement('p');scope.textContent=`انبار: ${warehouses.find(w=>w.id===historyFilters.warehouseId)?.name||'همه انبارهای مجاز'}؛ از ${historyFilters.from||'ابتدای سوابق'} تا ${historyFilters.to||'آخرین سوابق'}؛ ${rows.length} گردش`;doc.body.append(scope);
+      const table=doc.createElement('table'),head=doc.createElement('thead'),header=doc.createElement('tr');for(const label of ledgerHeadings){const th=doc.createElement('th');th.textContent=label;header.append(th);}head.append(header);table.append(head);const body=doc.createElement('tbody');for(const row of rows){const tr=doc.createElement('tr');for(const value of ledgerCells(row)){const td=doc.createElement('td');td.textContent=String(value??'');tr.append(td);}body.append(tr);}table.append(body);doc.body.append(table);await doc.fonts.ready;preview.addEventListener('afterprint',()=>preview.close(),{once:true});preview.focus();preview.print();
+    }catch(e){preview.close();setHistoryError(readableError(e));}finally{setHistoryExporting(false);}
+  };
+  useEffect(()=>{
+    if(activeSection!=='history')return;
+    const prepare=(e:Event)=>{const jobs=(e as CustomEvent<Promise<void>[]>).detail;jobs.push(readCompleteHistory().then(()=>{}));};
+    const collect=(e:Event)=>{const table=document.querySelector<HTMLTableElement>('.warehouse-history table');if(table)(e as CustomEvent<Map<HTMLTableElement,{headings:string[];rows:unknown[][]}>>).detail.set(table,{headings:ledgerHeadings,rows:historyExportRows.current.map(ledgerCells)});};
+    document.addEventListener('bpa:prepare-workbook',prepare);document.addEventListener('bpa:collect-workbook',collect);return()=>{document.removeEventListener('bpa:prepare-workbook',prepare);document.removeEventListener('bpa:collect-workbook',collect);};
+  },[activeSection,currentUser.id,historyFilters,historyFilterError]);
 
   const importInitial = async () => {
     setMovementError("");
@@ -12176,11 +12347,12 @@ export function WarehouseView({
           </p>
         </div>
         <span className="revision-chip">
-          {formatNumber(items.length)} قلم فعال
+          {formatNumber(items.length)} ردیف موجودی (کالا / Lot / انبار)
         </span>
       </div>
-      <InjectionMaterialRequestsPanel currentUser={currentUser} />
-      <div className="warehouse-kpis">
+      {activeSection==='stock'&&onSectionChange&&<div className="row-actions warehouse-primary-actions no-print">{[['in','ثبت ورود کالا'],['out','ثبت خروج کالا'],['history','کاردکس و سوابق']].filter(([id])=>permissionAllows(currentUser,'warehouse:'+id,id==='history'?'view':'record')).map(([id,label])=><button key={id} type="button" className="secondary" onClick={()=>onSectionChange(id)}>{label}</button>)}</div>}
+      {activeSection === "injection" && <InjectionMaterialRequestsPanel currentUser={currentUser} />}
+      {activeSection === "stock" && <div className="warehouse-kpis">
         <article className="panel">
           <span>انبارهای فعال</span>
           <strong>{formatNumber(activeWarehouses.length)}</strong>
@@ -12198,12 +12370,12 @@ export function WarehouseView({
         <article className="panel">
           <span>آخرین گردش‌ها</span>
           <strong>{formatNumber(movements.length)}</strong>
-          <small>۲۵۰ گردش آخر قابل مشاهده است</small>
+          <small>خلاصهٔ گردش‌های اخیر؛ تاریخچهٔ کامل در تب «گردش و سوابق»</small>
         </article>
-      </div>
-      {(permissions.canManage || permissions.canCreate || permissions.canImport) && (
+      </div>}
+      {(["define", "import"].includes(activeSection) && (permissions.canManage || permissions.canCreate || permissions.canImport)) && (
         <div className="warehouse-admin-grid">
-          <article className="panel warehouse-form">
+          {activeSection === "define" && <article className="panel warehouse-form">
             <div className="panel-head">
               <div>
                 <h3>مدیریت انبارها</h3>
@@ -12222,7 +12394,7 @@ export function WarehouseView({
               </button>
             </div>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>کد</th>
@@ -12250,7 +12422,7 @@ export function WarehouseView({
                         }
                       >
                         <td>
-                          <b>{warehouse.code}</b>
+                          <b>{<bdi dir="ltr">{warehouse.code}</bdi>}</b>
                         </td>
                         <td>
                           {warehouse.name}
@@ -12258,7 +12430,7 @@ export function WarehouseView({
                             {warehouse.isActive ? "فعال" : "بایگانی‌شده"}
                           </small>
                         </td>
-                        <td>{warehouse.warehouseType || "عمومی"}</td>
+                        <td>{statusText(warehouse.warehouseType) || "عمومی"}</td>
                         <td>{warehouse.keeperName || "—"}</td>
                         <td
                           className={nonZeroItems ? "amber-text" : "green-text"}
@@ -12298,10 +12470,10 @@ export function WarehouseView({
                     );
                   })}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
-          </article>
-          {(editingWarehouse ? permissions.canManage : permissions.canCreate) && <form
+          </article>}
+          {activeSection === "define" && (editingWarehouse ? permissions.canManage : permissions.canCreate) && <form
             key={editingWarehouse?.id || "new-warehouse"}
             className="panel warehouse-form"
             onSubmit={submitWarehouse}
@@ -12359,6 +12531,9 @@ export function WarehouseView({
                   <option value="cleanroom">کلین‌روم</option>
                   <option value="packaging">بسته‌بندی</option>
                   <option value="finished">محصول نهایی</option>
+                  <option value="assembly">مونتاژ</option>
+                  <option value="consumable">مصرفی</option>
+                  <option value="label">لیبل</option>
                   <option value="scrap">ضایعات</option>
                 </select>
               </label>
@@ -12383,7 +12558,7 @@ export function WarehouseView({
               </button>
             </div>
           </form>}
-          {permissions.canImport && <article className="panel import-panel">
+          {activeSection === "import" && permissions.canImport && <article className="panel import-panel">
             <div className="panel-head">
               <div>
                 <h3>ورود اولیه از Excel</h3>
@@ -12471,7 +12646,7 @@ export function WarehouseView({
                     </small>
                   )}
                   <div className="responsive-table">
-                    <table>
+                    <SortableTable>
                       <thead>
                         <tr>
                           <th>کد کالا</th>
@@ -12496,7 +12671,7 @@ export function WarehouseView({
                           </tr>
                         ))}
                       </tbody>
-                    </table>
+                    </SortableTable>
                   </div>
                 </div>
                 <div className="form-actions">
@@ -12520,7 +12695,7 @@ export function WarehouseView({
           </article>}
         </div>
       )}
-      {permissions.canManage && (
+      {activeSection === "access" && permissions.canManage && (
         <article className="panel warehouse-form warehouse-history warehouse-access-card">
           <div className="panel-head">
             <div>
@@ -12607,7 +12782,7 @@ export function WarehouseView({
             </div>
           </form>
           <div className="responsive-table">
-            <table>
+            <SortableTable>
               <thead>
                 <tr>
                   <th>کاربر / نقش</th>
@@ -12654,7 +12829,7 @@ export function WarehouseView({
                             {accessLevelLabel(access)}
                           </span>
                         </td>
-                        <td>{formatJalaliDateTime(access.updatedAt || "")}</td>
+                        <td>{displayDigits(formatJalaliDateTime(access.updatedAt || ""))}</td>
                         <td>
                           <div className="row-actions">
                             <button
@@ -12685,11 +12860,13 @@ export function WarehouseView({
                     </tr>
                   )}
               </tbody>
-            </table>
+            </SortableTable>
           </div>
         </article>
       )}
-      {(permissions.canManage || permissions.canCreate) && (
+      {activeSection === "catalog" && (permissions.canManage || permissions.canCreate) && (
+        <>
+        {(currentUser.id==='usr-milad-zamani'||/مدیر تولید|مدیر کل|ادمین سیستم|سرپرست انبارها/.test(currentUser.roleTitle))&&<CatalogIdentityPanel onClassified={(id,category)=>onChanged({catalogItems:catalogItems.map(item=>item.id===id?{...item,category}:item),items:items.map(item=>item.catalogItemId===id?{...item,itemCategory:category}:item)})}/>}
         <article className="panel warehouse-catalog-panel">
           <div className="panel-head">
             <div>
@@ -12703,7 +12880,7 @@ export function WarehouseView({
               {formatNumber(catalogItems.length)} کالا
             </span>
           </div>
-          {permissions.canCreate && <form className="fields four" onSubmit={saveCatalogItem}>
+          {permissions.canCreate && <details className="catalog-create"><summary>＋ تعریف کالای جدید در شناسنامه</summary><form className="fields four" onSubmit={saveCatalogItem}>
             <label>
               کد یکتا
               <input name="code" placeholder="مثلاً PART-UPPER-10" required />
@@ -12737,9 +12914,14 @@ export function WarehouseView({
             <div className="form-actions">
               <button className="primary">افزودن کالا</button>
             </div>
-          </form>}
+          </form></details>}
+          <label className="table-search">جست‌وجو در شناسنامهٔ همهٔ کالاها
+            <label>انبار فهرست کالا<select aria-label="انبار فهرست کالا" value={stockWarehouseId} onChange={e=>setStockWarehouseId(e.target.value)}><option value="all">تجمیع همهٔ انبارهای مجاز</option>{activeWarehouses.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></label>
+            <input type="search" value={catalogQuery} onChange={event => setCatalogQuery(event.target.value)} placeholder="نام، کد، گروه، واحد یا بارکد" />
+          </label>
+
           <div className="responsive-table">
-            <table>
+            <SortableTable>
               <thead>
                 <tr>
                   <th>کد / کالا</th>
@@ -12753,12 +12935,12 @@ export function WarehouseView({
                 </tr>
               </thead>
               <tbody>
-                {catalogItems.length ? (
-                  catalogItems.map((item) => (
+                {displayedCatalogItems.length ? (
+                  displayedCatalogItems.map((item) => (
                     <tr key={item.id}>
                       <td>
                         <b>{item.name}</b>
-                        <small className="table-subline">{item.code}</small>
+                        <small className="table-subline">{<bdi dir="ltr">{item.code}</bdi>}</small>
                       </td>
                       <td>{item.category || "—"}</td>
                       <td>{formatNumber(item.onHandQty)}</td>
@@ -12814,21 +12996,27 @@ export function WarehouseView({
                 ) : (
                   <tr>
                     <td colSpan={8} className="empty-cell">
-                      با ثبت یا ورود موجودی، شناسنامه کالا به‌صورت خودکار ساخته
-                      می‌شود.
+                      {catalogItems.length ? "کالایی مطابق جست‌وجو پیدا نشد." : "با ثبت یا ورود موجودی، شناسنامه کالا به‌صورت خودکار ساخته می‌شود."}
                     </td>
                   </tr>
                 )}
               </tbody>
-            </table>
+            </SortableTable>
           </div>
+          {filteredCatalogItems.length > 0 && <div className="warehouse-stock-pagination">
+            <span role="status">نمایش {formatNumber(displayedCatalogItems.length)} از {formatNumber(filteredCatalogItems.length)} کالا؛ جست‌وجو روی همهٔ شناسنامه‌ها انجام می‌شود.</span>
+            {displayedCatalogItems.length < filteredCatalogItems.length && <button type="button" className="secondary" onClick={() => setCatalogVisibleCount(count => count + warehousePageSize)}>نمایش {formatNumber(warehousePageSize)} کالای دیگر</button>}
+          </div>}
         </article>
+        </>
       )}
-      {permissions.canMove && (
+      {["in", "out", "return"].includes(activeSection) && permissions.canMove && (
         <form
+          ref={movementFormRef}
           className="panel warehouse-form warehouse-movement-form"
           onSubmit={submitMovement}
         >
+          <fieldset className="warehouse-field-lock" disabled={saving}>
           <datalist id="warehouse-people">
             {users.map((person) => (
               <option value={person.displayName} key={person.id} />
@@ -12842,39 +13030,40 @@ export function WarehouseView({
                 انبار خوانده می‌شود.
               </p>
             </div>
-            <div className="warehouse-switch">
+            {!["in","out","return"].includes(activeSection) && <div className="warehouse-switch">
               <button
                 type="button"
                 className={movementType === "in" ? "active" : ""}
-                onClick={() => setMovementType("in")}
+                onClick={() => changeMovementType("in")}
               >
                 ورود
               </button>
               <button
                 type="button"
                 className={movementType === "out" ? "active" : ""}
-                onClick={() => setMovementType("out")}
+                onClick={() => changeMovementType("out")}
               >
                 خروج
               </button>
               <button
                 type="button"
                 className={movementType === "return" ? "active" : ""}
-                onClick={() => setMovementType("return")}
+                onClick={() => changeMovementType("return")}
               >
                 برگشت
               </button>
-            </div>
+            </div>}
           </div>
           <div className="fields four">
             <label>
               انبار
               <select
-                name="warehouseId"
+                name="warehouseId" data-form-context="true" data-review-target="source"
                 value={selectedWarehouseId}
                 required
-                onChange={(event) => setSelectedWarehouseId(event.target.value)}
+                onChange={event=>void changeFormSelect(event,selectedWarehouseId,value=>{clearMovement();setSelectedWarehouseId(value);})}
               >
+                <option value="">انتخاب انبار مجاز</option>
                 {recordWarehouses.map((warehouse) => (
                   <option key={warehouse.id} value={warehouse.id}>
                     {warehouse.name} · {warehouse.code}
@@ -12885,7 +13074,7 @@ export function WarehouseView({
             <label>
               {movementType === "out" ? "کالا / Lot موجود" : "کالای مرکزی"}
               {movementType === "out" ? (
-                <select name="itemId" required>
+                <select name="itemId" required data-review-target="item" data-form-context="true" data-searchable-select="true" value={movementItemId} onChange={event=>void changeFormSelect(event,movementItemId,value=>{setMovementItemId(value);setMovementQuantity("");})}>
                   <option value="">انتخاب کالا</option>
                   {stockForMovement.map((item) => (
                     <option key={item.id} value={item.id}>
@@ -12897,7 +13086,7 @@ export function WarehouseView({
                   ))}
                 </select>
               ) : (
-                <div className="central-item-picker">
+                <div className="central-item-picker" data-review-target="item">
                   <input
                     type="hidden"
                     name="catalogItemId"
@@ -12922,11 +13111,13 @@ export function WarehouseView({
                       <input
                         autoComplete="off"
                         aria-label="جست‌وجوی کالای مرکزی انبار"
+                        data-form-context="true"
                         placeholder="جست‌وجوی کد یا نام کالا…"
                         value={centralItemPickerQuery}
                         onChange={(event) => setCentralItemPickerQuery(event.target.value)}
                       />
-                      <small>حداکثر ۶۰ نتیجه نمایش داده می‌شود؛ برای یافتن سریع‌تر، کد یا نام را جست‌وجو کنید.</small>
+                      <small>{includeNewWarehouseItem?'کاتالوگ مرکزی برای اولین ورود کالا به این انبار':'فقط کالاهای دارای سابقه در انبار انتخاب‌شده'}؛ حداکثر ۶۰ نتیجه</small>
+                      <button type="button" className="secondary" onClick={()=>void requestFormContextChange(movementFormRef.current,()=>{clearMovement();setIncludeNewWarehouseItem(v=>!v);})}>{includeNewWarehouseItem?'بازگشت به کالاهای همین انبار':'افزودن کالای جدید از کاتالوگ مرکزی'}</button>
                       <div className="central-item-picker-results" role="listbox">
                         {visibleCentralItems.length ? visibleCentralItems.slice(0, 60).map((item) => (
                           <button
@@ -12936,12 +13127,11 @@ export function WarehouseView({
                             aria-selected={item.id === selectedCentralItemId}
                             className={item.id === selectedCentralItemId ? "selected" : ""}
                             onClick={() => {
-                              setSelectedCentralItemId(item.id);
-                              setCentralItemPickerOpen(false);
-                              setCentralItemPickerQuery("");
+                              if(item.id===selectedCentralItemId){setCentralItemPickerOpen(false);return;}
+                              void requestFormContextChange(movementFormRef.current,()=>{clearMovement();setSelectedCentralItemId(item.id);});
                             }}
                           >
-                            <b>{item.code} · {item.name}</b>
+                            <b>{<bdi dir="ltr">{item.code}</bdi>} · {item.name}</b>
                             <small>{item.baseUnit}{item.category ? ` · ${item.category}` : ""}</small>
                           </button>
                         )) : <p>کالایی با این عبارت پیدا نشد.</p>}
@@ -12955,19 +13145,23 @@ export function WarehouseView({
               مقدار
               <input
                 name="quantity"
-                type="number"
-                min="0.001"
-                step="0.001"
+                type="text" inputMode="decimal" data-review-target="quantity"
+                value={movementQuantity} onChange={event=>setMovementQuantity(event.target.value)}
+                max={movementType==="out"?outboundMax:undefined}
+                aria-invalid={Boolean(movementQuantityError)}
+                aria-describedby={`movement-quantity-help${movementQuantityError?" movement-quantity-error":""}`}
                 required
               />
+              <small id="movement-quantity-help" aria-live="polite" style={{display:"block"}}>{movementType==="out" ? selectedMovementItem ? `ماندهٔ فیزیکی همین Lot: ${formatNumber(selectedMovementItem.currentQty)} ${selectedMovementItem.unit} · Lot: ${selectedMovementItem.lotNumber || "ثبت نشده"} · ${outboundAvailability?.status==="known" ? `رزرو کل همین کالا در انبار: ${formatNumber(outboundAvailability.pooledReservedQty??0)} ${selectedMovementItem.unit} · ماندهٔ آزاد کل همین کالا در انبار: ${formatNumber(outboundAvailability.pooledAvailableQty??0)} ${selectedMovementItem.unit} · حداکثر قابل خروج: ${formatNumber(outboundMax??0)} ${selectedMovementItem.unit}` : `ماندهٔ آزاد پس از رزرو: نامشخص؛ ${outboundAvailability?.reason || "اطلاعات کامل رزرو در دسترس نیست."} · سقف فیزیکی همین Lot: ${formatNumber(selectedMovementItem.currentQty)} ${selectedMovementItem.unit}`}` : "برای نمایش حداکثر قابل خروج، کالا / Lot را انتخاب کنید." : "مقدار مثبت وارد کنید؛ عدد فارسی و اعشاری پذیرفته می‌شود."}</small>
+              {movementQuantityError && <small id="movement-quantity-error" className="form-error" role="alert" style={{display:"block"}}>{movementQuantityError}</small>}
             </label>
             <label>
               واحد
               <input
                 value={
                   movementType === "out"
-                    ? "از موجودی خوانده می‌شود"
-                    : "از شناسنامه کالا خوانده می‌شود"
+                    ? selectedMovementItem?.unit || "ابتدا کالا را انتخاب کنید"
+                    : selectedCentralItem?.baseUnit || "ابتدا کالا را انتخاب کنید"
                 }
                 disabled
               />
@@ -12976,15 +13170,17 @@ export function WarehouseView({
           <div className="fields four">
             <label>
               Lot
-              <input
-                name="lotNumber"
-                disabled={movementType === "out"}
-                placeholder={
-                  movementType === "out"
-                    ? "از کالا خوانده می‌شود"
-                    : "Lot (در صورت وجود)"
-                }
-              />
+              {movementType === "out" ? <>
+                <select name="outboundLotItemId" data-searchable-select="true" required
+                  value={selectedMovementItem?.id || ""} disabled={!selectedMovementItem}
+                  onChange={event=>{setMovementItemId(event.target.value);setMovementError("");}}>
+                  <option value="">ابتدا کالا را انتخاب کنید</option>
+                  {outboundLotItems.map(item=><option key={item.id} value={item.id}>
+                    {item.lotNumber || "Lot ثبت نشده"} · مانده: {formatNumber(item.currentQty)} {item.unit} · {item.id}
+                  </option>)}
+                </select>
+                <input type="hidden" name="lotNumber" value={selectedMovementItem?.lotNumber || ""} />
+              </> : <input name="lotNumber" key={movementType} placeholder="Lot (در صورت وجود)" />}
             </label>
             {movementType !== "out" && (
               <label>
@@ -13026,6 +13222,8 @@ export function WarehouseView({
               <textarea name="notes" placeholder="علت، مقصد یا توضیح تکمیلی" />
             </label>
           </div>
+          {movementType==="out" && selectedMovementItem && <p className="context-strip">ماندهٔ این کالا / Lot: {formatNumber(selectedMovementItem.currentQty)} {selectedMovementItem.unit}</p>}
+          <FormReview issues={movementIssues} formRef={movementFormRef} busy={saving}/>
           <p className="form-hint">
             تاریخ ثبت، همان تاریخ واقعی گردش ورود، خروج یا برگشت کالا است.
           </p>
@@ -13040,10 +13238,11 @@ export function WarehouseView({
             </b>
           </div>
           <div className="form-actions">
-            <button className="primary" type="submit" disabled={saving}>
+            <button className="primary" type="submit" disabled={saving || movementIssues.length>0}>
               {saving ? "در حال ثبت…" : `ثبت ${movementLabel}`}
             </button>
           </div>
+          </fieldset>
         </form>
       )}
       <datalist id="warehouse-catalog-options">
@@ -13056,26 +13255,16 @@ export function WarehouseView({
           ))}
       </datalist>
       {(movementError || message) && (
-        <div className={movementError ? "form-error" : "profile-success"}>
-          {movementError || message}
+        <div role={movementError ? "alert" : "status"} className={movementError ? "form-error" : "profile-success"}>
+          {movementError ? readableError(movementError) : message}
         </div>
       )}
-      {reorderAlerts.length > 0 && (
-        <article className="panel alert-board">
-          <div className="panel-head">
-            <div>
-              <h3>هشدار نقطه سفارش انبار</h3>
-              <p>
-                این هشدار مستقل از برنامه تولید و فقط بر اساس حداقل موجودی
-                تعریف‌شده هر انبار است.
-              </p>
-            </div>
-            <span className="badge red">
-              {formatNumber(reorderAlerts.length)} قلم
-            </span>
-          </div>
-          <div className="responsive-table">
-            <table>
+      {activeSection === "stock" && reorderAlerts.length > 0 && (
+        <details className="panel alert-board warehouse-reorder" open={showReorder} onToggle={event=>setShowReorder(event.currentTarget.open)}>
+          <summary>هشدار نقطه سفارش <span className="badge red">{formatNumber(reorderAlerts.length)} قلم</span></summary>
+          <p className="muted">همه انبارهای مجاز؛ هشدار بر اساس حداقل موجودی است و به‌خودی‌خود سفارش یا گردش ایجاد نمی‌کند.</p>
+          {showReorder&&<>          <div className="responsive-table">
+            <SortableTable>
               <thead>
                 <tr>
                   <th>انبار</th>
@@ -13109,11 +13298,12 @@ export function WarehouseView({
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </SortableTable>
           </div>
-        </article>
+</>}
+        </details>
       )}
-      <article className="panel">
+      {activeSection === "stock" && <article className="panel">
         <div className="panel-head">
           <div>
             <h3>نمای موجودی تعدادی</h3>
@@ -13159,14 +13349,21 @@ export function WarehouseView({
             />
           </label>
         </div>
-      </article>
-      <article className="panel table-panel warehouse-history">
+        <div className="collection-filter-status" aria-label="فیلترهای موجودی">
+          <p role="status">دامنهٔ نتایج: {stockWarehouseId === "all" ? "همهٔ انبارهای مجاز" : activeWarehouses.find(w => w.id === stockWarehouseId)?.name}؛ {formatNumber(sortedStockItems.length)} کالا در انبار</p>
+          {stockWarehouseId !== "all" && <button type="button" className="secondary" aria-label="حذف فیلتر انبار" onClick={() => setStockWarehouseId("all")}>انبار: {activeWarehouses.find(w => w.id === stockWarehouseId)?.name} ×</button>}
+          {!!stockQuery && <button type="button" className="secondary" aria-label="حذف فیلتر جست‌وجوی موجودی" onClick={() => setStockQuery("")}>جست‌وجو: {stockQuery} ×</button>}
+          {(!!stockQuery || stockWarehouseId !== "all") && <button type="button" className="secondary" onClick={clearStockFilters}>نمایش همه انبارهای مجاز</button>}
+        </div>
+        <CollectionFilterStatus resultCount={sortedStockItems.length} loadedCount={new Set(items.map(item=>`${item.warehouseId}:${item.catalogItemId||item.itemName}`)).size} recordLabel="کالا در انبار" active={!!stockQuery||stockWarehouseId!=="all"} onClear={clearStockFilters}/>
+      </article>}
+      {activeSection === "suggestions" && <article className="panel table-panel warehouse-history">
         <div className="panel-head">
           <div>
             <h3>پیشنهادهای انبار از تولید و QC</h3>
             <p>
               این‌ها موجودی را جابه‌جا نمی‌کنند؛ مسئول انبار پس از کنترل فیزیکی
-              و QC، گردش واقعی را دستی ثبت می‌کند.
+              گردش واقعی را ثبت می‌کند. این پیشنهادها تأیید اجباری QC نیستند.
             </p>
           </div>
           <span className="badge amber">
@@ -13174,7 +13371,7 @@ export function WarehouseView({
           </span>
         </div>
         <div className="responsive-table">
-          <table>
+          <SortableTable>
             <thead>
               <tr>
                 <th>تاریخ</th>
@@ -13189,7 +13386,7 @@ export function WarehouseView({
               {warehouseSuggestions.length ? (
                 warehouseSuggestions.map((suggestion) => (
                   <tr key={suggestion.id}>
-                    <td>{normalizeJalaliDate(suggestion.workDate)}</td>
+                    <td>{displayDigits(normalizeJalaliDate(suggestion.workDate))}</td>
                     <td>
                       <b>{suggestion.itemName}</b>
                     </td>
@@ -13210,10 +13407,10 @@ export function WarehouseView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </SortableTable>
         </div>
-      </article>
-      <article className="panel table-panel warehouse-stock-table">
+      </article>}
+      {activeSection === "stock" && <article className="panel table-panel warehouse-stock-table">
         <div className="panel-head">
           <div>
             <h3>موجودی فعلی به تفکیک انبار و کالا</h3>
@@ -13223,17 +13420,10 @@ export function WarehouseView({
               اسناد در کاردکس باقی می‌مانند.
             </p>
           </div>
-          <label className="table-search">
-            جست‌وجوی کالا یا کد
-            <input
-              value={stockQuery}
-              onChange={(event) => setStockQuery(event.target.value)}
-              placeholder="نام، کد، بارکد، Lot یا تأمین‌کننده"
-            />
-          </label>
+
         </div>
         <div className="responsive-table">
-          <table>
+          <SortableTable>
             <thead>
               <tr>
                 {stockHeader("انبار", "warehouse")}
@@ -13251,7 +13441,7 @@ export function WarehouseView({
             </thead>
             <tbody>
               {sortedStockItems.length ? (
-                sortedStockItems.map((item) => {
+                displayedStockItems.map((item) => {
                   const low =
                     Number(item.minQty) > 0 &&
                     Number(item.currentQty) <= Number(item.minQty);
@@ -13274,7 +13464,7 @@ export function WarehouseView({
                         <b>{catalog?.code || "بدون کد مرکزی"}</b>
                       </td>
                       <td>
-                        <b>{item.itemName}</b>
+                        <button type="button" className="row-edit" disabled={cardexLoading||!item.catalogItemId} onClick={()=>void openCardex(item)}>{item.itemName}</button>
                         <small className="table-subline">
                           {item.lots.size
                             ? `${formatNumber(item.lots.size)} Lot`
@@ -13347,16 +13537,23 @@ export function WarehouseView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </SortableTable>
         </div>
-      </article>
-      {cardex && (
+        {sortedStockItems.length > 0 && <div className="warehouse-stock-pagination">
+          <span role="status">نمایش {formatNumber(displayedStockItems.length)} از {formatNumber(sortedStockItems.length)} قلم مطابق فیلتر؛ جست‌وجو در همهٔ اقلام انجام می‌شود.</span>
+          {displayedStockItems.length < sortedStockItems.length && <button type="button" className="secondary" onClick={() => setStockVisibleCount(count => count + warehousePageSize)}>نمایش {formatNumber(warehousePageSize)} قلم دیگر</button>}
+        </div>}
+      </article>}
+      {(activeSection === "stock" || activeSection === "history") && cardex && (
         <article className="panel table-panel inventory-cardex-panel">
+          {(cardex.reconciliation||[]).map(row=><div key={row.id} className="notice"><span>Lot {row.lotNumber||'ثبت نشده'} · اختلاف اسناد: {formatNumber(row.difference)} {row.unit}</span>{permissions.canManage&&userCan(currentUser,'warehouse','approve')&&<button type="button" className="secondary" onClick={()=>void reconcileCardexItem(row)}>بررسی و ثبت سند مبنا</button>}</div>)}
+
+          {Boolean(cardex.reconciliationDifference)&&<p className="form-error" role="alert">ماندهٔ اسناد ({formatNumber(cardex.ledgerBalance||0)}) با موجودی فعلی ({formatNumber(cardex.balance)}) برابر نیست؛ اختلاف {formatNumber(cardex.reconciliationDifference||0)} {cardex.catalogItem.baseUnit}. سند موجودی اول دوره یا اصلاحی نیازمند بررسی مسئول است؛ هیچ سند تاریخی حدسی ساخته نشده است.</p>}
           <div className="panel-head">
             <div>
               <p className="eyebrow">کاردکس تعدادی</p>
               <h3>
-                {cardex.catalogItem.name} · {cardex.catalogItem.code}
+                {cardex.catalogItem.name} · {<bdi dir="ltr">{cardex.catalogItem.code}</bdi>}
               </h3>
               <p>
                 {warehouses.find(
@@ -13410,7 +13607,7 @@ export function WarehouseView({
             </article>
           </div>
           <div className="responsive-table">
-            <table>
+            <SortableTable>
               <thead>
                 <tr>
                   <th>تاریخ / سند</th>
@@ -13429,7 +13626,7 @@ export function WarehouseView({
                   cardex.entries.map((row) => (
                     <tr key={row.id}>
                       <td>
-                        <b>{normalizeJalaliDate(row.movementDate)}</b>
+                        <b>{displayDigits(normalizeJalaliDate(row.movementDate))}</b>
                         <small className="table-subline">
                           {row.referenceNo || "بدون شماره سند"}
                         </small>
@@ -13463,11 +13660,11 @@ export function WarehouseView({
                   </tr>
                 )}
               </tbody>
-            </table>
+            </SortableTable>
           </div>
         </article>
       )}
-      <article className="panel table-panel warehouse-history">
+      {activeSection === "history" && <article className="panel table-panel warehouse-history">
         <div className="panel-head">
           <div>
             <h3>گردش‌های ورود و خروج</h3>
@@ -13476,12 +13673,40 @@ export function WarehouseView({
               ردگیری انبار حفظ شود.
             </p>
           </div>
+          <label className="table-search">جست‌وجو در تمام گردش‌های مجاز
+            <input type="search" value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} placeholder="کالا، Lot، تاریخ، انبار یا نام فرد" />
+          </label>
           <span className="badge blue">
-            {formatNumber(movements.length)} گردش
+            {formatNumber(historyTotal)} گردش
           </span>
+          <button type="button" className="secondary" disabled={historyExporting||!!historyFilterError||!historyTotal} onClick={()=>void exportCompleteHistory()}>اکسل همه نتایج</button>
+          <button type="button" className="secondary" disabled={historyExporting||!!historyFilterError||!historyTotal} onClick={()=>void printCompleteHistory()}>چاپ همه نتایج</button>
         </div>
+        <div className="fields four warehouse-ledger-filters">
+          <label>نوع گردش<select aria-label="نوع گردش" value={historyFilters.type} onChange={e=>updateHistoryFilters({type:e.target.value})}>
+            <option value="all">همهٔ انواع</option><option value="in">ورود</option><option value="out">خروج</option><option value="transfer">انتقال با سند قطعی</option><option value="other">سایر گردش‌ها</option>
+            {!['all','in','out','transfer','other'].includes(historyFilters.type)&&<option value={historyFilters.type}>نوع نامعتبر</option>}
+          </select></label>
+          <label>انبار گردش<select aria-label="انبار گردش" value={historyFilters.warehouseId} onChange={e=>updateHistoryFilters({warehouseId:e.target.value})}>
+            <option value="">همهٔ انبارهای مجاز</option>{warehouses.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}
+            {historyFilters.warehouseId&&!warehouses.some(w=>w.id===historyFilters.warehouseId)&&<option value={historyFilters.warehouseId}>شناسهٔ انبار نامعتبر یا خارج از دسترسی</option>}
+          </select></label>
+          <label>کالای مرکزی گردش<select aria-label="کالای مرکزی گردش" value={historyFilters.catalogItemId} onChange={e=>updateHistoryFilters({catalogItemId:e.target.value})}>
+            <option value="">همهٔ کالاها، همراه نگاشت نامشخص</option>{historyCatalogOptions.map(c=><option key={c.id} value={c.id}>{c.code} — {c.name}</option>)}
+            {historyFilters.catalogItemId&&!historyCatalogOptions.some(c=>c.id===historyFilters.catalogItemId)&&<option value={historyFilters.catalogItemId}>شناسهٔ کالا نامعتبر یا نگاشت نامشخص</option>}
+          </select></label>
+          <div className="fields two" style={{gridColumn:'1 / -1'}}>
+            <JalaliDatePicker label="گردش از تاریخ" value={historyFilters.from} onChange={from=>updateHistoryFilters({from})} allowTextInput/>
+            <JalaliDatePicker label="گردش تا تاریخ" value={historyFilters.to} onChange={to=>updateHistoryFilters({to})} allowTextInput/>
+          </div>
+          <button type="button" className="secondary" onClick={()=>writeHistoryFilters(readWarehouseLedgerFilters(new URLSearchParams()).filters)}>پاک‌کردن فیلتر گردش</button>
+        </div>
+        <p className="form-hint">ابتدا و انتهای بازه شامل همان روزند. کالا با شناسهٔ مرکزی در همهٔ Lotها فیلتر می‌شود؛ نگاشت تاریخی نامشخص حدس زده نمی‌شود. انتقال فقط با سند قطعی جدا می‌شود و جهت ورود/خروج آن محفوظ است.</p>
+        {historyFilterError&&<p className="form-error" role="alert">{historyFilterError}</p>}
+        {historyError && <p className="form-error" role="alert">{readableError(historyError)} <button type="button" className="secondary" onClick={() => setHistoryRetry(value => value + 1)}>تلاش دوباره</button></p>}
+        {historyLoading && <p role="status">در حال دریافت گردش‌های انبار…</p>}
         <div className="responsive-table">
-          <table>
+          <SortableTable>
             <thead>
               <tr>
                 {movementHeader("نوع", "type")}
@@ -13496,20 +13721,23 @@ export function WarehouseView({
               </tr>
             </thead>
             <tbody>
-              {sortedMovements.length ? (
-                sortedMovements.map((movement) => (
-                  <tr key={movement.id}>
+              {historyRecords.length ? (
+                historyRecords.map((movement) => (
+                  <tr key={movement.id} data-movement-id={movement.id}>
                     <td>
                       <span
                         className={`status ${movement.movementType === "out" ? "pending" : "done"}`}
                       >
-                        {movementLabels[movement.movementType]}
+                        {movement.ledgerType==='transfer'?`انتقال — ${movementLabels[movement.movementType]}`:movementLabels[movement.movementType]||'نوع نامشخص'}
                       </span>
                     </td>
-                    <td>{normalizeJalaliDate(movement.movementDate)}</td>
+                    <td>{displayDigits(normalizeJalaliDate(movement.movementDate))}</td>
                     <td>{movement.warehouseName}</td>
                     <td>
-                      <b>{movement.itemName}</b>
+                      {items.find(i=>i.id===movement.itemId&&i.warehouseId===movement.warehouseId)?.catalogItemId
+                        ? <button type="button" className="row-edit" disabled={cardexLoading} onClick={()=>void openCardex(items.find(i=>i.id===movement.itemId&&i.warehouseId===movement.warehouseId)!)}>{movement.itemName}</button>
+                        : <b>{movement.itemName}</b>}
+                      <button type="button" className="secondary" aria-label={`جزئیات سند ${movement.referenceNo||movement.id}`} onClick={e=>{historyDetailButton.current=e.currentTarget;setHistoryDetail(movement);}}>جزئیات سند</button>
                     </td>
                     <td>
                       {formatNumber(movement.quantity)} {movement.unit}
@@ -13523,14 +13751,30 @@ export function WarehouseView({
               ) : (
                 <tr>
                   <td colSpan={9} className="empty-cell">
-                    هنوز گردش انباری ثبت نشده است.
+                    {historyLoading ? "در حال دریافت…" : historyTotal ? "گردشی در این صفحه پیدا نشد." : historyHasFilters ? "گردشی مطابق فیلترهای انتخاب‌شده پیدا نشد." : "هنوز گردش انباری ثبت نشده است."}
                   </td>
                 </tr>
               )}
             </tbody>
-          </table>
+          </SortableTable>
         </div>
-      </article>
+        {!historyLoading && !historyError && historyTotal > 0 && <div className="warehouse-stock-pagination">
+          <label>تعداد در صفحه<select aria-label="تعداد گردش در صفحه" value={warehousePageSize} onChange={e=>{historySizeChosen.current=true;setWarehousePageSize(Number(e.target.value));}}>{[20,50,100].map(n=><option key={n} value={n}>{formatNumber(n)}</option>)}</select></label>
+          <span role="status">نمایش {formatNumber(historyPage * warehousePageSize + 1)} تا {formatNumber(Math.min((historyPage + 1) * warehousePageSize, historyTotal))} از {formatNumber(historyTotal)} گردش مجاز</span>
+          <div className="row-actions">
+            <button type="button" className="secondary" disabled={historyPage===0} onClick={()=>setHistoryPage(0)}>صفحه اول</button>
+            {historyPage > 0 && <button type="button" className="secondary" onClick={() => setHistoryPage(page => page - 1)}>صفحهٔ قبل</button>}
+            {(historyPage + 1) * warehousePageSize < historyTotal && <button type="button" className="secondary" onClick={() => setHistoryPage(page => page + 1)}>صفحهٔ بعد</button>}
+            <label>صفحه<select aria-label="شماره صفحه گردش" value={historyPage} onChange={e=>setHistoryPage(Number(e.target.value))}>{Array.from({length:Math.ceil(historyTotal/warehousePageSize)},(_,i)=><option key={i} value={i}>{formatNumber(i+1)}</option>)}</select></label>
+            <button type="button" className="secondary" disabled={(historyPage+1)*warehousePageSize>=historyTotal} onClick={()=>setHistoryPage(Math.max(0,Math.ceil(historyTotal/warehousePageSize)-1))}>صفحه آخر</button>
+          </div>
+        </div>}
+        {historyDetail&&<section className="panel" aria-label="جزئیات گردش">
+          <h3>جزئیات سند {historyDetail.referenceNo||historyDetail.id}</h3>
+          <dl>{[['شناسه گردش',historyDetail.id],['انبار',historyDetail.warehouseName],['کالا',historyDetail.itemName],['مقدار',`${formatNumber(historyDetail.quantity)} ${historyDetail.unit}`],['تاریخ',historyDetail.movementDate],['Lot',historyDetail.lotNumber||'ثبت نشده'],['ثبت‌کننده',historyDetail.createdByName],['توضیحات',historyDetail.notes||'—']].map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
+          <button type="button" onClick={()=>{setHistoryDetail(null);historyDetailButton.current?.focus();}}>بستن جزئیات سند</button>
+        </section>}
+      </article>}
       {dialogNode}
     </section>
   );
@@ -13588,6 +13832,9 @@ export function QcInspectionsView({
   const [releaseId, setReleaseId] = useState("");
   const [templateId, setTemplateId] = useState("");
   const [templateQuery, setTemplateQuery] = useState("");
+  const [templatePage,setTemplatePage] = useState(1);
+  const templateLibrary = useRef<HTMLDivElement>(null);
+  const [sourceOperationsOnly, setSourceOperationsOnly] = useState(false);
   const [results, setResults] = useState<
     Record<string, { resultValue: string; status: string; notes: string }>
   >({});
@@ -13618,10 +13865,10 @@ export function QcInspectionsView({
     setInspections(data.inspections || []);
     setIncomingItems(data.incomingItems || []);
     setModuleSources(data.moduleSources || []);
-    setPersonnel(data.personnel || []);
+    setPersonnel(sortPersonnel(data.personnel || []));
     setPermissions(data.permissions || { canInspect: false, canManage: false, canApprove: false, requestScope: "" });
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : "دریافت اطلاعات QC انجام نشد.");
+      setLoadError(readableError(error,"دریافت اطلاعات QC انجام نشد."));
     } finally { setLoading(false); }
   }, []);
   useEffect(() => {
@@ -13648,7 +13895,10 @@ export function QcInspectionsView({
   const qcProductLines = bomLines.filter(
     (line) => line.bomRevisionId === qcRevision?.id,
   );
-  const qcModules = buildModuleContext(modulesForProduct(qcProduct?.name || ""), qcProductLines).map(row => row.label);
+  const qcModules = [...new Set([
+    ...buildModuleContext(modulesForProduct(qcProduct?.name || ""), qcProductLines).map(row => row.label),
+    ...qcProductionChoices(qcProduct ? [qcProduct] : [], [], qcProductionSources).map((row: {moduleName:string}) => row.moduleName),
+  ])];
   const qcParts = (() => {
     const fromBom = qcProductLines
       .filter(
@@ -13713,6 +13963,11 @@ export function QcInspectionsView({
   const selectedTemplate = eligibleTemplates.find(
     (template) => template.id === templateId,
   );
+  const qcSelectionReady = mode === "release"
+    ? Boolean(selectedRelease)
+    : mode === "incoming"
+      ? Boolean(incomingProductName)
+      : Boolean(qcProductId) && (independentStage !== "in_process" || Boolean(qcModule));
   useEffect(() => {
     setSourceModuleRecordId("");
     setVisits([{ id: crypto.randomUUID(), inspectionDate: toJalaliString(new Date()), inspectionTime: "", sampleSize: 0 }]);
@@ -13920,7 +14175,7 @@ export function QcInspectionsView({
   };
   const approveTemplate = async (template: QcTemplate) => {
     const values = await openDialog({ title: "تأیید رسمی نسخه قالب", description: "فقط پس از تطبیق تمام مشخصه‌ها با سند مصوب تأیید کنید. بعد از تأیید، تغییرات به نسخه جدید نیاز دارد.", confirmLabel: "تأیید رسمی طبق سند",
-      fields: [{ name: "sourceReference", label: "شماره سند، بازنگری و محل دسترسی به سند مصوب", value: "", required: true }] });
+      fields: [{ name: "sourceReference", label: "شماره سند، بازنگری و محل دسترسی به سند مصوب", value: template.sourceReference || "", required: true }] });
     if (values) await manageQc({ action: "approve-template", templateId: template.id, sourceReference: values.sourceReference }, "نسخه قالب طبق سند مرجع تأیید و قفل شد.");
   };
   const editTemplate = async (template: QcTemplate) => {
@@ -14061,16 +14316,12 @@ export function QcInspectionsView({
       "مشخصه بدون سابقه حذف شد.",
     );
   };
-  const visibleAdminTemplates = templates.filter(
-    (template) =>
-      !templateQuery.trim() ||
-      [template.name, template.productPattern, template.modulePattern].some(
-        (value) =>
-          value
-            .toLocaleLowerCase("fa-IR")
-            .includes(templateQuery.trim().toLocaleLowerCase("fa-IR")),
-      ),
-  );
+  const templateTokens=tableSearchText(templateQuery).split(" ").filter(Boolean);
+  const visibleAdminTemplates = templates.filter(template => (!sourceOperationsOnly || template.id.startsWith("QCT-SRC-")) && templateTokens.every(token => tableSearchText([template.id,template.name,template.productPattern,template.modulePattern,statusText(template.stage)].join(" ")).includes(token)));
+  const templatePages=Math.max(1,Math.ceil(visibleAdminTemplates.length / 25));
+  const currentTemplatePage=Math.min(templatePage,templatePages);
+  const pagedTemplates=visibleAdminTemplates.slice((currentTemplatePage-1)*25,currentTemplatePage*25);
+  const changeTemplatePage=(page:number)=>void requestWorkspaceChange(templateLibrary.current,()=>setTemplatePage(page));
   const exportQc = async () => {
     const XLSX = await loadXlsx();
     const rows = inspections.map((inspection) => ({
@@ -14114,11 +14365,8 @@ export function QcInspectionsView({
       <div className="welcome-row compact">
         <div>
           <p className="eyebrow">کنترل محصول‌محور و متصل به Lot</p>
-          <h1>کنترل کیفیت تخصصی</h1>
-          <p className="muted">
-            تأیید یا رد بچ فقط از روی چک‌لیست مرحله و محصول انجام می‌شود؛ پس از
-            قبولی، انبار مقصد اجازه دریافت دارد.
-          </p>
+          <h1>{workspaceMode === "definitions" ? "تعریف قالب‌ها و معیارهای کنترل کیفیت" : "کنترل کیفیت و ترخیص بچ"}</h1>
+          <p className="muted">{workspaceMode === "definitions" ? "نگاشت محصول، مشخصه‌ها و تأیید قالب‌های رسمی؛ تغییر پیش‌نویس به معنی تأیید معیار نیست." : "تأیید یا رد بچ از روی چک‌لیست مرحله و محصول؛ پس از قبولی، انبار مقصد اجازه دریافت دارد."}</p>
         </div>
         <div className="row-actions no-print">
           <a
@@ -14139,7 +14387,7 @@ export function QcInspectionsView({
           </button>
         </div>
       </div>
-      <div className="warehouse-kpis">
+      {!loading && !loadError && workspaceMode !== "definitions" && <div className="warehouse-kpis">
         <article className="panel">
           <span>در انتظار QC</span>
           <strong>{loading ? "…" : formatNumber(releases.length)}</strong>
@@ -14159,10 +14407,16 @@ export function QcInspectionsView({
           </strong>
           <small>نیازمند اقدام اصلاحی یا ضایعات</small>
         </article>
-      </div>
-      {(loading || catalogLoading) && <p role="status">در حال دریافت اطلاعات QC، پرسنل و کاتالوگ…</p>}
-      {(loadError || catalogError) && <div className="form-error" role="alert">{loadError || catalogError}<button type="button" onClick={() => { void load(); void onRetryCatalog?.(); }}>تلاش مجدد</button></div>}
-      {workspaceMode !== 'definitions' && permissions.canInspect && !loading && !loadError && (
+      </div>}
+      {!loading && !loadError && workspaceMode === "definitions" && <div className="warehouse-kpis">
+        <article className="panel"><span>قالب‌های دریافت‌شده</span><strong>{formatNumber(templates.length)}</strong><small>قالب‌های رسمی و پیش‌نویس</small></article>
+        <article className="panel"><span>آمادهٔ ثبت بازرسی</span><strong>{formatNumber(templates.filter(isOperationalQcTemplate).length)}</strong><small>طبق محدوده و تأیید فعلی</small></article>
+        <article className="panel"><span>نیازمند بررسی قالب</span><strong>{formatNumber(templates.filter(row=>!isOperationalQcTemplate(row)).length)}</strong><small>پیش‌نویس، غیرفعال یا نگاشت ناقص</small></article>
+      </div>}
+      <DataFeedback loading={loading || catalogLoading} error={loadError || catalogError} label="اطلاعات QC، پرسنل و کاتالوگ" onRetry={() => {void load();void onRetryCatalog?.();}}/>
+      {workspaceMode === 'release' && permissions.canInspect && !loading && !loadError && releases.length === 0 &&
+        <div className="panel empty-state" role="status">در حال حاضر بچی منتظر تعیین تکلیف QC نیست. بازرسی‌های ثبت‌شده را در سوابق همین صفحه ببینید.</div>}
+      {workspaceMode !== 'definitions' && permissions.canInspect && !loading && !loadError && !(workspaceMode === 'release' && releases.length === 0) && (
         <form
           key={`${mode}:${independentStage}:${qcProductId}:${qcModule}:${qcPart}:${templateId}`}
           className="panel warehouse-form qc-form"
@@ -14216,7 +14470,7 @@ export function QcInspectionsView({
             <div className="fields three">
               <label>
                 بچ منتظر کنترل
-                <select
+                <select aria-label="بچ منتظر کنترل"
                   value={releaseId}
                   onChange={(event) => {
                     setReleaseId(event.target.value);
@@ -14237,8 +14491,8 @@ export function QcInspectionsView({
                 </select>
               </label>
               <label>
-                قالب متناسب
-                <select
+                چک‌لیست کنترل کیفیت
+                <select aria-label="چک‌لیست کنترل کیفیت" disabled={!selectedRelease || eligibleTemplates.length===0}
                   value={templateId}
                   onChange={(event) => {
                     setTemplateId(event.target.value);
@@ -14246,7 +14500,7 @@ export function QcInspectionsView({
                   }}
                   required
                 >
-                  <option value="">انتخاب قالب</option>
+                  <option value="">{!selectedRelease ? "ابتدا بچ را انتخاب کنید" : eligibleTemplates.length ? "انتخاب چک‌لیست تأییدشده" : "چک‌لیست تأییدشده متناسب موجود نیست"}</option>
                   {eligibleTemplates.map((template) => (
                     <option key={template.id} value={template.id}>
                       {template.name}
@@ -14335,7 +14589,7 @@ export function QcInspectionsView({
                   <input name="sourceMaterial" />
                 </label>
                 <label>
-                  جست‌وجوی اپراتور در Personnel Master
+                  جست‌وجوی اپراتور در فهرست پرسنل
                   <input
                     type="search"
                     value={sourceOperatorSearch}
@@ -14500,7 +14754,7 @@ export function QcInspectionsView({
                     setSourceOperatorPersonnelId(matches.length === 1 ? matches[0].id : "");
                   }}>
                     <option value="">کنترل مستقل بدون اتصال به رکورد ماژول</option>
-                    {moduleSources.filter(row => row.productId === qcProductId && row.moduleName === qcModule).map(row => <option key={row.id} value={row.id}>{row.id} · {row.workDate} · {row.operatorName} · {formatNumber(row.totalCount)}</option>)}
+                    {moduleSources.filter(row => row.productId === qcProductId && row.moduleName === qcModule).map(row => <option key={row.id} value={row.id}>{row.id} · {displayDigits(row.workDate)} · {row.operatorName} · {formatNumber(row.totalCount)}</option>)}
                   </select>
                   <small>{selectedModuleSource && `اپراتور: ${selectedModuleSource.operatorName} · کل: ${formatNumber(selectedModuleSource.totalCount)} · سالم: ${formatNumber(selectedModuleSource.healthyCount)} · تعمیری: ${formatNumber(selectedModuleSource.repairPendingCount)} · اصلاح‌شده: ${formatNumber(selectedModuleSource.repairedCount)} — `}شناسه رکورد همراه نتیجه QC ذخیره می‌شود؛ این ثبت جایگزین آزادسازی بچ نیست.</small>
                 </label>}
@@ -14603,8 +14857,8 @@ export function QcInspectionsView({
             <p className="form-hint">برای هر نوبت یک ردیف اضافه کنید. نتیجه مشخصه‌های پایین، جمع‌بندی همین گزارش بازرسی است؛ برای نتیجه متفاوت گزارش جدا ثبت کنید.</p>
             {visits.map((visit, index) => <div className="qc-visit-row" key={visit.id}>
               <JalaliDatePicker label={`تاریخ بازرسی ${index + 1}`} value={visit.inspectionDate} onChange={value => setVisits(rows => rows.map(row => row.id === visit.id ? { ...row, inspectionDate: value } : row))} />
-              <label>ساعت بازرسی {index + 1}<Time24Picker label={`بازرسی ${index+1}`} required value={visit.inspectionTime} onChange={value => setVisits(rows => rows.map(row => row.id === visit.id ? { ...row, inspectionTime: value } : row))} /></label>
-              <label>تعداد نمونه {index + 1}<IntegerInput value={visit.sampleSize} onValueChange={value => setVisits(rows => rows.map(row => row.id === visit.id ? { ...row, sampleSize: value } : row))} /></label>
+              <label>ساعت بازرسی {formatNumber(index + 1)}<Time24Picker label={`بازرسی ${index+1}`} required value={visit.inspectionTime} onChange={value => setVisits(rows => rows.map(row => row.id === visit.id ? { ...row, inspectionTime: value } : row))} /></label>
+              <label>تعداد نمونه {formatNumber(index + 1)}<IntegerInput value={visit.sampleSize} onValueChange={value => setVisits(rows => rows.map(row => row.id === visit.id ? { ...row, sampleSize: value } : row))} /></label>
               <button type="button" disabled={visits.length === 1} aria-label={`حذف ردیف بازرسی ${index + 1}`} onClick={() => setVisits(rows => rows.filter(row => row.id !== visit.id))}>حذف</button>
             </div>)}
             <button type="button" className="add-row" disabled={visits.length >= 100} onClick={() => setVisits(rows => [...rows, { id: crypto.randomUUID(), inspectionDate: toJalaliString(new Date()), inspectionTime: "", sampleSize: 0 }])}>＋ افزودن نوبت بازرسی</button>
@@ -14644,11 +14898,12 @@ export function QcInspectionsView({
               </span>
             </label>
           )}
-          {!selectedTemplate && !catalogLoading && !catalogError && <p className="form-error" role="status">قالب کنترل تأییدشده برای این انتخاب در دسترس نیست. محصول و ماژول را بررسی کنید؛ مسئول QC باید قالب معتبر را تعریف یا فعال کند. ثبت تا آن زمان بسته است.</p>}
-          {!selectedTemplate && !loading && !catalogLoading && <details className="qc-readiness"><summary>وضعیت تعریف و تأیید قالب‌ها</summary><p>قالب اولیه، غیرفعال یا فاقد نگاشت دقیق محصول و مرحله، برای ثبت عملیاتی قابل استفاده نیست.</p>{templates.filter(row => row.stage === (mode === "incoming" ? "incoming" : mode === "release" ? releaseStage : independentStage)).map(row => <p key={row.id}><b>{row.name}</b> — {!row.isActive ? "غیرفعال" : !isOperationalQcTemplate(row) ? "نیازمند تأیید رسمی و آمادگی ERP" : !eligibleTemplates.some(item => item.id === row.id) ? "نگاشت محصول یا مرحله تطابق ندارد" : "آماده"}</p>)}</details>}
+          {!qcSelectionReady && !catalogLoading && !catalogError && <p className="form-hint" role="status">ابتدا {mode === "release" ? "بچ منتظر کنترل" : mode === "incoming" ? "قطعهٔ ورودی" : independentStage === "in_process" ? "محصول و ماژول" : "محصول"} را انتخاب کنید تا قالب و معیارهای مرتبط نمایش داده شوند.</p>}
+          {qcSelectionReady && eligibleTemplates.length === 0 && !catalogLoading && !catalogError && <p className="form-error" role="status">چک‌لیست تأییدشدهٔ متناسب با محصول و مرحلهٔ این ثبت موجود نیست؛ این گزینه «قالب تزریق» نیست. مسئول QC باید چک‌لیست همان محصول و مرحله را بررسی و تأیید کند. چک‌لیست نهاییِ بسته‌بندی جایگزین کنترل مونتاژ نمی‌شود؛ ثبت QC تا آماده‌شدن چک‌لیست معتبر بسته است.</p>}
+          {qcSelectionReady && eligibleTemplates.length === 0 && !loading && !catalogLoading && <details className="qc-readiness"><summary>وضعیت تعریف و تأیید قالب‌ها</summary><p>قالب اولیه، غیرفعال یا فاقد نگاشت دقیق محصول و مرحله، برای ثبت عملیاتی قابل استفاده نیست.</p>{templates.filter(row => row.stage === (mode === "incoming" ? "incoming" : mode === "release" ? releaseStage : independentStage) && (mode!=="release" || !selectedRelease || row.productPattern==="*" || selectedRelease.itemName.includes(row.productPattern))).map(row => <p key={row.id}><b>{row.name}</b> — {!row.isActive ? "غیرفعال" : !isOperationalQcTemplate(row) ? "نیازمند تأیید رسمی و آمادگی ERP" : !eligibleTemplates.some(item => item.id === row.id) ? "نگاشت محصول یا مرحله تطابق ندارد" : "آماده"}</p>)}</details>}
           {selectedTemplate && (
             <div className="responsive-table qc-checklist">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>گروه</th>
@@ -14747,7 +15002,7 @@ export function QcInspectionsView({
                     );
                   })}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           )}
           <div className="form-actions">
@@ -14762,16 +15017,15 @@ export function QcInspectionsView({
           data-scope="warehouse-transfer"
           className={error ? "form-error" : "profile-success"}
         >
-          {error || message}
+          {error ? readableError(error) : message}
         </div>
       )}
       {permissions.canManage && workspaceMode === 'definitions' && <QcSourceImport scope={permissions.requestScope} onImported={load}/>}
       {permissions.canManage && (
-        <details className="panel qc-template-admin no-print">
-          <summary>
+        <LazyDetails key={workspaceMode} initiallyOpen={workspaceMode==='definitions'} className="panel qc-template-admin no-print" summary={<summary>
             <b>مدیریت قالب‌ها و مشخصه‌های QC</b>
             <span>ساخت، ویرایش، غیرفعال‌سازی و حذف امن</span>
-          </summary>
+          </summary>}>
           <div className="qc-admin-grid">
             <form onSubmit={createTemplate}>
               <h3>پیش‌نویس قالب جدید</h3>
@@ -14874,22 +15128,27 @@ export function QcInspectionsView({
               <button className="secondary" disabled={saving}>{saving ? "در حال ذخیره…" : "افزودن مشخصه"}</button>
             </form>
           </div>
-          <div className="qc-template-library">
+          <div className="qc-template-library" ref={templateLibrary}>
+            <div className="qc-source-strip">
+              <span>عملیات مستقل از اکسل‌های حین تولید: {formatNumber(templates.filter(row => row.id.startsWith('QCT-SRC-')).length)} قالب محصولی</span>
+              <span>تأییدشده: {formatNumber(templates.filter(row => row.id.startsWith('QCT-SRC-') && isOperationalQcTemplate(row)).length)}</span>
+              <button type="button" className="secondary" onClick={() => void requestWorkspaceChange(templateLibrary.current,()=>{setSourceOperationsOnly(value=>!value);setTemplatePage(1);})}>{sourceOperationsOnly ? 'نمایش همه قالب‌ها' : 'نمایش عملیات جدید'}</button>
+            </div>
             <label className="table-search">
               جست‌وجوی قالب
               <input
                 value={templateQuery}
-                onChange={(event) => setTemplateQuery(event.target.value)}
+                onChange={(event) => {const value=event.currentTarget.value;void requestWorkspaceChange(templateLibrary.current,()=>{setTemplateQuery(value);setTemplatePage(1);});}}
                 placeholder="نام محصول، ماژول یا قالب"
               />
             </label>
-            {visibleAdminTemplates.map((template) => (
-              <details key={template.id} className="qc-template-row">
-                <summary>
+            <p className="form-hint">{formatNumber(visibleAdminTemplates.length)} قالب مطابق جست‌وجو · صفحه {formatNumber(currentTemplatePage)} از {formatNumber(templatePages)}</p>
+            {pagedTemplates.map((template) => (
+              <LazyDetails key={template.id} className="qc-template-row" summary={<summary>
                   <span>
                     <b>{template.name}</b>
                     <small>
-                      {template.stage} · {template.productPattern} ·{" "}
+                      {statusText(template.stage)} · {template.productPattern} ·{" "}
                       {formatNumber(template.items.length)} مشخصه
                     </small>
                   </span>
@@ -14898,7 +15157,7 @@ export function QcInspectionsView({
                   >
                     {template.isActive ? "فعال" : "غیرفعال"}
                   </span>
-                </summary>
+                </summary>}>
                 <p className="form-hint">{template.governanceStatus === "Official Controlled Current" ? "قالب رسمی" : "پیش‌نویس / نیازمند تأیید رسمی"} · {template.catalogItemId ? `قطعه: ${template.productPattern}` : `محصول: ${products.find(product => product.id === template.productId)?.name || "نگاشت دقیق تعیین نشده"}`} · {isOperationalQcTemplate(template) && template.items.length ? "آماده استفاده طبق محدوده تعریف‌شده" : "هنوز آماده ثبت عملیاتی نیست"}</p>
                 {!template.isLocked && !template.catalogItemId && <form onSubmit={event => {
                   event.preventDefault();
@@ -14945,7 +15204,7 @@ export function QcInspectionsView({
                   </button>
                 </div>
                 <div className="responsive-table">
-                  <table>
+                  <SortableTable>
                     <thead>
                       <tr>
                         <th>مشخصه</th>
@@ -14993,25 +15252,27 @@ export function QcInspectionsView({
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </SortableTable>
                 </div>
-              </details>
+              </LazyDetails>
             ))}
+            {!visibleAdminTemplates.length && <p role="status">قالبی با این جست‌وجو پیدا نشد.</p>}
+            {templatePages>1 && <nav className="collection-pages" aria-label="صفحه‌های قالب QC"><button type="button" className="secondary" disabled={currentTemplatePage===1} onClick={()=>changeTemplatePage(currentTemplatePage-1)}>قالب‌های قبلی</button><span>صفحه {formatNumber(currentTemplatePage)} از {formatNumber(templatePages)}</span><button type="button" className="secondary" disabled={currentTemplatePage===templatePages} onClick={()=>changeTemplatePage(currentTemplatePage+1)}>قالب‌های بعدی</button></nav>}
           </div>
-        </details>
+        </LazyDetails>
       )}
-      <article className="panel table-panel">
+      {workspaceMode!=='definitions' && <article className="panel table-panel">
         <div className="panel-head">
           <div>
             <h3>سوابق کنترل کیفیت</h3>
             <p>نتیجه، بازرس، Lot و جزئیات هر مشخصه نگهداری می‌شود.</p>
           </div>
           <span className="badge blue">
-            {formatNumber(inspections.length)} رکورد
+            {loading ? "در حال دریافت…" : loadError ? "نامشخص" : `${formatNumber(inspections.length)} رکورد`}
           </span>
         </div>
         <div className="responsive-table">
-          <table>
+          <CollectionTable loading={loading} error={loadError} label="سوابق کنترل کیفیت" initialQuery={typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("lot") || ""}>
             <thead>
               <tr>
                 <th>شماره / تاریخ</th>
@@ -15032,7 +15293,7 @@ export function QcInspectionsView({
                     <td>
                       <b>{inspection.inspectionNo}</b>
                       <small className="table-subline">
-                        {normalizeJalaliDate(inspection.inspectedAt)} ·{" "}
+                        {displayDigits(normalizeJalaliDate(inspection.inspectedAt))} ·{" "}
                         {inspection.inspectionTime || "—"}
                       </small>
                     </td>
@@ -15043,7 +15304,7 @@ export function QcInspectionsView({
                       </small>
                     </td>
                     <td>{inspection.lotNumber || "—"}</td>
-                    <td>{formatNumber(inspection.sampleSize)}{Boolean(inspection.visits?.length) && <details><summary>نوبت‌های بازرسی</summary>{inspection.visits?.map((visit, index) => <p key={index}>{visit.inspectionDate} · {visit.inspectionTime} · {formatNumber(visit.sampleSize)} نمونه</p>)}</details>}</td>
+                    <td>{formatNumber(inspection.sampleSize)}{Boolean(inspection.visits?.length) && <details><summary>نوبت‌های بازرسی</summary>{inspection.visits?.map((visit, index) => <p key={index}>{displayDigits(visit.inspectionDate)} · {displayDigits(visit.inspectionTime)} · {formatNumber(visit.sampleSize)} نمونه</p>)}</details>}</td>
                     <td>
                       <span
                         className={`status ${inspection.finalizedRelease ? "done" : "active"}`}
@@ -15107,10 +15368,10 @@ export function QcInspectionsView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </CollectionTable>
         </div>
-      </article>
-      {inspections.some((inspection) => inspection.lotNumber) && (
+      </article>}
+      {workspaceMode!=='definitions' && inspections.some((inspection) => inspection.lotNumber) && (
         <article className="panel qc-trace-actions">
           <div className="panel-head">
             <div>
@@ -15142,12 +15403,14 @@ export function QcInspectionsView({
   );
 }
 
-function NonconformitiesView({
+export function NonconformitiesView({
   onChanged,
 }: {
   onChanged: () => Promise<void>;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
+  const [loading,setLoading] = useState(true);
+  const [loadError,setLoadError] = useState("");
   const [ncrs, setNcrs] = useState<Nonconformity[]>([]);
   const [people, setPeople] = useState<NcrPerson[]>([]);
   const [permissions, setPermissions] = useState({
@@ -15161,7 +15424,9 @@ function NonconformitiesView({
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
   const load = useCallback(async () => {
-    const response = await fetch("/api/nonconformities", { cache: "no-store" });
+    setLoading(true);setLoadError("");
+    try {
+    const response = await fetch(`/api/nonconformities${new URLSearchParams(window.location.search).get("task")?"?focus="+encodeURIComponent(new URLSearchParams(window.location.search).get("task")!):""}`, { cache: "no-store" });
     const data = (await response.json()) as {
       ncrs?: Nonconformity[];
       people?: NcrPerson[];
@@ -15173,8 +15438,7 @@ function NonconformitiesView({
       error?: string;
     };
     if (!response.ok) {
-      setError(data.error || "دریافت عدم انطباق‌ها انجام نشد.");
-      return;
+      throw new Error(data.error || "دریافت عدم انطباق‌ها انجام نشد.");
     }
     setNcrs(data.ncrs || []);
     setPeople(data.people || []);
@@ -15185,6 +15449,8 @@ function NonconformitiesView({
         canCompleteAny: false,
       },
     );
+    } catch(error){setLoadError(readableError(error));}
+    finally {setLoading(false);}
   }, []);
   useEffect(() => {
     void load();
@@ -15207,11 +15473,13 @@ function NonconformitiesView({
   };
   const submitDisposition = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!selected) return;
+    if (!selected || saving) return;
+    const form = new FormData(event.currentTarget);
+    const confirmation = await openDialog({title:"تأیید تعیین تکلیف عدم‌انطباق",description:`پرونده ${selected.ncrNo} · ${dispositionLabels[disposition] || disposition} · ${form.get("reason") || ""}`,tone:["scrap","mill"].includes(disposition)?"danger":"default",confirmLabel:"ثبت تصمیم و ارسال به مسئول بعدی"});
+    if(!confirmation)return;
     setSaving(true);
     setError("");
     setMessage("");
-    const form = new FormData(event.currentTarget);
     try {
       const response = await fetch("/api/nonconformities", {
         method: "POST",
@@ -15356,7 +15624,8 @@ function NonconformitiesView({
           </button>
         </div>
       </div>
-      <div className="warehouse-kpis">
+      <DataFeedback loading={loading} error={loadError} label="عدم‌انطباق‌ها" onRetry={load} />
+      {!loading && !loadError && <div className="warehouse-kpis">
         <article className="panel">
           <span>پرونده باز</span>
           <strong>{formatNumber(openCount)}</strong>
@@ -15380,12 +15649,12 @@ function NonconformitiesView({
           </strong>
           <small>قبول مجدد یا تحویل انبار مقصد</small>
         </article>
-      </div>
+      </div>}
       {permissions.canDisposition && selected && (
         <form className="panel ncr-action-form" onSubmit={submitDisposition}>
           <div className="panel-head">
             <div>
-              <h3>تعیین تکلیف {selected.ncrNo}</h3>
+              <h3>تعیین تکلیف {<bdi dir="ltr">{selected.ncrNo}</bdi>}</h3>
               <p>
                 {selected.productName} · Lot {selected.lotNumber || "—"} ·{" "}
                 {formatNumber(selected.rejectedQty)} {selected.unit}
@@ -15465,10 +15734,10 @@ function NonconformitiesView({
           data-scope="purchase"
           className={error ? "form-error" : "profile-success"}
         >
-          {error || message}
+          {error ? readableError(error) : message}
         </div>
       )}
-      <article className="panel table-panel">
+      {!loading && !loadError && <article className="panel table-panel">
         <div className="panel-head">
           <div>
             <h3>کارپوشه عدم انطباق‌ها</h3>
@@ -15479,7 +15748,7 @@ function NonconformitiesView({
           </span>
         </div>
         <div className="responsive-table">
-          <table>
+          <CollectionTable label="عدم‌انطباق‌ها">
             <thead>
               <tr>
                 <th>پرونده / تاریخ</th>
@@ -15507,11 +15776,11 @@ function NonconformitiesView({
                       "reopened",
                     ].includes(ncr.status);
                   return (
-                    <tr key={ncr.id}>
+                    <tr key={ncr.id} data-workbench-record={ncr.id} tabIndex={-1}>
                       <td>
-                        <b>{ncr.ncrNo}</b>
+                        <b>{<bdi dir="ltr">{ncr.ncrNo}</bdi>}</b>
                         <small className="table-subline">
-                          {normalizeJalaliDate(ncr.createdAt)}
+                          {displayDigits(normalizeJalaliDate(ncr.createdAt))}
                         </small>
                       </td>
                       <td>
@@ -15578,7 +15847,7 @@ function NonconformitiesView({
                             {ncr.history.map((row) => (
                               <li key={row.id}>
                                 <b>
-                                  {normalizeJalaliDate(row.createdAt)} ·{" "}
+                                  {displayDigits(normalizeJalaliDate(row.createdAt))} ·{" "}
                                   {row.createdByName}
                                 </b>
                                 <span>{row.detail}</span>
@@ -15598,9 +15867,9 @@ function NonconformitiesView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </CollectionTable>
         </div>
-      </article>
+      </article>}
       {dialogNode}
     </section>
   );
@@ -15614,6 +15883,16 @@ export function TransfersView({
   permissions,
   releases,
   onChanged,
+  loading,
+  loadError,
+  onRetry,
+  focusTransferId,
+  focusToken,
+  releaseLoading,
+  releaseLoadError,
+  onRetryReleases,
+  focusReleaseId,
+  releaseFocusToken,
 }: {
   currentUser: FactoryUser;
   warehouses: Warehouse[];
@@ -15622,21 +15901,95 @@ export function TransfersView({
   permissions: TransferPermissions;
   releases: QualityRelease[];
   onChanged: () => Promise<void>;
+  loading?: boolean;
+  loadError?: string;
+  onRetry?: () => Promise<void>;
+  focusTransferId?: string;
+  focusToken?: number;
+  releaseLoading?: boolean;
+  releaseLoadError?: string;
+  onRetryReleases?: () => Promise<void>;
+  focusReleaseId?: string;
+  releaseFocusToken?: number;
 }) {
+  const formRef=useRef<HTMLFormElement>(null);
+  const [receiptDates,setReceiptDates]=useState<Record<string,string>>({});
+  const operationBusy=useRef(false);
+  const [message,setMessage]=useState("");
+  const [itemId,setItemId]=useState("");
+  const [quantity,setQuantity]=useState("");
   const [sourceWarehouseId, setSourceWarehouseId] = useState("");
   const [targetWarehouseId, setTargetWarehouseId] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [qcComments, setQcComments] = useState<Record<string, string>>({});
+  const [transferQuery, setTransferQuery] = useState("");
+  const [focusedOnlyId, setFocusedOnlyId] = useState("");
+  const [transferPageSize, setTransferPageSize] = useState(20);
+  const [transferVisibleCount, setTransferVisibleCount] = useState(20);
+  const [releaseQuery,setReleaseQuery] = useState("");
+  const [focusedReleaseOnlyId,setFocusedReleaseOnlyId] = useState("");
+  const [releaseVisibleCount,setReleaseVisibleCount] = useState(20);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 760px)");
+    const update = () => setTransferPageSize(media.matches ? 20 : 100);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  useEffect(() => setTransferVisibleCount(transferPageSize), [transferQuery,transferPageSize]);
+  useEffect(() => setReleaseVisibleCount(transferPageSize), [releaseQuery,transferPageSize]);
+  const transferNeedle = normalizeSelectSearch(transferQuery);
+  const filteredTransfers = transfers.filter(row => focusedOnlyId ? row.id === focusedOnlyId : !transferNeedle || normalizeSelectSearch(
+    [row.transferNo,row.sourceWarehouseName,row.targetWarehouseName,row.itemName,row.lotNumber,
+      row.requestedByName,row.status,row.qcStatus,row.requestedAt].join(" "),
+  ).includes(transferNeedle));
+  const displayedTransfers = filteredTransfers.slice(0,transferVisibleCount);
+  useEffect(() => {
+    if (!focusTransferId || loading) return;
+    const row = transfers.find(item => item.id === focusTransferId);
+    if (!row) return;
+    setFocusedOnlyId(row.id);
+    setTransferQuery(row.transferNo);
+  }, [focusTransferId, focusToken, loading, transfers]);
+  useEffect(() => { if (!focusTransferId) setFocusedOnlyId(""); }, [focusTransferId]);
+  useEffect(() => {
+    if (!focusTransferId || loading) return;
+    const row = document.getElementById(`transfer-${focusTransferId}`);
+    if (!row) return;
+    row.scrollIntoView({block:"center",behavior:"smooth"});
+    row.focus({preventScroll:true});
+  }, [focusTransferId, focusToken, focusedOnlyId, loading, transferVisibleCount, transfers]);
+  const releaseNeedle=normalizeSelectSearch(releaseQuery);
+  const filteredReleases=releases.filter(row=>focusedReleaseOnlyId?row.id===focusedReleaseOnlyId:!releaseNeedle||normalizeSelectSearch(
+    `${row.releaseNo} ${row.itemName} ${row.lotNumber} ${row.targetWarehouseName} ${row.status} ${row.createdByName} ${row.createdAt}`,
+  ).includes(releaseNeedle));
+  useEffect(() => {
+    if (!focusReleaseId || releaseLoading) return;
+    const row=releases.find(item=>item.id===focusReleaseId);
+    if (!row) return;
+    setFocusedReleaseOnlyId(row.id);setReleaseQuery(row.releaseNo);
+  }, [focusReleaseId,releaseFocusToken,releaseLoading,releases]);
+  useEffect(() => {if(!focusReleaseId)setFocusedReleaseOnlyId("");},[focusReleaseId]);
+  useEffect(() => {
+    if(!focusReleaseId||releaseLoading)return;
+    const row=document.getElementById(`release-${focusReleaseId}`);
+    if(!row)return;
+    row.scrollIntoView({block:"center",behavior:"smooth"});row.focus({preventScroll:true});
+  },[focusReleaseId,releaseFocusToken,focusedReleaseOnlyId,releaseLoading,releaseVisibleCount,releases]);
   const activeWarehouses = warehouses.filter((warehouse) => warehouse.isActive);
   const sourceItems = items.filter(
     (item) =>
       item.warehouseId === sourceWarehouseId && Number(item.currentQty) > 0,
   );
-  const isQc = permissions.canQc;
   const recordWarehouses = activeWarehouses.filter(w => permissions.recordWarehouseIds.includes(w.id));
+  const selectedItem=sourceItems.find(item=>item.id===itemId);
+  const issues=warehouseFormReview({warehouses:recordWarehouses,targets:activeWarehouses,sourceId:sourceWarehouseId,targetId:targetWarehouseId,items:sourceItems,itemId,quantity,stock:true,transfer:true});
+  const clearForm=()=>{setItemId("");setQuantity("");};
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if(operationBusy.current)return;
+    if(issues.length){focusReviewTarget(formRef.current,issues[0].target);return;}
+    operationBusy.current=true;setMessage("");
     const formElement = event.currentTarget;
     setSaving(true);
     setError("");
@@ -15650,7 +16003,7 @@ export function TransfersView({
           sourceWarehouseId,
           targetWarehouseId,
           itemId: form.get("itemId"),
-          quantity: form.get("quantity"),
+          quantity: warehouseQuantity(quantity),
           movementDate: form.get("movementDate"),
           notes: form.get("notes"),
         }),
@@ -15658,19 +16011,21 @@ export function TransfersView({
       const data = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(data.error || "ثبت حواله انجام نشد.");
       formElement.reset();
-      setTargetWarehouseId("");
-      await onChanged();
+      clearForm();setTargetWarehouseId("");markFormSaved(formElement);
+      setMessage("حواله ثبت شد؛ ارسال مبدا و دریافت مقصد مراحل جداگانه‌اند.");
+      const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "ثبت حواله انجام نشد.");
     } finally {
-      setSaving(false);
+      operationBusy.current=false;setSaving(false);
     }
   };
   const act = async (
     transfer: WarehouseTransfer,
-    action: "dispatch" | "receive" | "qc-approve" | "qc-reject",
+    action: "dispatch" | "receive",
   ) => {
-    setError("");setSaving(true);
+    if(operationBusy.current)return;operationBusy.current=true;
+    setError("");setMessage("");setSaving(true);
     try {
     const response = await operationFetch("/api/warehouse-transfers", {
       method: "POST",
@@ -15679,7 +16034,6 @@ export function TransfersView({
         action,
         id: transfer.id,
         movementDate: toJalaliString(new Date()),
-        comment: qcComments[`transfer-${transfer.id}`] || "",
       }),
     }, currentUser.id);
     const data = (await response.json()) as { error?: string };
@@ -15687,27 +16041,34 @@ export function TransfersView({
       setError(data.error || "عملیات حواله انجام نشد.");
       return;
     }
-    await onChanged();
+    setMessage(action==="dispatch"?"ارسال حواله ثبت شد؛ مرحلهٔ دریافت مقصد باقی است.":action==="receive"?"دریافت حواله و ورود مقصد ثبت شد.":"نتیجهٔ بررسی QC حواله ثبت شد.");
+    const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
     } catch(error) {setError(error instanceof Error?error.message:"عملیات حواله انجام نشد.");}
-    finally {setSaving(false);}
+    finally {operationBusy.current=false;setSaving(false);}
   };
   const receiveRelease = async (release: QualityRelease) => {
-    setError("");
+    if(operationBusy.current)return;operationBusy.current=true;
+    setError("");setMessage("");setSaving(true);
+    try {
     const response = await fetch("/api/quality-releases", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         action: "receive",
+        receiptDate:receiptDates[release.id]||toJalaliString(new Date()),
         id: release.id,
-        comment: "دریافت پس از بازرسی تخصصی QC",
+        comment: "دریافت فیزیکی؛ QC صرفاً اطلاعاتی است",
       }),
     });
-    const data = (await response.json()) as { error?: string };
+    const data = (await response.json()) as { error?: string; reinspectionOnly?: boolean };
     if (!response.ok) {
       setError(data.error || "ثبت ورود بچ انجام نشد.");
       return;
     }
-    await onChanged();
+    setMessage(data.reinspectionOnly ? "پیگیری دریافت‌شده ثبت شد؛ موجودی دوباره افزایش نیافت و نتیجهٔ QC تغییر نکرد." : "دریافت بچ و ورود به انبار ثبت شد.");
+    const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
+    }catch(error){setError(error instanceof Error?error.message:"ثبت ورود بچ انجام نشد.");}
+    finally{operationBusy.current=false;setSaving(false);}
   };
   const statusLabel: Record<WarehouseTransfer["status"], string> = {
     requested: "در انتظار ارسال مبدا",
@@ -15716,25 +16077,27 @@ export function TransfersView({
   };
   const quickRoutes = [
     ["WH-CLEAN", "WH-PACK", "کلین‌روم → بسته‌بندی"],
-    ["WH-PACK", "WH-FIN", "بسته‌بندی → محصول نهایی"],
+    ["WH-PACK", "WH-FP", "بسته‌بندی → محصول نهایی"],
     ["WH-RAW", "WH-CLEAN", "مواد اولیه → کلین‌روم"],
     ["WH-CLEAN", "WH-SCRAP", "کلین‌روم → ضایعات"],
     ["WH-SCRAP", "WH-MILL", "ضایعات پلیمری → آسیاب"],
   ] as const;
   return (
     <section>
+      <ComponentProcessing />
+      {["usr-ghavamzadeh","usr-vahedi"].includes(currentUser.id)&&<PurchaseCleanroomCustody currentUser={currentUser} DatePicker={JalaliDatePicker} onChanged={onChanged}/>}
       <div className="welcome-row compact">
         <div>
           <p className="eyebrow">حواله، QC و تأیید دریافت مقصد</p>
           <h1>انتقال بین انبارها</h1>
           <p className="muted">
-            در مسیرهای کلین‌روم، بسته‌بندی و محصول نهایی، ورود مقصد فقط پس از
-            تأیید QC فعال می‌شود و Lot در تمام مسیر حفظ می‌گردد.
+            ورود مقصد با ثبت دریافت فیزیکی انجام می‌شود؛ QC صرفاً اطلاعاتی است و هیچ وضعیت QC مانع گردش نیست. Lot و کنترل موجودی حفظ می‌شوند.
           </p>
         </div>
         <span className="revision-chip">چرخه کنترل‌شده</span>
       </div>
-      {error && <div role="alert" className="form-error">{error}</div>}
+      {error && <div role="alert" className="form-error">{readableError(error)}</div>}
+      {message && <div role="status" className="profile-success">{message}</div>}
       {([
         ["create","نتیجه ایجاد حواله قبلی",recordWarehouses.length>0],
         ["dispatch","نتیجه ارسال قبلی حواله",permissions.recordWarehouseIds.length>0],
@@ -15742,9 +16105,11 @@ export function TransfersView({
         ["qc-approve","نتیجه تأیید قبلی QC حواله",permissions.canQc],
         ["qc-reject","نتیجه رد قبلی QC حواله",permissions.canQc],
       ] as const).map(([action,title,canCancel])=><OperationRecovery key={action} endpoint="/api/warehouse-transfers" userId={currentUser.id} action={action} title={title} canCancel={canCancel} onResolved={async(result)=>{
-        setError("");if(result.status==="committed"&&action==="create"){setSourceWarehouseId("");setTargetWarehouseId("");}await onChanged();
+        setError("");if(result.status==="committed")setMessage("عملیات قبلی حواله ثبت شده است؛ دوباره ثبت نکنید.");
+        const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
       }} />)}
-      {recordWarehouses.length > 0 && <form className="panel transfer-form" onSubmit={submit}>
+      {recordWarehouses.length > 0 && <form ref={formRef} className="panel transfer-form" onSubmit={submit}>
+        <fieldset className="warehouse-field-lock" disabled={saving}>
         <div className="panel-head">
           <div>
             <h3>ثبت حواله انتقال</h3>
@@ -15756,11 +16121,12 @@ export function TransfersView({
         </div>
         <div className="quick-routes">
           <b>مسیر آماده:</b>
-          {quickRoutes.map(([sourceCode, targetCode, label]) => (
+          {quickRoutes.filter(([source,target])=>recordWarehouses.some(w=>w.code===source)&&activeWarehouses.some(w=>w.code===target)).map(([sourceCode, targetCode, label]) => (
             <button
               type="button"
               key={label}
               onClick={() => {
+                void requestFormContextChange(formRef.current,()=>{clearForm();
                 setSourceWarehouseId(
                   activeWarehouses.find(
                     (warehouse) => warehouse.code === sourceCode,
@@ -15771,6 +16137,7 @@ export function TransfersView({
                     (warehouse) => warehouse.code === targetCode,
                   )?.id || "",
                 );
+                });
               }}
             >
               {label}
@@ -15780,13 +16147,9 @@ export function TransfersView({
         <div className="fields four">
           <label>
             انبار مبدا
-            <select
+            <select data-form-context="true" data-review-target="source"
               value={sourceWarehouseId}
-              onChange={(event) => {
-                setSourceWarehouseId(event.target.value);
-                if (event.target.value === targetWarehouseId)
-                  setTargetWarehouseId("");
-              }}
+              onChange={event=>void changeFormSelect(event,sourceWarehouseId,value=>{clearForm();setSourceWarehouseId(value);if(value===targetWarehouseId)setTargetWarehouseId("");})}
               required
             >
               <option value="">انتخاب مبدا</option>
@@ -15799,9 +16162,9 @@ export function TransfersView({
           </label>
           <label>
             انبار مقصد
-            <select
+            <select data-form-context="true" data-review-target="target"
               value={targetWarehouseId}
-              onChange={(event) => setTargetWarehouseId(event.target.value)}
+              onChange={event=>void changeFormSelect(event,targetWarehouseId,value=>{clearForm();setTargetWarehouseId(value);})}
               required
             >
               <option value="">انتخاب مقصد</option>
@@ -15816,7 +16179,7 @@ export function TransfersView({
           </label>
           <label>
             کالا / Lot مبدا
-            <select name="itemId" required disabled={!sourceWarehouseId}>
+            <select name="itemId" data-review-target="item" data-form-context="true" data-searchable-select="true" value={itemId} onChange={event=>void changeFormSelect(event,itemId,value=>{setItemId(value);setQuantity("");})} required disabled={!sourceWarehouseId}>
               <option value="">انتخاب کالا</option>
               {sourceItems.map((item) => (
                 <option key={item.id} value={item.id}>
@@ -15830,13 +16193,13 @@ export function TransfersView({
             مقدار
             <input
               name="quantity"
-              type="number"
-              min="0.001"
-              step="0.001"
+              type="text" inputMode="decimal" data-review-target="quantity"
+              value={quantity} onChange={event=>setQuantity(event.target.value)}
               required
             />
           </label>
         </div>
+        {selectedItem && <p className="context-strip">ماندهٔ مبدا: {formatNumber(selectedItem.currentQty)} {selectedItem.unit} · Lot: {selectedItem.lotNumber || "—"} · واحد و Lot هنگام انتقال حفظ می‌شوند.</p>}
         <div className="fields two">
           <JalaliDatePicker
             label="تاریخ حواله"
@@ -15851,31 +16214,40 @@ export function TransfersView({
             />
           </label>
         </div>
+        <FormReview issues={issues} formRef={formRef} busy={saving}/>
         <div className="form-actions">
-          <button className="primary" disabled={saving}>
+          <button className="primary" disabled={saving || issues.length>0}>
             {saving ? "در حال ثبت…" : "ثبت حواله"}
           </button>
         </div>
+        </fieldset>
       </form>}
       <article className="panel table-panel quality-release-table">
+        {releaseLoadError && <div className="form-error" role="alert">{readableError(releaseLoadError)}{onRetryReleases&&<button type="button" onClick={()=>void onRetryReleases()}>تلاش دوباره</button>}</div>}
+        {releaseLoading && <p role="status">در حال دریافت بچ‌های مجاز…</p>}
+        {focusReleaseId && !releaseLoading && !releaseLoadError && !releases.some(row=>row.id===focusReleaseId) && <p className="notice" role="status">بچ مرتبط با اعلان در فهرست مجاز پیدا نشد؛ ممکن است وضعیت یا دسترسی آن تغییر کرده باشد.</p>}
+        <label className="audit-route-search">جست‌وجوی بچ‌های خروجی
+          <input type="search" value={releaseQuery} onChange={event=>{setFocusedReleaseOnlyId("");setReleaseQuery(event.target.value);}} placeholder="شماره بچ، کالا، Lot یا انبار" />
+        </label>
+        {focusedReleaseOnlyId && <p className="form-hint" role="status">بچ مرتبط با اعلان نمایش داده شد. برای دیدن همه، جست‌وجو را پاک کنید.</p>}
         <div className="panel-head">
           <div>
-            <h3>بچ‌های خروجی تولید در انتظار QC</h3>
+            <h3>بچ‌های خروجی تولید و QC</h3>
             <p>
               تعیین نتیجه فقط در منوی «کنترل کیفیت تخصصی» انجام می‌شود؛ اینجا
-              انبار مقصد فقط بچ تأییدشده را دریافت می‌کند.
+              انبار مقصد مستقل از نتیجه QC دریافت می‌کند؛ دریافت فیزیکی به معنی تأیید کیفیت نیست.
             </p>
           </div>
           <span className="badge amber">
             {formatNumber(
-              releases.filter((release) => release.status !== "received")
+              releases.filter((release) => release.status !== "received" && release.status !== "voided")
                 .length,
             )}{" "}
             باز
           </span>
         </div>
         <div className="responsive-table">
-          <table>
+          <SortableTable>
             <thead>
               <tr>
                 <th>بچ</th>
@@ -15888,16 +16260,16 @@ export function TransfersView({
               </tr>
             </thead>
             <tbody>
-              {releases.length ? (
-                releases.map((release) => {
+              {filteredReleases.length ? (
+                filteredReleases.slice(0,releaseVisibleCount).map((release) => {
                   const canReceiveRelease =
                     permissions.approveWarehouseIds.includes(release.targetWarehouseId);
                   return (
-                    <tr key={release.id}>
+                    <tr key={release.id} id={`release-${release.id}`} tabIndex={-1} className={release.id===focusReleaseId?"notification-target-row":undefined}>
                       <td>
                         <b>{release.releaseNo}</b>
                         <small className="table-subline">
-                          {normalizeJalaliDate(release.createdAt)}
+                          {displayDigits(normalizeJalaliDate(release.createdAt))}
                         </small>
                       </td>
                       <td>
@@ -15922,12 +16294,12 @@ export function TransfersView({
                           className={`status ${release.status === "received" ? "done" : release.status === "qc_rejected" ? "pending" : "active"}`}
                         >
                           {release.status === "pending_qc"
-                            ? "در انتظار QC تخصصی"
+                            ? "نتیجه QC ثبت نشده"
                             : release.status === "qc_approved"
-                              ? "تأیید QC؛ آماده دریافت"
+                              ? "نتیجه QC: قبول"
                               : release.status === "qc_rejected"
-                                ? "رد QC"
-                                : "وارد انبار شد"}
+                                ? "نتیجه QC: رد"
+                                : release.status === "voided" || release.status === "cancelled" ? "باطل‌شده؛ سابقه محفوظ" : release.status !== "received" ? `وضعیت QC: ${release.qcStatus || release.status} (اطلاعاتی)` : (!release.qcStatus || ["pending_qc","unknown"].includes(release.qcStatus)) ? "وارد انبار؛ نتیجه QC ثبت نشده" : release.qcStatus === "qc_rejected" ? "وارد انبار؛ نتیجه QC: رد (اطلاعاتی)" : "وارد انبار شد"}
                         </span>
                       </td>
                       <td>
@@ -15938,18 +16310,15 @@ export function TransfersView({
                       </td>
                       <td>
                         <div className="row-actions">
-                          {release.status === "pending_qc" && (
-                            <span className="muted">منتظر چک‌لیست QC</span>
-                          )}
-                          {release.status === "qc_approved" &&
+                          {(release.canReceive === undefined ? releaseCanReceive(release.status) : Boolean(release.canReceive)) &&
                             canReceiveRelease && (
-                              <button
+                              <><JalaliDatePicker label="تاریخ خروج / ورود انبار" value={receiptDates[release.id]||toJalaliString(new Date())} onChange={date=>setReceiptDates(all=>({...all,[release.id]:date}))}/><button
                                 type="button"
                                 className="row-edit"
-                                onClick={() => void receiveRelease(release)}
+                                disabled={saving} onClick={() => void receiveRelease(release)}
                               >
                                 ثبت ورود انبار
-                              </button>
+                              </button></>
                             )}
                         </div>
                       </td>
@@ -15959,29 +16328,38 @@ export function TransfersView({
               ) : (
                 <tr>
                   <td colSpan={7} className="empty-cell">
-                    هنوز خروجی تولیدی برای کنترل و تحویل ثبت نشده است.
+                    {releaseLoading ? "در حال دریافت بچ‌ها…" : releaseLoadError ? "دریافت بچ‌ها کامل نشد؛ دوباره تلاش کنید." : releaseNeedle ? "بچی با این عبارت پیدا نشد." : "هنوز خروجی تولیدی برای کنترل و تحویل ثبت نشده است."}
                   </td>
                 </tr>
               )}
             </tbody>
-          </table>
+          </SortableTable>
+        </div>
+        <div className="warehouse-stock-pagination" role="status"><span>{formatNumber(Math.min(releaseVisibleCount,filteredReleases.length))} از {formatNumber(filteredReleases.length)} بچ</span>
+          {releaseVisibleCount<filteredReleases.length&&<button type="button" className="secondary" onClick={()=>setReleaseVisibleCount(count=>count+transferPageSize)}>نمایش {formatNumber(transferPageSize)} بچ بعدی</button>}
         </div>
       </article>
       <article className="panel table-panel transfer-table">
+        {focusTransferId && !loading && !loadError && !transfers.some(row => row.id === focusTransferId) && <p className="notice" role="status">حوالهٔ مرتبط با اعلان در فهرست مجاز شما پیدا نشد؛ ممکن است حذف شده یا دسترسی‌اش تغییر کرده باشد.</p>}
+        {loadError && <div className="form-error" role="alert">{readableError(loadError)}{onRetry && <button type="button" onClick={() => void onRetry()}>تلاش دوباره</button>}</div>}
+        {loading && <p role="status">در حال دریافت همهٔ حواله‌های مجاز…</p>}
+        <label className="audit-route-search">جست‌وجو در همهٔ حواله‌های مجاز
+          <input type="search" value={transferQuery} onChange={event => {setFocusedOnlyId("");setTransferQuery(event.target.value);}} placeholder="شماره حواله، کالا، Lot، انبار یا ثبت‌کننده" />
+        </label>
+        {focusedOnlyId && <p className="form-hint" role="status">حوالهٔ مرتبط با اعلان نمایش داده شد. برای دیدن همهٔ حواله‌ها، جست‌وجو را پاک کنید.</p>}
         <div className="panel-head">
           <div>
             <h3>کارپوشه حواله‌های انبار</h3>
             <p>
-              پس از ارسال مبدا، حواله‌های حساس باید توسط QC تأیید شوند و سپس
-              مسئول مقصد دریافت را ثبت کند.
+              پس از ارسال مبدا، مسئول مقصد دریافت را مستقل از نتیجه QC ثبت می‌کند.
             </p>
           </div>
           <span className="badge blue">
-            {formatNumber(transfers.length)} حواله
+            {formatNumber(filteredTransfers.length)} حواله
           </span>
         </div>
         <div className="responsive-table">
-          <table>
+          <SortableTable>
             <thead>
               <tr>
                 <th>حواله</th>
@@ -15994,8 +16372,8 @@ export function TransfersView({
               </tr>
             </thead>
             <tbody>
-              {transfers.length ? (
-                transfers.map((transfer) => {
+              {filteredTransfers.length ? (
+                displayedTransfers.map((transfer) => {
                   const source = warehouses.find(
                     (warehouse) => warehouse.id === transfer.sourceWarehouseId,
                   );
@@ -16005,14 +16383,13 @@ export function TransfersView({
                   const canDispatch =
                     permissions.recordWarehouseIds.includes(transfer.sourceWarehouseId);
                   const canReceive =
-                    permissions.approveWarehouseIds.includes(transfer.targetWarehouseId) &&
-                    ["approved", "not_required"].includes(transfer.qcStatus);
+                    permissions.approveWarehouseIds.includes(transfer.targetWarehouseId);
                   return (
-                    <tr key={transfer.id}>
+                    <tr key={transfer.id} id={`transfer-${transfer.id}`} tabIndex={-1} className={transfer.id === focusTransferId ? "notification-target-row" : undefined}>
                       <td>
                         <b>{transfer.transferNo}</b>
                         <small className="table-subline">
-                          {normalizeJalaliDate(transfer.requestedAt)}
+                          {displayDigits(normalizeJalaliDate(transfer.requestedAt))}
                         </small>
                       </td>
                       <td>
@@ -16037,9 +16414,9 @@ export function TransfersView({
                         </span>
                         {transfer.qcStatus !== "not_required" && (
                           <small className="table-subline">
-                            QC:{" "}
+                            سابقه QC (اطلاعاتی):{" "}
                             {transfer.qcStatus === "pending"
-                              ? "در انتظار"
+                              ? "نتیجه ثبت نشده"
                               : transfer.qcStatus === "approved"
                                 ? `تأیید ${transfer.qcByName}`
                                 : `رد ${transfer.qcByName}`}
@@ -16048,7 +16425,8 @@ export function TransfersView({
                       </td>
                       <td>
                         <div className="row-actions">
-                          {transfer.status === "requested" && canDispatch && (
+                          {transfer.isPurchaseCleanroom&&<small>دریافت شمارش‌شده از بخش «تحویل خرید به کلین‌روم» بالای صفحه</small>}
+                          {transfer.status === "requested" && canDispatch && !transfer.isPurchaseCleanroom && (
                             <button
                               type="button"
                               className="row-edit"
@@ -16057,47 +16435,7 @@ export function TransfersView({
                               ارسال از مبدا
                             </button>
                           )}
-                          {transfer.status === "dispatched" &&
-                            transfer.qcStatus === "pending" &&
-                            isQc && (
-                              <>
-                                <textarea
-                                  className="approval-comment compact-comment"
-                                  value={
-                                    qcComments[`transfer-${transfer.id}`] || ""
-                                  }
-                                  onChange={(event) =>
-                                    setQcComments((comments) => ({
-                                      ...comments,
-                                      [`transfer-${transfer.id}`]:
-                                        event.target.value,
-                                    }))
-                                  }
-                                  placeholder="توضیح QC…"
-                                />
-                                <button
-                                  type="button"
-                                  className="row-edit"
-                                  onClick={() =>
-                                    void act(transfer, "qc-approve")
-                                  }
-                                  disabled={saving}
-                                >
-                                  تأیید QC
-                                </button>
-                                <button
-                                  type="button"
-                                  className="row-delete"
-                                  onClick={() =>
-                                    void act(transfer, "qc-reject")
-                                  }
-                                  disabled={saving}
-                                >
-                                  رد QC
-                                </button>
-                              </>
-                            )}
-                          {transfer.status === "dispatched" && canReceive && (
+                          {transfer.status === "dispatched" && canReceive && !transfer.isPurchaseCleanroom && (
                             <button
                               type="button"
                               className="row-edit"
@@ -16114,12 +16452,16 @@ export function TransfersView({
               ) : (
                 <tr>
                   <td colSpan={7} className="empty-cell">
-                    هنوز حواله انتقالی ثبت نشده است.
+                    {loading ? "در حال دریافت حواله‌ها…" : loadError ? "دریافت حواله‌ها کامل نشد؛ دوباره تلاش کنید." : transferNeedle ? "حواله‌ای با این عبارت پیدا نشد." : "هنوز حواله انتقالی ثبت نشده است."}
                   </td>
                 </tr>
               )}
             </tbody>
-          </table>
+          </SortableTable>
+        </div>
+        <div className="warehouse-stock-pagination" role="status">
+          <span>{formatNumber(Math.min(transferVisibleCount,filteredTransfers.length))} از {formatNumber(filteredTransfers.length)} حواله</span>
+          {transferVisibleCount < filteredTransfers.length && <button type="button" className="secondary" onClick={() => setTransferVisibleCount(count => count + transferPageSize)}>نمایش {formatNumber(transferPageSize)} حوالهٔ بعدی</button>}
         </div>
       </article>
     </section>
@@ -16129,10 +16471,13 @@ export function TransfersView({
 export function PurchaseView({
   currentUser,
   warehouses,
-  requests: allRequests,
+  requests: suppliedRequests,
   history,
   onChanged,
   initialShowForm = false,
+  initialItems = [],
+  focusRequestId = "",
+  focusToken = "",
   section = "requests",
   loading = false,
   loadError = "",
@@ -16144,15 +16489,31 @@ export function PurchaseView({
   history: PurchaseHistory[];
   onChanged: () => Promise<void>;
   initialShowForm?: boolean;
+  initialItems?: any[];
+  focusRequestId?: string;
+  focusToken?: string;
   section?: string;
   loading?: boolean;
   loadError?: string;
   onRetry?: () => void;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
+  const [confirmedRequests,setConfirmedRequests]=useState<Record<string,PurchaseRequest>>({});
+  const allRequests=mergeCommittedPurchases(suppliedRequests,confirmedRequests) as PurchaseRequest[];
+  useEffect(()=>{setConfirmedRequests(previous=>{
+    const next={...previous};let changed=false;
+    for(const row of suppliedRequests)if(next[row.id]&&purchaseSnapshotCaughtUp(row,next[row.id])){delete next[row.id];changed=true;}
+    return changed?next:previous;
+  });},[suppliedRequests]);
+  const decisionLock=useRef(false);
+  const acceptCommitted=(row:PurchaseRequest)=>{setConfirmedRequests(previous=>({...previous,[row.id]:row}));setDetailRequest(current=>current?.id===row.id?row:current);};
+  const workspaceRef=useRef<HTMLElement>(null),createFormRef=useRef<HTMLFormElement>(null),editFormRef=useRef<HTMLFormElement>(null);
   const { active: activeDefinitions } = useMasterDefinitions();
   const purchaseUnits = activeDefinitions("unit").map((row) => row.name);
   type PurchaseItem = {
+    minimumSource?:{warehouseId:string;basis:string};purchaseGlobalUncoveredQuantity?:number;
+    catalogItemId?: string; itemCode?: string; lineId?: string; snapshotVersion?: number;
+    sourceType?: string; orderQuantities?: {orderId:string;quantity:number|string}[]; orderCoverage?: {orderId:string;remainingQuantity:number}[]; workOrderIds?: string[]; expectedShortage?: number; readRevision?: number; orderReferences?: {id:string;orderCode:string}[];
     itemName: string;
     quantity: string;
     unit: string;
@@ -16177,76 +16538,150 @@ export function PurchaseView({
     attachmentData: "",
   };
   const [showForm, setShowForm] = useState(initialShowForm);
-  const [rows, setRows] = useState<PurchaseItem[]>([{ ...emptyItem }]);
+  const purchaseUrlValue=(key:string,fallback="")=>typeof window==="undefined"?fallback:new URLSearchParams(window.location.search).get(key)||fallback;
+  const [requestQuery, setRequestQuery] = useState(()=>purchaseUrlValue("purchaseQ"));
+  const [requestDelay,setRequestDelay]=useState(()=>purchaseUrlValue('purchaseDelay','all'));
+  const [requestStatusFilter, setRequestStatusFilter] = useState(()=>purchaseUrlValue("purchaseStatus","all"));
+  const [requestPerson,setRequestPerson]=useState(()=>purchaseUrlValue("purchasePerson"));
+  const [requestFrom,setRequestFrom]=useState(()=>purchaseUrlValue("purchaseFrom"));
+  const [requestTo,setRequestTo]=useState(()=>purchaseUrlValue("purchaseTo"));
+  useEffect(()=>{
+    const url=new URL(window.location.href);if(url.searchParams.get("view")!=="purchase")return;
+    for(const [key,value] of Object.entries({purchaseDelay:requestDelay==='all'?'':requestDelay,purchaseQ:requestQuery,purchaseStatus:requestStatusFilter==="all"?"":requestStatusFilter,purchasePerson:requestPerson,purchaseFrom:requestFrom,purchaseTo:requestTo}))value?url.searchParams.set(key,value):url.searchParams.delete(key);
+    replaceAppLocation(window.history.state,"",url.pathname+url.search+url.hash);
+  },[requestQuery,requestStatusFilter,requestPerson,requestFrom,requestTo,requestDelay]);
+  const requestDateError=reportRangeError(requestFrom,requestTo);
+  const [purchaseFiltersOpen,setPurchaseFiltersOpen]=useState(false);
+  const [rows, setRows] = useState<PurchaseItem[]>(()=>initialItems.length?initialItems.map(row=>({...emptyItem,...row,quantity:String(row.quantity),warehouseId:row.minimumSource?row.warehouseId:""})):[{ ...emptyItem }]);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
   const [uploading,setUploading]=useState(0);
+  const [sourceRefreshing,setSourceRefreshing]=useState(false);
+  const sourceRefreshLock=useRef(false);
   const [smsTesting, setSmsTesting] = useState(false);
+  const [smsChecking, setSmsChecking] = useState(false);
   const [editingRequest, setEditingRequest] = useState<PurchaseRequest | null>(
     null,
   );
   const [editRows, setEditRows] = useState<PurchaseItem[]>([{ ...emptyItem }]);
+  const editingRequestIdRef=useRef<string|null>(null);
+  editingRequestIdRef.current=editingRequest?.id||null;
+  useEffect(()=>()=>{editingRequestIdRef.current=null;},[]);
   const [reviewComments, setReviewComments] = useState<Record<string, string>>(
     {},
   );
   const [detailRequest, setDetailRequest] = useState<PurchaseRequest | null>(
     null,
   );
+  const [receiptEditing,setReceiptEditing]=useState(false);
+  const [selectedReceiptId,setSelectedReceiptId]=useState("");
+  const closeReceiptContext=(closeDetail:boolean)=>{
+    const form=workspaceRef.current?.querySelector<HTMLFormElement>("form.purchase-receipt-editor");
+    void requestFormContextChange(form,()=>{setReceiptEditing(false);if(closeDetail)setDetailRequest(null);});
+  };
+  const openedFocusToken = useRef("");
+  useEffect(() => {
+    if (!focusRequestId || !focusToken || openedFocusToken.current === focusToken) return;
+    const target = allRequests.find(request => request.id === focusRequestId);
+    if (!target) return;
+    openedFocusToken.current = focusToken;
+    setDetailRequest(target);setReceiptEditing(false);
+    const traceQuery=new URLSearchParams(window.location.search),receiptId=traceQuery.get("purchaseReceiptId"),movementId=traceQuery.get("purchaseMovementId");
+    const receipt=target.receiptState?.receipts.find(row=>receiptId?row.id===receiptId:movementId?row.lines.some(line=>line.movementId===movementId):false);
+    setSelectedReceiptId(receipt?.id||"");
+  }, [suppliedRequests, confirmedRequests, focusRequestId, focusToken]);
+  useEffect(()=>{if(!loading)setDetailRequest(current=>current?allRequests.find(row=>row.id===current.id)||null:null);},[suppliedRequests,confirmedRequests,loading]);
   useEffect(() => {
     if (initialShowForm) setShowForm(true);
   }, [initialShowForm]);
-  const canApprovePurchase = userCan(currentUser, "purchase", "approve");
-  const canEditPurchase = userCan(currentUser, "purchase", "edit");
+  const canApprovePurchase = currentUser.id === "usr-milad-zamani" && userCan(currentUser, "purchase", "approve");
+  const canEditPurchase = !["usr-saghian", "usr-ghavamzadeh"].includes(currentUser.id) && userCan(currentUser, "purchase", "edit");
   const isManager = canApprovePurchase || canEditPurchase;
-  const isRequester = userCan(currentUser, "purchase", "record");
+  const canRecordPurchase = userCan(currentUser, "purchase", "record");
+  const isRequester = canRecordPurchase;
+  const isAuditOwner = isQaOwner(currentUser);
   const isBuyer = currentUser.id === "usr-saghian";
   const isWarehouseReceiver = currentUser.id === "usr-ghavamzadeh";
-  const activeRequests = isBuyer
-    ? allRequests.filter((request) => request.status === "approved" || request.status === "purchasing")
+  const activeRequests = isAuditOwner
+    ? allRequests.filter((request) =>
+        request.status === "pending" || request.status === "under_review" || request.status === "approved" || request.status === "purchasing" || ["purchased","partially_received"].includes(request.status),
+      )
+    : isBuyer
+    ? allRequests.filter((request) => request.status === "approved" || request.status === "purchasing" || (request.requestedByUserId===currentUser.id && ["pending","under_review","purchased","partially_received"].includes(request.status)))
     : isWarehouseReceiver
-      ? allRequests.filter((request) => request.status === "purchased")
+      ? allRequests.filter((request) => ["purchased","partially_received"].includes(request.status) || (request.requestedByUserId===currentUser.id && ["pending","under_review","approved","purchasing"].includes(request.status)))
       : isManager
         ? allRequests.filter(
             (request) =>
-              request.status === "pending" || request.status === "approved" || request.status === "purchasing",
+              request.status === "pending" || request.status === "under_review" || request.status === "approved" || request.status === "purchasing",
           )
         : allRequests.filter(
             (request) =>
-              request.status === "pending" || request.status === "approved" || request.status === "purchasing",
+              request.status === "pending" || request.status === "under_review" || request.status === "approved" || request.status === "purchasing",
           );
-  const archivedRequests = isBuyer
+  const archivedRequests = isAuditOwner
+    ? allRequests.filter((request) =>
+        request.status === "received" || request.status === "rejected",
+      )
+    : isBuyer
     ? allRequests.filter(
         (request) =>
-          request.status === "purchased" || request.status === "received",
+          (["purchased","partially_received"].includes(request.status) && request.requestedByUserId!==currentUser.id) || request.status === "received" || (request.status === "rejected" && request.requestedByUserId===currentUser.id),
       )
     : isWarehouseReceiver
-      ? allRequests.filter((request) => request.status === "received")
+      ? allRequests.filter((request) => request.status === "received" || (request.status === "rejected" && request.requestedByUserId===currentUser.id))
       : allRequests.filter(
           (request) =>
-            request.status === "purchased" ||
+            ["purchased","partially_received"].includes(request.status) ||
             request.status === "received" ||
             request.status === "rejected",
         );
   const requests = activeRequests;
   const labels: Record<PurchaseRequest["status"], string> = {
     pending: "در انتظار تأیید",
+    under_review: "در حال بررسی",
     approved: "درخواست",
     purchasing: "در حال خرید",
     rejected: "ردشده",
     purchased: "خرید انجام شد",
     received: "تحویل انبار",
+    partially_received: "دریافت بخشی",
   };
-  const currentActionGuide = isBuyer
-    ? "درخواست را بررسی و «شروع خرید» را بزنید؛ پس از انجام خرید، «خرید انجام شد» را ثبت کنید."
+  const normalizedRequestQuery = normalizeSelectSearch(requestQuery);
+  const matchesRequestFilters = (request: PurchaseRequest) =>
+    matchesPurchaseList(request,{status:requestStatusFilter,person:requestPerson,from:requestFrom,to:requestTo,delay:requestDelay}) &&
+    (!normalizedRequestQuery || normalizeSelectSearch([
+      request.requestNo,
+      request.subject,
+      request.requestedByName,
+      request.supplierName,
+      request.notes,
+      request.items,
+      normalizeJalaliDate(request.createdAt),
+      labels[request.status],
+    ].join(" ")).includes(normalizedRequestQuery));
+  const visibleRequests = requests.filter(matchesRequestFilters);
+  const visibleArchivedRequests = archivedRequests.filter(matchesRequestFilters);
+  const filterableStatuses = new Set((section === "history" ? archivedRequests : requests).map(request => request.status));
+  const currentActionGuide = isAuditOwner
+    ? "درخواست‌های باز، از تأیید تا تحویل انبار، در کارپوشه‌اند؛ موارد تحویل‌شده و ردشده در آرشیو قرار می‌گیرند."
+    : isBuyer
+    ? "درخواست جدید خودتان را هم می‌توانید ثبت کنید؛ خرید دیگر درخواست‌ها فقط پس از تأیید مدیر با «شروع خرید» و سپس «خرید انجام شد» ادامه می‌یابد."
     : isWarehouseReceiver
-      ? "فقط خریدهای ثبت‌شده را می‌بینید؛ هنگام تحویل، Lot هر قلم را ثبت کنید."
-      : isManager
-        ? "درخواست‌های در انتظار را تأیید یا رد کنید؛ پس از تأیید، مسئول خرید ادامه می‌دهد."
+      ? "درخواست‌های خودتان و خریدهای منتظر تحویل را می‌بینید؛ برای درخواست جدید از دکمهٔ بالا استفاده کنید. هنگام تحویل، Lot هر قلم را ثبت کنید."
+      : canApprovePurchase
+        ? "درخواست‌های در انتظار را تأیید، رد یا در حال بررسی کنید؛ درخواست در حال بررسی برای ویرایش و تصمیم بعدی در کارپوشه می‌ماند."
+        : isManager
+          ? "درخواست‌های قابل مشاهده را بررسی کنید؛ تأیید یا رد فقط با مدیر است."
         : isRequester
           ? "درخواست جدید ثبت کنید و وضعیت آن را تا تحویل انبار پیگیری کنید."
           : "در این بخش فقط درخواست‌های مجاز برای نقش شما نمایش داده می‌شود.";
   const openNewRequest = () => {
+    if(saving||uploading)return;
+    if(showForm&&!editingRequest){createFormRef.current?.scrollIntoView({behavior:"smooth",block:"start"});return;}
+    void requestWorkspaceChange(workspaceRef.current,()=>{
+    setEditingRequest(null);setRows([{...emptyItem}]);
     setError("");
     setMessage("");
     setDetailRequest(null);
@@ -16256,6 +16691,7 @@ export function PurchaseView({
         .getElementById("purchase-new-request")
         ?.scrollIntoView({ behavior: "smooth", block: "start" }),
     );
+    });
   };
   const uploadLineAttachment = async (
     file: File | undefined,
@@ -16279,6 +16715,8 @@ export function PurchaseView({
             : item,
         ),
       );
+      const form=update===setRows?createFormRef.current:editFormRef.current;
+      form?.dispatchEvent(new Event("bpa:form-unsaved",{bubbles:true}));
     } catch (uploadError) {
       setError(
         uploadError instanceof Error
@@ -16289,19 +16727,22 @@ export function PurchaseView({
   };
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if(saving)return;
     if(uploading){setError("تا پایان بارگذاری پیوست صبر کنید.");return;}
+    const submittedForm=event.currentTarget;
+    const issues=purchaseItemsReview(rows,warehouses);
+    if(issues.length){setError(issues[0].message);focusReviewTarget(submittedForm,issues[0].target);return;}
     setSaving(true);
     setError("");
     const form = new FormData(event.currentTarget);
-    const items = rows.filter(
-      (row) => row.itemName && Number(row.quantity) > 0,
-    );
+    const items=rows.map(row=>({...row,itemName:row.itemName.trim(),quantity:purchaseQuantity(row.quantity),orderQuantities:row.orderQuantities?.map(a=>({...a,quantity:purchaseReceiptQuantity(a.quantity)}))}));
     try {
       const response = await operationFetch("/api/purchase-requests", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "create",
+          sourceType: rows.some(row=>row.sourceType==="production_shortage")?"production_shortage":undefined,
           priority: form.get("priority"),
           notes: form.get("notes"),
           items,
@@ -16314,7 +16755,7 @@ export function PurchaseView({
       };
       if (!response.ok) throw new Error(data.error || "ثبت درخواست انجام نشد.");
       setMessage(`درخواست ${data.purchaseRequest?.requestNo || ""} با موفقیت ثبت شد.`);
-      setShowForm(false);
+      markFormSaved(submittedForm);setShowForm(false);
       setRows([{ ...emptyItem }]);
       const smsNotice=await purchaseSmsNotice(data,deliverSignedSmsRelay);
       if(smsNotice)setMessage(`درخواست ${data.purchaseRequest?.requestNo || ""} با موفقیت ثبت شد. ${smsNotice}`);
@@ -16327,45 +16768,30 @@ export function PurchaseView({
   };
   const changeStatus = async (
     request: PurchaseRequest,
-    action: "approve" | "reject" | "start-purchase" | "mark-purchased" | "mark-received",
+    action: "under-review" | "approve" | "reject" | "start-purchase" | "mark-purchased" | "mark-received",
   ) => {
-    setError("");
+    if(saving||uploading||decisionLock.current)return;
+    decisionLock.current=true;
+    try {
+    setError("");setMessage("");
     const payload: {
       action: string;
       id: string;
       lots?: Record<string, string>;
       approvalComment?: string;
     } = { action, id: request.id };
-    if (action === "approve" || action === "reject")
-      payload.approvalComment = reviewComments[request.id]?.trim() || "";
-    if (action === "mark-received") {
-      let receivedItems: { itemName: string }[] = [];
-      try {
-        receivedItems = JSON.parse(request.items);
-      } catch {
-        // Invalid legacy item payloads are handled as an empty list.
-      }
-      const values = await openDialog({
-        title: "ثبت تحویل خرید به انبار",
-        description: `برای هر قلم درخواست ${request.requestNo} شماره Lot یا پارت دریافتی را ثبت کنید.`,
-        confirmLabel: "ثبت تحویل",
-        fields: receivedItems.map((item, index) => ({
-          name: `lot_${index}`,
-          label: `Lot / پارت «${item.itemName}»`,
-          required: true,
-        })),
+    if (action === "approve" || action === "reject" || action === "under-review") {
+      const decision = await openDialog({title: action === "reject" ? "رد درخواست خرید" : action === "under-review" ? "بررسی درخواست خرید" : "تأیید درخواست خرید",
+        description: `درخواست ${request.requestNo} · ${request.subject}`,tone: action === "reject" ? "danger" : "default",
+        confirmLabel: action === "reject" ? "ثبت رد درخواست" : action === "under-review" ? "ثبت در حال بررسی" : "تأیید و ارسال به خرید",
+        fields: [{name:"reason",label:action === "reject" ? "علت رد درخواست" : action === "under-review" ? "توضیح بررسی (اختیاری)" : "توضیح تأیید (اختیاری)",type:"textarea",required:action === "reject"}]
       });
-      if (!values) return;
-      const lots: Record<string, string> = {};
-      for (const [index, item] of receivedItems.entries()) {
-        const lot = values[`lot_${index}`]?.trim();
-        if (!lot) {
-          setError(`Lot «${item.itemName}» الزامی است.`);
-          return;
-        }
-        lots[String(index)] = lot;
-      }
-      payload.lots = lots;
+      if(!decision)return;
+      payload.approvalComment=decision.reason?.trim() || reviewComments[request.id]?.trim() || "";
+    }
+    if (action === "mark-received") {
+      try {purchaseReceiptDraft(request);}catch(cause){setError(cause instanceof Error?cause.message:"اقلام این درخواست قابل خواندن نیستند؛ مرجع درخواست را بررسی کنید.");return;}
+      setDetailRequest(request);setReceiptEditing(true);setSelectedReceiptId("");return;
     }
     setSaving(true);
     try {
@@ -16378,25 +16804,69 @@ export function PurchaseView({
       error?: string;
       relayRequest?: SmsRelayRequest | null;
       smsStatus?: string;
+      purchaseRequest?: PurchaseRequest;
     };
     if (!response.ok) {
       setError(data.error || "عملیات انجام نشد.");
       return;
     }
-    setMessage("تغییر وضعیت درخواست با موفقیت ثبت شد.");
-    const smsNotice=await purchaseSmsNotice(data,deliverSignedSmsRelay);
-    if(smsNotice)setMessage(`تغییر وضعیت ثبت شد. ${smsNotice}`);
+    acceptCommitted(committedPurchase(request,action,data) as PurchaseRequest);
+    const committedMessage=`تغییر وضعیت درخواست ${request.requestNo} با موفقیت ثبت شد.`;
+    setMessage(committedMessage);
+    void onChanged().catch(()=>setMessage(previous=>previous+" فهرست تازه نشد؛ وضعیت ثبت‌شده حفظ شد."));
+    void purchaseSmsNotice(data,deliverSignedSmsRelay).then(smsNotice=>{
+      if(smsNotice)setMessage(previous=>previous.includes(request.requestNo)?`${previous} ${smsNotice}`:previous);
+    });
     setReviewComments((comments) => ({ ...comments, [request.id]: "" }));
-    try { await onChanged(); } catch { setMessage(previous=>previous+" فهرست تازه نشد؛ صفحه را تازه کنید."); }
+
     } catch(cause){setError(cause instanceof Error?cause.message:"عملیات انجام نشد.");} finally{setSaving(false);}
+    } finally {decisionLock.current=false;}
+  };
+  const submitReceipt = async (request:PurchaseRequest,receiptLines:PurchaseReceiptInput[],submittedForm:HTMLFormElement,stagingWarehouseId?:string) => {
+    if(saving||decisionLock.current)return;decisionLock.current=true;setSaving(true);setError("");setMessage("");
+    try {
+      const response=await operationFetch("/api/purchase-requests",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"mark-received",id:request.id,receiptLines,...(stagingWarehouseId?{stagingWarehouseId}:{})})},currentUser.id);
+      const data=await response.json() as {error?:string;purchaseRequest?:PurchaseRequest;receiptId?:string};
+      if(!response.ok)throw Error(data.error||"ثبت دریافت انجام نشد.");
+      if(!data.purchaseRequest?.receiptState||!data.receiptId||!data.purchaseRequest.receiptState.receipts.some(receipt=>receipt.id===data.receiptId))throw Error("پاسخ رسید کامل نیست؛ نتیجهٔ ثبت قبلی را بررسی کنید و دوباره ثبت نکنید.");
+      markFormSaved(submittedForm);acceptCommitted(committedPurchase(request,"mark-received",data) as PurchaseRequest);setSelectedReceiptId(data.receiptId);setReceiptEditing(false);
+      setMessage("این دریافت ثبت شد؛ اصل درخواست محفوظ است. رسید و گردش‌های دقیق در پایین نمایش داده می‌شوند.");
+      void onChanged().catch(()=>setMessage(previous=>previous+" فهرست تازه نشد؛ رسید ثبت‌شده حفظ شد."));
+    } catch(cause){setError(cause instanceof Error?cause.message:"ثبت دریافت انجام نشد.");}
+    finally {setSaving(false);decisionLock.current=false;}
+  };
+  const recoverReceipt = async (result:{documentId:string;requestKey?:string}) => {
+    const response=await fetch(`/api/purchase-requests?requestId=${encodeURIComponent(result.documentId)}`,{cache:"no-store"});
+    const data=await response.json() as {requests?:PurchaseRequest[];error?:string};
+    if(!response.ok)throw Error(data.error||"دریافت رسید عملیات انجام نشد.");
+    const request=data.requests?.find(row=>row.id===result.documentId),receipt=request?.receiptState?.receipts.find(row=>row.operationKey===result.requestKey&&row.receivedByUserId===currentUser.id);
+    if(!request||!receipt)throw Error("رسید دقیق این عملیات در دسترس نیست؛ دوباره ثبت نکنید و مرجع عملیات را بررسی کنید.");
+    acceptCommitted(request);setDetailRequest(request);setReceiptEditing(false);setSelectedReceiptId(receipt.id);
+  };
+  const refreshMinimumEdit=async()=>{
+    if(!editingRequest||sourceRefreshing)return;
+    const requestId=editingRequest.id;
+    setSourceRefreshing(true);setError('');
+    try{
+      const response=await fetch('/api/purchase-minimum?requestId='+encodeURIComponent(requestId),{cache:'no-store'}),data=await response.json();
+      if(!response.ok||!Array.isArray(data.rows))throw Error(data.error||'تازه‌سازی مبنا انجام نشد.');
+      if(editingRequestIdRef.current!==requestId)return;
+      const updated=editRows.map(row=>{
+        if(!row.minimumSource)return row;
+        const current=data.rows.find((candidate:any)=>candidate.catalogItemId===row.catalogItemId&&candidate.unit===row.unit&&candidate.warehouseId===row.warehouseId);
+        if(!current?.eligible)throw Error('کسری این قلم دیگر قابل درخواست نیست؛ مبنا را بررسی کنید.');
+        return {...row,minimumSource:current.minimumSource};
+      });
+      setEditRows(current=>editingRequestIdRef.current!==requestId?current:current.map(row=>{const fresh=updated.find(item=>item.lineId===row.lineId&&item.catalogItemId===row.catalogItemId&&item.unit===row.unit&&item.warehouseId===row.warehouseId);return fresh?{...row,minimumSource:fresh.minimumSource}:row}));setMessage('مبنای حداقل موجودی تازه شد؛ مقدارهای واردشده حفظ شدند.');
+    }catch(error){if(editingRequestIdRef.current===requestId)setError(error instanceof Error?error.message:'تازه‌سازی مبنا انجام نشد.');}finally{setSourceRefreshing(false);}
   };
   const startEdit = (request: PurchaseRequest) => {
     let parsed: PurchaseItem[] = [];
+    if(saving||uploading)return;
     try {
       parsed = JSON.parse(request.items);
-    } catch {
-      // Invalid legacy item payloads are handled as an empty list.
-    }
+      if(!Array.isArray(parsed)||!parsed.length||parsed.some(row=>!row||typeof row!=="object"))throw Error();
+    } catch {setError("اقلام درخواست قابل خواندن نیستند؛ فرم باز شما حفظ شد.");return;}
     const normalized = parsed.map((row) => ({
       ...emptyItem,
       ...row,
@@ -16404,26 +16874,60 @@ export function PurchaseView({
       supplierName: row.supplierName || request.supplierName,
       attachmentUrl: row.attachmentUrl || request.attachmentUrl,
     }));
+    void requestWorkspaceChange(workspaceRef.current,()=>{setShowForm(false);
     setEditingRequest(request);
     setEditRows(normalized.length ? normalized : [{ ...emptyItem }]);
-    setError("");
+    setError("");setMessage("");
+    requestAnimationFrame(()=>editFormRef.current?.scrollIntoView({behavior:"smooth",block:"start"}));
+    });
+  };
+  const refreshEditSource = async () => {
+    if(saving||uploading||sourceRefreshLock.current||!editingRequest||!canEditPurchase)return;
+    const requestId=editingRequest.id;
+    sourceRefreshLock.current=true;setSourceRefreshing(true);setSaving(true);setError("");setMessage("");
+    try {
+      const response=await fetch(`/api/purchase-requests?requestId=${encodeURIComponent(requestId)}&refreshSource=1&lineIds=${encodeURIComponent(JSON.stringify(editRows.map(row=>row.lineId)))}`,{cache:"no-store",signal:AbortSignal.timeout(20000)});
+      const data=await response.json() as {error?:string;sourceDraft?:{requestId:string;sourceType:string;items:PurchaseItem[]}};
+      if(editingRequestIdRef.current!==requestId)return;
+      if(!response.ok)throw Error(data.error||"تازه‌سازی مبنای کسری انجام نشد؛ دستور، BOM، واحد و دسترسی منبع را بررسی کنید.");
+      const draft=data.sourceDraft;
+      if(!draft||draft.requestId!==requestId||draft.sourceType!=="production_shortage"||!Array.isArray(draft.items))throw Error("پاسخ مبنای کسری کامل نیست؛ فرم شما حفظ شد. دوباره تلاش کنید.");
+      const orderKey=(ids?:string[])=>JSON.stringify([...(ids||[])].sort());
+      const refreshed=editRows.map(row=>{
+        const matches=draft.items.filter(fresh=>fresh.lineId===row.lineId&&fresh.catalogItemId===row.catalogItemId&&fresh.unit===row.unit&&orderKey(fresh.workOrderIds)===orderKey(row.workOrderIds));
+        const fresh=matches[0];
+        if(!row.lineId||matches.length!==1||fresh.sourceType!=="production_shortage"||!Number.isSafeInteger(fresh.readRevision)||!Number.isFinite(fresh.expectedShortage)||Number(fresh.expectedShortage)<=0)throw Error("هویت یا کسری منبع تغییر کرده است؛ دستور، BOM و واحد را بررسی کنید. مقادیر فرم حفظ شدند.");
+        return {...row,sourceType:fresh.sourceType,workOrderIds:fresh.workOrderIds,expectedShortage:fresh.expectedShortage,readRevision:fresh.readRevision,orderReferences:fresh.orderReferences,orderCoverage:fresh.orderCoverage,purchaseGlobalUncoveredQuantity:fresh.purchaseGlobalUncoveredQuantity};
+      });
+      setEditRows(current=>editingRequestIdRef.current!==requestId?current:current.map(row=>{
+        const fresh=refreshed.find(candidate=>candidate.lineId===row.lineId&&candidate.catalogItemId===row.catalogItemId&&candidate.unit===row.unit&&orderKey(candidate.workOrderIds)===orderKey(row.workOrderIds));
+        return fresh?{...row,sourceType:fresh.sourceType,workOrderIds:fresh.workOrderIds,expectedShortage:fresh.expectedShortage,readRevision:fresh.readRevision,orderReferences:fresh.orderReferences,orderCoverage:fresh.orderCoverage,purchaseGlobalUncoveredQuantity:fresh.purchaseGlobalUncoveredQuantity}:row;
+      }));
+      setMessage(`مبنای کسری تازه شد؛ کسری و نسخهٔ تازهٔ هر قلم را بررسی کنید و سپس ذخیره کنید. نسخه: ${[...new Set(refreshed.map(row=>row.readRevision))].join("، ")}`);
+      editFormRef.current?.dispatchEvent(new Event("bpa:form-unsaved",{bubbles:true}));
+    }catch(cause){if(editingRequestIdRef.current===requestId)setError(cause instanceof Error?cause.message:"تازه‌سازی مبنای کسری انجام نشد؛ دوباره تلاش کنید. مقادیر فرم حفظ شدند.");}
+    finally{sourceRefreshLock.current=false;setSourceRefreshing(false);setSaving(false);}
   };
   const saveEdit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if(uploading){setError("تا پایان بارگذاری پیوست صبر کنید.");return;}
+    if(saving)return;
     if (!editingRequest) return;
+    const submittedForm=event.currentTarget;
+    const issues=purchaseItemsReview(editRows,warehouses,JSON.parse(editingRequest.items));
+    if(issues.length){setError(issues[0].message);focusReviewTarget(submittedForm,issues[0].target);return;}
     setSaving(true);
-    setError("");
+    setError("");setMessage("");
     const form = new FormData(event.currentTarget);
-    const items = editRows.filter(
-      (row) => row.itemName && Number(row.quantity) > 0,
-    );
+    if(!String(form.get("editComment")||"").trim()){setError("علت ویرایش درخواست را وارد کنید.");submittedForm.querySelector<HTMLTextAreaElement>('[name="editComment"]')?.focus();setSaving(false);return;}
+    const items=editRows.map(row=>({...row,itemName:row.itemName.trim(),quantity:purchaseQuantity(row.quantity),orderQuantities:row.orderQuantities?.map(a=>({...a,quantity:purchaseReceiptQuantity(a.quantity)}))}));
     try {
       const response = await operationFetch("/api/purchase-requests", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "edit-request",
+          sourceType: editingRequest.sourceType||editingRequest.source_type||(editRows.some(row=>row.sourceType==="production_shortage")?"production_shortage":undefined),
           id: editingRequest.id,
           priority: form.get("priority"),
           notes: form.get("notes"),
@@ -16434,17 +16938,30 @@ export function PurchaseView({
       const data = (await response.json()) as { error?: string };
       if (!response.ok)
         throw new Error(data.error || "ویرایش درخواست انجام نشد.");
+      markFormSaved(submittedForm);
+      setMessage(`ویرایش درخواست ${editingRequest.requestNo} ثبت شد.`);
       setEditingRequest(null);
-      await onChanged();
+      try{await onChanged();}catch{setMessage(previous=>previous+" فهرست تازه نشد؛ ویرایش را دوباره ثبت نکنید.");}
     } catch (e) {
       setError(e instanceof Error ? e.message : "ویرایش درخواست انجام نشد.");
     } finally {
       setSaving(false);
     }
   };
-  // Kept only for compatibility with the older, unreachable form markup below;
-  // the public interface no longer exposes SMS test controls.
+  const checkPurchaseSms = async () => {
+    if(smsTesting||smsChecking)return;
+    setSmsChecking(true);setError("");setMessage("");
+    try {
+      const response=await fetch('/api/purchase-requests?smsDiagnostics=1',{signal:AbortSignal.timeout(12000)});
+      const data=await response.json() as {error?:string;host?:string;message?:string;ready?:boolean};
+      if(!response.ok)throw Error(data.error||'بررسی اتصال پیامک انجام نشد.');
+      const result=`بررسی اتصال پیامک: ${data.host?`رلهٔ فعال ${data.host} — `:''}${data.message||''}`;
+      if(data.ready)setMessage(result);else setError(result);
+    }catch(e){setError(e instanceof Error?e.message:'بررسی اتصال پیامک انجام نشد؛ پیامکی ارسال نشد.');}
+    finally{setSmsChecking(false);}
+  };
   const testPurchaseSms = async (recipient: "manager" | "buyer") => {
+    if(smsTesting||smsChecking)return;
     setSmsTesting(true);
     setError("");
     setMessage("");
@@ -16457,19 +16974,14 @@ export function PurchaseView({
       });
       const data = (await response.json()) as {
         sent?: boolean;
-        relayRequest?: unknown;
+        relayRequest?: SmsRelayRequest | null;
         provider?: string;
         reason?: string;
         error?: string;
       };
       if (!response.ok) throw new Error(data.error || data.reason || "آزمون پیامک انجام نشد.");
-      setMessage(
-        data.sent
-          ? `آزمون پیامک ${recipient === "manager" ? "زمانی" : "سقاییان"} با موفقیت به سرویس ارسال تحویل شد${data.provider ? ` (${data.provider})` : ""}.`
-          : data.relayRequest
-            ? `آزمون پیامک ${recipient === "manager" ? "زمانی" : "سقاییان"} در صف ارسال قرار گرفت.`
-            : data.reason || "سرویس پیامک ارسال را تأیید نکرد.",
-      );
+      await completeSmsTest(data,deliverSignedSmsRelay);
+      setMessage(`پیامک آزمایشی ${recipient === "manager" ? "مدیر" : "سقاییان"} به سرویس ارسال تحویل شد. دریافت روی گوشی باید جداگانه بررسی شود.`);
     } catch (smsError) {
       setError(smsError instanceof Error ? smsError.message : "آزمون پیامک انجام نشد.");
     } finally {
@@ -16479,6 +16991,7 @@ export function PurchaseView({
   const historyLabels: Record<string, string> = {
     create: "ثبت درخواست",
     edit: "ویرایش درخواست",
+    "under-review": "در حال بررسی",
     approve: "تأیید درخواست",
     reject: "رد درخواست",
     sms_manager: "اطلاع به مدیر",
@@ -16490,7 +17003,7 @@ export function PurchaseView({
   const readableHistory = (entry: PurchaseHistory) =>
     historyLabels[entry.action] || "ثبت گردش";
   const historyDetail = (entry: PurchaseHistory) =>
-    entry.action === "edit" && entry.comment ? entry.comment : "—";
+    ["edit","under-review"].includes(entry.action) && entry.comment ? entry.comment : "—";
   // Older requests can predate purchase_request_history. Preserve their
   // already-recorded lifecycle fields in the visible timeline so the archive
   // remains useful after an upgrade.
@@ -16550,35 +17063,54 @@ export function PurchaseView({
         return entries;
       });
   const displayedHistory = [...history, ...legacyHistory.filter(entry => !history.some(saved => saved.purchaseRequestId === entry.purchaseRequestId && saved.action === entry.action))];
+  const requestById = new Map(allRequests.map(request => [request.id, request]));
+  const visibleHistory = displayedHistory.filter(entry => {
+    const request = requestById.get(entry.purchaseRequestId);
+    if (request ? !matchesPurchaseList(request,{status:requestStatusFilter,person:requestPerson,from:requestFrom,to:requestTo,delay:requestDelay}) : (requestStatusFilter!=="all"||requestPerson||requestFrom||requestTo)) return false;
+    if (!normalizedRequestQuery) return true;
+    return normalizeSelectSearch([
+      entry.requestNo,
+      entry.comment,
+      entry.createdByName,
+      normalizeJalaliDate(entry.createdAt),
+      request?.subject,
+      request?.requestedByName,
+      request?.items,
+    ].join(" ")).includes(normalizedRequestQuery);
+  });
   const historyPanel = (
     <>
       <article className="panel table-panel archive-panel purchase-archive">
         <div className="panel-head">
           <div>
             <h3>
-              {isBuyer
+              {isAuditOwner
+                ? "آرشیو درخواست‌های خرید"
+                : isBuyer
                 ? "آرشیو خریدهای سقاییان"
                 : isWarehouseReceiver
                   ? "آرشیو تحویل‌های قوام‌زاده"
                   : "آرشیو درخواست‌های خرید"}
             </h3>
             <p>
-              {isBuyer
+              {isAuditOwner
+                ? "درخواست‌های تحویل‌شده یا ردشده همراه با گردش‌های مرتبط نمایش داده می‌شوند."
+                : isBuyer
                 ? "درخواست‌ها بلافاصله پس از ثبت خرید به این بخش منتقل می‌شوند."
                 : isWarehouseReceiver
-                  ? "درخواست‌ها بلافاصله پس از ثبت تحویل انبار به این بخش منتقل می‌شوند."
+                  ? "درخواست‌ها پس از دریافت کامل به این بخش منتقل می‌شوند؛ دریافت بخشی در کارپوشه می‌ماند."
                   : "درخواست‌های خریداری‌شده، تحویل‌شده یا ردشده از کارپوشه فعال جدا نگهداری می‌شوند؛ خرید انجام‌شده هنوز ممکن است منتظر تحویل انبار باشد."}
             </p>
           </div>
           <span className="badge blue">
-            {formatNumber(archivedRequests.length)} مورد
+            {formatNumber(visibleArchivedRequests.length)} از {formatNumber(archivedRequests.length)} مورد
           </span>
         </div>
         <div className="responsive-table">
-          <table>
+          <CollectionTable label="سوابق خرید" searchable={false} compactMobile>
             <thead>
               <tr>
-                <th>شماره</th>
+                <th>شماره</th><th>تاریخ ثبت</th>
                 <th>اقلام</th>
                 <th>درخواست‌کننده</th>
                 <th>وضعیت فعلی</th>
@@ -16586,17 +17118,15 @@ export function PurchaseView({
               </tr>
             </thead>
             <tbody>
-              {archivedRequests.length ? (
-                archivedRequests.map((request) => (
+              {visibleArchivedRequests.length ? (
+                visibleArchivedRequests.map((request) => (
                   <tr key={request.id}>
                     <td>
-                      <b>{request.requestNo}</b>
-                      <small className="table-subline">
-                        {normalizeJalaliDate(request.createdAt)}
-                      </small>
+                      <b>{<bdi dir="ltr">{request.requestNo}</bdi>}</b>
                     </td>
+                    <td data-sort-value={request.createdAt}>{displayDigits(normalizeJalaliDate(request.createdAt))}</td>
                     <td>{request.subject}</td>
-                    <td>{request.requestedByName}</td>
+                    <td data-sort-value={request.requestedByName}>{request.requestedByName}</td>
                     <td>
                       <span className="status done">
                         {labels[request.status]}
@@ -16606,7 +17136,7 @@ export function PurchaseView({
                       <button
                         type="button"
                         className="secondary small-action"
-                        onClick={() => setDetailRequest(request)}
+                        onClick={() => {setDetailRequest(request);setReceiptEditing(false);setSelectedReceiptId("");}}
                       >
                         مشاهده جزئیات
                       </button>
@@ -16615,13 +17145,13 @@ export function PurchaseView({
                 ))
               ) : (
                 <tr>
-                  <td colSpan={5} className="empty-cell">
-                    هنوز موردی به این آرشیو منتقل نشده است.
+                  <td colSpan={6} className="empty-cell">
+                    {archivedRequests.length ? "درخواستی با این فیلتر پیدا نشد." : "هنوز موردی به این آرشیو منتقل نشده است."}
                   </td>
                 </tr>
               )}
             </tbody>
-          </table>
+          </CollectionTable>
         </div>
       </article>
       <article className="panel table-panel purchase-history">
@@ -16634,11 +17164,11 @@ export function PurchaseView({
             </p>
           </div>
           <span className="badge blue">
-            {formatNumber(displayedHistory.length)} رویداد
+            {formatNumber(visibleHistory.length)} از {formatNumber(displayedHistory.length)} رویداد
           </span>
         </div>
         <div className="responsive-table">
-          <table>
+          <CollectionTable label="سوابق خرید" searchable={false} compactMobile>
             <thead>
               <tr>
                 <th>زمان</th>
@@ -16649,8 +17179,8 @@ export function PurchaseView({
               </tr>
             </thead>
             <tbody>
-              {displayedHistory.length ? (
-                [...displayedHistory]
+              {visibleHistory.length ? (
+                [...visibleHistory]
                   .sort(
                     (left, right) =>
                       left.createdAt.localeCompare(right.createdAt) ||
@@ -16662,18 +17192,18 @@ export function PurchaseView({
                     );
                     return (
                       <tr key={entry.id}>
-                        <td>{formatJalaliDateTime(entry.createdAt)}</td>
+                        <td>{displayDigits(formatJalaliDateTime(entry.createdAt))}</td>
                         <td>
                           {request ? (
                             <button
                               type="button"
                               className="text-button"
-                              onClick={() => setDetailRequest(request)}
+                              onClick={() => {setDetailRequest(request);setReceiptEditing(false);setSelectedReceiptId("");}}
                             >
-                              {entry.requestNo}
+                              {<bdi dir="ltr">{entry.requestNo}</bdi>}
                             </button>
                           ) : (
-                            <b>{entry.requestNo}</b>
+                            <b>{<bdi dir="ltr">{entry.requestNo}</bdi>}</b>
                           )}
                         </td>
                         <td>{readableHistory(entry)}</td>
@@ -16685,144 +17215,48 @@ export function PurchaseView({
               ) : (
                 <tr>
                   <td colSpan={5} className="empty-cell">
-                    تاریخچه درخواست‌های جدید از این نسخه ثبت می‌شود.
+                    {displayedHistory.length ? "رویدادی با این فیلتر پیدا نشد." : "تاریخچه درخواست‌های جدید از این نسخه ثبت می‌شود."}
                   </td>
                 </tr>
               )}
             </tbody>
-          </table>
+          </CollectionTable>
         </div>
       </article>
     </>
   );
-  const purchaseLineEditor = (
-    row: PurchaseItem,
-    index: number,
-    update: (fn: (all: PurchaseItem[]) => PurchaseItem[]) => void,
-    allRows: PurchaseItem[],
-  ) => (
-    <div className="purchase-item-row purchase-item-row-expanded" key={index}>
-      <input
-        className="purchase-item-name"
-        value={row.itemName}
-        onChange={(e) =>
-          update((all) =>
-            all.map((item, i) =>
-              i === index ? { ...item, itemName: e.target.value } : item,
-            ),
-          )
-        }
-        placeholder="نام کالا"
-        required
-      />
-      <input
-        value={row.quantity}
-        onChange={(e) =>
-          update((all) =>
-            all.map((item, i) =>
-              i === index ? { ...item, quantity: e.target.value } : item,
-            ),
-          )
-        }
-        type="number"
-        min="0.001"
-        step="0.001"
-        aria-label="مقدار کالا"
-        placeholder="مقدار"
-        required
-      />
-      <select
-        aria-label="واحد کالا"
-        value={row.unit}
-        onChange={(e) =>
-          update((all) =>
-            all.map((item, i) =>
-              i === index ? { ...item, unit: e.target.value } : item,
-            ),
-          )
-        }
-      >
-        {(purchaseUnits.length ? purchaseUnits : ["عدد"]).map((unit) => (
-          <option key={unit}>{unit}</option>
-        ))}
-      </select>
-      <select
-        aria-label="انبار مقصد کالا"
-        value={row.warehouseId}
-        onChange={(e) =>
-          update((all) =>
-            all.map((item, i) =>
-              i === index ? { ...item, warehouseId: e.target.value } : item,
-            ),
-          )
-        }
-        required
-      >
-        <option value="">انبار مقصد</option>
-        {warehouses
-          .filter((warehouse) => warehouse.isActive)
-          .map((warehouse) => (
-            <option key={warehouse.id} value={warehouse.id}>
-              {warehouse.name}
-            </option>
-          ))}
-      </select>
-      <input
-        value={row.supplierName}
-        onChange={(e) =>
-          update((all) =>
-            all.map((item, i) =>
-              i === index ? { ...item, supplierName: e.target.value } : item,
-            ),
-          )
-        }
-        placeholder="تأمین‌کننده"
-      />
-      <label className="purchase-file-field">
-        {uploading ? "در حال بارگذاری…" : row.attachmentData
-          ? `📎 ${row.attachmentName || "پیوست انتخاب شده"}`
-          : "📎 بارگذاری فایل"}
-        <input
-          type="file"
-          disabled={saving || uploading > 0}
-          onChange={(event) =>
-            void uploadLineAttachment(event.target.files?.[0], index, update)
-          }
-        />
-      </label>
-      <input
-        value={row.description}
-        onChange={(e) =>
-          update((all) =>
-            all.map((item, i) =>
-              i === index ? { ...item, description: e.target.value } : item,
-            ),
-          )
-        }
-        placeholder="توضیحات کالا"
-      />
-      {allRows.length > 1 && (
-        <button
-          type="button"
-          className="row-delete" disabled={saving || uploading > 0}
-          onClick={() => update((all) => all.filter((_, i) => i !== index))}
-        >
-          ×
-        </button>
-      )}
-    </div>
-  );
+  const purchaseLineEditor=(row:PurchaseItem,index:number,update:(fn:(all:PurchaseItem[])=>PurchaseItem[])=>void,allRows:PurchaseItem[])=>{
+    const setField=(field:keyof PurchaseItem,value:string)=>update(all=>all.map((item,i)=>i===index?{...item,[field]:value}:item));
+    return <fieldset className="purchase-line-editor" data-review-target={`purchase-line-${index}`} tabIndex={-1} disabled={saving||uploading>0} key={index}>
+      <legend>قلم {(index+1).toLocaleString('fa-IR')}</legend>
+      {Number.isFinite(row.purchaseGlobalUncoveredQuantity)&&<p className="info-note">سقف خرید سراسری پس از پوشش خریدهای باز: {formatStockQuantity(row.purchaseGlobalUncoveredQuantity||0)} {row.unit}؛ سهم هر دستور جداگانه حفظ شده است.</p>}
+      {row.minimumSource&&<p className="info-note">از کسری حداقل موجودی · پس از رزرو و پوشش خریدهای باز · کالا و انبار مرجع ثابت است.</p>}
+      {row.sourceType==="production_shortage"&&<p className="info-note">از کسری تولید · {row.orderReferences?.map(order=>order.orderCode).join('، ')||'دستورهای مرتبط'} · کسری مبنا {formatStockQuantity(row.expectedShortage||0)} {row.unit} · نسخه {row.readRevision}</p>}
+      {row.sourceType==="production_shortage"&&(row.workOrderIds?.length||0)>1&&row.workOrderIds?.map(orderId=><label key={orderId}>مقدار خرید دستور {row.orderReferences?.find(r=>r.id===orderId)?.orderCode||orderId} · مانده مجاز {row.orderCoverage?.find(r=>r.orderId===orderId)?.remainingQuantity??'نیازمند تازه‌سازی'}<input inputMode="decimal" value={row.orderQuantities?.find(r=>r.orderId===orderId)?.quantity??''} onChange={event=>{const quantity=event.currentTarget.value;update(all=>all.map((r,i)=>i===index?{...r,orderQuantities:(r.workOrderIds||[]).map(id=>({orderId:id,quantity:id===orderId?quantity:r.orderQuantities?.find(a=>a.orderId===id)?.quantity??''}))}:r));}} required/></label>)}
+      {!row.minimumSource&&row.sourceType!=="production_shortage"&&<PurchaseCatalogPicker onSelect={selected=>update(all=>all.map((item,i)=>i===index?{...item,catalogItemId:selected.id,itemCode:selected.code,itemName:selected.name,unit:selected.baseUnit}:item))}/>}
+      <small style={{gridColumn:'1 / -1'}}>{row.catalogItemId?`${row.itemCode} · ${row.itemName} · ${row.unit}`:'کالای پایه انتخاب نشده؛ برای ثبت جدید از انتخابگر بالا استفاده کنید.'}</small>
+      <label><span>نام کالا <span className="field-required" aria-hidden="true">*</span></span><input className="purchase-item-name" readOnly value={row.itemName} onChange={event=>setField('itemName',event.currentTarget.value)} placeholder="نام کالا" required/></label>
+      <label><span>مقدار <span className="field-required" aria-hidden="true">*</span></span><input value={row.quantity} onChange={event=>setField('quantity',event.currentTarget.value)} type="text" inputMode="decimal" dir="ltr" aria-label={`مقدار قلم ${index+1}`} placeholder="مثلاً ۱۰۰ یا ۰٫۵" required/></label>
+      <label><span>واحد <span className="field-required" aria-hidden="true">*</span></span><select disabled value={row.unit} onChange={event=>setField('unit',event.currentTarget.value)} required>{[...new Set([...(purchaseUnits.length?purchaseUnits:["عدد"]),row.unit].filter(Boolean))].map(unit=><option key={unit}>{unit}</option>)}</select></label>
+      <label><span>انبار مقصد <span className="field-required" aria-hidden="true">*</span></span><select disabled={Boolean(row.minimumSource)} value={row.warehouseId} onChange={event=>setField('warehouseId',event.currentTarget.value)} required><option value="">انتخاب انبار مقصد</option>{warehouses.filter(warehouse=>warehouse.isActive&&(row.sourceType!=="production_shortage"||warehouse.shortageAuthorized===true)).map(warehouse=><option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select></label>
+      <label>تأمین‌کننده <small>(اختیاری)</small><input value={row.supplierName} onChange={event=>setField('supplierName',event.currentTarget.value)} placeholder="نام تأمین‌کننده"/></label>
+      <label className="purchase-file-field">{uploading?"در حال بارگذاری…":row.attachmentData||row.attachmentUrl?"تغییر پیوست":"بارگذاری پیوست"}<input type="file" disabled={saving||uploading>0} onChange={event=>void uploadLineAttachment(event.currentTarget.files?.[0],index,update)}/></label>
+      {(row.attachmentData||row.attachmentUrl||row.attachmentName)&&<div className="purchase-line-attachment"><PurchaseAttachment data={row.attachmentData} url={row.attachmentUrl} name={row.attachmentName}/><button type="button" className="secondary small-action" onClick={event=>{update(all=>all.map((item,i)=>i===index?{...item,attachmentData:'',attachmentName:'',attachmentType:'',attachmentUrl:''}:item));event.currentTarget.form?.dispatchEvent(new Event('bpa:form-unsaved',{bubbles:true}));}}>برداشتن پیوست این قلم</button></div>}
+      <label className="purchase-line-description">توضیحات کالا <small>(اختیاری)</small><input value={row.description} onChange={event=>setField('description',event.currentTarget.value)} placeholder="مدل، مشخصات یا توضیحات لازم برای خرید"/></label>
+      {allRows.length>1&&<button type="button" className="row-delete" aria-label={`حذف قلم ${index+1}`} onClick={event=>{update(all=>all.filter((_,i)=>i!==index));event.currentTarget.form?.dispatchEvent(new Event('bpa:form-unsaved',{bubbles:true}));}}>حذف قلم</button>}
+    </fieldset>;
+  };
   const detailLines = detailRequest
     ? (() => {
         try {
-          return JSON.parse(detailRequest.items) as PurchaseItem[];
+          const parsed=JSON.parse(detailRequest.items);return Array.isArray(parsed)?parsed as PurchaseItem[]:[];
         } catch {
           return [];
         }
       })()
     : [];
   return (
-    <section>
+    <section ref={workspaceRef} aria-busy={saving||uploading>0}>
       <div className="welcome-row compact">
         <div>
           <p className="eyebrow">درخواست، تأیید، خرید و رسید انبار</p>
@@ -16835,19 +17269,22 @@ export function PurchaseView({
           {canApprovePurchase && (
             <details className="purchase-diagnostics no-print">
               <summary>ابزارهای بررسی پیامک</summary>
-              <p>فقط برای عیب‌یابی؛ هر دکمه پیامک واقعی ارسال می‌کند.</p>
+              <button type="button" className="secondary" disabled={smsTesting||smsChecking} onClick={()=>void checkPurchaseSms()}>
+                {smsChecking?'در حال بررسی…':'بررسی اتصال بدون ارسال پیامک'}
+              </button>
+              <p>بررسی اتصال پیامکی نمی‌فرستد. دو دکمهٔ «تست پیامک» زیر، پیامک واقعی ارسال می‌کنند.</p>
               <button
                 type="button"
                 className="secondary"
-                disabled={smsTesting}
+                disabled={smsTesting||smsChecking}
                 onClick={() => void testPurchaseSms("manager")}
               >
-                {smsTesting ? "در حال ارسال…" : "تست پیامک زمانی"}
+                {smsTesting ? "در حال ارسال…" : "تست پیامک مدیر"}
               </button>
               <button
                 type="button"
                 className="secondary"
-                disabled={smsTesting}
+                disabled={smsTesting||smsChecking}
                 onClick={() => void testPurchaseSms("buyer")}
               >
                 {smsTesting ? "در حال ارسال…" : "تست پیامک سقاییان"}
@@ -16866,9 +17303,9 @@ export function PurchaseView({
         <b>{currentActionGuide}</b>
       </div>
       <OperationFeedback error={error} message={message} />
-      {showForm && (
+      {showForm && isRequester && (
         <form
-          id="purchase-new-request"
+          ref={createFormRef} noValidate id="purchase-new-request"
           className={`panel purchase-form${showForm ? " purchase-form-open" : ""}`}
           onSubmit={submit}
         >
@@ -16876,13 +17313,15 @@ export function PurchaseView({
             <div>
               <h3>درخواست خرید جدید</h3>
               <p>
-                برای هر ردیف، مقصد، تأمین‌کننده و لینک پیوست را جدا وارد کنید.
+                هر قلم نام، مقدار، واحد و انبار مقصد مستقل دارد؛ تأمین‌کننده و فایل اختیاری‌اند.
               </p>
             </div>
             <span className="badge blue">
               ثبت‌کننده: {currentUser.displayName}
             </span>
           </div>
+          <FormReview issues={purchaseItemsReview(rows,warehouses)} formRef={createFormRef} busy={saving||uploading>0}/>
+          <fieldset disabled={saving||uploading>0} className="module-fields">
           <label>
             فوریت
             <select name="priority" defaultValue="normal">
@@ -16898,7 +17337,7 @@ export function PurchaseView({
             )}
             <button
               type="button"
-              className="add-row" disabled={saving || uploading > 0}
+              className="add-row" disabled={saving || uploading > 0 || rows.some(row=>row.sourceType==="production_shortage")}
               onClick={() => setRows((all) => [...all, { ...emptyItem }])}
             >
               ＋ افزودن قلم
@@ -16908,11 +17347,12 @@ export function PurchaseView({
             توضیحات کلی درخواست
             <textarea name="notes" />
           </label>
+          </fieldset>
           <div className="form-actions">
             <button
               type="button"
               className="secondary"
-              onClick={() => setShowForm(false)}
+              disabled={saving||uploading>0} onClick={event=>void requestFormContextChange(event.currentTarget.form,()=>setShowForm(false))}
             >
               انصراف
             </button>
@@ -16924,15 +17364,19 @@ export function PurchaseView({
       )}
       {editingRequest && (
         <form
-          className="panel purchase-form purchase-edit-form"
+          key={editingRequest.id} ref={editFormRef} noValidate className="panel purchase-form purchase-edit-form"
           onSubmit={saveEdit}
         >
           <div className="panel-head">
             <div>
-              <h3>ویرایش درخواست {editingRequest.requestNo}</h3>
+              <h3>ویرایش درخواست {<bdi dir="ltr">{editingRequest.requestNo}</bdi>}</h3>
               <p>ویرایش ردیف‌ها با سابقه ثبت می‌شود.</p>
+              {canEditPurchase&&(editingRequest.sourceType==="production_shortage"||editingRequest.source_type==="production_shortage")&&["pending","under_review"].includes(editingRequest.status)&&<button type="button" className="secondary" disabled={saving||uploading>0} onClick={()=>void refreshEditSource()}>{sourceRefreshing?"در حال تازه‌سازی مبنای کسری…":"تازه‌سازی مبنای کسری"}</button>}
             </div>
           </div>
+          {editRows.some(row=>row.minimumSource)&&<button type="button" className="secondary" disabled={saving||sourceRefreshing} onClick={()=>void refreshMinimumEdit()}>تازه‌سازی مبنای حداقل موجودی</button>}
+          <FormReview issues={purchaseItemsReview(editRows,warehouses,JSON.parse(editingRequest.items))} formRef={editFormRef} busy={saving||uploading>0}/>
+          <fieldset disabled={saving||uploading>0} className="module-fields">
           <label>
             فوریت
             <select name="priority" defaultValue={editingRequest.priority}>
@@ -16948,7 +17392,7 @@ export function PurchaseView({
             )}
             <button
               type="button"
-              className="add-row" disabled={saving || uploading > 0}
+              className="add-row" disabled={saving || uploading > 0 || editRows.some(row=>row.sourceType==="production_shortage")}
               onClick={() => setEditRows((all) => [...all, { ...emptyItem }])}
             >
               ＋ افزودن قلم
@@ -16964,36 +17408,80 @@ export function PurchaseView({
               <textarea name="editComment" required />
             </label>
           </div>
+          </fieldset>
           <div className="form-actions">
             <button
               type="button"
               className="secondary"
-              onClick={() => setEditingRequest(null)}
+              disabled={saving||uploading>0} onClick={event=>void requestFormContextChange(event.currentTarget.form,()=>setEditingRequest(null))}
             >
               انصراف
             </button>
             <button className="primary" disabled={saving || uploading > 0}>
-              {saving ? "در حال ذخیره…" : "ذخیره تغییرات"}
+              {sourceRefreshing?"در حال تازه‌سازی مبنای کسری…":saving ? "در حال ذخیره…" : "ذخیره تغییرات"}
             </button>
           </div>
         </form>
       )}
       {detailRequest && (
-        <article className="panel purchase-detail">
+        <DetailDrawer title={`درخواست خرید ${detailRequest.requestNo}`} busy={saving || uploading > 0} onClose={()=>closeReceiptContext(true)}><article className="panel purchase-detail">
           <div className="panel-head">
             <div>
-              <h3>جزئیات {detailRequest.requestNo}</h3>
-              <p>ثبت: {formatJalaliDateTime(detailRequest.createdAt)}</p>
+              <h3>جزئیات {<bdi dir="ltr">{detailRequest.requestNo}</bdi>}</h3>
+              <p>ثبت: {displayDigits(formatJalaliDateTime(detailRequest.createdAt))}</p>
             </div>
             <div className="row-actions no-print">
               <button type="button" className="primary" onClick={() => window.print()}>
                 چاپ درخواست خرید
               </button>
-              <button type="button" className="secondary" onClick={() => setDetailRequest(null)}>
-                بستن
-              </button>
+
             </div>
           </div>
+          <div className="purchase-decision-actions no-print" aria-label="تصمیم دربارهٔ این درخواست">
+                      {(canApprovePurchase || canEditPurchase) && ["pending","under_review"].includes(detailRequest.status) && (
+                        <>
+                          {canEditPurchase && (detailRequest.status === "pending" || currentUser.id === "usr-milad-zamani") && <button
+                            type="button"
+                            className="secondary small-action" disabled={saving||uploading>0}
+                            onClick={() => {setDetailRequest(null);startEdit(detailRequest);}}
+                          >
+                            ویرایش
+                          </button>}
+                          {canApprovePurchase && <button
+                            type="button"
+                            className="row-edit"
+                            disabled={saving || uploading > 0}
+                            onClick={() =>
+                              void changeStatus(detailRequest, "approve")
+                            }
+                          >
+                            تأیید
+                          </button>}
+                          {canApprovePurchase && <button
+                            type="button"
+                            className="secondary"
+                            disabled={saving || uploading > 0 || detailRequest.status === "under_review"}
+                            onClick={() => void changeStatus(detailRequest, "under-review")}
+                          >
+                            در حال بررسی
+                          </button>}
+                          {canApprovePurchase && <button
+                            type="button"
+                            className="row-delete" disabled={saving || uploading > 0}
+                            onClick={() => void changeStatus(detailRequest, "reject")}
+                          >
+                            رد
+                          </button>}
+                        </>
+                      )}
+            {canApprovePurchase && !["pending","under_review"].includes(detailRequest.status) && <button type="button" className="secondary" disabled>{detailRequest.status==="rejected"?"درخواست رد شده":"درخواست تأیید شده"}</button>}
+          </div>
+          <OperationFeedback error={error} message={message}/>
+          <PurchaseProgress status={detailRequest.status}/>
+          {isWarehouseReceiver&&canRecordPurchase&&["purchased","partially_received"].includes(detailRequest.status)&&!receiptEditing&&<button type="button" className="primary no-print" disabled={saving||uploading>0} onClick={()=>void changeStatus(detailRequest,"mark-received")}>{detailRequest.status==="partially_received"?"دریافت مانده":"تحویل انبار"}</button>}
+          {receiptEditing&&["purchased","partially_received"].includes(detailRequest.status)&&<PurchaseReceiptEditor key={`${detailRequest.id}:${detailRequest.receiptState?.receipts.map(row=>row.id).join(",")||"new"}`} request={detailRequest} warehouses={warehouses} busy={saving} onSubmit={(lines,form,stagingWarehouseId)=>submitReceipt(detailRequest,lines,form,stagingWarehouseId)} onCancel={()=>closeReceiptContext(false)}/>}
+          <PurchaseReceiptReadback request={detailRequest} warehouses={warehouses} selectedReceiptId={selectedReceiptId} onSelect={setSelectedReceiptId} formatReceivedAt={value=>displayDigits(formatJalaliDateTime(value))}/>
+
           <div className="report-kpis">
             <article><span>درخواست‌کننده</span><strong>{detailRequest.requestedByName}</strong></article>
             <article><span>وضعیت</span><strong>{labels[detailRequest.status]}</strong></article>
@@ -17001,6 +17489,7 @@ export function PurchaseView({
             <article><span>مسئول خرید</span><strong>{detailRequest.buyerName || "—"}</strong></article>
           </div>
           {(detailRequest.attachmentData || detailRequest.attachmentUrl) && <p><b>پیوست درخواست: </b><PurchaseAttachment data={detailRequest.attachmentData} url={detailRequest.attachmentUrl} name={detailRequest.attachmentName}/></p>}
+          {detailLines.some(line=>line.sourceType==="production_shortage")&&<p className="info-note">منبع: کسری تولید · {[...new Set(detailLines.flatMap(line=>line.orderReferences?.map(order=>order.orderCode)||[]))].join("، ")}</p>}
           {detailRequest.notes && <p className="purchase-print-notes"><b>توضیحات درخواست:</b> {detailRequest.notes}</p>}
           {detailLines.some(line => line.attachmentData || line.attachmentUrl || line.attachmentName) && (
             <section className="purchase-attachments no-print" aria-label="پیوست‌های اقلام درخواست">
@@ -17014,7 +17503,7 @@ export function PurchaseView({
             </section>
           )}
           <div className="responsive-table purchase-screen-table">
-            <table>
+            <SortableTable>
               <thead>
                 <tr>
                   <th>کالا</th>
@@ -17029,7 +17518,7 @@ export function PurchaseView({
               <tbody>
                 {detailLines.map((line, index) => (
                   <tr key={index}>
-                    <td>{line.itemName}</td>
+                    <td>{line.itemCode&&<b>{line.itemCode} · </b>}{line.itemName}{!line.catalogItemId&&<small> · بدون پیوند</small>}</td>
                     <td>{formatNumber(Number(line.quantity))}</td>
                     <td>{line.unit}</td>
                     <td>
@@ -17045,10 +17534,10 @@ export function PurchaseView({
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </SortableTable>
           </div>
           <div className="purchase-print-table" aria-hidden="true">
-            <table>
+            <SortableTable aria-label="اقلام درخواست خرید برای چاپ">
               <colgroup>
                 <col className="purchase-print-item-column" />
                 <col className="purchase-print-quantity-column" />
@@ -17073,7 +17562,7 @@ export function PurchaseView({
                       : "";
                   return (
                     <tr key={`print-${index}`}>
-                      <td><b>{line.itemName}</b></td>
+                      <td><b>{line.itemCode?`${line.itemCode} · `:""}{line.itemName}</b></td>
                       <td>
                         <b>{formatNumber(Number(line.quantity))}</b>
                         <small>{line.unit}</small>
@@ -17091,7 +17580,7 @@ export function PurchaseView({
                   );
                 })}
               </tbody>
-            </table>
+            </SortableTable>
           </div>
           <div className="purchase-history-list">
             <h4>تاریخچه کامل درخواست</h4>
@@ -17101,14 +17590,38 @@ export function PurchaseView({
                 <div key={entry.id}>
                   <b>{entry.createdByName}</b>
                   <span>{readableHistory(entry)}</span>
-                  <time>{formatJalaliDateTime(entry.createdAt)}</time>
+                  <time>{displayDigits(formatJalaliDateTime(entry.createdAt))}</time>
                 </div>
               ))}
           </div>
-        </article>
+        </article>{dialogNode}</DetailDrawer>
       )}
       <DataFeedback loading={loading} error={loadError} label="درخواست‌های خرید" onRetry={onRetry} />
-      {!loading && !loadError && section === "requests" && <article className="panel table-panel purchase-table">
+      {(!loading || allRequests.length>0) && (!loadError || allRequests.length>0) && (section === "requests" || section === "history") && (
+        <div className={`panel purchase-filter-bar ${purchaseFiltersOpen?'is-open':''}`} role="search" aria-label="یافتن درخواست خرید">
+          <button type="button" className="secondary purchase-filter-toggle" aria-expanded={purchaseFiltersOpen} onClick={()=>setPurchaseFiltersOpen(open=>!open)}>جست‌وجو و فیلتر درخواست‌ها</button>
+          <div className="purchase-filter-fields">
+          <label>
+            جست‌وجوی درخواست
+            <input type="search" value={requestQuery} onChange={event => setRequestQuery(event.currentTarget.value)} placeholder="شماره، قلم، درخواست‌کننده یا تاریخ" />
+          </label>
+          <label>
+            وضعیت
+            <select value={requestStatusFilter} onChange={event => setRequestStatusFilter(event.currentTarget.value)}>
+              <option value="all">همه وضعیت‌ها</option>
+              {Object.entries(labels).filter(([value]) => filterableStatuses.has(value as PurchaseRequest["status"])).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <label>زمان پیگیری<select value={requestDelay} onChange={event=>setRequestDelay(event.currentTarget.value)}><option value="all">همه</option><option value="overdue">موعد پیگیری رسیده</option><option value="unknown">زمان نامشخص</option></select></label>
+          <label>درخواست‌کننده<select value={requestPerson} onChange={event=>setRequestPerson(event.target.value)}><option value="">همه افراد</option>{Array.from(new Map((section==='requests'?requests:archivedRequests).map(row=>[purchasePersonKey(row),row.requestedByName])).entries()).sort((a,b)=>String(a[1]).localeCompare(String(b[1]),'fa')).map(([id,name])=><option key={id} value={id}>{name||'نامشخص'}</option>)}</select></label>
+          <JalaliDatePicker label="ثبت از تاریخ" value={requestFrom} onChange={setRequestFrom}/>
+          <JalaliDatePicker label="ثبت تا تاریخ" value={requestTo} onChange={setRequestTo}/>
+          {requestDateError&&<p className="feedback error" role="alert">{requestDateError}</p>}
+          </div>
+          <CollectionFilterStatus resultCount={section==='requests'?visibleRequests.length:visibleArchivedRequests.length} loadedCount={section==='requests'?requests.length:archivedRequests.length} recordLabel={section==='requests'?'درخواست':'درخواست آرشیوی'} active={requestDelay!=='all'||!!requestQuery.trim()||requestStatusFilter!=='all'||!!requestPerson||!!requestFrom||!!requestTo} onClear={()=>{setRequestDelay('all');setRequestQuery('');setRequestStatusFilter('all');setRequestPerson('');setRequestFrom('');setRequestTo('');}}/>
+        </div>
+      )}
+      {(!loading || allRequests.length>0) && (!loadError || allRequests.length>0) && section === "requests" && <article className="panel table-panel purchase-table">
         <div className="panel-head">
           <div>
             <h3>کارپوشه درخواست‌های خرید</h3>
@@ -17116,10 +17629,11 @@ export function PurchaseView({
           </div>
         </div>
         <div className="responsive-table">
-          <table>
+          <CollectionTable label="درخواست‌های خرید" searchable={false} compactMobile>
             <thead>
               <tr>
                 <th>شماره</th>
+                <th>تاریخ ثبت</th>
                 <th>اقلام</th>
                 <th>درخواست‌کننده</th>
                 <th>وضعیت</th>
@@ -17127,63 +17641,33 @@ export function PurchaseView({
               </tr>
             </thead>
             <tbody>
-              {requests.map((request) => (
+              {visibleRequests.map((request) => (
                 <tr key={request.id}>
-                  <td>
-                    {request.requestNo}
-                    <small className="table-subline">
-                      {normalizeJalaliDate(request.createdAt)}
-                    </small>
+                  <td data-sort-value={request.requestNo}>
+                    {<bdi dir="ltr">{request.requestNo}</bdi>}
                   </td>
+                  <td data-sort-value={request.createdAt}>{displayDigits(normalizeJalaliDate(request.createdAt))}</td>
                   <td>
                     <button
                       type="button"
                       className="text-button"
-                      onClick={() => setDetailRequest(request)}
+                      onClick={() => {setDetailRequest(request);setReceiptEditing(false);setSelectedReceiptId("");}}
                     >
                       {request.subject}
                     </button>
                   </td>
-                  <td>{request.requestedByName}</td>
-                  <td>{labels[request.status]}</td>
+                  <td data-sort-value={request.requestedByName}>{request.requestedByName}</td>
+                  <td data-sort-value={labels[request.status]}><b>{labels[request.status]}</b><small className="table-subline">{purchaseProgress(request.status).next}</small><small className={request.delay?.overdue?'table-subline red-text':'table-subline'}>{purchaseDelayLabel(request.delay)}</small></td>
                   <td>
                     <div className="row-actions">
                       <button
                         type="button"
                         className="secondary small-action"
-                        onClick={() => setDetailRequest(request)}
+                        onClick={() => {setDetailRequest(request);setReceiptEditing(false);setSelectedReceiptId("");}}
                       >
                         جزئیات
                       </button>
-                      {(canApprovePurchase || canEditPurchase) && request.status === "pending" && (
-                        <>
-                          {canEditPurchase && <button
-                            type="button"
-                            className="secondary small-action"
-                            onClick={() => startEdit(request)}
-                          >
-                            ویرایش
-                          </button>}
-                          {canApprovePurchase && <button
-                            type="button"
-                            className="row-edit"
-                            disabled={saving || uploading > 0}
-                            onClick={() =>
-                              void changeStatus(request, "approve")
-                            }
-                          >
-                            تأیید
-                          </button>}
-                          {canApprovePurchase && <button
-                            type="button"
-                            className="row-delete" disabled={saving || uploading > 0}
-                            onClick={() => void changeStatus(request, "reject")}
-                          >
-                            رد
-                          </button>}
-                        </>
-                      )}
-                      {isBuyer && isRequester && (request.status === "approved" || request.status === "purchasing") && (
+                      {isBuyer && canRecordPurchase && (request.status === "approved" || request.status === "purchasing") && (
                         <button
                           type="button"
                           className="row-edit"
@@ -17195,8 +17679,8 @@ export function PurchaseView({
                           {request.status === "approved" ? "شروع خرید" : "خرید انجام شد"}
                         </button>
                       )}
-                      {isWarehouseReceiver &&
-                        request.status === "purchased" && (
+                      {isWarehouseReceiver && canRecordPurchase &&
+                        ["purchased","partially_received"].includes(request.status) && (
                           <button
                             type="button"
                             className="row-edit"
@@ -17205,24 +17689,25 @@ export function PurchaseView({
                               void changeStatus(request, "mark-received")
                             }
                           >
-                            تحویل انبار
+                            {request.status==="partially_received"?"دریافت مانده":"تحویل انبار"}
                           </button>
                         )}
                     </div>
                   </td>
                 </tr>
               ))}
+              {!visibleRequests.length && <tr><td colSpan={6} className="empty-cell">{requests.length ? "درخواستی با این فیلتر پیدا نشد." : "درخواست فعالی وجود ندارد."}</td></tr>}
             </tbody>
-          </table>
+          </CollectionTable>
         </div>
       </article>
       }
-      {!loading && !loadError && section === "history" && historyPanel}
-      {['create','edit-request','approve','reject','start-purchase','mark-purchased','mark-received'].map(action=><OperationRecovery key={action} endpoint="/api/purchase-requests" userId={currentUser.id} action={action}
-        title={{create:'نتیجه ثبت قبلی خرید','edit-request':'نتیجه ویرایش قبلی خرید',approve:'نتیجه تأیید قبلی خرید',reject:'نتیجه رد قبلی خرید','start-purchase':'نتیجه شروع خرید','mark-purchased':'نتیجه ثبت انجام خرید','mark-received':'نتیجه تحویل قبلی خرید'}[action]}
-        canCancel={userCan(currentUser,'purchase',['approve','reject'].includes(action)?'approve':action==='edit-request'?'edit':'record')}
-        onResolved={async(result)=>{setError('');if(result.status==='committed'){if(action==='create'){setShowForm(false);setRows([{...emptyItem}]);}if(action==='edit-request')setEditingRequest(null);await onChanged();}}}/>)}
-      {dialogNode}
+      {(!loading || allRequests.length>0) && (!loadError || allRequests.length>0) && section === "history" && historyPanel}
+      {['create','edit-request','under-review','approve','reject','start-purchase','mark-purchased','mark-received'].map(action=><OperationRecovery key={action} endpoint="/api/purchase-requests" userId={currentUser.id} action={action}
+        title={{create:'نتیجه ثبت قبلی خرید','edit-request':'نتیجه ویرایش قبلی خرید','under-review':'نتیجه بررسی قبلی خرید',approve:'نتیجه تأیید قبلی خرید',reject:'نتیجه رد قبلی خرید','start-purchase':'نتیجه شروع خرید','mark-purchased':'نتیجه ثبت انجام خرید','mark-received':'نتیجه تحویل قبلی خرید'}[action]}
+        canCancel={action==='under-review'?canApprovePurchase:userCan(currentUser,'purchase',['approve','reject'].includes(action)?'approve':action==='edit-request'?'edit':'record')}
+        onResolved={async(result)=>{setError('');if(result.status==='committed'){if(action==='mark-received'){try{await recoverReceipt(result as {documentId:string;requestKey?:string});}catch(cause){setError(cause instanceof Error?cause.message:'رسید عملیات قابل خواندن نیست؛ دوباره ثبت نکنید.');}}if(action==='create'){markFormSaved(createFormRef.current);setShowForm(false);setRows([{...emptyItem}]);}if(action==='edit-request'){markFormSaved(editFormRef.current);setEditingRequest(null);}setMessage('رسید عملیات خرید تأیید شد؛ دوباره ثبت نکنید.');const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>previous+' '+warning);}}}/>)}
+      {!detailRequest && dialogNode}
     </section>
   );
 }
@@ -17243,7 +17728,7 @@ const adminNavGroups: NavGroup[] = [
     "تنظیمات",
   ];
 
-function UserAdminView({
+export function UserAdminView({
   users,
   currentUser,
   onChanged,
@@ -17255,7 +17740,16 @@ function UserAdminView({
   onSessionChanged: (user: FactoryUser) => void;
 }) {
   const [selected, setSelected] = useState<FactoryUser | null>(null);
-  const [adminTab, setAdminTab] = useState<"roles" | "users">("roles");
+  const [adminNewPassword, setAdminNewPassword] = useState("");
+  const [adminPasswordUsername, setAdminPasswordUsername] = useState("");
+  const [adminPasswordMobile, setAdminPasswordMobile] = useState("");
+  const [adminPasswordRole, setAdminPasswordRole] = useState("کارمند اداری");
+  const [adminPasswordPolicy, setAdminPasswordPolicy] = useState<{key:string;minLength:6}|null>(null);
+  const passwordPolicyKey = `${selected?.id || ""}|${adminPasswordRole}`;
+  const adminPasswordMinimum = adminPasswordPolicy?.key === passwordPolicyKey ? adminPasswordPolicy.minLength : undefined;
+
+  const [adminTab, setAdminTab] = useState<"roles" | "users" | "logs">(permissionAllows(currentUser,'admin:roles')?'roles':'users');
+  const changeAccessContext=(change:()=>void)=>{if(document.querySelector('.detailed-access[data-access-dirty="true"]')&&!window.confirm('تغییرات دسترسی ذخیره نشده است. کنار گذاشته شود؟'))return;change();};
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
@@ -17265,12 +17759,8 @@ function UserAdminView({
   const [creatingRole, setCreatingRole] = useState(false);
   const [rolesLoading, setRolesLoading] = useState(true);
   const [rolesLoadError, setRolesLoadError] = useState("");
-  const [permissions, setPermissions] = useState<RolePermission[]>([]);
-  const [expandedPermissionGroups, setExpandedPermissionGroups] = useState<
-    Record<string, boolean>
-  >({ [adminNavGroups[0]]: true });
-
   const refreshRoleAccess = useCallback(async () => {
+    if(!permissionAllows(currentUser,'admin:roles')){setRoles([...new Set(users.map(u=>u.roleTitle))]);setRolesLoading(false);return;}
     setRolesLoading(true);
     setRolesLoadError("");
     try {
@@ -17284,20 +17774,33 @@ function UserAdminView({
         throw new Error(data.error || "دریافت سطح دسترسی انجام نشد.");
       }
       setRoles(data.roles ?? []);
-      setPermissions(data.permissions ?? []);
       setSelectedRole((current) => data.roles?.includes(current) ? current : data.roles?.[0] || "");
     } catch (error) { setRolesLoadError(error instanceof Error ? error.message : "دریافت نقش‌ها انجام نشد."); }
     finally { setRolesLoading(false); }
-  }, []);
+  }, [currentUser,users]);
   useEffect(() => {
     void refreshRoleAccess();
   }, [refreshRoleAccess]);
 
-  const accessNavItems = navItems.filter((item) => item.id !== "profile");
-
   useEffect(() => {
-    setExpandedPermissionGroups({ [adminNavGroups[0]]: true });
-  }, [selectedRole]);
+    setAdminNewPassword("");
+    setAdminPasswordUsername(selected?.username || "");
+    setAdminPasswordMobile(selected?.mobile || "");
+    setAdminPasswordRole(selected?.roleTitle || (roles.includes("کارمند اداری") ? "کارمند اداری" : roles[0] || "کارمند اداری"));
+  }, [selected, roles]);
+  useEffect(() => {
+    let active = true;
+    setAdminPasswordPolicy(null);
+    if (!permissionAllows(currentUser, 'admin:users', 'edit') || !adminPasswordRole) return;
+    const query = new URLSearchParams({passwordPolicy:'1',id:selected?.id || '',roleTitle:adminPasswordRole});
+    void fetch(`/api/admin/users?${query}`, {cache:'no-store'}).then(async response => {
+      const data = await response.json() as {passwordPolicy?:{minLength?:number}};
+      if (active && response.ok && (data.passwordPolicy?.minLength === 6)) setAdminPasswordPolicy({key:passwordPolicyKey,minLength:data.passwordPolicy.minLength});
+    }).catch(() => { /* Generic conditions remain visible; server still enforces. */ });
+    return () => { active = false; };
+  }, [currentUser, selected?.id, adminPasswordRole, passwordPolicyKey]);
+
+  const accessNavItems = navItems.filter((item) => item.id !== "profile" && item.id !== "injection-materials");
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -17316,6 +17819,7 @@ function UserAdminView({
           displayName: form.get("displayName"),
           roleTitle: form.get("roleTitle"),
           email: form.get("email"),
+          mobile: form.get("mobile"),
           newPin: form.get("newPin"),
           isActive: form.get("isActive") === "on",
         }),
@@ -17327,113 +17831,12 @@ function UserAdminView({
       if (!response.ok) throw new Error(data.error || "ذخیره انجام نشد.");
       onChanged(data.users || []);
       setSelected(null);
+      setAdminNewPassword("");
       setMessage("اطلاعات کاربر ذخیره شد.");
       formElement.reset();
       await refreshRoleAccess();
     } catch (e) {
       setError(e instanceof Error ? e.message : "ذخیره انجام نشد.");
-    } finally {
-      setSaving(false);
-    }
-  };
-  const rolePermissions = accessNavItems.map(
-    (item) =>
-      permissions.find(
-        (permission) =>
-          permission.roleTitle === selectedRole &&
-          permission.viewId === item.id,
-      ) ?? {
-        roleTitle: selectedRole,
-        viewId: item.id,
-        canView: false,
-        canRecord: false,
-        canEdit: false,
-        canApprove: false,
-      },
-  );
-  const setPermission = (
-    viewId: string,
-    field: keyof Pick<
-      RolePermission,
-      "canView" | "canRecord" | "canEdit" | "canApprove"
-    >,
-    value: boolean,
-  ) =>
-    setPermissions((all) => {
-      const existing = all.find(
-        (permission) =>
-          permission.roleTitle === selectedRole && permission.viewId === viewId,
-      );
-      const next = existing
-        ? { ...existing, [field]: value }
-        : {
-            roleTitle: selectedRole,
-            viewId,
-            canView: field === "canView" ? value : false,
-            canRecord: field === "canRecord" ? value : false,
-            canEdit: field === "canEdit" ? value : false,
-            canApprove: field === "canApprove" ? value : false,
-          };
-      if (field !== "canView" && value) next.canView = true;
-      if (field === "canView" && !value) {
-        next.canRecord = false;
-        next.canEdit = false;
-        next.canApprove = false;
-      }
-      return [
-        ...all.filter(
-          (permission) =>
-            !(
-              permission.roleTitle === selectedRole &&
-              permission.viewId === viewId
-            ),
-        ),
-        next,
-      ];
-    });
-  const toggleGroup = (group: NavGroup, enabled: boolean) =>
-    accessNavItems
-      .filter((item) => item.group === group)
-      .forEach((item) => {
-        setPermission(item.id, "canView", enabled);
-        setPermission(item.id, "canRecord", enabled);
-        setPermission(item.id, "canEdit", enabled);
-      });
-  const savePermissions = async () => {
-    setSaving(true);
-    setError("");
-    setMessage("");
-    try {
-      const response = await fetch("/api/admin/roles", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "save-permissions",
-          roleTitle: selectedRole,
-          permissions: rolePermissions,
-        }),
-      });
-      const data = (await response.json()) as {
-        roles?: string[];
-        permissions?: RolePermission[];
-        error?: string;
-      };
-      if (!response.ok)
-        throw new Error(data.error || "ذخیره دسترسی انجام نشد.");
-      setRoles(data.roles ?? []);
-      setPermissions(data.permissions ?? []);
-      if (selectedRole === currentUser.roleTitle) {
-        const sessionResponse = await fetch("/api/auth/me", {
-          cache: "no-store",
-        });
-        const session = (await sessionResponse.json()) as {
-          user?: FactoryUser;
-        };
-        if (session.user) onSessionChanged(session.user);
-      }
-      setMessage(`سطح دسترسی نقش «${selectedRole}» ذخیره شد.`);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "ذخیره دسترسی انجام نشد.");
     } finally {
       setSaving(false);
     }
@@ -17460,7 +17863,6 @@ function UserAdminView({
       };
       if (!response.ok) throw new Error(data.error || "تعریف نقش انجام نشد.");
       setRoles(data.roles ?? []);
-      setPermissions(data.permissions ?? []);
       const savedRole = data.roleTitle || roleTitle;
       if (!data.roles?.includes(savedRole)) throw new Error("پاسخ ثبت نقش کامل نیست؛ فهرست نقش‌ها را تازه‌سازی کنید.");
       setSelectedRole(savedRole);
@@ -17495,13 +17897,12 @@ function UserAdminView({
             دارد.
           </p>
         </div>
-        {adminTab === "users" && (
+        {adminTab === "users" && permissionAllows(currentUser,'admin:users') && (
           <button
             type="button"
             className="secondary"
             onClick={() => {
-              setSelected(null);
-              setError("");
+              changeAccessContext(()=>{setSelected(null);setError("");});
             }}
           >
             ＋ کاربر جدید
@@ -17518,7 +17919,8 @@ function UserAdminView({
           role="tab"
           aria-selected={adminTab === "roles"}
           className={adminTab === "roles" ? "active" : ""}
-          onClick={() => setAdminTab("roles")}
+          disabled={!permissionAllows(currentUser,'admin:roles')}
+          onClick={() => changeAccessContext(()=>setAdminTab("roles"))}
         >
           <b>۱</b>
           <span>تعریف نقش و دسترسی</span>
@@ -17529,28 +17931,30 @@ function UserAdminView({
           role="tab"
           aria-selected={adminTab === "users"}
           className={adminTab === "users" ? "active" : ""}
-          onClick={() => setAdminTab("users")}
+          disabled={!permissionAllows(currentUser,'admin:users')}
+          onClick={() => changeAccessContext(()=>setAdminTab("users"))}
         >
           <b>۲</b>
           <span>مدیریت کاربران</span>
           <small>{formatNumber(users.length)} کاربر</small>
         </button>
       </div>
-      {error && <div className="form-error">{error}</div>}
+      {error && <div className="form-error">{readableError(error)}</div>}
       {message && (
         <div className="notice">
           <div className="pulse" />
           <span>{message}</span>
         </div>
       )}
-      {adminTab === "roles" && (
+      {currentUser.id === "usr-milad-zamani" && <button type="button" className="row-edit" aria-pressed={adminTab === "logs"} onClick={()=>changeAccessContext(()=>setAdminTab("logs"))}>سوابق روزانهٔ مدیر</button>}
+      {adminTab === "logs" && currentUser.id === "usr-milad-zamani" && <ManagerDailyLog DatePicker={JalaliDatePicker}/>}
+      {adminTab === "roles" && permissionAllows(currentUser,'admin:roles') && (
         <article className="panel role-access-panel">
           <div className="panel-head">
             <div>
               <h3>تعریف نقش و سطح دسترسی</h3>
               <p>
-                مانند ساختار انبارآنلاین، نقش جدید بسازید؛ سرتیتر هر گروه همه
-                زیرمنوها را انتخاب می‌کند و هر زیرمنو نیز مستقل قابل تنظیم است.
+                نقش جدید بسازید و مجوزهای هر بخش را جدا تنظیم کنید. برای استثنای یک نفر، از مدیریت کاربران و ویرایش همان کاربر استفاده کنید.
               </p>
             </div>
             <div className="role-access-tools">
@@ -17558,7 +17962,7 @@ function UserAdminView({
                 نقش
                 <select
                   value={selectedRole}
-                  onChange={(event) => setSelectedRole(event.target.value)}
+                  onChange={(event) => changeAccessContext(()=>setSelectedRole(event.target.value))}
                 >
                   {roles.map((role) => (
                     <option key={role}>{role}</option>
@@ -17586,129 +17990,12 @@ function UserAdminView({
             </div>
           </div>
           {rolesLoading && <p role="status">در حال دریافت فهرست نقش‌ها…</p>}
-          {rolesLoadError && <p className="form-error" role="alert">{rolesLoadError}</p>}
+          {rolesLoadError && <p className="form-error" role="alert">{readableError(rolesLoadError)}</p>}
           <button type="button" className="secondary" disabled={saving || rolesLoading} onClick={() => void refreshRoleAccess()}>تازه‌سازی فهرست نقش‌ها</button>
-          <div className="permission-legend">
-            <span>منو / زیرمنو</span>
-            <span>مشاهده</span>
-            <span>ثبت</span>
-            <span>ویرایش</span>
-            <span>تأیید</span>
-          </div>
-          <p className="muted permission-policy-note">
-            «نمای کلی» صفحه امن ورود و «پروفایل من» بخش شخصی هر کاربر است و
-            همیشه در دسترس می‌ماند. همهٔ نقش‌ها، از جمله مدیر سامانه، دقیقاً از
-            همین جدول پیروی می‌کنند.
-          </p>
-          {!roleAllowsView(selectedRole, "plan") && <p className="form-hint">طبق تفکیک مصوب مسئولیت‌ها، برنامه‌ریزی برای سرپرست و کمک‌سرپرست تولید بسته است؛ برنامه اجرایی و ثبت تولید در منوی تولید قرار دارند.</p>}
-          {adminNavGroups.map((group) => {
-            const groupItems = accessNavItems.filter((item) => item.group === group);
-            const allChecked = groupItems.every((item) =>
-              Boolean(
-                rolePermissions.find(
-                  (permission) => permission.viewId === item.id,
-                )?.canView,
-              ),
-            );
-            const fieldLabels = {
-              canView: "مشاهده",
-              canRecord: "ثبت",
-              canEdit: "ویرایش",
-              canApprove: "تأیید",
-            };
-            const expanded = Boolean(expandedPermissionGroups[group]);
-            return (
-              <div className="permission-group" key={group}>
-                <div className="permission-group-head">
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={allChecked}
-                      onChange={(event) =>
-                        toggleGroup(group, event.target.checked)
-                      }
-                    />{" "}
-                    <b>{group}</b>
-                  </label>
-                  <div className="permission-group-actions">
-                    <small>
-                      {groupItems.length} زیرمنو · انتخاب همه زیرمنوها
-                    </small>
-                    <button
-                      type="button"
-                      className="permission-group-toggle"
-                      aria-expanded={expanded}
-                      aria-controls={`permission-group-${group}`}
-                      onClick={() =>
-                        setExpandedPermissionGroups((current) => ({
-                          ...current,
-                          [group]: !expanded,
-                        }))
-                      }
-                    >
-                      {expanded ? "بستن −" : "باز کردن +"}
-                    </button>
-                  </div>
-                </div>
-                {expanded && <div id={`permission-group-${group}`}>
-                {groupItems.map((item) => {
-                  const permission = rolePermissions.find(
-                    (row) => row.viewId === item.id,
-                  )!;
-                  return (
-                    <div className="permission-row" key={item.id}>
-                      <span>
-                        {item.icon} {item.label}
-                      </span>
-                      {(
-                        [
-                          "canView",
-                          "canRecord",
-                          "canEdit",
-                          "canApprove",
-                        ] as const
-                      ).map((field) => (
-                        <label
-                          key={field}
-                          title={`${fieldLabels[field]} ${item.label}`}
-                        >
-                          <span className="sr-only">
-                            {fieldLabels[field]} {item.label}
-                          </span>
-                          <input
-                            type="checkbox"
-                            checked={roleAllowsView(selectedRole, item.id) && Boolean(permission[field])}
-                            disabled={!roleAllowsView(selectedRole, item.id) || (field === "canView" && item.id === "dashboard")}
-                            onChange={(event) =>
-                              setPermission(
-                                item.id,
-                                field,
-                                event.target.checked,
-                              )
-                            }
-                          />
-                        </label>
-                      ))}
-                    </div>
-                  );
-                })}
-                </div>}
-              </div>
-            );
-          })}
-          <div className="form-actions">
-            <button
-              type="button"
-              className="primary"
-              disabled={saving || !selectedRole}
-              onClick={() => void savePermissions()}
-            >
-              {saving ? "در حال ذخیره…" : "ذخیره سطح دسترسی نقش"}
-            </button>
-          </div>
+          {selectedRole && <DetailedAccessEditor key={selectedRole} kind="role" id={selectedRole} items={accessNavItems} canEdit={permissionAllows(currentUser,'admin:roles','edit')} onSaved={async()=>{await refreshRoleAccess(); const response=await fetch('/api/auth/me',{cache:'no-store'});const data=await response.json();if(response.ok&&data.user)onSessionChanged(data.user);}}/>}
         </article>
       )}
-      {adminTab === "users" && (
+      {adminTab === "users" && permissionAllows(currentUser,'admin:users') && (
         <>
           <form
             key={selected?.id || "new-user"}
@@ -17741,6 +18028,7 @@ function UserAdminView({
                 نام کاربری انگلیسی
                 <input
                   name="username"
+                  onChange={event => setAdminPasswordUsername(event.target.value)}
                   defaultValue={selected?.username || ""}
                   required
                 />
@@ -17749,7 +18037,8 @@ function UserAdminView({
                 نقش
                 <select
                   name="roleTitle"
-                  defaultValue={selected?.roleTitle || "کارمند اداری"}
+                  value={adminPasswordRole}
+                  onChange={event => setAdminPasswordRole(event.target.value)}
                 >
                   {(roles.length
                     ? roles
@@ -17774,15 +18063,23 @@ function UserAdminView({
                 رمز ورود جدید
                 <input
                   name="newPin"
+                  autoComplete="new-password"
+                  value={adminNewPassword}
+                  onChange={event => setAdminNewPassword(event.target.value)}
                   type="password"
                 style={{ textAlign: "right" }}
-                  minLength={6}
+                  minLength={adminPasswordMinimum ?? 6}
                   required={!selected}
-                  placeholder={selected ? "بدون تغییر" : "حداقل ۶ رقم"}
+                  placeholder={selected ? "بدون تغییر" : "حداقل ۶ نویسه"}
                 />
               </label>
             </div>
-            <div className="fields two">
+            <NewPasswordConditions password={adminNewPassword} username={adminPasswordUsername} mobile={adminPasswordMobile} minLength={adminPasswordMinimum} />
+            <div className="fields three">
+              <label>
+                شماره موبایل برای ورود
+                <input name="mobile" onChange={event => setAdminPasswordMobile(event.target.value)} type="tel" inputMode="tel" autoComplete="tel" dir="ltr" defaultValue={selected?.mobile || ""} placeholder="09xxxxxxxxx" />
+              </label>
               <label>
                 ایمیل
                 <input
@@ -17811,6 +18108,8 @@ function UserAdminView({
               </button>
             </div>
           </form>
+          {selected && <article className="panel"><DetailedAccessEditor key={selected.id} kind="user" id={selected.id} items={accessNavItems} canEdit={permissionAllows(currentUser,'admin:users','edit')} onSaved={async()=>{if(selected.id===currentUser.id){const response=await fetch('/api/auth/me',{cache:'no-store'});const data=await response.json();if(response.ok&&data.user)onSessionChanged(data.user);}}}/></article>}
+          {selected && permissionAllows(currentUser,'admin:users','view') && permissionAllows(currentUser,'admin:users','edit') && <ActiveSessions key={'sessions:'+selected.id} targetUserId={selected.id}/>}
           <article className="panel table-panel">
             <div className="panel-head">
               <div>
@@ -17819,7 +18118,7 @@ function UserAdminView({
               </div>
             </div>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>نام</th>
@@ -17849,8 +18148,7 @@ function UserAdminView({
                           type="button"
                           className="row-edit"
                           onClick={() => {
-                            setSelected(user);
-                            setError("");
+                            changeAccessContext(()=>{setSelected(user);setError("");});
                           }}
                         >
                           ویرایش
@@ -17859,7 +18157,7 @@ function UserAdminView({
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </article>
         </>
@@ -17868,12 +18166,14 @@ function UserAdminView({
   );
 }
 
-function ProfileView({
+export function ProfileView({
   currentUser,
   onChanged,
+  onNavigate,
 }: {
   currentUser: FactoryUser;
   onChanged: (user: FactoryUser) => void;
+  onNavigate: (view: View, qcSection?: string) => void;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
   const [username, setUsername] = useState(currentUser.username);
@@ -17881,6 +18181,8 @@ function ProfileView({
   const [mobile, setMobile] = useState(currentUser.mobile || "");
   const [currentPin, setCurrentPin] = useState("");
   const [newPin, setNewPin] = useState("");
+  const [profilePasswordPolicy, setProfilePasswordPolicy] = useState<{id:string;minLength:6}|null>(null);
+  const profilePasswordMinimum = profilePasswordPolicy?.id === currentUser.id ? profilePasswordPolicy.minLength : undefined;
   const [confirmPin, setConfirmPin] = useState("");
   const [avatarData, setAvatarData] = useState("");
   const [saving, setSaving] = useState(false);
@@ -17898,6 +18200,7 @@ function ProfileView({
     const data = (await response.json()) as {
       user?: FactoryUser;
       apiTokens?: ApiToken[];
+      passwordPolicy?: {minLength?: number};
     };
     if (response.ok) {
       if (data.user) {
@@ -17906,6 +18209,7 @@ function ProfileView({
         setEmail(data.user.email || "");
         setMobile(data.user.mobile || "");
       }
+      if (data.user && (data.passwordPolicy?.minLength === 6)) setProfilePasswordPolicy({id:data.user.id,minLength:data.passwordPolicy.minLength});
       setTokens(data.apiTokens ?? []);
     }
   }, [onChanged]);
@@ -18004,28 +18308,21 @@ function ProfileView({
   };
 
   return (
-    <section>
-      {currentUser.mustChangePin && (
-        <div className="notice">
-          <div className="pulse" />
-          <b>تغییر رمز ورود الزامی است</b>
-          <span>
-            برای ادامه کار در سامانه، رمز ورود اولیه را همین حالا به رمز شخصی تغییر
-            دهید.
-          </span>
-        </div>
-      )}
+    <section className="profile-workspace">
       <div className="welcome-row compact">
         <div>
           <p className="eyebrow">حساب کاربری و اتصال‌ها</p>
           <h1>پروفایل {currentUser.displayName}</h1>
           <p className="muted">
             شماره موبایل، ایمیل، عکس و رمز ورود شخصی خود را مدیریت کنید. تغییر رمز
-            فقط با واردکردن رمز ورود فعلی انجام می‌شود.
+            و تغییر شمارهٔ موبایل با واردکردن رمز ورود فعلی انجام می‌شود.
           </p>
         </div>
         <span className="revision-chip">{currentUser.roleTitle}</span>
       </div>
+
+      <nav className="profile-section-nav" aria-label="بخش‌های حساب کاربری">{[['account','اطلاعات و رمز'],['appearance','ظاهر'],['notifications','اعلان‌ها'],['security','امنیت ورود']].map(([id,label])=><button type="button" className="secondary" key={id} aria-label={`بازکردن ${label}`} aria-controls={`profile-${id}`} onClick={()=>{const section=document.getElementById(`profile-${id}`) as HTMLDetailsElement|null;if(section){section.open=true;section.querySelector('summary')?.focus();section.scrollIntoView({block:'start'});}}}>{label}</button>)}</nav>
+      <details className="profile-section" id="profile-account" open><summary>اطلاعات حساب، عکس و رمز عبور</summary>
       <article className="panel profile-photo-panel">
         <div>
           <UserAvatar
@@ -18054,7 +18351,6 @@ function ProfileView({
           />
         </label>
       </article>
-      <div className="profile-layout">
         <form className="panel profile-form" onSubmit={saveProfile}>
           <div className="panel-head">
             <div>
@@ -18072,7 +18368,7 @@ function ProfileView({
                 minLength={3}
                 maxLength={32}
                 pattern="[a-z0-9][a-z0-9._-]{2,31}"
-                autoComplete="username"
+                name="username" autoComplete="username"
                 spellCheck={false}
                 placeholder="مثال: zamani"
               />
@@ -18103,7 +18399,7 @@ function ProfileView({
             <span>۱</span>
             <div>
               <h3>تغییر رمز ورود</h3>
-              <p>اگر قصد تغییر رمز ورود ندارید، این بخش را خالی بگذارید.</p>
+              <p>برای تغییر شمارهٔ موبایل یا رمز ورود، رمز فعلی را وارد کنید؛ در غیر این صورت این بخش را خالی بگذارید.</p>
             </div>
           </div>
           <div className="fields three">
@@ -18112,7 +18408,7 @@ function ProfileView({
               <input
                 type="password"
                 style={{ textAlign: "right" }}
-                value={currentPin}
+                name="currentPin" autoComplete="current-password" value={currentPin}
                 onChange={(event) => setCurrentPin(event.target.value)}
               />
             </label>
@@ -18121,8 +18417,8 @@ function ProfileView({
               <input
                 type="password"
                 style={{ textAlign: "right" }}
-                minLength={6}
-                value={newPin}
+                minLength={profilePasswordMinimum ?? 6}
+                name="newPin" autoComplete="new-password" value={newPin}
                 onChange={(event) => setNewPin(event.target.value)}
               />
             </label>
@@ -18131,21 +18427,25 @@ function ProfileView({
               <input
                 type="password"
                 style={{ textAlign: "right" }}
-                minLength={6}
-                value={confirmPin}
+                minLength={profilePasswordMinimum ?? 6}
+                name="confirmPin" autoComplete="new-password" value={confirmPin}
                 onChange={(event) => setConfirmPin(event.target.value)}
               />
             </label>
           </div>
-          {error && <div className="form-error">{error}</div>}
-          {message && <div className="profile-success">{message}</div>}
+          <NewPasswordConditions password={newPin} username={username} mobile={mobile} minLength={profilePasswordMinimum} />
+          {error && <div className="form-error" role="alert">{readableError(error)}</div>}
+          {message && <div className="profile-success" role="status">{message}</div>}
           <div className="form-actions">
             <button className="primary" type="submit" disabled={saving}>
               {saving ? "در حال ذخیره…" : "ذخیره تغییرات"}
             </button>
           </div>
-        </form>
-        {canManageApi && (
+        </form>      </details>
+      <details className="profile-section" id="profile-appearance"><summary>ظاهر و پس‌زمینه</summary><AppearanceSettings /></details>
+      <details className="profile-section" id="profile-notifications"><summary>اعلان‌ها و دستگاه‌های من</summary><PushPreferences /></details>
+      <details className="profile-section" id="profile-security"><summary>روش ورود، نشست‌ها و تأیید دومرحله‌ای</summary><ActiveSessions key={currentUser.id}/><LoginMethods /><SecondFactorSettings /></details>
+        {canManageApi && (<details className="profile-section" id="profile-connections"><summary>اتصال‌های نرم‌افزاری</summary>
           <article className="panel api-panel">
             <div className="panel-head">
               <div>
@@ -18226,42 +18526,64 @@ function ProfileView({
               )}
             </div>
           </article>
-        )}
-      </div>
+</details>)}
+      {isQaOwner(currentUser)&&<details className="profile-section" id="profile-audit"><summary>نقشه دسترسی و ابزارهای مدیر</summary><AuditRouteDirectory allowedViews={userVisibleViews(currentUser)} onNavigate={onNavigate}/></details>}
       {dialogNode}
     </section>
   );
 }
 
-function InjectionWeeklyView({
+export function InjectionWeeklyView({
   currentUser,
-  notices,
+  notices: suppliedNotices,
   records,
   onChanged,
+  initialTab,
+  onTabChange,
+  focusRecordId = "",
+  loading,
+  loadError,
+  recordsLoading,
+  recordsError,
+  canViewRecords,
 }: {
   currentUser: FactoryUser;
   notices: InjectionWeeklyPlan[];
   records: WorkflowRecord[];
   onChanged: () => Promise<void>;
+  initialTab: InjectionTab;
+  onTabChange: (tab: InjectionTab) => void;
+  focusRecordId?:string;
+  loading: boolean;
+  loadError: string;
+  recordsLoading: boolean;
+  recordsError: string;
+  canViewRecords: boolean;
 }) {
+  const [committedPlans,setCommittedPlans]=useState<InjectionWeeklyPlan[]>([]);
+  useEffect(()=>setCommittedPlans([]),[suppliedNotices]);
+  const notices=[...new Map([...suppliedNotices,...committedPlans].map(p=>[p.id,p])).values()];
   const { active: activeDefinitions } = useMasterDefinitions();
-  const [injectionTab, setInjectionTab] = useState<
-    "schedule" | "archive" | "report"
-  >("schedule");
+  const injectionTab = initialTab;
+  const [search, setSearch] = useState("");
+  const [visibleCount, setVisibleCount] = useState(20);
+  const [programOrder,setProgramOrder]=useState("date-desc");
+  useEffect(() => setVisibleCount(20), [injectionTab, search,programOrder]);
   const [machineCode, setMachineCode] = useState("120-1");
   const [moldCode, setMoldCode] = useState("");
   const [editing, setEditing] = useState<InjectionWeeklyPlan | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [success,setSuccess]=useState("");
   const canAnnounce =
-    userCan(currentUser,'injection-plan','record') && (currentUser.id === "usr-vahedi" ||
-    currentUser.roleTitle.includes("مدیر تولید"));
-  const canApprove = currentUser.id==='usr-yazdan' && userCan(currentUser,'injection-plan','approve');
-  const canExecute = normalizedAccountName(currentUser.displayName)==='محمدعارفنیا' && userCan(currentUser,'injection-plan','record');
+    userCan(currentUser,'injection-plan','record') && (["usr-vahedi","usr-abdoli"].includes(currentUser.id) ||
+    currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser));
+  const canApprove = (currentUser.id==='usr-yazdan' || isQaOwner(currentUser)) && userCan(currentUser,'injection-plan','approve');
+  const canExecute = (isInjectionExecutor(currentUser) || isQaOwner(currentUser)) && userCan(currentUser,'injection-plan','record');
   const transition = async (id:string,action:string) => {
     if(saving)return;setSaving(true);setError('');
-    try { const response=await fetch('/api/injection-weekly-plans',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,action})});
-      const data=await response.json();if(!response.ok)throw Error(data.error || 'تغییر وضعیت انجام نشد.');await onChanged();
+    try { const response=await injectionOperationFetch('/api/injection-weekly-plans',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,action})},currentUser.id);
+      const data=await response.json();if(!response.ok)throw Error(data.error || 'تغییر وضعیت انجام نشد.');if(Array.isArray(data.plans))setCommittedPlans(rows=>[...new Map([...rows,...data.plans].map(r=>[r.id,r])).values()]);setSuccess(action.startsWith('submit')?'برنامه ثبت و برای آقای یزدان ارسال شد.':'وضعیت برنامه ثبت شد.');void onChanged().catch(()=>setError('وضعیت ثبت شده است؛ دریافت دوبارهٔ فهرست انجام نشد.'));
     } catch(e){setError(e instanceof Error?e.message:'ثبت وضعیت انجام نشد.');} finally{setSaving(false);}
   };
   const machines = activeDefinitions("machine").map((row) => row.name).length
@@ -18278,12 +18600,30 @@ function InjectionWeeklyView({
     ? activeDefinitions("color").map((row) => row.name)
     : colorOptions;
   const today = toJalaliString(new Date());
-  const visibleNotices =
-    injectionTab === "archive"
-      ? notices.filter((notice) => notice.endDate && notice.endDate < today)
-      : notices.filter((notice) => !notice.endDate || notice.endDate >= today);
+  const noticesForTab=injectionPlansForTab(notices,injectionTab,today,focusRecordId) as InjectionWeeklyPlan[];
+  const pendingCount=new Set(notices.filter(p=>['pending_approval','announced'].includes(p.status)).map(p=>p.batchId||p.id)).size;
+  const [reportMachine,setReportMachine]=useState('');
+  const [reportFrom,setReportFrom]=useState('');
+  const [reportTo,setReportTo]=useState('');
+  const needle = normalizeSelectSearch(search);
+  const matchingNotices=needle?noticesForTab.filter(notice=>
+    [notice.weekLabel,notice.partName,notice.productName,notice.machineCode,notice.moldCode,
+      notice.replacementMoldCode,notice.materialName,notice.announcedByName,notice.status]
+      .some(value=>normalizeSelectSearch(String(value||'')).includes(needle))):noticesForTab;
+  const matchingBatches=new Set(matchingNotices.filter(n=>n.batchId).map(n=>n.batchId));
+  const searchedNotices=needle?noticesForTab.filter(n=>matchingNotices.includes(n)||Boolean(n.batchId&&matchingBatches.has(n.batchId))):noticesForTab;
+  const batchGroups=new Map<string,InjectionWeeklyPlan[]>();
+  for(const row of searchedNotices){const key=row.batchId||row.id;batchGroups.set(key,[...(batchGroups.get(key)||[]),row]);}
+  const visibleNotices=[...batchGroups.values()].flatMap(group=>group.sort((a,b)=>(a.batchRowNo||0)-(b.batchRowNo||0)));
+  const comparePrograms=(a:InjectionWeeklyPlan[],b:InjectionWeeklyPlan[])=>{
+    if(programOrder==='target')return b.reduce((n,r)=>n+r.targetCount,0)-a.reduce((n,r)=>n+r.targetCount,0);
+    const value=(rows:InjectionWeeklyPlan[])=>programOrder.startsWith('date')?rows.map(r=>normalizeJalaliDate(r.startDate)).filter(Boolean).sort()[0]||'':programOrder==='machine'?rows[0].machineCode:programOrder==='part'?rows[0].partName||rows[0].productName:programOrder==='material'?rows[0].materialName:programOrder==='author'?rows[0].announcedByName:injectionStatusLabels[rows[0].status as keyof typeof injectionStatusLabels]||rows[0].status;
+    return value(a).localeCompare(value(b),'fa',{numeric:true})*(programOrder==='date-desc'?-1:1);
+  };
+  const programWindow=injectionProgramWindow(visibleNotices,visibleCount,focusRecordId,comparePrograms);
+  const shownNotices=programWindow.groups.flat();
   const injectionRecords = records.filter(
-    (record) => record.formType === "injection",
+    (record) => record.formType === "injection" && (!reportMachine||record.machineCode===reportMachine) && (!reportFrom||normalizeJalaliDate(record.workDate)>=reportFrom) && (!reportTo||normalizeJalaliDate(record.workDate)<=reportTo),
   );
   const injectionDetail = (record: WorkflowRecord) => {
     try {
@@ -18316,6 +18656,7 @@ function InjectionWeeklyView({
   });
   const injectionTabs = [
     { id: "schedule", label: "برنامه تزریق" },
+    ...(canApprove?[{id:"approval",label:`منتظر تأیید یزدان (${formatNumber(pendingCount)})`}]:[]),
     { id: "archive", label: "آرشیو برنامه‌های قبلی" },
     { id: "report", label: "گزارش تزریق" },
   ];
@@ -18326,7 +18667,7 @@ function InjectionWeeklyView({
     setEditing(notice);
     setMachineCode(notice.machineCode || "120-1");
     setMoldCode(notice.moldCode);
-    setInjectionTab("schedule");
+    onTabChange("schedule");
     setError("");
     window.requestAnimationFrame(() =>
       document
@@ -18341,7 +18682,7 @@ function InjectionWeeklyView({
     setSaving(true);
     setError("");
     try {
-      const response = await fetch("/api/injection-weekly-plans", {
+      const response = await injectionOperationFetch("/api/injection-weekly-plans", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -18367,11 +18708,13 @@ function InjectionWeeklyView({
           notes: form.get("notes"),
           editComment: form.get("editComment"),
         }),
-      });
-      const data = (await response.json()) as { error?: string };
+      },currentUser.id);
+      const data = (await response.json()) as { error?: string;plans?:InjectionWeeklyPlan[] };
       if (!response.ok)
         throw new Error(data.error || "ثبت برنامه تزریق انجام نشد.");
-      await onChanged();
+      if(data.plans)setCommittedPlans(rows=>[...new Map([...rows,...data.plans!].map(r=>[r.id,r])).values()]);
+      markFormSaved(formElement);setSuccess('ویرایش برنامه با سابقه ثبت شد.');
+      void onChanged().catch(()=>setError('ویرایش ثبت شده است؛ دریافت دوبارهٔ فهرست انجام نشد.'));
       formElement.reset();
       setEditing(null);
       setMoldCode("");
@@ -18452,49 +18795,39 @@ function InjectionWeeklyView({
     );
   };
 
+  const programSorting=<label className="injection-program-sort">ترتیب برنامه‌ها<select value={programOrder} onChange={event=>setProgramOrder(event.target.value)}><option value="date-desc">شروع برنامه؛ جدیدتر</option><option value="date-asc">شروع برنامه؛ قدیمی‌تر</option><option value="machine">دستگاه</option><option value="part">قطعهٔ اول برنامه</option><option value="target">جمع هدف برنامه؛ بیشتر</option><option value="material">مادهٔ قطعهٔ اول</option><option value="author">ثبت‌کننده</option><option value="status">وضعیت</option></select></label>;
+  const programActions=(notice:InjectionWeeklyPlan)=><div className="injection-status-actions">
+    {canAnnounce && notice.status==='draft' && (!notice.batchId||notice.batchRowNo===1) && <ActionButton busy={saving} onClick={()=>void transition(notice.id,notice.batchId?'submit-batch':'submit')}>ارسال برای تأیید</ActionButton>}
+    {canApprove && ['pending_approval','announced'].includes(notice.status) && (!notice.batchId||notice.batchRowNo===1) && <ActionButton busy={saving} onClick={()=>void transition(notice.id,notice.batchId?'approve-batch':'approve')}>{notice.batchId?`تأیید کل برنامه (${formatNumber(notices.filter(n=>n.batchId===notice.batchId).length)} قطعه)`:'تأیید برنامه'}</ActionButton>}
+    {canExecute && notice.status==='approved' && <ActionButton busy={saving} onClick={()=>void transition(notice.id,'start')}>شروع اجرا</ActionButton>}
+    {canExecute && notice.status==='in_progress' && <ActionButton busy={saving} onClick={()=>void transition(notice.id,'complete')}>اتمام اجرا</ActionButton>}
+  </div>;
+  const programEdit=(notice:InjectionWeeklyPlan)=>canAnnounce && userCan(currentUser,'injection-plan','edit') && ['draft','pending_approval','announced'].includes(notice.status) && (currentUser.roleTitle.includes('مدیر تولید')||isQaOwner(currentUser)||notice.announcedByUserId===currentUser.id)?<ActionButton tone="secondary" disabled={saving} onClick={()=>startEdit(notice)}>ویرایش با سابقه</ActionButton>:null;
   return (
     <section className="injection-plan-page">
-      <div className="welcome-row compact">
-        <div>
-          <p className="eyebrow">برنامه مستقل سه دستگاه تزریق</p>
-          <h1>برنامه تزریق</h1>
-          <p className="muted">
-            قطعه از روی قالب انتخاب می‌شود؛ قالب جایگزین برای همان دستگاه ثبت
-            می‌شود و برنامه به برنامه تولید ماهانه وابسته نیست.
-          </p>
-        </div>
-        <div className="page-actions no-print">
-          <button
-            className="secondary"
-            type="button"
-            onClick={exportInjection}
-            disabled={!notices.length}
-          >
-            خروجی Excel
-          </button>
-          <button
-            className="secondary"
-            type="button"
-            onClick={() => window.print()}
-            disabled={!notices.length}
-          >
-            چاپ / ذخیره PDF
-          </button>
-          <span className="revision-chip">
-            {canAnnounce ? "ثبت و ویرایش فعال" : "مشاهده و خروجی"}
-          </span>
-        </div>
-      </div>
+      <WorkspaceHeading title="برنامه تزریق" description="هر قطعه تاریخ و هدف مستقل دارد؛ تأیید، کل برنامهٔ همان دستگاه را برای اجرا ارسال می‌کند." meta={canAnnounce?'ثبت برنامه':canApprove?'تأیید برنامه‌ها':canExecute?'اجرای برنامه‌های تأییدشده':'فقط مشاهده'}>
+        <ActionButton tone="secondary" onClick={exportInjection} disabled={!notices.length}>خروجی Excel</ActionButton>
+        <ActionButton tone="secondary" onClick={()=>window.print()} disabled={!notices.length}>چاپ / ذخیره PDF</ActionButton>
+      </WorkspaceHeading>
+      {['update','submit','submit-batch','approve','approve-batch','start','complete'].map(action=><OperationRecovery key={action} client={injectionOperationFetch} endpoint="/api/injection-weekly-plans" userId={currentUser.id} action={action} title="نتیجهٔ اقدام قبلی برنامهٔ تزریق" onResolved={()=>{void onChanged().catch(()=>setError('نتیجهٔ اقدام مشخص شد؛ فهرست دوباره دریافت نشد.'));}}/>)}
       <WorkspaceSubnav
         label="کارپوشه تزریق"
         items={injectionTabs}
         active={injectionTab}
-        onChange={(id) =>
-          setInjectionTab(id as "schedule" | "archive" | "report")
-        }
+        onChange={(id) => onTabChange(id as InjectionTab)}
       />
-      {canAnnounce && injectionTab === "schedule" && (
-        <form
+      {loadError && <div className="form-error" role="alert">{readableError(loadError)}<button type="button" onClick={() => void onChanged()}>تلاش دوباره</button></div>}
+      {loading && <p role="status">در حال دریافت همهٔ برنامه‌های تزریق…</p>}
+      {injectionTab === "report" && recordsLoading && <p role="status">در حال دریافت سوابق فرم‌های تزریق…</p>}
+      {injectionTab === "report" && recordsError && <div className="form-error" role="alert">{readableError(recordsError)}</div>}
+      {injectionTab === "report" && !canViewRecords && <div className="notice" role="status">برای دیدن آمار فرم‌های روزانهٔ تزریق، مجوز مشاهدهٔ فرم‌های روزانه لازم است.</div>}
+      {canApprove&&pendingCount>0&&injectionTab!=='approval'&&<div className="notice approval-cta"><b>{formatNumber(pendingCount)} برنامه منتظر تأیید شماست؛ برنامه‌های با تاریخ گذشته هم نیازمند تصمیم‌اند.</b><button className="primary" type="button" onClick={()=>onTabChange('approval')}>بررسی و تأیید برنامه‌های تزریق</button></div>}
+      {success&&<p className="notice" role="status">{success}</p>}
+      {error&&!editing&&<div className="form-error" role="alert">{readableError(error)}</div>}
+      {canAnnounce && currentUser.id!=='usr-abdoli' && injectionTab==='schedule' && !editing && <InjectionBatchForm userId={currentUser.id} machines={machines} molds={activeMolds} materials={activeMaterials} colors={activeColors} busy={saving} setBusy={setSaving} onChanged={onChanged} onSaved={plans=>setCommittedPlans(rows=>[...rows,...plans as InjectionWeeklyPlan[]])} DatePicker={JalaliDatePicker} defaultDate={today}/>}
+      {currentUser.id==='usr-abdoli' && injectionTab==='schedule' && !editing && <p className="info-note">پیش‌نویس جدید را از <a href="/?view=material-needs">کسری واقعی مواد</a> بسازید؛ سپس آن را اینجا بررسی و برای یزدان ارسال کنید.</p>}
+      {canAnnounce && injectionTab === "schedule" && editing && (
+        <details className="injection-create panel" open={Boolean(editing)}><summary>{editing ? "ویرایش برنامهٔ تزریق" : "＋ برنامهٔ جدید تزریق"}</summary><form
           key={editing?.id || "new-injection-plan"}
           className="panel production-plan-form injection-plan-form"
           onSubmit={submit}
@@ -18693,21 +19026,22 @@ function InjectionWeeklyView({
               />
             </label>
           )}
-          {error && <div className="form-error">{error}</div>}
+          {error && <div className="form-error">{readableError(error)}</div>}
           <div className="form-actions">
             <button className="primary" disabled={saving || !moldCode}>
               {saving
                 ? "در حال ذخیره…"
                 : editing
                   ? "ذخیره ویرایش با سابقه"
-                  : "ثبت و ارسال برای تأیید یزدان"}
+                  : "ثبت و ارسال برای تأیید سرپرست تولید (یزدان)"}
             </button>
             {!editing && <label><input type="checkbox" name="saveDraft"/>ذخیره به صورت پیش‌نویس</label>}
           </div>
-        </form>
+        </form></details>
       )}
       {injectionTab === "report" && (
         <>
+          <div className="panel fields three"><label>دستگاه<select value={reportMachine} onChange={e=>setReportMachine(e.target.value)}><option value="">همه دستگاه‌ها</option>{machines.map(m=><option key={m}>{m}</option>)}</select></label><JalaliDatePicker label="گزارش از تاریخ" value={reportFrom} onChange={setReportFrom}/><JalaliDatePicker label="گزارش تا تاریخ" value={reportTo} onChange={setReportTo}/></div>
           <section className="warehouse-kpis">
             {machineReports.map((report) => (
               <article className="panel" key={report.machine}>
@@ -18735,10 +19069,10 @@ function InjectionWeeklyView({
               </span>
             </div>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
-                    <th>تاریخ</th>
+                    <th>ردیف</th><th>تاریخ</th>
                     <th>دستگاه</th>
                     <th>قالب / قطعه</th>
                     <th>زمان کار</th>
@@ -18754,11 +19088,11 @@ function InjectionWeeklyView({
                 </thead>
                 <tbody>
                   {injectionRecords.length ? (
-                    injectionRecords.map((record) => {
+                    injectionRecords.map((record,index) => {
                       const detail = injectionDetail(record);
                       return (
-                        <tr key={record.id}>
-                          <td>{normalizeJalaliDate(record.workDate)}</td>
+                        <tr key={record.id}><td>{formatNumber(index+1)}</td>
+                          <td>{displayDigits(normalizeJalaliDate(record.workDate))}</td>
                           <td>
                             <b>{record.machineCode || "—"}</b>
                           </td>
@@ -18822,20 +19156,35 @@ function InjectionWeeklyView({
                     })
                   ) : (
                     <tr>
-                      <td colSpan={12} className="empty-cell">
+                      <td colSpan={13} className="empty-cell">
                         هنوز فرم روزانه تزریق ثبت نشده است.
                       </td>
                     </tr>
                   )}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </article>
         </>
       )}
-      {injectionTab !== "report" && (
+      {injectionTab === "approval" && <article className="panel approval-queue">
+        <div className="panel-head"><div><h2>برنامه‌های منتظر تأیید یزدان</h2><p>تأیید هر کارت، همهٔ قطعات همان برنامه را برای اجرای عارف‌نیا آزاد می‌کند. تاریخ گذشته، برنامهٔ بررسی‌نشده را پنهان نمی‌کند.</p></div><span className="badge blue">{formatNumber(pendingCount)} برنامه</span></div>
+        <label className="audit-route-search">جست‌وجوی برنامه‌های منتظر تأیید<input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="دستگاه، قطعه، قالب یا ثبت‌کننده"/></label>
+        {programSorting}
+        {programWindow.groups.map(group=>{const key=group[0].batchId||group[0].id;const rows=[...group].sort((a,b)=>(a.batchRowNo||0)-(b.batchRowNo||0)),first=rows[0];return <article className="approval-queue-card" key={key}>
+          <div className="panel-head"><div><h3>{first.weekLabel} · {first.machineCode}</h3><p>ثبت‌کننده: {first.announcedByName} · {formatNumber(rows.length)} ردیف قطعه</p></div>{canApprove&&<button className="primary" disabled={saving} type="button" onClick={()=>void transition(first.id,first.batchId?'approve-batch':'approve')}>{saving?'در حال ثبت…':first.batchId?'تأیید کل برنامه و ارسال برای عارف‌نیا':'تأیید برنامه'}</button>}</div>
+          <ul className="approval-parts">{rows.map(row=><li key={row.id} data-workbench-record={row.id} tabIndex={-1}><b>{row.moldCode} · {row.partName||row.productName}</b><span>{formatNumber(row.targetCount)} عدد</span><small>{displayDigits(normalizeJalaliDate(row.startDate))} تا {displayDigits(normalizeJalaliDate(row.endDate))}</small>{row.replacementMoldCode&&<small>جایگزین: {row.replacementMoldCode} · {formatNumber(row.replacementTargetCount||0)} عدد</small>}</li>)}</ul>
+          <details><summary>جزئیات مواد، رنگ و دستورالعمل</summary>{rows.map(row=><div key={row.id}><b>{row.moldCode}</b><p>ماده: {row.materialName||'ثبت نشده'} · رنگ: {row.colorName||'بدون رنگ'}</p><p>{row.protocolNotes||'دستورالعمل جدا ثبت نشده'}</p>{row.notes&&<p>{row.notes}</p>}</div>)}</details>
+        </article>;})}
+        {visibleCount<programWindow.total&&<ActionButton tone="secondary" onClick={()=>setVisibleCount(count=>count+20)}>نمایش ۲۰ برنامهٔ بعدی</ActionButton>}
+        {!visibleNotices.length&&!loading&&<p className="empty-cell">برنامه‌ای مطابق این فهرست در انتظار تأیید نیست.</p>}
+      </article>}
+      {injectionTab !== "report" && injectionTab !== "approval" && (
         <article className="panel table-panel">
-          {error && <p role="alert" className="form-error">{error}</p>}
+          {error && <p role="alert" className="form-error">{readableError(error)}</p>}
+          <label className="audit-route-search">جست‌وجو در همهٔ برنامه‌های {injectionTab === "archive" ? "آرشیوی" : "جاری"}
+            <input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="قطعه، قالب، دستگاه، هفته یا ثبت‌کننده" />
+          </label>
           <div className="panel-head">
             <div>
               <h3>
@@ -18851,8 +19200,10 @@ function InjectionWeeklyView({
               {formatNumber(visibleNotices.length)} ردیف
             </span>
           </div>
-          <div className="responsive-table">
-            <table>
+          {programSorting}
+          <InjectionPlanCards groups={programWindow.groups} formatDate={value=>displayDigits(normalizeJalaliDate(value))} statusLabel={value=>injectionStatusLabels[value as keyof typeof injectionStatusLabels]||value} renderActions={programActions} renderEdit={programEdit}/>
+          <div className="responsive-table injection-list-table">
+            <table className="mobile-card-table">
               <thead>
                 <tr>
                   <th>تاریخ / دستگاه</th>
@@ -18865,9 +19216,9 @@ function InjectionWeeklyView({
               </thead>
               <tbody>
                 {visibleNotices.length ? (
-                  visibleNotices.map((notice) => (
+                  shownNotices.map((notice) => (
                     <Fragment key={notice.id}>
-                      <tr>
+                      <tr data-workbench-record={notice.id} tabIndex={-1}>
                         <td>
                           <b>{notice.weekLabel}</b>
                           <small className="table-subline">
@@ -18879,7 +19230,7 @@ function InjectionWeeklyView({
                           <b>
                             {notice.moldCode || "—"} ·{" "}
                             {notice.partName || notice.productName}
-                          </b>
+                          </b>{(notice.notes||notice.protocolNotes)&&<details className="injection-row-notes"><summary>توضیحات و پروتکل قطعه</summary>{notice.notes&&<p>{notice.notes}</p>}{notice.protocolNotes&&<p>پروتکل: {notice.protocolNotes}</p>}</details>}
                         </td>
                         <td>{formatNumber(notice.targetCount)}</td>
                         <td>
@@ -18895,8 +19246,8 @@ function InjectionWeeklyView({
                               ? `ویرایش: ${notice.updatedByName} · ${normalizeJalaliDate(notice.updatedAt || "")}`
                               : "بدون ویرایش"}
                           </small>
-                          {canAnnounce && ['draft','pending_approval','announced'].includes(notice.status) &&
-                            (currentUser.roleTitle.includes("مدیر تولید") ||
+                          {canAnnounce && currentUser.id!=='usr-vahedi' && userCan(currentUser,'injection-plan','edit') && ['draft','pending_approval','announced'].includes(notice.status) &&
+                            (currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser) ||
                               notice.announcedByUserId === currentUser.id) && (
                               <button
                                 type="button"
@@ -18907,17 +19258,15 @@ function InjectionWeeklyView({
                               </button>
                             )}
                         </td>
-                        <td>{injectionStatusLabels[notice.status as keyof typeof injectionStatusLabels] || notice.status}
-                          {canAnnounce && notice.status==='draft' && <button disabled={saving} onClick={()=>void transition(notice.id,'submit')}>ارسال برای تأیید</button>}
-                          {canApprove && ['pending_approval','announced'].includes(notice.status) && <button disabled={saving} onClick={()=>void transition(notice.id,'approve')}>تأیید برنامه</button>}
-                          {canExecute && notice.status==='approved' && <button disabled={saving} onClick={()=>void transition(notice.id,'start')}>شروع اجرا</button>}
-                          {canExecute && notice.status==='in_progress' && <button disabled={saving} onClick={()=>void transition(notice.id,'complete')}>اتمام اجرا</button>}
+                        <td>{notice.batchId&&<small className="table-subline">برنامهٔ {formatNumber(notices.filter(n=>n.batchId===notice.batchId).length)} قطعه‌ای · ردیف {formatNumber(notice.batchRowNo||0)}</small>}{injectionStatusLabels[notice.status as keyof typeof injectionStatusLabels] || notice.status}
+                          {programActions(notice)}
                         </td>
                       </tr>
                       {notice.replacementMoldCode && (
                         <tr className="sub-row">
                           <td>
                             <span className="badge blue">قالب جایگزین</span>
+                            <small className="table-subline">همان دستگاه و بازهٔ ردیف اصلی</small>
                           </td>
                           <td>
                             <b>
@@ -18928,7 +19277,7 @@ function InjectionWeeklyView({
                             </b>
                           </td>
                           <td>
-                            {formatNumber(notice.replacementTargetCount || 0)}
+                            {Number(notice.replacementTargetCount || 0) > 0 ? formatNumber(notice.replacementTargetCount || 0) : "ثبت نشده"}
                           </td>
                           <td>
                             {notice.replacementMaterialName || "—"}
@@ -18936,20 +19285,25 @@ function InjectionWeeklyView({
                               {notice.replacementColorName || "بدون رنگ"}
                             </small>
                           </td>
-                          <td>روی همان دستگاه و بازه</td>
+                          <td>ثبت همراه ردیف اصلی</td>
+                          <td>{injectionStatusLabels[notice.status as keyof typeof injectionStatusLabels] || notice.status}</td>
                         </tr>
                       )}
                     </Fragment>
                   ))
                 ) : (
                   <tr>
-                    <td colSpan={5} className="empty-cell">
+                    <td colSpan={6} className="empty-cell">
                       ردیفی در این بخش وجود ندارد.
                     </td>
                   </tr>
                 )}
               </tbody>
             </table>
+          </div>
+          <div className="warehouse-stock-pagination" role="status">
+            <span>{formatNumber(programWindow.groups.length)} از {formatNumber(programWindow.total)} برنامه · {formatNumber(visibleNotices.length)} قطعه</span>
+            {visibleCount < programWindow.total && <ActionButton tone="secondary" onClick={()=>setVisibleCount(count=>count+20)}>نمایش ۲۰ برنامهٔ بعدی</ActionButton>}
           </div>
         </article>
       )}
@@ -18978,7 +19332,7 @@ function InjectionWeeklyView({
                         <div>
                           <b>{notice.partName || notice.productName}</b>
                           <small>
-                            {notice.startDate} تا {notice.endDate} ·{" "}
+                            {displayDigits(notice.startDate)} تا {displayDigits(notice.endDate)} ·{" "}
                             {formatNumber(notice.targetCount)} عدد · قالب:{" "}
                             {notice.moldCode || "—"} · جایگزین:{" "}
                             {notice.replacementMoldCode || "—"}
@@ -19001,7 +19355,7 @@ function InjectionWeeklyView({
   );
 }
 
-function PpcView({
+export function PpcView({
   plans,
   orders,
   injectionPlans,
@@ -19011,8 +19365,11 @@ function PpcView({
   lines,
   items,
   catalogItems,
-  onNavigate,
+  onNavigate, currentUser,
+  loading = false, loadError = "", onRetry,
+  injectionLoading = false, injectionError = "", injectionRestricted = false, onRetryInjection,
 }: {
+  currentUser?: FactoryUser;
   plans: ProductionPlanRecord[];
   orders: ProductionOrder[];
   injectionPlans: InjectionWeeklyPlan[];
@@ -19023,13 +19380,13 @@ function PpcView({
   items: InventoryItem[];
   catalogItems: InventoryCatalogItem[];
   onNavigate: (view: View) => void;
+  loading?: boolean; loadError?: string; onRetry?: () => void;
+  injectionLoading?: boolean; injectionError?: string; injectionRestricted?: boolean; onRetryInjection?: () => void;
 }) {
+  const effectiveLoading=loading, effectiveError=loadError;
+  const retry=()=>onRetry?.();
   const [tab, setTab] = useState("overview");
   const [mrpPlanFilter, setMrpPlanFilter] = useState("all");
-  const [liveItems, setLiveItems] = useState<InventoryItem[] | null>(null);
-  const [liveCatalogItems, setLiveCatalogItems] = useState<
-    InventoryCatalogItem[] | null
-  >(null);
   useEffect(() => {
     const root = document.querySelector(".ppc-page");
     const heading = root?.querySelector("h1");
@@ -19039,77 +19396,18 @@ function PpcView({
         button.textContent = "تنظیم و ابلاغ برنامه اجرایی";
     });
   }, [tab]);
-  useEffect(() => {
-    let active = true;
-    void fetch("/api/warehouses", { cache: "no-store" })
-      .then(async (response) => ({
-        ok: response.ok,
-        data: (await response.json()) as {
-          items?: InventoryItem[];
-          catalogItems?: InventoryCatalogItem[];
-        },
-      }))
-      .then(({ ok, data }) => {
-        if (active && ok) {
-          if (Array.isArray(data.items)) setLiveItems(data.items);
-          if (Array.isArray(data.catalogItems))
-            setLiveCatalogItems(data.catalogItems);
-        }
-      })
-      .catch(() => {
-        /* PPC falls back to the already-loaded application inventory. */
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-  const availableItems = liveItems ?? items;
-  const availableCatalogItems = liveCatalogItems ?? catalogItems;
+  const availableItems = items;
+  const availableCatalogItems = catalogItems;
   const activePlans = plans.filter((plan) => plan.status === "active");
-  const totalTarget = activePlans.reduce(
-    (sum, plan) => sum + Number(plan.targetCount),
-    0,
-  );
-  const producedFor = (plan: ProductionPlanRecord) =>
-    records
-      .filter(
-        (record) =>
-          record.formType === "production" && record.planId === plan.id,
-      )
-      .reduce(
-        (sum, record) =>
-          sum +
-          Number(record.acceptedCount || 0) +
-          Number(record.repairedCount || 0),
-        0,
-      );
-  const totalProduced = activePlans.reduce(
-    (sum, plan) => sum + producedFor(plan),
-    0,
-  );
   const totalOpenOrders = orders.filter(
     (order) => order.status === "released",
   ).length;
-  const allMaterialNeeds = calculateMaterialNeeds(
-    activePlans,
-    products,
-    revisions,
-    lines,
-    availableItems,
-    availableCatalogItems,
-  );
-  const filteredMrpPlans =
-    mrpPlanFilter === "all"
-      ? activePlans
-      : activePlans.filter((plan) => plan.id === mrpPlanFilter);
-  const materialNeeds = calculateMaterialNeeds(
-    filteredMrpPlans,
-    products,
-    revisions,
-    lines,
-    availableItems,
-    availableCatalogItems,
-  );
+  const [supplyOrders,setSupplyOrders]=useState<any[]|null>(null);
+  const [supplyError,setSupplyError]=useState('');
+  useEffect(()=>{const c=new AbortController();void(async()=>{try{const r=await fetch('/api/material-needs',{cache:'no-store',signal:c.signal}),d=await r.json();if(!r.ok||!Array.isArray(d.supplyOrders))throw Error(d.error||'محاسبهٔ تأمین دریافت نشد.');setSupplyOrders(d.supplyOrders);setSupplyError('');}catch(e){if(!c.signal.aborted)setSupplyError(e instanceof Error?e.message:'دریافت انجام نشد.');}})();return()=>c.abort();},[orders]);
+  const allMaterialNeeds=summarizeSupply(supplyOrders||[]);
+  if(!supplyOrders||supplyError)allMaterialNeeds.issues.push({lineId:'',itemName:'تأمین',reason:supplyError||'در حال دریافت نیاز واقعی دستورها…'});
+  const materialNeeds=summarizeSupply((supplyOrders||[]).filter(o=>mrpPlanFilter==='all'||o.planId===mrpPlanFilter));
   const materialRows = allMaterialNeeds.filter((row) => row.shortage > 0);
   const plansWithoutBom = activePlans.filter((plan) => {
     const product = catalogProductForPlan(products, plan.productName);
@@ -19128,6 +19426,8 @@ function PpcView({
   ];
   return (
     <section className="ppc-page">
+      {activePlans.some(p=>productionDateKey(p.dueDate)<toJalaliString(new Date()))&&<p className="notice">برنامه‌های فعال سررسیدگذشته در MRP حفظ شده‌اند؛ سررسید گذشته به معنی لغو نیاز مواد نیست. آن‌ها را ببندید یا تاریخ اجرا را با ثبت علت اصلاح کنید.</p>}
+      {activePlans.some(p=>planCalendarIssue(p))&&<p className="notice">ماه بعضی برنامه‌ها با بازهٔ اجرا متفاوت است؛ عنوان ماه بازنویسی نشده و انتقال/اشتباه باید توسط برنامه‌ریزی تعیین تکلیف شود.</p>}
       {tab==='capacity' && <ProductionProgressReport/>}
       <div className="welcome-row compact">
         <div>
@@ -19161,32 +19461,20 @@ function PpcView({
         active={tab}
         onChange={setTab}
       />
-      <section className="kpi-grid plan-kpis">
+      <DataFeedback loading={effectiveLoading} error={effectiveError} onRetry={retry} label="اطلاعات برنامه‌ریزی و تولید"/>
+      {!effectiveLoading&&!effectiveError&&<BomCalculationWarning productIds={plans.filter(p=>p.status==="active").map(p=>catalogProductForPlan(products,p.productName)?.id||"")} revisions={revisions} lines={lines} catalogItems={availableCatalogItems}/>}
+      {!effectiveLoading&&!effectiveError&&<section className="kpi-grid plan-kpis">
         <article className="kpi-card">
-          <span>هدف فعال</span>
-          <strong>{formatNumber(totalTarget)}</strong>
-          <small>{formatNumber(activePlans.length)} ردیف برنامه</small>
-        </article>
-        <article className="kpi-card">
-          <span>تولید ثبت‌شده</span>
-          <strong>{formatNumber(totalProduced)}</strong>
-          <small>
-            {totalTarget
-              ? `${Math.round((totalProduced / totalTarget) * 100)}٪ تحقق`
-              : "—"}
-          </small>
-        </article>
-        <article className="kpi-card">
-          <span>دستور باز</span>
+          <span>دستور باز (همه ابلاغ‌ها)</span>
           <strong>{formatNumber(totalOpenOrders)}</strong>
           <small>نیازمند پیگیری سرپرست تولید</small>
         </article>
         <article className="kpi-card">
-          <span>کسری مواد</span>
-          <strong>{formatNumber(materialRows.length)}</strong>
-          <small>از {formatNumber(allMaterialNeeds.length)} قلم BOM فعال</small>
+          <span>کسری مواد (دامنه مستقل MRP)</span>
+          <strong>{allMaterialNeeds.issues.length?"نامشخص":formatNumber(materialRows.length)}</strong>
+          <small>{allMaterialNeeds.issues.length?"BOM نیازمند اصلاح است؛ کسری کامل محاسبه نشده":"از "+formatNumber(allMaterialNeeds.length)+" قلم BOM فعال"}</small>
         </article>
-      </section>
+      </section>}
       {plansWithoutBom.length > 0 && (
         <article className="notice">
           <div className="pulse" />
@@ -19208,68 +19496,7 @@ function PpcView({
           </button>
         </article>
       )}
-      {tab === "overview" && (
-        <article className="panel table-panel">
-          <div className="panel-head">
-            <div>
-              <h3>برنامه در برابر عملکرد</h3>
-              <p>هر ردیف با ثبت تولید روزانه همان برنامه جمع می‌شود.</p>
-            </div>
-          </div>
-          <div className="responsive-table">
-            <table>
-              <thead>
-                <tr>
-                  <th>محصول</th>
-                  <th>هدف</th>
-                  <th>تولید</th>
-                  <th>مانده</th>
-                  <th>پیشرفت</th>
-                </tr>
-              </thead>
-              <tbody>
-                {activePlans.length ? (
-                  activePlans.map((plan) => {
-                    const produced = producedFor(plan);
-                    const ratio = plan.targetCount
-                      ? Math.min(
-                          100,
-                          Math.round((produced / plan.targetCount) * 100),
-                        )
-                      : 0;
-                    return (
-                      <tr key={plan.id}>
-                        <td>
-                          <b>{plan.productName}</b>
-                          <small className="table-subline">
-                            {plan.planCode}
-                          </small>
-                        </td>
-                        <td>{formatNumber(plan.targetCount)}</td>
-                        <td>{formatNumber(produced)}</td>
-                        <td>
-                          {formatNumber(
-                            Math.max(0, plan.targetCount - produced),
-                          )}
-                        </td>
-                        <td>
-                          <span className="status active">{ratio}٪</span>
-                        </td>
-                      </tr>
-                    );
-                  })
-                ) : (
-                  <tr>
-                    <td colSpan={5} className="empty-cell">
-                      برنامه فعال ثبت نشده است.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </article>
-      )}
+      {(tab === "overview" || tab === "capacity") && <ProductionKpiScopePanel currentUser={currentUser} revision={records}/>}
       {tab === "schedule" && (
         <section className="split-grid">
           <article className="panel table-panel">
@@ -19291,7 +19518,7 @@ function PpcView({
                     <div>
                       <b>{order.productName}</b>
                       <small>
-                        {order.workDate} · {formatNumber(order.targetCount)} عدد
+                        {displayDigits(order.workDate)} · {formatNumber(order.targetCount)} عدد
                         · BOM {order.bomRevisionNo}
                       </small>
                     </div>
@@ -19314,15 +19541,17 @@ function PpcView({
           <article className="panel table-panel">
             <div className="panel-head">
               <h3>برنامه تزریق مستقل</h3>
-              <button
+              {!injectionRestricted && <button
                 type="button"
                 className="row-edit"
                 onClick={() => onNavigate("injection-plan")}
               >
                 مشاهده همه
-              </button>
+              </button>}
             </div>
-            <ul className="board-list">
+            {injectionRestricted ? <p className="notice">مشاهدهٔ برنامهٔ تزریق برای این حساب مجاز نیست؛ سایر اطلاعات برنامه‌ریزی و نیاز مواد در دسترس‌اند.</p> : <>
+            <DataFeedback loading={injectionLoading} error={injectionError} onRetry={onRetryInjection} label="برنامه‌های تزریق"/>
+            {!injectionLoading && !injectionError && <ul className="board-list">
               {injectionPlans.length ? (
                 injectionPlans.slice(0, 8).map((row) => (
                   <li key={row.id}>
@@ -19348,292 +19577,18 @@ function PpcView({
                   </div>
                 </li>
               )}
-            </ul>
+            </ul>}</>}
           </article>
         </section>
       )}
-      {tab === "capacity" && (
-        <article className="panel table-panel">
-          <div className="panel-head">
-            <div>
-              <h3>ظرفیت و پیشرفت محصولی</h3>
-              <p>
-                پیشرفت از فرم‌های تولید ثبت‌شده جمع می‌شود؛ ظرفیت واقعی بعد از
-                ثبت استاندارد نفر–محصول نمایش داده خواهد شد.
-              </p>
-            </div>
-            <button
-              type="button"
-              className="row-edit"
-              onClick={() => onNavigate("performance")}
-            >
-              عملکرد نفر-محصول
-            </button>
-          </div>
-          <div className="progress-list">
-            {activePlans.map((plan) => {
-              const done = producedFor(plan);
-              const ratio = plan.targetCount
-                ? Math.min(100, Math.round((done / plan.targetCount) * 100))
-                : 0;
-              return (
-                <div className="progress-row" key={plan.id}>
-                  <span>{plan.productName}</span>
-                  <div className="progress-track">
-                    <i style={{ width: `${ratio}%` }} />
-                  </div>
-                  <b>{ratio}٪</b>
-                </div>
-              );
-            })}
-          </div>
-        </article>
-      )}
-      {tab === "mrp" && (
-        <article className="panel table-panel">
-          <div className="panel-head">
-            <div>
-              <h3>نیاز مواد MRP از BOM فعال</h3>
-              <p>
-                پیش‌فرض، تجمیع همه برنامه‌های فعال است؛ با فیلتر زیر می‌توانید
-                نیاز یک برنامه را جداگانه ببینید.
-              </p>
-            </div>
-            <button
-              type="button"
-              className="row-edit"
-              onClick={() => onNavigate("material-needs")}
-            >
-              باز کردن ریز MRP
-            </button>
-          </div>
-          <div className="fields two">
-            <label>
-              برنامه مورد بررسی
-              <select
-                value={mrpPlanFilter}
-                onChange={(event) => setMrpPlanFilter(event.target.value)}
-              >
-                <option value="all">تجمیع همه برنامه‌های فعال</option>
-                {activePlans.map((plan) => (
-                  <option key={plan.id} value={plan.id}>
-                    {plan.planCode} · {plan.productName} ·{" "}
-                    {formatNumber(plan.targetCount)} عدد
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="form-hint">
-              {mrpPlanFilter === "all"
-                ? `${formatNumber(activePlans.length)} برنامه فعال در محاسبه هستند.`
-                : "نیاز و کسری فقط برای برنامه انتخاب‌شده محاسبه می‌شود."}
-            </div>
-          </div>
-          <div className="responsive-table">
-            <table>
-              <thead>
-                <tr>
-                  <th>محصول</th>
-                  <th>قلم BOM</th>
-                  <th>نیاز برنامه</th>
-                  <th>موجودی</th>
-                  <th>وضعیت</th>
-                </tr>
-              </thead>
-              <tbody>
-                {materialNeeds.length ? (
-                  materialNeeds.slice(0, 120).map((row, index) => (
-                    <tr key={`${row.plan.id}-${row.line.id}-${index}`}>
-                      <td>{row.plan.productName}</td>
-                      <td>
-                        <b>{row.line.itemName}</b>
-                        <small className="table-subline">{row.line.unit}</small>
-                      </td>
-                      <td>{formatNumber(row.needed)}</td>
-                      <td>{formatNumber(row.onHand)}</td>
-                      <td>
-                        <span
-                          className={`status ${row.shortage ? "pending" : "done"}`}
-                        >
-                          {row.shortage
-                            ? `${formatNumber(row.shortage)} کسری`
-                            : "کافی"}
-                        </span>
-                      </td>
-                    </tr>
-                  ))
-                ) : (
-                  <tr>
-                    <td colSpan={5} className="empty-cell">
-                      برای محاسبه، برنامه فعال و BOM دارای مقدار مصرف لازم است.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </article>
-      )}
+      {tab === "mrp" && !effectiveLoading && !effectiveError && <ProductionSupplyPanel DatePicker={JalaliDatePicker}/>}
+
     </section>
   );
 }
 
-function ProgressView({
-  plans,
-  records,
-}: {
-  plans: ProductionPlanRecord[];
-  records: WorkflowRecord[];
-}) {
-  const today = toJalaliString(new Date());
-  const rows = plans
-    .filter((plan) => plan.status === "active")
-    .map((plan) => {
-      const planRecords = records.filter(
-        (record) =>
-          record.formType === "production" && record.planId === plan.id,
-      );
-      const completed = planRecords.reduce(
-        (sum, record) =>
-          sum + Number(record.acceptedCount) + Number(record.repairedCount),
-        0,
-      );
-      const scrap = planRecords.reduce(
-        (sum, record) => sum + Number(record.scrapCount),
-        0,
-      );
-      const todayCompleted = planRecords
-        .filter((record) => record.workDate === today)
-        .reduce(
-          (sum, record) =>
-            sum + Number(record.acceptedCount) + Number(record.repairedCount),
-          0,
-        );
-      const percent = plan.targetCount
-        ? Math.min(100, Math.round((completed / plan.targetCount) * 1000) / 10)
-        : 0;
-      return {
-        plan,
-        completed,
-        scrap,
-        todayCompleted,
-        percent,
-        remaining: Math.max(0, plan.targetCount - completed),
-      };
-    });
-  const totalTarget = rows.reduce(
-    (sum, item) => sum + item.plan.targetCount,
-    0,
-  );
-  const totalCompleted = rows.reduce((sum, item) => sum + item.completed, 0);
-  return (
-    <section>
-      <div className="welcome-row compact">
-        <div>
-          <p className="eyebrow">ثبت آقای یزدان در برابر هدف مدیر کارخانه</p>
-          <h1>پیشرفت برنامه‌های تولید</h1>
-          <p className="muted">
-            فقط «ثبت تولید روزانه» در این گزارش جمع می‌شود؛ BOM در این مرحله
-            دخالتی ندارد.
-          </p>
-        </div>
-        <span className="revision-chip">
-          تا امروز: {normalizeJalaliDate(today)}
-        </span>
-      </div>
-      <div className="warehouse-kpis">
-        <article className="panel">
-          <span>هدف برنامه‌ها</span>
-          <strong>{formatNumber(totalTarget)}</strong>
-          <small>جمع برنامه‌های فعال</small>
-        </article>
-        <article className="panel">
-          <span>تولید قابل قبول تجمعی</span>
-          <strong>{formatNumber(totalCompleted)}</strong>
-          <small>
-            {totalTarget
-              ? `${Math.round((totalCompleted / totalTarget) * 100)}٪ تحقق کل`
-              : "بدون برنامه"}
-          </small>
-        </article>
-        <article className="panel">
-          <span>مانده کل برنامه</span>
-          <strong>
-            {formatNumber(Math.max(0, totalTarget - totalCompleted))}
-          </strong>
-          <small>براساس ثبت‌های روزانه سرپرست تولید</small>
-        </article>
-      </div>
-      <article className="panel table-panel">
-        <div className="panel-head">
-          <div>
-            <h3>مقایسه هر محصول با برنامه اصلی</h3>
-            <p>
-              هر ردیف برنامه مستقلاً جمع می‌شود و پایان ماه قابل مقایسه است.
-            </p>
-          </div>
-        </div>
-        <div className="responsive-table">
-          <table>
-            <thead>
-              <tr>
-                <th>برنامه / محصول</th>
-                <th>هدف</th>
-                <th>امروز</th>
-                <th>تجمعی قابل قبول</th>
-                <th>مانده</th>
-                <th>ضایعات</th>
-                <th>تحقق</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.length ? (
-                rows.map(
-                  ({
-                    plan,
-                    completed,
-                    scrap,
-                    todayCompleted,
-                    remaining,
-                    percent,
-                  }) => (
-                    <tr key={plan.id}>
-                      <td>
-                        <b>{plan.productName}</b>
-                        <small className="table-subline">
-                          {plan.planCode} · {plan.planMonth}
-                        </small>
-                      </td>
-                      <td>{formatNumber(plan.targetCount)}</td>
-                      <td className="green-text">
-                        {formatNumber(todayCompleted)}
-                      </td>
-                      <td className="green-text">{formatNumber(completed)}</td>
-                      <td>{formatNumber(remaining)}</td>
-                      <td className="red-text">{formatNumber(scrap)}</td>
-                      <td>
-                        <div className="progress">
-                          <i style={{ width: `${percent}%` }} />
-                        </div>
-                        <small>{percent.toLocaleString("fa-IR")}٪</small>
-                      </td>
-                    </tr>
-                  ),
-                )
-              ) : (
-                <tr>
-                  <td colSpan={7} className="empty-cell">
-                    ابتدا برنامه ماهانه ثبت کنید؛ سپس ثبت‌های روزانه آقای یزدان
-                    این جدول را تکمیل می‌کند.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </article>
-    </section>
-  );
+export function ProgressView({currentUser,records}: {currentUser?:FactoryUser;plans:ProductionPlanRecord[];records:WorkflowRecord[];loading?:boolean;loadError?:string;onRetry?:()=>void}) {
+  return <section><div className="welcome-row compact"><h1>پیشرفت برنامه‌های تولید</h1></div><ProductionKpiScopePanel currentUser={currentUser} revision={records}/></section>;
 }
 
 function ProductionDossierView({
@@ -19779,7 +19734,7 @@ function ProductionDossierView({
       label: "BOM",
       done: Boolean(revision),
       detail: revision
-        ? `${revision.bomName || "BOM"} · نسخه {revision.revisionNo} · نسخه ${revision.revisionNo}`
+        ? `${revision.bomName || "BOM"} · نسخه ${formatNumber(revision.revisionNo)}`
         : "BOM متصل نیست",
       target: "bom" as View,
       action: "مشاهده BOM",
@@ -19885,7 +19840,7 @@ function ProductionDossierView({
           <p className="eyebrow">یک شناسه از برنامه تا پایان گردش کارخانه</p>
           <h1>
             {showArchive ? "آرشیو پرونده تولید" : "پرونده تولید"}{" "}
-            {order.orderCode}
+            {<bdi dir="ltr">{order.orderCode}</bdi>}
           </h1>
           <p className="muted">
             تمام ثبت‌های مرتبط با این دستور بدون ورود دوباره اطلاعات در یک نمای
@@ -19893,7 +19848,7 @@ function ProductionDossierView({
           </p>
         </div>
         <span className="revision-chip">
-          {completedStages} از {stages.length} مرحله
+          {formatNumber(completedStages)} از {formatNumber(stages.length)} مرحله
         </span>
       </div>
       <div className="dossier-layout">
@@ -19934,9 +19889,9 @@ function ProductionDossierView({
               onClick={() => setSelectedOrderId(item.id)}
             >
               <b>{item.productName}</b>
-              <span>{item.orderCode}</span>
+              <span>{<bdi dir="ltr">{item.orderCode}</bdi>}</span>
               <small>
-                {item.workDate} · {item.responsibleName}
+                {displayDigits(item.workDate)} · {item.responsibleName}
               </small>
             </button>
           ))}
@@ -19946,7 +19901,7 @@ function ProductionDossierView({
             <article className="panel">
               <span>هدف دستور</span>
               <strong>{formatNumber(order.targetCount)}</strong>
-              <small>{plan?.planMonth || "ماه نامشخص"}</small>
+              <small>{displayDigits(plan?.planMonth || "ماه نامشخص")}</small>
             </article>
             <article className="panel">
               <span>خروج اعلام‌شده تولید</span>
@@ -19980,7 +19935,7 @@ function ProductionDossierView({
             <div>
               <span>مسئول تولید</span>
               <b>{order.responsibleName || "—"}</b>
-              <small>{order.workDate}</small>
+              <small>{order.workDate > toJalaliString(new Date()) ? "برنامه‌ریزی‌شده: " : "تاریخ برنامه: "}{displayDigits(order.workDate)}</small>
             </div>
             <div>
               <span>وضعیت دستور</span>
@@ -20011,7 +19966,7 @@ function ProductionDossierView({
                   key={stage.label}
                   onClick={() => onNavigate(stage.target)}
                 >
-                  <i>{stage.done ? "✓" : index + 1}</i>
+                  <i>{stage.done ? "✓" : formatNumber(index + 1)}</i>
                   <b>{stage.label}</b>
                   <small>{stage.detail}</small>
                   <span className="row-edit">{stage.action} ←</span>
@@ -20030,7 +19985,7 @@ function ProductionDossierView({
               </span>
             </div>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>تاریخ</th>
@@ -20043,7 +19998,7 @@ function ProductionDossierView({
                   {latestEvents.length ? (
                     latestEvents.slice(0, 40).map((event, index) => (
                       <tr key={`${event.date}-${index}`}>
-                        <td>{normalizeJalaliDate(event.date)}</td>
+                        <td>{displayDigits(normalizeJalaliDate(event.date))}</td>
                         <td>
                           <b>{event.title}</b>
                         </td>
@@ -20059,7 +20014,7 @@ function ProductionDossierView({
                     </tr>
                   )}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </article>
         </div>
@@ -20068,22 +20023,42 @@ function ProductionDossierView({
   );
 }
 
-function PerformanceReviewView({
+export function PerformanceReviewView({
+  records,currentUser,onChanged,focusRecordId="",
+}: {records:ModuleRecord[];currentUser:FactoryUser;onChanged:()=>Promise<void>;focusRecordId?:string}) {
+  const [tab,setTab]=useState(focusRecordId?'production':'reports');
+  useEffect(()=>{if(focusRecordId)setTab('production');},[focusRecordId]);
+  if(currentUser.id!=='usr-milad-zamani')return <ProductionPerformanceReviewView focusRecordId={focusRecordId} records={records} currentUser={currentUser} onChanged={onChanged}/>;
+  return <section><nav className="section-tabs" aria-label="بخش‌های عملکرد پرسنل">
+    <button type="button" className={tab==='reports'?'active':''} aria-pressed={tab==='reports'} onClick={()=>setTab('reports')}>آرشیو ارزیابی گزارش‌های روزانه</button>
+    <button type="button" className={tab==='production'?'active':''} aria-pressed={tab==='production'} onClick={()=>setTab('production')}>راندمان تولید و مونتاژ</button>
+  </nav>{tab==='reports'?<DailyWorkReports user={currentUser} DatePicker={JalaliDatePicker} performanceOnly/>:<ProductionPerformanceReviewView focusRecordId={focusRecordId} records={records} currentUser={currentUser} onChanged={onChanged}/>}</section>;
+}
+
+export function ProductionPerformanceReviewView({
   records,
   currentUser,
   onChanged,
+  focusRecordId="",
 }: {
   records: ModuleRecord[];
   currentUser: FactoryUser;
   onChanged: () => Promise<void>;
+  focusRecordId?:string;
 }) {
+  const [focusedReview,setFocusedReview]=useState(focusRecordId);
+  useEffect(()=>setFocusedReview(focusRecordId),[focusRecordId]);
+  const [reviewFrom,setReviewFrom]=useState(''),[reviewTo,setReviewTo]=useState('');
+  const [reviewPerson,setReviewPerson]=useState(''),[reviewStatus,setReviewStatus]=useState('');
+  const reviewRangeError=reportRangeError(reviewFrom,reviewTo);
+  const reviewPeople=Array.from(new Set(records.map(r=>r.operatorName).filter(Boolean))).sort((a,b)=>a.localeCompare(b,'fa'));
   const [error, setError] = useState("");
   const [savingId, setSavingId] = useState("");
   const canReview =
-    currentUser.roleTitle.includes("مدیر تولید") ||
+    currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser) ||
     currentUser.roleTitle.includes("سرپرست تولید");
   const performanceRecords = records.filter(
-    (record) => Number(record.performanceMaxPerHour) > 0,
+    (record) => (!focusedReview||record.id===focusedReview) && Number(record.performanceMaxPerHour) > 0 && (!reviewPerson||record.operatorName===reviewPerson) && (!reviewStatus||record.performanceState===reviewStatus) && inReportRange(record.workDate,reviewFrom,reviewTo),
   );
   const pendingCount = performanceRecords.filter(
     (record) => record.performanceState === "pending_supervisor",
@@ -20165,7 +20140,7 @@ function PerformanceReviewView({
   );
 
   return (
-    <section>
+    <section className="production-performance-report">
       <div className="welcome-row compact">
         <div>
           <p className="eyebrow">بررسی سرپرست تولید</p>
@@ -20178,6 +20153,16 @@ function PerformanceReviewView({
         </div>
         <span className="revision-chip">تأیید انسانی الزامی</span>
       </div>
+      {focusedReview&&<div className="panel" role="status">نمایش فقط رکورد ارجاع‌شده از کارهای من؛ جمع‌ها مربوط به همین رکوردند. <button type="button" className="secondary" onClick={()=>setFocusedReview("")}>نمایش همهٔ عملکردها</button></div>}
+      <div className="panel report-review-filters no-print">
+        <JalaliDatePicker label="از تاریخ عملکرد" name="reviewFrom" value={reviewFrom} onChange={setReviewFrom}/>
+        <JalaliDatePicker label="تا تاریخ عملکرد" name="reviewTo" value={reviewTo} onChange={setReviewTo}/>
+        <label>پرسنل<select name="reviewPerson" value={reviewPerson} onChange={e=>setReviewPerson(e.target.value)}><option value="">همه پرسنل</option>{reviewPeople.map(name=><option key={name}>{name}</option>)}</select></label>
+        <label>وضعیت بررسی<select name="reviewStatus" value={reviewStatus} onChange={e=>setReviewStatus(e.target.value)}><option value="">همه وضعیت‌ها</option><option value="pending_supervisor">در انتظار سرپرست</option><option value="approved">تأییدشده</option><option value="returned">برگشتی</option></select></label>
+        <button type="button" className="secondary" onClick={()=>{setReviewFrom('');setReviewTo('');setReviewPerson('');setReviewStatus('');}}>پاک‌کردن فیلترهای عملکرد</button>
+        {reviewRangeError&&<p className="form-error" role="alert">{reviewRangeError}</p>}
+      </div>
+      {!reviewRangeError&&<>
       <div className="warehouse-kpis">
         <article className="panel">
           <span>ثبت دارای استاندارد</span>
@@ -20198,16 +20183,16 @@ function PerformanceReviewView({
       <article className="panel table-panel">
         <div className="panel-head">
           <div>
-            <h3>کارپوشه تأیید عملکرد</h3>
+            <h2>کارپوشه تأیید عملکرد</h2>
             <p>
               حداقل و حداکثر از رکوردهای تاریخی استخراج شده‌اند؛ نتیجه خودکار
               فقط پیشنهاد است.
             </p>
           </div>
         </div>
-        {error && <div className="form-error">{error}</div>}
+        {error && <div className="form-error">{readableError(error)}</div>}
         <div className="responsive-table">
-          <table>
+          <ReportTable label="عملکرد پرسنل مونتاژ">
             <thead>
               <tr>
                 <th>تاریخ</th>
@@ -20215,7 +20200,7 @@ function PerformanceReviewView({
                 <th>ساعت مفید</th>
                 <th>استاندارد ساعتی</th>
                 <th>خروجی قابل محاسبه</th>
-                <th>بازه مجاز این ثبت</th>
+                <th>بازهٔ استاندارد این ثبت</th>
                 <th>نتیجه پیشنهادی</th>
                 <th>تأیید سرپرست</th>
               </tr>
@@ -20225,8 +20210,8 @@ function PerformanceReviewView({
                 performanceRecords.map((record) => {
                   const evaluation = resultFor(record);
                   return (
-                    <tr key={record.id}>
-                      <td>{record.workDate}</td>
+                    <tr key={record.id} data-workbench-record={record.id} tabIndex={-1}>
+                      <td>{displayDigits(record.workDate)}</td>
                       <td>
                         <b>{record.operatorName}</b>
                         <small className="table-subline">
@@ -20308,13 +20293,13 @@ function PerformanceReviewView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </ReportTable>
         </div>
       </article>
       <article className="panel table-panel">
         <div className="panel-head">
           <div>
-            <h3>جمع‌بندی پیشنهادی پاداش و کسری</h3>
+            <h2>جمع‌بندی پیشنهادی پاداش و کسری</h2>
             <p>
               فقط ثبت‌های تأییدشدهٔ سرپرست وارد این جدول می‌شوند. این گزارش مبلغ
               حقوق محاسبه نمی‌کند.
@@ -20323,7 +20308,7 @@ function PerformanceReviewView({
           <span className="badge amber">نیازمند تصمیم مدیریت</span>
         </div>
         <div className="responsive-table">
-          <table>
+          <ReportTable label="عملکرد پرسنل مونتاژ">
             <thead>
               <tr>
                 <th>پرسنل</th>
@@ -20366,9 +20351,10 @@ function PerformanceReviewView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </ReportTable>
         </div>
       </article>
+      </>}
     </section>
   );
 }
@@ -20385,7 +20371,10 @@ export function LotTraceabilityView() {
   const [trace, setTrace] = useState<LotTrace | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [chronological,setChronological] = useState(true);
+  const requestGeneration = useRef(0);
   const load = useCallback(async (lot = "") => {
+    const generation = ++requestGeneration.current;
     setLoading(true);
     setError("");
     setTrace(null);
@@ -20399,28 +20388,34 @@ export function LotTraceabilityView() {
         trace?: LotTrace | null;
         error?: string;
       };
+      if(generation !== requestGeneration.current)return;
       if (!response.ok) throw new Error(data.error || "گزارش Lot دریافت نشد.");
       setRecentLots(data.recentLots ?? []);
       setTrace(data.trace ?? null);
     } catch (loadError) {
-      setError(
-        loadError instanceof Error
-          ? loadError.message
-          : "گزارش Lot دریافت نشد.",
-      );
+      if(generation === requestGeneration.current)setError(readableError(loadError,"گزارش Lot دریافت نشد."));
     } finally {
-      setLoading(false);
+      if(generation === requestGeneration.current)setLoading(false);
     }
   }, []);
   useEffect(() => {
     const lot = new URLSearchParams(window.location.search).get("lot") || "";
-    if (lot) setQuery(lot);
     void load(lot);
   }, [load]);
   const search = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (query.trim()) await load(query.trim());
+    if (!query.trim()){setError("شماره Lot را وارد کنید.");return;}
+    await load(query.trim());
   };
+  const events = useMemo(() => {
+    if(!trace)return [];
+    if(!chronological)return trace.events;
+    return trace.events.map((event,index)=>{
+      const formatted=tableSearchText(formatJalaliDateTime(event.date));
+      const key=`${formatted.match(/\d{4}\/\d{2}\/\d{2}/)?.[0] || "9999/99/99"} ${formatted.match(/\d{2}:\d{2}(?::\d{2})?/)?.[0] || "00:00:00"}`;
+      return {event,index,key};
+    }).sort((a,b)=>a.key.localeCompare(b.key)||a.index-b.index).map(row=>row.event);
+  },[trace,chronological]);
   const exportExcel = async () => {
     if (!trace) return;
     const XLSX = await loadXlsx();
@@ -20428,11 +20423,11 @@ export function LotTraceabilityView() {
     XLSX.utils.book_append_sheet(
       workbook,
       XLSX.utils.json_to_sheet(
-        trace.events.map((event) => ({
+        events.map((event) => ({
           مرحله: event.stage,
           تاریخ: event.date,
           شرح: event.title,
-          جزئیات: event.detail,
+          جزئیات: traceText(event.detail),
           کاربر: event.user,
           تعداد: event.quantity,
           واحد: event.unit,
@@ -20498,18 +20493,20 @@ export function LotTraceabilityView() {
             Lot محصول را جستجو کنید تا برنامه، تزریق، مونتاژ، QC، بسته‌بندی،
             موجودی نهایی و خروج از کارخانه یکجا نمایش داده شود.
           </p>
+          <p className="form-hint">این صفحه برای جست‌وجوی سوابق Lot است. برای ثبت دستی شناسنامهٔ ردیابی، <a href="/?view=qc-inspections&qc=trace_form">فرم شناسایی ردیابی محصول</a> را باز کنید.</p>
         </div>
-        {trace && trace.events.length === 0 && <p className="form-hint">برای این LOT رویداد مرتبط ثبت نشده است؛ این نتیجه به‌معنای تأیید کامل‌بودن مسیر تولید نیست.</p>}
+
         {trace && trace.events.length > 0 && (
           <button type="button" className="secondary" onClick={exportExcel}>
             خروجی Excel
           </button>
         )}
       </div>
-      <form className="panel report-product-filter" onSubmit={search}>
+      <form data-no-unsaved-guard="true" className="panel report-product-filter lot-search-form" noValidate onSubmit={search}>
         <label>
           شماره Lot
           <input
+            dir="ltr" aria-label="شماره Lot"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             list="recent-lots"
@@ -20525,15 +20522,14 @@ export function LotTraceabilityView() {
         <button className="primary" disabled={loading}>
           {loading ? "در حال ردیابی…" : "جستجوی Lot"}
         </button>
-        <small>
-          آخرین Lotها:{" "}
-          {recentLots
-            .slice(0, 6)
-            .map((row) => row.lot)
-            .join("، ") || (loading ? "در حال دریافت…" : error ? "دریافت فهرست Lot ناموفق بود." : "هنوز Lot ثبت نشده است.")}
-        </small>
+        <div className="lot-recent" aria-label="Lotهای اخیر">
+          <b>Lotهای اخیر</b>
+          {recentLots.slice(0,6).map(row => <button key={row.lot} type="button" className="secondary" dir="ltr" onClick={() => {setQuery(row.lot);void load(row.lot);}}>{row.lot}</button>)}
+          {!recentLots.length && !loading && !error && <span>هنوز Lot ثبت نشده است.</span>}
+        </div>
+        <DataFeedback loading={loading} error={error} label="مسیر Lot" onRetry={() => load(query.trim())} />
+        {!loading && !error && trace && trace.events.length === 0 && <p className="lot-empty" role="status">برای Lot «{trace.requestedLot}» رویدادی پیدا نشد. این نتیجه به معنی کامل‌بودن مسیر تولید نیست.</p>}
       </form>
-      {error && <div className="form-error">{error}</div>}
       {trace && trace.events.length > 0 && (
         <>
           {Boolean(trace.evidenceGaps?.length) && <article className="panel" aria-label="کاستی‌های اسناد ردیابی">
@@ -20570,55 +20566,25 @@ export function LotTraceabilityView() {
             <div className="panel-head">
               <div>
                 <h3>مسیر گردش Lot</h3>
-                <p>رویدادها بر اساس مرحله واقعی کارخانه مرتب شده‌اند.</p>
+                <p>{chronological ? "رویدادها بر اساس تاریخ سند مرتب‌اند؛ ساعت فقط در اسناد دارای ساعت وجود دارد." : "رویدادها بر اساس مراحل کارخانه مرتب شده‌اند."}</p>
               </div>
               <span className="badge blue">
                 {formatNumber(trace.events.length)} رویداد
               </span>
             </div>
-            <div className="responsive-table">
-              <table>
-                <thead>
-                  <tr>
-                    <th>مرحله</th>
-                    <th>تاریخ</th>
-                    <th>سند / شرح</th>
-                    <th>تعداد</th>
-                    <th>Lot</th>
-                    <th>کاربر</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {trace.events.length ? (
-                    trace.events.map((event) => (
-                      <tr key={event.id}>
-                        <td>
-                          <span className="status active">{event.stage}</span>
-                        </td>
-                        <td>{normalizeJalaliDate(event.date)}</td>
-                        <td>
-                          <b>{event.title}</b>
-                          <small className="table-subline">
-                            {event.detail}
-                          </small>
-                        </td>
-                        <td>
-                          {formatNumber(event.quantity)} {event.unit}
-                        </td>
-                        <td>{event.lot || "—"}</td>
-                        <td>{event.user || "—"}</td>
-                      </tr>
-                    ))
-                  ) : (
-                    <tr>
-                      <td colSpan={6} className="empty-cell">
-                        برای این Lot رویداد متصلی پیدا نشد.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+            <label className="inline-check no-print"><input type="checkbox" checked={chronological} onChange={event=>setChronological(event.target.checked)}/>مرتب‌سازی بر اساس تاریخ (به‌جای مراحل کارخانه)</label>
+            <ol className="lot-timeline" aria-label="رویدادهای گردش Lot">
+              {events.map((event,index)=><li key={event.id}>
+                <span className="lot-event-index">{formatNumber(index+1)}</span>
+                <div><span className="status active">{statusText(event.stage)}</span><time>{displayDigits(normalizeJalaliDate(event.date))}</time>
+                <h4>{traceText(event.title)}</h4><p>{traceText(event.detail)}</p>
+                <p className="muted">{formatNumber(event.quantity)} {event.unit} · Lot: <b dir="ltr">{event.lot||"—"}</b> · {event.user||"نامشخص"}</p>
+                {event.id.startsWith("qc-")&&<a className="text-button" href={`/?view=transfer&release=${encodeURIComponent(event.id.slice(3))}`}>بازکردن بچ مرتبط ←</a>}
+                {event.id.startsWith("order-")&&<a className="text-button" href={`/?view=production-orders&task=${encodeURIComponent(event.id.slice(6))}`}>بازکردن برنامهٔ اجرایی مرتبط ←</a>}
+                {event.id.startsWith("inspection-")&&<a className="text-button" href={`/?view=qc-inspections&qc=release&lot=${encodeURIComponent(event.lot)}`}>سوابق QC این Lot ←</a>}
+                </div>
+              </li>)}
+            </ol>
           </article>
           <article className="panel table-panel">
             <div className="panel-head">
@@ -20633,7 +20599,7 @@ export function LotTraceabilityView() {
               </span>
             </div>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>گروه</th>
@@ -20668,7 +20634,7 @@ export function LotTraceabilityView() {
                     </tr>
                   )}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </article>
         </>
@@ -21203,7 +21169,7 @@ export function InventoryCountsView({
               </span>
             </div>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>کالا / کد</th>
@@ -21302,7 +21268,7 @@ export function InventoryCountsView({
                     );
                   })}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
             {editable && (
               <div className="inventory-count-actions no-print">
@@ -21360,7 +21326,7 @@ export function InventoryCountsView({
               </div>
             </div>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>زمان</th>
@@ -21374,21 +21340,21 @@ export function InventoryCountsView({
                     .filter((row) => row.countId === selected.id)
                     .map((row) => (
                       <tr key={row.id}>
-                        <td>{normalizeJalaliDate(row.createdAt)}</td>
+                        <td>{displayDigits(normalizeJalaliDate(row.createdAt))}</td>
                         <td>{row.action}</td>
                         <td>{row.createdByName}</td>
                         <td>{row.detail}</td>
                       </tr>
                     ))}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </article>
         </>
       )}
       {(error || message) && (
         <div className={error ? "form-error" : "profile-success"}>
-          {error || message}
+          {error ? readableError(error) : message}
         </div>
       )}
       {['create','save','submit','refresh','approve','return'].map(action=><OperationRecovery key={action} endpoint="/api/inventory-counts" userId={currentUser.id} action={action}
@@ -21548,7 +21514,7 @@ function ConsumptionVarianceView() {
             {orders.map((order) => (
               <option key={order.id} value={order.id}>
                 {order.orderCode} · {order.productName} · BOM{" "}
-                {order.bomRevisionNo} · {order.workDate}
+                {order.bomRevisionNo} · {displayDigits(order.workDate)}
               </option>
             ))}
           </select>
@@ -21591,14 +21557,14 @@ function ConsumptionVarianceView() {
       {loading && (
         <div className="panel">در حال محاسبه مصرف استاندارد و واقعی…</div>
       )}
-      {error && <div className="form-error">{error}</div>}
+      {error && <div className="form-error">{readableError(error)}</div>}
       {report && (
         <>
           <article className="panel variance-order">
             <div>
               <span>دستور / محصول</span>
               <b>
-                {report.order.orderCode} · {report.order.productName}
+                {<bdi dir="ltr">{report.order.orderCode}</bdi>} · {report.order.productName}
               </b>
               <small>
                 {report.order.planMonth || "—"} · مسئول:{" "}
@@ -21653,10 +21619,11 @@ function ConsumptionVarianceView() {
               </small>
             </article>
           </div>
-          <article className="panel table-panel">
+          <p className="report-empty-help no-print">اگر جست‌وجو نتیجه ندارد، نام یا کد قلم را پاک کنید تا همهٔ اقلام دستور انتخاب‌شده دیده شوند. {query&&<button type="button" className="secondary" onClick={()=>setQuery('')}>پاک‌کردن جست‌وجوی قلم</button>}</p>
+      <article className="panel table-panel">
             <div className="panel-head">
               <div>
-                <h3>ریز انحراف مواد و قطعات</h3>
+                <h2>ریز انحراف مواد و قطعات</h2>
                 <p>
                   مقادیر مستقیماً از BOM انتخاب‌شده همان دستور و مصرف‌های متصل
                   به آن خوانده می‌شوند.
@@ -21669,7 +21636,7 @@ function ConsumptionVarianceView() {
               </span>
             </div>
             <div className="responsive-table">
-              <table>
+              <ReportTable label="انحراف مصرف">
                 <thead>
                   <tr>
                     <th>مرحله / گروه</th>
@@ -21753,7 +21720,7 @@ function ConsumptionVarianceView() {
                     </tr>
                   )}
                 </tbody>
-              </table>
+              </ReportTable>
             </div>
           </article>
           {(report.summary.unconfigured > 0 || report.summary.noBasis > 0) && (
@@ -21944,13 +21911,19 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
     XLSX.utils.book_append_sheet(
       workbook,
       XLSX.utils.json_to_sheet(
-        report.rows.map((row) => ({
+        report.rows.map((row,index) => ({
+          ردیف: index+1,
           محصول: row.productName,
           برنامه: row.target,
           تولید: row.production,
+          وضعیت_ثبت_تولید:row.recordCounts?(row.recordCounts.production?'ثبت‌شده':'ثبت نشده'):'پوشش ثبت در گزارش قدیمی مشخص نیست',
           تزریق_سالم: row.injectionAccepted,
+          وضعیت_ثبت_تزریق:row.recordCounts?(row.recordCounts.injection?'ثبت‌شده':'ثبت نشده'):'نامشخص در گزارش قدیمی',
           بسته_بندی: row.packed,
+          وضعیت_ثبت_بسته_بندی:row.recordCounts?(row.recordCounts.packaging?'ثبت‌شده':'ثبت نشده'):'نامشخص در گزارش قدیمی',
           محصول_نهایی: row.finalReceived,
+          وضعیت_ثبت_دریافت_نهایی:row.recordCounts?(row.recordCounts.finalReceived?'ثبت‌شده':'ثبت نشده'):'نامشخص در گزارش قدیمی',
+          ردیفهای_مصرف_ثبت_شده:row.recordCounts?.materialEntries??'نامشخص در گزارش قدیمی',
           ضایعات: row.productionScrap + row.injectionScrap + row.packagingScrap,
           مانده: row.remaining,
           تحقق: `${row.achievement}%`,
@@ -22054,15 +22027,15 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
               <small>{formatNumber(report.rows.length)} محصول</small>
             </article>
             <article className="panel">
-              <span>تولید قابل قبول</span>
-              <strong>{formatNumber(report.totals.production || 0)}</strong>
+              <span>خروج ثبت‌شدهٔ تولید</span>
+              <strong><MonthlyRecordValue value={report.totals.production} records={report.recordCounts?.production}/></strong>
               <small>
-                بسته‌بندی: {formatNumber(report.totals.packed || 0)}
+                بسته‌بندی: <MonthlyRecordValue value={report.totals.packed} records={report.recordCounts?.packaging}/>
               </small>
             </article>
             <article className="panel">
               <span>محصول نهایی</span>
-              <strong>{formatNumber(report.totals.finalReceived || 0)}</strong>
+              <strong><MonthlyRecordValue value={report.totals.finalReceived} records={report.recordCounts?.finalReceived}/></strong>
               <small>دریافت‌شده در انبار</small>
             </article>
             <article className="panel">
@@ -22071,26 +22044,27 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
               <small>تزریق، مونتاژ و بسته‌بندی</small>
             </article>
           </div>
-          <p className="form-hint">تولید و مصرف بر اساس تاریخ سند همین ماه محاسبه می‌شود؛ خروج اعلام‌شده به معنی تأیید QC نیست. ضایعات قطعات ماژول با ضایعات محصول جمع نمی‌شود.</p>
+          <p className="form-hint">تولید و مصرف بر اساس تاریخ سند همین ماه محاسبه می‌شود؛ خروج اعلام‌شده به معنی تأیید QC نیست. «ثبت نشده» یعنی سندی برای آن مرحله نداریم، نه اینکه مقدار واقعی صفر است. ضایعات قطعات ماژول با ضایعات محصول جمع نمی‌شود.</p>
+          {report.evidenceVersion!==1&&<p className="notice">پوشش ثبت مراحل در این تصویر تاریخی ذخیره نشده است؛ اعداد قبلی حفظ شده‌اند و با اطلاعات امروز جایگزین نشده‌اند.</p>}
           <div className="monthly-blockers">
             {[["درخواست تزریق باز",report.blockers.openInjection],["مصرف با منبع نامشخص",report.blockers.unresolvedSources],["خروجی ماژول اعلام‌نشده",report.blockers.pendingOutput]].map(([label,count])=><article className={`panel ${count ? "blocked" : "clear"}`} key={String(label)}><b>{formatNumber(Number(count || 0))}</b><span>{label}</span></article>)}
             <article
-              className={`panel ${report.blockers.pendingQc ? "blocked" : "clear"}`}
+              className={`panel ${report.blockers.pendingReceipt ? "blocked" : "clear"}`}
             >
-              <b>{formatNumber(report.blockers.pendingQc)}</b>
-              <span>منتظر QC یا دریافت انبار</span>
+              <b>{report.blockers.pendingReceipt===undefined?"نامشخص":formatNumber(report.blockers.pendingReceipt)}</b>
+              <span>بچ دریافت‌نشده در انبار</span>
             </article>
             <article
-              className={`panel ${report.blockers.openNcr ? "blocked" : "clear"}`}
+              className="panel"
             >
               <b>{formatNumber(report.blockers.openNcr)}</b>
-              <span>NCR باز</span>
+              <span>NCR باز (اطلاعاتی؛ مانع بستن ماه نیست)</span>
             </article>
             <article
               className={`panel ${report.blockers.openCleanroom ? "blocked" : "clear"}`}
             >
               <b>{formatNumber(report.blockers.openCleanroom)}</b>
-              <span>درخواست کلین‌روم باز</span>
+              <span>درخواست کلین‌روم باز در همین ماه</span>
             </article>
             <article className="panel warning">
               <b>{formatNumber(report.warnings.lowStock)}</b>
@@ -22098,7 +22072,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
             </article>
             <article className="panel warning">
               <b>{formatNumber(report.warnings.openPurchases)}</b>
-              <span>خرید باز</span>
+              <span>خرید در گردش تا تحویل انبار (همهٔ دوره‌ها)</span>
             </article>
           </div>
           <article className="panel table-panel">
@@ -22114,53 +22088,57 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
               </span>
             </div>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
+                    <th>ردیف</th>
                     <th>محصول</th>
                     <th>برنامه</th>
-                    <th>تولید</th>
+                    <th>تولید ثبت‌شده</th>
                     <th>تزریق سالم / ضایعات</th>
                     <th>بسته‌بندی / ضایعات</th>
                     <th>محصول نهایی</th>
+                    <th>ثبت مصرف</th>
                     <th>مانده</th>
                     <th>تحقق</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {report.rows.map((row) => (
+                  {report.rows.map((row,index) => (
                     <tr key={row.productName}>
+                      <td>{formatNumber(index+1)}</td>
                       <td>
                         <b>{row.productName}</b>
                       </td>
                       <td>{formatNumber(row.target)}</td>
                       <td>
-                        {formatNumber(row.production)}
+                        <MonthlyRecordValue value={row.production} records={row.recordCounts?.production}/>
                         <small className="table-subline">
-                          ضایعات {formatNumber(row.productionScrap)}
+                          ضایعات <MonthlyRecordValue value={row.productionScrap} records={row.recordCounts?.production}/>
                         </small>
                       </td>
                       <td>
-                        {formatNumber(row.injectionAccepted)} /{" "}
+                        <MonthlyRecordValue value={row.injectionAccepted} records={row.recordCounts?.injection}/> /{" "}
                         <span className="red-text">
-                          {formatNumber(row.injectionScrap)}
+                          <MonthlyRecordValue value={row.injectionScrap} records={row.recordCounts?.injection}/>
                         </span>
                       </td>
                       <td>
-                        {formatNumber(row.packed)} /{" "}
+                        <MonthlyRecordValue value={row.packed} records={row.recordCounts?.packaging}/> /{" "}
                         <span className="red-text">
-                          {formatNumber(row.packagingScrap)}
+                          <MonthlyRecordValue value={row.packagingScrap} records={row.recordCounts?.packagingScrap}/>
                         </span>
                       </td>
-                      <td>{formatNumber(row.finalReceived)}</td>
+                      <td><MonthlyRecordValue value={row.finalReceived} records={row.recordCounts?.finalReceived}/></td>
+                      <td>{row.recordCounts?(row.recordCounts.materialEntries?`${formatNumber(row.recordCounts.materialEntries)} ردیف مصرف`:'مصرف ثبت نشده'):'نامشخص در گزارش قدیمی'}</td>
                       <td className={row.remaining ? "red-text" : "green-text"}>
                         {formatNumber(row.remaining)}
                       </td>
-                      <td>{row.achievement.toLocaleString("fa-IR")}٪</td>
+                      <td>{row.target?`${row.achievement.toLocaleString("fa-IR")}٪`:"بدون هدف برنامه در این ماه"}</td>
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </article>
           <article className="panel table-panel warehouse-history">
@@ -22174,7 +22152,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
               </div>
             </div>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>محصول</th>
@@ -22207,7 +22185,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
                     </tr>
                   )}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </article>
           {canClose && currentClosing?.status === "closed" ? (
@@ -22216,7 +22194,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
                 <h3>ماه بسته است</h3>
                 <p>
                   {currentClosing.closedByName} ·{" "}
-                  {normalizeJalaliDate(currentClosing.closedAt)}
+                  {displayDigits(normalizeJalaliDate(currentClosing.closedAt))}
                   {currentClosing.varianceNotes
                     ? ` · ${currentClosing.varianceNotes}`
                     : ""}
@@ -22241,7 +22219,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
                     <p>
                       {report.readyToClose
                         ? "کارهای کنترلی باز وجود ندارد."
-                        : "ابتدا بچ‌های QC، NCR و درخواست‌های کلین‌روم را ببندید."}
+                        : "ابتدا دریافت‌های فیزیکی و درخواست‌های باز عملیاتی را تکمیل کنید؛ QC و NCR اطلاعاتی‌اند."}
                     </p>
                   </div>
                 </div>
@@ -22281,7 +22259,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
       )}
       {(error || message) && (
         <div className={error ? "form-error" : "profile-success"}>
-          {error || message}
+          {error ? readableError(error) : message}
         </div>
       )}
       {currentClosing && (
@@ -22293,7 +22271,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
             </div>
           </div>
           <div className="responsive-table">
-            <table>
+            <SortableTable>
               <thead>
                 <tr>
                   <th>زمان</th>
@@ -22307,7 +22285,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
                   .filter((row) => row.closingId === currentClosing.id)
                   .map((row) => (
                     <tr key={row.id}>
-                      <td>{normalizeJalaliDate(row.createdAt)}</td>
+                      <td>{displayDigits(normalizeJalaliDate(row.createdAt))}</td>
                       <td>
                         {row.action === "closed" ? "بستن ماه" : "بازگشایی"}
                       </td>
@@ -22316,7 +22294,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
                     </tr>
                   ))}
               </tbody>
-            </table>
+            </SortableTable>
           </div>
         </article>
       )}
@@ -22444,7 +22422,7 @@ function ReportsView({
       Number(item.minQty) > 0 && Number(item.currentQty) <= Number(item.minQty),
   ).length;
   const openPurchases = purchaseRequests.filter(
-    (request) => !["received", "rejected"].includes(request.status),
+    (request) => OPEN_PURCHASE_STATES.includes(request.status),
   ).length;
   const planClosures = plans.map((plan) => {
     const planRecords = workflowRecords.filter(
@@ -22545,7 +22523,7 @@ function ReportsView({
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(
       workbook,
-      XLSX.utils.aoa_to_sheet(rows),
+      Object.assign(XLSX.utils.aoa_to_sheet(rows),{"!bpaHeaderRow":rows.findIndex(row=>row[0]==="ماژول")}),
       "گزارش مدیریتی",
     );
     await writeRtlWorkbook(
@@ -22612,7 +22590,7 @@ function ReportsView({
         <article className="panel">
           <span>خریدهای باز</span>
           <strong>{formatNumber(openPurchases)}</strong>
-          <small>{formatNumber(movements.length)} گردش انبار ثبت‌شده</small>
+          <small>{formatNumber(movements.length)} گردش اخیرِ دریافت‌شده</small>
         </article>
       </div>
       <article className="panel table-panel">
@@ -22626,7 +22604,7 @@ function ReportsView({
           </div>
         </div>
         <div className="responsive-table">
-          <table>
+          <SortableTable>
             <thead>
               <tr>
                 <th>برنامه / محصول</th>
@@ -22647,7 +22625,7 @@ function ReportsView({
                       <td>
                         <b>{plan.productName}</b>
                         <small className="table-subline">
-                          {plan.planCode} · {plan.planMonth}
+                          {plan.planCode} · {displayDigits(plan.planMonth)}
                         </small>
                       </td>
                       <td>{formatNumber(plan.targetCount)}</td>
@@ -22673,7 +22651,7 @@ function ReportsView({
                         </span>
                       </td>
                       <td>
-                        {currentUser.roleTitle.includes("مدیر تولید") &&
+                        {(currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser)) &&
                         plan.status === "active" ? (
                           <button
                             type="button"
@@ -22697,7 +22675,7 @@ function ReportsView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </SortableTable>
         </div>
       </article>
       <div className="report-grid">
@@ -22795,7 +22773,7 @@ function ReportsView({
           </div>
         </div>
         <div className="responsive-table">
-          <table>
+          <SortableTable>
             <thead>
               <tr>
                 <th>ماژول</th>
@@ -22836,7 +22814,7 @@ function ReportsView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </SortableTable>
         </div>
       </article>
       <article className="panel table-panel warehouse-history">
@@ -22853,7 +22831,7 @@ function ReportsView({
           </span>
         </div>
         <div className="responsive-table">
-          <table>
+          <SortableTable>
             <thead>
               <tr>
                 <th>زمان</th>
@@ -22867,7 +22845,7 @@ function ReportsView({
               {corrections.length ? (
                 corrections.map((correction) => (
                   <tr key={correction.id}>
-                    <td>{normalizeJalaliDate(correction.createdAt)}</td>
+                    <td>{displayDigits(normalizeJalaliDate(correction.createdAt))}</td>
                     <td>
                       {correction.sourceType === "module"
                         ? "آمار ماژول"
@@ -22886,7 +22864,7 @@ function ReportsView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </SortableTable>
         </div>
       </article>
       {dialogNode}
@@ -22895,6 +22873,8 @@ function ReportsView({
 }
 
 type ManagementReportTab =
+  | "cleanroom"
+  | "flow"
   | "production"
   | "injection"
   | "quality"
@@ -22903,15 +22883,10 @@ type ManagementReportTab =
   | "labor"
   | "audit";
 
-function ManagementReportsView({
-  records,
-  plans,
-  workflowRecords,
-  items,
-  movements,
-  purchaseRequests,
-  warehouses,
-  initialTab = "production",
+export function ManagementReportsView({
+  initialTab = "cleanroom",
+  currentUser,
+  displayClock: suppliedDisplayClock,
 }: {
   records: ModuleRecord[];
   plans: ProductionPlanRecord[];
@@ -22921,25 +22896,46 @@ function ManagementReportsView({
   purchaseRequests: PurchaseRequest[];
   warehouses: Warehouse[];
   initialTab?: ManagementReportTab;
+  currentUser?: FactoryUser;
+  displayClock?: DisplayClock;
 }) {
-  const [tab, setTab] = useState<ManagementReportTab>(initialTab);
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
-  const [product, setProduct] = useState("");
-  const [person, setPerson] = useState("");
+  const [localDisplayClock]=useState(()=>createDisplayClock());
+  const displayClock=suppliedDisplayClock||localDisplayClock;
+  const boot=typeof window==='undefined'?new URLSearchParams():new URLSearchParams(window.location.search);
+  const [tab, setTab] = useState<ManagementReportTab>(()=>{const requested=boot.get("report")||initialTab;if(requested==="production"&&!canReadScopedKpis(currentUser))return "cleanroom";return requested==="flow"?canReadFlowReport(currentUser)?"flow":"cleanroom":["cleanroom","production","injection","quality","inventory","performance","labor","audit"].includes(requested)?requested as ManagementReportTab:"cleanroom";});
+  const [fromDate, setFromDate] = useState(reportRangeError(boot.get('from'),boot.get('to'))?'':boot.get('from')||'');
+  const [toDate, setToDate] = useState(reportRangeError(boot.get("from"),boot.get("to"))?"":boot.get("to")||"");
+  const [draftFrom,setDraftFrom]=useState(fromDate),[draftTo,setDraftTo]=useState(toDate);
+  const [product, setProduct] = useState(boot.get("product")||"");
+  const [materialPart,setMaterialPart]=useState(boot.get("part")||"");
+  const [person, setPerson] = useState(boot.get("person")||"");
   const [injectionRequests, setInjectionRequests] = useState<
     InjectionMaterialRequest[]
   >([]);
   const [inspections, setInspections] = useState<QcInspection[]>([]);
   const [ncrs, setNcrs] = useState<Nonconformity[]>([]);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
+  const [records,setRecords]=useState<ModuleRecord[]>([]);
+  const [plans,setPlans]=useState<ProductionPlanRecord[]>([]);
+  const [workflowRecords,setWorkflowRecords]=useState<WorkflowRecord[]>([]);
+  const [items,setItems]=useState<InventoryItem[]>([]);
+  const [movements,setMovements]=useState<InventoryMovement[]>([]);
+  const [purchaseRequests,setPurchaseRequests]=useState<PurchaseRequest[]>([]);
+  const [warehouses,setWarehouses]=useState<Warehouse[]>([]);
+  const [filtersOpen,setFiltersOpen]=useState(false);
+  const [loading,setLoading]=useState(true),[loadError,setLoadError]=useState('');
+  const [loadedKey,setLoadedKey]=useState('');
+  const requestKey=tab==='audit'?`${tab}:${fromDate}:${toDate}`:tab;
+  const pending=loading||(!loadError&&loadedKey!==requestKey);
+  const [loadedAt,setLoadedAt]=useState(''),[reload,setReload]=useState(0);
+  const [loadedInstant,setLoadedInstant]=useState<Date|null>(null);
+  const [loadedClock,setLoadedClock]=useState<ClockReading|null>(null);
+
   const tabs: Array<{ id: ManagementReportTab; label: string; hint: string }> =
     [
-      {
-        id: "production",
-        label: "برنامه و تولید",
-        hint: "هدف، تولید، مانده و تحقق",
-      },
+      ...(canReadFlowReport(currentUser)?[{id:"flow" as ManagementReportTab,label:"تطبیق کل جریان",hint:"منبع، مراحل و مغایرت"}]:[]),
+      {id:"cleanroom",label:"تولید کلین‌روم",hint:"تعداد واقعی هر محصول در بازه"},
+      ...(canReadScopedKpis(currentUser)?[{id:"production" as ManagementReportTab,label:"برنامه و تولید",hint:"هدف، تولید، مانده و تحقق"}]:[]),
       { id: "injection", label: "تزریق", hint: "دستگاه، قالب و مواد" },
       { id: "quality", label: "کیفیت و NCR", hint: "قبول، رد و عدم انطباق" },
       {
@@ -22960,45 +22956,39 @@ function ManagementReportsView({
       { id: "audit", label: "تاریخچه ممیزی", hint: "کاربر، زمان و تغییر" },
     ];
   useEffect(() => {
-    void (async () => {
-      const [injectionResponse, qcResponse, ncrResponse] = await Promise.all([
-        fetch("/api/injection-material-requests", { cache: "no-store" }),
-        fetch("/api/qc-inspections", { cache: "no-store" }),
-        fetch("/api/nonconformities", { cache: "no-store" }),
-      ]);
-      if (injectionResponse.ok)
-        setInjectionRequests(
-          (
-            (await injectionResponse.json()) as {
-              requests?: InjectionMaterialRequest[];
-            }
-          ).requests ?? [],
-        );
-      if (qcResponse.ok)
-        setInspections(
-          ((await qcResponse.json()) as { inspections?: QcInspection[] })
-            .inspections ?? [],
-        );
-      if (ncrResponse.ok)
-        setNcrs(
-          ((await ncrResponse.json()) as { ncrs?: Nonconformity[] }).ncrs ?? [],
-        );
-    })();
-  }, []);
-  useEffect(() => {
-    if (tab !== "audit" || auditEvents.length) return;
-    void (async () => {
-      const response = await fetch("/api/audit-log", { cache: "no-store" });
-      if (response.ok)
-        setAuditEvents(
-          ((await response.json()) as { events?: AuditEvent[] }).events || [],
-        );
-    })();
-  }, [tab, auditEvents.length]);
-  const inRange = (value: string) => {
-    const date = normalizeJalaliDate(value);
-    return (!fromDate || date >= fromDate) && (!toDate || date <= toDate);
+    if(tab==="flow")return;
+    if(tab==="production"){setLoading(false);setLoadError('');setLoadedKey('production');return;}
+    const controller=new AbortController();setLoading(true);setLoadError('');
+    const reportPaths=new Set(reportSources(tab).map((source:{path:string})=>source.path));
+    const reportFetch=observeDisplayFetch(fetch,displayClock,{origin:window.location.origin,allowPath:path=>reportPaths.has(path)});
+    void loadReportData(deadlineFetch(reportFetch,20000,'دریافت گزارش بیش از حد طول کشید؛ دوباره تلاش کنید.'),tab,{signal:controller.signal,params:tab==='audit'?{from:fromDate,to:toDate}:{}}).then(raw=>{
+      if(controller.signal.aborted)return;
+      const data=raw as {records?:ModuleRecord[];plans?:ProductionPlanRecord[];workflowRecords?:WorkflowRecord[];items?:InventoryItem[];movements?:InventoryMovement[];purchaseRequests?:PurchaseRequest[];warehouses?:Warehouse[];injectionRequests?:InjectionMaterialRequest[];inspections?:QcInspection[];ncrs?:Nonconformity[];auditEvents?:AuditEvent[]};
+      if(data.records)setRecords(data.records);if(data.plans)setPlans(data.plans);
+      if(data.workflowRecords)setWorkflowRecords(data.workflowRecords);
+      if(data.items)setItems(data.items);if(data.movements)setMovements(data.movements);
+      if(data.purchaseRequests)setPurchaseRequests(data.purchaseRequests);if(data.warehouses)setWarehouses(data.warehouses);
+      if(data.injectionRequests)setInjectionRequests(data.injectionRequests);
+      if(data.inspections)setInspections(data.inspections);if(data.ncrs)setNcrs(data.ncrs);if(data.auditEvents)setAuditEvents(data.auditEvents);
+      setLoadedKey(requestKey);
+      const receivedAtDevice = new Date();
+      setLoadedAt(receivedAtDevice.toLocaleString('fa-IR',{timeZone:'Asia/Tehran'}));
+      const receivedClock=displayClock.read();
+      setLoadedInstant(new Date(receivedClock.epochMs));
+      setLoadedClock(receivedClock);
+    }).catch(error=>{if(!controller.signal.aborted)setLoadError(readableError(error));})
+      .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
+    return ()=>controller.abort();
+  },[tab,reload,tab==='audit'?fromDate:'',tab==='audit'?toDate:'',displayClock]);
+  const inRange = (value: string) => inReportRange(value,fromDate,toDate);
+  const rangeError=reportRangeError(draftFrom,draftTo);
+  const updateLocation=(nextTab:ManagementReportTab,from=fromDate,to=toDate,nextProduct=product,nextPerson=person,nextPart=materialPart)=>{
+    const url=new URL(window.location.href);url.searchParams.set('view','reports');url.searchParams.set('report',nextTab);
+    for(const [key,value] of Object.entries({from,to,part:nextTab==='injection'?nextPart:'',product:nextTab==='inventory'?'':nextProduct,person:nextTab==='performance'?nextPerson:''})){if(value)url.searchParams.set(key,value);else url.searchParams.delete(key);}
+    pushAppLocation(window.history.state,'',url.pathname+url.search);
   };
+  const chooseTab=(value:ManagementReportTab)=>{setTab(value);updateLocation(value);};
+  useEffect(()=>{const restore=()=>{const q=new URLSearchParams(location.search);const next=q.get('report') as ManagementReportTab;setTab(tabs.some(t=>t.id===next)?next:'cleanroom');if(!reportRangeError(q.get('from'),q.get('to'))){setFromDate(q.get('from')||'');setToDate(q.get('to')||'');setDraftFrom(q.get('from')||'');setDraftTo(q.get('to')||'');}setProduct(q.get('product')||'');setPerson(q.get('person')||'');setMaterialPart(q.get('part')||'');};window.addEventListener('popstate',restore);return()=>window.removeEventListener('popstate',restore);},[]);
   const products = Array.from(
     new Set(
       [
@@ -23012,9 +23002,10 @@ function ManagementReportsView({
   const people = Array.from(
     new Set(records.map((row) => row.operatorName).filter(Boolean)),
   ).sort((a, b) => a.localeCompare(b, "fa"));
+  const cleanroomReport=cleanroomProductionReport(workflowRecords,{from:fromDate,to:toDate,product});
   const filteredWorkflow = workflowRecords.filter(
     (row) =>
-      inRange(row.workDate || row.createdAt) &&
+      row.result !== "cancelled" && inRange(row.workDate || row.createdAt) &&
       (!product || row.productName === product),
   );
   const filteredModules = records.filter(
@@ -23024,49 +23015,11 @@ function ManagementReportsView({
       (!product || row.productName === product) &&
       (!person || row.operatorName === person),
   );
-  const productionRows = plans
-    .filter(
-      (row) =>
-        (!product || row.productName === product) &&
-        (!fromDate || normalizeJalaliDate(row.dueDate) >= fromDate) &&
-        (!toDate || normalizeJalaliDate(row.startDate) <= toDate),
-    )
-    .map((plan) => {
-      const related = filteredWorkflow.filter(
-        (row) => row.planId === plan.id && row.formType === "production",
-      );
-      const actual = related.reduce(
-        (sum, row) =>
-          sum + Number(row.acceptedCount) + Number(row.repairedCount),
-        0,
-      );
-      const scrap = related.reduce(
-        (sum, row) => sum + Number(row.scrapCount),
-        0,
-      );
-      return {
-        plan,
-        actual,
-        scrap,
-        remaining: Math.max(0, Number(plan.targetCount) - actual),
-        achievement: Number(plan.targetCount)
-          ? Math.round((actual / Number(plan.targetCount)) * 1000) / 10
-          : 0,
-      };
-    });
-  const productionTotals = productionRows.reduce(
-    (sum, row) => ({
-      target: sum.target + Number(row.plan.targetCount),
-      actual: sum.actual + row.actual,
-      scrap: sum.scrap + row.scrap,
-    }),
-    { target: 0, actual: 0, scrap: 0 },
-  );
   const injectionRows = filteredWorkflow.filter(
     (row) => row.formType === "injection",
   );
   const materialRows = injectionRequests.filter((row) =>
-    inRange(row.requestDate || row.createdAt),
+    inRange(row.requestDate || row.createdAt) && (!materialPart || row.partName === materialPart),
   );
   const qualityRows = inspections.filter(
     (row) =>
@@ -23082,7 +23035,7 @@ function ManagementReportsView({
       Number(row.minQty) > 0 && Number(row.currentQty) <= Number(row.minQty),
   );
   const openPurchases = purchaseRequests.filter(
-    (row) => !["received", "rejected"].includes(row.status),
+    (row) => OPEN_PURCHASE_STATES.includes(row.status),
   );
   const laborRows = laborSummary(records.filter(row => inRange(row.workDate || row.createdAt)));
   const performanceRows = filteredModules.map((row) => {
@@ -23102,21 +23055,18 @@ function ManagementReportsView({
   });
   const exportRows = async () => {
     const XLSX = await loadXlsx();
+    if(tab==='cleanroom'){
+      const book=XLSX.utils.book_new();
+      for(const sheet of cleanroomReportSheets(cleanroomReport,{from:fromDate,to:toDate,product})){
+        const worksheet=XLSX.utils.aoa_to_sheet(sheet.rows);
+        for(const key of Object.keys(worksheet))if(!key.startsWith('!')&&worksheet[key].t==='n')worksheet[key].z='#,##0';
+        XLSX.utils.book_append_sheet(book,worksheet,sheet.name);
+      }
+      await writeRtlWorkbook(book,`BPA-cleanroom-${toJalaliString(new Date()).replaceAll('/','-')}.xlsx`);
+      return;
+    }
     const rows: (string | number)[][] =
-      tab === "production"
-        ? [
-            ["برنامه", "محصول", "هدف", "تولید", "مانده", "ضایعات", "تحقق٪"],
-            ...productionRows.map((row) => [
-              row.plan.planCode,
-              row.plan.productName,
-              row.plan.targetCount,
-              row.actual,
-              row.remaining,
-              row.scrap,
-              row.achievement,
-            ]),
-          ]
-        : tab === "injection"
+      tab === "injection"
           ? [
               [
                 "تاریخ",
@@ -23156,7 +23106,7 @@ function ManagementReportsView({
                   row.inspectionNo,
                   row.productionDate,
                   row.productName,
-                  row.stage,
+                  reportLabel(row.stage),
                   row.lotNumber,
                   row.sampleSize,
                   row.acceptedQty,
@@ -23175,7 +23125,7 @@ function ManagementReportsView({
                     "سفارش پیشنهادی",
                     "واحد",
                   ],
-                  ...items.map((row) => [
+                  ...lowStock.map((row) => [
                     warehouses.find(
                       (warehouse) => warehouse.id === row.warehouseId,
                     )?.name || row.warehouseId,
@@ -23226,9 +23176,9 @@ function ManagementReportsView({
                     ...auditEvents
                       .filter((event) => inRange(event.createdAt))
                       .map((event) => [
-                        normalizeJalaliDate(event.createdAt),
-                        event.area,
-                        event.action,
+                        reportTimestamp(event.createdAt),
+                        reportLabel(event.area),
+                        reportLabel(event.action),
                         event.summary,
                         event.createdByName,
                         event.entityId,
@@ -23240,6 +23190,15 @@ function ManagementReportsView({
       XLSX.utils.aoa_to_sheet(rows),
       "گزارش",
     );
+    if(tab==='injection')XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([
+      ['شماره درخواست','تاریخ','دستگاه','قالب','قطعه','مواد','Lot','درخواست (کیلوگرم)','تحویل (کیلوگرم)','مصرف (کیلوگرم)','مانده (کیلوگرم)'],
+      ...materialRows.map(r=>[r.requestNo,r.requestDate,r.machineCode,r.moldCode,r.partName,r.materialName,r.materialLot,r.requestedKg,r.deliveredKg,r.consumedKg,Math.max(0,Number(r.deliveredKg)-Number(r.consumedKg))])
+    ]),'درخواست مواد');
+    if(tab==='inventory'){
+      XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['شماره','شرح','وضعیت','تاریخ درخواست'],...openPurchases.map(r=>[r.requestNo,r.subject,reportLabel(r.status),r.createdAt])]),'خرید باز لحظه‌ای');
+      XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['تاریخ','انبار','کالا','Lot','نوع','مقدار','واحد'],...movements.filter(r=>inRange(r.movementDate||r.createdAt)).map(r=>[r.movementDate,r.warehouseId,r.itemName,r.lotNumber,r.movementType,r.quantity,r.unit])]),'گردش بازه');
+    }
+    XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['دامنه','مقدار'],['گزارش',tabs.find(t=>t.id===tab)?.label||tab],['از تاریخ',fromDate||'همه'],['تا تاریخ',toDate||'همه'],['محصول',tab==='inventory'?'شاخص‌های لحظه‌ای انبار':product||'همه'],['قطعهٔ مواد (مستقل از محصول)',tab==='injection'?materialPart||'همه':'—'],['زمان دریافت',loadedAt]]),'دامنه گزارش');
     await writeRtlWorkbook(
       workbook,
       `BPA-${tab}-${toJalaliString(new Date()).replaceAll("/", "-")}.xlsx`,
@@ -23253,20 +23212,20 @@ function ManagementReportsView({
     </article>
   );
   return (
-    <section className="management-reports">
-      {tab==='production' && <ProductionProgressReport/>}
+    <section className="management-reports" data-report={tab}>
+      {boot.get("report")==="production"&&!canReadScopedKpis(currentUser)&&<p className="notice">برنامه ماهانه برای این حساب فعال نیست؛ گزارش مستقل کلین‌روم نمایش داده می‌شود.</p>}
       <div className="welcome-row compact">
         <div>
-          <p className="eyebrow">هفت کارپوشه مدیریتی · داده زنده سامانه</p>
+          <p className="eyebrow">گزارش‌های مدیریتی · داده زنده سامانه</p>
           <h1>گزارش‌های مدیریتی BPA</h1>
           <p className="muted">
             هر گزارش صفحه و خروجی مستقل دارد؛ اعداد فقط از ثبت‌های واقعی تولید،
             تزریق، QC، انبار و پرسنل محاسبه می‌شوند.
           </p>
         </div>
-        <div className="row-actions no-print">
-          <button className="secondary" type="button" onClick={exportRows}>
-            خروجی Excel
+        {tab!=="flow"&&tab!=="production"&&<div className="row-actions no-print">
+          <button className="secondary" type="button" disabled={pending||!!loadError||!!rangeError} onClick={exportRows}>
+            اکسل کل بازه
           </button>
           <button
             className="secondary"
@@ -23275,16 +23234,21 @@ function ManagementReportsView({
           >
             چاپ / ذخیره PDF
           </button>
-        </div>
+        </div>}
       </div>
+      <label className="report-mobile-choice no-print" htmlFor="report-mobile-choice">نوع گزارش<select id="report-mobile-choice" value={tab} onChange={e=>chooseTab(e.target.value as ManagementReportTab)}>{tabs.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</select></label>
       <div className="report-workspace-tabs no-print" role="tablist">
         {tabs.map((item, index) => (
           <button
             type="button"
             role="tab"
+            id={`report-tab-${item.id}`}
+            aria-controls={`report-panel-${item.id}`}
+            tabIndex={tab===item.id?0:-1}
             aria-selected={tab === item.id}
             className={tab === item.id ? "active" : ""}
-            onClick={() => setTab(item.id)}
+            onClick={() => chooseTab(item.id)}
+            onKeyDown={event=>{const delta=event.key==='ArrowLeft'?1:event.key==='ArrowRight'?-1:0;if(delta||event.key==='Home'||event.key==='End'){event.preventDefault();const index=event.key==='Home'?0:event.key==='End'?tabs.length-1:(tabs.findIndex(t=>t.id===tab)+delta+tabs.length)%tabs.length;chooseTab(tabs[index].id);requestAnimationFrame(()=>document.getElementById(`report-tab-${tabs[index].id}`)?.focus());}}}
             key={item.id}
           >
             <b>{formatNumber(index + 1)}</b>
@@ -23293,30 +23257,34 @@ function ManagementReportsView({
           </button>
         ))}
       </div>
-      <CollapsibleFilters
-        title="فیلتر گزارش"
-        summary={reportFilterSummary(fromDate, toDate, product, tab)}
+      {tab==="flow"?<FlowReconciliationReport user={currentUser} DatePicker={JalaliDatePicker}/>:<>
+      {tab!=="production"&&<><p className="report-updated" role="status">{pending?"در حال دریافت اطلاعات گزارش…":loadError?"دریافت ناموفق؛ اعداد نمایش داده نمی‌شوند.":<span style={{minWidth:0}}>آخرین دریافت موفق: <bdi dir="ltr" style={{whiteSpace:'nowrap'}}>{formatReportInstant(loadedInstant)}</bdi> {loadedClock&&<small style={{display:'block'}} data-clock-status={loadedClock.status} data-clock-source={loadedClock.source} data-clock-sampled-at={loadedClock.sampledAtUtc||undefined} data-clock-age-ms={loadedClock.sampleAgeMs??undefined} data-clock-uncertainty-ms={loadedClock.uncertaintyMs??undefined}>{loadedClock.status==='fresh'?'پایان دریافت گزارش':`${displayClockLabel(loadedClock)}؛ پایان دریافت گزارش`}</small>}</span>} <button type="button" className="secondary no-print" disabled={pending} onClick={()=>setReload(n=>n+1)}>تازه‌سازی گزارش</button></p>
+      <div className={`report-filter-panel ${filtersOpen?"is-open":""}`}
+        aria-label="فیلتر گزارش"
       >
+        <button type="button" className="report-filter-toggle secondary no-print" aria-expanded={filtersOpen} onClick={()=>setFiltersOpen(open=>!open)}>فیلترهای گزارش</button>
         <div className="panel report-global-filters no-print">
           <JalaliDatePicker
-            label="از تاریخ"
-            value={fromDate}
-            onChange={setFromDate}
+            label={tab==='cleanroom'?'شروع بازه':'از تاریخ'}
+            name="reportFrom"
+            value={draftFrom}
+            onChange={setDraftFrom}
           />
           <JalaliDatePicker
-            label="تا تاریخ"
-            value={toDate}
-            onChange={setToDate}
+            label={tab==='cleanroom'?'پایان بازه':'تا تاریخ'}
+            name="reportTo"
+            value={draftTo}
+            onChange={setDraftTo}
           />
-          {tab !== "audit" && tab !== "labor" && (
+          {tab !== "audit" && tab !== "labor" && tab !== "inventory" && (
             <label>
               محصول
               <select
-                value={product}
-                onChange={(event) => setProduct(event.target.value)}
+                name="reportProduct" id="report-product" value={product}
+                onChange={(event) => {setProduct(event.target.value);updateLocation(tab,fromDate,toDate,event.target.value);}}
               >
                 <option value="">همه محصولات</option>
-                {products.map((name) => (
+                {(tab==='cleanroom'?Array.from(new Set(workflowRecords.filter(row=>row.formType==='production'&&row.result!=='cancelled').map(row=>row.productName).filter(Boolean))).sort((a,b)=>a.localeCompare(b,'fa')):products).map((name) => (
                   <option key={name}>{name}</option>
                 ))}
               </select>
@@ -23326,8 +23294,8 @@ function ManagementReportsView({
             <label>
               پرسنل
               <select
-                value={person}
-                onChange={(event) => setPerson(event.target.value)}
+                name="reportPerson" id="report-person" value={person}
+                onChange={(event) => {setPerson(event.target.value);updateLocation(tab,fromDate,toDate,product,event.target.value);}}
               >
                 <option value="">همه پرسنل</option>
                 {people.map((name) => (
@@ -23337,79 +23305,33 @@ function ManagementReportsView({
             </label>
           )}
         </div>
-      </CollapsibleFilters>
-      {tab === "production" && (
-        <>
-          <div className="report-kpis">
-            {card(
-              "هدف برنامه",
-              productionTotals.target,
-              "جمع برنامه‌های انتخاب‌شده",
-            )}
-            {card(
-              "خروج اعلام‌شده تولید",
-              productionTotals.actual,
-              `${formatNumber(productionTotals.target ? Math.round((productionTotals.actual / productionTotals.target) * 100) : 0)}٪ تحقق`,
-            )}
-            {card(
-              "مانده برنامه",
-              Math.max(0, productionTotals.target - productionTotals.actual),
-              "تا تکمیل برنامه",
-            )}
-            {card("ضایعات تولید", productionTotals.scrap, "ثبت فرم تولید")}
-          </div>
-          <article className="panel table-panel">
-            <div className="panel-head">
-              <div>
-                <h3>برنامه در مقابل عملکرد</h3>
-                <p>تولید قابل قبول = سالم + تعمیری اصلاح‌شده.</p>
-              </div>
-            </div>
-            <div className="responsive-table">
-              <table>
-                <thead>
-                  <tr>
-                    <th>برنامه / محصول</th>
-                    <th>هدف</th>
-                    <th>تولید</th>
-                    <th>مانده</th>
-                    <th>ضایعات</th>
-                    <th>تحقق</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {productionRows.map((row) => (
-                    <tr key={row.plan.id}>
-                      <td>
-                        <b>{row.plan.productName}</b>
-                        <small className="table-subline">
-                          {row.plan.planCode} · {row.plan.planMonth}
-                        </small>
-                      </td>
-                      <td>{formatNumber(row.plan.targetCount)}</td>
-                      <td>{formatNumber(row.actual)}</td>
-                      <td>{formatNumber(row.remaining)}</td>
-                      <td>{formatNumber(row.scrap)}</td>
-                      <td>
-                        <div className="progress">
-                          <i
-                            style={{
-                              width: `${Math.min(100, row.achievement)}%`,
-                            }}
-                          />
-                        </div>
-                        <small>
-                          {row.achievement.toLocaleString("fa-IR")}٪
-                        </small>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </article>
-        </>
-      )}
+      {tab==='injection'&&<label>قطعهٔ درخواست مواد (مستقل از محصول آمار)<select name="reportMaterialPart" value={materialPart} onChange={e=>{setMaterialPart(e.target.value);updateLocation(tab,fromDate,toDate,product,person,e.target.value);}}><option value="">همه قطعات</option>{Array.from(new Set(injectionRequests.map(r=>r.partName).filter(Boolean))).sort((a,b)=>a.localeCompare(b,'fa')).map(name=><option key={name}>{name}</option>)}</select></label>}
+      <p className="report-scope">{reportFilterSummary(fromDate,toDate,tab==='inventory'?'':product,tab)}{tab==='injection'?' · محصول فقط آمار تولید را محدود می‌کند؛ مواد با فیلتر مستقل قطعه و همین بازه نمایش داده می‌شوند.':''}{tab==='inventory'?' · تاریخ فقط برای گردش است؛ موجودی و خرید باز، وضعیت لحظه‌ای‌اند.':''}</p>
+      <div className="row-actions no-print"><button type="button" disabled={!!rangeError} onClick={()=>{setFromDate(draftFrom);setToDate(draftTo);updateLocation(tab,draftFrom,draftTo);}}>اعمال بازه</button><button type="button" className="secondary" onClick={()=>{setFromDate('');setToDate('');setDraftFrom('');setDraftTo('');setProduct('');setPerson('');setMaterialPart('');updateLocation(tab,'','','','','');}}>پاک‌کردن فیلترها</button><button type="button" className="secondary" onClick={()=>{const today=toJalaliString(new Date());setFromDate(today);setToDate(today);setDraftFrom(today);setDraftTo(today);updateLocation(tab,today,today);}}>امروز</button><button type="button" className="secondary" onClick={()=>{const today=toJalaliString(new Date());setFromDate(today.slice(0,7)+'/01');setToDate(today);setDraftFrom(today.slice(0,7)+'/01');setDraftTo(today);updateLocation(tab,today.slice(0,7)+'/01',today);}}>این ماه</button></div>
+      {rangeError&&<p className="form-error" role="alert">{rangeError}</p>}
+      </div></>}
+      {loadError&&<p className="form-error" role="alert">{loadError}</p>}
+      {pending&&<div className="panel report-loading" role="status">در حال دریافت تمام داده‌های گزارش؛ لطفاً صبر کنید…</div>}
+      {!pending&&!loadError&&<div role="tabpanel" id={`report-panel-${tab}`} aria-labelledby={`report-tab-${tab}`} tabIndex={0}>
+      {tab==='cleanroom'&&<>
+        <div className="report-kpis">
+          {card('تولید کلین‌روم',cleanroomReport.quantity,'تعداد محصول در بازه انتخاب‌شده')}
+          {card('محصول تولیدشده',cleanroomReport.groups.length,'تعداد انواع محصول')}
+          {card('تعداد روزهای بسته‌بندی',cleanroomReport.packagingDays,'روزهای متفاوت در بازه؛ چند ثبت در یک روز، یک روز')}
+        </div>
+        <p className="report-scope">مبنای گزارش، تاریخ تولید و تعداد اعلام‌شده در ثبت روزانه محصول است؛ تأیید QC و ورود انبار وضعیت جداگانه دارند. آمار مراحل ماژول در این جمع تکرار نمی‌شود. برنامه و تولید، گروه برنامه‌های یک ماه و خروج تجمعی متصل به همان برنامه‌ها را نشان می‌دهد؛ یکسان نبودن این دو دامنه الزاماً مغایرت نیست. {canReadScopedKpis(currentUser)&&<a href="?view=reports&report=production">مقایسه با گزارش برنامه و تولید</a>}</p>
+        <article className="panel table-panel"><div className="panel-head"><h2>جمع تولید هر محصول</h2></div>
+          <div className="responsive-table"><ReportTable label="جمع تولید هر محصول"><thead><tr><th>محصول</th><th>تعداد تولید</th><th>تعداد روزهای بسته‌بندی</th></tr></thead><tbody>
+            {cleanroomReport.groups.map(row=><tr key={row.productName}><td><b>{row.productName}</b></td><td><strong>{formatNumber(row.quantity)}</strong></td><td>{formatNumber(row.packagingDays)}</td></tr>)}
+          </tbody></ReportTable></div>
+        </article>
+        <article className="panel table-panel"><div className="panel-head"><h2>ریز ثبت‌های تولید کلین‌روم</h2><p>مرتب‌شده از جدیدترین تاریخ تولید؛ همه ردیف‌های بازه در اکسل می‌آیند.</p></div>
+          <div className="responsive-table"><ReportTable label="ریز ثبت‌های تولید کلین‌روم"><thead><tr><th>تاریخ تولید</th><th>محصول</th><th>تعداد تولید</th><th>شماره لات</th><th>دستور تولید</th><th>ویرایش</th></tr></thead><tbody>
+            {cleanroomReport.records.map((row:WorkflowRecord)=><tr key={row.id}><td>{displayDigits(normalizeJalaliDate(row.workDate))}</td><td>{row.productName||'نامشخص'}</td><td>{formatNumber(Number(row.acceptedCount||0)+Number(row.repairedCount||0))}</td><td>{cleanroomProductionLot(row)||'—'}</td><td>{row.workOrderCode||'—'}</td><td>{Number(row.revision)?`ویرایش‌شده (${formatNumber(Number(row.revision))})`:'—'}</td></tr>)}
+          </tbody></ReportTable></div>
+        </article>
+      </>}
+      {tab === "production" && <ProductionKpiScopePanel currentUser={currentUser} revision={reload}/>}
       {tab === "labor" && (
         <>
           <div className="report-kpis">
@@ -23419,10 +23341,10 @@ function ManagementReportsView({
             {card("فعالیت جانبی", laborRows.filter((row) => row.kind === "کار جانبی").length, "نظافت، پلیسه‌گیری و تزریق")}
           </div>
           <article className="panel table-panel">
-            <div className="panel-head"><div><h3>نفر-ساعت به تفکیک محصول و فعالیت</h3><p>نفر یکتا تعداد افراد متفاوت در بازه است؛ نام هیچ فردی در این گزارش نمایش داده نمی‌شود. زمان اپراتور اصلی و نفرات کمکی با هم جمع می‌شود؛ تعداد تولید تکرار نمی‌شود. تزریق فقط نفر-ساعت دارد و خروجی و ضایعات آن از فرم تخصصی تزریق خوانده می‌شود.</p></div></div>
-            <div className="responsive-table"><table><thead><tr><th>محصول / فعالیت</th><th>دسته</th><th>نفر یکتا</th><th>نفر-ساعت</th><th>تعداد ثبت</th></tr></thead><tbody>
+            <div className="panel-head"><div><h2>نفر-ساعت به تفکیک محصول و فعالیت</h2><p>نفر یکتا تعداد افراد متفاوت در بازه است؛ نام هیچ فردی در این گزارش نمایش داده نمی‌شود. زمان اپراتور اصلی و نفرات کمکی با هم جمع می‌شود؛ تعداد تولید تکرار نمی‌شود. تزریق فقط نفر-ساعت دارد و خروجی و ضایعات آن از فرم تخصصی تزریق خوانده می‌شود.</p></div></div>
+            <div className="responsive-table"><ReportTable label="نتایج گزارش"><thead><tr><th>محصول / فعالیت</th><th>دسته</th><th>نفر یکتا</th><th>نفر-ساعت</th><th>تعداد ثبت</th></tr></thead><tbody>
               {laborRows.length ? laborRows.map((row) => <tr key={`${row.kind}-${row.name}`}><td><b>{row.name}</b></td><td>{row.kind}</td><td>{formatNumber(row.uniquePeople)}</td><td>{row.hours.toLocaleString("fa-IR")}</td><td>{formatNumber(row.records)}</td></tr>) : <tr><td colSpan={5} className="empty-cell">در بازه انتخابی هنوز ثبت ماژول یا فعالیتی وجود ندارد.</td></tr>}
-            </tbody></table></div>
+            </tbody></ReportTable></div>
           </article>
         </>
       )}
@@ -23451,12 +23373,12 @@ function ManagementReportsView({
           <article className="panel table-panel">
             <div className="panel-head">
               <div>
-                <h3>دستگاه، قالب و خروجی تزریق</h3>
+                <h2>دستگاه، قالب و خروجی تزریق</h2>
                 <p>ردیف‌های روزانه تزریق به تفکیک دستگاه، قالب، ماده و Lot.</p>
               </div>
             </div>
             <div className="responsive-table">
-              <table>
+              <ReportTable label="نتایج گزارش">
                 <thead>
                   <tr>
                     <th>تاریخ</th>
@@ -23470,7 +23392,7 @@ function ManagementReportsView({
                 <tbody>
                   {injectionRows.map((row) => (
                     <tr key={row.id}>
-                      <td>{normalizeJalaliDate(row.workDate)}</td>
+                      <td>{displayDigits(normalizeJalaliDate(row.workDate))}</td>
                       <td>
                         <b>{row.machineCode || "—"}</b>
                         <small className="table-subline">
@@ -23491,18 +23413,18 @@ function ManagementReportsView({
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </ReportTable>
             </div>
           </article>
           <article className="panel table-panel">
             <div className="panel-head">
               <div>
-                <h3>تحویل، مصرف و برگشت مواد</h3>
+                <h2>تحویل، مصرف و برگشت مواد</h2>
                 <p>مانده پیشنهادی = تحویل‌شده منهای مصرف‌شده.</p>
               </div>
             </div>
             <div className="responsive-table">
-              <table>
+              <ReportTable label="نتایج گزارش">
                 <thead>
                   <tr>
                     <th>درخواست / تاریخ</th>
@@ -23518,13 +23440,13 @@ function ManagementReportsView({
                   {materialRows.map((row) => (
                     <tr key={row.id}>
                       <td>
-                        <b>{row.requestNo}</b>
+                        <b>{<bdi dir="ltr">{row.requestNo}</bdi>}</b>
                         <small className="table-subline">
-                          {row.requestDate}
+                          {displayDigits(row.requestDate)}
                         </small>
                       </td>
                       <td>
-                        {row.machineCode} / {row.moldCode}
+                        {row.machineCode} / {row.moldCode}<small className="table-subline">{row.partName}</small>
                       </td>
                       <td>
                         {row.materialName}
@@ -23547,7 +23469,7 @@ function ManagementReportsView({
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </ReportTable>
             </div>
           </article>
         </>
@@ -23577,19 +23499,19 @@ function ManagementReportsView({
           <article className="panel table-panel">
             <div className="panel-head">
               <div>
-                <h3>نتایج کنترل کیفیت</h3>
+                <h2>نتایج کنترل کیفیت</h2>
                 <p>محصول، مرحله، Lot، تعداد نمونه و نتیجه نهایی.</p>
               </div>
             </div>
             <div className="responsive-table">
-              <table>
+              <ReportTable label="نتایج گزارش">
                 <thead>
                   <tr>
                     <th>شماره / تاریخ</th>
                     <th>محصول / ماژول</th>
                     <th>مرحله / Lot</th>
                     <th>نمونه</th>
-                    <th>قبول / رد</th>
+                    <th>قبول</th><th>رد</th>
                     <th>نتیجه</th>
                   </tr>
                 </thead>
@@ -23599,7 +23521,7 @@ function ManagementReportsView({
                       <td>
                         <b>{row.inspectionNo}</b>
                         <small className="table-subline">
-                          {row.productionDate}
+                          {displayDigits(row.productionDate)}
                         </small>
                       </td>
                       <td>
@@ -23609,18 +23531,13 @@ function ManagementReportsView({
                         </small>
                       </td>
                       <td>
-                        {row.stage}
+                        {reportLabel(row.stage)}
                         <small className="table-subline">
                           {row.lotNumber || "—"}
                         </small>
                       </td>
                       <td>{formatNumber(row.sampleSize)}</td>
-                      <td>
-                        {formatNumber(row.acceptedQty)} /{" "}
-                        <span className="red-text">
-                          {formatNumber(row.rejectedQty)}
-                        </span>
-                      </td>
+                      <td>{formatNumber(row.acceptedQty)}</td><td className="red-text">{formatNumber(row.rejectedQty)}</td>
                       <td>
                         <span
                           className={`status ${row.result === "pass" ? "done" : "pending"}`}
@@ -23631,7 +23548,7 @@ function ManagementReportsView({
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </ReportTable>
             </div>
           </article>
         </>
@@ -23642,27 +23559,27 @@ function ManagementReportsView({
             {card(
               "اقلام موجود",
               items.filter((row) => Number(row.currentQty) > 0).length,
-              "به تفکیک انبار و Lot",
+              "وضعیت لحظه‌ای؛ به تفکیک انبار و Lot",
             )}
             {card("زیر نقطه سفارش", lowStock.length, "نیازمند اقدام انبار")}
             {card(
-              "گردش ثبت‌شده",
+              "گردش در بازه انتخابی",
               movements.filter((row) =>
                 inRange(row.movementDate || row.createdAt),
               ).length,
               "ورود، خروج و برگشت",
             )}
-            {card("خرید باز", openPurchases.length, "تا پیش از تحویل انبار")}
+            {card("خرید باز", openPurchases.length, "وضعیت لحظه‌ای تا تحویل انبار")}
           </div>
           <article className="panel table-panel">
             <div className="panel-head">
               <div>
-                <h3>کسری موجودی و پیشنهاد سفارش</h3>
+                <h2>کسری موجودی و پیشنهاد سفارش</h2>
                 <p>فقط اقلامی که موجودی آن‌ها به حداقل تعریف‌شده رسیده است.</p>
               </div>
             </div>
             <div className="responsive-table">
-              <table>
+              <ReportTable label="نتایج گزارش">
                 <thead>
                   <tr>
                     <th>انبار</th>
@@ -23696,7 +23613,7 @@ function ManagementReportsView({
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </ReportTable>
             </div>
           </article>
         </>
@@ -23727,7 +23644,7 @@ function ManagementReportsView({
           <article className="panel table-panel">
             <div className="panel-head">
               <div>
-                <h3>عملکرد ساعتی اپراتورها</h3>
+                <h2>عملکرد ساعتی اپراتورها</h2>
                 <p>
                   ضایعات در محاسبه وارد نمی‌شود؛ نتیجه نهایی پس از تأیید سرپرست
                   معتبر است.
@@ -23735,7 +23652,7 @@ function ManagementReportsView({
               </div>
             </div>
             <div className="responsive-table">
-              <table>
+              <ReportTable label="نتایج گزارش">
                 <thead>
                   <tr>
                     <th>تاریخ</th>
@@ -23743,7 +23660,7 @@ function ManagementReportsView({
                     <th>ماژول</th>
                     <th>ساعت مفید</th>
                     <th>خروجی</th>
-                    <th>بازه مجاز</th>
+                    <th>بازهٔ استاندارد</th>
                     <th>نتیجه</th>
                     <th>تأیید</th>
                   </tr>
@@ -23752,7 +23669,7 @@ function ManagementReportsView({
                   {performanceRows.map(
                     ({ row, hours, output, minimum, maximum, result }) => (
                       <tr key={row.id}>
-                        <td>{row.workDate}</td>
+                        <td>{displayDigits(row.workDate)}</td>
                         <td>
                           <b>{row.operatorName}</b>
                           <small className="table-subline">
@@ -23791,7 +23708,7 @@ function ManagementReportsView({
                     ),
                   )}
                 </tbody>
-              </table>
+              </ReportTable>
             </div>
           </article>
         </>
@@ -23800,7 +23717,7 @@ function ManagementReportsView({
         <article className="panel table-panel">
           <div className="panel-head">
             <div>
-              <h3>تاریخچه ممیزی سراسری</h3>
+              <h2>تاریخچه ممیزی سراسری</h2>
               <p>
                 تغییرات کاربران، دسترسی‌ها، انبار، محصول، BOM، QC، خرید و حقوق
                 با کاربر و زمان نگهداری می‌شوند.
@@ -23814,7 +23731,7 @@ function ManagementReportsView({
             </span>
           </div>
           <div className="responsive-table">
-            <table>
+            <ReportTable label="نتایج گزارش">
               <thead>
                 <tr>
                   <th>تاریخ و ساعت</th>
@@ -23830,43 +23747,69 @@ function ManagementReportsView({
                   .filter((event) => inRange(event.createdAt))
                   .map((event) => (
                     <tr key={event.id}>
-                      <td>{normalizeJalaliDate(event.createdAt)}</td>
-                      <td>{event.area}</td>
-                      <td>{event.action}</td>
+                      <td>{reportTimestamp(event.createdAt)}</td>
+                      <td title={event.area}>{reportLabel(event.area)}</td>
+                      <td title={event.action}>{reportLabel(event.action)}</td>
                       <td>
                         <b>{event.summary}</b>
                       </td>
                       <td>{event.createdByName}</td>
-                      <td>{event.entityId || "—"}</td>
+                      <td><bdi dir="ltr">{event.entityId || "—"}</bdi><details><summary>کد خام رویداد</summary><bdi dir="ltr">{event.area} / {event.action}</bdi></details></td>
                     </tr>
                   ))}
               </tbody>
-            </table>
+            </ReportTable>
           </div>
         </article>
       )}
+      {tab==='production'&&<LazyDetails className="report-progress-details" summary={<summary>جزئیات تأمین و پیشرفت دستورهای اجرایی</summary>}><ProductionProgressReport product={product} from={fromDate} to={toDate}/></LazyDetails>}
+      </div>}
+      </>}
     </section>
   );
 }
 
-export function FinanceView() {
-  const [ledgerSearch,setLedgerSearch]=useState("");
+export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab?: string; onTabChange?: (tab: string) => void } = {}) {
+  const formatFinanceNumber=(value:unknown)=>typeof value==='number'&&Number.isSafeInteger(value)?formatNumber(value):'نامشخص';
+  const financeUrlValue=(key:string)=>typeof window==='undefined'?'':new URLSearchParams(window.location.search).get(key)||'';
+  const [ledgerSearch,setLedgerSearch]=useState(()=>financeUrlValue('financeQ'));
+  const [ledgerCategory,setLedgerCategory]=useState(()=>financeUrlValue('financeCategory'));
+  useEffect(()=>{const url=new URL(window.location.href);if(url.searchParams.get('view')!=='finance')return;for(const [key,value]of Object.entries({financeQ:ledgerSearch,financeCategory:ledgerCategory}))value?url.searchParams.set(key,value):url.searchParams.delete(key);replaceAppLocation(window.history.state,'',url.pathname+url.search+url.hash);},[ledgerSearch,ledgerCategory]);
+  const [expandedLedger,setExpandedLedger]=useState<Set<string>>(new Set());
+  const [ledgerLimit,setLedgerLimit]=useState(10);
+  const [ledgerPage,setLedgerPage]=useState(0);
+  const [ledgerFrom,setLedgerFrom]=useState("");
+  const [ledgerTo,setLedgerTo]=useState("");
   const {openDialog,dialogNode}=useActionDialog();
   const [deleting,setDeleting]=useState(false);
   const today=toJalaliString(new Date());
   const [reportFrom,setReportFrom]=useState(today.slice(0,7)+"/01");
   const [reportTo,setReportTo]=useState(today);
   const [reportScope,setReportScope]=useState("all");
+  const [reportCategory,setReportCategory]=useState("");
   const [reportIds,setReportIds]=useState<string[]>([]);
   const [reportLoading,setReportLoading]=useState(false);
-  const [expenseReport,setExpenseReport]=useState<{from:string;to:string;accounts:{id:string;name:string}[];totalExpense:number;totalReceipt:number;transactionCount:number;categories:{category:string;expense:number}[]} | null>(null);
-  const [categoryRows,setCategoryRows]=useState<{id:string;name:string;isActive:number;usageCount:number;revision:string}[]>([]);
+  const [expenseReport,setExpenseReport]=useState<{from:string;to:string;categoryFilter:string;accounts:{id:string;name:string}[];totalExpense:number;totalReceipt:number;transactionCount:number;categories:{category:string;expense:number;receipt:number;transactionCount:number}[]} | null>(null);
+  const [categoryRows,setCategoryRows]=useState<{id:string;name:string;isActive:number;usageCount:number;totalExpense:number;totalReceipt:number;revision:string}[]>([]);
   const [editingCategory,setEditingCategory]=useState<(typeof categoryRows)[number] | null>(null);
+  const workspaceRef=useRef<HTMLElement>(null);
   const [accounts, setAccounts] = useState<FinanceAccount[]>([]);
+  const [cancelledHistory,setCancelledHistory]=useState<FinanceTransaction[]>([]);
+  const [historyCursor,setHistoryCursor]=useState<string|null>(null);
+  const [historyLoading,setHistoryLoading]=useState(false);
   const [transactions, setTransactions] = useState<FinanceTransaction[]>([]);
+  const [tehranPayments,setTehranPayments]=useState<FinanceTransaction[]>([]);
+  const [officialInvoices,setOfficialInvoices]=useState<FinanceTransaction[]>([]);
+  const [tehranQuery,setTehranQuery]=useState("");
+  const [invoiceQuery,setInvoiceQuery]=useState("");
+  const [invoiceFrom,setInvoiceFrom]=useState("");
+  const [invoiceTo,setInvoiceTo]=useState("");
+  const [documentLimit,setDocumentLimit]=useState(50);
   const [selectedId, setSelectedId] = useState("");
   const [loadedId, setLoadedId] = useState("");
-  const [tab, setTab] = useState("ledger");
+  const [tab, setTab] = useState(initialTab);
+  useEffect(() => { setTab(initialTab); }, [initialTab]);
+  useEffect(()=>setDocumentLimit(50),[tab,tehranQuery,invoiceQuery,invoiceFrom,invoiceTo]);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
@@ -23897,7 +23840,7 @@ export function FinanceView() {
           setSelectedId((data.accounts.find((a:FinanceAccount)=>a.isActive) || data.accounts[0]).id);
           return;
         }
-        setTransactions(data.transactions || []);
+        setTransactions(data.transactions || []);setTehranPayments(data.tehranPayments||[]);setOfficialInvoices(data.officialInvoices||[]);
         setLoadedId(selectedId);
         setError("");
       } catch (cause) {
@@ -23908,26 +23851,31 @@ export function FinanceView() {
   }, [selectedId, refresh]);
   const selected = accounts.find(a=>a.id===selectedId);
   const ready = !loading && loadedId===selectedId;
-  const ledger = ready ? transactions.filter(t=>t.accountId===selectedId) : [];
+  // Keep only this account's edit snapshot mounted even if refreshing the list fails.
+  const ledger = ready ? transactions.filter(t=>t.accountId===selectedId&&t.status!=='cancelled'&&!t.cancelledAt) : editingTransaction?.accountId===selectedId ? [editingTransaction] : [];
   const normalizedLedgerSearch=normalizeFinanceSearch(ledgerSearch);
-  const visibleLedger=ledger.filter(row=>normalizeFinanceSearch([row.transactionDate,row.counterparty,row.description,row.category,row.notes,row.referenceNo,row.debit,row.credit].join(" ")).includes(normalizedLedgerSearch));
-  const chooseAccount = (id:string) => {setSelectedId(id);setEditingTransaction(null);setMessage("");};
+  const visibleLedger=ledger.filter(row=>(!ledgerCategory||row.category===ledgerCategory)&&normalizeFinanceSearch([row.transactionDate,row.counterparty,row.description,row.category,row.notes,row.referenceNo,row.debit,row.credit].join(" ")).includes(normalizedLedgerSearch));
+  const ledgerPageCount=Math.max(1,Math.ceil(visibleLedger.length/ledgerLimit));
+  const effectiveLedgerPage=Math.min(ledgerPage,ledgerPageCount-1);
+  const displayedLedger=visibleLedger.slice(effectiveLedgerPage*ledgerLimit,(effectiveLedgerPage+1)*ledgerLimit);
+  useEffect(()=>setLedgerPage(0),[selectedId,ledgerSearch,ledgerCategory,ledgerLimit]);
+  const chooseAccount = (id:string) => {setSelectedId(id);setLedgerLimit(10);setLedgerSearch("");setLedgerCategory("");setExpandedLedger(new Set());setEditingTransaction(null);setMessage("");};
   const mutate = async (payload:Record<string,unknown>) => {
     if (saving) return false;
     setSaving(true);setError("");setMessage("");
     try {
       const response = await fetch("/api/finance", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...payload,ledgerAccountId:selectedId})});
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "ذخیره اطلاعات مالی انجام نشد.");
-      setCategoryRows(data.categories || []);setAccounts(data.accounts || []);setReportIds(ids=>ids.filter(id=>(data.accounts || []).some((a:FinanceAccount)=>a.id===id)));setTransactions(data.transactions || []);setLoadedId(selectedId);
+      if (!response.ok) {if(response.status===409&&payload.action==='delete-transaction')setRefresh(n=>n+1);throw new Error(data.error || "ذخیره اطلاعات مالی انجام نشد.");}
+      setCategoryRows(data.categories || []);setAccounts(data.accounts || []);setReportIds(ids=>ids.filter(id=>(data.accounts || []).some((a:FinanceAccount)=>a.id===id)));setTransactions(data.transactions || []);setTehranPayments(data.tehranPayments||[]);setOfficialInvoices(data.officialInvoices||[]);setLoadedId(selectedId);
       if (!selectedId && data.documentId && payload.action==="save-account") setSelectedId(data.documentId);
-      setReconciliation(null);setExpenseReport(null);
+      setReconciliation(null);setExpenseReport(null);setCancelledHistory([]);setHistoryCursor(null);
       if(payload.action==='delete-account') {
         setEditingAccount(null);setEditingTransaction(null);
         if(payload.id===selectedId){setLoadedId("");setSelectedId(data.accounts?.[0]?.id || "");}
       }
       if(payload.action==='delete-transaction')setEditingTransaction(null);
-      setMessage("تغییرات ذخیره شد؛ مانده حساب به‌روز و سابقه تغییر ثبت شد.");
+      setMessage(payload.action==='set-invoice-received'?(payload.invoiceReceived?"دریافت فاکتور ثبت شد؛ مبلغ و مانده تغییری نکرد.":"فاکتور بدون تیک شد؛ برای پیگیری تحویل باقی می‌ماند."):payload.action==='save-tehran-payment'||payload.action==='update-tehran-payment'?"پرداخت تهران ذخیره و سابقهٔ تغییر ثبت شد.":"تغییرات ذخیره شد؛ مانده حساب به‌روز و سابقه تغییر ثبت شد.");
       return true;
     } catch(cause) {setError(cause instanceof Error?cause.message:"ذخیره انجام نشد؛ پیش از تکرار، فهرست را تازه کنید.");return false;}
     finally {setSaving(false);}
@@ -23936,19 +23884,23 @@ export function FinanceView() {
     if(saving || deleting)return;
     setDeleting(true);setError("");
     try {
-      let expectedRevision=record.revision,description:string,name="";
+      let expectedRevision=record.revision,expectedLedgerRevision="",description:string,name="";
       if(accountAction){
         const response=await fetch(`/api/finance?deleteAccountId=${encodeURIComponent(record.id)}`,{cache:"no-store"});
         const data=await response.json();if(!response.ok)throw new Error(data.error || "پیش‌نمایش حذف دریافت نشد.");
+        if(!data.preview.can_delete)throw new Error(data.preview.lock_reason);
         expectedRevision=data.preview.revision;name=data.preview.name;
-        description=`حساب «${name}» و تمام ${formatNumber(data.preview.transactionCount)} تراکنش آن حذف می‌شوند. مانده فعلی: ${formatNumber(data.preview.balance)} ریال. اطلاعات از دفتر و گزارش‌ها حذف و فقط در سابقه ممیزی نگهداری می‌شوند.`;
+        description=`حساب خالی «${name}» حذف می‌شود؛ سابقهٔ ممیزی حفظ می‌شود.`;
       }else{
-        const t=record as FinanceTransaction;
-        description=`تراکنش «${t.description || t.referenceNo || t.id}» در حساب «${t.accountName}»، تاریخ ${t.transactionDate}، ${t.debit?"دریافت":"پرداخت"} ${formatNumber(t.debit || t.credit)} ریال حذف می‌شود و مانده حساب دوباره محاسبه می‌شود. سابقه حذف باقی می‌ماند.`;
+        const response=await fetch(`/api/finance?cancelTransactionId=${encodeURIComponent(record.id)}`,{cache:"no-store"});
+        const data=await response.json();if(!response.ok)throw new Error(data.error||"پیش‌نمایش ابطال دریافت نشد.");
+        const preview=data.preview;expectedRevision=preview.revision;expectedLedgerRevision=preview.ledgerRevision;
+        if(!Number.isSafeInteger(preview.currentBalance)||!Number.isSafeInteger(preview.projectedBalance))throw new Error("مانده دقیق نامشخص است؛ ابطال انجام نشد.");
+        description=`گردش «${record.id}» باطل می‌شود. ${preview.entrySource==='tehran'?'جمع پرداخت تهران':'مانده حساب'} پیش از ابطال: ${formatFinanceNumber(preview.currentBalance)} ریال؛ اثر: ${formatFinanceNumber(preview.effect)} ریال؛ پس از ابطال: ${formatFinanceNumber(preview.projectedBalance)} ریال. اصل گردش و سابقه محفوظ می‌ماند.`;
       }
-      const result=await openDialog({title:accountAction?"حذف کامل حساب و گردش‌ها":"حذف تراکنش",description,tone:"danger",confirmLabel:accountAction?"حذف حساب و تمام گردش‌ها":"حذف تراکنش",fields:[...(accountAction?[{name:"confirmName",label:"نام حساب را برای تأیید وارد کنید",hint:name,required:true}]:[]),{name:"reason",label:"دلیل حذف",required:true,type:"textarea"}]});
+      const result=await openDialog({title:accountAction?"حذف حساب خالی":"ابطال تراکنش",description,tone:"danger",confirmLabel:accountAction?"حذف حساب خالی":"ابطال تراکنش",fields:[...(accountAction?[{name:"confirmName",label:"نام حساب را برای تأیید وارد کنید",hint:name,required:true}]:[]),{name:"reason",label:"دلیل ابطال / حذف",required:true,type:"textarea"}]});
       if(!result)return;
-      if(await mutate({action:accountAction?"delete-account":"delete-transaction",id:record.id,expectedRevision,confirmed:true,...result}))setMessage(accountAction?"حساب و گردش‌های آن حذف و سابقه حذف ثبت شد.":"تراکنش حذف شد؛ مانده حساب به‌روز و سابقه حذف ثبت شد.");
+      if(await mutate({action:accountAction?"delete-account":"delete-transaction",id:record.id,expectedRevision,expectedLedgerRevision,confirmed:true,...result}))setMessage(accountAction?"حساب خالی حذف و سابقه ثبت شد.":(record as FinanceTransaction).entrySource==="tehran"?"پرداخت تهران باطل شد؛ اصل گردش و سابقه حفظ شد.":"تراکنش باطل شد؛ مانده به‌روز و اصل گردش حفظ شد.");
     }catch(cause){setError(cause instanceof Error?cause.message:"حذف انجام نشد.");}
     finally{setDeleting(false);}
   };
@@ -23958,6 +23910,7 @@ export function FinanceView() {
     setReportLoading(true);
     try{
       const query=new URLSearchParams({report:'expenses',from:reportFrom,to:reportTo,scope:reportScope});
+      if(reportCategory)query.set('category',reportCategory);
       reportIds.forEach(id=>query.append('accountId',id));
       const response=await fetch(`/api/finance?${query}`,{cache:'no-store'});const data=await response.json();
       if(!response.ok)throw new Error(data.error || 'دریافت گزارش انجام نشد.');setExpenseReport(data.report);
@@ -23968,8 +23921,9 @@ export function FinanceView() {
     if(!expenseReport)return;
     try{
       const xlsx=await loadXlsx(),r=expenseReport;
-      const sheet=xlsx.utils.aoa_to_sheet([['گزارش هزینه و دریافت','ریال'],['از تاریخ',r.from,'تا تاریخ',r.to],['حساب‌ها',r.accounts.map(a=>a.name).join('، ')],['جمع هزینه',r.totalExpense,'جمع دریافت',r.totalReceipt],['ردیف','دسته‌بندی','هزینه (ریال)'],...r.categories.map((c,index)=>[index+1,c.category,c.expense])]);
-      const book=xlsx.utils.book_new();xlsx.utils.book_append_sheet(book,sheet,'گزارش هزینه');await writeRtlWorkbook(book,'گزارش-هزینه-و-دریافت.xlsx');
+      const sheet=xlsx.utils.aoa_to_sheet([['گزارش هزینه و دریافت','ریال'],['از تاریخ',r.from,'تا تاریخ',r.to],['حساب‌ها',r.accounts.map(a=>a.name).join('، '),'دسته',r.categoryFilter||'همه'],['جمع هزینه',r.totalExpense,'جمع دریافت',r.totalReceipt],['ردیف','دسته‌بندی','پرداخت (ریال)','دریافت (ریال)','تعداد تراکنش'],...r.categories.map((c,index)=>[index+1,c.category,c.expense,c.receipt,c.transactionCount])]);
+      for(const address of ['B4','D4',...r.categories.flatMap((_,index)=>[`C${index+6}`,`D${index+6}`])]){const cell=sheet[address];if(cell?.t==='n'){cell.z='#,##0';cell.s={...cell.s,numFmt:'#,##0'};}}
+      sheet['!bpaHeaderRow']=4;const book=xlsx.utils.book_new();xlsx.utils.book_append_sheet(book,sheet,'گزارش هزینه');await writeRtlWorkbook(book,'گزارش-هزینه-و-دریافت.xlsx');
     }catch{setError('خروجی اکسل آماده نشد.');}
   };
   const saveFinanceCategory=async(event:FormEvent<HTMLFormElement>)=>{
@@ -23977,7 +23931,7 @@ export function FinanceView() {
     if(await mutate({action:'save-category',id:editingCategory?.id,expectedRevision:editingCategory?.revision,name:values.get('name'),isActive:editingCategory?Boolean(editingCategory.isActive):true})){setEditingCategory(null);setFormKey(k=>k+1);setMessage('دسته‌بندی ذخیره شد.');}
   };
   const toggleFinanceCategory=async(category:(typeof categoryRows)[number])=>{
-    if(category.isActive){const answer=await openDialog({title:'حذف دسته از انتخاب‌های جدید',description:`دسته «${category.name}» از فهرست انتخاب کنار گذاشته می‌شود؛ ${formatNumber(category.usageCount)} تراکنش قبلی و گزارش آن‌ها حفظ می‌شوند.`,confirmLabel:'حذف دسته',tone:'danger'});if(!answer)return;}
+    if(category.isActive){const answer=await openDialog({title:'حذف دسته از انتخاب‌های جدید',description:`دسته «${category.name}» از فهرست انتخاب کنار گذاشته می‌شود؛ ${formatFinanceNumber(category.usageCount)} تراکنش قبلی و گزارش آن‌ها حفظ می‌شوند.`,confirmLabel:'حذف دسته',tone:'danger'});if(!answer)return;}
     if(await mutate({action:'save-category',id:category.id,expectedRevision:category.revision,name:category.name,isActive:!category.isActive})){setEditingCategory(null);setMessage(category.isActive?'دسته از انتخاب‌های جدید حذف شد؛ سوابق حفظ شدند.':'دسته دوباره فعال شد.');}
   };
   const saveAccount = async (event:FormEvent<HTMLFormElement>) => {
@@ -23986,25 +23940,39 @@ export function FinanceView() {
       setEditingAccount(null);setFormKey(k=>k+1);
     }
   };
-  const saveTransaction = async (event:FormEvent<HTMLFormElement>,record?:FinanceTransaction) => {
+  const saveTransaction = async (event:FormEvent<HTMLFormElement>,record?:FinanceTransaction,tehran=false) => {
     event.preventDefault();const form=new FormData(event.currentTarget);
-    if(await mutate({...Object.fromEntries(form),action:record?"update-transaction":"save-transaction",id:record?.id,expectedRevision:record?.revision})) {
+    let reason="";
+    if(record){const answer=await openDialog({title:"دلیل اصلاح گردش",description:"تغییر مبلغ یا تاریخ همراه با مقادیر قبل و بعد ثبت می‌شود.",fields:[{name:"reason",label:"دلیل اصلاح",required:true,type:"textarea"}]});if(!answer)return;reason=String(answer.reason||"");}
+    if(await mutate({...Object.fromEntries(form),reason,isOfficialInvoice:form.get("isOfficialInvoice")==="on",action:tehran?(record?"update-tehran-payment":"save-tehran-payment"):(record?"update-transaction":"save-transaction"),id:record?.id,expectedRevision:record?.revision})) {
       setEditingTransaction(null);setFormKey(k=>k+1);
     }
   };
-  const exportLedger = async () => {
+  const loadCancelledHistory=async(append=false)=>{
+    setHistoryLoading(true);setError("");
+    try{const q=new URLSearchParams({history:'cancelled'});if(append&&historyCursor)q.set('cursor',historyCursor);
+      const response=await fetch(`/api/finance?${q}`,{cache:'no-store'}),data=await response.json();if(!response.ok)throw new Error(data.error||'دریافت سابقه انجام نشد.');
+      setCancelledHistory(rows=>append?[...rows,...data.history]:data.history);setHistoryCursor(data.nextCursor);
+    }catch(cause){setError(cause instanceof Error?cause.message:'دریافت سابقه انجام نشد.');}finally{setHistoryLoading(false);}
+  };
+  const exportLedger = async (filtered=false) => {
     if (!selected || !ready) return;
+    setError("");
     try {
+      const period=financeLedgerWindow(selected,ledger,ledgerFrom,ledgerTo);
+      if(filtered){const ids=new Set(visibleLedger.map(row=>row.id));period.rows=period.rows.filter(row=>ids.has(row.id));}
       const xlsx=await loadXlsx();
       const sheet=xlsx.utils.aoa_to_sheet([
-        ["دفتر گردش حساب",selected.name,"واحد مبالغ","ریال"],
-        ["مانده آغازین",selected.openingBalance,"مانده فعلی",selected.balance],
-        ["ردیف","تاریخ","طرف حساب","شرح","دسته‌بندی","دریافت","پرداخت","مانده پس از گردش","شماره سند","توضیحات","ثبت‌کننده"],
-        ...[...ledger].reverse().map((r,index)=>[index+1,r.transactionDate,r.counterparty,r.description,r.category,r.debit,r.credit,r.runningBalance,r.referenceNo,r.notes,r.createdByName])
+        ["دفتر گردش حساب",selected.name,"واحد مبالغ","ریال","از تاریخ",ledgerFrom||"همه","تا تاریخ",ledgerTo||"همه","دامنه و فیلتر",filtered?`همه نتایج فیلتر؛ جست‌وجو: ${ledgerSearch||"همه"}؛ دسته: ${ledgerCategory||"همه"}`:"کل حساب در بازه"],
+        ["مانده حساب در ابتدای بازه",period.openingBalance,"مانده حساب در پایان بازه",period.closingBalance],
+        ["ردیف","تاریخ","طرف حساب","شرح","دسته‌بندی","دریافت","پرداخت","مانده پس از گردش","شماره سند","توضیحات","ثبت‌کننده","وضعیت تحویل فاکتور"],
+        ...period.rows.map((r,index)=>[index+1,r.transactionDate,r.counterparty,r.description,r.category,r.debit,r.credit,r.runningBalance===null?'نامشخص':r.runningBalance,r.referenceNo,r.notes,r.createdByName,r.invoiceReceived?"فاکتور دریافت شد":"(بدون فاکتور)"])
       ]);
-      const book=xlsx.utils.book_new();xlsx.utils.book_append_sheet(book,sheet,"دفتر گردش حساب");
-      await writeRtlWorkbook(book,`گردش-${selected.name.replace(/[\\/:*?"<>|]/g,"-")}.xlsx`);
-    } catch {setError("ساخت خروجی اکسل انجام نشد؛ دوباره تلاش کنید.");}
+      for(const address of ['B2','D2',...period.rows.flatMap((_,index)=>[`F${index+4}`,`G${index+4}`,`H${index+4}`])]){const cell=sheet[address];if(cell?.t==='n'){cell.z='#,##0';cell.s={...cell.s,numFmt:'#,##0'};}}
+      sheet["!bpaHeaderRow"]=2;const book=xlsx.utils.book_new();xlsx.utils.book_append_sheet(book,sheet,"دفتر گردش حساب");
+      const rangeLabel=ledgerFrom?`-${ledgerFrom.replaceAll('/','-')}-تا-${ledgerTo.replaceAll('/','-')}`:'';
+      await writeRtlWorkbook(book,`گردش-${selected.name.replace(/[\\/:*?"<>|]/g,"-")}${rangeLabel}${filtered?"-فیلتر":""}.xlsx`);
+    } catch(cause) {setError(cause instanceof Error?cause.message:"ساخت خروجی اکسل انجام نشد؛ دوباره تلاش کنید.");}
   };
   const reconcileStatement = async (file?: File) => {
     if (!file || !reconcileAccountId) {
@@ -24073,61 +24041,90 @@ export function FinanceView() {
       );
     }
   };
+  const searchDocuments=(rows:FinanceTransaction[],query:string)=>rows.filter(row=>row.status!=='cancelled'&&!row.cancelledAt).filter(row=>normalizeFinanceSearch([row.transactionDate,row.accountName,row.counterparty,row.description,row.referenceNo,row.notes,row.debit,row.credit,row.createdByName].join(" ")).includes(normalizeFinanceSearch(query)));
+  const visibleTehran=searchDocuments(tehranPayments,tehranQuery);
+  const invoiceSelection=(()=>{try{return {rows:searchDocuments(financeLedgerWindow({openingBalance:0},officialInvoices,invoiceFrom,invoiceTo).rows.reverse(),invoiceQuery),error:""};}catch(cause){return {rows:[] as FinanceTransaction[],error:cause instanceof Error?cause.message:"بازه تاریخ معتبر نیست."};}})();
+  const exportOfficialInvoices=async()=>{
+    if(invoiceSelection.error||!invoiceSelection.rows.length)return;
+    try{
+      const xlsx=await loadXlsx(),rows=invoiceSelection.rows;
+      const sheet=xlsx.utils.aoa_to_sheet([["فاکتور رسمی","واحد مبالغ: ریال","از تاریخ",invoiceFrom||"همه","تا تاریخ",invoiceTo||"همه"],["جمع پرداخت",rows.reduce((sum,row)=>sum+row.credit,0),"جمع دریافت",rows.reduce((sum,row)=>sum+row.debit,0)],["ردیف","تاریخ","محل ثبت / حساب","طرف حساب","شرح ردیف","دریافت (ریال)","پرداخت (ریال)","شماره سند","توضیحات","ثبت‌کننده"],...rows.map((row,index)=>[index+1,row.transactionDate,row.accountName,row.counterparty,row.description,row.debit,row.credit,row.referenceNo,row.notes,row.createdByName])]);
+      for(const address of ['B2','D2',...rows.flatMap((_,index)=>[`F${index+4}`,`G${index+4}`])]){const cell=sheet[address];if(cell?.t==='n'){cell.z='#,##0';cell.s={...cell.s,numFmt:'#,##0'};}}
+      sheet["!bpaHeaderRow"]=2;const book=xlsx.utils.book_new();xlsx.utils.book_append_sheet(book,sheet,"فاکتور رسمی");await writeRtlWorkbook(book,"فاکتور-رسمی.xlsx");
+    }catch{setError("خروجی اکسل فاکتورهای رسمی آماده نشد.");}
+  };
   const categories=categoryRows.filter(c=>c.isActive).map(c=>c.name);
   const accountTypeName=(type:string)=>type==="bank"?"بانک":type==="cash"?"صندوق نقدی":"تنخواه";
-  const transactionForm=(record?:FinanceTransaction)=>(
-    <form key={`${record?.id || "new"}-${formKey}`} className="finance-edit-form" onSubmit={event=>void saveTransaction(event,record)} aria-label={record?"ویرایش رکورد گردش":"ثبت گردش مالی"}>
+  const transactionForm=(record?:FinanceTransaction,tehran=false)=>(
+    <FinanceAmountForm key={`${record?.id || "new"}-${formKey}`} className="finance-edit-form" accounts={accounts} previous={record} independentLedger={tehran} onSubmit={event=>void saveTransaction(event,record,tehran)} aria-label={tehran?"ثبت پرداخت تهران":record?"ویرایش رکورد گردش":"ثبت گردش مالی"}>
       <fieldset disabled={saving || loading}>
-        <legend>{record?"اصلاح رکورد گردش":"ثبت دریافت / پرداخت"}</legend>
-        <p className="muted">مبالغ به ریال است. فقط یکی از دریافت یا پرداخت را وارد کنید.</p>
+        <legend>{tehran?(record?"ویرایش پرداخت تهران":"پرداخت از تهران"):record?"اصلاح رکورد گردش":"ثبت دریافت / پرداخت"}</legend>
+        <p className="muted">{tehran?"پرداخت‌های تهران در دفتر مستقل ثبت می‌شوند و از ماندهٔ تنخواه‌ها کم نمی‌شوند. مبالغ به ریال است.":"مبالغ به ریال است. فقط یکی از دریافت یا پرداخت را وارد کنید."}</p>
         <div className="fields four">
-          <label>حساب<select name="accountId" required defaultValue={record?.accountId || selectedId}>
+          {!tehran&&<label>حساب <span className="field-required" aria-hidden="true">*</span><select name="accountId" required defaultValue={record?.accountId || selectedId}>
             <option value="">انتخاب حساب</option>{accounts.filter(a=>a.isActive || a.id===record?.accountId).map(a=><option key={a.id} value={a.id}>{a.name}{a.isActive?"":" (غیرفعال)"}</option>)}
-          </select></label>
-          <JalaliDatePicker label="تاریخ" name="transactionDate" required defaultValue={record?.transactionDate}/>
-          <label>طرف حساب<input name="counterparty" defaultValue={record?.counterparty}/></label>
-          <label>دسته‌بندی<select name="category" defaultValue={record?.category || ""}><option value="">انتخاب</option>{[...new Set([...categories,...(record?.category?[record.category]:[])])].map(c=><option key={c}>{c}</option>)}</select></label>
+          </select></label>}
+          <JalaliDatePicker label="تاریخ" name="transactionDate" required defaultValue={record?.transactionDate||(tehran?today:undefined)}/>
+          <FinanceCounterpartyPicker initialId={record?.counterpartyId} originalText={record?.counterparty||""} required={tehran} readOnly={!!record}/>
+          {!tehran&&<label>دسته‌بندی<select name="category" defaultValue={record?.category || ""}><option value="">انتخاب</option>{[...new Set([...categories,...(record?.category?[record.category]:[])])].map(c=><option key={c}>{c}</option>)}</select></label>}
         </div>
+        <p className="form-hint">فیلدهای دارای * الزامی‌اند؛ در هر ردیف فقط دریافت یا پرداخت را وارد کنید. واحد مبالغ ریال است.</p>
         <div className="fields four">
-          <label>شرح ردیف<input name="description" required defaultValue={record?.description}/></label>
-          <label htmlFor="finance-debit">دریافت (ریال)<input type="text" inputMode="numeric" onChange={e=>{const input=e.currentTarget,formatted=moneyEdit(input.value,input.selectionStart??input.value.length);input.setCustomValidity(formatted.valid?"":"عدد صحیح غیرمنفی وارد کنید.");if(formatted.valid){input.value=formatted.text;input.setSelectionRange(formatted.caret,formatted.caret);}}} id="finance-debit" name="debit" defaultValue={record?.debit || ""}/></label>
-          <label htmlFor="finance-credit">پرداخت (ریال)<input type="text" inputMode="numeric" onChange={e=>{const input=e.currentTarget,formatted=moneyEdit(input.value,input.selectionStart??input.value.length);input.setCustomValidity(formatted.valid?"":"عدد صحیح غیرمنفی وارد کنید.");if(formatted.valid){input.value=formatted.text;input.setSelectionRange(formatted.caret,formatted.caret);}}} id="finance-credit" name="credit" defaultValue={record?.credit || ""}/></label>
+          <label>شرح ردیف <span className="field-required" aria-hidden="true">*</span><input name="description" required defaultValue={record?.description}/></label>
+          <FinanceAmounts debit={record?.debit} credit={record?.credit} paymentOnly={tehran}/>
           <label>شماره سند<input name="referenceNo" defaultValue={record?.referenceNo}/></label>
         </div>
+        <label className="finance-invoice-option"><input type="checkbox" name="isOfficialInvoice" defaultChecked={Boolean(record?.isOfficialInvoice)}/>فاکتور رسمی</label>
         <label className="full-field">توضیحات<textarea name="notes" defaultValue={record?.notes}/></label>
-        <div className="form-actions"><button className="primary" disabled={saving}>{saving?"در حال ذخیره…":record?"ذخیره اصلاحات":"ثبت گردش"}</button>{record&&<button type="button" className="secondary" onClick={()=>setEditingTransaction(null)}>انصراف</button>}</div>
+        <FinanceTransactionReview independentLedger={tehran}/>
+        <div className="form-actions"><FinanceAmountSubmit className="primary" disabled={saving}>{saving?"در حال ذخیره…":record?"ذخیره اصلاحات":tehran?"ثبت پرداخت تهران":"ثبت گردش"}</FinanceAmountSubmit>{record&&<button type="button" className="secondary" onClick={()=>setEditingTransaction(null)}>انصراف</button>}</div>
       </fieldset>
-    </form>
+    </FinanceAmountForm>
   );
-  return (<section className="finance-workspace">
+  return (<section ref={workspaceRef} className="finance-workspace">
     {dialogNode}
     <div inert={deleting || undefined}>
     <div className="welcome-row compact"><div><p className="eyebrow">امور مالی</p><h1>بانک و تنخواه</h1><p className="muted">حساب‌ها، دریافت‌ها و پرداخت‌ها با مانده مستقل و سابقه تغییرات.</p></div></div>
-    <WorkspaceSubnav label="بخش مالی" items={[{id:"ledger",label:"گردش و مانده"},...(permissions.canRecord?[{id:"transaction",label:"ثبت دریافت / پرداخت"}]:[]),{id:"expenses",label:"گزارش هزینه و دریافت"},{id:"accounts",label:"تعریف بانک و تنخواه"},{id:"reconciliation",label:"مغایرت‌گیری"},{id:"categories",label:"دسته‌بندی‌های مالی"}]} active={tab} onChange={value=>{if(!saving){setTab(value);setEditingTransaction(null);}}}/>
-    {error&&<div className="form-error" role="alert">{error} <button type="button" disabled={saving} onClick={()=>{setEditingAccount(null);setEditingTransaction(null);setRefresh(n=>n+1);}}>دریافت دوباره فهرست</button></div>}
+    <WorkspaceSubnav label="بخش مالی" items={auditFinanceTabs.filter(([id]) => id !== "transaction" || loading || permissions.canRecord).map(([id, label]) => ({ id, label }))} active={tab} onChange={value=>{if(!saving&&value!==tab)void requestWorkspaceChange(workspaceRef.current,()=>{setTab(value);setEditingTransaction(null);onTabChange?.(value);});}}/>
+    {error&&<div className="form-error" role="alert">{readableError(error)} <button type="button" disabled={saving} onClick={()=>{setRefresh(n=>n+1);}}>دریافت دوباره فهرست</button></div>}
     {message&&<div className="profile-success" role="status">{message}</div>}
-    {loading&&<p role="status">در حال دریافت اطلاعات حساب…</p>}
+    <FinanceCounterpartiesPanel/>
+    <details className="panel"><summary>سابقهٔ گردش‌های باطل‌شده — فقط مشاهده</summary><button type="button" className="secondary" disabled={historyLoading} onClick={()=>void loadCancelledHistory()}>دریافت سابقهٔ ابطال</button>
+      {cancelledHistory.length>0&&<div className="responsive-table"><SortableTable className="mobile-card-table"><thead><tr><th>شناسه اصل</th><th>حساب</th><th>وضعیت</th><th>تاریخ</th><th>شرح</th><th>دریافت</th><th>پرداخت</th><th>دلیل</th><th>ابطال‌کننده</th><th>زمان ابطال</th></tr></thead><tbody>{cancelledHistory.map(row=><tr key={row.id}><td dir="ltr">{row.id}</td><td>{row.accountName||row.accountId||"نامشخص"}</td><td>باطل‌شده؛ فقط مشاهده</td><td>{displayDigits(row.transactionDate)}</td><td>{row.description}</td><td>{formatFinanceNumber(row.debit)}</td><td>{formatFinanceNumber(row.credit)}</td><td>{row.cancellationReason}</td><td>{row.cancelledByName}</td><td>{displayDigits(row.cancelledAt||'')}</td></tr>)}</tbody></SortableTable></div>}{historyCursor&&<button type="button" disabled={historyLoading} onClick={()=>void loadCancelledHistory(true)}>سابقهٔ بیشتر</button>}
+    </details>
+    {loading&&<div className="loading-skeleton" role="status" aria-label="در حال دریافت اطلاعات حساب"><b>در حال دریافت اطلاعات حساب…</b><span/><span/><span/></div>}
+    {tab==="tehran"&&<>
+      <article className="panel"><div className="panel-head"><div><h3>پرداخت از تهران</h3><p>دفتر مستقل پرداخت‌های تهران، بدون دریافت و بدون تغییر ماندهٔ تنخواه‌ها.</p></div></div>{(editingTransaction?permissions.canManage:permissions.canRecord)?transactionForm(editingTransaction||undefined,true):<p>ثبت یا ویرایش برای این حساب فعال نیست؛ فهرست قابل مشاهده است.</p>}</article>
+      <div className="report-kpis"><article className="panel"><span>جمع کل پرداخت‌های تهران</span><strong>{formatFinanceNumber(tehranPayments.reduce((sum,row)=>sum+row.credit,0))}</strong><small>ریال</small></article><article className="panel"><span>جمع پرداخت در نتایج جست‌وجو</span><strong>{formatFinanceNumber(visibleTehran.reduce((sum,row)=>sum+row.credit,0))}</strong><small>{formatFinanceNumber(visibleTehran.length)} ردیف</small></article></div>
+      <article className="panel table-panel"><h3>دفتر پرداخت‌های تهران</h3><label className="table-search">جست‌وجوی پرداخت تهران<input type="search" value={tehranQuery} onChange={event=>setTehranQuery(event.target.value)} placeholder="طرف حساب، تاریخ، شرح یا مبلغ"/></label><CollectionFilterStatus resultCount={visibleTehran.length} loadedCount={tehranPayments.length} recordLabel="پرداخت تهران" active={!!tehranQuery.trim()} onClear={()=>setTehranQuery('')}/><div className="responsive-table"><SortableTable className="mobile-card-table finance-document-table" rowLimit={documentLimit}><thead><tr><th>ردیف</th><th>طرف حساب</th><th>تاریخ</th><th>شرح ردیف</th><th>پرداخت (ریال)</th><th>فاکتور رسمی</th><th>عملیات</th></tr></thead><tbody>{visibleTehran.map((row,index)=><tr key={row.id}><td data-label="ردیف">{formatFinanceNumber(index+1)}</td><td data-label="طرف حساب">{row.counterparty}</td><td data-label="تاریخ">{displayDigits(row.transactionDate)}</td><td data-label="شرح ردیف">{row.description}<small className="table-subline">{row.createdByName}</small></td><td data-label="پرداخت (ریال)">{formatFinanceNumber(row.credit)}</td><td data-label="فاکتور رسمی">{row.isOfficialInvoice?"بله":"خیر"}</td><td data-label="عملیات">{permissions.canManage?<div className="finance-row-actions"><button type="button" className="secondary" disabled={saving} aria-label={`ویرایش پرداخت تهران ${row.description}`} onClick={()=>void requestWorkspaceChange(workspaceRef.current,()=>setEditingTransaction(row))}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving||deleting} onClick={()=>void deleteRecord(row,false)}>ابطال</button></div>:"فقط مشاهده"}</td></tr>)}{!visibleTehran.length&&<tr><td colSpan={7} className="empty-cell">پرداختی مطابق این جست‌وجو ثبت نشده است.</td></tr>}</tbody></SortableTable></div>{visibleTehran.length>documentLimit&&<button type="button" className="secondary" onClick={()=>setDocumentLimit(n=>n+50)}>نمایش ۵۰ ردیف بیشتر</button>}</article>
+    </>}
+    {tab==="official-invoices"&&<>
+      <article className="panel"><h3>فاکتور رسمی</h3><p>تراکنش‌های علامت‌خورده در ثبت دریافت / پرداخت و پرداخت از تهران. این فهرست ثبت مالی جدید ایجاد نمی‌کند.</p><div className="fields three"><JalaliDatePicker label="از تاریخ فاکتور" value={invoiceFrom} onChange={setInvoiceFrom}/><JalaliDatePicker label="تا تاریخ فاکتور" value={invoiceTo} onChange={setInvoiceTo}/><label>جست‌وجوی فاکتور رسمی<input type="search" value={invoiceQuery} onChange={event=>setInvoiceQuery(event.target.value)} placeholder="طرف حساب، حساب، شرح یا شماره سند"/></label></div><div className="form-actions"><button type="button" className="secondary" disabled={loading||!!invoiceSelection.error||!invoiceSelection.rows.length} onClick={()=>void exportOfficialInvoices()}>دریافت اکسل فاکتور رسمی</button><button type="button" className="secondary" onClick={()=>{setInvoiceFrom("");setInvoiceTo("");setInvoiceQuery("");}}>نمایش همهٔ فاکتورها</button></div>{invoiceSelection.error&&<p className="form-error" role="alert">{invoiceSelection.error}</p>}</article>
+      <div className="report-kpis"><article className="panel"><span>جمع پرداخت فاکتورهای رسمی</span><strong>{formatFinanceNumber(invoiceSelection.rows.reduce((sum,row)=>sum+row.credit,0))}</strong><small>ریال</small></article><article className="panel"><span>جمع دریافت فاکتورهای رسمی</span><strong>{formatFinanceNumber(invoiceSelection.rows.reduce((sum,row)=>sum+row.debit,0))}</strong><small>{formatFinanceNumber(invoiceSelection.rows.length)} ردیف</small></article></div>
+      <article className="panel table-panel"><div className="responsive-table"><SortableTable className="mobile-card-table finance-document-table" rowLimit={documentLimit}><thead><tr><th>ردیف</th><th>تاریخ</th><th>محل ثبت / حساب</th><th>طرف حساب</th><th>شرح ردیف</th><th>دریافت (ریال)</th><th>پرداخت (ریال)</th><th>شماره سند</th></tr></thead><tbody>{invoiceSelection.rows.map((row,index)=><tr key={row.id}><td data-label="ردیف">{formatFinanceNumber(index+1)}</td><td data-label="تاریخ">{displayDigits(row.transactionDate)}</td><td data-label="محل ثبت / حساب">{row.accountName}</td><td data-label="طرف حساب">{row.counterparty||"—"}</td><td data-label="شرح ردیف">{row.description}<small className="table-subline">{row.createdByName}</small></td><td data-label="دریافت (ریال)">{formatFinanceNumber(row.debit)}</td><td data-label="پرداخت (ریال)">{formatFinanceNumber(row.credit)}</td><td data-label="شماره سند">{row.referenceNo||"—"}</td></tr>)}{!invoiceSelection.rows.length&&<tr><td colSpan={8} className="empty-cell">فاکتور رسمی مطابق این فیلتر ثبت نشده است.</td></tr>}</tbody></SortableTable></div>{invoiceSelection.rows.length>documentLimit&&<button type="button" className="secondary" onClick={()=>setDocumentLimit(n=>n+50)}>نمایش ۵۰ فاکتور بیشتر</button>}</article>
+    </>}
     {tab==="expenses"&&<>
-      <form className="panel" onSubmit={loadExpenseReport}><fieldset disabled={reportLoading || loading}>
+      <form data-no-unsaved-guard="true" className="panel" onSubmit={loadExpenseReport}><fieldset disabled={reportLoading || loading}>
         <legend>گزارش هزینه و دریافت</legend>
         <p className="muted">بر اساس تاریخ تراکنش، از ابتدای روز شروع تا پایان روز پایان. مانده آغازین در دریافت‌ها محاسبه نمی‌شود؛ همه مبالغ به ریال هستند.</p>
         <div className="fields three">
           <JalaliDatePicker label="از تاریخ" name="reportFrom" required value={reportFrom} onChange={v=>{setReportFrom(v);setExpenseReport(null);}}/>
           <JalaliDatePicker label="تا تاریخ" name="reportTo" required value={reportTo} onChange={v=>{setReportTo(v);setExpenseReport(null);}}/>
           <label>محدوده حساب‌ها<select value={reportScope} onChange={e=>{setReportScope(e.target.value);setExpenseReport(null);}}><option value="all">همه حساب‌ها و تنخواه‌ها</option><option value="selected">انتخاب چند حساب یا تنخواه</option></select></label>
+          <label>دسته‌بندی<select value={reportCategory} onChange={e=>{setReportCategory(e.target.value);setExpenseReport(null);}}><option value="">همهٔ دسته‌بندی‌ها</option>{categoryRows.map(c=><option key={c.id} value={c.name}>{c.name}{c.isActive?'':' (غیرفعال)'}</option>)}<option value="بدون دسته‌بندی">بدون دسته‌بندی</option></select></label>
         </div>
         {reportScope==='selected'&&<fieldset><legend>حساب‌ها و تنخواه‌های موردنظر</legend><div className="finance-account-options">{accounts.map(account=><label key={account.id}><input type="checkbox" checked={reportIds.includes(account.id)} onChange={e=>{setReportIds(ids=>e.target.checked?[...ids,account.id]:ids.filter(id=>id!==account.id));setExpenseReport(null);}}/>{account.name}{account.isActive?'':' (غیرفعال)'}</label>)}</div></fieldset>}
         <div className="form-actions"><button className="primary" disabled={reportLoading}>{reportLoading?'در حال محاسبه…':'نمایش گزارش'}</button></div>
       </fieldset></form>
       {expenseReport&&<>
-        <article className="panel"><h3>گزارش از {expenseReport.from} تا {expenseReport.to}</h3><p>حساب‌ها: {expenseReport.accounts.map(a=>a.name).join('، ') || 'حسابی تعریف نشده است'}</p><p>{formatNumber(expenseReport.transactionCount)} تراکنش در این بازه</p><button type="button" className="secondary" onClick={()=>void exportExpenseReport()}>دریافت اکسل گزارش</button></article>
-        <div className="report-kpis"><article className="panel"><span>جمع کل هزینه‌ها / پرداخت‌ها</span><strong>{formatNumber(expenseReport.totalExpense)}</strong><small>ریال</small></article><article className="panel"><span>جمع کل دریافت‌ها</span><strong>{formatNumber(expenseReport.totalReceipt)}</strong><small>ریال</small></article></div>
-        <article className="panel table-panel"><div className="panel-head"><h3>هزینه به تفکیک دسته‌بندی</h3></div><div className="responsive-table"><table><thead><tr><th>ردیف</th><th>دسته‌بندی</th><th>مجموع هزینه (ریال)</th></tr></thead><tbody>{expenseReport.categories.map((c,index)=><tr key={c.category}><td>{formatNumber(index+1)}</td><td>{c.category}</td><td>{formatNumber(c.expense)}</td></tr>)}{!expenseReport.categories.length&&<tr><td colSpan={3} className="empty-cell">در این بازه و حساب‌های انتخابی هزینه‌ای ثبت نشده است.</td></tr>}</tbody><tfoot><tr><th colSpan={2}>جمع هزینه</th><td>{formatNumber(expenseReport.totalExpense)}</td></tr></tfoot></table></div></article>
+        <article className="panel"><h3>گزارش از {expenseReport.from} تا {expenseReport.to}</h3><p>حساب‌ها: {expenseReport.accounts.map(a=>a.name).join('، ') || 'حسابی تعریف نشده است'} · دسته‌بندی: {expenseReport.categoryFilter||'همه'}</p><p>{formatFinanceNumber(expenseReport.transactionCount)} تراکنش در این بازه</p><button type="button" className="secondary" onClick={()=>void exportExpenseReport()}>دریافت اکسل گزارش</button></article>
+        <div className="report-kpis"><article className="panel"><span>جمع کل هزینه‌ها / پرداخت‌ها</span><strong>{formatFinanceNumber(expenseReport.totalExpense)}</strong><small>ریال</small></article><article className="panel"><span>جمع کل دریافت‌ها</span><strong>{formatFinanceNumber(expenseReport.totalReceipt)}</strong><small>ریال</small></article></div>
+        <article className="panel table-panel"><div className="panel-head"><h3>دریافت و پرداخت به تفکیک دسته‌بندی</h3></div><div className="responsive-table"><SortableTable><thead><tr><th>ردیف</th><th>دسته‌بندی</th><th>پرداخت (ریال)</th><th>دریافت (ریال)</th><th>تعداد تراکنش</th></tr></thead><tbody>{expenseReport.categories.map((c,index)=><tr key={c.category}><td>{formatFinanceNumber(index+1)}</td><td>{c.category}</td><td>{formatFinanceNumber(c.expense)}</td><td>{formatFinanceNumber(c.receipt)}</td><td>{formatFinanceNumber(c.transactionCount)}</td></tr>)}{!expenseReport.categories.length&&<tr><td colSpan={5} className="empty-cell">در این بازه، حساب‌ها و دستهٔ انتخابی تراکنشی ثبت نشده است.</td></tr>}</tbody><tfoot><tr><th colSpan={2}>جمع</th><td>{formatFinanceNumber(expenseReport.totalExpense)}</td><td>{formatFinanceNumber(expenseReport.totalReceipt)}</td><td>{formatFinanceNumber(expenseReport.transactionCount)}</td></tr></tfoot></SortableTable></div></article>
       </>}
     </>}
     {tab==="categories"&&<>
       {permissions.canManage&&<form className="panel" key={`category-${editingCategory?.id||'new'}-${formKey}`} onSubmit={saveFinanceCategory}><fieldset disabled={saving || loading}><legend>{editingCategory?'ویرایش دسته‌بندی':'افزودن دسته‌بندی مالی'}</legend><label>نام دسته<input name="name" required maxLength={80} defaultValue={editingCategory?.name}/></label><p className="muted">تغییر نام، عنوان این دسته را در گردش‌های قبلی هم به‌روز می‌کند؛ مبلغ و تاریخ تراکنش تغییر نمی‌کند.</p><div className="form-actions"><button className="primary">ذخیره دسته</button>{editingCategory&&<button type="button" className="secondary" onClick={()=>setEditingCategory(null)}>انصراف از ویرایش دسته</button>}</div></fieldset></form>}
-      <article className="panel table-panel"><div className="panel-head"><h3>دسته‌بندی‌های مالی و تنخواه</h3></div><div className="responsive-table"><table><thead><tr><th>ردیف</th><th>نام دسته</th><th>تراکنش‌های مرتبط</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>{categoryRows.map((c,index)=><tr key={c.id}><td>{formatNumber(index+1)}</td><td>{c.name}</td><td>{formatNumber(c.usageCount)}</td><td>{c.isActive?'فعال':'حذف‌شده از انتخاب‌ها'}</td><td>{permissions.canManage?<div className="finance-row-actions"><button type="button" className="secondary" disabled={saving} aria-label={`ویرایش دسته ${c.name}`} onClick={()=>setEditingCategory(c)}>ویرایش</button><button type="button" className="secondary" disabled={saving} aria-label={`${c.isActive?'حذف':'فعال‌سازی'} دسته ${c.name}`} onClick={()=>void toggleFinanceCategory(c)}>{c.isActive?'حذف':'فعال‌سازی مجدد'}</button></div>:'فقط مشاهده'}</td></tr>)}</tbody></table></div></article>
+      <article className="panel table-panel"><div className="panel-head"><h3>دسته‌بندی‌های مالی و تنخواه</h3><p>جمع‌ها از گردش‌های فعال در تمام حساب‌ها و دوره‌ها محاسبه می‌شوند؛ گردش باطل‌شده فقط در سابقه است.</p></div><div className="responsive-table"><SortableTable><thead><tr><th>ردیف</th><th>نام دسته</th><th>تراکنش‌های مرتبط</th><th>جمع پرداخت (ریال)</th><th>جمع دریافت (ریال)</th><th>جمع مبالغ (ریال)</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>{categoryRows.map((c,index)=><tr key={c.id}><td>{formatFinanceNumber(index+1)}</td><td>{c.name}</td><td>{formatFinanceNumber(c.usageCount)}</td><td>{formatFinanceNumber(c.totalExpense)}</td><td>{formatFinanceNumber(c.totalReceipt)}</td><td>{formatFinanceNumber(Number(c.totalExpense)+Number(c.totalReceipt))}</td><td>{c.isActive?'فعال':'حذف‌شده از انتخاب‌ها'}</td><td>{permissions.canManage?<div className="finance-row-actions"><button type="button" className="secondary" disabled={saving} aria-label={`ویرایش دسته ${c.name}`} onClick={()=>setEditingCategory(c)}>ویرایش</button><button type="button" className="secondary" disabled={saving} aria-label={`${c.isActive?'حذف':'فعال‌سازی'} دسته ${c.name}`} onClick={()=>void toggleFinanceCategory(c)}>{c.isActive?'حذف':'فعال‌سازی مجدد'}</button></div>:'فقط مشاهده'}</td></tr>)}</tbody></SortableTable></div></article>
     </>}
     {tab==="accounts"&&<>
       {permissions.canManage&&<form key={`account-${editingAccount?.id || "new"}-${formKey}`} className="panel finance-account-form" onSubmit={saveAccount}>
@@ -24148,158 +24145,42 @@ export function FinanceView() {
           <div className="form-actions"><button className="primary">{saving?"در حال ذخیره…":editingAccount?"ذخیره تغییرات حساب":"ذخیره حساب"}</button>{editingAccount&&<button type="button" className="secondary" onClick={()=>setEditingAccount(null)}>انصراف از ویرایش</button>}</div>
         </fieldset>
       </form>}
-      <article className="panel table-panel"><div className="panel-head"><h3>حساب‌ها و تنخواه‌های تعریف‌شده</h3></div><div className="responsive-table"><table>
+      <article className="panel table-panel"><div className="panel-head"><h3>حساب‌ها و تنخواه‌های تعریف‌شده</h3></div><div className="responsive-table"><SortableTable>
         <thead><tr><th>ردیف</th><th>نام / نوع</th><th>بانک</th><th>شماره حساب</th><th>شماره کارت / شبا</th><th>مانده آغازین (ریال)</th><th>مانده فعلی (ریال)</th><th>وضعیت</th><th>عملیات</th></tr></thead>
-        <tbody>{accounts.map((a,index)=><tr key={a.id}><td>{formatNumber(index+1)}</td><td><b>{a.name}</b><small className="table-subline">{accountTypeName(a.accountType)}</small></td><td>{a.bankName || "—"}</td><td dir="ltr">{a.accountNo || "—"}</td><td dir="ltr">{a.cardNo || "—"}<small className="table-subline">{a.iban || "—"}</small></td><td>{formatNumber(a.openingBalance)}</td><td>{formatNumber(a.balance)}</td><td>{a.isActive?"فعال":"غیرفعال"}</td><td><div className="finance-row-actions">{permissions.canManage&&<button type="button" className="secondary" disabled={saving || loading} aria-label={`ویرایش حساب ${a.name}`} onClick={()=>{setEditingAccount(a);document.querySelector('.finance-account-form')?.scrollIntoView({behavior:'smooth',block:'start'});}}>ویرایش</button>}{permissions.canManage&&<button type="button" className="secondary red-text" disabled={saving || deleting || loading} aria-label={`حذف حساب ${a.name}`} onClick={()=>void deleteRecord(a,true)}>حذف کامل</button>}<button type="button" className="secondary" disabled={saving} onClick={()=>{chooseAccount(a.id);setTab("ledger");}}>گردش این حساب</button></div></td></tr>)}{!accounts.length&&!loading&&<tr><td colSpan={9} className="empty-cell">هنوز حسابی تعریف نشده است.</td></tr>}</tbody>
-      </table></div></article>
+        <tbody>{accounts.map((a,index)=><tr key={a.id}><td>{formatFinanceNumber(index+1)}</td><td><b>{a.name}</b><small className="table-subline">{accountTypeName(a.accountType)}</small></td><td>{a.bankName || "—"}</td><td dir="ltr">{a.accountNo || "—"}</td><td dir="ltr">{a.cardNo || "—"}<small className="table-subline">{a.iban || "—"}</small></td><td>{formatFinanceNumber(a.openingBalance)}</td><td className={Number(a.balance)<0?"red-text":undefined}>{formatFinanceNumber(a.balance)}</td><td>{a.isActive?"فعال":"غیرفعال"}</td><td><div className="finance-row-actions">{permissions.canManage&&<button type="button" className="secondary" disabled={saving || loading} aria-label={`ویرایش حساب ${a.name}`} onClick={()=>{setEditingAccount(a);document.querySelector('.finance-account-form')?.scrollIntoView({behavior:'smooth',block:'start'});}}>ویرایش</button>}{permissions.canManage&&<button type="button" className="secondary red-text" disabled={saving || deleting || loading} aria-label={`حذف حساب ${a.name}`} onClick={()=>void deleteRecord(a,true)}>حذف کامل</button>}<button type="button" className="secondary" disabled={saving} onClick={()=>{chooseAccount(a.id);setTab("ledger");}}>گردش این حساب</button></div></td></tr>)}{!accounts.length&&!loading&&<tr><td colSpan={9} className="empty-cell">هنوز حسابی تعریف نشده است.</td></tr>}</tbody>
+      </SortableTable></div></article>
     </>}
     {tab==="transaction"&&permissions.canRecord&&<article className="panel">{transactionForm()}</article>}
     {tab==="ledger"&&<>
-      <article className="panel finance-ledger-heading"><label>انتخاب حساب یا تنخواه<select value={selectedId} disabled={saving || !!editingTransaction} onChange={e=>chooseAccount(e.target.value)}><option value="">انتخاب حساب</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}{a.isActive?"":" (غیرفعال)"}</option>)}</select></label><button className="secondary" type="button" disabled={!selected || !ready || saving} onClick={()=>void exportLedger()}>دریافت اکسل دفتر گردش</button></article>
-      {selected&&<><h2>گردش و مانده {selected.name}</h2><div className="report-kpis">
-        {[["موجودی فعلی",selected.balance],["مانده آغازین",selected.openingBalance],["جمع دریافت",ledger.reduce((n,r)=>n+Number(r.debit),0)],["جمع پرداخت",ledger.reduce((n,r)=>n+Number(r.credit),0)]].map(([label,amount])=><article className="panel" key={String(label)}><span>{label}</span><strong>{ready?formatNumber(Number(amount)):"…"}</strong><small>ریال</small></article>)}
+      <article className="panel finance-ledger-heading"><label>انتخاب حساب یا تنخواه<select value={selectedId} disabled={saving || !!editingTransaction} onChange={e=>chooseAccount(e.target.value)}><option value="">انتخاب حساب</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}{a.isActive?"":" (غیرفعال)"}</option>)}</select></label><details className="finance-export-period"><summary>خروجی اکسل حساب و انتخاب دوره</summary><div className="finance-export-fields"><JalaliDatePicker label="از تاریخ خروجی" value={ledgerFrom} onChange={setLedgerFrom}/><JalaliDatePicker label="تا تاریخ خروجی" value={ledgerTo} onChange={setLedgerTo}/><button className="secondary" type="button" disabled={!ledgerFrom&&!ledgerTo} onClick={()=>{setLedgerFrom('');setLedgerTo('');}}>کل دوره</button><button className="secondary" type="button" disabled={!selected || !ready || saving} onClick={()=>void exportLedger()}>دریافت اکسل دفتر گردش</button><button className="secondary" type="button" disabled={!selected || !ready || saving} onClick={()=>void exportLedger(true)}>دریافت اکسل نتایج فیلتر</button><p className="muted">با انتخاب هر دو تاریخ، فقط گردش همان بازه صادر می‌شود و ماندهٔ ابتدای بازه از گردش‌های قبلی محاسبه می‌شود. با «کل دوره»، همهٔ گردش‌های این حساب صادر می‌شوند.</p></div></details></article>
+      {selected&&<><h2>گردش و مانده {selected.name}</h2><p className="muted">مانده و جمع‌های زیر مربوط به کل حساب‌اند.</p><div className="report-kpis">
+        {[["موجودی فعلی",selected.balance],["مانده آغازین",selected.openingBalance],["جمع دریافت",ledger.reduce((n,r)=>n+Number(r.debit),0)],["جمع پرداخت",ledger.reduce((n,r)=>n+Number(r.credit),0)]].map(([label,amount])=><article className="panel" key={String(label)}><span>{label}</span><strong className={ready&&Number(amount)<0?"red-text":undefined}>{ready?formatFinanceNumber(amount):"…"}</strong><small>ریال{ready&&Number(amount)<0?" · مانده منفی":""}</small></article>)}
       </div></>}
-      <label>جست‌وجو در گردش حساب<input type="search" value={ledgerSearch} onChange={e=>setLedgerSearch(e.target.value)} placeholder="شرح، طرف حساب، دسته، تاریخ یا شماره سند"/></label><p className="muted">{formatNumber(visibleLedger.length)} ردیف از {formatNumber(ledger.length)}؛ مانده و خروجی اکسل مربوط به کل حساب هستند.</p>
-      <article className="panel table-panel"><div className="panel-head"><div><h3>دفتر گردش حساب{selected?` ${selected.name}`:""}</h3><p>جدیدترین گردش در بالا است؛ مانده هر ردیف پس از همان گردش محاسبه شده است. همه مبالغ به ریال.</p></div></div><div className="responsive-table"><table>
-        <thead><tr><th>ردیف</th><th>تاریخ</th><th>طرف حساب</th><th>شرح / دسته</th><th>دریافت</th><th>پرداخت</th><th>مانده</th><th>سند / ثبت‌کننده</th><th>عملیات</th></tr></thead>
-        <tbody>{visibleLedger.map((row,index)=><Fragment key={row.id}><tr><td>{formatNumber(index+1)}</td><td>{row.transactionDate}</td><td>{row.counterparty || "—"}</td><td><b>{row.description}</b><small className="table-subline">{row.category}</small>{row.notes&&<small className="table-subline">{row.notes}</small>}</td><td className="green-text">{formatNumber(row.debit)}</td><td className="red-text">{formatNumber(row.credit)}</td><td>{formatNumber(row.runningBalance)}</td><td>{row.referenceNo || "—"}<small className="table-subline">{row.createdByName}</small></td><td>{permissions.canManage?<div className="finance-row-actions"><button className="secondary" type="button" aria-label={`ویرایش گردش ${row.description}`} disabled={saving} onClick={()=>setEditingTransaction(row)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving || deleting} aria-label={`حذف گردش ${row.description}`} onClick={()=>void deleteRecord(row,false)}>حذف</button></div>:"فقط مشاهده"}</td></tr>{editingTransaction?.id===row.id&&<tr className="finance-edit-row"><td colSpan={9}>{transactionForm(editingTransaction)}</td></tr>}</Fragment>)}
-        {!visibleLedger.length&&<tr><td colSpan={9} className="empty-cell">{loading?"در حال دریافت گردش…":!ready?"اطلاعات حساب دریافت نشد.":selected?(ledger.length?"گردشی مطابق جست‌وجو پیدا نشد.":"برای این حساب هنوز گردشی ثبت نشده است."):"حساب یا تنخواه را انتخاب کنید."}</td></tr>}</tbody>
-      </table></div></article>
+      <div className="panel finance-ledger-filters" role="search" aria-label="فیلتر گردش حساب"><label>جست‌وجو در گردش حساب<input type="search" value={ledgerSearch} disabled={!!editingTransaction} onChange={e=>{setLedgerSearch(e.target.value);setLedgerLimit(10);}} placeholder="شرح، طرف حساب، دسته، تاریخ یا شماره سند"/></label><label>دسته‌بندی<select value={ledgerCategory} disabled={!!editingTransaction} onChange={event=>{setLedgerCategory(event.target.value);setLedgerLimit(10);}}><option value="">همه دسته‌ها</option>{Array.from(new Set(ledger.map(row=>row.category))).filter(Boolean).sort((a,b)=>a.localeCompare(b,'fa')).map(category=><option key={category}>{category}</option>)}</select></label><button type="button" className="secondary" disabled={!!editingTransaction||(!ledgerSearch&&!ledgerCategory)} onClick={()=>{setLedgerSearch("");setLedgerCategory("");setLedgerLimit(10);}}>پاک‌کردن فیلترها</button><p className="muted">{ready ? <>نمایش {formatFinanceNumber(displayedLedger.length)} ردیف از {formatFinanceNumber(visibleLedger.length)} نتیجهٔ جست‌وجو و {formatFinanceNumber(ledger.length)} گردش این حساب؛ مانده مربوط به کل حساب است؛ خروجی «نتایج فیلتر» همه نتایج جست‌وجو/دسته در بازه خروجی و «دفتر گردش» کل حساب در همان بازه را شامل می‌شود.</> : "در حال دریافت گردش این حساب…"}</p>{(!!ledgerSearch.trim()||!!ledgerCategory)&&<div className="finance-filter-totals" role="status" aria-busy={!ready}>{ready?<><b>جمع نتایج فیلتر</b><span>{formatFinanceNumber(visibleLedger.length)} گردش</span><span>دریافت: {formatFinanceNumber(visibleLedger.reduce((sum,row)=>sum+Number(row.debit),0))} ریال</span><span>پرداخت: {formatFinanceNumber(visibleLedger.reduce((sum,row)=>sum+Number(row.credit),0))} ریال</span></>:<span>جمع نتایج تا دریافت موفق فهرست در دسترس نیست.</span>}</div>}{editingTransaction&&<p className="muted">ابتدا اصلاح گردش را ذخیره کنید یا انصراف دهید؛ فیلترها هنگام ویرایش ثابت می‌مانند. هنگام دریافت دوباره، ارقام قبلی تا پایان دریافت نمایش داده می‌شوند.</p>}</div>
+      <article className="panel table-panel"><div className="panel-head"><div><h3>دفتر گردش حساب{selected?` ${selected.name}`:""}</h3><p>جدیدترین گردش در بالا است؛ مانده هر ردیف پس از همان گردش محاسبه شده است. همه مبالغ به ریال.</p></div></div><div className="responsive-table"><SortableTable className="mobile-card-table finance-ledger-table">
+        <thead><tr><th>ردیف</th><th>تاریخ</th><th>طرف حساب</th><th>شرح / دسته</th><th>دریافت</th><th>پرداخت</th><th>مانده</th><th>سند / ثبت‌کننده</th><th>تحویل فاکتور</th><th>عملیات</th></tr></thead>
+        <tbody>{displayedLedger.map((row,index)=><Fragment key={row.id}><tr className={expandedLedger.has(row.id)?"finance-row-expanded":""}><td data-label="ردیف">{formatFinanceNumber(effectiveLedgerPage*ledgerLimit+index+1)}</td><td data-label="تاریخ">{displayDigits(row.transactionDate)}</td><td data-label="طرف حساب">{row.counterparty || "—"}</td><td data-label="شرح / دسته"><b>{row.description}</b>{row.isOfficialInvoice&&<small className="badge blue">فاکتور رسمی</small>}<small className="table-subline">{row.category}</small>{row.notes&&<small className="table-subline">{row.notes}</small>}</td><td data-label="دریافت" className="green-text">{formatFinanceNumber(row.debit)}</td><td data-label="پرداخت" className="red-text">{formatFinanceNumber(row.credit)}</td><td data-label="مانده" className={Number(row.runningBalance)<0?"red-text":undefined}>{formatFinanceNumber(row.runningBalance)}</td><td data-label="سند / ثبت‌کننده">{row.referenceNo || "—"}<small className="table-subline">{row.createdByName}</small></td><td data-label="تحویل فاکتور"><label className="finance-invoice-received"><input type="checkbox" checked={Boolean(row.invoiceReceived)} disabled={!permissions.canManage || row.can_edit===false || saving || deleting || !!editingTransaction} aria-label={`فاکتور دریافت شد؛ ${row.description}؛ ${row.referenceNo || row.id}`} onChange={e=>void mutate({action:"set-invoice-received",id:row.id,expectedRevision:row.revision,invoiceReceived:e.target.checked})}/><span>فاکتور دریافت شد</span></label>{!row.invoiceReceived&&<small className="table-subline">بدون فاکتور</small>}</td><td data-label="عملیات">{permissions.canManage?<div className="finance-row-actions"><button className="secondary" type="button" aria-label={`ویرایش گردش ${row.description}`} disabled={saving} onClick={()=>setEditingTransaction(row)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving || deleting} aria-label={`ابطال گردش ${row.description}`} onClick={()=>void deleteRecord(row,false)}>ابطال</button></div>:"فقط مشاهده"}<button type="button" className="secondary finance-row-toggle" aria-expanded={expandedLedger.has(row.id)} aria-label={`جزئیات گردش ${row.description}`} onClick={()=>setExpandedLedger(previous=>{const next=new Set(previous);next.has(row.id)?next.delete(row.id):next.add(row.id);return next;})}>{expandedLedger.has(row.id)?"بستن جزئیات":"جزئیات بیشتر"}</button></td></tr>{editingTransaction?.id===row.id&&<tr className="finance-edit-row"><td colSpan={10}>{transactionForm(editingTransaction)}</td></tr>}</Fragment>)}
+        {!visibleLedger.length&&<tr><td colSpan={10} className="empty-cell">{loading?"در حال دریافت گردش…":!ready?"اطلاعات حساب دریافت نشد.":selected?(ledger.length?"گردشی مطابق جست‌وجو پیدا نشد.":"برای این حساب هنوز گردشی ثبت نشده است."):"حساب یا تنخواه را انتخاب کنید."}</td></tr>}</tbody>
+      </SortableTable></div><nav className="finance-ledger-pagination" aria-label="صفحه‌بندی دفتر گردش"><label>تعداد ردیف دفتر در صفحه<select aria-label="تعداد ردیف دفتر در صفحه" value={ledgerLimit} disabled={!!editingTransaction} onChange={event=>setLedgerLimit(Number(event.target.value))}>{Array.from(new Set([10,25,50,100,ledgerLimit])).sort((a,b)=>a-b).map(size=><option key={size} value={size}>{formatFinanceNumber(size)}</option>)}</select></label><button className="secondary" type="button" aria-label="اولین صفحه دفتر" disabled={!!editingTransaction||effectiveLedgerPage===0} onClick={()=>setLedgerPage(0)}>اول</button><button className="secondary" type="button" aria-label="صفحه قبلی دفتر" disabled={!!editingTransaction||effectiveLedgerPage===0} onClick={()=>setLedgerPage(effectiveLedgerPage-1)}>قبلی</button><span role="status">صفحه {formatFinanceNumber(effectiveLedgerPage+1)} از {formatFinanceNumber(ledgerPageCount)}</span><button className="secondary" type="button" aria-label="صفحه بعدی دفتر" disabled={!!editingTransaction||effectiveLedgerPage>=ledgerPageCount-1} onClick={()=>setLedgerPage(effectiveLedgerPage+1)}>بعدی</button><button className="secondary" type="button" aria-label="آخرین صفحه دفتر" disabled={!!editingTransaction||effectiveLedgerPage>=ledgerPageCount-1} onClick={()=>setLedgerPage(ledgerPageCount-1)}>آخر</button></nav>{effectiveLedgerPage===0&&displayedLedger.length<visibleLedger.length&&<div className="finance-ledger-more"><button className="secondary" type="button" onClick={()=>setLedgerLimit(limit=>limit+10)}>نمایش ۱۰ گردش دیگر</button></div>}</article>
     </>}
-      {tab==="reconciliation"&&<article className="panel">
-        <div className="panel-head">
-          <div>
-            <h3>مغایرت‌گیری صورت‌حساب بانک</h3>
-            <p>
-              تطبیق بر اساس تاریخ و مبلغ دقیق با جهت دریافت/پرداخت است؛ شرح و دسته دخالت ندارند. تاریخ‌ها شمسی و مبالغ ریال باشند. در فایل تک‌ستونی مبلغ، دریافت مثبت و پرداخت منفی است. ردیف‌های تکراری یک‌به‌یک تطبیق می‌خورند؛ فقط بازه اولین تا آخرین تاریخ فایل مقایسه می‌شود.
-            </p>
-          </div>
-        </div>
-        <div className="fields two">
-          <label>
-            حساب سیستم
-            <select
-              value={reconcileAccountId}
-              onChange={(event) => {
-                setReconcileAccountId(event.target.value);
-                setReconciliation(null);
-              }}
-            >
-              <option value="">انتخاب حساب</option>
-              {accounts
-                .filter((account) => account.isActive)
-                .map((account) => (
-                  <option value={account.id} key={account.id}>
-                    {account.name}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <label>
-            صورت‌حساب Excel
-            <input
-              type="file"
-              accept=".xlsx,.xls,.csv"
-              onChange={(event) =>
-                void reconcileStatement(event.target.files?.[0])
-              }
-            />
-          </label>
-        </div>
-        {reconciliation && (
-          <>
-            <p>بازه مقایسه: {reconciliation.from} تا {reconciliation.to}</p>
-            <div className="report-kpis">
-              <article className="panel">
-                <span>تعداد بانک / سیستم</span>
-                <strong>
-                  {formatNumber(reconciliation.bankCount)} /{" "}
-                  {formatNumber(reconciliation.systemCount)}
-                </strong>
-              </article>
-              <article className="panel">
-                <span>جمع خالص بانک / سیستم</span>
-                <strong>
-                  {formatNumber(reconciliation.bankTotal)} /{" "}
-                  {formatNumber(reconciliation.systemTotal)}
-                </strong>
-              </article>
-              <article className="panel">
-                <span>ردیف‌های مغایر</span>
-                <strong
-                  className={
-                    reconciliation.unmatchedBank.length ||
-                    reconciliation.unmatchedSystem.length
-                      ? "red-text"
-                      : "green-text"
-                  }
-                >
-                  {formatNumber(
-                    reconciliation.unmatchedBank.length +
-                      reconciliation.unmatchedSystem.length,
-                  )}
-                </strong>
-              </article>
-            </div>
-            <div className="responsive-table">
-              <table>
-                <thead>
-                  <tr>
-                    <th>ردیف</th>
-                    <th>منبع</th>
-                    <th>تاریخ</th>
-                    <th>مبلغ خالص</th>
-                    <th>شرح</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {reconciliation.unmatchedBank.map((row, index) => (
-                    <tr key={`bank-${index}`}>
-                      <td>{formatNumber(index+1)}</td>
-                      <td>صورت‌حساب بانک</td>
-                      <td>{row.date}</td>
-                      <td>{formatNumber(row.amount)}</td>
-                      <td>{row.description || "—"}</td>
-                    </tr>
-                  ))}
-                  {reconciliation.unmatchedSystem.map((row,index) => (
-                    <tr key={row.id}>
-                      <td>{formatNumber(reconciliation.unmatchedBank.length+index+1)}</td>
-                      <td>ثبت سیستم</td>
-                      <td>{row.transactionDate}</td>
-                      <td>
-                        {formatNumber(Number(row.debit) - Number(row.credit))}
-                      </td>
-                      <td>{row.description}</td>
-                    </tr>
-                  ))}
-                  {!reconciliation.unmatchedBank.length &&
-                    !reconciliation.unmatchedSystem.length && (
-                      <tr>
-                        <td colSpan={5} className="empty-cell">
-                          صورت‌حساب و ثبت‌های سیستم تطبیق دارند.
-                        </td>
-                      </tr>
-                    )}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
-      </article>}
+      {tab==="reconciliation"&&<BankReconciliationPanel accounts={accounts}/>}
     </div></section>
   );
 }
 
-function PayrollView({
+export function PayrollView({
   initialTab = "reconciliation",
+  onTabChange,
+  leaveOnly=false,
 }: {
-  initialTab?: "payroll" | "reconciliation" | "attendance" | "personnel" | "leaves" | "absences" | "summary" | "advances" | "shifts";
+  initialTab?: PayrollTab | "shifts";
+  onTabChange?: (tab: PayrollTab) => void;
+  leaveOnly?:boolean;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
   useEffect(() => {
-    void loadXlsx();
-  }, []);
+    if(!leaveOnly)void loadXlsx();
+  }, [leaveOnly]);
   const { active: activeDefinitions } = useMasterDefinitions();
   const personnelDepartments = useMemo(
     () => activeDefinitions("department").map((row) => row.name),
@@ -24309,23 +24190,71 @@ function PayrollView({
     () => activeDefinitions("job_title").map((row) => row.name),
     [activeDefinitions],
   );
-  const [tab, setTab] = useState(initialTab);
+  const workspaceRef=useRef<HTMLElement>(null);
+  const [canRecordWork,setCanRecordWork]=useState(false);
+  const [tab, setTab] = useState<PayrollTab|"shifts"|"work">(leaveOnly?"leaves":initialTab);
+  useEffect(() => { setTab(leaveOnly?"leaves":initialTab); }, [initialTab,leaveOnly]);
   const [personnel, setPersonnel] = useState<PersonnelRecord[]>([]);
+  const [leavePersonnel,setLeavePersonnel]=useState<PersonnelRecord[]>([]);
   const [shifts, setShifts] = useState<WorkShift[]>([]);
   const [entries, setEntries] = useState<PayrollEntry[]>([]);
+  const [dailyReportPenalties,setDailyReportPenalties]=useState<any[]>([]);
+  const [payrollPersonId,setPayrollPersonId]=useState("");
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
+  const [attendanceHistory,setAttendanceHistory]=useState<AttendanceRecord[] | null>(null);
+  const [attendancePersonId,setAttendancePersonId]=useState('');
+  const [attendanceFrom,setAttendanceFrom]=useState('');
+  const [attendanceTo,setAttendanceTo]=useState('');
+  const [attendanceHistoryLoading,setAttendanceHistoryLoading]=useState(false);
+  const [attendanceQuery, setAttendanceQuery] = useState("");
+  const [attendancePageSize, setAttendancePageSize] = useState(20);
+  const [attendanceVisibleCount, setAttendanceVisibleCount] = useState(20);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 760px)");
+    const update = () => setAttendancePageSize(media.matches ? 20 : 100);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  useEffect(() => { setAttendanceVisibleCount(attendancePageSize); }, [attendanceQuery, attendancePageSize]);
   const [leaves, setLeaves] = useState<PersonnelLeave[]>([]);
+  const [leaveBalances,setLeaveBalances]=useState<EntitlementBalance[]>([]);
+  const [canManageLeaveEntitlements,setCanManageLeaveEntitlements]=useState(false);
+  const [selectedLeave,setSelectedLeave]=useState<PersonnelLeave|null>(null);
+  const [leaveQuery,setLeaveQuery]=useState("");
+  const [showCancelledLeaves,setShowCancelledLeaves]=useState(false);
+  useEffect(()=>{setSelectedLeave(null);},[tab]);
   const [advances, setAdvances] = useState<PayrollAdvance[]>([]);
+  const [selectedAdvance,setSelectedAdvance]=useState<PayrollAdvance|null>(null);
+  const [advanceQuery,setAdvanceQuery]=useState("");
+  const [missingAdvanceOnly,setMissingAdvanceOnly]=useState(false);
+  const [advanceSearchScope,setAdvanceSearchScope]=useState<"record"|"personnel"|"recorder">("record");
+  const [advanceVisibleCount,setAdvanceVisibleCount]=useState(50);
+  useEffect(()=>setAdvanceVisibleCount(50),[advanceQuery,advanceSearchScope]);
+  useEffect(()=>setSelectedAdvance(null),[tab]);
   const [importBatches, setImportBatches] = useState<PayrollImportBatch[]>([]);
+  const attendanceNeedle = normalizeSelectSearch(attendanceQuery);
+  const attendanceSource=attendanceHistory??attendance;
+  const filteredAttendance = attendanceSource.filter(row => !attendanceNeedle || normalizeSelectSearch(
+    `${row.workDate} ${row.personnelName} ${row.deviceCode} ${row.status} ${row.weekday} ${row.firstIn} ${row.lastOut}`,
+  ).includes(attendanceNeedle));
+  const displayedAttendance = filteredAttendance.slice(0, attendanceVisibleCount);
   const [permissions, setPermissions] = useState({
     canManage: false, canRecord:false,
     canEditPersonnel: false,
+    canEditLeaves: false,
   });
   const [selectedPerson, setSelectedPerson] = useState<PersonnelRecord | null>(
     null,
   );
+  const personnelEditor=useRef<HTMLDetailsElement>(null);
+  const personnelForm=useRef<HTMLFormElement>(null);
+  const openPersonnelEditor=(person:PersonnelRecord|null)=>void requestFormContextChange(personnelForm.current,()=>{setSelectedPerson(person);if(personnelEditor.current)personnelEditor.current.open=true;requestAnimationFrame(()=>{personnelEditor.current?.scrollIntoView({block:"start",behavior:"smooth"});personnelForm.current?.querySelector<HTMLInputElement>("input")?.focus({preventScroll:true});});});
   const [selectedShift, setSelectedShift] = useState<WorkShift | null>(null);
   const [selectedEntry, setSelectedEntry] = useState<PayrollEntry | null>(null);
+  const [payrollDraftPersonId,setPayrollDraftPersonId]=useState("");
+  const canViewPayrollLeave=leavePersonnel.some(person=>person.id===payrollPersonId);
+  useEffect(()=>setPayrollPersonId(selectedEntry?.personnelId||payrollDraftPersonId),[selectedEntry,payrollDraftPersonId]);
   const [periodLabel, setPeriodLabel] = useState(
     toJalaliString(new Date()).slice(0, 7),
   );
@@ -24336,6 +24265,10 @@ function PayrollView({
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
+  const [refreshingPayroll,setRefreshingPayroll]=useState(false);
+  const payrollResponses=useRef(createPayrollResponseGate());
+  const advanceContextRef=useRef({advances,entries,periodLabel,personnel,permissions});
+  advanceContextRef.current={advances,entries,periodLabel,personnel,permissions};
   useEffect(() => {
     const attachList = (fieldName: string, id: string, values: string[]) => {
       let list = document.getElementById(id) as HTMLDataListElement | null;
@@ -24376,60 +24309,84 @@ function PayrollView({
     };
   }, [tab, selectedPerson, personnelDepartments, personnelJobTitles]);
   const load = useCallback(async () => {
+    const ticket=payrollResponses.current.begin();
+    setRefreshingPayroll(true);
     try {
-      const response = await fetch("/api/payroll", { cache: "no-store" });
+      const response = await fetch(leaveOnly?"/api/payroll?scope=leaves":"/api/payroll", { cache: "no-store" });
       const data = (await response.json()) as {
+        canRecordWork?:boolean;
         personnel?: PersonnelRecord[];
+        leavePersonnel?: PersonnelRecord[];
         shifts?: WorkShift[];
         payrollEntries?: PayrollEntry[];
+        dailyReportPenalties?:any[];
         attendance?: AttendanceRecord[];
         leaves?: PersonnelLeave[];
+        leaveBalances?:EntitlementBalance[];
+        canManageLeaveEntitlements?:boolean;
         advances?: PayrollAdvance[];
         importBatches?: PayrollImportBatch[];
-        permissions?: { canManage: boolean; canRecord:boolean; canEditPersonnel: boolean };
+        permissions?: { canManage: boolean; canRecord:boolean; canEditPersonnel: boolean; canEditLeaves: boolean };
         error?: string;
       };
+      if(!payrollResponses.current.isCurrent(ticket))return;
       if (!response.ok)
         throw new Error(data.error || "دریافت اطلاعات حقوق انجام نشد.");
-      setPersonnel(data.personnel || []);
+      setCanRecordWork(Boolean(data.canRecordWork));
+      setPersonnel(sortPersonnel(data.personnel || []));
+      setLeavePersonnel(sortPersonnel(data.leavePersonnel || []));
       setShifts(data.shifts || []);
       setEntries(data.payrollEntries || []);
+      setDailyReportPenalties(data.dailyReportPenalties||[]);
       setAttendance(data.attendance || []);
       setLeaves(data.leaves || []);
+      setLeaveBalances(data.leaveBalances||[]);setCanManageLeaveEntitlements(Boolean(data.canManageLeaveEntitlements));
       setAdvances(data.advances || []);
       setImportBatches(data.importBatches || []);
       setPermissions(
-        data.permissions || { canManage: false, canRecord:false, canEditPersonnel: false },
+        data.permissions || { canManage: false, canRecord:false, canEditPersonnel: false, canEditLeaves: false },
       );
     } catch (loadError) {
+      if(!payrollResponses.current.isCurrent(ticket))return;
       setError(
         loadError instanceof Error
           ? loadError.message
           : "دریافت اطلاعات حقوق انجام نشد.",
       );
+    } finally {
+      if(payrollResponses.current.isCurrent(ticket))setRefreshingPayroll(false);
     }
-  }, []);
+  }, [leaveOnly]);
   useEffect(() => {
+    setSaving(false);
     void load();
+    return()=>payrollResponses.current.invalidate();
   }, [load]);
   const mutate = async (payload: Record<string, unknown>) => {
+    const ticket=payrollResponses.current.begin();
+    setRefreshingPayroll(false);
     setSaving(true);
     setError("");
     setMessage("");
     try {
-      const response = await fetch("/api/payroll", {
+      const response = await fetch(leaveOnly?"/api/payroll?scope=leaves":"/api/payroll", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
       const data = (await response.json()) as {
         personnel?: PersonnelRecord[];
+        leavePersonnel?: PersonnelRecord[];
         shifts?: WorkShift[];
         payrollEntries?: PayrollEntry[];
+        dailyReportPenalties?:any[];
         attendance?: AttendanceRecord[];
         leaves?: PersonnelLeave[];
+        leaveBalances?:EntitlementBalance[];
+        canManageLeaveEntitlements?:boolean;
         advances?: PayrollAdvance[];
         importBatches?: PayrollImportBatch[];
+        permissions?: { canManage:boolean; canRecord:boolean; canEditPersonnel:boolean; canEditLeaves:boolean };
         operationSummary?: {
           type?: string;
           totalRows?: number;
@@ -24437,23 +24394,32 @@ function PayrollView({
           unmatchedRows?: number;
           unmatched?: string[];
           durationDays?: number;
+          warning?:string;
           advanceNo?: string;
           installmentAmount?: number;
         };
         error?: string;
       };
+      if(!payrollResponses.current.isCurrent(ticket))return data.operationSummary;
       if (!response.ok) throw new Error(data.error || "ذخیره انجام نشد.");
-      setPersonnel(data.personnel || []);
+      setPersonnel(sortPersonnel(data.personnel || []));
+      setLeavePersonnel(sortPersonnel(data.leavePersonnel || []));
       setShifts(data.shifts || []);
       setEntries(data.payrollEntries || []);
+      setDailyReportPenalties(data.dailyReportPenalties||[]);
       setAttendance(data.attendance || []);
       setLeaves(data.leaves || []);
+      setLeaveBalances(data.leaveBalances||[]);setCanManageLeaveEntitlements(Boolean(data.canManageLeaveEntitlements));
       setAdvances(data.advances || []);
       setImportBatches(data.importBatches || []);
+      if(data.permissions)setPermissions(data.permissions);
       setMessage("اطلاعات با سابقه ممیزی ذخیره شد.");
       return data.operationSummary;
+    } catch (cause) {
+      if(!payrollResponses.current.isCurrent(ticket))return;
+      throw cause;
     } finally {
-      setSaving(false);
+      if(payrollResponses.current.isCurrent(ticket))setSaving(false);
     }
   };
   const savePersonnel = async (event: FormEvent<HTMLFormElement>) => {
@@ -24469,6 +24435,7 @@ function PayrollView({
         department: form.get("department"),
         jobTitle: form.get("jobTitle"),
         mobile: form.get("mobile"),
+        agreedSalary: form.get("agreedSalary"),
         employmentStartDate: form.get("employmentStartDate"),
         maritalStatus: form.get("maritalStatus"),
         childrenCount: form.get("childrenCount"),
@@ -24476,7 +24443,7 @@ function PayrollView({
         insuranceHistory: form.get("insuranceHistory"),
         bankName: form.get("bankName"),
         cardNo: form.get("cardNo"),
-        iban: form.get("iban"),
+        ...(form.has("iban")?{iban:form.get("iban")} : {}),
         accountHolderName: form.get("accountHolderName"),
         defaultShiftId: form.get("defaultShiftId"),
         serviceRoute: form.get("serviceRoute"),
@@ -24550,8 +24517,11 @@ function PayrollView({
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     try {
-      await mutate({
-        action: "save-leave",
+      const summary=await mutate({
+        action: selectedLeave ? "update-leave" : "save-leave",
+        id: selectedLeave?.id,
+        expectedRevision: selectedLeave?.revision,
+        reason: form.get("reason"),
         personnelId: form.get("personnelId"),
         leaveType,
         leaveCategory:tab==="absences"?"absence":form.get("leaveCategory"),
@@ -24561,20 +24531,37 @@ function PayrollView({
         endTime: form.get("endTime"),
         notes: form.get("notes"),
       });
+      markFormSaved(formElement);
       formElement.reset();
+      setSelectedLeave(null);
       setLeaveType("daily");
       setLeaveStartDate(todayJalali);
       setLeaveEndDate(todayJalali);
+      if(summary?.warning)setMessage(summary.warning);
     } catch (saveError) {
       setError(
         saveError instanceof Error ? saveError.message : "مرخصی ذخیره نشد.",
       );
     }
   };
+  const editLeave=(leave:PersonnelLeave)=>{
+    void requestWorkspaceChange(workspaceRef.current,()=>{
+      setSelectedLeave(leave);setLeaveType(leave.leaveType as "daily"|"hourly");
+      setLeaveStartDate(leave.leaveDate);setLeaveEndDate(leave.leaveEndDate);
+      document.getElementById("payroll-leave-form")?.scrollIntoView({behavior:"smooth",block:"start"});
+    });
+  };
+  const cancelLeave=async(leave:PersonnelLeave)=>{
+    const answer=await openDialog({title:"حذف مرخصی",description:`مرخصی «${leave.personnelName}» در ${leave.leaveDate} از محاسبات کنار گذاشته می‌شود؛ رکورد و سابقهٔ ممیزی حفظ می‌شوند.`,tone:"danger",confirmLabel:"حذف از محاسبات",fields:[{name:"reason",label:"دلیل حذف",type:"textarea",required:true}]});
+    if(!answer)return;
+    try{await mutate({action:"cancel-leave",id:leave.id,expectedRevision:leave.revision,reason:answer.reason});setMessage("مرخصی از محاسبات حذف شد؛ سابقه محفوظ است.");if(selectedLeave?.id===leave.id)setSelectedLeave(null);}
+    catch(e){setError(e instanceof Error?e.message:"حذف مرخصی انجام نشد.");}
+  };
   const savePayroll = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
+    const submittedDraft=payrollFormSnapshot(form);
     try {
       await mutate({
         action: "save-payroll",
@@ -24582,9 +24569,7 @@ function PayrollView({
         periodLabel: form.get("periodLabel"),
         personnelId: form.get("personnelId"),
         workDays: form.get("workDays"),
-        reportedLeaveDays: form.get("reportedLeaveDays"),
-        reportedLeaveMinutes: form.get("reportedLeaveMinutes"),
-        totalLeaveUsedText: form.get("totalLeaveUsedText"),
+        ...(canViewPayrollLeave?{reportedLeaveDays:form.get("reportedLeaveDays"),reportedLeaveMinutes:form.get("reportedLeaveMinutes"),totalLeaveUsedText:form.get("totalLeaveUsedText")}:{}),
         baseSalary: form.get("baseSalary"),
         overtimeMinutes: form.get("overtimeMinutes"),
         overtimeAmount: form.get("overtimeAmount"),
@@ -24603,7 +24588,9 @@ function PayrollView({
         serviceDriverCost: form.get("serviceDriverCost"),
         notes: form.get("notes"),
       });
+      if(!formElement.isConnected||payrollFormSnapshot(new FormData(formElement))!==submittedDraft)return;
       setSelectedEntry(null);
+      setPayrollDraftPersonId("");
       formElement.reset();
     } catch (saveError) {
       setError(
@@ -24617,7 +24604,9 @@ function PayrollView({
     const form = new FormData(formElement);
     try {
       const summary = await mutate({
-        action: "save-advance",
+        action: selectedAdvance?"update-advance":"save-advance",
+        id: selectedAdvance?.id,
+        expectedRevision: selectedAdvance?.revision,
         personnelId: form.get("personnelId"),
         requestDate: form.get("requestDate"),
         amount: form.get("amount"),
@@ -24625,16 +24614,24 @@ function PayrollView({
         firstDeductionPeriod: form.get("firstDeductionPeriod"),
         notes: form.get("notes"),
       });
+      markFormSaved(formElement);
       formElement.reset();
+      setSelectedAdvance(null);
       setMessage(
         summary?.advanceNo
-          ? `مساعده ${summary.advanceNo} ثبت شد؛ مبلغ هر قسط ${formatNumber(summary.installmentAmount || 0)} ریال است.`
+          ? `مساعده ${summary.advanceNo} ${selectedAdvance?"ویرایش":"ثبت"} شد؛ مبلغ هر قسط ${formatNumber(summary.installmentAmount || 0)} ریال است.`
           : "مساعده ثبت شد.",
       );
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "مساعده ذخیره نشد.");
     }
   };
+  const editAdvance=(advance:PayrollAdvance)=>void requestWorkspaceChange(workspaceRef.current,()=>{
+    const current=advanceContextRef.current;
+    const fresh=current.advances.find(row=>row.id===advance.id);
+    if(!fresh||!current.permissions.canEditPersonnel)return;
+    setSelectedAdvance(fresh);document.getElementById("payroll-advance-form")?.scrollIntoView({behavior:"smooth",block:"start"});
+  });
   const setAdvanceStatus = async (advance: PayrollAdvance, status: PayrollAdvance["status"]) => {
     if (status !== "active") {
       const confirmed = await openDialog({
@@ -24673,25 +24670,26 @@ function PayrollView({
         شماره_شبا: person?.iban || "",
         نام_صاحب_حساب: person?.accountHolderName || "",
         روز_کارکرد_ثبت_شده: entry.workDays,
-        استحقاقی_روزانه: entry.leaveDays || 0,
-        استحقاقی_ساعتی_دقیقه: entry.leaveMinutes || 0,
-        مرخصی_گزارش_فایل_روز: entry.reportedLeaveDays || 0,
-        مرخصی_گزارش_فایل_دقیقه: entry.reportedLeaveMinutes || 0,
-        کل_مرخصی_استفاده_شده: entry.totalLeaveUsedText || "",
+        استحقاقی_روزانه: typeof entry.leaveDays!=="undefined"?entry.leaveDays:"دسترسی ندارید",
+        استحقاقی_ساعتی_دقیقه: typeof entry.leaveMinutes!=="undefined"?entry.leaveMinutes:"دسترسی ندارید",
+        مرخصی_گزارش_فایل_روز: typeof entry.reportedLeaveDays!=="undefined"?entry.reportedLeaveDays:"دسترسی ندارید",
+        مرخصی_گزارش_فایل_دقیقه: typeof entry.reportedLeaveMinutes!=="undefined"?entry.reportedLeaveMinutes:"دسترسی ندارید",
+        کل_مرخصی_استفاده_شده: typeof entry.totalLeaveUsedText!=="undefined"?entry.totalLeaveUsedText:"دسترسی ندارید",
         کارکرد_ثبت_شده: Number(recordedWorkDays(entry).toFixed(3)),
         اضافه_کار_دقیقه: entry.overtimeMinutes,
         کسر_کار_دقیقه: entry.undertimeMinutes,
-        هزینه_ناهار: entry.lunchCost,
-        جریمه_انضباطی: entry.disciplinaryFine,
-        جریمه_عملکرد: entry.performanceFine,
-        پاداش_عملکرد: entry.performanceReward,
-        کسر_مساعده: entry.advanceDeduction,
+        "هزینه_ناهار (ریال)": entry.lunchCost,
+        "جریمه_انضباطی (ریال)": entry.disciplinaryFine,
+        "جریمه_عدم_گزارش_روزانه (ریال)":entry.dailyReportFine||0,
+        "جریمه_عملکرد (ریال)": entry.performanceFine,
+        "پاداش_عملکرد (ریال)": entry.performanceReward,
+        "کسر_مساعده (ریال)": entry.advanceDeduction,
         نوبت_مساعده_سال: entry.advanceSequence,
-        سایر_کسورات: entry.otherDeductions,
-        هزینه_سرویس_راننده: entry.serviceDriverCost,
-        ناخالص: entry.grossPay,
-        کسورات: entry.totalDeductions,
-        خالص: entry.netPay,
+        "سایر_کسورات (ریال)": entry.otherDeductions,
+        "هزینه_سرویس_راننده (ریال)": entry.serviceDriverCost,
+        "ناخالص (ریال)": entry.grossPay,
+        "کسورات (ریال)": entry.totalDeductions,
+        "خالص (ریال)": entry.netPay,
         توضیحات: entry.notes,
       };
     });
@@ -24707,13 +24705,13 @@ function PayrollView({
       کارکرد_حقوق_روز: row.payrollWorkDays,
       کارکرد_حضور_روز: row.attendanceDays,
       اضافه_کار_حقوق_دقیقه: row.payrollOvertime,
-      اضافه_کار_دستگاه_دقیقه: row.attendanceOvertime,
+      اضافه_کار_دستگاه_دقیقه: row.attendanceOvertime??"نامشخص",
       کسرکار_حقوق_دقیقه: row.payrollUndertime,
-      کسرکار_دستگاه_دقیقه: row.attendanceUndertime,
-      مرخصی_حقوق_دقیقه: row.reportedLeaveMinutes,
-      مرخصی_دستگاه_دقیقه: row.attendanceLeaveMinutes,
-      مرخصی_ثبت_سامانه_دقیقه: row.registeredLeaveMinutes,
-      نتیجه: row.status === "matched" ? "تطبیق" : row.status === "attendance-only" ? "فقط در فایل دستگاه" : row.status === "attendance-missing" ? "فایل دستگاه وارد نشده" : `مغایرت: ${row.differences.join("، ")}`,
+      کسرکار_دستگاه_دقیقه: row.attendanceUndertime??"نامشخص",
+      مرخصی_حقوق_دقیقه: row.canViewLeave?row.reportedLeaveMinutes:"دسترسی ندارید",
+      مرخصی_دستگاه_دقیقه: row.canViewLeave?(row.attendanceLeaveMinutes??"نامشخص"):"دسترسی ندارید",
+      مرخصی_ثبت_سامانه_دقیقه: row.canViewLeave?row.registeredLeaveMinutes:"دسترسی ندارید",
+      نتیجه: row.status==="calculation-pending"?"نیازمند محاسبه تردد دستی":row.status === "matched" ? "تطبیق" : row.status === "attendance-only" ? "فقط در فایل دستگاه" : row.status === "attendance-missing" ? "فایل دستگاه وارد نشده" : `مغایرت: ${row.differences.join("، ")}`,
     }));
     XLSX.utils.book_append_sheet(
       workbook,
@@ -24725,19 +24723,30 @@ function PayrollView({
       `BPA-Payroll-${periodLabel.replaceAll("/", "-")}.xlsx`,
     );
   };
+  const downloadPayrollInputTemplate = async () => {
+    const spreadsheet=await loadXlsx();
+    const workbook=spreadsheet.utils.book_new();
+    const columns=PAYROLL_INPUT_COLUMNS;
+    const sheet=spreadsheet.utils.aoa_to_sheet([columns.map(column=>column.label)]);
+    sheet["!cols"]=columns.map(()=>({wch:24}));
+    spreadsheet.utils.book_append_sheet(workbook,sheet,"قالب حقوق");
+    spreadsheet.utils.book_append_sheet(workbook,spreadsheet.utils.aoa_to_sheet([
+      ["راهنمای قالب ورودی حقوق",periodLabel],
+      ["دوره", "فایل در دوره انتخاب‌شده وارد می‌شود؛ پیش از انتخاب فایل دوره را بررسی کنید."],
+      ["واحد مالی","تمام مبالغ ریال؛ صفر صریح معتبر است. حقوق توافقی پرونده با کارکرد ماه مبنای محاسبه است."],
+      ["ستون حذف‌شده","در همان شخص و ماه مقدار قبلی حفظ می‌شود؛ در ماه جدید همه ستون‌های مالی الزامی‌اند."],
+      ["زمان","اضافه کار، کسر کار و مرخصی ساعتی: دقیقه عددی؛ روزهای کارکرد و مرخصی: روز عددی."],
+      ["تاریخ شروع به کار","متن شمسی به صورت 1405/07/01؛ شماره پرسنلی، کارت و شبا را متن وارد کنید."],
+      ["تهیه ورودی","سطر اول عنوان ستون است؛ هر پرسنل یک سطر. هیچ فرد یا مبلغ نمونه‌ای درج نشده است."],
+      ["محاسبات","ناخالص، خالص و جریمه خودکار گزارش ورودی نیستند؛ گزارش خروجی سامانه قالب ورودی نیست."],
+      ["مشخصات ثابت","مشخصات ثابت پرونده فقط با مقدار غیرخالی تغییر می‌کند؛ ستون تاهل/فرزند به صورت متاهل/2 است."],
+    ]),"راهنما");
+    await writeRtlWorkbook(workbook,`BPA-Payroll-Input-${periodLabel.replaceAll("/","-")}.xlsx`);
+  };
   const tabs =
-    initialTab === "shifts"
+    leaveOnly ? [{id:"leaves",label:"ثبت مرخصی"},{id:"absences",label:"ثبت غیبت"},{id:"manual-attendance",label:"تردد دستی و اصلاح"},...(canRecordWork?[{id:"work",label:"اضافه‌کاری"}]:[])] : initialTab === "shifts"
       ? [{ id: "shifts", label: "تعریف شیفت" }]
-      : [
-          { id: "reconciliation", label: "ورود و مغایرت‌گیری" },
-          { id: "payroll", label: "محاسبات دوره" },
-          { id: "attendance", label: "حضور و غیاب" },
-          { id: "leaves", label: "مرخصی" },
-          { id: "absences", label: "ثبت غیبت" },
-          { id: "summary", label: "گزارش پرسنل و مبنای مرخصی" },
-          { id: "advances", label: "مساعده" },
-          { id: "personnel", label: "فهرست پرسنل" },
-        ];
+      : auditPayrollTabs.map(([id, label]) => ({ id, label }));
   const normalizeWorkbookText = (value: unknown) =>
     String(value ?? "")
       .trim()
@@ -24778,15 +24787,16 @@ function PayrollView({
       const importPeriod = detectedYear >= 1300 && detectedYear <= 1499 && sheetMonth
         ? `${detectedYear}/${String(sheetMonth).padStart(2, "0")}`
         : periodLabel;
-      if (importPeriod !== periodLabel) setPeriodLabel(importPeriod);
       const matrix = spreadsheet.utils.sheet_to_json<unknown[]>(
         workbook.Sheets[workbook.SheetNames[0]],
         { header: 1, raw: false, defval: "" },
       );
       const headerIndex = matrix.findIndex((row) =>
-        row.some((cell) => normalizeWorkbookText(cell).includes("نامونامخانوادگی")),
+        row.some((cell) => ["نامونامخانوادگی","نامپرسنل"].some(alias=>normalizeWorkbookText(cell).startsWith(alias))||normalizeWorkbookText(cell)==="پرسنل"),
       );
       if (headerIndex < 0) throw new Error("ستون «نام و نام خانوادگی» در فایل حقوق پیدا نشد.");
+      assertPayrollInputTemplate(matrix[headerIndex]);
+      assertPayrollRialHeaders(matrix[headerIndex]);
       const headers = matrix[headerIndex].map(normalizeWorkbookText);
       const columnIndex = (...aliases: string[]) => {
         const normalizedAliases = aliases.map(normalizeWorkbookText);
@@ -24808,17 +24818,30 @@ function PayrollView({
         bankName: columnIndex("بانک"),
         workDays: columnIndex("روزهای کارکرد"),
         overtime: columnIndex("ساعات اضافه کاری", "اضافه کاری"),
+        overtimeMinutes: columnIndex("اضافه کار دقیقه"),
+        undertimeMinutes: columnIndex("کسر کار دقیقه"),
         monthlyLeave: columnIndex("مرخصی مرداد", "مرخصی ماه"),
         totalLeave: columnIndex("کل مرخصی استفاده شده"),
-        lunchCost: columnIndex("هزینه ناهار"),
-        disciplinaryFine: columnIndex("جریمه انضباطی"),
-        performanceFine: columnIndex("جریمه عملکرد"),
-        performanceReward: columnIndex("پاداش عملکرد"),
-        incentiveReward: columnIndex("پاداش تشویقی"),
-        supplementaryInsurance: columnIndex("کسر بیمه تکمیلی"),
-        advanceDeduction: columnIndex("کسر مساعده"),
+        baseSalary: columnIndex(...PAYROLL_MONEY_COLUMNS.baseSalary),
+        overtimeAmount: columnIndex(...PAYROLL_MONEY_COLUMNS.overtimeAmount),
+        undertimeAmount: columnIndex(...PAYROLL_MONEY_COLUMNS.undertimeAmount),
+        taxDeduction: columnIndex(...PAYROLL_MONEY_COLUMNS.taxDeduction),
+        lunchCost: columnIndex(...PAYROLL_MONEY_COLUMNS.lunchCost),
+        disciplinaryFine: columnIndex(...PAYROLL_MONEY_COLUMNS.disciplinaryFine),
+        performanceFine: columnIndex(...PAYROLL_MONEY_COLUMNS.performanceFine),
+        performanceReward: columnIndex(...PAYROLL_MONEY_COLUMNS.performanceReward),
+        incentiveReward: columnIndex(...PAYROLL_MONEY_COLUMNS.otherEarnings),
+        supplementaryInsurance: columnIndex(...PAYROLL_MONEY_COLUMNS.insuranceDeduction),
+        otherDeductions: columnIndex(...PAYROLL_MONEY_COLUMNS.otherDeductions),
+        serviceDriverCost: columnIndex(...PAYROLL_MONEY_COLUMNS.serviceDriverCost),
+        advanceDeduction: columnIndex(...PAYROLL_MONEY_COLUMNS.advanceDeduction),
+        advanceSequence: columnIndex("نوبت مساعده سال"),
+        reportedLeaveDays: columnIndex("مرخصی گزارش روز"),
+        reportedLeaveMinutes: columnIndex("مرخصی گزارش دقیقه"),
+        accountHolderName: columnIndex("نام صاحب حساب"),
         notes: columnIndex("توضیحات"),
       };
+      if(indexes.overtime>=0&&indexes.overtimeMinutes>=0)throw new Error("ستون اضافه‌کاری مبهم است؛ فقط یکی از ساعت یا دقیقه را در فایل حقوق نگه دارید.");
       const cell = (row: unknown[], index: number) => (index >= 0 ? row[index] : "");
       const rows = matrix.slice(headerIndex + 1).flatMap((row) => {
         const personnelName = String(cell(row, indexes.personnelName) || "").trim();
@@ -24836,24 +24859,38 @@ function PayrollView({
           cardNo: String(cell(row, indexes.cardNo) || "").trim(),
           iban: String(cell(row, indexes.iban) || "").trim(),
           bankName: String(cell(row, indexes.bankName) || "").trim(),
-          workDays: localizedNumber(cell(row, indexes.workDays)),
-          overtimeMinutes: Math.round(localizedNumber(cell(row, indexes.overtime)) * 60),
-          reportedLeaveDays: monthlyLeave.days,
-          reportedLeaveMinutes: monthlyLeave.minutes,
-          totalLeaveUsedText: String(cell(row, indexes.totalLeave) || "").trim(),
-          lunchCost: localizedNumber(cell(row, indexes.lunchCost)),
-          disciplinaryFine: localizedNumber(cell(row, indexes.disciplinaryFine)),
-          performanceFine: localizedNumber(cell(row, indexes.performanceFine)),
-          performanceReward: localizedNumber(cell(row, indexes.performanceReward)),
-          otherEarnings: localizedNumber(cell(row, indexes.incentiveReward)),
-          insuranceDeduction: localizedNumber(cell(row, indexes.supplementaryInsurance)),
-          advanceDeduction: localizedNumber(cell(row, indexes.advanceDeduction)),
-          netPay: localizedNumber(cell(row, indexes.netPay)),
-          notes: String(cell(row, indexes.notes) || "").trim(),
+          ...(indexes.workDays>=0?{workDays:localizedNumber(cell(row,indexes.workDays))}:{}),
+          ...(indexes.overtimeMinutes>=0||indexes.overtime>=0?{overtimeMinutes:indexes.overtimeMinutes>=0?localizedNumber(cell(row,indexes.overtimeMinutes)):Math.round(localizedNumber(cell(row,indexes.overtime))*60)}:{}),
+          ...(indexes.undertimeMinutes>=0?{undertimeMinutes:localizedNumber(cell(row,indexes.undertimeMinutes))}:{}),
+          ...(indexes.reportedLeaveDays>=0?{reportedLeaveDays:localizedNumber(cell(row,indexes.reportedLeaveDays))}:indexes.monthlyLeave>=0?{reportedLeaveDays:monthlyLeave.days}:{}),
+          ...(indexes.reportedLeaveMinutes>=0?{reportedLeaveMinutes:localizedNumber(cell(row,indexes.reportedLeaveMinutes))}:indexes.monthlyLeave>=0?{reportedLeaveMinutes:monthlyLeave.minutes}:{}),
+          ...(indexes.totalLeave>=0?{totalLeaveUsedText:String(cell(row,indexes.totalLeave)||"").trim()}:{}),
+          ...(indexes.advanceSequence>=0?{advanceSequence:localizedNumber(cell(row,indexes.advanceSequence))}:{}),
+          ...(indexes.accountHolderName>=0?{accountHolderName:String(cell(row,indexes.accountHolderName)||"").trim()}:{}),
+          ...(indexes.baseSalary>=0?{baseSalary:localizedNumber(cell(row,indexes.baseSalary))}:{}),
+          ...(indexes.overtimeAmount>=0?{overtimeAmount:localizedNumber(cell(row,indexes.overtimeAmount))}:{}),
+          ...(indexes.undertimeAmount>=0?{undertimeAmount:localizedNumber(cell(row,indexes.undertimeAmount))}:{}),
+          ...(indexes.taxDeduction>=0?{taxDeduction:localizedNumber(cell(row,indexes.taxDeduction))}:{}),
+          ...(indexes.lunchCost>=0?{lunchCost:localizedNumber(cell(row,indexes.lunchCost))}:{}),
+          ...(indexes.disciplinaryFine>=0?{disciplinaryFine:localizedNumber(cell(row,indexes.disciplinaryFine))}:{}),
+          ...(indexes.performanceFine>=0?{performanceFine:localizedNumber(cell(row,indexes.performanceFine))}:{}),
+          ...(indexes.performanceReward>=0?{performanceReward:localizedNumber(cell(row,indexes.performanceReward))}:{}),
+          ...(indexes.incentiveReward>=0?{otherEarnings:localizedNumber(cell(row,indexes.incentiveReward))}:{}),
+          ...(indexes.supplementaryInsurance>=0?{insuranceDeduction:localizedNumber(cell(row,indexes.supplementaryInsurance))}:{}),
+          ...(indexes.advanceDeduction>=0?{advanceDeduction:localizedNumber(cell(row,indexes.advanceDeduction))}:{}),
+          ...(indexes.otherDeductions>=0?{otherDeductions:localizedNumber(cell(row,indexes.otherDeductions))}:{}),
+          ...(indexes.serviceDriverCost>=0?{serviceDriverCost:localizedNumber(cell(row,indexes.serviceDriverCost))}:{}),
+          ...(indexes.netPay>=0?{netPay:localizedNumber(cell(row,indexes.netPay))}:{}),
+          ...(indexes.notes>=0?{notes:String(cell(row,indexes.notes)||"").trim()}:{}),
         }];
       });
       if (!rows.length) throw new Error("ردیف پرسنلی معتبری در فایل حقوق پیدا نشد.");
-      const summary = await mutate({ action: "import-payroll", periodLabel: importPeriod, sourceFile: file.name, rows });
+      if(importPeriod!==periodLabel){
+        const confirmed=await openDialog({title:"تفاوت دورهٔ فایل حقوق",description:`دورهٔ انتخابی ${periodLabel} است؛ دورهٔ فایل ${importPeriod} تشخیص داده شد. با تأیید، اطلاعات در دورهٔ فایل ثبت می‌شود.`,confirmLabel:"تأیید ورود در دورهٔ فایل"});
+        if(!confirmed)return;
+      }
+      const summary = await mutate({ action: "import-payroll", periodLabel: importPeriod, selectedPeriod:periodLabel,filePeriod:importPeriod,periodConfirmed:importPeriod!==periodLabel,sourceFile: file.name, rows });
+      if (importPeriod !== periodLabel) setPeriodLabel(importPeriod);
       const unmatchedDetail = summary?.unmatched?.length ? ` موارد بی‌تطبیق: ${summary.unmatched.join("، ")}` : "";
       setMessage(
         `${formatNumber(summary?.matchedRows || 0)} نفر از ${formatNumber(summary?.totalRows || rows.length)} ردیف فایل حقوق ثبت شدند؛ ${formatNumber(summary?.unmatchedRows || 0)} ردیف بی‌تطبیق بود.${unmatchedDetail}`,
@@ -25006,6 +25043,7 @@ function PayrollView({
       undertimeMinutes: number;
       hourlyLeaveMinutes: number;
       attendanceLeaveMinutes: number;
+      calculationPending:boolean;
     };
     const attendanceByPerson = new Map<string, AttendanceAggregate>();
     for (const row of attendance.filter((item) => item.workDate.startsWith(`${periodLabel}/`))) {
@@ -25019,13 +25057,15 @@ function PayrollView({
         undertimeMinutes: 0,
         hourlyLeaveMinutes: 0,
         attendanceLeaveMinutes: 0,
+        calculationPending:false,
       };
       if (row.workedMinutes > 0 || row.firstIn || row.lastOut) current.workDates.add(row.workDate);
+      current.calculationPending ||= Boolean(row.calculationPending);
       current.overtimeMinutes += Number(row.overtimeMinutes || 0);
       current.undertimeMinutes += Number(row.undertimeMinutes || 0);
       current.hourlyLeaveMinutes += Number(row.hourlyLeaveMinutes || 0);
       current.attendanceLeaveMinutes += Number(row.hourlyLeaveMinutes || 0);
-      if (isDailyLeaveStatus(row.status)) current.attendanceLeaveMinutes += 510;
+      if (isDailyLeaveStatus(row.status)) current.attendanceLeaveMinutes += LEAVE_DAY_MINUTES;
       attendanceByPerson.set(key, current);
     }
     const registeredLeaveMinutes = new Map<string, number>();
@@ -25039,7 +25079,7 @@ function PayrollView({
           covered = [leave.leaveDate];
         }
         if (!covered.length) covered = [leave.leaveDate];
-        minutes = covered.filter((date) => date.startsWith(`${periodLabel}/`)).length * 510;
+        minutes = covered.filter((date) => date.startsWith(`${periodLabel}/`)).length * LEAVE_DAY_MINUTES;
       } else if (!leave.leaveDate.startsWith(`${periodLabel}/`)) {
         minutes = 0;
       }
@@ -25050,21 +25090,24 @@ function PayrollView({
     );
     const keys = new Set([...payrollByPerson.keys(), ...attendanceByPerson.keys()]);
     return [...keys].map((key) => {
+      const canViewLeave=leavePersonnel.some(person=>person.id===key);
       const payroll = payrollByPerson.get(key);
       const device = attendanceByPerson.get(key);
-      const reportedLeaveMinutes = Number(payroll?.reportedLeaveDays || 0) * 510 + Number(payroll?.reportedLeaveMinutes || 0);
+      const reportedLeaveMinutes = Number(payroll?.reportedLeaveDays || 0) * LEAVE_DAY_MINUTES + Number(payroll?.reportedLeaveMinutes || 0);
       const registeredMinutes = registeredLeaveMinutes.get(key) || 0;
       const differences: string[] = [];
       if (payroll && device) {
         if (Math.abs(Number(payroll.overtimeMinutes || 0) - device.overtimeMinutes) > 1) differences.push("اضافه‌کار");
         if (Math.abs(Number(payroll.undertimeMinutes || 0) - device.undertimeMinutes) > 1) differences.push("کسرکار");
-        if (Math.abs(reportedLeaveMinutes - device.attendanceLeaveMinutes) > 1) differences.push("مرخصی");
+        if (canViewLeave && Math.abs(reportedLeaveMinutes - device.attendanceLeaveMinutes) > 1) differences.push("مرخصی");
       }
       const status = !payroll
         ? "attendance-only"
         : !device
           ? "attendance-missing"
-          : differences.length
+          : device.calculationPending
+            ? "calculation-pending"
+            : differences.length
             ? "mismatch"
             : "matched";
       return {
@@ -25074,12 +25117,13 @@ function PayrollView({
         payrollWorkDays: Number(payroll?.workDays || 0),
         attendanceDays: device?.workDates.size || 0,
         payrollOvertime: Number(payroll?.overtimeMinutes || 0),
-        attendanceOvertime: device?.overtimeMinutes || 0,
+        attendanceOvertime: device?.calculationPending?null:(device?.overtimeMinutes || 0),
         payrollUndertime: Number(payroll?.undertimeMinutes || 0),
-        attendanceUndertime: device?.undertimeMinutes || 0,
+        attendanceUndertime: device?.calculationPending?null:(device?.undertimeMinutes || 0),
+        canViewLeave,
         reportedLeaveMinutes,
         registeredLeaveMinutes: registeredMinutes,
-        attendanceLeaveMinutes: device?.attendanceLeaveMinutes || 0,
+        attendanceLeaveMinutes: device?.calculationPending?null:(device?.attendanceLeaveMinutes || 0),
         differences,
         status,
       };
@@ -25087,26 +25131,56 @@ function PayrollView({
       const weight = (status: string) => status === "mismatch" ? 0 : status.includes("missing") ? 1 : 2;
       return weight(left.status) - weight(right.status) || left.personnelName.localeCompare(right.personnelName, "fa");
     });
-  }, [attendance, entries, leaves, periodLabel]);
+  }, [attendance, entries, leaves, leavePersonnel, periodLabel]);
   const reconciliationMismatchCount = reconciliationRows.filter((row) =>
-    row.status === "mismatch" || row.status === "attendance-missing",
+    row.status === "mismatch" || row.status === "attendance-missing" || row.status==="calculation-pending",
   ).length;
   const attendanceOnlyCount = reconciliationRows.filter(
     (row) => row.status === "attendance-only",
   ).length;
-  const activeAdvances = advances.filter((advance) => advance.status === "active");
+  const advanceSummary=summarizePayrollAdvances(advances,entries,periodLabel);
+  const missingAdvanceIds=new Set(advanceSummary.missingPayrollIds);
+  const showFinancialSummary=!leaveOnly&&tab!=="shifts"&&tab!=="work";
+  const changeSummaryPeriod=(value:string)=>void requestWorkspaceChange(workspaceRef.current,()=>{setSelectedEntry(null);setPayrollDraftPersonId("");setPeriodLabel(value);});
+  const showMissingAdvances=()=>void requestWorkspaceChange(workspaceRef.current,()=>{
+    setAdvanceQuery("");setAdvanceSearchScope("record");setAdvanceVisibleCount(50);setMissingAdvanceOnly(true);
+    setTab("advances");onTabChange?.("advances");
+    requestAnimationFrame(()=>document.getElementById("payroll-advance-history")?.scrollIntoView({block:"start",behavior:"smooth"}));
+  });
+  const openAdvancePayroll=(advanceId:string)=>void requestWorkspaceChange(workspaceRef.current,()=>{
+    const current=advanceContextRef.current,advance=current.advances.find(row=>row.id===advanceId);
+    if(!advance||!current.permissions.canRecord)return;
+    // Recheck current state after the guard; never create a second row or guess deductions.
+    const existing=current.entries.find(row=>row.personnelId===advance.personnelId&&row.periodLabel===current.periodLabel);
+    if(!existing&&(!summarizePayrollAdvances(current.advances,current.entries,current.periodLabel).missingPayrollIds.includes(advanceId)||!current.personnel.some(person=>person.id===advance.personnelId&&Boolean(person.isActive))))return;
+    setSelectedEntry(existing||null);setPayrollDraftPersonId(existing?"":advance.personnelId);
+    setTab("payroll");onTabChange?.("payroll");
+    requestAnimationFrame(()=>document.getElementById("payroll-entry-form")?.scrollIntoView({block:"start",behavior:"smooth"}));
+  });
+  const openPayrollEntry=(entryId:string)=>void requestWorkspaceChange(workspaceRef.current,()=>{
+    const current=advanceContextRef.current,entry=current.entries.find(row=>row.id===entryId);
+    if(!current.permissions.canRecord||!entry)return;
+    setSelectedEntry(entry);setPeriodLabel(entry.periodLabel);
+  });
+  const advancePeople = new Map(personnel.map(person => [person.id,person]));
+  const filteredAdvances=advances.filter(advance=>missingAdvanceOnly?missingAdvanceIds.has(advance.id):advanceMatchesSearch(advance,advancePeople.get(advance.personnelId),advanceQuery,advanceSearchScope));
+  const filteredLeaves=leaves.filter(leave=>
+    (tab==="absences"?leave.leaveCategory==="absence":leave.leaveCategory!=="absence")&&
+    (showCancelledLeaves||leave.status==="registered")&&
+    normalizeSelectSearch(`${leave.personnelName} ${personnel.find(p=>p.id===leave.personnelId)?.personnelNo||""} ${leave.leaveDate} ${leave.leaveEndDate} ${leaveCategoryLabels[leave.leaveCategory||"annual"]} ${leave.notes}`).includes(normalizeSelectSearch(leaveQuery)));
   return (
-    <section className="payroll-page">
+    <section ref={workspaceRef} className="payroll-page">
       <div className="welcome-row compact">
         <div>
-          <p className="eyebrow">پرونده پرسنلی، کارکرد و کسورات</p>
-          <h1>حقوق و دستمزد</h1>
+          <p className="eyebrow">{leaveOnly?"مرخصی پرسنل":"پرونده پرسنلی، کارکرد و کسورات"}</p>
+          <h1>{leaveOnly?"مرخصی و غیبت پرسنل":tab === "shifts" ? "تعریف شیفت‌ها" : "حقوق و دستمزد"}</h1>
+          {!leaveOnly&&initialTab!=="shifts"&&<p className="muted" data-payroll-money-policy>واحد ذخیره و ورود مبالغ حقوق و مساعده: {PAYROLL_MONEY_POLICY.label}؛ فایل دارای تومان یا واحد دیگر پذیرفته نمی‌شود.</p>}
           <p className="muted">
-            پرونده ثابت پرسنل یک‌بار تکمیل می‌شود؛ فایل حقوق و حضور‌وغیاب هر ماه
-            وارد و ردیف‌های متفاوت برای بررسی جدا می‌شوند.
+            {leaveOnly?"پرسنل و نوع مرخصی یا غیبت را انتخاب کنید؛ سوابق همهٔ پرسنل پایین همین صفحه مشترک نمایش داده می‌شوند.":"پرونده ثابت پرسنل یک‌بار تکمیل می‌شود؛ فایل حقوق و حضور‌وغیاب هر ماه وارد و ردیف‌های متفاوت برای بررسی جدا می‌شوند."}
           </p>
         </div>
-        <div className="row-actions">
+        <button type="button" className="secondary" data-payroll-refresh disabled={saving||refreshingPayroll} onClick={()=>{setError("");void load();}}>{refreshingPayroll?"در حال تازه‌سازی…":"تازه‌سازی اطلاعات"}</button>
+        {!leaveOnly&&<div className="row-actions">
           <button type="button" className="secondary" onClick={exportPayroll}>
             خروجی Excel
           </button>
@@ -25117,38 +25191,49 @@ function PayrollView({
           >
             چاپ / PDF
           </button>
-        </div>
+        </div>}
       </div>
-      <WorkspaceSubnav
-        label="بخش‌های حقوق"
+      {<WorkspaceSubnav
+        label={leaveOnly?"مرخصی و غیبت":"بخش‌های حقوق"}
         items={tabs}
         active={tab}
-        onChange={(id) => { if (tabs.some((item) => item.id === id)) setTab(id as typeof tab); }}
-      />
+        onChange={(id)=>{if(!saving&&id!==tab&&tabs.some(item=>item.id===id))void requestWorkspaceChange(workspaceRef.current,()=>{setTab(id as typeof tab);if(id!=="shifts")onTabChange?.(id as PayrollTab);});}}
+      />}
       {(error || message) && (
         <div className={error ? "form-error" : "profile-success"}>
-          {error || message}
+          {error ? readableError(error) : message}
         </div>
       )}
-      {(tab === "payroll" || tab === "reconciliation") && (
-        <PayrollPeriodPicker value={periodLabel} onChange={setPeriodLabel} />
-      )}
-      {initialTab !== "shifts" && (
+      {tab==='work'&&canRecordWork&&<PersonnelWorkRecords DatePicker={JalaliDatePicker}/>}
+      {showFinancialSummary&&<div className="payroll-advance-summary">
+        <div data-advance-period><PayrollPeriodPicker value={periodLabel} onChange={changeSummaryPeriod}/></div>
+        <div className="payroll-kpis">
+          <article className="panel" data-active-advance-count={advanceSummary.activeCount}>
+            <span>مساعده‌های فعال — کل سابقه</span><strong>{formatNumber(advanceSummary.activeCount)} رکورد</strong>
+            <small>جمع اصل مبلغ ثبت‌شده: {formatNumber(advanceSummary.originalAmountAllTime)} ریال؛ مانده بدهی نیست.</small>
+          </article>
+          <article className="panel" data-missing-advance-count={advanceSummary.missingPayrollCount} data-missing-personnel-count={advanceSummary.missingPayrollPersonnelCount}>
+            <span>فاقد ردیف حقوق دورهٔ {displayDigits(periodLabel)}</span><strong>{formatNumber(advanceSummary.missingPayrollCount)} رکورد مساعده</strong>
+            <small>{formatNumber(advanceSummary.missingPayrollPersonnelCount)} پرسنل؛ شروع دورهٔ کسر رسیده است.</small>
+          </article>
+        </div>
+        {!advanceSummary.isValidPeriod&&<p className="form-error" role="status">برای بررسی مساعده، دورهٔ معتبر انتخاب کنید.</p>}
+        {advanceSummary.missingPayrollCount>0&&<div className="notice" role="status">
+          <p>{formatNumber(advanceSummary.missingPayrollCount)} رکورد مساعده برای {formatNumber(advanceSummary.missingPayrollPersonnelCount)} پرسنل در دورهٔ {displayDigits(periodLabel)}: شروع دورهٔ کسر رسیده؛ فاقد ردیف حقوق این دوره. وجود ردیف حقوق، حتی با کسر صفر، این هشدار را رفع می‌کند و اثبات کسر یا تسویه نیست.</p>
+          <button type="button" className="secondary" data-show-missing-advances disabled={saving} onClick={showMissingAdvances}>نمایش همین {formatNumber(advanceSummary.missingPayrollCount)} مورد</button>
+        </div>}
+      </div>}
+      {!leaveOnly&&["payroll","reconciliation"].includes(tab) && (
         <div className="payroll-kpis">
           <article className="panel">
             <span>ردیف حقوق دوره</span>
             <strong>{formatNumber(visibleEntries.length)}</strong>
-            <small>{periodLabel}</small>
+            <small>{displayDigits(periodLabel)}</small>
           </article>
           <article className="panel">
             <span>خالص پرداختی ثبت‌شده</span>
             <strong>{formatNumber(visibleEntries.reduce((sum, entry) => sum + Number(entry.netPay || 0), 0))}</strong>
             <small>ریال</small>
-          </article>
-          <article className="panel">
-            <span>مساعده فعال</span>
-            <strong>{formatNumber(activeAdvances.length)}</strong>
-            <small>{formatNumber(activeAdvances.reduce((sum, advance) => sum + Number(advance.amount || 0), 0))} ریال</small>
           </article>
           <article className={`panel ${reconciliationMismatchCount ? "warning-card" : "ok-card"}`}>
             <span>نیازمند بررسی</span>
@@ -25165,10 +25250,10 @@ function PayrollView({
                 <span className="payroll-step">۱</span>
                 <h3>فایل حقوق ماه</h3>
                 <p>
-                  قالب فایل «حقوق مرداد ۰۵» شناخته می‌شود. اطلاعات ثابت پرونده
-                  فقط در صورت وجود مقدار جدید به‌روزرسانی می‌شوند.
+                  مبالغ ریال و زمان‌ها دقیقه‌اند. ستون حذف‌شده در همان ماه حفظ می‌شود؛ ردیف جدید به همه ستون‌های مالی نیاز دارد. اطلاعات ثابت پرونده فقط با مقدار جدید تغییر می‌کند.
                 </p>
               </div>
+              <button type="button" className="secondary" onClick={()=>void downloadPayrollInputTemplate()}>دریافت قالب کامل ورودی حقوق</button>
               <label className="backup-file">
                 انتخاب فایل حقوق
                 <input
@@ -25210,7 +25295,7 @@ function PayrollView({
               </span>
             </div>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>پرسنل</th>
@@ -25229,15 +25314,15 @@ function PayrollView({
                         <small className="table-subline">شناسه دستگاه: {row.deviceCode}</small>
                       </td>
                       <td>{formatNumber(row.payrollWorkDays)} / {formatNumber(row.attendanceDays)} روز</td>
-                      <td>{formatNumber(row.payrollOvertime)} / {formatNumber(row.attendanceOvertime)} دقیقه</td>
-                      <td>{formatNumber(row.payrollUndertime)} / {formatNumber(row.attendanceUndertime)} دقیقه</td>
+                      <td>{formatNumber(row.payrollOvertime)} / {(row.attendanceOvertime===null?"نامشخص":formatNumber(row.attendanceOvertime))} دقیقه</td>
+                      <td>{formatNumber(row.payrollUndertime)} / {(row.attendanceUndertime===null?"نامشخص":formatNumber(row.attendanceUndertime))} دقیقه</td>
                       <td>
-                        {formatNumber(row.reportedLeaveMinutes)} / {formatNumber(row.attendanceLeaveMinutes)} دقیقه
-                        {row.registeredLeaveMinutes > 0 && <small className="table-subline">ثبت سامانه: {formatNumber(row.registeredLeaveMinutes)} دقیقه</small>}
+                        {row.canViewLeave?<>{formatNumber(row.reportedLeaveMinutes)} / {(row.attendanceLeaveMinutes===null?"نامشخص":formatNumber(row.attendanceLeaveMinutes))} دقیقه
+                        {row.registeredLeaveMinutes > 0 && <small className="table-subline">ثبت سامانه: {formatNumber(row.registeredLeaveMinutes)} دقیقه</small>}</>:"دسترسی ندارید"}
                       </td>
                       <td>
                         <span className={`reconciliation-status ${row.status}`}>
-                          {row.status === "matched" ? "تطبیق" : row.status === "mismatch" ? `مغایرت: ${row.differences.join("، ")}` : row.status === "attendance-only" ? "فقط در فایل دستگاه" : "فایل اثر انگشت وارد نشده"}
+                          {row.status==="calculation-pending"?"نیازمند محاسبه تردد دستی":row.status === "matched" ? "تطبیق" : row.status === "mismatch" ? `مغایرت: ${row.differences.join("، ")}` : row.status === "attendance-only" ? "فقط در فایل دستگاه" : "فایل اثر انگشت وارد نشده"}
                         </span>
                       </td>
                     </tr>
@@ -25245,7 +25330,7 @@ function PayrollView({
                     <tr><td colSpan={6} className="empty-cell">ابتدا فایل حقوق و سپس فایل اثر انگشت این دوره را وارد کنید.</td></tr>
                   )}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </article>
           {attendanceOnlyCount > 0 && (
@@ -25257,247 +25342,129 @@ function PayrollView({
             <article className="panel table-panel payroll-import-history">
               <div className="panel-head"><div><h3>سابقه ورود فایل‌ها</h3><p>هر بار ورود با تعداد ردیف‌های بی‌تطبیق نگهداری می‌شود.</p></div></div>
               <div className="responsive-table">
-                <table>
+                <SortableTable>
                   <thead><tr><th>نوع</th><th>فایل / دوره</th><th>کل</th><th>تطبیق</th><th>بی‌تطبیق</th><th>ثبت‌کننده / زمان</th></tr></thead>
                   <tbody>{importBatches.map((batch) => (
                     <tr key={batch.id}>
                       <td>{batch.importType === "payroll" ? "حقوق" : "اثر انگشت"}</td>
-                      <td><b>{batch.sourceFile}</b><small className="table-subline">{batch.periodLabel || "—"}</small></td>
+                      <td><b>{batch.sourceFile}</b><small className="table-subline">{displayDigits(batch.periodLabel || "—")}</small></td>
                       <td>{formatNumber(batch.totalRows)}</td>
                       <td>{formatNumber(batch.matchedRows)}</td>
                       <td>{formatNumber(batch.unmatchedRows)}</td>
-                      <td>{batch.createdByName}<small className="table-subline">{formatJalaliDateTime(batch.createdAt)}</small></td>
+                      <td>{batch.createdByName}<small className="table-subline">{displayDigits(formatJalaliDateTime(batch.createdAt))}</small></td>
                     </tr>
                   ))}</tbody>
-                </table>
+                </SortableTable>
               </div>
             </article>
           )}
         </>
       )}
-      {tab === "summary" && <PersonnelSummary personnel={personnel} DatePicker={JalaliDatePicker}/>}
+      {tab === "manual-attendance"&&<ManualAttendance DatePicker={JalaliDatePicker} onChanged={load}/>}
+      {tab === "summary" && <PersonnelSummary personnel={personnel} DatePicker={JalaliDatePicker} onChanged={load}/>}
       {(tab === "leaves" || tab === "absences") && (
-        <>
-          <form key={tab} className="panel warehouse-form" onSubmit={saveLeave}><fieldset disabled={saving || !permissions.canRecord}><legend>{tab==="absences"?"غیبت":"مرخصی"}</legend>
-            <div className="panel-head">
-              <div>
-                <h3>{tab==="absences"?"ثبت غیبت پرسنل":"ثبت مرخصی پرسنل"}</h3>
-                <p>
-                  مرخصی روزانه می‌تواند یک روز یا یک بازه پیوسته باشد؛ روزهای
-                  هر ماه به‌صورت دقیق در محاسبات همان دوره شمرده می‌شوند.
-                </p>
-              </div>
-            </div>
+        <div className="personnel-workspace">
+          {tab==="leaves"&&<LeaveEntitlement key={leavePersonnel.map(person=>person.id).join('|')} personnel={leavePersonnel} canManage={canManageLeaveEntitlements} embedded initialBalances={leaveBalances} onSaved={()=>void load()}/>}
+          <form id="payroll-leave-form" key={`${tab}-${selectedLeave?.id||"new"}`} className="panel warehouse-form" onSubmit={saveLeave}>
+            <fieldset disabled={saving || !permissions.canEditLeaves}><legend>{selectedLeave?"ویرایش سابقه":tab==="absences"?"غیبت":"مرخصی"}</legend>
+            <div className="panel-head"><div><h3>{selectedLeave?"ویرایش مرخصی / غیبت":tab==="absences"?"ثبت غیبت پرسنل":"ثبت مرخصی پرسنل"}</h3><p>{tab === "absences" ? "غیبت روزانه یا ساعتی در کارکرد ثبت می‌شود؛ از سهمیهٔ مرخصی استحقاقی کم نمی‌شود. مبلغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شود." : "مرخصی روزانه یک روز یا یک بازه است؛ مرخصی ساعتی با شروع و پایان ثبت می‌شود. هر ۹ ساعت، یک روز مصرف استحقاقی محسوب می‌شود."}</p></div></div>
             <div className="fields four">
-              <label>
-                پرسنل
-                <select name="personnelId" data-searchable-select="true" required>
-                  <option value="">انتخاب پرسنل</option>
-                  {personnel
-                    .filter((person) => Boolean(person.isActive))
-                    .map((person) => (
-                      <option key={person.id} value={person.id}>
-                        {person.fullName} · {person.personnelNo}
-                      </option>
-                    ))}
-                </select>
-              </label>
-              <label>
-                مدت مرخصی / غیبت
-                <select
-                  name="leaveType"
-                  value={leaveType}
-                  onChange={(event) => setLeaveType(event.target.value as "daily" | "hourly")}
-                >
-                  <option value="daily">روزانه</option>
-                  <option value="hourly">ساعتی</option>
-                </select>
-              </label>
-              {tab!=="absences"&&<label>نوع مرخصی<select name="leaveCategory"><option value="annual">استحقاقی — کسر از سهمیه</option><option value="sick">استعلاجی — بدون کسر</option><option value="incentive">تشویقی — بدون کسر</option></select></label>}
-              <JalaliDatePicker
-                label={leaveType === "daily" ? "از تاریخ" : "تاریخ مرخصی"}
-                name="leaveDate"
-                value={leaveStartDate}
-                onChange={(value) => {
-                  setLeaveStartDate(value);
-                  if (leaveType === "hourly" || leaveEndDate < value) setLeaveEndDate(value);
-                }}
-              />
-              {leaveType === "daily" ? (
-                <JalaliDatePicker
-                  label="تا تاریخ"
-                  name="leaveEndDate"
-                  value={leaveEndDate}
-                  onChange={setLeaveEndDate}
-                />
-              ) : (
-                <>
-                  <div className="time-field">
-                    شروع
-                    <Time24Input name="startTime" label="شروع مرخصی" />
-                  </div>
-                  <div className="time-field">
-                    پایان
-                    <Time24Input name="endTime" label="پایان مرخصی" />
-                  </div>
-                </>
-              )}
-              <label>
-                توضیحات
-                <input name="notes" />
-              </label>
+              <label>پرسنل<select name="personnelId" data-searchable-select="true" required defaultValue={selectedLeave?.personnelId||""}><option value="">انتخاب پرسنل</option>{leavePersonnel.filter(person=>Boolean(person.isActive)||person.id===selectedLeave?.personnelId).map(person=><option key={person.id} value={person.id}>{person.personnelNo} · {person.fullName}</option>)}</select></label>
+              <label>واحد ثبت مرخصی / غیبت<select name="leaveType" value={leaveType} onChange={event=>setLeaveType(event.target.value as "daily"|"hourly")}><option value="daily">روزانه</option><option value="hourly">ساعتی</option></select></label>
+              {tab!=="absences"&&<label>نوع مرخصی<select name="leaveCategory" defaultValue={selectedLeave?.leaveCategory||"annual"}><option value="annual">استحقاقی — کسر از سهمیه</option><option value="sick">استعلاجی — بدون کسر</option><option value="incentive">تشویقی — بدون کسر</option></select></label>}
+              <JalaliDatePicker label={leaveType==="daily"?"از تاریخ":"تاریخ مرخصی"} name="leaveDate" value={leaveStartDate} onChange={value=>{setLeaveStartDate(value);if(leaveType==="hourly"||leaveEndDate<value)setLeaveEndDate(value);}}/>
+              {leaveType==="daily"?<JalaliDatePicker label="تا تاریخ" name="leaveEndDate" value={leaveEndDate} onChange={setLeaveEndDate}/>:<><div className="time-field">شروع<Time24Picker name="startTime" label="شروع مرخصی" required defaultValue={selectedLeave?.startTime||""}/></div><div className="time-field">پایان<Time24Picker name="endTime" label="پایان مرخصی" required defaultValue={selectedLeave?.endTime||""}/></div></>}
+              <label>توضیحات<input name="notes" defaultValue={selectedLeave?.notes||""}/></label>
             </div>
-            {leaveType === "daily" && (
-              <div className={`leave-duration-summary ${jalaliDateRange(leaveStartDate, leaveEndDate).length ? "valid" : "invalid"}`}>
-                {jalaliDateRange(leaveStartDate, leaveEndDate).length
-                  ? `${formatNumber(jalaliDateRange(leaveStartDate, leaveEndDate).length)} روز پیوسته از ${leaveStartDate} تا ${leaveEndDate}`
-                  : "تاریخ پایان باید مساوی یا بعد از تاریخ شروع باشد و بازه حداکثر ۳۶۶ روز است."}
-              </div>
-            )}
-            <div className="form-actions">
-              <button className="primary" disabled={saving}>
-                {tab==="absences"?"ثبت غیبت":"ثبت مرخصی"}
-              </button>
-            </div>
+            {leaveType==="daily"&&<div className={`leave-duration-summary ${jalaliDateRange(leaveStartDate,leaveEndDate).length?"valid":"invalid"}`}>{jalaliDateRange(leaveStartDate,leaveEndDate).length?`${formatNumber(jalaliDateRange(leaveStartDate,leaveEndDate).length)} روز پیوسته از ${displayDigits(leaveStartDate)} تا ${displayDigits(leaveEndDate)}`:"تاریخ پایان باید مساوی یا بعد از شروع باشد؛ بازه حداکثر ۳۶۶ روز است."}</div>}
+            <div className="form-actions"><button className="primary" disabled={saving}>{selectedLeave?"ذخیره ویرایش":tab==="absences"?"ثبت غیبت":"ثبت مرخصی"}</button>{selectedLeave&&<button type="button" className="secondary" onClick={()=>void requestWorkspaceChange(workspaceRef.current,()=>{setSelectedLeave(null);setLeaveType("daily");setLeaveStartDate(todayJalali);setLeaveEndDate(todayJalali);})}>انصراف از ویرایش</button>}</div>
           </fieldset></form>
-          <article className="panel table-panel">
-            <div className="responsive-table">
-              <table>
-                <thead>
-                  <tr>
-                    <th>بازه</th>
-                    <th>پرسنل</th>
-                    <th>نوع</th>
-                    <th>ساعت</th>
-                    <th>مدت</th>
-                    <th>توضیحات</th>
-                    <th>ثبت‌کننده</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {leaves.some(leave=>tab==="absences"?leave.leaveCategory==="absence":leave.leaveCategory!=="absence") ? (
-                    leaves.filter(leave=>tab==="absences"?leave.leaveCategory==="absence":leave.leaveCategory!=="absence").map((leave) => (
-                      <tr key={leave.id}>
-                        <td>
-                          {leave.leaveDate}
-                          {leave.leaveType === "daily" && leave.leaveEndDate !== leave.leaveDate && (
-                            <small className="table-subline">تا {leave.leaveEndDate}</small>
-                          )}
-                        </td>
-                        <td>
-                          <b>{leave.personnelName}</b>
-                        </td>
-                        <td>
-                          {leaveCategoryLabels[leave.leaveCategory||"annual"]} · {leave.leaveType === "hourly" ? "ساعتی" : "روزانه"}
-                        </td>
-                        <td>
-                          {leave.leaveType === "hourly"
-                            ? `${leave.startTime} تا ${leave.endTime}`
-                            : "تمام روز"}
-                        </td>
-                        <td>
-                          {leave.leaveType === "hourly"
-                            ? `${formatNumber(leave.minutes)} دقیقه`
-                            : `${formatNumber(leave.durationDays || 1)} روز`}
-                        </td>
-                        <td>{leave.notes || "—"}</td>
-                        <td>{leave.createdByName}</td>
-                      </tr>
-                    ))
-                  ) : (
-                    <tr>
-                      <td colSpan={7} className="empty-cell">
-                        مرخصی ثبت نشده است.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+          <article className="panel table-panel payroll-leave-history">
+            <div className="panel-head"><div><h3>{tab==="absences"?"سوابق غیبت":"مرخصی‌های ثبت‌شده"}</h3><p>{leaveOnly?"فقط سوابق مجاز این حساب نمایش داده می‌شوند؛ ویرایش و حذف با حفظ سابقه و ثبت علت انجام می‌شود.":"ویرایش و حذف، گزارش مصرف را به‌روز می‌کنند؛ مبالغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شوند."}</p></div><span className="badge blue">{formatNumber(filteredLeaves.length)} سابقه</span></div>
+            <div className="fields"><label>{tab==='absences'?'جست‌وجوی سوابق غیبت':'جست‌وجوی سوابق مرخصی'}<input type="search" value={leaveQuery} onChange={e=>setLeaveQuery(e.target.value)} placeholder={tab==='absences'?'نام، شماره پرسنلی، تاریخ یا نوع غیبت':'نام، شماره پرسنلی، تاریخ یا نوع مرخصی'}/></label><label><input type="checkbox" checked={showCancelledLeaves} onChange={e=>setShowCancelledLeaves(e.target.checked)}/>نمایش سوابق حذف‌شده</label></div>
+            <CollectionFilterStatus resultCount={filteredLeaves.length} loadedCount={leaves.filter(leave=>tab==='absences'?leave.leaveCategory==='absence':leave.leaveCategory!=='absence').length} recordLabel={tab==='absences'?'سابقهٔ غیبت':'سابقهٔ مرخصی'} active={!!leaveQuery.trim()||showCancelledLeaves} onClear={()=>{setLeaveQuery('');setShowCancelledLeaves(false);}}/>
+            <div className="responsive-table"><CollectionTable label={tab==="absences"?"سوابق غیبت":"سوابق مرخصی"} pageSize={20} compactMobile searchable={false}><thead><tr><th>ردیف</th><th>بازه</th><th>پرسنل</th><th>نوع</th><th>ساعت</th><th>مدت</th><th>مانده فعلی</th><th>توضیحات</th><th>ثبت‌کننده / وضعیت</th><th>عملیات</th></tr></thead><tbody>
+              {filteredLeaves.map((leave,index)=><tr key={leave.id}>
+                <td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="بازه">{displayDigits(leave.leaveDate)}{leave.leaveType==="daily"&&leave.leaveEndDate!==leave.leaveDate&&<small className="table-subline">تا {displayDigits(leave.leaveEndDate)}</small>}</td>
+                <td data-label="پرسنل"><b>{leave.personnelName}</b><small className="table-subline">{personnel.find(p=>p.id===leave.personnelId)?.personnelNo||"—"}</small></td>
+                <td data-label="نوع">{leaveCategoryLabels[leave.leaveCategory||"annual"]} · {leave.leaveType==="hourly"?"ساعتی":"روزانه"}</td>
+                <td data-label="ساعت">{leave.leaveType==="hourly"?`${leave.startTime} تا ${leave.endTime}`:"تمام روز"}</td>
+                <td data-label="مدت">{leaveBalanceLabel(leave.leaveType==="daily"?leave.durationDays||1:0,leave.leaveType==="hourly"?leave.minutes:0)}{Number(leave.unpaidMinutes)>0&&<small className="table-subline">بدون حقوق: {formatNumber(leave.unpaidMinutes||0)} دقیقه</small>}</td>
+                <td data-label="مانده فعلی">{(()=>{const balance=leaveBalances.find(row=>row.personnelId===leave.personnelId);return balance?.known?`${formatNumber(balance.availableMinutes??0)} دقیقه`:'نامشخص';})()}</td><td data-label="توضیحات">{leave.notes||"—"}</td><td data-label="ثبت‌کننده / وضعیت">{leave.createdByName}<small className="table-subline">{leave.status==="registered"?"ثبت‌شده":"حذف‌شده از محاسبات"}</small></td>
+                <td data-label="عملیات">{permissions.canEditLeaves&&leave.status==="registered"?<div className="finance-row-actions"><button type="button" className="secondary" disabled={saving} aria-label={`ویرایش مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>editLeave(leave)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving} aria-label={`حذف مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>void cancelLeave(leave)}>حذف</button></div>:"فقط مشاهده"}</td>
+              </tr>)}
+              {!filteredLeaves.length&&<tr><td colSpan={10} className="empty-cell">سابقه‌ای با این فیلتر وجود ندارد.</td></tr>}
+            </tbody></CollectionTable></div>
           </article>
-        </>
+        </div>
       )}
       {tab === "advances" && (
         <>
-          <form className="panel warehouse-form" onSubmit={saveAdvance}>
-            <div className="panel-head">
-              <div>
-                <h3>ثبت مساعده پرسنل</h3>
-                <p>
-                  مساعده مستقل از ردیف حقوق ثبت می‌شود؛ مبلغ هر قسط از مبلغ کل
-                  و تعداد اقساط محاسبه و سابقه تسویه یا لغو حفظ می‌شود.
-                </p>
-              </div>
-            </div>
+          <form id="payroll-advance-form" key={selectedAdvance?.id||`new-advance-${periodLabel}`} className="panel warehouse-form" onSubmit={saveAdvance}>
+            <fieldset disabled={saving||(selectedAdvance?!permissions.canEditPersonnel:!permissions.canRecord)}><legend>مساعده پرسنل</legend>
+            <div className="panel-head"><div><h3>{selectedAdvance?"ویرایش مساعده":"ثبت مساعده پرسنل"}</h3><p>مبلغ هر قسط از مبلغ کل و تعداد اقساط محاسبه می‌شود. ویرایش، حقوق‌های قبلاً ثبت‌شده را خودکار تغییر نمی‌دهد.</p>{selectedAdvance&&<small>{selectedAdvance.advanceNo} — شماره و وضعیت مساعده حفظ می‌شود.</small>}</div></div>
             <div className="fields four">
-              <label>
-                پرسنل
-                <select name="personnelId" data-searchable-select="true" required>
-                  <option value="">انتخاب پرسنل</option>
-                  {personnel.filter((person) => Boolean(person.isActive)).map((person) => (
-                    <option value={person.id} key={person.id}>{person.fullName} · {person.personnelNo}</option>
-                  ))}
-                </select>
-              </label>
-              <JalaliDatePicker label="تاریخ مساعده" name="requestDate" defaultValue={todayJalali} />
-              <label>
-                مبلغ مساعده (ریال)
-                <input name="amount" type="number" min="1" required />
-              </label>
-              <label>
-                تعداد اقساط
-                <input name="installmentCount" type="number" min="1" max="36" defaultValue="1" required />
-              </label>
-              <label>
-                اولین دوره کسر
-                <input name="firstDeductionPeriod" defaultValue={periodLabel} pattern="1[34][0-9]{2}/(0[1-9]|1[0-2])" placeholder="۱۴۰۵/۰۵" required />
-              </label>
-              <label className="span-two">
-                توضیحات
-                <input name="notes" placeholder="علت، توافق یا توضیح تکمیلی" />
-              </label>
+              <label>پرسنل<select name="personnelId" data-searchable-select="true" required defaultValue={selectedAdvance?.personnelId||""}><option value="">انتخاب پرسنل</option>{personnel.filter(person=>Boolean(person.isActive)||person.id===selectedAdvance?.personnelId).map(person=><option value={person.id} key={person.id}>{person.fullName} · {person.personnelNo}</option>)}</select></label>
+              <JalaliDatePicker label="تاریخ مساعده" name="requestDate" defaultValue={selectedAdvance?.requestDate||todayJalali}/>
+              <label>مبلغ مساعده (ریال)<input name="amount" type="text" inputMode="numeric" dir="ltr" required defaultValue={selectedAdvance?moneyEdit(String(selectedAdvance.amount)).text:""} onChange={event=>{const input=event.currentTarget,formatted=moneyEdit(input.value,input.selectionStart??input.value.length);input.setCustomValidity(formatted.valid?"":"مبلغ صحیح غیرمنفی وارد کنید.");if(formatted.valid){input.value=formatted.text;input.setSelectionRange(formatted.caret,formatted.caret);}}}/></label>
+              <label>تعداد اقساط<input name="installmentCount" type="number" min="1" max="36" defaultValue={selectedAdvance?.installmentCount||1} required/></label>
+              <label>اولین دوره کسر<input name="firstDeductionPeriod" defaultValue={selectedAdvance?.firstDeductionPeriod||periodLabel} pattern="1[34][0-9]{2}/(0[1-9]|1[0-2])" placeholder="۱۴۰۵/۰۵" required/></label>
+              <label className="span-two">توضیحات<input name="notes" defaultValue={selectedAdvance?.notes||""} placeholder="علت، توافق یا توضیح تکمیلی"/></label>
             </div>
-            <div className="form-actions"><button className="primary" disabled={saving}>ثبت مساعده</button></div>
-          </form>
-          <article className="panel table-panel">
-            <div className="panel-head">
-              <div><h3>دفتر مساعده‌ها</h3><p>{formatNumber(activeAdvances.length)} مساعده فعال از {formatNumber(advances.length)} سابقه</p></div>
+            <div className="form-actions"><button className="primary" disabled={saving}>{selectedAdvance?"ذخیره ویرایش مساعده":"ثبت مساعده"}</button>{selectedAdvance&&<button type="button" className="secondary" onClick={()=>void requestWorkspaceChange(workspaceRef.current,()=>setSelectedAdvance(null))}>انصراف از ویرایش</button>}</div>
+          </fieldset></form>
+          <article id="payroll-advance-history" className="panel table-panel payroll-advance-history">
+            <div className="panel-head"><div><h3>دفتر مساعده‌ها</h3><p>{formatNumber(advanceSummary.activeCount)} مساعده فعال در کل سابقه از {formatNumber(advances.length)} سابقه · {formatNumber(filteredAdvances.length)} نتیجه</p></div></div>
+            {missingAdvanceOnly&&<p className="notice">فقط همان رکوردهای فاقد ردیف حقوق دورهٔ {displayDigits(periodLabel)}؛ جست‌وجوی قبلی پاک شده و در این حالت اعمال نمی‌شود. <button type="button" className="secondary" onClick={()=>setMissingAdvanceOnly(false)}>نمایش کل دفتر مساعده‌ها</button></p>}
+            <div className="fields two">
+              <label>جست‌وجو در دفتر مساعده‌ها<input type="search" disabled={missingAdvanceOnly} value={advanceQuery} onChange={event=>setAdvanceQuery(event.target.value)} placeholder={advanceSearchScope==="recorder"?"نام ثبت‌کننده":advanceSearchScope==="personnel"?"نام یا شماره پرسنلی دریافت‌کننده":"نام دریافت‌کننده، شماره مساعده، تاریخ، مبلغ یا توضیحات"}/></label>
+              <label>جست‌وجو بر اساس<select disabled={missingAdvanceOnly} value={advanceSearchScope} onChange={event=>setAdvanceSearchScope(event.target.value as "record"|"personnel"|"recorder")}><option value="record">پرسنل و مشخصات مساعده</option><option value="personnel">فقط دریافت‌کنندهٔ مساعده</option><option value="recorder">فقط ثبت‌کننده</option></select></label>
             </div>
-            <div className="responsive-table">
-              <table>
-                <thead><tr><th>شماره / تاریخ</th><th>پرسنل</th><th>مبلغ</th><th>اقساط</th><th>شروع کسر</th><th>وضعیت</th><th>توضیحات</th><th>عملیات</th></tr></thead>
-                <tbody>
-                  {advances.length ? advances.map((advance) => (
-                    <tr key={advance.id}>
-                      <td><b>{advance.advanceNo}</b><small className="table-subline">{advance.requestDate}</small></td>
-                      <td>{advance.personnelName}</td>
-                      <td>{formatNumber(advance.amount)} ریال</td>
-                      <td>{formatNumber(advance.installmentCount)} × {formatNumber(advance.installmentAmount)}</td>
-                      <td>{advance.firstDeductionPeriod}</td>
-                      <td><span className={`status ${advance.status === "active" ? "pending" : advance.status === "settled" ? "done" : "rejected"}`}>{advance.status === "active" ? "فعال" : advance.status === "settled" ? "تسویه‌شده" : "لغوشده"}</span></td>
-                      <td>{advance.notes || "—"}</td>
-                      <td>
-                        <div className="row-actions">
-                          {advance.status === "active" ? (
-                            <>
-                              <button type="button" className="row-edit" onClick={() => void setAdvanceStatus(advance, "settled")}>تسویه</button>
-                              <button type="button" className="row-delete" onClick={() => void setAdvanceStatus(advance, "cancelled")}>لغو</button>
-                            </>
-                          ) : (
-                            <button type="button" className="secondary" onClick={() => void setAdvanceStatus(advance, "active")}>بازفعال‌سازی</button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  )) : <tr><td colSpan={8} className="empty-cell">هنوز مساعده‌ای ثبت نشده است.</td></tr>}
-                </tbody>
-              </table>
-            </div>
+            <CollectionFilterStatus resultCount={filteredAdvances.length} loadedCount={advances.length} recordLabel="مساعده" active={missingAdvanceOnly||!!advanceQuery.trim()||advanceSearchScope!=='record'} onClear={()=>{setMissingAdvanceOnly(false);setAdvanceQuery('');setAdvanceSearchScope('record');}}/>
+            <p className="muted">نام دریافت‌کننده با نام ثبت‌کننده متفاوت است؛ برای یافتن ثبت‌های یک کاربر، «فقط ثبت‌کننده» را انتخاب کنید.</p>
+            <div className="responsive-table"><SortableTable className="mobile-card-table" rowLimit={advanceVisibleCount}>
+              <thead><tr><th>ردیف</th><th>شماره / تاریخ</th><th>پرسنل</th><th>مبلغ (ریال)</th><th>اقساط (ریال)</th><th>شروع کسر</th><th>وضعیت</th><th>توضیحات</th><th>عملیات</th></tr></thead>
+              <tbody>{filteredAdvances.length?filteredAdvances.map((advance,index)=>(
+                <tr key={advance.id} data-advance-id={advance.id}>
+                  <td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="شماره / تاریخ"><b>{advance.advanceNo}</b><small className="table-subline">شناسه: <bdi dir="ltr">{advance.id}</bdi></small><small className="table-subline">{displayDigits(advance.requestDate)}</small></td>
+                  <td data-label="پرسنل">{advance.personnelName}<small className="table-subline">{personnel.find(p=>p.id===advance.personnelId)?.personnelNo||"—"}</small></td>
+                  <td data-label="مبلغ (ریال)">{formatNumber(advance.amount)} ریال</td><td data-label="اقساط (ریال)">{formatNumber(advance.installmentCount)} × {formatNumber(advance.installmentAmount)}</td><td data-label="شروع کسر">{displayDigits(advance.firstDeductionPeriod)}</td>
+                  <td data-label="وضعیت"><span className={`status ${advance.status === "active" ? "pending" : advance.status === "settled" ? "done" : "rejected"}`}>{advance.status === "active" ? "فعال" : advance.status === "settled" ? "تسویه‌شده" : "لغوشده"}</span></td>
+                  <td data-label="توضیحات">{advance.notes||"—"}<small className="table-subline">ثبت‌کننده: {advance.createdByName||"—"}</small></td>
+                  <td data-label="عملیات"><div className="row-actions">{permissions.canEditPersonnel&&<button type="button" className="row-edit" disabled={saving} aria-label={`ویرایش مساعده ${advance.advanceNo}`} onClick={()=>editAdvance(advance)}>ویرایش</button>}
+                    {missingAdvanceOnly&&missingAdvanceIds.has(advance.id)&&<>
+                      {permissions.canRecord&&Boolean(advancePeople.get(advance.personnelId)?.isActive)?<button type="button" className="secondary" data-create-payroll style={{whiteSpace:"normal",overflowWrap:"normal",minWidth:0,minHeight:44,flex:"1 1 160px"}} disabled={saving} onClick={()=>openAdvancePayroll(advance.id)}>ایجاد پیش‌نویس ردیف حقوق</button>:<small>{!Boolean(advancePeople.get(advance.personnelId)?.isActive)?"ایجاد ردیف حقوق برای پرسنل غیرفعال یا ناموجود مجاز نیست.":"فقط مشاهده؛ برای ایجاد ردیف حقوق مجوز ثبت لازم است."}</small>}
+                      {permissions.canEditPersonnel?<button type="button" className="secondary" data-defer-advance style={{whiteSpace:"normal",overflowWrap:"normal",minWidth:0,minHeight:44,flex:"1 1 160px"}} disabled={saving} onClick={()=>editAdvance(advance)}>اصلاح / تعویق اولین دورهٔ کسر</button>:<small>برای اصلاح دورهٔ کسر مجوز ویرایش لازم است.</small>}
+                    </>}
+                    {permissions.canRecord&&(advance.status==="active"?<><button type="button" className="row-edit" disabled={saving} onClick={()=>void setAdvanceStatus(advance,"settled")}>تسویه</button><button type="button" className="row-delete" disabled={saving} onClick={()=>void setAdvanceStatus(advance,"cancelled")}>لغو</button></>:<button type="button" className="secondary" disabled={saving} onClick={()=>void setAdvanceStatus(advance,"active")}>بازفعال‌سازی</button>)}
+                    {!permissions.canRecord&&!permissions.canEditPersonnel&&"فقط مشاهده"}
+                  </div></td>
+                </tr>
+              )):<tr><td colSpan={9} className="empty-cell">{missingAdvanceOnly?"برای دورهٔ انتخاب‌شده موردی باقی نمانده است.":advances.length?"مساعده‌ای با این جست‌وجو پیدا نشد.":"هنوز مساعده‌ای ثبت نشده است."}</td></tr>}</tbody>
+            </SortableTable></div>
+            {filteredAdvances.length>advanceVisibleCount&&<button type="button" className="secondary" onClick={()=>setAdvanceVisibleCount(count=>count+50)}>نمایش ۵۰ مساعدهٔ بیشتر</button>}
           </article>
         </>
       )}
       {tab === "attendance" && (
         <>
+          <form className="panel" onSubmit={async event=>{
+            event.preventDefault();setError('');setAttendanceHistoryLoading(true);
+            try{
+              const query=new URLSearchParams({personnelId:attendancePersonId,from:attendanceFrom,to:attendanceTo});
+              const response=await fetch(`/api/payroll-attendance?${query}`,{cache:'no-store'});
+              const data=await response.json();
+              if(!response.ok)throw new Error(data.error||'دریافت حضور و غیاب انجام نشد.');
+              setAttendanceHistory(data.attendance||[]);setAttendanceVisibleCount(attendancePageSize);
+            }catch(cause){setError(cause instanceof Error?cause.message:'دریافت حضور و غیاب انجام نشد.');}
+            finally{setAttendanceHistoryLoading(false);}
+          }}><fieldset disabled={attendanceHistoryLoading}><legend>جست‌وجوی حضور و غیاب یک نفر در بازهٔ تاریخ</legend>
+            <div className="fields four"><label>پرسنل<select required data-searchable-select="true" value={attendancePersonId} onChange={event=>{setAttendancePersonId(event.target.value);setAttendanceHistory(null);}}><option value="">انتخاب پرسنل</option>{personnel.map(person=><option key={person.id} value={person.id}>{person.fullName} · {person.personnelNo}</option>)}</select></label>
+              <JalaliDatePicker label="از تاریخ حضور" required value={attendanceFrom} onChange={value=>{setAttendanceFrom(value);setAttendanceHistory(null);}}/>
+              <JalaliDatePicker label="تا تاریخ حضور" required value={attendanceTo} onChange={value=>{setAttendanceTo(value);setAttendanceHistory(null);}}/></div>
+            <div className="form-actions"><button className="primary">{attendanceHistoryLoading?'در حال دریافت…':'نمایش همهٔ روزهای بازه'}</button><button type="button" className="secondary" disabled={attendanceHistory===null} onClick={()=>{setAttendanceHistory(null);setAttendanceVisibleCount(attendancePageSize);}}>نمایش فهرست اخیر</button></div>
+            <p className="muted">این جست‌وجو همهٔ رکوردهای همان نفر و بازه را مستقیم از پایگاه داده می‌خواند؛ فهرست عمومی اخیر ممکن است به سقف نمایش برسد.</p>
+          </fieldset></form>
           <article className="panel">
             <div className="panel-head">
               <div>
@@ -25524,11 +25491,14 @@ function PayrollView({
             <div className="panel-head">
               <div>
                 <h3>ریز حضور و غیاب</h3>
-                <p>{formatNumber(attendance.length)} رکورد ثبت‌شده</p>
+                <p>{attendanceHistory===null?`${formatNumber(attendance.length)} رکورد اخیر دریافت‌شده`:`${formatNumber(attendanceHistory.length)} رکورد در بازهٔ انتخابی`}</p>
               </div>
             </div>
+            <label className="table-search">جست‌وجو در ریز حضور و غیاب
+              <input type="search" value={attendanceQuery} onChange={event => setAttendanceQuery(event.target.value)} placeholder="نام، شناسه، تاریخ یا وضعیت" />
+            </label>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>تاریخ</th>
@@ -25542,11 +25512,11 @@ function PayrollView({
                   </tr>
                 </thead>
                 <tbody>
-                  {attendance.length ? (
-                    attendance.map((row) => (
+                  {displayedAttendance.length ? (
+                    displayedAttendance.map((row) => (
                       <tr key={row.id}>
                         <td>
-                          {row.workDate}
+                          {displayDigits(row.workDate)}
                           <small className="table-subline">{row.weekday}</small>
                         </td>
                         <td>
@@ -25555,33 +25525,39 @@ function PayrollView({
                             {row.deviceCode}
                           </small>
                         </td>
-                        <td>{row.status}</td>
+                        <td>{typeof row.status==="undefined"?"دسترسی ندارید":row.status}{row.attendanceSource&&<small className="table-subline">{row.attendanceSource==="manual"?"تردد دستی":"اصلاح دستگاه با سابقه"}</small>}</td>
                         <td>
                           {row.firstIn || "—"} / {row.lastOut || "—"}
                         </td>
                         <td>{formatNumber(row.workedMinutes)} دقیقه</td>
-                        <td>{formatNumber(row.overtimeMinutes)}</td>
-                        <td>{formatNumber(row.undertimeMinutes)}</td>
-                        <td>{formatNumber(row.delayMinutes)}</td>
+                        <td>{(row.overtimeMinutes===null?"نامشخص":formatNumber(row.overtimeMinutes))}</td>
+                        <td>{(row.undertimeMinutes===null?"نامشخص":formatNumber(row.undertimeMinutes))}</td>
+                        <td>{(row.delayMinutes===null?"نامشخص":formatNumber(row.delayMinutes))}</td>
                       </tr>
                     ))
                   ) : (
                     <tr>
                       <td colSpan={8} className="empty-cell">
-                        هنوز فایل حضور‌وغیاب وارد نشده است.
+                        {attendanceSource.length ? "رکوردی مطابق جست‌وجو پیدا نشد." : attendanceHistory===null ? "هنوز فایل حضور‌وغیاب وارد نشده است." : "برای این نفر در بازهٔ انتخابی رکوردی ثبت نشده است."}
                       </td>
                     </tr>
                   )}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
+            {filteredAttendance.length > 0 && <div className="warehouse-stock-pagination">
+              <span role="status">نمایش {formatNumber(displayedAttendance.length)} از {formatNumber(filteredAttendance.length)} رکورد دریافت‌شده؛ جست‌وجو روی همهٔ این رکوردها انجام می‌شود.</span>
+              {displayedAttendance.length < filteredAttendance.length && <button type="button" className="secondary" onClick={() => setAttendanceVisibleCount(count => count + attendancePageSize)}>نمایش {formatNumber(attendancePageSize)} رکورد دیگر</button>}
+            </div>}
           </article>
         </>
       )}
       {tab === "personnel" && (
-        <>
+        <div className="personnel-workspace">
           {permissions.canEditPersonnel ? (
+            <details className="personnel-editor panel" ref={personnelEditor}><summary>افزودن یا ویرایش پرونده پرسنلی</summary>
             <form
+              ref={personnelForm}
               key={selectedPerson?.id || "new-person"}
               className="panel warehouse-form"
               onSubmit={savePersonnel}
@@ -25600,7 +25576,7 @@ function PayrollView({
                   <button
                     type="button"
                     className="row-delete"
-                    onClick={() => setSelectedPerson(null)}
+                    onClick={() => openPersonnelEditor(null)}
                   >
                     انصراف
                   </button>
@@ -25642,6 +25618,10 @@ function PayrollView({
                 <label>
                   موبایل
                   <input name="mobile" defaultValue={selectedPerson?.mobile} />
+                </label>
+                <label>
+                  حقوق توافق‌شده ماهانه (ریال)
+                  <input name="agreedSalary" type="number" min="0" defaultValue={selectedPerson?.agreedSalary || 0} />
                 </label>
                 <JalaliDatePicker
                   label="تاریخ شروع به کار"
@@ -25701,11 +25681,7 @@ function PayrollView({
                 </label>
                 <label>
                   شماره شبا
-                  <input
-                    name="iban"
-                    dir="ltr"
-                    defaultValue={selectedPerson?.iban}
-                  />
+                  <PersonnelIban key={selectedPerson?.id||"new"} id={selectedPerson?.id} masked={selectedPerson?.iban} editable/>
                 </label>
                 <label>
                   نام صاحب حساب
@@ -25752,14 +25728,14 @@ function PayrollView({
                   ذخیره پرونده
                 </button>
               </div>
-            </form>
+            </form></details>
           ) : (
             <div className="notice">
               <span>🔒</span>
               <b>این نقش فقط اجازه مشاهده فهرست پرسنل را دارد.</b>
             </div>
           )}
-          <article className="panel table-panel">
+          <article className="panel table-panel personnel-directory">
             <div className="panel-head">
               <div>
                 <h3>فهرست پرسنل</h3>
@@ -25777,13 +25753,14 @@ function PayrollView({
               </div>
             </div>
             <div className="responsive-table">
-              <table>
+              <CollectionTable label="فهرست پرسنل" pageSize={20} compactMobile>
                 <thead>
                   <tr>
                     <th>شماره</th>
                     <th>نام</th>
                     <th>واحد / سمت</th>
                     <th>شروع / بیمه</th>
+                    <th>مرخصی مصرف‌شده تا ۱۴۰۵/۰۶/۰۱</th>
                     <th>بانک / شبا</th>
                     <th>شیفت</th>
                     <th>وضعیت</th>
@@ -25814,9 +25791,12 @@ function PayrollView({
                         </small>
                       </td>
                       <td>
+                        {typeof person.leaveUsedDaysTo14050601==="number"?leaveBalanceLabel(person.leaveUsedDaysTo14050601,person.leaveUsedMinutesTo14050601):"دسترسی ندارید"}
+                      </td>
+                      <td>
                         {person.bankName || "—"}
                         <small className="table-subline" dir="ltr">
-                          {person.iban || "—"}
+                          <span>{person.iban || "—"}</span><PersonnelIban id={person.id} masked={person.iban} showMask={false}/>
                         </small>
                       </td>
                       <td>
@@ -25837,7 +25817,7 @@ function PayrollView({
                             <button
                               className="row-edit"
                               type="button"
-                              onClick={() => setSelectedPerson(person)}
+                              onClick={() => openPersonnelEditor(person)}
                             >
                               ویرایش
                             </button>
@@ -25859,10 +25839,10 @@ function PayrollView({
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </CollectionTable>
             </div>
           </article>
-        </>
+        </div>
       )}
       {tab === "shifts" && (
         <>
@@ -25932,7 +25912,7 @@ function PayrollView({
           </form>
           <article className="panel table-panel">
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>کد</th>
@@ -25946,7 +25926,7 @@ function PayrollView({
                 <tbody>
                   {shifts.map((shift) => (
                     <tr key={shift.id}>
-                      <td>{shift.code}</td>
+                      <td>{<bdi dir="ltr">{shift.code}</bdi>}</td>
                       <td>{shift.name}</td>
                       <td>{shift.startTime}</td>
                       <td>{shift.endTime}</td>
@@ -25963,18 +25943,21 @@ function PayrollView({
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </article>
         </>
       )}
       {tab === "payroll" && (
         <>
+          <article className="panel table-panel"><h3>دفتر جرایم گزارش روزانه</h3><p>از ۲۷ مهر ۱۴۰۵؛ مهلت ساعت {dailyReportPolicy.displayCutoff} روز کاری. {dailyReportPolicy.penalty.label} مبنای ذخیره و محاسبه ریال است.</p><div className="table-wrap"><SortableTable className="mobile-card-table"><thead><tr><th>ردیف</th><th>کاربر / پرسنل</th><th>روز گزارش</th><th>دوره</th><th>نوبت</th><th>جریمه (ریال)</th><th>وضعیت</th></tr></thead><tbody>{dailyReportPenalties.map((f,i)=><tr key={f.id}><td>{formatNumber(i+1)}</td><td>{f.userName}<small className="table-subline">{f.personnelName||"نیازمند اتصال به پرسنل"}</small></td><td>{displayDigits(toJalaliString(new Date(f.reportDate+'T12:00:00Z')))}</td><td>{displayDigits(f.periodLabel)}</td><td>{formatNumber(f.ordinal)}</td><td data-label="جریمه (ریال)">{formatNumber(f.amountRial)}</td><td>{f.status==='posted'?'ثبت در کسورات دوره':'منتظر اتصال پرسنلی'}</td></tr>)}{!dailyReportPenalties.length&&<tr><td colSpan={7}>هنوز جریمه‌ای ثبت نشده است.</td></tr>}</tbody></SortableTable></div></article>
           <form
-            key={selectedEntry?.id || "new-payroll"}
+            id="payroll-entry-form"
+            key={selectedEntry?.id || `new-payroll-${payrollDraftPersonId}`}
             className="panel warehouse-form"
             onSubmit={savePayroll}
           >
+            <fieldset disabled={!permissions.canRecord} style={{border:0,padding:0,margin:0,minWidth:0}}>
             <div className="panel-head">
               <div>
                 <h3>
@@ -26003,7 +25986,8 @@ function PayrollView({
                 پرسنل
                 <select
                   name="personnelId"
-                  defaultValue={selectedEntry?.personnelId || ""}
+                  defaultValue={selectedEntry?.personnelId || payrollDraftPersonId}
+                  onChange={e=>setPayrollPersonId(e.target.value)}
                   required
                 >
                   <option value="">انتخاب پرسنل</option>
@@ -26026,7 +26010,7 @@ function PayrollView({
                   defaultValue={selectedEntry?.workDays || 0}
                 />
               </label>
-              <label>
+              {canViewPayrollLeave?<><label>
                 مرخصی فایل (روز)
                 <input
                   name="reportedLeaveDays"
@@ -26052,9 +26036,9 @@ function PayrollView({
                   defaultValue={selectedEntry?.totalLeaveUsedText || ""}
                   placeholder="مثلاً ۱۴ روز + ۳ ساعت"
                 />
-              </label>
+              </label></>:<p className="muted">به اطلاعات مرخصی این پرسنل دسترسی ندارید.</p>}
               <label>
-                حقوق پایه
+                حقوق پایه (ریال)
                 <input
                   name="baseSalary"
                   type="number"
@@ -26072,7 +26056,7 @@ function PayrollView({
                 />
               </label>
               <label>
-                مبلغ اضافه‌کار
+                مبلغ اضافه‌کار (ریال)
                 <input
                   name="overtimeAmount"
                   type="number"
@@ -26090,7 +26074,7 @@ function PayrollView({
                 />
               </label>
               <label>
-                مبلغ کسرکار
+                مبلغ کسرکار (ریال)
                 <input
                   name="undertimeAmount"
                   type="number"
@@ -26099,7 +26083,7 @@ function PayrollView({
                 />
               </label>
               <label>
-                هزینه ناهار
+                هزینه ناهار (ریال)
                 <input
                   name="lunchCost"
                   type="number"
@@ -26107,8 +26091,9 @@ function PayrollView({
                   defaultValue={selectedEntry?.lunchCost || 0}
                 />
               </label>
+              <label>جریمهٔ خودکار گزارش روزانه (ریال)<input readOnly value={formatNumber(dailyReportPenalties.filter(f=>f.personnelId===(selectedEntry?.personnelId||payrollPersonId)&&f.periodLabel===(selectedEntry?.periodLabel||periodLabel)).reduce((n,f)=>n+f.amountRial,0))}/><small>از دفتر جرایم همین ماه؛ علاوه بر جریمهٔ دستی در حقوق نهایی کسر می‌شود.</small></label>
               <label>
-                جریمه انضباطی
+                جریمه انضباطی دستی (ریال)
                 <input
                   name="disciplinaryFine"
                   type="number"
@@ -26117,7 +26102,7 @@ function PayrollView({
                 />
               </label>
               <label>
-                جریمه عملکرد
+                جریمه عملکرد (ریال)
                 <input
                   name="performanceFine"
                   type="number"
@@ -26126,7 +26111,7 @@ function PayrollView({
                 />
               </label>
               <label>
-                پاداش عملکرد
+                پاداش عملکرد (ریال)
                 <input
                   name="performanceReward"
                   type="number"
@@ -26135,7 +26120,7 @@ function PayrollView({
                 />
               </label>
               <label>
-                کسر مساعده
+                کسر مساعده (ریال)
                 <input
                   name="advanceDeduction"
                   type="number"
@@ -26153,7 +26138,7 @@ function PayrollView({
                 />
               </label>
               <label>
-                بیمه
+                بیمه (ریال)
                 <input
                   name="insuranceDeduction"
                   type="number"
@@ -26162,7 +26147,7 @@ function PayrollView({
                 />
               </label>
               <label>
-                مالیات
+                مالیات (ریال)
                 <input
                   name="taxDeduction"
                   type="number"
@@ -26171,7 +26156,7 @@ function PayrollView({
                 />
               </label>
               <label>
-                سایر مزایا
+                سایر مزایا (ریال)
                 <input
                   name="otherEarnings"
                   type="number"
@@ -26180,7 +26165,7 @@ function PayrollView({
                 />
               </label>
               <label>
-                سایر کسورات
+                سایر کسورات (ریال)
                 <input
                   name="otherDeductions"
                   type="number"
@@ -26189,7 +26174,7 @@ function PayrollView({
                 />
               </label>
               <label>
-                هزینه سرویس راننده
+                هزینه سرویس راننده (ریال)
                 <input
                   name="serviceDriverCost"
                   type="number"
@@ -26207,6 +26192,7 @@ function PayrollView({
                 ذخیره ردیف حقوق
               </button>
             </div>
+            </fieldset>
           </form>
           <article className="panel table-panel">
             <div className="panel-head">
@@ -26222,7 +26208,7 @@ function PayrollView({
               </span>
             </div>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>پرسنل</th>
@@ -26230,11 +26216,11 @@ function PayrollView({
                     <th>مصرف استحقاقی ماه</th>
                     <th>اضافه‌کار</th>
                     <th>کسرکار</th>
-                    <th>پاداش</th>
-                    <th>مساعده</th>
-                    <th>ناخالص</th>
-                    <th>کسورات</th>
-                    <th>خالص</th>
+                    <th>پاداش (ریال)</th>
+                    <th>مساعده (ریال)</th>
+                    <th>ناخالص (ریال)</th>
+                    <th>کسورات (ریال)</th>
+                    <th>خالص (ریال)</th>
                     <th>عملیات</th>
                   </tr>
                 </thead>
@@ -26245,7 +26231,7 @@ function PayrollView({
                         <td>
                           <b>{entry.personnelName}</b>
                           <small className="table-subline">
-                            {entry.periodLabel}
+                            {displayDigits(entry.periodLabel)}
                           </small>
                         </td>
                         <td>
@@ -26258,33 +26244,32 @@ function PayrollView({
                           </small>
                         </td>
                         <td>
-                          {formatNumber(entry.leaveDays || 0)} روز
+                          {typeof entry.leaveDays==="number"?<>{formatNumber(entry.leaveDays)} روز
                           <small className="table-subline">
-                            {formatNumber(entry.leaveMinutes || 0)} دقیقه ساعتی
-                          </small>
+                            {leaveBalanceLabel(0,entry.leaveMinutes)}
+                          </small></>:"دسترسی ندارید"}
                         </td>
                         <td>{formatNumber(entry.overtimeMinutes)} دقیقه</td>
                         <td>{formatNumber(entry.undertimeMinutes)} دقیقه</td>
-                        <td>{formatNumber(entry.performanceReward)}</td>
-                        <td>
+                        <td data-label="پاداش (ریال)">{formatNumber(entry.performanceReward)}</td>
+                        <td data-label="مساعده (ریال)">
                           {formatNumber(entry.advanceDeduction)}
                           <small className="table-subline">
                             نوبت {formatNumber(entry.advanceSequence)}
                           </small>
                         </td>
-                        <td>{formatNumber(entry.grossPay)}</td>
-                        <td>{formatNumber(entry.totalDeductions)}</td>
-                        <td className="green-text">
+                        <td data-label="ناخالص (ریال)">{formatNumber(entry.grossPay)}</td>
+                        <td data-label="کسورات (ریال)">{formatNumber(entry.totalDeductions)}<small className="table-subline">جریمه گزارش روزانه: {formatNumber(entry.dailyReportFine||0)} ریال</small></td>
+                        <td className="green-text" data-label="خالص (ریال)">
                           {formatNumber(entry.netPay)}
                         </td>
                         <td>
                           <button
                             type="button"
                             className="row-edit"
-                            onClick={() => {
-                              setSelectedEntry(entry);
-                              setPeriodLabel(entry.periodLabel);
-                            }}
+                            hidden={!permissions.canRecord}
+                            disabled={saving||!permissions.canRecord}
+                            onClick={() => openPayrollEntry(entry.id)}
                           >
                             ویرایش
                           </button>
@@ -26299,7 +26284,7 @@ function PayrollView({
                     </tr>
                   )}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </article>
         </>
@@ -26309,8 +26294,10 @@ function PayrollView({
   );
 }
 
-function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
+export function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
   const { openDialog, dialogNode } = useActionDialog();
+  const [backupHealth,setBackupHealth]=useState<{status:string;lastSuccess:string;lastFailure:string;message:string}|null>(null);
+  const [maintenanceScreen,setMaintenanceScreen]=useState(false);
   const [history, setHistory] = useState<BackupHistory[]>([]);
   const [backupFile, setBackupFile] = useState<{
     name: string;
@@ -26320,7 +26307,7 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
   const [cleanupCounts, setCleanupCounts] = useState<MaintenanceCount[]>([]);
   const [cleanupToken, setCleanupToken] = useState("");
   const [saving, setSaving] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
+  const [refreshing, setRefreshing] = useState(true);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const canCreateBackup = userCan(currentUser, "backup", "record");
@@ -26330,22 +26317,27 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
     setError("");
     if (announce) setMessage("");
     try {
-      const response = await fetch(`/api/admin/backups?refresh=${Date.now()}`, {
+      const response = await deadlineFetch(fetch,10000,"دریافت فهرست پشتیبان بیش از حد طول کشید؛ دوباره تلاش کنید.")(`/api/admin/backups?refresh=${Date.now()}`, {
         cache: "no-store",
         headers: { Accept: "application/json" },
       });
       const data = (await response.json()) as {
+        health?: {status:string;lastSuccess:string;lastFailure:string;message:string};
+        historyError?: string;
+        fullHistory?: Array<{id:string;kind:string;status?:string;fileName:string;bytes:number;createdAt:string;tableCount:number;recordCount:number;downloadAvailable:boolean}>;
         history?: BackupHistory[];
         error?: string;
       };
       if (!response.ok)
         throw new Error(data.error || "دریافت تاریخچه انجام نشد.");
-      setHistory(data.history || []);
-      if (announce)
+      if(!data.historyError)setHistory([...(data.fullHistory||[]).map(row=>({...row,action:'full_'+row.kind,backupStatus:row.status||'verified',schemaVersion:0,detail:'پشتیبان کامل رمزگذاری‌شده',createdByName:'سامانه'})),...(data.history||[])]);
+      setBackupHealth(data.health||null);setError(data.historyError||'');
+      if (announce&&!data.historyError)
         setMessage(
-          `فهرست به‌روز شد؛ ${formatNumber(data.history?.length || 0)} نسخه پشتیبان نگهداری می‌شود.`,
+          `فهرست به‌روز شد؛ ${formatNumber((data.history?.length || 0)+(data.fullHistory?.length || 0))} نسخه پشتیبان ثبت شده است.`,
         );
     } catch (loadError) {
+      setBackupHealth(null);
       setError(
         loadError instanceof Error
           ? loadError.message
@@ -26653,7 +26645,7 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
       <div className="welcome-row compact">
         <div>
           <p className="eyebrow">تنظیمات · نگهداری اطلاعات</p>
-          <h1>پشتیبان‌گیری و بازیابی</h1>
+          <h1>{maintenanceScreen?"عملیات مدیریتی پرخطر":"پشتیبان‌گیری و بازیابی"}</h1>
           <p className="muted">
             تعاریف و داده‌های عملیاتی در فایل JSON ذخیره می‌شوند؛ حساب کاربران،
             رمزهای ورود و نشست‌های فعال وارد فایل نمی‌شوند.
@@ -26661,17 +26653,21 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
         </div>
         <span className="revision-chip">بازیابی کنترل‌شده</span>
       </div>
+      <div className="workspace-subnav no-print"><button type="button" aria-pressed={!maintenanceScreen} onClick={()=>setMaintenanceScreen(false)}>پشتیبان و بازیابی</button>{canRestoreBackup&&<button type="button" aria-pressed={maintenanceScreen} onClick={()=>setMaintenanceScreen(true)}>عملیات مدیریتی پرخطر</button>}</div>
       {(error || message) && (
         <div className={error ? "form-error" : "notice"}>
           {!error && <div className="pulse" />}
-          <span>{error || message}</span>
+          <span>{error ? readableError(error) : message}</span>
         </div>
       )}
+      {!maintenanceScreen && <>
+      {backupHealth&&!refreshing&&<article className={backupHealth.status==='healthy'||backupHealth.status==='pending'||backupHealth.status==='unknown'?"notice":"form-error"} role="status"><b>{backupHealth.message}</b><span>آخرین پشتیبان کامل روزانهٔ تأییدشده: {backupHealth.lastSuccess?formatJalaliDateTime(backupHealth.lastSuccess):'نامشخص؛ تا نخستین اجرای روزانه با ثبت شواهد کامل'}</span>{backupHealth.lastFailure&&<span>آخرین شکست: {formatJalaliDateTime(backupHealth.lastFailure)}</span>}</article>}
+      <p className="notice">سلامت بالا از شواهد پشتیبان کامل رمزگذاری‌شده خوانده می‌شود. نوع هر ردیف در فهرست مشخص است؛ خروجی JSON با آرشیو کامل رمزگذاری‌شدهٔ پایگاه داده و فایل‌های خصوصی یکسان نیست. خروجی JSON به‌تنهایی تأیید سلامت پشتیبان کامل نیست.</p>
       <div className="notice">
         <span>✓</span>
         <b>
-          پشتیبان خودکار هر روز ساعت ۰۰:۳۰ به وقت ایران در فضای خصوصی R2 ذخیره
-          می‌شود و در مجموع فقط ۷ نسخه آخرِ دستی و خودکار باقی می‌ماند.
+          وضعیت آخرین پشتیبان روزانه و نسخه‌های موجود در فضای خصوصی را در همین
+          صفحه بررسی کنید؛ اگر دریافت فهرست ناموفق بود، دوباره تلاش کنید.
         </b>
       </div>
       <div className="backup-actions">
@@ -26680,8 +26676,7 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
           <div>
             <h3>پشتیبان‌گیری دستی</h3>
             <p>
-              نسخه کامل تعاریف و داده‌های عملیاتی هم دانلود و هم در فضای خصوصی
-              ذخیره می‌شود.
+              خروجی JSON تعاریف و داده‌های قابل بازیابی داخل برنامه دانلود و ذخیره می‌شود؛ فایل‌های خصوصی و آرشیو کامل رمزگذاری‌شده در این خروجی نیستند.
             </p>
             <button
               type="button"
@@ -26693,6 +26688,8 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
             </button>
           </div>
         </article>
+      </div>
+      <details className="backup-risk-area"><summary>بازیابی نسخهٔ پشتیبان — جایگزینی اطلاعات فعلی</summary><p>ابتدا نسخهٔ ایمنی بگیرید. بازیابی، اطلاعات فعلی را با فایل انتخابی جایگزین می‌کند و دو تأیید لازم دارد.</p><div className="backup-actions">
         <article className="panel">
           <span>۲</span>
           <div>
@@ -26726,14 +26723,15 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
             </button>
           </div>
         </article>
-      </div>
+      </div></details>
       <article className="panel table-panel">
         <div className="panel-head">
           <div>
-            <h3>۷ نسخه پشتیبان نگهداری‌شده</h3>
+            <h3>نسخه‌های پشتیبان نگهداری‌شده</h3>
+            <span className="badge blue">{refreshing ? "در حال دریافت…" : error ? "نامشخص" : `${formatNumber(history.length)} نسخه`}</span>
             <p>
-              این فهرست مستقیماً از فایل‌های موجود در فضای خصوصی ساخته می‌شود؛
-              تعداد جدول و رکورد واقعی هر نسخه نیز نمایش داده می‌شود.
+              این فهرست از سوابق ثبت‌شده خوانده می‌شود و به پاسخ فضای فایل وابسته نیست؛
+              پشتیبان کامل و خروجی JSON جدا مشخص‌اند. اندازهٔ ثبت‌نشده «نامشخص» است.
             </p>
           </div>
           <button
@@ -26745,13 +26743,15 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
             {refreshing ? "در حال به‌روزرسانی…" : "↻ به‌روزرسانی"}
           </button>
         </div>
+        <DataFeedback loading={refreshing} error={error} label="فهرست پشتیبان‌ها" onRetry={() => void load(true)}/>
         <div className="responsive-table">
-          <table>
+          <CollectionTable label="نسخه‌های پشتیبان" loading={refreshing} error={error}>
             <thead>
               <tr>
                 <th>زمان</th>
                 <th>عملیات</th>
                 <th>فایل</th>
+                <th>نوع و حجم</th>
                 <th>جدول</th>
                 <th>رکورد</th>
                 <th>کاربر</th>
@@ -26763,25 +26763,26 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
               {history.length ? (
                 history.map((row) => (
                   <tr key={row.id}>
-                    <td>{normalizeJalaliDate(row.createdAt)}</td>
+                    <td>{formatJalaliDateTime(row.createdAt)}</td>
                     <td>
                       <span
-                        className={`status ${row.action === "restore" ? "pending" : "done"}`}
+                        className={`status ${row.backupStatus === "failed" ? "rejected" : row.action === "restore" || row.backupStatus === "running" ? "pending" : "done"}`}
                       >
-                        {row.action === "restore"
+                        {row.backupStatus === "failed" ? "ناموفق" : row.backupStatus === "running" ? "در حال تهیه" : row.action === "restore"
                           ? "بازیابی"
                           : row.action === "auto_export"
                             ? "خودکار روزانه"
-                            : "پشتیبان دستی"}
+                            : row.action.startsWith("full_") ? (row.action==="full_daily"?"کامل روزانه":row.action==="full_predeployment"?"پیش از انتشار":"کامل دستی") : "پشتیبان دستی"}
                       </span>
                     </td>
-                    <td>{row.fileName || "—"}</td>
-                    <td>{formatNumber(row.tableCount)}</td>
-                    <td>{formatNumber(row.recordCount)}</td>
+                    <td>{row.fileName || "کلید فایل قدیمی ثبت نشده"}</td>
+                    <td>{row.action.startsWith("full_")?"کامل رمزگذاری‌شده":"خروجی JSON"}<small className="table-subline">{row.bytes?`${formatNumber(row.bytes)} بایت`:"حجم نامشخص"}</small></td>
+                    <td>{row.metadataUnknown?'نامشخص':formatNumber(row.tableCount)}</td>
+                    <td>{row.metadataUnknown?'نامشخص':formatNumber(row.recordCount)}</td>
                     <td>{row.createdByName}</td>
                     <td>{row.detail}</td>
                     <td>
-                      {row.fileName.startsWith("backups/") &&
+                      {row.action.startsWith("full_") ? (row.downloadAvailable && currentUser.id==="usr-milad-zamani" ? <a className="row-edit" href={`/api/admin/backups?download=${encodeURIComponent(row.id)}`}>دانلود رمزگذاری‌شده</a> : "دانلود در دسترس نیست") : row.fileName.startsWith("backups/") &&
                       ["auto_export", "export"].includes(row.action) ? (
                         <button
                           type="button"
@@ -26799,16 +26800,17 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
                 ))
               ) : (
                 <tr>
-                  <td colSpan={8} className="empty-cell">
+                  <td colSpan={9} className="empty-cell">
                     هنوز پشتیبان ثبت‌شده‌ای وجود ندارد.
                   </td>
                 </tr>
               )}
             </tbody>
-          </table>
+          </CollectionTable>
         </div>
       </article>
-      <article className="panel danger-zone">
+      </>}
+      {maintenanceScreen && canRestoreBackup && <details open className="backup-risk-area"><summary>منطقهٔ خطر — پاک‌سازی اطلاعات عملیاتی</summary><article className="panel danger-zone">
         <div className="panel-head">
           <div>
             <p className="eyebrow">آماده‌سازی بهره‌برداری واقعی</p>
@@ -26847,7 +26849,7 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
           <details className="maintenance-counts">
             <summary>مشاهده ریز داده‌های باقی‌مانده</summary>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>بخش</th>
@@ -26865,7 +26867,7 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
                       </tr>
                     ))}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </details>
         )}
@@ -26894,21 +26896,44 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
             پاک‌سازی، دانلود نسخه ایمنی و تأیید متنی مدیر الزامی است.
           </b>
         </div>
-      </article>
+      </article></details>}
       {dialogNode}
     </section>
   );
 }
 
 export default function Home() {
+  useEffect(() => installPersianValidation(document), []);
   const [loggedIn, setLoggedIn] = useState(false);
   const [sessionResolved, setSessionResolved] = useState(false);
+  const [sessionError, setSessionError] = useState("");
+  const [sessionAttempt, setSessionAttempt] = useState(0);
   const [view, setView] = useState<View>("dashboard");
+  const [workbenchFocus,setWorkbenchFocus]=useState({view:"",id:"",token:0});
+  const [workbenchFocusState,setWorkbenchFocusState]=useState<"waiting"|"found"|"missing">("waiting");
   const [warehouseSection, setWarehouseSection] = useState("stock");
+  const [financeSection, setFinanceSection] = useState("ledger");
+  const [payrollSection, setPayrollSection] = useState<PayrollTab>("reconciliation");
+  const [dailyFormSection, setDailyFormSection] = useState<DailyFormTab>("production");
+  const [productionOrderFocusId, setProductionOrderFocusId] = useState("");
+  const [injectionSection, setInjectionSection] = useState<InjectionTab>("schedule");
   const [purchaseSection, setPurchaseSection] = useState("requests");
+  const [purchaseShortageDraft,setPurchaseShortageDraft]=useState<any[]>([]);
+  const [purchaseDraftToken,setPurchaseDraftToken]=useState(0);
+  useEffect(()=>{if(view!=="purchase")setPurchaseShortageDraft([]);},[view]);
+  const [purchaseFocusId, setPurchaseFocusId] = useState("");
+  const [purchaseFocusAttempt, setPurchaseFocusAttempt] = useState(0);
+  const [transferFocusId, setTransferFocusId] = useState("");
+  const [transferFocusAttempt, setTransferFocusAttempt] = useState(0);
+  const [releaseFocusId, setReleaseFocusId] = useState("");
+  const [releaseFocusAttempt, setReleaseFocusAttempt] = useState(0);
+  const [cleanroomFocusId, setCleanroomFocusId] = useState("");
+  const [cleanroomFocusAttempt, setCleanroomFocusAttempt] = useState(0);
+  const [focusedPurchase, setFocusedPurchase] = useState<{ request: PurchaseRequest; history: PurchaseHistory[] } | null>(null);
   const [reportSection, setReportSection] =
-    useState<ManagementReportTab>("production");
+    useState<ManagementReportTab>("cleanroom");
   const [chatSection, setChatSection] = useState<ChatMode>("direct");
+  const [chatNotificationFocus,setChatNotificationFocus]=useState({id:'',token:0});
   const [currentUser, setCurrentUser] = useState<FactoryUser | null>(null);
   const [users, setUsers] = useState<FactoryUser[]>([]);
   const [productionExecutors, setProductionExecutors] = useState<FactoryUser[]>(
@@ -26929,19 +26954,39 @@ export default function Home() {
     dialogNode: unsavedChangesDialog,
   } = useActionDialog();
   const confirmDiscardUnsavedChanges = useCallback(async () => {
-    if (!hasUnsavedFormChanges) return true;
+    if (!hasUnsavedFormChanges && !document.querySelector('.content form[data-bpa-unsaved="true"]')) return true;
     const confirmed = await openUnsavedChangesDialog({
       title: "تغییرات ثبت نشده دارید",
       description:
         "اطلاعات واردشده در فرم ذخیره نشده است. با خروج از این بخش، این تغییرات از دست می‌روند.",
       confirmLabel: "خروج بدون ذخیره",
-      cancelLabel: "ادامه و ذخیره",
+      cancelLabel: "ماندن در فرم",
       tone: "danger",
     });
     if (!confirmed) return false;
     discardUnsavedFormChanges();
     return true;
   }, [discardUnsavedFormChanges, hasUnsavedFormChanges, openUnsavedChangesDialog]);
+  const historyConfirm=useRef(confirmDiscardUnsavedChanges);
+  historyConfirm.current=confirmDiscardUnsavedChanges;
+  const historyPermission=useRef<(target:View)=>boolean>(()=>true);
+  historyPermission.current=()=>true;
+  const contextDialogBusy=useRef(false);
+  useEffect(()=>{
+    const confirmContext=(event:Event)=>{
+      const detail=(event as CustomEvent).detail;
+      if(!detail?.form||typeof detail.complete!=="function")return;
+      detail.handled=true;
+      if(contextDialogBusy.current){detail.complete(false);return;}
+      contextDialogBusy.current=true;
+      void (async()=>{try{
+        const accepted=await openUnsavedChangesDialog({title:"اطلاعات این فرم هنوز ثبت نشده",description:"با تغییر انتخاب یا مرجع فرم، بخشی از اطلاعات واردشده پاک یا جایگزین می‌شود. برای حفظ آن‌ها در فرم بمانید و ابتدا ثبت یا ذخیرهٔ پیش‌نویس را انجام دهید.",confirmLabel:"تغییر انتخاب بدون ذخیره",cancelLabel:"ماندن در فرم",tone:"danger"});
+        detail.complete(Boolean(accepted));
+      }catch{detail.complete(false);}finally{contextDialogBusy.current=false;}})();
+    };
+    window.addEventListener("bpa:confirm-form-context",confirmContext);
+    return()=>window.removeEventListener("bpa:confirm-form-context",confirmContext);
+  },[openUnsavedChangesDialog]);
   const [collapsedGroups, setCollapsedGroups] = useState<
     Record<string, boolean>
   >({});
@@ -26975,17 +27020,44 @@ export default function Home() {
     );
   }, [currentUser?.id, currentUser?.roleTitle]);
   useEffect(() => {
+    if (!loggedIn || !currentUser) return;
+    const group = view === "cleanroom-requests" && currentUser.roleTitle.includes("انبار")
+      ? "انبار"
+      : navItems.find((item) => item.id === view)?.group;
+    if (!group) return;
+    const next = Object.fromEntries(
+      [...new Set(navItems.map((item) => item.group))].map((title) => [title, title !== group]),
+    );
+    setCollapsedGroups((current) =>
+      Object.keys(current).length === Object.keys(next).length &&
+      Object.keys(next).every((title) => current[title] === next[title])
+        ? current
+        : next,
+    );
+  }, [loggedIn, currentUser?.id, currentUser?.roleTitle, view, qcTab]);
+  useEffect(() => {
     const applyUrlView = () => {
-      setQcTab(qcSection(new URLSearchParams(window.location.search).get('qc')));
-      const requested = new URLSearchParams(window.location.search).get(
-        "view",
-      ) as View | null;
-      if (requested && navItems.some((item) => item.id === requested))
-        setView(requested);
+      const params = new URLSearchParams(window.location.search);
+      const requested = params.get("view") as View | null;
+      setWorkbenchFocus(previous=>({view:requested||"",id:params.get("task")||"",token:previous.token+1}));
+      setQcTab(qcSection(params.get('qc')));
+      setPurchaseSection(["requests","new","history"].includes(params.get("purchase")||"")?params.get("purchase")!:"requests");
+      setWarehouseSection(auditSection("warehouse", params.get("section") || undefined));
+      setFinanceSection(auditSection("finance", params.get("finance") || undefined));
+      setPayrollSection(auditSection("payroll", params.get("payroll") || undefined) as PayrollTab);
+      setDailyFormSection(auditSection("forms", params.get("form") || undefined) as DailyFormTab);
+      setProductionOrderFocusId(requested === "forms" ? params.get("order") || "" : "");
+      setInjectionSection(auditSection("injection-plan", params.get("injection") || undefined) as InjectionTab);
+      setPurchaseFocusId(requested === "purchase" ? new URLSearchParams(window.location.search).get("request") || "" : "");
+      setTransferFocusId(requested === "transfer" ? params.get("transfer") || "" : "");
+      setReleaseFocusId(requested === "transfer" ? params.get("release") || "" : "");
+      setCleanroomFocusId(requested === "cleanroom-requests" ? params.get("cleanroom") || "" : "");
+      setView(requested&&navItems.some(item=>item.id===requested)?requested:"dashboard");
+      setMenuOpen(false);setNotificationsOpen(false);
     };
+    const dispose=installAppHistory({browser:window,hasChanges:()=>Boolean(document.querySelector('.content form[data-bpa-unsaved="true"]')),confirmLeave:()=>historyConfirm.current(),apply:applyUrlView,canNavigate:(url:string)=>{const target=new URL(url,window.location.origin).searchParams.get("view")||"dashboard";return navItems.some(item=>item.id===target)&&historyPermission.current(target as View);},onDenied:()=>setNavigationNotice("دسترسی لازم برای این مسیر ندارید؛ فرم فعلی حفظ شد.")});
     applyUrlView();
-    window.addEventListener("popstate", applyUrlView);
-    return () => window.removeEventListener("popstate", applyUrlView);
+    return dispose;
   }, []);
   useEffect(() => {
     const closeTransientUi = (event: KeyboardEvent) => {
@@ -27010,17 +27082,24 @@ export default function Home() {
   const [productionOrders, setProductionOrders] = useState<ProductionOrder[]>(
     [],
   );
+  const [cleanroomCanDeliver,setCleanroomCanDeliver] = useState(false);
   const [cleanroomRequests, setCleanroomRequests] = useState<
     CleanroomMaterialRequest[]
   >([]);
   const [cleanroomRequestHistory, setCleanroomRequestHistory] = useState<
     CleanroomRequestHistory[]
   >([]);
+  const [cleanroomLoading, setCleanroomLoading] = useState(true);
   const [cleanroomLoadError, setCleanroomLoadError] = useState("");
+  const [cleanroomLoadedAt, setCleanroomLoadedAt] = useState("");
+  const cleanroomRefreshGeneration = useRef(0);
   const [cleanroomStock, setCleanroomStock] = useState<CleanroomStockItem[]>([]);
-  const [plansLoading, setPlansLoading] = useState(false);
+  const [plansLoading, setPlansLoading] = useState(true);
   const [plansLoadError, setPlansLoadError] = useState("");
   const [workflowRecords, setWorkflowRecords] = useState<WorkflowRecord[]>([]);
+  const [workflowRecordsLoading, setWorkflowRecordsLoading] = useState(true);
+  const [workflowRecordsError, setWorkflowRecordsError] = useState("");
+  const workflowRefreshGeneration = useRef(0);
   const [workflowPersonnel, setWorkflowPersonnel] = useState<ProductionPersonnel[]>([]);
   const [workflowCriteriaTemplates, setWorkflowCriteriaTemplates] = useState<
     ProductionCriteriaTemplate[]
@@ -27046,27 +27125,57 @@ export default function Home() {
   const [warehouseTransfers, setWarehouseTransfers] = useState<
     WarehouseTransfer[]
   >([]);
+  const [transferLoading, setTransferLoading] = useState(true);
+  const [transferLoadError, setTransferLoadError] = useState("");
+  const transferRefreshGeneration = useRef(0);
   const [qualityReleases, setQualityReleases] = useState<QualityRelease[]>([]);
+  const [releaseLoading, setReleaseLoading] = useState(true);
+  const [releaseLoadError, setReleaseLoadError] = useState("");
+  const releaseRefreshGeneration = useRef(0);
+  const [packagingPendingReceipts,setPackagingPendingReceipts]=useState<PackagingPendingReceipt[]>([]);
+  const [packagingStockItems,setPackagingStockItems]=useState<PackagingStockItem[]>([]);
   const [packagingSources, setPackagingSources] = useState<PackagingSource[]>(
     [],
   );
   const [packagingBatches, setPackagingBatches] = useState<PackagingBatch[]>(
     [],
   );
+  const [sterileUntraceableCount,setSterileUntraceableCount]=useState(0);
   const [sterileDispatchItems, setSterileDispatchItems] = useState<
     InventoryItem[]
   >([]);
   const [sterileDispatches, setSterileDispatches] = useState<SterileDispatch[]>(
     [],
   );
+  const [sterileLoading, setSterileLoading] = useState(true);
+  const [sterileError, setSterileError] = useState("");
+  const sterileRequest = useRef(0);
+  const sterileDeniedAccount = useRef("");
   const [canCreateSterileDispatch, setCanCreateSterileDispatch] =
     useState(false);
   const [userNotifications, setUserNotifications] = useState<
     UserNotification[]
   >([]);
+  const [newNotification,setNewNotification]=useState<UserNotification|null>(null);
+  const notificationSeen=useRef<Set<string>|null>(null);
+  const notificationUser=useRef('');
+  notificationUser.current=currentUser?.id||'';
+  useEffect(()=>{notificationSeen.current=null;setUserNotifications([]);setNewNotification(null);},[currentUser?.id]);
+  useEffect(()=>{if(!newNotification)return;const timer=window.setTimeout(()=>setNewNotification(null),8000);return()=>window.clearTimeout(timer);},[newNotification]);
   const [injectionWeeklyPlans, setInjectionWeeklyPlans] = useState<
     InjectionWeeklyPlan[]
   >([]);
+  const [injectionPlansLoading, setInjectionPlansLoading] = useState(false);
+  const [injectionPlansError, setInjectionPlansError] = useState("");
+  const [injectionPlansRestricted, setInjectionPlansRestricted] = useState(false);
+  const injectionRefreshGeneration = useRef(0);
+  useEffect(() => {
+    ++injectionRefreshGeneration.current;
+    setInjectionWeeklyPlans([]);
+    setInjectionPlansError("");
+    setInjectionPlansRestricted(false);
+    setInjectionPlansLoading(false);
+  }, [currentUser?.id]);
   const [warehousePermissions, setWarehousePermissions] =
     useState<WarehousePermissions>({ canManage: false, canMove: false });
   const [warehouseAccesses, setWarehouseAccesses] = useState<WarehouseAccess[]>(
@@ -27075,11 +27184,20 @@ export default function Home() {
   const [catalogProducts, setCatalogProducts] = useState<CatalogProduct[]>([]);
   const [bomRevisions, setBomRevisions] = useState<BomRevision[]>([]);
   const [bomLines, setBomLines] = useState<BomLine[]>([]);
-  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [ordersLoading,setOrdersLoading]=useState(true),[ordersLoadError,setOrdersLoadError]=useState("");
+  const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogLoadError, setCatalogLoadError] = useState("");
-  const [clock, setClock] = useState(() => new Date());
+  const [displayClock]=useState(()=>createDisplayClock());
+  const displayClockOwner=useRef(currentUser?.id||'');
+  if(displayClockOwner.current!==(currentUser?.id||'')){
+    displayClockOwner.current=currentUser?.id||'';
+    displayClock.reset();
+  }
+  const [clockReading,setClockReading]=useState(()=>displayClock.read());
+  const [clock, setClock] = useState(() => new Date(clockReading.epochMs));
   const today = useMemo(() => {
     const parts = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
+      timeZone: "Asia/Tehran",
       weekday: "long",
       day: "numeric",
       month: "long",
@@ -27095,35 +27213,49 @@ export default function Home() {
         hour: "2-digit",
         minute: "2-digit",
         second: "2-digit",
-        hour12: false,
+        hourCycle: "h23",
+        timeZone: "Asia/Tehran",
       }).format(clock),
     [clock],
   );
 
+  const [sessionExpired,setSessionExpired]=useState(false);
+  useEffect(()=>{
+    if(!loggedIn||!currentUser)return;
+    return watchIdleSession({userId:currentUser.id,fetcher:deadlineFetch(fetch,20000),onExpired:()=>{
+      setSessionExpired(true);setLoggedIn(false);setCurrentUser(null);
+      void deadlineFetch(fetch,10000)('/api/auth/logout',{method:'POST'}).catch(()=>{});
+    }});
+  },[loggedIn,currentUser?.id]);
   useEffect(() => {
-    const timer = window.setInterval(() => setClock(new Date()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
+    // Register before notification visibility listeners so their ordinary GET uses the new epoch.
+    const unbind=bindDisplayClockLifecycle(displayClock,{window,document});
+    const tick=()=>{const reading=displayClock.read();setClockReading(reading);setClock(new Date(reading.epochMs));};
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => {window.clearInterval(timer);unbind();displayClock.reset();};
+  }, [displayClock]);
 
   useEffect(() => {
+    let active = true;
+    setSessionError("");
     void (async () => {
       try {
-        const sessionResponse = await fetch("/api/auth/me", {
-          cache: "no-store",
-        });
-        if (sessionResponse.ok) {
-          const sessionData = (await sessionResponse.json()) as {
-            user?: FactoryUser;
-          };
+        const sessionUser = await loadInitialSession(observeDisplayFetch(fetch,displayClock,{origin:window.location.origin,allowPath:path=>path==='/api/auth/me',allowUnauthorized:true})) as FactoryUser | null;
+        if (!active) return;
+        if (sessionUser) {
+          const sessionData = {user: sessionUser};
           if (sessionData.user) {
             setCurrentUser(sessionData.user);
             const requestedView = new URLSearchParams(
               window.location.search,
             ).get("view") as View | null;
+            setPurchaseFocusId(requestedView === "purchase" ? new URLSearchParams(window.location.search).get("request") || "" : "");
+            setTransferFocusId(requestedView === "transfer" ? new URLSearchParams(window.location.search).get("transfer") || "" : "");
+            setReleaseFocusId(requestedView === "transfer" ? new URLSearchParams(window.location.search).get("release") || "" : "");
+            setCleanroomFocusId(requestedView === "cleanroom-requests" ? new URLSearchParams(window.location.search).get("cleanroom") || "" : "");
             setView(
-              sessionData.user.mustChangePin
-                ? "profile"
-                : requestedView &&
+              requestedView &&
                     navItems.some((item) => item.id === requestedView)
                   ? requestedView
                   : "dashboard",
@@ -27131,11 +27263,14 @@ export default function Home() {
             setLoggedIn(true);
           }
         }
+      } catch (error) {
+        if (active) setSessionError(error instanceof Error ? error.message : "ارتباط بررسی ورود برقرار نشد. دوباره تلاش کنید.");
       } finally {
-        setSessionResolved(true);
+        if (active) setSessionResolved(true);
       }
     })();
-  }, []);
+    return () => { active = false; };
+  }, [sessionAttempt]);
 
   const refreshUsers = useCallback(async () => {
     const response = await fetch("/api/admin/users", { cache: "no-store" });
@@ -27165,12 +27300,12 @@ export default function Home() {
     }
   }, []);
 
-  const refreshPlans = useCallback(async () => {
-    if (currentUser && !roleAllowsView(currentUser.roleTitle, "plan")) { setPlans([]); setPlansLoadError(""); setPlansLoading(false); return; }
-    setPlansLoading(true);
+  const refreshPlans = useCallback(async (background = false) => {
+    if (currentUser && (!canReadMonthlyPlan(currentUser) || !roleAllowsView(currentUser.roleTitle, "plan"))) { setPlans([]); setPlansLoadError(""); if(!background)setPlansLoading(false); return; }
+    if(!background)setPlansLoading(true);
     setPlansLoadError("");
     try {
-      const response = await fetch("/api/production-plans", {
+      const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")("/api/production-plans", {
         cache: "no-store",
       });
       const data = await readApiJson<{
@@ -27178,61 +27313,121 @@ export default function Home() {
         error?: string;
       }>(response, "دریافت برنامه‌های تولید انجام نشد");
       if (!response.ok) throw new Error(data.error || "دریافت برنامه‌های تولید انجام نشد.");
+      if(background && !canBackgroundRefresh(document))return;
       setPlans(data.plans ?? []);
     } catch (error) {
       setPlansLoadError(
         error instanceof Error ? error.message : "دریافت برنامه‌های تولید انجام نشد.",
       );
     } finally {
-      setPlansLoading(false);
+      if(!background)setPlansLoading(false);
     }
   }, [currentUser]);
 
-  const refreshProductionOrders = useCallback(async () => {
-    const response = await fetch("/api/production-orders", {
+  const refreshProductionOrders = useCallback(async (background = false) => {
+    if(!background)setOrdersLoading(true);setOrdersLoadError("");
+    try {
+    const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")(`/api/production-orders${new URLSearchParams(window.location.search).get("task") && new URLSearchParams(window.location.search).get("view")==="work-orders"?"?focus="+encodeURIComponent(new URLSearchParams(window.location.search).get("task")!):""}`, {
       cache: "no-store",
     });
     const data = (await response.json()) as {
       orders?: ProductionOrder[];
-      executors?: FactoryUser[];
+      executors?: FactoryUser[]; error?: string;
     };
+    if(!response.ok)throw Error(data.error||"دریافت ابلاغ‌های تولید انجام نشد.");
     if (response.ok) {
+      if(background && !canBackgroundRefresh(document))return;
       setProductionOrders(data.orders ?? []);
       setProductionExecutors(data.executors ?? []);
     }
+    }catch(error){setOrdersLoadError(readableError(error));}finally{if(!background)setOrdersLoading(false);}
   }, []);
 
-  const refreshCleanroomRequests = useCallback(async () => {
+  const refreshCleanroomRequests = useCallback(async (background = false) => {
+    const generation = ++cleanroomRefreshGeneration.current;
+    if(!background)setCleanroomLoading(true);
+    setCleanroomLoadError("");
     try {
-      const response = await fetch("/api/cleanroom-material-requests", { cache: "no-store" });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "دریافت درخواست‌های کلین‌روم انجام نشد.");
-      setCleanroomRequests(data.requests ?? []); setCleanroomRequestHistory(data.history ?? []); setCleanroomStock(data.stock ?? []);
-      setCleanroomLoadError("");
-    } catch (error) { setCleanroomLoadError(error instanceof Error ? error.message : "ارتباط با سرور برقرار نشد؛ فهرست ممکن است قدیمی باشد."); }
+      const allRequests: CleanroomMaterialRequest[] = [];
+      const allHistory: CleanroomRequestHistory[] = [];
+      const seen = new Set<string>();
+      let cursor: string | null = null;
+      let historyCursor: string | null = null;
+      let stock: CleanroomStockItem[] = [];
+      let canDeliver = false;
+      do {
+        const params = new URLSearchParams({pageSize:"100"});
+        if (cursor) params.set("cursor",cursor);
+        const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")(`/api/cleanroom-material-requests?${params}`, {cache:"no-store"});
+        const data = await response.json() as {requests?:CleanroomMaterialRequest[];history?:CleanroomRequestHistory[];stock?:CleanroomStockItem[];canDeliver?:boolean;nextCursor?:string|null;historyNextCursor?:string|null;error?:string};
+        if (!response.ok) throw new Error(data.error || "دریافت درخواست‌های کلین‌روم انجام نشد.");
+        canDeliver = data.canDeliver === true;
+        allRequests.push(...(data.requests || []));
+        if (!allHistory.length && !cursor) {allHistory.push(...(data.history || []));historyCursor=data.historyNextCursor || null;stock=data.stock || [];}
+        cursor = data.nextCursor || null;
+        if (cursor && seen.has(`request:${cursor}`)) throw new Error("بارگیری درخواست‌ها کامل نشد؛ دوباره تلاش کنید.");
+        if (cursor) seen.add(`request:${cursor}`);
+      } while (cursor);
+      while (historyCursor) {
+        const params = new URLSearchParams({pageType:"history",pageSize:"100",cursor:historyCursor});
+        const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")(`/api/cleanroom-material-requests?${params}`, {cache:"no-store"});
+        const data = await response.json() as {history?:CleanroomRequestHistory[];historyNextCursor?:string|null;error?:string};
+        if (!response.ok) throw new Error(data.error || "دریافت تاریخچهٔ کلین‌روم انجام نشد.");
+        allHistory.push(...(data.history || []));
+        historyCursor = data.historyNextCursor || null;
+        if (historyCursor && seen.has(`history:${historyCursor}`)) throw new Error("بارگیری تاریخچه کامل نشد؛ دوباره تلاش کنید.");
+        if (historyCursor) seen.add(`history:${historyCursor}`);
+      }
+      if(background && !canBackgroundRefresh(document))return;
+      if (generation === cleanroomRefreshGeneration.current) {
+        setCleanroomCanDeliver(canDeliver);setCleanroomRequests(allRequests);setCleanroomRequestHistory(allHistory);setCleanroomStock(stock);
+        setCleanroomLoadedAt(formatReportInstant(new Date()));setCleanroomLoadError("");
+      }
+    } catch (error) { if (generation === cleanroomRefreshGeneration.current) setCleanroomLoadError(error instanceof Error ? error.message : "ارتباط با سرور برقرار نشد؛ فهرست ممکن است قدیمی باشد."); }
+    finally { if (generation === cleanroomRefreshGeneration.current) if(!background)setCleanroomLoading(false); }
   }, []);
 
-  const refreshWorkflowRecords = useCallback(async () => {
-    const response = await fetch("/api/workflow-records", {
-      cache: "no-store",
-    });
-    const data = (await response.json()) as {
-      records?: WorkflowRecord[];
-      personnel?: ProductionPersonnel[];
-      criteriaTemplates?: ProductionCriteriaTemplate[];
-    };
-    if (response.ok) {
-      setWorkflowRecords(data.records ?? []);
-      setWorkflowPersonnel(data.personnel ?? []);
-      setWorkflowCriteriaTemplates(data.criteriaTemplates ?? []);
+  const refreshWorkflowRecords = useCallback(async (background = false) => {
+    const generation = ++workflowRefreshGeneration.current;
+    if(!background)setWorkflowRecordsLoading(true);
+    setWorkflowRecordsError("");
+    try {
+      const allRecords: WorkflowRecord[] = [];
+      const seen = new Set<string>();
+      let cursor: string | null = null;
+      let personnel: ProductionPersonnel[] = [];
+      let criteriaTemplates: ProductionCriteriaTemplate[] = [];
+      do {
+        const params = new URLSearchParams({ pageSize: "100" });
+        if (cursor) params.set("cursor", cursor);
+        const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")(`/api/workflow-records?${params}`, { cache: "no-store" });
+        const data = await response.json() as { records?: WorkflowRecord[]; personnel?: ProductionPersonnel[];
+          criteriaTemplates?: ProductionCriteriaTemplate[]; nextCursor?: string | null; error?: string };
+        if (!response.ok) throw new Error(data.error || "دریافت سوابق فرم‌های روزانه انجام نشد.");
+        allRecords.push(...(data.records || []));
+        if (!cursor) { personnel = data.personnel || []; criteriaTemplates = data.criteriaTemplates || []; }
+        cursor = data.nextCursor || null;
+        if (cursor && seen.has(cursor)) throw new Error("بارگذاری سوابق فرم‌های روزانه کامل نشد؛ دوباره تلاش کنید.");
+        if (cursor) seen.add(cursor);
+      } while (cursor);
+      if(background && !canBackgroundRefresh(document))return;
+      if (generation === workflowRefreshGeneration.current) {
+        setWorkflowRecords(allRecords);
+        setWorkflowPersonnel(personnel);
+        setWorkflowCriteriaTemplates(criteriaTemplates);
+      }
+    } catch (error) {
+      if (generation === workflowRefreshGeneration.current) setWorkflowRecordsError(error instanceof Error ? error.message : "دریافت سوابق فرم‌های روزانه انجام نشد.");
+    } finally {
+      if (generation === workflowRefreshGeneration.current) if(!background)setWorkflowRecordsLoading(false);
     }
   }, []);
 
-  const refreshWarehouses = useCallback(async () => {
-    setWarehouseLoading(true);
+  const refreshWarehouses = useCallback(async (background = false) => {
+    if(!background)setWarehouseLoading(true);
     setWarehouseLoadError("");
     try {
-    const response = await fetch("/api/warehouses", { cache: "no-store" });
+    const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")("/api/warehouses", { cache: "no-store" });
     const data = (await response.json()) as {
       warehouses?: Warehouse[];
       items?: InventoryItem[];
@@ -27243,7 +27438,8 @@ export default function Home() {
       error?: string;
     };
     if (!response.ok) throw new Error(data.error || "دریافت اطلاعات انبار انجام نشد.");
-    if (response.ok) {
+    if(background && !canBackgroundRefresh(document))return;
+      if (response.ok) {
       setWarehouses(data.warehouses ?? []);
       setInventoryItems(data.items ?? []);
       setInventoryCatalogItems(data.catalogItems ?? []);
@@ -27254,14 +27450,14 @@ export default function Home() {
       setWarehouseAccesses(data.accesses ?? []);
     }
     } catch (error) { setWarehouseLoadError(error instanceof Error ? error.message : "ارتباط با انبار برقرار نشد."); }
-    finally { setWarehouseLoading(false); }
+    finally { if(!background)setWarehouseLoading(false); }
   }, []);
 
-  const refreshCatalog = useCallback(async () => {
-    setCatalogLoading(true);
+  const refreshCatalog = useCallback(async (background = false) => {
+    if(!background)setCatalogLoading(true);
     setCatalogLoadError("");
     try {
-      const response = await fetch("/api/catalog", { cache: "no-store" });
+      const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")("/api/catalog", { cache: "no-store" });
       const data = (await response.json()) as {
         products?: CatalogProduct[];
         revisions?: BomRevision[];
@@ -27269,6 +27465,7 @@ export default function Home() {
         error?: string;
       };
       if (!response.ok) throw new Error(data.error || "دریافت کاتالوگ و BOM انجام نشد.");
+      if(background && !canBackgroundRefresh(document))return;
       setCatalogProducts(data.products ?? []);
       setBomRevisions(data.revisions ?? []);
       setBomLines(data.lines ?? []);
@@ -27277,15 +27474,17 @@ export default function Home() {
         error instanceof Error ? error.message : "دریافت کاتالوگ و BOM انجام نشد.",
       );
     } finally {
-      setCatalogLoading(false);
+      if(!background)setCatalogLoading(false);
     }
   }, []);
 
-  const refreshPurchaseRequests = useCallback(async () => {
-    setPurchaseLoading(true);
+  const purchaseRefreshGeneration=useRef(0);
+  const refreshPurchaseRequests = useCallback(async (background = false) => {
+    const generation=++purchaseRefreshGeneration.current;
+    if(!background)setPurchaseLoading(true);
     setPurchaseLoadError("");
     try {
-    const response = await fetch("/api/purchase-requests", {
+    const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")("/api/purchase-requests", {
       cache: "no-store",
     });
     const data = (await response.json()) as {
@@ -27295,81 +27494,198 @@ export default function Home() {
       error?: string;
     };
     if (!response.ok) throw new Error(data.error || "دریافت درخواست‌های خرید انجام نشد.");
+      if(background && !canBackgroundRefresh(document))return;
+      if(generation!==purchaseRefreshGeneration.current)return;
       setPurchaseRequests(data.requests ?? []);
       setPurchaseHistory(data.history ?? []);
       setPurchaseDestinations(data.destinations ?? []);
     } catch (error) {
-      setPurchaseLoadError(error instanceof Error ? error.message : "دریافت درخواست‌های خرید انجام نشد.");
+      if(generation===purchaseRefreshGeneration.current)setPurchaseLoadError(error instanceof Error ? error.message : "دریافت درخواست‌های خرید انجام نشد.");
     } finally {
-      setPurchaseLoading(false);
+      if(!background)setPurchaseLoading(false);
     }
   }, []);
 
-  const refreshWarehouseTransfers = useCallback(async () => {
-    const response = await fetch("/api/warehouse-transfers", {
-      cache: "no-store",
-    });
-    const data = (await response.json()) as { transfers?: WarehouseTransfer[]; permissions?: TransferPermissions };
-    setTransferPermissions(response.ok && data.permissions ? data.permissions : { recordWarehouseIds: [], approveWarehouseIds: [], canQc: false });
-    if (response.ok) setWarehouseTransfers(data.transfers ?? []);
+  useEffect(() => {
+    if (!loggedIn || view !== "purchase" || !purchaseFocusId) return;
+    const controller = new AbortController();
+    setFocusedPurchase(null);
+    void (async () => {
+      try {
+        const response = await fetch(`/api/purchase-requests?requestId=${encodeURIComponent(purchaseFocusId)}`, { cache: "no-store", signal: controller.signal });
+        const data = await response.json() as { requests?: PurchaseRequest[]; history?: PurchaseHistory[]; error?: string };
+        if (!response.ok) throw new Error(data.error || "دریافت درخواست مرتبط انجام نشد.");
+        if (controller.signal.aborted) return;
+        const request = data.requests?.[0];
+        if (!request) throw new Error("درخواست مرتبط در دسترسی شما پیدا نشد.");
+        setFocusedPurchase({ request, history: data.history ?? [] });
+        setPurchaseSection(["received", "rejected"].includes(request.status) ? "history" : "requests");
+        setNavigationNotice("");
+      } catch (error) {
+        if (!controller.signal.aborted) setNavigationNotice(error instanceof Error ? error.message : "دریافت درخواست مرتبط انجام نشد.");
+      }
+    })();
+    return () => controller.abort();
+  }, [loggedIn, view, purchaseFocusId, purchaseFocusAttempt]);
+
+  const refreshWarehouseTransfers = useCallback(async (background = false) => {
+    const generation = ++transferRefreshGeneration.current;
+    if(!background)setTransferLoading(true);
+    setTransferLoadError("");
+    try {
+      const allTransfers: WarehouseTransfer[] = [];
+      const seen = new Set<string>();
+      let cursor: string | null = null;
+      let permissions: TransferPermissions = {recordWarehouseIds:[],approveWarehouseIds:[],canQc:false};
+      do {
+        const params = new URLSearchParams({pageSize:"100"});
+        if (cursor) params.set("cursor",cursor);
+        const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")(`/api/warehouse-transfers?${params}`, {cache:"no-store"});
+        const data = await response.json() as {transfers?:WarehouseTransfer[];permissions?:TransferPermissions;nextCursor?:string|null;error?:string};
+        if (!response.ok) throw new Error(data.error || "دریافت حواله‌های انتقال انجام نشد.");
+        allTransfers.push(...(data.transfers || []));
+        if (!cursor) permissions = data.permissions || permissions;
+        cursor = data.nextCursor || null;
+        if (cursor && seen.has(cursor)) throw new Error("بارگذاری حواله‌ها کامل نشد؛ دوباره تلاش کنید.");
+        if (cursor) seen.add(cursor);
+      } while (cursor);
+      if(background && !canBackgroundRefresh(document))return;
+      if (generation === transferRefreshGeneration.current) {
+        setWarehouseTransfers(allTransfers);
+        setTransferPermissions(permissions);
+      }
+    } catch (error) {
+      if (generation === transferRefreshGeneration.current) setTransferLoadError(error instanceof Error ? error.message : "دریافت حواله‌های انتقال انجام نشد.");
+    } finally {
+      if (generation === transferRefreshGeneration.current) if(!background)setTransferLoading(false);
+    }
   }, []);
 
-  const refreshQualityReleases = useCallback(async () => {
-    const response = await fetch("/api/quality-releases", {
-      cache: "no-store",
-    });
-    const data = (await response.json()) as { releases?: QualityRelease[] };
-    if (response.ok) setQualityReleases(data.releases ?? []);
+  const refreshQualityReleases = useCallback(async (background = false) => {
+    const generation = ++releaseRefreshGeneration.current;
+    if(!background)setReleaseLoading(true);setReleaseLoadError("");
+    try {
+      const all: QualityRelease[] = [];
+      const seen = new Set<string>();
+      let cursor: string | null = null;
+      do {
+        const params = new URLSearchParams({pageSize:"100"});
+        if (cursor) params.set("cursor",cursor);
+        const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")(`/api/quality-releases?${params}`, {cache:"no-store"});
+        const data = await response.json() as {releases?:QualityRelease[];nextCursor?:string|null;qcGracePolicy?:QualityRelease["qcGracePolicy"];error?:string};
+        if (!response.ok) throw new Error(data.error || "دریافت بچ‌های خروجی انجام نشد.");
+        all.push(...(data.releases || []).map(row=>({...row,qcGracePolicy:data.qcGracePolicy})));cursor=data.nextCursor || null;
+        if (cursor && seen.has(cursor)) throw new Error("بارگیری بچ‌ها کامل نشد؛ دوباره تلاش کنید.");
+        if (cursor) seen.add(cursor);
+      } while (cursor);
+      if(background && !canBackgroundRefresh(document))return;
+      if (generation===releaseRefreshGeneration.current) setQualityReleases(all);
+    } catch (error) { if (generation===releaseRefreshGeneration.current) setReleaseLoadError(error instanceof Error?error.message:"دریافت بچ‌های خروجی انجام نشد."); }
+    finally { if (generation===releaseRefreshGeneration.current) if(!background)setReleaseLoading(false); }
   }, []);
 
-  const refreshPackaging = useCallback(async () => {
-    const response = await fetch("/api/packaging-batches", {
+  const refreshPackaging = useCallback(async (background = false) => {
+    const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")("/api/packaging-batches", {
       cache: "no-store",
     });
     const data = (await response.json()) as {
       sources?: PackagingSource[];
+      pendingReceipts?:PackagingPendingReceipt[];
+      packagingItems?: PackagingStockItem[];
       batches?: PackagingBatch[];
     };
-    if (response.ok) {
+    if(background && !canBackgroundRefresh(document))return;
+      if (response.ok) {
+      setPackagingPendingReceipts(data.pendingReceipts ?? []);
+      setPackagingStockItems(data.packagingItems ?? []);
       setPackagingSources(data.sources ?? []);
       setPackagingBatches(data.batches ?? []);
     }
   }, []);
 
-  const refreshSterileDispatches = useCallback(async () => {
-    const response = await fetch("/api/sterile-dispatches", {
-      cache: "no-store",
-    });
-    const data = (await response.json()) as {
-      items?: InventoryItem[];
-      dispatches?: SterileDispatch[];
-      permissions?: { canCreate?: boolean };
-    };
-    if (response.ok) {
-      setSterileDispatchItems(data.items ?? []);
-      setSterileDispatches(data.dispatches ?? []);
+  const refreshSterileDispatches = useCallback(async (force = false, background = false) => {
+    if(!currentUser || (!force && sterileDeniedAccount.current === currentUser.id))return;
+    const request = ++sterileRequest.current;
+    if(!background)setSterileLoading(true);setSterileError("");
+    try {
+      const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")("/api/sterile-dispatches", {cache: "no-store"});
+      const data = await response.json() as {untraceableCount?:number;items?: InventoryItem[];dispatches?: SterileDispatch[];permissions?: {canCreate?: boolean};error?: string};
+      if(request !== sterileRequest.current || (background && !canBackgroundRefresh(document)))return;
+      if(response.status === 403){sterileDeniedAccount.current = currentUser.id;setCanCreateSterileDispatch(false);}
+      if(!response.ok)throw new Error(data.error || (response.status === 403 ? "مجوز مشاهدهٔ خروج استریل برای این حساب فعال نیست." : "دریافت حواله‌های خروج استریل انجام نشد."));
+      setSterileUntraceableCount(data.untraceableCount||0);setSterileDispatchItems(data.items ?? []);setSterileDispatches(data.dispatches ?? []);
       setCanCreateSterileDispatch(Boolean(data.permissions?.canCreate));
-    }
-  }, []);
+    } catch(error) {
+      if(request === sterileRequest.current){setSterileError(readableError(error));}
+    } finally {if(request === sterileRequest.current)if(!background)setSterileLoading(false);}
+  }, [currentUser?.id]);
 
+  const notificationGeneration=useRef(0);
   const refreshNotifications = useCallback(async () => {
-    const response = await fetch("/api/notifications", { cache: "no-store" });
+    const owner=notificationUser.current;if(!owner)return;
+    const generation=++notificationGeneration.current;
+    let clockSample:DisplayClockSample|null=null;
+    try {
+    const notificationFetch=observeDisplayFetch(fetch,displayClock,{origin:window.location.origin,allowPath:path=>path==='/api/notifications',onSample:sample=>{clockSample=sample;}});
+    const response = await notificationFetch("/api/notifications", { cache: "no-store" });
     const data = (await response.json()) as {
       notifications?: UserNotification[];
     };
-    if (response.ok) setUserNotifications(data.notifications ?? []);
-  }, []);
+    if (response.ok&&notificationUser.current===owner) {
+      const notices=data.notifications??[];
+      const incoming=notificationSeen.current?notices.find(notice=>!notice.isRead&&!notificationSeen.current!.has(notice.id)):null;
+      if(incoming)setNewNotification(incoming);
+      notificationSeen.current=new Set(notices.map(notice=>notice.id));
+      setUserNotifications(notices);
+      if(generation===notificationGeneration.current&&document.visibilityState==='visible'&&clockSample)displayClock.observe(clockSample);
+    }
+    }catch{/* retain the last successful inbox while offline */}
+  }, [displayClock]);
+  useEffect(()=>{
+    if(!loggedIn||!currentUser)return;
+    const refresh=()=>{if(document.visibilityState==='visible')void refreshNotifications();};
+    const timer=window.setInterval(refresh,10000);window.addEventListener('focus',refresh);document.addEventListener('visibilitychange',refresh);
+    return()=>{window.clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);};
+  },[loggedIn,currentUser?.id,refreshNotifications]);
 
   const refreshInjectionWeeklyPlans = useCallback(async () => {
-    const response = await fetch("/api/injection-weekly-plans", {
-      cache: "no-store",
-    });
-    const data = (await response.json()) as { plans?: InjectionWeeklyPlan[] };
-    if (response.ok) setInjectionWeeklyPlans(data.plans ?? []);
+    const generation = ++injectionRefreshGeneration.current;
+    setInjectionPlansLoading(true);
+    setInjectionPlansError("");
+    try {
+      const allPlans: InjectionWeeklyPlan[] = [];
+      const seen = new Set<string>();
+      let cursor: string | null = null;
+      do {
+        const params = new URLSearchParams({pageSize:"100"});
+        if (cursor) params.set("cursor",cursor);
+        const response = await deadlineFetch(fetch,20000,"دریافت برنامه‌های تزریق در ۲۰ ثانیه کامل نشد؛ دوباره تلاش کنید.")(`/api/injection-weekly-plans?${params}`, {cache:"no-store"});
+        const data = await response.json() as {plans?:InjectionWeeklyPlan[];nextCursor?:string|null;error?:string};
+        if (response.status === 403 && generation === injectionRefreshGeneration.current) {
+          setInjectionWeeklyPlans([]);
+          setInjectionPlansRestricted(true);
+        }
+        if (!response.ok) throw new Error(data.error || "دریافت برنامه‌های تزریق انجام نشد.");
+        allPlans.push(...(data.plans || []));
+        cursor = data.nextCursor || null;
+        if (cursor && seen.has(cursor)) throw new Error("بارگذاری برنامه‌های تزریق کامل نشد؛ دوباره تلاش کنید.");
+        if (cursor) seen.add(cursor);
+      } while (cursor);
+      if (generation === injectionRefreshGeneration.current) {setInjectionWeeklyPlans(allPlans);setInjectionPlansRestricted(false);}
+    } catch (error) {
+      if (generation === injectionRefreshGeneration.current) setInjectionPlansError(error instanceof Error ? error.message : "دریافت برنامه‌های تزریق انجام نشد.");
+    } finally {
+      if (generation === injectionRefreshGeneration.current) setInjectionPlansLoading(false);
+    }
   }, []);
 
+  const retryPlanning = () => {void refreshPlans();void refreshWarehouses();void refreshCatalog();void refreshProductionOrders();void refreshWorkflowRecords();void refreshInjectionWeeklyPlans();};
+  const retryAlerts = () => {void refreshWarehouses();void refreshCatalog();void refreshProductionOrders();void refreshPurchaseRequests();void refreshQualityReleases();};
+  const isReportView=view==='reports';
+  const isMaterialNeedsView=view==='material-needs';
   useEffect(() => {
-    if (loggedIn && currentUser && !currentUser.mustChangePin) {
+    if (loggedIn && currentUser) {
+      if(isReportView||isMaterialNeedsView){void refreshNotifications();return;}
       // ورود فقط داده‌های لازم برای نمای کلی را می‌گیرد؛ داده‌های عملیاتی سنگین هنگام بازشدن همان بخش دریافت می‌شوند.
       void Promise.all([
         refreshPlans(),
@@ -27383,18 +27699,19 @@ export default function Home() {
     refreshNotifications,
     refreshPlans,
     refreshWarehouses,
+    isReportView,
+    isMaterialNeedsView,
   ]);
 
   useEffect(() => {
-    if (!loggedIn || !currentUser || currentUser.mustChangePin) return;
+    if (!loggedIn || !currentUser) return;
     const deferred = window.setTimeout(() => {
+      if (view === "material-needs") return; // The scoped workspace owns all MRP inputs.
       if (view === "qc-inspections") void refreshCatalog();
-      if (["dashboard", "module", "reports", "performance"].includes(view) && userVisibleViews(currentUser).has("module")) void refreshRecords();
+      if (["module", "performance"].includes(view) && userVisibleViews(currentUser).has("module")) void refreshRecords();
       if (
         [
-          "dashboard",
           "ppc",
-          "material-needs",
           "plan",
           "work-orders",
           "production-dossier",
@@ -27423,11 +27740,18 @@ export default function Home() {
         void Promise.all([
           refreshPurchaseRequests(),
           refreshWarehouseTransfers(),
+          refreshQualityReleases(),
           refreshPackaging(),
           refreshSterileDispatches(),
         ]);
       }
-      if (view === "injection-plan") void refreshInjectionWeeklyPlans();
+      if (view === "progress") void refreshWorkflowRecords();
+      if (view === "system-alerts") {void refreshCatalog();void refreshProductionOrders();void refreshPurchaseRequests();void refreshQualityReleases();}
+      if (view === "ppc") void refreshInjectionWeeklyPlans();
+      if (view === "injection-plan") {
+        void refreshInjectionWeeklyPlans();
+        if (injectionSection === "report" && userVisibleViews(currentUser).has("forms")) void refreshWorkflowRecords();
+      }
       if (
         userVisibleViews(currentUser).has("admin") &&
         ["admin", "warehouse", "payroll"].includes(view)
@@ -27445,49 +27769,49 @@ export default function Home() {
     refreshPackaging,
     refreshProductionOrders,
     refreshPurchaseRequests,
+    refreshQualityReleases,
     refreshSterileDispatches,
     refreshUsers,
     refreshWarehouseTransfers,
     refreshWorkflowRecords,
+    injectionSection,
     view,
   ]);
 
   useEffect(() => {
     if (
       loggedIn &&
-      (view === "ppc" || view === "material-needs" || view === "bom")
+      (view === "ppc" || view === "bom")
     )
       void refreshWarehouses();
   }, [loggedIn, refreshWarehouses, view]);
 
   useEffect(() => {
-    if (!loggedIn || !currentUser || currentUser.mustChangePin) return;
-    const refreshVisibleData = () => {
+    if (!loggedIn || !currentUser) return;
+    const refreshVisibleData = async () => {
       if (document.visibilityState !== "visible") return;
-      void refreshNotifications();
+      if (view === "material-needs") return; // Scoped MRP refresh runs inside its workspace.
       if (
         [
-          "dashboard",
           "ppc",
-          "material-needs",
           "plan",
           "work-orders",
           "production-dossier",
         ].includes(view)
       ) {
-        void Promise.all([
-          refreshPlans(),
-          refreshProductionOrders(),
-          refreshWorkflowRecords(),
-          refreshWarehouses(),
-          refreshCatalog(),
+        await Promise.allSettled([
+          refreshPlans(true),
+          refreshProductionOrders(true),
+          refreshWorkflowRecords(true),
+          refreshWarehouses(true),
+          refreshCatalog(true),
         ]);
       } else if (view === "cleanroom-requests") {
-        void refreshCleanroomRequests();
+        await refreshCleanroomRequests(true);
       } else if (view === "qc-inspections") {
-        void refreshCatalog();
+        await refreshCatalog(true);
       } else if (view === "bom") {
-        void Promise.all([refreshCatalog(), refreshWarehouses()]);
+        await Promise.allSettled([refreshCatalog(true), refreshWarehouses(true)]);
       } else if (
         [
           "warehouse",
@@ -27497,23 +27821,17 @@ export default function Home() {
           "sterile-dispatch",
         ].includes(view)
       ) {
-        void Promise.all([
-          refreshWarehouses(),
-          refreshPurchaseRequests(),
-          refreshWarehouseTransfers(),
-          refreshPackaging(),
-          refreshSterileDispatches(),
+        await Promise.allSettled([
+          refreshWarehouses(true),
+          refreshPurchaseRequests(true),
+          refreshWarehouseTransfers(true),
+          refreshQualityReleases(true),
+          refreshPackaging(true),
+          refreshSterileDispatches(false,true),
         ]);
       }
     };
-    const timer = window.setInterval(refreshVisibleData, 30000);
-    window.addEventListener("focus", refreshVisibleData);
-    document.addEventListener("visibilitychange", refreshVisibleData);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener("focus", refreshVisibleData);
-      document.removeEventListener("visibilitychange", refreshVisibleData);
-    };
+    return installBackgroundRefresh({browser:window,document,refresh:refreshVisibleData});
   }, [
     currentUser,
     loggedIn,
@@ -27525,6 +27843,7 @@ export default function Home() {
     refreshPlans,
     refreshProductionOrders,
     refreshPurchaseRequests,
+    refreshQualityReleases,
     refreshSterileDispatches,
     refreshWarehouseTransfers,
     refreshWarehouses,
@@ -27558,6 +27877,32 @@ export default function Home() {
     };
   }, [loggedIn, view]);
 
+  useEffect(()=>{
+    if(!loggedIn||!workbenchFocus.id||workbenchFocus.view!==view)return;
+    setWorkbenchFocusState("waiting");
+    let completed=false;
+    const container=document.querySelector(".content");
+    const find=()=>{
+      const row=findVisibleWorkbenchTarget(container,workbenchFocus.id);
+      if(!row||completed)return;
+      completed=true;row.classList.add("notification-target-row");
+      row.scrollIntoView({block:"center",behavior:"auto"});row.focus({preventScroll:true});setWorkbenchFocusState("found");
+    };
+    const observer=new MutationObserver(find);if(container)observer.observe(container,{childList:true,subtree:true});
+    find();const timer=window.setTimeout(()=>{if(!completed)setWorkbenchFocusState("missing");},12000);
+    return()=>{observer.disconnect();window.clearTimeout(timer);container?.querySelectorAll("[data-workbench-record].notification-target-row").forEach(row=>row.classList.remove("notification-target-row"));};
+  },[loggedIn,view,workbenchFocus.id,workbenchFocus.view,workbenchFocus.token]);
+
+  if (sessionError)
+    return (
+      <main className="session-loading" aria-labelledby="session-error-title" style={{padding:24,textAlign:"center"}}>
+        <h1 id="session-error-title" style={{fontSize:22}}>ارتباط شروع سامانه کامل نشد</h1>
+        <p role="alert" style={{maxWidth:560}}>{sessionError}</p>
+        <button type="button" className="primary" onClick={() => {setSessionError("");setSessionResolved(false);setSessionAttempt(value=>value+1);}}>تلاش دوباره برای اتصال</button>
+        <a href="/connection-check.html" style={{marginTop:16}}>بررسی اتصال و فایل‌های سامانه</a>
+      </main>
+    );
+
   if (!sessionResolved)
     return (
       <main className="session-loading" role="status" aria-live="polite">
@@ -27568,7 +27913,8 @@ export default function Home() {
 
   if (!loggedIn || !currentUser)
     return (
-      <Login
+      <Login sessionExpired={sessionExpired}
+        onSmsLogin={user=>{try{localStorage.setItem('bpa:last-activity:'+user.id,String(Date.now()));}catch{}setSessionExpired(false);setCurrentUser(user);replaceAppLocation({},"","/?view=dashboard");setView("dashboard");setLoggedIn(true);}}
         onLogin={async (identity, pin) => {
           try {
             const response = await fetch("/api/auth/login", {
@@ -27579,14 +27925,17 @@ export default function Home() {
             const data = (await response.json()) as {
               user?: FactoryUser;
               error?: string;
+              secondFactorRequired?:true;method?:string;message?:string;
             };
+            if(response.ok&&data.secondFactorRequired)return {secondFactorRequired:true,method:data.method||'totp',message:data.message};
             if (!response.ok || !data.user)
               return data.error || "ورود انجام نشد.";
+            try{localStorage.setItem('bpa:last-activity:'+data.user.id,String(Date.now()));}catch{}
+            setSessionExpired(false);
             setCurrentUser(data.user);
-            // A fresh login always starts from the overview. The only exception is
-            // the mandatory first-login PIN change, which must remain blocking.
-            window.history.replaceState({}, "", "/?view=dashboard");
-            setView(data.user.mustChangePin ? "profile" : "dashboard");
+            // A fresh login starts from the overview; owner removed the password-change gate.
+            replaceAppLocation({}, "", "/?view=dashboard");
+            setView("dashboard");
             setLoggedIn(true);
             return null;
           } catch {
@@ -27604,7 +27953,9 @@ export default function Home() {
     allowedForms.length > 0 && userCan(currentUser, "forms", "record");
   const allowedViews = userVisibleViews(currentUser);
   const roleFormLabel =
-    allowedForms[0] === "injection"
+    isQaOwner(currentUser)
+      ? dailyFormSection === "injection" ? "ثبت تزریق روزانه" : "ثبت تولید روزانه"
+      : allowedForms[0] === "injection"
       ? "فرم روزانه تزریق"
       : allowedForms[0] === "qc"
         ? "فرم‌های کنترل کیفیت"
@@ -27653,9 +28004,8 @@ export default function Home() {
     allowedViews.has(target) &&
     (target !== "forms" || canUseForms) &&
     (target !== "performance" || canReviewPerformance);
-  const activeView: View = currentUser.mustChangePin
-    ? "profile"
-    : !canOpenView(view)
+  historyPermission.current=canOpenView;
+  const activeView: View = !canOpenView(view)
       ? "dashboard"
       : view;
   const activeNavItem = visibleNavItems.find((item) => item.id === activeView && (!item.qcSection || item.qcSection===qcTab));
@@ -27677,11 +28027,21 @@ export default function Home() {
     try {
       await fetch("/api/auth/logout", { method: "POST" });
     } finally {
-      window.history.replaceState({}, "", "/");
+      replaceAppLocation({}, "", "/");
       setView("dashboard");
       setWarehouseSection("stock");
+      setFinanceSection("ledger");
+      setPayrollSection("reconciliation");
+      setDailyFormSection("production");
+      setProductionOrderFocusId("");
+      setInjectionSection("schedule");
       setPurchaseSection("requests");
-      setReportSection("production");
+      setPurchaseFocusId("");
+      setTransferFocusId("");
+      setReleaseFocusId("");
+      setCleanroomFocusId("");
+      setFocusedPurchase(null);
+      setReportSection("cleanroom");
       setChatSection("direct");
       setMenuOpen(false);
       setNotificationsOpen(false);
@@ -27689,21 +28049,39 @@ export default function Home() {
       setCurrentUser(null);
     }
   };
-  const navigateTo = async (target: View, announce = true, requestedQc?:string) => {
+  const navigateTo = async (target: View, announce = true, requestedSection?:string) => {
     const targetItem = navItems.find((item) => item.id === target);
+    if(target==='warehouse') {
+      const requested=auditSection(target,requestedSection);
+      requestedSection=permissionAllows(currentUser,'warehouse:'+requested)?requested:auditWarehouseTabs.find(([section])=>permissionAllows(currentUser,'warehouse:'+section))?.[0];
+    }
     if (!canOpenView(target)) {
       setNavigationNotice("دسترسی لازم برای این بخش به نقش شما داده نشده است.");
-      setView("dashboard");
       return false;
     }
-    if ((target !== view || (target==='qc-inspections' && qcSection(requestedQc)!==qcTab)) && !(await confirmDiscardUnsavedChanges())) return false;
-    const nextQuery=`?view=${target}${target==='qc-inspections'?`&qc=${qcSection(requestedQc)}`:''}`;
-    if (window.location.search !== nextQuery) window.history.pushState({}, "", `/${nextQuery}`);
-    if(target==='qc-inspections')setQcTab(qcSection(requestedQc));
+    const sectionChanged = target === "qc-inspections" ? auditSection(target, requestedSection) !== qcTab
+      : target === "warehouse" ? auditSection(target, requestedSection) !== warehouseSection
+      : target === "finance" ? auditSection(target, requestedSection) !== financeSection
+      : target === "payroll" ? auditSection(target, requestedSection) !== payrollSection
+      : target === "forms" ? auditSection(target, requestedSection) !== dailyFormSection
+      : target === "injection-plan" ? auditSection(target, requestedSection) !== injectionSection : false;
+    if ((target !== view || sectionChanged) && !(await confirmDiscardUnsavedChanges())) return false;
+    const nextQuery=`?view=${target}${target==='qc-inspections'?`&qc=${auditSection(target, requestedSection)}`:target==='warehouse'&&requestedSection?`&section=${auditSection(target, requestedSection)}`:target==='finance'&&requestedSection?`&finance=${auditSection(target, requestedSection)}`:target==='payroll'&&requestedSection?`&payroll=${auditSection(target, requestedSection)}`:target==='forms'&&requestedSection?`&form=${auditSection(target, requestedSection)}`:target==='injection-plan'&&requestedSection?`&injection=${auditSection(target,requestedSection)}`:''}`;
+    if (window.location.search !== nextQuery && !pushAppLocation({}, "", `/${nextQuery}`))return false;
+    if(target==='qc-inspections')setQcTab(auditSection(target, requestedSection));
+    if(target==='warehouse')setWarehouseSection(auditSection(target, requestedSection));
+    if(target==='finance')setFinanceSection(auditSection(target, requestedSection));
+    if(target==='payroll')setPayrollSection(auditSection(target, requestedSection) as PayrollTab);
+    if(target==='forms')setDailyFormSection(auditSection(target, requestedSection) as DailyFormTab);
+    if(target==='injection-plan')setInjectionSection(auditSection(target, requestedSection) as InjectionTab);
+    if(target!=='purchase'||announce){setPurchaseFocusId("");setFocusedPurchase(null);}
+    if(target!=='transfer'||announce){setTransferFocusId("");setReleaseFocusId("");}
+    if(target!=='cleanroom-requests'||announce)setCleanroomFocusId("");
+    setWorkbenchFocus(previous=>({...previous,view:"",id:""}));
     setView(target);
     setMenuOpen(false);
     if (!announce) return true;
-    setNavigationNotice(`بخش «${targetItem?.label || "سامانه"}» باز شد.`);
+    setNavigationNotice("");
     if (navigationNoticeTimer.current)
       window.clearTimeout(navigationNoticeTimer.current);
     navigationNoticeTimer.current = window.setTimeout(
@@ -27712,17 +28090,72 @@ export default function Home() {
     );
     return true;
   };
-  const openPurchaseRequest = async () => {
+  const openProductionFormForOrder = async (orderId: string) => {
+    if(view==="forms"&&!(await confirmDiscardUnsavedChanges()))return;
+    const opened = await navigateTo("forms", true, "production");
+    if(opened){setProductionOrderFocusId(orderId);setDailyFormSection("production");replaceAppLocation({}, "", `/?view=forms&form=production&order=${encodeURIComponent(orderId)}`);}
+  };
+  const openPurchaseRequest = async (items:any[] = []) => {
+    if(view==="purchase"&&!(await confirmDiscardUnsavedChanges()))return;
     // Set the destination tab before the async navigation so the newly mounted
     // PurchaseView cannot lose the user's requested form state during loading.
     setPurchaseSection("new");
-    await navigateTo("purchase");
+    setPurchaseFocusId("");
+    setFocusedPurchase(null);
+    const opened=await navigateTo("purchase");
+    if(opened){setPurchaseShortageDraft(items);setPurchaseDraftToken(token=>token+1);}
+  };
+  const openWorkbenchTask=async(task:WorkbenchTask)=>{
+    if(!(await navigateTo(task.targetView as View,false,task.section)))return;
+    const id=task.id;
+    if(task.targetView==="purchase") {setPurchaseSection("requests");setPurchaseFocusId(id);setFocusedPurchase(null);setPurchaseFocusAttempt(attempt=>attempt+1);}
+    else if(task.targetView==="cleanroom-requests"){setCleanroomFocusId(id);setCleanroomFocusAttempt(attempt=>attempt+1);}
+    else if(task.targetView==="transfer"){
+      if(task.targetRecordType==="quality-release"){setTransferFocusId("");setReleaseFocusId(id);setReleaseFocusAttempt(attempt=>attempt+1);}
+      else{setReleaseFocusId("");setTransferFocusId(id);setTransferFocusAttempt(attempt=>attempt+1);}
+    } else setWorkbenchFocus(previous=>({view:task.targetView,id,token:previous.token+1}));
+    replaceAppLocation({},"",workbenchTarget(task));
+    setNotificationsOpen(false);
   };
   const unreadNotifications = userNotifications.filter(
     (notification) => !notification.isRead,
   );
   const markNotification = async (notification: UserNotification) => {
+    if (notification.targetView === "purchase" && view === "purchase" && hasUnsavedFormChanges && !(await confirmDiscardUnsavedChanges())) return;
     if (!(await navigateTo(notification.targetView, false))) return;
+    setNewNotification(null);
+    if(notification.targetView==='plan'&&notification.targetRecordId)setWorkbenchFocus(current=>({view:'plan',id:notification.targetRecordId!,token:current.token+1}));
+    if(notification.targetView==='chat'&&notification.targetRecordId)setChatNotificationFocus(current=>({id:notification.targetRecordId!,token:current.token+1}));
+    if(notification.targetView==='daily-reports'&&notification.targetRecordId)setWorkbenchFocus(current=>({view:'daily-reports',id:notification.targetRecordId!,token:current.token+1}));
+    if(notification.targetView==='injection-plan')setInjectionSection(currentUser.id==='usr-yazdan'?'approval':'schedule');
+    if(notification.targetView==='warehouse'&&String(notification.dedupeKey||notification.requestKey||'').includes('injection-material:'))setWarehouseSection('injection');
+    if (notification.targetView === "purchase") {
+      const requestId = notification.targetRecordId?.trim() || "";
+      setPurchaseSection("requests");
+      setPurchaseFocusId(requestId);
+      setFocusedPurchase(null);
+      setPurchaseFocusAttempt(attempt => attempt + 1);
+      if (requestId) setNavigationNotice("در حال باز کردن درخواست مرتبط…");
+      if (requestId) replaceAppLocation({}, "", `/?view=purchase&request=${encodeURIComponent(requestId)}`);
+    }
+    if (notification.targetView === "transfer") {
+      const recordId = notification.targetRecordId?.trim() || "";
+      if (notification.targetRecordType === "quality-release") {
+        setTransferFocusId("");setReleaseFocusId(recordId);
+        setReleaseFocusAttempt(attempt => attempt + 1);
+        if (recordId) replaceAppLocation({}, "", `/?view=transfer&release=${encodeURIComponent(recordId)}`);
+      } else {
+        setReleaseFocusId("");setTransferFocusId(recordId);
+        setTransferFocusAttempt(attempt => attempt + 1);
+        if (recordId) replaceAppLocation({}, "", `/?view=transfer&transfer=${encodeURIComponent(recordId)}`);
+      }
+    }
+    if (notification.targetView === "cleanroom-requests") {
+      const requestId = notification.targetRecordId?.trim() || "";
+      setCleanroomFocusId(requestId);
+      setCleanroomFocusAttempt(attempt => attempt + 1);
+      if (requestId) replaceAppLocation({}, "", `/?view=cleanroom-requests&cleanroom=${encodeURIComponent(requestId)}`);
+    }
     setNotificationsOpen(false);
     if (!notification.isRead) {
       const response = await fetch("/api/notifications", {
@@ -27747,17 +28180,7 @@ export default function Home() {
     };
     if (response.ok) setUserNotifications(data.notifications ?? []);
   };
-  const warehouseTabs = [
-    { id: "stock", label: "همه انبارها" },
-    { id: "in", label: "ورود به انبار" },
-    { id: "out", label: "خروج و تحویل" },
-    { id: "return", label: "برگشت به انبار" },
-    { id: "history", label: "گردش و سوابق" },
-    { id: "catalog", label: "کالاها و لیبل‌ها" },
-    { id: "define", label: "تعریف انبارها" },
-    { id: "import", label: "ورود اولیه Excel" },
-    { id: "access", label: "دسترسی انبارها" },
-  ].filter(tab => ["in", "out", "return"].includes(tab.id) ? warehousePermissions.canMove
+  const warehouseTabs = auditWarehouseTabs.map(([id, label]) => ({ id, label })).filter(tab=>permissionAllows(currentUser,"warehouse:"+tab.id)).filter(tab => ["in", "out", "return"].includes(tab.id) ? warehousePermissions.canMove
     : tab.id === "import" ? warehousePermissions.canImport
     : tab.id === "access" ? warehousePermissions.canManage
     : ["define", "catalog"].includes(tab.id) ? warehousePermissions.canManage || warehousePermissions.canCreate : true);
@@ -27767,21 +28190,18 @@ export default function Home() {
     { id: "history", label: "تاریخچه و آرشیو" },
   ];
 
+  const purchaseRequestsForView = focusedPurchase
+    ? [focusedPurchase.request, ...purchaseRequests.filter(request => request.id !== focusedPurchase.request.id)]
+    : purchaseRequests;
+  const purchaseHistoryForView = focusedPurchase
+    ? [...purchaseHistory, ...focusedPurchase.history.filter(entry => !purchaseHistory.some(saved => saved.id === entry.id))]
+    : purchaseHistory;
   const content = {
     dashboard: (
-      <Dashboard
-        allowedViews={allowedViews}
-        setView={navigateTo}
-        records={records}
-        plans={plans}
-        inventoryItems={inventoryItems}
-        transfers={warehouseTransfers}
-        loading={recordsLoading || plansLoading}
-        canRecordModule={canRecordModule}
-        canReviewPerformance={canReviewPerformance}
-        canOpenPlan={allowedViews.has("plan")}
-        canOpenExecution={allowedViews.has("work-orders")}
-      />
+      <Dashboard user={currentUser} allowedViews={allowedViews} notices={userNotifications}
+        onNavigate={(target,section)=>{void navigateTo(target,true,section);}}
+        onTask={task=>{void openWorkbenchTask(task);}}
+        onNotice={notice=>{void markNotification(notice);}} />
     ),
     chat: (
       <Suspense
@@ -27804,14 +28224,24 @@ export default function Home() {
           currentUser={currentUser}
           users={users}
           initialMode={chatSection}
+          initialConversationId={chatNotificationFocus.id}
+          focusToken={chatNotificationFocus.token}
         />
       </Suspense>
     ),
     ppc: (
       <PpcView
+        currentUser={currentUser}
+        loading={plansLoading||catalogLoading||warehouseLoading||ordersLoading||workflowRecordsLoading}
+        loadError={plansLoadError||catalogLoadError||warehouseLoadError||ordersLoadError||workflowRecordsError}
+        onRetry={retryPlanning}
         plans={plans}
         orders={productionOrders}
         injectionPlans={injectionWeeklyPlans}
+        injectionLoading={injectionPlansLoading}
+        injectionError={injectionPlansError}
+        injectionRestricted={injectionPlansRestricted}
+        onRetryInjection={() => void refreshInjectionWeeklyPlans()}
         records={workflowRecords}
         products={catalogProducts}
         revisions={bomRevisions}
@@ -27823,7 +28253,7 @@ export default function Home() {
     ),
     module: (
       <>
-      {recordsLoadError && <div className="form-error" role="alert">{recordsLoadError}<button type="button" onClick={() => void refreshRecords()}>تلاش دوباره</button></div>}
+      {recordsLoadError && <div className="form-error" role="alert">{readableError(recordsLoadError)}<button type="button" onClick={() => void refreshRecords()}>تلاش دوباره</button></div>}
       {recordsLoading && <p role="status">در حال دریافت سوابق ماژول…</p>}
       <ModuleForm
         onSaved={refreshRecords}
@@ -27852,6 +28282,7 @@ export default function Home() {
     ),
     "work-orders": (
       <ProductionOrdersView
+        loading={plansLoading||catalogLoading||ordersLoading} loadError={plansLoadError||catalogLoadError||ordersLoadError} onRetry={retryPlanning}
         currentUser={currentUser}
         users={productionExecutors.length ? productionExecutors : users}
         plans={plans}
@@ -27860,6 +28291,7 @@ export default function Home() {
         lines={bomLines}
         orders={productionOrders}
         onChanged={refreshProductionOrders}
+        onOpenProduction={(orderId) => { void openProductionFormForOrder(orderId); }}
       />
     ),
     "production-dossier": (
@@ -27876,17 +28308,29 @@ export default function Home() {
         onNavigate={navigateTo}
       />
     ),
-    progress: <ProgressView plans={plans} records={workflowRecords} />,
+    progress: <ProgressView currentUser={currentUser} onRetry={()=>{void refreshPlans();void refreshWorkflowRecords();}} plans={plans} records={workflowRecords} loading={plansLoading || workflowRecordsLoading} loadError={plansLoadError || workflowRecordsError}/>,
+    "injection-materials": <InjectionMaterialRequestsPanel currentUser={currentUser}/>,
     "injection-plan": (
       <InjectionWeeklyView
+        focusRecordId={workbenchFocus.view==="injection-plan"?workbenchFocus.id:""}
         currentUser={currentUser}
         notices={injectionWeeklyPlans}
         records={workflowRecords}
         onChanged={refreshInjectionWeeklyPlans}
+        initialTab={injectionSection}
+        onTabChange={section => {
+          setInjectionSection(section);
+          pushAppLocation({}, "", `/?view=injection-plan&injection=${section}`);
+        }}
+        loading={injectionPlansLoading}
+        loadError={injectionPlansError}
+        recordsLoading={workflowRecordsLoading}
+        recordsError={workflowRecordsError}
+        canViewRecords={userVisibleViews(currentUser).has("forms")}
       />
     ),
     "qc-inspections": (
-      qcTab!=='definitions' && qcTab!=='release' ? <QcWorkspace key={qcTab} section={qcTab} DatePicker={JalaliDatePicker} onChanged={refreshNotifications}/> :
+      qcTab==='trace_form' ? <QcTraceForm key={qcTab}/> : qcTab!=='definitions' && qcTab!=='release' ? <QcWorkspace key={qcTab} section={qcTab} DatePicker={JalaliDatePicker} onChanged={refreshNotifications}/> :
       <QcInspectionsView
         key={qcTab}
         workspaceMode={qcTab as 'release'|'definitions'}
@@ -27931,18 +28375,7 @@ export default function Home() {
     ),
     "master-definitions": <MasterDefinitionsView currentUser={currentUser} />,
     "material-needs": (
-      <MaterialNeedsView
-        plans={plans}
-        products={catalogProducts}
-        revisions={bomRevisions}
-        lines={bomLines}
-        items={inventoryItems}
-        catalogItems={inventoryCatalogItems}
-          canCreatePurchase={
-            userCan(currentUser, "purchase", "record")
-          }
-          onOpenPurchase={() => void openPurchaseRequest()}
-      />
+      <MaterialNeedsWorkspace canCreatePurchase={userCan(currentUser,"purchase","record")} onOpenPurchase={items=>void openPurchaseRequest(items)}/>
     ),
     warehouse: (
       <div className={`warehouse-workspace warehouse-mode-${warehouseSection}`}>
@@ -27951,10 +28384,16 @@ export default function Home() {
           label="بخش‌های انبار"
           items={warehouseTabs}
           active={warehouseSection}
-          onChange={setWarehouseSection}
+          onChange={async section=>{
+            if(section===warehouseSection||!(await confirmDiscardUnsavedChanges()))return;
+            setWarehouseSection(section);
+            pushAppLocation({}, "", `/?view=warehouse&section=${section}`);
+          }}
         />
-        {(warehouses.length > 0 || (!warehouseLoading && !warehouseLoadError)) && <WarehouseView
+        {!permissionAllows(currentUser,"warehouse:"+warehouseSection) ? <div className="panel"><p role="alert">دسترسی این بخش برای شما فعال نیست. از بخش‌های مجاز بالا انتخاب کنید.</p></div> : (warehouses.length > 0 || (!warehouseLoading && !warehouseLoadError)) && <WarehouseView
           key={warehouseSection}
+          activeSection={warehouseSection}
+          onSectionChange={section=>void navigateTo("warehouse",true,section)}
           initialMovementType={
             warehouseSection === "out"
               ? "out"
@@ -27970,7 +28409,11 @@ export default function Home() {
           movements={inventoryMovements}
           workflowRecords={workflowRecords}
           accesses={warehouseAccesses}
-          permissions={warehousePermissions}
+          permissions={{...warehousePermissions,
+            canMove:warehousePermissions.canMove&&permissionAllows(currentUser,"warehouse:"+warehouseSection,"record"),
+            canCreate:warehousePermissions.canCreate&&permissionAllows(currentUser,"warehouse:"+warehouseSection,"record"),
+            canManage:warehousePermissions.canManage&&permissionAllows(currentUser,"warehouse:"+warehouseSection,"edit"),
+            canImport:warehousePermissions.canImport&&permissionAllows(currentUser,"warehouse:import","record")}}
           onChanged={(data) => {
             setWarehouses(data.warehouses ?? warehouses);
             setInventoryItems(data.items ?? inventoryItems);
@@ -27993,7 +28436,7 @@ export default function Home() {
       />
     ),
     "cleanroom-requests": (
-      <><DataFeedback error={cleanroomLoadError} onRetry={() => void refreshCleanroomRequests()} label="درخواست‌های کلین‌روم" /><CleanroomRequestsView
+      <><DataFeedback loading={cleanroomLoading && !cleanroomLoadedAt} error={cleanroomLoadError} onRetry={() => void refreshCleanroomRequests()} label="درخواست‌های کلین‌روم" /><CleanroomRequestsView
         currentUser={currentUser}
         products={catalogProducts}
         revisions={bomRevisions}
@@ -28002,6 +28445,12 @@ export default function Home() {
         cleanroomStock={cleanroomStock}
         requests={cleanroomRequests}
         history={cleanroomRequestHistory}
+        loading={cleanroomLoading}
+        loadError={cleanroomLoadError}
+        loadedAt={cleanroomLoadedAt}
+        canDeliver={cleanroomCanDeliver}
+        focusRequestId={cleanroomFocusId}
+        focusToken={cleanroomFocusAttempt}
         onChanged={async () => {
           await Promise.all([
             refreshCleanroomRequests(),
@@ -28015,6 +28464,8 @@ export default function Home() {
       <PackagingView
         currentUser={currentUser}
         sources={packagingSources}
+        packagingStockItems={packagingStockItems}
+        pendingReceipts={packagingPendingReceipts}
         batches={packagingBatches}
         bomLines={bomLines}
         warehouses={warehouses}
@@ -28033,6 +28484,10 @@ export default function Home() {
       <SterileDispatchView
         currentUser={currentUser}
         items={sterileDispatchItems}
+        untraceableCount={sterileUntraceableCount}
+        loading={sterileLoading}
+        loadError={sterileError}
+        onRetry={() => refreshSterileDispatches(true)}
         dispatches={sterileDispatches}
         canCreate={canCreateSterileDispatch}
         onChanged={async () => {
@@ -28048,6 +28503,16 @@ export default function Home() {
         transfers={warehouseTransfers}
         permissions={transferPermissions}
         releases={qualityReleases}
+        releaseLoading={releaseLoading}
+        releaseLoadError={releaseLoadError}
+        onRetryReleases={refreshQualityReleases}
+        focusReleaseId={releaseFocusId}
+        releaseFocusToken={releaseFocusAttempt}
+        loading={transferLoading}
+        loadError={transferLoadError}
+        onRetry={refreshWarehouseTransfers}
+        focusTransferId={transferFocusId}
+        focusToken={transferFocusAttempt}
         onChanged={async () => {
           await Promise.all([
             refreshWarehouseTransfers(),
@@ -28064,19 +28529,29 @@ export default function Home() {
           label="بخش‌های خرید و تدارکات"
           items={purchaseTabs}
           active={purchaseSection}
-          onChange={setPurchaseSection}
+          onChange={async section=>{
+            if(section===purchaseSection||!(await confirmDiscardUnsavedChanges()))return;
+            setPurchaseSection(section);
+            setPurchaseShortageDraft([]);
+            setPurchaseFocusId("");
+            setFocusedPurchase(null);
+            pushAppLocation({}, "", `/?view=purchase&purchase=${section}`);
+          }}
         />
         <PurchaseView
-          key={purchaseSection}
+          key={`${purchaseSection}:${purchaseFocusAttempt}:${purchaseDraftToken}`}
           section={purchaseSection}
+          focusRequestId={purchaseFocusId}
+          focusToken={purchaseFocusId ? `${purchaseFocusId}:${purchaseFocusAttempt}` : ""}
           loading={purchaseLoading}
           loadError={purchaseLoadError}
           onRetry={() => void refreshPurchaseRequests()}
+          initialItems={purchaseSection === "new"?purchaseShortageDraft:[]}
           initialShowForm={purchaseSection === "new"}
           currentUser={currentUser}
           warehouses={purchaseDestinations}
-          requests={purchaseRequests}
-          history={purchaseHistory}
+          requests={purchaseRequestsForView}
+          history={purchaseHistoryForView}
           onChanged={async () => {
             await Promise.all([
               refreshPurchaseRequests(),
@@ -28087,9 +28562,21 @@ export default function Home() {
         />
       </div>
     ),
-    finance: <FinanceView />,
+    finance: <FinanceView initialTab={financeSection} onTabChange={section => {
+      setFinanceSection(section);
+      pushAppLocation({}, "", `/?view=finance&finance=${section}`);
+    }} />,
     forms: (
+      <>
+      {workflowRecordsError && <div className="form-error" role="alert">{readableError(workflowRecordsError)}<button type="button" onClick={() => void refreshWorkflowRecords()}>تلاش دوباره</button></div>}
+      {workflowRecordsLoading && <p role="status">در حال دریافت تمام سوابق فرم‌های روزانه…</p>}
       <FormsView
+        initialFormType={dailyFormSection}
+        initialOrderId={productionOrderFocusId}
+        onFormTypeChange={section => {
+          setDailyFormSection(section);
+          pushAppLocation({}, "", `/?view=forms&form=${section}`);
+        }}
         plans={plans}
         productionOrders={productionOrders}
         cleanroomRequests={cleanroomRequests}
@@ -28113,11 +28600,14 @@ export default function Home() {
           ]);
         }}
       />
+      </>
     ),
     reports: (
       <ManagementReportsView
         key={reportSection}
+        displayClock={displayClock}
         initialTab={reportSection}
+        currentUser={currentUser}
         records={records}
         plans={plans}
         workflowRecords={workflowRecords}
@@ -28143,6 +28633,7 @@ export default function Home() {
     "lot-traceability": <LotTraceabilityView />,
     performance: (
       <PerformanceReviewView
+        focusRecordId={workbenchFocus.view==="performance"?workbenchFocus.id:""}
         records={records}
         currentUser={currentUser}
         onChanged={refreshRecords}
@@ -28150,6 +28641,9 @@ export default function Home() {
     ),
     "system-alerts": (
       <SystemAlertsView
+        loading={warehouseLoading||catalogLoading||purchaseLoading||releaseLoading||ordersLoading}
+        loadError={warehouseLoadError||catalogLoadError||purchaseLoadError||releaseLoadError||ordersLoadError}
+        onRetry={retryAlerts}
         items={inventoryItems}
         products={catalogProducts}
         revisions={bomRevisions}
@@ -28160,7 +28654,12 @@ export default function Home() {
         onNavigate={navigateTo}
       />
     ),
-    payroll: <PayrollView />,
+    payroll: <PayrollView initialTab={payrollSection} onTabChange={section => {
+      setPayrollSection(section);
+      pushAppLocation({}, "", `/?view=payroll&payroll=${section}`);
+    }} />,
+    leave: <PayrollView initialTab="leaves" leaveOnly />,
+    'daily-reports': <DailyWorkReports DatePicker={JalaliDatePicker} user={currentUser} focus={workbenchFocus.view==='daily-reports'?workbenchFocus:undefined} />,
     "shift-definitions": <PayrollView initialTab="shifts" />,
     admin: (
       <UserAdminView
@@ -28172,11 +28671,11 @@ export default function Home() {
     ),
     backup: <BackupRestoreView currentUser={currentUser} />,
     profile: (
-      <ProfileView currentUser={currentUser} onChanged={setCurrentUser} />
+      <ProfileView currentUser={currentUser} onChanged={setCurrentUser} onNavigate={(target, section) => { void navigateTo(target, true, section); }} />
     ),
   }[activeView];
   return (
-    <main
+    <AppearanceProvider key={currentUser.id} userId={currentUser.id}><PushProvider userId={currentUser.id} onOpenSettings={()=>navigateTo("profile")}><main
       className={`app-shell ${sidebarCollapsed ? "sidebar-is-collapsed" : ""}`}
       dir="rtl"
     >
@@ -28189,8 +28688,8 @@ export default function Home() {
             <img src="/persian-arsa-logo.png" alt="لوگوی پرشین ارسا" />
           </div>
           <div>
-            <b>BPA ERP</b>
-            <small>سامانه یکپارچه کارخانه</small>
+            <b>کارخانه پرشین ارسا</b>
+            <small dir="ltr">EVOTEC</small>
           </div>
           <button
             type="button"
@@ -28213,7 +28712,8 @@ export default function Home() {
         <nav aria-label="منوی اصلی سامانه">
           {sidebarGroups.map((group) => {
             const flat = group.title === "داشبورد" || group.title === "گفت‌وگو";
-            const collapsed = flat ? false : isGroupCollapsed(group.title);
+            const compactDesktop = sidebarCollapsed && !window.matchMedia("(max-width: 760px)").matches;
+            const collapsed = compactDesktop || flat ? false : isGroupCollapsed(group.title);
             const groupIsActive = group.items.some(
               (item) => item.id === activeView,
             );
@@ -28222,7 +28722,8 @@ export default function Home() {
                 className={`nav-group ${flat ? "flat" : ""} ${collapsed ? "collapsed" : ""} ${groupIsActive ? "active-group" : ""}`}
                 key={group.title}
               >
-                {!flat && (
+                {!flat && compactDesktop && <div className="compact-group-title" title={group.title}>{group.title}</div>}
+                {!flat && !compactDesktop && (
                   <button
                     type="button"
                     className="nav-group-toggle"
@@ -28240,6 +28741,8 @@ export default function Home() {
                       <a
                         href={`/?view=${item.id}${item.qcSection?`&qc=${item.qcSection}`:''}`}
                         key={`${item.id}:${item.qcSection}`}
+                        aria-label={item.label}
+                        title={sidebarCollapsed ? item.label : undefined}
                         className={activeView === item.id && (!item.qcSection || item.qcSection===qcTab) ? "active" : ""}
                         aria-current={
                           activeView === item.id && (!item.qcSection || item.qcSection===qcTab) ? "page" : undefined
@@ -28257,8 +28760,8 @@ export default function Home() {
                           );
                         }}
                       >
-                        <span>{item.icon}</span>
-                        {item.label}
+                        <span aria-hidden="true">{item.icon}</span>
+                        {!compactDesktop && item.label}
                         {item.id === "forms" && !isManager && <i>فرم من</i>}
                       </a>
                     ))}
@@ -28269,14 +28772,6 @@ export default function Home() {
           })}
         </nav>
         <div className="sidebar-bottom">
-          <div className="shift-card">
-            <span>شیفت فعال</span>
-            <b>شیفت ۱</b>
-            <small>۰۷:۰۰ — ۱۷:۰۰</small>
-            <i>
-              <b style={{ width: "63%" }} />
-            </i>
-          </div>
           <button className="logout" onClick={() => void logout()}>
             خروج از حساب <span aria-hidden="true">→</span>
           </button>
@@ -28297,6 +28792,8 @@ export default function Home() {
         <header className={`topbar ${notificationsOpen ? "notifications-open" : ""}`}>
           <button
             className="menu-button"
+            aria-label="باز و بسته کردن منوی اصلی"
+            aria-expanded={menuOpen}
             onClick={() => {
               setNotificationsOpen(false);
               setMenuOpen((open) => !open);
@@ -28304,15 +28801,16 @@ export default function Home() {
           >
             ☰
           </button>
+          <NotificationCenter open={notificationsOpen} onToggle={()=>{setMenuOpen(false);setNotificationsOpen(value=>!value);}} onClose={()=>setNotificationsOpen(false)} notices={userNotifications}
+            onRead={notice=>{const original=userNotifications.find(row=>row.id===notice.id);if(original)void markNotification(original);}}
+            onReadAll={()=>void markAllNotifications()} formatDate={normalizeJalaliDate}/>
           <div className="top-date">
             <b>{today}</b>
-            <span>کارخانه تجهیزات پزشکی BPA</span>
+            <span>کارخانه پرشین ارسا <small dir="ltr">EVOTEC</small></span>
             <time dir="ltr">{currentTime}</time>
+            <small style={{display:clockReading.status==='fresh'?'none':'block',fontSize:9,lineHeight:1.3}} data-clock-status={clockReading.status}>{clockReading.status==='fresh'?'':displayClockLabel(clockReading)}</small>
           </div>
           <div className="top-actions">
-            <NotificationCenter open={notificationsOpen} onToggle={()=>{setMenuOpen(false);setNotificationsOpen(value=>!value);}} onClose={()=>setNotificationsOpen(false)} notices={userNotifications}
-              onRead={notice=>{const original=userNotifications.find(row=>row.id===notice.id);if(original)void markNotification(original);}}
-              onReadAll={()=>void markAllNotifications()} formatDate={normalizeJalaliDate}/>
             {hasExportableTable && activeView !== "reports" && (
               <button
                 type="button"
@@ -28354,9 +28852,14 @@ export default function Home() {
           </div>
         </header>
         <div className="content">
-          <PageContext item={activeNavItem} notice={accessNotice} />
-          {content}
+          {workbenchFocus.id&&workbenchFocus.view===view&&<div className="workbench-target-context" role="status"><span>{workbenchFocusState==="found"?"سند مرتبط با کارپوشه مشخص شده است.":workbenchFocusState==="missing"?"سند مرتبط در فهرست دریافت‌شده پیدا نشد؛ ممکن است وضعیت یا دسترسی آن تغییر کرده باشد.":"در حال یافتن سند مرتبط با کارپوشه…"}</span><button type="button" className="secondary" onClick={()=>void navigateTo("dashboard")}>بازگشت به کارهای من</button></div>}
+          <span className="navigation-announcer" role="status" aria-live="polite">{activeNavItem?.label}</span>
+          <PageContext item={activeNavItem} notice={accessNotice} onNavigate={(view) => { void navigateTo(view, true); }} />
+          <Suspense fallback={<div className="data-feedback loading" role="status" aria-live="polite"><span className="section-loading-spinner"/>در حال دریافت بخش…</div>}>
+            {content}
+          </Suspense>
         </div>
+        {newNotification&&<aside className="in-app-notification" aria-live="polite"><button type="button" onClick={()=>void markNotification(newNotification)}><b>{newNotification.title}</b><span>{newNotification.detail}</span><small>بازکردن مورد مرتبط</small></button><button type="button" aria-label="بستن اعلان تازه" onClick={()=>setNewNotification(null)}>×</button></aside>}
       </div>
       <nav className="mobile-nav" aria-label="دسترسی سریع موبایل">
         {(!isManager && canUseForms
@@ -28379,11 +28882,11 @@ export default function Home() {
               }}
             >
               <span>{item.icon}</span>
-              {item.label.split(" ")[0]}
+              <span className="mobile-nav-label">{item.label}</span>
             </a>
           ))}
         </nav>
         {unsavedChangesDialog}
-      </main>
+      </main></PushProvider></AppearanceProvider>
   );
 }

@@ -1,0 +1,32 @@
+{
+  "expectedVersion": "0.22.4",
+  "ok": true,
+  "reports": [
+    {
+      "baseUrl": "https://kavkanabadi.site",
+      "expectedVersion": "0.22.4",
+      "discoveredVersions": [
+        "0.22.4"
+      ],
+      "assetCount": 8,
+      "jsAssets": 6,
+      "cssAssets": 2,
+      "checkedUiContracts": true,
+      "ok": true,
+      "failures": []
+    },
+    {
+      "baseUrl": "https://bpa-erp.ghaffaripaypal.workers.dev",
+      "expectedVersion": "0.22.4",
+      "discoveredVersions": [
+        "0.22.4"
+      ],
+      "assetCount": 8,
+      "jsAssets": 6,
+      "cssAssets": 2,
+      "checkedUiContracts": true,
+      "ok": true,
+      "failures": []
+    }
+  ]
+}

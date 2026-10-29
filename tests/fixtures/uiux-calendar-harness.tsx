@@ -1,0 +1,3 @@
+import {useState} from 'react';import{createRoot}from'react-dom/client';import{JalaliDatePicker}from'../../app/page';import '../../app/globals.css';import '../../app/release-theme.css';
+if(!['localhost','127.0.0.1'].includes(location.hostname))throw Error('Local only');
+function Fixture(){const[date,setDate]=useState('1405/07/10');return <main style={{padding:20}}><JalaliDatePicker label="تاریخ آزمون" value={date} onChange={setDate}/><button onClick={()=>setDate('1405/08/12')}>تغییر بیرونی</button><button onClick={()=>setDate("1405")}>تاریخ ناقص</button><button style={{display:"block",marginTop:480}}>بیرون تقویم</button><output>{date}</output></main>}createRoot(document.getElementById('root')!).render(<Fixture/>);

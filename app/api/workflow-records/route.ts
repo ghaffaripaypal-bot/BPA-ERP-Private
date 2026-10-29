@@ -1,4 +1,13 @@
+import {optionalConsumptionStatements,readConsumption,attachConsumption,statisticsConsumptionSources,validateConsumptionPolicy} from '../../lib/production-optional-consumption.mjs';
+import {readLabelHandoff} from '../../lib/assembly-label-handoff.mjs';
+import {assemblyReadySources,allocateAssemblyReady} from '../../lib/assembly-flow.mjs';
+import {editInjectionStats} from '../../lib/injection-stats-revisions.mjs';
+import {injectionExecutionGuardStatements,InjectionSupplyError} from '../../lib/injection-supply.mjs';
+import {injectionOperationDetails} from '../../lib/injection-daily-details.mjs';
+import {ensureProductionRevisions,revisionFields,editProductionOutput,cancelDuplicateProduction,ProductionRevisionError} from '../../lib/production-revisions.mjs';
+import {actualDateError} from '../../lib/factory-integrity.mjs';
 import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
+import {RECORD_MODE_STATISTICS,canRecordIndependentStatistics} from '../../lib/production-record-mode.mjs';
 import { isStaplerPilotProduct, staplerOutputSources, allocateStaplerOutput } from "../../lib/stapler-output.mjs";
 import { getD1 } from "../../../db";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
@@ -145,7 +154,7 @@ const createProductionChildTablesSql = [
   "CREATE INDEX IF NOT EXISTS idx_production_parameter_inspection_order ON production_inspection_parameter_results(inspection_id, sort_order, created_at)",
 ];
 
-const selectFields = `SELECT id, form_type as formType, plan_id as planId,
+const selectFields = `SELECT record_mode as recordMode, (SELECT status FROM quality_releases q WHERE q.source_record_id=workflow_records.id AND q.source_type IN ('production','packaging_stapler') LIMIT 1) as releaseStatus, ${revisionFields('workflow_records','workflow')}, id, form_type as formType, plan_id as planId,
   plan_code as planCode, work_order_code as workOrderCode, cleanroom_request_id as cleanroomRequestId,
   injection_material_request_id as injectionMaterialRequestId, product_name as productName,
   bom_revision_id as bomRevisionId, bom_revision_no as bomRevisionNo,
@@ -253,35 +262,63 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     await requireRolePermission(user, "forms", "view");
     const d1 = getRuntimeD1();
+    await ensureProductionRevisions(d1);
     const url = new URL(request.url);
+    if(url.searchParams.has('statisticsConsumptionProductId')){if(!canRecordIndependentStatistics(user)||!roleAllowsWorkflow(user,'production'))return Response.json({error:'مجوز منبع مصرف آماری ندارید.'},{status:403});await requireRolePermission(user,'forms','record');return Response.json({consumptionSources:await statisticsConsumptionSources(d1,url.searchParams.get('statisticsConsumptionProductId')||'')});}
     if (url.searchParams.get("action") === "output-warehouses") {
-      const codes = roleAllowsWorkflow(user, "production") ? ["WH-PACK", "WH-FP"] : roleAllowsWorkflow(user, "injection") ? ["WH-CLEAN"] : [];
+      const codes = [
+        ...(roleAllowsWorkflow(user, "production") ? ["WH-PACK", "WH-FP"] : []),
+        ...(roleAllowsWorkflow(user, "injection") ? ["WH-CLEAN"] : []),
+      ];
       if (!codes.length) return Response.json({ warehouses: [] });
       // Destination identity is operational form context, not inventory access.
       const result = await d1.prepare(`SELECT id,code,name FROM warehouses WHERE is_active=1 AND code IN (${codes.map(()=>"?").join(",")}) ORDER BY code`).bind(...codes).all();
       return Response.json({ warehouses: result.results });
     }
-    if (url.searchParams.get("action") === "module-output-sources") return Response.json({ sources: await staplerOutputSources(d1, url.searchParams.get("productName") || "", url.searchParams.get("workOrder") || "") });
-    const [records, wasteRows, inspections, parameterResults, personnel, criteriaTemplates, criteriaItems] = await Promise.all([
-      d1.prepare(`${selectFields} ORDER BY created_at DESC LIMIT 200`).all<Record<string, unknown>>(),
-      d1.prepare(`SELECT id, workflow_record_id as workflowRecordId, sort_order as sortOrder,
+    if (url.searchParams.get("action") === "module-output-sources") {const product=url.searchParams.get('productName')||'',order=url.searchParams.get('workOrder')||'';const flow=await assemblyReadySources(d1,product,order);return Response.json({active:flow.active,sources:flow.active?flow.sources:await staplerOutputSources(d1,product,order)});}
+    const cursorText = url.searchParams.get("cursor");
+    let cursor: [string, string] | null = null;
+    if (cursorText) {
+      try {
+        const parsed: unknown = JSON.parse(cursorText);
+        if (Array.isArray(parsed) && parsed.length === 2 && parsed.every(value => typeof value === "string" && value.length > 0 && value.length <= 100)) cursor = parsed as [string, string];
+      } catch { /* invalid cursor is handled below */ }
+      if (!cursor) return Response.json({ error: "نشانی صفحهٔ سوابق نامعتبر است." }, { status: 400 });
+    }
+    const requestedSize = Number(url.searchParams.get("pageSize") || 100);
+    const pageSize = Number.isInteger(requestedSize) ? Math.max(20, Math.min(requestedSize, 200)) : 100;
+    const allowedTypes = isProductionManager(user) ? null : ["production", "injection", "qc"].filter(type => roleAllowsWorkflow(user, type) || user.id==='usr-yazdan'&&type==='injection');
+    const filters = allowedTypes === null ? [] : allowedTypes.length ? [`form_type IN (${allowedTypes.map(() => "?").join(",")})`] : ["1=0"];
+    const values: (string | number)[] = allowedTypes || [];
+    if (cursor) { filters.push("(created_at < ? OR (created_at = ? AND id < ?))"); values.push(cursor[0], cursor[0], cursor[1]); }
+    const where = filters.length ? `WHERE ${filters.join(" AND ")}` : "";
+    const records = await d1.prepare(`${selectFields} ${where} ORDER BY created_at DESC, id DESC LIMIT ?`).bind(...values, pageSize + 1).all<Record<string, unknown>>();
+    const visibleParents = records.results.slice(0, pageSize);
+    const last = visibleParents.at(-1);
+    const nextCursor = records.results.length > pageSize && last ? JSON.stringify([last.createdAt, last.id]) : null;
+    if(url.searchParams.get('report')==='1')return Response.json({records:visibleParents,nextCursor});
+    const visibleIds = visibleParents.map(record => String(record.id || ""));
+    const placeholders = visibleIds.map(() => "?").join(",");
+    const [wasteRows, inspections, parameterResults, personnel, criteriaTemplates, criteriaItems] = await Promise.all([
+      visibleIds.length ? d1.prepare(`SELECT id, workflow_record_id as workflowRecordId, sort_order as sortOrder,
         item_name as itemName, quantity, reason, created_at as createdAt
-        FROM production_waste_rows ORDER BY workflow_record_id, sort_order, created_at, id`).all<ProductionWasteRecord>(),
-      d1.prepare(`SELECT id, workflow_record_id as workflowRecordId, sort_order as sortOrder,
+        FROM production_waste_rows WHERE workflow_record_id IN (${placeholders}) ORDER BY workflow_record_id, sort_order, created_at, id`).bind(...visibleIds).all<ProductionWasteRecord>() : { results: [] as ProductionWasteRecord[] },
+      visibleIds.length ? d1.prepare(`SELECT id, workflow_record_id as workflowRecordId, sort_order as sortOrder,
         product_name_snapshot as productNameSnapshot, product_family_snapshot as productFamilySnapshot,
         operator_personnel_id as operatorPersonnelId, operator_name_snapshot as operatorNameSnapshot,
         inspection_time as inspectionTime, cumulative_total_count as cumulativeTotalCount,
         sample_count as sampleCount, healthy_count as healthyCount, rejected_count as rejectedCount,
         result, notes, criteria_template_id as criteriaTemplateId,
         criteria_template_name_snapshot as criteriaTemplateNameSnapshot, created_at as createdAt
-        FROM production_in_process_inspections
-        ORDER BY workflow_record_id, sort_order, inspection_time, created_at, id`).all<ProductionInspectionRecord>(),
-      d1.prepare(`SELECT id, inspection_id as inspectionId, sort_order as sortOrder,
+        FROM production_in_process_inspections WHERE workflow_record_id IN (${placeholders})
+        ORDER BY workflow_record_id, sort_order, inspection_time, created_at, id`).bind(...visibleIds).all<ProductionInspectionRecord>() : { results: [] as ProductionInspectionRecord[] },
+      visibleIds.length ? d1.prepare(`SELECT id, inspection_id as inspectionId, sort_order as sortOrder,
         criteria_template_id as criteriaTemplateId, criterion_id as criterionId,
         criterion_snapshot as criterionSnapshot, specification_snapshot as specificationSnapshot,
         result_value as resultValue, status, notes, created_at as createdAt
         FROM production_inspection_parameter_results
-        ORDER BY inspection_id, sort_order, created_at, id`).all<ProductionParameterRecord>(),
+        WHERE inspection_id IN (SELECT id FROM production_in_process_inspections WHERE workflow_record_id IN (${placeholders}))
+        ORDER BY inspection_id, sort_order, created_at, id`).bind(...visibleIds).all<ProductionParameterRecord>() : { results: [] as ProductionParameterRecord[] },
       d1.prepare(`SELECT id, personnel_no as personnelNo, full_name as fullName, department, job_title as jobTitle,
         default_shift_id as defaultShiftId
         FROM personnel WHERE is_active = 1 ORDER BY full_name, personnel_no`).all(),
@@ -296,19 +333,14 @@ export async function GET(request: Request) {
            unit, is_required as isRequired
         FROM qc_template_items ORDER BY template_id, sort_order, id`).all<Record<string, unknown>>(),
     ]);
-    const visibleParents = isProductionManager(user)
-      ? records.results
-      : records.results.filter((record: Record<string, unknown>) => roleAllowsWorkflow(user, String(record.formType ?? "")));
-    const visibleIds = new Set(visibleParents.map((record: Record<string, unknown>) => String(record.id || "")));
-    const visibleInspections = inspections.results.filter((row: ProductionInspectionRecord) => visibleIds.has(row.workflowRecordId));
-    const visibleInspectionIds = new Set(visibleInspections.map((row: ProductionInspectionRecord) => row.id));
     return Response.json({
-      records: attachProductionChildren(
+      records: await attachConsumption(d1,attachProductionChildren(
         visibleParents,
-        wasteRows.results.filter((row: ProductionWasteRecord) => visibleIds.has(row.workflowRecordId)),
-        visibleInspections,
-        parameterResults.results.filter((row: ProductionParameterRecord) => visibleInspectionIds.has(row.inspectionId)),
-      ),
+        wasteRows.results,
+        inspections.results,
+        parameterResults.results,
+      )),
+      nextCursor,
       personnel: personnel.results,
       criteriaTemplates: criteriaTemplates.results.map((template: Record<string, unknown>) => ({
         ...template,
@@ -353,24 +385,64 @@ async function readCreatedWorkflow(d1: D1Database, id: string) {
     const created = record
       ? attachProductionChildren([record], createdWasteRows.results, createdInspections.results, createdParameters.results)[0]
       : null;
-    return created;
+    return created?{...created,consumption:await readConsumption(d1,id)}:created;
 }
 
 export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
     const payload = (await request.json()) as Record<string, unknown>;
+    validateConsumptionPolicy(user,payload,payload.recordMode===RECORD_MODE_STATISTICS||payload.action==='update'||payload.action==='cancel-duplicate');
     if (String(payload.formType ?? "") === "qc") return Response.json({ error: "ثبت QC فقط از بخش فرم‌ها و بازرسی QC انجام می‌شود." }, { status: 400 });
-    await requireRolePermission(user, "forms", payload.action === "update" || payload.action === "delete" ? "edit" : "record");
+    await requireRolePermission(user, "forms", payload.action === "update" || payload.action === "delete" || payload.action === "cancel-duplicate" ? "edit" : "record");
     const text = (key: string) => String(payload[key] ?? "").trim();
     const number = (key: string) => Math.max(0, Number(payload[key]) || 0);
     const integer = (key: string) => Math.trunc(number(key));
     const d1 = await ensureSchema();
-    const shiftCode = text("shift");
+    await ensureProductionRevisions(d1);
+    if(payload.action==='cancel-duplicate'){
+      if(!roleAllowsWorkflow(user,'production'))return Response.json({error:'مجوز اصلاح ثبت تولید ندارید.'},{status:403});
+      const operation=await beginOperation(d1,request,user.id,'workflow:cancel-duplicate',payload);
+      return await operation.run(async()=>{const id=await cancelDuplicateProduction(d1,user,payload,(statements:any,result:any)=>operation.commit(statements,result));return Response.json({id});},async result=>Response.json({...result,replayed:true}));
+    }
+    if(payload.action==='update'){
+      const source=await d1.prepare('SELECT form_type AS formType FROM workflow_records WHERE id=?').bind(text('id')).first<{formType:string}>();
+      const injection=source?.formType==='injection';
+      if(!roleAllowsWorkflow(user,injection?'injection':'production'))return Response.json({error:'دسترسی اصلاح این نوع آمار برای این حساب فعال نیست.'},{status:403});
+      const operation=await beginOperation(d1,request,user.id,'workflow:update',payload);
+      return await operation.run(async()=>{const id=await (injection?editInjectionStats:editProductionOutput)(d1,user,payload,(statements:any,result:any)=>operation.commit(statements,result));return Response.json({id});},async result=>Response.json({...result,replayed:true}));
+    }
+    if(payload.recordMode!==undefined&&!['operational',RECORD_MODE_STATISTICS].includes(text('recordMode')))return Response.json({error:'نوع ثبت معتبر نیست.'},{status:400});
+    if(text('recordMode')===RECORD_MODE_STATISTICS){
+      if(!canRecordIndependentStatistics(user)||!roleAllowsWorkflow(user,'production'))return Response.json({error:'مجوز ثبت آمار مستقل ندارید.'},{status:403});
+      if(text('formType')!=='production'||payload.action)return Response.json({error:'نوع فرم آمار معتبر نیست.'},{status:400});
+      const operation=await beginOperation(d1,request,user.id,'workflow:create',payload);
+      return await operation.run(async()=>{
+        const dateError=actualDateError(text('workDate'));if(dateError)return Response.json({error:dateError},{status:400});
+        const total=Number(payload.totalCount);
+        if(!['number','string'].includes(typeof payload.totalCount)||!String(payload.totalCount).trim()||!Number.isSafeInteger(total)||total<=0)return Response.json({error:'تعداد تولید باید عدد صحیح مثبت باشد.'},{status:400});
+        if(['repairedCount','scrapCount','rejectedCount'].some(k=>payload[k]!==undefined&&Number(payload[k])!==0)||(payload.acceptedCount!==undefined&&Number(payload.acceptedCount)!==total)||text('operatorPersonnelId')||(Array.isArray(payload.wasteRows)&&payload.wasteRows.length)||(Array.isArray(payload.inspections)&&payload.inspections.length))return Response.json({error:'شمارش آمار تولید معتبر نیست؛ بازرسی و ضایعات از فرم تخصصی ثبت می‌شوند.'},{status:400});
+        const product=await d1.prepare('SELECT id,code,name,variant FROM products WHERE id=? AND is_active=1').bind(text('productId')).first<{id:string;code:string;name:string;variant:string}>();
+        if(!product)return Response.json({error:'محصول فعال را انتخاب کنید.'},{status:400});
+        const lot=text('outputLotNumber')||text('lotNumber');
+        if(!lot||lot.length>120||text('counter').length>120||text('productionConditions').length>500||text('notes').length>5000)return Response.json({error:'لات، شمارنده یا توضیحات معتبر نیست.'},{status:400});
+        if(['planId','productionOrderId','workOrderCode','bomRevisionId','sourceModuleId','cleanroomRequestId','outputWarehouseId'].some(k=>text(k)))return Response.json({error:'آمار مستقل به سند مصرف یا دریافت انبار متصل نمی‌شود.'},{status:400});
+        const id=`WF-${Date.now()}-${crypto.randomUUID().slice(0,6).toUpperCase()}`;
+        const details={productId:product.id,productCode:product.code,productSize:product.variant,lotNumber:lot,counter:text('counter'),productionConditions:text('productionConditions')};
+        await operation.commit([
+          d1.prepare("INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,product_name,work_date,total_count,accepted_count,result,notes,created_by_user_id,created_by_name,record_mode) VALUES(?,'production','','','',?,?,?,?,'statistics_recorded',?,?,?,?)").bind(id,product.name,text('workDate'),total,total,text('notes'),user.id,user.displayName,RECORD_MODE_STATISTICS),
+          d1.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES(?,'production',?)").bind(id,JSON.stringify(details)),
+          d1.prepare("INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,after_data,created_by_user_id,created_by_name) VALUES(?,'production','create_statistics','workflow',?,'ثبت آمار مستقل تولید',?,?,?)").bind(crypto.randomUUID(),id,JSON.stringify({...details,totalCount:total,workDate:text('workDate'),recordMode:RECORD_MODE_STATISTICS}),user.id,user.displayName),
+          ...(payload.inventoryPolicy==='if_available'?await optionalConsumptionStatements(d1,user,{recordId:id,sourceType:'workflow',productId:product.id,productName:product.name,totalCount:total,workDate:text('workDate'),actualConsumptionSource:text('actualConsumptionSource')}):[]),
+        ],{id});
+        return Response.json({record:await readCreatedWorkflow(d1,id)},{status:201});
+      },async result=>Response.json({record:await readCreatedWorkflow(d1,result.id),replayed:true},{status:201}));
+    }
+    const shiftCode = text('formType')==='production'?'':text("shift");
     const shift = shiftCode
       ? await d1.prepare("SELECT id FROM work_shifts WHERE code = ? AND is_active = 1 LIMIT 1").bind(shiftCode).first()
       : null;
-    if (!shift) return Response.json({ error: "یک شیفت فعال و معتبر انتخاب کنید." }, { status: 400 });
+    if (text("formType")!=="production" && !shift) return Response.json({ error: "یک شیفت فعال و معتبر انتخاب کنید." }, { status: 400 });
 
     if (payload.action === "delete" || payload.action === "update") {
       return Response.json({ error: "فرم‌های عملیاتی پس از ثبت قابل ویرایش یا حذف نیستند. اصلاح بعدی به‌صورت یک ثبت اصلاحیِ دارای تاریخ و نام کاربر انجام می‌شود." }, { status: 403 });
@@ -379,13 +451,14 @@ export async function POST(request: Request) {
     const formType = text("formType");
     const staplerOutput = formType === "production" && isStaplerPilotProduct(text("productName"));
     const sourceModuleId = text("sourceModuleId");
-    if (!staplerOutput && sourceModuleId) return Response.json({error:"منبع خروج ماژول فقط برای استپلر 60P تعریف شده است."},{status:400});
+
     if (!['production', 'injection', 'qc'].includes(formType) || (formType !== "injection" && !text("planId")) || !text("workDate")) {
       return Response.json({ error: "نوع فرم و تاریخ الزامی است؛ برنامه تولید برای مونتاژ و QC لازم است." }, { status: 400 });
     }
     if (!roleAllowsWorkflow(user, formType)) return Response.json({ error: "دسترسی شما به این فرم مجاز نیست." }, { status: 403 });
     const operation = await beginOperation(d1, request, user.id, "workflow:create", payload);
     return await operation.run(async () => {
+    const actualError=actualDateError(text("workDate"));if(actualError)return Response.json({error:actualError},{status:400});
     const bomRevisionId = text("bomRevisionId");
     const bomRevisionNo = Math.max(0, Math.trunc(Number(payload.bomRevisionNo) || 0));
     let actualWorkOrderCode = text("workOrderCode");
@@ -400,15 +473,24 @@ export async function POST(request: Request) {
       productionOrderId = text("productionOrderId");
       if (!productionOrderId) return Response.json({ error: "فرم تولید باید از یک دستور تولید روزانه باز ثبت شود." }, { status: 400 });
       const order = await d1.prepare(`SELECT order_code as orderCode, plan_id as planId, product_name as productName,
-        bom_revision_id as bomRevisionId, bom_revision_no as bomRevisionNo, target_count as targetCount
+        bom_revision_id as bomRevisionId, bom_revision_no as bomRevisionNo, target_count as targetCount, work_date as workDate,responsible_name AS responsibleName
         FROM production_orders WHERE id = ? AND status = 'released' LIMIT 1`).bind(productionOrderId)
-        .first<{ orderCode: string; planId: string; productName: string; bomRevisionId: string; bomRevisionNo: number; targetCount: number }>();
+        .first<{ orderCode: string; planId: string; productName: string; bomRevisionId: string; bomRevisionNo: number; targetCount: number;workDate:string;responsibleName:string }>();
       if (!order || order.planId !== text("planId") || order.productName !== text("productName") || order.bomRevisionId !== bomRevisionId || Number(order.bomRevisionNo) !== bomRevisionNo) {
         return Response.json({ error: "دستور تولید، برنامه، محصول و BOM با یکدیگر تطابق ندارند." }, { status: 400 });
       }
+      if(user.id==='usr-azizi'&&order.responsibleName!==user.displayName){
+        const supervisor=await d1.prepare("SELECT display_name AS name FROM factory_users WHERE id='usr-yazdan' AND is_active=1").first<{name:string}>();
+        if(!supervisor||order.responsibleName!==supervisor.name)return Response.json({error:'عزیزی فقط خروج دستورهای ابلاغ‌شده به خودش یا یزدان را می‌تواند ثبت کند.'},{status:403});
+      }
+      // work_date on the order is a schedule, not a lower bound on real work.
+      const dateError=actualDateError(text("workDate"));if(dateError)return Response.json({error:dateError},{status:400});
       actualWorkOrderCode = order.orderCode;
       productionOrderTarget = Number(order.targetCount);
     }
+    const readyFlow=formType==='production'?await assemblyReadySources(d1,text('productName'),actualWorkOrderCode):{active:false,sources:[]};
+    const moduleOutput=staplerOutput||readyFlow.active;
+    if(!moduleOutput&&sourceModuleId)return Response.json({error:'منبع خروج ماژول برای این محصول فعال نیست.'},{status:400});
     const countInputs = [
       payload.totalCount,
       payload.acceptedCount,
@@ -480,11 +562,14 @@ export async function POST(request: Request) {
     if (formType !== "production" && (wasteRows.length || inspections.length)) return Response.json({error:"بازرسی را از فرم تخصصی QC ثبت کنید."},{status:400});
 
 
-    if (staplerOutput) {
+    if (moduleOutput) {
       if (text("cleanroomRequestId")) return Response.json({error:"مصرف قطعات استپلر در ماژول ثبت شده است؛ خروج محصول دوباره درخواست قطعه را مصرف نمی‌کند."},{status:400});
-      const sources = await staplerOutputSources(d1, text("productName"), actualWorkOrderCode);
+      const sources = readyFlow.active?readyFlow.sources:await staplerOutputSources(d1, text("productName"), actualWorkOrderCode);
       if (!sourceModuleId || !sources.some((row: { id: string; remainingQty: number }) => row.id === sourceModuleId && Number(row.remainingQty) >= totalCount)) return Response.json({error:"خروجی بسته‌بندی ماژول را با مانده کافی انتخاب کنید؛ منبع قبلاً خارج‌شده قابل ثبت دوباره نیست."},{status:409});
     }
+
+    const sourceDetails = formType==='production'&&sourceModuleId?await d1.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').bind(sourceModuleId).first<{details_json:string}>():null;
+    const sourceHandoff = readLabelHandoff(sourceDetails);
 
     type AssemblyRequestLine = { id: string; itemName: string; unit: string; requestedQty: number; perProductQty: number; deliveredQty: number; consumedQty: number };
     let cleanroomRequestId = "";
@@ -516,8 +601,10 @@ export async function POST(request: Request) {
     let injectionMaterialRequestId = "";
     let outputWarehouse: OutputWarehouse | null = null;
     let outputLotNumber = "";
+    const injectionOperation = formType === 'injection' ? injectionOperationDetails(payload,{}, {counts:{totalCount,acceptedCount,scrapCount}}) : null;
+    const actualMaterialKg = injectionOperation?.injection.consumption?.materialKg ?? number('materialKg');
     if (formType === "injection") {
-      const materialKg = number("materialKg");
+      const materialKg = actualMaterialKg;
       const outputItemName = text("outputItemName");
       outputLotNumber = text("outputLotNumber");
       injectionMaterialRequestId = text("injectionMaterialRequestId");
@@ -539,21 +626,24 @@ export async function POST(request: Request) {
 
     if (formType === "production") {
       const outputWarehouseId = text("outputWarehouseId");
-      const outputItemName = text("outputItemName");
+      const outputItemName = text("outputItemName") || text("productName");
       if (outputItemName !== text("productName")) return Response.json({ error: "محصول خروج باید همان محصول دستور تولید باشد." }, { status: 400 });
       outputLotNumber = text("outputLotNumber");
       if (!outputWarehouseId || !outputItemName || !outputLotNumber) {
         return Response.json({ error: "برای ثبت تولید، محصول تحویلی، Lot و انبار بسته‌بندی الزامی است." }, { status: 400 });
       }
-      outputWarehouse = await d1.prepare("SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE id = ? AND code = ? AND is_active = 1").bind(outputWarehouseId, staplerOutput ? 'WH-FP' : 'WH-PACK').first<OutputWarehouse>();
+      outputWarehouse = await d1.prepare("SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE id = ? AND code = ? AND is_active = 1").bind(outputWarehouseId, staplerOutput&&!sourceHandoff ? 'WH-FP' : 'WH-PACK').first<OutputWarehouse>();
       if (!outputWarehouse) return Response.json({ error: "انبار بسته‌بندی فعال برای تحویل خروجی تولید پیدا نشد." }, { status: 400 });
     }
 
-    const productionDetails = { counter: text("counter"), productSize: text("productSize"), productionConditions: text("productionConditions"), exitDate: text("exitDate"), lotNumber: outputLotNumber };
+    const productMaster=formType==='production'?await d1.prepare('SELECT variant FROM products WHERE name=? AND is_active=1').bind(text('productName')).first<{variant:string}>():null;
+    const productionDetails = { counter: text("counter"), productSize: productMaster?.variant||'', productionConditions: text("productionConditions"), exitDate: '', lotNumber: outputLotNumber,...(sourceHandoff?{labelsDeferred:sourceHandoff}:{}) };
     if (formType === "production" && (productionDetails.counter.length > 120 || productionDetails.productSize.length > 120 || productionDetails.productionConditions.length > 500 || (productionDetails.exitDate && !/^1[34]\d{2}\/(0[1-9]|1[0-2])\/(0[1-9]|[12]\d|3[01])$/.test(productionDetails.exitDate)))) return Response.json({error:"سایز، شرایط تولید یا تاریخ خروج معتبر نیست."},{status:400});
     const id = `WF-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
     const actualMaterialName = injectionMaterial?.itemName || text("materialName");
     const actualMaterialLot = injectionMaterial?.lotNumber || text("materialLot");
+    const injectionDetails = formType === 'injection' ? {...injectionOperation,
+      materialRequestId:injectionMaterialRequestId,outputItemName:text('outputItemName'),outputLotNumber} : null;
     const statements: D1PreparedStatement[] = [d1.prepare(`INSERT INTO workflow_records (
       id, form_type, plan_id, plan_code, work_order_code, cleanroom_request_id, injection_material_request_id, product_name, bom_revision_id, bom_revision_no, work_date, shift,
       module_name, machine_code, mold_code, material_name, color_name, material_lot, qc_stage,
@@ -563,13 +653,15 @@ export async function POST(request: Request) {
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
       id, formType, text("planId"), text("planCode"), actualWorkOrderCode, cleanroomRequestId, injectionMaterialRequestId, text("productName") || "تروکار 10D", bomRevisionId, bomRevisionNo,
       text("workDate"), shiftCode, text("moduleName"), text("machineCode"), text("moldCode"),
-      actualMaterialName, text("colorName"), actualMaterialLot, text("qcStage"), integer("plannedCount"), totalCount,
-      acceptedCount, repairedCount, scrapCount, rejectedCount, number("cycleSeconds"), number("materialKg"),
+      actualMaterialName, injectionDetails?.injection.colorName ?? text("colorName"), actualMaterialLot, text("qcStage"), integer("plannedCount"), totalCount,
+      acceptedCount, repairedCount, scrapCount, rejectedCount, number("cycleSeconds"), actualMaterialKg,
       text("startTime"), text("endTime"), formType === "production" ? "pending_qc" : text("result"), formType === "production" ? "[]" : text("inspectionDetails") || "[]",
       "", "", text("notes"), user.id, user.displayName,
     )];
     if (formType === "production") {
-      if (staplerOutput) statements.push(allocateStaplerOutput(d1, id, sourceModuleId, totalCount));
+      if(sourceModuleId)statements.push(d1.prepare("SELECT CASE WHEN COALESCE((SELECT details_json FROM record_operation_details WHERE record_id=?),'')=? THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END").bind(sourceModuleId,sourceDetails?.details_json||''));
+      if(readyFlow.active)statements.push(...await allocateAssemblyReady(d1,{workflowId:id,moduleId:sourceModuleId,productName:text('productName'),workOrder:actualWorkOrderCode,quantity:totalCount,workDate:text('workDate'),userId:user.id,userName:user.displayName}));
+      else if (staplerOutput) statements.push(allocateStaplerOutput(d1, id, sourceModuleId, totalCount));
       statements.push(d1.prepare("INSERT INTO record_operation_details (record_id,record_type,details_json) VALUES (?,'production',?)").bind(id,JSON.stringify(productionDetails)));
       for (const line of assemblyRequestLines) {
         const consumptionQty = Math.round((totalCount * (Number(line.requestedQty) > 0 ? Number(line.requestedQty) / productionOrderTarget : Number(line.perProductQty))) * 1000) / 1000;
@@ -593,20 +685,25 @@ export async function POST(request: Request) {
       }
     }
     if (formType === "injection" && injectionMaterial) {
+      // The existing discriminator accepts workflow production records; the
+      // JSON.injection namespace carries the injection-specific evidence.
+      statements.push(d1.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES(?,'production',?)").bind(id,JSON.stringify(injectionDetails)));
+      statements.unshift(...await injectionExecutionGuardStatements(d1,injectionMaterialRequestId,text('outputItemName')));
+      statements.push(d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_material_requests WHERE id=? AND status IN ('delivered','in_use') AND delivered_kg-consumed_kg>=?) THEN 1 ELSE json('INJECTION_MATERIAL_CONFLICT') END").bind(injectionMaterialRequestId,actualMaterialKg));
       statements.push(
         d1.prepare(`UPDATE injection_material_requests SET consumed_kg = consumed_kg + ?,
           status = CASE WHEN consumed_kg + ? >= delivered_kg THEN 'consumed' ELSE 'in_use' END WHERE id = ?`)
-          .bind(number("materialKg"), number("materialKg"), injectionMaterialRequestId),
+          .bind(actualMaterialKg, actualMaterialKg, injectionMaterialRequestId),
       );
     }
     if ((formType === "injection" || formType === "production") && outputWarehouse) {
-      const outputItemName = text("outputItemName");
+      const outputItemName = formType==="production"?text("productName"):text("outputItemName");
       const outputQuantity = formType === "injection" ? acceptedCount : acceptedCount + repairedCount;
       if (outputQuantity > 0) {
         statements.push(d1.prepare(`INSERT INTO quality_releases (id, release_no, source_type, source_record_id, target_warehouse_id, item_name, unit, quantity, lot_number, created_by_user_id, created_by_name)
           VALUES (?, ?, ?, ?, ?, ?, 'عدد', ?, ?, ?, ?)`).bind(
           `QRL-${crypto.randomUUID().slice(0, 10).toUpperCase()}`, `QC-${String(Date.now()).slice(-8)}-${crypto.randomUUID().slice(0, 3).toUpperCase()}`,
-          staplerOutput ? "packaging_stapler" : formType, id, outputWarehouse.id, outputItemName, outputQuantity, outputLotNumber, user.id, user.displayName,
+          staplerOutput&&!sourceHandoff ? "packaging_stapler" : formType, id, outputWarehouse.id, outputItemName, outputQuantity, outputLotNumber, user.id, user.displayName,
         ));
       }
     }
@@ -632,7 +729,11 @@ export async function POST(request: Request) {
     return Response.json({ record: created }, { status: 201 });
     }, async result => Response.json({record:await readCreatedWorkflow(d1,result.id),replayed:true},{status:201}));
   } catch (error) {
+    if(error instanceof ProductionRevisionError||error instanceof InjectionSupplyError)return Response.json({error:error.message},{status:error.status});
+    if(error instanceof Error&&error.message.includes('INJECTION_MATERIAL_CONFLICT'))return Response.json({error:'ماندهٔ مواد هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.'},{status:409});
+    if(error instanceof Error&&/PRODUCTION_REVISION_CONFLICT|malformed JSON/.test(error.message))return Response.json({error:'سابقه، بچ یا موجودی هم‌زمان تغییر کرده است؛ فهرست را تازه کنید. ویرایش ذخیره نشد.'},{status:409});
     const operationError = operationErrorResponse(error); if (operationError) return operationError;
+    if(error instanceof Error&&'status' in error&&typeof error.status==='number')return Response.json({error:error.message},{status:error.status});
     if (error instanceof Error && /STAPLER_OUTPUT_CONFLICT|STAPLER_OUTPUT_IMMUTABLE/.test(error.message)) return Response.json({error:"مانده خروجی ماژول هم‌زمان تغییر کرده است؛ منبع را تازه‌سازی کنید. خروج یا مصرف دوباره ثبت نشد."},{status:409});
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });

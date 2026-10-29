@@ -1,0 +1,142 @@
+$ cross-env WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext build && node scripts/sync-prerendered-shell.mjs
+
+  vinext build  (Vite 8.0.13)
+
+[PLUGIN_TIMINGS] Your build spent significant time in plugin `externalize-deps`. See https://rolldown.rs/options/checks#plugintimings for more details.
+
+[1/5] analyze client references...
+
+transforming...✓ 431 modules transformed.
+rendering chunks...
+[PLUGIN_TIMINGS] Your build spent significant time in plugins. Here is a breakdown:
+  - vinext:jsx-in-js (15%)
+  - alias (10%)
+  - vinext:rsc-client-reference-loaders (10%)
+  - rsc:virtual-client-package (10%)
+  - vinext:ignore-dynamic-requests (9%)
+See https://rolldown.rs/options/checks#plugintimings for more details.
+
+✓ built in 11.46s
+[2/5] analyze server references...
+
+transforming...✓ 135 modules transformed.
+rendering chunks...
+[PLUGIN_TIMINGS] Your build spent significant time in plugins. Here is a breakdown:
+  - vinext:rsc-client-reference-loaders (25%)
+  - vinext:og-inline-fetch-assets (16%)
+  - vite-plugin-commonjs (10%)
+  - rsc:scan-strip (8%)
+  - rsc:virtual-client-package (8%)
+See https://rolldown.rs/options/checks#plugintimings for more details.
+
+✓ built in 8.26s
+[3/5] build rsc environment...
+
+transforming...✓ 429 modules transformed.
+rendering chunks...
+computing gzip size...
+[PLUGIN_TIMINGS] Your build spent significant time in plugins. Here is a breakdown:
+  - vinext:og-inline-fetch-assets (24%)
+  - vinext:jsx-in-js (10%)
+  - vinext:optimize-imports (8%)
+  - vinext:validate-middleware-exports (7%)
+  - vinext:ignore-dynamic-requests (7%)
+See https://rolldown.rs/options/checks#plugintimings for more details.
+
+✓ built in 8.37s
+[4/5] build client environment...
+
+transforming...✓ 178 modules transformed.
+rendering chunks...
+computing gzip size...
+[plugin builtin:vite-reporter]
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+[PLUGIN_TIMINGS] Your build spent significant time in plugins. Here is a breakdown:
+  - vinext:validate-middleware-exports (31%)
+  - vinext:og-inline-fetch-assets (15%)
+  - vinext:css-data-url (9%)
+  - vinext:jsx-in-js (6%)
+  - alias (5%)
+See https://rolldown.rs/options/checks#plugintimings for more details.
+
+✓ built in 7.95s
+[5/5] build ssr environment...
+
+transforming...✓ 144 modules transformed.
+rendering chunks...
+computing gzip size...
+[PLUGIN_TIMINGS] Your build spent significant time in plugins. Here is a breakdown:
+  - vinext:og-inline-fetch-assets (25%)
+  - vite-plugin-commonjs (21%)
+  - vinext:css-data-url (16%)
+  - rsc:use-server (9%)
+  - rsc:scan-strip (5%)
+See https://rolldown.rs/options/checks#plugintimings for more details.
+
+✓ built in 10.01s
+  Pre-rendering all routes (vinext prerender config)...
+[vinext] Production server for prerendering running at http://127.0.0.1:59876
+  Prerendered 2 routes (49 skipped).
+  Discovered 1 CDN warmup path(s).
+
+  Route (app)
+  ┌ ○ /
+  ├ λ /api/admin/backups
+  ├ λ /api/admin/roles
+  ├ λ /api/admin/system-maintenance
+  ├ λ /api/admin/users
+  ├ λ /api/appearance
+  ├ λ /api/audit-log
+  ├ λ /api/auth/login
+  ├ λ /api/auth/logout
+  ├ λ /api/auth/me
+  ├ λ /api/auth/pin-recovery
+  ├ λ /api/catalog
+  ├ λ /api/chat
+  ├ λ /api/cleanroom-material-requests
+  ├ λ /api/consumption-variance
+  ├ λ /api/files
+  ├ λ /api/finance
+  ├ λ /api/form-corrections
+  ├ λ /api/injection-material-requests
+  ├ λ /api/injection-weekly-plans
+  ├ λ /api/inventory-counts
+  ├ λ /api/lot-traceability
+  ├ λ /api/master-definitions
+  ├ λ /api/module-records
+  ├ λ /api/monthly-closing
+  ├ λ /api/nonconformities
+  ├ λ /api/notifications
+  ├ λ /api/operation-requests
+  ├ λ /api/packaging-batches
+  ├ λ /api/payroll
+  ├ λ /api/payroll-attendance
+  ├ λ /api/personnel-summary
+  ├ λ /api/production-orders
+  ├ λ /api/production-plans
+  ├ λ /api/production-progress
+  ├ λ /api/profile
+  ├ λ /api/purchase-requests
+  ├ λ /api/qc-inspections
+  ├ λ /api/qc-product-reports
+  ├ λ /api/qc-trace-forms
+  ├ λ /api/quality-releases
+  ├ λ /api/sterile-dispatches
+  ├ λ /api/users
+  ├ λ /api/v1/health
+  ├ λ /api/v1/production-plans
+  ├ λ /api/v1/workflow-records
+  ├ λ /api/warehouse-transfers
+  ├ λ /api/warehouses
+  ├ λ /api/workbench
+  └ λ /api/workflow-records
+
+  λ API  ○ Static
+
+  ○ Routes marked static were confirmed by speculative prerender (attempted render
+    succeeded without dynamic API usage).
+
+  Build complete. Run `vinext start` to start the production server.

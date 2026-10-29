@@ -1,0 +1,13 @@
+import {startPushFixtureServer} from './fixtures/push-vite-server.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import {mkdir} from 'node:fs/promises';import XLSX from 'xlsx-js-style';
+let ownedServer;test.before(async()=>{if(!process.env.BPA_BANK_TEST_BASE){ownedServer=await startPushFixtureServer();process.env.BPA_BANK_TEST_BASE=ownedServer.url;}});test.after(async()=>{await ownedServer?.close();});
+const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
+const out='output/payroll-bank-02280',raw='IR123456789012345678901234';
+for(const width of [1440,390])test('bank raw editor/reveal never enters binary Excel or PDF '+width,async()=>{
+ await mkdir(out,{recursive:true});const browser=await chromium.launch({channel:'chrome',headless:true});try{
+ const page=await browser.newPage({viewport:{width,height:1000},acceptDownloads:true});await page.goto((process.env.BPA_BANK_TEST_BASE||'http://127.0.0.1:63382')+'/tests/fixtures/payroll-leave.html?tab=personnel&bankCases');
+ if(width===390)await page.getByRole('button',{name:'نمایش جزئیات',exact:true}).first().click();await page.getByRole('button',{name:'نمایش شبا',exact:true}).first().click();const dialog=page.getByRole('dialog',{name:'شبای پرسنل'});await dialog.waitFor();assert.equal(await dialog.locator('input').inputValue(),raw);
+ async function exportAndCheck(suffix){const pending=page.waitForEvent('download');await page.evaluate(()=>window.__exportPayrollPrivacy());const file=out+`/masked-${suffix}-${width}.xlsx`;await(await pending).saveAs(file);const book=XLSX.readFile(file,{cellStyles:true}),contents=JSON.stringify(book.Sheets);assert.equal(contents.includes(raw),false);assert.ok(contents.includes('•••• 1234'),'masked bank value must be present, not silently omitted');assert.ok(book.Workbook?.Views?.some(v=>v.RTL),'Workbook must preserve RTL');}
+ await exportAndCheck('revealed');await page.pdf({path:out+`/masked-dialog-${width}.pdf`,format:'A4',printBackground:true});await dialog.getByRole('button',{name:'بستن',exact:true}).click();await page.locator('.row-edit').first().click();const form=page.locator('.personnel-editor form');await form.getByRole('button',{name:'نمایش شبا',exact:true}).click();const input=form.getByRole('textbox',{name:'ویرایش شماره شبا',exact:true});await page.waitForFunction(()=>document.querySelector('[aria-label="ویرایش شماره شبا"]')?.disabled===false);assert.equal(await input.inputValue(),raw);await exportAndCheck('editing');await page.pdf({path:out+`/masked-editing-${width}.pdf`,format:'A4',printBackground:true});
+ }finally{await browser.close();}
+});

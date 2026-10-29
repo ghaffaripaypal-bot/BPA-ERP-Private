@@ -1,0 +1,58 @@
+// Encrypted backups on a second, independently mounted Liara disk; no added service.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {constants} from 'node:fs';
+import {fileDigest} from './cloud-backups.mjs';
+export async function requireSeparateMount(data,backup,mountInfo){
+ const text=mountInfo??await fs.readFile('/proc/self/mountinfo','utf8');
+ const mounts=text.trim().split('\n').map(line=>{const parts=line.split(' ');return {device:parts[2],root:parts[3],target:parts[4]?.replace(/\\040/g,' ')};});
+ const source=mounts.find(item=>item.target===path.resolve(data)),destination=mounts.find(item=>item.target===path.resolve(backup));
+ if(!source||!destination||(source.device===destination.device&&source.root===destination.root))throw Error('BACKUP_SEPARATE_VOLUME_REQUIRED');
+ return {separateMounts:true};
+}
+export class SeparateDiskBackupStore {
+ constructor(directory){if(!path.isAbsolute(directory))throw Error('Absolute backup directory required');this.directory=path.resolve(directory);}
+ async read(key){const target=this.target(key),stat=await fs.lstat(target);if(!stat.isFile()||stat.isSymbolicLink())throw Error('BACKUP_OBJECT_INVALID');return fs.readFile(target);}
+ target(key){if(!/^full\/(?:copy|production)\/[a-zA-Z0-9._-]+\.bpaenc$/.test(key))throw Error('BACKUP_OBJECT_KEY_INVALID');const file=path.resolve(this.directory,...key.split('/'));if(!file.startsWith(this.directory+path.sep))throw Error('BACKUP_OBJECT_KEY_INVALID');return file;}
+ async upload(file,key){
+  const target=this.target(key),sha256=await fileDigest(file),bytes=(await fs.stat(file)).size;
+  await fs.mkdir(path.dirname(target),{recursive:true,mode:0o700});
+  await fs.copyFile(file,target,constants.COPYFILE_EXCL);await fs.chmod(target,0o600);
+  await fs.writeFile(target+'.json',JSON.stringify({sha256,bytes,format:'bpa-encrypted-full-v1'}),{flag:'wx',mode:0o600});
+  if(await fileDigest(target)!==sha256)throw Error('BACKUP_DISK_HASH_MISMATCH');
+  return {key,sha256,bytes};
+ }
+ async download(key,file){
+  const target=this.target(key),metadata=JSON.parse(await fs.readFile(target+'.json','utf8'));
+  if(!/^[a-f0-9]{64}$/.test(metadata.sha256)||await fileDigest(target)!==metadata.sha256)throw Error('BACKUP_DISK_HASH_MISMATCH');
+  await fs.copyFile(target,file,constants.COPYFILE_EXCL);await fs.chmod(file,0o600);
+  if(await fileDigest(file)!==metadata.sha256)throw Error('BACKUP_DISK_HASH_MISMATCH');
+  return metadata;
+ }
+ async retain(prefix,keep=7){
+  if(!['full/copy/','full/production/'].includes(prefix))throw Error('BACKUP_RETENTION_PREFIX_INVALID');
+  const directory=path.join(this.directory,...prefix.split('/'));
+  const names=(await fs.readdir(directory)).filter(name=>/^daily-[0-9TZ._-]+\.bpaenc$/.test(name)).sort().reverse();
+  for(const name of names.slice(Math.max(1,keep))){await fs.unlink(path.join(directory,name));await fs.unlink(path.join(directory,name+'.json'));}
+  return {kept:Math.min(names.length,Math.max(1,keep)),deleted:Math.max(0,names.length-Math.max(1,keep))};
+ }
+ async retainPredeployment(keep=3){
+  const directory=path.join(this.directory,'full','production');
+  const names=(await fs.readdir(directory)).filter(name=>/^predeploy-[0-9TZ._-]+\.bpaenc$/.test(name)).sort().reverse();
+  for(const name of names.slice(Math.max(1,keep))){await fs.unlink(path.join(directory,name));await fs.unlink(path.join(directory,name+'.json'));}
+  return {kept:Math.min(names.length,Math.max(1,keep)),deleted:Math.max(0,names.length-Math.max(1,keep))};
+ }
+}
+
+// Accepted publication receipts live on the runtime disk, not in the backup store.
+export async function readBackupReceiptCatalog(directory){
+ let names;try{names=await fs.readdir(directory);}catch(e){if(e.code==='ENOENT')return[];throw e;}
+ const result=[];
+ for(const name of names.filter(n=>/^0\.(?:22\.\d+|23\.1)\.json$/.test(n)).sort().slice(-100)){
+  const target=path.join(directory,name),stat=await fs.lstat(target);if(!stat.isFile()||stat.isSymbolicLink()||stat.size>65536)continue;
+  let r;try{r=JSON.parse(await fs.readFile(target,'utf8'));}catch{continue;}
+  const b=r.backup;if(r.verified!==true||r.version+'.json'!==name||!b?.restored||!/^full\/production\/predeploy-[a-zA-Z0-9._-]+\.bpaenc$/.test(b.key||'')||!Number.isSafeInteger(b.bytes)||b.bytes<=0||!/^[a-f0-9]{64}$/.test(b.sha256||'')||!Number.isFinite(Date.parse(r.at)))continue;
+  result.push({id:'RELEASE-'+r.version.replaceAll('.','_'),kind:'predeployment',fileName:b.key,bytes:b.bytes,sha256:b.sha256,createdAt:r.at,tableCount:b.tables??0,recordCount:b.rows??0,objectCount:b.objects??0,downloadAvailable:true});
+ }
+ return result;
+}

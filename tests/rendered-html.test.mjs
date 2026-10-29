@@ -20,7 +20,7 @@ test("server-renders a neutral session gate before the secure BPA ERP login", as
   assert.match(html, /در حال آماده‌سازی سامانه/);
   const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
   assert.match(page, /ورود امن کارکنان BPA/);
-  assert.match(page, /نام کاربری یا ایمیل/);
+  assert.match(page, /نام کاربری، شماره موبایل یا ایمیل/);
   assert.match(page, /پنج تلاش ناموفق/);
   assert.doesNotMatch(html, /انتخاب کاربر|codex-preview|Your site is taking shape|react-loading-skeleton/i);
 });
@@ -37,7 +37,7 @@ test("protects identity data and connects daily orders to production", async () 
   assert.match(login, /identity\?: string/);
   assert.doesNotMatch(login, /userId\?: string/);
   assert.match(usersRoute, /requireSessionUser/);
-  assert.match(usersRoute, /hasRolePermission\(user, "admin", "view"\)/);
+  assert.match(usersRoute, /hasRolePermission\(user, "admin:users", "view"\)/);
   assert.match(auth, /PBKDF2/);
   assert.match(auth, /100_000/);
   assert.match(auth, /failed_login_count/);
@@ -76,7 +76,11 @@ test("manages menu permissions by role and keeps product deletion recoverable", 
   assert.match(page, /مدیریت کاربران/);
   assert.match(page, /admin-section-tabs/);
   assert.match(page, /ثبت نقش/);
-  assert.match(page, /انتخاب همه زیرمنوها/);
+  assert.match(page, /DetailedAccessEditor/);
+  const editor=await readFile(new URL('../app/components/DetailedAccessEditor.tsx',import.meta.url),'utf8');
+  assert.match(editor,/جست‌وجوی بخش/);assert.match(editor,/بازگشت به پیش‌فرض/);assert.match(editor,/access-editor-group/);
+  assert.doesNotMatch(page, /className="permission-group-head"[\s\S]{0,160}role="button"/);
+  assert.doesNotMatch(page, /className="permission-group-actions"/);
   assert.match(page, /افزودن محصول/);
   assert.match(auth, /saveRoleAccess/);
   const permissionsForRoleSource = auth.match(/export async function permissionsForRole[\s\S]*?(?=\nexport async function hasRolePermission)/)?.[0] ?? "";
@@ -183,8 +187,11 @@ test("closes the factory workflow with finished-goods dispatch to sterilization"
     readFile(new URL("../drizzle/0025_common_dreaming_celestial.sql", import.meta.url), "utf8"),
   ]);
   assert.match(page, /خروج محصول نهایی برای استریل/);
-  assert.match(page, /پیگیری، برگشت و نتیجه\s+استریل در دفتر مرکزی انجام می‌شود/);
-  assert.match(route, /code = 'WH-FIN'/);
+  // Documentary tracking now stays with the dispatch case. Its actual UI,
+  // closure rules and lack of return-stock movements are covered by the
+  // sterile-case browser and release-foundations behavior tests.
+  // Current warehouse selection and scoping are exercised at the API boundary
+  // in release-foundations, including an inactive legacy warehouse.
   assert.match(route, /موجودی Lot انتخاب‌شده/);
   assert.match(route, /current_qty = current_qty -/);
   assert.match(route, /'dispatched_closed'/);
@@ -210,7 +217,7 @@ test("traces a finished-product Lot back through QC, assembly, injection, and ma
   assert.match(route, /sterile_dispatches/);
 });
 
-test("uses product-specific QC templates to gate warehouse receipt", async () => {
+test("preserves product-specific QC templates while receipt is independent of QC approval", async () => {
   const [page, qcRoute, qualityRoute, schema, migration, incomingSeedFile] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/api/qc-inspections/route.ts", import.meta.url), "utf8"),
@@ -242,7 +249,8 @@ test("uses product-specific QC templates to gate warehouse receipt", async () =>
   assert.ok(incomingSeeds.reduce((sum, template) => sum + template.items.length, 0) >= 350);
   assert.match(qcRoute, /min_value as minValue/);
   assert.match(qcRoute, /UPDATE quality_releases SET status/);
-  assert.match(qualityRoute, /تکمیل فرم کنترل کیفیت تخصصی/);
+  assert.match(qualityRoute, /QC مانع عملیات نیست/);
+  assert.match(qualityRoute, /physicalReceiptLineageAvailableSql/);
   assert.match(schema, /qcInspectionResults/);
   assert.match(migration, /CREATE TABLE `qc_inspections`/);
 });
@@ -289,8 +297,8 @@ test("closes production months only after reconciliation blockers are cleared", 
   assert.match(page, /MonthlyClosingView/);
   assert.match(page, /monthly-closing/);
   assert.match(route, /readyToClose/);
-  assert.match(route, /pendingQc/);
-  assert.match(route, /openNcr/);
+  assert.match(route, /pendingReceipt/);
+  assert.doesNotMatch(route, /report\.blockers\.(pendingQc|openNcr)/);
   assert.match(route, /openCleanroom/);
   assert.match(route, /snapshot_json/);
   assert.match(route, /varianceNotes/);
@@ -401,7 +409,7 @@ test("adds durable personal chat, groups, channels, and controlled backup restor
   assert.match(chatUi, /chat-direct-results/); assert.match(chatUi, /نام یا سمت همکار/);
   assert.doesNotMatch(chatUi, /انتخاب همکار<select/); assert.match(chat, /schemaReady/);
   assert.match(chat, /create-direct/); assert.match(chat, /create-space/); assert.match(chat, /edit-message/); assert.match(chat, /delete-message/);
-  assert.match(chat, /conversation_members/); assert.match(chat, /target_view.*chat/);
+  assert.match(chat, /conversation_members/); assert.match(chat, /target_view[\s\S]*?chat/);
   assert.match(backups, /bpa-backup-v1/); assert.match(backups, /بازیابی BPA/); assert.match(backupEngine, /protectedTables/);
   assert.match(backupEngine, /backups\/daily\//); assert.match(backupEngine, /retainLatestDailyBackups/); assert.match(backupEngine, /slice\(Math\.max\(1, keep\)\)/); assert.match(backupEngine, /d1\.batch/);
   assert.match(page, /در حال به‌روزرسانی/); assert.match(page, /refresh=\$\{Date\.now\(\)\}/);
@@ -427,12 +435,12 @@ test("retains seven total backups, reads real snapshot counts, and keeps access 
   assert.match(backupEngine, /retainLatestBackups/);
   assert.match(backupEngine, /tableCount: String\(snapshot\.tables\.length\)/);
   assert.match(backupEngine, /recordCount: String\(backupRecordCount\(snapshot\)\)/);
-  assert.match(backups, /JSON\.parse\(await stored\.text\(\)\)/);
+  assert.doesNotMatch(backups, /JSON\.parse\(await stored\.text\(\)\)/);
   assert.match(backups, /storedBackupHistory/);
   assert.doesNotMatch(backups, /schemaVersion: 0,[\s\S]*tableCount: 0,[\s\S]*recordCount: 0/);
   assert.match(auth, /"master-definitions"/);
   assert.doesNotMatch(auth, /if \(isSystemOwner\(user\)\) return true/);
-  assert.match(auth, /if \(action === "record"\) return Boolean\(permission\.canView\) && Boolean\(permission\.canRecord\)/);
+  assert.match(auth, /return permissionAllows/);
   assert.doesNotMatch(auth, /if \(isProductionManager\(user\)\) return true/);
   assert.doesNotMatch(auth, /isYazdanOrAzizi/);
   assert.match(page, /function GlobalSelectSearch/);
@@ -471,7 +479,8 @@ test("adds PPC planning control and lets the planner revise active plans with au
   assert.match(page, /canCreatePlan/);
   assert.match(page, /if \(!permission\) return false/);
   assert.match(page, /برنامه بدون BOM فعال/);
-  assert.match(page, /نیاز مواد MRP از BOM فعال/);
+  assert.match(page, /ProductionSupplyPanel/);
+  assert.match(await readFile(new URL('../app/components/ProductionSupplyPanel.tsx',import.meta.url),'utf8'), /نسخهٔ BOM ابلاغ‌شده/);
   assert.match(page, /خردکردن و ابلاغ تولید/);
   assert.match(page, /Number\("۸ عدد"\) صفر می‌شد/);
 });
@@ -536,11 +545,15 @@ test("routes purchase workflow notifications through the approved IPPanel patter
   assert.match(sms, /return sendIpPanelPattern\(settings, mobile, patternValue \|\| message, patternCode, patternParameters\)/);
   assert.match(sms, /relayRequest = \{ url: settings\.SMS_RELAY_URL, body, timestamp, signature \}/);
   assert.match(relay, /purchase_created/); assert.match(relay, /purchase_approved/); assert.match(relay, /\$providedParams/); assert.match(relay, /'params' => \$params/);
-  assert.match(relay, /Access-Control-Allow-Origin: https:\/\/kavkanabadi\.site/); assert.match(relay, /REQUEST_METHOD'\] === 'OPTIONS'/);
+  assert.match(relay, /\$allowedOrigins = \['https:\/\/kavkanabadi\.site', 'https:\/\/erp\.evotecmed\.com'\]/);
+  assert.match(relay, /in_array\(\$origin, \$allowedOrigins, true\)/);
+  assert.match(relay, /ORIGIN_NOT_ALLOWED/); assert.match(relay, /REQUEST_METHOD'\] === 'OPTIONS'/);
+  assert.match(relay, /hash_equals\(\$expected, \$signature\)/);
+  assert.doesNotMatch(relay, /Access-Control-Allow-Origin: \*|Access-Control-Allow-Credentials/);
   assert.match(purchase, /test-manager-sms/); assert.match(purchase, /test-buyer-sms/);
   assert.match(purchase, /purchaseSmsParameters/); assert.match(purchase, /requester: actorName/);
   assert.match(page, /deliverSignedSmsRelay/); assert.match(page, /X-BPA-Signature/);
-  assert.match(page, /تست پیامک زمانی/); assert.match(page, /تست پیامک سقاییان/);
+  assert.match(page, /تست پیامک مدیر/); assert.match(page, /تست پیامک سقاییان/);
 });
 
 test("keeps purchase actions role-controlled and separates buyer and warehouse archives", async () => {
@@ -551,7 +564,7 @@ test("keeps purchase actions role-controlled and separates buyer and warehouse a
   ]);
   assert.doesNotMatch(auth, /viewId === "purchase" && \(action === "view" \|\| action === "record"\)/);
   assert.doesNotMatch(auth, /if \(isSystemOwner\(user\)\) return true/);
-  assert.match(auth, /if \(action === "record"\) return Boolean\(permission\.canView\) && Boolean\(permission\.canRecord\)/);
+  assert.match(auth, /return permissionAllows/);
   assert.match(auth, /export function isPurchaser[\s\S]*usr-saghian[\s\S]*export function isPurchaseWarehouseReceiver[\s\S]*usr-ghavamzadeh/);
   assert.match(purchase, /action==='mark-received'&&!isPurchaseWarehouseReceiver\(user\)/);
   assert.doesNotMatch(purchase, /ویرایش درخواست خرید فقط برای مدیر تولید فعال است/);
@@ -562,7 +575,7 @@ test("keeps purchase actions role-controlled and separates buyer and warehouse a
   assert.match(page, /آرشیو تحویل‌های قوام‌زاده/);
   assert.match(page, /request\.status === "approved"/);
   assert.match(page, /request\.status === "purchased"/);
-  assert.match(page, /isWarehouseReceiver\s*&&\s*request\.status === "purchased"/);
+  assert.match(page, /isWarehouseReceiver\s*&&\s*canRecordPurchase\s*&&\s*\[\s*"purchased"\s*,\s*"partially_received"\s*\]\.includes\(request\.status\)/);
 });
 
 test("exports every workbook and printable report in Persian RTL without flashing login", async () => {
@@ -572,10 +585,8 @@ test("exports every workbook and printable report in Persian RTL without flashin
   ]);
   const compactCss = css.replace(/\s+/g, "");
   assert.match(page, /import\("xlsx-js-style"\)/);
-  assert.match(page, /Workbook\.Views = \[\s*\{[\s\S]*RTL: true/);
-  assert.match(page, /name: "Vazir"/);
-  assert.match(page, /readingOrder: 2/);
-  assert.equal((page.match(/XLSX\.writeFile\(/g) || []).length, 1);
+  assert.match(page, /downloadErpWorkbook/);
+  assert.equal((page.match(/XLSX\.writeFile\(/g) || []).length, 0);
   assert.ok((page.match(/writeRtlWorkbook\(/g) || []).length >= 14);
   assert.match(compactCss, /@font-face\{font-family:"BPA-Vazir";src:url\("\/fonts\/Vazir\.ttf\?v=1"\)/);
   assert.match(compactCss, /input\[type="number"\],input\[type="time"\],input\[inputmode="numeric"\],\[dir="ltr"\]\{direction:ltr;unicode-bidi:isolate;\}/);
@@ -609,8 +620,9 @@ test("lets managers switch BOM revisions and manage every dropdown master", asyn
   assert.match(page, /＋ BOM جدید/);
   assert.match(page, /افزودن ردیف به همین BOM/);
   assert.match(page, /"forms",\s*"module",\s*"bom"/);
-  assert.match(page, /view === "material-needs" \|\| view === "bom"/);
-  assert.match(page, /else if \(view === "bom"\)[\s\S]*refreshCatalog\(\), refreshWarehouses\(\)/);
+  assert.match(page, /view === "ppc" \|\| view === "bom"/);
+  assert.match(page, /<MaterialNeedsWorkspace canCreatePurchase=/);
+  assert.match(page, /else if \(view === "bom"\)[\s\S]*refreshCatalog\(true\), refreshWarehouses\(true\)/);
   assert.match(catalog, /sourceRevisionId/);
   assert.match(catalog, /INSERT INTO bom_lines[\s\S]*FROM bom_lines WHERE bom_revision_id = \?/);
   assert.match(page, /activeDefinitions\("unit"\)/);
@@ -651,8 +663,9 @@ test("shows one human-readable application version on login and inside the ERP",
   assert.match(page, /PageContext/);
   assert.match(page, /const canOpenView = \(target: View\)/);
   assert.match(page, /const logout = async \(\) =>/);
-  assert.match(page, /window\.history\.replaceState\(\{\}, "", "\/"\);[\s\S]*setView\("dashboard"\)/);
-  assert.match(page, /setView\(data\.user\.mustChangePin \? "profile" : "dashboard"\)/);
+  assert.match(page, /replaceAppLocation\(\{\}, "", "\/"\);[\s\S]*setView\("dashboard"\)/);
+  assert.match(page, /setView\("dashboard"\)/);
+  assert.doesNotMatch(page, /setView\(data\.user\.mustChangePin \? "profile" : "dashboard"\)/);
   assert.match(page, /دسترسی لازم برای این بخش به نقش شما داده نشده است/);
   assert.match(page, /داده‌های عملیاتی سنگین هنگام بازشدن همان بخش دریافت می‌شوند/);
 });
@@ -757,7 +770,11 @@ test("keeps the mobile shell, menus, forms, and tables inside the phone viewport
   assert.match(compactCss, /\.sidebar\.collapsed\.open\{transform:translateX\(0\);?\}/);
   assert.match(compactCss, /\.sidebar\{width:min\(88vw,320px\);padding:18px14px;z-index:90;?\}/);
   assert.match(compactCss, /\.calendar-popover\{position:fixed;top:72px/);
-  assert.match(compactCss, /\.mobile-nava\{min-width:0;flex:1;overflow:hidden/);
+  assert.match(compactCss, /grid-template-areas:"profiledatenotificationsmenu"/);
+  assert.match(compactCss, /\.top-actions\{[^}]*grid-area:profile/);
+  assert.match(compactCss, /\.topbar>\.notification-center\{[^}]*grid-area:notifications/);
+  assert.match(compactCss, /\.mobile-nav\{(?=[^}]*grid-template-columns:repeat\(4,minmax\(0,1fr\)\))(?=[^}]*display:grid)[^}]*\}/);
+  assert.match(compactCss, /\.mobile-nav[^{}]*mobile-nav-label\{[^}]*white-space:normal!important/);
   assert.match(compactCss, /\.contentbutton,[\s\S]*min-height:44px/);
   assert.match(compactCss, /\.workspace-subnav::-webkit-scrollbar\{display:none;?\}/);
   assert.match(compactCss, /\.kpi-grid,\.plan-kpis,\.report-kpis/);
@@ -810,10 +827,11 @@ test("keeps the notification center available during a fresh local schema startu
   assert.match(notificationsGet, /await notificationList\(d1,user\)/);
   assert.match(notifications, /FROM user_notifications WHERE user_id = \?/);
   assert.doesNotMatch(notificationsGet, /syncActionableNotifications|ensureSchema|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|\.run\(|\.batch\(/);
-  assert.match(notifications, /sqlite_master WHERE type = 'table'/);
-  assert.match(notifications, /hasPurchases/);
-  assert.match(notifications, /hasTransfers/);
-  assert.match(notifications, /return Response\.json\(\{ notifications: await notificationList\(d1,user\) \}\)/);
+  const assignments=await readFile(new URL('../app/lib/assigned-notifications.mjs',import.meta.url),'utf8');
+  assert.match(assignments,/sqlite_master WHERE type='table'/);
+  assert.match(assignments,/tables.has\('warehouse_transfers'\)/);
+  assert.doesNotMatch(assignments,/\.run\(|\.batch\(/);
+  assert.match(notifications, /return Response\.json\(\{ notifications: await notificationList\(d1,user\) \}/);
 });
 
 test("lets several users hold and manage independent access to one warehouse", async () => {
@@ -843,7 +861,7 @@ test("uses only specialist QC forms and keeps operational API routes behind an i
   assert.match(workflow, /ثبت QC فقط از بخش فرم‌ها و بازرسی QC انجام می‌شود/);
 
   const apiRoot = new URL("../app/api/", import.meta.url);
-  const publicRoutes = new Set(["auth/login/route.ts", "auth/logout/route.ts", "auth/me/route.ts", "auth/pin-recovery/route.ts", "v1/health/route.ts"]);
+  const publicRoutes = new Set(["auth/login/route.ts", "auth/sms-login/route.ts", "auth/logout/route.ts", "auth/me/route.ts", "auth/pin-recovery/route.ts", "v1/health/route.ts"]);
   const entries = await readdir(apiRoot, { recursive: true });
   const routes = entries.filter((entry) => entry.endsWith("route.ts"));
   assert.ok(routes.length > 20, "دامنه آزمون باید بیشتر APIهای عملیاتی را پوشش دهد");
@@ -863,8 +881,8 @@ test("standardizes operation feedback, formatted executive quantities, and the p
   assert.match(page, /function OperationFeedback/);
   assert.match(page, /شماره سند:/);
   assert.match(page, /<IntegerInput[\s\S]{0,100}name="targetCount"[\s\S]{0,100}min=\{1\}/);
-  assert.match(page, /function CollapsibleFilters/);
-  assert.match(page, /<CollapsibleFilters[\s\S]{0,100}title="فیلتر گزارش"/);
+  // Report filter expansion is covered by management-reports.browser.test.mjs.
+  // Report filter interaction is covered by management-reports.browser.test.mjs; the report no longer uses this private component.
   assert.match(page, /const canOpenView = \(target: View\) =>\s*allowedViews\.has\(target\)/);
   assert.match(page, /useGrouping: false/);
   assert.match(css, /\.operation-feedback/);

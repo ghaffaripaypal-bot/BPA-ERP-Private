@@ -1,0 +1,37 @@
+{
+  "version": "0.21.95",
+  "date": "2026-10-02",
+  "baseCommit": "0990fb4",
+  "focusedTests": {
+    "tests": 120,
+    "passed": 120,
+    "failed": 0,
+    "command": "node --test tests/warehouse-form.test.mjs tests/cleanroom-matching.test.mjs tests/form-context.test.mjs tests/release-foundations.test.mjs"
+  },
+  "fullTests": {
+    "tests": 356,
+    "passed": 356,
+    "failed": 0,
+    "command": "pnpm run verify:release"
+  },
+  "finalTypecheck": "passed",
+  "finalBuild": "passed after pending-handover filter protection",
+  "dryRun": "passed",
+  "browserUsed": false,
+  "authenticatedLiveAcceptance": "open",
+  "productionTestRecordsCreated": false,
+  "migrationRequired": false,
+  "sourceHashes": {
+    "app/page.tsx": "2e8de34c6ff7407cae474db50f517bd089a8b2b85f047807d1a4b64a61dabacc",
+    "app/lib/warehouse-form.mjs": "13cf47e79232c7b168bc32c681e9965dc70bb102da8830d79c9a2b98f3c29333",
+    "app/lib/cleanroom-matching.mjs": "b7f1b60690109087881c689a3c7abb6ae0ed6752d926b1034f478aa6223aaaeb",
+    "app/globals.css": "a38a0b45344440d8419d3b98de63801f0c85410c34a96b4159f3de8e571ca2cd",
+    "package.json": "a2bf44c819f5258638e12898f8642aa3dfdfade7d4751444431052c9f4e26f52"
+  },
+  "codeCommit": "4b1df90fb0cb2703f66fbfc905a4fb759e9c04c6",
+  "workerVersionId": "27296c4c-b40c-4bcb-bc1a-8c59d492d86b",
+  "githubBranch": "codex/release-02116",
+  "publicSmoke": "passed on both domains",
+  "reportLocalLinksAndVazirFont": "passed",
+  "reportVisualReview": "not performed"
+}

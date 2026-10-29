@@ -1,0 +1,18 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {mkdir} from 'node:fs/promises';import {fileURLToPath} from 'node:url';
+import {createServer} from 'vite';
+const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
+await mkdir(new URL('../output/injection-formula/',import.meta.url),{recursive:true});
+for(const width of [1440,390])test('real injection form calculates mass, keeps good/reject separate and preserves failed input '+width,{timeout:180000},async t=>{const root=fileURLToPath(new URL('../',import.meta.url));const vite=await createServer({root,configFile:root+'tests/fixtures/operation-vite.config.mjs',css:{postcss:{plugins:[]}},server:{host:'127.0.0.1',port:0}});await vite.listen();t.after(()=>vite.close());
+ const browser=await chromium.launch({headless:true,channel:'msedge'});try{const page=await browser.newPage({viewport:{width,height:900}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('http://127.0.0.1:'+vite.httpServer.address().port+'/tests/fixtures/injection-grams.html',{waitUntil:'commit'});await page.getByLabel('مواد تحویل‌گرفته‌شده از انبار',{exact:true}).waitFor({timeout:90000});await page.getByLabel('مواد تحویل‌گرفته‌شده از انبار',{exact:true}).selectOption('MAT-1');
+ assert.equal(await page.getByText('مرجع فرم',{exact:true}).count(),0);await page.getByLabel('دستگاه',{exact:true}).selectOption('INJ-2');await page.getByLabel('قالب',{exact:true}).selectOption('MOLD-2');
+ const fill=async(shots,good,reject,runner)=>{await page.getByLabel('وزن یک قطعه (گرم)',{exact:true}).fill('20');await page.getByLabel('کویتهٔ فعال',{exact:true}).fill('2');await page.getByLabel('تعداد ضرب',{exact:true}).fill(String(shots));await page.getByLabel('تعداد سالم',{exact:true}).fill(String(good));await page.getByLabel('ضایعات',{exact:true}).fill(String(reject));await page.getByLabel('راهگاه (گرم)',{exact:true}).fill(String(runner));};
+ await fill(100,190,10,125);await page.getByLabel('کلوخه و دورریز اضافه (گرم)',{exact:true}).fill('50');assert.equal(await page.locator('input[name="materialKg"]').inputValue(),'4.175');assert.equal(await page.getByLabel('تعداد کل',{exact:true}).inputValue(),'200');
+ await page.getByLabel('وزن یک قطعه (گرم)',{exact:true}).fill('50');await page.getByText('مصرف محاسبه‌شده از ماندهٔ مواد تحویل‌شده بیشتر است.',{exact:true}).waitFor();await page.getByLabel('وزن یک قطعه (گرم)',{exact:true}).fill('20');
+ await page.locator('.workflow-form select').filter({has:page.locator('option[value="1"]')}).selectOption('1');await page.locator('input[name="outputLotNumber"]').fill('LOT-LOCAL');
+ await page.getByRole('button',{name:'ثبت نهایی فرم تزریق',exact:true}).click();await page.getByText('فرم ثبت شد · WF-LOCAL',{exact:true}).waitFor();assert.equal(await page.getByLabel('وزن یک قطعه (گرم)',{exact:true}).inputValue(),'');
+ await fill(10,20,0,25);await page.getByRole('button',{name:'ثبت نهایی فرم تزریق',exact:true}).click();await page.getByText('خطای آزمایشی؛ داده حفظ شود',{exact:true}).waitFor();assert.equal(await page.getByLabel('راهگاه (گرم)',{exact:true}).inputValue(),'25');
+ const sent=await page.evaluate(()=>window.__injectionPayloads);assert.equal(sent[0].materialKg,'4.175');assert.equal(sent[1].materialKg,'0.425');assert.equal(sent[0].injectionConsumption.cavities,'2');assert.equal(sent[0].injectionConsumption.runnerScrapKg,0.125);assert.equal(sent[0].scrapCount,10);
+ assert.deepEqual(errors,[]);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.screenshot({path:fileURLToPath(new URL('../output/injection-formula/form-'+width+'.png',import.meta.url)),fullPage:true});
+ }finally{await browser.close();}
+});

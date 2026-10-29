@@ -1,0 +1,26 @@
+.form-review{border:1px solid var(--line,#d9e3e7);border-radius:14px;padding:14px;background:var(--paper,#fff);margin-block:14px;color:var(--ink,#193e51)}
+.form-review-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.form-review-heading span,.form-review p{font-size:13px;line-height:1.9;color:var(--muted,#59707b)}
+.form-review ul{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:4px}
+.form-review button{width:100%;min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:right;border:0;border-radius:8px;padding:9px 10px;background:transparent;color:inherit;font:inherit;font-size:13px;line-height:1.8;white-space:normal}
+.form-review button:hover,.form-review button:focus-visible{background:var(--mint,#edf3f5);outline:2px solid var(--green,#177287);outline-offset:1px}
+.module-save-receipt{border-inline-start:4px solid #417e64;padding:12px 16px;margin-block:12px;border-radius:10px;background:var(--paper,#fff);font-size:14px;line-height:1.9;overflow-wrap:anywhere}
+.module-fields{border:0;padding:0;margin:0;min-width:0}
+.qc-form-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-block-start:18px;border-block-start:1px solid var(--line,#d9e3e7);padding-block-start:14px}
+.qc-form-actions p{flex:1;min-width:180px;margin:0;font-size:13px;line-height:1.9}
+.qc-criteria-table td{vertical-align:top;overflow-wrap:anywhere}
+.qc-result-badge{display:inline-block;border-radius:7px;padding:4px 9px;white-space:nowrap}
+.qc-result-badge.pass{background:#e5f3e9;color:#215936}
+.qc-result-badge.fail{background:#fff0ec;color:#922f22}
+@media(max-width:640px){
+ .form-review{padding:12px}
+ .qc-criteria-table{overflow:visible}
+ .qc-criteria-table table,.qc-criteria-table tbody{display:block;width:100%;min-width:0}
+ .qc-criteria-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .qc-criteria-table tr{display:grid;grid-template-columns:minmax(0,1fr);border:1px solid var(--line,#d9e3e7);border-radius:12px;margin-block:10px;padding:10px;background:var(--paper,#fff)}
+ .qc-criteria-table td{display:block;border:0;padding:7px 0;min-width:0;text-align:right}
+ .qc-criteria-table td::before{content:attr(data-label);display:block;font-weight:700;font-size:12px;margin-block-end:5px;color:var(--muted,#59707b)}
+ .qc-entity-workspace .qc-criteria-table td input,.qc-entity-workspace .qc-criteria-table td select{width:100%;max-width:none;min-width:0;min-height:44px}
+ .qc-form-actions{align-items:stretch;flex-direction:column}
+ .qc-form-actions .primary{width:100%;min-height:48px}
+}

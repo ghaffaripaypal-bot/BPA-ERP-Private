@@ -11,7 +11,20 @@ async function handle(request: Request, cancel: boolean) {
     const definition = operationScopeDefinition(scope);
     if (!definition || !/^[a-zA-Z0-9-]{16,80}$/.test(key) || !/^[a-f0-9]{64}$/.test(hash)) return Response.json({error:'شناسه درخواست معتبر نیست.'},{status:400});
     await requireRolePermission(user, definition.view, 'view');
+    if(scope==='purchase-cleanroom:dispatch'||scope==='purchase-cleanroom:receive'){
+      if(user.id!==(scope.endsWith(':dispatch')?'usr-ghavamzadeh':'usr-vahedi'))throw new Error('ROLE_PERMISSION_DENIED');
+      await requireRolePermission(user,'transfer',scope.endsWith(':dispatch')?'record':'approve');
+    }
+    if(scope==='packaging:receive'){
+      if(user.id!=='usr-danesh')throw new Error('ROLE_PERMISSION_DENIED');
+      await requireRolePermission(user,'packaging','record');
+      await requireRolePermission(user,'packaging:batches','record');
+    }
     if (cancel) {
+      if (definition.view === 'purchase') {
+        const action = scope.slice('purchase:'.length);
+        if ((['under-review','approve','reject'].includes(action) && user.id !== 'usr-milad-zamani') || (action === 'edit-request' && ['usr-saghian','usr-ghavamzadeh'].includes(user.id)) || (['start-purchase','mark-purchased'].includes(action) && user.id !== 'usr-saghian') || (action === 'mark-received' && user.id !== 'usr-ghavamzadeh')) throw new Error('ROLE_PERMISSION_DENIED');
+      }
       await requireRolePermission(user, definition.view, definition.permission || 'record');
       if(definition.qc)await requireRolePermission(user,'qc-inspections','approve');
     }

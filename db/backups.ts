@@ -1,3 +1,6 @@
+import {fullBackupHealth} from '../app/lib/full-backup-health.mjs';
+import * as fullBackupJobs from '../deployment/node-host/full-backup-runs.mjs';
+export {fullBackupJobs};
 export type BackupBindings = { DB: D1Database; BPA_FILES?: R2Bucket };
 
 export type BackupSnapshot = {
@@ -11,11 +14,16 @@ export type BackupSnapshot = {
 };
 
 const protectedTables = new Set([
+  "full_backup_runs",
+  "full_backup_destinations",
   "operation_revision",
   "production_calendar_months",
   "factory_users",
   "app_sessions",
   "role_permissions",
+  "user_permission_overrides",
+  "access_subject_versions",
+  "access_migration_markers",
   "api_tokens",
   "api_access_tokens",
   "pin_reset_tokens",
@@ -119,12 +127,50 @@ async function ensureBackupHistory(d1: D1Database) {
 
 export async function runDailyBackup(bindings: BackupBindings) {
   await ensureBackupHistory(bindings.DB);
+  try {
   const snapshot = await createBackupSnapshot(bindings.DB, "سامانه خودکار");
   const key = await storeBackup(bindings.BPA_FILES, snapshot, "daily");
   const retention = await retainLatestBackups(bindings.BPA_FILES!, 7);
   await bindings.DB.prepare(`INSERT INTO maintenance_backup_history
     (id, action, file_name, schema_version, table_count, record_count, detail, created_by_user_id, created_by_name)
     VALUES (?, 'auto_export', ?, ?, ?, ?, ?, 'system', 'سامانه خودکار')`)
-    .bind(`BKH-${crypto.randomUUID()}`, key, snapshot.schemaVersion, snapshot.tables.length, backupRecordCount(snapshot), `پشتیبان روزانه R2؛ نگهداری مجموعاً ۷ نسخه دستی و خودکار؛ حذف‌شده: ${retention.deleted}`).run();
+    .bind(`BKH-${crypto.randomUUID()}`, key, snapshot.schemaVersion, snapshot.tables.length, backupRecordCount(snapshot), `پشتیبان روزانهٔ سامانه؛ نگهداری مجموعاً ۷ نسخه دستی و خودکار؛ حذف‌شده: ${retention.deleted}`).run();
   return { key, ...retention };
+  } catch(error) {
+    // Never persist an exception string: it can contain private object paths.
+    try {
+      await bindings.DB.prepare(`INSERT INTO maintenance_backup_history (id,action,detail,created_by_user_id,created_by_name)
+        VALUES (?, 'auto_export_failed', 'تهیه، ذخیره یا تکمیل نگهداری پشتیبان خودکار کامل نشد؛ بررسی نتیجهٔ ذخیره لازم است.', 'system', 'سامانه خودکار')`).bind(`BKH-${crypto.randomUUID()}`).run();
+      await monitorBackup(bindings.DB);
+    } catch {console.error('BACKUP_FAILURE_REPORT_FAILED');}
+    throw error;
+  }
+}
+
+export async function readBackupHealth(d1:D1Database,now=new Date()) {
+  const present=await d1.prepare("SELECT COUNT(*) AS n FROM sqlite_schema WHERE type='table' AND name IN ('full_backup_runs','full_backup_destinations')").first<{n:number}>();
+  if(present?.n!==2)return fullBackupHealth([],now);
+  // Independent of archive, file store, legacy JSON and Google Drive availability.
+  const rows=await d1.prepare(`SELECT r.id,r.status,r.started_at AS startedAt,r.finished_at AS finishedAt,
+    r.replica_required AS replicaRequired,r.bytes,r.table_count AS tableCount,r.record_count AS recordCount,r.object_count AS objectCount,
+    CASE WHEN p.status='verified' THEN 1 ELSE 0 END AS primaryVerified,
+    CASE WHEN g.status='verified' THEN 1 ELSE 0 END AS driveVerified
+    FROM full_backup_runs r LEFT JOIN full_backup_destinations p ON p.run_id=r.id AND p.destination='primary'
+    LEFT JOIN full_backup_destinations g ON g.run_id=r.id AND g.destination='drive'
+    WHERE r.id IN (SELECT id FROM full_backup_runs ORDER BY started_at DESC,id DESC LIMIT 1)
+      OR r.id IN (SELECT id FROM full_backup_runs WHERE status='succeeded' ORDER BY finished_at DESC LIMIT 1)
+      OR r.id IN (SELECT id FROM full_backup_runs WHERE status='failed' ORDER BY finished_at DESC LIMIT 1)`)
+    .all<{id:string;status:string;startedAt:string;finishedAt:string;replicaRequired:number;bytes:number;tableCount:number;recordCount:number;objectCount:number;primaryVerified:number;driveVerified:number}>();
+  return fullBackupHealth(rows.results,now);
+}
+
+export async function monitorBackup(d1:D1Database,now=new Date()) {
+  const health=await readBackupHealth(d1,now);
+  if(!['failed','overdue'].includes(health.status))return health;
+  if(health.status==='failed'){await fullBackupJobs.notifyFullBackupFailure(d1,health.lastFailedRunId);return health;}
+  await d1.prepare(`INSERT OR IGNORE INTO user_notifications (id,dedupe_key,user_id,title,detail,target_view)
+    SELECT ?,?,'usr-milad-zamani','نیاز به بررسی پشتیبان خودکار',?,'backup'
+    WHERE EXISTS (SELECT 1 FROM factory_users WHERE id='usr-milad-zamani' AND is_active=1)`)
+    .bind(`NOTIF-${crypto.randomUUID()}`,`full-backup-overdue:${health.expectedAt||health.latestRunId}`,health.message).run();
+  return health;
 }

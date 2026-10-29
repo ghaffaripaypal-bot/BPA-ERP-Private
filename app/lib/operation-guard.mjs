@@ -33,8 +33,9 @@ export async function beginOperation(d1, request, userId, scope, payload) {
     },
     /** @param {()=>Promise<Response>} perform
      * @param {(result:{id:string})=>Promise<Response>} replay
+     * @param {string} [conflictMessage]
      */
-    async run(perform, replay) {
+    async run(perform, replay, conflictMessage='مانده موجودی یا خروجی هم‌زمان تغییر کرده است؛ فهرست را تازه و مقدار را بررسی کنید. ثبت انجام نشد.') {
       const respond = response => {
         if (committed) { response.headers.set('Idempotency-Key',key); response.headers.set('Idempotency-Status',replayed?'replayed':'committed'); }
         return response;
@@ -63,7 +64,7 @@ export async function beginOperation(d1, request, userId, scope, payload) {
         // These errors abort the database batch. A corrected form is a new
         // operation; authentication failures outside this boundary are not.
         if (error instanceof Error && error.message.includes('PERIOD_CLOSED')) return rejected(Response.json({error:'این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید.'},{status:409}));
-        if (isStockTransactionConflict(error) || error instanceof Error && /STAPLER_OUTPUT_CONFLICT|STAPLER_OUTPUT_IMMUTABLE/.test(error.message)) return rejected(Response.json({error:'مانده موجودی یا خروجی هم‌زمان تغییر کرده است؛ فهرست را تازه و مقدار را بررسی کنید. ثبت انجام نشد.'},{status:409}));
+        if (isStockTransactionConflict(error) || error instanceof Error && /STAPLER_OUTPUT_CONFLICT|STAPLER_OUTPUT_IMMUTABLE/.test(error.message)) return rejected(Response.json({error:error instanceof Error&&error.message.includes('purchase cleanroom custody')?'این مقدار برای تحویل و شمارش خرید کلین‌روم رزرو است؛ فقط موجودی آزاد را خارج کنید یا تحویل اختصاصی خرید را ثبت کنید.':conflictMessage},{status:409}));
         throw error;
       }
     },

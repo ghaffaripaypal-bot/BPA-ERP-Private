@@ -1,0 +1,26 @@
+{
+  "user_agent": "BPA-release-verification/0.21.98",
+  "initial_default_python_user_agent_status": 403,
+  "responses": [
+    {
+      "url": "https://kavkanabadi.site/api/payroll",
+      "unauthenticated_status": 401,
+      "content_type": "application/json"
+    },
+    {
+      "url": "https://kavkanabadi.site/api/personnel-summary",
+      "unauthenticated_status": 401,
+      "content_type": "application/json"
+    },
+    {
+      "url": "https://bpa-erp.ghaffaripaypal.workers.dev/api/payroll",
+      "unauthenticated_status": 401,
+      "content_type": "application/json"
+    },
+    {
+      "url": "https://bpa-erp.ghaffaripaypal.workers.dev/api/personnel-summary",
+      "unauthenticated_status": 401,
+      "content_type": "application/json"
+    }
+  ]
+}

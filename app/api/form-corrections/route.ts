@@ -32,7 +32,7 @@ export async function POST(request: Request) {
     if (!allowedSourceTypes.has(sourceType) || !sourceId || !reason) return Response.json({ error: "فرم مرجع و علت اصلاح الزامی است." }, { status: 400 });
     const d1 = await ensureSchema();
     const table = sourceType === "module" ? "module_records" : "workflow_records";
-    const original = await d1.prepare(`SELECT created_by_user_id as createdByUserId FROM ${table} WHERE id = ?`).bind(sourceId).first<{ createdByUserId: string }>();
+    const original = await d1.prepare(`SELECT ${sourceType==='module'?'operator_user_id':'created_by_user_id'} as createdByUserId FROM ${table} WHERE id = ?`).bind(sourceId).first<{ createdByUserId: string }>();
     if (!original) return Response.json({ error: "فرم مرجع پیدا نشد." }, { status: 404 });
     const isManager = isProductionManager(user);
     if (!isManager && original.createdByUserId !== user.id) return Response.json({ error: "فقط ثبت‌کننده فرم یا مدیر تولید می‌تواند اصلاحیه ثبت کند." }, { status: 403 });

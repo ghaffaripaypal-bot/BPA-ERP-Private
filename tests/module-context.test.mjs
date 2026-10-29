@@ -1,6 +1,34 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildModuleContext, previousModuleSources, belongsToModule, qualityYield, decodeModuleDetails, encodeModuleDetails, validateDetailRows, updateDetailRow } from "../app/lib/module-context.mjs";
+import * as contextHelpers from '../app/lib/module-context.mjs';
+
+test('trocar H has a clear catalogue label while its frozen part value is preserved',()=>{
+ assert.equal(typeof contextHelpers.modulePartLabel,'function');
+ assert.equal(contextHelpers.modulePartLabel('اچ','تروکار 10'),'اچ (H) · ET013');
+ assert.equal(contextHelpers.modulePartLabel('اچ','استپلر 60P'),'اچ');
+});
+
+test('legacy source and BOM sections cannot reintroduce a printing operation for clips',()=>{
+ const r=buildModuleContext([{family:'clip',label:'چاپ قطعات',parts:[]},{family:'clip',label:'ماژول چسب',parts:['چسب']}],[{section:'چاپ قطعات',itemName:'بلیستر'}]);
+ assert.equal(r.some(row=>row.label==='چاپ قطعات'),false);
+});
+
+test('clip waste choices include same-size blister, Tyvek and grade paper without changing standard inputs',()=>{
+ assert.equal(typeof contextHelpers.moduleWasteParts,'function');
+ const modules=[{label:'ماژول چسب ایکس لارج',parts:['ماژول مونتاژ ایکس لارج','چسب']},{label:'بسته بندی ایکس لارج',group:'packaging',parts:['بلیستر ایکس لارج','تایوک چاپدار ایکس لارج']},{label:'بسته بندی ایکس لارج- گرید پیپر',group:'packaging',parts:['بلیستر ایکس لارج','تایوک گرید پیپر']}];
+ assert.deepEqual(contextHelpers.moduleWasteParts('هموکلیپس XLarge','ماژول چسب ایکس لارج',modules),['ماژول مونتاژ ایکس لارج','چسب','بلیستر ایکس لارج','تایوک چاپدار ایکس لارج','تایوک گرید پیپر']);
+ assert.deepEqual(modules[0].parts,['ماژول مونتاژ ایکس لارج','چسب']);
+ assert.deepEqual(contextHelpers.moduleWasteParts('تروکار 10','ماژول چسب ایکس لارج',modules),modules[0].parts);
+});
+
+test('owner printing parts replace legacy list and clips have no printing operation',()=>{
+ const stapler=buildModuleContext([{family:'stapler',label:'legacy',parts:[]}]);
+ assert.deepEqual(stapler.find(r=>r.label==='چاپ قطعات').parts,['محافظ شفت کوچک','محافظ شفت بزرگ','قفل استپلر']);
+ assert.equal(buildModuleContext([{family:'clip',label:'مونتاژ',parts:[]}]).some(r=>r.label==='چاپ قطعات'),false);
+ const trocar=buildModuleContext([{family:'trocar-dual',label:'ماژول — سایز 5',parts:[]}]);
+ assert.ok(trocar.find(r=>r.label==='چاپ قطعات').parts.includes('درب کانولا سایز 5'));
+});
 
 const lines = [
   { section: "ماژول مونتاژ Large", itemName: "کارتریج Large" },
@@ -68,13 +96,14 @@ test("updates capture primitive values without retaining a DOM event or changing
   assert.equal(rows[0].part, "A");
 });
 
-test("Stapler previous returns follow explicit WIP graph including fire output alias", () => {
+test("Stapler previous returns follow physical WIP graph without treating fire QC as packaging input", () => {
   const modules = buildModuleContext([{ family: "stapler", label: "legacy", parts: [] }], []);
   for (const [stage, count] of [["ربات سوزن", 1], ["مونتاژ هولدر فلزی محصول نهایی", 1], ["مونتاژ هولدر فلزی فایر", 1], ["مونتاژ فک فلزی", 4], ["پرچ بغل", 1]]) {
     assert.equal(previousModuleSources(stage, modules, []).length, count, stage);
   }
   const packaging = modules.find(row => row.label === "بسته بندی");
-  assert.ok(previousModuleSources(packaging.label, modules, []).some(row => row.label === "مونتاژ هولدر فلزی فایر"));
+  assert.equal(previousModuleSources(packaging.label, modules, []).some(row => row.label === "مونتاژ هولدر فلزی فایر"),false);
+  assert.ok(previousModuleSources(packaging.label, modules, []).some(row => row.label === "پرچ نهایی هولدر و فک فلزی"));
   assert.deepEqual(previousModuleSources("ربات پوشر", modules, []), []);
 });
 

@@ -1,0 +1,15 @@
+✔ personnel numbers use natural numeric order across Persian digits, inactive rows and coded identities (2.1591ms)
+✔ baseline hourly entry accepts hours and hour-minute notation without changing existing stored minutes (12.4197ms)
+✔ annual baseline contributes to the report and nine hourly hours carry to a day exactly once (0.6254ms)
+✔ payroll personnel list sorts numerically and baseline totals exclude leave already covered by the baseline (804.0225ms)
+✔ baseline accepts hours, preserves old minute clients and reports annual consumption instead of zero (506.1628ms)
+✔ leave edits and removals update reports, keep audit and deny record-only users and stale changes (555.9989ms)
+✔ leave creation edits and deletion roll back on audit failure and concurrent changes are rejected atomically (468.0459ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2982.3447

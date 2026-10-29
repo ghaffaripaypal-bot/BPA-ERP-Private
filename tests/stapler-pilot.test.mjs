@@ -24,7 +24,15 @@ test("Stapler 60P route preserves the approved multi-stage and reusable-item rul
 test("Stapler packaging holds the selected authentic-label variant as an explicit input", () => {
   const packaging = stageById("packaging");
   assert.equal(packaging.output, "استپلر60P");
-  assert.equal(packaging.inputs.find((line) => line.name === "لیبل محصول")?.quantity, 1.175);
+  assert.equal(packaging.inputs.find((line) => line.name === "لیبل محصول")?.quantity, 1);
   assert.equal(packaging.inputs.find((line) => line.name === "برچسب اصالت")?.quantity, 1);
-  assert.equal(packaging.inputs.filter((line) => line.kind === "wip").length, 2);
+  assert.equal(packaging.inputs.filter((line) => line.kind === "wip").length, 1);
+});
+
+test('fire QC is record-only and never a fabricated packing material; holder fire retains its own identity',()=>{
+ assert.equal(STAPLER_STAGES.find(s=>s.name==='QC فایر').qualityOnly,true);
+ assert.deepEqual(STAPLER_STAGES.find(s=>s.name==='QC فایر').inputs,[]);
+ assert.equal(stageById('packaging').inputs.some(i=>i.name==='ماژول فایر'),false);
+ assert.equal(stageById('holder-fire').output,'مونتاژ هولدر فلزی فایر');
+ assert.equal(stageOutputCode(stageById('holder-fire').output),'WIP-STP-HOLDER-FIRE');
 });

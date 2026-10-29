@@ -1,0 +1,12 @@
+{
+  "archiveSha256": "9ee1a4db0b0976acd5086de2d1a6f940fb877e5c078494fad692af2472c44d8d",
+  "sourceSheets": 86,
+  "extractedRows": 86,
+  "missingOrChanged": [],
+  "extra": [],
+  "stages": {
+    "incoming": 6,
+    "injection": 47,
+    "imported": 33
+  }
+}

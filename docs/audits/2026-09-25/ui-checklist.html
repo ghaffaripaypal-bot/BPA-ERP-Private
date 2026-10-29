@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>چک‌لیست بازبینی UI/UX BPA ERP — نسخه ۰.۲۱.۸۰</title>
+<style>
+@font-face{font-family:Vazir;src:url('../../../public/fonts/Vazir.ttf') format('truetype')}
+*{box-sizing:border-box}body{margin:0;background:#f2f6f9;color:#18364c;font:15px/1.9 Vazir,Tahoma,sans-serif}main{max-width:1080px;margin:auto;padding:24px 18px 70px}header{background:#173d5b;color:white;border-radius:20px;padding:25px 30px;border-bottom:4px solid #dfb75c}h1{font-size:28px;margin:2px 0}h2{font-size:21px;margin:28px 0 12px}h3{font-size:17px;margin:16px 0 8px}p{margin:7px 0}small,.muted{color:#536d80}header small{color:#dcebf4}.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:20px 0}.card,.panel{background:white;border:1px solid #d7e3ea;border-radius:13px;padding:16px}.card b{display:block;font-size:23px;color:#17648d}.card span{font-size:12px}.panel{margin:12px 0}.done{color:#196f53;background:#eaf7f0}.pending{color:#855920;background:#fff2dc}.risk{color:#9a392d;background:#ffe9e6}.pill{display:inline-block;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:bold}table{width:100%;border-collapse:collapse}th,td{padding:10px 12px;border-bottom:1px solid #e2eaf0;text-align:right;vertical-align:top}th{background:#eef5f8}details{border:1px solid #d7e3ea;border-radius:10px;background:#fff;margin:8px 0}summary{cursor:pointer;padding:10px 14px;min-height:44px;font-weight:bold}details ul{margin:0;padding:0 38px 14px}li{padding:2px 0}.note{border-right:4px solid #d8a643;background:#fff8e8;padding:12px 16px;border-radius:10px}a{color:#126991}.table-wrap{overflow:auto}.checklist li{margin:4px 0}@media(max-width:650px){main{padding:12px 10px 50px}header{padding:20px}h1{font-size:23px}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}table{min-width:760px}.panel{padding:12px}}@media print{body{background:white}main{max-width:none;padding:0}.panel,.card,details{break-inside:avoid}}
+</style>
+</head>
+<body><main>
+<header><small>سامانه یکپارچه کارخانه · هدف بسته‌شده UI/UX</small><h1>چک‌لیست بازبینی رابط</h1><p>وضعیت آمادهٔ GitHub تا نسخهٔ ۰.۲۱.۸۰ · ۴ مهر ۱۴۰۵</p></header>
+<div class="cards"><div class="card"><b>۰.۲۱.۸۰</b><span>نسخهٔ live/local/GitHub منتشرشده</span></div><div class="card"><b>۶۶+</b><span>مقصد و زیرمسیرهای نقش جامع در محدودهٔ ممیزی</span></div><div class="card"><b>۲۹۰</b><span>آزمون واحد موفق در verify:release فعلی</span></div><div class="card"><b>۰</b><span>ثبت عملیاتی واقعی در ممیزی UI</span></div></div>
+<p class="note"><span class="pill done">انتشار public تأیید شد</span> Cloudflare نسخهٔ ۰.۲۱.۸۰ را از commit <code>515c704</code> با Worker Version ID <code>8abe9606-d4dc-4c4a-a80a-0556d89571a4</code> منتشر کرد. <code>pnpm run smoke:live</code> روی دامنهٔ اصلی و worker سبز شد؛ آزمون لاگین‌شدهٔ Codex و Brave برای داشبورد، پروفایل و مسیر واقعی ثبت آمار ماژول انجام شد و بدون overflow افقی و بدون خطای console بود.</p>
+<h2>وضعیت نسخه‌ها</h2>
+<div class="panel table-wrap"><table><thead><tr><th>نسخه</th><th>محدوده</th><th>شاهد فعلی</th><th>وضعیت</th></tr></thead><tbody>
+<tr><td>۰.۲۱.۷۸</td><td>هدر موبایل، جداسازی پروفایل/زنگوله/منو، drawer بسته</td><td>کد و CSS آماده؛ تصویر کاربر قبل از انتشار هنوز مشکل را نشان می‌داد</td><td><span class="pill pending">نیازمند مشاهدهٔ live</span></td></tr>
+<tr><td>۰.۲۱.۷۹</td><td>نوار پایین موبایل، breadcrumb و hover/sidebar</td><td>کامیت GitHub، build و تست‌های انتشار</td><td><span class="pill pending">منتظر Cloudflare</span></td></tr>
+<tr><td>۰.۲۱.۸۰</td><td>درخت دسترسی نقش‌ها و جداسازی باز/بسته از انتخاب همه</td><td>verify:release، deploy Cloudflare و smoke عمومی هر دو دامنه</td><td><span class="pill pending">منتظر تست مدیر لاگین‌شده</span></td></tr>
+</tbody></table></div>
+<h2>اصلاحات آماده در بستهٔ فعلی</h2>
+<div class="panel table-wrap"><table><thead><tr><th>مورد</th><th>دسکتاپ</th><th>موبایل</th><th>معیار پذیرش پس از انتشار</th></tr></thead><tbody>
+<tr><td>نوار پایین موبایل</td><td>مشمول نیست</td><td>grid چهارستونه، برچسب کامل، شکست خط کنترل‌شده و active state واضح</td><td>چهار منوی پایین بدون بریدگی متن دیده شوند و مقصد فعال واضح باشد.</td></tr>
+<tr><td>هدر موبایل</td><td>پروفایل و اعلان مستقل‌اند</td><td>پروفایل، تاریخ، زنگوله و منو چهار ناحیهٔ جدا دارند</td><td>زنگوله به لوگو/پروفایل نچسبد و هیچ avatar یا لوگویی از کادر بیرون نزند.</td></tr>
+<tr><td>breadcrumb</td><td>لینک‌های جدا با hover/focus</td><td>لمس ۴۴ پیکسلی برای مقصدهای جدا</td><td>سامانه، گروه و صفحهٔ جاری مقصد درست داشته باشند.</td></tr>
+<tr><td>درخت دسترسی</td><td>دکمهٔ گروه جدا از انتخاب همه</td><td>کنترل‌ها تمام‌عرض و حداقل ۴۴ پیکسل</td><td>کلیک روی گروه فقط باز/بسته کند؛ انتخاب همه فقط مجوزهای همان گروه را تغییر دهد.</td></tr>
+<tr><td>نقش ممیز دیباگ ۰–۱۰۰</td><td>امکان اعطای همهٔ مجوزهای لازم برای تست نقش جامع</td><td>کنترل قابل لمس و خوانا</td><td>با نقش واقعی، همهٔ مسیرهای لازم برای ممیزی دیده و تست شوند.</td></tr>
+</tbody></table></div>
+<h2>چک‌لیست smoke test بعد از انتشار</h2>
+<section class="panel checklist"><ol>
+<li>ابتدا <code>pnpm run smoke:live</code> باید نسخهٔ ۰.۲۱.۸۰ و قراردادهای CSS عمومی موبایل را روی assetهای public دامنهٔ اصلی و worker تأیید کند.</li>
+<li>ورود با حساب مدیر: صفحهٔ تنظیم دسترسی نقش‌ها را باز کن؛ هر گروه باید با دکمهٔ خودش باز/بسته شود و انتخاب همه رفتار مستقل داشته باشد.</li>
+<li>ورود با حساب زمانی/نقش جامع: داشبورد موبایل ۳۹۰ پیکسل را ببین؛ زنگوله سمت راست کنار منو باشد، پروفایل در چپ بماند و لوگو بیرون کادر نیاید.</li>
+<li>در موبایل، چهار منوی پایین باید متن کامل داشته باشند: نمای کلی، گفت‌وگوی سازمانی، برنامهٔ تولید ماهانه، مرکز برنامه‌ریزی تولید.</li>
+<li>روی breadcrumb یک فرم تولید یا QC کلیک/لمس کن؛ سامانه/گروه/صفحه باید مقصد درست داشته باشند.</li>
+<li>در دسکتاپ، hover روی گروه‌های منوی راست و active state باید واضح‌تر از حالت عادی باشد.</li>
+<li>فرم‌های پرتکرار production/module/QC/purchase/finance فقط از نظر UI باز شوند؛ ثبت عملیاتی واقعی بدون تصمیم جدا انجام نشود.</li>
+</ol></section>
+<h2>بازماندهٔ هدف</h2>
+<div class="panel"><ul>
+<li><span class="pill pending">باز</span> آزمون زندهٔ Cloudflare ۰.۲۱.۸۰ در موبایل و دسکتاپ.</li>
+<li><span class="pill pending">باز</span> آزمون عملیاتی فیلدها، انتخاب‌گرها، خطاها، ذخیره و تأیید هر فرم؛ build به‌تنهایی این بخش را ثابت نمی‌کند.</li>
+<li><span class="pill pending">باز</span> ثبت تصویر/شاهد برای زنگوله، نوار پایین، درخت دسترسی و breadcrumb بعد از انتشار.</li>
+<li><span class="pill pending">باز</span> تطبیق همهٔ مسیرهای نقش جامع با نقش ۰–۱۰۰ پس از ساخت/تنظیم نهایی نقش تست.</li>
+</ul></div>
+<p class="muted">منبع: سورس فعلی، package version 0.21.80، یادداشت‌های 02179 و 02180، چک‌لیست Markdown همین پوشه، تست rendered-html و verify:release کامل روی بستهٔ ۰.۲۱.۸۰. این سند پذیرش نهایی هدف نیست؛ پذیرش نهایی به انتشار Cloudflare و مشاهدهٔ زندهٔ موارد بالا وابسته است.</p>
+</main></body></html>

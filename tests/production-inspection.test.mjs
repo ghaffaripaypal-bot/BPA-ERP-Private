@@ -20,7 +20,7 @@ test("A1 removes only the six-digit login hint and A2 starts fresh login on dash
   assert.match(login, /autoComplete="current-password"/);
   assert.match(login, /minLength=\{6\}/);
   assert.match(login, /maxLength=\{12\}/);
-  assert.match(page, /window\.history\.replaceState\(\{\}, "", "\/\?view=dashboard"\)/);
+  assert.match(page, /replaceAppLocation\(\{\}, "", "\/\?view=dashboard"\)/);
   assert.match(page, /requestedView[\s\S]{0,320}setLoggedIn\(true\)/, "authenticated refresh still honors its current view");
 });
 
@@ -247,7 +247,7 @@ test("production output is separate from operator waste and QC capture", async (
   const page=await readFile(new URL("../app/page.tsx",import.meta.url),"utf8");
   const route=await readFile(new URL("../app/api/workflow-records/route.ts",import.meta.url),"utf8");
   const forms=page.slice(page.indexOf("function FormsView("),page.indexOf("function SystemAlertsView("));
-  assert.match(forms,/تعداد خروجی محصول/);
+  assert.match(forms,/تعداد تولید محصول/);
   assert.doesNotMatch(forms,/name="operatorPersonnelId"|production-waste-title|production-inspection-title/);
   assert.match(route,/pending_qc/);
   assert.doesNotMatch(route,/INSERT INTO production_waste_rows|INSERT INTO production_in_process_inspections/);

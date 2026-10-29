@@ -1,0 +1,29 @@
+{
+  "ok": true,
+  "results": [
+    {
+      "base": "https://kavkanabadi.site",
+      "method": "GET",
+      "status": 401,
+      "protected": true
+    },
+    {
+      "base": "https://kavkanabadi.site",
+      "method": "POST",
+      "status": 401,
+      "protected": true
+    },
+    {
+      "base": "https://bpa-erp.ghaffaripaypal.workers.dev",
+      "method": "GET",
+      "status": 401,
+      "protected": true
+    },
+    {
+      "base": "https://bpa-erp.ghaffaripaypal.workers.dev",
+      "method": "POST",
+      "status": 401,
+      "protected": true
+    }
+  ]
+}

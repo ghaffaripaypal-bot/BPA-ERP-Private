@@ -1,27 +1,12 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { createServer as createNetServer } from "node:net";
-import { tmpdir } from "node:os";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createServer as createViteServer } from "vite";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const chromePath = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
 const evidenceDirectory = process.env.BPA_BROWSER_EVIDENCE_DIR || "";
-
-async function reservePort() {
-  const server = createNetServer();
-  await new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
-  });
-  const address = server.address();
-  await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
-  return typeof address === "object" && address ? address.port : 0;
-}
 
 async function eventually(read, description, timeoutMs = 15_000) {
   const deadline = Date.now() + timeoutMs;
@@ -34,42 +19,6 @@ async function eventually(read, description, timeoutMs = 15_000) {
   throw new Error(`Timed out waiting for ${description}; last value: ${String(lastValue)}`);
 }
 
-function connectToPage(webSocketDebuggerUrl) {
-  const socket = new WebSocket(webSocketDebuggerUrl);
-  const pending = new Map();
-  let sequence = 0;
-  socket.addEventListener("message", (event) => {
-    const message = JSON.parse(event.data);
-    if (!message.id || !pending.has(message.id)) return;
-    const { resolve, reject } = pending.get(message.id);
-    pending.delete(message.id);
-    if (message.error) reject(new Error(message.error.message));
-    else resolve(message.result);
-  });
-  return {
-    ready: new Promise((resolve, reject) => {
-      socket.addEventListener("open", resolve, { once: true });
-      socket.addEventListener("error", reject, { once: true });
-    }),
-    send(method, params = {}) {
-      const id = ++sequence;
-      return new Promise((resolve, reject) => {
-        pending.set(id, { resolve, reject });
-        socket.send(JSON.stringify({ id, method, params }));
-      });
-    },
-    close() {
-      if (socket.readyState === WebSocket.CLOSED) return Promise.resolve();
-      const closed = new Promise((resolve, reject) => {
-        socket.addEventListener("close", resolve, { once: true });
-        socket.addEventListener("error", reject, { once: true });
-      });
-      if (socket.readyState !== WebSocket.CLOSING) socket.close();
-      return closed;
-    },
-  };
-}
-
 async function evaluate(client, expression) {
   const result = await client.send("Runtime.evaluate", {
     expression,
@@ -80,6 +29,12 @@ async function evaluate(client, expression) {
     throw new Error(result.exceptionDetails.exception?.description || "Browser evaluation failed");
   }
   return result.result.value;
+}
+
+async function reloadFixture(client) {
+  const previousOrigin = await evaluate(client, "performance.timeOrigin");
+  await client.send("Page.reload", { ignoreCache: true });
+  await eventually(() => evaluate(client, `performance.timeOrigin !== ${previousOrigin} && document.readyState === "complete"`), "new fixture document after reload");
 }
 
 async function screenshot(client, name) {
@@ -109,12 +64,15 @@ const clickTextExpression = (text) => `(() => {
 })()`;
 
 test("isolated production interaction correction scenarios", async (t) => {
-  let chrome;
+  let browser;
+  let context;
   let client;
-  let profileDirectory;
   const vite = await createViteServer({
     root: repositoryRoot,
     configFile: false,
+    cacheDir: path.join(repositoryRoot, "output/browser-remediation-cache/production-interaction"),
+    css: { postcss: { plugins: [] } },
+    optimizeDeps: { noDiscovery: true, include: ["react", "react-dom", "react-dom/client", "react/jsx-runtime", "react/jsx-dev-runtime", "qrcode", "xlsx-js-style", "xlsx"] },
     appType: "spa",
     logLevel: "error",
     plugins: [{
@@ -130,51 +88,31 @@ test("isolated production interaction correction scenarios", async (t) => {
         );
       },
     }],
-    server: { host: "127.0.0.1", port: 0, strictPort: false },
+    server: { host: "127.0.0.1", port: 0, hmr: false, watch: null, strictPort: false },
   });
   t.after(async () => {
-    if (client) await client.close();
-    if (chrome?.exitCode === null) {
-      const exited = new Promise((resolve, reject) => {
-        chrome.once("exit", resolve);
-        chrome.once("error", reject);
-      });
-      if (!chrome.kill()) throw new Error("Failed to terminate headless Chrome");
-      await exited;
+    try {
+      await context?.close();
+    } finally {
+      try { await browser?.close(); }
+      finally { await vite.close(); }
     }
-    if (profileDirectory) await rm(profileDirectory, { recursive: true, force: true });
-    await vite.close();
   });
   await vite.listen();
+  await vite.warmupRequest("/tests/fixtures/production-interaction-harness.tsx");
+  await vite.waitForRequestsIdle();
   console.error("BROWSER_PHASE vite-ready");
   const viteAddress = vite.httpServer.address();
   assert.equal(typeof viteAddress, "object");
   const pageUrl = `http://127.0.0.1:${viteAddress.port}/tests/fixtures/production-interaction.html`;
 
-  profileDirectory = await mkdtemp(path.join(tmpdir(), "bpa-production-correction-"));
-  const debuggingPort = await reservePort();
-  chrome = spawn(chromePath, [
-    "--headless=new",
-    `--remote-debugging-port=${debuggingPort}`,
-    `--user-data-dir=${profileDirectory}`,
-    "--no-first-run",
-    "--no-default-browser-check",
-    "--disable-extensions",
-    "--window-size=1440,1100",
-    pageUrl,
-  ], { stdio: "ignore" });
-  const target = await eventually(async () => {
-    try {
-      const response = await fetch(`http://127.0.0.1:${debuggingPort}/json/list`);
-      const targets = await response.json();
-      return targets.find((entry) => entry.type === "page");
-    } catch {
-      return null;
-    }
-  }, "headless Chrome page target");
+  const { chromium } = await import(process.env.BPA_PLAYWRIGHT_MODULE || "playwright");
+  browser = await chromium.launch({ channel: "chrome", headless: true, timeout: 15_000 });
+  context = await browser.newContext({ viewport: { width: 1440, height: 1100 } });
+  const page = await context.newPage();
+  client = await context.newCDPSession(page);
+  await page.goto(pageUrl, { waitUntil: "load", timeout: 15_000 });
   console.error("BROWSER_PHASE chrome-target");
-  client = connectToPage(target.webSocketDebuggerUrl);
-  await client.ready;
   await client.send("Runtime.enable");
   await client.send("Page.enable");
 
@@ -197,7 +135,7 @@ test("isolated production interaction correction scenarios", async (t) => {
 
   await evaluate(client, clickTextExpression("Open Forms View"));
   await eventually(() => evaluate(client, `document.querySelector('[data-testid="active-view"]')?.textContent === 'Forms View'`), "Forms navigation");
-  await client.send("Page.reload", { ignoreCache: true });
+  await reloadFixture(client);
   await eventually(() => evaluate(client, `document.querySelector('[data-testid="active-view"]')?.textContent === 'Forms View'`), "refresh-preserved Forms view");
   console.error("BROWSER_PHASE reload-complete");
 
@@ -216,73 +154,32 @@ test("isolated production interaction correction scenarios", async (t) => {
     await eventually(() => evaluate(client, `[...document.querySelectorAll('select')].some((select) => select.value === ${JSON.stringify(orderId)})`), `${orderId} selection`);
   };
 
-  const exerciseSharedRows = async () => {
-    await evaluate(client, setValueExpression('input[type="search"]', "Operator One"));
-    await evaluate(client, setValueExpression('select[name="operatorPersonnelId"]', "PER-001"));
-    assert.equal(await evaluate(client, `document.querySelector('select[name="operatorPersonnelId"]').value`), "PER-001");
-    assert.equal(await evaluate(client, `Boolean(document.querySelector('input[name="operatorPersonnelId"]'))`), false);
-    await evaluate(client, clickTextExpression("افزودن ضایعات"));
-    assert.equal(await evaluate(client, `document.querySelectorAll('.production-waste-row').length`), 1);
-    await evaluate(client, clickTextExpression("افزودن بازرسی"));
-    await evaluate(client, clickTextExpression("افزودن بازرسی"));
-    await eventually(() => evaluate(client, `document.querySelectorAll('.production-inspection-card').length === 3`), "three inspections");
-    for (const [index, time] of ["09:00", "11:00", "14:00"].entries()) {
-      await evaluate(client, setValueExpression(`.production-inspection-card:nth-of-type(${index + 1}) input[type="time"]`, time));
-    }
-    return evaluate(client, `[...document.querySelectorAll('.production-inspection-card input[type="time"]')].map((node) => node.value).join(',')`);
+  const exerciseCurrentOutputForm = async (productName) => {
+    const state = await evaluate(client, `(() => ({
+      productDetails: document.body.innerText.includes("مشخصات محصول: " + ${JSON.stringify(productName)}),
+      counter: Boolean(document.querySelector('input[name="counter"]')),
+      lot: Boolean(document.querySelector('input[name="outputLotNumber"]')),
+      output: [...document.querySelectorAll("label")].some(label => label.textContent.includes("مسیر تحویل") && label.querySelector("input:disabled")?.value.length > 0),
+      moduleNotice: document.body.innerText.includes('اپراتور و ضایعات در آمار ماژول ثبت می‌شوند'),
+    }))()`);
+    assert.deepEqual(state, { productDetails: true, counter: true, lot: true, output: true, moduleNotice: true });
   };
 
   await selectOrder("order-trocar");
   console.error("BROWSER_PHASE trocar-selected");
-  assert.equal(await exerciseSharedRows(), "09:00,11:00,14:00");
-  console.error("BROWSER_PHASE trocar-rows");
-  await evaluate(client, setValueExpression("#workflow-total-count", "120"));
-  await evaluate(client, setValueExpression("#inspection-cumulative-0", "30"));
-  await evaluate(client, setValueExpression("#inspection-sample-0", "5"));
-  await evaluate(client, setValueExpression("#inspection-healthy-0", "2"));
-  await evaluate(client, setValueExpression("#inspection-rejected-0", "1"));
-  assert.equal(await evaluate(client, `document.querySelector('.production-count-check').classList.contains('bad')`), true);
-  await evaluate(client, setValueExpression("#inspection-healthy-0", "4"));
-  assert.equal(await evaluate(client, `document.querySelector('.production-count-check').classList.contains('ok')`), true);
-  assert.deepEqual(await evaluate(client, `({
-    total: document.querySelector('#workflow-total-count').value,
-    cumulative: document.querySelector('#inspection-cumulative-0').value,
-    sample: document.querySelector('#inspection-sample-0').value,
-  })`), { total: "120", cumulative: "30", sample: "5" });
-  const official = await evaluate(client, `(() => {
-    const rows = [...document.querySelectorAll('.production-criterion-row')];
-    const required = rows.map((row) => row.querySelector('input[type=number], select')).filter(Boolean);
-    return {
-      template: document.querySelector('.production-criteria-results > b')?.textContent || '',
-      rows: rows.length,
-      allRequired: required.every((node) => node.required),
-      emptyRequiredInvalid: required.every((node) => !node.checkValidity()),
-    };
-  })()`);
-  assert.deepEqual(official, {
-    template: "Official Trocar In-Process",
-    rows: 6,
-    allRequired: true,
-    emptyRequiredInvalid: true,
-  });
-  await screenshot(client, "02-trocar-official-criteria.png");
+  await exerciseCurrentOutputForm("Trocar 10D");
+  await screenshot(client, "02-trocar-output-form.png");
 
   await selectOrder("order-stapler");
   console.error("BROWSER_PHASE stapler-selected");
-  assert.equal(await exerciseSharedRows(), "09:00,11:00,14:00");
-  assert.match(await evaluate(client, `document.querySelector('.production-criteria-results')?.textContent || ''`), /Official Stapler In-Process/);
+  await exerciseCurrentOutputForm("Stapler 60");
 
   await selectOrder("order-clips");
   console.error("BROWSER_PHASE clips-selected");
-  assert.equal(await exerciseSharedRows(), "09:00,11:00,14:00");
-  const gap = await evaluate(client, `({
-    message: document.querySelector('.production-qc-gap')?.textContent || '',
-    criterionRows: document.querySelectorAll('.production-criterion-row').length,
-  })`);
-  assert.match(gap.message, /BUSINESS-DATA-GAP \/ معیار رسمی موجود نیست/);
-  assert.equal(gap.criterionRows, 0);
-  await screenshot(client, "03-polymer-clips-business-data-gap.png");
+  await exerciseCurrentOutputForm("Polymer Clips M");
+  await screenshot(client, "03-polymer-clips-output-form.png");
 
+  await evaluate(client, `[...document.querySelectorAll("[role=tab]")].find(button=>button.textContent.includes("سوابق ثبت‌ها")).click()`);
   const historical = await evaluate(client, `({
     loaded: document.body.innerText.includes('ORDER-HIST'),
     visibleHistoricalRows: [...document.querySelectorAll('.workflow-history tbody tr')].filter((row) => row.textContent.includes('ORDER-HIST')).length,
@@ -296,12 +193,11 @@ test("isolated production interaction correction scenarios", async (t) => {
       verdict: "PASS",
       login: { noSixDigitHint: true, freshDashboard: true, refreshPreservedForms: true },
       families: {
-        Trocar: { personnelSelect: true, waste: true, inspections: ["09:00", "11:00", "14:00"], officialCriteria: true },
-        Stapler: { personnelSelect: true, waste: true, inspections: ["09:00", "11:00", "14:00"], officialCriteria: true },
-        "Polymer Clips": { personnelSelect: true, waste: true, inspections: ["09:00", "11:00", "14:00"], businessDataGap: true, inventedCriteria: false },
+        Trocar: { productDetails: true, counter: true, outputLot: true, moduleNotice: true },
+        Stapler: { productDetails: true, counter: true, outputLot: true, moduleNotice: true },
+        "Polymer Clips": { productDetails: true, counter: true, outputLot: true, moduleNotice: true },
       },
-      totalIndependentFromSample: true,
-      healthyRejectedValidation: true,
+      outputFormKeepsQcAndModuleResponsibilitiesSeparate: true,
       historicalRecordWithoutChildrenLoaded: true,
       syntheticBackfillCreated: false,
     }, null, 2), "utf8");

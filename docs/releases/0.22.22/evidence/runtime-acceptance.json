@@ -1,0 +1,162 @@
+{
+  "version": "0.22.22",
+  "productionEnabled": true,
+  "databaseReadOnly": true,
+  "schemaMarkers": [
+    "0069-catalog-identity",
+    "0070-optional-mfa",
+    "0071-production-revisions"
+  ],
+  "mfaKeyConfigured": true,
+  "mfaEnabledAccounts": 0,
+  "catalogDecisions": 0,
+  "legacyRequest": {
+    "status": "requested",
+    "deliveredQty": 0
+  },
+  "revisions": 0,
+  "personnelWorkRows": 0,
+  "stockDifferences": 0,
+  "revisionGuards": [
+    "production_revisions_no_update",
+    "production_revisions_no_delete"
+  ],
+  "publicFiles": [
+    {
+      "path": "_headers",
+      "bytes": 115,
+      "sha256": "4841283d38231fbd2e315b941e96f15e3a97bba094e80b9fd4965f3253a2eb61"
+    },
+    {
+      "path": "_next/static/21e0545f-5648-406e-8cef-a6409c2f0e14/_buildManifest.js",
+      "bytes": 159,
+      "sha256": "47f02b34be6dc481257b6efce4c19e19111f37ef5c437f8ffed44f0da97fa9bb"
+    },
+    {
+      "path": "_next/static/21e0545f-5648-406e-8cef-a6409c2f0e14/_ssgManifest.js",
+      "bytes": 76,
+      "sha256": "653f3e53e89b4f8548ff86c19e92bb3c6b84b6be7485a320b1e00893ed877479"
+    },
+    {
+      "path": "_next/static/chunks/browser-CbbLRIpo.js",
+      "bytes": 23477,
+      "sha256": "b76a3427fee72030687eacf90e6986893ca7a45844c00b8608772f2e035c6a36"
+    },
+    {
+      "path": "_next/static/chunks/chat-view-Bfua3ZVT.js",
+      "bytes": 26732,
+      "sha256": "552b82e754820fecf6fd0a2b75e4ec7b45b41c7b8a75d494f88b1070d294a013"
+    },
+    {
+      "path": "_next/static/chunks/dialog-focus-CH79DrF5.js",
+      "bytes": 1186,
+      "sha256": "156fe72bebfae5c33f5e35a21a14e015b61514181674df1e2907a99a2eed1694"
+    },
+    {
+      "path": "_next/static/chunks/framework-BAgm_b2f.js",
+      "bytes": 190152,
+      "sha256": "66940f224e3b27190dc171a5dd2cb9ae05e5c63b26b89f6593ed9720fc2c0c6d"
+    },
+    {
+      "path": "_next/static/chunks/index-fdO8jESx.js",
+      "bytes": 210011,
+      "sha256": "e2a596a367e6989497ed347e25ac1713401812d8b5ed0779c21c3e9cb67b4d65"
+    },
+    {
+      "path": "_next/static/chunks/layout-segment-context-sQDKUszO.js",
+      "bytes": 489,
+      "sha256": "6d520176b6668ed5e17ca3d071f146ff7a1ff72a7ae7d1146bd76b1aabce790d"
+    },
+    {
+      "path": "_next/static/chunks/page-BGHdQXzD.js",
+      "bytes": 1252031,
+      "sha256": "320a06311e895078ee642fe2bc12e0af7e20df67343b635020af42d57647479e"
+    },
+    {
+      "path": "_next/static/chunks/rolldown-runtime-D8crsZiy.js",
+      "bytes": 1084,
+      "sha256": "cb2fb01f2064eb36487466778d2ffc4c97ad86af89be1635209de18f0b5b2236"
+    },
+    {
+      "path": "_next/static/chunks/xlsx.min-hYkxG_BF.js",
+      "bytes": 862982,
+      "sha256": "2c7e836ad65f94aaeb5fcd499165f6cc09ad165cb16ef1160f26930eb9be453e"
+    },
+    {
+      "path": "_next/static/css/chat-view.C0NnE2Em.css",
+      "bytes": 15238,
+      "sha256": "b30eacc204dd7a70010e78d92faeeacf900846f8832fed7f66a4e7611f934e92"
+    },
+    {
+      "path": "_next/static/css/index.4sCDDeJq.css",
+      "bytes": 188729,
+      "sha256": "ce6e199da5e432d382e4e5e21736e2603b09a0c6cbd5d7c4495680ad6d91f2e5"
+    },
+    {
+      "path": "_next/static/css/page.CwYFpil5.css",
+      "bytes": 17350,
+      "sha256": "d00d54dc8b6aece568aacdd2d142236928f275ed3af928a50439d12e9fd1fbcf"
+    },
+    {
+      "path": "connection-check.html",
+      "bytes": 6650,
+      "sha256": "9d565b2e4e069bd0ecc9852c2ae755428fb697b8e4ec0d0949e6757d2d7faa51"
+    },
+    {
+      "path": "favicon.svg",
+      "bytes": 712,
+      "sha256": "e6d2e59b7b5bbb0342e0fb496dfc262decbfe4426bbb7b047aec8d467d1dc6f7"
+    },
+    {
+      "path": "file.svg",
+      "bytes": 392,
+      "sha256": "1e0ae4d1a1ddfa36752988647b731e4abf150c414d069ec83c96fb0aaeff0307"
+    },
+    {
+      "path": "fonts/Vazir.ttf",
+      "bytes": 84096,
+      "sha256": "8cfdc9ffee39c559d9fb2c18493621c2f24528ac601bb3a2eb1c1767b9021a5a"
+    },
+    {
+      "path": "fonts/Vazirmatn-Black.ttf",
+      "bytes": 123376,
+      "sha256": "df4e257be9de1574d11ba2970c69228a7db24174913ff7f776bbf00a9aa5dc1b"
+    },
+    {
+      "path": "fonts/Vazirmatn-Bold.ttf",
+      "bytes": 123036,
+      "sha256": "f635fdbea28f265de395ba83b4b1570dcf2f58d13c65469e61903b1c2d2ae723"
+    },
+    {
+      "path": "fonts/Vazirmatn-Regular.ttf",
+      "bytes": 122752,
+      "sha256": "b69fd4c680b8f3f225feabcc655a2c585d97627b8f5f5c0f9985e894069f3a56"
+    },
+    {
+      "path": "globe.svg",
+      "bytes": 1036,
+      "sha256": "d051a8c47936990a9085693d307bb7cea1bc1b6d7ed956bcbaacf674f4ec96b9"
+    },
+    {
+      "path": "index.html",
+      "bytes": 9113,
+      "sha256": "d3c023be689b8d8a68f0235562f4dc56de767e7e10331649628465fc331ef002"
+    },
+    {
+      "path": "persian-arsa-logo.png",
+      "bytes": 18991,
+      "sha256": "489a0ff317574ef30d7bc2d81686a68d2998f32c0a94ba24caf7ca3ad5a92eff"
+    },
+    {
+      "path": "vinext-client-entry-manifest.json",
+      "bytes": 65,
+      "sha256": "d8f4422c8f74bdfaf465deacbb193128dfb072045e3079d8f61e5e7cde55f24a"
+    },
+    {
+      "path": "window.svg",
+      "bytes": 386,
+      "sha256": "decf1cf7bb22b5c99c4857cfcd5718ce5465c4454166317589c83fc73df74b66"
+    }
+  ],
+  "at": "2026-10-17T04:47:38.683Z"
+}

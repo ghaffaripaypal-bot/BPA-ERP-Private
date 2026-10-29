@@ -1,0 +1,102 @@
+{
+  "version": "0.21.98",
+  "date": "2026-10-05",
+  "tests": {
+    "total": 367,
+    "passed": 367,
+    "failed": 0,
+    "new_regressions": 7
+  },
+  "commands": [
+    "pnpm run verify:release",
+    "pnpm run typecheck",
+    "pnpm run build",
+    "pnpm exec wrangler deploy --config wrangler.production.jsonc --dry-run"
+  ],
+  "local_browser": {
+    "fixture": "tests/fixtures/payroll-leave.html",
+    "component": "PayrollView and PersonnelSummary",
+    "desktop_width": 1440,
+    "mobile_width": 390,
+    "checks": [
+      "numeric personnel order 1,2,10",
+      "edit populates saved times",
+      "edit saves expected revision",
+      "cancel with reason removes from calculations",
+      "cancelled history visible",
+      "baseline zero-period report remains nonzero",
+      "legacy 30 minutes shows 0:30",
+      "Persian 9 hours carries to one day",
+      "no horizontal page overflow",
+      "record-only permission hides edit and cancel",
+      "mobile action buttons are 137x44 without wrapping"
+    ]
+  },
+  "authenticated_live_acceptance": false,
+  "authenticated_live_reason": "After deployment, connected browser still showed login page; rendered login version confirmed 0.21.98.",
+  "real_test_mutations": 0,
+  "migration_required": false,
+  "deployment": {
+    "source_commit": "68d61bd2d5d7d368510a24da835e9a40a6b3f05a",
+    "branch": "codex/release-02116",
+    "worker_version_id": "8b011c98-79b4-401b-8d6c-91e5eeafbfcd",
+    "published_date": "2026-10-06",
+    "github_pushed": true,
+    "cloudflare_published": true
+  },
+  "public_live_smoke": {
+    "expectedVersion": "0.21.98",
+    "ok": true,
+    "reports": [
+      {
+        "baseUrl": "https://kavkanabadi.site",
+        "expectedVersion": "0.21.98",
+        "discoveredVersions": [
+          "0.21.98"
+        ],
+        "assetCount": 8,
+        "jsAssets": 6,
+        "cssAssets": 2,
+        "checkedUiContracts": true,
+        "ok": true,
+        "failures": []
+      },
+      {
+        "baseUrl": "https://bpa-erp.ghaffaripaypal.workers.dev",
+        "expectedVersion": "0.21.98",
+        "discoveredVersions": [
+          "0.21.98"
+        ],
+        "assetCount": 8,
+        "jsAssets": 6,
+        "cssAssets": 2,
+        "checkedUiContracts": true,
+        "ok": true,
+        "failures": []
+      }
+    ]
+  },
+  "public_api_access": [
+    {
+      "url": "https://kavkanabadi.site/api/payroll",
+      "unauthenticated_status": 401,
+      "content_type": "application/json"
+    },
+    {
+      "url": "https://kavkanabadi.site/api/personnel-summary",
+      "unauthenticated_status": 401,
+      "content_type": "application/json"
+    },
+    {
+      "url": "https://bpa-erp.ghaffaripaypal.workers.dev/api/payroll",
+      "unauthenticated_status": 401,
+      "content_type": "application/json"
+    },
+    {
+      "url": "https://bpa-erp.ghaffaripaypal.workers.dev/api/personnel-summary",
+      "unauthenticated_status": 401,
+      "content_type": "application/json"
+    }
+  ],
+  "rendered_live_version": "0.21.98"
+}

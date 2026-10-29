@@ -1,0 +1,35 @@
+{
+  "version": "0.22.22",
+  "codeCommit": "7075feb",
+  "run": 39003387513,
+  "job": 117310811205,
+  "ci": {
+    "pass": 502,
+    "fail": 0,
+    "skipped": 1
+  },
+  "localUnit": {
+    "pass": 507,
+    "fail": 0
+  },
+  "browserSuites": 2,
+  "localRoleCopy": [
+    "Azizi",
+    "Yazdan"
+  ],
+  "widths": [
+    1440,
+    390
+  ],
+  "liveRole": "Yazdan",
+  "liveChecks": [
+    "calendar outside click keeps date",
+    "nested calendar outside click and Escape keep editor",
+    "production fields and 18 edit controls",
+    "overtime and mission without salary inputs"
+  ],
+  "abdoliScenario": "full-page local 403 and network recovery; no live Abdoli sign-in",
+  "backupVerified": true,
+  "liveFiles": 27,
+  "operationalProductionTestRecordsCreated": false
+}

@@ -10,6 +10,7 @@ const families = [
   { id: "stapler", name: "Stapler 60", family: "Stapler" },
   { id: "clips", name: "Polymer Clips M", family: "Polymer Clips" },
 ];
+if(new URLSearchParams(location.search).has('handoff'))families[1].name='استپلر 60P';
 
 const products = families.map((product) => ({
   ...product,
@@ -182,6 +183,7 @@ const historicalRecord: FormsViewProps["records"][number] = {
 };
 
 function Harness() {
+  const testRole=new URLSearchParams(location.search).get("form")==="injection"?"مسئول تزریق":"سرپرست تولید";
   const authenticated = sessionStorage.getItem("bpa-harness-auth") === "1";
   const requestedView = new URLSearchParams(location.search).get("view");
   const [loggedIn, setLoggedIn] = useState(authenticated);
@@ -208,23 +210,24 @@ function Harness() {
     );
   }
   return (
-    <main dir="rtl" className="content">
+    <main dir="rtl" className="content" data-production-harness="forms">
       <div className="page-actions">
         <button onClick={() => navigate("dashboard")}>Dashboard</button>
         <b data-testid="active-view">Forms View</b>
       </div>
       <FormsView
         plans={(new URLSearchParams(location.search).has("withoutPlans") ? [] : plans) as FormsViewProps["plans"]}
-        productionOrders={productionOrders as FormsViewProps["productionOrders"]}
+        productionOrders={(new URLSearchParams(location.search).has("availability") ? productionOrders.slice(0,1) : productionOrders) as FormsViewProps["productionOrders"]}
         cleanroomRequests={[]}
         currentUser={{
           id: "user-harness",
           username: "harness",
           displayName: "Harness User",
-          roleTitle: "سرپرست تولید",
+          roleTitle: testRole,
           email: "",
           mobile: "",
           isActive: 1,
+          permissions: [{ roleTitle: testRole, viewId: "forms", canView: 1, canRecord: 1, canEdit: 1, canApprove: 0 }],
         } as FormsViewProps["currentUser"]}
         records={[historicalRecord]}
         products={products as FormsViewProps["products"]}

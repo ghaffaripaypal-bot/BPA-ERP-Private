@@ -1,0 +1,60 @@
+{
+  "version": "0.21.96",
+  "date": "2026-10-02",
+  "sourceBase": "c4b1d09",
+  "tests": {
+    "unit": {
+      "pass": 356,
+      "fail": 0
+    },
+    "typecheck": "passed",
+    "build": "passed",
+    "dryRun": "passed"
+  },
+  "browser": {
+    "tool": "Codex in-app",
+    "role": "ممیز جامع سامانه",
+    "initialVersion": "0.21.95",
+    "cssWidths": [
+      1309,
+      355
+    ],
+    "productionOperationalWrites": 0,
+    "followupRetest": {
+      "uiVersion": "BPA ERP · v0.21.96",
+      "centralCatalogSearchDesktop": "no confirmation dialog; roll unit retained",
+      "centralCatalogSearchMobile": "no confirmation dialog",
+      "redundantMovementButtons": 0,
+      "tabProtection": "cancel retained incoming form and 0.5 quantity",
+      "packingFinishedShortcut": {
+        "desktop": "source packing, destination finished product",
+        "mobile": "visible at CSS width 355"
+      },
+      "cleanroomFocusAfterPoll": {
+        "initialRefresh": "18:23:45",
+        "nextRefresh": "18:24:15",
+        "search": "",
+        "cardCount": 6,
+        "allCardsClosed": true
+      },
+      "consoleErrorsObserved": 0,
+      "leftAt": "dashboard",
+      "viewportOverride": "reset"
+    }
+  },
+  "deployment": {
+    "status": "published",
+    "codeCommit": "4f7870d0d729b0c21cb27bbd692e2ca9afabed2a",
+    "workerVersionId": "c102817d-b93e-4f39-a5eb-0e3416a9c29c",
+    "branch": "codex/release-02116",
+    "migrationRequired": false,
+    "publicSmoke": "passed on both domains"
+  },
+  "remaining": [
+    "three legacy CR catalog mappings require approval",
+    "seven stapler QC stages await template approval",
+    "operational submits and other roles untested",
+    "shared operation receipt for direct inventory and batch receipt",
+    "remaining warehouse forms and finance/personnel redesign"
+  ]
+}

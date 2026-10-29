@@ -1,0 +1,12 @@
+✔ advance recipient versus recorder desktop (14456.4949ms)
+✔ advance recipient versus recorder mobile (8768.9155ms)
+✔ advance ledger search desktop: Persian variants, current identity, all rows and clearing (17853.0622ms)
+✔ advance ledger search mobile: Persian variants, current identity, all rows and clearing (6114.5965ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 24969.599

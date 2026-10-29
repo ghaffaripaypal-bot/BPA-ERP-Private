@@ -22,6 +22,7 @@ function e164Iran(value: string) {
 async function sendIpPanelWebservice(settings: SmsSettings, mobile: string, message: string) {
   if (!settings.IP_PANEL_API_TOKEN || !settings.IP_PANEL_SENDER) return { sent: false, reason: "webservice_not_configured" };
   const response = await fetch("https://edge.ippanel.com/v1/api/send", {
+    signal: AbortSignal.timeout(20000),
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: settings.IP_PANEL_API_TOKEN },
     body: JSON.stringify({
@@ -58,7 +59,7 @@ async function sendIpPanelPattern(settings: SmsSettings, mobile: string, message
   ];
   let lastReason = "pattern_delivery_failed";
   for (const [index, attempt] of attempts.entries()) {
-    const response = await fetch(attempt.endpoint, { method: "POST", headers: attempt.headers, body: attempt.body });
+    const response = await fetch(attempt.endpoint, { method: "POST", headers: attempt.headers, body: attempt.body, signal: AbortSignal.timeout(20000) });
     const responseText = await response.text();
     if (response.ok) {
       let messageId = "";

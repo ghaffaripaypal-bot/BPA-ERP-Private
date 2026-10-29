@@ -1,0 +1,30 @@
+
+ ⛅️ wrangler 4.92.0
+───────────────────
+🌀 Building list of assets...
+✨ Read 34 files from the assets directory C:\Users\milad\Documents\BPA ERP Main\dist\client
+🌀 Starting asset upload...
+🌀 Found 5 new or modified static assets to upload. Proceeding with upload...
++ /vinext-client-entry-manifest.json
++ /_next/static/chunks/index-CLimmc5W.js
++ /_next/static/chunks/layout-segment-context-BOC44FIr.js
++ /_next/static/chunks/page-BJUN9bsM.js
++ /index.html
+Uploaded 1 of 5 assets
+Uploaded 3 of 5 assets
+Uploaded 5 of 5 assets
+✨ Success! Uploaded 5 files (19 already uploaded) (4.52 sec)
+
+Total Upload: 5992.27 KiB / gzip: 1119.53 KiB
+Worker Startup Time: 31 ms
+Your Worker has access to the following bindings:
+Binding                            Resource
+env.DB (bpa-erp-db)                D1 Database
+env.BPA_FILES (bpa-erp-files)      R2 Bucket
+env.ASSETS                         Assets
+
+Uploaded bpa-erp (31.38 sec)
+Deployed bpa-erp triggers (4.23 sec)
+  https://bpa-erp.ghaffaripaypal.workers.dev
+  schedule: 0 21 * * *
+Current Version ID: e22cb2bf-22e5-4f73-91cd-ddbcec5632d3

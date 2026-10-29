@@ -1,0 +1,26 @@
+import {execFileSync} from 'node:child_process';
+// Code-only releases: fresh context, no factory seed, credentials or disk data.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {createRequire} from 'node:module';
+import {releaseMigrations} from '../deployment/node-host/release-migrations.mjs';
+const root=fileURLToPath(new URL('../',import.meta.url)),output=path.join(root,'output/liara-migration');
+const active=JSON.parse(await fs.readFile(path.join(root,'deployment/active-platform.json'),'utf8'));
+if(active.platform!=='liara'||active.origin!=='https://erp.evotecmed.com'||active.app!=='bpa-erp-copy-20261015'||active.cutoverAccepted!==true)throw Error('Accepted Liara production configuration required');
+const version=JSON.parse(await fs.readFile(path.join(root,'package.json'),'utf8')).version;
+const stage=path.join(output,'deploy-release-'+Date.now());await fs.mkdir(stage,{recursive:true,mode:0o700});
+for(const name of ['start.mjs','server.mjs','http.mjs','avatar.mjs','environment.mjs','sqlite.mjs','files.mjs','barrier.mjs','backup.mjs','scheduler.mjs','cloud-backups.mjs','disk-backups.mjs','drive-backups.mjs','jobs.mjs','push.mjs','push-schema.mjs','release-migrations.mjs','package.json','package-lock.json','Dockerfile'])await fs.copyFile(path.join(root,'deployment/node-host',name),path.join(stage,name));
+await fs.mkdir(path.join(stage,'release-migrations'));
+for(const migration of releaseMigrations)await fs.copyFile(path.join(root,'drizzle',migration.file),path.join(stage,'release-migrations',migration.file));
+await fs.cp(path.join(root,'dist/client'),path.join(stage,'public'),{recursive:true});
+await fs.writeFile(path.join(stage,'private-config.json'),JSON.stringify({origin:active.origin,version}),{mode:0o600});
+await fs.writeFile(path.join(stage,'.liaraignore'),'node_modules\ndata\n.git\n*.zip\n');await fs.writeFile(path.join(stage,'.dockerignore'),'node_modules\ndata\n.git\n*.zip\n');
+const require=createRequire(import.meta.url),esbuild=require(require.resolve('esbuild',{paths:[path.dirname(require.resolve('wrangler/package.json'))]}));
+const entries=[];async function visit(folder){for(const entry of await fs.readdir(folder,{withFileTypes:true})){const file=path.join(folder,entry.name);if(entry.isDirectory())await visit(file);else if(entry.name==='route.ts')entries.push(file);}}await visit(path.join(root,'app/api'));entries.sort();
+const shared={bundle:true,format:'esm',platform:'node',target:'node22',define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'shared-host-env',setup(build){build.onResolve({filter:/^cloudflare:workers$/},()=>({path:'./environment.mjs',external:true}));}}],logLevel:'warning'};
+const imports=entries.map((file,i)=>`import * as r${i} from ${JSON.stringify(file)};`).join('\n'),mapping=entries.map((file,i)=>`${JSON.stringify('/'+path.relative(path.join(root,'app'),path.dirname(file)).split(path.sep).join('/'))}:r${i}`).join(',');
+await esbuild.build({...shared,stdin:{contents:imports+'\nexport const routes={'+mapping+'};',resolveDir:root,sourcefile:'liara-release-routes.mjs'},outfile:path.join(stage,'routes.mjs')});
+await esbuild.build({...shared,stdin:{contents:"import {runDailyBackup,monitorBackup,fullBackupJobs} from './db/backups.ts';import {runDailyReportDeadlines} from './db/daily-work-reports.ts';import {runDailyReportReminders} from './db/daily-report-reminders.ts';import {runPurchaseReviewReminders} from './db/purchase-review-reminders.ts';import {runPushCycle} from './db/push-job.ts';export const applicationJobs={runDailyBackup,monitorBackup,fullBackupJobs,runDailyReportDeadlines,runDailyReportReminders,runPurchaseReviewReminders,runPushCycle};",resolveDir:root,sourcefile:'liara-release-jobs.mjs'},outfile:path.join(stage,'application-jobs.mjs')});
+await fs.writeFile(path.join(output,'code-release.json'),JSON.stringify({stage:path.basename(stage),version,commit:execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8',windowsHide:true}).trim(),containsSeed:false,releaseMigrations:releaseMigrations.map(m=>m.id),origin:active.origin,app:active.app,at:new Date().toISOString()},null,2));
+console.log(JSON.stringify({version,containsSeed:false,routes:entries.length}));

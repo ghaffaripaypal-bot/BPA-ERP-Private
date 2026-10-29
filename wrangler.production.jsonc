@@ -6,7 +6,7 @@
   "compatibility_flags": ["nodejs_compat"],
   "keep_vars": true,
   "triggers": {
-    "crons": ["0 21 * * *"]
+    "crons": ["0 21 * * *", "31 16 * * *", "0 * * * *"]
   },
   "assets": {
     "directory": "./dist/client",

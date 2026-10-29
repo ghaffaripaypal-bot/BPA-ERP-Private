@@ -2,7 +2,7 @@ import { normalizeSelectSearch } from './select-search.mjs';
 
 export const qcSections = [
   ['incoming', 'اقلام ورودی'], ['injection', 'قطعات تزریقی'], ['imported', 'قطعات وارداتی'],
-  ['in_process', 'حین تولید'], ['final', 'محصول نهایی'], ['release', 'تعیین تکلیف بچ'], ['definitions', 'تعریف و تأیید قالب‌ها'],
+  ['in_process', 'حین تولید'], ['final', 'محصول نهایی'], ['trace_form', 'شناسایی ردیابی محصول'], ['release', 'تعیین تکلیف بچ'], ['definitions', 'تعریف و تأیید قالب‌ها'],
 ];
 export const qcSection = value => qcSections.some(([id]) => id === value) ? value : 'in_process';
 const normalize = value => normalizeSelectSearch(value).replace(/\u200c/g, ' ').replace(/\s+/g, ' ');
@@ -13,7 +13,8 @@ export function resolveQcTemplate(templates, entity) {
   const candidates = templates.filter(t => Number(t.isActive) === 1
     && t.governanceStatus === 'Official Controlled Current' && Number(t.ready) === 1
     && t.stage === stage && (entity.stage === 'imported' ? t.sourceType === 'imported' : t.sourceType !== 'imported')
-    && (entity.catalogItemId ? t.catalogItemId === entity.catalogItemId
+    && (entity.sourceKey ? JSON.parse(t.layoutJson||'{}').sourceKey===entity.sourceKey
+      : entity.catalogItemId ? t.catalogItemId === entity.catalogItemId && !JSON.parse(t.layoutJson||'{}').sourceKey
       : entity.productId && t.productId === entity.productId && t.productFamily === entity.productFamily)
     && (stage !== 'in_process' || (entity.moduleName && normalize(t.modulePattern) === normalize(entity.moduleName))));
   if (candidates.length !== 1) return { template: null, message: candidates.length

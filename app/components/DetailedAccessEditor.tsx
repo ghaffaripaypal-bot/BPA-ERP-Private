@@ -1,0 +1,61 @@
+"use client";
+import {useCallback,useEffect,useState,useRef} from 'react';
+import {accessSections,accessFields,emptyAccess,resolveAccess,scopeFields} from '../lib/access-policy.mjs';
+
+type Row={viewId:string;canView:number;canRecord:number;canEdit:number;canApprove:number};
+type Snapshot={rows:Row[];baseline:Row[];effective:Row[];revision:number;displayName:string;roleTitle:string};
+type Item={id:string;label:string;group:string};
+const labels:Record<string,string>={canView:'مشاهده',canRecord:'ثبت',canEdit:'ویرایش',canApprove:'تأیید'};
+export default function DetailedAccessEditor({kind,id,items,canEdit,onSaved}: {kind:'role'|'user';id:string;items:Item[];canEdit:boolean;onSaved?:()=>void|Promise<void>}) {
+ const formRef=useRef<HTMLFormElement>(null);
+ const [snapshot,setSnapshot]=useState<Snapshot|null>(null),[rows,setRows]=useState<Row[]>([]);
+ const [loading,setLoading]=useState(false),[saving,setSaving]=useState(false),[dirty,setDirty]=useState(false);
+ const [query,setQuery]=useState(''),[error,setError]=useState(''),[message,setMessage]=useState('');
+ const load=useCallback(async()=>{
+  setLoading(true);setError('');setSnapshot(null);
+  try {const response=await fetch('/api/admin/access?'+new URLSearchParams({kind,id}),{cache:'no-store'}),data=await response.json();
+   if(!response.ok)throw new Error(data.error||'دریافت دسترسی انجام نشد.');setSnapshot(data);setRows(data.rows);setDirty(false);
+  }catch(e){setError(e instanceof Error?e.message:'دریافت دسترسی انجام نشد.');}finally{setLoading(false);}
+ },[kind,id]);
+ useEffect(()=>{void load();},[load]);
+ useEffect(()=>{formRef.current?.dispatchEvent(new CustomEvent(dirty?'bpa:form-unsaved':'bpa:form-saved',{bubbles:true}));},[dirty]);
+ const normalize=(s:string)=>s.replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/[\s\u200c]+/g,' ').trim();
+ const effective=resolveAccess(snapshot?.roleTitle||'',kind==='role'?rows:snapshot?.baseline||[],kind==='user'?rows:[]) as Row[];
+ const catalog=items.flatMap(item=>[{...item,parent:''},...((accessSections as Record<string,string[][]>)[item.id]||[]).map(([section,label])=>({id:item.id+':'+section,label,group:item.group,parent:item.id}))]);
+ const visible=catalog.filter(item=>normalize(item.label+' '+item.group+' '+(item.parent?items.find(p=>p.id===item.parent)?.label:'' )).includes(normalize(query)));
+ const groups=[...new Set(visible.map(item=>item.group))];
+ const change=(viewId:string,field:string,value:boolean)=>{
+  const actual=rows.find(row=>row.viewId===viewId)||effective.find(row=>row.viewId===viewId)||{viewId,...emptyAccess};
+  const next={...actual,[field]:Number(value)};
+  if(field==='canView'&&!value)Object.assign(next,emptyAccess);else if(value)next.canView=1;
+  setRows(all=>[...all.filter(row=>row.viewId!==viewId),next]);setDirty(true);setMessage('');
+ };
+ const inherit=(viewId:string)=>{setRows(all=>all.filter(row=>row.viewId!==viewId));setDirty(true);setMessage('');};
+ const save=async()=>{
+  if(!snapshot)return;setSaving(true);setError('');setMessage('');
+  try {const response=await fetch('/api/admin/access',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,id,rows,revision:snapshot.revision})}),data=await response.json();
+   if(!response.ok)throw new Error(data.error||'ذخیره دسترسی انجام نشد.');setSnapshot(data);setRows(data.rows);setDirty(false);setMessage('دسترسی‌ها ذخیره شدند و از درخواست بعدی کاربر اعمال می‌شوند.');await onSaved?.();
+  }catch(e){setError(e instanceof Error?e.message:'ذخیره انجام نشد.');}finally{setSaving(false);}
+ };
+ return <form ref={formRef} onSubmit={e=>{e.preventDefault();void save();}} className="detailed-access" aria-label={kind==='user'?'دسترسی اختصاصی کاربر':'دسترسی تفصیلی نقش'} data-bpa-unsaved={dirty?'true':'false'} data-access-dirty={dirty?'true':'false'}>
+  <h3>{kind==='user'?'دسترسی اختصاصی '+(snapshot?.displayName||'کاربر'):'دسترسی تفصیلی نقش'}</h3>
+  <p className="muted">{kind==='user'?'پیش‌فرض از نقش و مسئولیت مصوب کاربر خوانده می‌شود. تغییر این جدول فقط برای همین کاربر است.':'مجوزهای اصلی و زیر‌بخش‌ها را جدا تنظیم کنید. زیر‌بخش بدون تنظیم اختصاصی، از منوی مادر پیروی می‌کند.'} بستن منوی مادر، همهٔ زیر‌بخش‌های آن را می‌بندد. مجوز تأیید خرید و مسئولیت‌های مصوب با این جدول به فرد دیگری منتقل نمی‌شوند.</p>
+  <p className="form-hint">«مشاهده» در کنترل کیفیت شامل انتخاب قطعه / محصول، دیدن پارامترها و جزئیات سوابق است؛ مجوز ثبت نتیجه، ویرایش قالب یا تأیید، با مشاهده فعال نمی‌شود.</p>
+  <div className="access-editor-tools"><label>جست‌وجوی بخش<input type="search" data-form-context="true" value={query} onChange={e=>setQuery(e.target.value)} placeholder="نام منو یا زیر‌بخش"/></label>
+   <button type="button" className="secondary" disabled={loading||saving} onClick={()=>{if(!dirty||window.confirm('تغییرات ذخیره‌نشده کنار گذاشته شوند؟'))void load();}}>تازه‌سازی</button>
+  </div>
+  {loading&&<p role="status">در حال دریافت دسترسی‌ها…</p>}{error&&<p className="form-error" role="alert">{error}</p>}{message&&<p className="profile-success" role="status">{message}</p>}
+  {snapshot&&!loading&&<><p className="muted">{visible.length.toLocaleString('fa-IR')} بخش · {dirty?'تغییرات ذخیره‌نشده':'ذخیره‌شده'}</p>
+   {groups.map(group=><details className="access-editor-group" key={group} open={Boolean(query)||undefined}>
+    <summary>{group} <small>{visible.filter(item=>item.group===group).length.toLocaleString('fa-IR')} بخش</small></summary>
+    <div className="responsive-table"><table><thead><tr><th>بخش</th><th>مبنای دسترسی</th>{accessFields.map((field:string)=><th key={field}>{labels[field]}</th>)}</tr></thead><tbody>
+    {visible.filter(item=>item.group===group).map(item=>{const explicit=rows.find(row=>row.viewId===item.id),actual=effective.find(row=>row.viewId===item.id)||{viewId:item.id,...emptyAccess};
+      return <tr key={item.id} className={item.parent?'access-subsection':''} data-access-scope={item.id}><td>{item.parent&&<small>{items.find(p=>p.id===item.parent)?.label} / </small>}<b>{item.label}</b>{explicit&&actual.canView===0&&explicit.canView!==0&&<small>بسته به مجوز مادر یا مسئولیت مصوب</small>}</td>
+       <td>{explicit?<><span>اختصاصی</span>{(kind==='user'||item.parent)&&<button type="button" className="secondary" disabled={!canEdit||saving} onClick={()=>inherit(item.id)}>بازگشت به پیش‌فرض</button>}</>:<span>{kind==='user'?'پیش‌فرض نقش':'از منوی مادر'}</span>}</td>
+       {accessFields.map((field:string)=><td key={field}>{!scopeFields(item.id).includes(field)?<span title="این عملیات در این بخش وجود ندارد">—</span>:<input type="checkbox" aria-label={labels[field]+' '+item.label} checked={Boolean((explicit||actual)[field as keyof Row])} disabled={!canEdit||saving||(item.id==='dashboard'&&field==='canView')} onChange={e=>change(item.id,field,e.target.checked)}/>}</td>)}</tr>;
+    })}</tbody></table></div></details>)}
+   {!visible.length&&<p>بخشی با این عبارت پیدا نشد.</p>}
+   <div className="form-actions"><button type="button" className="primary" disabled={!canEdit||saving||!dirty} onClick={()=>void save()}>{saving?'در حال ذخیره…':kind==='user'?'ذخیره دسترسی همین کاربر':'ذخیره دسترسی نقش'}</button></div>
+  </>}
+ </form>;
+}

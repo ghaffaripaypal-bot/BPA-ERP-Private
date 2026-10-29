@@ -1,0 +1,16 @@
+const next={'under-review':'under_review',approve:'approved',reject:'rejected','start-purchase':'purchasing','mark-purchased':'purchased','mark-received':'received'};
+const progress={pending:0,under_review:.5,approved:1,purchasing:2,purchased:3,partially_received:3.5,received:4};
+export function committedPurchase(request,action,data){
+ const status=next[action];if(!status)throw Error('Unknown purchase transition');
+ const returned=data.purchaseRequest;
+ if(returned&&returned.id!==request.id)throw Error('پاسخ تأیید مربوط به این درخواست نیست؛ رسید را بررسی کنید.');
+ return {...request,...returned,status:returned?.status||status};
+}
+export function purchaseSnapshotCaughtUp(incoming,confirmed){
+ const receiptIds=confirmed.receiptState?.receipts?.map(receipt=>receipt.id)||[];
+ if(receiptIds.length&&!receiptIds.every(id=>incoming?.receiptState?.receipts?.some(receipt=>receipt.id===id)))return false;
+ return incoming?.status===confirmed.status || incoming?.status==='rejected'&&confirmed.status==='under_review' || (progress[incoming?.status]!==undefined && progress[confirmed.status]!==undefined && progress[incoming.status]>progress[confirmed.status]);
+}
+export function mergeCommittedPurchases(requests,confirmed){
+ return requests.map(row=>confirmed[row.id]&&!purchaseSnapshotCaughtUp(row,confirmed[row.id])?confirmed[row.id]:row);
+}

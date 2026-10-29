@@ -1,0 +1,27 @@
+{
+  "version": "0.22.13",
+  "status": "published",
+  "helperTests": 4,
+  "browserWidths": [
+    1280,
+    390
+  ],
+  "browserActualTimeoutSeconds": 20,
+  "manualRetry": "passed",
+  "diagnosticNoCookies": "passed",
+  "diagnosticSameOrigin": "passed",
+  "typecheck": "passed",
+  "build": "passed",
+  "dryRun": "passed",
+  "realWrites": 0,
+  "databaseMigrationRequired": false,
+  "networkReliability": "unresolved",
+  "http3": "restored on after failed trial",
+  "unitTests": 429,
+  "executableCommit": "84a6e49",
+  "workerVersionId": "1f744b94-1be8-443c-8883-97a1b4501ae9",
+  "publicVersionChecks": "both domains passed after propagation",
+  "diagnosticLiveMatchesSource": true,
+  "diagnosticCanonicalPath": "/connection-check",
+  "liveBrowser": "Brave fresh navigation still ERR_CONNECTION_RESET; authenticated acceptance not claimed"
+}

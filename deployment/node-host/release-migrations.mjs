@@ -1,0 +1,110 @@
+import {readFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+
+// Deliberately bounded: older database upgrades remain owned by server.mjs.
+export const releaseMigrations=Object.freeze([
+ {id:'0086-bom-revision-locks',file:'0086_bom_revision_locks.sql',mode:'additive'},
+ {id:'0087-cleanroom-vahedi-custody',file:'0087_cleanroom_vahedi_custody.sql',mode:'publisher'},
+ {id:'0088-assembly-opening',file:'0088_assembly_opening.sql',mode:'additive'},
+ {id:'0089-component-processing',file:'0089_component_processing.sql',mode:'additive'},
+ {id:'0090-assembly-flow',file:'0090_assembly_flow.sql',mode:'additive'},
+ {id:'0091-production-supply',file:'0091_production_supply.sql',mode:'additive'},
+ {id:'0092-injection-supply',file:'0092_injection_supply.sql',mode:'additive'},
+ {id:'0093-injection-draft-access',file:'0093_injection_draft_access.sql',mode:'publisher'},
+ {id:'0094-sterile-case-documents',file:'0094_sterile_case_documents.sql',mode:'additive'},
+ {id:'0095-ready-product-packaging',file:'0095_ready_product_packaging.sql',mode:'additive'},
+ {id:'0096-ready-product-bom-products',file:'0096_ready_product_bom_products.sql',mode:'additive'},
+ {id:'0097-production-record-modes',file:'0097_production_record_modes.sql',mode:'additive'},
+ {id:'0098-optional-production-consumption',file:'0098_optional_production_consumption.sql',mode:'additive'},
+ {id:'0099-full-backup-runs',file:'0099_full_backup_runs.sql',mode:'publisher'},
+ {id:'0100-finance-transaction-cancellations',file:'0100_finance_transaction_cancellations.sql',mode:'publisher'},
+ {id:'0101-purchase-shortage-sources',file:'0101_purchase_shortage_sources.sql',mode:'publisher'},
+ {id:'0102-purchase-receipts',file:'0102_purchase_receipts.sql',mode:'publisher'},
+ {id:'0103-qc-informational-processing',file:'0103_qc_informational_processing.sql',mode:'publisher'},
+ {id:'0104-bom-display-labels',file:'0104_bom_display_labels.sql',mode:'publisher'},
+ {id:'0105-physical-packaging-stages',file:'0105_physical_packaging_stages.sql',mode:'additive'},
+ {id:'0106-purchase-cleanroom-custody',file:'0106_purchase_cleanroom_custody.sql',mode:'publisher'},
+ {id:'0107-password-policy-rollout',file:'0107_password_policy_rollout.sql',mode:'publisher'},
+ {id:'0108-purchase-stage-reminders',file:'0108_purchase_stage_reminders.sql',mode:'publisher'},
+ {id:'0109-session-management',file:'0109_session_management.sql',mode:'publisher'},
+ {id:'0110-finance-counterparties',file:'0110_finance_counterparties.sql',mode:'publisher'},
+ {id:'0111-bank-reconciliation',file:'0111_bank_reconciliation.sql',mode:'publisher'},
+ {id:'0112-purchase-shortage-coverage',file:'0112_purchase_shortage_coverage.sql',mode:'publisher'},
+ {id:'0113-handle-box-master',file:'0113_handle_box_master.sql',mode:'publisher'},
+ {id:'0114-leave-entitlement',file:'0114_leave_entitlement.sql',mode:'publisher'},
+ {id:'0115-manual-attendance',file:'0115_manual_attendance.sql',mode:'publisher'},
+]);
+const defaultDirectory=new URL('./release-migrations/',import.meta.url);
+async function apply(database,migrations,sqlDirectory=defaultDirectory){
+ database.exec('CREATE TABLE IF NOT EXISTS host_schema_updates(id TEXT PRIMARY KEY,applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
+ const applied=[];
+ for(const migration of migrations){
+  const file=sqlDirectory instanceof URL?new URL(migration.file,sqlDirectory):resolve(sqlDirectory,migration.file);
+  // Read before acquiring the writer lock; all SQL below runs synchronously.
+  const sql=await readFile(file,'utf8');
+  database.exec('BEGIN IMMEDIATE');
+  try{
+   if(!database.prepare('SELECT 1 FROM host_schema_updates WHERE id=?').get(migration.id)){
+    // Execute the entire migration without intervening SQL. In particular,
+    // 0087's audit consumes changes() from the immediately preceding UPDATE.
+    let executable=sql;
+    // A database initialized with the complete Drizzle schema may already have
+    // these additive columns but no host migration marker. Still install all
+    // source/immutability guards atomically, without issuing a second ALTER.
+    if(migration.id==='0097-production-record-modes')for(const table of ['module_records','workflow_records']){
+     if(database.prepare(`PRAGMA table_info(${table})`).all().some(column=>column.name==='record_mode'))
+      executable=executable.replace(new RegExp(`ALTER TABLE ${table} ADD COLUMN record_mode[^;]+;`),'');
+    }
+    if(migration.id==='0107-password-policy-rollout')for(const table of ['factory_users','app_sessions']){
+     const column=database.prepare(`PRAGMA table_info(${table})`).all().find(c=>c.name==='password_policy_version');
+     if(column){
+      if(column.type!=='INTEGER'||column.notnull!==1||column.dflt_value!=='0'||column.pk!==0)throw Error('PASSWORD_POLICY_SCHEMA_MISMATCH');
+      executable=executable.replace(new RegExp(`ALTER TABLE ${table} ADD COLUMN password_policy_version[^;]+;`),'');
+     }
+    }
+    if(migration.id==='0109-session-management')for(const [name,type,required,defaultValue] of [['device_label','TEXT',1,"''"],['browser_label','TEXT',1,"''"],['last_active_at','TEXT',0,null],['revoked_at','TEXT',1,"''"]]){
+     const column=database.prepare('PRAGMA table_info(app_sessions)').all().find(c=>c.name===name);
+     if(column){
+      if(column.type!==type||column.notnull!==required||column.dflt_value!==defaultValue||column.pk!==0)throw Error('SESSION_MANAGEMENT_SCHEMA_MISMATCH');
+      executable=executable.replace(new RegExp(`ALTER TABLE app_sessions ADD COLUMN ${name}[^;]+;`),'');
+     }
+    }
+    if(migration.id==='0110-finance-counterparties'){
+     const column=database.prepare('PRAGMA table_info(finance_transactions)').all().find(c=>c.name==='counterparty_id');
+     if(column){
+      const foreign=database.prepare('PRAGMA foreign_key_list(finance_transactions)').all().find(f=>f.from==='counterparty_id');
+      if(column.type!=='TEXT'||column.notnull!==0||column.dflt_value!==null||column.pk!==0||foreign?.table!=='finance_counterparties'||foreign?.to!=='id'||foreign?.on_delete!=='RESTRICT')throw Error('FINANCE_COUNTERPARTY_SCHEMA_MISMATCH');
+      executable=executable.replace(/ALTER TABLE finance_transactions ADD COLUMN counterparty_id[^;]+;/,'');
+     }
+    }
+    if(migration.id==='0102-purchase-receipts'){
+     const column=database.prepare('PRAGMA table_info(purchase_requests)').all().find(column=>column.name==='receipt_tracking_version');
+     const definition=database.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='purchase_requests'").get()?.sql||'';
+     // Full Drizzle initialization can precede host publication. Only the
+     // reviewed default0/version CHECK shape can skip its additive ALTER;
+     // SQL postconditions still validate every column, FK and unique guard.
+     if(column?.type==='INTEGER'&&column.notnull===1&&column.dflt_value==='0'&&column.pk===0&&/check\(receipt_tracking_versionin\(0,1\)\)/i.test(definition.replace(/["\s]/g,'').replace(/purchase_requests\./gi,'')))
+      executable=executable.replace(/ALTER TABLE purchase_requests ADD COLUMN receipt_tracking_version[^;]+;/,'');
+    }
+    database.exec(executable);
+    if(migration.id==='0109-session-management'&&database.prepare("PRAGMA index_info('idx_app_sessions_user_active')").all().map(c=>c.name).join(',')!=='user_id,revoked_at,expires_at')throw Error('SESSION_MANAGEMENT_SCHEMA_MISMATCH');
+    if(migration.id==='0087-cleanroom-vahedi-custody'&&!database.prepare(`SELECT 1 FROM warehouses w JOIN factory_users u ON u.id=w.keeper_user_id
+      WHERE w.code='WH-CLEAN' AND w.is_active=1 AND u.id='usr-vahedi' AND u.is_active=1
+      AND EXISTS(SELECT 1 FROM user_permission_overrides o WHERE o.user_id=u.id AND o.view_id='transfer' AND o.can_view=1 AND o.can_approve=1)`).get())throw Error('RELEASE_CUSTODY_POSTCONDITION_FAILED');
+    database.prepare('INSERT INTO host_schema_updates(id) VALUES(?)').run(migration.id);
+    applied.push(migration.id);
+   }
+   database.exec('COMMIT');
+  }catch(error){database.exec('ROLLBACK');throw error;}
+ }
+ return {applied};
+}
+export async function applyAdditiveReleaseMigrations(database,{sqlDirectory}={}){
+ return apply(database,releaseMigrations.filter(m=>m.mode==='additive'),sqlDirectory);
+}
+export async function applyPublisherReleaseMigrations(database,{sqlDirectory,environment,productionEnabled,backupVerified}={}){
+ if(environment!=='liara-production')throw Error('RELEASE_MIGRATIONS_PRODUCTION_REQUIRED');
+ if(productionEnabled!=='0')throw Error('RELEASE_MIGRATIONS_MAINTENANCE_REQUIRED');
+ if(backupVerified!==true)throw Error('RELEASE_MIGRATIONS_VERIFIED_BACKUP_REQUIRED');
+ return apply(database,releaseMigrations,sqlDirectory);
+}

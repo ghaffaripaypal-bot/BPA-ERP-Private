@@ -1,0 +1,24 @@
+{
+  "version": "0.22.0",
+  "unit_tests": 383,
+  "unit_failures": 0,
+  "browser_tests": 2,
+  "viewports": [
+    1440,
+    430
+  ],
+  "typecheck": "passed",
+  "build": "passed",
+  "dry_run": "passed",
+  "migration": "0063 applied",
+  "live_authenticated": "not_available",
+  "penalty_rule": "pending",
+  "workday_source": "manager_explicit_selection",
+  "hierarchy": "deferred",
+  "github": "published",
+  "workerVersionId": "6263f634-7141-4de2-b3a2-00d168c48457",
+  "public_smoke": "both domains passed",
+  "api_unauthenticated": "GET and POST 401 both domains",
+  "live_operational_rows": "reports/workdays/breaches all zero",
+  "live_read_only_rows_written": 0
+}

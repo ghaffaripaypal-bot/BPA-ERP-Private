@@ -1,0 +1,15 @@
+{
+  "name": "bpa-erp-independent-host",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "3.1152.0",
+    "better-sqlite3": "13.0.3",
+    "sharp": "0.34.5",
+    "tar": "7.5.22",
+    "web-push": "3.6.7"
+  }
+}

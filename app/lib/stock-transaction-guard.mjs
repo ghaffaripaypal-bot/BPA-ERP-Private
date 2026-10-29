@@ -6,5 +6,21 @@ export function stockTransactionGuard(d1, itemId, warehouseId, quantity) {
 }
 
 export function isStockTransactionConflict(error) {
-  return /STOCK_TRANSACTION_CONFLICT|COUNT_TRANSACTION_CONFLICT|PACKAGING_TRANSACTION_CONFLICT|malformed JSON/i.test(error instanceof Error ? error.message : String(error));
+  return /STOCK_TRANSACTION_CONFLICT|COUNT_TRANSACTION_CONFLICT|PACKAGING_TRANSACTION_CONFLICT|PRODUCTION_RESERVATION|malformed JSON/i.test(error instanceof Error ? error.message : String(error));
+}
+
+/** Validate the result inside the same atomic batch as the stock mutation.
+ * Compare the delta to remaining headroom as well: MAX_SAFE + a fraction
+ * can round back to MAX_SAFE before a sum-only range check sees it.
+ */
+export function stockResultGuard(d1, itemId, warehouseId, delta) {
+  return d1.prepare(`SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM inventory_items WHERE id = ? AND warehouse_id = ?
+      AND current_qty BETWEEN -9007199254740991 AND 9007199254740991
+      AND ? BETWEEN -9007199254740991 AND 9007199254740991
+      AND current_qty + ? BETWEEN -9007199254740991 AND 9007199254740991
+      AND (? <= 0 OR ? <= 9007199254740991 - current_qty)
+      AND (? >= 0 OR -? <= 9007199254740991 + current_qty)
+  ) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`)
+    .bind(itemId, warehouseId, delta, delta, delta, delta, delta, delta);
 }
