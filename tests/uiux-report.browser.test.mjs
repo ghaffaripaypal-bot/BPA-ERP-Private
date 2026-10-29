@@ -51,7 +51,7 @@ async function evaluate(client, expression) {
 test('PDF findings: real typing, loading, denied access, long collections, QC and purchase in both widths',async t=>{
   let chrome,client,profileDirectory;
   const vite=await createViteServer({root,configFile:path.join(root,'tests/fixtures/operation-vite.config.mjs'),server:{host:'127.0.0.1',port:0}});
-  t.after(async()=>{client?.close();if(chrome?.exitCode===null){const exited=new Promise(resolve=>chrome.once('exit',resolve));chrome.kill();await exited;}if(profileDirectory){const resolved=path.resolve(profileDirectory);if(path.dirname(resolved)!==path.resolve(tmpdir())||!path.basename(resolved).startsWith('bpa-uiux-report-'))throw Error('Unsafe profile cleanup path');await rm(resolved,{recursive:true,force:true});}await vite.close();});
+  t.after(async()=>{client?.close();if(chrome?.exitCode===null){const exited=new Promise(resolve=>chrome.once('exit',resolve));chrome.kill();await exited;}if(profileDirectory){const resolved=path.resolve(profileDirectory);if(path.dirname(resolved)!==path.resolve(tmpdir())||!path.basename(resolved).startsWith('bpa-uiux-report-'))throw Error('Unsafe profile cleanup path');await rm(resolved,{recursive:true,force:true,maxRetries:10,retryDelay:100});}await vite.close();});
   await vite.listen();const port=vite.httpServer.address().port;
   profileDirectory=await mkdtemp(path.join(tmpdir(),'bpa-uiux-report-'));const chromePort=await reservePort();
   chrome=spawn(chromePath,['--headless=new',`--remote-debugging-port=${chromePort}`,`--user-data-dir=${profileDirectory}`,'--no-first-run','--no-default-browser-check','--disable-extensions','about:blank'],{stdio:'ignore',windowsHide:true});

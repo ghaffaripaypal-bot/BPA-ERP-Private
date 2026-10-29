@@ -8,13 +8,15 @@ const accounts=[{id:'A',accountType:'petty_cash',name:'تنخواه آزمایش
 let seq=100;
 let rows=Array.from({length:55},(_,i)=>({id:`SEED-${i}`,accountId:i===0?'A':'',accountName:i===0?'تنخواه آزمایشی':'پرداخت از تهران',entrySource:i===0?'account':'tehran',transactionDate:'1405/07/15',transactionType:'payment',counterparty:`طرف آزمایشی ${i}`,description:i===0?'فاکتور تنخواه':'فاکتور تهران '+i,category:'',debit:0,credit:1000,referenceNo:`DOC-${i}`,notes:'',createdByName:'کاربر آزمایشی',createdAt:'2026-10-07',runningBalance:99000,isOfficialInvoice:true,revision:`r-${i}`}));
 function data(){const tehranPayments=rows.filter(r=>r.entrySource==='tehran');return {accounts,transactions:rows.filter(r=>r.entrySource==='account'),tehranPayments,tehranTotal:tehranPayments.reduce((n,r)=>n+r.credit,0),officialInvoices:rows.filter(r=>r.isOfficialInvoice),categories:[],permissions:{canRecord:!readonly,canManage:!readonly}};}
+const counterparties=[{id:'PARTY-NEW',name:'فروشنده جدید',kind:'supplier',code:'',isActive:true,canonicalId:'PARTY-NEW',revision:1},{id:'PARTY-MONEY',name:'آزمایشی',kind:'other',code:'',isActive:true,canonicalId:'PARTY-MONEY',revision:1}];
 window.fetch=async(input,init)=>{
+ if(String(input).startsWith('/api/finance-counterparties'))return Response.json({counterparties,permissions:{canRecord:!readonly,canManage:!readonly,canMerge:false}});
  if(init?.method==='POST'){
   if(readonly)return Response.json({error:'مجوز ندارید'},{status:403});
   const p=JSON.parse(String(init.body));if(!String(input).startsWith('/api/finance'))throw Error('Unexpected fixture API');
   const amount=(value:unknown)=>Number(String(value||0).replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[,٬]/g,''));
   const before=rows.find(r=>r.id===p.id),tehran=p.action.includes('tehran'),credit=amount(p.credit),debit=amount(p.debit);
-  const next={...(before||rows[0]),id:before?.id||`NEW-${seq++}`,accountId:tehran?'':'A',accountName:tehran?'پرداخت از تهران':'تنخواه آزمایشی',entrySource:tehran?'tehran':'account',transactionDate:p.transactionDate,description:p.description,counterparty:p.counterparty,debit:tehran?0:debit,credit,isOfficialInvoice:p.isOfficialInvoice,revision:`r-${seq++}`,notes:p.notes||'',referenceNo:p.referenceNo||''};
+  const next={...(before||rows[0]),id:before?.id||`NEW-${seq++}`,accountId:tehran?'':'A',accountName:tehran?'پرداخت از تهران':'تنخواه آزمایشی',entrySource:tehran?'tehran':'account',transactionDate:p.transactionDate,description:p.description,counterparty:p.counterparty,counterpartyId:p.counterpartyId,debit:tehran?0:debit,credit,isOfficialInvoice:p.isOfficialInvoice,revision:`r-${seq++}`,notes:p.notes||'',referenceNo:p.referenceNo||''};
   rows=before?rows.map(r=>r.id===before.id?next:r):[next,...rows];accounts[0].balance=100000+rows.filter(r=>r.entrySource==='account').reduce((n,r)=>n+r.debit-r.credit,0);return Response.json({...data(),documentId:next.id});
  }
  return Response.json(data());

@@ -18,8 +18,8 @@ async function evaluate(client,expression){const result=await client.send('Runti
 
 test('finance ledger stays readable and searchable in desktop and phone widths',async t=>{
  let chrome,client,profileDirectory;
- const vite=await createViteServer({root,configFile:false,appType:'spa',logLevel:'error',server:{host:'127.0.0.1',port:0}});
- t.after(async()=>{client?.close();if(chrome?.exitCode===null){const exited=new Promise(resolve=>chrome.once('exit',resolve));chrome.kill();await exited;}if(profileDirectory){const resolved=path.resolve(profileDirectory);if(path.dirname(resolved)!==path.resolve(tmpdir())||!path.basename(resolved).startsWith('bpa-finance-ledger-'))throw Error('Unsafe profile cleanup path');await rm(resolved,{recursive:true,force:true});}await vite.close()});
+ const vite=await createViteServer({root,configFile:false,optimizeDeps:{noDiscovery:true,include:['react','react-dom','react-dom/client','react/jsx-dev-runtime','xlsx-js-style','qrcode']},appType:'spa',logLevel:'error',server:{host:'127.0.0.1',port:0}});
+ t.after(async()=>{client?.close();if(chrome?.exitCode===null){const exited=new Promise(resolve=>chrome.once('exit',resolve));chrome.kill();await exited;}if(profileDirectory){const resolved=path.resolve(profileDirectory);if(path.dirname(resolved)!==path.resolve(tmpdir())||!path.basename(resolved).startsWith('bpa-finance-ledger-'))throw Error('Unsafe profile cleanup path');await rm(resolved,{recursive:true,force:true,maxRetries:10,retryDelay:100});}await vite.close()});
  await vite.listen();await vite.transformRequest('/tests/fixtures/finance-ledger-harness.tsx');await vite.transformRequest('/app/page.tsx');const vitePort=vite.httpServer.address().port;
  profileDirectory=await mkdtemp(path.join(tmpdir(),'bpa-finance-ledger-'));const chromePort=await reservePort();
  chrome=spawn(chromePath,['--headless=new',`--remote-debugging-port=${chromePort}`,`--user-data-dir=${profileDirectory}`,'--no-first-run','--no-default-browser-check','--disable-extensions','--window-size=1280,900',`http://127.0.0.1:${vitePort}/tests/fixtures/finance-ledger.html`],{stdio:'ignore',windowsHide:true});
@@ -39,9 +39,9 @@ test('finance ledger stays readable and searchable in desktop and phone widths',
   }
   await evaluate(client,"document.querySelector('.finance-ledger-more button').click()");
   await eventually(()=>evaluate(client,"document.querySelectorAll('.finance-ledger-table tbody tr:not(.finance-edit-row)').length===20"),'twenty rows');
-  await evaluate(client,"(()=>{const input=document.querySelector('input[type=search]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'ردیف قدیمی قابل جست‌وجو');input.dispatchEvent(new Event('input',{bubbles:true}));})()");
+  await evaluate(client,"(()=>{const input=document.querySelector('.finance-ledger-filters input[type=search]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'ردیف قدیمی قابل جست‌وجو');input.dispatchEvent(new Event('input',{bubbles:true}));})()");
   await eventually(()=>evaluate(client,"document.querySelectorAll('.finance-ledger-table tbody tr:not(.finance-edit-row)').length===1 && document.querySelector('.finance-ledger-table tbody').textContent.includes('ردیف قدیمی قابل جست‌وجو')"),'searching all 75 rows');
-  await evaluate(client,"(()=>{const input=document.querySelector('input[type=search]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'');input.dispatchEvent(new Event('input',{bubbles:true}));})()");
+  await evaluate(client,"(()=>{const input=document.querySelector('.finance-ledger-filters input[type=search]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'');input.dispatchEvent(new Event('input',{bubbles:true}));})()");
   await eventually(()=>evaluate(client,"document.querySelectorAll('.finance-ledger-table tbody tr:not(.finance-edit-row)').length===10"),'search reset');
   await evaluate(client,"document.querySelector('.finance-ledger-table tbody button[aria-label^=\"ویرایش گردش\"]').click()");
   await eventually(()=>evaluate(client,"document.querySelector('.finance-edit-row form')!==null"),'inline edit form');
@@ -54,6 +54,10 @@ test('finance ledger stays readable and searchable in desktop and phone widths',
  }
  await evaluate(client,"location.href='/tests/fixtures/finance-ledger.html?tab=reconciliation'");
  await eventually(()=>evaluate(client,"document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('مغایرت‌گیری')"),'direct finance tab');
+ await eventually(()=>evaluate(client,"document.querySelector('[aria-label=\"حساب تطبیق بانکی\"] option[value=A]')!==null"),'reconciliation accounts loaded');
+ await evaluate(client,"(()=>{const select=document.querySelector('[aria-label=\"حساب تطبیق بانکی\"]');select.value='A';select.dispatchEvent(new Event('change',{bubbles:true}));})()");
+ await eventually(()=>evaluate(client,"document.querySelector('.bank-reconciliation input[type=file]')!==null"),'account-specific bank statement upload');
+ assert.equal(await evaluate(client,"document.querySelector('.bank-reconciliation input[type=file]').disabled"),false);
  assert.equal(await evaluate(client,"document.body.innerText.includes('صورت‌حساب Excel')"),true);
  await evaluate(client,"location.href='/tests/fixtures/finance-ledger.html?scenario=delayed'");
  await eventually(()=>evaluate(client,"document.querySelector('.responsive-table table tbody td[data-label=\"ردیف\"]')!==null"),'late-mounted table labels');

@@ -1,6 +1,7 @@
-import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import {pathToFileURL} from 'node:url';import {join} from 'node:path';import XLSX from 'xlsx-js-style';
+import test from 'node:test';import {createServer} from 'vite';import {fileURLToPath} from 'node:url';import assert from 'node:assert/strict';import fs from 'node:fs';import {pathToFileURL} from 'node:url';import {join} from 'node:path';import XLSX from 'xlsx-js-style';
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright').catch(()=>import(pathToFileURL(join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs')).href));
-const base=(process.env.BPA_SCOPE_PREVIEW||'http://127.0.0.1:4189')+'/tests/fixtures/report-plan-scope.html';
+let fixtureServer;let base;
+test.before(async()=>{let origin=process.env.BPA_SCOPE_PREVIEW;if(!origin){fixtureServer=await createServer({configFile:fileURLToPath(new URL('./fixtures/report-plan-scope-vite.config.mjs',import.meta.url)),server:{host:'127.0.0.1',port:0,watch:{ignored:['**/output/**']}}});await fixtureServer.listen();origin='http://127.0.0.1:'+fixtureServer.httpServer.address().port;}if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin))throw Error('Local fixture only');base=origin+'/tests/fixtures/report-plan-scope.html';fs.mkdirSync('output/reports-scope-02282',{recursive:true});});test.after(async()=>{await fixtureServer?.close();});
 test('actual Reports PPC and Progress share SQLite service cohort at desktop/mobile and export same full filtered scope',{timeout:120000},async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});try{
   for(const width of [1440,390])for(const view of ['reports','ppc','progress']){

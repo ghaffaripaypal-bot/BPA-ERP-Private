@@ -14,7 +14,9 @@ let transactions=Array.from({length:75},(_,index)=>({id:`TX-${index+1}`,accountI
 let draftFailed=false;
 let history:typeof transactions=[];
 window.fetch=async(input,init)=>{
- const q=new URL(String(input),location.origin).searchParams;
+ const url=new URL(String(input),location.origin),q=url.searchParams;
+ if(url.pathname==='/api/finance-counterparties')return Response.json({counterparties:[],permissions:{canRecord:false,canManage:false,canMerge:false}});
+ if(url.pathname==='/api/bank-reconciliation'){if(init?.method==='POST')throw Error('Fixture must not mutate reconciliation');const accountId=q.get('accountId');if(!accounts.some(a=>a.id===accountId))return Response.json({error:'حساب آزمایشی معتبر نیست'},{status:400});return Response.json({accountId,settings:{dateToleranceDays:3,amountTolerance:0,revision:1},rows:[],matches:[],total:0,nextCursor:null,permissions:{canEdit:true,canApprove:false}});}
  if(q.has('cancelTransactionId')){const row=transactions.find(r=>r.id===q.get('cancelTransactionId'))!;return Response.json({preview:{revision:row.revision,ledgerRevision:'ledger-'+transactions.length,currentBalance:accounts[0].balance,projectedBalance:accounts[0].balance+row.credit,effect:row.credit,entrySource:'account'}});}
  if(q.get('history')==='cancelled')return Response.json({history,nextCursor:null});
  if(init?.method==='POST'){

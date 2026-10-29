@@ -39,7 +39,7 @@ test('foreign personnel summary shows denial without false zero or baseline edit
   if(actor==='employee'){
    assert.equal(await summary.getByText('به اطلاعات مرخصی این پرسنل دسترسی ندارید.',{exact:true}).count(),1);
    assert.equal(await summary.locator('.success-message').count(),0);assert.equal(await summary.locator('input[name=usedDays]').count(),0);
-   assert.equal(await summary.locator('th').filter({hasText:'مصرف مبنا'}).count(),0);assert.equal((await summary.innerText()).includes('۱۲۳٬۴۵۶'),true);
+   assert.equal(await summary.locator('th').filter({hasText:'مصرف مبنا'}).count(),0);assert.equal(await summary.locator('td[data-label="مبلغ (ریال)"]').filter({hasText:'۱۲۳٬۴۵۶'}).isVisible(),true);
   }else{assert.equal(await summary.locator('.success-message').count(),1);assert.equal(await summary.locator('input[name=usedDays]').count(),1);assert.equal((await summary.innerText()).includes('دسترسی ندارید'),false);}
   await finish(page,errors,`leave-summary-${actor}-${width}`);
  }}finally{await browser.close();}
