@@ -4101,10 +4101,12 @@ export function ModuleForm({
     const revisionIds=new Set([...ids].map(id=>revisions.filter(r=>r.productId===id).sort((a,b)=>Number(b.status==='active')-Number(a.status==='active')||b.revisionNo-a.revisionNo)[0]?.id));
     return bomLines.filter(line=>revisionIds.has(line.bomRevisionId));
   }, [bomLines, activeRevision?.id,productName,products,revisions]);
-  const [flowOptions,setFlowOptions]=useState<{active:boolean;routes:Array<{label:string;title:string;group:string;parts:string[]}>}>({active:false,routes:[]});
+  const [flowOptions,setFlowOptions]=useState<{productName:string;active:boolean;routes:Array<{label:string;title:string;group:string;parts:string[]}>}>({productName:'',active:false,routes:[]});
   const [flowError,setFlowError]=useState('');
-  useEffect(()=>{let cancelled=false;setFlowError('');setFlowOptions({active:false,routes:[]});if(!productName||isSupportActivity)return;fetch('/api/module-records?optionsFor='+encodeURIComponent(productName),{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||'دریافت مسیر ماژول انجام نشد.');if(!cancelled)setFlowOptions(d);}).catch(e=>{if(!cancelled)setFlowError(e.message);});return()=>{cancelled=true;};},[productName,isSupportActivity]);
-  const availableModules = useMemo(() => (flowOptions.active?flowOptions.routes:buildModuleContext(modulesForProduct(productName), productModuleLines)).filter(row=>!isSharedTrocar(productName)||!/بسته.?بندی/.test(row.label)), [productName, productModuleLines,flowOptions]);
+  useEffect(()=>{let cancelled=false;setFlowError('');setFlowOptions({productName,active:false,routes:[]});if(!productName||isSupportActivity)return;fetch('/api/module-records?optionsFor='+encodeURIComponent(productName),{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||'دریافت مسیر ماژول انجام نشد.');if(!cancelled)setFlowOptions({...d,productName});}).catch(e=>{if(!cancelled)setFlowError(e.message);});return()=>{cancelled=true;};},[productName,isSupportActivity]);
+  // Old-product routes must never drive selection during the new product's render.
+  const productFlowOptions=flowOptions.productName===productName?flowOptions:null;
+  const availableModules = useMemo(() => (productFlowOptions?.active?productFlowOptions.routes:buildModuleContext(modulesForProduct(productName), productModuleLines)).filter(row=>!isSharedTrocar(productName)||!/بسته.?بندی/.test(row.label)), [productName, productModuleLines,productFlowOptions]);
   const moduleOptions = useMemo(() => availableModules.map(row => row.label), [availableModules]);
   const previousSources = useMemo(() => previousModuleSources(module, availableModules, productModuleLines), [module, availableModules, productModuleLines]);
   const previousParts = useMemo(() => moduleReturnParts(module, availableModules, productModuleLines), [module, availableModules, productModuleLines]);
@@ -4185,9 +4187,8 @@ export function ModuleForm({
   }, [moduleProducts, productName]);
 
   useEffect(() => {
-    if (moduleOptions.length && !moduleOptions.includes(module))
-      setModule(moduleOptions[0]);
-    if (!moduleOptions.length && module) setModule("");
+    // A queued route refresh may run after a user's selection; validate the latest value.
+    setModule(current => moduleOptions.includes(current) ? current : moduleOptions[0] || "");
   }, [module, moduleOptions]);
 
   useEffect(() => {
@@ -4804,7 +4805,7 @@ export function ModuleForm({
             </div>)}
             <button type="button" className="add-row" onClick={() => setWasteRows(all => [...all, { part: "", count: 0, reason: "", detail: "" }])}>افزودن ردیف ضایعات</button>
           </section>}
-          {!statisticsOnly && !isSupportActivity && (flowOptions.active||availableModules.some(row => STAPLER_STAGES.some(stage => stage.name === row.label))) && <section className="inventory-preview" aria-label="پیش‌نمایش اثر ثبت">
+          {!statisticsOnly && !isSupportActivity && (productFlowOptions?.active||availableModules.some(row => STAPLER_STAGES.some(stage => stage.name === row.label))) && <section className="inventory-preview" aria-label="پیش‌نمایش اثر ثبت">
             <button type="button" className="secondary" disabled={previewLoading || total <= 0} onClick={() => void previewInventory()}>{previewLoading ? "در حال محاسبه…" : "بررسی مصرف و موجودی پیش از ثبت"}</button>
             <p className="form-hint">این بررسی موجودی را رزرو نمی‌کند؛ هنگام ثبت دوباره کنترل می‌شود.</p>
             {inventoryPreview?.key === previewKey && <>
