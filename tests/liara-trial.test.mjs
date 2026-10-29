@@ -12,7 +12,11 @@ test('isolated Liara trial: real runtime, login, APIs and private files use only
  const data=fs.mkdtempSync(path.join(os.tmpdir(),'bpa-liara-test-'));
  let mf=await startTrial({directory,host:'127.0.0.1',port:0,data});
  t.after(async()=>{await mf.dispose();fs.rmSync(data,{recursive:true,force:true});});
- const request=(url,init)=>mf.dispatchFetch('https://trial.local'+url,init);
+ const request=(url,init)=>{
+  const headers=new Headers(init?.headers);
+  if(init?.method&&!['GET','HEAD'].includes(init.method.toUpperCase()))headers.set('Origin','https://trial.local');
+  return mf.dispatchFetch('https://trial.local'+url,{...init,headers});
+ };
  const db=await mf.getD1Database('DB');
  const credentials=JSON.parse(fs.readFileSync(path.join(root,'output/liara-trial/credentials.json')));
  let cookie;
@@ -42,7 +46,8 @@ test('isolated Liara trial: real runtime, login, APIs and private files use only
   const url='/api/files?key='+encodeURIComponent(attachment.data.slice(3));
   assert.equal((await request(url)).status,401);
   const downloaded=await request(url,{headers:{Cookie:cookie}});assert.equal(downloaded.status,200);assert.equal(await downloaded.text(),body);
-  const purchase={action:'create',priority:'normal',notes:'صرفاً دادهٔ ساختگی آزمون محلی',items:[{itemName:'قلم آزمایشی بدون مصرف کارخانه',quantity:1,unit:'عدد',warehouseId:'TRIAL-WH',attachmentName:attachment.name,attachmentType:attachment.type,attachmentData:attachment.data}]};
+  await db.prepare("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('TRIAL-CATALOG','TRIAL-CATALOG','قلم آزمایشی بدون مصرف کارخانه','عدد')").run();
+  const purchase={action:'create',priority:'normal',notes:'صرفاً دادهٔ ساختگی آزمون محلی',items:[{catalogItemId:'TRIAL-CATALOG',itemName:'قلم آزمایشی بدون مصرف کارخانه',quantity:1,unit:'عدد',warehouseId:'TRIAL-WH',attachmentName:attachment.name,attachmentType:attachment.type,attachmentData:attachment.data}]};
   const init={method:'POST',headers:{Cookie:cookie,'Content-Type':'application/json','Idempotency-Key':'LIARA-TRIAL-LOCAL-PURCHASE-0001'},body:JSON.stringify(purchase)};
   const saved=await request('/api/purchase-requests',init);assert.equal(saved.status,201,await saved.text());
   const replay=await request('/api/purchase-requests',init);assert.equal(replay.status,201);assert.equal(replay.headers.get('Idempotency-Status'),'replayed');

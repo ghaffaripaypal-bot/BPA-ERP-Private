@@ -43,8 +43,27 @@ export async function startTrial({directory=root,host=process.env.TRIAL_HOST||'0
     await db.prepare('CREATE TABLE IF NOT EXISTS liara_trial_bootstrap (id TEXT PRIMARY KEY, initialized_at TEXT NOT NULL)').run();
     if (!await db.prepare("SELECT id FROM liara_trial_bootstrap WHERE id='v1'").first()) {
       const bootstrap=JSON.parse(await fs.readFile(path.join(directory,'bootstrap.json'),'utf8'));
-      const statements=[...bootstrap.ddl,...bootstrap.rows];
-      await db.batch([...statements.map(sql=>db.prepare(sql)),db.prepare("INSERT INTO liara_trial_bootstrap VALUES ('v1',?)").bind(new Date().toISOString())]);
+      // Apply schema statements individually, retry interrupted local bootstraps,
+      // and mark initialization only after every statement succeeds.
+      const statements=[
+        ...bootstrap.ddl.map(sql=>{
+          // The legacy D1 emulator restricts flat compound SELECTs. Group this
+          // seven-way set union without changing its rows or deduplication.
+          const prefix='CREATE VIEW bom_revision_usage AS\n';
+          if(sql.startsWith(prefix)){
+            const parts=sql.slice(prefix.length).split('\nUNION '),groups=[];
+            for(let i=0;i<parts.length;i+=3)groups.push('SELECT * FROM ('+parts.slice(i,i+3).join(' UNION ')+')');
+            sql=prefix+groups.join(' UNION ');
+          }
+          return sql.replace(/^CREATE (UNIQUE )?(TABLE|INDEX|VIEW|TRIGGER) (?!IF NOT EXISTS)/i,'CREATE $1$2 IF NOT EXISTS ');
+        }),
+        ...bootstrap.rows.map(sql=>sql.replace(/^INSERT INTO /i,'INSERT OR IGNORE INTO ')),
+      ];
+      for(let offset=0;offset<statements.length;offset++){
+        try{await db.prepare(statements[offset]).run();}
+        catch(error){throw new Error('Isolated trial bootstrap statement '+offset+': '+statements[offset].slice(0,110),{cause:error});}
+      }
+      await db.prepare("INSERT INTO liara_trial_bootstrap VALUES ('v1',?)").bind(new Date().toISOString()).run();
     }
     await mf.ready;
     return mf;

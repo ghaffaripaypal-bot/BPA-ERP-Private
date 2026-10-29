@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {createRequire} from 'node:module';
+import {createRequire,builtinModules} from 'node:module';
 import {DatabaseSync} from 'node:sqlite';
 import {randomBytes,pbkdf2Sync,createHash} from 'node:crypto';
 import {completeStagingSchema} from '../../scripts/staging-schema.mjs';
@@ -40,7 +40,7 @@ fs.writeFileSync(path.join(context,'bootstrap.json'),JSON.stringify({ddl,rows}))
 const version=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8')).version;
 const require=createRequire(import.meta.url);
 const esbuild=require(require.resolve('esbuild',{paths:[path.dirname(require.resolve('wrangler/package.json'))]}));
-await esbuild.build({entryPoints:[path.join(root,'tools/liara-trial/worker.mjs')],outfile:path.join(context,'server/worker.js'),bundle:true,format:'esm',platform:'browser',target:'es2022',conditions:['workerd','worker','browser'],external:['cloudflare:*','node:*'],plugins:[{name:'normalize-node-builtins',setup(build){build.onResolve({filter:/^(fs|stream)$/},args=>({path:'node:'+args.path,external:true}));}}],define:{'process.env.NODE_ENV':'"production"'},logLevel:'warning'});
+await esbuild.build({entryPoints:[path.join(root,'tools/liara-trial/worker.mjs')],outfile:path.join(context,'server/worker.js'),bundle:true,format:'esm',platform:'browser',target:'es2022',conditions:['workerd','worker','browser'],external:['cloudflare:*','node:*'],plugins:[{name:'normalize-node-builtins',setup(build){build.onResolve({filter:new RegExp('^(?:'+builtinModules.filter(name=>!name.startsWith('node:')).map(name=>name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')$')},args=>({path:'node:'+args.path,external:true}));}}],define:{'process.env.NODE_ENV':'"production"'},logLevel:'warning'});
 fs.writeFileSync(path.join(context,'package.json'),JSON.stringify({name:'bpa-isolated-liara-trial',private:true,type:'module',scripts:{start:'node server.mjs'},dependencies:{miniflare:'4.20260515.0'}},null,2));
 fs.writeFileSync(path.join(context,'Dockerfile'),'FROM node:22-bookworm-slim\nWORKDIR /app\nCOPY package.json package-lock.json ./\nRUN npm ci --omit=dev --no-audit --no-fund\nCOPY --chown=node:node . .\nRUN mkdir -p /app/trial-data && chown node:node /app/trial-data\nENV NODE_ENV=production PORT=3000 TRIAL_DATA_DIR=/app/trial-data\nUSER node\nEXPOSE 3000\nCMD ["node","server.mjs"]\n');
 fs.writeFileSync(path.join(context,'.dockerignore'),'trial-data\nnode_modules\n*.zip\n');
