@@ -1,5 +1,5 @@
 "use client";
-import {chartNumber} from './lib/report-chart.mjs';
+import {chartNumber,signedChartNumber} from './lib/report-chart.mjs';
 import {ReportSourceLink} from './components/ReportSourceLink';
 import {AuditReport} from './components/AuditReport';
 import LeaveEntitlement from './components/LeaveEntitlement';
@@ -23050,8 +23050,8 @@ export function ManagementReportsView({
     (row) => OPEN_PURCHASE_STATES.includes(row.status),
   );
   const laborRows = laborSummary(records.filter(row => inRange(row.workDate || row.createdAt)));
-  const reportNumber=(value:unknown)=>{const n=chartNumber(value);return n===null?'نامشخص':formatNumber(n);};
-  const reportValue=(value:unknown)=>chartNumber(value)??'نامشخص';
+  const reportNumber=(value:unknown,signed=false)=>{const n=signed?signedChartNumber(value):chartNumber(value);return n===null?'نامشخص':formatNumber(n);};
+  const reportValue=(value:unknown,signed=false)=>(signed?signedChartNumber(value):chartNumber(value))??'نامشخص';
   const reportTotal=(values:unknown[])=>{const known=values.map(chartNumber);return known.some(n=>n===null)?null:known.reduce<number>((sum,n)=>sum+(n??0),0);};
   const materialRemaining=(row:InjectionMaterialRequest)=>{const delivered=chartNumber(row.deliveredKg),consumed=chartNumber(row.consumedKg);return delivered===null||consumed===null?null:Math.max(0,delivered-consumed);};
   const performanceRows = filteredModules.map((row) => {
@@ -23148,7 +23148,7 @@ export function ManagementReportsView({
                     )?.name || row.warehouseId,
                     row.itemName,
                     row.lotNumber,
-                    reportValue(row.currentQty),
+                    reportValue(row.currentQty,true),
                     reportValue(row.minQty),
                     reportValue(row.reorderQty),
                     row.unit,
@@ -23587,7 +23587,7 @@ export function ManagementReportsView({
               </div>
             </div>
             <div className="responsive-table">
-              <ReportTable label="نتایج گزارش" chart={{title:"موجودی و نقطه سفارش؛ وضعیت لحظه‌ای",series:["موجودی", "حداقل"],rows:Object.fromEntries(lowStock.map(row=>[row.id,{label:`${row.itemName} · ${row.lotNumber||""}`,unit:row.unit,values:[row.currentQty,row.minQty]}]))}}>
+              <ReportTable label="نتایج گزارش" chart={{title:"موجودی و نقطه سفارش؛ وضعیت لحظه‌ای",series:["موجودی", "حداقل"],rows:Object.fromEntries(lowStock.map(row=>[row.id,{label:`${row.itemName} · ${row.lotNumber||""}`,unit:row.unit,values:[row.currentQty,row.minQty],signed:[true,false]}]))}}>
                 <thead>
                   <tr>
                     <th>انبار</th>
@@ -23613,7 +23613,7 @@ export function ManagementReportsView({
                         </small>
                       </td>
                       <td className="red-text">
-                        {reportNumber(row.currentQty)}
+                        {reportNumber(row.currentQty,true)}
                       </td>
                       <td>{reportNumber(row.minQty)}</td>
                       <td>{reportNumber(row.reorderQty)}</td>
