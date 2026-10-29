@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
 const base=process.env.BPA_BROWSER_ORIGIN||'http://127.0.0.1:4185';
 await mkdir(new URL('../output/warehouse-qc-20261022/',import.meta.url),{recursive:true});
-for(const width of [1440,390])test('actual page delivery, scoped MRP and exact typed LOT '+width,async()=>{
+for(const width of [1440,390])test('actual page delivery, scoped MRP and exact selected LOT '+width,async()=>{
  const browser=await chromium.launch({headless:true,channel:'msedge'});
  try{const page=await browser.newPage({viewport:{width,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(base+'/tests/fixtures/injection-mrp-lot.html?mode=injection');
@@ -38,13 +38,13 @@ for(const width of [1440,390])test('actual page delivery, scoped MRP and exact t
   await page.goto(base+'/tests/fixtures/injection-mrp-lot.html?mode=lot');
   await page.locator('select[name="warehouseId"]').selectOption('raw');
   await page.locator('select[name="itemId"]').selectOption('stock-a');
-  const lot=page.locator('.warehouse-movement-form input[name="lotNumber"]');assert.equal(await lot.isDisabled(),false);
-  await lot.fill('LOT-MISSING');await page.locator('input[name="quantity"]').fill('4');
-  assert.equal(await page.locator('.warehouse-movement-form button[type="submit"]').isDisabled(),true);
-  await lot.fill('LOT-B');await lot.blur();assert.equal(await page.locator('select[name="itemId"]').inputValue(),'stock-b');
+  const lot=page.locator('.warehouse-movement-form select[name="outboundLotItemId"]');assert.equal(await lot.isDisabled(),false);
+  assert.equal(await lot.locator('option').filter({hasText:'LOT-MISSING'}).count(),0);
+  await page.locator('input[name="quantity"]').fill('4');
+  await lot.selectOption('stock-b');assert.equal(await page.locator('select[name="itemId"]').inputValue(),'stock-b');
   await page.locator('.warehouse-movement-form button[type="submit"]').click();
   await page.getByText(/با نام درخواست‌کننده، تحویل‌دهنده و انباردار ثبت شد/).waitFor();
   const movements=await page.evaluate(()=>window.__warehouseCalls.filter(c=>c.method==='POST'));assert.equal(movements.length,1);assert.equal(movements[0].payload.itemId,'stock-b');assert.equal(movements[0].payload.lotNumber,'LOT-B');assert.equal(movements[0].payload.quantity,4);
-  await page.screenshot({path:fileURLToPath(new URL('../output/warehouse-qc-20261022/typed-lot-'+width+'.png',import.meta.url)),fullPage:true});assert.deepEqual(errors,[]);
+  await page.screenshot({path:fileURLToPath(new URL('../output/warehouse-qc-20261022/selected-lot-'+width+'.png',import.meta.url)),fullPage:true});assert.deepEqual(errors,[]);
  }finally{await browser.close();}
 });

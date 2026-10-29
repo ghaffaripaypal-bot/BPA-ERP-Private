@@ -514,7 +514,8 @@ export async function POST(request: Request) {
       if (movementType === "out" && item && lot && lot !== item.lotNumber) return Response.json({error:"Lot واردشده با موجودی انتخاب‌شده تطابق ندارد؛ ردیف موجودی همان Lot را انتخاب کنید."},{status:409});
       if (requestedItemId && item) { itemName = item.itemName; lot = item.lotNumber; unit = item.unit; }
       if (movementType === "out") {
-        if (!item || Number(item.currentQty) < qty) return Response.json({ error: "موجودی این کالا برای خروج کافی نیست." }, { status: 400 });
+        if (!item) return Response.json({ error: "کالا / Lot انتخاب‌شده در این انبار موجود نیست؛ از موجودی همین انبار انتخاب کنید." }, { status: 400 });
+        if (Number(item.currentQty) < qty) return Response.json({ error: `موجودی همین کالا / Lot برای خروج کافی نیست؛ ماندهٔ Lot «${item.lotNumber || "ثبت نشده"}» در این انبار: ${item.currentQty} ${item.unit}.` }, { status: 400 });
         const totals = await d1.prepare(`SELECT
           (SELECT COALESCE(SUM(current_qty), 0) FROM inventory_items WHERE warehouse_id = ? AND item_name = ?) as onHand,
           (SELECT COALESCE(SUM(MAX(quantity - fulfilled_qty, 0)), 0) FROM stock_reservations WHERE warehouse_id = ? AND item_name = ? AND status = 'active') as reserved`)
@@ -538,6 +539,13 @@ export async function POST(request: Request) {
       const movementId = `MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
       await d1.batch([
         ...(fallbackIdentityGuard ? [fallbackIdentityGuard] : []),
+        // An explicit row ID cannot authorize a different Lot/catalog/unit if
+        // its identity changes between preflight and the atomic deduction.
+        ...(movementType === 'out' ? [d1.prepare(`SELECT CASE WHEN EXISTS (
+          SELECT 1 FROM inventory_items WHERE id = ? AND warehouse_id = ?
+            AND catalog_item_id = ? AND item_name = ? AND lot_number = ? AND unit = ?
+        ) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`)
+          .bind(item.id, warehouseId, item.catalogItemId, item.itemName, item.lotNumber, item.unit)] : []),
         ...(movementType === 'out' ? [await qcStockMovementGuard(d1,itemName,lot)] : []),
         stockResultGuard(d1, item.id, warehouseId, delta),
         stockTransactionGuard(d1, item.id, warehouseId, movementType === "out" ? qty : 0),

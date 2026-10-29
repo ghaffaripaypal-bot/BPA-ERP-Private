@@ -6,5 +6,13 @@ const roleTitle='ممیز جامع سامانه',user={id:'test-user',displayNam
 const warehouses=[{id:'A',code:'WH-ASSEMBLY',name:'انبار آزمایشی',isActive:1,warehouseType:'assembly',keeperUserId:user.id}];
 const catalogItems=[{id:'C',code:'TEST',name:'ماده آزمایشی',baseUnit:'کیلوگرم',isActive:1,category:'آزمایشی'}];
 const items=[['I1','LOT-A',5.5],['I2','LOT-B',2.25]].map(([id,lotNumber,currentQty])=>({id,lotNumber,currentQty,warehouseId:'A',catalogItemId:'C',itemName:'ماده آزمایشی',unit:'کیلوگرم',minQty:0,reorderQty:0}));
+items.push(
+ {...items[1],id:'I-DUP',currentQty:1},
+ {...items[0],id:'I-BLANK',lotNumber:'',currentQty:3},
+ {...items[0],id:'I-ZERO',lotNumber:'DEPLETED',currentQty:0},
+ {...items[0],id:'I-OTHER-WH',warehouseId:'B'},
+ {...items[0],id:'I-OTHER-CATALOG',catalogItemId:'D'},
+ {...items[0],id:'I-OTHER-UNIT',unit:'بسته'},
+);
 window.fetch=async(input,init)=>{if(init?.method&&init.method!=='GET')throw Error('Fixture forbids business writes');return Response.json(String(input).startsWith('/api/catalog-identities')?{catalog:catalogItems,products:[],links:[],canEdit:false}:{definitions:[],movements:[],total:0});};
 createRoot(document.getElementById('root')!).render(<main style={{padding:16}}><WarehouseView currentUser={user} users={[user]} warehouses={warehouses} items={items} catalogItems={catalogItems} movements={[]} workflowRecords={[]} accesses={[]} permissions={{canManage:true,canCreate:true,canImport:true,canMove:true,recordWarehouseIds:['A']}} initialMovementType="out" activeSection="out" onSectionChange={()=>{}} onChanged={()=>{}}/></main>);

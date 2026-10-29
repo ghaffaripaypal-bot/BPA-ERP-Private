@@ -32,7 +32,6 @@ import {FlowReconciliationReport} from './components/FlowReconciliationReport';
 import {PackagingReceiptPanel, type PackagingPendingReceipt} from './components/PackagingReceiptPanel';
 import {ReadyProductPackaging} from './components/ReadyProductPackaging';
 import {InjectionMaterialDeliveryDialog} from "./components/InjectionMaterialDeliveryDialog";
-import {resolveOutboundLot} from "./lib/outbound-lot-selection.mjs";
 import {withStaplerPackagingRequirements} from "./lib/stapler-packaging-rules.mjs";
 import {calculatePackagingConsumption,packagingMaterialKind} from './lib/packaging-consumption.mjs';
 import {downloadErpWorkbook} from './lib/erp-workbook.mjs';
@@ -11210,7 +11209,6 @@ export function WarehouseView({
   const movementFormRef=useRef<HTMLFormElement>(null);
   const movementBusy=useRef(false);
   const [movementItemId,setMovementItemId]=useState("");
-  const [outboundLot,setOutboundLot]=useState("");
   const [movementQuantity,setMovementQuantity]=useState("");
   const [selectedWarehouseId, setSelectedWarehouseId] = useState("");
   const [centralItemPickerOpen, setCentralItemPickerOpen] = useState(false);
@@ -11853,20 +11851,19 @@ export function WarehouseView({
     setMessage("حداقل موجودی و سفارش پیشنهادی ذخیره شد.");
   };
 
-  const originalMovementItem=stockForMovement.find(item=>item.id===movementItemId);
-  let selectedMovementItem:InventoryItem|undefined=originalMovementItem;
-  let lotResolutionError="";
-  if(movementType==="out"&&originalMovementItem){try{selectedMovementItem=resolveOutboundLot(stockForMovement,originalMovementItem,outboundLot);}catch(e){selectedMovementItem=undefined;lotResolutionError=e instanceof Error?e.message:"Lot معتبر را انتخاب کنید.";}}
+  const selectedMovementItem=stockForMovement.find(item=>item.id===movementItemId);
+  const outboundLotItems=stockForMovement.filter(item=>selectedMovementItem
+    && (selectedMovementItem.catalogItemId ? item.catalogItemId===selectedMovementItem.catalogItemId : item.id===selectedMovementItem.id)
+    && item.unit===selectedMovementItem.unit);
   const outboundAvailability=selectedMovementItem?.outboundAvailability;
   const outboundMax=outboundAvailability?.status==='known' && typeof outboundAvailability.maxOutboundQty==='number' ? Math.min(selectedMovementItem?.currentQty??0,outboundAvailability.maxOutboundQty) : selectedMovementItem?.currentQty;
   const movementIssues=warehouseFormReview({warehouses:recordWarehouses,sourceId:selectedWarehouseId,items:movementType==="out"?stockForMovement:activeCentralItems,itemId:movementType==="out"?selectedMovementItem?.id:selectedCentralItemId,quantity:movementQuantity,stock:movementType==="out",outbound:movementType==="out"});
   const movementQuantityError=movementQuantity.trim()?movementIssues.find(issue=>issue.target==="quantity")?.message:undefined;
-  const clearMovement=()=>{setMovementItemId("");setOutboundLot("");setMovementQuantity("");setSelectedCentralItemId("");setCentralItemPickerOpen(false);setCentralItemPickerQuery("");};
+  const clearMovement=()=>{setMovementItemId("");setMovementQuantity("");setSelectedCentralItemId("");setCentralItemPickerOpen(false);setCentralItemPickerQuery("");};
   const changeMovementType=(value:"in"|"out"|"return")=>{if(value!==movementType)void requestFormContextChange(movementFormRef.current,()=>{clearMovement();setMovementType(value);});};
   const submitMovement = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if(movementBusy.current)return;
-    if(movementType==="out"&&lotResolutionError){setMovementError(lotResolutionError);movementFormRef.current?.querySelector<HTMLInputElement>('input[name="lotNumber"]')?.focus();return;}
     if(movementIssues.length){focusReviewTarget(movementFormRef.current,movementIssues[0].target);return;}
     movementBusy.current=true;
     const formElement = event.currentTarget;
@@ -13068,7 +13065,7 @@ export function WarehouseView({
             <label>
               {movementType === "out" ? "کالا / Lot موجود" : "کالای مرکزی"}
               {movementType === "out" ? (
-                <select name="itemId" required data-review-target="item" data-form-context="true" data-searchable-select="true" value={movementItemId} onChange={event=>void changeFormSelect(event,movementItemId,value=>{setMovementItemId(value);setOutboundLot(stockForMovement.find(i=>i.id===value)?.lotNumber||"");setMovementQuantity("");})}>
+                <select name="itemId" required data-review-target="item" data-form-context="true" data-searchable-select="true" value={movementItemId} onChange={event=>void changeFormSelect(event,movementItemId,value=>{setMovementItemId(value);setMovementQuantity("");})}>
                   <option value="">انتخاب کالا</option>
                   {stockForMovement.map((item) => (
                     <option key={item.id} value={item.id}>
@@ -13164,19 +13161,18 @@ export function WarehouseView({
           <div className="fields four">
             <label>
               Lot
-              <input
-                name="lotNumber"
-                {...(movementType==="out" ? {value:outboundLot,onChange:(event:React.ChangeEvent<HTMLInputElement>)=>{setOutboundLot(event.target.value);setMovementError("");},onBlur:()=>{if(selectedMovementItem){setMovementItemId(selectedMovementItem.id);setOutboundLot(selectedMovementItem.lotNumber);}}} : {})}
-                key={movementType}
-                list={movementType==="out"?"outbound-stock-lots":undefined}
-                placeholder={
-                  movementType === "out"
-                    ? "Lot موجود را تایپ کنید"
-                    : "Lot (در صورت وجود)"
-                }
-              />
+              {movementType === "out" ? <>
+                <select name="outboundLotItemId" data-searchable-select="true" required
+                  value={selectedMovementItem?.id || ""} disabled={!selectedMovementItem}
+                  onChange={event=>{setMovementItemId(event.target.value);setMovementError("");}}>
+                  <option value="">ابتدا کالا را انتخاب کنید</option>
+                  {outboundLotItems.map(item=><option key={item.id} value={item.id}>
+                    {item.lotNumber || "Lot ثبت نشده"} · مانده: {formatNumber(item.currentQty)} {item.unit} · {item.id}
+                  </option>)}
+                </select>
+                <input type="hidden" name="lotNumber" value={selectedMovementItem?.lotNumber || ""} />
+              </> : <input name="lotNumber" key={movementType} placeholder="Lot (در صورت وجود)" />}
             </label>
-            {movementType==="out"&&<datalist id="outbound-stock-lots">{stockForMovement.filter(i=>originalMovementItem?.catalogItemId?i.catalogItemId===originalMovementItem.catalogItemId:i.id===originalMovementItem?.id).map(i=><option key={i.id} value={i.lotNumber}>{i.currentQty} {i.unit}</option>)}</datalist>}
             {movementType !== "out" && (
               <label>
                 تأمین‌کننده

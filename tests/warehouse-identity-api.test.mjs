@@ -187,6 +187,32 @@ test('explicit ID keeps canonical authority even if duplicate arrives before com
 test('stock decreases after preflight preserve existing atomic stock guard', () => exercise('race-insufficient', [stock('A')], payload(), 409, undefined, {
   race: db => db.prepare("UPDATE inventory_items SET current_qty=1 WHERE id='A'").run(),
 }));
+// The selected physical row must retain its Lot/item identity until commit.
+// Otherwise a valid preflight can deduct a different Lot and leave a false MOV.
+for (const [field, value] of [['lot_number', 'NEW-LOT'], ['catalog_item_id', 'D'], ['unit', 'بسته'], ['item_name', 'Renamed externally']]) {
+  test('explicit outbound identity ' + field + ' is rechecked atomically', () => exercise('race-explicit-' + field, [stock('A')], payload({itemId: 'A'}), 409, undefined, {
+    race: db => db.prepare(`UPDATE inventory_items SET ${field}=? WHERE id='A'`).run(value),
+  }));
+}
+test('direct overstock reports the selected Lot balance without pooling another Lot', () => exercise('overstock-lot', [stock('A', {qty: 1}), stock('B', {lot: 'LOT-2', qty: 100})], payload({itemId: 'A'}), 400, undefined, {
+  rejectMessage: /Lot.*LOT-1.*1.*عدد/,
+}));
+test('two direct outgoing requests cannot jointly exceed the same physical Lot', async () => {
+  const file = new URL('concurrent-outbound.sqlite', output);
+  copyFileSync(seed, file);
+  binding = new SqliteBinding(fileURLToPath(file));
+  try {
+    insertStock(binding.database, stock('A'));
+    const responses = await Promise.all([post(payload({itemId: 'A', quantity: 6})), post(payload({itemId: 'A', quantity: 6}))]);
+    assert.deepEqual(responses.map(r => r.status).sort(), [201, 409]);
+    const rejected = await responses.find(r => r.status === 409).json();
+    assert.match(rejected.error, /موجودی|Lot/);
+    assert.doesNotMatch(rejected.error, /کاردکس/);
+    assert.equal(binding.database.prepare("SELECT current_qty FROM inventory_items WHERE id='A'").get().current_qty, 4);
+    assert.equal(binding.database.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n, 1);
+    assert.equal(binding.database.prepare('SELECT COUNT(*) n FROM audit_events').get().n, 1);
+  } finally { binding.close(); binding = null; }
+});
 const reserve = db => db.exec(`INSERT INTO stock_reservations(id,warehouse_id,catalog_item_id,item_name,quantity,fulfilled_qty,source_type,source_id,source_line_id,status,created_by_user_id,created_by_name)
   VALUES('R','W','C','Synthetic Part',9,0,'fixture','synthetic','line','active','synthetic-manager','Synthetic manager')`);
 test('active reservations still reject before writes', () => exercise('reservation-preflight', [stock('A')], payload(), 409, undefined, {setup: reserve}));

@@ -15,6 +15,13 @@ test('WH01 actual outbound field follows Lot, announces availability and rejects
   const p=await browser.newPage({viewport:{width,height:1000}});const errors=[];p.on('pageerror',e=>errors.push(e.message));
   await p.goto('http://127.0.0.1:'+vite.httpServer.address().port+'/tests/fixtures/warehouse-quantity.html');
   await p.locator('select[name="warehouseId"]').selectOption('A');await p.locator('select[name="itemId"]').selectOption('I1');
+  const lot=p.locator('select[name="outboundLotItemId"]');
+  assert.equal(await lot.count(),1,'outbound Lot must be an existing-row selector');
+  assert.equal(await p.locator('input[name="lotNumber"]:not([type="hidden"])').count(),0,'outbound has no free-text Lot');
+  assert.match(await lot.locator('option[value="I1"]').innerText(),/LOT-A.*۵٫۵.*کیلوگرم/);
+  assert.match(await lot.locator('option[value="I2"]').innerText(),/LOT-B.*۲٫۲۵.*کیلوگرم/);
+  assert.deepEqual(await lot.locator('option').evaluateAll(rows=>rows.map(row=>row.value)),['','I1','I2','I-DUP','I-BLANK']);
+  assert.match(await lot.locator('option[value="I-BLANK"]').innerText(),/ثبت نشده.*۳.*کیلوگرم/);
   const quantity=p.locator('input[name="quantity"]'),help=p.locator('#movement-quantity-help'),error=p.locator('#movement-quantity-error'),submit=quantity.locator('xpath=ancestor::form').locator('button[type="submit"]');
   assert.equal(await help.count(),1,'availability must appear directly under quantity');
   assert.equal(await quantity.evaluate(el=>el.nextElementSibling?.id),'movement-quantity-help');
@@ -25,9 +32,13 @@ test('WH01 actual outbound field follows Lot, announces availability and rejects
   const helpBox=await help.boundingBox(),errorBox=await error.boundingBox();assert.ok(errorBox.y>=helpBox.y+helpBox.height,'error must sit below help without overlap');
   await p.screenshot({path:out+`/overstock-${width}.png`,fullPage:true});
   await quantity.fill('۲٫۵');assert.equal(await quantity.getAttribute('aria-invalid'),'false');assert.equal(await error.count(),0);assert.ok(await submit.isEnabled());
-  await p.locator('input[name="lotNumber"]').fill('LOT-B');
+  await lot.selectOption('I2');
   assert.match(await help.innerText(),/۲٫۲۵.*کیلوگرم.*LOT-B/);assert.equal(await quantity.getAttribute('max'),'2.25');assert.equal(await quantity.getAttribute('aria-invalid'),'true');assert.ok(await submit.isDisabled());
   await quantity.fill('۲٫۲۵');assert.ok(await submit.isEnabled());
+  await lot.selectOption('I-DUP');assert.equal(await p.locator('select[name="itemId"]').inputValue(),'I-DUP');
+  assert.equal(await quantity.getAttribute('max'),'1');assert.ok(await submit.isDisabled());
+  assert.equal(await p.locator('input[type="hidden"][name="lotNumber"]').inputValue(),'LOT-B');
+  await lot.selectOption('I-BLANK');assert.equal(await quantity.getAttribute('max'),'3');assert.ok(await submit.isEnabled());
   for(const invalid of ['0','-1','abc']){await quantity.fill(invalid);assert.equal(await quantity.getAttribute('aria-invalid'),'true');assert.ok(await submit.isDisabled());}
   await p.locator('select[name="itemId"]').selectOption('I2');await p.locator('select[name="itemId"]').selectOption('I1');assert.match(await help.innerText(),/۵٫۵.*LOT-A/);assert.equal(await quantity.getAttribute('max'),'5.5');assert.equal(await quantity.inputValue(),'');
   await quantity.fill('0.5');assert.ok(await submit.isEnabled());await p.screenshot({path:out+`/valid-${width}.png`,fullPage:true});
