@@ -21424,7 +21424,6 @@ export function ConsumptionVarianceView() {
   }, [load]);
   const selectOrder=(id:string)=>{const url=new URL(window.location.href);url.searchParams.set('wo',id);if(pushAppLocation(window.history.state,'',url.pathname+url.search)){setSelectedId(id);void load(id);}};
   const hasOutput=!!report&&(report.summary.accepted>0||report.summary.packed>0);
-  const selectableOrders=orders.filter(o=>!outputOnly||Number(o.acceptedQty)>0||Number(o.packedQty)>0);
   const statusLabel: Record<ConsumptionVarianceRow["status"], string> = {
     balanced: "مطابق استاندارد",
     over: "اضافه‌مصرف",
@@ -21520,7 +21519,7 @@ export function ConsumptionVarianceView() {
       </div>
       <article className="panel variance-filter">
         <label className="variance-output-only"><input type="checkbox" checked={outputOnly} onChange={e=>setOutputOnly(e.target.checked)}/>فقط دستورهای دارای خروجی</label>
-        <VarianceOrderPicker orders={selectableOrders} value={selectedId} onSelect={selectOrder}/>
+        <VarianceOrderPicker orders={orders} value={selectedId} outputOnly={outputOnly} onSelect={selectOrder}/>
         <label>
           مرحله
           <select

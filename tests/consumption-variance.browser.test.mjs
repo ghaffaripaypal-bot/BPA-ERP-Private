@@ -26,3 +26,22 @@ test('late order response cannot overwrite a Back or shared-URL selection',{time
   await page.evaluate(()=>{history.back();});await page.waitForURL(/wo=EMPTY/);await page.waitForTimeout(250);assert.match(await page.locator('.variance-order').innerText(),/WO-EMPTY/);
  }finally{await browser.close();}
 });
+test('a focused combobox reopens on a second click after choosing an option',{timeout:30000},async()=>{
+ const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});try{
+  const page=await browser.newPage();await page.goto(base);await page.locator('.variance-order').waitFor();const combo=page.getByRole('combobox',{name:'دستور تولید',exact:true});await combo.click();await page.getByRole('listbox').getByRole('option',{name:/WO-ACCEPTED/}).click();
+  assert.equal(await combo.getAttribute('aria-expanded'),'false');assert.equal(await combo.evaluate(e=>e===document.activeElement),true);await combo.click();assert.equal(await combo.getAttribute('aria-expanded'),'true');
+ }finally{await browser.close();}
+});
+test('keyboard active options scroll into the visible long-list viewport',{timeout:30000},async()=>{
+ const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});try{
+  const page=await browser.newPage();await page.goto(base+'?long');await page.locator('.variance-order').waitFor();const combo=page.getByRole('combobox',{name:'دستور تولید',exact:true});await combo.click();await page.waitForFunction(()=>document.querySelector('[role=listbox]')?.getAttribute('aria-busy')==='false');for(let i=0;i<35;i++)await combo.press('ArrowDown');
+  const visible=await combo.evaluate(input=>{const option=document.getElementById(input.getAttribute('aria-activedescendant')),list=document.querySelector('[role=listbox]');if(!option||!list)return false;const a=option.getBoundingClientRect(),b=list.getBoundingClientRect();return a.top>=b.top&&a.bottom<=b.bottom;});assert.equal(visible,true);
+ }finally{await browser.close();}
+});
+test('order chooser loads further server pages instead of truncating searchable options',{timeout:30000},async()=>{
+ const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});try{
+  const page=await browser.newPage();await page.goto(base+'?long');await page.locator('.variance-order').waitFor();const combo=page.getByRole('combobox',{name:'دستور تولید',exact:true});await combo.click();const more=page.getByRole('button',{name:'دستورهای بیشتر',exact:true});await more.waitFor({timeout:5000});
+  assert.equal(await page.getByRole('listbox').getByRole('option').count(),50);await more.click();await page.waitForFunction(()=>document.querySelectorAll('[role=listbox] [role=option]').length===82);assert.equal(await more.count(),0);
+  await combo.fill('WO-LONG-79');await page.getByRole('listbox').getByRole('option',{name:/WO-LONG-79/}).click();await page.waitForURL(/wo=LONG-79/);await page.locator('.variance-order').getByText('WO-LONG-79',{exact:true}).waitFor();
+ }finally{await browser.close();}
+});

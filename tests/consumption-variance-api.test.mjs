@@ -50,9 +50,25 @@ test('cancelled production cannot qualify a default order or inflate production 
   assert.equal(f.db.prepare("SELECT result FROM workflow_records WHERE id='VOID'").get().result,'cancelled');assert.equal(f.db.prepare("SELECT packed_qty n FROM packaging_batches WHERE id='PK-VOID'").get().n,100);
  }finally{f.db.close();}
 });
+test('server order search can discover empty orders after 305 output orders and pages the complete output cohort',async()=>{
+ const f=fixture();try{
+  for(let i=0;i<305;i++){
+   f.db.prepare('INSERT INTO production_orders SELECT ?,?,plan_id,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,status,created_at FROM production_orders WHERE id=?').run('OUTPUT-'+i,'WO-OUTPUT-'+i,'accepted');
+   f.db.prepare("INSERT INTO workflow_records VALUES(?,'production',?,1,1,0,0,'passed')").run('ROW-'+i,'WO-OUTPUT-'+i);
+  }
+  const all=await f.get('?ordersOnly=1&outputOnly=0&q=WO-EMPTY');assert.equal(all.status,200);assert.deepEqual(all.data.orders.map(o=>o.id),['empty']);assert.equal('report' in all.data,false);
+  assert.equal((await f.get('?ordersOnly=1&outputOnly=1&q=WO-EMPTY')).data.orders.length,0);
+  assert.equal((await f.get('?ordersOnly=1&outputOnly=0&q='+encodeURIComponent('۱۴۰۵/۰۸/۰۵'))).data.orders[0].id,'empty');
+  assert.deepEqual((await f.get('?ordersOnly=1&q=WO-OUTPUT-304')).data.orders.map(o=>o.id),['OUTPUT-304']);
+  assert.equal((await f.get('?ordersOnly=1&q='+encodeURIComponent('%'))).data.orders.length,0,'search wildcards are literal text');
+  assert.equal((await f.get('?ordersOnly=1&q='+encodeURIComponent('محصول آزمايشي'))).data.orders.length,50,'Arabic variants normalize before server matching');
+  let cursor='',total=0,ids=new Set();do{const {status,data}=await f.get('?ordersOnly=1&outputOnly=1'+(cursor?'&cursor='+encodeURIComponent(cursor):''));assert.equal(status,200);assert.ok(data.orders.length<=50);for(const order of data.orders)ids.add(order.id);total+=data.orders.length;cursor=data.nextCursor;}while(cursor);
+  assert.equal(total,307);assert.equal(ids.size,307);assert.equal((await f.get('?ordersOnly=1&cursor=invalid')).status,400);
+ }finally{f.db.close();}
+});
 test('explicit empty order remains addressable; invalid IDs never silently choose another order',async()=>{
  const f=fixture();try{assert.equal((await f.get('?orderId=empty')).data.selectedId,'empty');assert.equal((await f.get('?orderId=missing')).status,404);}finally{f.db.close();}
 });
 test('variance authorization precedes all reads and report requests never mutate SQLite',async()=>{
- const f=fixture();try{f.state(false,false);assert.equal((await f.get('')).status,401);f.state(true,false);assert.equal((await f.get('')).status,403);assert.equal(f.reads(),0);f.state(true,true);const before=f.db.prepare('SELECT total_changes() n').get().n;await f.get('');assert.equal(f.db.prepare('SELECT total_changes() n').get().n,before);}finally{f.db.close();}
+ const f=fixture();try{f.state(false,false);assert.equal((await f.get('')).status,401);assert.equal((await f.get('?ordersOnly=1')).status,401);f.state(true,false);assert.equal((await f.get('')).status,403);assert.equal((await f.get('?ordersOnly=1')).status,403);assert.equal(f.reads(),0);f.state(true,true);const before=f.db.prepare('SELECT total_changes() n').get().n;await f.get('');await f.get('?ordersOnly=1');assert.equal(f.db.prepare('SELECT total_changes() n').get().n,before);}finally{f.db.close();}
 });

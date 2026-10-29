@@ -28,18 +28,39 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     if (!canView(user)) return Response.json({ error: "مشاهده انحراف مصرف برای نقش شما فعال نیست." }, { status: 403 });
     const d1 = getD1(); const url = new URL(request.url);
-    const orders = await d1.prepare(`SELECT o.id, o.order_code as orderCode, o.plan_id as planId,
+    const orderColumns = `SELECT o.id, o.order_code as orderCode, o.plan_id as planId,
       o.product_name as productName, o.bom_revision_id as bomRevisionId, o.bom_revision_no as bomRevisionNo,
-      o.work_date as workDate, o.target_count as targetCount, o.responsible_name as responsibleName, o.status,
+      COALESCE(o.work_date,'') as workDate, COALESCE(o.created_at,'') as sortAt, o.target_count as targetCount, o.responsible_name as responsibleName, o.status,
       (SELECT COALESCE(SUM(w.accepted_count + w.repaired_count),0) FROM workflow_records w
         WHERE w.form_type = 'production' AND w.work_order_code = o.order_code AND COALESCE(w.result,'') <> 'cancelled') as acceptedQty,
       (SELECT COALESCE(SUM(b.packed_qty),0) FROM packaging_batches b JOIN workflow_records w ON w.id = b.source_workflow_record_id
         WHERE w.work_order_code = o.order_code AND COALESCE(w.result,'') <> 'cancelled') as packedQty,
-      ${canReadMonthlyPlan(user) ? "p.plan_month" : "''"} as planMonth FROM production_orders o LEFT JOIN production_plans p ON p.id = o.plan_id
-      ORDER BY (acceptedQty > 0 OR packedQty > 0) DESC, o.work_date DESC, o.created_at DESC, o.id DESC LIMIT 300`).all<Record<string, unknown>>();
+      ${canReadMonthlyPlan(user) ? "p.plan_month" : "''"} as planMonth FROM production_orders o LEFT JOIN production_plans p ON p.id = o.plan_id`;
+    const readOrders=async(outputOnly:boolean,search='',cursor:string[]|null=null,size=50)=>{
+      const clauses:string[]=[],args:unknown[]=[];
+      if(outputOnly)clauses.push('(acceptedQty > 0 OR packedQty > 0)');
+      const normalized=search.replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/ي/g,'ی').replace(/ك/g,'ک').toLocaleLowerCase('fa-IR').trim();
+      for(const term of normalized.split(/\s+/).filter(Boolean)){
+        clauses.push("(LOWER(orderCode) LIKE ? ESCAPE char(92) OR REPLACE(REPLACE(LOWER(productName),'ي','ی'),'ك','ک') LIKE ? ESCAPE char(92) OR workDate LIKE ? ESCAPE char(92))");
+        const pattern='%'+term.replace(/[\\%_]/g,'\\$&')+'%';args.push(pattern,pattern,pattern);
+      }
+      if(cursor){clauses.push('(workDate < ? OR (workDate = ? AND sortAt < ?) OR (workDate = ? AND sortAt = ? AND id < ?))');args.push(cursor[0],cursor[0],cursor[1],cursor[0],cursor[1],cursor[2]);}
+      const result=await d1.prepare(`SELECT * FROM (${orderColumns}) listed ${clauses.length?'WHERE '+clauses.join(' AND '):''} ORDER BY workDate DESC,sortAt DESC,id DESC LIMIT ?`).bind(...args,size+1).all<Record<string,unknown>>();
+      const results=result.results.slice(0,size),last=results.at(-1);
+      return {results:results.map(({sortAt,...order})=>order),nextCursor:result.results.length>size&&last?JSON.stringify([last.workDate,last.sortAt,last.id]):null};
+    };
+    if(url.searchParams.get('ordersOnly')==='1'){
+      let cursor:string[]|null=null;
+      const raw=url.searchParams.get('cursor'),search=url.searchParams.get('q')||'';
+      if(search.length>200)return Response.json({error:'جستجوی دستور حداکثر ۲۰۰ نویسه است.'},{status:400});
+      if(raw){try{const parsed=JSON.parse(raw);if(!Array.isArray(parsed)||parsed.length!==3||parsed.some(value=>typeof value!=='string'||value.length>200))throw Error();cursor=parsed;}catch{return Response.json({error:'نشانی صفحهٔ دستورها معتبر نیست.'},{status:400});}}
+      const page=await readOrders(url.searchParams.get('outputOnly')!=='0',search,cursor);
+      return Response.json({orders:page.results,nextCursor:page.nextCursor},{headers:{'Cache-Control':'private, no-store'}});
+    }
+    const orders=await readOrders(false);
     const requestedId = url.searchParams.get("orderId") || "";
-    const selectedId = requestedId || String(orders.results.find(row => Number(row.acceptedQty) > 0 || Number(row.packedQty) > 0)?.id || "");
-    if (!selectedId) return Response.json({ orders: orders.results, selectedId: "", report: null });
+    const selectedId = requestedId || String((await readOrders(true,'',null,1)).results[0]?.id || "");
+    if (!selectedId) return Response.json({ orders: orders.results, ordersNextCursor:orders.nextCursor, selectedId: "", report: null });
     const order = await d1.prepare(`SELECT o.id, o.order_code as orderCode, o.plan_id as planId,
       o.product_name as productName, o.bom_revision_id as bomRevisionId, o.bom_revision_no as bomRevisionNo,
       o.work_date as workDate, o.target_count as targetCount, o.responsible_name as responsibleName, o.status,
@@ -98,7 +119,7 @@ export async function GET(request: Request) {
       unconfigured: rows.filter((row) => row.status === "unconfigured").length,
       noBasis: rows.filter((row) => row.status === "no_basis").length,
     };
-    return Response.json({ orders: orders.results, selectedId, report: { order, rows, excludedRows, summary, generatedAt: new Date().toISOString() } });
+    return Response.json({ orders: orders.results, ordersNextCursor:orders.nextCursor, selectedId, report: { order, rows, excludedRows, summary, generatedAt: new Date().toISOString() } });
   } catch (error) {
     const unauthorized = error instanceof Error && error.message === "AUTH_REQUIRED";
     return Response.json({ error: unauthorized ? "ابتدا وارد سامانه شوید." : "محاسبه انحراف مصرف انجام نشد." }, { status: unauthorized ? 401 : 500 });
