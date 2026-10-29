@@ -94,9 +94,9 @@ import {FormReview,focusReviewTarget,type FormIssue} from "./components/FormRevi
 import {refreshCommittedRecord,productionExitReview} from "./lib/form-review.mjs";
 import {formFingerprint,markFormSaved,requestFormContextChange,changeFormSelect,requestWorkspaceChange} from "./lib/form-context.mjs";
 import {installAppHistory,pushAppLocation,replaceAppLocation} from "./lib/app-history.mjs";
-import {purchaseReceiptQuantity,purchaseItemsReview,purchaseQuantity,purchaseProgress,purchaseReceiptDraft} from "./lib/purchase-form.mjs";
+import {purchaseReceiptQuantity,purchaseItemsReview,purchaseQuantity,purchaseProgress,purchaseReceiptDraft,purchaseDelayLabel} from "./lib/purchase-form.mjs";
 import {PurchaseProgress} from "./components/PurchaseProgress";
-import {PurchaseReceiptEditor,PurchaseReceiptReadback,type PurchaseReceiptState,type PurchaseReceiptInput} from "./components/purchase-receipt";
+import {PurchaseReceiptEditor,PurchaseReceiptReadback,type PurchaseReceiptState,type PurchaseReceiptInput,type PurchaseDelay} from "./components/purchase-receipt";
 import {PurchaseCleanroomCustody} from "./components/PurchaseCleanroomCustody";
 import {warehouseQuantity,warehouseFormReview,clearDeliveredDraft} from "./lib/warehouse-form.mjs";
 import {selectCleanroomRequests} from './lib/cleanroom-request-list.mjs';
@@ -1291,6 +1291,7 @@ type PurchaseRequest = {
   status: "pending" | "under_review" | "approved" | "purchasing" | "rejected" | "purchased" | "partially_received" | "received";
   receiptTrackingVersion?: number;
   receiptState?: PurchaseReceiptState;
+  delay?: PurchaseDelay;
   subject: string;
   warehouseId: string;
   supplierName: string;
@@ -16502,6 +16503,7 @@ export function PurchaseView({
   const { active: activeDefinitions } = useMasterDefinitions();
   const purchaseUnits = activeDefinitions("unit").map((row) => row.name);
   type PurchaseItem = {
+    minimumSource?:{warehouseId:string;basis:string};purchaseGlobalUncoveredQuantity?:number;
     catalogItemId?: string; itemCode?: string; lineId?: string; snapshotVersion?: number;
     sourceType?: string; orderQuantities?: {orderId:string;quantity:number|string}[]; orderCoverage?: {orderId:string;remainingQuantity:number}[]; workOrderIds?: string[]; expectedShortage?: number; readRevision?: number; orderReferences?: {id:string;orderCode:string}[];
     itemName: string;
@@ -16530,18 +16532,19 @@ export function PurchaseView({
   const [showForm, setShowForm] = useState(initialShowForm);
   const purchaseUrlValue=(key:string,fallback="")=>typeof window==="undefined"?fallback:new URLSearchParams(window.location.search).get(key)||fallback;
   const [requestQuery, setRequestQuery] = useState(()=>purchaseUrlValue("purchaseQ"));
+  const [requestDelay,setRequestDelay]=useState(()=>purchaseUrlValue('purchaseDelay','all'));
   const [requestStatusFilter, setRequestStatusFilter] = useState(()=>purchaseUrlValue("purchaseStatus","all"));
   const [requestPerson,setRequestPerson]=useState(()=>purchaseUrlValue("purchasePerson"));
   const [requestFrom,setRequestFrom]=useState(()=>purchaseUrlValue("purchaseFrom"));
   const [requestTo,setRequestTo]=useState(()=>purchaseUrlValue("purchaseTo"));
   useEffect(()=>{
     const url=new URL(window.location.href);if(url.searchParams.get("view")!=="purchase")return;
-    for(const [key,value] of Object.entries({purchaseQ:requestQuery,purchaseStatus:requestStatusFilter==="all"?"":requestStatusFilter,purchasePerson:requestPerson,purchaseFrom:requestFrom,purchaseTo:requestTo}))value?url.searchParams.set(key,value):url.searchParams.delete(key);
+    for(const [key,value] of Object.entries({purchaseDelay:requestDelay==='all'?'':requestDelay,purchaseQ:requestQuery,purchaseStatus:requestStatusFilter==="all"?"":requestStatusFilter,purchasePerson:requestPerson,purchaseFrom:requestFrom,purchaseTo:requestTo}))value?url.searchParams.set(key,value):url.searchParams.delete(key);
     replaceAppLocation(window.history.state,"",url.pathname+url.search+url.hash);
-  },[requestQuery,requestStatusFilter,requestPerson,requestFrom,requestTo]);
+  },[requestQuery,requestStatusFilter,requestPerson,requestFrom,requestTo,requestDelay]);
   const requestDateError=reportRangeError(requestFrom,requestTo);
   const [purchaseFiltersOpen,setPurchaseFiltersOpen]=useState(false);
-  const [rows, setRows] = useState<PurchaseItem[]>(()=>initialItems.length?initialItems.map(row=>({...emptyItem,...row,quantity:String(row.quantity),warehouseId:""})):[{ ...emptyItem }]);
+  const [rows, setRows] = useState<PurchaseItem[]>(()=>initialItems.length?initialItems.map(row=>({...emptyItem,...row,quantity:String(row.quantity),warehouseId:row.minimumSource?row.warehouseId:""})):[{ ...emptyItem }]);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
@@ -16639,7 +16642,7 @@ export function PurchaseView({
   };
   const normalizedRequestQuery = normalizeSelectSearch(requestQuery);
   const matchesRequestFilters = (request: PurchaseRequest) =>
-    matchesPurchaseList(request,{status:requestStatusFilter,person:requestPerson,from:requestFrom,to:requestTo}) &&
+    matchesPurchaseList(request,{status:requestStatusFilter,person:requestPerson,from:requestFrom,to:requestTo,delay:requestDelay}) &&
     (!normalizedRequestQuery || normalizeSelectSearch([
       request.requestNo,
       request.subject,
@@ -16832,6 +16835,23 @@ export function PurchaseView({
     if(!request||!receipt)throw Error("رسید دقیق این عملیات در دسترس نیست؛ دوباره ثبت نکنید و مرجع عملیات را بررسی کنید.");
     acceptCommitted(request);setDetailRequest(request);setReceiptEditing(false);setSelectedReceiptId(receipt.id);
   };
+  const refreshMinimumEdit=async()=>{
+    if(!editingRequest||sourceRefreshing)return;
+    const requestId=editingRequest.id;
+    setSourceRefreshing(true);setError('');
+    try{
+      const response=await fetch('/api/purchase-minimum?requestId='+encodeURIComponent(requestId),{cache:'no-store'}),data=await response.json();
+      if(!response.ok||!Array.isArray(data.rows))throw Error(data.error||'تازه‌سازی مبنا انجام نشد.');
+      if(editingRequestIdRef.current!==requestId)return;
+      const updated=editRows.map(row=>{
+        if(!row.minimumSource)return row;
+        const current=data.rows.find((candidate:any)=>candidate.catalogItemId===row.catalogItemId&&candidate.unit===row.unit&&candidate.warehouseId===row.warehouseId);
+        if(!current?.eligible)throw Error('کسری این قلم دیگر قابل درخواست نیست؛ مبنا را بررسی کنید.');
+        return {...row,minimumSource:current.minimumSource};
+      });
+      setEditRows(current=>editingRequestIdRef.current!==requestId?current:current.map(row=>{const fresh=updated.find(item=>item.lineId===row.lineId&&item.catalogItemId===row.catalogItemId&&item.unit===row.unit&&item.warehouseId===row.warehouseId);return fresh?{...row,minimumSource:fresh.minimumSource}:row}));setMessage('مبنای حداقل موجودی تازه شد؛ مقدارهای واردشده حفظ شدند.');
+    }catch(error){if(editingRequestIdRef.current===requestId)setError(error instanceof Error?error.message:'تازه‌سازی مبنا انجام نشد.');}finally{setSourceRefreshing(false);}
+  };
   const startEdit = (request: PurchaseRequest) => {
     let parsed: PurchaseItem[] = [];
     if(saving||uploading)return;
@@ -16869,11 +16889,11 @@ export function PurchaseView({
         const matches=draft.items.filter(fresh=>fresh.lineId===row.lineId&&fresh.catalogItemId===row.catalogItemId&&fresh.unit===row.unit&&orderKey(fresh.workOrderIds)===orderKey(row.workOrderIds));
         const fresh=matches[0];
         if(!row.lineId||matches.length!==1||fresh.sourceType!=="production_shortage"||!Number.isSafeInteger(fresh.readRevision)||!Number.isFinite(fresh.expectedShortage)||Number(fresh.expectedShortage)<=0)throw Error("هویت یا کسری منبع تغییر کرده است؛ دستور، BOM و واحد را بررسی کنید. مقادیر فرم حفظ شدند.");
-        return {...row,sourceType:fresh.sourceType,workOrderIds:fresh.workOrderIds,expectedShortage:fresh.expectedShortage,readRevision:fresh.readRevision,orderReferences:fresh.orderReferences,orderCoverage:fresh.orderCoverage};
+        return {...row,sourceType:fresh.sourceType,workOrderIds:fresh.workOrderIds,expectedShortage:fresh.expectedShortage,readRevision:fresh.readRevision,orderReferences:fresh.orderReferences,orderCoverage:fresh.orderCoverage,purchaseGlobalUncoveredQuantity:fresh.purchaseGlobalUncoveredQuantity};
       });
       setEditRows(current=>editingRequestIdRef.current!==requestId?current:current.map(row=>{
         const fresh=refreshed.find(candidate=>candidate.lineId===row.lineId&&candidate.catalogItemId===row.catalogItemId&&candidate.unit===row.unit&&orderKey(candidate.workOrderIds)===orderKey(row.workOrderIds));
-        return fresh?{...row,sourceType:fresh.sourceType,workOrderIds:fresh.workOrderIds,expectedShortage:fresh.expectedShortage,readRevision:fresh.readRevision,orderReferences:fresh.orderReferences,orderCoverage:fresh.orderCoverage}:row;
+        return fresh?{...row,sourceType:fresh.sourceType,workOrderIds:fresh.workOrderIds,expectedShortage:fresh.expectedShortage,readRevision:fresh.readRevision,orderReferences:fresh.orderReferences,orderCoverage:fresh.orderCoverage,purchaseGlobalUncoveredQuantity:fresh.purchaseGlobalUncoveredQuantity}:row;
       }));
       setMessage(`مبنای کسری تازه شد؛ کسری و نسخهٔ تازهٔ هر قلم را بررسی کنید و سپس ذخیره کنید. نسخه: ${[...new Set(refreshed.map(row=>row.readRevision))].join("، ")}`);
       editFormRef.current?.dispatchEvent(new Event("bpa:form-unsaved",{bubbles:true}));
@@ -16886,7 +16906,7 @@ export function PurchaseView({
     if(saving)return;
     if (!editingRequest) return;
     const submittedForm=event.currentTarget;
-    const issues=purchaseItemsReview(editRows,warehouses);
+    const issues=purchaseItemsReview(editRows,warehouses,JSON.parse(editingRequest.items));
     if(issues.length){setError(issues[0].message);focusReviewTarget(submittedForm,issues[0].target);return;}
     setSaving(true);
     setError("");setMessage("");
@@ -17038,7 +17058,7 @@ export function PurchaseView({
   const requestById = new Map(allRequests.map(request => [request.id, request]));
   const visibleHistory = displayedHistory.filter(entry => {
     const request = requestById.get(entry.purchaseRequestId);
-    if (request ? !matchesPurchaseList(request,{status:requestStatusFilter,person:requestPerson,from:requestFrom,to:requestTo}) : (requestStatusFilter!=="all"||requestPerson||requestFrom||requestTo)) return false;
+    if (request ? !matchesPurchaseList(request,{status:requestStatusFilter,person:requestPerson,from:requestFrom,to:requestTo,delay:requestDelay}) : (requestStatusFilter!=="all"||requestPerson||requestFrom||requestTo)) return false;
     if (!normalizedRequestQuery) return true;
     return normalizeSelectSearch([
       entry.requestNo,
@@ -17201,14 +17221,16 @@ export function PurchaseView({
     const setField=(field:keyof PurchaseItem,value:string)=>update(all=>all.map((item,i)=>i===index?{...item,[field]:value}:item));
     return <fieldset className="purchase-line-editor" data-review-target={`purchase-line-${index}`} tabIndex={-1} disabled={saving||uploading>0} key={index}>
       <legend>قلم {(index+1).toLocaleString('fa-IR')}</legend>
+      {Number.isFinite(row.purchaseGlobalUncoveredQuantity)&&<p className="info-note">سقف خرید سراسری پس از پوشش خریدهای باز: {formatStockQuantity(row.purchaseGlobalUncoveredQuantity||0)} {row.unit}؛ سهم هر دستور جداگانه حفظ شده است.</p>}
+      {row.minimumSource&&<p className="info-note">از کسری حداقل موجودی · پس از رزرو و پوشش خریدهای باز · کالا و انبار مرجع ثابت است.</p>}
       {row.sourceType==="production_shortage"&&<p className="info-note">از کسری تولید · {row.orderReferences?.map(order=>order.orderCode).join('، ')||'دستورهای مرتبط'} · کسری مبنا {formatStockQuantity(row.expectedShortage||0)} {row.unit} · نسخه {row.readRevision}</p>}
       {row.sourceType==="production_shortage"&&(row.workOrderIds?.length||0)>1&&row.workOrderIds?.map(orderId=><label key={orderId}>مقدار خرید دستور {row.orderReferences?.find(r=>r.id===orderId)?.orderCode||orderId} · مانده مجاز {row.orderCoverage?.find(r=>r.orderId===orderId)?.remainingQuantity??'نیازمند تازه‌سازی'}<input inputMode="decimal" value={row.orderQuantities?.find(r=>r.orderId===orderId)?.quantity??''} onChange={event=>{const quantity=event.currentTarget.value;update(all=>all.map((r,i)=>i===index?{...r,orderQuantities:(r.workOrderIds||[]).map(id=>({orderId:id,quantity:id===orderId?quantity:r.orderQuantities?.find(a=>a.orderId===id)?.quantity??''}))}:r));}} required/></label>)}
-      {row.sourceType!=="production_shortage"&&<PurchaseCatalogPicker onSelect={selected=>update(all=>all.map((item,i)=>i===index?{...item,catalogItemId:selected.id,itemCode:selected.code,itemName:selected.name,unit:selected.baseUnit}:item))}/>}
-      <small style={{gridColumn:'1 / -1'}}>{row.catalogItemId?`${row.itemCode} · ${row.itemName} · ${row.unit}`:'بدون پیوند به کالای پایه — متن آزاد / خدمت'}</small>
-      <label><span>نام کالا <span className="field-required" aria-hidden="true">*</span></span><input className="purchase-item-name" readOnly={Boolean(row.catalogItemId)} value={row.itemName} onChange={event=>setField('itemName',event.currentTarget.value)} placeholder="نام کالا" required/></label>
+      {!row.minimumSource&&row.sourceType!=="production_shortage"&&<PurchaseCatalogPicker onSelect={selected=>update(all=>all.map((item,i)=>i===index?{...item,catalogItemId:selected.id,itemCode:selected.code,itemName:selected.name,unit:selected.baseUnit}:item))}/>}
+      <small style={{gridColumn:'1 / -1'}}>{row.catalogItemId?`${row.itemCode} · ${row.itemName} · ${row.unit}`:'کالای پایه انتخاب نشده؛ برای ثبت جدید از انتخابگر بالا استفاده کنید.'}</small>
+      <label><span>نام کالا <span className="field-required" aria-hidden="true">*</span></span><input className="purchase-item-name" readOnly value={row.itemName} onChange={event=>setField('itemName',event.currentTarget.value)} placeholder="نام کالا" required/></label>
       <label><span>مقدار <span className="field-required" aria-hidden="true">*</span></span><input value={row.quantity} onChange={event=>setField('quantity',event.currentTarget.value)} type="text" inputMode="decimal" dir="ltr" aria-label={`مقدار قلم ${index+1}`} placeholder="مثلاً ۱۰۰ یا ۰٫۵" required/></label>
-      <label><span>واحد <span className="field-required" aria-hidden="true">*</span></span><select disabled={Boolean(row.catalogItemId)} value={row.unit} onChange={event=>setField('unit',event.currentTarget.value)} required>{[...new Set([...(purchaseUnits.length?purchaseUnits:["عدد"]),row.unit].filter(Boolean))].map(unit=><option key={unit}>{unit}</option>)}</select></label>
-      <label><span>انبار مقصد <span className="field-required" aria-hidden="true">*</span></span><select value={row.warehouseId} onChange={event=>setField('warehouseId',event.currentTarget.value)} required><option value="">انتخاب انبار مقصد</option>{warehouses.filter(warehouse=>warehouse.isActive&&(row.sourceType!=="production_shortage"||warehouse.shortageAuthorized===true)).map(warehouse=><option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select></label>
+      <label><span>واحد <span className="field-required" aria-hidden="true">*</span></span><select disabled value={row.unit} onChange={event=>setField('unit',event.currentTarget.value)} required>{[...new Set([...(purchaseUnits.length?purchaseUnits:["عدد"]),row.unit].filter(Boolean))].map(unit=><option key={unit}>{unit}</option>)}</select></label>
+      <label><span>انبار مقصد <span className="field-required" aria-hidden="true">*</span></span><select disabled={Boolean(row.minimumSource)} value={row.warehouseId} onChange={event=>setField('warehouseId',event.currentTarget.value)} required><option value="">انتخاب انبار مقصد</option>{warehouses.filter(warehouse=>warehouse.isActive&&(row.sourceType!=="production_shortage"||warehouse.shortageAuthorized===true)).map(warehouse=><option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select></label>
       <label>تأمین‌کننده <small>(اختیاری)</small><input value={row.supplierName} onChange={event=>setField('supplierName',event.currentTarget.value)} placeholder="نام تأمین‌کننده"/></label>
       <label className="purchase-file-field">{uploading?"در حال بارگذاری…":row.attachmentData||row.attachmentUrl?"تغییر پیوست":"بارگذاری پیوست"}<input type="file" disabled={saving||uploading>0} onChange={event=>void uploadLineAttachment(event.currentTarget.files?.[0],index,update)}/></label>
       {(row.attachmentData||row.attachmentUrl||row.attachmentName)&&<div className="purchase-line-attachment"><PurchaseAttachment data={row.attachmentData} url={row.attachmentUrl} name={row.attachmentName}/><button type="button" className="secondary small-action" onClick={event=>{update(all=>all.map((item,i)=>i===index?{...item,attachmentData:'',attachmentName:'',attachmentType:'',attachmentUrl:''}:item));event.currentTarget.form?.dispatchEvent(new Event('bpa:form-unsaved',{bubbles:true}));}}>برداشتن پیوست این قلم</button></div>}
@@ -17344,7 +17366,8 @@ export function PurchaseView({
               {canEditPurchase&&(editingRequest.sourceType==="production_shortage"||editingRequest.source_type==="production_shortage")&&["pending","under_review"].includes(editingRequest.status)&&<button type="button" className="secondary" disabled={saving||uploading>0} onClick={()=>void refreshEditSource()}>{sourceRefreshing?"در حال تازه‌سازی مبنای کسری…":"تازه‌سازی مبنای کسری"}</button>}
             </div>
           </div>
-          <FormReview issues={purchaseItemsReview(editRows,warehouses)} formRef={editFormRef} busy={saving||uploading>0}/>
+          {editRows.some(row=>row.minimumSource)&&<button type="button" className="secondary" disabled={saving||sourceRefreshing} onClick={()=>void refreshMinimumEdit()}>تازه‌سازی مبنای حداقل موجودی</button>}
+          <FormReview issues={purchaseItemsReview(editRows,warehouses,JSON.parse(editingRequest.items))} formRef={editFormRef} busy={saving||uploading>0}/>
           <fieldset disabled={saving||uploading>0} className="module-fields">
           <label>
             فوریت
@@ -17581,12 +17604,13 @@ export function PurchaseView({
               {Object.entries(labels).filter(([value]) => filterableStatuses.has(value as PurchaseRequest["status"])).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
+          <label>زمان پیگیری<select value={requestDelay} onChange={event=>setRequestDelay(event.currentTarget.value)}><option value="all">همه</option><option value="overdue">موعد پیگیری رسیده</option><option value="unknown">زمان نامشخص</option></select></label>
           <label>درخواست‌کننده<select value={requestPerson} onChange={event=>setRequestPerson(event.target.value)}><option value="">همه افراد</option>{Array.from(new Map((section==='requests'?requests:archivedRequests).map(row=>[purchasePersonKey(row),row.requestedByName])).entries()).sort((a,b)=>String(a[1]).localeCompare(String(b[1]),'fa')).map(([id,name])=><option key={id} value={id}>{name||'نامشخص'}</option>)}</select></label>
           <JalaliDatePicker label="ثبت از تاریخ" value={requestFrom} onChange={setRequestFrom}/>
           <JalaliDatePicker label="ثبت تا تاریخ" value={requestTo} onChange={setRequestTo}/>
           {requestDateError&&<p className="feedback error" role="alert">{requestDateError}</p>}
           </div>
-          <CollectionFilterStatus resultCount={section==='requests'?visibleRequests.length:visibleArchivedRequests.length} loadedCount={section==='requests'?requests.length:archivedRequests.length} recordLabel={section==='requests'?'درخواست':'درخواست آرشیوی'} active={!!requestQuery.trim()||requestStatusFilter!=='all'||!!requestPerson||!!requestFrom||!!requestTo} onClear={()=>{setRequestQuery('');setRequestStatusFilter('all');setRequestPerson('');setRequestFrom('');setRequestTo('');}}/>
+          <CollectionFilterStatus resultCount={section==='requests'?visibleRequests.length:visibleArchivedRequests.length} loadedCount={section==='requests'?requests.length:archivedRequests.length} recordLabel={section==='requests'?'درخواست':'درخواست آرشیوی'} active={requestDelay!=='all'||!!requestQuery.trim()||requestStatusFilter!=='all'||!!requestPerson||!!requestFrom||!!requestTo} onClear={()=>{setRequestDelay('all');setRequestQuery('');setRequestStatusFilter('all');setRequestPerson('');setRequestFrom('');setRequestTo('');}}/>
         </div>
       )}
       {(!loading || allRequests.length>0) && (!loadError || allRequests.length>0) && section === "requests" && <article className="panel table-panel purchase-table">
@@ -17625,7 +17649,7 @@ export function PurchaseView({
                     </button>
                   </td>
                   <td data-sort-value={request.requestedByName}>{request.requestedByName}</td>
-                  <td data-sort-value={labels[request.status]}><b>{labels[request.status]}</b><small className="table-subline">{purchaseProgress(request.status).next}</small></td>
+                  <td data-sort-value={labels[request.status]}><b>{labels[request.status]}</b><small className="table-subline">{purchaseProgress(request.status).next}</small><small className={request.delay?.overdue?'table-subline red-text':'table-subline'}>{purchaseDelayLabel(request.delay)}</small></td>
                   <td>
                     <div className="row-actions">
                       <button

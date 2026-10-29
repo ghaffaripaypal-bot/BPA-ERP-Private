@@ -1,4 +1,5 @@
 import {compareExactQuantity} from './purchase-receipts.mjs';
+import {purchaseIdentityIssues} from './purchase-identity.mjs';
 export function purchaseQuantity(value){
   let raw=String(value??'').trim().replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776)).replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/٫/g,'.');
   if(/[,،٬\s]/.test(raw)&&!/^\d{1,3}(?:[,،٬ ]\d{3})+(?:\.\d+)?$/.test(raw))return NaN;
@@ -7,16 +8,24 @@ export function purchaseQuantity(value){
   const number=Number(raw);return Number.isFinite(number)&&number>0?number:NaN;
 }
 
+export function purchaseDelayLabel(delay){
+ if(delay?.stage==='closed')return 'پیگیری این مرحله پایان یافته است.';
+ if(!delay?.known)return 'زمان پیگیری: نامشخص؛ تاریخ معتبر یا تقویم مرحله در دسترس نیست.';
+ const fa=n=>Number(n).toLocaleString('fa-IR');
+ const start=delay.stage==='delivery'?'از انجام خرید':'از تأیید خرید';
+ return `${start}: ${fa(delay.workingDays)} روز کاری · مهلت پیگیری ${fa(delay.thresholdDays)} روز کاری${delay.overdue?delay.overdueDays>0?` · ${fa(delay.overdueDays)} روز کاری پس از موعد`:' · موعد پیگیری رسیده است':''}`;
+}
 /** @param {any[]} rows @param {any[]} warehouses */
-export function purchaseItemsReview(rows,warehouses){
+export function purchaseItemsReview(rows,warehouses,previous=[]){
   const active=new Set(warehouses.filter(row=>row.isActive).map(row=>row.id));
-  const issues=[];
+  const issues=purchaseIdentityIssues(rows,previous).map(({index,message})=>({target:`purchase-line-${index}`,message:`ردیف ${(index+1).toLocaleString('fa-IR')}: ${message}`}));
   if(!rows.length)return [{target:'purchase-items',message:'حداقل یک قلم خرید اضافه کنید.'}];
   rows.forEach((row,index)=>{
     const label=`ردیف ${(index+1).toLocaleString('fa-IR')}`;
     const add=message=>issues.push({target:`purchase-line-${index}`,message:`${label}: ${message}`});
     if(!String(row.itemName||'').trim())add('نام کالا را وارد کنید.');
     if(!Number.isFinite(purchaseQuantity(row.quantity)))add('مقدار باید عدد مثبت باشد.');
+    if(Number.isFinite(row.purchaseGlobalUncoveredQuantity)&&purchaseQuantity(row.quantity)>row.purchaseGlobalUncoveredQuantity)add('مقدار از سقف خرید سراسری بیشتر است؛ پوشش خریدهای باز را بررسی کنید.');
     if(!String(row.unit||'').trim())add('واحد کالا را انتخاب کنید.');
     if(!active.has(row.warehouseId))add('انبار مقصد فعال را انتخاب کنید.');
   });

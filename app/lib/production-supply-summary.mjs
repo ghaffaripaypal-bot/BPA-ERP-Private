@@ -3,6 +3,7 @@ export function summarizeSupply(orders){
  for(const order of orders){for(const issue of order.issues||[])issues.push({...issue,orderId:order.id,orderCode:order.orderCode});
   for(const line of order.lines||[]){const key=line.catalogItemId+'|'+line.unit;
    const row=grouped.get(key)||{itemName:line.itemName,itemCode:line.itemCode,catalogItemId:line.catalogItemId,catalogItemIds:[line.catalogItemId],itemCodes:[line.itemCode],unit:line.unit,required:0,moduleOffset:0,rawRequired:0,allocated:0,shortage:0,stock:0,reserved:0,plans:[],products:[],orderIds:[],purchaseUncoveredQuantity:0,purchaseCoverageLegacyBlocked:false,orderCoverage:[],purchaseEligible:true,purchaseReason:"",workOrderIds:[],orderReferences:[],openPurchases:[],expectedShortage:0,readRevision:order.readRevision};
+   if(Number.isFinite(line.purchaseGlobalUncoveredQuantity))row.purchaseGlobalUncoveredQuantity=Math.min(row.purchaseGlobalUncoveredQuantity??Infinity,line.purchaseGlobalUncoveredQuantity);
    if(Number(line.shortage)>0){
     row.purchaseEligible=row.purchaseEligible&&line.purchaseEligible===true;
     if(line.purchaseReason)row.purchaseReason=line.purchaseReason;
@@ -14,5 +15,5 @@ export function summarizeSupply(orders){
    row.stock=Math.max(row.stock,Number(line.stock||0));row.reserved=Math.max(row.reserved,Number(line.reserved||0));
    if(!row.plans.includes(order.orderCode))row.plans.push(order.orderCode);if(!row.products.includes(order.productName))row.products.push(order.productName);if(!row.orderIds.includes(order.id))row.orderIds.push(order.id);grouped.set(key,row);
   }
- }return Object.assign([...grouped.values()].map(row=>({...row,purchaseEligible:row.purchaseEligible&&row.shortage>0,workOrderIds:row.workOrderIds.sort(),orderReferences:row.orderReferences.sort((a,b)=>a.id.localeCompare(b.id))})),{issues});
+ }return Object.assign([...grouped.values()].map(row=>({...row,purchaseUncoveredQuantity:Math.min(row.purchaseUncoveredQuantity,row.purchaseGlobalUncoveredQuantity??Infinity),purchaseEligible:row.purchaseEligible&&row.shortage>0,workOrderIds:row.workOrderIds.sort(),orderReferences:row.orderReferences.sort((a,b)=>a.id.localeCompare(b.id))})),{issues});
 }

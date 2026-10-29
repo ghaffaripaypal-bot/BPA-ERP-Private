@@ -1,11 +1,12 @@
 "use client";
 import {useState} from 'react';
-import {purchaseReceiptDraft,purchaseReceiptQuantity,purchaseReceiptReview} from '../lib/purchase-form.mjs';
+import {purchaseReceiptDraft,purchaseReceiptQuantity,purchaseReceiptReview,purchaseDelayLabel} from '../lib/purchase-form.mjs';
 
 export type PurchaseReceipt = {id:string;requestId:string;receiptNo:string;operationKey:string;receivedByUserId:string;receivedByName:string;receivedAt:string;movementDate:string;lines:{id:string;requestLineId:string;catalogItemId:string;itemCode:string;itemName:string;unit:string;warehouseId:string;supplierName:string;lotNumber:string;quantity:number;quantityText:string;inventoryItemId:string;movementId:string;custody?:{sourceWarehouseId:string;targetWarehouseId:string}}[]};
 export type PurchaseReceiptState = {tracking:'tracked'|'legacy_unlinked';lines:{lineId:string;orderedQuantity:number;receivedQuantity:number;remainingQuantity:number;orderedQuantityText?:string;receivedQuantityText?:string;remainingQuantityText?:string}[];receipts:PurchaseReceipt[]};
 export type PurchaseReceiptInput = {lineId:string;quantity:number;lotNumber:string;orderQuantities?:{orderId:string;quantity:number}[]};
-type Request = {id:string;items:string;status:string;receiptTrackingVersion?:number;receiptState?:PurchaseReceiptState};
+export type PurchaseDelay = {known:boolean;stage?:string;workingDays?:number;thresholdDays?:number;overdue?:boolean;overdueDays?:number;reason?:string;asOf?:string};
+type Request = {id:string;items:string;status:string;receiptTrackingVersion?:number;receiptState?:PurchaseReceiptState;delay?:PurchaseDelay};
 type Warehouse = {id:string;name:string;code?:string;keeperUserId?:string};
 type ReceiptDraftLine = {workOrderIds?:string[];orderReferences?:{id:string;orderCode:string}[];orderCoverage?:{orderId:string;remainingQuantity:number}[];receiptOrderQuantities?:{orderId:string;quantity:string}[];lineId:string;itemName:string;unit:string;warehouseId?:string;quantity:string;lotNumber:string;orderedQuantity:number;receivedQuantity:number;remainingQuantity:number;orderedQuantityText:string;receivedQuantityText:string;remainingQuantityText:string};
 const number=(value:number|string)=>String(value).replace(/\d/g,digit=>'۰۱۲۳۴۵۶۷۸۹'[Number(digit)]);
@@ -47,7 +48,8 @@ export function PurchaseReceiptReadback({request,warehouses,selectedReceiptId=''
     {legacy?<p className="notice">تحویل تاریخی فاقد پیوند به دفتر رسید است؛ مقدار دریافت‌شده و ماندهٔ قابل استناد نامشخص است. رسید یا گردش انبار برای آن ساخته نشده است.</p>:!state&&['partially_received','received'].includes(request.status)?<p role="alert">دفتر رسید قابل خواندن نیست؛ دریافت و مانده نامشخص است.</p>:null}
     <div className="purchase-receipt-balances">{originals.map(row=>{
       const line=state?.lines.find(line=>line.lineId===row.lineId);
-      return <article key={row.lineId}><b>{row.itemName}</b><small>شناسهٔ ردیف: <bdi dir="ltr">{row.lineId}</bdi></small><dl><div><dt>اصل درخواست</dt><dd>{Number.isFinite(Number(row.quantity))?number(line?.orderedQuantityText??row.quantity):'نامشخص'} {row.unit}</dd></div><div><dt>دریافت‌شده</dt><dd>{legacy||!line?'نامشخص':number(line.receivedQuantityText??line.receivedQuantity)}</dd></div><div><dt>مانده</dt><dd>{legacy||!line?'نامشخص':number(line.remainingQuantityText??line.remainingQuantity)}</dd></div></dl></article>;
+      const receivedKnown=!legacy&&Boolean(line),complete=receivedKnown&&line?.remainingQuantity===0;
+      return <article key={row.lineId}><b>{row.itemName}</b><p>{!receivedKnown?'وضعیت دریافت: نامشخص':complete?'دریافت کامل':line!.receivedQuantity>0?'دریافت بخشی':'هنوز دریافت نشده'}</p>{!complete&&<small>{purchaseDelayLabel(request.delay)}</small>}<small>شناسهٔ ردیف: <bdi dir="ltr">{row.lineId}</bdi></small><dl><div><dt>اصل درخواست</dt><dd>{Number.isFinite(Number(row.quantity))?number(line?.orderedQuantityText??row.quantity):'نامشخص'} {row.unit}</dd></div><div><dt>دریافت‌شده</dt><dd>{legacy||!line?'نامشخص':number(line.receivedQuantityText??line.receivedQuantity)}</dd></div><div><dt>مانده</dt><dd>{legacy||!line?'نامشخص':number(line.remainingQuantityText??line.remainingQuantity)}</dd></div></dl></article>;
     })}</div>
     <div className="purchase-receipt-trace">{state?.receipts.map(receipt=><article key={receipt.id} data-receipt-id={receipt.id} data-selected={selectedReceiptId===receipt.id?'true':'false'}>
       <header><h5>رسید <bdi dir="ltr">{receipt.receiptNo}</bdi></h5>{onSelect&&<button type="button" className="secondary no-print" onClick={()=>onSelect(receipt.id)}>{selectedReceiptId===receipt.id?'رسید انتخاب‌شده':'انتخاب این رسید'}</button>}</header>

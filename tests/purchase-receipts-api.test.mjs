@@ -17,7 +17,13 @@ const post=(payload,key=crypto.randomUUID())=>api.POST(new Request('http://local
 async function create(items=[line],key){const r=await post({action:'create',items},key);assert.equal(r.status,201,await r.clone().text());return (await r.json()).purchaseRequest}
 const stored=id=>JSON.parse(db.prepare('SELECT items FROM purchase_requests WHERE id=?').get(id).items);
 
-async function purchased(items=[{...line,quantity:.3},{...line,catalogItemId:'D',itemName:'دیگر',quantity:2}]){fixture();const doc=await create(items);db.prepare("UPDATE purchase_requests SET status='purchased',buyer_user_id='usr-saghian',buyer_name='mock buyer' WHERE id=?").run(doc.id);actor.id='usr-ghavamzadeh';return doc}
+async function purchased(items=[{...line,quantity:.3},{...line,catalogItemId:'D',itemName:'دیگر',quantity:2}]){fixture();let doc;
+ if(items.some(item=>!item.catalogItemId)){
+  // Historical originals are explicit DB fixtures, never new text-only API creates.
+  const id='OLD-'+crypto.randomUUID(),originals=items.map(item=>({...item,lineId:crypto.randomUUID(),...(item.catalogItemId?{itemCode:item.catalogItemId==='C'?'EC1':'EC2',snapshotVersion:1}:{})}));
+  db.prepare('INSERT INTO purchase_requests(id,request_no,subject,items,receipt_tracking_version,requested_by_user_id,requested_by_name) VALUES(?,?,?,?,1,?,?)').run(id,id,'historical fixture',JSON.stringify(originals),actor.id,actor.displayName);doc={id};
+ }else doc=await create(items);
+ db.prepare("UPDATE purchase_requests SET status='purchased',buyer_user_id='usr-saghian',buyer_name='mock buyer' WHERE id=?").run(doc.id);actor.id='usr-ghavamzadeh';return doc}
 const receive=(doc,values,key)=>post({action:'mark-received',id:doc.id,receiptLines:stored(doc.id).map((item,i)=>({lineId:item.lineId||`legacy:${i}`,quantity:values[i]??0,lotNumber:'LOT-'+i}))},key);
 const n=t=>db.prepare(`SELECT COUNT(*) n FROM ${t}`).get().n;
 

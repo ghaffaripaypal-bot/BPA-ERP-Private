@@ -2,11 +2,26 @@ import {exactQuantitySum,exactQuantityDifference,compareExactQuantity} from './p
 import {purchaseGlobalCoverageState,purchaseCoverageSnapshotGuard,validatePurchaseCoverageLedger,remainingPurchaseCoverage,allocatePurchaseCoverage,purchaseCoverageInstalled,purchaseCoverageRows,uncoveredPurchaseQuantity} from './purchase-shortage-coverage.mjs';
 import {OperationError} from './operation-state.mjs';
 import {productionSupplyProjection} from './production-supply.mjs';
+import {minimumCommitmentSnapshotSql} from './purchase-minimum.mjs';
 import {injectionMoldCatalog} from './injection-mold-catalog.mjs';
 const failure=(message,status=409)=>{throw new OperationError(message,status)};
 const isMolded=code=>moldedCodes.has(String(code||'').trim().toUpperCase());
 const moldedCodes=new Set(injectionMoldCatalog.flatMap(m=>m.catalogCodes));
 const all=async(db,sql,...args)=>(await db.prepare(sql).bind(...args).all()).results;
+async function minimumProductionLimits(db,excludeRequest=''){
+ const {snapshot}=await db.prepare(minimumCommitmentSnapshotSql).first(),data=JSON.parse(snapshot),keys=new Map();
+ for(const request of data.purchases)if(request.id!==excludeRequest&&request.status!=='rejected')for(const item of JSON.parse(request.items))if(item.minimumSource)keys.set(JSON.stringify([item.catalogItemId,item.unit]),item);
+ const limits=new Map();if(!keys.size)return limits;
+ const projection=await productionSupplyProjection(db);
+ for(const [key,item] of keys){
+  try{
+   const shortage=exactQuantitySum(projection.orders.flatMap(order=>order.lines.filter(line=>line.catalogItemId===item.catalogItemId&&line.unit===item.unit).map(line=>line.shortage)));
+   const covered=await purchaseGlobalCoverageState(db,item.catalogItemId,item.unit,excludeRequest),remaining=exactQuantityDifference(shortage,covered.covered);
+   limits.set(key,compareExactQuantity(remaining,0)>0?Number(remaining):0);
+  }catch{limits.set(key,0);}
+ }
+ return limits;
+}
 export async function purchaseSourceInstalled(db){return Boolean(await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='purchase_shortage_claims'").first());}
 // Match material-needs stock authority exactly; receiving/purchase rights grant no stock view.
 export async function purchaseSourceWarehouses(db,user,isProductionManager){
@@ -17,11 +32,12 @@ export async function purchaseSourceWarehouses(db,user,isProductionManager){
 export async function decoratePurchaseSupply(db,orders,purchaseScope={sql:'0',args:[]}){
  const installed=await purchaseSourceInstalled(db),coverageReady=installed&&await purchaseCoverageInstalled(db),claims=installed?await all(db,`SELECT c.catalog_item_id,c.unit,c.order_id,c.line_id,c.active,p.id,p.request_no,CASE WHEN (${purchaseScope.sql}) THEN 1 ELSE 0 END visible FROM purchase_shortage_claims c JOIN purchase_requests p ON p.id=c.request_id ${coverageReady?'LEFT JOIN purchase_shortage_coverage q USING(request_id,line_id,order_id)':''} WHERE ${coverageReady?"p.status<>'rejected' AND (c.active=1 OR q.quantity_text IS NOT NULL)":'c.active=1'}`, ...purchaseScope.args):[];
  const coverage=coverageReady?await purchaseCoverageRows(db):null;
+ const minimumLimits=await minimumProductionLimits(db);
  return orders.map(order=>({...order,lines:order.lines.map(line=>{
   const positive=Number(line.shortage)>0,known=Boolean(line.catalogItemId&&line.itemCode&&line.unit),mold=isMolded(line.itemCode);
   const matches=claims.filter(c=>c.catalog_item_id===line.catalogItemId&&c.unit===line.unit&&c.order_id===order.id&&(c.active===1||coverage?.some(q=>q.request_id===c.id&&q.line_id===c.line_id&&q.order_id===c.order_id&&q.quantity_text!=null&&compareExactQuantity(remainingPurchaseCoverage(q.quantity_text,q.eligible_received_quantity_text??q.received_quantity_text),0)>0)));
   const available=coverage?uncoveredPurchaseQuantity(line.shortage,coverage.filter(c=>c.catalog_item_id===line.catalogItemId&&c.unit===line.unit&&c.order_id===order.id)):{remaining:matches.length?'0':String(line.shortage),legacyBlocked:matches.length>0};
-  return {...line,purchaseUncoveredQuantity:Number(available.remaining),purchaseCoverageLegacyBlocked:available.legacyBlocked,purchaseEligible:positive&&known&&!mold,purchaseReason:mold?'این قطعه مسیر قالبِ مرجع دارد؛ از پیشنهاد تزریق استفاده کنید.':!positive?'کسری مثبت ندارد.':!known?'هویت یا واحد مرجع معتبر نیست.':'',openPurchases:matches.map(c=>c.visible?{requestId:c.id,requestNo:c.request_no}:{blocked:true})};
+  return {...line,purchaseGlobalUncoveredQuantity:minimumLimits.get(JSON.stringify([line.catalogItemId,line.unit])),purchaseUncoveredQuantity:Number(available.remaining),purchaseCoverageLegacyBlocked:available.legacyBlocked,purchaseEligible:positive&&known&&!mold,purchaseReason:mold?'این قطعه مسیر قالبِ مرجع دارد؛ از پیشنهاد تزریق استفاده کنید.':!positive?'کسری مثبت ندارد.':!known?'هویت یا واحد مرجع معتبر نیست.':'',openPurchases:matches.map(c=>c.visible?{requestId:c.id,requestNo:c.request_no}:{blocked:true})};
  })}));
 }
 export function readPurchaseSourceType(payload,currentType=''){
@@ -65,7 +81,7 @@ export async function purchaseSourceStatements(db,{id,items,sourceType,user,mana
   if(Math.abs(shortage-item.expectedShortage)>1e-7)failure('کسری محاسبه‌شده تغییر کرده است؛ تازه‌سازی کنید.');
   const factoryShortage=exactQuantitySum(factoryProjection.orders.flatMap(o=>o.lines.filter(l=>l.catalogItemId===item.catalogItemId&&l.unit===item.unit).map(l=>l.shortage))),factoryCoverage=await purchaseGlobalCoverageState(db,item.catalogItemId,item.unit,id);
   if(compareExactQuantity(item.quantity,exactQuantityDifference(factoryShortage,factoryCoverage.covered))>0)failure('پوشش کل درخواست‌ها و خریدهای در راه از کسری واقعی بیشتر می‌شود؛ مبنا را تازه‌سازی کنید.');
-  ss.push(factoryCoverage.guard);coverageProbes.push(factoryCoverage.snapshotChanged);
+  ss.push(factoryCoverage.guard,factoryCoverage.minimumGuard);coverageProbes.push(factoryCoverage.snapshotChanged);
   const allocations=allocatePurchaseCoverage(item,slots);
   item.orderQuantities=allocations.map(a=>({orderId:a.orderId,quantity:Number(a.quantityText)}));
   item.workOrderIds=orderReferences.map(o=>o.id);item.orderReferences=orderReferences;
@@ -117,6 +133,7 @@ export async function refreshPurchaseSourceDraft(db,request,user,manager,lineIds
  }
  if(!Number.isInteger(before?.revision)||(await db.prepare('SELECT revision FROM production_supply_revision WHERE id=1').first())?.revision!==before.revision)failure('مبنای کسری هم‌زمان تغییر کرد؛ دوباره تازه‌سازی کنید.');
  const claims=await all(db,'SELECT * FROM purchase_shortage_claims WHERE request_id=?',request.id),otherCoverage=await purchaseCoverageRows(db,request.id),fresh=[];
+ const minimumLimits=await minimumProductionLimits(db,request.id);
  for(const item of items){
   if(item?.sourceType!=='production_shortage'||!item.lineId||!item.catalogItemId||!item.unit||!Array.isArray(item.workOrderIds)||!item.workOrderIds.length||new Set(item.workOrderIds).size!==item.workOrderIds.length)failure('ارجاع ذخیره‌شده معتبر نیست؛ سابقهٔ درخواست را بررسی کنید.');
   let shortage=0;const refs=[],orderCoverage=[];
@@ -128,7 +145,7 @@ export async function refreshPurchaseSourceDraft(db,request,user,manager,lineIds
    orderCoverage.push({orderId,remainingQuantity:Number(available.remaining)});
    shortage+=line.shortage;refs.push({id:order.id,orderCode:order.orderCode});
   }
-  fresh.push({...item,orderCoverage,workOrderIds:refs.map(r=>r.id),orderReferences:refs,expectedShortage:shortage,readRevision:before.revision});
+  fresh.push({...item,purchaseGlobalUncoveredQuantity:minimumLimits.get(JSON.stringify([item.catalogItemId,item.unit])),orderCoverage,workOrderIds:refs.map(r=>r.id),orderReferences:refs,expectedShortage:shortage,readRevision:before.revision});
  }
  if((await db.prepare('SELECT revision FROM production_supply_revision WHERE id=1').first())?.revision!==before.revision)failure('مبنای کسری هم‌زمان تغییر کرد؛ دوباره تازه‌سازی کنید.');
  return {requestId:request.id,sourceType:'production_shortage',source_type:'production_shortage',items:fresh};

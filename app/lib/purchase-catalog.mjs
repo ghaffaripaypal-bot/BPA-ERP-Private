@@ -1,7 +1,10 @@
 import {OperationError} from './operation-state.mjs';
+import {purchaseIdentityIssues} from './purchase-identity.mjs';
 const fail=message=>{throw new OperationError(message,400)};
 /** Validate only inside operation.run perform: committed replay uses persisted evidence. */
 export async function canonicalPurchaseItems(d1,items,previous=[]){
+ const identityIssues=purchaseIdentityIssues(items,previous);
+ if(identityIssues.length)fail(identityIssues[0].message);
  const seen=new Set(),lineIds=new Set(),guards=[];
  for(const item of items){
   const prior=item.lineId?previous.find(p=>p.lineId===item.lineId):null;

@@ -1,4 +1,5 @@
 import {OperationError} from './operation-state.mjs';
+import {minimumCommitmentState} from './purchase-minimum.mjs';
 import {purchaseReceiptState,exactQuantitySum,exactQuantityDifference,compareExactQuantity} from './purchase-receipts.mjs';
 const fail=(message,status=409)=>{throw new OperationError(message,status)};
 export function remainingPurchaseCoverage(quantity,received='0'){
@@ -93,7 +94,9 @@ export async function purchaseGlobalCoverageState(db,catalogId,unit,excludeReque
  const query=`SELECT c.request_id,c.line_id,c.order_id,c.catalog_item_id,c.unit,c.bom_revision_id,c.expected_shortage,c.read_revision,c.active,q.quantity_text,q.received_quantity_text,p.items AS request_items,p.status AS request_status,p.receipt_tracking_version AS tracking_version FROM purchase_shortage_claims c JOIN purchase_requests p ON p.id=c.request_id LEFT JOIN purchase_shortage_coverage q USING(request_id,line_id,order_id) WHERE c.catalog_item_id=? AND c.unit=? AND c.request_id<>?`;
  const args=[catalogId,unit,excludeRequest],raw=(await db.prepare(query).bind(...args).all()).results,evidence=JSON.stringify(raw);
  const guard=db.prepare(`SELECT CASE WHEN (SELECT COUNT(*) FROM (${query}))=json_array_length(?) AND NOT EXISTS(${query} EXCEPT SELECT ${fields.map(f=>`json_extract(value,'$.${f}')`).join(',')} FROM json_each(?)) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(...args,evidence,...args,evidence);
- let covered='0',transit='0',pending='0';
+ const minimum=await minimumCommitmentState(db,catalogId,unit,excludeRequest);
+ let covered='0',transit='0',pending=minimum.pending;
+ for(const receipt of minimum.receiptLines)transit=exactQuantitySum([transit,remainingPurchaseCoverage(receipt.quantity_text,await eligiblePhysicalReceiptQuantity(db,receipt))]);
  for(const requestId of [...new Set(raw.map(r=>r.request_id))]){
   const request=await db.prepare('SELECT * FROM purchase_requests WHERE id=?').bind(requestId).first();if(!request||request.status==='rejected')continue;
   let items;try{items=JSON.parse(request.items)}catch{fail('پوشش خرید قابل تأیید نیست؛ مبنای درخواست را بررسی کنید.')}
@@ -113,7 +116,7 @@ export async function purchaseGlobalCoverageState(db,catalogId,unit,excludeReque
  }
  covered=exactQuantitySum([pending,transit]);
  const snapshotChanged=async()=>{const fresh=(await db.prepare(query).bind(...args).all()).results,canonical=rows=>rows.map(row=>JSON.stringify(row)).sort();return JSON.stringify(canonical(fresh))!==JSON.stringify(canonical(raw));};
- return {covered,pending,transit,guard,snapshotChanged};
+ return {covered,pending,transit,guard,minimumGuard:minimum.guard,snapshotChanged:async()=>await snapshotChanged()||await minimum.snapshotChanged()};
 }
 
 /** A partial pooled count proves only this lower bound; it never assigns an unseen order split. */
