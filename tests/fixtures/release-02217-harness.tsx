@@ -5,6 +5,15 @@ import '../../app/globals.css';import '../../app/release-theme.css';import '../.
 import {scopeFromLocation} from '../../app/lib/report-plan-scope-client.mjs';
 if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');
 const params=new URLSearchParams(location.search),calls=new Map<string,number>();
+// A failed source stays offline until the real retry click reaches the document.
+// Capture delegation survives React replacing the retry button during startup.
+if(params.has('manual-retry')){
+ (window as any).__releaseFixtureOnline=false;
+ document.addEventListener('click',event=>{
+  const button=event.target instanceof Element?event.target.closest('button'):null;
+  if(event.isTrusted&&button?.textContent?.trim()==='تلاش دوباره')(window as any).__releaseFixtureOnline=true;
+ },{capture:true});
+}
 const user={id:'usr-milad-zamani',username:'local.test',displayName:'آزمون محلی',roleTitle:QA_ROLE_TITLE,email:'',mobile:'09120000000',isActive:1,mustChangePin:0,permissions:['dashboard','profile','plan','progress','module','ppc','work-orders','material-needs','system-alerts','purchase','warehouse','daily-reports','injection-plan'].map(viewId=>({roleTitle:QA_ROLE_TITLE,viewId,canView:1,canRecord:1,canEdit:1,canApprove:1}))};
 if(params.has('injection-denied'))Object.assign(user,{id:'usr-abdoli',displayName:'عبدلی آزمون محلی',roleTitle:'مسئول برنامه‌ریزی'});
 const plan={id:'PLAN',planCode:'TEST-PLAN',planMonth:'مهر ۱۴۰۵',productName:'محصول محلی',targetCount:100,status:'active',startDate:'1405/07/01',dueDate:'1405/07/30',lotNumber:'LOCAL-LOT'};

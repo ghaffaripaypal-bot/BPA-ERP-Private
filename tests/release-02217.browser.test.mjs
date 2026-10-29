@@ -20,7 +20,7 @@ test('fresh direct progress, PPC, alerts and orders load all sources and recover
    await page.screenshot({path:`output/release-02217/${view}-${width}.png`,fullPage:true});await page.close();
   }
   const page=await browser.newPage({viewport:{width,height:1000}});await page.goto(base+'/tests/fixtures/release-02217.html?view=progress&fail=/api/production-kpis&manual-retry');await page.getByText('خطای محلی دریافت داده؛ تلاش مجدد کنید.',{exact:false}).waitFor();
-  await page.evaluate(()=>{window.__releaseFixtureOnline=true;});await page.getByRole('button',{name:'تلاش دوباره',exact:true}).click();await page.getByText('تحقق دامنه: ۳۲٪',{exact:true}).waitFor();await page.close();
+  assert.equal(await page.evaluate(()=>window.__releaseFixtureOnline),false);await page.getByRole('button',{name:'تلاش دوباره',exact:true}).click();assert.equal(await page.evaluate(()=>window.__releaseFixtureOnline),true);await page.getByText('تحقق دامنه: ۳۲٪',{exact:true}).waitFor();await page.close();
  }}finally{await browser.close();}
 });
 test('daily report uses the real Jalali calendar and profile verifies SMS opt-in in both widths',async()=>{
