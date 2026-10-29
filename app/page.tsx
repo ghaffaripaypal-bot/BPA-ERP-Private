@@ -1,5 +1,6 @@
 "use client";
 import LeaveEntitlement from './components/LeaveEntitlement';
+import {VarianceOrderPicker} from './components/VarianceOrderPicker';
 import ManualAttendance from './components/ManualAttendance';
 import type {EntitlementBalance} from './lib/leave-entitlement.mjs';
 import {createPayrollResponseGate,payrollFormSnapshot} from "./lib/payroll-response-state.mjs";
@@ -1195,6 +1196,8 @@ type ConsumptionVarianceOrder = {
   responsibleName: string;
   status: string;
   planMonth: string;
+  acceptedQty?: number;
+  packedQty?: number;
 };
 type ConsumptionVarianceRow = {
   bomLineId: string;
@@ -21366,7 +21369,7 @@ export function InventoryCountsView({
   );
 }
 
-function ConsumptionVarianceView() {
+export function ConsumptionVarianceView() {
   const [orders, setOrders] = useState<ConsumptionVarianceOrder[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [report, setReport] = useState<ConsumptionVarianceReport | null>(null);
@@ -21375,7 +21378,10 @@ function ConsumptionVarianceView() {
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [outputOnly,setOutputOnly]=useState(true);
+  const loadSequence=useRef(0);
   const load = useCallback(async (orderId = "") => {
+    const sequence=++loadSequence.current;
     setLoading(true);
     setError("");
     try {
@@ -21391,22 +21397,34 @@ function ConsumptionVarianceView() {
       };
       if (!response.ok)
         throw new Error(data.error || "گزارش انحراف مصرف دریافت نشد.");
-      setOrders(data.orders || []);
+      if(sequence!==loadSequence.current)return;
+      const receivedOrders=data.orders||[];
+      const selected=data.report?{...data.report.order,acceptedQty:data.report.summary.accepted,packedQty:data.report.summary.packed}:null;
+      setOrders(selected&&!receivedOrders.some(o=>o.id===selected.id)?[selected,...receivedOrders]:receivedOrders);
       setSelectedId(data.selectedId || "");
       setReport(data.report || null);
+      if(orderId&&selected&&selected.acceptedQty<=0&&selected.packedQty<=0)setOutputOnly(false);
+      if(!orderId&&data.selectedId){const url=new URL(window.location.href);url.searchParams.set('wo',data.selectedId);replaceAppLocation(window.history.state,'',url.pathname+url.search);}
     } catch (loadError) {
+      if(sequence!==loadSequence.current)return;
+      setReport(null);
       setError(
         loadError instanceof Error
           ? loadError.message
           : "گزارش انحراف مصرف دریافت نشد.",
       );
     } finally {
-      setLoading(false);
+      if(sequence===loadSequence.current)setLoading(false);
     }
   }, []);
   useEffect(() => {
-    void load();
+    const restore=()=>void load(new URLSearchParams(window.location.search).get('wo')||'');
+    restore();window.addEventListener('popstate',restore);
+    return()=>{loadSequence.current++;window.removeEventListener('popstate',restore);};
   }, [load]);
+  const selectOrder=(id:string)=>{const url=new URL(window.location.href);url.searchParams.set('wo',id);if(pushAppLocation(window.history.state,'',url.pathname+url.search)){setSelectedId(id);void load(id);}};
+  const hasOutput=!!report&&(report.summary.accepted>0||report.summary.packed>0);
+  const selectableOrders=orders.filter(o=>!outputOnly||Number(o.acceptedQty)>0||Number(o.packedQty)>0);
   const statusLabel: Record<ConsumptionVarianceRow["status"], string> = {
     balanced: "مطابق استاندارد",
     over: "اضافه‌مصرف",
@@ -21487,38 +21505,22 @@ function ConsumptionVarianceView() {
           <button
             className="secondary"
             onClick={exportExcel}
-            disabled={!report}
+            disabled={!report||loading||!hasOutput}
           >
             خروجی Excel
           </button>
           <button
             className="secondary"
             onClick={() => window.print()}
-            disabled={!report}
+            disabled={!report||loading||!hasOutput}
           >
             چاپ / ذخیره PDF
           </button>
         </div>
       </div>
       <article className="panel variance-filter">
-        <label>
-          دستور تولید
-          <select
-            value={selectedId}
-            onChange={(event) => {
-              setSelectedId(event.target.value);
-              void load(event.target.value);
-            }}
-          >
-            <option value="">انتخاب دستور تولید</option>
-            {orders.map((order) => (
-              <option key={order.id} value={order.id}>
-                {order.orderCode} · {order.productName} · BOM{" "}
-                {order.bomRevisionNo} · {displayDigits(order.workDate)}
-              </option>
-            ))}
-          </select>
-        </label>
+        <label className="variance-output-only"><input type="checkbox" checked={outputOnly} onChange={e=>setOutputOnly(e.target.checked)}/>فقط دستورهای دارای خروجی</label>
+        <VarianceOrderPicker orders={selectableOrders} value={selectedId} onSelect={selectOrder}/>
         <label>
           مرحله
           <select
@@ -21558,7 +21560,8 @@ function ConsumptionVarianceView() {
         <div className="panel">در حال محاسبه مصرف استاندارد و واقعی…</div>
       )}
       {error && <div className="form-error">{readableError(error)}</div>}
-      {report && (
+      {!report&&!loading&&!error&&<p className="panel variance-no-output">هیچ دستوری با خروجی قابل قبول یا بسته‌بندی در فهرست نیست. برای بررسی دستورهای بدون خروجی، فیلتر «فقط دستورهای دارای خروجی» را بردارید. <a href="?view=forms&form=production">باز کردن فرم ثبت تولید</a></p>}
+      {report && !loading && !error && (
         <>
           <article className="panel variance-order">
             <div>
@@ -21619,8 +21622,9 @@ function ConsumptionVarianceView() {
               </small>
             </article>
           </div>
-          <p className="report-empty-help no-print">اگر جست‌وجو نتیجه ندارد، نام یا کد قلم را پاک کنید تا همهٔ اقلام دستور انتخاب‌شده دیده شوند. {query&&<button type="button" className="secondary" onClick={()=>setQuery('')}>پاک‌کردن جست‌وجوی قلم</button>}</p>
-      <article className="panel table-panel">
+          {!hasOutput&&<article className="panel variance-no-output"><h2>این دستور هنوز خروجی ندارد</h2><p>خروجی قابل قبول یا بسته‌بندی برای این دستور ثبت نشده است؛ مبنای عددی مقایسه مصرف وجود ندارد.</p><a href={'?'+new URLSearchParams({view:'forms',form:'production',order:report.order.id})}>باز کردن فرم ثبت تولید</a></article>}
+          {hasOutput&&<><p className="report-empty-help no-print">اگر جست‌وجو نتیجه ندارد، نام یا کد قلم را پاک کنید تا همهٔ اقلام دستور انتخاب‌شده دیده شوند. {query&&<button type="button" className="secondary" onClick={()=>setQuery('')}>پاک‌کردن جست‌وجوی قلم</button>}</p>
+      <article className="panel table-panel variance-detail">
             <div className="panel-head">
               <div>
                 <h2>ریز انحراف مواد و قطعات</h2>
@@ -21756,6 +21760,7 @@ function ConsumptionVarianceView() {
               </ul>
             </details>
           )}
+          </>}
         </>
       )}
     </section>

@@ -31,11 +31,15 @@ export async function GET(request: Request) {
     const orders = await d1.prepare(`SELECT o.id, o.order_code as orderCode, o.plan_id as planId,
       o.product_name as productName, o.bom_revision_id as bomRevisionId, o.bom_revision_no as bomRevisionNo,
       o.work_date as workDate, o.target_count as targetCount, o.responsible_name as responsibleName, o.status,
+      (SELECT COALESCE(SUM(w.accepted_count + w.repaired_count),0) FROM workflow_records w
+        WHERE w.form_type = 'production' AND w.work_order_code = o.order_code AND COALESCE(w.result,'') <> 'cancelled') as acceptedQty,
+      (SELECT COALESCE(SUM(b.packed_qty),0) FROM packaging_batches b JOIN workflow_records w ON w.id = b.source_workflow_record_id
+        WHERE w.work_order_code = o.order_code AND COALESCE(w.result,'') <> 'cancelled') as packedQty,
       ${canReadMonthlyPlan(user) ? "p.plan_month" : "''"} as planMonth FROM production_orders o LEFT JOIN production_plans p ON p.id = o.plan_id
-      ORDER BY o.work_date DESC, o.created_at DESC LIMIT 300`).all<Record<string, unknown>>();
+      ORDER BY (acceptedQty > 0 OR packedQty > 0) DESC, o.work_date DESC, o.created_at DESC, o.id DESC LIMIT 300`).all<Record<string, unknown>>();
     const requestedId = url.searchParams.get("orderId") || "";
-    const selectedId = requestedId && orders.results.some((row) => String(row.id) === requestedId) ? requestedId : String(orders.results[0]?.id || "");
-    if (!selectedId) return Response.json({ orders: [], selectedId: "", report: null });
+    const selectedId = requestedId || String(orders.results.find(row => Number(row.acceptedQty) > 0 || Number(row.packedQty) > 0)?.id || "");
+    if (!selectedId) return Response.json({ orders: orders.results, selectedId: "", report: null });
     const order = await d1.prepare(`SELECT o.id, o.order_code as orderCode, o.plan_id as planId,
       o.product_name as productName, o.bom_revision_id as bomRevisionId, o.bom_revision_no as bomRevisionNo,
       o.work_date as workDate, o.target_count as targetCount, o.responsible_name as responsibleName, o.status,
@@ -50,7 +54,7 @@ export async function GET(request: Request) {
       d1.prepare(`SELECT COALESCE(SUM(total_count), 0) as processed,
         COALESCE(SUM(accepted_count + repaired_count), 0) as accepted,
         COALESCE(SUM(scrap_count), 0) as scrap FROM workflow_records
-        WHERE form_type = 'production' AND work_order_code = ?`).bind(order.orderCode)
+        WHERE form_type = 'production' AND work_order_code = ? AND COALESCE(result,'') <> 'cancelled'`).bind(order.orderCode)
         .first<{ processed: number; accepted: number; scrap: number }>(),
       d1.prepare(`SELECT l.bom_line_id as bomLineId, MAX(a.item_name) as itemName,
         MAX(a.unit) as unit, COALESCE(SUM(a.quantity), 0) as actualQty
@@ -59,13 +63,13 @@ export async function GET(request: Request) {
         .all<{ bomLineId: string; itemName: string; unit: string; actualQty: number }>(),
       d1.prepare(`SELECT COALESCE(SUM(b.packed_qty), 0) as packed,
         COALESCE(SUM(b.scrap_qty), 0) as scrap FROM packaging_batches b
-        JOIN workflow_records w ON w.id = b.source_workflow_record_id WHERE w.work_order_code = ?`).bind(order.orderCode)
+        JOIN workflow_records w ON w.id = b.source_workflow_record_id WHERE w.work_order_code = ? AND COALESCE(w.result,'') <> 'cancelled'`).bind(order.orderCode)
         .first<{ packed: number; scrap: number }>(),
       d1.prepare(`SELECT c.bom_line_id as bomLineId, MAX(c.item_name) as itemName,
         MAX(c.unit) as unit, COALESCE(SUM(c.quantity), 0) as actualQty
         FROM packaging_consumptions c JOIN packaging_batches b ON b.id = c.packaging_batch_id
         JOIN workflow_records w ON w.id = b.source_workflow_record_id
-        WHERE w.work_order_code = ? GROUP BY c.bom_line_id`).bind(order.orderCode)
+        WHERE w.work_order_code = ? AND COALESCE(w.result,'') <> 'cancelled' GROUP BY c.bom_line_id`).bind(order.orderCode)
         .all<{ bomLineId: string; itemName: string; unit: string; actualQty: number }>(),
     ]);
     const assemblyByLine = new Map(assemblyActual.results.map((row) => [row.bomLineId, row]));
