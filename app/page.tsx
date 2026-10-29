@@ -1,4 +1,6 @@
 "use client";
+import {chartNumber} from './lib/report-chart.mjs';
+import {ReportSourceLink} from './components/ReportSourceLink';
 import {AuditReport} from './components/AuditReport';
 import LeaveEntitlement from './components/LeaveEntitlement';
 import {VarianceOrderPicker} from './components/VarianceOrderPicker';
@@ -126,7 +128,7 @@ import { PersonnelPicker } from "./sections/PersonnelPicker";
 import { helperMinutes, moduleLaborMinutes, moduleParticipants, laborSummary } from "./lib/module-labor.mjs";
 import { definitionRequest } from "./lib/qc-definition-request.mjs";
 import { displayDigits, reportFilterSummary } from "./lib/display-format.mjs";
-import {cleanroomProductionReport,cleanroomReportSheets,cleanroomProductionLot} from './lib/cleanroom-production-report.mjs';
+import {cleanroomProductionQuantity,cleanroomProductionReport,cleanroomReportSheets,cleanroomProductionLot} from './lib/cleanroom-production-report.mjs';
 import { STAPLER_STAGES } from "./lib/stapler-pilot.mjs";
 import { roleAllowsView } from "./lib/role-policy.mjs";
 import { isQaOwner, QA_ROLE_TITLE } from "./lib/qa-role.mjs";
@@ -1858,6 +1860,7 @@ type LotTrace = {
 };
 
 type WorkflowRecord = {
+  productionOrderId?: string;
   consumption?:ProductionConsumption|null;
   recordMode?:string;
   revision?:number;editHistory?:string;
@@ -4983,7 +4986,7 @@ export function ModuleForm({
   );
 }
 
-function ProductionPlan({
+export function ProductionPlan({
   plans,
   loading,
   loadError,
@@ -5003,7 +5006,10 @@ function ProductionPlan({
 }) {
   const { openDialog, dialogNode } = useActionDialog();
   const [showForm, setShowForm] = useState(false);
-  const [showArchive, setShowArchive] = useState(false);
+  const [showArchive, setShowArchive] = useState(()=>typeof window!=="undefined"&&!!new URLSearchParams(window.location.search).get("plan"));
+  const [focusedPlanId,setFocusedPlanId]=useState(()=>typeof window==='undefined'?'':new URLSearchParams(window.location.search).get("plan")||'');
+  useEffect(()=>{const restore=()=>{const id=new URLSearchParams(location.search).get("plan")||'';setFocusedPlanId(id);if(id)setShowArchive(true);};window.addEventListener("popstate",restore);return()=>window.removeEventListener("popstate",restore);},[]);
+  const focusedPlans=focusedPlanId?plans.filter(plan=>plan.id===focusedPlanId):plans;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [savedCode, setSavedCode] = useState("");
@@ -5011,8 +5017,8 @@ function ProductionPlan({
     { key: "line-1", productId: "", targetCount: "", priority: "normal" },
   ]);
   const planLineSequence = useRef(1);
-  const activePlans = plans.filter((plan) => plan.status !== "closed");
-  const archivedPlans = plans.filter((plan) => plan.status === "closed");
+  const activePlans = focusedPlans.filter((plan) => plan.status !== "closed");
+  const archivedPlans = focusedPlans.filter((plan) => plan.status === "closed");
   const latestPlan = activePlans[0];
   const today = new Date();
   const due = new Date(today);
@@ -5231,6 +5237,7 @@ function ProductionPlan({
 
   return (
     <section>
+      {focusedPlanId&&<p className="notice" role="status">{focusedPlans.length?"برنامه انتخاب‌شده از پیوند منبع":"شناسه برنامه در داده‌های مجاز یافت نشد"} · <bdi>{focusedPlanId}</bdi> <button type="button" className="secondary" onClick={()=>{const url=new URL(location.href);url.searchParams.delete("plan");if(pushAppLocation(window.history.state,"",url.pathname+url.search))setFocusedPlanId('');}}>نمایش همه برنامه‌ها</button></p>}
       <div className="welcome-row compact">
         <div>
           <p className="eyebrow">از هدف ماهانه تا برنامه اجرایی تولید</p>
@@ -9438,7 +9445,21 @@ export function InjectionMaterialRequestsPanel({
   );
 }
 
-export function FormsView({
+export function FormsView(props:Parameters<typeof FormsViewContent>[0]) {
+  const requestedId=props.initialOrderId?.trim();
+  if(requestedId&&(props.initialFormType||'production')==='production'){
+    const allowed=allowedWorkflowTypes(props.currentUser).includes('production')&&roleAllowsView(props.currentUser.roleTitle,'forms')&&Boolean(props.currentUser.permissions?.find(p=>p.viewId==='forms')?.canView);
+    const order=allowed?props.productionOrders.find(row=>row.id===requestedId):undefined;
+    if(!order||order.status!=='released')return <section className="panel order-source-readonly" aria-label="منشأ دستور تولید">
+      <h1>منشأ دستور تولید</h1>
+      {order?<><h2><bdi>{order.orderCode}</bdi> · {order.productName}</h2><dl><dt>شناسه دستور</dt><dd><bdi>{order.id}</bdi></dd><dt>تاریخ دستور</dt><dd>{displayDigits(order.workDate)}</dd><dt>هدف</dt><dd>{formatNumber(order.targetCount)}</dd><dt>وضعیت</dt><dd>{({closed:'بسته‌شده',cancelled:'لغوشده',draft:'پیش‌نویس'} as Record<string,string>)[order.status]||'غیرقابل ثبت'}</dd></dl><p>این دستور برای ثبت روزانه باز نیست؛ اطلاعات منبع فقط برای مشاهده نمایش داده می‌شود.</p></>:<p>دستور مورد درخواست یافت نشد یا دسترسی مشاهدهٔ آن فعال نیست.</p>}
+      <a href="?view=forms&form=production">بازگشت به دستورهای باز</a>
+    </section>;
+  }
+  return <FormsViewContent {...props}/>;
+}
+
+function FormsViewContent({
   initialFormType = "production",
   initialOrderId = "",
   onFormTypeChange,
@@ -9506,7 +9527,7 @@ export function FormsView({
     plans.find((plan) => plan.status === "active")?.id || plans[0]?.id || "",
   );
   const [selectedOrderId, setSelectedOrderId] = useState(
-    productionOrders.find((order) => order.status === "released")?.id || "",
+    productionOrders.find((order) => order.id===initialOrderId&&order.status === "released")?.id || productionOrders.find((order) => order.status === "released")?.id || "",
   );
   const [operatorPersonnelId, setOperatorPersonnelId] = useState("");
   const [personnelSearch, setPersonnelSearch] = useState("");
@@ -23028,13 +23049,18 @@ export function ManagementReportsView({
     (row) => OPEN_PURCHASE_STATES.includes(row.status),
   );
   const laborRows = laborSummary(records.filter(row => inRange(row.workDate || row.createdAt)));
+  const reportNumber=(value:unknown)=>{const n=chartNumber(value);return n===null?'نامشخص':formatNumber(n);};
+  const reportValue=(value:unknown)=>chartNumber(value)??'نامشخص';
+  const reportTotal=(values:unknown[])=>{const known=values.map(chartNumber);return known.some(n=>n===null)?null:known.reduce<number>((sum,n)=>sum+(n??0),0);};
+  const materialRemaining=(row:InjectionMaterialRequest)=>{const delivered=chartNumber(row.deliveredKg),consumed=chartNumber(row.consumedKg);return delivered===null||consumed===null?null:Math.max(0,delivered-consumed);};
   const performanceRows = filteredModules.map((row) => {
-    const hours = Number(row.actualMinutes) / 60;
-    const output = Number(row.healthyCount);
-    const minimum = hours * Number(row.performanceMinPerHour);
-    const maximum = hours * Number(row.performanceMaxPerHour);
+    const minutes=chartNumber(row.actualMinutes);
+    const hours = minutes===null?null:minutes / 60;
+    const output = chartNumber(row.healthyCount);
+    const minimum = hours===null||!row.performanceMinPerHour?null:hours * Number(row.performanceMinPerHour);
+    const maximum = hours===null||!row.performanceMaxPerHour?null:hours * Number(row.performanceMaxPerHour);
     const result =
-      !row.performanceMinPerHour || !row.performanceMaxPerHour
+      output===null||minimum===null||maximum===null
         ? "بدون استاندارد"
         : output < minimum
           ? "کمتر از حداقل"
@@ -23075,8 +23101,8 @@ export function ManagementReportsView({
                 row.moduleName || row.productName,
                 row.materialName,
                 row.materialLot,
-                row.acceptedCount,
-                row.scrapCount,
+                reportValue(row.acceptedCount),
+                reportValue(row.scrapCount),
               ]),
             ]
           : tab === "quality"
@@ -23098,9 +23124,9 @@ export function ManagementReportsView({
                   row.productName,
                   reportLabel(row.stage),
                   row.lotNumber,
-                  row.sampleSize,
-                  row.acceptedQty,
-                  row.rejectedQty,
+                  reportValue(row.sampleSize),
+                  reportValue(row.acceptedQty),
+                  reportValue(row.rejectedQty),
                   row.result,
                 ]),
               ]
@@ -23121,16 +23147,16 @@ export function ManagementReportsView({
                     )?.name || row.warehouseId,
                     row.itemName,
                     row.lotNumber,
-                    row.currentQty,
-                    row.minQty,
-                    row.reorderQty,
+                    reportValue(row.currentQty),
+                    reportValue(row.minQty),
+                    reportValue(row.reorderQty),
                     row.unit,
                   ]),
                 ]
               : tab === "labor"
                 ? [
                     ["محصول / فعالیت", "دسته", "نفر یکتا", "نفر-ساعت", "تعداد ثبت"],
-                    ...laborRows.map((row) => [row.name, row.kind, row.uniquePeople, row.hours, row.records]),
+                    ...laborRows.map((row) => [row.name, row.kind, row.uniquePeople, row.hours??"نامشخص", row.records]),
                   ]
                 : tab === "performance"
                 ? [
@@ -23152,10 +23178,10 @@ export function ManagementReportsView({
                         row.operatorName,
                         row.productName,
                         row.moduleName,
-                        hours,
-                        output,
-                        minimum,
-                        maximum,
+                        hours??"نامشخص",
+                        output??"نامشخص",
+                        minimum??"نامشخص",
+                        maximum??"نامشخص",
                         result,
                         row.performanceState,
                       ],
@@ -23182,7 +23208,7 @@ export function ManagementReportsView({
     );
     if(tab==='injection')XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([
       ['شماره درخواست','تاریخ','دستگاه','قالب','قطعه','مواد','Lot','درخواست (کیلوگرم)','تحویل (کیلوگرم)','مصرف (کیلوگرم)','مانده (کیلوگرم)'],
-      ...materialRows.map(r=>[r.requestNo,r.requestDate,r.machineCode,r.moldCode,r.partName,r.materialName,r.materialLot,r.requestedKg,r.deliveredKg,r.consumedKg,Math.max(0,Number(r.deliveredKg)-Number(r.consumedKg))])
+      ...materialRows.map(r=>[r.requestNo,r.requestDate,r.machineCode,r.moldCode,r.partName,r.materialName,r.materialLot,reportValue(r.requestedKg),reportValue(r.deliveredKg),reportValue(r.consumedKg),materialRemaining(r)??"نامشخص"])
     ]),'درخواست مواد');
     if(tab==='inventory'){
       XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['شماره','شرح','وضعیت','تاریخ درخواست'],...openPurchases.map(r=>[r.requestNo,r.subject,reportLabel(r.status),reportTimestamp(r.createdAt)])]),'خرید باز لحظه‌ای');
@@ -23194,10 +23220,10 @@ export function ManagementReportsView({
       `BPA-${tab}-${toJalaliString(new Date()).replaceAll("/", "-")}.xlsx`,
     );
   };
-  const card = (label: string, value: number | string, hint: string) => (
+  const card = (label: string, value: number | string | null, hint: string) => (
     <article className="panel">
       <span>{label}</span>
-      <strong>{typeof value === "number" ? formatNumber(value) : value}</strong>
+      <strong>{typeof value === "number" ? reportNumber(value) : value??"نامشخص"}</strong>
       <small>{hint}</small>
     </article>
   );
@@ -23241,7 +23267,7 @@ export function ManagementReportsView({
             onKeyDown={event=>{const delta=event.key==='ArrowLeft'?1:event.key==='ArrowRight'?-1:0;if(delta||event.key==='Home'||event.key==='End'){event.preventDefault();const index=event.key==='Home'?0:event.key==='End'?tabs.length-1:(tabs.findIndex(t=>t.id===tab)+delta+tabs.length)%tabs.length;chooseTab(tabs[index].id);requestAnimationFrame(()=>document.getElementById(`report-tab-${tabs[index].id}`)?.focus());}}}
             key={item.id}
           >
-            <b>{formatNumber(index + 1)}</b>
+            <b>{reportNumber(index + 1)}</b>
             <span>{item.label}</span>
             <small>{item.hint}</small>
           </button>
@@ -23311,13 +23337,13 @@ export function ManagementReportsView({
         </div>
         <p className="report-scope">مبنای گزارش، تاریخ تولید و تعداد اعلام‌شده در ثبت روزانه محصول است؛ تأیید QC و ورود انبار وضعیت جداگانه دارند. آمار مراحل ماژول در این جمع تکرار نمی‌شود. برنامه و تولید، گروه برنامه‌های یک ماه و خروج تجمعی متصل به همان برنامه‌ها را نشان می‌دهد؛ یکسان نبودن این دو دامنه الزاماً مغایرت نیست. {canReadScopedKpis(currentUser)&&<a href="?view=reports&report=production">مقایسه با گزارش برنامه و تولید</a>}</p>
         <article className="panel table-panel"><div className="panel-head"><h2>جمع تولید هر محصول</h2></div>
-          <div className="responsive-table"><ReportTable label="جمع تولید هر محصول"><thead><tr><th>محصول</th><th>تعداد تولید</th><th>تعداد روزهای بسته‌بندی</th></tr></thead><tbody>
-            {cleanroomReport.groups.map(row=><tr key={row.productName}><td><b>{row.productName}</b></td><td><strong>{formatNumber(row.quantity)}</strong></td><td>{formatNumber(row.packagingDays)}</td></tr>)}
+          <div className="responsive-table"><ReportTable label="جمع تولید هر محصول" chart={{title:"تولید محصولات در بازه",series:["تولید"],rows:Object.fromEntries(cleanroomReport.groups.map(row=>[row.productName,{label:row.productName,unit:"عدد",values:[row.quantity]}]))}}><thead><tr><th>محصول</th><th>تعداد تولید</th><th>تعداد روزهای بسته‌بندی</th></tr></thead><tbody>
+            {cleanroomReport.groups.map(row=><tr key={row.productName} data-chart-key={row.productName}><td><b>{row.productName}</b></td><td><strong>{row.quantity===null?"نامشخص":reportNumber(row.quantity)}</strong></td><td>{reportNumber(row.packagingDays)}</td></tr>)}
           </tbody></ReportTable></div>
         </article>
         <article className="panel table-panel"><div className="panel-head"><h2>ریز ثبت‌های تولید کلین‌روم</h2><p>مرتب‌شده از جدیدترین تاریخ تولید؛ همه ردیف‌های بازه در اکسل می‌آیند.</p></div>
-          <div className="responsive-table"><ReportTable label="ریز ثبت‌های تولید کلین‌روم"><thead><tr><th>تاریخ تولید</th><th>محصول</th><th>تعداد تولید</th><th>شماره لات</th><th>دستور تولید</th><th>ویرایش</th></tr></thead><tbody>
-            {cleanroomReport.records.map((row:WorkflowRecord)=><tr key={row.id}><td>{displayDigits(normalizeJalaliDate(row.workDate))}</td><td>{row.productName||'نامشخص'}</td><td>{formatNumber(Number(row.acceptedCount||0)+Number(row.repairedCount||0))}</td><td>{cleanroomProductionLot(row)||'—'}</td><td>{row.workOrderCode||'—'}</td><td>{Number(row.revision)?`ویرایش‌شده (${formatNumber(Number(row.revision))})`:'—'}</td></tr>)}
+          <div className="responsive-table"><ReportTable label="ریز ثبت‌های تولید کلین‌روم"><thead><tr><th>تاریخ تولید</th><th>محصول</th><th>تعداد تولید</th><th>شماره لات</th><th>دستور تولید</th></tr></thead><tbody>
+            {cleanroomReport.records.map((row:WorkflowRecord)=><tr key={row.id}><td>{displayDigits(normalizeJalaliDate(row.workDate))}</td><td>{row.productName||'نامشخص'}{Number(row.revision)>0&&<small className="table-subline">ویرایش‌شده ({reportNumber(Number(row.revision))})</small>}</td><td>{cleanroomProductionQuantity(row)===null?"نامشخص":reportNumber(cleanroomProductionQuantity(row)!)}</td><td><ReportSourceLink kind="lot" id={cleanroomProductionLot(row)}>{cleanroomProductionLot(row)||'—'}</ReportSourceLink></td><td><ReportSourceLink kind="order" id={row.productionOrderId}>{row.workOrderCode||'—'}</ReportSourceLink></td></tr>)}
           </tbody></ReportTable></div>
         </article>
       </>}
@@ -23326,14 +23352,14 @@ export function ManagementReportsView({
         <>
           <div className="report-kpis">
             {card("محصول / فعالیت", laborRows.length, "در بازه انتخابی")}
-            {card("نفر-ساعت", Math.round(laborRows.reduce((sum, row) => sum + row.hours, 0) * 10) / 10, "جمع زمان اپراتور اصلی و نفرات کمکی")}
+            {card("نفر-ساعت", laborRows.some(row=>row.hours===null)?null:Math.round(laborRows.reduce((sum, row) => sum + (row.hours??0), 0) * 10) / 10, "جمع زمان اپراتور اصلی و نفرات کمکی")}
             {card("تولید مستقیم", laborRows.filter((row) => row.kind === "تولید مستقیم").length, "محصول دارای ثبت")}
             {card("فعالیت جانبی", laborRows.filter((row) => row.kind === "کار جانبی").length, "نظافت، پلیسه‌گیری و تزریق")}
           </div>
           <article className="panel table-panel">
             <div className="panel-head"><div><h2>نفر-ساعت به تفکیک محصول و فعالیت</h2><p>نفر یکتا تعداد افراد متفاوت در بازه است؛ نام هیچ فردی در این گزارش نمایش داده نمی‌شود. زمان اپراتور اصلی و نفرات کمکی با هم جمع می‌شود؛ تعداد تولید تکرار نمی‌شود. تزریق فقط نفر-ساعت دارد و خروجی و ضایعات آن از فرم تخصصی تزریق خوانده می‌شود.</p></div></div>
-            <div className="responsive-table"><ReportTable label="نتایج گزارش"><thead><tr><th>محصول / فعالیت</th><th>دسته</th><th>نفر یکتا</th><th>نفر-ساعت</th><th>تعداد ثبت</th></tr></thead><tbody>
-              {laborRows.length ? laborRows.map((row) => <tr key={`${row.kind}-${row.name}`}><td><b>{row.name}</b></td><td>{row.kind}</td><td>{formatNumber(row.uniquePeople)}</td><td>{row.hours.toLocaleString("fa-IR")}</td><td>{formatNumber(row.records)}</td></tr>) : <tr><td colSpan={5} className="empty-cell">در بازه انتخابی هنوز ثبت ماژول یا فعالیتی وجود ندارد.</td></tr>}
+            <div className="responsive-table"><ReportTable label="نتایج گزارش" chart={{title:"نفر-ساعت محصول و فعالیت",series:["نفر-ساعت"],rows:Object.fromEntries(laborRows.map(row=>[`${row.kind}-${row.name}`,{label:row.name,unit:"نفر-ساعت",values:[row.hours]}]))}}><thead><tr><th>محصول / فعالیت</th><th>دسته</th><th>نفر یکتا</th><th>نفر-ساعت</th><th>تعداد ثبت</th></tr></thead><tbody>
+              {laborRows.length ? laborRows.map((row) => <tr key={`${row.kind}-${row.name}`} data-chart-key={`${row.kind}-${row.name}`}><td><b>{row.name}</b></td><td>{row.kind}</td><td>{reportNumber(row.uniquePeople)}</td><td>{row.hours===null?"نامشخص":row.hours.toLocaleString("fa-IR")}</td><td>{reportNumber(row.records)}</td></tr>) : <tr><td colSpan={5} className="empty-cell">در بازه انتخابی هنوز ثبت ماژول یا فعالیتی وجود ندارد.</td></tr>}
             </tbody></ReportTable></div>
           </article>
         </>
@@ -23344,18 +23370,12 @@ export function ManagementReportsView({
             {card("رکورد تزریق", injectionRows.length, "در بازه انتخابی")}
             {card(
               "قطعه سالم",
-              injectionRows.reduce(
-                (sum, row) => sum + Number(row.acceptedCount),
-                0,
-              ),
+              reportTotal(injectionRows.map(row=>row.acceptedCount)),
               "پس از ثبت تولید",
             )}
             {card(
               "ضایعات تزریق",
-              injectionRows.reduce(
-                (sum, row) => sum + Number(row.scrapCount),
-                0,
-              ),
+              reportTotal(injectionRows.map(row=>row.scrapCount)),
               "قطعه ثبت‌شده",
             )}
             {card("درخواست مواد", materialRows.length, "تحویل، مصرف و برگشت")}
@@ -23368,7 +23388,7 @@ export function ManagementReportsView({
               </div>
             </div>
             <div className="responsive-table">
-              <ReportTable label="نتایج گزارش">
+              <ReportTable label="نتایج گزارش" chart={{title:"تولید سالم و ضایعات تزریق",series:["سالم", "ضایعات"],rows:Object.fromEntries(injectionRows.map(row=>[row.id,{label:`${row.workDate} · ${row.moduleName||row.productName}`,unit:"عدد",values:[row.acceptedCount,row.scrapCount]}]))}}>
                 <thead>
                   <tr>
                     <th>تاریخ</th>
@@ -23381,7 +23401,7 @@ export function ManagementReportsView({
                 </thead>
                 <tbody>
                   {injectionRows.map((row) => (
-                    <tr key={row.id}>
+                    <tr key={row.id} data-chart-key={row.id}>
                       <td>{displayDigits(normalizeJalaliDate(row.workDate))}</td>
                       <td>
                         <b>{row.machineCode || "—"}</b>
@@ -23393,12 +23413,12 @@ export function ManagementReportsView({
                       <td>
                         {row.materialName || "—"}
                         <small className="table-subline">
-                          Lot: {row.materialLot || "—"}
+                          Lot: <ReportSourceLink kind="lot" id={row.materialLot}>{row.materialLot || "—"}</ReportSourceLink>
                         </small>
                       </td>
-                      <td>{formatNumber(row.acceptedCount)}</td>
+                      <td>{reportNumber(row.acceptedCount)}</td>
                       <td className="red-text">
-                        {formatNumber(row.scrapCount)}
+                        {reportNumber(row.scrapCount)}
                       </td>
                     </tr>
                   ))}
@@ -23441,18 +23461,15 @@ export function ManagementReportsView({
                       <td>
                         {row.materialName}
                         <small className="table-subline">
-                          {row.materialLot || "—"}
+                          <ReportSourceLink kind="lot" id={row.materialLot}>{row.materialLot || "—"}</ReportSourceLink>
                         </small>
                       </td>
-                      <td>{formatNumber(row.requestedKg)}</td>
-                      <td>{formatNumber(row.deliveredKg)}</td>
-                      <td>{formatNumber(row.consumedKg)}</td>
+                      <td>{reportNumber(row.requestedKg)}</td>
+                      <td>{reportNumber(row.deliveredKg)}</td>
+                      <td>{reportNumber(row.consumedKg)}</td>
                       <td>
-                        {formatNumber(
-                          Math.max(
-                            0,
-                            Number(row.deliveredKg) - Number(row.consumedKg),
-                          ),
+                        {reportNumber(
+                          materialRemaining(row),
                         )}{" "}
                         kg
                       </td>
@@ -23494,7 +23511,7 @@ export function ManagementReportsView({
               </div>
             </div>
             <div className="responsive-table">
-              <ReportTable label="نتایج گزارش">
+              <ReportTable label="نتایج گزارش" chart={{title:"قبول و رد نمونه‌های کنترل کیفیت",series:["قبول", "رد"],rows:Object.fromEntries(qualityRows.map(row=>[row.id,{label:`${row.productName} · ${row.inspectionNo}`,unit:"عدد",values:[row.acceptedQty,row.rejectedQty]}]))}}>
                 <thead>
                   <tr>
                     <th>شماره / تاریخ</th>
@@ -23507,7 +23524,7 @@ export function ManagementReportsView({
                 </thead>
                 <tbody>
                   {qualityRows.map((row) => (
-                    <tr key={row.id}>
+                    <tr key={row.id} data-chart-key={row.id}>
                       <td>
                         <b>{row.inspectionNo}</b>
                         <small className="table-subline">
@@ -23523,11 +23540,11 @@ export function ManagementReportsView({
                       <td>
                         {reportLabel(row.stage)}
                         <small className="table-subline">
-                          {row.lotNumber || "—"}
+                          <ReportSourceLink kind="lot" id={row.lotNumber}>{row.lotNumber || "—"}</ReportSourceLink>
                         </small>
                       </td>
-                      <td>{formatNumber(row.sampleSize)}</td>
-                      <td>{formatNumber(row.acceptedQty)}</td><td className="red-text">{formatNumber(row.rejectedQty)}</td>
+                      <td>{reportNumber(row.sampleSize)}</td>
+                      <td>{reportNumber(row.acceptedQty)}</td><td className="red-text">{reportNumber(row.rejectedQty)}</td>
                       <td>
                         <span
                           className={`status ${row.result === "pass" ? "done" : "pending"}`}
@@ -23569,7 +23586,7 @@ export function ManagementReportsView({
               </div>
             </div>
             <div className="responsive-table">
-              <ReportTable label="نتایج گزارش">
+              <ReportTable label="نتایج گزارش" chart={{title:"موجودی و نقطه سفارش؛ وضعیت لحظه‌ای",series:["موجودی", "حداقل"],rows:Object.fromEntries(lowStock.map(row=>[row.id,{label:`${row.itemName} · ${row.lotNumber||""}`,unit:row.unit,values:[row.currentQty,row.minQty]}]))}}>
                 <thead>
                   <tr>
                     <th>انبار</th>
@@ -23582,7 +23599,7 @@ export function ManagementReportsView({
                 </thead>
                 <tbody>
                   {lowStock.map((row) => (
-                    <tr key={row.id}>
+                    <tr key={row.id} data-chart-key={row.id}>
                       <td>
                         {warehouses.find(
                           (warehouse) => warehouse.id === row.warehouseId,
@@ -23591,14 +23608,14 @@ export function ManagementReportsView({
                       <td>
                         <b>{row.itemName}</b>
                         <small className="table-subline">
-                          {row.lotNumber || "—"}
+                          <ReportSourceLink kind="lot" id={row.lotNumber}>{row.lotNumber || "—"}</ReportSourceLink>
                         </small>
                       </td>
                       <td className="red-text">
-                        {formatNumber(row.currentQty)}
+                        {reportNumber(row.currentQty)}
                       </td>
-                      <td>{formatNumber(row.minQty)}</td>
-                      <td>{formatNumber(row.reorderQty)}</td>
+                      <td>{reportNumber(row.minQty)}</td>
+                      <td>{reportNumber(row.reorderQty)}</td>
                       <td>{row.unit}</td>
                     </tr>
                   ))}
@@ -23642,7 +23659,7 @@ export function ManagementReportsView({
               </div>
             </div>
             <div className="responsive-table">
-              <ReportTable label="نتایج گزارش">
+              <ReportTable label="نتایج گزارش" chart={{title:"خروجی و بازه استاندارد عملکرد",series:["خروجی", "حداقل", "حداکثر"],rows:Object.fromEntries(performanceRows.map(row=>[row.row.id,{label:`${row.row.operatorName} · ${row.row.productName} · ${row.row.workDate}`,unit:"عدد",values:[row.row.healthyCount,row.row.performanceMinPerHour?row.minimum:null,row.row.performanceMaxPerHour?row.maximum:null]}]))}}>
                 <thead>
                   <tr>
                     <th>تاریخ</th>
@@ -23658,7 +23675,7 @@ export function ManagementReportsView({
                 <tbody>
                   {performanceRows.map(
                     ({ row, hours, output, minimum, maximum, result }) => (
-                      <tr key={row.id}>
+                      <tr key={row.id} data-chart-key={row.id}>
                         <td>{displayDigits(row.workDate)}</td>
                         <td>
                           <b>{row.operatorName}</b>
@@ -23668,14 +23685,14 @@ export function ManagementReportsView({
                         </td>
                         <td>{row.moduleName}</td>
                         <td>
-                          {hours.toLocaleString("fa-IR", {
+                          {hours===null?"نامشخص":hours.toLocaleString("fa-IR", {
                             maximumFractionDigits: 2,
                           })}
                         </td>
-                        <td>{formatNumber(output)}</td>
+                        <td>{reportNumber(output)}</td>
                         <td>
-                          {formatNumber(Math.round(minimum))} تا{" "}
-                          {formatNumber(Math.round(maximum))}
+                          {reportNumber(minimum===null?null:Math.round(minimum))} تا{" "}
+                          {reportNumber(maximum===null?null:Math.round(maximum))}
                         </td>
                         <td
                           className={

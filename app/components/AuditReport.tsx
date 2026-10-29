@@ -1,4 +1,5 @@
 'use client';
+import {ReportChart} from './ReportChart';
 import {useEffect,useRef,useState} from 'react';
 import {flushSync} from 'react-dom';
 import {CollectionTable} from './CollectionTable';
@@ -73,6 +74,7 @@ export function AuditReport({from,to,displayClock}:{from:string;to:string;displa
   {outputError&&<p role="alert" className="form-error">{outputError}</p>}
   {error?<p role="alert" className="form-error">{error}<button type="button" onClick={()=>setRevision(value=>value+1)}>تلاش دوباره</button></p>:pending?<p role="status">در حال دریافت صفحه ممیزی…</p>:<>
    <p className="report-updated" role="status">آخرین دریافت موفق: {received&&<span data-clock-status={received.status} data-clock-source={received.source} data-clock-sampled-at={received.sampledAtUtc||undefined}>{formatReportInstant(new Date(received.epochMs))} · {displayClockLabel(received)} · ساعت تهران</span>}</p>
+   <ReportChart title="تعداد رویدادهای ممیزی به تفکیک روز" series={["رویداد"]} basis={printRows?"تمام نتایج فیلترشده برای چاپ":"فقط همین صفحه سرور؛ نمودار کل تاریخچه نیست"} points={Object.entries((printRows||events).reduce<Record<string,number>>((days,event)=>{const day=reportTimestamp(event.createdAt).split(" ")[0]||"تاریخ نامشخص";days[day]=(days[day]||0)+1;return days;},{})).map(([label,value])=>({label,unit:"رویداد",values:[value]}))}/>
    <div className="responsive-table"><CollectionTable key={requestKey} label="ممیزی این صفحه" compactMobile searchable={false} pageSize={50} numberRows rowOffset={page*50} onExportResults={()=>void complete('excel')}>
     <thead><tr>{headings.map(label=><th key={label}>{label}</th>)}</tr></thead><tbody>{events.length?events.map((event,index)=><tr key={event.id}>
      <td>{(page*50+index+1).toLocaleString('fa-IR')}</td><td>{reportTimestamp(event.createdAt)} تهران</td><td>{auditReportLabel(event.area)}</td><td>{auditReportLabel(event.action)}</td><td>{event.summary}</td><td>{event.createdByName}</td><td><bdi dir="ltr">{event.id}</bdi></td><td><bdi dir="ltr">{event.entityId||'—'}</bdi><details><summary>کد خام رویداد</summary><bdi dir="ltr">{event.area} / {event.action}</bdi></details></td>

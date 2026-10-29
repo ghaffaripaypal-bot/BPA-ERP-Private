@@ -1,3 +1,4 @@
+import {attachWorkflowOrderIds} from '../../lib/report-source-lineage.mjs';
 import {reportWireRows} from '../../lib/report-time.mjs';
 import {optionalConsumptionStatements,readConsumption,attachConsumption,statisticsConsumptionSources,validateConsumptionPolicy} from '../../lib/production-optional-consumption.mjs';
 import {readLabelHandoff} from '../../lib/assembly-label-handoff.mjs';
@@ -297,7 +298,7 @@ export async function GET(request: Request) {
     const visibleParents = records.results.slice(0, pageSize);
     const last = visibleParents.at(-1);
     const nextCursor = records.results.length > pageSize && last ? JSON.stringify([last.createdAt, last.id]) : null;
-    if(url.searchParams.get('report')==='1')return Response.json({records:reportWireRows(visibleParents,['createdAt']),nextCursor});
+    if(url.searchParams.get('report')==='1')return Response.json({records:reportWireRows(await attachWorkflowOrderIds(d1,visibleParents),['createdAt']),nextCursor});
     const visibleIds = visibleParents.map(record => String(record.id || ""));
     const placeholders = visibleIds.map(() => "?").join(",");
     const [wasteRows, inspections, parameterResults, personnel, criteriaTemplates, criteriaItems] = await Promise.all([
