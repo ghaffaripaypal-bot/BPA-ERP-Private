@@ -23200,10 +23200,10 @@ export function ManagementReportsView({
       ...materialRows.map(r=>[r.requestNo,r.requestDate,r.machineCode,r.moldCode,r.partName,r.materialName,r.materialLot,r.requestedKg,r.deliveredKg,r.consumedKg,Math.max(0,Number(r.deliveredKg)-Number(r.consumedKg))])
     ]),'درخواست مواد');
     if(tab==='inventory'){
-      XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['شماره','شرح','وضعیت','تاریخ درخواست'],...openPurchases.map(r=>[r.requestNo,r.subject,reportLabel(r.status),r.createdAt])]),'خرید باز لحظه‌ای');
+      XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['شماره','شرح','وضعیت','تاریخ درخواست'],...openPurchases.map(r=>[r.requestNo,r.subject,reportLabel(r.status),reportTimestamp(r.createdAt)])]),'خرید باز لحظه‌ای');
       XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['تاریخ','انبار','کالا','Lot','نوع','مقدار','واحد'],...movements.filter(r=>inRange(r.movementDate||r.createdAt)).map(r=>[r.movementDate,r.warehouseId,r.itemName,r.lotNumber,r.movementType,r.quantity,r.unit])]),'گردش بازه');
     }
-    XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['دامنه','مقدار'],['گزارش',tabs.find(t=>t.id===tab)?.label||tab],['از تاریخ',fromDate||'همه'],['تا تاریخ',toDate||'همه'],['محصول',tab==='inventory'?'شاخص‌های لحظه‌ای انبار':product||'همه'],['قطعهٔ مواد (مستقل از محصول)',tab==='injection'?materialPart||'همه':'—'],['زمان دریافت',loadedAt]]),'دامنه گزارش');
+    XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['دامنه','مقدار'],['گزارش',tabs.find(t=>t.id===tab)?.label||tab],['از تاریخ',fromDate||'همه'],['تا تاریخ',toDate||'همه'],['محصول',tab==='inventory'?'شاخص‌های لحظه‌ای انبار':product||'همه'],['قطعهٔ مواد (مستقل از محصول)',tab==='injection'?materialPart||'همه':'—'],['زمان دریافت',formatReportInstant(loadedInstant)]]),'دامنه گزارش');
     await writeRtlWorkbook(
       workbook,
       `BPA-${tab}-${toJalaliString(new Date()).replaceAll("/", "-")}.xlsx`,

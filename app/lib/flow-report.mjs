@@ -1,4 +1,5 @@
 import {reportDate,reportRangeError,inReportRange} from './management-report-filters.mjs';
+import {formatReportInstant} from './report-time.mjs';
 import {latinDigits} from './production-period.mjs';
 import {approvedBomSource} from './bom-source-approvals.mjs';
 import {safeBomAmount} from './bom-amount.mjs';
@@ -198,5 +199,5 @@ export function flowReportSheets(r){return [
  {name:'برنامه مشترک',rows:[['شناسه برنامه','قطعه','مقدار هدف','واحد','علت'],...r.shared.map(x=>[x.id,x.productName,x.quantity??'نامشخص',x.unit,x.reason])]},
  {name:'مسیر محصول آماده',rows:[['شناسه بچ','محصول','سند','مونتاژ','اعلام تولید','دریافت شمارشی','مقدار بسته‌بندی','واحد','علت'],...r.ready.map(x=>[x.id,x.productName,x.document,'کاربرد ندارد','کاربرد ندارد',x.stages.receipt?.value??'نامشخص',x.stages.packing.value??'نامشخص',x.stages.packing.unit,x.stages.packing.reason])]},
  {name:'منابع بدون تاریخ',rows:[['شناسه منبع','مرحله','محصول','مقدار','واحد','علت'],...r.unplaced.map(x=>[x.sourceId,x.stage,x.productName,x.quantity??'نامشخص',x.unit,'تاریخ نامشخص؛ در فعالیت بازه انتساب قطعی ندارد. '+x.reason])]},
- {name:'دامنه گزارش',rows:[['عنوان','مقدار'],['شروع',r.scope.from||'همه'],['پایان',r.scope.to||'همه'],['محصول',r.scope.product||'همه'],['مبنای تاریخ',r.scope.dateBasis],['زمان موجودی کنونی',r.observedAt],['مبنای تعداد',r.countBasis],['نامشخص','ارتباط یا اندازه‌گیری قابل اثبات نیست؛ صفر جایگزین نشده است.']]}
+ {name:'دامنه گزارش',rows:[['عنوان','مقدار'],['شروع',r.scope.from||'همه'],['پایان',r.scope.to||'همه'],['محصول',r.scope.product||'همه'],['مبنای تاریخ',r.scope.dateBasis],['زمان موجودی کنونی',formatReportInstant(r.observedAt)],['مبنای تعداد',r.countBasis],['نامشخص','ارتباط یا اندازه‌گیری قابل اثبات نیست؛ صفر جایگزین نشده است.']]}
 ];}

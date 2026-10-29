@@ -40,3 +40,13 @@ export function reportInstantIso(value) {
   const date = instantDate(candidate);
   return date ? date.toISOString() : null;
 }
+
+// Callers enumerate known instant fields in a report DTO. Never recurse into
+// historical JSON, business dates or cursor strings, and never mutate the rows.
+export function reportWireRows(rows, fields) {
+  return rows.map(row => {
+    const result = {...row};
+    for (const field of fields) if (Object.hasOwn(row, field)) result[field] = reportInstantIso(row[field]);
+    return result;
+  });
+}

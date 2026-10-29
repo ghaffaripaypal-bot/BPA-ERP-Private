@@ -1,3 +1,4 @@
+import {reportWireRows,reportInstantIso} from '../../lib/report-time.mjs';
 import {optionalConsumptionStatements,readConsumption,attachConsumption,validateConsumptionPolicy} from '../../lib/production-optional-consumption.mjs';
 import {assemblyConversionStatements,assemblyRouteOptions,mergeAssemblyContext} from '../../lib/assembly-flow.mjs';
 import {performanceStandards} from '../../lib/production-standards.mjs';
@@ -282,10 +283,12 @@ export async function GET(request: Request) {
       start_time as startTime, end_time as endTime, downtime_minutes as downtimeMinutes, actual_minutes as actualMinutes
       FROM module_record_helpers WHERE module_record_id IN (SELECT value FROM json_each(?)) ORDER BY created_at, id`)
       .bind(JSON.stringify(records.results.map(record => record.id))).all() : { results: [] };
-    return Response.json({ nextCursor, records: await attachConsumption(d1,records.results.map(record => {
+    const visibleRecords = await attachConsumption(d1,records.results.map(record => {
       const details = decodeModuleDetails(record.previousModuleReturnDetails);
       return { ...record, helpers: helpers.results.filter(helper => helper.recordId === record.id), previousModuleReturnDetails: JSON.stringify(details.returns), wasteRows: details.waste };
-    })) });
+    }));
+    const reportOnly=new URL(request.url).searchParams.get('report')==='1';
+    return Response.json({nextCursor,records:reportOnly?reportWireRows(visibleRecords,['createdAt','supervisorReviewAt']).map(record=>({...record,consumption:record.consumption?{...record.consumption,at:reportInstantIso(record.consumption.at),history:reportWireRows(record.consumption.history||[],['at'])}:record.consumption})):visibleRecords});
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز این عملیات را ندارید." }, { status: 403 });
