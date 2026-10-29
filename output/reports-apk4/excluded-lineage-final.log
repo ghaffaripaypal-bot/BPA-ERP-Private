@@ -1,0 +1,36 @@
+✔ excluded parent-conflict: API issue retains actual resolver and raw provenance before product filtering (18.4456ms)
+✔ excluded parent-conflict: real RTL binary XLSX distinguishes selected identity from unknown and preserves diagnostic columns (55.412ms)
+ℹ binary=parent-conflict.xlsx bytes=16775 sha256=495a4bab23a4082078a41e09e917ef0111347c6cd5b06f125868e18e8e1aae17
+ℹ binary=default-parent-conflict.xlsx bytes=16885 sha256=d0ba306044aebdaa4e9551d58627b6143f504d30821091062cbebc9bb411d2f7
+✔ excluded missing-parent-child: API issue retains actual resolver and raw provenance before product filtering (16.8591ms)
+✔ excluded missing-parent-child: real RTL binary XLSX distinguishes selected identity from unknown and preserves diagnostic columns (32.599ms)
+ℹ binary=missing-parent-child.xlsx bytes=16693 sha256=b2be9c0f20f211d465a7d98661d379c9d0207fd25ceca24a67518ab85baea57e
+ℹ binary=default-missing-parent-child.xlsx bytes=16852 sha256=963ff53af4c7fcee64392aad88dbecef86d9313c27f919588e5b566068a03181
+✔ excluded dangling-parent-child: API issue retains actual resolver and raw provenance before product filtering (15.6692ms)
+✔ excluded dangling-parent-child: real RTL binary XLSX distinguishes selected identity from unknown and preserves diagnostic columns (28.2848ms)
+ℹ binary=dangling-parent-child.xlsx bytes=16694 sha256=2d4a07c9c33023b9657fbb1f1ab5e81f1d736d595c4fad3bf43d7d5c7260c7b7
+ℹ binary=default-dangling-parent-child.xlsx bytes=16853 sha256=100f2d7d9fb7fe19b930d6520f151d2205096f46c128c1cef3c490bfc59cdbde
+✔ excluded missing-parent-unknown: API issue retains actual resolver and raw provenance before product filtering (12.7729ms)
+✔ excluded missing-parent-unknown: real RTL binary XLSX distinguishes selected identity from unknown and preserves diagnostic columns (26.9999ms)
+ℹ binary=missing-parent-unknown.xlsx bytes=16850 sha256=b8f266224334ba8dade9711a62902b0b5661df965e8be754328c795e3020256b
+ℹ binary=default-missing-parent-unknown.xlsx bytes=16960 sha256=0caba2339716bb2ef0f00d54a5869a4696f797d5980b50db90d91b6b2e8df274
+✔ excluded dangling-parent-unknown: API issue retains actual resolver and raw provenance before product filtering (14.2902ms)
+✔ excluded dangling-parent-unknown: real RTL binary XLSX distinguishes selected identity from unknown and preserves diagnostic columns (25.846ms)
+ℹ binary=dangling-parent-unknown.xlsx bytes=16851 sha256=24fc215491f5016a48741a946f6e09ecfe978ff9755e182d3abfeccb3169510d
+ℹ binary=default-dangling-parent-unknown.xlsx bytes=16961 sha256=97d81f5db34e6c0971915dbe7ac313fb341c732cb93af95ac47b9fc538d4ce64
+✔ excluded dangling-child: API issue retains actual resolver and raw provenance before product filtering (13.6475ms)
+✔ excluded dangling-child: real RTL binary XLSX distinguishes selected identity from unknown and preserves diagnostic columns (26.7878ms)
+ℹ binary=dangling-child.xlsx bytes=16774 sha256=c0d46e2060981c7e8078b3773af1b4a8748c4d636aa6443ee0bcfeb19b8dcad5
+ℹ binary=default-dangling-child.xlsx bytes=16884 sha256=934e3a988d81ebfa89cbb3edee9cdd214d0c9ea5e30c943f4369a98a07e01d29
+✔ excluded explicit-conflict: API issue retains actual resolver and raw provenance before product filtering (14.5643ms)
+✔ excluded explicit-conflict: real RTL binary XLSX distinguishes selected identity from unknown and preserves diagnostic columns (26.9438ms)
+ℹ binary=explicit-conflict.xlsx bytes=16875 sha256=2013f45d1d528f45eff4a3ba5670ae6f0b065598def83a33d3cd1c27ad085ee2
+ℹ binary=default-explicit-conflict.xlsx bytes=16985 sha256=9b95bb2ccf957715b13318dc7283205f8f164d187180bc6735110362b6f1760e
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 534.5128
