@@ -27286,7 +27286,9 @@ export default function Home() {
   const refreshProductionOrders = useCallback(async (background = false) => {
     if(!background)setOrdersLoading(true);setOrdersLoadError("");
     try {
-    const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")(`/api/production-orders${new URLSearchParams(window.location.search).get("task") && new URLSearchParams(window.location.search).get("view")==="work-orders"?"?focus="+encodeURIComponent(new URLSearchParams(window.location.search).get("task")!):""}`, {
+    const orderParams=new URLSearchParams(window.location.search);
+    const focusOrderId=orderParams.get("view")==="work-orders"?orderParams.get("task"):orderParams.get("view")==="forms"&&(orderParams.get("form")||"production")==="production"?orderParams.get("order"):null;
+    const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")(`/api/production-orders${focusOrderId?"?focus="+encodeURIComponent(focusOrderId):""}`, {
       cache: "no-store",
     });
     const data = (await response.json()) as {
