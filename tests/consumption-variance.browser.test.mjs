@@ -45,3 +45,21 @@ test('order chooser loads further server pages instead of truncating searchable 
   await combo.fill('WO-LONG-79');await page.getByRole('listbox').getByRole('option',{name:/WO-LONG-79/}).click();await page.waitForURL(/wo=LONG-79/);await page.locator('.variance-order').getByText('WO-LONG-79',{exact:true}).waitFor();
  }finally{await browser.close();}
 });
+test('keyboard Tab and Enter reach order paging while leaving the chooser and Escape still close it',{timeout:30000},async()=>{
+ const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});try{
+  const page=await browser.newPage();await page.goto(base+'?long');await page.locator('.variance-order').waitFor();const combo=page.getByRole('combobox',{name:'دستور تولید',exact:true}),more=page.getByRole('button',{name:'دستورهای بیشتر',exact:true});
+  await combo.click();await more.waitFor();await combo.press('Tab');assert.equal(await combo.getAttribute('aria-expanded'),'true');assert.equal(await more.evaluate(button=>button===document.activeElement),true,await page.evaluate(()=>document.activeElement.outerHTML));
+  await page.keyboard.press('Enter');await page.waitForFunction(()=>document.querySelectorAll('[role=listbox] [role=option]').length===82);assert.equal(await combo.evaluate(input=>input===document.activeElement),true);
+  await combo.press('Escape');assert.equal(await combo.getAttribute('aria-expanded'),'false');
+  await combo.click();await more.waitFor();await combo.press('Tab');await page.keyboard.press('Escape');assert.equal(await combo.getAttribute('aria-expanded'),'false');assert.equal(await combo.evaluate(input=>input===document.activeElement),true,'Escape from footer returns focus to the combobox');
+  await combo.click();await more.waitFor();await combo.press('Tab');await page.keyboard.press('Tab');assert.equal(await combo.getAttribute('aria-expanded'),'false','Tab out of the entire chooser closes it');
+  await combo.click();await more.waitFor();await page.getByRole('heading',{name:'انحراف مصرف دستور تولید',exact:true}).click();assert.equal(await combo.getAttribute('aria-expanded'),'false','click-away closes the chooser');
+ }finally{await browser.close();}
+});
+test('keyboard Tab and Enter reach Retry after an actual order-search error',{timeout:30000},async()=>{
+ const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});try{
+  const page=await browser.newPage();await page.goto(base+'?long&searchErrorOnce');await page.locator('.variance-order').waitFor();const combo=page.getByRole('combobox',{name:'دستور تولید',exact:true}),retry=page.getByRole('button',{name:'تلاش دوباره',exact:true});
+  await combo.click();await retry.waitFor();await combo.press('Tab');assert.equal(await combo.getAttribute('aria-expanded'),'true');assert.equal(await retry.evaluate(button=>button===document.activeElement),true,await page.evaluate(()=>document.activeElement.outerHTML));
+  await page.keyboard.press('Enter');await page.getByRole('button',{name:'دستورهای بیشتر',exact:true}).waitFor();assert.equal(await page.getByRole('listbox').getByRole('option').count(),50);assert.equal(await retry.count(),0);assert.equal(await combo.evaluate(input=>input===document.activeElement),true);assert.equal(await page.evaluate(()=>window.varianceOrderSearches.length),2);
+ }finally{await browser.close();}
+});

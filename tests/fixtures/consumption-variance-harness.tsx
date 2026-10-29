@@ -12,11 +12,13 @@ const orders=[
 if(new URLSearchParams(location.search).has('long'))orders.push(...Array.from({length:80},(_,i)=>({...orders[1],id:'LONG-'+i,orderCode:'WO-LONG-'+i,productName:'محصول فهرست بلند '+i})));
 window.varianceCalls=[];
 window.varianceOrderSearches=[];
+let orderSearchFailures=new URLSearchParams(location.search).has('searchErrorOnce')?1:0;
 window.fetch=async(input,init={})=>{
  if(init.method&&init.method!=='GET')throw Error('No fixture mutations');
  const url=new URL(String(input),location.origin);if(url.pathname!=='/api/consumption-variance')throw Error('Unexpected API '+url.pathname);
  if(url.searchParams.get('ordersOnly')==='1'){
   window.varianceOrderSearches.push(url.search);const q=tableSearchText(url.searchParams.get('q')||''),outputOnly=url.searchParams.get('outputOnly')!=='0';
+  if(orderSearchFailures-->0)return Response.json({error:'خطای آزمایشی جستجوی دستورها'},{status:503});
   const matches=orders.filter(o=>(!outputOnly||o.acceptedQty>0||o.packedQty>0)&&tableSearchText(`${o.orderCode} ${o.productName} ${o.workDate}`).includes(q));
   const start=Number(url.searchParams.get('cursor')||0),page=matches.slice(start,start+50);await new Promise(r=>setTimeout(r,20));return Response.json({orders:page,nextCursor:start+50<matches.length?String(start+50):null});
  }
