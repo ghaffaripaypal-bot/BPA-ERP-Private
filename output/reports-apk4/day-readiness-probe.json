@@ -1,0 +1,112 @@
+{
+  "syntheticOnly": true,
+  "productionChanged": false,
+  "scenarios": [
+    {
+      "picker": false,
+      "held": {
+        "formCount": 0,
+        "bodyCount": 0,
+        "loading": true
+      },
+      "editableWhilePending": false,
+      "settledDate": "2026-10-25",
+      "dirty": true,
+      "draftRetained": true,
+      "contextRequestBlocked": true,
+      "urlUnchanged": true,
+      "mutations": [
+        {
+          "date": "گزارش‌دهندهالفنقشکاربرتاریخ گزارش۱۴۰۵/۰۸/۰۸",
+          "form": true,
+          "body": "",
+          "loading": false
+        },
+        {
+          "date": "گزارش‌دهندهالفنقشکاربرتاریخ گزارش۱۴۰۵/۰۸/۰۳",
+          "form": true,
+          "body": "",
+          "loading": false
+        },
+        {
+          "form": false,
+          "loading": true
+        },
+        {
+          "date": "گزارش‌دهندهالفنقشکاربرتاریخ گزارش۱۴۰۵/۰۸/۰۳",
+          "form": true,
+          "body": "",
+          "loading": false
+        },
+        {
+          "date": "گزارش‌دهندهالفنقشکاربرتاریخ گزارش۱۴۰۵/۰۸/۰۳",
+          "form": true,
+          "body": "پیش‌نویس حفظ شود",
+          "loading": false
+        },
+        {
+          "date": "گزارش‌دهندهالفنقشکاربرتاریخ گزارش۱۴۰۵/۰۸/۰۳",
+          "form": true,
+          "body": "پیش‌نویس حفظ شود",
+          "loading": false
+        }
+      ]
+    },
+    {
+      "picker": true,
+      "held": {
+        "formCount": 0,
+        "bodyCount": 0,
+        "loading": true
+      },
+      "editableWhilePending": false,
+      "settledDate": "2026-10-25",
+      "dirty": true,
+      "draftRetained": true,
+      "contextRequestBlocked": true,
+      "urlUnchanged": true,
+      "mutations": [
+        {
+          "date": "گزارش‌دهندهالفنقشکاربرتاریخ گزارش۱۴۰۵/۰۸/۰۸",
+          "form": true,
+          "body": "",
+          "loading": false
+        },
+        {
+          "date": "گزارش‌دهندهالفنقشکاربرتاریخ گزارش۱۴۰۵/۰۸/۰۳",
+          "form": true,
+          "body": "",
+          "loading": false
+        },
+        {
+          "form": false,
+          "loading": true
+        },
+        {
+          "date": "گزارش‌دهندهالفنقشکاربرتاریخ گزارش۱۴۰۵/۰۸/۰۳",
+          "form": true,
+          "body": "",
+          "loading": false
+        },
+        {
+          "date": "گزارش‌دهندهالفنقشکاربرتاریخ گزارش۱۴۰۵/۰۸/۰۳",
+          "form": true,
+          "body": "پیش‌نویس حفظ شود",
+          "loading": false
+        },
+        {
+          "date": "گزارش‌دهندهالفنقشکاربرتاریخ گزارش۱۴۰۵/۰۸/۰۳",
+          "form": true,
+          "body": "پیش‌نویس حفظ شود",
+          "loading": false
+        },
+        {
+          "date": "گزارش‌دهندهالفنقشکاربرتاریخ گزارش۱۴۰۵/۰۸/۰۳",
+          "form": true,
+          "body": "پیش‌نویس حفظ شود",
+          "loading": false
+        }
+      ]
+    }
+  ]
+}

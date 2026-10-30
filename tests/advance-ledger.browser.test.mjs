@@ -59,7 +59,7 @@ test('leave-only screen displays another recorder and excludes payroll sections 
   await page.locator('#payroll-leave-form input[name=notes]').fill('اصلاح سابقه مشترک');
   await page.getByRole('button',{name:'ذخیره ویرایش',exact:true}).click();
   await page.locator('.payroll-leave-history').getByText('اصلاح سابقه مشترک',{exact:true}).waitFor();
-  assert.equal(await page.getByRole('tab').count(),2);
+  assert.deepEqual((await page.getByRole('tab').allTextContents()).map(label=>label.trim()),['ثبت مرخصی','ثبت غیبت','تردد دستی و اصلاح']);
   assert.equal(await page.getByRole('tab',{name:'مساعده',exact:true}).count(),0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await page.screenshot({path:output+`/shared-leave-${width}.png`,fullPage:true});await page.close();

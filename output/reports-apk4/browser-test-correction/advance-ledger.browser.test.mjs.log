@@ -1,0 +1,22 @@
+TAP version 13
+# Subtest: advance amount grouping, row editing and ledger search work on desktop and mobile
+ok 1 - advance amount grouping, row editing and ledger search work on desktop and mobile
+  ---
+  duration_ms: 5450.8691
+  type: 'test'
+  ...
+# Subtest: leave-only screen displays another recorder and excludes payroll sections in both widths
+ok 2 - leave-only screen displays another recorder and excludes payroll sections in both widths
+  ---
+  duration_ms: 3657.0779
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 9659.8418

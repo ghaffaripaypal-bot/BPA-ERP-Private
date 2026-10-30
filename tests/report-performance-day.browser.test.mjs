@@ -12,6 +12,27 @@ for(const width of [1440,390])for(const picker of [false,true])test(`single-day 
  }finally{await browser.close();}
 });
 for(const picker of [false,true])test(`ordinary daily report ${picker?'calendar':'Show'} retains draft context guard and does not write archive URL`,{timeout:45000},async()=>{
- const browser=await chromium.launch({headless:true,channel:'msedge'});try{const page=await browser.newPage({viewport:{width:390,height:1000}}),calls=[];page.on('request',r=>{if(r.url().includes('/api/daily-reports?'))calls.push(new URL(r.url()).searchParams);});await page.goto(base+'&normal&self'+(picker?'&picker':''));await page.locator('textarea[name=reportBody]').waitFor();const original=page.url();await choose(page,picker,'۱۴۰۵/۰۸/۰۳');await page.locator('.dr-meta').filter({hasText:'۱۴۰۵/۰۸/۰۳'}).waitFor();assert.equal(calls.at(-1).get('date'),'2026-10-25');assert.equal(page.url(),original);await page.locator('textarea[name=reportBody]').fill('پیش‌نویس حفظ شود');await page.locator('form[data-bpa-unsaved=true]').waitFor();const count=calls.length;await choose(page,picker,'۱۴۰۵/۰۸/۰۴');assert.equal(await page.locator('textarea[name=reportBody]').inputValue(),'پیش‌نویس حفظ شود');assert.equal(calls.length,count);assert.equal(page.url(),original);
- }finally{await browser.close();}
+ const browser=await chromium.launch({headless:true,channel:'msedge'});let releaseDay=()=>{};
+ try{const page=await browser.newPage({viewport:{width:390,height:1000}}),calls=[];
+  page.on('request',r=>{if(r.url().includes('/api/daily-reports?'))calls.push(new URL(r.url()).searchParams);});
+  let receivedDay;const held=new Promise(resolve=>{releaseDay=resolve;}),received=new Promise(resolve=>{receivedDay=resolve;});
+  await page.route('**/api/daily-reports?**',async route=>{
+   assert.equal(route.request().method(),'GET');const response=await route.fetch();
+   if(new URL(route.request().url()).searchParams.get('date')==='2026-10-25'){receivedDay();await held;}
+   await route.fulfill({response});
+  });
+  await page.goto(base+'&normal&self'+(picker?'&picker':''));const body=page.locator('textarea[name=reportBody]');await body.waitFor();const original=page.url();
+  const responseReady=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/daily-reports'&&new URL(r.url()).searchParams.get('date')==='2026-10-25');
+  await choose(page,picker,'۱۴۰۵/۰۸/۰۳');await received;
+  // Metadata can change before the load effect. Hold the real synthetic API
+  // response to prove pending data has no editable form, then await its commit.
+  const loading=page.getByRole('status').filter({hasText:'در حال دریافت گزارش‌ها'});await loading.waitFor();
+  assert.equal(await page.locator('.dr-form').count(),0);assert.equal(await body.count(),0);
+  releaseDay();const response=await responseReady;await response.finished();assert.equal(response.status(),200);
+  const loaded=await response.json();assert.equal(loaded.date,'2026-10-25');assert.equal(loaded.userId,'a');
+  await loading.waitFor({state:'hidden'});await body.waitFor();assert.equal(await body.isEditable(),true);
+  await page.locator('.dr-meta').filter({hasText:'۱۴۰۵/۰۸/۰۳'}).waitFor();assert.equal(calls.at(-1).get('date'),'2026-10-25');assert.equal(page.url(),original);
+  await body.fill('پیش‌نویس حفظ شود');await page.locator('form[data-bpa-unsaved=true]').waitFor();const count=calls.length;
+  await choose(page,picker,'۱۴۰۵/۰۸/۰۴');assert.equal(await body.inputValue(),'پیش‌نویس حفظ شود');assert.equal(calls.length,count);assert.equal(page.url(),original);
+ }finally{releaseDay();await browser.close();}
 });
