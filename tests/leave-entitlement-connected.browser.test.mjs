@@ -58,7 +58,15 @@ for(const width of [1440,390])test(`FIN14 actual payroll UI manual basis to SQLi
   const history=page.locator('.payroll-leave-history');await history.getByRole('searchbox').fill('مازاد متصل آزمون');
   const knownCard=history.locator('tbody tr').filter({has:page.getByText('مازاد متصل آزمون',{exact:true})}).first();
   await knownCard.evaluate(el=>el.scrollIntoView({block:'center'}));await knownCard.locator('td[data-label="پرسنل"]').waitFor({state:'visible'});await knownCard.locator('td[data-label="بازه"]').waitFor({state:'visible'});
-  await page.waitForFunction(()=>{const card=[...document.querySelectorAll('.payroll-leave-history tbody tr')].find(el=>el.textContent.includes('مازاد متصل آزمون'));card?.scrollIntoView({block:'center'});return card?.querySelector('td[data-label="پرسنل"]')?.innerText.includes('خود');});
+  await page.waitForFunction(expected=>{
+   const card=[...document.querySelectorAll('.payroll-leave-history tbody tr')].find(el=>el.textContent.includes('مازاد متصل آزمون'));
+   const date=card?.querySelector('td[data-label="بازه"]'),person=card?.querySelector('td[data-label="پرسنل"]');if(!date||!person)return false;
+   const rect=date.getBoundingClientRect(),personRect=person.getBoundingClientRect();
+   const ready=rect.top>=0&&rect.bottom<=innerHeight&&personRect.top>=0&&personRect.bottom<=innerHeight&&date.innerText.includes(expected)&&person.innerText.includes('خود');
+   const signature=JSON.stringify([rect.top,rect.bottom,personRect.top,personRect.bottom]),previous=window.__leaveCardPaint;
+   window.__leaveCardPaint={ready,signature};if(!ready)card.scrollIntoView({block:'center'});
+   return ready&&previous?.ready&&previous.signature===signature;
+  },row.leaveDate.replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[Number(d)]),{polling:'raf'});
   assert.match(await knownCard.locator('td[data-label="پرسنل"]').innerText(),/خود/);const visibleDate=row.leaveDate.replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[Number(d)]);assert.match(await knownCard.locator('td[data-label="بازه"]').innerText(),new RegExp(visibleDate));
   if(width===390)await knownCard.getByRole('button',{name:'نمایش جزئیات',exact:true}).click();
   const unpaid=knownCard.getByText('بدون حقوق: ۴۸۰ دقیقه',{exact:true});await unpaid.waitFor({state:'visible'});assert.equal(await unpaid.isVisible(),true);
