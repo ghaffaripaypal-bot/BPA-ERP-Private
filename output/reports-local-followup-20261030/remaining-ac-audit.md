@@ -4,7 +4,7 @@
 
 مبنای ممیزی اولیه: شاخهٔ `codex/reports-apk4`، کامیت `788fe230ddebe577d23c97001d95e13afbb7a302` در worktree `reports-apk4-feature-retry`. ممیزی اولیه فقط‌خواندنی بود؛ پس از تحویل، هماهنگ‌کننده تکمیل دو پوشش تستی و سپس اصلاح display-only پس از RED واقعی را واگذار کرد. **حکم جاری در الحاق انتهای همین پرونده است**؛ جدول اولیه نتیجهٔ مرحلهٔ پیش از تکمیل تست‌هاست. بانک واقعی و سرویس آنلاین تغییر نکردند. فایل‌های هم‌زمان سایر عامل‌ها خارج از دامنه‌اند.
 
-**وضعیت جاری:** پوشش تجمیعی RPT01-AC02 اضافه شد و یک خطای واقعی تفسیر UTC در نمایش تاریخچهٔ روزانه را یافت؛ پس از اصلاح محدود با مجوز هماهنگ‌کننده، سهTZ×دو عرض و۱۸Excel موفق‌اند. تست مستقیم حفظ شناسهٔ غیرNULL برنامه نیز اضافه و موفق شد. سه معیار سرعت هنوز بازند؛ benchmark گزارش‌ها فقط آماده شده و پذیرش زندهٔ این دور صفر نمونه دارد. جزئیات و خام‌های شکست/موفقیت در الحاق پایانی آمده‌اند.
+**وضعیت جاری پس از formal روی HEAD0d2:** گپ‌های UTC/قالب کامل DailyWorkReports وDailyReportDiscussion طبق bpa_erp-apk.4.1.7 با RED واقعی رفع و۷۱focused+۹browser موفق شدند؛ تست مستقیم حفظ product_id غیرNULL۱۹/۱۹GREEN موجود را اثبات کرد. RPT06/07 نهایی۸۰/۸۰ وRPT05 باعامل مالک۴۰/۴۰ محلی موفق‌اند؛ تمامcoldهای کنترل‌شده معیار خام <۲۰۰۰ms را رعایت کردند. full unit/browser تازهٔ ریشه مستقل موفق شده است؛ پذیرش زنده صفر ووالدهای live بازند. متن مراحل وتمام شکست‌های قبلی درادامه تاریخی‌اند؛ حکم آخر وارجاع raw نهایی درانتهای پرونده است.
 
 **نتیجهٔ ممیزی اولیه:** کارهای محلیِ قبلاً پذیرفته‌شدهٔ RPT03/04/06/07/08 و دو فرزند هویت محصول را دوباره پیاده‌سازی نکنید. نقص تازه و بازتولیدشده‌ای در کد این موارد پیدا نشد. کمبود روشنِ غیرکارایی در آن مرحله، اثبات تجمیعی RPT01-AC02 روی یک instant واحد بود. سه معیار سرعت هنوز از سنجش محلی محدود یا شکست قبلی به پذیرش کامل تبدیل نمی‌شوند. مرز RPT02-AC08 باید حفظ شود؛ وجود دو دامنهٔ مستقل، مجوز برابرسازی تجاری آنها نیست.
 
@@ -18,7 +18,7 @@
 - گزارش تازهٔ `C:/Users/milad/.codex/worktrees/reports-apk4-rollback-retry/BPA ERP/docs/operations/release-0.24.0-retry-20261030.html` و JSON کنار آن می‌گویند تلاش دوم پیش از browser/API گزارش با `READONLY_PREFLIGHT_UNAVAILABLE` متوقف شد: `browserCreated=false`، `candidateReportApiRequests=0`، `coldSamples=0` و ACها `NOT_RUN`. این شواهد موجود روی دیسک خوانده شدند؛ وضعیت زنده در این ممیزی بازبینی نشد.
 - همان JSON، واحد تازهٔ ۲۳۳۷ موفق/صفر شکست/یک skip با portable جدا، پوشش ترکیبی ۱۲۴ فایل/۲۳۰ آزمون مرورگر، CI موفق و restore مستقل را برای تلاش مشخص خود ثبت می‌کند. اینها گیت‌های تاریخی همان candidate هستند؛ اجرای تازهٔ ممیز یا مجوز انتشار بعدی نیستند.
 
-## ماتریس تمام ۶۰ معیار اصلی
+## ماتریس اولیهٔ تمام ۶۰ معیار اصلی — پیش از تکمیل‌های این دور
 
 «موجود» یعنی رفتار محدود در کد/تست و شواهد تحویل وجود دارد؛ معنای آن پذیرش زنده نیست. گروه‌بندی ردیف‌ها همهٔ ACهای هر بخش را بدون حذف پوشش می‌دهد.
 
@@ -186,5 +186,55 @@ artifact تشخیصی `final-closure-stage` با indexSHA `05feb012e8956eebfd510
 اصلاح فقط post-timestamp است: ابتدا metric اصلی ثبت می‌شود، سپس همهٔ APIها، headerهای دیررس و pagination تا network-idle۵۰۰ms و اتمام bodyها drain می‌شوند؛ سقف سخت مشترک۱۵ثانیه برای انتظار idle و collectorها وجود دارد. timeout هم FAIL و بستن صفحه پیش از انتظار collectorها دارد. time/DOM، ترافیک و source برنامه تغییر نکردند. سه focused رفتار واقعی helper برای late-header، اتصالِ بی‌پایان و bodyِ بی‌پایان موفق‌اند (`reports-content-drain-focused-green.log`).
 
 دو rerun سالمِ همان artifact/ECD با source-before/after واقعی **۴۵۶فایل** و aggregate `9a6020a5d487df784c6f28fd79431dd8361e16cf83b33546257a07a74d88b0a4` بدون drift ثبت شدند. index `365bd410646d13dd1ef343013faef2667151186173980e05ed56819fd4272ca7` و۵۱asset سه‌طرفه برابر بود. RPT06=`۱۹۳۰ms`، فقط یک PASS تشخیصی؛ RPT07=`۲۰۷۸٫۸۰۰۰۰۰۰۱۱۹۲۱ms`، **FAIL سخت**. هر دو errors/openAPI خالی، failed/activeAPI صفر و font/CSS/visibility/runtime سالم داشتند؛۱۳نفر/۵۰رخداد غیرخالی، fingerprint۱۷۰جدول+schema و source/archive ثابت ماند. warehouses۱٫۲۲MB تا۳۴۰۴٫۷ms و دوصفحه module تا۲۲۵۹/۲۴۹۰٫۶ms واقعاً تمام شدند؛ این زمانِ drain جای زمان هدف۱۹۳۰ قرار نگرفت. rawهای `reports-content-ready-loader-ecd-drained-{performance,audit}-20261030` مستقل‌اند. هنوز formal پنج‌تکراری یا آمادگی کامل از این دو نمونه ادعا نمی‌شود؛ عامل کارایی برای split مکانیکی Reminder بر اساس graph مجاز شده و artifact آینده دوباره ساخته/بسته می‌شود.
+
+## الحاق Reminder split — دو شکست تازه بدون tolerance
+
+روی source commit `e105ce10` و کپی تازهٔ ECD، before/after واقعی۴۵۷فایل با aggregate `6d271a4abe5281fb01abdb606f41bd9840411bf31948f8fdeb575475eb8276a4` دقیقاً ثابت بود؛ index `dd54f6b7a0c798c088f4481de780556c8c2e8eaac592f9526063a2f3fae30d87` و۵۲asset سه‌طرفه برابر بودند. دو cold۱۴۴۰ drained تشخیصی: RPT06=`۲۰۸۱٫۹۰۰۰۰۰۰۰۵۹۶۰۵ms` و RPT07=`۲۰۱۸٫۶۰۰۰۰۰۰۰۸۹۴۰۷ms`؛ هر دو **FAIL** معیار raw `<۲۰۰۰ms` هستند. errors/openAPI خالی، runtime/JS/hydration/CSP صفر، فونت/CSS/visibility سالم و fingerprint business/schema/source/archive ثابت بود؛ rawها و خلاصهٔ `performance/reports-content-reminder-split-ecd-summary.json` مستقل حفظ شدند.
+
+در این trace، ReportChartCSS پیش از auth-end تمام بود؛ صرفاًCSS پس ازauth علت ثابت‌شده نیست. بازبین source immutable مستقلاً تأیید کرد body Reminder از`0bc710ce` به فایل جدید یکسان است، body Home نسبت به`420dc1af` و body DailyWorkReports نسبت به`0bc710ce` یکسان‌اند، Discussion بایت‌به‌بایت همان اصلاح AC03 مانده و API/db/drizzle در این بازه diff ندارند (`frontend-loader-reminder-independent-review.json`). کیفیت استخراج با پذیرش کارایی یکی اعلام نمی‌شود؛ formal نهایی و هر دو cold AC همچنان بازند.
+
+## الحاق grouping و حفظ cascade — دو prototype موفق، هنوز نه formal
+
+گروه‌بندی build-only/client-only، درخواست‌های bootstrap را۲۹→۹ کرد؛ بازبین مستقلاً graph واقعی قبل/بعد را از entry و page بررسی کرد: همان۱۶۰source فیزیکی، افزودن/حذف صفر و export ازدست‌رفته در۶۰facade صفر. هیچ workspace/editor/Audit تازه به eager graph اضافه نشده است. خطای واقعی import-order در تلاش اولیه و اختلاف ترتیبCSS جدا کشف و قبل artifact تازه اصلاح شدند؛ پنج stylesheet دقیقاً همانSHA و همان ترتیب baseline را دارند. helper با۵۰شناسهٔ دقیق وCSSstub موجود، recursive capture=false، strictExecutionOrder و source ownership→manifest کار می‌کند؛ حدس ازfilename/hash جای metadata ننشسته است. review نهایی محدود در `performance/frontend-client-group-final-independent-review.json` است؛ source/build-helper تازه هم درcohort و برنامهٔ pin قرار گرفت.
+
+دو cold۱۴۴۰ drained روی ECD تازه: RPT06=`۱۷۷۴٫۲۹۹۹۹۹۹۹۷۰۱۹۸ms` و RPT07=`۱۸۵۷٫۲۹۹۹۹۹۹۹۷۰۱۹۸ms`، هر دو **PASS تشخیصی**. before/after۴۵۸فایل aggregate `38e4ccc139938440bd142d956dab0c3482f452965e578adf7e3df361a8476d29` دقیقاً ثابت بود؛ index `148ff71512a9e16df6720386a186d7531087359747826dde67bbabd9e643b261` و۳۲asset سه‌طرفه برابر بودند. همهٔ bodyهای واقعی وpagination/drain تمام شدند؛ errors/openAPI خالی،۱۳نفر/۵۰رخداد غیرخالی،Vazir/CSS/visibility سالم وJS/console/hydration/CSP صفر؛ fingerprint business/schema/source/archive ثابت ماند. rawها در `reports-content-initial-support-style-ecd-prototype-{performance,audit}-20261030` مستقل‌اند.
+
+این دو نمونه، formal پنج‌تکراری یا پذیرش همهٔ سلول‌ها نیستند. مرحلهٔ بعد sourcecommit، guard/template pin و canonical build ریشه و سپس formal۰۵/۰۶/۰۷ روی همانcohort است. هیچ شکست قبلی پاک، به‌دادهٔ تازه منتسب یا با tolerance موفق اعلام نشده است؛ پذیرش زنده هنوز صفر و باز است.
+
+## حکم نهایی محدود پس از formal canonical — HEAD0d2
+
+RPT06/07 روی تنها artifact canonical حاصل build ریشه سنجیده شدند: HEAD اندازه‌گیری‌شده `0d2ab390f09d182502184ac2663383a734caa36c`، source۴۵۸فایل `38e4ccc139938440bd142d956dab0c3482f452965e578adf7e3df361a8476d29`، harness گزارش‌ها `49ba9f6f74606780c4ca5d071914e1807a7aa8c94ad96a38f369ab27240e7c6f`؛ هر سه قبل/بعد دقیقاً ثابت‌اند. index `d4a1ee34ac8139b0a684fa84f07a4605f939175b1213f75370edb13282ee4ef7` و۳۲asset بین native/proxy/stage برابر وپیش/پس ثابت‌اند. index متفاوت artifact تاریخی، به canonical تازه نسبت داده نشده است.
+
+**۸۰sample/۱۶سلول/۵تکرار،۸۰PASS،صفرFAIL و۸warm-prime مجزای محفوظ.** دوprofile×دوگزارش×دوwidth۱۴۴۰/۳۹۰×cold/warm؛ cold=context تازه/cacheخاموش وwarm=prime مجزا/cacheعادی است. معیار همواره max(body واقعی کامل،DOM همان پاسخ) با raw دقیق <۲۰۰۰ms وبدون tolerance/حذف نمونه است. کنترل‌شدهٔCDP۸Mbps/۸۰ms پس از relay محیط، اثبات شبکهٔ واقعی فشرده یاserver-cold نیست؛ localhost جداست.
+
+| گزارش | controlled،۲۰sample | localhost،۲۰sample | حکم محلی اینartifact |
+|---|---|---|---|
+| RPT06 |۲۰/۲۰؛بیشینه۱۸۰۵٫۹۰۰۰۰۰۰۰۵۹۶۰۵ms|۲۰/۲۰؛بیشینه۶۲۰٫۵۹۹۹۹۹۹۹۴۰۳۹۵ms|PASS تمامcold/warm وهر دوwidth|
+| RPT07 |۲۰/۲۰؛بیشینه۱۸۳۵٫۴۰۰۰۰۰۰۰۵۹۶۰۵ms|۲۰/۲۰؛بیشینه۷۹۹٫۲۹۹۹۹۹۹۹۷۰۱۹۸ms|PASS تمامcold/warm وهر دوwidth|
+
+هر۸۰نمونه۱۳نفر یا۵۰رویداد واقعی داشت؛required body/DOM مطابق،۵stylesheet اصلی واقعاًactive،وزیر loaded،visibility/overflow سالم وcollector/JS/console/hydration/CSP/synthetic-deny صفر بود. تمامGETهای ancillary واقعی همان نقش وpagination تاپایان body تمام شدند؛open/failed API صفر. drain پس ازtimestamp اصلی باdeadline۱۵ثانیه اجرا شد و metric راتعریف مجدد نکرد. fingerprint۱۷۰جدول تجاری+schema قبل/بعد ثابت؛ metadata نشست/host_jobs جداست. DB/آرشیو اصلی مطابقprovenance ثابت، دادهٔ تجاری کپی تغییرنکرد وexternal business-write صفر بود.
+
+خام کامل وتمامprimeها: `performance/reports-content-canonical-controlled-final-0d2/metrics.json` و `performance/reports-content-canonical-localhost-final-0d2/metrics.json`؛ شرح۱۶سلول/هر۵عدد خام در `performance/reports-content-canonical-formal-summary-0d2.md` وsummaryماشینی هم‌نامJSON است. source وartifact before/after باprefix `reports-content-canonical-formal-` مستقل‌اند؛ stdout `reports-content-canonical-formal-0d2.log` است. RPT05 راعامل مالک رویهمینHEAD/artifact/data با۴۰/۴۰PASS و۴prime مجزا ثبت کرد؛ مرجع `performance/canonical-rpt05-formal-summary-0d2.json` است ودر۸۰نمونهٔ این ممیز جمع مضاعف نشده است.
+
+| دامنه | نتیجهٔ محلی جاری | باقیماندهٔ واقعی |
+|---|---|---|
+| RPT01-AC02/AC03؛کارت4.1.7 |UTCSQLite وtimestamp کامل ارسال/گفت‌وگو باunknownخالی،تاریخ کاری جدا و۶TZ×width؛RED واقعی→۷۱focused+۹browserGREEN|fullsuite هماهنگ‌کننده وپذیرشlive مستقل|
+| هویت محصول؛4.2.3/4.2.4 |پوشش مستقیم غیرNULL update/close۱۹/۱۹existingGREEN؛باگ تازه‌ای ثابت نشد|کارlive/مالک طبق کارت؛داده‌ای remap نشد|
+| RPT05/06/07 سرعت محدود محلی |formal همهٔسلول‌ها باstrict raw<2000 موفق؛شکست‌های همهٔنسخه‌های قبلی محفوظ|fullsuite/CI تازه،server-cold واقعی وپذیرشproduction مستقل؛live۰|
+| preflight آینده |trustedcollector/template/HEAD/BOM/config/CSS/terminalmetadata با۵۵/۵۵focused،۱۸۸source+self وruntime۱۹۷bound|اجرای مجاز آینده جدا؛علتpreflight تاریخی همچنانUNKNOWN|
+| RPT03/04/08 ورفتارهای قبلاًموجود |دراین ممیزی محدود گپ تازه‌ای اثبات نشد؛پیاده‌سازی تکرار نشد|گیت‌های عمومی/live/مالک فقططبق کارت واقعی|
+| RPT02-AC08 ودامنه‌های مستقل |مرز recorded-rule محفوظ؛این دور هیچ قاعده یا برابرسازی تازه ندارد|هر تصمیم وابسته به مالک همان‌جا باز می‌ماند|
+
+این حکم محدود، همهٔشکست‌هایcontrolled قبلی،آزمایش collector نامعتبر،P1import-order وREDcascade راپنهان نمی‌کند. rawهای formal و شکست‌های ارجاع‌شده مستقل‌اند؛ یک JSON generic اولیه بعداً overwrite شد ولی stdout همان run محفوظ است، پس ادعای حفظ همهٔ rawها بدون استثنا نداریم. fullgate ریشه اکنون مستقل موفق است؛نتیجهٔ دقیق درالحاق پایانی آمده است. هیچpush/deploy/productioncall یا بستن والدlive دراین دور انجام نشد؛نمونهٔزنده صفر است.
+
+
+
+## نتیجهٔ کامل هماهنگ‌کننده پس از سنجش نهایی
+
+واحد تازهٔ۳۰۶فایلی روی b054:۲۴۱۳تست،۲۴۱۲PASS،۰FAIL/۰cancel،۱portableSKIP،exit0 وsourceUnchanged=true. شکست نخست۲۴۰۹تستی با۱FAILساختاری وraw/SHA خود مستقل حفظ شد؛ اصلاح b054 فقط assertionِ Node وبدون تغییر app/build/browser/runtime بود. portable دقیق مستقل۱/۱PASS وtrial۶/۶PASS است؛trial درfullunit نیزاجرا شد وبهشمارکل اضافه نمی‌شود.
+
+مرورگر کامل:۱۲۶/۱۲۶فایل،۲۳۲تست،صفرskip/failedfile،همهexit0،بدونwatchdog/interruption وتمامsourceinputs/testsourceها ثابت. SHAخلاصه اصلی829b849c824478fe3caf8972b7ba42405fd6a03e83c10e21850694118c9dd234 است. proof پس ازهردوگیت درfinal-production-source-business-preservation.json،همان۴۵۸source/hash38e4،۱۷۰businessdigest26a60 وschema485aa را تأیید کرد.
+
+سنجش formalِ HEAD0d2 رویcanonical مستقل حفظ شده است:۰۵=۴۰/۴۰ و۰۶/۰۷=۸۰/۸۰؛جمع۱۲۰نمونه و۱۲primeمجزا. ایننتیجه بهCIانتشارآینده یا۶۰پذیرشزنده تبدیل نمی‌شود؛live۰ ووالدها بازند. ممیزی مستقل per-ac-readonly-audit-20261030.json اکنون۶۰متن مستقلAC+۲child را با۸۴فایل واقعی کد/تست/شاهد وSHA آنها تطبیق می‌دهد؛اینممیز درآنمرحله تست تازه اجرا نکرد. summaryامن گیت‌ها full-gates-local-safe-summary.json است.
 
 </div>

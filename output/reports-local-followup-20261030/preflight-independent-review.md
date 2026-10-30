@@ -48,4 +48,24 @@ default entry همچنان OFFLINE است، credential/network فقط پس از 
 
 در قیاس source/HEAD، TextDecoder fatal+ignoreBOM:true مانع حذف خودکار BOM می‌شود؛ فقط CRLF→LF مجاز و digest واقعیFS همچنان دقیق است. fixture واقعی Git با BOM تازه+cohortSHA معتبر، negative معنادار است و runner همان helper را صدا می‌زند. این حکم static محدود است؛ pin تازهٔ source/template و trusted integration کامل پس از freeze هنوز لازم‌اند. علت تاریخی preflight پیشین همچنان نامعلوم است و این نقایص آینده به آن نسبت داده نمی‌شوند.
 
+## حکم نهایی source pin،CSS وterminal-message — a264f455
+
+diff نهاییBOM/config وexactreviewedCSS مستقلاً به‌صورت فقط‌خواندنی بررسی شد؛یافتهٔP1/P2 باز دراین دامنه نیست. CSS فقطوقتی `Object.hasOwn(template.sourceFiles,source)` استپذیرفته می‌شود؛CSS ناشناخته باHEAD/cohort تازه هم پیش ازcredential/loadRemote رد می‌شود. closure نهایی۱۸۸source شامل۵۱supportmember/CSSstub،۳۴فایلworkspace،Shared/Private/types/factory、vite وbuild/prerender/sync helpers است؛self-template جداست وچرخهٔhash ندارد. config کامل باهمانprefix/size/nlink/O_EXCL/O_NOFOLLOW وSHAهرسهblob پیش ازparse/importاعتبارسنجی می‌شود؛contractBytes/nonce مورداعتماد برconfig تقدم دارد. decoderfatal+ignoreBOM:true فقطCRLF را normalize می‌کند؛BOM به‌اشتباه حذف نمی‌شود. سقف۷۰۰۰/reserve۱۰۲۴ عوض نشده است.
+
+delta آخر metadata نیز بررسی شد: shortcut قبلی برابری دوmessageمفقود/null/empty/number/boolean راexact می‌گرفت. whole-caller RED واقعی،missing-both را تا۱بارload/۲۶command می‌رساند؛matrix۹مورد،۵FAILواقعی داشت. اصلاح فقطexactshortcut را به هر دوnonemptystring وبرابریexact محدود کرد؛fallback truncation بی‌تغییر ماند وpolicyتازهٔtrim حدس زده نشد. آزمون‌ها۷malformed،positiveexact قبلی،validtruncation وmissing/wrong-runtimeproof رادرcaller واقعی می‌سنجند؛ردmalformed قبل ازcredential/transport است. اینP2ساختارmetadata است؛علتhistoricalpreflight همچنانUNKNOWN می‌ماند.
+
+شاهد worker خوانده شد،بازاجرای تست توسط ممیز انجام نشد: `preflight-terminal-message-focused-final.log` **۵۵/۵۵PASS،صفرskip/cancel،exit0**. commit `a264f45537fb7aac1a6a0cddd8154b6d1e48b6a8`؛`preflight-terminal-message-head-fs-binding.json` تمام۱۸۸source+self راregular/FSexact/actualHEADbound تأیید می‌کند. templateSHA=`443e508a8deef968ccb41813f74d85ea6d7793dd83f8424f76b7d9d1a86aadce`. `preflight-terminal-message-local-runtime-inventory.json` همه۱۹۷runtimehash قبلی راهمان یافت؛۳۳command/max۴۹۹۹ بایت باهمانlimit/reserve است. app/build/runtime بااینdelta تغییرنکرد؛بعداًHEAD0d2 فقطtooling۵ رااضافهکرد وartifactcanonical جدا bind شد.
+
+default همچنانOFFLINE؛collector ازمسیرثابت trusted وmirror بایت‌برابر است؛همهگیت‌هایcandidate/template/source/HEAD/runtime/budget قبل ازauth/network هستند وخطا finite stage/reason است. هیچ credential،networkproduction،--run واقعی یا مجوزlive دراین review/آزمون‌هایsynthetic استفاده نشد. اینapproval برایگیت آینده است؛unknown علت اجرای تاریخی راحل‌شده معرفی نمی‌کند.
+
+
+
+## نتیجهٔ کامل هماهنگ‌کننده پس از سنجش نهایی
+
+واحد تازهٔ۳۰۶فایلی روی b054:۲۴۱۳تست،۲۴۱۲PASS،۰FAIL/۰cancel،۱portableSKIP،exit0 وsourceUnchanged=true. شکست نخست۲۴۰۹تستی با۱FAILساختاری وraw/SHA خود مستقل حفظ شد؛ اصلاح b054 فقط assertionِ Node وبدون تغییر app/build/browser/runtime بود. portable دقیق مستقل۱/۱PASS وtrial۶/۶PASS است؛trial درfullunit نیزاجرا شد وبهشمارکل اضافه نمی‌شود.
+
+مرورگر کامل:۱۲۶/۱۲۶فایل،۲۳۲تست،صفرskip/failedfile،همهexit0،بدونwatchdog/interruption وتمامsourceinputs/testsourceها ثابت. SHAخلاصه اصلی829b849c824478fe3caf8972b7ba42405fd6a03e83c10e21850694118c9dd234 است. proof پس ازهردوگیت درfinal-production-source-business-preservation.json،همان۴۵۸source/hash38e4،۱۷۰businessdigest26a60 وschema485aa را تأیید کرد.
+
+سنجش formalِ HEAD0d2 رویcanonical مستقل حفظ شده است:۰۵=۴۰/۴۰ و۰۶/۰۷=۸۰/۸۰؛جمع۱۲۰نمونه و۱۲primeمجزا. ایننتیجه بهCIانتشارآینده یا۶۰پذیرشزنده تبدیل نمی‌شود؛live۰ ووالدها بازند. ممیزی مستقل per-ac-readonly-audit-20261030.json اکنون۶۰متن مستقلAC+۲child را با۸۴فایل واقعی کد/تست/شاهد وSHA آنها تطبیق می‌دهد؛اینممیز درآنمرحله تست تازه اجرا نکرد. summaryامن گیت‌ها full-gates-local-safe-summary.json است.
+
 </div>

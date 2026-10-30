@@ -1,0 +1,2449 @@
+{
+  "localOnly": true,
+  "readOnlyAudit": true,
+  "newTestsRun": 0,
+  "networkCalls": 0,
+  "sourceOrTestChanges": 0,
+  "sourceEpoch": "app/build/runtime same 0d2; b054 changes Node rendered-html test only",
+  "referenceFile": "beads-rpt-ac-local-reference.json",
+  "referenceSha256": "11db453bcf228dc17f6f43002197431c94be331d5a812492dfc996e1916b8739",
+  "mainAcceptanceRows": 60,
+  "childRows": 2,
+  "rows": [
+    {
+      "id": "RPT-01-AC-01",
+      "parent": "bpa_erp-apk.4.1",
+      "exactText": "ساعت سربرگ مستقل از timezone مرورگر/سرور همیشه Asia/Tehran باشد.",
+      "local": "موجود: formatter سربرگ با Asia/Tehran و روز/ساعت تهران؛ خطای تازهٔ سربرگ اختراع نشد.",
+      "code": [
+        {
+          "path": "app/page.tsx",
+          "line": 2350,
+          "needle": "timeZone: \"Asia/Tehran\""
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/header-timezone.test.mjs",
+          "line": 21,
+          "needle": "production header is Tehran"
+        }
+      ],
+      "boundary": "پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-01-AC-02",
+      "parent": "bpa_erp-apk.4.1",
+      "exactText": "سربرگ، آخرین دریافت، تاریخچه و timestamp همه گزارش‌ها در یک لحظه یک زمان تهران با اختلاف تیک چندثانیه داشته باشند؛ معیار صریح PDF کمتر از یک دقیقه است.",
+      "local": "همان instant در سربرگ، مدیریت، Flow، ممیزی، daily/detail/Discussion و خروجی‌های آزموده شده تطبیق شد؛ خطای UTC روزانه RED→GREEN شد.",
+      "code": [
+        {
+          "path": "app/lib/display-clock.mjs",
+          "line": 4,
+          "needle": "createDisplayClock"
+        },
+        {
+          "path": "app/components/workspaces/ManagementReportsView.tsx",
+          "line": 226,
+          "needle": "loadedInstant"
+        },
+        {
+          "path": "app/lib/report-time.mjs",
+          "line": 27,
+          "needle": "formatReportInstant"
+        },
+        {
+          "path": "app/sections/DailyWorkReports.tsx",
+          "line": 10,
+          "needle": "formatReportInstant"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/report-clock-parity.browser.test.mjs",
+          "line": 21,
+          "needle": "RPT01 full submitted"
+        },
+        {
+          "path": "tests/report-export-instant.test.mjs",
+          "line": 13,
+          "needle": "actual management workbook"
+        }
+      ],
+      "boundary": "سه TZ×دو عرض و ۱۸ XLSX در fixture؛ واقعهٔ تاریخی با زمان دریافت امروز برابر نمی‌شود. ادعای اجرای جامع همهٔ تاریخچه‌های تولید نداریم؛ پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-01-AC-03",
+      "parent": "bpa_erp-apk.4.1",
+      "exactText": "قالب تمام تاریخ/زمان گزارش YYYY/MM/DD HH:MM:SS با صفر پیشرو باشد.",
+      "local": "قالب مشترک کامل با صفر پیشرو؛ submittedAt و createdAt گفت‌وگو نیز با RED واقعی کامل شدند؛ unknown/مبهم در daily خالی است.",
+      "code": [
+        {
+          "path": "app/lib/report-time.mjs",
+          "line": 27,
+          "needle": "formatReportInstant"
+        },
+        {
+          "path": "app/sections/DailyWorkReports.tsx",
+          "line": 10,
+          "needle": "formatReportInstant"
+        },
+        {
+          "path": "app/sections/DailyReportDiscussion.tsx",
+          "line": 6,
+          "needle": "messageTime"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/daily-report-display-time.test.mjs",
+          "line": 13,
+          "needle": "daily history renders the full"
+        },
+        {
+          "path": "tests/daily-report-discussion-time.test.mjs",
+          "line": 22,
+          "needle": "actual discussion renderer"
+        },
+        {
+          "path": "tests/report-clock-parity.browser.test.mjs",
+          "line": 21,
+          "needle": "RPT01 full submitted"
+        }
+      ],
+      "boundary": "business date/date-only/cursor و snapshot خام timestamp نمایشی نیستند و تغییر نکردند؛ پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-01-AC-04",
+      "parent": "bpa_erp-apk.4.1",
+      "exactText": "ساعت دستگاه منحرف با offset زمان سرور همگام شود؛ Date header یا API معتبر.",
+      "local": "clock نمایشی از Date header معتبر، offset و گذر monotonic استفاده می‌کند؛ skew دستگاه در fixture کنترل شد.",
+      "code": [
+        {
+          "path": "app/lib/display-clock.mjs",
+          "line": 4,
+          "needle": "createDisplayClock"
+        },
+        {
+          "path": "app/components/workspaces/ManagementReportsView.tsx",
+          "line": 226,
+          "needle": "loadedInstant"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/display-clock.test.mjs",
+          "line": 1,
+          "needle": ""
+        },
+        {
+          "path": "tests/display-clock-integration.test.mjs",
+          "line": 15,
+          "needle": "actual management transport"
+        },
+        {
+          "path": "tests/report-clock-parity.browser.test.mjs",
+          "line": 21,
+          "needle": "RPT01 full submitted"
+        }
+      ],
+      "boundary": "سرورِ ناموجود/دادهٔ stale با کیفیت ساعت آشکار می‌شود؛ CleanroomRequests عملیاتی بیرون تب مدیریتی هنوز منبع دستگاه دارد. ساعت امنیتی/مهلت تغییر نکرد؛ پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-01-AC-05",
+      "parent": "bpa_erp-apk.4.1",
+      "exactText": "timestamp API ISO8601 با UTC/offset صریح باشد؛ تبدیل تهران فقط نمایش.",
+      "local": "ISO صریح برای instant های allowlistِ report-only و performance DTO؛ تبدیل تهران در formatter نمایشی است و cursor خام حفظ می‌شود.",
+      "code": [
+        {
+          "path": "app/lib/report-time.mjs",
+          "line": 46,
+          "needle": "reportWireRows"
+        },
+        {
+          "path": "app/lib/report-page.mjs",
+          "line": 2,
+          "needle": "reportWireRows"
+        },
+        {
+          "path": "app/api/audit-log/route.ts",
+          "line": 1,
+          "needle": ""
+        },
+        {
+          "path": "app/api/daily-reports/route.ts",
+          "line": 8,
+          "needle": "performance"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/report-wire-instants.test.mjs",
+          "line": 7,
+          "needle": "explicit report DTO instant fields"
+        },
+        {
+          "path": "tests/report-instant-contract.test.mjs",
+          "line": 14,
+          "needle": "known SQLite UTC timestamps"
+        },
+        {
+          "path": "tests/daily-work-reports.test.mjs",
+          "line": 1,
+          "needle": ""
+        }
+      ],
+      "boundary": "این حکم همهٔ API های عملیاتی ERP را پوشش نمی‌دهد؛ ordinary daily API خام طبق قرارداد قبلی مانده و اصلاح این دور display-only بود. raw DB/business dates/cursor حفظ‌اند؛ پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-01-AC-06",
+      "parent": "bpa_erp-apk.4.1",
+      "exactText": "محاسبات دستی offset حذف و formatter مشترک با hourCycle h23 استفاده شود.",
+      "local": "formatter مشترک IANA/h23 و حذف offset ثابت از Flow/audit با reportDayBounds؛ روزهای تاریخی ۲۳/۲۵ ساعته در آزمون موجودند.",
+      "code": [
+        {
+          "path": "app/lib/report-time.mjs",
+          "line": 4,
+          "needle": "hourCycle: 'h23'"
+        },
+        {
+          "path": "app/lib/report-day-bounds.mjs",
+          "line": 1,
+          "needle": ""
+        },
+        {
+          "path": "app/lib/flow-report-data.mjs",
+          "line": 5,
+          "needle": "reportDayBounds"
+        },
+        {
+          "path": "app/lib/management-report-filters.mjs",
+          "line": 3,
+          "needle": "reportDayBounds"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/report-historical-day.test.mjs",
+          "line": 25,
+          "needle": "audit real API/SQLite"
+        },
+        {
+          "path": "tests/report-historical-day.test.mjs",
+          "line": 45,
+          "needle": "Flow actual orphan receipt"
+        },
+        {
+          "path": "tests/report-instant-contract.test.mjs",
+          "line": 1,
+          "needle": ""
+        }
+      ],
+      "boundary": "اصلاح 849388f9 مرزهای روز را پوشش می‌دهد؛ محاسبهٔ business date و دادهٔ خام بازنویسی نشد؛ پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-01-AC-07",
+      "parent": "bpa_erp-apk.4.1",
+      "exactText": "تغییر TZ سیستم به UTC یا اروپا زمان سربرگ را تغییر ندهد.",
+      "local": "سربرگ در UTC/Berlin/Tehran و آزمون مرز نیمه‌شب، همان تهران را نمایش می‌دهد.",
+      "code": [
+        {
+          "path": "app/page.tsx",
+          "line": 2350,
+          "needle": "timeZone: \"Asia/Tehran\""
+        },
+        {
+          "path": "app/lib/display-clock.mjs",
+          "line": 4,
+          "needle": "createDisplayClock"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/header-timezone.test.mjs",
+          "line": 21,
+          "needle": "production header is Tehran"
+        },
+        {
+          "path": "tests/display-clock.browser.test.mjs",
+          "line": 1,
+          "needle": ""
+        },
+        {
+          "path": "tests/report-clock-parity.browser.test.mjs",
+          "line": 21,
+          "needle": "RPT01 full submitted"
+        }
+      ],
+      "boundary": "پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-01-AC-08",
+      "parent": "bpa_erp-apk.4.1",
+      "exactText": "تست واحد formatter در TZ=UTC و Europe/Berlin و Asia/Tehran یکسان و در CI پاس شود.",
+      "local": "تست‌های سه TZ و کشف خودکار واحدها در runner/CI موجود است؛ اجرای CI تازهٔ این نوبت ادعا نمی‌شود.",
+      "code": [
+        {
+          "path": "app/lib/report-time.mjs",
+          "line": 27,
+          "needle": "formatReportInstant"
+        },
+        {
+          "path": "scripts/test-unit.mjs",
+          "line": 1,
+          "needle": ""
+        },
+        {
+          "path": ".github/workflows/liara.yml",
+          "line": 30,
+          "needle": "pnpm run typecheck && pnpm run test:unit"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/header-timezone.test.mjs",
+          "line": 21,
+          "needle": "production header is Tehran"
+        },
+        {
+          "path": "tests/report-time.test.mjs",
+          "line": 68,
+          "needle": "strict unknown and explicit-offset"
+        },
+        {
+          "path": "tests/report-instant-contract.test.mjs",
+          "line": 23,
+          "needle": "stored audit display stays identical"
+        }
+      ],
+      "boundary": "اجرای کامل تازهٔ واحد و مرورگر جداگانه موفق شد؛ CI تاریخی جای CI تازهٔ candidate نیست و CI تازه در این نوبت اجرا نشده است. پذیرش زنده صفر و والد باز است."
+    },
+    {
+      "id": "RPT-02-AC-01",
+      "parent": "bpa_erp-apk.4.2",
+      "exactText": "هر کارت KPI و جدول دامنه مؤثر/فیلتر صریح از داده API نه متن ثابت نشان دهد.",
+      "local": "scope مؤثر و plan_count از پاسخ API در کارت و جدول نشان داده می‌شود؛ پاسخ ناقص/نامعتبر false-zero نمی‌شود.",
+      "code": [
+        {
+          "path": "app/components/ProductionKpiScopePanel.tsx",
+          "line": 16,
+          "needle": "ProductionKpiScopePanel"
+        },
+        {
+          "path": "app/lib/report-plan-scope.mjs",
+          "line": 76,
+          "needle": "readPlanKpis"
+        },
+        {
+          "path": "app/components/useScopedProductionKpis.ts",
+          "line": 24,
+          "needle": "/api/production-kpis"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/report-plan-scope.browser.test.mjs",
+          "line": 5,
+          "needle": "actual Reports PPC and Progress"
+        },
+        {
+          "path": "tests/report-plan-scope-client.test.mjs",
+          "line": 13,
+          "needle": "client rejects incomplete totals"
+        }
+      ],
+      "boundary": "پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-02-AC-02",
+      "parent": "bpa_erp-apk.4.2",
+      "exactText": "پیش‌فرض ماه جاری و برنامه فعال همان ماه باشد.",
+      "local": "parsePlanScope ماه شمسی جاری تهران را پیش‌فرض و فقط برنامه‌های فعال همان ماه را عضو می‌کند.",
+      "code": [
+        {
+          "path": "app/lib/report-plan-scope.mjs",
+          "line": 7,
+          "needle": "parsePlanScope"
+        },
+        {
+          "path": "app/lib/report-plan-scope.mjs",
+          "line": 76,
+          "needle": "readPlanKpis"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/report-plan-scope.test.mjs",
+          "line": 34,
+          "needle": "canonical scope defaults"
+        },
+        {
+          "path": "tests/report-plan-scope.browser.test.mjs",
+          "line": 5,
+          "needle": "actual Reports PPC and Progress"
+        }
+      ],
+      "boundary": "پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-02-AC-03",
+      "parent": "bpa_erp-apk.4.2",
+      "exactText": "گزینه صریح شامل برنامه‌های باز ماه‌های گذشته با برچسب/جدول مشخص باشد.",
+      "local": "include_overdue کنترل صریح دارد؛ برنامه‌های فعال ماه‌های قبل و شمار معوقه جدا برچسب می‌خورند.",
+      "code": [
+        {
+          "path": "app/components/ProductionKpiScopePanel.tsx",
+          "line": 32,
+          "needle": "scope-overdue"
+        },
+        {
+          "path": "app/lib/report-plan-scope.mjs",
+          "line": 76,
+          "needle": "readPlanKpis"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/report-plan-scope.test.mjs",
+          "line": 39,
+          "needle": "historical PDF values are synthetic"
+        },
+        {
+          "path": "tests/report-plan-scope.browser.test.mjs",
+          "line": 5,
+          "needle": "actual Reports PPC and Progress"
+        }
+      ],
+      "boundary": "معوقه طبق قرارداد older-active است؛ از dueDate تعریف تازه ساخته نشد. پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-02-AC-04",
+      "parent": "bpa_erp-apk.4.2",
+      "exactText": "برای scope یکسان تعداد برنامه، هدف و تولید در گزارش و PPC/پیشرفت دقیقاً برابر باشند.",
+      "local": "سه نمای Reports/PPC/Progress همان panel/hook و endpoint را می‌گیرند؛ fixture شمار/هدف/تولید یکسان را می‌سنجد.",
+      "code": [
+        {
+          "path": "app/components/ProductionKpiScopePanel.tsx",
+          "line": 16,
+          "needle": "ProductionKpiScopePanel"
+        },
+        {
+          "path": "app/components/useScopedProductionKpis.ts",
+          "line": 24,
+          "needle": "/api/production-kpis"
+        },
+        {
+          "path": "app/components/workspaces/PpcView.tsx",
+          "line": 178,
+          "needle": "ProductionKpiScopePanel"
+        },
+        {
+          "path": "app/components/workspaces/ProgressView.tsx",
+          "line": 178,
+          "needle": "ProductionKpiScopePanel"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/report-plan-scope.browser.test.mjs",
+          "line": 5,
+          "needle": "actual Reports PPC and Progress"
+        }
+      ],
+      "boundary": "ProductionProgressReportِ جزئیات اجرایی و کلین‌روم دامنهٔ مستقل دارند و برابر فرض نشدند؛ پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-02-AC-05",
+      "parent": "bpa_erp-apk.4.2",
+      "exactText": "سرویس واحد KPI با period/include_overdue/product_id مبنا باشد.",
+      "local": "یک سرویس readPlanKpis و یک endpoint با period/include_overdue/product_id منبع مشترک است.",
+      "code": [
+        {
+          "path": "app/lib/report-plan-scope.mjs",
+          "line": 76,
+          "needle": "readPlanKpis"
+        },
+        {
+          "path": "app/api/production-kpis/route.ts",
+          "line": 5,
+          "needle": "readPlanKpis"
+        },
+        {
+          "path": "app/components/useScopedProductionKpis.ts",
+          "line": 24,
+          "needle": "/api/production-kpis"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/report-plan-scope.test.mjs",
+          "line": 140,
+          "needle": "API uses same service"
+        },
+        {
+          "path": "tests/report-plan-scope.test.mjs",
+          "line": 34,
+          "needle": "canonical scope defaults"
+        }
+      ],
+      "boundary": "پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-02-AC-06",
+      "parent": "bpa_erp-apk.4.2",
+      "exactText": "scope و plan_count در پاسخ موجود باشد.",
+      "local": "scope و plan_count در پاسخ و اعتبارسنجی client موجودند؛ تعداد ردیف با count کنترل می‌شود.",
+      "code": [
+        {
+          "path": "app/lib/report-plan-scope.mjs",
+          "line": 76,
+          "needle": "readPlanKpis"
+        },
+        {
+          "path": "app/lib/report-plan-scope-client.mjs",
+          "line": 11,
+          "needle": "report.plan_count"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/report-plan-scope.test.mjs",
+          "line": 140,
+          "needle": "API uses same service"
+        },
+        {
+          "path": "tests/report-plan-scope-client.test.mjs",
+          "line": 13,
+          "needle": "client rejects incomplete totals"
+        }
+      ],
+      "boundary": "پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-02-AC-07",
+      "parent": "bpa_erp-apk.4.2",
+      "exactText": "period و include_overdue در URL و لینک‌ها و Excel/PDF یکسان باشد.",
+      "local": "سه فیلد scope در URL/لینک‌ها و workbook/چاپِ همان panel منتقل می‌شوند؛ reload/Back و binaryXLSX شاهد دارند.",
+      "code": [
+        {
+          "path": "app/lib/report-plan-scope-client.mjs",
+          "line": 15,
+          "needle": "scopeLocation"
+        },
+        {
+          "path": "app/lib/report-plan-scope-client.mjs",
+          "line": 30,
+          "needle": "scopeSheets"
+        },
+        {
+          "path": "app/components/useScopedProductionKpis.ts",
+          "line": 24,
+          "needle": "/api/production-kpis"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/report-plan-scope-client.test.mjs",
+          "line": 4,
+          "needle": "shared canonical links"
+        },
+        {
+          "path": "tests/report-plan-scope.browser.test.mjs",
+          "line": 5,
+          "needle": "actual Reports PPC and Progress"
+        },
+        {
+          "path": "tests/report-plan-scope.browser.test.mjs",
+          "line": 20,
+          "needle": "scope controls survive reload/back"
+        }
+      ],
+      "boundary": "لینک گزارش مستقل کلین‌روم ادعای همان cohort ندارد؛ حفظ return-scope شرط تازهٔ این AC نیست. پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-02-AC-08",
+      "parent": "bpa_erp-apk.4.2",
+      "exactText": "تولید کلین‌روم مبنای اعلام بسته‌بندی و برنامه مبنای خروج اعلام‌شده با یادداشت متقابل/لینک توضیح داده شود.",
+      "local": "مطابق متن AC، یادداشت تفاوت مبنا و دو لینک واقعی موجود است؛ حکم محلی notes+links برقرار است.",
+      "code": [
+        {
+          "path": "app/components/ProductionKpiScopePanel.tsx",
+          "line": 49,
+          "needle": "آمار کلین‌روم"
+        },
+        {
+          "path": "app/components/workspaces/ManagementReportsView.tsx",
+          "line": 622,
+          "needle": "مقایسه با گزارش برنامه و تولید"
+        },
+        {
+          "path": "app/lib/cleanroom-production-report.mjs",
+          "line": 1,
+          "needle": ""
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/report-plan-scope.browser.test.mjs",
+          "line": 5,
+          "needle": "actual Reports PPC and Progress"
+        },
+        {
+          "path": "tests/cleanroom-production-report.test.mjs",
+          "line": 1,
+          "needle": ""
+        }
+      ],
+      "boundary": "برابری اعداد یا معنای دو مبنا شرط این AC نیست؛ بسته‌بندی، workflow و plan_id به هم remap نشده‌اند. آزمون اختصاصی حفظ scope در رفت‌وبرگشت این لینک مستقل ثبت نشده و چنین شرط تازه‌ای افزوده نشد. پذیرش زنده صفر و والد باز است."
+    },
+    {
+      "id": "RPT-02-AC-09",
+      "parent": "bpa_erp-apk.4.2",
+      "exactText": "تعریف مکتوب شاخص‌ها و tooltip وجود داشته باشد.",
+      "local": "definitions پاسخ، tooltip کارت/ستون و جزئیات مکتوب و شیت تعریف‌ها موجودند.",
+      "code": [
+        {
+          "path": "app/lib/report-plan-scope.mjs",
+          "line": 125,
+          "needle": "definitions:"
+        },
+        {
+          "path": "app/components/ProductionKpiScopePanel.tsx",
+          "line": 16,
+          "needle": "ProductionKpiScopePanel"
+        },
+        {
+          "path": "app/lib/report-plan-scope-client.mjs",
+          "line": 30,
+          "needle": "scopeSheets"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/report-plan-scope-client.test.mjs",
+          "line": 9,
+          "needle": "workbook sheets use full loaded cohort"
+        },
+        {
+          "path": "tests/report-plan-scope.browser.test.mjs",
+          "line": 5,
+          "needle": "actual Reports PPC and Progress"
+        }
+      ],
+      "boundary": "پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-02-AC-10",
+      "parent": "bpa_erp-apk.4.2",
+      "exactText": "تست seeded برابری endpointها برای scope برابر در CI باشد.",
+      "local": "seeded SQLite/API و سه مصرف‌کنندهٔ واقعی از یک endpoint مشترک برابری scope را می‌سنجند؛ تست در کشف CI است.",
+      "code": [
+        {
+          "path": "app/lib/report-plan-scope.mjs",
+          "line": 76,
+          "needle": "readPlanKpis"
+        },
+        {
+          "path": "app/components/useScopedProductionKpis.ts",
+          "line": 24,
+          "needle": "/api/production-kpis"
+        },
+        {
+          "path": ".github/workflows/liara.yml",
+          "line": 30,
+          "needle": "pnpm run typecheck && pnpm run test:unit"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/report-plan-scope.test.mjs",
+          "line": 140,
+          "needle": "API uses same service"
+        },
+        {
+          "path": "tests/report-plan-scope.browser.test.mjs",
+          "line": 5,
+          "needle": "actual Reports PPC and Progress"
+        }
+      ],
+      "boundary": "endpoint KPI دوم برای ارضای عبارت سند ساخته نشد؛ CI تازه این نوبت اجرا نشده و گیت زنده باز است."
+    },
+    {
+      "id": "RPT-02-AC-11",
+      "parent": "bpa_erp-apk.4.2",
+      "exactText": "fixture تاریخی ماه آبان 1405: 14 برنامه،48072 هدف،13409 تولید؛ با گذشته AP0506-03 برچسب معوقه و15/56072/14409؛ این اعداد فقط fixture سند هستند.",
+      "local": "fixture تاریخی ۱۴/۴۸۰۷۲/۱۳۴۰۹ و با معوقه ۱۵/۵۶۰۷۲/۱۴۴۰۹ در SQLite و سه نما assert شده است.",
+      "code": [
+        {
+          "path": "app/lib/report-plan-scope.mjs",
+          "line": 76,
+          "needle": "readPlanKpis"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/report-plan-scope.test.mjs",
+          "line": 39,
+          "needle": "historical PDF values are synthetic"
+        },
+        {
+          "path": "tests/report-plan-scope.browser.test.mjs",
+          "line": 5,
+          "needle": "actual Reports PPC and Progress"
+        }
+      ],
+      "boundary": "اعداد آبان ۱۴۰۵ و AP0506-03 فقط fixture سندند؛ هیچ آمار فعلی کارخانه یا تغییر داده برای رسیدن به آنها ادعا نمی‌شود. پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-03-AC-01",
+      "parent": "bpa_erp-apk.4.3",
+      "exactText": "عرض پیشرفت از100% تجاوز نکند.",
+      "local": "scopeProgress درصد واقعی را از عرض clamp شده ۰ تا ۱۰۰ جدا می‌کند؛ progressbar و CSS overflow محدودند.",
+      "code": [
+        {
+          "path": "app/lib/report-plan-scope-client.mjs",
+          "line": 19,
+          "needle": "scopeProgress"
+        },
+        {
+          "path": "app/components/ProductionAchievement.tsx",
+          "line": 15,
+          "needle": "progress.visualPercent"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/rpt03-surplus.test.mjs",
+          "line": 4,
+          "needle": "progress keeps exact achievement"
+        },
+        {
+          "path": "tests/rpt03-surplus.browser.test.mjs",
+          "line": 24,
+          "needle": "shared achievement bounds bars"
+        }
+      ],
+      "boundary": "پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-03-AC-02",
+      "parent": "bpa_erp-apk.4.3",
+      "exactText": "116.6% نشان متمایز مازاد+16.6% داشته و مقدار دقیق در tooltip بماند.",
+      "local": "نمونه ۱۱۶ ٫ ۶ ٪، نشان مازاد+۱۶ ٫ ۶ ٪ و tooltip مقدار دقیق هدف/تولید/درصد دارد؛ export مقدار واقعی را حفظ می‌کند.",
+      "code": [
+        {
+          "path": "app/components/ProductionAchievement.tsx",
+          "line": 14,
+          "needle": "scope-surplus-badge"
+        },
+        {
+          "path": "app/components/ProductionAchievement.tsx",
+          "line": 9,
+          "needle": "tooltip"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/rpt03-surplus.browser.test.mjs",
+          "line": 24,
+          "needle": "shared achievement bounds bars"
+        },
+        {
+          "path": "tests/rpt03-surplus.test.mjs",
+          "line": 4,
+          "needle": "progress keeps exact achievement"
+        }
+      ],
+      "boundary": "اعداد نمونه‌اند؛ معنای مازاد درصدی مطابق قرارداد قبلی حفظ است. پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-03-AC-03",
+      "parent": "bpa_erp-apk.4.3",
+      "exactText": "فیلتر یا مرتب‌سازی مازاد تولید فراهم باشد.",
+      "local": "مرتب‌سازی عددی موجود تحقق، مازاد را نیز به همان ترتیب می‌چیند؛ فیلتر تازه لازم یا ساخته نشد.",
+      "code": [
+        {
+          "path": "app/components/ProductionKpiScopePanel.tsx",
+          "line": 16,
+          "needle": "ProductionKpiScopePanel"
+        },
+        {
+          "path": "app/lib/report-plan-scope-client.mjs",
+          "line": 18,
+          "needle": "scopeAchievement"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/rpt03-surplus.browser.test.mjs",
+          "line": 13,
+          "needle": "existing numeric achievement sorting"
+        }
+      ],
+      "boundary": "متن AC فیلتر «یا» sort می‌خواهد؛ sort فعلی در desktop/mobile سه نما سنجیده شده است. پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-03-AC-04",
+      "parent": "bpa_erp-apk.4.3",
+      "exactText": "همان رفتار/کامپوننت در پیشرفت برنامه تولید برقرار باشد.",
+      "local": "همان ProductionAchievement داخل ProductionKpiScopePanel در Reports/PPC/Progress استفاده می‌شود.",
+      "code": [
+        {
+          "path": "app/components/ProductionAchievement.tsx",
+          "line": 1,
+          "needle": ""
+        },
+        {
+          "path": "app/components/ProductionKpiScopePanel.tsx",
+          "line": 16,
+          "needle": "ProductionKpiScopePanel"
+        },
+        {
+          "path": "app/components/workspaces/ProgressView.tsx",
+          "line": 178,
+          "needle": "ProductionKpiScopePanel"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/rpt03-surplus.browser.test.mjs",
+          "line": 24,
+          "needle": "shared achievement bounds bars"
+        },
+        {
+          "path": "tests/report-plan-scope.browser.test.mjs",
+          "line": 5,
+          "needle": "actual Reports PPC and Progress"
+        }
+      ],
+      "boundary": "پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-04-AC-01",
+      "parent": "bpa_erp-apk.4.4",
+      "exactText": "ورود پیش‌فرض آخرین دستور دارای خروجی قابل قبول>0 یا بسته‌بندی>0 و جدول معنادار باشد.",
+      "local": "GET ترتیب پیش‌فرض را با خروج واقعی قابل‌قبول/بسته‌بندی و تاریخ پایدار انتخاب می‌کند؛۳۰۵ دستور خالی جدیدتر پنهانش نمی‌کنند.",
+      "code": [
+        {
+          "path": "app/api/consumption-variance/route.ts",
+          "line": 35,
+          "needle": "acceptedQty"
+        },
+        {
+          "path": "app/components/workspaces/ConsumptionVarianceView.tsx",
+          "line": 181,
+          "needle": "export function ConsumptionVarianceView"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/consumption-variance-api.test.mjs",
+          "line": 34,
+          "needle": "variance defaults to latest actual output"
+        },
+        {
+          "path": "tests/consumption-variance-api.test.mjs",
+          "line": 40,
+          "needle": "default output is not hidden"
+        },
+        {
+          "path": "tests/consumption-variance.browser.test.mjs",
+          "line": 4,
+          "needle": "variance defaults to output"
+        }
+      ],
+      "boundary": "پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-04-AC-02",
+      "parent": "bpa_erp-apk.4.4",
+      "exactText": "گزینه فقط دستورهای دارای خروجی در فیلتر، پیش‌فرض فعال باشد.",
+      "local": "outputOnly با useState(true) و checkbox صریح پیش‌فرض فعال است؛ گزینه‌ها از خروج API می‌آیند.",
+      "code": [
+        {
+          "path": "app/components/workspaces/ConsumptionVarianceView.tsx",
+          "line": 190,
+          "needle": "const [outputOnly,setOutputOnly]=useState(true)"
+        },
+        {
+          "path": "app/components/VarianceOrderPicker.tsx",
+          "line": 42,
+          "needle": "role=\"combobox\""
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/consumption-variance.browser.test.mjs",
+          "line": 4,
+          "needle": "variance defaults to output"
+        },
+        {
+          "path": "tests/consumption-variance-api.test.mjs",
+          "line": 37,
+          "needle": "packed output alone is eligible"
+        }
+      ],
+      "boundary": "پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-04-AC-03",
+      "parent": "bpa_erp-apk.4.4",
+      "exactText": "combobox کد/محصول/تاریخ را جستجو و خروجی هر گزینه را نشان دهد.",
+      "local": "combobox/listbox کد/محصول/تاریخ و خروج را نشان و جست‌وجو می‌کند؛ paging/search سرور و keyboard واقعی دارد.",
+      "code": [
+        {
+          "path": "app/components/VarianceOrderPicker.tsx",
+          "line": 42,
+          "needle": "role=\"combobox\""
+        },
+        {
+          "path": "app/components/VarianceOrderPicker.tsx",
+          "line": 13,
+          "needle": "const label="
+        },
+        {
+          "path": "app/api/consumption-variance/route.ts",
+          "line": 1,
+          "needle": ""
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/consumption-variance.browser.test.mjs",
+          "line": 4,
+          "needle": "variance defaults to output"
+        },
+        {
+          "path": "tests/consumption-variance.browser.test.mjs",
+          "line": 41,
+          "needle": "order chooser loads further server pages"
+        },
+        {
+          "path": "tests/consumption-variance.browser.test.mjs",
+          "line": 35,
+          "needle": "keyboard active options"
+        }
+      ],
+      "boundary": "پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-04-AC-04",
+      "parent": "bpa_erp-apk.4.4",
+      "exactText": "بدون خروجی با برچسب خاکستری بدون خروجی مشخص باشد.",
+      "local": "گزینهٔ بدون خروجی badge مشخص و CSS خاکستری دارد؛ بابرداشتن فیلتر دیده می‌شود.",
+      "code": [
+        {
+          "path": "app/components/VarianceOrderPicker.tsx",
+          "line": 48,
+          "needle": "variance-no-output-badge"
+        },
+        {
+          "path": "app/components/variance-order-picker.css",
+          "line": 8,
+          "needle": "variance-no-output-badge"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/consumption-variance.browser.test.mjs",
+          "line": 4,
+          "needle": "variance defaults to output"
+        }
+      ],
+      "boundary": "پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-04-AC-05",
+      "parent": "bpa_erp-apk.4.4",
+      "exactText": "انتخاب دستور بدون خروجی پیام علت و لینک فرم ثبت تولید بدهد؛ هشت ردیف — نمایش ندهد.",
+      "local": "!hasOutput پیام علت و لینک واقعی فرم تولید را جای جدول بی‌مبنا می‌گذارد؛ چاپ/اکسل بی‌مبنا غیرفعال‌اند.",
+      "code": [
+        {
+          "path": "app/components/workspaces/ConsumptionVarianceView.tsx",
+          "line": 371,
+          "needle": "variance-no-output"
+        },
+        {
+          "path": "app/components/workspaces/ConsumptionVarianceView.tsx",
+          "line": 316,
+          "needle": "disabled={!report||loading||!hasOutput}"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/consumption-variance.browser.test.mjs",
+          "line": 4,
+          "needle": "variance defaults to output"
+        },
+        {
+          "path": "tests/consumption-variance-api.test.mjs",
+          "line": 37,
+          "needle": "packed output alone is eligible"
+        }
+      ],
+      "boundary": "پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-04-AC-06",
+      "parent": "bpa_erp-apk.4.4",
+      "exactText": "دستور انتخابی wo در URL و Back/اشتراک کار کند.",
+      "local": "wo با history مشترک read/write می‌شود؛ انتخاب صریح push و default replace دارد؛ Back وپاسخ دیررس محافظت می‌شوند.",
+      "code": [
+        {
+          "path": "app/components/workspaces/ConsumptionVarianceView.tsx",
+          "line": 216,
+          "needle": "url.searchParams.set('wo'"
+        },
+        {
+          "path": "app/components/workspaces/ConsumptionVarianceView.tsx",
+          "line": 230,
+          "needle": "const restore="
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/consumption-variance.browser.test.mjs",
+          "line": 21,
+          "needle": "late order response cannot overwrite"
+        },
+        {
+          "path": "tests/consumption-variance.browser.test.mjs",
+          "line": 4,
+          "needle": "variance defaults to output"
+        }
+      ],
+      "boundary": "پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-05-AC-01",
+      "parent": "bpa_erp-apk.4.5",
+      "exactText": "هشدار تکمیل داده پایه بدون حد سفارش و موارد مشابه در بخش collapsed چک‌لیست تکمیل تنظیمات انتهای صفحه یا صفحه داده پایه جدا شود.",
+      "local": "minimum/BOM تنظیمی در details بستهٔ انتهای صفحه جداست؛ CTA آن حذف نشده است.",
+      "code": [
+        {
+          "path": "app/page.tsx",
+          "line": 1985,
+          "needle": "alert-setup-checklist"
+        },
+        {
+          "path": "app/page.tsx",
+          "line": 1740,
+          "needle": "export function SystemAlertsView"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/system-alerts.test.mjs",
+          "line": 16,
+          "needle": "actual alert snapshot excludes"
+        },
+        {
+          "path": "tests/system-alerts.browser.test.mjs",
+          "line": 4,
+          "needle": "operational alerts stay separate"
+        }
+      ],
+      "boundary": "پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-05-AC-02",
+      "parent": "bpa_erp-apk.4.5",
+      "exactText": "کارت‌های جمع‌بندی اصلی فقط اقدامات عملیاتی؛ تعداد تنظیمات جدا باشد.",
+      "local": "سربرگ و شدت‌های اصلی فقط operational را می‌شمارند؛setup جداست.",
+      "code": [
+        {
+          "path": "app/page.tsx",
+          "line": 1960,
+          "needle": "const operational"
+        },
+        {
+          "path": "app/page.tsx",
+          "line": 1961,
+          "needle": "const setup"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/system-alerts.test.mjs",
+          "line": 16,
+          "needle": "actual alert snapshot excludes"
+        },
+        {
+          "path": "tests/system-alerts.browser.test.mjs",
+          "line": 4,
+          "needle": "operational alerts stay separate"
+        }
+      ],
+      "boundary": "پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-05-AC-03",
+      "parent": "bpa_erp-apk.4.5",
+      "exactText": "کارت بدون حد سفارش در جمع موارد باز اصلی حساب نشود؛ تنظیمات جداگانه شمارش شود.",
+      "local": "minimum در operational نیست؛ رشد ۱۰۰ تعریف بی‌حد فقط setup را زیاد می‌کند.",
+      "code": [
+        {
+          "path": "app/page.tsx",
+          "line": 1960,
+          "needle": "const operational"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/system-alerts.test.mjs",
+          "line": 28,
+          "needle": "setup growth cannot inflate"
+        }
+      ],
+      "boundary": "پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-05-AC-04",
+      "parent": "bpa_erp-apk.4.5",
+      "exactText": "ترتیب فوری توقف خط/کسری، امروز، برنامه‌ریزی، تنظیمات با نشان شدت باشد.",
+      "local": "شدت و ترتیب فوری/امروز/برنامه‌ریزی حفظ و setup پس ازهمه آمده است.",
+      "code": [
+        {
+          "path": "app/page.tsx",
+          "line": 1740,
+          "needle": "export function SystemAlertsView"
+        },
+        {
+          "path": "app/page.tsx",
+          "line": 1985,
+          "needle": "alert-setup-checklist"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/system-alerts.browser.test.mjs",
+          "line": 4,
+          "needle": "operational alerts stay separate"
+        },
+        {
+          "path": "tests/system-alerts.test.mjs",
+          "line": 16,
+          "needle": "actual alert snapshot excludes"
+        }
+      ],
+      "boundary": "severity تجاری قبلی بازتعریف نشد؛ پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-05-AC-05",
+      "parent": "bpa_erp-apk.4.5",
+      "exactText": "snapshot هشدار با بازحساب دوره‌ای/رویداد و زمان آخرین به‌روزرسانی نمایان باشد.",
+      "local": "snapshot کامل با captured clock؛ رویداد داده و scheduler ۳۰ ثانیه/focus/visibility؛partial/error شمار private راپنهان می‌کند.",
+      "code": [
+        {
+          "path": "app/page.tsx",
+          "line": 1944,
+          "needle": "completeSnapshot"
+        },
+        {
+          "path": "app/lib/background-refresh.mjs",
+          "line": 8,
+          "needle": "intervalMs=30000"
+        },
+        {
+          "path": "app/page.tsx",
+          "line": 2984,
+          "needle": "view === \"system-alerts\""
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/system-alerts.test.mjs",
+          "line": 49,
+          "needle": "actual alert snapshot captures"
+        },
+        {
+          "path": "tests/system-alerts.test.mjs",
+          "line": 55,
+          "needle": "actual shared background refresh"
+        },
+        {
+          "path": "tests/system-alerts.browser.test.mjs",
+          "line": 18,
+          "needle": "counts and snapshot actions"
+        }
+      ],
+      "boundary": "پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-05-AC-06",
+      "parent": "bpa_erp-apk.4.5",
+      "exactText": "skeleton کمتر از200ms و محتوای کامل کمتر از2s باشد.",
+      "local": "canonical formal ۴۰/۴۰؛skeleton همه<۲۰۰ ms وبدنهٔکامل/DOM همه<۲۰۰۰ ms؛controlled max ۱۸۶۶ ٫ ۲۹۹۹۹۹۹۹۷۰۱۹۸ ms.",
+      "code": [
+        {
+          "path": "app/page.tsx",
+          "line": 1740,
+          "needle": "export function SystemAlertsView"
+        },
+        {
+          "path": "scripts/benchmarks/alerts-local/browser-benchmark.mjs",
+          "line": 1,
+          "needle": ""
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/system-alerts.browser.test.mjs",
+          "line": 42,
+          "needle": "local skeleton appears"
+        },
+        {
+          "path": "output/reports-local-followup-20261030/performance/canonical-rpt05-formal-summary-0d2.json",
+          "line": 1,
+          "needle": ""
+        }
+      ],
+      "boundary": "۲ profile×۲ width×cold/warm×۵؛server/OS cache سرد نشده و relay decoded است؛ معیار محدود محلی، نه cold/live واقعی."
+    },
+    {
+      "id": "RPT-05-AC-07",
+      "parent": "bpa_erp-apk.4.5",
+      "exactText": "کل عملیاتی+تنظیمات با مجموع کارت‌ها همچنان برابر باشد.",
+      "local": "operational+setup=all و جمع severity ها باهمان snapshot reconcile می‌شود.",
+      "code": [
+        {
+          "path": "app/page.tsx",
+          "line": 1972,
+          "needle": "data-operational-count"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/system-alerts.test.mjs",
+          "line": 16,
+          "needle": "actual alert snapshot excludes"
+        },
+        {
+          "path": "tests/system-alerts.test.mjs",
+          "line": 28,
+          "needle": "setup growth cannot inflate"
+        },
+        {
+          "path": "tests/system-alerts.browser.test.mjs",
+          "line": 4,
+          "needle": "operational alerts stay separate"
+        }
+      ],
+      "boundary": "پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-05-AC-08",
+      "parent": "bpa_erp-apk.4.5",
+      "exactText": "مسئول پیگیری و اقدام بعدی و CTA هر کارت حفظ شود.",
+      "local": "رشتهٔمسئول،قدم‌بعدی،predicate و CTA های موجود حفظ‌اند؛click واقعی انبار / BOM در fixture شاهد دارد.",
+      "code": [
+        {
+          "path": "app/page.tsx",
+          "line": 1740,
+          "needle": "export function SystemAlertsView"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/system-alerts.browser.test.mjs",
+          "line": 4,
+          "needle": "operational alerts stay separate"
+        },
+        {
+          "path": "tests/purchase-receipt-ui.test.mjs",
+          "line": 1,
+          "needle": ""
+        }
+      ],
+      "boundary": "مجوز و رفتار خرید/رسید بازنویسی نشد؛ پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-06-AC-01",
+      "parent": "bpa_erp-apk.4.6",
+      "exactText": "میانگین یک عدد واحد قابل اتکا با قاعده مستند تبدیل امتیاز بازه‌ای قدیمی باشد؛ بازه در tooltip حفظ شود.",
+      "local": "طبق تصمیم ۴.۶.۱،midpoint دو کران با وزن برابر هر ارزیابی؛بازه در tooltip محفوظ و unknown/صفر صادق است.",
+      "code": [
+        {
+          "path": "app/lib/report-performance.mjs",
+          "line": 5,
+          "needle": "buildReportPerformance"
+        },
+        {
+          "path": "app/sections/ReportPerformance.tsx",
+          "line": 30,
+          "needle": "export function ReportPerformance"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/report-performance.test.mjs",
+          "line": 4,
+          "needle": "approved midpoint weights"
+        },
+        {
+          "path": "tests/report-performance.browser.test.mjs",
+          "line": 4,
+          "needle": "historical score archive numeric"
+        },
+        {
+          "path": "tests/daily-work-reports.test.mjs",
+          "line": 1,
+          "needle": ""
+        }
+      ],
+      "boundary": "فقط عرضهٔ تاریخچه؛امتیاز جدید / حقوق / بازهٔ ذخیره‌شده تغییرنکرد؛ پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-06-AC-02",
+      "parent": "bpa_erp-apk.4.6",
+      "exactText": "مرتب‌سازی عددی صعودی/نزولی درست باشد.",
+      "local": "sort عددی ازمیانگین خام بدون گردکردن؛unknown درهر دو جهت انتها،desktop/mobile یکسان.",
+      "code": [
+        {
+          "path": "app/sections/ReportPerformance.tsx",
+          "line": 30,
+          "needle": "export function ReportPerformance"
+        },
+        {
+          "path": "app/lib/report-performance.mjs",
+          "line": 1,
+          "needle": ""
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/report-performance.test.mjs",
+          "line": 20,
+          "needle": "threshold classification and sorting"
+        },
+        {
+          "path": "tests/report-performance.browser.test.mjs",
+          "line": 4,
+          "needle": "historical score archive numeric"
+        }
+      ],
+      "boundary": "پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-06-AC-03",
+      "parent": "bpa_erp-apk.4.6",
+      "exactText": "آستانه قابل تنظیم رنگ قرمز/کهربایی/سبز داشته باشد؛60/80 مثال است.",
+      "local": "طبق تصمیم ۴.۶.۲،پیش‌فرض نمایشی ۶۰/۸۰ و low<high معتبر قابل‌تغییر؛unknown رنگ ارزیابی نمی‌گیرد.",
+      "code": [
+        {
+          "path": "app/lib/report-performance.mjs",
+          "line": 24,
+          "needle": "validPerformanceThresholds"
+        },
+        {
+          "path": "app/sections/ReportPerformance.tsx",
+          "line": 41,
+          "needle": "dr-threshold-controls"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/report-performance.test.mjs",
+          "line": 15,
+          "needle": "display thresholds validate"
+        },
+        {
+          "path": "tests/report-performance.browser.test.mjs",
+          "line": 4,
+          "needle": "historical score archive numeric"
+        }
+      ],
+      "boundary": "۶۰/۸۰ از تصمیم صریح مالک آمده،نه تبدیل مثال به قاعده؛فقط نمایش و بدون اثر حقوق. پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-06-AC-04",
+      "parent": "bpa_erp-apk.4.6",
+      "exactText": "هر ردیف sparkline ماهانه داشته باشد.",
+      "local": "هر شخص monthly sparkline از person.months همان پاسخ دارد؛ماه / امتیاز unknown صفرسازی یابه هم وصل نمی‌شود.",
+      "code": [
+        {
+          "path": "app/sections/ReportPerformance.tsx",
+          "line": 30,
+          "needle": "export function ReportPerformance"
+        },
+        {
+          "path": "app/lib/report-performance.mjs",
+          "line": 5,
+          "needle": "buildReportPerformance"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/report-performance.browser.test.mjs",
+          "line": 4,
+          "needle": "historical score archive numeric"
+        },
+        {
+          "path": "tests/report-performance.test.mjs",
+          "line": 4,
+          "needle": "approved midpoint weights"
+        }
+      ],
+      "boundary": "بی‌امتیاز پیام صریح دارد؛دادهٔ مصنوعی برای پرکردن روند ساخته نشد. پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-06-AC-05",
+      "parent": "bpa_erp-apk.4.6",
+      "exactText": "بالای جدول نمودار روند کلی باشد.",
+      "local": "روند کلی بالای جدول از performance.monthly همان API ووزن تعداد گزارش‌هاست.",
+      "code": [
+        {
+          "path": "app/sections/ReportPerformance.tsx",
+          "line": 16,
+          "needle": "dr-overall-trend"
+        },
+        {
+          "path": "app/lib/report-performance.mjs",
+          "line": 5,
+          "needle": "buildReportPerformance"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/report-performance.browser.test.mjs",
+          "line": 4,
+          "needle": "historical score archive numeric"
+        }
+      ],
+      "boundary": "نمودار بازه و unknown همان منبع را می‌گیرد؛ پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-06-AC-06",
+      "parent": "bpa_erp-apk.4.6",
+      "exactText": "پیش‌تنظیم این ماه/ماه قبل/3ماه اخیر و محدوده تاریخ و فیلتر محصول یا خط وجود داشته باشد.",
+      "local": "preset این ماه/قبل/سه‌ماه و range موجود؛طبق ۴.۶.۳ آرشیو مستقل از محصول و link عملکردتولیدِ دارای فیلتر محصول صریح است.",
+      "code": [
+        {
+          "path": "app/sections/DailyWorkReports.tsx",
+          "line": 35,
+          "needle": "performancePeriod"
+        },
+        {
+          "path": "app/api/daily-reports/route.ts",
+          "line": 8,
+          "needle": "performanceDateRange"
+        },
+        {
+          "path": "app/sections/ReportPerformance.tsx",
+          "line": 40,
+          "needle": "عملکرد تولید با فیلتر محصول"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/report-performance.browser.test.mjs",
+          "line": 4,
+          "needle": "historical score archive numeric"
+        },
+        {
+          "path": "tests/report-performance.test.mjs",
+          "line": 8,
+          "needle": "Tehran Jalali presets"
+        },
+        {
+          "path": "tests/management-report-filters.test.mjs",
+          "line": 1,
+          "needle": ""
+        }
+      ],
+      "boundary": "دامنهٔ اصلاح‌شدهٔ مالک: فیلتر محصول و خط در آرشیو ساخته نشد و فقط در عملکرد تولید است. نبود آن در آرشیو نقص نیست؛ backfill یا انتساب از نام مجاز نیست. پذیرش زنده صفر و والد باز است."
+    },
+    {
+      "id": "RPT-06-AC-07",
+      "parent": "bpa_erp-apk.4.6",
+      "exactText": "این ماه بر ماه شمسی/تهران حساب شود؛ مثال آبان1405 فقط آبان.",
+      "local": "ماه شمسی/تهران روی سرور با performanceDateRange و effectiveFilters؛مرز نیمه‌شب/ماه/سال ودستگاه منحرف آزمون دارند.",
+      "code": [
+        {
+          "path": "app/lib/report-performance.mjs",
+          "line": 26,
+          "needle": "performanceDateRange"
+        },
+        {
+          "path": "app/api/daily-reports/route.ts",
+          "line": 8,
+          "needle": "performanceDateRange"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/report-performance.test.mjs",
+          "line": 8,
+          "needle": "Tehran Jalali presets"
+        },
+        {
+          "path": "tests/report-performance.browser.test.mjs",
+          "line": 31,
+          "needle": "server Tehran month remains"
+        }
+      ],
+      "boundary": "آبان ۱۴۰۵ مثال fixture است؛ پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-06-AC-08",
+      "parent": "bpa_erp-apk.4.6",
+      "exactText": "preset و product در URL حفظ شوند.",
+      "local": "performance* در URL با preset/range/author/search/threshold/day حفظ؛خطای تاریخ تک‌روز قبلاًRED→GREEN شده است.",
+      "code": [
+        {
+          "path": "app/sections/DailyWorkReports.tsx",
+          "line": 35,
+          "needle": "performancePeriod"
+        },
+        {
+          "path": "app/sections/DailyWorkReports.tsx",
+          "line": 39,
+          "needle": "writeUrl"
+        },
+        {
+          "path": "app/sections/ReportPerformance.tsx",
+          "line": 40,
+          "needle": "عملکرد تولید با فیلتر محصول"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/report-performance-day.browser.test.mjs",
+          "line": 6,
+          "needle": "single-day"
+        },
+        {
+          "path": "tests/report-performance.browser.test.mjs",
+          "line": 4,
+          "needle": "historical score archive numeric"
+        }
+      ],
+      "boundary": "محصول طبق ۴.۶.۳ فقط در عملکرد تولید است؛archive مستقل. سایر query ها/draftguard محفوظ؛ پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-06-AC-09",
+      "parent": "bpa_erp-apk.4.6",
+      "exactText": "محتوای اصلی کمتر از2s باشد؛ پیش‌تجمیع ماهانه گزینه پیشنهادی.",
+      "local": "canonical formal ۴۰/۴۰،هر cold/warm ودو width ودو profile با raw<۲۰۰۰؛controlled max ۱۸۰۵ ٫ ۹۰۰۰۰۰۰۰۵۹۶۰۵ ms.",
+      "code": [
+        {
+          "path": "app/sections/ReportPerformance.tsx",
+          "line": 30,
+          "needle": "export function ReportPerformance"
+        },
+        {
+          "path": "scripts/benchmarks/reports-content-local/browser-benchmark.mjs",
+          "line": 1,
+          "needle": ""
+        }
+      ],
+      "tests": [
+        {
+          "path": "output/reports-local-followup-20261030/performance/reports-content-canonical-formal-summary-0d2.json",
+          "line": 1,
+          "needle": ""
+        },
+        {
+          "path": "tests/report-performance.browser.test.mjs",
+          "line": 31,
+          "needle": "server Tehran month remains"
+        }
+      ],
+      "boundary": "رکورد قدیمی ۱۳۸–۱۹۰ ms فقط warm synthetic بود؛final مستقل است. پیش‌تجمیع پیشنهاد،نه شرط؛servercold/networklive نامشخص."
+    },
+    {
+      "id": "RPT-07-AC-01",
+      "parent": "bpa_erp-apk.4.7",
+      "exactText": "صفحه‌بندی سرور حدود50یا بارگذاری تدریجی؛ اولین صفحه کمتر از2s.",
+      "local": "keyset/serverpage ۵۰ و canonical formal ۴۰/۴۰ با body کامل ۵۰ رخداد/DOM؛controlled max ۱۸۳۵ ٫ ۴۰۰۰۰۰۰۰۵۹۶۰۵ ms.",
+      "code": [
+        {
+          "path": "app/components/AuditReport.tsx",
+          "line": 17,
+          "needle": "export function AuditReport"
+        },
+        {
+          "path": "app/lib/management-report-data.mjs",
+          "line": 1,
+          "needle": ""
+        },
+        {
+          "path": "app/lib/management-report-filters.mjs",
+          "line": 43,
+          "needle": "pageSize"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/rpt07-audit.test.mjs",
+          "line": 6,
+          "needle": "audit interactive loader requests just 50"
+        },
+        {
+          "path": "tests/rpt07-audit.browser.test.mjs",
+          "line": 7,
+          "needle": "real SQLite audit UI"
+        },
+        {
+          "path": "output/reports-local-followup-20261030/performance/reports-content-canonical-formal-summary-0d2.json",
+          "line": 1,
+          "needle": ""
+        }
+      ],
+      "boundary": "Vite قدیمی/cold ناموفق با final عوض‌نامنشد؛servercold/live سنجیده نشده است."
+    },
+    {
+      "id": "RPT-07-AC-02",
+      "parent": "bpa_erp-apk.4.7",
+      "exactText": "ترتیب پایدار created_at DESC,id DESC با cursor و index متناسب.",
+      "local": "created_at DESC,id DESC،cursor خام و migration0116 افزایشی؛۶۰۱ رویداد هم‌زمان بدونتکرار/گم‌شدن fixture دارد.",
+      "code": [
+        {
+          "path": "app/api/audit-log/route.ts",
+          "line": 20,
+          "needle": "created_at DESC,id DESC"
+        },
+        {
+          "path": "app/lib/management-report-filters.mjs",
+          "line": 40,
+          "needle": "created_at < ?"
+        },
+        {
+          "path": "drizzle/0116_audit_report_keyset.sql",
+          "line": 1,
+          "needle": ""
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/rpt07-audit.test.mjs",
+          "line": 33,
+          "needle": "new additive116 indexes"
+        },
+        {
+          "path": "tests/report-audit-api.test.mjs",
+          "line": 20,
+          "needle": "audit API reaches all 601"
+        }
+      ],
+      "boundary": "پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-07-AC-03",
+      "parent": "bpa_erp-apk.4.7",
+      "exactText": "شماره ردیف بر ترتیب نمایش بعد از sort و در صفحه‌ها پیوسته offset+index+1 باشد.",
+      "local": "CollectionTable با numberRows و rowOffset=page*50 شماره راپس از sort بازتولیدمی‌کند؛صفحهٔ دوم ۵۱ تا ۱۰۰ آزموده شده است.",
+      "code": [
+        {
+          "path": "app/components/AuditReport.tsx",
+          "line": 78,
+          "needle": "numberRows rowOffset"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/rpt07-audit.browser.test.mjs",
+          "line": 7,
+          "needle": "real SQLite audit UI"
+        }
+      ],
+      "boundary": "sort ستون‌ها صریحاًهمانصفحه است؛ترتیب export سرورحفظ می‌شود؛ پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-07-AC-04",
+      "parent": "bpa_erp-apk.4.7",
+      "exactText": "شناسه رویداد ستون مستقل/ریز باشد و از بین نرود.",
+      "local": "event.id ستونی مستقل از entityId ودر Excel/چاپ محفوظ است.",
+      "code": [
+        {
+          "path": "app/components/AuditReport.tsx",
+          "line": 15,
+          "needle": "شناسه رویداد"
+        },
+        {
+          "path": "app/components/AuditReport.tsx",
+          "line": 79,
+          "needle": "event.id"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/rpt07-audit.browser.test.mjs",
+          "line": 7,
+          "needle": "real SQLite audit UI"
+        },
+        {
+          "path": "tests/report-audit-api.test.mjs",
+          "line": 20,
+          "needle": "audit API reaches all 601"
+        }
+      ],
+      "boundary": "پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-07-AC-05",
+      "parent": "bpa_erp-apk.4.7",
+      "exactText": "عملیات فارسی خوانا؛ کد خام در جزئیات حفظ شود.",
+      "local": "auditReportLabel فارسی خوانا؛کدخام فقطدر details محفوظ است و tooltip خام حذف شده.",
+      "code": [
+        {
+          "path": "app/lib/report-labels.mjs",
+          "line": 9,
+          "needle": "auditReportLabel"
+        },
+        {
+          "path": "app/components/AuditReport.tsx",
+          "line": 80,
+          "needle": "کد خام رویداد"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/rpt07-audit.test.mjs",
+          "line": 40,
+          "needle": "known payroll personnel actions"
+        },
+        {
+          "path": "tests/rpt07-audit.browser.test.mjs",
+          "line": 7,
+          "needle": "real SQLite audit UI"
+        }
+      ],
+      "boundary": "نام action هایحساس فقط شناسهٔ کدند؛هیچ IBAN/اطلاعاتپرسنلی در این گزارش نیست؛ پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-07-AC-06",
+      "parent": "bpa_erp-apk.4.7",
+      "exactText": "fallback ناشناخته و ثبت هشدار برای کد بی‌برچسب، معیار نهایی ستون بدون کد خام انگلیسی.",
+      "local": "کد بی‌برچسب «عنوان نامشخص» و warning یک‌بار برای هر کد؛ستون عملیات کد انگلیسی خام نشان نمی‌دهد.",
+      "code": [
+        {
+          "path": "app/lib/report-labels.mjs",
+          "line": 13,
+          "needle": "audit-label-missing"
+        },
+        {
+          "path": "app/components/AuditReport.tsx",
+          "line": 7,
+          "needle": "auditReportLabel"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/rpt07-audit.test.mjs",
+          "line": 15,
+          "needle": "unknown audit codes have Persian fallback"
+        }
+      ],
+      "boundary": "پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-07-AC-07",
+      "parent": "bpa_erp-apk.4.7",
+      "exactText": "فیلتر تاریخ/بخش/کاربر/جستجو در URL؛ reload/Back/اشتراک حفظ شود.",
+      "local": "from/to/area/user/q در URL؛query پارامتری،reload/Back و scope محرمانهٔهمان filter محفوظ است.",
+      "code": [
+        {
+          "path": "app/components/AuditReport.tsx",
+          "line": 17,
+          "needle": "export function AuditReport"
+        },
+        {
+          "path": "app/lib/management-report-filters.mjs",
+          "line": 32,
+          "needle": "auditPageQuery"
+        },
+        {
+          "path": "app/api/audit-log/route.ts",
+          "line": 20,
+          "needle": "created_at DESC,id DESC"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/rpt07-audit.browser.test.mjs",
+          "line": 19,
+          "needle": "audit URL filters"
+        },
+        {
+          "path": "tests/rpt07-audit.test.mjs",
+          "line": 11,
+          "needle": "audit exact user and literal search"
+        }
+      ],
+      "boundary": "پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-07-AC-08",
+      "parent": "bpa_erp-apk.4.7",
+      "exactText": "Excel همه نتایج فیلترشده را بدهد نه فقط صفحه فعلی؛ حجم زیاد job/streaming پیشنهادی.",
+      "local": "همهصفحاتهمان filter برای Excel/چاپ پیمایش؛binaryXLSX ۶۰۱ ردیف و cancel/race واقعی پوشش دارند.",
+      "code": [
+        {
+          "path": "app/components/AuditReport.tsx",
+          "line": 17,
+          "needle": "export function AuditReport"
+        },
+        {
+          "path": "app/lib/management-report-data.mjs",
+          "line": 1,
+          "needle": ""
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/rpt07-audit.browser.test.mjs",
+          "line": 7,
+          "needle": "real SQLite audit UI"
+        },
+        {
+          "path": "tests/rpt07-audit.test.mjs",
+          "line": 44,
+          "needle": "aborted full report traversal"
+        },
+        {
+          "path": "tests/rpt07-audit.browser.test.mjs",
+          "line": 52,
+          "needle": "Excel filter change"
+        }
+      ],
+      "boundary": "خروجی بزرگ فعلاًدر حافظهٔ مرورگر است؛job/streaming پیشنهاد،نه شرط اجرا نشده. پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-08-AC-01",
+      "parent": "bpa_erp-apk.4.8",
+      "exactText": "هر تب حداقل نمودار مرتبط برنامه‌درمقابل‌عملکرد/روند تولیدوضایعات/انحراف مصرف داشته باشد.",
+      "local": "هر ۹ تب نمودار مرتبط دارد؛ReportChart و panel/Flow/Audit از دادهٔ گزارش تولید می‌کنند.",
+      "code": [
+        {
+          "path": "app/components/ReportChart.tsx",
+          "line": 8,
+          "needle": "export function ReportChart"
+        },
+        {
+          "path": "app/components/workspaces/ManagementReportsView.tsx",
+          "line": 181,
+          "needle": "export function ManagementReportsView"
+        },
+        {
+          "path": "app/components/ProductionKpiScopePanel.tsx",
+          "line": 16,
+          "needle": "ProductionKpiScopePanel"
+        },
+        {
+          "path": "app/components/FlowReconciliationReport.tsx",
+          "line": 1,
+          "needle": ""
+        },
+        {
+          "path": "app/components/AuditReport.tsx",
+          "line": 17,
+          "needle": "export function AuditReport"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/rpt08-report-charts.browser.test.mjs",
+          "line": 16,
+          "needle": "RPT08 every tab chart"
+        },
+        {
+          "path": "tests/rpt08-chart.test.mjs",
+          "line": 3,
+          "needle": "RPT08 raw chart quantities"
+        }
+      ],
+      "boundary": "پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-08-AC-02",
+      "parent": "bpa_erp-apk.4.8",
+      "exactText": "نمودار RTL با رقم فارسی و چاپ در PDF باشد.",
+      "local": "ReportChart dir=rtl،عدد fa-IR و CSS چاپ؛۱۸ نمای fixture و ۹ PDF تاریخی موجودند.",
+      "code": [
+        {
+          "path": "app/components/ReportChart.tsx",
+          "line": 12,
+          "needle": "dir=\"rtl\""
+        },
+        {
+          "path": "app/components/report-chart.css",
+          "line": 1,
+          "needle": ""
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/rpt08-report-charts.browser.test.mjs",
+          "line": 16,
+          "needle": "RPT08 every tab chart"
+        }
+      ],
+      "boundary": "آزمون‌ها روی fixture مصنوعی‌اند؛ هیچ PDF خام واقعی تولید یا در این گزارش ارائه نشده است. پذیرش زنده صفر و والد باز است."
+    },
+    {
+      "id": "RPT-08-AC-03",
+      "parent": "bpa_erp-apk.4.8",
+      "exactText": "داده نمودار از همان endpoint جدول باشد نه کوئری با دامنه متفاوت.",
+      "local": "نمودار از همان پاسخ/ردیف خام گزارش وبدون fetch مستقل ساخته می‌شود؛unknown صفرنمی‌شود.",
+      "code": [
+        {
+          "path": "app/components/ReportChart.tsx",
+          "line": 8,
+          "needle": "export function ReportChart"
+        },
+        {
+          "path": "app/lib/report-chart.mjs",
+          "line": 1,
+          "needle": ""
+        },
+        {
+          "path": "app/components/workspaces/ManagementReportsView.tsx",
+          "line": 181,
+          "needle": "export function ManagementReportsView"
+        },
+        {
+          "path": "app/components/ProductionKpiScopePanel.tsx",
+          "line": 16,
+          "needle": "ProductionKpiScopePanel"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/rpt08-report-charts.browser.test.mjs",
+          "line": 6,
+          "needle": "RPT08 filtered report charts"
+        },
+        {
+          "path": "tests/rpt08-report-charts.browser.test.mjs",
+          "line": 60,
+          "needle": "RPT08 missing raw quantities"
+        },
+        {
+          "path": "tests/rpt08-chart.test.mjs",
+          "line": 1,
+          "needle": ""
+        }
+      ],
+      "boundary": "production نموداردامنهٔجهانی KPI راصریح می‌گوید؛audit فقط همان صفحهٔ سرور است،نه جمع تاریخچه. پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-08-AC-04",
+      "parent": "bpa_erp-apk.4.8",
+      "exactText": "ستون ویرایش اگر همه ردیف‌ها — است مخفی باشد؛ فقط با عملیات و مجوز واقعی نمایش یابد.",
+      "local": "ستون ویرایش کلین‌رومِ بدون عملیات حذف و revision/history حفظ شده؛ عملیات واقعی مسیرهای دیگر بازنویسی نشد.",
+      "code": [
+        {
+          "path": "app/components/workspaces/ManagementReportsView.tsx",
+          "line": 630,
+          "needle": "row.revision"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/rpt08-report-charts.browser.test.mjs",
+          "line": 6,
+          "needle": "RPT08 filtered report charts"
+        },
+        {
+          "path": "tests/rpt08-report-charts.browser.test.mjs",
+          "line": 35,
+          "needle": "RPT08 order and Lot anchors"
+        }
+      ],
+      "boundary": "پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-08-AC-05",
+      "parent": "bpa_erp-apk.4.8",
+      "exactText": "کد برنامه،دستور وLot در همه جدول‌ها لینک منشأ درست داشته باشد.",
+      "local": "ReportSourceLink با ID واقعی برنامه/دستور/Lot؛legacyorder فقط uniquepersistedcode و unknown بی‌لینک؛exactfocus تاریخی فراتر ۳۰۰ حفظ است.",
+      "code": [
+        {
+          "path": "app/components/ReportSourceLink.tsx",
+          "line": 6,
+          "needle": "href="
+        },
+        {
+          "path": "app/lib/report-source-lineage.mjs",
+          "line": 4,
+          "needle": "HAVING COUNT(*)=1"
+        },
+        {
+          "path": "app/components/workspaces/ManagementReportsView.tsx",
+          "line": 181,
+          "needle": "export function ManagementReportsView"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/rpt08-lineage.test.mjs",
+          "line": 4,
+          "needle": "report workflow resolves exact unique"
+        },
+        {
+          "path": "tests/rpt08-source-focus.test.mjs",
+          "line": 11,
+          "needle": "root forms source focus"
+        },
+        {
+          "path": "tests/rpt08-report-charts.browser.test.mjs",
+          "line": 66,
+          "needle": "RPT08 historical and missing order links"
+        }
+      ],
+      "boundary": "شناسه/نامحدسییا fetch والدبرایخوانندهٔغیرمجازساختهنشد؛ پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "RPT-08-AC-06",
+      "parent": "bpa_erp-apk.4.8",
+      "exactText": "لینک پرونده/برنامه/ردیابی Lot کلیک میانی تب جدید پشتیبانی کند.",
+      "local": "anchor مشترک native و URLSearchParams بدون preventDefault است؛click میانیبرنامه واقعاًpopup ساخت و order/Lothref واقعی دارند.",
+      "code": [
+        {
+          "path": "app/components/ReportSourceLink.tsx",
+          "line": 6,
+          "needle": "href="
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/rpt08-report-charts.browser.test.mjs",
+          "line": 44,
+          "needle": "RPT08 plan link really selects"
+        },
+        {
+          "path": "tests/rpt08-report-charts.browser.test.mjs",
+          "line": 35,
+          "needle": "RPT08 order and Lot anchors"
+        }
+      ],
+      "boundary": "popup مستقل برای هر نوع منبع جدا اجرا نشده است؛ سازوکار anchor بومی مشترک است و کلیک میانی برنامه و href های order/Lot شاهد دارند. پذیرش زنده صفر و والد باز است."
+    },
+    {
+      "id": "bpa_erp-apk.4.2.3",
+      "parent": "bpa_erp-apk.4.2",
+      "exactText": "حفظ شناسه مستقل محصول در برنامه ماهانه پیش از تعیین BOM\nActual27Oct source/data shape: monthly production_plans storesproduct_name string and optionalbom_revision_id; factorymonthlytarget iscreated BEFOREAbdoli choosesone/multipleBOMs.14activeallparentBOMblank;1405/08currentcohort4hasnochildorders, older10resolveviaexplicitorderBOMIDs. RPT83 mustmarkcurrent4productidentityunknown, notguessbyname. Futureaddexplicitvalidatedproduct_id onNEWmonthlyplanwrites from user-selectedexistingcanonicalproduct (notBOM-dependent); preservelegacyname/history/noauto-namebackfill. Manager/Abdoli privacy+edit/audit unchanged; oldclients/legacyunknown handledexplicitly. Aligncanonicalidentityservice: explicitplanproduct plusBOM/orderconsistency, conflictsunknown/incomplete. Existing4mayberesolvedONLYexplicitauthorizedauditedselection, notbyinference. No newSKUs/BOM/stock or order creation authorized bythisissue. Coordinateadditivemigrationnumber:backuphealthcurrentlyreserves0099unregistered; neveroverwrite. TestsnewIDvalidation/unauthorized/legacyunknown/conflict and actualcopy+restore/livegates. CurrentRPTlineagefix14synthetic10derived4unknown andrealcurrent4unknown iscorrectconservativebehavior.",
+      "local": "شناسهٔمستقل product_id و validation تراکنشی / nullable migration بدون backfill موجود؛۱۹/۱۹ ازجمله nonnullupdate/closeGREEN؛باگجدیدیا RED ساختگیادعانشد.",
+      "code": [
+        {
+          "path": "app/api/production-plans/route.ts",
+          "line": 36,
+          "needle": "productId"
+        },
+        {
+          "path": "drizzle/0117_monthly_plan_product.sql",
+          "line": 1,
+          "needle": ""
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/monthly-product-id.test.mjs",
+          "line": 23,
+          "needle": "update and close cannot remap"
+        },
+        {
+          "path": "tests/monthly-product-migration.test.mjs",
+          "line": 1,
+          "needle": ""
+        }
+      ],
+      "boundary": "متن کارت شامل ادعاهای تاریخی ۲۷ اکتبر است؛وضعیت دادهٔ امروز از آن استنتاج نشد. پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    },
+    {
+      "id": "bpa_erp-apk.4.2.4",
+      "parent": "bpa_erp-apk.4.2",
+      "exactText": "اصلاح توضیح هویت والد در شیت تشخیصی تعارض خارج از فیلتر\nIndependent round3review P3minor, NOT currentrealdata blocker: scopeSheets excluded knownvalidparent A/conflictingchild B underfilterB constructsdiagnostic row product_id:null/resolutionunresolved eventhoughAPI provenance parent_product_id=A and priorityplan_bom known. Maincohortcounts/totals/filtercorrect, rawparentA/childBIDcolumns retained; realcurrentaudit0conflictingorderproducts. Evidence output/reports-scope-02282/review-round3.md +review-round3-probe.log. Futurecarry explicit resolverresult/provenance ontoexcludedissue rows or safelyderiveONLYvalidatedparentproductbasis; distinguishdanglingrawparentIDs,no nameguess. TestbinaryXLSXdiagnostics acrossvalidparentconflict/missingparent/filterexcluded. DeferP3outsidefixloop perreviewpolicy, finalbranchreviewmustsee. No businessdatarewrite/newcodes.",
+      "local": "resolver معتبرپیش‌از filter و provenance شیت diagnostic محفوظ؛rawdangling با validatedID یکی نیست؛۱۴ آزمون API/binaryXLSX موجود GREEN.",
+      "code": [
+        {
+          "path": "app/lib/report-plan-scope.mjs",
+          "line": 59,
+          "needle": "product_resolution"
+        },
+        {
+          "path": "app/lib/report-plan-scope-client.mjs",
+          "line": 33,
+          "needle": "issue.product_lineage"
+        }
+      ],
+      "tests": [
+        {
+          "path": "tests/report-plan-excluded-lineage.test.mjs",
+          "line": 51,
+          "needle": "API issue retains actual resolver"
+        },
+        {
+          "path": "tests/report-plan-excluded-lineage.test.mjs",
+          "line": 62,
+          "needle": "real RTL binary XLSX"
+        }
+      ],
+      "boundary": "متن کارت شامل ادعاهای تاریخی ۲۷ اکتبر است؛وضعیت دادهٔ امروز از آن استنتاج نشد. پذیرش زندهٔ این نوبت صفر و والد باز است؛ گیت انتشار مستقل است."
+    }
+  ],
+  "readFiles": [
+    {
+      "path": "app/lib/display-clock.mjs",
+      "sha256": "72fc090f878eba35e23eceb165088fc424967b64f568046c8285cca28dd6e5bc"
+    },
+    {
+      "path": "app/lib/report-time.mjs",
+      "sha256": "3f84f0fedd35d00cffaea45be43e3988f0eec55839eac7c146c2b93efdcb48f5"
+    },
+    {
+      "path": "app/page.tsx",
+      "sha256": "75dba3d0a271e6a5f7843ab06ff1d4f2c1904af3cdc8cc3a3e9f717df4b2bec0"
+    },
+    {
+      "path": "app/components/workspaces/ManagementReportsView.tsx",
+      "sha256": "5e9a24dd1a59bd2a38acb9e8dedf6a58b2c148239b93c5f330ce4b37c4d8c549"
+    },
+    {
+      "path": "app/lib/report-plan-scope.mjs",
+      "sha256": "b839da8e695eab1a708df004eeb48ebd8e09c0ed8d4bf69a73fa7005f76776c9"
+    },
+    {
+      "path": "app/components/ProductionKpiScopePanel.tsx",
+      "sha256": "e2b10a2cb9a2122b97649fdc0e4f00f4a8b1bf87099bfefa2e382ae14958a79c"
+    },
+    {
+      "path": "app/components/useScopedProductionKpis.ts",
+      "sha256": "c7eb9dc16d76b1823c455fdf460520f63877284af2c83720af2123574ec44af8"
+    },
+    {
+      "path": "app/lib/report-plan-scope-client.mjs",
+      "sha256": "d67f56ff66d7500fd30be3c242ea55d6b1c876a8d47cd78d127b23f36a334483"
+    },
+    {
+      "path": "app/components/workspaces/ConsumptionVarianceView.tsx",
+      "sha256": "b7e32c0fefa49a5b5666c5303fd1c86f89cc1cb24b7cf0c25f5af34b922c6c2f"
+    },
+    {
+      "path": "app/components/VarianceOrderPicker.tsx",
+      "sha256": "bdb1c2bc0498594c11693b6dcc2281299fc236638f764ca78b90090c8d1fb354"
+    },
+    {
+      "path": "app/sections/ReportPerformance.tsx",
+      "sha256": "da0890318d08e5104cd7e7ee054c230839023df16e48ffec86706fcf6fd8d7ac"
+    },
+    {
+      "path": "app/sections/DailyWorkReports.tsx",
+      "sha256": "81e201881bc3ddd890c0a5b009a7a653752efdb8d24063d8b970b7229042aecd"
+    },
+    {
+      "path": "app/lib/report-performance.mjs",
+      "sha256": "2e3d48ec687a814b3f432df5b6a0cc14efdc53e8dd273c057ff26f9baf51253a"
+    },
+    {
+      "path": "app/components/AuditReport.tsx",
+      "sha256": "7d8ceb0aed7796cd8feb839beee4a3d12e8ca2194f5cc9c711cab3ae766dfeb7"
+    },
+    {
+      "path": "app/api/audit-log/route.ts",
+      "sha256": "1fc608f7f551d48483d07b90cacc48afcd1d195b3fff4984f77d1fe4a8f1b460"
+    },
+    {
+      "path": "app/components/ReportChart.tsx",
+      "sha256": "cf1ef5f283a1f1f6b728a7f41247553f221c03d8e74fff8f12998d4ebda51caa"
+    },
+    {
+      "path": "app/components/ReportSourceLink.tsx",
+      "sha256": "f5e7edd65e50df037179a7ab8b86c1e467321a346af5fc66f492fd4586dd6d7b"
+    },
+    {
+      "path": "tests/header-timezone.test.mjs",
+      "sha256": "467931e3b146089dabae18ce148179efcc2215cd141b69b055a1fab23bac2cec"
+    },
+    {
+      "path": "tests/report-clock-parity.browser.test.mjs",
+      "sha256": "d6b11a3ac5b697e616df8d62d72045e437f4837f5639373aa79eb2702cfe2d9d"
+    },
+    {
+      "path": "tests/report-plan-scope.test.mjs",
+      "sha256": "455d3fff0dbb6f246522bc65d0c9ecea8399f368ca9fcdd37f0ccc944f50e729"
+    },
+    {
+      "path": "tests/report-plan-scope.browser.test.mjs",
+      "sha256": "d6697db6e3f0677b4a058783f2691b66f9817539d4b184e72ad4811362cc4b68"
+    },
+    {
+      "path": "tests/report-plan-scope-client.test.mjs",
+      "sha256": "fbd1163f97ae70637075ecf771f33ce13db5bb24d9c6f21d9365c480211a0c99"
+    },
+    {
+      "path": "tests/consumption-variance.browser.test.mjs",
+      "sha256": "4d12a5b968532a8b810a2dd0b00a36fa78221e8db97c590847aea421d59887aa"
+    },
+    {
+      "path": "tests/system-alerts.test.mjs",
+      "sha256": "c82b29be76ab9171d408f4d0cf5b974b3b2ffd565e2d878f0ecfb2344c19c15f"
+    },
+    {
+      "path": "tests/system-alerts.browser.test.mjs",
+      "sha256": "4bfe16c83a2279b7ea0f292713f500970c3917e50f12dd77234198bbc2c37c37"
+    },
+    {
+      "path": "tests/report-performance.browser.test.mjs",
+      "sha256": "cf342062794108e8eb3a721c17a94a15efecfca90951b6d378c98953e7de012a"
+    },
+    {
+      "path": "tests/rpt07-audit.browser.test.mjs",
+      "sha256": "fd6de0237041ae6f2ccfa52ac219df1325bccd1597abf0a096c241576ed47d77"
+    },
+    {
+      "path": "tests/rpt08-report-charts.browser.test.mjs",
+      "sha256": "2e19a27be83a5e8e286dadea411f0f51c536a93f0f04511833db28138c27aa11"
+    },
+    {
+      "path": "tests/report-export-instant.test.mjs",
+      "sha256": "505bed3f94212a47c19993225ed19d096a2bba4eeb2df5b70b0913f7225066ee"
+    },
+    {
+      "path": "app/sections/DailyReportDiscussion.tsx",
+      "sha256": "d6d117b7e87f5518700d34f15a4c075c7cc08e41f650c2caefc2be0d49a4230e"
+    },
+    {
+      "path": "tests/daily-report-display-time.test.mjs",
+      "sha256": "35688166d361b389e53b49486fa2ade0b98b12a6ab6f8b423f96cf995a142587"
+    },
+    {
+      "path": "tests/daily-report-discussion-time.test.mjs",
+      "sha256": "67062f7339d7bd94c25fcfc1967ddf965b2f46202bad03411b98916ee116429a"
+    },
+    {
+      "path": "tests/display-clock.test.mjs",
+      "sha256": "5c8811d069633863627e5e8005073c4c0d3851f39b54e93086a519e0f7bd7de1"
+    },
+    {
+      "path": "tests/display-clock-integration.test.mjs",
+      "sha256": "229e249db9129bf6101ec3a0d2ea1029c7a78666076c692713290008dfbffc59"
+    },
+    {
+      "path": "app/lib/report-page.mjs",
+      "sha256": "ebff626fd127a773f18599cdab912c13a22c118712c84574f7d9bfcdefa5b589"
+    },
+    {
+      "path": "app/api/daily-reports/route.ts",
+      "sha256": "d2fd61f3ce59c3146c419132c1c1703aa2e42dce1c003379646c8ab280d50227"
+    },
+    {
+      "path": "tests/report-wire-instants.test.mjs",
+      "sha256": "48af5e1369f8fc04dd60268deee90c3eed370a8d813fa7af525562d5ec699c20"
+    },
+    {
+      "path": "tests/report-instant-contract.test.mjs",
+      "sha256": "fc9dd69eb506a9be0c34c2ce276d74325326eda89f95193df2aeea3773b8a5b0"
+    },
+    {
+      "path": "tests/daily-work-reports.test.mjs",
+      "sha256": "26a56fffcc4d20f3b80923138decaac01bc74469c215d5e723ab58a9c3824bca"
+    },
+    {
+      "path": "app/lib/report-day-bounds.mjs",
+      "sha256": "687f527ea75b49f82f8b14d78a3433fc95e4f7061c604e1bc29e82e6144d2048"
+    },
+    {
+      "path": "app/lib/flow-report-data.mjs",
+      "sha256": "08ef077edff2b5a0fef92cf91f73a2bb8e196f6752f3c33fea18f64db3d4ca85"
+    },
+    {
+      "path": "app/lib/management-report-filters.mjs",
+      "sha256": "541f1b5c8356400aa55e2b66b1ad2d3837562b9f7eb2d5c19c5d1ff5614b3e65"
+    },
+    {
+      "path": "tests/report-historical-day.test.mjs",
+      "sha256": "f60deba6c9bac4e496b52d4d0c7e6873692279c9e7ca9e5a22da57861fed417c"
+    },
+    {
+      "path": "tests/display-clock.browser.test.mjs",
+      "sha256": "248d50d998394e6e9162e1c9aeca437618b14c53ef8d0f9bc7a692dad454d9ce"
+    },
+    {
+      "path": "scripts/test-unit.mjs",
+      "sha256": "50b3d4519d007e24ee25c0498e8dff0dc88776d28e6e1db3783538780e25b898"
+    },
+    {
+      "path": ".github/workflows/liara.yml",
+      "sha256": "d3964e2a0da944fd7f959996bb5e30d5dea47b359b9522eb4d77d0b0677d9c3f"
+    },
+    {
+      "path": "tests/report-time.test.mjs",
+      "sha256": "c9288584ed6e19995ba621541b9e9bbab5f296ac833670ad613403b3082c355d"
+    },
+    {
+      "path": "app/components/workspaces/PpcView.tsx",
+      "sha256": "a35ed24b4c740ca59bdc75cf8f211d5f683b0d84b677dc0f9a617ac54dbe7880"
+    },
+    {
+      "path": "app/components/workspaces/ProgressView.tsx",
+      "sha256": "9f76c504ca072edcdef1048a16550fe9f5fa2028d2246913d6da5c810f0d72d1"
+    },
+    {
+      "path": "app/api/production-kpis/route.ts",
+      "sha256": "f8a1e97c401b03897ee978f7f1e9fc450b188b3232b48b8a60a1066c71cf9d46"
+    },
+    {
+      "path": "app/lib/cleanroom-production-report.mjs",
+      "sha256": "e660326ff84da808f7697f3887e6a1af628e266d9977c5040c731de17f8ffcfe"
+    },
+    {
+      "path": "tests/cleanroom-production-report.test.mjs",
+      "sha256": "29f7972a19ae19df036bb498f8d1ed43dcb4994e305065689c16b0515deaa01f"
+    },
+    {
+      "path": "app/components/ProductionAchievement.tsx",
+      "sha256": "1c70aa996a3b155bcf89b1ebbca8a82bec92fa6d88cbe7f2fcd81824d1c91d47"
+    },
+    {
+      "path": "tests/rpt03-surplus.test.mjs",
+      "sha256": "6b6da397d00ee3ae8f054898e466e16bc64be764cd0fbf38451b1f7878b55012"
+    },
+    {
+      "path": "tests/rpt03-surplus.browser.test.mjs",
+      "sha256": "a2520ad800c5b76b8a062a0ab1284b9adfa676f9a8d5431d895adf3fdeab89f9"
+    },
+    {
+      "path": "app/api/consumption-variance/route.ts",
+      "sha256": "e39f44b876fea5b94179dfc75e07719e91042e91800256250130165584b78d85"
+    },
+    {
+      "path": "tests/consumption-variance-api.test.mjs",
+      "sha256": "dc691aff25999672f451e2ba5815c4fb0e9d986e2974c0f47a5d3890c0a82bf6"
+    },
+    {
+      "path": "app/components/variance-order-picker.css",
+      "sha256": "de8b8d6bff778bb26641f8a5c1cf28eb91b36184dc1a3c271b70a41466fa5146"
+    },
+    {
+      "path": "app/lib/background-refresh.mjs",
+      "sha256": "30fc1be04fe8a0820a657ea36328df5493a34ef4b42380ed2b9594c8ef3b577c"
+    },
+    {
+      "path": "scripts/benchmarks/alerts-local/browser-benchmark.mjs",
+      "sha256": "637dc61b4ced26f1b898fd207b57925f2c18a59a6c5031915ad5b895d2852e7d"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/performance/canonical-rpt05-formal-summary-0d2.json",
+      "sha256": "8e39ac966ac93a4a7de62705b1943a2670c421c8a3cd89e9365eb4ce338e1dc1"
+    },
+    {
+      "path": "tests/purchase-receipt-ui.test.mjs",
+      "sha256": "7f225d871c7bda75f0534f5926b5176b7aa2eb7acc752cc69b04210270980974"
+    },
+    {
+      "path": "tests/report-performance.test.mjs",
+      "sha256": "aa06c11011613a7f431b1be4681223d651207e2e13dd12608b42ed351557cbec"
+    },
+    {
+      "path": "tests/management-report-filters.test.mjs",
+      "sha256": "5670591ac930477bea9e70617bad2cb1928895d46566c392c11debee7970dcaa"
+    },
+    {
+      "path": "tests/report-performance-day.browser.test.mjs",
+      "sha256": "46196ddf6c1bbccbdce352419af157800e2e106ff7c5a7c43a0b10c950adea7a"
+    },
+    {
+      "path": "scripts/benchmarks/reports-content-local/browser-benchmark.mjs",
+      "sha256": "0d1fbc0095b71271868a82b9387413f386454b59c96f5e04f7097e2aa34e5d11"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/performance/reports-content-canonical-formal-summary-0d2.json",
+      "sha256": "dc0e9e437e9dcbe85a5c4ca6f562fd5c2dae8c81c25a19fc1be69ce8f293e22f"
+    },
+    {
+      "path": "app/lib/management-report-data.mjs",
+      "sha256": "ef6824b71a84c3cc9bdcefd218966cdae71ef139bafe4a890789a4453ddf66a1"
+    },
+    {
+      "path": "tests/rpt07-audit.test.mjs",
+      "sha256": "674a88dc08b17e553ffb5111523c77ec9e023f2411532cb51ca394be825866e2"
+    },
+    {
+      "path": "drizzle/0116_audit_report_keyset.sql",
+      "sha256": "e02694984a4adb0f43f90102711594d487b965ef0456ac71db48c21fe2563b62"
+    },
+    {
+      "path": "tests/report-audit-api.test.mjs",
+      "sha256": "85fa0aca49ceec1ead66bc3d5087bc3b3f63b0ea5ba360377842b54bbc238526"
+    },
+    {
+      "path": "app/lib/report-labels.mjs",
+      "sha256": "cd0adf35fa051d6928eb49105cebb230534995d0e707f75d72e38ba7149d4159"
+    },
+    {
+      "path": "app/components/FlowReconciliationReport.tsx",
+      "sha256": "4ca97e95d2f8a79c15aa411ab8285a4da678b1eea029802a5a12a5ad258b0cb4"
+    },
+    {
+      "path": "tests/rpt08-chart.test.mjs",
+      "sha256": "51d395059178242811c030e745690294a79934a185105905f2fd7d81fe4f81cf"
+    },
+    {
+      "path": "app/components/report-chart.css",
+      "sha256": "fdcd7c71faf8433e19ec41bafa053f36b36c26fba4ee929343c6f2abfd36aafc"
+    },
+    {
+      "path": "app/lib/report-chart.mjs",
+      "sha256": "a36d17510427d27d29b5022c0b3aff3bac7f98eaffa8c93b195b1e8d294e25fa"
+    },
+    {
+      "path": "app/lib/report-source-lineage.mjs",
+      "sha256": "f61530d764b125054c2c867a55158e4d76f4b87efcb5021467c964908c14de87"
+    },
+    {
+      "path": "tests/rpt08-lineage.test.mjs",
+      "sha256": "ff4ad033d89c1f5bdb3de31a477ddcbf8a1927f6455d57751b3f95a9c3c14d24"
+    },
+    {
+      "path": "tests/rpt08-source-focus.test.mjs",
+      "sha256": "2305babd69f17fa4ca582caf58d0425c535bf1cceed0cb5b29d2f0ebae30493c"
+    },
+    {
+      "path": "app/api/production-plans/route.ts",
+      "sha256": "bc4f0a6aefaad6364e90cd25b963e2b2cc4fb7c6c866eb3b0647b50b9de4850e"
+    },
+    {
+      "path": "drizzle/0117_monthly_plan_product.sql",
+      "sha256": "1e6cf1f623c93331571332af4b48a61d826bf3007f5055b59bc6415106f08f6e"
+    },
+    {
+      "path": "tests/monthly-product-id.test.mjs",
+      "sha256": "1e117ac325d314fa36004ee19eefc8480137b0acf40e2eea3062ca11faafbe7d"
+    },
+    {
+      "path": "tests/monthly-product-migration.test.mjs",
+      "sha256": "5eade2713d116519c8514bb11ab59e5ad5bb96cc2815e72ff01f65213ed25b24"
+    },
+    {
+      "path": "tests/report-plan-excluded-lineage.test.mjs",
+      "sha256": "5886dbe6d043f6dd116f796613a9eaf5a43789ac7fd95a8635c69cd1f9fffed4"
+    }
+  ],
+  "method": "Readonly per-criterion inspection of actual current source and existing assertions; this auditor ran no new tests. Root fresh full unit completed 2413 tests/2412 pass/0 fail/1 intentional portable skip; precise portable passed1/1 separately. Root whole browser completed126files/232tests/0skips/all exits0. These independent full results do not mean60live acceptances.",
+  "childReferenceFile": "beads-rpt-children-decisions-local-reference.json",
+  "childReferenceSha256": "3cc2ddb6f059ba4dc6160689bb95b7174299ee9143f92a2a8923ebec36d49ded",
+  "ownerDecisionRefs": [
+    "bpa_erp-apk.4.6.1",
+    "bpa_erp-apk.4.6.2",
+    "bpa_erp-apk.4.6.3"
+  ],
+  "rootFullEvidence": {
+    "unitSummary": "unit-full-2026-10-30T17-26-38-423Z/summary.json",
+    "browserSummary": "browser-full-0d2/summary.json",
+    "unitTests": 2413,
+    "unitPass": 2412,
+    "unitFail": 0,
+    "unitSkip": 1,
+    "portableSeparatePass": 1,
+    "browserFiles": 126,
+    "browserTests": 232,
+    "browserSkip": 0,
+    "liveAcceptances": 0,
+    "safeSummary": "full-gates-local-safe-summary.json",
+    "postBothSourceBusinessPreservation": "final-production-source-business-preservation.json"
+  },
+  "newTestsExecutedByAuditor": false,
+  "rootFullResultsReferenced": true
+}
