@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as form from '../app/lib/purchase-form.mjs';
 import {purchaseSnapshotCaughtUp} from '../app/lib/purchase-committed-state.mjs';
-import {loadSystemAlerts} from './helpers/system-alerts-component.mjs';
 import fs from 'node:fs';import ts from 'typescript';import React from 'react';import {createRequire} from 'node:module';import {renderToStaticMarkup} from 'react-dom/server';
 const require=createRequire(import.meta.url),component={};
 new Function('require','exports',ts.transpileModule(fs.readFileSync(new URL('../app/components/purchase-receipt.tsx',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText)((id)=>id==='../lib/purchase-form.mjs'?form:require(id),component);
@@ -62,7 +61,10 @@ test('receipt trace exposes exact receipt and movement links without guessing re
 });
 
 // Extract and render the actual existing component; do not mirror its filter.
-const alertsExports={SystemAlertsView:loadSystemAlerts()};
+const pageSource=ts.createSourceFile('page.tsx',fs.readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8'),ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+const alertsNode=pageSource.statements.find(node=>ts.isFunctionDeclaration(node)&&node.name?.text==='SystemAlertsView'),alertsExports={};
+assert.ok(alertsNode,'actual SystemAlertsView exists');
+new Function('require','exports','useMemo','formatNumber',ts.transpileModule(alertsNode.getText(pageSource)+'\nexports.SystemAlertsView=SystemAlertsView;',{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText)(require,alertsExports,React.useMemo,value=>Number(value).toLocaleString('fa-IR'));
 test('actual manager alerts retain purchased and partial receipts and remove only fully received requests',()=>{
  const render=purchases=>renderToStaticMarkup(React.createElement(alertsExports.SystemAlertsView,{items:[],products:[],revisions:[],lines:[],purchases,releases:[],orders:[],onNavigate:()=>{}}));
  for(const status of ['purchased','partially_received']){const html=render([{id:'P',subject:'ماندهٔ دریافت نمونه',status}]);assert.match(html,/خریدهای منتظر تحویل انبار/,status);assert.doesNotMatch(html,/هیچ مورد بازی نیازمند اقدام نیست/,status);}

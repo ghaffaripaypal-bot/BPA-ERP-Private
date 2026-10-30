@@ -2177,24 +2177,6 @@ textarea:focus {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
 }
-
-.alert-snapshot-head {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:16px 0 8px;}
-.alert-snapshot-time {min-width:0;}
-.alert-snapshot-time bdi {display:inline-block;unicode-bidi:isolate;white-space:nowrap;}
-.alert-snapshot-time small {display:block;margin-top:4px;color:var(--muted);}
-.alert-snapshot-state {font-size:.86rem;color:var(--muted);line-height:1.9;}
-.alert-setup-checklist {margin-top:20px;padding:18px;border:1px solid var(--border,#d9e4eb);border-radius:16px;background:var(--surface,#fff);}
-.alert-setup-checklist > summary {cursor:pointer;font-weight:700;line-height:2;}
-.alert-setup-checklist .action-alert-grid {margin-top:14px;}
-.alert-count-reconciliation {font-weight:700;}
-.alert-skeleton {min-height:400px;}
-.alert-skeleton-summary {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;}
-.alert-skeleton-summary i,.alert-skeleton-card {display:block;border-radius:16px;background:linear-gradient(90deg,#e5edf2,#f3f7fa,#e5edf2);background-size:200% 100%;animation:alert-skeleton-pulse 1.5s ease infinite;}
-.alert-skeleton-summary i {min-height:110px;}
-.alert-skeleton-card {min-height:210px;margin-top:18px;}
-@keyframes alert-skeleton-pulse {to{background-position:-200% 0;}}
-@media (max-width:600px) {.alert-snapshot-head{align-items:stretch;}.alert-skeleton-summary{gap:8px;}.alert-skeleton-summary i{min-height:90px;}.alert-setup-checklist{padding:14px;}}
-@media (prefers-reduced-motion:reduce) {.alert-skeleton-summary i,.alert-skeleton-card{animation:none;}}
 .action-alert {
   border-top: 4px solid #7c9a8e;
   display: grid;
@@ -8213,14 +8195,3 @@ tbody tr:hover { background: #f1f8fb; }
 .purchase-receipt-selected {display:block;color:#116447;margin-block:8px;}
 @media(max-width:600px){.purchase-receipt-editor{padding:12px;}.purchase-receipt-inputs{grid-template-columns:1fr;}.purchase-receipt-balances{grid-template-columns:1fr;}.purchase-receipt-trace>article{padding:12px;}}
 @media print{body:has(.purchase-detail) .operation-feedback{display:none!important;}.purchase-receipt-readback{display:block!important;font-size:10px;}.purchase-receipt-trace>article,.purchase-receipt-balances article{break-inside:avoid;}.purchase-receipt-trace header button{display:none!important;}.purchase-receipt-balances{grid-template-columns:1fr 1fr;}}
-
-.audit-report .report-global-filters{align-items:end;flex-wrap:wrap}
-.audit-report .report-global-filters form{min-width:0;display:flex;flex-wrap:wrap;gap:8px;align-items:end}
-.audit-report .report-global-filters label,.audit-report input,.audit-report select{min-width:0;max-width:100%}
-.audit-report .table-subline,.audit-report bdi{overflow-wrap:anywhere}
-.audit-full-print,.audit-print-guide{display:none}
-@media print{.audit-report .collection-table,.audit-report .report-updated{display:none!important}.audit-report .audit-full-print{display:block}.audit-report:not(:has(.audit-full-print)) .audit-print-guide{display:block}.audit-full-print table{width:100%;font-family:Vazir,sans-serif;direction:rtl}.audit-full-print td,.audit-full-print th{text-align:right;overflow-wrap:anywhere}}
-
-@media(max-width:760px){.management-reports[data-report=audit] .audit-report tr:not(.report-expanded)>td[data-label='شناسه رویداد']{display:flex}}
-@media print{.audit-full-print tr{display:table-row!important}.audit-full-print th,.audit-full-print td{display:table-cell!important}}
-.audit-report .mobile-card-table tbody tr{content-visibility:visible;contain-intrinsic-size:none}

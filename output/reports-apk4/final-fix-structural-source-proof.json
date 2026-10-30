@@ -1,9 +1,0 @@
-{
-  "baseline": "6ab8c2adf00e1436fd07c693c80f744e714e57e2",
-  "scope": "All tracked files excluding tests/, docs/, output/, .beads/; Git blob identities from baseline versus staged tree",
-  "files": 794,
-  "baselineSha256": "ce8704e9b7ced20ce91bc785035e62b38915e617ed13b62225d14f793dfbcd1a",
-  "stagedSha256": "ce8704e9b7ced20ce91bc785035e62b38915e617ed13b62225d14f793dfbcd1a",
-  "productionUnchanged": true,
-  "changed": []
-}

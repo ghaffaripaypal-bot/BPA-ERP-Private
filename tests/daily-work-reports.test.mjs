@@ -1,4 +1,3 @@
-import * as reportTime from '../app/lib/report-time.mjs';
 import * as performance from '../app/lib/report-performance.mjs';
 import * as penalties from '../app/lib/daily-report-penalties.mjs';
 import test from 'node:test';
@@ -22,7 +21,7 @@ function fixture(){
  const files=new Map();const bucket={async head(key){return files.get(key)||null;},async get(key){const f=files.get(key);return f?{...f,body:'FILE',writeHttpMetadata(h){h.set('Content-Type','application/pdf');}}:null;},async put(key,_body,options){files.set(key,{size:100,...options});}};
  const auth={requireSessionUser:async()=>{if(!user)throw Error('AUTH_REQUIRED');return user;},requireRolePermission:async()=>{if(deny)throw Error('ROLE_PERMISSION_DENIED');},hasRolePermission:async()=>!deny,canCreatePurchaseRequest:()=>true};
  const daily=module('db/daily-work-reports.ts',{'../app/lib/daily-work-report.mjs':fixtureHelpers,'../app/lib/daily-report-penalties.mjs':penalties});
- const mocks={'../../lib/report-time.mjs':reportTime,'../../lib/sterile-case.mjs':sterileCase,'../../lib/report-performance.mjs':performance,'cloudflare:workers':{env:{BPA_FILES:bucket}},'../../../db':{getD1:()=>adapter},'../../../db/auth':auth,'../../../db/daily-work-reports':daily,'../../lib/daily-work-report.mjs':fixtureHelpers,'../../lib/operation-payload.mjs':hashes};
+ const mocks={'../../lib/sterile-case.mjs':sterileCase,'../../lib/report-performance.mjs':performance,'cloudflare:workers':{env:{BPA_FILES:bucket}},'../../../db':{getD1:()=>adapter},'../../../db/auth':auth,'../../../db/daily-work-reports':daily,'../../lib/daily-work-report.mjs':fixtureHelpers,'../../lib/operation-payload.mjs':hashes};
  let smsCalls=[],smsResult={sent:true,provider:'test'};const reminders=module('db/daily-report-reminders.ts',{'./sms':{sendWorkflowSms:async(...args)=>{smsCalls.push(args);return smsResult;}},'./daily-work-reports':daily,'../app/lib/daily-work-report.mjs':fixtureHelpers});
  const api=module('app/api/daily-reports/route.ts',mocks);
  const fileApi=module('app/api/files/route.ts',{...mocks,'../../../db/purchase-access':{purchaseReadScope:async()=>({sql:'1',args:[]})},'../../lib/appearance.mjs':{ownsBackground:()=>false}});
@@ -200,7 +199,7 @@ test('performance uses all filtered submitted reports beyond pagination, keeps z
  const ids=f.db.prepare('SELECT id FROM daily_work_reports ORDER BY report_date').all();for(const [i,r] of ids.entries())if(i<60)f.db.prepare("INSERT INTO daily_report_reviews VALUES(?,?,1,'usr-milad-zamani','زمانی','2026-12-01','req')").run(r.id,i===0?0:100);
  f.setUser({id:'usr-b',displayName:'ب',roleTitle:'انبار'});await f.post({reportDate:'2026-09-22'});await f.post({action:'draft',reportDate:'2026-09-23',requestId:'draft-performance-002'});
  f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'زمانی',roleTitle:'مدیر'});
- const out=await(await f.get('?mode=inbox&period=all&performance=1&authorId=usr-a')).json();assert.equal(out.reports.length,0);assert.equal(out.nextOffset,null);assert.equal(out.performance.totals.submitted,61);assert.equal(out.performance.totals.rated,60);assert.equal(out.performance.totals.unrated,1);assert.equal(out.performance.totals.average,5900/60);assert.equal(out.performance.people[0].months.length,3);
+ const out=await(await f.get('?mode=inbox&period=all&performance=1&authorId=usr-a')).json();assert.equal(out.reports.length,0);assert.equal(out.nextOffset,null);assert.equal(out.performance.totals.submitted,61);assert.equal(out.performance.totals.rated,60);assert.equal(out.performance.totals.unrated,1);assert.equal(out.performance.totals.average,98.3);assert.equal(out.performance.people[0].months.length,3);
  const range=await(await f.get('?mode=inbox&period=range&from=2026-09-22&to=2026-09-23&performance=1&authorId=usr-a')).json();assert.equal(range.performance.totals.average,50);assert.equal(range.performance.totals.submitted,2);
  f.setUser({id:'usr-b',displayName:'ب',roleTitle:'انبار'});const self=await(await f.get('?period=all&performance=1')).json();assert.equal(self.performance.totals.submitted,1);assert.equal(self.performance.totals.average,null);assert.equal(self.performance.people.length,1);assert.equal(self.performance.people[0].userId,'usr-b');assert.equal((await f.get('?performance=1&authorId=usr-a')).status,403);
 });
@@ -297,7 +296,7 @@ test('a concurrent winning approval cannot be overwritten or create a second fir
 test('future interval grading is refused and approval leaves both score tables empty',async()=>{const f=fixture();try{const r=(await(await f.post({})).json()).report;f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'مدیر'});for(const scoreBand of [0,1,2,3,4,5,6]){assert.equal((await f.post({action:'review',id:r.id,scoreBand,requestId:'disabled-band-001'})).status,409);assert.equal((await f.post({action:'approve',id:r.id,scoreBand,requestId:'disabled-band-002'})).status,400);}assert.equal((await f.post({action:'approve',id:r.id,requestId:'no-band-approve-001'})).status,200);assert.equal(f.db.prepare('SELECT COUNT(*) n FROM daily_report_reviews').get().n,0);assert.equal(f.db.prepare('SELECT COUNT(*) n FROM daily_report_review_bands').get().n,0);}finally{f.db.close();}});
 test('interval analytics keep exact historical scores and aggregate honest bounds',()=>{
  const rows=[{userId:'a',authorName:'الف',reportDate:'2026-10-19',score:80},{userId:'a',authorName:'الف',reportDate:'2026-10-20',score:60,scoreBand:3},{userId:'a',authorName:'الف',reportDate:'2026-10-21',score:null}];
- const out=performance.buildReportPerformance(rows);assert.equal(out.totals.average,65);assert.equal(out.totals.averageLower,60);assert.equal(out.totals.averageUpper,70);assert.equal(out.totals.rated,2);assert.equal(out.people[0].trend[0].score,80);assert.equal(out.people[0].trend[1].score,null);assert.equal(out.people[0].trend[1].scoreLower,40);assert.equal(out.people[0].trend[1].scoreUpper,60);
+ const out=performance.buildReportPerformance(rows);assert.equal(out.totals.average,null);assert.equal(out.totals.averageLower,60);assert.equal(out.totals.averageUpper,70);assert.equal(out.totals.rated,2);assert.equal(out.people[0].trend[0].score,80);assert.equal(out.people[0].trend[1].score,null);assert.equal(out.people[0].trend[1].scoreLower,40);assert.equal(out.people[0].trend[1].scoreUpper,60);
 });
 
 test('historical interval precision survives new approval and stays visible to its author',async()=>{const f=fixture();try{const r=(await(await f.post({})).json()).report;f.db.prepare("INSERT INTO daily_report_reviews VALUES(?,60,1,'usr-milad-zamani','مدیر','2026-10-19','legacy-band')").run(r.id);f.db.prepare('INSERT INTO daily_report_review_bands(report_id,band) VALUES(?,3)').run(r.id);const before=f.db.prepare('SELECT * FROM daily_report_review_bands').all();f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'مدیر'});assert.equal((await f.post({action:'approve',id:r.id,requestId:'legacy-band-approve'})).status,200);f.setUser({id:'usr-a',displayName:'الف'});assert.equal((await(await f.get()).json()).mine.reviewScoreBand,3);assert.deepEqual(f.db.prepare('SELECT * FROM daily_report_review_bands').all(),before);}finally{f.db.close();}});
@@ -339,31 +338,4 @@ test('unapproved discussion cannot be marked read and receipt migration matches 
  const normalize=s=>s.trim().replace(/;$/,'').replace(/\s+/g,' ');
  assert.equal(normalize(f.daily.dailyReportReadSchema),normalize(readFileSync(new URL('drizzle/0081_daily_report_message_reads.sql',root),'utf8')));
  f.db.close();
-});
-
-
-test('performance presets filter actual SQLite reports by Tehran Jalali months and preserve score history',async()=>{
- const f=fixture();try{await f.post({});const original=f.db.prepare('SELECT * FROM daily_work_reports').get();
- const current=performance.performanceDateRange('this_month',new FixtureDate());
- const previous=performance.performanceDateRange('last_month',new FixtureDate());
- for(const [id,day,score,band] of [['preset-start',current.from,0,null],['preset-end',current.to,100,null],['preset-previous',previous.from,60,3]]){
- const row={...original,id,report_date:day};f.db.prepare(`INSERT OR REPLACE INTO daily_work_reports(${Object.keys(row)}) VALUES(${Object.keys(row).map(()=>'?')})`).run(...Object.values(row));
- f.db.prepare("INSERT INTO daily_report_reviews VALUES(?,?,1,'usr-milad-zamani','مدیر','2026-10-19',?)").run(id,score,id);if(band)f.db.prepare('INSERT INTO daily_report_review_bands VALUES(?,?)').run(id,band);
- }
- const before=f.db.prepare('SELECT * FROM daily_report_reviews ORDER BY report_id').all();
- f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'مدیر'});
- for(const preset of ['this_month','last_month','last3months']){const response=await f.get('?mode=inbox&performance=1&period='+preset);assert.equal(response.status,200);const out=await response.json();assert.deepEqual(out.effectiveFilters,{period:preset,...performance.performanceDateRange(preset,new FixtureDate())});assert.equal(out.performance.totals.rated,preset==='this_month'?2:preset==='last_month'?1:3);assert.equal(out.performance.totals.average,50);}
- assert.equal((await f.get('?performance=1&period=wrong')).status,400);
- assert.equal((await f.get('?performance=1&period=range&from=2026-10-30&to=2026-10-01')).status,400);
- assert.deepEqual(f.db.prepare('SELECT * FROM daily_report_reviews ORDER BY report_id').all(),before);
- }finally{f.db.close();}
-});
-
-test('performance DTO emits only known instant fields as explicit ISO without mutating history or ordinary daily reports',async()=>{
- const f=fixture();try{const row=(await(await f.post({})).json()).report;
- f.db.prepare("UPDATE daily_work_reports SET created_at='2026-10-29 09:01:02',submitted_at='2026-10-29 09:02:03',updated_at='2026-10-29T09:03:04',seen_at='' WHERE id=?").run(row.id);
- f.db.prepare("INSERT INTO daily_report_reviews VALUES(?,0,1,'usr-milad-zamani','مدیر','2026-10-29 09:04:05','legacy-instant')").run(row.id);
- const before=f.db.prepare('SELECT * FROM daily_work_reports WHERE id=?').get(row.id),ordinary=await(await f.get()).json(),out=await(await f.get('?performance=1&period=all&reportId='+row.id)).json();
- assert.equal(out.mine.createdAt,'2026-10-29T09:01:02.000Z');assert.equal(out.mine.submittedAt,'2026-10-29T09:02:03.000Z');assert.equal(out.mine.updatedAt,null);assert.equal(out.mine.reviewedAt,'2026-10-29T09:04:05.000Z');assert.equal(out.mine.seenAt,null);assert.equal(out.focused.createdAt,out.mine.createdAt);assert.equal(out.mine.reportDate,f.today);assert.equal(out.today,f.today);assert.equal(ordinary.mine.createdAt,'2026-10-29 09:01:02');assert.equal(ordinary.mine.updatedAt,'2026-10-29T09:03:04');assert.deepEqual(f.db.prepare('SELECT * FROM daily_work_reports WHERE id=?').get(row.id),before);
- }finally{f.db.close();}
 });

@@ -19,7 +19,7 @@ export function parsePlanScope(params,now=new Date()){
   start:period.start,end_exclusive:period.end,plan_status:'active',
   production_basis:'plan_id_lifetime_declared_accepted_plus_repaired',
   period_production_basis:'same_plan_cohort_declarations_by_work_date',
-  product_basis:'explicit_plan_product_or_legacy_bom_lineage'};
+  product_basis:'plan_bom_or_unambiguous_child_order_bom_product_id'};
 }
 
 function quantity(value){
@@ -57,20 +57,10 @@ function planProduct(p,orders){
  if(child_orders.some(o=>!o.product_id))reasons.push('unresolved_child_bom_product_id');
  if(childProducts.size>1)reasons.push('conflicting_child_product_ids');
  let product_id=parent_product_id,product_resolution=parent_product_id?'plan_bom':'unresolved';
- if(p.explicit_product_id==null&&parent_product_id&&[...childProducts].some(id=>id!==parent_product_id))reasons.push('conflicting_plan_order_product_id');
+ if(parent_product_id&&[...childProducts].some(id=>id!==parent_product_id))reasons.push('conflicting_plan_order_product_id');
  if(!parent_product_id&&child_orders.length&&!child_orders.some(o=>!o.product_id)&&childProducts.size===1){product_id=[...childProducts][0];product_resolution='child_order_bom';}
- const explicit_product_id=p.explicit_product_id??null,explicit_master_product_id=p.explicit_master_product_id||null;
- // NULL alone identifies historical plans. A dangling/blank explicit choice
- // must never fall back to a BOM, order, or coincidentally matching name.
- if(explicit_product_id!==null){
-  if(!explicit_master_product_id)reasons.push('invalid_explicit_plan_product_id');
-  if(parent_product_id&&parent_product_id!==explicit_master_product_id)reasons.push('conflicting_explicit_plan_bom_product_id');
-  if([...childProducts].some(id=>id!==explicit_master_product_id))reasons.push('conflicting_explicit_plan_order_product_id');
-  product_id=reasons.length?null:explicit_master_product_id;
-  product_resolution=product_id?'explicit_plan_product':'unresolved';
- }
  if(!product_id)reasons.push('unresolved_bom_product_id');
- return {product_id,product_resolution,product_lineage:{explicit_product_id,explicit_master_product_id,parent_bom_revision_id,parent_product_id,parent_bom_product_id:p.parent_bom_product_id||null,child_orders,consistent:reasons.length===0},reasons};
+ return {product_id,product_resolution,product_lineage:{parent_bom_revision_id,parent_product_id,parent_bom_product_id:p.parent_bom_product_id||null,child_orders,consistent:reasons.length===0},reasons};
 }
 
 export async function readPlanKpis(db,scope,now=new Date()){
@@ -78,9 +68,8 @@ export async function readPlanKpis(db,scope,now=new Date()){
  // One SQLite statement: cohort and declaration snapshots cannot drift between
  // reads. No schema creation/repair, pagination, work-order-code/name joins.
  const snapshot=await db.prepare(`WITH plans AS (
-  SELECT p.id,p.plan_code,p.plan_month,p.target_count,p.product_name,p.product_id AS explicit_product_id,e.id AS explicit_master_product_id,p.bom_revision_id,b.product_id AS parent_bom_product_id,m.id AS parent_product_id
+  SELECT p.id,p.plan_code,p.plan_month,p.target_count,p.product_name,p.bom_revision_id,b.product_id AS parent_bom_product_id,m.id AS parent_product_id
   FROM production_plans p LEFT JOIN bom_revisions b ON b.id=p.bom_revision_id AND p.bom_revision_id<>''
-  LEFT JOIN products e ON e.id=p.product_id
   LEFT JOIN products m ON m.id=b.product_id AND b.product_id<>'' WHERE p.status='active'
  ), orders AS (
   SELECT o.id,o.plan_id,o.bom_revision_id,b.product_id AS bom_product_id,m.id AS product_id
@@ -91,7 +80,7 @@ export async function readPlanKpis(db,scope,now=new Date()){
   SELECT w.id,w.plan_id,w.work_date,w.accepted_count,w.repaired_count,w.scrap_count
   FROM workflow_records w JOIN plans p ON p.id=w.plan_id
   WHERE w.form_type='production' AND w.result<>'cancelled'
- ) SELECT json_object('plans',(SELECT json_group_array(json_object('id',id,'plan_code',plan_code,'plan_month',plan_month,'target_count',target_count,'product_name',product_name,'explicit_product_id',explicit_product_id,'explicit_master_product_id',explicit_master_product_id,'bom_revision_id',bom_revision_id,'parent_product_id',parent_product_id,'parent_bom_product_id',parent_bom_product_id)) FROM plans),
+ ) SELECT json_object('plans',(SELECT json_group_array(json_object('id',id,'plan_code',plan_code,'plan_month',plan_month,'target_count',target_count,'product_name',product_name,'bom_revision_id',bom_revision_id,'parent_product_id',parent_product_id,'parent_bom_product_id',parent_bom_product_id)) FROM plans),
  'orders',(SELECT json_group_array(json_object('id',id,'plan_id',plan_id,'bom_revision_id',bom_revision_id,'product_id',product_id,'bom_product_id',bom_product_id)) FROM (SELECT * FROM orders ORDER BY id)),
  'declarations',(SELECT json_group_array(json_object('id',id,'plan_id',plan_id,'work_date',work_date,'accepted_count',accepted_count,'repaired_count',repaired_count,'scrap_count',scrap_count)) FROM declarations)) AS snapshot`).bind().first();
  if(!snapshot||typeof snapshot.snapshot!=='string')throw Error('خواندن کامل منابع گزارش انجام نشد.');
@@ -103,7 +92,7 @@ export async function readPlanKpis(db,scope,now=new Date()){
   let month;try{month=sourcePlanMonth(p.plan_month);}catch{if(!scope.product_id||!product.product_id||product.product_id===scope.product_id||product.reasons.length)issues.push({plan_id:p.id,reason:'invalid_plan_month'});continue;}
   if(month!==scope.period&&!(scope.include_overdue&&month<scope.period))continue;
   if(product.product_id&&!productOptions.has(product.product_id))productOptions.set(product.product_id,{id:product.product_id,name:p.product_name||product.product_id});
-  for(const reason of product.reasons)issues.push({plan_id:p.id,reason,product_id:product.product_id,product_resolution:product.product_resolution,product_lineage:product.product_lineage});
+  for(const reason of product.reasons)issues.push({plan_id:p.id,reason,product_lineage:product.product_lineage});
   if(scope.product_id&&product.product_id!==scope.product_id)continue;
   const target=quantity(p.target_count),linked=data.declarations.filter(w=>w.plan_id===p.id),records=[];
   if(target===null)issues.push({plan_id:p.id,reason:'invalid_target_quantity'});
@@ -127,7 +116,7 @@ export async function readPlanKpis(db,scope,now=new Date()){
    produced_in_period:'همان برنامه‌ها و همان تعریف تعداد، فقط ثبت‌های تاریخ تولید در ماه منتخب؛ مستقل از جمع کلین‌روم و روزهای بسته‌بندی.',
    scrap:'ضایعات ثبت تولید غیرابطال‌شده همین برنامه‌ها در تمام تاریخ‌ها؛ به تعداد خروج اعلامی افزوده نمی‌شود.',
    today_produced:'خروج اعلامی همین برنامه‌ها فقط در تاریخ امروز به وقت تهران؛ تاریخ مبنا در پاسخ گزارش آمده است.',
-   product:'برنامه جدید: شناسه صریح محصول منتخب، مستقل از BOM؛ شناسه نامعتبر یا تعارض با BOM و دستور، هویت نامشخص دارد. برنامه تاریخی فاقد شناسه صریح: BOM معتبر خود برنامه؛ در نبود آن فقط دستورهای واقعی غیرابطال‌شده با BOM موجود، محصول یکتا و ارتباط کامل. BOMهای متفاوت همان محصول یک هویت‌اند. تعارض دستور با BOM معتبر برنامه تاریخی با مسئله صریح مشخص است و هویت تاریخی بازنویسی نمی‌شود؛ نام محصول مبنای تطبیق نیست.',
+   product:'شناسه محصول از BOM معتبر خود برنامه؛ در نبود آن فقط ارتباط واقعی شناسه برنامه با دستورهای غیرابطال‌شده و BOM آن‌ها با محصول موجود، به شرط یکتایی محصول و کامل بودن همه ارتباط‌ها. BOMهای متفاوت همان محصول یک هویت‌اند. تعارض با BOM معتبر برنامه بازنویسی نمی‌شود و با مسئله صریح مشخص است؛ نام محصول مبنای تطبیق نیست.',
    overdue:'برنامه فعال با ماه برنامه پیش از ماه منتخب؛ به معنی تأخیر بر مبنای تاریخ سررسید نیست.',
    unknown:'مقدار یا تاریخ نامعتبر، نامشخص برمی‌گردد و با صفر جایگزین نمی‌شود.',
    completeness:'جمع‌ها فقط مربوط به برنامه‌های با عضویت مشخص هستند؛ cohort_complete=false یعنی عضویت برخی سوابق نامشخص و جمع ارائه‌شده جزئی است. complete=false وجود مسئله در هویت، تاریخ یا مقدار منبع را نشان می‌دهد.'}};

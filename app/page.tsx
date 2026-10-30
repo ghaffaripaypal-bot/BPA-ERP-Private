@@ -1,9 +1,5 @@
 "use client";
-import {chartNumber,signedChartNumber} from './lib/report-chart.mjs';
-import {ReportSourceLink} from './components/ReportSourceLink';
-import {AuditReport} from './components/AuditReport';
 import LeaveEntitlement from './components/LeaveEntitlement';
-import {VarianceOrderPicker} from './components/VarianceOrderPicker';
 import ManualAttendance from './components/ManualAttendance';
 import type {EntitlementBalance} from './lib/leave-entitlement.mjs';
 import {createPayrollResponseGate,payrollFormSnapshot} from "./lib/payroll-response-state.mjs";
@@ -128,7 +124,7 @@ import { PersonnelPicker } from "./sections/PersonnelPicker";
 import { helperMinutes, moduleLaborMinutes, moduleParticipants, laborSummary } from "./lib/module-labor.mjs";
 import { definitionRequest } from "./lib/qc-definition-request.mjs";
 import { displayDigits, reportFilterSummary } from "./lib/display-format.mjs";
-import {cleanroomProductionQuantity,cleanroomProductionReport,cleanroomReportSheets,cleanroomProductionLot} from './lib/cleanroom-production-report.mjs';
+import {cleanroomProductionReport,cleanroomReportSheets,cleanroomProductionLot} from './lib/cleanroom-production-report.mjs';
 import { STAPLER_STAGES } from "./lib/stapler-pilot.mjs";
 import { roleAllowsView } from "./lib/role-policy.mjs";
 import { isQaOwner, QA_ROLE_TITLE } from "./lib/qa-role.mjs";
@@ -190,7 +186,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.24.0"
+const APP_VERSION = "0.23.1"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -1199,8 +1195,6 @@ type ConsumptionVarianceOrder = {
   responsibleName: string;
   status: string;
   planMonth: string;
-  acceptedQty?: number;
-  packedQty?: number;
 };
 type ConsumptionVarianceRow = {
   bomLineId: string;
@@ -1860,7 +1854,6 @@ type LotTrace = {
 };
 
 type WorkflowRecord = {
-  productionOrderId?: string;
   consumption?:ProductionConsumption|null;
   recordMode?:string;
   revision?:number;editHistory?:string;
@@ -4986,7 +4979,7 @@ export function ModuleForm({
   );
 }
 
-export function ProductionPlan({
+function ProductionPlan({
   plans,
   loading,
   loadError,
@@ -5006,10 +4999,7 @@ export function ProductionPlan({
 }) {
   const { openDialog, dialogNode } = useActionDialog();
   const [showForm, setShowForm] = useState(false);
-  const [showArchive, setShowArchive] = useState(()=>typeof window!=="undefined"&&!!new URLSearchParams(window.location.search).get("plan"));
-  const [focusedPlanId,setFocusedPlanId]=useState(()=>typeof window==='undefined'?'':new URLSearchParams(window.location.search).get("plan")||'');
-  useEffect(()=>{const restore=()=>{const id=new URLSearchParams(location.search).get("plan")||'';setFocusedPlanId(id);if(id)setShowArchive(true);};window.addEventListener("popstate",restore);return()=>window.removeEventListener("popstate",restore);},[]);
-  const focusedPlans=focusedPlanId?plans.filter(plan=>plan.id===focusedPlanId):plans;
+  const [showArchive, setShowArchive] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [savedCode, setSavedCode] = useState("");
@@ -5017,8 +5007,8 @@ export function ProductionPlan({
     { key: "line-1", productId: "", targetCount: "", priority: "normal" },
   ]);
   const planLineSequence = useRef(1);
-  const activePlans = focusedPlans.filter((plan) => plan.status !== "closed");
-  const archivedPlans = focusedPlans.filter((plan) => plan.status === "closed");
+  const activePlans = plans.filter((plan) => plan.status !== "closed");
+  const archivedPlans = plans.filter((plan) => plan.status === "closed");
   const latestPlan = activePlans[0];
   const today = new Date();
   const due = new Date(today);
@@ -5051,7 +5041,6 @@ export function ProductionPlan({
           startDate: form.get("startDate"),
           dueDate: form.get("dueDate"),
           lines: planLines.map((line) => ({
-            productId: line.productId,
             productName:
               activeProducts.find((product) => product.id === line.productId)
                 ?.name || "",
@@ -5238,7 +5227,6 @@ export function ProductionPlan({
 
   return (
     <section>
-      {focusedPlanId&&<p className="notice" role="status">{focusedPlans.length?"برنامه انتخاب‌شده از پیوند منبع":"شناسه برنامه در داده‌های مجاز یافت نشد"} · <bdi>{focusedPlanId}</bdi> <button type="button" className="secondary" onClick={()=>{const url=new URL(location.href);url.searchParams.delete("plan");if(pushAppLocation(window.history.state,"",url.pathname+url.search))setFocusedPlanId('');}}>نمایش همه برنامه‌ها</button></p>}
       <div className="welcome-row compact">
         <div>
           <p className="eyebrow">از هدف ماهانه تا برنامه اجرایی تولید</p>
@@ -9446,21 +9434,7 @@ export function InjectionMaterialRequestsPanel({
   );
 }
 
-export function FormsView(props:Parameters<typeof FormsViewContent>[0]) {
-  const requestedId=props.initialOrderId?.trim();
-  if(requestedId&&(props.initialFormType||'production')==='production'){
-    const allowed=allowedWorkflowTypes(props.currentUser).includes('production')&&roleAllowsView(props.currentUser.roleTitle,'forms')&&Boolean(props.currentUser.permissions?.find(p=>p.viewId==='forms')?.canView);
-    const order=allowed?props.productionOrders.find(row=>row.id===requestedId):undefined;
-    if(!order||order.status!=='released')return <section className="panel order-source-readonly" aria-label="منشأ دستور تولید">
-      <h1>منشأ دستور تولید</h1>
-      {order?<><h2><bdi>{order.orderCode}</bdi> · {order.productName}</h2><dl><dt>شناسه دستور</dt><dd><bdi>{order.id}</bdi></dd><dt>تاریخ دستور</dt><dd>{displayDigits(order.workDate)}</dd><dt>هدف</dt><dd>{formatNumber(order.targetCount)}</dd><dt>وضعیت</dt><dd>{({closed:'بسته‌شده',cancelled:'لغوشده',draft:'پیش‌نویس'} as Record<string,string>)[order.status]||'غیرقابل ثبت'}</dd></dl><p>این دستور برای ثبت روزانه باز نیست؛ اطلاعات منبع فقط برای مشاهده نمایش داده می‌شود.</p></>:<p>دستور مورد درخواست یافت نشد یا دسترسی مشاهدهٔ آن فعال نیست.</p>}
-      <a href="?view=forms&form=production">بازگشت به دستورهای باز</a>
-    </section>;
-  }
-  return <FormsViewContent {...props}/>;
-}
-
-function FormsViewContent({
+export function FormsView({
   initialFormType = "production",
   initialOrderId = "",
   onFormTypeChange,
@@ -9528,7 +9502,7 @@ function FormsViewContent({
     plans.find((plan) => plan.status === "active")?.id || plans[0]?.id || "",
   );
   const [selectedOrderId, setSelectedOrderId] = useState(
-    productionOrders.find((order) => order.id===initialOrderId&&order.status === "released")?.id || productionOrders.find((order) => order.status === "released")?.id || "",
+    productionOrders.find((order) => order.status === "released")?.id || "",
   );
   const [operatorPersonnelId, setOperatorPersonnelId] = useState("");
   const [personnelSearch, setPersonnelSearch] = useState("");
@@ -10935,8 +10909,8 @@ type ActionAlert = {
   buttonLabel: string;
   examples: string[];
 };
-export function SystemAlertsView({
-  loading=false, loadError="", onRetry, displayClock,
+function SystemAlertsView({
+  loading=false, loadError="", onRetry,
   items,
   products,
   revisions,
@@ -10946,7 +10920,7 @@ export function SystemAlertsView({
   orders,
   onNavigate,
 }: {
-  loading?: boolean; loadError?: string; onRetry?: () => void; displayClock?: DisplayClock;
+  loading?: boolean; loadError?: string; onRetry?: () => void;
   items: InventoryItem[];
   products: CatalogProduct[];
   revisions: BomRevision[];
@@ -10966,23 +10940,16 @@ export function SystemAlertsView({
         Number(item.currentQty) <= Number(item.minQty),
     );
     const withoutMinimum = items.filter((item) => Number(item.minQty) <= 0);
-    // Preserve the existing first-active-revision rule without rescanning all
-    // revisions and lines for every product on a large catalog.
-    const firstActiveRevision = new Map<string, BomRevision>();
-    for (const revision of revisions) if (revision.status === "active" && !firstActiveRevision.has(revision.productId)) firstActiveRevision.set(revision.productId, revision);
-    const revisionLineState = new Map<string, {count: number; unlinked: boolean}>();
-    for (const line of lines) {
-      const state = revisionLineState.get(line.bomRevisionId) || {count: 0, unlinked: false};
-      state.count++;state.unlinked ||= !line.catalogItemId;revisionLineState.set(line.bomRevisionId, state);
-    }
     const incompleteBom = products.filter(
       (product) =>
         Boolean(product.isActive) &&
         (() => {
-          const revision = firstActiveRevision.get(product.id);
+          const revision = revisions.find(
+            (row) => row.productId === product.id && row.status === "active",
+          );
           if (!revision) return true;
-          const state = revisionLineState.get(revision.id);
-          return !state?.count || state.unlinked;
+          const revisionLines = lines.filter((line) => line.bomRevisionId === revision.id);
+          return !revisionLines.length || revisionLines.some((line) => !line.catalogItemId);
         })(),
     );
     const pendingApproval = purchases.filter((request) => request.status === "pending" || request.status === "under_review");
@@ -11137,54 +11104,76 @@ export function SystemAlertsView({
         : null,
     ].filter((alert): alert is ActionAlert => Boolean(alert)).sort((left, right) => levelOrder[left.level] - levelOrder[right.level]);
   }, [items, lines, orders, products, purchases, releases, revisions]);
-  // A failed or partial source refresh must never replace the last complete
-  // snapshot. Its clock quality and timestamp are captured once with its counts.
-  const completeSnapshot = useMemo(() => {
-    if (loading || loadError) return null;
-    const clock = displayClock?.read();
-    return {alerts, epochMs: clock?.epochMs ?? Date.now(), clock: clock ? {...clock} : null};
-  }, [alerts, loading, loadError, displayClock]);
-  const [previousSnapshot, setPreviousSnapshot] = useState(completeSnapshot);
-  useEffect(() => { if (completeSnapshot) setPreviousSnapshot(completeSnapshot); }, [completeSnapshot]);
-  const snapshot = completeSnapshot || previousSnapshot;
-  // Error status is intentionally not inferred from localized text. Any source
-  // error (including denied access) hides cached counts and actions from the DOM.
-  if (!snapshot || loading || loadError) return <section className="action-alerts" aria-busy={loading}><h1>نیازمند اقدام</h1>
-    {snapshot && <div className="alert-snapshot-time">آخرین بازحساب کامل: <bdi dir="ltr">{formatReportInstant(new Date(snapshot.epochMs))}</bdi><small data-clock-status={snapshot.clock?.status || "device"} data-clock-source={snapshot.clock?.source || "device"}>{snapshot.clock ? displayClockLabel(snapshot.clock) : "ساعت دستگاه؛ مرجع سرور هنوز دریافت نشده است"}</small></div>}
-    <p className="alert-snapshot-state" role="status">شمارش‌ها و اقدام‌ها تا دریافت موفقِ کامل همه منابع پنهان‌اند.{snapshot ? " زمان آخرین تصویر کامل حفظ شده است." : ""}</p>
-    {loading ? <div className="alert-skeleton" role="status" aria-label="در حال دریافت هشدارها"><p>در حال دریافت همه منابع هشدارها…</p><div className="alert-skeleton-summary" aria-hidden="true"><i/><i/><i/></div><div className="alert-skeleton-card" aria-hidden="true"/></div> : <DataFeedback error={loadError} onRetry={onRetry} label="تمام منابع هشدارهای مدیریتی"/>}
-    <p className="muted">تا دریافت کامل موجودی، BOM، خرید، QC و دستورهای تولید، جمع هشدارها نمایش داده نمی‌شود.</p>
-  </section>;
-  const operational = snapshot.alerts.filter(alert => !["minimum", "bom"].includes(alert.id));
-  const setup = snapshot.alerts.filter(alert => ["minimum", "bom"].includes(alert.id));
-  const count = (rows: ActionAlert[]) => rows.reduce((sum, alert) => sum + alert.count, 0);
-  const operationalCount = count(operational), setupCount = count(setup), allCount = count(snapshot.alerts);
-  const severity = {critical: "فوری", warning: "امروز", info: "برنامه‌ریزی"};
-  const alertCard = (alert: ActionAlert, configuration = false) => <article className={`panel action-alert ${alert.level}`} key={alert.id} data-alert-id={alert.id}>
-    <span className="badge">{configuration ? "تنظیمات" : severity[alert.level]} · {formatNumber(alert.count)} مورد</span>
-    <h3>{alert.title}</h3><p>{alert.detail}</p>
-    {alert.examples.length > 0 && <small className="action-examples">نمونه: {alert.examples.join("، ")}</small>}
-    <dl><div><dt>مسئول پیگیری</dt><dd>{alert.owner}</dd></div><div><dt>اقدام بعدی</dt><dd>{alert.nextStep}</dd></div></dl>
-    <button type="button" className="row-edit" onClick={() => onNavigate(alert.target)}>{alert.buttonLabel}</button>
-  </article>;
-  return <section className="action-alerts" aria-busy={loading} data-operational-count={operationalCount} data-setup-count={setupCount} data-all-count={allCount}>
-    <div className="welcome-row compact"><div><p className="eyebrow">کنترل مدیریتی روزانه</p><h1>نیازمند اقدام</h1>
-      <p className="muted">اقدام‌های عملیاتی از چک‌لیست تکمیل تنظیمات جدا هستند؛ هر کارت مسیر پیگیری همان بخش را نشان می‌دهد.</p>
-    </div><span className="revision-chip">{`${formatNumber(operationalCount)} مورد عملیاتی باز`}</span></div>
-    <div className="alert-snapshot-head"><div className="alert-snapshot-time">آخرین بازحساب کامل: <bdi dir="ltr">{formatReportInstant(new Date(snapshot.epochMs))}</bdi>
-      <small data-clock-status={snapshot.clock?.status || "device"} data-clock-source={snapshot.clock?.source || "device"}>{snapshot.clock ? displayClockLabel(snapshot.clock) : "ساعت دستگاه؛ مرجع سرور هنوز دریافت نشده است"}</small>
-    </div><button type="button" className="secondary" disabled={loading || !onRetry} onClick={onRetry}>تازه‌سازی هشدارها</button></div>
-    <p className="alert-snapshot-state" role="status">تصویر کامل از آخرین داده‌های دریافت‌شده؛ بازحساب پس از تغییر منابع و تازه‌سازی دوره‌ای انجام می‌شود.</p>
-    <div className="action-summary" aria-label="خلاصه موارد نیازمند اقدام">{(["critical", "warning", "info"] as const).map(level => <article className={`panel ${level}`} key={level}><span>{severity[level]}</span><strong>{formatNumber(count(operational.filter(alert => alert.level === level)))}</strong><small>مورد باز</small></article>)}</div>
-    <div className="action-alert-grid">{operational.length ? operational.map(alert => alertCard(alert)) : <article className="panel action-alert-empty"><b>{setup.length ? "✓ هیچ مورد عملیاتی بازی نیازمند اقدام نیست." : "✓ هیچ مورد بازی نیازمند اقدام نیست."}</b><p>منابع دریافت‌شده از نظر هشدارهای عملیاتی بررسی شدند؛ تکمیل تعاریف در بخش تنظیمات جداست.</p></article>}</div>
-    <article className="panel alert-guidance"><h3>منطق این صفحه</h3><p>هشدارهای عملیاتی به ترتیب فوری، امروز و برنامه‌ریزی آمده‌اند. یک قلم ممکن است در بیش از یک کارت مرتبط شمرده شود؛ جمع بالا تعداد یافته‌هاست، نه تعداد اقلام یکتا.</p>
-      <p className="alert-count-reconciliation">جمع تصویر: {formatNumber(operationalCount)} عملیاتی + {formatNumber(setupCount)} تنظیمات = {formatNumber(allCount)} مورد</p>
-    </article>
-    <details className="alert-setup-checklist"><summary>چک‌لیست تکمیل تنظیمات <span className="badge">{formatNumber(setupCount)} مورد تنظیمات</span></summary>
-      <p className="muted">نبود حد سفارش و اتصال ناقص BOM، تکمیل داده‌های پایه هستند و در جمع اقدامات عملیاتی بالا حساب نمی‌شوند.</p>
-      <div className="action-alert-grid">{setup.length ? setup.map(alert => alertCard(alert, true)) : <p>مورد بازی در چک‌لیست تنظیمات این تصویر وجود ندارد.</p>}</div>
-    </details>
-  </section>;
+  if(loading||loadError)return <section><h1>نیازمند اقدام</h1><DataFeedback loading={loading} error={loadError} onRetry={onRetry} label="تمام منابع هشدارهای مدیریتی"/><p className="muted">تا دریافت کامل موجودی، BOM، خرید، QC و دستورهای تولید، جمع هشدارها نمایش داده نمی‌شود.</p></section>;
+  return (
+    <section>
+      <div className="welcome-row compact">
+        <div>
+          <p className="eyebrow">کنترل مدیریتی روزانه</p>
+          <h1>نیازمند اقدام</h1>
+          <p className="muted">
+            این صفحه از موجودی، BOM، خرید، QC و ابلاغ تولید ساخته می‌شود؛ هر
+            کارت شما را به همان بخش عملیاتی می‌برد.
+          </p>
+        </div>
+        <span className="revision-chip">
+          {formatNumber(alerts.reduce((sum, alert) => sum + alert.count, 0))}{" "}
+          مورد باز
+        </span>
+      </div>
+      <div className="action-summary" aria-label="خلاصه موارد نیازمند اقدام">
+        {(["critical", "warning", "info"] as const).map((level) => (
+          <article className={`panel ${level}`} key={level}>
+            <span>{level === "critical" ? "فوری" : level === "warning" ? "امروز" : "برنامه‌ریزی"}</span>
+            <strong>{formatNumber(alerts.filter((alert) => alert.level === level).reduce((sum, alert) => sum + alert.count, 0))}</strong>
+            <small>مورد باز</small>
+          </article>
+        ))}
+      </div>
+      <div className="action-alert-grid">
+        {alerts.length ? (
+          alerts.map((alert) => (
+            <article
+              className={`panel action-alert ${alert.level}`}
+              key={alert.id}
+            >
+              <span className="badge">{formatNumber(alert.count)} مورد</span>
+              <h3>{alert.title}</h3>
+              <p>{alert.detail}</p>
+              {alert.examples.length > 0 && <small className="action-examples">نمونه: {alert.examples.join("، ")}</small>}
+              <dl>
+                <div><dt>مسئول پیگیری</dt><dd>{alert.owner}</dd></div>
+                <div><dt>اقدام بعدی</dt><dd>{alert.nextStep}</dd></div>
+              </dl>
+              <button
+                type="button"
+                className="row-edit"
+                onClick={() => onNavigate(alert.target)}
+              >
+                {alert.buttonLabel}
+              </button>
+            </article>
+          ))
+        ) : (
+          <article className="panel action-alert-empty">
+            <b>✓ هیچ مورد بازی نیازمند اقدام نیست.</b>
+            <p>
+              ثبت‌های فعلی از نظر هشدارهای پایه انبار، BOM، خرید، QC و ابلاغ
+              بررسی شده‌اند.
+            </p>
+          </article>
+        )}
+      </div>
+      <article className="panel alert-guidance">
+        <h3>منطق این صفحه</h3>
+        <p>
+          این فهرست زنده از وضعیت ثبت‌شده سامانه ساخته می‌شود و «کار»، «مسئول»
+          و «قدم بعدی» را نشان می‌دهد. پس از اصلاح داده در بخش مربوط، کارت
+          خودکار از این صفحه حذف یا تعدادش کم می‌شود.
+        </p>
+      </article>
+    </section>
+  );
 }
 
 export function WarehouseView({
@@ -21377,7 +21366,7 @@ export function InventoryCountsView({
   );
 }
 
-export function ConsumptionVarianceView() {
+function ConsumptionVarianceView() {
   const [orders, setOrders] = useState<ConsumptionVarianceOrder[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [report, setReport] = useState<ConsumptionVarianceReport | null>(null);
@@ -21386,10 +21375,7 @@ export function ConsumptionVarianceView() {
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [outputOnly,setOutputOnly]=useState(true);
-  const loadSequence=useRef(0);
   const load = useCallback(async (orderId = "") => {
-    const sequence=++loadSequence.current;
     setLoading(true);
     setError("");
     try {
@@ -21405,33 +21391,22 @@ export function ConsumptionVarianceView() {
       };
       if (!response.ok)
         throw new Error(data.error || "گزارش انحراف مصرف دریافت نشد.");
-      if(sequence!==loadSequence.current)return;
-      const receivedOrders=data.orders||[];
-      const selected=data.report?{...data.report.order,acceptedQty:data.report.summary.accepted,packedQty:data.report.summary.packed}:null;
-      setOrders(selected&&!receivedOrders.some(o=>o.id===selected.id)?[selected,...receivedOrders]:receivedOrders);
+      setOrders(data.orders || []);
       setSelectedId(data.selectedId || "");
       setReport(data.report || null);
-      if(orderId&&selected&&selected.acceptedQty<=0&&selected.packedQty<=0)setOutputOnly(false);
-      if(!orderId&&data.selectedId){const url=new URL(window.location.href);url.searchParams.set('wo',data.selectedId);replaceAppLocation(window.history.state,'',url.pathname+url.search);}
     } catch (loadError) {
-      if(sequence!==loadSequence.current)return;
-      setReport(null);
       setError(
         loadError instanceof Error
           ? loadError.message
           : "گزارش انحراف مصرف دریافت نشد.",
       );
     } finally {
-      if(sequence===loadSequence.current)setLoading(false);
+      setLoading(false);
     }
   }, []);
   useEffect(() => {
-    const restore=()=>void load(new URLSearchParams(window.location.search).get('wo')||'');
-    restore();window.addEventListener('popstate',restore);
-    return()=>{loadSequence.current++;window.removeEventListener('popstate',restore);};
+    void load();
   }, [load]);
-  const selectOrder=(id:string)=>{const url=new URL(window.location.href);url.searchParams.set('wo',id);if(pushAppLocation(window.history.state,'',url.pathname+url.search)){setSelectedId(id);void load(id);}};
-  const hasOutput=!!report&&(report.summary.accepted>0||report.summary.packed>0);
   const statusLabel: Record<ConsumptionVarianceRow["status"], string> = {
     balanced: "مطابق استاندارد",
     over: "اضافه‌مصرف",
@@ -21512,22 +21487,38 @@ export function ConsumptionVarianceView() {
           <button
             className="secondary"
             onClick={exportExcel}
-            disabled={!report||loading||!hasOutput}
+            disabled={!report}
           >
             خروجی Excel
           </button>
           <button
             className="secondary"
             onClick={() => window.print()}
-            disabled={!report||loading||!hasOutput}
+            disabled={!report}
           >
             چاپ / ذخیره PDF
           </button>
         </div>
       </div>
       <article className="panel variance-filter">
-        <label className="variance-output-only"><input type="checkbox" checked={outputOnly} onChange={e=>setOutputOnly(e.target.checked)}/>فقط دستورهای دارای خروجی</label>
-        <VarianceOrderPicker orders={orders} value={selectedId} outputOnly={outputOnly} onSelect={selectOrder}/>
+        <label>
+          دستور تولید
+          <select
+            value={selectedId}
+            onChange={(event) => {
+              setSelectedId(event.target.value);
+              void load(event.target.value);
+            }}
+          >
+            <option value="">انتخاب دستور تولید</option>
+            {orders.map((order) => (
+              <option key={order.id} value={order.id}>
+                {order.orderCode} · {order.productName} · BOM{" "}
+                {order.bomRevisionNo} · {displayDigits(order.workDate)}
+              </option>
+            ))}
+          </select>
+        </label>
         <label>
           مرحله
           <select
@@ -21567,8 +21558,7 @@ export function ConsumptionVarianceView() {
         <div className="panel">در حال محاسبه مصرف استاندارد و واقعی…</div>
       )}
       {error && <div className="form-error">{readableError(error)}</div>}
-      {!report&&!loading&&!error&&<p className="panel variance-no-output">هیچ دستوری با خروجی قابل قبول یا بسته‌بندی در فهرست نیست. برای بررسی دستورهای بدون خروجی، فیلتر «فقط دستورهای دارای خروجی» را بردارید. <a href="?view=forms&form=production">باز کردن فرم ثبت تولید</a></p>}
-      {report && !loading && !error && (
+      {report && (
         <>
           <article className="panel variance-order">
             <div>
@@ -21629,9 +21619,8 @@ export function ConsumptionVarianceView() {
               </small>
             </article>
           </div>
-          {!hasOutput&&<article className="panel variance-no-output"><h2>این دستور هنوز خروجی ندارد</h2><p>خروجی قابل قبول یا بسته‌بندی برای این دستور ثبت نشده است؛ مبنای عددی مقایسه مصرف وجود ندارد.</p><a href={'?'+new URLSearchParams({view:'forms',form:'production',order:report.order.id})}>باز کردن فرم ثبت تولید</a></article>}
-          {hasOutput&&<><p className="report-empty-help no-print">اگر جست‌وجو نتیجه ندارد، نام یا کد قلم را پاک کنید تا همهٔ اقلام دستور انتخاب‌شده دیده شوند. {query&&<button type="button" className="secondary" onClick={()=>setQuery('')}>پاک‌کردن جست‌وجوی قلم</button>}</p>
-      <article className="panel table-panel variance-detail">
+          <p className="report-empty-help no-print">اگر جست‌وجو نتیجه ندارد، نام یا کد قلم را پاک کنید تا همهٔ اقلام دستور انتخاب‌شده دیده شوند. {query&&<button type="button" className="secondary" onClick={()=>setQuery('')}>پاک‌کردن جست‌وجوی قلم</button>}</p>
+      <article className="panel table-panel">
             <div className="panel-head">
               <div>
                 <h2>ریز انحراف مواد و قطعات</h2>
@@ -21767,7 +21756,6 @@ export function ConsumptionVarianceView() {
               </ul>
             </details>
           )}
-          </>}
         </>
       )}
     </section>
@@ -22969,11 +22957,11 @@ export function ManagementReportsView({
     ];
   useEffect(() => {
     if(tab==="flow")return;
-    if(tab==="production"||tab==="audit"){setLoading(false);setLoadError('');setLoadedKey(requestKey);return;}
+    if(tab==="production"){setLoading(false);setLoadError('');setLoadedKey('production');return;}
     const controller=new AbortController();setLoading(true);setLoadError('');
     const reportPaths=new Set(reportSources(tab).map((source:{path:string})=>source.path));
     const reportFetch=observeDisplayFetch(fetch,displayClock,{origin:window.location.origin,allowPath:path=>reportPaths.has(path)});
-    void loadReportData(deadlineFetch(reportFetch,20000,'دریافت گزارش بیش از حد طول کشید؛ دوباره تلاش کنید.'),tab,{signal:controller.signal}).then(raw=>{
+    void loadReportData(deadlineFetch(reportFetch,20000,'دریافت گزارش بیش از حد طول کشید؛ دوباره تلاش کنید.'),tab,{signal:controller.signal,params:tab==='audit'?{from:fromDate,to:toDate}:{}}).then(raw=>{
       if(controller.signal.aborted)return;
       const data=raw as {records?:ModuleRecord[];plans?:ProductionPlanRecord[];workflowRecords?:WorkflowRecord[];items?:InventoryItem[];movements?:InventoryMovement[];purchaseRequests?:PurchaseRequest[];warehouses?:Warehouse[];injectionRequests?:InjectionMaterialRequest[];inspections?:QcInspection[];ncrs?:Nonconformity[];auditEvents?:AuditEvent[]};
       if(data.records)setRecords(data.records);if(data.plans)setPlans(data.plans);
@@ -23050,18 +23038,13 @@ export function ManagementReportsView({
     (row) => OPEN_PURCHASE_STATES.includes(row.status),
   );
   const laborRows = laborSummary(records.filter(row => inRange(row.workDate || row.createdAt)));
-  const reportNumber=(value:unknown,signed=false)=>{const n=signed?signedChartNumber(value):chartNumber(value);return n===null?'نامشخص':formatNumber(n);};
-  const reportValue=(value:unknown,signed=false)=>(signed?signedChartNumber(value):chartNumber(value))??'نامشخص';
-  const reportTotal=(values:unknown[])=>{const known=values.map(chartNumber);return known.some(n=>n===null)?null:known.reduce<number>((sum,n)=>sum+(n??0),0);};
-  const materialRemaining=(row:InjectionMaterialRequest)=>{const delivered=chartNumber(row.deliveredKg),consumed=chartNumber(row.consumedKg);return delivered===null||consumed===null?null:Math.max(0,delivered-consumed);};
   const performanceRows = filteredModules.map((row) => {
-    const minutes=chartNumber(row.actualMinutes);
-    const hours = minutes===null?null:minutes / 60;
-    const output = chartNumber(row.healthyCount);
-    const minimum = hours===null||!row.performanceMinPerHour?null:hours * Number(row.performanceMinPerHour);
-    const maximum = hours===null||!row.performanceMaxPerHour?null:hours * Number(row.performanceMaxPerHour);
+    const hours = Number(row.actualMinutes) / 60;
+    const output = Number(row.healthyCount);
+    const minimum = hours * Number(row.performanceMinPerHour);
+    const maximum = hours * Number(row.performanceMaxPerHour);
     const result =
-      output===null||minimum===null||maximum===null
+      !row.performanceMinPerHour || !row.performanceMaxPerHour
         ? "بدون استاندارد"
         : output < minimum
           ? "کمتر از حداقل"
@@ -23102,8 +23085,8 @@ export function ManagementReportsView({
                 row.moduleName || row.productName,
                 row.materialName,
                 row.materialLot,
-                reportValue(row.acceptedCount),
-                reportValue(row.scrapCount),
+                row.acceptedCount,
+                row.scrapCount,
               ]),
             ]
           : tab === "quality"
@@ -23125,9 +23108,9 @@ export function ManagementReportsView({
                   row.productName,
                   reportLabel(row.stage),
                   row.lotNumber,
-                  reportValue(row.sampleSize),
-                  reportValue(row.acceptedQty),
-                  reportValue(row.rejectedQty),
+                  row.sampleSize,
+                  row.acceptedQty,
+                  row.rejectedQty,
                   row.result,
                 ]),
               ]
@@ -23148,16 +23131,16 @@ export function ManagementReportsView({
                     )?.name || row.warehouseId,
                     row.itemName,
                     row.lotNumber,
-                    reportValue(row.currentQty,true),
-                    reportValue(row.minQty),
-                    reportValue(row.reorderQty),
+                    row.currentQty,
+                    row.minQty,
+                    row.reorderQty,
                     row.unit,
                   ]),
                 ]
               : tab === "labor"
                 ? [
                     ["محصول / فعالیت", "دسته", "نفر یکتا", "نفر-ساعت", "تعداد ثبت"],
-                    ...laborRows.map((row) => [row.name, row.kind, row.uniquePeople, row.hours??"نامشخص", row.records]),
+                    ...laborRows.map((row) => [row.name, row.kind, row.uniquePeople, row.hours, row.records]),
                   ]
                 : tab === "performance"
                 ? [
@@ -23179,10 +23162,10 @@ export function ManagementReportsView({
                         row.operatorName,
                         row.productName,
                         row.moduleName,
-                        hours??"نامشخص",
-                        output??"نامشخص",
-                        minimum??"نامشخص",
-                        maximum??"نامشخص",
+                        hours,
+                        output,
+                        minimum,
+                        maximum,
                         result,
                         row.performanceState,
                       ],
@@ -23209,22 +23192,22 @@ export function ManagementReportsView({
     );
     if(tab==='injection')XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([
       ['شماره درخواست','تاریخ','دستگاه','قالب','قطعه','مواد','Lot','درخواست (کیلوگرم)','تحویل (کیلوگرم)','مصرف (کیلوگرم)','مانده (کیلوگرم)'],
-      ...materialRows.map(r=>[r.requestNo,r.requestDate,r.machineCode,r.moldCode,r.partName,r.materialName,r.materialLot,reportValue(r.requestedKg),reportValue(r.deliveredKg),reportValue(r.consumedKg),materialRemaining(r)??"نامشخص"])
+      ...materialRows.map(r=>[r.requestNo,r.requestDate,r.machineCode,r.moldCode,r.partName,r.materialName,r.materialLot,r.requestedKg,r.deliveredKg,r.consumedKg,Math.max(0,Number(r.deliveredKg)-Number(r.consumedKg))])
     ]),'درخواست مواد');
     if(tab==='inventory'){
-      XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['شماره','شرح','وضعیت','تاریخ درخواست'],...openPurchases.map(r=>[r.requestNo,r.subject,reportLabel(r.status),reportTimestamp(r.createdAt)])]),'خرید باز لحظه‌ای');
+      XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['شماره','شرح','وضعیت','تاریخ درخواست'],...openPurchases.map(r=>[r.requestNo,r.subject,reportLabel(r.status),r.createdAt])]),'خرید باز لحظه‌ای');
       XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['تاریخ','انبار','کالا','Lot','نوع','مقدار','واحد'],...movements.filter(r=>inRange(r.movementDate||r.createdAt)).map(r=>[r.movementDate,r.warehouseId,r.itemName,r.lotNumber,r.movementType,r.quantity,r.unit])]),'گردش بازه');
     }
-    XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['دامنه','مقدار'],['گزارش',tabs.find(t=>t.id===tab)?.label||tab],['از تاریخ',fromDate||'همه'],['تا تاریخ',toDate||'همه'],['محصول',tab==='inventory'?'شاخص‌های لحظه‌ای انبار':product||'همه'],['قطعهٔ مواد (مستقل از محصول)',tab==='injection'?materialPart||'همه':'—'],['زمان دریافت',formatReportInstant(loadedInstant)]]),'دامنه گزارش');
+    XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['دامنه','مقدار'],['گزارش',tabs.find(t=>t.id===tab)?.label||tab],['از تاریخ',fromDate||'همه'],['تا تاریخ',toDate||'همه'],['محصول',tab==='inventory'?'شاخص‌های لحظه‌ای انبار':product||'همه'],['قطعهٔ مواد (مستقل از محصول)',tab==='injection'?materialPart||'همه':'—'],['زمان دریافت',loadedAt]]),'دامنه گزارش');
     await writeRtlWorkbook(
       workbook,
       `BPA-${tab}-${toJalaliString(new Date()).replaceAll("/", "-")}.xlsx`,
     );
   };
-  const card = (label: string, value: number | string | null, hint: string) => (
+  const card = (label: string, value: number | string, hint: string) => (
     <article className="panel">
       <span>{label}</span>
-      <strong>{typeof value === "number" ? reportNumber(value) : value??"نامشخص"}</strong>
+      <strong>{typeof value === "number" ? formatNumber(value) : value}</strong>
       <small>{hint}</small>
     </article>
   );
@@ -23240,7 +23223,7 @@ export function ManagementReportsView({
             تزریق، QC، انبار و پرسنل محاسبه می‌شوند.
           </p>
         </div>
-        {tab!=="flow"&&tab!=="production"&&tab!=="audit"&&<div className="row-actions no-print">
+        {tab!=="flow"&&tab!=="production"&&<div className="row-actions no-print">
           <button className="secondary" type="button" disabled={pending||!!loadError||!!rangeError} onClick={exportRows}>
             اکسل کل بازه
           </button>
@@ -23268,14 +23251,14 @@ export function ManagementReportsView({
             onKeyDown={event=>{const delta=event.key==='ArrowLeft'?1:event.key==='ArrowRight'?-1:0;if(delta||event.key==='Home'||event.key==='End'){event.preventDefault();const index=event.key==='Home'?0:event.key==='End'?tabs.length-1:(tabs.findIndex(t=>t.id===tab)+delta+tabs.length)%tabs.length;chooseTab(tabs[index].id);requestAnimationFrame(()=>document.getElementById(`report-tab-${tabs[index].id}`)?.focus());}}}
             key={item.id}
           >
-            <b>{reportNumber(index + 1)}</b>
+            <b>{formatNumber(index + 1)}</b>
             <span>{item.label}</span>
             <small>{item.hint}</small>
           </button>
         ))}
       </div>
       {tab==="flow"?<FlowReconciliationReport user={currentUser} DatePicker={JalaliDatePicker}/>:<>
-      {tab!=="production"&&<>{tab!=="audit"&&<p className="report-updated" role="status">{pending?"در حال دریافت اطلاعات گزارش…":loadError?"دریافت ناموفق؛ اعداد نمایش داده نمی‌شوند.":<span style={{minWidth:0}}>آخرین دریافت موفق: <bdi dir="ltr" style={{whiteSpace:'nowrap'}}>{formatReportInstant(loadedInstant)}</bdi> {loadedClock&&<small style={{display:'block'}} data-clock-status={loadedClock.status} data-clock-source={loadedClock.source} data-clock-sampled-at={loadedClock.sampledAtUtc||undefined} data-clock-age-ms={loadedClock.sampleAgeMs??undefined} data-clock-uncertainty-ms={loadedClock.uncertaintyMs??undefined}>{loadedClock.status==='fresh'?'پایان دریافت گزارش':`${displayClockLabel(loadedClock)}؛ پایان دریافت گزارش`}</small>}</span>} <button type="button" className="secondary no-print" disabled={pending} onClick={()=>setReload(n=>n+1)}>تازه‌سازی گزارش</button></p>}
+      {tab!=="production"&&<><p className="report-updated" role="status">{pending?"در حال دریافت اطلاعات گزارش…":loadError?"دریافت ناموفق؛ اعداد نمایش داده نمی‌شوند.":<span style={{minWidth:0}}>آخرین دریافت موفق: <bdi dir="ltr" style={{whiteSpace:'nowrap'}}>{formatReportInstant(loadedInstant)}</bdi> {loadedClock&&<small style={{display:'block'}} data-clock-status={loadedClock.status} data-clock-source={loadedClock.source} data-clock-sampled-at={loadedClock.sampledAtUtc||undefined} data-clock-age-ms={loadedClock.sampleAgeMs??undefined} data-clock-uncertainty-ms={loadedClock.uncertaintyMs??undefined}>{loadedClock.status==='fresh'?'پایان دریافت گزارش':`${displayClockLabel(loadedClock)}؛ پایان دریافت گزارش`}</small>}</span>} <button type="button" className="secondary no-print" disabled={pending} onClick={()=>setReload(n=>n+1)}>تازه‌سازی گزارش</button></p>
       <div className={`report-filter-panel ${filtersOpen?"is-open":""}`}
         aria-label="فیلتر گزارش"
       >
@@ -23338,13 +23321,13 @@ export function ManagementReportsView({
         </div>
         <p className="report-scope">مبنای گزارش، تاریخ تولید و تعداد اعلام‌شده در ثبت روزانه محصول است؛ تأیید QC و ورود انبار وضعیت جداگانه دارند. آمار مراحل ماژول در این جمع تکرار نمی‌شود. برنامه و تولید، گروه برنامه‌های یک ماه و خروج تجمعی متصل به همان برنامه‌ها را نشان می‌دهد؛ یکسان نبودن این دو دامنه الزاماً مغایرت نیست. {canReadScopedKpis(currentUser)&&<a href="?view=reports&report=production">مقایسه با گزارش برنامه و تولید</a>}</p>
         <article className="panel table-panel"><div className="panel-head"><h2>جمع تولید هر محصول</h2></div>
-          <div className="responsive-table"><ReportTable label="جمع تولید هر محصول" chart={{title:"تولید محصولات در بازه",series:["تولید"],rows:Object.fromEntries(cleanroomReport.groups.map(row=>[row.productName,{label:row.productName,unit:"عدد",values:[row.quantity]}]))}}><thead><tr><th>محصول</th><th>تعداد تولید</th><th>تعداد روزهای بسته‌بندی</th></tr></thead><tbody>
-            {cleanroomReport.groups.map(row=><tr key={row.productName} data-chart-key={row.productName}><td><b>{row.productName}</b></td><td><strong>{row.quantity===null?"نامشخص":reportNumber(row.quantity)}</strong></td><td>{reportNumber(row.packagingDays)}</td></tr>)}
+          <div className="responsive-table"><ReportTable label="جمع تولید هر محصول"><thead><tr><th>محصول</th><th>تعداد تولید</th><th>تعداد روزهای بسته‌بندی</th></tr></thead><tbody>
+            {cleanroomReport.groups.map(row=><tr key={row.productName}><td><b>{row.productName}</b></td><td><strong>{formatNumber(row.quantity)}</strong></td><td>{formatNumber(row.packagingDays)}</td></tr>)}
           </tbody></ReportTable></div>
         </article>
         <article className="panel table-panel"><div className="panel-head"><h2>ریز ثبت‌های تولید کلین‌روم</h2><p>مرتب‌شده از جدیدترین تاریخ تولید؛ همه ردیف‌های بازه در اکسل می‌آیند.</p></div>
-          <div className="responsive-table"><ReportTable label="ریز ثبت‌های تولید کلین‌روم"><thead><tr><th>تاریخ تولید</th><th>محصول</th><th>تعداد تولید</th><th>شماره لات</th><th>دستور تولید</th></tr></thead><tbody>
-            {cleanroomReport.records.map((row:WorkflowRecord)=><tr key={row.id}><td>{displayDigits(normalizeJalaliDate(row.workDate))}</td><td>{row.productName||'نامشخص'}{Number(row.revision)>0&&<small className="table-subline">ویرایش‌شده ({reportNumber(Number(row.revision))})</small>}</td><td>{cleanroomProductionQuantity(row)===null?"نامشخص":reportNumber(cleanroomProductionQuantity(row)!)}</td><td><ReportSourceLink kind="lot" id={cleanroomProductionLot(row)}>{cleanroomProductionLot(row)||'—'}</ReportSourceLink></td><td><ReportSourceLink kind="order" id={row.productionOrderId}>{row.workOrderCode||'—'}</ReportSourceLink></td></tr>)}
+          <div className="responsive-table"><ReportTable label="ریز ثبت‌های تولید کلین‌روم"><thead><tr><th>تاریخ تولید</th><th>محصول</th><th>تعداد تولید</th><th>شماره لات</th><th>دستور تولید</th><th>ویرایش</th></tr></thead><tbody>
+            {cleanroomReport.records.map((row:WorkflowRecord)=><tr key={row.id}><td>{displayDigits(normalizeJalaliDate(row.workDate))}</td><td>{row.productName||'نامشخص'}</td><td>{formatNumber(Number(row.acceptedCount||0)+Number(row.repairedCount||0))}</td><td>{cleanroomProductionLot(row)||'—'}</td><td>{row.workOrderCode||'—'}</td><td>{Number(row.revision)?`ویرایش‌شده (${formatNumber(Number(row.revision))})`:'—'}</td></tr>)}
           </tbody></ReportTable></div>
         </article>
       </>}
@@ -23353,14 +23336,14 @@ export function ManagementReportsView({
         <>
           <div className="report-kpis">
             {card("محصول / فعالیت", laborRows.length, "در بازه انتخابی")}
-            {card("نفر-ساعت", laborRows.some(row=>row.hours===null)?null:Math.round(laborRows.reduce((sum, row) => sum + (row.hours??0), 0) * 10) / 10, "جمع زمان اپراتور اصلی و نفرات کمکی")}
+            {card("نفر-ساعت", Math.round(laborRows.reduce((sum, row) => sum + row.hours, 0) * 10) / 10, "جمع زمان اپراتور اصلی و نفرات کمکی")}
             {card("تولید مستقیم", laborRows.filter((row) => row.kind === "تولید مستقیم").length, "محصول دارای ثبت")}
             {card("فعالیت جانبی", laborRows.filter((row) => row.kind === "کار جانبی").length, "نظافت، پلیسه‌گیری و تزریق")}
           </div>
           <article className="panel table-panel">
             <div className="panel-head"><div><h2>نفر-ساعت به تفکیک محصول و فعالیت</h2><p>نفر یکتا تعداد افراد متفاوت در بازه است؛ نام هیچ فردی در این گزارش نمایش داده نمی‌شود. زمان اپراتور اصلی و نفرات کمکی با هم جمع می‌شود؛ تعداد تولید تکرار نمی‌شود. تزریق فقط نفر-ساعت دارد و خروجی و ضایعات آن از فرم تخصصی تزریق خوانده می‌شود.</p></div></div>
-            <div className="responsive-table"><ReportTable label="نتایج گزارش" chart={{title:"نفر-ساعت محصول و فعالیت",series:["نفر-ساعت"],rows:Object.fromEntries(laborRows.map(row=>[`${row.kind}-${row.name}`,{label:row.name,unit:"نفر-ساعت",values:[row.hours]}]))}}><thead><tr><th>محصول / فعالیت</th><th>دسته</th><th>نفر یکتا</th><th>نفر-ساعت</th><th>تعداد ثبت</th></tr></thead><tbody>
-              {laborRows.length ? laborRows.map((row) => <tr key={`${row.kind}-${row.name}`} data-chart-key={`${row.kind}-${row.name}`}><td><b>{row.name}</b></td><td>{row.kind}</td><td>{reportNumber(row.uniquePeople)}</td><td>{row.hours===null?"نامشخص":row.hours.toLocaleString("fa-IR")}</td><td>{reportNumber(row.records)}</td></tr>) : <tr><td colSpan={5} className="empty-cell">در بازه انتخابی هنوز ثبت ماژول یا فعالیتی وجود ندارد.</td></tr>}
+            <div className="responsive-table"><ReportTable label="نتایج گزارش"><thead><tr><th>محصول / فعالیت</th><th>دسته</th><th>نفر یکتا</th><th>نفر-ساعت</th><th>تعداد ثبت</th></tr></thead><tbody>
+              {laborRows.length ? laborRows.map((row) => <tr key={`${row.kind}-${row.name}`}><td><b>{row.name}</b></td><td>{row.kind}</td><td>{formatNumber(row.uniquePeople)}</td><td>{row.hours.toLocaleString("fa-IR")}</td><td>{formatNumber(row.records)}</td></tr>) : <tr><td colSpan={5} className="empty-cell">در بازه انتخابی هنوز ثبت ماژول یا فعالیتی وجود ندارد.</td></tr>}
             </tbody></ReportTable></div>
           </article>
         </>
@@ -23371,12 +23354,18 @@ export function ManagementReportsView({
             {card("رکورد تزریق", injectionRows.length, "در بازه انتخابی")}
             {card(
               "قطعه سالم",
-              reportTotal(injectionRows.map(row=>row.acceptedCount)),
+              injectionRows.reduce(
+                (sum, row) => sum + Number(row.acceptedCount),
+                0,
+              ),
               "پس از ثبت تولید",
             )}
             {card(
               "ضایعات تزریق",
-              reportTotal(injectionRows.map(row=>row.scrapCount)),
+              injectionRows.reduce(
+                (sum, row) => sum + Number(row.scrapCount),
+                0,
+              ),
               "قطعه ثبت‌شده",
             )}
             {card("درخواست مواد", materialRows.length, "تحویل، مصرف و برگشت")}
@@ -23389,7 +23378,7 @@ export function ManagementReportsView({
               </div>
             </div>
             <div className="responsive-table">
-              <ReportTable label="نتایج گزارش" chart={{title:"تولید سالم و ضایعات تزریق",series:["سالم", "ضایعات"],rows:Object.fromEntries(injectionRows.map(row=>[row.id,{label:`${row.workDate} · ${row.moduleName||row.productName}`,unit:"عدد",values:[row.acceptedCount,row.scrapCount]}]))}}>
+              <ReportTable label="نتایج گزارش">
                 <thead>
                   <tr>
                     <th>تاریخ</th>
@@ -23402,7 +23391,7 @@ export function ManagementReportsView({
                 </thead>
                 <tbody>
                   {injectionRows.map((row) => (
-                    <tr key={row.id} data-chart-key={row.id}>
+                    <tr key={row.id}>
                       <td>{displayDigits(normalizeJalaliDate(row.workDate))}</td>
                       <td>
                         <b>{row.machineCode || "—"}</b>
@@ -23414,12 +23403,12 @@ export function ManagementReportsView({
                       <td>
                         {row.materialName || "—"}
                         <small className="table-subline">
-                          Lot: <ReportSourceLink kind="lot" id={row.materialLot}>{row.materialLot || "—"}</ReportSourceLink>
+                          Lot: {row.materialLot || "—"}
                         </small>
                       </td>
-                      <td>{reportNumber(row.acceptedCount)}</td>
+                      <td>{formatNumber(row.acceptedCount)}</td>
                       <td className="red-text">
-                        {reportNumber(row.scrapCount)}
+                        {formatNumber(row.scrapCount)}
                       </td>
                     </tr>
                   ))}
@@ -23462,15 +23451,18 @@ export function ManagementReportsView({
                       <td>
                         {row.materialName}
                         <small className="table-subline">
-                          <ReportSourceLink kind="lot" id={row.materialLot}>{row.materialLot || "—"}</ReportSourceLink>
+                          {row.materialLot || "—"}
                         </small>
                       </td>
-                      <td>{reportNumber(row.requestedKg)}</td>
-                      <td>{reportNumber(row.deliveredKg)}</td>
-                      <td>{reportNumber(row.consumedKg)}</td>
+                      <td>{formatNumber(row.requestedKg)}</td>
+                      <td>{formatNumber(row.deliveredKg)}</td>
+                      <td>{formatNumber(row.consumedKg)}</td>
                       <td>
-                        {reportNumber(
-                          materialRemaining(row),
+                        {formatNumber(
+                          Math.max(
+                            0,
+                            Number(row.deliveredKg) - Number(row.consumedKg),
+                          ),
                         )}{" "}
                         kg
                       </td>
@@ -23512,7 +23504,7 @@ export function ManagementReportsView({
               </div>
             </div>
             <div className="responsive-table">
-              <ReportTable label="نتایج گزارش" chart={{title:"قبول و رد نمونه‌های کنترل کیفیت",series:["قبول", "رد"],rows:Object.fromEntries(qualityRows.map(row=>[row.id,{label:`${row.productName} · ${row.inspectionNo}`,unit:"عدد",values:[row.acceptedQty,row.rejectedQty]}]))}}>
+              <ReportTable label="نتایج گزارش">
                 <thead>
                   <tr>
                     <th>شماره / تاریخ</th>
@@ -23525,7 +23517,7 @@ export function ManagementReportsView({
                 </thead>
                 <tbody>
                   {qualityRows.map((row) => (
-                    <tr key={row.id} data-chart-key={row.id}>
+                    <tr key={row.id}>
                       <td>
                         <b>{row.inspectionNo}</b>
                         <small className="table-subline">
@@ -23541,11 +23533,11 @@ export function ManagementReportsView({
                       <td>
                         {reportLabel(row.stage)}
                         <small className="table-subline">
-                          <ReportSourceLink kind="lot" id={row.lotNumber}>{row.lotNumber || "—"}</ReportSourceLink>
+                          {row.lotNumber || "—"}
                         </small>
                       </td>
-                      <td>{reportNumber(row.sampleSize)}</td>
-                      <td>{reportNumber(row.acceptedQty)}</td><td className="red-text">{reportNumber(row.rejectedQty)}</td>
+                      <td>{formatNumber(row.sampleSize)}</td>
+                      <td>{formatNumber(row.acceptedQty)}</td><td className="red-text">{formatNumber(row.rejectedQty)}</td>
                       <td>
                         <span
                           className={`status ${row.result === "pass" ? "done" : "pending"}`}
@@ -23587,7 +23579,7 @@ export function ManagementReportsView({
               </div>
             </div>
             <div className="responsive-table">
-              <ReportTable label="نتایج گزارش" chart={{title:"موجودی و نقطه سفارش؛ وضعیت لحظه‌ای",series:["موجودی", "حداقل"],rows:Object.fromEntries(lowStock.map(row=>[row.id,{label:`${row.itemName} · ${row.lotNumber||""}`,unit:row.unit,values:[row.currentQty,row.minQty],signed:[true,false]}]))}}>
+              <ReportTable label="نتایج گزارش">
                 <thead>
                   <tr>
                     <th>انبار</th>
@@ -23600,7 +23592,7 @@ export function ManagementReportsView({
                 </thead>
                 <tbody>
                   {lowStock.map((row) => (
-                    <tr key={row.id} data-chart-key={row.id}>
+                    <tr key={row.id}>
                       <td>
                         {warehouses.find(
                           (warehouse) => warehouse.id === row.warehouseId,
@@ -23609,14 +23601,14 @@ export function ManagementReportsView({
                       <td>
                         <b>{row.itemName}</b>
                         <small className="table-subline">
-                          <ReportSourceLink kind="lot" id={row.lotNumber}>{row.lotNumber || "—"}</ReportSourceLink>
+                          {row.lotNumber || "—"}
                         </small>
                       </td>
                       <td className="red-text">
-                        {reportNumber(row.currentQty,true)}
+                        {formatNumber(row.currentQty)}
                       </td>
-                      <td>{reportNumber(row.minQty)}</td>
-                      <td>{reportNumber(row.reorderQty)}</td>
+                      <td>{formatNumber(row.minQty)}</td>
+                      <td>{formatNumber(row.reorderQty)}</td>
                       <td>{row.unit}</td>
                     </tr>
                   ))}
@@ -23660,7 +23652,7 @@ export function ManagementReportsView({
               </div>
             </div>
             <div className="responsive-table">
-              <ReportTable label="نتایج گزارش" chart={{title:"خروجی و بازه استاندارد عملکرد",series:["خروجی", "حداقل", "حداکثر"],rows:Object.fromEntries(performanceRows.map(row=>[row.row.id,{label:`${row.row.operatorName} · ${row.row.productName} · ${row.row.workDate}`,unit:"عدد",values:[row.row.healthyCount,row.row.performanceMinPerHour?row.minimum:null,row.row.performanceMaxPerHour?row.maximum:null]}]))}}>
+              <ReportTable label="نتایج گزارش">
                 <thead>
                   <tr>
                     <th>تاریخ</th>
@@ -23676,7 +23668,7 @@ export function ManagementReportsView({
                 <tbody>
                   {performanceRows.map(
                     ({ row, hours, output, minimum, maximum, result }) => (
-                      <tr key={row.id} data-chart-key={row.id}>
+                      <tr key={row.id}>
                         <td>{displayDigits(row.workDate)}</td>
                         <td>
                           <b>{row.operatorName}</b>
@@ -23686,14 +23678,14 @@ export function ManagementReportsView({
                         </td>
                         <td>{row.moduleName}</td>
                         <td>
-                          {hours===null?"نامشخص":hours.toLocaleString("fa-IR", {
+                          {hours.toLocaleString("fa-IR", {
                             maximumFractionDigits: 2,
                           })}
                         </td>
-                        <td>{reportNumber(output)}</td>
+                        <td>{formatNumber(output)}</td>
                         <td>
-                          {reportNumber(minimum===null?null:Math.round(minimum))} تا{" "}
-                          {reportNumber(maximum===null?null:Math.round(maximum))}
+                          {formatNumber(Math.round(minimum))} تا{" "}
+                          {formatNumber(Math.round(maximum))}
                         </td>
                         <td
                           className={
@@ -23721,7 +23713,55 @@ export function ManagementReportsView({
           </article>
         </>
       )}
-      {tab === 'audit' && <AuditReport from={fromDate} to={toDate} displayClock={displayClock}/>}
+      {tab === "audit" && (
+        <article className="panel table-panel">
+          <div className="panel-head">
+            <div>
+              <h2>تاریخچه ممیزی سراسری</h2>
+              <p>
+                تغییرات کاربران، دسترسی‌ها، انبار، محصول، BOM، QC، خرید و حقوق
+                با کاربر و زمان نگهداری می‌شوند.
+              </p>
+            </div>
+            <span className="badge blue">
+              {formatNumber(
+                auditEvents.filter((event) => inRange(event.createdAt)).length,
+              )}{" "}
+              رویداد
+            </span>
+          </div>
+          <div className="responsive-table">
+            <ReportTable label="نتایج گزارش">
+              <thead>
+                <tr>
+                  <th>تاریخ و ساعت</th>
+                  <th>بخش</th>
+                  <th>عملیات</th>
+                  <th>شرح</th>
+                  <th>کاربر</th>
+                  <th>شناسه</th>
+                </tr>
+              </thead>
+              <tbody>
+                {auditEvents
+                  .filter((event) => inRange(event.createdAt))
+                  .map((event) => (
+                    <tr key={event.id}>
+                      <td>{reportTimestamp(event.createdAt)}</td>
+                      <td title={event.area}>{reportLabel(event.area)}</td>
+                      <td title={event.action}>{reportLabel(event.action)}</td>
+                      <td>
+                        <b>{event.summary}</b>
+                      </td>
+                      <td>{event.createdByName}</td>
+                      <td><bdi dir="ltr">{event.entityId || "—"}</bdi><details><summary>کد خام رویداد</summary><bdi dir="ltr">{event.area} / {event.action}</bdi></details></td>
+                    </tr>
+                  ))}
+              </tbody>
+            </ReportTable>
+          </div>
+        </article>
+      )}
       {tab==='production'&&<LazyDetails className="report-progress-details" summary={<summary>جزئیات تأمین و پیشرفت دستورهای اجرایی</summary>}><ProductionProgressReport product={product} from={fromDate} to={toDate}/></LazyDetails>}
       </div>}
       </>}
@@ -27287,9 +27327,7 @@ export default function Home() {
   const refreshProductionOrders = useCallback(async (background = false) => {
     if(!background)setOrdersLoading(true);setOrdersLoadError("");
     try {
-    const orderParams=new URLSearchParams(window.location.search);
-    const focusOrderId=orderParams.get("view")==="work-orders"?orderParams.get("task"):orderParams.get("view")==="forms"&&(orderParams.get("form")||"production")==="production"?orderParams.get("order"):null;
-    const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")(`/api/production-orders${focusOrderId?"?focus="+encodeURIComponent(focusOrderId):""}`, {
+    const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")(`/api/production-orders${new URLSearchParams(window.location.search).get("task") && new URLSearchParams(window.location.search).get("view")==="work-orders"?"?focus="+encodeURIComponent(new URLSearchParams(window.location.search).get("task")!):""}`, {
       cache: "no-store",
     });
     const data = (await response.json()) as {
@@ -27768,10 +27806,6 @@ export default function Home() {
           refreshWarehouses(true),
           refreshCatalog(true),
         ]);
-      } else if (view === "system-alerts") {
-        // The common visibility/focus/30-second scheduler awaits every source.
-        // Foreground loader flags keep partial refreshes out of the snapshot.
-        await Promise.allSettled([refreshWarehouses(), refreshCatalog(), refreshProductionOrders(), refreshPurchaseRequests(), refreshQualityReleases()]);
       } else if (view === "cleanroom-requests") {
         await refreshCleanroomRequests(true);
       } else if (view === "qc-inspections") {
@@ -28607,7 +28641,6 @@ export default function Home() {
     ),
     "system-alerts": (
       <SystemAlertsView
-        displayClock={displayClock}
         loading={warehouseLoading||catalogLoading||purchaseLoading||releaseLoading||ordersLoading}
         loadError={warehouseLoadError||catalogLoadError||purchaseLoadError||releaseLoadError||ordersLoadError}
         onRetry={retryAlerts}

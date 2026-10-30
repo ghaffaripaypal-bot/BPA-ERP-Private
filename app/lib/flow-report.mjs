@@ -1,5 +1,4 @@
 import {reportDate,reportRangeError,inReportRange} from './management-report-filters.mjs';
-import {formatReportInstant} from './report-time.mjs';
 import {latinDigits} from './production-period.mjs';
 import {approvedBomSource} from './bom-source-approvals.mjs';
 import {safeBomAmount} from './bom-amount.mjs';
@@ -177,7 +176,7 @@ export function buildFlowReport(input,scope={}){
     const a=safeBomAmount({...l,catalogItemId:c?.id||'',productName:o.product_name},catalog);materials.push({sourceId:l.id,itemName:l.itemName,catalogId:c?.id||'',unit:c?.baseUnit||l.unit,required:c&&!l.sourceIssue&&a.valid?a.amount*l.stageMultiplier*Number(o.target_count):null,reason:l.sourceIssue||(!c?'اتصال یکتای کاتالوگ قابل اثبات نیست.':!a.valid?a.reason:'نیاز ناخالص کل دستور از نسخهٔ ابلاغ‌شده؛ موجودی/رزرو جدا نمایش داده می‌شود.')});}
    for(const a of approved.issues)issue(a.lineId,a.reason,'bom');
   }else issue(o.id,'نسخهٔ BOM ابلاغ‌شده پیدا نشد یا شمارهٔ آن مغایر است.','bom');
-  const target=number(o.target_count);return {id:o.id,orderCode:o.order_code,productName:o.product_name,planId:d.plans.find(p=>p.id===o.plan_id)?.id||'',planCode:d.plans.find(p=>p.id===o.plan_id)?.plan_code||'نامشخص',scheduleDate:reportDate(o.work_date),target:measured(target),lifetimeProduced:lifetime,remaining:lifetime.value===null||target===null?unknown(lifetime.reason||'هدف دستور معتبر نیست.'):measured(Math.max(0,target-lifetime.value)),surplus:lifetime.value===null||target===null?null:Math.max(0,lifetime.value-target),bomRevision:o.bom_revision_id,status:o.status,stages,materials};
+  const target=number(o.target_count);return {id:o.id,orderCode:o.order_code,productName:o.product_name,planCode:d.plans.find(p=>p.id===o.plan_id)?.plan_code||'نامشخص',scheduleDate:reportDate(o.work_date),target:measured(target),lifetimeProduced:lifetime,remaining:lifetime.value===null||target===null?unknown(lifetime.reason||'هدف دستور معتبر نیست.'):measured(Math.max(0,target-lifetime.value)),surplus:lifetime.value===null||target===null?null:Math.max(0,lifetime.value-target),bomRevision:o.bom_revision_id,status:o.status,stages,materials};
  }).filter(o=>inPeriod(o.scheduleDate)||evidence.some(e=>e.orderId===o.id)||unplaced.some(e=>e.orderId===o.id));
  const stock=unique(d.items).map(i=>{
   const holds=d.allocations.filter(a=>a.item_id===i.id).map(a=>d.reservations.find(r=>r.id===a.reservation_id&&r.status==='active')).filter(Boolean),reserved=holds.reduce((n,r)=>n+Math.max(0,Number(r.quantity)-Number(r.fulfilled_qty)),0);
@@ -199,5 +198,5 @@ export function flowReportSheets(r){return [
  {name:'برنامه مشترک',rows:[['شناسه برنامه','قطعه','مقدار هدف','واحد','علت'],...r.shared.map(x=>[x.id,x.productName,x.quantity??'نامشخص',x.unit,x.reason])]},
  {name:'مسیر محصول آماده',rows:[['شناسه بچ','محصول','سند','مونتاژ','اعلام تولید','دریافت شمارشی','مقدار بسته‌بندی','واحد','علت'],...r.ready.map(x=>[x.id,x.productName,x.document,'کاربرد ندارد','کاربرد ندارد',x.stages.receipt?.value??'نامشخص',x.stages.packing.value??'نامشخص',x.stages.packing.unit,x.stages.packing.reason])]},
  {name:'منابع بدون تاریخ',rows:[['شناسه منبع','مرحله','محصول','مقدار','واحد','علت'],...r.unplaced.map(x=>[x.sourceId,x.stage,x.productName,x.quantity??'نامشخص',x.unit,'تاریخ نامشخص؛ در فعالیت بازه انتساب قطعی ندارد. '+x.reason])]},
- {name:'دامنه گزارش',rows:[['عنوان','مقدار'],['شروع',r.scope.from||'همه'],['پایان',r.scope.to||'همه'],['محصول',r.scope.product||'همه'],['مبنای تاریخ',r.scope.dateBasis],['زمان موجودی کنونی',formatReportInstant(r.observedAt)],['مبنای تعداد',r.countBasis],['نامشخص','ارتباط یا اندازه‌گیری قابل اثبات نیست؛ صفر جایگزین نشده است.']]}
+ {name:'دامنه گزارش',rows:[['عنوان','مقدار'],['شروع',r.scope.from||'همه'],['پایان',r.scope.to||'همه'],['محصول',r.scope.product||'همه'],['مبنای تاریخ',r.scope.dateBasis],['زمان موجودی کنونی',r.observedAt],['مبنای تعداد',r.countBasis],['نامشخص','ارتباط یا اندازه‌گیری قابل اثبات نیست؛ صفر جایگزین نشده است.']]}
 ];}

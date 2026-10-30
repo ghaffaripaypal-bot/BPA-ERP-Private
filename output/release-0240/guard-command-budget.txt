@@ -1,4 +1,0 @@
-persist 6623 limit=7000
-verify 4173 limit=7000
-finalize 6812 limit=7000
-resume 6960 limit=7000

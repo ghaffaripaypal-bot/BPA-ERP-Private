@@ -1,4 +1,3 @@
-import {reportWireRows} from '../../lib/report-time.mjs';
 import {readWarehouseLedgerFilters,warehouseLedgerPredicate,warehouseLedgerTypeSql,warehouseLedgerDateSql,warehouseLedgerSortDateSql} from '../../lib/warehouse-ledger-filters.mjs';
 import {warehouseOutboundAvailability} from '../../lib/warehouse-outbound-availability.mjs';
 import { activeCleanroomCustody, canManageCleanroomCustody } from "../../lib/cleanroom-custody.mjs";
@@ -266,8 +265,7 @@ export async function GET(request: Request) {
       await requireRolePermission(user,'warehouse:history','view');
       const {error} = readWarehouseLedgerFilters(url.searchParams);
       if(error)return Response.json({error},{status:400});
-      const history=await readMovementHistory(d1,user,url);
-      return Response.json(url.searchParams.get('report')==='1'?{...history,movements:reportWireRows(history.movements,['createdAt'])}:history);
+      return Response.json(await readMovementHistory(d1, user, url));
     }
     const catalogItemId = url.searchParams.get("catalogItemId") || "";
     const warehouseId = url.searchParams.get("warehouseId") || "";
@@ -297,7 +295,7 @@ export async function GET(request: Request) {
         reconciliation:reconciliation.results.map(r=>({...r,difference:Math.round((Number(r.currentQty)-Number(r.ledgerBalance))*1000)/1000})).filter(r=>r.difference!==0),entries } });
     }
     const data = await readData(d1, user);
-    if(url.searchParams.get('report')==='1')return Response.json({items:reportWireRows(data.items,['createdAt']),warehouses:reportWireRows(data.warehouses,['createdAt'])});
+    if(url.searchParams.get('report')==='1')return Response.json({items:data.items,warehouses:data.warehouses});
     const ownAccess = await accessFor(d1, user);
     const roleRecord = await hasRolePermission(user, "warehouse", "record");
     const custody = await activeCleanroomCustody(d1);

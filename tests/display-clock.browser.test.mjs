@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import XLSX from 'xlsx-js-style';
 import {startDisplayClockFixture} from './fixtures/display-clock-server.mjs';
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright').catch(()=>import(pathToFileURL(join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs')).href));
-test('actual shared header/report clock renders Tehran at 1440/390 with device skew; XLSX preserves captured server stamp',{timeout:180000},async()=>{
+test('actual shared header/report clock renders Tehran at 1440/390 with device skew; XLSX preserves legacy device string',{timeout:180000},async()=>{
  const server=await startDisplayClockFixture(),browser=await chromium.launch({channel:'msedge',headless:true});
  try{
   await fs.mkdir('output/display-clock94/screenshots',{recursive:true});
@@ -21,7 +21,7 @@ test('actual shared header/report clock renders Tehran at 1440/390 with device s
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);assert.match(await page.locator('.top-date').evaluate(el=>getComputedStyle(el).fontFamily),/Vazir/);
    const saved=await stamp.innerText(),quality=await metadata.evaluate(el=>el.outerHTML);
    await page.evaluate(()=>{window.clockFixture.clock.markUncertain('offline');});await page.locator('.top-date [data-clock-status="stale"]').waitFor();assert.equal(await stamp.innerText(),saved);assert.equal(await metadata.evaluate(el=>el.outerHTML),quality);
-   if(timezoneId==='UTC'&&width===390){const download=page.waitForEvent('download');await page.getByRole('button',{name:'اکسل کل بازه',exact:true}).click();const file=await download;const book=XLSX.readFile(await file.path());const rows=XLSX.utils.sheet_to_json(book.Sheets['دامنه گزارش'],{header:1});const cell=rows.find(row=>row[0]==='زمان دریافت')[1];const device=await page.evaluate(()=>new window.clockFixture.nativeDate(Date.now()).toLocaleString('fa-IR',{timeZone:'Asia/Tehran'}));assert.equal(cell,saved);assert.notEqual(cell,device);}
+   if(timezoneId==='UTC'&&width===390){const download=page.waitForEvent('download');await page.getByRole('button',{name:'اکسل کل بازه',exact:true}).click();const file=await download;const book=XLSX.readFile(await file.path());const rows=XLSX.utils.sheet_to_json(book.Sheets['دامنه گزارش'],{header:1});const cell=rows.find(row=>row[0]==='زمان دریافت')[1];const expected=await page.evaluate(()=>new window.clockFixture.nativeDate(Date.now()).toLocaleString('fa-IR',{timeZone:'Asia/Tehran'}));assert.equal(cell,expected);}
    await page.screenshot({path:'output/display-clock94/screenshots/'+timezoneId.replace('/','-')+'-'+width+'-'+(skew<0?'behind':'ahead')+'.png',fullPage:true});
    await page.evaluate(()=>{window.clockFixture.fail=true;});await page.getByRole('button',{name:'تازه‌سازی گزارش',exact:true}).click();await page.getByText('خطای منبع آزمایشی',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.clockFixture.calls.length),2);assert.deepEqual(errors,[]);await page.close();
   }

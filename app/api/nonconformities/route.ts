@@ -68,7 +68,7 @@ export async function GET(request: Request) {
     const query=new URL(request.url).searchParams;
     if(query.get('report')==='1'){
       const {readReportPage}=await import('../../lib/report-page.mjs');
-      const page=await readReportPage(await ensureSchema(),`SELECT id,product_name AS productName,status,created_at AS createdAt,created_at AS pageAt FROM quality_nonconformities`,'created_at',query,['createdAt']);
+      const page=await readReportPage(await ensureSchema(),`SELECT id,product_name AS productName,status,created_at AS createdAt,created_at AS pageAt FROM quality_nonconformities`,'created_at',query);
       return Response.json({ncrs:page.rows,nextCursor:page.nextCursor});
     }
     return Response.json(await loadData(await ensureSchema(), user,(new URL(request.url).searchParams.get("focus")||"").slice(0,120)));

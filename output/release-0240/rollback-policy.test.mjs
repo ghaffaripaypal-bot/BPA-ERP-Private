@@ -1,9 +1,0 @@
-import test from'node:test';import assert from'node:assert/strict';import{assertRollbackBaseline}from'./rollback-policy.mjs';
-const old={schemaSha256:'old',tables:{t:{sha256:'original'}},markerIds:[],integrity:'ok',foreignKeys:0},candidate={...old,schemaSha256:'added'},objects={count:1,sha256:'objects'},binding={runId:'run',intent:'intent'};
-const input={before:{full:candidate,objects},expected:{baseline:old,expected:candidate,objects},binding,checked:{full:candidate,projected:{...old,markerIds:['0116-audit-report-keyset','0117-monthly-plan-product']}}};
-test('pre-enable exact additive candidate accepted',()=>assertRollbackBaseline(input));
-test('startup corruption cannot be accepted as rollback baseline',()=>{const x=structuredClone(input);x.checked.full=structuredClone(x.checked.full);x.checked.full.tables.t.sha256='corrupt';assert.throws(()=>assertRollbackBaseline(x));});
-test('changed object before first enable is refused',()=>{const x=structuredClone(input);x.before.objects={...x.before.objects,sha256:'corrupt'};assert.throws(()=>assertRollbackBaseline(x));});
-test('post-enable legitimate writes survive with bound prior preservation proof',()=>{const x=structuredClone(input);x.before.full.tables.t.sha256='legitimate-new-data';x.enableAttempt={binding,terminalReleaseId:'r'};x.preservationProof={binding,terminalReleaseId:'r',verified:true};assertRollbackBaseline(x);});
-test('post-enable stale or forged proof cannot bypass backup comparison',()=>{const x=structuredClone(input);x.enableAttempt={binding:{runId:'old',intent:'intent'},terminalReleaseId:'r'};x.preservationProof={binding,terminalReleaseId:'r',verified:true};assert.throws(()=>assertRollbackBaseline(x));});
-test('wrong terminal release is refused',()=>{const x=structuredClone(input);x.enableAttempt={binding,terminalReleaseId:'other'};x.preservationProof={binding,terminalReleaseId:'r',verified:true};assert.throws(()=>assertRollbackBaseline(x));});

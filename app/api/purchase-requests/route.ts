@@ -1,4 +1,3 @@
-import {reportWireRows} from '../../lib/report-time.mjs';
 import {purchaseCoverageReceiptLineStatements} from '../../lib/purchase-shortage-coverage.mjs';
 import {purchaseReceiptCustodyReadback,purchaseReceiptPhysicalWarehouse,purchaseReceiptCustodyStatements} from '../../lib/purchase-cleanroom-custody.mjs';
 import {refreshPurchaseSourceDraft,purchaseSourceWarehouses,redactPurchaseSourceHistory,purchaseSourceInstalled,purchaseSourceStatements,purchaseSourceReadback,readPurchaseSourceType} from '../../lib/purchase-shortage-source.mjs';
@@ -208,7 +207,7 @@ export async function GET(request: Request) {
         ${cursor?'AND (created_at < ? OR (created_at = ? AND id < ?))':''}
         ORDER BY created_at DESC,id DESC LIMIT ?`).bind(...scope.args,...(cursor?[cursor[0],cursor[0],cursor[1]]:[]),size+1).all<{id:string;createdAt:string}>();
       const requests=rows.results.slice(0,size),last=requests.at(-1);
-      return Response.json({requests:reportParams.get('report')==='1'?reportWireRows(requests,['createdAt']):requests,nextCursor:rows.results.length>size&&last?JSON.stringify([last.createdAt,last.id]):null});
+      return Response.json({requests,nextCursor:rows.results.length>size&&last?JSON.stringify([last.createdAt,last.id]):null});
     }
     const requests=await d1.prepare(`${selectFields} WHERE ${scope.sql}${requestId ? " AND id = ?" : ""}${traceSql} ORDER BY created_at DESC LIMIT ${requestId||traceArgs.length ? 1 : 200}`).bind(...scope.args,...(requestId ? [requestId] : []),...traceArgs).all();
     const visibleIds = (requests.results as Array<{ id: string }>).map((row) => row.id);

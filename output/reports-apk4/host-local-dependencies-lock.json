@@ -1,9 +1,0 @@
-{
-  "targetNodeModules": "C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\node_modules",
-  "abi": "137",
-  "sourceNodeModules": "C:\\Users\\milad\\Documents\\BPA ERP Main\\deployment\\node-host\\node_modules",
-  "node": "24.19.0",
-  "targetLockSha256": "77EF592A7573F93E8BAFEC6D55F6B20DF2B330FDC345571F8640FEEC23155CDF",
-  "note": "Copied known compatible local dependency tree after exact package-lock SHA equality. No tracked version, lock or runtime change.",
-  "sourceLockSha256": "77EF592A7573F93E8BAFEC6D55F6B20DF2B330FDC345571F8640FEEC23155CDF"
-}
