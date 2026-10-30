@@ -1,0 +1,16 @@
+TAP version 13
+# Subtest: actual PayrollView shares exact advance cohort and guarded authorized drafts at 1440/390
+ok 1 - actual PayrollView shares exact advance cohort and guarded authorized drafts at 1440/390
+  ---
+  duration_ms: 37516.6683
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 38092.3099

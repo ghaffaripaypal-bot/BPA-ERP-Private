@@ -1,0 +1,22 @@
+TAP version 13
+# Subtest: fresh direct progress, PPC, alerts and orders load all sources and recover from failure in both widths
+ok 1 - fresh direct progress, PPC, alerts and orders load all sources and recover from failure in both widths
+  ---
+  duration_ms: 34647.8612
+  type: 'test'
+  ...
+# Subtest: daily report uses the real Jalali calendar and profile verifies SMS opt-in in both widths
+ok 2 - daily report uses the real Jalali calendar and profile verifies SMS opt-in in both widths
+  ---
+  duration_ms: 9264.0278
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 44278.5646

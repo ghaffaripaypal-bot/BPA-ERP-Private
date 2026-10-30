@@ -1,0 +1,16 @@
+TAP version 13
+# Subtest: PDF findings: real typing, loading, denied access, long collections, QC and purchase in both widths
+ok 1 - PDF findings: real typing, loading, denied access, long collections, QC and purchase in both widths
+  ---
+  duration_ms: 40403.8271
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 41186.8486

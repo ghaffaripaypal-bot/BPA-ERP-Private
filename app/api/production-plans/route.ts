@@ -15,6 +15,7 @@ const createTableSql = `CREATE TABLE IF NOT EXISTS production_plans (
   plan_batch_code TEXT NOT NULL DEFAULT '',
   plan_month TEXT NOT NULL,
   product_name TEXT NOT NULL,
+  product_id TEXT REFERENCES products(id) ON DELETE RESTRICT,
   bom_revision_id TEXT NOT NULL DEFAULT '',
   bom_revision_no INTEGER NOT NULL DEFAULT 0,
   target_count INTEGER NOT NULL,
@@ -32,6 +33,19 @@ const createTableSql = `CREATE TABLE IF NOT EXISTS production_plans (
 const createDateIndexSql = `CREATE INDEX IF NOT EXISTS idx_production_plans_created_at
 ON production_plans(created_at DESC)`;
 
+const productIdRequired = "شناسه محصول الزامی است؛ فرم را تازه کنید و محصول را از فهرست انتخاب کنید.";
+const productIdInvalid = "محصول انتخاب‌شده موجود و فعال نیست؛ فهرست محصولات را تازه کنید.";
+async function selectedProduct(d1: D1Database, value: unknown) {
+  if (typeof value !== 'string' || !value || value !== value.trim() || value.length > 120 || /[\x00-\x1f\x7f]/.test(value)) throw new Error(productIdRequired);
+  const product = await d1.prepare('SELECT id,name FROM products WHERE id=? AND is_active=1').bind(value).first<{id:string;name:string}>();
+  if (!product) throw new Error(productIdInvalid);
+  return product;
+}
+function productGuard(d1: D1Database, product: {id:string;name:string}) {
+  return d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM products WHERE id=? AND name=? AND is_active=1)
+    THEN 1 ELSE json('MONTHLY_PRODUCT_CHANGED') END`).bind(product.id,product.name);
+}
+
 async function ensureSchema() {
   const d1 = getD1();
   await d1.batch([
@@ -47,11 +61,14 @@ async function ensureSchema() {
   if (!columns.results.some((column) => column.name === "plan_batch_code")) {
     await d1.prepare("ALTER TABLE production_plans ADD COLUMN plan_batch_code TEXT NOT NULL DEFAULT ''").run();
   }
+  if (!columns.results.some((column) => column.name === "product_id")) {
+    await d1.prepare("ALTER TABLE production_plans ADD COLUMN product_id TEXT REFERENCES products(id) ON DELETE RESTRICT").run();
+  }
   return d1;
 }
 
 const selectFields = `SELECT id, plan_code as planCode, plan_batch_code as planBatchCode, plan_month as planMonth,
-  product_name as productName, bom_revision_id as bomRevisionId, bom_revision_no as bomRevisionNo, target_count as targetCount, start_date as startDate,
+  product_name as productName, product_id as productId, bom_revision_id as bomRevisionId, bom_revision_no as bomRevisionNo, target_count as targetCount, start_date as startDate,
   due_date as dueDate, lot_number as lotNumber, priority, status, notes,
   created_by_user_id as createdByUserId, created_by_name as createdByName,
   created_at as createdAt FROM production_plans`;
@@ -183,26 +200,27 @@ export async function POST(request: Request) {
       const calendarIssue=planCalendarIssue({planMonth:text("planMonth"),startDate:text("startDate"),dueDate:text("dueDate")});
       if(calendarIssue)return Response.json({error:calendarIssue},{status:400});
       const batchCode = await nextBatchCode(d1, monthlyPlanCode(text("planMonth")));
-      const preparedLines = lines.map((line) => ({
-        productName: String(line.productName ?? "").trim(),
+      const preparedLines = await Promise.all(lines.map(async (line) => ({
+        product: await selectedProduct(d1,line.productId),
         targetCount: Math.max(0, Math.trunc(Number(line.targetCount) || 0)),
         priority: String(line.priority ?? "normal").trim() || "normal",
-      }));
-      if (preparedLines.some((line) => !line.productName || line.targetCount <= 0)) return Response.json({ error: "برای همه ردیف‌ها محصول و تعداد هدف را وارد کنید." }, { status: 400 });
+      })));
+      if (preparedLines.some((line) => line.targetCount <= 0)) return Response.json({ error: "برای همه ردیف‌ها محصول و تعداد هدف را وارد کنید." }, { status: 400 });
       const createdIds = preparedLines.map((_, index) => `PLAN-${Date.now()}-${index + 1}-${crypto.randomUUID().slice(0, 5).toUpperCase()}`);
-      await createMonthlyPlanWithNotification(d1, preparedLines.map((line, index) => d1.prepare(`INSERT INTO production_plans (
-        id, plan_code, plan_batch_code, plan_month, product_name, bom_revision_id, bom_revision_no, target_count, start_date, due_date,
+      await createMonthlyPlanWithNotification(d1, [...preparedLines.map(line=>productGuard(d1,line.product)), ...preparedLines.map((line, index) => d1.prepare(`INSERT INTO production_plans (
+        id, plan_code, plan_batch_code, plan_month, product_name, product_id, bom_revision_id, bom_revision_no, target_count, start_date, due_date,
         lot_number, priority, status, notes, created_by_user_id, created_by_name
-      ) VALUES (?, ?, ?, ?, ?, '', 0, ?, ?, ?, '', ?, 'active', ?, ?, ?)`).bind(
-        createdIds[index], `${batchCode}-${String(index + 1).padStart(2, "0")}`, batchCode, text("planMonth"), line.productName,
+      ) VALUES (?, ?, ?, ?, ?, ?, '', 0, ?, ?, ?, '', ?, 'active', ?, ?, ?)`).bind(
+        createdIds[index], `${batchCode}-${String(index + 1).padStart(2, "0")}`, batchCode, text("planMonth"), line.product.name, line.product.id,
         line.targetCount, text("startDate"), text("dueDate"), line.priority, text("notes"), user.id, user.displayName,
-      )), {planId:createdIds[0],batchCode,planMonth:text("planMonth")});
+      ))], {planId:createdIds[0],batchCode,planMonth:text("planMonth")});
       const plans = await d1.prepare(`${selectFields} WHERE plan_batch_code = ? ORDER BY plan_code`).bind(batchCode).all();
       return Response.json({ plans: plans.results, batchCode }, { status: 201 });
     }
 
     const targetCount = Math.max(0, Math.trunc(Number(payload.targetCount) || 0));
-    if (!text("planMonth") || !text("productName") || targetCount <= 0 || !text("startDate") || !text("dueDate")) {
+    const product = await selectedProduct(d1,payload.productId);
+    if (!text("planMonth") || targetCount <= 0 || !text("startDate") || !text("dueDate")) {
       return Response.json({ error: "ماه، محصول، تعداد هدف و تاریخ‌های برنامه الزامی است." }, { status: 400 });
     }
     if (text("dueDate") < text("startDate")) {
@@ -212,22 +230,25 @@ export async function POST(request: Request) {
     const bomRevisionNo = Math.max(0, Math.trunc(Number(payload.bomRevisionNo) || 0));
     if (bomRevisionId || bomRevisionNo) {
       const revision = await d1.prepare(`SELECT r.id FROM bom_revisions r
-        JOIN products p ON p.id = r.product_id WHERE r.id = ? AND r.revision_no = ? AND p.name = ?`).bind(bomRevisionId, bomRevisionNo, text("productName")).first<{ id: string }>();
+        JOIN products p ON p.id = r.product_id WHERE r.id = ? AND r.revision_no = ? AND p.id = ?`).bind(bomRevisionId, bomRevisionNo, product.id).first<{ id: string }>();
       if (!revision) return Response.json({ error: "نسخه BOM انتخاب‌شده معتبر نیست." }, { status: 400 });
     }
 
     const id = `PLAN-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
     const batchCode = await nextBatchCode(d1, monthlyPlanCode(text("planMonth")));
     const planCode = `${batchCode}-01`;
-    await createMonthlyPlanWithNotification(d1, [d1.prepare(`INSERT INTO production_plans (
-      id, plan_code, plan_batch_code, plan_month, product_name, bom_revision_id, bom_revision_no, target_count, start_date, due_date,
+    const guards = [productGuard(d1,product)];
+    if(bomRevisionId)guards.push(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM bom_revisions WHERE id=? AND revision_no=? AND product_id=?) THEN 1 ELSE json('MONTHLY_PRODUCT_CHANGED') END`).bind(bomRevisionId,bomRevisionNo,product.id));
+    await createMonthlyPlanWithNotification(d1, [...guards,d1.prepare(`INSERT INTO production_plans (
+      id, plan_code, plan_batch_code, plan_month, product_name, product_id, bom_revision_id, bom_revision_no, target_count, start_date, due_date,
       lot_number, priority, status, notes, created_by_user_id, created_by_name
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`).bind(
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`).bind(
       id,
       planCode,
       batchCode,
       text("planMonth"),
-      text("productName"),
+      product.name,
+      product.id,
       bomRevisionId,
       bomRevisionNo,
       targetCount,
@@ -243,9 +264,12 @@ export async function POST(request: Request) {
     const plan = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first();
     return Response.json({ plan }, { status: 201 });
   } catch (error) {
+    if(error instanceof Error && [productIdRequired,productIdInvalid].includes(error.message))return Response.json({error:error.message},{status:400});
+    // SQLite json() raises "malformed JSON" for transactional guards.
+    if(error instanceof Error && /MONTHLY_PRODUCT_CHANGED|malformed JSON/.test(error.message))return Response.json({error:'اطلاعات برنامه یا محصول هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.'},{status:409});
     if(error instanceof Error && error.message===monthlyPlanRecipientError)return Response.json({error:error.message},{status:409});
     if(error instanceof Error&&/^(?:ROLE_)?PERMISSION_DENIED$/.test(error.message))return Response.json({error:'مجوز این تغییر برنامه برای نقش شما فعال نیست.'},{status:403});
-    if(error instanceof Error&&/PLAN_MONTH_CONFLICT|malformed JSON/.test(error.message))return Response.json({error:'اطلاعات برنامه هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.'},{status:409});
+    if(error instanceof Error&&/PLAN_MONTH_CONFLICT/.test(error.message))return Response.json({error:'اطلاعات برنامه هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.'},{status:409});
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json(

@@ -1,0 +1,38 @@
+{
+  "checkedAt": "2026-10-30T03:51:20.074Z",
+  "baseline": {
+    "version": "0.23.1",
+    "commit": "ac0569505b15bcde87ffca0a610cbb5a8c0681c2"
+  },
+  "receiptPaths": 38,
+  "runtimeFiles": 96,
+  "rootMetadataOnly": true,
+  "liveAccess": false,
+  "contractMatchesRootFrozenMetadata": true,
+  "transport": [
+    {
+      "version": "0.22.95",
+      "authenticatedBytes": 4711
+    },
+    {
+      "version": "0.22.97",
+      "authenticatedBytes": 4711
+    },
+    {
+      "version": "0.22.98",
+      "authenticatedBytes": 4711
+    },
+    {
+      "version": "0.22.99",
+      "authenticatedBytes": 4711
+    },
+    {
+      "version": "0.22.100",
+      "authenticatedBytes": 4708
+    },
+    {
+      "version": "0.23.1",
+      "authenticatedBytes": 4709
+    }
+  ]
+}

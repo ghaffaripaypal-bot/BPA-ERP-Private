@@ -1,0 +1,46 @@
+TAP version 13
+# Subtest: single-day text Show keeps applied date in share URL, reload and Back at 1440
+ok 1 - single-day text Show keeps applied date in share URL, reload and Back at 1440
+  ---
+  duration_ms: 11777.6969
+  type: 'test'
+  ...
+# Subtest: single-day production JalaliDatePicker keeps applied date in share URL, reload and Back at 1440
+ok 2 - single-day production JalaliDatePicker keeps applied date in share URL, reload and Back at 1440
+  ---
+  duration_ms: 10364.5463
+  type: 'test'
+  ...
+# Subtest: single-day text Show keeps applied date in share URL, reload and Back at 390
+ok 3 - single-day text Show keeps applied date in share URL, reload and Back at 390
+  ---
+  duration_ms: 10799.4713
+  type: 'test'
+  ...
+# Subtest: single-day production JalaliDatePicker keeps applied date in share URL, reload and Back at 390
+ok 4 - single-day production JalaliDatePicker keeps applied date in share URL, reload and Back at 390
+  ---
+  duration_ms: 10990.4614
+  type: 'test'
+  ...
+# Subtest: ordinary daily report Show retains draft context guard and does not write archive URL
+ok 5 - ordinary daily report Show retains draft context guard and does not write archive URL
+  ---
+  duration_ms: 2697.6968
+  type: 'test'
+  ...
+# Subtest: ordinary daily report calendar retains draft context guard and does not write archive URL
+ok 6 - ordinary daily report calendar retains draft context guard and does not write archive URL
+  ---
+  duration_ms: 3408.9915
+  type: 'test'
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 6
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 50594.28

@@ -1,0 +1,36 @@
+TAP version 13
+# Subtest: operational alerts stay separate from collapsed setup, reconcile counts, keep ordered owners and working actions
+ok 1 - operational alerts stay separate from collapsed setup, reconcile counts, keep ordered owners and working actions
+  ---
+  duration_ms: 5011.6176
+  type: 'test'
+  ...
+# Subtest: counts and snapshot actions stay out of the DOM during partial refresh, errors and retry; frozen time returns with complete success
+ok 2 - counts and snapshot actions stay out of the DOM during partial refresh, errors and retry; frozen time returns with complete success
+  ---
+  duration_ms: 3265.4815
+  type: 'test'
+  ...
+# Subtest: actual Home scheduler respects a 403 source and keeps cached counts and actions absent throughout retry
+ok 3 - actual Home scheduler respects a 403 source and keeps cached counts and actions absent throughout retry
+  ---
+  duration_ms: 6501.9025
+  type: 'test'
+  ...
+# RPT05 localhost width=1440 metrics={"start":1026.6000000014901,"skeletonMs":33.30000000074506,"contentMs":241.30000000074506}
+# RPT05 localhost width=390 metrics={"start":1003.3999999985099,"skeletonMs":37.19999999925494,"contentMs":227.30000000074506}
+# Subtest: local skeleton appears within 200ms and complete large-catalog content within 2s of actual component mount
+ok 4 - local skeleton appears within 200ms and complete large-catalog content within 2s of actual component mount
+  ---
+  duration_ms: 3955.181
+  type: 'test'
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 4
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 19243.7905

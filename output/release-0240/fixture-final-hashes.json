@@ -1,0 +1,90 @@
+{
+  "at": "2026-10-30T05:24:03.882Z",
+  "files": [
+    {
+      "source": "C:\\Users\\milad\\Documents\\BPA ERP Main\\output\\items1-4-copy\\source.sqlite",
+      "target": "C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\output\\items1-4-copy\\source.sqlite",
+      "sha256": "6bf9e4cd2b1d12309d29e92c8eaa1e94e7b294308a4e6e81ed6f7b3d769cec3c",
+      "sourceUnchanged": true,
+      "targetUnchanged": true
+    },
+    {
+      "source": "C:\\Users\\milad\\Documents\\BPA ERP Main\\output\\liara-migration\\release-0.22.68-offinstance-1792964455781\\restored\\erp.sqlite",
+      "target": "C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\output\\liara-migration\\release-0.22.68-offinstance-1792964455781\\restored\\erp.sqlite",
+      "sha256": "9403889b9c41bb0af4400544bb63118682d34d938a07f3a32bc15a0497669f98",
+      "sourceUnchanged": true,
+      "targetUnchanged": true
+    },
+    {
+      "source": "C:\\Users\\milad\\Documents\\BPA ERP Main\\output\\liara-migration\\release-0.22.70-offinstance-1792970450644\\restored\\erp.sqlite",
+      "target": "C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\output\\liara-migration\\release-0.22.70-offinstance-1792970450644\\restored\\erp.sqlite",
+      "sha256": "27a6fec375b5323f02f0f6d3868fe9ed5b5875a995df369164e43f774ec8122f",
+      "sourceUnchanged": true,
+      "targetUnchanged": true
+    },
+    {
+      "source": "C:\\Users\\milad\\.codex\\worktrees\\production-warehouse\\BPA ERP\\output\\liara-migration\\release-0.22.71-offinstance-1792990285238\\restored\\erp.sqlite",
+      "target": "C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\output\\liara-migration\\release-0.22.71-offinstance-1792990285238\\restored\\erp.sqlite",
+      "sha256": "5b2d936e476ef74d8639707bb92a05ca5854bebead36ef731043a967d1f14d9f",
+      "sourceUnchanged": true,
+      "targetUnchanged": true
+    },
+    {
+      "source": "C:\\Users\\milad\\.codex\\worktrees\\production-warehouse\\BPA ERP\\output\\liara-migration\\release-0.22.72-offinstance-1792995417978\\restored\\erp.sqlite",
+      "target": "C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\output\\liara-migration\\release-0.22.72-offinstance-1792995417978\\restored\\erp.sqlite",
+      "sha256": "c814bc2115c1b2827d74e521c4a3a7f1669cda3c715ea9a3e44b99eb87cf089c",
+      "sourceUnchanged": true,
+      "targetUnchanged": true
+    },
+    {
+      "source": "C:\\Users\\milad\\Documents\\BPA ERP Main\\output\\liara-migration\\release-0.22.73-offinstance-1793038303585\\restored\\erp.sqlite",
+      "target": "C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\output\\liara-migration\\release-0.22.73-offinstance-1793038303585\\restored\\erp.sqlite",
+      "sha256": "fe4fc61e3a533b2779816f85e826a70590f5ed4811a6200b9f045894be40aa2e",
+      "sourceUnchanged": true,
+      "targetUnchanged": true
+    },
+    {
+      "source": "C:\\Users\\milad\\.codex\\worktrees\\production-warehouse\\BPA ERP\\output\\raw-stock-20261027\\dry-run.sqlite",
+      "target": "C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\output\\raw-stock-20261027\\dry-run.sqlite",
+      "sha256": "3f91cce7d47593d04163081b414aff9d3f617f3a97de7d6daf74538b210c97c6",
+      "sourceUnchanged": true,
+      "targetUnchanged": true
+    },
+    {
+      "source": "C:\\Users\\milad\\.codex\\worktrees\\production-warehouse\\BPA ERP\\output\\azizi-statistics-02271\\module-audit\\matrix.json",
+      "target": "C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\output\\azizi-statistics-02271\\module-audit\\matrix.json",
+      "sha256": "48eafbfad09c335cfd4c5c03b21373a023d30bff600250438a3c3eb65f23a015",
+      "sourceUnchanged": true,
+      "targetUnchanged": true
+    },
+    {
+      "source": "C:\\Users\\milad\\.codex\\worktrees\\production-warehouse\\BPA ERP\\output\\azizi-statistics-02271\\module-audit\\ui-data.json",
+      "target": "C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\output\\azizi-statistics-02271\\module-audit\\ui-data.json",
+      "sha256": "187e2b803d147ecf49af70e58e1900a6b64081a2832083d731d4da36cb4e8632",
+      "sourceUnchanged": true,
+      "targetUnchanged": true
+    },
+    {
+      "source": "C:\\Users\\milad\\.codex\\worktrees\\production-warehouse\\BPA ERP\\output\\azizi-statistics-02271\\daily-audit\\ui-context.json",
+      "target": "C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\output\\azizi-statistics-02271\\daily-audit\\ui-context.json",
+      "sha256": "3882e97bcc41990f180f7c2277e770f13a7a83b33587778d1daca184e25f57ff",
+      "sourceUnchanged": true,
+      "targetUnchanged": true
+    },
+    {
+      "source": "C:\\Users\\milad\\.codex\\worktrees\\production-warehouse\\BPA ERP\\output\\production-package-20261027\\before-source-hashes.json",
+      "target": "C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\output\\production-package-20261027\\before-source-hashes.json",
+      "sha256": "5b2cbfb778b22fde4c5ea04d845ca861ea0b9c27a3392347903809d464ac9d21",
+      "sourceUnchanged": true,
+      "targetUnchanged": true
+    },
+    {
+      "source": "C:/Users/milad/.codex/worktrees/production-warehouse/BPA ERP/output/production-package-20261027/before-app-page.tsx.txt",
+      "target": "C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\output\\production-package-20261027\\before-app-page.tsx.txt",
+      "sha256": "f98bc771ae066c7019b693eaab5dd9eb4d705be527e6b8120dc73cd26e9cc351",
+      "sourceUnchanged": true,
+      "targetUnchanged": true
+    }
+  ],
+  "allUnchanged": true
+}

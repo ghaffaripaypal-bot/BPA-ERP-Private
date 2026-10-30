@@ -1,0 +1,37 @@
+{
+  "status": "NEEDS_CONTEXT",
+  "protectedSourceSha256": "fe4fc61e3a533b2779816f85e826a70590f5ed4811a6200b9f045894be40aa2e",
+  "clone": "output/physical-flow-02274/copy/run-1793333835897/copy.sqlite",
+  "coreAndPermissionsPreserved": {
+    "products": true,
+    "inventory_catalog": true,
+    "bom_revisions": true,
+    "bom_lines": true,
+    "factory_users": true,
+    "role_permissions": true
+  },
+  "sourceCatalogMatches": 0,
+  "cloneCatalogMatches": 0,
+  "productName": "هموکلیپس Medium",
+  "unit": "عدد",
+  "receiptRows": 0,
+  "outputInventoryRows": 0,
+  "syntheticSessionCountDelta": 5,
+  "cloneSessionSchemaColumns": [
+    "id",
+    "user_id",
+    "expires_at",
+    "created_at",
+    "device_label",
+    "browser_label",
+    "last_active_at",
+    "revoked_at"
+  ],
+  "guard": "app/api/packaging-batches/route.ts:353-355",
+  "expectedGuardResponse": {
+    "status": 409,
+    "error": "نگاشت یکتای کالای مرجع با واحد عدد برای دریافت مشخص نیست."
+  },
+  "guardResponseNote": "Inferred from exact guard and zero identity matches; test log captures status409, not body.",
+  "noFullSuiteClaim": true
+}

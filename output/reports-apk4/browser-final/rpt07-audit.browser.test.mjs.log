@@ -1,0 +1,46 @@
+TAP version 13
+# Subtest: real SQLite audit UI loads only 50 then next page, numbers after sort; full Excel and explicit full print
+ok 1 - real SQLite audit UI loads only 50 then next page, numbers after sort; full Excel and explicit full print
+  ---
+  duration_ms: 12993.8017
+  type: 'test'
+  ...
+# Subtest: audit URL filters, reload/Back, privacy and local first-page API below two seconds
+ok 2 - audit URL filters, reload/Back, privacy and local first-page API below two seconds
+  ---
+  duration_ms: 3565.4081
+  type: 'test'
+  ...
+# Subtest: cancel print traversal when changing tab
+ok 3 - cancel print traversal when changing tab
+  ---
+  duration_ms: 3206.9908
+  type: 'test'
+  ...
+# Subtest: cancel excel traversal when changing tab
+ok 4 - cancel excel traversal when changing tab
+  ---
+  duration_ms: 3083.3196
+  type: 'test'
+  ...
+# Subtest: cancel excel traversal when changing filter
+ok 5 - cancel excel traversal when changing filter
+  ---
+  duration_ms: 3198.4032
+  type: 'test'
+  ...
+# Subtest: Excel filter change while the real dynamic import is held cannot download an old scope
+ok 6 - Excel filter change while the real dynamic import is held cannot download an old scope
+  ---
+  duration_ms: 3555.0794
+  type: 'test'
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 6
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 30947.4142

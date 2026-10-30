@@ -1,0 +1,5 @@
+Comment added to bpa_erp-apk.4.1
+beads: auto-export warning: no Dolt remote configured.
+beads: .beads/issues.jsonl is an export, not cross-machine sync or source of truth.
+beads: repair: add a git origin, then run 'bd dolt remote add origin <git-remote-url>' and 'bd dolt push'.
+Comment added to bpa_erp-apk.4.8

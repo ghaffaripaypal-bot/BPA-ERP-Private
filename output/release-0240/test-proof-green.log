@@ -1,0 +1,11 @@
+✔ complete raw TAP matches actual process result (3.0553ms)
+✔ fabricated success summary cannot mask raw failure or cancellation (3.3997ms)
+✔ missing footer and nonzero process exit are refused (13.6124ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1574.4962

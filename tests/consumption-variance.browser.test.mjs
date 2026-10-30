@@ -1,0 +1,65 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {pathToFileURL} from 'node:url';import {join} from 'node:path';
+const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||pathToFileURL(join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs')).href);
+const base=(process.env.BPA_REPORT_PREVIEW||'http://127.0.0.1:4173')+'/tests/fixtures/consumption-variance.html';
+test('variance defaults to output and searchable options retain code product date and output; empty selection is useful',{timeout:90000},async()=>{
+ const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});try{for(const width of [1440,390]){
+  const page=await browser.newPage({viewport:{width,height:900}}),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(base);
+  await page.locator('.variance-order').waitFor();assert.equal(new URL(page.url()).searchParams.get('wo'),'ACCEPTED');assert.equal(await page.locator('.variance-detail tbody tr').count(),8);
+  const outputOnly=page.getByLabel('فقط دستورهای دارای خروجی',{exact:true});assert.equal(await outputOnly.isChecked(),true);
+  const combo=page.getByRole('combobox',{name:'دستور تولید',exact:true}),options=page.getByRole('listbox',{name:'دستورهای تولید'}).getByRole('option');await combo.click();assert.equal(await options.count(),2);
+  await combo.fill('محصول بسته');assert.equal(await options.count(),1);
+  await combo.fill('۱۴۰۵/۰۸/۰۳');assert.match(await options.innerText(),/WO-PACKED.*محصول بسته.*۷/);
+  await combo.press('ArrowDown');await combo.press('Enter');await page.waitForURL(/wo=PACKED/);await page.locator('.variance-order').getByText('WO-PACKED',{exact:true}).waitFor();
+  await outputOnly.uncheck();await combo.fill('WO-EMPTY');const empty=options;assert.match(await empty.innerText(),/بدون خروجی/);await empty.click();
+  await page.waitForURL(/wo=EMPTY/);await page.locator('.variance-no-output').waitFor();assert.equal(await page.locator('.variance-detail').count(),0);assert.match(await page.locator('.variance-no-output').innerText(),/خروجی قابل قبول یا بسته‌بندی/);
+  assert.match(await page.getByRole('link',{name:'باز کردن فرم ثبت تولید'}).getAttribute('href'),/view=forms/);
+  await page.screenshot({path:`output/reports-apk4/rpt04-empty-${width}.png`,fullPage:true});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await page.goBack();await page.waitForURL(/wo=PACKED/);await page.locator('.variance-order').getByText('WO-PACKED',{exact:true}).waitFor();
+  await page.reload();await page.locator('.variance-order').getByText('WO-PACKED',{exact:true}).waitFor();assert.deepEqual(errors,[]);await page.close();
+ }}finally{await browser.close();}
+});
+test('late order response cannot overwrite a Back or shared-URL selection',{timeout:45000},async()=>{
+ const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});try{
+  const page=await browser.newPage();await page.goto(base+'?wo=EMPTY');await page.locator('.variance-order').waitFor();
+  assert.equal(await page.evaluate(()=>window.varianceCalls[0]),'EMPTY');
+  await page.getByRole('combobox',{name:'دستور تولید',exact:true}).fill('WO-PACKED');await page.getByRole('listbox',{name:'دستورهای تولید'}).getByRole('option').click();
+  await page.evaluate(()=>{history.back();});await page.waitForURL(/wo=EMPTY/);await page.waitForTimeout(250);assert.match(await page.locator('.variance-order').innerText(),/WO-EMPTY/);
+ }finally{await browser.close();}
+});
+test('a focused combobox reopens on a second click after choosing an option',{timeout:30000},async()=>{
+ const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});try{
+  const page=await browser.newPage();await page.goto(base);await page.locator('.variance-order').waitFor();const combo=page.getByRole('combobox',{name:'دستور تولید',exact:true});await combo.click();await page.getByRole('listbox').getByRole('option',{name:/WO-ACCEPTED/}).click();
+  assert.equal(await combo.getAttribute('aria-expanded'),'false');assert.equal(await combo.evaluate(e=>e===document.activeElement),true);await combo.click();assert.equal(await combo.getAttribute('aria-expanded'),'true');
+ }finally{await browser.close();}
+});
+test('keyboard active options scroll into the visible long-list viewport',{timeout:30000},async()=>{
+ const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});try{
+  const page=await browser.newPage();await page.goto(base+'?long');await page.locator('.variance-order').waitFor();const combo=page.getByRole('combobox',{name:'دستور تولید',exact:true});await combo.click();await page.waitForFunction(()=>document.querySelector('[role=listbox]')?.getAttribute('aria-busy')==='false');for(let i=0;i<35;i++)await combo.press('ArrowDown');
+  const visible=await combo.evaluate(input=>{const option=document.getElementById(input.getAttribute('aria-activedescendant')),list=document.querySelector('[role=listbox]');if(!option||!list)return false;const a=option.getBoundingClientRect(),b=list.getBoundingClientRect();return a.top>=b.top&&a.bottom<=b.bottom;});assert.equal(visible,true);
+ }finally{await browser.close();}
+});
+test('order chooser loads further server pages instead of truncating searchable options',{timeout:30000},async()=>{
+ const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});try{
+  const page=await browser.newPage();await page.goto(base+'?long');await page.locator('.variance-order').waitFor();const combo=page.getByRole('combobox',{name:'دستور تولید',exact:true});await combo.click();const more=page.getByRole('button',{name:'دستورهای بیشتر',exact:true});await more.waitFor({timeout:5000});
+  assert.equal(await page.getByRole('listbox').getByRole('option').count(),50);await more.click();await page.waitForFunction(()=>document.querySelectorAll('[role=listbox] [role=option]').length===82);assert.equal(await more.count(),0);
+  await combo.fill('WO-LONG-79');await page.getByRole('listbox').getByRole('option',{name:/WO-LONG-79/}).click();await page.waitForURL(/wo=LONG-79/);await page.locator('.variance-order').getByText('WO-LONG-79',{exact:true}).waitFor();
+ }finally{await browser.close();}
+});
+test('keyboard Tab and Enter reach order paging while leaving the chooser and Escape still close it',{timeout:30000},async()=>{
+ const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});try{
+  const page=await browser.newPage();await page.goto(base+'?long');await page.locator('.variance-order').waitFor();const combo=page.getByRole('combobox',{name:'دستور تولید',exact:true}),more=page.getByRole('button',{name:'دستورهای بیشتر',exact:true});
+  await combo.click();await more.waitFor();await combo.press('Tab');assert.equal(await combo.getAttribute('aria-expanded'),'true');assert.equal(await more.evaluate(button=>button===document.activeElement),true,await page.evaluate(()=>document.activeElement.outerHTML));
+  await page.keyboard.press('Enter');await page.waitForFunction(()=>document.querySelectorAll('[role=listbox] [role=option]').length===82);assert.equal(await combo.evaluate(input=>input===document.activeElement),true);
+  await combo.press('Escape');assert.equal(await combo.getAttribute('aria-expanded'),'false');
+  await combo.click();await more.waitFor();await combo.press('Tab');await page.keyboard.press('Escape');assert.equal(await combo.getAttribute('aria-expanded'),'false');assert.equal(await combo.evaluate(input=>input===document.activeElement),true,'Escape from footer returns focus to the combobox');
+  await combo.click();await more.waitFor();await combo.press('Tab');await page.keyboard.press('Tab');assert.equal(await combo.getAttribute('aria-expanded'),'false','Tab out of the entire chooser closes it');
+  await combo.click();await more.waitFor();await page.getByRole('heading',{name:'انحراف مصرف دستور تولید',exact:true}).click();assert.equal(await combo.getAttribute('aria-expanded'),'false','click-away closes the chooser');
+ }finally{await browser.close();}
+});
+test('keyboard Tab and Enter reach Retry after an actual order-search error',{timeout:30000},async()=>{
+ const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});try{
+  const page=await browser.newPage();await page.goto(base+'?long&searchErrorOnce');await page.locator('.variance-order').waitFor();const combo=page.getByRole('combobox',{name:'دستور تولید',exact:true}),retry=page.getByRole('button',{name:'تلاش دوباره',exact:true});
+  await combo.click();await retry.waitFor();await combo.press('Tab');assert.equal(await combo.getAttribute('aria-expanded'),'true');assert.equal(await retry.evaluate(button=>button===document.activeElement),true,await page.evaluate(()=>document.activeElement.outerHTML));
+  await page.keyboard.press('Enter');await page.getByRole('button',{name:'دستورهای بیشتر',exact:true}).waitFor();assert.equal(await page.getByRole('listbox').getByRole('option').count(),50);assert.equal(await retry.count(),0);assert.equal(await combo.evaluate(input=>input===document.activeElement),true);assert.equal(await page.evaluate(()=>window.varianceOrderSearches.length),2);
+ }finally{await browser.close();}
+});

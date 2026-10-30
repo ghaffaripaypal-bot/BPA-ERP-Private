@@ -1,0 +1,263 @@
+✖ new single plan persists selected active ID before BOM, KPI same ID, canonical name and one private handoff (947.3839ms)
+✖ single rejects invalid selected product undefined atomically (749.7142ms)
+✖ single rejects invalid selected product  atomically (675.5697ms)
+✖ single rejects invalid selected product missing atomically (654.924ms)
+✖ single rejects invalid selected product SYN-INACTIVE atomically (677.0144ms)
+✖ single rejects invalid selected product 42 atomically (685.6889ms)
+✖ new batch plan persists selected active ID before BOM, KPI same ID, canonical name and one private handoff (658.9576ms)
+✖ batch rejects invalid selected product undefined atomically (645.9632ms)
+✖ batch rejects invalid selected product  atomically (646.1579ms)
+✔ batch rejects invalid selected product missing atomically (633.5442ms)
+✔ batch rejects invalid selected product SYN-INACTIVE atomically (650.0937ms)
+✖ batch rejects invalid selected product 42 atomically (660.1297ms)
+✔ actual cookie auth and effective permission reject anonymous, foreign manager and Abdoli before writes (642.5129ms)
+✔ single BOM must match selected canonical ID despite identical names (657.2483ms)
+✖ invalid second batch line prevents all writes and active-product race rolls back handoff (657.3985ms)
+✖ explicit ID conflict/dangling stays unknown; legacy valid parent keeps authority and legacy unknown never guessed (631.9835ms)
+✖ update and close keep selected ID and legacy unknown unchanged while retaining actual audit (636.488ms)
+ℹ tests 17
+ℹ suites 0
+ℹ pass 4
+ℹ fail 13
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 11844.32
+
+✖ failing tests:
+
+test at tests\monthly-product-id.test.mjs:7:2
+✖ new single plan persists selected active ID before BOM, KPI same ID, canonical name and one private handoff (947.3839ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + undefined
+  - 'SYN-A'
+  
+      at file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/monthly-product-id.test.mjs:7:305
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/monthly-product-id.test.mjs:4:62)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: 'SYN-A',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\monthly-product-id.test.mjs:8:142
+✖ single rejects invalid selected product undefined atomically (749.7142ms)
+  AssertionError [ERR_ASSERTION]: {"plan":{"id":"PLAN-1793313167191-B8F6E9","planCode":"AP0508-01","planBatchCode":"AP0508","planMonth":"آبان 1405","productName":"forged client name","bomRevisionId":"","bomRevisionNo":0,"targetCount":10,"startDate":"2026-10-23","dueDate":"2026-11-21","lotNumber":"","priority":"normal","status":"active","notes":"","createdByUserId":"usr-milad-zamani","createdByName":"مالک آزمایشی","createdAt":"2026-10-29 22:32:47"}}
+  
+  201 !== 400
+  
+      at file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/monthly-product-id.test.mjs:8:302
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/monthly-product-id.test.mjs:4:62)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 201,
+    expected: 400,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\monthly-product-id.test.mjs:8:142
+✖ single rejects invalid selected product  atomically (675.5697ms)
+  AssertionError [ERR_ASSERTION]: {"plan":{"id":"PLAN-1793313167867-3E7928","planCode":"AP0508-01","planBatchCode":"AP0508","planMonth":"آبان 1405","productName":"forged client name","bomRevisionId":"","bomRevisionNo":0,"targetCount":10,"startDate":"2026-10-23","dueDate":"2026-11-21","lotNumber":"","priority":"normal","status":"active","notes":"","createdByUserId":"usr-milad-zamani","createdByName":"مالک آزمایشی","createdAt":"2026-10-29 22:32:47"}}
+  
+  201 !== 400
+  
+      at file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/monthly-product-id.test.mjs:8:302
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/monthly-product-id.test.mjs:4:62)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 201,
+    expected: 400,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\monthly-product-id.test.mjs:8:142
+✖ single rejects invalid selected product missing atomically (654.924ms)
+  AssertionError [ERR_ASSERTION]: {"plan":{"id":"PLAN-1793313168523-00EA71","planCode":"AP0508-01","planBatchCode":"AP0508","planMonth":"آبان 1405","productName":"forged client name","bomRevisionId":"","bomRevisionNo":0,"targetCount":10,"startDate":"2026-10-23","dueDate":"2026-11-21","lotNumber":"","priority":"normal","status":"active","notes":"","createdByUserId":"usr-milad-zamani","createdByName":"مالک آزمایشی","createdAt":"2026-10-29 22:32:48"}}
+  
+  201 !== 400
+  
+      at file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/monthly-product-id.test.mjs:8:302
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/monthly-product-id.test.mjs:4:62)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 201,
+    expected: 400,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\monthly-product-id.test.mjs:8:142
+✖ single rejects invalid selected product SYN-INACTIVE atomically (677.0144ms)
+  AssertionError [ERR_ASSERTION]: {"plan":{"id":"PLAN-1793313169200-C54DAC","planCode":"AP0508-01","planBatchCode":"AP0508","planMonth":"آبان 1405","productName":"forged client name","bomRevisionId":"","bomRevisionNo":0,"targetCount":10,"startDate":"2026-10-23","dueDate":"2026-11-21","lotNumber":"","priority":"normal","status":"active","notes":"","createdByUserId":"usr-milad-zamani","createdByName":"مالک آزمایشی","createdAt":"2026-10-29 22:32:49"}}
+  
+  201 !== 400
+  
+      at file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/monthly-product-id.test.mjs:8:302
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/monthly-product-id.test.mjs:4:62)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 201,
+    expected: 400,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\monthly-product-id.test.mjs:8:142
+✖ single rejects invalid selected product 42 atomically (685.6889ms)
+  AssertionError [ERR_ASSERTION]: {"plan":{"id":"PLAN-1793313169886-568F2E","planCode":"AP0508-01","planBatchCode":"AP0508","planMonth":"آبان 1405","productName":"forged client name","bomRevisionId":"","bomRevisionNo":0,"targetCount":10,"startDate":"2026-10-23","dueDate":"2026-11-21","lotNumber":"","priority":"normal","status":"active","notes":"","createdByUserId":"usr-milad-zamani","createdByName":"مالک آزمایشی","createdAt":"2026-10-29 22:32:49"}}
+  
+  201 !== 400
+  
+      at file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/monthly-product-id.test.mjs:8:302
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/monthly-product-id.test.mjs:4:62)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 201,
+    expected: 400,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\monthly-product-id.test.mjs:7:2
+✖ new batch plan persists selected active ID before BOM, KPI same ID, canonical name and one private handoff (658.9576ms)
+  AssertionError [ERR_ASSERTION]: {"error":"برای همه ردیف‌ها محصول و تعداد هدف را وارد کنید."}
+  
+  400 !== 201
+  
+      at file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/monthly-product-id.test.mjs:7:197
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/monthly-product-id.test.mjs:4:62)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 400,
+    expected: 201,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\monthly-product-id.test.mjs:8:142
+✖ batch rejects invalid selected product undefined atomically (645.9632ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /شناسه.*محصول/. Input:
+  
+  'برای همه ردیف‌ها محصول و تعداد هدف را وارد کنید.'
+  
+      at file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/monthly-product-id.test.mjs:8:352
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/monthly-product-id.test.mjs:4:62)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'برای همه ردیف‌ها محصول و تعداد هدف را وارد کنید.',
+    expected: /شناسه.*محصول/,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at tests\monthly-product-id.test.mjs:8:142
+✖ batch rejects invalid selected product  atomically (646.1579ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /شناسه.*محصول/. Input:
+  
+  'برای همه ردیف‌ها محصول و تعداد هدف را وارد کنید.'
+  
+      at file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/monthly-product-id.test.mjs:8:352
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/monthly-product-id.test.mjs:4:62)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'برای همه ردیف‌ها محصول و تعداد هدف را وارد کنید.',
+    expected: /شناسه.*محصول/,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at tests\monthly-product-id.test.mjs:8:142
+✖ batch rejects invalid selected product 42 atomically (660.1297ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /شناسه.*محصول/. Input:
+  
+  'برای همه ردیف‌ها محصول و تعداد هدف را وارد کنید.'
+  
+      at file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/monthly-product-id.test.mjs:8:352
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/monthly-product-id.test.mjs:4:62)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'برای همه ردیف‌ها محصول و تعداد هدف را وارد کنید.',
+    expected: /شناسه.*محصول/,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at tests\monthly-product-id.test.mjs:12:1
+✖ invalid second batch line prevents all writes and active-product race rolls back handoff (657.3985ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  201 !== 409
+  
+      at file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/monthly-product-id.test.mjs:12:362
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/monthly-product-id.test.mjs:4:62)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 201,
+    expected: 409,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\monthly-product-id.test.mjs:13:1
+✖ explicit ID conflict/dangling stays unknown; legacy valid parent keeps authority and legacy unknown never guessed (631.9835ms)
+  Error: table production_orders has no column named start_date
+      at file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/monthly-product-id.test.mjs:18:8
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/monthly-product-id.test.mjs:4:68)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1382:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:960:18)
+      at Test.postRun (node:internal/test_runner/test:1522:19)
+      at Test.run (node:internal/test_runner/test:1447:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    code: 'ERR_SQLITE_ERROR',
+    errcode: 1,
+    errstr: 'SQL logic error'
+  }
+
+test at tests\monthly-product-id.test.mjs:21:1
+✖ update and close keep selected ID and legacy unknown unchanged while retaining actual audit (636.488ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + undefined
+  - null
+  
+      at file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/monthly-product-id.test.mjs:21:432
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/monthly-product-id.test.mjs:4:62)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: null,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

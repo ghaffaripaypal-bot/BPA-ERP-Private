@@ -1,0 +1,18 @@
+✔ audit real API/SQLite matches UI date on 1401/03/12 (24h), TZ=UTC (991.5139ms)
+✔ Flow actual orphan receipt belongs only to 1401/03/12 (24h) (2347.6712ms)
+✔ audit real API/SQLite matches UI date on 1400/10/12 (24h), TZ=UTC (707.8626ms)
+✔ Flow actual orphan receipt belongs only to 1400/10/12 (24h) (1860.864ms)
+✔ audit real API/SQLite matches UI date on 1405/08/08 (24h), TZ=UTC (697.9528ms)
+✔ Flow actual orphan receipt belongs only to 1405/08/08 (24h) (1868.574ms)
+✔ audit real API/SQLite matches UI date on 1401/01/02 (23h), TZ=UTC (682.87ms)
+✔ Flow actual orphan receipt belongs only to 1401/01/02 (23h) (4475.3414ms)
+✔ audit real API/SQLite matches UI date on 1401/06/30 (25h), TZ=UTC (1823.7661ms)
+✔ Flow actual orphan receipt belongs only to 1401/06/30 (25h) (3775.5484ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 19679.9294

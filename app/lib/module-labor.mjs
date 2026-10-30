@@ -1,3 +1,4 @@
+import {chartNumber} from './report-chart.mjs';
 const time = value => {
   const match = /^(\d{2}):(\d{2})$/.exec(String(value));
   return match && +match[1] < 24 && +match[2] < 60 ? +match[1] * 60 + +match[2] : null;
@@ -25,13 +26,14 @@ export function laborSummary(records) {
     if (!name) continue;
     const key = `${support ? "support" : "production"}:${name}`;
     const group = groups.get(key) || { name, kind: support ? "کار جانبی" : "تولید مستقیم", minutes: 0, people: new Set(), records: 0 };
-    for (const person of moduleParticipants(row)) {
-      group.minutes += Number(person.actualMinutes) || 0;
+    for (const person of [{personnelId:row.operatorUserId||'',name:row.operatorName,actualMinutes:row.actualMinutes},...(row.helpers||[])]) {
+      const minutes=chartNumber(person.actualMinutes);
+      group.minutes=group.minutes===null||minutes===null?null:group.minutes+minutes;
       if (person.personnelId || person.name) group.people.add(person.personnelId || person.name);
     }
     group.records++;
     groups.set(key, group);
   }
-  return [...groups.values()].map(row => ({ ...row, uniquePeople: row.people.size, hours: Math.round(row.minutes / 60 * 10) / 10 }))
-    .sort((a, b) => b.minutes - a.minutes || a.name.localeCompare(b.name, "fa"));
+  return [...groups.values()].map(row => ({ ...row, uniquePeople: row.people.size, hours: row.minutes===null?null:Math.round(row.minutes / 60 * 10) / 10 }))
+    .sort((a, b) => (b.minutes??-1) - (a.minutes??-1) || a.name.localeCompare(b.name, "fa"));
 }

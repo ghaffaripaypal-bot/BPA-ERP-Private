@@ -1,0 +1,38 @@
+✔ direct production report loads every workflow page before returning totals input (104.973ms)
+✔ failed, malformed or repeated pages cannot become a successful empty report (22.4162ms)
+✔ inventory report reads purchases independently of whether purchase page was visited (5.133ms)
+✔ offset reports reject missing totals and empty intermediate pages (3.0737ms)
+✔ reversed or impossible Jalali dates are errors, not an empty report (45.1038ms)
+✔ audit filters run before the row limit with Tehran midnight UTC boundaries (46.5512ms)
+✔ Gregorian URL dates cannot silently filter Jalali rows to zero (0.484ms)
+✔ finance114/115 enter the guarded publisher, intent manifest and byte-identical deployment SQL (5.4889ms)
+✔ pre114 synthetic schema installs empty HR sidecars only after verified maintenance; replay changes no old rows (2627.0248ms)
+✔ cancellation sidecar100 is publisher-only, maintenance/backup gated, immutable for original finance rows and idempotent (2438.7129ms)
+✔ wrong cancellation sidecar100 schema rolls back with no marker and preserves old finance plus earlier migrations (1684.5812ms)
+✔ full backup evidence schema is skipped at ordinary startup and installed only by verified maintenance publisher (1151.6212ms)
+✔ host applies additive BOM migration twice with old rows unchanged and a durable used lock (1142.0334ms)
+✔ custody requires maintenance and verified backup, audits exactly once and survives repeated bootstrap (1960.1792ms)
+✔ audit failure rolls custody and migration marker back (1234.9429ms)
+✔ custody postcondition rejects unexpected keeper or inactive target before marker: UPDATE warehouses SET keeper_user_id='unexpected' WHERE id='WC' (928.1511ms)
+✔ custody postcondition rejects unexpected keeper or inactive target before marker: UPDATE factory_users SET is_active=0 WHERE id='usr-vahedi' (703.3205ms)
+✔ custody grants only the target personal transfer receipt, preserves role and audits actual before/after once (961.1014ms)
+✔ existing target override retains record/edit choices while enabling view and receipt approval (905.9525ms)
+✔ real host bootstrap loads bundled migration SQL twice without changing custody or old BOM rows (1609.0953ms)
+✔ selected-shortage101 is publisher-only, gated, additive to original requests and replay-safe (1226.1443ms)
+✔ wrong preexisting source101 schema rolls its migration marker back without altering originals (779.428ms)
+✔ audit authorization precedes data reads and rejects malformed cursor (58.4352ms)
+✔ audit API reaches all 601 old events by date, beyond the newest page, with no writes (189.887ms)
+✔ audit interactive loader requests just 50 rows and retains the raw cursor for next page (66.5473ms)
+✔ audit exact user and literal search are parameterized before pagination (2.2045ms)
+✔ unknown audit codes have Persian fallback and one diagnosable warning, never raw code in label (8.968ms)
+✔ audit API serialization, keyset and every filter/options enforce confidential scope without snapshots or writes (356.0084ms)
+✔ new additive116 indexes match all schema mirrors and remove keyset temporary sorts (87.2371ms)
+✔ known payroll personnel actions, including the PDF create_personnel example, have readable audit labels (1.485ms)
+ℹ tests 30
+ℹ suites 0
+ℹ pass 30
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 17288.1801

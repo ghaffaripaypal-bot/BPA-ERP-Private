@@ -1,0 +1,46 @@
+{
+  "started": "2026-10-29T22:22:00.880Z",
+  "files": [
+    "rpt08-source-access.browser.test.mjs",
+    "rpt08-report-charts.browser.test.mjs"
+  ],
+  "localFixturePorts": [
+    4185,
+    63337
+  ],
+  "tests": [
+    {
+      "file": "rpt08-source-access.browser.test.mjs",
+      "exit": 0,
+      "passed": true,
+      "timedOut": false,
+      "watchdogMs": 900000,
+      "tests": 1,
+      "skipped": 0,
+      "sourceUnchanged": true,
+      "sourceSha256": "d6c85cd6d538b74bba383588acf164f2fc4007f2dc1165670a7d225dd8f4c65d",
+      "durationMs": 6653,
+      "log": "C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\output\\reports-apk4\\rpt08-final-source-browser\\rpt08-source-access.browser.test.mjs.log"
+    },
+    {
+      "file": "rpt08-report-charts.browser.test.mjs",
+      "exit": 0,
+      "passed": true,
+      "timedOut": false,
+      "watchdogMs": 900000,
+      "tests": 7,
+      "skipped": 0,
+      "sourceUnchanged": true,
+      "sourceSha256": "3cade4c5444e7d68f86735f99e7b5c20d40d0494047869f3de934a9148574fa7",
+      "durationMs": 67159,
+      "log": "C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\output\\reports-apk4\\rpt08-final-source-browser\\rpt08-report-charts.browser.test.mjs.log"
+    }
+  ],
+  "timeoutMs": 900000,
+  "note": "Per-test declared timeouts are preserved. Watchdog failures and skipped tests fail this run.",
+  "sourceInputs": {},
+  "finished": "2026-10-29T22:23:15.404Z",
+  "interrupted": false,
+  "sourceInputsUnchanged": true,
+  "failedFiles": []
+}

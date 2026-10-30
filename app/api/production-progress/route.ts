@@ -22,7 +22,7 @@ export async function GET(request:Request) {
     let filter,orderFilter;
     try{filter=progressFilter(new URL(request.url).searchParams);orderFilter=progressFilter(new URL(request.url).searchParams,'o.');}
     catch(error){return Response.json({error:error instanceof Error?error.message:'بازه معتبر نیست.'},{status:400});}
-    const orders=await d1.prepare(`SELECT o.id,o.order_code as orderCode,${canReadMonthlyPlan(user)?"o.plan_code":"''"} as planCode,o.product_name as productName,
+    const orders=await d1.prepare(`SELECT o.id,o.order_code as orderCode,${canReadMonthlyPlan(user)?"o.plan_code":"''"} as planCode,${canReadMonthlyPlan(user)?"o.plan_id":"''"} as planId,o.product_name as productName,
       o.target_count as plannedQty,o.status,o.work_date as workDate,o.responsible_name as responsibleName,
       COALESCE((SELECT SUM(w.total_count) FROM workflow_records w WHERE w.form_type='production' AND w.result<>'cancelled' AND w.work_order_code=o.order_code),0) as producedQty,
       MAX(o.created_at,COALESCE((SELECT MAX(w.created_at) FROM workflow_records w WHERE w.form_type='production' AND w.result<>'cancelled' AND w.work_order_code=o.order_code),''),

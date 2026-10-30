@@ -1,0 +1,19 @@
+✔ direct production report loads every workflow page before returning totals input (30.3445ms)
+✔ failed, malformed or repeated pages cannot become a successful empty report (3.3088ms)
+✔ inventory report reads purchases independently of whether purchase page was visited (1.785ms)
+✔ offset reports reject missing totals and empty intermediate pages (1.2681ms)
+✔ audit interactive loader requests just 50 rows and retains the raw cursor for next page (24.3612ms)
+✔ audit exact user and literal search are parameterized before pagination (0.5706ms)
+✔ unknown audit codes have Persian fallback and one diagnosable warning, never raw code in label (0.2212ms)
+✔ audit API serialization, keyset and every filter/options enforce confidential scope without snapshots or writes (98.9396ms)
+✔ new additive116 indexes match all schema mirrors and remove keyset temporary sorts (23.4588ms)
+✔ known payroll personnel actions, including the PDF create_personnel example, have readable audit labels (0.1652ms)
+✔ aborted full report traversal stops before another page even if the fetch adapter finishes its response (1.1402ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 557.6

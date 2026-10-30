@@ -1,0 +1,126 @@
+✖ audit real API/SQLite matches UI date on 1401/03/12 (24h), TZ=default (1155.8193ms)
+✖ Flow actual orphan receipt belongs only to 1401/03/12 (24h) (1301.486ms)
+✔ audit real API/SQLite matches UI date on 1400/10/12 (24h), TZ=default (724.7694ms)
+✔ Flow actual orphan receipt belongs only to 1400/10/12 (24h) (2094.5498ms)
+✔ audit real API/SQLite matches UI date on 1405/08/08 (24h), TZ=default (707.8731ms)
+✔ Flow actual orphan receipt belongs only to 1405/08/08 (24h) (1892.2497ms)
+✖ audit real API/SQLite matches UI date on 1401/01/02 (23h), TZ=default (693.5164ms)
+✔ Flow actual orphan receipt belongs only to 1401/01/02 (23h) (2128.0442ms)
+✖ audit real API/SQLite matches UI date on 1401/06/30 (25h), TZ=default (669.1519ms)
+✖ Flow actual orphan receipt belongs only to 1401/06/30 (25h) (1064.3781ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 5
+ℹ fail 5
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12797.189
+
+✖ failing tests:
+
+test at tests\report-historical-day.test.mjs:25:2
+✖ audit real API/SQLite matches UI date on 1401/03/12 (24h), TZ=default (1155.8193ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+
+    [
+  -   'SYN-1',
+  -   'SYN-2',
+      'SYN-3',
+  +   'SYN-4',
+  +   'SYN-5'
+    ]
+
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/report-historical-day.test.mjs:38:11)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'SYN-3', 'SYN-4', 'SYN-5' ],
+    expected: [ 'SYN-1', 'SYN-2', 'SYN-3' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at tests\report-historical-day.test.mjs:45:2
+✖ Flow actual orphan receipt belongs only to 1401/03/12 (24h) (1301.486ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  false !== true
+
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/report-historical-day.test.mjs:52:11)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\report-historical-day.test.mjs:25:2
+✖ audit real API/SQLite matches UI date on 1401/01/02 (23h), TZ=default (693.5164ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+
+    [
+      'SYN-1',
+      'SYN-2',
+      'SYN-3',
+  +   'SYN-4',
+  +   'SYN-5'
+    ]
+
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/report-historical-day.test.mjs:38:11)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'SYN-1', 'SYN-2', 'SYN-3', 'SYN-4', 'SYN-5' ],
+    expected: [ 'SYN-1', 'SYN-2', 'SYN-3' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at tests\report-historical-day.test.mjs:25:2
+✖ audit real API/SQLite matches UI date on 1401/06/30 (25h), TZ=default (669.1519ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+
+    [
+  -   'SYN-1',
+  -   'SYN-2',
+      'SYN-3',
+      'SYN-6',
+      'SYN-7'
+    ]
+
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/report-historical-day.test.mjs:38:11)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'SYN-3', 'SYN-6', 'SYN-7' ],
+    expected: [ 'SYN-1', 'SYN-2', 'SYN-3', 'SYN-6', 'SYN-7' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at tests\report-historical-day.test.mjs:45:2
+✖ Flow actual orphan receipt belongs only to 1401/06/30 (25h) (1064.3781ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  false !== true
+
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/report-historical-day.test.mjs:52:11)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

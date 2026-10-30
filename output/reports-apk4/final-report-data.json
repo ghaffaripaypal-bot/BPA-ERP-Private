@@ -1,0 +1,761 @@
+{
+  "source": "0820a82568d9fafbb048e42540fda4359f55bcb4",
+  "synopsis": "اصلاحات مجاز محلی گزارش‌ها تکمیل و بازبینی مستقل کد بدون یافته باز انجام شد. اجراهای خامِ دارای شکست، اصلاحات صرفاً تستی و ورودی‌های خصوصیِ فراهم‌نشده جدا ثبت شده‌اند؛ هیچ ادعای یک اجرای سراسری کاملاً سبز، انتشار یا پذیرش زنده نداریم.",
+  "gates": [
+    {
+      "name": "اجرای کامل واحد، محدود به دو فایل هم‌زمان",
+      "result": "۲۸۸ فایل / ۲۲۵۱ آزمون:۲۲۳۱ موفق،۱ شکست assert قدیمی و۱۹ کنارگذاری؛ اجرای خام FAIL حفظ شد. عنوان ممیزی به مؤلفه منتقل شده بود؛ کد اجرایی سالم بود.",
+      "path": "final-unit-summary.json"
+    },
+    {
+      "name": "اصلاح تست و تعیین تکلیف نتیجه واحد",
+      "result": "فقط assert به فایل واقعی مؤلفه و import/mount با props اصلی وصل شد؛ کل فایل۴۴/۴۴ موفق و بازبینی مستقل Approved. کد اجرایی۷۹۴فایل بی‌تغییر است. suite کامل پس از اصلاح فقط‌تستی تکرار نشد؛ شکست باز باقی نیست.",
+      "path": "final-unit-disposition.json"
+    },
+    {
+      "name": "TypeScript روی snapshot نهایی",
+      "result": "pnpm run typecheck خروج۰. تلاش نخست فقط کپی تولیدشده baseline.tsx در output را اشتباهاً compile کرد؛ همان فایل پس از تأیید هویت به.txt تغییرنام داد و SHA256 ثابت ماند. هیچ source/tsconfig تغییر نکرد.",
+      "path": "final-typecheck-result.json"
+    },
+    {
+      "name": "ساخت نهایی",
+      "result": "pnpm run build خروج۰؛ ۲۳٫۵ثانیه. هشدار شناخته‌شده اندازه chunk باقی است و ادعای حل cold load ندارد.",
+      "path": "final-build-result.json"
+    },
+    {
+      "name": "آزمون artefact تازه پس از build",
+      "result": "46 موفق،0 شکست،0 کنارگذاری در rendered-html/mobile-install/netafraz-delivery با concurrency=2؛ وابستگی به dist تازه تأیید شد.",
+      "path": "final-build-artifacts-result.json"
+    },
+    {
+      "name": "بازبینی مستقل سراسری و اصلاح",
+      "result": "بازبینی سراسری دوP2 یافت؛ هر دو با TDD اصلاح و در بازبینی مستقل محدود ADDRESSED شدند؛ صفر یافته باز. پیگیری تست ساختاری نیز Approved است.",
+      "path": "final-whole-branch-review.md"
+    },
+    {
+      "name": "اجرای کامل مرورگر، شاهد خام",
+      "result": "۱۲۳ فایل / ۲۲۸ آزمون:۲۱۶ موفق،۷ شکست،۵ کنارگذاری؛ خروج۱ و۱۱۲ فایل کاملاً موفق. از۷شکست،۴کیس مربوط به انتظار/آمادگی قدیمی آزمون و۳کیس به کپی خصوصی مفقود مربوط‌اند. اجرا کامل و بدون interruption است؛ FAIL خام حفظ شد.",
+      "path": "final-browser-summary.json"
+    },
+    {
+      "name": "بازاجرای انتخابی و تعیین تکلیف مرورگر",
+      "result": "چهار فایل هرکدام کامل و با SHA نهایی خود موفق‌اند:۲/۲،۲/۲،۶/۶،۱/۱؛ ۱۱ سناریوی یکتا. اجراهای هم‌پوشان جمع نشدند. از۷شکست خام۴مورد آزمون اصلاح شد؛۳کیس فاقد ورودی خصوصی و۵skip بازند. ترکیب همان۲۲۸کیس:۲۲۰ شاهد موفق/۳پیش‌نیاز مفقود/۵کنارگذاری؛ نه یک full-run تازه سبز.",
+      "path": "final-browser-disposition.json"
+    },
+    {
+      "name": "اثبات ثبات source در اجرای کامل مرورگر",
+      "result": "۱۴۱۷ فایل tracked، پیش و پس از تمام۱۲۳فایل بدون تغییر بودند؛ docs/output/Beads و وابستگی/محصول build خارج از این proof هستند. کد هنگام اجرا ثابت بود.",
+      "path": "final-browser-source-check.json"
+    },
+    {
+      "name": "هویت کد نهایی و تغییرات صرفاً آزمون",
+      "result": "کد اجرایی849388f9 ثابت؛ ۷۹۴ blob غیرتستی پس از اصلاح assertها یکسان‌اند. snapshot0820a825 و۱۴۱۷فایل tracked در کنترل نهایی بدون تغییر است. کد/تست و docs/output در proof جدا هستند.",
+      "path": "final-gates-source-check.json"
+    },
+    {
+      "name": "رکوردهای تصمیم مالک و گیت‌های زنده",
+      "result": "فقط سه تصمیم پاسخ‌داده‌شده RPT06 بسته شدند. والدها، دو فرزند محصول/تشخیص و bpa_erp-lov بازند؛ انتشار/restore/CI/live از شواهد محلی استنتاج نشد.",
+      "path": "final-beads-status.json"
+    }
+  ],
+  "skips": [
+    {
+      "file": "واحد — isolated Liara trial: real runtime, login, APIs and private files use only synthetic local storage",
+      "reason": "Run tools/liara-trial/prepare.mjs after a validated release build",
+      "rawTap": "ok 861 - isolated Liara trial: real runtime, login, APIs and private files use only synthetic local storage # SKIP Run tools/liara-trial/prepare.mjs after a validated release build",
+      "category": "آماده‌سازی trial"
+    },
+    {
+      "file": "واحد — new selections retire only exact alternate Stapler packing and preserve canonical 10/12 valve identities",
+      "reason": "Private restored source is local-only.",
+      "rawTap": "ok 1055 - new selections retire only exact alternate Stapler packing and preserve canonical 10/12 valve identities # SKIP Private restored source is local-only.",
+      "category": "کپی خصوصی / ورودی فراهم‌نشده"
+    },
+    {
+      "file": "واحد — alternate Stapler recipe is unavailable to new route selection",
+      "reason": "Private restored source is local-only.",
+      "rawTap": "ok 1056 - alternate Stapler recipe is unavailable to new route selection # SKIP Private restored source is local-only.",
+      "category": "کپی خصوصی / ورودی فراهم‌نشده"
+    },
+    {
+      "file": "واحد — new canonical 10/12 valve statistics save with receipts and size-five / retired packing fail closed",
+      "reason": "Private restored source is local-only.",
+      "rawTap": "ok 1057 - new canonical 10/12 valve statistics save with receipts and size-five / retired packing fail closed # SKIP Private restored source is local-only.",
+      "category": "کپی خصوصی / ورودی فراهم‌نشده"
+    },
+    {
+      "file": "واحد — retired recipe remains available only to explicit historical route read and unchanged historical statistics edit",
+      "reason": "Private restored source is local-only.",
+      "rawTap": "ok 1058 - retired recipe remains available only to explicit historical route read and unchanged historical statistics edit # SKIP Private restored source is local-only.",
+      "category": "کپی خصوصی / ورودی فراهم‌نشده"
+    },
+    {
+      "file": "واحد — new API payload cannot forge historical retired-route authority",
+      "reason": "Private restored source is local-only.",
+      "rawTap": "ok 1059 - new API payload cannot forge historical retired-route authority # SKIP Private restored source is local-only.",
+      "category": "کپی خصوصی / ورودی فراهم‌نشده"
+    },
+    {
+      "file": "واحد — 2026-10-26 private .73 copy: bounded physical mechanics, real roles, replay and preserved owner-data blockers",
+      "reason": "در خروجی TAP دلیل متنی درج نشده است؛ عنوان آزمون به کپی خصوصی .73 اشاره دارد.",
+      "rawTap": "ok 1202 - 2026-10-26 private .73 copy: bounded physical mechanics, real roles, replay and preserved owner-data blockers # SKIP",
+      "category": "کپی خصوصی / ورودی فراهم‌نشده"
+    },
+    {
+      "file": "واحد — real cookie authentication on SQLite copy allows both actors statistics and retains operational stock/order guards",
+      "reason": "Private restored DB unavailable",
+      "rawTap": "ok 1233 - real cookie authentication on SQLite copy allows both actors statistics and retains operational stock/order guards # SKIP Private restored DB unavailable",
+      "category": "کپی خصوصی / ورودی فراهم‌نشده"
+    },
+    {
+      "file": "واحد — real permission overrides revoke statistics record from both authorized actors and third actor remains denied",
+      "reason": "Private restored DB unavailable",
+      "rawTap": "ok 1234 - real permission overrides revoke statistics record from both authorized actors and third actor remains denied # SKIP Private restored DB unavailable",
+      "category": "کپی خصوصی / ورودی فراهم‌نشده"
+    },
+    {
+      "file": "واحد — both actors edit skipped statistics on real SQLite copy without retroactive consumption after stock arrives",
+      "reason": "Private restored DB unavailable",
+      "rawTap": "ok 1235 - both actors edit skipped statistics on real SQLite copy without retroactive consumption after stock arrives # SKIP Private restored DB unavailable",
+      "category": "کپی خصوصی / ورودی فراهم‌نشده"
+    },
+    {
+      "file": "واحد — existing Single Double and Optical 10/12 use each canonical valve exactly once; size5 stays excluded",
+      "reason": "Private restored source is local-only.",
+      "rawTap": "ok 1274 - existing Single Double and Optical 10/12 use each canonical valve exactly once; size5 stays excluded # SKIP Private restored source is local-only.",
+      "category": "کپی خصوصی / ورودی فراهم‌نشده"
+    },
+    {
+      "file": "واحد — new optical valve statistics save replay and edit without duplicating identities or changing stock",
+      "reason": "Private restored source is local-only.",
+      "rawTap": "ok 1276 - new optical valve statistics save replay and edit without duplicating identities or changing stock # SKIP Private restored source is local-only.",
+      "category": "کپی خصوصی / ورودی فراهم‌نشده"
+    },
+    {
+      "file": "واحد — returned pack repair and deburring persist edits and helper labor for both families without physical return",
+      "reason": "Private restored source is local-only.",
+      "rawTap": "ok 1277 - returned pack repair and deburring persist edits and helper labor for both families without physical return # SKIP Private restored source is local-only.",
+      "category": "کپی خصوصی / ورودی فراهم‌نشده"
+    },
+    {
+      "file": "واحد — 60P three C needle sizes remain independently selectable and editable with distinct C2 untouched",
+      "reason": "Private restored source is local-only.",
+      "rawTap": "ok 1278 - 60P three C needle sizes remain independently selectable and editable with distinct C2 untouched # SKIP Private restored source is local-only.",
+      "category": "کپی خصوصی / ورودی فراهم‌نشده"
+    },
+    {
+      "file": "واحد — all14 product module and entity projections retain baseline rules except two canonical valves for BPO12",
+      "reason": "Private restored source is local-only.",
+      "rawTap": "ok 1279 - all14 product module and entity projections retain baseline rules except two canonical valves for BPO12 # SKIP Private restored source is local-only.",
+      "category": "کپی خصوصی / ورودی فراهم‌نشده"
+    },
+    {
+      "file": "واحد — all 14 real daily products save once without physical prerequisites or side effects",
+      "reason": "Private restored DB/matrix is local-only; portable API cases still run.",
+      "rawTap": "ok 1296 - all 14 real daily products save once without physical prerequisites or side effects # SKIP Private restored DB/matrix is local-only; portable API cases still run.",
+      "category": "کپی خصوصی / ورودی فراهم‌نشده"
+    },
+    {
+      "file": "واحد — reference module matrix accepts current choices, rejects retired alternate packing, and never becomes physical sources",
+      "reason": "Private restored DB/matrix is local-only; portable API cases still run.",
+      "rawTap": "ok 1297 - reference module matrix accepts current choices, rejects retired alternate packing, and never becomes physical sources # SKIP Private restored DB/matrix is local-only; portable API cases still run.",
+      "category": "کپی خصوصی / ورودی فراهم‌نشده"
+    },
+    {
+      "file": "واحد — forged ready-stock links cannot make stored statistics allocatable or reservable",
+      "reason": "Private restored DB/matrix is local-only; portable API cases still run.",
+      "rawTap": "ok 1302 - forged ready-stock links cannot make stored statistics allocatable or reservable # SKIP Private restored DB/matrix is local-only; portable API cases still run.",
+      "category": "کپی خصوصی / ورودی فراهم‌نشده"
+    },
+    {
+      "file": "واحد — read-only actual factory snapshot copy preserves every original row while tracing purchase staging handoff and counted inbound",
+      "reason": "Private local factory snapshot unavailable",
+      "rawTap": "ok 1376 - read-only actual factory snapshot copy preserves every original row while tracing purchase staging handoff and counted inbound # SKIP Private local factory snapshot unavailable",
+      "category": "کپی خصوصی / ورودی فراهم‌نشده"
+    },
+    {
+      "file": "مرورگر — azizi-statistics.browser.test.mjs — actual Azizi forms save the complete offered matrix against restored routes without physical effects",
+      "reason": "Private restored backup and audit matrix unavailable; local acceptance only.",
+      "rawTap": "ok 2 - actual Azizi forms save the complete offered matrix against restored routes without physical effects # SKIP Private restored backup and audit matrix unavailable; local acceptance only.",
+      "category": "ورودی خصوصی فراهم‌نشده"
+    },
+    {
+      "file": "مرورگر — operational-module-choices.browser.test.mjs — actual ModuleForm shows and saves canonical preproduction valves for10/12 and excludes5 and alternate03001 at1440/390",
+      "reason": "Private restored source is local-only.",
+      "rawTap": "ok 1 - actual ModuleForm shows and saves canonical preproduction valves for10/12 and excludes5 and alternate03001 at1440/390 # SKIP Private restored source is local-only.",
+      "category": "ورودی خصوصی فراهم‌نشده"
+    },
+    {
+      "file": "مرورگر — physical-mode.browser.test.mjs — actual Azizi forms explicitly opt into physical mode and guard drafts at desktop and phone",
+      "reason": "Private component context unavailable",
+      "rawTap": "ok 1 - actual Azizi forms explicitly opt into physical mode and guard drafts at desktop and phone # SKIP Private component context unavailable",
+      "category": "ورودی خصوصی فراهم‌نشده"
+    },
+    {
+      "file": "مرورگر — production-mode-parity.browser.test.mjs — actual ModuleForm and FormsView offer both modes to both actors with preserved defaults and guarded drafts",
+      "reason": "Private component context unavailable",
+      "rawTap": "ok 1 - actual ModuleForm and FormsView offer both modes to both actors with preserved defaults and guarded drafts # SKIP Private component context unavailable",
+      "category": "ورودی خصوصی فراهم‌نشده"
+    },
+    {
+      "file": "مرورگر — production-package-modules.browser.test.mjs — actual Azizi role ModuleForm preserves controls and helpers and saves returned pack repairs at1440/390",
+      "reason": "Private restored backup is local-only.",
+      "rawTap": "ok 1 - actual Azizi role ModuleForm preserves controls and helpers and saves returned pack repairs at1440/390 # SKIP Private restored backup is local-only.",
+      "category": "ورودی خصوصی فراهم‌نشده"
+    }
+  ],
+  "decisions": [
+    "پاسخ صریح مالک: امتیاز بازه‌ای قدیمی با میانگین دو کران نمایش/مرتب شود و اصل بازه در tooltip باقی بماند؛ وزن‌گذاری موجود تغییر نکرد و تاریخچه بازنویسی نشد.",
+    "پاسخ صریح مالک: کمتر از۶۰ قرمز، از۶۰ تا کمتر از۸۰ کهربایی، از۸۰ به بالا سبز؛ تنظیم فقط نمایشی و قابل‌تغییر است و امتیازدهی تازه/حقوق را فعال نمی‌کند.",
+    "فیلتر محصول آرشیو امتیاز روزانه طبق تصمیم مالک خارج از دامنه است؛ محصول فقط در عملکرد تولید فیلتر می‌شود.",
+    "هویت قدیمی با BOM معتبر والد A حفظ و تعارض دستور B صریح می‌ماند؛ شناسهٔ صریح برنامهٔ تازه در صورت تعارض با BOM یا دستور، نامشخص/ناقص است. هیچ تطبیق نامی یا بازنویسی تاریخی مجاز نشده است.",
+    "گیت پذیرفته‌شدهٔ انتشار ۰٫۲۳٫۱ تضعیف نشده است؛ آمادگی ناشر برای migrationهای جدید در کارت مستقل bpa_erp-lov پیگیری می‌شود.",
+    "ترتیب ممیزی سرور created_at DESC,id DESC و ترتیب انتخابی روی هر صفحه صریح است؛ اکسل و چاپ کامل با دریافت همهٔ صفحات همان فیلتر انجام می‌شوند.",
+    "قالب ISO پاسخ API از نمایش زمان تهران جداست؛ کلید cursor، تاریخ کاری و JSON تاریخی خام بازنویسی نمی‌شوند.",
+    "اجرای کامل واحد خام۲۲۳۱/۱/۱۹ و مرورگر خام۲۱۶/۷/۵ همچنان با وضعیت واقعی حفظ‌اند. فقط تست‌های ناسازگار/همگامی اصلاح و فایل‌های پوشش‌دهنده بازاجرا شدند؛ کد اجرایی۷۹۴فایل ثابت است. جمع اجراهای هم‌پوشان به‌عنوان تعداد آزمون تازه گزارش نمی‌شود.",
+    "در مرورگر سه سناریو به‌دلیل نبود دو کپی خصوصی با ENOENT شکست خوردند و پنج سناریو SKIP شدند؛ این‌ها موفق/صفر یا صرفاً skip نام‌گذاری نشدند. در azizi یک کیس portable موفق و یک کیس خصوصی skip است.",
+    "سه رکورد پاسخ مالک .4.6.1/.2/.3 پس از ثبت پاسخ و شواهد بسته شدند؛ این بستن فقط رکورد تصمیم است. همه والدهای دارای گیت زنده و پیگیری ناشر باز مانده‌اند. Beads محلی است؛ remote یا push جدید پیکربندی نشد."
+  ],
+  "cards": [
+    {
+      "id": "RPT-01",
+      "title": "RPT-01 — ساعت و قالب زمان",
+      "summary": "formatter و مهر مشترک مسیرهای مدیریتی، ISO فقط در DTOهای مشخص و مرز روز IANA در Flow/ممیزی تکمیل شدند؛ داده خام، cursor و تاریخ کاری حفظ‌اند. باقی‌مانده قدیمی offset ثابت با اصلاح بازبینی نهایی رفع شد. این نتیجه به معنی پذیرش جامع زمان همه تاریخچه‌های کل برنامه یا پذیرش زنده نیست.",
+      "commits": "721f63b6 / 1c49f6ba / 1eaaab31 / 5d3619cd / dfb4f4a5؛ تکمیل audit در RPT07 و daily DTO در RPT06",
+      "reports": [
+        "rpt01-02-ac-audit.md",
+        "rpt01-independent-review.md",
+        "final-rpt01-boundaries.md"
+      ],
+      "acs": [
+        [
+          "RPT-01-AC-01",
+          "ساعت سربرگ مستقل از timezone مرورگر/سرور همیشه Asia/Tehran باشد.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-01-AC-02",
+          "سربرگ، آخرین دریافت، تاریخچه و timestamp همه گزارش‌ها در یک لحظه یک زمان تهران با اختلاف تیک چندثانیه داشته باشند؛ معیار صریح PDF کمتر از یک دقیقه است.",
+          "مسیرهای مدیریت، ممیزی و Flow بررسی‌شده از instant معتبر استفاده می‌کنند؛ سهTZ/دوwidth/دوskew و دوXLSX قبلاً موفق. آزمون کنترل‌شده کمتر ازیک‌دقیقه برای تک‌تک تاریخچه‌ها و همه گزارش‌ها اثبات نشده؛ گیت جامع باز است."
+        ],
+        [
+          "RPT-01-AC-03",
+          "قالب تمام تاریخ/زمان گزارش YYYY/MM/DD HH:MM:SS با صفر پیشرو باشد.",
+          "نمایش و Excel مسیرهای بررسی‌شده صفرپیشرو و مشترک‌اند؛ businessdate/cursor/rawsnapshot عمداً تبدیل نمی‌شوند. مهر صفحه درخواست عملیاتی کلین‌روم هنوز منبع دستگاه دارد و خارج از تب گزارش مدیریت است؛ ادعای همه دریافت‌های کل اپ نمی‌شود."
+        ],
+        [
+          "RPT-01-AC-04",
+          "ساعت دستگاه منحرف با offset زمان سرور همگام شود؛ Date header یا API معتبر.",
+          "سربرگ/مهر مدیریت و ممیزی با Dateheader/clock همگام‌اند؛ استثنای صفحه درخواست عملیاتی کلین‌روم در شرح مرزها ثبت است. پذیرش جامع زنده انجام نشده."
+        ],
+        [
+          "RPT-01-AC-05",
+          "timestamp API ISO8601 با UTC/offset صریح باشد؛ تبدیل تهران فقط نمایش.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-01-AC-06",
+          "محاسبات دستی offset حذف و formatter مشترک با hourCycle h23 استفاده شود.",
+          "محلی اصلاح شد: مرز مشترک روز IANA در Flow و ممیزی جایگزین offset ثابت شد؛ ۱۰ آزمون واقعی API/Flow در هر سه TZ، شامل تابستان تاریخی و روزهای ۲۳/۲۵ساعته، موفق‌اند. date-only/workDate/cursor ثابت و بازبینی مستقل اصلاح موفق است. پذیرش زنده باز."
+        ],
+        [
+          "RPT-01-AC-07",
+          "تغییر TZ سیستم به UTC یا اروپا زمان سربرگ را تغییر ندهد.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-01-AC-08",
+          "تست واحد formatter در TZ=UTC و Europe/Berlin و Asia/Tehran یکسان و در CI پاس شود.",
+          "formatter در UTC/Berlin/Tehran و مرورگر با skew دستگاه آزموده شد؛ CI تازهٔ این شاخه بدون push اجرا نشده است."
+        ]
+      ]
+    },
+    {
+      "id": "RPT-02",
+      "title": "RPT-02 — دامنهٔ مشترک برنامه و تولید",
+      "summary": "سرویس واحد KPI و گروه برنامه‌های ماه منتخب در گزارش/PPC/پیشرفت حفظ شد؛ رفتار بسته قبلی بازنویسی نشد. دو تکمیل تازه این شاخه، هویت صریح محصول برنامه جدید و تشخیص معتبر خارج از فیلتر هستند. اعداد ۱۴/۴۸۰۷۲/۱۳۴۰۹ و ۱۵/۵۶۰۷۲/۱۴۴۰۹ فقط فیکسچر مصنوعی سندند.",
+      "commits": "هویت برنامه تازه3cf77afb / b6d5fcaf؛ تشخیص خارج از فیلتر70c04138 / 823c9949؛ دامنه مشترک موجود حفظ شد",
+      "reports": [
+        "monthly-product-id-report.md",
+        "monthly-product-independent-review.md",
+        "excluded-lineage-report.md",
+        "excluded-lineage-independent-review.md"
+      ],
+      "acs": [
+        [
+          "RPT-02-AC-01",
+          "هر کارت KPI و جدول دامنه مؤثر/فیلتر صریح از داده API نه متن ثابت نشان دهد.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-02-AC-02",
+          "پیش‌فرض ماه جاری و برنامه فعال همان ماه باشد.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-02-AC-03",
+          "گزینه صریح شامل برنامه‌های باز ماه‌های گذشته با برچسب/جدول مشخص باشد.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-02-AC-04",
+          "برای scope یکسان تعداد برنامه، هدف و تولید در گزارش و PPC/پیشرفت دقیقاً برابر باشند.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-02-AC-05",
+          "سرویس واحد KPI با period/include_overdue/product_id مبنا باشد.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-02-AC-06",
+          "scope و plan_count در پاسخ موجود باشد.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-02-AC-07",
+          "period و include_overdue در URL و لینک‌ها و Excel/PDF یکسان باشد.",
+          "period/include_overdue/product_id در سه نمای cohort، URL و Excel/PDF مشترک حفظ است. لینک کلین‌روم مستقل است و هم‌دامنه یا بازگشت دقیق همه فیلترها ادعا نمی‌شود."
+        ],
+        [
+          "RPT-02-AC-08",
+          "تولید کلین‌روم مبنای اعلام بسته‌بندی و برنامه مبنای خروج اعلام‌شده با یادداشت متقابل/لینک توضیح داده شود.",
+          "یادداشت و لینک دوطرفه تفاوت گروه ماهانه/خروج برنامه با ثبت تولید سالم+ترمیمی و روزهای بسته‌بندی را توضیح می‌دهند؛ packagingbatch/QCrelease جای این مبنا معرفی نشده و تعریف تجاری تغییر نکرد."
+        ],
+        [
+          "RPT-02-AC-09",
+          "تعریف مکتوب شاخص‌ها و tooltip وجود داشته باشد.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-02-AC-10",
+          "تست seeded برابری endpointها برای scope برابر در CI باشد.",
+          "فیکسچر SQLite و سه مصرف‌کنندهٔ محلی آزموده شدند؛ CI تازهٔ این شاخه بدون push اجرا نشده است."
+        ],
+        [
+          "RPT-02-AC-11",
+          "fixture تاریخی ماه آبان 1405: 14 برنامه،48072 هدف،13409 تولید؛ با گذشته AP0506-03 برچسب معوقه و15/56072/14409؛ این اعداد فقط fixture سند هستند.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ]
+      ],
+      "children": [
+        {
+          "title": "فرزند .4.2.3 — هویت مستقل محصول پیش از BOM",
+          "rows": [
+            [
+              "ثبت جدید",
+              "شناسه محصول منتخب در ثبت گروهی و تکی الزامی است؛ کالا باید موجود و فعال باشد، نام از شناسه خوانده می‌شود و کلاینت قدیمی خطای روشن می‌گیرد. دو کالای هم‌نام با شناسه جدا در رابط آزموده شدند."
+            ],
+            [
+              "تعارض و تاریخچه",
+              "برای برنامه تازه، تعارض شناسه صریح با BOM/دستور یا زنجیره ناقص، نامشخص است. برای برنامه تاریخی، BOM معتبر والد A با دستور B، همان A و مسئله صریح می‌ماند. تطبیق نام یا بازنگاشت تاریخ اجرا نشد."
+            ],
+            [
+              "مهاجرت ۰۱۱۷",
+              "ستون nullable و FK افزایشی، با آینه Drizzle/میزبان/runtime ثبت شد. اجرای دوباره، حفظ ۱۶۲ جدول مصنوعی و سلول‌های قدیمی، integrity=ok و FK=0 را تأیید کرد."
+            ],
+            [
+              "مجوز و تراکنش",
+              "نشست، مجوز مؤثر، حریم و ممیزی واقعی روی SQLite ساختگی آزموده شدند. تغییر هم‌زمان فعال‌بودن دوباره بررسی و با ۴۰۹/صفر برنامه و اعلان رد شد. ویرایش/بستن مسیر بازنگاشت ندارد."
+            ],
+            [
+              "شاهد و مرز",
+              "۶۵ آزمون واحد/API و یک مرورگر شامل دو عرض ۱۴۴۰/۳۹۰ از POST تا API و KPI، typecheck/build و بازبینی مستقل موفق‌اند. دو نکته جزئی پوشش update/close و هشدار chunk به بازبینی نهایی داده شد. کپی واقعی/restore/live اجرا نشد؛ چهار برنامه فقط زمینه مورخ ۲۷ اکتبر است."
+            ]
+          ]
+        },
+        {
+          "title": "فرزند .4.2.4 — منشأ معتبر در خروجی تشخیصی",
+          "rows": [
+            [
+              "تغییر محدود",
+              "فقط دو خط انتقال داده و نوع DTO: نتیجه واقعی resolver پیش از خروج از فیلتر به مسئله می‌رسد و Excel همان نتیجه معتبر را مصرف می‌کند. محاسبه عددی، SQL، ترتیب، فیلتر و ستون‌ها تغییر نکردند."
+            ],
+            [
+              "شناخته و نامشخص",
+              "والد تاریخی A/دستور B، منتخب A و plan_bom می‌ماند؛ تعارض شناسه صریح جدید نامشخص است. شناسه آویزان هرگز از نام یا مقدار خام به هویت منتخب تبدیل نمی‌شود."
+            ],
+            [
+              "منشأ و ستون‌ها",
+              "ستون‌های موجود Excel، شناسه معتبر والد و فرزند را حفظ می‌کنند؛ شناسه خام آویزان در فیلدهای موجود DTO حفظ می‌شود. ستون خام تازه‌ای ساخته نشد."
+            ],
+            [
+              "شاهد و اعداد مصنوعی",
+              "۴۷ آزمون مرتبط، ۱۴ فایل باینری واقعی Excel و TypeScript موفق؛ هفت حالت در خروجی فیلترشده و پیش‌فرض. اعداد مصنوعی فیلتر B برابر ۱/۲۰/۷/۷ و پیش‌فرض ۲/۳۰/۱۰/۱۰ ثابت ماندند. بازبینی مستقل موفق و بدون یافته است."
+            ],
+            [
+              "مرز",
+              "هیچ UI، schema، مهاجرت، داده واقعی، انتشار یا push تغییر/اجرا نشد. گیت والد RPT02 و پذیرش زنده باز است."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "RPT-03",
+      "title": "RPT-03 — پیشرفت و مازاد تولید",
+      "summary": "کامپوننت مشترک، نوار را تا ۱۰۰٪ محدود می‌کند و عدد واقعی ۱۱۶٫۶٪، نشان مازاد +۱۶٫۶٪ و tooltip اعداد خام را نگه می‌دارد. مرتب‌سازی عددی موجود پیش از تغییر تأیید شد و بازنویسی نشد. ستون تحقق در موبایل گزارش با override محدود دوباره دیده می‌شود.",
+      "commits": "12244d702696f8a4b7f9ae02403eb9d3c6d19a69",
+      "reports": [
+        "rpt03-report.md",
+        "rpt03-independent-review.md"
+      ],
+      "acs": [
+        [
+          "RPT-03-AC-01",
+          "عرض پیشرفت از100% تجاوز نکند.",
+          "عرض و ARIA حداکثر۱۰۰؛ ۱۱۶٫۶ و۱۴۰،۵۰،صفر و نامشخص در آزمون واحد/مرورگر. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-03-AC-02",
+          "116.6% نشان متمایز مازاد+16.6% داشته و مقدار دقیق در tooltip بماند.",
+          "هدف۱۰۰۰/تولید۱۱۶۶ مصنوعی؛ مقدار واقعی و نشان مازاد/tooltip focus و XLSX عددی حفظ است. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-03-AC-03",
+          "فیلتر یا مرتب‌سازی مازاد تولید فراهم باشد.",
+          "همان sort عددی قبلی تحقق، ۵۰→۱۱۶٫۶→۱۴۰ و معکوس؛ بدون ستون/فیلتر تازه. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-03-AC-04",
+          "همان رفتار/کامپوننت در پیشرفت برنامه تولید برقرار باشد.",
+          "همان ProductionAchievement در Reports/PPC/Progress، هر سه در۱۴۴۰/۳۹۰؛ بازبینی مستقل PASS. پذیرش زنده باز است."
+        ]
+      ]
+    },
+    {
+      "id": "RPT-04",
+      "title": "RPT-04 — انتخاب دستور برای انحراف مصرف",
+      "summary": "پوشش محلی هر معیار در جدول زیر آمده است؛ پذیرش دقیق زنده و گیت انتشار جدا باز است.",
+      "commits": "52036c99 / 27ffc8c5 / bf44845b",
+      "reports": [
+        "rpt04-report.md",
+        "rpt04-fix1-report.md",
+        "rpt04-independent-review.md"
+      ],
+      "acs": [
+        [
+          "RPT-04-AC-01",
+          "ورود پیش‌فرض آخرین دستور دارای خروجی قابل قبول>0 یا بسته‌بندی>0 و جدول معنادار باشد.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-04-AC-02",
+          "گزینه فقط دستورهای دارای خروجی در فیلتر، پیش‌فرض فعال باشد.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-04-AC-03",
+          "combobox کد/محصول/تاریخ را جستجو و خروجی هر گزینه را نشان دهد.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-04-AC-04",
+          "بدون خروجی با برچسب خاکستری بدون خروجی مشخص باشد.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-04-AC-05",
+          "انتخاب دستور بدون خروجی پیام علت و لینک فرم ثبت تولید بدهد؛ هشت ردیف — نمایش ندهد.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-04-AC-06",
+          "دستور انتخابی wo در URL و Back/اشتراک کار کند.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ]
+      ]
+    },
+    {
+      "id": "RPT-05",
+      "title": "RPT-05 — تفکیک هشدار عملیاتی و تنظیمات",
+      "summary": "پوشش محلی هر معیار در جدول زیر آمده است؛ پذیرش دقیق زنده و گیت انتشار جدا باز است.",
+      "commits": "97a61226",
+      "reports": [
+        "rpt05-report.md",
+        "rpt05-independent-review.md"
+      ],
+      "acs": [
+        [
+          "RPT-05-AC-01",
+          "هشدار تکمیل داده پایه بدون حد سفارش و موارد مشابه در بخش collapsed چک‌لیست تکمیل تنظیمات انتهای صفحه یا صفحه داده پایه جدا شود.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-05-AC-02",
+          "کارت‌های جمع‌بندی اصلی فقط اقدامات عملیاتی؛ تعداد تنظیمات جدا باشد.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-05-AC-03",
+          "کارت بدون حد سفارش در جمع موارد باز اصلی حساب نشود؛ تنظیمات جداگانه شمارش شود.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-05-AC-04",
+          "ترتیب فوری توقف خط/کسری، امروز، برنامه‌ریزی، تنظیمات با نشان شدت باشد.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-05-AC-05",
+          "snapshot هشدار با بازحساب دوره‌ای/رویداد و زمان آخرین به‌روزرسانی نمایان باشد.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-05-AC-06",
+          "skeleton کمتر از200ms و محتوای کامل کمتر از2s باشد.",
+          "سنجش مصنوعی محلی ۵۰۰۰ محصول: skeleton۴۶/۳۵٫۵ms، محتوا۲۵۶٫۱/۲۴۹٫۲ms؛ شبکه/دادهٔ واقعی اندازه‌گیری نشده است."
+        ],
+        [
+          "RPT-05-AC-07",
+          "کل عملیاتی+تنظیمات با مجموع کارت‌ها همچنان برابر باشد.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-05-AC-08",
+          "مسئول پیگیری و اقدام بعدی و CTA هر کارت حفظ شود.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ]
+      ]
+    },
+    {
+      "id": "RPT-06",
+      "title": "RPT-06 — آرشیو تاریخی امتیاز روزانه",
+      "summary": "پوشش محلی هر معیار در جدول زیر آمده است؛ پذیرش دقیق زنده و گیت انتشار جدا باز است.",
+      "commits": "db846420 / 411c6d9b",
+      "reports": [
+        "rpt06-report.md",
+        "rpt06-independent-review.md"
+      ],
+      "acs": [
+        [
+          "RPT-06-AC-01",
+          "میانگین یک عدد واحد قابل اتکا با قاعده مستند تبدیل امتیاز بازه‌ای قدیمی باشد؛ بازه در tooltip حفظ شود.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-06-AC-02",
+          "مرتب‌سازی عددی صعودی/نزولی درست باشد.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-06-AC-03",
+          "آستانه قابل تنظیم رنگ قرمز/کهربایی/سبز داشته باشد؛60/80 مثال است.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-06-AC-04",
+          "هر ردیف sparkline ماهانه داشته باشد.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-06-AC-05",
+          "بالای جدول نمودار روند کلی باشد.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-06-AC-06",
+          "پیش‌تنظیم این ماه/ماه قبل/3ماه اخیر و محدوده تاریخ و فیلتر محصول یا خط وجود داشته باشد.",
+          "preset/range/person/search محلی؛ محصول طبق تصمیم مالک خارج از آرشیو و فقط در عملکرد تولید است."
+        ],
+        [
+          "RPT-06-AC-07",
+          "این ماه بر ماه شمسی/تهران حساب شود؛ مثال آبان1405 فقط آبان.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-06-AC-08",
+          "preset و product در URL حفظ شوند.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-06-AC-09",
+          "محتوای اصلی کمتر از2s باشد؛ پیش‌تجمیع ماهانه گزینه پیشنهادی.",
+          "تغییر فیلتر گرم localhost با SQLite مصنوعی۱۳۸تا۱۹۰ms؛ داده/شبکهٔ واقعی و cold-production باز است."
+        ]
+      ]
+    },
+    {
+      "id": "RPT-07",
+      "title": "RPT-07 — ممیزی صفحه‌بندی‌شده و خروجی کامل",
+      "summary": "پوشش محلی هر معیار در جدول زیر آمده است؛ پذیرش دقیق زنده و گیت انتشار جدا باز است.",
+      "commits": "cb0222b8 / bb4fc597 / a15b48e4 (لغو خروجی منقضی)",
+      "reports": [
+        "rpt07-report.md",
+        "rpt07-independent-review.md"
+      ],
+      "acs": [
+        [
+          "RPT-07-AC-01",
+          "صفحه‌بندی سرور حدود50یا بارگذاری تدریجی؛ اولین صفحه کمتر از2s.",
+          "۵۰ردیف سروری؛ API→render۱۳۳/۱۸۴ms محلی. coldViteدسکتاپ۳۸۸۵ms است؛ کل navigation سرد زیر۲ثانیه تأیید نشده و production/network واقعی باز است."
+        ],
+        [
+          "RPT-07-AC-02",
+          "ترتیب پایدار created_at DESC,id DESC با cursor و index متناسب.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-07-AC-03",
+          "شماره ردیف بر ترتیب نمایش بعد از sort و در صفحه‌ها پیوسته offset+index+1 باشد.",
+          "offset+index+1 بعد sort؛ sort فقط در صفحه و در رابط صریح است، خروجی کامل ترتیب سرور را دارد."
+        ],
+        [
+          "RPT-07-AC-04",
+          "شناسه رویداد ستون مستقل/ریز باشد و از بین نرود.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-07-AC-05",
+          "عملیات فارسی خوانا؛ کد خام در جزئیات حفظ شود.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-07-AC-06",
+          "fallback ناشناخته و ثبت هشدار برای کد بی‌برچسب، معیار نهایی ستون بدون کد خام انگلیسی.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-07-AC-07",
+          "فیلتر تاریخ/بخش/کاربر/جستجو در URL؛ reload/Back/اشتراک حفظ شود.",
+          "محلی: کد و آزمون‌های مرتبط پوشش دارند؛ شرح و حدود شواهد در پایین همین بخش. پذیرش زنده باز است."
+        ],
+        [
+          "RPT-07-AC-08",
+          "Excel همه نتایج فیلترشده را بدهد نه فقط صفحه فعلی؛ حجم زیاد job/streaming پیشنهادی.",
+          "همهٔ نتایج همان فیلتر،۶۰۱ردیف XLSX و چاپ visible؛ job/streaming پیاده نشده و فایل بزرگ در حافظهٔ مرورگر ساخته می‌شود."
+        ]
+      ]
+    },
+    {
+      "id": "RPT-08",
+      "title": "RPT-08 — نمودارها و پیوندهای منشأ",
+      "summary": "در۹تب نمودار مرتبط از همان ردیف خام API اضافه شد؛ مبنای فیلتر جهانی/جست‌وجوی محلی/صفحه فعلی صریح است. لینک منشأ از شناسه واقعی و nativeanchor است؛ دستور تاریخی فقط‌خواندنی دقیق باز می‌شود و دستور ناموجود/غیرمجاز به فرم دستور دیگر برنمی‌گردد. اعداد نامشخص در نمودار/جدول/Excel صفر معرفی نمی‌شوند.",
+      "commits": "f1c817e6 / 76398559؛ اصلاح focus تاریخی ae0f79c9 / 84876ea8؛ موجودی علامت‌دار849388f9 / 6ab8c2ad",
+      "reports": [
+        "rpt08-report.md",
+        "rpt08-independent-review.md"
+      ],
+      "acs": [
+        [
+          "RPT-08-AC-01",
+          "هر تب حداقل نمودار مرتبط برنامه‌درمقابل‌عملکرد/روند تولیدوضایعات/انحراف مصرف داشته باشد.",
+          "هر ۹ تب نمودار مرتبط دارد: کلین‌روم، تولید، گردش، تزریق، کیفیت، انبار، عملکرد، کار و ممیزی. نمودار هدف/خروج تولید از نوار پیشرفت RPT03 جداست. بازبینی مستقل محلی موفق؛ پذیرش زنده باز است."
+        ],
+        [
+          "RPT-08-AC-02",
+          "نمودار RTL با رقم فارسی و چاپ در PDF باشد.",
+          "در ۱۴۴۰ و ۳۹۰ پیکسل، ۱۸ نما و ۹ PDF فعلی با وزیر، راست‌چین و رقم فارسی ساخته و نبود بریدگی بررسی شد. داده‌ها ساختگی‌اند. بازبینی مستقل محلی موفق؛ پذیرش زنده باز است."
+        ],
+        [
+          "RPT-08-AC-03",
+          "داده نمودار از همان endpoint جدول باشد نه کوئری با دامنه متفاوت.",
+          "جدول عمومی از تمام نتایج جست‌وجوی محلی پیش از صفحه‌بندی استفاده می‌کند؛ تولید از همه برنامه‌های دامنه و ممیزی فقط از صفحه سرور، با توضیح صریح. درخواست مستقل نمودار وجود ندارد. بازبینی مستقل محلی موفق؛ پذیرش زنده باز است. موجودی منفی معلوم با محور صفر و عدد منفی واقعی در جدول/Excel حفظ می‌شود؛ دامنه‌های نامنفی دیگر جدا هستند."
+        ],
+        [
+          "RPT-08-AC-04",
+          "ستون ویرایش اگر همه ردیف‌ها — است مخفی باشد؛ فقط با عملیات و مجوز واقعی نمایش یابد.",
+          "ستون بی‌عملیات کلین‌روم حذف شد؛ متن و سابقه ویرایش و عملیات مجاز واقعی سایر مسیرها حفظ شدند. بازبینی مستقل محلی موفق؛ پذیرش زنده باز است."
+        ],
+        [
+          "RPT-08-AC-05",
+          "کد برنامه،دستور وLot در همه جدول‌ها لینک منشأ درست داشته باشد.",
+          "پیوند برنامه، دستور و Lot از شناسه واقعی API است. برنامه واقعاً انتخاب می‌شود؛ دستور تاریخی فقط‌خواندنی و منبع مفقود/غیرمجاز بسته می‌ماند. شناسه قدیمی دستور فقط از کد ذخیره‌شده یکتا گرفته می‌شود. منبع مجاز خارج از ۳۰۰ دستور اخیر نیز با focus و ۳۰۲ دستور مصنوعی آزموده شد. بازبینی مستقل محلی موفق؛ پذیرش زنده باز است."
+        ],
+        [
+          "RPT-08-AC-06",
+          "لینک پرونده/برنامه/ردیابی Lot کلیک میانی تب جدید پشتیبانی کند.",
+          "پیوند بومی و کلیک میانی برنامه در تب تازه آزموده شد؛ href دستور و Lot واقعی است. حریم برنامه و نبود مجوز مشاهده برای هر چهار وضعیت دستور سنجیده شد. بازبینی مستقل محلی موفق؛ پذیرش زنده باز است."
+        ]
+      ]
+    }
+  ],
+  "completedDate": "۸ آبان ۱۴۰۵ — ۳۰ اکتبر ۲۰۲۶",
+  "changes": [
+    {
+      "area": "RPT01 — زمان",
+      "preserved": "سربرگ تهران و clock همگام سرور، تاریخ تجاری، cursor و JSON تاریخچه",
+      "new": "formatter و ISO محدود گزارش، مهر مشترک UI/Excel و مرز روز IANA برای Flow/ممیزی؛ تاریخ کاری و cursor ثابت",
+      "limit": "پذیرش جامع AC02 برای همه تاریخچه‌ها/هم‌لحظه و گیت زنده باز؛ ساعت درخواست عملیاتی کلین‌روم خارج از تب مدیریتی است."
+    },
+    {
+      "area": "RPT02 — دامنه KPI",
+      "preserved": "endpoint واحد و scope مشترک Reports/PPC/Progress، فیلتر معوقه، unknown تاریخی",
+      "new": "ذخیره شناسه صریح محصولِ برنامه تازه و provenance تشخیص خروج از فیلتر پس از تکمیل دو فرزند",
+      "limit": "مبنای مستقل کلین‌روم تغییر تجاری نکرد؛ اعداد سند فقط fixture"
+    },
+    {
+      "area": "RPT03 — پیشرفت",
+      "preserved": "sort عددی تحقق و محاسبه هدف/خروج و خروجی عددی Excel",
+      "new": "نوار حداکثر۱۰۰٪، مقدار واقعی/مازاد/tooltip و ستون تحقق قابل‌دیدن در موبایل",
+      "limit": "تولید بیش ازهدف حذف یا دست‌کاری نمی‌شود"
+    },
+    {
+      "area": "RPT04 — انحراف مصرف",
+      "preserved": "محاسبه BOM/مصرف، ثبت و مجوزهای موجود",
+      "new": "پیش‌فرض دستور دارای خروجی، جست‌وجوی صفحه‌بندی‌شده، URL و empty-state و پیمایش کیبورد",
+      "limit": "فقط source و UI گزارش؛ نرخ یا master code ساخته نشده"
+    },
+    {
+      "area": "RPT05 — هشدارها",
+      "preserved": "CTA/مسئول/اقدام بعدی و شمارش کل",
+      "new": "جداسازی تنظیمات، اولویت عملیاتی و snapshot ثابت با زمان دریافت",
+      "limit": "سرعت فقط localhost مصنوعی؛ شبکه/داده واقعی سنجیده نشده"
+    },
+    {
+      "area": "RPT06 — آرشیو امتیاز",
+      "preserved": "scoreBand و اصل تاریخچه، غیرفعال‌بودن امتیازدهی و نبود اثر حقوق",
+      "new": "midpoint با اصل بازه، رنگ قابل‌تنظیم۶۰/۸۰، trend، preset و انتخاب روز پایدار",
+      "limit": "محصول طبق پاسخ مالک فقط در عملکرد تولید؛ انتساب تاریخی ساخته نشده"
+    },
+    {
+      "area": "RPT07 — ممیزی",
+      "preserved": "مجوز/حریم monthly plan و ترتیب ثابت سرور/opaque cursor",
+      "new": "صفحه۵۰تایی، index افزایشی0116، شماره/شناسه/برچسب، فیلتر URL و خروجی کاملِ قابل‌لغو",
+      "limit": "sort محلی صفحه؛ coldViteدسکتاپ۳۸۸۵ms؛ XLSX در حافظه، job/stream اجرا نشده"
+    },
+    {
+      "area": "RPT08 — نمودار و منشأ",
+      "preserved": "KPI و جدول/Excel/print/جست‌وجو و progress پذیرفته‌شدهRPT03",
+      "new": "نمودار۹تب از همان داده با مبنای صریح؛ anchor شناسه واقعی و readonly تاریخی exact-ID؛ موجودی علامت‌دار با محور صفر و Excel عددی",
+      "limit": "مبنای نمودار global/local/page صریح؛ نبود داده نامشخص می‌ماند"
+    }
+  ],
+  "codeCommit": "849388f959d70b08f8b9d0ae3c3857cbb69c90c1",
+  "reviewSummary": "بازبینی سراسری دو P2 زمان تاریخی تهران و موجودی منفی معلوم را با شاهد واقعی یافت؛ هر دو در کد849388f9 با TDD اصلاح و مستقل ADDRESSED شدند، بدون یافته تازه. یک تست ساختاری و چهار فایل مرورگر نیز با حفظ قواعد، به مؤلفه‌ها/قرارداد پذیرفته‌شده و آمادگی واقعی فرم هماهنگ شدند؛ کد اجرایی پس از اصلاح دو P2 تغییر نکرد. نتایج خام و بازاجراها جدا هستند؛ ورودی‌های خصوصی و گیت زنده بازند. گزارش اولیه زیر snapshot پیش از اصلاح و الحاق آخر آن حکم جاری است.",
+  "reviewReports": [
+    "final-whole-branch-review.md",
+    "final-fix-report.md",
+    "final-review-disposition.md",
+    "final-test-independent-review.md",
+    "final-browser-test-correction-report.md",
+    "final-browser-test-independent-review.md"
+  ],
+  "rulings": [
+    "هویت محصول: برنامه تازه با شناسه صریحِ متعارض، نامشخص می‌شود؛ برنامه تاریخی با BOM معتبر والد A و دستور B، همان A و مسئله صریح می‌ماند. علت: حفظ اولویت تاریخی همراه با اعتبارسنجی انتخاب جدید. اگر این تفسیر تغییر کند، عضویت گزارش بازبینی می‌شود؛ هیچ داده تاریخی بازنویسی نشده است.",
+    "منبع دستور تاریخی: برای بسته/لغوشده/پیش‌نویس، نمایش دقیق فقط‌خواندنی از فهرست مجاز انتخاب شد؛ منبع ناموجود/غیرمجاز به دستور ابلاغ‌شده دیگری برنمی‌گردد. علت: پیوند منشأ باید همان سند را باز کند. هزینه تغییر این تصمیم فقط اصلاح نمایش/مسیریابی است؛ وضعیت یا مجوز یا داده تجاری تغییر نکرده است.",
+    "خروجی تشخیصی: ساختار و معنای ستون‌های موجود Excel و فیلدهای خام DTO حفظ شد؛ ستون خام تازه ساخته نشد. علت: اصلاح محدودِ هویت معتبر پیش از خروج از فیلتر. در صورت نیاز متفاوت، فقط ستون خروجی افزایشی لازم می‌شود؛ داده تجاری بازنویسی نمی‌شود."
+  ],
+  "verificationRecorded": true,
+  "unavailable": [
+    {
+      "file": "bom-stage.browser.test.mjs",
+      "title": "real copied issued BOM shows four pins per stapler and only held issues on desktop and mobile",
+      "reason": "\"ENOENT: no such file or directory, open 'C:\\\\Users\\\\milad\\\\.codex\\\\worktrees\\\\reports-apk4\\\\BPA ERP\\\\output\\\\items1-4-copy\\\\source.sqlite'\"",
+      "status": "FAIL در اجرای خام؛ به‌دلیل نبود کپی خصوصی، رفتار محصول نامشخص و این زیرمعیار باز است."
+    },
+    {
+      "file": "ready-product-packing.browser.test.mjs",
+      "title": "actual ready form selects BOM and corrects rejected quantity on isolated true-catalog copy at1440/390",
+      "reason": "\"ENOENT: no such file or directory, open 'C:\\\\Users\\\\milad\\\\.codex\\\\worktrees\\\\reports-apk4\\\\BPA ERP\\\\output\\\\liara-migration\\\\release-0.22.68-offinstance-1792964455781\\\\restored\\\\erp.sqlite'\"",
+      "status": "FAIL در اجرای خام؛ به‌دلیل نبود کپی خصوصی، رفتار محصول نامشخص و این زیرمعیار باز است."
+    },
+    {
+      "file": "ready-product-packing.browser.test.mjs",
+      "title": "actual normal BOM editor exposes all three true-catalog product masters and creates blank revisions on isolated copy",
+      "reason": "\"ENOENT: no such file or directory, open 'C:\\\\Users\\\\milad\\\\.codex\\\\worktrees\\\\reports-apk4\\\\BPA ERP\\\\output\\\\liara-migration\\\\release-0.22.68-offinstance-1792964455781\\\\restored\\\\erp.sqlite'\"",
+      "status": "FAIL در اجرای خام؛ به‌دلیل نبود کپی خصوصی، رفتار محصول نامشخص و این زیرمعیار باز است."
+    }
+  ],
+  "browserPartial": "در azizi-statistics.browser.test.mjs دو کیس ثبت شد: بخش portable یک موفق و بخش وابسته به backup/matrix خصوصی یک SKIP دارد؛ فایل را تماماً اجرا‌نشده یا تماماً موفق معرفی نمی‌کنیم."
+}

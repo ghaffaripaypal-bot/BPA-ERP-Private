@@ -1,0 +1,16 @@
+TAP version 13
+# Subtest: attendance renders small pages and searches all received rows in desktop and phone widths
+ok 1 - attendance renders small pages and searches all received rows in desktop and phone widths
+  ---
+  duration_ms: 8316.1187
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 9033.396

@@ -1,0 +1,29 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {existsSync} from 'node:fs';import {DatabaseSync} from 'node:sqlite';
+import {flowFixture} from './fixtures/flow-report-data.mjs';import {buildFlowReport} from '../app/lib/flow-report.mjs';
+test('flow lineage includes actual parent ID only when the parent exists',()=>{const f=flowFixture();assert.equal(buildFlowReport(f).orders[0].planId,'PLAN');f.plans=[];assert.equal(buildFlowReport(f).orders[0].planId,'');});
+test('report workflow resolves exact unique persisted order code, never guesses names or leaks monthly parents',async()=>{
+ assert.equal(existsSync(new URL('../app/lib/report-source-lineage.mjs',import.meta.url)),true,'source lineage helper missing');
+ const {attachWorkflowOrderIds}=await import('../app/lib/report-source-lineage.mjs');const db=new DatabaseSync(':memory:');db.exec("CREATE TABLE production_orders(id TEXT,order_code TEXT);INSERT INTO production_orders VALUES('ID-A','CODE-A'),('ID-B','DUP'),('ID-C','DUP')");const calls=[];
+ const adapter={prepare(sql){calls.push(sql);return{bind(...args){return{all:async()=>({results:db.prepare(sql).all(...args)})}}}}};
+ const rows=await attachWorkflowOrderIds(adapter,[{id:'1',formType:'production',workOrderCode:'CODE-A'},{id:'2',formType:'production',workOrderCode:'DUP'},{id:'3',formType:'production',productName:'CODE-A'},{id:'4',formType:'injection',workOrderCode:'CODE-A'}]);
+ assert.deepEqual(rows.map(r=>r.productionOrderId),['ID-A','','','']);assert.ok(calls.every(s=>!s.includes('production_plans')));db.close();
+});
+
+import fs from 'node:fs';import ts from 'typescript';import {createRequire} from 'node:module';
+test('workflow report GET enriches only authorized page rows using real unique source IDs',async()=>{
+ const source=fs.readFileSync(new URL('../app/api/workflow-records/route.ts',import.meta.url),'utf8'),require=createRequire(new URL('../app/api/workflow-records/route.ts',import.meta.url)),mod={exports:{}},queries=[];
+ const sqlite=new DatabaseSync(':memory:');sqlite.exec("CREATE TABLE production_orders(id TEXT,order_code TEXT);INSERT INTO production_orders VALUES('EXACT-ID','ACTUAL-CODE')");let authorized=true;
+ const db={prepare(sql){queries.push(sql);assert.doesNotMatch(sql,/production_plans|INSERT|UPDATE|DELETE/);return{bind(...args){return{all:async()=>({results:sql.includes('FROM workflow_records')?[{id:'W',formType:'production',workOrderCode:'ACTUAL-CODE',createdAt:'2026-10-29 00:00:00'}]:sqlite.prepare(sql).all(...args)})}}}}};
+ new Function('require','module','exports',ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(name=>name==='../../../db'||name==='../../../db/runtime-schema'?{getD1:()=>db,getRuntimeD1:()=>db}:name==='../../../db/auth'?{requireSessionUser:async()=>({id:'local'}),requireRolePermission:async()=>{if(!authorized)throw Error('AUTH_REQUIRED');},isProductionManager:()=>true}:name==='../../lib/production-revisions.mjs'?{ensureProductionRevisions:async()=>{},revisionFields:()=> '0 AS revision'}:require(name),mod,mod.exports);
+ const response=await mod.exports.GET(new Request('http://localhost/api/workflow-records?report=1'));assert.equal(response.status,200);const body=await response.json();assert.equal(body.records[0].productionOrderId,'EXACT-ID');assert.equal(body.records[0].createdAt,'2026-10-29T00:00:00.000Z');const before=queries.length;authorized=false;await mod.exports.GET(new Request('http://localhost/api/workflow-records?report=1'));assert.equal(queries.length,before);sqlite.close();
+});
+
+test('progress GET exposes monthly source ID only to authorized planning readers without fetching parents',async()=>{
+ const sqlite=new DatabaseSync(':memory:');for(const file of fs.readdirSync(new URL('../drizzle/',import.meta.url)).filter(f=>/^\d{4}_.*\.sql$/.test(f)).sort())sqlite.exec(fs.readFileSync(new URL('../drizzle/'+file,import.meta.url),'utf8'));
+ const row={id:'EXACT-ORDER',order_code:'CODE',plan_id:'PRIVATE-PLAN',plan_code:'PRIVATE-CODE',product_name:'synthetic',target_count:10,work_date:'1405/08/01'};for(const c of sqlite.prepare('PRAGMA table_info(production_orders)').all())if(c.notnull&&c.dflt_value===null&&!(c.name in row))row[c.name]=/INT|REAL/.test(c.type)?0:'';const keys=Object.keys(row);sqlite.prepare('INSERT INTO production_orders('+keys.join(',')+') VALUES('+keys.map(()=>'?').join(',')+')').run(...Object.values(row));
+ const queries=[];const adapter={prepare(sql){queries.push(sql);const query=args=>({all:async()=>({results:sqlite.prepare(sql).all(...args)}),first:async()=>sqlite.prepare(sql).get(...args)});return{...query([]),bind:(...args)=>query(args)}}};let user={id:'usr-danesh'};
+ const source=fs.readFileSync(new URL('../app/api/production-progress/route.ts',import.meta.url),'utf8'),require=createRequire(new URL('../app/api/production-progress/route.ts',import.meta.url)),mod={exports:{}};
+ new Function('require','module','exports',ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(name=>name==='../../../db'?{getD1:()=>adapter}:name==='../../../db/auth'?{requireSessionUser:async()=>user,hasRolePermission:async()=>true}:require(name),mod,mod.exports);
+ let response=await mod.exports.GET(new Request('http://localhost/api/production-progress'));assert.equal(response.status,200);let data=await response.json();assert.equal(data.orders[0].planId,'');assert.equal(data.orders[0].planCode,'');assert.ok(!queries.some(q=>q.includes('production_plans')));
+ user={id:'usr-milad-zamani'};response=await mod.exports.GET(new Request('http://localhost/api/production-progress'));data=await response.json();assert.equal(data.orders[0].planId,'PRIVATE-PLAN');assert.equal(data.orders[0].id,'EXACT-ORDER');sqlite.close();
+});

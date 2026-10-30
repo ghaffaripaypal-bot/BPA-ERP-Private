@@ -21,9 +21,11 @@ export async function loadReportData(fetcher,tab,options={}){
  await Promise.all(reportSources(tab).map(async source=>{
   const seen=new Set();let cursor=null,page=0,hasMore=false;
   do{
+   signal?.throwIfAborted();
    const query=new URLSearchParams({...params,...source.query});query.set('report','1');if(source.paged||source.offset)query.set('pageSize','100');if(source.offset)query.set('page',String(page));if(cursor)query.set('cursor',cursor);
    const response=await fetcher(source.path+(query.size?'?'+query:''),{cache:'no-store',signal});
    const data=await response.json();
+   signal?.throwIfAborted();
    if(!response.ok)throw Error(data.error||'دریافت اطلاعات گزارش انجام نشد.');
    for(const [field,key] of Object.entries(source.fields)){
     if(!Array.isArray(data[field]))throw Error('پاسخ گزارش کامل نیست؛ دوباره تلاش کنید.');
@@ -36,4 +38,15 @@ export async function loadReportData(fetcher,tab,options={}){
   }while(cursor||hasMore);
  }));
  return result;
+}
+
+/** One bounded interactive page. Full filtered exports retain loadReportData's complete traversal. */
+export async function loadAuditPage(fetcher,options={}){
+ const {signal,params={}}=options;
+ const query=new URLSearchParams({...params,report:'1',pageSize:'50'});
+ const response=await fetcher('/api/audit-log?'+query,{cache:'no-store',signal});
+ const data=await response.json();
+ if(!response.ok)throw Error(data.error||'دریافت تاریخچه ممیزی انجام نشد.');
+ if(!Array.isArray(data.events)||!(data.nextCursor===null||typeof data.nextCursor==='string'))throw Error('پاسخ گزارش کامل نیست؛ دوباره تلاش کنید.');
+ return data;
 }

@@ -1,0 +1,10 @@
+{
+  "sourceCommit": "a900977306f37a86155ed8f89f87b9c5cf54d822",
+  "started": "2026-10-29T23:36:38.447Z",
+  "finished": "2026-10-29T23:37:46.099Z",
+  "command": "pnpm run typecheck",
+  "exit": 2,
+  "signal": null,
+  "error": null,
+  "log": "final-typecheck.log"
+}

@@ -1,0 +1,27 @@
+{
+  "recordedAt": "2026-10-30T00:16:42.532629+00:00",
+  "action": "Copy only3 known owned newlygenerated files to current-run artifacts, then restoreexact priorcommitted evidence; no appsource changes",
+  "files": [
+    {
+      "source": "output/reports-apk4/final-fix-inventory/inventory.pdf",
+      "newRunCopy": "output/reports-apk4/browser-final/report-signed-inventory/inventory.pdf",
+      "newRunSha256": "2f57372120ced0731d7ef525234004feb413855fb5a1ca54a28b0a3318b478eb",
+      "committedOriginalSha256": "03d230abf865378453744bd00cbde91bf2be62c3ed96fefd8562d1fd8861a111",
+      "restoredSha256": "03d230abf865378453744bd00cbde91bf2be62c3ed96fefd8562d1fd8861a111"
+    },
+    {
+      "source": "output/reports-apk4/monthly-product-1440.png",
+      "newRunCopy": "output/reports-apk4/browser-final/monthly-product-id/monthly-product-1440.png",
+      "newRunSha256": "3079cf8c37856c9310c8065bc65138800dd91c9ac4c87a80220416820936434a",
+      "committedOriginalSha256": "76da6532d7022804f6b95a82c66795d123dae7904c17ee656fa8226f68a73727",
+      "restoredSha256": "76da6532d7022804f6b95a82c66795d123dae7904c17ee656fa8226f68a73727"
+    },
+    {
+      "source": "output/reports-apk4/monthly-product-390.png",
+      "newRunCopy": "output/reports-apk4/browser-final/monthly-product-id/monthly-product-390.png",
+      "newRunSha256": "c99829228d6121006f566041e0a74781b302098ec5d0654c3cc552644d8fdff1",
+      "committedOriginalSha256": "dd6e9091d417a83860508a400a669de5e88e7358c5f53ac9c82109b57cd4d1fc",
+      "restoredSha256": "dd6e9091d417a83860508a400a669de5e88e7358c5f53ac9c82109b57cd4d1fc"
+    }
+  ]
+}

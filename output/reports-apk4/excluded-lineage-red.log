@@ -1,0 +1,236 @@
+✖ excluded parent-conflict: API issue retains actual resolver and raw provenance before product filtering (19.0317ms)
+✖ excluded parent-conflict: real RTL binary XLSX distinguishes selected identity from unknown and preserves diagnostic columns (42.4824ms)
+✖ excluded missing-parent-child: API issue retains actual resolver and raw provenance before product filtering (14.958ms)
+✖ excluded missing-parent-child: real RTL binary XLSX distinguishes selected identity from unknown and preserves diagnostic columns (24.9094ms)
+✖ excluded dangling-parent-child: API issue retains actual resolver and raw provenance before product filtering (16.8267ms)
+✖ excluded dangling-parent-child: real RTL binary XLSX distinguishes selected identity from unknown and preserves diagnostic columns (20.9401ms)
+✖ excluded missing-parent-unknown: API issue retains actual resolver and raw provenance before product filtering (13.4773ms)
+✔ excluded missing-parent-unknown: real RTL binary XLSX distinguishes selected identity from unknown and preserves diagnostic columns (20.3908ms)
+ℹ binary=missing-parent-unknown.xlsx bytes=16850 sha256=b8f266224334ba8dade9711a62902b0b5661df965e8be754328c795e3020256b
+✖ excluded dangling-parent-unknown: API issue retains actual resolver and raw provenance before product filtering (14.272ms)
+✔ excluded dangling-parent-unknown: real RTL binary XLSX distinguishes selected identity from unknown and preserves diagnostic columns (22.9847ms)
+ℹ binary=dangling-parent-unknown.xlsx bytes=16851 sha256=24fc215491f5016a48741a946f6e09ecfe978ff9755e182d3abfeccb3169510d
+✖ excluded dangling-child: API issue retains actual resolver and raw provenance before product filtering (13.4195ms)
+✖ excluded dangling-child: real RTL binary XLSX distinguishes selected identity from unknown and preserves diagnostic columns (20.2051ms)
+✖ excluded explicit-conflict: API issue retains actual resolver and raw provenance before product filtering (14.8219ms)
+✔ excluded explicit-conflict: real RTL binary XLSX distinguishes selected identity from unknown and preserves diagnostic columns (20.4403ms)
+ℹ binary=explicit-conflict.xlsx bytes=16875 sha256=2013f45d1d528f45eff4a3ba5670ae6f0b065598def83a33d3cd1c27ad085ee2
+ℹ tests 14
+ℹ suites 0
+ℹ pass 3
+ℹ fail 11
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 488.7336
+
+✖ failing tests:
+
+test at tests\report-plan-excluded-lineage.test.mjs:51:2
+✖ excluded parent-conflict: API issue retains actual resolver and raw provenance before product filtering (19.0317ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  undefined !== 'A'
+
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/report-plan-excluded-lineage.test.mjs:53:27)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: 'A',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\report-plan-excluded-lineage.test.mjs:62:2
+✖ excluded parent-conflict: real RTL binary XLSX distinguishes selected identity from unknown and preserves diagnostic columns (42.4824ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+
+  + 'هویت محصول نامشخص'
+  - 'BOM خود برنامه'
+
+      at file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/report-plan-excluded-lineage.test.mjs:71:33
+      at Array.forEach (<anonymous>)
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/report-plan-excluded-lineage.test.mjs:71:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'هویت محصول نامشخص',
+    expected: 'BOM خود برنامه',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\report-plan-excluded-lineage.test.mjs:51:2
+✖ excluded missing-parent-child: API issue retains actual resolver and raw provenance before product filtering (14.958ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  undefined !== 'A'
+
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/report-plan-excluded-lineage.test.mjs:53:27)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: 'A',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\report-plan-excluded-lineage.test.mjs:62:2
+✖ excluded missing-parent-child: real RTL binary XLSX distinguishes selected identity from unknown and preserves diagnostic columns (24.9094ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+
+  + 'هویت محصول نامشخص'
+  - 'BOM دستور اجرایی مرتبط'
+
+      at file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/report-plan-excluded-lineage.test.mjs:71:33
+      at Array.forEach (<anonymous>)
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/report-plan-excluded-lineage.test.mjs:71:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'هویت محصول نامشخص',
+    expected: 'BOM دستور اجرایی مرتبط',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\report-plan-excluded-lineage.test.mjs:51:2
+✖ excluded dangling-parent-child: API issue retains actual resolver and raw provenance before product filtering (16.8267ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  undefined !== 'A'
+
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/report-plan-excluded-lineage.test.mjs:53:27)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: 'A',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\report-plan-excluded-lineage.test.mjs:62:2
+✖ excluded dangling-parent-child: real RTL binary XLSX distinguishes selected identity from unknown and preserves diagnostic columns (20.9401ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+
+  + 'هویت محصول نامشخص'
+  - 'BOM دستور اجرایی مرتبط'
+
+      at file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/report-plan-excluded-lineage.test.mjs:71:33
+      at Array.forEach (<anonymous>)
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/report-plan-excluded-lineage.test.mjs:71:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'هویت محصول نامشخص',
+    expected: 'BOM دستور اجرایی مرتبط',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\report-plan-excluded-lineage.test.mjs:51:2
+✖ excluded missing-parent-unknown: API issue retains actual resolver and raw provenance before product filtering (13.4773ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+
+  + undefined
+  - null
+
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/report-plan-excluded-lineage.test.mjs:53:27)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: null,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\report-plan-excluded-lineage.test.mjs:51:2
+✖ excluded dangling-parent-unknown: API issue retains actual resolver and raw provenance before product filtering (14.272ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+
+  + undefined
+  - null
+
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/report-plan-excluded-lineage.test.mjs:53:27)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: null,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\report-plan-excluded-lineage.test.mjs:51:2
+✖ excluded dangling-child: API issue retains actual resolver and raw provenance before product filtering (13.4195ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  undefined !== 'A'
+
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/report-plan-excluded-lineage.test.mjs:53:27)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: 'A',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\report-plan-excluded-lineage.test.mjs:62:2
+✖ excluded dangling-child: real RTL binary XLSX distinguishes selected identity from unknown and preserves diagnostic columns (20.2051ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+
+  + 'هویت محصول نامشخص'
+  - 'BOM خود برنامه'
+
+      at file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/report-plan-excluded-lineage.test.mjs:71:33
+      at Array.forEach (<anonymous>)
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/report-plan-excluded-lineage.test.mjs:71:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'هویت محصول نامشخص',
+    expected: 'BOM خود برنامه',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\report-plan-excluded-lineage.test.mjs:51:2
+✖ excluded explicit-conflict: API issue retains actual resolver and raw provenance before product filtering (14.8219ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+
+  + undefined
+  - null
+
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/report-plan-excluded-lineage.test.mjs:53:27)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: null,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

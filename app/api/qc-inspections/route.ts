@@ -155,7 +155,7 @@ export async function GET(request: Request) {
       const {readReportPage}=await import('../../lib/report-page.mjs');
       const page=await readReportPage(getRuntimeD1(),`SELECT id,inspection_no AS inspectionNo,stage,product_name AS productName,module_name AS moduleName,
         lot_number AS lotNumber,production_date AS productionDate,sample_size AS sampleSize,accepted_qty AS acceptedQty,rejected_qty AS rejectedQty,
-        result,inspected_at AS inspectedAt,inspected_at AS pageAt FROM qc_inspections`,'inspected_at',query);
+        result,inspected_at AS inspectedAt,inspected_at AS pageAt FROM qc_inspections`,'inspected_at',query,['inspectedAt']);
       return Response.json({inspections:page.rows,nextCursor:page.nextCursor});
     }
     if (query.get("history") === "1") {
