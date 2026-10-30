@@ -1,6 +1,29 @@
 import {requestedWorkspaceCode} from '../app/lib/workspace-code-intent.mjs';
 export {requestedWorkspaceCode};
 
+// Preserve the original shell's cascade after JS chunk grouping. These are
+// source owners, not emitted filename/hash guesses. Unknown sheets retain
+// their original slots, tags and order; no CSS content is rewritten.
+export const shellCssOrder=Object.freeze(['app/workbench.css','app/push-preferences.css','app/components/collection-filter-status.css','app/daily-work-reports.css']);
+export function preserveShellStyleOrder(html,manifest,{owners}){
+ const ranks=new Map(shellCssOrder.map((source,index)=>[source,index])),assets=new Map(),found=new Set();
+ for(const owner of owners){
+  const matched=owner.sources.filter(source=>ranks.has(source));if(!matched.length)continue;
+  const ownerRanks=new Set(matched.map(source=>ranks.get(source)));
+  if(ownerRanks.size!==1)throw Error('SHELL_CSS_OWNERS_MERGED_ACROSS_PRECEDENCE');
+  const css=Object.values(manifest).find(chunk=>chunk.file===owner.file)?.css||[];
+  if(!css.length)throw Error('SHELL_CSS_OWNER_ASSET_MISSING');
+  for(const source of matched)found.add(source);
+  for(const file of css){const href='/'+file,rank=[...ownerRanks][0];if(assets.has(href)&&assets.get(href)!==rank)throw Error('SHELL_CSS_AMBIGUOUS_OWNER');assets.set(href,rank);}
+ }
+ if(shellCssOrder.some(source=>!found.has(source)))throw Error('SHELL_CSS_SOURCE_OWNER_MISSING');
+ const pattern=/<link\b[^>]*\brel="stylesheet"[^>]*>/g,known=[];
+ for(const match of html.matchAll(pattern)){const href=match[0].match(/\bhref="([^"]+)"/)?.[1];if(assets.has(href))known.push({tag:match[0],rank:assets.get(href)});}
+ if(new Set(known.map(item=>item.rank)).size!==shellCssOrder.length)throw Error('SHELL_CSS_SOURCE_LINK_MISSING');
+ known.sort((a,b)=>a.rank-b.rank);let index=0;
+ return html.replace(pattern,tag=>assets.has(tag.match(/\bhref="([^"]+)"/)?.[1])?known[index++].tag:tag);
+}
+
 // The inline pending-session shell has its own critical styles. Keep large
 // workspace styles downloading without blocking parsing that truthful shell.
 // Remove temporary attributes once loaded, before React hydrates the document.

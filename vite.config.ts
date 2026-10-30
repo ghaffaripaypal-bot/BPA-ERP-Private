@@ -2,6 +2,8 @@ import vinext from "vinext";
 import { defineConfig } from "vite";
 import hostingConfig from "./.openai/hosting.json";
 import { sites } from "./build/sites-vite-plugin";
+import { fileURLToPath } from "node:url";
+import { clientSupportChunks } from "./build/client-support-chunks.mjs";
 
 const SITE_CREATOR_PLACEHOLDER_DATABASE_ID =
   "00000000-0000-4000-8000-000000000000";
@@ -56,6 +58,7 @@ export default defineConfig(async ({ command }) => {
       // of spending Worker CPU on an identical SSR shell for every view.
       vinext({ prerender: { routes: "*" } }),
       sites(),
+      clientSupportChunks({root:fileURLToPath(new URL('.',import.meta.url)),proofPath:process.env.BPA_CLIENT_CHUNK_PROOF}),
       cloudflare({
         viteEnvironment: { name: "rsc", childEnvironments: ["ssr"] },
         // Placeholder resources are only needed by the local preview. Merging
