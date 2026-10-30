@@ -1,0 +1,212 @@
+✖ actual discussion renderer preserves known SQLite UTC and full padded seconds in UTC (101.873ms)
+✖ actual discussion renderer leaves unknown, ambiguous and business-date-only values blank in UTC (98.9333ms)
+✖ actual discussion renderer preserves known SQLite UTC and full padded seconds in Europe/Berlin (99.7074ms)
+✖ actual discussion renderer leaves unknown, ambiguous and business-date-only values blank in Europe/Berlin (92.9064ms)
+✖ actual discussion renderer preserves known SQLite UTC and full padded seconds in Asia/Tehran (98.6643ms)
+✖ actual discussion renderer leaves unknown, ambiguous and business-date-only values blank in Asia/Tehran (103.0424ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 0
+ℹ fail 6
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 974.0087
+
+✖ failing tests:
+
+test at tests\daily-report-discussion-time.test.mjs:22:2
+✖ actual discussion renderer preserves known SQLite UTC and full padded seconds in UTC (101.873ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   '۱۴۰۵/۸/۷, ۱۲:۳۰',
+  +   '۱۴۰۵/۸/۷, ۱۲:۳۰',
+  +   '۱۴۰۵/۸/۷, ۱۲:۳۰'
+  -   '۱۴۰۵/۰۸/۰۷ ۱۲:۳۰:۰۷',
+  -   '۱۴۰۵/۰۸/۰۷ ۱۲:۳۰:۰۷',
+  -   '۱۴۰۵/۰۸/۰۷ ۱۲:۳۰:۰۷'
+    ]
+  
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4-feature-retry/BPA%20ERP/tests/daily-report-discussion-time.test.mjs:23:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1382:25)
+      at Test.start (node:internal/test_runner/test:1242:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:387:17) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ '۱۴۰۵/۸/۷, ۱۲:۳۰', '۱۴۰۵/۸/۷, ۱۲:۳۰', '۱۴۰۵/۸/۷, ۱۲:۳۰' ],
+    expected: [ '۱۴۰۵/۰۸/۰۷ ۱۲:۳۰:۰۷', '۱۴۰۵/۰۸/۰۷ ۱۲:۳۰:۰۷', '۱۴۰۵/۰۸/۰۷ ۱۲:۳۰:۰۷' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at tests\daily-report-discussion-time.test.mjs:25:2
+✖ actual discussion renderer leaves unknown, ambiguous and business-date-only values blank in UTC (98.9333ms)
+  AssertionError [ERR_ASSERTION]: evalmachine.<anonymous>:1
+  globalThis.formatDiscussionTime = (createdAt) => { const message = { createdAt }; return (new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', dateStyle: 'short', timeStyle: 'short' }).format(new Date(message.createdAt))); };
+                                                                                                                                                                                                  ^
+  
+  RangeError: Invalid time value
+      at globalThis.formatDiscussionTime (evalmachine.<anonymous>:1:193)
+      at file:///C:/Users/milad/.codex/worktrees/reports-apk4-feature-retry/BPA%20ERP/[eval1]:1:622
+      at Array.map (<anonymous>)
+      at file:///C:/Users/milad/.codex/worktrees/reports-apk4-feature-retry/BPA%20ERP/[eval1]:1:607
+      at ModuleJob.run (node:internal/modules/esm/module_job:439:25)
+      at async node:internal/modules/esm/loader:224:26
+      at async ModuleLoader.executeModuleJob (node:internal/modules/esm/loader:221:20)
+      at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)
+  
+  Node.js v24.19.0
+  
+  
+  1 !== 0
+  
+      at formatInZone (file:///C:/Users/milad/.codex/worktrees/reports-apk4-feature-retry/BPA%20ERP/tests/daily-report-discussion-time.test.mjs:19:9)
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4-feature-retry/BPA%20ERP/tests/daily-report-discussion-time.test.mjs:26:20)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1382:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:960:18)
+      at Test.postRun (node:internal/test_runner/test:1522:19)
+      at Test.run (node:internal/test_runner/test:1447:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\daily-report-discussion-time.test.mjs:22:2
+✖ actual discussion renderer preserves known SQLite UTC and full padded seconds in Europe/Berlin (99.7074ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   '۱۴۰۵/۸/۷, ۱۱:۳۰',
+  +   '۱۴۰۵/۸/۷, ۱۲:۳۰',
+  +   '۱۴۰۵/۸/۷, ۱۲:۳۰'
+  -   '۱۴۰۵/۰۸/۰۷ ۱۲:۳۰:۰۷',
+  -   '۱۴۰۵/۰۸/۰۷ ۱۲:۳۰:۰۷',
+  -   '۱۴۰۵/۰۸/۰۷ ۱۲:۳۰:۰۷'
+    ]
+  
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4-feature-retry/BPA%20ERP/tests/daily-report-discussion-time.test.mjs:23:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1382:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:960:18)
+      at Test.postRun (node:internal/test_runner/test:1522:19)
+      at Test.run (node:internal/test_runner/test:1447:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ '۱۴۰۵/۸/۷, ۱۱:۳۰', '۱۴۰۵/۸/۷, ۱۲:۳۰', '۱۴۰۵/۸/۷, ۱۲:۳۰' ],
+    expected: [ '۱۴۰۵/۰۸/۰۷ ۱۲:۳۰:۰۷', '۱۴۰۵/۰۸/۰۷ ۱۲:۳۰:۰۷', '۱۴۰۵/۰۸/۰۷ ۱۲:۳۰:۰۷' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at tests\daily-report-discussion-time.test.mjs:25:2
+✖ actual discussion renderer leaves unknown, ambiguous and business-date-only values blank in Europe/Berlin (92.9064ms)
+  AssertionError [ERR_ASSERTION]: evalmachine.<anonymous>:1
+  globalThis.formatDiscussionTime = (createdAt) => { const message = { createdAt }; return (new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', dateStyle: 'short', timeStyle: 'short' }).format(new Date(message.createdAt))); };
+                                                                                                                                                                                                  ^
+  
+  RangeError: Invalid time value
+      at globalThis.formatDiscussionTime (evalmachine.<anonymous>:1:193)
+      at file:///C:/Users/milad/.codex/worktrees/reports-apk4-feature-retry/BPA%20ERP/[eval1]:1:622
+      at Array.map (<anonymous>)
+      at file:///C:/Users/milad/.codex/worktrees/reports-apk4-feature-retry/BPA%20ERP/[eval1]:1:607
+      at ModuleJob.run (node:internal/modules/esm/module_job:439:25)
+      at async node:internal/modules/esm/loader:224:26
+      at async ModuleLoader.executeModuleJob (node:internal/modules/esm/loader:221:20)
+      at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)
+  
+  Node.js v24.19.0
+  
+  
+  1 !== 0
+  
+      at formatInZone (file:///C:/Users/milad/.codex/worktrees/reports-apk4-feature-retry/BPA%20ERP/tests/daily-report-discussion-time.test.mjs:19:9)
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4-feature-retry/BPA%20ERP/tests/daily-report-discussion-time.test.mjs:26:20)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1382:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:960:18)
+      at Test.postRun (node:internal/test_runner/test:1522:19)
+      at Test.run (node:internal/test_runner/test:1447:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\daily-report-discussion-time.test.mjs:22:2
+✖ actual discussion renderer preserves known SQLite UTC and full padded seconds in Asia/Tehran (98.6643ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   '۱۴۰۵/۸/۷, ۹:۰۰',
+  +   '۱۴۰۵/۸/۷, ۱۲:۳۰',
+  +   '۱۴۰۵/۸/۷, ۱۲:۳۰'
+  -   '۱۴۰۵/۰۸/۰۷ ۱۲:۳۰:۰۷',
+  -   '۱۴۰۵/۰۸/۰۷ ۱۲:۳۰:۰۷',
+  -   '۱۴۰۵/۰۸/۰۷ ۱۲:۳۰:۰۷'
+    ]
+  
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4-feature-retry/BPA%20ERP/tests/daily-report-discussion-time.test.mjs:23:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1382:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:960:18)
+      at Test.postRun (node:internal/test_runner/test:1522:19)
+      at Test.run (node:internal/test_runner/test:1447:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ '۱۴۰۵/۸/۷, ۹:۰۰', '۱۴۰۵/۸/۷, ۱۲:۳۰', '۱۴۰۵/۸/۷, ۱۲:۳۰' ],
+    expected: [ '۱۴۰۵/۰۸/۰۷ ۱۲:۳۰:۰۷', '۱۴۰۵/۰۸/۰۷ ۱۲:۳۰:۰۷', '۱۴۰۵/۰۸/۰۷ ۱۲:۳۰:۰۷' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at tests\daily-report-discussion-time.test.mjs:25:2
+✖ actual discussion renderer leaves unknown, ambiguous and business-date-only values blank in Asia/Tehran (103.0424ms)
+  AssertionError [ERR_ASSERTION]: evalmachine.<anonymous>:1
+  globalThis.formatDiscussionTime = (createdAt) => { const message = { createdAt }; return (new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', dateStyle: 'short', timeStyle: 'short' }).format(new Date(message.createdAt))); };
+                                                                                                                                                                                                  ^
+  
+  RangeError: Invalid time value
+      at globalThis.formatDiscussionTime (evalmachine.<anonymous>:1:193)
+      at file:///C:/Users/milad/.codex/worktrees/reports-apk4-feature-retry/BPA%20ERP/[eval1]:1:622
+      at Array.map (<anonymous>)
+      at file:///C:/Users/milad/.codex/worktrees/reports-apk4-feature-retry/BPA%20ERP/[eval1]:1:607
+      at ModuleJob.run (node:internal/modules/esm/module_job:439:25)
+      at async node:internal/modules/esm/loader:224:26
+      at async ModuleLoader.executeModuleJob (node:internal/modules/esm/loader:221:20)
+      at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)
+  
+  Node.js v24.19.0
+  
+  
+  1 !== 0
+  
+      at formatInZone (file:///C:/Users/milad/.codex/worktrees/reports-apk4-feature-retry/BPA%20ERP/tests/daily-report-discussion-time.test.mjs:19:9)
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4-feature-retry/BPA%20ERP/tests/daily-report-discussion-time.test.mjs:26:20)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1382:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:960:18)
+      at Test.postRun (node:internal/test_runner/test:1522:19)
+      at Test.run (node:internal/test_runner/test:1447:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

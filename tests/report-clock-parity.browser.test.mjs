@@ -25,8 +25,12 @@ test('RPT01 full submitted timestamps align list/detail with the same header/rep
  daily.db.exec("DELETE FROM daily_work_reports WHERE id NOT IN ('perf-0','perf-3')");
  daily.db.prepare('UPDATE daily_work_reports SET title=?,report_date=?,created_at=?,updated_at=?,submitted_at=?,seen_at=? WHERE id=?').run('رخداد زمان‌دار ساختگی','2026-10-23',stored,stored,stored,stored,'perf-0');
  daily.db.prepare('UPDATE daily_work_reports SET title=?,report_date=?,created_at=?,updated_at=?,submitted_at=?,seen_at=? WHERE id=?').run('رخداد مبهم ساختگی','2026-10-24',stored,stored,'2026-10-29T09:00:07',stored,'perf-3');
+ daily.db.prepare('INSERT INTO daily_report_approvals VALUES (?,?,?)').run('perf-0','usr-milad-zamani',stored);
+ for(const [id,createdAt] of [['CLOCK-MESSAGE-KNOWN',stored],['CLOCK-MESSAGE-AMBIGUOUS','2026-10-29T09:00:07']])daily.db.prepare('INSERT INTO daily_report_messages VALUES (?,?,?,?,?,?,?)').run(id,'perf-0','usr-milad-zamani','مدیر ساختگی','پیام ساختگی','fixture-only',createdAt);
  const beforeAudit=JSON.stringify(audit.db.prepare('SELECT * FROM audit_events').all());
  const beforeDaily=JSON.stringify(daily.db.prepare('SELECT * FROM daily_work_reports ORDER BY id').all());
+ const discussionRows=()=>JSON.stringify(['daily_report_messages','daily_report_approvals','daily_report_message_reads'].map(table=>({table,rows:daily.db.prepare('SELECT * FROM '+table+' ORDER BY 1').all()})));
+ const beforeDiscussion=discussionRows();
  const flow=buildFlowReport(flowFixture(),{from:'',to:'',product:''});flow.observedAt=instant;
  const writes=[],api=[];
  const server=await startDisplayClockFixture({apiHandler:async(req,res)=>{
@@ -76,13 +80,20 @@ test('RPT01 full submitted timestamps align list/detail with the same header/rep
     assert.equal(await dailyPane.locator('.dr-viewer [data-report-submitted-at]').getAttribute('dir'),'ltr');
     assert.equal(await dailyPane.locator('.dr-viewer [data-report-submitted-at]').evaluate(el=>getComputedStyle(el).unicodeBidi),'isolate');
     assert.match(await dailyPane.evaluate(el=>getComputedStyle(el).fontFamily),/Vazir/);
+    const knownMessage=dailyPane.locator('[data-message-id="CLOCK-MESSAGE-KNOWN"] time'),unknownMessage=dailyPane.locator('[data-message-id="CLOCK-MESSAGE-AMBIGUOUS"] time');
+    await knownMessage.waitFor();const discussionStamp=await knownMessage.innerText();assert.equal(discussionStamp,expected);
+    assert.equal(await knownMessage.getAttribute('datetime'),instant,'display markup identifies the original known instant explicitly');
+    assert.equal(await knownMessage.locator('bdi').getAttribute('dir'),'ltr');
+    assert.equal(await knownMessage.locator('bdi').evaluate(el=>getComputedStyle(el).unicodeBidi),'isolate');
+    assert.equal(await unknownMessage.innerText(),'','ambiguous discussion timestamp remains blank');
+    assert.equal(await unknownMessage.getAttribute('datetime'),null,'unknown discussion time has no invented datetime attribute');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'known full timestamp fits at the tested viewport');
     await dailyPane.screenshot({path:join(out,'detail-'+timezoneId.replace('/','-')+'-'+width+'.png')});
     if(width===390)await dailyPane.getByRole('button',{name:'بازگشت به فهرست گزارش‌ها',exact:true}).click();
     await unknownRow.click();await dailyPane.locator('.dr-viewer h2').filter({hasText:'رخداد مبهم ساختگی'}).waitFor();
     assert.equal(await dailyPane.locator('.dr-viewer [data-report-submitted-at]').count(),0,'detail must not manufacture an instant for naive ISO');
     assert.match(await dailyPane.locator('.dr-viewer').innerText(),/۱۴۰۵\/۰۸\/۰۲/);
-    const times=[header,managementStamp,flowStamp,auditStamp,eventStamp,historyStamp].map(seconds);
+    const times=[header,managementStamp,flowStamp,auditStamp,eventStamp,historyStamp,discussionStamp].map(seconds);
     assert.ok(Math.max(...times)-Math.min(...times)<60,JSON.stringify({header,managementStamp,flowStamp,auditStamp,eventStamp,historyStamp}));
     assert.match(managementStamp,/^۱۴۰۵\/۰۸\/۰۷ ۱۲:۳۰:/);assert.match(header,/^۱۲:۳۰:/);
     assert.match(await page.locator('.top-date b').innerText(),/پنجشنبه ۷ آبان ۱۴۰۵/);
@@ -97,7 +108,7 @@ test('RPT01 full submitted timestamps align list/detail with the same header/rep
     assert.ok(Math.abs(seconds(sheetTime(books.audit,'دامنه گزارش','زمان دریافت خروجی'))-seconds(expected))<60);
     assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-    samples.push({timezoneId,width,skew,serverInstant:instant,header,managementStamp,flowStamp,auditStamp,eventStamp,historyStamp,detailStamp,businessDateSeparate:true,ambiguousListAndDetailBlank:true,spreadSeconds:Math.max(...times)-Math.min(...times),binaryExports:3});
+    samples.push({timezoneId,width,skew,serverInstant:instant,header,managementStamp,flowStamp,auditStamp,eventStamp,historyStamp,detailStamp,discussionStamp,businessDateSeparate:true,ambiguousListAndDetailBlank:true,ambiguousDiscussionBlank:true,spreadSeconds:Math.max(...times)-Math.min(...times),binaryExports:3});
    }finally{await page.close();}
   }
   const performanceResponse=await daily.api.GET(new Request('http://local/api/daily-reports?performance=1&period=all&date=2026-10-29&mode=inbox&reportId=perf-0'));
@@ -105,6 +116,9 @@ test('RPT01 full submitted timestamps align list/detail with the same header/rep
   for(const key of ['createdAt','updatedAt','submittedAt','seenAt'])assert.equal(payload.focused[key],instant,key);
   assert.equal(JSON.stringify(audit.db.prepare('SELECT * FROM audit_events').all()),beforeAudit);
   assert.equal(JSON.stringify(daily.db.prepare('SELECT * FROM daily_work_reports ORDER BY id').all()),beforeDaily);
+  assert.equal(discussionRows(),beforeDiscussion,'message, approval and read receipts remain untouched');
+  const messagePayloads=api.filter(r=>r.path==='/api/daily-reports'&&JSON.parse(r.body).messages).map(r=>JSON.parse(r.body));
+  assert.ok(messagePayloads.length>=6);for(const payload of messagePayloads){assert.equal(payload.messages.find(m=>m.id==='CLOCK-MESSAGE-KNOWN').createdAt,stored);assert.equal(payload.messages.find(m=>m.id==='CLOCK-MESSAGE-AMBIGUOUS').createdAt,'2026-10-29T09:00:07');}
   assert.deepEqual(writes,[]);assert.ok(api.every(r=>r.status===200));
   await writeFile(join(out,'summary.json'),JSON.stringify({scope:'synthetic localhost only; same event instant, not historical-event versus current receive time',samples,serverEpochMs:epoch,forwardedWrites:0,storedRowsUnchanged:true,performanceWireIso:true},null,2));
  }finally{await browser.close();await server.close();audit.db.close();daily.db.close();}

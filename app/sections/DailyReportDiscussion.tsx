@@ -1,7 +1,9 @@
 'use client';
 import {useCallback,useEffect,useLayoutEffect,useRef,useState,type RefObject} from 'react';
 import {markFormSaved} from '../lib/form-context.mjs';
+import {reportInstantIso,formatReportInstant} from '../lib/report-time.mjs';
 type Message={id:string;senderUserId:string;senderName:string;isManager:boolean;body:string;createdAt:string};
+const messageTime=(value:string)=>{const iso=reportInstantIso(value);return iso?formatReportInstant(iso):'';};
 export function DailyReportDiscussion({reportId,approved,userId,formRef,onBusy,onUnreadChange}:{reportId:string;approved:boolean;userId:string;formRef:RefObject<HTMLFormElement|null>;onBusy:(busy:boolean)=>void;onUnreadChange?:(id:string,count:number)=>void}){
  const [messages,setMessages]=useState<Message[]>([]),[cursor,setCursor]=useState<string|null|undefined>(),[loading,setLoading]=useState(false),[error,setError]=useState(''),[body,setBody]=useState(''),[busy,setBusy]=useState(false);
  const acknowledged=useRef(new Set<string>()),acknowledging=useRef(false),onUnread=useRef(onUnreadChange);onUnread.current=onUnreadChange;
@@ -45,7 +47,7 @@ export function DailyReportDiscussion({reportId,approved,userId,formRef,onBusy,o
   <div className="dr-thread-messages" ref={list} role="log" aria-label="پاسخ‌های گزارش" aria-live="polite" aria-relevant="additions">
    {cursor&&<button type="button" disabled={loading} onClick={()=>void load(cursor)}>پاسخ‌های قدیمی‌تر</button>}
    {!messages.length&&<p className="dr-hint">{loading?'در حال دریافت پاسخ‌ها…':'هنوز پاسخی ثبت نشده است.'}</p>}
-   {messages.map(message=><article key={message.id} data-message-id={message.id} data-peer-message={message.senderUserId!==userId?true:undefined} className={`dr-thread-message ${message.senderUserId===userId?'mine':''}`}><b>{message.isManager?'مدیر':message.senderName}</b><p dir="auto">{message.body}</p><time dateTime={message.createdAt}>{new Intl.DateTimeFormat('fa-IR',{timeZone:'Asia/Tehran',dateStyle:'short',timeStyle:'short'}).format(new Date(message.createdAt))}</time></article>)}
+   {messages.map(message=><article key={message.id} data-message-id={message.id} data-peer-message={message.senderUserId!==userId?true:undefined} className={`dr-thread-message ${message.senderUserId===userId?'mine':''}`}><b>{message.isManager?'مدیر':message.senderName}</b><p dir="auto">{message.body}</p><time dateTime={reportInstantIso(message.createdAt)||undefined}><bdi dir="ltr">{messageTime(message.createdAt)}</bdi></time></article>)}
   </div>
   <form ref={formRef} data-bpa-unsaved={body.trim()?'true':'false'} className="dr-thread-compose" onSubmit={async e=>{e.preventDefault();if(busy||!body.trim())return;setBusy(true);setError('');if(attempt.current?.body!==body)attempt.current={body,id:crypto.randomUUID()};try{const r=await fetch('/api/daily-reports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'reply',id:reportId,body,requestId:attempt.current.id})}),d=await r.json();if(!r.ok)throw Error(d.error||'پاسخ ثبت نشد.');setBody('');attempt.current=null;markFormSaved(formRef.current);await load(undefined,true);}catch(e){setError(e instanceof Error?e.message:'ارسال پاسخ انجام نشد.');}finally{setBusy(false);}}}>
    <label className="dr-sr-only" htmlFor={'report-reply-'+reportId}>پاسخ به گزارش</label><textarea id={'report-reply-'+reportId} name="reportReply" value={body} maxLength={5000} disabled={busy} onChange={e=>setBody(e.target.value)} placeholder="پاسخ خود را بنویسید…"/><button type="submit" className="dr-primary" disabled={busy||!body.trim()}>{busy?'در حال ارسال…':'ارسال پاسخ'}</button>

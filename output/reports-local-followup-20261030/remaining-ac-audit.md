@@ -155,4 +155,14 @@ critical trace جدید علت مسیر را ثبت کرد: `WorkspaceViews-BnCi
 
 روی `code-preload-stage`/native۴۳۲۳۰/proxy۴۳۲۳۲، index با SHA256 `176b6dff6912fb62376e992ebf58e59ff5bd4a9772463d898b5ee8e2ef96f9cb` و۳۵asset دقیقاً به stage و native/proxy بسته شد؛ source-cohort نهایی برای این prototype ادعا نمی‌شود. دو cold کنترل‌شدهٔ۱۴۴۰، RPT06=`۲۰۴۲٫۴ms` و RPT07=`۲۱۱۵٫۴ms`، هر دو **FAIL** معیار سخت `<۲۰۰۰ms` بودند. rawهای `performance/reports-content-code-preload-prototype-{performance,audit}-20261030/metrics.json` مستقل‌اند؛ body/DOM همان پاسخ، تقدم پاسخ auth بر API گزارش و fingerprint business/schema/source بدون تغییر تأیید شد. این نمونه‌ها جایگزین۴۸formal یا دو prototype مرحلهٔ individual نیستند. اصلاح بعدی اولویت preload هنوز در این اعداد سنجیده نشده است؛ سنجش formal نهایی با۵تکرار در هر سلول، دو عرض، cold/warm و localhost/profile کنترل‌شده پس از artifact نهایی انجام می‌شود.
 
+## الحاق تکمیل detail و گفت‌وگو — همان کارت bpa_erp-apk.4.1.7
+
+پاس محدود همهٔ فایل‌های DailyReport* و اجزای مستقیم detail یک renderer دیگر یافت: `DailyReportDiscussion` هنوز `createdAt` پیام را با dateStyle/timeStyle کوتاه و `new Date(raw)` می‌ساخت. این مورد هم طبق دستور صریح هماهنگ‌کننده زیر AC03 اصلاح شد؛ استثنای دامنه فرض نشد. فهرست دقیق rendererها در `ac03-daily-renderer-inventory.md` است. reviewedAt نمایش نداشت و برای آن UI تازه ساخته نشد؛ date-only، تاریخ کاری، ماه نمودار و ساعت ثابتِ سیاست تغییر نکردند.
+
+**RED واقعی تازه:** `ac03-discussion-time-unit-red.log`،۶FAIL در سهTZ؛ علاوه بر حذف ثانیه/صفر پیشرو، SQLite بدونoffset در TZتهران به‌اشتباه۰۹:۰۰ به‌جای۱۲:۳۰ می‌شد و مقدار ناشناخته RangeError می‌داد. `ac03-discussion-time-browser-red.log` نیز۱FAIL واقعیِ قالب کوتاه در پیام واقعی component ثبت کرد. این‌ها شکست محصول‌اند، نه adapter.
+
+**اصلاح فقط نمایش:** parser و formatter مشترک برای متن time و ISO نمایشی datetime شناخته‌شده استفاده شدند؛ مقدار مبهم/ناشناخته متن خالی و بدون datetime می‌ماند. همهٔ بدنهٔ Discussion جز عنصر time در قیاس مستقل AST ثابت است؛ ترتیب پیام، ارسال، دیده‌شدن/خواندن، polling، مجوز و API/storage تغییر ندارند.
+
+**GREEN نهایی محدود:** `ac03-discussion-time-unit-green.log`،۶/۶؛ `ac03-daily-all-time-focused-green.log`،۷۱/۷۱؛ `ac03-daily-all-time-browser-regression/summary.json`،۹تست یکتا/۳فایل،صفرFAIL/skip/timeout. parity در UTC/Berlin/Tehran×۱۴۴۰/۳۹۰، timestamp ارسال و پیام را دقیقاً `۱۴۰۵/۰۸/۰۷ ۱۲:۳۰:۰۷` نشان می‌دهد؛ زمان پیامِ مبهم خالی، تاریخ کاری مستقل، bdi صحیح، وزیر و بدون overflow است؛۱۸XLSX بررسی شد. API واقعی fixture همان createdAt خام SQLite را برگرداند و تمام ردیف‌های پیام/approval/read-receipt و گزارش/audit ثابت ماندند؛ mutation مرورگر صفر است. manifest این مرحله `ac03-daily-all-time-result.json`، به‌همراه REDهای قبلی و فعلی، مرجع جاریِ این اصلاح است. سنجش نهایی کارایی باید بر artifact تازهٔ پس از این source باشد؛ هیچ عدد قبلی به artifact تازه منتقل نمی‌شود.
+
 </div>
