@@ -2789,7 +2789,7 @@
     "output/release-0240/live-acceptance.mjs": "320d355277957c8a9e3ee5c27be8424814fff02da5a2d1fec7cd59f2afab7ac8",
     "output/release-0240/live-read-safety.mjs": "23ee93cf209eddec5b22cf35c2cb705c82a8836af3e40a32a051e36a6152f0b0",
     "output/release-0240/live-ddl-preflight-remote.mjs": "095c1cb4eb771a8a0428d337ff2d34d6f951b561af99cfc5d581e8a30ce61fb2",
-    "output/release-0240/live-authenticated-preflight.mjs": "1663007fcac66f21c339238b54acb762674333eb1a06ccf179e617bcf3c5f92b",
+    "output/release-0240/live-authenticated-preflight.mjs": "49e11c2799a2568f21bc3c8c047ffdb25095d2c2eea7fa81b2a0bb0d9327ecad",
     "output/release-0240/remote.mjs": "488366daccebd0f371d4cebdde105a1ac7434b666a8dcd7e7e0294c57d0b2224",
     "scripts/lib/liara-release-exec.mjs": "c0cedad596cd3c3137ecab26a2895f706c7455d83c58b8577a4e1a8d95650910",
     "scripts/lib/liara-maintenance-command.mjs": "bb575dc4bd1e81e2a905edee7fcce3486306e082089b5363262a04091bf2b4cf"

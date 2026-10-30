@@ -13,3 +13,9 @@ collector پایگاه واقعی را با مسیر ثابت /app/data/runtime/
 آزمون‌های آفلاین، syntax و dry-run بدون `--run` بررسی شدند؛ collector، remote، token، نشست خصوصی و production توسط این worker اجرا/خوانده نشدند. داده یا کد app تغییر نکرد. پذیرش زنده و بازبینی مستقل اصلاح هنوز لازم است؛ تمام ACهای کامل باز می‌مانند.
 
 </div>
+
+<div dir="rtl" style="font-family:Vazir,sans-serif;text-align:right">
+
+اصلاح محدود دور دوم: manifest runtime با پیمایش مستقل همه فایل‌های واقعی candidate.stage/app-code پیش از import token/remote مقایسه دقیق می‌شود. directory/file ناشناخته یا symlink رد می‌شود؛ نام و SHA تمام فایل‌ها باید برابر باشند. آزمون ابتدا RED شد، سپس manifest کامل پذیرفته و حذف asset خارج از releasePaths، asset اضافی manifest و فایل مفقود رد شدند. این کنترل جدا از assertStageFrozen است و runtime subset را نمی‌پذیرد. فقط آزمون‌های آفلاین محدوده اپراتور تکرار شدند؛ کد app و اجرای زنده دست‌نخورده‌اند.
+
+</div>
