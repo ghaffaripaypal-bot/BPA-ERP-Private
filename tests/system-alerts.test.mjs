@@ -55,10 +55,10 @@ test('actual shared background refresh branch awaits every alert source and keep
  const source=fs.readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8'),middle=source.indexOf('    const refreshVisibleData = async () => {'),start=source.lastIndexOf('  useEffect(() => {',middle),end=source.indexOf('  }, [',middle);
  assert.ok(start>=0&&end>middle);
  const code=ts.transpileModule(source.slice(start,end)+'  }, []);',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
- const calls=[],resolve=[],state={},document={visibilityState:'visible'},names=['refreshWarehouses','refreshCatalog','refreshProductionOrders','refreshPurchaseRequests','refreshQualityReleases'];
+ const calls=[],resolve=[],state={},document={visibilityState:'visible'},names=['refreshAlerts'];
  const deps={loggedIn:true,currentUser:{id:'LOCAL'},view:'system-alerts',document,window:{},useEffect:fn=>fn(),installBackgroundRefresh:({refresh})=>{state.refresh=refresh;return()=>{};},...Object.fromEntries(names.map(name=>[name,(...args)=>{calls.push({name,args});return new Promise(done=>resolve.push(done));}]))};
  new Function(...Object.keys(deps),code)(...Object.values(deps));
  let settled=false;const run=state.refresh().then(()=>{settled=true;});await new Promise(setImmediate);
  assert.deepEqual(calls.map(call=>call.name),names);assert.ok(calls.every(call=>call.args.length===0),'foreground loader flags exclude partial snapshots');assert.equal(settled,false);
- resolve.forEach(done=>done());await run;assert.equal(settled,true);document.visibilityState='hidden';await state.refresh();assert.equal(calls.length,5);
+ resolve.forEach(done=>done());await run;assert.equal(settled,true);document.visibilityState='hidden';await state.refresh();assert.equal(calls.length,1);
 });

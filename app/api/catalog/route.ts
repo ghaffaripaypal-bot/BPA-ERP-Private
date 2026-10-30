@@ -1,3 +1,4 @@
+import {readCatalogAlerts} from '../../lib/system-alerts-read.mjs';
 import {BOM_OWNER_ID,revisionIsUsed,assertEditableBomRevision} from '../../lib/bom-revision-policy.mjs';
 import {bomReadiness} from '../../lib/definition-readiness.mjs';
 import {safeBomAmount} from '../../lib/bom-amount.mjs';
@@ -188,7 +189,7 @@ export async function GET(request: Request) {
   // Product/BOM names feed several permitted production forms. Navigation to
   // the BOM editor is role-controlled in the UI; every mutation is enforced
   // below, while this shared lookup remains available to authenticated users.
-  try { const user=await requireSessionUser(request); return Response.json(await readCatalog(getRuntimeD1(),user)); }
+  try { const user=await requireSessionUser(request); if(new URL(request.url).searchParams.get('alerts')==='1')return Response.json(await readCatalogAlerts(getRuntimeD1()),{headers:{'Cache-Control':'private, no-store'}});return Response.json(await readCatalog(getRuntimeD1(),user)); }
   catch (error) { return Response.json({ error: error instanceof Error ? error.message : "دریافت فهرست محصولات انجام نشد." }, { status: error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500 }); }
 }
 

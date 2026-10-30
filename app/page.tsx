@@ -1,4 +1,5 @@
 "use client";
+import {loadAlertSources} from './lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from './lib/report-chart.mjs';
 import {ReportSourceLink} from './components/ReportSourceLink';
 import {AuditReport} from './components/AuditReport';
@@ -27642,11 +27643,32 @@ export default function Home() {
   }, []);
 
   const retryPlanning = () => {void refreshPlans();void refreshWarehouses();void refreshCatalog();void refreshProductionOrders();void refreshWorkflowRecords();void refreshInjectionWeeklyPlans();};
-  const retryAlerts = () => {void refreshWarehouses();void refreshCatalog();void refreshProductionOrders();void refreshPurchaseRequests();void refreshQualityReleases();};
+  // Identity is checked during render, before effects can clear old state. A new
+  // session object (including a same-id permission change) owns a new snapshot.
+  const alertOwnerRef=useRef<{user:typeof currentUser;view:View;key:number}|null>(null);
+  if(!alertOwnerRef.current || alertOwnerRef.current.user!==currentUser || alertOwnerRef.current.view!==view)
+    alertOwnerRef.current={user:currentUser,view,key:(alertOwnerRef.current?.key||0)+1};
+  const alertOwner=alertOwnerRef.current;
+  type AlertData={items:InventoryItem[];products:CatalogProduct[];revisions:BomRevision[];lines:BomLine[];purchases:PurchaseRequest[];orders:ProductionOrder[];releases:QualityRelease[]};
+  const [alertState,setAlertState]=useState<{owner:typeof alertOwner;data:AlertData|null;loading:boolean;error:string}>({owner:alertOwner,data:null,loading:true,error:""});
+  const ownsAlertState=alertState.owner===alertOwner;
+  const alertData=ownsAlertState?alertState.data:null,alertLoading=ownsAlertState?alertState.loading:true,alertError=ownsAlertState?alertState.error:"";
+  const alertGeneration=useRef(0),alertController=useRef<AbortController|null>(null);
+  const refreshAlerts=useCallback(async()=>{
+    const generation=++alertGeneration.current;alertController.current?.abort();const controller=new AbortController();alertController.current=controller;
+    const current=()=>generation===alertGeneration.current&&alertOwnerRef.current===alertOwner;
+    setAlertState(previous=>({owner:alertOwner,data:previous.owner===alertOwner?previous.data:null,loading:true,error:""}));
+    try{const data=await loadAlertSources(deadlineFetch(fetch,20000,"دریافت منابع هشدار بیش از حد طول کشید."),controller.signal);if(current())setAlertState({owner:alertOwner,data,loading:false,error:""});}
+    catch(error){if(current())setAlertState(previous=>({owner:alertOwner,data:previous.owner===alertOwner?previous.data:null,loading:false,error:readableError(error)}));}
+  },[alertOwner]);
+  useEffect(()=>()=>{++alertGeneration.current;alertController.current?.abort();},[alertOwner]);
+  const retryAlerts = () => {void refreshAlerts();};
+  const isAlertsView=view==='system-alerts';
   const isReportView=view==='reports';
   const isMaterialNeedsView=view==='material-needs';
   useEffect(() => {
     if (loggedIn && currentUser) {
+      if(isAlertsView)return;
       if(isReportView||isMaterialNeedsView){void refreshNotifications();return;}
       // ورود فقط داده‌های لازم برای نمای کلی را می‌گیرد؛ داده‌های عملیاتی سنگین هنگام بازشدن همان بخش دریافت می‌شوند.
       void Promise.all([
@@ -27663,7 +27685,9 @@ export default function Home() {
     refreshWarehouses,
     isReportView,
     isMaterialNeedsView,
+    isAlertsView,
   ]);
+  useEffect(()=>{if(loggedIn&&currentUser&&isAlertsView){void refreshAlerts();void refreshNotifications();}},[loggedIn,currentUser,isAlertsView,refreshAlerts,refreshNotifications]);
 
   useEffect(() => {
     if (!loggedIn || !currentUser) return;
@@ -27708,7 +27732,7 @@ export default function Home() {
         ]);
       }
       if (view === "progress") void refreshWorkflowRecords();
-      if (view === "system-alerts") {void refreshCatalog();void refreshProductionOrders();void refreshPurchaseRequests();void refreshQualityReleases();}
+      // Alerts own an isolated, complete five-source projection refresh.
       if (view === "ppc") void refreshInjectionWeeklyPlans();
       if (view === "injection-plan") {
         void refreshInjectionWeeklyPlans();
@@ -27771,7 +27795,7 @@ export default function Home() {
       } else if (view === "system-alerts") {
         // The common visibility/focus/30-second scheduler awaits every source.
         // Foreground loader flags keep partial refreshes out of the snapshot.
-        await Promise.allSettled([refreshWarehouses(), refreshCatalog(), refreshProductionOrders(), refreshPurchaseRequests(), refreshQualityReleases()]);
+        await refreshAlerts();
       } else if (view === "cleanroom-requests") {
         await refreshCleanroomRequests(true);
       } else if (view === "qc-inspections") {
@@ -27799,6 +27823,7 @@ export default function Home() {
     };
     return installBackgroundRefresh({browser:window,document,refresh:refreshVisibleData});
   }, [
+    refreshAlerts,
     currentUser,
     loggedIn,
     refreshCleanroomRequests,
@@ -28607,17 +28632,18 @@ export default function Home() {
     ),
     "system-alerts": (
       <SystemAlertsView
+        key={alertOwner.key}
         displayClock={displayClock}
-        loading={warehouseLoading||catalogLoading||purchaseLoading||releaseLoading||ordersLoading}
-        loadError={warehouseLoadError||catalogLoadError||purchaseLoadError||releaseLoadError||ordersLoadError}
+        loading={alertLoading}
+        loadError={alertError}
         onRetry={retryAlerts}
-        items={inventoryItems}
-        products={catalogProducts}
-        revisions={bomRevisions}
-        lines={bomLines}
-        purchases={purchaseRequests}
-        releases={qualityReleases}
-        orders={productionOrders}
+        items={alertData?.items||[]}
+        products={alertData?.products||[]}
+        revisions={alertData?.revisions||[]}
+        lines={alertData?.lines||[]}
+        purchases={alertData?.purchases||[]}
+        releases={alertData?.releases||[]}
+        orders={alertData?.orders||[]}
         onNavigate={navigateTo}
       />
     ),
