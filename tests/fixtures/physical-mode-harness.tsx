@@ -1,6 +1,7 @@
 import {useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {ModuleForm,FormsView} from '../../app/components/workspaces/WorkspaceViews';
+import {ModuleForm} from '../../app/components/workspaces/ModuleForm';
+import {FormsView} from '../../app/components/workspaces/FormsView';
 import '../../app/globals.css';
 const c=(window as any).__physicalContext;
 (window as any).__allowContext=false;

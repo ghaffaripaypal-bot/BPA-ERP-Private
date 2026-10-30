@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import {ModuleForm,CleanroomRequestsView,QcInspectionsView,LotTraceabilityView} from '../../app/components/workspaces/WorkspaceViews';
+import {ModuleForm} from '../../app/components/workspaces/ModuleForm';
+import {CleanroomRequestsView} from '../../app/components/workspaces/CleanroomRequestsView';
+import {QcInspectionsView} from '../../app/components/workspaces/QcInspectionsView';
+import {LotTraceabilityView} from '../../app/components/workspaces/LotTraceabilityView';
 import { decodeModuleDetails, encodeModuleDetails } from "../../app/lib/module-context.mjs";
 import "../../app/globals.css";
 import "../../app/release-theme.css";

@@ -1,6 +1,8 @@
 // @ts-nocheck -- synthetic local fixture; no remote services or business writes.
 import {createRoot} from 'react-dom/client';
-import {PpcView,ProgressView,ManagementReportsView} from '../../app/components/workspaces/WorkspaceViews';
+import {PpcView} from '../../app/components/workspaces/PpcView';
+import {ProgressView} from '../../app/components/workspaces/ProgressView';
+import {ManagementReportsView} from '../../app/components/workspaces/ManagementReportsView';
 import '../../app/globals.css';import '../../app/release-theme.css';
 if(!['localhost','127.0.0.1'].includes(location.hostname))throw Error('Local fixture only');
 const params=new URLSearchParams(location.search),view=params.get('view')||'reports';

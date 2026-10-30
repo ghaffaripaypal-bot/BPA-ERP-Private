@@ -1,5 +1,6 @@
 import {useState} from 'react';import {createRoot} from 'react-dom/client';
-import {CleanroomRequestsView,MonthlyClosingView} from '../../app/components/workspaces/WorkspaceViews';
+import {CleanroomRequestsView} from '../../app/components/workspaces/CleanroomRequestsView';
+import {MonthlyClosingView} from '../../app/components/workspaces/MonthlyClosingView';
 import {CatalogIdentityPanel} from '../../app/sections/CatalogIdentityPanel';
 import {QA_ROLE_TITLE} from '../../app/lib/qa-role.mjs';
 import '../../app/globals.css';import '../../app/release-theme.css';

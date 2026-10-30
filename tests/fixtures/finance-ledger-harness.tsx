@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {useResponsiveTableCards} from '../../app/page';
-import {FinanceView} from '../../app/components/workspaces/WorkspaceViews';
+import {FinanceView} from '../../app/components/workspaces/FinanceView';
 import '../../app/globals.css';
 import '../../app/release-theme.css';
 import '../../app/design-system.css';

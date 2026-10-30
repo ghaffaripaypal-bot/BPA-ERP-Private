@@ -1,5 +1,5 @@
 // @ts-nocheck — localhost-only synthetic UI, no live writes.
-import {createRoot} from 'react-dom/client';import {PurchaseView} from '../../app/components/workspaces/WorkspaceViews';import'../../app/globals.css';import'../../app/release-theme.css';import'../../app/appearance.css';
+import {createRoot} from 'react-dom/client';import {PurchaseView} from '../../app/components/workspaces/PurchaseView';import'../../app/globals.css';import'../../app/release-theme.css';import'../../app/appearance.css';
 if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local only');
 window.fetch=async(input,init)=>{if(init?.method==='POST')throw Error('No writes');if(String(input).includes('purchase-catalog')&&new URL(String(input),location.origin).searchParams.get('q')==='old'){await new Promise(r=>setTimeout(r,900));return Response.json({items:[{id:'OLD',code:'OLD',name:'پاسخ دیررس',baseUnit:'kg'}],nextCursor:null})}if(String(input).includes('purchase-catalog'))return Response.json({items:[{id:'C',code:'EC1',name:'قطعه آزمایشی',baseUnit:'عدد'}],nextCursor:null});return Response.json({definitions:[],movements:[]})};
 const roleTitle='ممیز جامع سامانه',user={id:'requester',displayName:'آزمون',roleTitle,isActive:1,permissions:[{viewId:'purchase',roleTitle,canView:1,canRecord:1,canEdit:1,canApprove:1}]};

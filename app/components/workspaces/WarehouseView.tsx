@@ -1,0 +1,2783 @@
+"use client";
+import {loadAlertSources} from '../../lib/alert-sources.mjs';
+import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
+import {ReportSourceLink} from '../../components/ReportSourceLink';
+import LeaveEntitlement from '../../components/LeaveEntitlement';
+import {VarianceOrderPicker} from '../../components/VarianceOrderPicker';
+import type {EntitlementBalance} from '../../lib/leave-entitlement.mjs';
+import {createPayrollResponseGate,payrollFormSnapshot} from "../../lib/payroll-response-state.mjs";
+import {isDaneshDeferredLine} from '../../lib/assembly-label-handoff.mjs';
+import {PHYSICAL_PACKAGING_VERSION,splitPhysicalPackaging} from '../../lib/physical-packaging-policy.mjs';
+import {PAYROLL_INPUT_COLUMNS} from "../../lib/payroll-input-template.mjs";
+import {ManagerDailyLog} from "../../sections/ManagerDailyLog";
+import {loadWarehouseLedgerExport} from '../../lib/warehouse-ledger-export.mjs';
+import {PAYROLL_MONEY_POLICY,PAYROLL_MONEY_COLUMNS,assertPayrollInputTemplate,assertPayrollRialHeaders} from "../../lib/payroll-money-unit.mjs";
+import {readWarehouseLedgerFilters,writeWarehouseLedgerFilters,type WarehouseLedgerFilters} from '../../lib/warehouse-ledger-filters.mjs';
+import {releaseCanReceive} from "../../lib/qc-receipt-policy.mjs";
+import {PurchaseCatalogPicker} from "../../components/PurchaseCatalogPicker";
+import {NewPasswordConditions} from "../../components/NewPasswordConditions";
+import {ActiveSessions} from '../../components/ActiveSessions';
+import {PersonnelIban} from "../../components/PersonnelIban";
+import {dailyReportPolicy} from '../../lib/daily-report-policy.mjs';
+import {flushSync} from "react-dom";
+import {readLabelHandoff,packagingHandoffLines,calculateHandoffLabelQuantity} from '../../lib/assembly-label-handoff.mjs';
+import {productionDeliveryPresentation} from '../../lib/production-delivery-presentation.mjs';
+import {summarizeSupply} from '../../lib/production-supply-summary.mjs';
+import {formatStockQuantity} from '../../lib/stock-quantity.mjs';
+import {productionEntryAvailability} from "../../lib/production-entry-availability.mjs";
+import {canReadMonthlyPlan} from '../../lib/monthly-plan-policy.mjs';
+import {canReadFlowReport} from '../../lib/flow-report-policy.mjs';
+import {PackagingReceiptPanel, type PackagingPendingReceipt} from '../../components/PackagingReceiptPanel';
+import {InjectionMaterialDeliveryDialog} from "../../components/InjectionMaterialDeliveryDialog";
+import {withStaplerPackagingRequirements} from "../../lib/stapler-packaging-rules.mjs";
+import {calculatePackagingConsumption,packagingMaterialKind} from '../../lib/packaging-consumption.mjs';
+import {downloadErpWorkbook} from '../../lib/erp-workbook.mjs';
+import {InjectionPlanCards} from "../../components/InjectionPlanCards";
+import {injectionProgramWindow} from "../../lib/injection-program-window.mjs";
+import "../../injection-workspace.css";
+import {WorkspaceHeading,WorkspaceSubnav,ActionButton} from "../../components/Workspace";
+import "../../design-system.css";
+import "../../reports-uiux.css";
+import {CollectionFilterStatus} from '../../components/CollectionFilterStatus';
+import '../../components/collection-filter-status.css';
+import {SortableTable} from '../../components/SortableTable';
+import {loadReportData,reportSources} from '../../lib/management-report-data.mjs';
+import {createDisplayClock,observeDisplayFetch,bindDisplayClockLifecycle,displayClockLabel} from '../../lib/display-clock.mjs';
+import type {DisplayClock,ClockReading,DisplayClockSample} from '../../lib/display-clock.mjs';
+import {matchesPurchaseList,purchasePersonKey} from '../../lib/purchase-list-filters.mjs';
+import {reportRangeError,inReportRange} from '../../lib/management-report-filters.mjs';
+import {reportLabel,reportTimestamp} from '../../lib/report-labels.mjs';
+import {formatReportInstant} from '../../lib/report-time.mjs';
+import {ReportTable} from '../../components/ReportTable';
+import {performanceStandards} from '../../lib/production-standards.mjs';
+import DetailedAccessEditor from "../../components/DetailedAccessEditor";
+import {permissionAllows} from "../../lib/access-policy.mjs";
+import {leakTestParts,duplicateProductionOriginal,productionRecordStatus,productionRecordStatusLabels,supportActivities,disassemblyActivity,activityProducts,isSharedTrocar,sharedTrocarName,requestStockLabel} from '../../lib/production-activity.mjs';
+import {GramWeightField,InjectionMachineMoldFields} from "../../components/InjectionEntryFields";
+import {InjectionConsumptionFields} from '../../components/InjectionConsumptionFields';
+import {InjectionColorDescriptions,InjectionStopsEditor,InjectionDailySummary} from "../../components/InjectionDailyFields";
+import {InjectionStatsEditor} from '../../sections/InjectionStatsEditor';
+import {IndependentProductionStatistics} from '../../sections/IndependentProductionStatistics';
+import {RECORD_MODE_STATISTICS,canRecordIndependentStatistics,productionRecordModeForUser,isStatisticsRecord} from '../../lib/production-record-mode.mjs';
+import {DuplicateProductionCancel,ProductionRecordEditor,ProductionEditHistory,PersonnelWorkRecords,ProductionConsumptionStatus,type ProductionConsumption} from '../../sections/ProductionEdits';
+import {canBackgroundRefresh,installBackgroundRefresh} from "../../lib/background-refresh.mjs";
+import {committedPurchase,mergeCommittedPurchases,purchaseSnapshotCaughtUp} from "../../lib/purchase-committed-state.mjs";
+import {injectionPlansForTab} from '../../lib/injection-workflow-policy.mjs';
+import {injectionOperationFetch,deadlineFetch} from '../../lib/injection-plan-client.mjs';
+import {loadInitialSession} from '../../lib/session-startup.mjs';
+import {FinanceAmounts,FinanceAmountForm,FinanceAmountSubmit,FinanceTransactionReview} from "../../components/FinanceAmounts";
+import {DetailDrawer} from "../../components/DetailDrawer";
+import {MonthlyRecordValue} from '../../components/MonthlyRecordValue';
+import {CollectionTable} from "../../components/CollectionTable";
+import {LazyDetails} from "../../components/LazyDetails";
+import {readableError,statusText,traceText,installPersianValidation,tableSearchText} from "../../lib/ui-feedback.mjs";
+import {advanceMatchesSearch,summarizePayrollAdvances} from "../../lib/payroll-advance.mjs";
+import {moneyEdit,normalizeFinanceSearch} from "../../lib/money-input.mjs";
+import {financeLedgerWindow} from "../../lib/finance-ledger-window.mjs";
+import {DailyWorkReports,DailyReportReminder} from '../../sections/DailyWorkReports';
+import {leaveCategoryLabels} from "../../lib/personnel-summary.mjs";
+import {sortPersonnel,leaveBalanceLabel,LEAVE_DAY_MINUTES} from "../../lib/payroll-leave.mjs";
+import {purchaseSmsNotice} from "../../lib/purchase-sms-result.mjs";
+import {completeSmsTest} from "../../lib/sms-diagnostics.mjs";
+import { reconcileFinanceRows } from "../../lib/finance-reconciliation.mjs";
+import qcProductionSources from '../../data/qc-production-sources.json';
+import {qcProductionChoices} from '../../lib/qc-entry.mjs';
+import {Time24Picker} from '../../components/Time24Picker';
+import {FormReview,focusReviewTarget,type FormIssue} from "../../components/FormReview";
+import {refreshCommittedRecord,productionExitReview} from "../../lib/form-review.mjs";
+import {formFingerprint,markFormSaved,requestFormContextChange,changeFormSelect,requestWorkspaceChange} from "../../lib/form-context.mjs";
+import {installAppHistory,pushAppLocation,replaceAppLocation} from "../../lib/app-history.mjs";
+import {purchaseReceiptQuantity,purchaseItemsReview,purchaseQuantity,purchaseProgress,purchaseReceiptDraft,purchaseDelayLabel} from "../../lib/purchase-form.mjs";
+import {PurchaseProgress} from "../../components/PurchaseProgress";
+import {PurchaseReceiptEditor,PurchaseReceiptReadback,type PurchaseReceiptState,type PurchaseReceiptInput,type PurchaseDelay} from "../../components/purchase-receipt";
+import {PurchaseCleanroomCustody} from "../../components/PurchaseCleanroomCustody";
+import {warehouseQuantity,warehouseFormReview,clearDeliveredDraft} from "../../lib/warehouse-form.mjs";
+import {selectCleanroomRequests} from '../../lib/cleanroom-request-list.mjs';
+import {warehouseCatalog} from '../../lib/warehouse-catalog.mjs';
+import {qcSection, qcSections} from '../../lib/qc-workspace.mjs';
+import {injectionStatusLabels,isInjectionExecutor} from '../../lib/injection-workflow-policy.mjs';
+import {ProductionProgressReport} from '../../sections/ProductionProgressReport';
+import {NotificationCenter} from "../../components/NotificationCenter";
+import {RoleWorkbench,type WorkbenchTask} from "../../sections/RoleWorkbench";
+import {workbenchTarget} from "../../lib/workbench-navigation.mjs";
+import {AppearanceProvider,AppearanceSettings} from '../../components/Appearance';
+import {PushProvider,PushPreferences} from '../../components/PushPreferences';
+import {findVisibleWorkbenchTarget} from '../../lib/workbench-focus.mjs';
+import {PurchaseAttachment} from "../../components/PurchaseAttachment";
+import { operationFetch } from "../../lib/operation-request.mjs";
+import { OperationRecovery } from "../../components/OperationRecovery";
+import { isStaplerPilotProduct } from "../../lib/stapler-output.mjs";
+import { productionPeriod, periodHasEnded, sameProductionMonth } from "../../lib/production-period.mjs";
+import { containDialogFocus } from "../../lib/dialog-focus.mjs";
+import { cleanroomMatches, validDelivery, deliveryReview } from "../../lib/cleanroom-matching.mjs";
+import { PersonnelPicker } from "../../sections/PersonnelPicker";
+import { helperMinutes, moduleLaborMinutes, moduleParticipants, laborSummary } from "../../lib/module-labor.mjs";
+import { definitionRequest } from "../../lib/qc-definition-request.mjs";
+import { displayDigits, reportFilterSummary } from "../../lib/display-format.mjs";
+import {cleanroomProductionQuantity,cleanroomProductionReport,cleanroomReportSheets,cleanroomProductionLot} from '../../lib/cleanroom-production-report.mjs';
+import { STAPLER_STAGES } from "../../lib/stapler-pilot.mjs";
+import { roleAllowsView } from "../../lib/role-policy.mjs";
+import { isQaOwner, QA_ROLE_TITLE } from "../../lib/qa-role.mjs";
+import {planCalendarIssue,productionDateKey,OPEN_PURCHASE_STATES,OPEN_CLEANROOM_STATES} from '../../lib/factory-integrity.mjs';
+import {canReadScopedKpis} from '../../lib/report-plan-scope-client.mjs';
+import {LoginMethods,SmsLogin} from '../../components/LoginMethods';
+import {SecondFactorPrompt,SecondFactorSettings} from '../../components/SecondFactor';
+import {watchIdleSession} from '../../lib/idle-session.mjs';
+import {BomCalculationWarning} from '../../components/BomCalculationWarning';
+import {safeBomAmount} from '../../lib/bom-amount.mjs';
+import { bomReadiness } from "../../lib/definition-readiness.mjs";
+import { parseIntegerInput } from "../../lib/integer-input.mjs";
+import { buildModuleContext, moduleReturnParts, moduleWasteParts, modulePartLabel, previousModuleSources, parseReturnDetails, updateDetailRow, qualityYield, belongsToModule as matchesBomModule } from "../../lib/module-context.mjs";
+import {SupportWorkFields,emptySupportWork} from '../../components/SupportWorkFields';
+import {
+  FormEvent,
+  Fragment,
+  InputHTMLAttributes,
+  lazy,
+  ReactNode,
+  Suspense,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { WorkBook } from "xlsx-js-style";
+import {
+  authoritativeInjectionMolds,
+  isAssemblyPersonnel,
+  modulesForProduct,
+} from "../../data/factory-source-data";
+import {
+  commitSelectValue,
+  filterSelectOptions,
+  nextEnabledOptionIndex,
+  normalizeSelectSearch,
+  shouldUseSelectSearch,
+} from "../../lib/select-search.mjs";
+import {
+  extractAttendanceBlockIdentity,
+  isDailyLeaveStatus,
+} from "../../lib/personnel-identity.mjs";
+import {
+  OFFICIAL_CRITERIA_GAP_MESSAGE,
+  applyProductionEditorAction,
+  choosePersonnelId,
+  createProductionInspection,
+  deriveProductionParameterStatus,
+  resolveInProcessCriteria,
+  validateProductionChildren,
+} from "../../lib/production-inspection.mjs";
+import type {
+  ProductionInspectionRow,
+  ProductionWasteRow,
+} from "../../lib/production-inspection";
+import type {View,ActionDialogField,ActionDialogOptions,MasterDefinition,ModuleRecord,FactoryUser,RolePermission,ChatMode,BackupHistory,PersonnelRecord,WorkShift,PayrollEntry,AttendanceRecord,PersonnelLeave,PayrollAdvance,PayrollImportBatch,FinanceAccount,FinanceTransaction,ApiToken,AuditEvent,MaintenanceCount,Warehouse,InventoryItem,PackagingStockItem,CleanroomStockItem,InventoryCatalogItem,InventoryMovement,InventoryCardex,TransferPermissions,WarehousePermissions,WarehouseAccess,InventoryCount,InventoryCountLine,InventoryCountHistory,ConsumptionVarianceOrder,ConsumptionVarianceRow,ConsumptionVarianceReport,CatalogProduct,BomRevision,BomLine,FormCorrection,PurchaseRequest,SmsRelayRequest,PurchaseHistory,WarehouseTransfer,QualityRelease,QcTemplateItem,QcTemplate,ProductionCriteriaTemplate,QcInspectionResult,QcInspection,NonconformityHistory,Nonconformity,NcrPerson,MonthlyReportRow,MonthlyReport,MonthlyClosing,MonthlyClosingHistory,UserNotification,InjectionWeeklyPlan,InjectionMaterial,InjectionMaterialRequest,ProductionPlanRecord,ProductionOrder,CleanroomRequestLine,CleanroomMaterialRequest,CleanroomRequestHistory,PackagingSource,PackagingConsumption,PackagingBatch,SterileDispatch,LotTraceEvent,LotTrace,WorkflowRecord,ProductionPersonnel,NavGroup,IntegerInputProps,PerformanceStandard,PayrollTab,DailyFormTab,InjectionTab,IssuedMaterialOrder,MaterialNeedsSnapshot,ActionAlert,ManagementReportTab} from './WorkspaceTypes';
+import {ProductionSupplyPanel,XLSX,loadXlsx,writeRtlWorkbook,ActionDialog,useActionDialog,DataFeedback,readApiJson,navItems,roleVisibleViews,userVisibleViews,IntegerInput,userCan,formatNumber,UserAvatar,allowedWorkflowTypes,persianDateFormatter,jalaliMonths,jalaliWeekdays,jalaliDateCache,jalaliParts,toJalaliString,normalizeJalaliDate,findGregorianDate,JalaliDatePicker,auditWarehouseTabs,auditFinanceTabs,auditPayrollTabs,auditDailyFormTabs,auditInjectionTabs,AuditRouteDirectory} from "./WorkspaceShared";
+import {QcSourceImport,AuditReport,ManualAttendance,BankReconciliationPanel,FinanceCounterpartyPicker,FinanceCounterpartiesPanel,PhysicalPackagingPanel,SterileCasePanel,AssemblyOpeningStock,ComponentProcessing,FlowReconciliationReport,ReadyProductPackaging,InjectionBatchForm,CatalogIdentityPanel,PersonnelSummary,ProductionKpiScopePanel,OperationFeedback,maintenanceTableLabels,emptyProductionInspection,isOperationalQcTemplate,useMasterDefinitions,moldOptions,injectionMaterials,colorOptions,scrapReasonOptions,partsForModule,catalogProductForPlan,qcChecklist,MAX_ATTACHMENT_BYTES,uploadPrivateAttachment,deliverSignedSmsRelay,workflowTabs,formatJalaliDateTime,jalaliMonthHasEnded,jalaliDateRange,PayrollPeriodPicker,JalaliMonthPicker,OperationDetails,effectiveWorkMinutes,parseBomQuantity,bomLineUnit,normalizeMaterialKey,normalizeMaterialUnit,convertMaterialQuantity,calculateMaterialNeeds,isPackagingBomLine} from './WorkspacePrivate';
+import {InjectionMaterialRequestsPanel} from './InjectionMaterialRequestsPanel';
+
+export function WarehouseView({
+  currentUser,
+  users,
+  warehouses,
+  items,
+  catalogItems,
+  movements,
+  workflowRecords,
+  accesses,
+  permissions,
+  onChanged,
+  initialMovementType = "in",
+  activeSection = "stock",
+  onSectionChange,
+}: {
+  currentUser: FactoryUser;
+  users: FactoryUser[];
+  warehouses: Warehouse[];
+  items: InventoryItem[];
+  movements: InventoryMovement[];
+  workflowRecords: WorkflowRecord[];
+  catalogItems: InventoryCatalogItem[];
+  accesses: WarehouseAccess[];
+  permissions: WarehousePermissions;
+  onChanged: (data: {
+    warehouses?: Warehouse[];
+    items?: InventoryItem[];
+    catalogItems?: InventoryCatalogItem[];
+    movements?: InventoryMovement[];
+    accesses?: WarehouseAccess[];
+  }) => void;
+  initialMovementType?: "in" | "out" | "return";
+  activeSection?: string;
+  onSectionChange?: (section:string)=>void;
+}) {
+  const { openDialog, dialogNode } = useActionDialog();
+  const [movementType, setMovementType] = useState<"in" | "out" | "return">(
+    initialMovementType,
+  );
+  const movementFormRef=useRef<HTMLFormElement>(null);
+  const movementBusy=useRef(false);
+  const [movementItemId,setMovementItemId]=useState("");
+  const [movementQuantity,setMovementQuantity]=useState("");
+  const [selectedWarehouseId, setSelectedWarehouseId] = useState("");
+  const [centralItemPickerOpen, setCentralItemPickerOpen] = useState(false);
+  const [centralItemPickerQuery, setCentralItemPickerQuery] = useState("");
+  const [selectedCentralItemId, setSelectedCentralItemId] = useState("");
+  const [includeNewWarehouseItem,setIncludeNewWarehouseItem]=useState(false);
+  const [warehouseIdForImport, setWarehouseIdForImport] = useState("");
+  const [movementError, setMovementError] = useState("");
+  const [message, setMessage] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [fileHeaders, setFileHeaders] = useState<string[]>([]);
+  const [fileRows, setFileRows] = useState<string[][]>([]);
+  const [importMap, setImportMap] = useState<Record<string, number>>({});
+  const [importing, setImporting] = useState(false);
+  const [stockFilters, setStockFilters] = useState({query: "", warehouseId: "all"});
+  const stockQuery = stockFilters.query;
+  const stockWarehouseId = warehouses.some(w => w.isActive && w.id === stockFilters.warehouseId) ? stockFilters.warehouseId : "all";
+  const filterAccountRef = useRef(currentUser.id);
+  const filterScopeKey = JSON.stringify(warehouses.filter(w => w.isActive).map(w => w.id).sort());
+  const writeStockFilters = (next: typeof stockFilters, replace = false) => {
+    const url = new URL(window.location.href);
+    if (next.warehouseId !== "all") url.searchParams.set("stockWarehouse", next.warehouseId);
+    else url.searchParams.delete("stockWarehouse");
+    if (next.query) url.searchParams.set("stockQuery", next.query);
+    else url.searchParams.delete("stockQuery");
+    if (url.href !== window.location.href) window.history[replace ? "replaceState" : "pushState"](window.history.state, "", url);
+    setStockFilters(next);
+  };
+  const setStockQuery = (query: string) => writeStockFilters({query: query.slice(0, 200), warehouseId: stockWarehouseId});
+  const setStockWarehouseId = (warehouseId: string) => writeStockFilters({query: stockQuery,
+    warehouseId: warehouses.some(w => w.isActive && w.id === warehouseId) ? warehouseId : "all"});
+  const clearStockFilters = () => writeStockFilters({query: "", warehouseId: "all"});
+  useEffect(() => {
+    const restore = () => {
+      const params = new URLSearchParams(window.location.search);
+      const warehouseId = params.get("stockWarehouse") || "all";
+      const changedAccount = filterAccountRef.current !== currentUser.id;
+      filterAccountRef.current = currentUser.id;
+      writeStockFilters({query: changedAccount ? "" : (params.get("stockQuery") || "").slice(0, 200),
+        warehouseId: !changedAccount && warehouses.some(w => w.isActive && w.id === warehouseId) ? warehouseId : "all"}, true);
+    };
+    restore();
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+    // URL restoration depends on the authorized account/scope, never on the edited filter values.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser.id, filterScopeKey]);
+  const [printingStock, setPrintingStock] = useState(false);
+  useEffect(() => {
+    const before = () => flushSync(() => setPrintingStock(true));
+    const after = () => setPrintingStock(false);
+    window.addEventListener("beforeprint", before);
+    window.addEventListener("afterprint", after);
+    return () => { window.removeEventListener("beforeprint", before); window.removeEventListener("afterprint", after); };
+  }, []);
+  const [showReorder,setShowReorder]=useState(false);
+  const [catalogQuery, setCatalogQuery] = useState("");
+  const [historyFilters,setHistoryFilters] = useState<WarehouseLedgerFilters>(()=>readWarehouseLedgerFilters(new URLSearchParams()).filters);
+  const [historyReady,setHistoryReady] = useState(false);
+  const [historyUrlError,setHistoryUrlError] = useState("");
+  const historyAccountRef=useRef(currentUser.id);
+  const historyScopeKey=JSON.stringify(warehouses.map(w=>w.id).sort());
+  const historyCatalogIds=new Set(items.map(i=>i.catalogItemId));
+  const historyCatalogOptions=catalogItems.filter(c=>historyCatalogIds.has(c.id));
+  const historyQuery=historyFilters.q;
+  const parsedHistory=readWarehouseLedgerFilters(writeWarehouseLedgerFilters(new URLSearchParams(),historyFilters));
+  const historyFilterError=historyUrlError || parsedHistory.error || (historyFilters.warehouseId&&!warehouses.some(w=>w.id===historyFilters.warehouseId)
+    ? 'شناسهٔ انبار انتخاب‌شده معتبر نیست یا دسترسی آن تغییر کرده است.' : historyFilters.catalogItemId&&!historyCatalogOptions.some(c=>c.id===historyFilters.catalogItemId)
+    ? 'شناسهٔ کالای مرکزی معتبر نیست یا در انبارهای مجاز نگاشت قطعی ندارد.' : '');
+  const historyHasFilters=Boolean(historyFilters.type!=='all'||historyFilters.warehouseId||historyFilters.catalogItemId||historyFilters.from||historyFilters.to||historyQuery);
+  const writeHistoryFilters=(next:WarehouseLedgerFilters,replace=false)=>{
+    const url=new URL(window.location.href);
+    url.search=writeWarehouseLedgerFilters(url.searchParams,next,'ledger').toString();
+    if(url.href!==window.location.href)window.history[replace?'replaceState':'pushState'](window.history.state,'',url);
+    setHistoryUrlError("");setHistoryPage(0);setHistoryFilters(next);
+  };
+  const updateHistoryFilters=(patch:Partial<WarehouseLedgerFilters>)=>writeHistoryFilters({...historyFilters,...patch});
+  const setHistoryQuery=(q:string)=>updateHistoryFilters({q:q.slice(0,100)});
+  useEffect(()=>{
+    const restore=()=>{
+      const changed=historyAccountRef.current!==currentUser.id;historyAccountRef.current=currentUser.id;
+      const restored=readWarehouseLedgerFilters(changed?new URLSearchParams():new URLSearchParams(window.location.search),changed?'':'ledger');
+      // Keep unknown IDs and invalid ranges visible; never silently widen to all.
+      setHistoryUrlError(restored.error);setHistoryPage(0);setHistoryFilters(restored.filters);setHistoryReady(true);
+      if(changed){const url=new URL(window.location.href);url.search=writeWarehouseLedgerFilters(url.searchParams,restored.filters,'ledger').toString();window.history.replaceState(window.history.state,'',url);}
+    };
+    restore();window.addEventListener('popstate',restore);return()=>window.removeEventListener('popstate',restore);
+  },[currentUser.id,historyScopeKey]);
+  const [warehousePageSize, setWarehousePageSize] = useState(20);
+  const [stockVisibleCount, setStockVisibleCount] = useState(20);
+  const [catalogVisibleCount, setCatalogVisibleCount] = useState(20);
+  const [historyPage, setHistoryPage] = useState(0);
+  const [historyRecords, setHistoryRecords] = useState<(InventoryMovement & {ledgerType?:string})[]>([]);
+  const [historyTotal, setHistoryTotal] = useState(0);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState("");
+  const [historyRetry, setHistoryRetry] = useState(0);
+  const [historyExporting,setHistoryExporting]=useState(false);
+  const [historyDetail,setHistoryDetail]=useState<InventoryMovement|null>(null);
+  const historySizeChosen=useRef(false);
+  const historyDetailButton=useRef<HTMLButtonElement|null>(null);
+  const historyExportRows=useRef<InventoryMovement[]>([]);
+  const historyExportKey=useRef('');historyExportKey.current=JSON.stringify([currentUser.id,historyFilters]);
+  useEffect(()=>{if(!historyDetail)return;const close=(e:KeyboardEvent)=>{if(e.key==='Escape'){setHistoryDetail(null);historyDetailButton.current?.focus();}};window.addEventListener('keydown',close);return()=>window.removeEventListener('keydown',close);},[historyDetail]);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 760px)");
+    const update = () => {if(!historySizeChosen.current)setWarehousePageSize(media.matches ? 20 : 100);};
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  useEffect(() => { setStockVisibleCount(warehousePageSize); }, [stockQuery, stockWarehouseId, warehousePageSize]);
+  useEffect(() => { setCatalogVisibleCount(warehousePageSize); }, [catalogQuery, warehousePageSize]);
+  const [stockSort, setStockSort] = useState<
+    | "warehouse"
+    | "item"
+    | "lot"
+    | "quantity"
+    | "minimum"
+    | "reorder"
+    | "unit"
+    | "supplier"
+    | "date"
+  >("item");
+  const [stockSortDirection, setStockSortDirection] = useState<"asc" | "desc">(
+    "asc",
+  );
+  const movementSort=historyFilters.sort;
+  const movementSortDirection=historyFilters.direction;
+  useEffect(() => { setHistoryPage(0); }, [warehousePageSize]);
+  useEffect(() => {
+    if (activeSection !== "history" || !historyReady) return;
+    const controller = new AbortController();
+    setHistoryRecords([]);
+    setHistoryTotal(0);
+    setHistoryError("");
+    if(historyFilterError){setHistoryLoading(false);return;}
+    setHistoryLoading(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const params = writeWarehouseLedgerFilters(new URLSearchParams({action:"movement-history",page:String(historyPage),pageSize:String(warehousePageSize)}),historyFilters);
+        const response = await fetch(`/api/warehouses?${params}`, { cache: "no-store", signal: controller.signal });
+        const data = await response.json() as { movements?: (InventoryMovement & {ledgerType?:string})[]; total?: number; error?: string };
+        if (!response.ok) throw new Error(data.error || "دریافت سوابق انبار انجام نشد.");
+        if (!controller.signal.aborted) {
+          setHistoryRecords(data.movements || []);
+          setHistoryTotal(Number(data.total || 0));
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) setHistoryError(error instanceof Error ? error.message : "دریافت سوابق انبار انجام نشد.");
+      } finally {
+        if (!controller.signal.aborted) setHistoryLoading(false);
+      }
+    }, historyQuery ? 250 : 0);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [activeSection, historyReady, historyPage, warehousePageSize, historyFilters, historyFilterError, currentUser.id, historyScopeKey, historyRetry, movements[0]?.id]);
+  const [cardex, setCardex] = useState<InventoryCardex | null>(null);
+  const [cardexLoading, setCardexLoading] = useState(false);
+  const [editingWarehouseId, setEditingWarehouseId] = useState("");
+  const activeWarehouses = warehouses.filter((warehouse) =>
+    Boolean(warehouse.isActive),
+  );
+  const recordWarehouses = activeWarehouses.filter(w => permissions.recordWarehouseIds?.includes(w.id));
+  useEffect(()=>{setIncludeNewWarehouseItem(false);},[selectedWarehouseId]);
+  const editingWarehouse =
+    warehouses.find((warehouse) => warehouse.id === editingWarehouseId) || null;
+  const warehouseSuggestions = (activeSection === "suggestions" ? workflowRecords : [])
+    .filter(
+      (record) =>
+        record.formType === "injection" &&
+        (record.acceptedCount > 0 || record.scrapCount > 0),
+    )
+    .flatMap((record) => [
+      ...(record.acceptedCount > 0
+        ? [
+            {
+              id: `${record.id}-clean`,
+              itemName:
+                record.moduleName || record.moldCode || record.productName,
+              quantity: record.acceptedCount,
+              unit: "عدد",
+              target: "انبار کلین‌روم",
+              reason: "قطعه سالم تزریق پس از تأیید QC",
+              lotNumber: record.materialLot,
+              workDate: record.workDate,
+            },
+          ]
+        : []),
+      ...(record.scrapCount > 0
+        ? [
+            {
+              id: `${record.id}-mill`,
+              itemName:
+                record.moduleName || record.moldCode || record.productName,
+              quantity: record.scrapCount,
+              unit: "عدد",
+              target: "انبار آسیاب",
+              reason: "ضایعات پلیمری تزریق",
+              lotNumber: record.materialLot,
+              workDate: record.workDate,
+            },
+          ]
+        : []),
+    ])
+    .filter((suggestion) => {
+      const targetId = activeWarehouses.find(
+        (warehouse) => warehouse.name === suggestion.target,
+      )?.id;
+      return !movements.some(
+        (movement) =>
+          movement.warehouseId === targetId &&
+          movement.itemName === suggestion.itemName &&
+          Number(movement.quantity) >= Number(suggestion.quantity),
+      );
+    })
+    .slice(0, 30);
+  const stockForMovement = items.filter(
+    (item) =>
+      item.warehouseId === selectedWarehouseId && Number(item.currentQty) > 0,
+  );
+  const catalogById = useMemo(() => new Map(catalogItems.map(item => [item.id, item])), [catalogItems]);
+  const catalogNeedle = normalizeSelectSearch(catalogQuery);
+  const scopedWarehouseCatalog = warehouseCatalog(catalogItems,items,stockWarehouseId);
+  const filteredCatalogItems = scopedWarehouseCatalog.filter(item => !catalogNeedle || normalizeSelectSearch(
+    `${item.code} ${item.name} ${item.category} ${item.baseUnit} ${item.barcode || ""}`,
+  ).includes(catalogNeedle));
+  const displayedCatalogItems = filteredCatalogItems.slice(0, catalogVisibleCount);
+  const activeCentralItems = useMemo(() => warehouseCatalog(catalogItems.filter((item) => Boolean(item.isActive)),items,selectedWarehouseId,{includeNew:includeNewWarehouseItem}), [catalogItems,items,selectedWarehouseId,includeNewWarehouseItem]);
+  const visibleCentralItems = activeCentralItems.filter((item) => {
+    const needle = normalizeSelectSearch(centralItemPickerQuery);
+    return !needle || normalizeSelectSearch(
+      `${item.code} ${item.name} ${item.category} ${item.baseUnit}`,
+    ).includes(needle);
+  });
+  const selectedCentralItem = activeCentralItems.find(
+    (item) => item.id === selectedCentralItemId,
+  );
+  const reorderAlerts = items.filter(
+    (item) =>
+      (stockWarehouseId==='all'||item.warehouseId===stockWarehouseId)&&Number(item.minQty) > 0 && Number(item.currentQty) <= Number(item.minQty),
+  );
+  const movementLabel =
+    movementType === "in"
+      ? "ورود کالا"
+      : movementType === "out"
+        ? "خروج / تحویل کالا"
+        : "برگشت به انبار";
+  const movementLabels: Record<InventoryMovement["movementType"], string> = {
+    in: "ورود",
+    out: "خروج",
+    return: "برگشت",
+    initial_import: "موجودی اولیه",
+    ledger_baseline_in:"سند مبنای افزایشی کاردکس — بدون تغییر موجودی",
+    ledger_baseline_out:"سند مبنای کاهشی کاردکس — بدون تغییر موجودی",
+    count_adjustment_in: "اصلاح افزایشی انبارگردانی",
+    count_adjustment_out: "اصلاح کاهشی انبارگردانی",
+  };
+  const [accessWarehouseId, setAccessWarehouseId] = useState("");
+  const [accessUserId, setAccessUserId] = useState("");
+  const [accessLevel, setAccessLevel] = useState("view");
+
+  useEffect(() => {
+
+    if (!warehouseIdForImport && activeWarehouses.length)
+      setWarehouseIdForImport(activeWarehouses[0].id);
+    if (!accessWarehouseId && activeWarehouses.length)
+      setAccessWarehouseId(activeWarehouses[0].id);
+  }, [
+    accessWarehouseId,
+    activeWarehouses,
+    selectedWarehouseId,
+    warehouseIdForImport,
+  ]);
+  useEffect(() => {
+    const input = document.querySelector<HTMLInputElement>(
+      '.warehouse-movement-form input[name="itemName"]',
+    );
+    if (input) input.setAttribute("list", "warehouse-catalog-options");
+  }, [movementType, selectedWarehouseId]);
+
+  const selectedAccessWarehouse =
+    activeWarehouses.find((warehouse) => warehouse.id === accessWarehouseId) ||
+    null;
+  const accessRowsForWarehouse = accessWarehouseId
+    ? accesses.filter((access) => access.warehouseId === accessWarehouseId)
+    : [];
+  const accessUserIds = new Set(
+    accessRowsForWarehouse.map((access) => access.userId),
+  );
+  const accessMemberCount =
+    accessRowsForWarehouse.length +
+    (selectedAccessWarehouse?.keeperUserId &&
+    !accessUserIds.has(selectedAccessWarehouse.keeperUserId)
+      ? 1
+      : 0);
+  const selectableAccessUsers = users.filter(
+    (person) =>
+      Boolean(person.isActive) &&
+      (person.id === accessUserId || !accessUserIds.has(person.id)),
+  );
+  const accessLevelLabel = (access: WarehouseAccess) =>
+    access.canApprove
+      ? "ثبت و تأیید"
+      : access.canEdit
+        ? "ثبت و ویرایش"
+        : access.canRecord
+          ? "ثبت گردش"
+          : "مشاهده";
+  const applyResponse = (data: {
+    warehouses?: Warehouse[];
+    items?: InventoryItem[];
+    catalogItems?: InventoryCatalogItem[];
+    movements?: InventoryMovement[];
+    accesses?: WarehouseAccess[];
+  }) => onChanged(data);
+
+  const saveCatalogItem = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    setMovementError("");
+    setMessage("");
+    const form = new FormData(formElement);
+    const response = await fetch("/api/warehouses", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "create-catalog-item",
+        code: form.get("code"),
+        name: form.get("name"),
+        category: form.get("category"),
+        baseUnit: form.get("baseUnit"),
+        barcode: form.get("barcode"),
+        description: form.get("description"),
+      }),
+    });
+    const data = (await response.json()) as {
+      error?: string;
+      warehouses?: Warehouse[];
+      items?: InventoryItem[];
+      catalogItems?: InventoryCatalogItem[];
+      movements?: InventoryMovement[];
+    };
+    if (!response.ok) {
+      setMovementError(data.error || "ثبت شناسنامه کالا انجام نشد.");
+      return;
+    }
+    applyResponse(data);
+    formElement.reset();
+    setMessage("شناسنامه مرکزی کالا ثبت شد.");
+  };
+  const editCatalogItem = async (item: InventoryCatalogItem) => {
+    const values = await openDialog({
+      title: "ویرایش شناسنامه کالا",
+      description:
+        "کد یکتا در BOM، موجودی و کاردکس استفاده می‌شود؛ فقط در صورت اطمینان آن را تغییر دهید.",
+      confirmLabel: "ذخیره شناسنامه",
+      fields: [
+        { name: "name", label: "نام کالا", value: item.name, required: true },
+        {
+          name: "code",
+          label: "کد یکتای کالا",
+          value: item.code,
+          required: true,
+        },
+        { name: "category", label: "گروه کالا", value: item.category },
+        {
+          name: "baseUnit",
+          label: "واحد پایه",
+          value: item.baseUnit,
+          required: true,
+        },
+      ],
+    });
+    if (!values?.name.trim() || !values.code.trim()) return;
+    const response = await fetch("/api/warehouses", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "update-catalog-item",
+        id: item.id,
+        code: values.code.trim(),
+        name: values.name.trim(),
+        category: values.category,
+        baseUnit: values.baseUnit,
+        barcode: item.barcode,
+        description: item.description,
+      }),
+    });
+    const data = (await response.json()) as {
+      error?: string;
+      warehouses?: Warehouse[];
+      items?: InventoryItem[];
+      catalogItems?: InventoryCatalogItem[];
+      movements?: InventoryMovement[];
+    };
+    if (!response.ok) {
+      setMovementError(data.error || "ویرایش شناسنامه انجام نشد.");
+      return;
+    }
+    applyResponse(data);
+    setMessage("شناسنامه کالا و موجودی‌های مرتبط به‌روزرسانی شد.");
+  };
+  const toggleCatalogItem = async (item: InventoryCatalogItem) => {
+    const active = !item.isActive;
+    const confirmed = await openDialog({
+      title: `${active ? "فعال‌کردن" : "غیرفعال‌کردن"} کالا`,
+      description: `کالای «${item.name}» ${active ? "دوباره در فرم‌های جدید قابل انتخاب می‌شود" : "از انتخاب‌های جدید کنار گذاشته می‌شود؛ کاردکس و سوابق آن باقی می‌ماند"}.`,
+      confirmLabel: active ? "فعال شود" : "غیرفعال شود",
+      tone: active ? "default" : "danger",
+    });
+    if (!confirmed) return;
+    const response = await fetch("/api/warehouses", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "set-catalog-item-active",
+        id: item.id,
+        isActive: active,
+      }),
+    });
+    const data = (await response.json()) as {
+      error?: string;
+      warehouses?: Warehouse[];
+      items?: InventoryItem[];
+      catalogItems?: InventoryCatalogItem[];
+      movements?: InventoryMovement[];
+    };
+    if (!response.ok) {
+      setMovementError(data.error || "تغییر وضعیت کالا انجام نشد.");
+      return;
+    }
+    applyResponse(data);
+    setMessage(`کالا ${active ? "فعال" : "غیرفعال"} شد.`);
+  };
+
+  const submitWarehouse = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setMovementError("");
+    setMessage("");
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const response = await fetch("/api/warehouses", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: editingWarehouse ? "update-warehouse" : "create-warehouse",
+        id: editingWarehouse?.id || "",
+        code: form.get("code"),
+        name: form.get("name"),
+        warehouseType: form.get("warehouseType"),
+        keeperUserId: form.get("keeperUserId"),
+      }),
+    });
+    const data = (await response.json()) as {
+      error?: string;
+      warehouses?: Warehouse[];
+      items?: InventoryItem[];
+      movements?: InventoryMovement[];
+    };
+    if (!response.ok) {
+      setMovementError(data.error || "تعریف انبار انجام نشد.");
+      return;
+    }
+    applyResponse(data);
+    setEditingWarehouseId("");
+    formElement.reset();
+    setMessage(
+      editingWarehouse ? "مشخصات انبار ویرایش شد." : "انبار جدید تعریف شد.",
+    );
+  };
+  const archiveWarehouse = async (target: Warehouse) => {
+    const confirmed = await openDialog({
+      title: "بایگانی انبار",
+      description: `انبار «${target.name}» فقط در صورت نداشتن موجودی بایگانی می‌شود. تمام گردش‌ها و کاردکس آن محفوظ می‌ماند.`,
+      confirmLabel: "بایگانی انبار",
+      tone: "danger",
+    });
+    if (!confirmed) return;
+    setMovementError("");
+    setMessage("");
+    const response = await fetch("/api/warehouses", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "archive-warehouse", id: target.id }),
+    });
+    const data = (await response.json()) as {
+      error?: string;
+      warehouses?: Warehouse[];
+      items?: InventoryItem[];
+      movements?: InventoryMovement[];
+    };
+    if (!response.ok) {
+      setMovementError(data.error || "بایگانی انبار انجام نشد.");
+      return;
+    }
+    applyResponse(data);
+    if (editingWarehouseId === target.id) setEditingWarehouseId("");
+    setMessage(
+      `انبار «${target.name}» بایگانی شد؛ سوابق گردش و کاردکس آن باقی است.`,
+    );
+  };
+  const saveAccess = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setMovementError("");
+    if (!accessWarehouseId || !accessUserId) {
+      setMovementError("انبار و کاربر را انتخاب کنید.");
+      return;
+    }
+    const response = await fetch("/api/warehouses", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "set-access",
+        warehouseId: accessWarehouseId,
+        userId: accessUserId,
+        canView: true,
+        canRecord: accessLevel !== "view",
+        canEdit: accessLevel === "edit",
+        canApprove: accessLevel === "approve",
+      }),
+    });
+    const data = (await response.json()) as {
+      error?: string;
+      warehouses?: Warehouse[];
+      items?: InventoryItem[];
+      movements?: InventoryMovement[];
+      accesses?: WarehouseAccess[];
+    };
+    if (!response.ok) {
+      setMovementError(data.error || "ذخیره دسترسی انجام نشد.");
+      return;
+    }
+    applyResponse(data);
+    setAccessUserId("");
+    setAccessLevel("view");
+    setMessage("سطح دسترسی انبار ذخیره شد.");
+  };
+  const editAccess = (access: WarehouseAccess) => {
+    setAccessWarehouseId(access.warehouseId);
+    setAccessUserId(access.userId);
+    setAccessLevel(
+      access.canApprove
+        ? "approve"
+        : access.canEdit
+          ? "edit"
+          : access.canRecord
+            ? "record"
+            : "view",
+    );
+  };
+  const removeAccess = async (access: WarehouseAccess) => {
+    const person = users.find((item) => item.id === access.userId);
+    const warehouse = warehouses.find((item) => item.id === access.warehouseId);
+    const confirmed = await openDialog({
+      title: "لغو دسترسی انبار",
+      description: `دسترسی «${person?.displayName || "کاربر"}» از «${warehouse?.name || "انبار"}» حذف می‌شود. سوابق گردش او حذف نخواهد شد.`,
+      confirmLabel: "لغو دسترسی",
+      tone: "danger",
+    });
+    if (!confirmed) return;
+    setMovementError("");
+    setMessage("");
+    const response = await fetch("/api/warehouses", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "remove-access",
+        warehouseId: access.warehouseId,
+        userId: access.userId,
+      }),
+    });
+    const data = (await response.json()) as {
+      error?: string;
+      warehouses?: Warehouse[];
+      items?: InventoryItem[];
+      movements?: InventoryMovement[];
+      accesses?: WarehouseAccess[];
+    };
+    if (!response.ok) {
+      setMovementError(data.error || "لغو دسترسی انجام نشد.");
+      return;
+    }
+    applyResponse(data);
+    if (accessUserId === access.userId) setAccessUserId("");
+    setMessage("دسترسی اختصاصی کاربر از انبار لغو شد.");
+  };
+  const setReorder = async (item: InventoryItem) => {
+    const values = await openDialog({
+      title: "نقطه سفارش و حداقل موجودی",
+      description: `تنظیم هشدار خرید برای «${item.itemName}» با واحد ${item.unit}`,
+      confirmLabel: "ذخیره حدود",
+      fields: [
+        {
+          name: "minQty",
+          label: "حداقل موجودی هشدار",
+          type: "number",
+          value: item.minQty || 0,
+          min: 0,
+          step: item.unit === "عدد" ? 1 : 0.001,
+          required: true,
+          hint: "وقتی موجودی به این عدد برسد هشدار فعال می‌شود.",
+        },
+        {
+          name: "reorderQty",
+          label: "حداقل مقدار سفارش پیشنهادی",
+          type: "number",
+          value: item.reorderQty || 0,
+          min: 0,
+          step: item.unit === "عدد" ? 1 : 0.001,
+          required: true,
+          hint: "مقداری که در پیشنهاد خرید نمایش داده می‌شود.",
+        },
+      ],
+    });
+    if (!values) return;
+    const response = await fetch("/api/warehouses", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "set-reorder",
+        itemId: item.id,
+        warehouseId: item.warehouseId,
+        catalogItemId: item.catalogItemId,
+        minQty: values.minQty,
+        reorderQty: values.reorderQty,
+      }),
+    });
+    const data = (await response.json()) as {
+      error?: string;
+      warehouses?: Warehouse[];
+      items?: InventoryItem[];
+      movements?: InventoryMovement[];
+      accesses?: WarehouseAccess[];
+    };
+    if (!response.ok) {
+      setMovementError(data.error || "تنظیم حداقل سفارش انجام نشد.");
+      return;
+    }
+    applyResponse(data);
+    setMessage("حداقل موجودی و سفارش پیشنهادی ذخیره شد.");
+  };
+
+  const selectedMovementItem=stockForMovement.find(item=>item.id===movementItemId);
+  const outboundLotItems=stockForMovement.filter(item=>selectedMovementItem
+    && (selectedMovementItem.catalogItemId ? item.catalogItemId===selectedMovementItem.catalogItemId : item.id===selectedMovementItem.id)
+    && item.unit===selectedMovementItem.unit);
+  const outboundAvailability=selectedMovementItem?.outboundAvailability;
+  const outboundMax=outboundAvailability?.status==='known' && typeof outboundAvailability.maxOutboundQty==='number' ? Math.min(selectedMovementItem?.currentQty??0,outboundAvailability.maxOutboundQty) : selectedMovementItem?.currentQty;
+  const movementIssues=warehouseFormReview({warehouses:recordWarehouses,sourceId:selectedWarehouseId,items:movementType==="out"?stockForMovement:activeCentralItems,itemId:movementType==="out"?selectedMovementItem?.id:selectedCentralItemId,quantity:movementQuantity,stock:movementType==="out",outbound:movementType==="out"});
+  const movementQuantityError=movementQuantity.trim()?movementIssues.find(issue=>issue.target==="quantity")?.message:undefined;
+  const clearMovement=()=>{setMovementItemId("");setMovementQuantity("");setSelectedCentralItemId("");setCentralItemPickerOpen(false);setCentralItemPickerQuery("");};
+  const changeMovementType=(value:"in"|"out"|"return")=>{if(value!==movementType)void requestFormContextChange(movementFormRef.current,()=>{clearMovement();setMovementType(value);});};
+  const submitMovement = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if(movementBusy.current)return;
+    if(movementIssues.length){focusReviewTarget(movementFormRef.current,movementIssues[0].target);return;}
+    movementBusy.current=true;
+    const formElement = event.currentTarget;
+    setMovementError("");
+    setMessage("");
+    setSaving(true);
+    try {
+      const form = new FormData(formElement);
+      const response = await fetch("/api/warehouses", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "record-movement",
+          movementType,
+          warehouseId: form.get("warehouseId"),
+          itemId: movementType==="out"?selectedMovementItem?.id:form.get("itemId"),
+          catalogItemId: form.get("catalogItemId"),
+          itemName: form.get("itemName"),
+          itemCategory: form.get("itemCategory"),
+          quantity: warehouseQuantity(movementQuantity),
+          unit: form.get("unit"),
+          supplier: movementType === "out" ? "" : form.get("supplier"),
+          lotNumber: movementType==="out"?selectedMovementItem?.lotNumber:form.get("lotNumber"),
+          movementDate: form.get("movementDate"),
+          requesterName: form.get("requesterName"),
+          delivererName: form.get("delivererName"),
+          referenceNo: form.get("referenceNo"),
+          notes: form.get("notes"),
+        }),
+      });
+      const data = (await response.json()) as {
+        error?: string;
+        warehouses?: Warehouse[];
+        items?: InventoryItem[];
+        movements?: InventoryMovement[];
+      };
+      if (!response.ok) throw new Error(data.error || "ثبت گردش انجام نشد.");
+      formElement.reset();clearMovement();markFormSaved(formElement);
+      setMessage(
+        `${movementLabel} با نام درخواست‌کننده، تحویل‌دهنده و انباردار ثبت شد.`,
+      );
+      const warning=await refreshCommittedRecord(async()=>applyResponse(data));if(warning)setMessage(previous=>`${previous} ${warning}`);
+    } catch (error) {
+      setMovementError(
+        error instanceof Error ? error.message : "ثبت گردش انجام نشد.",
+      );
+    } finally {
+      movementBusy.current=false;setSaving(false);
+    }
+  };
+
+  const columnIndex = (headers: string[], words: string[]) =>
+    headers.findIndex((header) =>
+      words.some((word) =>
+        header.replaceAll("‌", " ").toLowerCase().includes(word),
+      ),
+    );
+  const parseFile = async (file: File) => {
+    setMovementError("");
+    setMessage("");
+    try {
+      const XLSX = await loadXlsx();
+      const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
+      const sheet = workbook.Sheets[workbook.SheetNames[0]];
+      const data = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+        header: 1,
+        defval: "",
+        raw: false,
+      }) as unknown[][];
+      const headers = (data[0] ?? []).map((value, index) =>
+        String(value || `ستون ${index + 1}`).trim(),
+      );
+      const rows = data
+        .slice(1)
+        .map((row) =>
+          headers.map((_, index) => String(row[index] ?? "").trim()),
+        )
+        .filter((row) => row.some(Boolean));
+      if (!headers.length || !rows.length)
+        throw new Error("فایل Excel دارای سطر عنوان و داده قابل خواندن نیست.");
+      setFileHeaders(headers);
+      setFileRows(rows);
+      setImportMap({
+        itemName: columnIndex(headers, [
+          "نام کالا",
+          "کالا",
+          "شرح",
+          "قطعه",
+          "item",
+        ]),
+        itemCode: columnIndex(headers, ["کد کالا", "item code", "کد انبار"]),
+        barcode: columnIndex(headers, ["بارکد", "barcode"]),
+        quantity: columnIndex(headers, [
+          "موجودی",
+          "مقدار",
+          "تعداد",
+          "وزن",
+          "qty",
+        ]),
+        unit: columnIndex(headers, ["واحد", "unit"]),
+        lotNumber: columnIndex(headers, ["لات", "lot"]),
+        supplier: columnIndex(headers, ["تامین", "تأمین", "supplier"]),
+      });
+    } catch (error) {
+      setFileHeaders([]);
+      setFileRows([]);
+      setMovementError(
+        error instanceof Error ? error.message : "خواندن فایل Excel انجام نشد.",
+      );
+    }
+  };
+
+  const normalizeNumber = (value: string) =>
+    Number(
+      value
+        .replace(/[۰-۹]/g, (digit) => "۰۱۲۳۴۵۶۷۸۹".indexOf(digit).toString())
+        .replaceAll(",", "")
+        .replaceAll("٫", "."),
+    );
+  const parsedImportRows = fileRows.map((row) => {
+    const quantityText =
+      importMap.quantity >= 0 ? row[importMap.quantity].trim() : "";
+    return {
+      itemName: importMap.itemName >= 0 ? row[importMap.itemName] : "",
+      itemCode: importMap.itemCode >= 0 ? row[importMap.itemCode] : "",
+      quantityText,
+      quantity: quantityText ? normalizeNumber(quantityText) : Number.NaN,
+      barcode: importMap.barcode >= 0 ? row[importMap.barcode] : "",
+      unit: importMap.unit >= 0 ? row[importMap.unit] : "عدد",
+      lotNumber: importMap.lotNumber >= 0 ? row[importMap.lotNumber] : "",
+      supplier: importMap.supplier >= 0 ? row[importMap.supplier] : "",
+    };
+  });
+  const invalidImportRows = parsedImportRows.filter(
+    (row) =>
+      row.itemName &&
+      (!row.quantityText || !Number.isFinite(row.quantity) || row.quantity < 0),
+  );
+  const normalizedImportRows = parsedImportRows
+    .filter(
+      (row) =>
+        row.itemName &&
+        row.quantityText &&
+        Number.isFinite(row.quantity) &&
+        row.quantity >= 0,
+    )
+    .map((sourceRow) => {
+      const { quantityText, ...row } = sourceRow;
+      void quantityText;
+      return row;
+    });
+  const normalizedStockQuery = normalizeSelectSearch(stockQuery);
+  const visibleStockItems = (activeSection === "stock" ? items : []).filter(
+    (item) =>
+      (stockWarehouseId === "all" || item.warehouseId === stockWarehouseId) &&
+      (!normalizedStockQuery ||
+        [
+          item.itemName,
+          item.barcode,
+          item.lotNumber,
+          item.supplier,
+          catalogById.get(item.catalogItemId)?.code || "",
+        ].some((value) =>
+          normalizeSelectSearch(value).includes(normalizedStockQuery),
+        )),
+  );
+  const stockSummaryRows = Array.from(
+    visibleStockItems
+      .reduce((groups, item) => {
+        const key = `${item.warehouseId}:${item.catalogItemId || item.itemName}`;
+        const current = groups.get(key) || {
+          ...item,
+          currentQty: 0,
+          suppliers: new Map<string, number>(),
+          lots: new Set<string>(),
+        };
+        current.currentQty += Number(item.currentQty || 0);
+        current.minQty = Math.max(
+          Number(current.minQty || 0),
+          Number(item.minQty || 0),
+        );
+        current.reorderQty = Math.max(
+          Number(current.reorderQty || 0),
+          Number(item.reorderQty || 0),
+        );
+        if (item.supplier?.trim())
+          current.suppliers.set(
+            item.supplier.trim(),
+            Number(current.suppliers.get(item.supplier.trim()) || 0) +
+              Number(item.currentQty || 0),
+          );
+        if (item.lotNumber?.trim()) current.lots.add(item.lotNumber.trim());
+        if (
+          String(item.lastMovementAt || "") >
+          String(current.lastMovementAt || "")
+        )
+          current.lastMovementAt = item.lastMovementAt;
+        groups.set(key, current);
+        return groups;
+      }, new Map<string, InventoryItem & { suppliers: Map<string, number>; lots: Set<string> }>())
+      .values(),
+  );
+  const toggleStockSort = (key: typeof stockSort) => {
+    if (stockSort === key)
+      setStockSortDirection((direction) =>
+        direction === "asc" ? "desc" : "asc",
+      );
+    else {
+      setStockSort(key);
+      setStockSortDirection("asc");
+    }
+  };
+  const toggleMovementSort = (key: typeof movementSort) => {
+    updateHistoryFilters({sort:key,direction:movementSort===key?(movementSortDirection==='asc'?'desc':'asc'):key==='date'?'desc':'asc'});
+  };
+  const sortedStockItems = [...stockSummaryRows].sort((left, right) => {
+    const leftCatalog = catalogById.get(left.catalogItemId);
+    const rightCatalog = catalogById.get(right.catalogItemId);
+    const value = (
+      item: InventoryItem & {
+        suppliers: Map<string, number>;
+        lots: Set<string>;
+      },
+      catalog: InventoryCatalogItem | undefined,
+    ) =>
+      stockSort === "warehouse"
+        ? warehouses.find((warehouse) => warehouse.id === item.warehouseId)
+            ?.name || ""
+        : stockSort === "item"
+          ? `${catalog?.code || ""} ${item.itemName}`
+          : stockSort === "lot"
+            ? Array.from(item.lots).join(" ")
+            : stockSort === "quantity"
+              ? Number(item.currentQty)
+              : stockSort === "minimum"
+                ? Number(item.minQty)
+                : stockSort === "reorder"
+                  ? Number(item.reorderQty)
+                  : stockSort === "unit"
+                    ? item.unit
+                    : stockSort === "supplier"
+                      ? Array.from(item.suppliers.keys()).join(" ")
+                      : item.lastMovementAt;
+    const a = value(left, leftCatalog);
+    const b = value(right, rightCatalog);
+    const result =
+      typeof a === "number" && typeof b === "number"
+        ? a - b
+        : String(a).localeCompare(String(b), "fa");
+    return stockSortDirection === "asc" ? result : -result;
+  });
+  const displayedStockItems = printingStock ? sortedStockItems : sortedStockItems.slice(0, stockVisibleCount);
+  const stockHeader = (label: string, key: typeof stockSort) => (
+    <th>
+      <button
+        type="button"
+        className="table-sort"
+        onClick={() => toggleStockSort(key)}
+      >
+        {label}
+        <i>
+          {stockSort === key
+            ? stockSortDirection === "asc"
+              ? "↑"
+              : "↓"
+            : "↕"}
+        </i>
+      </button>
+    </th>
+  );
+  const movementHeader = (label: string, key: typeof movementSort) => (
+    <th>
+      <button
+        type="button"
+        className="table-sort"
+        onClick={() => toggleMovementSort(key)}
+      >
+        {label}
+        <i>
+          {movementSort === key
+            ? movementSortDirection === "asc"
+              ? "↑"
+              : "↓"
+            : "↕"}
+        </i>
+      </button>
+    </th>
+  );
+  const exportStock = async () => {
+    const XLSX = await loadXlsx();
+    const rows = visibleStockItems.map((item) => ({
+      انبار:
+        warehouses.find((warehouse) => warehouse.id === item.warehouseId)
+          ?.name || "—",
+      کالا: item.itemName,
+      بارکد: item.barcode,
+      Lot: item.lotNumber,
+      موجودی: item.currentQty,
+      حداقل_موجودی: item.minQty,
+      حداقل_سفارش: item.reorderQty,
+      واحد: item.unit,
+      تامین_کننده: item.supplier,
+    }));
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      book,
+      XLSX.utils.json_to_sheet(rows),
+      "موجودی",
+    );
+    await writeRtlWorkbook(book, "BPA-inventory.xlsx");
+  };
+  const openCardex = async (item: InventoryItem) => {
+    setCardexLoading(true);
+    setMovementError("");
+    try {
+      const response = await fetch(
+        `/api/warehouses?catalogItemId=${encodeURIComponent(item.catalogItemId)}&warehouseId=${encodeURIComponent(item.warehouseId)}`,
+        { cache: "no-store" },
+      );
+      const data = (await response.json()) as {
+        cardex?: InventoryCardex;
+        error?: string;
+      };
+      if (!response.ok || !data.cardex)
+        throw new Error(data.error || "دریافت کاردکس انجام نشد.");
+      setCardex(data.cardex);
+      window.requestAnimationFrame(() =>
+        document
+          .querySelector(".inventory-cardex-panel")
+          ?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      );
+    } catch (loadError) {
+      setMovementError(
+        loadError instanceof Error
+          ? loadError.message
+          : "دریافت کاردکس انجام نشد.",
+      );
+    } finally {
+      setCardexLoading(false);
+    }
+  };
+  const reconcileCardexItem=async(row:NonNullable<InventoryCardex['reconciliation']>[number])=>{
+    const answer=await openDialog({title:'ثبت سند مبنای کاردکس',description:`${row.itemName} · Lot ${row.lotNumber||'ثبت نشده'}: موجودی ${formatNumber(row.currentQty)}، ماندهٔ اسناد ${formatNumber(row.ledgerBalance)} و اختلاف ${formatNumber(row.difference)} ${row.unit}. سند با تاریخ امروز ساخته می‌شود؛ موجودی فیزیکی تغییر نمی‌کند و ورود تاریخی ساختگی نیست.`,confirmLabel:'ثبت سند مبنا با حفظ موجودی',fields:[{name:'reason',label:'علت و مرجع بررسی مانده',type:'textarea',required:true}]});
+    if(!answer)return;
+    try{const response=await fetch('/api/warehouses',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'record-ledger-baseline',itemId:row.id,expectedQty:row.currentQty,expectedLedger:row.ledgerBalance,reason:answer.reason})});const result=await response.json();if(!response.ok)throw Error(result.error);setCardex(null);setMessage(`سند ${result.referenceNo} ثبت شد؛ موجودی تغییر نکرد. کاردکس را دوباره باز کنید.`);applyResponse(result);}catch(e){setMovementError(readableError(e));}
+  };
+  const exportCardex = async () => {
+    const XLSX = await loadXlsx();
+    if (!cardex) return;
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      book,
+      XLSX.utils.json_to_sheet(
+        cardex.entries.map((row) => ({
+          تاریخ: row.movementDate,
+          انبار: row.warehouseName,
+          نوع: movementLabels[row.movementType],
+          سند: row.referenceNo,
+          Lot: row.lotNumber,
+          ورود: row.incomingQty,
+          خروج: row.outgoingQty,
+          مانده: row.runningBalance,
+          درخواست_کننده: row.requesterName,
+          تحویل_دهنده: row.delivererName,
+          ثبت_کننده: row.createdByName,
+          توضیحات: row.notes,
+        })),
+      ),
+      "کاردکس",
+    );
+    await writeRtlWorkbook(book, `BPA-cardex-${cardex.catalogItem.code}.xlsx`);
+  };
+
+  const ledgerHeadings=['نوع','تاریخ','انبار','کالا','مقدار','واحد','Lot','درخواست‌کننده','تحویل‌دهنده','انباردار','سند','توضیحات'];
+  const ledgerCells=(r:InventoryMovement)=>[r.ledgerType==='transfer'?`انتقال — ${movementLabels[r.movementType]||r.movementType}`:movementLabels[r.movementType]||r.movementType,r.movementDate,r.warehouseName,r.itemName,r.quantity,r.unit,r.lotNumber,r.requesterName,r.delivererName,r.keeperName,r.referenceNo,r.notes];
+  const readCompleteHistory=async()=>{
+    if(historyFilterError)throw Error(historyFilterError);
+    const key=historyExportKey.current;
+    const rows=await loadWarehouseLedgerExport<InventoryMovement>(writeWarehouseLedgerFilters(new URLSearchParams(),historyFilters),async params=>{
+      const response=await fetch('/api/warehouses?'+params,{cache:'no-store'});const data=await response.json();if(!response.ok)throw Error(data.error||'دریافت خروجی کامل انجام نشد.');return data;
+    });
+    if(key!==historyExportKey.current)throw Error('فیلتر یا حساب کاربری هنگام ساخت خروجی تغییر کرد؛ دوباره تلاش کنید.');
+    historyExportRows.current=rows;return rows;
+  };
+  const exportCompleteHistory=async()=>{setHistoryExporting(true);setHistoryError('');try{const rows=await readCompleteHistory(),xlsx=await loadXlsx(),book=xlsx.utils.book_new();xlsx.utils.book_append_sheet(book,xlsx.utils.aoa_to_sheet([ledgerHeadings,...rows.map(ledgerCells)]),'گردش انبار');await writeRtlWorkbook(book,'BPA-warehouse-ledger.xlsx');}catch(e){setHistoryError(readableError(e));}finally{setHistoryExporting(false);}};
+  const printCompleteHistory=async()=>{
+    const preview=window.open('','_blank');if(!preview){setHistoryError('اجازه بازشدن پنجره چاپ را در مرورگر فعال کنید.');return;}
+    setHistoryExporting(true);setHistoryError('');try{
+      const rows=await readCompleteHistory(),doc=preview.document;doc.documentElement.lang='fa';doc.documentElement.dir='rtl';doc.title='گردش انبار';
+      const style=doc.createElement('style');style.textContent=`@font-face{font-family:Vazir;src:url(${new URL('/fonts/Vazir.ttf',location.origin).href})}body{font-family:Vazir,sans-serif;direction:rtl;padding:16px}table{border-collapse:collapse;width:100%;font-size:10px}td,th{border:1px solid #999;padding:5px;text-align:right}thead{display:table-header-group}@page{size:A4 landscape;margin:10mm}`;doc.head.append(style);
+      const title=doc.createElement('h1');title.textContent='گردش انبار';doc.body.append(title);const scope=doc.createElement('p');scope.textContent=`انبار: ${warehouses.find(w=>w.id===historyFilters.warehouseId)?.name||'همه انبارهای مجاز'}؛ از ${historyFilters.from||'ابتدای سوابق'} تا ${historyFilters.to||'آخرین سوابق'}؛ ${rows.length} گردش`;doc.body.append(scope);
+      const table=doc.createElement('table'),head=doc.createElement('thead'),header=doc.createElement('tr');for(const label of ledgerHeadings){const th=doc.createElement('th');th.textContent=label;header.append(th);}head.append(header);table.append(head);const body=doc.createElement('tbody');for(const row of rows){const tr=doc.createElement('tr');for(const value of ledgerCells(row)){const td=doc.createElement('td');td.textContent=String(value??'');tr.append(td);}body.append(tr);}table.append(body);doc.body.append(table);await doc.fonts.ready;preview.addEventListener('afterprint',()=>preview.close(),{once:true});preview.focus();preview.print();
+    }catch(e){preview.close();setHistoryError(readableError(e));}finally{setHistoryExporting(false);}
+  };
+  useEffect(()=>{
+    if(activeSection!=='history')return;
+    const prepare=(e:Event)=>{const jobs=(e as CustomEvent<Promise<void>[]>).detail;jobs.push(readCompleteHistory().then(()=>{}));};
+    const collect=(e:Event)=>{const table=document.querySelector<HTMLTableElement>('.warehouse-history table');if(table)(e as CustomEvent<Map<HTMLTableElement,{headings:string[];rows:unknown[][]}>>).detail.set(table,{headings:ledgerHeadings,rows:historyExportRows.current.map(ledgerCells)});};
+    document.addEventListener('bpa:prepare-workbook',prepare);document.addEventListener('bpa:collect-workbook',collect);return()=>{document.removeEventListener('bpa:prepare-workbook',prepare);document.removeEventListener('bpa:collect-workbook',collect);};
+  },[activeSection,currentUser.id,historyFilters,historyFilterError]);
+
+  const importInitial = async () => {
+    setMovementError("");
+    setMessage("");
+    if (invalidImportRows.length) {
+      setMovementError(
+        `${formatNumber(invalidImportRows.length)} ردیف دارای مقدار خالی، نامعتبر یا منفی است. مقدار هر ردیف را در Excel اصلاح کنید.`,
+      );
+      return;
+    }
+    if (!warehouseIdForImport || !normalizedImportRows.length) {
+      setMovementError(
+        "ستون نام کالا و مقدار را انتخاب کنید تا حداقل یک ردیف معتبر پیدا شود.",
+      );
+      return;
+    }
+    const selectedImportWarehouse = activeWarehouses.find(
+      (warehouse) => warehouse.id === warehouseIdForImport,
+    );
+    const confirmed = await openDialog({
+      title: "ثبت موجودی اولیه",
+      description: `${formatNumber(normalizedImportRows.length)} ردیف در «${selectedImportWarehouse?.name || "انبار انتخاب‌شده"}» ثبت می‌شود. این عملیات برای هر انبار فقط یک بار مجاز است.`,
+      confirmLabel: "ثبت موجودی اولیه",
+    });
+    if (!confirmed) return;
+    setImporting(true);
+    try {
+      const response = await fetch("/api/warehouses", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "import-initial",
+          warehouseId: warehouseIdForImport,
+          movementDate: toJalaliString(new Date()),
+          rows: normalizedImportRows,
+        }),
+      });
+      const data = (await response.json()) as {
+        error?: string;
+        imported?: number;
+        warehouses?: Warehouse[];
+        items?: InventoryItem[];
+        movements?: InventoryMovement[];
+      };
+      if (!response.ok)
+        throw new Error(data.error || "ورود موجودی اولیه انجام نشد.");
+      applyResponse(data);
+      setMessage(
+        `${formatNumber(data.imported || 0)} ردیف موجودی اولیه از Excel ثبت شد.`,
+      );
+      setFileHeaders([]);
+      setFileRows([]);
+      setImportMap({});
+    } catch (error) {
+      setMovementError(
+        error instanceof Error ? error.message : "ورود موجودی اولیه انجام نشد.",
+      );
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  return (
+    <section>
+      <div className="welcome-row compact">
+        <div>
+          <p className="eyebrow">انبار، موجودی و گردش قابل پیگیری</p>
+          <h1>انبارهای BPA</h1>
+          <p className="muted">
+            هر گردش به انبار، کالا، Lot، درخواست‌کننده، تحویل‌دهنده و انباردار
+            متصل می‌شود. موجودی اولیه هر انبار یک‌بار از Excel وارد می‌شود.
+          </p>
+        </div>
+        <span className="revision-chip">
+          {formatNumber(items.length)} ردیف موجودی (کالا / Lot / انبار)
+        </span>
+      </div>
+      {activeSection==='stock'&&onSectionChange&&<div className="row-actions warehouse-primary-actions no-print">{[['in','ثبت ورود کالا'],['out','ثبت خروج کالا'],['history','کاردکس و سوابق']].filter(([id])=>permissionAllows(currentUser,'warehouse:'+id,id==='history'?'view':'record')).map(([id,label])=><button key={id} type="button" className="secondary" onClick={()=>onSectionChange(id)}>{label}</button>)}</div>}
+      {activeSection === "injection" && <InjectionMaterialRequestsPanel currentUser={currentUser} />}
+      {activeSection === "stock" && <div className="warehouse-kpis">
+        <article className="panel">
+          <span>انبارهای فعال</span>
+          <strong>{formatNumber(activeWarehouses.length)}</strong>
+          <small>قابل تعریف و ویرایش توسط سرپرست انبارها</small>
+        </article>
+        <article className="panel">
+          <span>موجودی ثبت‌شده</span>
+          <strong>
+            {formatNumber(
+              items.filter((item) => Number(item.currentQty) > 0).length,
+            )}
+          </strong>
+          <small>قلم / Lot با مانده بیشتر از صفر</small>
+        </article>
+        <article className="panel">
+          <span>آخرین گردش‌ها</span>
+          <strong>{formatNumber(movements.length)}</strong>
+          <small>خلاصهٔ گردش‌های اخیر؛ تاریخچهٔ کامل در تب «گردش و سوابق»</small>
+        </article>
+      </div>}
+      {(["define", "import"].includes(activeSection) && (permissions.canManage || permissions.canCreate || permissions.canImport)) && (
+        <div className="warehouse-admin-grid">
+          {activeSection === "define" && <article className="panel warehouse-form">
+            <div className="panel-head">
+              <div>
+                <h3>مدیریت انبارها</h3>
+                <p>
+                  ابتدا انبار را از فهرست انتخاب کنید؛ سپس ویرایش یا بایگانی
+                  انجام دهید.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => setEditingWarehouseId("")}
+                disabled={!permissions.canCreate}
+              >
+                + انبار جدید
+              </button>
+            </div>
+            <div className="responsive-table">
+              <SortableTable>
+                <thead>
+                  <tr>
+                    <th>کد</th>
+                    <th>نام انبار</th>
+                    <th>نوع</th>
+                    <th>مسئول</th>
+                    <th>موجودی غیرصفر</th>
+                    <th>عملیات</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {warehouses.map((warehouse) => {
+                    const nonZeroItems = items.filter(
+                      (item) =>
+                        item.warehouseId === warehouse.id &&
+                        Number(item.currentQty) !== 0,
+                    ).length;
+                    return (
+                      <tr
+                        key={warehouse.id}
+                        className={
+                          editingWarehouseId === warehouse.id
+                            ? "selected-row"
+                            : ""
+                        }
+                      >
+                        <td>
+                          <b>{<bdi dir="ltr">{warehouse.code}</bdi>}</b>
+                        </td>
+                        <td>
+                          {warehouse.name}
+                          <small className="table-subline">
+                            {warehouse.isActive ? "فعال" : "بایگانی‌شده"}
+                          </small>
+                        </td>
+                        <td>{statusText(warehouse.warehouseType) || "عمومی"}</td>
+                        <td>{warehouse.keeperName || "—"}</td>
+                        <td
+                          className={nonZeroItems ? "amber-text" : "green-text"}
+                        >
+                          {formatNumber(nonZeroItems)} قلم
+                        </td>
+                        <td>
+                          <div className="row-actions">
+                            <button
+                              type="button"
+                              className="row-edit"
+                              disabled={!permissions.canManage}
+                              onClick={() =>
+                                setEditingWarehouseId(warehouse.id)
+                              }
+                            >
+                              انتخاب / ویرایش
+                            </button>
+                            {permissions.canManage && Boolean(warehouse.isActive) && (
+                              <button
+                                type="button"
+                                className="row-delete"
+                                disabled={Boolean(nonZeroItems)}
+                                title={
+                                  nonZeroItems
+                                    ? "ابتدا موجودی این انبار را انتقال یا صفر کنید"
+                                    : "بایگانی انبار"
+                                }
+                                onClick={() => void archiveWarehouse(warehouse)}
+                              >
+                                بایگانی
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </SortableTable>
+            </div>
+          </article>}
+          {activeSection === "define" && (editingWarehouse ? permissions.canManage : permissions.canCreate) && <form
+            key={editingWarehouse?.id || "new-warehouse"}
+            className="panel warehouse-form"
+            onSubmit={submitWarehouse}
+          >
+            <div className="panel-head">
+              <div>
+                <h3>
+                  {editingWarehouse
+                    ? `ویرایش انبار ${editingWarehouse.name}`
+                    : "تعریف انبار جدید"}
+                </h3>
+                <p>
+                  {editingWarehouse
+                    ? "کد، نام، نوع و انباردار مسئول را ویرایش کنید."
+                    : "این بخش برای خانم قوام‌زاده و مدیر تولید فعال است."}
+                </p>
+              </div>
+              {editingWarehouse && (
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => setEditingWarehouseId("")}
+                >
+                  انصراف
+                </button>
+              )}
+            </div>
+            <div className="fields two">
+              <label>
+                کد انبار
+                <input
+                  name="code"
+                  defaultValue={editingWarehouse?.code || ""}
+                  placeholder="مثلاً WH-QC"
+                  required
+                />
+              </label>
+              <label>
+                نام انبار
+                <input
+                  name="name"
+                  defaultValue={editingWarehouse?.name || ""}
+                  placeholder="مثلاً انبار قرنطینه QC"
+                  required
+                />
+              </label>
+              <label>
+                نوع انبار
+                <select
+                  name="warehouseType"
+                  defaultValue={editingWarehouse?.warehouseType || "general"}
+                >
+                  <option value="general">عمومی</option>
+                  <option value="raw">مواد اولیه</option>
+                  <option value="cleanroom">کلین‌روم</option>
+                  <option value="packaging">بسته‌بندی</option>
+                  <option value="finished">محصول نهایی</option>
+                  <option value="assembly">مونتاژ</option>
+                  <option value="consumable">مصرفی</option>
+                  <option value="label">لیبل</option>
+                  <option value="scrap">ضایعات</option>
+                </select>
+              </label>
+              <label>
+                انباردار مسئول
+                <select
+                  name="keeperUserId"
+                  defaultValue={editingWarehouse?.keeperUserId || ""}
+                >
+                  <option value="">انتخاب بعداً</option>
+                  {users.map((person) => (
+                    <option key={person.id} value={person.id}>
+                      {person.displayName} — {person.roleTitle}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="form-actions">
+              <button className="secondary" type="submit">
+                {editingWarehouse ? "ذخیره ویرایش انبار" : "تعریف انبار"}
+              </button>
+            </div>
+          </form>}
+          {activeSection === "import" && permissions.canImport && <article className="panel import-panel">
+            <div className="panel-head">
+              <div>
+                <h3>ورود اولیه از Excel</h3>
+                <p>
+                  کد کالا باید همان کد یکتای انبار آنلاین باشد؛ سیستم برای کالا
+                  کد تصادفی نمی‌سازد.
+                </p>
+              </div>
+              <span className="badge blue">فقط یک‌بار</span>
+            </div>
+            <div className="fields two">
+              <label>
+                انبار مقصد
+                <select
+                  value={warehouseIdForImport}
+                  onChange={(event) =>
+                    setWarehouseIdForImport(event.target.value)
+                  }
+                >
+                  <option value="">انتخاب انبار</option>
+                {activeWarehouses.map((warehouse) => (
+                    <option key={warehouse.id} value={warehouse.id}>
+                      {warehouse.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                فایل موجودی (.xlsx / .xls / .csv)
+                <input
+                  type="file"
+                  accept=".xlsx,.xls,.csv"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) void parseFile(file);
+                  }}
+                />
+              </label>
+            </div>
+            {fileHeaders.length > 0 && (
+              <>
+                <div className="import-mapping">
+                  <b>ستون‌های فایل</b>
+                  {(
+                    [
+                      ["itemName", "نام کالا"],
+                      ["itemCode", "کد کالا (انبار آنلاین)"],
+                      ["barcode", "بارکد"],
+                      ["quantity", "مقدار / موجودی"],
+                      ["unit", "واحد"],
+                      ["lotNumber", "Lot"],
+                      ["supplier", "تأمین‌کننده"],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <label key={key}>
+                      {label}
+                      <select
+                        value={importMap[key] ?? -1}
+                        onChange={(event) =>
+                          setImportMap((current) => ({
+                            ...current,
+                            [key]: Number(event.target.value),
+                          }))
+                        }
+                      >
+                        <option value={-1}>— ندارد —</option>
+                        {fileHeaders.map((header, index) => (
+                          <option key={`${header}-${index}`} value={index}>
+                            {header}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ))}
+                </div>
+                <div className="import-preview">
+                  <b>
+                    پیش‌نمایش: {formatNumber(normalizedImportRows.length)} ردیف
+                    معتبر از {formatNumber(fileRows.length)} ردیف
+                  </b>
+                  {invalidImportRows.length > 0 && (
+                    <small className="red-text">
+                      {formatNumber(invalidImportRows.length)} ردیف مقدار خالی،
+                      نامعتبر یا منفی دارد و ثبت نمی‌شود.
+                    </small>
+                  )}
+                  <div className="responsive-table">
+                    <SortableTable>
+                      <thead>
+                        <tr>
+                          <th>کد کالا</th>
+                          <th>کالا</th>
+                          <th>بارکد</th>
+                          <th>مقدار</th>
+                          <th>واحد</th>
+                          <th>Lot</th>
+                          <th>تأمین‌کننده</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {normalizedImportRows.slice(0, 5).map((row, index) => (
+                          <tr key={`${row.itemName}-${index}`}>
+                            <td>{row.itemCode || row.barcode || "—"}</td>
+                            <td>{row.itemName}</td>
+                            <td>{row.barcode || "—"}</td>
+                            <td>{formatNumber(row.quantity)}</td>
+                            <td>{row.unit}</td>
+                            <td>{row.lotNumber || "—"}</td>
+                            <td>{row.supplier || "—"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </SortableTable>
+                  </div>
+                </div>
+                <div className="form-actions">
+                  <button
+                    className="primary"
+                    type="button"
+                    onClick={() => void importInitial()}
+                    disabled={
+                      importing ||
+                      !normalizedImportRows.length ||
+                      Boolean(invalidImportRows.length)
+                    }
+                  >
+                    {importing
+                      ? "در حال ثبت موجودی…"
+                      : "ثبت موجودی اولیه از Excel"}
+                  </button>
+                </div>
+              </>
+            )}
+          </article>}
+        </div>
+      )}
+      {activeSection === "access" && permissions.canManage && (
+        <article className="panel warehouse-form warehouse-history warehouse-access-card">
+          <div className="panel-head">
+            <div>
+              <h3>کاربران دارای دسترسی به انبار</h3>
+              <p>
+                برای هر انبار می‌توانید چند نفر با سطح دسترسی مستقل داشته باشید.
+                مسئول اصلی انبار جداگانه در «مدیریت انبارها» تعیین می‌شود.
+              </p>
+            </div>
+            <span className="badge blue">
+              {formatNumber(accessMemberCount)} کاربر
+            </span>
+          </div>
+          <div className="fields two warehouse-access-picker">
+            <label>
+              انبار
+              <select
+                value={accessWarehouseId}
+                onChange={(event) => {
+                  setAccessWarehouseId(event.target.value);
+                  setAccessUserId("");
+                  setAccessLevel("view");
+                }}
+              >
+                <option value="">انتخاب انبار</option>
+                {activeWarehouses.map((warehouse) => (
+                  <option key={warehouse.id} value={warehouse.id}>
+                    {warehouse.name} · {warehouse.code}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="warehouse-access-summary">
+              <b>
+                مسئول اصلی:{" "}
+                {selectedAccessWarehouse?.keeperName || "هنوز تعیین نشده"}
+              </b>
+              <small>
+                کاربران اضافه فقط در همین انبار اجازه مشاهده، ثبت، ویرایش یا
+                تأیید می‌گیرند.
+              </small>
+            </div>
+          </div>
+          <form className="fields four" onSubmit={saveAccess}>
+            <label>
+              افزودن کاربر
+              <select
+                value={accessUserId}
+                onChange={(event) => setAccessUserId(event.target.value)}
+                disabled={!accessWarehouseId}
+              >
+                <option value="">انتخاب کاربر</option>
+                {selectableAccessUsers.map((person) => (
+                  <option key={person.id} value={person.id}>
+                    {person.displayName} — {person.roleTitle}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              سطح دسترسی
+              <select
+                value={accessLevel}
+                onChange={(event) => setAccessLevel(event.target.value)}
+              >
+                <option value="view">فقط مشاهده</option>
+                <option value="record">ثبت گردش</option>
+                <option value="edit">ثبت و ویرایش</option>
+                <option value="approve">ثبت و تأیید</option>
+              </select>
+            </label>
+            <div className="form-hint">
+              برای تغییر سطح یک کاربر، روی «ویرایش» همان ردیف بزنید؛ سپس سطح
+              جدید را ذخیره کنید.
+            </div>
+            <div className="form-actions">
+              <button
+                className="primary"
+                type="submit"
+                disabled={!accessWarehouseId || !accessUserId}
+              >
+                {accessUserId ? "ذخیره تغییر سطح" : "افزودن دسترسی"}
+              </button>
+            </div>
+          </form>
+          <div className="responsive-table">
+            <SortableTable>
+              <thead>
+                <tr>
+                  <th>کاربر / نقش</th>
+                  <th>نوع دسترسی</th>
+                  <th>آخرین تغییر</th>
+                  <th>عملیات</th>
+                </tr>
+              </thead>
+              <tbody>
+                {selectedAccessWarehouse?.keeperUserId && (
+                  <tr className="warehouse-keeper-row">
+                    <td>
+                      <b>
+                        {selectedAccessWarehouse.keeperName || "مسئول اصلی"}
+                      </b>
+                      <small className="table-subline">مسئول اصلی انبار</small>
+                    </td>
+                    <td>
+                      <span className="badge green">دامنه انبار؛ تابع مجوز نقش</span>
+                    </td>
+                    <td>از فرم مدیریت انبار</td>
+                    <td>برای تغییر، انبار را ویرایش کنید</td>
+                  </tr>
+                )}
+                {accessRowsForWarehouse
+                  .filter(
+                    (access) =>
+                      access.userId !== selectedAccessWarehouse?.keeperUserId,
+                  )
+                  .map((access) => {
+                    const person = users.find(
+                      (item) => item.id === access.userId,
+                    );
+                    return (
+                      <tr key={`${access.warehouseId}-${access.userId}`}>
+                        <td>
+                          <b>{person?.displayName || "کاربر حذف‌شده"}</b>
+                          <small className="table-subline">
+                            {person?.roleTitle || "—"}
+                          </small>
+                        </td>
+                        <td>
+                          <span className="badge blue">
+                            {accessLevelLabel(access)}
+                          </span>
+                        </td>
+                        <td>{displayDigits(formatJalaliDateTime(access.updatedAt || ""))}</td>
+                        <td>
+                          <div className="row-actions">
+                            <button
+                              type="button"
+                              className="row-edit"
+                              onClick={() => editAccess(access)}
+                            >
+                              ویرایش
+                            </button>
+                            <button
+                              type="button"
+                              className="row-delete"
+                              onClick={() => void removeAccess(access)}
+                            >
+                              لغو دسترسی
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                {!selectedAccessWarehouse?.keeperUserId &&
+                  !accessRowsForWarehouse.length && (
+                    <tr>
+                      <td colSpan={4} className="empty-cell">
+                        ابتدا انبار را انتخاب کنید یا برای آن کاربر اضافه کنید.
+                      </td>
+                    </tr>
+                  )}
+              </tbody>
+            </SortableTable>
+          </div>
+        </article>
+      )}
+      {activeSection === "catalog" && (permissions.canManage || permissions.canCreate) && (
+        <>
+        {(currentUser.id==='usr-milad-zamani'||/مدیر تولید|مدیر کل|ادمین سیستم|سرپرست انبارها/.test(currentUser.roleTitle))&&<CatalogIdentityPanel onClassified={(id,category)=>onChanged({catalogItems:catalogItems.map(item=>item.id===id?{...item,category}:item),items:items.map(item=>item.catalogItemId===id?{...item,itemCategory:category}:item)})}/>}
+        <article className="panel warehouse-catalog-panel">
+          <div className="panel-head">
+            <div>
+              <h3>شناسنامه مرکزی کالا</h3>
+              <p>
+                هر کالا یک کد و واحد پایه دارد؛ موجودی همه Lotها، رزرو
+                درخواست‌های مونتاژ و مقدار آزاد یکجا محاسبه می‌شود.
+              </p>
+            </div>
+            <span className="badge blue">
+              {formatNumber(catalogItems.length)} کالا
+            </span>
+          </div>
+          {permissions.canCreate && <details className="catalog-create"><summary>＋ تعریف کالای جدید در شناسنامه</summary><form className="fields four" onSubmit={saveCatalogItem}>
+            <label>
+              کد یکتا
+              <input name="code" placeholder="مثلاً PART-UPPER-10" required />
+            </label>
+            <label>
+              نام کالا
+              <input name="name" required />
+            </label>
+            <label>
+              گروه
+              <input name="category" placeholder="تزریقی، مونتاژ، بسته‌بندی…" />
+            </label>
+            <label>
+              واحد پایه
+              <select name="baseUnit">
+                <option>عدد</option>
+                <option>گرم</option>
+                <option>کیلوگرم</option>
+                <option>رول</option>
+                <option>بسته</option>
+              </select>
+            </label>
+            <label>
+              بارکد
+              <input name="barcode" />
+            </label>
+            <label className="full-field">
+              توضیحات
+              <input name="description" />
+            </label>
+            <div className="form-actions">
+              <button className="primary">افزودن کالا</button>
+            </div>
+          </form></details>}
+          <label className="table-search">جست‌وجو در شناسنامهٔ همهٔ کالاها
+            <label>انبار فهرست کالا<select aria-label="انبار فهرست کالا" value={stockWarehouseId} onChange={e=>setStockWarehouseId(e.target.value)}><option value="all">تجمیع همهٔ انبارهای مجاز</option>{activeWarehouses.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></label>
+            <input type="search" value={catalogQuery} onChange={event => setCatalogQuery(event.target.value)} placeholder="نام، کد، گروه، واحد یا بارکد" />
+          </label>
+
+          <div className="responsive-table">
+            <SortableTable>
+              <thead>
+                <tr>
+                  <th>کد / کالا</th>
+                  <th>گروه</th>
+                  <th>موجودی کل</th>
+                  <th>رزروشده</th>
+                  <th>قابل مصرف آزاد</th>
+                  <th>واحد</th>
+                  <th>وضعیت</th>
+                  <th>عملیات</th>
+                </tr>
+              </thead>
+              <tbody>
+                {displayedCatalogItems.length ? (
+                  displayedCatalogItems.map((item) => (
+                    <tr key={item.id}>
+                      <td>
+                        <b>{item.name}</b>
+                        <small className="table-subline">{<bdi dir="ltr">{item.code}</bdi>}</small>
+                      </td>
+                      <td>{item.category || "—"}</td>
+                      <td>{formatNumber(item.onHandQty)}</td>
+                      <td
+                        className={Number(item.reservedQty) ? "amber-text" : ""}
+                      >
+                        {formatNumber(item.reservedQty)}
+                      </td>
+                      <td
+                        className={
+                          Number(item.availableQty) <= 0 &&
+                          Number(item.onHandQty) > 0
+                            ? "red-text"
+                            : "green-text"
+                        }
+                      >
+                        {formatNumber(item.availableQty)}
+                      </td>
+                      <td>{item.baseUnit}</td>
+                      <td>
+                        <span
+                          className={`status ${item.isActive ? "done" : "pending"}`}
+                        >
+                          {item.isActive ? "فعال" : "غیرفعال"}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="row-actions">
+                          <button
+                            type="button"
+                            className="row-edit"
+                            disabled={!permissions.canManage}
+                            onClick={() => void editCatalogItem(item)}
+                          >
+                            ویرایش
+                          </button>
+                          <button
+                            type="button"
+                            className={
+                              item.isActive
+                                ? "row-delete"
+                                : "secondary small-action"
+                            }
+                            disabled={!permissions.canManage}
+                            onClick={() => void toggleCatalogItem(item)}
+                          >
+                            {item.isActive ? "غیرفعال" : "فعال"}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td colSpan={8} className="empty-cell">
+                      {catalogItems.length ? "کالایی مطابق جست‌وجو پیدا نشد." : "با ثبت یا ورود موجودی، شناسنامه کالا به‌صورت خودکار ساخته می‌شود."}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </SortableTable>
+          </div>
+          {filteredCatalogItems.length > 0 && <div className="warehouse-stock-pagination">
+            <span role="status">نمایش {formatNumber(displayedCatalogItems.length)} از {formatNumber(filteredCatalogItems.length)} کالا؛ جست‌وجو روی همهٔ شناسنامه‌ها انجام می‌شود.</span>
+            {displayedCatalogItems.length < filteredCatalogItems.length && <button type="button" className="secondary" onClick={() => setCatalogVisibleCount(count => count + warehousePageSize)}>نمایش {formatNumber(warehousePageSize)} کالای دیگر</button>}
+          </div>}
+        </article>
+        </>
+      )}
+      {["in", "out", "return"].includes(activeSection) && permissions.canMove && (
+        <form
+          ref={movementFormRef}
+          className="panel warehouse-form warehouse-movement-form"
+          onSubmit={submitMovement}
+        >
+          <fieldset className="warehouse-field-lock" disabled={saving}>
+          <datalist id="warehouse-people">
+            {users.map((person) => (
+              <option value={person.displayName} key={person.id} />
+            ))}
+          </datalist>
+          <div className="panel-head">
+            <div>
+              <h3>{movementLabel}</h3>
+              <p>
+                کالا با کد مرکزی انتخاب می‌شود؛ در خروج، Lot از موجودی همان
+                انبار خوانده می‌شود.
+              </p>
+            </div>
+            {!["in","out","return"].includes(activeSection) && <div className="warehouse-switch">
+              <button
+                type="button"
+                className={movementType === "in" ? "active" : ""}
+                onClick={() => changeMovementType("in")}
+              >
+                ورود
+              </button>
+              <button
+                type="button"
+                className={movementType === "out" ? "active" : ""}
+                onClick={() => changeMovementType("out")}
+              >
+                خروج
+              </button>
+              <button
+                type="button"
+                className={movementType === "return" ? "active" : ""}
+                onClick={() => changeMovementType("return")}
+              >
+                برگشت
+              </button>
+            </div>}
+          </div>
+          <div className="fields four">
+            <label>
+              انبار
+              <select
+                name="warehouseId" data-form-context="true" data-review-target="source"
+                value={selectedWarehouseId}
+                required
+                onChange={event=>void changeFormSelect(event,selectedWarehouseId,value=>{clearMovement();setSelectedWarehouseId(value);})}
+              >
+                <option value="">انتخاب انبار مجاز</option>
+                {recordWarehouses.map((warehouse) => (
+                  <option key={warehouse.id} value={warehouse.id}>
+                    {warehouse.name} · {warehouse.code}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {movementType === "out" ? "کالا / Lot موجود" : "کالای مرکزی"}
+              {movementType === "out" ? (
+                <select name="itemId" required data-review-target="item" data-form-context="true" data-searchable-select="true" value={movementItemId} onChange={event=>void changeFormSelect(event,movementItemId,value=>{setMovementItemId(value);setMovementQuantity("");})}>
+                  <option value="">انتخاب کالا</option>
+                  {stockForMovement.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {catalogItems.find((row) => row.id === item.catalogItemId)
+                        ?.code || "—"}{" "}
+                      · {item.itemName} · Lot: {item.lotNumber || "—"} · مانده:{" "}
+                      {formatNumber(item.currentQty)} {item.unit}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div className="central-item-picker" data-review-target="item">
+                  <input
+                    type="hidden"
+                    name="catalogItemId"
+                    value={selectedCentralItemId}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="central-item-picker-toggle"
+                    aria-expanded={centralItemPickerOpen}
+                    aria-label="انتخاب کالای مرکزی انبار"
+                    onClick={() => setCentralItemPickerOpen((open) => !open)}
+                  >
+                    <span>
+                      <b>{selectedCentralItem ? `${selectedCentralItem.code} · ${selectedCentralItem.name}` : "انتخاب کد / کالا"}</b>
+                      {selectedCentralItem && <small>{selectedCentralItem.baseUnit}{selectedCentralItem.category ? ` · ${selectedCentralItem.category}` : ""}</small>}
+                    </span>
+                    <i aria-hidden="true">{centralItemPickerOpen ? "⌃" : "⌄"}</i>
+                  </button>
+                  {centralItemPickerOpen && (
+                    <div className="central-item-picker-menu">
+                      <input
+                        autoComplete="off"
+                        aria-label="جست‌وجوی کالای مرکزی انبار"
+                        data-form-context="true"
+                        placeholder="جست‌وجوی کد یا نام کالا…"
+                        value={centralItemPickerQuery}
+                        onChange={(event) => setCentralItemPickerQuery(event.target.value)}
+                      />
+                      <small>{includeNewWarehouseItem?'کاتالوگ مرکزی برای اولین ورود کالا به این انبار':'فقط کالاهای دارای سابقه در انبار انتخاب‌شده'}؛ حداکثر ۶۰ نتیجه</small>
+                      <button type="button" className="secondary" onClick={()=>void requestFormContextChange(movementFormRef.current,()=>{clearMovement();setIncludeNewWarehouseItem(v=>!v);})}>{includeNewWarehouseItem?'بازگشت به کالاهای همین انبار':'افزودن کالای جدید از کاتالوگ مرکزی'}</button>
+                      <div className="central-item-picker-results" role="listbox">
+                        {visibleCentralItems.length ? visibleCentralItems.slice(0, 60).map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            role="option"
+                            aria-selected={item.id === selectedCentralItemId}
+                            className={item.id === selectedCentralItemId ? "selected" : ""}
+                            onClick={() => {
+                              if(item.id===selectedCentralItemId){setCentralItemPickerOpen(false);return;}
+                              void requestFormContextChange(movementFormRef.current,()=>{clearMovement();setSelectedCentralItemId(item.id);});
+                            }}
+                          >
+                            <b>{<bdi dir="ltr">{item.code}</bdi>} · {item.name}</b>
+                            <small>{item.baseUnit}{item.category ? ` · ${item.category}` : ""}</small>
+                          </button>
+                        )) : <p>کالایی با این عبارت پیدا نشد.</p>}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </label>
+            <label>
+              مقدار
+              <input
+                name="quantity"
+                type="text" inputMode="decimal" data-review-target="quantity"
+                value={movementQuantity} onChange={event=>setMovementQuantity(event.target.value)}
+                max={movementType==="out"?outboundMax:undefined}
+                aria-invalid={Boolean(movementQuantityError)}
+                aria-describedby={`movement-quantity-help${movementQuantityError?" movement-quantity-error":""}`}
+                required
+              />
+              <small id="movement-quantity-help" aria-live="polite" style={{display:"block"}}>{movementType==="out" ? selectedMovementItem ? `ماندهٔ فیزیکی همین Lot: ${formatNumber(selectedMovementItem.currentQty)} ${selectedMovementItem.unit} · Lot: ${selectedMovementItem.lotNumber || "ثبت نشده"} · ${outboundAvailability?.status==="known" ? `رزرو کل همین کالا در انبار: ${formatNumber(outboundAvailability.pooledReservedQty??0)} ${selectedMovementItem.unit} · ماندهٔ آزاد کل همین کالا در انبار: ${formatNumber(outboundAvailability.pooledAvailableQty??0)} ${selectedMovementItem.unit} · حداکثر قابل خروج: ${formatNumber(outboundMax??0)} ${selectedMovementItem.unit}` : `ماندهٔ آزاد پس از رزرو: نامشخص؛ ${outboundAvailability?.reason || "اطلاعات کامل رزرو در دسترس نیست."} · سقف فیزیکی همین Lot: ${formatNumber(selectedMovementItem.currentQty)} ${selectedMovementItem.unit}`}` : "برای نمایش حداکثر قابل خروج، کالا / Lot را انتخاب کنید." : "مقدار مثبت وارد کنید؛ عدد فارسی و اعشاری پذیرفته می‌شود."}</small>
+              {movementQuantityError && <small id="movement-quantity-error" className="form-error" role="alert" style={{display:"block"}}>{movementQuantityError}</small>}
+            </label>
+            <label>
+              واحد
+              <input
+                value={
+                  movementType === "out"
+                    ? selectedMovementItem?.unit || "ابتدا کالا را انتخاب کنید"
+                    : selectedCentralItem?.baseUnit || "ابتدا کالا را انتخاب کنید"
+                }
+                disabled
+              />
+            </label>
+          </div>
+          <div className="fields four">
+            <label>
+              Lot
+              {movementType === "out" ? <>
+                <select name="outboundLotItemId" data-searchable-select="true" required
+                  value={selectedMovementItem?.id || ""} disabled={!selectedMovementItem}
+                  onChange={event=>{setMovementItemId(event.target.value);setMovementError("");}}>
+                  <option value="">ابتدا کالا را انتخاب کنید</option>
+                  {outboundLotItems.map(item=><option key={item.id} value={item.id}>
+                    {item.lotNumber || "Lot ثبت نشده"} · مانده: {formatNumber(item.currentQty)} {item.unit} · {item.id}
+                  </option>)}
+                </select>
+                <input type="hidden" name="lotNumber" value={selectedMovementItem?.lotNumber || ""} />
+              </> : <input name="lotNumber" key={movementType} placeholder="Lot (در صورت وجود)" />}
+            </label>
+            {movementType !== "out" && (
+              <label>
+                تأمین‌کننده
+                <input name="supplier" placeholder="برای ورود کالا" />
+              </label>
+            )}
+            <label>
+              درخواست‌کننده
+              <input
+                name="requesterName"
+                list="warehouse-people"
+                defaultValue={currentUser.displayName}
+                placeholder="نام را انتخاب یا تایپ کنید"
+              />
+            </label>
+            <label>
+              تحویل‌دهنده
+              <input
+                name="delivererName"
+                list="warehouse-people"
+                defaultValue={currentUser.displayName}
+                placeholder="نام را انتخاب یا تایپ کنید"
+              />
+            </label>
+          </div>
+          <div className="fields three">
+            <JalaliDatePicker
+              label="تاریخ ثبت ورود / خروج"
+              name="movementDate"
+              defaultValue={toJalaliString(new Date())}
+            />
+            <label>
+              شماره فاکتور
+              <input name="referenceNo" placeholder="اختیاری" />
+            </label>
+            <label>
+              توضیحات
+              <textarea name="notes" placeholder="علت، مقصد یا توضیح تکمیلی" />
+            </label>
+          </div>
+          {movementType==="out" && selectedMovementItem && <p className="context-strip">ماندهٔ این کالا / Lot: {formatNumber(selectedMovementItem.currentQty)} {selectedMovementItem.unit}</p>}
+          <FormReview issues={movementIssues} formRef={movementFormRef} busy={saving}/>
+          <p className="form-hint">
+            تاریخ ثبت، همان تاریخ واقعی گردش ورود، خروج یا برگشت کالا است.
+          </p>
+          <div className="context-strip">
+            <span>ثبت‌کننده</span>
+            <b>{currentUser.displayName}</b>
+            <span>انباردار ثبت‌شده</span>
+            <b>
+              {activeWarehouses.find(
+                (warehouse) => warehouse.id === selectedWarehouseId,
+              )?.keeperName || currentUser.displayName}
+            </b>
+          </div>
+          <div className="form-actions">
+            <button className="primary" type="submit" disabled={saving || movementIssues.length>0}>
+              {saving ? "در حال ثبت…" : `ثبت ${movementLabel}`}
+            </button>
+          </div>
+          </fieldset>
+        </form>
+      )}
+      <datalist id="warehouse-catalog-options">
+        {catalogItems
+          .filter((item) => Boolean(item.isActive))
+          .map((item) => (
+            <option value={item.name} key={item.id}>
+              {item.code} · {item.baseUnit}
+            </option>
+          ))}
+      </datalist>
+      {(movementError || message) && (
+        <div role={movementError ? "alert" : "status"} className={movementError ? "form-error" : "profile-success"}>
+          {movementError ? readableError(movementError) : message}
+        </div>
+      )}
+      {activeSection === "stock" && reorderAlerts.length > 0 && (
+        <details className="panel alert-board warehouse-reorder" open={showReorder} onToggle={event=>setShowReorder(event.currentTarget.open)}>
+          <summary>هشدار نقطه سفارش <span className="badge red">{formatNumber(reorderAlerts.length)} قلم</span></summary>
+          <p className="muted">همه انبارهای مجاز؛ هشدار بر اساس حداقل موجودی است و به‌خودی‌خود سفارش یا گردش ایجاد نمی‌کند.</p>
+          {showReorder&&<>          <div className="responsive-table">
+            <SortableTable>
+              <thead>
+                <tr>
+                  <th>انبار</th>
+                  <th>کالا / Lot</th>
+                  <th>موجودی</th>
+                  <th>نقطه سفارش</th>
+                  <th>مقدار سفارش پیشنهادی</th>
+                </tr>
+              </thead>
+              <tbody>
+                {reorderAlerts.map((item) => (
+                  <tr key={item.id}>
+                    <td>
+                      {warehouses.find(
+                        (warehouse) => warehouse.id === item.warehouseId,
+                      )?.name || "—"}
+                    </td>
+                    <td>
+                      <b>{item.itemName}</b>
+                      <small className="table-subline">
+                        {item.lotNumber || "بدون Lot"}
+                      </small>
+                    </td>
+                    <td className="red-text">
+                      {formatNumber(item.currentQty)} {item.unit}
+                    </td>
+                    <td>{formatNumber(item.minQty)}</td>
+                    <td>
+                      {formatNumber(item.reorderQty)} {item.unit}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </SortableTable>
+          </div>
+</>}
+        </details>
+      )}
+      {activeSection === "stock" && <article className="panel">
+        <div className="panel-head">
+          <div>
+            <h3>نمای موجودی تعدادی</h3>
+            <p>
+              برای مشاهده تفکیکی، یک انبار را انتخاب کنید؛ خروجی بر اساس همین
+              فیلتر ساخته می‌شود.
+            </p>
+          </div>
+          <div className="form-actions">
+            <button type="button" className="secondary" onClick={exportStock}>
+              خروجی Excel موجودی
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => window.print()}
+            >
+              PDF / چاپ
+            </button>
+          </div>
+        </div>
+        <div className="fields two">
+          <label>
+            انبار
+            <select
+              value={stockWarehouseId}
+              onChange={(event) => setStockWarehouseId(event.target.value)}
+            >
+              <option value="all">همه انبارها</option>
+              {activeWarehouses.map((warehouse) => (
+                <option key={warehouse.id} value={warehouse.id}>
+                  {warehouse.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            جست‌وجوی موجودی
+            <input
+              value={stockQuery}
+              onChange={(event) => setStockQuery(event.target.value)}
+              placeholder="نام کالا، بارکد، Lot یا تأمین‌کننده"
+            />
+          </label>
+        </div>
+        <div className="collection-filter-status" aria-label="فیلترهای موجودی">
+          <p role="status">دامنهٔ نتایج: {stockWarehouseId === "all" ? "همهٔ انبارهای مجاز" : activeWarehouses.find(w => w.id === stockWarehouseId)?.name}؛ {formatNumber(sortedStockItems.length)} کالا در انبار</p>
+          {stockWarehouseId !== "all" && <button type="button" className="secondary" aria-label="حذف فیلتر انبار" onClick={() => setStockWarehouseId("all")}>انبار: {activeWarehouses.find(w => w.id === stockWarehouseId)?.name} ×</button>}
+          {!!stockQuery && <button type="button" className="secondary" aria-label="حذف فیلتر جست‌وجوی موجودی" onClick={() => setStockQuery("")}>جست‌وجو: {stockQuery} ×</button>}
+          {(!!stockQuery || stockWarehouseId !== "all") && <button type="button" className="secondary" onClick={clearStockFilters}>نمایش همه انبارهای مجاز</button>}
+        </div>
+        <CollectionFilterStatus resultCount={sortedStockItems.length} loadedCount={new Set(items.map(item=>`${item.warehouseId}:${item.catalogItemId||item.itemName}`)).size} recordLabel="کالا در انبار" active={!!stockQuery||stockWarehouseId!=="all"} onClear={clearStockFilters}/>
+      </article>}
+      {activeSection === "suggestions" && <article className="panel table-panel warehouse-history">
+        <div className="panel-head">
+          <div>
+            <h3>پیشنهادهای انبار از تولید و QC</h3>
+            <p>
+              این‌ها موجودی را جابه‌جا نمی‌کنند؛ مسئول انبار پس از کنترل فیزیکی
+              گردش واقعی را ثبت می‌کند. این پیشنهادها تأیید اجباری QC نیستند.
+            </p>
+          </div>
+          <span className="badge amber">
+            {formatNumber(warehouseSuggestions.length)} پیشنهاد
+          </span>
+        </div>
+        <div className="responsive-table">
+          <SortableTable>
+            <thead>
+              <tr>
+                <th>تاریخ</th>
+                <th>کالا / قطعه</th>
+                <th>تعداد</th>
+                <th>مقصد پیشنهادی</th>
+                <th>علت</th>
+                <th>Lot ماده</th>
+              </tr>
+            </thead>
+            <tbody>
+              {warehouseSuggestions.length ? (
+                warehouseSuggestions.map((suggestion) => (
+                  <tr key={suggestion.id}>
+                    <td>{displayDigits(normalizeJalaliDate(suggestion.workDate))}</td>
+                    <td>
+                      <b>{suggestion.itemName}</b>
+                    </td>
+                    <td>
+                      {formatNumber(suggestion.quantity)} {suggestion.unit}
+                    </td>
+                    <td>{suggestion.target}</td>
+                    <td>{suggestion.reason}</td>
+                    <td>{suggestion.lotNumber || "—"}</td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={6} className="empty-cell">
+                    پس از ثبت تزریق، پیشنهاد تحویل قطعه سالم به کلین‌روم یا
+                    ضایعات پلیمری به آسیاب اینجا نمایش داده می‌شود.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </SortableTable>
+        </div>
+      </article>}
+      {activeSection === "stock" && <article className="panel table-panel warehouse-stock-table">
+        <div className="panel-head">
+          <div>
+            <h3>موجودی فعلی به تفکیک انبار و کالا</h3>
+            <p>
+              هر ردیف، موجودی تجمیعی یک کالا در یک انبار است؛ تأمین‌کننده و
+              مقدار موجود از هرکدام در همان ردیف نمایش داده می‌شود. Lotها و تمام
+              اسناد در کاردکس باقی می‌مانند.
+            </p>
+          </div>
+
+        </div>
+        <div className="responsive-table">
+          <SortableTable>
+            <thead>
+              <tr>
+                {stockHeader("انبار", "warehouse")}
+                {stockHeader("کد کالا", "item")}
+                {stockHeader("کالا", "item")}
+                {stockHeader("موجودی", "quantity")}
+                {stockHeader("واحد", "unit")}
+                {stockHeader("تأمین‌کننده", "supplier")}
+                {stockHeader("حداقل سفارش", "reorder")}
+                {stockHeader("حداقل موجودی", "minimum")}
+                {stockHeader("آخرین گردش", "date")}
+                <th>کاردکس</th>
+                {permissions.canManage && <th>ویرایش</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {sortedStockItems.length ? (
+                displayedStockItems.map((item) => {
+                  const low =
+                    Number(item.minQty) > 0 &&
+                    Number(item.currentQty) <= Number(item.minQty);
+                  const catalog = catalogItems.find(
+                    (row) => row.id === item.catalogItemId,
+                  );
+                  const suppliers = Array.from(item.suppliers.entries());
+                  return (
+                    <tr
+                      key={`${item.warehouseId}-${item.catalogItemId || item.id}`}
+                    >
+                      <td>
+                        <b>
+                          {warehouses.find(
+                            (warehouse) => warehouse.id === item.warehouseId,
+                          )?.name || "—"}
+                        </b>
+                      </td>
+                      <td>
+                        <b>{catalog?.code || "بدون کد مرکزی"}</b>
+                      </td>
+                      <td>
+                        <button type="button" className="row-edit" disabled={cardexLoading||!item.catalogItemId} onClick={()=>void openCardex(item)}>{item.itemName}</button>
+                        <small className="table-subline">
+                          {item.lots.size
+                            ? `${formatNumber(item.lots.size)} Lot`
+                            : "بدون Lot"}
+                        </small>
+                      </td>
+                      <td
+                        className={
+                          low || Number(item.currentQty) < 0
+                            ? "red-text"
+                            : "green-text"
+                        }
+                      >
+                        {formatNumber(item.currentQty)}
+                        {low && " ⚠"}
+                      </td>
+                      <td>{item.unit}</td>
+                      <td>
+                        {suppliers.length
+                          ? suppliers.map(([name, quantity]) => (
+                              <small className="table-subline" key={name}>
+                                {name}: {formatNumber(quantity)}
+                              </small>
+                            ))
+                          : "—"}
+                      </td>
+                      <td>
+                        {Number(item.reorderQty)
+                          ? formatNumber(item.reorderQty)
+                          : "—"}
+                      </td>
+                      <td>
+                        {Number(item.minQty) ? formatNumber(item.minQty) : "—"}
+                      </td>
+                      <td>{normalizeJalaliDate(item.lastMovementAt) || "—"}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="row-edit"
+                          disabled={cardexLoading || !item.catalogItemId}
+                          onClick={() => void openCardex(item)}
+                        >
+                          مشاهده
+                        </button>
+                      </td>
+                      {permissions.canManage && (
+                        <td>
+                          <button
+                            type="button"
+                            className="row-edit"
+                            onClick={() => void setReorder(item)}
+                          >
+                            تنظیم
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })
+              ) : (
+                <tr>
+                  <td
+                    colSpan={permissions.canManage ? 11 : 10}
+                    className="empty-cell"
+                  >
+                    {items.length
+                      ? "موردی مطابق جست‌وجو پیدا نشد."
+                      : "موجودی قابل مشاهده‌ای برای این حساب دریافت نشده است؛ محدوده دسترسی انبار را بررسی کنید."}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </SortableTable>
+        </div>
+        {sortedStockItems.length > 0 && <div className="warehouse-stock-pagination">
+          <span role="status">نمایش {formatNumber(displayedStockItems.length)} از {formatNumber(sortedStockItems.length)} قلم مطابق فیلتر؛ جست‌وجو در همهٔ اقلام انجام می‌شود.</span>
+          {displayedStockItems.length < sortedStockItems.length && <button type="button" className="secondary" onClick={() => setStockVisibleCount(count => count + warehousePageSize)}>نمایش {formatNumber(warehousePageSize)} قلم دیگر</button>}
+        </div>}
+      </article>}
+      {(activeSection === "stock" || activeSection === "history") && cardex && (
+        <article className="panel table-panel inventory-cardex-panel">
+          {(cardex.reconciliation||[]).map(row=><div key={row.id} className="notice"><span>Lot {row.lotNumber||'ثبت نشده'} · اختلاف اسناد: {formatNumber(row.difference)} {row.unit}</span>{permissions.canManage&&userCan(currentUser,'warehouse','approve')&&<button type="button" className="secondary" onClick={()=>void reconcileCardexItem(row)}>بررسی و ثبت سند مبنا</button>}</div>)}
+
+          {Boolean(cardex.reconciliationDifference)&&<p className="form-error" role="alert">ماندهٔ اسناد ({formatNumber(cardex.ledgerBalance||0)}) با موجودی فعلی ({formatNumber(cardex.balance)}) برابر نیست؛ اختلاف {formatNumber(cardex.reconciliationDifference||0)} {cardex.catalogItem.baseUnit}. سند موجودی اول دوره یا اصلاحی نیازمند بررسی مسئول است؛ هیچ سند تاریخی حدسی ساخته نشده است.</p>}
+          <div className="panel-head">
+            <div>
+              <p className="eyebrow">کاردکس تعدادی</p>
+              <h3>
+                {cardex.catalogItem.name} · {<bdi dir="ltr">{cardex.catalogItem.code}</bdi>}
+              </h3>
+              <p>
+                {warehouses.find(
+                  (warehouse) => warehouse.id === cardex.warehouseId,
+                )?.name || "همه انبارها"}
+              </p>
+            </div>
+            <div className="row-actions no-print">
+              <button
+                type="button"
+                className="secondary"
+                onClick={exportCardex}
+              >
+                خروجی Excel
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => window.print()}
+              >
+                PDF / چاپ
+              </button>
+              <button
+                type="button"
+                className="row-delete"
+                onClick={() => setCardex(null)}
+              >
+                بستن
+              </button>
+            </div>
+          </div>
+          <div className="report-kpis">
+            <article className="panel">
+              <span>جمع ورود</span>
+              <strong className="green-text">
+                {formatNumber(cardex.totalIn)}
+              </strong>
+              <small>{cardex.catalogItem.baseUnit}</small>
+            </article>
+            <article className="panel">
+              <span>جمع خروج</span>
+              <strong className="red-text">
+                {formatNumber(cardex.totalOut)}
+              </strong>
+              <small>{cardex.catalogItem.baseUnit}</small>
+            </article>
+            <article className="panel">
+              <span>مانده فعلی</span>
+              <strong>{formatNumber(cardex.balance)}</strong>
+              <small>{cardex.catalogItem.baseUnit}</small>
+            </article>
+          </div>
+          <div className="responsive-table">
+            <SortableTable>
+              <thead>
+                <tr>
+                  <th>تاریخ / سند</th>
+                  <th>نوع گردش</th>
+                  <th>Lot</th>
+                  <th>ورود</th>
+                  <th>خروج</th>
+                  <th>مانده</th>
+                  <th>درخواست‌کننده / تحویل‌دهنده</th>
+                  <th>ثبت‌کننده</th>
+                  <th>توضیحات</th>
+                </tr>
+              </thead>
+              <tbody>
+                {cardex.entries.length ? (
+                  cardex.entries.map((row) => (
+                    <tr key={row.id}>
+                      <td>
+                        <b>{displayDigits(normalizeJalaliDate(row.movementDate))}</b>
+                        <small className="table-subline">
+                          {row.referenceNo || "بدون شماره سند"}
+                        </small>
+                      </td>
+                      <td>{movementLabels[row.movementType]}</td>
+                      <td>{row.lotNumber || "—"}</td>
+                      <td className="green-text">
+                        {row.incomingQty ? formatNumber(row.incomingQty) : "—"}
+                      </td>
+                      <td className="red-text">
+                        {row.outgoingQty ? formatNumber(row.outgoingQty) : "—"}
+                      </td>
+                      <td>
+                        <b>{formatNumber(row.runningBalance)}</b>
+                      </td>
+                      <td>
+                        {row.requesterName || "—"}
+                        <small className="table-subline">
+                          تحویل: {row.delivererName || "—"}
+                        </small>
+                      </td>
+                      <td>{row.createdByName}</td>
+                      <td>{row.notes || "—"}</td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td colSpan={9} className="empty-cell">
+                      برای این کالا در این انبار گردش ثبت نشده است.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </SortableTable>
+          </div>
+        </article>
+      )}
+      {activeSection === "history" && <article className="panel table-panel warehouse-history">
+        <div className="panel-head">
+          <div>
+            <h3>گردش‌های ورود و خروج</h3>
+            <p>
+              برای مرتب‌سازی، روی عنوان ستون بزنید. این سوابق حذف نمی‌شوند تا
+              ردگیری انبار حفظ شود.
+            </p>
+          </div>
+          <label className="table-search">جست‌وجو در تمام گردش‌های مجاز
+            <input type="search" value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} placeholder="کالا، Lot، تاریخ، انبار یا نام فرد" />
+          </label>
+          <span className="badge blue">
+            {formatNumber(historyTotal)} گردش
+          </span>
+          <button type="button" className="secondary" disabled={historyExporting||!!historyFilterError||!historyTotal} onClick={()=>void exportCompleteHistory()}>اکسل همه نتایج</button>
+          <button type="button" className="secondary" disabled={historyExporting||!!historyFilterError||!historyTotal} onClick={()=>void printCompleteHistory()}>چاپ همه نتایج</button>
+        </div>
+        <div className="fields four warehouse-ledger-filters">
+          <label>نوع گردش<select aria-label="نوع گردش" value={historyFilters.type} onChange={e=>updateHistoryFilters({type:e.target.value})}>
+            <option value="all">همهٔ انواع</option><option value="in">ورود</option><option value="out">خروج</option><option value="transfer">انتقال با سند قطعی</option><option value="other">سایر گردش‌ها</option>
+            {!['all','in','out','transfer','other'].includes(historyFilters.type)&&<option value={historyFilters.type}>نوع نامعتبر</option>}
+          </select></label>
+          <label>انبار گردش<select aria-label="انبار گردش" value={historyFilters.warehouseId} onChange={e=>updateHistoryFilters({warehouseId:e.target.value})}>
+            <option value="">همهٔ انبارهای مجاز</option>{warehouses.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}
+            {historyFilters.warehouseId&&!warehouses.some(w=>w.id===historyFilters.warehouseId)&&<option value={historyFilters.warehouseId}>شناسهٔ انبار نامعتبر یا خارج از دسترسی</option>}
+          </select></label>
+          <label>کالای مرکزی گردش<select aria-label="کالای مرکزی گردش" value={historyFilters.catalogItemId} onChange={e=>updateHistoryFilters({catalogItemId:e.target.value})}>
+            <option value="">همهٔ کالاها، همراه نگاشت نامشخص</option>{historyCatalogOptions.map(c=><option key={c.id} value={c.id}>{c.code} — {c.name}</option>)}
+            {historyFilters.catalogItemId&&!historyCatalogOptions.some(c=>c.id===historyFilters.catalogItemId)&&<option value={historyFilters.catalogItemId}>شناسهٔ کالا نامعتبر یا نگاشت نامشخص</option>}
+          </select></label>
+          <div className="fields two" style={{gridColumn:'1 / -1'}}>
+            <JalaliDatePicker label="گردش از تاریخ" value={historyFilters.from} onChange={from=>updateHistoryFilters({from})} allowTextInput/>
+            <JalaliDatePicker label="گردش تا تاریخ" value={historyFilters.to} onChange={to=>updateHistoryFilters({to})} allowTextInput/>
+          </div>
+          <button type="button" className="secondary" onClick={()=>writeHistoryFilters(readWarehouseLedgerFilters(new URLSearchParams()).filters)}>پاک‌کردن فیلتر گردش</button>
+        </div>
+        <p className="form-hint">ابتدا و انتهای بازه شامل همان روزند. کالا با شناسهٔ مرکزی در همهٔ Lotها فیلتر می‌شود؛ نگاشت تاریخی نامشخص حدس زده نمی‌شود. انتقال فقط با سند قطعی جدا می‌شود و جهت ورود/خروج آن محفوظ است.</p>
+        {historyFilterError&&<p className="form-error" role="alert">{historyFilterError}</p>}
+        {historyError && <p className="form-error" role="alert">{readableError(historyError)} <button type="button" className="secondary" onClick={() => setHistoryRetry(value => value + 1)}>تلاش دوباره</button></p>}
+        {historyLoading && <p role="status">در حال دریافت گردش‌های انبار…</p>}
+        <div className="responsive-table">
+          <SortableTable>
+            <thead>
+              <tr>
+                {movementHeader("نوع", "type")}
+                {movementHeader("تاریخ", "date")}
+                {movementHeader("انبار", "warehouse")}
+                {movementHeader("کالا", "item")}
+                {movementHeader("مقدار", "quantity")}
+                {movementHeader("Lot", "lot")}
+                {movementHeader("درخواست‌کننده", "requester")}
+                {movementHeader("تحویل‌دهنده", "deliverer")}
+                {movementHeader("انباردار", "keeper")}
+              </tr>
+            </thead>
+            <tbody>
+              {historyRecords.length ? (
+                historyRecords.map((movement) => (
+                  <tr key={movement.id} data-movement-id={movement.id}>
+                    <td>
+                      <span
+                        className={`status ${movement.movementType === "out" ? "pending" : "done"}`}
+                      >
+                        {movement.ledgerType==='transfer'?`انتقال — ${movementLabels[movement.movementType]}`:movementLabels[movement.movementType]||'نوع نامشخص'}
+                      </span>
+                    </td>
+                    <td>{displayDigits(normalizeJalaliDate(movement.movementDate))}</td>
+                    <td>{movement.warehouseName}</td>
+                    <td>
+                      {items.find(i=>i.id===movement.itemId&&i.warehouseId===movement.warehouseId)?.catalogItemId
+                        ? <button type="button" className="row-edit" disabled={cardexLoading} onClick={()=>void openCardex(items.find(i=>i.id===movement.itemId&&i.warehouseId===movement.warehouseId)!)}>{movement.itemName}</button>
+                        : <b>{movement.itemName}</b>}
+                      <button type="button" className="secondary" aria-label={`جزئیات سند ${movement.referenceNo||movement.id}`} onClick={e=>{historyDetailButton.current=e.currentTarget;setHistoryDetail(movement);}}>جزئیات سند</button>
+                    </td>
+                    <td>
+                      {formatNumber(movement.quantity)} {movement.unit}
+                    </td>
+                    <td>{movement.lotNumber || "—"}</td>
+                    <td>{movement.requesterName || "—"}</td>
+                    <td>{movement.delivererName || "—"}</td>
+                    <td>{movement.keeperName || "—"}</td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={9} className="empty-cell">
+                    {historyLoading ? "در حال دریافت…" : historyTotal ? "گردشی در این صفحه پیدا نشد." : historyHasFilters ? "گردشی مطابق فیلترهای انتخاب‌شده پیدا نشد." : "هنوز گردش انباری ثبت نشده است."}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </SortableTable>
+        </div>
+        {!historyLoading && !historyError && historyTotal > 0 && <div className="warehouse-stock-pagination">
+          <label>تعداد در صفحه<select aria-label="تعداد گردش در صفحه" value={warehousePageSize} onChange={e=>{historySizeChosen.current=true;setWarehousePageSize(Number(e.target.value));}}>{[20,50,100].map(n=><option key={n} value={n}>{formatNumber(n)}</option>)}</select></label>
+          <span role="status">نمایش {formatNumber(historyPage * warehousePageSize + 1)} تا {formatNumber(Math.min((historyPage + 1) * warehousePageSize, historyTotal))} از {formatNumber(historyTotal)} گردش مجاز</span>
+          <div className="row-actions">
+            <button type="button" className="secondary" disabled={historyPage===0} onClick={()=>setHistoryPage(0)}>صفحه اول</button>
+            {historyPage > 0 && <button type="button" className="secondary" onClick={() => setHistoryPage(page => page - 1)}>صفحهٔ قبل</button>}
+            {(historyPage + 1) * warehousePageSize < historyTotal && <button type="button" className="secondary" onClick={() => setHistoryPage(page => page + 1)}>صفحهٔ بعد</button>}
+            <label>صفحه<select aria-label="شماره صفحه گردش" value={historyPage} onChange={e=>setHistoryPage(Number(e.target.value))}>{Array.from({length:Math.ceil(historyTotal/warehousePageSize)},(_,i)=><option key={i} value={i}>{formatNumber(i+1)}</option>)}</select></label>
+            <button type="button" className="secondary" disabled={(historyPage+1)*warehousePageSize>=historyTotal} onClick={()=>setHistoryPage(Math.max(0,Math.ceil(historyTotal/warehousePageSize)-1))}>صفحه آخر</button>
+          </div>
+        </div>}
+        {historyDetail&&<section className="panel" aria-label="جزئیات گردش">
+          <h3>جزئیات سند {historyDetail.referenceNo||historyDetail.id}</h3>
+          <dl>{[['شناسه گردش',historyDetail.id],['انبار',historyDetail.warehouseName],['کالا',historyDetail.itemName],['مقدار',`${formatNumber(historyDetail.quantity)} ${historyDetail.unit}`],['تاریخ',historyDetail.movementDate],['Lot',historyDetail.lotNumber||'ثبت نشده'],['ثبت‌کننده',historyDetail.createdByName],['توضیحات',historyDetail.notes||'—']].map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
+          <button type="button" onClick={()=>{setHistoryDetail(null);historyDetailButton.current?.focus();}}>بستن جزئیات سند</button>
+        </section>}
+      </article>}
+      {dialogNode}
+    </section>
+  );
+}

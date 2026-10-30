@@ -1,6 +1,6 @@
 import React,{useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {InjectionWeeklyView} from '../../app/components/workspaces/WorkspaceViews';
+import {InjectionWeeklyView} from '../../app/components/workspaces/InjectionWeeklyView';
 import '../../app/globals.css';import '../../app/release-theme.css';import '../../app/appearance.css';import '../../app/design-system.css';import '../../app/injection-workspace.css';
 if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture required');
 type Props=Parameters<typeof InjectionWeeklyView>[0];

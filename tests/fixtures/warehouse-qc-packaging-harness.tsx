@@ -1,5 +1,5 @@
 // @ts-nocheck -- localhost synthetic fixture, no live records.
-import{createRoot}from'react-dom/client';import {PackagingView} from '../../app/components/workspaces/WorkspaceViews';import'../../app/globals.css';import'../../app/release-theme.css';
+import{createRoot}from'react-dom/client';import {PackagingView} from '../../app/components/workspaces/PackagingView';import'../../app/globals.css';import'../../app/release-theme.css';
 if(!['localhost','127.0.0.1'].includes(location.hostname))throw Error('Local only');
 window.fetch=async(input)=>Response.json(String(input).includes('ready-product-packaging')?{products:[],incoming:[],history:[],canRecord:false}:{});
 const currentUser={id:'usr-danesh',displayName:'آزمون بسته‌بندی',roleTitle:'مسئول بسته‌بندی',permissions:['packaging','packaging:batches'].map(viewId=>({viewId,canView:1,canRecord:1,canEdit:0,canApprove:0}))};

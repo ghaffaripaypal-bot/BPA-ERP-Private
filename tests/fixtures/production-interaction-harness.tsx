@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import {Login} from '../../app/page';
-import {FormsView} from '../../app/components/workspaces/WorkspaceViews';
+import {FormsView} from '../../app/components/workspaces/FormsView';
 import "../../app/globals.css";
 
 type FormsViewProps = Parameters<typeof FormsView>[0];

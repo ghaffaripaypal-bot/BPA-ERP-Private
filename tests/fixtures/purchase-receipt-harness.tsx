@@ -2,7 +2,7 @@
 import {useState,useEffect} from 'react';
 import {createRoot} from 'react-dom/client';
 import {useUnsavedFormChanges} from '../../app/page';
-import {PurchaseView} from '../../app/components/workspaces/WorkspaceViews';
+import {PurchaseView} from '../../app/components/workspaces/PurchaseView';
 import {operationFetch} from '../../app/lib/operation-request.mjs';
 import '../../app/globals.css';import '../../app/release-theme.css';
 if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');

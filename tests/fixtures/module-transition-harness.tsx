@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {ModuleForm} from '../../app/components/workspaces/WorkspaceViews';
+import {ModuleForm} from '../../app/components/workspaces/ModuleForm';
 import '../../app/globals.css';
 import '../../app/release-theme.css';
 

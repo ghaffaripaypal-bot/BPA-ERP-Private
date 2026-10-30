@@ -178,7 +178,7 @@ import {loadXlsx,writeRtlWorkbook,formatNumber,navItems,auditWarehouseTabs,audit
 
 export const QcSourceImport = lazy(() => import('../../sections/QcSourceImport').then(module => ({default: module.QcSourceImport})));
 
-export const AuditReport = lazy(() => import('../../components/AuditReport').then(module => ({default: module.AuditReport})));
+export {DeferredAuditReport as AuditReport} from './WorkspaceShared';
 
 export const ManualAttendance = lazy(() => import('../../components/ManualAttendance'));
 

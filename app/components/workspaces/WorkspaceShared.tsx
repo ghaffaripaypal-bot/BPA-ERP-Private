@@ -1,4 +1,6 @@
 "use client";
+import {createPublicCodeComponent} from '../../lib/public-code-component';
+import {requestedWorkspaceCode} from '../../lib/workspace-code-intent.mjs';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
 import {ReportSourceLink} from '../../components/ReportSourceLink';
@@ -1211,20 +1213,12 @@ export function AuditRouteDirectory({
   </section>;
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+// Public code resources live in this already-initial shared module to avoid a
+// new bootstrap request. Authentication still gates every report render/fetch.
+export const DeferredManagementReportsView=createPublicCodeComponent(()=>import('./ManagementReportsView').then(module=>({default:module.ManagementReportsView})));
+export const DeferredPerformanceReviewView=createPublicCodeComponent(()=>import('./PerformanceReviewView').then(module=>({default:module.PerformanceReviewView})));
+export const DeferredAuditReport=createPublicCodeComponent(()=>import('../AuditReport').then(module=>({default:module.AuditReport})));
+if(typeof window!=='undefined'){
+ const resources={reports:DeferredManagementReportsView,performance:DeferredPerformanceReviewView,audit:DeferredAuditReport};
+ for(const name of requestedWorkspaceCode(window.location.search))void resources[name as keyof typeof resources].preload().catch(()=>{});
+}

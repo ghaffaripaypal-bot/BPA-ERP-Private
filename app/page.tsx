@@ -1,4 +1,5 @@
 "use client";
+import {DeferredManagementReportsView as ManagementReportsView,DeferredPerformanceReviewView as PerformanceReviewView} from './components/workspaces/WorkspaceShared';
 import {loadAlertSources} from './lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from './lib/report-chart.mjs';
 import {ReportSourceLink} from './components/ReportSourceLink';
@@ -747,7 +748,7 @@ function PageContext({
 
 
 
-const MasterDefinitionsView = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.MasterDefinitionsView})));
+const MasterDefinitionsView = lazy(() => import('./components/workspaces/MasterDefinitionsView').then(module => ({default: module.MasterDefinitionsView})));
 
 
 
@@ -1204,9 +1205,9 @@ function moduleOptionsForProduct(productName: string) {
 
 
 
-export const ModuleForm = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.ModuleForm})));
+export const ModuleForm = lazy(() => import('./components/workspaces/ModuleForm').then(module => ({default: module.ModuleForm})));
 
-export const ProductionPlan = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.ProductionPlan})));
+export const ProductionPlan = lazy(() => import('./components/workspaces/ProductionPlan').then(module => ({default: module.ProductionPlan})));
 
 /* eslint-disable @typescript-eslint/no-unused-vars -- legacy reference table and UI retained for migration comparison */
 const bomRows = [
@@ -1236,7 +1237,7 @@ const bomRows = [
   ["لیبل ۴ تکه", "بسته‌بندی ثانویه", "—", "۱", "عدد"],
 ] as const;
 
-export const ProductionOrdersView = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.ProductionOrdersView})));
+export const ProductionOrdersView = lazy(() => import('./components/workspaces/ProductionOrdersView').then(module => ({default: module.ProductionOrdersView})));
 
 
 
@@ -1257,13 +1258,13 @@ function isAssemblyBomLine(line: BomLine) {
   );
 }
 
-export const CleanroomRequestsView = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.CleanroomRequestsView})));
+export const CleanroomRequestsView = lazy(() => import('./components/workspaces/CleanroomRequestsView').then(module => ({default: module.CleanroomRequestsView})));
 
 
 
-export const PackagingView = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.PackagingView})));
+export const PackagingView = lazy(() => import('./components/workspaces/PackagingView').then(module => ({default: module.PackagingView})));
 
-export const SterileDispatchView = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.SterileDispatchView})));
+export const SterileDispatchView = lazy(() => import('./components/workspaces/SterileDispatchView').then(module => ({default: module.SterileDispatchView})));
 
 function LegacyBomView({
   currentUser,
@@ -1720,19 +1721,19 @@ function LegacyBomView({
 }
 
 /* eslint-enable @typescript-eslint/no-unused-vars */
-export const BomView = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.BomView})));
+export const BomView = lazy(() => import('./components/workspaces/BomView').then(module => ({default: module.BomView})));
 
-export const InjectionMaterialRequestsPanel = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.InjectionMaterialRequestsPanel})));
+export const InjectionMaterialRequestsPanel = lazy(() => import('./components/workspaces/InjectionMaterialRequestsPanel').then(module => ({default: module.InjectionMaterialRequestsPanel})));
 
-export const FormsView = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.FormsView})));
+export const FormsView = lazy(() => import('./components/workspaces/FormsView').then(module => ({default: module.FormsView})));
 
-const FormsViewContent = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.FormsViewContent})));
+const FormsViewContent = lazy(() => import('./components/workspaces/FormsViewContent').then(module => ({default: module.FormsViewContent})));
 
 
 
 export function MaterialNeedsWorkspace({canCreatePurchase,onOpenPurchase}:{canCreatePurchase:boolean;onOpenPurchase:(items:any[])=>void}){return <ProductionSupplyPanel DatePicker={JalaliDatePicker} canCreatePurchase={canCreatePurchase} onOpenPurchase={onOpenPurchase}/>;}
 
-export const MaterialNeedsView = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.MaterialNeedsView})));
+export const MaterialNeedsView = lazy(() => import('./components/workspaces/MaterialNeedsView').then(module => ({default: module.MaterialNeedsView})));
 
 
 export function SystemAlertsView({
@@ -1987,15 +1988,15 @@ export function SystemAlertsView({
   </section>;
 }
 
-export const WarehouseView = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.WarehouseView})));
+export const WarehouseView = lazy(() => import('./components/workspaces/WarehouseView').then(module => ({default: module.WarehouseView})));
 
-export const QcInspectionsView = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.QcInspectionsView})));
+export const QcInspectionsView = lazy(() => import('./components/workspaces/QcInspectionsView').then(module => ({default: module.QcInspectionsView})));
 
-export const NonconformitiesView = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.NonconformitiesView})));
+export const NonconformitiesView = lazy(() => import('./components/workspaces/NonconformitiesView').then(module => ({default: module.NonconformitiesView})));
 
-export const TransfersView = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.TransfersView})));
+export const TransfersView = lazy(() => import('./components/workspaces/TransfersView').then(module => ({default: module.TransfersView})));
 
-export const PurchaseView = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.PurchaseView})));
+export const PurchaseView = lazy(() => import('./components/workspaces/PurchaseView').then(module => ({default: module.PurchaseView})));
 
 const adminNavGroups: NavGroup[] = [
     "داشبورد",
@@ -2013,42 +2014,42 @@ const adminNavGroups: NavGroup[] = [
     "تنظیمات",
   ];
 
-export const UserAdminView = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.UserAdminView})));
+export const UserAdminView = lazy(() => import('./components/workspaces/UserAdminView').then(module => ({default: module.UserAdminView})));
 
-export const ProfileView = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.ProfileView})));
+export const ProfileView = lazy(() => import('./components/workspaces/ProfileView').then(module => ({default: module.ProfileView})));
 
-export const InjectionWeeklyView = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.InjectionWeeklyView})));
+export const InjectionWeeklyView = lazy(() => import('./components/workspaces/InjectionWeeklyView').then(module => ({default: module.InjectionWeeklyView})));
 
-export const PpcView = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.PpcView})));
+export const PpcView = lazy(() => import('./components/workspaces/PpcView').then(module => ({default: module.PpcView})));
 
-export const ProgressView = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.ProgressView})));
+export const ProgressView = lazy(() => import('./components/workspaces/ProgressView').then(module => ({default: module.ProgressView})));
 
-const ProductionDossierView = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.ProductionDossierView})));
+const ProductionDossierView = lazy(() => import('./components/workspaces/ProductionDossierView').then(module => ({default: module.ProductionDossierView})));
 
-export const PerformanceReviewView = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.PerformanceReviewView})));
+export {DeferredPerformanceReviewView as PerformanceReviewView} from './components/workspaces/WorkspaceShared';
 
-export const ProductionPerformanceReviewView = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.ProductionPerformanceReviewView})));
+export const ProductionPerformanceReviewView = lazy(() => import('./components/workspaces/ProductionPerformanceReviewView').then(module => ({default: module.ProductionPerformanceReviewView})));
 
-export const LotTraceabilityView = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.LotTraceabilityView})));
+export const LotTraceabilityView = lazy(() => import('./components/workspaces/LotTraceabilityView').then(module => ({default: module.LotTraceabilityView})));
 
-export const InventoryCountsView = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.InventoryCountsView})));
+export const InventoryCountsView = lazy(() => import('./components/workspaces/InventoryCountsView').then(module => ({default: module.InventoryCountsView})));
 
-export const ConsumptionVarianceView = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.ConsumptionVarianceView})));
+export const ConsumptionVarianceView = lazy(() => import('./components/workspaces/ConsumptionVarianceView').then(module => ({default: module.ConsumptionVarianceView})));
 
-export const MonthlyClosingView = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.MonthlyClosingView})));
+export const MonthlyClosingView = lazy(() => import('./components/workspaces/MonthlyClosingView').then(module => ({default: module.MonthlyClosingView})));
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- retained temporarily while management reports use the replacement view
-const ReportsView = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.ReportsView})));
+const ReportsView = lazy(() => import('./components/workspaces/ReportsView').then(module => ({default: module.ReportsView})));
 
 
 
-export const ManagementReportsView = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.ManagementReportsView})));
+export {DeferredManagementReportsView as ManagementReportsView} from './components/workspaces/WorkspaceShared';
 
-export const FinanceView = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.FinanceView})));
+export const FinanceView = lazy(() => import('./components/workspaces/FinanceView').then(module => ({default: module.FinanceView})));
 
-export const PayrollView = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.PayrollView})));
+export const PayrollView = lazy(() => import('./components/workspaces/PayrollView').then(module => ({default: module.PayrollView})));
 
-export const BackupRestoreView = lazy(() => import('./components/workspaces/WorkspaceViews').then(module => ({default: module.BackupRestoreView})));
+export const BackupRestoreView = lazy(() => import('./components/workspaces/BackupRestoreView').then(module => ({default: module.BackupRestoreView})));
 
 export default function Home() {
   useEffect(() => installPersianValidation(document), []);

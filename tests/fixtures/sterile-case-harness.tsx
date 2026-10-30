@@ -1,6 +1,6 @@
 // @ts-nocheck -- synthetic local case; no production credentials or inventory.
 import {createRoot} from 'react-dom/client';
-import {SterileDispatchView} from '../../app/components/workspaces/WorkspaceViews';
+import {SterileDispatchView} from '../../app/components/workspaces/SterileDispatchView';
 import '../../app/globals.css';
 import '../../app/release-theme.css';
 if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local only');

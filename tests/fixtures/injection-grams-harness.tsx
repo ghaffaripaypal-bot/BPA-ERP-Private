@@ -1,6 +1,6 @@
 import React from 'react';
 import {createRoot} from 'react-dom/client';
-import {FormsView} from '../../app/components/workspaces/WorkspaceViews';
+import {FormsView} from '../../app/components/workspaces/FormsView';
 import '../../app/globals.css';
 const request={id:'MAT-1',requestNo:'IM-TEST',status:'delivered',deliveredKg:10,consumedKg:2,machineCode:'دستگاه قدیمی',moldCode:'MOLD-1',partName:'قطعه آزمایشی',materialName:'ماده آزمایشی',materialItemId:'ITEM-1',materialLot:'LOT-1',colorName:'سفید'};
 const payloads:unknown[]=[];(window as any).__injectionPayloads=payloads;

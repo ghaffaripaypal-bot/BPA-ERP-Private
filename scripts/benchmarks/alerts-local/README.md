@@ -177,8 +177,30 @@ styles/font and actual CDP `High` priority. It routes only injected failures and
 is explicitly **not** a cache/performance measurement:
 
 ```powershell
-node scripts/benchmarks/alerts-local/verify-bootstrap.mjs http://127.0.0.1:43228/ (Join-Path $evidenceRoot 'rerun/private-session.json') (Join-Path $evidenceRoot 'functional-unique.json')
+node scripts/benchmarks/alerts-local/verify-bootstrap.mjs http://127.0.0.1:43228/ (Join-Path $evidenceRoot 'rerun/private-session.json') (Join-Path $evidenceRoot 'functional-unique.json') alerts
 ```
+
+The `workspaces` verification scope additionally checks that the fixed
+performance/report/audit JavaScript assets finish loading while authentication
+is held, while **no private API request** is made. It also checks native 401 and
+injected 500 without mounting a protected report. Run that scope through the
+separate reports-content-local read-only proxy, which permits the actual
+performance/audit GETs. All outputs use exclusive-create filenames.
+
+Only explicit `view=performance` and `view=reports` intent selects code importers;
+`report=audit` additionally selects the audit component. Missing/unknown views
+select none. The selector uses the same URL fields as Home and adds no default
+or local-storage inference. Import URLs come from three fixed production
+manifest entries. Three stable public-code wrappers retain only the module's
+component/error/promise and are primed before authentication completes. A wrapper
+either suspends before creating its child or returns that same actual component;
+it never renders a Lazy child and later swaps its type. The preloader never calls
+an API or caches user data. Other workspace lazy loading remains unchanged.
+The preloader follows only each selected entry's static production-manifest
+imports and marks that public code closure with high modulepreload priority.
+Dynamic imports, workbook libraries and unselected workspace entries remain
+deferred. Individual workspace functions live in separate physical modules;
+Home never dynamically imports the compatibility barrel containing all names.
 
 Keep the session, copied database, provenance and browser raw metrics private.
 Hash source inputs and the original verified backup/database before/after. This

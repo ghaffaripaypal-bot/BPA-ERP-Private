@@ -1,7 +1,7 @@
 // @ts-nocheck -- isolated local synthetic transport, never creates a session.
 import {createRoot} from 'react-dom/client';
 import {ActualDisplayHeader} from 'virtual:display-clock-header';
-import {ManagementReportsView} from '../../app/components/workspaces/WorkspaceViews';
+import {ManagementReportsView} from '../../app/components/workspaces/ManagementReportsView';
 import {createDisplayClock} from '../../app/lib/display-clock.mjs';
 import '../../app/globals.css';
 import '../../app/release-theme.css';
