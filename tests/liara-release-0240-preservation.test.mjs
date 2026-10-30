@@ -171,6 +171,29 @@ test('serialized reviewed metadata preserves every exact migration ID and order;
  }finally{await f.close();}
 });
 
+for(const width of [1001,2000])for(const marker of [false,true])for(const tamper of [false,true])test('0240 captures '+width+' columns; marker='+marker+'; tamper='+tamper,async()=>{
+ const f=await fixture();try{
+  const table=marker?'host_schema_updates':'wide',q=s=>'"'+s.replaceAll('"','""')+'"',last='odd"tail';
+  const columns=Array.from({length:width},(_,i)=>i===width-1?last:marker&&i===0?'id':marker&&i===1?'applied_at':'c'+i);
+  if(marker)f.db.exec('ALTER TABLE host_schema_updates RENAME TO old_markers');
+  f.db.exec('CREATE TABLE '+q(table)+'('+columns.map((c,i)=>q(c)+(marker&&i===0?' TEXT PRIMARY KEY':marker&&i===1?' TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP':'')).join(',')+')');
+  if(marker){f.db.exec('INSERT INTO host_schema_updates(id,applied_at) SELECT id,applied_at FROM old_markers; DROP TABLE old_markers');f.db.prepare('UPDATE host_schema_updates SET '+q(last)+'=9007199254740993 WHERE id=?').run('legacy-retained');}
+  else f.db.exec('INSERT INTO wide('+q(columns[0])+','+q(last)+") VALUES(CAST(X'80' AS TEXT),9007199254740993)");
+  assert.equal(f.db.prepare('SELECT * FROM '+q(table)+' LIMIT 0').columns().length,width);
+  const operation=f.run(async(...args)=>{const result=await applyPublisherReleaseMigrations(...args);if(tamper)f.db.exec('UPDATE '+q(table)+' SET '+q(last)+'=9007199254740992'+(marker?" WHERE id='legacy-retained'":''));return result;});
+  if(tamper){await assert.rejects(operation,/RELEASE_0240_ROWS_CHANGED/);assert.equal(await fs.access(path.join(f.receipts,'0.24.0.json')).then(()=>true,()=>false),false);}
+  else{assert.equal((await operation).preservingRows,true);assert.equal(JSON.parse(await fs.readFile(path.join(f.receipts,'0.24.0.json'),'utf8')).verified,true);}
+ }finally{await f.close();}
+});
+
+for(const [before,after]of [['1','1.0'],["CAST(X'80' AS TEXT)","X'80'"],['NULL',"''"]])test('0240 detects storage-type changes '+before+' to '+after,async()=>{
+ const f=await fixture();try{
+  f.db.exec('CREATE TABLE typed(value); INSERT INTO typed VALUES('+before+')');
+  await assert.rejects(f.run(async(...args)=>{const result=await applyPublisherReleaseMigrations(...args);f.db.exec('UPDATE typed SET value='+after);return result;}),/RELEASE_0240_ROWS_CHANGED/);
+  assert.equal(await fs.access(path.join(f.receipts,'0.24.0.json')).then(()=>true,()=>false),false);
+ }finally{await f.close();}
+});
+
 for(const attack of ['none','BigInt cell','prototype-named table cell','invalid UTF-8 TEXT bytes'])test('0240 emitted finalizer executes actual116117 SQLite within command budget; attack='+attack,async()=>{
  const f=await fixture(),outputs=[],slot='__bpa0240Serialized';try{
   assert.equal(validateIntent(f.prepared.text,f.prepared.id).version,'0.24.0');

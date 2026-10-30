@@ -81,6 +81,7 @@ export async function finalizeRelease({intent,id,database,applyMigrations,backup
  integrity();
  const reports=intent.version==='0.24.0',preserving=intent.version==='0.23.1'||reports,allowedMarkers=reports?['0116-audit-report-keyset','0117-monthly-plan-product']:['0114-leave-entitlement','0115-manual-attendance'];
  const oldMarkerIds=preserving?new Set(database.prepare('SELECT id FROM host_schema_updates').all().map(row=>row.id)):null;
+ const newMarkers=reports?allowedMarkers.filter(id=>!oldMarkerIds.has(id)).map(id=>Buffer.from(id).toString('hex').toUpperCase()):null;
  const quote=name=>'"'+name.replaceAll('"','""')+'"',schemaError=()=>{throw Error('RELEASE_0240_SCHEMA_CHANGED');};
  const indexes={idx_audit_report_created_id:'created_at DESC,id DESC',idx_audit_report_area_created_id:'area,created_at DESC,id DESC',idx_audit_report_user_created_id:'created_by_name,created_at DESC,id DESC'};
  const productClause='product_id TEXT REFERENCES products(id) ON DELETE RESTRICT';
@@ -104,10 +105,10 @@ export async function finalizeRelease({intent,id,database,applyMigrations,backup
  const capture=()=>database.transaction(()=>{
   const schema=database.prepare('SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY type,name').all();
   const tables=reports?Object.create(null):{};for(const {name}of schema.filter(row=>row.type==='table')){
-   const marker=name==='host_schema_updates';let projection='*';
-   if(reports){const columns=name==='production_plans'?planColumns:database.prepare('SELECT * FROM '+quote(name)+' LIMIT 0').columns().map(c=>c.name);projection=(marker?'id,':'')+columns.map(c=>{c=quote(c);return 'typeof('+c+'),CASE typeof('+c+") WHEN 'text' THEN hex("+c+') ELSE '+c+' END';}).join(',');}
-   const statement=database.prepare('SELECT '+projection+' FROM '+quote(name)).safeIntegers(true).raw(true),idColumn=reports?0:statement.columns().findIndex(column=>column.name==='id');
-   const rows=statement.all().filter(row=>!marker||!allowedMarkers.includes(row[idColumn])||oldMarkerIds.has(row[idColumn])).map(row=>JSON.stringify((reports&&marker?row.slice(1):row).map(value=>typeof value==='bigint'?['integer',value.toString()]:ArrayBuffer.isView(value)?['blob',Array.from(value)]:reports&&typeof value==='number'?['real',Object.is(value,-0)?'-0':String(value)]:[typeof value,value]))).sort();
+   const columns=reports?(name==='production_plans'?planColumns:database.prepare('SELECT * FROM '+quote(name)+' LIMIT 0').columns().map(c=>c.name)):null;
+   const projection=reports?columns.map(c=>{c=quote(c);return 'CASE typeof('+c+") WHEN 'text' THEN hex("+c+') ELSE '+c+' END';}).join(','):'*';
+   const statement=database.prepare('SELECT '+projection+' FROM '+quote(name)).safeIntegers(true).raw(true),idColumn=reports?columns.indexOf('id'):statement.columns().findIndex(column=>column.name==='id');
+   const rows=statement.all().filter(row=>name!=='host_schema_updates'||(reports?!newMarkers.includes(row[idColumn]):!allowedMarkers.includes(row[idColumn])||oldMarkerIds.has(row[idColumn]))).map(row=>JSON.stringify(row.map(value=>typeof value==='bigint'?['integer',value.toString()]:ArrayBuffer.isView(value)?['blob',Array.from(value)]:reports&&typeof value==='number'?['real',Object.is(value,-0)?'-0':String(value)]:[typeof value,value]))).sort();
    tables[name]={count:rows.length,sha256:digestText(JSON.stringify(rows))};
   }return {schema,tables};
  })();
