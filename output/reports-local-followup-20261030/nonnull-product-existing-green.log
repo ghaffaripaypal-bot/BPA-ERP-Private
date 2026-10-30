@@ -1,0 +1,27 @@
+✔ new single plan persists selected active ID before BOM, KPI same ID, canonical name and one private handoff (1422.8709ms)
+✔ single rejects invalid selected product undefined atomically (956.6967ms)
+✔ single rejects invalid selected product  atomically (920.4409ms)
+✔ single rejects invalid selected product missing atomically (963.1242ms)
+✔ single rejects invalid selected product SYN-INACTIVE atomically (1019.3935ms)
+✔ single rejects invalid selected product 42 atomically (1076.4949ms)
+✔ new batch plan persists selected active ID before BOM, KPI same ID, canonical name and one private handoff (951.8398ms)
+✔ batch rejects invalid selected product undefined atomically (1231.5218ms)
+✔ batch rejects invalid selected product  atomically (1188.5544ms)
+✔ batch rejects invalid selected product missing atomically (1001.8811ms)
+✔ batch rejects invalid selected product SYN-INACTIVE atomically (1282.6745ms)
+✔ batch rejects invalid selected product 42 atomically (1027.2571ms)
+✔ actual cookie auth and effective permission reject anonymous, foreign manager and Abdoli before writes (1049.954ms)
+✔ single BOM must match selected canonical ID despite identical names (1177.1455ms)
+✔ invalid second batch line prevents all writes and active-product race rolls back handoff (1223.1256ms)
+✔ explicit ID conflict/dangling stays unknown; legacy valid parent keeps authority and legacy unknown never guessed (915.7242ms)
+✔ update and close keep selected ID and legacy unknown unchanged while retaining actual audit (924.5376ms)
+✔ update and close cannot remap a nonnull selected product through a conflicting payload (900.7253ms)
+✔ new explicit plan with matching parent but conflicting child is unknown and message never claims legacy authority retained (928.1558ms)
+ℹ tests 19
+ℹ suites 0
+ℹ pass 19
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 20825.5744

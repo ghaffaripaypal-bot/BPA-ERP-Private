@@ -1,0 +1,32 @@
+{
+  "started": "2026-10-30T12:38:54.745Z",
+  "files": [
+    "display-clock.browser.test.mjs"
+  ],
+  "localFixturePorts": [
+    4185,
+    63337
+  ],
+  "tests": [
+    {
+      "file": "display-clock.browser.test.mjs",
+      "exit": 0,
+      "passed": true,
+      "timedOut": false,
+      "watchdogMs": 900000,
+      "tests": 1,
+      "skipped": 0,
+      "sourceUnchanged": true,
+      "sourceSha256": "248d50d998394e6e9162e1c9aeca437618b14c53ef8d0f9bc7a692dad454d9ce",
+      "durationMs": 54832,
+      "log": "C:\\Users\\milad\\.codex\\worktrees\\reports-apk4-feature-retry\\BPA ERP\\output\\reports-local-followup-20261030\\clock-parity-display-clock-rerun\\display-clock.browser.test.mjs.log"
+    }
+  ],
+  "timeoutMs": 900000,
+  "note": "Per-test declared timeouts are preserved. Watchdog failures and skipped tests fail this run.",
+  "sourceInputs": {},
+  "finished": "2026-10-30T12:39:50.118Z",
+  "interrupted": false,
+  "sourceInputsUnchanged": true,
+  "failedFiles": []
+}

@@ -1,0 +1,111 @@
+{
+  "focused": {
+    "skip": 0,
+    "fail": 0,
+    "product": 19,
+    "daily": 65
+  },
+  "browser": {
+    "unchangedRerunPass": 1,
+    "uniqueTests": 10,
+    "rawInitialFailedFiles": 1,
+    "liveSamples": 0
+  },
+  "scope": "RPT01 local display UTC fix + parity coverage; nonnull product preservation coverage; RPT06/07 benchmark PREPARED NOT RUN",
+  "actualRed": "clock-parity-naive-history-red.log: Berlin history11:30 vs other same instant12:30",
+  "files": [
+    {
+      "sha256": "5549aa9e5d38d8bd224051369b42065a86e41a9dd890523b4a4d7dfc5e148b51",
+      "path": "app/sections/DailyWorkReports.tsx"
+    },
+    {
+      "sha256": "1e117ac325d314fa36004ee19eefc8480137b0acf40e2eea3062ca11faafbe7d",
+      "path": "tests/monthly-product-id.test.mjs"
+    },
+    {
+      "sha256": "d7ee80c1d01d5e6bb313368722ea41d3e70bfac07b86f6c1409d5a255158c507",
+      "path": "tests/daily-report-display-time.test.mjs"
+    },
+    {
+      "sha256": "4748abf29bd252efcaad66f9a940788e8a6bab3eb12fc604ac2781ddfffe9922",
+      "path": "tests/report-clock-parity.browser.test.mjs"
+    },
+    {
+      "sha256": "80c8bccbd43d7e2d5a5c619ef5fe8404075f0f68d9ea15fc2074d1a63eda9ba2",
+      "path": "tests/fixtures/display-clock-server.mjs"
+    },
+    {
+      "sha256": "0ce9c7a1ea37600105d43629f6532c18c58d974f480e9fa6319e62096273e8af",
+      "path": "tests/fixtures/report-clock-parity-harness.tsx"
+    },
+    {
+      "sha256": "4038ac9a8e9ec71cbac965042ad5be81c9aacb5b7ae20b5cc120e3161e1786a8",
+      "path": "tests/fixtures/report-clock-parity.html"
+    },
+    {
+      "sha256": "9c707b2abece8d5cbaff4eff03a2fe19f2f3b93059f78c4fc2864cd610d22311",
+      "path": "scripts/benchmarks/reports-content-local/README.md"
+    },
+    {
+      "sha256": "dc35726c9ece57e5166530261d46b55b8fc2d392ce067a56b93c6324d5e74264",
+      "path": "scripts/benchmarks/reports-content-local/proxy.mjs"
+    },
+    {
+      "sha256": "7e42f48da5e99792eac82627095e2e09579501bfb70d7921075ff78f6eb7d777",
+      "path": "scripts/benchmarks/reports-content-local/browser-benchmark.mjs"
+    },
+    {
+      "sha256": "39cadbafda351520b614ea2459cffd8e0e7930f7e7715a88725cb45e4301794c",
+      "path": "output/reports-local-followup-20261030/remaining-ac-audit.md"
+    },
+    {
+      "sha256": "4ec07a114d7bad50910b96d7b30c7225b8774d2bfa905baae0687b1d60a0759d",
+      "path": "output/reports-local-followup-20261030/remaining-ac-focused.log"
+    },
+    {
+      "sha256": "ad7334966ec51d4bdb9d8174735341cf122509ff824fb2e3b982e0177e2ad59c",
+      "path": "output/reports-local-followup-20261030/remaining-ac-rpt04.log"
+    },
+    {
+      "sha256": "82ec762bc30864df49288210b422392280f877d52e6e725a685de005eb595856",
+      "path": "output/reports-local-followup-20261030/nonnull-product-existing-green.log"
+    },
+    {
+      "sha256": "a20abe2230b193b07ea4c7c9887fd9812da8a71b3c3ebd5fef63ea643e1c620c",
+      "path": "output/reports-local-followup-20261030/clock-parity-naive-history-red.log"
+    },
+    {
+      "sha256": "00ecee63c00d7ff4a605aea646be257738d7fa1914ef43ad4640efef4a694c2c",
+      "path": "output/reports-local-followup-20261030/clock-parity-final-green.log"
+    },
+    {
+      "sha256": "93159b42314cbf4ee5d343d428a094770985c9fdf3c908631a2c3628e8289b03",
+      "path": "output/reports-local-followup-20261030/clock-parity/summary.json"
+    },
+    {
+      "sha256": "ac20dfd5bb70ee0ac56337ef257139b98ddcac9f25f306d1f718c7d4dd39885f",
+      "path": "output/reports-local-followup-20261030/daily-history-focused-green.log"
+    },
+    {
+      "sha256": "b99937f0292ed2a5482216cead9de12597d2988fd13d450f3662a78db9ce5301",
+      "path": "output/reports-local-followup-20261030/daily-history-focused-final.log"
+    },
+    {
+      "sha256": "b74c58642d2726d4337ffc75397db60dbf5b05010c89b3321c2a08e33a16fca1",
+      "path": "output/reports-local-followup-20261030/clock-parity-regression/summary.json"
+    },
+    {
+      "sha256": "ae75743f6bc5fa8424f3531880e0c27f16e3b798107f08d2a8cf5cc4ba7eb09c",
+      "path": "output/reports-local-followup-20261030/clock-parity-regression/display-clock.browser.test.mjs.log"
+    },
+    {
+      "sha256": "5a4bfb5a4efcc9a3296e9bce546023ffdb4fd5841f9aa04aa03c9a194464c95b",
+      "path": "output/reports-local-followup-20261030/clock-parity-display-clock-rerun/summary.json"
+    },
+    {
+      "sha256": "a7f91f2ac5dfca9cf74669d6e498686e2a21794673dde364dbdffb5cea72728f",
+      "path": "output/reports-local-followup-20261030/clock-parity-display-clock-rerun/display-clock.browser.test.mjs.log"
+    }
+  ],
+  "applicationFix": "DailyWorkReports.time only; API and stored history unchanged"
+}

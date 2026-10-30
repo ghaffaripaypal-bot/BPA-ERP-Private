@@ -1,0 +1,15 @@
+✔ variance defaults to latest actual output instead of newest empty order and reports output on every option (120.6482ms)
+✔ packed output alone is eligible, while no output returns an explicit empty state (31.686ms)
+✔ default output is not hidden behind the 300 most recent empty orders (29.6332ms)
+✔ cancelled production cannot qualify a default order or inflate production and packaging bases (21.0193ms)
+✔ server order search can discover empty orders after 305 output orders and pages the complete output cohort (95.0382ms)
+✔ explicit empty order remains addressable; invalid IDs never silently choose another order (23.3235ms)
+✔ variance authorization precedes all reads and report requests never mutate SQLite (21.4108ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 647.1491
