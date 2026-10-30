@@ -1,0 +1,174 @@
+{
+  "nativePort": 43225,
+  "proxyPort": 43223,
+  "stage": "priority-stage",
+  "indexSha256": "2335da42933f691be558b98b1937bd70e5c4146cb950cc8d8f9e8ae04b89bc09",
+  "indexMatchesNativeAndStage": true,
+  "assets": [
+    {
+      "path": "/_next/static/css/index.D-gEyR9I.css",
+      "sha256": "9bc8672a04a6ac7ee665760a8863640d686c076192390f62b9c04f70fb62b289",
+      "status": 200,
+      "bytes": 206570
+    },
+    {
+      "path": "/_next/static/css/page.qaacccFe.css",
+      "sha256": "90a83de7b3ca87a8fb58847cd685f650d63bb922edfe1e24a69159eb4b4b0688",
+      "status": 200,
+      "bytes": 8328
+    },
+    {
+      "path": "/_next/static/css/WorkspaceShared.DMMIKuX7.css",
+      "sha256": "215d6a9d7ff14a80270cd5bab4cbc91c29ccd46f91aa68f5996ac4f63ba24c75",
+      "status": 200,
+      "bytes": 38688
+    },
+    {
+      "path": "/_next/static/chunks/index-BQEdOXwp.js",
+      "sha256": "f80eeb7363f3720a490a22e331635168136112e3ce28a0d47c2a445d9e7df207",
+      "status": 200,
+      "bytes": 223789
+    },
+    {
+      "path": "/_next/static/chunks/rolldown-runtime-D8crsZiy.js",
+      "sha256": "cb2fb01f2064eb36487466778d2ffc4c97ad86af89be1635209de18f0b5b2236",
+      "status": 200,
+      "bytes": 1084
+    },
+    {
+      "path": "/_next/static/chunks/framework-BAgm_b2f.js",
+      "sha256": "66940f224e3b27190dc171a5dd2cb9ae05e5c63b26b89f6593ed9720fc2c0c6d",
+      "status": 200,
+      "bytes": 190152
+    },
+    {
+      "path": "/_next/static/chunks/layout-segment-context-oLUB61Uh.js",
+      "sha256": "e6f6a4e9436b86b61ed2296d0136a07ac0d7026533568fa5a8248faa129e2625",
+      "status": 200,
+      "bytes": 489
+    },
+    {
+      "path": "/_next/static/chunks/page-BrkFjSWl.js",
+      "sha256": "df9f8c95f11d728e50298ffdc0430c3232e7b54323bcfebbdeb404561828459d",
+      "status": 200,
+      "bytes": 114142
+    },
+    {
+      "path": "/_next/static/chunks/WorkspaceShared-DKn7NAGo.js",
+      "sha256": "1e762aca12d8ec753169dce972394cfcd41fea48515a22ef744f9f261468d684",
+      "status": 200,
+      "bytes": 119263
+    },
+    {
+      "path": "/_next/static/chunks/SortableTable-1CVJAcEY.js",
+      "sha256": "db356af1d1fb6ed07b03b7e5fad1ae306912f6b71ab692add0a4a61e54367224",
+      "status": 200,
+      "bytes": 3172
+    },
+    {
+      "path": "/_next/static/chunks/useWorkbookRows-D9QIQJI3.js",
+      "sha256": "3f7748d7992af81b126be0a7a93c755254b5ffbb6ffc97fcb11664488526ff1a",
+      "status": 200,
+      "bytes": 413
+    },
+    {
+      "path": "/_next/static/chunks/ui-feedback-f-tBIl5a.js",
+      "sha256": "df61e980baff0659a0df0717426e3d28182a4c05dc5ec97144acc1926edfb270",
+      "status": 200,
+      "bytes": 5870
+    },
+    {
+      "path": "/_next/static/chunks/factory-integrity-B_nZEf1e.js",
+      "sha256": "27101be65e83d0d59d4cdb20187b0cacd09625ba53b2058a33cf6686cd3cdbd9",
+      "status": 200,
+      "bytes": 3394
+    },
+    {
+      "path": "/_next/static/chunks/daily-work-report-DXleVCCw.js",
+      "sha256": "f85e86713ccf498a668a8f1f1dd5b7fd4ed89b3a894cfa3a91e09b015ff57c16",
+      "status": 200,
+      "bytes": 2178
+    },
+    {
+      "path": "/_next/static/chunks/dialog-focus-CH79DrF5.js",
+      "sha256": "156fe72bebfae5c33f5e35a21a14e015b61514181674df1e2907a99a2eed1694",
+      "status": 200,
+      "bytes": 1186
+    },
+    {
+      "path": "/_next/static/chunks/display-format-BqNhFTwt.js",
+      "sha256": "9d177e831a5a8ec6b7419400099e5469d3a166d73492be62e2a972aa321b5a9d",
+      "status": 200,
+      "bytes": 291
+    },
+    {
+      "path": "/_next/static/chunks/erp-workbook-BMG7qQmr.js",
+      "sha256": "8b5a53efee8c1348e0da69f9859d5db6fad579e2a1d2ca42c6f33fa9116fa1df",
+      "status": 200,
+      "bytes": 4310
+    },
+    {
+      "path": "/_next/static/chunks/form-context-AyWE5qkh.js",
+      "sha256": "71746a0a5a2a942352287b6d4bcc00163a176a905e42d729df1601be05465087",
+      "status": 200,
+      "bytes": 906
+    },
+    {
+      "path": "/_next/static/chunks/injection-plan-client-CY6VtvGc.js",
+      "sha256": "3d0839dceca54435e5f1b2e56670713b4721583e6e11e9b5c922b7cb74cf97d4",
+      "status": 200,
+      "bytes": 1029
+    },
+    {
+      "path": "/_next/static/chunks/operation-request-BtHb3iob.js",
+      "sha256": "9aeea54be8dff22e1d7032c2de9f429336508b15b1d08faba40e5fbaef97431c",
+      "status": 200,
+      "bytes": 7584
+    },
+    {
+      "path": "/_next/static/chunks/integer-input-7n1J-T3k.js",
+      "sha256": "44e33f4062e398b3b3b16d315c0e718a26709a47f47e70f0f859263a8e089bc5",
+      "status": 200,
+      "bytes": 452
+    },
+    {
+      "path": "/_next/static/chunks/role-policy-CjhJhTMQ.js",
+      "sha256": "d7ae5d54837167aac430c08693efd95564262d078c1ed5e37ffba5ece387bb81",
+      "status": 200,
+      "bytes": 365
+    },
+    {
+      "path": "/_next/static/chunks/qc-workspace-5C8zniEg.js",
+      "sha256": "779c8edc5e9e5b63daeac3e667b7bb58b7d0cacc8a2c01f13d45c66f6342904f",
+      "status": 200,
+      "bytes": 4690
+    },
+    {
+      "path": "/_next/static/chunks/report-time-CpVzBTY3.js",
+      "sha256": "84cec4be5502d5726ca19fce95ab136963b7a49618a7af17ebf046aa1a4f4a1f",
+      "status": 200,
+      "bytes": 1377
+    },
+    {
+      "path": "/_next/static/chunks/Time24Picker-DOopo-wi.js",
+      "sha256": "8b7af19007bd98ce4ae46ed9c4ad7e479910dab260146da4f657f7f3ad79607f",
+      "status": 200,
+      "bytes": 1509
+    },
+    {
+      "path": "/_next/static/chunks/app-history-B6tsYzZu.js",
+      "sha256": "2d6564ef71c1161eea357eac06538cfec768664d789e14374c224fad1461f9cc",
+      "status": 200,
+      "bytes": 1808
+    },
+    {
+      "path": "/_next/static/chunks/display-clock-hIyVgSR9.js",
+      "sha256": "03f55ea5010cfc94220765a9bd881241b8f555903cf4284e81ac86bcb77bf619",
+      "status": 200,
+      "bytes": 3419
+    }
+  ],
+  "sourceCohortSha256": "cc4d8b4ff193090d8056e33f64fd40a8ed571666017c0d085692c8de433f26bc",
+  "sourceFiles": 420,
+  "sourceDrift": []
+}

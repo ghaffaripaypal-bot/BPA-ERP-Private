@@ -1,0 +1,265 @@
+{
+  "nativePort": 43233,
+  "proxyPort": 43235,
+  "stage": "final-closure-stage",
+  "indexSha256": "05feb012e8956eebfd5103dfba7c5b6e7540f52b939408db6451a3ca38c74df4",
+  "indexMatchesNativeAndStage": true,
+  "assets": [
+    {
+      "path": "/_next/static/css/index.D-gEyR9I.css",
+      "sha256": "9bc8672a04a6ac7ee665760a8863640d686c076192390f62b9c04f70fb62b289",
+      "bytes": 206570
+    },
+    {
+      "path": "/_next/static/css/page.qaacccFe.css",
+      "sha256": "90a83de7b3ca87a8fb58847cd685f650d63bb922edfe1e24a69159eb4b4b0688",
+      "bytes": 8328
+    },
+    {
+      "path": "/_next/static/css/SecondFactor.C6JVrObJ.css",
+      "sha256": "3f07e9cf2f01a4b3881af0349eac2e0291ba444b02183712ea32d389039c0ad9",
+      "bytes": 1054
+    },
+    {
+      "path": "/_next/static/css/WorkspaceShared.K9eVjj4M.css",
+      "sha256": "13315bd355c3634fee7d76278ce1dc38e01d14e7b858e5b44e836d5db83de456",
+      "bytes": 17744
+    },
+    {
+      "path": "/_next/static/css/DailyWorkReports.CDwYFSb-.css",
+      "sha256": "eb7931bf967319f61d391f63b6f3a4f569af0458b3e995ff5a2edc2824ecf9d5",
+      "bytes": 19892
+    },
+    {
+      "path": "/_next/static/chunks/index-D3k_gisr.js",
+      "sha256": "d1bd9f7679c176356adce499a4bcb84667e6ceb0e10c2000d23dc1bbf78fb297",
+      "bytes": 224201
+    },
+    {
+      "path": "/_next/static/chunks/rolldown-runtime-D8crsZiy.js",
+      "sha256": "cb2fb01f2064eb36487466778d2ffc4c97ad86af89be1635209de18f0b5b2236",
+      "bytes": 1084
+    },
+    {
+      "path": "/_next/static/chunks/framework-BAgm_b2f.js",
+      "sha256": "66940f224e3b27190dc171a5dd2cb9ae05e5c63b26b89f6593ed9720fc2c0c6d",
+      "bytes": 190152
+    },
+    {
+      "path": "/_next/static/chunks/layout-segment-context-BD90T4Zx.js",
+      "sha256": "bbde51bdf77d67d6bb20ca6a98ff3c87f38814726997ca0fa1d6d1812d4c7bb3",
+      "bytes": 489
+    },
+    {
+      "path": "/_next/static/chunks/page-DSO4vmw-.js",
+      "sha256": "f1414846989bce1fafc8139f0c374b6508b4b64eec1fbae9dbf298fbf151f96b",
+      "bytes": 116191
+    },
+    {
+      "path": "/_next/static/chunks/SecondFactor-BFqyqUcU.js",
+      "sha256": "a5e133e49d65bdf9df0cb114902f73c1384d29f1f589e545ec77720fa0c8c7d9",
+      "bytes": 27693
+    },
+    {
+      "path": "/_next/static/chunks/Workspace-tfTWGeE1.js",
+      "sha256": "5aa96665994ac93322724de9fd9d432d800ec0b84c677a467399b54f71582931",
+      "bytes": 2121
+    },
+    {
+      "path": "/_next/static/chunks/injection-plan-client-D1bnRzJW.js",
+      "sha256": "9521af53efc85370c2ffd33dea75a5096b40846e42de3dd944f94d60947073cc",
+      "bytes": 1029
+    },
+    {
+      "path": "/_next/static/chunks/operation-request-BXKGCQFx.js",
+      "sha256": "9aeea54be8dff22e1d7032c2de9f429336508b15b1d08faba40e5fbaef97431c",
+      "bytes": 7584
+    },
+    {
+      "path": "/_next/static/chunks/NewPasswordConditions-DqZJgnDI.js",
+      "sha256": "bae7cbbb99b938ae5fe547b3d490fb373bb730037172b8c5d6d536d9f675b296",
+      "bytes": 1061
+    },
+    {
+      "path": "/_next/static/chunks/SortableTable-C3NF-tBO.js",
+      "sha256": "2040a92a091ddf00f8ddf73e6adc4de5c0a45b19c6827e56dee0fe77a03f04f7",
+      "bytes": 3172
+    },
+    {
+      "path": "/_next/static/chunks/useWorkbookRows-B4lVkzzP.js",
+      "sha256": "3f7748d7992af81b126be0a7a93c755254b5ffbb6ffc97fcb11664488526ff1a",
+      "bytes": 413
+    },
+    {
+      "path": "/_next/static/chunks/ui-feedback-CV2_MMcM.js",
+      "sha256": "df61e980baff0659a0df0717426e3d28182a4c05dc5ec97144acc1926edfb270",
+      "bytes": 5870
+    },
+    {
+      "path": "/_next/static/chunks/factory-integrity-B_nZEf1e.js",
+      "sha256": "27101be65e83d0d59d4cdb20187b0cacd09625ba53b2058a33cf6686cd3cdbd9",
+      "bytes": 3394
+    },
+    {
+      "path": "/_next/static/chunks/Time24Picker-CP4wtM8a.js",
+      "sha256": "8b7af19007bd98ce4ae46ed9c4ad7e479910dab260146da4f657f7f3ad79607f",
+      "bytes": 1509
+    },
+    {
+      "path": "/_next/static/chunks/display-format-BqNhFTwt.js",
+      "sha256": "9d177e831a5a8ec6b7419400099e5469d3a166d73492be62e2a972aa321b5a9d",
+      "bytes": 291
+    },
+    {
+      "path": "/_next/static/chunks/WorkspaceShared-Da3ykqgU.js",
+      "sha256": "43bc274051dbcf8c286489d40705943e555f0468459f250c03df717d208a85ec",
+      "bytes": 24126
+    },
+    {
+      "path": "/_next/static/chunks/dialog-focus-CH79DrF5.js",
+      "sha256": "156fe72bebfae5c33f5e35a21a14e015b61514181674df1e2907a99a2eed1694",
+      "bytes": 1186
+    },
+    {
+      "path": "/_next/static/chunks/erp-workbook-Jw7B_8m5.js",
+      "sha256": "274ac2366be52be6c797ffc7562b79f3010254b9442e629f4363c9d30d8bf049",
+      "bytes": 4310
+    },
+    {
+      "path": "/_next/static/chunks/daily-work-report-D_vhkm18.js",
+      "sha256": "f85e86713ccf498a668a8f1f1dd5b7fd4ed89b3a894cfa3a91e09b015ff57c16",
+      "bytes": 2178
+    },
+    {
+      "path": "/_next/static/chunks/integer-input-DmWX3nLj.js",
+      "sha256": "44e33f4062e398b3b3b16d315c0e718a26709a47f47e70f0f859263a8e089bc5",
+      "bytes": 452
+    },
+    {
+      "path": "/_next/static/chunks/role-policy-CxeWSDU9.js",
+      "sha256": "d7ae5d54837167aac430c08693efd95564262d078c1ed5e37ffba5ece387bb81",
+      "bytes": 365
+    },
+    {
+      "path": "/_next/static/chunks/qc-workspace-HCYAVPYH.js",
+      "sha256": "779c8edc5e9e5b63daeac3e667b7bb58b7d0cacc8a2c01f13d45c66f6342904f",
+      "bytes": 4690
+    },
+    {
+      "path": "/_next/static/chunks/DailyWorkReports-CKsZBikT.js",
+      "sha256": "600a0d7996f807a3c601bf07338480a421beb795970318387e0e946dd8bdeeea",
+      "bytes": 49881
+    },
+    {
+      "path": "/_next/static/chunks/form-context-ajRfBGyT.js",
+      "sha256": "71746a0a5a2a942352287b6d4bcc00163a176a905e42d729df1601be05465087",
+      "bytes": 906
+    },
+    {
+      "path": "/_next/static/chunks/report-time-CukQy2DY.js",
+      "sha256": "84cec4be5502d5726ca19fce95ab136963b7a49618a7af17ebf046aa1a4f4a1f",
+      "bytes": 1377
+    },
+    {
+      "path": "/_next/static/chunks/factory-source-data-Bzi0VxBd.js",
+      "sha256": "3616ffebd1b968475ba64024f576bf984660a160fe84a8fe4fd88a8ea3baacb2",
+      "bytes": 15188
+    },
+    {
+      "path": "/_next/static/chunks/app-history-DdwA9nTf.js",
+      "sha256": "2d6564ef71c1161eea357eac06538cfec768664d789e14374c224fad1461f9cc",
+      "bytes": 1808
+    },
+    {
+      "path": "/_next/static/chunks/display-clock-BEth9Gel.js",
+      "sha256": "03f55ea5010cfc94220765a9bd881241b8f555903cf4284e81ac86bcb77bf619",
+      "bytes": 3419
+    },
+    {
+      "path": "/_next/static/chunks/qa-role-DGhQTR4w.js",
+      "sha256": "52528a1c9b3eb76fb1ed095c66f9eb8007b5f937e67922d9852c00636538c8d6",
+      "bytes": 112
+    },
+    {
+      "path": "/_next/static/chunks/PerformanceReviewView-gMRIwWKg.js",
+      "sha256": "707a1a99b2d611327e512e253828691ee86e018bd81b6ff047ee6a5e2c783f8f",
+      "bytes": 1284
+    },
+    {
+      "path": "/_next/static/chunks/ProductionPerformanceReviewView-Dj7POuf5.js",
+      "sha256": "da7d4eae6d2260b10f47748718208340b9e09a788e2e778eaa3b3b966770c53a",
+      "bytes": 9841
+    },
+    {
+      "path": "/_next/static/chunks/ReportTable-CPtgamiy.js",
+      "sha256": "ff9b1cc2a9862658328f5e748aee6d744bb2b68218db25247ab24775dd9b8be0",
+      "bytes": 1287
+    },
+    {
+      "path": "/_next/static/chunks/CollectionTable-CWAyH0-W.js",
+      "sha256": "f0c03ce083a22d1232aa56c169eee137eb47176ab1cf4f6784e9699011797a08",
+      "bytes": 7133
+    },
+    {
+      "path": "/_next/static/chunks/ReportChart-VtPgub77.js",
+      "sha256": "6283d545dcad2a35a5a7c12964ba28013a2f95b4b13769eef5f76d5e49e08071",
+      "bytes": 2446
+    },
+    {
+      "path": "/_next/static/chunks/report-chart-C3ChHmtF.js",
+      "sha256": "9763441b57933d878f84de33fd7cda467ca92bdf8110d37226b7e3571d0fd5fb",
+      "bytes": 574
+    },
+    {
+      "path": "/_next/static/chunks/ManagementReportsView-Cbk7rOhn.js",
+      "sha256": "4ef9591d8e7f47977591c1335a2f12895a8d21555a8ed83e32fd023c1a420971",
+      "bytes": 37255
+    },
+    {
+      "path": "/_next/static/chunks/WorkspacePrivate-D-zKzFh9.js",
+      "sha256": "416cc4f88ad64ce203c423a8314b82f8b1ca881ace75bc46ab2cd96e4762415f",
+      "bytes": 30258
+    },
+    {
+      "path": "/_next/static/chunks/LazyDetails-0dyHnPfp.js",
+      "sha256": "16a81e3622e879e8abb3d7af0e26ed87e5712791f02ffaf5724372b3b11cac7b",
+      "bytes": 388
+    },
+    {
+      "path": "/_next/static/chunks/ReportSourceLink-B1sbAyxl.js",
+      "sha256": "ab50d9f16735a58899572198760165065ff4ac62114fb349153840f10b5eb337",
+      "bytes": 403
+    },
+    {
+      "path": "/_next/static/chunks/flow-report-policy-Cyv74ovs.js",
+      "sha256": "8a162aa8fb0087a3ce0b8d1d63bd8b954b881ab14e6a7e32aef8bf5c517faf5d",
+      "bytes": 51
+    },
+    {
+      "path": "/_next/static/chunks/report-labels-BJHt5C_J.js",
+      "sha256": "9c84a0a90642154532691f1d78502066eb618d10a1593c418ca13348a5921cbb",
+      "bytes": 5323
+    },
+    {
+      "path": "/_next/static/chunks/module-labor-BvYAhM0G.js",
+      "sha256": "e1858d857bd8b560f079e1c298fba1a6536d4a9b277d13d54e3de9c0fe4e8012",
+      "bytes": 1646
+    },
+    {
+      "path": "/_next/static/chunks/report-plan-scope-client-w4jffiiH.js",
+      "sha256": "06826ba9f3badb170c2b067de10d0c4d6c93fcd1ef36611b1f2765a9250436e3",
+      "bytes": 8316
+    },
+    {
+      "path": "/_next/static/chunks/ProductionProgressReport-BDH7QwCP.js",
+      "sha256": "9bfbe88a0bf0a8a7da00a5efb86a1f24630e094bd4b6b4cba494dbc82c8ab4d8",
+      "bytes": 5667
+    },
+    {
+      "path": "/_next/static/chunks/AuditReport-PWaLEWbf.js",
+      "sha256": "46acd22a7210fa49615b481ce8c8ed7e99f8274a379d8f98fbfeaa99b7a3b856",
+      "bytes": 10495
+    }
+  ],
+  "sourceSnapshotProvided": false
+}

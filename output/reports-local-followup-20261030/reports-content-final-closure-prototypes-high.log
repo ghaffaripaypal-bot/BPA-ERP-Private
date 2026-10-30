@@ -1,0 +1,9 @@
+{"verified":true,"nativePort":43233,"proxyPort":43235,"stage":"final-closure-stage","indexSha256":"05feb012e8956eebfd5103dfba7c5b6e7540f52b939408db6451a3ca38c74df4","assetCount":51,"sourceSnapshotProvided":false}
+file:///C:/Users/milad/.codex/worktrees/reports-apk4-feature-retry/BPA%20ERP/scripts/benchmarks/reports-content-local/browser-benchmark.mjs:123
+    if(Object.values(runtimeDiagnostics).some(count=>count!==0)||visualMetadata.cspViolations!==0)throw Error('REPORT_RUNTIME_DIAGNOSTICS_NONZERO');
+                                                                                                        ^
+
+Error: REPORT_RUNTIME_DIAGNOSTICS_NONZERO
+    at file:///C:/Users/milad/.codex/worktrees/reports-apk4-feature-retry/BPA%20ERP/scripts/benchmarks/reports-content-local/browser-benchmark.mjs:123:105
+
+Node.js v24.19.0

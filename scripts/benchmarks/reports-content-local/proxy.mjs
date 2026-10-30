@@ -1,7 +1,7 @@
 import http from 'node:http';
 const upstream=Number(process.argv[2]),port=Number(process.argv[3]);
 if(![upstream,port].every(p=>Number.isSafeInteger(p)&&p>1024&&p<65536)||upstream===port)throw Error('Distinct loopback ports required');
-const allowed=new Set(['/api/auth/me','/api/appearance','/api/push','/api/material-needs','/api/files','/api/notifications','/api/daily-reports','/api/audit-log']);
+const allowed=new Set(['/api/auth/me','/api/appearance','/api/push','/api/material-needs','/api/files','/api/notifications','/api/daily-reports','/api/audit-log','/api/warehouses','/api/production-plans','/api/module-records']);
 const stats={forwardedGets:0,forwardedWrites:0,locallyFulfilledActivity:0,blocked:0};
 http.createServer((req,res)=>{
  const u=new URL(req.url,'http://127.0.0.1');

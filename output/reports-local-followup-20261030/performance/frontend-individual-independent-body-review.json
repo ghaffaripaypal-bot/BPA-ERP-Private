@@ -1,0 +1,214 @@
+{
+  "phase": "uncommitted individual physical modules + HIGH closure, before next performance fixes",
+  "baselineCommit": "420dc1af",
+  "baselineFile": "app/components/workspaces/WorkspaceViews.tsx",
+  "comparison": "actual TypeScript AST function bodies; CRLF normalized only",
+  "count": 34,
+  "identical": 34,
+  "functions": [
+    {
+      "name": "MasterDefinitionsView",
+      "path": "app/components/workspaces/MasterDefinitionsView.tsx",
+      "bodyIdentical": true,
+      "sha256": "a81b8286f560c1c358057c7a02dab088cf39c7e0f950ba6d4a71e8477a5e0048"
+    },
+    {
+      "name": "ModuleForm",
+      "path": "app/components/workspaces/ModuleForm.tsx",
+      "bodyIdentical": true,
+      "sha256": "e305b99c143e3b7d4c5c1b54a59eab443c90ea03f5be6311f69fc29c3fddd60e"
+    },
+    {
+      "name": "ProductionPlan",
+      "path": "app/components/workspaces/ProductionPlan.tsx",
+      "bodyIdentical": true,
+      "sha256": "bdd5a9e43abed2047145c9086ef7866070b088991b0f1a4e350801c1c95365be"
+    },
+    {
+      "name": "ProductionOrdersView",
+      "path": "app/components/workspaces/ProductionOrdersView.tsx",
+      "bodyIdentical": true,
+      "sha256": "64fa5e86258fdee6d58fb780b699aeb0167f8cad94d8508c6b2014cbc5fa7220"
+    },
+    {
+      "name": "CleanroomRequestsView",
+      "path": "app/components/workspaces/CleanroomRequestsView.tsx",
+      "bodyIdentical": true,
+      "sha256": "ab5310e0af415dadfb0321ebd1f0d145b54a4942726146b3c34dd45db3210226"
+    },
+    {
+      "name": "PackagingView",
+      "path": "app/components/workspaces/PackagingView.tsx",
+      "bodyIdentical": true,
+      "sha256": "3ed44e787d7aec4f0ad1f3d99634df31289b702b1c19644327ba0bb82ee0e632"
+    },
+    {
+      "name": "SterileDispatchView",
+      "path": "app/components/workspaces/SterileDispatchView.tsx",
+      "bodyIdentical": true,
+      "sha256": "c85c5a41395138fb9671b578ed4741de9f13cf88cce9313d99d42e02413d8950"
+    },
+    {
+      "name": "BomView",
+      "path": "app/components/workspaces/BomView.tsx",
+      "bodyIdentical": true,
+      "sha256": "2c25e468df5098c694f08ea99b2538c5a3c0f8d6589b6ee713f494ba7b5c7d7f"
+    },
+    {
+      "name": "InjectionMaterialRequestsPanel",
+      "path": "app/components/workspaces/InjectionMaterialRequestsPanel.tsx",
+      "bodyIdentical": true,
+      "sha256": "e2a20a9be47a3009f4abae00511fe8b22382ee7c82596562188319294432c32e"
+    },
+    {
+      "name": "FormsView",
+      "path": "app/components/workspaces/FormsView.tsx",
+      "bodyIdentical": true,
+      "sha256": "0384051d523bbbf903f8d78d5f0d11fcb88d544e45bdabfe93c4c505e38108fa"
+    },
+    {
+      "name": "FormsViewContent",
+      "path": "app/components/workspaces/FormsViewContent.tsx",
+      "bodyIdentical": true,
+      "sha256": "14fd0c97fb318d356923830af20ae8a2880fb99ca346fcb65d3c68822f1d0edc"
+    },
+    {
+      "name": "MaterialNeedsView",
+      "path": "app/components/workspaces/MaterialNeedsView.tsx",
+      "bodyIdentical": true,
+      "sha256": "27b0c3dda1836866294e93d927bf8658b6ed78054a7820eea0d71ec1d0b09a00"
+    },
+    {
+      "name": "WarehouseView",
+      "path": "app/components/workspaces/WarehouseView.tsx",
+      "bodyIdentical": true,
+      "sha256": "e5b434e71980943b65d72478211d33dbcdc541885e3f3bc56f3ee381964f2a74"
+    },
+    {
+      "name": "QcInspectionsView",
+      "path": "app/components/workspaces/QcInspectionsView.tsx",
+      "bodyIdentical": true,
+      "sha256": "421ae13a940ecb49bb6e19f5991cbc82783c9f8a1b9cd6d4c9e8a3dfd8823b12"
+    },
+    {
+      "name": "NonconformitiesView",
+      "path": "app/components/workspaces/NonconformitiesView.tsx",
+      "bodyIdentical": true,
+      "sha256": "351fbe9965d9e425534fb19da490a3c413da0762a99187136f85a9809e82189f"
+    },
+    {
+      "name": "TransfersView",
+      "path": "app/components/workspaces/TransfersView.tsx",
+      "bodyIdentical": true,
+      "sha256": "36d14d21c22dca4f040f01e7d5fc6d9ef21d42057b549729e4feebeca1ba424f"
+    },
+    {
+      "name": "PurchaseView",
+      "path": "app/components/workspaces/PurchaseView.tsx",
+      "bodyIdentical": true,
+      "sha256": "1a0200c7d10504ed0a77290bd9fcf762c5bf6b19155e9c49905e7f75f1cd3e3d"
+    },
+    {
+      "name": "UserAdminView",
+      "path": "app/components/workspaces/UserAdminView.tsx",
+      "bodyIdentical": true,
+      "sha256": "d3a169142aaec12aea43ad93ae10bab1c1973df99d573c64b6227dd0199a9b8a"
+    },
+    {
+      "name": "ProfileView",
+      "path": "app/components/workspaces/ProfileView.tsx",
+      "bodyIdentical": true,
+      "sha256": "b855fae22797f2136c48b554cae1829f80ec09ced5486c2cdff5ff7312917344"
+    },
+    {
+      "name": "InjectionWeeklyView",
+      "path": "app/components/workspaces/InjectionWeeklyView.tsx",
+      "bodyIdentical": true,
+      "sha256": "fe6e3f85f505a02f0dd0d6284858b35c012d1fa1f4b1cc67d44cf637ae69597f"
+    },
+    {
+      "name": "PpcView",
+      "path": "app/components/workspaces/PpcView.tsx",
+      "bodyIdentical": true,
+      "sha256": "718e20a7862053cdd7c1beecfc804055cbe23326c0b4e7e40192c2ab410076e3"
+    },
+    {
+      "name": "ProgressView",
+      "path": "app/components/workspaces/ProgressView.tsx",
+      "bodyIdentical": true,
+      "sha256": "da5f55664d9734e58db8e42780c507605cbc8c0f42b3a5c847723f24239f2669"
+    },
+    {
+      "name": "ProductionDossierView",
+      "path": "app/components/workspaces/ProductionDossierView.tsx",
+      "bodyIdentical": true,
+      "sha256": "c2d84230efa5e82fe838eac45f86ff0146698aed43808b3c030d256a255d3882"
+    },
+    {
+      "name": "PerformanceReviewView",
+      "path": "app/components/workspaces/PerformanceReviewView.tsx",
+      "bodyIdentical": true,
+      "sha256": "43a6107e47f58a8aeb6b4e7021af964e2dc57d267235334b8a18cf4fbe8e55b2"
+    },
+    {
+      "name": "ProductionPerformanceReviewView",
+      "path": "app/components/workspaces/ProductionPerformanceReviewView.tsx",
+      "bodyIdentical": true,
+      "sha256": "a052025147e8d012b27745ce934beb933f16d8a2c97a5700d69f1a45c6a3fcdc"
+    },
+    {
+      "name": "LotTraceabilityView",
+      "path": "app/components/workspaces/LotTraceabilityView.tsx",
+      "bodyIdentical": true,
+      "sha256": "459ab6e14c532dfdd1f2c77e1675a0139f8ca0adf0c2ce90de45f28356eacdc1"
+    },
+    {
+      "name": "InventoryCountsView",
+      "path": "app/components/workspaces/InventoryCountsView.tsx",
+      "bodyIdentical": true,
+      "sha256": "135d1722015455d2c5f22f0955d29c40123ac6adc9b9c48a54e4fe876b4abe54"
+    },
+    {
+      "name": "ConsumptionVarianceView",
+      "path": "app/components/workspaces/ConsumptionVarianceView.tsx",
+      "bodyIdentical": true,
+      "sha256": "ae1de8b4930800b33894e8c6ec05748e10a6cae50164e185a9af38b97557c737"
+    },
+    {
+      "name": "MonthlyClosingView",
+      "path": "app/components/workspaces/MonthlyClosingView.tsx",
+      "bodyIdentical": true,
+      "sha256": "9a68f959548208c268d21a437d568ba04c2e26b6ac8be7456918da7629662a51"
+    },
+    {
+      "name": "ReportsView",
+      "path": "app/components/workspaces/ReportsView.tsx",
+      "bodyIdentical": true,
+      "sha256": "e294497a8229a710f8d6168e03f62c9b33f9926f71986ff36605893ae0de17e7"
+    },
+    {
+      "name": "ManagementReportsView",
+      "path": "app/components/workspaces/ManagementReportsView.tsx",
+      "bodyIdentical": true,
+      "sha256": "266348dd4284f781951388c5e3bb2e75a525e6b7faecb8f743dcbbe4535982c1"
+    },
+    {
+      "name": "FinanceView",
+      "path": "app/components/workspaces/FinanceView.tsx",
+      "bodyIdentical": true,
+      "sha256": "78967be7ec50ccc24665abd5ce4f5918c1cde9e8049a73313c0b3f1c0c6685cc"
+    },
+    {
+      "name": "PayrollView",
+      "path": "app/components/workspaces/PayrollView.tsx",
+      "bodyIdentical": true,
+      "sha256": "0901e8a2d44f984bf0f6ed267ab4885e5daf1febc79329dbc67e9afadd147c79"
+    },
+    {
+      "name": "BackupRestoreView",
+      "path": "app/components/workspaces/BackupRestoreView.tsx",
+      "bodyIdentical": true,
+      "sha256": "89dd686fcab04be6a9a72168c0c2935ed299cae2f1ad286a44af507accb35a4e"
+    }
+  ]
+}

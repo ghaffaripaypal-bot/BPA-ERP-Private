@@ -40,4 +40,12 @@ RED لازم دقیق است: یک mandatory source را پیش از commit در
 
 default entry همچنان OFFLINE است، credential/network فقط پس از تمام گیت‌های محلی و `--run` جدا فعال می‌شوند، و خطاهای آینده stage/reason محدود دارند. catch بالای entry فقط خطای غیرمنتظره را safe می‌کند و raw exception را چاپ نمی‌کند؛ مسیر معمول/transport/collector از outer generic catch تاریخی استفاده نمی‌کند. این approval مجوز `--run`، انتشار یا live acceptance نیست. **علت historical شکست قبلی هنوز UNKNOWN است**؛ دو خطای محلیِ بازتولیدشده به گذشته نسبت داده نمی‌شوند.
 
+## الحاق بازبینی متنی BOM و config-stage
+
+پس از بزرگ‌شدن graph، diagnostic واقعی۲۱۶runtime path/contract۱۴۷source، از سقف unchanged۷۰۰۰بایت با reserve۱۰۲۴ توکن عبور می‌کرد. worker، RED واقعی و سپس۸focused موفق (۶boundary+۲BOM) ثبت کرد. بازبین مستقلاً source/diff و آزمون‌ها را خواند؛ تست یا credential/network اجرا نکرد.
+
+یافتهٔ P1/P2 تازه در این تغییر دیده نشد. config کامل با JSON.stringify در فایل سوم stage می‌شود و در bundlehash حضور دارد؛ chunk۲۰۴۸، prefixSHA، O_EXCL/O_NOFOLLOW، nlink، اندازه و partial-write guard همان قبلی‌اند. final هر۳SHA را قبل از parse/import/collector می‌سنجد؛ config نمی‌تواند contractBytes یا nonce معتبر را override کند. schema/runtime/source/HEAD و بودجهٔ همه commandها همچنان پیش از loadRemote/token اعتبارسنجی می‌شوند. سقف/reserve یا مسیرها کم نشدند؛ diagnostic۳۱command/max۴۹۶۸بایت خوانده شد. خطا فقط finite enum است و raw cause/path/credential ذخیره نمی‌شود.
+
+در قیاس source/HEAD، TextDecoder fatal+ignoreBOM:true مانع حذف خودکار BOM می‌شود؛ فقط CRLF→LF مجاز و digest واقعیFS همچنان دقیق است. fixture واقعی Git با BOM تازه+cohortSHA معتبر، negative معنادار است و runner همان helper را صدا می‌زند. این حکم static محدود است؛ pin تازهٔ source/template و trusted integration کامل پس از freeze هنوز لازم‌اند. علت تاریخی preflight پیشین همچنان نامعلوم است و این نقایص آینده به آن نسبت داده نمی‌شوند.
+
 </div>

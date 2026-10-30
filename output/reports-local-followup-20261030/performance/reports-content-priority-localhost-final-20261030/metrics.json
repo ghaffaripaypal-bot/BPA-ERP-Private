@@ -1,0 +1,3543 @@
+{
+  "localOnly": true,
+  "profile": "localhost",
+  "completedAllCells": true,
+  "expectedRecordedSamples": 24,
+  "recordedSamples": 24,
+  "serverCold": "unknown; server and OS caches are not cold",
+  "cacheProtocol": "cold=fresh context+disabled cache; warm=excluded prime+normal HTTP cache; no Playwright routing",
+  "network": "localhost unthrottled",
+  "proof": "required actual report body completed; displayed aggregate/person rows or exact audit IDs matched that response",
+  "sourceUntouched": true,
+  "businessBefore": {
+    "schemaSha256": "485aa50039853948c3ab32b8eb67a7992e1dd09ce3327463a32c678502161011",
+    "tables": [
+      {
+        "name": "access_migration_markers",
+        "count": 1,
+        "sha256": "3626d21f40003039380f2f22fca0a28563e179b7b5ccbfa4892697e89d950e72"
+      },
+      {
+        "name": "access_subject_versions",
+        "count": 9,
+        "sha256": "0a8564660f0ffa06854247a6f7f6493697c26d7f2442c338229462d250703c98"
+      },
+      {
+        "name": "api_access_tokens",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "app_schema_migrations",
+        "count": 3,
+        "sha256": "817b83137e841d4b6c6dbefd9dcdb59ef46b1dffe31c294143017d5450568c29"
+      },
+      {
+        "name": "assembly_consumptions",
+        "count": 96,
+        "sha256": "6a8ea5bc8dccf6b561b50447f80b7cef33a38102a53ba088f22702729433cc20"
+      },
+      {
+        "name": "assembly_flow_entities",
+        "count": 220,
+        "sha256": "92760a34e06529ad085fba29bd7b3d8febf400276714f07c2312ee27944a59e1"
+      },
+      {
+        "name": "assembly_flow_inputs",
+        "count": 471,
+        "sha256": "f8d6d1c8833b313bda230bfb2195e6819c49c2dfb828e4c1a3a3034ad82d48a6"
+      },
+      {
+        "name": "assembly_flow_opening_adjustments",
+        "count": 159,
+        "sha256": "dc3200ebbf5d7aa915f3d8f9ca9ff10a320e63b956eca12482ed06c1d684ea7d"
+      },
+      {
+        "name": "assembly_flow_stock_entities",
+        "count": 88,
+        "sha256": "cf84a00be7fca4d7bd4d1823ba72e6f256d22a13f97a96aff0f95025e4f4b8c0"
+      },
+      {
+        "name": "assembly_flow_versions",
+        "count": 1,
+        "sha256": "055f9f99eb645260005b3383d088046fa86e04091eb7ae7457d0b1acfb7fd611"
+      },
+      {
+        "name": "assembly_module_washes",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "assembly_opening_batches",
+        "count": 1,
+        "sha256": "67e68be3159315f1267891a262422a4396733ba29cfb95b56457367049dcdf19"
+      },
+      {
+        "name": "assembly_opening_rows",
+        "count": 209,
+        "sha256": "ef6159a3d9583e10270d77d94ca9d71aa3c41b54ee6a451ecb545a0a25630a3e"
+      },
+      {
+        "name": "assembly_ready_allocations",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "assembly_record_routes",
+        "count": 3,
+        "sha256": "0f383c1498fb851e58ba56995370eb903959ef411d31a8b9980bea99399466a5"
+      },
+      {
+        "name": "assembly_stock_events",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "attendance_manual_audit",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "attendance_manual_requests",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "attendance_records",
+        "count": 1519,
+        "sha256": "05557334d5ca46f47603fdc74fc5e9bf19ef45a47af1ffb1ac93e1f1df7b2f84"
+      },
+      {
+        "name": "audit_events",
+        "count": 2383,
+        "sha256": "cd7c5287b0288b3a384d30dbfd6149fd243fb47ad5d4022bf224164bbbe57582"
+      },
+      {
+        "name": "bank_reconciliation_match_members",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "bank_reconciliation_matches",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "bank_reconciliation_settings",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "bank_statement_imports",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "bank_statement_rows",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "bom_lines",
+        "count": 583,
+        "sha256": "574c099efca13dbd95296b4cdd827aacc35f98eeb67319217a3140eece42da44"
+      },
+      {
+        "name": "bom_revision_display_labels",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "bom_revision_locks",
+        "count": 10,
+        "sha256": "94e91a4969f0f6cc6532853730e1fb4fe2eb53295e327290c59d8d8fd1e82c52"
+      },
+      {
+        "name": "bom_revisions",
+        "count": 32,
+        "sha256": "505a74d4cc623d38f76f0cb116284593fc1762a3ef62804c82a755f26072c558"
+      },
+      {
+        "name": "catalog_identity_events",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "cleanroom_material_request_history",
+        "count": 146,
+        "sha256": "925b6da00bec092797e1e4e2f7558360047598f8dd165cd733ee0af86ba75864"
+      },
+      {
+        "name": "cleanroom_material_request_lines",
+        "count": 375,
+        "sha256": "617ba97df908b4be08929546e6fc5b60eeabadcbe55043514688962c40067e6a"
+      },
+      {
+        "name": "cleanroom_material_request_omissions",
+        "count": 9,
+        "sha256": "0da0c95aa50f04977b7ad47925eba5c7c4f70f8a8b157563904b4f3c208fafd6"
+      },
+      {
+        "name": "cleanroom_material_requests",
+        "count": 78,
+        "sha256": "3ddf9a166ecc0fb6805c6efb85d8c6f83f3e5585b6a7e27dc19937dc62c4ed57"
+      },
+      {
+        "name": "component_processing_batches",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "component_processing_events",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "component_processing_policy",
+        "count": 1,
+        "sha256": "57c4cb829fcd358aed9f196998f97a6daba36078dea4111f4e672881eab49050"
+      },
+      {
+        "name": "component_processing_receipts",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "conversation_members",
+        "count": 16,
+        "sha256": "496f5606fa5da0d4b6712f298bbfaad1eee7998fed52686f9493ae73cf15a7e5"
+      },
+      {
+        "name": "conversation_messages",
+        "count": 23,
+        "sha256": "ea2d2cd9a1e70bd42c49a5faba68323f4d2fc1b501958a090ef4a51461576104"
+      },
+      {
+        "name": "conversations",
+        "count": 8,
+        "sha256": "15443f6161e1f766bbb3ba58ab673cdd70706c95940e7b81aa7fc8507fca1d44"
+      },
+      {
+        "name": "d1_migrations",
+        "count": 46,
+        "sha256": "9c20ad4bf7671f186cefe3cea9d89875549fb0b4169189864e7a383b903d3bfb"
+      },
+      {
+        "name": "daily_report_approvals",
+        "count": 94,
+        "sha256": "f56da3987426bc23c325acad0a67e4f580f12fea1e611a959ab8a9d7db978a45"
+      },
+      {
+        "name": "daily_report_breaches",
+        "count": 22,
+        "sha256": "4fda9a31741a19ab0033b6e40e717210bde4018ca043d269cf930f0eee833255"
+      },
+      {
+        "name": "daily_report_message_reads",
+        "count": 23,
+        "sha256": "4170cb824264cc40208287e5ead45ff697ce39cc7c8c00318f0ab8865c9d4b55"
+      },
+      {
+        "name": "daily_report_messages",
+        "count": 27,
+        "sha256": "ce8a106665a081ee6e35b5a64e352cf095b9cd1be133c31f55d1276ebcba06b0"
+      },
+      {
+        "name": "daily_report_penalties",
+        "count": 18,
+        "sha256": "a4edda7df5c9f8c510c631a2d03e224611777a3a437244e61dd199112defdf8f"
+      },
+      {
+        "name": "daily_report_penalty_links",
+        "count": 14,
+        "sha256": "a1c472ecbe71b97094675197aca04bc83ea86e94b17d5c7671a67f80112c02c1"
+      },
+      {
+        "name": "daily_report_reminders",
+        "count": 58,
+        "sha256": "f26194f90d7b8302d849e187a74e32ebdaa1037caff47fce6869ed69b014f95a"
+      },
+      {
+        "name": "daily_report_review_bands",
+        "count": 72,
+        "sha256": "ba6dab8ef8f6cf393a10e2039601c9af91ebd2405975c00e2b5869ea5fc25e0a"
+      },
+      {
+        "name": "daily_report_review_receipts",
+        "count": 94,
+        "sha256": "8e5dd0c4d5ec321b763f04f9863f31ddf20fcfe0922555a51bcb8357b0e36622"
+      },
+      {
+        "name": "daily_report_reviews",
+        "count": 84,
+        "sha256": "a33c0f3c28b10b0f9dda85238e89600d21310a86ee82c44d9579484a98bf013c"
+      },
+      {
+        "name": "daily_report_workdays",
+        "count": 169,
+        "sha256": "42188f74ecd403c6c4481120bfa55ec98bf332d207cc5390eb9bef5349630898"
+      },
+      {
+        "name": "daily_work_reports",
+        "count": 126,
+        "sha256": "6edb1c5b51898cbdd4c1427a0a7028fa644ca6518740016c5714e2e1d74c4226"
+      },
+      {
+        "name": "factory_users",
+        "count": 15,
+        "sha256": "92b0f3ff720a932ed2bae59a745cbce2ac6001dd2241ad6da1a682fd65433288"
+      },
+      {
+        "name": "finance_accounts",
+        "count": 3,
+        "sha256": "75583e675e295bb4e20c38ce60cab3d19a046bbe7954f432b455b1ed1439b263"
+      },
+      {
+        "name": "finance_counterparties",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "finance_transaction_cancellations",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "finance_transactions",
+        "count": 499,
+        "sha256": "324419f6acaeba99f33e677121dee104d44b76519b0eaf5830a15c5bf913def1"
+      },
+      {
+        "name": "form_corrections",
+        "count": 3,
+        "sha256": "da520213347d1cd414a3b535a898d37b9ddb417208488a4afd5cc5e7fa3add22"
+      },
+      {
+        "name": "full_backup_artifacts",
+        "count": 2,
+        "sha256": "46f040ab119700e541fed8db28ee60b6d6861c2009d4b35e2e8efa4a8cccf209"
+      },
+      {
+        "name": "full_backup_destinations",
+        "count": 6,
+        "sha256": "9ce4d97f52e8d43ecc6799cce69d17f1418ed7f40cf0ca739e4458c352d373dd"
+      },
+      {
+        "name": "full_backup_runs",
+        "count": 3,
+        "sha256": "4c1a05f3db45db27575badfd269968f53650fccb352ef86c54f73e17868dac2a"
+      },
+      {
+        "name": "host_schema_updates",
+        "count": 38,
+        "sha256": "7e47967576d15df177db42669194c78f3d5ffc14a0ef5d5d679fa40029f657e9"
+      },
+      {
+        "name": "injection_material_program_links",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "injection_material_requests",
+        "count": 10,
+        "sha256": "c3606a18784bc708b7879316d707a2a0011b9f51ff04aa22d00ed7f9a3a7d3ca"
+      },
+      {
+        "name": "injection_supply_links",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "injection_weekly_plans",
+        "count": 25,
+        "sha256": "7ad1a1fc9ad9a1214a2606093a72fc22b6c14a5fa1dd4cc585b697a2e7d747eb"
+      },
+      {
+        "name": "inventory_catalog",
+        "count": 960,
+        "sha256": "0ebe77813f9d0ccca7a002957a5408d9e28dca49d0d69580caa8ce4527f4976b"
+      },
+      {
+        "name": "inventory_count_history",
+        "count": 6,
+        "sha256": "6624e75fd2c4a1681767d8d91a85da608ac6165461b75d4756399008a58366c5"
+      },
+      {
+        "name": "inventory_count_lines",
+        "count": 162,
+        "sha256": "7b5ab1e3974cf448e982f7854e860c839322e8c2773c7366521272d6049a12d2"
+      },
+      {
+        "name": "inventory_counts",
+        "count": 2,
+        "sha256": "cc525c645deb37db345fdfd6a698e4ef347576a19cbcb551f1c490f8abdc542a"
+      },
+      {
+        "name": "inventory_items",
+        "count": 1353,
+        "sha256": "1388fdeebff23d3a079c79e1a3959afc49a35f012b1bde8bb9c88ba4fd508f63"
+      },
+      {
+        "name": "inventory_movements",
+        "count": 1761,
+        "sha256": "b250492d0152b34e6d1d9e3e95a9c06e76092e03f42a12510024fe0841cd716e"
+      },
+      {
+        "name": "maintenance_backup_history",
+        "count": 80,
+        "sha256": "07cb8d4d4272ad9efc736cba848e51ce738f9e3cdbedbf4192e0c9540386839c"
+      },
+      {
+        "name": "maintenance_reset_tokens",
+        "count": 8,
+        "sha256": "97083a0ecc959d4401a253be99ba5fb69ec848346e65a2caaf00a5fbca782b5f"
+      },
+      {
+        "name": "master_definitions",
+        "count": 153,
+        "sha256": "e4eef87364ada92a25ca8ce9399cbc11ec9b0864d97756209ebe428e93f9990f"
+      },
+      {
+        "name": "mfa_challenges",
+        "count": 2,
+        "sha256": "3888cece88435ab936c58e2b0f1fb87f67163b2311fc05d387e67e2d95443b47"
+      },
+      {
+        "name": "module_inventory_guards",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "module_record_helpers",
+        "count": 30,
+        "sha256": "42e0e2b0af3f92dfaeeaa9cef788a1ee30b1054d7280b9f711e3acada80fe099"
+      },
+      {
+        "name": "module_records",
+        "count": 162,
+        "sha256": "5ab75151ecac16e7f5948d67e58436e1b3cbf2e342bff18e8480d6de57e7dd4b"
+      },
+      {
+        "name": "module_request_keys",
+        "count": 6,
+        "sha256": "6840b2e107a37eb02087e6e949cc1bcd63bd00d20750de7261493115563f3fbb"
+      },
+      {
+        "name": "monthly_closing_history",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "monthly_closings",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "operation_cancellations",
+        "count": 23,
+        "sha256": "a886552555d90f1e3e55e42007cd8b2f82767c2484a77f228a5dddc60e822d8a"
+      },
+      {
+        "name": "operation_requests",
+        "count": 562,
+        "sha256": "541e296ae8c85031ee236a0d2f2f17f304b11fb8bd1ef858dd7dd8e07b182c8d"
+      },
+      {
+        "name": "operation_revision",
+        "count": 1,
+        "sha256": "d9ba402f6ab7012255e1107a52438b957c5282fb344fc0625b1caf3c7406b968"
+      },
+      {
+        "name": "packaging_batches",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "packaging_carton_consumptions",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "packaging_carton_stages",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "packaging_consumptions",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "packaging_receipts",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "payroll_advances",
+        "count": 28,
+        "sha256": "eaa51f7f7d1937058b835c37ae7203781e81b2381681d15d189e24c54fdd5682"
+      },
+      {
+        "name": "payroll_entries",
+        "count": 47,
+        "sha256": "c80e816dd01f84f0990f87527d938a3db26e921a389c8f05efcd60700e77e458"
+      },
+      {
+        "name": "payroll_import_batches",
+        "count": 4,
+        "sha256": "397cbc3902d9629e4a8d9a9351324a5afd0ff3addcb7f5ee679e966a9b0f3c7d"
+      },
+      {
+        "name": "personnel",
+        "count": 55,
+        "sha256": "32787055c9fb83778dbae8c3270096c2e7a3a02c72a075ab355bc3388e9a2ec4"
+      },
+      {
+        "name": "personnel_leave_allocations",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "personnel_leave_entitlements",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "personnel_leave_openings",
+        "count": 45,
+        "sha256": "a5efef33ce59639651323da1967a77d065f9fe3a3fc889f59b4a8f651a256707"
+      },
+      {
+        "name": "personnel_leaves",
+        "count": 62,
+        "sha256": "4ed9a539151aeaa8540aeca2c51b19524ca32dbe0cfaebf3122fae55bc5879d3"
+      },
+      {
+        "name": "personnel_work_records",
+        "count": 25,
+        "sha256": "e1171e2df378a188ef074b30d3895cbae77d63b84083b67b667712d33657f9e8"
+      },
+      {
+        "name": "pin_reset_tokens",
+        "count": 16,
+        "sha256": "21a5276048f5613f9c5bb885beef05773eea0aff287e8fc8266e76035cf22330"
+      },
+      {
+        "name": "production_calendar_months",
+        "count": 4812,
+        "sha256": "f5eacdb50e5ac5ede037725782819a5c7a2a5569d0140404f47322261ee1fc4c"
+      },
+      {
+        "name": "production_consumption_lines",
+        "count": 74,
+        "sha256": "6f7c39f963e93b1510bf580f4d91d4191fb7e851650ab8d848399dcc8f8e23cc"
+      },
+      {
+        "name": "production_consumption_receipts",
+        "count": 48,
+        "sha256": "59ce3ffac658f3dd1e166dd95a5d9a6f5fe5196d015c21acbe424c5e452ea25e"
+      },
+      {
+        "name": "production_in_process_inspections",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "production_inspection_parameter_results",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "production_orders",
+        "count": 11,
+        "sha256": "98e79a8de276dd595a6b901a3c09d521fdf746eef1458f0b93b76aebdbc62b81"
+      },
+      {
+        "name": "production_plans",
+        "count": 15,
+        "sha256": "8c00aa2c35690dae2c1a1f2532fdd122483d6f12d3ed01df7e730dbe2da2e6de"
+      },
+      {
+        "name": "production_record_revisions",
+        "count": 10,
+        "sha256": "f44737e1609c37b02009c5d5b3b3d9476491a60c9722e1edcb561c083d7c27f1"
+      },
+      {
+        "name": "production_reservation_usage",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "production_stock_allocations",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "production_supply_revision",
+        "count": 1,
+        "sha256": "b43a789211ecbcff3a89ac6c974ed0624b99eeacbde25ccff18526e35dd96842"
+      },
+      {
+        "name": "production_waste_rows",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "products",
+        "count": 14,
+        "sha256": "a12d1a1f5cbe16430e29f1340344dc9c73e6e059354744e711e21c30941a8ca7"
+      },
+      {
+        "name": "purchase_cleanroom_counts",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "purchase_cleanroom_custody",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "purchase_cleanroom_handoffs",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "purchase_receipt_lines",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "purchase_receipts",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "purchase_request_history",
+        "count": 314,
+        "sha256": "3f8aadf0bc226fd063f9134731673d7c16fc3f9a85002352b7742c1872a96e6c"
+      },
+      {
+        "name": "purchase_request_sources",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "purchase_requests",
+        "count": 64,
+        "sha256": "bb28b58f8eea05761402aed02d1cf4ffc5702e265a890f2e18ea99b6d2de36d2"
+      },
+      {
+        "name": "purchase_shortage_claims",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "purchase_shortage_coverage",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "purchase_shortage_receipt_coverage",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "purchase_stage_reminder_claims",
+        "count": 27,
+        "sha256": "b01f174c9ea0d812abbb98e09cc26e406ceb75d738d348e1ab5fdf1b34c461a9"
+      },
+      {
+        "name": "purchase_stage_reminder_events",
+        "count": 96,
+        "sha256": "96529370b67a24e294d6cff7b663d87b28eeb1f3008c6b3ebfee50388935cca9"
+      },
+      {
+        "name": "push_events",
+        "count": 165,
+        "sha256": "e9282a36fa186f7c51bce7d645a76bec0219653792c241231f032021ef4c1ecb"
+      },
+      {
+        "name": "push_outbox",
+        "count": 153,
+        "sha256": "023d2384f5bfd258a989fe957ac99b7bfaf0d62a1bbc3562050d341a289fc9d1"
+      },
+      {
+        "name": "push_preferences",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "push_seen",
+        "count": 205,
+        "sha256": "4392d8b27e67ac6fcc77b8e84a5a6c8713703201dc8d5fd9b28dc2d4c5532ce4"
+      },
+      {
+        "name": "push_subscriptions",
+        "count": 7,
+        "sha256": "8103d10f2f9925065c46d9528749b84a9a3b42f01dc6bd01ec1d99bc0232330e"
+      },
+      {
+        "name": "qc_definition_requests",
+        "count": 190,
+        "sha256": "408a2b5f9bb2dc5e14cd31e09d4257bd9a0fadf6ccbab8676909844b7fdebc1e"
+      },
+      {
+        "name": "qc_incoming_policy_events",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "qc_inspection_results",
+        "count": 53,
+        "sha256": "f79dcddac53c166bff32c634503aa15ef90219d8a1049b0709b95a91ada8a6a7"
+      },
+      {
+        "name": "qc_inspection_visits",
+        "count": 10,
+        "sha256": "7abb00ac60e1da959383cbfe79c3b2d27621d46bfbb5cd123e6e495e9fe5f8cc"
+      },
+      {
+        "name": "qc_inspections",
+        "count": 10,
+        "sha256": "e1358386de408565a84b69f94ed471fbfcf3b8471d8437d91e108dc0d09614db"
+      },
+      {
+        "name": "qc_manual_trace_forms",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "qc_product_report_inspections",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "qc_product_reports",
+        "count": 2,
+        "sha256": "83858a119363b38a3479f11b720ceff64a8efe31090780ca64d064542c550f7b"
+      },
+      {
+        "name": "qc_receipt_policies",
+        "count": 1,
+        "sha256": "6f580bf8536839ccfeab2c30abe7595dbe2d83d93d03347badae3466f5bd5a7d"
+      },
+      {
+        "name": "qc_seed_versions",
+        "count": 3,
+        "sha256": "38ae4025cd18ac99f6733dddd0dc611ce93ab050760cde1780522eae1a3a8c75"
+      },
+      {
+        "name": "qc_source_catalog_links",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "qc_template_items",
+        "count": 1074,
+        "sha256": "fd76ad2ac51ef00e4d7f9a9db9ccb3e5f23b70232849784759ff331f5fb7b1d1"
+      },
+      {
+        "name": "qc_template_versions",
+        "count": 162,
+        "sha256": "1f8e18cad56103f431c742840004fbe90227cb9876d6e79b0a6874a3fc67a934"
+      },
+      {
+        "name": "qc_templates",
+        "count": 286,
+        "sha256": "0613537db4627bcee9570dcca3a4222416ff79c024c8286183be8c89fb32a0d1"
+      },
+      {
+        "name": "quality_nonconformities",
+        "count": 6,
+        "sha256": "11cdfe2a737df95034ec94a06be3e3436ab05b5a343c069c66898cf06510e516"
+      },
+      {
+        "name": "quality_nonconformity_history",
+        "count": 6,
+        "sha256": "da0bf185d2cae6457fccb38c64a66c30e1306e0c4ba6358bdb94edebe0c0a31b"
+      },
+      {
+        "name": "quality_releases",
+        "count": 37,
+        "sha256": "443f1e657e96a801cea544b251c1968bd8b2d0cc33f707eebaf7a62fb8fbf9ca"
+      },
+      {
+        "name": "ready_packaging_evidence",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "record_operation_details",
+        "count": 211,
+        "sha256": "c5c6348a8ea37b18ef9cad2e684053c159e643a574623fa21ca5189e247f3794"
+      },
+      {
+        "name": "role_permissions",
+        "count": 534,
+        "sha256": "794ca3308612acfa9e592094de6a81e6ed9648864be452b70e42887c3e81e03c"
+      },
+      {
+        "name": "schema_migration_baselines",
+        "count": 1,
+        "sha256": "62c7131cf1f52c77864743e3e70ebe99a83cef498277a577c00aadfcf25fb739"
+      },
+      {
+        "name": "sms_login_challenges",
+        "count": 2,
+        "sha256": "1834cc5418df09042e8e018818f11f20f46f90981eb90debf23a4fe1d24c3d01"
+      },
+      {
+        "name": "sms_login_settings",
+        "count": 1,
+        "sha256": "4e67eb68da8a539aa22f0e55e268147cccbd95a48fcbd291d3f26795bcf94a30"
+      },
+      {
+        "name": "sterile_dispatch_documents",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "sterile_dispatch_events",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "sterile_dispatches",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "stock_reservations",
+        "count": 6,
+        "sha256": "fd23d9d3d5dbd98214d3bb664c18d271d780085a3a15bec637453527646075c0"
+      },
+      {
+        "name": "user_appearance_preferences",
+        "count": 5,
+        "sha256": "390ac0ce5411eb540a4fe11c7e0969d787bd7a3b80c6c83fec8d1806ecc8b952"
+      },
+      {
+        "name": "user_mfa",
+        "count": 2,
+        "sha256": "e26a4dd9cc394899d7d103dceb06b0dfdbabf81facb3c63f1329f73efa16d111"
+      },
+      {
+        "name": "user_notifications",
+        "count": 891,
+        "sha256": "05c171777a64749e0c373bce35eaf65070dc30f06919569a623b938992f09e0a"
+      },
+      {
+        "name": "user_permission_overrides",
+        "count": 19,
+        "sha256": "01bd2517c5acf04e10be0f2a0801fc145f4f3e5b156f9dc4df1599d4673d8306"
+      },
+      {
+        "name": "warehouse_transfers",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "warehouse_user_access",
+        "count": 14,
+        "sha256": "520937e9cd34b932ce21b3cbd183b6cec36f24871aecfacd6562b5b8daa6d4c0"
+      },
+      {
+        "name": "warehouses",
+        "count": 13,
+        "sha256": "5215599fc0bb231901d189f4a60994d1e628007d867feb14e2782fa454de1405"
+      },
+      {
+        "name": "work_shifts",
+        "count": 2,
+        "sha256": "6f42d2d927d1e3481d13e76e0381f0016dba4e5f574ae7b4019ce18ef3289988"
+      },
+      {
+        "name": "workflow_module_outputs",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "workflow_records",
+        "count": 49,
+        "sha256": "46f4e655ba511a3bc64de35c73b35f90aed938d4110e3731b1d989900585ee18"
+      }
+    ],
+    "digest": "d8194acbd3830ee55691551700baef61269eb34ffa82cf911e7d96117bb5a5d0"
+  },
+  "businessAfter": {
+    "schemaSha256": "485aa50039853948c3ab32b8eb67a7992e1dd09ce3327463a32c678502161011",
+    "tables": [
+      {
+        "name": "access_migration_markers",
+        "count": 1,
+        "sha256": "3626d21f40003039380f2f22fca0a28563e179b7b5ccbfa4892697e89d950e72"
+      },
+      {
+        "name": "access_subject_versions",
+        "count": 9,
+        "sha256": "0a8564660f0ffa06854247a6f7f6493697c26d7f2442c338229462d250703c98"
+      },
+      {
+        "name": "api_access_tokens",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "app_schema_migrations",
+        "count": 3,
+        "sha256": "817b83137e841d4b6c6dbefd9dcdb59ef46b1dffe31c294143017d5450568c29"
+      },
+      {
+        "name": "assembly_consumptions",
+        "count": 96,
+        "sha256": "6a8ea5bc8dccf6b561b50447f80b7cef33a38102a53ba088f22702729433cc20"
+      },
+      {
+        "name": "assembly_flow_entities",
+        "count": 220,
+        "sha256": "92760a34e06529ad085fba29bd7b3d8febf400276714f07c2312ee27944a59e1"
+      },
+      {
+        "name": "assembly_flow_inputs",
+        "count": 471,
+        "sha256": "f8d6d1c8833b313bda230bfb2195e6819c49c2dfb828e4c1a3a3034ad82d48a6"
+      },
+      {
+        "name": "assembly_flow_opening_adjustments",
+        "count": 159,
+        "sha256": "dc3200ebbf5d7aa915f3d8f9ca9ff10a320e63b956eca12482ed06c1d684ea7d"
+      },
+      {
+        "name": "assembly_flow_stock_entities",
+        "count": 88,
+        "sha256": "cf84a00be7fca4d7bd4d1823ba72e6f256d22a13f97a96aff0f95025e4f4b8c0"
+      },
+      {
+        "name": "assembly_flow_versions",
+        "count": 1,
+        "sha256": "055f9f99eb645260005b3383d088046fa86e04091eb7ae7457d0b1acfb7fd611"
+      },
+      {
+        "name": "assembly_module_washes",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "assembly_opening_batches",
+        "count": 1,
+        "sha256": "67e68be3159315f1267891a262422a4396733ba29cfb95b56457367049dcdf19"
+      },
+      {
+        "name": "assembly_opening_rows",
+        "count": 209,
+        "sha256": "ef6159a3d9583e10270d77d94ca9d71aa3c41b54ee6a451ecb545a0a25630a3e"
+      },
+      {
+        "name": "assembly_ready_allocations",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "assembly_record_routes",
+        "count": 3,
+        "sha256": "0f383c1498fb851e58ba56995370eb903959ef411d31a8b9980bea99399466a5"
+      },
+      {
+        "name": "assembly_stock_events",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "attendance_manual_audit",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "attendance_manual_requests",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "attendance_records",
+        "count": 1519,
+        "sha256": "05557334d5ca46f47603fdc74fc5e9bf19ef45a47af1ffb1ac93e1f1df7b2f84"
+      },
+      {
+        "name": "audit_events",
+        "count": 2383,
+        "sha256": "cd7c5287b0288b3a384d30dbfd6149fd243fb47ad5d4022bf224164bbbe57582"
+      },
+      {
+        "name": "bank_reconciliation_match_members",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "bank_reconciliation_matches",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "bank_reconciliation_settings",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "bank_statement_imports",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "bank_statement_rows",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "bom_lines",
+        "count": 583,
+        "sha256": "574c099efca13dbd95296b4cdd827aacc35f98eeb67319217a3140eece42da44"
+      },
+      {
+        "name": "bom_revision_display_labels",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "bom_revision_locks",
+        "count": 10,
+        "sha256": "94e91a4969f0f6cc6532853730e1fb4fe2eb53295e327290c59d8d8fd1e82c52"
+      },
+      {
+        "name": "bom_revisions",
+        "count": 32,
+        "sha256": "505a74d4cc623d38f76f0cb116284593fc1762a3ef62804c82a755f26072c558"
+      },
+      {
+        "name": "catalog_identity_events",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "cleanroom_material_request_history",
+        "count": 146,
+        "sha256": "925b6da00bec092797e1e4e2f7558360047598f8dd165cd733ee0af86ba75864"
+      },
+      {
+        "name": "cleanroom_material_request_lines",
+        "count": 375,
+        "sha256": "617ba97df908b4be08929546e6fc5b60eeabadcbe55043514688962c40067e6a"
+      },
+      {
+        "name": "cleanroom_material_request_omissions",
+        "count": 9,
+        "sha256": "0da0c95aa50f04977b7ad47925eba5c7c4f70f8a8b157563904b4f3c208fafd6"
+      },
+      {
+        "name": "cleanroom_material_requests",
+        "count": 78,
+        "sha256": "3ddf9a166ecc0fb6805c6efb85d8c6f83f3e5585b6a7e27dc19937dc62c4ed57"
+      },
+      {
+        "name": "component_processing_batches",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "component_processing_events",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "component_processing_policy",
+        "count": 1,
+        "sha256": "57c4cb829fcd358aed9f196998f97a6daba36078dea4111f4e672881eab49050"
+      },
+      {
+        "name": "component_processing_receipts",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "conversation_members",
+        "count": 16,
+        "sha256": "496f5606fa5da0d4b6712f298bbfaad1eee7998fed52686f9493ae73cf15a7e5"
+      },
+      {
+        "name": "conversation_messages",
+        "count": 23,
+        "sha256": "ea2d2cd9a1e70bd42c49a5faba68323f4d2fc1b501958a090ef4a51461576104"
+      },
+      {
+        "name": "conversations",
+        "count": 8,
+        "sha256": "15443f6161e1f766bbb3ba58ab673cdd70706c95940e7b81aa7fc8507fca1d44"
+      },
+      {
+        "name": "d1_migrations",
+        "count": 46,
+        "sha256": "9c20ad4bf7671f186cefe3cea9d89875549fb0b4169189864e7a383b903d3bfb"
+      },
+      {
+        "name": "daily_report_approvals",
+        "count": 94,
+        "sha256": "f56da3987426bc23c325acad0a67e4f580f12fea1e611a959ab8a9d7db978a45"
+      },
+      {
+        "name": "daily_report_breaches",
+        "count": 22,
+        "sha256": "4fda9a31741a19ab0033b6e40e717210bde4018ca043d269cf930f0eee833255"
+      },
+      {
+        "name": "daily_report_message_reads",
+        "count": 23,
+        "sha256": "4170cb824264cc40208287e5ead45ff697ce39cc7c8c00318f0ab8865c9d4b55"
+      },
+      {
+        "name": "daily_report_messages",
+        "count": 27,
+        "sha256": "ce8a106665a081ee6e35b5a64e352cf095b9cd1be133c31f55d1276ebcba06b0"
+      },
+      {
+        "name": "daily_report_penalties",
+        "count": 18,
+        "sha256": "a4edda7df5c9f8c510c631a2d03e224611777a3a437244e61dd199112defdf8f"
+      },
+      {
+        "name": "daily_report_penalty_links",
+        "count": 14,
+        "sha256": "a1c472ecbe71b97094675197aca04bc83ea86e94b17d5c7671a67f80112c02c1"
+      },
+      {
+        "name": "daily_report_reminders",
+        "count": 58,
+        "sha256": "f26194f90d7b8302d849e187a74e32ebdaa1037caff47fce6869ed69b014f95a"
+      },
+      {
+        "name": "daily_report_review_bands",
+        "count": 72,
+        "sha256": "ba6dab8ef8f6cf393a10e2039601c9af91ebd2405975c00e2b5869ea5fc25e0a"
+      },
+      {
+        "name": "daily_report_review_receipts",
+        "count": 94,
+        "sha256": "8e5dd0c4d5ec321b763f04f9863f31ddf20fcfe0922555a51bcb8357b0e36622"
+      },
+      {
+        "name": "daily_report_reviews",
+        "count": 84,
+        "sha256": "a33c0f3c28b10b0f9dda85238e89600d21310a86ee82c44d9579484a98bf013c"
+      },
+      {
+        "name": "daily_report_workdays",
+        "count": 169,
+        "sha256": "42188f74ecd403c6c4481120bfa55ec98bf332d207cc5390eb9bef5349630898"
+      },
+      {
+        "name": "daily_work_reports",
+        "count": 126,
+        "sha256": "6edb1c5b51898cbdd4c1427a0a7028fa644ca6518740016c5714e2e1d74c4226"
+      },
+      {
+        "name": "factory_users",
+        "count": 15,
+        "sha256": "92b0f3ff720a932ed2bae59a745cbce2ac6001dd2241ad6da1a682fd65433288"
+      },
+      {
+        "name": "finance_accounts",
+        "count": 3,
+        "sha256": "75583e675e295bb4e20c38ce60cab3d19a046bbe7954f432b455b1ed1439b263"
+      },
+      {
+        "name": "finance_counterparties",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "finance_transaction_cancellations",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "finance_transactions",
+        "count": 499,
+        "sha256": "324419f6acaeba99f33e677121dee104d44b76519b0eaf5830a15c5bf913def1"
+      },
+      {
+        "name": "form_corrections",
+        "count": 3,
+        "sha256": "da520213347d1cd414a3b535a898d37b9ddb417208488a4afd5cc5e7fa3add22"
+      },
+      {
+        "name": "full_backup_artifacts",
+        "count": 2,
+        "sha256": "46f040ab119700e541fed8db28ee60b6d6861c2009d4b35e2e8efa4a8cccf209"
+      },
+      {
+        "name": "full_backup_destinations",
+        "count": 6,
+        "sha256": "9ce4d97f52e8d43ecc6799cce69d17f1418ed7f40cf0ca739e4458c352d373dd"
+      },
+      {
+        "name": "full_backup_runs",
+        "count": 3,
+        "sha256": "4c1a05f3db45db27575badfd269968f53650fccb352ef86c54f73e17868dac2a"
+      },
+      {
+        "name": "host_schema_updates",
+        "count": 38,
+        "sha256": "7e47967576d15df177db42669194c78f3d5ffc14a0ef5d5d679fa40029f657e9"
+      },
+      {
+        "name": "injection_material_program_links",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "injection_material_requests",
+        "count": 10,
+        "sha256": "c3606a18784bc708b7879316d707a2a0011b9f51ff04aa22d00ed7f9a3a7d3ca"
+      },
+      {
+        "name": "injection_supply_links",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "injection_weekly_plans",
+        "count": 25,
+        "sha256": "7ad1a1fc9ad9a1214a2606093a72fc22b6c14a5fa1dd4cc585b697a2e7d747eb"
+      },
+      {
+        "name": "inventory_catalog",
+        "count": 960,
+        "sha256": "0ebe77813f9d0ccca7a002957a5408d9e28dca49d0d69580caa8ce4527f4976b"
+      },
+      {
+        "name": "inventory_count_history",
+        "count": 6,
+        "sha256": "6624e75fd2c4a1681767d8d91a85da608ac6165461b75d4756399008a58366c5"
+      },
+      {
+        "name": "inventory_count_lines",
+        "count": 162,
+        "sha256": "7b5ab1e3974cf448e982f7854e860c839322e8c2773c7366521272d6049a12d2"
+      },
+      {
+        "name": "inventory_counts",
+        "count": 2,
+        "sha256": "cc525c645deb37db345fdfd6a698e4ef347576a19cbcb551f1c490f8abdc542a"
+      },
+      {
+        "name": "inventory_items",
+        "count": 1353,
+        "sha256": "1388fdeebff23d3a079c79e1a3959afc49a35f012b1bde8bb9c88ba4fd508f63"
+      },
+      {
+        "name": "inventory_movements",
+        "count": 1761,
+        "sha256": "b250492d0152b34e6d1d9e3e95a9c06e76092e03f42a12510024fe0841cd716e"
+      },
+      {
+        "name": "maintenance_backup_history",
+        "count": 80,
+        "sha256": "07cb8d4d4272ad9efc736cba848e51ce738f9e3cdbedbf4192e0c9540386839c"
+      },
+      {
+        "name": "maintenance_reset_tokens",
+        "count": 8,
+        "sha256": "97083a0ecc959d4401a253be99ba5fb69ec848346e65a2caaf00a5fbca782b5f"
+      },
+      {
+        "name": "master_definitions",
+        "count": 153,
+        "sha256": "e4eef87364ada92a25ca8ce9399cbc11ec9b0864d97756209ebe428e93f9990f"
+      },
+      {
+        "name": "mfa_challenges",
+        "count": 2,
+        "sha256": "3888cece88435ab936c58e2b0f1fb87f67163b2311fc05d387e67e2d95443b47"
+      },
+      {
+        "name": "module_inventory_guards",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "module_record_helpers",
+        "count": 30,
+        "sha256": "42e0e2b0af3f92dfaeeaa9cef788a1ee30b1054d7280b9f711e3acada80fe099"
+      },
+      {
+        "name": "module_records",
+        "count": 162,
+        "sha256": "5ab75151ecac16e7f5948d67e58436e1b3cbf2e342bff18e8480d6de57e7dd4b"
+      },
+      {
+        "name": "module_request_keys",
+        "count": 6,
+        "sha256": "6840b2e107a37eb02087e6e949cc1bcd63bd00d20750de7261493115563f3fbb"
+      },
+      {
+        "name": "monthly_closing_history",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "monthly_closings",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "operation_cancellations",
+        "count": 23,
+        "sha256": "a886552555d90f1e3e55e42007cd8b2f82767c2484a77f228a5dddc60e822d8a"
+      },
+      {
+        "name": "operation_requests",
+        "count": 562,
+        "sha256": "541e296ae8c85031ee236a0d2f2f17f304b11fb8bd1ef858dd7dd8e07b182c8d"
+      },
+      {
+        "name": "operation_revision",
+        "count": 1,
+        "sha256": "d9ba402f6ab7012255e1107a52438b957c5282fb344fc0625b1caf3c7406b968"
+      },
+      {
+        "name": "packaging_batches",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "packaging_carton_consumptions",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "packaging_carton_stages",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "packaging_consumptions",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "packaging_receipts",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "payroll_advances",
+        "count": 28,
+        "sha256": "eaa51f7f7d1937058b835c37ae7203781e81b2381681d15d189e24c54fdd5682"
+      },
+      {
+        "name": "payroll_entries",
+        "count": 47,
+        "sha256": "c80e816dd01f84f0990f87527d938a3db26e921a389c8f05efcd60700e77e458"
+      },
+      {
+        "name": "payroll_import_batches",
+        "count": 4,
+        "sha256": "397cbc3902d9629e4a8d9a9351324a5afd0ff3addcb7f5ee679e966a9b0f3c7d"
+      },
+      {
+        "name": "personnel",
+        "count": 55,
+        "sha256": "32787055c9fb83778dbae8c3270096c2e7a3a02c72a075ab355bc3388e9a2ec4"
+      },
+      {
+        "name": "personnel_leave_allocations",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "personnel_leave_entitlements",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "personnel_leave_openings",
+        "count": 45,
+        "sha256": "a5efef33ce59639651323da1967a77d065f9fe3a3fc889f59b4a8f651a256707"
+      },
+      {
+        "name": "personnel_leaves",
+        "count": 62,
+        "sha256": "4ed9a539151aeaa8540aeca2c51b19524ca32dbe0cfaebf3122fae55bc5879d3"
+      },
+      {
+        "name": "personnel_work_records",
+        "count": 25,
+        "sha256": "e1171e2df378a188ef074b30d3895cbae77d63b84083b67b667712d33657f9e8"
+      },
+      {
+        "name": "pin_reset_tokens",
+        "count": 16,
+        "sha256": "21a5276048f5613f9c5bb885beef05773eea0aff287e8fc8266e76035cf22330"
+      },
+      {
+        "name": "production_calendar_months",
+        "count": 4812,
+        "sha256": "f5eacdb50e5ac5ede037725782819a5c7a2a5569d0140404f47322261ee1fc4c"
+      },
+      {
+        "name": "production_consumption_lines",
+        "count": 74,
+        "sha256": "6f7c39f963e93b1510bf580f4d91d4191fb7e851650ab8d848399dcc8f8e23cc"
+      },
+      {
+        "name": "production_consumption_receipts",
+        "count": 48,
+        "sha256": "59ce3ffac658f3dd1e166dd95a5d9a6f5fe5196d015c21acbe424c5e452ea25e"
+      },
+      {
+        "name": "production_in_process_inspections",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "production_inspection_parameter_results",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "production_orders",
+        "count": 11,
+        "sha256": "98e79a8de276dd595a6b901a3c09d521fdf746eef1458f0b93b76aebdbc62b81"
+      },
+      {
+        "name": "production_plans",
+        "count": 15,
+        "sha256": "8c00aa2c35690dae2c1a1f2532fdd122483d6f12d3ed01df7e730dbe2da2e6de"
+      },
+      {
+        "name": "production_record_revisions",
+        "count": 10,
+        "sha256": "f44737e1609c37b02009c5d5b3b3d9476491a60c9722e1edcb561c083d7c27f1"
+      },
+      {
+        "name": "production_reservation_usage",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "production_stock_allocations",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "production_supply_revision",
+        "count": 1,
+        "sha256": "b43a789211ecbcff3a89ac6c974ed0624b99eeacbde25ccff18526e35dd96842"
+      },
+      {
+        "name": "production_waste_rows",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "products",
+        "count": 14,
+        "sha256": "a12d1a1f5cbe16430e29f1340344dc9c73e6e059354744e711e21c30941a8ca7"
+      },
+      {
+        "name": "purchase_cleanroom_counts",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "purchase_cleanroom_custody",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "purchase_cleanroom_handoffs",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "purchase_receipt_lines",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "purchase_receipts",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "purchase_request_history",
+        "count": 314,
+        "sha256": "3f8aadf0bc226fd063f9134731673d7c16fc3f9a85002352b7742c1872a96e6c"
+      },
+      {
+        "name": "purchase_request_sources",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "purchase_requests",
+        "count": 64,
+        "sha256": "bb28b58f8eea05761402aed02d1cf4ffc5702e265a890f2e18ea99b6d2de36d2"
+      },
+      {
+        "name": "purchase_shortage_claims",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "purchase_shortage_coverage",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "purchase_shortage_receipt_coverage",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "purchase_stage_reminder_claims",
+        "count": 27,
+        "sha256": "b01f174c9ea0d812abbb98e09cc26e406ceb75d738d348e1ab5fdf1b34c461a9"
+      },
+      {
+        "name": "purchase_stage_reminder_events",
+        "count": 96,
+        "sha256": "96529370b67a24e294d6cff7b663d87b28eeb1f3008c6b3ebfee50388935cca9"
+      },
+      {
+        "name": "push_events",
+        "count": 165,
+        "sha256": "e9282a36fa186f7c51bce7d645a76bec0219653792c241231f032021ef4c1ecb"
+      },
+      {
+        "name": "push_outbox",
+        "count": 153,
+        "sha256": "023d2384f5bfd258a989fe957ac99b7bfaf0d62a1bbc3562050d341a289fc9d1"
+      },
+      {
+        "name": "push_preferences",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "push_seen",
+        "count": 205,
+        "sha256": "4392d8b27e67ac6fcc77b8e84a5a6c8713703201dc8d5fd9b28dc2d4c5532ce4"
+      },
+      {
+        "name": "push_subscriptions",
+        "count": 7,
+        "sha256": "8103d10f2f9925065c46d9528749b84a9a3b42f01dc6bd01ec1d99bc0232330e"
+      },
+      {
+        "name": "qc_definition_requests",
+        "count": 190,
+        "sha256": "408a2b5f9bb2dc5e14cd31e09d4257bd9a0fadf6ccbab8676909844b7fdebc1e"
+      },
+      {
+        "name": "qc_incoming_policy_events",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "qc_inspection_results",
+        "count": 53,
+        "sha256": "f79dcddac53c166bff32c634503aa15ef90219d8a1049b0709b95a91ada8a6a7"
+      },
+      {
+        "name": "qc_inspection_visits",
+        "count": 10,
+        "sha256": "7abb00ac60e1da959383cbfe79c3b2d27621d46bfbb5cd123e6e495e9fe5f8cc"
+      },
+      {
+        "name": "qc_inspections",
+        "count": 10,
+        "sha256": "e1358386de408565a84b69f94ed471fbfcf3b8471d8437d91e108dc0d09614db"
+      },
+      {
+        "name": "qc_manual_trace_forms",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "qc_product_report_inspections",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "qc_product_reports",
+        "count": 2,
+        "sha256": "83858a119363b38a3479f11b720ceff64a8efe31090780ca64d064542c550f7b"
+      },
+      {
+        "name": "qc_receipt_policies",
+        "count": 1,
+        "sha256": "6f580bf8536839ccfeab2c30abe7595dbe2d83d93d03347badae3466f5bd5a7d"
+      },
+      {
+        "name": "qc_seed_versions",
+        "count": 3,
+        "sha256": "38ae4025cd18ac99f6733dddd0dc611ce93ab050760cde1780522eae1a3a8c75"
+      },
+      {
+        "name": "qc_source_catalog_links",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "qc_template_items",
+        "count": 1074,
+        "sha256": "fd76ad2ac51ef00e4d7f9a9db9ccb3e5f23b70232849784759ff331f5fb7b1d1"
+      },
+      {
+        "name": "qc_template_versions",
+        "count": 162,
+        "sha256": "1f8e18cad56103f431c742840004fbe90227cb9876d6e79b0a6874a3fc67a934"
+      },
+      {
+        "name": "qc_templates",
+        "count": 286,
+        "sha256": "0613537db4627bcee9570dcca3a4222416ff79c024c8286183be8c89fb32a0d1"
+      },
+      {
+        "name": "quality_nonconformities",
+        "count": 6,
+        "sha256": "11cdfe2a737df95034ec94a06be3e3436ab05b5a343c069c66898cf06510e516"
+      },
+      {
+        "name": "quality_nonconformity_history",
+        "count": 6,
+        "sha256": "da0bf185d2cae6457fccb38c64a66c30e1306e0c4ba6358bdb94edebe0c0a31b"
+      },
+      {
+        "name": "quality_releases",
+        "count": 37,
+        "sha256": "443f1e657e96a801cea544b251c1968bd8b2d0cc33f707eebaf7a62fb8fbf9ca"
+      },
+      {
+        "name": "ready_packaging_evidence",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "record_operation_details",
+        "count": 211,
+        "sha256": "c5c6348a8ea37b18ef9cad2e684053c159e643a574623fa21ca5189e247f3794"
+      },
+      {
+        "name": "role_permissions",
+        "count": 534,
+        "sha256": "794ca3308612acfa9e592094de6a81e6ed9648864be452b70e42887c3e81e03c"
+      },
+      {
+        "name": "schema_migration_baselines",
+        "count": 1,
+        "sha256": "62c7131cf1f52c77864743e3e70ebe99a83cef498277a577c00aadfcf25fb739"
+      },
+      {
+        "name": "sms_login_challenges",
+        "count": 2,
+        "sha256": "1834cc5418df09042e8e018818f11f20f46f90981eb90debf23a4fe1d24c3d01"
+      },
+      {
+        "name": "sms_login_settings",
+        "count": 1,
+        "sha256": "4e67eb68da8a539aa22f0e55e268147cccbd95a48fcbd291d3f26795bcf94a30"
+      },
+      {
+        "name": "sterile_dispatch_documents",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "sterile_dispatch_events",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "sterile_dispatches",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "stock_reservations",
+        "count": 6,
+        "sha256": "fd23d9d3d5dbd98214d3bb664c18d271d780085a3a15bec637453527646075c0"
+      },
+      {
+        "name": "user_appearance_preferences",
+        "count": 5,
+        "sha256": "390ac0ce5411eb540a4fe11c7e0969d787bd7a3b80c6c83fec8d1806ecc8b952"
+      },
+      {
+        "name": "user_mfa",
+        "count": 2,
+        "sha256": "e26a4dd9cc394899d7d103dceb06b0dfdbabf81facb3c63f1329f73efa16d111"
+      },
+      {
+        "name": "user_notifications",
+        "count": 891,
+        "sha256": "05c171777a64749e0c373bce35eaf65070dc30f06919569a623b938992f09e0a"
+      },
+      {
+        "name": "user_permission_overrides",
+        "count": 19,
+        "sha256": "01bd2517c5acf04e10be0f2a0801fc145f4f3e5b156f9dc4df1599d4673d8306"
+      },
+      {
+        "name": "warehouse_transfers",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "warehouse_user_access",
+        "count": 14,
+        "sha256": "520937e9cd34b932ce21b3cbd183b6cec36f24871aecfacd6562b5b8daa6d4c0"
+      },
+      {
+        "name": "warehouses",
+        "count": 13,
+        "sha256": "5215599fc0bb231901d189f4a60994d1e628007d867feb14e2782fa454de1405"
+      },
+      {
+        "name": "work_shifts",
+        "count": 2,
+        "sha256": "6f42d2d927d1e3481d13e76e0381f0016dba4e5f574ae7b4019ce18ef3289988"
+      },
+      {
+        "name": "workflow_module_outputs",
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "workflow_records",
+        "count": 49,
+        "sha256": "46f4e655ba511a3bc64de35c73b35f90aed938d4110e3731b1d989900585ee18"
+      }
+    ],
+    "digest": "d8194acbd3830ee55691551700baef61269eb34ffa82cf911e7d96117bb5a5d0"
+  },
+  "businessUnchanged": true,
+  "nonbusinessExcludedTables": [
+    "app_sessions",
+    "host_jobs"
+  ],
+  "samples": [
+    {
+      "kind": "performance",
+      "width": 1440,
+      "mode": "cold",
+      "run": 1,
+      "domMatchMs": 666.5,
+      "bodyFinishedMs": 601.10009765625,
+      "completeMs": 666.5,
+      "rows": 13,
+      "under2000ms": true,
+      "requiredBodyCompleted": true,
+      "freshDomMatched": true,
+      "api": [
+        {
+          "path": "/api/auth/me",
+          "status": 200,
+          "bytes": 6550,
+          "sha256": "c6877825ac5e3875dc41b0faaf956b93e0e3e6395424044f451b29c21e3e2160",
+          "bodyFinishedEpoch": 1793365751508
+        },
+        {
+          "path": "/api/files",
+          "status": 200,
+          "bytes": 1488,
+          "sha256": "99638c42a2429abed60fd44480365aaac5372f75f7e2975bb536f74d21642a46",
+          "bodyFinishedEpoch": 1793365751545
+        },
+        {
+          "path": "/api/push",
+          "status": 200,
+          "bytes": 350,
+          "sha256": "2bb473f6c89e43b7cc279c2a9850336622a36010eb92495dc6f1d0eaf2edd176",
+          "bodyFinishedEpoch": 1793365751563
+        },
+        {
+          "path": "/api/auth/activity",
+          "status": 200,
+          "bytes": 11,
+          "sha256": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
+          "bodyFinishedEpoch": 1793365751563
+        },
+        {
+          "path": "/api/appearance",
+          "status": 200,
+          "bytes": 52,
+          "sha256": "887175287989c5622a940e4bab9947cfaf61b8db77b02d0c58f5393b15701287",
+          "bodyFinishedEpoch": 1793365751563
+        },
+        {
+          "path": "/api/production-plans",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365751563
+        },
+        {
+          "path": "/api/warehouses",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365751563
+        },
+        {
+          "path": "/api/notifications",
+          "status": 200,
+          "bytes": 43381,
+          "sha256": "455dfeac725be0b303902a2af1c007445d48d44c8359f17e29c1fcdb3b3deb93",
+          "bodyFinishedEpoch": 1793365751586
+        },
+        {
+          "path": "/api/daily-reports",
+          "status": 200,
+          "bytes": 17411,
+          "sha256": "cb724258533eaefecd860aad13c227243a8491bfe88c673f9a23bd351f28adfd",
+          "bodyFinishedEpoch": 1793365751662
+        },
+        {
+          "path": "/api/module-records",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365751752
+        }
+      ],
+      "errors": []
+    },
+    {
+      "kind": "performance",
+      "width": 1440,
+      "mode": "cold",
+      "run": 2,
+      "domMatchMs": 647.1000000014901,
+      "bodyFinishedMs": 574.300048828125,
+      "completeMs": 647.1000000014901,
+      "rows": 13,
+      "under2000ms": true,
+      "requiredBodyCompleted": true,
+      "freshDomMatched": true,
+      "api": [
+        {
+          "path": "/api/auth/me",
+          "status": 200,
+          "bytes": 6550,
+          "sha256": "c6877825ac5e3875dc41b0faaf956b93e0e3e6395424044f451b29c21e3e2160",
+          "bodyFinishedEpoch": 1793365752326
+        },
+        {
+          "path": "/api/files",
+          "status": 200,
+          "bytes": 1488,
+          "sha256": "99638c42a2429abed60fd44480365aaac5372f75f7e2975bb536f74d21642a46",
+          "bodyFinishedEpoch": 1793365752450
+        },
+        {
+          "path": "/api/push",
+          "status": 200,
+          "bytes": 350,
+          "sha256": "2bb473f6c89e43b7cc279c2a9850336622a36010eb92495dc6f1d0eaf2edd176",
+          "bodyFinishedEpoch": 1793365752466
+        },
+        {
+          "path": "/api/appearance",
+          "status": 200,
+          "bytes": 52,
+          "sha256": "887175287989c5622a940e4bab9947cfaf61b8db77b02d0c58f5393b15701287",
+          "bodyFinishedEpoch": 1793365752466
+        },
+        {
+          "path": "/api/production-plans",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365752466
+        },
+        {
+          "path": "/api/auth/activity",
+          "status": 200,
+          "bytes": 11,
+          "sha256": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
+          "bodyFinishedEpoch": 1793365752466
+        },
+        {
+          "path": "/api/warehouses",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365752466
+        },
+        {
+          "path": "/api/notifications",
+          "status": 200,
+          "bytes": 43381,
+          "sha256": "455dfeac725be0b303902a2af1c007445d48d44c8359f17e29c1fcdb3b3deb93",
+          "bodyFinishedEpoch": 1793365752485
+        },
+        {
+          "path": "/api/daily-reports",
+          "status": 200,
+          "bytes": 17411,
+          "sha256": "cb724258533eaefecd860aad13c227243a8491bfe88c673f9a23bd351f28adfd",
+          "bodyFinishedEpoch": 1793365752553
+        },
+        {
+          "path": "/api/module-records",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365752652
+        }
+      ],
+      "errors": []
+    },
+    {
+      "kind": "performance",
+      "width": 1440,
+      "mode": "cold",
+      "run": 3,
+      "domMatchMs": 575.7000000029802,
+      "bodyFinishedMs": 495,
+      "completeMs": 575.7000000029802,
+      "rows": 13,
+      "under2000ms": true,
+      "requiredBodyCompleted": true,
+      "freshDomMatched": true,
+      "api": [
+        {
+          "path": "/api/auth/me",
+          "status": 200,
+          "bytes": 6550,
+          "sha256": "c6877825ac5e3875dc41b0faaf956b93e0e3e6395424044f451b29c21e3e2160",
+          "bodyFinishedEpoch": 1793365753253
+        },
+        {
+          "path": "/api/files",
+          "status": 200,
+          "bytes": 1488,
+          "sha256": "99638c42a2429abed60fd44480365aaac5372f75f7e2975bb536f74d21642a46",
+          "bodyFinishedEpoch": 1793365753278
+        },
+        {
+          "path": "/api/appearance",
+          "status": 200,
+          "bytes": 52,
+          "sha256": "887175287989c5622a940e4bab9947cfaf61b8db77b02d0c58f5393b15701287",
+          "bodyFinishedEpoch": 1793365753291
+        },
+        {
+          "path": "/api/auth/activity",
+          "status": 200,
+          "bytes": 11,
+          "sha256": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
+          "bodyFinishedEpoch": 1793365753291
+        },
+        {
+          "path": "/api/push",
+          "status": 200,
+          "bytes": 350,
+          "sha256": "2bb473f6c89e43b7cc279c2a9850336622a36010eb92495dc6f1d0eaf2edd176",
+          "bodyFinishedEpoch": 1793365753291
+        },
+        {
+          "path": "/api/production-plans",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365753306
+        },
+        {
+          "path": "/api/warehouses",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365753306
+        },
+        {
+          "path": "/api/notifications",
+          "status": 200,
+          "bytes": 43381,
+          "sha256": "455dfeac725be0b303902a2af1c007445d48d44c8359f17e29c1fcdb3b3deb93",
+          "bodyFinishedEpoch": 1793365753321
+        },
+        {
+          "path": "/api/daily-reports",
+          "status": 200,
+          "bytes": 17411,
+          "sha256": "cb724258533eaefecd860aad13c227243a8491bfe88c673f9a23bd351f28adfd",
+          "bodyFinishedEpoch": 1793365753402
+        },
+        {
+          "path": "/api/module-records",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365753517
+        }
+      ],
+      "errors": []
+    },
+    {
+      "kind": "performance",
+      "width": 1440,
+      "mode": "warm",
+      "run": 1,
+      "domMatchMs": 642.6000000014901,
+      "bodyFinishedMs": 531.5,
+      "completeMs": 642.6000000014901,
+      "rows": 13,
+      "under2000ms": true,
+      "requiredBodyCompleted": true,
+      "freshDomMatched": true,
+      "api": [
+        {
+          "path": "/api/auth/me",
+          "status": 200,
+          "bytes": 6550,
+          "sha256": "c6877825ac5e3875dc41b0faaf956b93e0e3e6395424044f451b29c21e3e2160",
+          "bodyFinishedEpoch": 1793365755200
+        },
+        {
+          "path": "/api/files",
+          "status": 200,
+          "bytes": 1488,
+          "sha256": "99638c42a2429abed60fd44480365aaac5372f75f7e2975bb536f74d21642a46",
+          "bodyFinishedEpoch": 1793365755232
+        },
+        {
+          "path": "/api/auth/activity",
+          "status": 200,
+          "bytes": 11,
+          "sha256": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
+          "bodyFinishedEpoch": 1793365755256
+        },
+        {
+          "path": "/api/push",
+          "status": 200,
+          "bytes": 350,
+          "sha256": "2bb473f6c89e43b7cc279c2a9850336622a36010eb92495dc6f1d0eaf2edd176",
+          "bodyFinishedEpoch": 1793365755256
+        },
+        {
+          "path": "/api/appearance",
+          "status": 200,
+          "bytes": 52,
+          "sha256": "887175287989c5622a940e4bab9947cfaf61b8db77b02d0c58f5393b15701287",
+          "bodyFinishedEpoch": 1793365755256
+        },
+        {
+          "path": "/api/production-plans",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365755256
+        },
+        {
+          "path": "/api/warehouses",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365755256
+        },
+        {
+          "path": "/api/notifications",
+          "status": 200,
+          "bytes": 43381,
+          "sha256": "455dfeac725be0b303902a2af1c007445d48d44c8359f17e29c1fcdb3b3deb93",
+          "bodyFinishedEpoch": 1793365755277
+        },
+        {
+          "path": "/api/daily-reports",
+          "status": 200,
+          "bytes": 17411,
+          "sha256": "cb724258533eaefecd860aad13c227243a8491bfe88c673f9a23bd351f28adfd",
+          "bodyFinishedEpoch": 1793365755362
+        },
+        {
+          "path": "/api/module-records",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365755534
+        }
+      ],
+      "errors": []
+    },
+    {
+      "kind": "performance",
+      "width": 1440,
+      "mode": "warm",
+      "run": 2,
+      "domMatchMs": 465.29999999701977,
+      "bodyFinishedMs": 400.300048828125,
+      "completeMs": 465.29999999701977,
+      "rows": 13,
+      "under2000ms": true,
+      "requiredBodyCompleted": true,
+      "freshDomMatched": true,
+      "api": [
+        {
+          "path": "/api/auth/me",
+          "status": 200,
+          "bytes": 6550,
+          "sha256": "c6877825ac5e3875dc41b0faaf956b93e0e3e6395424044f451b29c21e3e2160",
+          "bodyFinishedEpoch": 1793365755996
+        },
+        {
+          "path": "/api/files",
+          "status": 200,
+          "bytes": 1488,
+          "sha256": "99638c42a2429abed60fd44480365aaac5372f75f7e2975bb536f74d21642a46",
+          "bodyFinishedEpoch": 1793365756018
+        },
+        {
+          "path": "/api/push",
+          "status": 200,
+          "bytes": 350,
+          "sha256": "2bb473f6c89e43b7cc279c2a9850336622a36010eb92495dc6f1d0eaf2edd176",
+          "bodyFinishedEpoch": 1793365756035
+        },
+        {
+          "path": "/api/appearance",
+          "status": 200,
+          "bytes": 52,
+          "sha256": "887175287989c5622a940e4bab9947cfaf61b8db77b02d0c58f5393b15701287",
+          "bodyFinishedEpoch": 1793365756035
+        },
+        {
+          "path": "/api/auth/activity",
+          "status": 200,
+          "bytes": 11,
+          "sha256": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
+          "bodyFinishedEpoch": 1793365756035
+        },
+        {
+          "path": "/api/production-plans",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365756035
+        },
+        {
+          "path": "/api/warehouses",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365756035
+        },
+        {
+          "path": "/api/notifications",
+          "status": 200,
+          "bytes": 43381,
+          "sha256": "455dfeac725be0b303902a2af1c007445d48d44c8359f17e29c1fcdb3b3deb93",
+          "bodyFinishedEpoch": 1793365756061
+        },
+        {
+          "path": "/api/daily-reports",
+          "status": 200,
+          "bytes": 17411,
+          "sha256": "cb724258533eaefecd860aad13c227243a8491bfe88c673f9a23bd351f28adfd",
+          "bodyFinishedEpoch": 1793365756126
+        },
+        {
+          "path": "/api/module-records",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365756245
+        }
+      ],
+      "errors": []
+    },
+    {
+      "kind": "performance",
+      "width": 1440,
+      "mode": "warm",
+      "run": 3,
+      "domMatchMs": 491.5,
+      "bodyFinishedMs": 408.699951171875,
+      "completeMs": 491.5,
+      "rows": 13,
+      "under2000ms": true,
+      "requiredBodyCompleted": true,
+      "freshDomMatched": true,
+      "api": [
+        {
+          "path": "/api/auth/me",
+          "status": 200,
+          "bytes": 6550,
+          "sha256": "c6877825ac5e3875dc41b0faaf956b93e0e3e6395424044f451b29c21e3e2160",
+          "bodyFinishedEpoch": 1793365756622
+        },
+        {
+          "path": "/api/files",
+          "status": 200,
+          "bytes": 1488,
+          "sha256": "99638c42a2429abed60fd44480365aaac5372f75f7e2975bb536f74d21642a46",
+          "bodyFinishedEpoch": 1793365756730
+        },
+        {
+          "path": "/api/auth/activity",
+          "status": 200,
+          "bytes": 11,
+          "sha256": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
+          "bodyFinishedEpoch": 1793365756746
+        },
+        {
+          "path": "/api/warehouses",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365756746
+        },
+        {
+          "path": "/api/production-plans",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365756746
+        },
+        {
+          "path": "/api/appearance",
+          "status": 200,
+          "bytes": 52,
+          "sha256": "887175287989c5622a940e4bab9947cfaf61b8db77b02d0c58f5393b15701287",
+          "bodyFinishedEpoch": 1793365756746
+        },
+        {
+          "path": "/api/push",
+          "status": 200,
+          "bytes": 350,
+          "sha256": "2bb473f6c89e43b7cc279c2a9850336622a36010eb92495dc6f1d0eaf2edd176",
+          "bodyFinishedEpoch": 1793365756746
+        },
+        {
+          "path": "/api/notifications",
+          "status": 200,
+          "bytes": 43381,
+          "sha256": "455dfeac725be0b303902a2af1c007445d48d44c8359f17e29c1fcdb3b3deb93",
+          "bodyFinishedEpoch": 1793365756781
+        },
+        {
+          "path": "/api/daily-reports",
+          "status": 200,
+          "bytes": 17411,
+          "sha256": "cb724258533eaefecd860aad13c227243a8491bfe88c673f9a23bd351f28adfd",
+          "bodyFinishedEpoch": 1793365756846
+        },
+        {
+          "path": "/api/module-records",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365756957
+        }
+      ],
+      "errors": []
+    },
+    {
+      "kind": "performance",
+      "width": 390,
+      "mode": "cold",
+      "run": 1,
+      "domMatchMs": 601.2999999970198,
+      "bodyFinishedMs": 530,
+      "completeMs": 601.2999999970198,
+      "rows": 13,
+      "under2000ms": true,
+      "requiredBodyCompleted": true,
+      "freshDomMatched": true,
+      "api": [
+        {
+          "path": "/api/auth/me",
+          "status": 200,
+          "bytes": 6550,
+          "sha256": "c6877825ac5e3875dc41b0faaf956b93e0e3e6395424044f451b29c21e3e2160",
+          "bodyFinishedEpoch": 1793365757520
+        },
+        {
+          "path": "/api/files",
+          "status": 200,
+          "bytes": 1488,
+          "sha256": "99638c42a2429abed60fd44480365aaac5372f75f7e2975bb536f74d21642a46",
+          "bodyFinishedEpoch": 1793365757663
+        },
+        {
+          "path": "/api/auth/activity",
+          "status": 200,
+          "bytes": 11,
+          "sha256": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
+          "bodyFinishedEpoch": 1793365757679
+        },
+        {
+          "path": "/api/push",
+          "status": 200,
+          "bytes": 350,
+          "sha256": "2bb473f6c89e43b7cc279c2a9850336622a36010eb92495dc6f1d0eaf2edd176",
+          "bodyFinishedEpoch": 1793365757679
+        },
+        {
+          "path": "/api/production-plans",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365757679
+        },
+        {
+          "path": "/api/warehouses",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365757679
+        },
+        {
+          "path": "/api/appearance",
+          "status": 200,
+          "bytes": 52,
+          "sha256": "887175287989c5622a940e4bab9947cfaf61b8db77b02d0c58f5393b15701287",
+          "bodyFinishedEpoch": 1793365757679
+        },
+        {
+          "path": "/api/notifications",
+          "status": 200,
+          "bytes": 43381,
+          "sha256": "455dfeac725be0b303902a2af1c007445d48d44c8359f17e29c1fcdb3b3deb93",
+          "bodyFinishedEpoch": 1793365757707
+        },
+        {
+          "path": "/api/daily-reports",
+          "status": 200,
+          "bytes": 17411,
+          "sha256": "cb724258533eaefecd860aad13c227243a8491bfe88c673f9a23bd351f28adfd",
+          "bodyFinishedEpoch": 1793365757780
+        },
+        {
+          "path": "/api/module-records",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365757901
+        }
+      ],
+      "errors": []
+    },
+    {
+      "kind": "performance",
+      "width": 390,
+      "mode": "cold",
+      "run": 2,
+      "domMatchMs": 624.5,
+      "bodyFinishedMs": 548,
+      "completeMs": 624.5,
+      "rows": 13,
+      "under2000ms": true,
+      "requiredBodyCompleted": true,
+      "freshDomMatched": true,
+      "api": [
+        {
+          "path": "/api/auth/me",
+          "status": 200,
+          "bytes": 6550,
+          "sha256": "c6877825ac5e3875dc41b0faaf956b93e0e3e6395424044f451b29c21e3e2160",
+          "bodyFinishedEpoch": 1793365758462
+        },
+        {
+          "path": "/api/files",
+          "status": 200,
+          "bytes": 1488,
+          "sha256": "99638c42a2429abed60fd44480365aaac5372f75f7e2975bb536f74d21642a46",
+          "bodyFinishedEpoch": 1793365758591
+        },
+        {
+          "path": "/api/auth/activity",
+          "status": 200,
+          "bytes": 11,
+          "sha256": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
+          "bodyFinishedEpoch": 1793365758629
+        },
+        {
+          "path": "/api/production-plans",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365758629
+        },
+        {
+          "path": "/api/push",
+          "status": 200,
+          "bytes": 350,
+          "sha256": "2bb473f6c89e43b7cc279c2a9850336622a36010eb92495dc6f1d0eaf2edd176",
+          "bodyFinishedEpoch": 1793365758629
+        },
+        {
+          "path": "/api/warehouses",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365758630
+        },
+        {
+          "path": "/api/appearance",
+          "status": 200,
+          "bytes": 52,
+          "sha256": "887175287989c5622a940e4bab9947cfaf61b8db77b02d0c58f5393b15701287",
+          "bodyFinishedEpoch": 1793365758630
+        },
+        {
+          "path": "/api/notifications",
+          "status": 200,
+          "bytes": 43381,
+          "sha256": "455dfeac725be0b303902a2af1c007445d48d44c8359f17e29c1fcdb3b3deb93",
+          "bodyFinishedEpoch": 1793365758645
+        },
+        {
+          "path": "/api/daily-reports",
+          "status": 200,
+          "bytes": 17411,
+          "sha256": "cb724258533eaefecd860aad13c227243a8491bfe88c673f9a23bd351f28adfd",
+          "bodyFinishedEpoch": 1793365758734
+        },
+        {
+          "path": "/api/module-records",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365758863
+        }
+      ],
+      "errors": []
+    },
+    {
+      "kind": "performance",
+      "width": 390,
+      "mode": "cold",
+      "run": 3,
+      "domMatchMs": 541.8999999985099,
+      "bodyFinishedMs": 483.60009765625,
+      "completeMs": 541.8999999985099,
+      "rows": 13,
+      "under2000ms": true,
+      "requiredBodyCompleted": true,
+      "freshDomMatched": true,
+      "api": [
+        {
+          "path": "/api/auth/me",
+          "status": 200,
+          "bytes": 6550,
+          "sha256": "c6877825ac5e3875dc41b0faaf956b93e0e3e6395424044f451b29c21e3e2160",
+          "bodyFinishedEpoch": 1793365759379
+        },
+        {
+          "path": "/api/files",
+          "status": 200,
+          "bytes": 1488,
+          "sha256": "99638c42a2429abed60fd44480365aaac5372f75f7e2975bb536f74d21642a46",
+          "bodyFinishedEpoch": 1793365759497
+        },
+        {
+          "path": "/api/auth/activity",
+          "status": 200,
+          "bytes": 11,
+          "sha256": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
+          "bodyFinishedEpoch": 1793365759512
+        },
+        {
+          "path": "/api/production-plans",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365759512
+        },
+        {
+          "path": "/api/warehouses",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365759512
+        },
+        {
+          "path": "/api/push",
+          "status": 200,
+          "bytes": 350,
+          "sha256": "2bb473f6c89e43b7cc279c2a9850336622a36010eb92495dc6f1d0eaf2edd176",
+          "bodyFinishedEpoch": 1793365759512
+        },
+        {
+          "path": "/api/appearance",
+          "status": 200,
+          "bytes": 52,
+          "sha256": "887175287989c5622a940e4bab9947cfaf61b8db77b02d0c58f5393b15701287",
+          "bodyFinishedEpoch": 1793365759512
+        },
+        {
+          "path": "/api/notifications",
+          "status": 200,
+          "bytes": 43381,
+          "sha256": "455dfeac725be0b303902a2af1c007445d48d44c8359f17e29c1fcdb3b3deb93",
+          "bodyFinishedEpoch": 1793365759543
+        },
+        {
+          "path": "/api/daily-reports",
+          "status": 200,
+          "bytes": 17411,
+          "sha256": "cb724258533eaefecd860aad13c227243a8491bfe88c673f9a23bd351f28adfd",
+          "bodyFinishedEpoch": 1793365759613
+        },
+        {
+          "path": "/api/module-records",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365759734
+        }
+      ],
+      "errors": []
+    },
+    {
+      "kind": "performance",
+      "width": 390,
+      "mode": "warm",
+      "run": 1,
+      "domMatchMs": 475.5,
+      "bodyFinishedMs": 415.89990234375,
+      "completeMs": 475.5,
+      "rows": 13,
+      "under2000ms": true,
+      "requiredBodyCompleted": true,
+      "freshDomMatched": true,
+      "api": [
+        {
+          "path": "/api/auth/me",
+          "status": 200,
+          "bytes": 6550,
+          "sha256": "c6877825ac5e3875dc41b0faaf956b93e0e3e6395424044f451b29c21e3e2160",
+          "bodyFinishedEpoch": 1793365760999
+        },
+        {
+          "path": "/api/files",
+          "status": 200,
+          "bytes": 1488,
+          "sha256": "99638c42a2429abed60fd44480365aaac5372f75f7e2975bb536f74d21642a46",
+          "bodyFinishedEpoch": 1793365761100
+        },
+        {
+          "path": "/api/auth/activity",
+          "status": 200,
+          "bytes": 11,
+          "sha256": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
+          "bodyFinishedEpoch": 1793365761118
+        },
+        {
+          "path": "/api/production-plans",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365761118
+        },
+        {
+          "path": "/api/push",
+          "status": 200,
+          "bytes": 350,
+          "sha256": "2bb473f6c89e43b7cc279c2a9850336622a36010eb92495dc6f1d0eaf2edd176",
+          "bodyFinishedEpoch": 1793365761118
+        },
+        {
+          "path": "/api/appearance",
+          "status": 200,
+          "bytes": 52,
+          "sha256": "887175287989c5622a940e4bab9947cfaf61b8db77b02d0c58f5393b15701287",
+          "bodyFinishedEpoch": 1793365761118
+        },
+        {
+          "path": "/api/warehouses",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365761129
+        },
+        {
+          "path": "/api/notifications",
+          "status": 200,
+          "bytes": 43381,
+          "sha256": "455dfeac725be0b303902a2af1c007445d48d44c8359f17e29c1fcdb3b3deb93",
+          "bodyFinishedEpoch": 1793365761147
+        },
+        {
+          "path": "/api/daily-reports",
+          "status": 200,
+          "bytes": 17411,
+          "sha256": "cb724258533eaefecd860aad13c227243a8491bfe88c673f9a23bd351f28adfd",
+          "bodyFinishedEpoch": 1793365761225
+        },
+        {
+          "path": "/api/module-records",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365761344
+        }
+      ],
+      "errors": []
+    },
+    {
+      "kind": "performance",
+      "width": 390,
+      "mode": "warm",
+      "run": 2,
+      "domMatchMs": 456.70000000298023,
+      "bodyFinishedMs": 398.39990234375,
+      "completeMs": 456.70000000298023,
+      "rows": 13,
+      "under2000ms": true,
+      "requiredBodyCompleted": true,
+      "freshDomMatched": true,
+      "api": [
+        {
+          "path": "/api/auth/me",
+          "status": 200,
+          "bytes": 6550,
+          "sha256": "c6877825ac5e3875dc41b0faaf956b93e0e3e6395424044f451b29c21e3e2160",
+          "bodyFinishedEpoch": 1793365761822
+        },
+        {
+          "path": "/api/files",
+          "status": 200,
+          "bytes": 1488,
+          "sha256": "99638c42a2429abed60fd44480365aaac5372f75f7e2975bb536f74d21642a46",
+          "bodyFinishedEpoch": 1793365761839
+        },
+        {
+          "path": "/api/auth/activity",
+          "status": 200,
+          "bytes": 11,
+          "sha256": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
+          "bodyFinishedEpoch": 1793365761863
+        },
+        {
+          "path": "/api/production-plans",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365761863
+        },
+        {
+          "path": "/api/push",
+          "status": 200,
+          "bytes": 350,
+          "sha256": "2bb473f6c89e43b7cc279c2a9850336622a36010eb92495dc6f1d0eaf2edd176",
+          "bodyFinishedEpoch": 1793365761863
+        },
+        {
+          "path": "/api/appearance",
+          "status": 200,
+          "bytes": 52,
+          "sha256": "887175287989c5622a940e4bab9947cfaf61b8db77b02d0c58f5393b15701287",
+          "bodyFinishedEpoch": 1793365761863
+        },
+        {
+          "path": "/api/warehouses",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365761863
+        },
+        {
+          "path": "/api/notifications",
+          "status": 200,
+          "bytes": 43381,
+          "sha256": "455dfeac725be0b303902a2af1c007445d48d44c8359f17e29c1fcdb3b3deb93",
+          "bodyFinishedEpoch": 1793365761880
+        },
+        {
+          "path": "/api/daily-reports",
+          "status": 200,
+          "bytes": 17411,
+          "sha256": "cb724258533eaefecd860aad13c227243a8491bfe88c673f9a23bd351f28adfd",
+          "bodyFinishedEpoch": 1793365761947
+        },
+        {
+          "path": "/api/module-records",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365762066
+        }
+      ],
+      "errors": []
+    },
+    {
+      "kind": "performance",
+      "width": 390,
+      "mode": "warm",
+      "run": 3,
+      "domMatchMs": 458.69999999552965,
+      "bodyFinishedMs": 399.60009765625,
+      "completeMs": 458.69999999552965,
+      "rows": 13,
+      "under2000ms": true,
+      "requiredBodyCompleted": true,
+      "freshDomMatched": true,
+      "api": [
+        {
+          "path": "/api/auth/me",
+          "status": 200,
+          "bytes": 6550,
+          "sha256": "c6877825ac5e3875dc41b0faaf956b93e0e3e6395424044f451b29c21e3e2160",
+          "bodyFinishedEpoch": 1793365762438
+        },
+        {
+          "path": "/api/files",
+          "status": 200,
+          "bytes": 1488,
+          "sha256": "99638c42a2429abed60fd44480365aaac5372f75f7e2975bb536f74d21642a46",
+          "bodyFinishedEpoch": 1793365762541
+        },
+        {
+          "path": "/api/auth/activity",
+          "status": 200,
+          "bytes": 11,
+          "sha256": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
+          "bodyFinishedEpoch": 1793365762546
+        },
+        {
+          "path": "/api/production-plans",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365762546
+        },
+        {
+          "path": "/api/warehouses",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365762546
+        },
+        {
+          "path": "/api/notifications",
+          "status": 200,
+          "bytes": 43381,
+          "sha256": "455dfeac725be0b303902a2af1c007445d48d44c8359f17e29c1fcdb3b3deb93",
+          "bodyFinishedEpoch": 1793365762548
+        },
+        {
+          "path": "/api/push",
+          "status": 200,
+          "bytes": 350,
+          "sha256": "2bb473f6c89e43b7cc279c2a9850336622a36010eb92495dc6f1d0eaf2edd176",
+          "bodyFinishedEpoch": 1793365762548
+        },
+        {
+          "path": "/api/appearance",
+          "status": 200,
+          "bytes": 52,
+          "sha256": "887175287989c5622a940e4bab9947cfaf61b8db77b02d0c58f5393b15701287",
+          "bodyFinishedEpoch": 1793365762548
+        },
+        {
+          "path": "/api/module-records",
+          "status": 403,
+          "bytes": 44,
+          "sha256": "788319820ffd1ac7b61f9991b64bdc82b8483299b1c3e00604a7c575b41a0eb1",
+          "bodyFinishedEpoch": 1793365762584
+        },
+        {
+          "path": "/api/daily-reports",
+          "status": 200,
+          "bytes": 17411,
+          "sha256": "cb724258533eaefecd860aad13c227243a8491bfe88c673f9a23bd351f28adfd",
+          "bodyFinishedEpoch": 1793365762654
+        }
+      ],
+      "errors": []
+    },
+    {
+      "kind": "audit",
+      "width": 1440,
+      "mode": "cold",
+      "run": 1,
+      "domMatchMs": 878.2000000029802,
+      "bodyFinishedMs": 790.60009765625,
+      "completeMs": 878.2000000029802,
+      "rows": 50,
+      "under2000ms": true,
+      "requiredBodyCompleted": true,
+      "freshDomMatched": true,
+      "api": [
+        {
+          "path": "/api/auth/me",
+          "status": 200,
+          "bytes": 6550,
+          "sha256": "c6877825ac5e3875dc41b0faaf956b93e0e3e6395424044f451b29c21e3e2160",
+          "bodyFinishedEpoch": 1793365763232
+        },
+        {
+          "path": "/api/files",
+          "status": 200,
+          "bytes": 1488,
+          "sha256": "99638c42a2429abed60fd44480365aaac5372f75f7e2975bb536f74d21642a46",
+          "bodyFinishedEpoch": 1793365763365
+        },
+        {
+          "path": "/api/push",
+          "status": 200,
+          "bytes": 350,
+          "sha256": "2bb473f6c89e43b7cc279c2a9850336622a36010eb92495dc6f1d0eaf2edd176",
+          "bodyFinishedEpoch": 1793365763382
+        },
+        {
+          "path": "/api/auth/activity",
+          "status": 200,
+          "bytes": 11,
+          "sha256": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
+          "bodyFinishedEpoch": 1793365763382
+        },
+        {
+          "path": "/api/appearance",
+          "status": 200,
+          "bytes": 52,
+          "sha256": "887175287989c5622a940e4bab9947cfaf61b8db77b02d0c58f5393b15701287",
+          "bodyFinishedEpoch": 1793365763382
+        },
+        {
+          "path": "/api/notifications",
+          "status": 200,
+          "bytes": 43381,
+          "sha256": "455dfeac725be0b303902a2af1c007445d48d44c8359f17e29c1fcdb3b3deb93",
+          "bodyFinishedEpoch": 1793365763409
+        },
+        {
+          "path": "/api/audit-log",
+          "status": 200,
+          "bytes": 16711,
+          "sha256": "0b69efb9c57287990477f462d518c5b6279d05ad2791610e0b3ce03f971b21f0",
+          "bodyFinishedEpoch": 1793365763762
+        }
+      ],
+      "errors": []
+    },
+    {
+      "kind": "audit",
+      "width": 1440,
+      "mode": "cold",
+      "run": 2,
+      "domMatchMs": 829.6999999955297,
+      "bodyFinishedMs": 773.89990234375,
+      "completeMs": 829.6999999955297,
+      "rows": 50,
+      "under2000ms": true,
+      "requiredBodyCompleted": true,
+      "freshDomMatched": true,
+      "api": [
+        {
+          "path": "/api/auth/me",
+          "status": 200,
+          "bytes": 6550,
+          "sha256": "c6877825ac5e3875dc41b0faaf956b93e0e3e6395424044f451b29c21e3e2160",
+          "bodyFinishedEpoch": 1793365764558
+        },
+        {
+          "path": "/api/files",
+          "status": 200,
+          "bytes": 1488,
+          "sha256": "99638c42a2429abed60fd44480365aaac5372f75f7e2975bb536f74d21642a46",
+          "bodyFinishedEpoch": 1793365764582
+        },
+        {
+          "path": "/api/auth/activity",
+          "status": 200,
+          "bytes": 11,
+          "sha256": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
+          "bodyFinishedEpoch": 1793365764596
+        },
+        {
+          "path": "/api/push",
+          "status": 200,
+          "bytes": 350,
+          "sha256": "2bb473f6c89e43b7cc279c2a9850336622a36010eb92495dc6f1d0eaf2edd176",
+          "bodyFinishedEpoch": 1793365764596
+        },
+        {
+          "path": "/api/appearance",
+          "status": 200,
+          "bytes": 52,
+          "sha256": "887175287989c5622a940e4bab9947cfaf61b8db77b02d0c58f5393b15701287",
+          "bodyFinishedEpoch": 1793365764596
+        },
+        {
+          "path": "/api/notifications",
+          "status": 200,
+          "bytes": 43381,
+          "sha256": "455dfeac725be0b303902a2af1c007445d48d44c8359f17e29c1fcdb3b3deb93",
+          "bodyFinishedEpoch": 1793365764617
+        },
+        {
+          "path": "/api/audit-log",
+          "status": 200,
+          "bytes": 16711,
+          "sha256": "0b69efb9c57287990477f462d518c5b6279d05ad2791610e0b3ce03f971b21f0",
+          "bodyFinishedEpoch": 1793365764961
+        }
+      ],
+      "errors": []
+    },
+    {
+      "kind": "audit",
+      "width": 1440,
+      "mode": "cold",
+      "run": 3,
+      "domMatchMs": 1015,
+      "bodyFinishedMs": 939.89990234375,
+      "completeMs": 1015,
+      "rows": 50,
+      "under2000ms": true,
+      "requiredBodyCompleted": true,
+      "freshDomMatched": true,
+      "api": [
+        {
+          "path": "/api/auth/me",
+          "status": 200,
+          "bytes": 6550,
+          "sha256": "c6877825ac5e3875dc41b0faaf956b93e0e3e6395424044f451b29c21e3e2160",
+          "bodyFinishedEpoch": 1793365765792
+        },
+        {
+          "path": "/api/files",
+          "status": 200,
+          "bytes": 1488,
+          "sha256": "99638c42a2429abed60fd44480365aaac5372f75f7e2975bb536f74d21642a46",
+          "bodyFinishedEpoch": 1793365765815
+        },
+        {
+          "path": "/api/auth/activity",
+          "status": 200,
+          "bytes": 11,
+          "sha256": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
+          "bodyFinishedEpoch": 1793365765844
+        },
+        {
+          "path": "/api/push",
+          "status": 200,
+          "bytes": 350,
+          "sha256": "2bb473f6c89e43b7cc279c2a9850336622a36010eb92495dc6f1d0eaf2edd176",
+          "bodyFinishedEpoch": 1793365765844
+        },
+        {
+          "path": "/api/appearance",
+          "status": 200,
+          "bytes": 52,
+          "sha256": "887175287989c5622a940e4bab9947cfaf61b8db77b02d0c58f5393b15701287",
+          "bodyFinishedEpoch": 1793365765844
+        },
+        {
+          "path": "/api/notifications",
+          "status": 200,
+          "bytes": 43381,
+          "sha256": "455dfeac725be0b303902a2af1c007445d48d44c8359f17e29c1fcdb3b3deb93",
+          "bodyFinishedEpoch": 1793365765859
+        },
+        {
+          "path": "/api/audit-log",
+          "status": 200,
+          "bytes": 16711,
+          "sha256": "0b69efb9c57287990477f462d518c5b6279d05ad2791610e0b3ce03f971b21f0",
+          "bodyFinishedEpoch": 1793365766313
+        }
+      ],
+      "errors": []
+    },
+    {
+      "kind": "audit",
+      "width": 1440,
+      "mode": "warm",
+      "run": 1,
+      "domMatchMs": 982,
+      "bodyFinishedMs": 925.800048828125,
+      "completeMs": 982,
+      "rows": 50,
+      "under2000ms": true,
+      "requiredBodyCompleted": true,
+      "freshDomMatched": true,
+      "api": [
+        {
+          "path": "/api/auth/me",
+          "status": 200,
+          "bytes": 6550,
+          "sha256": "c6877825ac5e3875dc41b0faaf956b93e0e3e6395424044f451b29c21e3e2160",
+          "bodyFinishedEpoch": 1793365768423
+        },
+        {
+          "path": "/api/files",
+          "status": 200,
+          "bytes": 1488,
+          "sha256": "99638c42a2429abed60fd44480365aaac5372f75f7e2975bb536f74d21642a46",
+          "bodyFinishedEpoch": 1793365768599
+        },
+        {
+          "path": "/api/auth/activity",
+          "status": 200,
+          "bytes": 11,
+          "sha256": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
+          "bodyFinishedEpoch": 1793365768626
+        },
+        {
+          "path": "/api/appearance",
+          "status": 200,
+          "bytes": 52,
+          "sha256": "887175287989c5622a940e4bab9947cfaf61b8db77b02d0c58f5393b15701287",
+          "bodyFinishedEpoch": 1793365768626
+        },
+        {
+          "path": "/api/push",
+          "status": 200,
+          "bytes": 350,
+          "sha256": "2bb473f6c89e43b7cc279c2a9850336622a36010eb92495dc6f1d0eaf2edd176",
+          "bodyFinishedEpoch": 1793365768626
+        },
+        {
+          "path": "/api/notifications",
+          "status": 200,
+          "bytes": 43381,
+          "sha256": "455dfeac725be0b303902a2af1c007445d48d44c8359f17e29c1fcdb3b3deb93",
+          "bodyFinishedEpoch": 1793365768654
+        },
+        {
+          "path": "/api/audit-log",
+          "status": 200,
+          "bytes": 16711,
+          "sha256": "0b69efb9c57287990477f462d518c5b6279d05ad2791610e0b3ce03f971b21f0",
+          "bodyFinishedEpoch": 1793365769081
+        }
+      ],
+      "errors": []
+    },
+    {
+      "kind": "audit",
+      "width": 1440,
+      "mode": "warm",
+      "run": 2,
+      "domMatchMs": 811.5,
+      "bodyFinishedMs": 770.60009765625,
+      "completeMs": 811.5,
+      "rows": 50,
+      "under2000ms": true,
+      "requiredBodyCompleted": true,
+      "freshDomMatched": true,
+      "api": [
+        {
+          "path": "/api/auth/me",
+          "status": 200,
+          "bytes": 6550,
+          "sha256": "c6877825ac5e3875dc41b0faaf956b93e0e3e6395424044f451b29c21e3e2160",
+          "bodyFinishedEpoch": 1793365769592
+        },
+        {
+          "path": "/api/files",
+          "status": 200,
+          "bytes": 1488,
+          "sha256": "99638c42a2429abed60fd44480365aaac5372f75f7e2975bb536f74d21642a46",
+          "bodyFinishedEpoch": 1793365769724
+        },
+        {
+          "path": "/api/auth/activity",
+          "status": 200,
+          "bytes": 11,
+          "sha256": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
+          "bodyFinishedEpoch": 1793365769744
+        },
+        {
+          "path": "/api/appearance",
+          "status": 200,
+          "bytes": 52,
+          "sha256": "887175287989c5622a940e4bab9947cfaf61b8db77b02d0c58f5393b15701287",
+          "bodyFinishedEpoch": 1793365769744
+        },
+        {
+          "path": "/api/push",
+          "status": 200,
+          "bytes": 350,
+          "sha256": "2bb473f6c89e43b7cc279c2a9850336622a36010eb92495dc6f1d0eaf2edd176",
+          "bodyFinishedEpoch": 1793365769744
+        },
+        {
+          "path": "/api/notifications",
+          "status": 200,
+          "bytes": 43381,
+          "sha256": "455dfeac725be0b303902a2af1c007445d48d44c8359f17e29c1fcdb3b3deb93",
+          "bodyFinishedEpoch": 1793365769769
+        },
+        {
+          "path": "/api/audit-log",
+          "status": 200,
+          "bytes": 16711,
+          "sha256": "0b69efb9c57287990477f462d518c5b6279d05ad2791610e0b3ce03f971b21f0",
+          "bodyFinishedEpoch": 1793365770154
+        }
+      ],
+      "errors": []
+    },
+    {
+      "kind": "audit",
+      "width": 1440,
+      "mode": "warm",
+      "run": 3,
+      "domMatchMs": 893.2999999970198,
+      "bodyFinishedMs": 858.199951171875,
+      "completeMs": 893.2999999970198,
+      "rows": 50,
+      "under2000ms": true,
+      "requiredBodyCompleted": true,
+      "freshDomMatched": true,
+      "api": [
+        {
+          "path": "/api/auth/me",
+          "status": 200,
+          "bytes": 6550,
+          "sha256": "c6877825ac5e3875dc41b0faaf956b93e0e3e6395424044f451b29c21e3e2160",
+          "bodyFinishedEpoch": 1793365770601
+        },
+        {
+          "path": "/api/files",
+          "status": 200,
+          "bytes": 1488,
+          "sha256": "99638c42a2429abed60fd44480365aaac5372f75f7e2975bb536f74d21642a46",
+          "bodyFinishedEpoch": 1793365770763
+        },
+        {
+          "path": "/api/auth/activity",
+          "status": 200,
+          "bytes": 11,
+          "sha256": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
+          "bodyFinishedEpoch": 1793365770765
+        },
+        {
+          "path": "/api/appearance",
+          "status": 200,
+          "bytes": 52,
+          "sha256": "887175287989c5622a940e4bab9947cfaf61b8db77b02d0c58f5393b15701287",
+          "bodyFinishedEpoch": 1793365770765
+        },
+        {
+          "path": "/api/push",
+          "status": 200,
+          "bytes": 350,
+          "sha256": "2bb473f6c89e43b7cc279c2a9850336622a36010eb92495dc6f1d0eaf2edd176",
+          "bodyFinishedEpoch": 1793365770766
+        },
+        {
+          "path": "/api/notifications",
+          "status": 200,
+          "bytes": 43381,
+          "sha256": "455dfeac725be0b303902a2af1c007445d48d44c8359f17e29c1fcdb3b3deb93",
+          "bodyFinishedEpoch": 1793365770768
+        },
+        {
+          "path": "/api/audit-log",
+          "status": 200,
+          "bytes": 16711,
+          "sha256": "0b69efb9c57287990477f462d518c5b6279d05ad2791610e0b3ce03f971b21f0",
+          "bodyFinishedEpoch": 1793365771265
+        }
+      ],
+      "errors": []
+    },
+    {
+      "kind": "audit",
+      "width": 390,
+      "mode": "cold",
+      "run": 1,
+      "domMatchMs": 848.2999999970198,
+      "bodyFinishedMs": 807.5,
+      "completeMs": 848.2999999970198,
+      "rows": 50,
+      "under2000ms": true,
+      "requiredBodyCompleted": true,
+      "freshDomMatched": true,
+      "api": [
+        {
+          "path": "/api/auth/me",
+          "status": 200,
+          "bytes": 6550,
+          "sha256": "c6877825ac5e3875dc41b0faaf956b93e0e3e6395424044f451b29c21e3e2160",
+          "bodyFinishedEpoch": 1793365771770
+        },
+        {
+          "path": "/api/files",
+          "status": 200,
+          "bytes": 1488,
+          "sha256": "99638c42a2429abed60fd44480365aaac5372f75f7e2975bb536f74d21642a46",
+          "bodyFinishedEpoch": 1793365771905
+        },
+        {
+          "path": "/api/auth/activity",
+          "status": 200,
+          "bytes": 11,
+          "sha256": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
+          "bodyFinishedEpoch": 1793365771932
+        },
+        {
+          "path": "/api/push",
+          "status": 200,
+          "bytes": 350,
+          "sha256": "2bb473f6c89e43b7cc279c2a9850336622a36010eb92495dc6f1d0eaf2edd176",
+          "bodyFinishedEpoch": 1793365771932
+        },
+        {
+          "path": "/api/appearance",
+          "status": 200,
+          "bytes": 52,
+          "sha256": "887175287989c5622a940e4bab9947cfaf61b8db77b02d0c58f5393b15701287",
+          "bodyFinishedEpoch": 1793365771932
+        },
+        {
+          "path": "/api/notifications",
+          "status": 200,
+          "bytes": 43381,
+          "sha256": "455dfeac725be0b303902a2af1c007445d48d44c8359f17e29c1fcdb3b3deb93",
+          "bodyFinishedEpoch": 1793365771946
+        },
+        {
+          "path": "/api/audit-log",
+          "status": 200,
+          "bytes": 16711,
+          "sha256": "0b69efb9c57287990477f462d518c5b6279d05ad2791610e0b3ce03f971b21f0",
+          "bodyFinishedEpoch": 1793365772318
+        }
+      ],
+      "errors": []
+    },
+    {
+      "kind": "audit",
+      "width": 390,
+      "mode": "cold",
+      "run": 2,
+      "domMatchMs": 856.2000000029802,
+      "bodyFinishedMs": 813.89990234375,
+      "completeMs": 856.2000000029802,
+      "rows": 50,
+      "under2000ms": true,
+      "requiredBodyCompleted": true,
+      "freshDomMatched": true,
+      "api": [
+        {
+          "path": "/api/auth/me",
+          "status": 200,
+          "bytes": 6550,
+          "sha256": "c6877825ac5e3875dc41b0faaf956b93e0e3e6395424044f451b29c21e3e2160",
+          "bodyFinishedEpoch": 1793365772872
+        },
+        {
+          "path": "/api/files",
+          "status": 200,
+          "bytes": 1488,
+          "sha256": "99638c42a2429abed60fd44480365aaac5372f75f7e2975bb536f74d21642a46",
+          "bodyFinishedEpoch": 1793365773007
+        },
+        {
+          "path": "/api/auth/activity",
+          "status": 200,
+          "bytes": 11,
+          "sha256": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
+          "bodyFinishedEpoch": 1793365773024
+        },
+        {
+          "path": "/api/push",
+          "status": 200,
+          "bytes": 350,
+          "sha256": "2bb473f6c89e43b7cc279c2a9850336622a36010eb92495dc6f1d0eaf2edd176",
+          "bodyFinishedEpoch": 1793365773035
+        },
+        {
+          "path": "/api/appearance",
+          "status": 200,
+          "bytes": 52,
+          "sha256": "887175287989c5622a940e4bab9947cfaf61b8db77b02d0c58f5393b15701287",
+          "bodyFinishedEpoch": 1793365773035
+        },
+        {
+          "path": "/api/notifications",
+          "status": 200,
+          "bytes": 43381,
+          "sha256": "455dfeac725be0b303902a2af1c007445d48d44c8359f17e29c1fcdb3b3deb93",
+          "bodyFinishedEpoch": 1793365773047
+        },
+        {
+          "path": "/api/audit-log",
+          "status": 200,
+          "bytes": 16711,
+          "sha256": "0b69efb9c57287990477f462d518c5b6279d05ad2791610e0b3ce03f971b21f0",
+          "bodyFinishedEpoch": 1793365773418
+        }
+      ],
+      "errors": []
+    },
+    {
+      "kind": "audit",
+      "width": 390,
+      "mode": "cold",
+      "run": 3,
+      "domMatchMs": 972.9000000059605,
+      "bodyFinishedMs": 932.60009765625,
+      "completeMs": 972.9000000059605,
+      "rows": 50,
+      "under2000ms": true,
+      "requiredBodyCompleted": true,
+      "freshDomMatched": true,
+      "api": [
+        {
+          "path": "/api/auth/me",
+          "status": 200,
+          "bytes": 6550,
+          "sha256": "c6877825ac5e3875dc41b0faaf956b93e0e3e6395424044f451b29c21e3e2160",
+          "bodyFinishedEpoch": 1793365773972
+        },
+        {
+          "path": "/api/files",
+          "status": 200,
+          "bytes": 1488,
+          "sha256": "99638c42a2429abed60fd44480365aaac5372f75f7e2975bb536f74d21642a46",
+          "bodyFinishedEpoch": 1793365774124
+        },
+        {
+          "path": "/api/push",
+          "status": 200,
+          "bytes": 350,
+          "sha256": "2bb473f6c89e43b7cc279c2a9850336622a36010eb92495dc6f1d0eaf2edd176",
+          "bodyFinishedEpoch": 1793365774127
+        },
+        {
+          "path": "/api/auth/activity",
+          "status": 200,
+          "bytes": 11,
+          "sha256": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
+          "bodyFinishedEpoch": 1793365774127
+        },
+        {
+          "path": "/api/appearance",
+          "status": 200,
+          "bytes": 52,
+          "sha256": "887175287989c5622a940e4bab9947cfaf61b8db77b02d0c58f5393b15701287",
+          "bodyFinishedEpoch": 1793365774127
+        },
+        {
+          "path": "/api/notifications",
+          "status": 200,
+          "bytes": 43381,
+          "sha256": "455dfeac725be0b303902a2af1c007445d48d44c8359f17e29c1fcdb3b3deb93",
+          "bodyFinishedEpoch": 1793365774130
+        },
+        {
+          "path": "/api/audit-log",
+          "status": 200,
+          "bytes": 16711,
+          "sha256": "0b69efb9c57287990477f462d518c5b6279d05ad2791610e0b3ce03f971b21f0",
+          "bodyFinishedEpoch": 1793365774642
+        }
+      ],
+      "errors": []
+    },
+    {
+      "kind": "audit",
+      "width": 390,
+      "mode": "warm",
+      "run": 1,
+      "domMatchMs": 896,
+      "bodyFinishedMs": 855,
+      "completeMs": 896,
+      "rows": 50,
+      "under2000ms": true,
+      "requiredBodyCompleted": true,
+      "freshDomMatched": true,
+      "api": [
+        {
+          "path": "/api/auth/me",
+          "status": 200,
+          "bytes": 6550,
+          "sha256": "c6877825ac5e3875dc41b0faaf956b93e0e3e6395424044f451b29c21e3e2160",
+          "bodyFinishedEpoch": 1793365776137
+        },
+        {
+          "path": "/api/files",
+          "status": 200,
+          "bytes": 1488,
+          "sha256": "99638c42a2429abed60fd44480365aaac5372f75f7e2975bb536f74d21642a46",
+          "bodyFinishedEpoch": 1793365776253
+        },
+        {
+          "path": "/api/push",
+          "status": 200,
+          "bytes": 350,
+          "sha256": "2bb473f6c89e43b7cc279c2a9850336622a36010eb92495dc6f1d0eaf2edd176",
+          "bodyFinishedEpoch": 1793365776258
+        },
+        {
+          "path": "/api/auth/activity",
+          "status": 200,
+          "bytes": 11,
+          "sha256": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
+          "bodyFinishedEpoch": 1793365776258
+        },
+        {
+          "path": "/api/appearance",
+          "status": 200,
+          "bytes": 52,
+          "sha256": "887175287989c5622a940e4bab9947cfaf61b8db77b02d0c58f5393b15701287",
+          "bodyFinishedEpoch": 1793365776258
+        },
+        {
+          "path": "/api/notifications",
+          "status": 200,
+          "bytes": 43381,
+          "sha256": "455dfeac725be0b303902a2af1c007445d48d44c8359f17e29c1fcdb3b3deb93",
+          "bodyFinishedEpoch": 1793365776260
+        },
+        {
+          "path": "/api/audit-log",
+          "status": 200,
+          "bytes": 16711,
+          "sha256": "0b69efb9c57287990477f462d518c5b6279d05ad2791610e0b3ce03f971b21f0",
+          "bodyFinishedEpoch": 1793365776807
+        }
+      ],
+      "errors": []
+    },
+    {
+      "kind": "audit",
+      "width": 390,
+      "mode": "warm",
+      "run": 2,
+      "domMatchMs": 751.4000000059605,
+      "bodyFinishedMs": 700,
+      "completeMs": 751.4000000059605,
+      "rows": 50,
+      "under2000ms": true,
+      "requiredBodyCompleted": true,
+      "freshDomMatched": true,
+      "api": [
+        {
+          "path": "/api/auth/me",
+          "status": 200,
+          "bytes": 6550,
+          "sha256": "c6877825ac5e3875dc41b0faaf956b93e0e3e6395424044f451b29c21e3e2160",
+          "bodyFinishedEpoch": 1793365777280
+        },
+        {
+          "path": "/api/files",
+          "status": 200,
+          "bytes": 1488,
+          "sha256": "99638c42a2429abed60fd44480365aaac5372f75f7e2975bb536f74d21642a46",
+          "bodyFinishedEpoch": 1793365777298
+        },
+        {
+          "path": "/api/auth/activity",
+          "status": 200,
+          "bytes": 11,
+          "sha256": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
+          "bodyFinishedEpoch": 1793365777309
+        },
+        {
+          "path": "/api/push",
+          "status": 200,
+          "bytes": 350,
+          "sha256": "2bb473f6c89e43b7cc279c2a9850336622a36010eb92495dc6f1d0eaf2edd176",
+          "bodyFinishedEpoch": 1793365777309
+        },
+        {
+          "path": "/api/appearance",
+          "status": 200,
+          "bytes": 52,
+          "sha256": "887175287989c5622a940e4bab9947cfaf61b8db77b02d0c58f5393b15701287",
+          "bodyFinishedEpoch": 1793365777309
+        },
+        {
+          "path": "/api/notifications",
+          "status": 200,
+          "bytes": 43381,
+          "sha256": "455dfeac725be0b303902a2af1c007445d48d44c8359f17e29c1fcdb3b3deb93",
+          "bodyFinishedEpoch": 1793365777339
+        },
+        {
+          "path": "/api/audit-log",
+          "status": 200,
+          "bytes": 16711,
+          "sha256": "0b69efb9c57287990477f462d518c5b6279d05ad2791610e0b3ce03f971b21f0",
+          "bodyFinishedEpoch": 1793365777724
+        }
+      ],
+      "errors": []
+    },
+    {
+      "kind": "audit",
+      "width": 390,
+      "mode": "warm",
+      "run": 3,
+      "domMatchMs": 769.5,
+      "bodyFinishedMs": 727.800048828125,
+      "completeMs": 769.5,
+      "rows": 50,
+      "under2000ms": true,
+      "requiredBodyCompleted": true,
+      "freshDomMatched": true,
+      "api": [
+        {
+          "path": "/api/auth/me",
+          "status": 200,
+          "bytes": 6550,
+          "sha256": "c6877825ac5e3875dc41b0faaf956b93e0e3e6395424044f451b29c21e3e2160",
+          "bodyFinishedEpoch": 1793365778175
+        },
+        {
+          "path": "/api/files",
+          "status": 200,
+          "bytes": 1488,
+          "sha256": "99638c42a2429abed60fd44480365aaac5372f75f7e2975bb536f74d21642a46",
+          "bodyFinishedEpoch": 1793365778294
+        },
+        {
+          "path": "/api/auth/activity",
+          "status": 200,
+          "bytes": 11,
+          "sha256": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
+          "bodyFinishedEpoch": 1793365778313
+        },
+        {
+          "path": "/api/push",
+          "status": 200,
+          "bytes": 350,
+          "sha256": "2bb473f6c89e43b7cc279c2a9850336622a36010eb92495dc6f1d0eaf2edd176",
+          "bodyFinishedEpoch": 1793365778313
+        },
+        {
+          "path": "/api/appearance",
+          "status": 200,
+          "bytes": 52,
+          "sha256": "887175287989c5622a940e4bab9947cfaf61b8db77b02d0c58f5393b15701287",
+          "bodyFinishedEpoch": 1793365778313
+        },
+        {
+          "path": "/api/notifications",
+          "status": 200,
+          "bytes": 43381,
+          "sha256": "455dfeac725be0b303902a2af1c007445d48d44c8359f17e29c1fcdb3b3deb93",
+          "bodyFinishedEpoch": 1793365778336
+        },
+        {
+          "path": "/api/audit-log",
+          "status": 200,
+          "bytes": 16711,
+          "sha256": "0b69efb9c57287990477f462d518c5b6279d05ad2791610e0b3ce03f971b21f0",
+          "bodyFinishedEpoch": 1793365778708
+        }
+      ],
+      "errors": []
+    }
+  ]
+}

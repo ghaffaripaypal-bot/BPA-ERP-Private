@@ -1,0 +1,11 @@
+✔ actual benchmark drain includes response bodies whose headers arrive after target completion (2.6255ms)
+✔ a never-idle connection has a bounded drain deadline (10.6384ms)
+✔ a late body cannot bypass the same deadline after network idle (15.6897ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 115.4228
