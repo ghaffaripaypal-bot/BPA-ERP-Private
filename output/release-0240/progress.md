@@ -1,0 +1,19 @@
+# SDD ledger — plan: docs/superpowers/plans/2026-10-30-reports-0240-release.md
+
+- Owner30Oct explicitly authorizes reports dd3b8636 publication0.24.0, strict0116/117 guard, fulltests, merge master, fresh backup+independentrestore, Liara/read-onlyAC and rollback on failure. No businesswrites/SMS/newfees/guesseddata.
+- Basebranch codex/reports-apk4; remote github/master freshly5fd821c2; localmaster74a447f3 notcheckedout. No integration/push/deploy yet.
+- Live readonly independentlyverified0.23.1/ac0569505b15bcde87ffca0a610cbb5a8c0681c2,172tables/38receiptpaths,integrityok/FK0. All96runtimefiles match oldfrozenartifact; LinuxNode24.21.0/sqliteSharpPASS/separatebackupmount. Proofs live-before.json,old-runtime-full-proof.json.
+- Oldartifact independentlycopied from priorfinancecheckout stage;196contextfiles/context5bd7ce3fb7f05228cde1d71cbd35709152256e39ead52e85291c37730156be68; receipt38exact andverifiednativearchiveunchanged. rollback-frozen.json. This is oldcode, notcandidate-derived.
+- ProviderGET only: ACTIVE/scale1/zeroDowntimefalse; activeplatformbackup-gated-maintenance. maxDaily20/today0 observed beforemutations; recheckbeforepublication, reserve candidate+rollbackcapacity. No planupgrade.
+- Manager sessioninitially0; ownerloggedin onrequest; sessionreadinessnow1validmanager. Privatecookiesonlyauth-sessions.private.json, neverprint/stage. UseexistingGETonly, blockPOSTauthactivity/browserbusinesswrites.
+- Privatefixtureauditcompletedreadonly;11exactfiles copied75MB withsource/desthashverified, originalsuntouched. fixture-inputs.json,fixture-readiness.md. Allold18privateunit/7browserfileprereqsavailable. PrepareLiara-triallocallyafterfinalbuild. Runportableoptionalconsumptionbranchseparately asprivatebranchselectsintentionalportableSKIP. Verifyall11hashesaftertests.
+- Task1 guardimpl20158e5/evidencec4bd680/EOL2daf585b,92focusedPASS. InitialAstrareview andworker latercapacityerror; originalworkerresumedsuccessfully. IndependentTerraxhighreviewproved2P2: plainobject__proto__ tableomit andinvalidUTF8TEXTbytecollapse. guard-independent-review.md. Nootherconfirmedfindings.
+- Task1 fixround1/5 originalguard_0240 active. ActualRED45pass2fail; fixes0.24-only nullprototype+SQLitetypeof/hexTEXT. 0231untouched. Serializedresumeexceedsold7000(7133), correctlyFAIL, notbypassed.
+- Ruling: allow serializermetadata DRY deriving requiredMigrations from embedded reviewed releasePaths migrationfilenames ONLY with exactall31ID/order equivalencetest and adversarialintent tests. Reason: remove duplicatedliteral metadata to fit unchanged7000budget; no policy/gatechange. Costifwrong: remotevalidationrefusespublication, failclosed/rework, neveradmitfuturemigration. Keep pathsfrozen, neverderivefromuntrustedintent; reviewerchecksfixdiff.
+- Task2 next AFTERguardreviewclean: recovery-version-brief.md (exact0231fixedbaseline38paths/max115, preserveoldercontracts; version0.24.0 surfaces). Do notadmit116/117globallyintoold0231recovery. Rootowns boundedpostcandidatecode-onlyrollbackoperationalproof.
+- Then finalfrozenunitconcurrency2+portablebranch+type/build+freshdistartifactchecks+fullbrowserallfiles withexactprivatefixtures; resolveactualfailuresandreview, no unboundedpnpmtest.
+- Rootownsproductioncoordination: candidate+rollbackfreeze, freshindependentbackup, masterintegration/push, failclosedpublication; recordallACreadonly statuses androllbackonfailure. Freshbackupnotexecutedyet; no productionmutation.
+- Releasecard bpa_erp-apk.4.9 inprogress; bpa_erp-lov inprogress. No reports/livecardsclosedforthisreleaseyet.
+
+- Task1 fixround1:2priorP2ADDRESSED,newwide-tableP2found; fixround2 d7aef0d2/evidence2cd26db7 108PASS, independentlyAPPROVED0open. Oneoutputpercell preservesTEXThex/BigInt/REAL/BLOB/NULL; 2000cols/hostmarkerwidth tested. Exactmetadata32IDs086..117 (initial31mentioncounttypo superseded). Task1LOCALcomplete; central/actualbackupbudget/livegatepending. Task2 freshrecovery_version_0240activebase2cd26db7.
+
