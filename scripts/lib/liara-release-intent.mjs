@@ -103,10 +103,11 @@ export async function finalizeRelease({intent,id,database,applyMigrations,backup
  if(reports)schemaShape(false);
  const capture=()=>database.transaction(()=>{
   const schema=database.prepare('SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY type,name').all();
-  const tables={};for(const {name}of schema.filter(row=>row.type==='table')){
-   const projection=reports&&name==='production_plans'?planColumns.map(quote).join(','):'*';
-   const statement=database.prepare('SELECT '+projection+' FROM '+quote(name)).safeIntegers(true).raw(true),idColumn=statement.columns().findIndex(column=>column.name==='id');
-   const rows=statement.all().filter(row=>name!=='host_schema_updates'||!allowedMarkers.includes(row[idColumn])||oldMarkerIds.has(row[idColumn])).map(row=>JSON.stringify(row.map(value=>typeof value==='bigint'?['integer',value.toString()]:ArrayBuffer.isView(value)?['blob',Array.from(value)]:reports&&typeof value==='number'?['real',Object.is(value,-0)?'-0':String(value)]:[typeof value,value]))).sort();
+  const tables=reports?Object.create(null):{};for(const {name}of schema.filter(row=>row.type==='table')){
+   const marker=name==='host_schema_updates';let projection='*';
+   if(reports){const columns=name==='production_plans'?planColumns:database.prepare('SELECT * FROM '+quote(name)+' LIMIT 0').columns().map(c=>c.name);projection=(marker?'id,':'')+columns.map(c=>{c=quote(c);return 'typeof('+c+'),CASE typeof('+c+") WHEN 'text' THEN hex("+c+') ELSE '+c+' END';}).join(',');}
+   const statement=database.prepare('SELECT '+projection+' FROM '+quote(name)).safeIntegers(true).raw(true),idColumn=reports?0:statement.columns().findIndex(column=>column.name==='id');
+   const rows=statement.all().filter(row=>!marker||!allowedMarkers.includes(row[idColumn])||oldMarkerIds.has(row[idColumn])).map(row=>JSON.stringify((reports&&marker?row.slice(1):row).map(value=>typeof value==='bigint'?['integer',value.toString()]:ArrayBuffer.isView(value)?['blob',Array.from(value)]:reports&&typeof value==='number'?['real',Object.is(value,-0)?'-0':String(value)]:[typeof value,value]))).sort();
    tables[name]={count:rows.length,sha256:digestText(JSON.stringify(rows))};
   }return {schema,tables};
  })();
@@ -127,7 +128,13 @@ export async function finalizeRelease({intent,id,database,applyMigrations,backup
 }
 
 // Serialized from the same helpers tested above; never imports new code from an unverified image.
-function remoteLibrary(functions=[validateBackup,validateIntent,loadIntent,verifyRuntime,finalizeRelease]){return `const fs=require('node:fs/promises'),path=require('node:path'),{createHash}=require('node:crypto');const releasePaths=${JSON.stringify(releasePaths)},requiredMigrations=${JSON.stringify(requiredMigrations)},intentDirectory=${JSON.stringify(intentDirectory)};const digestText=${digestText.toString()},reviewedReleaseVersion=${reviewedReleaseVersion.toString()};${functions.map(f=>f.toString()).join('\n')}`;}
+function remoteLibrary(functions=[validateBackup,validateIntent,loadIntent,verifyRuntime,finalizeRelease]){
+ const migrationIds="releasePaths.filter(p=>p.startsWith('release-migrations/')).map(p=>p.slice(19,-4).replaceAll('_','-'))";
+ // Share the verified filename metadata on the wire. Refuse serialization if a
+ // future migration breaks the current exact id/filename correspondence.
+ if(JSON.stringify(releasePaths.filter(p=>p.startsWith('release-migrations/')).map(p=>p.slice(19,-4).replaceAll('_','-')))!==JSON.stringify(requiredMigrations))throw Error('SERIALIZED_MIGRATIONS');
+ return `const fs=require('node:fs/promises'),path=require('node:path'),{createHash}=require('node:crypto');const releasePaths=${JSON.stringify(releasePaths)},requiredMigrations=${migrationIds},intentDirectory=${JSON.stringify(intentDirectory)};const digestText=${digestText.toString()},reviewedReleaseVersion=${reviewedReleaseVersion.toString()};${functions.map(f=>f.toString()).join('\n')}`;
+}
 function privateScript(body,functions){return `(async()=>{${remoteLibrary(functions)}if(process.env.BPA_ENVIRONMENT!=='liara-production'||process.env.BPA_PRODUCTION_ENABLED!=='0')return console.log('BPA_RELEASE_RESULT '+JSON.stringify({matched:false,reason:'maintenance-environment'}));if(process.getuid()===0){process.setgroups([]);process.setgid(1000);process.setuid(1000);}${body}})().catch(()=>{console.log('BPA_RELEASE_RESULT '+JSON.stringify({matched:false,reason:'intent-or-operation-failed'}));process.exitCode=1;});`;}
 // Persistence validates the same complete intent/backup contract, but never runs
 // runtime verification or finalization. Omit only those unused serialized helpers

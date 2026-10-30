@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import * as crypto from 'node:crypto';
 import {createRequire} from 'node:module';
-import {createIntent,validateIntent,digestText,releasePaths,requiredMigrations,finalizeRelease,persistIntent,finalizeIntentScript} from '../scripts/lib/liara-release-intent.mjs';
+import {createIntent,validateIntent,digestText,releasePaths,requiredMigrations,finalizeRelease,persistIntent,persistIntentScript,finalizeIntentScript} from '../scripts/lib/liara-release-intent.mjs';
 import {applyPublisherReleaseMigrations as publisher,applyAdditiveReleaseMigrations as startup} from '../deployment/node-host/release-migrations.mjs';
 import {liaraMaintenanceCommand} from '../scripts/lib/liara-maintenance-command.mjs';
 
@@ -31,7 +31,9 @@ async function fixture(){
    CREATE TABLE audit_events(id TEXT PRIMARY KEY,created_at TEXT,area TEXT,created_by_name TEXT,payload BLOB); INSERT INTO audit_events VALUES('SYN-A','old','synthetic','synthetic',X'0001FF');
    CREATE TABLE payroll(id INTEGER PRIMARY KEY,amount INTEGER,payload BLOB); INSERT INTO payroll VALUES(1,9007199254740993,X'0001FF');
    CREATE TABLE ledger(id INTEGER PRIMARY KEY,amount); INSERT INTO ledger VALUES(1,1.5),(2,1e999);
-   CREATE TABLE "odd table"(id TEXT PRIMARY KEY,value TEXT); INSERT INTO "odd table" VALUES('SYN-O','keep');`);
+   CREATE TABLE "odd table"(id TEXT PRIMARY KEY,value TEXT); INSERT INTO "odd table" VALUES('SYN-O','keep');
+   CREATE TABLE "__proto__"(id TEXT PRIMARY KEY,value TEXT); INSERT INTO "__proto__" VALUES('SYN-PROTO','keep');
+   CREATE TABLE "broken text"(id TEXT PRIMARY KEY,value TEXT); INSERT INTO "broken text" VALUES('SYN-TEXT',CAST(X'80' AS TEXT));`);
   for(const id of requiredMigrations.filter(id=>!additions.includes(id)))db.prepare('INSERT INTO host_schema_updates(id,applied_at) VALUES(?,?)').run(id,'old');
   db.exec("INSERT INTO host_schema_updates(id,applied_at) VALUES('legacy-retained','old')");
   const receipts=path.join(directory,'receipts'),options={intent,id:prepared.id,database:db,directory,receipts,environment};
@@ -79,6 +81,8 @@ const mutations={
  'old plan cell':d=>d.exec("UPDATE production_plans SET name='changed'"),
  'new product cell backfill':d=>d.exec("UPDATE production_plans SET product_id='SYN-P'"),
  'quoted table cell':d=>d.exec('UPDATE "odd table" SET value=\'changed\''),
+ 'prototype-named table cell':d=>d.exec('UPDATE "__proto__" SET value=\'changed\''),
+ 'invalid UTF-8 TEXT bytes':d=>{assert.deepEqual(d.prepare('SELECT typeof(value) type,hex(value) bytes FROM "broken text"').get(),{type:'text',bytes:'80'});d.exec('UPDATE "broken text" SET value=CAST(X\'81\' AS TEXT)');assert.deepEqual(d.prepare('SELECT typeof(value) type,hex(value) bytes FROM "broken text"').get(),{type:'text',bytes:'81'});},
  'existing migration marker':d=>d.prepare('UPDATE host_schema_updates SET applied_at=? WHERE id=?').run('tampered',requiredMigrations[0]),
  'unrelated marker addition':d=>d.exec("INSERT INTO host_schema_updates(id) VALUES('0118-rogue')"),
  'unrelated marker deletion':d=>d.prepare('DELETE FROM host_schema_updates WHERE id=?').run('legacy-retained'),
@@ -151,7 +155,23 @@ test('0240 preserves a representative repository pre116 schema through actual pu
  }finally{d.close();await f.close();}
 });
 
-for(const attack of [false,true])test('0240 emitted finalizer executes actual116117 SQLite within command budget; attack='+attack,async()=>{
+test('serialized reviewed metadata preserves every exact migration ID and order; malformed wire lists cannot persist',async()=>{
+ const f=await fixture(),outputs=[];try{
+  const redirect=name=>typeof name==='string'&&/^[/\\]app[/\\]/.test(name)?path.join(f.directory,name.slice(4)):name;
+  const fakeFs=new Proxy(fs,{get:(target,key)=>typeof target[key]==='function'?((...args)=>target[key](redirect(args[0]),...args.slice(1))):target[key]});
+  for(const change of [null,ids=>ids.slice(1),ids=>['unreviewed-marker',...ids.slice(1)],ids=>[...ids].reverse()]){
+   const intent=structuredClone(f.prepared.intent);if(change)intent.requiredMigrations=change(intent.requiredMigrations);
+   const text=JSON.stringify(intent),id=digestText(text),script=persistIntentScript({id,text});
+   const run=new Function('require','process','console','return '+script);
+   await run(name=>({'node:fs/promises':fakeFs,'node:path':path,'node:crypto':crypto}[name]),{env:environment,getuid:()=>1000},{log:value=>outputs.push(value)});
+   const result=JSON.parse(outputs.pop().slice(19)),file=path.join(f.directory,'data/maintenance/prepared-releases',id+'.json');
+   if(change){assert.equal(result.reason,'intent-or-operation-failed');assert.equal(await fs.access(file).then(()=>true,()=>false),false);}
+   else{assert.equal(result.persisted,true);assert.deepEqual(JSON.parse(await fs.readFile(file,'utf8')).requiredMigrations,requiredMigrations);}
+  }
+ }finally{await f.close();}
+});
+
+for(const attack of ['none','BigInt cell','prototype-named table cell','invalid UTF-8 TEXT bytes'])test('0240 emitted finalizer executes actual116117 SQLite within command budget; attack='+attack,async()=>{
  const f=await fixture(),outputs=[],slot='__bpa0240Serialized';try{
   assert.equal(validateIntent(f.prepared.text,f.prepared.id).version,'0.24.0');
   await persistIntent(path.join(f.directory,'data/maintenance/prepared-releases'),f.prepared);
@@ -160,14 +180,14 @@ for(const attack of [false,true])test('0240 emitted finalizer executes actual116
   assert.ok(liaraMaintenanceCommand(emitted).startsWith('node -e '));
   const redirect=name=>typeof name==='string'&&/^[/\\]app[/\\]/.test(name)?path.join(f.directory,name.slice(4)):name;
   const fakeFs=new Proxy(fs,{get:(target,key)=>typeof target[key]==='function'?((...args)=>target[key](redirect(args[0]),...args.slice(1))):target[key]});
-  globalThis[slot]={db:f.db,applyPublisherReleaseMigrations:async(...args)=>{const result=await applyPublisherReleaseMigrations(...args);if(attack)f.db.exec('UPDATE payroll SET amount=1');return result;}};
+  globalThis[slot]={db:f.db,applyPublisherReleaseMigrations:async(...args)=>{const result=await applyPublisherReleaseMigrations(...args);if(attack!=='none')mutations[attack](f.db);return result;}};
   const sqlite='data:text/javascript,'+encodeURIComponent(`export class SqliteBinding{constructor(){this.database=globalThis.${slot}.db;}close(){}}`);
   const migrations='data:text/javascript,'+encodeURIComponent(`export const applyPublisherReleaseMigrations=(...args)=>globalThis.${slot}.applyPublisherReleaseMigrations(...args);`);
   const script=emitted.replace("import('/app/sqlite.mjs')",`import(${JSON.stringify(sqlite)})`).replace("import('/app/release-migrations.mjs')",`import(${JSON.stringify(migrations)})`);
   const run=new Function('require','process','console','return '+script);
   await run(name=>({'node:fs/promises':fakeFs,'node:path':path,'node:crypto':crypto}[name]),{env:environment,getuid:()=>1000},{log:value=>outputs.push(value)});
   const result=JSON.parse(outputs.pop().slice(19));
-  if(attack){assert.equal(result.reason,'intent-or-operation-failed');assert.equal(await fs.access(path.join(f.directory,'data/maintenance/release-receipts/0.24.0.json')).then(()=>true,()=>false),false);return;}
+  if(attack!=='none'){assert.equal(result.reason,'intent-or-operation-failed');assert.equal(await fs.access(path.join(f.directory,'data/maintenance/release-receipts/0.24.0.json')).then(()=>true,()=>false),false);return;}
   assert.equal(result.verified,true);assert.equal(result.preservingRows,true);assert.deepEqual(result.applied,additions);
   const receipt=JSON.parse(await fs.readFile(path.join(f.directory,'data/maintenance/release-receipts/0.24.0.json'),'utf8'));assert.deepEqual(receipt.backup,fresh);assert.deepEqual(receipt.preparedBackup,backup);
  }finally{delete globalThis[slot];await f.close();}
