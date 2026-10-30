@@ -1,5 +1,36 @@
 # Local alerts benchmark — 30 October 2026
 
+## Canonical follow-up runner
+
+The historical measurements below retain their original artifact/data scope.
+The follow-up uses a newly pinned canonical stage, the verified ECD expected
+database copy, and five repeats for each 1440/390 × cold/warm cell. Cold still
+uses a fresh context with cache disabled; warm still excludes one recorded prime
+per width and uses normal HTTP cache. No Playwright routing is used for timing.
+
+The original observer `completeMs` and `skeletonMs` stay at their original DOM
+events. After freezing them, the runner reuses the reports collector's bounded
+15-second network-idle/body drain, including headers arriving late. A separate
+`requiredBodyEndMs` is the latest browser Resource Timing `responseEnd` of all
+five successful alert sources. `fullBodyDomCompleteMs` is their maximum with raw
+DOM completion; the unchanged full-body/DOM target is strictly below 2000 ms and
+skeleton strictly below 200 ms. The drain and font proof never enter either
+timestamp. Timing failures remain raw samples; runtime/collector failures save
+an invalid diagnostic and cannot produce a complete passing cohort.
+
+All five fresh JSON bodies are checked against counts/cards from the actual
+production `SystemAlertsView` through the existing source adapter, after timing.
+No copied business predicate or manufactured UI is used. API no-store headers,
+unblocked real reads, font faces actually loaded as Vazir/BPA-Vazir, active CSS,
+visibility, no overflow, and zero browser/console/CSP errors are required.
+
+Source snapshots before/after bind all app files, both build helpers, the shell
+sync script, Vite/package/lock/font inputs, the runner and its actual helper
+imports, and the exact Git HEAD. Read-only typed row/schema fingerprints exclude
+only test sessions/host jobs and must remain equal. Original DB/archive SHA and
+separate served-artifact binding are also required. Public evidence contains
+hashes/counts; copies, credentials and raw data stay private and local.
+
 This directory is local profiling evidence. No Liara command, push, production
 session, external business request or publication was used. The two native hosts
 and two read-only proxies have been stopped. The original encrypted archive and
