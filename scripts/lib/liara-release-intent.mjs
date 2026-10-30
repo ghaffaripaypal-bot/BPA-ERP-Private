@@ -12,8 +12,8 @@ export function validateBackup(backup){
  return backup;
 }
 
-// The owner authorized0.23.1 specifically; future release families remain closed.
-export function reviewedReleaseVersion(version){return /^0\.22\.\d+$/.test(version||'')||version==='0.23.1';}
+// Only exact owner-reviewed releases extend the older release family.
+export function reviewedReleaseVersion(version){return /^0\.22\.\d+$/.test(version||'')||version==='0.23.1'||version==='0.24.0';}
 export function validateIntent(text,id){
  if(typeof text!=='string'||Buffer.byteLength(text)>65536||!/^[a-f0-9]{64}$/.test(id)||digestText(text)!==id)throw Error('INTENT_DIGEST');
  let intent;try{intent=JSON.parse(text);}catch{throw Error('INTENT_JSON');}
@@ -71,20 +71,42 @@ export async function verifyRuntime(intent,{directory='/app',environment=process
  if(config.version!==intent.version)return {matched:false,reason:'version-mismatch'};
  return {matched:true,reason:'matched'};
 }
+// Raw row values stay in memory. 0231 retains its original additive policy;
+// 0240 permits only the reviewed indexes and exact nullable117 ALTER. Existing
+// marker rows are never exempt, and preexisting new shapes must be compatible.
 export async function finalizeRelease({intent,id,database,applyMigrations,backup=intent.backup,directory='/app',receipts='/app/data/maintenance/release-receipts',environment=process.env}){
  validateBackup(backup);
  const match=await verifyRuntime(intent,{directory,environment});if(!match.matched)return match;
  const integrity=()=>{if(database.prepare('PRAGMA integrity_check').get().integrity_check!=='ok'||database.prepare('PRAGMA foreign_key_check').all().length)throw Error('SQL_INTEGRITY');};
  integrity();
- // Only this owner-authorized additive release may publish after proving every
- // pre-existing row and schema definition unchanged. Keep raw values in memory.
- const preserving=intent.version==='0.23.1',allowedMarkers=['0114-leave-entitlement','0115-manual-attendance'];
+ const reports=intent.version==='0.24.0',preserving=intent.version==='0.23.1'||reports,allowedMarkers=reports?['0116-audit-report-keyset','0117-monthly-plan-product']:['0114-leave-entitlement','0115-manual-attendance'];
  const oldMarkerIds=preserving?new Set(database.prepare('SELECT id FROM host_schema_updates').all().map(row=>row.id)):null;
+ const quote=name=>'"'+name.replaceAll('"','""')+'"',schemaError=()=>{throw Error('RELEASE_0240_SCHEMA_CHANGED');};
+ const indexes={idx_audit_report_created_id:'created_at DESC,id DESC',idx_audit_report_area_created_id:'area,created_at DESC,id DESC',idx_audit_report_user_created_id:'created_by_name,created_at DESC,id DESC'};
+ const productClause='product_id TEXT REFERENCES products(id) ON DELETE RESTRICT';
+ const planColumns=reports?database.prepare('PRAGMA table_xinfo(production_plans)').all().map(c=>c.name):null;
+ const schemaShape=complete=>{
+  const normalize=sql=>sql?.replace(/\s+/g,' ').replace(/\s*([(),])\s*/g,'$1').trim().toLowerCase();
+  for(const [name,columns]of Object.entries(indexes)){
+   const index=database.prepare('SELECT type,tbl_name,sql FROM sqlite_schema WHERE name=?').get(name);
+   if(index){if(index.type!=='index'||index.tbl_name!=='audit_events'||normalize(index.sql)!==normalize('CREATE INDEX '+name+' ON audit_events('+columns+')'))schemaError();}
+   else if(complete||oldMarkerIds.has(allowedMarkers[0]))schemaError();
+  }
+  const columns=database.prepare('PRAGMA table_xinfo(production_plans)').all(),column=columns.find(c=>c.name==='product_id');
+  if(!columns.length)schemaError();
+  if(column){
+   const foreign=database.prepare('PRAGMA foreign_key_list(production_plans)').all().filter(f=>f.from==='product_id');
+   const sql=database.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='production_plans'").get()?.sql;
+   if(column.type!=='TEXT'||column.notnull!==0||column.dflt_value!==null||column.pk!==0||column.hidden!==0||foreign.length!==1||foreign[0].seq!==0||foreign[0].table!=='products'||foreign[0].to!=='id'||foreign[0].on_delete!=='RESTRICT'||foreign[0].on_update!=='NO ACTION'||foreign[0].match!=='NONE'||!normalize(sql).endsWith(','+normalize(productClause)+')'))schemaError();
+  }else if(complete||oldMarkerIds.has(allowedMarkers[1]))schemaError();
+ };
+ if(reports)schemaShape(false);
  const capture=()=>database.transaction(()=>{
   const schema=database.prepare('SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY type,name').all();
   const tables={};for(const {name}of schema.filter(row=>row.type==='table')){
-   const statement=database.prepare('SELECT * FROM "'+name.replaceAll('"','""')+'"').safeIntegers(true).raw(true),idColumn=statement.columns().findIndex(column=>column.name==='id');
-   const rows=statement.all().filter(row=>name!=='host_schema_updates'||!allowedMarkers.includes(row[idColumn])||oldMarkerIds.has(row[idColumn])).map(row=>JSON.stringify(row.map(value=>typeof value==='bigint'?['integer',value.toString()]:ArrayBuffer.isView(value)?['blob',Array.from(value)]:[typeof value,value]))).sort();
+   const projection=reports&&name==='production_plans'?planColumns.map(quote).join(','):'*';
+   const statement=database.prepare('SELECT '+projection+' FROM '+quote(name)).safeIntegers(true).raw(true),idColumn=statement.columns().findIndex(column=>column.name==='id');
+   const rows=statement.all().filter(row=>name!=='host_schema_updates'||!allowedMarkers.includes(row[idColumn])||oldMarkerIds.has(row[idColumn])).map(row=>JSON.stringify(row.map(value=>typeof value==='bigint'?['integer',value.toString()]:ArrayBuffer.isView(value)?['blob',Array.from(value)]:reports&&typeof value==='number'?['real',Object.is(value,-0)?'-0':String(value)]:[typeof value,value]))).sort();
    tables[name]={count:rows.length,sha256:digestText(JSON.stringify(rows))};
   }return {schema,tables};
  })();
@@ -92,9 +114,12 @@ export async function finalizeRelease({intent,id,database,applyMigrations,backup
  const result=await applyMigrations(database,{environment:environment.BPA_ENVIRONMENT,productionEnabled:environment.BPA_PRODUCTION_ENABLED,backupVerified:backup.restored});
  for(const migration of intent.requiredMigrations)if(!database.prepare('SELECT 1 FROM host_schema_updates WHERE id=?').get(migration))throw Error('MIGRATION_MISSING');
  integrity();
+ if(reports){schemaShape(true);if(!planColumns.includes('product_id')&&database.prepare('SELECT 1 FROM production_plans WHERE product_id IS NOT NULL LIMIT 1').get())throw Error('RELEASE_0240_ROWS_CHANGED');}
  if(preserving){const after=capture(),schema=new Map(after.schema.map(row=>[row.type+'\0'+row.name,JSON.stringify(row)]));
-  if(before.schema.some(row=>schema.get(row.type+'\0'+row.name)!==JSON.stringify(row)))throw Error('RELEASE_0231_SCHEMA_CHANGED');
-  for(const [name,proof]of Object.entries(before.tables))if(JSON.stringify(after.tables[name])!==JSON.stringify(proof))throw Error('RELEASE_0231_ROWS_CHANGED');
+  const expected=row=>reports&&row.type==='table'&&row.name==='production_plans'&&!planColumns.includes('product_id')?{...row,sql:row.sql.replace(/\)\s*$/,', '+productClause+')')}:row;
+  if(before.schema.some(row=>schema.get(row.type+'\0'+row.name)!==JSON.stringify(expected(row))))throw Error(reports?'RELEASE_0240_SCHEMA_CHANGED':'RELEASE_0231_SCHEMA_CHANGED');
+  if(reports){const old=new Set(before.schema.map(row=>row.type+'\0'+row.name));if(after.schema.some(row=>!old.has(row.type+'\0'+row.name)&&!(row.type==='index'&&Object.hasOwn(indexes,row.name))))schemaError();}
+  for(const [name,proof]of Object.entries(before.tables))if(JSON.stringify(after.tables[name])!==JSON.stringify(proof))throw Error(reports?'RELEASE_0240_ROWS_CHANGED':'RELEASE_0231_ROWS_CHANGED');
  }
  const again=await verifyRuntime(intent,{directory,environment});if(!again.matched)return again;
  await fs.mkdir(receipts,{recursive:true,mode:0o700});await fs.writeFile(path.join(receipts,intent.version+'.json'),JSON.stringify({version:intent.version,commit:intent.commit,backup,preparedBackup:intent.backup,migrations:intent.requiredMigrations,artifactHashes:intent.artifactHashes,intent:id,verified:true,at:new Date().toISOString()}),{mode:0o600});
@@ -102,13 +127,13 @@ export async function finalizeRelease({intent,id,database,applyMigrations,backup
 }
 
 // Serialized from the same helpers tested above; never imports new code from an unverified image.
-function remoteLibrary(functions=[validateBackup,validateIntent,persistIntent,loadIntent,verifyRuntime,finalizeRelease]){return `const fs=require('node:fs/promises'),path=require('node:path'),{createHash}=require('node:crypto');const releasePaths=${JSON.stringify(releasePaths)},requiredMigrations=${JSON.stringify(requiredMigrations)},intentDirectory=${JSON.stringify(intentDirectory)};const digestText=${digestText.toString()},reviewedReleaseVersion=${reviewedReleaseVersion.toString()};${functions.map(f=>f.toString()).join('\n')}`;}
+function remoteLibrary(functions=[validateBackup,validateIntent,loadIntent,verifyRuntime,finalizeRelease]){return `const fs=require('node:fs/promises'),path=require('node:path'),{createHash}=require('node:crypto');const releasePaths=${JSON.stringify(releasePaths)},requiredMigrations=${JSON.stringify(requiredMigrations)},intentDirectory=${JSON.stringify(intentDirectory)};const digestText=${digestText.toString()},reviewedReleaseVersion=${reviewedReleaseVersion.toString()};${functions.map(f=>f.toString()).join('\n')}`;}
 function privateScript(body,functions){return `(async()=>{${remoteLibrary(functions)}if(process.env.BPA_ENVIRONMENT!=='liara-production'||process.env.BPA_PRODUCTION_ENABLED!=='0')return console.log('BPA_RELEASE_RESULT '+JSON.stringify({matched:false,reason:'maintenance-environment'}));if(process.getuid()===0){process.setgroups([]);process.setgid(1000);process.setuid(1000);}${body}})().catch(()=>{console.log('BPA_RELEASE_RESULT '+JSON.stringify({matched:false,reason:'intent-or-operation-failed'}));process.exitCode=1;});`;}
 // Persistence validates the same complete intent/backup contract, but never runs
 // runtime verification or finalization. Omit only those unused serialized helpers
 // so added migration hashes cannot overflow the unchanged authenticated budget.
 export function persistIntentScript(prepared){return privateScript(`const result=await persistIntent(intentDirectory,${JSON.stringify({id:prepared.id,text:prepared.text})});console.log('BPA_RELEASE_RESULT '+JSON.stringify(result));`,[validateBackup,validateIntent,persistIntent]);}
-export function verifyIntentScript(id){if(!/^[a-f0-9]{64}$/.test(id))throw Error('INTENT_DIGEST');return privateScript(`const intent=await loadIntent(intentDirectory,${JSON.stringify(id)});const result=await verifyRuntime(intent);console.log('BPA_RELEASE_RESULT '+JSON.stringify({...result,intent:${JSON.stringify(id)},version:intent.version,commit:intent.commit}));`);}
+export function verifyIntentScript(id){if(!/^[a-f0-9]{64}$/.test(id))throw Error('INTENT_DIGEST');return privateScript(`const intent=await loadIntent(intentDirectory,${JSON.stringify(id)});const result=await verifyRuntime(intent);console.log('BPA_RELEASE_RESULT '+JSON.stringify({...result,intent:${JSON.stringify(id)},version:intent.version,commit:intent.commit}));`,[validateBackup,validateIntent,loadIntent,verifyRuntime]);}
 export function finalizeIntentScript(id,{resumeBackup}={}){
  if(!/^[a-f0-9]{64}$/.test(id))throw Error('INTENT_DIGEST');
  if(resumeBackup)validateBackup(resumeBackup);
