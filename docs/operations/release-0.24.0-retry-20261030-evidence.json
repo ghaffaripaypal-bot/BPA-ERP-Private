@@ -1,73 +1,153 @@
 {
-  "generatedAt": "2026-10-30T10:36:02.511428+00:00",
-  "phase": "PREPUBLICATION",
-  "featureCommit": "788fe230ddebe577d23c97001d95e13afbb7a302",
-  "integrationCommit": "3502789e067825aff775c70d6bbbaaf7f3fc02d6",
-  "version": "0.24.0",
-  "sourceFiles": 1433,
-  "sourceDigest": "e287abc5a7c2e1451c777fc4ed45bdb866c937e966a472756b5aa4b79f4ac98a",
-  "sourceIdenticalToTestedFeature": true,
+  "candidateCommit": "86818058e3ecc789cc787ded46d002db4cc103cc",
+  "runId": "48cf2e29-3f87-4abf-a7f2-e1757f7cbfb8",
+  "outcome": "NOT_ACCEPTED_ROLLED_BACK",
+  "ciRun": 41042553385,
+  "ciConclusion": "success",
   "unit": {
-    "started": "2026-10-30T10:17:23.151Z",
-    "finished": "2026-10-30T10:33:50.184Z",
     "files": 293,
     "tests": 2338,
     "pass": 2337,
     "fail": 0,
-    "cancelled": 0,
     "skipped": 1,
-    "exit": 0
+    "exit": 0,
+    "started": "2026-10-30T10:17:23.151Z",
+    "finished": "2026-10-30T10:33:50.184Z"
   },
-  "unitLogSha256": "dcc98386712ada40251cffb16a904b073fd7def590675992818efa83e7950207",
-  "portableSeparate": {
+  "portable": {
     "pass": 1,
     "fail": 0,
     "skipped": 0,
-    "note": "same skippedcase; notadditionalunique test",
-    "logSha256": "4b04c2a8fc456b49f197699e4bf5f1942550c986880b518e70ac1bc260a40bf5"
+    "sameSkippedCase": true
   },
   "browser": {
-    "plannedFiles": 124,
-    "completedFiles": 124,
-    "failedFiles": [
-      "leave-entitlement-connected.browser.test.mjs"
+    "files": 124,
+    "uniqueTests": 230,
+    "unverified": 0,
+    "rawFullFailedFiles": 1,
+    "unchangedRerunAlsoFailed": true,
+    "resolvedWithReviewedHarnessOnly": true
+  },
+  "backup": {
+    "tables": 172,
+    "rows": 37827,
+    "objects": 24,
+    "bytes": 25279143,
+    "sha256": "ecd0a28eb11fc7e9c2f655390b07a0a33d0703c5592040f63926751f2771a48a",
+    "restored": true,
+    "independentRestore": true,
+    "verifiedAt": "2026-10-30T11:08:53.614Z"
+  },
+  "live": {
+    "error": "READONLY_PREFLIGHT_UNAVAILABLE",
+    "browserCreated": false,
+    "candidateReportApiRequests": 0,
+    "coldSamples": 0,
+    "businessWritesForwarded": 0,
+    "AC": "NOT_RUN"
+  },
+  "realDatabaseRestore": false,
+  "runtimeVersion": "0.23.1",
+  "runtimeCommit": "ac0569505b15bcde87ffca0a610cbb5a8c0681c2",
+  "masterCodeRollbackCommit": "bb9aed96ba2004d311bec5080b39a26e23afb981",
+  "sourceBaseline": "9f35279ebddae8809e7833069f42c85800a2ac2d",
+  "sourcePathsIdenticalToBaseline": 1361,
+  "rollback": {
+    "verified": true,
+    "at": "2026-10-30T11:32:23.716Z",
+    "sameCurrentDisks": true,
+    "realDatabaseRestore": false,
+    "all175CurrentTypedTablesPreservedBeforeEnable": true,
+    "physicalFiles": 48,
+    "logicalObjects": 24,
+    "businessTablesUnchangedAfterEnable": true,
+    "schedulerHostJobsOnlyDrift": true,
+    "retainedSchemaMarkers": [
+      116,
+      117
     ],
-    "tests": 230,
-    "skipped": 0,
-    "finished": "2026-10-30T10:10:23.478Z",
-    "sourceUnchanged": true
-  },
-  "browserFinalComposite": {
-    "allFiles": 124,
-    "passedFiles": 124,
-    "testCases": 230,
-    "unverifiedFiles": 0,
-    "scope": "Fresh full raw run plus independently reviewed harness-only whole-file rerun for failed leave file; initial full is NOT claimed zero-failure"
-  },
-  "browserRawFailuresPreserved": true,
-  "browserHarnessFix": {
-    "file": "tests/leave-entitlement-connected.browser.test.mjs",
-    "scope": "viewport/date/person and two stable animation frames; assertions and timeouts unchanged",
-    "trackedSourceSha256": "afa303ae38b08cc1628bef5dcde30fcfcffc006ec4aef1dddbd9cf478e225899",
-    "applicationChanged": false
-  },
-  "localControlledCold": {
-    "minMs": 3042,
-    "maxMs": 3142,
-    "under2000": false,
-    "note": "post-relay controlled scenario, notliveproof"
-  },
-  "productionPublication": "NOT_RUN",
-  "freshBackupIndependentRestore": "NOT_RUN",
-  "liveAcceptance": "NOT_RUN",
-  "maintenanceApproval": "PENDING",
-  "dataRestore": false,
-  "businessWrites": 0,
-  "historicalRuntimeReadOnlyPreflight": {
-    "version": "0.23.1",
-    "matchedRuntimeFiles": 96,
+    "normalMax115Unchanged": true,
     "integrity": "ok",
     "foreignKeyViolations": 0,
-    "note": "readonly preflight only; notnewcandidateacceptance"
-  }
+    "runtimeFilesMatched": 96
+  },
+  "publicShell": {
+    "at": "2026-10-30T11:34:23.563Z",
+    "origin": "https://erp.evotecmed.com/",
+    "status": 200,
+    "decodedBodySha256": "051239df3c862621b40a5b33cf671bdfeff76fbdd9670bf4ea2210e7d35c5a46",
+    "expectedOld0231DecodedBodySha256": "051239df3c862621b40a5b33cf671bdfeff76fbdd9670bf4ea2210e7d35c5a46",
+    "matchedOld0231": true,
+    "scope": "Public shell only; not browser cold or RPT acceptance",
+    "businessWrites": 0
+  },
+  "availability": {
+    "readOnly": true,
+    "scope": "anonymous GET /api/auth/me; sampled endpoint only",
+    "pollIntervalMs": 2000,
+    "samples": 794,
+    "maintenanceSamples": 647,
+    "networkErrors": 0,
+    "statuses": {
+      "401": 147,
+      "503": 647
+    },
+    "windows": [
+      {
+        "window": 1,
+        "first503": "2026-10-30T11:05:18.632Z",
+        "last503": "2026-10-30T11:18:05.542Z",
+        "nextHealthy": "2026-10-30T11:18:07.783Z",
+        "previousHealthy": "2026-10-30T11:05:16.382Z",
+        "samples": 340,
+        "observedFirst503ToNextHealthySec": 769.151
+      },
+      {
+        "window": 2,
+        "first503": "2026-10-30T11:18:10.031Z",
+        "last503": "2026-10-30T11:18:10.031Z",
+        "nextHealthy": "2026-10-30T11:18:12.269Z",
+        "previousHealthy": "2026-10-30T11:18:07.783Z",
+        "samples": 1,
+        "observedFirst503ToNextHealthySec": 2.238
+      },
+      {
+        "window": 3,
+        "first503": "2026-10-30T11:20:39.014Z",
+        "last503": "2026-10-30T11:20:39.014Z",
+        "nextHealthy": "2026-10-30T11:20:41.257Z",
+        "previousHealthy": "2026-10-30T11:20:36.769Z",
+        "samples": 1,
+        "observedFirst503ToNextHealthySec": 2.243
+      },
+      {
+        "window": 4,
+        "first503": "2026-10-30T11:20:43.511Z",
+        "last503": "2026-10-30T11:32:04.591Z",
+        "nextHealthy": "2026-10-30T11:32:06.856Z",
+        "previousHealthy": "2026-10-30T11:20:41.257Z",
+        "samples": 303,
+        "observedFirst503ToNextHealthySec": 683.345
+      },
+      {
+        "window": 5,
+        "first503": "2026-10-30T11:32:09.126Z",
+        "last503": "2026-10-30T11:32:11.370Z",
+        "nextHealthy": "2026-10-30T11:32:13.612Z",
+        "previousHealthy": "2026-10-30T11:32:06.856Z",
+        "samples": 2,
+        "observedFirst503ToNextHealthySec": 4.486
+      }
+    ]
+  },
+  "purePublisherDuration": "UNKNOWN",
+  "candidateControlWindowSec": 784.892,
+  "rollbackControlWindowSec": 727.873,
+  "liveContract": {
+    "sourceFiles": 111,
+    "allowedPaths": 27,
+    "scopeUnchanged": true
+  },
+  "preflightFailureCard": "bpa_erp-apk.4.9.4",
+  "businessWritesForwarded": 0
 }
