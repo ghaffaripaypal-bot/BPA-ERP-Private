@@ -13,19 +13,14 @@ import type {ReportPerformanceData} from '../lib/report-performance.mjs';
 type User={id:string;displayName:string;roleTitle:string};
 type Report=ReportReview&{id:string;userId:string;reportDate:string;authorName:string;authorRole:string;title:string;body:string;attachments:DailyAttachment[];status:string;submittedAt:string;seenAt:string;revision:number;discussionUnreadCount?:number};
 type Roster=User&{isRequired:number;dutyStatus:string;submittedAt:string;breachStatus?:string};
-type Data={effectiveFilters?:{period:string;from:string;to:string};performance?:ReportPerformanceData|null;userId:string;isManager:boolean;date:string;today:string;mine:Report|null;focused?:Report|null;dutyStatus:string;reports:Report[];nextOffset:number|null;users:Roster[];roster:Roster[];authors?:{id:string;displayName:string}[]};
+export type Data={effectiveFilters?:{period:string;from:string;to:string};performance?:ReportPerformanceData|null;userId:string;isManager:boolean;date:string;today:string;mine:Report|null;focused?:Report|null;dutyStatus:string;reports:Report[];nextOffset:number|null;users:Roster[];roster:Roster[];authors?:{id:string;displayName:string}[]};
 const num=(n:number)=>n.toLocaleString('fa-IR');
 const time=(value:string)=>{const iso=reportInstantIso(value);return iso?formatReportInstant(iso):'';};
 const fileHref=(file:DailyAttachment)=>`/api/files?${new URLSearchParams({key:file.data.slice(3)})}`;
 function FileList({files,onRemove}:{files:DailyAttachment[];onRemove?:(index:number)=>void}){
   return <div className="dr-files">{files.map((file,index)=><div className="dr-file" key={file.data}><span className="dr-file-type">{file.name.split('.').at(-1)?.toUpperCase().slice(0,5)||'FILE'}</span><a href={fileHref(file)} download={file.name} target="_blank" rel="noopener noreferrer"><b>{file.name}</b><small>دریافت فایل · {num(Math.ceil(file.size/1024))} کیلوبایت</small></a>{onRemove&&<button type="button" className="dr-remove" aria-label={`حذف پیوست ${file.name}`} onClick={()=>onRemove(index)}>×</button>}</div>)}</div>;
 }
-export function DailyReportReminder({userId,onOpen}:{userId:string;onOpen:()=>void}){
-  const [data,setData]=useState<Data|null>(null),[error,setError]=useState(false);
-  useEffect(()=>{let alive=true;const load=async()=>{try{const r=await fetch('/api/daily-reports',{cache:'no-store'});const d=await r.json();if(!r.ok||d.userId!==userId)throw Error();if(alive){setData(d);setError(false);}}catch{if(alive)setError(true);}};void load();const timer=setInterval(()=>void load(),60000);return()=>{alive=false;clearInterval(timer);};},[userId]);
-  if(userId===DAILY_REPORT_RECIPIENT||(!data&&!error))return null;
-  return <div className={`dr-reminder ${data&&['missing','late'].includes(data.dutyStatus)?'is-late':''}`}><div><b>{error?'وضعیت گزارش روزانه دریافت نشد':data?.mine?.status==='submitted'?'گزارش امروز ارسال شده است':'گزارش کار امروز'}</b><small>{error?'برای بررسی وضعیت وارد بخش گزارش شوید.':reportDutyLabels[data!.dutyStatus]}</small></div><button type="button" onClick={onOpen}>بازکردن گزارش روزانه ←</button></div>;
-}
+export {DailyReportReminder} from './DailyReportReminder';
 export function DailyWorkReports({user,focus,DatePicker,performanceOnly=false}:{user:User;focus?:{id:string;token:number};performanceOnly?:boolean;DatePicker?:ComponentType<{label:string;value:string;onChange:(value:string)=>void;allowTextInput?:boolean}>}){
   const [date,setDate]=useState(()=>performanceOnly&&typeof window!=='undefined'?parseReportDate(new URLSearchParams(window.location.search).get('performanceDate')||'')||tehranDay():tehranDay()),[dateText,setDateText]=useState(()=>displayReportDate(date));
   const manager=user.id===DAILY_REPORT_RECIPIENT;

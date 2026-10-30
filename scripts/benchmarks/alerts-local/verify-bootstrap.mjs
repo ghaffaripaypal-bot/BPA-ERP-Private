@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 const origin=process.argv[2],sessionFile=process.argv[3],output=process.argv[4],scope=process.argv[5]||'all';
-if(!['all','alerts','workspaces'].includes(scope))throw Error('SCOPE');
+if(!['all','alerts','workspaces','reminder'].includes(scope))throw Error('SCOPE');
 const url=new URL(origin);
 if(url.protocol!=='http:'||url.hostname!=='127.0.0.1'||url.pathname!=='/')throw Error('LOCAL_ORIGIN_REQUIRED');
 const credentials=JSON.parse(await fs.readFile(sessionFile,'utf8'));
@@ -13,9 +13,9 @@ const {chromium}=await import(pathToFileURL(join(process.env.USERPROFILE,'.cache
 const browser=await chromium.launch({channel:'msedge',headless:true,args:['--host-resolver-rules=MAP * 127.0.0.1, EXCLUDE localhost','--disable-background-networking']});
 const checks=[],errors=[],hydrationErrors=[],priorities=[],workspacePriorities=[];
 const required=new Set(['/api/warehouses','/api/catalog','/api/production-orders','/api/purchase-requests','/api/quality-releases']);
-async function createPage(width,loggedIn=true){
+async function createPage(width,loggedIn=true,sessionCredentials=credentials){
  const context=await browser.newContext({viewport:{width,height:1000},serviceWorkers:'block'});
- await context.addCookies([{name:'bpa_migration',value:credentials.gate,url:origin,httpOnly:true},...(loggedIn?[{name:'bpa_session',value:credentials.session,url:origin,httpOnly:true}]:[])]);
+ await context.addCookies([{name:'bpa_migration',value:sessionCredentials.gate,url:origin,httpOnly:true},...(loggedIn?[{name:'bpa_session',value:sessionCredentials.session,url:origin,httpOnly:true}]:[])]);
  const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));page.on('console',message=>{if(message.type()==='error'&&/hydration|Minified React error|Content Security Policy|Refused to execute|Refused to apply/i.test(message.text()))hydrationErrors.push(message.text());});
  const cdp=await context.newCDPSession(page);await cdp.send('Network.enable');cdp.on('Network.requestWillBeSent',event=>{if(/\/_next\/static\/chunks\/index-[^/]+\.js$/.test(event.request.url))priorities.push(event.request.initialPriority);if(/\/(?:PerformanceReviewView|ManagementReportsView|AuditReport)-[^/]+\.js$/.test(event.request.url))workspacePriorities.push({path:new URL(event.request.url).pathname,priority:event.request.initialPriority});});
  return {context,page};
@@ -28,7 +28,7 @@ async function styled(page){
  assert.ok(await page.evaluate(()=>[...document.querySelectorAll('link[rel="stylesheet"]')].every(link=>link.sheet&&(!link.media||link.media==='all'))));
 }
 try{
- if(scope!=='workspaces'){
+ if(scope==='all'||scope==='alerts'){
  for(const width of [1440,390]){
   const {context,page}=await createPage(width);let release;
   const gate=new Promise(resolve=>{release=resolve;});
@@ -70,7 +70,7 @@ try{
   checks.push({scenario:'source-403-no-counts-then-real-retry',passed:true});await context.close();
  }
  }
- if(scope!=='alerts')for(const scenario of [
+ if(scope==='all'||scope==='workspaces')for(const scenario of [
   {view:'performance',search:'?view=performance',code:['PerformanceReviewView-'],required:'/api/daily-reports',auth:'ok'},
   {view:'audit',search:'?view=reports&report=audit',code:['ManagementReportsView-','AuditReport-'],required:'/api/audit-log',auth:'ok'},
   {view:'audit',search:'?view=reports&report=audit',code:['ManagementReportsView-','AuditReport-'],required:'/api/audit-log',auth:'ok',source:'403'},
@@ -122,6 +122,33 @@ try{
   else if(scenario.auth==='401'){await page.locator('.login-card').waitFor();assert.deepEqual(allPrivateRequests,[]);}
   else{await page.getByRole('heading',{name:'ارتباط شروع سامانه کامل نشد',exact:true}).waitFor();assert.deepEqual(allPrivateRequests,[]);}
   checks.push({scenario:`${scenario.view}-public-code-only-before-auth-${scenario.auth}${scenario.source?'-source-'+scenario.source:''}`,passed:true});await context.close();
+ }
+ if(scope==='reminder'){
+  const other=JSON.parse(await fs.readFile(process.argv[6],'utf8'));
+  for(const [role,sessionCredentials] of [['manager',credentials],['non-manager',other]]){
+   const {context,page}=await createPage(1440,true,sessionCredentials);let release,unlocked=false;
+   const gate=new Promise(resolve=>{release=resolve;}),early=[];
+   await context.route('**/api/**',route=>{
+    const request=route.request(),path=new URL(request.url()).pathname;
+    if(request.method()==='GET')return route.continue();
+    if(request.method()==='POST'&&path==='/api/auth/activity')return route.fulfill({status:200,contentType:'application/json',body:'{"ok":true}'});
+    throw Error('REMINDER_CHECK_REFUSES_WRITES');
+   });
+   page.on('request',request=>{const path=new URL(request.url()).pathname;if(!unlocked&&path.startsWith('/api/')&&path!=='/api/auth/me')early.push(path);});
+   await page.route('**/api/auth/me',async route=>{await gate;await route.continue();});
+   const ownReport=page.waitForResponse(response=>{const target=new URL(response.url());return target.pathname==='/api/daily-reports'&&!target.search&&response.status()===200;});
+   const user=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/auth/me'&&response.status()===200);
+   await page.goto(origin+'?view=dashboard',{waitUntil:'domcontentloaded'});await page.locator('.session-loading').waitFor();
+   assert.deepEqual(early,[]);assert.equal(await page.locator('.dr-reminder,.app-shell').count(),0);unlocked=true;release();
+   const reportData=await(await ownReport).json(),userData=await(await user).json();assert.equal(reportData.userId,userData.user.id);
+   if(role==='manager'){await page.locator('.app-shell').waitFor();assert.equal(await page.locator('.dr-reminder').count(),0);}
+   else{
+    await page.locator('.dr-reminder').waitFor();assert.doesNotMatch(await page.locator('.dr-reminder').innerText(),/دریافت نشد/);
+    await page.locator('.dr-reminder').getByRole('button',{name:/بازکردن گزارش روزانه/}).click();
+    await page.waitForURL(target=>target.searchParams.get('view')==='daily-reports');await page.locator('.daily-reports').waitFor();await styled(page);
+   }
+   checks.push({scenario:`native-${role}-reminder-role-auth-and-open-preserved`,passed:true});await context.close();
+  }
  }
  assert.ok(priorities.includes('High'),'Hydration entry did not receive actual CDP High priority');
  assert.deepEqual(errors,[]);assert.deepEqual(hydrationErrors,[]);

@@ -17,6 +17,8 @@ test('alerts bootstrap does not transfer unrelated editing panels before they ar
  const outputs=new Map(entries),seen=new Set(),inputs=new Set();
  const visit=key=>{if(seen.has(key))return;seen.add(key);const output=outputs.get(key);assert.ok(output,`Missing static output ${key}`);for(const input of Object.keys(output.inputs))inputs.add(input);for(const dependency of output.imports)if(dependency.kind==='import-statement'&&!dependency.external)visit(dependency.path);};
  visit(entry);
+ assert.ok(!inputs.has('app/sections/DailyWorkReports.tsx'),'The whole daily report editor/archive must not block alerts or audit authentication');
+ assert.ok(!inputs.has('app/sections/ReportPerformance.tsx'),'The performance chart/editor must load only with its actual workspace');
  for(const name of ['ManagementReportsView','PerformanceReviewView']){
   const workspace=entries.find(([,value])=>value.entryPoint===`app/components/workspaces/${name}.tsx`);
   assert.ok(workspace,`${name} must have its own dynamic entry rather than loading every workspace`);
@@ -26,6 +28,7 @@ test('alerts bootstrap does not transfer unrelated editing panels before they ar
   inspect(workspace[0]);
   const unrelated=['WorkspaceViews','PayrollView','WarehouseView','QcInspectionsView','PurchaseView'].map(file=>`app/components/workspaces/${file}.tsx`).filter(file=>closure.has(file));
   assert.deepEqual(unrelated,[],`${name} must not transfer unrelated operational workspaces`);
+  assert.equal(closure.has('app/sections/DailyWorkReports.tsx'),name==='PerformanceReviewView','Only the performance workspace statically needs its actual daily report archive');
  }
  const privateFile='app/components/workspaces/WorkspacePrivate.tsx';
  assert.ok(entries.some(([,value])=>Object.hasOwn(value.inputs,privateFile)),'Workspace-only helpers must be bundled separately from startup helpers');

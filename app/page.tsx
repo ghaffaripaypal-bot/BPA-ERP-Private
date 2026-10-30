@@ -76,7 +76,7 @@ import {readableError,statusText,traceText,installPersianValidation,tableSearchT
 import {advanceMatchesSearch,summarizePayrollAdvances} from "./lib/payroll-advance.mjs";
 import {moneyEdit,normalizeFinanceSearch} from "./lib/money-input.mjs";
 import {financeLedgerWindow} from "./lib/finance-ledger-window.mjs";
-import {DailyWorkReports,DailyReportReminder} from './sections/DailyWorkReports';
+import {DailyReportReminder} from './sections/DailyReportReminder';
 import {leaveCategoryLabels} from "./lib/personnel-summary.mjs";
 import {sortPersonnel,leaveBalanceLabel,LEAVE_DAY_MINUTES} from "./lib/payroll-leave.mjs";
 import {purchaseSmsNotice} from "./lib/purchase-sms-result.mjs";
@@ -182,6 +182,7 @@ export {JalaliDatePicker,AuditRouteDirectory} from './components/workspaces/Work
 
 
 const APP_VERSION = "0.24.0"
+const DailyWorkReports = lazy(() => import('./sections/DailyWorkReports').then(module => ({default: module.DailyWorkReports})));
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
