@@ -178,6 +178,13 @@ import {ProductionSupplyPanel,XLSX,loadXlsx,writeRtlWorkbook,ActionDialog,useAct
 import {QcSourceImport,AuditReport,ManualAttendance,BankReconciliationPanel,FinanceCounterpartyPicker,FinanceCounterpartiesPanel,PhysicalPackagingPanel,SterileCasePanel,AssemblyOpeningStock,ComponentProcessing,FlowReconciliationReport,ReadyProductPackaging,InjectionBatchForm,CatalogIdentityPanel,PersonnelSummary,ProductionKpiScopePanel,OperationFeedback,maintenanceTableLabels,emptyProductionInspection,isOperationalQcTemplate,useMasterDefinitions,moldOptions,injectionMaterials,colorOptions,scrapReasonOptions,partsForModule,catalogProductForPlan,qcChecklist,MAX_ATTACHMENT_BYTES,uploadPrivateAttachment,deliverSignedSmsRelay,workflowTabs,formatJalaliDateTime,jalaliMonthHasEnded,jalaliDateRange,PayrollPeriodPicker,JalaliMonthPicker,OperationDetails,effectiveWorkMinutes,parseBomQuantity,bomLineUnit,normalizeMaterialKey,normalizeMaterialUnit,convertMaterialQuantity,calculateMaterialNeeds,isPackagingBomLine} from './WorkspacePrivate';
 
 
+function bomQuantityIssue(quantity: string, unit: string) {
+  if(!quantity.trim())return "مقدار مصرف الزامی است.";
+  const amount = safeBomAmount({quantity, unit});
+  return amount.valid && Number.isFinite(amount.amount) && amount.amount > 0
+    ? "" : `مقدار مصرف باید عدد یا کسر معتبر، متناهی و بزرگ‌تر از صفر باشد. ${amount.reason}`;
+}
+
 export function BomView({
   currentUser,
   products,
@@ -216,6 +223,9 @@ export function BomView({
   const [catalogPickerQuery, setCatalogPickerQuery] = useState("");
   const [addLineCatalogItemId, setAddLineCatalogItemId] = useState("");
   const [addLineUnit, setAddLineUnit] = useState("");
+  const [addLineQuantity, setAddLineQuantity] = useState("");
+  const addLineQuantityErrorId = useId();
+  const addLineQuantityError = bomQuantityIssue(addLineQuantity, catalogItems.find(item => item.id === addLineCatalogItemId)?.baseUnit || addLineUnit);
   const isManager =
     userCan(currentUser, "bom", "record") ||
     userCan(currentUser, "bom", "edit");
@@ -230,6 +240,7 @@ export function BomView({
     productRevisions.find((revision) => revision.id === selectedRevisionId) ||
     productRevisions.find((revision) => revision.status === "active") ||
     productRevisions[0];
+  useEffect(() => setAddLineQuantity(""), [activeRevision?.id]);
   const canEditRevision = isManager && activeRevision?.canEdit === true;
   const canEditRevisionMetadata=isManager&&(activeRevision?.canEditMetadata===true||canEditRevision);
   const canCreateRevision = isManager && selectedProduct?.canCreateRevision === true;
@@ -464,6 +475,7 @@ export function BomView({
     if (!activeRevision || !canEditRevision) return;
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
+    if(bomQuantityIssue(String(form.get("quantity") || ""), catalogItems.find(item => item.id === addLineCatalogItemId)?.baseUnit || String(form.get("unit") || "")))return;
     try {
       await mutate({
         action: "add-line",
@@ -479,6 +491,7 @@ export function BomView({
       formElement.reset();
       setAddLineCatalogItemId("");
       setAddLineUnit("");
+      setAddLineQuantity("");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "ثبت قلم انجام نشد.");
     }
@@ -503,6 +516,7 @@ export function BomView({
           label: "مقدار مصرف",
           value: line.quantity,
           required: true,
+          validate: (value, values) => bomQuantityIssue(value, linkedCatalogItem?.baseUnit || values.unit || ""),
         },
         ...(linkedCatalogItem
           ? []
@@ -939,7 +953,8 @@ export function BomView({
               </label>
               <label>
                 مقدار
-                <input name="quantity" required />
+                <input name="quantity" required value={addLineQuantity} onChange={event => setAddLineQuantity(event.target.value)} aria-invalid={Boolean(addLineQuantityError)} aria-describedby={addLineQuantityError ? addLineQuantityErrorId : undefined} />
+                {addLineQuantityError && <small id={addLineQuantityErrorId} className="integer-field-error" role="alert">{addLineQuantityError}</small>}
               </label>
               <label>
                 واحد
@@ -960,7 +975,7 @@ export function BomView({
                 </select>
               </label>
               <div className="form-actions">
-                <button className="primary" type="submit">
+                <button className="primary" type="submit" disabled={Boolean(addLineQuantityError)}>
                   ＋ افزودن ردیف به همین BOM
                 </button>
               </div>

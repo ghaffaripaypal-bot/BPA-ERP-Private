@@ -1,0 +1,47 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdir} from 'node:fs/promises';
+import {startPushFixtureServer} from './fixtures/push-vite-server.mjs';
+const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
+const data={currentUser:{id:'local-manager',displayName:'مدیر آزمون',permissions:[{viewId:'bom',canView:1,canRecord:1,canEdit:1}]},products:[{id:'P',code:'LOCAL',name:'محصول آزمون',isActive:1}],revisions:[{id:'R',productId:'P',revisionNo:1,status:'active',canEdit:true,bomName:'نسخه آزمون'}],lines:[{id:'L',bomRevisionId:'R',section:'گروه آزمون',itemName:'قلم آزمون',itemCode:'LOCAL-L',catalogItemId:'',quantity:'1/6',unit:'عدد'}],catalogItems:[{id:'C',code:'LOCAL-C',name:'رول آزمون',baseUnit:'رول'}]};
+for(const width of [1440,390])for(const linked of [false,true])test(`BOM add/edit reject invalid quantity inline and retain approved fractions at ${width} ${linked?'catalog':'manual'}`,{timeout:180000},async t=>{
+ const server=await startPushFixtureServer({dependencyEntries:['react','react-dom/client','react/jsx-dev-runtime','xlsx-js-style','qrcode']});t.after(()=>server.close());
+ const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});t.after(()=>browser.close());
+ const page=await browser.newPage({viewport:{width,height:1000}}),writes=[],errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const fixture=structuredClone(data);if(linked)Object.assign(fixture.lines[0],{catalogItemId:'C',unit:'رول'});
+ await page.addInitScript(data=>window.__bomQuantityData=data,fixture);
+ await page.route('**/api/master-definitions**',r=>r.fulfill({json:{definitions:[]}}));
+ await page.route('**/api/catalog',async r=>{if(r.request().method()==='POST')writes.push(r.request().postDataJSON());await r.fulfill({json:{...data}})});
+ await page.goto(server.url+'/tests/fixtures/bom-quantity-editor.html',{waitUntil:'networkidle'});
+ const add=page.locator('#bom-add-line'),quantity=add.locator('[name=quantity]'),save=add.getByRole('button',{name:/افزودن ردیف/});
+ await add.locator('[name=itemName]').fill('قلم جدید آزمون');await add.locator('[name=unit]').selectOption('عدد');
+ async function rejected(form,input,button){const before=writes.length;for(const value of ['','  ','متن','0','۰','٠','-1','-١','1/','1/0','Infinity','9'.repeat(400),'0.'+'0'.repeat(400)+'1']){
+  await input.fill(value);assert.equal(await button.isDisabled(),true,`must disable save for ${value.slice(0,20)}`);
+  assert.equal(await input.getAttribute('aria-invalid'),'true');await form.getByRole('alert').filter({hasText:/مقدار/}).waitFor();
+  assert.ok(await input.getAttribute('aria-describedby'));await form.evaluate(f=>f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));assert.equal(writes.length,before);
+ }}
+ await rejected(add,quantity,save);
+ for(const value of ['۱٫۵','١٫٥','1.12345','1/6','1/72','1/5000','1/10000','1000001']){await quantity.fill(value);assert.equal(await save.isEnabled(),true,value);}
+ await add.locator('[name=catalogItemId]').selectOption('C');await quantity.fill('۱/۵۰۰۰');await save.click();await page.getByText('قلم به BOM فعال اضافه شد.',{exact:true}).waitFor();assert.equal(writes.at(-1).quantity,'۱/۵۰۰۰');assert.equal(writes.at(-1).catalogItemId,'C');
+ await page.getByRole('button',{name:'ویرایش',exact:true}).click();const dialog=page.getByRole('dialog'),editQty=dialog.locator('[name=quantity]'),editSave=dialog.getByRole('button',{name:'ذخیره ردیف',exact:true});
+ await rejected(dialog,editQty,editSave);for(const value of ['۱٫۵','١٫٥','1.12345','1/6','1/72','1/5000','1/10000']){await editQty.fill(value);assert.equal(await editSave.isEnabled(),true,value);}
+ await mkdir('output/base-bom-qty',{recursive:true});await editQty.fill('صفر');await page.screenshot({path:`output/base-bom-qty/edit-error-${width}-${linked?'catalog':'manual'}.png`,fullPage:true});await editQty.fill('٠٫٣٠/٢٠٠');await editSave.click();await page.getByText('ردیف BOM ویرایش شد.',{exact:true}).waitFor();assert.equal(writes.at(-1).action,'update-line');assert.equal(writes.at(-1).quantity,'٠٫٣٠/٢٠٠');assert.deepEqual(errors,[]);
+ assert.equal(writes.length,2,'Only the two valid submissions reach the API');assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+});
+
+test('shared action dialog without a validator keeps its existing submission behavior',{timeout:90000},async t=>{
+ const server=await startPushFixtureServer({dependencyEntries:['react','react-dom/client','react/jsx-dev-runtime','xlsx-js-style','qrcode']});t.after(()=>server.close());
+ const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});t.after(()=>browser.close());const page=await browser.newPage();
+ await page.goto(server.url+'/tests/fixtures/bom-quantity-editor.html?legacy-dialog',{waitUntil:'networkidle'});const dialog=page.getByRole('dialog');
+ await dialog.getByLabel('یادداشت',{exact:true}).fill('ویرایش آزمون');const save=dialog.getByRole('button',{name:'تأیید و ادامه',exact:true});assert.equal(await save.isEnabled(),true);await save.click();assert.deepEqual(await page.evaluate(()=>window.__dialogResult),{note:'ویرایش آزمون'});
+});
+
+test('BOM quantity draft clears when changing the selected revision',{timeout:90000},async t=>{
+ const server=await startPushFixtureServer({dependencyEntries:['react','react-dom/client','react/jsx-dev-runtime','xlsx-js-style','qrcode']});t.after(()=>server.close());
+ const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});t.after(()=>browser.close());
+ const page=await browser.newPage(),fixture=structuredClone(data);fixture.revisions.push({...fixture.revisions[0],id:'R2',revisionNo:2,status:'available'});
+ await page.addInitScript(value=>window.__bomQuantityData=value,fixture);await page.route('**/api/master-definitions**',r=>r.fulfill({json:{definitions:[]}}));
+ await page.goto(server.url+'/tests/fixtures/bom-quantity-editor.html',{waitUntil:'networkidle'});
+ await page.locator('#bom-add-line [name=quantity]').fill('9');await page.getByRole('combobox',{name:'انتخاب BOM',exact:true}).selectOption('R2');
+ assert.equal(await page.locator('#bom-add-line [name=quantity]').inputValue(),'');assert.equal(await page.locator('#bom-add-line button[type=submit]').isDisabled(),true);
+});

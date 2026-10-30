@@ -229,6 +229,15 @@ export function ActionDialog({
   onConfirm: (values: Record<string, string>) => void;
 }) {
   const formRef = useRef<HTMLFormElement>(null);
+  const fieldId = useId();
+  const [fieldValues, setFieldValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries((options.fields || []).map(field => [field.name, String(field.value ?? "")])),
+  );
+  const validateFields = (values: Record<string, string>) => Object.fromEntries(
+    (options.fields || []).filter(field => field.validate).map(field => [field.name, field.validate!(values[field.name] || "", values)]),
+  );
+  const fieldErrors = validateFields(fieldValues);
+  const hasFieldErrors = Object.values(fieldErrors).some(Boolean);
   useEffect(() => {
     const releaseFocus = containDialogFocus(formRef.current);
     const previousOverflow = document.body.style.overflow;
@@ -254,7 +263,10 @@ export function ActionDialog({
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    onConfirm(Object.fromEntries(form.entries()) as Record<string, string>);
+    const values = Object.fromEntries(form.entries()) as Record<string, string>;
+    setFieldValues(values);
+    if(Object.values(validateFields(values)).some(Boolean))return;
+    onConfirm(values);
   };
   return (
     <div className="action-dialog-backdrop" role="presentation">
@@ -265,6 +277,7 @@ export function ActionDialog({
         aria-modal="true"
         aria-labelledby="action-dialog-title"
         onSubmit={submit}
+        onChange={options.fields?.some(field => field.validate) ? event => setFieldValues(Object.fromEntries(new FormData(event.currentTarget).entries()) as Record<string, string>) : undefined}
       >
         <div className="action-dialog-head">
           <div>
@@ -308,6 +321,8 @@ export function ActionDialog({
                   <input
                     name={field.name}
                     type={field.type || "text"}
+                    aria-invalid={field.validate ? Boolean(fieldErrors[field.name]) : undefined}
+                    aria-describedby={fieldErrors[field.name] ? `${fieldId}-${field.name}-error` : undefined}
                     defaultValue={field.value}
                     placeholder={field.placeholder}
                     required={field.required}
@@ -316,6 +331,7 @@ export function ActionDialog({
                   />
                 )}
                 {field.hint && <small>{field.hint}</small>}
+                {fieldErrors[field.name] && <small id={`${fieldId}-${field.name}-error`} className="integer-field-error" role="alert">{fieldErrors[field.name]}</small>}
               </label>
             ))}
           </div>
@@ -326,6 +342,7 @@ export function ActionDialog({
           </button>
           <button
             type="submit"
+            disabled={hasFieldErrors}
             className={
               options.tone === "danger" ? "dialog-danger-action" : "primary"
             }

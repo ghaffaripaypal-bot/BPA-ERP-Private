@@ -15,6 +15,11 @@ function setup(used=true){sql?.close();sql=new DatabaseSync(':memory:');for(cons
 const post=body=>api.POST(new Request('http://test.invalid/api/catalog',{method:'POST',body:JSON.stringify(body),headers:{'content-type':'application/json'}}));
 
 const snapshot=()=>({lines:sql.prepare('SELECT * FROM bom_lines ORDER BY id').all(),revisions:sql.prepare('SELECT * FROM bom_revisions ORDER BY id').all(),audit:[...audit],events:sql.prepare('SELECT * FROM audit_events ORDER BY id').all()});
+for(const action of ['add-line','update-line'])for(const quantity of [[1],['۱٫۵'],[],{},null,true])test(`${action} rejects non-scalar quantity ${JSON.stringify(quantity)} without writes`,async()=>{
+ setup(false);await post({action:'fixture-initialize'});const before=snapshot();
+ const response=await post({action,bomRevisionId:'R',lineId:'L',itemName:'قلم آزمون',quantity,unit:'عدد'}),body=await response.json();
+ assert.equal(response.status,422);assert.equal(body.code,'INVALID_QTY');assert.equal(body.field,'quantity');assert.deepEqual(snapshot(),before);
+});
 for(const action of ['add-line','update-line'])for(const linked of [false,true])for(const quantity of ['0','۰','٠','0.00000','-1','text','','NaN','Infinity','9'.repeat(400),'0.'+'0'.repeat(400)+'1','1/'+'9'.repeat(400)])test(`${action} ${linked?'catalog':'manual'} rejects ${quantity.length>50?'overflow/underflow':JSON.stringify(quantity)} without writes`,async()=>{
  setup(false);await post({action:"fixture-initialize"});if(linked)sql.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('C','TEST-C','کالای آزمون','عدد')");
  const before=snapshot(),payload={action,bomRevisionId:'R',lineId:'L',itemName:'تغییر',catalogItemId:linked?'C':'',quantity,unit:'عدد'},original=structuredClone(payload);

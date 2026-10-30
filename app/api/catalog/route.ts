@@ -62,6 +62,7 @@ type CanonicalCatalogItem = { id: string; code: string; name: string; baseUnit: 
  * catalog code on the line gives MRP one stable key to aggregate by.
  */
 async function canonicalBomLine(d1: D1Database, payload: Record<string, unknown>) {
+  if(typeof payload.quantity !== "string" && typeof payload.quantity !== "number")throw Object.assign(new Error("مقدار ردیف BOM باید عدد یا کسر معتبر، متناهی و بزرگ‌تر از صفر باشد."),{code:"INVALID_QTY"});
   const catalogItemId = asText(payload, "catalogItemId");
   const enteredName = asText(payload, "itemName");
   const enteredCode = asText(payload, "itemCode");

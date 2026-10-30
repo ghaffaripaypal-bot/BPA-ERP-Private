@@ -222,6 +222,7 @@ export type ActionDialogField = {
   min?: number;
   step?: number;
   hint?: string;
+  validate?: (value: string, values: Record<string, string>) => string;
 };
 
 export type ActionDialogOptions = {
