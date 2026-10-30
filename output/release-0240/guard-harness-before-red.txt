@@ -96,9 +96,9 @@ test at tests\liara-release-0240-preservation.test.mjs:57:1
 test at tests\liara-release-0240-preservation.test.mjs:91:54
 ✖ 0240 rejects BigInt cell without a receipt (44.4533ms)
   AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
-  
+
   "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
-  
+
       at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
       at async Test.run (node:internal/test_runner/test:1389:7)
       at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
@@ -123,9 +123,9 @@ test at tests\liara-release-0240-preservation.test.mjs:91:54
 test at tests\liara-release-0240-preservation.test.mjs:91:54
 ✖ 0240 rejects blob cell without a receipt (41.0164ms)
   AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
-  
+
   "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
-  
+
       at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
       at async Test.run (node:internal/test_runner/test:1389:7)
       at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
@@ -150,9 +150,9 @@ test at tests\liara-release-0240-preservation.test.mjs:91:54
 test at tests\liara-release-0240-preservation.test.mjs:91:54
 ✖ 0240 rejects storage type without a receipt (42.8915ms)
   AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
-  
+
   "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
-  
+
       at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
       at async Test.run (node:internal/test_runner/test:1389:7)
       at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
@@ -177,9 +177,9 @@ test at tests\liara-release-0240-preservation.test.mjs:91:54
 test at tests\liara-release-0240-preservation.test.mjs:91:54
 ✖ 0240 rejects infinite REAL sign without a receipt (44.1268ms)
   AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
-  
+
   "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
-  
+
       at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
       at async Test.run (node:internal/test_runner/test:1389:7)
       at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
@@ -204,9 +204,9 @@ test at tests\liara-release-0240-preservation.test.mjs:91:54
 test at tests\liara-release-0240-preservation.test.mjs:91:54
 ✖ 0240 rejects business row addition without a receipt (41.3668ms)
   AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
-  
+
   "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
-  
+
       at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
       at async Test.run (node:internal/test_runner/test:1389:7)
       at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
@@ -231,9 +231,9 @@ test at tests\liara-release-0240-preservation.test.mjs:91:54
 test at tests\liara-release-0240-preservation.test.mjs:91:54
 ✖ 0240 rejects business row deletion without a receipt (40.3265ms)
   AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
-  
+
   "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
-  
+
       at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
       at async Test.run (node:internal/test_runner/test:1389:7)
       at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
@@ -258,9 +258,9 @@ test at tests\liara-release-0240-preservation.test.mjs:91:54
 test at tests\liara-release-0240-preservation.test.mjs:91:54
 ✖ 0240 rejects old plan cell without a receipt (40.2567ms)
   AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
-  
+
   "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
-  
+
       at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
       at async Test.run (node:internal/test_runner/test:1389:7)
       at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
@@ -285,9 +285,9 @@ test at tests\liara-release-0240-preservation.test.mjs:91:54
 test at tests\liara-release-0240-preservation.test.mjs:91:54
 ✖ 0240 rejects new product cell backfill without a receipt (42.8335ms)
   AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
-  
+
   "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
-  
+
       at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
       at async Test.run (node:internal/test_runner/test:1389:7)
       at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
@@ -312,9 +312,9 @@ test at tests\liara-release-0240-preservation.test.mjs:91:54
 test at tests\liara-release-0240-preservation.test.mjs:91:54
 ✖ 0240 rejects quoted table cell without a receipt (39.5886ms)
   AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
-  
+
   "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
-  
+
       at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
       at async Test.run (node:internal/test_runner/test:1389:7)
       at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
@@ -339,9 +339,9 @@ test at tests\liara-release-0240-preservation.test.mjs:91:54
 test at tests\liara-release-0240-preservation.test.mjs:91:54
 ✖ 0240 rejects existing migration marker without a receipt (42.8731ms)
   AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
-  
+
   "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
-  
+
       at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
       at async Test.run (node:internal/test_runner/test:1389:7)
       at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
@@ -366,9 +366,9 @@ test at tests\liara-release-0240-preservation.test.mjs:91:54
 test at tests\liara-release-0240-preservation.test.mjs:91:54
 ✖ 0240 rejects unrelated marker addition without a receipt (52.6887ms)
   AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
-  
+
   "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
-  
+
       at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
       at async Test.run (node:internal/test_runner/test:1389:7)
       at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
@@ -393,9 +393,9 @@ test at tests\liara-release-0240-preservation.test.mjs:91:54
 test at tests\liara-release-0240-preservation.test.mjs:91:54
 ✖ 0240 rejects unrelated marker deletion without a receipt (54.661ms)
   AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
-  
+
   "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
-  
+
       at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
       at async Test.run (node:internal/test_runner/test:1389:7)
       at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
@@ -420,9 +420,9 @@ test at tests\liara-release-0240-preservation.test.mjs:91:54
 test at tests\liara-release-0240-preservation.test.mjs:91:54
 ✖ 0240 rejects old schema column without a receipt (50.8668ms)
   AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
-  
+
   "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
-  
+
       at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
       at async Test.run (node:internal/test_runner/test:1389:7)
       at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
@@ -447,9 +447,9 @@ test at tests\liara-release-0240-preservation.test.mjs:91:54
 test at tests\liara-release-0240-preservation.test.mjs:91:54
 ✖ 0240 rejects old schema rename without a receipt (42.185ms)
   AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
-  
+
   "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
-  
+
       at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
       at async Test.run (node:internal/test_runner/test:1389:7)
       at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
@@ -474,9 +474,9 @@ test at tests\liara-release-0240-preservation.test.mjs:91:54
 test at tests\liara-release-0240-preservation.test.mjs:91:54
 ✖ 0240 rejects rogue new table without a receipt (42.842ms)
   AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
-  
+
   "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
-  
+
       at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
       at async Test.run (node:internal/test_runner/test:1389:7)
       at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
@@ -501,9 +501,9 @@ test at tests\liara-release-0240-preservation.test.mjs:91:54
 test at tests\liara-release-0240-preservation.test.mjs:91:54
 ✖ 0240 rejects rogue new index without a receipt (52.516ms)
   AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
-  
+
   "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
-  
+
       at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
       at async Test.run (node:internal/test_runner/test:1389:7)
       at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
@@ -528,9 +528,9 @@ test at tests\liara-release-0240-preservation.test.mjs:91:54
 test at tests\liara-release-0240-preservation.test.mjs:91:54
 ✖ 0240 rejects rogue trigger without a receipt (51.5647ms)
   AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
-  
+
   "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
-  
+
       at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
       at async Test.run (node:internal/test_runner/test:1389:7)
       at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
@@ -555,9 +555,9 @@ test at tests\liara-release-0240-preservation.test.mjs:91:54
 test at tests\liara-release-0240-preservation.test.mjs:91:54
 ✖ 0240 rejects reviewed index wrong columns without a receipt (51.3926ms)
   AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
-  
+
   "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
-  
+
       at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
       at async Test.run (node:internal/test_runner/test:1389:7)
       at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
@@ -582,9 +582,9 @@ test at tests\liara-release-0240-preservation.test.mjs:91:54
 test at tests\liara-release-0240-preservation.test.mjs:91:54
 ✖ 0240 rejects reviewed index wrong sort without a receipt (51.6618ms)
   AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
-  
+
   "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
-  
+
       at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
       at async Test.run (node:internal/test_runner/test:1389:7)
       at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
@@ -609,9 +609,9 @@ test at tests\liara-release-0240-preservation.test.mjs:91:54
 test at tests\liara-release-0240-preservation.test.mjs:91:54
 ✖ 0240 rejects reviewed index partial without a receipt (1432.4423ms)
   AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
-  
+
   "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
-  
+
       at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
       at async Test.run (node:internal/test_runner/test:1389:7)
       at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
@@ -636,9 +636,9 @@ test at tests\liara-release-0240-preservation.test.mjs:91:54
 test at tests\liara-release-0240-preservation.test.mjs:91:54
 ✖ 0240 rejects reviewed index missing without a receipt (1384.2969ms)
   AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
-  
+
   "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
-  
+
       at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
       at async Test.run (node:internal/test_runner/test:1389:7)
       at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
@@ -889,9 +889,9 @@ test at tests\liara-release-0240-preservation.test.mjs:114:94
 test at tests\liara-release-0240-preservation.test.mjs:123:1
 ✖ 0240 refuses preexisting malformed reviewed index even when migration would silently skip it (43.6825ms)
   AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_SCHEMA_CHANGED/. Input:
-  
+
   "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
-  
+
       at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:126:3)
       at async Test.run (node:internal/test_runner/test:1389:7)
       at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {

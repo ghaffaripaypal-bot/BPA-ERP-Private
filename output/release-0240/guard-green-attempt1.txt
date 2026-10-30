@@ -87,9 +87,9 @@ test at tests\liara-maintenance-command.test.mjs:19:1
 test at tests\liara-release-0240-preservation.test.mjs:94:54
 ✖ 0240 rejects unrelated marker deletion without a receipt (1453.5343ms)
   AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
-  
+
   'Error: MIGRATION_MISSING'
-  
+
       at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:96:3)
       at async Test.run (node:internal/test_runner/test:1389:7)
       at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
