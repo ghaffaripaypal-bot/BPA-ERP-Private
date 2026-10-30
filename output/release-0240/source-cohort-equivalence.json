@@ -1,0 +1,10 @@
+{
+  "initialBrowserAppSource": "cb7824fdf196ff6d055e2d460a92b3d55c4faeba",
+  "finalUnitSource": "9ef282926208881ad215f49c3e90222592295743",
+  "changedFiles": [
+    "tests/fixtures/physical-flow-copy.mjs",
+    "tests/physical-flow-copy.test.mjs"
+  ],
+  "applicationAndBrowserSourcesIdentical": true,
+  "explanation": "Only isolated unit fixture and its unit test changed. Neither is imported by browser acceptance. Browser test source SHA is additionally recorded per file."
+}
