@@ -1,3 +1,4 @@
+import {readPurchaseAlerts} from '../../lib/system-alerts-read.mjs';
 import {reportWireRows} from '../../lib/report-time.mjs';
 import {purchaseCoverageReceiptLineStatements} from '../../lib/purchase-shortage-coverage.mjs';
 import {purchaseReceiptCustodyReadback,purchaseReceiptPhysicalWarehouse,purchaseReceiptCustodyStatements} from '../../lib/purchase-cleanroom-custody.mjs';
@@ -172,6 +173,14 @@ export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     await requireRolePermission(user, "purchase", "view");
+    const alertParams=new URL(request.url).searchParams;
+    if(alertParams.get('alerts')==='1'){
+      if([...alertParams.keys()].some(key=>!['alerts','requestId','receiptId','movementId','pageSize','cursor'].includes(key)))return Response.json({error:'پارامتر هشدار خرید معتبر نیست.'},{status:400});
+      const ids=['requestId','receiptId','movementId'].map(key=>alertParams.get(key)?.trim()||'');if(ids.some(id=>id.length>120)||ids[1]&&ids[2])return Response.json({error:'شناسه درخواست یا رسید معتبر نیست.'},{status:400});
+      if(alertParams.has('pageSize')){if(ids[1]||ids[2])return Response.json({error:'ردیابی رسید باید با نمایش کامل درخواست باز شود.'},{status:400});try{reportPageCursor(alertParams.get('cursor'));}catch{return Response.json({error:'نشانی صفحهٔ گزارش معتبر نیست.'},{status:400});}}
+      return Response.json(await readPurchaseAlerts(getD1(),{scope:await purchaseReadScope(user),params:alertParams}),{headers:{'Cache-Control':'private, no-store'}});
+    }
+
     if(new URL(request.url).searchParams.get('smsDiagnostics')==='1') {
       if(user.id!=='usr-milad-zamani'||!await hasRolePermission(user,'purchase','approve'))return Response.json({error:'اجازه بررسی پیامک برای این حساب فعال نیست.'},{status:403});
       const diagnostic=await inspectSmsRelay(env,new URL(request.url).origin);

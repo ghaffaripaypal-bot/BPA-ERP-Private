@@ -1,3 +1,4 @@
+import {readWarehouseAlerts} from '../../lib/system-alerts-read.mjs';
 import {reportWireRows} from '../../lib/report-time.mjs';
 import {readWarehouseLedgerFilters,warehouseLedgerPredicate,warehouseLedgerTypeSql,warehouseLedgerDateSql,warehouseLedgerSortDateSql} from '../../lib/warehouse-ledger-filters.mjs';
 import {warehouseOutboundAvailability} from '../../lib/warehouse-outbound-availability.mjs';
@@ -262,6 +263,7 @@ export async function GET(request: Request) {
     const url = new URL(request.url);
     const section=url.searchParams.get('section');
     if(section)await requireRolePermission(user,'warehouse:'+section,'view');
+    if(url.searchParams.get('alerts')==='1')return Response.json(await readWarehouseAlerts(d1,{manager:isWarehouseManager(user),userId:user.id}),{headers:{'Cache-Control':'private, no-store'}});
     if (url.searchParams.get("action") === "movement-history") {
       await requireRolePermission(user,'warehouse:history','view');
       const {error} = readWarehouseLedgerFilters(url.searchParams);
