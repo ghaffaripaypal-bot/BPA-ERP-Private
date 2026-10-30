@@ -1,0 +1,85 @@
+✔ 0240 exact authorization accepts the wire intent and rejects adjacent versions (2.3395ms)
+✔ 0240 actual publisher installs exactly116117, keeps old cells NULL, and replays without writes (118.3836ms)
+✔ 0240 startup additive migration before publisher retains exact existing markers and values (68.2059ms)
+✔ 0240 rejects BigInt cell without a receipt (69.7114ms)
+✔ 0240 rejects blob cell without a receipt (49.3556ms)
+✔ 0240 rejects storage type without a receipt (54.8572ms)
+✔ 0240 rejects infinite REAL sign without a receipt (51.1213ms)
+✔ 0240 rejects business row addition without a receipt (78.2592ms)
+✔ 0240 rejects business row deletion without a receipt (57.5556ms)
+✔ 0240 rejects old plan cell without a receipt (61.0188ms)
+✔ 0240 rejects new product cell backfill without a receipt (64.3379ms)
+✔ 0240 rejects quoted table cell without a receipt (79.3039ms)
+✖ 0240 rejects prototype-named table cell without a receipt (61.1936ms)
+✖ 0240 rejects invalid UTF-8 TEXT bytes without a receipt (69.796ms)
+✔ 0240 rejects existing migration marker without a receipt (55.6193ms)
+✔ 0240 rejects unrelated marker addition without a receipt (66.2028ms)
+✔ 0240 rejects unrelated marker deletion without a receipt (61.4856ms)
+✔ 0240 rejects old schema column without a receipt (1686.0907ms)
+✔ 0240 rejects old schema rename without a receipt (1502.0375ms)
+✔ 0240 rejects rogue new table without a receipt (514.6712ms)
+✔ 0240 rejects rogue new index without a receipt (966.9353ms)
+✔ 0240 rejects rogue trigger without a receipt (529.963ms)
+✔ 0240 rejects reviewed index wrong columns without a receipt (536.1733ms)
+✔ 0240 rejects reviewed index wrong sort without a receipt (58.6267ms)
+✔ 0240 rejects reviewed index partial without a receipt (65.3002ms)
+✔ 0240 rejects reviewed index missing without a receipt (94.8974ms)
+✔ 0240 cannot exclude an already existing 0116-audit-report-keyset marker (65.6456ms)
+✔ 0240 cannot exclude an already existing 0117-monthly-plan-product marker (528.3767ms)
+✔ 0240 rejects before incompatible product shape: wrong FK (506.6766ms)
+✔ 0240 rejects during incompatible product shape: wrong FK (43.2913ms)
+✔ 0240 rejects before incompatible product shape: wrong FK target (66.5467ms)
+✔ 0240 rejects during incompatible product shape: wrong FK target (40.3155ms)
+✔ 0240 rejects before incompatible product shape: default (42.4066ms)
+✔ 0240 rejects during incompatible product shape: default (40.2162ms)
+✔ 0240 rejects before incompatible product shape: wrong type (37.2737ms)
+✔ 0240 rejects during incompatible product shape: wrong type (59.0394ms)
+✔ 0240 rejects before incompatible product shape: wrong update action (41.4611ms)
+✔ 0240 rejects during incompatible product shape: wrong update action (39.2131ms)
+✔ 0240 rejects before incompatible product shape: extra constraint (40.9286ms)
+✔ 0240 rejects during incompatible product shape: extra constraint (67.3563ms)
+✔ 0240 rejects before incompatible product shape: generated (38.3055ms)
+✔ 0240 rejects during incompatible product shape: generated (40.5057ms)
+✔ 0240 refuses preexisting malformed reviewed index even when migration would silently skip it (36.7284ms)
+✔ 0240 rejects index identifiers that textually resemble the reviewed DESC expressions (57.961ms)
+✔ 0240 preserves a representative repository pre116 schema through actual publisher migrations (2482.4825ms)
+✔ 0240 emitted finalizer executes actual116117 SQLite within command budget; attack=false (2101.948ms)
+✔ 0240 emitted finalizer executes actual116117 SQLite within command budget; attack=true (1217.2056ms)
+ℹ tests 47
+ℹ suites 0
+ℹ pass 45
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 14733.4853
+
+✖ failing tests:
+
+test at tests\liara-release-0240-preservation.test.mjs:99:54
+✖ 0240 rejects prototype-named table cell without a receipt (61.1936ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:101:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:99:54
+✖ 0240 rejects invalid UTF-8 TEXT bytes without a receipt (69.796ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:101:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
