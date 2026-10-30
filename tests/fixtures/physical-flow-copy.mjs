@@ -22,6 +22,8 @@ const sql=new DatabaseSync(path.join(run,'copy.sqlite'));
 const db={prepare(query){let args=[];return{sql:query,bind(...a){args=a;return this},async first(){return sql.prepare(query).get(...args)??null},async all(){return{results:sql.prepare(query).all(...args)}},async run(){const r=sql.prepare(query).run(...args);return{meta:{changes:r.changes,last_row_id:r.lastInsertRowid}}}}},async batch(ss){sql.exec('BEGIN IMMEDIATE');try{const results=[];for(const s of ss)results.push(/^\s*(SELECT|PRAGMA)/i.test(s.sql)?await s.all():await s.run());sql.exec('COMMIT');return results}catch(e){sql.exec('ROLLBACK');throw e}}};
 const previousFetch=globalThis.fetch,previousEnv=globalThis.__physicalCopyEnv;
 try {
+// The fixed .73 source predates session management; migrate only this disposable clone.
+sql.exec(readFileSync(path.join(root,'drizzle/0109_session_management.sql'),'utf8'));
 globalThis.__physicalCopyEnv={DB:db,BPA_ENVIRONMENT:'test-copy'};
 globalThis.fetch=()=>{throw Error('COPY_NETWORK_DISABLED')};
 const sessions={};for(const id of ['usr-azizi','usr-yazdan','usr-danesh','usr-ghavamzadeh','usr-vahedi']){const token=randomUUID();sql.prepare("INSERT INTO app_sessions(id,user_id,expires_at) VALUES(?,?,datetime('now','+2 hours'))").run(token,id);sessions[id]=token;}
