@@ -121,5 +121,14 @@
     "release": "bpa_erp-apk.4.9",
     "failure": "bpa_erp-apk.4.5.1",
     "liveGatedCardsClosed": false
+  },
+  "gitRollback": {
+    "commit": "d0fe01fc5d617217e90f014e2531d3cc98ba2a28",
+    "remoteMasterVerified": true,
+    "applicationAndTestsEqualBase": "5fd821c2cc77609ab709112d8323d85debddc02f",
+    "packageVersion": "0.23.1",
+    "featureBranch": "codex/reports-apk4",
+    "preservedFeatureCommit": "9b27daa7b4e6a8b9669806e114a9cd82a6fce7fd",
+    "forcePush": false
   }
 }
