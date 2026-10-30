@@ -57,53 +57,84 @@ test('missing local evidence fails with a local typed error before loading crede
  }finally{const resolved=path.resolve(dir);if(resolved.startsWith(path.resolve(os.tmpdir())+path.sep+'bpa-preflight-test-'))await fs.rm(resolved,{recursive:true,force:true});}
 });
 
-async function withFixture(run,{collectorSuffix='',beforeRun}={}){
- const root=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-preflight-test-')),evidence=path.join(root,'evidence'),stage=path.join(root,'stage'),remoteRoot=path.join(root,'remote');
+async function withFixture(run,{collectorSuffix='',beforeRun,hostFault='',sourceVariant=false,tickingClock=false,extraSource=null}={}){
+ const fixtureBase=path.resolve(os.tmpdir());
+ const root=await fs.mkdtemp(path.join(fixtureBase,'bpa-preflight-test-')),evidence=path.join(root,'evidence'),stage=path.join(root,'stage'),remoteRoot=path.join(root,'remote');
+ const slot='__preflight_'+path.basename(root).replaceAll('-','_');
  try{
   assert.equal(typeof preflight.runFreshHostPreflight,'function');
-  const {digest,API_RULES}=await import('../scripts/lib/reports-read-safety.mjs');
+  const {digest}=await import('../scripts/lib/reports-read-safety.mjs'),{DatabaseSync}=await import('node:sqlite');
+  const template=JSON.parse(await fs.readFile(new URL('../scripts/lib/reports-readonly-contract.json',import.meta.url),'utf8'));
+  const required=[...Object.keys(template.sourceFiles),'scripts/lib/reports-readonly-contract.json'];
+  const sourceFiles={};
+  for(const name of required){let bytes=await fs.readFile(path.resolve(name));if(sourceVariant&&name==='app/api/warehouses/route.ts')bytes=Buffer.concat([bytes,Buffer.from('\n// committed but not reviewed by this schema template\n')]);const file=path.join(root,name);await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,bytes);sourceFiles[name]=digest(bytes);}
+  if(extraSource){const {name,bytes}=extraSource;await fs.writeFile(path.join(root,name),bytes);sourceFiles[name]=digest(bytes);required.push(name);}
+  const source=path.join(root,'audited.mjs');await fs.writeFile(source,'offline-source');sourceFiles['audited.mjs']=digest('offline-source');
+  const git=args=>execFileSync('git',args,{cwd:root,encoding:'utf8',windowsHide:true,stdio:['ignore','pipe','pipe']});
+  git(['init','-q']);git(['add','--',...required,'audited.mjs']);git(['-c','user.name=Offline Test','-c','user.email=offline@example.invalid','commit','-qm','synthetic source audit']);
+  const head=git(['rev-parse','HEAD']).trim(),now=Date.now(),date=n=>new Date(now-n).toISOString();
   await fs.mkdir(evidence);await fs.mkdir(remoteRoot);
-  const hashes={};for(const name of releasePaths){const file=path.join(stage,name);await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,'synthetic:'+name);const copy=path.join(stage,'app-code',name);await fs.mkdir(path.dirname(copy),{recursive:true});await fs.copyFile(file,copy);hashes[name]=digest('synthetic:'+name);}
-  const head=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8',windowsHide:true}).trim(),now=Date.now(),date=n=>new Date(now-n).toISOString();
+  const dbFile=path.join(root,'host.sqlite'),db=new DatabaseSync(dbFile);
+  const objects=new Map(Object.values(template.paths).flatMap(x=>x.objects).map(o=>[o.type+':'+o.name,o]));
+  for(const object of [...objects.values()].sort((a,b)=>a.type==='table'?-1:b.type==='table'?1:0))db.exec(object.sql);
+  for(const rule of Object.values(template.paths))for(const [table,columns]of Object.entries(rule.columns)){
+   const present=new Set(db.prepare('PRAGMA table_info("'+table+'")').all().map(c=>c.name));
+   for(const column of columns){const name=typeof column==='string'?column:column.name;if(!present.has(name)){db.exec('ALTER TABLE "'+table+'" ADD COLUMN "'+name+'" TEXT');present.add(name);}}
+  }
+  const schema=digest(db.prepare('SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY type,name').all());db.close();
+  const hashes={};for(const name of releasePaths){const content=name==='private-config.json'?JSON.stringify({version:hostFault==='version'?'0.23.1':'0.24.0'}):'synthetic:'+name,file=path.join(stage,name);await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,content);const copy=path.join(stage,'app-code',name);await fs.mkdir(path.dirname(copy),{recursive:true});await fs.copyFile(file,copy);hashes[name]=digest(content);}
   const prepared=createIntent({version:'0.24.0',commit:head,hashes,backup:{restored:true,key:'full/production/predeploy-offline.bpaenc',sha256:'c'.repeat(64)}}),snapshot=await snapshotStage(stage),binding={runId:'offline-run',commit:head,contextDigest:snapshot.contextDigest,intent:prepared.id,backupKey:prepared.intent.backup.key,backupSha256:prepared.intent.backup.sha256};
   const files={
    'candidate-pinned.json':{runId:binding.runId,descriptor:{version:'0.24.0',commit:head},stage,snapshot,runtime:hashes},
-   'candidate-preservation.json':{binding,verified:true,terminalReleaseId:'offline-release',at:date(2000),migration:{verified:true,preservingRows:true,intent:binding.intent,backup:binding.backupKey},actual:{verified:true,version:'0.24.0',enabled:'0',full:{schemaSha256:'e'.repeat(64),integrity:'ok',foreignKeys:0}}},
+   'candidate-preservation.json':{binding,verified:true,terminalReleaseId:'offline-release',at:date(2000),migration:{verified:true,preservingRows:true,intent:binding.intent,backup:binding.backupKey},actual:{verified:true,version:'0.24.0',enabled:'0',full:{schemaSha256:hostFault==='schema'?'e'.repeat(64):schema,integrity:'ok',foreignKeys:0}}},
    'candidate-dispatch-terminal.json':{app:'bpa-erp-copy-20261015',...binding,record:{_id:'offline-release',state:'READY',type:'DEPLOY',createdAt:date(3000),message:'offline'},message:'offline',baselineIds:['old'],anchor:'old',startedAt:date(4000)},
    'publication-active.json':{binding,active:true,version:'0.24.0',acceptancePending:true,at:date(1000)},
    'expected-preservation.json':{binding,prepared}
   };
   for(const [name,value]of Object.entries(files))await fs.writeFile(path.join(evidence,name),JSON.stringify(value));
-  const source=path.join(root,'audited.mjs');await fs.writeFile(source,'offline-source');
-  await fs.writeFile(path.join(evidence,'live-ddl-preflight-contract.json'),JSON.stringify({allowedPaths:Object.keys(API_RULES),paths:{},sourceFiles:{[path.relative(process.cwd(),source)]:digest('offline-source')}}));
-  // The collector is a synthetic host boundary; the complete emitted staging
-  // commands, transport result parser, immutable checks and proof gates are real.
-  await fs.writeFile(path.join(evidence,'live-ddl-preflight-remote.mjs'),`export function collectReadOnlyPreflight(config){const now=Date.now();return {...config,version:'0.24.0',actualHost:true,enabled:1,observedAt:new Date(now-1).toISOString(),observedVersion:'0.24.0',observedRuntimeSha256:config.runtimeSha256,contractSha256:hash(config.contractBytes),finalized:true,checkedAt:new Date(now-1).toISOString(),expiresAt:new Date(now+300000).toISOString(),readonly:true,queryOnly:true,schemaSha256:config.preservedBaselineSchemaSha256,paths:Object.fromEntries(JSON.parse(config.contractBytes).allowedPaths.map(p=>[p,{allowed:true,evidence:{objects:[],columns:{}}}]))${collectorSuffix}};}import {createHash}from'node:crypto';const hash=x=>createHash('sha256').update(x).digest('hex');`);
+  await fs.writeFile(path.join(evidence,'live-ddl-preflight-contract.json'),JSON.stringify({...template,sourceFiles}));
+  await fs.copyFile(new URL('../scripts/lib/reports-readonly-collector.mjs',import.meta.url),path.join(evidence,'live-ddl-preflight-remote.mjs'));
   let commands=0,loaded=0;
-  const redirect=n=>n==='/tmp'?remoteRoot:typeof n==='string'&&n.startsWith('/tmp/bpa-rpt-preflight-')?path.join(remoteRoot,n.slice(5)):n;
-  const fakeFs=new Proxy(syncFs,{get:(target,key)=>key==='realpathSync'?n=>{target.realpathSync(redirect(n));return n;}:typeof target[key]==='function'?((...args)=>target[key](redirect(args[0]),...args.slice(1))):target[key]});
+  const redirect=n=>n==='/tmp'?remoteRoot:typeof n==='string'&&n.startsWith('/tmp/bpa-rpt-preflight-')?path.join(remoteRoot,n.slice(5)):typeof n==='string'&&n.startsWith('/app/')?path.join(stage,'app-code',n.slice(5)):n;
+  const fakeFs=new Proxy(syncFs,{get:(target,key)=>key==='realpathSync'?n=>{target.realpathSync(redirect(n));return n;}:typeof target[key]==='function'?((...args)=>{if(hostFault==='unknown'&&args[0]==='/app/private-config.json')throw Error('QUERY_ONLY_REQUIRED token=SECRET');return target[key](redirect(args[0]),...args.slice(1));}):target[key]});
+  // Only host dependency resolution is remapped. The fixed audited collector's
+  // environment, version, runtime, SQL, query_only and schema checks all execute.
+  class ReadonlyDatabase{
+   constructor(file,options){assert.equal(file,'/app/data/runtime/erp.sqlite');assert.deepEqual(options,{readonly:true,fileMustExist:true});this.db=new DatabaseSync(dbFile,{readOnly:true});}
+   pragma(sql,{simple=false}={}){if(hostFault==='query-only'&&sql==='query_only')return 0;const rows=this.db.prepare('PRAGMA '+sql).all();return simple?Object.values(rows[0])[0]:rows;}
+   prepare(sql){return this.db.prepare(sql);}
+   transaction(fn){return()=>{this.db.exec('BEGIN');try{const value=fn();this.db.exec('COMMIT');return value;}catch(error){this.db.exec('ROLLBACK');throw error;}};}
+   close(){this.db.close();}
+  }
+  let ticks=0;const clockBase=Date.now()-1000;
+  class HostDate extends Date{constructor(...args){super(...(args.length?args:[clockBase+ticks++]));}static now(){return clockBase+ticks++;}}
+  globalThis[slot]={fs:fakeFs,path:path.posix,Database:ReadonlyDatabase,Date:tickingClock?HostDate:Date,env:{BPA_ENVIRONMENT:'liara-production',BPA_PRODUCTION_ENABLED:'1'}};
   const require=createRequire(import.meta.url);
-  const loadRemote=async()=>{loaded++;return async script=>{commands++;const logs=[];await new Function('require','console','return '+script)(name=>name==='node:fs'?fakeFs:name==='node:url'?{pathToFileURL:n=>pathToFileURL(redirect(n))}:require(name),{log:s=>logs.push(s)});assert.equal(logs.length,1);return JSON.parse(logs[0].slice('BPA_RELEASE_RESULT '.length));};};
-  if(beforeRun)await beforeRun({files,evidence,source});
-  await run({evidence,files,source,loadRemote,counts:()=>({commands,loaded})});
- }finally{const resolved=path.resolve(root);if(resolved.startsWith(path.resolve(os.tmpdir())+path.sep+'bpa-preflight-test-'))await fs.rm(resolved,{recursive:true,force:true});}
+  const moduleUrl=file=>{
+   const text=syncFs.readFileSync(redirect(file),'utf8').replace("const require=createRequire('/app/package.json'),Database=require('better-sqlite3');",`const Database=globalThis.${slot}.Database;`).replace("import fs from 'node:fs';",`const fs=globalThis.${slot}.fs;`).replace("import path from 'node:path';",`const path=globalThis.${slot}.path;`).replaceAll('process.env.',`globalThis.${slot}.env.`);
+   return {href:'data:text/javascript;base64,'+Buffer.from(`const Date=globalThis.${slot}.Date;\n`+text).toString('base64')};
+  };
+  const loadRemote=async()=>{loaded++;return async script=>{commands++;const logs=[];await new Function('require','console','return '+script)(name=>name==='node:fs'?fakeFs:name==='node:url'?{pathToFileURL:moduleUrl}:require(name),{log:s=>logs.push(s)});assert.equal(logs.length,1);let result=JSON.parse(logs[0].slice('BPA_RELEASE_RESULT '.length));if(result.acceptanceNonce&&collectorSuffix)result=new Function('result','return ({...result'+collectorSuffix+'})')(result);return result;};};
+  if(beforeRun)await beforeRun({repositoryRoot:root,files,evidence,source});
+  await run({repositoryRoot:root,evidence,files,source,loadRemote,counts:()=>({commands,loaded})});
+ }finally{delete globalThis[slot];const resolved=path.resolve(root);if(resolved.startsWith(fixtureBase+path.sep+'bpa-preflight-test-'))await fs.rm(resolved,{recursive:true,force:true});}
 }
 
 test('complete controlled staging returns fresh bound readonly proof and saves it exclusively',async()=>{
- await withFixture(async({evidence,loadRemote,counts})=>{
-  const proof=await preflight.runFreshHostPreflight({evidenceDirectory:evidence,loadRemote});
+ await withFixture(async({repositoryRoot,evidence,loadRemote,counts})=>{
+  const proof=await preflight.runFreshHostPreflight({repositoryRoot,evidenceDirectory:evidence,loadRemote});
   assert.equal(proof.validated,true);assert.equal(proof.readonly,true);assert.equal(proof.queryOnly,true);
   assert.ok(counts().commands>3);assert.equal(counts().loaded,1);
   const saved=await fs.readFile(path.join(evidence,'live-preflight-observation.json'),'utf8');
-  await assert.rejects(()=>preflight.runFreshHostPreflight({evidenceDirectory:evidence,loadRemote}),e=>e.stage==='observation-slot');
+  await assert.rejects(()=>preflight.runFreshHostPreflight({repositoryRoot,evidenceDirectory:evidence,loadRemote}),e=>e.stage==='observation-slot');
   assert.equal(await fs.readFile(path.join(evidence,'live-preflight-observation.json'),'utf8'),saved);assert.equal(counts().loaded,1);
  });
 });
 
 test('source drift and candidate binding drift fail before transport initialization',async()=>{
- for(const beforeRun of [async({source})=>fs.writeFile(source,'changed'),async({evidence,files})=>{files['publication-active.json'].binding.runId='foreign';await fs.writeFile(path.join(evidence,'publication-active.json'),JSON.stringify(files['publication-active.json']));}]){
-  await withFixture(async({evidence,loadRemote,counts})=>{
-   await assert.rejects(()=>preflight.runFreshHostPreflight({evidenceDirectory:evidence,loadRemote}),e=>['source-contract','candidate-binding'].includes(e.stage));
+ for(const beforeRun of [async({source})=>fs.writeFile(source,'changed'),async({repositoryRoot,evidence,files})=>{files['publication-active.json'].binding.runId='foreign';await fs.writeFile(path.join(evidence,'publication-active.json'),JSON.stringify(files['publication-active.json']));}]){
+  await withFixture(async({repositoryRoot,evidence,loadRemote,counts})=>{
+   await assert.rejects(()=>preflight.runFreshHostPreflight({repositoryRoot,evidenceDirectory:evidence,loadRemote}),e=>['source-contract','candidate-binding'].includes(e.stage));
    assert.deepEqual(counts(),{commands:0,loaded:0});
   },{beforeRun});
  }
@@ -111,8 +142,8 @@ test('source drift and candidate binding drift fail before transport initializat
 
 test('remote nonce readonly expiry runtime and scope drift fail without saving an observation',async()=>{
  for(const collectorSuffix of [",acceptanceNonce:'foreign'",',queryOnly:false',",expiresAt:'2000-01-01T00:00:00Z'",",observedRuntimeSha256:'0'.repeat(64)",',paths:{}']){
-  await withFixture(async({evidence,loadRemote})=>{
-   await assert.rejects(()=>preflight.runFreshHostPreflight({evidenceDirectory:evidence,loadRemote}),e=>['observation-nonce','observation-validation'].includes(e.stage));
+  await withFixture(async({repositoryRoot,evidence,loadRemote})=>{
+   await assert.rejects(()=>preflight.runFreshHostPreflight({repositoryRoot,evidenceDirectory:evidence,loadRemote}),e=>['observation-nonce','observation-validation'].includes(e.stage));
    assert.equal(await fs.stat(path.join(evidence,'live-preflight-observation.json')).then(()=>true,()=>false),false);
   },{collectorSuffix});
  }
@@ -120,17 +151,17 @@ test('remote nonce readonly expiry runtime and scope drift fail without saving a
 
 test('frozen context and exact runtime manifest reject extra files before credentials',async()=>{
  for(const beforeRun of [async({files})=>fs.writeFile(path.join(files['candidate-pinned.json'].stage,'Dockerfile'),'later-context'),async({files})=>fs.writeFile(path.join(files['candidate-pinned.json'].stage,'app-code','extra.js'),'later-runtime')]){
-  await withFixture(async({evidence,loadRemote,counts})=>{
-   await assert.rejects(()=>preflight.runFreshHostPreflight({evidenceDirectory:evidence,loadRemote}),e=>e.stage==='frozen-stage');
+  await withFixture(async({repositoryRoot,evidence,loadRemote,counts})=>{
+   await assert.rejects(()=>preflight.runFreshHostPreflight({repositoryRoot,evidenceDirectory:evidence,loadRemote}),e=>e.stage==='frozen-stage');
    assert.deepEqual(counts(),{commands:0,loaded:0});
   },{beforeRun});
  }
 });
 
 test('candidate files changed during controlled staging prevent proof persistence',async()=>{
- await withFixture(async({evidence,loadRemote})=>{
+ await withFixture(async({repositoryRoot,evidence,loadRemote})=>{
   const remote=await loadRemote();let changed=false;
-  await assert.rejects(()=>preflight.runFreshHostPreflight({evidenceDirectory:evidence,loadRemote:async()=>async script=>{
+  await assert.rejects(()=>preflight.runFreshHostPreflight({repositoryRoot,evidenceDirectory:evidence,loadRemote:async()=>async script=>{
    const result=await remote(script);
    if(!changed){changed=true;await fs.appendFile(path.join(evidence,'candidate-pinned.json'),' ');}
    return result;
@@ -139,12 +170,11 @@ test('candidate files changed during controlled staging prevent proof persistenc
  });
 });
 
-test('collector throw remains fail closed with a typed observation error',async()=>{
- await withFixture(async({evidence,loadRemote})=>{
-  await fs.writeFile(path.join(evidence,'live-ddl-preflight-remote.mjs'),"export function collectReadOnlyPreflight(){throw Error('SECRET token private-row');}");
-  await assert.rejects(()=>preflight.runFreshHostPreflight({evidenceDirectory:evidence,loadRemote}),e=>e.stage==='remote-observation'&&e.reason==='operation-failed'&&!e.stack.includes('SECRET'));
+test('unknown collector dependency failures remain generic and fail closed',async()=>{
+ await withFixture(async({repositoryRoot,evidence,loadRemote})=>{
+  await assert.rejects(()=>preflight.runFreshHostPreflight({repositoryRoot,evidenceDirectory:evidence,loadRemote}),e=>e.stage==='remote-observation'&&e.reason==='operation-failed'&&!e.stack.includes('SECRET'));
   assert.equal(await fs.stat(path.join(evidence,'live-preflight-observation.json')).then(()=>true,()=>false),false);
- });
+ },{hostFault:'unknown'});
 });
 
 test('audited read policy still rejects writes origin scope query and expired proof',async()=>{
@@ -161,9 +191,80 @@ test('audited read policy still rejects writes origin scope query and expired pr
 });
 
 test('a symlinked evidence cohort cannot redirect the fixed candidate file boundary',async()=>{
- await withFixture(async({evidence,loadRemote,counts})=>{
+ await withFixture(async({repositoryRoot,evidence,loadRemote,counts})=>{
   const link=path.join(path.dirname(evidence),'cohort-link');await fs.symlink(evidence,link,process.platform==='win32'?'junction':'dir');
-  await assert.rejects(()=>preflight.runFreshHostPreflight({evidenceDirectory:link,loadRemote}),e=>e.stage==='candidate-files');
+  await assert.rejects(()=>preflight.runFreshHostPreflight({repositoryRoot,evidenceDirectory:link,loadRemote}),e=>e.stage==='candidate-files');
   assert.deepEqual(counts(),{commands:0,loaded:0});
  });
+});
+
+test('exact audited collector invariant failures retain distinct finite safe reasons',async()=>{
+ for(const [hostFault,reason]of [['query-only','query-only-required'],['version','host-version-mismatch'],['schema','preserved-schema-mismatch'],['unknown','operation-failed']]){
+  await withFixture(async({repositoryRoot,evidence,loadRemote})=>{
+   await assert.rejects(()=>preflight.runFreshHostPreflight({repositoryRoot,evidenceDirectory:evidence,loadRemote}),e=>{assert.equal(e.stage,'remote-observation');assert.equal(e.reason,reason);assert.doesNotMatch(e.stack,/SECRET/);return true;});
+  },{hostFault});
+ }
+});
+
+test('missing or empty source audit contract fails locally before authenticated initialization',async()=>{
+ for(const change of [c=>delete c.sourceFiles,c=>c.sourceFiles={},c=>c.sourceFiles={'../private.js':'a'.repeat(64)},c=>c.allowedPaths=['/api/production-plans']]){
+  await withFixture(async({repositoryRoot,evidence,loadRemote,counts})=>{
+   const file=path.join(evidence,'live-ddl-preflight-contract.json'),contract=JSON.parse(await fs.readFile(file,'utf8'));change(contract);await fs.writeFile(file,JSON.stringify(contract));
+   await assert.rejects(()=>preflight.runFreshHostPreflight({repositoryRoot,evidenceDirectory:evidence,loadRemote}),e=>e.stage==='source-contract');
+   assert.deepEqual(counts(),{commands:0,loaded:0});
+  });
+ }
+});
+
+test('linked contract or collector files cannot cross the fixed audited boundary',async()=>{
+ for(const name of ['live-ddl-preflight-contract.json','live-ddl-preflight-remote.mjs']){
+  await withFixture(async({repositoryRoot,evidence,loadRemote,counts})=>{
+   const file=path.join(evidence,name),target=path.join(evidence,'saved-'+name);await fs.rename(file,target);await (process.platform==='win32'?fs.link(target,file):fs.symlink(target,file,'file'));
+   await assert.rejects(()=>preflight.runFreshHostPreflight({repositoryRoot,evidenceDirectory:evidence,loadRemote}),e=>['source-contract','command-plan'].includes(e.stage));
+   assert.deepEqual(counts(),{commands:0,loaded:0});
+  });
+ }
+});
+
+test('substituting any untracked collector bytes fails before transport even when behavior is unchanged',async()=>{
+ await withFixture(async({repositoryRoot,evidence,loadRemote,counts})=>{
+  await fs.appendFile(path.join(evidence,'live-ddl-preflight-remote.mjs'),'\n// substituted untracked bytes');
+  await assert.rejects(()=>preflight.runFreshHostPreflight({repositoryRoot,evidenceDirectory:evidence,loadRemote}),e=>e.stage==='source-contract');
+  assert.deepEqual(counts(),{commands:0,loaded:0});
+ });
+});
+
+test('a matching source hash cannot substitute a modified or untracked source for pinned HEAD',async()=>{
+ for(const name of ['audited.mjs','untracked.mjs']){
+  await withFixture(async({repositoryRoot,evidence,source,loadRemote,counts})=>{
+   const {digest}=await import('../scripts/lib/reports-read-safety.mjs'),file=path.join(evidence,'live-ddl-preflight-contract.json'),contract=JSON.parse(await fs.readFile(file,'utf8'));
+   await fs.writeFile(path.join(repositoryRoot,name),'modified-source');contract.sourceFiles[name]=digest('modified-source');await fs.writeFile(file,JSON.stringify(contract));
+   await assert.rejects(()=>preflight.runFreshHostPreflight({repositoryRoot,evidenceDirectory:evidence,loadRemote}),e=>e.stage==='source-contract');
+   assert.deepEqual(counts(),{commands:0,loaded:0});
+  });
+ }
+});
+
+test('a freshly committed and repinned source cannot reuse stale reviewed schema predicates',async()=>{
+ await withFixture(async({repositoryRoot,evidence,loadRemote,counts})=>{
+  await assert.rejects(()=>preflight.runFreshHostPreflight({repositoryRoot,evidenceDirectory:evidence,loadRemote}),e=>e.stage==='source-contract');
+  assert.deepEqual(counts(),{commands:0,loaded:0});
+ },{sourceVariant:true});
+});
+
+test('a one millisecond host clock tick cannot make the audited collector reject its own expiry',async()=>{
+ await withFixture(async({repositoryRoot,evidence,loadRemote})=>{
+  const proof=await preflight.runFreshHostPreflight({repositoryRoot,evidenceDirectory:evidence,loadRemote});
+  assert.equal(proof.validated,true);
+  assert.equal(Date.parse(proof.expiresAt)-Date.parse(proof.checkedAt),600000);
+ },{tickingClock:true});
+});
+
+test('committed binary or malformed UTF8 source audits fail closed before credentials',async()=>{
+ for(const extraSource of [{name:'binary.bin',bytes:Buffer.from([0,255,254])},{name:'malformed.mjs',bytes:Buffer.from([0xc3,0x28])}]){
+  await withFixture(async({repositoryRoot,evidence,loadRemote,counts})=>{
+   await assert.rejects(()=>preflight.runFreshHostPreflight({repositoryRoot,evidenceDirectory:evidence,loadRemote}),e=>e.stage==='source-contract');
+   assert.deepEqual(counts(),{commands:0,loaded:0});
+  },{extraSource});
+ }
 });

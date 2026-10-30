@@ -8,9 +8,16 @@ import {randomUUID} from 'node:crypto';
 import {digest,validatePreflightContents} from './reports-read-safety.mjs';
 import {liaraMaintenanceCommand} from './liara-maintenance-command.mjs';
 const HERE=path.dirname(fileURLToPath(import.meta.url)),ROOT=path.resolve(HERE,'../..'),same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),sha=s=>/^[a-f0-9]{64}$/.test(s||'');
+const COLLECTOR='scripts/lib/reports-readonly-collector.mjs',TEMPLATE='scripts/lib/reports-readonly-contract.json';
+async function regularBytes(file){const stat=await fs.lstat(file);if(!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1||await fs.realpath(file)!==path.resolve(file))throw Error('AUDITED_FILE_REQUIRED');return fs.readFile(file);}
 // Deliberately retain no cause, raw message, file path, script, token or host rows.
 const stages=new Set(['selection','observation-slot','candidate-files','candidate-binding','release-intent','frozen-stage','runtime-tree','source-contract','command-plan','remote-initialization','remote-directory','remote-upload','remote-observation','candidate-recheck','observation-nonce','observation-validation','observation-save']);
 const reasons=new Set(['operation-failed','transport','timeout','output-limit','missing-result','invalid-result','unconfirmed','nonce-mismatch','invalid-proof']);
+// These exact messages are authored by the audited collector/staging code.
+// Never serialize arbitrary messages, partial matches, system errors or causes.
+const invariantReasons=Object.freeze({ACTUAL_ENABLED_PRODUCTION_HOST_REQUIRED:'enabled-host-required',ACTUAL_HOST_VERSION_MISMATCH:'host-version-mismatch',PINNED_RUNTIME_PATHS_REQUIRED:'pinned-runtime-required',INVALID_RUNTIME_PATH:'invalid-runtime-path',RUNTIME_PATH_OUTSIDE_APP:'runtime-outside-app',ACTUAL_RUNTIME_DIGEST_MISMATCH:'runtime-digest-mismatch',QUERY_ONLY_REQUIRED:'query-only-required',INVALID_CONTRACT_TABLE:'invalid-contract-table',PRESERVED_SCHEMA_IDENTITY_MISMATCH:'preserved-schema-mismatch',PREFLIGHT_TMP_ROOT:'tmp-root-invalid',PREFLIGHT_TMP_DIRECTORY:'tmp-directory-invalid',PREFLIGHT_TMP_PREFIX:'tmp-prefix-mismatch',PREFLIGHT_TMP_FILE:'tmp-file-invalid',PREFLIGHT_TMP_PARTIAL_WRITE:'tmp-partial-write',PREFLIGHT_TMP_KIND:'tmp-kind-invalid',PREFLIGHT_TMP_SHA:'tmp-sha-mismatch'});
+const remoteReasons=new Set(['operation-failed',...Object.values(invariantReasons)]);
+for(const reason of remoteReasons)reasons.add(reason);
 export class ReadOnlyPreflightError extends Error {
  constructor(stage,reason='operation-failed') {
   const safeStage=stages.has(stage)?stage:'remote-observation',safeReason=reasons.has(reason)?reason:'operation-failed';
@@ -23,14 +30,14 @@ async function atStage(stage,operation){try{return await operation();}catch(erro
 function wrapRemoteCommand(script,stage){
  // Both synchronous filesystem failures and asynchronous collector/import failures
  // produce the result marker expected by the existing bounded transport parser.
- return `(async()=>{try{return await (${script});}catch{console.log('BPA_RELEASE_RESULT '+JSON.stringify({preflightError:{stage:${JSON.stringify(stage)},reason:'operation-failed'}}));}})()`;
+ return `(async()=>{try{return await (${script});}catch(error){const known=${JSON.stringify(invariantReasons)},reason=Object.hasOwn(known,error?.message)?known[error.message]:'operation-failed';console.log('BPA_RELEASE_RESULT '+JSON.stringify({preflightError:{stage:${JSON.stringify(stage)},reason}}));}})()`;
 }
 export async function executePreflightPlan(plan,remote){
  let proof;
  for(let i=0;i<plan.scripts.length;i++){
   const stage=i===0?'remote-directory':i===plan.scripts.length-1?'remote-observation':'remote-upload';
   proof=await atStage(stage,()=>remote(plan.scripts[i]));
-  if(proof?.preflightError){const e=proof.preflightError;throw new ReadOnlyPreflightError(stage,e.stage===stage&&e.reason==='operation-failed'?'operation-failed':'invalid-result');}
+  if(proof?.preflightError){const e=proof.preflightError;throw new ReadOnlyPreflightError(stage,e.stage===stage&&remoteReasons.has(e.reason)?e.reason:'invalid-result');}
   if(i<plan.scripts.length-1&&proof?.staged!==true)throw new ReadOnlyPreflightError(stage,'unconfirmed');
  }
  return proof;
@@ -83,18 +90,42 @@ export async function runFreshHostPreflight({evidenceDirectory,repositoryRoot=RO
  await atStage('observation-slot',async()=>{try{await fs.lstat(observationFile);throw Error();}catch(error){if(error.code!=='ENOENT')throw error;}});
  const files={__bytes:{}};
  await atStage('candidate-files',async()=>{for(const name of FIXED_CANDIDATE_FILES){const file=path.join(directory,name),s=await fs.lstat(file);if(!s.isFile()||s.isSymbolicLink())throw Error();const b=await fs.readFile(file);files.__bytes[name]=b;files[name]=JSON.parse(b);}});
- const bound=await atStage('candidate-binding',()=>{const head=execFileSync('git',['rev-parse','HEAD'],{cwd:repositoryRoot,encoding:'utf8',windowsHide:true}).trim();return validateCandidateMetadata(files,head);});
+ const head=await atStage('candidate-binding',()=>execFileSync('git',['rev-parse','HEAD'],{cwd:repositoryRoot,encoding:'utf8',windowsHide:true,stdio:['ignore','pipe','pipe']}).trim());
+ const bound=await atStage('candidate-binding',()=>validateCandidateMetadata(files,head));
  const {assertStageFrozen,validateIntent}=await import('./liara-release-intent.mjs');
  await atStage('release-intent',()=>validateIntent(files['expected-preservation.json'].prepared.text,bound.binding.intent));
  await atStage('frozen-stage',()=>assertStageFrozen(files['candidate-pinned.json'].stage,files['candidate-pinned.json'].snapshot));
  await atStage('runtime-tree',()=>assertRuntimeTree(path.join(files['candidate-pinned.json'].stage,'app-code'),files['candidate-pinned.json'].runtime));
- const {contractBytes,contract}=await atStage('source-contract',async()=>{
-  const contractBytes=await fs.readFile(path.join(directory,'live-ddl-preflight-contract.json')),contract=JSON.parse(contractBytes);
-  for(const [source,sha]of Object.entries(contract.sourceFiles||{}))if(digest(await fs.readFile(path.join(repositoryRoot,source)))!==sha)throw Error();
-  return {contractBytes,contract};
+ const {contractBytes,contract,collectorBytes}=await atStage('source-contract',async()=>{
+  const template=JSON.parse(await regularBytes(path.join(ROOT,TEMPLATE))),contractBytes=await regularBytes(path.join(directory,'live-ddl-preflight-contract.json')),contract=JSON.parse(contractBytes);
+  const shape=value=>Object.fromEntries(Object.entries(value).filter(([name])=>name!=='sourceFiles'));
+  if(!same(shape(template),shape(contract))||!contract.sourceFiles||typeof contract.sourceFiles!=='object'||Array.isArray(contract.sourceFiles))throw Error();
+  // A fresh HEAD alone cannot authorize old schema predicates for newly changed
+  // initializers. Every required source hash must match this reviewed template.
+  for(const [name,expected]of Object.entries(template.sourceFiles))if(contract.sourceFiles[name]!==expected)throw Error();
+  if(!Object.hasOwn(contract.sourceFiles,TEMPLATE))throw Error();
+  const sources=Object.entries(contract.sourceFiles);
+  for(const [source,expected]of sources)if(!source||/[\0\r\n]/.test(source)||path.isAbsolute(source)||source.split(/[\\/]/).includes('..')||!/\.(?:[cm]?[jt]sx?|json|sql)$/.test(source)||!sha(expected))throw Error();
+  // One bounded native Git read verifies every source against the pinned HEAD;
+  // no shell, checkout filters, external process per source, or untracked fallback.
+  const committedBytes=execFileSync('git',['cat-file','--batch'],{cwd:repositoryRoot,windowsHide:true,stdio:['pipe','pipe','pipe'],input:sources.map(([source])=>`${head}:${source.replaceAll('\\','/')}\n`).join(''),maxBuffer:64*1024*1024});let offset=0;
+  for(const [source,expected]of sources){
+   const end=committedBytes.indexOf(10,offset),header=committedBytes.subarray(offset,end).toString('ascii'),match=/^[a-f0-9]{40,64} blob (\d+)$/.exec(header);if(end<0||!match)throw Error();
+   const size=Number(match[1]);if(!Number.isSafeInteger(size)||size<0||size>16*1024*1024)throw Error();
+   const committed=committedBytes.subarray(end+1,end+1+size);offset=end+size+2;if(committed.length!==size||committedBytes[offset-1]!==10)throw Error();
+   const actual=await regularBytes(path.join(repositoryRoot,source));
+   // Git's Windows checkout conversion can change CRLF bytes. The cohort still
+   // binds exact on-disk bytes; only the source-to-HEAD comparison normalizes EOL.
+   const headSource=b=>digest(new TextDecoder('utf-8',{fatal:true}).decode(b).replaceAll('\r\n','\n'));
+   if(digest(actual)!==expected||headSource(committed)!==headSource(actual))throw Error();
+  }
+  if(offset!==committedBytes.length)throw Error();
+  const collectorBytes=await regularBytes(path.join(ROOT,COLLECTOR)),mirror=await regularBytes(path.join(directory,'live-ddl-preflight-remote.mjs'));
+  if(digest(collectorBytes)!==contract.sourceFiles[COLLECTOR]||digest(mirror)!==digest(collectorBytes))throw Error();
+  return {contractBytes,contract,collectorBytes};
  });
  const config={...bound,runId:bound.binding.runId,candidateIntent:bound.binding.intent};delete config.binding;
- const plan=await atStage('command-plan',async()=>stagePreflightPlan(await fs.readFile(path.join(directory,'live-ddl-preflight-remote.mjs')),contractBytes,config));
+ const plan=await atStage('command-plan',()=>stagePreflightPlan(collectorBytes,contractBytes,config));
  // Every fixed-file, immutable-tree, source and request-budget check precedes auth.
  const remote=await atStage('remote-initialization',()=>loadRemote());
  const proof=await executePreflightPlan(plan,remote);

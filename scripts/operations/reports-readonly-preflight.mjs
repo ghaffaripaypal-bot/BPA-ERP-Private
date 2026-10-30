@@ -3,6 +3,11 @@
  * never applies. Default execution does not load credentials or contact a host.
  * Fixed metadata names, immutable bindings and authenticated collection are
  * enforced by the shared gate. No proof/origin/database/path override exists.
+ * A future full AC operator must be generated as a NEW approved cohort, import
+ * runFreshHostPreflight from the tracked helper, and pass its fixed NEW evidence
+ * directory before any session/browser access. Its outer catch must serialize
+ * ReadOnlyPreflightError.toJSON() exactly as below; never copy the historical
+ * generic catch. This prepared entry performs host preflight only, no browser AC.
  */
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
