@@ -4,6 +4,7 @@
  * No --origin override, login, APIRequestContext, trace, HAR, storageState or raw-row logs.
  */
 import fs from 'node:fs/promises';
+import {readDecision,validatePreflight,digest} from './live-read-safety.mjs';
 import {displayReportDate} from '../../app/lib/daily-work-report.mjs';
 import {reportTimestamp} from '../../app/lib/report-labels.mjs';
 import {ledger,summarize,kpiDisplayMatches,timingProof,monthlyGeometry,bodyCompletion,projectionMatches,alertProjection,waitFreshProjection,adapterOutcome,speedVerdict,installFreshCycle} from './live-acceptance-proof.mjs';
@@ -23,9 +24,13 @@ const route=(view,extra={})=>'/?'+new URLSearchParams({view,...extra});
 function safeRoute(value){const u=new URL(value,BASE),q={};for(const [key,val]of u.searchParams){q[key]=/^(view|report|period|include_overdue|performancePeriod|performanceLow|performanceHigh|performanceDate|from|to)$/.test(key)?val:hash(val).slice(0,16);}return u.pathname+(Object.keys(q).length?'?'+new URLSearchParams(q):'');}
 
 if(!process.argv.includes('--run')){
- console.log(JSON.stringify({mode:'offline-no-execution',origin:BASE,version:VERSION,usage:'node output/release-0240/live-acceptance.mjs --run',privateOutputs:'output/release-0240/live-private',readOnly:true}));
+ console.log(JSON.stringify({mode:'offline-no-execution',origin:BASE,version:VERSION,usage:'node output/release-0240/live-acceptance.mjs --run --preflight PROOF --run-id ID --candidate-intent EXACT_INTENT --runtime-sha256 EXACT_SHA256 --candidate-pinned-sha256 PIN_SHA --candidate-preservation-sha256 PRESERVATION_SHA',privateOutputs:'output/release-0240/live-private',readOnly:true}));
  process.exit(0);
 }
+
+// Root supplies a fresh independent readonly/query_only proof for this exact finalized candidate and run.
+const argument=name=>{const i=process.argv.indexOf(name);return i<0?null:process.argv[i+1];};
+let safetyProof;try{const proofPath=argument('--preflight'),contractBytes=await fs.readFile(join(ROOT,'live-ddl-preflight-contract.json'));if(!proofPath)throw Error();const ddlContract=JSON.parse(contractBytes);for(const [source,sha]of Object.entries(ddlContract.sourceFiles||{}))if(digest(await fs.readFile(join(ROOT,'../..',source)))!==sha)throw Error();const result=validatePreflight(JSON.parse(await fs.readFile(proofPath,'utf8')),{runId:argument('--run-id'),candidateIntent:argument('--candidate-intent'),runtimeSha256:argument('--runtime-sha256'),candidatePinnedSha256:argument('--candidate-pinned-sha256'),candidatePreservationSha256:argument('--candidate-preservation-sha256'),contract:JSON.parse(contractBytes),contractSha256:digest(contractBytes)});if(!result.valid)throw Error();safetyProof=result.proof;}catch{console.error('READONLY_PREFLIGHT_UNAVAILABLE: exact current-run candidate/runtime/schema proof required before session or network access.');process.exit(2);}
 
 await fs.mkdir(PRIVATE,{recursive:true});
 const contracts=JSON.parse(await fs.readFile(join(ROOT,'live-ac-contracts.json'),'utf8'));
@@ -49,7 +54,7 @@ async function shot(label){if(!page||page.isClosed())return null;const path=join
 async function note(id,assertion,status='PASS',extra={}){evidence.push({AC:id,...active,'GET/status':extra.httpStatus??null,dataAvailable:status!=='UNAVAILABLE',status,uiMs:null,apiMs:null,serverCold:'unknown',assertion,artifact:null,...extra});await flush();}
 async function check(id,assertion,truth,extra={}){if(truth)return note(id,assertion,'PASS',extra);const artifact=await shot('failure');await note(id,assertion,'FAIL',{...extra,artifact});run.firstFailure={AC:id,assertion,phase,step};await flush();throw Error('LIVE_ACCEPTANCE_FAILURE');}
 const unavailable=(id,reason,extra={})=>note(id,reason,'UNAVAILABLE',{dataAvailable:false,...extra});
-async function boundaries(){const unexpected=blocked.filter(b=>b.kind==='write'||b.kind==='unsafe-read');if(unexpected.length)await check('SAFETY','no unexpected mutating/detail request attempted',false,{count:unexpected.length});}
+async function boundaries(){const safetyBlocks=blocked.filter(b=>b.kind==='EXPECTED_READONLY_SAFETY_BLOCK');if(safetyBlocks.length&&!run.expectedReadBlocksNoted){run.expectedReadBlocksNoted=true;await unavailable('OPERATOR','intentional GET/HEAD safety blocks limit affected coverage; no chat or blocked-path acceptance claimed',{blockedCount:safetyBlocks.length});}const unexpected=blocked.filter(b=>b.kind==='write'||b.kind==='unsafe-read');if(unexpected.length)await check('SAFETY','no unexpected mutating/detail request attempted',false,{count:unexpected.length});}
 
 async function guardedContext(width,timezone,skew=0){
  const c=await browser.newContext({viewport:{width,height:1000},timezoneId:timezone,serviceWorkers:'block',acceptDownloads:true});
@@ -64,9 +69,7 @@ async function guardedContext(width,timezone,skew=0){
   if(u.origin!==BASE){blocked.push({kind:'external',method,pathHash:hash(u.origin+u.pathname)});return r.abort('blockedbyclient');}
   if(method==='POST'&&u.pathname==='/api/auth/activity'){blocked.push({kind:'expected-session-activity-locally-fulfilled',method,path:u.pathname});return r.fulfill({status:200,contentType:'application/json',body:'{"active":true}'});}
   if(!['GET','HEAD'].includes(method)){blocked.push({kind:'write',method,path:u.pathname});return r.abort('blockedbyclient');}
-  if((u.pathname.startsWith('/api/auth/')&&u.pathname!=='/api/auth/me')||(/\/api\/daily-reports/.test(u.pathname)&&(u.pathname!=='/api/daily-reports'||u.searchParams.get('reportId')||u.searchParams.has('discussion')||(!u.searchParams.has('unread')&&u.searchParams.get('performance')!=='1')))){
-   blocked.push({kind:'unsafe-read',method,path:u.pathname});return r.abort('blockedbyclient');
-  }
+  const decision=readDecision(method,u,safetyProof);if(!decision.forward){blocked.push({kind:'EXPECTED_READONLY_SAFETY_BLOCK',method,path:u.pathname,reason:decision.reason||'unreviewed-document'});return r.abort('blockedbyclient');}
   // All simulations are handled HERE, after the method/origin checks. No secondary route can bypass the guard.
   const sim=c.__simulation;
   if(sim&&u.pathname===sim.path){if(sim.delay)await new Promise(resolve=>setTimeout(resolve,sim.delay));if(sim.status)return r.fulfill({status:sim.status,contentType:'application/json',body:'{"error":"browser-only acceptance response simulation"}'});}
@@ -76,7 +79,7 @@ async function guardedContext(width,timezone,skew=0){
  c.on('page',p=>observe(p));return c;
 }
 function observe(p){
- p.on('request',r=>{const u=new URL(r.url());if(u.origin===BASE&&u.pathname.startsWith('/api/')&&r.method()==='GET'){pending.add(r);requestMeta.set(r,{start:performance.now(),wall:Date.now(),path:u.pathname,keys:[...u.searchParams.keys()].sort(),scopeHash:hash(u.search)});}});
+ p.on('request',r=>{const u=new URL(r.url());if(u.origin===BASE&&u.pathname.startsWith('/api/')&&r.method()==='GET'&&readDecision(r.method(),u,safetyProof).forward){pending.add(r);requestMeta.set(r,{start:performance.now(),wall:Date.now(),path:u.pathname,keys:[...u.searchParams.keys()].sort(),scopeHash:hash(u.search)});}});
  p.on('requestfailed',r=>{const meta=requestMeta.get(r);if(meta)observerErrors.push({...meta,page:p,kind:'request-failed',at:performance.now()});pending.delete(r);});
  p.on('response',async response=>{const r=response.request(),meta=requestMeta.get(r);if(!meta)return;try{const buffer=await response.body(),end=performance.now(),date=response.headers()['date'];let data;try{data=JSON.parse(buffer.toString('utf8'));}catch{}const entry={...meta,status:response.status(),apiMs:Math.round(end-meta.start),bytes:buffer.length,sha256:hash(buffer),rowCounts:rowCounts(data),serverDate:date||null};network.push(entry);bodies.push({response,url:new URL(response.url()),data,entry,page:p,at:end,simulation:!!p.context().__simulation});remember(data);}catch{observerErrors.push({...meta,page:p,kind:'body-read-failed',at:performance.now()});}finally{pending.delete(r);}});
 }

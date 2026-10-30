@@ -1,0 +1,21 @@
+<div dir="rtl" style="font-family:Vazir,sans-serif;text-align:right">
+
+# محدودسازی GET و قرارداد preflight پیش از نخستین درخواست زنده
+
+سه آزمون نخست (GET/HEAD چت و مسیر ناشناخته، نبود proof، فقدان ستون مشروط) پیش از پیاده‌سازی RED شدند. نتیجه نهایی آزمون اپراتور و ایمنی ۲۸ از ۲۸ است. بررسی syntax و dry-run بدون اجرا نیز موفق‌اند. هیچ شبکه، نشست خصوصی، `--run` یا پایگاه واقعی خوانده نشد؛ collector فقط آماده شده و اجرا نشده است.
+
+گارد مرکزی اکنون API را پیش‌فرض مسدود می‌کند. ۲۳ مسیر مشخص و کلیدهای query مجاز در `live-read-safety.mjs` ثبت‌اند؛ کلید تکراری یا ناشناخته و شاخه‌های discussion/reportId غیرخالی، refreshSource و smsDiagnostics عبور نمی‌کنند. چت به دلیل UPDATE در GET مسدود است؛ پاسخ صفر ساختگی داده نمی‌شود. مسیر ناشناخته و چت به صورت EXPECTED_READONLY_SAFETY_BLOCK ثبت و پوشش وابسته OPERATOR/UNAVAILABLE می‌شود. observer همان classifier را استفاده می‌کند؛ abort عمدی ancillary به خطای خواندن body مورد نیاز تبدیل نمی‌شود. POST فعالیت همچنان فقط محلی پاسخ می‌گیرد و سایر روش‌های نوشتن مسدودند. همه tabهای پیوند منبع در همان context مشمول گاردند.
+
+بررسی تکمیلی منابع مورد نیاز: notifications GET و helperهای pending/current reminder فقط SELECT دارند؛ assignmentStatements و سازندگان reminder در شاخه نوشتن جدا هستند. component-processing GET و readProcessingBatch/clipWashBatches فقط می‌خوانند. injection-weekly-plans GET از getRuntimeD1 و SELECT استفاده می‌کند. cleanroom-material-requests GET دو شاخه requests/history فقط SELECT دارد؛ ensureSchema آن در POST است. sterile-dispatches GET فقط پس از قرارداد DDL خودش و sterile-case مجاز است؛ loadSterileCase و resolveSterileWarehouseAccess در شاخه خوانده‌شده SELECT هستند. این موارد در کنار مسیرهای اصلی گزارش و مقصد plan/order/lot در allowlist هستند. injection-batches در این source مسیر واقعی نیست و مجوز فرضی ندارد.
+
+قرارداد `live-ddl-preflight-contract.json` نام و تعریف ۵ object ماژول، ۱ workflow، ۹ خرید، ۶ NCR، ۶ ممیزی، ۱۴ روزانه و ۷ استریل را دارد؛ جدول‌های حاضر و PRAGMA table_info تمام ستون‌های پایه و مشروط با type/notnull/default/pk بررسی می‌شوند. SQL ایندکس نیز تطبیق دارد. شمار یا marker مهاجرت شاهد کافی نیست. hash منابع بررسی‌شده نیز در قرارداد ثبت و پیش از خواندن نشست کنترل می‌شود.
+
+collector آماده `live-ddl-preflight-remote.mjs` فقط از builtinها و better-sqlite3 موجود میزبان با createRequire('/app/package.json') استفاده می‌کند؛ relative import، import.meta یا فرض Python میزبان ندارد. از Database readonly/fileMustExist و query_only استفاده می‌کند؛ فقط sqlite_schema و PRAGMA می‌خواند. نسخه را از private-config واقعی میزبان و enabled را از محیط واقعی همان میزبان می‌سنجد. runtimePaths از candidate-pinned با ترتیب ASCII روی فایل‌های واقعی /app hash می‌شود؛ digest یک SHA از JSON زوج‌های مرتب [path,sha] است، نه ارسال ۹۶ hash تصادفی. schemaSha نیز SHA از JSON ردیف‌های `SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY type,name` است و باید با baseline حفظ داده برابر باشد.
+
+root باید پس از finalize روی میزبان واقعی، از wrapper مجاز remote و کنترل بودجه موجودش، collector را اجرا کند. آماده‌سازی metadata در maintenance=0 جای proof نهایی نیست؛ collector نهایی فقط enabled=1 و نسخه ۰٫۲۴٫۰ و همان runtime/schema را می‌پذیرد. config تابع شامل dbPath، contractBytes، runtimePaths، runtimeSha256، runId، candidateIntent، candidatePinnedSha256، candidatePreservationSha256، finalizedAt و preservedBaselineSchemaSha256 است. module بدون import نسبی از data URL هم قابل import است؛ root می‌تواند از bundler موجود خود استفاده کند. خروجی JSON schema است و business row ندارد.
+
+اپراتور پیش از نشست/مرورگر proof جدید همان runId/intent/version/runtime/contract و hash دو فایل metadata نامزد را الزام می‌کند. proof باید readonly/queryOnly، actualHost، enabled=1، نسخه و runtime مشاهده‌شده برابر، schema برابر baseline، زمان پس از finalize و اعتبار ده‌دقیقه‌ای داشته باشد؛ هر مسیر allowed=true و شاهد کامل DDL لازم دارد. فقدان/انقضا/اختلاف، قبل از هر API اجازه نمی‌دهد. root مقادیر دقیق را از candidate-pinned و candidate-preservation خود تأمین می‌کند؛ هیچ marker یا داده فرضی اینجا ایجاد نشده است. هر اصلاح بعدی فایل‌های bound نیازمند قرارداد و proof تازه است.
+
+تمام ۶۰ AC باز می‌مانند. این اصلاح، پذیرش زنده یا اثبات نبود تغییر production نیست؛ baseline/پس از اجرا و فعالیت هم‌زمان باید مستقل بررسی شوند. فقط فایل‌های امن و صریح اپراتور/قرارداد/collector/تست/گزارش در commit قرار می‌گیرند؛ prototypeهای Python و فایل خصوصی commit نمی‌شوند.
+
+</div>

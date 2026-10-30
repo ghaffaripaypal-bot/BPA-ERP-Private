@@ -1,0 +1,2793 @@
+{
+  "schemaVersion": 1,
+  "version": "0.24.0",
+  "paths": {
+    "/api/module-records": {
+      "objects": [
+        {
+          "type": "table",
+          "name": "module_records",
+          "sql": "CREATE TABLE IF NOT EXISTS module_records (\n  id TEXT PRIMARY KEY NOT NULL,\n  work_date TEXT NOT NULL,\n  operator_user_id TEXT NOT NULL DEFAULT '',\n  operator_name TEXT NOT NULL,\n  shift TEXT NOT NULL DEFAULT '1',\n  module_name TEXT NOT NULL,\n  product_name TEXT NOT NULL,\n  activity_type TEXT NOT NULL DEFAULT 'production',\n  activity_name TEXT NOT NULL DEFAULT '',\n  work_order TEXT NOT NULL,\n  total_count INTEGER NOT NULL,\n  healthy_count INTEGER NOT NULL,\n  repaired_count INTEGER NOT NULL DEFAULT 0,\n  repair_pending_count INTEGER NOT NULL DEFAULT 0,\n  washing_count INTEGER NOT NULL DEFAULT 0,\n  returned_count INTEGER NOT NULL DEFAULT 0,\n  scrap_count INTEGER NOT NULL DEFAULT 0,\n  start_time TEXT NOT NULL,\n  end_time TEXT NOT NULL,\n  actual_minutes INTEGER NOT NULL,\n  downtime_minutes INTEGER NOT NULL DEFAULT 0,\n  downtime_reason TEXT NOT NULL DEFAULT '',\n  scrap_details TEXT NOT NULL DEFAULT '[]',\n  performance_min_per_hour REAL NOT NULL DEFAULT 0,\n  performance_max_per_hour REAL NOT NULL DEFAULT 0,\n  performance_state TEXT NOT NULL DEFAULT 'not_applicable',\n  supervisor_review_name TEXT NOT NULL DEFAULT '',\n  supervisor_review_at TEXT NOT NULL DEFAULT '',\n  notes TEXT NOT NULL DEFAULT '',\n  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP\n)",
+          "source": "app/api/module-records/route.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_module_records_work_date",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_module_records_work_date\nON module_records(work_date, created_at DESC)",
+          "source": "app/api/module-records/route.ts"
+        },
+        {
+          "type": "table",
+          "name": "module_inventory_guards",
+          "sql": "CREATE TABLE IF NOT EXISTS module_inventory_guards (id TEXT PRIMARY KEY NOT NULL, ok INTEGER NOT NULL CHECK(ok = 1))",
+          "source": "app/api/module-records/route.ts"
+        },
+        {
+          "type": "table",
+          "name": "module_request_keys",
+          "sql": "CREATE TABLE IF NOT EXISTS module_request_keys (request_key TEXT PRIMARY KEY NOT NULL, payload_hash TEXT NOT NULL, user_id TEXT NOT NULL, record_id TEXT NOT NULL)",
+          "source": "app/api/module-records/route.ts"
+        },
+        {
+          "type": "table",
+          "name": "production_record_revisions",
+          "sql": "CREATE TABLE IF NOT EXISTS production_record_revisions(id TEXT PRIMARY KEY NOT NULL,source_type TEXT NOT NULL,source_id TEXT NOT NULL,revision INTEGER NOT NULL,reason TEXT NOT NULL,before_data TEXT NOT NULL,after_data TEXT NOT NULL,created_by_user_id TEXT NOT NULL,created_by_name TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(source_type,source_id,revision))",
+          "source": "app/lib/production-revisions.mjs"
+        }
+      ],
+      "columns": {
+        "module_records": [
+          {
+            "cid": 0,
+            "name": "id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 1
+          },
+          {
+            "cid": 1,
+            "name": "work_date",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 2,
+            "name": "operator_user_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 3,
+            "name": "operator_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 4,
+            "name": "shift",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "'1'",
+            "pk": 0
+          },
+          {
+            "cid": 5,
+            "name": "module_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 6,
+            "name": "product_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 7,
+            "name": "activity_type",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "'production'",
+            "pk": 0
+          },
+          {
+            "cid": 8,
+            "name": "activity_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 9,
+            "name": "work_order",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 10,
+            "name": "total_count",
+            "type": "INTEGER",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 11,
+            "name": "healthy_count",
+            "type": "INTEGER",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 12,
+            "name": "repaired_count",
+            "type": "INTEGER",
+            "notnull": 1,
+            "dflt_value": "0",
+            "pk": 0
+          },
+          {
+            "cid": 13,
+            "name": "repair_pending_count",
+            "type": "INTEGER",
+            "notnull": 1,
+            "dflt_value": "0",
+            "pk": 0
+          },
+          {
+            "cid": 14,
+            "name": "washing_count",
+            "type": "INTEGER",
+            "notnull": 1,
+            "dflt_value": "0",
+            "pk": 0
+          },
+          {
+            "cid": 15,
+            "name": "returned_count",
+            "type": "INTEGER",
+            "notnull": 1,
+            "dflt_value": "0",
+            "pk": 0
+          },
+          {
+            "cid": 16,
+            "name": "scrap_count",
+            "type": "INTEGER",
+            "notnull": 1,
+            "dflt_value": "0",
+            "pk": 0
+          },
+          {
+            "cid": 17,
+            "name": "start_time",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 18,
+            "name": "end_time",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 19,
+            "name": "actual_minutes",
+            "type": "INTEGER",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 20,
+            "name": "downtime_minutes",
+            "type": "INTEGER",
+            "notnull": 1,
+            "dflt_value": "0",
+            "pk": 0
+          },
+          {
+            "cid": 21,
+            "name": "downtime_reason",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 22,
+            "name": "scrap_details",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "'[]'",
+            "pk": 0
+          },
+          {
+            "cid": 23,
+            "name": "performance_min_per_hour",
+            "type": "REAL",
+            "notnull": 1,
+            "dflt_value": "0",
+            "pk": 0
+          },
+          {
+            "cid": 24,
+            "name": "performance_max_per_hour",
+            "type": "REAL",
+            "notnull": 1,
+            "dflt_value": "0",
+            "pk": 0
+          },
+          {
+            "cid": 25,
+            "name": "performance_state",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "'not_applicable'",
+            "pk": 0
+          },
+          {
+            "cid": 26,
+            "name": "supervisor_review_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 27,
+            "name": "supervisor_review_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 28,
+            "name": "notes",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 29,
+            "name": "created_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "CURRENT_TIMESTAMP",
+            "pk": 0
+          }
+        ],
+        "module_inventory_guards": [
+          {
+            "cid": 0,
+            "name": "id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 1
+          },
+          {
+            "cid": 1,
+            "name": "ok",
+            "type": "INTEGER",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          }
+        ],
+        "module_request_keys": [
+          {
+            "cid": 0,
+            "name": "request_key",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 1
+          },
+          {
+            "cid": 1,
+            "name": "payload_hash",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 2,
+            "name": "user_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 3,
+            "name": "record_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          }
+        ],
+        "production_record_revisions": [
+          {
+            "cid": 0,
+            "name": "id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 1
+          },
+          {
+            "cid": 1,
+            "name": "source_type",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 2,
+            "name": "source_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 3,
+            "name": "revision",
+            "type": "INTEGER",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 4,
+            "name": "reason",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 5,
+            "name": "before_data",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 6,
+            "name": "after_data",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 7,
+            "name": "created_by_user_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 8,
+            "name": "created_by_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 9,
+            "name": "created_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "CURRENT_TIMESTAMP",
+            "pk": 0
+          }
+        ]
+      }
+    },
+    "/api/workflow-records": {
+      "objects": [
+        {
+          "type": "table",
+          "name": "production_record_revisions",
+          "sql": "CREATE TABLE IF NOT EXISTS production_record_revisions(id TEXT PRIMARY KEY NOT NULL,source_type TEXT NOT NULL,source_id TEXT NOT NULL,revision INTEGER NOT NULL,reason TEXT NOT NULL,before_data TEXT NOT NULL,after_data TEXT NOT NULL,created_by_user_id TEXT NOT NULL,created_by_name TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(source_type,source_id,revision))",
+          "source": "app/lib/production-revisions.mjs"
+        }
+      ],
+      "columns": {
+        "production_record_revisions": [
+          {
+            "cid": 0,
+            "name": "id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 1
+          },
+          {
+            "cid": 1,
+            "name": "source_type",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 2,
+            "name": "source_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 3,
+            "name": "revision",
+            "type": "INTEGER",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 4,
+            "name": "reason",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 5,
+            "name": "before_data",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 6,
+            "name": "after_data",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 7,
+            "name": "created_by_user_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 8,
+            "name": "created_by_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 9,
+            "name": "created_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "CURRENT_TIMESTAMP",
+            "pk": 0
+          }
+        ]
+      }
+    },
+    "/api/purchase-requests": {
+      "objects": [
+        {
+          "type": "table",
+          "name": "warehouses",
+          "sql": "CREATE TABLE IF NOT EXISTS warehouses (\n      id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL,\n      warehouse_type TEXT NOT NULL DEFAULT 'general', keeper_user_id TEXT NOT NULL DEFAULT '',\n      keeper_name TEXT NOT NULL DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1,\n      created_by_user_id TEXT NOT NULL DEFAULT 'system', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP\n    )",
+          "source": "app/api/purchase-requests/route.ts"
+        },
+        {
+          "type": "table",
+          "name": "inventory_items",
+          "sql": "CREATE TABLE IF NOT EXISTS inventory_items (\n      id TEXT PRIMARY KEY NOT NULL, warehouse_id TEXT NOT NULL, item_name TEXT NOT NULL,\n      item_category TEXT NOT NULL DEFAULT '', unit TEXT NOT NULL DEFAULT 'عدد', supplier TEXT NOT NULL DEFAULT '',\n      lot_number TEXT NOT NULL DEFAULT '', current_qty REAL NOT NULL DEFAULT 0, min_qty REAL NOT NULL DEFAULT 0,\n      last_movement_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP\n    )",
+          "source": "app/api/purchase-requests/route.ts"
+        },
+        {
+          "type": "table",
+          "name": "inventory_movements",
+          "sql": "CREATE TABLE IF NOT EXISTS inventory_movements (\n      id TEXT PRIMARY KEY NOT NULL, movement_type TEXT NOT NULL, warehouse_id TEXT NOT NULL,\n      item_id TEXT NOT NULL DEFAULT '', item_name TEXT NOT NULL, unit TEXT NOT NULL, quantity REAL NOT NULL,\n      supplier TEXT NOT NULL DEFAULT '', lot_number TEXT NOT NULL DEFAULT '', movement_date TEXT NOT NULL,\n      requester_user_id TEXT NOT NULL DEFAULT '', requester_name TEXT NOT NULL DEFAULT '',\n      deliverer_user_id TEXT NOT NULL DEFAULT '', deliverer_name TEXT NOT NULL DEFAULT '',\n      keeper_user_id TEXT NOT NULL DEFAULT '', keeper_name TEXT NOT NULL DEFAULT '',\n      reference_no TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',\n      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP\n    )",
+          "source": "app/api/purchase-requests/route.ts"
+        },
+        {
+          "type": "table",
+          "name": "purchase_requests",
+          "sql": "CREATE TABLE IF NOT EXISTS purchase_requests (\n      id TEXT PRIMARY KEY NOT NULL, request_no TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'pending',\n      subject TEXT NOT NULL, warehouse_id TEXT NOT NULL DEFAULT '', supplier_name TEXT NOT NULL DEFAULT '',\n      priority TEXT NOT NULL DEFAULT 'normal', items TEXT NOT NULL DEFAULT '[]', notes TEXT NOT NULL DEFAULT '', approval_comment TEXT NOT NULL DEFAULT '',\n      attachment_url TEXT NOT NULL DEFAULT '', requested_by_user_id TEXT NOT NULL, requested_by_name TEXT NOT NULL,\n      approved_by_user_id TEXT NOT NULL DEFAULT '', approved_by_name TEXT NOT NULL DEFAULT '', approved_at TEXT NOT NULL DEFAULT '',\n      buyer_user_id TEXT NOT NULL DEFAULT '', buyer_name TEXT NOT NULL DEFAULT '', purchased_at TEXT NOT NULL DEFAULT '',\n      received_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP\n    )",
+          "source": "app/api/purchase-requests/route.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_purchase_requests_status_created",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_purchase_requests_status_created ON purchase_requests(status, created_at DESC)",
+          "source": "app/api/purchase-requests/route.ts"
+        },
+        {
+          "type": "table",
+          "name": "purchase_request_history",
+          "sql": "CREATE TABLE IF NOT EXISTS purchase_request_history (\n      id TEXT PRIMARY KEY NOT NULL, purchase_request_id TEXT NOT NULL, request_no TEXT NOT NULL,\n      action TEXT NOT NULL, comment TEXT NOT NULL DEFAULT '', before_data TEXT NOT NULL DEFAULT '{}', after_data TEXT NOT NULL DEFAULT '{}',\n      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP\n    )",
+          "source": "app/api/purchase-requests/route.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_purchase_history_request_created",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_purchase_history_request_created ON purchase_request_history(purchase_request_id, created_at DESC)",
+          "source": "app/api/purchase-requests/route.ts"
+        },
+        {
+          "type": "table",
+          "name": "user_notifications",
+          "sql": "CREATE TABLE IF NOT EXISTS user_notifications (\n      id TEXT PRIMARY KEY NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL,\n      title TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', target_view TEXT NOT NULL DEFAULT 'dashboard',\n      is_read INTEGER NOT NULL DEFAULT 0, read_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP\n    )",
+          "source": "app/api/purchase-requests/route.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_user_notifications_user_created",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_user_notifications_user_created ON user_notifications(user_id, created_at DESC)",
+          "source": "app/api/purchase-requests/route.ts"
+        }
+      ],
+      "columns": {
+        "warehouses": [
+          {
+            "cid": 0,
+            "name": "id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 1
+          },
+          {
+            "cid": 1,
+            "name": "code",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 2,
+            "name": "name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 3,
+            "name": "warehouse_type",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "'general'",
+            "pk": 0
+          },
+          {
+            "cid": 4,
+            "name": "keeper_user_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 5,
+            "name": "keeper_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 6,
+            "name": "is_active",
+            "type": "INTEGER",
+            "notnull": 1,
+            "dflt_value": "1",
+            "pk": 0
+          },
+          {
+            "cid": 7,
+            "name": "created_by_user_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "'system'",
+            "pk": 0
+          },
+          {
+            "cid": 8,
+            "name": "created_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "CURRENT_TIMESTAMP",
+            "pk": 0
+          }
+        ],
+        "inventory_items": [
+          {
+            "cid": 0,
+            "name": "id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 1
+          },
+          {
+            "cid": 1,
+            "name": "warehouse_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 2,
+            "name": "item_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 3,
+            "name": "item_category",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 4,
+            "name": "unit",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "'عدد'",
+            "pk": 0
+          },
+          {
+            "cid": 5,
+            "name": "supplier",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 6,
+            "name": "lot_number",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 7,
+            "name": "current_qty",
+            "type": "REAL",
+            "notnull": 1,
+            "dflt_value": "0",
+            "pk": 0
+          },
+          {
+            "cid": 8,
+            "name": "min_qty",
+            "type": "REAL",
+            "notnull": 1,
+            "dflt_value": "0",
+            "pk": 0
+          },
+          {
+            "cid": 9,
+            "name": "last_movement_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 10,
+            "name": "created_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "CURRENT_TIMESTAMP",
+            "pk": 0
+          }
+        ],
+        "inventory_movements": [
+          {
+            "cid": 0,
+            "name": "id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 1
+          },
+          {
+            "cid": 1,
+            "name": "movement_type",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 2,
+            "name": "warehouse_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 3,
+            "name": "item_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 4,
+            "name": "item_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 5,
+            "name": "unit",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 6,
+            "name": "quantity",
+            "type": "REAL",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 7,
+            "name": "supplier",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 8,
+            "name": "lot_number",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 9,
+            "name": "movement_date",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 10,
+            "name": "requester_user_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 11,
+            "name": "requester_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 12,
+            "name": "deliverer_user_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 13,
+            "name": "deliverer_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 14,
+            "name": "keeper_user_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 15,
+            "name": "keeper_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 16,
+            "name": "reference_no",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 17,
+            "name": "notes",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 18,
+            "name": "created_by_user_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 19,
+            "name": "created_by_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 20,
+            "name": "created_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "CURRENT_TIMESTAMP",
+            "pk": 0
+          }
+        ],
+        "purchase_requests": [
+          {
+            "cid": 0,
+            "name": "id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 1
+          },
+          {
+            "cid": 1,
+            "name": "request_no",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 2,
+            "name": "status",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "'pending'",
+            "pk": 0
+          },
+          {
+            "cid": 3,
+            "name": "subject",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 4,
+            "name": "warehouse_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 5,
+            "name": "supplier_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 6,
+            "name": "priority",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "'normal'",
+            "pk": 0
+          },
+          {
+            "cid": 7,
+            "name": "items",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "'[]'",
+            "pk": 0
+          },
+          {
+            "cid": 8,
+            "name": "notes",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 9,
+            "name": "approval_comment",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 10,
+            "name": "attachment_url",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 11,
+            "name": "requested_by_user_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 12,
+            "name": "requested_by_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 13,
+            "name": "approved_by_user_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 14,
+            "name": "approved_by_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 15,
+            "name": "approved_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 16,
+            "name": "buyer_user_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 17,
+            "name": "buyer_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 18,
+            "name": "purchased_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 19,
+            "name": "received_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 20,
+            "name": "created_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "CURRENT_TIMESTAMP",
+            "pk": 0
+          },
+          {
+            "name": "attachment_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "name": "attachment_type",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "name": "attachment_data",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          }
+        ],
+        "purchase_request_history": [
+          {
+            "cid": 0,
+            "name": "id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 1
+          },
+          {
+            "cid": 1,
+            "name": "purchase_request_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 2,
+            "name": "request_no",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 3,
+            "name": "action",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 4,
+            "name": "comment",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 5,
+            "name": "before_data",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "'{}'",
+            "pk": 0
+          },
+          {
+            "cid": 6,
+            "name": "after_data",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "'{}'",
+            "pk": 0
+          },
+          {
+            "cid": 7,
+            "name": "created_by_user_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 8,
+            "name": "created_by_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 9,
+            "name": "created_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "CURRENT_TIMESTAMP",
+            "pk": 0
+          }
+        ],
+        "user_notifications": [
+          {
+            "cid": 0,
+            "name": "id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 1
+          },
+          {
+            "cid": 1,
+            "name": "dedupe_key",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 2,
+            "name": "user_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 3,
+            "name": "title",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 4,
+            "name": "detail",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 5,
+            "name": "target_view",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "'dashboard'",
+            "pk": 0
+          },
+          {
+            "cid": 6,
+            "name": "is_read",
+            "type": "INTEGER",
+            "notnull": 1,
+            "dflt_value": "0",
+            "pk": 0
+          },
+          {
+            "cid": 7,
+            "name": "read_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 8,
+            "name": "created_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "CURRENT_TIMESTAMP",
+            "pk": 0
+          }
+        ]
+      }
+    },
+    "/api/nonconformities": {
+      "objects": [
+        {
+          "type": "table",
+          "name": "quality_nonconformities",
+          "sql": "CREATE TABLE IF NOT EXISTS quality_nonconformities (\n      id TEXT PRIMARY KEY NOT NULL, ncr_no TEXT NOT NULL UNIQUE, inspection_id TEXT NOT NULL,\n      source_release_id TEXT NOT NULL, product_name TEXT NOT NULL, lot_number TEXT NOT NULL DEFAULT '',\n      source_type TEXT NOT NULL DEFAULT '', unit TEXT NOT NULL DEFAULT 'عدد', rejected_qty REAL NOT NULL DEFAULT 0,\n      status TEXT NOT NULL DEFAULT 'awaiting_disposition', disposition TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '',\n      assigned_to_user_id TEXT NOT NULL DEFAULT '', assigned_to_name TEXT NOT NULL DEFAULT '', due_date TEXT NOT NULL DEFAULT '',\n      disposition_notes TEXT NOT NULL DEFAULT '', followup_release_id TEXT NOT NULL DEFAULT '',\n      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,\n      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, closed_by_name TEXT NOT NULL DEFAULT '', closed_at TEXT NOT NULL DEFAULT '')",
+          "source": "app/api/nonconformities/route.ts"
+        },
+        {
+          "type": "table",
+          "name": "quality_nonconformity_history",
+          "sql": "CREATE TABLE IF NOT EXISTS quality_nonconformity_history (\n      id TEXT PRIMARY KEY NOT NULL, ncr_id TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '',\n      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+          "source": "app/api/nonconformities/route.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_quality_ncr_status_created",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_quality_ncr_status_created ON quality_nonconformities(status, created_at DESC)",
+          "source": "app/api/nonconformities/route.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_quality_ncr_release",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_quality_ncr_release ON quality_nonconformities(source_release_id)",
+          "source": "app/api/nonconformities/route.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_quality_ncr_followup_release",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_quality_ncr_followup_release ON quality_nonconformities(followup_release_id)",
+          "source": "app/api/nonconformities/route.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_quality_ncr_history_ncr_created",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_quality_ncr_history_ncr_created ON quality_nonconformity_history(ncr_id, created_at DESC)",
+          "source": "app/api/nonconformities/route.ts"
+        }
+      ],
+      "columns": {
+        "quality_nonconformities": [
+          {
+            "cid": 0,
+            "name": "id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 1
+          },
+          {
+            "cid": 1,
+            "name": "ncr_no",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 2,
+            "name": "inspection_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 3,
+            "name": "source_release_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 4,
+            "name": "product_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 5,
+            "name": "lot_number",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 6,
+            "name": "source_type",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 7,
+            "name": "unit",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "'عدد'",
+            "pk": 0
+          },
+          {
+            "cid": 8,
+            "name": "rejected_qty",
+            "type": "REAL",
+            "notnull": 1,
+            "dflt_value": "0",
+            "pk": 0
+          },
+          {
+            "cid": 9,
+            "name": "status",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "'awaiting_disposition'",
+            "pk": 0
+          },
+          {
+            "cid": 10,
+            "name": "disposition",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 11,
+            "name": "reason",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 12,
+            "name": "assigned_to_user_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 13,
+            "name": "assigned_to_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 14,
+            "name": "due_date",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 15,
+            "name": "disposition_notes",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 16,
+            "name": "followup_release_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 17,
+            "name": "created_by_user_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 18,
+            "name": "created_by_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 19,
+            "name": "created_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "CURRENT_TIMESTAMP",
+            "pk": 0
+          },
+          {
+            "cid": 20,
+            "name": "updated_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "CURRENT_TIMESTAMP",
+            "pk": 0
+          },
+          {
+            "cid": 21,
+            "name": "closed_by_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 22,
+            "name": "closed_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          }
+        ],
+        "quality_nonconformity_history": [
+          {
+            "cid": 0,
+            "name": "id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 1
+          },
+          {
+            "cid": 1,
+            "name": "ncr_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 2,
+            "name": "action",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 3,
+            "name": "detail",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 4,
+            "name": "created_by_user_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 5,
+            "name": "created_by_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 6,
+            "name": "created_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "CURRENT_TIMESTAMP",
+            "pk": 0
+          }
+        ]
+      }
+    },
+    "/api/audit-log": {
+      "objects": [
+        {
+          "type": "table",
+          "name": "audit_events",
+          "sql": "CREATE TABLE IF NOT EXISTS audit_events (\n      id TEXT PRIMARY KEY NOT NULL, area TEXT NOT NULL, action TEXT NOT NULL,\n      entity_type TEXT NOT NULL, entity_id TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL,\n      before_data TEXT NOT NULL DEFAULT '{}', after_data TEXT NOT NULL DEFAULT '{}',\n      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL,\n      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP\n    )",
+          "source": "db/audit.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_audit_report_created_id",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_audit_report_created_id ON audit_events(created_at DESC,id DESC)",
+          "source": "db/audit.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_audit_report_area_created_id",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_audit_report_area_created_id ON audit_events(area,created_at DESC,id DESC)",
+          "source": "db/audit.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_audit_report_user_created_id",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_audit_report_user_created_id ON audit_events(created_by_name,created_at DESC,id DESC)",
+          "source": "db/audit.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_audit_events_area_created",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_audit_events_area_created ON audit_events(area, created_at DESC)",
+          "source": "db/audit.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_audit_events_entity_created",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_audit_events_entity_created ON audit_events(entity_type, entity_id, created_at DESC)",
+          "source": "db/audit.ts"
+        }
+      ],
+      "columns": {
+        "audit_events": [
+          {
+            "cid": 0,
+            "name": "id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 1
+          },
+          {
+            "cid": 1,
+            "name": "area",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 2,
+            "name": "action",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 3,
+            "name": "entity_type",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 4,
+            "name": "entity_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 5,
+            "name": "summary",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 6,
+            "name": "before_data",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "'{}'",
+            "pk": 0
+          },
+          {
+            "cid": 7,
+            "name": "after_data",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "'{}'",
+            "pk": 0
+          },
+          {
+            "cid": 8,
+            "name": "created_by_user_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 9,
+            "name": "created_by_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 10,
+            "name": "created_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "CURRENT_TIMESTAMP",
+            "pk": 0
+          }
+        ]
+      }
+    },
+    "/api/daily-reports": {
+      "objects": [
+        {
+          "type": "table",
+          "name": "daily_work_reports",
+          "sql": "CREATE TABLE IF NOT EXISTS daily_work_reports (\n    id TEXT PRIMARY KEY NOT NULL, user_id TEXT NOT NULL, report_date TEXT NOT NULL,\n    author_name TEXT NOT NULL, author_role TEXT NOT NULL, recipient_user_id TEXT NOT NULL,\n    title TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '', attachments TEXT NOT NULL DEFAULT '[]',\n    status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','submitted')), submitted_at TEXT NOT NULL DEFAULT '',\n    seen_at TEXT NOT NULL DEFAULT '', revision INTEGER NOT NULL DEFAULT 1,\n    last_request_id TEXT NOT NULL, request_hash TEXT NOT NULL,\n    created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(user_id, report_date)\n  )",
+          "source": "db/daily-work-reports.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_daily_reports_recipient_date",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_daily_reports_recipient_date ON daily_work_reports(recipient_user_id,report_date,status)",
+          "source": "db/daily-work-reports.ts"
+        },
+        {
+          "type": "table",
+          "name": "daily_report_workdays",
+          "sql": "CREATE TABLE IF NOT EXISTS daily_report_workdays (\n    user_id TEXT NOT NULL, report_date TEXT NOT NULL, is_required INTEGER NOT NULL CHECK(is_required IN (0,1)),\n    deadline_at TEXT NOT NULL, configured_by TEXT NOT NULL, configured_at TEXT NOT NULL,\n    PRIMARY KEY(user_id,report_date)\n  )",
+          "source": "db/daily-work-reports.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_daily_workdays_deadline",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_daily_workdays_deadline ON daily_report_workdays(is_required,deadline_at)",
+          "source": "db/daily-work-reports.ts"
+        },
+        {
+          "type": "table",
+          "name": "daily_report_breaches",
+          "sql": "CREATE TABLE IF NOT EXISTS daily_report_breaches (\n    id TEXT PRIMARY KEY NOT NULL,user_id TEXT NOT NULL,report_date TEXT NOT NULL,deadline_at TEXT NOT NULL,\n    detected_at TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending_rule',UNIQUE(user_id,report_date)\n  )",
+          "source": "db/daily-work-reports.ts"
+        },
+        {
+          "type": "table",
+          "name": "daily_report_approvals",
+          "sql": "CREATE TABLE IF NOT EXISTS daily_report_approvals (report_id TEXT PRIMARY KEY NOT NULL,approved_by TEXT NOT NULL,approved_at TEXT NOT NULL)",
+          "source": "db/daily-work-reports.ts"
+        },
+        {
+          "type": "table",
+          "name": "daily_report_review_receipts",
+          "sql": "CREATE TABLE IF NOT EXISTS daily_report_review_receipts (request_id TEXT PRIMARY KEY NOT NULL,report_id TEXT NOT NULL,request_hash TEXT NOT NULL)",
+          "source": "db/daily-work-reports.ts"
+        },
+        {
+          "type": "table",
+          "name": "daily_report_messages",
+          "sql": "CREATE TABLE IF NOT EXISTS daily_report_messages (id TEXT PRIMARY KEY NOT NULL,report_id TEXT NOT NULL,sender_user_id TEXT NOT NULL,sender_name TEXT NOT NULL,body TEXT NOT NULL CHECK(length(body) BETWEEN 1 AND 5000),request_hash TEXT NOT NULL,created_at TEXT NOT NULL)",
+          "source": "db/daily-work-reports.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_daily_report_messages_page",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_daily_report_messages_page ON daily_report_messages(report_id,created_at,id)",
+          "source": "db/daily-work-reports.ts"
+        },
+        {
+          "type": "table",
+          "name": "daily_report_message_reads",
+          "sql": "CREATE TABLE IF NOT EXISTS daily_report_message_reads (user_id TEXT NOT NULL,message_id TEXT NOT NULL,read_at TEXT NOT NULL,PRIMARY KEY(user_id,message_id))",
+          "source": "db/daily-work-reports.ts"
+        },
+        {
+          "type": "table",
+          "name": "user_notifications",
+          "sql": "CREATE TABLE IF NOT EXISTS user_notifications(id TEXT PRIMARY KEY NOT NULL,dedupe_key TEXT NOT NULL UNIQUE,user_id TEXT NOT NULL,title TEXT NOT NULL,detail TEXT NOT NULL DEFAULT '',target_view TEXT NOT NULL DEFAULT 'dashboard',is_read INTEGER NOT NULL DEFAULT 0,read_at TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+          "source": "db/daily-work-reports.ts"
+        },
+        {
+          "type": "table",
+          "name": "audit_events",
+          "sql": "CREATE TABLE IF NOT EXISTS audit_events(id TEXT PRIMARY KEY NOT NULL,area TEXT NOT NULL,action TEXT NOT NULL,entity_type TEXT NOT NULL,entity_id TEXT NOT NULL DEFAULT '',summary TEXT NOT NULL,before_data TEXT NOT NULL DEFAULT '{}',after_data TEXT NOT NULL DEFAULT '{}',created_by_user_id TEXT NOT NULL,created_by_name TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+          "source": "db/daily-work-reports.ts"
+        },
+        {
+          "type": "table",
+          "name": "daily_report_reviews",
+          "sql": "CREATE TABLE IF NOT EXISTS daily_report_reviews (\n report_id TEXT PRIMARY KEY NOT NULL, score INTEGER NOT NULL CHECK(score BETWEEN 0 AND 100),\n revision INTEGER NOT NULL DEFAULT 1, reviewed_by_user_id TEXT NOT NULL, reviewed_by_name TEXT NOT NULL,\n reviewed_at TEXT NOT NULL, last_request_id TEXT NOT NULL\n)",
+          "source": "db/daily-work-reports.ts"
+        },
+        {
+          "type": "table",
+          "name": "daily_report_review_bands",
+          "sql": "CREATE TABLE IF NOT EXISTS daily_report_review_bands (\n report_id TEXT PRIMARY KEY NOT NULL REFERENCES daily_report_reviews(report_id), band INTEGER NOT NULL CHECK(band IN (1,2,3,4,5))\n)",
+          "source": "db/daily-work-reports.ts"
+        }
+      ],
+      "columns": {
+        "daily_work_reports": [
+          {
+            "cid": 0,
+            "name": "id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 1
+          },
+          {
+            "cid": 1,
+            "name": "user_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 2,
+            "name": "report_date",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 3,
+            "name": "author_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 4,
+            "name": "author_role",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 5,
+            "name": "recipient_user_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 6,
+            "name": "title",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 7,
+            "name": "body",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 8,
+            "name": "attachments",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "'[]'",
+            "pk": 0
+          },
+          {
+            "cid": 9,
+            "name": "status",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "'draft'",
+            "pk": 0
+          },
+          {
+            "cid": 10,
+            "name": "submitted_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 11,
+            "name": "seen_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 12,
+            "name": "revision",
+            "type": "INTEGER",
+            "notnull": 1,
+            "dflt_value": "1",
+            "pk": 0
+          },
+          {
+            "cid": 13,
+            "name": "last_request_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 14,
+            "name": "request_hash",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 15,
+            "name": "created_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 16,
+            "name": "updated_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          }
+        ],
+        "daily_report_workdays": [
+          {
+            "cid": 0,
+            "name": "user_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 1
+          },
+          {
+            "cid": 1,
+            "name": "report_date",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 2
+          },
+          {
+            "cid": 2,
+            "name": "is_required",
+            "type": "INTEGER",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 3,
+            "name": "deadline_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 4,
+            "name": "configured_by",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 5,
+            "name": "configured_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          }
+        ],
+        "daily_report_breaches": [
+          {
+            "cid": 0,
+            "name": "id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 1
+          },
+          {
+            "cid": 1,
+            "name": "user_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 2,
+            "name": "report_date",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 3,
+            "name": "deadline_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 4,
+            "name": "detected_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 5,
+            "name": "status",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "'pending_rule'",
+            "pk": 0
+          }
+        ],
+        "daily_report_approvals": [
+          {
+            "cid": 0,
+            "name": "report_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 1
+          },
+          {
+            "cid": 1,
+            "name": "approved_by",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 2,
+            "name": "approved_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          }
+        ],
+        "daily_report_review_receipts": [
+          {
+            "cid": 0,
+            "name": "request_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 1
+          },
+          {
+            "cid": 1,
+            "name": "report_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 2,
+            "name": "request_hash",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          }
+        ],
+        "daily_report_messages": [
+          {
+            "cid": 0,
+            "name": "id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 1
+          },
+          {
+            "cid": 1,
+            "name": "report_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 2,
+            "name": "sender_user_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 3,
+            "name": "sender_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 4,
+            "name": "body",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 5,
+            "name": "request_hash",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 6,
+            "name": "created_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          }
+        ],
+        "daily_report_message_reads": [
+          {
+            "cid": 0,
+            "name": "user_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 1
+          },
+          {
+            "cid": 1,
+            "name": "message_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 2
+          },
+          {
+            "cid": 2,
+            "name": "read_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          }
+        ],
+        "user_notifications": [
+          {
+            "cid": 0,
+            "name": "id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 1
+          },
+          {
+            "cid": 1,
+            "name": "dedupe_key",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 2,
+            "name": "user_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 3,
+            "name": "title",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 4,
+            "name": "detail",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 5,
+            "name": "target_view",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "'dashboard'",
+            "pk": 0
+          },
+          {
+            "cid": 6,
+            "name": "is_read",
+            "type": "INTEGER",
+            "notnull": 1,
+            "dflt_value": "0",
+            "pk": 0
+          },
+          {
+            "cid": 7,
+            "name": "read_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 8,
+            "name": "created_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "CURRENT_TIMESTAMP",
+            "pk": 0
+          }
+        ],
+        "audit_events": [
+          {
+            "cid": 0,
+            "name": "id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 1
+          },
+          {
+            "cid": 1,
+            "name": "area",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 2,
+            "name": "action",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 3,
+            "name": "entity_type",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 4,
+            "name": "entity_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 5,
+            "name": "summary",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 6,
+            "name": "before_data",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "'{}'",
+            "pk": 0
+          },
+          {
+            "cid": 7,
+            "name": "after_data",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "'{}'",
+            "pk": 0
+          },
+          {
+            "cid": 8,
+            "name": "created_by_user_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 9,
+            "name": "created_by_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 10,
+            "name": "created_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "CURRENT_TIMESTAMP",
+            "pk": 0
+          }
+        ],
+        "daily_report_reviews": [
+          {
+            "cid": 0,
+            "name": "report_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 1
+          },
+          {
+            "cid": 1,
+            "name": "score",
+            "type": "INTEGER",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 2,
+            "name": "revision",
+            "type": "INTEGER",
+            "notnull": 1,
+            "dflt_value": "1",
+            "pk": 0
+          },
+          {
+            "cid": 3,
+            "name": "reviewed_by_user_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 4,
+            "name": "reviewed_by_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 5,
+            "name": "reviewed_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 6,
+            "name": "last_request_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          }
+        ],
+        "daily_report_review_bands": [
+          {
+            "cid": 0,
+            "name": "report_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 1
+          },
+          {
+            "cid": 1,
+            "name": "band",
+            "type": "INTEGER",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          }
+        ]
+      }
+    },
+    "/api/sterile-dispatches": {
+      "objects": [
+        {
+          "type": "table",
+          "name": "sterile_dispatches",
+          "sql": "CREATE TABLE IF NOT EXISTS sterile_dispatches (\n      id TEXT PRIMARY KEY NOT NULL, dispatch_no TEXT NOT NULL UNIQUE, warehouse_id TEXT NOT NULL,\n      inventory_item_id TEXT NOT NULL, item_name TEXT NOT NULL, unit TEXT NOT NULL DEFAULT 'عدد',\n      quantity REAL NOT NULL, lot_number TEXT NOT NULL, dispatch_date TEXT NOT NULL,\n      dispatch_time TEXT NOT NULL DEFAULT '', destination_name TEXT NOT NULL,\n      waybill_no TEXT NOT NULL DEFAULT '', recipient_name TEXT NOT NULL,\n      driver_name TEXT NOT NULL DEFAULT '', vehicle_plate TEXT NOT NULL DEFAULT '',\n      notes TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'dispatched_open',\n      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL,\n      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP\n    )",
+          "source": "app/api/sterile-dispatches/route.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_sterile_dispatches_date_created",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_sterile_dispatches_date_created ON sterile_dispatches(dispatch_date, created_at DESC)",
+          "source": "app/api/sterile-dispatches/route.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_sterile_dispatches_item_lot",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_sterile_dispatches_item_lot ON sterile_dispatches(inventory_item_id, lot_number)",
+          "source": "app/api/sterile-dispatches/route.ts"
+        },
+        {
+          "type": "table",
+          "name": "sterile_dispatch_documents",
+          "sql": "CREATE TABLE IF NOT EXISTS sterile_dispatch_documents (\n    id TEXT PRIMARY KEY NOT NULL, dispatch_id TEXT NOT NULL REFERENCES sterile_dispatches(id),\n    document_type TEXT NOT NULL, file_key TEXT NOT NULL UNIQUE, file_name TEXT NOT NULL,\n    content_type TEXT NOT NULL, size_bytes INTEGER NOT NULL CHECK(size_bytes > 0),\n    created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL,\n    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP\n  )",
+          "source": "app/lib/sterile-case.mjs"
+        },
+        {
+          "type": "index",
+          "name": "idx_sterile_documents_dispatch",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_sterile_documents_dispatch ON sterile_dispatch_documents(dispatch_id,created_at)",
+          "source": "app/lib/sterile-case.mjs"
+        },
+        {
+          "type": "table",
+          "name": "sterile_dispatch_events",
+          "sql": "CREATE TABLE IF NOT EXISTS sterile_dispatch_events (\n    id TEXT PRIMARY KEY NOT NULL, dispatch_id TEXT NOT NULL REFERENCES sterile_dispatches(id),\n    event_type TEXT NOT NULL, details_json TEXT NOT NULL DEFAULT '{}',\n    created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL,\n    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP\n  )",
+          "source": "app/lib/sterile-case.mjs"
+        },
+        {
+          "type": "index",
+          "name": "idx_sterile_events_dispatch",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_sterile_events_dispatch ON sterile_dispatch_events(dispatch_id,created_at)",
+          "source": "app/lib/sterile-case.mjs"
+        }
+      ],
+      "columns": {
+        "sterile_dispatches": [
+          {
+            "cid": 0,
+            "name": "id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 1
+          },
+          {
+            "cid": 1,
+            "name": "dispatch_no",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 2,
+            "name": "warehouse_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 3,
+            "name": "inventory_item_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 4,
+            "name": "item_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 5,
+            "name": "unit",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "'عدد'",
+            "pk": 0
+          },
+          {
+            "cid": 6,
+            "name": "quantity",
+            "type": "REAL",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 7,
+            "name": "lot_number",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 8,
+            "name": "dispatch_date",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 9,
+            "name": "dispatch_time",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 10,
+            "name": "destination_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 11,
+            "name": "waybill_no",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 12,
+            "name": "recipient_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 13,
+            "name": "driver_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 14,
+            "name": "vehicle_plate",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 15,
+            "name": "notes",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 16,
+            "name": "status",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "'dispatched_open'",
+            "pk": 0
+          },
+          {
+            "cid": 17,
+            "name": "created_by_user_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 18,
+            "name": "created_by_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 19,
+            "name": "created_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "CURRENT_TIMESTAMP",
+            "pk": 0
+          }
+        ],
+        "sterile_dispatch_documents": [
+          {
+            "cid": 0,
+            "name": "id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 1
+          },
+          {
+            "cid": 1,
+            "name": "dispatch_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 2,
+            "name": "document_type",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 3,
+            "name": "file_key",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 4,
+            "name": "file_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 5,
+            "name": "content_type",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 6,
+            "name": "size_bytes",
+            "type": "INTEGER",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 7,
+            "name": "created_by_user_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 8,
+            "name": "created_by_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 9,
+            "name": "created_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "CURRENT_TIMESTAMP",
+            "pk": 0
+          }
+        ],
+        "sterile_dispatch_events": [
+          {
+            "cid": 0,
+            "name": "id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 1
+          },
+          {
+            "cid": 1,
+            "name": "dispatch_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 2,
+            "name": "event_type",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 3,
+            "name": "details_json",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "'{}'",
+            "pk": 0
+          },
+          {
+            "cid": 4,
+            "name": "created_by_user_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 5,
+            "name": "created_by_name",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 6,
+            "name": "created_at",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "CURRENT_TIMESTAMP",
+            "pk": 0
+          }
+        ]
+      }
+    }
+  },
+  "allowedPaths": [
+    "/api/auth/me",
+    "/api/production-plans",
+    "/api/production-orders",
+    "/api/catalog",
+    "/api/warehouses",
+    "/api/production-kpis",
+    "/api/flow-report",
+    "/api/consumption-variance",
+    "/api/workflow-records",
+    "/api/module-records",
+    "/api/injection-material-requests",
+    "/api/quality-releases",
+    "/api/qc-inspections",
+    "/api/nonconformities",
+    "/api/purchase-requests",
+    "/api/audit-log",
+    "/api/daily-reports",
+    "/api/lot-traceability",
+    "/api/sterile-dispatches",
+    "/api/component-processing",
+    "/api/notifications",
+    "/api/injection-weekly-plans",
+    "/api/cleanroom-material-requests"
+  ],
+  "sourceFiles": {
+    "app/api/auth/me/route.ts": "0425115b10681d13a0a8c91636dc77b32a29322fa87e661e968002c28ed8dce5",
+    "app/api/production-plans/route.ts": "bc4f0a6aefaad6364e90cd25b963e2b2cc4fb7c6c866eb3b0647b50b9de4850e",
+    "app/api/production-orders/route.ts": "b9db3b8997021178fbed401ed943692d390cbfac85d437b028afe65028249cd4",
+    "app/api/catalog/route.ts": "309d96e1dde22ab9744cbf7dda839d399ee3bbc93b1b5f446227caa406622316",
+    "app/api/warehouses/route.ts": "145a824ae9429c422f432b739d2c7eb87276f3002fa6796c0bcd9f6fbfdc86f2",
+    "app/api/production-kpis/route.ts": "f8a1e97c401b03897ee978f7f1e9fc450b188b3232b48b8a60a1066c71cf9d46",
+    "app/api/flow-report/route.ts": "db75b6e0b2e57420b5105bbc6cd3f0be836422598ce2f8fc1c6326007b11c17a",
+    "app/api/consumption-variance/route.ts": "e39f44b876fea5b94179dfc75e07719e91042e91800256250130165584b78d85",
+    "app/api/workflow-records/route.ts": "b995fdda14a7d45967dbc36221ee07cbd868917ee64e106fd0e36df48f9f3c78",
+    "app/api/module-records/route.ts": "3a8f602abfb08bae4ef5264576e4814ffafc6c25f2e88372d90606f236507d62",
+    "app/api/injection-material-requests/route.ts": "94817e6fcb78254522e298f61c94f5fd7ead62d6a45649cb3bcef9988deb8e8b",
+    "app/api/quality-releases/route.ts": "0c17d6079543a37d340a786dac5a803312fde1348da66325bc30ff26eea92b8b",
+    "app/api/qc-inspections/route.ts": "7a2ebf8ec4027c4192c261d05c5a3b03ed7fc55e073b053a77232bc15424a03e",
+    "app/api/nonconformities/route.ts": "4f33e5413df9158e9317e174f5584b428290504fb00d9d70a6f2e0b023039f91",
+    "app/api/purchase-requests/route.ts": "881e4ac7c01d4e05d397edd40dc876a0cfdb37c440d68beff3c557fd6401bb30",
+    "app/api/audit-log/route.ts": "1fc608f7f551d48483d07b90cacc48afcd1d195b3fff4984f77d1fe4a8f1b460",
+    "app/api/daily-reports/route.ts": "d2fd61f3ce59c3146c419132c1c1703aa2e42dce1c003379646c8ab280d50227",
+    "app/api/lot-traceability/route.ts": "1dbe8a690bc8ca7dfe086ff3600eecc1513ea796adcffd48515bdd9c6f0b6cf3",
+    "app/api/sterile-dispatches/route.ts": "107ebf4e64a62a551a26508ccd132c44c19f6f4bd1e30b70cd75a690ea969f56",
+    "app/api/component-processing/route.ts": "cf01c5f58e762955680cff9fb100071f31387eb0cb3e148cebd14826748b8bd4",
+    "app/api/notifications/route.ts": "b40aa146504289b68c61fc927dd23e2b33109ea53d3f72be972f2bfccaeb9ed5",
+    "app/api/injection-weekly-plans/route.ts": "27e218230f21ff8192423065337d82ad721887b036a2c21015fc83d49f0373ed",
+    "app/lib/production-revisions.mjs": "75a5ff90a953dbaed0b39764dd97c0cf386941a1a1ff0b5132bd09e90de966b9",
+    "db/audit.ts": "6a733f4af62bd1c0632cddfc123360ae30f3b03e8a914f7bb4b5e8ff754d6d05",
+    "db/daily-work-reports.ts": "ffb233d9e3314d4f82b910d7cdfd9b3f93ea765bcb0153f0bba4e90b86dfb716",
+    "app/lib/sterile-case.mjs": "679ec3997cdbe3a06fc0c98e4bd25ba264c74fe0143d6d14e6752eea5a67ac1f",
+    "db/runtime-schema.ts": "2dd71a3e98a71b042355107615b1ee2c6ab8f9ef64c8e0559abbdb510f67a33c",
+    "app/lib/component-processing-ledger.mjs": "dc6359bd6505a7774b90feb1d31105328ff600f285a208736f48bda8869ef8a0",
+    "app/lib/assembly-module-wash.mjs": "17024c2109608fa487012597e1e41acbc433662760c42c7ff8bd59d28a8d95f7",
+    "app/lib/assigned-notifications.mjs": "dbe552fbb58858f9190c86c543a9e76ee8c37b7ebc483b2a92457c761258d559",
+    "db/purchase-review-reminders.mjs": "79344dc4f8b840470cb388516d018de431478bb433b9c4d7d0b2c130377ca767",
+    "db/purchase-stage-reminders.mjs": "998cc4010cd22050a64c65e574399bdd93431139e11e0f269f70d266f585dc5d",
+    "db/purchase-stage-reminders.ts": "069ff02a93dc4a702fdc66385a270fbbb227ef4929a778793357508700c049e9",
+    "db/purchase-access.ts": "46f27d7d875be69f25cfcfd46da6237bf50e9415220b7ddb59c841b0da4b0eb4",
+    "app/lib/cleanroom-custody.mjs": "704c2925b1aa09bc809431ff723491d3a8e399ba479b18eab45cf1e1ee76bcd7",
+    "app/lib/injection-workflow-policy.mjs": "b4264c08c6792cc28efbf86e489e9124aaf1888a0754547a7f2ba84c08b09ca0",
+    "db/auth.ts": "4d8999f0ee099f43936237803ba34f2af9b7da13c86b5d0eaa5c5d5774fa1ee3",
+    "app/api/cleanroom-material-requests/route.ts": "e24930f74d0bf19e279433ea2516caf83b0f581d5d58dd35b75e760bcf4a5105",
+    "output/release-0240/live-acceptance.mjs": "14cfe4a12a7f02254ca21d4730f29e0a15f39d7b08f1e1884461c7e53f659bd2",
+    "output/release-0240/live-read-safety.mjs": "9ece32bffbef52a90520fda12df202115e94c26fb57ccaae0f55cc90b9088775",
+    "output/release-0240/live-ddl-preflight-remote.mjs": "fa31e6c45fb65f7744850999de440ed1aaf5529d4d6dc35c1fc0fe37b8fc6ccf"
+  }
+}
