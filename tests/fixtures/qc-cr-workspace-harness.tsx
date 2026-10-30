@@ -2,7 +2,7 @@ import {useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {QcWorkspace} from '../../app/sections/QcWorkspace';
 import {Time24Picker} from '../../app/components/Time24Picker';
-import {CleanroomRequestsView,FormsView} from '../../app/page';
+import {CleanroomRequestsView,FormsView} from '../../app/components/workspaces/WorkspaceViews';
 import '../../app/globals.css';
 import '../../app/release-theme.css';
 const products=[{id:'P',code:'P10',name:'تروکار 10 دوقلو',family:'تروکار',variant:'10D',isActive:1,bomStatus:'ready'}];

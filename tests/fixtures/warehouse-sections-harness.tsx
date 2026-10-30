@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { AuditRouteDirectory, CleanroomRequestsView, FormsView, TransfersView, WarehouseView } from "../../app/page";
+import {AuditRouteDirectory} from '../../app/page';
+import {CleanroomRequestsView,FormsView,TransfersView,WarehouseView} from '../../app/components/workspaces/WorkspaceViews';
 import "../../app/globals.css";
 import "../../app/release-theme.css";
 

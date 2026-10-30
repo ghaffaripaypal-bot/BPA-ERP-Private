@@ -1,4 +1,5 @@
-import { copyFileSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import {deferShellStyles,prioritizeShellBootstrap} from '../build/prerendered-shell.mjs';
 
 const source = new URL(
   "../dist/server/prerendered-routes/index.html",
@@ -12,4 +13,4 @@ if (!existsSync(source)) {
   );
 }
 
-copyFileSync(source, target);
+writeFileSync(target, prioritizeShellBootstrap(deferShellStyles(readFileSync(source,'utf8'))));

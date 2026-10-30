@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {WarehouseView,TransfersView,FormsView} from '../../app/page';
+import {WarehouseView,TransfersView,FormsView} from '../../app/components/workspaces/WorkspaceViews';
 import '../../app/globals.css';
 import '../../app/release-theme.css';
 const warehouses=[{id:'WH-SRC',code:'WH-ASSEMBLY',name:'انبار مونتاژ آزمایشی',warehouseType:'general',isActive:1,keeperUserId:'TEST',keeperName:'آزمون'},{id:'WH-DST',code:'WH-FP',name:'انبار محصول نهایی آزمایشی',warehouseType:'finished',isActive:1,keeperUserId:'TEST',keeperName:'آزمون'}];

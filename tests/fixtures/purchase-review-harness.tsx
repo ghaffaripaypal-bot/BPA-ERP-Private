@@ -1,7 +1,8 @@
 // @ts-nocheck -- synthetic local fixture; never sends a production request or SMS.
 import {useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {PurchaseView,useUnsavedFormChanges} from '../../app/page';
+import {useUnsavedFormChanges} from '../../app/page';
+import {PurchaseView} from '../../app/components/workspaces/WorkspaceViews';
 import '../../app/globals.css';import '../../app/release-theme.css';
 if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');
 const actor=new URLSearchParams(location.search).get('actor')||'usr-milad-zamani';

@@ -1,5 +1,6 @@
 // @ts-nocheck
-import {createRoot} from 'react-dom/client';import{PurchaseView,WarehouseView,PerformanceReviewView,useResponsiveTableCards}from'../../app/page';import{RoleWorkbench}from'../../app/sections/RoleWorkbench';import '../../app/globals.css';import '../../app/release-theme.css';import '../../app/design-system.css';
+import {createRoot} from 'react-dom/client';import {useResponsiveTableCards} from '../../app/page';
+import {PurchaseView,WarehouseView,PerformanceReviewView} from '../../app/components/workspaces/WorkspaceViews';import{RoleWorkbench}from'../../app/sections/RoleWorkbench';import '../../app/globals.css';import '../../app/release-theme.css';import '../../app/design-system.css';
 if(!['localhost','127.0.0.1'].includes(location.hostname))throw Error('Local only');
 const mode=new URLSearchParams(location.search).get('mode'),user={id:'usr-milad-zamani',displayName:'مدیر آزمایشی',roleTitle:'ممیز جامع سامانه',permissions:['purchase','warehouse'].map(viewId=>({viewId,canView:1,canRecord:1,canApprove:1,canEdit:1}))};
 const rows=[['A','فاطمه رستمی','1405/07/10','pending'],['B','همکار دوم','1405/07/12','pending'],['C','فاطمه رستمی','1405/07/20','received']].map(([id,name,date,status])=>({id,requestNo:'DRK-'+id,subject:'قطعه '+id,requestedByUserId:name,requestedByName:name,createdAt:date,status,priority:'normal',items:'[]',notes:''}));

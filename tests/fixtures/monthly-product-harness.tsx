@@ -1,6 +1,6 @@
 // @ts-nocheck -- local synthetic fixture only.
 import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
-import {ProductionPlan,ProgressView} from '../../app/page';import '../../app/globals.css';import '../../app/release-theme.css';
+import {ProductionPlan,ProgressView} from '../../app/components/workspaces/WorkspaceViews';import '../../app/globals.css';import '../../app/release-theme.css';
 if(location.hostname!=='127.0.0.1')throw Error('Local fixture only');
 const original=window.fetch.bind(window);window.fetch=(input,init)=>{const u=new URL(String(input),location.origin);if(u.origin!==location.origin)throw Error('Synthetic fixture external request blocked');return original(input,init);};
 const currentUser={id:'usr-milad-zamani',displayName:'مالک آزمایشی',roleTitle:'مدیر تولید',accessResolved:true,permissions:[{viewId:'plan',canView:1,canRecord:1,canEdit:1,canApprove:1}]};

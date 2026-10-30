@@ -1,9 +1,10 @@
+import {readAppPageSource} from './helpers/app-page-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, existsSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 
-const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+const page=readAppPageSource();
 const flow=readFileSync(new URL('../app/components/FlowReconciliationReport.tsx',import.meta.url),'utf8');
 const helper=new URL('../app/lib/report-time.mjs',import.meta.url);
 // Execute the actual three production expressions: removing any adapter catches the old timezone/format bug.

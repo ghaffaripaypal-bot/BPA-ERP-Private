@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {ModuleForm,FormsView} from '../../app/page';
+import {ModuleForm,FormsView} from '../../app/components/workspaces/WorkspaceViews';
 import '../../app/globals.css';
 import '../../app/release-theme.css';
 const context=(window as any).__aziziStatisticsContext;

@@ -1,6 +1,6 @@
 // @ts-nocheck -- synthetic, localhost-only fixture. Never touches real records.
 import {createRoot} from 'react-dom/client';
-import {ManagementReportsView,ProductionPerformanceReviewView,ProductionPlan} from '../../app/page';
+import {ManagementReportsView,ProductionPerformanceReviewView,ProductionPlan} from '../../app/components/workspaces/WorkspaceViews';
 import '../../app/globals.css';import '../../app/release-theme.css';
 import {scopeFromLocation} from '../../app/lib/report-plan-scope-client.mjs';
 if(!['localhost','127.0.0.1'].includes(location.hostname))throw Error('Local fixture only');

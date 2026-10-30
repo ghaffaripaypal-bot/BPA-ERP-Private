@@ -1,3 +1,4 @@
+import {readAppPageSource} from './helpers/app-page-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -8,7 +9,7 @@ import * as money from '../app/lib/payroll-money-unit.mjs';
 
 // Exercise the actual importer with header-only workbooks: no personnel or
 // private financial records are created, and every attempted POST is observed.
-const source=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+const source=readAppPageSource();
 const ast=ts.createSourceFile('page.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
 const wanted=new Set(['normalizeWorkbookText','localizedNumber','leaveBreakdown','importPayroll','jalaliMonths','formatNumber']);
 const declarations=[];

@@ -128,3 +128,59 @@ HTML/screenshots or unreviewed raw browser metrics. The sanitized summary exclud
 raw business values, personal data, credentials and private local paths.
 
 SQL read-core reproduction: `node scripts/benchmarks/alerts-local/profile-sql.mjs` reads the local verified-backup manifest and creates a timestamped disposable SQLite copy in output/alerts-read-profile. It replaces the aggregate summary there, so preserve prior evidence before rerunning. No production connection exists in this script.
+
+## Rebuilding the cold-bootstrap follow-up without replacing evidence
+
+The source now physically separates operational workspace bodies from the alert
+entry. The initial requested-alert placeholder explicitly says that the session is
+being checked and data has not arrived. It has no protected counts or actions;
+the real login/error/authorized view replaces it. Critical loading styles are
+inline, workspace styles download without blocking parsing, and the actual
+hydration entry receives high preload priority. These are loading states, never
+the populated-content completion marker.
+
+Optional arguments allow a fresh worktree and fresh evidence directory. Use a new
+label/output each time. The packager and preparer refuse an existing directory;
+browser metrics now use timestamped exclusive-create filenames. They do not
+replace historical raw JSON. The fourth prepare argument is the verified local
+backup manifest, which can remain in the original worktree.
+
+```powershell
+$evidenceRoot = 'output/alerts-bootstrap-rerun'
+$stage = Join-Path $evidenceRoot 'stage'
+$verifiedManifest = 'C:/Users/milad/.codex/worktrees/reports-apk4/BPA ERP/output/release-0240/maintenance-backup-verified.json'
+pnpm run build
+node scripts/benchmarks/alerts-local/bundle-local-reviewed.mjs $stage
+node scripts/benchmarks/alerts-local/prepare.mjs rerun $stage $evidenceRoot $verifiedManifest
+```
+
+Start the native host as above with its data/host paths under
+`$evidenceRoot/rerun`, `PUBLIC_ORIGIN=http://127.0.0.1:43227`, and `PORT=43227`.
+Start the read-only proxy with ports `43227 43228`. Then, without concurrent
+builds, tests or other browser work:
+
+```powershell
+node scripts/benchmarks/alerts-local/browser-benchmark.mjs rerun 43228 5 8mbps-80ms $evidenceRoot
+node scripts/benchmarks/alerts-local/browser-benchmark.mjs rerun 43228 5 localhost $evidenceRoot
+```
+
+The original definitions, five completed API bodies, DOM completion marker,
+thresholds and cold/warm cache protocol are unchanged. Additional fields record
+whether the first skeleton was actually visible and whether Vazir was loaded at
+the final snapshot; they do not move the completion time or wait for fonts before
+recording it. Font loading at the first skeleton can still be pending.
+
+After timing has finished, the separate functional verifier uses actual Home and
+the packaged bundle for pending-auth, native 401/login, injected 500/retry and
+403/retry, and real navigation to the lazy profile at 1440/390. It checks loaded
+styles/font and actual CDP `High` priority. It routes only injected failures and
+is explicitly **not** a cache/performance measurement:
+
+```powershell
+node scripts/benchmarks/alerts-local/verify-bootstrap.mjs http://127.0.0.1:43228/ (Join-Path $evidenceRoot 'rerun/private-session.json') (Join-Path $evidenceRoot 'functional-unique.json')
+```
+
+Keep the session, copied database, provenance and browser raw metrics private.
+Hash source inputs and the original verified backup/database before/after. This
+is localhost evidence under the post-relay controlled profile; it grants no
+production publication or live acceptance.

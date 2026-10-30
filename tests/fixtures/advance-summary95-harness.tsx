@@ -1,5 +1,6 @@
 import {createRoot} from 'react-dom/client';
-import {PayrollView,useUnsavedFormChanges} from '../../app/page';
+import {useUnsavedFormChanges} from '../../app/page';
+import {PayrollView} from '../../app/components/workspaces/WorkspaceViews';
 import '../../app/globals.css';
 import '../../app/release-theme.css';
 

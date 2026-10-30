@@ -1,3 +1,4 @@
+import {readAppPageSource} from './helpers/app-page-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -62,7 +63,7 @@ test('actual API preserves omitted same-month fields, explicit zero overwrites; 
 });
 
 test('actual downloadable template binary to actual importer to real API preserves all raw inputs and calculated snapshot',async()=>{
- const source=fs.readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+ const source=readAppPageSource();
  const ast=ts.createSourceFile('page.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
  const wanted=new Set(['normalizeWorkbookText','localizedNumber','leaveBreakdown','importPayroll','jalaliMonths','formatNumber','downloadPayrollInputTemplate']),parts=[];
  function visit(n){if(ts.isVariableDeclaration(n)&&ts.isIdentifier(n.name)&&wanted.has(n.name.text))parts.push('const '+n.getText(ast)+';');ts.forEachChild(n,visit);}visit(ast);assert.equal(parts.length,7);

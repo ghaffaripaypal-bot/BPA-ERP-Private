@@ -1,5 +1,6 @@
 // @ts-nocheck -- synthetic local role fixture, never production records.
-import{useState}from'react';import{createRoot}from'react-dom/client';import{PackagingView,MaterialNeedsWorkspace}from'../../app/page';import'../../app/globals.css';import'../../app/release-theme.css';
+import{useState}from'react';import{createRoot}from'react-dom/client';import {MaterialNeedsWorkspace} from '../../app/page';
+import {PackagingView} from '../../app/components/workspaces/WorkspaceViews';import'../../app/globals.css';import'../../app/release-theme.css';
 if(!['localhost','127.0.0.1'].includes(location.hostname))throw Error('Local only');
 const role={id:'usr-danesh',displayName:'دانش آزمایشی',roleTitle:'مسئول واحد بسته‌بندی',permissions:['packaging','packaging:batches'].map(viewId=>({viewId,canView:1,canRecord:1,canEdit:0,canApprove:0}))};
 const scopedStock=[{id:'BOX',warehouseId:'WP',itemName:'جعبه',catalogItemId:'CB',unit:'عدد',currentQty:100},{id:'CARTON',warehouseId:'WP',itemName:'کارتن',catalogItemId:'CC',unit:'عدد',currentQty:100}];

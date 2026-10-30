@@ -1,3 +1,4 @@
+import {readAppPageSource} from './helpers/app-page-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -19,7 +20,7 @@ test('root forms source focus reaches real authorized API beyond 300 orders and 
  let planner=true;const routeRequire=createRequire(new URL('../app/api/production-orders/route.ts',import.meta.url));
  const compile=(source,req,values={})=>{const mod={exports:{}};new Function('require','module','exports',...Object.keys(values),ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText)(req,mod,mod.exports,...Object.values(values));return mod.exports;};
  const api=compile(fs.readFileSync(new URL('../app/api/production-orders/route.ts',import.meta.url),'utf8'),name=>name==='../../../db/runtime-schema'||name==='../../../db'?{getRuntimeD1:()=>adapter,getD1:()=>adapter}:name==='../../../db/auth'?{requireSessionUser:async()=>({id:'synthetic-user',roleTitle:planner?'مدیر':'فاقد مجوز'}),isProductionPlanner:()=>planner,hasRolePermission:async()=>false}:routeRequire(name));
- const page=fs.readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+ const page=readAppPageSource();
  const start=page.indexOf('  const refreshProductionOrders = useCallback('),end=page.indexOf('  const refreshCleanroomRequests =',start);
  const rootSource=page.slice(start,end)+'\nexports.refresh=refreshProductionOrders;';
  const location={search:'?view=forms&form=production&order=HISTORICAL'};

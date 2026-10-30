@@ -1,5 +1,5 @@
 // @ts-nocheck -- real component with local-copy API supplied by the browser test.
-import{createRoot}from'react-dom/client';import{BackupRestoreView}from'../../app/page';import'../../app/globals.css';import'../../app/release-theme.css';
+import{createRoot}from'react-dom/client';import {BackupRestoreView} from '../../app/components/workspaces/WorkspaceViews';import'../../app/globals.css';import'../../app/release-theme.css';
 if(!['localhost','127.0.0.1'].includes(location.hostname))throw Error('Local copy only');
 const currentUser={id:'usr-milad-zamani',displayName:'مدیر',roleTitle:'مدیر',permissions:[{viewId:'backup',canView:1,canRecord:0,canEdit:0,canApprove:0}]};
 createRoot(document.getElementById('root')!).render(<main className="content" style={{padding:16}}><BackupRestoreView currentUser={currentUser}/></main>);

@@ -1,5 +1,6 @@
 // @ts-nocheck
-import {useState} from 'react';import {createRoot} from 'react-dom/client';import {Login,UserAdminView,ProfileView} from '../../app/page';import {AppearanceProvider} from '../../app/components/Appearance';import {PushProvider} from '../../app/components/PushPreferences';import '../../app/globals.css';import '../../app/release-theme.css';import '../../app/appearance.css';import '../../app/design-system.css';
+import {useState} from 'react';import {createRoot} from 'react-dom/client';import {Login} from '../../app/page';
+import {UserAdminView,ProfileView} from '../../app/components/workspaces/WorkspaceViews';import {AppearanceProvider} from '../../app/components/Appearance';import {PushProvider} from '../../app/components/PushPreferences';import '../../app/globals.css';import '../../app/release-theme.css';import '../../app/appearance.css';import '../../app/design-system.css';
 if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');
 const mode=new URLSearchParams(location.search).get('mode')||'login';
 const user={id:'synthetic-account',username:'synthetic.user',displayName:'کاربر آزمایشی',roleTitle:'ordinary',email:'',mobile:'09120000000',mustChangePin:1,isActive:1,permissions:[{viewId:'admin',canView:1,canEdit:1},{viewId:'admin:users',canView:1,canEdit:1},{viewId:'admin:roles',canView:0,canEdit:0}]};

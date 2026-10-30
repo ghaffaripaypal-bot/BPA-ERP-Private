@@ -1,6 +1,7 @@
+import {readAppPageSource} from './helpers/app-page-source.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import ts from 'typescript';import {pathToFileURL}from'node:url';import{join}from'node:path';
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||pathToFileURL(join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs')).href);
-const source=fs.readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+const source=readAppPageSource();
 test('alert component remounts when ownership changes',()=>assert.match(source,/<SystemAlertsView\s+key=\{alertOwner\.key\}/));
 const start=source.indexOf('  const alertOwnerRef='),end=source.indexOf('  const retryAlerts',start);assert.ok(start>0&&end>start);const original=source.slice(start,end);
 const wrapped=`function Harness(){const {useState,useRef,useEffect,useCallback}=React;const [currentUser,setUser]=useState({id:'a',permissions:['view']});const [view,setView]=useState('system-alerts');window.changeUser=setUser;window.changeView=setView;${original}\nwindow.refreshAlerts=refreshAlerts;useEffect(()=>{if(view==='system-alerts')void refreshAlerts();},[currentUser,view,refreshAlerts]);return React.createElement('div',{'data-loading':String(alertLoading),'data-error':alertError},alertData?.items?.[0]?.itemName||'hidden');}window.install=()=>{const root=createRoot(document.getElementById('root'));flushSync(()=>root.render(React.createElement(Harness)));};`;

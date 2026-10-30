@@ -1,6 +1,7 @@
+import {readAppPageSource} from './helpers/app-page-source.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import vm from 'node:vm';import ts from 'typescript';
 import {deadlineFetch as realDeadlineFetch} from '../app/lib/injection-plan-client.mjs';
-const source=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+const source=readAppPageSource();
 const view=source.indexOf('function BackupRestoreView('),start=source.indexOf('  const load = useCallback(',view),end=source.indexOf('  const loadCleanupCounts',start);assert.ok(view>0&&end>start);
 const javascript=ts.transpileModule(source.slice(start,end)+'\nload;',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
 function setup(fetcher){const initial=[{id:'synthetic-previous'}],state={history:initial,health:null,refreshing:false,error:'',message:''};

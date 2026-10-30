@@ -1,5 +1,6 @@
 import {createRoot} from 'react-dom/client';
-import {PayrollView,exportVisibleTablesToExcel,useUnsavedFormChanges} from '../../app/page';
+import {exportVisibleTablesToExcel,useUnsavedFormChanges} from '../../app/page';
+import {PayrollView} from '../../app/components/workspaces/WorkspaceViews';
 import {personnelSummary} from '../../app/lib/personnel-summary.mjs';
 import {advanceRevision} from '../../app/lib/payroll-advance.mjs';
 import {hoursToMinutes,leaveRevision} from '../../app/lib/payroll-leave.mjs';

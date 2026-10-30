@@ -1,6 +1,6 @@
 // @ts-nocheck -- localhost-only real component fixture; no production writes.
 import {createRoot} from 'react-dom/client';
-import {ManagementReportsView} from '../../app/page';
+import {ManagementReportsView} from '../../app/components/workspaces/WorkspaceViews';
 import {flowFixture} from './flow-report-data.mjs';
 import {buildFlowReport} from '../../app/lib/flow-report.mjs';
 import '../../app/globals.css';import '../../app/release-theme.css';

@@ -1,6 +1,6 @@
 // @ts-nocheck
 import {createRoot} from 'react-dom/client';
-import {QcInspectionsView,TransfersView} from '../../app/page';
+import {QcInspectionsView,TransfersView} from '../../app/components/workspaces/WorkspaceViews';
 import '../../app/globals.css';import '../../app/release-theme.css';
 if(!['localhost','127.0.0.1'].includes(location.hostname))throw Error('Local test only');
 const state=new URLSearchParams(location.search).get('state')||'active';

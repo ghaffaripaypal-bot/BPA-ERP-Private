@@ -1,7 +1,8 @@
 // @ts-nocheck -- isolated synthetic records; no production API is called.
 import {useEffect,useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {LotTraceabilityView,NonconformitiesView,SterileDispatchView,QcInspectionsView,PurchaseView,useUnsavedFormChanges,JalaliDatePicker,PpcView,InjectionWeeklyView} from '../../app/page';
+import {useUnsavedFormChanges,JalaliDatePicker} from '../../app/page';
+import {LotTraceabilityView,NonconformitiesView,SterileDispatchView,QcInspectionsView,PurchaseView,PpcView,InjectionWeeklyView} from '../../app/components/workspaces/WorkspaceViews';
 import {CollectionTable} from '../../app/components/CollectionTable';
 import {InjectionBatchForm} from '../../app/components/InjectionBatchForm';
 import {FinanceAmounts} from '../../app/components/FinanceAmounts';

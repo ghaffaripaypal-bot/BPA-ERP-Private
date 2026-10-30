@@ -1,3 +1,4 @@
+import {readAppPageSource} from './helpers/app-page-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as time from '../app/lib/report-time.mjs';
@@ -10,7 +11,7 @@ import {flowFixture} from './fixtures/flow-report-data.mjs';
 import {reportTimestamp} from '../app/lib/report-labels.mjs';
 
 test('actual management workbook uses its captured report instant rather than a skewed device timestamp',async()=>{
- const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+ const page=readAppPageSource();
  const start=page.indexOf('  const exportRows = async () => {',page.indexOf('export function ManagementReportsView'));
  const end=page.indexOf('  const card = ',start);
  const code=ts.transpileModule(page.slice(start,end)+'\nglobalThis.runExport=exportRows;', {compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;

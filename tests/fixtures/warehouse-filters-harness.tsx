@@ -1,5 +1,5 @@
 // @ts-nocheck -- localhost-only synthetic warehouse data.
-import{useState}from'react';import{createRoot}from'react-dom/client';import{WarehouseView}from'../../app/page';
+import{useState}from'react';import{createRoot}from'react-dom/client';import {WarehouseView} from '../../app/components/workspaces/WorkspaceViews';
 import'../../app/globals.css';import'../../app/release-theme.css';import'../../app/appearance.css';
 if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');
 const roleTitle='ممیز جامع سامانه',user={id:'usr-milad-zamani',displayName:'آزمون',username:'test',roleTitle,isActive:1,permissions:['warehouse','warehouse:stock','warehouse:catalog','warehouse:in'].map(viewId=>({viewId,roleTitle,canView:1,canRecord:1,canEdit:1,canApprove:1}))};

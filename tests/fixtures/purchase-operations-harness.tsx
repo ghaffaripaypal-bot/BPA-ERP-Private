@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {PurchaseView,InventoryCountsView} from '../../app/page';
+import {PurchaseView,InventoryCountsView} from '../../app/components/workspaces/WorkspaceViews';
 import {NotificationCenter} from '../../app/components/NotificationCenter';
 import '../../app/globals.css';
 import '../../app/release-theme.css';

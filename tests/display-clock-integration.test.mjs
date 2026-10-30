@@ -1,3 +1,4 @@
+import {readAppPageSource} from './helpers/app-page-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -6,7 +7,7 @@ import ts from 'typescript';
 import {createDisplayClock,observeDisplayFetch,bindDisplayClockLifecycle} from '../app/lib/display-clock.mjs';
 import {loadReportData,reportSources} from '../app/lib/management-report-data.mjs';
 import {deadlineFetch} from '../app/lib/injection-plan-client.mjs';
-const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+const page=readAppPageSource();
 const code=(start,end)=>ts.transpileModule(page.slice(page.indexOf(start),page.indexOf(end,page.indexOf(start))),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
 const date='Mon, 26 Oct 2026 20:30:00 GMT',epoch=Date.parse(date);
 function clock(){let mono=0;return createDisplayClock({monotonicNow:()=>mono++,wallNow:()=>epoch+8*3600000});}

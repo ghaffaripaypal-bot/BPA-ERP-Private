@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {CleanroomRequestsView,TransfersView} from '../../app/page';
+import {CleanroomRequestsView,TransfersView} from '../../app/components/workspaces/WorkspaceViews';
 import '../../app/globals.css';
 import '../../app/release-theme.css';
 

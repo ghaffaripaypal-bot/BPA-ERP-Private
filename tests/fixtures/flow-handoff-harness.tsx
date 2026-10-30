@@ -1,5 +1,5 @@
 // @ts-nocheck -- only local synthetic records, no production network.
-import{createRoot}from'react-dom/client';import{BomView,ProductionOrdersView}from'../../app/page';import'../../app/globals.css';import'../../app/release-theme.css';
+import{createRoot}from'react-dom/client';import {BomView,ProductionOrdersView} from '../../app/components/workspaces/WorkspaceViews';import'../../app/globals.css';import'../../app/release-theme.css';
 if(!['localhost','127.0.0.1'].includes(location.hostname))throw Error('Local fixture only');
 const user={id:'usr-milad-zamani',displayName:'مدیر آزمایشی',roleTitle:'مدیر تولید',permissions:['bom','work-orders'].map(viewId=>({viewId,canView:1,canRecord:1,canEdit:1,canApprove:1}))};
 const product={id:'P',code:'BPD-10',name:'تروکار ۱۰',family:'تروکار',variant:'دوقلو',isActive:1,bomStatus:'ready',canCreateRevision:true,requiresManagementChange:true};

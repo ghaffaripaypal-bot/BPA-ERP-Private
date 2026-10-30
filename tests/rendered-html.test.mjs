@@ -1,3 +1,4 @@
+import {readAppPageSource} from './helpers/app-page-source.mjs';
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import test from "node:test";
@@ -18,7 +19,7 @@ test("server-renders a neutral session gate before the secure BPA ERP login", as
   const html = await response.text();
   assert.match(html, /<title>BPA ERP \| سامانه یکپارچه کارخانه<\/title>/i);
   assert.match(html, /در حال آماده‌سازی سامانه/);
-  const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const page = await readAppPageSource();
   assert.match(page, /ورود امن کارکنان BPA/);
   assert.match(page, /نام کاربری، شماره موبایل یا ایمیل/);
   assert.match(page, /پنج تلاش ناموفق/);
@@ -27,7 +28,7 @@ test("server-renders a neutral session gate before the secure BPA ERP login", as
 
 test("protects identity data and connects daily orders to production", async () => {
   const [page, auth, login, usersRoute, orderRoute, workflowRoute] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/auth/login/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/users/route.ts", import.meta.url), "utf8"),
@@ -54,7 +55,7 @@ test("protects identity data and connects daily orders to production", async () 
 
 test("keeps monthly planning independent from BOM and Lot", async () => {
   const [page, planRoute] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/production-plans/route.ts", import.meta.url), "utf8"),
   ]);
   assert.match(page, /const activeProducts = products\.filter/);
@@ -65,7 +66,7 @@ test("keeps monthly planning independent from BOM and Lot", async () => {
 
 test("manages menu permissions by role and keeps product deletion recoverable", async () => {
   const [page, auth, rolesRoute, catalogRoute, migration] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/admin/roles/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/catalog/route.ts", import.meta.url), "utf8"),
@@ -96,7 +97,7 @@ test("manages menu permissions by role and keeps product deletion recoverable", 
 
 test("enforces role actions and links injection, QC, module, packaging, and lot trace data", async () => {
   const [page, auth, injection, workflow, qc, moduleRoute, packaging, trace, migration] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/injection-material-requests/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/workflow-records/route.ts", import.meta.url), "utf8"),
@@ -122,7 +123,7 @@ test("enforces role actions and links injection, QC, module, packaging, and lot 
 
 test("connects cleanroom part requests to BOM, inventory, audit history, and notifications", async () => {
   const [page, route, schema, migration] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/cleanroom-material-requests/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
     readFile(new URL("../drizzle/0022_chunky_freak.sql", import.meta.url), "utf8"),
@@ -141,7 +142,7 @@ test("connects cleanroom part requests to BOM, inventory, audit history, and not
 
 test("tracks assembly consumption and keeps packaging behind QC", async () => {
   const [page, workflowRoute, cleanroomRoute, migration] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/workflow-records/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/cleanroom-material-requests/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../drizzle/0023_typical_kid_colt.sql", import.meta.url), "utf8"),
@@ -159,7 +160,7 @@ test("tracks assembly consumption and keeps packaging behind QC", async () => {
 
 test("tracks packaging BOM consumption through final QC and finished-goods receipt", async () => {
   const [page, packagingRoute, qualityRoute, schema, migration] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/packaging-batches/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/quality-releases/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
@@ -181,7 +182,7 @@ test("tracks packaging BOM consumption through final QC and finished-goods recei
 
 test("closes the factory workflow with finished-goods dispatch to sterilization", async () => {
   const [page, route, schema, migration] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/sterile-dispatches/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
     readFile(new URL("../drizzle/0025_common_dreaming_celestial.sql", import.meta.url), "utf8"),
@@ -202,7 +203,7 @@ test("closes the factory workflow with finished-goods dispatch to sterilization"
 
 test("traces a finished-product Lot back through QC, assembly, injection, and materials", async () => {
   const [page, route] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/lot-traceability/route.ts", import.meta.url), "utf8"),
   ]);
   assert.match(page, /ردیابی یکپارچه Lot/);
@@ -219,7 +220,7 @@ test("traces a finished-product Lot back through QC, assembly, injection, and ma
 
 test("preserves product-specific QC templates while receipt is independent of QC approval", async () => {
   const [page, qcRoute, qualityRoute, schema, migration, incomingSeedFile] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/qc-inspections/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/quality-releases/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
@@ -267,7 +268,7 @@ test("keeps incomplete product families in the master catalog without inventing 
 
 test("routes failed QC through NCR, rework, reinspection, and warehouse disposal", async () => {
   const [page, qcRoute, ncrRoute, qualityRoute, schema, migration] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/qc-inspections/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/nonconformities/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/quality-releases/route.ts", import.meta.url), "utf8"),
@@ -289,7 +290,7 @@ test("routes failed QC through NCR, rework, reinspection, and warehouse disposal
 
 test("closes production months only after reconciliation blockers are cleared", async () => {
   const [page, route, schema, migration] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/monthly-closing/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
     readFile(new URL("../drizzle/0028_clumsy_valkyrie.sql", import.meta.url), "utf8"),
@@ -311,7 +312,7 @@ test("closes production months only after reconciliation blockers are cleared", 
 
 test("reconciles physical inventory through counted, approved, and audited adjustments", async () => {
   const [page, route, schema, migration] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/inventory-counts/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
     readFile(new URL("../drizzle/0029_overrated_darwin.sql", import.meta.url), "utf8"),
@@ -333,7 +334,7 @@ test("reconciles physical inventory through counted, approved, and audited adjus
 
 test("compares actual assembly and packaging consumption with the selected BOM", async () => {
   const [page, route] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/consumption-variance/route.ts", import.meta.url), "utf8"),
   ]);
   assert.match(page, /مصرف استاندارد BOM در برابر مصرف ثبت‌شده/);
@@ -350,7 +351,7 @@ test("compares actual assembly and packaging consumption with the selected BOM",
 
 test("keeps the sidebar two-level and separates procurement from master definitions", async () => {
   const [page, css, catalog, auth] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
     readFile(new URL("../app/api/catalog/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
@@ -368,7 +369,7 @@ test("keeps the sidebar two-level and separates procurement from master definiti
 
 test("organizes the ERP and protects QC, inventory masters, audit history, and go-live reset", async () => {
   const [page, qc, warehouses, cleanroom, catalog, audit, maintenance, schema, migration, auditReport] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/qc-inspections/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/warehouses/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/cleanroom-material-requests/route.ts", import.meta.url), "utf8"),
@@ -396,7 +397,7 @@ test("organizes the ERP and protects QC, inventory masters, audit history, and g
 
 test("adds durable personal chat, groups, channels, and controlled backup restore", async () => {
   const [page, chatUi, chat, backups, backupEngine, productionWorker, wranglerConfig, auth, schema, migration] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/sections/chat-view.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/api/chat/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/admin/backups/route.ts", import.meta.url), "utf8"),
@@ -424,7 +425,7 @@ test("adds durable personal chat, groups, channels, and controlled backup restor
 
 test("retains seven total backups, reads real snapshot counts, and keeps access rules authoritative", async () => {
   const [page, css, auth, backups, backupEngine, catalog, masterDefinitions] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
     readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/admin/backups/route.ts", import.meta.url), "utf8"),
@@ -460,7 +461,7 @@ test("retains seven total backups, reads real snapshot counts, and keeps access 
 
 test("adds PPC planning control and lets the planner revise active plans with audit history", async () => {
   const [page, auth, plans, masterDefinitions] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/production-plans/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/master-definitions/route.ts", import.meta.url), "utf8"),
@@ -490,7 +491,7 @@ test("adds PPC planning control and lets the planner revise active plans with au
 
 test("adds personnel shifts payroll and preserves the digitized incoming QC catalog", async () => {
   const [page, payroll, schema, migration, profileMigration, incomingSeeds] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/payroll/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
     readFile(new URL("../drizzle/0037_personnel_shifts_payroll.sql", import.meta.url), "utf8"),
@@ -508,7 +509,7 @@ test("adds personnel shifts payroll and preserves the digitized incoming QC cata
 
 test("supports monthly payroll imports, reconciliation, ranged leave and independent advances", async () => {
   const [page, payroll, schema, migration, css] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/payroll/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
     readFile(new URL("../drizzle/0042_payroll_import_leave_advances.sql", import.meta.url), "utf8"),
@@ -536,7 +537,7 @@ test("routes purchase workflow notifications through the approved IPPanel patter
   const [sms, purchase, page, wrangler, relay] = await Promise.all([
     readFile(new URL("../db/sms.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/purchase-requests/route.ts", import.meta.url), "utf8"),
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../wrangler.jsonc", import.meta.url), "utf8"),
     readFile(new URL("../deployment/iran-sms-relay/index.php", import.meta.url), "utf8"),
   ]);
@@ -563,7 +564,7 @@ test("keeps purchase actions role-controlled and separates buyer and warehouse a
   const [auth, purchase, page] = await Promise.all([
     readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/purchase-requests/route.ts", import.meta.url), "utf8"),
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
   ]);
   assert.doesNotMatch(auth, /viewId === "purchase" && \(action === "view" \|\| action === "record"\)/);
   assert.doesNotMatch(auth, /if \(isSystemOwner\(user\)\) return true/);
@@ -583,7 +584,7 @@ test("keeps purchase actions role-controlled and separates buyer and warehouse a
 
 test("exports every workbook and printable report in Persian RTL without flashing login", async () => {
   const [page, css] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
   ]);
   const compactCss = css.replace(/\s+/g, "");
@@ -611,7 +612,7 @@ test("serves authenticated profile photos inline instead of as downloads", async
 
 test("lets managers switch BOM revisions and manage every dropdown master", async () => {
   const [page, definitions, auth, catalog, factorySource] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/master-definitions/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/catalog/route.ts", import.meta.url), "utf8"),
@@ -654,7 +655,7 @@ test("lets managers switch BOM revisions and manage every dropdown master", asyn
 
 test("shows one human-readable application version on login and inside the ERP", async () => {
   const [page, packageJson] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../package.json", import.meta.url), "utf8"),
   ]);
   const packageData = JSON.parse(packageJson);
@@ -675,7 +676,7 @@ test("shows one human-readable application version on login and inside the ERP",
 
 test("uses central catalog identity for new BOM rows and exposes manager action alerts", async () => {
   const [page, catalog, auth] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/catalog/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
   ]);
@@ -692,7 +693,7 @@ test("uses central catalog identity for new BOM rows and exposes manager action 
 test("aligns trocar module QC and scrap choices with the signed FR-QC-02 source forms", async () => {
   const [qc, page, factorySource] = await Promise.all([
     readFile(new URL("../db/qc-seeds.ts", import.meta.url), "utf8"),
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/data/factory-source-data.ts", import.meta.url), "utf8"),
   ]);
   assert.match(qc, /Historical seed catalog for explicit empty-install bootstrap only/);
@@ -709,7 +710,7 @@ test("aligns trocar module QC and scrap choices with the signed FR-QC-02 source 
 
 test("records module repair statistics and attributes previous-stage returns correctly", async () => {
   const [page, moduleRoute] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/module-records/route.ts", import.meta.url), "utf8"),
   ]);
   assert.match(page, /تعداد کل باید برابر سالم \+ تعمیری باشد/);
@@ -724,7 +725,7 @@ test("records module repair statistics and attributes previous-stage returns cor
 
 test("imports the authoritative personnel roster and prints a complete purchase request", async () => {
   const [page, css, payroll, factorySource] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
     readFile(new URL("../app/api/payroll/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/data/factory-source-data.ts", import.meta.url), "utf8"),
@@ -746,7 +747,7 @@ test("imports the authoritative personnel roster and prints a complete purchase 
 
 test("provides role-aware tasks, responsive table cards, accessible live messages and in-app dialogs", async () => {
   const [page, css] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
   ]);
   assert.match(page, /function useResponsiveTableCards/);
@@ -764,7 +765,7 @@ test("provides role-aware tasks, responsive table cards, accessible live message
 
 test("keeps the mobile shell, menus, forms, and tables inside the phone viewport", async () => {
   const [page, css] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
   ]);
   const compactCss = css.replace(/\s+/g, "");
@@ -794,7 +795,7 @@ test("keeps the mobile shell, menus, forms, and tables inside the phone viewport
 
 test("exposes operational-data counts before any controlled production reset", async () => {
   const [page, maintenanceRoute] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(
       new URL("../app/api/admin/system-maintenance/route.ts", import.meta.url),
       "utf8",
@@ -810,7 +811,7 @@ test("starts locally on Windows and keeps production compatibility settings isol
   const [packageJson, viteConfig, page] = await Promise.all([
     readFile(new URL("../package.json", import.meta.url), "utf8"),
     readFile(new URL("../vite.config.ts", import.meta.url), "utf8"),
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
   ]);
   const packageData = JSON.parse(packageJson);
   assert.match(packageData.scripts.dev, /^cross-env /);
@@ -839,7 +840,7 @@ test("keeps the notification center available during a fresh local schema startu
 
 test("lets several users hold and manage independent access to one warehouse", async () => {
   const [page, warehouses] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/warehouses/route.ts", import.meta.url), "utf8"),
   ]);
   assert.match(page, /کاربران دارای دسترسی به انبار/);
@@ -853,7 +854,7 @@ test("lets several users hold and manage independent access to one warehouse", a
 
 test("uses only specialist QC forms and keeps operational API routes behind an identity guard", async () => {
   const [page, auth, workflow] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/workflow-records/route.ts", import.meta.url), "utf8"),
   ]);
@@ -878,7 +879,7 @@ test("uses only specialist QC forms and keeps operational API routes behind an i
 
 test("standardizes operation feedback, formatted executive quantities, and the permission-navigation contract", async () => {
   const [page, css] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
   ]);
   assert.match(page, /function OperationFeedback/);
@@ -894,7 +895,7 @@ test("standardizes operation feedback, formatted executive quantities, and the p
 
 test("loads heavy chat UI on demand and keeps long mobile workspaces readable", async () => {
   const [page, chat, css, eslintConfig] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/sections/chat-view.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
     readFile(new URL("../eslint.config.mjs", import.meta.url), "utf8"),
@@ -911,7 +912,7 @@ test("loads heavy chat UI on demand and keeps long mobile workspaces readable", 
 
 test("renders BOM rows as complete labeled cards on mobile", async () => {
   const [page, css] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
   ]);
   assert.match(page, /className="mobile-card-table bom-lines-table"/);
@@ -940,7 +941,7 @@ test("renders BOM rows as complete labeled cards on mobile", async () => {
 });
 
 test("uses an inline searchable central warehouse item picker on mobile", async () => {
-  const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const page = await readAppPageSource();
   assert.match(page, /className="central-item-picker"/);
   assert.match(page, /name="catalogItemId"/);
   assert.match(page, /aria-label="جست‌وجوی کالای مرکزی انبار"/);

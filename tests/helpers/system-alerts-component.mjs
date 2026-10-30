@@ -1,3 +1,4 @@
+import {readAppPageSource} from './app-page-source.mjs';
 import fs from 'node:fs';
 import ts from 'typescript';
 import React from 'react';
@@ -8,7 +9,7 @@ import {readableError} from '../../app/lib/ui-feedback.mjs';
 const require=createRequire(import.meta.url);
 // Execute the production functions, including their real hooks. This adapter
 // supplies module imports only; it never mirrors the alert predicates or counts.
-export function loadSystemAlerts(pageText=fs.readFileSync(new URL('../../app/page.tsx',import.meta.url),'utf8')){
+export function loadSystemAlerts(pageText=readAppPageSource()){
  const source=ts.createSourceFile('page.tsx',pageText,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
  const nodes=['DataFeedback','SystemAlertsView'].map(name=>source.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text===name));
  if(nodes.some(n=>!n))throw Error('Production alert component was not found');

@@ -1,3 +1,4 @@
+import {readAppPageSource} from './helpers/app-page-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
@@ -52,7 +53,7 @@ test('actual alert snapshot captures the supplied display clock and exposes devi
 });
 
 test('actual shared background refresh branch awaits every alert source and keeps hidden tabs quiet',async()=>{
- const source=fs.readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8'),middle=source.indexOf('    const refreshVisibleData = async () => {'),start=source.lastIndexOf('  useEffect(() => {',middle),end=source.indexOf('  }, [',middle);
+ const source=readAppPageSource(),middle=source.indexOf('    const refreshVisibleData = async () => {'),start=source.lastIndexOf('  useEffect(() => {',middle),end=source.indexOf('  }, [',middle);
  assert.ok(start>=0&&end>middle);
  const code=ts.transpileModule(source.slice(start,end)+'  }, []);',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
  const calls=[],resolve=[],state={},document={visibilityState:'visible'},names=['refreshAlerts'];

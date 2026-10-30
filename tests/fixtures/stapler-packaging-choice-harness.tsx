@@ -1,6 +1,6 @@
 // @ts-nocheck -- canonical selected-recipe identities in a localhost-only scenario.
 import {createRoot} from 'react-dom/client';
-import {PackagingView} from '../../app/page';
+import {PackagingView} from '../../app/components/workspaces/WorkspaceViews';
 import '../../app/globals.css';
 import '../../app/release-theme.css';
 

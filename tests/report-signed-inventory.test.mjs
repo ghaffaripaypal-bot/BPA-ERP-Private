@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {readAppPageSource} from './helpers/app-page-source.mjs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import XLSX from 'xlsx-js-style';
@@ -16,7 +17,7 @@ test('inventory chart preserves signed stock only, with zero baseline and invali
 });
 
 test('actual ManagementReports helpers/export retain numeric -1 in real RTL XLSX, unknown and nonnegative domains unchanged',async()=>{
- const page=readFileSync(process.env.BPA_REPORT_PAGE_SOURCE||new URL('../app/page.tsx',import.meta.url),'utf8');
+ const page=process.env.BPA_REPORT_PAGE_SOURCE?readFileSync(process.env.BPA_REPORT_PAGE_SOURCE,'utf8'):readAppPageSource();
  const helpers=page.slice(page.indexOf('  const reportNumber='),page.indexOf('  const reportTotal='));
  const start=page.indexOf('  const exportRows = async () => {',page.indexOf('export function ManagementReportsView')),end=page.indexOf('  const card = ',start);
  const code=ts.transpileModule(helpers+page.slice(start,end)+'\nglobalThis.runExport=exportRows;globalThis.showNumber=reportNumber;globalThis.cellValue=reportValue;',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;

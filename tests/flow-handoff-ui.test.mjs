@@ -1,3 +1,4 @@
+import {readAppPageSource} from './helpers/app-page-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -6,7 +7,7 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 const root=new URL('../',import.meta.url);
 async function components(){
- const file=ts.createSourceFile('page.tsx',readFileSync(new URL('app/page.tsx',root),'utf8'),ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+ const file=ts.createSourceFile('page.tsx',readAppPageSource(),ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
  const names=['BomView','ProductionOrdersView','CleanroomRequestsView'];
  const functions=names.map(name=>file.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text===name).getText(file)).join('\n');
  const prefix=`import React,{useState,useMemo,useEffect,useRef} from ${JSON.stringify(new URL('node_modules/react/index.js',root).href)};

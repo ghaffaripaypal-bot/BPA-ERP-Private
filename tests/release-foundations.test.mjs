@@ -1,3 +1,4 @@
+import {readAppPageSource} from './helpers/app-page-source.mjs';
 import {explicitFinancePayload} from './fixtures/finance-payload.mjs';
 import {PHYSICAL_PACKAGING_VERSION} from '../app/lib/physical-packaging-policy.mjs';
 import test from 'node:test';
@@ -1372,7 +1373,7 @@ test('finance validates Jalali dates and integer amounts while allowing correcti
 });
 
 test('finance Excel exports the complete selected ledger in chronological order with balances',async()=>{
- const source=readFileSync(new URL('app/page.tsx',root),'utf8');
+ const source=readAppPageSource();
  const ast=ts.createSourceFile('page.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
  const view=ast.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='FinanceView');
  const declaration=view.body.statements.filter(ts.isVariableStatement).flatMap(s=>[...s.declarationList.declarations]).find(d=>d.name.getText(ast)==='exportLedger');
@@ -1798,7 +1799,7 @@ test('official marks span all accounts and Tehran without affecting balances, de
  const preview=(await deletePreview(api)).preview;assert.equal((await post(api,deleteAccountPayload(preview))).status,409);assert.equal((await financeData(api,'F-B')).tehranTotal,1234);assert.equal(db.prepare("SELECT COUNT(*) n FROM finance_accounts WHERE id='F-A'").get().n,1);
 });
 test('official invoice Excel exports complete filtered rows as numeric RTL-ready cells, with grouped amounts',async()=>{
- const source=readFileSync(new URL('app/page.tsx',root),'utf8'),ast=ts.createSourceFile('page.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+ const source=readAppPageSource(),ast=ts.createSourceFile('page.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
  const view=ast.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='FinanceView'),decl=view.body.statements.filter(ts.isVariableStatement).flatMap(s=>[...s.declarationList.declarations]).find(d=>d.name.getText(ast)==='exportOfficialInvoices');
  const run=new Function('invoiceSelection','loadXlsx','writeRtlWorkbook','setError','invoiceFrom','invoiceTo',`return (${decl.initializer.getText(ast)})();`),xlsx=(await import('xlsx-js-style')).default;let capture;
  const rows=Array.from({length:55},(_,i)=>({transactionDate:'1405/07/15',accountName:i%2?'تنخواه':'پرداخت از تهران',counterparty:'=1+1',description:'آزمایشی',debit:0,credit:1234567,referenceNo:'',notes:'',createdByName:'آزمایشی'}));

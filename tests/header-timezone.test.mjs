@@ -1,10 +1,11 @@
+import {readAppPageSource} from './helpers/app-page-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import ts from 'typescript';
 
-const source=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+const source=readAppPageSource();
 const start=source.indexOf('  const today = useMemo(() => {',source.indexOf('const [clock, setClock]'));
 const end=source.indexOf('  const [sessionExpired',start);
 assert.ok(start>0&&end>start,'Read the actual production header formatters');

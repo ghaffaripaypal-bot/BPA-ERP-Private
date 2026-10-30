@@ -1,3 +1,4 @@
+import {readAppPageSource} from './helpers/app-page-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -14,7 +15,7 @@ import {
 const targetFamilies = ["Trocar", "Stapler", "Polymer Clips"];
 
 test("A1 removes only the six-digit login hint and A2 starts fresh login on dashboard", async () => {
-  const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const page = await readAppPageSource();
   const login = page.slice(page.indexOf("function Login("), page.indexOf("function Dashboard("));
   assert.doesNotMatch(login, /placeholder="۶ رقم"/);
   assert.match(login, /autoComplete="current-password"/);
@@ -244,7 +245,7 @@ test("production child validation fails closed for inactive personnel and invali
 });
 
 test("production output is separate from operator waste and QC capture", async () => {
-  const page=await readFile(new URL("../app/page.tsx",import.meta.url),"utf8");
+  const page=await readAppPageSource();
   const route=await readFile(new URL("../app/api/workflow-records/route.ts",import.meta.url),"utf8");
   const forms=page.slice(page.indexOf("function FormsView("),page.indexOf("function SystemAlertsView("));
   assert.match(forms,/تعداد تولید محصول/);
@@ -257,7 +258,7 @@ test("production output is separate from operator waste and QC capture", async (
 
 test("QC operational selectors and POST fail closed on Candidate or legacy templates", async () => {
   const [page, route] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/qc-inspections/route.ts", import.meta.url), "utf8"),
   ]);
   const schema = (await readFile(new URL("../drizzle/0045_production_inspection_children.sql", import.meta.url), "utf8")).replaceAll("`", "");
@@ -274,7 +275,7 @@ test("QC operational selectors and POST fail closed on Candidate or legacy templ
 
 test("source has no invented Karimi/test-production form and documents the evidence-based shared path", async () => {
   const [page, workflowDoc] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../docs/product/workflows.md", import.meta.url), "utf8"),
   ]);
   assert.doesNotMatch(page, /function (?:Karimi|TestProduction)/i);

@@ -1,6 +1,7 @@
 import React from 'react';
 import {createRoot} from 'react-dom/client';
-import {InjectionMaterialRequestsPanel,MaterialNeedsWorkspace,WarehouseView} from '../../app/page';
+import {MaterialNeedsWorkspace} from '../../app/page';
+import {InjectionMaterialRequestsPanel,WarehouseView} from '../../app/components/workspaces/WorkspaceViews';
 import '../../app/globals.css';
 import '../../app/release-theme.css';
 if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');
