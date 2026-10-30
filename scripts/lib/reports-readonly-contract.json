@@ -588,7 +588,7 @@
     "scripts/lib/liara-release-exec.mjs": "c0cedad596cd3c3137ecab26a2895f706c7455d83c58b8577a4e1a8d95650910",
     "scripts/lib/liara-release-intent.mjs": "3b0c552b73f1af378dc7bdd631468351d0d80585eedb23dc3cb03d9ad4a1da69",
     "scripts/lib/reports-live-program-selection.mjs": "c116f3c5e53233043ecb512e2e53c39379430af9c7c2f7e5cab682fe0ab6bb0e",
-    "scripts/lib/reports-provider-binding.mjs": "6ef844a867cfc90ddf16a852dab2b4e9960c1185a98183cbabebfe83016f59db",
+    "scripts/lib/reports-provider-binding.mjs": "9beb02b027536d6b4e2cd6aae340a3f45db710ff401b977b2640e6204148df69",
     "scripts/lib/reports-read-safety.mjs": "393efe53f9ca9852530d47747a02259b3df61b2e668c28420dfdd000fa712d3c",
     "scripts/lib/reports-readonly-collector.mjs": "05bc0b70379714c4792faebdee9d8d5312601a825a26cbc46b73e4e0a8ca97a8",
     "scripts/lib/reports-readonly-preflight.mjs": "d73663dc929ac6ede93e7786957fdd35dd6b432b58b529e83f4546d0b7f18a28",

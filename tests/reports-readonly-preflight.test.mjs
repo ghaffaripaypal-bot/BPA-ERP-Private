@@ -325,3 +325,45 @@ test('valid committed CSS outside the exact reviewed source set still fails befo
   assert.deepEqual(counts(),{commands:0,loaded:0});
  },{extraSource:{name:'unreviewed.css',bytes:Buffer.from('body{color:navy}\n')}});
 });
+
+for(const [label,value]of [['missing',undefined],['null',null],['empty',''],['number',17],['boolean',false],['array',[]],['object',{}]]){
+ test(`terminal message ${label} fails whole preflight before credentials`,async()=>{
+  await withFixture(async({repositoryRoot,evidence,loadRemote,counts})=>{
+   const outcome=await preflight.runFreshHostPreflight({repositoryRoot,evidenceDirectory:evidence,loadRemote}).then(proof=>({proof}),error=>({error}));
+   assert.deepEqual(counts(),{commands:0,loaded:0});
+   assert.equal(outcome.error?.stage,'candidate-binding');
+   assert.equal(outcome.proof,undefined);
+  },{beforeRun:async({files,evidence})=>{
+   const terminal=files['candidate-dispatch-terminal.json'];
+   if(value===undefined){delete terminal.message;delete terminal.record.message;}
+   else{terminal.message=value;terminal.record.message=value;}
+   await fs.writeFile(path.join(evidence,'candidate-dispatch-terminal.json'),JSON.stringify(terminal));
+  }});
+ });
+}
+
+async function prepareTruncatedTerminal({files,evidence},fault=''){
+ const {digest}=await import('../scripts/lib/reports-read-safety.mjs'),terminal=files['candidate-dispatch-terminal.json'],candidate=files['candidate-pinned.json'];
+ terminal.message='BPA offline synthetic full terminal message requiring authenticated runtime proof';
+ terminal.record.message=terminal.message.slice(0,50);
+ terminal.terminalVerifiedAt=files['candidate-preservation.json'].at;
+ const identity={version:candidate.descriptor.version,commit:terminal.commit,contextDigest:terminal.contextDigest,intent:terminal.intent,runId:terminal.runId};
+ terminal.truncationProof={verified:true,kind:'fresh-authenticated-full-runtime',observedLimit:50,recordId:terminal.record._id,fullMessage:terminal.message,identity,runtimeDigest:digest(Object.keys(candidate.runtime).sort().map(n=>[n,candidate.runtime[n]])),runtimeFiles:Object.keys(candidate.runtime).length,preparedIntentVerified:true,environment:'liara-production',enabled:'0',checkedAt:terminal.record.createdAt,providerSnapshot:[{_id:'old'},structuredClone(terminal.record)]};
+ if(fault==='missing')delete terminal.truncationProof;
+ if(fault==='runtime')terminal.truncationProof.runtimeDigest='0'.repeat(64);
+ await fs.writeFile(path.join(evidence,'candidate-dispatch-terminal.json'),JSON.stringify(terminal));
+}
+
+test('terminal message valid truncation proof still passes whole controlled preflight',async()=>{
+ await withFixture(async({repositoryRoot,evidence,loadRemote})=>{
+  const proof=await preflight.runFreshHostPreflight({repositoryRoot,evidenceDirectory:evidence,loadRemote});
+  assert.equal(proof.validated,true);
+ },{beforeRun:prepareTruncatedTerminal});
+});
+
+test('terminal message truncation without matching runtime proof still fails before credentials',async()=>{
+ for(const fault of ['missing','runtime'])await withFixture(async({repositoryRoot,evidence,loadRemote,counts})=>{
+  await assert.rejects(()=>preflight.runFreshHostPreflight({repositoryRoot,evidenceDirectory:evidence,loadRemote}),error=>error.stage==='candidate-binding');
+  assert.deepEqual(counts(),{commands:0,loaded:0});
+ },{beforeRun:context=>prepareTruncatedTerminal(context,fault)});
+});
