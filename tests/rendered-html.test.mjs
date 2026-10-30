@@ -368,7 +368,7 @@ test("keeps the sidebar two-level and separates procurement from master definiti
 });
 
 test("organizes the ERP and protects QC, inventory masters, audit history, and go-live reset", async () => {
-  const [page, qc, warehouses, cleanroom, catalog, audit, maintenance, schema, migration, auditReport] = await Promise.all([
+  const [page, qc, warehouses, cleanroom, catalog, audit, maintenance, schema, migration, auditReport, sharedWorkspaces, privateWorkspaces, managementReports] = await Promise.all([
     readAppPageSource(),
     readFile(new URL("../app/api/qc-inspections/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/warehouses/route.ts", import.meta.url), "utf8"),
@@ -379,6 +379,9 @@ test("organizes the ERP and protects QC, inventory masters, audit history, and g
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
     readFile(new URL("../drizzle/0034_inventory_catalog_audit_maintenance.sql", import.meta.url), "utf8"),
     readFile(new URL("../app/components/AuditReport.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/components/workspaces/WorkspaceShared.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/components/workspaces/WorkspacePrivate.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/components/workspaces/ManagementReportsView.tsx", import.meta.url), "utf8"),
   ]);
   for (const group of ["داشبورد", "گفت‌وگو", "تولید", "کنترل کیفیت", "انبار", "خرید و تدارکات", "تعاریف پایه", "گزارش‌ها", "تنظیمات"]) assert.match(page, new RegExp(group));
   assert.match(qc, /update-template/); assert.match(qc, /set-template-active/); assert.match(qc, /delete-template-item/); assert.match(qc, /handleQcDefinition/);
@@ -388,7 +391,11 @@ test("organizes the ERP and protects QC, inventory masters, audit history, and g
   assert.doesNotMatch(cleanroom, /INSERT INTO stock_reservations/); assert.match(cleanroom, /fulfilled_qty/);
   assert.match(catalog, /سابقه عملیاتی دارد و قابل حذف دائمی نیست/); assert.match(catalog, /در گردش تولید استفاده شده و قابل حذف نیست/);
   assert.match(audit, /audit_events/); assert.match(auditReport, /<h2>تاریخچه ممیزی سراسری<\/h2>/);
-  assert.match(page, /import\s*\{\s*AuditReport\s*\}\s*from\s*['"]\.\/components\/AuditReport['"]/);
+  assert.match(sharedWorkspaces, /import\s*\{\s*createPublicCodeComponent\s*\}\s*from\s*['"]\.\.\/\.\.\/lib\/public-code-component['"]/);
+  assert.match(sharedWorkspaces, /export\s+const\s+DeferredAuditReport\s*=\s*createPublicCodeComponent\(\s*\(\)\s*=>\s*import\(['"]\.\.\/AuditReport['"]\)\.then\(\s*module\s*=>\s*\(\s*\{\s*default:\s*module\.AuditReport\s*\}\s*\)\s*\)\s*\)/);
+  assert.match(privateWorkspaces, /export\s*\{\s*DeferredAuditReport\s+as\s+AuditReport\s*\}\s*from\s*['"]\.\/WorkspaceShared['"]/);
+  assert.match(managementReports, /import\s*\{[^}]*\bAuditReport\b[^}]*\}\s*from\s*['"]\.\/WorkspacePrivate['"]/);
+  assert.match(managementReports, /tab\s*===\s*'audit'\s*&&\s*<AuditReport\s+from=\{fromDate\}\s+to=\{toDate\}\s+displayClock=\{displayClock\}\s*\/>/);
   assert.match(page, /tab\s*===\s*'audit'\s*&&\s*<AuditReport\s+from=\{fromDate\}\s+to=\{toDate\}\s+displayClock=\{displayClock\}\s*\/>/);
   assert.match(maintenance, /شروع واقعی BPA/); assert.match(maintenance, /maintenance_reset_tokens/); assert.match(page, /پاک‌سازی اطلاعات عملیاتی و خام‌کردن فرم‌ها/); assert.match(page, /دانلود نسخه ایمنی/);
   assert.match(schema, /inventoryCatalog/); assert.match(schema, /stockReservations/); assert.match(schema, /auditEvents/); assert.match(schema, /maintenanceResetTokens/);
