@@ -10,6 +10,12 @@ import {liaraMaintenanceCommand} from './liara-maintenance-command.mjs';
 const HERE=path.dirname(fileURLToPath(import.meta.url)),ROOT=path.resolve(HERE,'../..'),same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),sha=s=>/^[a-f0-9]{64}$/.test(s||'');
 const COLLECTOR='scripts/lib/reports-readonly-collector.mjs',TEMPLATE='scripts/lib/reports-readonly-contract.json';
 async function regularBytes(file){const stat=await fs.lstat(file);if(!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1||await fs.realpath(file)!==path.resolve(file))throw Error('AUDITED_FILE_REQUIRED');return fs.readFile(file);}
+export function assertAuditedSourceBytes(actual,committed,expected){
+ // Only source-to-HEAD comparison allows Git's CRLF checkout conversion. The
+ // cohort filesystem SHA and every runtime/artifact SHA remain exact bytes.
+ const headSource=b=>digest(new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(b).replaceAll('\r\n','\n'));
+ if(digest(actual)!==expected||headSource(committed)!==headSource(actual))throw Error('AUDITED_SOURCE_CHANGED');
+}
 // Deliberately retain no cause, raw message, file path, script, token or host rows.
 const stages=new Set(['selection','observation-slot','candidate-files','candidate-binding','release-intent','frozen-stage','runtime-tree','source-contract','command-plan','remote-initialization','remote-directory','remote-upload','remote-observation','candidate-recheck','observation-nonce','observation-validation','observation-save']);
 const reasons=new Set(['operation-failed','transport','timeout','output-limit','missing-result','invalid-result','unconfirmed','nonce-mismatch','invalid-proof']);
@@ -58,11 +64,11 @@ export function validateCandidateMetadata(files,currentHead,now=Date.now()){
 }
 export async function assertRuntimeTree(directory,expected){const rootStat=await fs.lstat(directory);if(!rootStat.isDirectory()||rootStat.isSymbolicLink())throw Error('RUNTIME_TREE_ROOT');const actual={};async function walk(relative=''){const entries=await fs.readdir(path.join(directory,relative),{withFileTypes:true});entries.sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);for(const entry of entries){if(entry.isSymbolicLink())throw Error('RUNTIME_TREE_SYMLINK');const name=relative?relative+'/'+entry.name:entry.name;if(entry.isDirectory())await walk(name);else if(entry.isFile())actual[name]=digest(await fs.readFile(path.join(directory,name)));else throw Error('RUNTIME_TREE_KIND');}}await walk();const ordered=x=>Object.entries(x||{}).sort(([a],[b])=>a<b?-1:a>b?1:0);if(!same(ordered(actual),ordered(expected)))throw Error('RUNTIME_TREE_MISMATCH');return actual;}
 export function stagePreflightPlan(moduleBytes,contractBytes,config,nonce=randomUUID()){
- const bytes=[Buffer.from(moduleBytes),Buffer.from(contractBytes)],names=['collector.mjs','contract.json'],bundle=digest(Buffer.concat([...bytes,Buffer.from(nonce)])),dir='/tmp/bpa-rpt-preflight-'+bundle;
+ const bytes=[Buffer.from(moduleBytes),Buffer.from(contractBytes),Buffer.from(JSON.stringify(config))],names=['collector.mjs','contract.json','config.json'],bundle=digest(Buffer.concat([...bytes,Buffer.from(nonce)])),dir='/tmp/bpa-rpt-preflight-'+bundle;
  const common=`const fs=require('node:fs'),crypto=require('node:crypto'),hash=b=>crypto.createHash('sha256').update(b).digest('hex'),dir=${JSON.stringify(dir)};const st=fs.lstatSync(dir);if(!st.isDirectory()||st.isSymbolicLink()||fs.realpathSync(dir)!==dir)throw Error('PREFLIGHT_TMP_DIRECTORY');`;
  const scripts=[`(()=>{const fs=require('node:fs'),dir=${JSON.stringify(dir)};const tmp=fs.lstatSync('/tmp');if(!tmp.isDirectory()||tmp.isSymbolicLink())throw Error('PREFLIGHT_TMP_ROOT');fs.mkdirSync(dir,{mode:0o700});console.log('BPA_RELEASE_RESULT '+JSON.stringify({staged:true}));})()`];
  for(let f=0;f<bytes.length;f++)for(let offset=0;offset<bytes[f].length;offset+=2048){const chunk=bytes[f].subarray(offset,offset+2048),prefix=digest(bytes[f].subarray(0,offset));scripts.push(`(()=>{${common}const file=dir+'/${names[f]}',offset=${offset},chunk=Buffer.from('${chunk.toString('base64')}','base64');${offset?`const ls=fs.lstatSync(file);if(!ls.isFile()||ls.isSymbolicLink()||ls.nlink!==1||ls.size!==offset||hash(fs.readFileSync(file))!=='${prefix}')throw Error('PREFLIGHT_TMP_PREFIX');`:''}const fd=fs.openSync(file,fs.constants.O_WRONLY|fs.constants.O_NOFOLLOW|${offset?'fs.constants.O_APPEND':'fs.constants.O_CREAT|fs.constants.O_EXCL'},0o600);try{const st=fs.fstatSync(fd);if(!st.isFile()||st.nlink!==1||st.size!==offset)throw Error('PREFLIGHT_TMP_FILE');if(fs.writeSync(fd,chunk)!==chunk.length)throw Error('PREFLIGHT_TMP_PARTIAL_WRITE');}finally{fs.closeSync(fd);}console.log('BPA_RELEASE_RESULT '+JSON.stringify({staged:true}));})()`);}
- const final=`(async()=>{${common}const check=(name,expected)=>{const file=dir+'/'+name,s=fs.lstatSync(file);if(!s.isFile()||s.isSymbolicLink()||s.nlink!==1)throw Error('PREFLIGHT_TMP_KIND');const b=fs.readFileSync(file);if(hash(b)!==expected)throw Error('PREFLIGHT_TMP_SHA');return b;};check('collector.mjs','${digest(bytes[0])}');const contractBytes=check('contract.json','${digest(bytes[1])}');const m=await import(require('node:url').pathToFileURL(dir+'/collector.mjs').href);const result=await m.collectReadOnlyPreflight({...${JSON.stringify(config)},contractBytes,acceptanceNonce:${JSON.stringify(nonce)}});console.log('BPA_RELEASE_RESULT '+JSON.stringify(result));})()`;
+ const final=`(async()=>{${common}const check=(name,expected)=>{const file=dir+'/'+name,s=fs.lstatSync(file);if(!s.isFile()||s.isSymbolicLink()||s.nlink!==1)throw Error('PREFLIGHT_TMP_KIND');const b=fs.readFileSync(file);if(hash(b)!==expected)throw Error('PREFLIGHT_TMP_SHA');return b;};check('collector.mjs','${digest(bytes[0])}');const contractBytes=check('contract.json','${digest(bytes[1])}'),config=JSON.parse(check('config.json','${digest(bytes[2])}').toString('utf8'));const m=await import(require('node:url').pathToFileURL(dir+'/collector.mjs').href);const result=await m.collectReadOnlyPreflight({...config,contractBytes,acceptanceNonce:${JSON.stringify(nonce)}});console.log('BPA_RELEASE_RESULT '+JSON.stringify(result));})()`;
  scripts.push(final);const wrapped=scripts.map((script,i)=>wrapRemoteCommand(script,i===0?'remote-directory':i===scripts.length-1?'remote-observation':'remote-upload'));for(const script of wrapped)liaraMaintenanceCommand(script);return{scripts:wrapped,nonce,dir};
 }
 
@@ -105,7 +111,7 @@ export async function runFreshHostPreflight({evidenceDirectory,repositoryRoot=RO
   for(const [name,expected]of Object.entries(template.sourceFiles))if(contract.sourceFiles[name]!==expected)throw Error();
   if(!Object.hasOwn(contract.sourceFiles,TEMPLATE))throw Error();
   const sources=Object.entries(contract.sourceFiles);
-  for(const [source,expected]of sources)if(!source||/[\0\r\n]/.test(source)||path.isAbsolute(source)||source.split(/[\\/]/).includes('..')||!/\.(?:[cm]?[jt]sx?|json|sql)$/.test(source)||!sha(expected))throw Error();
+  for(const [source,expected]of sources)if(!source||/[\0\r\n]/.test(source)||path.isAbsolute(source)||source.split(/[\\/]/).includes('..')||!/\.(?:[cm]?[jt]sx?|json|sql|css)$/.test(source)||source.endsWith('.css')&&!Object.hasOwn(template.sourceFiles,source)||!sha(expected))throw Error();
   // One bounded native Git read verifies every source against the pinned HEAD;
   // no shell, checkout filters, external process per source, or untracked fallback.
   const committedBytes=execFileSync('git',['cat-file','--batch'],{cwd:repositoryRoot,windowsHide:true,stdio:['pipe','pipe','pipe'],input:sources.map(([source])=>`${head}:${source.replaceAll('\\','/')}\n`).join(''),maxBuffer:64*1024*1024});let offset=0;
@@ -114,10 +120,7 @@ export async function runFreshHostPreflight({evidenceDirectory,repositoryRoot=RO
    const size=Number(match[1]);if(!Number.isSafeInteger(size)||size<0||size>16*1024*1024)throw Error();
    const committed=committedBytes.subarray(end+1,end+1+size);offset=end+size+2;if(committed.length!==size||committedBytes[offset-1]!==10)throw Error();
    const actual=await regularBytes(path.join(repositoryRoot,source));
-   // Git's Windows checkout conversion can change CRLF bytes. The cohort still
-   // binds exact on-disk bytes; only the source-to-HEAD comparison normalizes EOL.
-   const headSource=b=>digest(new TextDecoder('utf-8',{fatal:true}).decode(b).replaceAll('\r\n','\n'));
-   if(digest(actual)!==expected||headSource(committed)!==headSource(actual))throw Error();
+   assertAuditedSourceBytes(actual,committed,expected);
   }
   if(offset!==committedBytes.length)throw Error();
   const collectorBytes=await regularBytes(path.join(ROOT,COLLECTOR)),mirror=await regularBytes(path.join(directory,'live-ddl-preflight-remote.mjs'));

@@ -57,7 +57,7 @@ test('missing local evidence fails with a local typed error before loading crede
  }finally{const resolved=path.resolve(dir);if(resolved.startsWith(path.resolve(os.tmpdir())+path.sep+'bpa-preflight-test-'))await fs.rm(resolved,{recursive:true,force:true});}
 });
 
-async function withFixture(run,{collectorSuffix='',beforeRun,hostFault='',sourceVariant=false,tickingClock=false,extraSource=null}={}){
+async function withFixture(run,{collectorSuffix='',beforeRun,hostFault='',sourceVariant=false,tickingClock=false,extraSource=null,extraRuntimeFiles={}}={}){
  const fixtureBase=path.resolve(os.tmpdir());
  const root=await fs.mkdtemp(path.join(fixtureBase,'bpa-preflight-test-')),evidence=path.join(root,'evidence'),stage=path.join(root,'stage'),remoteRoot=path.join(root,'remote');
  const slot='__preflight_'+path.basename(root).replaceAll('-','_');
@@ -82,7 +82,8 @@ async function withFixture(run,{collectorSuffix='',beforeRun,hostFault='',source
    for(const column of columns){const name=typeof column==='string'?column:column.name;if(!present.has(name)){db.exec('ALTER TABLE "'+table+'" ADD COLUMN "'+name+'" TEXT');present.add(name);}}
   }
   const schema=digest(db.prepare('SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY type,name').all());db.close();
-  const hashes={};for(const name of releasePaths){const content=name==='private-config.json'?JSON.stringify({version:hostFault==='version'?'0.23.1':'0.24.0'}):'synthetic:'+name,file=path.join(stage,name);await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,content);const copy=path.join(stage,'app-code',name);await fs.mkdir(path.dirname(copy),{recursive:true});await fs.copyFile(file,copy);hashes[name]=digest(content);}
+  const runtimeContents={...Object.fromEntries(releasePaths.map(name=>[name,name==='private-config.json'?JSON.stringify({version:hostFault==='version'?'0.23.1':'0.24.0'}):'synthetic:'+name])),...extraRuntimeFiles};
+  const hashes={};for(const [name,content]of Object.entries(runtimeContents)){const file=path.join(stage,name);await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,content);const copy=path.join(stage,'app-code',name);await fs.mkdir(path.dirname(copy),{recursive:true});await fs.copyFile(file,copy);hashes[name]=digest(content);}
   const prepared=createIntent({version:'0.24.0',commit:head,hashes,backup:{restored:true,key:'full/production/predeploy-offline.bpaenc',sha256:'c'.repeat(64)}}),snapshot=await snapshotStage(stage),binding={runId:'offline-run',commit:head,contextDigest:snapshot.contextDigest,intent:prepared.id,backupKey:prepared.intent.backup.key,backupSha256:prepared.intent.backup.sha256};
   const files={
    'candidate-pinned.json':{runId:binding.runId,descriptor:{version:'0.24.0',commit:head},stage,snapshot,runtime:hashes},
@@ -96,7 +97,13 @@ async function withFixture(run,{collectorSuffix='',beforeRun,hostFault='',source
   await fs.copyFile(new URL('../scripts/lib/reports-readonly-collector.mjs',import.meta.url),path.join(evidence,'live-ddl-preflight-remote.mjs'));
   let commands=0,loaded=0;
   const redirect=n=>n==='/tmp'?remoteRoot:typeof n==='string'&&n.startsWith('/tmp/bpa-rpt-preflight-')?path.join(remoteRoot,n.slice(5)):typeof n==='string'&&n.startsWith('/app/')?path.join(stage,'app-code',n.slice(5)):n;
-  const fakeFs=new Proxy(syncFs,{get:(target,key)=>key==='realpathSync'?n=>{target.realpathSync(redirect(n));return n;}:typeof target[key]==='function'?((...args)=>{if(hostFault==='unknown'&&args[0]==='/app/private-config.json')throw Error('QUERY_ONLY_REQUIRED token=SECRET');return target[key](redirect(args[0]),...args.slice(1));}):target[key]});
+  const fakeFs=new Proxy(syncFs,{get:(target,key)=>key==='realpathSync'?n=>{target.realpathSync(redirect(n));return n;}:typeof target[key]==='function'?((...args)=>{
+   if(hostFault==='unknown'&&args[0]==='/app/private-config.json')throw Error('QUERY_ONLY_REQUIRED token=SECRET');
+   const newChunk='/app/public/_next/static/chunks/ManagementReportsView-new.js';
+   if(key==='readFileSync'&&hostFault==='missing-new-chunk'&&args[0]===newChunk)throw Error('ENOENT synthetic missing chunk');
+   if(key==='readFileSync'&&((hostFault==='changed-new-chunk'&&args[0]===newChunk)||(hostFault==='changed-preload-html'&&args[0]==='/app/public/index.html'))){const bytes=target[key](redirect(args[0]),...args.slice(1));return Buffer.from(bytes.toString('utf8').replaceAll('\n','\r\n'));}
+   return target[key](redirect(args[0]),...args.slice(1));
+  }):target[key]});
   // Only host dependency resolution is remapped. The fixed audited collector's
   // environment, version, runtime, SQL, query_only and schema checks all execute.
   class ReadonlyDatabase{
@@ -267,4 +274,54 @@ test('committed binary or malformed UTF8 source audits fail closed before creden
    assert.deepEqual(counts(),{commands:0,loaded:0});
   },{extraSource});
  }
+});
+
+const generatedRuntimeBundle={
+ ...Object.fromEntries(Array.from({length:120},(_,i)=>[`public/_next/static/chunks/generated-${i}.js`,`export const value${i}=${i};\n`])),
+ 'public/_next/static/chunks/ManagementReportsView-new.js':'export const report="reviewed";\n',
+ 'public/index.html':'<!doctype html>\n<script type="module">void import("/_next/static/chunks/ManagementReportsView-new.js");</script>\n',
+};
+
+test('the complete derived runtime inventory includes newly generated chunks and compiled preload HTML',async()=>{
+ await withFixture(async({repositoryRoot,evidence,files,loadRemote})=>{
+  const proof=await preflight.runFreshHostPreflight({repositoryRoot,evidenceDirectory:evidence,loadRemote});
+  assert.equal(proof.validated,true);
+  for(const name of Object.keys(generatedRuntimeBundle))assert.ok(Object.hasOwn(files['candidate-pinned.json'].runtime,name));
+  assert.equal(proof.runtimeSha256,proof.observedRuntimeSha256);
+ },{extraRuntimeFiles:generatedRuntimeBundle});
+});
+
+test('a partial candidate runtime list cannot omit a newly generated chunk before authentication',async()=>{
+ await withFixture(async({repositoryRoot,evidence,loadRemote,counts})=>{
+  await assert.rejects(()=>preflight.runFreshHostPreflight({repositoryRoot,evidenceDirectory:evidence,loadRemote}),e=>e.stage==='runtime-tree');
+  assert.deepEqual(counts(),{commands:0,loaded:0});
+ },{extraRuntimeFiles:generatedRuntimeBundle,beforeRun:async({evidence,files})=>{
+  delete files['candidate-pinned.json'].runtime['public/_next/static/chunks/ManagementReportsView-new.js'];
+  await fs.writeFile(path.join(evidence,'candidate-pinned.json'),JSON.stringify(files['candidate-pinned.json']));
+ }});
+});
+
+test('missing chunks or byte-only changes to new chunks and compiled preload HTML reject host observation',async()=>{
+ for(const hostFault of ['missing-new-chunk','changed-new-chunk','changed-preload-html']){
+  await withFixture(async({repositoryRoot,evidence,loadRemote})=>{
+   await assert.rejects(()=>preflight.runFreshHostPreflight({repositoryRoot,evidenceDirectory:evidence,loadRemote}),e=>e.stage==='remote-observation'&&(hostFault==='missing-new-chunk'?e.reason==='operation-failed':e.reason==='runtime-digest-mismatch'));
+   assert.equal(await fs.stat(path.join(evidence,'live-preflight-observation.json')).then(()=>true,()=>false),false);
+  },{extraRuntimeFiles:generatedRuntimeBundle,hostFault});
+ }
+});
+
+test('whole controlled preflight accepts an exact reviewed workbench stylesheet bound to HEAD',async()=>{
+ await withFixture(async({repositoryRoot,evidence,loadRemote})=>{
+  const contract=JSON.parse(await fs.readFile(path.join(evidence,'live-ddl-preflight-contract.json'),'utf8'));
+  assert.match(contract.sourceFiles['app/workbench.css'],/^[a-f0-9]{64}$/);
+  const proof=await preflight.runFreshHostPreflight({repositoryRoot,evidenceDirectory:evidence,loadRemote});
+  assert.equal(proof.validated,true);
+ });
+});
+
+test('valid committed CSS outside the exact reviewed source set still fails before credentials',async()=>{
+ await withFixture(async({repositoryRoot,evidence,loadRemote,counts})=>{
+  await assert.rejects(()=>preflight.runFreshHostPreflight({repositoryRoot,evidenceDirectory:evidence,loadRemote}),error=>error.stage==='source-contract');
+  assert.deepEqual(counts(),{commands:0,loaded:0});
+ },{extraSource:{name:'unreviewed.css',bytes:Buffer.from('body{color:navy}\n')}});
 });
