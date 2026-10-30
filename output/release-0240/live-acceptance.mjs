@@ -6,7 +6,7 @@
 import fs from 'node:fs/promises';
 import {displayReportDate} from '../../app/lib/daily-work-report.mjs';
 import {reportTimestamp} from '../../app/lib/report-labels.mjs';
-import {ledger,summarize,kpiDisplayMatches,timingProof,monthlyGeometry,bodyCompletion,projectionMatches,alertProjection,waitFreshProjection} from './live-acceptance-proof.mjs';
+import {ledger,summarize,kpiDisplayMatches,timingProof,monthlyGeometry,bodyCompletion,projectionMatches,alertProjection,waitFreshProjection,adapterOutcome,speedVerdict,installFreshCycle} from './live-acceptance-proof.mjs';
 import {createHash} from 'node:crypto';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {join,dirname} from 'node:path';
@@ -90,17 +90,18 @@ async function waitData(p,path,predicate=()=>true,after=0){const end=performance
 async function normalCache(p){const c=p.__acceptanceCdp||await p.context().newCDPSession(p);await c.send('Network.enable');await c.send('Network.setCacheDisabled',{cacheDisabled:false});active.cacheMode='warm-normal-browser-cache';}
 async function measure(p,label,action,selector,{limit=null,AC:id=null,cacheMode=active.cacheMode,requiredPath=null,requiredPaths=requiredPath?[requiredPath]:[],predicate=()=>true,freshContent=null}={}){
  const t0=performance.now(),wall=Date.now(),before=bodies.length;
- await p.evaluate(selector=>{window.__freshUiCycle=!document.querySelector(selector);window.__freshUiObserver?.disconnect();window.__freshUiObserver=new MutationObserver(records=>{if(records.some(r=>[...r.removedNodes].some(n=>n.nodeType===1&&(n.matches?.(selector)||n.querySelector?.(selector)))))window.__freshUiCycle=true;});window.__freshUiObserver.observe(document,{childList:true,subtree:true});},selector);
+ await p.evaluate(installFreshCycle,selector);
  await action();
  await p.evaluate(wall=>{if(window.__freshUiCycle===undefined)window.__freshUiCycle=performance.timeOrigin>=wall-1;},wall);
  if(requiredPath)await waitData(p,requiredPath,predicate,t0);
  await p.locator(selector).first().waitFor({state:'visible',timeout:45000});await settle(p);
- const freshResponses=bodies.slice(before).filter(b=>b.page===p&&!b.simulation&&b.at>=t0&&predicate(b));let freshResponseUi=null;
+ const freshResponses=bodies.slice(before).filter(b=>b.page===p&&!b.simulation&&b.at>=t0&&predicate(b));let freshResponseUi=null,adapterTimedOut=false,adapterError=false;
  // A callback must bind DOM content and scope to these exact fresh responses. Container visibility is never that proof.
- if(typeof freshContent==='function'){try{freshResponseUi=await freshContent({page:p,responses:freshResponses,startedAt:t0})===true;}catch(error){if(error?.message==='FRESH_UI_TIMEOUT')await check(id||'NETWORK',label+' fresh same-response UI exceeded bounded completion deadline',false,{uiMs:Math.round(performance.now()-t0),limit,completedFreshUi:false});freshResponseUi=false;}}
- const uiMs=Math.round(performance.now()-t0),responses=bodies.slice(before).filter(b=>b.page===p&&!b.simulation),sample={label,...active,cacheMode,serverCold:'unknown',uiMs,apiMs:responses.length?Math.max(...responses.map(b=>b.entry.apiMs)):null,apiResponses:responses.length,completedApiBodies:false,populatedSelector:selector};samples.push(sample);const completion=bodyCompletion(responses.map(b=>b.entry),observerErrors.filter(e=>e.page===p&&e.at>=t0),requiredPaths,!!p.context().__simulation);sample.completedApiBodies=completion.complete;sample.bodyCompletion=completion;sample.uiCompletion=timingProof(completion,freshResponseUi);
+ if(typeof freshContent==='function'){try{freshResponseUi=await freshContent({page:p,responses:freshResponses,startedAt:t0})===true;}catch(error){adapterTimedOut=error?.message==='FRESH_UI_TIMEOUT';adapterError=true;freshResponseUi=false;}}
+ const cycleObserverError=await p.evaluate(()=>window.__freshUiObserverError===true);
+ const uiMs=Math.round(performance.now()-t0),responses=bodies.slice(before).filter(b=>b.page===p&&!b.simulation),sample={label,...active,cacheMode,serverCold:'unknown',uiMs,apiMs:responses.length?Math.max(...responses.map(b=>b.entry.apiMs)):null,apiResponses:responses.length,completedApiBodies:false,populatedSelector:selector};samples.push(sample);const completion=bodyCompletion(responses.map(b=>b.entry),observerErrors.filter(e=>e.page===p&&e.at>=t0),requiredPaths,!!p.context().__simulation);sample.completedApiBodies=completion.complete;sample.bodyCompletion=completion;sample.adapter=adapterOutcome({timedOut:adapterTimedOut,observerErrors:completion.observerErrors+Number(cycleObserverError)+Number(adapterError&&!adapterTimedOut),fresh:freshResponseUi});sample.uiCompletion=timingProof(completion,sample.adapter.status==='VERIFIED');
  if(label.startsWith('alerts-')){const at=await p.evaluate(()=>window.__acceptanceSkeletonAt);sample.skeletonMs=at===null?null:Math.round(at-wall);}
- await boundaries();const failed=responses.filter(b=>b.entry.status>=400);if(failed.length)await check(id||'NETWORK','actual required same-origin API GET completes successfully',false,{httpStatus:failed[0].entry.status,path:failed[0].entry.path});if(limit!==null&&sample.uiCompletion.status!=='VERIFIED')await unavailable(id,'required-scope bodies and fresh same-response UI not both proven; no product regression or speed PASS',{...sample});else if(limit!==null)await check(id,label+' complete API bodies and populated UI strictly below '+limit+'ms',uiMs<limit,{...sample});await flush();return sample;
+ await boundaries();const failed=responses.filter(b=>b.entry.status>=400);if(failed.length)await check(id||'NETWORK','actual required same-origin API GET completes successfully',false,{httpStatus:failed[0].entry.status,path:failed[0].entry.path});if(limit!==null&&speedVerdict(sample.uiCompletion,uiMs,limit)==='UNAVAILABLE')await unavailable(id,'required-scope bodies and fresh same-response UI not both proven; no product regression or speed PASS',{...sample});else if(limit!==null)await check(id,label+' complete API bodies and populated UI strictly below '+limit+'ms',uiMs<limit,{...sample});await flush();return sample;
 }
 const ALERT_PATHS=['/api/warehouses','/api/catalog','/api/production-orders','/api/purchase-requests','/api/quality-releases'];
 async function freshPoll(p,read,expected){return waitFreshProjection(async()=>await p.evaluate(()=>window.__freshUiCycle)?read():null,expected);}
