@@ -1,0 +1,22 @@
+TAP version 13
+# Subtest: FIN06 cancellation desktop: exact confirmation, reason, active exclusion and read-only history
+ok 1 - FIN06 cancellation desktop: exact confirmation, reason, active exclusion and read-only history
+  ---
+  duration_ms: 4019.7301
+  type: 'test'
+  ...
+# Subtest: FIN06 cancellation mobile: exact confirmation, reason, active exclusion and read-only history
+ok 2 - FIN06 cancellation mobile: exact confirmation, reason, active exclusion and read-only history
+  ---
+  duration_ms: 3854.4802
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 8283.6756

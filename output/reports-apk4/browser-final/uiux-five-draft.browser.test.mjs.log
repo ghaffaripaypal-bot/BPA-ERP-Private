@@ -1,0 +1,19 @@
+TAP version 13
+# PASS financial server failure and retry preserve edit draft 
+# PASS financial server failure and retry preserve edit draft &draft-refresh-error=1
+# PASS committed approval remains disabled after SMS failure and stale list
+# Subtest: financial edit survives server failure/refresh; committed purchase cannot be approved twice after SMS failure
+ok 1 - financial edit survives server failure/refresh; committed purchase cannot be approved twice after SMS failure
+  ---
+  duration_ms: 8595.0051
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 9057.0412

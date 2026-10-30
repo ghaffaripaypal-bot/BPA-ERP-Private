@@ -1,0 +1,58 @@
+TAP version 13
+# Subtest: direct report waits for complete data, never invents zero after failure
+ok 1 - direct report waits for complete data, never invents zero after failure
+  ---
+  duration_ms: 3058.4366
+  type: 'test'
+  ...
+# Subtest: report selection, person and range survive reload, keyboard selection follows RTL
+ok 2 - report selection, person and range survive reload, keyboard selection follows RTL
+  ---
+  duration_ms: 3030.3195
+  type: 'test'
+  ...
+# Subtest: table export includes all matching rows beyond visible page; print exposes complete rows
+ok 3 - table export includes all matching rows beyond visible page; print exposes complete rows
+  ---
+  duration_ms: 2525.975
+  type: 'test'
+  ...
+# Subtest: report title and controls precede detail, mobile tabs fit, and long tables page
+ok 4 - report title and controls precede detail, mobile tabs fit, and long tables page
+  ---
+  duration_ms: 4366.3173
+  type: 'test'
+  ...
+# Subtest: every report tab loads without JS errors or extra sources in desktop and mobile
+ok 5 - every report tab loads without JS errors or extra sources in desktop and mobile
+  ---
+  duration_ms: 19743.014
+  type: 'test'
+  ...
+# Subtest: production review person and status filters scope table and summary without approval
+ok 6 - production review person and status filters scope table and summary without approval
+  ---
+  duration_ms: 3464.3862
+  type: 'test'
+  ...
+# Subtest: monthly scope controls do not pretend to filter the independent order-date supply detail
+ok 7 - monthly scope controls do not pretend to filter the independent order-date supply detail
+  ---
+  duration_ms: 2868.7672
+  type: 'test'
+  ...
+# Subtest: injection materials have an independent part scope and complete kilogram export
+ok 8 - injection materials have an independent part scope and complete kilogram export
+  ---
+  duration_ms: 3186.807
+  type: 'test'
+  ...
+1..8
+# tests 8
+# suites 0
+# pass 8
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 42731.5791

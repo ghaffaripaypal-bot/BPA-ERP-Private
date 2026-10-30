@@ -5,6 +5,14 @@ const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
 const base=process.env.BPA_02217_PREVIEW||'http://127.0.0.1:63337';
 if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(base))throw Error('Local fixture only');
 await mkdir('output/release-02217',{recursive:true});
+async function assertScopeAchievement(page){
+ const achievement=page.locator('.scope-achievement'),value=achievement.locator('.scope-progress-value');
+ await value.filter({hasText:/^۳۲٪$/}).waitFor();assert.equal(await value.innerText(),'۳۲٪');
+ const bar=achievement.getByRole('progressbar',{name:'تحقق برنامه'});
+ assert.equal(await bar.getAttribute('aria-valuenow'),'32');
+ assert.match(await bar.getAttribute('aria-valuetext'),/^هدف: ۱۰۰؛ تولید: ۳۲؛ تحقق دقیق: ۳۲٪$/);
+ assert.equal(await achievement.getByRole('tooltip',{includeHidden:true}).textContent(),await bar.getAttribute('aria-valuetext'));
+}
 test('fresh direct progress, PPC, alerts and orders load all sources and recover from failure in both widths',async()=>{
  const browser=await chromium.launch({headless:true});try{for(const width of [1440,390]){
   for(const view of ['progress','ppc','system-alerts','work-orders']){
@@ -12,7 +20,7 @@ test('fresh direct progress, PPC, alerts and orders load all sources and recover
    await page.goto(base+`/tests/fixtures/release-02217.html?view=${view}&slow`);
    await page.getByRole('heading',{name:view==='progress'?'پیشرفت برنامه‌های تولید':view==='ppc'?'مرکز برنامه‌ریزی تولید':view==='system-alerts'?'نیازمند اقدام':'ابلاغ‌های تولید',exact:true}).waitFor();
    assert.equal(await page.getByText('✓ هیچ مورد بازی نیازمند اقدام نیست.',{exact:true}).count(),0);
-   if(view==='progress'){await page.getByText('تحقق دامنه: ۳۲٪',{exact:true}).waitFor();assert.ok((await page.evaluate(()=>JSON.parse(document.body.dataset.calls))).some(([path])=>path==='/api/workflow-records'));}
+   if(view==='progress'){await assertScopeAchievement(page);assert.ok((await page.evaluate(()=>JSON.parse(document.body.dataset.calls))).some(([path])=>path==='/api/workflow-records'));}
    if(view==='ppc'){await page.getByText(/محاسبهٔ نیاز مواد کامل نیست/).waitFor();assert.equal(await page.getByText('۶٬۸۰۶',{exact:true}).count(),0);await page.getByRole('tab',{name:'نیاز مواد MRP',exact:true}).click();assert.equal(await page.getByText('پلاستیک محلی',{exact:true}).count(),0,'partial material totals must also be excluded');}
    if(view==='system-alerts'){await page.getByRole('heading',{name:'خریدهای منتظر تأیید',exact:true}).waitFor();await page.getByRole('heading',{name:'بچ‌های منتظر بازرسی QC',exact:true}).waitFor();}
    if(view==='work-orders')await page.getByText('LOCAL-ORDER',{exact:true}).waitFor();
@@ -20,7 +28,7 @@ test('fresh direct progress, PPC, alerts and orders load all sources and recover
    await page.screenshot({path:`output/release-02217/${view}-${width}.png`,fullPage:true});await page.close();
   }
   const page=await browser.newPage({viewport:{width,height:1000}});await page.goto(base+'/tests/fixtures/release-02217.html?view=progress&fail=/api/production-kpis&manual-retry');await page.getByText('خطای محلی دریافت داده؛ تلاش مجدد کنید.',{exact:false}).waitFor();
-  assert.equal(await page.evaluate(()=>window.__releaseFixtureOnline),false);await page.getByRole('button',{name:'تلاش دوباره',exact:true}).click();assert.equal(await page.evaluate(()=>window.__releaseFixtureOnline),true);await page.getByText('تحقق دامنه: ۳۲٪',{exact:true}).waitFor();await page.close();
+  assert.equal(await page.evaluate(()=>window.__releaseFixtureOnline),false);await page.getByRole('button',{name:'تلاش دوباره',exact:true}).click();assert.equal(await page.evaluate(()=>window.__releaseFixtureOnline),true);await assertScopeAchievement(page);await page.close();
  }}finally{await browser.close();}
 });
 test('daily report uses the real Jalali calendar and profile verifies SMS opt-in in both widths',async()=>{

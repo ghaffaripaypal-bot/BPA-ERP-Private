@@ -12,7 +12,7 @@ window.fetch=async(input,init={})=>{
  if(url.pathname==='/api/production-kpis'){
   if(params.has('error'))return Response.json({error:'خطای آزمایشی دریافت دامنه'},{status:503});
   if(params.has('late'))await new Promise(r=>setTimeout(r,url.searchParams.get('include_overdue')==='true'?30:600));
-  const headers=new Headers(init.headers);if(params.has('partial'))headers.set('X-Scope-Fixture','partial');if(params.has('lineage'))headers.set('X-Scope-Lineage','true');
+  const headers=new Headers(init.headers);if(params.has('partial'))headers.set('X-Scope-Fixture','partial');if(params.has('lineage'))headers.set('X-Scope-Lineage','true');if(params.has('surplus'))headers.set('X-Scope-Surplus','true');
   return original(input,{...init,headers});
  }
  if(url.pathname==='/api/material-needs')return Response.json({supplyOrders:[]});

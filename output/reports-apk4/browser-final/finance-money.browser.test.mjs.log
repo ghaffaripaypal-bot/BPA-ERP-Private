@@ -1,0 +1,22 @@
+TAP version 13
+# Subtest: FIN-01 actual finance form at 1440: invalid disabled, words, normalization and direction
+ok 1 - FIN-01 actual finance form at 1440: invalid disabled, words, normalization and direction
+  ---
+  duration_ms: 3563.4673
+  type: 'test'
+  ...
+# Subtest: FIN-01 actual finance form at 390: invalid disabled, words, normalization and direction
+ok 2 - FIN-01 actual finance form at 390: invalid disabled, words, normalization and direction
+  ---
+  duration_ms: 3703.1894
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 7744.4978

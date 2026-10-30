@@ -2,6 +2,7 @@ import {flowFilter} from './flow-report.mjs';
 import {parseReportDate} from './daily-work-report.mjs';
 import {normalizeDateSql} from './production-period.mjs';
 import {readyProducts} from './ready-product-packaging-policy.mjs';
+import {reportDayBounds} from './report-day-bounds.mjs';
 // All identifiers below are application constants. Request values are bound.
 const fields={
  products:['id','code','name'],orders:['id','order_code','plan_id','product_name','bom_revision_id','bom_revision_no','work_date','target_count','status'],plans:['id','plan_code','target_count','start_date','due_date'],
@@ -28,12 +29,13 @@ export async function readFlowSnapshot(db,rawScope){
  const hasConsumption=await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='production_consumption_receipts'").first();
  const gregorian=v=>v?parseReportDate(v).replaceAll('-','/'):'';
  const range=(x,stamp=false)=>{
-  const date=stamp?`replace(substr(datetime(${x},'+210 minutes'),1,10),'-','/')`:normalizeDateSql(x);
+  if(stamp)return `((s.fu='' AND s.tu='') OR ((s.fu='' OR datetime(${x})>=s.fu) AND (s.tu='' OR datetime(${x})<s.tu)))`;
+  const date=normalizeDateSql(x);
   return `((s.fj='' AND s.tj='') OR ((${date}<'1700' AND (s.fj='' OR ${date}>=s.fj) AND (s.tj='' OR ${date}<=s.tj)) OR (${date}>='1700' AND (s.fg='' OR ${date}>=s.fg) AND (s.tg='' OR ${date}<=s.tg))))`;
  };
  const optionalActivity=alias=>hasConsumption?` OR EXISTS(SELECT 1 FROM production_consumption_receipts cr JOIN production_consumption_lines cl ON cl.receipt_id=cr.id JOIN inventory_movements cm ON cm.id=cl.movement_id WHERE cr.record_id=${alias}.id AND ${range('cm.movement_date')})`:'';
  const product=(x)=>`(s.product='' OR ${x}=s.product)`;
- const ctes=`WITH settings(product,fj,tj,fg,tg) AS (VALUES(?,?,?,?,?)),
+ const ctes=`WITH settings(product,fj,tj,fg,tg,fu,tu) AS (VALUES(?,?,?,?,?,?,?)),
  ready_def AS (SELECT json_extract(value,'$.code') code,json_extract(value,'$.bulkCodes') bulk_codes,json_extract(value,'$.legacyCatalogId') legacy_id FROM json_each(?)),
  ready_catalog AS (SELECT rd.code,c.id catalog_id FROM ready_def rd JOIN inventory_catalog c ON c.code IN(SELECT value FROM json_each(rd.bulk_codes)) CROSS JOIN settings s WHERE c.is_active=1 AND c.base_unit='عدد' AND (c.code<>'ITM-E72434FC' OR c.id=rd.legacy_id) AND (SELECT COUNT(*) FROM inventory_catalog cc WHERE cc.code IN(SELECT value FROM json_each(rd.bulk_codes)))=1 AND (s.product='' OR EXISTS(SELECT 1 FROM products p WHERE p.code=rd.code AND p.name=s.product))),
  scoped_orders AS (SELECT o.* FROM production_orders o CROSS JOIN settings s WHERE ${product('o.product_name')} AND (
@@ -75,6 +77,6 @@ export async function readFlowSnapshot(db,rawScope){
   jsonRows('processing','component_processing_receipts','t.release_id IN(SELECT id FROM all_releases)'),jsonRows('processingEvents','component_processing_events','t.release_id IN(SELECT id FROM all_releases)'),jsonRows('consumptions','packaging_consumptions','t.packaging_batch_id IN(SELECT id FROM scoped_batches)'),jsonRows('readyEvidence','ready_packaging_evidence','t.packaging_batch_id IN(SELECT id FROM scoped_batches)'),
   jsonRows('transfers','scoped_ready_transfers')
  ];
- const result=await db.prepare(`${ctes} SELECT json_object(${arrays.join(',')}) AS snapshot`).bind(scope.product,scope.from,scope.to,gregorian(scope.from),gregorian(scope.to),JSON.stringify(readyProducts)).first();
+ const result=await db.prepare(`${ctes} SELECT json_object(${arrays.join(',')}) AS snapshot`).bind(scope.product,scope.from,scope.to,gregorian(scope.from),gregorian(scope.to),scope.from?reportDayBounds(scope.from).start:'',scope.to?reportDayBounds(scope.to).end:'',JSON.stringify(readyProducts)).first();
  if(!result?.snapshot)throw Error('FLOW_REPORT_INCOMPLETE');return JSON.parse(result.snapshot);
 }

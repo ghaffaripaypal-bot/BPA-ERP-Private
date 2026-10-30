@@ -52,8 +52,19 @@ const reviewed99Commit='f80b7bbdf3997203e86560d2405bf290977f5603';
 const knownOld100Migrations=Object.freeze([...knownOld99Migrations]);
 const knownOld100Paths=Object.freeze([...knownOld99Paths]);
 const reviewed100Commit='aba98e0677972db60bec7f5180c4c814bfd2d97e';
-export const reviewedCurrentRecoveryBaseline=Object.freeze({version:'0.22.100',commit:reviewed100Commit});
+// Accepted 0.23.1 is frozen independently of candidate 0.24.0 and its116/117.
+const knownOld0231Migrations=Object.freeze([...knownOld100Migrations,
+ ['0114-leave-entitlement','0114_leave_entitlement.sql'],
+ ['0115-manual-attendance','0115_manual_attendance.sql'],
+]);
+const knownOld0231Paths=Object.freeze([...knownOld100Paths,
+ 'release-migrations/0114_leave_entitlement.sql',
+ 'release-migrations/0115_manual_attendance.sql',
+]);
+const reviewed0231Commit='ac0569505b15bcde87ffca0a610cbb5a8c0681c2';
+export const reviewedCurrentRecoveryBaseline=Object.freeze({version:'0.23.1',commit:reviewed0231Commit});
 const recoveryContracts=Object.freeze({
+ '0.23.1':Object.freeze({paths:knownOld0231Paths,migrations:knownOld0231Migrations,commit:reviewed0231Commit,maxMigration:115}),
  '0.22.100':Object.freeze({paths:knownOld100Paths,migrations:knownOld100Migrations,commit:reviewed100Commit,maxMigration:113}),
  '0.22.95':Object.freeze({paths:knownOld95Paths,migrations:knownOld95Migrations,commit:null,maxMigration:102}),
  '0.22.97':Object.freeze({paths:knownOld97Paths,migrations:knownOld97Migrations,commit:reviewed97Commit,maxMigration:105}),

@@ -1,0 +1,12 @@
+✔ cancel print traversal when changing tab (5134.8539ms)
+✔ cancel excel traversal when changing tab (3075.034ms)
+✔ cancel excel traversal when changing filter (2885.9811ms)
+✔ Excel filter change while the real dynamic import is held cannot download an old scope (3496.9006ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 15494.5146

@@ -1,0 +1,22 @@
+TAP version 13
+# Subtest: QC readiness explains true stage mismatch; QC is informational for pending, expired and rejected physical receipts
+ok 1 - QC readiness explains true stage mismatch; QC is informational for pending, expired and rejected physical receipts
+  ---
+  duration_ms: 8287.0186
+  type: 'test'
+  ...
+# Subtest: actual transfer controls receive pending or rejected QC without stage approval controls
+ok 2 - actual transfer controls receive pending or rejected QC without stage approval controls
+  ---
+  duration_ms: 6448.93
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 15610.9101

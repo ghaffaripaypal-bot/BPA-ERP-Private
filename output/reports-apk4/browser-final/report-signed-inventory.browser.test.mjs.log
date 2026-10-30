@@ -1,0 +1,16 @@
+TAP version 13
+# Subtest: actual inventory UI preserves signed stock, chart baseline, sort/filter and RTL at 1440/390
+ok 1 - actual inventory UI preserves signed stock, chart baseline, sort/filter and RTL at 1440/390
+  ---
+  duration_ms: 4769.5342
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5304.4434

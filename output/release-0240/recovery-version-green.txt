@@ -1,0 +1,48 @@
+✔ publisher freezes reviewed stage and persists independent intent before CLI deployment (4.7495ms)
+✔ resume is an explicit intent operation that cannot stage or deploy an image (2.1833ms)
+✔ publisher proves only the reviewed current97 baseline before maintenance and never derives old identity from a candidate (2.126ms)
+✔ ordinary publication refuses an unfinished migration and seeded artifacts before contacting Liara (348.367ms)
+✔ release intent helper exists before deployment integration (4.1998ms)
+✔ stage hashes reject offline copy divergence and any later reviewed-file mutation (337.1794ms)
+✔ content addressed intent validates independent backup identity, full path set and exact content (2.5006ms)
+✔ private immutable intent persistence is idempotent and refuses conflicts or symlinks (11.1776ms)
+✔ runtime verifier returns distinct safe failures and exact full manifest match (79.0736ms)
+✔ serialized intent scripts operate on synthetic FS and retain independent proof on failed match (11.6064ms)
+✔ finalization checks actual SQLite integrity and migration markers before writing a receipt (129.8372ms)
+✔ generated remote finalization executes against synthetic files and actual SQLite with fresh backup lineage (95.6636ms)
+✔ owner-authorized0231 intent is accepted without allowing arbitrary future release families (1.2804ms)
+▶ 0231 finalization preserves every legacy row and schema while allowing only114115 marker additions
+  ✔ none (87.2483ms)
+  ✔ payroll (56.2268ms)
+  ✔ ledger (59.1443ms)
+  ✔ schema (62.0642ms)
+  ✔ marker (59.7837ms)
+✔ 0231 finalization preserves every legacy row and schema while allowing only114115 marker additions (326.502ms)
+✔ recovery proof independently verifies old receipt, every running hash and read-only schema integrity (172.0228ms)
+✔ pre-code rejection enables only the independently proven unchanged old runtime (168.1248ms)
+✔ schema mismatch, unknown current runtime and post-code failure never enable production (196.7662ms)
+✔ recovery rejects incomplete proof and generated read-only probe fits transport budget (7.8885ms)
+✔ a dispatched rollout with delayed provider outcome never enables identical old runtime (144.7987ms)
+✔ reviewed97 uses its independently frozen28-path contract and accepted commit without candidate manifests (1745.9964ms)
+✔ reviewed97 rejects missing105, candidate106-112 receipt artifacts/migrations, wrong commit and arbitrary versions (3892.2402ms)
+✔ reviewed97 requires105 database markers and rejects candidate migration markers before offering an old-runtime proof (290.0802ms)
+✔ reviewed97 cannot recover after dispatch/finalization, changed schema or a different claimed runtime (148.3098ms)
+✔ serialized reviewed97 read-only proof executes the same frozen contract and fits unchanged transport budget (147.2606ms)
+✔ reviewed98 uses an independent frozen35-file112-migration contract and recovers only unchanged pre-send state (204.04ms)
+✔ reviewed99 independently verifies36 paths and migration113 while preserving the98 contract (364.961ms)
+✔ reviewed99 rejects missing113, changed runtime, a foreign receipt and future schema (208.79ms)
+✔ serialized reviewed99 proof fits the authenticated command budget and rejects unresolved dispatch (203.2909ms)
+✔ accepted100 retains its immutable historical36-file113-migration recovery contract (219.7918ms)
+✔ accepted0231 independently captures38 paths through115 and is the current recovery baseline (206.0354ms)
+✔ accepted0231 refuses forged receipt identity, hashes, missing115 and candidate116/117 claims (206.4945ms)
+✔ accepted0231 database proof strictly requires115 and rejects each116/117 marker (254.8722ms)
+✔ accepted0231 recovery never enables forged proofs or a changed runtime/schema (199.658ms)
+✔ serialized accepted0231 proof executes38-path contract with authenticated7000-byte budget and strict115 ceiling (278.8568ms)
+ℹ tests 39
+ℹ suites 0
+ℹ pass 39
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9840.5269

@@ -1,0 +1,30 @@
+✖ real monthly form sends selected ID to actual SQLite API and shared KPI agrees at1440/390 (5861.3146ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6569.822
+
+✖ failing tests:
+
+test at tests\monthly-product-id.browser.test.mjs:4:1
+✖ real monthly form sends selected ID to actual SQLite API and shared KPI agrees at1440/390 (5861.3146ms)
+  AssertionError [ERR_ASSERTION]: actual form must submit selected ID even for identical product names
+  + actual - expected
+  
+  + undefined
+  - 'SYN-B'
+  
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/monthly-product-id.browser.test.mjs:10:208)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: 'SYN-B',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

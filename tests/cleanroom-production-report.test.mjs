@@ -38,3 +38,10 @@ test('packaging days count distinct normalized production dates, not records or 
  assert.equal(sheets.some(s=>s.rows[0].some(h=>/سالم|اصلاح‌شده|اولین تولید|آخرین تولید|تعداد ثبت/.test(h))),false);
  assert.equal(cleanroomProductionReport(rows,{from:'1405/08/01'}).packagingDays,0);
 });
+
+test('missing source quantity is unknown in cleanroom aggregate, rows and export; explicit default zero stays measured',()=>{
+ const records=[{id:'X',formType:'production',productName:'محصول',workDate:'1405/08/01',acceptedCount:null,repairedCount:0},{id:'Y',formType:'production',productName:'محصول',workDate:'1405/08/01',acceptedCount:4,repairedCount:0}];
+ const r=cleanroomProductionReport(records,{});assert.equal(r.groups[0].quantity,null);assert.equal(r.quantity,null);assert.equal(r.packagingDays,1);
+ const sheets=cleanroomReportSheets(r,{});assert.equal(sheets[0].rows[1][1],'نامشخص');assert.equal(sheets[1].rows.find(r=>r[5]==='X')[2],'نامشخص');
+ const zero=cleanroomProductionReport([{...records[0],acceptedCount:0}],{});assert.equal(zero.quantity,0);
+});

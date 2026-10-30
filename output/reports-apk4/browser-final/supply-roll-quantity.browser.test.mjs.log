@@ -1,0 +1,16 @@
+TAP version 13
+# Subtest: fractional roll shortage remains visible in the actual supply UI on desktop and mobile
+ok 1 - fractional roll shortage remains visible in the actual supply UI on desktop and mobile
+  ---
+  duration_ms: 10111.3016
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 11221.9707

@@ -216,8 +216,9 @@ function Harness() {
         <b data-testid="active-view">Forms View</b>
       </div>
       <FormsView
+        initialOrderId={new URLSearchParams(location.search).get("order")||""}
         plans={(new URLSearchParams(location.search).has("withoutPlans") ? [] : plans) as FormsViewProps["plans"]}
-        productionOrders={(new URLSearchParams(location.search).has("availability") ? productionOrders.slice(0,1) : productionOrders) as FormsViewProps["productionOrders"]}
+        productionOrders={(new URLSearchParams(location.search).has("availability") ? productionOrders.slice(0,1) : productionOrders.map(order=>order.id==='order-stapler'&&new URLSearchParams(location.search).has('orderState')?{...order,status:new URLSearchParams(location.search).get('orderState')}:order)) as FormsViewProps["productionOrders"]}
         cleanroomRequests={[]}
         currentUser={{
           id: "user-harness",
@@ -227,7 +228,7 @@ function Harness() {
           email: "",
           mobile: "",
           isActive: 1,
-          permissions: [{ roleTitle: testRole, viewId: "forms", canView: 1, canRecord: 1, canEdit: 1, canApprove: 0 }],
+          permissions: [{ roleTitle: testRole, viewId: "forms", canView: new URLSearchParams(location.search).has("denyForms")?0:1, canRecord: 1, canEdit: 1, canApprove: 0 }],
         } as FormsViewProps["currentUser"]}
         records={[historicalRecord]}
         products={products as FormsViewProps["products"]}

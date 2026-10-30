@@ -2,9 +2,9 @@
 import {useEffect,useState} from 'react';
 import {scopeFromLocation,scopeQuery,scopeMatches,validScopedKpiResponse} from '../lib/report-plan-scope-client.mjs';
 
-export type ProductLineage={parent_bom_revision_id:string;parent_product_id:string|null;parent_bom_product_id:string|null;child_orders:Array<{order_id:string;bom_revision_id:string;product_id:string|null;bom_product_id:string|null}>;consistent:boolean};
+export type ProductLineage={explicit_product_id?:string|null;explicit_master_product_id?:string|null;parent_bom_revision_id:string;parent_product_id:string|null;parent_bom_product_id:string|null;child_orders:Array<{order_id:string;bom_revision_id:string;product_id:string|null;bom_product_id:string|null}>;consistent:boolean};
 export type ScopedPlan={id:string;plan_code:string;product_id:string|null;product_name:string;product_resolution?:string;product_lineage?:ProductLineage;period:string;overdue:boolean;target:number|null;produced:number|null;produced_in_period:number|null;scrap:number|null;today_produced:number|null;declaration_ids:string[]};
-export type ScopedKpiReport={scope:NonNullable<ReturnType<typeof scopeFromLocation>>;as_of_date:string;complete:boolean;cohort_complete:boolean;totals_basis:string;plan_count:number;target:number|null;produced:number|null;produced_in_period:number|null;overdue:{plan_count:number};plans:ScopedPlan[];product_options:Array<{id:string;name:string}>;issues:Array<{plan_id:string;record_id?:string;reason:string}>;definitions:Record<string,string>};
+export type ScopedKpiReport={scope:NonNullable<ReturnType<typeof scopeFromLocation>>;as_of_date:string;complete:boolean;cohort_complete:boolean;totals_basis:string;plan_count:number;target:number|null;produced:number|null;produced_in_period:number|null;overdue:{plan_count:number};plans:ScopedPlan[];product_options:Array<{id:string;name:string}>;issues:Array<{plan_id:string;record_id?:string;reason:string;product_id?:string|null;product_resolution?:string;product_lineage?:ProductLineage}>;definitions:Record<string,string>};
 
 export function useScopedProductionKpis(enabled:boolean,revision?:unknown){
  const read=()=>{try{return {scope:scopeFromLocation(typeof location==='undefined'?'':location.search),error:''};}catch(e){return {scope:null,error:e instanceof Error?e.message:'دامنه معتبر نیست.'};}};

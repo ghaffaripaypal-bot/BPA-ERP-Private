@@ -1,0 +1,921 @@
+✖ 0240 exact authorization accepts the wire intent and rejects adjacent versions (1.6783ms)
+✖ 0240 actual publisher installs exactly116117, keeps old cells NULL, and replays without writes (60.3609ms)
+✖ 0240 startup additive migration before publisher retains exact existing markers and values (31.7678ms)
+✖ 0240 rejects BigInt cell without a receipt (44.4533ms)
+✖ 0240 rejects blob cell without a receipt (41.0164ms)
+✖ 0240 rejects storage type without a receipt (42.8915ms)
+✖ 0240 rejects infinite REAL sign without a receipt (44.1268ms)
+✖ 0240 rejects business row addition without a receipt (41.3668ms)
+✖ 0240 rejects business row deletion without a receipt (40.3265ms)
+✖ 0240 rejects old plan cell without a receipt (40.2567ms)
+✖ 0240 rejects new product cell backfill without a receipt (42.8335ms)
+✖ 0240 rejects quoted table cell without a receipt (39.5886ms)
+✖ 0240 rejects existing migration marker without a receipt (42.8731ms)
+✖ 0240 rejects unrelated marker addition without a receipt (52.6887ms)
+✖ 0240 rejects unrelated marker deletion without a receipt (54.661ms)
+✖ 0240 rejects old schema column without a receipt (50.8668ms)
+✖ 0240 rejects old schema rename without a receipt (42.185ms)
+✖ 0240 rejects rogue new table without a receipt (42.842ms)
+✖ 0240 rejects rogue new index without a receipt (52.516ms)
+✖ 0240 rejects rogue trigger without a receipt (51.5647ms)
+✖ 0240 rejects reviewed index wrong columns without a receipt (51.3926ms)
+✖ 0240 rejects reviewed index wrong sort without a receipt (51.6618ms)
+✖ 0240 rejects reviewed index partial without a receipt (1432.4423ms)
+✖ 0240 rejects reviewed index missing without a receipt (1384.2969ms)
+✖ 0240 cannot exclude an already existing 0116-audit-report-keyset marker (432.5843ms)
+✖ 0240 cannot exclude an already existing 0117-monthly-plan-product marker (1361.2939ms)
+✖ 0240 rejects before incompatible product shape: wrong FK (55.6534ms)
+✖ 0240 rejects during incompatible product shape: wrong FK (52.1794ms)
+✖ 0240 rejects before incompatible product shape: wrong FK target (51.7146ms)
+✖ 0240 rejects during incompatible product shape: wrong FK target (52.513ms)
+✖ 0240 rejects before incompatible product shape: default (50.3654ms)
+✖ 0240 rejects during incompatible product shape: default (50.4855ms)
+✖ 0240 rejects before incompatible product shape: wrong type (47.7711ms)
+✖ 0240 rejects during incompatible product shape: wrong type (54.4539ms)
+✖ 0240 rejects before incompatible product shape: wrong update action (49.6751ms)
+✖ 0240 rejects during incompatible product shape: wrong update action (57.0945ms)
+✖ 0240 rejects before incompatible product shape: extra constraint (50.2272ms)
+✖ 0240 rejects during incompatible product shape: extra constraint (50.6022ms)
+✖ 0240 rejects before incompatible product shape: generated (53.7644ms)
+✖ 0240 rejects during incompatible product shape: generated (50.7534ms)
+✖ 0240 refuses preexisting malformed reviewed index even when migration would silently skip it (43.6825ms)
+✖ 0240 emitted finalizer executes actual116117 SQLite and fits the authenticated command budget (30.7471ms)
+ℹ tests 42
+ℹ suites 0
+ℹ pass 0
+ℹ fail 42
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6483.7176
+
+✖ failing tests:
+
+test at tests\liara-release-0240-preservation.test.mjs:38:1
+✖ 0240 exact authorization accepts the wire intent and rejects adjacent versions (1.6783ms)
+  Error: INTENT_IDENTITY
+      at validateIntent (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-release-intent.mjs:20:154)
+      at createIntent (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-release-intent.mjs:29:56)
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:40:15)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1382:25)
+      at Test.start (node:internal/test_runner/test:1242:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:387:17)
+
+test at tests\liara-release-0240-preservation.test.mjs:44:1
+✖ 0240 actual publisher installs exactly116117, keeps old cells NULL, and replays without writes (60.3609ms)
+  Error: ENOENT: no such file or directory, open 'C:\Users\milad\.codex\worktrees\reports-apk4\BPA ERP\deployment\node-host\release-migrations\0086_bom_revision_locks.sql'
+      at async open (node:internal/fs/promises:697:25)
+      at async readFile (node:internal/fs/promises:1348:14)
+      at async apply (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/deployment/node-host/release-migrations.mjs:46:13)
+      at async finalizeRelease (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-release-intent.mjs:92:15)
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:46:16)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    errno: -4058,
+    code: 'ENOENT',
+    syscall: 'open',
+    path: 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:57:1
+✖ 0240 startup additive migration before publisher retains exact existing markers and values (31.7678ms)
+  Error: ENOENT: no such file or directory, open 'C:\Users\milad\.codex\worktrees\reports-apk4\BPA ERP\deployment\node-host\release-migrations\0086_bom_revision_locks.sql'
+      at async open (node:internal/fs/promises:697:25)
+      at async readFile (node:internal/fs/promises:1348:14)
+      at async apply (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/deployment/node-host/release-migrations.mjs:46:13)
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:59:21)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    errno: -4058,
+    code: 'ENOENT',
+    syscall: 'open',
+    path: 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:91:54
+✖ 0240 rejects BigInt cell without a receipt (44.4533ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
+
+  "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
+
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: ENOENT: no such file or directory, open 'C:\Users\milad\.codex\worktrees\reports-apk4\BPA ERP\deployment\node-host\release-migrations\0086_bom_revision_locks.sql'
+        at async open (node:internal/fs/promises:697:25)
+        at async readFile (node:internal/fs/promises:1348:14)
+        at async apply (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/deployment/node-host/release-migrations.mjs:46:13)
+        at async file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:60
+        at async finalizeRelease (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-release-intent.mjs:92:15)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+        at async Test.run (node:internal/test_runner/test:1389:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:960:7),
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:91:54
+✖ 0240 rejects blob cell without a receipt (41.0164ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
+
+  "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
+
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: ENOENT: no such file or directory, open 'C:\Users\milad\.codex\worktrees\reports-apk4\BPA ERP\deployment\node-host\release-migrations\0086_bom_revision_locks.sql'
+        at async open (node:internal/fs/promises:697:25)
+        at async readFile (node:internal/fs/promises:1348:14)
+        at async apply (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/deployment/node-host/release-migrations.mjs:46:13)
+        at async file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:60
+        at async finalizeRelease (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-release-intent.mjs:92:15)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+        at async Test.run (node:internal/test_runner/test:1389:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:960:7),
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:91:54
+✖ 0240 rejects storage type without a receipt (42.8915ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
+
+  "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
+
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: ENOENT: no such file or directory, open 'C:\Users\milad\.codex\worktrees\reports-apk4\BPA ERP\deployment\node-host\release-migrations\0086_bom_revision_locks.sql'
+        at async open (node:internal/fs/promises:697:25)
+        at async readFile (node:internal/fs/promises:1348:14)
+        at async apply (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/deployment/node-host/release-migrations.mjs:46:13)
+        at async file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:60
+        at async finalizeRelease (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-release-intent.mjs:92:15)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+        at async Test.run (node:internal/test_runner/test:1389:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:960:7),
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:91:54
+✖ 0240 rejects infinite REAL sign without a receipt (44.1268ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
+
+  "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
+
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: ENOENT: no such file or directory, open 'C:\Users\milad\.codex\worktrees\reports-apk4\BPA ERP\deployment\node-host\release-migrations\0086_bom_revision_locks.sql'
+        at async open (node:internal/fs/promises:697:25)
+        at async readFile (node:internal/fs/promises:1348:14)
+        at async apply (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/deployment/node-host/release-migrations.mjs:46:13)
+        at async file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:60
+        at async finalizeRelease (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-release-intent.mjs:92:15)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+        at async Test.run (node:internal/test_runner/test:1389:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:960:7),
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:91:54
+✖ 0240 rejects business row addition without a receipt (41.3668ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
+
+  "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
+
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: ENOENT: no such file or directory, open 'C:\Users\milad\.codex\worktrees\reports-apk4\BPA ERP\deployment\node-host\release-migrations\0086_bom_revision_locks.sql'
+        at async open (node:internal/fs/promises:697:25)
+        at async readFile (node:internal/fs/promises:1348:14)
+        at async apply (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/deployment/node-host/release-migrations.mjs:46:13)
+        at async file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:60
+        at async finalizeRelease (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-release-intent.mjs:92:15)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+        at async Test.run (node:internal/test_runner/test:1389:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:960:7),
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:91:54
+✖ 0240 rejects business row deletion without a receipt (40.3265ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
+
+  "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
+
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: ENOENT: no such file or directory, open 'C:\Users\milad\.codex\worktrees\reports-apk4\BPA ERP\deployment\node-host\release-migrations\0086_bom_revision_locks.sql'
+        at async open (node:internal/fs/promises:697:25)
+        at async readFile (node:internal/fs/promises:1348:14)
+        at async apply (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/deployment/node-host/release-migrations.mjs:46:13)
+        at async file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:60
+        at async finalizeRelease (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-release-intent.mjs:92:15)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+        at async Test.run (node:internal/test_runner/test:1389:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:960:7),
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:91:54
+✖ 0240 rejects old plan cell without a receipt (40.2567ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
+
+  "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
+
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: ENOENT: no such file or directory, open 'C:\Users\milad\.codex\worktrees\reports-apk4\BPA ERP\deployment\node-host\release-migrations\0086_bom_revision_locks.sql'
+        at async open (node:internal/fs/promises:697:25)
+        at async readFile (node:internal/fs/promises:1348:14)
+        at async apply (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/deployment/node-host/release-migrations.mjs:46:13)
+        at async file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:60
+        at async finalizeRelease (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-release-intent.mjs:92:15)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+        at async Test.run (node:internal/test_runner/test:1389:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:960:7),
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:91:54
+✖ 0240 rejects new product cell backfill without a receipt (42.8335ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
+
+  "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
+
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: ENOENT: no such file or directory, open 'C:\Users\milad\.codex\worktrees\reports-apk4\BPA ERP\deployment\node-host\release-migrations\0086_bom_revision_locks.sql'
+        at async open (node:internal/fs/promises:697:25)
+        at async readFile (node:internal/fs/promises:1348:14)
+        at async apply (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/deployment/node-host/release-migrations.mjs:46:13)
+        at async file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:60
+        at async finalizeRelease (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-release-intent.mjs:92:15)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+        at async Test.run (node:internal/test_runner/test:1389:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:960:7),
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:91:54
+✖ 0240 rejects quoted table cell without a receipt (39.5886ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
+
+  "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
+
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: ENOENT: no such file or directory, open 'C:\Users\milad\.codex\worktrees\reports-apk4\BPA ERP\deployment\node-host\release-migrations\0086_bom_revision_locks.sql'
+        at async open (node:internal/fs/promises:697:25)
+        at async readFile (node:internal/fs/promises:1348:14)
+        at async apply (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/deployment/node-host/release-migrations.mjs:46:13)
+        at async file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:60
+        at async finalizeRelease (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-release-intent.mjs:92:15)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+        at async Test.run (node:internal/test_runner/test:1389:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:960:7),
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:91:54
+✖ 0240 rejects existing migration marker without a receipt (42.8731ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
+
+  "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
+
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: ENOENT: no such file or directory, open 'C:\Users\milad\.codex\worktrees\reports-apk4\BPA ERP\deployment\node-host\release-migrations\0086_bom_revision_locks.sql'
+        at async open (node:internal/fs/promises:697:25)
+        at async readFile (node:internal/fs/promises:1348:14)
+        at async apply (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/deployment/node-host/release-migrations.mjs:46:13)
+        at async file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:60
+        at async finalizeRelease (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-release-intent.mjs:92:15)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+        at async Test.run (node:internal/test_runner/test:1389:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:960:7),
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:91:54
+✖ 0240 rejects unrelated marker addition without a receipt (52.6887ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
+
+  "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
+
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: ENOENT: no such file or directory, open 'C:\Users\milad\.codex\worktrees\reports-apk4\BPA ERP\deployment\node-host\release-migrations\0086_bom_revision_locks.sql'
+        at async open (node:internal/fs/promises:697:25)
+        at async readFile (node:internal/fs/promises:1348:14)
+        at async apply (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/deployment/node-host/release-migrations.mjs:46:13)
+        at async file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:60
+        at async finalizeRelease (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-release-intent.mjs:92:15)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+        at async Test.run (node:internal/test_runner/test:1389:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:960:7),
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:91:54
+✖ 0240 rejects unrelated marker deletion without a receipt (54.661ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
+
+  "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
+
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: ENOENT: no such file or directory, open 'C:\Users\milad\.codex\worktrees\reports-apk4\BPA ERP\deployment\node-host\release-migrations\0086_bom_revision_locks.sql'
+        at async open (node:internal/fs/promises:697:25)
+        at async readFile (node:internal/fs/promises:1348:14)
+        at async apply (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/deployment/node-host/release-migrations.mjs:46:13)
+        at async file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:60
+        at async finalizeRelease (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-release-intent.mjs:92:15)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+        at async Test.run (node:internal/test_runner/test:1389:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:960:7),
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:91:54
+✖ 0240 rejects old schema column without a receipt (50.8668ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
+
+  "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
+
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: ENOENT: no such file or directory, open 'C:\Users\milad\.codex\worktrees\reports-apk4\BPA ERP\deployment\node-host\release-migrations\0086_bom_revision_locks.sql'
+        at async open (node:internal/fs/promises:697:25)
+        at async readFile (node:internal/fs/promises:1348:14)
+        at async apply (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/deployment/node-host/release-migrations.mjs:46:13)
+        at async file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:60
+        at async finalizeRelease (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-release-intent.mjs:92:15)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+        at async Test.run (node:internal/test_runner/test:1389:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:960:7),
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:91:54
+✖ 0240 rejects old schema rename without a receipt (42.185ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
+
+  "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
+
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: ENOENT: no such file or directory, open 'C:\Users\milad\.codex\worktrees\reports-apk4\BPA ERP\deployment\node-host\release-migrations\0086_bom_revision_locks.sql'
+        at async open (node:internal/fs/promises:697:25)
+        at async readFile (node:internal/fs/promises:1348:14)
+        at async apply (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/deployment/node-host/release-migrations.mjs:46:13)
+        at async file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:60
+        at async finalizeRelease (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-release-intent.mjs:92:15)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+        at async Test.run (node:internal/test_runner/test:1389:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:960:7),
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:91:54
+✖ 0240 rejects rogue new table without a receipt (42.842ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
+
+  "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
+
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: ENOENT: no such file or directory, open 'C:\Users\milad\.codex\worktrees\reports-apk4\BPA ERP\deployment\node-host\release-migrations\0086_bom_revision_locks.sql'
+        at async open (node:internal/fs/promises:697:25)
+        at async readFile (node:internal/fs/promises:1348:14)
+        at async apply (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/deployment/node-host/release-migrations.mjs:46:13)
+        at async file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:60
+        at async finalizeRelease (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-release-intent.mjs:92:15)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+        at async Test.run (node:internal/test_runner/test:1389:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:960:7),
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:91:54
+✖ 0240 rejects rogue new index without a receipt (52.516ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
+
+  "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
+
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: ENOENT: no such file or directory, open 'C:\Users\milad\.codex\worktrees\reports-apk4\BPA ERP\deployment\node-host\release-migrations\0086_bom_revision_locks.sql'
+        at async open (node:internal/fs/promises:697:25)
+        at async readFile (node:internal/fs/promises:1348:14)
+        at async apply (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/deployment/node-host/release-migrations.mjs:46:13)
+        at async file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:60
+        at async finalizeRelease (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-release-intent.mjs:92:15)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+        at async Test.run (node:internal/test_runner/test:1389:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:960:7),
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:91:54
+✖ 0240 rejects rogue trigger without a receipt (51.5647ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
+
+  "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
+
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: ENOENT: no such file or directory, open 'C:\Users\milad\.codex\worktrees\reports-apk4\BPA ERP\deployment\node-host\release-migrations\0086_bom_revision_locks.sql'
+        at async open (node:internal/fs/promises:697:25)
+        at async readFile (node:internal/fs/promises:1348:14)
+        at async apply (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/deployment/node-host/release-migrations.mjs:46:13)
+        at async file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:60
+        at async finalizeRelease (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-release-intent.mjs:92:15)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+        at async Test.run (node:internal/test_runner/test:1389:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:960:7),
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:91:54
+✖ 0240 rejects reviewed index wrong columns without a receipt (51.3926ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
+
+  "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
+
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: ENOENT: no such file or directory, open 'C:\Users\milad\.codex\worktrees\reports-apk4\BPA ERP\deployment\node-host\release-migrations\0086_bom_revision_locks.sql'
+        at async open (node:internal/fs/promises:697:25)
+        at async readFile (node:internal/fs/promises:1348:14)
+        at async apply (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/deployment/node-host/release-migrations.mjs:46:13)
+        at async file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:60
+        at async finalizeRelease (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-release-intent.mjs:92:15)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+        at async Test.run (node:internal/test_runner/test:1389:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:960:7),
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:91:54
+✖ 0240 rejects reviewed index wrong sort without a receipt (51.6618ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
+
+  "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
+
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: ENOENT: no such file or directory, open 'C:\Users\milad\.codex\worktrees\reports-apk4\BPA ERP\deployment\node-host\release-migrations\0086_bom_revision_locks.sql'
+        at async open (node:internal/fs/promises:697:25)
+        at async readFile (node:internal/fs/promises:1348:14)
+        at async apply (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/deployment/node-host/release-migrations.mjs:46:13)
+        at async file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:60
+        at async finalizeRelease (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-release-intent.mjs:92:15)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+        at async Test.run (node:internal/test_runner/test:1389:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:960:7),
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:91:54
+✖ 0240 rejects reviewed index partial without a receipt (1432.4423ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
+
+  "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
+
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: ENOENT: no such file or directory, open 'C:\Users\milad\.codex\worktrees\reports-apk4\BPA ERP\deployment\node-host\release-migrations\0086_bom_revision_locks.sql'
+        at async open (node:internal/fs/promises:697:25)
+        at async readFile (node:internal/fs/promises:1348:14)
+        at async apply (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/deployment/node-host/release-migrations.mjs:46:13)
+        at async file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:60
+        at async finalizeRelease (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-release-intent.mjs:92:15)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+        at async Test.run (node:internal/test_runner/test:1389:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:960:7),
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:91:54
+✖ 0240 rejects reviewed index missing without a receipt (1384.2969ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
+
+  "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
+
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: ENOENT: no such file or directory, open 'C:\Users\milad\.codex\worktrees\reports-apk4\BPA ERP\deployment\node-host\release-migrations\0086_bom_revision_locks.sql'
+        at async open (node:internal/fs/promises:697:25)
+        at async readFile (node:internal/fs/promises:1348:14)
+        at async apply (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/deployment/node-host/release-migrations.mjs:46:13)
+        at async file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:60
+        at async finalizeRelease (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-release-intent.mjs:92:15)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:93:3)
+        at async Test.run (node:internal/test_runner/test:1389:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:960:7),
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:98:33
+✖ 0240 cannot exclude an already existing 0116-audit-report-keyset marker (432.5843ms)
+  Error: ENOENT: no such file or directory, open 'C:\Users\milad\.codex\worktrees\reports-apk4\BPA ERP\deployment\node-host\release-migrations\0086_bom_revision_locks.sql'
+      at async open (node:internal/fs/promises:697:25)
+      at async readFile (node:internal/fs/promises:1348:14)
+      at async apply (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/deployment/node-host/release-migrations.mjs:46:13)
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:100:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    errno: -4058,
+    code: 'ENOENT',
+    syscall: 'open',
+    path: 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:98:33
+✖ 0240 cannot exclude an already existing 0117-monthly-plan-product marker (1361.2939ms)
+  Error: ENOENT: no such file or directory, open 'C:\Users\milad\.codex\worktrees\reports-apk4\BPA ERP\deployment\node-host\release-migrations\0086_bom_revision_locks.sql'
+      at async open (node:internal/fs/promises:697:25)
+      at async readFile (node:internal/fs/promises:1348:14)
+      at async apply (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/deployment/node-host/release-migrations.mjs:46:13)
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:100:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    errno: -4058,
+    code: 'ENOENT',
+    syscall: 'open',
+    path: 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:114:94
+✖ 0240 rejects before incompatible product shape: wrong FK (55.6534ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:118:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_SCHEMA_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:114:94
+✖ 0240 rejects during incompatible product shape: wrong FK (52.1794ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:118:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_SCHEMA_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:114:94
+✖ 0240 rejects before incompatible product shape: wrong FK target (51.7146ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:118:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_SCHEMA_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:114:94
+✖ 0240 rejects during incompatible product shape: wrong FK target (52.513ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:118:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_SCHEMA_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:114:94
+✖ 0240 rejects before incompatible product shape: default (50.3654ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:118:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_SCHEMA_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:114:94
+✖ 0240 rejects during incompatible product shape: default (50.4855ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:118:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_SCHEMA_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:114:94
+✖ 0240 rejects before incompatible product shape: wrong type (47.7711ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:118:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_SCHEMA_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:114:94
+✖ 0240 rejects during incompatible product shape: wrong type (54.4539ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:118:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_SCHEMA_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:114:94
+✖ 0240 rejects before incompatible product shape: wrong update action (49.6751ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:118:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_SCHEMA_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:114:94
+✖ 0240 rejects during incompatible product shape: wrong update action (57.0945ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:118:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_SCHEMA_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:114:94
+✖ 0240 rejects before incompatible product shape: extra constraint (50.2272ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:118:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_SCHEMA_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:114:94
+✖ 0240 rejects during incompatible product shape: extra constraint (50.6022ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:118:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_SCHEMA_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:114:94
+✖ 0240 rejects before incompatible product shape: generated (53.7644ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:118:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_SCHEMA_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:114:94
+✖ 0240 rejects during incompatible product shape: generated (50.7534ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:118:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_SCHEMA_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:123:1
+✖ 0240 refuses preexisting malformed reviewed index even when migration would silently skip it (43.6825ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_SCHEMA_CHANGED/. Input:
+
+  "Error: ENOENT: no such file or directory, open 'C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\deployment\\node-host\\release-migrations\\0086_bom_revision_locks.sql'"
+
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:126:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: ENOENT: no such file or directory, open 'C:\Users\milad\.codex\worktrees\reports-apk4\BPA ERP\deployment\node-host\release-migrations\0086_bom_revision_locks.sql'
+        at async open (node:internal/fs/promises:697:25)
+        at async readFile (node:internal/fs/promises:1348:14)
+        at async apply (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/deployment/node-host/release-migrations.mjs:46:13)
+        at async finalizeRelease (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-release-intent.mjs:92:15)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:126:3)
+        at async Test.run (node:internal/test_runner/test:1389:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:960:7),
+    expected: /RELEASE_0240_SCHEMA_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:131:1
+✖ 0240 emitted finalizer executes actual116117 SQLite and fits the authenticated command budget (30.7471ms)
+  Error: INTENT_IDENTITY
+      at validateIntent (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-release-intent.mjs:20:154)
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:133:16)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7)

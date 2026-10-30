@@ -1,0 +1,10 @@
+✔ inventory chart preserves signed stock only, with zero baseline and invalid nonnegative domains unknown (1.5473ms)
+✔ actual ManagementReports helpers/export retain numeric -1 in real RTL XLSX, unknown and nonnegative domains unchanged (133.9297ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 822.596

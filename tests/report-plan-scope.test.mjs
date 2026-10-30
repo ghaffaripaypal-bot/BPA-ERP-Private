@@ -11,7 +11,7 @@ import {parsePlanScope,readPlanKpis} from '../app/lib/report-plan-scope.mjs';
 
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'bpa-rpt02-')),dbPath=path.join(dir,'fixture.sqlite'),d=new DatabaseSync(dbPath);
 test.after(()=>{d.close();fs.rmSync(dir,{recursive:true,force:true});});
-d.exec(`CREATE TABLE production_plans(id TEXT PRIMARY KEY,plan_code TEXT,plan_month TEXT,status TEXT,target_count REAL,bom_revision_id TEXT,product_name TEXT DEFAULT 'محصول');
+d.exec(`CREATE TABLE production_plans(id TEXT PRIMARY KEY,plan_code TEXT,plan_month TEXT,status TEXT,target_count REAL,bom_revision_id TEXT,product_name TEXT DEFAULT 'محصول',product_id TEXT);
  CREATE TABLE bom_revisions(id TEXT PRIMARY KEY,product_id TEXT);
  CREATE TABLE products(id TEXT PRIMARY KEY);
  CREATE TABLE production_orders(id TEXT PRIMARY KEY,plan_id TEXT,bom_revision_id TEXT,status TEXT);
@@ -59,7 +59,7 @@ test('SQLite TEXT quantity lexemes reject blank, hex and rounded fractional inpu
  // An untyped independent fixture preserves corrupt historical TEXT exactly,
  // rather than SQLite REAL affinity rounding the input before the reader sees it.
  const raw=new DatabaseSync(':memory:');
- raw.exec(`CREATE TABLE production_plans(id,plan_code,plan_month,status,target_count,bom_revision_id,product_name DEFAULT 'محصول');
+ raw.exec(`CREATE TABLE production_plans(id,plan_code,plan_month,status,target_count,bom_revision_id,product_name DEFAULT 'محصول',product_id TEXT);
  CREATE TABLE bom_revisions(id,product_id);CREATE TABLE products(id);CREATE TABLE production_orders(id,plan_id,bom_revision_id,status);CREATE TABLE workflow_records(id,plan_id,form_type,result,work_date,accepted_count,repaired_count,scrap_count DEFAULT 0);
  INSERT INTO products VALUES('PRODUCT');
  INSERT INTO bom_revisions VALUES('R','PRODUCT');`);

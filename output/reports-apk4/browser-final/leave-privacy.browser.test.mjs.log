@@ -1,0 +1,22 @@
+TAP version 13
+# Subtest: leave privacy selectors and history enforce own scope, unlinked denial and both fixed managerial accounts at 1440/390
+ok 1 - leave privacy selectors and history enforce own scope, unlinked denial and both fixed managerial accounts at 1440/390
+  ---
+  duration_ms: 15508.4391
+  type: 'test'
+  ...
+# Subtest: foreign personnel summary shows denial without false zero or baseline editor and keeps advance information at 1440/390
+ok 2 - foreign personnel summary shows denial without false zero or baseline editor and keeps advance information at 1440/390
+  ---
+  duration_ms: 14816.7742
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 30791.9603

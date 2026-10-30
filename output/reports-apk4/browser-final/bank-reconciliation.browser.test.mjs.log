@@ -1,0 +1,16 @@
+TAP version 13
+# Subtest: bank panel handles explicit grouped confirmation, history/revoke, read-only controls and 390px layout
+ok 1 - bank panel handles explicit grouped confirmation, history/revoke, read-only controls and 390px layout
+  ---
+  duration_ms: 8739.9998
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 9437.8581

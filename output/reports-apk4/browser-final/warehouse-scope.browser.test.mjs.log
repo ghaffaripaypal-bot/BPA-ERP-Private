@@ -1,0 +1,16 @@
+TAP version 13
+# Subtest: warehouse views and inbound choices keep own zero-stock rows without sharing another warehouse balance
+ok 1 - warehouse views and inbound choices keep own zero-stock rows without sharing another warehouse balance
+  ---
+  duration_ms: 14372.6343
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 15091.5261

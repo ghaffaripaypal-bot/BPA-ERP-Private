@@ -1,0 +1,15 @@
+{
+  "recordedAt": "2026-10-29T23:45:01.786354+00:00",
+  "base": "5fd821c2",
+  "currentHead": "a900977306f37a86155ed8f89f87b9c5cf54d822",
+  "baselineTestHasCount2": true,
+  "baselineLeaveOnlyDefinition": "leaveOnly ? [{id:\"leaves\",label:\"ثبت مرخصی\"},{id:\"absences\",label:\"ثبت غیبت\"},{id:\"manual-attendance\",label:\"تردد دستی و اصلاح\"},...(canRecordWork?[{id:\"work\",label:\"اضافه‌کاری\"}]:[])] : initialTab === \"shifts\"",
+  "currentLeaveOnlyDefinition": "leaveOnly ? [{id:\"leaves\",label:\"ثبت مرخصی\"},{id:\"absences\",label:\"ثبت غیبت\"},{id:\"manual-attendance\",label:\"تردد دستی و اصلاح\"},...(canRecordWork?[{id:\"work\",label:\"اضافه‌کاری\"}]:[])] : initialTab === \"shifts\"",
+  "definitionUnchanged": true,
+  "expectedFixtureLabels": [
+    "ثبت مرخصی",
+    "ثبت غیبت",
+    "تردد دستی و اصلاح"
+  ],
+  "classification": "Pre-existing structural browser test expects2 although baseline/current already3 tabs; preserve businessUI and assert exactlabels afterfullrunner completes."
+}
