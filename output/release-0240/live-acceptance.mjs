@@ -1,10 +1,11 @@
-/** READ-ONLY operator for the published 0.24.0 release. Never import remote.mjs.
+/** READ-ONLY operator for the published 0.24.0 release. Authenticated remote credentials load only after --run and immutable candidate checks.
  * Prep: node --check output/release-0240/live-acceptance.mjs
  * Execute only after publication: node output/release-0240/live-acceptance.mjs --run
  * No --origin override, login, APIRequestContext, trace, HAR, storageState or raw-row logs.
  */
 import fs from 'node:fs/promises';
-import {readDecision,validatePreflight,digest} from './live-read-safety.mjs';
+import {runFreshHostPreflight} from './live-authenticated-preflight.mjs';
+import {readDecision} from './live-read-safety.mjs';
 import {displayReportDate} from '../../app/lib/daily-work-report.mjs';
 import {reportTimestamp} from '../../app/lib/report-labels.mjs';
 import {ledger,summarize,kpiDisplayMatches,timingProof,monthlyGeometry,bodyCompletion,projectionMatches,alertProjection,waitFreshProjection,adapterOutcome,speedVerdict,installFreshCycle} from './live-acceptance-proof.mjs';
@@ -24,13 +25,12 @@ const route=(view,extra={})=>'/?'+new URLSearchParams({view,...extra});
 function safeRoute(value){const u=new URL(value,BASE),q={};for(const [key,val]of u.searchParams){q[key]=/^(view|report|period|include_overdue|performancePeriod|performanceLow|performanceHigh|performanceDate|from|to)$/.test(key)?val:hash(val).slice(0,16);}return u.pathname+(Object.keys(q).length?'?'+new URLSearchParams(q):'');}
 
 if(!process.argv.includes('--run')){
- console.log(JSON.stringify({mode:'offline-no-execution',origin:BASE,version:VERSION,usage:'node output/release-0240/live-acceptance.mjs --run --preflight PROOF --run-id ID --candidate-intent EXACT_INTENT --runtime-sha256 EXACT_SHA256 --candidate-pinned-sha256 PIN_SHA --candidate-preservation-sha256 PRESERVATION_SHA',privateOutputs:'output/release-0240/live-private',readOnly:true}));
+ console.log(JSON.stringify({mode:'offline-no-execution',origin:BASE,version:VERSION,usage:'node output/release-0240/live-acceptance.mjs --run',privateOutputs:'output/release-0240/live-private',readOnly:true}));
  process.exit(0);
 }
 
-// Root supplies a fresh independent readonly/query_only proof for this exact finalized candidate and run.
-const argument=name=>{const i=process.argv.indexOf(name);return i<0?null:process.argv[i+1];};
-let safetyProof;try{const proofPath=argument('--preflight'),contractBytes=await fs.readFile(join(ROOT,'live-ddl-preflight-contract.json'));if(!proofPath)throw Error();const ddlContract=JSON.parse(contractBytes);for(const [source,sha]of Object.entries(ddlContract.sourceFiles||{}))if(digest(await fs.readFile(join(ROOT,'../..',source)))!==sha)throw Error();const result=validatePreflight(JSON.parse(await fs.readFile(proofPath,'utf8')),{runId:argument('--run-id'),candidateIntent:argument('--candidate-intent'),runtimeSha256:argument('--runtime-sha256'),candidatePinnedSha256:argument('--candidate-pinned-sha256'),candidatePreservationSha256:argument('--candidate-preservation-sha256'),contract:JSON.parse(contractBytes),contractSha256:digest(contractBytes)});if(!result.valid)throw Error();safetyProof=result.proof;}catch{console.error('READONLY_PREFLIGHT_UNAVAILABLE: exact current-run candidate/runtime/schema proof required before session or network access.');process.exit(2);}
+// Fresh authenticated host collection is mandatory and cannot be replaced by caller JSON.
+let safetyProof;try{safetyProof=await runFreshHostPreflight();}catch{console.error('READONLY_PREFLIGHT_UNAVAILABLE: immutable candidate metadata and fresh authenticated host observation required before session/browser access.');process.exit(2);}
 
 await fs.mkdir(PRIVATE,{recursive:true});
 const contracts=JSON.parse(await fs.readFile(join(ROOT,'live-ac-contracts.json'),'utf8'));

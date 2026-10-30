@@ -30,7 +30,7 @@ export function readDecision(method,u,proof,now=Date.now()){
 }
 const sqlNormalized=s=>String(s||'').replace(/\bIF\s+NOT\s+EXISTS\s+/gi,'').replace(/\s+/g,' ').replace(/\s*([(),])\s*/g,'$1').trim().replace(/;$/,'').toLowerCase();
 export function schemaReady(contract,evidence){const missing=[];for(const o of contract.objects||[]){const actual=evidence?.objects?.find(x=>x.name===o.name&&x.type===o.type);if(!actual?.sql||o.type==='index'&&o.sql&&sqlNormalized(actual.sql)!==sqlNormalized(o.sql))missing.push('object:'+o.name);}for(const[table,columns]of Object.entries(contract.columns||{}))for(const expected of columns){const name=typeof expected==='string'?expected:expected.name,actual=evidence?.columns?.[table]?.find(c=>(typeof c==='string'?c:c.name)===name);if(!actual||typeof expected==='object'&&(['type','notnull','dflt_value','pk'].some(k=>String(actual[k]).toUpperCase()!==String(expected[k]).toUpperCase())))missing.push('column:'+table+'.'+name);}return{ready:missing.length===0,missing};}
-export function validatePreflight(proof,{runId,candidateIntent,runtimeSha256,contract,contractSha256,candidatePinnedSha256,candidatePreservationSha256,now=Date.now()}){
+export function validatePreflightContents(proof,{runId,candidateIntent,runtimeSha256,contract,contractSha256,candidatePinnedSha256,candidatePreservationSha256,now=Date.now()}){
  const problems=[];if(!/^[a-f0-9]{64}$/.test(candidatePinnedSha256||'')||!/^[a-f0-9]{64}$/.test(candidatePreservationSha256||'')||proof?.candidatePinnedSha256!==candidatePinnedSha256||proof?.candidatePreservationSha256!==candidatePreservationSha256)problems.push('candidate-files-binding');if(!runId||!candidateIntent||!/^[a-f0-9]{64}$/.test(runtimeSha256||''))problems.push('required-run-identity');
  if(proof?.runId!==runId||proof?.candidateIntent!==candidateIntent||proof?.runtimeSha256!==runtimeSha256||proof?.version!=='0.24.0'||proof?.contractSha256!==contractSha256)problems.push('identity-mismatch');
  if(proof?.actualHost!==true||proof?.enabled!==1||proof?.observedVersion!=='0.24.0'||proof?.observedRuntimeSha256!==runtimeSha256||!Number.isFinite(Date.parse(proof?.observedAt))||Math.abs(now-Date.parse(proof?.observedAt))>600000)problems.push('actual-enabled-host-not-verified');
@@ -40,3 +40,6 @@ export function validatePreflight(proof,{runId,candidateIntent,runtimeSha256,con
  for(const path of Object.keys(API_RULES)){if(proof?.paths?.[path]?.allowed!==true)problems.push('path-not-proven:'+path);const ddl=contract.paths[path];if(ddl){const result=schemaReady(ddl,proof?.paths?.[path]?.evidence);if(!result.ready)problems.push(...result.missing.map(x=>path+':'+x));}}
  return {valid:problems.length===0,problems,proof:problems.length?null:{...proof,validated:true}};
 }
+
+// Raw JSON is diagnostic evidence only; it cannot authorize authenticated host observation.
+export const validatePreflight=()=>({valid:false,problems:['AUTHENTICATED_REMOTE_EXEC_REQUIRED'],proof:null});
