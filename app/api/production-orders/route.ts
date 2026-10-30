@@ -1,4 +1,3 @@
-import {readOrderAlerts} from '../../lib/system-alerts-read.mjs';
 import {canReadMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
 import {BOM_OWNER_ID,orderUnstartedSql} from '../../lib/bom-revision-policy.mjs';
 import {productionDateKey,orderCompletionDateError} from '../../lib/factory-integrity.mjs';
@@ -59,7 +58,6 @@ export async function GET(request: Request) {
     if (!isProductionPlanner(user) && !canExecuteOrders(user.roleTitle)) return Response.json({ error: "مشاهده دستورهای تولید برای نقش شما فعال نیست." }, { status: 403 });
     const d1 = getRuntimeD1();
     const focusId = (new URL(request.url).searchParams.get("focus") || "").slice(0,120);
-    if(new URL(request.url).searchParams.get('alerts')==='1')return Response.json(await readOrderAlerts(d1,{planner:isProductionPlanner(user),userId:user.id,displayName:user.displayName,focusId}),{headers:{'Cache-Control':'private, no-store'}});
     const orders = isProductionPlanner(user)
       ? await d1.prepare(`${fields} ORDER BY CASE WHEN id=? THEN 0 ELSE 1 END, work_date DESC, created_at DESC LIMIT 300`).bind(focusId).all()
       : await d1.prepare(`${fields} WHERE (responsible_name = ? OR (?='usr-azizi' AND responsible_name=(SELECT display_name FROM factory_users WHERE id='usr-yazdan' AND is_active=1))) AND status = 'released' ORDER BY CASE WHEN id=? THEN 0 ELSE 1 END, work_date DESC, created_at DESC LIMIT 300`).bind(user.displayName,user.id,focusId).all();

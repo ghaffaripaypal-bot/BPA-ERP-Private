@@ -11,9 +11,6 @@ export async function ensureAuditSchema() {
       created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_audit_report_created_id ON audit_events(created_at DESC,id DESC)"),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_audit_report_area_created_id ON audit_events(area,created_at DESC,id DESC)"),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_audit_report_user_created_id ON audit_events(created_by_name,created_at DESC,id DESC)"),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_audit_events_area_created ON audit_events(area, created_at DESC)"),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_audit_events_entity_created ON audit_events(entity_type, entity_id, created_at DESC)"),
   ]);

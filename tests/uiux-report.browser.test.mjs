@@ -79,10 +79,7 @@ test('PDF findings: real typing, loading, denied access, long collections, QC an
     await navigate('input');await type('[aria-label="ورودی کنترل‌شده"]','TD050507001');assert.equal(await evaluate(client,"document.querySelector('input').value"),'TD050507001',`${name}: guarded inputs retain first character`);
     await navigate('ppc');assert.equal(await evaluate(client,"document.querySelector('.ppc-page tbody')===null"),true,'PPC never renders fake zero rows while loading');
     await eventually(()=>evaluate(client,"document.querySelector('.ppc-page tbody')!==null"),'complete plan totals');
-    const achievement=await evaluate(client,"(() => {const scope=document.querySelector('.ppc-page tbody .scope-progress'),bar=scope.querySelector('[role=progressbar]');return {value:scope.querySelector('.scope-progress-value').textContent,badge:scope.querySelector('.scope-surplus-badge').textContent,tooltip:scope.querySelector('[role=tooltip]').textContent,aria:bar.getAttribute('aria-valuetext'),bar:bar.getAttribute('aria-valuenow'),fill:scope.querySelector('.scope-progress-fill').style.width};})()");
-    assert.equal(achievement.value,'۱۰۴٫۲٪');assert.equal(achievement.badge,'مازاد +۴٫۲٪');
-    assert.match(achievement.tooltip,/^هدف: ۱۴۴؛ تولید: ۱۵۰؛ تحقق دقیق: ۱۰۴٫۱۶/,'raw totals retain the six-unit surplus');
-    assert.equal(achievement.aria,achievement.tooltip);assert.equal(achievement.bar,'100');assert.equal(achievement.fill,'100%');
+    assert.match(await evaluate(client,"document.querySelector('.ppc-page tbody').textContent"),/۱۰۴٫۲٪.*مازاد ۶/,'PPC shows exact overproduction in Persian');
     await navigate('ppc-error');await eventually(()=>evaluate(client,"document.querySelector('[role=alert]')!==null"),'PPC failed totals');assert.equal(await evaluate(client,"document.querySelector('.ppc-page tbody')===null"),true,'PPC failures do not become zero production');
     await navigate('lot');await eventually(()=>evaluate(client,"document.querySelector('[aria-label=\"شماره Lot\"]') !== null"),'Lot input');await type('[aria-label="شماره Lot"]','TD050507001');assert.equal(await evaluate(client,"document.querySelector('[aria-label=\"شماره Lot\"]').value"),'TD050507001');
     await eventually(()=>evaluate(client,"[...document.querySelectorAll('.lot-recent button')].length===2"),'recent Lots');

@@ -32,7 +32,6 @@ window.fetch=async(input,init={})=>{
  if(path==='/api/auth/me')return Response.json({user});
  if(path==='/api/injection-weekly-plans'&&params.has('injection-denied'))return Response.json({error:'مجوز مشاهده برنامه تزریق ندارید.'},{status:403});
  await new Promise(r=>setTimeout(r,params.has('slow')?1200:30));
- if(path===(window as any).__releaseFixtureForbidden){(window as any).__releaseFixtureForbiddenResponses=((window as any).__releaseFixtureForbiddenResponses||0)+1;return Response.json({error:'دسترسی منبع آزمایشی فعال نیست.'},{status:403});}
  if(params.get('fail')===path && (params.has('manual-retry') ? !(window as any).__releaseFixtureOnline : count<=(path==='/api/production-progress'?2:1)))return Response.json({error:'خطای محلی دریافت داده؛ تلاش مجدد کنید.'},{status:500});
  if(path==='/api/production-kpis'){const scope=scopeFromLocation(url.search);return Response.json({scope,as_of_date:'1405/08/05',complete:true,cohort_complete:true,totals_basis:'known_selected_plans',plan_count:1,target:100,produced:32,produced_in_period:32,overdue:{plan_count:0},plans:[{id:'PLAN',plan_code:plan.planCode,product_name:plan.productName,product_id:product.id,period:scope.period,target:100,produced:32,produced_in_period:32,today_produced:2,scrap:0,overdue:false}],product_options:[{id:product.id,name:product.name}],issues:[],definitions:{target:'هدف',produced:'خروج تجمعی',produced_in_period:'تولید ماه',today_produced:'امروز',scrap:'ضایعات'}});}
  switch(path){

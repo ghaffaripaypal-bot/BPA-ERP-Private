@@ -23,8 +23,6 @@ function fixture(){
  INSERT INTO personnel(id,personnel_no,full_name) VALUES('SYNTH-P','SYNTH-P','Synthetic person');
  INSERT INTO finance_accounts(id,account_type,name,opening_balance,created_by_user_id,created_by_name) VALUES('SYNTH-F','bank','Synthetic account',125,'synthetic','Synthetic actor');`);
  for(const file of files.filter(f=>f>='0086'))db.exec(readFileSync(new URL(file,sqlDirectory),'utf8'));
- // Keep this test scoped to114/115: later nullable117 schema is part of its baseline.
- db.exec(readFileSync(new URL('0117_monthly_plan_product.sql',sqlDirectory),'utf8'));
  db.exec('CREATE TABLE host_schema_updates(id TEXT PRIMARY KEY,applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
  for(const m of releaseMigrations.filter(m=>m.id<'0114'))db.prepare('INSERT INTO host_schema_updates(id) VALUES(?)').run(m.id);
  return db;
