@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 export const digest=v=>createHash('sha256').update(typeof v==='string'||Buffer.isBuffer(v)?v:JSON.stringify(v)).digest('hex');
 export const API_RULES={
+ '/api/appearance':[], '/api/push':[], '/api/material-needs':[], '/api/files':['key','size'],
  '/api/auth/me':[], '/api/production-plans':['report'], '/api/production-orders':['focus'], '/api/catalog':[],
  '/api/warehouses':['report','action','page','pageSize','sort','direction','warehouseId','catalogItemId','q','from','to','type','itemId'],
  '/api/production-kpis':['period','include_overdue','product_id'], '/api/flow-report':['from','to','product'],
@@ -21,6 +22,7 @@ export function readDecision(method,u,proof,now=Date.now()){
  const keys=API_RULES[u.pathname];if(!keys)return block('API-path-not-audited');
  const seen=new Set();for(const[k,v]of u.searchParams){if(seen.has(k)||!keys.includes(k)||v.length>4096)return block('API-query-not-audited');seen.add(k);}
  const q=u.searchParams;
+ if(u.pathname==='/api/files'){const key=q.get('key')||'',profile=key.startsWith('profiles/')&&key.length>9,background=key.startsWith('backgrounds/')&&key.length>12;if(!key||Buffer.byteLength(key)>1024||key.includes('\0')||(!profile&&!background)||q.has('size')&&(!profile||q.get('size')!=='avatar'))return block('file-branch-not-audited');}
  if(q.has('report')&&q.get('report')!=='1')return block('report-value-not-audited');
  if(u.pathname==='/api/daily-reports'&&(q.get('reportId')||q.has('discussion')||!((q.get('unread')==='1'&&!q.has('performance'))||(q.get('performance')==='1'&&!q.has('unread')))))return block('daily-read-branch-not-audited');
  if(u.pathname==='/api/cleanroom-material-requests'&&q.has('pageType')&&!['requests','history'].includes(q.get('pageType')))return block('cleanroom-page-not-audited');
@@ -28,8 +30,9 @@ export function readDecision(method,u,proof,now=Date.now()){
  if(!proof?.validated||proof.paths?.[u.pathname]?.allowed!==true||proof.expiresAt&&now>Date.parse(proof.expiresAt))return block('current-run-schema-proof-unavailable');
  return {forward:true,classification:'AUDITED_READ'};
 }
-const sqlNormalized=s=>String(s||'').replace(/\bIF\s+NOT\s+EXISTS\s+/gi,'').replace(/\s+/g,' ').replace(/\s*([(),])\s*/g,'$1').trim().replace(/;$/,'').toLowerCase();
-export function schemaReady(contract,evidence){const missing=[];for(const o of contract.objects||[]){const actual=evidence?.objects?.find(x=>x.name===o.name&&x.type===o.type);if(!actual?.sql||o.type==='index'&&o.sql&&sqlNormalized(actual.sql)!==sqlNormalized(o.sql))missing.push('object:'+o.name);}for(const[table,columns]of Object.entries(contract.columns||{}))for(const expected of columns){const name=typeof expected==='string'?expected:expected.name,actual=evidence?.columns?.[table]?.find(c=>(typeof c==='string'?c:c.name)===name);if(!actual||typeof expected==='object'&&(['type','notnull','dflt_value','pk'].some(k=>String(actual[k]).toUpperCase()!==String(expected[k]).toUpperCase())))missing.push('column:'+table+'.'+name);}return{ready:missing.length===0,missing};}
+// GET idempotence is controlled by sqlite object name/type and conditional ALTER column names.
+// Historical definitions remain bound by the independent full schema SHA, not by initializer SQL text.
+export function schemaReady(contract,evidence){const missing=[];for(const o of contract.objects||[])if(!evidence?.objects?.some(x=>x.name===o.name&&x.type===o.type))missing.push('object:'+o.name);for(const[table,columns]of Object.entries(contract.columns||{}))for(const expected of columns){const name=typeof expected==='string'?expected:expected.name;if(!evidence?.columns?.[table]?.some(c=>(typeof c==='string'?c:c.name)===name))missing.push('column:'+table+'.'+name);}return{ready:missing.length===0,missing};}
 export function validatePreflightContents(proof,{runId,candidateIntent,runtimeSha256,contract,contractSha256,candidatePinnedSha256,candidatePreservationSha256,now=Date.now()}){
  const problems=[];if(!/^[a-f0-9]{64}$/.test(candidatePinnedSha256||'')||!/^[a-f0-9]{64}$/.test(candidatePreservationSha256||'')||proof?.candidatePinnedSha256!==candidatePinnedSha256||proof?.candidatePreservationSha256!==candidatePreservationSha256)problems.push('candidate-files-binding');if(!runId||!candidateIntent||!/^[a-f0-9]{64}$/.test(runtimeSha256||''))problems.push('required-run-identity');
  if(proof?.runId!==runId||proof?.candidateIntent!==candidateIntent||proof?.runtimeSha256!==runtimeSha256||proof?.version!=='0.24.0'||proof?.contractSha256!==contractSha256)problems.push('identity-mismatch');

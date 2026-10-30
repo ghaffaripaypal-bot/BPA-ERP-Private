@@ -4,6 +4,7 @@
  * No --origin override, login, APIRequestContext, trace, HAR, storageState or raw-row logs.
  */
 import fs from 'node:fs/promises';
+import {selectLiveProgram,programCompletion} from './live-program-selection.mjs';
 import {runFreshHostPreflight} from './live-authenticated-preflight.mjs';
 import {readDecision} from './live-read-safety.mjs';
 import {displayReportDate} from '../../app/lib/daily-work-report.mjs';
@@ -15,7 +16,7 @@ import {join,dirname} from 'node:path';
 import {performance} from 'node:perf_hooks';
 
 const BASE='https://erp.evotecmed.com', VERSION='0.24.0';
-const ROOT=dirname(fileURLToPath(import.meta.url)), PRIVATE=join(ROOT,'live-private');
+const ROOT=dirname(fileURLToPath(import.meta.url));let selection;try{selection=selectLiveProgram(process.argv.slice(2));}catch{console.error('INVALID_LIVE_PROGRAM_ARGUMENTS');process.exit(2);}const PRIVATE=join(ROOT,selection.outputDirectoryName);
 const hash=value=>createHash('sha256').update(typeof value==='string'||Buffer.isBuffer(value)?value:JSON.stringify(value)).digest('hex');
 const latin=value=>String(value??'').replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
 const num=value=>Number(latin(value).replace(/[٬,٪%\s]/g,'').replace('٫','.'));
@@ -25,20 +26,22 @@ const route=(view,extra={})=>'/?'+new URLSearchParams({view,...extra});
 function safeRoute(value){const u=new URL(value,BASE),q={};for(const [key,val]of u.searchParams){q[key]=/^(view|report|period|include_overdue|performancePeriod|performanceLow|performanceHigh|performanceDate|from|to)$/.test(key)?val:hash(val).slice(0,16);}return u.pathname+(Object.keys(q).length?'?'+new URLSearchParams(q):'');}
 
 if(!process.argv.includes('--run')){
- console.log(JSON.stringify({mode:'offline-no-execution',origin:BASE,version:VERSION,usage:'node output/release-0240/live-acceptance.mjs --run',privateOutputs:'output/release-0240/live-private',readOnly:true}));
+ console.log(JSON.stringify({mode:'offline-no-execution',origin:BASE,version:VERSION,usage:'node output/release-0240/live-acceptance.mjs --run [--attempt=2 --resume-after-scope-1440]',selectedProgram:selection.selectedProgram,privateOutputs:PRIVATE,readOnly:true}));
  process.exit(0);
 }
 
 // Fresh authenticated host collection is mandatory and cannot be replaced by caller JSON.
-let safetyProof;try{safetyProof=await runFreshHostPreflight();}catch{console.error('READONLY_PREFLIGHT_UNAVAILABLE: immutable candidate metadata and fresh authenticated host observation required before session/browser access.');process.exit(2);}
+try{await fs.mkdir(PRIVATE,{recursive:false,mode:0o700});}catch{console.error('PRIVATE_OUTPUT_ALREADY_EXISTS_OR_UNAVAILABLE: select a new attempt; existing evidence is never overwritten.');process.exit(2);}
+let safetyProof;try{safetyProof=await runFreshHostPreflight({attempt:selection.attempt});}catch{console.error('READONLY_PREFLIGHT_UNAVAILABLE: immutable candidate metadata and fresh authenticated host observation required before session/browser access.');process.exit(2);}
 
-await fs.mkdir(PRIVATE,{recursive:true});
+// The selected private output directory was created exclusively before any credentials/network.
 const contracts=JSON.parse(await fs.readFile(join(ROOT,'live-ac-contracts.json'),'utf8'));
 const ids=contracts.flatMap(c=>[...c.acceptance_criteria.matchAll(/(RPT-\d+-AC-\d+):/g)].map(m=>m[1]));
 const requirements=ledger(ids);
 const observerErrors=[];
+const diagnostics=[];let diagnosticPageSequence=0;
 const evidence=[],network=[],blocked=[],samples=[],pending=new Set(),bodies=[],requestMeta=new WeakMap();
-const run={schemaVersion:1,origin:BASE,expectedVersion:VERSION,startedAt:new Date().toISOString(),roleCoverage:['existing-manager-only'],otherRoles:'UNAVAILABLE',serverCold:'unknown',businessWritesForwarded:0,loginOrSessionCreation:false,scope:'real published API and UI unless explicitly browser-response-simulation',firstFailure:null};
+const run={schemaVersion:1,attempt:selection.attempt,selectedProgram:selection.selectedProgram,origin:BASE,expectedVersion:VERSION,startedAt:new Date().toISOString(),roleCoverage:['existing-manager-only'],otherRoles:'UNAVAILABLE',serverCold:'unknown',businessWritesForwarded:0,loginOrSessionCreation:false,scope:'real published API and UI unless explicitly browser-response-simulation',firstFailure:null};
 let browser,page,context,active={width:null,timezone:null,scope:null,route:null,cacheMode:null},artifactSequence=0,phase='preflight',step='session-file';
 const known={plan:new Set(),order:new Set(),lot:new Set()};
 function remember(value,key='',sets=known){
@@ -49,7 +52,7 @@ function remember(value,key='',sets=known){
 }
 function rowCounts(data){return Object.fromEntries(Object.entries(data||{}).filter(([,v])=>Array.isArray(v)).map(([k,v])=>[k,v.length]));}
 function summaries(){return ids.map(id=>summarize(id,evidence,requirements,run.completedReadOnlyProgram===true));}
-async function flush(){await fs.writeFile(join(PRIVATE,'result.json'),JSON.stringify({...run,finishedAt:new Date().toISOString(),AC:summaries(),requiredFacetMatrix:requirements,observerErrors:observerErrors.map(({page,...e})=>e),evidence,samples,network,blocked},null,2));}
+async function flush(){await fs.writeFile(join(PRIVATE,'result.json'),JSON.stringify({...run,finishedAt:new Date().toISOString(),AC:summaries(),requiredFacetMatrix:requirements,observerErrors:observerErrors.map(({page,...e})=>e),evidence,samples,network,blocked,diagnostics},null,2));}
 async function shot(label){if(!page||page.isClosed())return null;const path=join(PRIVATE,`${String(++artifactSequence).padStart(3,'0')}-${label}.png`);try{await page.screenshot({path,fullPage:true,mask:[page.locator('.top-actions,.sidebar-user,.profile,.scope-warning,.dr-report-body,.dr-person-performance,.action-examples,tbody,.report-chart-point>b,.sidebar-profile')],maskColor:'#303844',timeout:12000});return path;}catch{return null;}}
 async function note(id,assertion,status='PASS',extra={}){evidence.push({AC:id,...active,'GET/status':extra.httpStatus??null,dataAvailable:status!=='UNAVAILABLE',status,uiMs:null,apiMs:null,serverCold:'unknown',assertion,artifact:null,...extra});await flush();}
 async function check(id,assertion,truth,extra={}){if(truth)return note(id,assertion,'PASS',extra);const artifact=await shot('failure');await note(id,assertion,'FAIL',{...extra,artifact});run.firstFailure={AC:id,assertion,phase,step};await flush();throw Error('LIVE_ACCEPTANCE_FAILURE');}
@@ -79,10 +82,15 @@ async function guardedContext(width,timezone,skew=0){
  c.on('page',p=>observe(p));return c;
 }
 function observe(p){
- p.on('request',r=>{const u=new URL(r.url());if(u.origin===BASE&&u.pathname.startsWith('/api/')&&r.method()==='GET'&&readDecision(r.method(),u,safetyProof).forward){pending.add(r);requestMeta.set(r,{start:performance.now(),wall:Date.now(),path:u.pathname,keys:[...u.searchParams.keys()].sort(),scopeHash:hash(u.search)});}});
+ const diag=p.__acceptanceDiagnostics={page:++diagnosticPageSequence,frameNavigations:0,documentRequests:0,pageErrors:0,lastLoaderHash:null};
+ p.on('pageerror',error=>{diag.pageErrors++;diagnostics.push({kind:'pageerror',page:diag.page,at:new Date().toISOString(),messageHash:hash(String(error?.message||error))});});
+ p.on('framenavigated',frame=>{if(frame!==p.mainFrame())return;diag.frameNavigations++;diagnostics.push({kind:'main-frame-navigation',page:diag.page,at:new Date().toISOString(),route:safeRoute(frame.url()),frameNavigations:diag.frameNavigations,documentRequests:diag.documentRequests});});
+ void p.context().newCDPSession(p).then(async cdp=>{cdp.on('Network.requestWillBeSent',e=>{if(e.type!=='Document')return;diag.documentRequests++;diag.lastLoaderHash=hash(e.loaderId||'').slice(0,16);diagnostics.push({kind:'document-loader',page:diag.page,at:new Date().toISOString(),loaderHash:diag.lastLoaderHash,route:safeRoute(e.request.url),documentRequests:diag.documentRequests});});await cdp.send('Network.enable');}).catch(error=>diagnostics.push({kind:'diagnostic-observer-unavailable',page:diag.page,messageHash:hash(String(error?.message||error))}));
+ p.on('request',r=>{const u=new URL(r.url());if(u.origin===BASE&&u.pathname.startsWith('/api/')&&r.method()==='GET'&&readDecision(r.method(),u,safetyProof).forward){pending.add(r);requestMeta.set(r,{start:performance.now(),wall:Date.now(),path:u.pathname,keys:[...u.searchParams.keys()].sort(),scopeHash:hash(u.search),diagnosticPage:p.__acceptanceDiagnostics?.page,documentRequests:p.__acceptanceDiagnostics?.documentRequests,loaderHash:p.__acceptanceDiagnostics?.lastLoaderHash});}});
  p.on('requestfailed',r=>{const meta=requestMeta.get(r);if(meta)observerErrors.push({...meta,page:p,kind:'request-failed',at:performance.now()});pending.delete(r);});
  p.on('response',async response=>{const r=response.request(),meta=requestMeta.get(r);if(!meta)return;try{const buffer=await response.body(),end=performance.now(),date=response.headers()['date'];let data;try{data=JSON.parse(buffer.toString('utf8'));}catch{}const entry={...meta,status:response.status(),apiMs:Math.round(end-meta.start),bytes:buffer.length,sha256:hash(buffer),rowCounts:rowCounts(data),serverDate:date||null};network.push(entry);bodies.push({response,url:new URL(response.url()),data,entry,page:p,at:end,simulation:!!p.context().__simulation});remember(data);}catch{observerErrors.push({...meta,page:p,kind:'body-read-failed',at:performance.now()});}finally{pending.delete(r);}});
 }
+async function stopDiagnostics(p){if(!p||p.isClosed())return{available:false};const result={available:true,counters:p.__acceptanceDiagnostics||null};try{result.document=await p.evaluate(()=>({timeOrigin:performance.timeOrigin,readyState:document.readyState,bootstrap:!!document.querySelector('.session-loading'),sessionError:!!document.querySelector('#session-error-title'),variance:!!document.querySelector('.consumption-variance-page')}));result.route=safeRoute(p.url());}catch(error){result.documentErrorHash=hash(String(error?.message||error));}try{result.currentAuth=await p.evaluate(async()=>{const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);try{const r=await fetch('/api/auth/me',{method:'GET',cache:'no-store',credentials:'same-origin',signal:controller.signal}),data=await r.json();return{status:r.status,manager:data?.user?.id==='usr-milad-zamani'};}finally{clearTimeout(timer);}});}catch(error){result.currentAuth={available:false,errorHash:hash(String(error?.message||error))};}return result;}
 async function settle(p){
  const end=performance.now()+45000;let quiet=0;
  while(performance.now()<end){const n=[...pending].filter(r=>r.frame()?.page()===p).length;if(!n){if(!quiet)quiet=performance.now();if(performance.now()-quiet>120){await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));return;}}else quiet=0;await new Promise(resolve=>setTimeout(resolve,30));}
@@ -336,16 +344,17 @@ try{
  const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright').catch(()=>import(pathToFileURL(join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs')).href));
  try{browser=await chromium.launch({channel:'chrome',headless:true});}catch{browser=await chromium.launch({channel:'msedge',headless:true});}
  context=await guardedContext(1440,'Asia/Tehran');page=await context.newPage();step='verify existing session';await page.goto(BASE+'/api/auth/me',{waitUntil:'domcontentloaded'});const me=JSON.parse(await page.locator('body').innerText());if(me.user?.id!=='usr-milad-zamani'){run.firstFailure={phase:'preflight',status:'SESSION_EXPIRED',assertion:'existing manager identity not accepted; no login attempted'};await flush();throw Error('SESSION_EXPIRED');}await note('PREFLIGHT','GET auth/me confirms intended existing manager identity','PASS',{httpStatus:200});await context.close();
- await clocks();
+ if(!selection.partial)await clocks();
  for(const width of [1440,390]){
   context=await guardedContext(width,'Asia/Tehran');page=await context.newPage();active={width,timezone:'Asia/Tehran',scope:null,route:null,cacheMode:'browser-cold-cache-disabled'};const cdp=await context.newCDPSession(page);page.__acceptanceCdp=cdp;await cdp.send('Network.enable');await cdp.send('Network.setCacheDisabled',{cacheDisabled:true});
-  await scopeAndSurplus(page);await variance(page);
+  if(!(selection.partial&&width===1440))await scopeAndSurplus(page);await variance(page);
   // A new browser context for each performance-bound cold route; warm repeats keep its normal cache.
   for(const operation of [alerts,archive,audit]){await context.close();context=await guardedContext(width,'Asia/Tehran');page=await context.newPage();active={width,timezone:'Asia/Tehran',scope:null,route:null,cacheMode:'browser-cold-cache-disabled'};const coldCdp=await context.newCDPSession(page);page.__acceptanceCdp=coldCdp;await coldCdp.send('Network.enable');await coldCdp.send('Network.setCacheDisabled',{cacheDisabled:true});await operation(page);}
   await charts(page);await context.close();
  }
- await wire();await boundaries();run.completedReadOnlyProgram=true;await flush();console.log(JSON.stringify({status:'EXECUTION_FINISHED_REVIEW_OPEN',version:VERSION,summary:summaries().reduce((a,r)=>(a[r.status]=(a[r.status]||0)+1,a),{}),businessWritesForwarded:0,result:'output/release-0240/live-private/result.json'}));
+ await wire();await boundaries();Object.assign(run,programCompletion(selection));await flush();console.log(JSON.stringify({status:selection.partial?'SELECTED_PARTIAL_PROGRAM_FINISHED_REVIEW_OPEN':'EXECUTION_FINISHED_REVIEW_OPEN',selectedProgram:selection.selectedProgram,version:VERSION,summary:summaries().reduce((a,r)=>(a[r.status]=(a[r.status]||0)+1,a),{}),businessWritesForwarded:0,result:join(PRIVATE,'result.json')}));
 }catch(error){
+ run.stopDiagnostics=await stopDiagnostics(page);
  if(!run.firstFailure){run.firstFailure={phase,step,status:'OPERATOR_OR_UI_FAILURE',errorHash:hash(String(error?.message||error)),assertion:'required operator step could not finish; inspect private artifact and source before interpreting as product regression'};const artifact=await shot('operator-stop');await note('OPERATOR',phase+' / '+step+' interrupted','UNAVAILABLE',{artifact,errorHash:run.firstFailure.errorHash});}
- await flush();console.error(JSON.stringify({status:'STOPPED_NONZERO',phase:run.firstFailure.phase,AC:run.firstFailure.AC||null,code:run.firstFailure.status||'LIVE_ACCEPTANCE_FAILURE',businessWritesForwarded:0,proof:'output/release-0240/live-private/result.json'}));process.exitCode=1;
+ await flush();console.error(JSON.stringify({status:'STOPPED_NONZERO',phase:run.firstFailure.phase,AC:run.firstFailure.AC||null,code:run.firstFailure.status||'LIVE_ACCEPTANCE_FAILURE',businessWritesForwarded:0,proof:join(PRIVATE,'result.json'),selectedProgram:selection.selectedProgram}));process.exitCode=1;
 }finally{await browser?.close();}

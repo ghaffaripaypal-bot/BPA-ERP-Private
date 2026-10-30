@@ -1,4 +1,6 @@
 import fs from 'node:fs/promises';
+import {selectLiveProgram} from './live-program-selection.mjs';
+import {recordedTerminalMessageBound} from './provider-binding.mjs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {execFileSync} from 'node:child_process';
@@ -13,7 +15,7 @@ export function validateCandidateMetadata(files,currentHead,now=Date.now()){
  if(!binding.runId||binding.commit!==currentHead||!/^[a-f0-9]{40}$/.test(currentHead)||!sha(binding.contextDigest)||!sha(binding.intent)||!sha(binding.backupSha256)||!binding.backupKey)fail();
  if(p.descriptor?.version!=='0.24.0'||e.prepared?.intent?.version!=='0.24.0'||e.prepared.intent.commit!==currentHead||digest(e.prepared.text)!==binding.intent||!same(JSON.parse(e.prepared.text),e.prepared.intent)||e.prepared.intent.backup?.restored!==true)fail();
  if(!same(e.binding,binding)||!same(v.binding,binding)||!same(a.binding,binding)||v.verified!==true||a.active!==true||a.version!=='0.24.0'||a.acceptancePending!==true)fail();
- if(t.app!=='bpa-erp-copy-20261015'||t.runId!==binding.runId||t.commit!==currentHead||t.contextDigest!==binding.contextDigest||t.intent!==binding.intent||t.record?.state!=='READY'||t.record?.type!=='DEPLOY'||t.record?._id!==v.terminalReleaseId||t.record?.message!==t.message||t.baselineIds?.includes(t.record._id)||!t.baselineIds?.includes(t.anchor))fail();
+ if(t.app!=='bpa-erp-copy-20261015'||t.runId!==binding.runId||t.commit!==currentHead||t.contextDigest!==binding.contextDigest||t.intent!==binding.intent||t.record?.state!=='READY'||t.record?.type!=='DEPLOY'||t.record?._id!==v.terminalReleaseId||!recordedTerminalMessageBound(t,{identity:{version:p.descriptor.version,...binding},runtimeDigest:digest(Object.keys(p.runtime||{}).sort().map(n=>[n,p.runtime[n]])),runtimeFiles:Object.keys(p.runtime||{}).length})||t.baselineIds?.includes(t.record._id)||!t.baselineIds?.includes(t.anchor))fail();
  if(v.migration?.verified!==true||v.migration?.preservingRows!==true||v.migration?.intent!==binding.intent||v.migration?.backup!==binding.backupKey||v.actual?.verified!==true||v.actual?.version!=='0.24.0'||v.actual?.enabled!=='0'||!sha(v.actual?.full?.schemaSha256)||v.actual.full.integrity!=='ok'||v.actual.full.foreignKeys!==0)fail();
  const dates=[t.startedAt,t.record.createdAt,v.at,a.at].map(Date.parse);if(dates.some(d=>!Number.isFinite(d)||d>now)||dates.some((d,i)=>i&&d<dates[i-1])||now-dates.at(-1)>86400000)fail();
  const runtime=p.runtime;if(!runtime||!Object.keys(runtime).length||Object.entries(runtime).some(([n,h])=>!sha(h)||path.isAbsolute(n)||n.split(/[\\/]/).includes('..')))fail();
@@ -29,7 +31,9 @@ export function stagePreflightPlan(moduleBytes,contractBytes,config,nonce=random
  const final=`(async()=>{${common}const check=(name,expected)=>{const file=dir+'/'+name,s=fs.lstatSync(file);if(!s.isFile()||s.isSymbolicLink()||s.nlink!==1)throw Error('PREFLIGHT_TMP_KIND');const b=fs.readFileSync(file);if(hash(b)!==expected)throw Error('PREFLIGHT_TMP_SHA');return b;};check('collector.mjs','${digest(bytes[0])}');const contractBytes=check('contract.json','${digest(bytes[1])}');const m=await import(require('node:url').pathToFileURL(dir+'/collector.mjs').href);const result=await m.collectReadOnlyPreflight({...${JSON.stringify(config)},contractBytes,acceptanceNonce:${JSON.stringify(nonce)}});console.log('BPA_RELEASE_RESULT '+JSON.stringify(result));})()`;
  scripts.push(final);for(const script of scripts)liaraMaintenanceCommand(script);return{scripts,nonce,dir};
 }
-export async function runFreshHostPreflight(){
+export async function savePreflightObservation(proof,attempt=null){const selected=selectLiveProgram(attempt===null?[]:['--attempt='+attempt]),file=path.join(HERE,selected.preflightObservationName);await fs.writeFile(file,JSON.stringify(proof,null,2),{mode:0o600,flag:'wx'});return file;}
+export async function runFreshHostPreflight({attempt=null}={}){
+ const selected=selectLiveProgram(attempt===null?[]:['--attempt='+attempt]),observationFile=path.join(HERE,selected.preflightObservationName);try{await fs.lstat(observationFile);throw Error('PREFLIGHT_OBSERVATION_ALREADY_EXISTS');}catch(error){if(error.code!=='ENOENT')throw error;}
  // Fixed files only. A caller-supplied JSON, digest, database path or --preflight argument is never an input.
  const files={__bytes:{}};for(const name of FIXED_CANDIDATE_FILES){const file=path.join(HERE,name),s=await fs.lstat(file);if(!s.isFile()||s.isSymbolicLink())throw Error('CANDIDATE_METADATA_FILE');const b=await fs.readFile(file);files.__bytes[name]=b;files[name]=JSON.parse(b);}
  const head=execFileSync('git',['rev-parse','HEAD'],{cwd:ROOT,encoding:'utf8',windowsHide:true}).trim(),bound=validateCandidateMetadata(files,head);
@@ -42,5 +46,5 @@ export async function runFreshHostPreflight(){
  for(const name of FIXED_CANDIDATE_FILES)if(digest(await fs.readFile(path.join(HERE,name)))!==digest(files.__bytes[name]))throw Error('CANDIDATE_METADATA_CHANGED_DURING_PREFLIGHT');
  if(proof?.acceptanceNonce!==plan.nonce)throw Error('FRESH_AUTHENTICATED_OBSERVATION_REQUIRED');
  const validation=validatePreflightContents(proof,{...config,contract,contractSha256:digest(contractBytes)});if(!validation.valid)throw Error('FRESH_HOST_PREFLIGHT_UNAVAILABLE');
- await fs.writeFile(path.join(HERE,'live-preflight-observation.json'),JSON.stringify(proof,null,2),{mode:0o600});return validation.proof;
+ await savePreflightObservation(proof,attempt);return validation.proof;
 }

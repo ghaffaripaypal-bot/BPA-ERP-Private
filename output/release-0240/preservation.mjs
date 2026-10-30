@@ -36,3 +36,24 @@ export async function objectDigest(directory){
   }
  }await walk();return {count:entries.length,sha256:createHash('sha256').update(JSON.stringify(entries)).digest('hex')};
 }
+// Self-contained readonly logical backup identity; never invokes FileBucket.list/init.
+export async function logicalObjectDigest(directory){
+ const hash=value=>createHash('sha256').update(value).digest('hex'),validDirectory=async file=>{const s=await fs.lstat(file);if(!s.isDirectory()||s.isSymbolicLink())throw Error('LOGICAL_OBJECT_DIRECTORY');},validFile=async file=>{const s=await fs.lstat(file);if(!s.isFile()||s.isSymbolicLink())throw Error('LOGICAL_OBJECT_FILE');return s;},canonical=value=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])])):value;
+ await validDirectory(directory);const refs=path.join(directory,'refs'),blobs=path.join(directory,'blobs');await validDirectory(refs);await validDirectory(blobs);
+ for(const name of await fs.readdir(blobs)){if(!/^[-a-z0-9]+$/.test(name))throw Error('LOGICAL_OBJECT_BLOB_NAME');await validFile(path.join(blobs,name));}
+ const entries=[],keys=new Set();let bytes=0;
+ for(const name of(await fs.readdir(refs)).sort()){
+  const file=path.join(refs,name);await validFile(file);
+  if(/^[a-f0-9]{64}\.[-a-z0-9]+\.tmp$/.test(name))continue;
+  if(!/^[a-f0-9]{64}\.json$/.test(name))throw Error('LOGICAL_OBJECT_REF_NAME');
+  const data=JSON.parse(await fs.readFile(file,'utf8'));
+  if(typeof data.key!=='string'||!data.key||Buffer.byteLength(data.key)>1024||data.key.includes('\0')||name!==hash(data.key)+'.json'||keys.has(data.key))throw Error('LOGICAL_OBJECT_REF_KEY');keys.add(data.key);
+  if(typeof data.blob!=='string'||!/^[-a-z0-9]+$/.test(data.blob)||!Number.isSafeInteger(data.size)||data.size<0||!/^[a-f0-9]{64}$/.test(data.etag||''))throw Error('LOGICAL_OBJECT_METADATA');
+  const bodyFile=path.join(blobs,data.blob),stat=await validFile(bodyFile),body=await fs.readFile(bodyFile),bodySha256=hash(body);
+  if(stat.size!==data.size||body.length!==data.size||bodySha256!==data.etag)throw Error('LOGICAL_OBJECT_CONTENT');
+  if(typeof data.uploaded!=='string'||!Number.isFinite(Date.parse(data.uploaded)))throw Error('LOGICAL_OBJECT_UPLOADED');
+  for(const key of ['httpMetadata','customMetadata'])if(!data[key]||typeof data[key]!=='object'||Array.isArray(data[key]))throw Error('LOGICAL_OBJECT_METADATA');
+  entries.push([data.key,bodySha256,data.size,data.etag,new Date(data.uploaded).toISOString(),canonical(data.httpMetadata),canonical(data.customMetadata)]);bytes+=data.size;
+ }
+ entries.sort(([a],[b])=>a<b?-1:a>b?1:0);return{count:entries.length,bytes,sha256:hash(JSON.stringify(entries))};
+}

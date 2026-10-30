@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 1,
+  "outcome": "NOT_ACCEPTED_ROLLED_BACK",
+  "candidateCommit": "2652c092483a79eef034772ee8c93b4855d00c80",
+  "activeVersion": "0.23.1",
+  "activeCodeCommit": "ac0569505b15bcde87ffca0a610cbb5a8c0681c2",
+  "rollbackVerifiedAt": "2026-10-30T07:03:50.504Z",
+  "rollbackReleaseId": "6ae43dbcbfcdebeb12b6fa89",
+  "rollbackRuntimeFiles": 96,
+  "rollbackDatabaseRestore": false,
+  "allCurrentCellsAndObjectsEqualBeforeEnable": true,
+  "postEnableIntegrity": "ok",
+  "postEnableForeignKeys": 0,
+  "unit": {
+    "status": "PASS",
+    "summary": "۲۸۹ فایل؛ ۲۳۲۰ موفق، صفر شکست، یک کنارگذاری شاخهٔ جایگزین؛ همان مورد جداگانه ۱ موفق/صفر کنارگذاری.",
+    "reason": "اجرای اولیهٔ ناموفق حفظ شده؛ اجرای کامل تازه پس از اصلاح fixture و بازبینی مستقل سبز است."
+  },
+  "browser": {
+    "status": "PASS",
+    "summary": "۱۲۳ فایل و ۲۲۸ تست منحصربه‌فرد موفق؛ صفر فایل نامشخص.",
+    "reason": "۵۵ فایل پیش از ری‌استارت + ۶۸ فایل ادامه؛ چهار شکست اولیه حفظ و چهار بازاجرای موفق ثبت شده‌اند. کد برنامه و مرورگر در cohortها یکسان است."
+  },
+  "ciRun": 41009981489,
+  "freshBackup": {
+    "sha256": "0a4e53ab7f8c9dd04b74f95f2b3c922329fae54470ab794313d76a9eee7899fe",
+    "tables": 172,
+    "rows": 37537,
+    "logicalObjects": 24,
+    "independentRestore": true
+  },
+  "failedAcceptance": {
+    "id": "RPT-05-AC-06",
+    "uiMs": 5247.614999999998,
+    "apiMs": 2289,
+    "limitMsExclusive": 2000,
+    "cacheMode": "browser-cold-cache-disabled",
+    "serverCold": "unknown",
+    "completedApiBodies": true,
+    "adapterStatus": "VERIFIED",
+    "skeletonMs": 2396
+  },
+  "liveAttempts": [
+    {
+      "PASS": 210,
+      "UNAVAILABLE": 24,
+      "UNVERIFIED_WRITE": 1
+    },
+    {
+      "PASS": 13,
+      "UNAVAILABLE": 1,
+      "FAIL": 1
+    }
+  ],
+  "businessWritesForwarded": [
+    0,
+    0
+  ],
+  "availability": {
+    "intervalApproxSeconds": 2,
+    "exactDowntimeClaimed": false,
+    "non401ObservationIntervals": [
+      {
+        "last401Before": "2026-10-30T05:59:01.660Z",
+        "firstNon401": "2026-10-30T05:59:03.911Z",
+        "lastNon401": "2026-10-30T06:20:05.504Z",
+        "statuses": [
+          "503"
+        ],
+        "first401After": "2026-10-30T06:20:07.748Z"
+      },
+      {
+        "last401Before": "2026-10-30T06:20:07.748Z",
+        "firstNon401": "2026-10-30T06:20:10.006Z",
+        "lastNon401": "2026-10-30T06:20:10.006Z",
+        "statuses": [
+          "503"
+        ],
+        "first401After": "2026-10-30T06:20:12.250Z"
+      },
+      {
+        "last401Before": "2026-10-30T06:46:19.596Z",
+        "firstNon401": "2026-10-30T06:46:21.833Z",
+        "lastNon401": "2026-10-30T06:46:24.134Z",
+        "statuses": [
+          "503"
+        ],
+        "first401After": "2026-10-30T06:46:26.379Z"
+      },
+      {
+        "last401Before": "2026-10-30T06:46:28.631Z",
+        "firstNon401": "2026-10-30T06:46:30.876Z",
+        "lastNon401": "2026-10-30T06:56:41.590Z",
+        "statuses": [
+          "503"
+        ],
+        "first401After": "2026-10-30T06:56:43.845Z"
+      },
+      {
+        "last401Before": "2026-10-30T06:56:43.845Z",
+        "firstNon401": "2026-10-30T06:56:46.159Z",
+        "lastNon401": "2026-10-30T06:56:46.159Z",
+        "statuses": [
+          "503"
+        ],
+        "first401After": "2026-10-30T06:56:48.400Z"
+      },
+      {
+        "last401Before": "2026-10-30T06:56:50.653Z",
+        "firstNon401": "2026-10-30T06:56:52.904Z",
+        "lastNon401": "2026-10-30T06:57:15.418Z",
+        "statuses": [
+          "502",
+          "503"
+        ],
+        "first401After": "2026-10-30T06:57:18.670Z"
+      }
+    ]
+  },
+  "beads": {
+    "release": "bpa_erp-apk.4.9",
+    "failure": "bpa_erp-apk.4.5.1",
+    "liveGatedCardsClosed": false
+  }
+}
