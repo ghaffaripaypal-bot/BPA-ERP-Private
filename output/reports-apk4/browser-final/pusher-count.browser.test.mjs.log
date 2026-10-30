@@ -1,0 +1,19 @@
+TAP version 13
+# PUSHER_BROWSER fixture-ready
+# PUSHER_BROWSER vite-ready
+# PUSHER_BROWSER page-ready
+# Subtest: the real ModuleForm submits pusher count 200 above the speed range without native validity blocking
+ok 1 - the real ModuleForm submits pusher count 200 above the speed range without native validity blocking
+  ---
+  duration_ms: 11997.541
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 13098.6636

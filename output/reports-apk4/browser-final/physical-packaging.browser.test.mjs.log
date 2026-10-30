@@ -1,0 +1,22 @@
+TAP version 13
+# Subtest: count actual handoff then complete only carton materials 1440
+ok 1 - count actual handoff then complete only carton materials 1440
+  ---
+  duration_ms: 5600.7688
+  type: 'test'
+  ...
+# Subtest: count actual handoff then complete only carton materials 390
+ok 2 - count actual handoff then complete only carton materials 390
+  ---
+  duration_ms: 4448.9837
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 10925.749

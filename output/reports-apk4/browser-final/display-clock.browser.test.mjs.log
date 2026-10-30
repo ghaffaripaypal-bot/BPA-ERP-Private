@@ -1,0 +1,16 @@
+TAP version 13
+# Subtest: actual shared header/report clock renders Tehran at 1440/390 with device skew; XLSX preserves captured server stamp
+ok 1 - actual shared header/report clock renders Tehran at 1440/390 with device skew; XLSX preserves captured server stamp
+  ---
+  duration_ms: 60458.4346
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 62881.6462

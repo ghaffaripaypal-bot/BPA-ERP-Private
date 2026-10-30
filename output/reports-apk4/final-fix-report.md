@@ -81,3 +81,10 @@ GREEN کل فایل پوشش‌دهنده با فرمان دقیق زیر: **۴�
 این پیوست همراه تغییر تست و دو فایل شواهد در کامیت محدود با عنوان `test(reports): follow extracted audit component in structural check` ثبت می‌شود؛ شناسهٔ نهایی کامیت در تحویل هماهنگ‌کننده اعلام می‌شود. این دور full suite، build، browser یا `pnpm test` اجرا نکرد؛ گیت کامل RED دوباره PASS نام‌گذاری نشده است. بازبینی مستقل تست و build/browser تازه با هماهنگ‌کننده است. هیچ داده واقعی، push یا انتشار انجام نشد.
 
 </div>
+
+
+## الحاق هماهنگ‌کننده — پاک‌سازی scratch از ورودی TypeScript
+
+نخستین typecheck نهایی فقط روی `output/reports-apk4/final-fix-baseline-page.tsx` خطا داشت؛ این کپی تولیدشده برای بازتولید RED، به‌دلیل پسوند tsx وارد glob کامپایل پروژه شده بود و importهای نسبی‌اش در مسیر output وجود نداشتند. محتوای آن با `823c9949:app/page.tsx` دقیقاً تطبیق داده شد؛ فقط همان فایل به `final-fix-baseline-page.tsx.txt` تغییرنام یافت و SHA256 قبل/بعد یکسان ماند. کد اجرایی، تست‌ها و tsconfig تغییر نکردند. فایل همچنان محلی و تولیدشدنی است؛ برای بازتولید آینده می‌توان همین پسوند txt را در `BPA_REPORT_PAGE_SOURCE` داد. فرمان‌های قبلی بالا شرح اجرای واقعی گذشته‌اند، نه مسیر جاری فایل.
+
+شاهد هویت و hash در `final-typecheck-scratch-disposition.json` و خطا/خروج۲ نخست در `final-typecheck-scratch-failure.log` و result همراهش حفظ است؛ آن شکست PASS نام‌گذاری نشد. بازاجرای `pnpm run typecheck` روی a9009773 خروج۰ داد (`final-typecheck-result.json`). build نهایی نیز خروج۰ داد و گیت سه فایل وابسته به dist تازه موفق شد؛ این نتایج پذیرش زنده یا full-unit تک‌اجرای سبز ادعا نمی‌کنند.

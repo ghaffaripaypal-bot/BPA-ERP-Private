@@ -1,0 +1,16 @@
+TAP version 13
+# Subtest: actual custody editors at 1440/390 keep explicit staging and enter only counted partial amount
+ok 1 - actual custody editors at 1440/390 keep explicit staging and enter only counted partial amount
+  ---
+  duration_ms: 8840.8772
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 9470.8375

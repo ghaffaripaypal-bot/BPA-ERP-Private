@@ -1,0 +1,18 @@
+TAP version 13
+# 3:32:09 AM [vite] (client) ✨ new dependencies optimized: qrcode, react-dom, xlsx-js-style, xlsx
+# 3:32:09 AM [vite] (client) ✨ optimized dependencies changed. reloading
+# Subtest: adjacent login methods, password-first second factor and optional enrollment are usable at both widths
+ok 1 - adjacent login methods, password-first second factor and optional enrollment are usable at both widths
+  ---
+  duration_ms: 13984.7987
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 14842.2257

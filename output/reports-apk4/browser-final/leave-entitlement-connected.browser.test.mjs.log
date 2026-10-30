@@ -1,0 +1,22 @@
+TAP version 13
+# Subtest: FIN14 actual payroll UI manual basis to SQLite and known/unknown direct leaves 1440
+ok 1 - FIN14 actual payroll UI manual basis to SQLite and known/unknown direct leaves 1440
+  ---
+  duration_ms: 10087.9612
+  type: 'test'
+  ...
+# Subtest: FIN14 actual payroll UI manual basis to SQLite and known/unknown direct leaves 390
+ok 2 - FIN14 actual payroll UI manual basis to SQLite and known/unknown direct leaves 390
+  ---
+  duration_ms: 10890.6043
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 22069.4162

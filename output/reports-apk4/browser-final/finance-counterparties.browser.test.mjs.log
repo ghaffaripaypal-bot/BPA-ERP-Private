@@ -1,0 +1,16 @@
+TAP version 13
+# Subtest: FIN03 picker requires explicit result, typing invalidates identity; RTL reference Excel includes every history page and inactive/cancelled records
+ok 1 - FIN03 picker requires explicit result, typing invalidates identity; RTL reference Excel includes every history page and inactive/cancelled records
+  ---
+  duration_ms: 8808.298
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 9605.0904
