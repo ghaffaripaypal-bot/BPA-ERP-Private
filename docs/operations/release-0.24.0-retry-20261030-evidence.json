@@ -1,0 +1,73 @@
+{
+  "generatedAt": "2026-10-30T10:36:02.511428+00:00",
+  "phase": "PREPUBLICATION",
+  "featureCommit": "788fe230ddebe577d23c97001d95e13afbb7a302",
+  "integrationCommit": "3502789e067825aff775c70d6bbbaaf7f3fc02d6",
+  "version": "0.24.0",
+  "sourceFiles": 1433,
+  "sourceDigest": "e287abc5a7c2e1451c777fc4ed45bdb866c937e966a472756b5aa4b79f4ac98a",
+  "sourceIdenticalToTestedFeature": true,
+  "unit": {
+    "started": "2026-10-30T10:17:23.151Z",
+    "finished": "2026-10-30T10:33:50.184Z",
+    "files": 293,
+    "tests": 2338,
+    "pass": 2337,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 1,
+    "exit": 0
+  },
+  "unitLogSha256": "dcc98386712ada40251cffb16a904b073fd7def590675992818efa83e7950207",
+  "portableSeparate": {
+    "pass": 1,
+    "fail": 0,
+    "skipped": 0,
+    "note": "same skippedcase; notadditionalunique test",
+    "logSha256": "4b04c2a8fc456b49f197699e4bf5f1942550c986880b518e70ac1bc260a40bf5"
+  },
+  "browser": {
+    "plannedFiles": 124,
+    "completedFiles": 124,
+    "failedFiles": [
+      "leave-entitlement-connected.browser.test.mjs"
+    ],
+    "tests": 230,
+    "skipped": 0,
+    "finished": "2026-10-30T10:10:23.478Z",
+    "sourceUnchanged": true
+  },
+  "browserFinalComposite": {
+    "allFiles": 124,
+    "passedFiles": 124,
+    "testCases": 230,
+    "unverifiedFiles": 0,
+    "scope": "Fresh full raw run plus independently reviewed harness-only whole-file rerun for failed leave file; initial full is NOT claimed zero-failure"
+  },
+  "browserRawFailuresPreserved": true,
+  "browserHarnessFix": {
+    "file": "tests/leave-entitlement-connected.browser.test.mjs",
+    "scope": "viewport/date/person and two stable animation frames; assertions and timeouts unchanged",
+    "trackedSourceSha256": "afa303ae38b08cc1628bef5dcde30fcfcffc006ec4aef1dddbd9cf478e225899",
+    "applicationChanged": false
+  },
+  "localControlledCold": {
+    "minMs": 3042,
+    "maxMs": 3142,
+    "under2000": false,
+    "note": "post-relay controlled scenario, notliveproof"
+  },
+  "productionPublication": "NOT_RUN",
+  "freshBackupIndependentRestore": "NOT_RUN",
+  "liveAcceptance": "NOT_RUN",
+  "maintenanceApproval": "PENDING",
+  "dataRestore": false,
+  "businessWrites": 0,
+  "historicalRuntimeReadOnlyPreflight": {
+    "version": "0.23.1",
+    "matchedRuntimeFiles": 96,
+    "integrity": "ok",
+    "foreignKeyViolations": 0,
+    "note": "readonly preflight only; notnewcandidateacceptance"
+  }
+}
