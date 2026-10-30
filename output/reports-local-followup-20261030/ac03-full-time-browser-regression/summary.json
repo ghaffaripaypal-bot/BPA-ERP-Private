@@ -1,0 +1,60 @@
+{
+  "started": "2026-10-30T13:46:25.166Z",
+  "files": [
+    "report-clock-parity.browser.test.mjs",
+    "daily-report-shell.browser.test.mjs",
+    "daily-report-mobile-unread.browser.test.mjs"
+  ],
+  "localFixturePorts": [
+    4185,
+    63337
+  ],
+  "tests": [
+    {
+      "file": "report-clock-parity.browser.test.mjs",
+      "exit": 0,
+      "passed": true,
+      "timedOut": false,
+      "watchdogMs": 900000,
+      "tests": 1,
+      "skipped": 0,
+      "sourceUnchanged": true,
+      "sourceSha256": "32844e55249f49c64ce7d61f8ffc450899a92da9cd0ed11d9ad2593816500ad4",
+      "durationMs": 35786,
+      "log": "C:\\Users\\milad\\.codex\\worktrees\\reports-apk4-feature-retry\\BPA ERP\\output\\reports-local-followup-20261030\\ac03-full-time-browser-regression\\report-clock-parity.browser.test.mjs.log"
+    },
+    {
+      "file": "daily-report-shell.browser.test.mjs",
+      "exit": 0,
+      "passed": true,
+      "timedOut": false,
+      "watchdogMs": 900000,
+      "tests": 4,
+      "skipped": 0,
+      "sourceUnchanged": true,
+      "sourceSha256": "6e22cad577ed43c4b6a15e53e35e75d967727d301c72fe4840f2e99cf0a377ee",
+      "durationMs": 16922,
+      "log": "C:\\Users\\milad\\.codex\\worktrees\\reports-apk4-feature-retry\\BPA ERP\\output\\reports-local-followup-20261030\\ac03-full-time-browser-regression\\daily-report-shell.browser.test.mjs.log"
+    },
+    {
+      "file": "daily-report-mobile-unread.browser.test.mjs",
+      "exit": 0,
+      "passed": true,
+      "timedOut": false,
+      "watchdogMs": 900000,
+      "tests": 4,
+      "skipped": 0,
+      "sourceUnchanged": true,
+      "sourceSha256": "37423a284f936fd5c7dc94a6cf1c955ef499fa8e93cb3a812f09ff2e183288cb",
+      "durationMs": 22114,
+      "log": "C:\\Users\\milad\\.codex\\worktrees\\reports-apk4-feature-retry\\BPA ERP\\output\\reports-local-followup-20261030\\ac03-full-time-browser-regression\\daily-report-mobile-unread.browser.test.mjs.log"
+    }
+  ],
+  "timeoutMs": 900000,
+  "note": "Per-test declared timeouts are preserved. Watchdog failures and skipped tests fail this run.",
+  "sourceInputs": {},
+  "finished": "2026-10-30T13:47:40.513Z",
+  "interrupted": false,
+  "sourceInputsUnchanged": true,
+  "failedFiles": []
+}

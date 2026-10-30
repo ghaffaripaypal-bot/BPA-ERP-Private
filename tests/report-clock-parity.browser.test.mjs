@@ -10,20 +10,21 @@ import {performanceFixture} from './fixtures/report-performance-api.mjs';
 import {flowFixture} from './fixtures/flow-report-data.mjs';
 import {buildFlowReport} from '../app/lib/flow-report.mjs';
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright').catch(()=>import(pathToFileURL(join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs')).href));
-const instant='2026-10-29T09:00:00.000Z',stored='2026-10-29 09:00:00',date='Thu, 29 Oct 2026 09:00:00 GMT';
-const expected='۱۴۰۵/۰۸/۰۷ ۱۲:۳۰:۰۰',epoch=Date.parse(instant);
+const instant='2026-10-29T09:00:07.000Z',stored='2026-10-29 09:00:07',date='Thu, 29 Oct 2026 09:00:07 GMT';
+const expected='۱۴۰۵/۰۸/۰۷ ۱۲:۳۰:۰۷',epoch=Date.parse(instant);
 const latin=value=>value.replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
 function seconds(text){const m=latin(text).match(/(\d{2}):(\d{2})(?::(\d{2}))?/);assert.ok(m,'visible time: '+text);return Number(m[1])*3600+Number(m[2])*60+Number(m[3]||0);}
 function sheetTime(book,sheet,label){const rows=XLSX.utils.sheet_to_json(book.Sheets[sheet],{header:1});return rows.find(r=>r[0]===label)?.[1];}
 
 // Breaks if any production consumer returns to device time, local TZ, raw SQLite
 // parsing, or a workbook stamp unrelated to its captured report instant.
-test('RPT01 same HTTP instant aligns real header, report stamps, audit/history and binary exports despite device skew',{timeout:180000},async()=>{
+test('RPT01 full submitted timestamps align list/detail with the same header/report/export instant while business dates stay separate',{timeout:180000},async()=>{
  const audit=rpt07Fixture(),daily=await performanceFixture();
  audit.db.exec('DELETE FROM audit_events');
  audit.db.prepare('INSERT INTO audit_events VALUES (?,?,?,?,?,?,?,?,?,?)').run('CLOCK-EVENT','production','review','workflow','CLOCK-SOURCE','همان رخداد ساختگی','ممیز ساختگی',stored,'PRIVATE-BEFORE','PRIVATE-AFTER');
- daily.db.exec("DELETE FROM daily_work_reports WHERE id<>'perf-0'");
- daily.db.prepare('UPDATE daily_work_reports SET report_date=?,created_at=?,updated_at=?,submitted_at=?,seen_at=?').run('2026-10-29',stored,stored,stored,stored);
+ daily.db.exec("DELETE FROM daily_work_reports WHERE id NOT IN ('perf-0','perf-3')");
+ daily.db.prepare('UPDATE daily_work_reports SET title=?,report_date=?,created_at=?,updated_at=?,submitted_at=?,seen_at=? WHERE id=?').run('رخداد زمان‌دار ساختگی','2026-10-23',stored,stored,stored,stored,'perf-0');
+ daily.db.prepare('UPDATE daily_work_reports SET title=?,report_date=?,created_at=?,updated_at=?,submitted_at=?,seen_at=? WHERE id=?').run('رخداد مبهم ساختگی','2026-10-24',stored,stored,'2026-10-29T09:00:07',stored,'perf-3');
  const beforeAudit=JSON.stringify(audit.db.prepare('SELECT * FROM audit_events').all());
  const beforeDaily=JSON.stringify(daily.db.prepare('SELECT * FROM daily_work_reports ORDER BY id').all());
  const flow=buildFlowReport(flowFixture(),{from:'',to:'',product:''});flow.observedAt=instant;
@@ -55,14 +56,32 @@ test('RPT01 same HTTP instant aligns real header, report stamps, audit/history a
     await auditPane.locator('.report-updated [data-clock-status="fresh"]').waitFor();
     await page.locator('.top-date [data-clock-status="fresh"]').waitFor({state:'attached'});
     await flowPane.getByText(/موجودی کنونی، رزرو و آزاد \(/).click();
-    await page.locator('[data-clock-pane="daily"] .dr-report-list button').first().waitFor();
+    const dailyPane=page.locator('[data-clock-pane="daily"]');
+    const knownRow=dailyPane.locator('.dr-report-list button').filter({hasText:'رخداد زمان‌دار ساختگی'}),unknownRow=dailyPane.locator('.dr-report-list button').filter({hasText:'رخداد مبهم ساختگی'});
+    await knownRow.waitFor();
     const header=await page.locator('.top-date time').innerText();
     const managementStamp=await management.locator('.report-updated bdi').innerText();
     const flowStamp=await flowPane.locator('details p bdi').filter({hasText:expected}).innerText();
     const auditStamp=await auditPane.locator('.report-updated [data-clock-status]').innerText();
     const eventStamp=await auditPane.locator('tbody tr').first().locator('td').nth(1).innerText();
-    const historyStamp=await page.locator('[data-clock-pane="daily"] .dr-report-list button').first().locator('small').last().innerText();
-    assert.equal(flowStamp,expected);assert.equal(eventStamp,expected+' تهران');assert.equal(historyStamp,'۱۲:۳۰');
+    const historyStamp=await knownRow.locator('small').last().innerText();
+    assert.equal(flowStamp,expected);assert.equal(eventStamp,expected+' تهران');assert.equal(historyStamp,expected);
+    assert.match(await knownRow.innerText(),/۱۴۰۵\/۰۸\/۰۱/,'reportDate remains the original business day, not the submission day');
+    assert.equal(await unknownRow.locator('small').last().innerText(),'','ambiguous stored time remains blank');
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'list full timestamp fits at the tested viewport');
+    await dailyPane.screenshot({path:join(out,'list-'+timezoneId.replace('/','-')+'-'+width+'.png')});
+    await knownRow.click();
+    const detailStamp=await dailyPane.locator('.dr-viewer [data-report-submitted-at]').innerText();
+    assert.equal(detailStamp,expected);assert.match(await dailyPane.locator('.dr-viewer').innerText(),/۱۴۰۵\/۰۸\/۰۱/);
+    assert.equal(await dailyPane.locator('.dr-viewer [data-report-submitted-at]').getAttribute('dir'),'ltr');
+    assert.equal(await dailyPane.locator('.dr-viewer [data-report-submitted-at]').evaluate(el=>getComputedStyle(el).unicodeBidi),'isolate');
+    assert.match(await dailyPane.evaluate(el=>getComputedStyle(el).fontFamily),/Vazir/);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'known full timestamp fits at the tested viewport');
+    await dailyPane.screenshot({path:join(out,'detail-'+timezoneId.replace('/','-')+'-'+width+'.png')});
+    if(width===390)await dailyPane.getByRole('button',{name:'بازگشت به فهرست گزارش‌ها',exact:true}).click();
+    await unknownRow.click();await dailyPane.locator('.dr-viewer h2').filter({hasText:'رخداد مبهم ساختگی'}).waitFor();
+    assert.equal(await dailyPane.locator('.dr-viewer [data-report-submitted-at]').count(),0,'detail must not manufacture an instant for naive ISO');
+    assert.match(await dailyPane.locator('.dr-viewer').innerText(),/۱۴۰۵\/۰۸\/۰۲/);
     const times=[header,managementStamp,flowStamp,auditStamp,eventStamp,historyStamp].map(seconds);
     assert.ok(Math.max(...times)-Math.min(...times)<60,JSON.stringify({header,managementStamp,flowStamp,auditStamp,eventStamp,historyStamp}));
     assert.match(managementStamp,/^۱۴۰۵\/۰۸\/۰۷ ۱۲:۳۰:/);assert.match(header,/^۱۲:۳۰:/);
@@ -78,7 +97,7 @@ test('RPT01 same HTTP instant aligns real header, report stamps, audit/history a
     assert.ok(Math.abs(seconds(sheetTime(books.audit,'دامنه گزارش','زمان دریافت خروجی'))-seconds(expected))<60);
     assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-    samples.push({timezoneId,width,skew,serverInstant:instant,header,managementStamp,flowStamp,auditStamp,eventStamp,historyStamp,spreadSeconds:Math.max(...times)-Math.min(...times),binaryExports:3});
+    samples.push({timezoneId,width,skew,serverInstant:instant,header,managementStamp,flowStamp,auditStamp,eventStamp,historyStamp,detailStamp,businessDateSeparate:true,ambiguousListAndDetailBlank:true,spreadSeconds:Math.max(...times)-Math.min(...times),binaryExports:3});
    }finally{await page.close();}
   }
   const performanceResponse=await daily.api.GET(new Request('http://local/api/daily-reports?performance=1&period=all&date=2026-10-29&mode=inbox&reportId=perf-0'));

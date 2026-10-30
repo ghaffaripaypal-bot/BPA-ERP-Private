@@ -1,0 +1,30 @@
+✖ RPT01 full submitted timestamps align list/detail with the same header/report/export instant while business dates stay separate (9617.7744ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 10447.3022
+
+✖ failing tests:
+
+test at tests\report-clock-parity.browser.test.mjs:21:1
+✖ RPT01 full submitted timestamps align list/detail with the same header/report/export instant while business dates stay separate (9617.7744ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + '۱۲:۳۰'
+  - '۱۴۰۵/۰۸/۰۷ ۱۲:۳۰:۰۷'
+  
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4-feature-retry/BPA%20ERP/tests/report-clock-parity.browser.test.mjs:68:88)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '۱۲:۳۰',
+    expected: '۱۴۰۵/۰۸/۰۷ ۱۲:۳۰:۰۷',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

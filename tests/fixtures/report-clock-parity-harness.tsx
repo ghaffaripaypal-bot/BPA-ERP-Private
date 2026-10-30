@@ -1,7 +1,7 @@
 // @ts-nocheck -- localhost-only time contract fixture, never a production session.
 import {createRoot} from 'react-dom/client';
 import {ActualDisplayHeader} from 'virtual:display-clock-header';
-import {ManagementReportsView} from '../../app/components/workspaces/WorkspaceViews';
+import {ManagementReportsView} from '../../app/components/workspaces/ManagementReportsView';
 import {FlowReconciliationReport} from '../../app/components/FlowReconciliationReport';
 import {AuditReport} from '../../app/components/AuditReport';
 import {DailyWorkReports} from '../../app/sections/DailyWorkReports';
@@ -9,7 +9,7 @@ import {createDisplayClock} from '../../app/lib/display-clock.mjs';
 import '../../app/globals.css';
 import '../../app/release-theme.css';
 if(!['localhost','127.0.0.1'].includes(location.hostname))throw Error('Local fixture only');
-const epoch=Date.parse('2026-10-29T09:00:00Z'),NativeDate=Date;
+const epoch=Date.parse('2026-10-29T09:00:07Z'),NativeDate=Date;
 const skew=Number(new URLSearchParams(location.search).get('skew'))||0;
 window.Date=class extends NativeDate{constructor(...args){super(...(args.length?args:[epoch+skew]));}static now(){return epoch+skew;}};
 const displayClock=createDisplayClock({wallNow:()=>epoch+skew});
