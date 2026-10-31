@@ -481,7 +481,7 @@
     "app/components/workspaces/UserAdminView.tsx": "536ef91a4ec0af053d956025f3ef410966cee86eb40ac257aee98dba371d26ea",
     "app/components/workspaces/WarehouseView.tsx": "8f523da67469dbbaf2074c143475b266e7a58d6b38fcf45344ceb239e8567f8d",
     "app/components/workspaces/WorkspacePrivate.tsx": "9d8066cebe93efb207d94d0403eaa8622c301e3f1813371e02bca36845a2f447",
-    "app/components/workspaces/WorkspaceShared.tsx": "112fc15eee18f479388e377f0bd4e8e6c7a096760aafb4fc3d42c72153e08bbb",
+    "app/components/workspaces/WorkspaceShared.tsx": "a70cd4455be724a3ca7faf4b48fc35d3cb0fcbd44d9532912f30faf247280892",
     "app/components/workspaces/WorkspaceTypes.ts": "5ba29452919fe970a9856c84141a1222415b623e4e217b4bbfdda3a9d0d3c6d4",
     "app/components/workspaces/WorkspaceViews.tsx": "603926925d29245575dd5fe1794c0d39769006d7705d4e79331b65d3f73841f7",
     "app/daily-work-reports.css": "e1d06110ea6a0092e64f0c5c41f6eeaf19374d5862f9b482517b1f9325ded044",

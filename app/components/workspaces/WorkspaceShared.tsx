@@ -242,13 +242,11 @@ export function ActionDialog({
     const releaseFocus = containDialogFocus(formRef.current);
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const focusTimer = window.setTimeout(
-      () =>
-        formRef.current
-          ?.querySelector<HTMLElement>("input, textarea, button")
-          ?.focus(),
-      40,
-    );
+    const focusTimer = window.setTimeout(() => {
+      const form = formRef.current;
+      if (form && !form.contains(document.activeElement))
+        form.querySelector<HTMLElement>("input, textarea, button")?.focus();
+    }, 40);
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") onCancel();
     };
