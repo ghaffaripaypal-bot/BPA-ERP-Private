@@ -1,0 +1,247 @@
+{
+  "scope": "Failure evidence only in leave-privacy open(); no product fix",
+  "date": "2026-10-31",
+  "branch": "codex/base-bom-qty",
+  "startingHead": "96ce76603c43194e3ef3e44a4f7d360538bfff5b",
+  "reportRead": "docs/operations/leave-privacy-diagnosis-20261031.html",
+  "testedFiles": [
+    {
+      "file": "tests/leave-privacy.browser.test.mjs",
+      "sha256": "308304af51d37a67fa2ba870330be32d1713b6b8b7cdd11a7b3856b998281471"
+    },
+    {
+      "file": "tests/leave-privacy-evidence.test.mjs",
+      "sha256": "fa6f104608fb0d1090a7560d1567e1df0d88d98053f73522dffb00b7e3604bd4"
+    }
+  ],
+  "preserved": {
+    "originalTwoScenarioBodiesExact": true,
+    "finishAssertionsExact": true,
+    "waitArgumentsExact": [
+      {
+        "method": "setDefaultTimeout",
+        "args": [
+          "30000"
+        ]
+      },
+      {
+        "method": "goto",
+        "args": [
+          "base+'/tests/fixtures/payroll-leave.html?'+query",
+          "{waitUntil:'commit',timeout:90000}"
+        ]
+      },
+      {
+        "method": "waitFor",
+        "args": [
+          "{timeout:90000}"
+        ]
+      }
+    ],
+    "sameErrorObjectVerifiedInFocusedTests": true,
+    "noRetry": true,
+    "firstFailureStopInVerification": true,
+    "productAndOtherExistingSourceFilesUnchanged": true,
+    "all188RuntimeContractHashesMatch": true
+  },
+  "focusedRedGreen": {
+    "unit-red": {
+      "tests": 2,
+      "pass": 0,
+      "fail": 2,
+      "skipped": 0,
+      "exit": 1,
+      "logSha256": "67095057418506309c4a8711ef4a102c8103f2546720756926881b4be9e6f2fa"
+    },
+    "unit-green": {
+      "tests": 2,
+      "pass": 2,
+      "fail": 0,
+      "skipped": 0,
+      "exit": 0,
+      "logSha256": "764df31975de92abf27e3a0b20250a29d664240b5126fb0afbe1095dea8c3766"
+    },
+    "privacy-red": {
+      "tests": 4,
+      "pass": 2,
+      "fail": 2,
+      "skipped": 0,
+      "exit": 1,
+      "logSha256": "c534a942e9406b71393884eb0376b73ce2798981851966d110613c4ee0494a6b"
+    },
+    "privacy-green": {
+      "tests": 4,
+      "pass": 4,
+      "fail": 0,
+      "skipped": 0,
+      "exit": 0,
+      "logSha256": "6790d671d269beb1a4afd6e1b2e6fb29d04a94c6369728ac6351292d35d7b6a0"
+    },
+    "path-red": {
+      "tests": 5,
+      "pass": 4,
+      "fail": 1,
+      "skipped": 0,
+      "exit": 1,
+      "logSha256": "2e21e93d3ac0dd81d5983e8e4fec14a0be4d4d9bdfed3ad99199688dbcfb09c4"
+    },
+    "path-green": {
+      "tests": 5,
+      "pass": 5,
+      "fail": 0,
+      "skipped": 0,
+      "exit": 0,
+      "logSha256": "c0a7050407d4f3af13f1a8cedc97aeaacff722919a17eba2eb0ceac2855d0958"
+    }
+  },
+  "controlledFailure": {
+    "passed": true,
+    "expectedTestExit": 1,
+    "actualTestExit": 1,
+    "originalTimeoutPreservedMs": 90000,
+    "tests": 1,
+    "pass": 0,
+    "fail": 1,
+    "skipped": 0,
+    "artifact": "output\\leave-privacy-evidence\\controlled\\artifacts\\leave-open-nVolv1\\evidence.json",
+    "artifactSha256": "bdbcf64e8d083e676893dd2d1203aeb91e57a950259fb9d1ec8e362dd8614da0",
+    "evidence": {
+      "version": 1,
+      "role": "employee",
+      "width": 1440,
+      "phase": "page-visible",
+      "error": {
+        "name": "TimeoutError"
+      },
+      "navigation": {
+        "path": "/tests/fixtures/payroll-leave.html",
+        "currentPath": "/tests/fixtures/payroll-leave.html",
+        "status": 200
+      },
+      "document": {
+        "readyState": "complete",
+        "rootCount": 1,
+        "payrollCount": 0,
+        "errorOverlay": true
+      },
+      "events": [
+        {
+          "kind": "console",
+          "type": "error",
+          "location": {
+            "path": "/tests/fixtures/payroll-leave.html",
+            "lineNumber": 0,
+            "columnNumber": 155
+          }
+        },
+        {
+          "kind": "pageerror",
+          "name": "Error",
+          "locations": [
+            {
+              "path": "/tests/fixtures/payroll-leave.html",
+              "lineNumber": 1,
+              "columnNumber": 217
+            }
+          ]
+        },
+        {
+          "kind": "response-error",
+          "path": "/api/payroll/[redacted]",
+          "status": 503
+        },
+        {
+          "kind": "console",
+          "type": "error",
+          "location": {
+            "path": "/api/payroll/[redacted]",
+            "lineNumber": 0,
+            "columnNumber": 0
+          }
+        },
+        {
+          "kind": "requestfailed",
+          "path": "/api/personnel-summary/[redacted]",
+          "method": "GET",
+          "resourceType": "fetch",
+          "code": "net::ERR_FAILED"
+        },
+        {
+          "kind": "console",
+          "type": "error",
+          "location": {
+            "path": "/api/personnel-summary/[redacted]",
+            "lineNumber": 0,
+            "columnNumber": 0
+          }
+        }
+      ],
+      "droppedEvents": 0
+    },
+    "canaryAbsent": true,
+    "forbiddenFieldsAbsent": true,
+    "noRetry": true
+  },
+  "originalTwoScenarios": {
+    "tests": 2,
+    "pass": 2,
+    "fail": 0,
+    "skipped": 0,
+    "exit": 0,
+    "runner": "scripts/test-browser.mjs",
+    "logSha256": "b5be700c90d23c967acae3f0419d662552d7a5d8fb880b109d2e7c064d72a3d7"
+  },
+  "privacy": {
+    "noFreeTextMessages": true,
+    "consoleLocationSanitized": true,
+    "rolesMasked": true,
+    "queriesAndDynamicApiSegmentsOmitted": true,
+    "encodedTraversalCanonicalized": true,
+    "noCookiesHeadersPayloadsPageTextOrAccountIds": true,
+    "eventsBounded": 100,
+    "domCaptureWatchdogMs": 2000,
+    "unavailableDocumentValues": null
+  },
+  "review": {
+    "independent": true,
+    "initialEncodedPathFinding": "Found and covered by RED/GREEN regression, fixed",
+    "final": "No blocking findings",
+    "reviewerRanTests": false
+  },
+  "protected": {
+    "head": "63b04c2c9d6f8eb5f8fb4cb09b3a1dc2cfa801a3",
+    "clean": true,
+    "contractSha256": "443e508a8deef968ccb41813f74d85ea6d7793dd83f8424f76b7d9d1a86aadce"
+  },
+  "limits": {
+    "historicalCauseUnresolved": true,
+    "readiness5_1_4StillBlocked": true,
+    "noFullSuite": true,
+    "noBuild": true,
+    "noProductLogicChange": true,
+    "noPush": true,
+    "noDeploy": true,
+    "noRealDataChanges": true,
+    "noHistoricalTimeoutFixClaim": true
+  },
+  "artifacts": "output/leave-privacy-evidence",
+  "reportQa": [
+    {
+      "width": 1440,
+      "rtl": "rtl",
+      "font": "Vazir, sans-serif",
+      "fontLoaded": true,
+      "overflow": false,
+      "errors": []
+    },
+    {
+      "width": 390,
+      "rtl": "rtl",
+      "font": "Vazir, sans-serif",
+      "fontLoaded": true,
+      "overflow": false,
+      "errors": []
+    }
+  ],
+  "reportVisualInspected": true
+}
