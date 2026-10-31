@@ -1,0 +1,783 @@
+{
+  "scope": "Only diagnose historical leave-privacy .payroll-page timeout; no implementation",
+  "date": "2026-10-31",
+  "branch": "codex/base-bom-qty",
+  "currentHead": "e1b3cecff927f76c87ed8cb9bb530724bf22ac73",
+  "historicalHead": "40a6f1660304a924328c2033fa3642229b92b8b8",
+  "currentSourceEqualsHistorical": true,
+  "sourceFiles": 2109,
+  "sourceAggregateSha256": "5f8dfb6c12ed34f4e8e77310b5dd95c06f2054479b00d5367524346638493d50",
+  "historicalReportReadFully": "docs/operations/base-readiness-after-focus-20261031.html",
+  "historicalFailure": {
+    "errorName": "TimeoutError",
+    "errorCode": "ERR_TEST_FAILURE",
+    "failureType": "testCodeFailure",
+    "selector": ".payroll-page",
+    "timeoutMs": 90000,
+    "durationMs": 100657.8449,
+    "testDeclarationLine": 12,
+    "helperLine": 9,
+    "callerLine": 15,
+    "failedActor": null,
+    "failedViewport": null,
+    "iterationNotRecorded": true,
+    "rootCauseNotDetermined": true,
+    "privacyAssertionNotReachedInFailingOpen": true,
+    "testFile": "leave-privacy.browser.test.mjs",
+    "log": "output/base-readiness-focus/browser/leave-privacy.browser.test.mjs.log",
+    "logSha256": "1312627308b6fa0005c1f513fe1df9a95267fcae10efa45dc7acdb8a42bad20e"
+  },
+  "conclusion": {
+    "status": "ROOT_CAUSE_UNRESOLVED",
+    "reproduced": false,
+    "baseRegressionProven": false,
+    "harnessCauseProven": false,
+    "environmentCauseProven": false,
+    "reason": "All bounded contrasts passed; historical run has no role/viewport/pageerror/requestfailed evidence. Do not infer environment cause merely from a later pass.",
+    "knownObservabilityGap": "open() collects pageerror into a local array but throws on waitFor before returning that array; no catch captures failure state.",
+    "observabilityOwner": "tests/leave-privacy.browser.test.mjs open() line9 and caller line15",
+    "actualTimeoutOwner": "UNDETERMINED"
+  },
+  "probes": [
+    {
+      "label": "current-clean",
+      "tests": {
+        "label": "current-clean",
+        "root": "C:\\Users\\milad\\.codex\\worktrees\\base-bom-qty\\BPA ERP",
+        "started": "2026-10-31T06:10:52.336Z",
+        "finished": "2026-10-31T06:11:04.210Z",
+        "exit": 0,
+        "tests": 1,
+        "pass": 1,
+        "fail": 0,
+        "skipped": 0,
+        "testSourceUnmodified": true,
+        "timeoutUnmodified": true,
+        "trace": "C:\\Users\\milad\\.codex\\worktrees\\base-bom-qty\\BPA ERP\\output\\leave-privacy-diagnosis\\current-clean\\trace.jsonl"
+      },
+      "counts": {
+        "goto": 8,
+        "pageerror": 0,
+        "requestfailed": 0,
+        "http-error": 0,
+        "console-error": 1,
+        "dom-state": 8
+      },
+      "navigations": [
+        {
+          "at": "2026-10-31T06:10:53.692Z",
+          "width": 1440,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "employee",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:10:55.536Z",
+          "width": 1440,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "unlinked",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:10:56.435Z",
+          "width": 1440,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "manager",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:10:57.445Z",
+          "width": 1440,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "manager2",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:10:58.511Z",
+          "width": 390,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "employee",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:11:00.977Z",
+          "width": 390,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "unlinked",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:11:01.799Z",
+          "width": 390,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "manager",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:11:02.799Z",
+          "width": 390,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "manager2",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        }
+      ],
+      "consoleMessages": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ],
+      "visiblePayrollSnapshots": 8,
+      "traceSha256": "ebf7de67d58f5e6ba3d54183d73ac42619ce64fda0cf273a2ff59d9509ce9be4",
+      "testLogSha256": "85ec51fff2163c21c6cac212bf76e6e81a68a4309ed23b236eb06b2172aa1dfc",
+      "attempts": 1
+    },
+    {
+      "label": "control-clean",
+      "tests": {
+        "label": "control-clean",
+        "root": "C:\\Users\\milad\\.codex\\worktrees\\base-bom-qty\\BPA ERP\\output\\leave-privacy-diagnosis\\control-63b",
+        "started": "2026-10-31T06:12:29.511Z",
+        "finished": "2026-10-31T06:12:43.976Z",
+        "exit": 0,
+        "tests": 1,
+        "pass": 1,
+        "fail": 0,
+        "skipped": 0,
+        "testSourceUnmodified": true,
+        "timeoutUnmodified": true,
+        "trace": "C:\\Users\\milad\\.codex\\worktrees\\base-bom-qty\\BPA ERP\\output\\leave-privacy-diagnosis\\control-clean\\trace.jsonl"
+      },
+      "counts": {
+        "goto": 8,
+        "pageerror": 0,
+        "requestfailed": 0,
+        "http-error": 0,
+        "console-error": 1,
+        "dom-state": 8
+      },
+      "navigations": [
+        {
+          "at": "2026-10-31T06:12:30.665Z",
+          "width": 1440,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "employee",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:12:32.666Z",
+          "width": 1440,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "unlinked",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:12:33.977Z",
+          "width": 1440,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "manager",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:12:35.065Z",
+          "width": 1440,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "manager2",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:12:36.438Z",
+          "width": 390,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "employee",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:12:39.430Z",
+          "width": 390,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "unlinked",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:12:40.946Z",
+          "width": 390,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "manager",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:12:42.507Z",
+          "width": 390,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "manager2",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        }
+      ],
+      "consoleMessages": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ],
+      "visiblePayrollSnapshots": 8,
+      "traceSha256": "ac0cf93df5c85ea8860e4a6cea8d6a4ca1193190002e62309f2ad75bc3c43c60",
+      "testLogSha256": "8610dcad8ac8eb57e28f0ef8f26dfd02a81d8e71848f3019cab4cd8e2144425f",
+      "attempts": 1
+    },
+    {
+      "label": "current-cache-replay",
+      "tests": {
+        "label": "current-cache-replay",
+        "root": "C:\\Users\\milad\\.codex\\worktrees\\base-bom-qty\\BPA ERP",
+        "started": "2026-10-31T06:13:33.843Z",
+        "finished": "2026-10-31T06:13:45.737Z",
+        "exit": 0,
+        "tests": 1,
+        "pass": 1,
+        "fail": 0,
+        "skipped": 0,
+        "testSourceUnmodified": true,
+        "timeoutUnmodified": true,
+        "trace": "C:\\Users\\milad\\.codex\\worktrees\\base-bom-qty\\BPA ERP\\output\\leave-privacy-diagnosis\\current-cache-replay\\trace.jsonl"
+      },
+      "counts": {
+        "goto": 8,
+        "pageerror": 0,
+        "requestfailed": 0,
+        "http-error": 0,
+        "console-error": 1,
+        "dom-state": 8
+      },
+      "navigations": [
+        {
+          "at": "2026-10-31T06:13:34.787Z",
+          "width": 1440,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "employee",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:13:36.713Z",
+          "width": 1440,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "unlinked",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:13:37.595Z",
+          "width": 1440,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "manager",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:13:38.644Z",
+          "width": 1440,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "manager2",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:13:39.706Z",
+          "width": 390,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "employee",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:13:42.525Z",
+          "width": 390,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "unlinked",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:13:43.354Z",
+          "width": 390,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "manager",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:13:44.358Z",
+          "width": 390,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "manager2",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        }
+      ],
+      "consoleMessages": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ],
+      "visiblePayrollSnapshots": 8,
+      "traceSha256": "5b63704d0a528195dfa97a8cdf33da78510012f47be527ae665a54cbf5833d37",
+      "testLogSha256": "b325ff51ec6515da16d9cc39085eaceac8245d3d4238de7af59fcd534c4fe43f",
+      "attempts": 1
+    },
+    {
+      "label": "adjacent",
+      "tests": {
+        "files": 3,
+        "tests": 5,
+        "pass": 5,
+        "fail": 0,
+        "skipped": 0
+      },
+      "counts": {
+        "goto": 18,
+        "pageerror": 0,
+        "requestfailed": 0,
+        "http-error": 0,
+        "console-error": 3,
+        "dom-state": 18
+      },
+      "navigations": [
+        {
+          "at": "2026-10-31T06:14:15.281Z",
+          "width": 1440,
+          "height": 1100,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "leaveOnly": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:14:18.878Z",
+          "width": 390,
+          "height": 844,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "leaveOnly": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:14:28.625Z",
+          "width": 1440,
+          "height": 1000,
+          "origin": "http://127.0.0.1:56622",
+          "path": "/tests/fixtures/leave-entitlement-connected.html",
+          "query": {}
+        },
+        {
+          "at": "2026-10-31T06:14:35.201Z",
+          "width": 390,
+          "height": 1000,
+          "origin": "http://127.0.0.1:52738",
+          "path": "/tests/fixtures/leave-entitlement-connected.html",
+          "query": {}
+        },
+        {
+          "at": "2026-10-31T06:14:40.077Z",
+          "width": 1440,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "employee",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:14:41.686Z",
+          "width": 1440,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "unlinked",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:14:43.069Z",
+          "width": 1440,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "manager",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:14:44.629Z",
+          "width": 1440,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "manager2",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:14:46.164Z",
+          "width": 390,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "employee",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:14:49.091Z",
+          "width": 390,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "unlinked",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:14:50.473Z",
+          "width": 390,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "manager",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:14:51.930Z",
+          "width": 390,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "manager2",
+            "leaveOnly": "",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:14:55.468Z",
+          "width": 1440,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "employee",
+            "tab": "summary",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:14:57.210Z",
+          "width": 1440,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "manager",
+            "tab": "summary",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:14:58.795Z",
+          "width": 1440,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "manager2",
+            "tab": "summary",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:15:00.322Z",
+          "width": 390,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "employee",
+            "tab": "summary",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:15:03.292Z",
+          "width": 390,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "manager",
+            "tab": "summary",
+            "privacyCases": ""
+          }
+        },
+        {
+          "at": "2026-10-31T06:15:06.168Z",
+          "width": 390,
+          "height": 1000,
+          "origin": "http://127.0.0.1:4185",
+          "path": "/tests/fixtures/payroll-leave.html",
+          "query": {
+            "actor": "manager2",
+            "tab": "summary",
+            "privacyCases": ""
+          }
+        }
+      ],
+      "consoleMessages": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ],
+      "visiblePayrollSnapshots": 18,
+      "traceSha256": "13f579500a35edbdc1dbcc297436d89b99baa74ba00e72878ef84683cdf235e0",
+      "testLogSha256": "8b8f2d298f340e71f5e0463a961f9aa8ab5360311f212cecda6cec4872b6892b",
+      "attempts": 1
+    }
+  ],
+  "unchangedBetweenHeads": [
+    {
+      "file": "tests/leave-privacy.browser.test.mjs",
+      "sha256": "bceba465ed0e6c5d5d1decace45d5e4d0e73c6e50bc134178a01a60d91fd5f11"
+    },
+    {
+      "file": "tests/fixtures/payroll-leave.html",
+      "sha256": "82eb4cbf748992e88e48557f966461d11a2453d573b10b3ee8e630f228bb0b66"
+    },
+    {
+      "file": "tests/fixtures/payroll-leave-harness.tsx",
+      "sha256": "878dc36968e86d4ea76c7fc771fdb260c9846b1045f9126c7f88c50a811a87a9"
+    },
+    {
+      "file": "tests/fixtures/operation-vite.config.mjs",
+      "sha256": "682d8f20eca30fcbe51182b46e5feb8814226e2355258002944546df3f2654b2"
+    },
+    {
+      "file": "scripts/test-browser.mjs",
+      "sha256": "ed625a9d92ecec36ae33c9595fea955eb14319703c40e740fec1a532dc5a9b5d"
+    },
+    {
+      "file": "scripts/browser-test-runtime.mjs",
+      "sha256": "a2c9ea1e3de64b26102978cdbca440be1ebadb847c0f4d734ec5b5fad5b871ed"
+    },
+    {
+      "file": "app/page.tsx",
+      "sha256": "75dba3d0a271e6a5f7843ab06ff1d4f2c1904af3cdc8cc3a3e9f717df4b2bec0"
+    },
+    {
+      "file": "app/components/workspaces/PayrollView.tsx",
+      "sha256": "06c0df644d34fd4dd5b002a062ab15a52f30f704f74c83c7b6c2ffa552a337b4"
+    }
+  ],
+  "independence": {
+    "controlWorktree": "C:\\Users\\milad\\.codex\\worktrees\\base-bom-qty\\BPA ERP\\output\\leave-privacy-diagnosis\\control-63b",
+    "controlHead": "63b04c2c9d6f8eb5f8fb4cb09b3a1dc2cfa801a3",
+    "detached": true,
+    "controlTrackedFilesUnchanged": true,
+    "freshServer": true,
+    "freshViteCache": true,
+    "freshBrowserContexts": true,
+    "dependencies": "Same installed packages through node_modules junction",
+    "sharedOSAndMachine": true,
+    "physicalMachineIsolation": false
+  },
+  "cacheReplay": {
+    "files": 17,
+    "originalUnchanged": true,
+    "original": {
+      "hash": "7539188e",
+      "configHash": "c945969c",
+      "browserHash": "5bf7439b"
+    },
+    "replay": {
+      "hash": "7539188e",
+      "configHash": "c945969c",
+      "browserHash": "5bf7439b"
+    },
+    "metadataIdentical": true,
+    "cloneWasUsed": true,
+    "limitation": "In-memory Vite module graph and machine load of the original 47-file prefix were not reconstructed."
+  },
+  "console404": {
+    "presentInAllSuccessfulContrasts": true,
+    "sourceUrlNotCaptured": true,
+    "notAttributedToFavicon": true,
+    "notProvenTimeoutCause": true
+  },
+  "proposal": {
+    "status": "PROPOSED_ONLY_NOT_IMPLEMENTED",
+    "file": "tests/leave-privacy.browser.test.mjs",
+    "line": 9,
+    "change": "On open() failure capture width, role alias, navigation path/status, structural DOM state, pageerrors, console location, failed requests and HTTP error routes in an output artifact, then rethrow the same error.",
+    "preserveTimeoutMs": 90000,
+    "preserveAssertions": true,
+    "noRetry": true,
+    "noHeadersCookiesPayloadOrBody": true,
+    "nextStep": "Capture this evidence at the next separately authorized failed gate or bounded reproduction before assigning an application fix."
+  },
+  "protected": {
+    "head": "63b04c2c9d6f8eb5f8fb4cb09b3a1dc2cfa801a3",
+    "clean": true,
+    "contractSha256": "443e508a8deef968ccb41813f74d85ea6d7793dd83f8424f76b7d9d1a86aadce"
+  },
+  "limits": {
+    "noSourceChange": true,
+    "noTestAssertionChange": true,
+    "noTimeoutIncrease": true,
+    "noFullSuiteRerun": true,
+    "noFix": true,
+    "noPush": true,
+    "noDeploy": true,
+    "noRealDataChanges": true,
+    "noProductionContact": true,
+    "readiness5_1_4RemainsBlocked": true,
+    "oldFailureNotSupersededByPassingContrasts": true
+  },
+  "logsRoot": "output/leave-privacy-diagnosis",
+  "allRecordedDocumentNavigations200": true,
+  "reportQa": [
+    {
+      "width": 1440,
+      "rtl": "rtl",
+      "font": "Vazir, sans-serif",
+      "fontLoaded": true,
+      "overflow": false,
+      "errors": []
+    },
+    {
+      "width": 390,
+      "rtl": "rtl",
+      "font": "Vazir, sans-serif",
+      "fontLoaded": true,
+      "overflow": false,
+      "errors": []
+    }
+  ],
+  "visualInspection": true
+}
