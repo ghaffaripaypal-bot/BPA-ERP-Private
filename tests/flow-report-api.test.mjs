@@ -1,7 +1,8 @@
+import {ensureBomRuntimeColumns} from './helpers/bom-runtime-columns.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import {DatabaseSync} from 'node:sqlite';import ts from 'typescript';import {createRequire} from 'node:module';
 import {readFlowSnapshot} from '../app/lib/flow-report-data.mjs';import {buildFlowReport,flowReportSheets} from '../app/lib/flow-report.mjs';
 const d=new DatabaseSync(':memory:');for(const f of fs.readdirSync(new URL('../drizzle/',import.meta.url)).filter(f=>/^\d{4}_.*\.sql$/.test(f)).sort())d.exec(fs.readFileSync(new URL('../drizzle/'+f,import.meta.url),'utf8'));
-d.exec("ALTER TABLE bom_lines ADD COLUMN catalog_item_id TEXT NOT NULL DEFAULT ''");
+ensureBomRuntimeColumns(d);
 const consumptionMetadataSql="SELECT 1 FROM sqlite_master WHERE type='table' AND name='production_consumption_receipts'";
 let businessReads=0,metadataReads=0;
 const adapter={prepare(sql){

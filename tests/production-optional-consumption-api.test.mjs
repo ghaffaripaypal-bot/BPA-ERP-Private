@@ -1,3 +1,4 @@
+import {ensureBomRuntimeColumns} from './helpers/bom-runtime-columns.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
@@ -23,7 +24,7 @@ async function fixture(t){
  if(!realCloneAvailable){
   for(const file of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.+\.sql$/.test(f)&&f<'0097').sort())sql.exec(readFileSync(new URL('drizzle/'+file,root),'utf8'));
   // CI fixture uses the repository's existing Stapler identity, no business backup.
-  sql.exec("ALTER TABLE bom_lines ADD COLUMN catalog_item_id TEXT NOT NULL DEFAULT ''; INSERT INTO products(id,code,name,family,variant) VALUES('PR','STP-60P','استپلر 60P','استپلر','60P'); INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-azizi','test-azizi','آزمون محلی','کمک‌سرپرست تولید'); INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit) VALUES('STAT-FORMS','کمک‌سرپرست تولید','forms',1,1,1),('STAT-MODULE','کمک‌سرپرست تولید','module',1,1,1)");
+  ensureBomRuntimeColumns(sql);sql.exec("INSERT INTO products(id,code,name,family,variant) VALUES('PR','STP-60P','استپلر 60P','استپلر','60P'); INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-azizi','test-azizi','آزمون محلی','کمک‌سرپرست تولید'); INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit) VALUES('STAT-FORMS','کمک‌سرپرست تولید','forms',1,1,1),('STAT-MODULE','کمک‌سرپرست تولید','module',1,1,1)");
   sql.exec("INSERT INTO products(id,code,name) VALUES('READY-H','HPB-L','هندل کارتریج استپلر سایز لارج'),('READY-F18','PA-BF-18','فورسپس سایز 18'),('READY-F23','PA-BF-23','فورسپس سایز 23')");
  }
  sql.exec("INSERT INTO personnel(id,personnel_no,full_name) VALUES('PERSON-STAT-CI','LOCAL-STAT-CI','آزمون محلی');INSERT OR IGNORE INTO work_shifts(id,code,name,start_time,end_time) VALUES('SHIFT-STAT-CI','1','روز','07:00','17:00')");

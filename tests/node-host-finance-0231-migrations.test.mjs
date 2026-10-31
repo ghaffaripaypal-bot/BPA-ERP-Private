@@ -1,3 +1,4 @@
+import {ensureBomRuntimeColumns,isolateOwnerBomDataMigration} from './helpers/bom-runtime-columns.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
@@ -27,7 +28,7 @@ function fixture(){
  db.exec(readFileSync(new URL('0117_monthly_plan_product.sql',sqlDirectory),'utf8'));
  db.exec('CREATE TABLE host_schema_updates(id TEXT PRIMARY KEY,applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
  for(const m of releaseMigrations.filter(m=>m.id<'0114'))db.prepare('INSERT INTO host_schema_updates(id) VALUES(?)').run(m.id);
- return db;
+ensureBomRuntimeColumns(db);isolateOwnerBomDataMigration(db); return db;
 }
 const names=db=>db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map(r=>r.name);
 function fingerprints(db,selected){return Object.fromEntries(selected.map(name=>{

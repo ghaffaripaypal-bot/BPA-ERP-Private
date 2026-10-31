@@ -234,7 +234,7 @@ export function BomView({
     products.find((product) => product.code === "BPD-10") ||
     products[0];
   const productRevisions = revisions.filter(
-    (revision) => revision.productId === selectedProduct?.id,
+    (revision) => revision.productId === selectedProduct?.id && revision.status !== 'archived',
   );
   const activeRevision =
     productRevisions.find((revision) => revision.id === selectedRevisionId) ||

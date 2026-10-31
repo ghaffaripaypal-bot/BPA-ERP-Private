@@ -230,7 +230,7 @@ export async function POST(request: Request) {
     const bomRevisionNo = Math.max(0, Math.trunc(Number(payload.bomRevisionNo) || 0));
     if (bomRevisionId || bomRevisionNo) {
       const revision = await d1.prepare(`SELECT r.id FROM bom_revisions r
-        JOIN products p ON p.id = r.product_id WHERE r.id = ? AND r.revision_no = ? AND p.id = ?`).bind(bomRevisionId, bomRevisionNo, product.id).first<{ id: string }>();
+        JOIN products p ON p.id = r.product_id WHERE r.id = ? AND r.revision_no = ? AND p.id = ? AND r.status IN ('active','available')`).bind(bomRevisionId, bomRevisionNo, product.id).first<{ id: string }>();
       if (!revision) return Response.json({ error: "نسخه BOM انتخاب‌شده معتبر نیست." }, { status: 400 });
     }
 
@@ -238,7 +238,7 @@ export async function POST(request: Request) {
     const batchCode = await nextBatchCode(d1, monthlyPlanCode(text("planMonth")));
     const planCode = `${batchCode}-01`;
     const guards = [productGuard(d1,product)];
-    if(bomRevisionId)guards.push(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM bom_revisions WHERE id=? AND revision_no=? AND product_id=?) THEN 1 ELSE json('MONTHLY_PRODUCT_CHANGED') END`).bind(bomRevisionId,bomRevisionNo,product.id));
+    if(bomRevisionId)guards.push(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM bom_revisions WHERE id=? AND revision_no=? AND product_id=? AND status IN ('active','available')) THEN 1 ELSE json('MONTHLY_PRODUCT_CHANGED') END`).bind(bomRevisionId,bomRevisionNo,product.id));
     await createMonthlyPlanWithNotification(d1, [...guards,d1.prepare(`INSERT INTO production_plans (
       id, plan_code, plan_batch_code, plan_month, product_name, product_id, bom_revision_id, bom_revision_no, target_count, start_date, due_date,
       lot_number, priority, status, notes, created_by_user_id, created_by_name

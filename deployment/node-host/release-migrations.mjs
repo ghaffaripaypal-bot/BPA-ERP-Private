@@ -35,6 +35,8 @@ export const releaseMigrations=Object.freeze([
  {id:'0115-manual-attendance',file:'0115_manual_attendance.sql',mode:'publisher'},
  {id:'0116-audit-report-keyset',file:'0116_audit_report_keyset.sql',mode:'additive'},
  {id:'0117-monthly-plan-product',file:'0117_monthly_plan_product.sql',mode:'additive'},
+ {id:'0118-bom-revision-source-columns',file:'0118_bom_revision_source_columns.sql',mode:'additive'},
+ {id:'0119-bom-pdf-replacement',file:'0119_bom_pdf_replacement.sql',mode:'publisher'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 async function apply(database,migrations,sqlDirectory=defaultDirectory){
@@ -96,7 +98,15 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
       executable=executable.replace(/ALTER TABLE production_plans ADD COLUMN product_id[^;]+;/,'');
      }
     }
+    if(migration.id==='0118-bom-revision-source-columns')for(const [table,name] of [['bom_revisions','bom_name'],['bom_lines','catalog_item_id']]){
+     const column=database.prepare(`PRAGMA table_info(${table})`).all().find(c=>c.name===name);
+     if(column){
+      if(column.type!=='TEXT'||column.notnull!==1||column.dflt_value!=="''"||column.pk!==0)throw Error('BOM_SOURCE_COLUMNS_SCHEMA_MISMATCH');
+      executable=executable.replace(new RegExp(`ALTER TABLE ${table} ADD COLUMN ${name}[^;]+;`),'');
+     }
+    }
     database.exec(executable);
+    if(migration.id==='0119-bom-pdf-replacement'&&!database.prepare("SELECT 1 FROM bom_pdf_replacement_runs WHERE id='owner-pdf-20261031' AND status='complete'").get())throw Error('BOM_PDF_PRODUCT_BASIS_REQUIRED');
     if(migration.id==='0109-session-management'&&database.prepare("PRAGMA index_info('idx_app_sessions_user_active')").all().map(c=>c.name).join(',')!=='user_id,revoked_at,expires_at')throw Error('SESSION_MANAGEMENT_SCHEMA_MISMATCH');
     if(migration.id==='0087-cleanroom-vahedi-custody'&&!database.prepare(`SELECT 1 FROM warehouses w JOIN factory_users u ON u.id=w.keeper_user_id
       WHERE w.code='WH-CLEAN' AND w.is_active=1 AND u.id='usr-vahedi' AND u.is_active=1

@@ -1,3 +1,4 @@
+import {ensureBomRuntimeColumns} from './helpers/bom-runtime-columns.mjs';
 import * as alertRead from '../app/lib/system-alerts-read.mjs';
 import * as physical from '../app/lib/physical-packaging.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';
@@ -16,7 +17,7 @@ import {createOperationClient} from '../app/lib/operation-request.mjs';
 import {payloadHash} from '../app/lib/operation-payload.mjs';
 import {PHYSICAL_PACKAGING_VERSION} from '../app/lib/physical-packaging-policy.mjs';
 const root=new URL('../',import.meta.url),user={id:'usr-danesh',displayName:'دانش',roleTitle:'مسئول بسته‌بندی'};
-function fixture(t){const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());for(const f of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.*\.sql$/.test(f)).sort())sql.exec(readFileSync(new URL('drizzle/'+f,root),'utf8'));sql.exec("ALTER TABLE bom_lines ADD COLUMN catalog_item_id TEXT NOT NULL DEFAULT '';ALTER TABLE bom_revisions ADD COLUMN bom_name TEXT NOT NULL DEFAULT ''");let beforeBatch,batchMatch='';
+function fixture(t){const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());for(const f of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.*\.sql$/.test(f)).sort())sql.exec(readFileSync(new URL('drizzle/'+f,root),'utf8'));ensureBomRuntimeColumns(sql);let beforeBatch,batchMatch='';
  const db={prepare(q){let a=[];return{sql:q,bind(...v){a=v;return this;},async first(){return sql.prepare(q).get(...a)||null;},async all(){return{results:sql.prepare(q).all(...a)};},async run(){return{meta:{changes:sql.prepare(q).run(...a).changes}};},args:()=>a};},async batch(st){if(beforeBatch&&(!batchMatch||st.some(s=>s.sql.includes(batchMatch)))){const h=beforeBatch;beforeBatch=null;h();}sql.exec('BEGIN');try{const r=st.map(s=>{const stmt=sql.prepare(s.sql);return stmt.columns().length?{results:stmt.all(...s.args()),meta:{changes:0}}:{meta:{changes:stmt.run(...s.args()).changes}};});sql.exec('COMMIT');return r;}catch(e){sql.exec('ROLLBACK');throw e;}}};
  sql.exec("INSERT INTO warehouses(id,code,name,is_active) VALUES('P','WH-PACK','بسته‌بندی',1),('F','WH-FP','نهایی',1),('CR','WH-CLEAN','کلین‌روم',1)");
  sql.exec("UPDATE warehouses SET keeper_user_id='usr-danesh' WHERE id='P'");

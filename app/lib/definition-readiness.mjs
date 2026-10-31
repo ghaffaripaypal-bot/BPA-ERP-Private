@@ -20,9 +20,9 @@ export function bomReadiness(lines = [], catalogItems = [], {productCode=''} = {
     const isStageInput = sections.has(normalizeModuleText(line.itemName));
     if (!line.catalogItemId && !isStageInput) reasons.push("اتصال به کالای انبار مشخص نشده است.");
     if (line.catalogItemId && !item) reasons.push("کالای متصل در فهرست قابل دسترس انبار موجود نیست.");
-    if (item && normalizeModuleText(line.unit) !== normalizeModuleText(item.baseUnit)) reasons.push("واحد BOM با واحد پایه کالای انبار یکسان نیست؛ مقدار و ضریب تبدیل باید بررسی شوند.");
-    const amount = normalizeModuleText(line.quantity).replace(/[٫]/g, ".");
-    if (!/^(?:\d+(?:\.\d+)?|\d+\s*\/\s*[1-9]\d*)$/.test(amount)) reasons.push("مقدار شامل متن، واحد یا فرمول نامشخص است؛ مقدار عددی و تبدیل واحد باید تعیین شوند.");
+    const amount = safeBomAmount(line, catalogItems);
+    if (item && normalizeModuleText(line.unit) !== normalizeModuleText(item.baseUnit) && !(amount.valid && (amount.conversion || amount.unitBasis === 'SI'))) reasons.push("واحد BOM با واحد پایه کالای انبار یکسان نیست؛ مقدار و ضریب تبدیل باید بررسی شوند.");
+    if (!amount.valid || !Number.isFinite(amount.amount)) reasons.push("مقدار شامل متن، واحد یا فرمول نامشخص است؛ مقدار عددی و تبدیل واحد باید تعیین شوند.");
     return reasons.length ? [{ id: line.id, section: line.section, itemName: line.itemName, reasons }] : [];
   });
 }

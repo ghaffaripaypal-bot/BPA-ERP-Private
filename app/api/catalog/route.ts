@@ -118,6 +118,10 @@ async function ensureSchema() {
   // Existing source-derived lines remain untouched.  From this version onward,
   // selecting a central item stores its code/name atomically; this avoids
   // overwriting authoritative engineering grades during migration.
+  const pdfReplacement = await d1.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='bom_pdf_replacement_runs'").first();
+  // Once the PDF import schema exists, old recipes must never be seeded again,
+  // including an empty/pending database that still needs its product basis.
+  if (pdfReplacement) return d1;
   const existing = await d1.prepare("SELECT count(*) as total FROM products").first<{ total: number }>();
   if (!Number(existing?.total)) {
     for (const source of seedProducts) {
@@ -227,7 +231,7 @@ export async function POST(request: Request) {
       if (sourceRevisionId) {
         const source = await d1.prepare("SELECT product_id as productId,status FROM bom_revisions WHERE id = ?").bind(sourceRevisionId).first<{ productId: string;status:string }>();
         if (!source || source.productId !== productId) return Response.json({ error: "نسخه مبنای BOM با محصول انتخاب‌شده مطابقت ندارد." }, { status: 400 });
-        if(source.status==='draft')return Response.json({error:"این BOM پیش‌نویس است؛ پیش از ساخت نسخهٔ عملیاتی، نگاشت و واحدهای آن باید تکمیل و بررسی شوند."},{status:409});
+        if(!['active','available'].includes(source.status))return Response.json({error:"این BOM پیش‌نویس یا بایگانی است؛ مبنای نسخهٔ عملیاتی جدید نیست."},{status:409});
       }
       const asAlternative=payload.asAlternative===true&&before.results.some(r=>r.status==='active');
       const statements = [
@@ -277,7 +281,7 @@ export async function POST(request: Request) {
       ]);
       const used = references.reduce((sum, result) => sum + Number((result.results?.[0] as { total?: number } | undefined)?.total || 0), 0);
       if (used) return Response.json({ error: "این BOM در گردش تولید استفاده شده و قابل حذف نیست؛ نسخه جدید بسازید یا آن را بایگانی کنید." }, { status: 409 });
-      const fallback=revision.status==='active'?await d1.prepare("SELECT id FROM bom_revisions WHERE product_id=? AND id<>? AND status IN ('available','archived') ORDER BY CASE status WHEN 'available' THEN 0 ELSE 1 END,revision_no DESC LIMIT 1").bind(revision.productId,revisionId).first<{id:string}>():null;
+      const fallback=revision.status==='active'?await d1.prepare("SELECT id FROM bom_revisions WHERE product_id=? AND id<>? AND status='available' ORDER BY revision_no DESC LIMIT 1").bind(revision.productId,revisionId).first<{id:string}>():null;
       await d1.batch([
         d1.prepare("DELETE FROM bom_lines WHERE bom_revision_id = ?").bind(revisionId),
         d1.prepare("DELETE FROM bom_revisions WHERE id = ?").bind(revisionId),
