@@ -94,7 +94,7 @@ import {FormReview,focusReviewTarget,type FormIssue} from "./components/FormRevi
 import {refreshCommittedRecord,productionExitReview} from "./lib/form-review.mjs";
 import {formFingerprint,markFormSaved,requestFormContextChange,changeFormSelect,requestWorkspaceChange} from "./lib/form-context.mjs";
 import {installAppHistory,pushAppLocation,replaceAppLocation} from "./lib/app-history.mjs";
-import {purchaseReceiptQuantity,purchaseItemsReview,purchaseQuantity,purchaseProgress,purchaseReceiptDraft,purchaseDelayLabel} from "./lib/purchase-form.mjs";
+import {purchaseReceiptQuantity,purchaseItemsReview,purchaseQuantity,purchaseProgress,purchaseReceiptDraft,purchaseDelayLabel,purchaseCreateQuantityIssues} from "./lib/purchase-form.mjs";
 import {PurchaseProgress} from "./components/PurchaseProgress";
 import {PurchaseReceiptEditor,PurchaseReceiptReadback,type PurchaseReceiptState,type PurchaseReceiptInput,type PurchaseDelay} from "./components/purchase-receipt";
 import {PurchaseCleanroomCustody} from "./components/PurchaseCleanroomCustody";
@@ -16546,10 +16546,19 @@ export function PurchaseView({
   const requestDateError=reportRangeError(requestFrom,requestTo);
   const [purchaseFiltersOpen,setPurchaseFiltersOpen]=useState(false);
   const [rows, setRows] = useState<PurchaseItem[]>(()=>initialItems.length?initialItems.map(row=>({...emptyItem,...row,quantity:String(row.quantity),warehouseId:row.minimumSource?row.warehouseId:""})):[{ ...emptyItem }]);
+  const [createQuantityServerErrors,setCreateQuantityServerErrors]=useState<Record<string,string>>({});
+  const createQuantityIssues=purchaseCreateQuantityIssues(rows);
+  const createReviewIssues=[...purchaseItemsReview(rows,warehouses),...createQuantityIssues];
+  useEffect(()=>setCreateQuantityServerErrors({}),[rows]);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
   const [uploading,setUploading]=useState(0);
+  useEffect(()=>{
+    if(saving)return;
+    const first=Object.keys(createQuantityServerErrors)[0]?.match(/^items\[(\d+)\]\.quantity$/);
+    if(first)focusReviewTarget(createFormRef.current,`purchase-quantity-${first[1]}`);
+  },[createQuantityServerErrors,saving]);
   const [sourceRefreshing,setSourceRefreshing]=useState(false);
   const sourceRefreshLock=useRef(false);
   const [smsTesting, setSmsTesting] = useState(false);
@@ -16723,7 +16732,8 @@ export function PurchaseView({
     if(saving)return;
     if(uploading){setError("تا پایان بارگذاری پیوست صبر کنید.");return;}
     const submittedForm=event.currentTarget;
-    const issues=purchaseItemsReview(rows,warehouses);
+    const issues=createReviewIssues;
+    setCreateQuantityServerErrors({});
     if(issues.length){setError(issues[0].message);focusReviewTarget(submittedForm,issues[0].target);return;}
     setSaving(true);
     setError("");
@@ -16742,11 +16752,17 @@ export function PurchaseView({
         }),
       }, currentUser.id);
       const data = (await response.json()) as {
-        error?: string;
+        error?: string; fieldErrors?:Record<string,string>;
         relayRequest?: SmsRelayRequest | null;
         smsStatus?: string; purchaseRequest?: {requestNo?:string};
       };
-      if (!response.ok) throw new Error(data.error || "ثبت درخواست انجام نشد.");
+      if (!response.ok) {
+        if(response.status===422&&data.fieldErrors&&typeof data.fieldErrors==='object'){
+          const fields=Object.fromEntries(Object.entries(data.fieldErrors).filter(([path,message])=>/^items\[\d+\]\.quantity$/.test(path)&&typeof message==='string'));
+          setCreateQuantityServerErrors(fields);
+        }
+        throw new Error(data.error || "ثبت درخواست انجام نشد.");
+      }
       setMessage(`درخواست ${data.purchaseRequest?.requestNo || ""} با موفقیت ثبت شد.`);
       markFormSaved(submittedForm);setShowForm(false);
       setRows([{ ...emptyItem }]);
@@ -17218,7 +17234,8 @@ export function PurchaseView({
       </article>
     </>
   );
-  const purchaseLineEditor=(row:PurchaseItem,index:number,update:(fn:(all:PurchaseItem[])=>PurchaseItem[])=>void,allRows:PurchaseItem[])=>{
+  const purchaseLineEditor=(row:PurchaseItem,index:number,update:(fn:(all:PurchaseItem[])=>PurchaseItem[])=>void,allRows:PurchaseItem[],creating=false)=>{
+    const quantityError=creating?(createQuantityIssues.find(issue=>issue.path===`items[${index}].quantity`)?.message||createQuantityServerErrors[`items[${index}].quantity`]||''):'';
     const setField=(field:keyof PurchaseItem,value:string)=>update(all=>all.map((item,i)=>i===index?{...item,[field]:value}:item));
     return <fieldset className="purchase-line-editor" data-review-target={`purchase-line-${index}`} tabIndex={-1} disabled={saving||uploading>0} key={index}>
       <legend>قلم {(index+1).toLocaleString('fa-IR')}</legend>
@@ -17229,7 +17246,7 @@ export function PurchaseView({
       {!row.minimumSource&&row.sourceType!=="production_shortage"&&<PurchaseCatalogPicker onSelect={selected=>update(all=>all.map((item,i)=>i===index?{...item,catalogItemId:selected.id,itemCode:selected.code,itemName:selected.name,unit:selected.baseUnit}:item))}/>}
       <small style={{gridColumn:'1 / -1'}}>{row.catalogItemId?`${row.itemCode} · ${row.itemName} · ${row.unit}`:'کالای پایه انتخاب نشده؛ برای ثبت جدید از انتخابگر بالا استفاده کنید.'}</small>
       <label><span>نام کالا <span className="field-required" aria-hidden="true">*</span></span><input className="purchase-item-name" readOnly value={row.itemName} onChange={event=>setField('itemName',event.currentTarget.value)} placeholder="نام کالا" required/></label>
-      <label><span>مقدار <span className="field-required" aria-hidden="true">*</span></span><input value={row.quantity} onChange={event=>setField('quantity',event.currentTarget.value)} type="text" inputMode="decimal" dir="ltr" aria-label={`مقدار قلم ${index+1}`} placeholder="مثلاً ۱۰۰ یا ۰٫۵" required/></label>
+      <label><span>مقدار <span className="field-required" aria-hidden="true">*</span></span><input value={row.quantity} onChange={event=>setField('quantity',event.currentTarget.value)} type="text" inputMode="decimal" dir="ltr" aria-label={`مقدار قلم ${index+1}`} data-review-target={creating?`purchase-quantity-${index}`:undefined} aria-invalid={quantityError?true:undefined} aria-describedby={quantityError?`purchase-create-quantity-error-${index}`:undefined} placeholder="مثلاً ۱۰۰ یا ۰٫۵" required/>{quantityError&&<small id={`purchase-create-quantity-error-${index}`} className="feedback error" role="alert">{quantityError}</small>}</label>
       <label><span>واحد <span className="field-required" aria-hidden="true">*</span></span><select disabled value={row.unit} onChange={event=>setField('unit',event.currentTarget.value)} required>{[...new Set([...(purchaseUnits.length?purchaseUnits:["عدد"]),row.unit].filter(Boolean))].map(unit=><option key={unit}>{unit}</option>)}</select></label>
       <label><span>انبار مقصد <span className="field-required" aria-hidden="true">*</span></span><select disabled={Boolean(row.minimumSource)} value={row.warehouseId} onChange={event=>setField('warehouseId',event.currentTarget.value)} required><option value="">انتخاب انبار مقصد</option>{warehouses.filter(warehouse=>warehouse.isActive&&(row.sourceType!=="production_shortage"||warehouse.shortageAuthorized===true)).map(warehouse=><option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select></label>
       <label>تأمین‌کننده <small>(اختیاری)</small><input value={row.supplierName} onChange={event=>setField('supplierName',event.currentTarget.value)} placeholder="نام تأمین‌کننده"/></label>
@@ -17313,7 +17330,7 @@ export function PurchaseView({
               ثبت‌کننده: {currentUser.displayName}
             </span>
           </div>
-          <FormReview issues={purchaseItemsReview(rows,warehouses)} formRef={createFormRef} busy={saving||uploading>0}/>
+          <FormReview issues={createReviewIssues} formRef={createFormRef} busy={saving||uploading>0}/>
           <fieldset disabled={saving||uploading>0} className="module-fields">
           <label>
             فوریت
@@ -17326,7 +17343,7 @@ export function PurchaseView({
           <div className="purchase-items">
             <b>اقلام درخواست</b>
             {rows.map((row, index) =>
-              purchaseLineEditor(row, index, setRows, rows),
+              purchaseLineEditor(row, index, setRows, rows, true),
             )}
             <button
               type="button"
