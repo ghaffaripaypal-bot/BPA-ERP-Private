@@ -119,3 +119,33 @@ test('PUR02 boundary: editing an existing request still preserves the previous f
  const response=await post({action:'edit-request',id:request.id,items:[{...original,quantity:2.5}]});
  assert.equal(response.status,200,await response.clone().text());assert.equal(stored(request.id)[0].quantity,2.5);
 });
+
+test('PARSER CREATE: Persian Arabic Latin text and valid decimals normalize with the existing form rules',async()=>{
+ for(const [raw,expected,unit] of [['۱۲۰',120,'عدد'],['١٢٠',120,'عدد'],['120',120,'عدد'],['۲٫۵',2.5,'کیلوگرم'],['٢٫٥',2.5,'کیلوگرم'],['2.5',2.5,'لیتر'],['۱٬۲۳۴٫۵۶۷',1234.567,'کیلوگرم'],['1,234.567',1234.567,'لیتر'],['1 234.567',1234.567,'کیلوگرم'],['.125',.125,'لیتر']]){
+  fixture();db.prepare("UPDATE inventory_catalog SET base_unit=? WHERE id='C'").run(unit);
+  const request=await create([{...line,unit,quantity:raw}]);assert.equal(stored(request.id)[0].quantity,expected);
+ }
+});
+test('PARSER CREATE: scientific strings, invalid text and nonnumeric types reject the whole request without side effects',async()=>{
+ fixture();const before=JSON.stringify(db.prepare('SELECT * FROM inventory_catalog ORDER BY id').all());
+ for(const quantity of ['1e3','2E+3','1e-3','0x10','abc','','0','-5','1,23','1 2','2.5.0','Infinity',true,[120],null]){
+  const response=await post({action:'create',items:[line,{...line,catalogItemId:'D',quantity,attachmentName:'never.txt',attachmentData:'data:text/plain;base64,QQ=='}]});
+  assert.equal(response.status,400,await response.clone().text());
+  for(const table of ['purchase_requests','purchase_request_history','operation_requests','user_notifications','inventory_movements'])assert.equal(db.prepare(`SELECT count(*) n FROM ${table}`).get().n,0);
+  assert.equal(globalThis.__purchase.smsCalls,0);assert.equal(globalThis.__purchase.attachmentCalls,0);
+ }
+ assert.equal(JSON.stringify(db.prepare('SELECT * FROM inventory_catalog ORDER BY id').all()),before);
+});
+test('PARSER CREATE: normalized fractional count still rejects with 422 while numeric inputs keep current precision',async()=>{
+ fixture();const response=await post({action:'create',items:[{...line,quantity:'۲٫۵'}]});assert.equal(response.status,422,await response.clone().text());assert.ok((await response.json()).fieldErrors['items[0].quantity']);
+ for(const quantity of [1e-19,.1234567,1e3,999999999999]){
+  fixture();db.exec("UPDATE inventory_catalog SET base_unit='کیلوگرم' WHERE id='C'");
+  const request=await create([{...line,unit:'کیلوگرم',quantity}]);assert.equal(stored(request.id)[0].quantity,quantity);
+ }
+});
+test('PARSER boundary: edit retains the previous Number parsing and stored history is not re-normalized',async()=>{
+ fixture();const request=await create(),original=stored(request.id)[0];
+ let response=await post({action:'edit-request',id:request.id,items:[{...original,quantity:'1e3'}]});assert.equal(response.status,200,await response.clone().text());assert.equal(stored(request.id)[0].quantity,1000);
+ const before=JSON.stringify(stored(request.id)),history=db.prepare('SELECT COUNT(*) n FROM purchase_request_history').get().n;
+ response=await post({action:'edit-request',id:request.id,items:[{...stored(request.id)[0],quantity:'۱۲۰'}]});assert.equal(response.status,400);assert.equal(JSON.stringify(stored(request.id)),before);assert.equal(db.prepare('SELECT COUNT(*) n FROM purchase_request_history').get().n,history);
+});

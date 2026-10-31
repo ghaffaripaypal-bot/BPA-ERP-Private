@@ -8,6 +8,15 @@ export function purchaseQuantity(value){
   const number=Number(raw);return Number.isFinite(number)&&number>0?number:NaN;
 }
 
+/** CREATE-only parsing: text uses the form grammar; numeric values retain their precision.
+ * @param {unknown} value
+ * @returns {number}
+ */
+export function purchaseCreateQuantity(value){
+ if(typeof value==='number')return Number.isFinite(value)&&value>0?value:NaN;
+ return typeof value==='string'?purchaseQuantity(value):NaN;
+}
+
 const purchaseExplicitCountUnits=new Set(['عدد','کارتن','بسته','ست']);
 /** CREATE-only policy. Call with the canonical unit on the server.
  * @param {{unit:string,quantity:unknown}[]} rows

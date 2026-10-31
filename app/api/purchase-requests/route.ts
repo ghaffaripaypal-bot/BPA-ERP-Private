@@ -4,7 +4,7 @@ import {purchaseCoverageReceiptLineStatements} from '../../lib/purchase-shortage
 import {purchaseReceiptCustodyReadback,purchaseReceiptPhysicalWarehouse,purchaseReceiptCustodyStatements} from '../../lib/purchase-cleanroom-custody.mjs';
 import {refreshPurchaseSourceDraft,purchaseSourceWarehouses,redactPurchaseSourceHistory,purchaseSourceInstalled,purchaseSourceStatements,purchaseSourceReadback,readPurchaseSourceType} from '../../lib/purchase-shortage-source.mjs';
 import {canonicalPurchaseItems,purchaseStockIdentity} from "../../lib/purchase-catalog.mjs";
-import {purchaseCreateQuantityIssues} from '../../lib/purchase-form.mjs';
+import {purchaseCreateQuantityIssues,purchaseCreateQuantity} from '../../lib/purchase-form.mjs';
 import {minimumPurchaseStatements} from '../../lib/purchase-minimum.mjs';
 import {purchaseDelayReadback} from '../../lib/purchase-delay.mjs';
 import {purchaseReceiptReadback,purchaseReceiptInput,purchaseReceiptSnapshotGuard,exactQuantitySum,compareExactQuantity} from '../../lib/purchase-receipts.mjs';
@@ -142,7 +142,7 @@ const text = (payload: Record<string, unknown>, key: string) => String(payload[k
 
 type PurchaseItem = { minimumSource?:{warehouseId:string;basis:string}; sourceType?:string; orderQuantities?:{orderId:string;quantity:number}[]; workOrderIds?:string[]; expectedShortage?:number; readRevision?:number; orderReferences?:{id:string;orderCode:string}[]; catalogItemId?: string; itemCode?: string; lineId?: string; snapshotVersion?: number; itemName: string; quantity: number; unit: string; description: string; warehouseId: string; supplierName: string; attachmentUrl: string; attachmentName: string; attachmentType: string; attachmentData: string };
 
-function readItems(value: string): PurchaseItem[] {
+function readItems(value: string,forCreate=false): PurchaseItem[] {
   try {
     const parsed = JSON.parse(value) as unknown;
     if (!Array.isArray(parsed)) return [];
@@ -152,7 +152,7 @@ function readItems(value: string): PurchaseItem[] {
         ...(String(item.catalogItemId??'').trim()?{catalogItemId:String(item.catalogItemId).trim(),itemCode:String(item.itemCode??''),lineId:String(item.lineId??''),snapshotVersion:Number(item.snapshotVersion)||0}:String(item.lineId??'').trim()?{lineId:String(item.lineId).trim()}:{}),
         ...(item.sourceType||item.workOrderIds?{sourceType:String(item.sourceType||''),orderQuantities:item.orderQuantities as {orderId:string;quantity:number}[],workOrderIds:item.workOrderIds as string[],expectedShortage:Number(item.expectedShortage),readRevision:Number(item.readRevision)}:{}),
         ...(item.minimumSource?{minimumSource:{warehouseId:String((item.minimumSource as any).warehouseId||''),basis:String((item.minimumSource as any).basis||'')}}:{}),
-        itemName: String(item.itemName ?? "").trim(), quantity: Number(item.quantity) || 0,
+        itemName: String(item.itemName ?? "").trim(), quantity: forCreate?purchaseCreateQuantity(item.quantity):Number(item.quantity)||0,
         unit: String(item.unit ?? "عدد").trim() || "عدد", description: String(item.description ?? "").trim(),
         warehouseId: String(item.warehouseId ?? "").trim(), supplierName: String(item.supplierName ?? "").trim(),
         attachmentUrl: String(item.attachmentUrl ?? "").trim(),
@@ -302,7 +302,7 @@ export async function POST(request: Request) {
         const existingSource=action==='edit-request'&&await purchaseSourceInstalled(d1)?await d1.prepare('SELECT source_type FROM purchase_request_sources WHERE request_id=?').bind(id).first<{source_type:string}>():null;
         const sourceType=readPurchaseSourceType(payload,existingSource?.source_type||'');
         const raw=Array.isArray(payload.items)?payload.items:[];
-        const items=readItems(JSON.stringify(raw));
+        const items=readItems(JSON.stringify(raw),action==='create');
         if(!items.length||items.length!==raw.length||items.some(item=>!item.warehouseId||!Number.isFinite(item.quantity)))return Response.json({error:'برای همه اقلام، کالا و مقدار معتبر و انبار مقصد را ثبت کنید.'},{status:400});
         statements.push(...await canonicalPurchaseItems(d1,items,current?readItems(current.items):[]));
         if(action==='create'){
