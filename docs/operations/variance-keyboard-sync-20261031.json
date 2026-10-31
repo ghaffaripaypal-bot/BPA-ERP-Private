@@ -1,0 +1,628 @@
+{
+  "title": "اصلاح همگام‌سازی آزمون کیبورد گزارش انحراف مصرف",
+  "eyebrow": "BPA ERP • فقط آزمون و fixture • ۹ آبان ۱۴۰۵",
+  "lead": "پاسخ اولِ جستجو و رندر فهرست پیش از ۳۵ کلید تأیید می‌شوند؛ شاخص فعال ۳۴ نیز در همان ارزیابی هندسی بررسی می‌شود. ۹ تست متمرکز و هر ۷ سناریوی فایل مرتبط موفق‌اند؛ شکست عمدیِ پاسخ اول با یک درخواست و صفر کلید ثبت شد.",
+  "subtitle": "کد محصول و اصل محفوظ 63b04c2c تغییر نکرده‌اند. شرط سخت هندسی و تمام timeoutها همان‌اند؛ نقص کسری قبلی حل نشده و آمادگی BASE تأیید نشده است.",
+  "metrics": [
+    {
+      "value": "۹/۹",
+      "label": "تست متمرکز پس از RED واقعی ۷ شکست"
+    },
+    {
+      "value": "۷/۷",
+      "label": "تمام سناریوهای فایل مرورگر مرتبط"
+    },
+    {
+      "value": "۰ کلید",
+      "label": "در شکست عمدیِ پاسخ اول 503؛ فقط یک درخواست"
+    },
+    {
+      "value": "۳۰ ثانیه",
+      "label": "timeout همان سناریوی اصلی؛ بدون افزایش"
+    },
+    {
+      "value": "۱ + ۱",
+      "label": "همان یک انتظار و یک evaluate؛ بدون افزودن"
+    },
+    {
+      "value": "۰ تغییر",
+      "label": "محصول، guard، دادهٔ واقعی و بستهٔ محفوظ"
+    }
+  ],
+  "sections": [
+    {
+      "title": "نتیجه و دامنهٔ مجاز",
+      "paragraphs": [
+        "اصلاح در worktree مستقل variance-scroll-diagnosis، با مبنای edb15bd16b64bd18cf8a7c321797f7421015a82b انجام شد. تنها دو فایل آزمون/fixture موجود تغییر کردند و یک فایل واحد متمرکز اضافه شد؛ کد app، API، DB، schema، guard، بسته و قفل وابستگی عوض نشدند.",
+        "همان waitForFunction موجود اکنون شاهد موفقیت پاسخ اول را همراه DOM کامل می‌خواهد. شمارندهٔ آغاز درخواست به‌تنهایی، not-busy اولیه یا فهرست قبلی، آمادگی محسوب نمی‌شوند. پاسخ اولِ ناموفق آزمون را پیش از هر کلید مردود می‌کند؛ retry جای پاسخ اول را نمی‌گیرد.",
+        "هیچ اصلاح رابط، افزایش timeout، انتظار یا retry تازه اعمال نشد. کل مجموعهٔ واحد/مرورگر، typecheck، build کانونی و CI در این نوبت اجرا نشده‌اند؛ قبولی محدود به پذیرش کل بسته تعمیم داده نمی‌شود."
+      ],
+      "table": {
+        "headers": [
+          "فایل",
+          "تغییر"
+        ],
+        "rows": [
+          [
+            "tests/consumption-variance.browser.test.mjs",
+            "قوی‌ترشدن همان انتظار و بررسی شاخص ۳۴ در همان evaluate"
+          ],
+          [
+            "tests/fixtures/consumption-variance-harness.tsx",
+            "فقط شاهد test-only پاسخ واقعی: requestIndex/ok/status/count"
+          ],
+          [
+            "tests/variance-keyboard-sync.test.mjs",
+            "۹ تست روی callback واقعی آزمون و fetch واقعی fixture"
+          ]
+        ]
+      }
+    },
+    {
+      "title": "تفاوت پیش و پس؛ دادهٔ آماده با not-busy فرق دارد",
+      "paragraphs": [
+        "در تشخیص قبلی، not-busy اولیه پیش از شروع اثر جستجو قابل مشاهده بود. پاسخ پس از کلید هفتم، شاخص فعال را پاک کرده بود و پس از ۳۵ کلید شاخص ۲۷ دیده شد. آن شواهد قبلی، اجرای قبلِ همین گیت تازه معرفی نمی‌شوند؛ RED تازهٔ این اصلاح جدا ثبت شده است.",
+        "fixture اکنون فقط پس از ساخت همان Response، نتیجهٔ پایان پاسخ را ثبت می‌کند. وضعیت، payload، تعداد داده‌ها، cursor و تأخیرهای قبلی تغییر نکرده‌اند. فیلدهای ثبت‌شده هیچ متن ردیف، شناسهٔ فرد، header یا credential ندارند.",
+        "آمادگی نیازمند requestIndex=1، ok=true، status=200، count=50، فقط یک درخواست، DOM متناظر ۵۰ گزینه و aria-busy=false است. عدد ۵۰ فقط قرارداد fixture موجود است و قاعدهٔ تولیدی تازه نیست. پس از ۳۵ ArrowDown، activeIndex=34 با شاخص‌گذاری صفرمبنا و visible=true هم‌زمان ارزیابی می‌شوند."
+      ],
+      "table": {
+        "headers": [
+          "وضعیت",
+          "رفتار قبلی",
+          "رفتار اصلاح‌شده"
+        ],
+        "rows": [
+          [
+            "not-busy اولیه، بدون پاسخ",
+            "می‌توانست آماده شمرده شود",
+            "رد می‌شود"
+          ],
+          [
+            "درخواست شروع شده ولی پاسخ ناتمام",
+            "شاهد پایان پاسخ نداشت",
+            "رد می‌شود"
+          ],
+          [
+            "پاسخ کامل ولی DOM قدیمی ۴۹ گزینه",
+            "فقط busy کنترل می‌شد",
+            "تا DOM متناظر آماده شمرده نمی‌شود"
+          ],
+          [
+            "پاسخ اول ناموفق 503",
+            "not-busy می‌توانست گمراه‌کننده باشد",
+            "شکست فوری، یک درخواست، صفر کلید"
+          ],
+          [
+            "پاسخ اول موفق و DOM کامل",
+            "شاخص نهایی صریح نبود",
+            "۳۵ کلید، شاخص ۳۴ و هندسهٔ سخت"
+          ]
+        ]
+      }
+    },
+    {
+      "title": "TDD تازه؛ ۷ شکست واقعی، سپس ۹ موفق",
+      "paragraphs": [
+        "پیش از تغییر فایل مرورگر یا fixture، ۹ تست علیه predicate واقعیِ استخراج‌شده از AST و fetch واقعیِ fixture نوشته و اجرا شدند: ۷ FAIL و ۲ PASS. شکست‌ها مربوط به پذیرش زودهنگام، پذیرش خطای پاسخ و نبود شاهد پایان پاسخ بودند؛ نبود ماژول یا خطای راه‌اندازی علت RED نبود.",
+        "پس از حداقل اصلاح، همان ۹ تست با صفر شکست و صفر skip موفق شدند. داده و fetch واقعی fixture در VM اجرا شدند؛ فقط importها و mount رابط کنار گذاشته شدند. آزمون موفق، ناتمام‌بودن شاهد پیش از پایان تأخیر قبلی و ثبت Response موفق پس از پایان را می‌سنجد؛ آزمون منفی Response503 واقعیِ همان fixture را کنترل می‌کند."
+      ],
+      "table": {
+        "headers": [
+          "دامنهٔ تست",
+          "پیش از اصلاح",
+          "پس از اصلاح"
+        ],
+        "rows": [
+          [
+            "not-busy اولیه / درخواست ناتمام / DOM قدیمی",
+            "۳ FAIL",
+            "۳ PASS"
+          ],
+          [
+            "پاسخ کامل با DOM / رندر busy",
+            "۲ PASS",
+            "۲ PASS"
+          ],
+          [
+            "شکست پاسخ اول / ممنوعیت جایگزینی با retry",
+            "۲ FAIL",
+            "۲ PASS"
+          ],
+          [
+            "شاهد واقعی موفقیت و شکست fixture",
+            "۲ FAIL",
+            "۲ PASS"
+          ],
+          [
+            "جمع خام",
+            "۹ تست؛ ۲ PASS / ۷ FAIL",
+            "۹ تست؛ ۹ PASS / ۰ FAIL / ۰ SKIP"
+          ]
+        ]
+      },
+      "links": [
+        {
+          "href": "../../output/variance-keyboard-sync-20261031/unit-RED.tap.log",
+          "label": "RED تازهٔ حفظ‌شده"
+        },
+        {
+          "href": "../../output/variance-keyboard-sync-20261031/unit-GREEN.tap.log",
+          "label": "GREEN همان ۹ تست"
+        }
+      ]
+    },
+    {
+      "title": "مرورگر متمرکز؛ موفقیت، شکست واقعی‌نما و فایل مرتبط",
+      "paragraphs": [
+        "ابتدا همان سناریوی هدف با fixture عادی اجرا شد و شاخص ۳۴ و شرط سخت هندسی را گذراند. سپس همان سناریو با query موجود searchErrorOnce اجرا شد؛ شکست پاسخ اول به‌طور عمدی فعال شد، assertion جایگزین یا شرطی نشد و اجرای اصلی با EXIT1 و یک FAIL واقعی باقی ماند.",
+        "در اجرای منفی، firstResponse503، یک درخواست و صفر ArrowDown ثبت شد؛ هندسه هنوز اجرا نشده بود. این FAIL انتظارشده شاهد صحت سد آمادگی است، نه شکستِ حل‌نشدهٔ اجرای عادی. بعد، فقط کل فایل مرتبط با هر ۷ سناریوی اصلی، با صفر شکست و صفر skip موفق شد.",
+        "سناریوی هدف در فایل هفت‌سناریویی دوباره اجرا شده است؛ نتایج ۱ و ۷ به‌عنوان هشت سناریوی یکتا جمع نمی‌شوند. هیچ retry برای سبزشدن، حلقهٔ انتظار تازه یا افزایش timeout وجود ندارد."
+      ],
+      "table": {
+        "headers": [
+          "اجرا",
+          "EXIT",
+          "PASS",
+          "FAIL",
+          "SKIP",
+          "حکم"
+        ],
+        "rows": [
+          [
+            "هدف عادی",
+            0,
+            1,
+            0,
+            0,
+            "موفق؛ index34 و هندسه سخت"
+          ],
+          [
+            "شکست کنترل‌شدهٔ اولین جستجو",
+            1,
+            0,
+            1,
+            0,
+            "شکست مورد انتظار؛ requests1 / keys0"
+          ],
+          [
+            "تمام فایل مرورگر مرتبط",
+            0,
+            7,
+            0,
+            0,
+            "موفق؛ فقط همین فایل"
+          ]
+        ]
+      },
+      "links": [
+        {
+          "href": "../../output/variance-keyboard-sync-20261031/positive.tap.log",
+          "label": "TAP خام سناریوی موفق"
+        },
+        {
+          "href": "../../output/variance-keyboard-sync-20261031/browser-focused-results.json",
+          "label": "نتایج خام هر سه اجرا"
+        },
+        {
+          "href": "../../output/variance-keyboard-sync-20261031/negative-first-search-evidence.json",
+          "label": "شاهد پاسخ503 و صفرکلید"
+        },
+        {
+          "href": "../../output/variance-keyboard-sync-20261031/negative-first-search.tap.log",
+          "label": "FAIL عمدی بدون پوشاندن خطا"
+        },
+        {
+          "href": "../../output/variance-keyboard-sync-20261031/related-file.tap.log",
+          "label": "۷ سناریوی مرتبط"
+        }
+      ]
+    },
+    {
+      "title": "قیود حفاظت‌شده؛ هندسه، زمان و سایر سناریوها",
+      "paragraphs": [
+        "بررسی AST قبل و بعد نشان داد تعداد waitForFunction و evaluate در سناریوی هدف هر کدام همان یک فراخوانی است؛ waitForTimeout و setDefaultTimeout افزوده نشده‌اند. ۳۵ کلید و timeout30000 همان‌اند و بدنهٔ شش سناریوی دیگر عیناً یکسان است.",
+        "عبارت a.top>=b.top&&a.bottom<=b.bottom و assert.equal(visible,true) دقیقاً حفظ شده‌اند. نبود option/list همچنان visible=false می‌دهد و بررسی شاخص -1 آن را قوی‌تر مردود می‌کند. هیچ epsilon، clamp یا استثنای شرطی برای عبور هندسه اضافه نشده است.",
+        "تمام constructorهای Response.json و آرگومان‌های تأخیر و دادهٔ orders در fixture با قبل یکسان‌اند. شاهد پاسخ فقط metadata قابل‌خواندن در fixture است؛ هیچ کد محصول یا قرارداد حفاظتی تغییر نکرد."
+      ],
+      "table": {
+        "headers": [
+          "قید",
+          "پیش",
+          "پس"
+        ],
+        "rows": [
+          [
+            "waitForFunction",
+            1,
+            1
+          ],
+          [
+            "evaluate",
+            1,
+            1
+          ],
+          [
+            "waitForTimeout در هدف",
+            0,
+            0
+          ],
+          [
+            "timeout سناریو",
+            30000,
+            30000
+          ],
+          [
+            "ArrowDown",
+            35,
+            35
+          ],
+          [
+            "شرط سخت هندسه",
+            "عیناً موجود",
+            "عیناً موجود"
+          ],
+          [
+            "assert شاخص فعال",
+            "نداشت",
+            "activeIndex=34"
+          ],
+          [
+            "بدنهٔ شش سناریوی دیگر",
+            "مبنا",
+            "عیناً یکسان"
+          ]
+        ]
+      },
+      "links": [
+        {
+          "href": "../../output/variance-keyboard-sync-20261031/scope-invariants.json",
+          "label": "اثبات AST، payload و حفاظت منبع"
+        }
+      ]
+    },
+    {
+      "title": "محدودیت هندسهٔ کسری و مرحلهٔ بعد",
+      "paragraphs": [
+        "این اصلاح، مشکل هندسی قبلی را حل نکرده است. در تشخیص قبلی، گزینهٔ فعال شاخص۲۷، bottom590.6875 و فهرست bottom590.375 داشت؛ اختلاف +0.3125CSSpx شرط سخت را false کرد. این شواهد قبلی محفوظ‌اند و نتیجهٔ سبز جدید جای آن‌ها معرفی نمی‌شود.",
+        "تأیید دادهٔ کامل، بازنشانی ناخواستهٔ مسیر ۳۵کلیدی را کنترل می‌کند؛ اما اثباتِ پوشش کامل تمام گزینه‌ها، فونت‌ها، viewportها یا DPRها نیست. کد VarianceOrderPicker و CSS آن دست‌نخورده‌اند. علت یکتای اجرای تاریخی بدون هندسه همچنان به‌طور قطعی بازسازی نشده است.",
+        "پیشنهاد مرحلهٔ بعد، فقط پس از اجازهٔ جدا: در بخش فرانت‌اند RPT04 یک RED مستقل برای ردیف با ارتفاع کسری ثبت شود و اگر پوشش کامل جعبه الزام است، excess واقعی نسبت به client viewport فهرست با اصلاح حداقلی scrollTop بررسی شود؛ assertion سخت حفظ شود. هیچ اصلاح رابط، epsilon یا انتظار تازه در این نوبت اجرا نشده است."
+      ],
+      "links": [
+        {
+          "href": "consumption-variance-scroll-diagnosis-20261031.html",
+          "label": "گزارش تشخیص قبلی و هندسهٔ واقعی"
+        }
+      ]
+    },
+    {
+      "title": "بازبینی مستقل و آماده‌بودن patch",
+      "paragraphs": [
+        "بازبین مستقل فقط diff و سه فایل مجاز و مؤلفهٔ مرتبط را خواند؛ test/build/network یا mutation اجرا نکرد. یافتهٔ P1/P2 باز، تضعیف شرط یا تغییر خارج از دامنه ندید. این بازبینی، پذیرش کلی هندسه یا آمادگی BASE نیست.",
+        "patch دقیق سه فایل تهیه شد. reverse-check آن با working tree جاری و forward dry-run روی کنترل مستقل63 موفق شد؛ patch روی BASE یا اصل محفوظ اعمال نشده است. commit ایجاد نشده و تغییرها برای بررسی در همین worktree مستقل و patch موجودند.",
+        "بازبینی مستقل ثبت‌شده مربوط به سه فایل آزمون و مؤلفهٔ مرتبط است؛ گزارش HTML در این مرحله جداگانه از نظر محتوا، پیوندها، فونت و چیدمان بررسی می‌شود و بازبینی مستقل تازهٔ گزارش ادعا نمی‌شود."
+      ],
+      "table": {
+        "headers": [
+          "مشخصه",
+          "مقدار"
+        ],
+        "rows": [
+          [
+            "مبنای منبع",
+            "edb15bd16b64bd18cf8a7c321797f7421015a82b"
+          ],
+          [
+            "کارت پیگیری",
+            "bpa_erp-apk.5.1.4.1"
+          ],
+          [
+            "SHA patch",
+            "492825e7d04f75c95b6089a0803e98db868a98c4acbd606b5a60ed31345ceb4a"
+          ],
+          [
+            "فایل‌های patch",
+            3
+          ],
+          [
+            "Product / API / guard / data changes",
+            0
+          ],
+          [
+            "Commit / push / deploy",
+            0
+          ]
+        ]
+      },
+      "links": [
+        {
+          "href": "../../output/variance-keyboard-sync-20261031/variance-keyboard-sync.patch",
+          "label": "patch فقط سه فایل آزمون"
+        },
+        {
+          "href": "../../output/variance-keyboard-sync-20261031/patch-verification.json",
+          "label": "dry-run بدون اعمال روی کنترل"
+        },
+        {
+          "href": "../../output/variance-keyboard-sync-20261031/independent-review.json",
+          "label": "دامنهٔ بازبینی مستقل"
+        }
+      ]
+    },
+    {
+      "title": "Beads و توقف در مرز همین اصلاح",
+      "paragraphs": [
+        "شواهد به bpa_erp-apk.5.1.4.1 و والد bpa_erp-apk.5.1.4 افزوده شد. کارت پیگیری به‌علت بخش کسریِ حل‌نشده باز و در حال انجام ماند؛ والد blocked است. متن پذیرش یا دادهٔ واقعی برای سبزکردن تغییر نکرد.",
+        "اصل محفوظ codex/reports-apk4 روی63b04c2c تمیز است. روی BASE فعال کاری اعمال نشد. هیچ مجموعهٔ کامل، CI، تولید، انتشار یا تغییر دادهٔ واقعی انجام نشد. پس از ثبت این گزارش و شواهد، کار متوقف می‌شود؛ پیشنهاد رابط اجرا نشده است."
+      ],
+      "links": [
+        {
+          "href": "../../output/variance-keyboard-sync-20261031/beads-evidence.json",
+          "label": "شواهد Beads و بازماندن گیت"
+        },
+        {
+          "href": "variance-keyboard-sync-20261031.json",
+          "label": "JSON کامل گزارش و شواهد"
+        }
+      ]
+    }
+  ],
+  "footer": "گزارش فقط اصلاح همگام‌سازی آزمون • فونت وزیر داخل فایل • داده‌ها از fixture موجود و ساختگی • هیچ مجموعهٔ کامل، انتشار یا تغییر دادهٔ واقعی انجام نشده است.",
+  "machineEvidence": {
+    "scopeInvariants": {
+      "localOnly": true,
+      "head": "edb15bd16b64bd18cf8a7c321797f7421015a82b",
+      "allSevenTimeoutsUnchanged": true,
+      "otherSixCaseBodiesExact": true,
+      "before": {
+        "counts": {
+          "waitForFunction": 1,
+          "waitForTimeout": 0,
+          "evaluate": 1,
+          "setDefaultTimeout": 0
+        },
+        "geometric": "a.top>=b.top&&a.bottom<=b.bottom",
+        "visibleAssert": 1,
+        "indexAssert": 0,
+        "loop35": true
+      },
+      "after": {
+        "counts": {
+          "waitForFunction": 1,
+          "waitForTimeout": 0,
+          "evaluate": 1,
+          "setDefaultTimeout": 0
+        },
+        "geometric": "a.top>=b.top&&a.bottom<=b.bottom",
+        "visibleAssert": 1,
+        "indexAssert": 1,
+        "loop35": true
+      },
+      "fixtureResponseConstructorsExact": true,
+      "fixtureDataAndDelaysExact": true,
+      "productOrGuardChanges": 0,
+      "protectedHead": "63b04c2c9d6f8eb5f8fb4cb09b3a1dc2cfa801a3",
+      "protectedClean": true,
+      "allowedChangedFiles": [
+        "tests/consumption-variance.browser.test.mjs",
+        "tests/fixtures/consumption-variance-harness.tsx",
+        "tests/variance-keyboard-sync.test.mjs"
+      ]
+    },
+    "browser": {
+      "localOnly": true,
+      "fullSuite": false,
+      "scenarioTimeoutUnchanged": 30000,
+      "runs": [
+        {
+          "mode": "positive",
+          "exit": 0,
+          "tests": 1,
+          "pass": 1,
+          "fail": 0,
+          "skipped": 0,
+          "logSha256": "1cd89faccc4b049468cd33bcff84287bf0f1cdd39d56e067d9cfeae77d760865",
+          "expectedSuccessObserved": true
+        },
+        {
+          "mode": "negative-first-search",
+          "exit": 1,
+          "tests": 1,
+          "pass": 0,
+          "fail": 1,
+          "skipped": 0,
+          "logSha256": "02bd5568fabea67a23fff12bca9e3edf1605deca99848701b73c1904d1adc9db",
+          "observation": {
+            "localOnly": true,
+            "existingFixtureFailureMode": true,
+            "observations": [
+              {
+                "arrowDowns": 0,
+                "requests": 1,
+                "responses": [
+                  {
+                    "requestIndex": 1,
+                    "ok": false,
+                    "status": 503,
+                    "count": 0
+                  }
+                ],
+                "busy": "false",
+                "optionCount": 49
+              }
+            ]
+          },
+          "expectedFailureObserved": true
+        },
+        {
+          "mode": "related-file",
+          "exit": 0,
+          "tests": 7,
+          "pass": 7,
+          "fail": 0,
+          "skipped": 0,
+          "logSha256": "521c42aa61e5f330399c6863bb18eed5b8ef8665d8b2074e661da40d97b21fe5",
+          "expectedSuccessObserved": true
+        }
+      ],
+      "started": "2026-10-31T08:55:21.054Z",
+      "finished": "2026-10-31T08:56:13.850Z"
+    },
+    "beads": {
+      "localOnly": true,
+      "issues": [
+        {
+          "id": "bpa_erp-apk.5.1.4.1",
+          "status": "in_progress",
+          "notesUpdated": true,
+          "reportMarkerPresent": true
+        },
+        {
+          "id": "bpa_erp-apk.5.1.4",
+          "status": "blocked",
+          "notesUpdated": true,
+          "reportMarkerPresent": true
+        }
+      ],
+      "testSynchronizationVerified": true,
+      "fractionalGeometryResolved": false,
+      "gateAccepted": false,
+      "commitCreated": false,
+      "autoPushDisabled": true,
+      "reportComplete": true,
+      "reportSha256": "4f932d37f55ccc15a9ed4881144e4f65928903b90114fb36dcd5da7f9770d1a2",
+      "reportQA": true,
+      "erpTestsRerunForReport": false
+    },
+    "patch": {
+      "localOnly": true,
+      "patchSha256": "492825e7d04f75c95b6089a0803e98db868a98c4acbd606b5a60ed31345ceb4a",
+      "files": [
+        "tests/consumption-variance.browser.test.mjs",
+        "tests/fixtures/consumption-variance-harness.tsx",
+        "tests/variance-keyboard-sync.test.mjs"
+      ],
+      "reverseCheckMatchesWorkingTree": true,
+      "forwardDryRunAgainstSeparate63Control": true,
+      "patchAppliedToControlOrBASE": false,
+      "commitCreated": false
+    },
+    "independentReview": {
+      "localOnly": true,
+      "reviewer": "variance_sync_review",
+      "method": "Independent read-only git diff and three-file review; no tests/build/network/mutation by reviewer.",
+      "openP1P2": 0,
+      "scope": "Only readiness, test-only response completion witness and activeIndex; exact strict geometry, all timeouts and no added wait/retry retained.",
+      "unresolved": "Previous fractional0.3125CSSpx UI behavior is not fixed or accepted.",
+      "productChange": false
+    },
+    "unitRed": {
+      "tests": 9,
+      "pass": 2,
+      "fail": 7,
+      "skip": 0
+    },
+    "unitGreen": {
+      "tests": 9,
+      "pass": 9,
+      "fail": 0,
+      "skip": 0
+    },
+    "changedFileHashes": {
+      "tests/consumption-variance.browser.test.mjs": "bf58d2cf991a249039a07566a3a572aa19b41b02e440514e6a3f92a59a14a59d",
+      "tests/fixtures/consumption-variance-harness.tsx": "d63552617e109d342aee7d625b04d13117841c7f529ed7299488ab157cdd87ee",
+      "tests/variance-keyboard-sync.test.mjs": "9789adc3a0885ba25b352e739bf385c4a6bec4a6028649b8e447b25dbaa496d5"
+    },
+    "reportFinalVerification": {
+      "localOnly": true,
+      "allLocalLinksExist": true,
+      "linksChecked": [
+        "../../output/variance-keyboard-sync-20261031/unit-RED.tap.log",
+        "../../output/variance-keyboard-sync-20261031/unit-GREEN.tap.log",
+        "../../output/variance-keyboard-sync-20261031/positive.tap.log",
+        "../../output/variance-keyboard-sync-20261031/browser-focused-results.json",
+        "../../output/variance-keyboard-sync-20261031/negative-first-search-evidence.json",
+        "../../output/variance-keyboard-sync-20261031/negative-first-search.tap.log",
+        "../../output/variance-keyboard-sync-20261031/related-file.tap.log",
+        "../../output/variance-keyboard-sync-20261031/scope-invariants.json",
+        "consumption-variance-scroll-diagnosis-20261031.html",
+        "../../output/variance-keyboard-sync-20261031/variance-keyboard-sync.patch",
+        "../../output/variance-keyboard-sync-20261031/patch-verification.json",
+        "../../output/variance-keyboard-sync-20261031/independent-review.json",
+        "../../output/variance-keyboard-sync-20261031/beads-evidence.json",
+        "variance-keyboard-sync-20261031.json"
+      ],
+      "rawLogsVerified": {
+        "unit-RED.tap.log": {
+          "tests": 9,
+          "pass": 2,
+          "fail": 7,
+          "skip": 0,
+          "sha256": "abadc184eae1ab548024dc196b72ec0f329a877e9d624135bb37f546cd9a91e3"
+        },
+        "unit-GREEN.tap.log": {
+          "tests": 9,
+          "pass": 9,
+          "fail": 0,
+          "skip": 0,
+          "sha256": "5c5c7b4b78018319f2a4418d9abccd3ee1ad31072db4f53a0ef35a98a781e88a"
+        },
+        "positive.tap.log": {
+          "tests": 1,
+          "pass": 1,
+          "fail": 0,
+          "skip": 0,
+          "sha256": "1cd89faccc4b049468cd33bcff84287bf0f1cdd39d56e067d9cfeae77d760865"
+        },
+        "negative-first-search.tap.log": {
+          "tests": 1,
+          "pass": 0,
+          "fail": 1,
+          "skip": 0,
+          "sha256": "02bd5568fabea67a23fff12bca9e3edf1605deca99848701b73c1904d1adc9db"
+        },
+        "related-file.tap.log": {
+          "tests": 7,
+          "pass": 7,
+          "fail": 0,
+          "skip": 0,
+          "sha256": "521c42aa61e5f330399c6863bb18eed5b8ef8665d8b2074e661da40d97b21fe5"
+        }
+      },
+      "testedThreeFilesUnchanged": true,
+      "noErpTestsRerun": true,
+      "reportQA": {
+        "localOnly": true,
+        "passed": true,
+        "checks": [
+          {
+            "width": 1440,
+            "dir": "rtl",
+            "align": "right",
+            "font": "Vazir, sans-serif",
+            "loaded": true,
+            "viewport": 1440,
+            "documentWidth": 1440,
+            "sections": 8,
+            "errors": []
+          },
+          {
+            "width": 390,
+            "dir": "rtl",
+            "align": "right",
+            "font": "Vazir, sans-serif",
+            "loaded": true,
+            "viewport": 390,
+            "documentWidth": 390,
+            "sections": 8,
+            "errors": []
+          }
+        ],
+        "outboundRequests": 0,
+        "reportBytes": 134760,
+        "reportSha256": "4f932d37f55ccc15a9ed4881144e4f65928903b90114fb36dcd5da7f9770d1a2"
+      },
+      "fractionalGeometryResolved": false,
+      "gateAccepted": false
+    }
+  }
+}

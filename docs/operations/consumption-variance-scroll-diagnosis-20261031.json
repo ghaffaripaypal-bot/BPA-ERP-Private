@@ -1,0 +1,1534 @@
+{
+  "localOnly": true,
+  "date": "2026-10-31",
+  "sourceCommit": "edb15bd16b64bd18cf8a7c321797f7421015a82b",
+  "controlCommit": "63b04c2c9d6f8eb5f8fb4cb09b3a1dc2cfa801a3",
+  "beads": "bpa_erp-apk.5.1.4.1",
+  "historicalRootCause": "NOT_UNIQUELY_DETERMINED; original failure has no activeId/geometry/viewport.",
+  "reproducedFailure": {
+    "run": "edb-thin-2",
+    "snapshot": {
+      "at": 1364.8999999761581,
+      "arrowDownCount": 35,
+      "activeId": "_r_0_-27",
+      "optionExists": true,
+      "listExists": true,
+      "ariaBusy": "false",
+      "optionCount": 50,
+      "optionIndex": 27,
+      "inputRect": {
+        "x": 101,
+        "y": 256.1875,
+        "top": 256.1875,
+        "bottom": 305.375,
+        "left": 101,
+        "right": 1179,
+        "width": 1078,
+        "height": 49.1875
+      },
+      "optionRect": {
+        "x": 106,
+        "y": 541.890625,
+        "top": 541.890625,
+        "bottom": 590.6875,
+        "left": 106,
+        "right": 1174,
+        "width": 1068,
+        "height": 48.796875
+      },
+      "listRect": {
+        "x": 102,
+        "y": 310.375,
+        "top": 310.375,
+        "bottom": 590.375,
+        "left": 102,
+        "right": 1178,
+        "width": 1076,
+        "height": 280
+      },
+      "viewport": {
+        "width": 1280,
+        "height": 720,
+        "dpr": 1,
+        "scrollX": 0,
+        "scrollY": 0
+      },
+      "listScroll": {
+        "top": 1090,
+        "height": 2448,
+        "clientHeight": 280,
+        "clientTop": 0
+      },
+      "listStyle": {
+        "overflowY": "auto",
+        "scrollBehavior": "auto",
+        "lineHeight": "28.8px",
+        "fontSize": "16px",
+        "paddingTop": "4px",
+        "paddingBottom": "4px"
+      },
+      "fonts": {
+        "status": "loaded",
+        "faces": [
+          {
+            "family": "BPA-Vazir",
+            "status": "loaded"
+          }
+        ]
+      },
+      "requestCount": 1,
+      "topDelta": 231.515625,
+      "bottomDelta": 0.3125,
+      "originalPredicateEquivalent": false
+    },
+    "trace": [
+      {
+        "at": 767.7999999821186,
+        "arrows": 1,
+        "role": "combobox",
+        "activeId": "_r_0_-0",
+        "busy": null
+      },
+      {
+        "at": 767.7999999821186,
+        "arrows": 1,
+        "role": "listbox",
+        "activeId": null,
+        "busy": "true"
+      },
+      {
+        "at": 784.5999999940395,
+        "arrows": 2,
+        "role": "combobox",
+        "activeId": "_r_0_-1",
+        "busy": null
+      },
+      {
+        "at": 797.5999999940395,
+        "arrows": 3,
+        "role": "combobox",
+        "activeId": "_r_0_-2",
+        "busy": null
+      },
+      {
+        "at": 818.6999999880791,
+        "arrows": 4,
+        "role": "combobox",
+        "activeId": "_r_0_-3",
+        "busy": null
+      },
+      {
+        "at": 834.7999999821186,
+        "arrows": 5,
+        "role": "combobox",
+        "activeId": "_r_0_-4",
+        "busy": null
+      },
+      {
+        "at": 854.0999999940395,
+        "arrows": 6,
+        "role": "combobox",
+        "activeId": "_r_0_-5",
+        "busy": null
+      },
+      {
+        "at": 870.7999999821186,
+        "arrows": 7,
+        "role": "combobox",
+        "activeId": "_r_0_-6",
+        "busy": null
+      },
+      {
+        "at": 903.7999999821186,
+        "arrows": 7,
+        "role": "combobox",
+        "activeId": null,
+        "busy": null
+      },
+      {
+        "at": 903.8999999761581,
+        "arrows": 7,
+        "role": "listbox",
+        "activeId": null,
+        "busy": "false"
+      },
+      {
+        "at": 917.0999999940395,
+        "arrows": 8,
+        "role": "combobox",
+        "activeId": "_r_0_-0",
+        "busy": null
+      },
+      {
+        "at": 940.6999999880791,
+        "arrows": 9,
+        "role": "combobox",
+        "activeId": "_r_0_-1",
+        "busy": null
+      },
+      {
+        "at": 958.1999999880791,
+        "arrows": 10,
+        "role": "combobox",
+        "activeId": "_r_0_-2",
+        "busy": null
+      },
+      {
+        "at": 975.1999999880791,
+        "arrows": 11,
+        "role": "combobox",
+        "activeId": "_r_0_-3",
+        "busy": null
+      },
+      {
+        "at": 991.5,
+        "arrows": 12,
+        "role": "combobox",
+        "activeId": "_r_0_-4",
+        "busy": null
+      },
+      {
+        "at": 1006.1999999880791,
+        "arrows": 13,
+        "role": "combobox",
+        "activeId": "_r_0_-5",
+        "busy": null
+      },
+      {
+        "at": 1019.8999999761581,
+        "arrows": 14,
+        "role": "combobox",
+        "activeId": "_r_0_-6",
+        "busy": null
+      },
+      {
+        "at": 1036.7999999821186,
+        "arrows": 15,
+        "role": "combobox",
+        "activeId": "_r_0_-7",
+        "busy": null
+      },
+      {
+        "at": 1053.8999999761581,
+        "arrows": 16,
+        "role": "combobox",
+        "activeId": "_r_0_-8",
+        "busy": null
+      },
+      {
+        "at": 1070.199999988079,
+        "arrows": 17,
+        "role": "combobox",
+        "activeId": "_r_0_-9",
+        "busy": null
+      },
+      {
+        "at": 1085.8999999761581,
+        "arrows": 18,
+        "role": "combobox",
+        "activeId": "_r_0_-10",
+        "busy": null
+      },
+      {
+        "at": 1099.8999999761581,
+        "arrows": 19,
+        "role": "combobox",
+        "activeId": "_r_0_-11",
+        "busy": null
+      },
+      {
+        "at": 1116,
+        "arrows": 20,
+        "role": "combobox",
+        "activeId": "_r_0_-12",
+        "busy": null
+      },
+      {
+        "at": 1131,
+        "arrows": 21,
+        "role": "combobox",
+        "activeId": "_r_0_-13",
+        "busy": null
+      },
+      {
+        "at": 1147.699999988079,
+        "arrows": 22,
+        "role": "combobox",
+        "activeId": "_r_0_-14",
+        "busy": null
+      },
+      {
+        "at": 1174.2999999821186,
+        "arrows": 23,
+        "role": "combobox",
+        "activeId": "_r_0_-15",
+        "busy": null
+      },
+      {
+        "at": 1195,
+        "arrows": 24,
+        "role": "combobox",
+        "activeId": "_r_0_-16",
+        "busy": null
+      },
+      {
+        "at": 1207.2999999821186,
+        "arrows": 25,
+        "role": "combobox",
+        "activeId": "_r_0_-17",
+        "busy": null
+      },
+      {
+        "at": 1221.699999988079,
+        "arrows": 26,
+        "role": "combobox",
+        "activeId": "_r_0_-18",
+        "busy": null
+      },
+      {
+        "at": 1233.8999999761581,
+        "arrows": 27,
+        "role": "combobox",
+        "activeId": "_r_0_-19",
+        "busy": null
+      },
+      {
+        "at": 1246.2999999821186,
+        "arrows": 28,
+        "role": "combobox",
+        "activeId": "_r_0_-20",
+        "busy": null
+      },
+      {
+        "at": 1257.5999999940395,
+        "arrows": 29,
+        "role": "combobox",
+        "activeId": "_r_0_-21",
+        "busy": null
+      },
+      {
+        "at": 1270.5,
+        "arrows": 30,
+        "role": "combobox",
+        "activeId": "_r_0_-22",
+        "busy": null
+      },
+      {
+        "at": 1289.8999999761581,
+        "arrows": 31,
+        "role": "combobox",
+        "activeId": "_r_0_-23",
+        "busy": null
+      },
+      {
+        "at": 1307,
+        "arrows": 32,
+        "role": "combobox",
+        "activeId": "_r_0_-24",
+        "busy": null
+      },
+      {
+        "at": 1323.7999999821186,
+        "arrows": 33,
+        "role": "combobox",
+        "activeId": "_r_0_-25",
+        "busy": null
+      },
+      {
+        "at": 1336.5,
+        "arrows": 34,
+        "role": "combobox",
+        "activeId": "_r_0_-26",
+        "busy": null
+      },
+      {
+        "at": 1350.5,
+        "arrows": 35,
+        "role": "combobox",
+        "activeId": "_r_0_-27",
+        "busy": null
+      }
+    ],
+    "directCause": "option.bottom590.6875 > list.bottom590.375; strict predicate returnsfalse; excess0.3125CSSpx.",
+    "precedingRace": "Initial search became busy only as first ArrowDown arrived. At arrow7 result completion reset activeId=null; arrow35 ended at index27 instead of34."
+  },
+  "counts": {
+    "uniqueScenario": 1,
+    "limitedExecutions": 12,
+    "pass": 10,
+    "fail": 2,
+    "skip": 0,
+    "edbPass": 4,
+    "edbFail": 2,
+    "controlPass": 6,
+    "controlFail": 0
+  },
+  "runs": [
+    {
+      "name": "edb-plain-1",
+      "revision": "edb",
+      "mode": "plain",
+      "exit": 1,
+      "tests": 1,
+      "pass": 0,
+      "fail": 1,
+      "skip": 0,
+      "sourceUnchanged": true,
+      "logSha256": "0cfc436b5ca5c67eedc7a6b970ebd64ca5865cc96bee6040b299ec9f99b5a74e",
+      "snapshot": null
+    },
+    {
+      "name": "control63-plain-1",
+      "revision": "control63",
+      "mode": "plain",
+      "exit": 0,
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "sourceUnchanged": true,
+      "logSha256": "ce6508fb2599979452f4111712d25dd5e0ed79ca004f190af0bb9521663b75e9",
+      "snapshot": null
+    },
+    {
+      "name": "edb-observed-1",
+      "revision": "edb",
+      "mode": "observed",
+      "exit": 0,
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "sourceUnchanged": true,
+      "logSha256": "331eb80f3d2380198603b4c2424827bd654ae24614c030b36488e930e17c790c",
+      "snapshot": {
+        "localOnly": true,
+        "observationType": "unchanged-original-predicate-first-same-js-task",
+        "browserVersion": "156.0.4314.50",
+        "predicateSourceSha256": "8aa54447ce048de1e77ea7f187070fefe1d9583a935e26406289f4e965019c70",
+        "originalResult": true,
+        "arrowDownCount": 35,
+        "activeId": "_r_0_-34",
+        "optionExists": true,
+        "listExists": true,
+        "inputExists": true,
+        "ariaExpanded": "true",
+        "ariaBusy": "false",
+        "optionCount": 50,
+        "optionIndex": 34,
+        "inputRect": {
+          "x": 101,
+          "y": 256.1875,
+          "top": 256.1875,
+          "bottom": 305.375,
+          "left": 101,
+          "right": 1179,
+          "width": 1078,
+          "height": 49.1875
+        },
+        "optionRect": {
+          "x": 106,
+          "y": 541.46875,
+          "top": 541.46875,
+          "bottom": 590.265625,
+          "left": 106,
+          "right": 1174,
+          "width": 1068,
+          "height": 48.796875
+        },
+        "listRect": {
+          "x": 102,
+          "y": 310.375,
+          "top": 310.375,
+          "bottom": 590.375,
+          "left": 102,
+          "right": 1178,
+          "width": 1076,
+          "height": 280
+        },
+        "viewport": {
+          "width": 1280,
+          "height": 720,
+          "dpr": 1,
+          "documentWidth": 1280,
+          "documentHeight": 720,
+          "scrollX": 0,
+          "scrollY": 0,
+          "visualWidth": 1280,
+          "visualHeight": 720
+        },
+        "listScroll": {
+          "top": 1432,
+          "left": 0,
+          "height": 2448,
+          "clientHeight": 280,
+          "clientTop": 0,
+          "offsetHeight": 280
+        },
+        "listStyle": {
+          "overflowY": "auto",
+          "scrollBehavior": "auto",
+          "paddingTop": "4px",
+          "paddingBottom": "4px",
+          "borderTop": "0px",
+          "borderBottom": "0px",
+          "lineHeight": "28.8px",
+          "fontSize": "16px"
+        },
+        "fonts": {
+          "status": "loaded",
+          "faces": [
+            {
+              "family": "BPA-Vazir",
+              "status": "loaded"
+            }
+          ]
+        },
+        "topDelta": 231.09375,
+        "bottomDelta": -0.109375,
+        "readyState": "complete",
+        "optionClientRects": [
+          {
+            "top": 541.46875,
+            "bottom": 590.265625,
+            "height": 48.796875
+          }
+        ]
+      }
+    },
+    {
+      "name": "control63-observed-1",
+      "revision": "control63",
+      "mode": "observed",
+      "exit": 0,
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "sourceUnchanged": true,
+      "logSha256": "99c11bc6ff54d5d275d366d2ee7023337852a7ec133447496910e8962e23f926",
+      "snapshot": {
+        "localOnly": true,
+        "observationType": "unchanged-original-predicate-first-same-js-task",
+        "browserVersion": "156.0.4314.50",
+        "predicateSourceSha256": "8aa54447ce048de1e77ea7f187070fefe1d9583a935e26406289f4e965019c70",
+        "originalResult": true,
+        "arrowDownCount": 35,
+        "activeId": "_r_0_-34",
+        "optionExists": true,
+        "listExists": true,
+        "inputExists": true,
+        "ariaExpanded": "true",
+        "ariaBusy": "false",
+        "optionCount": 50,
+        "optionIndex": 34,
+        "inputRect": {
+          "x": 101,
+          "y": 256.1875,
+          "top": 256.1875,
+          "bottom": 305.375,
+          "left": 101,
+          "right": 1179,
+          "width": 1078,
+          "height": 49.1875
+        },
+        "optionRect": {
+          "x": 106,
+          "y": 541.46875,
+          "top": 541.46875,
+          "bottom": 590.265625,
+          "left": 106,
+          "right": 1174,
+          "width": 1068,
+          "height": 48.796875
+        },
+        "listRect": {
+          "x": 102,
+          "y": 310.375,
+          "top": 310.375,
+          "bottom": 590.375,
+          "left": 102,
+          "right": 1178,
+          "width": 1076,
+          "height": 280
+        },
+        "viewport": {
+          "width": 1280,
+          "height": 720,
+          "dpr": 1,
+          "documentWidth": 1280,
+          "documentHeight": 720,
+          "scrollX": 0,
+          "scrollY": 0,
+          "visualWidth": 1280,
+          "visualHeight": 720
+        },
+        "listScroll": {
+          "top": 1432,
+          "left": 0,
+          "height": 2448,
+          "clientHeight": 280,
+          "clientTop": 0,
+          "offsetHeight": 280
+        },
+        "listStyle": {
+          "overflowY": "auto",
+          "scrollBehavior": "auto",
+          "paddingTop": "4px",
+          "paddingBottom": "4px",
+          "borderTop": "0px",
+          "borderBottom": "0px",
+          "lineHeight": "28.8px",
+          "fontSize": "16px"
+        },
+        "fonts": {
+          "status": "loaded",
+          "faces": [
+            {
+              "family": "BPA-Vazir",
+              "status": "loaded"
+            }
+          ]
+        },
+        "topDelta": 231.09375,
+        "bottomDelta": -0.109375,
+        "readyState": "complete",
+        "optionClientRects": [
+          {
+            "top": 541.46875,
+            "bottom": 590.265625,
+            "height": 48.796875
+          }
+        ]
+      }
+    },
+    {
+      "name": "control63-observed-2",
+      "revision": "control63",
+      "mode": "observed",
+      "exit": 0,
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "sourceUnchanged": true,
+      "logSha256": "ee56f61663a3ffcd81c71fd17d44678fb8d6aac87bb6e6bc4681c8be0a6f6e36",
+      "snapshot": {
+        "localOnly": true,
+        "observationType": "unchanged-original-predicate-first-same-js-task",
+        "browserVersion": "156.0.4314.50",
+        "predicateSourceSha256": "8aa54447ce048de1e77ea7f187070fefe1d9583a935e26406289f4e965019c70",
+        "originalResult": true,
+        "arrowDownCount": 35,
+        "activeId": "_r_0_-29",
+        "optionExists": true,
+        "listExists": true,
+        "inputExists": true,
+        "ariaExpanded": "true",
+        "ariaBusy": "false",
+        "optionCount": 50,
+        "optionIndex": 29,
+        "inputRect": {
+          "x": 101,
+          "y": 256.1875,
+          "top": 256.1875,
+          "bottom": 305.375,
+          "left": 101,
+          "right": 1179,
+          "width": 1078,
+          "height": 49.1875
+        },
+        "optionRect": {
+          "x": 106,
+          "y": 541.484375,
+          "top": 541.484375,
+          "bottom": 590.28125,
+          "left": 106,
+          "right": 1174,
+          "width": 1068,
+          "height": 48.796875
+        },
+        "listRect": {
+          "x": 102,
+          "y": 310.375,
+          "top": 310.375,
+          "bottom": 590.375,
+          "left": 102,
+          "right": 1178,
+          "width": 1076,
+          "height": 280
+        },
+        "viewport": {
+          "width": 1280,
+          "height": 720,
+          "dpr": 1,
+          "documentWidth": 1280,
+          "documentHeight": 720,
+          "scrollX": 0,
+          "scrollY": 0,
+          "visualWidth": 1280,
+          "visualHeight": 720
+        },
+        "listScroll": {
+          "top": 1188,
+          "left": 0,
+          "height": 2448,
+          "clientHeight": 280,
+          "clientTop": 0,
+          "offsetHeight": 280
+        },
+        "listStyle": {
+          "overflowY": "auto",
+          "scrollBehavior": "auto",
+          "paddingTop": "4px",
+          "paddingBottom": "4px",
+          "borderTop": "0px",
+          "borderBottom": "0px",
+          "lineHeight": "28.8px",
+          "fontSize": "16px"
+        },
+        "fonts": {
+          "status": "loaded",
+          "faces": [
+            {
+              "family": "BPA-Vazir",
+              "status": "loaded"
+            }
+          ]
+        },
+        "topDelta": 231.109375,
+        "bottomDelta": -0.09375,
+        "readyState": "complete",
+        "optionClientRects": [
+          {
+            "top": 541.484375,
+            "bottom": 590.28125,
+            "height": 48.796875
+          }
+        ]
+      }
+    },
+    {
+      "name": "edb-observed-2",
+      "revision": "edb",
+      "mode": "observed",
+      "exit": 0,
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "sourceUnchanged": true,
+      "logSha256": "4d031bd7148ed6532ca3677db1e93a9fa4534d5326586ef17b767dd218515dc4",
+      "snapshot": {
+        "localOnly": true,
+        "observationType": "unchanged-original-predicate-first-same-js-task",
+        "browserVersion": "156.0.4314.50",
+        "predicateSourceSha256": "8aa54447ce048de1e77ea7f187070fefe1d9583a935e26406289f4e965019c70",
+        "originalResult": true,
+        "arrowDownCount": 35,
+        "activeId": "_r_0_-34",
+        "optionExists": true,
+        "listExists": true,
+        "inputExists": true,
+        "ariaExpanded": "true",
+        "ariaBusy": "false",
+        "optionCount": 50,
+        "optionIndex": 34,
+        "inputRect": {
+          "x": 101,
+          "y": 256.1875,
+          "top": 256.1875,
+          "bottom": 305.375,
+          "left": 101,
+          "right": 1179,
+          "width": 1078,
+          "height": 49.1875
+        },
+        "optionRect": {
+          "x": 106,
+          "y": 541.46875,
+          "top": 541.46875,
+          "bottom": 590.265625,
+          "left": 106,
+          "right": 1174,
+          "width": 1068,
+          "height": 48.796875
+        },
+        "listRect": {
+          "x": 102,
+          "y": 310.375,
+          "top": 310.375,
+          "bottom": 590.375,
+          "left": 102,
+          "right": 1178,
+          "width": 1076,
+          "height": 280
+        },
+        "viewport": {
+          "width": 1280,
+          "height": 720,
+          "dpr": 1,
+          "documentWidth": 1280,
+          "documentHeight": 720,
+          "scrollX": 0,
+          "scrollY": 0,
+          "visualWidth": 1280,
+          "visualHeight": 720
+        },
+        "listScroll": {
+          "top": 1432,
+          "left": 0,
+          "height": 2448,
+          "clientHeight": 280,
+          "clientTop": 0,
+          "offsetHeight": 280
+        },
+        "listStyle": {
+          "overflowY": "auto",
+          "scrollBehavior": "auto",
+          "paddingTop": "4px",
+          "paddingBottom": "4px",
+          "borderTop": "0px",
+          "borderBottom": "0px",
+          "lineHeight": "28.8px",
+          "fontSize": "16px"
+        },
+        "fonts": {
+          "status": "loaded",
+          "faces": [
+            {
+              "family": "BPA-Vazir",
+              "status": "loaded"
+            }
+          ]
+        },
+        "topDelta": 231.09375,
+        "bottomDelta": -0.109375,
+        "readyState": "complete",
+        "optionClientRects": [
+          {
+            "top": 541.46875,
+            "bottom": 590.265625,
+            "height": 48.796875
+          }
+        ]
+      }
+    },
+    {
+      "name": "edb-observed-3",
+      "revision": "edb",
+      "mode": "observed",
+      "exit": 0,
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "sourceUnchanged": true,
+      "logSha256": "e3754d23e18decb52357394a26faef927483c0d5a8a3f53aaf812e4ed5e685fd",
+      "snapshot": {
+        "localOnly": true,
+        "observationType": "unchanged-original-predicate-first-same-js-task",
+        "browserVersion": "156.0.4314.50",
+        "predicateSourceSha256": "8aa54447ce048de1e77ea7f187070fefe1d9583a935e26406289f4e965019c70",
+        "originalResult": true,
+        "arrowDownCount": 35,
+        "activeId": "_r_0_-34",
+        "optionExists": true,
+        "listExists": true,
+        "inputExists": true,
+        "ariaExpanded": "true",
+        "ariaBusy": "false",
+        "optionCount": 50,
+        "optionIndex": 34,
+        "inputRect": {
+          "x": 101,
+          "y": 256.1875,
+          "top": 256.1875,
+          "bottom": 305.375,
+          "left": 101,
+          "right": 1179,
+          "width": 1078,
+          "height": 49.1875
+        },
+        "optionRect": {
+          "x": 106,
+          "y": 541.46875,
+          "top": 541.46875,
+          "bottom": 590.265625,
+          "left": 106,
+          "right": 1174,
+          "width": 1068,
+          "height": 48.796875
+        },
+        "listRect": {
+          "x": 102,
+          "y": 310.375,
+          "top": 310.375,
+          "bottom": 590.375,
+          "left": 102,
+          "right": 1178,
+          "width": 1076,
+          "height": 280
+        },
+        "viewport": {
+          "width": 1280,
+          "height": 720,
+          "dpr": 1,
+          "documentWidth": 1280,
+          "documentHeight": 720,
+          "scrollX": 0,
+          "scrollY": 0,
+          "visualWidth": 1280,
+          "visualHeight": 720
+        },
+        "listScroll": {
+          "top": 1432,
+          "left": 0,
+          "height": 2448,
+          "clientHeight": 280,
+          "clientTop": 0,
+          "offsetHeight": 280
+        },
+        "listStyle": {
+          "overflowY": "auto",
+          "scrollBehavior": "auto",
+          "paddingTop": "4px",
+          "paddingBottom": "4px",
+          "borderTop": "0px",
+          "borderBottom": "0px",
+          "lineHeight": "28.8px",
+          "fontSize": "16px"
+        },
+        "fonts": {
+          "status": "loaded",
+          "faces": [
+            {
+              "family": "BPA-Vazir",
+              "status": "loaded"
+            }
+          ]
+        },
+        "topDelta": 231.09375,
+        "bottomDelta": -0.109375,
+        "readyState": "complete",
+        "optionClientRects": [
+          {
+            "top": 541.46875,
+            "bottom": 590.265625,
+            "height": 48.796875
+          }
+        ]
+      }
+    },
+    {
+      "name": "control63-observed-3",
+      "revision": "control63",
+      "mode": "observed",
+      "exit": 0,
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "sourceUnchanged": true,
+      "logSha256": "3eeda8d6b7a6f4563cec56b0203571d06c8a7d500cfa1c128340c513358d6b99",
+      "snapshot": {
+        "localOnly": true,
+        "observationType": "unchanged-original-predicate-first-same-js-task",
+        "browserVersion": "156.0.4314.50",
+        "predicateSourceSha256": "8aa54447ce048de1e77ea7f187070fefe1d9583a935e26406289f4e965019c70",
+        "originalResult": true,
+        "arrowDownCount": 35,
+        "activeId": "_r_0_-34",
+        "optionExists": true,
+        "listExists": true,
+        "inputExists": true,
+        "ariaExpanded": "true",
+        "ariaBusy": "false",
+        "optionCount": 50,
+        "optionIndex": 34,
+        "inputRect": {
+          "x": 101,
+          "y": 256.1875,
+          "top": 256.1875,
+          "bottom": 305.375,
+          "left": 101,
+          "right": 1179,
+          "width": 1078,
+          "height": 49.1875
+        },
+        "optionRect": {
+          "x": 106,
+          "y": 541.46875,
+          "top": 541.46875,
+          "bottom": 590.265625,
+          "left": 106,
+          "right": 1174,
+          "width": 1068,
+          "height": 48.796875
+        },
+        "listRect": {
+          "x": 102,
+          "y": 310.375,
+          "top": 310.375,
+          "bottom": 590.375,
+          "left": 102,
+          "right": 1178,
+          "width": 1076,
+          "height": 280
+        },
+        "viewport": {
+          "width": 1280,
+          "height": 720,
+          "dpr": 1,
+          "documentWidth": 1280,
+          "documentHeight": 720,
+          "scrollX": 0,
+          "scrollY": 0,
+          "visualWidth": 1280,
+          "visualHeight": 720
+        },
+        "listScroll": {
+          "top": 1432,
+          "left": 0,
+          "height": 2448,
+          "clientHeight": 280,
+          "clientTop": 0,
+          "offsetHeight": 280
+        },
+        "listStyle": {
+          "overflowY": "auto",
+          "scrollBehavior": "auto",
+          "paddingTop": "4px",
+          "paddingBottom": "4px",
+          "borderTop": "0px",
+          "borderBottom": "0px",
+          "lineHeight": "28.8px",
+          "fontSize": "16px"
+        },
+        "fonts": {
+          "status": "loaded",
+          "faces": [
+            {
+              "family": "BPA-Vazir",
+              "status": "loaded"
+            }
+          ]
+        },
+        "topDelta": 231.09375,
+        "bottomDelta": -0.109375,
+        "readyState": "complete",
+        "optionClientRects": [
+          {
+            "top": 541.46875,
+            "bottom": 590.265625,
+            "height": 48.796875
+          }
+        ]
+      }
+    },
+    {
+      "name": "edb-thin-1",
+      "revision": "edb",
+      "mode": "thin",
+      "exit": 0,
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "sourceUnchanged": true,
+      "logSha256": "01210448eb9d7ea602e88b086a9aa0061403f23c65b78c2d95b13dff698f64ae",
+      "snapshot": {
+        "at": 1316,
+        "arrowDownCount": 35,
+        "activeId": "_r_0_-34",
+        "optionExists": true,
+        "listExists": true,
+        "ariaBusy": "false",
+        "optionCount": 50,
+        "optionIndex": 34,
+        "inputRect": {
+          "x": 101,
+          "y": 256.1875,
+          "top": 256.1875,
+          "bottom": 305.375,
+          "left": 101,
+          "right": 1179,
+          "width": 1078,
+          "height": 49.1875
+        },
+        "optionRect": {
+          "x": 106,
+          "y": 541.46875,
+          "top": 541.46875,
+          "bottom": 590.265625,
+          "left": 106,
+          "right": 1174,
+          "width": 1068,
+          "height": 48.796875
+        },
+        "listRect": {
+          "x": 102,
+          "y": 310.375,
+          "top": 310.375,
+          "bottom": 590.375,
+          "left": 102,
+          "right": 1178,
+          "width": 1076,
+          "height": 280
+        },
+        "viewport": {
+          "width": 1280,
+          "height": 720,
+          "dpr": 1,
+          "scrollX": 0,
+          "scrollY": 0
+        },
+        "listScroll": {
+          "top": 1432,
+          "height": 2448,
+          "clientHeight": 280,
+          "clientTop": 0
+        },
+        "listStyle": {
+          "overflowY": "auto",
+          "scrollBehavior": "auto",
+          "lineHeight": "28.8px",
+          "fontSize": "16px",
+          "paddingTop": "4px",
+          "paddingBottom": "4px"
+        },
+        "fonts": {
+          "status": "loaded",
+          "faces": [
+            {
+              "family": "BPA-Vazir",
+              "status": "loaded"
+            }
+          ]
+        },
+        "requestCount": 1,
+        "topDelta": 231.09375,
+        "bottomDelta": -0.109375,
+        "originalPredicateEquivalent": true
+      }
+    },
+    {
+      "name": "control63-thin-1",
+      "revision": "control63",
+      "mode": "thin",
+      "exit": 0,
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "sourceUnchanged": true,
+      "logSha256": "bf6ee2349d56b78c96e6840419456b06292eddaba837a1ed5b9b011deb7c5798",
+      "snapshot": {
+        "at": 1271.5,
+        "arrowDownCount": 35,
+        "activeId": "_r_0_-34",
+        "optionExists": true,
+        "listExists": true,
+        "ariaBusy": "false",
+        "optionCount": 50,
+        "optionIndex": 34,
+        "inputRect": {
+          "x": 101,
+          "y": 256.1875,
+          "top": 256.1875,
+          "bottom": 305.375,
+          "left": 101,
+          "right": 1179,
+          "width": 1078,
+          "height": 49.1875
+        },
+        "optionRect": {
+          "x": 106,
+          "y": 541.46875,
+          "top": 541.46875,
+          "bottom": 590.265625,
+          "left": 106,
+          "right": 1174,
+          "width": 1068,
+          "height": 48.796875
+        },
+        "listRect": {
+          "x": 102,
+          "y": 310.375,
+          "top": 310.375,
+          "bottom": 590.375,
+          "left": 102,
+          "right": 1178,
+          "width": 1076,
+          "height": 280
+        },
+        "viewport": {
+          "width": 1280,
+          "height": 720,
+          "dpr": 1,
+          "scrollX": 0,
+          "scrollY": 0
+        },
+        "listScroll": {
+          "top": 1432,
+          "height": 2448,
+          "clientHeight": 280,
+          "clientTop": 0
+        },
+        "listStyle": {
+          "overflowY": "auto",
+          "scrollBehavior": "auto",
+          "lineHeight": "28.8px",
+          "fontSize": "16px",
+          "paddingTop": "4px",
+          "paddingBottom": "4px"
+        },
+        "fonts": {
+          "status": "loaded",
+          "faces": [
+            {
+              "family": "BPA-Vazir",
+              "status": "loaded"
+            }
+          ]
+        },
+        "requestCount": 1,
+        "topDelta": 231.09375,
+        "bottomDelta": -0.109375,
+        "originalPredicateEquivalent": true
+      }
+    },
+    {
+      "name": "control63-thin-2",
+      "revision": "control63",
+      "mode": "thin",
+      "exit": 0,
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "sourceUnchanged": true,
+      "logSha256": "2048cb04fa5f3310c0db0155da8f63e9a325e60dbf0d7e75de765f1d6a9d20ed",
+      "snapshot": {
+        "at": 1272.4000000059605,
+        "arrowDownCount": 35,
+        "activeId": "_r_0_-34",
+        "optionExists": true,
+        "listExists": true,
+        "ariaBusy": "false",
+        "optionCount": 50,
+        "optionIndex": 34,
+        "inputRect": {
+          "x": 101,
+          "y": 256.1875,
+          "top": 256.1875,
+          "bottom": 305.375,
+          "left": 101,
+          "right": 1179,
+          "width": 1078,
+          "height": 49.1875
+        },
+        "optionRect": {
+          "x": 106,
+          "y": 541.46875,
+          "top": 541.46875,
+          "bottom": 590.265625,
+          "left": 106,
+          "right": 1174,
+          "width": 1068,
+          "height": 48.796875
+        },
+        "listRect": {
+          "x": 102,
+          "y": 310.375,
+          "top": 310.375,
+          "bottom": 590.375,
+          "left": 102,
+          "right": 1178,
+          "width": 1076,
+          "height": 280
+        },
+        "viewport": {
+          "width": 1280,
+          "height": 720,
+          "dpr": 1,
+          "scrollX": 0,
+          "scrollY": 0
+        },
+        "listScroll": {
+          "top": 1432,
+          "height": 2448,
+          "clientHeight": 280,
+          "clientTop": 0
+        },
+        "listStyle": {
+          "overflowY": "auto",
+          "scrollBehavior": "auto",
+          "lineHeight": "28.8px",
+          "fontSize": "16px",
+          "paddingTop": "4px",
+          "paddingBottom": "4px"
+        },
+        "fonts": {
+          "status": "loaded",
+          "faces": [
+            {
+              "family": "BPA-Vazir",
+              "status": "loaded"
+            }
+          ]
+        },
+        "requestCount": 1,
+        "topDelta": 231.09375,
+        "bottomDelta": -0.109375,
+        "originalPredicateEquivalent": true
+      }
+    },
+    {
+      "name": "edb-thin-2",
+      "revision": "edb",
+      "mode": "thin",
+      "exit": 1,
+      "tests": 1,
+      "pass": 0,
+      "fail": 1,
+      "skip": 0,
+      "sourceUnchanged": true,
+      "logSha256": "c408d824a78c00d61c80871fa95f88de5bfe1520b3559353de5e5869891a410f",
+      "snapshot": {
+        "at": 1364.8999999761581,
+        "arrowDownCount": 35,
+        "activeId": "_r_0_-27",
+        "optionExists": true,
+        "listExists": true,
+        "ariaBusy": "false",
+        "optionCount": 50,
+        "optionIndex": 27,
+        "inputRect": {
+          "x": 101,
+          "y": 256.1875,
+          "top": 256.1875,
+          "bottom": 305.375,
+          "left": 101,
+          "right": 1179,
+          "width": 1078,
+          "height": 49.1875
+        },
+        "optionRect": {
+          "x": 106,
+          "y": 541.890625,
+          "top": 541.890625,
+          "bottom": 590.6875,
+          "left": 106,
+          "right": 1174,
+          "width": 1068,
+          "height": 48.796875
+        },
+        "listRect": {
+          "x": 102,
+          "y": 310.375,
+          "top": 310.375,
+          "bottom": 590.375,
+          "left": 102,
+          "right": 1178,
+          "width": 1076,
+          "height": 280
+        },
+        "viewport": {
+          "width": 1280,
+          "height": 720,
+          "dpr": 1,
+          "scrollX": 0,
+          "scrollY": 0
+        },
+        "listScroll": {
+          "top": 1090,
+          "height": 2448,
+          "clientHeight": 280,
+          "clientTop": 0
+        },
+        "listStyle": {
+          "overflowY": "auto",
+          "scrollBehavior": "auto",
+          "lineHeight": "28.8px",
+          "fontSize": "16px",
+          "paddingTop": "4px",
+          "paddingBottom": "4px"
+        },
+        "fonts": {
+          "status": "loaded",
+          "faces": [
+            {
+              "family": "BPA-Vazir",
+              "status": "loaded"
+            }
+          ]
+        },
+        "requestCount": 1,
+        "topDelta": 231.515625,
+        "bottomDelta": 0.3125,
+        "originalPredicateEquivalent": false
+      }
+    }
+  ],
+  "sourceComparisonCount": 17,
+  "protectedSourceFilesUnchanged": 1437,
+  "protectedUnchanged": true,
+  "baseConcurrentDocsOnlyChange": [
+    "docs/operations/control-63b-relocation-20261031.html",
+    "docs/operations/control-63b-relocation-20261031.json"
+  ],
+  "classification": "Readiness synchronization plus strict fractional geometry on an unchanged picker/test path. New BASE product regression, browser update or host-load cause not established.",
+  "responsible": [
+    "RPT04/report frontend/VarianceOrderPicker.tsx",
+    "consumption-variance.browser.test.mjs readiness and geometry oracle"
+  ],
+  "proposalNotApplied": [
+    "Keep30s and strict assertion. Require actual first search completion and50fixture options before35keys; additionally verify index34. No arbitrary sleep.",
+    "For full option-box containment, separately red-test fractional rows and correct measured positive scroll excess using ceil adjustment on list.scrollTop (current excess needs+1CSSpx), retaining strict assertion. Do not change BOM/API/guard."
+  ],
+  "observationCaveat": "Six wrapped observations execute original predicate first in sameJS task and use loopback routing (cache disabled). Four subsequent thin observations do not wrap locator/predicate and do not route; snapshot is a readonly passthrough at original list lookup. Instrumentation can affect scheduling. No statistical failure rate is inferred.",
+  "scope": {
+    "timeoutChanges": 0,
+    "fullSuiteRuns": 0,
+    "productionCalls": 0,
+    "realDataChanges": 0,
+    "push": false,
+    "deploy": false,
+    "commits": 0,
+    "productCodeChanges": 0,
+    "originalTestChanges": 0,
+    "standaloneDiagnosticAdaptersOnly": true
+  },
+  "checkedAt": "2026-10-31T08:30:17.576718+00:00",
+  "sourceComparison": [
+    {
+      "file": "tests/consumption-variance.browser.test.mjs",
+      "same": true,
+      "sha63": "4d12a5b968532a8b810a2dd0b00a36fa78221e8db97c590847aea421d59887aa",
+      "shaEdb": "4d12a5b968532a8b810a2dd0b00a36fa78221e8db97c590847aea421d59887aa"
+    },
+    {
+      "file": "tests/fixtures/consumption-variance-harness.tsx",
+      "same": true,
+      "sha63": "4094ede7a044b5431eed2fc3a2390a4cc87cd10d175bc8362c085a0485f8e446",
+      "shaEdb": "4094ede7a044b5431eed2fc3a2390a4cc87cd10d175bc8362c085a0485f8e446"
+    },
+    {
+      "file": "tests/fixtures/consumption-variance.html",
+      "same": true,
+      "sha63": "d1d1529245a18be23e9a1d8752f6911eae852d82a3bf20dc1cf8d0bab90d423d",
+      "shaEdb": "d1d1529245a18be23e9a1d8752f6911eae852d82a3bf20dc1cf8d0bab90d423d"
+    },
+    {
+      "file": "app/components/VarianceOrderPicker.tsx",
+      "same": true,
+      "sha63": "bdb1c2bc0498594c11693b6dcc2281299fc236638f764ca78b90090c8d1fb354",
+      "shaEdb": "bdb1c2bc0498594c11693b6dcc2281299fc236638f764ca78b90090c8d1fb354"
+    },
+    {
+      "file": "app/components/workspaces/ConsumptionVarianceView.tsx",
+      "same": true,
+      "sha63": "b7e32c0fefa49a5b5666c5303fd1c86f89cc1cb24b7cf0c25f5af34b922c6c2f",
+      "shaEdb": "b7e32c0fefa49a5b5666c5303fd1c86f89cc1cb24b7cf0c25f5af34b922c6c2f"
+    },
+    {
+      "file": "app/reports-uiux.css",
+      "same": true,
+      "sha63": "0f7a4c6d5f2332295a954bb34323e9d86f2082806180dc168cfe7fd4ea3b5c10",
+      "shaEdb": "0f7a4c6d5f2332295a954bb34323e9d86f2082806180dc168cfe7fd4ea3b5c10"
+    },
+    {
+      "file": "app/globals.css",
+      "same": true,
+      "sha63": "005452b61c9ca7944898fdb4d74989ba248076b222b0b90c42caa91c4eaaeac4",
+      "shaEdb": "005452b61c9ca7944898fdb4d74989ba248076b222b0b90c42caa91c4eaaeac4"
+    },
+    {
+      "file": "app/release-theme.css",
+      "same": true,
+      "sha63": "1e72ebcdd457c9916a41acb5f5147cc2cb78ab39b51052092b95f3d129a76874",
+      "shaEdb": "1e72ebcdd457c9916a41acb5f5147cc2cb78ab39b51052092b95f3d129a76874"
+    },
+    {
+      "file": "tests/fixtures/operation-vite.config.mjs",
+      "same": true,
+      "sha63": "682d8f20eca30fcbe51182b46e5feb8814226e2355258002944546df3f2654b2",
+      "shaEdb": "682d8f20eca30fcbe51182b46e5feb8814226e2355258002944546df3f2654b2"
+    },
+    {
+      "file": "scripts/browser-test-runtime.mjs",
+      "same": true,
+      "sha63": "a2c9ea1e3de64b26102978cdbca440be1ebadb847c0f4d734ec5b5fad5b871ed",
+      "shaEdb": "a2c9ea1e3de64b26102978cdbca440be1ebadb847c0f4d734ec5b5fad5b871ed"
+    },
+    {
+      "file": "package.json",
+      "same": true,
+      "sha63": "7adb80c8c86f70daf182925f82343ac62f02eb95a0d1a326aa65fe268d1507e9",
+      "shaEdb": "7adb80c8c86f70daf182925f82343ac62f02eb95a0d1a326aa65fe268d1507e9"
+    },
+    {
+      "file": "pnpm-lock.yaml",
+      "same": true,
+      "sha63": "8c49953c922deaf74e4416101256346cfab636eada9cce35514663af1e9261dc",
+      "shaEdb": "8c49953c922deaf74e4416101256346cfab636eada9cce35514663af1e9261dc"
+    },
+    {
+      "file": "app/components/variance-order-picker.css",
+      "same": true,
+      "sha63": "de8b8d6bff778bb26641f8a5c1cf28eb91b36184dc1a3c271b70a41466fa5146",
+      "shaEdb": "de8b8d6bff778bb26641f8a5c1cf28eb91b36184dc1a3c271b70a41466fa5146"
+    },
+    {
+      "file": "app/lib/display-format.mjs",
+      "same": true,
+      "sha63": "9d4854f3359f531fea9622d2d9b5b3d84c30fd0e8eabea5f80f8907b3f79e5f8",
+      "shaEdb": "9d4854f3359f531fea9622d2d9b5b3d84c30fd0e8eabea5f80f8907b3f79e5f8"
+    },
+    {
+      "file": "app/lib/ui-feedback.mjs",
+      "same": true,
+      "sha63": "c0cec7a5ac7a3286e6efad630ebdbe0497b413a3f3bc5456d75747f668eaa328",
+      "shaEdb": "c0cec7a5ac7a3286e6efad630ebdbe0497b413a3f3bc5456d75747f668eaa328"
+    },
+    {
+      "file": "app/components/workspaces/WorkspacePrivate.tsx",
+      "same": true,
+      "sha63": "9d8066cebe93efb207d94d0403eaa8622c301e3f1813371e02bca36845a2f447",
+      "shaEdb": "9d8066cebe93efb207d94d0403eaa8622c301e3f1813371e02bca36845a2f447"
+    },
+    {
+      "file": "public/fonts/Vazir.ttf",
+      "same": true,
+      "sha63": "8cfdc9ffee39c559d9fb2c18493621c2f24528ac601bb3a2eb1c1767b9021a5a",
+      "shaEdb": "8cfdc9ffee39c559d9fb2c18493621c2f24528ac601bb3a2eb1c1767b9021a5a"
+    }
+  ],
+  "report": {
+    "file": "consumption-variance-scroll-diagnosis-20261031.html",
+    "font": "Vazir",
+    "rtl": true
+  },
+  "beadsEvidence": {
+    "localOnly": true,
+    "issues": [
+      {
+        "id": "bpa_erp-apk.5.1.4.1",
+        "status": "open",
+        "updated": true,
+        "sandboxAutoPushDisabled": true
+      },
+      {
+        "id": "bpa_erp-apk.5.1.4",
+        "status": "blocked",
+        "updated": true,
+        "sandboxAutoPushDisabled": true
+      }
+    ],
+    "implementationApplied": false,
+    "gateAccepted": false,
+    "commitCreated": false
+  },
+  "nativeRoundingInference": "Consistent with integer scrollTop/fractional row height, not independently instrumented browser internals."
+}
