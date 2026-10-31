@@ -1,0 +1,244 @@
+{
+  "stage": "BASE-only reviewed source-contract transition",
+  "date": "2026-10-31",
+  "localOnly": true,
+  "branch": "codex/base-bom-qty",
+  "startingHead": "19498c91089edce508cde47ed31c394d39b270cd",
+  "base": "63b04c2c9d6f8eb5f8fb4cb09b3a1dc2cfa801a3",
+  "baseCode": "04d581828af52ad0e3123283ba5c133422688f83",
+  "bindingCommit": "c46df3bd5f124a5f92b9e4330ffbd662bb224298",
+  "oldContract": {
+    "sha256": "443e508a8deef968ccb41813f74d85ea6d7793dd83f8424f76b7d9d1a86aadce",
+    "bytes": 45549,
+    "immutableGitRef": "63b04c2c9d6f8eb5f8fb4cb09b3a1dc2cfa801a3:scripts/lib/reports-readonly-contract.json",
+    "archive": "output/base-bom-preflight/prior-contract-63b04c2c.json"
+  },
+  "newContract": {
+    "path": "scripts/lib/reports-readonly-contract.json",
+    "sha256": "59acbb35bc2f2544f5b92833e5d1ca720a6672551b6e227a951b1aedebbb9af6",
+    "bytes": 45549,
+    "sourceFiles": 188,
+    "all188Match": true
+  },
+  "transition": {
+    "onlyFourHashReplacements": true,
+    "other184Unchanged": true,
+    "allSchemaPolicyPathsVersionUnchanged": true,
+    "shapeSha256": "30cf72ffaf7e2e32cebb84e41aa47ebfc641b1b40307f5fad6db1a4e864c4cdc",
+    "files": [
+      {
+        "file": "app/api/catalog/route.ts",
+        "priorSha256": "d448ab3f00e97b8fe6a5a121157b64e493b4e28761a9ef86890c2c14f80eed81",
+        "reviewedSha256": "29c443df2cacd590dabebf5a1c1b20d00bbabd0e923aa042af41ca3f92a3db56",
+        "matchesCommittedCode": true,
+        "importsUnchanged": true,
+        "networkCallSitesUnchanged": true,
+        "getPostInitializersAndReaderUnchanged": true,
+        "sqlCallSitesUnchanged": true,
+        "canonicalOnlyChange": "one primitive-type rejection before prior body"
+      },
+      {
+        "file": "app/components/workspaces/BomView.tsx",
+        "priorSha256": "de0e145dd85175b6e9440f510eab621439bc9791589515352f77aef112349c01",
+        "reviewedSha256": "ef2c88a86f3a3725b92bbd8a212c1767954c30e3c530d4c3b47931eb14a0af66",
+        "matchesCommittedCode": true,
+        "importsUnchanged": true,
+        "networkCallSitesUnchanged": true
+      },
+      {
+        "file": "app/components/workspaces/WorkspaceShared.tsx",
+        "priorSha256": "d2afc80db668af7d6b91386ce1c6979b39ad704eecb583098e902dc6febc20da",
+        "reviewedSha256": "112fc15eee18f479388e377f0bd4e8e6c7a096760aafb4fc3d42c72153e08bbb",
+        "matchesCommittedCode": true,
+        "importsUnchanged": true,
+        "networkCallSitesUnchanged": true
+      },
+      {
+        "file": "app/components/workspaces/WorkspaceTypes.ts",
+        "priorSha256": "a12f58b7dc45cad2d7e0f08e3a7b4516b34df314249b800bae69d48c0bb13c9f",
+        "reviewedSha256": "5ba29452919fe970a9856c84141a1222415b623e4e217b4bbfdda3a9d0d3c6d4",
+        "matchesCommittedCode": true,
+        "importsUnchanged": true,
+        "networkCallSitesUnchanged": true
+      }
+    ]
+  },
+  "audit": {
+    "base": "63b04c2c9d6f8eb5f8fb4cb09b3a1dc2cfa801a3",
+    "code": "04d581828af52ad0e3123283ba5c133422688f83",
+    "startingHead": "19498c91089edce508cde47ed31c394d39b270cd",
+    "template": "scripts/lib/reports-readonly-contract.json",
+    "priorContractSha256": "443e508a8deef968ccb41813f74d85ea6d7793dd83f8424f76b7d9d1a86aadce",
+    "schemaAndPolicySha256": "30cf72ffaf7e2e32cebb84e41aa47ebfc641b1b40307f5fad6db1a4e864c4cdc",
+    "sourceFiles": 188,
+    "onlyFourDrift": true,
+    "files": [
+      {
+        "file": "app/api/catalog/route.ts",
+        "priorSha256": "d448ab3f00e97b8fe6a5a121157b64e493b4e28761a9ef86890c2c14f80eed81",
+        "reviewedSha256": "29c443df2cacd590dabebf5a1c1b20d00bbabd0e923aa042af41ca3f92a3db56",
+        "matchesCommittedCode": true,
+        "importsUnchanged": true,
+        "networkCallSitesUnchanged": true,
+        "getPostInitializersAndReaderUnchanged": true,
+        "sqlCallSitesUnchanged": true,
+        "canonicalOnlyChange": "one primitive-type rejection before prior body"
+      },
+      {
+        "file": "app/components/workspaces/BomView.tsx",
+        "priorSha256": "de0e145dd85175b6e9440f510eab621439bc9791589515352f77aef112349c01",
+        "reviewedSha256": "ef2c88a86f3a3725b92bbd8a212c1767954c30e3c530d4c3b47931eb14a0af66",
+        "matchesCommittedCode": true,
+        "importsUnchanged": true,
+        "networkCallSitesUnchanged": true
+      },
+      {
+        "file": "app/components/workspaces/WorkspaceShared.tsx",
+        "priorSha256": "d2afc80db668af7d6b91386ce1c6979b39ad704eecb583098e902dc6febc20da",
+        "reviewedSha256": "112fc15eee18f479388e377f0bd4e8e6c7a096760aafb4fc3d42c72153e08bbb",
+        "matchesCommittedCode": true,
+        "importsUnchanged": true,
+        "networkCallSitesUnchanged": true
+      },
+      {
+        "file": "app/components/workspaces/WorkspaceTypes.ts",
+        "priorSha256": "a12f58b7dc45cad2d7e0f08e3a7b4516b34df314249b800bae69d48c0bb13c9f",
+        "reviewedSha256": "5ba29452919fe970a9856c84141a1222415b623e4e217b4bbfdda3a9d0d3c6d4",
+        "matchesCommittedCode": true,
+        "importsUnchanged": true,
+        "networkCallSitesUnchanged": true
+      }
+    ],
+    "unchangedGuards": [
+      "scripts/lib/reports-readonly-preflight.mjs",
+      "scripts/lib/reports-readonly-collector.mjs",
+      "scripts/lib/reports-read-safety.mjs",
+      "db/auth.ts",
+      "app/lib/bom-amount.mjs"
+    ],
+    "protectedReports": {
+      "path": "C:/Users/milad/.codex/worktrees/reports-apk4-feature-retry/BPA ERP",
+      "head": "63b04c2c9d6f8eb5f8fb4cb09b3a1dc2cfa801a3",
+      "clean": true,
+      "contractSha256": "443e508a8deef968ccb41813f74d85ea6d7793dd83f8424f76b7d9d1a86aadce"
+    },
+    "readonlyAudit": "no runtime/network/DB source changed beyond quantity validation; canonical POST helper is not called by GET; UI validators use pure existing reader and local state",
+    "reviewedTransition": "only four approved sourceFiles values in this branch; historical63b template remains immutable in Git/protected checkout and local archive"
+  },
+  "unchangedGuardFiles": [
+    "scripts/lib/reports-readonly-preflight.mjs",
+    "scripts/lib/reports-readonly-collector.mjs",
+    "scripts/lib/reports-read-safety.mjs",
+    "db/auth.ts",
+    "app/lib/bom-amount.mjs",
+    "scripts/operations/reports-readonly-preflight.mjs"
+  ],
+  "unchangedTestFiles": [
+    "tests/reports-readonly-preflight.test.mjs",
+    "tests/reports-preflight-source-head.test.mjs",
+    "tests/reports-preflight-config-stage.test.mjs",
+    "tests/reports-preflight-entry.test.mjs",
+    "tests/auth-readonly.test.mjs",
+    "output/release-0240/live-read-safety.offline.test.mjs"
+  ],
+  "tests": {
+    "baseline": {
+      "tests": 34,
+      "pass": 24,
+      "fail": 10,
+      "skipped": 0,
+      "exit": 1
+    },
+    "final": {
+      "tests": 67,
+      "pass": 67,
+      "fail": 0,
+      "skipped": 0,
+      "exit": 0
+    },
+    "previousTenResolved": [
+      {
+        "name": "complete controlled staging returns fresh bound readonly proof and saves it exclusively",
+        "nowPass": true
+      },
+      {
+        "name": "remote nonce readonly expiry runtime and scope drift fail without saving an observation",
+        "nowPass": true
+      },
+      {
+        "name": "candidate files changed during controlled staging prevent proof persistence",
+        "nowPass": true
+      },
+      {
+        "name": "unknown collector dependency failures remain generic and fail closed",
+        "nowPass": true
+      },
+      {
+        "name": "exact audited collector invariant failures retain distinct finite safe reasons",
+        "nowPass": true
+      },
+      {
+        "name": "a one millisecond host clock tick cannot make the audited collector reject its own expiry",
+        "nowPass": true
+      },
+      {
+        "name": "the complete derived runtime inventory includes newly generated chunks and compiled preload HTML",
+        "nowPass": true
+      },
+      {
+        "name": "missing chunks or byte-only changes to new chunks and compiled preload HTML reject host observation",
+        "nowPass": true
+      },
+      {
+        "name": "whole controlled preflight accepts an exact reviewed workbench stylesheet bound to HEAD",
+        "nowPass": true
+      },
+      {
+        "name": "terminal message valid truncation proof still passes whole controlled preflight",
+        "nowPass": true
+      }
+    ],
+    "logs": {
+      "baseline.log": {
+        "rawSha256": "9cac12a299c243697b3d9e85973b8a3c55f7cd31bc95010a6aa34a5445422452",
+        "publicSha256": "9cac12a299c243697b3d9e85973b8a3c55f7cd31bc95010a6aa34a5445422452"
+      },
+      "contract-final.log": {
+        "rawSha256": "06c27e11a8691e508734adaac3b8cc9db0b18ba256c39a212aa7e38a87638e20",
+        "publicSha256": "06c27e11a8691e508734adaac3b8cc9db0b18ba256c39a212aa7e38a87638e20"
+      }
+    }
+  },
+  "independentReview": {
+    "proposal": "SUPPORTED based on semantic readonly/initializer/SQL/permission review",
+    "final": "APPROVED exact4byte-string substitutions;0openfindings",
+    "reviewerRanTests": false
+  },
+  "offlineEntry": {
+    "mode": "OFFLINE",
+    "credentialsRead": false,
+    "networkCalls": 0,
+    "readyForAuthorizedRun": false
+  },
+  "protectedReports": {
+    "path": "C:/Users/milad/.codex/worktrees/reports-apk4-feature-retry/BPA ERP",
+    "head": "63b04c2c9d6f8eb5f8fb4cb09b3a1dc2cfa801a3",
+    "clean": true,
+    "oldContractBytesPreserved": true
+  },
+  "stillNotRun": {
+    "privateCopyTests": 18,
+    "unpreparedLocalTrial": 1,
+    "total": 19
+  },
+  "limits": {
+    "fullSuiteNotRerun": true,
+    "noNewCandidateOrLiveCohortOrProof": true,
+    "noReleaseReadinessClaim": true,
+    "noPush": true,
+    "noDeploy": true,
+    "noRealDataChanges": true,
+    "oldReportAndAcceptanceNotRewritten": true
+  },
+  "nextAuthorizedCohortRequires": "new exact template hash with new committed source/candidate/runtime/intent/preservation binding; old evidence cannot authorize it"
+}
