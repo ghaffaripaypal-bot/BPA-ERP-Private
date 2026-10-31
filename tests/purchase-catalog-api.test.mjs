@@ -5,12 +5,12 @@ import {readFileSync,readdirSync} from 'node:fs';
 import ts from 'typescript';
 const root=new URL('../',import.meta.url),data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');let db,actor,denied='',beforeCommit;
 const adapter={prepare(sql){let args=[];return{sql,bind(...v){args=v;return this},async first(){return db.prepare(sql).get(...args)||null},async all(){return{results:db.prepare(sql).all(...args)}},async run(){return db.prepare(sql).run(...args)}}},async batch(ss){if(beforeCommit&&ss.some(s=>s.sql.includes('INSERT INTO operation_requests'))){let f=beforeCommit;beforeCommit=null;f()}db.exec('BEGIN');try{let out=[];for(const s of ss)out.push(await (/^\s*(SELECT|PRAGMA)/.test(s.sql)?s.all():s.run()));db.exec('COMMIT');return out}catch(e){db.exec('ROLLBACK');throw e}}};
-globalThis.__purchase={adapter,get actor(){return actor},allow:(v,a)=>`${v}:${a}`!==denied};
+globalThis.__purchase={adapter,attachmentCalls:0,smsCalls:0,get actor(){return actor},allow:(v,a)=>`${v}:${a}`!==denied};
 const auth=data(`export const requireSessionUser=async()=>{if(!globalThis.__purchase.actor)throw Error('AUTH_REQUIRED');return globalThis.__purchase.actor};export const hasRolePermission=async(u,v,a)=>globalThis.__purchase.allow(v,a);export const requireRolePermission=async(u,v,a)=>{if(!globalThis.__purchase.allow(v,a))throw Error('ROLE_PERMISSION_DENIED')};export const canCreatePurchaseRequest=()=>true;export const isProductionManager=u=>u.id==='usr-milad-zamani'||u.roleTitle.includes('مدیر تولید');export const isPurchaser=u=>u.id==='usr-saghian';export const isPurchaseWarehouseReceiver=u=>u.id==='usr-ghavamzadeh';`);
 const scope=data(ts.transpileModule(readFileSync(new URL('db/purchase-access.ts',root),'utf8').replace("'./auth'",JSON.stringify(auth)),{compilerOptions:{module:ts.ModuleKind.ESNext}}).outputText);
-async function load(path){let s=readFileSync(new URL(path,root),'utf8').replace(/(['"])cloudflare:workers\1/,JSON.stringify(data('export const env={}'))).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/auth\1/,JSON.stringify(auth)).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/purchase-access\1/,JSON.stringify(scope)).replace(/(['"])\.\.\/\.\.\/\.\.\/db(?:\/runtime-schema)?\1/,JSON.stringify(data('export const getD1=()=>globalThis.__purchase.adapter;export const getRuntimeD1=getD1;'))).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/files\1/,JSON.stringify(data('export const storePrivateAttachment=async(c,n,t,d)=>d;'))).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/sms\1/,JSON.stringify(data('export const sendWorkflowSms=async()=>({sent:false});export const workflowSmsDateTime=()=>"test";'))).replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,p)=>JSON.stringify(new URL(p,new URL(path,root)).href));return import(data(ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText))}
+async function load(path){let s=readFileSync(new URL(path,root),'utf8').replace(/(['"])cloudflare:workers\1/,JSON.stringify(data('export const env={}'))).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/auth\1/,JSON.stringify(auth)).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/purchase-access\1/,JSON.stringify(scope)).replace(/(['"])\.\.\/\.\.\/\.\.\/db(?:\/runtime-schema)?\1/,JSON.stringify(data('export const getD1=()=>globalThis.__purchase.adapter;export const getRuntimeD1=getD1;'))).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/files\1/,JSON.stringify(data('export const storePrivateAttachment=async(c,n,t,d)=>{globalThis.__purchase.attachmentCalls++;return d};'))).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/sms\1/,JSON.stringify(data('export const sendWorkflowSms=async()=>{globalThis.__purchase.smsCalls++;return {sent:false}};export const workflowSmsDateTime=()=>"test";'))).replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,p)=>JSON.stringify(new URL(p,new URL(path,root)).href));return import(data(ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText))}
 const api=await load('app/api/purchase-requests/route.ts');
-function fixture(){db?.close();db=new DatabaseSync(':memory:');for(const f of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.+\.sql$/.test(f)).sort())db.exec(readFileSync(new URL('drizzle/'+f,root),'utf8'));db.exec(`ALTER TABLE factory_users ADD COLUMN mobile TEXT NOT NULL DEFAULT '';INSERT INTO warehouses(id,code,name) VALUES('W','W','انبار');INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('C','EC1','قطعه','عدد'),('D','EC2','دیگر','عدد');`);actor={id:'requester',displayName:'test',roleTitle:'test'};denied='';beforeCommit=null}
+function fixture(){db?.close();db=new DatabaseSync(':memory:');for(const f of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.+\.sql$/.test(f)).sort())db.exec(readFileSync(new URL('drizzle/'+f,root),'utf8'));db.exec(`ALTER TABLE factory_users ADD COLUMN mobile TEXT NOT NULL DEFAULT '';INSERT INTO warehouses(id,code,name) VALUES('W','W','انبار');INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('C','EC1','قطعه','عدد'),('D','EC2','دیگر','عدد');`);actor={id:'requester',displayName:'test',roleTitle:'test'};denied='';beforeCommit=null;globalThis.__purchase.attachmentCalls=0;globalThis.__purchase.smsCalls=0}
 const line={catalogItemId:'C',itemName:'قطعه',unit:'عدد',quantity:2,warehouseId:'W'};
 const post=(payload,key=crypto.randomUUID())=>api.POST(new Request('http://localhost/api/purchase-requests',{method:'POST',headers:{'Idempotency-Key':key},body:JSON.stringify(payload)}));
 async function create(items=[line],key){const r=await post({action:'create',items},key);assert.equal(r.status,201,await r.clone().text());return (await r.json()).purchaseRequest}
@@ -87,4 +87,35 @@ test('minimum purchase rejects warehouse keeper revocation between preflight and
  beforeCommit=()=>db.exec("UPDATE warehouses SET keeper_user_id='OTHER' WHERE id='W'");
  const result=await post({action:'create',items:[{...line,quantity:2,minimumSource:row.minimumSource}]});assert.equal(result.status,409,await result.clone().text());
  assert.equal(db.prepare('SELECT count(*) n FROM purchase_requests').get().n,0);assert.equal(db.prepare('SELECT count(*) n FROM operation_requests').get().n,0);
+});
+
+test('PUR02 CREATE: all four canonical count units reject fractional quantity with 422 and a precise field path',async()=>{
+ for(const unit of ['عدد','کارتن','بسته','ست']){
+  fixture();db.prepare("UPDATE inventory_catalog SET base_unit=? WHERE id='C'").run(unit);
+  const response=await post({action:'create',items:[{...line,unit,quantity:2.5}]});
+  assert.equal(response.status,422,await response.clone().text());
+  const body=await response.json();assert.match(body.fieldErrors['items[0].quantity'],/صحیح/);
+  for(const table of ['purchase_requests','purchase_request_history','operation_requests','user_notifications','inventory_movements'])assert.equal(db.prepare(`SELECT COUNT(*) n FROM ${table}`).get().n,0);
+ }
+});
+test('PUR02 CREATE: integer counts, weight and volume decimals keep their original quantity without a new cap',async()=>{
+ for(const [unit,quantity] of [['عدد',120],['کارتن',2],['بسته',3],['ست',4],['کیلوگرم',0.1234567],['لیتر',2.5],['رول',0.25],['واحد نامشخص',0.5],['عدد',999999999999]]){
+  fixture();db.prepare("UPDATE inventory_catalog SET base_unit=? WHERE id='C'").run(unit);
+  const request=await create([{...line,unit,quantity}]);assert.equal(stored(request.id)[0].quantity,quantity);
+ }
+});
+test('PUR02 CREATE: mixed request rejects atomically before attachment/SMS/claims and forged units cannot bypass master',async()=>{
+ fixture();const before=JSON.stringify(db.prepare('SELECT * FROM inventory_catalog ORDER BY id').all());
+ const response=await post({action:'create',items:[line,{...line,catalogItemId:'D',quantity:2.5,attachmentName:'never.txt',attachmentData:'data:text/plain;base64,QQ=='}]});
+ assert.equal(response.status,422,await response.clone().text());assert.ok((await response.json()).fieldErrors['items[1].quantity']);
+ for(const table of ['purchase_requests','purchase_request_history','operation_requests','user_notifications','inventory_movements'])assert.equal(db.prepare(`SELECT COUNT(*) n FROM ${table}`).get().n,0);
+ assert.equal(JSON.stringify(db.prepare('SELECT * FROM inventory_catalog ORDER BY id').all()),before);
+ assert.equal(globalThis.__purchase.attachmentCalls,0);assert.equal(globalThis.__purchase.smsCalls,0);
+ assert.equal((await post({action:'create',items:[{...line,unit:'کیلوگرم',quantity:2.5}]})).status,400);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM purchase_requests').get().n,0);
+});
+test('PUR02 boundary: editing an existing request still preserves the previous fractional behavior',async()=>{
+ fixture();const request=await create(),original=stored(request.id)[0];
+ const response=await post({action:'edit-request',id:request.id,items:[{...original,quantity:2.5}]});
+ assert.equal(response.status,200,await response.clone().text());assert.equal(stored(request.id)[0].quantity,2.5);
 });

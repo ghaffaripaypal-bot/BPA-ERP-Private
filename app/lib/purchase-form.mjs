@@ -8,6 +8,19 @@ export function purchaseQuantity(value){
   const number=Number(raw);return Number.isFinite(number)&&number>0?number:NaN;
 }
 
+const purchaseExplicitCountUnits=new Set(['عدد','کارتن','بسته','ست']);
+/** CREATE-only policy. Call with the canonical unit on the server.
+ * @param {{unit:string,quantity:unknown}[]} rows
+ * @returns {{path:string,target:string,message:string}[]}
+ */
+export function purchaseCreateQuantityIssues(rows){
+ return rows.flatMap((row,index)=>{
+  const quantity=typeof row.quantity==='number'?row.quantity:purchaseQuantity(row.quantity);
+  return purchaseExplicitCountUnits.has(row.unit)&&Number.isFinite(quantity)&&quantity>0&&!Number.isInteger(quantity)
+   ?[{path:`items[${index}].quantity`,target:`purchase-quantity-${index}`,message:`مقدار برای واحد «${row.unit}» باید عدد صحیح باشد.`}]:[];
+ });
+}
+
 export function purchaseDelayLabel(delay){
  if(delay?.stage==='closed')return 'پیگیری این مرحله پایان یافته است.';
  if(!delay?.known)return 'زمان پیگیری: نامشخص؛ تاریخ معتبر یا تقویم مرحله در دسترس نیست.';

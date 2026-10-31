@@ -4,6 +4,7 @@ import {purchaseCoverageReceiptLineStatements} from '../../lib/purchase-shortage
 import {purchaseReceiptCustodyReadback,purchaseReceiptPhysicalWarehouse,purchaseReceiptCustodyStatements} from '../../lib/purchase-cleanroom-custody.mjs';
 import {refreshPurchaseSourceDraft,purchaseSourceWarehouses,redactPurchaseSourceHistory,purchaseSourceInstalled,purchaseSourceStatements,purchaseSourceReadback,readPurchaseSourceType} from '../../lib/purchase-shortage-source.mjs';
 import {canonicalPurchaseItems,purchaseStockIdentity} from "../../lib/purchase-catalog.mjs";
+import {purchaseCreateQuantityIssues} from '../../lib/purchase-form.mjs';
 import {minimumPurchaseStatements} from '../../lib/purchase-minimum.mjs';
 import {purchaseDelayReadback} from '../../lib/purchase-delay.mjs';
 import {purchaseReceiptReadback,purchaseReceiptInput,purchaseReceiptSnapshotGuard,exactQuantitySum,compareExactQuantity} from '../../lib/purchase-receipts.mjs';
@@ -304,6 +305,10 @@ export async function POST(request: Request) {
         const items=readItems(JSON.stringify(raw));
         if(!items.length||items.length!==raw.length||items.some(item=>!item.warehouseId||!Number.isFinite(item.quantity)))return Response.json({error:'برای همه اقلام، کالا و مقدار معتبر و انبار مقصد را ثبت کنید.'},{status:400});
         statements.push(...await canonicalPurchaseItems(d1,items,current?readItems(current.items):[]));
+        if(action==='create'){
+          const quantityIssues=purchaseCreateQuantityIssues(items);
+          if(quantityIssues.length)return Response.json({error:quantityIssues[0].message,fieldErrors:Object.fromEntries(quantityIssues.map(issue=>[issue.path,issue.message]))},{status:422});
+        }
         statements.push(...await minimumPurchaseStatements(d1,{items,previous:current?readItems(current.items):[],warehouseIds:await purchaseSourceWarehouses(d1,user,isProductionManager(user)),requestId:id,canReadSupply:await hasRolePermission(user,'material-needs','view')}));
         const stableLineIds=new Set<string>();
         for(const item of items){item.lineId ||= crypto.randomUUID();if(stableLineIds.has(item.lineId))return Response.json({error:'شناسهٔ ردیف خرید تکراری است.'},{status:400});stableLineIds.add(item.lineId);}

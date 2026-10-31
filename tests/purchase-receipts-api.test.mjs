@@ -18,10 +18,10 @@ async function create(items=[line],key){const r=await post({action:'create',item
 const stored=id=>JSON.parse(db.prepare('SELECT items FROM purchase_requests WHERE id=?').get(id).items);
 
 async function purchased(items=[{...line,quantity:.3},{...line,catalogItemId:'D',itemName:'دیگر',quantity:2}]){fixture();let doc;
- if(items.some(item=>!item.catalogItemId)){
-  // Historical originals are explicit DB fixtures, never new text-only API creates.
+ if(items.some(item=>!item.catalogItemId||['عدد','کارتن','بسته','ست'].includes(item.unit)&&!Number.isInteger(item.quantity))){
+  // Historical text/fractional-count originals are DB fixtures, not new CREATE requests.
   const id='OLD-'+crypto.randomUUID(),originals=items.map(item=>({...item,lineId:crypto.randomUUID(),...(item.catalogItemId?{itemCode:item.catalogItemId==='C'?'EC1':'EC2',snapshotVersion:1}:{})}));
-  db.prepare('INSERT INTO purchase_requests(id,request_no,subject,items,receipt_tracking_version,requested_by_user_id,requested_by_name) VALUES(?,?,?,?,1,?,?)').run(id,id,'historical fixture',JSON.stringify(originals),actor.id,actor.displayName);doc={id};
+  db.prepare('INSERT INTO purchase_requests(id,request_no,subject,items,receipt_tracking_version,requested_by_user_id,requested_by_name) VALUES(?,?,?,?,1,?,?)').run(id,id,'historical fixture',JSON.stringify(originals),actor.id,actor.displayName);doc={id,requestNo:id};
  }else doc=await create(items);
  db.prepare("UPDATE purchase_requests SET status='purchased',buyer_user_id='usr-saghian',buyer_name='mock buyer' WHERE id=?").run(doc.id);actor.id='usr-ghavamzadeh';return doc}
 const receive=(doc,values,key)=>post({action:'mark-received',id:doc.id,receiptLines:stored(doc.id).map((item,i)=>({lineId:item.lineId||`legacy:${i}`,quantity:values[i]??0,lotNumber:'LOT-'+i}))},key);
