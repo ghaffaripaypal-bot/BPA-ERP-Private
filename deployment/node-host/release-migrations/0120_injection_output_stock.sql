@@ -35,26 +35,26 @@ BEGIN SELECT RAISE(ABORT,'INJECTION_OUTPUT_IMMUTABLE'); END;
 -- Exact existing active cleanroom keeper only. Empty schema fixtures may not yet
 -- contain masters; the publisher additionally requires the actual custody below.
 INSERT INTO warehouses(id,code,name,warehouse_type,keeper_user_id,keeper_name,created_by_user_id)
- SELECT 'WHS-WH-INJECTION','WH-INJECTION','انبار تزریق','injection',u.id,u.display_name,'migration-0118'
+ SELECT 'WHS-WH-INJECTION','WH-INJECTION','انبار تزریق','injection',u.id,u.display_name,'migration-0120'
  FROM warehouses w JOIN factory_users u ON u.id=w.keeper_user_id
  WHERE w.code='WH-CLEAN' AND w.is_active=1 AND u.id='usr-vahedi' AND u.is_active=1
  AND NOT EXISTS(SELECT 1 FROM warehouses WHERE code='WH-INJECTION');
 INSERT OR IGNORE INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)
- SELECT 'migration-0118-injection-warehouse','inventory','create-warehouse','warehouse',id,'تعریف انبار مستقل تزریق با مسئولیت واحدی','{}',json_object('code',code,'keeperUserId',keeper_user_id),'migration-0118','سامانه'
+ SELECT 'migration-0120-injection-warehouse','inventory','create-warehouse','warehouse',id,'تعریف انبار مستقل تزریق با مسئولیت واحدی','{}',json_object('code',code,'keeperUserId',keeper_user_id),'migration-0120','سامانه'
  FROM warehouses WHERE code='WH-INJECTION' AND changes()>0;
 INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view,can_record,can_edit,can_approve,updated_by_user_id)
- SELECT 'INJOUT-VIEW-'||w.id,w.id,u.id,1,0,0,0,'migration-0118'
+ SELECT 'INJOUT-VIEW-'||w.id,w.id,u.id,1,0,0,0,'migration-0120'
  FROM warehouses w JOIN factory_users u ON u.id='usr-arefnia' AND u.is_active=1
  WHERE w.code='WH-INJECTION' AND w.is_active=1
  AND NOT EXISTS(SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id=w.id AND a.user_id=u.id);
 INSERT OR IGNORE INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)
- SELECT 'migration-0118-arefnia-readonly','access','update','user','usr-arefnia','مشاهدهٔ موجودی تزریق برای عارف‌نیا بدون گردش دستی',
+ SELECT 'migration-0120-arefnia-readonly','access','update','user','usr-arefnia','مشاهدهٔ موجودی تزریق برای عارف‌نیا بدون گردش دستی',
  COALESCE((SELECT json_object('canView',can_view,'canRecord',can_record,'canEdit',can_edit,'canApprove',can_approve) FROM user_permission_overrides WHERE user_id='usr-arefnia' AND view_id='warehouse'),'{}'),
- '{"canView":1,"canRecord":0,"canEdit":0,"canApprove":0}','migration-0118','سامانه'
+ '{"canView":1,"canRecord":0,"canEdit":0,"canApprove":0}','migration-0120','سامانه'
  FROM factory_users WHERE id='usr-arefnia' AND is_active=1 AND NOT EXISTS(SELECT 1 FROM user_permission_overrides WHERE user_id='usr-arefnia' AND view_id='warehouse' AND can_view=1 AND can_record=0 AND can_edit=0 AND can_approve=0);
 INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id)
- SELECT id,'warehouse',1,0,0,0,'migration-0118' FROM factory_users WHERE id='usr-arefnia' AND is_active=1
- ON CONFLICT(user_id,view_id) DO UPDATE SET can_view=1,can_record=0,can_edit=0,can_approve=0,updated_by_user_id='migration-0118',updated_at=CURRENT_TIMESTAMP
+ SELECT id,'warehouse',1,0,0,0,'migration-0120' FROM factory_users WHERE id='usr-arefnia' AND is_active=1
+ ON CONFLICT(user_id,view_id) DO UPDATE SET can_view=1,can_record=0,can_edit=0,can_approve=0,updated_by_user_id='migration-0120',updated_at=CURRENT_TIMESTAMP
  WHERE can_view<>1 OR can_record<>0 OR can_edit<>0 OR can_approve<>0;
 INSERT INTO access_subject_versions(subject_type,subject_id,revision)
  SELECT 'user','usr-arefnia',1 WHERE changes()>0

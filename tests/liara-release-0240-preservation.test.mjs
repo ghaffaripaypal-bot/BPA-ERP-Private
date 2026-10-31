@@ -5,8 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import * as crypto from 'node:crypto';
 import {createRequire} from 'node:module';
-import {createIntent,validateIntent,digestText,releasePaths,requiredMigrations,finalizeRelease,persistIntent,persistIntentScript,finalizeIntentScript} from '../scripts/lib/liara-release-intent.mjs';
-import {applyPublisherReleaseMigrations as publisher,applyAdditiveReleaseMigrations as startup} from '../deployment/node-host/release-migrations.mjs';
+import {createIntent,validateIntent,digestText,finalizeRelease,persistIntent,persistIntentScript,finalizeIntentScript} from '../scripts/lib/liara-release-intent.mjs';
 import {liaraMaintenanceCommand} from '../scripts/lib/liara-maintenance-command.mjs';
 
 const require=createRequire(new URL('../deployment/node-host/package.json',import.meta.url)),Database=require('better-sqlite3');
@@ -14,6 +13,14 @@ const additions=['0116-audit-report-keyset','0117-monthly-plan-product'];
 const environment={BPA_ENVIRONMENT:'liara-production',BPA_PRODUCTION_ENABLED:'0'};
 const backup={restored:true,key:'full/production/predeploy-synthetic0240.bpaenc',sha256:'b'.repeat(64)};
 const sqlDirectory=new URL('../drizzle/',import.meta.url);
+// Frozen historical metadata: the candidate118..120 registry is not a024 fixture.
+const requiredMigrations=['0086-bom-revision-locks','0087-cleanroom-vahedi-custody','0088-assembly-opening','0089-component-processing','0090-assembly-flow','0091-production-supply','0092-injection-supply','0093-injection-draft-access','0094-sterile-case-documents','0095-ready-product-packaging','0096-ready-product-bom-products','0097-production-record-modes','0098-optional-production-consumption','0099-full-backup-runs','0100-finance-transaction-cancellations','0101-purchase-shortage-sources','0102-purchase-receipts','0103-qc-informational-processing','0104-bom-display-labels','0105-physical-packaging-stages','0106-purchase-cleanroom-custody','0107-password-policy-rollout','0108-purchase-stage-reminders','0109-session-management','0110-finance-counterparties','0111-bank-reconciliation','0112-purchase-shortage-coverage','0113-handle-box-master','0114-leave-entitlement','0115-manual-attendance','0116-audit-report-keyset','0117-monthly-plan-product'];
+const releasePaths=['server.mjs','jobs.mjs','drive-backups.mjs','routes.mjs','application-jobs.mjs','private-config.json','public/index.html','release-migrations.mjs',...requiredMigrations.map(id=>'release-migrations/'+id.replaceAll('-','_')+'.sql')];
+let historical=await fs.readFile(new URL('../deployment/node-host/release-migrations.mjs',import.meta.url),'utf8');
+const additive=new Set([86,88,89,90,91,92,94,95,96,97,98,105,116,117]);
+const registry=requiredMigrations.map(id=>({id,file:id.replaceAll('-','_')+'.sql',mode:additive.has(Number(id.slice(0,4)))?'additive':'publisher'}));
+historical=historical.replace(/export const releaseMigrations=Object.freeze\(\[[\s\S]*?\]\);/,'export const releaseMigrations=Object.freeze('+JSON.stringify(registry)+');').replace("new URL('./release-migrations/',import.meta.url)",'new URL('+JSON.stringify(sqlDirectory.href)+')');
+const {applyPublisherReleaseMigrations:publisher,applyAdditiveReleaseMigrations:startup}=await import('data:text/javascript,'+encodeURIComponent(historical));
 const applyPublisherReleaseMigrations=(database,options)=>publisher(database,{...options,sqlDirectory});
 const applyAdditiveReleaseMigrations=database=>startup(database,{sqlDirectory});
 
@@ -44,7 +51,7 @@ async function fixture(){
 test('0240 exact authorization accepts the wire intent and rejects adjacent versions',()=>{
  const hashes=Object.fromEntries(releasePaths.map(n=>[n,'a'.repeat(64)]));
  assert.equal(createIntent({version:'0.24.0',commit:'c'.repeat(40),hashes,backup}).intent.version,'0.24.0');
- for(const version of ['0.24.1','0.24.0-extra','0.25.0','0.23.2'])assert.throws(()=>createIntent({version,commit:'c'.repeat(40),hashes,backup}),/INTENT_IDENTITY/);
+ for(const version of ['0.24.1','0.24.0-extra','0.25.1','0.23.2'])assert.throws(()=>createIntent({version,commit:'c'.repeat(40),hashes,backup}),/INTENT_IDENTITY/);
 });
 
 test('0240 actual publisher installs exactly116117, keeps old cells NULL, and replays without writes',async()=>{

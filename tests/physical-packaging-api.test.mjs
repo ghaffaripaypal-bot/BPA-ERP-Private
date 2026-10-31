@@ -1,10 +1,11 @@
+import {ensureBomRuntimeColumns} from './helpers/bom-runtime-columns.mjs';
 import {resolveAccess,permissionAllows} from '../app/lib/access-policy.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import {DatabaseSync} from 'node:sqlite';import {readFileSync,readdirSync} from 'node:fs';
 import {recordPhysicalPackaging,cartonStageInsert} from '../app/lib/physical-packaging.mjs';
 import {PHYSICAL_PACKAGING_VERSION} from '../app/lib/physical-packaging-policy.mjs';
 import {ensureReadyPackingSchema} from '../app/lib/ready-product-packaging.mjs';
 const root=new URL('../',import.meta.url),user={id:'usr-ghavamzadeh',displayName:'قوام‌زاده'};
-function fixture(t){const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());for(const f of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.*\.sql$/.test(f)).sort())sql.exec(readFileSync(new URL('drizzle/'+f,root),'utf8'));sql.exec("ALTER TABLE bom_lines ADD COLUMN catalog_item_id TEXT NOT NULL DEFAULT '';ALTER TABLE bom_revisions ADD COLUMN bom_name TEXT NOT NULL DEFAULT ''");let beforeBatch,batchMatch='';
+function fixture(t){const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());for(const f of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.*\.sql$/.test(f)).sort())sql.exec(readFileSync(new URL('drizzle/'+f,root),'utf8'));ensureBomRuntimeColumns(sql);let beforeBatch,batchMatch='';
  const db={prepare(q){let a=[];return{sql:q,bind(...v){a=v;return this;},async first(){return sql.prepare(q).get(...a)||null;},async all(){return{results:sql.prepare(q).all(...a)};},async run(){return{meta:{changes:sql.prepare(q).run(...a).changes}};},args:()=>a};},async batch(st){if(beforeBatch&&(!batchMatch||st.some(s=>s.sql.includes(batchMatch)))){const h=beforeBatch;beforeBatch=null;h();}sql.exec('BEGIN');try{const r=st.map(s=>{const stmt=sql.prepare(s.sql);return stmt.columns().length?{results:stmt.all(...s.args()),meta:{changes:0}}:{meta:{changes:stmt.run(...s.args()).changes}};});sql.exec('COMMIT');return r;}catch(e){sql.exec('ROLLBACK');throw e;}}};
  sql.exec("INSERT INTO warehouses(id,code,name,is_active) VALUES('P','WH-PACK','بسته‌بندی',1),('F','WH-FP','نهایی',1),('CR','WH-CLEAN','کلین‌روم',1)");
  const mats=[['PA-BF-18','فورسپس سایز 18','عدد'],['EL009','لیبل هشت در ده','رول'],['EL012','لیبل چهار تکه','رول'],['EO863','اندیکاتور چسب‌دار','عدد'],['EP002','رول بسته‌بندی','رول'],['EP049','جعبه فورسپس','عدد'],['EP042','کارتن فورسپس','عدد'],['EHL001','هندل بالک','عدد'],['HPB-L','هندل نهایی','عدد']];

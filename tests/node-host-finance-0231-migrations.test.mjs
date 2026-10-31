@@ -1,3 +1,4 @@
+import {ensureBomRuntimeColumns,isolateOwnerBomDataMigration} from './helpers/bom-runtime-columns.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
@@ -23,10 +24,14 @@ function fixture(){
  INSERT INTO personnel(id,personnel_no,full_name) VALUES('SYNTH-P','SYNTH-P','Synthetic person');
  INSERT INTO finance_accounts(id,account_type,name,opening_balance,created_by_user_id,created_by_name) VALUES('SYNTH-F','bank','Synthetic account',125,'synthetic','Synthetic actor');`);
  for(const file of files.filter(f=>f>='0086'))db.exec(readFileSync(new URL(file,sqlDirectory),'utf8'));
- // Keep this test scoped to114/115: later nullable117 schema is part of its baseline.
- db.exec(readFileSync(new URL('0117_monthly_plan_product.sql',sqlDirectory),'utf8'));
- db.exec('CREATE TABLE host_schema_updates(id TEXT PRIMARY KEY,applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
- for(const m of releaseMigrations.filter(m=>m.id<'0114'))db.prepare('INSERT INTO host_schema_updates(id) VALUES(?)').run(m.id);
+ // This scenario proves only114/115. Install unrelated later schema and
+ // custody changes before the historical fingerprints, including injection120.
+ // The owner BOM data packet119 is explicitly isolated by the shared helper;
+ // its actual guarded replacement has independent tests with real prerequisites.
+ for(const m of releaseMigrations.filter(m=>Number(m.id.slice(0,4))>115&&m.id!=='0119-bom-pdf-replacement'))db.exec(readFileSync(new URL(m.file,sqlDirectory),'utf8'));
+ ensureBomRuntimeColumns(db);isolateOwnerBomDataMigration(db);
+ const targetIds=new Set(additions.map(m=>m.id));
+ for(const m of releaseMigrations.filter(m=>!targetIds.has(m.id)))db.prepare('INSERT OR IGNORE INTO host_schema_updates(id) VALUES(?)').run(m.id);
  return db;
 }
 const names=db=>db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map(r=>r.name);

@@ -35,7 +35,9 @@ export const releaseMigrations=Object.freeze([
  {id:'0115-manual-attendance',file:'0115_manual_attendance.sql',mode:'publisher'},
  {id:'0116-audit-report-keyset',file:'0116_audit_report_keyset.sql',mode:'additive'},
  {id:'0117-monthly-plan-product',file:'0117_monthly_plan_product.sql',mode:'additive'},
- {id:'0118-injection-output-stock',file:'0118_injection_output_stock.sql',mode:'publisher'},
+ {id:'0118-bom-revision-source-columns',file:'0118_bom_revision_source_columns.sql',mode:'additive'},
+ {id:'0119-bom-pdf-replacement',file:'0119_bom_pdf_replacement.sql',mode:'publisher'},
+ {id:'0120-injection-output-stock',file:'0120_injection_output_stock.sql',mode:'publisher'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 async function apply(database,migrations,sqlDirectory=defaultDirectory){
@@ -97,12 +99,20 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
       executable=executable.replace(/ALTER TABLE production_plans ADD COLUMN product_id[^;]+;/,'');
      }
     }
+    if(migration.id==='0118-bom-revision-source-columns')for(const [table,name] of [['bom_revisions','bom_name'],['bom_lines','catalog_item_id']]){
+     const column=database.prepare(`PRAGMA table_info(${table})`).all().find(c=>c.name===name);
+     if(column){
+      if(column.type!=='TEXT'||column.notnull!==1||column.dflt_value!=="''"||column.pk!==0)throw Error('BOM_SOURCE_COLUMNS_SCHEMA_MISMATCH');
+      executable=executable.replace(new RegExp(`ALTER TABLE ${table} ADD COLUMN ${name}[^;]+;`),'');
+     }
+    }
     database.exec(executable);
+    if(migration.id==='0119-bom-pdf-replacement'&&!database.prepare("SELECT 1 FROM bom_pdf_replacement_runs WHERE id='owner-pdf-20261031' AND status='complete'").get())throw Error('BOM_PDF_PRODUCT_BASIS_REQUIRED');
     if(migration.id==='0109-session-management'&&database.prepare("PRAGMA index_info('idx_app_sessions_user_active')").all().map(c=>c.name).join(',')!=='user_id,revoked_at,expires_at')throw Error('SESSION_MANAGEMENT_SCHEMA_MISMATCH');
     if(migration.id==='0087-cleanroom-vahedi-custody'&&!database.prepare(`SELECT 1 FROM warehouses w JOIN factory_users u ON u.id=w.keeper_user_id
       WHERE w.code='WH-CLEAN' AND w.is_active=1 AND u.id='usr-vahedi' AND u.is_active=1
       AND EXISTS(SELECT 1 FROM user_permission_overrides o WHERE o.user_id=u.id AND o.view_id='transfer' AND o.can_view=1 AND o.can_approve=1)`).get())throw Error('RELEASE_CUSTODY_POSTCONDITION_FAILED');
-    if(migration.id==='0118-injection-output-stock'&&!database.prepare(`SELECT 1 FROM warehouses i JOIN warehouses c ON c.code='WH-CLEAN' JOIN factory_users u ON u.id=c.keeper_user_id
+    if(migration.id==='0120-injection-output-stock'&&!database.prepare(`SELECT 1 FROM warehouses i JOIN warehouses c ON c.code='WH-CLEAN' JOIN factory_users u ON u.id=c.keeper_user_id
       WHERE i.code='WH-INJECTION' AND i.is_active=1 AND c.is_active=1 AND i.keeper_user_id=c.keeper_user_id AND u.id='usr-vahedi' AND u.is_active=1
       AND NOT EXISTS(SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id=i.id AND a.user_id='usr-arefnia' AND (a.can_view<>1 OR a.can_record<>0 OR a.can_edit<>0 OR a.can_approve<>0))
       AND (NOT EXISTS(SELECT 1 FROM factory_users WHERE id='usr-arefnia' AND is_active=1) OR (

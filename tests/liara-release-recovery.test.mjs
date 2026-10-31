@@ -90,7 +90,7 @@ test('a dispatched rollout with delayed provider outcome never enables identical
 });
 
 test('reviewed97 uses its independently frozen28-path contract and accepted commit without candidate manifests',async t=>{
- assert.deepEqual(recovery.reviewedCurrentRecoveryBaseline,{version:'0.23.1',commit:reviewed0231Commit});
+ assert.deepEqual(recovery.reviewedCurrentRecoveryBaseline,{version:'0.24.0',commit:'0c17b63f7812275386775fdbe6296cc01063e6a5'});
  const options=await fixture(t,{version:'0.22.97'}),before=await recovery.captureRecoveryProof(options);assert.equal(before.version,'0.22.97');assert.equal(before.commit,reviewed97Commit);assert.equal(Object.keys(before.artifactHashes).length,28);assert.deepEqual(Object.keys(before.artifactHashes).sort(),old97Paths.slice().sort());let enabled=0;const result=await recovery.recoverOldRuntime({before,readCurrent:()=>recovery.captureRecoveryProof(options),enable:async()=>{enabled++;}});assert.equal(result.recovered,true);assert.equal(enabled,1);assert.equal(options.database.readonly,true);
  await fs.writeFile(path.join(options.directory,'release-migrations/0105_physical_packaging_stages.sql'),'unreviewed candidate');await assert.rejects(()=>recovery.captureRecoveryProof(options),/RECOVERY_RUNTIME_HASH/);
 });
@@ -100,7 +100,7 @@ test('reviewed97 rejects missing105, candidate106-112 receipt artifacts/migratio
  const candidates=[['0106-purchase-cleanroom-custody','0106_purchase_cleanroom_custody.sql'],['0107-password-policy-rollout','0107_password_policy_rollout.sql'],['0108-purchase-stage-reminders','0108_purchase_stage_reminders.sql'],['0109-session-management','0109_session_management.sql'],['0110-finance-counterparties','0110_finance_counterparties.sql'],['0111-bank-reconciliation','0111_bank_reconciliation.sql'],['0112-purchase-shortage-coverage','0112_purchase_shortage_coverage.sql']];
  for(const [id,file]of candidates){const withPath=structuredClone(original);withPath.artifactHashes['release-migrations/'+file]=hash(file);await fs.writeFile(options.receiptFile,JSON.stringify(withPath));await assert.rejects(()=>recovery.captureRecoveryProof(options),/RECOVERY_RECEIPT_PATHS/);const withMigration=structuredClone(original);withMigration.migrations.push(id);await fs.writeFile(options.receiptFile,JSON.stringify(withMigration));await assert.rejects(()=>recovery.captureRecoveryProof(options),/RECOVERY_RECEIPT_MIGRATIONS/);}
  for(const change of [r=>delete r.artifactHashes['release-migrations/0105_physical_packaging_stages.sql'],r=>r.migrations.pop(),r=>r.commit='a'.repeat(40),r=>r.version='0.22.98']){const r=structuredClone(original);change(r);await fs.writeFile(options.receiptFile,JSON.stringify(r));await assert.rejects(()=>recovery.captureRecoveryProof(options),/RECOVERY_RECEIPT/);}
- await fs.writeFile(options.receiptFile,JSON.stringify(original));for(const version of ['0.22.96','0.22.101','0.24.0']){await assert.rejects(()=>recovery.captureRecoveryProof({...options,expectedVersion:version}),/RECOVERY_VERSION/);assert.throws(()=>recovery.recoveryProofScript({expectedVersion:version,enabled:'0'}),/RECOVERY_PROBE_ARGUMENTS/);}
+ await fs.writeFile(options.receiptFile,JSON.stringify(original));for(const version of ['0.22.96','0.22.101','0.24.1']){await assert.rejects(()=>recovery.captureRecoveryProof({...options,expectedVersion:version}),/RECOVERY_VERSION/);assert.throws(()=>recovery.recoveryProofScript({expectedVersion:version,enabled:'0'}),/RECOVERY_PROBE_ARGUMENTS/);}
 });
 
 test('reviewed97 requires105 database markers and rejects candidate migration markers before offering an old-runtime proof',async t=>{
@@ -154,7 +154,7 @@ test('serialized reviewed99 proof fits the authenticated command budget and reje
 
 test('accepted100 retains its immutable historical36-file113-migration recovery contract',async t=>{
  const options=await fixture(t,{version:'0.22.100'}),before=await recovery.captureRecoveryProof(options);
- assert.deepEqual(recovery.reviewedCurrentRecoveryBaseline,{version:'0.23.1',commit:reviewed0231Commit});
+ assert.deepEqual(recovery.reviewedCurrentRecoveryBaseline,{version:'0.24.0',commit:'0c17b63f7812275386775fdbe6296cc01063e6a5'});
  assert.equal(before.commit,reviewed100Commit);assert.equal(Object.keys(before.artifactHashes).length,36);assert.deepEqual(Object.keys(before.artifactHashes).sort(),[...old99Paths].sort());
  assert.doesNotThrow(()=>liaraMaintenanceCommand(recovery.recoveryProofScript({expectedVersion:'0.22.100',enabled:'0'})));
  let enabled=0;assert.equal((await recovery.recoverOldRuntime({before,readCurrent:()=>recovery.captureRecoveryProof(options),enable:async()=>{enabled++;}})).recovered,true);assert.equal(enabled,1);
@@ -163,9 +163,9 @@ test('accepted100 retains its immutable historical36-file113-migration recovery 
  await fs.writeFile(options.receiptFile,JSON.stringify(original));const writer=new Database(options.file);try{writer.prepare('INSERT INTO host_schema_updates VALUES(?,?)').run('0114-finance','2026-10-29');await assert.rejects(()=>recovery.captureRecoveryProof(options),/RECOVERY_SQL_MIGRATION_UNEXPECTED/);}finally{writer.close();}
 });
 
-test('accepted0231 independently captures38 paths through115 and is the current recovery baseline',async t=>{
+test('accepted0231 retains its independent38-path115-migration historical recovery contract',async t=>{
  const options=await fixture(t,{version:'0.23.1'}),before=await recovery.captureRecoveryProof(options);
- assert.deepEqual(recovery.reviewedCurrentRecoveryBaseline,{version:'0.23.1',commit:reviewed0231Commit});
+ assert.deepEqual(recovery.reviewedCurrentRecoveryBaseline,{version:'0.24.0',commit:'0c17b63f7812275386775fdbe6296cc01063e6a5'});
  assert.equal(before.commit,reviewed0231Commit);assert.equal(before.verified,true);assert.equal(options.database.readonly,true);
  assert.equal(Object.keys(before.artifactHashes).length,38);assert.deepEqual(Object.keys(before.artifactHashes).sort(),[...old0231Paths].sort());
  let enabled=0,probes=0;const enable=async()=>{enabled++;},readCurrent=async()=>{probes++;return recovery.captureRecoveryProof(options);};
@@ -230,4 +230,13 @@ test('serialized accepted0231 proof executes38-path contract with authenticated7
  const writer=new Database(options.file);try{for(const id of ['0116-audit-report-keyset','0117-monthly-plan-product']){
   writer.prepare('INSERT INTO host_schema_updates VALUES(?,?)').run(id,'2026-10-30');const result=await run('0');assert.equal(result.code,1);assert.deepEqual(result.proof,{verified:false,reason:'old-runtime-unproven'});writer.prepare('DELETE FROM host_schema_updates WHERE id=?').run(id);
  }}finally{writer.close();}
+});
+
+for(const version of ['0.23.1','0.22.95'])test('legacy '+version+' root probe drops privileges before every file read without opening the024 attestation',async t=>{
+ const options=await fixture(t,{version});let uid=0;const before=await fs.readFile(options.file),logs=[];
+ const translated=p=>typeof p==='string'&&p.replaceAll('\\','/').startsWith('/app/')?path.join(options.directory,p.slice(5)):p;
+ const probeRequire=id=>id==='node:fs/promises'?{...fs,open:()=>assert.fail('legacy probe must not preopen any attestation'),lstat:(p,...rest)=>{assert.equal(uid,1000);return fs.lstat(translated(p),...rest);},readFile:(p,...rest)=>{assert.equal(uid,1000);return fs.readFile(translated(p),...rest);}}:id==='better-sqlite3'?function(p,opts){assert.equal(uid,1000);assert.equal(opts.readonly,true);return new Database(options.file,opts);}:require(id);
+ const processProbe={env:options.environment,getuid:()=>uid,setgroups:groups=>assert.deepEqual(Array.from(groups),[]),setgid:gid=>assert.equal(gid,1000),setuid:value=>{uid=value;},exitCode:0},script=recovery.recoveryProofScript({expectedVersion:version,enabled:'0'});
+ assert.doesNotThrow(()=>liaraMaintenanceCommand(script));await vm.runInNewContext(script,{require:probeRequire,process:processProbe,console:{log:v=>logs.push(v)}});
+ assert.equal(uid,1000);assert.equal(processProbe.exitCode,0);assert.equal(JSON.parse(logs[0].slice(19)).verified,true);assert.ok((await fs.readFile(options.file)).equals(before));
 });

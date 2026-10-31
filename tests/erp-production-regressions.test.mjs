@@ -369,7 +369,7 @@ test('in-process entity QC persists per-part scrap and repair counts with its re
     await post(await route('module-records'),payload());
     const sourceId=database.prepare('SELECT id FROM module_records').get().id;
     database.exec(`INSERT INTO inventory_catalog(id,code,name) VALUES('PART-GLUE','GLUE','چسب');
-      UPDATE bom_lines SET item_code='GLUE' WHERE id='L-3';
+      UPDATE bom_lines SET item_code='GLUE',catalog_item_id='PART-GLUE' WHERE id='L-3';
       INSERT INTO personnel(id,personnel_no,full_name,job_title) VALUES('OP','OP','Test operator','مونتاژکار');
       INSERT INTO qc_templates(id,name,stage,product_id,product_family,module_pattern,layout_json)
       VALUES('TEST-QC-M','Synthetic test only','in_process','P-CLIP','هموکلیپس','ماژول چسب Large','{"scrapFields":[{"label":"ضایعات چسب"}]}');

@@ -60,6 +60,13 @@ await setEnabled('0');await wait(503);
 await new Promise(r=>setTimeout(r,90000));
 const backup=await remote(backupScript);if(backup.restored!==true)throw Error('Verified predeployment backup required');
 await fs.writeFile(path.join(output,'code-predeployment-backup.json'),JSON.stringify(backup,null,2));
+if(artifact.version==='0.25.0'){
+ const {downloadAndVerifyPredeployBackup}=await import('./lib/liara-independent-predeploy-backup.mjs');
+ const independent=await downloadAndVerifyPredeployBackup({backup,remote,encryptionKey:vars.get('BPA_BACKUP_ENCRYPTION_KEY'),directory:path.join(output,'independent-predeploy')});
+ if(independent.proof?.independent!==true||independent.proof.restored!==true||independent.proof.sha256!==backup.sha256)throw Error('Independent predeployment restore required; production was not deployed');
+ await fs.writeFile(path.join(output,'code-predeployment-independent-backup.json'),JSON.stringify(independent,null,2),{mode:0o600});
+ log({independentBackupVerified:true,sha256:backup.sha256,tables:independent.proof.tables,objects:independent.proof.objects});
+}
 const prepared=createIntent({version:artifact.version,commit:artifact.commit,hashes:snapshot.hashes,backup});
 await persistIntent(path.join(output,'prepared-releases'),prepared);
 log({preparedIntent:prepared.id,version:artifact.version,commit:artifact.commit});
@@ -79,7 +86,7 @@ await verifyWithRetries({remote,script:verifyIntentScript(prepared.id),log});
 await wait(503);
 // Reverify intended hashes, apply guarded migrations, check SQL and persist receipt.
 finalizationStarted=true;
-const migrations=await remote(finalizeIntentScript(prepared.id));
+const migrations=await remote(finalizeIntentScript(prepared.id,artifact.version==='0.25.0'?{version:artifact.version}:undefined));
 if(migrations.verified!==true||migrations.intent!==prepared.id||migrations.backup!==backup.key)throw Error('Release migrations not confirmed; maintenance retained');
 await fs.writeFile(path.join(output,'code-release-migrations.json'),JSON.stringify({version:artifact.version,...migrations,backup:backup.key,at:new Date().toISOString()},null,2));
 await setEnabled('1');await wait(401);

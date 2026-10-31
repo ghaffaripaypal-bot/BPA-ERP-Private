@@ -14,7 +14,29 @@ const api=await import(url(ts.transpileModule(source,{compilerOptions:{module:ts
 function setup(used=true){sql?.close();sql=new DatabaseSync(':memory:');for(const f of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.+\.sql$/.test(f)).sort())sql.exec(readFileSync(new URL('drizzle/'+f,root),'utf8'));if(!sql.prepare('PRAGMA table_info(bom_revisions)').all().some(c=>c.name==='bom_name'))sql.exec(`ALTER TABLE bom_revisions ADD COLUMN bom_name TEXT NOT NULL DEFAULT ''`);if(!sql.prepare('PRAGMA table_info(bom_lines)').all().some(c=>c.name==='catalog_item_id'))sql.exec(`ALTER TABLE bom_lines ADD COLUMN catalog_item_id TEXT NOT NULL DEFAULT ''`);user={id:'usr-milad-zamani',displayName:'مدیر',roleTitle:'مدیر'};audit=[];editPermission=true;sql.exec(`INSERT INTO products(id,code,name) VALUES('P','TEST','محصول آزمایشی');INSERT INTO bom_revisions(id,product_id,revision_no,bom_name) VALUES('R','P',1,'BOM 1');INSERT INTO bom_lines(id,bom_revision_id,item_name,quantity,unit) VALUES('L','R','قطعه','1','عدد');`);if(used)sql.exec(`INSERT INTO production_plans(id,plan_code,plan_month,product_name,bom_revision_id,target_count,start_date,due_date,created_by_user_id,created_by_name) VALUES('PLAN','PLAN','1405/07','محصول آزمایشی','R',10,'1405/07/01','1405/07/30','test','test')`);}
 const post=body=>api.POST(new Request('http://test.invalid/api/catalog',{method:'POST',body:JSON.stringify(body),headers:{'content-type':'application/json'}}));
 
+test('a completed owner PDF replacement prevents the catalog POST from resurrecting old seeded recipes',async()=>{
+ setup(false);const before=sql.prepare('SELECT id FROM bom_revisions ORDER BY id').all();
+ assert.equal((await post({action:'update-revision-label',revisionId:'R',bomName:'نام تازه',notes:'شرح',expectedMetadataRevision:0})).status,201);
+ assert.deepEqual(sql.prepare('SELECT id FROM bom_revisions ORDER BY id').all(),before);
+});
+test('deleting an unused active definition never promotes an archived definition',async()=>{
+ setup(false);sql.exec("INSERT INTO bom_revisions(id,product_id,revision_no,status,bom_name) VALUES('ARCH','P',2,'archived','بایگانی')");
+ assert.equal((await post({action:'delete-revision',revisionId:'R'})).status,201);
+ assert.equal(sql.prepare("SELECT status FROM bom_revisions WHERE id='ARCH'").get().status,'archived');
+ assert.equal(sql.prepare("SELECT bom_status FROM products WHERE id='P'").get().bom_status,'needs_source');
+});
+test('an archived source cannot be cloned back into new selectable choices',async()=>{
+ setup(false);sql.exec("INSERT INTO bom_revisions(id,product_id,revision_no,status,bom_name) VALUES('ARCH','P',2,'archived','بایگانی')");
+ const r=await post({action:'create-revision',productId:'P',sourceRevisionId:'ARCH',bomName:'بازگشت قدیمی'});
+ assert.equal(r.status,409);assert.equal(sql.prepare("SELECT COUNT(*) n FROM bom_revisions WHERE product_id='P'").get().n,2);
+});
+
 const snapshot=()=>({lines:sql.prepare('SELECT * FROM bom_lines ORDER BY id').all(),revisions:sql.prepare('SELECT * FROM bom_revisions ORDER BY id').all(),audit:[...audit],events:sql.prepare('SELECT * FROM audit_events ORDER BY id').all()});
+for(const action of ['add-line','update-line'])for(const quantity of [[1],['۱٫۵'],[],{},null,true])test(`${action} rejects non-scalar quantity ${JSON.stringify(quantity)} without writes`,async()=>{
+ setup(false);await post({action:'fixture-initialize'});const before=snapshot();
+ const response=await post({action,bomRevisionId:'R',lineId:'L',itemName:'قلم آزمون',quantity,unit:'عدد'}),body=await response.json();
+ assert.equal(response.status,422);assert.equal(body.code,'INVALID_QTY');assert.equal(body.field,'quantity');assert.deepEqual(snapshot(),before);
+});
 for(const action of ['add-line','update-line'])for(const linked of [false,true])for(const quantity of ['0','۰','٠','0.00000','-1','text','','NaN','Infinity','9'.repeat(400),'0.'+'0'.repeat(400)+'1','1/'+'9'.repeat(400)])test(`${action} ${linked?'catalog':'manual'} rejects ${quantity.length>50?'overflow/underflow':JSON.stringify(quantity)} without writes`,async()=>{
  setup(false);await post({action:"fixture-initialize"});if(linked)sql.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('C','TEST-C','کالای آزمون','عدد')");
  const before=snapshot(),payload={action,bomRevisionId:'R',lineId:'L',itemName:'تغییر',catalogItemId:linked?'C':'',quantity,unit:'عدد'},original=structuredClone(payload);

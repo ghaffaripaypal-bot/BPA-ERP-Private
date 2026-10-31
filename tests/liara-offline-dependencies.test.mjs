@@ -1,5 +1,8 @@
 import test from'node:test';import assert from'node:assert/strict';import fs from'node:fs/promises';import path from'node:path';import os from'node:os';import{createHash}from'node:crypto';import{createRequire}from'node:module';
 import{dependencyFingerprint,officialNodeBase,validateDependencyEntry,stageDependencyArchive,prepareOfflineDependencies}from'../scripts/lib/liara-offline-dependencies.mjs';
+import * as offline from '../scripts/lib/liara-offline-dependencies.mjs';
+import * as recovery from '../scripts/lib/liara-release-recovery.mjs';
+import {liaraMaintenanceCommand} from '../scripts/lib/liara-maintenance-command.mjs';
 const require=createRequire(import.meta.url),tar=require('../deployment/node-host/node_modules/tar');
 const dockerfile='FROM docker.io/library/node@sha256:'+'a'.repeat(64)+'\nWORKDIR /app\n';
 const source={packageText:'{"dependencies":{"tar":"7.5.22"}}',lockText:'{"packages":{"node_modules/tar":{"version":"7.5.22"}}}',dockerfile};
@@ -42,4 +45,43 @@ test('changed ignore contents and unexpected dotfiles fail before changing the p
 test('generated dependency export accepts the actual accepted100 version and rejects unreviewed text',async t=>{
  const f=await fixture(t);let script;const result=await prepareOfflineDependencies({stage:f.stage,remote:async value=>{script=value;return {compatible:false,reason:'synthetic probe'};}});assert.equal(result.used,false);
  const literal=/assert.ok\((\/.*?\/)\.test\(config.version\)\)/.exec(script)?.[1];assert.ok(literal,'generated source must retain its runtime version guard');const vm=await import('node:vm');assert.equal(vm.runInNewContext(literal+".test('0.22.100')"),true);for(const version of ['unknown','0.23.1','0x22x100'])assert.equal(vm.runInNewContext(literal+'.test('+JSON.stringify(version)+')'),false);
+});
+
+const codeHash=v=>createHash('sha256').update(v).digest('hex');
+async function public024Fixture(t){
+ const prefix=path.join(os.tmpdir(),'bpa-public024-'),root=await fs.mkdtemp(prefix);t.after(async()=>{assert.ok(path.resolve(root).startsWith(path.resolve(prefix)));await fs.rm(root,{recursive:true,force:true});});
+ const config={version:'0.24.0'},hashes={};for(let i=0;i<40;i++){const name=i===0?'server.mjs':'public/software-'+i+'.js',body='export const publicCode='+i+';\n';await fs.mkdir(path.dirname(path.join(root,name)),{recursive:true});await fs.writeFile(path.join(root,name),body);hashes[name]=codeHash(body);}
+ const receipt={version:'0.24.0',commit:'0c17b63f7812275386775fdbe6296cc01063e6a5',verified:true,backup:null,artifactHashes:hashes},text=JSON.stringify(receipt),file='0.24.0-owner-waived-0c17b63f7812.json',baseline={version:receipt.version,commit:receipt.commit,attestation:{file,sha256:codeHash(text)}};
+ const receiptPath=path.join(root,'data/maintenance/release-receipts',file);await fs.mkdir(path.dirname(receiptPath),{recursive:true});await fs.writeFile(receiptPath,text);const reads=[];
+ const translated=p=>{assert.ok(p.startsWith('/app/'));const relative=p.slice(5);assert.ok(!relative.split('/').includes('..'));return path.join(root,relative);};
+ const options={config,baseline,lstat:p=>fs.lstat(translated(p)),readFile:async(p,...rest)=>{reads.push(p);return fs.readFile(translated(p),...rest);}};
+ return {root,receipt,receiptPath,baseline,reads,options,run:overrides=>offline.verifyReviewedDependencyRuntime({...options,...overrides})};
+}
+test('024 public-software baseline metadata is immutable and is embedded from the recovery contract',async t=>{
+ const f=await fixture(t);let script;await prepareOfflineDependencies({stage:f.stage,remote:async value=>{script=value;return {compatible:false,reason:'synthetic'};}});
+ const metadata=recovery.reviewed024RuntimeAttestation;assert.ok(metadata,'the shared reviewed024 metadata must exist');assert.ok(Object.isFrozen(metadata)&&Object.isFrozen(metadata.attestation));
+ assert.deepEqual(metadata,{version:'0.24.0',commit:'0c17b63f7812275386775fdbe6296cc01063e6a5',attestation:{file:'0.24.0-owner-waived-0c17b63f7812.json',sha256:'76f5fd1bb0f9a2c72bd35bf80b74bfb154189504adc3b75507676e4d2a237a5c'}});
+ assert.ok(script.includes(JSON.stringify(metadata)));assert.doesNotThrow(()=>liaraMaintenanceCommand(script));assert.doesNotMatch(script,/data\/runtime\/erp\.sqlite|captureRecoveryProof|UPDATE |INSERT INTO /);
+ assert.match(script,/receipt\.backup\.restored/);assert.match(script,/installedVersionsMatch:true,sqliteSharpPass:true/);assert.match(script,/lock\.packages\['node_modules\/'\+name\]\.version/);
+});
+test('exact024 code export verifies the named public attestation and rehashes all40 files without requiring a new waiver',async t=>{
+ assert.equal(typeof offline.verifyReviewedDependencyRuntime,'function');const f=await public024Fixture(t),proof=await f.run();assert.equal(proof.verified,true);assert.equal(proof.files,40);assert.equal(proof.commit,f.baseline.commit);assert.equal(f.reads.length,41);assert.ok(f.reads.every(p=>!p.endsWith('/0.24.0.json')));
+});
+test('024 code export rejects unknown versions, a changed SHA, wrong commit and a changed runtime before any archive is admitted',async t=>{
+ const f=await public024Fixture(t);for(const version of ['0.24.1','0.25.0','0.23.1','unknown'])await assert.rejects(f.run({config:{version}}),/DEPENDENCY_RUNTIME/);assert.equal(f.reads.length,0);
+ await fs.appendFile(f.receiptPath,' ');await assert.rejects(f.run(),/DEPENDENCY_RUNTIME/);await fs.writeFile(f.receiptPath,JSON.stringify({...f.receipt,commit:'a'.repeat(40)}));
+ const changedSha=codeHash(await fs.readFile(f.receiptPath));await assert.rejects(f.run({baseline:{...f.baseline,attestation:{...f.baseline.attestation,sha256:changedSha}}}),/DEPENDENCY_RUNTIME/);
+ await fs.writeFile(f.receiptPath,JSON.stringify(f.receipt));await fs.writeFile(path.join(f.root,'server.mjs'),'changed public code');await assert.rejects(f.run(),/DEPENDENCY_RUNTIME/);
+});
+test('024 code export refuses symlink or oversized receipt and foreign/private artifact paths even with synthetic signed metadata',async t=>{
+ const f=await public024Fixture(t);await assert.rejects(f.run({lstat:async()=>({isFile:()=>false,isSymbolicLink:()=>true,size:1})}),/DEPENDENCY_RUNTIME/);await fs.writeFile(f.receiptPath,Buffer.alloc(65537));await assert.rejects(f.run(),/DEPENDENCY_RUNTIME/);
+ for(const name of ['../erp.sqlite','/etc/passwd','data/runtime/erp.sqlite','public/../../private-config.json','node_modules/x/.env']){const artifactHashes={...f.receipt.artifactHashes};delete artifactHashes['server.mjs'];artifactHashes[name]='a'.repeat(64);const receipt={...f.receipt,artifactHashes},text=JSON.stringify(receipt);await fs.writeFile(f.receiptPath,text);const baseline={...f.baseline,attestation:{...f.baseline.attestation,sha256:codeHash(text)}};await assert.rejects(f.run({baseline}),/DEPENDENCY_RUNTIME/);}
+});
+test('generated legacy022 export still requires its original restored backup before dependency compatibility checks',async t=>{
+ const f=await fixture(t);let generated;await prepareOfflineDependencies({stage:f.stage,remote:async script=>{generated=script;return {compatible:false,reason:'synthetic'};}});const vm=await import('node:vm');
+ for(const restored of [true,false]){const logs=[],body='export const publicCode=true;',files={'/app/private-config.json':JSON.stringify({version:'0.22.100',verifiedDependencyArchive:{originalDockerHash:'b'.repeat(64)}}),'/app/data/maintenance/release-receipts/0.22.100.json':JSON.stringify({verified:true,backup:{restored},artifactHashes:{'server.mjs':codeHash(body)}}),'/app/server.mjs':body,'/app/package.json':source.packageText,'/app/package-lock.json':source.lockText};
+  const context={Buffer,process:{platform:'linux',arch:'x64',version:'v24.21.0'},console:{log:value=>logs.push(value)},require:name=>({'node:fs/promises':{readFile:async(file,encoding)=>{assert.ok(Object.hasOwn(files,file));return encoding?files[file]:Buffer.from(files[file]);}},'node:path':path,'node:crypto':{createHash},'node:assert/strict':assert}[name])},script=generated.replace("tar=await import('tar')",'tar={}');
+  if(restored){await vm.runInNewContext(script,context);assert.deepEqual(JSON.parse(logs[0].slice(19)),{compatible:false,reason:'dependency-or-Node-base-changed'});}
+  else{await assert.rejects(vm.runInNewContext(script,context));assert.equal(logs.length,0);}
+ }
 });

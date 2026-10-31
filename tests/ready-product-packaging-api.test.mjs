@@ -1,3 +1,4 @@
+import {ensureBomRuntimeColumns} from './helpers/bom-runtime-columns.mjs';
 import * as alertRead from '../app/lib/system-alerts-read.mjs';
 import * as physical from '../app/lib/physical-packaging.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';
@@ -10,13 +11,14 @@ import * as stockGuard from '../app/lib/stock-transaction-guard.mjs';
 import * as integrity from '../app/lib/factory-integrity.mjs';
 import * as processing from '../app/lib/component-processing-ledger.mjs';
 import * as warehouseTransferExact from '../app/lib/warehouse-transfer-exact.mjs';
+import * as injectionOutputStock from '../app/lib/injection-output-stock.mjs';
 import {readyPackingData,recordReadyPacking,receiveReadyTransfer,ensureReadyPackingSchema} from '../app/lib/ready-product-packaging.mjs';
 import {READY_BOM_VERSION,READY_PACKING_VERSION} from '../app/lib/ready-product-packaging-policy.mjs';
 import {createOperationClient} from '../app/lib/operation-request.mjs';
 import {payloadHash} from '../app/lib/operation-payload.mjs';
 import {PHYSICAL_PACKAGING_VERSION} from '../app/lib/physical-packaging-policy.mjs';
 const root=new URL('../',import.meta.url),user={id:'usr-danesh',displayName:'دانش',roleTitle:'مسئول بسته‌بندی'};
-function fixture(t){const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());for(const f of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.*\.sql$/.test(f)).sort())sql.exec(readFileSync(new URL('drizzle/'+f,root),'utf8'));sql.exec("ALTER TABLE bom_lines ADD COLUMN catalog_item_id TEXT NOT NULL DEFAULT '';ALTER TABLE bom_revisions ADD COLUMN bom_name TEXT NOT NULL DEFAULT ''");let beforeBatch,batchMatch='';
+function fixture(t){const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());for(const f of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.*\.sql$/.test(f)).sort())sql.exec(readFileSync(new URL('drizzle/'+f,root),'utf8'));ensureBomRuntimeColumns(sql);let beforeBatch,batchMatch='';
  const db={prepare(q){let a=[];return{sql:q,bind(...v){a=v;return this;},async first(){return sql.prepare(q).get(...a)||null;},async all(){return{results:sql.prepare(q).all(...a)};},async run(){return{meta:{changes:sql.prepare(q).run(...a).changes}};},args:()=>a};},async batch(st){if(beforeBatch&&(!batchMatch||st.some(s=>s.sql.includes(batchMatch)))){const h=beforeBatch;beforeBatch=null;h();}sql.exec('BEGIN');try{const r=st.map(s=>{const stmt=sql.prepare(s.sql);return stmt.columns().length?{results:stmt.all(...s.args()),meta:{changes:0}}:{meta:{changes:stmt.run(...s.args()).changes}};});sql.exec('COMMIT');return r;}catch(e){sql.exec('ROLLBACK');throw e;}}};
  sql.exec("INSERT INTO warehouses(id,code,name,is_active) VALUES('P','WH-PACK','بسته‌بندی',1),('F','WH-FP','نهایی',1),('CR','WH-CLEAN','کلین‌روم',1)");
  sql.exec("UPDATE warehouses SET keeper_user_id='usr-danesh' WHERE id='P'");
@@ -64,6 +66,7 @@ test('ready transfer count mismatch still blocks but rejected QC permits one phy
 
 function api(f,name,actor=user,denied=new Set()){
  const module={exports:{}},mocks={'../../lib/system-alerts-read.mjs':alertRead,'../../lib/warehouse-transfer-exact.mjs':warehouseTransferExact,'../../../db':{getD1:()=>f.db},'../../../db/auth':{requireSessionUser:async()=>actor,hasRolePermission:async(_u,v,a='view')=>!denied.has(v+':'+a),requireRolePermission:async(_u,v,a='view')=>{if(denied.has(v+':'+a))throw Error('ROLE_PERMISSION_DENIED');},isProductionManager:()=>actor.id==='usr-milad-zamani'},'../../../db/warehouse-access':{warehouseActionScope:async(_db,_u,id)=>(actor.id==='usr-danesh'&&id==='P')||(actor.id==='usr-ghavamzadeh'&&id==='F')||(actor.id==='usr-vahedi'&&id==='CR'),transferCapabilities:async()=>({recordWarehouseIds:actor.id==='usr-vahedi'?['CR']:[],approveWarehouseIds:[],canQc:actor.id==='usr-milad-zamani'})},'../../lib/physical-packaging.mjs':physical,'../../lib/ready-product-packaging.mjs':ready,'../../lib/qc-receipt-policy.mjs':qcPolicy,'../../lib/operation-guard.mjs':operations,'../../lib/stock-transaction-guard.mjs':stockGuard,'../../lib/factory-integrity.mjs':integrity,'../../lib/component-processing-ledger.mjs':processing};
+ mocks['../../lib/injection-output-stock.mjs']=injectionOutputStock;
  vm.runInNewContext(ts.transpileModule(readFileSync(new URL('app/api/'+name+'/route.ts',root),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{module,exports:module.exports,require:id=>{if(!(id in mocks))throw Error('Unexpected import '+id);return mocks[id];},Request,Response,Date,Intl,crypto,console,Error,URL});return module.exports;
 }
 test('HTTP ready packing checks exact actor, both grants and origin before writes and returns scoped choices',async t=>{

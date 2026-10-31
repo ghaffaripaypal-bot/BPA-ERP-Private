@@ -1,3 +1,4 @@
+import {ensureBomRuntimeColumns} from './helpers/bom-runtime-columns.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -44,7 +45,7 @@ for(const [day,start,end,hours] of days){
  });
  test(`Flow actual orphan receipt belongs only to ${day} (${hours}h)`,async()=>{
   const f=monthlyFixture();try{
-   f.raw.exec("ALTER TABLE bom_lines ADD COLUMN catalog_item_id TEXT NOT NULL DEFAULT ''");
+   ensureBomRuntimeColumns(f.raw);
    const received=stamp(instant(start)+15*60000);
    f.raw.prepare("INSERT INTO packaging_receipts(source_release_id,declared_qty,received_qty,received_by_user_id,received_by_name,received_at) VALUES('SYN-ORPHAN',5,5,'usr-milad-zamani','synthetic',?)").run(received);
    const before=JSON.stringify(f.raw.prepare('SELECT * FROM packaging_receipts').all());

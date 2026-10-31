@@ -21,7 +21,23 @@ export function allocatePurchaseCoverage(item,slots){
  if(compareExactQuantity(exactQuantitySum(allocations.map(a=>a.quantityText)),item.quantity)!==0)fail('جمع مقادیر دستورها باید دقیقاً برابر مقدار قلم خرید باشد.',400);
  return allocations.sort((a,b)=>a.orderId.localeCompare(b.orderId));
 }
-export async function purchaseCoverageInstalled(db){return Boolean(await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='purchase_shortage_coverage'").first());}
+export async function purchaseCoverageInstalled(db){
+ const schema={purchase_shortage_coverage:['request_id','line_id','order_id','quantity_text','received_quantity_text'],purchase_shortage_receipt_coverage:['receipt_line_id','order_id','quantity_text']};
+ const present=(await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('purchase_shortage_coverage','purchase_shortage_receipt_coverage')").all()).results;
+ if(!present.length)return false;
+ if(present.length!==2)fail('ساختار دفتر پوشش و تفکیک دریافت خرید ناقص است؛ دریافت ثبت نشد.');
+ for(const [table,required] of Object.entries(schema)){const columns=(await db.prepare(`PRAGMA table_info(${table})`).all()).results;if(required.some(name=>!columns.some(column=>column.name===name)))fail('ساختار دفتر پوشش و تفکیک دریافت خرید معتبر نیست؛ دریافت ثبت نشد.');}
+ return true;
+}
+export function purchaseItemNeedsCoverageLedger(item,payloadLine={}){
+ const explicit=value=>value!==undefined&&(!Array.isArray(value)||value.length>0);
+ return explicit(item.orderQuantities)||explicit(payloadLine.orderQuantities)||Number(payloadLine.unallocatedQuantity)>0||item.actualPurchaseVersion===1&&(explicit(item.purchasedOrderQuantities)||Number(item.purchasedUnallocatedQuantity)>0||item.workOrderIds?.length>0);
+}
+async function requireNoCoverageDependency(db,requestId,planned,receiptLines=[]){
+ const request=await db.prepare('SELECT items FROM purchase_requests WHERE id=?').bind(requestId).first();let originals=[];
+ if(request)try{originals=JSON.parse(request.items);if(!Array.isArray(originals))throw Error();}catch{fail('اقلام اصل درخواست برای بررسی دفتر تخصیص قابل خواندن نیست.');}
+ if(originals.some(item=>purchaseItemNeedsCoverageLedger(item))||planned.some(received=>purchaseItemNeedsCoverageLedger(received.item,receiptLines?.find(row=>row.lineId===received.item.lineId))))fail('دفتر تخصیص دریافت خرید آماده نیست؛ دریافت دارای تفکیک دستور یا مازاد ثبت نشد.');
+}
 export async function purchaseCoverageRows(db,excludeRequest=''){
  await validatePurchaseCoverageLedger(db);
  const rows=(await db.prepare(`SELECT c.*,q.quantity_text,q.received_quantity_text,q.quantity_text AS stored_quantity_text,q.received_quantity_text AS stored_received_quantity_text FROM purchase_shortage_claims c LEFT JOIN purchase_shortage_coverage q ON q.request_id=c.request_id AND q.line_id=c.line_id AND q.order_id=c.order_id WHERE (c.active=1 OR q.quantity_text IS NOT NULL OR EXISTS(SELECT 1 FROM purchase_shortage_receipt_coverage e JOIN purchase_receipt_lines r ON r.id=e.receipt_line_id WHERE r.request_id=c.request_id AND r.request_line_id=c.line_id AND e.order_id=c.order_id)) AND EXISTS(SELECT 1 FROM purchase_requests p WHERE p.id=c.request_id AND p.status<>'rejected') AND c.request_id<>?`).bind(excludeRequest).all()).results;
@@ -54,7 +70,7 @@ export function uncoveredPurchaseQuantity(shortage,claims){
 }
 /** Receipt allocation is explicit for multi-order sources; runs inside the same operation batch. */
 export async function purchaseCoverageReceiptStatements(db,requestId,planned,receiptLines=[]){
- if(!await purchaseCoverageInstalled(db))return [];
+ if(!await purchaseCoverageInstalled(db)){await requireNoCoverageDependency(db,requestId,planned,receiptLines);return [];}
  const claims=(await db.prepare(`SELECT c.*,q.quantity_text,q.received_quantity_text FROM purchase_shortage_claims c LEFT JOIN purchase_shortage_coverage q USING(request_id,line_id,order_id) WHERE c.request_id=? AND c.active=1`).bind(requestId).all()).results;
  const statements=[];
  for(const received of planned){
@@ -79,6 +95,7 @@ export async function purchaseCoverageReceiptStatements(db,requestId,planned,rec
 
 /** Persist allocation evidence beside the actual immutable receipt line in the same batch. */
 export async function purchaseCoverageReceiptLineStatements(db,requestId,received,payloadLine,receiptLineId){
+ if(!await purchaseCoverageInstalled(db)){await requireNoCoverageDependency(db,requestId,[received],payloadLine?[payloadLine]:[]);return [];}
  await validatePurchaseCoverageLedger(db);
  const statements=await purchaseCoverageReceiptStatements(db,requestId,[received],payloadLine?[payloadLine]:[]);
  if(!statements.length)return statements;

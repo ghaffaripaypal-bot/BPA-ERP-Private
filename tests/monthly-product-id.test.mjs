@@ -3,6 +3,16 @@ import {monthlyFixture,monthlyInput} from './fixtures/monthly-product-api.mjs';
 import {parsePlanScope,readPlanKpis} from '../app/lib/report-plan-scope.mjs';
 import {scopeIssueLabel} from '../app/lib/report-plan-scope-client.mjs';
 const withFixture=fn=>async()=>{const f=monthlyFixture();try{await fn(f);}finally{f.close();}};
+for(const status of ['archived','draft'])test(`new monthly plans reject ${status} BOM definitions without a plan or notification write`,withFixture(async f=>{
+ f.raw.prepare("UPDATE bom_revisions SET status=? WHERE id='SYN-RA'").run(status);
+ const r=await f.post(monthlyInput({bomRevisionId:'SYN-RA',bomRevisionNo:1}));assert.equal(r.status,400);
+ assert.equal(f.raw.prepare('SELECT COUNT(*) n FROM production_plans').get().n,0);assert.equal(f.raw.prepare('SELECT COUNT(*) n FROM user_notifications').get().n,0);
+}));
+test('a concurrent retirement blocks a new monthly plan and its handoff atomically',withFixture(async f=>{
+ f.setHook(()=>f.raw.exec("UPDATE bom_revisions SET status='archived' WHERE id='SYN-RA'"));
+ assert.equal((await f.post(monthlyInput({bomRevisionId:'SYN-RA',bomRevisionNo:1}))).status,409);
+ assert.equal(f.raw.prepare('SELECT COUNT(*) n FROM production_plans').get().n,0);assert.equal(f.raw.prepare('SELECT COUNT(*) n FROM user_notifications').get().n,0);
+}));
 for(const batch of [false,true]){
  const input=extra=>batch?monthlyInput({action:'create-batch',lines:[{productId:'SYN-A',targetCount:10,...extra}]}):monthlyInput(extra);
  test(`new ${batch?'batch':'single'} plan persists selected active ID before BOM, KPI same ID, canonical name and one private handoff`,withFixture(async f=>{const r=await f.post(input({}));assert.equal(r.status,201,await r.clone().text());const body=await r.json(),p=batch?body.plans[0]:body.plan;assert.equal(p.productId,'SYN-A');assert.equal(p.productName,'نام مشترک');assert.equal(p.bomRevisionId,'');const k=await(await f.report('&product_id=SYN-A')).json();assert.equal(k.plan_count,1);assert.equal(k.target,10);assert.equal(k.plans[0].id,p.id);assert.equal(k.plans[0].product_id,'SYN-A');assert.equal(k.plans[0].product_resolution,'explicit_plan_product');assert.equal(k.complete,true);assert.equal(f.raw.prepare('SELECT COUNT(*) n FROM user_notifications').get().n,1);}));

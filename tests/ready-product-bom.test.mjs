@@ -28,9 +28,9 @@ test('three packing-only masters never become module choices or order-issuance g
  const p=[...['HPB-L','PA-BF-18','PA-BF-23'].map(code=>({id:'PRD-'+code,code,name:'هر نام واقعی',isActive:true})),{id:'OLD',code:'OLD',name:'هندل مشابه مجاز',isActive:true}];
  assert.deepEqual(activityProducts(p).map(p=>p.id),['OLD']);assert.deepEqual(productionEntryAvailability(p,[]).unavailableProducts.map(p=>p.id),['OLD']);
 });
-test('normal editor readiness respects exact ready-product noninventory authenticity and safe decimal fraction without changing old manufacturing rules',()=>{
+test('normal editor readiness accepts stocked decimal fractions and keeps noninventory authenticity exclusive to ready products',()=>{
  const rows=[line('ROLL','roll','0.30/200'),{id:'AUTH',itemName:'برچسب اصالت',quantity:'2',unit:'عدد',itemCode:'',catalogItemId:'',section:'بسته‌بندی'}];
- assert.deepEqual(bomReadiness(rows,catalog,{productCode:'PA-BF-18'}),[]);assert.equal(bomReadiness(rows,catalog,{productCode:'STP-60P'}).length,2);assert.ok(bomReadiness([{...rows[1],itemName:'مجهول'}],catalog,{productCode:'PA-BF-18'}).length);assert.ok(bomReadiness([{...rows[1],itemCode:'EO864'}],catalog,{productCode:'PA-BF-18'}).length);
+ assert.deepEqual(bomReadiness(rows,catalog,{productCode:'PA-BF-18'}),[]);assert.deepEqual(bomReadiness(rows,catalog,{productCode:'STP-60P'}).map(r=>r.id),['AUTH']);assert.ok(bomReadiness([{...rows[1],itemName:'مجهول'}],catalog,{productCode:'PA-BF-18'}).length);assert.ok(bomReadiness([{...rows[1],itemCode:'EO864'}],catalog,{productCode:'PA-BF-18'}).length);
 });
 test('ready authenticity normalization handles actual ZWNJ and repeated whitespace',()=>{
  assert.equal(readyCanonicalName('  برچسب\u200cاصالت   کالا  '),'برچسب اصالت کالا');assert.equal(isReadyAuthenticityLine('PA-BF-18',{itemName:'  برچسب\u200cاصالت   کالا  ',itemCode:'',catalogItemId:''}),true);

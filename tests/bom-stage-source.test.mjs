@@ -1,3 +1,4 @@
+import {ensureBomRuntimeColumns} from './helpers/bom-runtime-columns.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';
 import {setup} from './helpers/production-supply-db.mjs';
 import {supplyForOrder,reserveOrderStatements} from '../app/lib/production-supply.mjs';
@@ -6,7 +7,7 @@ import {approvedBomSource} from '../app/lib/bom-source-approvals.mjs';
 const owner={id:'usr-abdoli',displayName:'عبدلی'};
 function fixture({references=true,conflict=false}={}){
  const f=setup(),{sql}=f;
- sql.exec("ALTER TABLE bom_lines ADD COLUMN catalog_item_id TEXT NOT NULL DEFAULT ''");
+ ensureBomRuntimeColumns(sql);
  sql.exec(`INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('PIN','ES018','پرچ بغل','عدد'),('H','ES002','اچ کوچک','عدد'),('SL','ES013','اسلایدر','عدد'),('SP','ES004','فنر کارتریج','عدد');
  INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES('PIN-STOCK','assembly','PIN','پرچ بغل','عدد',100),('H-STOCK','assembly','H','اچ کوچک','عدد',100),('SL-STOCK','assembly','SL','اسلایدر','عدد',100),('SP-STOCK','assembly','SP','فنر کارتریج','عدد',100);
  INSERT INTO products(id,code,name) VALUES('STP','STP-60P','استپلر 60P');INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES('BOM-STP-60P-1','STP',1,'active');
