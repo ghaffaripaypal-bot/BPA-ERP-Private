@@ -5,6 +5,7 @@ import {prepareFinanceCounterpartyBackup} from './finance-counterparty-backup.mj
 import {prepareHrFinanceBackup,manualAttendanceBackupTables} from './hr-finance-backup.mjs';
 import {purchaseCustodyTables,purchaseCustodyGroup,validatePurchaseCustodySnapshot} from './purchase-cleanroom-backup.mjs';
 import {purchaseReceiptState,purchaseReceiptOriginalLines} from './purchase-receipts.mjs';
+import {prepareInjectionOutputBackup,injectionOutputRestoreKeys,injectionOutputRestoreStaging} from './injection-output-backup.mjs';
 export class BackupValidationError extends Error {}
 const invalid = message => { throw new BackupValidationError(message); };
 const quote = name => { if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) invalid('نام جدول یا ستون معتبر نیست.'); return `"${name}"`; };
@@ -56,7 +57,7 @@ function validateReceiptSnapshot(data){
   for(const request of data.purchase_requests){
     const headers=data.purchase_receipts.filter(row=>row.request_id===request.id),lines=data.purchase_receipt_lines.filter(row=>row.request_id===request.id);
     if(![0,1].includes(request.receipt_tracking_version))fail();
-    if(request.receipt_tracking_version===0){if(headers.length||lines.length||request.status==='partially_received')fail();continue;}
+    if(request.receipt_tracking_version===0){if(headers.length||lines.length||request.status==='partially_received')fail();let items;try{items=JSON.parse(request.items)}catch{}if(Array.isArray(items)&&items.some(item=>item&&['actualPurchaseVersion','purchasedQuantity','purchasedOrderQuantities','purchasedUnallocatedQuantity'].some(key=>Object.hasOwn(item,key))))try{purchaseReceiptOriginalLines(request.items);purchaseReceiptState(request,headers,lines)}catch{fail();}continue;}
     let originals;try{purchaseReceiptState(request,headers,lines);originals=purchaseReceiptOriginalLines(request.items);}catch{fail();}
     if((request.status==='received'&&!request.received_at)||(request.status==='partially_received'&&request.received_at))fail();
     for(const header of headers)if(!header.id||!header.receipt_no||!header.operation_key||!header.received_by_user_id||!header.received_by_name||!header.received_at||!header.movement_date)fail();
@@ -135,6 +136,7 @@ export async function prepareBackupRestore(d1, target, current, allowed) {
   }
   target=await preparePurchaseCoverageBackup(d1,target,allowed,invalid);
   target=await prepareHrFinanceBackup(d1,target,current,allowed,invalid);
+  target=await prepareInjectionOutputBackup(d1,target,current,allowed,invalid);
   const recordCount = validateSnapshot(target, allowed); validateSnapshot(current, allowed);
   if(allowed.includes(cancellationTable)){
     const ids=new Set(target.data[transactionsTable].map(row=>row.id));
@@ -160,7 +162,7 @@ export async function prepareBackupRestore(d1, target, current, allowed) {
       const fail=()=>invalid('اقلام و ادعاهای کسری خرید در همین پشتیبان یکسان نیستند.');
       let items;try{items=JSON.parse(request.items);}catch{fail();}
       if(source.source_type!=='production_shortage'||!Array.isArray(items)||!items.length)fail();
-      const active=['pending','under_review','approved','purchasing','purchased','partially_received'].includes(request.status)?1:['rejected','received'].includes(request.status)?0:null;
+      const active=['pending','under_review','approved','purchasing','awaiting_confirmation','purchased','partially_received'].includes(request.status)?1:['rejected','received'].includes(request.status)?0:null;
       if(active===null)fail();
       const claims=target.data.purchase_shortage_claims.filter(row=>row?.request_id===request.id),expected=new Set();
       for(const item of items){
@@ -232,7 +234,7 @@ export async function prepareBackupRestore(d1, target, current, allowed) {
   // Child rows must be removed first when a changed parent is replaced (RESTRICT/CASCADE).
   let expanded = true;
   while (expanded) { expanded = false; for (const name of order) if (!changed.has(name) && tables.get(name).dependencies.some(parent => changed.has(parent))) { changed.add(name); expanded = true; } }
-  const guards = [], inserts = [];
+  const guards = [], inserts = [],stagedProcessingReleases=injectionOutputRestoreStaging(target,current);
   for (const name of order) {
     const { columns } = tables.get(name); const fields = columns.map(quote).join(',');
     const currentChunks = chunks(current.data[name]);
@@ -243,15 +245,21 @@ export async function prepareBackupRestore(d1, target, current, allowed) {
       THEN 1 ELSE json('BACKUP_RESTORE_CONFLICT') END`).bind(...currentChunks));
     // HR preflight requires every retained immutable original/decision to be
     // identical in target. Append only missing IDs; never ignore invalid new rows.
-    const retainedIds=manualAttendanceBackupTables.includes(name)?new Set(current.data[name].map(row=>row.id)):null;
-    const restoredRows=retainedIds?target.data[name].filter(row=>!retainedIds.has(row.id)):target.data[name];
+    const retainedKey=injectionOutputRestoreKeys[name]|| (manualAttendanceBackupTables.includes(name)?'id':null);
+    const retainedIds=retainedKey?new Set(current.data[name].map(row=>row[retainedKey])):null;
+    let restoredRows=retainedIds?target.data[name].filter(row=>!retainedIds.has(row[retainedKey])):target.data[name];
+    // Keep the validated snapshot intact. A closed batch with newly restored
+    // immutable processing events is open only inside this atomic insert plan.
+    if(name==='quality_releases')restoredRows=restoredRows.map(row=>stagedProcessingReleases.has(row.id)?{...row,status:'pending_qc'}:row);
+    if(name==='component_processing_events')restoredRows=[...restoredRows].sort((a,b)=>String(a.release_id).localeCompare(String(b.release_id))||(['wash','print','laser'].indexOf(a.stage)-['wash','print','laser'].indexOf(b.stage))||a.expected_version-b.expected_version);
     if (changed.has(name) && restoredRows.length) for (const part of chunks(restoredRows)) inserts.push(d1.prepare(`INSERT ${purchaseStageTables.includes(name)?'OR IGNORE ':''}INTO ${quote(name)} (${fields}) SELECT ${projection(columns)} FROM json_each(?)`).bind(part));
   }
   const statements = [
     ...guards,
     d1.prepare('PRAGMA defer_foreign_keys = ON'),
-    ...[...order].reverse().filter(name => changed.has(name)&&!purchaseStageTables.includes(name)&&!manualAttendanceBackupTables.includes(name)).map(name => d1.prepare(`DELETE FROM ${quote(name)}`)),
+    ...[...order].reverse().filter(name => changed.has(name)&&!purchaseStageTables.includes(name)&&!manualAttendanceBackupTables.includes(name)&&!Object.hasOwn(injectionOutputRestoreKeys,name)).map(name => d1.prepare(`DELETE FROM ${quote(name)}`)),
     ...inserts,
+    ...[...stagedProcessingReleases].map(([id,status])=>d1.prepare('UPDATE quality_releases SET status=? WHERE id=?').bind(status,id)),
     d1.prepare("SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM pragma_foreign_key_check) THEN 1 ELSE json('BACKUP_RESTORE_FOREIGN_KEY_CONFLICT') END"),
   ];
   if (statements.length > 750) invalid('تعداد عملیات این فایل از سقف بازیابی داخل برنامه بیشتر است.');

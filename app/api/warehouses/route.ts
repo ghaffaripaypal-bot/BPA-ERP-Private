@@ -3,6 +3,7 @@ import {reportWireRows} from '../../lib/report-time.mjs';
 import {readWarehouseLedgerFilters,warehouseLedgerPredicate,warehouseLedgerTypeSql,warehouseLedgerDateSql,warehouseLedgerSortDateSql} from '../../lib/warehouse-ledger-filters.mjs';
 import {warehouseOutboundAvailability} from '../../lib/warehouse-outbound-availability.mjs';
 import { activeCleanroomCustody, canManageCleanroomCustody } from "../../lib/cleanroom-custody.mjs";
+import {canManageInjectionOutputCustody,injectionOutputGenericStockGuard,InjectionOutputError} from '../../lib/injection-output-stock.mjs';
 import {ledgerSignedSql,todayInTehran} from '../../lib/factory-integrity.mjs';
 import { getD1 } from "../../../db";
 import { stockResultGuard, stockTransactionGuard, isStockTransactionConflict } from "../../lib/stock-transaction-guard.mjs";
@@ -417,6 +418,7 @@ export async function POST(request: Request) {
       const keeper = await person(d1, text(payload, "keeperUserId"));
       const prior = action === 'update-warehouse' ? await d1.prepare("SELECT code FROM warehouses WHERE id=?").bind(text(payload,'id')).first<{code:string}>() : null;
       if ((code === 'WH-CLEAN' || prior?.code === 'WH-CLEAN') && (code !== 'WH-CLEAN' || keeper.id !== 'usr-vahedi')) return Response.json({error:"هویت انبار کلین‌روم و مسئولیت واحدی طبق تصمیم مدیر محفوظ است."},{status:409});
+      if ((code === 'WH-INJECTION' || prior?.code === 'WH-INJECTION') && (code !== 'WH-INJECTION' || keeper.id !== 'usr-vahedi')) return Response.json({error:"هویت انبار تزریق و مسئولیت واحدی طبق تصمیم مدیر محفوظ است."},{status:409});
       if (action === "update-warehouse") {
         const id = text(payload, "id");
         if (!id) return Response.json({ error: "شناسه انبار الزامی است." }, { status: 400 });
@@ -486,6 +488,7 @@ export async function POST(request: Request) {
       const warehouse = await d1.prepare("SELECT id, code, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE id = ? AND is_active = 1").bind(warehouseId).first<{ id: string; code: string; keeperUserId: string; keeperName: string }>();
       if (!warehouse) return Response.json({ error: "انبار فعال پیدا نشد." }, { status: 404 });
       const warehouseType=await d1.prepare("SELECT warehouse_type AS type FROM warehouses WHERE id=?").bind(warehouseId).first<{type:string}>();
+      if(warehouse.code==='WH-INJECTION'&&!await canManageInjectionOutputCustody(d1,user,warehouseId))return Response.json({error:'ثبت گردش انبار تزریق فقط برای واحدی فعال است.'},{status:403});
       if(warehouseType?.type==='finished' && movementType!=='out')return Response.json({error:"ورود محصول نهایی از مسیر دریافت بچ تأییدشدهٔ QC انجام می‌شود؛ ورود عمومی مجاز نیست."},{status:400});
       const ownAccess = await accessFor(d1, user);
       const access = ownAccess.find((item) => item.warehouseId === warehouseId);
@@ -517,6 +520,7 @@ export async function POST(request: Request) {
       }
       if (movementType === "out" && item && lot && lot !== item.lotNumber) return Response.json({error:"Lot واردشده با موجودی انتخاب‌شده تطابق ندارد؛ ردیف موجودی همان Lot را انتخاب کنید."},{status:409});
       if (requestedItemId && item) { itemName = item.itemName; lot = item.lotNumber; unit = item.unit; }
+      const injectionStockGuard=item?await injectionOutputGenericStockGuard(d1,item.id):null;
       if (movementType === "out") {
         if (!item) return Response.json({ error: "کالا / Lot انتخاب‌شده در این انبار موجود نیست؛ از موجودی همین انبار انتخاب کنید." }, { status: 400 });
         if (Number(item.currentQty) < qty) return Response.json({ error: `موجودی همین کالا / Lot برای خروج کافی نیست؛ ماندهٔ Lot «${item.lotNumber || "ثبت نشده"}» در این انبار: ${item.currentQty} ${item.unit}.` }, { status: 400 });
@@ -542,6 +546,7 @@ export async function POST(request: Request) {
       const delta = movementType === "out" ? -qty : qty;
       const movementId = `MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
       await d1.batch([
+        ...(injectionStockGuard?[injectionStockGuard]:[]),
         ...(fallbackIdentityGuard ? [fallbackIdentityGuard] : []),
         // An explicit row ID cannot authorize a different Lot/catalog/unit if
         // its identity changes between preflight and the atomic deduction.
@@ -626,6 +631,8 @@ export async function POST(request: Request) {
 
     return Response.json({ error: "عملیات انبار شناخته نشد." }, { status: 400 });
   } catch (error) {
+    if(error instanceof InjectionOutputError)return Response.json({error:error.message},{status:error.status});
+    if(error instanceof Error&&error.message.includes('INJECTION_OUTPUT_CONFLICT'))return Response.json({error:'موجودی به رسید تولید تزریق متصل شده است؛ گردش عمومی ثبت نشد. از سند مرتبط استفاده کنید.'},{status:409});
     if (error instanceof Error && error.message === "INVALID_WAREHOUSE_QUANTITY") return Response.json({ error: "مقدار باید عدد معتبر و متناهی با دقت قابل ثبت باشد." }, { status: 422 });
     const qcError=qcMovementErrorResponse(error);if(qcError)return qcError;
     if(error instanceof Error&&/LEDGER_BASELINE_CONFLICT|malformed JSON/.test(error.message))return Response.json({error:"ماندهٔ کاردکس هم‌زمان تغییر کرده است؛ دوباره بررسی کنید."},{status:409});

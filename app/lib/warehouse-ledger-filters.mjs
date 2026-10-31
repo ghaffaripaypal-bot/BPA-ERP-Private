@@ -76,7 +76,7 @@ export function warehouseLedgerPredicate(filters,scope,scopeArgs) {
  }
  const query=latinDigits(filters.q).toLocaleLowerCase('fa').replace(/[ييى]/g,'ی').replace(/ك/g,'ک').replace(/\u200c/g,' ').trim();
  const fields=['m.movement_date','w.name','m.item_name','m.quantity','m.lot_number','m.requester_name','m.deliverer_name','m.keeper_name','m.reference_no','m.notes','m.created_by_name',
-  `CASE WHEN ${warehouseTransferEvidenceSql} THEN 'انتقال — ' || CASE m.movement_type WHEN 'in' THEN 'ورود' WHEN 'out' THEN 'خروج' END ELSE CASE m.movement_type WHEN 'in' THEN 'ورود' WHEN 'out' THEN 'خروج' WHEN 'return' THEN 'برگشت' WHEN 'initial_import' THEN 'موجودی اولیه' WHEN 'count_adjustment_in' THEN 'اصلاح افزایشی انبارگردانی' WHEN 'count_adjustment_out' THEN 'اصلاح کاهشی انبارگردانی' ELSE m.movement_type END END`];
+  `CASE WHEN ${warehouseTransferEvidenceSql} THEN 'انتقال — ' || CASE m.movement_type WHEN 'in' THEN 'ورود' WHEN 'out' THEN 'خروج' END ELSE CASE m.movement_type WHEN 'in' THEN 'ورود' WHEN 'out' THEN 'خروج' WHEN 'return' THEN 'برگشت' WHEN 'initial_import' THEN 'موجودی اولیه' WHEN 'count_adjustment_in' THEN 'اصلاح افزایشی انبارگردانی' WHEN 'count_adjustment_out' THEN 'اصلاح کاهشی انبارگردانی' WHEN 'processing_scrap' THEN 'ضایعات عملیات پیش از کلین‌روم' ELSE m.movement_type END END`];
  if(query){terms.push('('+fields.map(field=>`instr(lower(replace(replace(replace(replace(coalesce(cast(${field} as text),''),'ي','ی'),'ى','ی'),'ك','ک'),char(8204),' ')),?)>0`).join(' OR ')+')');args.push(...fields.map(()=>query));}
  return {where:'WHERE '+terms.join(' AND '),args};
 }

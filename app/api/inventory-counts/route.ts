@@ -2,6 +2,7 @@ import {beginOperation,operationErrorResponse} from "../../lib/operation-guard.m
 import { getD1 } from "../../../db";
 import { AuthUser, isProductionManager, requireSessionUser, hasRolePermission, requireRolePermission } from "../../../db/auth";
 import { isStockTransactionConflict } from "../../lib/stock-transaction-guard.mjs";
+import {injectionOutputGenericStockGuard,InjectionOutputError} from '../../lib/injection-output-stock.mjs';
 
 const countFields = `SELECT c.id, c.count_no as countNo, c.warehouse_id as warehouseId,
   c.warehouse_name as warehouseName, c.count_date as countDate, c.status, c.notes,
@@ -263,7 +264,10 @@ export async function POST(request: Request) {
         const hasVariance = lines.results.some((line) => Number(line.varianceQty) !== 0);
         const comment = text(payload, "comment");
         if (hasVariance && !comment) return Response.json({ error: "برای تأیید سند دارای مغایرت، توضیح تأییدکننده الزامی است." }, { status: 400 });
+        const injectionStockGuards=[];
+        for(const line of lines.results)if(Number(line.actualQty)!==Number(line.systemQty)||Number(line.varianceQty)!==0)injectionStockGuards.push(await injectionOutputGenericStockGuard(d1,line.inventoryItemId));
         const statements: D1PreparedStatement[] = [
+          ...injectionStockGuards,
           d1.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM inventory_counts WHERE id = ? AND status = 'submitted')
             AND NOT EXISTS (SELECT 1 FROM inventory_count_lines l LEFT JOIN inventory_items i ON i.id = l.inventory_item_id
               WHERE l.count_id = ? AND (i.id IS NULL OR i.warehouse_id <> ? OR i.current_qty <> l.system_qty OR l.actual_qty IS NULL))
@@ -300,6 +304,8 @@ export async function POST(request: Request) {
     return respond(documentId);
     },async(result)=>respond(result.id));
   } catch (error) {
+    if(error instanceof InjectionOutputError)return Response.json({error:error.message},{status:error.status});
+    if(error instanceof Error&&error.message.includes('INJECTION_OUTPUT_CONFLICT'))return Response.json({error:'این ردیف به رسید تولید تزریق متصل شده است؛ اصلاح شمارش به سند اصلاحی مرتبط نیاز دارد.'},{status:409});
     const known=operationErrorResponse(error);if(known)return known;
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز این عملیات انبارگردانی برای نقش شما فعال نیست." }, { status: 403 });

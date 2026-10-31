@@ -4,6 +4,7 @@ import {actualDateError} from './factory-integrity.mjs';
 import {injectionPlanDate} from './injection-plan-input.mjs';
 import {latinDigits} from './production-period.mjs';
 import {injectionOperationDetails} from './injection-daily-details.mjs';
+import {injectionOutputRevisionStatements} from './injection-output-stock.mjs';
 const DAY=86400000;
 const fail=(message,status=400)=>{throw new ProductionRevisionError(message,status);};
 export function injectionStatsEditWindow(user,record,now=Date.now()) {
@@ -39,6 +40,7 @@ export async function editInjectionStats(d1,user,input,commit) {
  const structural=after.accepted_count!==before.accepted_count||after.scrap_count!==before.scrap_count;
  const invalidatedInspectionIds=structural?(await d1.prepare("SELECT id FROM qc_inspections WHERE source_release_id IN (SELECT id FROM quality_releases WHERE source_record_id=? AND source_type IN ('injection','injection_scrap'))").bind(before.id).all()).results.map(r=>r.id):[];
  const statements=revisionStatements(d1,user,'workflow',{...before,invalidatedInspectionIds,releases,operationDetails:storedDetails?.details_json||'{}'},{...after,operationDetails:JSON.stringify(nextDetails)},input);
+ statements.push(...await injectionOutputRevisionStatements(d1,user,before,after));
  statements.push(d1.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES(?,'production',?) ON CONFLICT(record_id) DO UPDATE SET details_json=excluded.details_json").bind(before.id,JSON.stringify(nextDetails)));
  statements.push(fence(d1,"EXISTS(SELECT 1 FROM workflow_records WHERE id=? AND form_type='injection' AND created_by_user_id=? AND created_at=? AND julianday('now')>=julianday(created_at) AND julianday('now')<julianday(created_at)+1)",[before.id,user.id,before.created_at]));
  const delta=after.material_kg-Number(before.material_kg);

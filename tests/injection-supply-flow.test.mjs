@@ -7,6 +7,22 @@ function fixture(itemCode='ET014'){ctx?.sql.close();ctx={...setup({itemCode}),us
 const body=()=>({action:'create-batch',saveDraft:true,weekLabel:'پیش‌نویس کسری',machineCode:'دستگاه آزمون',lines:[{sourceOrderId:'O1',sourceCatalogItemId:'C',expectedBomRevisionId:'R1',expectedShortage:80,startDate:'1405/08/01',endDate:'1405/08/03',moldCode:'TM01',targetCount:80,materialName:'ABS'}]});
 const post=(handler,p,key=crypto.randomUUID())=>handler.POST(new Request('http://test/api/injection-weekly-plans',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(p)}));
 
+test('completed injection held in its own warehouse stays cleanroom-transit coverage and never hides actual assembly shortage',async()=>{
+ fixture();const handler=await api(),id=(await(await post(handler,body())).json()).documentId;
+ ctx.sql.prepare("UPDATE injection_weekly_plans SET status='completed' WHERE id=?").run(id);
+ ctx.sql.exec(`INSERT INTO warehouses(id,code,name) VALUES('INJ','WH-INJECTION','تزریق');
+ INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number) VALUES('INJ-OUT','INJ','C','قطعه واقعی','عدد',80,'INJ-LOT');
+ INSERT INTO injection_material_requests(id,request_no,request_date,machine_code,material_item_id,material_name,requested_kg,requested_by_user_id,requested_by_name) VALUES('TRANSIT-REQ','TRANSIT-REQ','1405/08/01','M','MAT','ABS',1,'usr-arefnia','عارف‌نیا');
+ INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,work_date,product_name,injection_material_request_id,total_count,accepted_count,created_by_user_id,created_by_name) VALUES('TRANSIT-WF','injection','','','','1405/08/01','قطعه واقعی','TRANSIT-REQ',80,80,'usr-arefnia','عارف‌نیا');
+ INSERT INTO quality_releases(id,release_no,source_type,source_record_id,target_warehouse_id,item_name,quantity,lot_number,created_by_user_id,created_by_name) VALUES('TRANSIT-Q','TRANSIT-Q','injection','TRANSIT-WF','clean','قطعه واقعی',80,'INJ-LOT','usr-arefnia','عارف‌نیا');
+ INSERT INTO injection_output_receipts(workflow_record_id,warehouse_id,catalog_item_id,inventory_item_id,quantity,created_by_user_id,created_by_name) VALUES('TRANSIT-WF','INJ','C','INJ-OUT',80,'usr-arefnia','عارف‌نیا');`);
+ ctx.sql.prepare('INSERT INTO injection_material_program_links(request_id,program_row_id,created_by_user_id,created_by_name) VALUES(?,?,?,?)').run('TRANSIT-REQ',id,'usr-arefnia','عارف‌نیا');
+ // The input snapshot remains actual shortage80: merely holding output at injection
+ // must not make it assembly stock, and open QRL80 prevents scheduling it again.
+ await assert.rejects(()=>injectionSupplyStatements(ctx.db,body().lines,ctx.user),/هدف تزریق/);
+ assert.equal(ctx.sql.prepare("SELECT quantity,status,target_warehouse_id FROM quality_releases WHERE id='TRANSIT-Q'").get().status,'pending_qc');
+});
+
 test('a packaging shortage cannot become injection merely by selecting an active mold',async()=>{
  fixture('EP023');
  const r=await post(await api(),body());assert.equal(r.status,409,await r.clone().text());assert.match((await r.json()).error,/قالب/);

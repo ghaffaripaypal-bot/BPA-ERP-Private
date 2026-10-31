@@ -4,6 +4,7 @@ import {optionalConsumptionStatements,readConsumption,attachConsumption,statisti
 import {readLabelHandoff} from '../../lib/assembly-label-handoff.mjs';
 import {assemblyReadySources,allocateAssemblyReady} from '../../lib/assembly-flow.mjs';
 import {editInjectionStats} from '../../lib/injection-stats-revisions.mjs';
+import {injectionOutputCreateStatements,InjectionOutputError} from '../../lib/injection-output-stock.mjs';
 import {injectionExecutionGuardStatements,InjectionSupplyError} from '../../lib/injection-supply.mjs';
 import {injectionOperationDetails} from '../../lib/injection-daily-details.mjs';
 import {ensureProductionRevisions,revisionFields,editProductionOutput,cancelDuplicateProduction,ProductionRevisionError} from '../../lib/production-revisions.mjs';
@@ -726,12 +727,13 @@ export async function POST(request: Request) {
           WHERE form_type = 'production' AND work_order_code = ?
         )`).bind(productionOrderId, actualWorkOrderCode));
     }
+    if(formType==='injection')statements.push(...await injectionOutputCreateStatements(d1,user,{workflowId:id,requestId:injectionMaterialRequestId,itemName:text('outputItemName'),lot:outputLotNumber,quantity:acceptedCount,date:text('workDate')}));
     await operation.commit(statements, { id });
     const created = await readCreatedWorkflow(d1, id);
     return Response.json({ record: created }, { status: 201 });
     }, async result => Response.json({record:await readCreatedWorkflow(d1,result.id),replayed:true},{status:201}));
   } catch (error) {
-    if(error instanceof ProductionRevisionError||error instanceof InjectionSupplyError)return Response.json({error:error.message},{status:error.status});
+    if(error instanceof ProductionRevisionError||error instanceof InjectionSupplyError||error instanceof InjectionOutputError)return Response.json({error:error.message},{status:error.status});
     if(error instanceof Error&&error.message.includes('INJECTION_MATERIAL_CONFLICT'))return Response.json({error:'ماندهٔ مواد هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.'},{status:409});
     if(error instanceof Error&&/PRODUCTION_REVISION_CONFLICT|malformed JSON/.test(error.message))return Response.json({error:'سابقه، بچ یا موجودی هم‌زمان تغییر کرده است؛ فهرست را تازه کنید. ویرایش ذخیره نشد.'},{status:409});
     const operationError = operationErrorResponse(error); if (operationError) return operationError;

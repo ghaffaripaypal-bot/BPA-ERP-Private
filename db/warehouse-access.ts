@@ -7,6 +7,7 @@ export async function warehouseActionScope(d1: D1Database, user: AuthUser, wareh
   const warehouse = await d1.prepare("SELECT id, code, keeper_user_id as keeperUserId FROM warehouses WHERE id = ? AND is_active = 1").bind(warehouseId).first<{ id: string; code: string; keeperUserId: string }>();
   if (!warehouse) return false;
   if (warehouse.code === "WH-CLEAN" && action !== "view") return canManageCleanroomCustody(d1,user,warehouseId);
+  if (warehouse.code === "WH-INJECTION" && action !== "view") return warehouse.keeperUserId===user.id && canManageCleanroomCustody(d1,user);
   if (isProductionManager(user) || user.roleTitle.includes("سرپرست انبارها") || warehouse.keeperUserId === user.id) return true;
   const access = await d1.prepare("SELECT can_view as canView, can_record as canRecord, can_edit as canEdit, can_approve as canApprove FROM warehouse_user_access WHERE warehouse_id = ? AND user_id = ? LIMIT 1").bind(warehouseId, user.id).first<{ canView: number; canRecord: number; canEdit: number; canApprove: number }>();
   return Boolean(access?.canView && (action === "view" || access[action === "record" ? "canRecord" : action === "edit" ? "canEdit" : "canApprove"]));

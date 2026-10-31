@@ -838,6 +838,25 @@ export const qualityReleases = sqliteTable("quality_releases", {
   index("idx_quality_releases_status_created").on(table.status, table.createdAt),
 ]);
 
+export const injectionOutputReceipts = sqliteTable('injection_output_receipts',{
+ workflowRecordId:text('workflow_record_id').primaryKey().notNull().references(()=>workflowRecords.id),
+ warehouseId:text('warehouse_id').notNull().references(()=>warehouses.id),
+ catalogItemId:text('catalog_item_id').notNull().references(()=>inventoryCatalog.id),
+ inventoryItemId:text('inventory_item_id').notNull().unique().references(()=>inventoryItems.id),
+ quantity:integer('quantity').notNull(),createdMovementId:text('created_movement_id').unique().references(()=>inventoryMovements.id),
+ createdByUserId:text('created_by_user_id').notNull(),createdByName:text('created_by_name').notNull(),
+ createdAt:text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+},table=>[check('injection_output_quantity',sql`${table.quantity}>=0 AND ${table.quantity}<=9007199254740991`),check('injection_output_integer',sql`typeof(${table.quantity})='integer'`)]);
+export const injectionOutputHandoffs = sqliteTable('injection_output_handoffs',{
+ workflowRecordId:text('workflow_record_id').primaryKey().notNull().references(()=>injectionOutputReceipts.workflowRecordId),
+ releaseId:text('release_id').notNull().unique().references(()=>qualityReleases.id),
+ transferId:text('transfer_id').unique().references(()=>warehouseTransfers.id),
+ sourceMovementId:text('source_movement_id').unique().references(()=>inventoryMovements.id),
+ scrapMovementId:text('scrap_movement_id').unique().references(()=>inventoryMovements.id),
+ receivedQuantity:integer('received_quantity').notNull(),scrapQuantity:integer('scrap_quantity').notNull(),
+ actorId:text('actor_id').notNull(),actorName:text('actor_name').notNull(),createdAt:text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+},table=>[check('injection_handoff_received_quantity',sql`${table.receivedQuantity}>=0 AND ${table.receivedQuantity}<=9007199254740991`),check('injection_handoff_scrap_quantity',sql`${table.scrapQuantity}>=0 AND ${table.scrapQuantity}<=9007199254740991`),check('injection_handoff_nonempty',sql`${table.receivedQuantity}+${table.scrapQuantity}>0`),check('injection_handoff_integer',sql`typeof(${table.receivedQuantity})='integer' AND typeof(${table.scrapQuantity})='integer'`),check('injection_handoff_transfer_lineage',sql`(${table.receivedQuantity}=0 AND ${table.transferId} IS NULL AND ${table.sourceMovementId} IS NULL) OR (${table.receivedQuantity}>0 AND ${table.transferId} IS NOT NULL AND ${table.sourceMovementId} IS NOT NULL)`),check('injection_handoff_scrap_lineage',sql`(${table.scrapQuantity}=0 AND ${table.scrapMovementId} IS NULL) OR (${table.scrapQuantity}>0 AND ${table.scrapMovementId} IS NOT NULL)`)]);
+
 export const qcTemplates = sqliteTable("qc_templates", {
   catalogItemId: text("catalog_item_id").notNull().default(""),
   layoutJson: text("layout_json").notNull().default("{}"),

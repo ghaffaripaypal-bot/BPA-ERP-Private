@@ -5,6 +5,7 @@ import { getD1 } from "../../../db";
 import { AuthUser, isProductionManager, requireRolePermission, requireSessionUser, hasRolePermission } from "../../../db/auth";
 import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
 import {qcStockMovementGuard,qcMovementErrorResponse} from '../../lib/qc-receipt-policy.mjs';
+import {injectionOutputGenericStockGuard,InjectionOutputError} from '../../lib/injection-output-stock.mjs';
 
 const transferFields = `SELECT t.id, t.transfer_no as transferNo, t.status, t.source_warehouse_id as sourceWarehouseId,
   t.target_warehouse_id as targetWarehouseId, t.item_id as itemId, t.item_name as itemName, t.unit, t.quantity,
@@ -137,6 +138,7 @@ export async function POST(request: Request) {
     if(action!=="create" && !existingTransfer)return Response.json({error:"حواله انتقال پیدا نشد."},{status:404});
     // Replays must pass today's role and warehouse scope before reading the receipt.
     if(!await hasWarehouseAccess(d1,user,action==="create"?text(payload,"sourceWarehouseId"):action==="receive"?existingTransfer!.targetWarehouseId:existingTransfer!.sourceWarehouseId,action==="receive"))return Response.json({error:"مجوز عملیات در این انبار فعال نیست."},{status:403});
+    const injectionStockGuard=await injectionOutputGenericStockGuard(d1,action==='create'?text(payload,'itemId'):existingTransfer!.itemId);
     const operation=await beginOperation(d1,request,user.id,`transfer:${action}`,payload);
     const respond=async(id:string)=>Response.json({documentId:id,transfers:await visibleTransfers(d1,user),permissions:await transferCapabilities(d1,user)});
     return await operation.run(async()=>{
@@ -158,7 +160,7 @@ export async function POST(request: Request) {
       const qcStatus = ["WH-CLEAN", "WH-PACK", "WH-FIN"].includes(target.code) ? "pending" : "not_required";
       const id = `TR-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
       const transferNo = `HVL-${String(Date.now()).slice(-8)}-${id.slice(-6)}`;
-      await operation.commit([...availability.guards,d1.prepare(`INSERT INTO warehouse_transfers (id, transfer_no, source_warehouse_id, target_warehouse_id, item_id, item_name, unit, quantity, lot_number, supplier, notes, requested_by_user_id, requested_by_name, requested_at, qc_status)
+      await operation.commit([injectionStockGuard,...availability.guards,d1.prepare(`INSERT INTO warehouse_transfers (id, transfer_no, source_warehouse_id, target_warehouse_id, item_id, item_name, unit, quantity, lot_number, supplier, notes, requested_by_user_id, requested_by_name, requested_at, qc_status)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, transferNo, sourceWarehouseId, targetWarehouseId, item.id, item.itemName, item.unit, quantity, item.lotNumber, item.supplier, text(payload, "notes"), user.id, user.displayName, movementDate, qcStatus)],{id});
       documentId=id;
     } else {
@@ -175,6 +177,7 @@ export async function POST(request: Request) {
         const availability=await exactTransferAvailability(d1,item.id,current.sourceWarehouseId,Number(current.quantity));
         const balance=exactTransferBalance(d1,item.id,current.sourceWarehouseId,availability.currentQuantity,-Number(current.quantity));
         await operation.commit([
+          injectionStockGuard,
           ...availability.guards,balance.guard,
           await qcStockMovementGuard(d1,current.itemName,current.lotNumber),
           d1.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM warehouse_transfers t JOIN inventory_items i ON i.id = t.item_id
@@ -192,7 +195,10 @@ export async function POST(request: Request) {
         const sourceItem = await d1.prepare("SELECT catalog_item_id as catalogItemId FROM inventory_items WHERE id = ?").bind(current.itemId).first<{ catalogItemId: string | null }>();
         const existing = await d1.prepare("SELECT id,current_qty AS currentQty FROM inventory_items WHERE warehouse_id = ? AND item_name = ? AND lot_number = ? AND unit = ? AND COALESCE(catalog_item_id, '') = ? LIMIT 1").bind(current.targetWarehouseId, current.itemName, current.lotNumber, current.unit, sourceItem?.catalogItemId || "").first<{ id: string; currentQty: number }>();
         const itemId = existing?.id || `ITEM-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
+        const destinationInjectionGuard=existing?await injectionOutputGenericStockGuard(d1,existing.id):null;
         const statements: D1PreparedStatement[] = [
+          injectionStockGuard,
+          ...(destinationInjectionGuard?[destinationInjectionGuard]:[]),
           await qcStockMovementGuard(d1,current.itemName,current.lotNumber),
           d1.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM warehouse_transfers WHERE id = ? AND status = 'dispatched') THEN 1 ELSE json('TRANSFER_RECEIVE_CONFLICT') END`).bind(id)];
         if (!existing) statements.push(d1.prepare(`INSERT INTO inventory_items (id, warehouse_id, item_name, item_category, unit, supplier, lot_number, current_qty, min_qty, last_movement_at, catalog_item_id)
@@ -212,6 +218,8 @@ export async function POST(request: Request) {
     return respond(documentId);
     },async({id}: {id:string})=>respond(id));
   } catch (error) {
+    if(error instanceof InjectionOutputError)return Response.json({error:error.message},{status:error.status});
+    if(error instanceof Error&&error.message.includes('INJECTION_OUTPUT_CONFLICT'))return Response.json({error:'این موجودی به رسید تولید تزریق متصل شده است؛ انتقال را از دریافت بچ کلین‌روم انجام دهید.'},{status:409});
     if (error instanceof Error && error.message === "INVALID_WAREHOUSE_QUANTITY") return Response.json({ error: "مقدار باید عدد معتبر و متناهی با دقت قابل ثبت باشد." }, { status: 422 });
     const operationResponse=operationErrorResponse(error);if(operationResponse)return operationResponse;
     const qcError=qcMovementErrorResponse(error);if(qcError)return qcError;

@@ -612,6 +612,12 @@ textarea:focus {
 .mobile-brand {
   display: none;
 }
+.mobile-brand b {
+  font-size: 18px;
+}
+.mobile-brand small {
+  font-size: 15px;
+}
 
 .app-shell {
   min-height: 100vh;
@@ -647,8 +653,7 @@ textarea:focus {
 .sidebar-brand b {
   display: block;
   font:
-    bold 20px Georgia,
-    serif;
+    bold 25px "BPA-Vazir", "Vazir", Tahoma, sans-serif;
 }
 .sidebar-brand small {
   color: #b4cadb;
@@ -1118,7 +1123,7 @@ textarea:focus {
 .top-date span {
   margin-top: 4px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12.5px;
 }
 .top-date time {
   margin-top: 3px;
@@ -6629,7 +6634,7 @@ tbody tr:hover {
   min-height: 44px;
 }
 .sidebar-brand small {
-  font-size: 11px;
+  font-size: 14px;
 }
 .sidebar-version {
   font-size: 11px;

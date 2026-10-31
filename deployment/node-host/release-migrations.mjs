@@ -35,6 +35,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0115-manual-attendance',file:'0115_manual_attendance.sql',mode:'publisher'},
  {id:'0116-audit-report-keyset',file:'0116_audit_report_keyset.sql',mode:'additive'},
  {id:'0117-monthly-plan-product',file:'0117_monthly_plan_product.sql',mode:'additive'},
+ {id:'0118-injection-output-stock',file:'0118_injection_output_stock.sql',mode:'publisher'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 async function apply(database,migrations,sqlDirectory=defaultDirectory){
@@ -101,6 +102,12 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
     if(migration.id==='0087-cleanroom-vahedi-custody'&&!database.prepare(`SELECT 1 FROM warehouses w JOIN factory_users u ON u.id=w.keeper_user_id
       WHERE w.code='WH-CLEAN' AND w.is_active=1 AND u.id='usr-vahedi' AND u.is_active=1
       AND EXISTS(SELECT 1 FROM user_permission_overrides o WHERE o.user_id=u.id AND o.view_id='transfer' AND o.can_view=1 AND o.can_approve=1)`).get())throw Error('RELEASE_CUSTODY_POSTCONDITION_FAILED');
+    if(migration.id==='0118-injection-output-stock'&&!database.prepare(`SELECT 1 FROM warehouses i JOIN warehouses c ON c.code='WH-CLEAN' JOIN factory_users u ON u.id=c.keeper_user_id
+      WHERE i.code='WH-INJECTION' AND i.is_active=1 AND c.is_active=1 AND i.keeper_user_id=c.keeper_user_id AND u.id='usr-vahedi' AND u.is_active=1
+      AND NOT EXISTS(SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id=i.id AND a.user_id='usr-arefnia' AND (a.can_view<>1 OR a.can_record<>0 OR a.can_edit<>0 OR a.can_approve<>0))
+      AND (NOT EXISTS(SELECT 1 FROM factory_users WHERE id='usr-arefnia' AND is_active=1) OR (
+        EXISTS(SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id=i.id AND a.user_id='usr-arefnia' AND a.can_view=1)
+        AND EXISTS(SELECT 1 FROM user_permission_overrides o WHERE o.user_id='usr-arefnia' AND o.view_id='warehouse' AND o.can_view=1 AND o.can_record=0 AND o.can_edit=0 AND o.can_approve=0)))`).get())throw Error('INJECTION_OUTPUT_CUSTODY_POSTCONDITION_FAILED');
     database.prepare('INSERT INTO host_schema_updates(id) VALUES(?)').run(migration.id);
     applied.push(migration.id);
    }

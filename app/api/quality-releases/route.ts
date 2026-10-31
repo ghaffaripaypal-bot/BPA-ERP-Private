@@ -3,6 +3,8 @@ import {productionDateKey,actualDateError} from '../../lib/factory-integrity.mjs
 import {ensureQcReceiptSchema,readQcGracePolicy,effectiveQcStatusSql,qcReceiptAllowedSql,hasQcStatusColumn,physicalReceiptLineageAvailableSql} from '../../lib/qc-receipt-policy.mjs';
 import { warehouseActionScope } from "../../../db/warehouse-access";
 import {processingReceipt} from '../../lib/component-processing-ledger.mjs';
+import {injectionOutputReceiptPin,InjectionOutputError} from '../../lib/injection-output-stock.mjs';
+import {stockResultGuard} from '../../lib/stock-transaction-guard.mjs';
 import {readyPackingOutputPin,ReadyPackingError} from '../../lib/ready-product-packaging.mjs';
 import { getD1 } from "../../../db";
 import { hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
@@ -155,8 +157,9 @@ export async function POST(request: Request) {
       let processing;
       try{processing=await processingReceipt(d1,id);}catch(e){return Response.json({error:e instanceof Error?e.message:'عملیات پیش از ورود کامل نیست.'},{status:409});}
       const receiptQuantity=processing.quantity??current.quantity;
+      const injectionPin=await injectionOutputReceiptPin(d1,current);
       const readyPin=await readyPackingOutputPin(d1,current);
-      const catalogs = readyPin ? {results:[{id:readyPin.catalog.id}]} : await d1.prepare("SELECT id FROM inventory_catalog WHERE name = ? AND base_unit = ? AND is_active = 1 LIMIT 2").bind(current.itemName, current.unit).all<{ id: string }>();
+      const catalogs = injectionPin ? {results:[{id:injectionPin.catalogId}]} : readyPin ? {results:[{id:readyPin.catalog.id}]} : await d1.prepare("SELECT id FROM inventory_catalog WHERE name = ? AND base_unit = ? AND is_active = 1 LIMIT 2").bind(current.itemName, current.unit).all<{ id: string }>();
       if (catalogs.results.length > 1) return Response.json({ error: "نگاشت کالای این بچ چندمعناست؛ ابتدا شناسنامه کالای مرجع را مشخص کنید." }, { status: 409 });
       const catalogId = catalogs.results[0]?.id || "";
       const existing = await d1.prepare("SELECT id FROM inventory_items WHERE warehouse_id = ? AND item_name = ? AND lot_number = ? AND unit = ? AND COALESCE(catalog_item_id, '') = ? LIMIT 1").bind(current.targetWarehouseId, current.itemName, current.lotNumber, current.unit, catalogId || "").first<{ id: string }>();
@@ -172,11 +175,14 @@ export async function POST(request: Request) {
         AND ${physicalReceiptLineageAvailableSql('q')}
         AND NOT EXISTS(SELECT 1 FROM quality_nonconformities n JOIN quality_releases original ON original.id=n.source_release_id WHERE n.id=q.source_record_id AND n.followup_release_id=q.id AND original.status='received'))
         THEN 1 ELSE json('QUALITY_RECEIVE_CONFLICT') END`).bind(id,current.quantity,current.itemName,current.lotNumber,current.targetWarehouseId,current.unit)];
+      if(injectionPin)statements.push(injectionPin.destinationFence(existing?.id||''));
       if(followup && !followup.originalId)statements.push(d1.prepare(`SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM inventory_items WHERE item_name=? AND lot_number=? AND current_qty>0)
         AND EXISTS(SELECT 1 FROM quality_nonconformities n WHERE n.id=? AND n.followup_release_id=? AND NOT EXISTS(SELECT 1 FROM quality_releases original WHERE original.id=n.source_release_id))
         THEN 1 ELSE json('QUALITY_RECEIVE_CONFLICT') END`).bind(current.itemName,current.lotNumber,followup.id,id));
+      if(injectionPin)statements.push(...await injectionPin.statements(user,{quantity:receiptQuantity,scrap:processing.scrap||0,date}));
       if (!existing&&receiptQuantity>0) statements.push(d1.prepare(`INSERT INTO inventory_items (id, warehouse_id, item_name, item_category, unit, lot_number, current_qty, min_qty, reorder_qty, last_movement_at, catalog_item_id)
         VALUES (?, ?, ?, 'qc_release', ?, ?, 0, 0, 0, ?, ?)`).bind(itemId, current.targetWarehouseId, current.itemName, current.unit, current.lotNumber, date, catalogId));
+      if(injectionPin&&receiptQuantity>0)statements.push(stockResultGuard(d1,itemId,current.targetWarehouseId,receiptQuantity));
       if(receiptQuantity>0)statements.push(
         d1.prepare("UPDATE inventory_items SET current_qty = current_qty + ?, last_movement_at = ? WHERE id = ?").bind(receiptQuantity, date, itemId),
         d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, lot_number, movement_date,
@@ -205,6 +211,8 @@ export async function POST(request: Request) {
     const release = await d1.prepare(`${fields} WHERE q.id = ?`).bind(id).first();
     return Response.json({ release });
   } catch (error) {
+    if(error instanceof InjectionOutputError)return Response.json({error:error.message},{status:error.status});
+    if(error instanceof Error&&/INJECTION_OUTPUT_CONFLICT|STOCK_TRANSACTION_CONFLICT/.test(error.message))return Response.json({error:'موجودی یا سند انتقال تزریق تغییر کرده است؛ تازه‌سازی کنید. دریافت دوباره ثبت نشد.'},{status:409});
     if(error instanceof ReadyPackingError)return Response.json({error:error.message},{status:error.status});
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز این عملیات کیفیت یا دریافت انبار برای نقش شما فعال نیست." }, { status: 403 });

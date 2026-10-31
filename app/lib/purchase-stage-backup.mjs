@@ -36,7 +36,7 @@ function validateEvidence(data,invalid){
   if(!target||!request||!episode||episode.purchase_request_id!==claim.request_id||target.purchaseRequestId!==claim.request_id||target.episodeId!==claim.episode_id||target.stage!==claim.stage||target.cycle!==claim.cycle||!Number.isSafeInteger(claim.cycle)||!validStamp(claim.attempted_at)||identities.has(identity))invalid(failMessage);
   identities.add(identity);
   let before,after;try{before=JSON.parse(episode.before_data);after=JSON.parse(episode.after_data);}catch{invalid(failMessage);}
-  if(claim.stage==='delivery'?(episode.action!=='mark-purchased'||episode.created_by_user_id!==purchaseStageRecipients.buyer||before?.status!=='purchasing'||after?.status!=='purchased'):(episode.action!=='approve'||episode.created_by_user_id!==purchaseStageRecipients.manager||!['pending','under_review'].includes(before?.status)||after?.status!=='approved'))invalid(failMessage);
+  if(claim.stage==='delivery'?(episode.action!=='mark-purchased'||episode.created_by_user_id!==purchaseStageRecipients.buyer||!['purchasing','awaiting_confirmation'].includes(before?.status)||after?.status!=='purchased'):(episode.action!=='approve'||episode.created_by_user_id!==purchaseStageRecipients.manager||!['pending','under_review'].includes(before?.status)||after?.status!=='approved'))invalid(failMessage);
   const attempted=events.get(claim.dedupe_key+':attempted');
   if(!attempted||attempted.claim_key!==claim.dedupe_key||attempted.status!=='attempted'||attempted.request_id!==claim.request_id||attempted.created_at!==claim.attempted_at)invalid(failMessage);
  }

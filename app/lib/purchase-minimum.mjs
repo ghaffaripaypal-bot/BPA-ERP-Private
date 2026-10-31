@@ -1,6 +1,7 @@
 import {purchaseReceiptState,exactQuantitySum,exactQuantityDifference,compareExactQuantity} from './purchase-receipts.mjs';
 import {injectionMoldCatalog} from './injection-mold-catalog.mjs';
 import {OperationError} from './operation-state.mjs';
+import {purchasedQuantity} from './purchase-actual-quantities.mjs';
 const molded=new Set(injectionMoldCatalog.flatMap(m=>m.catalogCodes));
 const valid=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0;
 const fail=message=>{throw new OperationError(message,409)};
@@ -18,7 +19,7 @@ export function minimumOpenCoverage(snapshot,group,excludeRequest='',minimumOnly
    if(!item.catalogItemId&&item.itemName?.trim()===group.itemName.trim())return {known:false,reason:'درخواست قدیمی هم‌نام فاقد شناسه است؛ تطبیق خودکار انجام نشد.'};
    if(item.catalogItemId!==group.catalogItemId)continue;
    if(item.unit!==group.unit||!valid(Number(item.quantity))||Number(item.quantity)<=0)return {known:false,reason:'واحد یا مقدار پوشش خرید روشن نیست.'};
-   let remaining=String(item.quantity);
+   let remaining=String(purchasedQuantity(item));
    if(['purchased','partially_received','received'].includes(request.status)){
     try{
      const state=purchaseReceiptState(request,snapshot.receipts.filter(r=>r.request_id===request.id),snapshot.receiptLines.filter(r=>r.request_id===request.id));

@@ -402,7 +402,7 @@ export function WarehouseView({
               quantity: record.acceptedCount,
               unit: "عدد",
               target: "انبار کلین‌روم",
-              reason: "قطعه سالم تزریق پس از تأیید QC",
+              reason: "قطعه سالم تزریق؛ دریافت از سند تولید",
               lotNumber: record.materialLot,
               workDate: record.workDate,
             },

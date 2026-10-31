@@ -1,4 +1,5 @@
 import {OperationError} from './operation-state.mjs';
+import {purchasedQuantity} from './purchase-actual-quantities.mjs';
 const invalid=(message,status=409)=>{throw new OperationError(message,status)};
 const corrupt=()=>invalid('دفتر رسید خرید با اصل درخواست یکسان نیست؛ پیش از ادامه بررسی کنید.');
 
@@ -39,6 +40,7 @@ export function purchaseReceiptState(request,headers,rows){
   if(version===0)return {tracking:'legacy_unlinked',lines:[],receipts:[]};
   throw error;
  }
+ if(originals.some(item=>Object.hasOwn(item,'actualPurchaseVersion'))&&(!originals.every(item=>item.actualPurchaseVersion===1)||!originals.some(item=>purchasedQuantity(item)>0)||!['purchased','partially_received','received'].includes(request.status)))corrupt();
  const receipts=headers.map(headerDto),byId=new Map(receipts.map(r=>[r.id,r]));if(byId.size!==receipts.length)corrupt();
  const lineIds=new Set(),movements=new Set(),receiptOriginal=new Set(),totals=new Map(originals.map(l=>[l.lineId,[]]));
  for(const header of headers)if(header.request_id!==id)corrupt();
@@ -48,7 +50,7 @@ export function purchaseReceiptState(request,headers,rows){
   lineIds.add(row.id);movements.add(row.movement_id);receiptOriginal.add(key);totals.get(item.lineId).push(row.quantity_text);receipt.lines.push(lineDto(row));
  }
  if(receipts.some(receipt=>!receipt.lines.length))corrupt();
- const lines=originals.map(item=>{const received=exactQuantitySum(totals.get(item.lineId));if(compareExactQuantity(received,item.quantity)>0)corrupt();const remaining=exactQuantityDifference(item.quantity,received);return {lineId:item.lineId,orderedQuantity:item.quantity,receivedQuantity:Number(received),remainingQuantity:Number(remaining),orderedQuantityText:String(item.quantity),receivedQuantityText:received,remainingQuantityText:remaining}});
+ const lines=originals.map(item=>{const actual=purchasedQuantity(item),received=exactQuantitySum(totals.get(item.lineId));if(compareExactQuantity(received,actual)>0)corrupt();const remaining=exactQuantityDifference(actual,received);return {lineId:item.lineId,orderedQuantity:item.quantity,purchasedQuantity:actual,receivedQuantity:Number(received),remainingQuantity:Number(remaining),orderedQuantityText:String(item.quantity),purchasedQuantityText:String(actual),receivedQuantityText:received,remainingQuantityText:remaining}});
  const full=lines.every(l=>compareExactQuantity(l.remainingQuantityText,0)===0);
  if(version===1&&((request.status==='received'&&(!receipts.length||!full))||(request.status==='partially_received'&&(!receipts.length||full))||(receipts.length&&!['partially_received','received'].includes(request.status))))corrupt();
  return {tracking:version===1?'tracked':'legacy_unlinked',lines,receipts};

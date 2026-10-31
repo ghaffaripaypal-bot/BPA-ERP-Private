@@ -25,15 +25,15 @@ export function purchaseStageClock(stamp,now=new Date()){
 const episodeSql=`SELECT h.id FROM purchase_request_history h WHERE h.purchase_request_id=p.id
  AND h.rowid=(SELECT MAX(n.rowid) FROM purchase_request_history n WHERE n.purchase_request_id=p.id AND n.action IN ('approve','reject','under-review','mark-purchased'))
  AND json_valid(h.before_data) AND json_valid(h.after_data)
- AND ((p.status IN ('approved','purchasing') AND h.action='approve' AND h.created_by_user_id='usr-milad-zamani'
+ AND ((p.status IN ('approved','purchasing','awaiting_confirmation') AND h.action='approve' AND h.created_by_user_id='usr-milad-zamani'
  AND p.approved_by_user_id='usr-milad-zamani' AND p.approved_at=h.created_at
  AND json_extract(h.before_data,'$.status') IN ('pending','under_review') AND json_extract(h.after_data,'$.status')='approved')
  OR (p.status IN ('purchased','partially_received') AND h.action='mark-purchased' AND h.created_by_user_id='usr-saghian'
  AND p.buyer_user_id='usr-saghian' AND p.purchased_at=h.created_at
- AND json_extract(h.before_data,'$.status')='purchasing' AND json_extract(h.after_data,'$.status')='purchased'))`;
+ AND json_extract(h.before_data,'$.status') IN ('purchasing','awaiting_confirmation') AND json_extract(h.after_data,'$.status')='purchased'))`;
 const receiptSnapshot=`json_object('headers',(SELECT json_group_array(json_array(id,request_id,receipt_no,operation_key,received_by_user_id,received_by_name,received_at,movement_date)) FROM (SELECT * FROM purchase_receipts WHERE request_id=p.id ORDER BY rowid)),
  'lines',(SELECT json_group_array(json_array(id,receipt_id,request_id,request_line_id,catalog_item_id,item_code,item_name,unit,warehouse_id,supplier_name,lot_number,quantity,quantity_text,inventory_item_id,movement_id)) FROM (SELECT * FROM purchase_receipt_lines WHERE request_id=p.id ORDER BY rowid)))`;
-const candidates=`SELECT p.*,(${episodeSql}) AS episode_id,${receiptSnapshot} AS receipt_snapshot FROM purchase_requests p WHERE p.status IN ('approved','purchasing','purchased','partially_received')`;
+const candidates=`SELECT p.*,(${episodeSql}) AS episode_id,${receiptSnapshot} AS receipt_snapshot FROM purchase_requests p WHERE p.status IN ('approved','purchasing','awaiting_confirmation','purchased','partially_received')`;
 export {episodeSql as purchaseStageEpisodeSql};
 const keyFor=(p,stage,cycle)=>`purchase-stage:${encodeURIComponent(p.id)}:${encodeURIComponent(p.episode_id)}:${stage}:${cycle}:${purchaseStageRecipients[stage]}`;
 export function purchaseStageReminderTarget(key,userId){
@@ -41,7 +41,7 @@ export function purchaseStageReminderTarget(key,userId){
  if(!m||m[5]!==userId||purchaseStageRecipients[m[3]]!==userId||!Number.isSafeInteger(Number(m[4]))||m[3]==='manager'&&m[4]!=='1')return null;
  try{return {purchaseRequestId:decodeURIComponent(m[1]),episodeId:decodeURIComponent(m[2]),stage:m[3],cycle:Number(m[4])};}catch{return null;}
 }
-function dueStages(p,days){return ['approved','purchasing'].includes(p.status)?[...(days>=3?[['buyer',Math.floor(days/3)]]:[]),...(days>=7?[['manager',1]]:[])]:days>=10?[['delivery',Math.floor(days/10)]]:[];}
+function dueStages(p,days){return ['approved','purchasing','awaiting_confirmation'].includes(p.status)?[...(days>=3?[['buyer',Math.floor(days/3)]]:[]),...(days>=7?[['manager',1]]:[])]:days>=10?[['delivery',Math.floor(days/10)]]:[];}
 async function event(db,p,key,status,reason,stamp){
  const id=key?`${key}:${status}`:`unknown:${encodeURIComponent(p.id)}:${encodeURIComponent(p.approved_at||p.purchased_at||'')}:${reason}:${stamp.slice(0,10)}`;
  await db.prepare('INSERT OR IGNORE INTO purchase_stage_reminder_events(id,claim_key,request_id,status,reason,created_at) VALUES(?,?,?,?,?,?)').bind(id,key,p.id,status,reason,stamp).run();
@@ -72,7 +72,7 @@ export async function createPurchaseStageReminders(db,{resolveRecipient,sendSms}
  const stamp=now.toISOString(),result={created:0,attempted:0};
  const rows=(await db.prepare(candidates).all()).results;
  for(const p of rows){
-  const clock=purchaseStageClock(['approved','purchasing'].includes(p.status)?p.approved_at:p.purchased_at,now);
+  const clock=purchaseStageClock(['approved','purchasing','awaiting_confirmation'].includes(p.status)?p.approved_at:p.purchased_at,now);
   if(!p.episode_id||!clock.known){await event(db,p,'','unknown',!p.episode_id?'unproven_episode':clock.reason,stamp);continue;}
   if(!await deliveryRemaining(db,p)){await event(db,p,'','unknown','receipt_remaining_unknown_or_complete',stamp);continue;}
   for(const [stage,cycle] of dueStages(p,clock.days)){

@@ -2,7 +2,7 @@ import {purchaseStageClock,purchaseStageEpisodeSql} from '../../db/purchase-stag
 
 /** Read only. Shares the approved reminder's clock and exact audited episode. */
 export async function purchaseDelayReadback(db,requests,now=new Date()){
- const ids=requests.filter(row=>['approved','purchasing','purchased','partially_received'].includes(row.status)).map(row=>row.id);
+ const ids=requests.filter(row=>['approved','purchasing','awaiting_confirmation','purchased','partially_received'].includes(row.status)).map(row=>row.id);
  const rows=ids.length?(await db.prepare(`SELECT p.id,p.status,p.approved_at,p.purchased_at,(${purchaseStageEpisodeSql}) AS episode_id FROM purchase_requests p WHERE p.id IN (${ids.map(()=>'?').join(',')})`).bind(...ids).all()).results:[];
  for(const request of requests){
   const row=rows.find(row=>row.id===request.id),asOf=now.toISOString();

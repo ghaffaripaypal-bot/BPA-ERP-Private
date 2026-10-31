@@ -4,6 +4,7 @@ import {OperationError} from './operation-state.mjs';
 import {productionSupplyProjection} from './production-supply.mjs';
 import {minimumCommitmentSnapshotSql} from './purchase-minimum.mjs';
 import {injectionMoldCatalog} from './injection-mold-catalog.mjs';
+import {purchasedOrderQuantity} from './purchase-actual-quantities.mjs';
 const failure=(message,status=409)=>{throw new OperationError(message,status)};
 const isMolded=code=>moldedCodes.has(String(code||'').trim().toUpperCase());
 const moldedCodes=new Set(injectionMoldCatalog.flatMap(m=>m.catalogCodes));
@@ -100,7 +101,9 @@ export async function purchaseSourceReadback(db,requests,canReadSupply,canAlloca
   if((canReadSupply||canAllocateReceipts)&&await purchaseCoverageInstalled(db))await validatePurchaseCoverageLedger(db);
   const quantities=(canReadSupply||canAllocateReceipts)&&await purchaseCoverageInstalled(db)?(await db.prepare('SELECT * FROM purchase_shortage_coverage WHERE request_id=?').bind(request.id).all()).results:[];
   let items;try{items=JSON.parse(request.items)}catch{items=[]}
-  request.items=JSON.stringify(items.map(item=>({...item,expectedShortage:canReadSupply?item.expectedShortage:undefined,readRevision:canReadSupply?item.readRevision:undefined,receiptAllocationSlots:canAllocateReceipts?quantities.filter(q=>q.line_id===item.lineId).map(q=>({orderId:q.order_id,orderCode:refs.find(r=>r.line_id===item.lineId&&r.order_id===q.order_id)?.order_code||q.order_id,remainingQuantity:Number(remainingPurchaseCoverage(q.quantity_text,q.received_quantity_text))})):[],orderQuantities:canReadSupply?quantities.filter(q=>q.line_id===item.lineId).map(q=>({orderId:q.order_id,quantity:Number(q.quantity_text)})):[],orderCoverage:canReadSupply?quantities.filter(q=>q.line_id===item.lineId).map(q=>({orderId:q.order_id,remainingQuantity:Number(remainingPurchaseCoverage(q.quantity_text,q.received_quantity_text))})):[],workOrderIds:canReadSupply?refs.filter(r=>r.line_id===item.lineId).map(r=>r.order_id):[],orderReferences:canReadSupply?refs.filter(r=>r.line_id===item.lineId).map(r=>({id:r.order_id,orderCode:r.order_code})):[]})));
+  const extraReceipts=canReadSupply||canAllocateReceipts?(await db.prepare("SELECT r.request_line_id,q.order_id,q.quantity_text FROM purchase_shortage_receipt_coverage q JOIN purchase_receipt_lines r ON r.id=q.receipt_line_id WHERE r.request_id=?").bind(request.id).all()).results:[];
+  for(const item of items)if(item.actualPurchaseVersion===1&&!item.orderQuantities?.length&&item.workOrderIds?.length===1&&!quantities.some(q=>q.line_id===item.lineId)&&refs.filter(r=>r.line_id===item.lineId).length===1&&refs.some(r=>r.line_id===item.lineId&&r.order_id===item.workOrderIds[0]))quantities.push({line_id:item.lineId,order_id:item.workOrderIds[0],quantity_text:String(item.quantity),received_quantity_text:exactQuantitySum(extraReceipts.filter(r=>r.request_line_id===item.lineId&&r.order_id===item.workOrderIds[0]).map(r=>r.quantity_text)),legacyActualProjection:true});
+  request.items=JSON.stringify(items.map(item=>({...item,expectedShortage:canReadSupply?item.expectedShortage:undefined,readRevision:canReadSupply?item.readRevision:undefined,purchasedOrderQuantities:canReadSupply||canAllocateReceipts?item.purchasedOrderQuantities:undefined,receiptUnallocatedRemainingQuantity:canAllocateReceipts&&item.actualPurchaseVersion===1?Number(remainingPurchaseCoverage(item.purchasedUnallocatedQuantity,exactQuantitySum(extraReceipts.filter(r=>r.request_line_id===item.lineId&&r.order_id==='').map(r=>r.quantity_text)))):0,receiptAllocationSlots:canAllocateReceipts?quantities.filter(q=>q.line_id===item.lineId).map(q=>({orderId:q.order_id,orderCode:refs.find(r=>r.line_id===item.lineId&&r.order_id===q.order_id)?.order_code||q.order_id,remainingQuantity:Number(remainingPurchaseCoverage(purchasedOrderQuantity(item,q.order_id,q.quantity_text),q.received_quantity_text))})):[],orderQuantities:canReadSupply?quantities.filter(q=>q.line_id===item.lineId&&!q.legacyActualProjection).map(q=>({orderId:q.order_id,quantity:Number(q.quantity_text)})):[],orderCoverage:canReadSupply?quantities.filter(q=>q.line_id===item.lineId).map(q=>({orderId:q.order_id,remainingQuantity:Number(remainingPurchaseCoverage(purchasedOrderQuantity(item,q.order_id,q.quantity_text),q.received_quantity_text))})):[],workOrderIds:canReadSupply?refs.filter(r=>r.line_id===item.lineId).map(r=>r.order_id):[],orderReferences:canReadSupply?refs.filter(r=>r.line_id===item.lineId).map(r=>({id:r.order_id,orderCode:r.order_code})):[]})));
  }
  return requests;
 }
@@ -109,7 +112,7 @@ export async function purchaseSourceReadback(db,requests,canReadSupply,canAlloca
 export function redactPurchaseSourceHistory(history){
  const redact=value=>{
   if(Array.isArray(value))return value.map(redact);
-  if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).filter(([key])=>!['workOrderIds','orderReferences','orderQuantities','orderCoverage','receiptAllocationSlots','expectedShortage','readRevision'].includes(key)).map(([key,v])=>[key,redact(v)]));
+  if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).filter(([key])=>!['workOrderIds','orderReferences','orderQuantities','purchasedOrderQuantities','orderCoverage','receiptAllocationSlots','expectedShortage','readRevision'].includes(key)).map(([key,v])=>[key,redact(v)]));
   if(typeof value==='string'&&/^[\[{]/.test(value)){try{return JSON.stringify(redact(JSON.parse(value)))}catch{}}
   return value;
  };

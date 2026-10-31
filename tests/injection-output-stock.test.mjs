@@ -1,0 +1,229 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync,readdirSync} from 'node:fs';
+import fs from 'node:fs/promises';import path from 'node:path';import os from 'node:os';
+import ts from 'typescript';
+import {todayInTehran,ledgerSignedSql} from '../app/lib/factory-integrity.mjs';
+import {warehouseTransferEvidenceSql} from '../app/lib/warehouse-ledger-filters.mjs';
+import {recordProcessing} from '../app/lib/component-processing-ledger.mjs';
+import {prepareBackupRestore} from '../app/lib/backup-restore-plan.mjs';
+import {OperationBarrier} from '../deployment/node-host/barrier.mjs';
+import {FileBucket} from '../deployment/node-host/files.mjs';
+const root=new URL('../',import.meta.url),mod=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
+const injector={id:'usr-arefnia',displayName:'عارف‌نیا',roleTitle:'سرپرست تزریق'},keeper={id:'usr-vahedi',displayName:'واحدی',roleTitle:'انبار کلین‌روم'};
+let ctx;
+let host;try{host={...await import('../deployment/node-host/sqlite.mjs'),...await import('../deployment/node-host/backup.mjs')};}catch(e){if(e.code!=='ERR_MODULE_NOT_FOUND')throw e;}
+async function temporary(t){const prefix=path.resolve(os.tmpdir(),'bpa-injection-output-'),folder=await fs.mkdtemp(prefix);t.after(async()=>{assert.ok(path.resolve(folder).startsWith(prefix));await fs.rm(folder,{recursive:true,force:true});});return folder;}
+async function fixture(code='ET053'){
+ ctx?.sql.close();let sql=new DatabaseSync(':memory:');
+ for(const f of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.+\.sql$/.test(f)).sort())sql.exec(readFileSync(new URL('drizzle/'+f,root),'utf8'));
+ let hook;
+ const db={prepare(q){let args=[];return{sql:q,bind(...v){args=v;return this;},async first(){return sql.prepare(q).get(...args)||null;},async all(){return{results:sql.prepare(q).all(...args)};},run(){const s=sql.prepare(q);return s.columns().length?{results:s.all(...args)}:{meta:{changes:s.run(...args).changes}};}};},async batch(ss){if(hook){const h=hook;hook=null;h();}sql.exec('BEGIN IMMEDIATE');try{const r=ss.map(s=>s.run());sql.exec('COMMIT');return r;}catch(e){sql.exec('ROLLBACK');throw e;}}};
+ ctx={sql,db,user:injector,hook:f=>hook=f,deny:false,replaceSql(next){sql.close();sql=next;ctx.sql=next;}};globalThis.__injectionOutput=ctx;
+ sql.exec(`INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-arefnia','out-arefnia','عارف‌نیا','سرپرست تزریق'),('usr-vahedi','out-vahedi','واحدی','انبار کلین‌روم');
+ INSERT INTO warehouses(id,code,name,keeper_user_id,keeper_name) VALUES('RAW','WH-RAW','مواد','RAW-KEEPER','مواد'),('CLEAN','WH-CLEAN','کلین‌روم','usr-vahedi','واحدی'),('INJ','WH-INJECTION','تزریق','usr-vahedi','واحدی'),('MILL','WH-MILL','آسیاب','','');
+ INSERT INTO inventory_catalog(id,code,name,base_unit,created_by_user_id,created_by_name) VALUES('PART','${code}','قطعه آزمون','عدد','test','آزمون');
+ INSERT INTO work_shifts(id,code,name,start_time,end_time) VALUES('OUT-S','OUT-S','روز','08:00','17:00');
+ INSERT INTO inventory_items(id,warehouse_id,item_name,unit,current_qty,lot_number) VALUES('MAT','RAW','مواد','کیلوگرم',100,'RAW-LOT');
+ INSERT INTO injection_material_requests(id,request_no,request_date,machine_code,material_item_id,material_name,requested_kg,delivered_kg,status,requested_by_user_id,requested_by_name) VALUES('REQ','REQ','${todayInTehran()}','M','MAT','مواد',20,20,'delivered','usr-arefnia','عارف‌نیا');`);
+ const workflow=await api('workflow-records'),quality=await api('quality-releases');return {...ctx,workflow,quality};
+}
+async function api(name){let source=readFileSync(new URL(`app/api/${name}/route.ts`,root),'utf8');
+ const auth=mod(`export const requireSessionUser=async()=>globalThis.__injectionOutput.user;export const requireRolePermission=async()=>{if(globalThis.__injectionOutput.deny)throw Error('ROLE_PERMISSION_DENIED')};export const hasRolePermission=async()=>true;export const roleAllowsWorkflow=()=>true;export const isProductionManager=u=>u.id==='manager';`);
+ source=source.replaceAll('"../../../db"',JSON.stringify(mod('export const getD1=()=>globalThis.__injectionOutput.db;'))).replaceAll('"../../../db/runtime-schema"',JSON.stringify(mod('export const getRuntimeD1=()=>globalThis.__injectionOutput.db;'))).replaceAll('"../../../db/auth"',JSON.stringify(auth));
+ const access=mod(`export const transferCapabilities=async()=>({recordWarehouseIds:['INJ'],approveWarehouseIds:['CLEAN']});export async function warehouseActionScope(db,user,id){const w=await db.prepare('SELECT keeper_user_id FROM warehouses WHERE id=? AND is_active=1').bind(id).first();return user.id==='usr-vahedi'&&w?.keeper_user_id===user.id}`);
+ source=source.replaceAll('"../../../db/warehouse-access"',JSON.stringify(access));
+ source=source.replaceAll('"../../../db/audit"',JSON.stringify(mod('export const writeAudit=async()=>{};')));
+ source=source.replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,r)=>JSON.stringify(new URL(r,new URL(`app/api/${name}/route.ts`,root)).href));
+ return import(mod(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));
+}
+async function actualScopes(){let source=readFileSync(new URL('db/warehouse-access.ts',root),'utf8').replace('"./auth"',JSON.stringify(mod('export const hasRolePermission=async()=>true;export const isProductionManager=u=>u.id==="manager";')));
+ source=source.replace(/(['"])(\.\.\/app\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,p)=>JSON.stringify(new URL(p,new URL('db/warehouse-access.ts',root)).href));return import(mod(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));}
+async function backupEngine(){let source=readFileSync(new URL('db/backups.ts',root),'utf8');for(const p of ['../app/lib/full-backup-health.mjs','../deployment/node-host/full-backup-runs.mjs'])source=source.replace(`'${p}'`,JSON.stringify(new URL(p,new URL('db/backups.ts',root)).href));return import(mod(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));}
+const payload=()=>({formType:'injection',shift:'OUT-S',workDate:todayInTehran(),totalCount:10,acceptedCount:8,scrapCount:2,repairedCount:0,rejectedCount:0,materialKg:2,injectionMaterialRequestId:'REQ',outputItemName:'قطعه آزمون',outputLotNumber:'OUT-LOT',productName:'قطعه آزمون',machineCode:'M',moldCode:'MOLD',startTime:'08:00',endTime:'09:00'});
+const post=(handler,p,key=crypto.randomUUID())=>handler.POST(new Request('http://local.test/api',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(p)}));
+const stocks=()=>ctx.sql.prepare('SELECT w.code,SUM(i.current_qty) qty FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id GROUP BY w.code').all();
+const balance=code=>stocks().find(r=>r.code===code)?.qty||0;
+async function create(f,p=payload(),key=crypto.randomUUID()){const r=await post(f.workflow,p,key);assert.equal(r.status,201,await r.clone().text());return(await r.json()).record;}
+const good=id=>ctx.sql.prepare("SELECT * FROM quality_releases WHERE source_record_id=? AND source_type='injection'").get(id);
+const receive=(f,id)=>{ctx.user=keeper;return post(f.quality,{action:'receive',id,receiptDate:todayInTehran()});};
+
+test('new daily report credits canonical injection stock once, leaves cleanroom pending and raw consumption unchanged',async()=>{
+ const f=await fixture(),key=crypto.randomUUID(),record=await create(f,payload(),key);
+ assert.equal(balance('WH-INJECTION'),8);assert.equal(balance('WH-CLEAN'),0);assert.equal(balance('WH-RAW'),100);
+ assert.equal(good(record.id).target_warehouse_id,'CLEAN');assert.equal(good(record.id).status,'pending_qc');
+ const receipt=f.sql.prepare('SELECT * FROM injection_output_receipts WHERE workflow_record_id=?').get(record.id);
+ assert.equal(receipt.catalog_item_id,'PART');assert.equal(receipt.quantity,8);assert.equal(f.sql.prepare('SELECT consumed_kg FROM injection_material_requests').get().consumed_kg,2);
+ const before=f.sql.prepare('SELECT * FROM inventory_movements').all();await create(f,payload(),key);assert.deepEqual(f.sql.prepare('SELECT * FROM inventory_movements').all(),before);
+ assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM injection_output_receipts').get().n,1);
+});
+
+test('Vahedi full receipt transfers exact source to cleanroom atomically once even with rejected QC',async()=>{
+ const f=await fixture(),r=await create(f),q=good(r.id);f.sql.prepare("UPDATE quality_releases SET status='qc_rejected',qc_status='qc_rejected' WHERE id=?").run(q.id);
+ const denied=await post(f.quality,{action:'receive',id:q.id});assert.equal(denied.status,403);
+ let response=await receive(f,q.id);assert.equal(response.status,200,await response.clone().text());assert.equal(balance('WH-INJECTION'),0);assert.equal(balance('WH-CLEAN'),8);
+ assert.equal(f.sql.prepare('SELECT catalog_item_id FROM inventory_items WHERE warehouse_id=\'CLEAN\'').get().catalog_item_id,'PART');
+ const ledger=f.sql.prepare('SELECT * FROM inventory_movements').all();response=await receive(f,q.id);assert.equal(response.status,200);assert.deepEqual(f.sql.prepare('SELECT * FROM inventory_movements').all(),ledger);
+ const transfer=f.sql.prepare('SELECT * FROM warehouse_transfers').get();assert.equal(transfer.status,'received');assert.equal(transfer.quantity,8);assert.equal(transfer.received_by_user_id,keeper.id);
+ assert.equal(f.sql.prepare(`SELECT COUNT(*) n FROM inventory_movements m WHERE ${warehouseTransferEvidenceSql}`).get().n,2,'Both source and destination are represented by the existing transfer ledger classifier');
+ assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM injection_output_handoffs').get().n,1);
+});
+
+test('missing, inactive or non-count canonical catalog rejects new report without stock, report, release or consumption',async()=>{
+ for(const mode of ['missing','inactive','unit']){const f=await fixture();if(mode==='missing')f.sql.exec('DELETE FROM inventory_catalog');else if(mode==='inactive')f.sql.exec('UPDATE inventory_catalog SET is_active=0');else f.sql.exec("UPDATE inventory_catalog SET base_unit='گرم'");
+ const response=await post(f.workflow,payload());assert.equal(response.status,409,await response.clone().text());assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM workflow_records').get().n,0);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM quality_releases').get().n,0);assert.equal(balance('WH-INJECTION'),0);assert.equal(f.sql.prepare('SELECT consumed_kg FROM injection_material_requests').get().consumed_kg,0);}
+});
+
+test('source stock shortage, identity race and receipt race preserve physical guards and no false cleanroom credit',async()=>{
+ for(const mode of ['shortage','race','identity']){const f=await fixture(),r=await create(f),q=good(r.id),item=f.sql.prepare('SELECT inventory_item_id FROM injection_output_receipts').get().inventory_item_id;
+ if(mode==='shortage')f.sql.prepare('UPDATE inventory_items SET current_qty=3 WHERE id=?').run(item);
+ if(mode==='identity')f.sql.prepare("UPDATE inventory_items SET catalog_item_id='',lot_number='OTHER' WHERE id=?").run(item);
+ // Hook only the receipt's business batch, after ensureSchema's harmless bootstrap batch.
+ if(mode==='race'){const original=f.db.batch;f.db.batch=async ss=>{if(ss.some(s=>/UPDATE inventory_items SET current_qty/.test(s.sql))){f.db.batch=original;f.sql.prepare('UPDATE inventory_items SET current_qty=3 WHERE id=?').run(item);}return original(ss);};}
+ const response=await receive(f,q.id);assert.equal(response.status,409,await response.clone().text());assert.equal(balance('WH-CLEAN'),0);assert.notEqual(good(r.id).status,'received');assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM injection_output_handoffs').get().n,0);}
+});
+
+test('processing pending cannot bypass washing or printing; good and scrap debit source once, including all-scrap',async()=>{
+ for(const allScrap of [false,true]){const f=await fixture('ET014'),r=await create(f),q=good(r.id);
+ let response=await receive(f,q.id);assert.equal(response.status,409,await response.clone().text());assert.equal(balance('WH-INJECTION'),8);assert.equal(balance('WH-CLEAN'),0);
+ if(!allScrap){await recordProcessing(f.db,{id:'PRINT-PARTIAL',releaseId:q.id,stage:'print',good:3,scrap:0,expectedVersion:0,reason:'چاپ بخشی در آزمون',workDate:todayInTehran(),context:{}},{id:'usr-yazdan',displayName:'یزدان'});
+ response=await receive(f,q.id);assert.equal(response.status,409,await response.clone().text());assert.equal(balance('WH-INJECTION'),8);assert.equal(balance('WH-CLEAN'),0);}
+ await recordProcessing(f.db,{id:'PRINT',releaseId:q.id,stage:'print',good:allScrap?0:3,scrap:allScrap?8:2,expectedVersion:allScrap?0:1,reason:'چاپ واقعی در آزمون',workDate:todayInTehran(),context:{}},{id:'usr-yazdan',displayName:'یزدان'});
+ response=await receive(f,q.id);assert.equal(response.status,200,await response.clone().text());assert.equal(balance('WH-INJECTION'),0);assert.equal(balance('WH-CLEAN'),allScrap?0:6);assert.equal(balance('WH-MILL'),0);
+ assert.equal(f.sql.prepare(`SELECT SUM(${ledgerSignedSql()}) n FROM inventory_movements WHERE warehouse_id='INJ' AND reference_no=?`).get(q.release_no).n,-8);
+ const receipts=f.sql.prepare('SELECT * FROM component_processing_receipts').get();assert.equal(receipts.received_quantity,allScrap?0:6);assert.equal(receipts.scrap_quantity,allScrap?8:2);
+ const snapshot=f.sql.prepare('SELECT * FROM inventory_movements').all();await receive(f,q.id);assert.deepEqual(f.sql.prepare('SELECT * FROM inventory_movements').all(),snapshot);}
+});
+
+test('own 24h correction adjusts injection stock by delta once, while a completed transfer blocks structural edits',async()=>{
+ const f=await fixture(),r=await create(f),key=crypto.randomUUID(),p={action:'update',id:r.id,expectedRevision:0,reason:'اصلاح شمارش واقعی',acceptedCount:9,scrapCount:1};
+ let response=await post(f.workflow,p,key);assert.equal(response.status,200,await response.clone().text());assert.equal(balance('WH-INJECTION'),9);response=await post(f.workflow,p,key);assert.equal(response.status,200);assert.equal(balance('WH-INJECTION'),9);
+ const q=good(r.id);response=await receive(f,q.id);assert.equal(response.status,200,await response.clone().text());ctx.user=injector;
+ response=await post(f.workflow,{...p,expectedRevision:1,acceptedCount:8,scrapCount:2});assert.equal(response.status,409,await response.clone().text());assert.equal(balance('WH-CLEAN'),9);assert.equal(balance('WH-INJECTION'),0);
+ response=await post(f.workflow,{action:'update',id:r.id,expectedRevision:1,reason:'شرح بدون تغییر تعداد',notes:'شرح جدید'});assert.equal(response.status,200,await response.clone().text());assert.equal(balance('WH-CLEAN'),9);
+});
+
+test('all-scrap initial report can gain good stock in its 24h correction without a second receipt lineage',async()=>{
+ const f=await fixture(),r=await create(f,{...payload(),acceptedCount:0,scrapCount:10});assert.equal(balance('WH-INJECTION'),0);
+ const response=await post(f.workflow,{action:'update',id:r.id,expectedRevision:0,reason:'اصلاح سالم اولیه',acceptedCount:2,scrapCount:8});assert.equal(response.status,200,await response.clone().text());assert.equal(balance('WH-INJECTION'),2);assert.equal(good(r.id).quantity,2);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM injection_output_receipts').get().n,1);
+});
+
+test('legacy release without new receipt keeps its existing physical path and historical stock untouched',async()=>{
+ const f=await fixture();f.sql.exec("INSERT INTO quality_releases(id,release_no,source_type,source_record_id,target_warehouse_id,item_name,quantity,lot_number,created_by_user_id,created_by_name) VALUES('OLD','OLD-REL','injection','OLD-WF','CLEAN','قطعه آزمون',5,'OLD-LOT','old','قدیمی')");
+ const response=await receive(f,'OLD');assert.equal(response.status,200,await response.clone().text());assert.equal(balance('WH-INJECTION'),0);assert.equal(balance('WH-CLEAN'),5);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM injection_output_receipts').get().n,0);
+});
+
+test('create ledger failure and canonical identity race roll back report, raw use, batches and stock together',async()=>{
+ for(const mode of ['ledger','catalog-race']){const f=await fixture();
+ if(mode==='ledger')f.sql.exec("CREATE TRIGGER output_fail BEFORE INSERT ON inventory_movements WHEN NEW.item_id LIKE 'INJOUT-%' BEGIN SELECT RAISE(ABORT,'TEST_OUTPUT_LEDGER_FAILURE'); END");
+ else{const original=f.db.batch;f.db.batch=async ss=>{if(ss.some(s=>/INSERT INTO injection_output_receipts/.test(s.sql))){f.db.batch=original;f.sql.exec('UPDATE inventory_catalog SET is_active=0');}return original(ss);};}
+ const response=await post(f.workflow,payload());assert.ok([409,500].includes(response.status),await response.clone().text());assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM workflow_records').get().n,0);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM quality_releases').get().n,0);assert.equal(balance('WH-INJECTION'),0);assert.equal(f.sql.prepare('SELECT consumed_kg FROM injection_material_requests').get().consumed_kg,0);}
+});
+
+test('new output remains own-record and 24h bounded and cannot be cancelled through the production-only duplicate endpoint',async()=>{
+ const f=await fixture(),r=await create(f),before=f.sql.prepare('SELECT * FROM inventory_movements').all();
+ ctx.user=keeper;let response=await post(f.workflow,{action:'update',id:r.id,expectedRevision:0,reason:'اصلاح حساب غیرمالک',acceptedCount:9,scrapCount:1});assert.equal(response.status,403);
+ ctx.user=injector;f.sql.prepare("UPDATE workflow_records SET created_at=datetime('now','-25 hours') WHERE id=?").run(r.id);
+ response=await post(f.workflow,{action:'update',id:r.id,expectedRevision:0,reason:'اصلاح پس از مهلت',acceptedCount:9,scrapCount:1});assert.equal(response.status,403);
+ response=await post(f.workflow,{action:'cancel-duplicate',id:r.id,duplicateOfId:'OTHER',expectedRevision:0,reason:'ابطال خارج از مسیر'});assert.equal(response.status,400);
+ assert.equal(balance('WH-INJECTION'),8);assert.deepEqual(f.sql.prepare('SELECT * FROM inventory_movements').all(),before);
+});
+
+test('real injection resource scope is Vahedi-only, leaves Arefnia read-only, and closes when cleanroom custody becomes inactive',async()=>{
+ const f=await fixture(),scopes=await actualScopes();
+ f.sql.exec("INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view,can_record,can_edit,can_approve) VALUES('BROAD','INJ','usr-arefnia',1,1,1,1)");
+ for(const user of [injector,{id:'manager',roleTitle:'سرپرست انبارها'},{id:'former',roleTitle:'سرپرست انبارها'}])for(const action of ['record','edit','approve'])assert.equal(await scopes.warehouseActionScope(f.db,user,'INJ',action),false);
+ for(const action of ['record','approve'])assert.equal(await scopes.warehouseActionScope(f.db,keeper,'INJ',action),true);
+ f.sql.exec("UPDATE warehouses SET is_active=0 WHERE code='WH-CLEAN'");assert.equal(await scopes.warehouseActionScope(f.db,keeper,'INJ','approve'),false);
+});
+
+test('destination identity race rolls source and receipt back; NCR followup cannot bypass the original source debit',async()=>{
+ for(const mode of ['destination-race','ncr-child']){const f=await fixture(),r=await create(f),q=good(r.id);
+ if(mode==='destination-race'){
+  const original=f.db.batch;f.db.batch=async ss=>{if(ss.some(s=>/INSERT INTO injection_output_handoffs/.test(s.sql))){f.db.batch=original;f.sql.exec("INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number) VALUES('OTHER-CLEAN','CLEAN','PART','قطعه آزمون','عدد',1,'OUT-LOT')");}return original(ss);};
+  const response=await receive(f,q.id);assert.equal(response.status,409,await response.clone().text());assert.equal(balance('WH-INJECTION'),8);assert.equal(balance('WH-CLEAN'),1);assert.notEqual(good(r.id).status,'received');
+ }else{
+  f.sql.prepare("INSERT INTO quality_nonconformities(id,ncr_no,inspection_id,source_release_id,product_name,lot_number,source_type,unit,rejected_qty,status,created_by_user_id,created_by_name) VALUES('N','N','I',?,'قطعه آزمون','OUT-LOT','injection','عدد',1,'quarantined','qc','کیفیت')").run(q.id);
+  f.sql.exec("INSERT INTO quality_releases(id,release_no,source_type,source_record_id,target_warehouse_id,item_name,quantity,lot_number,created_by_user_id,created_by_name) VALUES('CHILD','CHILD','ncr_rework','N','CLEAN','قطعه آزمون',8,'OUT-LOT','qc','کیفیت');UPDATE quality_nonconformities SET followup_release_id='CHILD' WHERE id='N'");
+  let response=await receive(f,'CHILD');assert.equal(response.status,409,await response.clone().text());assert.equal(balance('WH-INJECTION'),8);assert.equal(balance('WH-CLEAN'),0);
+  response=await receive(f,q.id);assert.equal(response.status,200,await response.clone().text());assert.equal(balance('WH-INJECTION'),0);assert.equal(balance('WH-CLEAN'),8);
+ }
+ }
+});
+
+test('partial JSON restore cannot rewind the received QRL while omitting its injection receipt and handoff evidence',async()=>{
+ const f=await fixture(),r=await create(f),q=good(r.id);assert.equal((await receive(f,q.id)).status,200);
+ const engine=await backupEngine(),saved=await engine.createBackupSnapshot(f.db,'آزمون');assert.ok(saved.tables.includes('injection_output_receipts'));assert.ok(saved.tables.includes('injection_output_handoffs'));
+ const current={...saved,tables:['quality_releases'],data:{quality_releases:saved.data.quality_releases}},target=structuredClone(current);target.data.quality_releases.find(x=>x.id===q.id).status='pending_qc';
+ await assert.rejects(()=>prepareBackupRestore(f.db,target,current,current.tables),/تزریق|رسید/);
+ assert.equal(good(r.id).status,'received');assert.equal(balance('WH-CLEAN'),8);assert.equal(balance('WH-INJECTION'),0);
+});
+
+test('generic transfers cannot partially move protected injection stock past required processing or bypass its batch handoff',async()=>{
+ for(const action of ['create','dispatch','receive']){const f=await fixture('ET014'),r=await create(f),item=f.sql.prepare('SELECT inventory_item_id FROM injection_output_receipts').get().inventory_item_id;ctx.user=keeper;const transfer=await api('warehouse-transfers');
+ if(action!=='create')f.sql.prepare("INSERT INTO warehouse_transfers(id,transfer_no,status,source_warehouse_id,target_warehouse_id,item_id,item_name,unit,quantity,lot_number,requested_by_user_id,requested_by_name) VALUES('FORGED','FORGED',?,'INJ','CLEAN',?,'قطعه آزمون','عدد',4,'OUT-LOT','usr-vahedi','واحدی')").run(action==='dispatch'?'requested':'dispatched',item);
+ const p=action==='create'?{action,sourceWarehouseId:'INJ',targetWarehouseId:'CLEAN',itemId:item,quantity:4,movementDate:todayInTehran()}:{action,id:'FORGED',movementDate:todayInTehran()};
+ const response=await post(transfer,p);assert.equal(response.status,409,await response.clone().text());assert.equal(balance('WH-INJECTION'),8);assert.equal(balance('WH-CLEAN'),0);assert.equal(good(r.id).status,'pending_qc');assert.equal(f.sql.prepare('SELECT count(*) n FROM injection_output_handoffs').get().n,0);}
+});
+
+test('generic manual stock movements and stock-count variances cannot overwrite a protected production receipt',async()=>{
+ for(const route of ['warehouses','inventory-counts']){const f=await fixture('ET014'),r=await create(f),item=f.sql.prepare('SELECT inventory_item_id FROM injection_output_receipts').get().inventory_item_id;ctx.user=route==='warehouses'?keeper:{id:'manager',displayName:'مدیر',roleTitle:'مدیر تولید'};
+ let p;if(route==='warehouses')p={action:'record-movement',warehouseId:'INJ',itemId:item,movementType:'out',quantity:4,movementDate:todayInTehran()};
+ else{f.sql.prepare("INSERT INTO inventory_counts(id,count_no,warehouse_id,warehouse_name,count_date,status,created_by_user_id,created_by_name) VALUES('COUNT','COUNT','INJ','تزریق',?,'submitted','usr-vahedi','واحدی')").run(todayInTehran());f.sql.prepare("INSERT INTO inventory_count_lines(id,count_id,inventory_item_id,item_name,lot_number,unit,system_qty,actual_qty,variance_qty) VALUES('LINE','COUNT',?,'قطعه آزمون','OUT-LOT','عدد',8,4,-4)").run(item);p={action:'approve',countId:'COUNT',comment:'مغایرت واقعی ولی نیازمند سند مرتبط'};}
+ const response=await post(await api(route),p);assert.equal(response.status,409,await response.clone().text());assert.equal(balance('WH-INJECTION'),8);assert.equal(balance('WH-CLEAN'),0);assert.equal(good(r.id).status,'pending_qc');}
+});
+
+test('generic transfer CAS rejects a newly linked receipt after preflight while unrelated legacy stock still transfers normally',async()=>{
+ for(const race of [false,true]){const f=await fixture('ET014');f.sql.exec("INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number) VALUES('LEGACY','INJ','PART','قطعه آزمون','عدد',8,'LEGACY-LOT')");ctx.user=keeper;const route=await api('warehouse-transfers');
+ if(race){f.sql.prepare("INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,work_date,product_name,total_count,accepted_count,created_by_user_id,created_by_name) VALUES('RACE-WF','injection','','','',?,'قطعه آزمون',8,8,'usr-arefnia','عارف‌نیا')").run(todayInTehran());const original=f.db.batch;f.db.batch=async ss=>{if(ss.some(s=>/INSERT INTO warehouse_transfers/.test(s.sql))){f.db.batch=original;f.sql.exec("INSERT INTO injection_output_receipts(workflow_record_id,warehouse_id,catalog_item_id,inventory_item_id,quantity,created_by_user_id,created_by_name) VALUES('RACE-WF','INJ','PART','LEGACY',8,'usr-arefnia','عارف‌نیا')");}return original(ss);};}
+ let response=await post(route,{action:'create',sourceWarehouseId:'INJ',targetWarehouseId:'CLEAN',itemId:'LEGACY',quantity:4,movementDate:todayInTehran()});assert.equal(response.status,race?409:200,await response.clone().text());
+ if(race){assert.equal(balance('WH-INJECTION'),8);assert.equal(balance('WH-CLEAN'),0);assert.equal(f.sql.prepare('SELECT count(*) n FROM warehouse_transfers').get().n,0);}
+ else{const id=(await response.json()).documentId;response=await post(route,{action:'dispatch',id,movementDate:todayInTehran()});assert.equal(response.status,200,await response.clone().text());response=await post(route,{action:'receive',id,movementDate:todayInTehran()});assert.equal(response.status,200,await response.clone().text());assert.equal(balance('WH-INJECTION'),4);assert.equal(balance('WH-CLEAN'),4);}
+ }
+});
+
+test('generic incoming transfer cannot merge another stock row into the protected injection receipt',async()=>{
+ const f=await fixture(),r=await create(f);f.sql.exec("INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number) VALUES('OTHER-STOCK','CLEAN','PART','قطعه آزمون','عدد',2,'OUT-LOT')");ctx.user=keeper;const route=await api('warehouse-transfers');
+ let response=await post(route,{action:'create',sourceWarehouseId:'CLEAN',targetWarehouseId:'INJ',itemId:'OTHER-STOCK',quantity:1,movementDate:todayInTehran()});assert.equal(response.status,200,await response.clone().text());const id=(await response.json()).documentId;
+ response=await post(route,{action:'dispatch',id,movementDate:todayInTehran()});assert.equal(response.status,200,await response.clone().text());response=await post(route,{action:'receive',id,movementDate:todayInTehran()});assert.equal(response.status,409,await response.clone().text());assert.equal(balance('WH-INJECTION'),8);assert.equal(good(r.id).status,'pending_qc');
+});
+
+test('full JSON rejects source stock and ledger inflated together beyond its production receipt',async()=>{
+ const f=await fixture();await create(f);const engine=await backupEngine(),current=await engine.createBackupSnapshot(f.db,'آزمون'),target=structuredClone(current),receipt=target.data.injection_output_receipts[0];
+ target.data.inventory_items.find(i=>i.id===receipt.inventory_item_id).current_qty=9;target.data.inventory_movements.find(m=>m.id===receipt.created_movement_id).quantity=9;
+ await assert.rejects(()=>prepareBackupRestore(f.db,target,current,current.tables),/تزریق|رسید/);
+});
+
+test('JSON destination validation preserves an authoritative legacy opening difference and refuses to infer it on a fresh restore',async()=>{
+ let f=await fixture();f.sql.exec("INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number) VALUES('LEGACY-DEST','CLEAN','PART','قطعه آزمون','عدد',5,'OUT-LOT')");const r=await create(f);assert.equal((await receive(f,good(r.id).id)).status,200);assert.equal(balance('WH-CLEAN'),13);
+ const engine=await backupEngine(),saved=await engine.createBackupSnapshot(f.db,'آزمون');await prepareBackupRestore(f.db,saved,saved,saved.tables);
+ const corrupt=structuredClone(saved);corrupt.data.inventory_items.find(i=>i.id==='LEGACY-DEST').current_qty=14;await assert.rejects(()=>prepareBackupRestore(f.db,corrupt,saved,saved.tables),/مانده|مقصد|قدیمی/);
+ f=await fixture();const empty=await engine.createBackupSnapshot(f.db,'آزمون');await assert.rejects(()=>prepareBackupRestore(f.db,saved,empty,empty.tables),/مانده|مقصد|قدیمی/);assert.equal(balance('WH-CLEAN'),0);
+});
+
+test('JSON restore retains immutable current receipts and appends missing batch evidence atomically without a replay credit',async t=>{
+ const f=await fixture('ET014'),first=await create(f),firstQ=good(first.id);
+ await recordProcessing(f.db,{id:'FIRST-PRINT',releaseId:firstQ.id,stage:'print',good:6,scrap:2,expectedVersion:0,reason:'چاپ واقعی قبل پشتیبان',workDate:todayInTehran(),context:{}},{id:'usr-yazdan',displayName:'یزدان'});assert.equal((await receive(f,firstQ.id)).status,200);
+ const folder=await temporary(t),copy=path.join(folder,'before.sqlite');f.sql.exec(`VACUUM INTO '${copy.replaceAll("'","''")}'`);
+ const engine=await backupEngine(),current=await engine.createBackupSnapshot(f.db,'آزمون');ctx.user=injector;const second=await create(f,{...payload(),outputLotNumber:'SECOND-LOT'}),secondQ=good(second.id);
+ await recordProcessing(f.db,{id:'SECOND-PRINT',releaseId:secondQ.id,stage:'print',good:8,scrap:0,expectedVersion:0,reason:'چاپ واقعی بچ جدید',workDate:todayInTehran(),context:{}},{id:'usr-yazdan',displayName:'یزدان'});assert.equal((await receive(f,secondQ.id)).status,200);
+ const target=await engine.createBackupSnapshot(f.db,'آزمون');f.replaceSql(new DatabaseSync(copy));try{
+ const plan=await prepareBackupRestore(f.db,target,current,current.tables);await f.db.batch(plan.statements);
+ assert.equal(ctx.sql.prepare('SELECT count(*) n FROM injection_output_receipts').get().n,2);assert.equal(ctx.sql.prepare('SELECT count(*) n FROM injection_output_handoffs').get().n,2);assert.deepEqual(ctx.sql.prepare('PRAGMA foreign_key_check').all(),[]);
+ assert.equal(balance('WH-INJECTION'),0);assert.equal(balance('WH-CLEAN'),14);const before=ctx.sql.prepare('SELECT * FROM inventory_movements').all();assert.equal((await receive(f,firstQ.id)).status,200);assert.equal((await receive(f,secondQ.id)).status,200);assert.deepEqual(ctx.sql.prepare('SELECT * FROM inventory_movements').all(),before);
+ const same=await engine.createBackupSnapshot(f.db,'آزمون');await f.db.batch((await prepareBackupRestore(f.db,same,same,same.tables)).statements);
+ for(const mutate of [s=>s.data.injection_output_handoffs.splice(0,1),s=>s.data.injection_output_receipts[0].quantity++,s=>s.data.quality_releases.find(q=>q.id===firstQ.id).status='pending_qc',s=>s.data.warehouses.find(w=>w.code==='WH-INJECTION').keeper_user_id='usr-arefnia',s=>s.data.inventory_items.find(i=>i.warehouse_id==='CLEAN').current_qty++,s=>s.data.component_processing_events[0].good--]){const corrupt=structuredClone(same);mutate(corrupt);await assert.rejects(()=>prepareBackupRestore(f.db,corrupt,same,same.tables),/تزریق|رسید|واحدی|مقصد|عملیات/);}
+ }finally{f.replaceSql(new DatabaseSync(':memory:'));}
+});
+
+test('independent full SQLite snapshot preserves new tables, manifest hashes and replay-once after both pending and completed handoffs',{skip:!host&&'Install deployment/node-host dependencies'},async t=>{
+ const folder=await temporary(t);
+ for(const completed of [false,true]){const f=await fixture(),r=await create(f),q=good(r.id);if(completed)assert.equal((await receive(f,q.id)).status,200);
+  const sourceFile=path.join(folder,`source-${completed}.sqlite`);f.sql.exec(`VACUUM INTO '${sourceFile.replaceAll("'","''")}'`);
+  const db=new host.SqliteBinding(sourceFile),bucket=new FileBucket(path.join(folder,`files-${completed}`)),snapshot=path.join(folder,`snapshot-${completed}`);await bucket.init();try{await host.createFullBackup({db,bucket,directory:snapshot,barrier:new OperationBarrier()});}finally{db.close();}
+  assert.equal((await host.verifyFullBackup(snapshot)).ok,true);const manifest=JSON.parse(await fs.readFile(path.join(snapshot,'manifest.private.json'),'utf8'));
+  assert.equal(manifest.tables.find(t=>t.table==='injection_output_receipts').rows,1);assert.equal(manifest.tables.find(t=>t.table==='injection_output_handoffs').rows,completed?1:0);assert.ok(manifest.tables.find(t=>t.table==='injection_output_receipts').sha256);
+  const restored=new host.SqliteBinding(path.join(snapshot,'erp.sqlite'));ctx.db=restored;try{let response=await receive(f,q.id);assert.equal(response.status,200,await response.clone().text());const entries=restored.database.prepare('SELECT * FROM inventory_movements').all();response=await receive(f,q.id);assert.equal(response.status,200,await response.clone().text());assert.deepEqual(restored.database.prepare('SELECT * FROM inventory_movements').all(),entries);assert.equal(restored.database.prepare("SELECT SUM(current_qty) n FROM inventory_items WHERE warehouse_id='CLEAN'").get().n,8);assert.equal(restored.database.prepare("SELECT SUM(current_qty) n FROM inventory_items WHERE warehouse_id='INJ'").get().n,0);assert.equal(restored.database.prepare('SELECT count(*) n FROM injection_output_handoffs').get().n,1);}finally{restored.close();ctx.db=f.db;}
+ }
+});

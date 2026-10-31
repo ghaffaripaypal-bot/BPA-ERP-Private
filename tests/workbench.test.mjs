@@ -205,3 +205,5 @@ test('cleanroom warehouse workbench receipt and dispatch reject global keeper by
  assert.equal(state.writes,0);
  }finally{state.db.close();}
 });
+
+test('manual buyer confirmation-wait remains in buyer follow-up without entering manager approvals',async()=>{const s=setup();try{addPurchase(s.db,'WAIT','awaiting_confirmation');addPurchase(s.db,'BUY','purchasing');const buyer=await loadWorkbench(s.adapter,user('usr-saghian'),can('purchase:view','purchase:record'),{now});assert.deepEqual(buyer.groups.flatMap(g=>g.tasks.map(t=>t.id)).sort(),['BUY','WAIT']);const manager=await loadWorkbench(s.adapter,user('usr-milad-zamani'),can('purchase:view','purchase:approve'),{now});assert.equal(manager.totalTasks,0);assert.equal(s.writes,0);}finally{s.db.close();}});

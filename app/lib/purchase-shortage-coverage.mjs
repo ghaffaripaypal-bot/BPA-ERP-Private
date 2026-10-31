@@ -1,6 +1,8 @@
 import {OperationError} from './operation-state.mjs';
 import {minimumCommitmentState} from './purchase-minimum.mjs';
 import {purchaseReceiptState,exactQuantitySum,exactQuantityDifference,compareExactQuantity} from './purchase-receipts.mjs';
+import {purchasedQuantity,purchasedOrderQuantity} from './purchase-actual-quantities.mjs';
+import {legacyActualCoverageScopes,purchaseCoverageLineKey} from './purchase-coverage-backup.mjs';
 const fail=(message,status=409)=>{throw new OperationError(message,status)};
 export function remainingPurchaseCoverage(quantity,received='0'){
  const value=exactQuantityDifference(quantity,received);if(compareExactQuantity(value,0)<0)fail('پوشش دریافت‌شده از درخواست بیشتر است.');return value;
@@ -22,7 +24,7 @@ export function allocatePurchaseCoverage(item,slots){
 export async function purchaseCoverageInstalled(db){return Boolean(await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='purchase_shortage_coverage'").first());}
 export async function purchaseCoverageRows(db,excludeRequest=''){
  await validatePurchaseCoverageLedger(db);
- const rows=(await db.prepare(`SELECT c.*,q.quantity_text,q.received_quantity_text,q.quantity_text AS stored_quantity_text,q.received_quantity_text AS stored_received_quantity_text FROM purchase_shortage_claims c LEFT JOIN purchase_shortage_coverage q ON q.request_id=c.request_id AND q.line_id=c.line_id AND q.order_id=c.order_id WHERE (c.active=1 OR q.quantity_text IS NOT NULL) AND EXISTS(SELECT 1 FROM purchase_requests p WHERE p.id=c.request_id AND p.status<>'rejected') AND c.request_id<>?`).bind(excludeRequest).all()).results;
+ const rows=(await db.prepare(`SELECT c.*,q.quantity_text,q.received_quantity_text,q.quantity_text AS stored_quantity_text,q.received_quantity_text AS stored_received_quantity_text FROM purchase_shortage_claims c LEFT JOIN purchase_shortage_coverage q ON q.request_id=c.request_id AND q.line_id=c.line_id AND q.order_id=c.order_id WHERE (c.active=1 OR q.quantity_text IS NOT NULL OR EXISTS(SELECT 1 FROM purchase_shortage_receipt_coverage e JOIN purchase_receipt_lines r ON r.id=e.receipt_line_id WHERE r.request_id=c.request_id AND r.request_line_id=c.line_id AND e.order_id=c.order_id)) AND EXISTS(SELECT 1 FROM purchase_requests p WHERE p.id=c.request_id AND p.status<>'rejected') AND c.request_id<>?`).bind(excludeRequest).all()).results;
  for(const row of rows.filter(r=>r.quantity_text==null)){
   const same=rows.filter(r=>r.request_id===row.request_id&&r.line_id===row.line_id);
   if(same.length!==1)continue;
@@ -32,9 +34,15 @@ export async function purchaseCoverageRows(db,excludeRequest=''){
   if(!item||item.orderQuantities?.length||typeof item.quantity!=='number'||!Number.isFinite(item.quantity)||item.quantity<=0)continue;
   const received=(await db.prepare('SELECT * FROM purchase_receipt_lines WHERE request_id=?').bind(row.request_id).all()).results,headers=(await db.prepare('SELECT * FROM purchase_receipts WHERE request_id=?').bind(row.request_id).all()).results;
   try{purchaseReceiptState(request,headers,received)}catch{continue}
-  row.quantity_text=String(item.quantity);row.received_quantity_text=exactQuantitySum(received.filter(r=>r.request_line_id===row.line_id).map(r=>r.quantity_text));row.eligible_received_quantity_text=exactQuantitySum(await Promise.all(received.filter(r=>r.request_line_id===row.line_id).map(r=>eligiblePhysicalReceiptQuantity(db,r))));row.legacySingleOrder=true;
+  row.quantity_text=String(item.quantity);
+  if(item.actualPurchaseVersion===1){const evidence=(await db.prepare('SELECT e.quantity_text FROM purchase_shortage_receipt_coverage e JOIN purchase_receipt_lines r ON r.id=e.receipt_line_id WHERE r.request_id=? AND r.request_line_id=? AND e.order_id=?').bind(row.request_id,row.line_id,row.order_id).all()).results;row.received_quantity_text=exactQuantitySum(evidence.map(e=>e.quantity_text));}
+  else{row.received_quantity_text=exactQuantitySum(received.filter(r=>r.request_line_id===row.line_id).map(r=>r.quantity_text));row.eligible_received_quantity_text=exactQuantitySum(await Promise.all(received.filter(r=>r.request_line_id===row.line_id).map(r=>eligiblePhysicalReceiptQuantity(db,r))));row.legacySingleOrder=true;}
  }
  await attachEligiblePurchaseCredits(db,rows);
+ for(const row of rows.filter(row=>row.quantity_text!=null)){
+  const request=await db.prepare('SELECT items FROM purchase_requests WHERE id=?').bind(row.request_id).first();let items;try{items=JSON.parse(request.items)}catch{fail('اقلام خرید قابل خواندن نیست.');}
+  const item=items.find(i=>i.lineId===row.line_id);if(item?.actualPurchaseVersion===1)row.quantity_text=String(purchasedOrderQuantity(item,row.order_id,row.quantity_text));
+ }
  return rows;
 }
 
@@ -52,10 +60,16 @@ export async function purchaseCoverageReceiptStatements(db,requestId,planned,rec
  for(const received of planned){
   const source=claims.filter(c=>c.line_id===received.item.lineId);if(!source.length)continue;
   // Legacy missing allocation remains inspectable and conservatively blocked; full receipt releases its old claims.
-  if(source.some(c=>c.quantity_text==null))continue;
+  if(source.some(c=>c.quantity_text==null)&&received.item.actualPurchaseVersion!==1)continue;
+  const normalized=await actualReceiptSources(db,requestId,received.item,source);
   const supplied=receiptLines?.find(r=>r.lineId===received.item.lineId);
-  const allocations=allocatePurchaseCoverage({quantity:received.quantity,workOrderIds:source.map(c=>c.order_id),orderQuantities:supplied?.orderQuantities},source.map(c=>({orderId:c.order_id,remaining:remainingPurchaseCoverage(c.quantity_text,c.received_quantity_text)})));
-  for(const row of allocations){const claim=source.find(c=>c.order_id===row.orderId),next=exactQuantitySum([claim.received_quantity_text,row.quantityText]);
+  const allocations=await receiptCoverageAllocation(db,requestId,received,supplied,normalized);
+  for(const row of allocations){const claim=normalized.find(c=>c.order_id===row.orderId),next=exactQuantitySum([claim.received_quantity_text,row.quantityText]);
+   if(claim.missingCoverage){
+    statements.push(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM purchase_shortage_claims WHERE request_id=? AND line_id=? AND order_id=? AND catalog_item_id=? AND unit=? AND active=1) AND NOT EXISTS(SELECT 1 FROM purchase_shortage_coverage WHERE request_id=? AND line_id=?) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END").bind(requestId,claim.line_id,row.orderId,received.item.catalogItemId,received.item.unit,requestId,claim.line_id));
+    const query="SELECT json_group_array(json_object('receiptLineId',receipt_line_id,'orderId',order_id,'quantityText',quantity_text)) AS evidence FROM (SELECT e.* FROM purchase_shortage_receipt_coverage e JOIN purchase_receipt_lines r ON r.id=e.receipt_line_id WHERE r.request_id=? AND r.request_line_id=? ORDER BY e.receipt_line_id,e.order_id)",snapshot=(await db.prepare(query).bind(requestId,claim.line_id).first()).evidence;
+    statements.push(db.prepare(`SELECT CASE WHEN (${query.replace(' AS evidence','')})=? THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(requestId,claim.line_id,snapshot));continue;
+   }
    statements.push(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM purchase_shortage_coverage WHERE request_id=? AND line_id=? AND order_id=? AND quantity_text=? AND received_quantity_text=?) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END").bind(requestId,claim.line_id,row.orderId,claim.quantity_text,claim.received_quantity_text));
    statements.push(db.prepare('UPDATE purchase_shortage_coverage SET received_quantity_text=? WHERE request_id=? AND line_id=? AND order_id=?').bind(next,requestId,claim.line_id,row.orderId));
   }
@@ -65,26 +79,57 @@ export async function purchaseCoverageReceiptStatements(db,requestId,planned,rec
 
 /** Persist allocation evidence beside the actual immutable receipt line in the same batch. */
 export async function purchaseCoverageReceiptLineStatements(db,requestId,received,payloadLine,receiptLineId){
+ await validatePurchaseCoverageLedger(db);
  const statements=await purchaseCoverageReceiptStatements(db,requestId,[received],payloadLine?[payloadLine]:[]);
  if(!statements.length)return statements;
- const claims=(await db.prepare(`SELECT c.*,q.quantity_text,q.received_quantity_text FROM purchase_shortage_claims c JOIN purchase_shortage_coverage q USING(request_id,line_id,order_id) WHERE c.request_id=? AND c.line_id=? AND c.active=1`).bind(requestId,received.item.lineId).all()).results;
- const allocations=allocatePurchaseCoverage({quantity:received.quantity,workOrderIds:claims.map(c=>c.order_id),orderQuantities:payloadLine?.orderQuantities},claims.map(c=>({orderId:c.order_id,remaining:remainingPurchaseCoverage(c.quantity_text,c.received_quantity_text)})));
+ const claims=(await db.prepare(`SELECT c.*,q.quantity_text,q.received_quantity_text FROM purchase_shortage_claims c LEFT JOIN purchase_shortage_coverage q USING(request_id,line_id,order_id) WHERE c.request_id=? AND c.line_id=? AND c.active=1`).bind(requestId,received.item.lineId).all()).results;
+ const allocations=await receiptCoverageAllocation(db,requestId,received,payloadLine,await actualReceiptSources(db,requestId,received.item,claims));
  for(const row of allocations)statements.push(db.prepare('INSERT INTO purchase_shortage_receipt_coverage(receipt_line_id,order_id,quantity_text) VALUES(?,?,?)').bind(receiptLineId,row.orderId,row.quantityText));
+ if(received.item.actualPurchaseVersion===1&&received.item.purchasedUnallocatedQuantity>0)statements.push(db.prepare('INSERT INTO purchase_shortage_receipt_coverage(receipt_line_id,order_id,quantity_text) VALUES(?,?,?)').bind(receiptLineId,'',String(payloadLine.unallocatedQuantity)));
  return statements;
+}
+
+async function actualReceiptSources(db,requestId,item,source){
+ if(!source.some(c=>c.quantity_text==null))return source;
+ purchasedQuantity(item);
+ if(item.actualPurchaseVersion!==1||item.orderQuantities?.length||item.workOrderIds?.length!==1||source.length!==1||source[0].order_id!==item.workOrderIds[0]||source[0].catalog_item_id!==item.catalogItemId||source[0].unit!==item.unit)fail('تفکیک اصل خرید قدیمی روشن نیست؛ دریافت ثبت نشد.');
+ const rows=(await db.prepare('SELECT e.quantity_text FROM purchase_shortage_receipt_coverage e JOIN purchase_receipt_lines r ON r.id=e.receipt_line_id WHERE r.request_id=? AND r.request_line_id=? AND e.order_id=?').bind(requestId,item.lineId,source[0].order_id).all()).results;
+ return [{...source[0],quantity_text:String(item.quantity),received_quantity_text:exactQuantitySum(rows.map(r=>r.quantity_text)),missingCoverage:true}];
+}
+
+async function receiptCoverageAllocation(db,requestId,received,payload,source){
+ const item=received.item;const actual=purchasedQuantity(item),version=item.actualPurchaseVersion===1;
+ let extra=0;if(version&&item.purchasedUnallocatedQuantity>0){
+  extra=payload?.unallocatedQuantity;
+  if(typeof extra!=='number'||!Number.isFinite(extra)||extra<0||compareExactQuantity(extra,received.quantity)>0)fail('مقدار دریافت مازاد بدون دستور را صریح مشخص کنید.',400);
+  const prior=(await db.prepare("SELECT q.quantity_text FROM purchase_shortage_receipt_coverage q JOIN purchase_receipt_lines r ON r.id=q.receipt_line_id WHERE r.request_id=? AND r.request_line_id=? AND q.order_id=''").bind(requestId,item.lineId).all()).results;
+  if(compareExactQuantity(exactQuantitySum([...prior.map(r=>r.quantity_text),extra]),item.purchasedUnallocatedQuantity)>0)fail('مقدار دریافت مازاد از ماندهٔ خرید بیشتر است.',400);
+ }else if(payload?.unallocatedQuantity!==undefined&&payload.unallocatedQuantity!==0)fail('این قلم خرید مازاد بدون دستور ندارد.',400);
+ const quantity=Number(exactQuantityDifference(received.quantity,extra));
+ if(compareExactQuantity(exactQuantitySum([quantity,extra]),received.quantity)!==0)fail('دقت تفکیک دریافت قابل ثبت نیست.',400);
+ return allocatePurchaseCoverage({quantity,workOrderIds:source.map(c=>c.order_id),orderQuantities:payload?.orderQuantities},source.map(c=>({orderId:c.order_id,remaining:remainingPurchaseCoverage(version?purchasedOrderQuantity(item,c.order_id,c.quantity_text):c.quantity_text,c.received_quantity_text)})));
 }
 
 export async function validatePurchaseCoverageLedger(db){
  const rows=(await db.prepare('SELECT * FROM purchase_shortage_coverage').all()).results;
- const evidence=(await db.prepare('SELECT q.*,r.request_id,r.request_line_id,r.quantity_text AS receipt_quantity_text FROM purchase_shortage_receipt_coverage q JOIN purchase_receipt_lines r ON r.id=q.receipt_line_id').all()).results;
+ const evidence=(await db.prepare('SELECT q.*,r.request_id,r.request_line_id,r.catalog_item_id AS receipt_catalog_item_id,r.unit AS receipt_unit,r.quantity_text AS receipt_quantity_text FROM purchase_shortage_receipt_coverage q JOIN purchase_receipt_lines r ON r.id=q.receipt_line_id').all()).results;
+ const legacyActual=legacyActualCoverageScopes({purchase_requests:(await db.prepare('SELECT * FROM purchase_requests').all()).results,purchase_shortage_claims:(await db.prepare('SELECT * FROM purchase_shortage_claims').all()).results,purchase_shortage_coverage:rows,purchase_receipt_lines:(await db.prepare('SELECT * FROM purchase_receipt_lines').all()).results,purchase_shortage_receipt_coverage:evidence});
  for(const e of evidence){const sum=exactQuantitySum(evidence.filter(x=>x.receipt_line_id===e.receipt_line_id).map(x=>x.quantity_text));if(compareExactQuantity(sum,e.receipt_quantity_text)!==0)fail('تفکیک دریافت خرید با مقدار رسید یکسان نیست.');}
  for(const row of rows){const total=exactQuantitySum(evidence.filter(e=>e.request_id===row.request_id&&e.request_line_id===row.line_id&&e.order_id===row.order_id).map(e=>e.quantity_text));if(compareExactQuantity(total,row.received_quantity_text)!==0)fail('دفتر تفکیک دریافت خرید با ماندهٔ پوشش یکسان نیست.');}
- for(const e of evidence)if(!rows.some(r=>r.request_id===e.request_id&&r.line_id===e.request_line_id&&r.order_id===e.order_id))fail('تفکیک دریافت خرید فاقد پوشش اصل درخواست است.');
+ for(const e of evidence)if(!rows.some(r=>r.request_id===e.request_id&&r.line_id===e.request_line_id&&r.order_id===e.order_id)){
+  const legacy=legacyActual.get(purchaseCoverageLineKey(e.request_id,e.request_line_id));if(legacy&&[legacy.claim.order_id,''].includes(e.order_id))continue;
+  const request=await db.prepare('SELECT * FROM purchase_requests WHERE id=?').bind(e.request_id).first();let item;try{item=JSON.parse(request.items).find(i=>i.lineId===e.request_line_id)}catch{}
+  if(e.order_id!==''||!item||item.actualPurchaseVersion!==1||!(item.purchasedUnallocatedQuantity>0)||!item.catalogItemId||item.catalogItemId!==e.receipt_catalog_item_id||item.unit!==e.receipt_unit||!rows.some(r=>r.request_id===e.request_id&&r.line_id===e.request_line_id))fail('تفکیک دریافت خرید فاقد پوشش اصل درخواست است.');
+  purchasedQuantity(item);
+  const total=exactQuantitySum(evidence.filter(r=>r.request_id===e.request_id&&r.request_line_id===e.request_line_id&&r.order_id==='').map(r=>r.quantity_text));
+  if(compareExactQuantity(total,item.purchasedUnallocatedQuantity)>0)fail('تفکیک مازاد دریافت از خرید بیشتر است.');
+ }
 }
 
 export function purchaseCoverageSnapshotGuard(db,catalogId,unit,orderId,excludeRequest,rows){
  const fields=['request_id','line_id','order_id','catalog_item_id','unit','bom_revision_id','expected_shortage','read_revision','active','quantity_text','received_quantity_text'];
  const evidence=JSON.stringify(rows.map(row=>Object.fromEntries(fields.map(field=>[field,field==='quantity_text'?row.stored_quantity_text:field==='received_quantity_text'?row.stored_received_quantity_text:row[field]]))));
- const query=`SELECT c.request_id,c.line_id,c.order_id,c.catalog_item_id,c.unit,c.bom_revision_id,c.expected_shortage,c.read_revision,c.active,q.quantity_text,q.received_quantity_text FROM purchase_shortage_claims c LEFT JOIN purchase_shortage_coverage q USING(request_id,line_id,order_id) WHERE c.catalog_item_id=? AND c.unit=? AND c.order_id=? AND (c.active=1 OR q.quantity_text IS NOT NULL) AND EXISTS(SELECT 1 FROM purchase_requests p WHERE p.id=c.request_id AND p.status<>'rejected') AND c.request_id<>?`;
+ const query=`SELECT c.request_id,c.line_id,c.order_id,c.catalog_item_id,c.unit,c.bom_revision_id,c.expected_shortage,c.read_revision,c.active,q.quantity_text,q.received_quantity_text FROM purchase_shortage_claims c LEFT JOIN purchase_shortage_coverage q USING(request_id,line_id,order_id) WHERE c.catalog_item_id=? AND c.unit=? AND c.order_id=? AND (c.active=1 OR q.quantity_text IS NOT NULL OR EXISTS(SELECT 1 FROM purchase_shortage_receipt_coverage e JOIN purchase_receipt_lines r ON r.id=e.receipt_line_id WHERE r.request_id=c.request_id AND r.request_line_id=c.line_id AND e.order_id=c.order_id)) AND EXISTS(SELECT 1 FROM purchase_requests p WHERE p.id=c.request_id AND p.status<>'rejected') AND c.request_id<>?`;
  return db.prepare(`SELECT CASE WHEN (SELECT COUNT(*) FROM (${query}))=json_array_length(?) AND NOT EXISTS(${query} EXCEPT SELECT ${fields.map(field=>`json_extract(value,'$.${field}')`).join(',')} FROM json_each(?)) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(catalogId,unit,orderId,excludeRequest,evidence,catalogId,unit,orderId,excludeRequest,evidence);
 }
 
@@ -107,7 +152,7 @@ export async function purchaseGlobalCoverageState(db,catalogId,unit,excludeReque
   purchaseReceiptState(request,headers,receipts);
   for(const item of items.filter(i=>i.catalogItemId===catalogId&&i.unit===unit)){
    const lines=receipts.filter(r=>r.request_line_id===item.lineId),received=exactQuantitySum(lines.map(r=>r.quantity_text));
-   const outstanding=remainingPurchaseCoverage(item.quantity,received);pending=exactQuantitySum([pending,outstanding]);
+   const outstanding=remainingPurchaseCoverage(purchasedQuantity(item),received);pending=exactQuantitySum([pending,outstanding]);
    for(const receipt of lines){
     const eligible=await eligiblePhysicalReceiptQuantity(db,receipt);
     transit=exactQuantitySum([transit,remainingPurchaseCoverage(receipt.quantity_text,eligible)]);

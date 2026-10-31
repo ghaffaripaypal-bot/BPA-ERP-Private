@@ -8,7 +8,9 @@ import {purchaseCreateQuantityIssues,purchaseCreateQuantity} from '../../lib/pur
 import {minimumPurchaseStatements} from '../../lib/purchase-minimum.mjs';
 import {purchaseDelayReadback} from '../../lib/purchase-delay.mjs';
 import {purchaseReceiptReadback,purchaseReceiptInput,purchaseReceiptSnapshotGuard,exactQuantitySum,compareExactQuantity} from '../../lib/purchase-receipts.mjs';
+import {purchaseActualItems} from '../../lib/purchase-actual-quantities.mjs';
 import {stockResultGuard} from '../../lib/stock-transaction-guard.mjs';
+import {injectionOutputGenericStockGuard,InjectionOutputError} from '../../lib/injection-output-stock.mjs';
 import {purchaseSmsCode} from "../../lib/purchase-sms-result.mjs";
 import {reportPageCursor} from '../../lib/management-report-filters.mjs';
 import {inspectSmsRelay} from "../../lib/sms-diagnostics.mjs";
@@ -231,7 +233,7 @@ export async function GET(request: Request) {
     await purchaseReceiptReadback(d1,requests.results);
     await purchaseDelayReadback(d1,requests.results);
     await purchaseReceiptCustodyReadback(d1,requests.results);
-    await purchaseSourceReadback(d1,requests.results,canReadSupply,user.id==='usr-ghavamzadeh'&&await hasRolePermission(user,'purchase','record'));
+    await purchaseSourceReadback(d1,requests.results,canReadSupply,['usr-saghian','usr-ghavamzadeh'].includes(user.id)&&await hasRolePermission(user,'purchase','record'));
     const sourceWarehouses=canReadSupply?await purchaseSourceWarehouses(d1,user,isProductionManager(user)):[];
     return Response.json({ requests: requests.results, history:canReadSupply?history.results:redactPurchaseSourceHistory(history.results), destinations:destinations.results.map((warehouse:any)=>({...warehouse,shortageAuthorized:canReadSupply&&(!sourceWarehouses||sourceWarehouses.includes(warehouse.id))})) });
   } catch (error) {
@@ -263,11 +265,11 @@ export async function POST(request: Request) {
       const relayRequest = "relayRequest" in sms ? sms.relayRequest : null;
       return Response.json({ sent: sms.sent, reason: sms.reason || "", provider: "provider" in sms ? sms.provider : "", patternCode: "patternCode" in sms ? sms.patternCode : "", messageId: "messageId" in sms ? sms.messageId : "", relayRequest, message, recipient: isBuyerTest ? "خانم سقاییان" : "مدیر", mobile: recipient?.mobile ? `${recipient.mobile.slice(0, 4)}***${recipient.mobile.slice(-3)}` : "" }, { status: sms.sent || relayRequest ? 200 : 502 });
     }
-    if(!['create','edit-request','under-review','approve','reject','start-purchase','mark-purchased','mark-received'].includes(action))return Response.json({error:'عملیات خرید شناخته نشد.'},{status:400});
-    if ((['under-review','approve','reject'].includes(action) && user.id !== 'usr-milad-zamani') || (action === 'edit-request' && ['usr-saghian','usr-ghavamzadeh'].includes(user.id)) || (['start-purchase','mark-purchased'].includes(action) && user.id !== 'usr-saghian') || (action === 'mark-received' && user.id !== 'usr-ghavamzadeh')) return Response.json({error:'این مرحله خرید برای حساب شما مجاز نیست.'},{status:403});
+    if(!['create','edit-request','under-review','approve','reject','start-purchase','await-confirmation','mark-purchased','mark-received'].includes(action))return Response.json({error:'عملیات خرید شناخته نشد.'},{status:400});
+    if ((['under-review','approve','reject'].includes(action) && user.id !== 'usr-milad-zamani') || (action === 'edit-request' && ['usr-saghian','usr-ghavamzadeh'].includes(user.id)) || (['start-purchase','await-confirmation','mark-purchased'].includes(action) && user.id !== 'usr-saghian') || (action === 'mark-received' && user.id !== 'usr-ghavamzadeh')) return Response.json({error:'این مرحله خرید برای حساب شما مجاز نیست.'},{status:403});
     await requireRolePermission(user,'purchase',['under-review','approve','reject'].includes(action)?'approve':action==='edit-request'?'edit':'record');
     const d1=await ensureSchema();
-    if(action==='create'&&!canCreatePurchaseRequest(user) || ['start-purchase','mark-purchased'].includes(action)&&!isPurchaser(user) || action==='mark-received'&&!isPurchaseWarehouseReceiver(user))return Response.json({error:'مجوز این عملیات خرید برای حساب شما فعال نیست.'},{status:403});
+    if(action==='create'&&!canCreatePurchaseRequest(user) || ['start-purchase','await-confirmation','mark-purchased'].includes(action)&&!isPurchaser(user) || action==='mark-received'&&!isPurchaseWarehouseReceiver(user))return Response.json({error:'مجوز این عملیات خرید برای حساب شما فعال نیست.'},{status:403});
     const id=action==='create'?`PR-${crypto.randomUUID().slice(0,8).toUpperCase()}`:text(payload,'id');
     const current=action==='create'?null:await d1.prepare(`${selectFields} WHERE id=?`).bind(id).first<Record<string,any>>();
     if(action!=='create'&&!current)return Response.json({error:'درخواست خرید پیدا نشد.'},{status:404});
@@ -280,7 +282,7 @@ export async function POST(request: Request) {
       await purchaseReceiptReadback(d1,[row]);
       await purchaseDelayReadback(d1,[row]);
       await purchaseReceiptCustodyReadback(d1,[row]);
-      const [purchaseRequest]=await purchaseSourceReadback(d1,[row],await hasRolePermission(user,'material-needs','view'),user.id==='usr-ghavamzadeh'&&await hasRolePermission(user,'purchase','record'));
+      const [purchaseRequest]=await purchaseSourceReadback(d1,[row],await hasRolePermission(user,'material-needs','view'),['usr-saghian','usr-ghavamzadeh'].includes(user.id)&&await hasRolePermission(user,'purchase','record'));
       const receipt=action==='mark-received'?purchaseRequest.receiptState.receipts.find((receipt:any)=>receipt.receivedByUserId===user.id&&receipt.operationKey===request.headers.get('Idempotency-Key')):undefined;
       return Response.json({documentId,smsStatus,purchaseRequest,relayRequest,...(receipt?{receipt,receiptId:receipt.id}:{})},{status:action==='create'?201:200});
     };
@@ -295,13 +297,17 @@ export async function POST(request: Request) {
       const notification=(recipient:string,key:string,title:string,detail:string)=>{if(recipient)statements.push(d1.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view) VALUES(?,?,?,?,?,'purchase')`).bind(`NTF-${crypto.randomUUID()}`,key,recipient,title,detail));};
       const history=(name:string,comment:string)=>statements.push(d1.prepare(`INSERT INTO purchase_request_history(id,purchase_request_id,request_no,action,comment,before_data,after_data,created_by_user_id,created_by_name)
         SELECT ?,id,request_no,?,?,?,json_object('status',status,'subject',subject,'items',items,'notes',notes,'approvalComment',approval_comment,'warehouseId',warehouse_id),?,? FROM purchase_requests WHERE id=?`).bind(`PRH-${crypto.randomUUID()}`,name,comment,JSON.stringify(current||{}),user.id,user.displayName,id));
-      const requiredStatus=action==='create'?'':action==='mark-received'&&current?.status==='partially_received'?'partially_received':action==='mark-received'?'purchased':action==='mark-purchased'?'purchasing':action==='start-purchase'?'approved':['edit-request','approve','reject'].includes(action)&&current?.status==='under_review'?'under_review':'pending';
+      const buyerAction=['start-purchase','await-confirmation','mark-purchased'].includes(action);
+      const requiredStatus=action==='create'?'':action==='mark-received'&&current?.status==='partially_received'?'partially_received':action==='mark-received'?'purchased':action==='await-confirmation'&&['approved','purchasing'].includes(current?.status)?current!.status:buyerAction&&current?.status==='awaiting_confirmation'&&action!=='await-confirmation'?'awaiting_confirmation':action==='mark-purchased'?'purchasing':action==='start-purchase'?'approved':['edit-request','approve','reject'].includes(action)&&current?.status==='under_review'?'under_review':'pending';
       if(current&&current.status!==requiredStatus)return Response.json({error:'وضعیت درخواست تغییر کرده یا این عملیات قبلاً انجام شده است؛ فهرست را تازه کنید.'},{status:409});
+      if(buyerAction&&(!['approved','purchasing','awaiting_confirmation'].includes(current!.status)||current!.status!=='approved'&&current!.buyerUserId!==user.id||current!.buyerUserId&&current!.buyerUserId!==user.id))return Response.json({error:'این خرید در مرحله یا مالکیت مجاز شما نیست.'},{status:409});
       if(current)statements.push(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM purchase_requests WHERE id=? AND status=? AND items=? AND notes=?) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(id,requiredStatus,current.items,current.notes));
+      if(buyerAction)statements.push(d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM purchase_requests WHERE id=? AND buyer_user_id=? AND approved_by_user_id=? AND approved_at=?) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END").bind(id,current!.buyerUserId,current!.approvedByUserId,current!.approvedAt));
       if(action==='create'||action==='edit-request'){
         const existingSource=action==='edit-request'&&await purchaseSourceInstalled(d1)?await d1.prepare('SELECT source_type FROM purchase_request_sources WHERE request_id=?').bind(id).first<{source_type:string}>():null;
         const sourceType=readPurchaseSourceType(payload,existingSource?.source_type||'');
         const raw=Array.isArray(payload.items)?payload.items:[];
+        if(raw.some(item=>item&&typeof item==='object'&&['actualPurchaseVersion','purchasedQuantity','purchasedOrderQuantities','purchasedUnallocatedQuantity'].some(key=>Object.hasOwn(item,key))))return Response.json({error:'مقدار واقعی خرید فقط در مرحلهٔ اتمام خرید توسط مسئول خرید ثبت می‌شود.'},{status:400});
         const items=readItems(JSON.stringify(raw),action==='create');
         if(!items.length||items.length!==raw.length||items.some(item=>!item.warehouseId||!Number.isFinite(item.quantity)))return Response.json({error:'برای همه اقلام، کالا و مقدار معتبر و انبار مقصد را ثبت کنید.'},{status:400});
         statements.push(...await canonicalPurchaseItems(d1,items,current?readItems(current.items):[]));
@@ -355,11 +361,16 @@ export async function POST(request: Request) {
           smsTarget=await d1.prepare("SELECT id,mobile FROM factory_users WHERE id='usr-saghian' OR username='saghian' ORDER BY CASE WHEN id='usr-saghian' THEN 0 ELSE 1 END LIMIT 1").first();
           notification(smsTarget?.id||'',`purchase-buy-${id}-${smsTarget?.id||''}`,'درخواست آماده خرید',`${requestNo} · ${subject}`);
         }else notification(current!.requestedByUserId,`purchase-rejected-${id}-${current!.requestedByUserId}`,'درخواست خرید رد شد',`${requestNo} · ${text(payload,'approvalComment')||subject}`);
+      }else if(action==='await-confirmation'){
+        statements.push(d1.prepare("UPDATE purchase_requests SET status='awaiting_confirmation',buyer_user_id=?,buyer_name=? WHERE id=?").bind(user.id,user.displayName,id));
+        history(action,'منتظر تأیید؛ ثبت دستی مسئول خرید');
       }else if(action==='start-purchase'){
         statements.push(d1.prepare("UPDATE purchase_requests SET status='purchasing',buyer_user_id=?,buyer_name=? WHERE id=?").bind(user.id,user.displayName,id));
         history(action,'شروع خرید');
       }else if(action==='mark-purchased'){
-        statements.push(d1.prepare("UPDATE purchase_requests SET status='purchased',buyer_user_id=?,buyer_name=?,purchased_at=CURRENT_TIMESTAMP WHERE id=?").bind(user.id,user.displayName,id));
+        const actualItems=purchaseActualItems(current,payload);
+        if(payload.purchasedItems!==undefined)for(const item of actualItems){if(!item.catalogItemId)continue;const master=await d1.prepare('SELECT id,base_unit AS unit FROM inventory_catalog WHERE id=? AND is_active=1').bind(item.catalogItemId).first<{id:string;unit:string}>();if(!master||master.unit!==item.unit)return Response.json({error:'واحد یا شناسهٔ مرجع قلم خرید تغییر کرده است؛ ابتدا مرجع را بررسی کنید.'},{status:409});statements.push(d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_catalog WHERE id=? AND base_unit=? AND is_active=1) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END").bind(item.catalogItemId,item.unit));}
+        statements.push(d1.prepare("UPDATE purchase_requests SET status='purchased',items=?,buyer_user_id=?,buyer_name=?,purchased_at=CURRENT_TIMESTAMP WHERE id=?").bind(payload.purchasedItems===undefined?current!.items:JSON.stringify(actualItems),user.id,user.displayName,id));
         history(action,'ثبت انجام خرید');notification(current!.requestedByUserId,`purchase-receive-${id}-${current!.requestedByUserId}`,'خرید آماده تحویل به انبار',`${requestNo} · ${subject}`);
       }else{
         await purchaseReceiptReadback(d1,[current]);
@@ -396,6 +407,7 @@ export async function POST(request: Request) {
             if(candidates.results.length>1)return Response.json({error:'چند موجودی با همین مشخصات وجود دارد؛ مقصد دقیق را بررسی کنید.'},{status:409});
             const existing=candidates.results[0];
             if(existing&&existing.unit!==item.unit)return Response.json({error:'واحد قلم خرید با موجودی همان Lot یکسان نیست؛ واحد معتبر را بررسی کنید.'},{status:409});
+            if(existing)receiptGuards.push(await injectionOutputGenericStockGuard(d1,existing.id));
             itemId=existing?.id||`ITEM-${crypto.randomUUID()}`;
             if(!quantities.has(itemId))quantities.set(itemId,existing?.quantity||0);
             const catalogId=existing?.catalogId||item.catalogItemId||'';
@@ -443,7 +455,7 @@ export async function POST(request: Request) {
       }
       return respond(id,relayRequest,smsStatus);
     };
-    const run=()=>operation.run(async()=>{try{return await perform();}catch(error){const known=operationErrorResponse(error);if(known)return known;throw error;}},async(result)=>respond(result.id));
+    const run=()=>operation.run(async()=>{try{return await perform();}catch(error){if(error instanceof InjectionOutputError)return Response.json({error:error.message},{status:error.status});const known=operationErrorResponse(error);if(known)return known;throw error;}},async(result)=>respond(result.id));
     let outcome=await run();
     // Retry only a confirmed rolled-back coverage race, with the same operation identity.
     for(let attempt=0;attempt<2&&outcome.status===409&&outcome.headers.get('Idempotency-Status')==='rejected'&&outcome.headers.get('Idempotency-Key')===request.headers.get('Idempotency-Key');attempt++){

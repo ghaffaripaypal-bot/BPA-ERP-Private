@@ -1788,7 +1788,7 @@ export function SystemAlertsView({
         })(),
     );
     const pendingApproval = purchases.filter((request) => request.status === "pending" || request.status === "under_review");
-    const awaitingPurchase = purchases.filter((request) => request.status === "approved" || request.status === "purchasing");
+    const awaitingPurchase = purchases.filter((request) => request.status === "approved" || ["purchasing","awaiting_confirmation"].includes(request.status));
     const awaitingReceipt = purchases.filter((request) => request.status === "purchased" || request.status === "partially_received");
     const rejected = releases.filter((release) => release.status === "qc_rejected");
     const pendingQc = releases.filter((release) => release.status === "pending_qc");
