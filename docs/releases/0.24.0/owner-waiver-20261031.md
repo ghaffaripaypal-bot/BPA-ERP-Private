@@ -7,3 +7,11 @@
 گیت کامل تازه2423 مورد:2407موفق،10شکست،6کنارگذاری؛ هر10شکست مربوط به source-contract بود که دو hash فایل خرید را هنوز از قبل تغییر نگه داشته بود. فقط همان دو hash به بایت دقیق source بررسی‌شده به‌روز شدند؛ DDL/scope/predicate/binding تغییر نکردند. پس از اصلاح،34 مورد همان فایل موفق/صفرشکست؛ TypeScript/build تازه موفق. این رسید ادعای full-green تازه نیست. آزمون مرورگر خرید با همان assertionها در1440/390 و مهلت navigation120ثانیه موفق شد؛ شکست اولیه navigation30ثانیه در بار محلی حفظ است. بازبینی مستقل ادغام و ابزار one-off مورد P1/P2 باز ندارد.
 
 مسیر یک‌بارهٔ محلی در output/release-0240-owner-waiver-20261031: pin artifact و همهٔ فایل‌های runtime، پیش‌بررسی quota و markerهای قدیمی، نگهداری، ارسال کد بدون seed روی دیسک فعلی، بررسی همه سلول‌های قبلی و فایل‌ها و schema محدود116/117، رسید صریح backup:null با مجوز مالک و فعال‌سازی. مسیر معمول publisher یا backupVerified جعل نمی‌شود. بررسی quiescence قبلی با این استثنا حل‌شده محسوب نمی‌شود؛ هیچ rollback خودکار یا restore داده اجرا نمی‌شود. گیت‌های مستقل و پذیرش زنده پس از اجرای واقعی ثبت می‌شوند.
+
+## رسید واقعی انتشار
+
+کد فعال `0c17b63f7812275386775fdbe6296cc01063e6a5` از `codex/release-0240-combined-20261031` با master گیت‌هاب برابر شد. DEPLOYv310/6ae5eeffd1eeecef39322bff و فعال‌سازیv311/6ae5efea3ac2e3850c2127d2 READY؛ ACTIVE/scale1 و پلن/DNS ثابت. 198 فایل واقعی و12دارایی عمومی منطبق؛175جدول تمام‌سلول و50فایل ذخیره‌شده قبل/بعد برابر؛schema SHA داخل میزبان دقیقاً برابر، integrityok/FK0. فرم ورود1440/390 بدون خطایJS/سرریز پذیرفته شد. نشست مدیر در مرورگر پذیرش در دسترس نبود؛ فرم‌های داخلی/SLA زنده کامل تأیید نشده‌اند و والدها باز می‌مانند.
+
+بکاپ تازه عمداً انجام نشد؛ receipt با backup:null و ownerWaiver به همان commit/attempt متصل است. اولین postCLI هنوز runtimeقدیمی بود؛ فقط same-deployment readonlyverification تکرار شد، نه ارسال مجدد. اختلاف متن فارسی DDL دریافتی با exact host-computed schemaSHA یکسان رفع ابهام شد؛ هیچDBfix/restore/rollback انجام نشد. ابزار محلی output حفظ است؛ اولین خطای بودجه exec قبلmaintenance با projectionمحدود فقطproduction_plans و حفظ مقایسهٔ همهٔ جداول رفع شد؛ تمام خطاها پنهان نشده‌اند.
+
+گزارش فارسی وزیر و شواهد: `output/release-0240-owner-waiver-20261031/report.html` و `result.json`. این receipt تکمیل quiescence، پذیرش شخصی مدیر یا همهٔ هفت PDF را ادعا نمی‌کند.
