@@ -291,6 +291,8 @@ export const apiAccessTokens = sqliteTable("api_access_tokens", {
   label: text("label").notNull(),
   tokenHash: text("token_hash").notNull().unique(),
   tokenPrefix: text("token_prefix").notNull(),
+  scopes: text("scopes").notNull().default("[]"),
+  expiresAt: text("expires_at").notNull().default(""),
   lastUsedAt: text("last_used_at").notNull().default(""),
   revokedAt: text("revoked_at").notNull().default(""),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),

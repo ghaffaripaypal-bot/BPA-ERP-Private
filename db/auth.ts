@@ -498,19 +498,24 @@ function randomToken() {
   return `bpa_live_${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
-export async function createApiToken(user: AuthUser, label: string) {
+export async function createApiToken(user: AuthUser, label: string, requestedScopes: unknown = [], requestedExpiry?: string) {
+  if (!Array.isArray(requestedScopes) || requestedScopes.some((scope) => scope !== "warehouse:read" && scope !== "bom:read")) throw new Error("API_SCOPE_INVALID");
+  const scopes = [...new Set(requestedScopes as string[])];
+  for (const scope of scopes) await requireRolePermission(user, scope === "warehouse:read" ? "warehouse" : "bom");
+  const expiresAt = requestedExpiry ?? (scopes.length ? new Date(Date.now() + 90 * 86400_000).toISOString() : "");
+  if ((scopes.length && !expiresAt) || (expiresAt && (!Number.isFinite(Date.parse(expiresAt)) || Date.parse(expiresAt) <= Date.now()))) throw new Error("API_EXPIRY_INVALID");
   const d1 = getRuntimeD1();
   const token = randomToken();
   const id = `API-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
-  await d1.prepare(`INSERT INTO api_access_tokens (id, user_id, label, token_hash, token_prefix)
-    VALUES (?, ?, ?, ?, ?)`).bind(id, user.id, label.trim() || "اتصال خارجی", await tokenHash(token), token.slice(0, 17)).run();
-  return { id, token, label: label.trim() || "اتصال خارجی", prefix: token.slice(0, 17) };
+  await d1.prepare(`INSERT INTO api_access_tokens (id, user_id, label, token_hash, token_prefix, scopes, expires_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(id, user.id, label.trim() || "اتصال خارجی", await tokenHash(token), token.slice(0, 17), JSON.stringify(scopes), expiresAt).run();
+  return { id, token, label: label.trim() || "اتصال خارجی", prefix: token.slice(0, 17), scopes, expiresAt };
 }
 
 export async function listApiTokens(user: AuthUser) {
   const d1 = getRuntimeD1();
   const result = await d1.prepare(`SELECT id, label, token_prefix as prefix, last_used_at as lastUsedAt,
-    created_at as createdAt FROM api_access_tokens WHERE user_id = ? AND revoked_at = '' ORDER BY created_at DESC`).bind(user.id).all();
+    created_at as createdAt, scopes, expires_at as expiresAt FROM api_access_tokens WHERE user_id = ? AND revoked_at = '' ORDER BY created_at DESC`).bind(user.id).all();
   return result.results;
 }
 
@@ -524,10 +529,15 @@ export async function authenticateApiRequest(request: Request) {
   if (!token.startsWith("bpa_live_")) return null;
   const d1 = getRuntimeD1();
   const tokenRow = await d1.prepare(`SELECT u.id as id, u.username as username, u.display_name as displayName,
-    u.role_title as roleTitle, u.email as email FROM api_access_tokens t
+    u.role_title as roleTitle, u.email as email, t.scopes, t.expires_at as expiresAt FROM api_access_tokens t
     JOIN factory_users u ON u.id = t.user_id
-    WHERE t.token_hash = ? AND t.revoked_at = '' AND u.is_active = 1`).bind(await tokenHash(token)).first<AuthUser>();
+    WHERE t.token_hash = ? AND t.revoked_at = '' AND u.is_active = 1`).bind(await tokenHash(token)).first<AuthUser & { scopes?: string; expiresAt?: string }>();
   if (!tokenRow) return null;
+  if (tokenRow.expiresAt && (!Number.isFinite(Date.parse(tokenRow.expiresAt)) || Date.parse(tokenRow.expiresAt) <= Date.now())) return null;
+  let scopes: unknown;
+  try { scopes = JSON.parse(tokenRow.scopes ?? "[]"); } catch { return null; }
+  // Section keys must never gain the legacy production routes' broader access.
+  if (!Array.isArray(scopes) || (scopes.length && new URL(request.url).pathname !== "/api/v1/health")) return null;
   return tokenRow;
 }
 

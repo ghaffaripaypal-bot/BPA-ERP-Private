@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "bpa_erp",
+  "project_id": "5cd69896-b02b-488d-8697-280ba8c460ea"
+}

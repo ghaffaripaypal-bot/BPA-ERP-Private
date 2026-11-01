@@ -46,12 +46,12 @@ export async function POST(request: Request) {
     const user = await getSessionUser(request);
     if (!user) return unauthorized();
     if (user.id !== "usr-milad-zamani") return Response.json({ error: "مدیریت API فقط برای مدیر فعال است." }, { status: 403 });
-    const payload = await request.json() as { action?: string; label?: string; id?: string };
+    const payload = await request.json() as { action?: string; label?: string; id?: string; scopes?: unknown; expiresAt?: string };
     if (payload.action === "revoke-token") {
       await revokeApiToken(user, String(payload.id ?? ""));
       return Response.json({ revoked: true });
     }
-    const apiToken = await createApiToken(user, String(payload.label ?? ""));
+    const apiToken = await createApiToken(user, String(payload.label ?? ""), payload.scopes, payload.expiresAt);
     return Response.json({ apiToken }, { status: 201 });
   } catch {
     return Response.json({ error: "ساخت کلید API انجام نشد." }, { status: 400 });
