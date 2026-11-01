@@ -845,7 +845,9 @@ test("uses only specialist QC forms and keeps operational API routes behind an i
     const normalizedEntry = entry.replaceAll("\\", "/");
     if (publicRoutes.has(normalizedEntry)) return;
     const route = await readFile(new URL(`../app/api/${entry}`, import.meta.url), "utf8");
-    assert.match(route, /requireSessionUser|getSessionUser|apiUser/, `گارد هویت در ${entry} وجود ندارد`);
+    // phase1Request is the shared scoped-key guard, exercised against real
+    // read-only SQLite by api-v1-phase1.test.mjs, including denied identities.
+    assert.match(route, /requireSessionUser|getSessionUser|apiUser|phase1Request/, `گارد هویت در ${entry} وجود ندارد`);
   }));
 });
 
