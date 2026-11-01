@@ -1,0 +1,37 @@
+{
+  "version": "0.22.11",
+  "status": "published",
+  "unit": 425,
+  "typecheck": "passed",
+  "build": "passed",
+  "dryRun": "passed",
+  "localBrowserWidths": [
+    1280,
+    390
+  ],
+  "scenarios": [
+    "SMS failure",
+    "hanging SMS relay",
+    "server rejection",
+    "stale list",
+    "unmounted-list regression",
+    "actual Home focus refresh",
+    "unsaved form preserved"
+  ],
+  "realPurchaseActionsExecuted": 0,
+  "databaseMigrationRequired": false,
+  "hostingMigrationExecuted": false,
+  "executableCommit": "e5bb1bf",
+  "workerVersionId": "eaebe236-7400-40cd-adbd-e5e04480d8f0",
+  "publicVersions": "company domain and Worker passed",
+  "live": {
+    "account": "Zamani audit owner",
+    "version": "0.22.11",
+    "alreadyApprovedButton": "disabled; no approve action",
+    "pagination": "page 2 retained after 31 seconds with 18 rows",
+    "blockingLoading": false,
+    "alerts": [],
+    "originalRequestRestored": true,
+    "realNewApproval": "not executed"
+  }
+}

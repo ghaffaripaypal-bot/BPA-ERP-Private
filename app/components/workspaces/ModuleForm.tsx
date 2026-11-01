@@ -1,0 +1,1164 @@
+"use client";
+import {loadAlertSources} from '../../lib/alert-sources.mjs';
+import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
+import {ReportSourceLink} from '../../components/ReportSourceLink';
+import LeaveEntitlement from '../../components/LeaveEntitlement';
+import {VarianceOrderPicker} from '../../components/VarianceOrderPicker';
+import type {EntitlementBalance} from '../../lib/leave-entitlement.mjs';
+import {createPayrollResponseGate,payrollFormSnapshot} from "../../lib/payroll-response-state.mjs";
+import {isDaneshDeferredLine} from '../../lib/assembly-label-handoff.mjs';
+import {PHYSICAL_PACKAGING_VERSION,splitPhysicalPackaging} from '../../lib/physical-packaging-policy.mjs';
+import {PAYROLL_INPUT_COLUMNS} from "../../lib/payroll-input-template.mjs";
+import {ManagerDailyLog} from "../../sections/ManagerDailyLog";
+import {loadWarehouseLedgerExport} from '../../lib/warehouse-ledger-export.mjs';
+import {PAYROLL_MONEY_POLICY,PAYROLL_MONEY_COLUMNS,assertPayrollInputTemplate,assertPayrollRialHeaders} from "../../lib/payroll-money-unit.mjs";
+import {readWarehouseLedgerFilters,writeWarehouseLedgerFilters,type WarehouseLedgerFilters} from '../../lib/warehouse-ledger-filters.mjs';
+import {releaseCanReceive} from "../../lib/qc-receipt-policy.mjs";
+import {PurchaseCatalogPicker} from "../../components/PurchaseCatalogPicker";
+import {NewPasswordConditions} from "../../components/NewPasswordConditions";
+import {ActiveSessions} from '../../components/ActiveSessions';
+import {PersonnelIban} from "../../components/PersonnelIban";
+import {dailyReportPolicy} from '../../lib/daily-report-policy.mjs';
+import {flushSync} from "react-dom";
+import {readLabelHandoff,packagingHandoffLines,calculateHandoffLabelQuantity} from '../../lib/assembly-label-handoff.mjs';
+import {productionDeliveryPresentation} from '../../lib/production-delivery-presentation.mjs';
+import {summarizeSupply} from '../../lib/production-supply-summary.mjs';
+import {formatStockQuantity} from '../../lib/stock-quantity.mjs';
+import {productionEntryAvailability} from "../../lib/production-entry-availability.mjs";
+import {canReadMonthlyPlan} from '../../lib/monthly-plan-policy.mjs';
+import {canReadFlowReport} from '../../lib/flow-report-policy.mjs';
+import {PackagingReceiptPanel, type PackagingPendingReceipt} from '../../components/PackagingReceiptPanel';
+import {InjectionMaterialDeliveryDialog} from "../../components/InjectionMaterialDeliveryDialog";
+import {withStaplerPackagingRequirements} from "../../lib/stapler-packaging-rules.mjs";
+import {calculatePackagingConsumption,packagingMaterialKind} from '../../lib/packaging-consumption.mjs';
+import {downloadErpWorkbook} from '../../lib/erp-workbook.mjs';
+import {InjectionPlanCards} from "../../components/InjectionPlanCards";
+import {injectionProgramWindow} from "../../lib/injection-program-window.mjs";
+import "../../injection-workspace.css";
+import {WorkspaceHeading,WorkspaceSubnav,ActionButton} from "../../components/Workspace";
+import "../../design-system.css";
+import "../../reports-uiux.css";
+import {CollectionFilterStatus} from '../../components/CollectionFilterStatus';
+import '../../components/collection-filter-status.css';
+import {SortableTable} from '../../components/SortableTable';
+import {loadReportData,reportSources} from '../../lib/management-report-data.mjs';
+import {createDisplayClock,observeDisplayFetch,bindDisplayClockLifecycle,displayClockLabel} from '../../lib/display-clock.mjs';
+import type {DisplayClock,ClockReading,DisplayClockSample} from '../../lib/display-clock.mjs';
+import {matchesPurchaseList,purchasePersonKey} from '../../lib/purchase-list-filters.mjs';
+import {reportRangeError,inReportRange} from '../../lib/management-report-filters.mjs';
+import {reportLabel,reportTimestamp} from '../../lib/report-labels.mjs';
+import {formatReportInstant} from '../../lib/report-time.mjs';
+import {ReportTable} from '../../components/ReportTable';
+import {performanceStandards} from '../../lib/production-standards.mjs';
+import DetailedAccessEditor from "../../components/DetailedAccessEditor";
+import {permissionAllows} from "../../lib/access-policy.mjs";
+import {leakTestParts,duplicateProductionOriginal,productionRecordStatus,productionRecordStatusLabels,supportActivities,disassemblyActivity,activityProducts,isSharedTrocar,sharedTrocarName,requestStockLabel} from '../../lib/production-activity.mjs';
+import {GramWeightField,InjectionMachineMoldFields} from "../../components/InjectionEntryFields";
+import {InjectionConsumptionFields} from '../../components/InjectionConsumptionFields';
+import {InjectionColorDescriptions,InjectionStopsEditor,InjectionDailySummary} from "../../components/InjectionDailyFields";
+import {InjectionStatsEditor} from '../../sections/InjectionStatsEditor';
+import {IndependentProductionStatistics} from '../../sections/IndependentProductionStatistics';
+import {RECORD_MODE_STATISTICS,canRecordIndependentStatistics,productionRecordModeForUser,isStatisticsRecord} from '../../lib/production-record-mode.mjs';
+import {DuplicateProductionCancel,ProductionRecordEditor,ProductionEditHistory,PersonnelWorkRecords,ProductionConsumptionStatus,type ProductionConsumption} from '../../sections/ProductionEdits';
+import {canBackgroundRefresh,installBackgroundRefresh} from "../../lib/background-refresh.mjs";
+import {committedPurchase,mergeCommittedPurchases,purchaseSnapshotCaughtUp} from "../../lib/purchase-committed-state.mjs";
+import {injectionPlansForTab} from '../../lib/injection-workflow-policy.mjs';
+import {injectionOperationFetch,deadlineFetch} from '../../lib/injection-plan-client.mjs';
+import {loadInitialSession} from '../../lib/session-startup.mjs';
+import {FinanceAmounts,FinanceAmountForm,FinanceAmountSubmit,FinanceTransactionReview} from "../../components/FinanceAmounts";
+import {DetailDrawer} from "../../components/DetailDrawer";
+import {MonthlyRecordValue} from '../../components/MonthlyRecordValue';
+import {CollectionTable} from "../../components/CollectionTable";
+import {LazyDetails} from "../../components/LazyDetails";
+import {readableError,statusText,traceText,installPersianValidation,tableSearchText} from "../../lib/ui-feedback.mjs";
+import {advanceMatchesSearch,summarizePayrollAdvances} from "../../lib/payroll-advance.mjs";
+import {moneyEdit,normalizeFinanceSearch} from "../../lib/money-input.mjs";
+import {financeLedgerWindow} from "../../lib/finance-ledger-window.mjs";
+import {DailyWorkReports,DailyReportReminder} from '../../sections/DailyWorkReports';
+import {leaveCategoryLabels} from "../../lib/personnel-summary.mjs";
+import {sortPersonnel,leaveBalanceLabel,LEAVE_DAY_MINUTES} from "../../lib/payroll-leave.mjs";
+import {purchaseSmsNotice} from "../../lib/purchase-sms-result.mjs";
+import {completeSmsTest} from "../../lib/sms-diagnostics.mjs";
+import { reconcileFinanceRows } from "../../lib/finance-reconciliation.mjs";
+import qcProductionSources from '../../data/qc-production-sources.json';
+import {qcProductionChoices} from '../../lib/qc-entry.mjs';
+import {Time24Picker} from '../../components/Time24Picker';
+import {FormReview,focusReviewTarget,type FormIssue} from "../../components/FormReview";
+import {refreshCommittedRecord,productionExitReview} from "../../lib/form-review.mjs";
+import {formFingerprint,markFormSaved,requestFormContextChange,changeFormSelect,requestWorkspaceChange} from "../../lib/form-context.mjs";
+import {installAppHistory,pushAppLocation,replaceAppLocation} from "../../lib/app-history.mjs";
+import {purchaseReceiptQuantity,purchaseItemsReview,purchaseQuantity,purchaseProgress,purchaseReceiptDraft,purchaseDelayLabel} from "../../lib/purchase-form.mjs";
+import {PurchaseProgress} from "../../components/PurchaseProgress";
+import {PurchaseReceiptEditor,PurchaseReceiptReadback,type PurchaseReceiptState,type PurchaseReceiptInput,type PurchaseDelay} from "../../components/purchase-receipt";
+import {PurchaseCleanroomCustody} from "../../components/PurchaseCleanroomCustody";
+import {warehouseQuantity,warehouseFormReview,clearDeliveredDraft} from "../../lib/warehouse-form.mjs";
+import {selectCleanroomRequests} from '../../lib/cleanroom-request-list.mjs';
+import {warehouseCatalog} from '../../lib/warehouse-catalog.mjs';
+import {qcSection, qcSections} from '../../lib/qc-workspace.mjs';
+import {injectionStatusLabels,isInjectionExecutor} from '../../lib/injection-workflow-policy.mjs';
+import {ProductionProgressReport} from '../../sections/ProductionProgressReport';
+import {NotificationCenter} from "../../components/NotificationCenter";
+import {RoleWorkbench,type WorkbenchTask} from "../../sections/RoleWorkbench";
+import {workbenchTarget} from "../../lib/workbench-navigation.mjs";
+import {AppearanceProvider,AppearanceSettings} from '../../components/Appearance';
+import {PushProvider,PushPreferences} from '../../components/PushPreferences';
+import {findVisibleWorkbenchTarget} from '../../lib/workbench-focus.mjs';
+import {PurchaseAttachment} from "../../components/PurchaseAttachment";
+import { operationFetch } from "../../lib/operation-request.mjs";
+import { OperationRecovery } from "../../components/OperationRecovery";
+import { isStaplerPilotProduct } from "../../lib/stapler-output.mjs";
+import { productionPeriod, periodHasEnded, sameProductionMonth } from "../../lib/production-period.mjs";
+import { containDialogFocus } from "../../lib/dialog-focus.mjs";
+import { cleanroomMatches, validDelivery, deliveryReview } from "../../lib/cleanroom-matching.mjs";
+import { PersonnelPicker } from "../../sections/PersonnelPicker";
+import { helperMinutes, moduleLaborMinutes, moduleParticipants, laborSummary } from "../../lib/module-labor.mjs";
+import { definitionRequest } from "../../lib/qc-definition-request.mjs";
+import { displayDigits, reportFilterSummary } from "../../lib/display-format.mjs";
+import {cleanroomProductionQuantity,cleanroomProductionReport,cleanroomReportSheets,cleanroomProductionLot} from '../../lib/cleanroom-production-report.mjs';
+import { STAPLER_STAGES } from "../../lib/stapler-pilot.mjs";
+import { roleAllowsView } from "../../lib/role-policy.mjs";
+import { isQaOwner, QA_ROLE_TITLE } from "../../lib/qa-role.mjs";
+import {planCalendarIssue,productionDateKey,OPEN_PURCHASE_STATES,OPEN_CLEANROOM_STATES} from '../../lib/factory-integrity.mjs';
+import {canReadScopedKpis} from '../../lib/report-plan-scope-client.mjs';
+import {LoginMethods,SmsLogin} from '../../components/LoginMethods';
+import {SecondFactorPrompt,SecondFactorSettings} from '../../components/SecondFactor';
+import {watchIdleSession} from '../../lib/idle-session.mjs';
+import {BomCalculationWarning} from '../../components/BomCalculationWarning';
+import {safeBomAmount} from '../../lib/bom-amount.mjs';
+import { bomReadiness } from "../../lib/definition-readiness.mjs";
+import { parseIntegerInput } from "../../lib/integer-input.mjs";
+import { buildModuleContext, moduleReturnParts, moduleWasteParts, modulePartLabel, previousModuleSources, parseReturnDetails, updateDetailRow, qualityYield, belongsToModule as matchesBomModule } from "../../lib/module-context.mjs";
+import {SupportWorkFields,emptySupportWork} from '../../components/SupportWorkFields';
+import {
+  FormEvent,
+  Fragment,
+  InputHTMLAttributes,
+  lazy,
+  ReactNode,
+  Suspense,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { WorkBook } from "xlsx-js-style";
+import {
+  authoritativeInjectionMolds,
+  isAssemblyPersonnel,
+  modulesForProduct,
+} from "../../data/factory-source-data";
+import {
+  commitSelectValue,
+  filterSelectOptions,
+  nextEnabledOptionIndex,
+  normalizeSelectSearch,
+  shouldUseSelectSearch,
+} from "../../lib/select-search.mjs";
+import {
+  extractAttendanceBlockIdentity,
+  isDailyLeaveStatus,
+} from "../../lib/personnel-identity.mjs";
+import {
+  OFFICIAL_CRITERIA_GAP_MESSAGE,
+  applyProductionEditorAction,
+  choosePersonnelId,
+  createProductionInspection,
+  deriveProductionParameterStatus,
+  resolveInProcessCriteria,
+  validateProductionChildren,
+} from "../../lib/production-inspection.mjs";
+import type {
+  ProductionInspectionRow,
+  ProductionWasteRow,
+} from "../../lib/production-inspection";
+import type {View,ActionDialogField,ActionDialogOptions,MasterDefinition,ModuleRecord,FactoryUser,RolePermission,ChatMode,BackupHistory,PersonnelRecord,WorkShift,PayrollEntry,AttendanceRecord,PersonnelLeave,PayrollAdvance,PayrollImportBatch,FinanceAccount,FinanceTransaction,ApiToken,AuditEvent,MaintenanceCount,Warehouse,InventoryItem,PackagingStockItem,CleanroomStockItem,InventoryCatalogItem,InventoryMovement,InventoryCardex,TransferPermissions,WarehousePermissions,WarehouseAccess,InventoryCount,InventoryCountLine,InventoryCountHistory,ConsumptionVarianceOrder,ConsumptionVarianceRow,ConsumptionVarianceReport,CatalogProduct,BomRevision,BomLine,FormCorrection,PurchaseRequest,SmsRelayRequest,PurchaseHistory,WarehouseTransfer,QualityRelease,QcTemplateItem,QcTemplate,ProductionCriteriaTemplate,QcInspectionResult,QcInspection,NonconformityHistory,Nonconformity,NcrPerson,MonthlyReportRow,MonthlyReport,MonthlyClosing,MonthlyClosingHistory,UserNotification,InjectionWeeklyPlan,InjectionMaterial,InjectionMaterialRequest,ProductionPlanRecord,ProductionOrder,CleanroomRequestLine,CleanroomMaterialRequest,CleanroomRequestHistory,PackagingSource,PackagingConsumption,PackagingBatch,SterileDispatch,LotTraceEvent,LotTrace,WorkflowRecord,ProductionPersonnel,NavGroup,IntegerInputProps,PerformanceStandard,PayrollTab,DailyFormTab,InjectionTab,IssuedMaterialOrder,MaterialNeedsSnapshot,ActionAlert,ManagementReportTab} from './WorkspaceTypes';
+import {ProductionSupplyPanel,XLSX,loadXlsx,writeRtlWorkbook,ActionDialog,useActionDialog,DataFeedback,readApiJson,navItems,roleVisibleViews,userVisibleViews,IntegerInput,userCan,formatNumber,UserAvatar,allowedWorkflowTypes,persianDateFormatter,jalaliMonths,jalaliWeekdays,jalaliDateCache,jalaliParts,toJalaliString,normalizeJalaliDate,findGregorianDate,JalaliDatePicker,auditWarehouseTabs,auditFinanceTabs,auditPayrollTabs,auditDailyFormTabs,auditInjectionTabs,AuditRouteDirectory} from "./WorkspaceShared";
+import {QcSourceImport,AuditReport,ManualAttendance,BankReconciliationPanel,FinanceCounterpartyPicker,FinanceCounterpartiesPanel,PhysicalPackagingPanel,SterileCasePanel,AssemblyOpeningStock,ComponentProcessing,FlowReconciliationReport,ReadyProductPackaging,InjectionBatchForm,CatalogIdentityPanel,PersonnelSummary,ProductionKpiScopePanel,OperationFeedback,maintenanceTableLabels,emptyProductionInspection,isOperationalQcTemplate,useMasterDefinitions,moldOptions,injectionMaterials,colorOptions,scrapReasonOptions,partsForModule,catalogProductForPlan,qcChecklist,MAX_ATTACHMENT_BYTES,uploadPrivateAttachment,deliverSignedSmsRelay,workflowTabs,formatJalaliDateTime,jalaliMonthHasEnded,jalaliDateRange,PayrollPeriodPicker,JalaliMonthPicker,OperationDetails,effectiveWorkMinutes,parseBomQuantity,bomLineUnit,normalizeMaterialKey,normalizeMaterialUnit,convertMaterialQuantity,calculateMaterialNeeds,isPackagingBomLine} from './WorkspacePrivate';
+
+
+export function ModuleForm({
+  historyLoading = false,
+  historyError = "",
+  onSaved,
+  records,
+  currentUser,
+  products,
+  revisions,
+  bomLines,
+  canRecord,
+}: {
+  historyLoading?: boolean;
+  historyError?: string;
+  onSaved: () => Promise<void>;
+  records: ModuleRecord[];
+  currentUser: FactoryUser;
+  products: CatalogProduct[];
+  revisions: BomRevision[];
+  bomLines: BomLine[];
+  canRecord: boolean;
+}) {
+  const { openDialog, dialogNode } = useActionDialog();
+  const { active: activeDefinitions } = useMasterDefinitions();
+  const returnReasonOptions = activeDefinitions("scrap_reason").map(
+    (row) => row.name,
+  );
+  const canChoosePhysicalMode=canRecordIndependentStatistics(currentUser);
+  const [physicalMode,setPhysicalMode]=useState(()=>productionRecordModeForUser(currentUser)==='operational');
+  useEffect(()=>setPhysicalMode(productionRecordModeForUser(currentUser)==='operational'),[currentUser.id]);
+  const statisticsOnly=canChoosePhysicalMode&&!physicalMode;
+  const moduleProducts = activityProducts(products);
+  const [productName, setProductName] = useState(moduleProducts[0]?.name || "");
+  const [leakCounts,setLeakCounts]=useState({canula:0,ultrasonic:0});
+  const [leakTotals,setLeakTotals]=useState({canula:0,ultrasonic:0});
+  const [disassemblySize,setDisassemblySize]=useState("");
+  const [module, setModule] = useState("");
+  const [activityType, setActivityType] = useState<"production" | "support">("production");
+  const [activityName, setActivityName] = useState("");
+  const [supportWork,setSupportWork]=useState(emptySupportWork);
+  const [workInstruction, setWorkInstruction] = useState("");
+
+  const isSupportActivity = activityType === "support";
+  const [personnel, setPersonnel] = useState<PersonnelRecord[]>([]);
+  const [shifts, setShifts] = useState<WorkShift[]>([]);
+  const [operatorName, setOperatorName] = useState("");
+  const [operatorPersonnelId, setOperatorPersonnelId] = useState("");
+  const [helpers, setHelpers] = useState<Array<{ id: string; personnelId: string; startTime: string; endTime: string; downtimeMinutes: number | null }>>([]);
+
+  const [personnelLoadError, setPersonnelLoadError] = useState("");
+  const [personnelLoading, setPersonnelLoading] = useState(true);
+  const [total, setTotal] = useState(0);
+  const [healthy, setHealthy] = useState(0);
+  const [repairRequired, setRepairRequired] = useState(0);
+  const [repairedCorrected, setRepairedCorrected] = useState(0);
+  const [washing, setWashing] = useState(0);
+  const [previousModuleReturn, setPreviousModuleReturn] = useState(0);
+  const [startTime, setStartTime] = useState("07:00");
+  const [endTime, setEndTime] = useState("17:00");
+  const [downtimeMinutes, setDowntimeMinutes] = useState(0);
+  const [returnRows, setReturnRows] = useState([
+    { part: "سایر", count: 0, reason: "سایر", detail: "" },
+  ]);
+  const [wasteRows, setWasteRows] = useState<Array<{ part: string; count: number; reason: string; detail: string }>>([]);
+  const [savedId, setSavedId] = useState("");
+  const [savedConsumption,setSavedConsumption]=useState<ProductionConsumption|null|undefined>(undefined);
+  const [refreshWarning,setRefreshWarning]=useState("");
+  const [draftNotice, setDraftNotice] = useState("");
+  const [draftRevision, setDraftRevision] = useState(0);
+  const draftForm = useRef<HTMLFormElement>(null);
+  const restoringContext = useRef<{ product: string; module: string } | null>(null);
+  const [draftAvailable, setDraftAvailable] = useState(false);
+  useEffect(() => { try { setDraftAvailable(Boolean(localStorage.getItem(`bpa-module-draft-${currentUser.id}`))); } catch {} }, [currentUser.id]);
+  const [inventoryPreview, setInventoryPreview] = useState<{ key: string; inputs: Array<{ name: string; unit?: string; requiredQty: number; availableQty: number; cleanroomQty?:number; shortage: number; reusable: boolean }>; output: string; outputQty: number; destination: string; issues: string[] } | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const previewKey = JSON.stringify({ productName, moduleName: module, totalCount: total, healthyCount: healthy, wasteRows });
+  const previewInventory = async () => {
+    setPreviewLoading(true);
+    try {
+      const response = await fetch("/api/module-records", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "preview-inventory", ...JSON.parse(previewKey) }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "پیش‌نمایش دریافت نشد.");
+      setInventoryPreview({ key: previewKey, ...data.preview });
+    } catch (error) { setInventoryPreview({ key: previewKey, inputs: [], output: "", outputQty: 0, destination: "", issues: [error instanceof Error ? error.message : "پیش‌نمایش دریافت نشد."] }); }
+    finally { setPreviewLoading(false); }
+  };
+
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(()=>{if(module==='تست نشتی'&&!isSupportActivity){const parts=leakTestParts(productName),all=parts.reduce((n,p)=>n+leakTotals[p],0),leaks=parts.reduce((n,p)=>n+leakCounts[p],0);setTotal(all);setHealthy(Math.max(0,all-leaks));setRepairRequired(leaks);}},[module,isSupportActivity,leakTotals,leakCounts,productName]);
+  const accountedTotal = healthy + repairRequired;
+  const countsBalanced = accountedTotal === total;
+  const correctedCountValid = repairedCorrected <= healthy;
+  const yieldRate = qualityYield(healthy, total);
+  const previousModuleReturnDetailTotal = returnRows.reduce(
+    (sum, row) => sum + Number(row.count || 0),
+    0,
+  );
+  const activeRevision = revisions
+    .filter(
+      (revision) =>
+        revision.productId ===
+        products.find((product) => product.name === productName)?.id,
+    )
+    .sort(
+      (a, b) =>
+        Number(b.status === "active") - Number(a.status === "active") ||
+        b.revisionNo - a.revisionNo,
+    )[0];
+  const productModuleLines = useMemo(() => {
+    if(!isSharedTrocar(productName))return bomLines.filter(line=>line.bomRevisionId===activeRevision?.id);
+    const ids=new Set(products.filter(p=>sharedTrocarName(p.name)===productName).map(p=>p.id));
+    const revisionIds=new Set([...ids].map(id=>revisions.filter(r=>r.productId===id).sort((a,b)=>Number(b.status==='active')-Number(a.status==='active')||b.revisionNo-a.revisionNo)[0]?.id));
+    return bomLines.filter(line=>revisionIds.has(line.bomRevisionId));
+  }, [bomLines, activeRevision?.id,productName,products,revisions]);
+  const [flowOptions,setFlowOptions]=useState<{productName:string;active:boolean;routes:Array<{label:string;title:string;group:string;parts:string[]}>}>({productName:'',active:false,routes:[]});
+  const [flowError,setFlowError]=useState('');
+  useEffect(()=>{let cancelled=false;setFlowError('');setFlowOptions({productName,active:false,routes:[]});if(!productName||isSupportActivity)return;fetch('/api/module-records?optionsFor='+encodeURIComponent(productName),{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||'دریافت مسیر ماژول انجام نشد.');if(!cancelled)setFlowOptions({...d,productName});}).catch(e=>{if(!cancelled)setFlowError(e.message);});return()=>{cancelled=true;};},[productName,isSupportActivity]);
+  // Old-product routes must never drive selection during the new product's render.
+  const productFlowOptions=flowOptions.productName===productName?flowOptions:null;
+  const availableModules = useMemo(() => (productFlowOptions?.active?productFlowOptions.routes:buildModuleContext(modulesForProduct(productName), productModuleLines)).filter(row=>!isSharedTrocar(productName)||!/بسته.?بندی/.test(row.label)), [productName, productModuleLines,productFlowOptions]);
+  const moduleOptions = useMemo(() => availableModules.map(row => row.label), [availableModules]);
+  const previousSources = useMemo(() => previousModuleSources(module, availableModules, productModuleLines), [module, availableModules, productModuleLines]);
+  const previousParts = useMemo(() => moduleReturnParts(module, availableModules, productModuleLines), [module, availableModules, productModuleLines]);
+  const ownParts = moduleWasteParts(productName,module,availableModules);
+  const actualMinutes = effectiveWorkMinutes(
+    startTime,
+    endTime,
+    downtimeMinutes,
+  );
+  const performanceStandard = performanceStandards.find(
+    (standard) => standard.moduleName === module || standard.moduleName === availableModules.find(row => row.label === module)?.title,
+  );
+  const performanceOutput = healthy;
+  const effectiveHours = actualMinutes / 60;
+  const expectedMinimum = performanceStandard
+    ? performanceStandard.minPerHour * effectiveHours
+    : 0;
+  const expectedMaximum = performanceStandard
+    ? performanceStandard.maxPerHour * effectiveHours
+    : 0;
+  const performanceResult =
+    helpers.length > 0
+      ? "نیازمند استاندارد تیمی"
+      : !performanceStandard
+      ? "استاندارد تعریف نشده"
+      : !actualMinutes
+      ? "ثبت ساعت مفید لازم است"
+      : performanceOutput < expectedMinimum
+        ? "کمتر از حداقل"
+        : performanceOutput > expectedMaximum
+          ? "بالاتر از حداکثر"
+          : "داخل بازه";
+
+  const reviewIssues:FormIssue[]=[];
+  if(flowError&&!isSupportActivity)reviewIssues.push({target:'module-work',message:flowError});
+  if(personnelLoading)reviewIssues.push({target:"module-work",message:"منتظر دریافت فهرست پرسنل و شیفت‌ها بمانید."});
+  if(personnelLoadError)reviewIssues.push({target:"module-work",message:personnelLoadError});
+  if(!operatorName)reviewIssues.push({target:"module-work",message:"پرسنل اصلی را انتخاب کنید."});
+  if(isSupportActivity?!activityName:!productName||!module)reviewIssues.push({target:"module-work",message:isSupportActivity?"فعالیت جانبی را انتخاب کنید.":"محصول و ماژول همان محصول را انتخاب کنید."});
+  if(actualMinutes<=0)reviewIssues.push({target:"module-time",message:"ساعت شروع، پایان و توقف باید کارکرد مفید بیشتر از صفر ایجاد کنند."});
+  for(const [index,row] of helpers.entries()){
+    if(!row.personnelId){reviewIssues.push({target:"module-work",message:`پرسنل نفر کمکی ${index+1} را انتخاب کنید یا ردیف خالی را حذف کنید.`});continue;}
+    try{helperMinutes({...row,startTime:row.startTime||startTime,endTime:row.endTime||endTime,downtimeMinutes:row.downtimeMinutes??downtimeMinutes},{startTime,endTime});}catch(reason){reviewIssues.push({target:"module-work",message:`نفر کمکی ${index+1}: ${reason instanceof Error?reason.message:"بازه کار معتبر نیست."}`});}
+  }
+  if(isSupportActivity&&disassemblyActivity(activityName)&&!disassemblySize)reviewIssues.push({target:"module-work",message:"سایز قطعهٔ دمونتاژ را انتخاب کنید."});
+  const hasSupportWork=Boolean(supportWork.partName||supportWork.quantity||supportWork.size||supportWork.productName);
+  if(isSupportActivity&&(['پلیسه‌گیری','اصلاح پک‌های مرجوعی'].includes(activityName)||hasSupportWork)&&(!supportWork.partName.trim()||!supportWork.size.trim()||!Number.isSafeInteger(supportWork.quantity)||supportWork.quantity<=0))reviewIssues.push({target:'module-work',message:'نام قطعه، تعداد صحیح مثبت و سایز فعالیت جانبی را تکمیل کنید.'});
+  if(!isSupportActivity&&module==='تست نشتی')for(const part of leakTestParts(productName))if(leakCounts[part]>leakTotals[part])reviewIssues.push({target:'module-counts',message:`نشتی ${part==='canula'?'کانولا':'اولتراسونیک'} بیشتر از تعداد کل همان قطعه است.`});
+  if(!isSupportActivity){
+    if(!countsBalanced)reviewIssues.push({target:"module-counts",message:"جمع سالم و تعمیری باید برابر تعداد کل باشد."});
+    if(!correctedCountValid)reviewIssues.push({target:"module-counts",message:"تعمیری اصلاح‌شده زیرمجموعه سالم است و نباید بیشتر از آن باشد."});
+    if(previousModuleReturnDetailTotal!==previousModuleReturn||returnRows.some(row=>row.count>0&&!previousParts.includes(row.part)))reviewIssues.push({target:"module-returns",message:"جمع و قطعات مرجوعی را با تعداد مرجوعی و مرحله قبل تطبیق دهید."});
+    if(wasteRows.some(row=>!ownParts.includes(row.part)||!Number.isSafeInteger(row.count)||row.count<=0))reviewIssues.push({target:"module-waste",message:"هر ردیف ضایعات باید قطعه همین ماژول و تعداد صحیح مثبت داشته باشد."});
+  }
+
+  const loadModulePersonnel = useCallback(async () => {
+    setPersonnelLoading(true);
+    setPersonnelLoadError("");
+    try {
+      const response = await fetch("/api/payroll", { cache: "no-store" });
+      const data = await response.json() as { personnel?: PersonnelRecord[]; shifts?: WorkShift[]; error?: string };
+      if (!response.ok) throw new Error(data.error || "فهرست پرسنل دریافت نشد.");
+      setPersonnel(sortPersonnel(data.personnel || []));
+      setShifts(data.shifts || []);
+    } catch (error) { setPersonnelLoadError(error instanceof Error ? error.message : "فهرست پرسنل دریافت نشد."); }
+    finally { setPersonnelLoading(false); }
+  }, []);
+  useEffect(() => { void loadModulePersonnel(); }, [loadModulePersonnel]);
+
+  const assemblyOperators = personnel.filter(isAssemblyPersonnel);
+
+  useEffect(() => {
+    if (
+      moduleProducts.length &&
+      !moduleProducts.some((product) => product.name === productName)
+    )
+      setProductName(moduleProducts[0].name);
+  }, [moduleProducts, productName]);
+
+  useEffect(() => {
+    // A queued route refresh may run after a user's selection; validate the latest value.
+    setModule(current => moduleOptions.includes(current) ? current : moduleOptions[0] || "");
+  }, [module, moduleOptions]);
+
+  useEffect(() => {
+    if (restoringContext.current?.product === productName && restoringContext.current?.module === module) { restoringContext.current = null; return; }
+    restoringContext.current = null;
+    setReturnRows([
+      { part: "", count: 0, reason: "سایر", detail: "" },
+    ]);
+    setPreviousModuleReturn(0);
+    setWasteRows([]);setLeakCounts({canula:0,ultrasonic:0});setLeakTotals({canula:0,ultrasonic:0});
+  }, [productName, module]);
+
+  const saveDraft = (form: HTMLFormElement) => {
+    const values = Object.fromEntries(new FormData(form).entries());
+    try { localStorage.setItem(
+      `bpa-module-draft-${currentUser.id}`,
+      JSON.stringify({
+        version: 7, recordMode: statisticsOnly ? RECORD_MODE_STATISTICS : 'operational', supportWork, leakCounts, leakTotals, disassemblySize, operatorName, operatorPersonnelId, helpers, startTime, endTime, activityType, activityName, workInstruction,
+        values,
+        productName,
+        module,
+        total,
+        healthy,
+        repairRequired,
+        repairedCorrected,
+        washing,
+        previousModuleReturn,
+        actualMinutes,
+        downtimeMinutes,
+        returnRows,
+        wasteRows,
+      }),
+    );
+    setDraftAvailable(true);
+    } catch { setError("ذخیره پیش‌نویس روی این دستگاه ممکن نشد؛ فرم را نبندید."); return; }
+    form.dispatchEvent(new Event("bpa:form-saved", { bubbles: true }));
+    setDraftNotice("پیش‌نویس روی همین دستگاه ذخیره شد؛ هنوز به سوابق تولید اضافه نشده است.");
+  };
+
+  const deleteDraft = async () => {
+    const confirmed = await openDialog({
+      title: "حذف پیش‌نویس این دستگاه",
+      description: "نسخهٔ ذخیره‌شدهٔ این فرم حذف می‌شود. اطلاعاتی که اکنون در فرم باز است تا زمان خروج باقی می‌ماند و هنوز ثبت تولید نیست.",
+      confirmLabel: "حذف پیش‌نویس",
+      tone: "danger",
+    });
+    if (!confirmed) return;
+    try {
+      localStorage.removeItem(`bpa-module-draft-${currentUser.id}`);
+      setDraftAvailable(false);
+      draftForm.current?.dispatchEvent(new Event("bpa:form-unsaved", { bubbles: true }));
+      setDraftNotice("پیش‌نویس ذخیره‌شده حذف شد؛ اطلاعات فرم باز را پیش از خروج ثبت یا دوباره ذخیره کنید.");
+    } catch { setError("حذف پیش‌نویس روی این دستگاه ممکن نشد؛ دوباره تلاش کنید."); }
+  };
+
+  const applyDraft = () => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(`bpa-module-draft-${currentUser.id}`) || "null");
+      if (!saved || typeof saved !== "object" || !moduleProducts.some(product => product.name === saved.productName)) throw new Error("محصول پیش‌نویس در فهرست جاری نیست؛ ابتدا تعاریف را بررسی کنید.");
+      if(canChoosePhysicalMode)setPhysicalMode(productionRecordModeForUser(currentUser,saved.recordMode)==='operational');
+      restoringContext.current = { product: saved.productName, module: String(saved.module || "") };
+      setProductName(saved.productName); setModule(String(saved.module || ""));
+      const count = (value: unknown) => Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : 0;
+      setTotal(count(saved.total)); setHealthy(count(saved.healthy)); setRepairRequired(count(saved.repairRequired)); setRepairedCorrected(count(saved.repairedCorrected));
+      setWashing(count(saved.washing)); setPreviousModuleReturn(count(saved.previousModuleReturn)); setDowntimeMinutes(count(saved.downtimeMinutes));
+      setOperatorName(String(saved.operatorName || "")); setOperatorPersonnelId(String(saved.operatorPersonnelId || ""));
+      setHelpers(Array.isArray(saved.helpers) ? saved.helpers : []);
+      setStartTime(String(saved.startTime || "07:00")); setEndTime(String(saved.endTime || "17:00"));
+      setActivityType(saved.activityType === "support" ? "support" : "production"); setActivityName(String(saved.activityName || ""));
+      setWorkInstruction(String(saved.workInstruction || ""));
+      setLeakCounts({canula:count(saved.leakCounts?.canula),ultrasonic:count(saved.leakCounts?.ultrasonic)});
+      setLeakTotals({canula:count(saved.leakTotals?.canula),ultrasonic:count(saved.leakTotals?.ultrasonic)});setDisassemblySize(String(saved.disassemblySize||""));
+      setSupportWork(saved.supportWork||emptySupportWork());
+      setReturnRows(Array.isArray(saved.returnRows) ? saved.returnRows : []); setWasteRows(Array.isArray(saved.wasteRows) ? saved.wasteRows : []);
+      setInventoryPreview(null);
+      window.requestAnimationFrame(() => {
+        for (const [name, value] of Object.entries(saved.values || {})) {
+          const field = draftForm.current?.elements.namedItem(name);
+          if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement || field instanceof HTMLTextAreaElement) || field.type === "hidden") continue;
+          const proto = field instanceof HTMLSelectElement ? HTMLSelectElement.prototype : field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+          Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(field, String(value ?? ""));
+          field.dispatchEvent(new Event("input", { bubbles: true })); field.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        draftForm.current?.dispatchEvent(new Event("bpa:form-saved", { bubbles: true }));
+      });
+      setDraftRevision(value => value + 1);
+      setDraftNotice("پیش‌نویس بازیابی شد؛ پرسنل، شیفت و موجودی را پیش از ثبت بررسی کنید.");
+    } catch (error) { setError(error instanceof Error ? error.message : "پیش‌نویس خوانده نشد."); }
+  };
+
+  const restoreDraft=()=>void requestFormContextChange(draftForm.current,applyDraft);
+
+  const clearModuleEntry=()=>{setLeakCounts({canula:0,ultrasonic:0});setLeakTotals({canula:0,ultrasonic:0});setTotal(0);setHealthy(0);setRepairRequired(0);setRepairedCorrected(0);setWashing(0);setPreviousModuleReturn(0);setReturnRows([]);setWasteRows([]);setHelpers([]);setSupportWork(emptySupportWork());setWorkInstruction("");setInventoryPreview(null);setSavedId("");setError("");setDraftRevision(value=>value+1);};
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if(saving)return;
+    if(reviewIssues.length){setError(reviewIssues[0].message);focusReviewTarget(draftForm.current,reviewIssues[0].target);return;}
+    setSaving(true);
+    setError("");
+    setSavedId("");setSavedConsumption(undefined);setRefreshWarning("");
+    const form = new FormData(event.currentTarget);
+    try {
+      const response = await operationFetch("/api/module-records", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...(statisticsOnly?{recordMode:RECORD_MODE_STATISTICS,inventoryPolicy:'if_available'}:{}),
+          workDate: form.get("workDate"),
+          operatorUserId: operatorPersonnelId,
+          operatorPersonnelId,
+          helpers: helpers.map(row => ({ personnelId: row.personnelId, startTime: row.startTime || startTime, endTime: row.endTime || endTime, downtimeMinutes: row.downtimeMinutes ?? downtimeMinutes })),
+          operatorName,
+          shift: form.get("shift"),
+          activityType,
+          activityName,
+          moduleName: isSupportActivity ? activityName : module,
+          productName: isSupportActivity ? "" : productName,
+          // This form has no work-order selection; do not invent an order ID.
+          workOrder: "",
+          totalCount: isSupportActivity ? 0 : total,
+          healthyCount: isSupportActivity ? 0 : healthy,
+          repairedCount: isSupportActivity ? 0 : repairedCorrected,
+          repairPendingCount: isSupportActivity ? 0 : repairRequired,
+          washingCount: isSupportActivity ? 0 : washing,
+          returnedCount: isSupportActivity ? 0 : previousModuleReturn,
+          startTime,
+          endTime,
+          actualMinutes,
+          downtimeMinutes,
+          downtimeReason: form.get("downtimeReason"),
+          previousModuleReturnDetails: isSupportActivity ? [] : returnRows.filter(
+            (row) => Number(row.count) > 0,
+          ),
+          wasteRows: isSupportActivity ? [] : wasteRows,
+          needleType: !isSupportActivity && ["ربات سوزن","QC سوزن"].includes(module) ? form.get("needleType") : "",
+          performanceMinPerHour: isSupportActivity || helpers.length ? 0 : performanceStandard?.minPerHour || 0,
+          performanceMaxPerHour: isSupportActivity || helpers.length ? 0 : performanceStandard?.maxPerHour || 0,
+          notes: form.get("notes"),
+          workInstruction,supportWork:isSupportActivity&&hasSupportWork?supportWork:undefined,jawCondition:!isSupportActivity&&["مونتاژ فک فلزی","QC مرحلهٔ نهایی"].includes(module)?form.get("jawCondition"):undefined,disassemblySize:isSupportActivity?disassemblySize:undefined,
+          leakTests:!isSupportActivity&&module==='تست نشتی'?leakTestParts(productName).map(part=>({part,totalCount:leakTotals[part],leakCount:leakCounts[part]})):undefined,
+          defectRows: module==='تست نشتی'?leakTestParts(productName).map(part=>({reason:part==='canula'?'نشتی کانولا':'نشتی اولتراسونیک',count:leakCounts[part]})).filter(row=>row.count>0):[],
+        }),
+      }, currentUser.id);
+      const data = (await response.json()) as {
+        record?: { id?: string;consumption?:ProductionConsumption|null };
+        error?: string;
+      };
+      if (!response.ok) throw new Error(data.error || "ثبت فرم انجام نشد.");
+      try { localStorage.removeItem(`bpa-module-draft-${currentUser.id}`); setDraftAvailable(false); } catch {}
+      markFormSaved(draftForm.current);
+      setSavedId(data.record?.id || "ثبت جدید");
+      setSavedConsumption(data.record?.consumption);
+      setRefreshWarning(await refreshCommittedRecord(onSaved));
+    } catch (submitError) {
+      setError(
+        submitError instanceof Error
+          ? submitError.message
+          : "ثبت فرم انجام نشد.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const requestModuleCorrection = async (record: ModuleRecord) => {
+    const values = await openDialog({
+      title: "ثبت اصلاحیه فرم ماژول",
+      description:
+        "فرم اصلی قفل می‌ماند و اصلاحیه با تاریخ، ساعت و نام کاربر ذخیره می‌شود.",
+      confirmLabel: "ثبت اصلاحیه",
+      fields: [
+        {
+          name: "reason",
+          label: "علت اصلاحیه",
+          type: "textarea",
+          required: true,
+        },
+        {
+          name: "details",
+          label: "شرح مقدار یا اطلاعات صحیح",
+          type: "textarea",
+        },
+      ],
+    });
+    if (!values?.reason.trim()) return;
+    const response = await fetch("/api/form-corrections", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sourceType: "module",
+        sourceId: record.id,
+        reason: values.reason,
+        correctionData: { details: values.details },
+      }),
+    });
+    const data = (await response.json()) as { error?: string };
+    if (!response.ok) {
+      setError(data.error || "ثبت اصلاحیه انجام نشد.");
+      return;
+    }
+    setSavedId("اصلاحیه با سابقه ثبت شد");
+    window.setTimeout(() => setSavedId(""), 4000);
+  };
+
+  if (!canRecord) return (
+    <section className="form-page module-readonly">
+      <AssemblyOpeningStock />
+      <ComponentProcessing />
+      <OperationRecovery endpoint="/api/module-records" userId={currentUser.id} canCancel={false} onResolved={onSaved} />
+      <div className="welcome-row compact"><div><p className="eyebrow">ثبت آمار ماژول · فقط مشاهده</p><h1>گزارش آمار ماژول</h1><p className="muted">نقش شما اجازهٔ مشاهده دارد؛ برای ثبت یا اصلاح، سطح «ثبت» یا «ویرایش» این بخش را در مدیریت نقش‌ها فعال کنید.</p></div><span className="draft-chip">● فقط مشاهده</span></div>
+      <div className="notice"><div className="pulse" /><span>فرم ثبت برای این نقش بسته است و هیچ درخواست ثبتی از این صفحه ارسال نمی‌شود.</span></div>
+      <article className="panel table-panel"><div className="panel-head"><div><h3>آخرین ثبت‌های ماژول</h3><p>تاریخچهٔ قابل مشاهده برای این نقش</p></div><span className="badge blue">{historyLoading ? "در حال دریافت…" : historyError ? "دریافت ناموفق" : `${formatNumber(records.length)} ردیف`}</span></div><div className="table-wrap module-readonly-table"><SortableTable className="mobile-card-table"><thead><tr><th>تاریخ</th><th>محصول / ماژول</th><th>اپراتور</th><th>تعداد کل</th><th>سالم</th><th>شیفت</th><th>مرجوعی / ضایعات قطعات</th></tr></thead><tbody>{records.length ? records.map((record) => <tr key={record.id}><td data-label="تاریخ">{displayDigits(record.workDate)}</td><td data-label="محصول / ماژول">{record.productName} · {record.moduleName}{isStatisticsRecord(record)&&<ProductionConsumptionStatus record={record}/>}<OperationDetails value={record.operationDetails} /></td><td data-label="اپراتور">{record.operatorName}{record.helpers?.map(helper => <small className="table-subline" key={helper.personnelId}>کمکی: {helper.name} · {helper.startTime} تا {helper.endTime} · {formatNumber(helper.actualMinutes)} دقیقه</small>)}</td><td data-label="تعداد کل">{formatNumber(record.totalCount)}</td><td data-label="سالم">{formatNumber(record.healthyCount)}</td><td data-label="شیفت">{record.shift}</td><td data-label="مرجوعی / ضایعات قطعات"><details><summary>مشاهده جزئیات</summary>{parseReturnDetails(record.previousModuleReturnDetails).map((row, i) => <p key={`return-${i}`}>مرجوعی: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}{(record.wasteRows || []).map((row, i) => <p key={`waste-${i}`}>ضایعات: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}</details></td></tr>) : <tr><td colSpan={7} className="empty-cell">{historyLoading ? "در حال دریافت سوابق…" : historyError ? "دریافت سوابق ناموفق بود؛ از دکمه تلاش دوباره استفاده کنید." : "هنوز رکوردی برای نمایش وجود ندارد."}</td></tr>}</tbody></SortableTable></div></article>
+      {dialogNode}
+    </section>
+  );
+  return (
+    <section className="form-page">
+      <AssemblyOpeningStock />
+      <ComponentProcessing />
+      <div className="welcome-row compact">
+        <div>
+          <p className="eyebrow">فرم روزانه اپراتور</p>
+          <h1>ثبت آمار ماژول</h1>
+          <p className="muted">
+            برای هر کار، پرسنل اصلی و در صورت نیاز نفرات کمکی را مشخص کنید.
+          </p>
+        </div>
+        <span className="draft-chip">پیش‌نویس روی این دستگاه</span>
+      </div>
+      {canChoosePhysicalMode&&<div role="group" aria-label="نوع ثبت جدید" className="panel">
+        <p>نوع ثبت جدید</p>
+        <button type="button" className="secondary" aria-pressed={!physicalMode} disabled={saving} onClick={()=>{if(physicalMode)void requestFormContextChange(draftForm.current,()=>{clearModuleEntry();setPhysicalMode(false);});}}>ثبت آمار</button>{" "}
+        <button type="button" className="secondary" aria-pressed={physicalMode} disabled={saving} onClick={()=>{if(!physicalMode)void requestFormContextChange(draftForm.current,()=>{clearModuleEntry();setPhysicalMode(true);});}}>ثبت با گردش انبار</button>
+        <p className="form-hint">ثبت با گردش انبار فقط برای کار جدید با موجودی واقعی و مسیر مصوب است؛ مواد مصرف و خروجی ساخته می‌شود. آمارهای قبلی را دوباره ثبت نکنید.</p>
+      </div>}
+      <div className="module-layout">
+        <form key={draftRevision} ref={draftForm} className="panel module-form" onSubmit={submit}>
+          <OperationRecovery endpoint="/api/module-records" userId={currentUser.id} onResolved={async(result)=>{
+            setError("");
+            if(result.status==="committed"){
+              try { localStorage.removeItem(`bpa-module-draft-${currentUser.id}`);setDraftAvailable(false); } catch {}
+              setTotal(0);setHealthy(0);setRepairRequired(0);setRepairedCorrected(0);setWashing(0);setPreviousModuleReturn(0);setReturnRows([]);setWasteRows([]);
+            }
+            if(result.status==="committed"){setSavedId("ثبت بازیابی‌شده");setSavedConsumption(undefined);try{const response=await fetch("/api/module-records"),data=await response.json();if(response.ok)setSavedConsumption(data.records?.find((record:ModuleRecord)=>record.id===result.documentId)?.consumption);}catch{}setRefreshWarning(await refreshCommittedRecord(onSaved));}
+            else await onSaved();
+          }} />
+          {savedId&&<div className="module-save-receipt" role="status"><strong>فرم ثبت شد · {savedId}</strong>{statisticsOnly&&(savedConsumption!==undefined?<ProductionConsumptionStatus record={{consumption:savedConsumption}}/>:<p>وضعیت مصرف را از رسید موجود در سوابق بررسی کنید.</p>)}{refreshWarning&&<p>{refreshWarning}</p>}</div>}
+          {error&&<div className="form-error" role="alert">{readableError(error)}</div>}
+          <FormReview issues={reviewIssues} formRef={draftForm} busy={saving}/>
+          {statisticsOnly&&<p className="form-hint">اگر مواد کافی باشد، مصرف واقعی هم ثبت می‌شود؛ در صورت کمبود فقط آمار ذخیره می‌شود.</p>}
+          <fieldset disabled={saving} className="module-fields">
+          {draftNotice && <div className="notice" role="status">{draftNotice}</div>}
+          {draftAvailable && <div className="notice module-draft-actions"><span>پیش‌نویس ذخیره‌شده دارید.</span> <button type="button" className="secondary" onClick={restoreDraft}>بازیابی پیش‌نویس</button> <button type="button" className="secondary red-text" onClick={() => void deleteDraft()}>حذف پیش‌نویس</button></div>}
+          {personnelLoading && <p role="status">در حال دریافت پرسنل و شیفت‌ها…</p>}
+          <div className="form-section-head" data-review-target="module-work" tabIndex={-1}>
+            <span>۱</span>
+            <div>
+              <h3>مشخصات کار</h3>
+              <p>ماژول انجام‌شده را انتخاب کنید.</p>
+            </div>
+          </div>
+          <div className="fields four">
+            <JalaliDatePicker
+              label="تاریخ"
+              name="workDate"
+              defaultValue={toJalaliString(new Date())}
+            />
+            <label>
+              نوع ثبت
+              <select
+                data-form-context="true" name="activityType"
+                value={activityType}
+                onChange={(event) => {
+                  const next = event.target.value as "production" | "support";
+                  void changeFormSelect(event,activityType,()=>{clearModuleEntry();setActivityType(next);if(next==="production")setActivityName("");});
+                }}
+              >
+                <option value="production">تولید مستقیم محصول</option>
+                <option value="support">فعالیت جانبی / پشتیبان</option>
+              </select>
+            </label>
+            {isSupportActivity ? (
+              <label>
+                فعالیت جانبی
+                <select data-form-context="true" value={activityName} onChange={event=>void changeFormSelect(event,activityName,value=>{clearModuleEntry();setActivityName(value);})} required>
+                  <option value="">انتخاب فعالیت</option>
+                  {supportActivities.map((item) => <option key={item} value={item}>{item}</option>)}
+                </select>
+              </label>
+            ) : (
+              <label>
+                محصول
+                <select
+                  value={productName}
+                  data-form-context="true" onChange={event=>void changeFormSelect(event,productName,value=>{clearModuleEntry();setProductName(value);setModule("");})}
+                  required
+                >
+                  <option value="">انتخاب محصول</option>
+                  {moduleProducts.map((product) => <option key={product.id} value={product.name}>{product.name}{product.shared?" · فعالیت مشترک":" · محصول مشخص"}</option>)}
+                </select>
+              </label>
+            )}
+            <PersonnelPicker label="پرسنل" value={operatorPersonnelId} people={assemblyOperators}
+              disabled={saving || personnelLoading || Boolean(personnelLoadError)}
+              unavailable={helpers.map(row => row.personnelId)}
+              onChange={id => { setOperatorPersonnelId(id); setOperatorName(assemblyOperators.find(person => person.id === id)?.fullName || ""); }} />
+            <small className="form-hint">{formatNumber(assemblyOperators.length)} نفر فعال در مونتاژ، بسته‌بندی و سرپرستی تولید؛ نام و کد پرسنلی قابل جست‌وجو است.</small>
+            <label>
+              شیفت
+              <select name="shift" defaultValue={shifts.find((shift) => Boolean(shift.isActive))?.code || "1"}>
+                {shifts.filter((shift) => Boolean(shift.isActive)).map((shift) => <option value={shift.code} key={shift.id}>{shift.name} · {shift.startTime} تا {shift.endTime}</option>)}
+              </select>
+            </label>
+          </div>
+          <section className="module-helpers" aria-label="نفرات کمکی">
+            <div className="panel-head"><div><h3>نفر کمکی</h3><p>اگر این کار را با هم انجام داده‌اید، نفر کمکی را اضافه کنید. تعداد تولید یک‌بار و زمان هر نفر جدا حساب می‌شود.</p></div>
+              <button type="button" className="secondary" disabled={saving || personnelLoading || Boolean(personnelLoadError) || helpers.length >= 20} onClick={() => setHelpers(rows => [...rows, { id: crypto.randomUUID(), personnelId: "", startTime: "", endTime: "", downtimeMinutes: null }])}>+ افزودن نفر کمکی</button>
+            </div>
+            {helpers.map((helper, index) => {
+              const start = helper.startTime || startTime, end = helper.endTime || endTime, stop = helper.downtimeMinutes ?? downtimeMinutes;
+              let minutes = 0, warning = "";
+              try { minutes = helperMinutes({ startTime: start, endTime: end, downtimeMinutes: stop }, { startTime, endTime }); } catch (error) { warning = error instanceof Error ? error.message : "زمان را بررسی کنید."; }
+              const update = (patch: Partial<typeof helper>) => setHelpers(rows => rows.map(row => row.id === helper.id ? { ...row, ...patch } : row));
+              return <div className="module-helper-card" key={helper.id}>
+                <div className="panel-head"><b>نفر کمکی {formatNumber(index + 1)}</b><button type="button" className="row-delete" aria-label={`حذف نفر کمکی ${index + 1}`} disabled={saving} onClick={() => setHelpers(rows => rows.filter(row => row.id !== helper.id))}>حذف نفر کمکی</button></div>
+                <div className="fields two">
+                  <PersonnelPicker label="انتخاب نفر کمکی" value={helper.personnelId} people={assemblyOperators} disabled={saving}
+                    unavailable={[operatorPersonnelId, ...helpers.filter(row => row.id !== helper.id).map(row => row.personnelId)]}
+                    onChange={id => update({ personnelId: id })} />
+                  <label>توقف نفر کمکی (دقیقه)<input type="number" min="0" step="1" value={stop || ""} disabled={saving} onChange={event => update({ downtimeMinutes: Number(event.target.value) })} /></label>
+                  <div className="time-field">شروع کمک<Time24Picker label="شروع کمک" required value={start} disabled={saving} onChange={value => update({ startTime: value })} /></div>
+                  <div className="time-field">پایان کمک<Time24Picker label="پایان کمک" required value={end} disabled={saving} onChange={value => update({ endTime: value })} /></div>
+                </div>
+                <p className={warning ? "form-error" : "form-hint"}>{warning || `کارکرد مفید نفر کمکی: ${formatNumber(minutes)} دقیقه`}</p>
+              </div>;
+            })}
+            {helpers.length > 0 && <p className="form-hint">زمان‌های اولیه از بازه کار اصلی گرفته می‌شوند؛ اگر نفر کمکی بخشی از زمان حضور داشته، ساعت و توقف او را اصلاح کنید.</p>}
+          </section>
+          {!isSupportActivity && <>
+            <label className="full-field">
+              نام ماژول
+              <select name="moduleName" value={module} data-form-context="true" onChange={event=>void changeFormSelect(event,module,value=>{clearModuleEntry();setModule(value);})} required disabled={!productName || !moduleOptions.length}>
+                <option value="">{productName ? moduleOptions.length ? "انتخاب ماژول" : "برای این محصول هنوز ماژول تعریف نشده" : "ابتدا محصول را انتخاب کنید"}</option>
+                {['main','packaging'].map(group=><optgroup key={group} label={group==='packaging'?'ماژول‌های بسته‌بندی':'ماژول‌های اصلی'}>{availableModules.filter(item=>item.group===group).map(row=><option key={row.label} value={row.label}>{row.title||row.label}</option>)}</optgroup>)}
+              </select>
+            </label>
+            {["ربات سوزن","QC سوزن"].includes(module) && <label>نوع سوزن<select name="needleType" required defaultValue=""><option value="" disabled>انتخاب نوع سوزن</option><option value="fire">فایر</option><option value="final">محصول نهایی</option></select></label>}
+            {["مونتاژ فک فلزی","QC مرحلهٔ نهایی"].includes(module)&&<label>وضعیت فک فلزی<select name="jawCondition" required defaultValue=""><option value="">انتخاب وضعیت</option><option value="new">نو</option><option value="disassembled">دمونتاژی</option></select></label>}
+            <div className="context-strip">
+              <span>محصول مرتبط</span><b>{productName || "انتخاب نشده"}</b>
+              <span>ماژول‌های قابل انتخاب</span><b>{formatNumber(moduleOptions.length)} مورد</b>
+            </div>
+          </>}
+          {isSupportActivity && <div className="context-strip"><span>ثبت ساعت فعالیت</span><b>{activityName || "انتخاب نشده"}</b><span>خروجی و ضایعات تزریق</span><b>فقط در فرم تخصصی تزریق</b></div>}
+
+          {!isSupportActivity && isSharedTrocar(productName) && <p className="form-hint">این انتخاب فقط برای فعالیت مشترک است؛ موجودی و خروج سینگل/دوقلو مستقل می‌مانند. برای بسته‌بندی محصول مشخص را انتخاب کنید.</p>}
+          {isSupportActivity&&disassemblyActivity(activityName)&&<label>سایز قطعهٔ دمونتاژ<select name="disassemblySize" required value={disassemblySize} onChange={e=>setDisassemblySize(e.target.value)}><option value="">انتخاب سایز</option>{['5','10','12'].map(size=><option value={size} key={size}>{displayDigits(size)}</option>)}</select></label>}
+          {isSupportActivity&&!disassemblyActivity(activityName)&&<SupportWorkFields value={supportWork} onChange={setSupportWork} products={moduleProducts} partNames={bomLines.map(line=>line.itemName)} required={['پلیسه‌گیری','اصلاح پک‌های مرجوعی'].includes(activityName)}/>}
+          {!statisticsOnly&&!isSupportActivity&&<p className="form-hint">پیش‌تولید ماژول به برنامه یا دستور ابلاغ‌شده وابسته نیست؛ مواد از موجودی آزاد مونتاژ مصرف می‌شوند. اعلام تولید محصول نهایی همچنان از دستور تولید انجام می‌شود.</p>}
+          {!isSupportActivity && module==='تست نشتی' && <section className="panel"><h3>آمار مستقل تست نشتی</h3>{leakTestParts(productName).map(part=><div className="fields three" key={part}><label>تعداد کل {part==='canula'?'کانولا':'اولتراسونیک'}<IntegerInput value={leakTotals[part]} onValueChange={value=>setLeakTotals(c=>({...c,[part]:value}))}/></label><label>نشتی {part==='canula'?'کانولا':'اولتراسونیک'}<IntegerInput value={leakCounts[part]} onValueChange={value=>setLeakCounts(c=>({...c,[part]:value}))}/></label><p>سالم: {formatNumber(Math.max(0,leakTotals[part]-leakCounts[part]))}</p></div>)}<p className="form-hint">هر ایراد با تعداد کل همان قطعه کنترل می‌شود؛ آمار پایین جمع آزمون‌هاست و موجودی جدید ایجاد نمی‌کند.</p></section>}
+          {!isSupportActivity && STAPLER_STAGES.find(stage => stage.name === module)?.qualityOnly && <p className="form-hint">این عملیات، تعداد انجام‌شده و نفرـساعت را ثبت می‌کند؛ تعداد ثبت‌شده دوباره به موجودی محصول یا ماژول اضافه نمی‌شود.</p>}
+          {!isSupportActivity && <>
+          <div className="form-section-head separated">
+            <span>۲</span>
+            <div>
+              <h3>آمار تولید</h3>
+              <p>تعداد قطعات این بازه کاری را وارد کنید.</p>
+            </div>
+          </div>
+          <div className="fields four numeric-fields">
+            <label htmlFor="module-total-count">
+              تعداد کل
+              <IntegerInput id="module-total-count" disabled={module==='تست نشتی'} data-review-target="module-counts" value={total} onValueChange={setTotal} />
+            </label>
+            <label className="healthy" htmlFor="module-healthy-count">
+              تعداد سالم
+              <IntegerInput id="module-healthy-count" disabled={module==='تست نشتی'} value={healthy} onValueChange={setHealthy} />
+            </label>
+            <label htmlFor="module-repair-count">
+              تعداد تعمیری
+              <IntegerInput
+                id="module-repair-count" disabled={module==='تست نشتی'}
+                value={repairRequired}
+                onValueChange={setRepairRequired}
+              />
+            </label>
+            <label className="healthy" htmlFor="module-repaired-corrected-count">
+              تعمیری اصلاح‌شده
+              <IntegerInput
+                id="module-repaired-corrected-count"
+                value={repairedCorrected}
+                onValueChange={setRepairedCorrected}
+              />
+              <small className="table-subline">زیرمجموعه تعداد سالم</small>
+            </label>
+            <label htmlFor="module-previous-return-count">
+              مرجوعی ماژول قبل
+              <IntegerInput
+                id="module-previous-return-count"
+                value={previousModuleReturn}
+                onValueChange={setPreviousModuleReturn}
+              />
+            </label>
+            <label htmlFor="module-washing-count">
+              تعداد شست‌وشو
+              <IntegerInput id="module-washing-count" value={washing} onValueChange={setWashing} />
+            </label>
+          </div>
+          <div
+            className={`balance-check ${countsBalanced && correctedCountValid ? "ok" : "bad"}`}
+          >
+            <span>{countsBalanced && correctedCountValid ? "✓" : "!"}</span>
+            <div>
+              <b>
+                {countsBalanced && correctedCountValid
+                  ? "تراز تعداد صحیح است"
+                  : !countsBalanced
+                    ? "تعداد کل باید برابر سالم + تعمیری باشد"
+                    : "تعمیری اصلاح‌شده نمی‌تواند از تعداد سالم بیشتر باشد"}
+              </b>
+              <small>
+                تعمیری اصلاح‌شده داخل تعداد سالم است و دوباره به تعداد کل اضافه
+                نمی‌شود. مرجوعی ماژول قبل نیز آمار مرحله قبلی است.
+              </small>
+            </div>
+            <strong>نسبت سالم به کل {yieldRate === null ? "—" : `${yieldRate.toLocaleString("fa-IR")}٪`}</strong>
+          </div>
+
+          </>}
+          <div className="form-section-head separated" data-review-target="module-time" tabIndex={-1}>
+            <span>{isSupportActivity ? "۲" : "۳"}</span>
+            <div>
+              <h3>زمان و توقف</h3>
+              <p>زمان خالص کارکرد از زمان حضور جدا ثبت می‌شود.</p>
+            </div>
+          </div>
+          <div className="fields three">
+            <div className="time-field">
+              ساعت شروع
+              <Time24Picker name="startTime" label="شروع کار" value={startTime} onChange={setStartTime} required/>
+            </div>
+            <div className="time-field">
+              ساعت پایان
+              <Time24Picker name="endTime" label="پایان کار" value={endTime} onChange={setEndTime} required/>
+            </div>
+            <label>
+              کارکرد مفید (دقیقه)
+              <input
+                name="actualMinutes"
+                type="number"
+                value={actualMinutes}
+                readOnly
+                aria-readonly="true"
+              />
+              <small className="table-subline">پایان − شروع − توقف</small>
+            </label>
+          </div>
+          <div className="fields two">
+            <label>
+              مدت توقف (دقیقه)
+              <input
+                name="downtimeMinutes"
+                type="number"
+                min="0"
+                value={downtimeMinutes || ""}
+                onChange={(event) =>
+                  setDowntimeMinutes(Math.max(0, Number(event.target.value)))
+                }
+              />
+            </label>
+            <label>
+              علت توقف
+              <select name="downtimeReason" defaultValue="">
+                <option value="">بدون توقف</option>
+                <option>تنظیم دستگاه</option>
+                <option>کمبود قطعه</option>
+                <option>انتظار QC</option>
+                <option>استراحت</option>
+                <option>سایر</option>
+              </select>
+            </label>
+          </div>
+          {!isSupportActivity && <div
+            className={`balance-check ${performanceResult === "داخل بازه" ? "ok" : ["کمتر از حداقل", "بالاتر از حداکثر"].includes(performanceResult) ? "bad" : ""}`}
+          >
+            <span>◷</span>
+            <div>
+              <b>ارزیابی عملکرد با ساعت مفید</b>
+              <small>
+                ساعت مفید: {formatNumber(actualMinutes)} دقیقه (شروع تا پایان، منهای توقف).
+                {helpers.length > 0
+                  ? " برای ثبت چندنفره، استاندارد تیمی یا نفرـساعت باید تأیید شود؛ ارزیابی فردی اعمال نمی‌شود. ثبت آمار و زمان نفرات مجاز است."
+                  : performanceStandard
+                    ? ` استاندارد: ${formatNumber(performanceStandard.minPerHour)} تا ${formatNumber(performanceStandard.maxPerHour)} عدد سالم در ساعت · خروجی سالم: ${formatNumber(performanceOutput)} · بازهٔ ارزیابی این زمان (مانع ثبت نیست): ${formatNumber(Math.round(expectedMinimum))} تا ${formatNumber(Math.round(expectedMaximum))}`
+                    : " برای این ماژول حداقل و حداکثر تعداد سالم در یک ساعت باید تعریف شود؛ برای هر ساعت تعریف جدا لازم نیست. ثبت آمار مجاز است و بدون استاندارد قضاوت عملکرد انجام نمی‌شود."}
+              </small>
+            </div>
+            <strong>{performanceResult}</strong>
+          </div>}
+          {personnelLoadError && <div className="form-error" role="alert">{readableError(personnelLoadError)} <button type="button" onClick={() => void loadModulePersonnel()}>دریافت دوباره فهرست پرسنل</button></div>}
+
+          {!isSupportActivity && <>
+          <div className="form-section-head separated" data-review-target="module-returns" tabIndex={-1}>
+            <span>۴</span>
+            <div>
+              <h3>مرجوعی ماژول قبل به تفکیک قطعه</h3>
+              <p>
+                قطعه معیوبی که از مرحله قبل تحویل شده است اینجا ثبت می‌شود تا
+                به عملکرد ماژول فعلی نسبت داده نشود.
+              </p>
+            </div>
+          </div>
+          <p className="form-hint">{previousSources.length ? `منبع طبق BOM: ${previousSources.map(row => row.label).join("، ")}` : "قطعات ورودی همین ماژول قابل انتخاب‌اند؛ فقط قطعه معیوب تحویل‌گرفته‌شده از مرحله قبل را ثبت کنید. ترتیب مراحل از روی شماره حدس زده نمی‌شود."}</p>
+          {returnRows.length ? returnRows.map((row, index) => (
+            <div className="defect-row detailed" key={index}>
+              <select
+                value={row.part}
+                aria-label={`قطعه مرجوعی ${index + 1}`}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  setReturnRows(all => updateDetailRow(all, index, "part", value));
+                }}
+              >
+                <option value="">انتخاب قطعه مرحله قبل</option>
+                {previousParts.map((part) => (
+                  <option key={part}>{part}</option>
+                ))}
+              </select>
+              <IntegerInput
+                value={row.count}
+                onValueChange={(count) =>
+                  setReturnRows((all) =>
+                    all.map((item, i) =>
+                      i === index ? { ...item, count } : item,
+                    ),
+                  )
+                }
+                aria-label={`تعداد مرجوعی ماژول قبل ${index + 1}`}
+              />
+              <select
+                value={row.reason}
+                aria-label={`علت مرجوعی ${index + 1}`}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  setReturnRows(all => updateDetailRow(all, index, "reason", value));
+                }}
+              >
+                {(returnReasonOptions.length
+                  ? returnReasonOptions
+                  : scrapReasonOptions
+                ).map((reason) => (
+                  <option key={reason}>{reason}</option>
+                ))}
+              </select>
+              <input
+                value={row.detail}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  setReturnRows(all => updateDetailRow(all, index, "detail", value));
+                }}
+                placeholder="شرح دقیق عیب / محل خرابی"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  setReturnRows((all) =>
+                    all.filter((_, i) => i !== index),
+                  )
+                }
+                aria-label="حذف ردیف"
+              >
+                ×
+              </button>
+            </div>
+          )) : (
+            <div className="form-hint">هنوز ردیف مرجوعی ثبت نشده است؛ برای افزودن ردیف روی دکمه زیر بزنید.</div>
+          )}
+          <div
+            className={`form-hint ${previousModuleReturn === previousModuleReturnDetailTotal ? "" : "form-error"}`}
+          >
+            جمع جزئیات مرجوعی ماژول قبل: {formatNumber(previousModuleReturnDetailTotal)} از{" "}
+            {formatNumber(previousModuleReturn)}
+          </div>
+          <button
+            type="button"
+            className="add-row"
+            onClick={() =>
+              setReturnRows((all) => [
+                ...all,
+                {
+                  part: "",
+                  count: 0,
+                  reason: "سایر",
+                  detail: "",
+                },
+              ])
+            }
+          >
+            ＋ افزودن ردیف مرجوعی
+          </button>
+          </>}
+          {!isSupportActivity && <section aria-label="ضایعات قطعات ماژول" data-review-target="module-waste" tabIndex={-1}>
+            <h3>ضایعات به تفکیک قطعه</h3>
+            {!statisticsOnly && STAPLER_STAGES.find(stage => stage.name === module)?.inputs.filter(input => input.kind === "reusable").map(input => <p className="form-hint" key={input.name}>{input.name}: ابزار گردشی خط است؛ مصرف استاندارد صفر و کسر موجودی فقط بابت ضایعات ثبت‌شده انجام می‌شود.</p>)}
+            <p className="form-hint">{statisticsOnly?'ضایعات همراه آمار ثبت می‌شوند؛ مصرف واقعی فقط با مسیر معتبر و موجودی کامل، یک‌باره ثبت می‌شود.':/کلیپس/.test(productName)?'ضایعات ورودی مرحله و بلیستر، تایوک و گریدپیپر همین سایز قابل ثبت است؛ مقدار ضایعات از موجودی واقعی مونتاژ کسر می‌شود.':'هر ردیف، تعداد قطعه ضایع‌شده همین ماژول است؛ با تعداد ماژول‌های تولیدشده جمع نمی‌شود و مرجوعی مرحله قبل نیست.'}</p>
+            {wasteRows.map((row, index) => <div className="defect-row detailed" key={index}>
+              <select aria-label={`قطعه ضایعات ${index + 1}`} value={row.part} required onChange={event => { const value = event.currentTarget.value; setWasteRows(all => updateDetailRow(all, index, "part", value)); }}>
+                <option value="">انتخاب قطعهٔ ضایعات</option>{ownParts.map(part => <option key={part} value={part}>{modulePartLabel(part,productName)}</option>)}
+              </select>
+              <IntegerInput aria-label={`تعداد ضایعات ${index + 1}`} value={row.count} onValueChange={value => setWasteRows(all => updateDetailRow(all, index, "count", value))} />
+              <input aria-label={`علت ضایعات ${index + 1}`} placeholder="علت ضایعات" value={row.reason} onChange={event => { const value = event.currentTarget.value; setWasteRows(all => updateDetailRow(all, index, "reason", value)); }} />
+              <input aria-label={`شرح ضایعات ${index + 1}`} placeholder="شرح" value={row.detail} onChange={event => { const value = event.currentTarget.value; setWasteRows(all => updateDetailRow(all, index, "detail", value)); }} />
+              <button type="button" aria-label={`حذف ضایعات ${index + 1}`} onClick={() => setWasteRows(all => all.filter((_, i) => i !== index))}>×</button>
+            </div>)}
+            <button type="button" className="add-row" onClick={() => setWasteRows(all => [...all, { part: "", count: 0, reason: "", detail: "" }])}>افزودن ردیف ضایعات</button>
+          </section>}
+          {!statisticsOnly && !isSupportActivity && (productFlowOptions?.active||availableModules.some(row => STAPLER_STAGES.some(stage => stage.name === row.label))) && <section className="inventory-preview" aria-label="پیش‌نمایش اثر ثبت">
+            <button type="button" className="secondary" disabled={previewLoading || total <= 0} onClick={() => void previewInventory()}>{previewLoading ? "در حال محاسبه…" : "بررسی مصرف و موجودی پیش از ثبت"}</button>
+            <p className="form-hint">این بررسی موجودی را رزرو نمی‌کند؛ هنگام ثبت دوباره کنترل می‌شود.</p>
+            {inventoryPreview?.key === previewKey && <>
+              {inventoryPreview.issues.map((issue, index) => <p role="alert" className="form-error" key={index}>{issue}</p>)}
+              <div className="table-wrap"><SortableTable><thead><tr><th>قلم</th><th>نیاز</th><th>قابل مصرف در مونتاژ</th><th>کسری</th></tr></thead><tbody>{inventoryPreview.inputs.map((row, index) => <tr key={index}><td>{row.name}<small className="table-subline">{row.unit||'عدد'}</small></td><td>{row.reusable ? "صفر؛ فقط ضایعات" : formatStockQuantity(row.requiredQty)}</td><td>{row.reusable ? "ابزار گردشی" : <>{formatStockQuantity(row.availableQty)}<small className="table-subline">کلین‌روم: {formatStockQuantity(row.cleanroomQty||0)} · نیازمند تحویل</small></>}</td><td>{formatStockQuantity(row.shortage)}</td></tr>)}</tbody></SortableTable></div>
+              <p>خروجی: {inventoryPreview.output || "تعیین نشده"} · {formatNumber(inventoryPreview.outputQty)} عدد · {inventoryPreview.destination}</p>
+            </>}
+          </section>}
+          <label className="full-field note-field">
+            دستورالعمل کار / روش انجام
+            <textarea
+              name="workInstruction"
+              value={workInstruction}
+              onChange={(event) => setWorkInstruction(event.target.value)}
+              placeholder="دستورالعمل یا شرح کار را همراه با زمان شروع و پایان ثبت کنید…"
+            />
+            <small className="form-hint">زمان این دستورالعمل از ساعت شروع، پایان و توقف همین فرم ثبت می‌شود.</small>
+          </label>
+          <label className="full-field note-field">
+            توضیحات اپراتور
+            <textarea
+              name="notes"
+              placeholder="در صورت نیاز توضیح تکمیلی بنویسید…"
+            />
+          </label>
+          </fieldset>
+          <p className="form-hint">{reviewIssues.length?`${formatNumber(reviewIssues.length)} مورد در راهنمای بالای فرم نیازمند بررسی است.`:"کنترل‌های اولیه کامل است؛ تاریخ و شیفت را بازبینی کنید."}</p>
+          <div className="form-actions">
+            <button
+              type="button"
+              className="secondary module-draft-save"
+              disabled={saving}
+              onClick={(event) => saveDraft(event.currentTarget.form!)}
+            >
+              ذخیره پیش‌نویس
+            </button>
+            <button
+              className="primary"
+              type="submit"
+              disabled={
+                saving ||
+                (!isSupportActivity && (!countsBalanced || !correctedCountValid || previousModuleReturnDetailTotal !== previousModuleReturn))
+              }
+            >
+              {saving ? "در حال ذخیره…" : statisticsOnly ? "ثبت آمار" : "ثبت نهایی فرم"}
+            </button>
+          </div>
+        </form>
+        <aside className="side-summary">
+          <article className="panel summary-card">
+            <p className="eyebrow">خلاصه ثبت</p>
+            <h3>{module}</h3>
+            <dl>
+              <div>
+                <dt>کل تولید</dt>
+                <dd>{formatNumber(total)}</dd>
+              </div>
+              <div>
+                <dt>خروجی سالم</dt>
+                <dd className="green-text">{formatNumber(healthy)}</dd>
+              </div>
+              <div>
+                <dt>تعداد تعمیری</dt>
+                <dd>{formatNumber(repairRequired)}</dd>
+              </div>
+              <div>
+                <dt>تعمیری اصلاح‌شده</dt>
+                <dd className="green-text">
+                  {formatNumber(repairedCorrected)}
+                </dd>
+              </div>
+              <div>
+                <dt>مرجوعی ماژول قبل</dt>
+                <dd className="red-text">
+                  {formatNumber(previousModuleReturn)}
+                </dd>
+              </div>
+              <div>
+                <dt>نسبت سالم به کل</dt>
+                <dd>{yieldRate === null ? "—" : `${yieldRate.toLocaleString("fa-IR")}٪`}</dd>
+              </div>
+            </dl>
+          </article>
+          <article className="panel help-card">
+            <span>i</span>
+            <div>
+              <b>قاعده ثبت فرم</b>
+              <p>
+                اگر اپراتور در یک روز روی دو ماژول کار کرد، برای هر ماژول یک ثبت
+                جدا ایجاد می‌کند.
+              </p>
+            </div>
+          </article>
+        </aside>
+      </div>
+      <article className="panel table-panel recent-records">
+        <div className="panel-head">
+          <div>
+            <h3>سوابق ثبت‌شده</h3>
+            <p>ویرایش مجاز همراه با سابقه قبل و بعد، نام کاربر و زمان تغییر ثبت می‌شود.</p>
+          </div>
+          <span className="badge blue">{historyLoading ? "در حال دریافت…" : historyError ? "دریافت ناموفق" : `${formatNumber(records.length)} ثبت`}</span>
+        </div>
+        <div className="responsive-table">
+          <SortableTable>
+            <thead>
+              <tr>
+                <th>تاریخ</th>
+                <th>ماژول</th>
+                <th>اپراتور</th>
+                <th>کل</th>
+                <th>سالم</th>
+                <th>تعمیری</th>
+                <th>تعمیری اصلاح‌شده</th>
+                <th>مرجوعی ماژول قبل</th>
+                <th>ضایعات قطعات</th>
+                <th>کارکرد واقعی</th>
+                <th>ویرایش / سابقه</th>
+              </tr>
+            </thead>
+            <tbody>
+              {records.length ? (
+                records.map((record) => (
+                  <tr key={record.id}>
+                    <td>{displayDigits(record.workDate)}</td>
+                    <td>
+                      <b>{record.moduleName}</b>{isStatisticsRecord(record)&&<ProductionConsumptionStatus record={record}/>}<OperationDetails value={record.operationDetails} /><ProductionEditHistory record={record}/>
+                    </td>
+                    <td>{record.operatorName}{record.helpers?.map(helper => <small className="table-subline" key={helper.personnelId}>کمکی: {helper.name} · {helper.startTime} تا {helper.endTime} · {formatNumber(helper.actualMinutes)} دقیقه</small>)}</td>
+                    <td>{formatNumber(record.totalCount)}</td>
+                    <td className="green-text">
+                      {formatNumber(record.healthyCount)}
+                    </td>
+                    <td>{formatNumber(record.repairPendingCount)}</td>
+                    <td>{formatNumber(record.repairedCount)}</td>
+                    <td className="red-text">
+                      {formatNumber(record.returnedCount)}
+                      {parseReturnDetails(record.previousModuleReturnDetails).map((row, index) => <small className="table-subline" key={index}>{row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</small>)}
+                    </td>
+                    <td>{(record.wasteRows || []).length ? record.wasteRows!.map((row, index) => <small className="table-subline" key={index}>{row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</small>) : "—"}</td>
+                    <td>{formatNumber(record.actualMinutes)} دقیقه</td>
+                    <td>
+                      {userCan(currentUser,'module','edit')?<ProductionRecordEditor record={record} type="module" userId={currentUser.id} onSaved={onSaved} DatePicker={JalaliDatePicker} catalog={{products,revisions,bomLines,personnel:assemblyOperators,shifts}}/>:currentUser.roleTitle.includes("مدیر تولید")||isQaOwner(currentUser)||record.operatorUserId===currentUser.id?<button type="button" className="row-edit" onClick={()=>void requestModuleCorrection(record)}>ثبت اصلاحیه</button>:"—"}
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={11} className="empty-cell">
+                    {historyLoading ? "در حال دریافت سوابق…" : historyError ? "دریافت سوابق ناموفق بود؛ از دکمه تلاش دوباره استفاده کنید." : "هنوز فرمی ثبت نشده است."}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </SortableTable>
+        </div>
+      </article>
+      <OperationFeedback
+        message={savedId ? "فرم با موفقیت ثبت شد" : ""}
+        documentNo={savedId}
+      />
+      {dialogNode}
+    </section>
+  );
+}

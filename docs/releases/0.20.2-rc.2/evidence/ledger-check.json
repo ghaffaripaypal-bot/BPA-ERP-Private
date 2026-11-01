@@ -1,0 +1,13 @@
+{
+  "checkedAt": "2026-09-12T05:48:42.019Z",
+  "environment": "staging",
+  "transferId": "TR-C7BF6819",
+  "requestId": "CRQ-2EE1B399-F",
+  "transfers": 1,
+  "requests": 1,
+  "movements": 4,
+  "receipts": 6,
+  "history": 2,
+  "requestNotifications": 1,
+  "deliveryNotifications": 1
+}

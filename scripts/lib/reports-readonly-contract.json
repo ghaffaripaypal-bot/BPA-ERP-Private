@@ -1,0 +1,641 @@
+{
+  "schemaVersion": 1,
+  "version": "0.24.0",
+  "paths": {
+    "/api/module-records": {
+      "objects": [
+        {
+          "type": "table",
+          "name": "module_records",
+          "sql": "CREATE TABLE IF NOT EXISTS module_records (\n  id TEXT PRIMARY KEY NOT NULL,\n  work_date TEXT NOT NULL,\n  operator_user_id TEXT NOT NULL DEFAULT '',\n  operator_name TEXT NOT NULL,\n  shift TEXT NOT NULL DEFAULT '1',\n  module_name TEXT NOT NULL,\n  product_name TEXT NOT NULL,\n  activity_type TEXT NOT NULL DEFAULT 'production',\n  activity_name TEXT NOT NULL DEFAULT '',\n  work_order TEXT NOT NULL,\n  total_count INTEGER NOT NULL,\n  healthy_count INTEGER NOT NULL,\n  repaired_count INTEGER NOT NULL DEFAULT 0,\n  repair_pending_count INTEGER NOT NULL DEFAULT 0,\n  washing_count INTEGER NOT NULL DEFAULT 0,\n  returned_count INTEGER NOT NULL DEFAULT 0,\n  scrap_count INTEGER NOT NULL DEFAULT 0,\n  start_time TEXT NOT NULL,\n  end_time TEXT NOT NULL,\n  actual_minutes INTEGER NOT NULL,\n  downtime_minutes INTEGER NOT NULL DEFAULT 0,\n  downtime_reason TEXT NOT NULL DEFAULT '',\n  scrap_details TEXT NOT NULL DEFAULT '[]',\n  performance_min_per_hour REAL NOT NULL DEFAULT 0,\n  performance_max_per_hour REAL NOT NULL DEFAULT 0,\n  performance_state TEXT NOT NULL DEFAULT 'not_applicable',\n  supervisor_review_name TEXT NOT NULL DEFAULT '',\n  supervisor_review_at TEXT NOT NULL DEFAULT '',\n  notes TEXT NOT NULL DEFAULT '',\n  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP\n)",
+          "source": "app/api/module-records/route.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_module_records_work_date",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_module_records_work_date\nON module_records(work_date, created_at DESC)",
+          "source": "app/api/module-records/route.ts"
+        },
+        {
+          "type": "table",
+          "name": "module_inventory_guards",
+          "sql": "CREATE TABLE IF NOT EXISTS module_inventory_guards (id TEXT PRIMARY KEY NOT NULL, ok INTEGER NOT NULL CHECK(ok = 1))",
+          "source": "app/api/module-records/route.ts"
+        },
+        {
+          "type": "table",
+          "name": "module_request_keys",
+          "sql": "CREATE TABLE IF NOT EXISTS module_request_keys (request_key TEXT PRIMARY KEY NOT NULL, payload_hash TEXT NOT NULL, user_id TEXT NOT NULL, record_id TEXT NOT NULL)",
+          "source": "app/api/module-records/route.ts"
+        },
+        {
+          "type": "table",
+          "name": "production_record_revisions",
+          "sql": "CREATE TABLE IF NOT EXISTS production_record_revisions(id TEXT PRIMARY KEY NOT NULL,source_type TEXT NOT NULL,source_id TEXT NOT NULL,revision INTEGER NOT NULL,reason TEXT NOT NULL,before_data TEXT NOT NULL,after_data TEXT NOT NULL,created_by_user_id TEXT NOT NULL,created_by_name TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(source_type,source_id,revision))",
+          "source": "app/lib/production-revisions.mjs"
+        }
+      ],
+      "columns": {
+        "module_records": [
+          {
+            "name": "activity_name"
+          },
+          {
+            "name": "activity_type"
+          },
+          {
+            "name": "operator_user_id"
+          },
+          {
+            "name": "performance_max_per_hour"
+          },
+          {
+            "name": "performance_min_per_hour"
+          },
+          {
+            "name": "performance_state"
+          },
+          {
+            "name": "repair_pending_count"
+          },
+          {
+            "name": "returned_count"
+          },
+          {
+            "name": "supervisor_review_at"
+          },
+          {
+            "name": "supervisor_review_name"
+          },
+          {
+            "name": "washing_count"
+          }
+        ]
+      }
+    },
+    "/api/workflow-records": {
+      "objects": [
+        {
+          "type": "table",
+          "name": "production_record_revisions",
+          "sql": "CREATE TABLE IF NOT EXISTS production_record_revisions(id TEXT PRIMARY KEY NOT NULL,source_type TEXT NOT NULL,source_id TEXT NOT NULL,revision INTEGER NOT NULL,reason TEXT NOT NULL,before_data TEXT NOT NULL,after_data TEXT NOT NULL,created_by_user_id TEXT NOT NULL,created_by_name TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(source_type,source_id,revision))",
+          "source": "app/lib/production-revisions.mjs"
+        }
+      ],
+      "columns": {}
+    },
+    "/api/purchase-requests": {
+      "objects": [
+        {
+          "type": "table",
+          "name": "warehouses",
+          "sql": "CREATE TABLE IF NOT EXISTS warehouses (\n      id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL,\n      warehouse_type TEXT NOT NULL DEFAULT 'general', keeper_user_id TEXT NOT NULL DEFAULT '',\n      keeper_name TEXT NOT NULL DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1,\n      created_by_user_id TEXT NOT NULL DEFAULT 'system', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP\n    )",
+          "source": "app/api/purchase-requests/route.ts"
+        },
+        {
+          "type": "table",
+          "name": "inventory_items",
+          "sql": "CREATE TABLE IF NOT EXISTS inventory_items (\n      id TEXT PRIMARY KEY NOT NULL, warehouse_id TEXT NOT NULL, item_name TEXT NOT NULL,\n      item_category TEXT NOT NULL DEFAULT '', unit TEXT NOT NULL DEFAULT 'عدد', supplier TEXT NOT NULL DEFAULT '',\n      lot_number TEXT NOT NULL DEFAULT '', current_qty REAL NOT NULL DEFAULT 0, min_qty REAL NOT NULL DEFAULT 0,\n      last_movement_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP\n    )",
+          "source": "app/api/purchase-requests/route.ts"
+        },
+        {
+          "type": "table",
+          "name": "inventory_movements",
+          "sql": "CREATE TABLE IF NOT EXISTS inventory_movements (\n      id TEXT PRIMARY KEY NOT NULL, movement_type TEXT NOT NULL, warehouse_id TEXT NOT NULL,\n      item_id TEXT NOT NULL DEFAULT '', item_name TEXT NOT NULL, unit TEXT NOT NULL, quantity REAL NOT NULL,\n      supplier TEXT NOT NULL DEFAULT '', lot_number TEXT NOT NULL DEFAULT '', movement_date TEXT NOT NULL,\n      requester_user_id TEXT NOT NULL DEFAULT '', requester_name TEXT NOT NULL DEFAULT '',\n      deliverer_user_id TEXT NOT NULL DEFAULT '', deliverer_name TEXT NOT NULL DEFAULT '',\n      keeper_user_id TEXT NOT NULL DEFAULT '', keeper_name TEXT NOT NULL DEFAULT '',\n      reference_no TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',\n      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP\n    )",
+          "source": "app/api/purchase-requests/route.ts"
+        },
+        {
+          "type": "table",
+          "name": "purchase_requests",
+          "sql": "CREATE TABLE IF NOT EXISTS purchase_requests (\n      id TEXT PRIMARY KEY NOT NULL, request_no TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'pending',\n      subject TEXT NOT NULL, warehouse_id TEXT NOT NULL DEFAULT '', supplier_name TEXT NOT NULL DEFAULT '',\n      priority TEXT NOT NULL DEFAULT 'normal', items TEXT NOT NULL DEFAULT '[]', notes TEXT NOT NULL DEFAULT '', approval_comment TEXT NOT NULL DEFAULT '',\n      attachment_url TEXT NOT NULL DEFAULT '', requested_by_user_id TEXT NOT NULL, requested_by_name TEXT NOT NULL,\n      approved_by_user_id TEXT NOT NULL DEFAULT '', approved_by_name TEXT NOT NULL DEFAULT '', approved_at TEXT NOT NULL DEFAULT '',\n      buyer_user_id TEXT NOT NULL DEFAULT '', buyer_name TEXT NOT NULL DEFAULT '', purchased_at TEXT NOT NULL DEFAULT '',\n      received_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP\n    )",
+          "source": "app/api/purchase-requests/route.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_purchase_requests_status_created",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_purchase_requests_status_created ON purchase_requests(status, created_at DESC)",
+          "source": "app/api/purchase-requests/route.ts"
+        },
+        {
+          "type": "table",
+          "name": "purchase_request_history",
+          "sql": "CREATE TABLE IF NOT EXISTS purchase_request_history (\n      id TEXT PRIMARY KEY NOT NULL, purchase_request_id TEXT NOT NULL, request_no TEXT NOT NULL,\n      action TEXT NOT NULL, comment TEXT NOT NULL DEFAULT '', before_data TEXT NOT NULL DEFAULT '{}', after_data TEXT NOT NULL DEFAULT '{}',\n      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP\n    )",
+          "source": "app/api/purchase-requests/route.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_purchase_history_request_created",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_purchase_history_request_created ON purchase_request_history(purchase_request_id, created_at DESC)",
+          "source": "app/api/purchase-requests/route.ts"
+        },
+        {
+          "type": "table",
+          "name": "user_notifications",
+          "sql": "CREATE TABLE IF NOT EXISTS user_notifications (\n      id TEXT PRIMARY KEY NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL,\n      title TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', target_view TEXT NOT NULL DEFAULT 'dashboard',\n      is_read INTEGER NOT NULL DEFAULT 0, read_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP\n    )",
+          "source": "app/api/purchase-requests/route.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_user_notifications_user_created",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_user_notifications_user_created ON user_notifications(user_id, created_at DESC)",
+          "source": "app/api/purchase-requests/route.ts"
+        }
+      ],
+      "columns": {
+        "purchase_requests": [
+          {
+            "name": "approval_comment"
+          },
+          {
+            "name": "attachment_name"
+          },
+          {
+            "name": "attachment_type"
+          },
+          {
+            "name": "attachment_data"
+          }
+        ]
+      }
+    },
+    "/api/nonconformities": {
+      "objects": [
+        {
+          "type": "table",
+          "name": "quality_nonconformities",
+          "sql": "CREATE TABLE IF NOT EXISTS quality_nonconformities (\n      id TEXT PRIMARY KEY NOT NULL, ncr_no TEXT NOT NULL UNIQUE, inspection_id TEXT NOT NULL,\n      source_release_id TEXT NOT NULL, product_name TEXT NOT NULL, lot_number TEXT NOT NULL DEFAULT '',\n      source_type TEXT NOT NULL DEFAULT '', unit TEXT NOT NULL DEFAULT 'عدد', rejected_qty REAL NOT NULL DEFAULT 0,\n      status TEXT NOT NULL DEFAULT 'awaiting_disposition', disposition TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '',\n      assigned_to_user_id TEXT NOT NULL DEFAULT '', assigned_to_name TEXT NOT NULL DEFAULT '', due_date TEXT NOT NULL DEFAULT '',\n      disposition_notes TEXT NOT NULL DEFAULT '', followup_release_id TEXT NOT NULL DEFAULT '',\n      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,\n      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, closed_by_name TEXT NOT NULL DEFAULT '', closed_at TEXT NOT NULL DEFAULT '')",
+          "source": "app/api/nonconformities/route.ts"
+        },
+        {
+          "type": "table",
+          "name": "quality_nonconformity_history",
+          "sql": "CREATE TABLE IF NOT EXISTS quality_nonconformity_history (\n      id TEXT PRIMARY KEY NOT NULL, ncr_id TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '',\n      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+          "source": "app/api/nonconformities/route.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_quality_ncr_status_created",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_quality_ncr_status_created ON quality_nonconformities(status, created_at DESC)",
+          "source": "app/api/nonconformities/route.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_quality_ncr_release",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_quality_ncr_release ON quality_nonconformities(source_release_id)",
+          "source": "app/api/nonconformities/route.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_quality_ncr_followup_release",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_quality_ncr_followup_release ON quality_nonconformities(followup_release_id)",
+          "source": "app/api/nonconformities/route.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_quality_ncr_history_ncr_created",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_quality_ncr_history_ncr_created ON quality_nonconformity_history(ncr_id, created_at DESC)",
+          "source": "app/api/nonconformities/route.ts"
+        }
+      ],
+      "columns": {}
+    },
+    "/api/audit-log": {
+      "objects": [
+        {
+          "type": "table",
+          "name": "audit_events",
+          "sql": "CREATE TABLE IF NOT EXISTS audit_events (\n      id TEXT PRIMARY KEY NOT NULL, area TEXT NOT NULL, action TEXT NOT NULL,\n      entity_type TEXT NOT NULL, entity_id TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL,\n      before_data TEXT NOT NULL DEFAULT '{}', after_data TEXT NOT NULL DEFAULT '{}',\n      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL,\n      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP\n    )",
+          "source": "db/audit.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_audit_report_created_id",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_audit_report_created_id ON audit_events(created_at DESC,id DESC)",
+          "source": "db/audit.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_audit_report_area_created_id",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_audit_report_area_created_id ON audit_events(area,created_at DESC,id DESC)",
+          "source": "db/audit.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_audit_report_user_created_id",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_audit_report_user_created_id ON audit_events(created_by_name,created_at DESC,id DESC)",
+          "source": "db/audit.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_audit_events_area_created",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_audit_events_area_created ON audit_events(area, created_at DESC)",
+          "source": "db/audit.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_audit_events_entity_created",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_audit_events_entity_created ON audit_events(entity_type, entity_id, created_at DESC)",
+          "source": "db/audit.ts"
+        }
+      ],
+      "columns": {}
+    },
+    "/api/daily-reports": {
+      "objects": [
+        {
+          "type": "table",
+          "name": "daily_work_reports",
+          "sql": "CREATE TABLE IF NOT EXISTS daily_work_reports (\n    id TEXT PRIMARY KEY NOT NULL, user_id TEXT NOT NULL, report_date TEXT NOT NULL,\n    author_name TEXT NOT NULL, author_role TEXT NOT NULL, recipient_user_id TEXT NOT NULL,\n    title TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '', attachments TEXT NOT NULL DEFAULT '[]',\n    status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','submitted')), submitted_at TEXT NOT NULL DEFAULT '',\n    seen_at TEXT NOT NULL DEFAULT '', revision INTEGER NOT NULL DEFAULT 1,\n    last_request_id TEXT NOT NULL, request_hash TEXT NOT NULL,\n    created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(user_id, report_date)\n  )",
+          "source": "db/daily-work-reports.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_daily_reports_recipient_date",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_daily_reports_recipient_date ON daily_work_reports(recipient_user_id,report_date,status)",
+          "source": "db/daily-work-reports.ts"
+        },
+        {
+          "type": "table",
+          "name": "daily_report_workdays",
+          "sql": "CREATE TABLE IF NOT EXISTS daily_report_workdays (\n    user_id TEXT NOT NULL, report_date TEXT NOT NULL, is_required INTEGER NOT NULL CHECK(is_required IN (0,1)),\n    deadline_at TEXT NOT NULL, configured_by TEXT NOT NULL, configured_at TEXT NOT NULL,\n    PRIMARY KEY(user_id,report_date)\n  )",
+          "source": "db/daily-work-reports.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_daily_workdays_deadline",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_daily_workdays_deadline ON daily_report_workdays(is_required,deadline_at)",
+          "source": "db/daily-work-reports.ts"
+        },
+        {
+          "type": "table",
+          "name": "daily_report_breaches",
+          "sql": "CREATE TABLE IF NOT EXISTS daily_report_breaches (\n    id TEXT PRIMARY KEY NOT NULL,user_id TEXT NOT NULL,report_date TEXT NOT NULL,deadline_at TEXT NOT NULL,\n    detected_at TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending_rule',UNIQUE(user_id,report_date)\n  )",
+          "source": "db/daily-work-reports.ts"
+        },
+        {
+          "type": "table",
+          "name": "daily_report_approvals",
+          "sql": "CREATE TABLE IF NOT EXISTS daily_report_approvals (report_id TEXT PRIMARY KEY NOT NULL,approved_by TEXT NOT NULL,approved_at TEXT NOT NULL)",
+          "source": "db/daily-work-reports.ts"
+        },
+        {
+          "type": "table",
+          "name": "daily_report_review_receipts",
+          "sql": "CREATE TABLE IF NOT EXISTS daily_report_review_receipts (request_id TEXT PRIMARY KEY NOT NULL,report_id TEXT NOT NULL,request_hash TEXT NOT NULL)",
+          "source": "db/daily-work-reports.ts"
+        },
+        {
+          "type": "table",
+          "name": "daily_report_messages",
+          "sql": "CREATE TABLE IF NOT EXISTS daily_report_messages (id TEXT PRIMARY KEY NOT NULL,report_id TEXT NOT NULL,sender_user_id TEXT NOT NULL,sender_name TEXT NOT NULL,body TEXT NOT NULL CHECK(length(body) BETWEEN 1 AND 5000),request_hash TEXT NOT NULL,created_at TEXT NOT NULL)",
+          "source": "db/daily-work-reports.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_daily_report_messages_page",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_daily_report_messages_page ON daily_report_messages(report_id,created_at,id)",
+          "source": "db/daily-work-reports.ts"
+        },
+        {
+          "type": "table",
+          "name": "daily_report_message_reads",
+          "sql": "CREATE TABLE IF NOT EXISTS daily_report_message_reads (user_id TEXT NOT NULL,message_id TEXT NOT NULL,read_at TEXT NOT NULL,PRIMARY KEY(user_id,message_id))",
+          "source": "db/daily-work-reports.ts"
+        },
+        {
+          "type": "table",
+          "name": "user_notifications",
+          "sql": "CREATE TABLE IF NOT EXISTS user_notifications(id TEXT PRIMARY KEY NOT NULL,dedupe_key TEXT NOT NULL UNIQUE,user_id TEXT NOT NULL,title TEXT NOT NULL,detail TEXT NOT NULL DEFAULT '',target_view TEXT NOT NULL DEFAULT 'dashboard',is_read INTEGER NOT NULL DEFAULT 0,read_at TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+          "source": "db/daily-work-reports.ts"
+        },
+        {
+          "type": "table",
+          "name": "audit_events",
+          "sql": "CREATE TABLE IF NOT EXISTS audit_events(id TEXT PRIMARY KEY NOT NULL,area TEXT NOT NULL,action TEXT NOT NULL,entity_type TEXT NOT NULL,entity_id TEXT NOT NULL DEFAULT '',summary TEXT NOT NULL,before_data TEXT NOT NULL DEFAULT '{}',after_data TEXT NOT NULL DEFAULT '{}',created_by_user_id TEXT NOT NULL,created_by_name TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+          "source": "db/daily-work-reports.ts"
+        },
+        {
+          "type": "table",
+          "name": "daily_report_reviews",
+          "sql": "CREATE TABLE IF NOT EXISTS daily_report_reviews (\n report_id TEXT PRIMARY KEY NOT NULL, score INTEGER NOT NULL CHECK(score BETWEEN 0 AND 100),\n revision INTEGER NOT NULL DEFAULT 1, reviewed_by_user_id TEXT NOT NULL, reviewed_by_name TEXT NOT NULL,\n reviewed_at TEXT NOT NULL, last_request_id TEXT NOT NULL\n)",
+          "source": "db/daily-work-reports.ts"
+        },
+        {
+          "type": "table",
+          "name": "daily_report_review_bands",
+          "sql": "CREATE TABLE IF NOT EXISTS daily_report_review_bands (\n report_id TEXT PRIMARY KEY NOT NULL REFERENCES daily_report_reviews(report_id), band INTEGER NOT NULL CHECK(band IN (1,2,3,4,5))\n)",
+          "source": "db/daily-work-reports.ts"
+        }
+      ],
+      "columns": {}
+    },
+    "/api/sterile-dispatches": {
+      "objects": [
+        {
+          "type": "table",
+          "name": "sterile_dispatches",
+          "sql": "CREATE TABLE IF NOT EXISTS sterile_dispatches (\n      id TEXT PRIMARY KEY NOT NULL, dispatch_no TEXT NOT NULL UNIQUE, warehouse_id TEXT NOT NULL,\n      inventory_item_id TEXT NOT NULL, item_name TEXT NOT NULL, unit TEXT NOT NULL DEFAULT 'عدد',\n      quantity REAL NOT NULL, lot_number TEXT NOT NULL, dispatch_date TEXT NOT NULL,\n      dispatch_time TEXT NOT NULL DEFAULT '', destination_name TEXT NOT NULL,\n      waybill_no TEXT NOT NULL DEFAULT '', recipient_name TEXT NOT NULL,\n      driver_name TEXT NOT NULL DEFAULT '', vehicle_plate TEXT NOT NULL DEFAULT '',\n      notes TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'dispatched_open',\n      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL,\n      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP\n    )",
+          "source": "app/api/sterile-dispatches/route.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_sterile_dispatches_date_created",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_sterile_dispatches_date_created ON sterile_dispatches(dispatch_date, created_at DESC)",
+          "source": "app/api/sterile-dispatches/route.ts"
+        },
+        {
+          "type": "index",
+          "name": "idx_sterile_dispatches_item_lot",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_sterile_dispatches_item_lot ON sterile_dispatches(inventory_item_id, lot_number)",
+          "source": "app/api/sterile-dispatches/route.ts"
+        },
+        {
+          "type": "table",
+          "name": "sterile_dispatch_documents",
+          "sql": "CREATE TABLE IF NOT EXISTS sterile_dispatch_documents (\n    id TEXT PRIMARY KEY NOT NULL, dispatch_id TEXT NOT NULL REFERENCES sterile_dispatches(id),\n    document_type TEXT NOT NULL, file_key TEXT NOT NULL UNIQUE, file_name TEXT NOT NULL,\n    content_type TEXT NOT NULL, size_bytes INTEGER NOT NULL CHECK(size_bytes > 0),\n    created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL,\n    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP\n  )",
+          "source": "app/lib/sterile-case.mjs"
+        },
+        {
+          "type": "index",
+          "name": "idx_sterile_documents_dispatch",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_sterile_documents_dispatch ON sterile_dispatch_documents(dispatch_id,created_at)",
+          "source": "app/lib/sterile-case.mjs"
+        },
+        {
+          "type": "table",
+          "name": "sterile_dispatch_events",
+          "sql": "CREATE TABLE IF NOT EXISTS sterile_dispatch_events (\n    id TEXT PRIMARY KEY NOT NULL, dispatch_id TEXT NOT NULL REFERENCES sterile_dispatches(id),\n    event_type TEXT NOT NULL, details_json TEXT NOT NULL DEFAULT '{}',\n    created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL,\n    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP\n  )",
+          "source": "app/lib/sterile-case.mjs"
+        },
+        {
+          "type": "index",
+          "name": "idx_sterile_events_dispatch",
+          "sql": "CREATE INDEX IF NOT EXISTS idx_sterile_events_dispatch ON sterile_dispatch_events(dispatch_id,created_at)",
+          "source": "app/lib/sterile-case.mjs"
+        }
+      ],
+      "columns": {}
+    }
+  },
+  "allowedPaths": [
+    "/api/auth/me",
+    "/api/production-plans",
+    "/api/production-orders",
+    "/api/catalog",
+    "/api/warehouses",
+    "/api/production-kpis",
+    "/api/flow-report",
+    "/api/consumption-variance",
+    "/api/workflow-records",
+    "/api/module-records",
+    "/api/injection-material-requests",
+    "/api/quality-releases",
+    "/api/qc-inspections",
+    "/api/nonconformities",
+    "/api/purchase-requests",
+    "/api/audit-log",
+    "/api/daily-reports",
+    "/api/lot-traceability",
+    "/api/sterile-dispatches",
+    "/api/component-processing",
+    "/api/notifications",
+    "/api/injection-weekly-plans",
+    "/api/cleanroom-material-requests",
+    "/api/appearance",
+    "/api/push",
+    "/api/material-needs",
+    "/api/files"
+  ],
+  "sourceFiles": {
+    "app/api/appearance/route.ts": "668a1728c3fd4f259e2a8f125e1ea35393ec4aaf743ad1f0e6571aca51d64477",
+    "app/api/audit-log/route.ts": "1fc608f7f551d48483d07b90cacc48afcd1d195b3fff4984f77d1fe4a8f1b460",
+    "app/api/auth/me/route.ts": "0425115b10681d13a0a8c91636dc77b32a29322fa87e661e968002c28ed8dce5",
+    "app/api/catalog/route.ts": "fb5791b926bfc40ba6aaf15d6dceb0a4b8531f153123d553d094def90c45c42a",
+    "app/api/cleanroom-material-requests/route.ts": "e24930f74d0bf19e279433ea2516caf83b0f581d5d58dd35b75e760bcf4a5105",
+    "app/api/component-processing/route.ts": "cf01c5f58e762955680cff9fb100071f31387eb0cb3e148cebd14826748b8bd4",
+    "app/api/consumption-variance/route.ts": "e39f44b876fea5b94179dfc75e07719e91042e91800256250130165584b78d85",
+    "app/api/daily-reports/route.ts": "d2fd61f3ce59c3146c419132c1c1703aa2e42dce1c003379646c8ab280d50227",
+    "app/api/files/route.ts": "f792fdcd63b21470c38f8055e44a30bc8a43fd17d353b784d33fd1416be26577",
+    "app/api/flow-report/route.ts": "db75b6e0b2e57420b5105bbc6cd3f0be836422598ce2f8fc1c6326007b11c17a",
+    "app/api/injection-material-requests/route.ts": "94817e6fcb78254522e298f61c94f5fd7ead62d6a45649cb3bcef9988deb8e8b",
+    "app/api/injection-weekly-plans/route.ts": "27e218230f21ff8192423065337d82ad721887b036a2c21015fc83d49f0373ed",
+    "app/api/inventory-counts/route.ts": "68a52e92dd5d82ce5275b04f3abd7da43b74288c51e6a8c9e2b8ea9a8eced578",
+    "app/api/lot-traceability/route.ts": "1dbe8a690bc8ca7dfe086ff3600eecc1513ea796adcffd48515bdd9c6f0b6cf3",
+    "app/api/material-needs/route.ts": "c25c62b00d350f994b6ca34a5e0625c7968286a10191fed9d5ab8b6cd51a084b",
+    "app/api/module-records/route.ts": "3a8f602abfb08bae4ef5264576e4814ffafc6c25f2e88372d90606f236507d62",
+    "app/api/nonconformities/route.ts": "4f33e5413df9158e9317e174f5584b428290504fb00d9d70a6f2e0b023039f91",
+    "app/api/notifications/route.ts": "b40aa146504289b68c61fc927dd23e2b33109ea53d3f72be972f2bfccaeb9ed5",
+    "app/api/production-kpis/route.ts": "f8a1e97c401b03897ee978f7f1e9fc450b188b3232b48b8a60a1066c71cf9d46",
+    "app/api/production-orders/route.ts": "17d012549f0295b976cf9486510ed29a4f98c89c0012f3036d7755b9b58870f5",
+    "app/api/production-plans/route.ts": "2d7ab88061048875f76fbe78840d38fd11b935446395eff4cf5913cd87e7d6c1",
+    "app/api/purchase-requests/route.ts": "e3eb6995f4ba571397339dc33e65b914fdee352c7298b6dfd53fbb8b7f371839",
+    "app/api/push/route.ts": "56228cf2a3ae7d44826c4d119022f8e3dd622293c185ec04505d2bf56ff092b1",
+    "app/api/qc-inspections/route.ts": "7a2ebf8ec4027c4192c261d05c5a3b03ed7fc55e073b053a77232bc15424a03e",
+    "app/api/quality-releases/route.ts": "ac4a0bc77748f14e773efb17015a9487fe1095c2f7a1207600ddd9ed451f6800",
+    "app/api/sterile-dispatches/route.ts": "107ebf4e64a62a551a26508ccd132c44c19f6f4bd1e30b70cd75a690ea969f56",
+    "app/api/warehouse-transfers/route.ts": "7a6aa52b5b8cefcdc08373a38d2ae5ee42137b14881b553ae6657f97bacad84d",
+    "app/api/warehouses/route.ts": "ad438d28bfbcd58a54041b48d0352c9f5a2d80af4810c404b7b47ddac727ed09",
+    "app/api/workflow-records/route.ts": "6836e120849f22e0c7067b1e8800b608dbf6dc4cc4dbeef58edbb3008804f7c4",
+    "app/components/Appearance.tsx": "0c161336dfa650d8b2d1f0b1d8e8b0793c4275f53e4f628466d08ac7ddc56de9",
+    "app/components/AuditReport.tsx": "7d8ceb0aed7796cd8feb839beee4a3d12e8ca2194f5cc9c711cab3ae766dfeb7",
+    "app/components/LoginMethods.tsx": "231989bd4e8526770b66fc97587e326967303c1d6ce6d846acc6d595e1e1d9d7",
+    "app/components/NewPasswordConditions.tsx": "abc3e699e16f62834aa3c347a59c5ce7b7e0d6850dd6c39f0a44d023467fb087",
+    "app/components/NotificationCenter.tsx": "723ceb164725d7703c4dffdb6c23718d3dd9973f6e142aae8c610a9c1a9017e7",
+    "app/components/PurchaseCompletionEditor.tsx": "329148494b802cfcce9fa44b7891b61ea19d633bbdb97b7968a9fe37e7b1f4d3",
+    "app/components/PushPreferences.tsx": "66993d4324775ffd777f9c8c4d547f8c65a9d17977b7480fd4b10cd10b8183a2",
+    "app/components/SecondFactor.tsx": "a8f2caef735707e8075c398815287405479fd9920300b4b988a65058543c04aa",
+    "app/components/SortableTable.tsx": "66d1e093a8bcba119173bb3067ed497804b77b7080d9d2bd3893f24b2fb64bb5",
+    "app/components/Time24Picker.tsx": "75637f13e0785d02ea9f36b01bcc3efc4008b1ac1f38a90fb7a8763e21a1527d",
+    "app/components/Workspace.tsx": "0169ff3523dfb92b3d3cf450e7c356eaebaadf3d58fcf7b2133d75ffa8273ba4",
+    "app/components/collection-filter-status.css": "2463ded747f7c52f067a0cf7edc6fc6382f772acc5b0c61e1bccb20e5a61a24c",
+    "app/components/purchase-completion.css": "0a52c6defc61fe57d87363d56ab2b6f9d6d3345ed5eed719985e00ee88d76309",
+    "app/components/purchase-receipt.tsx": "a2681abccbed4f4bb4d97a8e8f3f471b31e8219ad1644bb71b828b8b8b79e5c3",
+    "app/components/useWorkbookRows.ts": "906f3dbd8b62ac093b1c527a21e352ca5c1850bdccd4704e778792576ebd728c",
+    "app/components/workspaces/BackupRestoreView.tsx": "58c1081970b90027d08f96bf5e99ad6e84645ca1890ef5395e38f24276a2056a",
+    "app/components/workspaces/BomView.tsx": "c520698a9579d6f55aad93cba874b07cb760fecd153820abca5a2b67c090e863",
+    "app/components/workspaces/CleanroomRequestsView.tsx": "991be8c224119d026b3ac9306248d1919c7f82792b524b231cc148403e51b182",
+    "app/components/workspaces/ConsumptionVarianceView.tsx": "b7e32c0fefa49a5b5666c5303fd1c86f89cc1cb24b7cf0c25f5af34b922c6c2f",
+    "app/components/workspaces/FinanceView.tsx": "6c994e53be3c28ea3e5501f4d1b3d9659724230d9ea25530216cd98746503538",
+    "app/components/workspaces/FormsView.tsx": "17b925e3c04f0d4499b64ab4ab3826245d98c2bce5862cb8b4f4c089254a1652",
+    "app/components/workspaces/FormsViewContent.tsx": "f8fa3666a6d36ec1f993a8c3e0ef02454cbff239ea50d3a18187a602d74133de",
+    "app/components/workspaces/InjectionMaterialRequestsPanel.tsx": "d085325baf11db5f4a2a4a0c9e4e3150654fe2bf1fd8744f9e17003eadcd0e68",
+    "app/components/workspaces/InjectionWeeklyView.tsx": "66d56ecc5065e1ef8124c8aada0ecc7fc26e4b800397339dff6f1566d4be03e9",
+    "app/components/workspaces/InventoryCountsView.tsx": "fed268beeee15abce90a3dbb65fd948bcac66425c5c913e108c16826cc8f8e15",
+    "app/components/workspaces/LotTraceabilityView.tsx": "5db6332ec4b299f963b8f7ec5ab0ae8cb510808be4023652e9fccb91dda623b0",
+    "app/components/workspaces/ManagementReportsView.tsx": "5e9a24dd1a59bd2a38acb9e8dedf6a58b2c148239b93c5f330ce4b37c4d8c549",
+    "app/components/workspaces/MasterDefinitionsView.tsx": "cd689616f18a26371f51b4d6966e96aa039c0b5d938945a01923f0be8dfe592c",
+    "app/components/workspaces/MaterialNeedsView.tsx": "ab13d544389b927f9bb7958cc03b5c02d0a1312674131dd0e6242fad9c6768d6",
+    "app/components/workspaces/ModuleForm.tsx": "98b230f6a5306d3249ae18bae4eb64f1c7b3fd5ca29e1db4da5c8fc533e7e649",
+    "app/components/workspaces/MonthlyClosingView.tsx": "6ace38966bb5a97d63e7ecb1e7cc2fd21a5424ee3519982c9503745e258da7fa",
+    "app/components/workspaces/NonconformitiesView.tsx": "158f2df469f7fbad519b0c2182db0310ea8201b4f4d3b84f93d21bd583576005",
+    "app/components/workspaces/PackagingView.tsx": "ea12dfb8f3c860f256a78c266ce78c36ccffdefbf1535dd4482dc6f051d995b3",
+    "app/components/workspaces/PayrollView.tsx": "06c0df644d34fd4dd5b002a062ab15a52f30f704f74c83c7b6c2ffa552a337b4",
+    "app/components/workspaces/PerformanceReviewView.tsx": "0b3ee1293804173f200eb57a326e749f04f9a667198a8fc24fa8420d4fc64090",
+    "app/components/workspaces/PpcView.tsx": "a35ed24b4c740ca59bdc75cf8f211d5f683b0d84b677dc0f9a617ac54dbe7880",
+    "app/components/workspaces/ProductionDossierView.tsx": "0a4d3faf6197f5bfcdc464ed2501149713f45ca8275f573c814834bc8c065807",
+    "app/components/workspaces/ProductionOrdersView.tsx": "674337a54cbbcb9c5624ca4b23d358e665fd6f5a5c1b5c0fd6617832eac7b9f4",
+    "app/components/workspaces/ProductionPerformanceReviewView.tsx": "94f07b59de2addedcd216b0aba0ef858d1ff33d83f7e8a7bcf3dacc546f61365",
+    "app/components/workspaces/ProductionPlan.tsx": "0db0569fe1942578991ad464e783ed793ec09d18015c8ca08eb1987f18b1194a",
+    "app/components/workspaces/ProfileView.tsx": "b1d098c58c06946a2080abb3562ec0a07fa831767ef8d643f01517d1288faaee",
+    "app/components/workspaces/ProgressView.tsx": "9f76c504ca072edcdef1048a16550fe9f5fa2028d2246913d6da5c810f0d72d1",
+    "app/components/workspaces/PurchaseView.tsx": "98a76203e0c974d2579058b0c444508b2e952118b472172ba1a2bdcd2edc4bff",
+    "app/components/workspaces/QcInspectionsView.tsx": "44c80a75a8b4bfe286c942ae044e384db7dc88440cba9559ff67dea7e655b24d",
+    "app/components/workspaces/ReportsView.tsx": "3100ee3f81f28dde2d1c821c25a1c5347d28a4a454b7c193c94d07e5db1c1303",
+    "app/components/workspaces/SterileDispatchView.tsx": "ea0513e4e450ff66926b580f181a576004c7a95d9c540b1af8c7b3efd12ee1f6",
+    "app/components/workspaces/TransfersView.tsx": "48aa2117e9153ce4a04d52ecb720a021ccfb9a904d5cdbe59636de2977676545",
+    "app/components/workspaces/UserAdminView.tsx": "536ef91a4ec0af053d956025f3ef410966cee86eb40ac257aee98dba371d26ea",
+    "app/components/workspaces/WarehouseView.tsx": "bf5417e86e4f198ceddfa5ddedb5e54d0fa81ff4079304b90f33f799cdf236c1",
+    "app/components/workspaces/WorkspacePrivate.tsx": "9d8066cebe93efb207d94d0403eaa8622c301e3f1813371e02bca36845a2f447",
+    "app/components/workspaces/WorkspaceShared.tsx": "a70cd4455be724a3ca7faf4b48fc35d3cb0fcbd44d9532912f30faf247280892",
+    "app/components/workspaces/WorkspaceTypes.ts": "cb195e9dce030472b8f780fec9ac99158b1462185f8a6ea7f5793526c6b5aa0d",
+    "app/components/workspaces/WorkspaceViews.tsx": "603926925d29245575dd5fe1794c0d39769006d7705d4e79331b65d3f73841f7",
+    "app/daily-work-reports.css": "e1d06110ea6a0092e64f0c5c41f6eeaf19374d5862f9b482517b1f9325ded044",
+    "app/data/factory-source-data.ts": "e2002fc1eb72f9e57ed083d61fe4b58239f5ba6fe3303857b76685436a7be0f1",
+    "app/globals.css": "c63f24d0a90e13bc218649427622a1fa1a8fd0d18a537c255a4f73be77361216",
+    "app/layout.tsx": "9b8d7938d780588ce35d4caaab82face14987c164a00cdaf5cbc7593402b91e2",
+    "app/lib/access-policy.mjs": "fe30ea7f876f3c4366eef75b43db9f860134bf67d9f0f7f0e27920c9a9d70f5a",
+    "app/lib/alert-sources.mjs": "835df89f243b14cded391cff9278bd3f34def22cb10f9d06d8e2eda036156b88",
+    "app/lib/app-history.mjs": "02fc2b91f6e9b1765077040bf6e9fc3762324a378dbee53880e974303716e0b2",
+    "app/lib/appearance.mjs": "3c425893bcb3056f710d648a3dcfd8f809f57fd19c5bdae211ea8e1ce951be52",
+    "app/lib/assembly-flow.mjs": "cb5571a1874f093bef0883b675c0c1b461df6c996dea7515668f714992418b83",
+    "app/lib/assembly-label-handoff.mjs": "0d43b531d1cd63af6a4815637015f12c9e0f531285a31447ea3f3b2321131648",
+    "app/lib/assembly-module-wash.mjs": "17024c2109608fa487012597e1e41acbc433662760c42c7ff8bd59d28a8d95f7",
+    "app/lib/assembly-nail-extension.mjs": "62ecbc167ff49d387d346ef4d77da57ccf3f212c807d432b3e19ad13323837b7",
+    "app/lib/assembly-source-approvals.mjs": "20ebcbbd4e3dc64810d71da160d967762b4b4eed2c16b12b61570033ea5c5b07",
+    "app/lib/assigned-notifications.mjs": "dbe552fbb58858f9190c86c543a9e76ee8c37b7ebc483b2a92457c761258d559",
+    "app/lib/background-refresh.mjs": "30fc1be04fe8a0820a657ea36328df5493a34ef4b42380ed2b9594c8ef3b577c",
+    "app/lib/backup-restore-plan.mjs": "4c7ad3036228982b373f17f0934a1e46aff3af30fe1868a9cdf089b0d940ff40",
+    "app/lib/bom-amount.mjs": "deadb87c09af697d4f882b5b53cd8ee180d4cebf3ad2f863829286aa8b9a1cee",
+    "app/lib/bom-source-approvals.mjs": "044f108df6676ef21664b85db73ccda069457695f32230751fff92834a40c2ad",
+    "app/lib/bom-unit-approvals.mjs": "217cc7bacdaf1d8e4b3387b1a9046ed888defe8a370e8a1f1c0ccd5e33866e90",
+    "app/lib/cleanroom-custody.mjs": "704c2925b1aa09bc809431ff723491d3a8e399ba479b18eab45cf1e1ee76bcd7",
+    "app/lib/component-processing-ledger.mjs": "dc6359bd6505a7774b90feb1d31105328ff600f285a208736f48bda8869ef8a0",
+    "app/lib/daily-report-penalties.mjs": "d3e767d58a11c7360d0b9c1ca46ffd1f3a141c670f050d4af2e861b3ed5fb571",
+    "app/lib/daily-report-policy.mjs": "c766f9e78281bb69a24c14c21551cd06986abc86b3ca7a2306b5bb31486943fe",
+    "app/lib/daily-work-report.mjs": "9fdaba827f040556f9426bca19b5fbd6f5b148b25506962fa7159ddab6de21ba",
+    "app/lib/definition-readiness.mjs": "09f1695d8d9766565c2e897fbbea1f3a61dafb9f71e3e1cf66e9c44175f3bf22",
+    "app/lib/dialog-focus.mjs": "612148fba3c2d222735911961ad51e632f46ad8e04bfad70f6c2949200eefa71",
+    "app/lib/display-clock.mjs": "72fc090f878eba35e23eceb165088fc424967b64f568046c8285cca28dd6e5bc",
+    "app/lib/display-format.mjs": "9d4854f3359f531fea9622d2d9b5b3d84c30fd0e8eabea5f80f8907b3f79e5f8",
+    "app/lib/erp-workbook.mjs": "6b36bf830d28eb973e93a1b1f240dd2b5179c08db2c6490823812d0e23617264",
+    "app/lib/factory-integrity.mjs": "2ef0a441893f9e00168f8665c1cad8a69ec938a6fa10f0e4dbc511330f35081f",
+    "app/lib/factory-work-calendar.mjs": "4349138d31f17b642f718ed71a34a13da59b11af5ede595aea566b0587735b34",
+    "app/lib/form-context.mjs": "a6b907e83cd32eb2336cb3df29a089af24499dbe36cdc42c0087da01527bcf87",
+    "app/lib/idle-session.mjs": "809e5ec319c44b58172ae87e07fdc0837ac93f3e8e677ac3e99a6ba88e0042f6",
+    "app/lib/injection-mold-catalog.mjs": "f0b9c7227b8ac32839234666b4533727061c0bbd04be280e0f87a628e16f6858",
+    "app/lib/injection-output-backup.mjs": "11c54179b3371b5cfd2a9f1e627f8e91d9ed74df9ba598e14a5e5f92a5cfd9a5",
+    "app/lib/injection-output-stock.mjs": "8b82e9dce3858c4736db6d819fa52af2481802904a9d90eb70af034a10690854",
+    "app/lib/injection-plan-client.mjs": "1dc4d6842f5b648bc69490dcd200d6a48c4e129282a717bee11357b2c4d0a3cb",
+    "app/lib/injection-stats-revisions.mjs": "41f60cbce751a1deeb05f7d6cebde27994cb70b4f9bdc158be8c4fd2684c21a9",
+    "app/lib/injection-supply.mjs": "026955ff1f96a3cf34d1cabff779a1a9071e002ca6694375ca102c6539fc1fe5",
+    "app/lib/injection-workflow-policy.mjs": "b4264c08c6792cc28efbf86e489e9124aaf1888a0754547a7f2ba84c08b09ca0",
+    "app/lib/integer-input.mjs": "d11c0e6d3e6396dd4a37b648674558290f04128772e685cc721fac860436de98",
+    "app/lib/management-report-filters.mjs": "541f1b5c8356400aa55e2b66b1ad2d3837562b9f7eb2d5c19c5d1ff5614b3e65",
+    "app/lib/module-context.mjs": "052d7600005ee55ce3d267a6fff104678e7236b4d8cc3f4b503dc99216d9d9cc",
+    "app/lib/module-inventory-error.mjs": "7523424a6cf8e70870326d8b4f3a53516dd657f1141e5fc1972734fc1bca489d",
+    "app/lib/monthly-plan-policy.mjs": "f720b19afdd96d360a4e556085ca88c0ba58617e45f17e0a51e77d43dbae34a5",
+    "app/lib/notification-target.mjs": "3d24af7bdfb280886fdefb3ebcad1691768b4550079a0c30002ea42ae37dfc09",
+    "app/lib/notification-time.mjs": "b23d3a4b71b8194bd32343346080596e7d021f5ea6264bc019decb8fbfd9ac9d",
+    "app/lib/operation-payload.mjs": "5c10b7bedbd11432be0e0bc443e9c3f46a2c89a1c83b750f037e61ab49ceaae2",
+    "app/lib/operation-request.mjs": "34790110124fa1c13986184a279f66d055fa4eec1e11d6aa4208a3d538c62847",
+    "app/lib/operation-scopes.mjs": "3ac9508f2261ce6c4bf950f0707de0783b07073f1a4c86688eeae2265984027a",
+    "app/lib/operation-state.mjs": "f90c4f16985e739a63a52b5c8bf5ad6c3f9b049b9773d910859d9e6f76bdc03a",
+    "app/lib/packaging-consumption.mjs": "8fb2330f96c2df5d2188292d9d08e665c3cae2856de261f15d8c93561f439393",
+    "app/lib/password-policy.mjs": "7d0a3c7b84f218bd0bbda90c42217c9bdd74673f2429ecd6b4d4110d2d16cfce",
+    "app/lib/production-period.mjs": "91d0f3587cf6d31f5ce3e4f550a7f8bd6cff08dbb9ee1834ac12afaffd7d5380",
+    "app/lib/production-revisions.mjs": "75a5ff90a953dbaed0b39764dd97c0cf386941a1a1ff0b5132bd09e90de966b9",
+    "app/lib/production-supply-summary.mjs": "4dcd943697ffe44a3561066ed682b018f768a7fd7c35450442825dd89633d1f8",
+    "app/lib/production-supply.mjs": "b41e0c1c6b7473f373c091d6193de41f2df57f9cededbc53a3bd8d5f2d26211b",
+    "app/lib/public-code-component.ts": "e85d52b8de0a969206242f304df56175b487f0f67741669de9703178e7d3f4c1",
+    "app/lib/purchase-actual-quantities.mjs": "85303eaad5a06ff99b02625a93fe9d42f57a57f24d977ddc8beff7a8ae1b3300",
+    "app/lib/purchase-actual-ui.d.mts": "34ed9fdca7ce35aa83f2531a65ada1dcea338ad400f6e20dbfd7cda32f1bbc01",
+    "app/lib/purchase-actual-ui.mjs": "acd1d1915f3bb32a3917cb1a088a0348e3dfc94d5393ae12bc0eea33ddb2cb0b",
+    "app/lib/purchase-committed-state.mjs": "2a9e0b4f1c51fbc21b4e518a1d548d4ce101f978c910d475043404da31808edb",
+    "app/lib/purchase-coverage-backup.mjs": "1e48b0a80ff505785e18b1bd98faddbc55189c3f32133482607a8201625c1b79",
+    "app/lib/purchase-delay.mjs": "b41419e26d8befa9101a626e0a4e661d8ab9bee37214696741872080fc750096",
+    "app/lib/purchase-form.mjs": "4751ad0ba55937234ee2e0677a75b5076707aca973f12c4d492781931db78a3b",
+    "app/lib/purchase-minimum.mjs": "9916540ae7004a005c72bb930f34e9e02d8080aa6f98ec84b8681ed157ba8c46",
+    "app/lib/purchase-receipts.mjs": "0447dfdd010ea51c2910a27487d34e97e0f1cbb7c83e10f2971c49212595acdd",
+    "app/lib/purchase-shortage-coverage.mjs": "e041afcdc243b9ea85e1b25e7ca1972622402d63f34855c75e6ea4d5ad2187d1",
+    "app/lib/purchase-shortage-source.mjs": "5c28a781147ad98a746b559d8bd425d76ee0b7691d593af4f722bc17925092a7",
+    "app/lib/purchase-stage-backup.mjs": "6d81434bdd945f1f0d04d5d5a81131ae7d57a0bf8db4649cbbd00d837703bfb4",
+    "app/lib/push-client.ts": "d28c21ce32eb0af5f6d95f609ead2cb28709ea96b9a0cb3e84c5aa5b5eb4e3f8",
+    "app/lib/qa-role.mjs": "a72a501a08ca3109f969fc24528986aa0713abf69bbd0207a9ddf7edef5b0074",
+    "app/lib/qc-receipt-policy.mjs": "63eb251752cc8f65900cd1614dc273339788ec49e2ab0f159a3a887136d92254",
+    "app/lib/qc-workspace.mjs": "f493d38e652151781204e25bc706e28cabeec5b2767774b0a38e2909b2902bb4",
+    "app/lib/report-day-bounds.mjs": "687f527ea75b49f82f8b14d78a3433fc95e4f7061c604e1bc29e82e6144d2048",
+    "app/lib/report-time.mjs": "3f84f0fedd35d00cffaea45be43e3988f0eec55839eac7c146c2b93efdcb48f5",
+    "app/lib/role-policy.mjs": "a825a158d51c6ce3edb32e27b242d3ff8f3d51ed51d3c3541cd38d7571933749",
+    "app/lib/select-search.mjs": "f843629068c66fe989d19aa9fb88926d204bff51a23008686b107d41447f02a7",
+    "app/lib/session-startup.mjs": "2418f2c4279b7ef560131d3e1f164f3fec34a3560d540eae2a940d5ad136ba73",
+    "app/lib/stapler-packaging-rules.mjs": "b98bc3bb0a09f61dda28b7348b716043f67a06a15853195f6ca23a56bcb73ff0",
+    "app/lib/stapler-pilot.mjs": "96bc95c37dbdaf3965c700b7f1db5190baa5900213ac27c000bd308a09664abf",
+    "app/lib/sterile-case.mjs": "679ec3997cdbe3a06fc0c98e4bd25ba264c74fe0143d6d14e6752eea5a67ac1f",
+    "app/lib/stock-transaction-guard.mjs": "0e6181230425819b0eb3cb3c1a353bca01a71fbaf3ab4d7352e8607eb0ce11a5",
+    "app/lib/system-alerts-read.mjs": "db479a1f55eabdb1d1394c7b9b29f1e8b0e023a97254d704b52b7623f24bae49",
+    "app/lib/ui-feedback.mjs": "c0cec7a5ac7a3286e6efad630ebdbe0497b413a3f3bc5456d75747f668eaa328",
+    "app/lib/warehouse-ledger-filters.mjs": "911ad3f77cf57f0e7ba30ea40db3ee6cdc85ac4692a831b2bbcc4f5f05c2f2c8",
+    "app/lib/warehouse-transfer-exact.mjs": "caa967f128c18b060f7bb4ef234c46f51a1783161712576c7270df9da3ee5bd7",
+    "app/lib/workbench-data.mjs": "231dc30c4ed8d76ddc0faa0f01a1f7a4d87a7ef9da0f574ce969ad4f636fd3e8",
+    "app/lib/workbench-focus.mjs": "c9bc1f32b9090c687bde790b0e4859772b3638137d711f2dfbf320bf8116b659",
+    "app/lib/workbench-navigation.mjs": "5c20430d557c48ae9e8225c78451ccf65f73385c4ed29bdab97f6273566df309",
+    "app/lib/workspace-code-intent.mjs": "d2b385d02f4f6f49867f6977b7da51bc4b6afaec04b0ba0a2783e073daf27244",
+    "app/page.tsx": "f4516e5afdab60422e4035f724b6d9896ccf216a40cba2cb1a4a68065630b3c8",
+    "app/push-preferences.css": "10e205af5ec80e4a6aa63f36194349c22146329a65b1138e4ae11fda79b29801",
+    "app/sections/DailyReportDiscussion.tsx": "d6d117b7e87f5518700d34f15a4c075c7cc08e41f650c2caefc2be0d49a4230e",
+    "app/sections/DailyReportReminder.tsx": "b6aad66d216a27cfc289e4848e37fb2ed515afed8b7b22e3890c591aa8b89ee3",
+    "app/sections/DailyWorkReports.tsx": "81e201881bc3ddd890c0a5b009a7a653752efdb8d24063d8b970b7229042aecd",
+    "app/sections/InjectionStatsEditor.tsx": "b3537927583a9ec576eb71f2bceae7c7ab6195c1b9ab3cb60b3d9ee6c32442b0",
+    "app/sections/RoleWorkbench.tsx": "0d6f0b0b52f93e55d510522fa1288aa0e0acefa0125ae6b4a4cc160ab951efae",
+    "app/workbench.css": "fda170f7d53bc9cb59797b325bffebe6216443dd4be732fe1b5f67763c1f985a",
+    "build/client-support-chunks.mjs": "eb2bbec1de7fabc39bd1ac3787b305b17bfb76f90709b5f184190c99d83cab8a",
+    "build/prerendered-shell.mjs": "44b1ebb2348715eff0761ee2df555f34c3dd9a058e13ef3d86687df8fd3af1b8",
+    "db/audit.ts": "6a733f4af62bd1c0632cddfc123360ae30f3b03e8a914f7bb4b5e8ff754d6d05",
+    "db/auth.ts": "4d8999f0ee099f43936237803ba34f2af9b7da13c86b5d0eaa5c5d5774fa1ee3",
+    "db/daily-work-reports.ts": "ffb233d9e3314d4f82b910d7cdfd9b3f93ea765bcb0153f0bba4e90b86dfb716",
+    "db/index.ts": "47378ef9e28ecfece2fac8e607ed847a606ff8fcf00c5da53f6d6cf2f5a6ab43",
+    "db/purchase-access.ts": "272721e6299e06c7435d307a3651979d554923e27f93ab0ba8ba98acf8ae62cd",
+    "db/purchase-review-reminders.mjs": "79344dc4f8b840470cb388516d018de431478bb433b9c4d7d0b2c130377ca767",
+    "db/purchase-stage-reminders.mjs": "07dc01ef05cfd05acd298e2760c7f2aa782cdc9be79994794538379b036206f7",
+    "db/purchase-stage-reminders.ts": "069ff02a93dc4a702fdc66385a270fbbb227ef4929a778793357508700c049e9",
+    "db/push-routing.mjs": "cab0da01470df610909050d4b4f7cd4e6e018543dcda8c09a152771257d9b330",
+    "db/push-store.mjs": "83ab772e78482bc296c0f0635db1ed4c2c1dff8c1e660254859cf8d6a8a9205f",
+    "db/push.ts": "7f2cd5edc8a72bd4bb731302f0111e56406b39b5c0b8e54948252078bc93ecbf",
+    "db/runtime-schema.ts": "2dd71a3e98a71b042355107615b1ee2c6ab8f9ef64c8e0559abbdb510f67a33c",
+    "db/schema.ts": "55196d7581ddfe3165e1f3521876e8c78b91763a965414fcb1186f9965215576",
+    "db/session-management.mjs": "4f8e61b9857910826f9df1b79181ad1e69754dc15e998f2c150bffd892f64604",
+    "db/sms.ts": "0b3cb63b6aef62e2ccb88f3ded63fb1d2040b165d44125004713419396a69f9c",
+    "db/warehouse-access.ts": "01452f8d0406fc549a6744cf8a2ef613d8ea7a02253a5a98a1eda8c99202e51e",
+    "deployment/node-host/avatar.mjs": "b6b627bbdccc94d7449672da99b8306b9fafb2c375cebe405db01ad7b2c82272",
+    "deployment/node-host/files.mjs": "d4abcd2def82d30f7827d4c41656d842ea1100ef29a76ad297d17eecca6cf7e4",
+    "deployment/node-host/release-migrations.mjs": "ee899cb846966df0247416cab8858952f32dcfe2d3ef4bcf9ba2440a486d2d47",
+    "deployment/node-host/release-migrations/0118_bom_revision_source_columns.sql": "bbbe1127ccdfdcb0248a9f7a6d8990ddb1a798d42854f501400affa554953559",
+    "deployment/node-host/release-migrations/0119_bom_pdf_replacement.sql": "45aa48643e653e276026762db5f8c84cf1d65092f00fd3a921874a6aa9de251e",
+    "deployment/node-host/release-migrations/0120_injection_output_stock.sql": "93f746ac97724c6368809ccdbbde6ebc4a0b2ce974f43f4729a2a141bedb9eae",
+    "docs/data/bom-pdf-20261031/definitions.json": "1d894811a98ed4ea1d46e33c027e921b82cdf5dbb8dc19b3977e921903109ed5",
+    "drizzle/0118_bom_revision_source_columns.sql": "bbbe1127ccdfdcb0248a9f7a6d8990ddb1a798d42854f501400affa554953559",
+    "drizzle/0119_bom_pdf_replacement.sql": "45aa48643e653e276026762db5f8c84cf1d65092f00fd3a921874a6aa9de251e",
+    "drizzle/0120_injection_output_stock.sql": "93f746ac97724c6368809ccdbbde6ebc4a0b2ce974f43f4729a2a141bedb9eae",
+    "package.json": "c7d8f522c825309ad9d3b9c3676432a7029387d16fb1af276a71184f1012f3d9",
+    "scripts/build-bom-pdf-replacement.mjs": "0f19179fb6fa3da3f269ef52a8d17a6a7c31b6281c1bae82cb833d7be0050303",
+    "scripts/lib/liara-api.mjs": "368d92da75acdbce2b589eedb0c0c27853fca14bdaf4386500f1248ce0b6edeb",
+    "scripts/lib/liara-independent-predeploy-backup.mjs": "32fd9dca17341964580cc570b08b410dc9bb14d322b8e728ef4d3b1efb64d6fa",
+    "scripts/lib/liara-maintenance-command.mjs": "bb575dc4bd1e81e2a905edee7fcce3486306e082089b5363262a04091bf2b4cf",
+    "scripts/lib/liara-release-exec.mjs": "c0cedad596cd3c3137ecab26a2895f706c7455d83c58b8577a4e1a8d95650910",
+    "scripts/lib/liara-release-intent.mjs": "1724cde9c913dd937635e00b2dd92d99b8e03984b79c81708addb94aec8d9061",
+    "scripts/lib/liara-release-recovery.mjs": "c0dc150bef8cdbdda33be35cc461f3580de79956476c307fad46b71c982d51fe",
+    "scripts/lib/liara-release-resume.mjs": "60932823e50ef694c9a79705c3de99bb40085c961f2a13733695be7ee05a43ef",
+    "scripts/lib/reports-live-program-selection.mjs": "c116f3c5e53233043ecb512e2e53c39379430af9c7c2f7e5cab682fe0ab6bb0e",
+    "scripts/lib/reports-provider-binding.mjs": "9beb02b027536d6b4e2cd6aae340a3f45db710ff401b977b2640e6204148df69",
+    "scripts/lib/reports-read-safety.mjs": "393efe53f9ca9852530d47747a02259b3df61b2e668c28420dfdd000fa712d3c",
+    "scripts/lib/reports-readonly-collector.mjs": "05bc0b70379714c4792faebdee9d8d5312601a825a26cbc46b73e4e0a8ca97a8",
+    "scripts/lib/reports-readonly-preflight.mjs": "d73663dc929ac6ede93e7786957fdd35dd6b432b58b529e83f4546d0b7f18a28",
+    "scripts/operations/reports-readonly-preflight.mjs": "66ed3a2cf3f52237d595736c76f9ab095c7b2b5eb2d23f598803ea221dfd7dfd",
+    "scripts/prepare-liara-release.mjs": "6691a52f146b01918ea88298b01dc0e53ac9c8ab0ca62a6d8418a50570fa1b03",
+    "scripts/publish-liara-release.mjs": "42149983d050c6d0ca2031bbbd06544037385a20954f50d39bd5adbe28a785a5",
+    "scripts/resume-liara-release.mjs": "2a1251e9bab62c0a6ffbb82b768a8a8de0612ac9636a13f2b97e52c1d466d29f",
+    "scripts/sync-prerendered-shell.mjs": "27a2b01390dfc8c5fc68e24e24b2a920c00cc3d7c5f52446e6b5fb503e814155",
+    "vite.config.ts": "fec4c4215045c685bd6d46311397ad8abffb862d86e80704a8aa12e1d98bbb25"
+  },
+  "readinessPredicate": "Existing sqlite object name/type and conditional ALTER column names only; full actual schema SHA must still equal verified preservation baseline."
+}

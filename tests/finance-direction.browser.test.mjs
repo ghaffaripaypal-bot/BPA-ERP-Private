@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createServer} from 'vite';
+import {fileURLToPath} from 'node:url';
+const root=fileURLToPath(new URL('../',import.meta.url));
+test('FIN02 actual editor previews edits and changed account, updates signed direction and submits independent direction',async t=>{
+ const {chromium}=await import('file:///'+process.env.USERPROFILE.replaceAll('\\','/')+'/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs');
+ const vite=await createServer({root,configFile:false,cacheDir:root+'/OUTPUT/finance-direction86/vite-cache',appType:'spa',logLevel:'error',optimizeDeps:{entries:['tests/fixtures/finance-direction.html'],include:['react','react-dom/client','react/jsx-dev-runtime']},server:{host:'127.0.0.1',port:0,hmr:false,watch:null}});await vite.listen();
+ const browser=await chromium.launch({channel:'msedge',headless:true});t.after(async()=>{await browser.close();await vite.close()});
+ const page=await browser.newPage({viewport:{width:1440,height:1000}});page.setDefaultTimeout(6000);await page.goto('http://127.0.0.1:'+vite.httpServer.address().port+'/tests/fixtures/finance-direction.html');
+ const errors=[];page.on('pageerror',error=>errors.push(error.message));
+ const review=page.getByRole('status',{name:'خلاصه گردش پیش از ثبت'});
+ await review.waitFor();await page.getByRole('button',{name:'ثبت دریافت ۴۰۰ ریال'}).waitFor();assert.match(await review.innerText(),/۱٬۰۰۰/);
+ await page.getByRole('textbox',{name:'دریافت (ریال)'}).fill('250');await page.getByRole('button',{name:'ثبت دریافت ۲۵۰ ریال'}).waitFor();assert.match(await review.innerText(),/۸۵۰/);
+ await page.getByRole('radio',{name:'پرداخت'}).check();await page.getByRole('button',{name:'ثبت پرداخت ۲۵۰ ریال'}).waitFor();assert.match(await review.innerText(),/۳۵۰/);assert.match(await review.innerText(),/−۲۵۰/);
+ await page.locator('select[name=accountId]').selectOption('B');await page.waitForFunction(()=>document.querySelector('[aria-label="خلاصه گردش پیش از ثبت"]').textContent.includes('۲۵۰ ریال'));assert.match(await review.innerText(),/بانک ب/);
+ await page.getByRole('textbox',{name:'پرداخت (ریال)'}).fill('750');await page.getByRole('button',{name:'ثبت پرداخت ۷۵۰ ریال'}).waitFor();assert.match(await review.innerText(),/مانده پیش‌بینی‌شده منفی/);assert.equal(await page.getByRole('button',{name:'ثبت پرداخت ۷۵۰ ریال'}).isEnabled(),true);
+ await page.screenshot({path:root+'/OUTPUT/finance-direction86/desktop.png',fullPage:true});await page.setViewportSize({width:390,height:844});await page.screenshot({path:root+'/OUTPUT/finance-direction86/mobile.png',fullPage:true});
+ await page.getByRole('button',{name:'ثبت پرداخت ۷۵۰ ریال'}).click();assert.deepEqual(await page.evaluate(()=>({direction:window.submitted.direction,debit:window.submitted.debit,credit:window.submitted.credit})),{direction:'credit',debit:'0',credit:'۷۵۰'});
+ await page.goto('http://127.0.0.1:'+vite.httpServer.address().port+'/tests/fixtures/finance-direction.html?tehran');await page.getByRole('button',{name:'ثبت پرداخت ۴۰۰ ریال'}).waitFor();assert.equal(await page.getByRole('radio').count(),0);assert.match(await review.innerText(),/دفتر مستقل تهران/);assert.doesNotMatch(await review.innerText(),/مانده پیش‌بینی‌شده:/);assert.equal(await page.locator('input[name=direction]').inputValue(),'credit');assert.deepEqual(errors,[]);
+});

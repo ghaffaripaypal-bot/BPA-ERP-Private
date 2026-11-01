@@ -2,6 +2,34 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
+const routes = [
+  "../app/api/qc-inspections/route.ts",
+  "../app/api/notifications/route.ts",
+  "../app/api/production-plans/route.ts",
+  "../app/api/production-orders/route.ts",
+  "../app/api/workflow-records/route.ts",
+  "../app/api/warehouses/route.ts",
+  "../app/api/catalog/route.ts",
+];
+
+test("authenticated GET handlers are runtime-D1 reads without schema or data writes", async () => {
+  for (const relativePath of routes) {
+    const source = await readFile(new URL(relativePath, import.meta.url), "utf8");
+    const getStart = source.indexOf("export async function GET");
+    const postStart = source.indexOf("export async function POST", getStart);
+    assert.notEqual(getStart, -1, relativePath);
+    const getSource = source.slice(getStart, postStart < 0 ? source.length : postStart);
+    assert.match(getSource, /getRuntimeD1\(\)/, relativePath);
+    assert.doesNotMatch(getSource, /ensureSchema|bootstrap|syncActionableNotifications/i, relativePath);
+    assert.doesNotMatch(getSource, /CREATE\s+(?:TABLE|INDEX)|ALTER\s+TABLE|INSERT\s+|UPDATE\s+|DELETE\s+|REPLACE\s+/i, relativePath);
+  }
+});
+
+// Preserve master-only regression cases during release integration.
+{
+const { default: assert } = await import("node:assert/strict");
+const { readFile } = await import("node:fs/promises");
+const { default: test } = await import("node:test");
 const scopedPaths = [
   "../app/api/admin/users/route.ts",
   "../app/api/purchase-requests/route.ts",
@@ -15,7 +43,6 @@ const scopedPaths = [
   "../app/api/nonconformities/route.ts",
   "../db/auth.ts",
 ];
-
 test("UX-015 scoped runtime sources contain no DDL or bootstrap seed", async () => {
   for (const relativePath of scopedPaths) {
     const source = await readFile(new URL(relativePath, import.meta.url), "utf8");
@@ -61,3 +88,4 @@ test("UX-015 uses explicit versioned migration baselines and emits a clear missi
   assert.match(meRoute, /RUNTIME_SCHEMA_MISSING[\s\S]{0,180}503/);
   assert.match(catalogRoute, /action === "initialize-catalog-v1"[\s\S]{0,180}requireRolePermission\(user, "admin", "edit"\)/);
 });
+}

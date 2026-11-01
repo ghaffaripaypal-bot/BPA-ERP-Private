@@ -1,0 +1,143 @@
+import {safeBomAmount} from './bom-amount.mjs';
+import {assemblyRouteOptions} from './assembly-flow.mjs';
+import {summarizeSupply} from './production-supply-summary.mjs';
+import {resolveApprovedAssemblyIdentity} from './assembly-source-approvals.mjs';
+import {approvedBomSource} from './bom-source-approvals.mjs';
+const tolerance=1e-7;
+const all=async(db,q,...args)=>(await db.prepare(q).bind(...args).all()).results;
+const guard=db=>db.prepare("SELECT CASE WHEN changes()=1 THEN 1 ELSE json('PRODUCTION_RESERVATION_CONFLICT') END");
+export async function supplyInstalled(db){return Boolean(await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='production_stock_allocations'").first());}
+export async function supplyOrder(db,value){
+ const o=typeof value==='object'?value:await db.prepare('SELECT * FROM production_orders WHERE id=? OR order_code=?').bind(value,value).first();
+ if(!o)throw Error('دستور تولید پیدا نشد.');
+ return{id:o.id,orderCode:o.orderCode??o.order_code,productName:o.productName??o.product_name,bomRevisionId:o.bomRevisionId??o.bom_revision_id,bomRevisionNo:o.bomRevisionNo??o.bom_revision_no,targetCount:Number(o.targetCount??o.target_count),workDate:o.workDate??o.work_date,status:o.status||'released',planId:o.planId??o.plan_id};
+}
+export async function reservationStock(db,{excludeOrderId='',restoredRecordId=''}={}){
+ const stocks=await all(db,`SELECT i.*,w.code warehouse_code,s.entity_key,s.version_id,e.kind flow_kind,m.work_order source_work_order,m.product_name source_product FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id LEFT JOIN assembly_flow_stock_entities s ON s.item_id=i.id LEFT JOIN assembly_flow_entities e ON e.version_id=s.version_id AND e.entity_key=s.entity_key LEFT JOIN module_records m ON i.id='ASMOUT-'||m.id WHERE w.is_active=1 AND w.code IN ('WH-CLEAN','WH-ASSEMBLY') AND (m.id IS NULL OR m.record_mode='operational') ORDER BY i.created_at,i.id`);
+ if(!await supplyInstalled(db))return stocks.map(s=>({...s,available:Number(s.current_qty),reserved:0,ownReserved:0}));
+ const holds=await all(db,`SELECT r.*,a.item_id,a.unit FROM stock_reservations r JOIN production_stock_allocations a ON a.reservation_id=r.id WHERE r.status='active'`);
+ const legacy=await all(db,"SELECT * FROM stock_reservations r WHERE status='active' AND NOT EXISTS(SELECT 1 FROM production_stock_allocations a WHERE a.reservation_id=r.id)");
+ const pending=new Map();for(const r of legacy){const k=r.warehouse_id+'|'+(r.catalog_item_id||r.item_name);pending.set(k,(pending.get(k)||0)+Math.max(0,r.quantity-r.fulfilled_qty));}
+ const restored=restoredRecordId?await all(db,'SELECT u.*,a.item_id FROM production_reservation_usage u JOIN production_stock_allocations a ON a.reservation_id=u.reservation_id WHERE u.record_id=? AND u.reversed=0',restoredRecordId):[];
+ return stocks.map(s=>{const mine=holds.filter(r=>r.item_id===s.id&&r.source_id===excludeOrderId).reduce((n,r)=>n+Math.max(0,r.quantity-r.fulfilled_qty),0);
+  let reserved=holds.filter(r=>r.item_id===s.id&&r.source_id!==excludeOrderId).reduce((n,r)=>n+Math.max(0,r.quantity-r.fulfilled_qty),0);
+  const k=s.warehouse_id+'|'+(s.catalog_item_id||s.item_name),old=Math.min(Math.max(0,Number(s.current_qty)-reserved),pending.get(k)||0);pending.set(k,Math.max(0,(pending.get(k)||0)-old));reserved+=old;
+  const ownRestored=restored.filter(r=>r.item_id===s.id).reduce((n,r)=>n+Number(r.quantity),0);
+  return{...s,reserved,ownReserved:mine+ownRestored,available:Math.max(0,Number(s.current_qty)-reserved)};
+ });
+}
+/** @param {{virtualUsed?:Map<string,number>,warehouseIds?:string[]|null}} supplyOptions */
+export async function supplyForOrder(db,value,supplyOptions={}){
+ const {virtualUsed=new Map(),warehouseIds=null}=supplyOptions;
+ const revisionRow=await supplyInstalled(db)?await db.prepare('SELECT revision FROM production_supply_revision WHERE id=1').first():null,readRevision=revisionRow?.revision??0;
+ const order=await supplyOrder(db,value),catalog=await all(db,'SELECT id,code,name,base_unit baseUnit FROM inventory_catalog WHERE is_active=1');
+ const columns=await all(db,'PRAGMA table_info(bom_lines)'),linked=columns.some(c=>c.name==='catalog_item_id');
+ const source=await all(db,`SELECT id,section,item_name itemName,item_code itemCode,${linked?'catalog_item_id':"''"} catalogItemId,quantity,unit FROM bom_lines WHERE bom_revision_id=? ORDER BY id`,order.bomRevisionId);
+ const revision=await db.prepare('SELECT revision_no FROM bom_revisions WHERE id=?').bind(order.bomRevisionId).first();
+ if(!revision||Number(revision.revision_no)!==order.bomRevisionNo)throw Error('نسخهٔ BOM ابلاغ‌شده معتبر نیست.');
+ const produced=await db.prepare("SELECT COALESCE(SUM(total_count),0) qty FROM workflow_records WHERE form_type='production' AND result<>'cancelled' AND work_order_code IN (?,?)").bind(order.orderCode,order.id).first();
+ const options=await assemblyRouteOptions(db,order.productName),rawCatalog=options.active?await all(db,'SELECT id,code,base_unit,is_active FROM inventory_catalog'):[];
+ const entities=options.active?(await all(db,'SELECT * FROM assembly_flow_entities WHERE version_id=?',options.versionId)).map(e=>resolveApprovedAssemblyIdentity(e,rawCatalog)):[],edges=options.active?await all(db,'SELECT * FROM assembly_flow_inputs WHERE version_id=?',options.versionId):[];
+ const approved=approvedBomSource(order,source,catalog,{entities,edges});
+ const remainingTarget=Math.max(0,order.targetCount-Number(produced?.qty||0)),issues=[...approved.issues],grouped=new Map(),ambiguous=new Set();
+ for(const line of approved.lines){if(line.sourceIssue){issues.push({lineId:line.id,itemName:line.itemName,reason:line.sourceIssue});continue;}if(line.moduleReference)continue;const matches=line.catalogItemId?catalog.filter(c=>c.id===line.catalogItemId):catalog.filter(c=>line.itemCode&&c.code.toUpperCase()===line.itemCode.toUpperCase());const c=matches.length===1?matches[0]:null;
+  const checked=safeBomAmount({...line,productName:order.productName,catalogItemId:c?.id||''},catalog);
+  if(!c||!checked.valid){if(c)ambiguous.add(c.id);issues.push({lineId:line.id,itemName:line.itemName,reason:!c?'کد کالا به‌طور یکتا به کاتالوگ متصل نیست.':checked.reason});continue;}
+  if(!checked.amount)continue;
+  const r=grouped.get(c.id)||{catalogItemId:c.id,itemCode:c.code,itemName:c.name,unit:c.baseUnit,required:0,moduleOffset:0,rawRequired:0,allocated:0,stock:0,reserved:0,shortage:0,lineIds:[]};r.required+=checked.amount*line.stageMultiplier*remainingTarget;r.lineIds.push(line.id);grouped.set(c.id,r);
+ }
+ for(const id of ambiguous)grouped.delete(id);
+ if(!source.length)issues.push({lineId:'',itemName:order.productName,reason:'BOM ابلاغ‌شده ردیف مصرف ندارد.'});
+ const stocks=(await reservationStock(db,{excludeOrderId:order.id})).filter(s=>!warehouseIds||warehouseIds.includes(s.warehouse_id)).map(s=>({...s,available:Math.max(0,s.available-(virtualUsed.get(s.id)||0))})),allocations=[];
+ let readyCount=0;
+ for(const s of stocks.filter(s=>s.flow_kind==='ready'&&[order.id,order.orderCode].includes(s.source_work_order)&&s.source_product===order.productName)){
+  const q=Math.min(Math.floor(s.available),remainingTarget-readyCount);if(q<=0)continue;readyCount+=q;allocations.push({itemId:s.id,warehouseId:s.warehouse_id,catalogItemId:s.catalog_item_id||'',itemName:s.item_name,unit:s.unit,quantity:q,kind:'ready',entityKey:s.entity_key,available:s.available});
+ }
+ if(readyCount)for(const line of grouped.values())line.moduleOffset=line.required*readyCount/remainingTarget;
+ const allowed=new Set(options.routes.map(r=>r.entityKey));
+ if(options.active){
+  const byKey=new Map(entities.map(e=>[e.entity_key,e]));
+  function contents(key,seen=new Set()){if(seen.has(key))return null;const e=byKey.get(key);if(!e||e.stock_status!=='linked')return null;if(e.kind==='qc')return new Map();if(e.kind==='raw')return (e.unit==='عدد'||e.unitApproval)&&e.catalog_id?new Map([[e.catalog_id,e.unitApproval?.factor||1]]):null;const children=edges.filter(r=>r.parent_key===key);if(!children.length)return null;const out=new Map();for(const r of children){const sub=contents(r.component_key,new Set([...seen,key]));if(!sub)return null;for(const[c,q]of sub)out.set(c,(out.get(c)||0)+q*Number(r.quantity));}return out;}
+  const washed=new Set((await all(db,'SELECT item_id FROM assembly_module_washes')).map(r=>r.item_id));
+  const modules=stocks.filter(s=>s.warehouse_code==='WH-ASSEMBLY'&&allowed.has(s.entity_key)&&s.available>0&&byKey.get(s.entity_key)?.kind==='module'&&(!s.source_work_order||[order.id,order.orderCode].includes(s.source_work_order))&&(!(byKey.get(s.entity_key)?.family==='clips'&&/^ماژول مونتاژ/.test(s.item_name)&&s.id.startsWith('ASMOUT-'))||washed.has(s.id))).map(s=>({...s,contents:contents(s.entity_key)})).filter(s=>s.contents?.size&&[...s.contents].every(([c])=>grouped.has(c))).sort((a,b)=>[...b.contents.values()].reduce((n,q)=>n+q,0)-[...a.contents.values()].reduce((n,q)=>n+q,0)||a.id.localeCompare(b.id));
+  for(const s of modules){const capacity=Math.min(...[...s.contents].map(([c,q])=>(grouped.get(c).required-grouped.get(c).moduleOffset)/q)),qty=Math.min(Math.floor(s.available+tolerance),Math.max(0,Math.floor(capacity+tolerance)));if(!qty)continue;
+   allocations.push({itemId:s.id,warehouseId:s.warehouse_id,catalogItemId:s.catalog_item_id||'',itemName:s.item_name,unit:s.unit,quantity:qty,kind:'module',entityKey:s.entity_key,available:s.available});for(const[c,q]of s.contents)grouped.get(c).moduleOffset+=q*qty;
+  }
+ }
+ for(const line of grouped.values()){
+  line.rawRequired=Math.max(0,line.required-line.moduleOffset);let left=line.rawRequired;
+  for(const s of stocks.filter(s=>s.catalog_item_id===line.catalogItemId&&s.unit===line.unit&&(!s.flow_kind||s.flow_kind==='raw'))){
+   line.stock+=Number(s.current_qty);line.reserved+=s.reserved;const q=Math.min(left,s.available);if(q>tolerance){allocations.push({itemId:s.id,warehouseId:s.warehouse_id,catalogItemId:line.catalogItemId,itemName:s.item_name,unit:s.unit,quantity:q,kind:'raw',entityKey:'',available:s.available});line.allocated+=q;left-=q;}
+  }
+  line.shortage=Math.max(0,left);
+ }
+ if(revisionRow&&(await db.prepare('SELECT revision FROM production_supply_revision WHERE id=1').first()).revision!==readRevision)throw Error('PRODUCTION_RESERVATION_CONFLICT');
+ return{...order,readRevision,remainingTarget,produced:Number(produced?.qty||0),lines:[...grouped.values()],allocations,issues,moduleReferences:approved.references,sourceApprovals:approved.approvals,complete:issues.length===0};
+}
+/** @param {{orderId?:string,planId?:string,warehouseIds?:string[]|null}} options */
+export async function productionSupplyProjection(db,options={}){
+ const {orderId='',planId='',warehouseIds=null}=options;
+ const ids=await all(db,"SELECT id FROM production_orders WHERE status='released' ORDER BY created_at,id"),virtualUsed=new Map(),result=[];
+ for(const row of ids){const p=await supplyForOrder(db,row.id,{virtualUsed,warehouseIds}),stocks=await reservationStock(db,{excludeOrderId:p.id});
+  for(const a of p.allocations){const own=Number(stocks.find(s=>s.id===a.itemId)?.ownReserved||0),free=Math.max(0,a.quantity-own);virtualUsed.set(a.itemId,(virtualUsed.get(a.itemId)||0)+free);}result.push(p);
+ }
+ const selected=result.filter(p=>(!orderId||p.id===orderId)&&(!planId||p.planId===planId)),rows=summarizeSupply(selected);
+ return{orders:selected,rows,issues:rows.issues,complete:rows.issues.length===0};
+}
+function audit(db,user,action,orderId,reason,after){return db.prepare("INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name) VALUES(?,'production',?,'order_supply',?,?, '{}',?,?,?)").bind('AUD-'+crypto.randomUUID(),action,orderId,reason,JSON.stringify(after),user.id,user.displayName);}
+function insertHold(db,order,user,a,createdRecordId='',idOverride=''){
+ const id=idOverride||'RSV-'+crypto.randomUUID(),outputRecord=createdRecordId||(a.itemId.startsWith('ASMOUT-')?a.itemId.slice(7):'');return[db.prepare(`INSERT INTO stock_reservations(id,warehouse_id,catalog_item_id,item_name,source_type,source_id,source_line_id,quantity,needed_date,created_by_user_id,created_by_name) VALUES(?,?,?,?,'production_order',?,?,?,?,?,?)`).bind(id,a.warehouseId,a.catalogItemId||'',a.itemName,order.id,id,a.quantity,order.workDate||'',user.id,user.displayName),db.prepare('INSERT INTO production_stock_allocations(reservation_id,item_id,bom_revision_id,kind,entity_key,created_record_id,unit) VALUES(?,?,?,?,?,?,?)').bind(id,a.itemId,order.bomRevisionId,a.kind,a.entityKey||'',outputRecord,a.unit)];
+}
+export async function reserveOrderStatements(db,value,user,{revisionDelta=0}={}){
+ const p=await supplyForOrder(db,value);if(p.status!=='released')throw Error('فقط دستور باز قابل رزرو است.');
+ const isNew=typeof value==='object'&&!await db.prepare('SELECT id FROM production_orders WHERE id=?').bind(p.id).first();
+ const statements=[db.prepare("SELECT CASE WHEN (SELECT revision FROM production_supply_revision WHERE id=1)=? AND EXISTS(SELECT 1 FROM production_orders WHERE id=? AND bom_revision_id=? AND status='released') THEN 1 ELSE json('PRODUCTION_RESERVATION_CONFLICT') END").bind(p.readRevision+(isNew?1:0)+revisionDelta,p.id,p.bomRevisionId),...await releaseOrderStatements(db,p.id,user,'بازمحاسبهٔ رزرو دستور',false)];
+ for(const a of p.allocations){statements.push(db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_items i WHERE i.id=? AND i.unit=? AND i.catalog_item_id=? AND i.current_qty-COALESCE((SELECT SUM(MAX(0,r.quantity-r.fulfilled_qty)) FROM production_stock_allocations pa JOIN stock_reservations r ON r.id=pa.reservation_id WHERE pa.item_id=i.id AND r.status='active'),0)>=?-0.0000001) THEN 1 ELSE json('PRODUCTION_RESERVATION_CONFLICT') END`).bind(a.itemId,a.unit,a.catalogItemId||'',a.quantity),...insertHold(db,p,user,a));}
+ statements.push(audit(db,user,'reserve_order',p.id,'رزرو دستور؛ موجودی فیزیکی تغییر نکرد',p));return{statements,projection:p};
+}
+export async function releaseOrderStatements(db,orderId,user,reason,withAudit=true){
+ if(!await supplyInstalled(db))return[];
+ return[db.prepare("UPDATE stock_reservations SET status='cancelled',updated_at=CURRENT_TIMESTAMP WHERE source_type='production_order' AND source_id=? AND status='active'").bind(orderId),...(withAudit?[audit(db,user,'release_order',orderId,reason,{released:true})]:[])];
+}
+export async function takeReservedStockStatements(db,{itemId,orderId='',quantity,recordId,user,budget=new Map(),restoredRecordId=''}){
+ if(!await supplyInstalled(db))return[];if(!Number.isFinite(quantity)||quantity<=0)throw Error('تعداد مصرف معتبر نیست.');
+ const rows=await all(db,`SELECT r.*,a.item_id FROM stock_reservations r JOIN production_stock_allocations a ON a.reservation_id=r.id WHERE a.item_id=? AND r.source_id=? AND r.source_type='production_order' ORDER BY r.created_at,r.id`,itemId,orderId);
+ const restored=restoredRecordId?await all(db,'SELECT * FROM production_reservation_usage WHERE record_id=? AND reversed=0',restoredRecordId):[];
+ for(const u of restored){const original=rows.find(r=>r.id===u.reservation_id);if(original)rows.push({...original,id:'RSR-'+u.id,status:'active',quantity:u.quantity,fulfilled_qty:0});}
+ const statements=[];let left=quantity;
+ for(const r of rows){const own=(r.status==='active'?Math.max(0,r.quantity-r.fulfilled_qty):0)-(budget.get(r.id)||0),q=Math.min(left,own);if(q<=tolerance)continue;budget.set(r.id,(budget.get(r.id)||0)+q);left-=q;
+  statements.push(db.prepare("UPDATE stock_reservations SET fulfilled_qty=fulfilled_qty+?,status=CASE WHEN fulfilled_qty+?>=quantity-0.0000001 THEN 'fulfilled' ELSE 'active' END,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='active' AND quantity-fulfilled_qty>=?-0.0000001").bind(q,q,r.id,q),guard(db),db.prepare('INSERT INTO production_reservation_usage(id,record_id,reservation_id,quantity,actor_id,actor_name) VALUES(?,?,?,?,?,?)').bind('RSU-'+crypto.randomUUID(),recordId,r.id,q,user.id,user.displayName));
+ }
+ // The inventory trigger protects all other orders even when this takes free stock.
+ return statements;
+}
+export async function undoReservationUsageStatements(db,recordId,user,phase='all'){
+ if(!await supplyInstalled(db))return[];
+ const rows=await all(db,'SELECT * FROM production_reservation_usage WHERE record_id=? AND reversed=0',recordId),ss=[];
+ if(phase!=='inputs')ss.push(db.prepare("UPDATE stock_reservations SET status='cancelled',updated_at=CURRENT_TIMESTAMP WHERE id IN (SELECT reservation_id FROM production_stock_allocations WHERE created_record_id=?) AND status='active'").bind(recordId));
+ if(phase!=='outputs'){
+  for(const r of rows)ss.push(...await returnedHold(db,r,r.quantity,user),db.prepare('UPDATE production_reservation_usage SET reversed=1 WHERE id=? AND reversed=0').bind(r.id),guard(db));
+  if(rows.length)ss.push(audit(db,user,'reverse_reservation_usage',recordId,'برگشت رزرو همراه اصلاح سند',{usageIds:rows.map(r=>r.id)}));
+ }return ss;
+}
+async function returnedHold(db,usage,quantity,user){
+ const row=await db.prepare('SELECT a.*,r.source_id,i.warehouse_id,i.item_name,i.catalog_item_id FROM production_stock_allocations a JOIN stock_reservations r ON r.id=a.reservation_id JOIN inventory_items i ON i.id=a.item_id WHERE a.reservation_id=?').bind(usage.reservation_id).first();
+ if(!row)return[];const order=await supplyOrder(db,row.source_id);if(order.status!=='released')return[];
+ return insertHold(db,order,user,{itemId:row.item_id,warehouseId:row.warehouse_id,itemName:row.item_name,catalogItemId:row.catalog_item_id,kind:row.kind,entityKey:row.entity_key,unit:row.unit,quantity},'', 'RSR-'+usage.id);
+}
+export async function returnReservationQuantityStatements(db,{recordId,itemId,quantity,user}){
+ if(!await supplyInstalled(db)||quantity<=0)return[];
+ const rows=await all(db,'SELECT u.* FROM production_reservation_usage u JOIN production_stock_allocations a ON a.reservation_id=u.reservation_id WHERE u.record_id=? AND a.item_id=? AND u.reversed=0 ORDER BY u.created_at DESC,u.id DESC',recordId,itemId),ss=[];let left=quantity;
+ for(const r of rows){const q=Math.min(left,r.quantity);if(q<=tolerance)break;left-=q;ss.push(...await returnedHold(db,r,q,user),db.prepare('UPDATE production_reservation_usage SET reversed=1 WHERE id=? AND reversed=0').bind(r.id),guard(db));
+  if(r.quantity-q>tolerance)ss.push(db.prepare('INSERT INTO production_reservation_usage(id,record_id,reservation_id,quantity,actor_id,actor_name) VALUES(?,?,?,?,?,?)').bind('RSU-'+crypto.randomUUID(),recordId,r.reservation_id,r.quantity-q,user.id,user.displayName));
+ }return ss;
+}
+export async function holdOutputStatements(db,{orderId,itemId,quantity,kind,entityKey='',recordId,user,warehouseId,itemName,catalogItemId='',unit='عدد'}){
+ if(!orderId||!quantity||!await supplyInstalled(db))return[];const order=await supplyOrder(db,orderId);if(order.status!=='released')throw Error('دستور بسته است؛ خروجی جدید به آن رزرو نمی‌شود.');
+ return insertHold(db,order,user,{itemId,quantity,kind,entityKey,warehouseId,itemName,catalogItemId,unit},recordId);
+}
+export async function transferReservedStockStatements(db,{orderId,itemId,destinationId,quantity,recordId,user,warehouseId,itemName,catalogItemId='',unit}){
+ if(!await supplyInstalled(db))return[];
+ const held=await db.prepare("SELECT COALESCE(SUM(MAX(0,r.quantity-r.fulfilled_qty)),0) qty FROM production_stock_allocations a JOIN stock_reservations r ON r.id=a.reservation_id WHERE a.item_id=? AND r.source_id=? AND r.status='active'").bind(itemId,orderId).first();const q=Math.min(quantity,Number(held?.qty||0));if(!q)return[];
+ return[...await takeReservedStockStatements(db,{itemId,orderId,quantity:q,recordId,user}),...await holdOutputStatements(db,{orderId,itemId:destinationId,quantity:q,kind:'raw',recordId,user,warehouseId,itemName,catalogItemId,unit})];
+}

@@ -1,0 +1,154 @@
+{
+  "reportSha256": "dd09d93fada5f76a0ad5801261429e90ae54ac3e0273da284e8d22c12514c2f8",
+  "tests": {
+    "full-unit-corrected.log": {
+      "tests": 2434,
+      "pass": 2402,
+      "fail": 31,
+      "skipped": 1
+    },
+    "fixture-rerun.log": {
+      "tests": 99,
+      "pass": 98,
+      "fail": 0,
+      "skipped": 1
+    },
+    "legacy-migration-rerun.log": {
+      "tests": 17,
+      "pass": 17,
+      "fail": 0,
+      "skipped": 0
+    },
+    "fraction-rerun.log": {
+      "tests": 10,
+      "pass": 10,
+      "fail": 0,
+      "skipped": 0
+    },
+    "packet-final.log": {
+      "tests": 11,
+      "pass": 11,
+      "fail": 0,
+      "skipped": 0
+    },
+    "browser-final.log": {
+      "tests": 2,
+      "pass": 2,
+      "fail": 0,
+      "skipped": 0
+    },
+    "portable.log": {
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "skipped": 0
+    }
+  },
+  "unitCompletion": {
+    "exitCode": 1,
+    "files": 308,
+    "sourceUnchanged": true
+  },
+  "archiveSha256": "142cf06ee6f78a11617dbb38389827adf86d08ac2b2c1ea0a7bb12b3ef86be91",
+  "definitions": 26,
+  "rows": 546,
+  "unlinked": 98,
+  "copiedSourceUnchanged": true,
+  "copyEvidence": {
+    "sourceSha256": "3f91cce7d47593d04163081b414aff9d3f617f3a97de7d6daf74538b210c97c6",
+    "sourceUnchanged": true,
+    "originalDefinitions": 32,
+    "oldLinesPreserved": 583,
+    "newDefinitions": 26,
+    "newLines": 546,
+    "statuses": {
+      "active": 15,
+      "archived": 32,
+      "available": 11
+    },
+    "unchangedTables": 146,
+    "invalidationCounters": {
+      "production_supply_revision": {
+        "before": 522,
+        "after": 1126
+      }
+    },
+    "integrity": "ok",
+    "foreignKeyViolationsBefore": 0,
+    "foreignKeyViolationsAfter": 0,
+    "replayNoOp": true
+  },
+  "sourceBaseHead": "2c8b80d96b1e2282220d33b94bf031d5fbd1d937",
+  "typecheck": "passed",
+  "build": "passed",
+  "independentReview": "no P1/P2 found; eligible-basis delta reviewed",
+  "openGates": {
+    "unlinkedInventoryRows": 98,
+    "productsWithoutNewPdf": [
+      "HMC-M",
+      "PA-BF-18"
+    ],
+    "reportsReadonlyPreflightSourceContractFailures": 10,
+    "liveAcceptance": "not run",
+    "pushDeploy": "not run"
+  },
+  "documentReview": {
+    "reportSha256": "dd09d93fada5f76a0ad5801261429e90ae54ac3e0273da284e8d22c12514c2f8",
+    "views": [
+      {
+        "lang": "fa",
+        "dir": "rtl",
+        "font": true,
+        "width": 1440,
+        "documentWidth": 1440,
+        "sections": 6,
+        "tables": 3
+      },
+      {
+        "lang": "fa",
+        "dir": "rtl",
+        "font": true,
+        "width": 420,
+        "documentWidth": 420,
+        "sections": 6,
+        "tables": 3
+      }
+    ]
+  },
+  "fullUnitSourceHashes": {
+    "app/api/catalog/route.ts": "fb5791b926bfc40ba6aaf15d6dceb0a4b8531f153123d553d094def90c45c42a",
+    "app/api/production-plans/route.ts": "2d7ab88061048875f76fbe78840d38fd11b935446395eff4cf5913cd87e7d6c1",
+    "app/components/workspaces/BomView.tsx": "c520698a9579d6f55aad93cba874b07cb760fecd153820abca5a2b67c090e863",
+    "app/lib/definition-readiness.mjs": "09f1695d8d9766565c2e897fbbea1f3a61dafb9f71e3e1cf66e9c44175f3bf22",
+    "deployment/node-host/release-migrations.mjs": "c77938b693214ffa2f7f974b295fe77b63984278e74f495d9f05d8370a48b90c",
+    "scripts/build-bom-pdf-replacement.mjs": "0f19179fb6fa3da3f269ef52a8d17a6a7c31b6281c1bae82cb833d7be0050303",
+    "drizzle/0118_bom_revision_source_columns.sql": "bbbe1127ccdfdcb0248a9f7a6d8990ddb1a798d42854f501400affa554953559",
+    "drizzle/0119_bom_pdf_replacement.sql": "45aa48643e653e276026762db5f8c84cf1d65092f00fd3a921874a6aa9de251e",
+    "docs/data/bom-pdf-20261031/definitions.json": "4bda28f03ef174d36207878ff18174dcd0291f7d95aa4d356219a67003ff85d9"
+  },
+  "currentSourceHashes": {
+    "app/api/catalog/route.ts": "fb5791b926bfc40ba6aaf15d6dceb0a4b8531f153123d553d094def90c45c42a",
+    "app/api/production-plans/route.ts": "2d7ab88061048875f76fbe78840d38fd11b935446395eff4cf5913cd87e7d6c1",
+    "app/components/workspaces/BomView.tsx": "c520698a9579d6f55aad93cba874b07cb760fecd153820abca5a2b67c090e863",
+    "app/lib/definition-readiness.mjs": "09f1695d8d9766565c2e897fbbea1f3a61dafb9f71e3e1cf66e9c44175f3bf22",
+    "deployment/node-host/release-migrations.mjs": "c77938b693214ffa2f7f974b295fe77b63984278e74f495d9f05d8370a48b90c",
+    "scripts/build-bom-pdf-replacement.mjs": "0f19179fb6fa3da3f269ef52a8d17a6a7c31b6281c1bae82cb833d7be0050303",
+    "drizzle/0118_bom_revision_source_columns.sql": "bbbe1127ccdfdcb0248a9f7a6d8990ddb1a798d42854f501400affa554953559",
+    "drizzle/0119_bom_pdf_replacement.sql": "45aa48643e653e276026762db5f8c84cf1d65092f00fd3a921874a6aa9de251e",
+    "docs/data/bom-pdf-20261031/definitions.json": "1d894811a98ed4ea1d46e33c027e921b82cdf5dbb8dc19b3977e921903109ed5"
+  },
+  "formatOnlyNormalizationAfterTests": {
+    "path": "docs/data/bom-pdf-20261031/definitions.json",
+    "beforeSha256": "4bda28f03ef174d36207878ff18174dcd0291f7d95aa4d356219a67003ff85d9",
+    "afterSha256": "1d894811a98ed4ea1d46e33c027e921b82cdf5dbb8dc19b3977e921903109ed5",
+    "semanticDataUnchanged": true,
+    "reason": "normalize owned new JSON only to LF for git diff --check",
+    "verification": {
+      "tests": 11,
+      "pass": 11,
+      "fail": 0,
+      "skipped": 0,
+      "log": "packet-format-final.log"
+    }
+  }
+}

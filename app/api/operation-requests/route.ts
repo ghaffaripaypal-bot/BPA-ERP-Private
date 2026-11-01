@@ -1,0 +1,47 @@
+import {getD1} from "../../../db";
+import {requireSessionUser, requireRolePermission} from "../../../db/auth";
+import {operationScopeDefinition} from "../../lib/operation-scopes.mjs";
+import {cancelOperation, readOperation, operationErrorResponse} from "../../lib/operation-state.mjs";
+
+async function handle(request: Request, cancel: boolean) {
+  try {
+    const user = await requireSessionUser(request);
+    const input = cancel ? await request.json() as Record<string,unknown> : Object.fromEntries(new URL(request.url).searchParams);
+    const scope = String(input.scope || ''), key = String(input.requestKey || ''), hash = String(input.payloadHash || '');
+    const definition = operationScopeDefinition(scope);
+    if (!definition || !/^[a-zA-Z0-9-]{16,80}$/.test(key) || !/^[a-f0-9]{64}$/.test(hash)) return Response.json({error:'شناسه درخواست معتبر نیست.'},{status:400});
+    await requireRolePermission(user, definition.view, 'view');
+    if(scope==='purchase-cleanroom:dispatch'||scope==='purchase-cleanroom:receive'){
+      if(user.id!==(scope.endsWith(':dispatch')?'usr-ghavamzadeh':'usr-vahedi'))throw new Error('ROLE_PERMISSION_DENIED');
+      await requireRolePermission(user,'transfer',scope.endsWith(':dispatch')?'record':'approve');
+    }
+    if(scope==='packaging:receive'){
+      if(user.id!=='usr-danesh')throw new Error('ROLE_PERMISSION_DENIED');
+      await requireRolePermission(user,'packaging','record');
+      await requireRolePermission(user,'packaging:batches','record');
+    }
+    if (cancel) {
+      if (definition.view === 'purchase') {
+        const action = scope.slice('purchase:'.length);
+        if ((['under-review','approve','reject'].includes(action) && user.id !== 'usr-milad-zamani') || (action === 'edit-request' && ['usr-saghian','usr-ghavamzadeh'].includes(user.id)) || (['start-purchase','mark-purchased'].includes(action) && user.id !== 'usr-saghian') || (action === 'mark-received' && user.id !== 'usr-ghavamzadeh')) throw new Error('ROLE_PERMISSION_DENIED');
+      }
+      await requireRolePermission(user, definition.view, definition.permission || 'record');
+      if(definition.qc)await requireRolePermission(user,'qc-inspections','approve');
+    }
+    const operation = await (cancel ? cancelOperation : readOperation)(getD1(),user.id,scope,key,hash);
+    return Response.json({operation});
+  } catch (error) {
+    const known = operationErrorResponse(error); if (known) return known;
+    const status = error instanceof Error && error.message === 'AUTH_REQUIRED' ? 401
+      : error instanceof Error && error.message === 'ROLE_PERMISSION_DENIED' ? 403 : 500;
+    return Response.json({error:status===401?'برای بررسی نتیجه دوباره وارد حساب خود شوید.':status===403?'مجوز بررسی یا بستن این درخواست را ندارید.':'نتیجه ثبت قبلی هنوز قابل بررسی نیست؛ دوباره تلاش کنید.'},{status});
+  }
+}
+async function respond(request: Request, cancel: boolean) {
+  const response = await handle(request,cancel);
+  response.headers.set('Cache-Control','private, no-store');
+  response.headers.set('Vary','Cookie');
+  return response;
+}
+export const GET = (request: Request) => respond(request,false);
+export const POST = (request: Request) => respond(request,true);

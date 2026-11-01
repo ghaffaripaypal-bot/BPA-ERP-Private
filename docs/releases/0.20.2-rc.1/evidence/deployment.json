@@ -1,0 +1,10 @@
+{
+  "environment": "staging",
+  "version": "0.20.2-rc.1",
+  "sourceCommit": "ab60512b88a64c551e0be77a902be096ea566965",
+  "artifactSha256": "e69b531ff14002237026c01f39c1502ef86c046f51b7245ca8587c4f32f3f847",
+  "workerVersionId": "fcdbdbfc-f637-4fad-bea4-bbba796423a1",
+  "url": "https://bpa-erp-staging.ghaffaripaypal.workers.dev",
+  "deployedAt": "2026-09-11T21:07:01.097Z",
+  "databaseId": "cae82fb4-80fd-4b7b-9f5c-3c7eb3338ac1"
+}

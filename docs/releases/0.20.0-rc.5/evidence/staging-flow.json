@@ -1,0 +1,71 @@
+{
+  "record": {
+    "id": "WF-1789136615536-4E9D45",
+    "formType": "production",
+    "planId": "STAGE-PLAN",
+    "planCode": "STAGE-PLAN",
+    "workOrderCode": "STAGE-ORDER",
+    "cleanroomRequestId": "",
+    "injectionMaterialRequestId": "",
+    "productName": "استپلر 60P",
+    "bomRevisionId": "STAGE-BOM",
+    "bomRevisionNo": 1,
+    "workDate": "1405/06/20",
+    "shift": "STAGE-1",
+    "moduleName": "",
+    "machineCode": "",
+    "moldCode": "",
+    "materialName": "",
+    "materialLot": "",
+    "colorName": "",
+    "qcStage": "",
+    "plannedCount": 0,
+    "totalCount": 10,
+    "acceptedCount": 10,
+    "repairedCount": 0,
+    "scrapCount": 0,
+    "rejectedCount": 0,
+    "cycleSeconds": 0,
+    "materialKg": 0,
+    "startTime": "",
+    "endTime": "",
+    "result": "pending_qc",
+    "inspectionDetails": "[]",
+    "operatorPersonnelId": "",
+    "operatorNameSnapshot": "",
+    "notes": "STAGE UI — خروج آزمایشی پس از ماژول",
+    "createdByUserId": "STAGE-PRODUCTION",
+    "createdByName": "تولید آزمایشی",
+    "createdAt": "2026-09-11 14:23:35",
+    "operationDetails": "{\"counter\":\"STAGE-COUNTER-001\",\"productSize\":\"60P\",\"productionConditions\":\"آزمون پذیرش محیط جدا\",\"exitDate\":\"1405/06/20\",\"lotNumber\":\"STAGE-LOT\"}",
+    "wasteRows": [],
+    "inspections": []
+  },
+  "releases": [
+    {
+      "id": "QRL-A2555574-0",
+      "releaseNo": "QC-36615536-101",
+      "sourceType": "packaging_stapler",
+      "itemName": "استپلر 60P",
+      "moduleName": "",
+      "productId": "STAGE-STP",
+      "productFamily": "استپلر",
+      "unit": "عدد",
+      "quantity": 10,
+      "lotNumber": "STAGE-LOT",
+      "status": "pending_qc",
+      "createdByName": "تولید آزمایشی",
+      "createdAt": "2026-09-11 14:23:35"
+    }
+  ],
+  "stockUnchangedOnDeclaration": true,
+  "movementsAfter": 9,
+  "remainingSources": 0,
+  "retry": {
+    "status": 409,
+    "data": {
+      "error": "خروجی بسته‌بندی ماژول را با مانده کافی انتخاب کنید؛ منبع قبلاً خارج‌شده قابل ثبت دوباره نیست."
+    }
+  },
+  "checkedAt": "2026-09-11T14:24:59.004Z"
+}

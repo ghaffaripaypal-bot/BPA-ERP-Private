@@ -1,0 +1,239 @@
+{
+  "localOnly": true,
+  "checkedAt": "2026-10-30T18:09:27.103695+00:00",
+  "sandboxAutoPushDisabled": true,
+  "businessDataWrites": 0,
+  "liveAcceptanceCalls": 0,
+  "closedLocalOnly": [
+    "bpa_erp-apk.4.1.7"
+  ],
+  "liveGateIdsRemainOpen": [
+    "bpa_erp-apk.4.1",
+    "bpa_erp-apk.4.2",
+    "bpa_erp-apk.4.3",
+    "bpa_erp-apk.4.4",
+    "bpa_erp-apk.4.5",
+    "bpa_erp-apk.4.6",
+    "bpa_erp-apk.4.7",
+    "bpa_erp-apk.4.8",
+    "bpa_erp-apk.4.2.3",
+    "bpa_erp-apk.4.2.4",
+    "bpa_erp-apk.4.5.1",
+    "bpa_erp-apk.4.9.4",
+    "bpa_erp-apk.4"
+  ],
+  "expiredHistoricalApproval": "bpa_erp-apk.4.9.3",
+  "criteriaAndDescriptionsUnchanged": true,
+  "issues": [
+    {
+      "id": "bpa_erp-apk.4.1",
+      "statusBefore": "open",
+      "statusAfter": "open",
+      "markerPresent": true,
+      "updatedAt": "2026-10-30T18:09:11Z"
+    },
+    {
+      "id": "bpa_erp-apk.4.2",
+      "statusBefore": "open",
+      "statusAfter": "open",
+      "markerPresent": true,
+      "updatedAt": "2026-10-30T18:09:12Z"
+    },
+    {
+      "id": "bpa_erp-apk.4.3",
+      "statusBefore": "open",
+      "statusAfter": "open",
+      "markerPresent": true,
+      "updatedAt": "2026-10-30T18:09:12Z"
+    },
+    {
+      "id": "bpa_erp-apk.4.4",
+      "statusBefore": "in_progress",
+      "statusAfter": "in_progress",
+      "markerPresent": true,
+      "updatedAt": "2026-10-30T18:09:12Z"
+    },
+    {
+      "id": "bpa_erp-apk.4.5",
+      "statusBefore": "in_progress",
+      "statusAfter": "in_progress",
+      "markerPresent": true,
+      "updatedAt": "2026-10-30T18:09:12Z"
+    },
+    {
+      "id": "bpa_erp-apk.4.6",
+      "statusBefore": "in_progress",
+      "statusAfter": "in_progress",
+      "markerPresent": true,
+      "updatedAt": "2026-10-30T18:09:12Z"
+    },
+    {
+      "id": "bpa_erp-apk.4.7",
+      "statusBefore": "open",
+      "statusAfter": "open",
+      "markerPresent": true,
+      "updatedAt": "2026-10-30T18:09:13Z"
+    },
+    {
+      "id": "bpa_erp-apk.4.8",
+      "statusBefore": "open",
+      "statusAfter": "open",
+      "markerPresent": true,
+      "updatedAt": "2026-10-30T18:09:13Z"
+    },
+    {
+      "id": "bpa_erp-apk.4.2.3",
+      "statusBefore": "open",
+      "statusAfter": "open",
+      "markerPresent": true,
+      "updatedAt": "2026-10-30T18:09:13Z"
+    },
+    {
+      "id": "bpa_erp-apk.4.2.4",
+      "statusBefore": "open",
+      "statusAfter": "open",
+      "markerPresent": true,
+      "updatedAt": "2026-10-30T18:09:13Z"
+    },
+    {
+      "id": "bpa_erp-apk.4.5.1",
+      "statusBefore": "in_progress",
+      "statusAfter": "in_progress",
+      "markerPresent": true,
+      "updatedAt": "2026-10-30T18:09:16Z"
+    },
+    {
+      "id": "bpa_erp-apk.4.9.4",
+      "statusBefore": "in_progress",
+      "statusAfter": "in_progress",
+      "markerPresent": true,
+      "updatedAt": "2026-10-30T18:09:17Z"
+    },
+    {
+      "id": "bpa_erp-apk.4.1.7",
+      "statusBefore": "in_progress",
+      "statusAfter": "closed",
+      "markerPresent": true,
+      "updatedAt": "2026-10-30T18:09:19Z"
+    },
+    {
+      "id": "bpa_erp-apk.4.9.3",
+      "statusBefore": "closed",
+      "statusAfter": "closed",
+      "markerPresent": true,
+      "updatedAt": "2026-10-30T18:09:19Z"
+    },
+    {
+      "id": "bpa_erp-apk.4",
+      "statusBefore": "in_progress",
+      "statusAfter": "in_progress",
+      "markerPresent": true,
+      "updatedAt": "2026-10-30T18:09:14Z"
+    }
+  ],
+  "commands": [
+    {
+      "operation": "--readonly",
+      "ids": [
+        "bpa_erp-apk.4.1",
+        "bpa_erp-apk.4.2",
+        "bpa_erp-apk.4.3",
+        "bpa_erp-apk.4.4",
+        "bpa_erp-apk.4.5",
+        "bpa_erp-apk.4.6",
+        "bpa_erp-apk.4.7",
+        "bpa_erp-apk.4.8",
+        "bpa_erp-apk.4.2.3",
+        "bpa_erp-apk.4.2.4",
+        "bpa_erp-apk.4.5.1",
+        "bpa_erp-apk.4.9.4",
+        "bpa_erp-apk.4.1.7",
+        "bpa_erp-apk.4.9.3",
+        "bpa_erp-apk.4"
+      ],
+      "exit": 0,
+      "stderrPresent": false
+    },
+    {
+      "operation": "update",
+      "ids": [
+        "bpa_erp-apk.4.1",
+        "bpa_erp-apk.4.2",
+        "bpa_erp-apk.4.3",
+        "bpa_erp-apk.4.4",
+        "bpa_erp-apk.4.5",
+        "bpa_erp-apk.4.6",
+        "bpa_erp-apk.4.7",
+        "bpa_erp-apk.4.8",
+        "bpa_erp-apk.4.2.3",
+        "bpa_erp-apk.4.2.4",
+        "bpa_erp-apk.4"
+      ],
+      "exit": 0,
+      "stderrPresent": true
+    },
+    {
+      "operation": "update",
+      "ids": [
+        "bpa_erp-apk.4.5.1"
+      ],
+      "exit": 0,
+      "stderrPresent": false
+    },
+    {
+      "operation": "update",
+      "ids": [
+        "bpa_erp-apk.4.9.4"
+      ],
+      "exit": 0,
+      "stderrPresent": false
+    },
+    {
+      "operation": "update",
+      "ids": [
+        "bpa_erp-apk.4.1.7"
+      ],
+      "exit": 0,
+      "stderrPresent": false
+    },
+    {
+      "operation": "update",
+      "ids": [
+        "bpa_erp-apk.4.9.3"
+      ],
+      "exit": 0,
+      "stderrPresent": false
+    },
+    {
+      "operation": "close",
+      "ids": [
+        "bpa_erp-apk.4.1.7"
+      ],
+      "exit": 0,
+      "stderrPresent": false
+    },
+    {
+      "operation": "--readonly",
+      "ids": [
+        "bpa_erp-apk.4.1",
+        "bpa_erp-apk.4.2",
+        "bpa_erp-apk.4.3",
+        "bpa_erp-apk.4.4",
+        "bpa_erp-apk.4.5",
+        "bpa_erp-apk.4.6",
+        "bpa_erp-apk.4.7",
+        "bpa_erp-apk.4.8",
+        "bpa_erp-apk.4.2.3",
+        "bpa_erp-apk.4.2.4",
+        "bpa_erp-apk.4.5.1",
+        "bpa_erp-apk.4.9.4",
+        "bpa_erp-apk.4.1.7",
+        "bpa_erp-apk.4.9.3",
+        "bpa_erp-apk.4"
+      ],
+      "exit": 0,
+      "stderrPresent": false
+    }
+  ],
+  "report": "docs/operations/reports-local-followup-20261030.html"
+}

@@ -1,0 +1,40 @@
+// @ts-nocheck -- synthetic, localhost-only fixture. Never touches real records.
+import {createRoot} from 'react-dom/client';
+import {ManagementReportsView} from '../../app/components/workspaces/ManagementReportsView';
+import {ProductionPerformanceReviewView} from '../../app/components/workspaces/ProductionPerformanceReviewView';
+import {ProductionPlan} from '../../app/components/workspaces/ProductionPlan';
+import '../../app/globals.css';import '../../app/release-theme.css';
+import {scopeFromLocation} from '../../app/lib/report-plan-scope-client.mjs';
+if(!['localhost','127.0.0.1'].includes(location.hostname))throw Error('Local fixture only');
+const params=new URLSearchParams(location.search),tab=params.get('report')||'production';
+const reviewRecords=[{id:'R1',operatorName:'پرسنل الف',productName:'محصول الف',moduleName:'آزمایشی',workDate:'1405/07/21',actualMinutes:120,healthyCount:10,performanceMinPerHour:3,performanceMaxPerHour:6,performanceState:'pending_supervisor'},{id:'R2',operatorName:'پرسنل ب',productName:'محصول ب',moduleName:'آزمایشی',workDate:'1405/06/20',actualMinutes:120,healthyCount:9,performanceMinPerHour:3,performanceMaxPerHour:6,performanceState:'approved'}];
+window.reportCalls=[];
+window.fetch=async(input,init={})=>{
+ const url=new URL(String(input),location.origin);window.reportCalls.push(url.pathname+url.search);
+ if(init.method&&init.method!=='GET')throw Error('Fixture forbids mutations');
+ await new Promise(r=>setTimeout(r,180));
+ if(params.has('error'))return Response.json({error:'دریافت داده آزمایشی رد شد.'},{status:403});
+ const plan={id:'P1',planCode:'AP1',productName:'محصول الف',targetCount:50,startDate:'1405/07/01',dueDate:'1405/07/30',status:'active'};
+ if(url.pathname==='/api/production-kpis')return Response.json({scope:scopeFromLocation(url.search),as_of_date:'1405/08/05',complete:true,cohort_complete:true,totals_basis:'known_selected_plans',plan_count:1,target:50,produced:22,produced_in_period:22,overdue:{plan_count:0},plans:[{id:'P1',plan_code:'AP1',product_name:'محصول الف',product_id:'PRODUCT',period:scopeFromLocation(url.search).period,target:50,produced:22,produced_in_period:22,today_produced:0,scrap:3,overdue:false}],product_options:[{id:'PRODUCT',name:'محصول الف'}],issues:[],definitions:{target:'هدف برنامه‌های فعال دامنه',produced:'خروج اعلامی تجمعی',produced_in_period:'تولید در ماه دامنه',scrap:'ضایعات تجمعی',today_produced:'امروز تهران'}});
+ if(url.pathname==='/api/production-plans')return Response.json({plans:[plan]});
+ if(url.pathname==='/api/workflow-records'&&tab==='cleanroom'){
+  const all=[...Array.from({length:125},(_,i)=>({id:'C'+i,revision:i===0?2:0,productionOrderId:'ORDER-'+i,workOrderCode:'CODE-'+i,planId:i%2?'P1':'OLD-PLAN',productName:i%2?'تروکار ۱۰':'استپلر',formType:'production',workDate:'1405/07/21',acceptedCount:10,repairedCount:2,operationDetails:JSON.stringify({lotNumber:'LOT-'+i}),result:'pending_qc'})),{id:'VOID',productName:'تروکار ۱۰',formType:'production',workDate:'1405/07/21',acceptedCount:496,result:'cancelled'},{id:'INJ',formType:'injection',workDate:'1405/07/21',acceptedCount:999}];
+  const offset=url.searchParams.has('cursor')?100:0;return Response.json({records:all.slice(offset,offset+100),nextCursor:offset?null:'cleanroom-page2'});
+ }
+ if(url.pathname==='/api/workflow-records')return Response.json({records:[{id:'W1',planId:'P1',productName:'محصول الف',formType:tab==='injection'?'injection':'production',workDate:'1405/07/21',acceptedCount:20,repairedCount:2,scrapCount:3,result:'passed'}],nextCursor:null});
+ if(url.pathname==='/api/production-progress')return Response.json({orders:[],totalOrders:0,limit:200,unassigned:[]});
+ if(url.pathname==='/api/module-records')return Response.json({records:Array.from({length:73},(_,i)=>({id:'M'+i,operatorName:'پرسنل '+i,productName:i%2?'محصول الف':'محصول ب',workDate:'1405/07/21',actualMinutes:120,healthyCount:10,performanceMinPerHour:3,performanceMaxPerHour:6,performanceState:'pending_supervisor'})),nextCursor:null});
+ if(url.pathname==='/api/audit-log')return Response.json({events:Array.from({length:120},(_,i)=>({id:'A'+i,area:'daily-reports',action:'review',summary:'ارزیابی '+i,createdByName:'ممیز',entityId:'TEST-'+i,createdAt:'2026-10-19 09:30:00'})),nextCursor:null});
+ if(url.pathname==='/api/warehouses')return Response.json({items:params.has('signed')?[-1,0,2,null].map((currentQty,i)=>({id:'SIGNED-'+i,itemName:['منفی معلوم','صفر معلوم','مثبت معلوم','نامعلوم'][i],lotNumber:'SYN-'+i,currentQty,minQty:3,reorderQty:10,unit:'عدد'})):[{id:'I1',itemName:'قطعه',currentQty:2,minQty:5,reorderQty:10,unit:'عدد'}],warehouses:[],movements:[],total:0});
+ if(url.pathname==='/api/purchase-requests')return Response.json({requests:[{id:'PR1',subject:'خرید الف',status:'approved',createdAt:'2026-10-19'}],nextCursor:null});
+ if(url.pathname==='/api/injection-material-requests')return Response.json({requests:[{id:'MAT1',requestNo:'MAT-1',requestDate:'1405/07/21',partName:'قطعه مستقل',requestedKg:5,deliveredKg:5,consumedKg:2}],nextCursor:null});
+ if(url.pathname==='/api/qc-inspections')return Response.json({inspections:[{id:'QC1',inspectionNo:'QC-LOCAL',stage:'incoming',productName:'محصول الف',moduleName:'ورودی',lotNumber:'LOT-LOCAL',productionDate:'1405/07/21',sampleSize:3,acceptedQty:2,rejectedQty:1,result:'fail'}],nextCursor:null});
+ if(url.pathname==='/api/nonconformities')return Response.json({ncrs:[]});
+ throw Error('Unexpected local API: '+url.pathname);
+};
+const rawFixtureFetch=window.fetch;
+window.fetch=async(...args)=>{const response=await rawFixtureFetch(...args);if(!params.has('empty')&&!params.has('unknown'))return response;const data=await response.json();
+ if(params.has('empty')){for(const key of Object.keys(data))if(Array.isArray(data[key]))data[key]=[];if('target'in data){data.plan_count=0;data.target=0;data.produced=0;data.produced_in_period=0;}}
+ if(params.has('unknown')){for(const key of ['records','inspections','items','requests'])for(const row of data[key]||[]){for(const field of ['acceptedCount','repairedCount','scrapCount','acceptedQty','rejectedQty','actualMinutes','healthyCount','performanceMinPerHour','performanceMaxPerHour','currentQty','deliveredKg','consumedKg'])if(field in row)row[field]=null;}if('target'in data){data.target=null;for(const p of data.plans||[])p.target=null;}}
+ return Response.json(data,{status:response.status});};
+createRoot(document.getElementById('root')!).render(<main className="content" style={{maxWidth:1160,margin:'auto',padding:16}}>{params.get('view')==='plan'?<ProductionPlan currentUser={{id:'usr-milad-zamani',roleTitle:'مدیر کارخانه'}} plans={[{id:'P1',planCode:'AP1',productName:'محصول الف',targetCount:50,status:'active',startDate:'1405/07/01',dueDate:'1405/07/30'},{id:'OTHER',planCode:'OTHER-CODE',productName:'نباید انتخاب شود',status:'active'}]} products={[]} revisions={[]} loading={false} loadError="" onChanged={async()=>{}} onRetry={()=>{}}/>:params.has('review')?<ProductionPerformanceReviewView records={reviewRecords} currentUser={{id:'LOCAL',roleTitle:'مشاهده'}} onChanged={async()=>{}}/>:<ManagementReportsView currentUser={{id:'usr-milad-zamani',roleTitle:'مدیر کارخانه'}} initialTab={tab} records={[]} plans={[]} workflowRecords={[]} items={[]} movements={[]} purchaseRequests={[]} warehouses={[]}/>}</main>);

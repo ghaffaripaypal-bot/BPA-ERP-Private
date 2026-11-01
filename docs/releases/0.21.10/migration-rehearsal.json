@@ -1,0 +1,7 @@
+{
+  "migration": "0057",
+  "preservedTables": 79,
+  "preservedRows": 12477,
+  "newForeignKeyErrors": 0,
+  "oldLeavesDefaultAnnual": true
+}

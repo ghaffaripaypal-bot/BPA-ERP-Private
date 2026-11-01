@@ -1,0 +1,74 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import {DatabaseSync} from 'node:sqlite';
+import ts from 'typescript';
+
+const require=createRequire(new URL('../app/api/consumption-variance/route.ts',import.meta.url));
+function fixture(){
+ const db=new DatabaseSync(':memory:');
+ db.exec(`CREATE TABLE production_plans(id TEXT,plan_month TEXT);
+ CREATE TABLE production_orders(id TEXT,order_code TEXT,plan_id TEXT,product_name TEXT,bom_revision_id TEXT,bom_revision_no INT,work_date TEXT,target_count INT,responsible_name TEXT,status TEXT,created_at TEXT);
+ CREATE TABLE workflow_records(id TEXT,form_type TEXT,work_order_code TEXT,total_count INT,accepted_count INT,repaired_count INT,scrap_count INT,result TEXT);
+ CREATE TABLE bom_lines(id TEXT,section TEXT,item_name TEXT,item_code TEXT,quantity TEXT,unit TEXT,bom_revision_id TEXT);
+ CREATE TABLE assembly_consumptions(item_name TEXT,unit TEXT,quantity REAL,request_line_id TEXT,production_order_id TEXT);
+ CREATE TABLE cleanroom_material_request_lines(id TEXT,bom_line_id TEXT);
+ CREATE TABLE packaging_batches(id TEXT,packed_qty INT,scrap_qty INT,source_workflow_record_id TEXT);
+ CREATE TABLE packaging_consumptions(bom_line_id TEXT,item_name TEXT,unit TEXT,quantity REAL,packaging_batch_id TEXT);`);
+ const insert=(id,code,date)=>db.prepare('INSERT INTO production_orders VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(id,code,'P','محصول آزمایشی','B',1,date,100,'مسئول','released',date+'T08:00:00Z');
+ insert('empty','WO-EMPTY','1405/08/05');insert('accepted','WO-ACCEPTED','1405/08/04');insert('packed','WO-PACKED','1405/08/03');
+ db.exec(`INSERT INTO workflow_records VALUES('W1','production','WO-ACCEPTED',12,8,2,2,'passed'),('W2','production','WO-PACKED',0,0,0,0,'passed');
+ INSERT INTO packaging_batches VALUES('PK',7,1,'W2');
+ INSERT INTO bom_lines VALUES('L','مونتاژ','قطعه','PART','2','عدد','B');`);
+ let signedIn=true,allowed=true,reads=0;
+ const adapter={prepare(sql){assert.match(sql,/^SELECT /);reads++;const statement=db.prepare(sql);const run=args=>({all:async()=>({results:statement.all(...args)}),first:async()=>statement.get(...args)});return {...run([]),bind:(...args)=>run(args)};}};
+ const module={exports:{}};
+ new Function('require','module','exports',ts.transpileModule(readFileSync(new URL('../app/api/consumption-variance/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText)(name=>{
+  if(name==='../../../db')return{getD1:()=>adapter};
+  if(name==='../../../db/auth')return{isProductionManager:()=>allowed,requireSessionUser:async()=>{if(!signedIn)throw Error('AUTH_REQUIRED');return{id:'usr-milad-zamani',roleTitle:allowed?'مدیر کارخانه':'مشاهده'};}};
+  return require(name);
+ },module,module.exports);
+ return{db,get:async query=>{const r=await module.exports.GET(new Request('http://local/api/consumption-variance'+query));return{status:r.status,data:await r.json()};},state:(s,a)=>{signedIn=s;allowed=a;},reads:()=>reads};
+}
+test('variance defaults to latest actual output instead of newest empty order and reports output on every option',async()=>{
+ const f=fixture();try{const {status,data}=await f.get('');assert.equal(status,200);assert.equal(data.selectedId,'accepted');assert.equal(data.report.summary.accepted,10);assert.equal(data.orders.find(o=>o.id==='accepted').acceptedQty,10);assert.equal(data.orders.find(o=>o.id==='packed').packedQty,7);assert.equal(data.orders.find(o=>o.id==='empty').acceptedQty,0);}finally{f.db.close();}
+});
+test('packed output alone is eligible, while no output returns an explicit empty state',async()=>{
+ const f=fixture();try{f.db.exec("DELETE FROM workflow_records WHERE id='W1'");assert.equal((await f.get('')).data.selectedId,'packed');f.db.exec('DELETE FROM packaging_batches');const {data}=await f.get('');assert.equal(data.selectedId,'');assert.equal(data.report,null);assert.equal(data.orders.length,3);}finally{f.db.close();}
+});
+test('default output is not hidden behind the 300 most recent empty orders',async()=>{
+ const f=fixture();try{for(let i=0;i<305;i++)f.db.prepare('INSERT INTO production_orders SELECT ?,?,plan_id,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,status,created_at FROM production_orders WHERE id=?').run('N'+i,'WO-N'+i,'empty');assert.equal((await f.get('')).data.selectedId,'accepted');}finally{f.db.close();}
+});
+test('cancelled production cannot qualify a default order or inflate production and packaging bases',async()=>{
+ const f=fixture();try{
+  f.db.exec(`INSERT INTO production_orders SELECT 'cancelled-only','WO-CANCELLED',plan_id,product_name,bom_revision_id,bom_revision_no,'1405/08/06',target_count,responsible_name,status,created_at FROM production_orders WHERE id='empty';
+  INSERT INTO workflow_records VALUES('VOID','production','WO-CANCELLED',100,90,10,0,'cancelled');
+  INSERT INTO packaging_batches VALUES('PK-VOID',100,1,'VOID');`);
+  const {data}=await f.get('');assert.equal(data.selectedId,'accepted');const cancelled=data.orders.find(o=>o.id==='cancelled-only');assert.equal(cancelled.acceptedQty,0);assert.equal(cancelled.packedQty,0);
+  const direct=(await f.get('?orderId=cancelled-only')).data.report;assert.equal(direct.summary.accepted,0);assert.equal(direct.summary.packed,0);assert.equal(direct.summary.processed,0);assert.equal(direct.rows[0].status,'no_basis');
+  assert.equal(f.db.prepare("SELECT result FROM workflow_records WHERE id='VOID'").get().result,'cancelled');assert.equal(f.db.prepare("SELECT packed_qty n FROM packaging_batches WHERE id='PK-VOID'").get().n,100);
+ }finally{f.db.close();}
+});
+test('server order search can discover empty orders after 305 output orders and pages the complete output cohort',async()=>{
+ const f=fixture();try{
+  for(let i=0;i<305;i++){
+   f.db.prepare('INSERT INTO production_orders SELECT ?,?,plan_id,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,status,created_at FROM production_orders WHERE id=?').run('OUTPUT-'+i,'WO-OUTPUT-'+i,'accepted');
+   f.db.prepare("INSERT INTO workflow_records VALUES(?,'production',?,1,1,0,0,'passed')").run('ROW-'+i,'WO-OUTPUT-'+i);
+  }
+  const all=await f.get('?ordersOnly=1&outputOnly=0&q=WO-EMPTY');assert.equal(all.status,200);assert.deepEqual(all.data.orders.map(o=>o.id),['empty']);assert.equal('report' in all.data,false);
+  assert.equal((await f.get('?ordersOnly=1&outputOnly=1&q=WO-EMPTY')).data.orders.length,0);
+  assert.equal((await f.get('?ordersOnly=1&outputOnly=0&q='+encodeURIComponent('۱۴۰۵/۰۸/۰۵'))).data.orders[0].id,'empty');
+  assert.deepEqual((await f.get('?ordersOnly=1&q=WO-OUTPUT-304')).data.orders.map(o=>o.id),['OUTPUT-304']);
+  assert.equal((await f.get('?ordersOnly=1&q='+encodeURIComponent('%'))).data.orders.length,0,'search wildcards are literal text');
+  assert.equal((await f.get('?ordersOnly=1&q='+encodeURIComponent('محصول آزمايشي'))).data.orders.length,50,'Arabic variants normalize before server matching');
+  let cursor='',total=0,ids=new Set();do{const {status,data}=await f.get('?ordersOnly=1&outputOnly=1'+(cursor?'&cursor='+encodeURIComponent(cursor):''));assert.equal(status,200);assert.ok(data.orders.length<=50);for(const order of data.orders)ids.add(order.id);total+=data.orders.length;cursor=data.nextCursor;}while(cursor);
+  assert.equal(total,307);assert.equal(ids.size,307);assert.equal((await f.get('?ordersOnly=1&cursor=invalid')).status,400);
+ }finally{f.db.close();}
+});
+test('explicit empty order remains addressable; invalid IDs never silently choose another order',async()=>{
+ const f=fixture();try{assert.equal((await f.get('?orderId=empty')).data.selectedId,'empty');assert.equal((await f.get('?orderId=missing')).status,404);}finally{f.db.close();}
+});
+test('variance authorization precedes all reads and report requests never mutate SQLite',async()=>{
+ const f=fixture();try{f.state(false,false);assert.equal((await f.get('')).status,401);assert.equal((await f.get('?ordersOnly=1')).status,401);f.state(true,false);assert.equal((await f.get('')).status,403);assert.equal((await f.get('?ordersOnly=1')).status,403);assert.equal(f.reads(),0);f.state(true,true);const before=f.db.prepare('SELECT total_changes() n').get().n;await f.get('');await f.get('?ordersOnly=1');assert.equal(f.db.prepare('SELECT total_changes() n').get().n,before);}finally{f.db.close();}
+});

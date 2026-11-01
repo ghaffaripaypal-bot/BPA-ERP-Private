@@ -1,0 +1,16 @@
+TAP version 13
+# Subtest: operators can complete wash then laser on mobile and desktop with visible loss history
+ok 1 - operators can complete wash then laser on mobile and desktop with visible loss history
+  ---
+  duration_ms: 5315.5653
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5796.8657

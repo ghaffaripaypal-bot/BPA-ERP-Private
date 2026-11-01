@@ -1,0 +1,11 @@
+✔ daily history renders the full padded submitted instant without inventing business-date times in UTC (96.5836ms)
+✔ daily history renders the full padded submitted instant without inventing business-date times in Europe/Berlin (83.9697ms)
+✔ daily history renders the full padded submitted instant without inventing business-date times in Asia/Tehran (87.7555ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 592.6996

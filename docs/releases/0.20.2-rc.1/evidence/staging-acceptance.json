@@ -1,0 +1,39 @@
+{
+  "version": "0.20.2-rc.1",
+  "checkedAt": "2026-09-11T21:07:29.209Z",
+  "moduleId": "MOD-1789160843701-27BAAD",
+  "receiptWithoutPayload": true,
+  "cancelCommittedReturnsSameDocument": true,
+  "otherOwnerSeesUnknown": true,
+  "hashConflict": 409,
+  "scopes": [
+    {
+      "scope": "module:create",
+      "status": 200,
+      "result": "cancelled"
+    },
+    {
+      "scope": "workflow:create",
+      "status": 200,
+      "result": "cancelled"
+    },
+    {
+      "scope": "packaging:create",
+      "status": 200,
+      "result": "cancelled"
+    },
+    {
+      "scope": "sterile:create",
+      "status": 200,
+      "result": "cancelled"
+    }
+  ],
+  "lateModulePost": {
+    "status": 409,
+    "state": "cancelled"
+  },
+  "viewerCancelDenied": 403,
+  "replaySameDocument": true,
+  "documentCount": 1,
+  "inventoryUnchanged": true
+}

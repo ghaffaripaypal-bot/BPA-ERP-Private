@@ -1,0 +1,220 @@
+{
+  "sourceCommit": "0820a82568d9fafbb048e42540fda4359f55bcb4",
+  "report": "C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\docs\\operations\\reports-apk4-20261029.html",
+  "offline": true,
+  "viewports": [
+    {
+      "width": 1440,
+      "direction": "rtl",
+      "font": "Vazir, sans-serif",
+      "visibleFontFamilies": [
+        "Vazir, sans-serif"
+      ],
+      "fontLoaded": true,
+      "fits": true,
+      "sections": 12,
+      "hasPending": false,
+      "hasTemplateToken": false,
+      "print": {
+        "tables": 41,
+        "openDetails": true,
+        "overflow": false
+      },
+      "errors": []
+    },
+    {
+      "width": 390,
+      "direction": "rtl",
+      "font": "Vazir, sans-serif",
+      "visibleFontFamilies": [
+        "Vazir, sans-serif"
+      ],
+      "fontLoaded": true,
+      "fits": true,
+      "sections": 12,
+      "hasPending": false,
+      "hasTemplateToken": false,
+      "print": {
+        "tables": 41,
+        "openDetails": true,
+        "overflow": false
+      },
+      "errors": []
+    }
+  ],
+  "localLinks": [
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/docs/operations/reports-apk4-20261029.html#RPT-01",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/docs/operations/reports-apk4-20261029.html#RPT-02",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/docs/operations/reports-apk4-20261029.html#RPT-03",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/docs/operations/reports-apk4-20261029.html#RPT-04",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/docs/operations/reports-apk4-20261029.html#RPT-05",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/docs/operations/reports-apk4-20261029.html#RPT-06",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/docs/operations/reports-apk4-20261029.html#RPT-07",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/docs/operations/reports-apk4-20261029.html#RPT-08",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/final-unit-summary.json",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/final-unit-disposition.json",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/final-typecheck-result.json",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/final-build-result.json",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/final-build-artifacts-result.json",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/final-whole-branch-review.md",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/final-browser-summary.json",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/final-browser-disposition.json",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/final-browser-source-check.json",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/final-gates-source-check.json",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/final-beads-status.json",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/rpt01-02-ac-audit.md",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/rpt01-independent-review.md",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/final-rpt01-boundaries.md",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/monthly-product-id-report.md",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/monthly-product-id-report.html",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/monthly-product-independent-review.md",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/excluded-lineage-report.md",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/excluded-lineage-independent-review.md",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/rpt03-report.md",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/rpt03-independent-review.md",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/rpt04-report.md",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/rpt04-fix1-report.md",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/rpt04-independent-review.md",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/rpt05-report.md",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/rpt05-independent-review.md",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/rpt06-report.md",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/rpt06-independent-review.md",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/rpt07-report.md",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/rpt07-report.html",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/rpt07-independent-review.md",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/rpt08-report.md",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/rpt08-independent-review.md",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/final-report-data.json",
+      "exists": true
+    },
+    {
+      "href": "file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/output/reports-apk4/remaining-ledger.md",
+      "exists": true
+    }
+  ],
+  "createdAt": "2026-10-30T00:33:07.251Z"
+}

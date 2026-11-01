@@ -1,0 +1,35 @@
+{
+  "version": "0.22.12",
+  "status": "published",
+  "typecheck": "passed",
+  "build": "passed",
+  "dryRun": "passed",
+  "renderedRegressionTests": 44,
+  "browserWidths": [
+    1280,
+    390
+  ],
+  "buyerRole": "Saghian",
+  "syntheticItems": 63,
+  "pdfPages": [
+    4,
+    4
+  ],
+  "pdfAllItemMarkersPresent": true,
+  "pdfVisualReview": "first and last pages passed",
+  "databaseMigrationRequired": false,
+  "realPurchaseActionsExecuted": 0,
+  "smsSent": 0,
+  "smsInvestigation": "deferred by owner until cPanel login",
+  "executableCommit": "33f3d5e",
+  "workerVersionId": "6412f995-e22e-47ac-9b1d-b86b60aab17f",
+  "publicVersions": "company domain and Worker passed",
+  "live": {
+    "account": "Zamani audit owner",
+    "renderedVersion": "0.22.12",
+    "existingRequestDetail": "opened after reload",
+    "printButton": "clicked; browser print blocks DOM automation",
+    "nativePrintPreview": "not visually verified through available tool",
+    "physicalPrintJob": "not submitted by agent"
+  }
+}

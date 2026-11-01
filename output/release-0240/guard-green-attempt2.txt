@@ -1,0 +1,93 @@
+✔ direct maintenance exec preserves Persian text, quotes and newlines in one quote-free Node argument (76.0678ms)
+✔ intent persistence includes complete validators but excludes unused runtime and migration finalizers (0.2138ms)
+✖ actual generated release scripts fit conservative authenticated request budget and decode identically (15.107ms)
+✔ adversarial source remains data through shell-like quote stripping and whitespace splitting (65.5402ms)
+✔ empty scripts and oversized compressed commands fail closed (23.1889ms)
+✔ 0240 exact authorization accepts the wire intent and rejects adjacent versions (3.2036ms)
+✔ 0240 actual publisher installs exactly116117, keeps old cells NULL, and replays without writes (122.0957ms)
+✔ 0240 startup additive migration before publisher retains exact existing markers and values (80.814ms)
+✔ 0240 rejects BigInt cell without a receipt (56.5439ms)
+✔ 0240 rejects blob cell without a receipt (62.6512ms)
+✔ 0240 rejects storage type without a receipt (57.093ms)
+✔ 0240 rejects infinite REAL sign without a receipt (58.2973ms)
+✔ 0240 rejects business row addition without a receipt (68.3328ms)
+✔ 0240 rejects business row deletion without a receipt (72.0712ms)
+✔ 0240 rejects old plan cell without a receipt (71.3662ms)
+✔ 0240 rejects new product cell backfill without a receipt (56.7811ms)
+✔ 0240 rejects quoted table cell without a receipt (71.7548ms)
+✔ 0240 rejects existing migration marker without a receipt (81.1784ms)
+✔ 0240 rejects unrelated marker addition without a receipt (68.9415ms)
+✔ 0240 rejects unrelated marker deletion without a receipt (96.6042ms)
+✔ 0240 rejects old schema column without a receipt (1461.6317ms)
+✔ 0240 rejects old schema rename without a receipt (1399.16ms)
+✔ 0240 rejects rogue new table without a receipt (456.844ms)
+✔ 0240 rejects rogue new index without a receipt (912.3493ms)
+✔ 0240 rejects rogue trigger without a receipt (467.2181ms)
+✔ 0240 rejects reviewed index wrong columns without a receipt (71.7888ms)
+✔ 0240 rejects reviewed index wrong sort without a receipt (54.2721ms)
+✔ 0240 rejects reviewed index partial without a receipt (45.7179ms)
+✔ 0240 rejects reviewed index missing without a receipt (46.744ms)
+✔ 0240 cannot exclude an already existing 0116-audit-report-keyset marker (54.235ms)
+✔ 0240 cannot exclude an already existing 0117-monthly-plan-product marker (50.638ms)
+✔ 0240 rejects before incompatible product shape: wrong FK (38.7315ms)
+✔ 0240 rejects during incompatible product shape: wrong FK (39.9739ms)
+✔ 0240 rejects before incompatible product shape: wrong FK target (37.9573ms)
+✔ 0240 rejects during incompatible product shape: wrong FK target (39.7855ms)
+✔ 0240 rejects before incompatible product shape: default (37.5421ms)
+✔ 0240 rejects during incompatible product shape: default (39.8739ms)
+✔ 0240 rejects before incompatible product shape: wrong type (40.893ms)
+✔ 0240 rejects during incompatible product shape: wrong type (38.488ms)
+✔ 0240 rejects before incompatible product shape: wrong update action (45.3768ms)
+✔ 0240 rejects during incompatible product shape: wrong update action (42.126ms)
+✔ 0240 rejects before incompatible product shape: extra constraint (38.693ms)
+✔ 0240 rejects during incompatible product shape: extra constraint (39.6491ms)
+✔ 0240 rejects before incompatible product shape: generated (40.0684ms)
+✔ 0240 rejects during incompatible product shape: generated (44.1375ms)
+✔ 0240 refuses preexisting malformed reviewed index even when migration would silently skip it (40.6862ms)
+✖ 0240 emitted finalizer executes actual116117 SQLite and fits the authenticated command budget (42.7781ms)
+✔ release intent helper exists before deployment integration (4.2233ms)
+✔ stage hashes reject offline copy divergence and any later reviewed-file mutation (372.7097ms)
+✔ content addressed intent validates independent backup identity, full path set and exact content (2.3953ms)
+✔ private immutable intent persistence is idempotent and refuses conflicts or symlinks (9.2319ms)
+✔ runtime verifier returns distinct safe failures and exact full manifest match (62.5672ms)
+✔ serialized intent scripts operate on synthetic FS and retain independent proof on failed match (10.3339ms)
+✔ finalization checks actual SQLite integrity and migration markers before writing a receipt (137.2315ms)
+✔ generated remote finalization executes against synthetic files and actual SQLite with fresh backup lineage (116.4613ms)
+✔ owner-authorized0231 intent is accepted without allowing arbitrary future release families (1.1762ms)
+▶ 0231 finalization preserves every legacy row and schema while allowing only114115 marker additions
+  ✔ none (2897.5917ms)
+  ✔ payroll (477.8921ms)
+  ✔ ledger (909.9675ms)
+  ✔ schema (471.7146ms)
+  ✔ marker (84.3977ms)
+✔ 0231 finalization preserves every legacy row and schema while allowing only114115 marker additions (4843.3559ms)
+ℹ tests 62
+ℹ suites 0
+ℹ pass 60
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6832.7305
+
+✖ failing tests:
+
+test at tests\liara-maintenance-command.test.mjs:19:1
+✖ actual generated release scripts fit conservative authenticated request budget and decode identically (15.107ms)
+  Error: Maintenance command exceeds request budget
+      at liaraMaintenanceCommand (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-maintenance-command.mjs:14:53)
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-maintenance-command.test.mjs:21:17)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1382:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:960:18)
+      at Test.postRun (node:internal/test_runner/test:1522:19)
+      at Test.run (node:internal/test_runner/test:1447:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+
+test at tests\liara-release-0240-preservation.test.mjs:135:1
+✖ 0240 emitted finalizer executes actual116117 SQLite and fits the authenticated command budget (42.7781ms)
+  Error: Maintenance command exceeds request budget
+      at liaraMaintenanceCommand (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-maintenance-command.mjs:14:53)
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:141:13)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7)

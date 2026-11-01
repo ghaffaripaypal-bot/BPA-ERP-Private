@@ -1,0 +1,242 @@
+[
+  {
+    "key": "f7f908e02fd4681dd708",
+    "stage": "in_process",
+    "entityCode": "60P",
+    "moduleLabel": "ماژول 4 مونتاژ هولدر فلزی"
+  },
+  {
+    "key": "3eb29442a0b3b723ce8d",
+    "stage": "in_process",
+    "entityCode": "60P",
+    "moduleLabel": "ماژول 5 کنترل کیفی نهایی سوزن"
+  },
+  {
+    "key": "06cddbe4bfedf9be91ec",
+    "stage": "in_process",
+    "entityCode": "60P",
+    "moduleLabel": "ماژول 13 چاپ لیزر ردیابی"
+  },
+  {
+    "key": "850dc04ba30a0f933964",
+    "stage": "in_process",
+    "entityCode": "60P",
+    "moduleLabel": "ماژول 14 بازکردن قفل و پرس لوله"
+  },
+  {
+    "key": "5a5bc02306d3ac4f319f",
+    "stage": "in_process",
+    "entityCode": "60P",
+    "moduleLabel": "ماژول 15 کنترل کیفی نهایی قفل"
+  },
+  {
+    "key": "e2f5a5da4246a0b540a9",
+    "stage": "in_process",
+    "entityCode": "60P",
+    "moduleLabel": "ماژول 17 کنترل کیفی نهایی"
+  },
+  {
+    "key": "5d5342d21e755b22e0a3",
+    "stage": "in_process",
+    "entityCode": "60P",
+    "moduleLabel": "ماژول 18 بسته‌بندی اولیه"
+  },
+  {
+    "key": "cb4b344f40f49387961c",
+    "stage": "in_process",
+    "entityCode": "HPA-XL",
+    "moduleLabel": "ماژول 1"
+  },
+  {
+    "key": "5e9a09312e1ac567bf9d",
+    "stage": "in_process",
+    "entityCode": "HPA-XL",
+    "moduleLabel": "ماژول 2 بسته‌بندی اولیه"
+  },
+  {
+    "key": "147e320e28dbd2c66f75",
+    "stage": "in_process",
+    "entityCode": "HPA-L",
+    "moduleLabel": "ماژول 1"
+  },
+  {
+    "key": "4378cec02bad992bce1c",
+    "stage": "in_process",
+    "entityCode": "HPA-L",
+    "moduleLabel": "ماژول 2 بسته‌بندی اولیه"
+  },
+  {
+    "key": "6b158ececb577aaa82e8",
+    "stage": "in_process",
+    "entityCode": "HPA-M",
+    "moduleLabel": "ماژول 1"
+  },
+  {
+    "key": "eae92d1fa6aa8c4a0577",
+    "stage": "in_process",
+    "entityCode": "HPA-M",
+    "moduleLabel": "ماژول 2 بسته‌بندی اولیه"
+  },
+  {
+    "key": "87150dc4a5aa761ac7d7",
+    "stage": "in_process",
+    "entityCode": "BP(S/D)-10",
+    "moduleLabel": "ماژول 1 سایز 10"
+  },
+  {
+    "key": "c69188197fab1bb5426a",
+    "stage": "in_process",
+    "entityCode": "BP(S/D)-10",
+    "moduleLabel": "ماژول 2 سایز 10"
+  },
+  {
+    "key": "232ce4c51e30a69468ac",
+    "stage": "in_process",
+    "entityCode": "BP(S/D)-10",
+    "moduleLabel": "ماژول 3 سایز 10"
+  },
+  {
+    "key": "97cd5925d4261d3d76f4",
+    "stage": "in_process",
+    "entityCode": "BP(S/D)-10",
+    "moduleLabel": "ماژول 4 سایز 10"
+  },
+  {
+    "key": "ef91f701ddd9e41c2323",
+    "stage": "in_process",
+    "entityCode": "BP(S/D)-10",
+    "moduleLabel": "ماژول 5 سایز 10"
+  },
+  {
+    "key": "cef139782767a3982a8d",
+    "stage": "in_process",
+    "entityCode": "BP(S/D)-10",
+    "moduleLabel": "ماژول 6 سایز 10"
+  },
+  {
+    "key": "833a1112931e987a1935",
+    "stage": "in_process",
+    "entityCode": "BP(S/D)-10",
+    "moduleLabel": "ماژول 7 سایز 10"
+  },
+  {
+    "key": "8a66554f8ce96b2615e4",
+    "stage": "in_process",
+    "entityCode": "BP(S/D)-10",
+    "moduleLabel": "ماژول 8 سایز 10"
+  },
+  {
+    "key": "58378a02594f94a56fae",
+    "stage": "in_process",
+    "entityCode": "BP(S/D)-10",
+    "moduleLabel": "ماژول 9 سایز 10"
+  },
+  {
+    "key": "30f1dce081f08dde755a",
+    "stage": "in_process",
+    "entityCode": "BP(S/D)-10",
+    "moduleLabel": "ماژول 10 سایز 10"
+  },
+  {
+    "key": "888623179f1ba311a152",
+    "stage": "in_process",
+    "entityCode": "BP(S/D)-12",
+    "moduleLabel": "ماژول 1 سایز 12"
+  },
+  {
+    "key": "0179e4b71b0b38812cda",
+    "stage": "in_process",
+    "entityCode": "BP(S/D)-12",
+    "moduleLabel": "ماژول 2 سایز 12"
+  },
+  {
+    "key": "1b02fa6c8810947a5896",
+    "stage": "in_process",
+    "entityCode": "BP(S/D)-12",
+    "moduleLabel": "ماژول 3 سایز 12"
+  },
+  {
+    "key": "dac29ffcae92bde36127",
+    "stage": "in_process",
+    "entityCode": "BP(S/D)-12",
+    "moduleLabel": "ماژول 4 سایز 12"
+  },
+  {
+    "key": "e14cd525720bc0fc9a80",
+    "stage": "in_process",
+    "entityCode": "BP(S/D)-12",
+    "moduleLabel": "ماژول 5 سایز 12"
+  },
+  {
+    "key": "b64a5953ab5c7cf6db80",
+    "stage": "in_process",
+    "entityCode": "BP(S/D)-12",
+    "moduleLabel": "ماژول 6 سایز 12"
+  },
+  {
+    "key": "e471d6d40728e7bc7e84",
+    "stage": "in_process",
+    "entityCode": "BP(S/D)-12",
+    "moduleLabel": "ماژول 7 سایز 12"
+  },
+  {
+    "key": "5e4dfda7bca3b60d5671",
+    "stage": "in_process",
+    "entityCode": "BP(S/D)-12",
+    "moduleLabel": "ماژول 8 سایز 12"
+  },
+  {
+    "key": "da51d9dacd13c117eaff",
+    "stage": "in_process",
+    "entityCode": "BP(S/D)-12",
+    "moduleLabel": "ماژول 9 سایز 12"
+  },
+  {
+    "key": "96f91ee2b8c9c61b1acd",
+    "stage": "in_process",
+    "entityCode": "BP(S/D)-12",
+    "moduleLabel": "ماژول 10 سایز 12"
+  },
+  {
+    "key": "3ca113dfe216585ab6a4",
+    "stage": "in_process",
+    "entityCode": "BP(S/D)-05",
+    "moduleLabel": "ماژول 1 سایز 5"
+  },
+  {
+    "key": "5fc32cf925596b611de0",
+    "stage": "in_process",
+    "entityCode": "BP(S/D)-05",
+    "moduleLabel": "ماژول 2 سایز 5"
+  },
+  {
+    "key": "e8528d17ac0700e36504",
+    "stage": "in_process",
+    "entityCode": "BP(S/D)-05",
+    "moduleLabel": "ماژول 3 سایز 5"
+  },
+  {
+    "key": "de2ce765e49f9fc71e10",
+    "stage": "in_process",
+    "entityCode": "BP(S/D)-05",
+    "moduleLabel": "ماژول 4 سایز 5"
+  },
+  {
+    "key": "d9e6393702a9dac01625",
+    "stage": "in_process",
+    "entityCode": "BP(S/D)-05",
+    "moduleLabel": "ماژول 5 سایز 5"
+  },
+  {
+    "key": "7681b1bc0180b1f5b432",
+    "stage": "in_process",
+    "entityCode": "BP(S/D)-05",
+    "moduleLabel": "ماژول 6 سایز 5"
+  },
+  {
+    "key": "16886ac7ed92f913ca8e",
+    "stage": "in_process",
+    "entityCode": "BP(S/D)-05",
+    "moduleLabel": "ماژول 7 سایز 5"
+  }
+]

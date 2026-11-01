@@ -1,3 +1,4 @@
+import {readAppPageSource} from './helpers/app-page-source.mjs';
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import test from "node:test";
@@ -18,16 +19,16 @@ test("server-renders a neutral session gate before the secure BPA ERP login", as
   const html = await response.text();
   assert.match(html, /<title>BPA ERP \| سامانه یکپارچه کارخانه<\/title>/i);
   assert.match(html, /در حال آماده‌سازی سامانه/);
-  const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const page = await readAppPageSource();
   assert.match(page, /ورود امن کارکنان BPA/);
-  assert.match(page, /نام کاربری یا ایمیل/);
+  assert.match(page, /نام کاربری، شماره موبایل یا ایمیل/);
   assert.match(page, /پنج تلاش ناموفق/);
   assert.doesNotMatch(html, /انتخاب کاربر|codex-preview|Your site is taking shape|react-loading-skeleton/i);
 });
 
 test("protects identity data and connects daily orders to production", async () => {
   const [page, auth, login, usersRoute, orderRoute, workflowRoute] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/auth/login/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/users/route.ts", import.meta.url), "utf8"),
@@ -37,7 +38,7 @@ test("protects identity data and connects daily orders to production", async () 
   assert.match(login, /identity\?: string/);
   assert.doesNotMatch(login, /userId\?: string/);
   assert.match(usersRoute, /requireSessionUser/);
-  assert.match(usersRoute, /hasRolePermission\(user, "admin", "view"\)/);
+  assert.match(usersRoute, /hasRolePermission\(user, "admin:users", "view"\)/);
   assert.match(auth, /PBKDF2/);
   assert.match(auth, /100_000/);
   assert.match(auth, /failed_login_count/);
@@ -54,7 +55,7 @@ test("protects identity data and connects daily orders to production", async () 
 
 test("keeps monthly planning independent from BOM and Lot", async () => {
   const [page, planRoute] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/production-plans/route.ts", import.meta.url), "utf8"),
   ]);
   assert.match(page, /const activeProducts = products\.filter/);
@@ -88,7 +89,7 @@ test("fails closed at PPC, MRP, and production-order boundaries without an activ
 
 test("manages menu permissions by role and keeps product deletion recoverable", async () => {
   const [page, auth, rolesRoute, catalogRoute, migration] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/admin/roles/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/catalog/route.ts", import.meta.url), "utf8"),
@@ -99,15 +100,17 @@ test("manages menu permissions by role and keeps product deletion recoverable", 
   assert.match(page, /مدیریت کاربران/);
   assert.match(page, /admin-section-tabs/);
   assert.match(page, /ثبت نقش/);
-  assert.match(page, /انتخاب همه زیرمنوها/);
+  assert.match(page, /DetailedAccessEditor/);
+  const editor=await readFile(new URL('../app/components/DetailedAccessEditor.tsx',import.meta.url),'utf8');
+  assert.match(editor,/جست‌وجوی بخش/);assert.match(editor,/بازگشت به پیش‌فرض/);assert.match(editor,/access-editor-group/);
+  assert.doesNotMatch(page, /className="permission-group-head"[\s\S]{0,160}role="button"/);
+  assert.doesNotMatch(page, /className="permission-group-actions"/);
   assert.match(page, /افزودن محصول/);
   assert.match(auth, /saveRoleAccess/);
-  assert.doesNotMatch(auth, /for \(const \{ roleTitle \} of roles\) await permissionsForRole/);
-  const permissionRead = auth.slice(
-    auth.indexOf("export async function permissionsForRole"),
-    auth.indexOf("export async function hasRolePermission"),
-  );
-  assert.doesNotMatch(permissionRead, /INSERT|UPDATE|DELETE/);
+  const permissionsForRoleSource = auth.match(/export async function permissionsForRole[\s\S]*?(?=\nexport async function hasRolePermission)/)?.[0] ?? "";
+  assert.match(permissionsForRoleSource, /const d1 = getRuntimeD1\(\)/);
+  assert.match(permissionsForRoleSource, /SELECT[\s\S]*FROM role_permissions WHERE role_title = \?/);
+  assert.doesNotMatch(permissionsForRoleSource, /ensureAuthSchema|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|\.run\(|\.batch\(/);
   assert.match(auth, /roles: roles\.map/);
   assert.match(rolesRoute, /listRoleAccess/);
   assert.match(catalogRoute, /deactivate-product/);
@@ -117,7 +120,7 @@ test("manages menu permissions by role and keeps product deletion recoverable", 
 
 test("enforces role actions and links injection, QC, module, packaging, and lot trace data", async () => {
   const [page, auth, injection, workflow, qc, moduleRoute, packaging, trace, migration] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/injection-material-requests/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/workflow-records/route.ts", import.meta.url), "utf8"),
@@ -133,7 +136,8 @@ test("enforces role actions and links injection, QC, module, packaging, and lot 
   assert.match(page, /درخواست روزانه مواد تزریق/);
   assert.match(qc, /method_tool/);
   assert.match(qc, /check_frequency/);
-  assert.match(qc, /QCT-STAPLER-FINAL/);
+  assert.match(await readFile(new URL("../db/qc-seeds.ts", import.meta.url), "utf8"), /QCT-STAPLER-FINAL/);
+  assert.doesNotMatch(qc, /import.*qc-seeds/);
   assert.match(moduleRoute, /repair_pending_count/);
   assert.match(packaging, /discrepancy_qty/);
   assert.match(trace, /qc_inspections/);
@@ -142,7 +146,7 @@ test("enforces role actions and links injection, QC, module, packaging, and lot 
 
 test("connects cleanroom part requests to BOM, inventory, audit history, and notifications", async () => {
   const [page, route, schema, migration] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/cleanroom-material-requests/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
     readFile(new URL("../drizzle/0022_chunky_freak.sql", import.meta.url), "utf8"),
@@ -164,13 +168,13 @@ test("connects cleanroom part requests to BOM, inventory, audit history, and not
 
 test("tracks assembly consumption and keeps packaging behind QC", async () => {
   const [page, workflowRoute, cleanroomRoute, migration] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/workflow-records/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/cleanroom-material-requests/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../drizzle/0023_typical_kid_colt.sql", import.meta.url), "utf8"),
   ]);
   assert.match(page, /درخواست قطعات کلین‌روم/);
-  assert.match(page, /مصرف هر قطعه متناسب با تعداد کل تولید/);
+  assert.match(page, /cleanroomRequestId: ""/); // New output form has no implicit material consumption.
   assert.match(workflowRoute, /assembly_consumptions/);
   assert.match(workflowRoute, /مانده قابل مصرف/);
   assert.match(workflowRoute, /status = 'closed'/);
@@ -182,7 +186,7 @@ test("tracks assembly consumption and keeps packaging behind QC", async () => {
 
 test("tracks packaging BOM consumption through final QC and finished-goods receipt", async () => {
   const [page, packagingRoute, qualityRoute, schema, migration] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/packaging-batches/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/quality-releases/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
@@ -204,14 +208,17 @@ test("tracks packaging BOM consumption through final QC and finished-goods recei
 
 test("closes the factory workflow with finished-goods dispatch to sterilization", async () => {
   const [page, route, schema, migration] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/sterile-dispatches/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
     readFile(new URL("../drizzle/0025_common_dreaming_celestial.sql", import.meta.url), "utf8"),
   ]);
   assert.match(page, /خروج محصول نهایی برای استریل/);
-  assert.match(page, /پیگیری، برگشت و نتیجه\s+استریل در دفتر مرکزی انجام می‌شود/);
-  assert.match(route, /code = 'WH-FIN'/);
+  // Documentary tracking now stays with the dispatch case. Its actual UI,
+  // closure rules and lack of return-stock movements are covered by the
+  // sterile-case browser and release-foundations behavior tests.
+  // Current warehouse selection and scoping are exercised at the API boundary
+  // in release-foundations, including an inactive legacy warehouse.
   assert.match(route, /موجودی Lot انتخاب‌شده/);
   assert.match(route, /current_qty = current_qty -/);
   assert.match(route, /'dispatched_closed'/);
@@ -222,7 +229,7 @@ test("closes the factory workflow with finished-goods dispatch to sterilization"
 
 test("traces a finished-product Lot back through QC, assembly, injection, and materials", async () => {
   const [page, route] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/lot-traceability/route.ts", import.meta.url), "utf8"),
   ]);
   assert.match(page, /ردیابی یکپارچه Lot/);
@@ -233,13 +240,13 @@ test("traces a finished-product Lot back through QC, assembly, injection, and ma
   assert.match(route, /packaging_consumptions/);
   assert.match(route, /componentReleases/);
   assert.match(route, /injectionWorkflows/);
-  assert.match(route, /w\.code = 'WH-FIN'/);
+  assert.match(route, /WH-FIN/);
   assert.match(route, /sterile_dispatches/);
 });
 
-test("uses product-specific QC templates to gate warehouse receipt", async () => {
+test("preserves product-specific QC templates while receipt is independent of QC approval", async () => {
   const [page, qcRoute, qualityRoute, schema, migration, incomingSeedFile] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/qc-inspections/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/quality-releases/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
@@ -247,14 +254,15 @@ test("uses product-specific QC templates to gate warehouse receipt", async () =>
     readFile(new URL("../app/api/qc-inspections/incoming-seeds.generated.json", import.meta.url), "utf8"),
   ]);
   const incomingSeeds = JSON.parse(incomingSeedFile);
+  const seeds = await readFile(new URL("../db/qc-seeds.ts", import.meta.url), "utf8");
   assert.match(page, /کنترل کیفیت تخصصی/);
   assert.match(page, /چاپ \/ ذخیره PDF/);
   assert.match(page, /پایان کنترل این بچ و تعیین تکلیف انبار/);
   assert.match(page, /finalizeRelease/);
-  assert.match(qcRoute, /QCT-TROCAR-FINAL-10/);
-  assert.match(qcRoute, /QCT-TROCAR-FINAL-12/);
-  assert.match(qcRoute, /QCT-FR-QC-02-TROCAR/);
-  assert.match(qcRoute, /هر ساعت \/ نمونه ۱۰ عددی/);
+  assert.match(seeds, /QCT-TROCAR-FINAL-10/);
+  assert.match(seeds, /QCT-TROCAR-FINAL-12/);
+  assert.match(seeds, /QCT-FR-QC-02-TROCAR/);
+  assert.match(seeds, /هر ساعت \/ نمونه ۱۰ عددی/);
   assert.match(qcRoute, /finalized_release/);
   assert.match(qcRoute, /incomingItems/);
   assert.match(qcRoute, /source_machine/);
@@ -268,7 +276,8 @@ test("uses product-specific QC templates to gate warehouse receipt", async () =>
   assert.ok(incomingSeeds.reduce((sum, template) => sum + template.items.length, 0) >= 350);
   assert.match(qcRoute, /min_value as minValue/);
   assert.match(qcRoute, /UPDATE quality_releases SET status/);
-  assert.match(qualityRoute, /تکمیل فرم کنترل کیفیت تخصصی/);
+  assert.match(qualityRoute, /QC مانع عملیات نیست/);
+  assert.match(qualityRoute, /physicalReceiptLineageAvailableSql/);
   assert.match(schema, /qcInspectionResults/);
   assert.match(migration, /CREATE TABLE `qc_inspections`/);
 });
@@ -285,7 +294,7 @@ test("keeps incomplete product families in the master catalog without inventing 
 
 test("routes failed QC through NCR, rework, reinspection, and warehouse disposal", async () => {
   const [page, qcRoute, ncrRoute, qualityRoute, schema, migration] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/qc-inspections/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/nonconformities/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/quality-releases/route.ts", import.meta.url), "utf8"),
@@ -307,7 +316,7 @@ test("routes failed QC through NCR, rework, reinspection, and warehouse disposal
 
 test("closes production months only after reconciliation blockers are cleared", async () => {
   const [page, route, schema, migration] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/monthly-closing/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
     readFile(new URL("../drizzle/0028_clumsy_valkyrie.sql", import.meta.url), "utf8"),
@@ -315,20 +324,21 @@ test("closes production months only after reconciliation blockers are cleared", 
   assert.match(page, /MonthlyClosingView/);
   assert.match(page, /monthly-closing/);
   assert.match(route, /readyToClose/);
-  assert.match(route, /pendingQc/);
-  assert.match(route, /openNcr/);
+  assert.match(route, /pendingReceipt/);
+  assert.doesNotMatch(route, /report\.blockers\.(pendingQc|openNcr)/);
   assert.match(route, /openCleanroom/);
   assert.match(route, /snapshot_json/);
   assert.match(route, /varianceNotes/);
   assert.match(route, /reopen/);
-  assert.match(route, /UPDATE production_plans SET status = 'closed'/);
+  assert.doesNotMatch(route, /UPDATE production_plans SET status = '(closed|active)'/);
+  assert.match(route, /MONTH_CLOSE_CONFLICT/);
   assert.match(schema, /monthlyClosingHistory/);
   assert.match(migration, /CREATE TABLE `monthly_closings`/);
 });
 
 test("reconciles physical inventory through counted, approved, and audited adjustments", async () => {
   const [page, route, schema, migration] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/inventory-counts/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
     readFile(new URL("../drizzle/0029_overrated_darwin.sql", import.meta.url), "utf8"),
@@ -350,7 +360,7 @@ test("reconciles physical inventory through counted, approved, and audited adjus
 
 test("compares actual assembly and packaging consumption with the selected BOM", async () => {
   const [page, route] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/consumption-variance/route.ts", import.meta.url), "utf8"),
   ]);
   assert.match(page, /مصرف استاندارد BOM در برابر مصرف ثبت‌شده/);
@@ -367,7 +377,7 @@ test("compares actual assembly and packaging consumption with the selected BOM",
 
 test("keeps the sidebar two-level and separates procurement from master definitions", async () => {
   const [page, css, catalog, auth] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
     readFile(new URL("../app/api/catalog/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
@@ -384,8 +394,8 @@ test("keeps the sidebar two-level and separates procurement from master definiti
 });
 
 test("organizes the ERP and protects QC, inventory masters, audit history, and go-live reset", async () => {
-  const [page, qc, warehouses, cleanroom, catalog, audit, maintenance, schema, migration] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+  const [page, qc, warehouses, cleanroom, catalog, audit, maintenance, schema, migration, auditReport, sharedWorkspaces, privateWorkspaces, managementReports] = await Promise.all([
+    readAppPageSource(),
     readFile(new URL("../app/api/qc-inspections/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/warehouses/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/cleanroom-material-requests/route.ts", import.meta.url), "utf8"),
@@ -394,13 +404,25 @@ test("organizes the ERP and protects QC, inventory masters, audit history, and g
     readFile(new URL("../app/api/admin/system-maintenance/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
     readFile(new URL("../drizzle/0034_inventory_catalog_audit_maintenance.sql", import.meta.url), "utf8"),
+    readFile(new URL("../app/components/AuditReport.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/components/workspaces/WorkspaceShared.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/components/workspaces/WorkspacePrivate.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/components/workspaces/ManagementReportsView.tsx", import.meta.url), "utf8"),
   ]);
   for (const group of ["داشبورد", "گفت‌وگو", "تولید", "کنترل کیفیت", "انبار", "خرید و تدارکات", "تعاریف پایه", "گزارش‌ها", "تنظیمات"]) assert.match(page, new RegExp(group));
-  assert.match(qc, /update-template/); assert.match(qc, /set-template-active/); assert.match(qc, /delete-template-item/); assert.match(qc, /سابقه بازرسی دارد و قابل حذف نیست/);
+  assert.match(qc, /update-template/); assert.match(qc, /set-template-active/); assert.match(qc, /delete-template-item/); assert.match(qc, /handleQcDefinition/);
+  const definitions = await readFile(new URL("../db/qc-definitions.ts", import.meta.url), "utf8");
+  assert.match(definitions, /locked\(before\)/);
   assert.match(page, /شناسنامه مرکزی کالا/); assert.match(page, /رزروشده/); assert.match(warehouses, /inventory_catalog/); assert.match(warehouses, /stock_reservations/);
-  assert.match(cleanroom, /INSERT INTO stock_reservations/); assert.match(cleanroom, /fulfilled_qty/);
+  assert.doesNotMatch(cleanroom, /INSERT INTO stock_reservations/); assert.match(cleanroom, /fulfilled_qty/);
   assert.match(catalog, /سابقه عملیاتی دارد و قابل حذف دائمی نیست/); assert.match(catalog, /در گردش تولید استفاده شده و قابل حذف نیست/);
-  assert.match(audit, /audit_events/); assert.match(page, /تاریخچه ممیزی سراسری/);
+  assert.match(audit, /audit_events/); assert.match(auditReport, /<h2>تاریخچه ممیزی سراسری<\/h2>/);
+  assert.match(sharedWorkspaces, /import\s*\{\s*createPublicCodeComponent\s*\}\s*from\s*['"]\.\.\/\.\.\/lib\/public-code-component['"]/);
+  assert.match(sharedWorkspaces, /export\s+const\s+DeferredAuditReport\s*=\s*createPublicCodeComponent\(\s*\(\)\s*=>\s*import\(['"]\.\.\/AuditReport['"]\)\.then\(\s*module\s*=>\s*\(\s*\{\s*default:\s*module\.AuditReport\s*\}\s*\)\s*\)\s*\)/);
+  assert.match(privateWorkspaces, /export\s*\{\s*DeferredAuditReport\s+as\s+AuditReport\s*\}\s*from\s*['"]\.\/WorkspaceShared['"]/);
+  assert.match(managementReports, /import\s*\{[^}]*\bAuditReport\b[^}]*\}\s*from\s*['"]\.\/WorkspacePrivate['"]/);
+  assert.match(managementReports, /tab\s*===\s*'audit'\s*&&\s*<AuditReport\s+from=\{fromDate\}\s+to=\{toDate\}\s+displayClock=\{displayClock\}\s*\/>/);
+  assert.match(page, /tab\s*===\s*'audit'\s*&&\s*<AuditReport\s+from=\{fromDate\}\s+to=\{toDate\}\s+displayClock=\{displayClock\}\s*\/>/);
   assert.match(maintenance, /شروع واقعی BPA/); assert.match(maintenance, /maintenance_reset_tokens/); assert.match(page, /پاک‌سازی اطلاعات عملیاتی و خام‌کردن فرم‌ها/); assert.match(page, /دانلود نسخه ایمنی/);
   assert.match(schema, /inventoryCatalog/); assert.match(schema, /stockReservations/); assert.match(schema, /auditEvents/); assert.match(schema, /maintenanceResetTokens/);
   assert.match(migration, /CREATE TABLE `inventory_catalog`/); assert.match(migration, /CREATE TABLE `audit_events`/);
@@ -408,7 +430,7 @@ test("organizes the ERP and protects QC, inventory masters, audit history, and g
 
 test("adds durable personal chat, groups, channels, and controlled backup restore", async () => {
   const [page, chatUi, chat, backups, backupEngine, productionWorker, wranglerConfig, auth, schema, migration] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/sections/chat-view.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/api/chat/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/admin/backups/route.ts", import.meta.url), "utf8"),
@@ -424,7 +446,7 @@ test("adds durable personal chat, groups, channels, and controlled backup restor
   assert.match(chatUi, /chat-direct-results/); assert.match(chatUi, /نام یا سمت همکار/);
   assert.doesNotMatch(chatUi, /انتخاب همکار<select/); assert.match(chat, /schemaReady/);
   assert.match(chat, /create-direct/); assert.match(chat, /create-space/); assert.match(chat, /edit-message/); assert.match(chat, /delete-message/);
-  assert.match(chat, /conversation_members/); assert.match(chat, /target_view.*chat/);
+  assert.match(chat, /conversation_members/); assert.match(chat, /target_view[\s\S]*?chat/);
   assert.match(backups, /bpa-backup-v1/); assert.match(backups, /بازیابی BPA/); assert.match(backupEngine, /protectedTables/);
   assert.match(backupEngine, /backups\/daily\//); assert.match(backupEngine, /retainLatestDailyBackups/); assert.match(backupEngine, /slice\(Math\.max\(1, keep\)\)/); assert.match(backupEngine, /d1\.batch/);
   assert.match(page, /در حال به‌روزرسانی/); assert.match(page, /refresh=\$\{Date\.now\(\)\}/);
@@ -436,7 +458,7 @@ test("adds durable personal chat, groups, channels, and controlled backup restor
 
 test("retains seven total backups, reads real snapshot counts, and keeps access rules authoritative", async () => {
   const [page, css, auth, backups, backupEngine, catalog, masterDefinitions] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
     readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/admin/backups/route.ts", import.meta.url), "utf8"),
@@ -450,11 +472,12 @@ test("retains seven total backups, reads real snapshot counts, and keeps access 
   assert.match(backupEngine, /retainLatestBackups/);
   assert.match(backupEngine, /tableCount: String\(snapshot\.tables\.length\)/);
   assert.match(backupEngine, /recordCount: String\(backupRecordCount\(snapshot\)\)/);
-  assert.match(backups, /JSON\.parse\(await stored\.text\(\)\)/);
+  assert.doesNotMatch(backups, /JSON\.parse\(await stored\.text\(\)\)/);
   assert.match(backups, /storedBackupHistory/);
   assert.doesNotMatch(backups, /schemaVersion: 0,[\s\S]*tableCount: 0,[\s\S]*recordCount: 0/);
   assert.match(auth, /"master-definitions"/);
-  assert.match(auth, /if \(isSystemOwner\(user\)\) return true/);
+  assert.doesNotMatch(auth, /if \(isSystemOwner\(user\)\) return true/);
+  assert.match(auth, /return permissionAllows/);
   assert.doesNotMatch(auth, /if \(isProductionManager\(user\)\) return true/);
   assert.doesNotMatch(auth, /isYazdanOrAzizi/);
   assert.match(page, /function GlobalSelectSearch/);
@@ -465,18 +488,21 @@ test("retains seven total backups, reads real snapshot counts, and keeps access 
   assert.match(page, /مسئول پیگیری/);
   assert.match(catalog, /requireRolePermission\(user, "bom"/);
   assert.match(masterDefinitions, /hasRolePermission\(user, "master-definitions"/);
+  assert.doesNotMatch(page, /event\.currentTarget\.reset\(\)/);
+  assert.match(page, /const formElement = event\.currentTarget;[\s\S]{0,1200}formElement\.reset\(\)/);
 });
 
 test("adds PPC planning control and lets the planner revise active plans with audit history", async () => {
-  const [page, auth, plans, quantityParser] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+  const [page, auth, plans, masterDefinitions] = await Promise.all([
+    readAppPageSource(),
     readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/production-plans/route.ts", import.meta.url), "utf8"),
-    readFile(new URL("../app/lib/bom-quantity.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/master-definitions/route.ts", import.meta.url), "utf8"),
   ]);
   assert.match(page, /مرکز برنامه‌ریزی PPC/);
   assert.match(page, /نیاز مواد MRP/);
   assert.match(page, /ویرایش با سابقه/);
+  assert.match(masterDefinitions, /\["department", "PPC", "برنامه‌ریزی", 80\]/);
   assert.match(auth, /isProductionPlanner/);
   assert.match(plans, /action === "update"/);
   assert.match(plans, /update_plan/);
@@ -490,7 +516,8 @@ test("adds PPC planning control and lets the planner revise active plans with au
   assert.match(page, /canCreatePlan/);
   assert.match(page, /if \(!permission\) return false/);
   assert.match(page, /برنامه بدون BOM فعال/);
-  assert.match(page, /نیاز مواد MRP از BOM فعال/);
+  assert.match(page, /ProductionSupplyPanel/);
+  assert.match(await readFile(new URL('../app/components/ProductionSupplyPanel.tsx',import.meta.url),'utf8'), /نسخهٔ BOM ابلاغ‌شده/);
   assert.match(page, /خردکردن و ابلاغ تولید/);
   assert.match(page, /parseBomQuantity\(line\.quantity, unit\)/);
   assert.match(quantityParser, /unit-mismatch/);
@@ -499,7 +526,7 @@ test("adds PPC planning control and lets the planner revise active plans with au
 
 test("adds personnel shifts payroll and preserves the digitized incoming QC catalog", async () => {
   const [page, payroll, schema, migration, profileMigration, incomingSeeds] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/payroll/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
     readFile(new URL("../drizzle/0037_personnel_shifts_payroll.sql", import.meta.url), "utf8"),
@@ -509,7 +536,7 @@ test("adds personnel shifts payroll and preserves the digitized incoming QC cata
   for (const label of ["حقوق و دستمزد", "فهرست پرسنل", "تعریف شیفت", "هزینه ناهار", "جریمه انضباطی", "پاداش عملکرد", "چندمین مساعده سال", "هزینه سرویس راننده"]) assert.match(page, new RegExp(label));
   assert.match(payroll, /save-personnel/); assert.match(payroll, /save-shift/); assert.match(payroll, /save-payroll/); assert.match(payroll, /netPay/);
   for (const field of ["employment_start_date", "marital_status", "children_count", "insurance_history", "bank_name", "card_no", "iban", "account_holder_name"]) assert.match(payroll, new RegExp(field));
-  assert.match(payroll, /leave_type = 'daily'/); assert.match(payroll, /leave_type = 'hourly'/); assert.match(page, /کارکرد قابل پرداخت/);
+  assert.match(payroll, /leave_type = 'daily'/); assert.match(payroll, /leave_type = 'hourly'/); assert.match(page, /کارکرد ثبت‌شده/);
   assert.match(schema, /payrollEntries/); assert.match(schema, /workShifts/); assert.match(migration, /CREATE TABLE `payroll_entries`/);
   assert.match(profileMigration, /ALTER TABLE `personnel` ADD `iban`/);
   const seeds = JSON.parse(incomingSeeds); assert.equal(seeds.length, 84); assert.ok(seeds.some((seed) => seed.productPattern === "کانولا سایز 10"));
@@ -517,7 +544,7 @@ test("adds personnel shifts payroll and preserves the digitized incoming QC cata
 
 test("supports monthly payroll imports, reconciliation, ranged leave and independent advances", async () => {
   const [page, payroll, schema, migration, css] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/payroll/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
     readFile(new URL("../drizzle/0042_payroll_import_leave_advances.sql", import.meta.url), "utf8"),
@@ -529,6 +556,8 @@ test("supports monthly payroll imports, reconciliation, ranged leave and indepen
   assert.match(page, /اطلاعات ثابت پرونده/);
   assert.match(page, /localizedNumber/);
   assert.match(page, /reportedLeaveMinutes/);
+  assert.match(page, /attendance-only/);
+  assert.match(page, /مغایرت گیری/);
   assert.match(schema, /payrollAdvances/);
   assert.match(schema, /payrollImportBatches/);
   assert.match(schema, /personnelLeaves/);
@@ -536,13 +565,14 @@ test("supports monthly payroll imports, reconciliation, ranged leave and indepen
   assert.match(migration, /CREATE TABLE `payroll_import_batches`/);
   assert.match(css, /payroll-import-grid/);
   assert.match(css, /reconciliation-status/);
+  assert.match(css, /payroll-attendance-note/);
 });
 
 test("routes purchase workflow notifications through the approved IPPanel patterns", async () => {
   const [sms, purchase, page, wrangler, relay] = await Promise.all([
     readFile(new URL("../db/sms.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/purchase-requests/route.ts", import.meta.url), "utf8"),
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../wrangler.jsonc", import.meta.url), "utf8"),
     readFile(new URL("../deployment/iran-sms-relay/index.php", import.meta.url), "utf8"),
   ]);
@@ -551,48 +581,51 @@ test("routes purchase workflow notifications through the approved IPPanel patter
   assert.match(sms, /ippanel_edge_retry/); assert.match(sms, /ippanel_api2/); assert.match(sms, /\[502, 503, 504\]/);
   assert.match(sms, /sendWorkflowThroughIranRelay/); assert.match(sms, /code: patternValue, event, patternCode, params/);
   assert.match(sms, /if \(patternCode\) \{[\s\S]*settings\.SMS_RELAY_URL && settings\.SMS_RELAY_SECRET[\s\S]*return sendWorkflowThroughIranRelay/);
-  assert.match(sms, /return sendIpPanelPattern\(settings, mobile, patternValue \|\| message, patternCode\)/);
+  assert.match(sms, /return sendIpPanelPattern\(settings, mobile, patternValue \|\| message, patternCode, patternParameters\)/);
   assert.match(sms, /relayRequest = \{ url: settings\.SMS_RELAY_URL, body, timestamp, signature \}/);
   assert.match(relay, /purchase_created/); assert.match(relay, /purchase_approved/); assert.match(relay, /\$providedParams/); assert.match(relay, /'params' => \$params/);
-  assert.match(relay, /Access-Control-Allow-Origin: https:\/\/kavkanabadi\.site/); assert.match(relay, /REQUEST_METHOD'\] === 'OPTIONS'/);
+  assert.match(relay, /\$allowedOrigins = \['https:\/\/kavkanabadi\.site', 'https:\/\/erp\.evotecmed\.com'\]/);
+  assert.match(relay, /in_array\(\$origin, \$allowedOrigins, true\)/);
+  assert.match(relay, /ORIGIN_NOT_ALLOWED/); assert.match(relay, /REQUEST_METHOD'\] === 'OPTIONS'/);
+  assert.match(relay, /hash_equals\(\$expected, \$signature\)/);
+  assert.doesNotMatch(relay, /Access-Control-Allow-Origin: \*|Access-Control-Allow-Credentials/);
   assert.match(purchase, /test-manager-sms/); assert.match(purchase, /test-buyer-sms/);
   assert.match(purchase, /purchaseSmsParameters/); assert.match(purchase, /requester: actorName/);
   assert.match(page, /deliverSignedSmsRelay/); assert.match(page, /X-BPA-Signature/);
-  assert.match(page, /تست پیامک زمانی/); assert.match(page, /تست پیامک سقاییان/);
+  assert.match(page, /تست پیامک مدیر/); assert.match(page, /تست پیامک سقاییان/);
 });
 
 test("keeps purchase actions role-controlled and separates buyer and warehouse archives", async () => {
   const [auth, purchase, page] = await Promise.all([
     readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/purchase-requests/route.ts", import.meta.url), "utf8"),
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
   ]);
   assert.doesNotMatch(auth, /viewId === "purchase" && \(action === "view" \|\| action === "record"\)/);
-  assert.match(auth, /if \(isSystemOwner\(user\)\) return true/);
+  assert.doesNotMatch(auth, /if \(isSystemOwner\(user\)\) return true/);
+  assert.match(auth, /return permissionAllows/);
   assert.match(auth, /export function isPurchaser[\s\S]*usr-saghian[\s\S]*export function isPurchaseWarehouseReceiver[\s\S]*usr-ghavamzadeh/);
-  assert.match(purchase, /ثبت رسید خرید فقط برای خانم قوام‌زاده فعال است/);
+  assert.match(purchase, /action==='mark-received'&&!isPurchaseWarehouseReceiver\(user\)/);
   assert.doesNotMatch(purchase, /ویرایش درخواست خرید فقط برای مدیر تولید فعال است/);
   assert.doesNotMatch(purchase, /تأیید یا رد خرید فقط برای مدیر تولید فعال است/);
   assert.match(page, /canApprovePurchase/);
-  assert.match(purchase, /WHERE requested_by_user_id = \?/);
+  assert.match(purchase, /purchaseReadScope\(user\)/);
   assert.match(page, /آرشیو خریدهای سقاییان/);
   assert.match(page, /آرشیو تحویل‌های قوام‌زاده/);
   assert.match(page, /request\.status === "approved"/);
   assert.match(page, /request\.status === "purchased"/);
-  assert.match(page, /isWarehouseReceiver\s*&&\s*request\.status === "purchased"/);
+  assert.match(page, /isWarehouseReceiver\s*&&\s*canRecordPurchase\s*&&\s*\[\s*"purchased"\s*,\s*"partially_received"\s*\]\.includes\(request\.status\)/);
 });
 
 test("exports every workbook and printable report in Persian RTL without flashing login", async () => {
   const [page, css] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
   ]);
   const compactCss = css.replace(/\s+/g, "");
   assert.match(page, /import\("xlsx-js-style"\)/);
-  assert.match(page, /Workbook\.Views = \[\s*\{[\s\S]*RTL: true/);
-  assert.match(page, /name: "Vazir"/);
-  assert.match(page, /readingOrder: 2/);
-  assert.equal((page.match(/XLSX\.writeFile\(/g) || []).length, 1);
+  assert.match(page, /downloadErpWorkbook/);
+  assert.equal((page.match(/XLSX\.writeFile\(/g) || []).length, 0);
   assert.ok((page.match(/writeRtlWorkbook\(/g) || []).length >= 14);
   assert.match(compactCss, /@font-face\{font-family:"BPA-Vazir";src:url\("\/fonts\/Vazir\.ttf\?v=1"\)/);
   assert.match(compactCss, /input\[type="number"\],input\[type="time"\],input\[inputmode="numeric"\],\[dir="ltr"\]\{direction:ltr;unicode-bidi:isolate;\}/);
@@ -614,7 +647,7 @@ test("serves authenticated profile photos inline instead of as downloads", async
 
 test("lets managers switch BOM revisions and manage every dropdown master", async () => {
   const [page, definitions, auth, catalog, factorySource] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/master-definitions/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/catalog/route.ts", import.meta.url), "utf8"),
@@ -626,8 +659,9 @@ test("lets managers switch BOM revisions and manage every dropdown master", asyn
   assert.match(page, /＋ BOM جدید/);
   assert.match(page, /افزودن ردیف به همین BOM/);
   assert.match(page, /"forms",\s*"module",\s*"bom"/);
-  assert.match(page, /view === "material-needs" \|\| view === "bom"/);
-  assert.match(page, /else if \(view === "bom"\)[\s\S]*refreshCatalog\(\), refreshWarehouses\(\)/);
+  assert.match(page, /view === "ppc" \|\| view === "bom"/);
+  assert.match(page, /<MaterialNeedsWorkspace canCreatePurchase=/);
+  assert.match(page, /else if \(view === "bom"\)[\s\S]*refreshCatalog\(true\), refreshWarehouses\(true\)/);
   assert.match(catalog, /sourceRevisionId/);
   assert.match(catalog, /INSERT INTO bom_lines[\s\S]*FROM bom_lines WHERE bom_revision_id = \?/);
   assert.match(page, /activeDefinitions\("unit"\)/);
@@ -648,32 +682,36 @@ test("lets managers switch BOM revisions and manage every dropdown master", asyn
   assert.match(definitions, /\["department", "PRODUCTION", "تولید"/);
   assert.match(definitions, /\["job_title", "OPERATOR", "اپراتور"/);
   assert.match(auth, /user\.id === "usr-milad-zamani"/);
-  assert.doesNotMatch(auth, /role_title = 'مدیر تولید', is_active = 1/);
+  const listRoleAccessSource = auth.match(/export async function listRoleAccess[\s\S]*?(?=\nexport async function saveRoleAccess)/)?.[0] ?? "";
+  assert.match(listRoleAccessSource, /const d1 = getRuntimeD1\(\)/);
+  assert.match(listRoleAccessSource, /SELECT[\s\S]*FROM role_permissions ORDER BY role_title, view_id/);
+  assert.doesNotMatch(listRoleAccessSource, /ensureAuthSchema|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|\.run\(|\.batch\(/);
 });
 
 test("shows one human-readable application version on login and inside the ERP", async () => {
   const [page, packageJson] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../package.json", import.meta.url), "utf8"),
   ]);
   const packageData = JSON.parse(packageJson);
   const appVersion = page.match(/const APP_VERSION = "([^"]+)"/)?.[1];
   assert.equal(appVersion, packageData.version);
-  assert.match(appVersion, /^\d+\.\d+\.\d+$/);
+  assert.match(appVersion, /^\d+\.\d+\.\d+(?:-rc\.\d+)?$/);
   assert.match(page, /className="app-version login-version"/);
   assert.match(page, /className="app-version sidebar-version"/);
   assert.match(page, /PageContext/);
   assert.match(page, /const canOpenView = \(target: View\)/);
   assert.match(page, /const logout = async \(\) =>/);
-  assert.match(page, /window\.history\.replaceState\(\{\}, "", "\/"\);[\s\S]*setView\("dashboard"\)/);
-  assert.match(page, /setView\(data\.user\.mustChangePin \? "profile" : "dashboard"\)/);
+  assert.match(page, /replaceAppLocation\(\{\}, "", "\/"\);[\s\S]*setView\("dashboard"\)/);
+  assert.match(page, /setView\("dashboard"\)/);
+  assert.doesNotMatch(page, /setView\(data\.user\.mustChangePin \? "profile" : "dashboard"\)/);
   assert.match(page, /دسترسی لازم برای این بخش به نقش شما داده نشده است/);
   assert.match(page, /داده‌های عملیاتی سنگین هنگام بازشدن همان بخش دریافت می‌شوند/);
 });
 
 test("uses central catalog identity for new BOM rows and exposes manager action alerts", async () => {
   const [page, catalog, auth] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/catalog/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
   ]);
@@ -689,11 +727,11 @@ test("uses central catalog identity for new BOM rows and exposes manager action 
 
 test("aligns trocar module QC and scrap choices with the signed FR-QC-02 source forms", async () => {
   const [qc, page, factorySource] = await Promise.all([
-    readFile(new URL("../app/api/qc-inspections/route.ts", import.meta.url), "utf8"),
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../db/qc-seeds.ts", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/data/factory-source-data.ts", import.meta.url), "utf8"),
   ]);
-  assert.match(qc, /source-aligned-v3/);
+  assert.match(qc, /Historical seed catalog for explicit empty-install bootstrap only/);
   assert.match(qc, /modulePattern: "ماژول ۴", title: "مغزی شیر"/);
   assert.match(qc, /modulePattern: "ماژول ۸", title: "التراسونیک"/);
   assert.match(qc, /modulePattern: "ماژول ۱۰", title: "تست نشتی"/);
@@ -707,7 +745,7 @@ test("aligns trocar module QC and scrap choices with the signed FR-QC-02 source 
 
 test("records module repair statistics and attributes previous-stage returns correctly", async () => {
   const [page, moduleRoute] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/module-records/route.ts", import.meta.url), "utf8"),
   ]);
   assert.match(page, /تعداد کل باید برابر سالم \+ تعمیری باشد/);
@@ -717,12 +755,12 @@ test("records module repair statistics and attributes previous-stage returns cor
   assert.match(moduleRoute, /healthyCount \+ repairPendingCount !== totalCount/);
   assert.match(moduleRoute, /repairedCount > healthyCount/);
   assert.match(moduleRoute, /returnedCount !== previousModuleReturnDetailTotal/);
-  assert.match(moduleRoute, /JSON\.stringify\(previousModuleReturnDetails\)/);
+  assert.match(moduleRoute, /encodeModuleDetails\(previousModuleReturnDetails, wasteRows\)/);
 });
 
 test("imports the authoritative personnel roster and prints a complete purchase request", async () => {
   const [page, css, payroll, factorySource] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
     readFile(new URL("../app/api/payroll/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/data/factory-source-data.ts", import.meta.url), "utf8"),
@@ -744,7 +782,7 @@ test("imports the authoritative personnel roster and prints a complete purchase 
 
 test("provides role-aware tasks, responsive table cards, accessible live messages and in-app dialogs", async () => {
   const [page, css] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
   ]);
   assert.match(page, /function useResponsiveTableCards/);
@@ -762,7 +800,7 @@ test("provides role-aware tasks, responsive table cards, accessible live message
 
 test("keeps the mobile shell, menus, forms, and tables inside the phone viewport", async () => {
   const [page, css] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
   ]);
   const compactCss = css.replace(/\s+/g, "");
@@ -771,7 +809,11 @@ test("keeps the mobile shell, menus, forms, and tables inside the phone viewport
   assert.match(compactCss, /\.sidebar\.collapsed\.open\{transform:translateX\(0\);?\}/);
   assert.match(compactCss, /\.sidebar\{width:min\(88vw,320px\);padding:18px14px;z-index:90;?\}/);
   assert.match(compactCss, /\.calendar-popover\{position:fixed;top:72px/);
-  assert.match(compactCss, /\.mobile-nava\{min-width:0;flex:1;overflow:hidden/);
+  assert.match(compactCss, /grid-template-areas:"profiledatenotificationsmenu"/);
+  assert.match(compactCss, /\.top-actions\{[^}]*grid-area:profile/);
+  assert.match(compactCss, /\.topbar>\.notification-center\{[^}]*grid-area:notifications/);
+  assert.match(compactCss, /\.mobile-nav\{(?=[^}]*grid-template-columns:repeat\(4,minmax\(0,1fr\)\))(?=[^}]*display:grid)[^}]*\}/);
+  assert.match(compactCss, /\.mobile-nav[^{}]*mobile-nav-label\{[^}]*white-space:normal!important/);
   assert.match(compactCss, /\.contentbutton,[\s\S]*min-height:44px/);
   assert.match(compactCss, /\.workspace-subnav::-webkit-scrollbar\{display:none;?\}/);
   assert.match(compactCss, /\.kpi-grid,\.plan-kpis,\.report-kpis/);
@@ -788,7 +830,7 @@ test("keeps the mobile shell, menus, forms, and tables inside the phone viewport
 
 test("exposes operational-data counts before any controlled production reset", async () => {
   const [page, maintenanceRoute] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(
       new URL("../app/api/admin/system-maintenance/route.ts", import.meta.url),
       "utf8",
@@ -804,13 +846,13 @@ test("starts locally on Windows and keeps production compatibility settings isol
   const [packageJson, viteConfig, page] = await Promise.all([
     readFile(new URL("../package.json", import.meta.url), "utf8"),
     readFile(new URL("../vite.config.ts", import.meta.url), "utf8"),
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
   ]);
   const packageData = JSON.parse(packageJson);
   assert.match(packageData.scripts.dev, /^cross-env /);
   assert.match(packageData.scripts.build, /^cross-env /);
   assert.match(packageData.scripts.start, /^cross-env /);
-  assert.match(packageData.scripts.test, /^pnpm run build/);
+  assert.match(packageData.scripts.test, /^pnpm run typecheck && pnpm run build/);
   assert.match(viteConfig, /compatibility_date: "2026-05-22"/);
   assert.match(viteConfig, /command === "serve"/);
   assert.match(page, /<h1>برنامه تولید ماهانه<\/h1>/);
@@ -819,17 +861,21 @@ test("starts locally on Windows and keeps production compatibility settings isol
 
 test("keeps the notification center available during a fresh local schema startup", async () => {
   const notifications = await readFile(new URL("../app/api/notifications/route.ts", import.meta.url), "utf8");
-  assert.match(notifications, /try \{\s*await syncActionableNotifications/);
-  assert.match(notifications, /Actionable notification sync was skipped/);
-  assert.match(notifications, /sqlite_master WHERE type = 'table'/);
-  assert.match(notifications, /hasPurchases/);
-  assert.match(notifications, /hasTransfers/);
-  assert.match(notifications, /return Response\.json\(\{ notifications: notifications\.results \}\)/);
+  const notificationsGet = notifications.match(/export async function GET[\s\S]*?(?=\nexport async function POST)/)?.[0] ?? "";
+  assert.match(notificationsGet, /const d1 = getRuntimeD1\(\)/);
+  assert.match(notificationsGet, /await notificationList\(d1,user\)/);
+  assert.match(notifications, /FROM user_notifications WHERE user_id = \?/);
+  assert.doesNotMatch(notificationsGet, /syncActionableNotifications|ensureSchema|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|\.run\(|\.batch\(/);
+  const assignments=await readFile(new URL('../app/lib/assigned-notifications.mjs',import.meta.url),'utf8');
+  assert.match(assignments,/sqlite_master WHERE type='table'/);
+  assert.match(assignments,/tables.has\('warehouse_transfers'\)/);
+  assert.doesNotMatch(assignments,/\.run\(|\.batch\(/);
+  assert.match(notifications, /return Response\.json\(\{ notifications: await notificationList\(d1,user\) \}/);
 });
 
 test("lets several users hold and manage independent access to one warehouse", async () => {
   const [page, warehouses] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/api/warehouses/route.ts", import.meta.url), "utf8"),
   ]);
   assert.match(page, /کاربران دارای دسترسی به انبار/);
@@ -843,7 +889,7 @@ test("lets several users hold and manage independent access to one warehouse", a
 
 test("uses only specialist QC forms and keeps operational API routes behind an identity guard", async () => {
   const [page, auth, workflow] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/workflow-records/route.ts", import.meta.url), "utf8"),
   ]);
@@ -854,7 +900,7 @@ test("uses only specialist QC forms and keeps operational API routes behind an i
   assert.match(workflow, /ثبت QC فقط از بخش فرم‌ها و بازرسی QC انجام می‌شود/);
 
   const apiRoot = new URL("../app/api/", import.meta.url);
-  const publicRoutes = new Set(["auth/login/route.ts", "auth/logout/route.ts", "auth/me/route.ts", "auth/pin-recovery/route.ts", "v1/health/route.ts"]);
+  const publicRoutes = new Set(["auth/login/route.ts", "auth/sms-login/route.ts", "auth/logout/route.ts", "auth/me/route.ts", "auth/pin-recovery/route.ts", "v1/health/route.ts"]);
   const entries = await readdir(apiRoot, { recursive: true });
   const routes = entries.filter((entry) => entry.endsWith("route.ts"));
   assert.ok(routes.length > 20, "دامنه آزمون باید بیشتر APIهای عملیاتی را پوشش دهد");
@@ -868,14 +914,14 @@ test("uses only specialist QC forms and keeps operational API routes behind an i
 
 test("standardizes operation feedback, formatted executive quantities, and the permission-navigation contract", async () => {
   const [page, css] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
   ]);
   assert.match(page, /function OperationFeedback/);
   assert.match(page, /شماره سند:/);
   assert.match(page, /<IntegerInput[\s\S]{0,100}name="targetCount"[\s\S]{0,100}min=\{1\}/);
-  assert.match(page, /function CollapsibleFilters/);
-  assert.match(page, /<CollapsibleFilters[\s\S]{0,100}title="فیلتر گزارش"/);
+  // Report filter expansion is covered by management-reports.browser.test.mjs.
+  // Report filter interaction is covered by management-reports.browser.test.mjs; the report no longer uses this private component.
   assert.match(page, /const canOpenView = \(target: View\) =>\s*allowedViews\.has\(target\)/);
   assert.match(page, /useGrouping: false/);
   assert.match(css, /\.operation-feedback/);
@@ -884,7 +930,7 @@ test("standardizes operation feedback, formatted executive quantities, and the p
 
 test("loads heavy chat UI on demand and keeps long mobile workspaces readable", async () => {
   const [page, chat, css, eslintConfig] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/sections/chat-view.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
     readFile(new URL("../eslint.config.mjs", import.meta.url), "utf8"),
@@ -901,7 +947,7 @@ test("loads heavy chat UI on demand and keeps long mobile workspaces readable", 
 
 test("renders BOM rows as complete labeled cards on mobile", async () => {
   const [page, css] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readAppPageSource(),
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
   ]);
   assert.match(page, /className="mobile-card-table bom-lines-table"/);
@@ -1056,9 +1102,59 @@ test("keeps the active purchase worklist first and opens the new-request form af
 });
 
 test("uses an inline searchable central warehouse item picker on mobile", async () => {
-  const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const page = await readAppPageSource();
   assert.match(page, /className="central-item-picker"/);
   assert.match(page, /name="catalogItemId"/);
   assert.match(page, /aria-label="جست‌وجوی کالای مرکزی انبار"/);
   assert.match(page, /const visibleCentralItems/);
 });
+
+// Preserve master-only regression cases during release integration.
+{
+const { default: assert } = await import("node:assert/strict");
+const { readFile, readdir } = await import("node:fs/promises");
+const { default: test } = await import("node:test");
+async function render() {
+  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
+  workerUrl.searchParams.set("test", `${process.pid}-${Date.now()}`);
+  const { default: worker } = await import(workerUrl.href);
+  return worker.fetch(new Request("http://localhost/", { headers: { accept: "text/html" } }), {
+    ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) },
+  }, { waitUntil() {}, passThroughOnException() {} });
+}
+test("uses product-specific QC templates to gate warehouse receipt", async () => {
+  const [page, qcRoute, qualityRoute, schema, migration, incomingSeedFile] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/qc-inspections/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/quality-releases/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
+    readFile(new URL("../drizzle/0026_windy_nebula.sql", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/qc-inspections/incoming-seeds.generated.json", import.meta.url), "utf8"),
+  ]);
+  const incomingSeeds = JSON.parse(incomingSeedFile);
+  assert.match(page, /کنترل کیفیت تخصصی/);
+  assert.match(page, /چاپ \/ ذخیره PDF/);
+  assert.match(page, /پایان کنترل این بچ و تعیین تکلیف انبار/);
+  assert.match(page, /finalizeRelease/);
+  assert.match(qcRoute, /QCT-TROCAR-FINAL-10/);
+  assert.match(qcRoute, /QCT-TROCAR-FINAL-12/);
+  assert.match(qcRoute, /QCT-FR-QC-02-TROCAR/);
+  assert.match(qcRoute, /هر ساعت \/ نمونه ۱۰ عددی/);
+  assert.match(qcRoute, /finalized_release/);
+  assert.match(qcRoute, /incomingItems/);
+  assert.match(qcRoute, /source_machine/);
+  assert.match(qcRoute, /part_name/);
+  assert.match(qcRoute, /trace_reference/);
+  assert.match(page, /کد ردیابی \/ مرجع/);
+  assert.match(page, /تعمیری اصلاح‌شده داخل تعداد سالم است/);
+  assert.match(page, /مرجوعی ماژول قبل به تفکیک قطعه/);
+  assert.doesNotMatch(page, /ضایعات فقط در جزئیات قطعات ثبت می‌شود/);
+  assert.ok(incomingSeeds.length >= 80);
+  assert.ok(incomingSeeds.reduce((sum, template) => sum + template.items.length, 0) >= 350);
+  assert.match(qcRoute, /min_value as minValue/);
+  assert.match(qcRoute, /UPDATE quality_releases SET status/);
+  assert.match(qualityRoute, /تکمیل فرم کنترل کیفیت تخصصی/);
+  assert.match(schema, /qcInspectionResults/);
+  assert.match(migration, /CREATE TABLE `qc_inspections`/);
+});
+}

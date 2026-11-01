@@ -1,0 +1,271 @@
+{
+  "scope": "bpa_erp-apk.5.1.5 ONLY",
+  "date": "2026-10-31",
+  "startingHead": "f621d46f0f633a2eeb488675cf34a9cf4dfc1184",
+  "previouslyEvaluatedHead": "30d61f70bde73e86986f7ccad497d45256589ec9",
+  "codeCommit": "b3267dca4e30bc4720277b370900c2ca9534abca",
+  "branch": "codex/base-bom-qty",
+  "cause": {
+    "category": "product focus race",
+    "mechanism": "40ms deferred autofocus moves selection from quantity to close button between selectText and Delete, so quantity remains valid1/6 and save remains enabled",
+    "proof": "deterministic clock ordering on real component with documented existing40ms deadline; red2fail/green4pass",
+    "originalNaturalRunUniqueCauseProven": false,
+    "historicalLimitation": "The old failing run did not capture focus/value; this mechanism reproduces the same workflow/assertion but cannot prove it was the unique cause of that historical execution.",
+    "observedUncontrolledBaseline": {
+      "tests": 6,
+      "pass": 6,
+      "fail": 0,
+      "skipped": 0,
+      "attempts": 1,
+      "usedAsFixProof": false
+    },
+    "noRepeatUntilGreen": true,
+    "noGuessedSleep": true,
+    "originalSixAssertionsUnchanged": true
+  },
+  "timelines": {
+    "390": {
+      "before": {
+        "selected": {
+          "value": "1/6",
+          "activeName": "quantity",
+          "activeLabel": null,
+          "quantityFocused": true,
+          "disabled": false,
+          "aria": "false"
+        },
+        "afterTimer": {
+          "value": "1/6",
+          "activeName": null,
+          "activeLabel": "بستن",
+          "quantityFocused": false,
+          "disabled": false,
+          "aria": "false"
+        },
+        "afterDelete": {
+          "value": "1/6",
+          "activeName": null,
+          "activeLabel": "بستن",
+          "quantityFocused": false,
+          "disabled": false,
+          "aria": "false"
+        }
+      },
+      "after": {
+        "selected": {
+          "value": "1/6",
+          "activeName": "quantity",
+          "activeLabel": null,
+          "quantityFocused": true,
+          "disabled": false,
+          "aria": "false"
+        },
+        "afterTimer": {
+          "value": "1/6",
+          "activeName": "quantity",
+          "activeLabel": null,
+          "quantityFocused": true,
+          "disabled": false,
+          "aria": "false"
+        },
+        "afterDelete": {
+          "value": "",
+          "activeName": "quantity",
+          "activeLabel": null,
+          "quantityFocused": true,
+          "disabled": true,
+          "aria": "true"
+        }
+      }
+    },
+    "1440": {
+      "before": {
+        "selected": {
+          "value": "1/6",
+          "activeName": "quantity",
+          "activeLabel": null,
+          "quantityFocused": true,
+          "disabled": false,
+          "aria": "false"
+        },
+        "afterTimer": {
+          "value": "1/6",
+          "activeName": null,
+          "activeLabel": "بستن",
+          "quantityFocused": false,
+          "disabled": false,
+          "aria": "false"
+        },
+        "afterDelete": {
+          "value": "1/6",
+          "activeName": null,
+          "activeLabel": "بستن",
+          "quantityFocused": false,
+          "disabled": false,
+          "aria": "false"
+        }
+      },
+      "after": {
+        "selected": {
+          "value": "1/6",
+          "activeName": "quantity",
+          "activeLabel": null,
+          "quantityFocused": true,
+          "disabled": false,
+          "aria": "false"
+        },
+        "afterTimer": {
+          "value": "1/6",
+          "activeName": "quantity",
+          "activeLabel": null,
+          "quantityFocused": true,
+          "disabled": false,
+          "aria": "false"
+        },
+        "afterDelete": {
+          "value": "",
+          "activeName": "quantity",
+          "activeLabel": null,
+          "quantityFocused": true,
+          "disabled": true,
+          "aria": "true"
+        }
+      }
+    }
+  },
+  "changes": {
+    "runtime": [
+      "app/components/workspaces/WorkspaceShared.tsx"
+    ],
+    "contract": "scripts/lib/reports-readonly-contract.json",
+    "test": "tests/bom-dialog-focus.browser.test.mjs",
+    "timerMsUnchanged": 40,
+    "defaultSelectorUnchanged": true,
+    "focusTrapAndCleanupUnchanged": true,
+    "validationAndServerUnchanged": true
+  },
+  "tests": {
+    "controlledRed": {
+      "tests": 4,
+      "pass": 2,
+      "fail": 2,
+      "skipped": 0
+    },
+    "controlledGreen": {
+      "tests": 4,
+      "pass": 4,
+      "fail": 0,
+      "skipped": 0
+    },
+    "originalSix": {
+      "tests": 6,
+      "pass": 6,
+      "fail": 0,
+      "skipped": 0,
+      "canonicalRunner": true
+    },
+    "apiAndRelated": {
+      "tests": 86,
+      "pass": 86,
+      "fail": 0,
+      "skipped": 0
+    },
+    "invalidDirectApiCases": 60,
+    "apiHandlerTests": 83,
+    "uiHistoryTests": 3,
+    "contractAndGuards": {
+      "tests": 67,
+      "pass": 67,
+      "fail": 0,
+      "skipped": 0
+    },
+    "typecheckExit": 0
+  },
+  "frontSafety": {
+    "forcedInvalidSubmitFetchAttemptsZero": true,
+    "testedWidths": [
+      1440,
+      390
+    ],
+    "defaultFocusWithoutUserSelectionPreserved": true
+  },
+  "serverSafety": {
+    "actualCatalogHandlerWithSyntheticMemoryDb": true,
+    "status": 422,
+    "code": "INVALID_QTY",
+    "field": "quantity",
+    "rowRevisionAndAuditUnchangedOnReject": true
+  },
+  "contractTransition": {
+    "source": "app/components/workspaces/WorkspaceShared.tsx",
+    "approvedSha256": "a70cd4455be724a3ca7faf4b48fc35d3cb0fcbd44d9532912f30faf247280892",
+    "oldSourceSha256": "112fc15eee18f479388e377f0bd4e8e6c7a096760aafb4fc3d42c72153e08bbb",
+    "beforeContractSha256": "59acbb35bc2f2544f5b92833e5d1ca720a6672551b6e227a951b1aedebbb9af6",
+    "afterContractSha256": "4e5eba08af7dc4b6b9b1623fac082b073d1e41349d3621bd14a6000c166ef6d5",
+    "other187HashesUnchanged": true,
+    "nonSourceFilesSha256": "30cf72ffaf7e2e32cebb84e41aa47ebfc641b1b40307f5fad6db1a4e864c4cdc",
+    "all188Match": true,
+    "exactlyOneStringReplacement": true
+  },
+  "review": {
+    "independentSource": "APPROVED no blocking findings",
+    "independentExactContractDelta": "APPROVED one hash replacement, all other187/policy constant",
+    "reviewerRanTests": false,
+    "historicalCauseLimitationRetained": true
+  },
+  "protectedReports": {
+    "head": "63b04c2c9d6f8eb5f8fb4cb09b3a1dc2cfa801a3",
+    "clean": true,
+    "contractSha256": "443e508a8deef968ccb41813f74d85ea6d7793dd83f8424f76b7d9d1a86aadce"
+  },
+  "logs": {
+    "focus-red.log": {
+      "rawSha256": "ff76c406f7a5c3b25607c3efbb2960bb1ade637c233eea002fa30369a1465212",
+      "publicSha256": "6e018f50b0f065ba83b935e0ee30b52ae59fc1d531b124bcf8abc879e847f2d8"
+    },
+    "focus-green.log": {
+      "rawSha256": "d927de2327658582370af2afe28f23f375dfbff73f855ea8e14fb648a1349e67",
+      "publicSha256": "503f036a9c4474d23c752ee2da2cfe0ba4fdec4c1bb300ddb2dfa819dd1a19d2"
+    },
+    "api-related.log": {
+      "rawSha256": "d39bc747eef6b3ccc100d930522d822ee66a4c906558ae3a32d51473190385ae",
+      "publicSha256": "1ca83a8d50a07669564d0d9d9e0204f169da1e6ef9132d25a45da5fe20d39e60"
+    },
+    "contract-related.log": {
+      "rawSha256": "5bd744ac279dedf6b90bce795ad9fafbf5bae24b32382ec4fdc9e69f5fdeedc0",
+      "publicSha256": "3bc79c3bc6fcc96bac530218f8227a77730db573f7d5757f20213d9562c5a7c5"
+    },
+    "typecheck.log": {
+      "rawSha256": "5a3973f79ed9becd5f23c4feff467513814de7ea381d75a4d2e339aa8b8edca9",
+      "publicSha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+    }
+  },
+  "limits": {
+    "fullPackageRunNotPerformed": true,
+    "readinessCard5_1_4StillBlockedPendingNextStage": true,
+    "noReleaseReadinessClaim": true,
+    "noPush": true,
+    "noDeploy": true,
+    "noRealDataChanges": true,
+    "noProductionContact": true,
+    "oldFailureAndOldReportsPreserved": true
+  },
+  "reportQa": [
+    {
+      "width": 1440,
+      "rtl": "rtl",
+      "font": "Vazir, sans-serif",
+      "fontLoaded": true,
+      "overflow": false,
+      "errors": []
+    },
+    {
+      "width": 390,
+      "rtl": "rtl",
+      "font": "Vazir, sans-serif",
+      "fontLoaded": true,
+      "overflow": false,
+      "errors": []
+    }
+  ]
+}

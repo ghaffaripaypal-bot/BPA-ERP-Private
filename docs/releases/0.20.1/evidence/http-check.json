@@ -1,0 +1,74 @@
+{
+  "checkedAt": "2026-09-11T20:40:37.901Z",
+  "homeStatus": 200,
+  "assets": [
+    {
+      "path": "/_next/static/css/index.BeelsQrD.css",
+      "status": 200,
+      "bytes": 132956,
+      "matchesLocal": true
+    },
+    {
+      "path": "/_next/static/chunks/index-k_Rj7m9m.js",
+      "status": 200,
+      "bytes": 200182,
+      "matchesLocal": true
+    },
+    {
+      "path": "/_next/static/chunks/rolldown-runtime-D8crsZiy.js",
+      "status": 200,
+      "bytes": 1084,
+      "matchesLocal": true
+    },
+    {
+      "path": "/_next/static/chunks/framework-BAgm_b2f.js",
+      "status": 200,
+      "bytes": 190152,
+      "matchesLocal": true
+    },
+    {
+      "path": "/_next/static/chunks/layout-segment-context-DBMKG-Ly.js",
+      "status": 200,
+      "bytes": 489,
+      "matchesLocal": true
+    },
+    {
+      "path": "/_next/static/chunks/page-DzH5YTId.js",
+      "status": 200,
+      "bytes": 645017,
+      "matchesLocal": true
+    },
+    {
+      "path": "/_next/static/chunks/dialog-focus-C6A95ozw.js",
+      "status": 200,
+      "bytes": 866,
+      "matchesLocal": true
+    }
+  ],
+  "unauthenticatedApi": [
+    {
+      "path": "/api/auth/me",
+      "status": 401
+    },
+    {
+      "path": "/api/module-records",
+      "status": 401
+    },
+    {
+      "path": "/api/workflow-records?action=output-warehouses",
+      "status": 401
+    },
+    {
+      "path": "/api/warehouses",
+      "status": 401
+    },
+    {
+      "path": "/api/packaging-batches",
+      "status": 401
+    },
+    {
+      "path": "/api/sterile-dispatches",
+      "status": 401
+    }
+  ]
+}

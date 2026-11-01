@@ -1,0 +1,365 @@
+$ pnpm run typecheck && pnpm run test:unit && pnpm run build
+$ tsc --noEmit
+$ node scripts/test-unit.mjs
+✔ auth runtime reads contain no schema bootstrap, seed, or corrective write (23.5192ms)
+✔ API-token GET executes authentication with zero D1 writes or schema actions (375.7854ms)
+✔ role API keeps legacy creation separate from explicit permission updates (22.311ms)
+✔ new roles persist without users and duplicate creation preserves grants, including races (120.9459ms)
+✔ backup snapshot reads every operational table within one transaction and excludes accounts (8.0982ms)
+✔ valid parent and child restore is one transaction and preserves protected users (6.612ms)
+✔ late duplicate-key failure rolls back earlier deletes and inserts (3.3782ms)
+✔ incomplete tables, unknown columns and invalid rows are rejected before mutation (3.2269ms)
+✔ restore refuses concurrent value changes even when row counts remain identical (2.6028ms)
+✔ unchanged locked definitions are retained; changing a locked definition fails atomically (5.8968ms)
+✔ many rows use bounded JSON chunks without one statement per row (36.9124ms)
+✔ backup GET listing performs no schema, token, export or retention mutation (684.1226ms)
+✔ restore API verifies its safety copy and consumes authorization in the same transaction (684.2846ms)
+✔ stored backup is prepared through POST while GET remains read-only (486.7492ms)
+✔ restore API leaves data and authorization untouched if the safety copy cannot be verified (446.2293ms)
+✔ only exact normalized name or authoritative catalog code matches with the same unit (2.0194ms)
+✔ BOM readiness separates missing catalog, WIP relations and unsafe units without changing data (4.6375ms)
+✔ spelling-equivalent stages collapse while distinct or ambiguous stages remain (0.7621ms)
+✔ LOT gaps distinguish missing consumption evidence from zero consumption (0.5303ms)
+✔ display digits preserve fractions, precision and separators (1.8896ms)
+✔ report summaries describe empty, open and closed date ranges (0.3906ms)
+✔ tabs without a product filter do not claim a stale product filter (0.2459ms)
+✔ injection approval is account-scoped, ordered, audited and hidden from executors until approved (1413.9777ms)
+✔ daily output saves against the selected order without hidden CR consumption and updates separate PPC measures (1154.0761ms)
+✔ QC Excel import is a candidate; entity inspection persists independent visit results and authoritative masters (632.3964ms)
+✔ in-process entity QC persists per-part scrap and repair counts with its real module record (719.5735ms)
+✔ stapler packaging records consume parts once and wait for a production declaration (736.4975ms)
+✔ module helpers use active Personnel Master snapshots, validate intervals and persist atomically (509.6399ms)
+✔ module history pagination returns all records without duplication across equal timestamps (496.0733ms)
+✔ QC GET never writes or recreates seed definitions (481.7904ms)
+QC_INSPECTIONS_POST_FAILED Error: این شناسه قبلاً برای درخواست دیگری استفاده شده است.
+QC_INSPECTIONS_POST_FAILED Error: test audit failure
+✔ QC definitions replay lost responses, reject key reuse and roll back mutations with their audit (505.0883ms)
+QC_INSPECTIONS_POST_FAILED Error: شماره سند مرجع، بازنگری و محل سند معتبر را وارد کنید.
+QC_INSPECTIONS_POST_FAILED Error: مشخصه‌ها، استاندارد پذیرش و حدود عددی را طبق سند مرجع تکمیل کنید.
+QC_INSPECTIONS_POST_FAILED Error: ROLE_PERMISSION_DENIED
+QC_INSPECTIONS_POST_FAILED Error: قالب رسمی یا دارای سابقه قابل ویرایش نیست؛ ابتدا نسخه جدید بسازید.
+QC_INSPECTIONS_POST_FAILED Error: قالب رسمی یا دارای سابقه قابل ویرایش نیست؛ ابتدا نسخه جدید بسازید.
+QC_INSPECTIONS_POST_FAILED Error: قالب رسمی یا دارای سابقه قابل ویرایش نیست؛ ابتدا نسخه جدید بسازید.
+QC_INSPECTIONS_POST_FAILED Error: قالب رسمی یا دارای سابقه قابل ویرایش نیست؛ ابتدا نسخه جدید بسازید.
+QC_INSPECTIONS_POST_FAILED Error: قالب رسمی یا دارای سابقه قابل ویرایش نیست؛ ابتدا نسخه جدید بسازید.
+QC_INSPECTIONS_POST_FAILED Error: قالب رسمی یا دارای سابقه قابل ویرایش نیست؛ ابتدا نسخه جدید بسازید.
+QC_INSPECTIONS_POST_FAILED Error: قالب رسمی یا دارای سابقه قابل ویرایش نیست؛ ابتدا نسخه جدید بسازید.
+✔ QC official and used definitions are immutable; cloning creates a draft and approval needs permission and source (532.8739ms)
+✔ LOT traces over 100 linked module records without exceeding D1 bind limits or losing evidence (698.8271ms)
+✔ LOT follows persisted WIP predecessors, keeps their own Lot and deduplicates cycles (649.0707ms)
+QC_INSPECTIONS_POST_FAILED Error: محصول فعال را از فهرست انتخاب کنید.
+QC_INSPECTIONS_POST_FAILED Error: قالب رسمی یا دارای سابقه قابل ویرایش نیست؛ ابتدا نسخه جدید بسازید.
+QC_INSPECTIONS_POST_FAILED Error: ROLE_PERMISSION_DENIED
+✔ QC draft mapping uses authoritative product identity and cannot promote or remap official templates (457.2796ms)
+✔ module API saves and reloads independent waste/previous returns without changing old records (513.4632ms)
+✔ module API rejects foreign product/current-module returns and invalid rows, preserving count rules (679.0771ms)
+✔ cleanroom API restricts requested BOM parts to the selected product and persists product context (523.3421ms)
+✔ LOT API includes inventory-only LOT evidence and follows existing role permission (460.6463ms)
+QC_INSPECTIONS_POST_FAILED Error: test failure
+QC_INSPECTIONS_GET_FAILED Error: ROLE_PERMISSION_DENIED
+✔ QC API needs exact product identity and persists a verified module-record reference (600.9966ms)
+✔ Stapler module consumption is atomic, idempotent and rejects raced stock (806.8573ms)
+✔ QC recognizes packaging releases sourced by module records as final inspection (655.2274ms)
+✔ quantified cleanroom requests do not reserve stock; keeper delivery owns stock, trace and completion atomically (467.8322ms)
+✔ unquantified BOM request consumption uses BOM per-product quantity rather than zero requested quantity (582.5764ms)
+✔ cleanroom action notifications recover pending work read-only and retain read status for authorized keeper (538.396ms)
+✔ new Stapler QC operation persists counts without manufacturing inventory (487.0715ms)
+✔ needle operation requires a valid type and saves it with the same atomic inventory transaction (509.0054ms)
+✔ finance matches dates and signed amounts, regardless of descriptions, once per row (2.5902ms)
+✔ finance exact amount and date normalization (0.9802ms)
+✔ BOM-defined clip glue and packaging operations are not hidden by a static catalog (4.75ms)
+✔ previous-module parts follow BOM input references, not array position or current-module parts (4.0978ms)
+✔ matching keeps module 1 distinct from 10 and never matches empty selection (1.1495ms)
+✔ BOM parts override reference parts only for the matching selected product/module (0.4259ms)
+✔ yield is quality ratio, with no fabricated 100 percent or ratio for empty/invalid input (0.4259ms)
+✔ tagged waste and returns round-trip independently and legacy return arrays stay readable (0.7734ms)
+✔ detail validation rejects missing part, fractional, negative and zero counts (0.3772ms)
+✔ updates capture primitive values without retaining a DOM event or changing other rows (0.2705ms)
+✔ Stapler previous returns follow explicit WIP graph including fire output alias (2.6583ms)
+✔ additional shop-floor options do not create duplicate Stapler WIP (1.2566ms)
+✔ returns include received inputs without guessing predecessor order (0.5383ms)
+✔ approved clip and trocar-10 additions are family and size scoped (0.8395ms)
+✔ helper attendance supports partial shifts and midnight, rejects invalid intervals (2.0237ms)
+✔ labor counts both people once, sums their time, and keeps one production record (0.8174ms)
+✔ create and delivery have separate pending keys and action recovery clears only the selected action (77.7381ms)
+✔ a pending delivery prevents another row from borrowing its key but allows another action (33.6534ms)
+✔ lost response and reload reuse the same scoped key without storing form data (9.5982ms)
+✔ truncated success and missing acknowledgement retain the original key (16.1874ms)
+✔ concurrent double click sends once and both callers receive readable bodies (4.3888ms)
+✔ uncertain changed payload is blocked, while explicit validation failure permits correction (8.194ms)
+✔ different accounts and endpoints cannot inherit an uncertain submission (8.5279ms)
+✔ expired login after a lost response retains the key until an authenticated replay (13.9921ms)
+✔ a confirmed transaction rejection permits changing the requested quantity (10.6669ms)
+✔ after reload a receipt check needs no form payload and unblocks a different new document (9.9723ms)
+✔ unknown receipts remain pending until server cancellation is acknowledged (6.4294ms)
+✔ failed, truncated and mismatched recovery responses cannot clear the pending request (4.335ms)
+✔ recovery and document submission cannot run concurrently for the same form (4.9935ms)
+✔ extracts the real employee name and device code from Zaman Pardaz report blocks (5.3955ms)
+✔ matches exact, shortened and slightly misspelled attendance names without guessing ties (6.2024ms)
+✔ recognizes daily leave rows for payroll reconciliation (0.5191ms)
+✔ production shell is prerendered and served asset-first (3.443ms)
+✔ 0045 fresh chain creates additive normalized production evidence schema (784.5777ms)
+✔ 0045 upgrades a pre-migration fixture without backfilling invented children (392.664ms)
+✔ canonical and production-drift 0045 migrations are byte-identical (7.7499ms)
+✔ A1 removes only the six-digit login hint and A2 starts fresh login on dashboard (33.8744ms)
+✔ locked Candidate and Hold criteria never resolve as official for target families (1.985ms)
+✔ resolver only activates an exact Official Controlled Current and READY mapping (0.4104ms)
+✔ wired production editor behavior adds/removes independent rows and rejects free-text personnel (0.8658ms)
+✔ production child validation keeps sample independent and accepts 09:00/11:00/14:00 (1.1536ms)
+✔ future official parameter results validate only against the exact authoritative mapping (1.3559ms)
+✔ server canonicalization derives numeric status and ignores client snapshots (2.7661ms)
+✔ no exact official criteria remains a clear fail-closed business-data gap (0.4224ms)
+✔ production child validation fails closed for inactive personnel and invalid counts/order (0.4916ms)
+✔ production output is separate from operator waste and QC capture (21.0666ms)
+✔ QC operational selectors and POST fail closed on Candidate or legacy templates (11.804ms)
+✔ source has no invented Karimi/test-production form and documents the evidence-based shared path (9.0841ms)
+✔ private purchase attachment has a native authenticated download link before JavaScript runs (20.4527ms)
+✔ legacy attachments remain downloadable; unsafe or missing references never become misleading links (5.4313ms)
+✔ QC client retains keys after response loss and isolates users; success permits a new intentional request (101.004ms)
+✔ QC client retains the request key when an HTTP success body is truncated (6.1496ms)
+✔ QC 0056 preparation upgrades existing schema twice without rewriting historical definitions or inspections (565.8119ms)
+✔ QC entity resolution is exact and fails closed for ambiguous or draft mappings (3.3219ms)
+✔ personnel job title filters are defaults, not authorization boundaries (1.7204ms)
+✔ each visit has its own required typed results; sample totals count visits once (1.7316ms)
+✔ scrap uses linked BOM catalog identity and never fabricates percentages (0.6477ms)
+✔ Excel source catalog retains provenance, typed tolerances and no filled inspection records (4.9587ms)
+✔ view-only managers cannot mutate warehouses, counts, month closing, transfers, packaging or sterile dispatch (1154.4862ms)
+✔ warehouse and count permission responses disable actions for view-only managers (460.5979ms)
+✔ warehouse create and edit capabilities are independent, including API enforcement (294.128ms)
+✔ a custom warehouse role can record only in the explicitly granted warehouse (289.0449ms)
+✔ custom packaging and month-closing grants do not depend on job-title spelling (393.6611ms)
+✔ view-only transfer UI capabilities and received quality batches fail closed (353.9841ms)
+✔ transfer scope applies before row limit and is preserved in mutation responses (385.5041ms)
+✔ count approval racing with another approval creates a single adjustment (386.7593ms)
+✔ count approval cannot overwrite a stock movement after its preflight read (334.1239ms)
+✔ count approval rejects row values changed after its preflight read (332.1404ms)
+✔ sterile dispatch cannot overdraw stock after another dispatch wins (307.3625ms)
+✔ manual warehouse out checks stock inside the ledger transaction (358.5494ms)
+✔ manual warehouse out rechecks reservations created during its preflight (365.5567ms)
+✔ packaging sums repeated stock usage before any deduction (351.845ms)
+✔ packaging rechecks consumed source quantity even if warehouse stock was replenished (351.9961ms)
+✔ receipt lookup recovers a committed document without its payload; cancellation never deletes it (356.9389ms)
+✔ unknown receipt reads do not mutate; cancellation fences every late retry (320.973ms)
+✔ cancellation winning after stock preflight prevents a late transaction commit (332.7909ms)
+✔ a commit winning during cancellation returns its receipt without adding a cancellation (346.4408ms)
+✔ receipts are scoped to current owner and endpoint; body user IDs cannot override ownership (327.0677ms)
+✔ receipt reads and cancellation recheck their respective role permissions (309.1319ms)
+✔ mismatched receipt hashes and unknown operation scopes are rejected without writes (370.2579ms)
+✔ sterile retry returns the committed dispatch even when the first call exhausted stock (426.2144ms)
+✔ concurrent identical sterile submissions commit one ledger entry and both succeed (419.7518ms)
+✔ a late failure rolls back both stock and request claim so the same key can succeed later (357.6244ms)
+✔ packaging retry does not consume parts or produce another final QC batch (355.0275ms)
+✔ production retry replays the same source allocation and rejects changed content (352.3336ms)
+✔ integer entry accepts both Persian digit sets without changing decimal meaning (0.6806ms)
+✔ month report includes module consumption once by work date even without an order (312.7485ms)
+✔ module packaging pending QC or awaiting receipt prevents month closing (346.5745ms)
+✔ closed month rejects backdated stock and child edits; reopen preserves every plan status (460.0989ms)
+✔ month close detects an operational write between report calculation and commit (333.1879ms)
+✔ an old closed snapshot protects Jalali edits without inventing historic plan states (345.2177ms)
+✔ monthly selector includes unplanned operational months in both date calendars (307.187ms)
+✔ month closes only after its final day ends, including leap Esfand and Tehran midnight (3.9481ms)
+✔ stapler source output becomes one final QC batch without another parts consumption (371.756ms)
+✔ partial stapler declarations share a guarded source balance under concurrency (351.5985ms)
+✔ legacy module QC quantities and wrong source/order prevent another stapler declaration (321.5974ms)
+✔ unassigned and legacy product placeholders remain selectable for stapler output (701.1684ms)
+✔ a real order named like a historical placeholder cannot be borrowed by another order (360.0875ms)
+✔ production form reads only destination identity without inventory permissions (298.5106ms)
+✔ injection delivery retry changes stock and movement once (249.6478ms)
+✔ stock changing between preflight and batch aborts the whole delivery (237.9678ms)
+✔ concurrent transfer dispatch is rejected after the winning dispatch (231.9094ms)
+✔ finance rejects negative, nonfinite, unknown and inactive account entries (252.2745ms)
+✔ account balance includes transactions beyond the visible history limit (272.2151ms)
+✔ QC warehouse receipt is atomic and does not merge a different unit (220.8538ms)
+✔ catalog cardex respects warehouse scope and treats signed production use as outgoing (270.1211ms)
+✔ used catalog base unit cannot silently reinterpret stock (236.3714ms)
+✔ a monthly plan cannot be reduced below its allocated production orders (232.2303ms)
+✔ transfer create and concurrent replay create one document even when stock later changes (234.7359ms)
+✔ transfer dispatch and receipt retries preserve quantity, Lot and one movement per side (238.5919ms)
+✔ opposing concurrent transfer QC decisions have one winner; pending QC cannot be received (229.1458ms)
+✔ revoked transfer role and warehouse scope deny replay before returning a receipt (226.7591ms)
+✔ cleanroom creation with a lost response creates one request, history and notification without reserving stock (233.2284ms)
+✔ legacy partial cleanroom delivery retry never applies its quantity twice (233.3984ms)
+✔ notification failure rolls back delivery, stock, history and receipt together (241.1102ms)
+✔ cancelled delivery cannot arrive late; recovery cancellation uses approve and QC permissions (229.1795ms)
+✔ purchase creation replays one request and transaction history, and validates every attachment (309.4582ms)
+✔ purchase opposing approvals have one winner and notification failure rolls back the decision (323.2161ms)
+✔ purchase receipt applies quantities once, preserves units and Lot, and replays after status changed (311.2694ms)
+✔ purchase receipt rejects an incompatible unit instead of overwriting warehouse units (314.0057ms)
+✔ inventory count create, submit and approval receipts replay without duplicate adjustment or history (325.5746ms)
+✔ new purchase and count requests cannot arrive after cancellation (439.9312ms)
+✔ purchase files follow the request scope and preserve Persian download names (335.9696ms)
+✔ finance edits preserve identity and creator, recompute both accounts, and audit before/after (244.5908ms)
+✔ finance selected ledger is complete beyond 1000 rows and excludes other accounts (277.2469ms)
+✔ finance mutation permissions are independent and require view access (245.1029ms)
+✔ finance stale edits and a concurrent update cannot overwrite or add misleading audit entries (228.4249ms)
+✔ finance audit failure rolls back both new transactions and edits (242.4378ms)
+✔ finance validates Jalali dates and integer amounts while allowing corrections on inactive accounts (221.4419ms)
+✔ finance Excel exports the complete selected ledger in chronological order with balances (360.1027ms)
+✔ finance deleting one entry recalculates balance and preserves audit and unrelated entries (236.1083ms)
+✔ finance account deletion removes its complete ledger only and preserves the deleted snapshot (479.4432ms)
+✔ finance deletion requires edit, explicit confirmation, reason and exact account name (239.6678ms)
+✔ finance account deletion detects ledger changes even if count and balance stay equal (219.3418ms)
+✔ finance failed cascade or audit rolls back the full deletion (227.4611ms)
+✔ finance expense report includes both boundary dates, inactive accounts and uncategorized costs but no opening balances (297.9048ms)
+✔ finance expense report rejects empty subset, invalid dates, unknown accounts and unauthorized reads (253.2882ms)
+✔ finance expense report aggregates the entire ledger beyond the 1000-row display limit (222.9744ms)
+✔ finance categories include tools and support audited create rename removal and restore (248.3596ms)
+✔ finance category duplicates stale changes permissions and audit failure are rejected (227.816ms)
+✔ finance removed default category stays removed after reload and stale new entries cannot use it (229.285ms)
+✔ server-renders a neutral session gate before the secure BPA ERP login (479.525ms)
+✔ protects identity data and connects daily orders to production (18.2831ms)
+✔ keeps monthly planning independent from BOM and Lot (18.5806ms)
+✔ manages menu permissions by role and keeps product deletion recoverable (41.2705ms)
+✔ enforces role actions and links injection, QC, module, packaging, and lot trace data (19.6253ms)
+✔ connects cleanroom part requests to BOM, inventory, audit history, and notifications (8.0324ms)
+✔ tracks assembly consumption and keeps packaging behind QC (18.9819ms)
+✔ tracks packaging BOM consumption through final QC and finished-goods receipt (7.7201ms)
+✔ closes the factory workflow with finished-goods dispatch to sterilization (9.1252ms)
+✔ traces a finished-product Lot back through QC, assembly, injection, and materials (11.2142ms)
+✔ uses product-specific QC templates to gate warehouse receipt (13.8062ms)
+✔ keeps incomplete product families in the master catalog without inventing BOM lines (1.5142ms)
+✔ routes failed QC through NCR, rework, reinspection, and warehouse disposal (10.3619ms)
+✔ closes production months only after reconciliation blockers are cleared (10.5876ms)
+✔ reconciles physical inventory through counted, approved, and audited adjustments (11.3255ms)
+✔ compares actual assembly and packaging consumption with the selected BOM (8.119ms)
+✔ keeps the sidebar two-level and separates procurement from master definitions (11.7581ms)
+✔ organizes the ERP and protects QC, inventory masters, audit history, and go-live reset (14.0297ms)
+✔ adds durable personal chat, groups, channels, and controlled backup restore (12.1664ms)
+✔ retains seven total backups, reads real snapshot counts, and keeps access rules authoritative (9.396ms)
+✔ adds PPC planning control and lets the planner revise active plans with audit history (14.2851ms)
+✔ adds personnel shifts payroll and preserves the digitized incoming QC catalog (13.377ms)
+✔ supports monthly payroll imports, reconciliation, ranged leave and independent advances (13.3756ms)
+✔ routes purchase workflow notifications through the approved IPPanel patterns (9.9609ms)
+✔ keeps purchase actions role-controlled and separates buyer and warehouse archives (10.2383ms)
+✔ exports every workbook and printable report in Persian RTL without flashing login (14.6145ms)
+✔ serves authenticated profile photos inline instead of as downloads (1.3117ms)
+✔ lets managers switch BOM revisions and manage every dropdown master (13.8235ms)
+✔ shows one human-readable application version on login and inside the ERP (12.6749ms)
+✔ uses central catalog identity for new BOM rows and exposes manager action alerts (8.5194ms)
+✔ aligns trocar module QC and scrap choices with the signed FR-QC-02 source forms (7.8501ms)
+✔ records module repair statistics and attributes previous-stage returns correctly (8.1753ms)
+✔ imports the authoritative personnel roster and prints a complete purchase request (15.3183ms)
+✔ provides role-aware tasks, responsive table cards, accessible live messages and in-app dialogs (6.3756ms)
+✔ keeps the mobile shell, menus, forms, and tables inside the phone viewport (11.2159ms)
+✔ exposes operational-data counts before any controlled production reset (14.5102ms)
+✔ starts locally on Windows and keeps production compatibility settings isolated (8.2053ms)
+✔ keeps the notification center available during a fresh local schema startup (2.078ms)
+✔ lets several users hold and manage independent access to one warehouse (8.1689ms)
+✔ uses only specialist QC forms and keeps operational API routes behind an identity guard (35.7397ms)
+✔ standardizes operation feedback, formatted executive quantities, and the permission-navigation contract (11.1158ms)
+✔ loads heavy chat UI on demand and keeps long mobile workspaces readable (7.1106ms)
+✔ renders BOM rows as complete labeled cards on mobile (8.1465ms)
+✔ uses an inline searchable central warehouse item picker on mobile (6.5318ms)
+✔ execution roles share planning boundary while PPC and QC retain their configured access (2.6436ms)
+✔ QC sampling sums visits and rejects invalid time, quantity and totals (4.0551ms)
+✔ authenticated GET handlers are runtime-D1 reads without schema or data writes (24.1675ms)
+✔ normalizes Persian and Arabic letters and digits for master-data search (1.836ms)
+✔ only explicitly opted-in selects use the search dialog (0.3723ms)
+✔ filters by title, code or group and caps very large result lists (5.2668ms)
+✔ keyboard navigation skips disabled options and wraps (0.4385ms)
+✔ commits the selected option and emits React-compatible input and change events (1.7198ms)
+✔ Stapler 60P route preserves the approved multi-stage and reusable-item rules (3.2777ms)
+✔ Stapler packaging holds the selected authentic-label variant as an explicit input (0.3872ms)
+ℹ tests 242
+ℹ suites 0
+ℹ pass 242
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 27927.9912
+$ cross-env WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext build && node scripts/sync-prerendered-shell.mjs
+
+  vinext build  (Vite 8.0.13)
+
+[1/5] analyze client references...
+[2K
+transforming...✓ 407 modules transformed.
+rendering chunks...
+✓ built in 2.63s
+[2/5] analyze server references...
+[2K
+transforming...✓ 109 modules transformed.
+rendering chunks...
+✓ built in 2.86s
+[3/5] build rsc environment...
+[2K
+transforming...✓ 405 modules transformed.
+rendering chunks...
+computing gzip size...
+✓ built in 2.74s
+[4/5] build client environment...
+[2K
+transforming...✓ 152 modules transformed.
+rendering chunks...
+computing gzip size...
+[plugin builtin:vite-reporter]
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 2.90s
+[5/5] build ssr environment...
+[2K
+transforming...✓ 118 modules transformed.
+rendering chunks...
+computing gzip size...
+✓ built in 2.79s
+[0m  Pre-rendering all routes (vinext prerender config)...
+[vinext] Production server for prerendering running at http://127.0.0.1:60806
+  Prerendered 2 routes (43 skipped).
+  Discovered 1 CDN warmup path(s).
+[0m
+  Route (app)
+  ┌ ○ /
+  ├ λ /api/admin/backups
+  ├ λ /api/admin/roles
+  ├ λ /api/admin/system-maintenance
+  ├ λ /api/admin/users
+  ├ λ /api/audit-log
+  ├ λ /api/auth/login
+  ├ λ /api/auth/logout
+  ├ λ /api/auth/me
+  ├ λ /api/auth/pin-recovery
+  ├ λ /api/catalog
+  ├ λ /api/chat
+  ├ λ /api/cleanroom-material-requests
+  ├ λ /api/consumption-variance
+  ├ λ /api/files
+  ├ λ /api/finance
+  ├ λ /api/form-corrections
+  ├ λ /api/injection-material-requests
+  ├ λ /api/injection-weekly-plans
+  ├ λ /api/inventory-counts
+  ├ λ /api/lot-traceability
+  ├ λ /api/master-definitions
+  ├ λ /api/module-records
+  ├ λ /api/monthly-closing
+  ├ λ /api/nonconformities
+  ├ λ /api/notifications
+  ├ λ /api/operation-requests
+  ├ λ /api/packaging-batches
+  ├ λ /api/payroll
+  ├ λ /api/production-orders
+  ├ λ /api/production-plans
+  ├ λ /api/production-progress
+  ├ λ /api/profile
+  ├ λ /api/purchase-requests
+  ├ λ /api/qc-inspections
+  ├ λ /api/quality-releases
+  ├ λ /api/sterile-dispatches
+  ├ λ /api/users
+  ├ λ /api/v1/health
+  ├ λ /api/v1/production-plans
+  ├ λ /api/v1/workflow-records
+  ├ λ /api/warehouse-transfers
+  ├ λ /api/warehouses
+  └ λ /api/workflow-records
+
+  λ API  ○ Static
+
+  ○ Routes marked static were confirmed by speculative prerender (attempted render
+    succeeded without dynamic API usage).
+
+  Build complete. Run `vinext start` to start the production server.
+

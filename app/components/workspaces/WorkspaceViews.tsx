@@ -1,0 +1,37 @@
+"use client";
+// Compatibility exports for consumers outside the application router.
+// Home dynamically imports the individual physical modules directly.
+export {MasterDefinitionsView} from './MasterDefinitionsView';
+export {ModuleForm} from './ModuleForm';
+export {ProductionPlan} from './ProductionPlan';
+export {ProductionOrdersView} from './ProductionOrdersView';
+export {CleanroomRequestsView} from './CleanroomRequestsView';
+export {PackagingView} from './PackagingView';
+export {SterileDispatchView} from './SterileDispatchView';
+export {BomView} from './BomView';
+export {InjectionMaterialRequestsPanel} from './InjectionMaterialRequestsPanel';
+export {FormsView} from './FormsView';
+export {FormsViewContent} from './FormsViewContent';
+export {MaterialNeedsView} from './MaterialNeedsView';
+export {WarehouseView} from './WarehouseView';
+export {QcInspectionsView} from './QcInspectionsView';
+export {NonconformitiesView} from './NonconformitiesView';
+export {TransfersView} from './TransfersView';
+export {PurchaseView} from './PurchaseView';
+export {UserAdminView} from './UserAdminView';
+export {ProfileView} from './ProfileView';
+export {InjectionWeeklyView} from './InjectionWeeklyView';
+export {PpcView} from './PpcView';
+export {ProgressView} from './ProgressView';
+export {ProductionDossierView} from './ProductionDossierView';
+export {PerformanceReviewView} from './PerformanceReviewView';
+export {ProductionPerformanceReviewView} from './ProductionPerformanceReviewView';
+export {LotTraceabilityView} from './LotTraceabilityView';
+export {InventoryCountsView} from './InventoryCountsView';
+export {ConsumptionVarianceView} from './ConsumptionVarianceView';
+export {MonthlyClosingView} from './MonthlyClosingView';
+export {ReportsView} from './ReportsView';
+export {ManagementReportsView} from './ManagementReportsView';
+export {FinanceView} from './FinanceView';
+export {PayrollView} from './PayrollView';
+export {BackupRestoreView} from './BackupRestoreView';

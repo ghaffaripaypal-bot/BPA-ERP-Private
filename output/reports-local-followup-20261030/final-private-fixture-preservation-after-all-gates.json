@@ -1,0 +1,69 @@
+{
+  "localOnly": true,
+  "checkedAt": "2026-10-30T18:02:00.036124+00:00",
+  "afterBothWholeSuites": true,
+  "inputs": 12,
+  "checks": [
+    {
+      "input": 1,
+      "sourceUnchanged": true,
+      "targetUnchanged": true
+    },
+    {
+      "input": 2,
+      "sourceUnchanged": true,
+      "targetUnchanged": true
+    },
+    {
+      "input": 3,
+      "sourceUnchanged": true,
+      "targetUnchanged": true
+    },
+    {
+      "input": 4,
+      "sourceUnchanged": true,
+      "targetUnchanged": true
+    },
+    {
+      "input": 5,
+      "sourceUnchanged": true,
+      "targetUnchanged": true
+    },
+    {
+      "input": 6,
+      "sourceUnchanged": true,
+      "targetUnchanged": true
+    },
+    {
+      "input": 7,
+      "sourceUnchanged": true,
+      "targetUnchanged": true
+    },
+    {
+      "input": 8,
+      "sourceUnchanged": true,
+      "targetUnchanged": true
+    },
+    {
+      "input": 9,
+      "sourceUnchanged": true,
+      "targetUnchanged": true
+    },
+    {
+      "input": 10,
+      "sourceUnchanged": true,
+      "targetUnchanged": true
+    },
+    {
+      "input": 11,
+      "sourceUnchanged": true,
+      "targetUnchanged": true
+    },
+    {
+      "input": 12,
+      "sourceUnchanged": true,
+      "targetUnchanged": true
+    }
+  ],
+  "allUnchanged": true
+}

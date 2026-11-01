@@ -1,3 +1,4 @@
+import {canManageMonthlyPlan} from "../../../lib/monthly-plan-policy.mjs";
 import { getD1 } from "../../../../db";
 import { writeAudit } from "../../../../db/audit";
 import { hasRolePermission, requireSessionUser } from "../../../../db/auth";
@@ -7,12 +8,12 @@ const transactionTables = [
   "cleanroom_material_requests", "cleanroom_material_request_lines", "cleanroom_material_request_history", "assembly_consumptions",
   "packaging_batches", "packaging_consumptions", "sterile_dispatches",
   "inventory_items", "inventory_movements", "stock_reservations",
-  "purchase_requests", "purchase_request_history", "warehouse_transfers", "quality_releases",
-  "qc_inspections", "qc_inspection_results", "quality_nonconformities", "quality_nonconformity_history",
+  "purchase_receipt_lines", "purchase_receipts", "purchase_shortage_claims", "purchase_request_sources", "purchase_requests", "purchase_request_history", "warehouse_transfers", "quality_releases",
+  "qc_inspections", "qc_inspection_results", "qc_manual_trace_forms", "qc_product_report_inspections", "qc_product_reports", "quality_nonconformities", "quality_nonconformity_history",
   "monthly_closings", "monthly_closing_history", "inventory_counts", "inventory_count_lines", "inventory_count_history",
   "user_notifications", "form_corrections", "injection_weekly_plans", "injection_material_requests",
   "conversation_messages", "conversation_members", "conversations",
-  "attendance_records", "personnel_leaves", "payroll_entries", "finance_transactions",
+  "attendance_records", "personnel_leaves", "payroll_entries", "finance_transaction_cancellations", "finance_transactions",
 ] as const;
 
 async function ensureSchema() {
@@ -49,8 +50,9 @@ export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     if (!await hasRolePermission(user, "backup", "record")) return Response.json({ error: "اجازه تهیه نسخه ایمنی برای نقش شما فعال نیست." }, { status: 403 });
-    const d1 = await ensureSchema();
     const url = new URL(request.url);
+    if(url.searchParams.get("action")==="backup" && !canManageMonthlyPlan(user)) return Response.json({error:"دسترسی به پشتیبان کامل برنامه ماهانه مجاز نیست."},{status:403});
+    const d1 = await ensureSchema();
     const tableCounts = await counts(d1);
     if (url.searchParams.get("action") !== "backup") return Response.json({ counts: tableCounts, total: tableCounts.reduce((sum, row) => sum + row.total, 0) });
     const tables = await existingTables(d1);
@@ -74,6 +76,7 @@ export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
     if (!await hasRolePermission(user, "backup", "approve")) return Response.json({ error: "اجازه پاک‌سازی داده‌های عملیاتی برای نقش شما فعال نیست." }, { status: 403 });
+    if(!canManageMonthlyPlan(user)) return Response.json({error:"پاک‌سازی داده برنامه ماهانه فقط برای میلاد زمانی مجاز است."},{status:403});
     const payload = await request.json() as Record<string, unknown>;
     if (String(payload.confirmation || "").trim() !== "شروع واقعی BPA") return Response.json({ error: "عبارت تأیید دقیق وارد نشده است." }, { status: 400 });
     const token = String(payload.resetToken || "").trim();
@@ -84,7 +87,23 @@ export async function POST(request: Request) {
     if (!stored) return Response.json({ error: "مجوز پاک‌سازی منقضی یا قبلاً استفاده شده است؛ دوباره پشتیبان بگیرید." }, { status: 400 });
     const before = await counts(d1);
     const tables = await existingTables(d1);
-    for (let start = 0; start < tables.length; start += 20) await d1.batch(tables.slice(start, start + 20).map((table) => d1.prepare(`DELETE FROM ${table}`)));
+    // Cancellation history and its original rows are one reset unit even if other
+    // reset groups use separate batches. No ordinary finance action reaches this.
+    const financeTables=tables.filter(table=>['finance_transactions','finance_transaction_cancellations'].includes(table));
+    if(financeTables.includes('finance_transactions')){
+      const sidecar=await d1.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='finance_transaction_cancellations'").first();
+      await d1.batch([...(sidecar?[d1.prepare('DELETE FROM finance_transaction_cancellations')]:[]),d1.prepare('DELETE FROM finance_transactions')]);
+    }
+    // Purchase receipt trace and its physical stock/MOV must survive or reset
+    // together, including failure in a later operational delete. Keep every
+    // nonfinance dependency in one atomic batch; finance retains its own pair.
+    const otherTables=tables.filter(table=>!financeTables.includes(table));
+    const receiptFirst=[...otherTables.filter(table=>table==='purchase_receipt_lines'),...otherTables.filter(table=>table!=='purchase_receipt_lines')];
+    if(receiptFirst.length)await d1.batch([
+      d1.prepare('PRAGMA defer_foreign_keys = ON'),
+      ...receiptFirst.map(table=>d1.prepare(`DELETE FROM ${table}`)),
+      d1.prepare("SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM pragma_foreign_key_check) THEN 1 ELSE json('RESET_FOREIGN_KEY_CONFLICT') END"),
+    ]);
     await d1.prepare("UPDATE maintenance_reset_tokens SET used_at = CURRENT_TIMESTAMP WHERE id = ?").bind(stored.id).run();
     await writeAudit(user, { area: "system", action: "go_live_reset", entityType: "system", summary: "داده‌های آزمایشی پس از تهیه پشتیبان پاک‌سازی شد", before, after: { preserved: ["users", "roles", "warehouses", "products", "BOM", "QC templates", "inventory catalog"] } });
     return Response.json({ reset: true, deleted: before.reduce((sum, row) => sum + row.total, 0) });

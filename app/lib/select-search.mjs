@@ -7,8 +7,16 @@ export function normalizeSelectSearch(value) {
     .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
     .replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)))
     .replace(/[\u064B-\u065F\u0670]/g, "")
+    .replace(/\u200c/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+// Search dialogs are intentionally opt-in. Turning every long native select
+// into a dialog made ordinary forms lose their expected focus and selection
+// behavior, especially on touch devices.
+export function shouldUseSelectSearch({ searchableSelect, nativeSelect, disabled, multiple } = {}) {
+  return searchableSelect === "true" && nativeSelect !== "true" && !disabled && !multiple;
 }
 
 export function filterSelectOptions(options, query, selectedValue = "", limit = 100) {

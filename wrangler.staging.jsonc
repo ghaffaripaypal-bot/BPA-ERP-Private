@@ -1,0 +1,15 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "bpa-erp-staging",
+  "account_id": "9fca0545a974ba0713c190e76d8f06b0",
+  "main": "./worker/staging.ts",
+  "compatibility_date": "2026-08-12",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "keep_vars": false,
+  "assets": {"directory": "./dist/client", "binding": "ASSETS", "run_worker_first": true},
+  "d1_databases": [{"binding": "DB", "database_name": "bpa-erp-staging-db", "database_id": "cae82fb4-80fd-4b7b-9f5c-3c7eb3338ac1", "migrations_dir": "drizzle"}],
+  "r2_buckets": [{"binding": "BPA_FILES", "bucket_name": "bpa-erp-staging-files"}],
+  "vars": {"BPA_ENVIRONMENT": "staging"}
+}

@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import vm from 'node:vm';
+import ts from 'typescript';
+import {SqliteBinding} from '../deployment/node-host/sqlite.mjs';
+import * as monthly from '../app/lib/monthly-plan-policy.mjs';
+import * as access from '../app/lib/access-policy.mjs';
+import * as role from '../app/lib/role-policy.mjs';
+import * as qa from '../app/lib/qa-role.mjs';
+import * as injection from '../app/lib/injection-workflow-policy.mjs';
+import * as policy from '../app/lib/password-policy.mjs';
+const ordinary='vZ!qR7tN2x', sensitive=ordinary+'Ym';
+async function fixture({id='target',roleTitle='ordinary',finance=false,override=false}={}) {
+ const binding=new SqliteBinding(':memory:'),sql=binding.database;
+ sql.exec(`CREATE TABLE factory_users(id TEXT PRIMARY KEY,username TEXT,display_name TEXT,role_title TEXT,email TEXT DEFAULT '',mobile TEXT DEFAULT '',avatar_key TEXT DEFAULT '',must_change_pin INTEGER DEFAULT 1,is_active INTEGER DEFAULT 1,pin_hash TEXT,pin_salt TEXT DEFAULT '',pin_iterations INTEGER DEFAULT 0,failed_login_count INTEGER DEFAULT 0,locked_until TEXT DEFAULT '');
+ CREATE TABLE role_permissions(role_title TEXT,view_id TEXT,can_view INTEGER,can_record INTEGER,can_edit INTEGER,can_approve INTEGER);
+ CREATE TABLE user_permission_overrides(user_id TEXT,view_id TEXT,can_view INTEGER,can_record INTEGER,can_edit INTEGER,can_approve INTEGER);
+ CREATE TABLE pin_reset_tokens(id TEXT PRIMARY KEY,user_id TEXT,code_hash TEXT,code_salt TEXT,expires_at TEXT,attempt_count INTEGER DEFAULT 0,used_at TEXT DEFAULT '',requested_at TEXT DEFAULT CURRENT_TIMESTAMP);
+ CREATE TABLE sms_login_settings(user_id TEXT,enabled INTEGER,updated_at TEXT);
+ CREATE TABLE app_sessions(id TEXT,user_id TEXT,expires_at TEXT);
+ CREATE TABLE audit_events(id TEXT PRIMARY KEY,area TEXT,action TEXT,entity_type TEXT,entity_id TEXT,summary TEXT,before_data TEXT,after_data TEXT,created_by_user_id TEXT,created_by_name TEXT);`);
+ sql.exec(await readFile(new URL('../drizzle/0107_password_policy_rollout.sql',import.meta.url),'utf8'));
+ sql.exec(await readFile(new URL('../drizzle/0109_session_management.sql',import.meta.url),'utf8'));
+ const old='legacy'; const hash=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(old))).toString('hex');
+ sql.prepare('INSERT INTO factory_users(id,username,display_name,role_title,mobile,pin_hash) VALUES(?,?,?,?,?,?)').run(id,'synthetic.user','Synthetic',roleTitle,'09120000000',hash);
+ sql.prepare('INSERT INTO role_permissions VALUES(?,?,?,?,?,?)').run(roleTitle,'finance',finance?1:0,finance?1:0,finance?1:0,0);
+ if(override)sql.prepare('INSERT INTO user_permission_overrides VALUES(?,?,?,?,?,?)').run(id,'finance',0,0,0,0);
+ const audit=[]; const imported=[];
+ const observedCrypto={...crypto,getRandomValues:crypto.getRandomValues.bind(crypto),randomUUID:crypto.randomUUID.bind(crypto),subtle:{digest:crypto.subtle.digest.bind(crypto.subtle),deriveBits:crypto.subtle.deriveBits.bind(crypto.subtle),importKey(...args){imported.push(new TextDecoder().decode(args[1]));return crypto.subtle.importKey(...args);}}};
+ const mocks={'../app/lib/monthly-plan-policy.mjs':monthly,'../app/lib/access-policy.mjs':access,'../app/lib/role-policy.mjs':role,'../app/lib/qa-role.mjs':qa,'../app/lib/injection-workflow-policy.mjs':injection,'../app/lib/password-policy.mjs':policy,'./runtime-schema':{getRuntimeD1:()=>binding},'./audit':{writeAudit:async(_user,event)=>audit.push(event)}};
+ mocks['./session-management.mjs']=await import('../db/session-management.mjs');
+ const module={exports:{}};vm.runInNewContext(ts.transpileModule(await readFile(new URL('../db/auth.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{module,exports:module.exports,require:key=>{assert.ok(key in mocks,key);return mocks[key];},crypto:observedCrypto,TextEncoder,Uint8Array,Date,Error});
+ const user=()=>sql.prepare('SELECT id,username,display_name as displayName,role_title as roleTitle,email,mobile,must_change_pin as mustChangePin FROM factory_users WHERE id=?').get(id);
+ const manager={id:'synthetic-admin',roleTitle:'admin',accessResolved:true,permissions:[{viewId:'admin',canView:1,canEdit:1}]};
+ const snapshot=()=>JSON.stringify(sql.prepare('SELECT * FROM factory_users ORDER BY id').all());
+ return {sql,auth:module.exports,user,manager,old,audit,imported,snapshot,close:()=>sql.close()};
+}
+function weak(min){return error=>{assert.equal(error.message,'WEAK_PASSWORD');assert.equal(error.passwordPolicy.minLength,min);assert.equal(error.passwordPolicy.code,'WEAK_PASSWORD');return true;};}
+test('admin create rejects weak before credential hash/write/audit; accepts exact six',async()=>{const f=await fixture();try{const p={username:'new.synthetic',displayName:'New',roleTitle:'ordinary',newPin:'abcde'};const before=f.snapshot();await assert.rejects(f.auth.adminSaveUser(f.manager,p),weak(6));assert.equal(f.snapshot(),before);assert.equal(f.imported.length,0);assert.equal(f.audit.length,0);await f.auth.adminSaveUser(f.manager,{...p,newPin:ordinary});assert.equal(f.sql.prepare('SELECT must_change_pin FROM factory_users WHERE username=?').get(p.username).must_change_pin,0);}finally{f.close();}});
+test('admin reset derives proposed target role and target overrides rather than manager authority',async()=>{const f=await fixture();try{f.sql.prepare('INSERT INTO role_permissions VALUES(?,?,?,?,?,?)').run('sensitive','finance',1,1,1,0);const p={...f.user(),roleTitle:'sensitive',newPin:'abcde'};await assert.rejects(f.auth.adminSaveUser(f.manager,p),weak(6));await f.auth.adminSaveUser(f.manager,{...p,newPin:sensitive});f.sql.prepare('INSERT INTO user_permission_overrides VALUES(?,?,?,?,?,?)').run('target','finance',0,0,0,0);await f.auth.adminSaveUser(f.manager,{...p,newPin:'123456'});}finally{f.close();}});
+for(const [name,options,min] of [['owner',{id:'usr-milad-zamani'},12],['effective finance',{finance:true},12],['finance override deny',{finance:true,override:true},10],['invalid QA',{finance:true,roleTitle:qa.QA_ROLE_TITLE},10],['guessed manager label',{roleTitle:'مدیر جامع'},10]])test('self/firstchange six-character policy for: '+name,async()=>{const f=await fixture(options);try{await assert.rejects(f.auth.updateUserProfile(f.user(),{currentPin:f.old,newPin:'abcde'}),weak(6));await f.auth.updateUserProfile(f.user(),{currentPin:f.old,newPin:min===12?sensitive:ordinary});assert.equal(f.user().mustChangePin,0);}finally{f.close();}});
+test('current password is verified before weak-policy metadata and empty profile update retains credentials',async()=>{const f=await fixture();try{const before=f.snapshot();await assert.rejects(f.auth.updateUserProfile(f.user(),{currentPin:'wrong',newPin:'abc'}),/PIN_CURRENT_INVALID/);assert.equal(f.snapshot(),before);await f.auth.updateUserProfile(f.user(),{newPin:''});assert.equal(f.snapshot(),before);}finally{f.close();}});
+test('recovery invalid OTP never exposes policy; valid OTP weak retains token and credentials',async()=>{const f=await fixture({finance:true});try{const token=await f.auth.requestPinRecovery('synthetic.user','09120000000');const before=f.snapshot();await assert.rejects(f.auth.resetPinWithSmsCode('missing','bad','a'),/RESET_CODE_INVALID/);await assert.rejects(f.auth.resetPinWithSmsCode('synthetic.user','bad','a'),/RESET_CODE_INVALID/);assert.equal(f.snapshot(),before);const reads=f.imported.length;await assert.rejects(f.auth.resetPinWithSmsCode('synthetic.user',token.code,'abcde'),weak(6));assert.equal(f.snapshot(),before);assert.equal(f.imported.length,reads+1,'only OTP hash, no password hash');assert.equal(f.sql.prepare('SELECT used_at FROM pin_reset_tokens').get().used_at,'');await f.auth.resetPinWithSmsCode('synthetic.user',token.code,sensitive);assert.notEqual(f.sql.prepare('SELECT used_at FROM pin_reset_tokens').get().used_at,'');await assert.rejects(f.auth.resetPinWithSmsCode('synthetic.user',token.code,'abc'),/RESET_CODE_INVALID/);}finally{f.close();}});
+test('raw Unicode and whitespace reach hashing unchanged in admin and recovery',async()=>{const f=await fixture();try{const raw='  🪴vZ!qR7tN2x  ';await f.auth.adminSaveUser(f.manager,{...f.user(),newPin:raw});assert.equal(f.imported.at(-1),raw);const token=await f.auth.requestPinRecovery('synthetic.user','09120000000');await f.auth.resetPinWithSmsCode('synthetic.user',token.code,raw);assert.equal(f.imported.at(-1),raw);}finally{f.close();}});
+test('owner six-character rule accepts contextual values without forced profile state',async()=>{const f=await fixture();try{await f.auth.updateUserProfile(f.user(),{currentPin:f.old,newPin:'synthetic.user'});assert.equal(f.user().mustChangePin,0);}finally{f.close();}});
+
+test('role purchase approval flags do not reassign account-bound sensitive authority',async()=>{const f=await fixture();try{f.sql.prepare('INSERT INTO role_permissions VALUES(?,?,?,?,?,?)').run('ordinary','purchase',1,1,1,1);await f.auth.updateUserProfile(f.user(),{currentPin:f.old,newPin:ordinary});assert.equal(f.user().mustChangePin,0);}finally{f.close();}});
+test('legacy six-character login remains usable even when target new-password policy is unified six',async()=>{const f=await fixture({finance:true});try{f.sql.exec('CREATE TABLE user_mfa(user_id TEXT,method TEXT)');const result=await f.auth.startSession('synthetic.user',f.old);assert.equal(result.user.id,'target');assert.equal(f.sql.prepare('SELECT count(*) n FROM app_sessions').get().n,1);assert.equal(result.user.mustChangePin,0);}finally{f.close();}});
+test('server counts Unicode codepoints before any new password credential hash',async()=>{const f=await fixture();try{const before=f.snapshot();await assert.rejects(f.auth.adminSaveUser(f.manager,{...f.user(),newPin:'🪴'.repeat(5)}),weak(6));assert.equal(f.snapshot(),before);assert.equal(f.imported.length,0);}finally{f.close();}});

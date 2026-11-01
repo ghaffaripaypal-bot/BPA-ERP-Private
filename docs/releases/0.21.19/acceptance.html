@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>بررسی ظاهر BPA ERP ۰.۲۱.۱۹</title>
+  <style>
+    @font-face { font-family: Vazir; src: url("../../../public/fonts/Vazir.ttf") format("truetype"); font-display: swap; }
+    :root { color-scheme: light; font-family: Vazir, Tahoma, sans-serif; color: #172c40; background: #f2f6fa; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 24px; line-height: 1.85; text-align: right; }
+    main { width: min(1100px, 100%); margin: auto; }
+    h1 { color: #123e5b; margin: 0 0 8px; font-size: clamp(23px, 3vw, 34px); }
+    p { margin: 0 0 15px; }
+    .intro, .result { background: white; border: 1px solid #d8e3ed; border-radius: 16px; padding: 20px; box-shadow: 0 6px 24px #19344f10; }
+    .result { margin: 16px 0; color: #155b82; font-weight: bold; }
+    a { color: #155b82; }
+    table { width: 100%; border-collapse: collapse; background: white; border-radius: 14px; overflow: hidden; box-shadow: 0 6px 24px #19344f10; }
+    th, td { padding: 12px 14px; border-bottom: 1px solid #d8e3ed; vertical-align: top; }
+    th { background: #e9f3f8; color: #244b64; }
+    tr:last-child td { border-bottom: 0; }
+    td:first-child { font-weight: bold; }
+    label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+    input[type="checkbox"] { width: 20px; height: 20px; accent-color: #155b82; }
+    textarea { display: block; width: 100%; min-height: 60px; resize: vertical; font: inherit; color: inherit; border: 1px solid #bfceda; border-radius: 9px; padding: 7px 9px; }
+    textarea:focus-visible, input:focus-visible { outline: 2px solid #197ba7; outline-offset: 2px; }
+    .hint { color: #53687b; font-size: 13px; }
+    @media (max-width: 700px) {
+      body { padding: 12px; }
+      .intro { padding: 16px; }
+      table, tbody, tr, td { display: block; width: 100%; }
+      thead { display: none; }
+      tr { margin: 12px 0; border: 1px solid #d8e3ed; border-radius: 12px; overflow: hidden; }
+      td { padding: 8px 12px; }
+      td::before { content: attr(data-label); display: block; color: #53687b; font-size: 12px; }
+      td:first-child::before { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="intro">
+      <h1>بررسی ظاهر سایت · ۰.۲۱.۱۹</h1>
+      <p>پس از تازه‌سازی کامل <a href="https://kavkanabadi.site/">سایت اصلی</a>، هر بخش قابل‌دسترسی برای نقش خود را روی رایانه و گوشی باز کن. اندازه و جای دکمه‌ها، رنگ گزینهٔ انتخاب‌شده، hover روی رایانه، خوانایی متن‌ها و نبودِ خروج از عرض صفحه را بررسی کن. برای این بررسی دادهٔ واقعی ثبت نکن.</p>
+      <p class="hint">تیک‌ها و یادداشت‌ها فقط در مرورگر همین دستگاه نگه داشته می‌شوند؛ خودکار برای کسی ارسال نمی‌شوند. بخش‌هایی که نقش تو نمی‌بیند، نیازمند بررسی با همان نقش مجاز هستند.</p>
+    </section>
+    <p class="result" id="progress" role="status">در حال آماده‌سازی فهرست…</p>
+    <table aria-label="چک‌لیست همهٔ بخش‌های سایت">
+      <thead><tr><th>بخش</th><th>روی رایانه</th><th>روی گوشی</th><th>یادداشت / ایراد</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </main>
+  <script>
+    const groups = [
+      "داشبورد", "گفت‌وگو", "برنامه‌ریزی و تولید", "تولید", "تزریق",
+      "کنترل کیفیت", "انبار", "خرید و تدارکات", "مالی", "حقوق و دستمزد",
+      "تعاریف پایه", "گزارش‌ها", "تنظیمات"
+    ];
+    const key = "bpa-ui-acceptance-02119";
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(key) || "{}"); } catch {}
+    const tbody = document.querySelector("#rows");
+    for (const [index, name] of groups.entries()) {
+      const row = document.createElement("tr");
+      const title = document.createElement("td"); title.textContent = name;
+      row.append(title);
+      for (const [device, caption] of [["desktop", "رایانه"], ["mobile", "گوشی"]]) {
+        const cell = document.createElement("td"); cell.dataset.label = caption;
+        const label = document.createElement("label");
+        const input = document.createElement("input"); input.type = "checkbox"; input.dataset.key = `${index}-${device}`;
+        input.checked = Boolean(saved[input.dataset.key]);
+        label.append(input, document.createTextNode("بررسی شد")); cell.append(label); row.append(cell);
+      }
+      const cell = document.createElement("td"); cell.dataset.label = "یادداشت / ایراد";
+      const note = document.createElement("textarea"); note.dataset.key = `${index}-note`;
+      note.value = saved[note.dataset.key] || ""; note.setAttribute("aria-label", `یادداشت ${name}`);
+      cell.append(note); row.append(cell); tbody.append(row);
+    }
+    const progress = document.querySelector("#progress");
+    const update = () => {
+      for (const field of tbody.querySelectorAll("[data-key]")) saved[field.dataset.key] = field.type === "checkbox" ? field.checked : field.value;
+      try { localStorage.setItem(key, JSON.stringify(saved)); } catch {}
+      const done = tbody.querySelectorAll('input[type="checkbox"]:checked').length;
+      progress.textContent = `${done} مورد از ${groups.length * 2} بررسی دسکتاپ و گوشی ثبت شده است.`;
+    };
+    tbody.addEventListener("change", update);
+    tbody.addEventListener("input", update);
+    update();
+  </script>
+</body>
+</html>

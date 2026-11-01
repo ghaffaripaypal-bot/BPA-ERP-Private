@@ -1,0 +1,33 @@
+$ node scripts/check-live-ui-version.mjs https://kavkanabadi.site https://bpa-erp.ghaffaripaypal.workers.dev
+{
+  "expectedVersion": "0.21.98",
+  "ok": true,
+  "reports": [
+    {
+      "baseUrl": "https://kavkanabadi.site",
+      "expectedVersion": "0.21.98",
+      "discoveredVersions": [
+        "0.21.98"
+      ],
+      "assetCount": 8,
+      "jsAssets": 6,
+      "cssAssets": 2,
+      "checkedUiContracts": true,
+      "ok": true,
+      "failures": []
+    },
+    {
+      "baseUrl": "https://bpa-erp.ghaffaripaypal.workers.dev",
+      "expectedVersion": "0.21.98",
+      "discoveredVersions": [
+        "0.21.98"
+      ],
+      "assetCount": 8,
+      "jsAssets": 6,
+      "cssAssets": 2,
+      "checkedUiContracts": true,
+      "ok": true,
+      "failures": []
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+TAP version 13
+# Subtest: purchase remains mounted on refresh and approval stays disabled after SMS failure and stale reads in both widths
+ok 1 - purchase remains mounted on refresh and approval stays disabled after SMS failure and stale reads in both widths
+  ---
+  duration_ms: 15695.5309
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 16291.8257

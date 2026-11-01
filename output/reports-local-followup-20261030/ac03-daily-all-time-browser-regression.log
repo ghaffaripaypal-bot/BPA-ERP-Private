@@ -1,0 +1,7 @@
+RUN report-clock-parity.browser.test.mjs
+PASS report-clock-parity.browser.test.mjs
+RUN daily-report-shell.browser.test.mjs
+PASS daily-report-shell.browser.test.mjs
+RUN daily-report-mobile-unread.browser.test.mjs
+PASS daily-report-mobile-unread.browser.test.mjs
+{"output":"C:\\Users\\milad\\.codex\\worktrees\\reports-apk4-feature-retry\\BPA ERP\\output\\reports-local-followup-20261030\\ac03-daily-all-time-browser-regression","files":3,"failedFiles":[]}

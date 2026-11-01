@@ -1,0 +1,20 @@
+{
+  "version": "0.21.4",
+  "checkedAt": "2026-09-14T10:20:33.258Z",
+  "local": [
+    "all accounts report",
+    "single empty account",
+    "multiple selection",
+    "date change excludes entries",
+    "mobile 390x844",
+    "Excel button without application error"
+  ],
+  "production": [
+    "rendered version",
+    "all accounts report",
+    "category table and totals",
+    "selected account report"
+  ],
+  "financialWrites": false,
+  "downloadCompletion": "not asserted"
+}

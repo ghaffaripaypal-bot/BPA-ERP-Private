@@ -1,0 +1,286 @@
+TAP version 13
+# Subtest: installed app exposes a manifest, real square PNGs and Apple touch icon without authentication
+ok 1 - installed app exposes a manifest, real square PNGs and Apple touch icon without authentication
+  ---
+  duration_ms: 110.9264
+  type: 'test'
+  ...
+# Subtest: optional Netafraz packaging preserves original release and all business transports
+ok 2 - optional Netafraz packaging preserves original release and all business transports
+  ---
+  duration_ms: 225.6279
+  type: 'test'
+  ...
+# Subtest: server-renders a neutral session gate before the secure BPA ERP login
+ok 3 - server-renders a neutral session gate before the secure BPA ERP login
+  ---
+  duration_ms: 173.7324
+  type: 'test'
+  ...
+# Subtest: protects identity data and connects daily orders to production
+ok 4 - protects identity data and connects daily orders to production
+  ---
+  duration_ms: 7.9848
+  type: 'test'
+  ...
+# Subtest: keeps monthly planning independent from BOM and Lot
+ok 5 - keeps monthly planning independent from BOM and Lot
+  ---
+  duration_ms: 5.4167
+  type: 'test'
+  ...
+# Subtest: manages menu permissions by role and keeps product deletion recoverable
+ok 6 - manages menu permissions by role and keeps product deletion recoverable
+  ---
+  duration_ms: 7.4248
+  type: 'test'
+  ...
+# Subtest: enforces role actions and links injection, QC, module, packaging, and lot trace data
+ok 7 - enforces role actions and links injection, QC, module, packaging, and lot trace data
+  ---
+  duration_ms: 5.3309
+  type: 'test'
+  ...
+# Subtest: connects cleanroom part requests to BOM, inventory, audit history, and notifications
+ok 8 - connects cleanroom part requests to BOM, inventory, audit history, and notifications
+  ---
+  duration_ms: 6.5508
+  type: 'test'
+  ...
+# Subtest: tracks assembly consumption and keeps packaging behind QC
+ok 9 - tracks assembly consumption and keeps packaging behind QC
+  ---
+  duration_ms: 5.0914
+  type: 'test'
+  ...
+# Subtest: tracks packaging BOM consumption through final QC and finished-goods receipt
+ok 10 - tracks packaging BOM consumption through final QC and finished-goods receipt
+  ---
+  duration_ms: 4.5155
+  type: 'test'
+  ...
+# Subtest: closes the factory workflow with finished-goods dispatch to sterilization
+ok 11 - closes the factory workflow with finished-goods dispatch to sterilization
+  ---
+  duration_ms: 6.5976
+  type: 'test'
+  ...
+# Subtest: traces a finished-product Lot back through QC, assembly, injection, and materials
+ok 12 - traces a finished-product Lot back through QC, assembly, injection, and materials
+  ---
+  duration_ms: 5.128
+  type: 'test'
+  ...
+# Subtest: preserves product-specific QC templates while receipt is independent of QC approval
+ok 13 - preserves product-specific QC templates while receipt is independent of QC approval
+  ---
+  duration_ms: 6.9524
+  type: 'test'
+  ...
+# Subtest: keeps incomplete product families in the master catalog without inventing BOM lines
+ok 14 - keeps incomplete product families in the master catalog without inventing BOM lines
+  ---
+  duration_ms: 0.7657
+  type: 'test'
+  ...
+# Subtest: routes failed QC through NCR, rework, reinspection, and warehouse disposal
+ok 15 - routes failed QC through NCR, rework, reinspection, and warehouse disposal
+  ---
+  duration_ms: 6.5073
+  type: 'test'
+  ...
+# Subtest: closes production months only after reconciliation blockers are cleared
+ok 16 - closes production months only after reconciliation blockers are cleared
+  ---
+  duration_ms: 4.9215
+  type: 'test'
+  ...
+# Subtest: reconciles physical inventory through counted, approved, and audited adjustments
+ok 17 - reconciles physical inventory through counted, approved, and audited adjustments
+  ---
+  duration_ms: 4.8606
+  type: 'test'
+  ...
+# Subtest: compares actual assembly and packaging consumption with the selected BOM
+ok 18 - compares actual assembly and packaging consumption with the selected BOM
+  ---
+  duration_ms: 6.4277
+  type: 'test'
+  ...
+# Subtest: keeps the sidebar two-level and separates procurement from master definitions
+ok 19 - keeps the sidebar two-level and separates procurement from master definitions
+  ---
+  duration_ms: 5.6658
+  type: 'test'
+  ...
+# Subtest: organizes the ERP and protects QC, inventory masters, audit history, and go-live reset
+ok 20 - organizes the ERP and protects QC, inventory masters, audit history, and go-live reset
+  ---
+  duration_ms: 8.2376
+  type: 'test'
+  ...
+# Subtest: adds durable personal chat, groups, channels, and controlled backup restore
+ok 21 - adds durable personal chat, groups, channels, and controlled backup restore
+  ---
+  duration_ms: 8.1401
+  type: 'test'
+  ...
+# Subtest: retains seven total backups, reads real snapshot counts, and keeps access rules authoritative
+ok 22 - retains seven total backups, reads real snapshot counts, and keeps access rules authoritative
+  ---
+  duration_ms: 6.3198
+  type: 'test'
+  ...
+# Subtest: adds PPC planning control and lets the planner revise active plans with audit history
+ok 23 - adds PPC planning control and lets the planner revise active plans with audit history
+  ---
+  duration_ms: 8.1733
+  type: 'test'
+  ...
+# Subtest: adds personnel shifts payroll and preserves the digitized incoming QC catalog
+ok 24 - adds personnel shifts payroll and preserves the digitized incoming QC catalog
+  ---
+  duration_ms: 11.1345
+  type: 'test'
+  ...
+# Subtest: supports monthly payroll imports, reconciliation, ranged leave and independent advances
+ok 25 - supports monthly payroll imports, reconciliation, ranged leave and independent advances
+  ---
+  duration_ms: 8.3647
+  type: 'test'
+  ...
+# Subtest: routes purchase workflow notifications through the approved IPPanel patterns
+ok 26 - routes purchase workflow notifications through the approved IPPanel patterns
+  ---
+  duration_ms: 5.9752
+  type: 'test'
+  ...
+# Subtest: keeps purchase actions role-controlled and separates buyer and warehouse archives
+ok 27 - keeps purchase actions role-controlled and separates buyer and warehouse archives
+  ---
+  duration_ms: 5.6472
+  type: 'test'
+  ...
+# Subtest: exports every workbook and printable report in Persian RTL without flashing login
+ok 28 - exports every workbook and printable report in Persian RTL without flashing login
+  ---
+  duration_ms: 7.6138
+  type: 'test'
+  ...
+# Subtest: serves authenticated profile photos inline instead of as downloads
+ok 29 - serves authenticated profile photos inline instead of as downloads
+  ---
+  duration_ms: 0.9352
+  type: 'test'
+  ...
+# Subtest: lets managers switch BOM revisions and manage every dropdown master
+ok 30 - lets managers switch BOM revisions and manage every dropdown master
+  ---
+  duration_ms: 7.4872
+  type: 'test'
+  ...
+# Subtest: shows one human-readable application version on login and inside the ERP
+ok 31 - shows one human-readable application version on login and inside the ERP
+  ---
+  duration_ms: 9.8639
+  type: 'test'
+  ...
+# Subtest: uses central catalog identity for new BOM rows and exposes manager action alerts
+ok 32 - uses central catalog identity for new BOM rows and exposes manager action alerts
+  ---
+  duration_ms: 5.1708
+  type: 'test'
+  ...
+# Subtest: aligns trocar module QC and scrap choices with the signed FR-QC-02 source forms
+ok 33 - aligns trocar module QC and scrap choices with the signed FR-QC-02 source forms
+  ---
+  duration_ms: 4.2491
+  type: 'test'
+  ...
+# Subtest: records module repair statistics and attributes previous-stage returns correctly
+ok 34 - records module repair statistics and attributes previous-stage returns correctly
+  ---
+  duration_ms: 4.477
+  type: 'test'
+  ...
+# Subtest: imports the authoritative personnel roster and prints a complete purchase request
+ok 35 - imports the authoritative personnel roster and prints a complete purchase request
+  ---
+  duration_ms: 14.6055
+  type: 'test'
+  ...
+# Subtest: provides role-aware tasks, responsive table cards, accessible live messages and in-app dialogs
+ok 36 - provides role-aware tasks, responsive table cards, accessible live messages and in-app dialogs
+  ---
+  duration_ms: 5.2841
+  type: 'test'
+  ...
+# Subtest: keeps the mobile shell, menus, forms, and tables inside the phone viewport
+ok 37 - keeps the mobile shell, menus, forms, and tables inside the phone viewport
+  ---
+  duration_ms: 6.2749
+  type: 'test'
+  ...
+# Subtest: exposes operational-data counts before any controlled production reset
+ok 38 - exposes operational-data counts before any controlled production reset
+  ---
+  duration_ms: 4.8219
+  type: 'test'
+  ...
+# Subtest: starts locally on Windows and keeps production compatibility settings isolated
+ok 39 - starts locally on Windows and keeps production compatibility settings isolated
+  ---
+  duration_ms: 4.2936
+  type: 'test'
+  ...
+# Subtest: keeps the notification center available during a fresh local schema startup
+ok 40 - keeps the notification center available during a fresh local schema startup
+  ---
+  duration_ms: 1.3012
+  type: 'test'
+  ...
+# Subtest: lets several users hold and manage independent access to one warehouse
+ok 41 - lets several users hold and manage independent access to one warehouse
+  ---
+  duration_ms: 4.7882
+  type: 'test'
+  ...
+# Subtest: uses only specialist QC forms and keeps operational API routes behind an identity guard
+ok 42 - uses only specialist QC forms and keeps operational API routes behind an identity guard
+  ---
+  duration_ms: 28.0711
+  type: 'test'
+  ...
+# Subtest: standardizes operation feedback, formatted executive quantities, and the permission-navigation contract
+ok 43 - standardizes operation feedback, formatted executive quantities, and the permission-navigation contract
+  ---
+  duration_ms: 10.408
+  type: 'test'
+  ...
+# Subtest: loads heavy chat UI on demand and keeps long mobile workspaces readable
+ok 44 - loads heavy chat UI on demand and keeps long mobile workspaces readable
+  ---
+  duration_ms: 6.4869
+  type: 'test'
+  ...
+# Subtest: renders BOM rows as complete labeled cards on mobile
+ok 45 - renders BOM rows as complete labeled cards on mobile
+  ---
+  duration_ms: 5.4823
+  type: 'test'
+  ...
+# Subtest: uses an inline searchable central warehouse item picker on mobile
+ok 46 - uses an inline searchable central warehouse item picker on mobile
+  ---
+  duration_ms: 4.3602
+  type: 'test'
+  ...
+1..46
+# tests 46
+# suites 0
+# pass 46
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 849.3976

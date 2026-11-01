@@ -1,0 +1,89 @@
+{
+  "version": "0.20.2-rc.2",
+  "checkedAt": "2026-09-12T05:48:10.707Z",
+  "results": [
+    {
+      "label": "createTransfer",
+      "status": 200,
+      "state": "replayed",
+      "documentId": "TR-C7BF6819",
+      "recovered": true
+    },
+    {
+      "label": "dispatch",
+      "status": 200,
+      "state": "replayed",
+      "documentId": "TR-C7BF6819",
+      "recovered": true
+    },
+    {
+      "label": "qc",
+      "status": 200,
+      "state": "replayed",
+      "documentId": "TR-C7BF6819",
+      "recovered": true
+    },
+    {
+      "label": "receive",
+      "status": 200,
+      "state": "replayed",
+      "documentId": "TR-C7BF6819",
+      "recovered": true
+    },
+    {
+      "label": "createClean",
+      "status": 200,
+      "state": "replayed",
+      "documentId": "CRQ-2EE1B399-F",
+      "recovered": true
+    },
+    {
+      "label": "deliver",
+      "status": 200,
+      "state": "replayed",
+      "documentId": "CRQ-2EE1B399-F",
+      "recovered": true
+    }
+  ],
+  "transferId": "TR-C7BF6819",
+  "requestId": "CRQ-2EE1B399-F",
+  "qcGate": 400,
+  "lateCancelled": 409,
+  "viewOnlyRejected": [
+    403,
+    403
+  ],
+  "stockAfter": [
+    {
+      "id": "STAGE-RC2-TRANSFER",
+      "warehouseId": "STAGE-WH-RAW",
+      "qty": 90,
+      "lot": "STAGE-RC2-T",
+      "unit": "عدد"
+    },
+    {
+      "id": "ITEM-6A248A7D-2",
+      "warehouseId": "STAGE-WH-CLEAN",
+      "qty": 10,
+      "lot": "STAGE-RC2-T",
+      "unit": "عدد"
+    },
+    {
+      "id": "STAGE-RC2-CLEAN",
+      "warehouseId": "STAGE-WH-CLEAN",
+      "qty": 93,
+      "lot": "STAGE-RC2-C",
+      "unit": "عدد"
+    },
+    {
+      "id": "CRASM-CRL-2f3f06e4-4d64-4c44-8f2b-d1fb120c5f82",
+      "warehouseId": "STAGE-WH-ASSEMBLY",
+      "qty": 7,
+      "lot": "STAGE-RC2-C",
+      "unit": "عدد"
+    }
+  ],
+  "totalStockBefore": 200,
+  "totalStockAfter": 200,
+  "oneDeliveryHistory": true
+}

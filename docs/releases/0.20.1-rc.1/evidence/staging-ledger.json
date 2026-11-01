@@ -1,0 +1,83 @@
+[
+  {
+    "results": [
+      {
+        "scope": "module:create",
+        "entity_id": "MOD-1789139321781-42B32D"
+      },
+      {
+        "scope": "workflow:create",
+        "entity_id": "WF-1789139324231-9D42AA"
+      }
+    ],
+    "success": true,
+    "meta": {
+      "served_by": "v3-prod",
+      "served_by_region": "EEUR",
+      "served_by_colo": "ARN",
+      "served_by_primary": true,
+      "timings": {
+        "sql_duration_ms": 0.6318
+      },
+      "duration": 0.6318,
+      "changes": 0,
+      "last_row_id": 2,
+      "changed_db": false,
+      "size_after": 1794048,
+      "rows_read": 2,
+      "rows_written": 0,
+      "total_attempts": 1
+    }
+  },
+  {
+    "results": [
+      {
+        "module_record_id": "MOD-1789135619505-D73FDC",
+        "quantity": 10
+      },
+      {
+        "module_record_id": "MOD-1789139321781-42B32D",
+        "quantity": 10
+      }
+    ],
+    "success": true,
+    "meta": {
+      "served_by": "v3-prod",
+      "served_by_region": "EEUR",
+      "served_by_colo": "ARN",
+      "served_by_primary": true,
+      "timings": {
+        "sql_duration_ms": 0.428
+      },
+      "duration": 0.428,
+      "changes": 0,
+      "last_row_id": 2,
+      "changed_db": false,
+      "size_after": 1794048,
+      "rows_read": 2,
+      "rows_written": 0,
+      "total_attempts": 1
+    }
+  },
+  {
+    "results": [],
+    "success": true,
+    "meta": {
+      "served_by": "v3-prod",
+      "served_by_region": "EEUR",
+      "served_by_colo": "ARN",
+      "served_by_primary": true,
+      "timings": {
+        "sql_duration_ms": 1.2786
+      },
+      "duration": 1.2786,
+      "changes": 0,
+      "last_row_id": 2,
+      "changed_db": false,
+      "size_after": 1794048,
+      "rows_read": 7,
+      "rows_written": 0,
+      "total_attempts": 1
+    }
+  }
+]

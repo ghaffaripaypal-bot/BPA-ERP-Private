@@ -1,0 +1,41 @@
+✖ RPT08 denied exact source never reveals historical order or mounts another order form (3504.7815ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4453.7556
+
+✖ failing tests:
+
+test at tests\rpt08-source-access.browser.test.mjs:6:1
+✖ RPT08 denied exact source never reveals historical order or mounts another order form (3504.7815ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /یافت نشد|دسترسی/. Input:
+
+  'منشأ دستور تولید\n' +
+    'ORDER-2 · Stapler 60\n' +
+    'شناسه دستور\n' +
+    'order-stapler\n' +
+    'تاریخ دستور\n' +
+    '۱۴۰۵/۰۶/۱۰\n' +
+    'هدف\n' +
+    '۱۲۰\n' +
+    'وضعیت\n' +
+    'بسته‌شده\n' +
+    '\n' +
+    'این دستور برای ثبت روزانه باز نیست؛ اطلاعات منبع فقط برای مشاهده نمایش داده می‌شود.\n' +
+    '\n' +
+    'بازگشت به دستورهای باز'
+
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/rpt08-source-access.browser.test.mjs:15:11)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'منشأ دستور تولید\nORDER-2 · Stapler 60\nشناسه دستور\norder-stapler\nتاریخ دستور\n۱۴۰۵/۰۶/۱۰\nهدف\n۱۲۰\nوضعیت\nبسته‌شده\n\nاین دستور برای ثبت روزانه باز نیست؛ اطلاعات منبع فقط برای مشاهده نمایش داده می‌شود.\n\nبازگشت به دستورهای باز',
+    expected: /یافت نشد|دسترسی/,
+    operator: 'match',
+    diff: 'simple'
+  }

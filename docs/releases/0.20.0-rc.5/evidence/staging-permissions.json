@@ -1,0 +1,45 @@
+[
+  {
+    "account": "stage.production",
+    "path": "/api/warehouses",
+    "status": 403,
+    "data": {
+      "error": "دسترسی مشاهده انبار برای نقش شما فعال نیست."
+    }
+  },
+  {
+    "account": "stage.production",
+    "path": "/api/workflow-records?action=output-warehouses",
+    "status": 200,
+    "data": {
+      "warehouses": [
+        {
+          "id": "STAGE-WH-FP",
+          "code": "WH-FP",
+          "name": "انبار آزمایشی WH-FP"
+        },
+        {
+          "id": "STAGE-WH-PACK",
+          "code": "WH-PACK",
+          "name": "انبار آزمایشی WH-PACK"
+        }
+      ]
+    }
+  },
+  {
+    "account": "stage.qc",
+    "path": "/api/workflow-records",
+    "status": 403,
+    "data": {
+      "error": "مجوز ثبت این فرم را ندارید."
+    }
+  },
+  {
+    "account": "stage.viewer",
+    "path": "/api/module-records",
+    "status": 403,
+    "data": {
+      "error": "مجوز این عملیات را ندارید."
+    }
+  }
+]

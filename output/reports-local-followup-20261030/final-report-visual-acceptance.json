@@ -1,0 +1,128 @@
+{
+  "localOnly": true,
+  "mode": "final",
+  "started": "2026-10-30T18:25:18.708Z",
+  "reportSha256": "38888a3cd301e3ac3724924eeb645f4163da3baa6bc3572402f6018091cdd5b4",
+  "fontSha256": "8cfdc9ffee39c559d9fb2c18493621c2f24528ac601bb3a2eb1c1767b9021a5a",
+  "checks": [
+    {
+      "width": 1440,
+      "passed": true,
+      "errors": [],
+      "language": "fa",
+      "direction": "rtl",
+      "bodyDirection": "rtl",
+      "textAlign": "right",
+      "bodyFont": "Vazir, sans-serif",
+      "fontFaces": [
+        {
+          "family": "Vazir",
+          "status": "loaded"
+        }
+      ],
+      "viewport": 1440,
+      "documentWidth": 1440,
+      "bodyWidth": 1440,
+      "sections": 20,
+      "tableRows": 108,
+      "exactCriterionRows": 62,
+      "links": 55,
+      "externalAssets": 0,
+      "tableWidths": [
+        {
+          "width": 1006,
+          "scroll": 1006
+        },
+        {
+          "width": 1006,
+          "scroll": 1006
+        },
+        {
+          "width": 1006,
+          "scroll": 1006
+        },
+        {
+          "width": 1006,
+          "scroll": 1006
+        },
+        {
+          "width": 1006,
+          "scroll": 1006
+        },
+        {
+          "width": 1006,
+          "scroll": 1006
+        },
+        {
+          "width": 1006,
+          "scroll": 1006
+        },
+        {
+          "width": 1006,
+          "scroll": 1006
+        }
+      ]
+    },
+    {
+      "width": 390,
+      "passed": true,
+      "errors": [],
+      "language": "fa",
+      "direction": "rtl",
+      "bodyDirection": "rtl",
+      "textAlign": "right",
+      "bodyFont": "Vazir, sans-serif",
+      "fontFaces": [
+        {
+          "family": "Vazir",
+          "status": "loaded"
+        }
+      ],
+      "viewport": 390,
+      "documentWidth": 390,
+      "bodyWidth": 390,
+      "sections": 20,
+      "tableRows": 108,
+      "exactCriterionRows": 62,
+      "links": 55,
+      "externalAssets": 0,
+      "tableWidths": [
+        {
+          "width": 330,
+          "scroll": 720
+        },
+        {
+          "width": 330,
+          "scroll": 1000
+        },
+        {
+          "width": 330,
+          "scroll": 1000
+        },
+        {
+          "width": 330,
+          "scroll": 1000
+        },
+        {
+          "width": 330,
+          "scroll": 1000
+        },
+        {
+          "width": 330,
+          "scroll": 720
+        },
+        {
+          "width": 330,
+          "scroll": 720
+        },
+        {
+          "width": 330,
+          "scroll": 720
+        }
+      ]
+    }
+  ],
+  "outboundRequests": 0,
+  "passed": true,
+  "finished": "2026-10-30T18:25:20.979Z"
+}

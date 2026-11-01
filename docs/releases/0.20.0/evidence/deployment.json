@@ -1,0 +1,21 @@
+{
+  "environment": "production",
+  "version": "0.20.0",
+  "sourceCommit": "9124265319baffe3fb7c58a878e472b19bbba135",
+  "artifactSha256": "92b456bc8069974d719aabad8bf54dfa694f5f931bf21fb30c5ecaf98853db95",
+  "workerVersionId": "868b2c9b-68c1-4e2f-b345-036a5c4501ef",
+  "url": "https://kavkanabadi.site/",
+  "deployedAt": "2026-09-11T14:41:23.223Z",
+  "databaseId": "450ab97e-c0c1-4ecb-a6c6-be6a857af3cf",
+  "previousWorkerVersionId": "4200205e-56e3-4add-a1df-545cd543493c",
+  "backupSha256": "a79879e456d4c52c07eeb02d4090254bcda0d760c58163e8fedad93cd03938ff",
+  "migrations": [
+    "0046_qc_inspection_visits.sql",
+    "0047_qc_definition_guards.sql",
+    "0049_module_record_helpers.sql",
+    "0050_record_operation_details.sql",
+    "0051_production_period_guards.sql",
+    "0052_stapler_output_sources.sql",
+    "0053_stapler_unassigned_sources.sql"
+  ]
+}

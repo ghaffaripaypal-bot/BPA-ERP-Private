@@ -1,0 +1,30 @@
+✖ root forms source focus reaches real authorized API beyond 300 orders and renders exact historical UI (1279.0957ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1587.9991
+
+✖ failing tests:
+
+test at tests\rpt08-source-focus.test.mjs:10:1
+✖ root forms source focus reaches real authorized API beyond 300 orders and renders exact historical UI (1279.0957ms)
+  AssertionError [ERR_ASSERTION]: root omitted exact source focus
+  + actual - expected
+
+  + null
+  - 'HISTORICAL'
+
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/rpt08-source-focus.test.mjs:27:30)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 'HISTORICAL',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

@@ -1,0 +1,63 @@
+{
+  "checkedAt": "2026-09-11T21:08:46.544Z",
+  "environment": "staging",
+  "assets": [
+    {
+      "path": "/_next/static/css/index.Dy5aDP96.css",
+      "status": 200,
+      "matchesLocal": true
+    },
+    {
+      "path": "/_next/static/chunks/index-CvbuPNgK.js",
+      "status": 200,
+      "matchesLocal": true
+    },
+    {
+      "path": "/_next/static/chunks/rolldown-runtime-D8crsZiy.js",
+      "status": 200,
+      "matchesLocal": true
+    },
+    {
+      "path": "/_next/static/chunks/framework-BAgm_b2f.js",
+      "status": 200,
+      "matchesLocal": true
+    },
+    {
+      "path": "/_next/static/chunks/layout-segment-context-Bjv77oI3.js",
+      "status": 200,
+      "matchesLocal": true
+    },
+    {
+      "path": "/_next/static/chunks/page-C5m2mKFA.js",
+      "status": 200,
+      "matchesLocal": true
+    },
+    {
+      "path": "/_next/static/chunks/dialog-focus-C6A95ozw.js",
+      "status": 200,
+      "matchesLocal": true
+    }
+  ],
+  "unauthenticatedApi": [
+    {
+      "path": "/api/operation-requests",
+      "status": 401
+    },
+    {
+      "path": "/api/module-records",
+      "status": 401
+    },
+    {
+      "path": "/api/workflow-records",
+      "status": 401
+    },
+    {
+      "path": "/api/packaging-batches",
+      "status": 401
+    },
+    {
+      "path": "/api/sterile-dispatches",
+      "status": 401
+    }
+  ]
+}

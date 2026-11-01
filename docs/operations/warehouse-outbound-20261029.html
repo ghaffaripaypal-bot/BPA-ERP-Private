@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>شواهد اصلاح خروج انبار — ۷ آبان ۱۴۰۵</title>
+<style>
+@font-face{font-family:Vazir;src:url('../../public/fonts/Vazir.ttf') format('truetype')}
+*{box-sizing:border-box}body{font-family:Vazir,sans-serif;direction:rtl;text-align:right;max-width:1050px;margin:32px auto;padding:24px;color:#173042;background:#f5f8fa;line-height:1.95}main{background:white;padding:28px;border:1px solid #d5e1e8;border-radius:12px}h1{font-size:25px}h2{font-size:19px;margin-top:28px}table{border-collapse:collapse;width:100%;font:inherit}td,th{border:1px solid #d5e1e8;padding:9px;vertical-align:top;text-align:right}th{background:#edf4f7}code,bdi{unicode-bidi:isolate}code{direction:ltr;display:inline-block;font-size:13px;overflow-wrap:anywhere}a{color:#075a88}.note{border-right:4px solid #197a93;padding:12px;background:#edf7fa}small{color:#4b626e}
+</style>
+<main>
+<h1>اصلاح خروج انبار و انتخاب Lot</h1>
+<p>۷ آبان ۱۴۰۵ — دامنهٔ مجاز: اصلاح و آزمون محلی در شاخهٔ <bdi>codex/production-warehouse-20261027</bdi>؛ بدون push، انتشار، تغییر اطلاعات قبلی یا ساخت دادهٔ تجاری.</p>
+<p class="note">وضعیت انتشار زنده با این کار تغییر نکرده است. کارت‌های جامع WH-01 و WH-03 برای معیارهای باقی‌مانده و پذیرش انتشار باز می‌مانند. بستن کارت سیاست رمز صرفاً اجرای تصمیم صریح مالک است.</p>
+<h2>تغییر و علت</h2>
+<table>
+<tr><th>مسیر</th><th>نتیجهٔ قابل بررسی</th></tr>
+<tr><td>WH-01</td><td>کنترل قبلیِ موجودی همان ردیف و رزرو حفظ شد. نقص هم‌زمانیِ تغییر Lot، کد کالا یا واحد بین بررسی اولیه و ثبت بازتولید و با کنترل هویت داخل همان تراکنش رفع شد. خطای کمبود، Lot، مانده و واحد همان انبار را روشن می‌کند. کمبود اولیه همچنان ۴۰۰ و تعارض هم‌زمانی ۴۰۹ است؛ قرارداد جدید ۴۲۲ تحمیل نشد.</td></tr>
+<tr><td>WH-03</td><td>متن آزاد خروج با انتخاب‌گر ردیف‌های موجود همان کالا، انبار و واحد جایگزین شد؛ مانده و واحد هر گزینه نمایش داده می‌شود. Lot تکراری با شناسهٔ ردیف دقیق جداست. درخواست از شناسه و Lot مرجع انتخاب‌شده ساخته می‌شود. Lot ناموجود یا ناسازگار در سرور رد می‌شود.</td></tr>
+<tr><td>استثناهای حفظ‌شده</td><td>Lot خالیِ واقعاً موجود طبق تصمیم قبلی مالک هشدار است و حذف یا مهاجرت نمی‌شود. QC اطلاعاتی است. تلرانس اصلاح جبرانی سوابق تولید تا <bdi>−۰٫۰۰۰۰۱</bdi> در <code>app/lib/production-revisions.mjs:37</code> تغییر نکرد؛ این مسیر مجوز منفی برای خروج عمومی نیست. کنترل‌های قبلی انتقال و بسته‌بندی تغییر نکردند و در آزمون سراسری بررسی می‌شوند.</td></tr>
+</table>
+<h2>شواهد آزمون و بازبینی</h2>
+<p>پیش از تغییر: ۷۸ آزمون مرتبط API/منطق و ۲ آزمون مرورگر موفق. مرحلهٔ قرمز TDD: چهار شکست واقعی API (سه تغییر هویت و پیام ناکافی مانده) و یک شکست انتخاب‌گر مرورگر. پس از اصلاح: ۴۳ آزمون هویت API موفق؛ رقابت دو درخواست خروجِ ۶ از ماندهٔ ۱۰ فقط یک سند ایجاد می‌کند و مانده ۴ می‌ماند. درخواست‌های ردشده با تصویر کامل جداول، گردش و ممیزی بدون تغییر بررسی شدند. دادهٔ آزمون فقط در پایگاه‌های جدا و مصنوعی است.</p>
+<p>مرورگر واقعی در عرض‌های ۱۴۴۰ و ۳۹۰: انتخاب Lot، تغییر سقف، ردیف تکراری، Lot خالیِ موجود، حذف گزینهٔ انبار/کالا/واحد دیگر و ماندهٔ صفر؛ ارسال شناسه و Lot درست؛ حفظ محدودیت رزرو، فهرست کالای همان انبار و فیلترها تأیید شدند. شش آزمون مرورگر موفق‌اند.</p>
+<p>بازبینی مستقل فقط خواندنیِ هفت فایل کد و آزمون، یافتهٔ مهمی نداشت.</p>
+<p id="full-gate">گیت کامل <code>pnpm run verify:release</code> با کد خروج صفر موفق شد: بررسی نوع‌ها، ۲۰۵۲ آزمون شامل ۲۰۴۶ موفق، صفر شکست و ۶ کنارگذاری موجود، سپس build کامل. هشدار حجم chunk ساخت باقی است و مانع ساخت نبود. این گیت، آزمون‌های مرورگری جداگانهٔ بالا را شامل نمی‌شود.</p>
+<p>یک شکست قدیمی جدا ثبت شد: <code>tests/warehouse-sections.browser.test.mjs:93</code> انتظار ۳۹ مسیر ممیزی دارد، درحالی‌که هم کد پایهٔ <bdi>5ff585c8</bdi> و هم کد فعلی ۴۱ مسیر دارند. کارت پیگیری: <bdi>bpa_erp-apk.6.1.7</bdi>؛ این آزمون در این تغییر دست‌کاری نشد.</p>
+<h2>ممیزی تاریخی فقط خواندنی</h2>
+<p>منبع، کپی بازیابی‌شدهٔ بکاپ نسخهٔ ۰٫۲۲٫۹۹ مربوط به ۲۸ اکتبر ۲۰۲۶ است؛ این اعداد مشاهدهٔ تازهٔ سرور زنده نیستند. روی ۱۳۵۳ ردیف موجودی: موجودی منفی صفر؛ Lot خالی ۱۳۴۱؛ ارجاع خروج فاقد ردیف یا ناسازگار با انبار/Lot فعلی صفر. نبود Lot با اثبات Lot نامعتبر برابر نیست؛ مرجع مستقل صحت متن تاریخی Lot در این ممیزی ساخته نشد.</p>
+<table><tr><th>نمونهٔ Lot خالیِ حفظ‌شده</th><th>انبار</th><th>مانده</th></tr>
+<tr><td>کانولا شیرخورده سایز ۵</td><td><bdi>WH-ASSEMBLY</bdi></td><td>۶۰۰ عدد</td></tr>
+<tr><td>پرس التراسونیک سایز ۱۲ - ولو ۴ تکه</td><td><bdi>WH-ASSEMBLY</bdi></td><td>۱۲۴۵ عدد</td></tr>
+<tr><td>پیش تولید رابط بزرگ</td><td><bdi>WH-ASSEMBLY</bdi></td><td>۸۸۰ عدد</td></tr>
+</table>
+<p>هش کامل پایگاه پیش و پس از خواندن برابر ماند:</p><code>6721f70c71671f1fa39b5332dac84d29b4b85e67a12a0a15bc368a0333b5b464</code>
+<h2>کارت‌ها و حدود تحویل</h2>
+<p><bdi>bpa_erp-apk.5.12</bdi> با دلیل دقیق «تصمیم مالک ۱۴۰۵/۰۸/۰۶: حداقل ۶ کاراکتر بماند» بسته شد. سابقه و متن معیارهای قبلی حذف نشدند. <bdi>bpa_erp-apk.6.1</bdi> و <bdi>bpa_erp-apk.6.3</bdi> باز و دارای شواهد محلی‌اند؛ تکمیل این دامنه به معنی تکمیل همهٔ معیارهای والد نیست. سؤال مسدودکنندهٔ نیازمند تصمیم مالک باقی نماند.</p>
+<p>مدارک اجرای محلی: <a href="../../output/wh01-wh03-red-api.log">API قرمز</a>، <a href="../../output/wh01-wh03-red-ui.log">مرورگر قرمز</a>، <a href="../../output/wh01-wh03-green-api.log">API سبز</a>، <a href="../../output/wh01-wh03-green-ui.log">انتخاب Lot</a>، <a href="../../output/wh01-wh03-payload-browser.log">ارسال فرم</a>، <a href="../../output/wh01-wh03-browser-regression.log">پس‌رفت مرورگر</a>، <a href="../../output/wh01-wh03-full-gate.log">گیت کامل</a>، <a href="../../output/wh01-wh03-20261029/historical-audit.json">ممیزی تاریخی</a> و <a href="../../output/wh01-wh03-20261029/baseline-sections-count.json">بازتولید شکست روی پایه</a>. فایل‌های output محلی و خارج از Git هستند.</p>
+</main>
+</html>

@@ -1,0 +1,28 @@
+✖ RPT08 historical and missing order links cannot fall back to another open order (2835.435ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3279.4124
+
+✖ failing tests:
+
+test at tests\rpt08-report-charts.browser.test.mjs:66:1
+✖ RPT08 historical and missing order links cannot fall back to another open order (2835.435ms)
+  AssertionError [ERR_ASSERTION]: wrong open order form for closed
+
+  1 !== 0
+
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/rpt08-report-charts.browser.test.mjs:70:237)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

@@ -1,0 +1,17 @@
+{
+  "at": "2026-10-30T04:51:36.763Z",
+  "localOnly": true,
+  "sourceBackupUntouched": true,
+  "sourceBackupSha256": "14c2b669c48d94285f7ec65c4919d88a22882fd2e0e166a03af731461dec09b3",
+  "oldVersion": "0.23.1",
+  "candidateVersion": "0.24.0",
+  "candidateCommit": "4ffde4852635435141572b6b17e0fc6799699516",
+  "baselineTables": 175,
+  "candidateTables": 175,
+  "startupMatchesExpected": true,
+  "rollbackPreservesAllCells": true,
+  "oldCodeAcceptsAddedSchema": true,
+  "integrity": "ok",
+  "foreignKeys": 0,
+  "work": "C:\\Users\\milad\\.codex\\worktrees\\reports-apk4\\BPA ERP\\output\\release-0240\\rehearsal-1793335885772"
+}

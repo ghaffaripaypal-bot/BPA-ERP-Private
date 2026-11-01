@@ -1,0 +1,34 @@
+import {getD1} from "../../../db";
+import {requireRolePermission,requireSessionUser} from "../../../db/auth";
+import {validSummaryDate} from "../../lib/personnel-summary.mjs";
+import {resolveLeaveAccess,scopeLeaveAttendance} from "../../lib/leave-access.mjs";
+import {decorateManualAttendance} from "../../lib/manual-attendance.mjs";
+
+export async function GET(request:Request){
+ try{
+  const user=await requireSessionUser(request);
+  await requireRolePermission(user,'payroll','view');
+  const query=new URL(request.url).searchParams;
+  const personnelId=query.get('personnelId')||'';
+  const from=query.get('from')||'';
+  const to=query.get('to')||'';
+  if(!personnelId||!validSummaryDate(from)||!validSummaryDate(to)||from>to){
+   return Response.json({error:'پرسنل و بازهٔ تاریخ شمسی معتبر را انتخاب کنید.'},{status:400});
+  }
+  const db=getD1();
+  const person=await db.prepare('SELECT id,full_name AS fullName FROM personnel WHERE id=?').bind(personnelId).first<{id:string;fullName:string}>();
+  if(!person)return Response.json({error:'پروندهٔ پرسنل پیدا نشد.'},{status:404});
+  const attendance=(await db.prepare(`SELECT id,personnel_id AS personnelId,personnel_name AS personnelName,device_code AS deviceCode,
+    work_date AS workDate,weekday,status,first_in AS firstIn,last_out AS lastOut,
+    worked_minutes AS workedMinutes,overtime_minutes AS overtimeMinutes,undertime_minutes AS undertimeMinutes,
+    delay_minutes AS delayMinutes,early_leave_minutes AS earlyLeaveMinutes,hourly_leave_minutes AS hourlyLeaveMinutes,
+    source_file AS sourceFile,created_at AS createdAt
+    FROM attendance_records WHERE personnel_id=? AND work_date BETWEEN ? AND ? ORDER BY work_date DESC,id DESC`)
+   .bind(personnelId,from,to).all()).results;
+  const access=await resolveLeaveAccess(db,user,false);
+  return Response.json({person,from,to,attendance:scopeLeaveAttendance(await decorateManualAttendance(db,attendance),access)});
+ }catch(error){
+  const message=error instanceof Error?error.message:'';
+  return Response.json({error:message==='ROLE_PERMISSION_DENIED'?'مجوز مشاهدهٔ حضور و غیاب ندارید.':'دریافت ریز حضور و غیاب انجام نشد.'},{status:message==='AUTH_REQUIRED'?401:message==='ROLE_PERMISSION_DENIED'?403:500});
+ }
+}

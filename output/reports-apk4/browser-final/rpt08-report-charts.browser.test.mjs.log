@@ -1,0 +1,52 @@
+TAP version 13
+# Subtest: RPT08 filtered report charts use table rows and remove an edit column without actions
+ok 1 - RPT08 filtered report charts use table rows and remove an edit column without actions
+  ---
+  duration_ms: 2384.5267
+  type: 'test'
+  ...
+# Subtest: RPT08 every tab chart is RTL Vazir, filtered, printable and fits desktop/mobile
+ok 2 - RPT08 every tab chart is RTL Vazir, filtered, printable and fits desktop/mobile
+  ---
+  duration_ms: 33501.6686
+  type: 'test'
+  ...
+# Subtest: RPT08 order and Lot anchors use explicit IDs, preserve revision metadata without action column
+ok 3 - RPT08 order and Lot anchors use explicit IDs, preserve revision metadata without action column
+  ---
+  duration_ms: 4066.8385
+  type: 'test'
+  ...
+# Subtest: RPT08 plan link really selects exact ID in existing destination and middle click opens native tab
+ok 4 - RPT08 plan link really selects exact ID in existing destination and middle click opens native tab
+  ---
+  duration_ms: 4014.8139
+  type: 'test'
+  ...
+# Subtest: RPT08 unknown quantities remain unknown in charts, cleanroom table and workbook scope
+ok 5 - RPT08 unknown quantities remain unknown in charts, cleanroom table and workbook scope
+  ---
+  duration_ms: 10753.8189
+  type: 'test'
+  ...
+# Subtest: RPT08 missing raw quantities agree between table and chart in injection quality and performance
+ok 6 - RPT08 missing raw quantities agree between table and chart in injection quality and performance
+  ---
+  duration_ms: 5789.0327
+  type: 'test'
+  ...
+# Subtest: RPT08 historical and missing order links cannot fall back to another open order
+ok 7 - RPT08 historical and missing order links cannot fall back to another open order
+  ---
+  duration_ms: 7962.8148
+  type: 'test'
+  ...
+1..7
+# tests 7
+# suites 0
+# pass 7
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 68987.8231

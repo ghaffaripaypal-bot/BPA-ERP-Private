@@ -1,0 +1,395 @@
+{
+  "phase": "HIGH closure actual native ancillary GETs; diagnostic not formal",
+  "cases": [
+    {
+      "source": "reports-content-final-closure-real-ancillary-performance-20261030/metrics.json",
+      "kind": "performance",
+      "completeMs": 2094.2000000029802,
+      "bodyFinishedMs": 2015.5,
+      "domMatchMs": 2094.2000000029802,
+      "apis": [
+        {
+          "path": "/api/auth/me",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 6550,
+          "sha256": "c6877825ac5e3875dc41b0faaf956b93e0e3e6395424044f451b29c21e3e2160",
+          "startMs": 1470.256103515625,
+          "responseEndMs": 1566.1000000089407,
+          "bodyEndMs": 1573.5
+        },
+        {
+          "path": "/api/auth/activity",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 11,
+          "sha256": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
+          "startMs": 1579.94091796875,
+          "responseEndMs": 1678.2000000029802,
+          "bodyEndMs": 1685.5
+        },
+        {
+          "path": "/api/files",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 1488,
+          "sha256": "99638c42a2429abed60fd44480365aaac5372f75f7e2975bb536f74d21642a46",
+          "startMs": 1573.2021484375,
+          "responseEndMs": 1678.1000000089407,
+          "bodyEndMs": 1693.5
+        },
+        {
+          "path": "/api/push",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 350,
+          "sha256": "2bb473f6c89e43b7cc279c2a9850336622a36010eb92495dc6f1d0eaf2edd176",
+          "startMs": 1575.994873046875,
+          "responseEndMs": 1677.9000000059605,
+          "bodyEndMs": 1693.5
+        },
+        {
+          "path": "/api/appearance",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 52,
+          "sha256": "887175287989c5622a940e4bab9947cfaf61b8db77b02d0c58f5393b15701287",
+          "startMs": 1576.603759765625,
+          "responseEndMs": 1678,
+          "bodyEndMs": 1693.5
+        },
+        {
+          "path": "/api/notifications",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 43381,
+          "sha256": "455dfeac725be0b303902a2af1c007445d48d44c8359f17e29c1fcdb3b3deb93",
+          "startMs": 1579.241943359375,
+          "responseEndMs": 1723.6000000089407,
+          "bodyEndMs": 1732.5
+        },
+        {
+          "path": "/api/production-plans",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 7103,
+          "sha256": "75d008e6d0926519863a891e999d4690e2b7e872a765f689c620db1640336f69",
+          "startMs": 1580.581787109375,
+          "responseEndMs": 1865.7999999970198,
+          "bodyEndMs": 1871.5
+        },
+        {
+          "path": "/api/daily-reports",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 17411,
+          "sha256": "cb724258533eaefecd860aad13c227243a8491bfe88c673f9a23bd351f28adfd",
+          "startMs": 1716.637939453125,
+          "responseEndMs": 1960.5,
+          "bodyEndMs": 2015.5
+        },
+        {
+          "path": "/api/module-records",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 158168,
+          "sha256": "88ff1c7b5f9fe74a11464454753647847fe77ad5fab3910da7a68534b739795a",
+          "startMs": 1709.4951171875,
+          "responseEndMs": 2224,
+          "bodyEndMs": 2233.5
+        },
+        {
+          "path": "/api/module-records",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 68329,
+          "sha256": "7f5069872b84549947798f0710d3d8b74c5c885cb53b5ca3c9eab77c4eb60956",
+          "startMs": 2226.595947265625,
+          "responseEndMs": 2224,
+          "bodyEndMs": 2481.5
+        },
+        {
+          "path": "/api/warehouses",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 1220244,
+          "sha256": "ff651ff24cbad33c4dc08899172631b67526d340eab3b0c25d54baf423b66ef1",
+          "startMs": 1580.881103515625,
+          "responseEndMs": 3389.6000000089407,
+          "bodyEndMs": 3450.5
+        }
+      ],
+      "resources": [
+        {
+          "path": "/_next/static/css/index.D-gEyR9I.css",
+          "startMs": 112.40000000596046,
+          "endMs": 1047.6000000089407,
+          "decodedBytes": 206570,
+          "priority": "VeryHigh"
+        },
+        {
+          "path": "/_next/static/css/page.qaacccFe.css",
+          "startMs": 112.6000000089407,
+          "endMs": 243.6000000089407,
+          "decodedBytes": 8328,
+          "priority": "VeryHigh"
+        },
+        {
+          "path": "/_next/static/css/SecondFactor.C6JVrObJ.css",
+          "startMs": 112.70000000298023,
+          "endMs": 217.70000000298023,
+          "decodedBytes": 1054,
+          "priority": "VeryHigh"
+        },
+        {
+          "path": "/_next/static/css/WorkspaceShared.K9eVjj4M.css",
+          "startMs": 112.70000000298023,
+          "endMs": 295.70000000298023,
+          "decodedBytes": 17744,
+          "priority": "VeryHigh"
+        },
+        {
+          "path": "/_next/static/css/DailyWorkReports.CDwYFSb-.css",
+          "startMs": 112.79999999701977,
+          "endMs": 307.90000000596046,
+          "decodedBytes": 19892,
+          "priority": "VeryHigh"
+        },
+        {
+          "path": "/_next/static/chunks/index-D3k_gisr.js",
+          "startMs": 112.90000000596046,
+          "endMs": 1117.6000000089407,
+          "decodedBytes": 224201,
+          "priority": "High"
+        },
+        {
+          "path": "/_next/static/chunks/WorkspaceShared-Da3ykqgU.js",
+          "startMs": 113.6000000089407,
+          "endMs": 1117.7999999970198,
+          "decodedBytes": 24126,
+          "priority": "High"
+        },
+        {
+          "path": "/_next/static/chunks/DailyWorkReports-CKsZBikT.js",
+          "startMs": 114.1000000089407,
+          "endMs": 1351.2000000029802,
+          "decodedBytes": 49881,
+          "priority": "High"
+        },
+        {
+          "path": "/_next/static/chunks/PerformanceReviewView-gMRIwWKg.js",
+          "startMs": 125.70000000298023,
+          "endMs": 1445.2000000029802,
+          "decodedBytes": 1284,
+          "priority": "High"
+        },
+        {
+          "path": "/_next/static/chunks/ProductionPerformanceReviewView-Dj7POuf5.js",
+          "startMs": 126.29999999701977,
+          "endMs": 1452.7999999970198,
+          "decodedBytes": 9841,
+          "priority": "High"
+        },
+        {
+          "path": "/fonts/Vazir.ttf",
+          "startMs": 1062.7999999970198,
+          "endMs": 1397.4000000059605,
+          "decodedBytes": 84096,
+          "priority": "VeryHigh"
+        },
+        {
+          "path": "/_next/static/css/ReportChart.B5hCQptX.css",
+          "startMs": 1571.7000000029802,
+          "endMs": 1677.6000000089407,
+          "decodedBytes": 1416,
+          "priority": "VeryHigh"
+        }
+      ],
+      "runtimeDiagnostics": {
+        "pageErrors": 0,
+        "consoleErrors": 0,
+        "hydrationErrors": 0,
+        "cspConsoleErrors": 0,
+        "expectedLocalBlockedResourceErrors": 0,
+        "unexpectedConsoleErrors": 0
+      },
+      "businessUnchanged": true,
+      "sourceUntouched": true
+    },
+    {
+      "source": "reports-content-final-closure-real-ancillary-audit-20261030/metrics.json",
+      "kind": "audit",
+      "completeMs": 2467.7999999970198,
+      "bodyFinishedMs": 2397.5,
+      "domMatchMs": 2467.7999999970198,
+      "apis": [
+        {
+          "path": "/api/auth/me",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 6550,
+          "sha256": "c6877825ac5e3875dc41b0faaf956b93e0e3e6395424044f451b29c21e3e2160",
+          "startMs": 1465.794921875,
+          "responseEndMs": 1718.0999999940395,
+          "bodyEndMs": 1796.5
+        },
+        {
+          "path": "/api/files",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 1488,
+          "sha256": "99638c42a2429abed60fd44480365aaac5372f75f7e2975bb536f74d21642a46",
+          "startMs": 1728.862060546875,
+          "responseEndMs": 1827,
+          "bodyEndMs": 1834.5
+        },
+        {
+          "path": "/api/auth/activity",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 11,
+          "sha256": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
+          "startMs": 1804.266845703125,
+          "responseEndMs": 1906.5999999940395,
+          "bodyEndMs": 1917.5
+        },
+        {
+          "path": "/api/appearance",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 52,
+          "sha256": "887175287989c5622a940e4bab9947cfaf61b8db77b02d0c58f5393b15701287",
+          "startMs": 1798.921875,
+          "responseEndMs": 1906.2000000029802,
+          "bodyEndMs": 1918.5
+        },
+        {
+          "path": "/api/push",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 350,
+          "sha256": "2bb473f6c89e43b7cc279c2a9850336622a36010eb92495dc6f1d0eaf2edd176",
+          "startMs": 1798.35302734375,
+          "responseEndMs": 1906.5,
+          "bodyEndMs": 1918.5
+        },
+        {
+          "path": "/api/notifications",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 43381,
+          "sha256": "455dfeac725be0b303902a2af1c007445d48d44c8359f17e29c1fcdb3b3deb93",
+          "startMs": 1800.949951171875,
+          "responseEndMs": 1967.5999999940395,
+          "bodyEndMs": 1972.5
+        },
+        {
+          "path": "/api/audit-log",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 16711,
+          "sha256": "0b69efb9c57287990477f462d518c5b6279d05ad2791610e0b3ce03f971b21f0",
+          "startMs": 2291.472900390625,
+          "responseEndMs": 2395.2999999970198,
+          "bodyEndMs": 2397.5
+        }
+      ],
+      "resources": [
+        {
+          "path": "/_next/static/css/index.D-gEyR9I.css",
+          "startMs": 115.20000000298023,
+          "endMs": 1043.3999999910593,
+          "decodedBytes": 206570,
+          "priority": "VeryHigh"
+        },
+        {
+          "path": "/_next/static/css/page.qaacccFe.css",
+          "startMs": 115.5,
+          "endMs": 247.5,
+          "decodedBytes": 8328,
+          "priority": "VeryHigh"
+        },
+        {
+          "path": "/_next/static/css/SecondFactor.C6JVrObJ.css",
+          "startMs": 115.59999999403954,
+          "endMs": 218.09999999403954,
+          "decodedBytes": 1054,
+          "priority": "VeryHigh"
+        },
+        {
+          "path": "/_next/static/css/DailyWorkReports.CDwYFSb-.css",
+          "startMs": 115.70000000298023,
+          "endMs": 309.8999999910593,
+          "decodedBytes": 19892,
+          "priority": "VeryHigh"
+        },
+        {
+          "path": "/_next/static/css/WorkspaceShared.K9eVjj4M.css",
+          "startMs": 115.70000000298023,
+          "endMs": 309.5,
+          "decodedBytes": 17744,
+          "priority": "VeryHigh"
+        },
+        {
+          "path": "/_next/static/chunks/index-D3k_gisr.js",
+          "startMs": 115.8999999910593,
+          "endMs": 1123.2000000029802,
+          "decodedBytes": 224201,
+          "priority": "High"
+        },
+        {
+          "path": "/_next/static/chunks/WorkspaceShared-Da3ykqgU.js",
+          "startMs": 117.29999999701977,
+          "endMs": 1121.2999999970198,
+          "decodedBytes": 24126,
+          "priority": "High"
+        },
+        {
+          "path": "/_next/static/chunks/DailyWorkReports-CKsZBikT.js",
+          "startMs": 117.79999999701977,
+          "endMs": 1366,
+          "decodedBytes": 49881,
+          "priority": "High"
+        },
+        {
+          "path": "/_next/static/chunks/ManagementReportsView-Cbk7rOhn.js",
+          "startMs": 130.5,
+          "endMs": 1511.7999999970198,
+          "decodedBytes": 37255,
+          "priority": "High"
+        },
+        {
+          "path": "/_next/static/chunks/AuditReport-PWaLEWbf.js",
+          "startMs": 133.20000000298023,
+          "endMs": 1701.7999999970198,
+          "decodedBytes": 10495,
+          "priority": "High"
+        },
+        {
+          "path": "/fonts/Vazir.ttf",
+          "startMs": 1057.3999999910593,
+          "endMs": 1418.0999999940395,
+          "decodedBytes": 84096,
+          "priority": "VeryHigh"
+        },
+        {
+          "path": "/_next/static/css/ReportChart.B5hCQptX.css",
+          "startMs": 1727,
+          "endMs": 1826.3999999910593,
+          "decodedBytes": 1416,
+          "priority": "VeryHigh"
+        }
+      ],
+      "runtimeDiagnostics": {
+        "pageErrors": 0,
+        "consoleErrors": 0,
+        "hydrationErrors": 0,
+        "cspConsoleErrors": 0,
+        "expectedLocalBlockedResourceErrors": 0,
+        "unexpectedConsoleErrors": 0
+      },
+      "businessUnchanged": true,
+      "sourceUntouched": true
+    }
+  ]
+}

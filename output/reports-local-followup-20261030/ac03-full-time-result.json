@@ -1,0 +1,137 @@
+{
+  "localOnly": true,
+  "bead": "bpa_erp-apk.4.1.7",
+  "scope": "RPT01 AC02 UTC and AC03 full daily submitted timestamp; no API, storage or business-rule changes",
+  "actualRed": {
+    "unitFailed": 3,
+    "browserFailed": 1,
+    "actual": "۱۲:۳۰",
+    "expected": "۱۴۰۵/۰۸/۰۷ ۱۲:۳۰:۰۷"
+  },
+  "green": {
+    "unit": 3,
+    "focused": 65,
+    "uniqueBrowserTests": 9,
+    "browserFiles": 3,
+    "timezoneWidthCases": 6,
+    "binaryExports": 18,
+    "fail": 0,
+    "skip": 0,
+    "liveSamples": 0
+  },
+  "browserProof": "output/reports-local-followup-20261030/clock-parity/run-1793367989127/summary.json",
+  "files": [
+    {
+      "path": "app/sections/DailyWorkReports.tsx",
+      "sha256": "701d9f04ed375be9cc91049e7a4b05b6f68b3e714d2e3ba958c81f3b9df33896"
+    },
+    {
+      "path": "tests/daily-report-display-time.test.mjs",
+      "sha256": "35688166d361b389e53b49486fa2ade0b98b12a6ab6f8b423f96cf995a142587"
+    },
+    {
+      "path": "tests/report-clock-parity.browser.test.mjs",
+      "sha256": "32844e55249f49c64ce7d61f8ffc450899a92da9cd0ed11d9ad2593816500ad4"
+    },
+    {
+      "path": "tests/fixtures/report-clock-parity-harness.tsx",
+      "sha256": "b358ce07f9c7e051eb6b4c42bdb4ebc49c0a74d56476171536c8b364d4fa214c"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/remaining-ac-audit.md",
+      "sha256": "1f490a015c7b370a166b5988bb68a653d18a23365876572f4e53ff5ebcd7e37a"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/ac03-full-time-unit-red.log",
+      "sha256": "aafc2f906098643aae49f747929fbf02930fb2564c1eee11ff52aa7073aea954"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/ac03-full-time-browser-red.log",
+      "sha256": "2b21914a8f8ed1c3a2ea0d9feced4307722909300d064258d9344521eee9ede4"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/ac03-full-time-unit-green.log",
+      "sha256": "8ab1cb6b193aa47ecc29bd12a09a342f46c7a1bf360699ee97070524c784d396"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/ac03-full-time-browser-green.log",
+      "sha256": "2df42a8d440bacb5d4523c03936bd1f699f87a3d597ec9046c51902b6c2b5af2"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/ac03-full-time-focused-green.log",
+      "sha256": "aca693a3b6e34b2d0f94b6dbe3f71a825384689a52706f6116b03e3bc083dbb5"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/ac03-full-time-browser-regression.log",
+      "sha256": "e5741c455c97cd4dd65c5d1c29447e159aff67797e72ee1333dc3f548aef9931"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/ac03-full-time-browser-regression/summary.json",
+      "sha256": "d612d74a843ed1fb5498f58a95768e3a510445f687ccf4a04b423f55dd2aea27"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/ac03-full-time-browser-regression/report-clock-parity.browser.test.mjs.log",
+      "sha256": "115bd81cb5e36b4cc6ce3a734bdf5e552091c31e19ad59a23d9fd58720e756e9"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/ac03-full-time-browser-regression/daily-report-shell.browser.test.mjs.log",
+      "sha256": "3de8064b56af492d95d1ae2b4baaf6ab2163efefd282e5029486e292d5801a31"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/ac03-full-time-browser-regression/daily-report-mobile-unread.browser.test.mjs.log",
+      "sha256": "2890121d8b84733e850b429e8b170185cb57a5c5a9899a2fc02fe971197baeac"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/clock-parity/run-1793367989127/detail-Asia-Tehran-1440.png",
+      "sha256": "a5f66963745037144ba1f5802410f209df41ddfc385cad347b7334f323c06ca4"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/clock-parity/run-1793367989127/detail-Asia-Tehran-390.png",
+      "sha256": "e5de9fa9847bfafb7fb6bd4d99e8937e7c256b6caff4503b7a76e013ddd483a2"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/clock-parity/run-1793367989127/detail-Europe-Berlin-1440.png",
+      "sha256": "b9acd823c1a5e25afb4465aefdd82cac0a39787da3eac38f2a0c02d3741270ae"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/clock-parity/run-1793367989127/detail-Europe-Berlin-390.png",
+      "sha256": "e5de9fa9847bfafb7fb6bd4d99e8937e7c256b6caff4503b7a76e013ddd483a2"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/clock-parity/run-1793367989127/detail-UTC-1440.png",
+      "sha256": "6016bdb58ff34399b5eb48e3720ba50474a670a52b1909547b1d65dd637671d8"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/clock-parity/run-1793367989127/detail-UTC-390.png",
+      "sha256": "e5de9fa9847bfafb7fb6bd4d99e8937e7c256b6caff4503b7a76e013ddd483a2"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/clock-parity/run-1793367989127/list-Asia-Tehran-1440.png",
+      "sha256": "32330e64776c72fe82720447d9e88c52532954377e428921495ab60c511376d4"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/clock-parity/run-1793367989127/list-Asia-Tehran-390.png",
+      "sha256": "f890a463b66fafec57dc6a9730266c9d156118d4e2a75eae4d6ab5d5b186202e"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/clock-parity/run-1793367989127/list-Europe-Berlin-1440.png",
+      "sha256": "32330e64776c72fe82720447d9e88c52532954377e428921495ab60c511376d4"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/clock-parity/run-1793367989127/list-Europe-Berlin-390.png",
+      "sha256": "f890a463b66fafec57dc6a9730266c9d156118d4e2a75eae4d6ab5d5b186202e"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/clock-parity/run-1793367989127/list-UTC-1440.png",
+      "sha256": "6a27f1c711133a8b89b48717b22e60b4edd5d245d4a31508eb54075bb7d59e17"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/clock-parity/run-1793367989127/list-UTC-390.png",
+      "sha256": "f890a463b66fafec57dc6a9730266c9d156118d4e2a75eae4d6ab5d5b186202e"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/clock-parity/run-1793367989127/summary.json",
+      "sha256": "dfb0462f63b5effb388920444c98739f2de657fcf0743d2139f696181c701a5b"
+    }
+  ]
+}

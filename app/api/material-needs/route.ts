@@ -1,0 +1,55 @@
+import {purchaseReadScope} from '../../../db/purchase-access';
+import {decoratePurchaseSupply} from '../../lib/purchase-shortage-source.mjs';
+import {canReadMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
+import { getRuntimeD1 } from "../../../db/runtime-schema";
+import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import {productionSupplyProjection} from '../../lib/production-supply.mjs';
+import {readInjectionEligibility} from '../../lib/injection-mold-catalog.mjs';
+
+// A read projection for MRP. This does not grant access to production planning,
+// warehouse movements, personnel, suppliers, notes, or document editing.
+export async function GET(request: Request) {
+  try {
+    const user = await requireSessionUser(request);
+    await requireRolePermission(user, "material-needs", "view");
+    const d1 = getRuntimeD1();
+    const parentPlanVisible = canReadMonthlyPlan(user);
+    const bomColumns = await d1.prepare("PRAGMA table_info(bom_lines)").all<{name:string}>();
+    const catalogColumn = bomColumns.results.some(column=>column.name==='catalog_item_id') ? 'catalog_item_id' : "''";
+    const manager = isProductionManager(user) || user.roleTitle.includes("سرپرست انبارها");
+    const stockScope = `w.is_active=1 AND (?=1 OR w.keeper_user_id=? OR EXISTS (
+      SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id=w.id AND a.user_id=? AND a.can_view=1))`;
+    const [plans, products, revisions, lines, items, catalog] = await Promise.all([
+      parentPlanVisible ? d1.prepare(`SELECT id,plan_code AS planCode,product_name AS productName,target_count AS targetCount,status
+        FROM production_plans WHERE status='active' ORDER BY plan_code,id`).all() : Promise.resolve({results:[]}),
+      d1.prepare(`SELECT id,code,name,family,variant,bom_status AS bomStatus,is_active AS isActive
+        FROM products ORDER BY code,id`).all(),
+      d1.prepare(`SELECT id,product_id AS productId,revision_no AS revisionNo,status
+        FROM bom_revisions ORDER BY product_id,revision_no DESC`).all(),
+      d1.prepare(`SELECT id,bom_revision_id AS bomRevisionId,section,item_name AS itemName,
+        item_code AS itemCode,${catalogColumn} AS catalogItemId,quantity,unit FROM bom_lines ORDER BY id`).all(),
+      d1.prepare(`SELECT i.id,i.warehouse_id AS warehouseId,i.catalog_item_id AS catalogItemId,
+        i.item_name AS itemName,i.unit,i.lot_number AS lotNumber,i.current_qty AS currentQty
+        FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id WHERE ${stockScope}
+        ORDER BY i.id`).bind(Number(manager), user.id, user.id).all<{id:string;warehouseId:string;catalogItemId:string;itemName:string;unit:string;lotNumber:string;currentQty:number}>(),
+      d1.prepare(`SELECT id,code,name,category,base_unit AS baseUnit,is_active AS isActive
+        FROM inventory_catalog ORDER BY code,id`).all<{id:string;code:string;name:string;category:string;baseUnit:string;isActive:number}>(),
+    ]);
+    const issuedOrders = parentPlanVisible ? [] : (await d1.prepare(`SELECT id,order_code AS orderCode,product_name AS productName,bom_revision_id AS bomRevisionId,bom_revision_no AS bomRevisionNo,target_count AS targetCount,status
+      FROM production_orders WHERE status='released' ORDER BY created_at DESC,id`).all()).results;
+    const permitted=manager||user.id==='usr-abdoli'?null:(await d1.prepare(`SELECT w.id FROM warehouses w WHERE ${stockScope}`).bind(Number(manager),user.id,user.id).all<{id:string}>()).results.map(r=>r.id);
+    const supplyProjection=await productionSupplyProjection(d1,{warehouseIds:permitted});
+    const injectionEligibility=await readInjectionEligibility(d1);
+    const purchaseOrders=await decoratePurchaseSupply(d1,supplyProjection.orders,await purchaseReadScope(user,'p'));
+    return Response.json({ parentPlanVisible,actorId:user.id, issuedOrders,supplyOrders:purchaseOrders.map(({allocations,...row}:any)=>({...row,lines:row.lines.map((line:any)=>({...line,injection:injectionEligibility.get(line.catalogItemId)||{status:'unmapped',molds:[],reason:'هویت کاتالوگ قطعه پیدا نشد.'}}))})),supplyIssues:supplyProjection.issues,canReserve:parentPlanVisible, plans: plans.results, products: products.results, revisions: revisions.results,
+      lines: lines.results, items: items.results,
+      catalogItems: catalog.results.map(row => ({...row,
+        onHandQty:items.results.filter(item=>item.catalogItemId===row.id).reduce((sum,item)=>sum+Number(item.currentQty||0),0),
+      })), stockScope: "permitted-active-warehouses",
+    }, {headers: {"Cache-Control":"private, no-store"}});
+  } catch (error) {
+    const message=error instanceof Error?error.message:"دریافت اطلاعات کسری مواد انجام نشد.";
+    return Response.json({error:message==="ROLE_PERMISSION_DENIED"?"دسترسی مشاهده کسری مواد برای شما فعال نیست.":message},
+      {status:message==="AUTH_REQUIRED"?401:message==="ROLE_PERMISSION_DENIED"?403:500});
+  }
+}

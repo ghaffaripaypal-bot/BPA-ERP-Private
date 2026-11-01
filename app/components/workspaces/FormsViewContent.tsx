@@ -1,0 +1,1461 @@
+"use client";
+import {loadAlertSources} from '../../lib/alert-sources.mjs';
+import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
+import {ReportSourceLink} from '../../components/ReportSourceLink';
+import LeaveEntitlement from '../../components/LeaveEntitlement';
+import {VarianceOrderPicker} from '../../components/VarianceOrderPicker';
+import type {EntitlementBalance} from '../../lib/leave-entitlement.mjs';
+import {createPayrollResponseGate,payrollFormSnapshot} from "../../lib/payroll-response-state.mjs";
+import {isDaneshDeferredLine} from '../../lib/assembly-label-handoff.mjs';
+import {PHYSICAL_PACKAGING_VERSION,splitPhysicalPackaging} from '../../lib/physical-packaging-policy.mjs';
+import {PAYROLL_INPUT_COLUMNS} from "../../lib/payroll-input-template.mjs";
+import {ManagerDailyLog} from "../../sections/ManagerDailyLog";
+import {loadWarehouseLedgerExport} from '../../lib/warehouse-ledger-export.mjs';
+import {PAYROLL_MONEY_POLICY,PAYROLL_MONEY_COLUMNS,assertPayrollInputTemplate,assertPayrollRialHeaders} from "../../lib/payroll-money-unit.mjs";
+import {readWarehouseLedgerFilters,writeWarehouseLedgerFilters,type WarehouseLedgerFilters} from '../../lib/warehouse-ledger-filters.mjs';
+import {releaseCanReceive} from "../../lib/qc-receipt-policy.mjs";
+import {PurchaseCatalogPicker} from "../../components/PurchaseCatalogPicker";
+import {NewPasswordConditions} from "../../components/NewPasswordConditions";
+import {ActiveSessions} from '../../components/ActiveSessions';
+import {PersonnelIban} from "../../components/PersonnelIban";
+import {dailyReportPolicy} from '../../lib/daily-report-policy.mjs';
+import {flushSync} from "react-dom";
+import {readLabelHandoff,packagingHandoffLines,calculateHandoffLabelQuantity} from '../../lib/assembly-label-handoff.mjs';
+import {productionDeliveryPresentation} from '../../lib/production-delivery-presentation.mjs';
+import {summarizeSupply} from '../../lib/production-supply-summary.mjs';
+import {formatStockQuantity} from '../../lib/stock-quantity.mjs';
+import {productionEntryAvailability} from "../../lib/production-entry-availability.mjs";
+import {canReadMonthlyPlan} from '../../lib/monthly-plan-policy.mjs';
+import {canReadFlowReport} from '../../lib/flow-report-policy.mjs';
+import {PackagingReceiptPanel, type PackagingPendingReceipt} from '../../components/PackagingReceiptPanel';
+import {InjectionMaterialDeliveryDialog} from "../../components/InjectionMaterialDeliveryDialog";
+import {withStaplerPackagingRequirements} from "../../lib/stapler-packaging-rules.mjs";
+import {calculatePackagingConsumption,packagingMaterialKind} from '../../lib/packaging-consumption.mjs';
+import {downloadErpWorkbook} from '../../lib/erp-workbook.mjs';
+import {InjectionPlanCards} from "../../components/InjectionPlanCards";
+import {injectionProgramWindow} from "../../lib/injection-program-window.mjs";
+import "../../injection-workspace.css";
+import {WorkspaceHeading,WorkspaceSubnav,ActionButton} from "../../components/Workspace";
+import "../../design-system.css";
+import "../../reports-uiux.css";
+import {CollectionFilterStatus} from '../../components/CollectionFilterStatus';
+import '../../components/collection-filter-status.css';
+import {SortableTable} from '../../components/SortableTable';
+import {loadReportData,reportSources} from '../../lib/management-report-data.mjs';
+import {createDisplayClock,observeDisplayFetch,bindDisplayClockLifecycle,displayClockLabel} from '../../lib/display-clock.mjs';
+import type {DisplayClock,ClockReading,DisplayClockSample} from '../../lib/display-clock.mjs';
+import {matchesPurchaseList,purchasePersonKey} from '../../lib/purchase-list-filters.mjs';
+import {reportRangeError,inReportRange} from '../../lib/management-report-filters.mjs';
+import {reportLabel,reportTimestamp} from '../../lib/report-labels.mjs';
+import {formatReportInstant} from '../../lib/report-time.mjs';
+import {ReportTable} from '../../components/ReportTable';
+import {performanceStandards} from '../../lib/production-standards.mjs';
+import DetailedAccessEditor from "../../components/DetailedAccessEditor";
+import {permissionAllows} from "../../lib/access-policy.mjs";
+import {leakTestParts,duplicateProductionOriginal,productionRecordStatus,productionRecordStatusLabels,supportActivities,disassemblyActivity,activityProducts,isSharedTrocar,sharedTrocarName,requestStockLabel} from '../../lib/production-activity.mjs';
+import {GramWeightField,InjectionMachineMoldFields} from "../../components/InjectionEntryFields";
+import {InjectionConsumptionFields} from '../../components/InjectionConsumptionFields';
+import {InjectionColorDescriptions,InjectionStopsEditor,InjectionDailySummary} from "../../components/InjectionDailyFields";
+import {InjectionStatsEditor} from '../../sections/InjectionStatsEditor';
+import {IndependentProductionStatistics} from '../../sections/IndependentProductionStatistics';
+import {RECORD_MODE_STATISTICS,canRecordIndependentStatistics,productionRecordModeForUser,isStatisticsRecord} from '../../lib/production-record-mode.mjs';
+import {DuplicateProductionCancel,ProductionRecordEditor,ProductionEditHistory,PersonnelWorkRecords,ProductionConsumptionStatus,type ProductionConsumption} from '../../sections/ProductionEdits';
+import {canBackgroundRefresh,installBackgroundRefresh} from "../../lib/background-refresh.mjs";
+import {committedPurchase,mergeCommittedPurchases,purchaseSnapshotCaughtUp} from "../../lib/purchase-committed-state.mjs";
+import {injectionPlansForTab} from '../../lib/injection-workflow-policy.mjs';
+import {injectionOperationFetch,deadlineFetch} from '../../lib/injection-plan-client.mjs';
+import {loadInitialSession} from '../../lib/session-startup.mjs';
+import {FinanceAmounts,FinanceAmountForm,FinanceAmountSubmit,FinanceTransactionReview} from "../../components/FinanceAmounts";
+import {DetailDrawer} from "../../components/DetailDrawer";
+import {MonthlyRecordValue} from '../../components/MonthlyRecordValue';
+import {CollectionTable} from "../../components/CollectionTable";
+import {LazyDetails} from "../../components/LazyDetails";
+import {readableError,statusText,traceText,installPersianValidation,tableSearchText} from "../../lib/ui-feedback.mjs";
+import {advanceMatchesSearch,summarizePayrollAdvances} from "../../lib/payroll-advance.mjs";
+import {moneyEdit,normalizeFinanceSearch} from "../../lib/money-input.mjs";
+import {financeLedgerWindow} from "../../lib/finance-ledger-window.mjs";
+import {DailyWorkReports,DailyReportReminder} from '../../sections/DailyWorkReports';
+import {leaveCategoryLabels} from "../../lib/personnel-summary.mjs";
+import {sortPersonnel,leaveBalanceLabel,LEAVE_DAY_MINUTES} from "../../lib/payroll-leave.mjs";
+import {purchaseSmsNotice} from "../../lib/purchase-sms-result.mjs";
+import {completeSmsTest} from "../../lib/sms-diagnostics.mjs";
+import { reconcileFinanceRows } from "../../lib/finance-reconciliation.mjs";
+import qcProductionSources from '../../data/qc-production-sources.json';
+import {qcProductionChoices} from '../../lib/qc-entry.mjs';
+import {Time24Picker} from '../../components/Time24Picker';
+import {FormReview,focusReviewTarget,type FormIssue} from "../../components/FormReview";
+import {refreshCommittedRecord,productionExitReview} from "../../lib/form-review.mjs";
+import {formFingerprint,markFormSaved,requestFormContextChange,changeFormSelect,requestWorkspaceChange} from "../../lib/form-context.mjs";
+import {installAppHistory,pushAppLocation,replaceAppLocation} from "../../lib/app-history.mjs";
+import {purchaseReceiptQuantity,purchaseItemsReview,purchaseQuantity,purchaseProgress,purchaseReceiptDraft,purchaseDelayLabel} from "../../lib/purchase-form.mjs";
+import {PurchaseProgress} from "../../components/PurchaseProgress";
+import {PurchaseReceiptEditor,PurchaseReceiptReadback,type PurchaseReceiptState,type PurchaseReceiptInput,type PurchaseDelay} from "../../components/purchase-receipt";
+import {PurchaseCleanroomCustody} from "../../components/PurchaseCleanroomCustody";
+import {warehouseQuantity,warehouseFormReview,clearDeliveredDraft} from "../../lib/warehouse-form.mjs";
+import {selectCleanroomRequests} from '../../lib/cleanroom-request-list.mjs';
+import {warehouseCatalog} from '../../lib/warehouse-catalog.mjs';
+import {qcSection, qcSections} from '../../lib/qc-workspace.mjs';
+import {injectionStatusLabels,isInjectionExecutor} from '../../lib/injection-workflow-policy.mjs';
+import {ProductionProgressReport} from '../../sections/ProductionProgressReport';
+import {NotificationCenter} from "../../components/NotificationCenter";
+import {RoleWorkbench,type WorkbenchTask} from "../../sections/RoleWorkbench";
+import {workbenchTarget} from "../../lib/workbench-navigation.mjs";
+import {AppearanceProvider,AppearanceSettings} from '../../components/Appearance';
+import {PushProvider,PushPreferences} from '../../components/PushPreferences';
+import {findVisibleWorkbenchTarget} from '../../lib/workbench-focus.mjs';
+import {PurchaseAttachment} from "../../components/PurchaseAttachment";
+import { operationFetch } from "../../lib/operation-request.mjs";
+import { OperationRecovery } from "../../components/OperationRecovery";
+import { isStaplerPilotProduct } from "../../lib/stapler-output.mjs";
+import { productionPeriod, periodHasEnded, sameProductionMonth } from "../../lib/production-period.mjs";
+import { containDialogFocus } from "../../lib/dialog-focus.mjs";
+import { cleanroomMatches, validDelivery, deliveryReview } from "../../lib/cleanroom-matching.mjs";
+import { PersonnelPicker } from "../../sections/PersonnelPicker";
+import { helperMinutes, moduleLaborMinutes, moduleParticipants, laborSummary } from "../../lib/module-labor.mjs";
+import { definitionRequest } from "../../lib/qc-definition-request.mjs";
+import { displayDigits, reportFilterSummary } from "../../lib/display-format.mjs";
+import {cleanroomProductionQuantity,cleanroomProductionReport,cleanroomReportSheets,cleanroomProductionLot} from '../../lib/cleanroom-production-report.mjs';
+import { STAPLER_STAGES } from "../../lib/stapler-pilot.mjs";
+import { roleAllowsView } from "../../lib/role-policy.mjs";
+import { isQaOwner, QA_ROLE_TITLE } from "../../lib/qa-role.mjs";
+import {planCalendarIssue,productionDateKey,OPEN_PURCHASE_STATES,OPEN_CLEANROOM_STATES} from '../../lib/factory-integrity.mjs';
+import {canReadScopedKpis} from '../../lib/report-plan-scope-client.mjs';
+import {LoginMethods,SmsLogin} from '../../components/LoginMethods';
+import {SecondFactorPrompt,SecondFactorSettings} from '../../components/SecondFactor';
+import {watchIdleSession} from '../../lib/idle-session.mjs';
+import {BomCalculationWarning} from '../../components/BomCalculationWarning';
+import {safeBomAmount} from '../../lib/bom-amount.mjs';
+import { bomReadiness } from "../../lib/definition-readiness.mjs";
+import { parseIntegerInput } from "../../lib/integer-input.mjs";
+import { buildModuleContext, moduleReturnParts, moduleWasteParts, modulePartLabel, previousModuleSources, parseReturnDetails, updateDetailRow, qualityYield, belongsToModule as matchesBomModule } from "../../lib/module-context.mjs";
+import {SupportWorkFields,emptySupportWork} from '../../components/SupportWorkFields';
+import {
+  FormEvent,
+  Fragment,
+  InputHTMLAttributes,
+  lazy,
+  ReactNode,
+  Suspense,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { WorkBook } from "xlsx-js-style";
+import {
+  authoritativeInjectionMolds,
+  isAssemblyPersonnel,
+  modulesForProduct,
+} from "../../data/factory-source-data";
+import {
+  commitSelectValue,
+  filterSelectOptions,
+  nextEnabledOptionIndex,
+  normalizeSelectSearch,
+  shouldUseSelectSearch,
+} from "../../lib/select-search.mjs";
+import {
+  extractAttendanceBlockIdentity,
+  isDailyLeaveStatus,
+} from "../../lib/personnel-identity.mjs";
+import {
+  OFFICIAL_CRITERIA_GAP_MESSAGE,
+  applyProductionEditorAction,
+  choosePersonnelId,
+  createProductionInspection,
+  deriveProductionParameterStatus,
+  resolveInProcessCriteria,
+  validateProductionChildren,
+} from "../../lib/production-inspection.mjs";
+import type {
+  ProductionInspectionRow,
+  ProductionWasteRow,
+} from "../../lib/production-inspection";
+import type {View,ActionDialogField,ActionDialogOptions,MasterDefinition,ModuleRecord,FactoryUser,RolePermission,ChatMode,BackupHistory,PersonnelRecord,WorkShift,PayrollEntry,AttendanceRecord,PersonnelLeave,PayrollAdvance,PayrollImportBatch,FinanceAccount,FinanceTransaction,ApiToken,AuditEvent,MaintenanceCount,Warehouse,InventoryItem,PackagingStockItem,CleanroomStockItem,InventoryCatalogItem,InventoryMovement,InventoryCardex,TransferPermissions,WarehousePermissions,WarehouseAccess,InventoryCount,InventoryCountLine,InventoryCountHistory,ConsumptionVarianceOrder,ConsumptionVarianceRow,ConsumptionVarianceReport,CatalogProduct,BomRevision,BomLine,FormCorrection,PurchaseRequest,SmsRelayRequest,PurchaseHistory,WarehouseTransfer,QualityRelease,QcTemplateItem,QcTemplate,ProductionCriteriaTemplate,QcInspectionResult,QcInspection,NonconformityHistory,Nonconformity,NcrPerson,MonthlyReportRow,MonthlyReport,MonthlyClosing,MonthlyClosingHistory,UserNotification,InjectionWeeklyPlan,InjectionMaterial,InjectionMaterialRequest,ProductionPlanRecord,ProductionOrder,CleanroomRequestLine,CleanroomMaterialRequest,CleanroomRequestHistory,PackagingSource,PackagingConsumption,PackagingBatch,SterileDispatch,LotTraceEvent,LotTrace,WorkflowRecord,ProductionPersonnel,NavGroup,IntegerInputProps,PerformanceStandard,PayrollTab,DailyFormTab,InjectionTab,IssuedMaterialOrder,MaterialNeedsSnapshot,ActionAlert,ManagementReportTab} from './WorkspaceTypes';
+import {ProductionSupplyPanel,XLSX,loadXlsx,writeRtlWorkbook,ActionDialog,useActionDialog,DataFeedback,readApiJson,navItems,roleVisibleViews,userVisibleViews,IntegerInput,userCan,formatNumber,UserAvatar,allowedWorkflowTypes,persianDateFormatter,jalaliMonths,jalaliWeekdays,jalaliDateCache,jalaliParts,toJalaliString,normalizeJalaliDate,findGregorianDate,JalaliDatePicker,auditWarehouseTabs,auditFinanceTabs,auditPayrollTabs,auditDailyFormTabs,auditInjectionTabs,AuditRouteDirectory} from "./WorkspaceShared";
+import {QcSourceImport,AuditReport,ManualAttendance,BankReconciliationPanel,FinanceCounterpartyPicker,FinanceCounterpartiesPanel,PhysicalPackagingPanel,SterileCasePanel,AssemblyOpeningStock,ComponentProcessing,FlowReconciliationReport,ReadyProductPackaging,InjectionBatchForm,CatalogIdentityPanel,PersonnelSummary,ProductionKpiScopePanel,OperationFeedback,maintenanceTableLabels,emptyProductionInspection,isOperationalQcTemplate,useMasterDefinitions,moldOptions,injectionMaterials,colorOptions,scrapReasonOptions,partsForModule,catalogProductForPlan,qcChecklist,MAX_ATTACHMENT_BYTES,uploadPrivateAttachment,deliverSignedSmsRelay,workflowTabs,formatJalaliDateTime,jalaliMonthHasEnded,jalaliDateRange,PayrollPeriodPicker,JalaliMonthPicker,OperationDetails,effectiveWorkMinutes,parseBomQuantity,bomLineUnit,normalizeMaterialKey,normalizeMaterialUnit,convertMaterialQuantity,calculateMaterialNeeds,isPackagingBomLine} from './WorkspacePrivate';
+
+
+export function FormsViewContent({
+  initialFormType = "production",
+  initialOrderId = "",
+  onFormTypeChange,
+  plans,
+  productionOrders,
+  currentUser,
+  records,
+  products,
+  revisions,
+  bomLines,
+  personnel,
+  productionCriteriaTemplates,
+  warehouses,
+  onChanged,
+}: {
+  initialFormType?: DailyFormTab;
+  initialOrderId?: string;
+  onFormTypeChange?: (formType: DailyFormTab) => void;
+  plans: ProductionPlanRecord[];
+  productionOrders: ProductionOrder[];
+  cleanroomRequests: CleanroomMaterialRequest[];
+  currentUser: FactoryUser;
+  records: WorkflowRecord[];
+  products: CatalogProduct[];
+  revisions: BomRevision[];
+  bomLines: BomLine[];
+  personnel: ProductionPersonnel[];
+  productionCriteriaTemplates: ProductionCriteriaTemplate[];
+  warehouses: Warehouse[];
+  items: InventoryItem[];
+  onChanged: () => Promise<void>;
+}) {
+  const { openDialog, dialogNode } = useActionDialog();
+  const canChoosePhysicalMode=canRecordIndependentStatistics(currentUser);
+  const [physicalMode,setPhysicalMode]=useState(()=>productionRecordModeForUser(currentUser)==='operational');
+  useEffect(()=>setPhysicalMode(productionRecordModeForUser(currentUser)==='operational'),[currentUser.id]);
+  const statisticsOnly=canChoosePhysicalMode&&!physicalMode;
+  const entryAvailability = productionEntryAvailability(products, productionOrders);
+  const exitForm=useRef<HTMLFormElement>(null);
+  const [workspacePane,setWorkspacePane]=useState("entry");
+  const [contextRevision,setContextRevision]=useState(0);
+  const [refreshWarning,setRefreshWarning]=useState("");
+  const allowedFormTypes = allowedWorkflowTypes(currentUser);
+  const roleDefault: WorkflowRecord["formType"] =
+    allowedFormTypes.includes(initialFormType) ? initialFormType : allowedFormTypes[0] || "production";
+  const [formType, setFormType] =
+    useState<WorkflowRecord["formType"]>(roleDefault);
+  const [historyQuery, setHistoryQuery] = useState("");
+  const [historyProduct,setHistoryProduct]=useState("");
+  useEffect(()=>setHistoryProduct(""),[formType]);
+  const [historyKind,setHistoryKind]=useState("current");
+  const [historyFrom,setHistoryFrom]=useState("");
+  const [historyTo,setHistoryTo]=useState("");
+  const [historyPageSize, setHistoryPageSize] = useState(20);
+  const [historyVisibleCount, setHistoryVisibleCount] = useState(20);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 760px)");
+    const update = () => setHistoryPageSize(media.matches ? 20 : 100);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  useEffect(() => { setHistoryVisibleCount(historyPageSize); }, [historyQuery, historyPageSize,historyProduct,historyKind,historyFrom,historyTo,formType]);
+  const [selectedPlanId, setSelectedPlanId] = useState(
+    plans.find((plan) => plan.status === "active")?.id || plans[0]?.id || "",
+  );
+  const [selectedOrderId, setSelectedOrderId] = useState(
+    productionOrders.find((order) => order.id===initialOrderId&&order.status === "released")?.id || productionOrders.find((order) => order.status === "released")?.id || "",
+  );
+  const [operatorPersonnelId, setOperatorPersonnelId] = useState("");
+  const [personnelSearch, setPersonnelSearch] = useState("");
+  const [shifts, setShifts] = useState<WorkShift[]>([]);
+  const [shiftCode, setShiftCode] = useState("");
+  const [wasteRows, setWasteRows] = useState<ProductionWasteRow[]>([]);
+  const [inspectionRows, setInspectionRows] = useState<ProductionInspectionRow[]>([
+    emptyProductionInspection(),
+  ]);
+  const [total, setTotal] = useState(0);
+  const [accepted, setAccepted] = useState(0);
+  const [repaired, setRepaired] = useState(0);
+  const [scrap, setScrap] = useState(0);
+  const [rejected, setRejected] = useState(0);
+  const [qcStage, setQcStage] = useState<"incoming" | "in-process" | "final">(
+    "in-process",
+  );
+  const [qcChecks, setQcChecks] = useState<Record<string, string>>({});
+  const [qcDefects, setQcDefects] = useState([
+    { part: "سایر", count: 0, reason: "سایر" },
+  ]);
+  const [selectedBomRevisionId, setSelectedBomRevisionId] = useState("");
+  const [injectionMaterialRequestId, setInjectionMaterialRequestId] =
+    useState("");
+  const [injectionMaterialRequests, setInjectionMaterialRequests] = useState<
+    InjectionMaterialRequest[]
+  >([]);
+  const [injectionRequestSearch,setInjectionRequestSearch]=useState("");
+  const [injectionOutputItemName, setInjectionOutputItemName] = useState("");
+  const [injectionWeightReset, setInjectionWeightReset] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [savedId, setSavedId] = useState("");
+  const selectedOrder =
+    productionOrders.find(
+      (order) => order.id === selectedOrderId && order.status === "released",
+    ) || productionOrders.find((order) => order.status === "released");
+  const [readyFlowActive,setReadyFlowActive]=useState(false);
+  const staplerOutput = formType === "production" && (isStaplerPilotProduct(selectedOrder?.productName || "")||readyFlowActive);
+  const [sourceModuleId, setSourceModuleId] = useState("");
+  const [outputSources, setOutputSources] = useState<Array<{id:string;workDate:string;remainingQty:number;labelHandoff?:unknown}>>([]);
+  const [sourceLoading, setSourceLoading] = useState(false);
+  const [sourceError, setSourceError] = useState("");
+  const [outputWarehouses, setOutputWarehouses] = useState<Array<Pick<Warehouse, "id" | "code" | "name">>>([]);
+  const [destinationError, setDestinationError] = useState("");
+  useEffect(() => {
+    if (initialOrderId && productionOrders.some((order) => order.id === initialOrderId && order.status === "released")) {
+      setSelectedOrderId(initialOrderId);
+    }
+  }, [initialOrderId, productionOrders]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setOutputWarehouses([]); setDestinationError("");
+    void fetch("/api/workflow-records?action=output-warehouses", {cache: "no-store"}).then(async response => {
+      const data = await response.json() as {warehouses?: Array<Pick<Warehouse, "id" | "code" | "name">>; error?: string};
+      if (!response.ok) throw new Error(data.error || "دریافت مقصد تحویل انجام نشد.");
+      if (!cancelled) setOutputWarehouses(data.warehouses || []);
+    }).catch(error => { if (!cancelled) setDestinationError(error instanceof Error ? error.message : "دریافت مقصد تحویل انجام نشد."); });
+    return () => { cancelled = true; };
+  }, [currentUser.id]);
+  const [sourceRefresh, setSourceRefresh] = useState(0);
+  useEffect(() => {
+    let cancelled=false;setSourceModuleId("");setOutputSources([]);setSourceError("");
+    if (formType!=="production"||!selectedOrder?.productName) { setReadyFlowActive(false);setSourceLoading(false); return; }
+    setSourceLoading(true);
+    const params = new URLSearchParams({action:"module-output-sources",productName:selectedOrder?.productName || "",workOrder:selectedOrder?.orderCode || ""});
+    fetch(`/api/workflow-records?${params}`,{cache:"no-store"}).then(async response=>{const data=await response.json();if(!response.ok)throw Error(data.error || "دریافت خروجی ماژول انجام نشد.");if(!cancelled){setReadyFlowActive(Boolean(data.active));setOutputSources(data.sources || []);}}).catch(error=>{if(!cancelled)setSourceError(error.message);}).finally(()=>{if(!cancelled)setSourceLoading(false);});
+    return ()=>{cancelled=true;};
+  },[formType,selectedOrder?.id,selectedOrder?.productName,selectedOrder?.orderCode,sourceRefresh]);
+  const selectedOutputSource=outputSources.find(row=>row.id===sourceModuleId);
+  const selectedPlan =
+    formType === "production" && selectedOrder
+      ? { id: selectedOrder.planId, planCode: selectedOrder.planCode, productName: selectedOrder.productName, lotNumber: selectedOrder.lotNumber }
+      : plans.find((plan) => plan.id === selectedPlanId) ||
+        plans.find((plan) => plan.status === "active") ||
+        plans[0];
+  const selectedProduct = catalogProductForPlan(
+    products,
+    selectedPlan?.productName || "",
+  );
+  const productRevisions = revisions
+    .filter((revision) => revision.productId === selectedProduct?.id)
+    .sort((a, b) => b.revisionNo - a.revisionNo);
+  const selectedBomRevision =
+    formType === "production" && selectedOrder
+      ? productRevisions.find(
+          (revision) => revision.id === selectedOrder.bomRevisionId,
+        )
+      : productRevisions.find(
+          (revision) => revision.id === selectedBomRevisionId,
+        ) ||
+        productRevisions.find((revision) => revision.status === "active") ||
+        productRevisions[0];
+  const wasteItemOptions = Array.from(
+    new Set(
+      bomLines
+        .filter((line) => line.bomRevisionId === selectedBomRevision?.id)
+        .map((line) => line.itemName.trim())
+        .filter(Boolean),
+    ),
+  );
+  const activeShifts = useMemo(
+    () => shifts.filter((shift) => Boolean(shift.isActive)),
+    [shifts],
+  );
+  const selectedOperator = personnel.find(
+    (person) => person.id === operatorPersonnelId,
+  );
+  const visiblePersonnel = personnel.filter((person) => {
+    const query = personnelSearch.trim().toLocaleLowerCase("fa");
+    if (!query) return true;
+    return `${person.fullName} ${person.personnelNo} ${person.department} ${person.jobTitle}`
+      .toLocaleLowerCase("fa")
+      .includes(query);
+  });
+  const currentBomRevision = productRevisions.find((revision) => revision.status === "active");
+  const criteriaResolution = useMemo(
+    () => resolveInProcessCriteria(
+      selectedProduct &&
+        selectedBomRevision?.status === "active" &&
+        selectedBomRevision.id === currentBomRevision?.id
+        ? { id: selectedProduct.id, family: selectedProduct.family }
+        : null,
+      productionCriteriaTemplates,
+    ),
+    [
+      currentBomRevision?.id,
+      productionCriteriaTemplates,
+      selectedBomRevision?.id,
+      selectedBomRevision?.status,
+      selectedProduct,
+    ],
+  );
+  const packingWarehouse = outputWarehouses.find(
+    (warehouse) => warehouse.code === (isStaplerPilotProduct(selectedOrder?.productName||"")&&!readLabelHandoff(selectedOutputSource?.labelHandoff) ? "WH-FP" : "WH-PACK"),
+  );
+  const deliveryPresentation=productionDeliveryPresentation({stapler:isStaplerPilotProduct(selectedOrder?.productName||''),requiresSource:staplerOutput,source:selectedOutputSource,warehouseName:packingWarehouse?.name});
+  const usableInjectionRequests = injectionMaterialRequests.filter(
+    (row) =>
+      ["delivered", "in_use"].includes(row.status) &&
+      Number(row.deliveredKg) > Number(row.consumedKg),
+  );
+  const injectionRequestNeedle=normalizeSelectSearch(injectionRequestSearch);
+  const searchedInjectionRequests=usableInjectionRequests.filter(row=>row.id===injectionMaterialRequestId || !injectionRequestNeedle || normalizeSelectSearch([row.requestNo,row.materialName,row.materialLot,row.machineCode,row.moldCode,row.partName].join(' ')).includes(injectionRequestNeedle));
+  const selectedInjectionRequest = usableInjectionRequests.find(
+    (row) => row.id === injectionMaterialRequestId,
+  );
+  const workOrderCode =
+    formType === "production"
+      ? selectedOrder?.orderCode || "—"
+      : formType === "injection"
+        ? selectedInjectionRequest?.requestNo || "درخواست مواد"
+        : selectedPlan
+          ? `WO-${selectedPlan.planCode}`
+          : "—";
+  const labels = {
+    production: "اعلام تولید محصول",
+    injection: "تزریق",
+    qc: "کنترل کیفیت",
+  };
+  const activeQcChecks = qcChecklist[qcStage];
+  const qcReady =
+    formType !== "qc" ||
+    activeQcChecks.every(([key]) => Boolean(qcChecks[key]));
+  const qcDefectTotal = qcDefects.reduce(
+    (sum, row) => sum + Number(row.count || 0),
+    0,
+  );
+  const qcDefectsReady =
+    formType !== "qc" || rejected === 0 || qcDefectTotal === rejected;
+  const qcDefectPartOptions = Array.from(
+    new Set(
+      modulesForProduct(selectedPlan?.productName || "").flatMap(
+        (module) => module.parts,
+      ),
+    ),
+  );
+  if (!qcDefectPartOptions.includes("سایر")) qcDefectPartOptions.push("سایر");
+  const isManager = currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser);
+  const historyFormTypes=currentUser.id==='usr-yazdan'?[...new Set([...allowedFormTypes,'injection' as const])]:allowedFormTypes;
+  const visibleRecords = records.filter((record) => historyFormTypes.includes(record.formType));
+  const [historyStatus,setHistoryStatus]=useState('active');
+  const historyCandidates=visibleRecords.filter(r=>(historyStatus==='all'||(historyStatus==='active'?r.result!=='cancelled':productionRecordStatus(r)===historyStatus))&&(historyKind==='all'||r.formType===(historyKind==='current'?formType:historyKind)) && (!historyFrom||normalizeJalaliDate(r.workDate)>=historyFrom) && (!historyTo||normalizeJalaliDate(r.workDate)<=historyTo));
+  const historyProductName=(r:WorkflowRecord)=>r.formType==='injection'?(r.moduleName||r.moldCode||r.productName):r.productName;
+  const historyProducts=[...new Set(historyCandidates.map(historyProductName).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'fa'));
+  const productHistory=historyProduct?historyCandidates.filter(r=>historyProductName(r)===historyProduct):historyCandidates;
+  const normalizedHistoryQuery = normalizeSelectSearch(historyQuery);
+  const filteredHistoryRecords = normalizedHistoryQuery ? productHistory.filter(record =>
+    [record.workDate, record.workOrderCode, record.productName, record.moduleName,
+      record.machineCode, record.createdByName, record.planCode, record.materialLot,record.notes,record.operationDetails,String(record.totalCount),String(record.acceptedCount),record.id]
+      .some(value => normalizeSelectSearch(String(value || "")).includes(normalizedHistoryQuery))) : productHistory;
+  const shownHistoryRecords = filteredHistoryRecords;
+  useEffect(()=>{let gone=false;if(formType==='injection'&&permissionAllows(currentUser,'warehouse:injection'))void fetch('/api/injection-material-requests',{cache:'no-store'}).then(async r=>{if(!r.ok)throw Error('دریافت درخواست‌های تحویل‌شده انجام نشد.');const d=await r.json();if(!gone)setInjectionMaterialRequests(d.requests||[]);}).catch(e=>{if(!gone)setError(e.message);});return()=>{gone=true;};},[formType,currentUser.id]);
+  const requestCorrection = async (record: WorkflowRecord) => {
+    const values = await openDialog({
+      title: "ثبت اصلاحیه فرم قفل‌شده",
+      description:
+        "فرم اصلی تغییر نمی‌کند؛ اصلاحیه با تاریخ، ساعت و نام کاربر در سابقه می‌ماند.",
+      confirmLabel: "ثبت اصلاحیه",
+      fields: [
+        { name: "reason", label: "علت اصلاحیه", required: true },
+        {
+          name: "details",
+          label: "شرح مقدار یا اطلاعات صحیح",
+          type: "textarea",
+          placeholder: "اختیاری",
+        },
+      ],
+    });
+    if (!values?.reason.trim()) return;
+    const response = await fetch("/api/form-corrections", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sourceType: "workflow",
+        sourceId: record.id,
+        reason: values.reason,
+        correctionData: { details: values.details || "" },
+      }),
+    });
+    const data = (await response.json()) as { error?: string };
+    if (!response.ok) {
+      setError(data.error || "ثبت اصلاحیه انجام نشد.");
+      return;
+    }
+    setSavedId("اصلاحیه با سابقه ثبت شد");
+    window.setTimeout(() => setSavedId(""), 4000);
+  };
+
+  useEffect(() => {
+    void fetch("/api/payroll", { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const data = (await response.json().catch(() => ({}))) as {
+          shifts?: WorkShift[];
+        };
+        setShifts(data.shifts || []);
+      })
+      .catch(() => {
+        // A transient payroll read must not surface an unhandled rejection in forms.
+      });
+  }, []);
+
+  useEffect(() => {
+    if (activeShifts.some((shift) => shift.code === shiftCode)) return;
+    setShiftCode(activeShifts[0]?.code || "");
+  }, [activeShifts, shiftCode]);
+
+  useEffect(() => {
+    if (!selectedOperator) return;
+    const defaultShift = activeShifts.find(
+      (shift) => shift.id === selectedOperator.defaultShiftId,
+    );
+    if (defaultShift) setShiftCode(defaultShift.code);
+  }, [activeShifts, selectedOperator]);
+
+  useEffect(() => {
+    const firstActivePlan =
+      plans.find((plan) => plan.status === "active") || plans[0];
+    if (
+      firstActivePlan &&
+      (!selectedPlanId ||
+        !plans.some(
+          (plan) => plan.id === selectedPlanId && plan.status === "active",
+        ))
+    )
+      setSelectedPlanId(firstActivePlan.id);
+  }, [plans, selectedPlanId]);
+
+  useEffect(() => {
+    if (
+      !productionOrders.some(
+        (order) => order.id === selectedOrderId && order.status === "released",
+      )
+    )
+      setSelectedOrderId(
+        productionOrders.find((order) => order.status === "released")?.id || "",
+      );
+  }, [productionOrders, selectedOrderId]);
+
+  useEffect(() => {
+    if (
+      !productRevisions.some(
+        (revision) => revision.id === selectedBomRevisionId,
+      )
+    ) {
+      setSelectedBomRevisionId(
+        productRevisions.find((revision) => revision.status === "active")?.id ||
+          productRevisions[0]?.id ||
+          "",
+      );
+    }
+  }, [productRevisions, selectedBomRevisionId]);
+
+  useEffect(() => {
+    if (!allowedFormTypes.includes(formType) && allowedFormTypes[0])
+      setFormType(allowedFormTypes[0]);
+  }, [allowedFormTypes, formType]);
+
+  useEffect(() => {
+    if (allowedFormTypes.includes(initialFormType)) setFormType(initialFormType);
+  }, [initialFormType, currentUser.id]);
+
+  useEffect(() => {
+    setTotal(0);
+    setAccepted(0);
+    setRepaired(0);
+    setScrap(0);
+    setRejected(0);
+    setQcDefects([{ part: "سایر", count: 0, reason: "سایر" }]);
+    setOperatorPersonnelId("");
+    setPersonnelSearch("");
+    setWasteRows([]);
+    setInspectionRows([emptyProductionInspection()]);
+    setError("");
+  }, [formType]);
+
+  useEffect(() => {
+    setWasteRows([]);
+    setInspectionRows([emptyProductionInspection()]);
+  }, [selectedOrderId]);
+
+  useEffect(() => {
+    setInspectionRows((all) => all.map((row) => {
+      const official = createProductionInspection(criteriaResolution, row.inspectionTime);
+      return {
+        ...row,
+        criteriaTemplateId: official.criteriaTemplateId,
+        criteriaTemplateNameSnapshot: official.criteriaTemplateNameSnapshot,
+        parameterResults: official.parameterResults,
+      };
+    }));
+  }, [criteriaResolution]);
+
+  useEffect(() => {
+    if (
+      injectionMaterialRequestId &&
+      !usableInjectionRequests.some(
+        (row) => row.id === injectionMaterialRequestId,
+      )
+    )
+      setInjectionMaterialRequestId("");
+  }, [injectionMaterialRequestId, usableInjectionRequests]);
+
+  // Product output is linked to the selected order, not to a material request.
+  const balanced =
+    formType === "production"
+      ? total > 0
+      : formType === "injection"
+        ? accepted + scrap === total
+        : accepted + rejected === total;
+  const clearExitEntry=()=>{setTotal(0);setAccepted(0);setRepaired(0);setScrap(0);setRejected(0);setWasteRows([]);setInspectionRows([emptyProductionInspection()]);setSavedId("");setError("");setContextRevision(value=>value+1);};
+  const exitIssues=formType==="production"?productionExitReview({order:selectedOrder,bom:selectedBomRevision,total,shift:"derived",destination:packingWarehouse,stapler:staplerOutput,sourceLoading,sourceError,sources:outputSources,sourceId:sourceModuleId}):[];
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if(saving)return;
+    if(exitIssues.length){setError(exitIssues[0].message);focusReviewTarget(exitForm.current,exitIssues[0].target);return;}
+    const form = new FormData(event.currentTarget);
+    if (
+      !allowedFormTypes.includes(formType) ||
+      (formType !== "injection" && !selectedPlan) ||
+      !balanced ||
+      total <= 0 ||
+      !qcReady ||
+      !qcDefectsReady ||
+      (formType === "production" && (!selectedBomRevision || !selectedOrder))
+    )
+      return;
+    if(!event.currentTarget.reportValidity() || !Number.isSafeInteger(total) || total<=0){setError('تعداد خروج باید عدد صحیح مثبت باشد.');return;}
+    if (
+      formType === "injection" &&
+      (!injectionMaterialRequestId ||
+        !injectionOutputItemName.trim() ||
+        !String(form.get("outputLotNumber") ?? "").trim())
+    ) {
+      setError(
+        "ابتدا درخواست مواد تحویل‌شده، نام قطعه و Lot خروجی را مشخص کنید.",
+      );
+      return;
+    }
+    if (formType === "production" && !packingWarehouse) {
+      setError(destinationError || "مقصد تحویل فعال دریافت نشده است؛ صفحه را تازه‌سازی کنید یا تعریف مقصد انبار را بررسی کنید.");
+      return;
+    }
+    if (
+      formType === "production" &&
+      (!selectedOrder?.productName ||
+        !String(form.get("outputLotNumber")??"").trim())
+    ) {
+      setError("محصول و Lot باید در برنامه اجرایی مشخص شده باشند.");
+      return;
+    }
+    if (staplerOutput && (!selectedOutputSource || sourceLoading || total > Number(selectedOutputSource.remainingQty))) { setError("خروجی ماژول را انتخاب کنید و تعداد خروج را تا سقف مانده آن وارد کنید."); return; }
+    setSaving(true);
+    setError("");setRefreshWarning("");setSavedId("");
+    try {
+      const response = await operationFetch("/api/workflow-records", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          formType,
+          planId: formType === "injection" ? "" : selectedPlan?.id || "",
+          planCode:
+            formType === "injection" ? "" : selectedPlan?.planCode || "",
+          workOrderCode,
+          productName:
+            formType === "injection"
+              ? selectedInjectionRequest?.partName || injectionOutputItemName
+              : selectedPlan?.productName || "",
+          bomRevisionId:
+            formType === "production" ? selectedBomRevision?.id : "",
+          bomRevisionNo:
+            formType === "production" ? selectedBomRevision?.revisionNo : 0,
+          productionOrderId: formType === "production" ? selectedOrder?.id : "",
+          operatorPersonnelId: "",
+          wasteRows: [],
+          inspections: [],
+          sourceModuleId: staplerOutput ? sourceModuleId : "",
+          cleanroomRequestId: "",
+          workDate: form.get("workDate"),
+          shift: formType==="production"?"":shiftCode,
+          moduleName:
+            formType === "injection"
+              ? form.get("outputItemName")
+              : form.get("moduleName"),
+          machineCode: form.get("machineCode"),
+          moldCode: form.get("moldCode"),
+          injectionMaterialRequestId,
+          materialName:
+            selectedInjectionRequest?.materialName || form.get("materialName"),
+          colorName:form.get("colorName"),
+          masterbatchName:form.get("masterbatchName"),
+          machineStops:formType==='injection'?JSON.parse(String(form.get('machineStops')||'[]')):undefined,
+          injectionConsumption:formType==='injection'?JSON.parse(String(form.get('injectionConsumption')||'null')):undefined,
+          returnedMaterialKg:formType==='injection'?form.get('returnedMaterialKg'):undefined,
+          polystyreneKg:formType==='injection'?form.get('polystyreneKg'):undefined,
+          materialLot:
+            selectedInjectionRequest?.materialLot || form.get("materialLot"),
+          counter: form.get("counter"),
+          productionConditions:form.get("productionConditions"),
+          productSize: form.get("productSize"),
+          exitDate: form.get("exitDate"),
+          qcStage: formType === "production" ? "" : qcStage,
+          plannedCount:
+            formType === "production" ? 0 : form.get("plannedCount"),
+          totalCount: total,
+          acceptedCount: formType === "production" ? total : accepted,
+          repairedCount: formType === "production" ? 0 : repaired,
+          scrapCount: formType === "production" ? 0 : scrap,
+          rejectedCount: rejected,
+          cycleSeconds: form.get("cycleSeconds"),
+          materialKg: form.get("materialKg"),
+          materialItemId: selectedInjectionRequest?.materialItemId || "",
+          outputWarehouseId:
+            formType === "production" ? packingWarehouse?.id : "",
+          outputItemName:
+            formType === "production"
+              ? selectedOrder?.productName
+              : form.get("outputItemName"),
+          outputLotNumber: form.get("outputLotNumber"),
+          startTime: form.get("startTime"),
+          endTime: form.get("endTime"),
+          result: form.get("result"),
+          inspectionDetails: formType === "production" ? "[]" : JSON.stringify({
+            checks: activeQcChecks.map(([key, item, requirement]) => ({
+              key,
+              item,
+              requirement,
+              status: qcChecks[key] || "",
+            })),
+            defects:
+              formType === "qc"
+                ? qcDefects.filter((row) => Number(row.count) > 0)
+                : [],
+            injection:
+              formType === "injection"
+                ? {
+                    scrapPartWeightKg: form.get("scrapPartWeightKg"),
+                    runnerScrapKg: form.get("runnerScrapKg"),
+                    clumpKg: form.get("clumpKg"),
+                    returnedMaterialKg: form.get("returnedMaterialKg"),
+                    polystyreneKg: form.get("polystyreneKg"),
+                  }
+                : undefined,
+          }),
+          notes: form.get("notes"),
+          createdByUserId: currentUser.id,
+          createdByName: currentUser.displayName,
+        }),
+      }, currentUser.id);
+      const data = (await response.json()) as {
+        record?: WorkflowRecord;
+        error?: string;
+      };
+      if (!response.ok) throw new Error(data.error || "ثبت فرم انجام نشد.");
+      setSavedId(data.record?.id || "ثبت جدید");
+      if(formType === "injection") setInjectionWeightReset(value=>value+1);
+      if (staplerOutput) setSourceRefresh(v=>v+1);
+      setTotal(0);
+      setAccepted(0);
+      setRepaired(0);
+      setScrap(0);
+      setRejected(0);
+      setWasteRows([]);
+      setInspectionRows([emptyProductionInspection()]);
+      markFormSaved(exitForm.current);
+      setRefreshWarning(await refreshCommittedRecord(onChanged));
+      window.setTimeout(()=>markFormSaved(exitForm.current),0);
+    } catch (submitError) {
+      setError(
+        submitError instanceof Error
+          ? submitError.message
+          : "ثبت فرم انجام نشد.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!allowedFormTypes.length)
+    return (
+      <section className="notice">
+        <div className="pulse" />
+        <b>ثبت QC از فرم تخصصی انجام می‌شود</b>
+        <span>
+          برای انتخاب محصول، ماژول، قطعه، قالب و ردیابی Lot به «فرم‌ها و بازرسی
+          QC» بروید.
+        </span>
+      </section>
+    );
+
+  return (
+    <section>
+      <WorkspaceHeading title={statisticsOnly&&formType==="production"?"فرم روزانه آمار تولید محصول":isManager?"فرم‌های تولید و تزریق":`فرم روزانه ${labels[roleDefault]}`} description={statisticsOnly&&formType==="production"?"آمار تولید محصول را با تاریخ واقعی و شماره لات ثبت کنید.":"ثبت هر فعالیت به دستور تولید و دسترسی نقش شما متصل است."} meta={`دسترسی نقش: ${currentUser.roleTitle}`}/>
+      {!(statisticsOnly&&formType==="production")&&<OperationRecovery endpoint="/api/workflow-records" userId={currentUser.id} canCancel={userCan(currentUser,"forms","record")} onResolved={async(result)=>{
+        setError("");
+        if(result.status==="committed"){
+          setSourceRefresh(v=>v+1);setTotal(0);setAccepted(0);setRepaired(0);setScrap(0);setRejected(0);setWasteRows([]);setInspectionRows([emptyProductionInspection()]);
+        }
+        if(result.status==="committed"){setSavedId("ثبت بازیابی‌شده");markFormSaved(exitForm.current);setRefreshWarning(await refreshCommittedRecord(onChanged));}
+        else await onChanged();
+      }} />}
+      <div className="workflow-tabs">
+        {workflowTabs
+          .filter((tab) => allowedFormTypes.includes(tab.id))
+          .map((tab, index, tabs) => (
+            <Fragment key={tab.id}>
+              <button
+                className={formType === tab.id ? "active" : ""}
+                disabled={saving} onClick={()=>{if(tab.id===formType)return;void requestFormContextChange(exitForm.current,()=>{clearExitEntry();setFormType(tab.id);if(tab.id==="production"||tab.id==="injection")onFormTypeChange?.(tab.id);});}}
+              >
+                <b>{tab.step}</b>
+                <span>{tab.label}</span>
+              </button>
+              {index < tabs.length - 1 && <i>←</i>}
+            </Fragment>
+          ))}
+      </div>
+      {canChoosePhysicalMode&&formType==="production"&&userCan(currentUser,"forms","record")&&workspacePane==="entry"&&<div role="group" aria-label="نوع ثبت جدید" className="panel">
+        <p>نوع ثبت جدید</p>
+        <button type="button" className="secondary" aria-pressed={!physicalMode} disabled={saving} onClick={()=>{if(physicalMode)void requestFormContextChange(exitForm.current,()=>{clearExitEntry();setPhysicalMode(false);});}}>ثبت آمار</button>{" "}
+        <button type="button" className="secondary" aria-pressed={physicalMode} disabled={saving} onClick={()=>{if(!physicalMode)void requestFormContextChange(exitForm.current,()=>{clearExitEntry();setPhysicalMode(true);});}}>ثبت با گردش انبار</button>
+        <p className="form-hint">ثبت با گردش انبار به دستور تولید باز و منبع واقعی محصول کامل نیاز دارد و حوالهٔ تحویل به بسته‌بندی می‌سازد. آمارهای قبلی را دوباره ثبت نکنید.</p>
+      </div>}
+      <WorkspaceSubnav label="ثبت و سوابق تولید" items={[{id:"entry",label:"ثبت جدید"},{id:"history",label:`سوابق ثبت‌ها (${formatNumber(filteredHistoryRecords.length)})`}]} active={workspacePane} onChange={pane=>{if(!saving)setWorkspacePane(pane);}}/>
+      <div className="bpa-pane" hidden={workspacePane!=="entry"} role="tabpanel" aria-label="ثبت جدید">
+      {formType === "injection" && <p className="notice"><a href="/?view=injection-materials">درخواست روزانه مواد، پیگیری تأیید و تحویل انبار ←</a></p>}
+
+      {!userCan(currentUser, "forms", "record") ? <p className="notice">دسترسی شما به این فرم فقط مشاهده است. ثبت جدید برای این نقش فعال نیست.</p> : formType === "production" && statisticsOnly ? <IndependentProductionStatistics formRef={exitForm} onSavingChange={setSaving} products={products} userId={currentUser.id} onSaved={onChanged} DatePicker={JalaliDatePicker} today={toJalaliString(new Date())}/> : formType === "production" &&
+      !productionOrders.some((order) => order.status === "released") ? (
+        <div className="notice">
+          <div className="pulse" />
+          <b>ابتدا دستور تولید روزانه ثبت کنید</b>
+          <span>
+            فرم تولید فقط از روی دستور بازِ دارای محصول، تعداد و BOM قابل ثبت
+            است.
+          </span>
+        </div>
+      ) : formType === "qc" && !plans.length ? (
+        <div className="notice">
+          <div className="pulse" />
+          <b>ابتدا برنامه تولید ثبت کنید</b>
+          <span>بدون برنامه فعال، فرم‌های تولید و QC قابل ثبت نیستند.</span>
+        </div>
+      ) : (
+        <form ref={exitForm} key={`${formType}:${contextRevision}`} className="panel workflow-form" onSubmit={submit}>
+          {savedId&&<div role="status" className="module-save-receipt"><strong>فرم ثبت شد · {savedId}</strong>{refreshWarning&&<p>{refreshWarning}</p>}</div>}
+          {error&&<div className="form-error" role="alert">{readableError(error)}</div>}
+          {formType==="production"&&<><p className="form-hint">این فرم اعلام تولید محصول است؛ ثبت موفق یعنی ارسال برای بررسی QC، نه تأیید کیفیت یا خروج فیزیکی انبار. آمار اپراتور و ضایعات در فرم ماژول، و بازرسی در بخش QC ثبت می‌شوند.</p><FormReview issues={exitIssues} formRef={exitForm} busy={saving}/></>}
+          <fieldset disabled={saving} className="module-fields">
+          <div className="panel-head">
+            <div>
+              <h3>فرم روزانه {labels[formType]}</h3>
+              <p>
+                ثبت‌کننده: {currentUser.displayName} · {currentUser.roleTitle}
+              </p>
+            </div>
+            <span className="badge blue">{workOrderCode}</span>
+          </div>
+          <div className="workflow-link-strip">
+            <div>
+              <span>
+                {formType === "injection" ? "درخواست مواد" : "برنامه تولید"}
+              </span>
+              <b>
+                {formType === "injection"
+                  ? selectedInjectionRequest?.requestNo || "انتخاب نشده"
+                  : selectedPlan?.planCode}
+              </b>
+            </div>
+            <div>
+              <span>{formType === "injection" ? "قطعه تزریقی" : "محصول"}</span>
+              <b>
+                {formType === "injection"
+                  ? selectedInjectionRequest?.partName || "—"
+                  : selectedPlan?.productName}
+              </b>
+            </div>
+            <div>
+              <span>
+                {formType === "injection" ? "مرجع روزانه" : "دستور تولید"}
+              </span>
+              <b>{workOrderCode}</b>
+            </div>
+            {formType === "production" && (
+              <div>
+                <span>BOM مصرف‌شده امروز</span>
+                <b>
+                  {selectedBomRevision
+                    ? `BOM ${selectedBomRevision.revisionNo}`
+                    : "تعریف نشده"}
+                </b>
+              </div>
+            )}
+          </div>
+          <div className="fields three">
+            {formType === "production" ? (
+              <label>
+                محصول از دستور تولید باز
+                <select
+                  data-form-context="true" data-review-target="exit-order" value={selectedOrder?.id || ""}
+                  onChange={event=>void changeFormSelect(event,selectedOrder?.id||"",value=>{clearExitEntry();setSelectedOrderId(value);})}
+                >
+                  {entryAvailability.availableOrders.length === 0 && <option value="">دستور تولید ابلاغ‌شده‌ای در دسترس نیست</option>}
+                  {entryAvailability.availableOrders
+                    .map((order: ProductionOrder) => (
+                      <option value={order.id} key={order.id}>
+                        {order.orderCode} · {order.productName} · Lot{" "}
+                        {order.lotNumber || "—"}
+                      </option>
+                    ))}
+                </select>
+                <small className="form-hint">
+                  فقط دستورهای «ابلاغ‌شده» برای ثبت عملیاتی نمایش داده می‌شوند؛
+                  تعریف محصول در Product Master به‌تنهایی مجوز ثبت تولید نیست.
+                </small>
+                {entryAvailability.unavailableProducts.length > 0 && (
+                  <details className="form-hint" data-production-unavailable="true">
+                    <summary>محصولات بدون دستور تولید باز ({formatNumber(entryAvailability.unavailableProducts.length)})</summary>
+                    <p>این محصولات در کاتالوگ فعال‌اند؛ برای ثبت تولید، عبدلی باید دستور تولید را صادر و ابلاغ کند.</p>
+                    <ul>{entryAvailability.unavailableProducts.map((product: CatalogProduct) => (
+                      <li key={product.id}>{product.name} · {product.code} — دستور تولید باز ندارد</li>
+                    ))}</ul>
+                  </details>
+                )}
+              </label>
+            ) : formType === "injection" ? null : (
+              <label>
+                محصول / ردیف برنامه
+                <select
+                  value={selectedPlanId}
+                  onChange={(event) => {
+                    setSelectedPlanId(event.target.value);
+                    setSelectedBomRevisionId("");
+                  }}
+                >
+                  {plans
+                    .filter((plan) => plan.status === "active")
+                    .map((plan) => (
+                      <option value={plan.id} key={plan.id}>
+                        {plan.productName} · هدف:{" "}
+                        {formatNumber(plan.targetCount)} · {displayDigits(plan.planMonth)}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
+            <JalaliDatePicker
+              label={formType === "production" ? "تاریخ تولید" : "تاریخ"}
+              name="workDate"
+              defaultValue={
+                toJalaliString(new Date())
+              }
+            />
+            {formType!=="production"&&<label>
+              شیفت کاری
+              <select
+                data-review-target="exit-shift" name="shift"
+                value={shiftCode}
+                onChange={(event) => setShiftCode(event.target.value)}
+                required
+                disabled={!activeShifts.length}
+              >
+                <option value="">
+                  {activeShifts.length ? "انتخاب شیفت" : "شیفت فعال تعریف نشده"}
+                </option>
+                {activeShifts.map((shift) => (
+                  <option value={shift.code} key={shift.id}>
+                    {shift.name} · {shift.startTime} تا {shift.endTime}
+                  </option>
+                ))}
+              </select>
+            </label>}
+          </div>
+          {formType === "production" && (
+            <>
+              <div className="fields two">
+                <label>
+                  نسخه BOM برنامه اجرایی
+                  <input
+                    value={
+                      selectedBomRevision
+                        ? `${selectedBomRevision.bomName || `BOM ${selectedBomRevision.revisionNo}`} · نسخه ${selectedBomRevision.revisionNo}`
+                        : "تعریف نشده"
+                    }
+                    disabled
+                  />
+                </label>
+                <p className="form-hint">
+                  نسخه BOM در ابلاغ اجرایی ثابت است. مسئول اجرا:{" "}
+                  {selectedOrder?.responsibleName || "—"}
+                </p>
+              </div>
+              {staplerOutput ? <div className="fields two">
+                <label>منبع تولید آمادهٔ تحویل<select aria-label="منبع تولید آمادهٔ تحویل" data-review-target="exit-source" value={sourceModuleId} onChange={event=>setSourceModuleId(event.target.value)} required disabled={sourceLoading}>
+                  <option value="">{sourceLoading ? "در حال دریافت…" : "انتخاب منبع خروج"}</option>
+                  {outputSources.map(row=><option key={row.id} value={row.id}>{displayDigits(row.workDate)} · {row.id} · مانده {formatNumber(row.remainingQty)} عدد</option>)}
+                </select></label>
+                <p className="form-hint">قطعات در ثبت ماژول مصرف شده‌اند؛ این فرم فقط تعداد تولید همان منبع را اعلام می‌کند و قطعات دوباره مصرف نمی‌شوند.</p>
+                {sourceError && <p role="alert">{readableError(sourceError)}</p>}
+                {!sourceLoading && !sourceError && !outputSources.length && <p className="notice">خروجی بسته‌بندیِ دارای مانده پیدا نشد. ابتدا آمار ماژول بسته‌بندی را ثبت کنید؛ خروجی‌های قدیمیِ دارای بچ QC دوباره قابل خروج نیستند.</p>}
+                <button type="button" className="secondary" disabled={sourceLoading} onClick={()=>setSourceRefresh(v=>v+1)}>تازه‌سازی منابع خروج</button>
+              </div> : null}
+              <div className="fields three" key={`output-details-${selectedOrder?.id}`}>
+                <p className="form-hint">مشخصات محصول: {selectedOrder?.productName} · {selectedProduct?.variant}</p>
+                <label>شمارنده<input name="counter" maxLength={120} placeholder="شناسه تعریف‌شده در کارخانه" /></label>
+                <label>شرایط تولید<input name="productionConditions" maxLength={500}/></label>
+
+              </div>
+              <div className="fields three">
+                <label>
+                  Lot تحویل مونتاژ
+                  <input
+                    name="outputLotNumber"
+                    key={selectedOrder?.id}
+                    defaultValue={selectedOrder?.lotNumber || ""}
+                    required
+                  />
+                </label>
+                <label>
+                  مسیر تحویل
+                  <input
+                    value={deliveryPresentation.route}
+                    disabled
+                  />
+                </label>
+              </div>
+              <p className="form-hint">
+                {deliveryPresentation.note}
+              </p>
+              <p className="notice">این فرم فقط اعلام تولید محصول است. اپراتور و ضایعات در آمار ماژول ثبت می‌شوند؛ نمونه‌برداری و نتیجه بازرسی را مسئول QC ثبت می‌کند.</p>
+            </>
+          )}
+          {formType === "injection" && (
+            <>
+              <p className="form-hint">مصرف این فرم از یکی از حواله‌های واقعاً تحویل‌شدهٔ انبار کسر می‌شود. نام ماده، Lot، دستگاه یا قالب را جست‌وجو کنید و حوالهٔ درست را انتخاب کنید.</p>
+              <label>جست‌وجوی مواد تحویل‌گرفته‌شده<input type="search" aria-label="جست‌وجوی مواد تحویل‌گرفته‌شده" value={injectionRequestSearch} onChange={event=>setInjectionRequestSearch(event.target.value)} placeholder="نام ماده، Lot، شماره حواله، دستگاه یا قالب"/></label>
+              <div className="fields three">
+                <label>
+                  مواد تحویل‌گرفته‌شده از انبار
+                  <select aria-label="مواد تحویل‌گرفته‌شده از انبار"
+                    value={injectionMaterialRequestId}
+                    onChange={(event) => {
+                      const id = event.target.value;
+                      setInjectionMaterialRequestId(id);
+                      const row = usableInjectionRequests.find(
+                        (item) => item.id === id,
+                      );
+                      if (row) setInjectionOutputItemName(row.expectedOutputName || row.partName);
+                    }}
+                    required
+                  >
+                    <option value="">انتخاب حوالهٔ تحویل‌شده</option>
+                    {searchedInjectionRequests.map((row) => (
+                      <option key={row.id} value={row.id}>
+                        {row.requestNo} · {row.materialName} · Lot{" "}
+                        {row.materialLot || "—"} · مانده{" "}
+                        {formatNumber(row.deliveredKg - row.consumedKg)} کیلوگرم
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <InjectionMachineMoldFields requestId={injectionMaterialRequestId} machineCode={selectedInjectionRequest?.machineCode || ""} moldCode={selectedInjectionRequest?.moldCode || ""}/>
+              </div>
+              <div className="fields four">
+                <label>
+                  ماده / Lot
+                  <input
+                    value={
+                      selectedInjectionRequest
+                        ? `${selectedInjectionRequest.materialName} · ${selectedInjectionRequest.materialLot || "بدون Lot"}`
+                        : "ابتدا درخواست را انتخاب کنید"
+                    }
+                    readOnly
+                  />
+                </label>
+                <label>
+                  سیکل تزریق (ثانیه)
+                  <input name="cycleSeconds" type="number" min="0" step="0.1" />
+                </label>
+              </div>
+              <InjectionConsumptionFields key={`material-${injectionMaterialRequestId}-${injectionWeightReset}`} totalCount={total} acceptedCount={accepted} scrapCount={scrap} onTotal={setTotal} maxKg={selectedInjectionRequest ? selectedInjectionRequest.deliveredKg-selectedInjectionRequest.consumedKg : undefined}/>
+              <InjectionColorDescriptions key={`descriptions-${injectionMaterialRequestId}-${injectionWeightReset}`} colorName={selectedInjectionRequest?.colorName||''} masterbatchName={selectedInjectionRequest?.deliveredColorName||''}/>
+              <InjectionStopsEditor key={`stops-${injectionWeightReset}`}/>
+              <div className="fields three">
+                <GramWeightField key={`returned-${injectionWeightReset}`} name="returnedMaterialKg" label="مواد برگشتی"/>
+                <GramWeightField key={`ps-${injectionWeightReset}`} name="polystyreneKg" label="پلی‌استایرن"/>
+                <label>
+                  هدف تزریق
+                  <input
+                    name="plannedCount"
+                    type="number"
+                    min="0"
+                    placeholder="تعداد برنامه امروز"
+                  />
+                </label>
+              </div>
+              <div className="fields two">
+                <label>
+                  قطعه خروجی
+                  <input
+                    name="outputItemName"
+                    value={injectionOutputItemName}
+                    onChange={(event) =>
+                      setInjectionOutputItemName(event.target.value)
+                    }
+                    placeholder="مثلاً کانولای 10D"
+                    required
+                  />
+                </label>
+                <label>
+                  Lot قطعه خروجی
+                  <input
+                    name="outputLotNumber"
+                    defaultValue={selectedPlan?.lotNumber || ""}
+                    required
+                  />
+                </label>
+              </div>
+              <p className="form-hint">
+                ماده هنگام تحویل انبار از موجودی کم شده است؛ این فرم فقط مصرف
+                واقعی را روی همان درخواست جمع می‌کند. باقی‌مانده نو در پایان
+                برنامه توسط انبار به انبار مواد اولیه برگشت می‌خورد.
+              </p>
+            </>
+          )}
+          {formType === "qc" && (
+            <>
+              <div className="fields three">
+                <label>
+                  مرحله کنترل
+                  <select
+                    value={qcStage}
+                    onChange={(event) => {
+                      setQcStage(
+                        event.target.value as
+                          | "incoming"
+                          | "in-process"
+                          | "final",
+                      );
+                      setQcChecks({});
+                    }}
+                  >
+                    <option value="in-process">کنترل حین تولید</option>
+                    <option value="incoming">کنترل اقلام ورودی</option>
+                    <option value="final">کنترل محصول نهایی</option>
+                  </select>
+                </label>
+                <label>
+                  نتیجه نهایی
+                  <select name="result">
+                    <option value="pass">تأیید</option>
+                    <option value="conditional">تأیید مشروط</option>
+                    <option value="fail">عدم تأیید</option>
+                  </select>
+                </label>
+                <label>
+                  شماره Lot
+                  <input
+                    name="materialLot"
+                    defaultValue={selectedPlan?.lotNumber}
+                  />
+                </label>
+              </div>
+              <div className="qc-checklist">
+                <div className="qc-checklist-head">
+                  <b>
+                    چک‌لیست{" "}
+                    {qcStage === "final"
+                      ? `محصول نهایی ${selectedOrder?.productName || selectedPlan?.productName || "انتخاب‌شده"}`
+                      : qcStage === "incoming"
+                        ? "اقلام ورودی"
+                        : `حین تولید ${selectedOrder?.productName || selectedPlan?.productName || "انتخاب‌شده"}`}
+                  </b>
+                  <small>وضعیت همه موارد را قبل از ثبت مشخص کنید.</small>
+                </div>
+                {activeQcChecks.map(([key, item, requirement]) => (
+                  <div className="qc-check-row" key={key}>
+                    <div>
+                      <b>{item}</b>
+                      <small>{requirement}</small>
+                    </div>
+                    <select
+                      aria-label={`وضعیت ${item}`}
+                      value={qcChecks[key] || ""}
+                      onChange={(event) =>
+                        setQcChecks((current) => ({
+                          ...current,
+                          [key]: event.target.value,
+                        }))
+                      }
+                    >
+                      <option value="">وضعیت</option>
+                      <option value="ok">تأیید</option>
+                      <option value="ng">عدم تأیید</option>
+                      <option value="na">نامرتبط</option>
+                    </select>
+                  </div>
+                ))}
+              </div>
+              <div className="form-section-head separated">
+                <span>ض</span>
+                <div>
+                  <h3>علت ردیف‌های ردشده</h3>
+                  <p>
+                    اگر نمونه رد شده دارید، جمع این ردیف‌ها باید با تعداد رد
+                    برابر باشد.
+                  </p>
+                </div>
+              </div>
+              {qcDefects.map((row, index) => (
+                <div className="defect-row" key={index}>
+                  <select
+                    value={row.part}
+                    onChange={(event) =>
+                      setQcDefects((all) =>
+                        all.map((item, i) =>
+                          i === index
+                            ? { ...item, part: event.target.value }
+                            : item,
+                        ),
+                      )
+                    }
+                  >
+                    {qcDefectPartOptions.map((part) => (
+                      <option key={part}>{part}</option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    min="0"
+                    value={row.count}
+                    onChange={(event) =>
+                      setQcDefects((all) =>
+                        all.map((item, i) =>
+                          i === index
+                            ? { ...item, count: Number(event.target.value) }
+                            : item,
+                        ),
+                      )
+                    }
+                    aria-label={`تعداد رد QC ${index + 1}`}
+                  />
+                  <select
+                    value={row.reason}
+                    onChange={(event) =>
+                      setQcDefects((all) =>
+                        all.map((item, i) =>
+                          i === index
+                            ? { ...item, reason: event.target.value }
+                            : item,
+                        ),
+                      )
+                    }
+                  >
+                    {scrapReasonOptions.map((reason) => (
+                      <option key={reason}>{reason}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setQcDefects((all) =>
+                        all.length > 1
+                          ? all.filter((_, i) => i !== index)
+                          : all,
+                      )
+                    }
+                    aria-label="حذف ردیف"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+              <div
+                className={`form-hint ${qcDefectsReady ? "" : "form-error"}`}
+              >
+                جمع علل رد: {formatNumber(qcDefectTotal)} از{" "}
+                {formatNumber(rejected)}
+              </div>
+              <button
+                type="button"
+                className="add-row"
+                onClick={() =>
+                  setQcDefects((all) => [
+                    ...all,
+                    { part: "سایر", count: 0, reason: "سایر" },
+                  ])
+                }
+              >
+                ＋ افزودن علت رد
+              </button>
+            </>
+          )}
+          <div
+            className={`fields ${formType === "production" ? "three" : "three"} numeric-fields workflow-counts`}
+          >
+            <label htmlFor="workflow-total-count">
+              {formType === "production" ? "تعداد تولید محصول" : formType === "qc" ? "تعداد نمونه" : "تعداد کل"}
+              <IntegerInput data-review-target="exit-count" id="workflow-total-count" value={total} onValueChange={setTotal} />
+            </label>
+            {formType !== "production" && (<label className="healthy" htmlFor="workflow-accepted-count">
+              {formType === "qc" ? "تعداد قبول" : "تعداد سالم"}
+              <IntegerInput id="workflow-accepted-count" value={accepted} onValueChange={setAccepted} />
+            </label>)}
+            {formType === "qc" ? (
+              <label className="scrap" htmlFor="workflow-rejected-count">
+                تعداد رد
+                <IntegerInput id="workflow-rejected-count" value={rejected} onValueChange={setRejected} />
+              </label>
+            ) : formType === "injection" ? (
+              <label className="scrap" htmlFor="workflow-scrap-count">
+                ضایعات
+                <IntegerInput id="workflow-scrap-count" value={scrap} onValueChange={setScrap} />
+              </label>
+            ) : null}
+          </div>
+          {formType !== "production" && (
+          <div
+            className={`balance-check ${balanced && total > 0 ? "ok" : "bad"}`}
+          >
+            <span>{balanced && total > 0 ? "✓" : "!"}</span>
+            <div>
+              <b>
+                {balanced && total > 0
+                  ? "تراز تعداد صحیح است"
+                  : "جمع مقادیر با تعداد کل برابر نیست"}
+              </b>
+              <small>
+                {formType === "injection"
+                    ? "سالم + ضایعات"
+                    : "قبول + رد"}{" "}
+                ={" "}
+                {formatNumber(
+                  formType === "injection"
+                      ? accepted + scrap
+                      : accepted + rejected,
+                )}
+              </small>
+            </div>
+          </div>
+) }
+          <label className="full-field note-field">
+            توضیحات
+            <textarea
+              name="notes"
+              placeholder="توقف، مغایرت، اقدام اصلاحی یا توضیح تکمیلی…"
+            />
+          </label>
+          {formType === "qc" && !qcReady && (
+            <div className="form-hint">
+              برای ثبت فرم QC، وضعیت همه ردیف‌های چک‌لیست را مشخص کنید.
+            </div>
+          )}
+          {formType === "qc" && !qcDefectsReady && (
+            <div className="form-hint form-error">
+              جمع علت‌های رد باید با تعداد رد QC برابر باشد.
+            </div>
+          )}
+          </fieldset>
+          {formType==="production"&&<p className="form-hint">{exitIssues.length?`${formatNumber(exitIssues.length)} مورد در راهنمای بالای فرم نیازمند بررسی است.`:"مرجع و مقدار خروج آماده‌اند؛ تاریخ، Lot و مشخصات محصول را بازبینی کنید."}</p>}
+          <div className="form-actions">
+            <ActionButton type="submit" busy={saving} busyLabel="در حال ذخیره…" disabled={!balanced || total <= 0 || !qcReady || !qcDefectsReady}>
+              {formType==="production"?"ثبت تولید برای بررسی QC":`ثبت نهایی فرم ${labels[formType]}`}
+            </ActionButton>
+          </div>
+        </form>
+      )}
+      </div>
+      <article id="workflow-history" role="tabpanel" aria-label="سوابق ثبت‌ها" hidden={workspacePane!=="history"} className="panel table-panel workflow-history bpa-pane">
+        <div className="panel-head">
+          <div>
+            <h3>سوابق فرم‌های قابل مشاهده</h3>
+            <p>
+              سابقهٔ هر ثبت حفظ می‌شود؛ عارف‌نیا می‌تواند آمار تزریق خودش را تا ۲۴ ساعت پس از ثبت اولیه با علت و تاریخچه اصلاح کند. آمار تزریق تأیید یزدان نمی‌خواهد.
+            </p>
+          </div>
+          <span className="badge green">{formatNumber(filteredHistoryRecords.length)} ثبت{historyQuery ? ` از ${formatNumber(visibleRecords.length)}` : ""}</span>
+        </div>
+        <div className="fields four history-filters"><label>وضعیت ثبت<select aria-label="وضعیت ثبت" value={historyStatus} onChange={e=>setHistoryStatus(e.target.value)}><option value="active">ثبت‌های فعال</option><option value="all">همه، همراه حذف‌شده‌ها</option>{Object.entries(productionRecordStatusLabels).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label><button className="secondary" type="button" onClick={()=>{setHistoryKind('current');setHistoryProduct('');setHistoryFrom('');setHistoryTo('');setHistoryQuery('');setHistoryStatus('active');}}>پاک‌کردن فیلترها</button>
+          <label>نوع سوابق<select aria-label="نوع سوابق" value={historyKind} onChange={e=>{setHistoryKind(e.target.value);setHistoryProduct('');}}><option value="current">فرم انتخاب‌شده</option><option value="all">همه فرم‌های مجاز</option>{historyFormTypes.map(k=><option key={k} value={k}>{labels[k]}</option>)}</select></label>
+          <label>محصول / قالب<select aria-label="محصول / قالب" value={historyProduct} onChange={e=>setHistoryProduct(e.target.value)}><option value="">همه محصولات / قالب‌ها</option>{historyProducts.map(name=><option key={name}>{name}</option>)}</select></label>
+          <JalaliDatePicker label="سوابق از تاریخ" value={historyFrom} onChange={setHistoryFrom}/>
+          <JalaliDatePicker label="سوابق تا تاریخ" value={historyTo} onChange={setHistoryTo}/>
+        </div>
+        <label className="workflow-history-search">جست‌وجو در سوابق انتخاب‌شده
+          <input type="search" value={historyQuery} onChange={event => setHistoryQuery(event.target.value)} placeholder="تاریخ، محصول، دستور یا ثبت‌کننده" />
+        </label>
+        <div className="responsive-table">
+          <SortableTable rowLimit={historyVisibleCount}>
+            <thead>
+              <tr>
+                <th>ردیف</th><th>محصول / قالب</th>
+                <th>تاریخ</th>
+                <th>دستور تولید</th>
+                <th>شرح</th>
+                <th>کل/نمونه</th>
+                <th>خروج اعلام‌شده / قبول QC</th>
+                <th>ضایعات/رد</th>
+                <th>ثبت‌کننده</th>
+                <th>وضعیت</th><th>ویرایش / حذف / سابقه</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shownHistoryRecords.length ? (
+                shownHistoryRecords.map((record,index) => (
+                  <tr key={record.id} data-workflow-record={record.id}>
+                    <td>{formatNumber(index+1)}</td><td><b>{historyProductName(record)||"—"}</b><small className="table-subline">{labels[record.formType]}</small>{record.machineCode&&<small className="table-subline">{record.machineCode}</small>}</td>
+                    <td>{displayDigits(normalizeJalaliDate(record.workDate))}</td>
+                    <td>
+                      <b>{record.workOrderCode||"—"}</b>{record.formType==="production"&&record.bomRevisionNo>0&&<small className="table-subline">BOM {formatNumber(record.bomRevisionNo)}</small>}
+                    </td>
+                    <td>
+                      {record.moduleName ||
+                        record.machineCode ||
+                        ({
+                          "in-process": "کنترل حین تولید",
+                          incoming: "کنترل ورودی",
+                          final: "کنترل نهایی",
+                        }[record.qcStage] ??
+                          record.qcStage)}
+                      <OperationDetails value={record.operationDetails} /><ProductionEditHistory record={record}/>
+                    </td>
+                    <td>{formatNumber(record.totalCount)}</td>
+                    <td className={record.formType === "production" ? "" : "green-text"}>
+                      {formatNumber(
+                        record.acceptedCount + record.repairedCount,
+                      )}
+                    </td>
+                    <td className="red-text">
+                      {formatNumber(record.scrapCount + record.rejectedCount)}
+                    </td>
+                    <td>{record.createdByName}</td><td>{isStatisticsRecord(record)?<>{record.result==='cancelled'&&<span className="badge blue">ابطال‌شده</span>}<ProductionConsumptionStatus record={record}/></>:<span className="badge blue">{productionRecordStatusLabels[productionRecordStatus(record)]||productionRecordStatus(record)}</span>}</td>
+                    <td>
+                      {record.result==='cancelled'?<ProductionEditHistory record={record}/>:record.formType==='injection'?<InjectionStatsEditor record={record} userId={currentUser.id} canEdit={userCan(currentUser,'forms','edit')} onSaved={onChanged} DatePicker={JalaliDatePicker}/>:record.formType==='production'&&userCan(currentUser,'forms','edit')?<ProductionRecordEditor record={record} type="workflow" userId={currentUser.id} onSaved={onChanged} DatePicker={JalaliDatePicker}/>:isManager||record.createdByName===currentUser.displayName?<button type="button" className="row-edit" onClick={()=>void requestCorrection(record)}>ثبت اصلاحیه</button>:"—"}
+                      {userCan(currentUser,'forms','edit')&&duplicateProductionOriginal(record,visibleRecords.filter(row=>isStatisticsRecord(row)===isStatisticsRecord(record)))&&<DuplicateProductionCancel record={record} original={duplicateProductionOriginal(record,visibleRecords.filter(row=>isStatisticsRecord(row)===isStatisticsRecord(record)))} userId={currentUser.id} onSaved={onChanged}/>}
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={11} className="empty-cell">
+                    {historyQuery ? "فرمی مطابق جست‌وجو پیدا نشد." : "هنوز فرمی برای این واحد ثبت نشده است."}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </SortableTable>
+        </div>
+        {filteredHistoryRecords.length > 0 && <div className="warehouse-stock-pagination">
+          <span role="status">نمایش {formatNumber(Math.min(historyVisibleCount, filteredHistoryRecords.length))} از {formatNumber(filteredHistoryRecords.length)} ثبت مجاز</span>
+          {historyVisibleCount < filteredHistoryRecords.length && <button className="secondary" type="button" onClick={() => setHistoryVisibleCount(count => count + historyPageSize)}>{formatNumber(historyPageSize)} ثبت بعدی</button>}
+        </div>}
+      </article>
+      {savedId && (
+        <div className="toast">
+          <span>✓</span>
+          <div>
+            <b>
+              {savedId.includes("اصلاحیه")
+                ? "اصلاحیه در سابقه فرم ثبت شد"
+                : formType==='injection'?'آمار تزریق ثبت شد؛ تأیید یزدان لازم نیست':"فرم به دستور تولید متصل و ذخیره شد"}
+            </b>
+            <small>{savedId}</small>
+          </div>
+        </div>
+      )}
+      {dialogNode}
+    </section>
+  );
+}

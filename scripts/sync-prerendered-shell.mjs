@@ -1,4 +1,5 @@
-import { copyFileSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import {deferShellStyles,prioritizeShellBootstrap,preloadRequestedWorkspaceCode,preserveShellStyleOrder} from '../build/prerendered-shell.mjs';
 
 const source = new URL(
   "../dist/server/prerendered-routes/index.html",
@@ -12,4 +13,6 @@ if (!existsSync(source)) {
   );
 }
 
-copyFileSync(source, target);
+const manifest=JSON.parse(readFileSync(new URL('../dist/client/.vite/manifest.json',import.meta.url),'utf8'));
+const cssOwnership=JSON.parse(readFileSync(new URL('../dist/shell-css-ownership.json',import.meta.url),'utf8'));
+writeFileSync(target, preloadRequestedWorkspaceCode(prioritizeShellBootstrap(deferShellStyles(preserveShellStyleOrder(readFileSync(source,'utf8'),manifest,cssOwnership))),manifest));

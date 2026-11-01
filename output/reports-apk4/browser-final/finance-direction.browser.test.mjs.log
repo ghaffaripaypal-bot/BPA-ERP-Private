@@ -1,0 +1,16 @@
+TAP version 13
+# Subtest: FIN02 actual editor previews edits and changed account, updates signed direction and submits independent direction
+ok 1 - FIN02 actual editor previews edits and changed account, updates signed direction and submits independent direction
+  ---
+  duration_ms: 4673.374
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5349.856

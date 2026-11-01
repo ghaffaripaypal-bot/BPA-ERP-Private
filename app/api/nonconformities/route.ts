@@ -1,5 +1,6 @@
 import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import { AuthUser, isProductionManager, requireSessionUser } from "../../../db/auth";
+import { isQaOwner } from "../../lib/qa-role.mjs";
 
 const ncrFields = `SELECT n.id, n.ncr_no as ncrNo, n.inspection_id as inspectionId,
   n.source_release_id as sourceReleaseId, n.product_name as productName, n.lot_number as lotNumber,
@@ -12,15 +13,38 @@ const ncrFields = `SELECT n.id, n.ncr_no as ncrNo, n.inspection_id as inspection
 function canView(user: AuthUser) {
   return isProductionManager(user) || /QC|سرپرست تولید|کمک.?سرپرست تولید|تزریق|انبار/.test(user.roleTitle);
 }
-function canDisposition(user: AuthUser) { return user.roleTitle.includes("سرپرست QC"); }
+function canDisposition(user: AuthUser) { return user.roleTitle.includes("سرپرست QC") || isQaOwner(user); }
 function canCompleteRework(user: AuthUser, assignedToUserId: string) {
-  return user.id === assignedToUserId || /سرپرست تولید|کمک.?سرپرست تولید|سرپرست تزریق/.test(user.roleTitle);
+  return user.id === assignedToUserId || /سرپرست تولید|کمک.?سرپرست تولید|سرپرست تزریق/.test(user.roleTitle) || isQaOwner(user);
 }
 function text(payload: Record<string, unknown>, key: string) { return String(payload[key] ?? "").trim(); }
 
-async function loadData(d1: D1Database, user: AuthUser) {
+async function ensureSchema() {
+  const d1 = getD1();
+  await d1.batch([
+    d1.prepare(`CREATE TABLE IF NOT EXISTS quality_nonconformities (
+      id TEXT PRIMARY KEY NOT NULL, ncr_no TEXT NOT NULL UNIQUE, inspection_id TEXT NOT NULL,
+      source_release_id TEXT NOT NULL, product_name TEXT NOT NULL, lot_number TEXT NOT NULL DEFAULT '',
+      source_type TEXT NOT NULL DEFAULT '', unit TEXT NOT NULL DEFAULT 'عدد', rejected_qty REAL NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'awaiting_disposition', disposition TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '',
+      assigned_to_user_id TEXT NOT NULL DEFAULT '', assigned_to_name TEXT NOT NULL DEFAULT '', due_date TEXT NOT NULL DEFAULT '',
+      disposition_notes TEXT NOT NULL DEFAULT '', followup_release_id TEXT NOT NULL DEFAULT '',
+      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, closed_by_name TEXT NOT NULL DEFAULT '', closed_at TEXT NOT NULL DEFAULT '')`),
+    d1.prepare(`CREATE TABLE IF NOT EXISTS quality_nonconformity_history (
+      id TEXT PRIMARY KEY NOT NULL, ncr_id TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '',
+      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_quality_ncr_status_created ON quality_nonconformities(status, created_at DESC)"),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_quality_ncr_release ON quality_nonconformities(source_release_id)"),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_quality_ncr_followup_release ON quality_nonconformities(followup_release_id)"),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_quality_ncr_history_ncr_created ON quality_nonconformity_history(ncr_id, created_at DESC)"),
+  ]);
+  return d1;
+}
+
+async function loadData(d1: D1Database, user: AuthUser, focusId = "") {
   const [ncrs, history, people, warehouses] = await Promise.all([
-    d1.prepare(`${ncrFields} ORDER BY n.created_at DESC LIMIT 300`).all<Record<string, unknown>>(),
+    d1.prepare(`${ncrFields} ORDER BY CASE WHEN n.id=? THEN 0 ELSE 1 END, n.created_at DESC LIMIT 300`).bind(focusId).all<Record<string, unknown>>(),
     d1.prepare(`SELECT id, ncr_id as ncrId, action, detail, created_by_name as createdByName,
       created_at as createdAt FROM quality_nonconformity_history ORDER BY created_at DESC`).all<Record<string, unknown>>(),
     d1.prepare(`SELECT id, display_name as displayName, role_title as roleTitle FROM factory_users
@@ -33,7 +57,7 @@ async function loadData(d1: D1Database, user: AuthUser) {
     ncrs: ncrs.results.map((row) => ({ ...row, history: grouped.get(String(row.id)) || [] })),
     people: people.results, warehouses: warehouses.results,
     permissions: { canDisposition: canDisposition(user), currentUserId: user.id,
-      canCompleteAny: /سرپرست تولید|کمک.?سرپرست تولید|سرپرست تزریق/.test(user.roleTitle) },
+      canCompleteAny: /سرپرست تولید|کمک.?سرپرست تولید|سرپرست تزریق/.test(user.roleTitle) || isQaOwner(user) },
   };
 }
 
@@ -41,7 +65,13 @@ export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     if (!canView(user)) return Response.json({ error: "دسترسی مشاهده عدم انطباق برای شما فعال نیست." }, { status: 403 });
-    return Response.json(await loadData(getRuntimeD1(), user));
+    const query=new URL(request.url).searchParams;
+    if(query.get('report')==='1'){
+      const {readReportPage}=await import('../../lib/report-page.mjs');
+      const page=await readReportPage(await ensureSchema(),`SELECT id,product_name AS productName,status,created_at AS createdAt,created_at AS pageAt FROM quality_nonconformities`,'created_at',query,['createdAt']);
+      return Response.json({ncrs:page.rows,nextCursor:page.nextCursor});
+    }
+    return Response.json(await loadData(await ensureSchema(), user,(new URL(request.url).searchParams.get("focus")||"").slice(0,120)));
   } catch (error) {
     const unauthorized = error instanceof Error && error.message === "AUTH_REQUIRED";
     return Response.json({ error: unauthorized ? "ابتدا وارد سامانه شوید." : runtimeSchemaErrorMessage(error, "دریافت عدم انطباق‌ها انجام نشد.") }, { status: unauthorized ? 401 : 500 });
@@ -79,7 +109,7 @@ export async function POST(request: Request) {
         followupReleaseId = `QREL-${crypto.randomUUID().slice(0, 10).toUpperCase()}`; const releaseNo = `QR-${String(Date.now()).slice(-9)}`;
         statements.push(d1.prepare(`INSERT INTO quality_releases (id, release_no, source_type, source_record_id,
           target_warehouse_id, item_name, unit, quantity, lot_number, status, qc_by_user_id, qc_by_name, qc_comment,
-          qc_at, created_by_user_id, created_by_name) VALUES (?, ?, 'ncr_disposal', ?, ?, ?, ?, ?, ?, 'qc_approved', ?, ?, ?, CURRENT_TIMESTAMP, ?, ?)`)
+          qc_at, created_by_user_id, created_by_name) VALUES (?, ?, 'ncr_disposal', ?, ?, ?, ?, ?, ?, 'pending_qc', ?, ?, ?, CURRENT_TIMESTAMP, ?, ?)`)
           .bind(followupReleaseId, releaseNo, current.id, warehouse.id, current.productName, current.unit,
             current.rejectedQty, current.lotNumber, user.id, user.displayName, `${current.ncrNo} · تعیین تکلیف ${disposition === "mill" ? "آسیاب" : "ضایعات"}`, user.id, user.displayName));
         status = "awaiting_warehouse";
@@ -121,6 +151,7 @@ export async function POST(request: Request) {
     } else return Response.json({ error: "عملیات عدم انطباق شناخته نشد." }, { status: 400 });
     return Response.json(await loadData(d1, user), { status: 201 });
   } catch (error) {
+    if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     const unauthorized = error instanceof Error && error.message === "AUTH_REQUIRED";
     return Response.json({ error: unauthorized ? "ابتدا وارد سامانه شوید." : runtimeSchemaErrorMessage(error, "ثبت اقدام عدم انطباق انجام نشد.") }, { status: unauthorized ? 401 : 500 });
   }

@@ -1,0 +1,874 @@
+node:internal/modules/package_json_reader:301
+  throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(base), null);
+        ^
+
+Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'typescript' imported from C:\Users\milad\Documents\BPA ERP Main\tests\auth-readonly.test.mjs
+    at Object.getPackageJSONURL (node:internal/modules/package_json_reader:301:9)
+    at packageResolve (node:internal/modules/esm/resolve:768:81)
+    at moduleResolve (node:internal/modules/esm/resolve:859:18)
+    at defaultResolve (node:internal/modules/esm/resolve:992:11)
+    at #cachedDefaultResolve (node:internal/modules/esm/loader:701:20)
+    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:721:38)
+    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:759:56)
+    at #resolve (node:internal/modules/esm/loader:683:17)
+    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:603:35)
+    at ModuleJob.syncLink (node:internal/modules/esm/module_job:163:33) {
+  code: 'ERR_MODULE_NOT_FOUND'
+}
+
+Node.js v24.19.0
+✖ C:\Users\milad\Documents\BPA ERP Main\tests\auth-readonly.test.mjs (191.0439ms)
+✔ only exact normalized name or authoritative catalog code matches with the same unit (1.7523ms)
+✔ BOM readiness separates missing catalog, WIP relations and unsafe units without changing data (5.4841ms)
+✔ spelling-equivalent stages collapse while distinct or ambiguous stages remain (0.937ms)
+✔ LOT gaps distinguish missing consumption evidence from zero consumption (0.5912ms)
+✔ display digits preserve fractions, precision and separators (1.5951ms)
+✔ report summaries describe empty, open and closed date ranges (0.3859ms)
+✔ tabs without a product filter do not claim a stale product filter (0.2002ms)
+node:internal/modules/package_json_reader:301
+  throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(base), null);
+        ^
+
+Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'typescript' imported from C:\Users\milad\Documents\BPA ERP Main\tests\erp-production-regressions.test.mjs
+    at Object.getPackageJSONURL (node:internal/modules/package_json_reader:301:9)
+    at packageResolve (node:internal/modules/esm/resolve:768:81)
+    at moduleResolve (node:internal/modules/esm/resolve:859:18)
+    at defaultResolve (node:internal/modules/esm/resolve:992:11)
+    at #cachedDefaultResolve (node:internal/modules/esm/loader:701:20)
+    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:721:38)
+    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:759:56)
+    at #resolve (node:internal/modules/esm/loader:683:17)
+    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:603:35)
+    at ModuleJob.syncLink (node:internal/modules/esm/module_job:163:33) {
+  code: 'ERR_MODULE_NOT_FOUND'
+}
+
+Node.js v24.19.0
+✖ C:\Users\milad\Documents\BPA ERP Main\tests\erp-production-regressions.test.mjs (230.0275ms)
+✔ BOM-defined clip glue and packaging operations are not hidden by a static catalog (5.6544ms)
+✔ previous-module parts follow BOM input references, not array position or current-module parts (0.9835ms)
+✔ matching keeps module 1 distinct from 10 and never matches empty selection (0.5643ms)
+✔ BOM parts override reference parts only for the matching selected product/module (0.4297ms)
+✔ yield is quality ratio, with no fabricated 100 percent or ratio for empty/invalid input (0.6745ms)
+✔ tagged waste and returns round-trip independently and legacy return arrays stay readable (1.0449ms)
+✔ detail validation rejects missing part, fractional, negative and zero counts (0.7566ms)
+✔ updates capture primitive values without retaining a DOM event or changing other rows (0.4356ms)
+✔ Stapler previous returns follow explicit WIP graph including fire output alias (5.6046ms)
+✔ additional shop-floor options do not create duplicate Stapler WIP (3.2172ms)
+✔ returns include received inputs without guessing predecessor order (0.6469ms)
+✔ approved clip and trocar-10 additions are family and size scoped (0.9586ms)
+✔ helper attendance supports partial shifts and midnight, rejects invalid intervals (2.4676ms)
+✔ labor counts both people once, sums their time, and keeps one production record (0.8231ms)
+✔ extracts the real employee name and device code from Zaman Pardaz report blocks (3.8343ms)
+✔ matches exact, shortened and slightly misspelled attendance names without guessing ties (3.3325ms)
+✔ recognizes daily leave rows for payroll reconciliation (0.3563ms)
+✔ production shell is prerendered and served asset-first (2.2243ms)
+✔ 0045 fresh chain creates additive normalized production evidence schema (451.0287ms)
+✔ 0045 upgrades a pre-migration fixture without backfilling invented children (120.9522ms)
+✔ canonical and production-drift 0045 migrations are byte-identical (3.6163ms)
+✔ A1 removes only the six-digit login hint and A2 starts fresh login on dashboard (26.3743ms)
+✔ locked Candidate and Hold criteria never resolve as official for target families (2.1299ms)
+✔ resolver only activates an exact Official Controlled Current and READY mapping (0.429ms)
+✔ wired production editor behavior adds/removes independent rows and rejects free-text personnel (0.9463ms)
+✔ production child validation keeps sample independent and accepts 09:00/11:00/14:00 (1.052ms)
+✔ future official parameter results validate only against the exact authoritative mapping (0.8393ms)
+✔ server canonicalization derives numeric status and ignores client snapshots (0.7952ms)
+✔ no exact official criteria remains a clear fail-closed business-data gap (0.4399ms)
+✔ production child validation fails closed for inactive personnel and invalid counts/order (0.4717ms)
+✔ production output is separate from operator waste and QC capture (17.7816ms)
+✔ QC operational selectors and POST fail closed on Candidate or legacy templates (17.5227ms)
+✔ source has no invented Karimi/test-production form and documents the evidence-based shared path (8.2974ms)
+✔ QC client retains keys after response loss and isolates users; success permits a new intentional request (105.106ms)
+✔ QC client retains the request key when an HTTP success body is truncated (8.4297ms)
+✔ server-renders a neutral session gate before the secure BPA ERP login (498.8005ms)
+✔ protects identity data and connects daily orders to production (5.1871ms)
+✔ keeps monthly planning independent from BOM and Lot (7.3441ms)
+✔ manages menu permissions by role and keeps product deletion recoverable (12.5494ms)
+✖ enforces role actions and links injection, QC, module, packaging, and lot trace data (8.3656ms)
+✔ connects cleanroom part requests to BOM, inventory, audit history, and notifications (5.3404ms)
+✔ tracks assembly consumption and keeps packaging behind QC (7.1761ms)
+✔ tracks packaging BOM consumption through final QC and finished-goods receipt (5.9966ms)
+✔ closes the factory workflow with finished-goods dispatch to sterilization (6.6741ms)
+✖ traces a finished-product Lot back through QC, assembly, injection, and materials (6.9568ms)
+✖ uses product-specific QC templates to gate warehouse receipt (9.0587ms)
+✔ keeps incomplete product families in the master catalog without inventing BOM lines (2.7937ms)
+✔ routes failed QC through NCR, rework, reinspection, and warehouse disposal (7.3391ms)
+✔ closes production months only after reconciliation blockers are cleared (7.3172ms)
+✔ reconciles physical inventory through counted, approved, and audited adjustments (7.4269ms)
+✔ compares actual assembly and packaging consumption with the selected BOM (5.0491ms)
+✔ keeps the sidebar two-level and separates procurement from master definitions (7.369ms)
+✖ organizes the ERP and protects QC, inventory masters, audit history, and go-live reset (6.5846ms)
+✔ adds durable personal chat, groups, channels, and controlled backup restore (7.2504ms)
+✔ retains seven total backups, reads real snapshot counts, and keeps access rules authoritative (7.3647ms)
+✔ adds PPC planning control and lets the planner revise active plans with audit history (5.7852ms)
+✔ adds personnel shifts payroll and preserves the digitized incoming QC catalog (13.5643ms)
+✔ supports monthly payroll imports, reconciliation, ranged leave and independent advances (11.7809ms)
+✔ routes purchase workflow notifications through the approved IPPanel patterns (4.8077ms)
+✔ keeps purchase actions role-controlled and separates buyer and warehouse archives (7.2137ms)
+✔ exports every workbook and printable report in Persian RTL without flashing login (11.3774ms)
+✔ serves authenticated profile photos inline instead of as downloads (1.5927ms)
+✔ lets managers switch BOM revisions and manage every dropdown master (6.5416ms)
+✔ shows one human-readable application version on login and inside the ERP (5.5355ms)
+✔ uses central catalog identity for new BOM rows and exposes manager action alerts (4.5497ms)
+✖ aligns trocar module QC and scrap choices with the signed FR-QC-02 source forms (7.5424ms)
+✔ records module repair statistics and attributes previous-stage returns correctly (5.1633ms)
+✔ imports the authoritative personnel roster and prints a complete purchase request (6.6073ms)
+✔ provides role-aware tasks, responsive table cards, accessible live messages and in-app dialogs (5.3782ms)
+✔ keeps the mobile shell, menus, forms, and tables inside the phone viewport (8.4176ms)
+✔ exposes operational-data counts before any controlled production reset (5.5872ms)
+✔ starts locally on Windows and keeps production compatibility settings isolated (4.0726ms)
+✖ keeps the notification center available during a fresh local schema startup (1.1248ms)
+✔ lets several users hold and manage independent access to one warehouse (4.1541ms)
+✔ uses only specialist QC forms and keeps operational API routes behind an identity guard (20.4947ms)
+✔ standardizes operation feedback, formatted executive quantities, and the permission-navigation contract (4.5361ms)
+✔ loads heavy chat UI on demand and keeps long mobile workspaces readable (5.386ms)
+✔ renders BOM rows as complete labeled cards on mobile (5.5517ms)
+✔ uses an inline searchable central warehouse item picker on mobile (8.2736ms)
+✔ execution roles share planning boundary while PPC and QC retain their configured access (2.1848ms)
+✔ QC sampling sums visits and rejects invalid time, quantity and totals (1.5553ms)
+✔ authenticated GET handlers are runtime-D1 reads without schema or data writes (15.4476ms)
+✔ normalizes Persian and Arabic letters and digits for master-data search (3.9502ms)
+✔ only explicitly opted-in selects use the search dialog (0.3882ms)
+✔ filters by title, code or group and caps very large result lists (4.5094ms)
+✔ keyboard navigation skips disabled options and wraps (0.4989ms)
+✔ commits the selected option and emits React-compatible input and change events (2.6772ms)
+✔ Stapler 60P route preserves the approved multi-stage and reusable-item rules (3.3664ms)
+✔ Stapler packaging holds the selected authentic-label variant as an explicit input (0.4387ms)
+ℹ tests 98
+ℹ suites 0
+ℹ pass 90
+ℹ fail 8
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1403.5409
+
+✖ failing tests:
+
+test at tests\auth-readonly.test.mjs:1:1
+✖ C:\Users\milad\Documents\BPA ERP Main\tests\auth-readonly.test.mjs (191.0439ms)
+  'test failed'
+
+test at tests\erp-production-regressions.test.mjs:1:1
+✖ C:\Users\milad\Documents\BPA ERP Main\tests\erp-production-regressions.test.mjs (230.0275ms)
+  'test failed'
+
+test at tests\rendered-html.test.mjs:93:1
+✖ enforces role actions and links injection, QC, module, packaging, and lot trace data (8.3656ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /QCT-STAPLER-FINAL/. Input:
+  
+  'import { validateQcVisits } from "../../lib/qc-visits.mjs";\n' +
+    'import { getRuntimeD1 } from "../../../db/runtime-schema";\n' +
+    'import { handleQcDefinition, QcDefinitionError } from "../../../db/qc-definitions";\n' +
+    'import { AuthUser, hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";\n' +
+    '\n' +
+    'const OFFICIAL_CONTROLLED_CURRENT = "Official Controlled Current";\n' +
+    '\n' +
+    'function canInspect(user: AuthUser) { return user.roleTitle.includes("QC"); }\n' +
+    'function canManage(user: AuthUser) { return isProductionManager(user) || /سرپرست.*QC/.test(user.roleTitle); }\n' +
+    'function text(payload: Record<string, unknown>, key: string) { return String(payload[key] ?? "").trim(); }\n' +
+    '\n' +
+    'async function loadData(d1: D1Database) {\n' +
+    '  const [templates, items, releases, inspections, results, personnel, visits] = await Promise.all([\n' +
+    '    d1.prepare(`SELECT id, name, stage, product_pattern as productPattern, module_pattern as modulePattern, source_type as sourceType,\n' +
+    '      governance_status as governanceStatus, erp_ready as ready, product_id as productId, product_family as productFamily,\n' +
+    '      is_active as isActive, created_by_name as createdByName, created_at as createdAt\n' +
+    "      , (governance_status = 'Official Controlled Current' OR\n" +
+    '        EXISTS(SELECT 1 FROM qc_inspections q WHERE q.template_id = qc_templates.id) OR\n' +
+    '        EXISTS(SELECT 1 FROM production_in_process_inspections p WHERE p.criteria_template_id = qc_templates.id)) as isLocked,\n' +
+    '      (SELECT source_template_id FROM qc_template_versions v WHERE v.template_id = qc_templates.id) as sourceTemplateId,\n' +
+    '      (SELECT source_reference FROM qc_template_versions v WHERE v.template_id = qc_templates.id) as sourceReference\n' +
+    '      FROM qc_templates ORDER BY stage, name`).all<Record<string, unknown>>(),\n' +
+    '    d1.prepare(`SELECT id, template_id as templateId, sort_order as sortOrder, category, criterion,\n' +
+    '      specification, result_type as resultType, options_json as optionsJson, min_value as minValue,\n' +
+    '      max_value as maxValue, unit, method_tool as methodTool, check_frequency as checkFrequency, is_required as isRequired FROM qc_template_items\n' +
+    '      ORDER BY template_id, sort_order`).all<Record<string, unknown>>(),\n' +
+    '    d1.prepare(`SELECT q.id, q.release_no as releaseNo, q.source_type as sourceType, q.item_name as itemName,\n' +
+    "      COALESCE(m.module_name, w.module_name, '') as moduleName, COALESCE(p.id, '') as productId, COALESCE(p.family, '') as productFamily,\n" +
+    '      q.unit, q.quantity, q.lot_number as lotNumber, q.status, q.created_by_name as createdByName,\n' +
+    '      q.created_at as createdAt FROM quality_releases q\n' +
+    '      LEFT JOIN workflow_records w ON w.id = q.source_record_id\n' +
+    '      LEFT JOIN module_records m ON m.id = q.source_record_id\n' +
+    '      LEFT JOIN products p ON p.name = COALESCE(m.product_name, w.product_name) AND p.is_active = 1\n' +
+    "      WHERE q.status = 'pending_qc' ORDER BY q.created_at`).all<Record<string, unknown>>(),\n" +
+    '    d1.prepare(`SELECT id, inspection_no as inspectionNo, template_id as templateId, template_name as templateName,\n' +
+    '      stage, source_release_id as sourceReleaseId, product_name as productName, lot_number as lotNumber,\n' +
+    '      supplier_name as supplierName, module_name as moduleName, part_name as partName, trace_reference as traceReference, source_machine as sourceMachine,\n' +
+    '      source_material as sourceMaterial, source_operator_personnel_id as sourceOperatorPersonnelId,\n' +
+    '      source_operator as sourceOperator, stop_form_no as stopFormNo, production_date as productionDate,\n' +
+    '      batch_counter as batchCounter, inspection_time as inspectionTime, received_qty as receivedQty, sample_size as sampleSize,\n' +
+    '      accepted_qty as acceptedQty, rejected_qty as rejectedQty, result, finalized_release as finalizedRelease, notes,\n' +
+    '      inspected_by_name as inspectedByName, inspected_at as inspectedAt\n' +
+    '      FROM qc_inspections ORDER BY inspected_at DESC LIMIT 300`).all<Record<string, unknown>>(),\n' +
+    '    d1.prepare(`SELECT id, inspection_id as inspectionId, template_item_id as templateItemId, criterion,\n' +
+    '      specification, result_value as resultValue, status, notes FROM qc_inspection_results`).all<Record<string, unknown>>(),\n' +
+    '    d1.prepare(`SELECT id, personnel_no as personnelNo, full_name as fullName, department, job_title as jobTitle\n' +
+    '      FROM personnel WHERE is_active = 1 ORDER BY full_name, personnel_no`).all<Record<string, unknown>>(),\n' +
+    '    d1.prepare(`SELECT inspection_id as inspectionId, inspection_date as inspectionDate, inspection_time as inspectionTime, sample_size as sampleSize FROM qc_inspection_visits ORDER BY inspection_id, row_no`).all<Record<string, unknown>>(),\n' +
+    '  ]);\n' +
+    '  const groupedItems = new Map<string, Record<string, unknown>[]>();\n' +
+    '  for (const item of items.results) groupedItems.set(String(item.templateId), [...(groupedItems.get(String(item.templateId)) || []), item]);\n' +
+    '  const groupedResults = new Map<string, Record<string, unknown>[]>();\n' +
+    '  for (const result of results.results) groupedResults.set(String(result.inspectionId), [...(groupedResults.get(String(result.inspectionId)) || []), result]);\n' +
+    '  let referenceItems: string[] = [];\n' +
+    '  try {\n' +
+    '    const references = await d1.prepare(`SELECT name FROM products WHERE is_active = 1\n' +
+    '      UNION SELECT item_name as name FROM inventory_items\n' +
+    '      UNION SELECT item_name as name FROM bom_lines ORDER BY name`).all<{ name: string }>();\n' +
+    '    referenceItems = references.results.map((row: { name: string }) => row.name).filter(Boolean);\n' +
+    '  } catch { referenceItems = []; }\n' +
+    '  return {\n' +
+    '    moduleSources: (await d1.prepare(`SELECT m.id, m.product_name as productName, p.id as productId,\n' +
+    '      m.module_name as moduleName, m.work_date as workDate, m.operator_name as operatorName,\n' +
+    '      m.total_count as totalCount, m.healthy_count as healthyCount, m.repaired_count as repairedCount, m.repair_pending_count as repairPendingCount FROM module_records m JOIN products p ON p.name = m.product_name\n' +
+    '      WHERE p.is_active = 1 ORDER BY m.created_at DESC LIMIT 300`).all()).results,\n' +
+    '    templates: templates.results.map((row: Record<string, unknown>) => ({ ...row, items: groupedItems.get(String(row.id)) || [] })),\n' +
+    '    releases: releases.results,\n' +
+    '    inspections: inspections.results.map((row: Record<string, unknown>) => ({ ...row, visits: visits.results.filter(visit => visit.inspectionId === row.id), results: groupedResults.get(String(row.id)) || [] })),\n' +
+    '    personnel: personnel.results,\n' +
+    '    referenceItems,\n' +
+    '    incomingItems: templates.results.filter((row: Record<string, unknown>) => row.stage === "incoming" && row.productPattern !== "*")\n' +
+    '      .map((row: Record<string, unknown>) => String(row.productPattern)).sort((a: string, b: string) => a.localeCompare(b, "fa")),\n' +
+    '  };\n' +
+    '}\n' +
+    '\n' +
+    'function releaseStage(sourceType: string) {\n' +
+    '  return sourceType.startsWith("injection") ? "injection" : (sourceType.startsWith("packaging") || sourceType === "module_stapler_packaging") ? "final" : "in_process";\n' +
+    '}\n' +
+    '\n' +
+    'function templateMatches(template: Record<string, unknown>, stage: string, sourceType: string, productName: string, moduleName = "") {\n' +
+    '  const pattern = String(template.productPattern || "*");\n' +
+    '  const modulePattern = String(template.modulePattern || "*");\n' +
+    '  return String(template.stage) === stage && (!template.sourceType || sourceType.startsWith(String(template.sourceType)))\n' +
+    '    && (pattern === "*" || productName.includes(pattern)) && (modulePattern === "*" || moduleName.includes(modulePattern));\n' +
+    '}\n' +
+    '\n' +
+    'function isOperationalQcTemplate(template: Record<string, unknown>) {\n' +
+    '  return template.governanceStatus === OFFICIAL_CONTROLLED_CURRENT && Number(template.ready) === 1;\n' +
+    '}\n' +
+    '\n' +
+    'export async function GET(request: Request) {\n' +
+    '  try {\n' +
+    '    const user = await requireSessionUser(request);\n' +
+    '    await requireRolePermission(user, "qc-inspections", "view");\n' +
+    '    // Read access follows the same role permission used by navigation. Write gates remain separate.\n' +
+    '    return Response.json({ ...(await loadData(getRuntimeD1())), permissions: {\n' +
+    '      requestScope: user.id,\n' +
+    '      canInspect: canInspect(user) && await hasRolePermission(user, "qc-inspections", "record"),\n' +
+    '      canManage: canManage(user) && await hasRolePermission(user, "qc-inspections", "edit"),\n' +
+    '      canApprove: canManage(user) && await hasRolePermission(user, "qc-inspections", "edit") && await hasRolePermission(user, "qc-inspections", "approve"),\n' +
+    '    } });\n' +
+    '  } catch (error) {\n' +
+    '    console.error("QC_INSPECTIONS_GET_FAILED", error instanceof Error ? `${error.name}: ${error.message}` : String(error));\n' +
+    '    const status = error instanceof QcDefinitionError ? error.status : error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : error instanceof Error && error.message === "ROLE_PERMISSION_DENIED" ? 403 : 500;\n' +
+    '    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت فرم‌های کنترل کیفیت انجام نشد." }, { status });\n' +
+    '  }\n' +
+    '}\n' +
+    '\n' +
+    'export async function POST(request: Request) {\n' +
+    '  try {\n' +
+    '    const user = await requireSessionUser(request);\n' +
+    '    const payload = await request.json() as Record<string, unknown>;\n' +
+    '    const action = text(payload, "action");\n' +
+    '    const templateActions = ["create-template", "save-template-mapping", "update-template", "set-template-active", "delete-template", "add-template-item", "update-template-item", "delete-template-item", "clone-template", "approve-template"];\n' +
+    '    await requireRolePermission(user, "qc-inspections", action === "approve-template" ? "approve" : templateActions.includes(action) ? "edit" : "record");\n' +
+    '    const d1 = getRuntimeD1();\n' +
+    '    if (templateActions.includes(action)) {\n' +
+    '      if (action === "approve-template") await requireRolePermission(user, "qc-inspections", "edit");\n' +
+    '      if (!canManage(user)) return Response.json({ error: "تعریف قالب QC فقط برای سرپرست QC و مدیر تولید فعال است." }, { status: 403 });\n' +
+    '      const result = await handleQcDefinition(d1, user, payload);\n' +
+    '      return Response.json({ ...(await loadData(d1)), ...result }, { status: result.replayed ? 200 : 201 });\n' +
+    '    }\n' +
+    '    if (action !== "inspect-release" && action !== "inspect-incoming" && action !'... 15333 more characters
+  
+      at TestContext.<anonymous> (file:///C:/Users/milad/Documents/BPA%20ERP%20Main/tests/rendered-html.test.mjs:111:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'import { validateQcVisits } from "../../lib/qc-visits.mjs";\nimport { getRuntimeD1 } from "../../../db/runtime-schema";\nimport { handleQcDefinition, QcDefinitionError } from "../../../db/qc-definitions";\nimport { AuthUser, hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";\n\nconst OFFICIAL_CONTROLLED_CURRENT = "Official Controlled Current";\n\nfunction canInspect(user: AuthUser) { return user.roleTitle.includes("QC"); }\nfunction canManage(user: AuthUser) { return isProductionManager(user) || /سرپرست.*QC/.test(user.roleTitle); }\nfunction text(payload: Record<string, unknown>, key: string) { return String(payload[key] ?? "").trim(); }\n\nasync function loadData(d1: D1Database) {\n  const [templates, items, releases, inspections, results, personnel, visits] = await Promise.all([\n    d1.prepare(`SELECT id, name, stage, product_pattern as productPattern, module_pattern as modulePattern, source_type as sourceType,\n      governance_status as governanceStatus, erp_ready as ready, product_id as productId, product_family as productFamily,\n      is_active as isActive, created_by_name as createdByName, created_at as createdAt\n      , (governance_status = \'Official Controlled Current\' OR\n        EXISTS(SELECT 1 FROM qc_inspections q WHERE q.template_id = qc_templates.id) OR\n        EXISTS(SELECT 1 FROM production_in_process_inspections p WHERE p.criteria_template_id = qc_templates.id)) as isLocked,\n      (SELECT source_template_id FROM qc_template_versions v WHERE v.template_id = qc_templates.id) as sourceTemplateId,\n      (SELECT source_reference FROM qc_template_versions v WHERE v.template_id = qc_templates.id) as sourceReference\n      FROM qc_templates ORDER BY stage, name`).all<Record<string, unknown>>(),\n    d1.prepare(`SELECT id, template_id as templateId, sort_order as sortOrder, category, criterion,\n      specification, result_type as resultType, options_json as optionsJson, min_value as minValue,\n      max_value as maxValue, unit, method_tool as methodTool, check_frequency as checkFrequency, is_required as isRequired FROM qc_template_items\n      ORDER BY template_id, sort_order`).all<Record<string, unknown>>(),\n    d1.prepare(`SELECT q.id, q.release_no as releaseNo, q.source_type as sourceType, q.item_name as itemName,\n      COALESCE(m.module_name, w.module_name, \'\') as moduleName, COALESCE(p.id, \'\') as productId, COALESCE(p.family, \'\') as productFamily,\n      q.unit, q.quantity, q.lot_number as lotNumber, q.status, q.created_by_name as createdByName,\n      q.created_at as createdAt FROM quality_releases q\n      LEFT JOIN workflow_records w ON w.id = q.source_record_id\n      LEFT JOIN module_records m ON m.id = q.source_record_id\n      LEFT JOIN products p ON p.name = COALESCE(m.product_name, w.product_name) AND p.is_active = 1\n      WHERE q.status = \'pending_qc\' ORDER BY q.created_at`).all<Record<string, unknown>>(),\n    d1.prepare(`SELECT id, inspection_no as inspectionNo, template_id as templateId, template_name as templateName,\n      stage, source_release_id as sourceReleaseId, product_name as productName, lot_number as lotNumber,\n      supplier_name as supplierName, module_name as moduleName, part_name as partName, trace_reference as traceReference, source_machine as sourceMachine,\n      source_material as sourceMaterial, source_operator_personnel_id as sourceOperatorPersonnelId,\n      source_operator as sourceOperator, stop_form_no as stopFormNo, production_date as productionDate,\n      batch_counter as batchCounter, inspection_time as inspectionTime, received_qty as receivedQty, sample_size as sampleSize,\n      accepted_qty as acceptedQty, rejected_qty as rejectedQty, result, finalized_release as finalizedRelease, notes,\n      inspected_by_name as inspectedByName, inspected_at as inspectedAt\n      FROM qc_inspections ORDER BY inspected_at DESC LIMIT 300`).all<Record<string, unknown>>(),\n    d1.prepare(`SELECT id, inspection_id as inspectionId, template_item_id as templateItemId, criterion,\n      specification, result_value as resultValue, status, notes FROM qc_inspection_results`).all<Record<string, unknown>>(),\n    d1.prepare(`SELECT id, personnel_no as personnelNo, full_name as fullName, department, job_title as jobTitle\n      FROM personnel WHERE is_active = 1 ORDER BY full_name, personnel_no`).all<Record<string, unknown>>(),\n    d1.prepare(`SELECT inspection_id as inspectionId, inspection_date as inspectionDate, inspection_time as inspectionTime, sample_size as sampleSize FROM qc_inspection_visits ORDER BY inspection_id, row_no`).all<Record<string, unknown>>(),\n  ]);\n  const groupedItems = new Map<string, Record<string, unknown>[]>();\n  for (const item of items.results) groupedItems.set(String(item.templateId), [...(groupedItems.get(String(item.templateId)) || []), item]);\n  const groupedResults = new Map<string, Record<string, unknown>[]>();\n  for (const result of results.results) groupedResults.set(String(result.inspectionId), [...(groupedResults.get(String(result.inspectionId)) || []), result]);\n  let referenceItems: string[] = [];\n  try {\n    const references = await d1.prepare(`SELECT name FROM products WHERE is_active = 1\n      UNION SELECT item_name as name FROM inventory_items\n      UNION SELECT item_name as name FROM bom_lines ORDER BY name`).all<{ name: string }>();\n    referenceItems = references.results.map((row: { name: string }) => row.name).filter(Boolean);\n  } catch { referenceItems = []; }\n  return {\n    moduleSources: (await d1.prepare(`SELECT m.id, m.product_name as productName, p.id as productId,\n      m.module_name as moduleName, m.work_date as workDate, m.operator_name as operatorName,\n      m.total_count as totalCount, m.healthy_count as healthyCount, m.repaired_count as repairedCount, m.repair_pending_count as repairPendingCount FROM module_records m JOIN products p ON p.name = m.product_name\n      WHERE p.is_active = 1 ORDER BY m.created_at DESC LIMIT 300`).all()).results,\n    templates: templates.results.map((row: Record<string, unknown>) => ({ ...row, items: groupedItems.get(String(row.id)) || [] })),\n    releases: releases.results,\n    inspections: inspections.results.map((row: Record<string, unknown>) => ({ ...row, visits: visits.results.filter(visit => visit.inspectionId === row.id), results: groupedResults.get(String(row.id)) || [] })),\n    personnel: personnel.results,\n    referenceItems,\n    incomingItems: templates.results.filter((row: Record<string, unknown>) => row.stage === "incoming" && row.productPattern !== "*")\n      .map((row: Record<string, unknown>) => String(row.productPattern)).sort((a: string, b: string) => a.localeCompare(b, "fa")),\n  };\n}\n\nfunction releaseStage(sourceType: string) {\n  return sourceType.startsWith("injection") ? "injection" : (sourceType.startsWith("packaging") || sourceType === "module_stapler_packaging") ? "final" : "in_process";\n}\n\nfunction templateMatches(template: Record<string, unknown>, stage: string, sourceType: string, productName: string, moduleName = "") {\n  const pattern = String(template.productPattern || "*");\n  const modulePattern = String(template.modulePattern || "*");\n  return String(template.stage) === stage && (!template.sourceType || sourceType.startsWith(String(template.sourceType)))\n    && (pattern === "*" || productName.includes(pattern)) && (modulePattern === "*" || moduleName.includes(modulePattern));\n}\n\nfunction isOperationalQcTemplate(template: Record<string, unknown>) {\n  return template.governanceStatus === OFFICIAL_CONTROLLED_CURRENT && Number(template.ready) === 1;\n}\n\nexport async function GET(request: Request) {\n  try {\n    const user = await requireSessionUser(request);\n    await requireRolePermission(user, "qc-inspections", "view");\n    // Read access follows the same role permission used by navigation. Write gates remain separate.\n    return Response.json({ ...(await loadData(getRuntimeD1())), permissions: {\n      requestScope: user.id,\n      canInspect: canInspect(user) && await hasRolePermission(user, "qc-inspections", "record"),\n      canManage: canManage(user) && await hasRolePermission(user, "qc-inspections", "edit"),\n      canApprove: canManage(user) && await hasRolePermission(user, "qc-inspections", "edit") && await hasRolePermission(user, "qc-inspections", "approve"),\n    } });\n  } catch (error) {\n    console.error("QC_INSPECTIONS_GET_FAILED", error instanceof Error ? `${error.name}: ${error.message}` : String(error));\n    const status = error instanceof QcDefinitionError ? error.status : error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : error instanceof Error && error.message === "ROLE_PERMISSION_DENIED" ? 403 : 500;\n    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت فرم‌های کنترل کیفیت انجام نشد." }, { status });\n  }\n}\n\nexport async function POST(request: Request) {\n  try {\n    const user = await requireSessionUser(request);\n    const payload = await request.json() as Record<string, unknown>;\n    const action = text(payload, "action");\n    const templateActions = ["create-template", "save-template-mapping", "update-template", "set-template-active", "delete-template", "add-template-item", "update-template-item", "delete-template-item", "clone-template", "approve-template"];\n    await requireRolePermission(user, "qc-inspections", action === "approve-template" ? "approve" : templateActions.includes(action) ? "edit" : "record");\n    const d1 = getRuntimeD1();\n    if (templateActions.includes(action)) {\n      if (action === "approve-template") await requireRolePermission(user, "qc-inspections", "edit");\n      if (!canManage(user)) return Response.json({ error: "تعریف قالب QC فقط برای سرپرست QC و مدیر تولید فعال است." }, { status: 403 });\n      const result = await handleQcDefinition(d1, user, payload);\n      return Response.json({ ...(await loadData(d1)), ...result }, { status: result.replayed ? 200 : 201 });\n    }\n    if (action !== "inspect-release" && action !== "inspect-incoming" && action !'... 15333 more characters,
+    expected: /QCT-STAPLER-FINAL/,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at tests\rendered-html.test.mjs:195:1
+✖ traces a finished-product Lot back through QC, assembly, injection, and materials (6.9568ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /w\.code = 'WH-FIN'/. Input:
+  
+  'import { getD1 } from "../../../db";\n' +
+    'import { requireRolePermission, requireSessionUser } from "../../../db/auth";\n' +
+    'import { traceEvidenceGaps } from "../../lib/definition-readiness.mjs";\n' +
+    '\n' +
+    'type TraceEvent = { id: string; stage: string; title: string; date: string; detail: string; user: string; quantity: number; unit: string; lot: string; rank: number };\n' +
+    '\n' +
+    '// D1 supports at most 100 bound parameters; expand one JSON array in SQL.\n' +
+    'const idList = "SELECT value FROM json_each(?)";\n' +
+    '\n' +
+    'export async function GET(request: Request) {\n' +
+    '  try {\n' +
+    '    const user = await requireSessionUser(request);\n' +
+    '    await requireRolePermission(user, "lot-traceability", "view");\n' +
+    '    const d1 = getD1();\n' +
+    '    const url = new URL(request.url);\n' +
+    '    const requestedLot = String(url.searchParams.get("lot") || "").trim();\n' +
+    '    // D1 limits compound SELECT terms; aggregate each source independently.\n' +
+    '    const sources = [\n' +
+    '      ["quality_releases", "lot_number", "created_at"],\n' +
+    '      ["packaging_batches", "final_lot", "created_at"],\n' +
+    '      ["sterile_dispatches", "lot_number", "created_at"],\n' +
+    '      ["production_plans", "lot_number", "created_at"],\n' +
+    '      ["production_orders", "lot_number", "created_at"],\n' +
+    '      ["inventory_movements", "lot_number", "created_at"],\n' +
+    '      ["qc_inspections", "lot_number", "inspected_at"],\n' +
+    '    ];\n' +
+    '    const latest = new Map<string, string>();\n' +
+    '    for (const [table, column, date] of sources) {\n' +
+    '      const rows = await d1.prepare(`SELECT ${column} as lot, MAX(${date}) as lastDate FROM ${table}\n' +
+    "        WHERE ${column} <> '' GROUP BY ${column} ORDER BY lastDate DESC, lot ASC LIMIT 40`)\n" +
+    '        .all<{ lot: string; lastDate: string }>();\n' +
+    '      for (const row of rows.results) {\n' +
+    '        if (!latest.has(row.lot) || row.lastDate > latest.get(row.lot)!) latest.set(row.lot, row.lastDate);\n' +
+    '      }\n' +
+    '    }\n' +
+    '    const recent = { results: [...latest].map(([lot, lastDate]) => ({ lot, lastDate }))\n' +
+    '      .sort((a, b) => b.lastDate.localeCompare(a.lastDate) || a.lot.localeCompare(b.lot)).slice(0, 40) };\n' +
+    '    if (!requestedLot) return Response.json({ recentLots: recent.results, trace: null });\n' +
+    '\n' +
+    '    const directlyRelated = await d1.prepare(`SELECT id, batch_no as batchNo, source_workflow_record_id as sourceWorkflowRecordId,\n' +
+    '      product_name as productName, bom_revision_no as bomRevisionNo, source_lot as sourceLot, final_lot as finalLot,\n' +
+    '      packed_qty as packedQty, scrap_qty as scrapQty, packaging_date as packagingDate, created_by_name as createdByName,\n' +
+    '      created_at as createdAt FROM packaging_batches WHERE source_lot = ? OR final_lot = ? ORDER BY created_at`)\n' +
+    '      .bind(requestedLot, requestedLot).all<Record<string, unknown>>();\n' +
+    '    const relatedLots = new Set<string>([requestedLot]);\n' +
+    '    for (const row of directlyRelated.results) { relatedLots.add(String(row.sourceLot)); relatedLots.add(String(row.finalLot)); }\n' +
+    '    const lots = [...relatedLots].filter(Boolean);\n' +
+    '    const marks = idList;\n' +
+    '    const orders = await d1.prepare(`SELECT id, order_code as orderCode, plan_id as planId,\n' +
+    '      product_name as productName, lot_number as lotNumber, work_date as workDate,\n' +
+    '      target_count as targetCount, status, created_by_name as createdByName FROM production_orders\n' +
+    '      WHERE lot_number IN (${marks}) ORDER BY work_date`).bind(JSON.stringify(lots)).all<Record<string, unknown>>();\n' +
+    '    const [plans, releases, movements, dispatches, finishedItems, qcInspections] = await Promise.all([\n' +
+    '      d1.prepare(`SELECT id, plan_code as planCode, product_name as productName, bom_revision_no as bomRevisionNo,\n' +
+    '        target_count as targetCount, start_date as startDate, due_date as dueDate, lot_number as lotNumber,\n' +
+    '        status, created_by_name as createdByName, created_at as createdAt FROM production_plans\n' +
+    '        WHERE lot_number IN (${marks}) OR id IN (SELECT plan_id FROM production_orders WHERE lot_number IN (${marks}))\n' +
+    '        ORDER BY created_at`).bind(JSON.stringify(lots), JSON.stringify(lots)).all<Record<string, unknown>>(),\n' +
+    '      d1.prepare(`SELECT id, release_no as releaseNo, source_type as sourceType, source_record_id as sourceRecordId,\n' +
+    '        item_name as itemName, unit, quantity, lot_number as lotNumber, status, qc_by_name as qcByName,\n' +
+    '        qc_comment as qcComment, qc_at as qcAt, received_by_name as receivedByName, received_at as receivedAt,\n' +
+    '        created_by_name as createdByName, created_at as createdAt FROM quality_releases\n' +
+    '        WHERE lot_number IN (${marks}) ORDER BY created_at`).bind(JSON.stringify(lots)).all<Record<string, unknown>>(),\n' +
+    '      d1.prepare(`SELECT id, movement_type as movementType, item_name as itemName, unit, quantity,\n' +
+    '        lot_number as lotNumber, movement_date as movementDate, reference_no as referenceNo, notes,\n' +
+    '        created_by_name as createdByName, created_at as createdAt FROM inventory_movements\n' +
+    '        WHERE lot_number IN (${marks}) ORDER BY created_at`).bind(JSON.stringify(lots)).all<Record<string, unknown>>(),\n' +
+    '      d1.prepare(`SELECT id, dispatch_no as dispatchNo, item_name as itemName, unit, quantity,\n' +
+    '        lot_number as lotNumber, dispatch_date as dispatchDate, dispatch_time as dispatchTime,\n' +
+    '        destination_name as destinationName, waybill_no as waybillNo, recipient_name as recipientName,\n' +
+    '        driver_name as driverName, vehicle_plate as vehiclePlate, created_by_name as createdByName,\n' +
+    '        created_at as createdAt FROM sterile_dispatches WHERE lot_number IN (${marks}) ORDER BY created_at`)\n' +
+    '        .bind(JSON.stringify(lots)).all<Record<string, unknown>>(),\n' +
+    '      d1.prepare(`SELECT i.current_qty as currentQty FROM inventory_items i JOIN warehouses w ON w.id = i.warehouse_id\n' +
+    "        WHERE w.code IN ('WH-FIN', 'WH-FP') AND i.lot_number IN (${marks})`).bind(JSON.stringify(lots)).all<{ currentQty: number }>(),\n" +
+    '      d1.prepare(`SELECT id, inspection_no as inspectionNo, template_name as templateName, stage, product_name as productName,\n' +
+    '        lot_number as lotNumber, received_qty as receivedQty, sample_size as sampleSize, accepted_qty as acceptedQty,\n' +
+    '        rejected_qty as rejectedQty, result, inspected_by_name as inspectedByName, inspected_at as inspectedAt\n' +
+    '        FROM qc_inspections WHERE lot_number IN (${marks}) ORDER BY inspected_at`).bind(JSON.stringify(lots)).all<Record<string, unknown>>(),\n' +
+    '    ]);\n' +
+    '\n' +
+    '    // Module inventory uses its record id as the movement reference. Read\n' +
+    "    // persisted debits, never re-evaluate today's BOM for historic production.\n" +
+    '    const moduleRefs = [...new Set([\n' +
+    '      ...movements.results.map(row => String(row.referenceNo || "")),\n' +
+    '      ...releases.results.map(row => String(row.sourceRecordId || "")),\n' +
+    '    ].filter(Boolean))];\n' +
+    '    const modules = moduleRefs.length ? await d1.prepare(`SELECT id, product_name as productName,\n' +
+    '      module_name as moduleName, work_date as workDate, operator_name as operatorName,\n' +
+    '      total_count as totalCount, healthy_count as healthyCount, repair_pending_count as repairPendingCount\n' +
+    '      FROM module_records WHERE id IN (${idList}) ORDER BY created_at`)\n' +
+    '      .bind(JSON.stringify(moduleRefs)).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };\n' +
+    '    const moduleIds = modules.results.map(row => String(row.id));\n' +
+    '    const moduleConsumptions = moduleIds.length ? await d1.prepare(`SELECT reference_no as moduleRecordId,\n' +
+    '      item_name as itemName, lot_number as lotNumber, unit, -quantity as quantity\n' +
+    '      FROM inventory_movements WHERE reference_no IN (${idList})\n' +
+    "      AND movement_type = 'production_consume' AND quantity < 0 ORDER BY created_at, id`)\n" +
+    '      .bind(JSON.stringify(moduleIds)).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };\n' +
+    '\n' +
+    '    const orderWorkflows = await d1.prepare(`SELECT id FROM workflow_records WHERE work_order_code IN (\n' +
+    '      SELECT order_code FROM production_orders WHERE lot_number IN (${marks}))`).bind(JSON.stringify(lots)).all<{ id: string }>();\n' +
+    '    const workflowIds = [...new Set([\n' +
+    '      ...orderWorkflows.results.map(row => row.id),\n' +
+    '      ...directlyRelated.results.map((row) => String(row.sourceWorkflowRecordId || "")),\n' +
+    '      ...releases.results.filter((row) => String(row.sourceType).startsWith("production") || String(row.sourceType).startsWith("injection")).map((row) => String(row.sourceRecordId || "")),\n' +
+    '    ].filter(Boolean))];\n' +
+    '    const workflows = workflowIds.length ? await d1.prepare(`SELECT id, form_type as formType, plan_id as planId,\n' +
+    '      plan_code as planCode, work_order_code as workOrderCode, product_name as productName,\n' +
+    '      bom_revision_no as bomRevisionNo, work_date as workDate, module_name as moduleName,\n' +
+    '      machine_code as machineCode, mold_code as moldCode, material_name as materialName,\n' +
+    '      material_lot as materialLot, total_count as totalCount, accepted_count as acceptedCount,\n' +
+    '      repaired_count as repairedCount, scrap_count as scrapCount, rejected_count as rejectedCount,\n' +
+    '      created_by_name as createdByName, created_at as createdAt FROM workflow_records\n' +
+    '      WHERE id IN (${idList}) ORDER BY created_at`).bind(JSON.stringify(workflowIds)).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };\n' +
+    '    const batchIds = directlyRelated.results.map((row) => String(row.id));\n' +
+    '    const packagingConsumptions = batchIds.length ? await d1.prepare(`SELECT packaging_batch_id as packagingBatchId,\n' +
+    '      item_name as itemName, lot_number as lotNumber, unit, quantity FROM packaging_consumptions\n' +
+    '      WHERE packaging_batch_id IN (${idList}) ORDER BY created_at`).bind(JSON.stringify(batchIds)).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };\n' +
+    '    const assemblyConsumptions = workflowIds.length ? await d1.prepare(`SELECT a.workflow_record_id as workflowRecordId,\n' +
+    '      a.item_name as itemName, a.unit, a.quantity, l.lot_number as lotNumber\n' +
+    '      FROM assembly_consumptions a LEFT JOIN cleanroom_material_request_lines l ON l.id = a.request_line_id\n' +
+    '      WHERE a.workflow_record_id IN (${idList}) ORDER BY a.created_at`).bind(JSON.stringify(workflowIds)).all<Record<string, unknown>>() : { results: [] as Record<string, un'... 8318 more characters
+  
+      at TestContext.<anonymous> (file:///C:/Users/milad/Documents/BPA%20ERP%20Main/tests/rendered-html.test.mjs:208:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'import { getD1 } from "../../../db";\nimport { requireRolePermission, requireSessionUser } from "../../../db/auth";\nimport { traceEvidenceGaps } from "../../lib/definition-readiness.mjs";\n\ntype TraceEvent = { id: string; stage: string; title: string; date: string; detail: string; user: string; quantity: number; unit: string; lot: string; rank: number };\n\n// D1 supports at most 100 bound parameters; expand one JSON array in SQL.\nconst idList = "SELECT value FROM json_each(?)";\n\nexport async function GET(request: Request) {\n  try {\n    const user = await requireSessionUser(request);\n    await requireRolePermission(user, "lot-traceability", "view");\n    const d1 = getD1();\n    const url = new URL(request.url);\n    const requestedLot = String(url.searchParams.get("lot") || "").trim();\n    // D1 limits compound SELECT terms; aggregate each source independently.\n    const sources = [\n      ["quality_releases", "lot_number", "created_at"],\n      ["packaging_batches", "final_lot", "created_at"],\n      ["sterile_dispatches", "lot_number", "created_at"],\n      ["production_plans", "lot_number", "created_at"],\n      ["production_orders", "lot_number", "created_at"],\n      ["inventory_movements", "lot_number", "created_at"],\n      ["qc_inspections", "lot_number", "inspected_at"],\n    ];\n    const latest = new Map<string, string>();\n    for (const [table, column, date] of sources) {\n      const rows = await d1.prepare(`SELECT ${column} as lot, MAX(${date}) as lastDate FROM ${table}\n        WHERE ${column} <> \'\' GROUP BY ${column} ORDER BY lastDate DESC, lot ASC LIMIT 40`)\n        .all<{ lot: string; lastDate: string }>();\n      for (const row of rows.results) {\n        if (!latest.has(row.lot) || row.lastDate > latest.get(row.lot)!) latest.set(row.lot, row.lastDate);\n      }\n    }\n    const recent = { results: [...latest].map(([lot, lastDate]) => ({ lot, lastDate }))\n      .sort((a, b) => b.lastDate.localeCompare(a.lastDate) || a.lot.localeCompare(b.lot)).slice(0, 40) };\n    if (!requestedLot) return Response.json({ recentLots: recent.results, trace: null });\n\n    const directlyRelated = await d1.prepare(`SELECT id, batch_no as batchNo, source_workflow_record_id as sourceWorkflowRecordId,\n      product_name as productName, bom_revision_no as bomRevisionNo, source_lot as sourceLot, final_lot as finalLot,\n      packed_qty as packedQty, scrap_qty as scrapQty, packaging_date as packagingDate, created_by_name as createdByName,\n      created_at as createdAt FROM packaging_batches WHERE source_lot = ? OR final_lot = ? ORDER BY created_at`)\n      .bind(requestedLot, requestedLot).all<Record<string, unknown>>();\n    const relatedLots = new Set<string>([requestedLot]);\n    for (const row of directlyRelated.results) { relatedLots.add(String(row.sourceLot)); relatedLots.add(String(row.finalLot)); }\n    const lots = [...relatedLots].filter(Boolean);\n    const marks = idList;\n    const orders = await d1.prepare(`SELECT id, order_code as orderCode, plan_id as planId,\n      product_name as productName, lot_number as lotNumber, work_date as workDate,\n      target_count as targetCount, status, created_by_name as createdByName FROM production_orders\n      WHERE lot_number IN (${marks}) ORDER BY work_date`).bind(JSON.stringify(lots)).all<Record<string, unknown>>();\n    const [plans, releases, movements, dispatches, finishedItems, qcInspections] = await Promise.all([\n      d1.prepare(`SELECT id, plan_code as planCode, product_name as productName, bom_revision_no as bomRevisionNo,\n        target_count as targetCount, start_date as startDate, due_date as dueDate, lot_number as lotNumber,\n        status, created_by_name as createdByName, created_at as createdAt FROM production_plans\n        WHERE lot_number IN (${marks}) OR id IN (SELECT plan_id FROM production_orders WHERE lot_number IN (${marks}))\n        ORDER BY created_at`).bind(JSON.stringify(lots), JSON.stringify(lots)).all<Record<string, unknown>>(),\n      d1.prepare(`SELECT id, release_no as releaseNo, source_type as sourceType, source_record_id as sourceRecordId,\n        item_name as itemName, unit, quantity, lot_number as lotNumber, status, qc_by_name as qcByName,\n        qc_comment as qcComment, qc_at as qcAt, received_by_name as receivedByName, received_at as receivedAt,\n        created_by_name as createdByName, created_at as createdAt FROM quality_releases\n        WHERE lot_number IN (${marks}) ORDER BY created_at`).bind(JSON.stringify(lots)).all<Record<string, unknown>>(),\n      d1.prepare(`SELECT id, movement_type as movementType, item_name as itemName, unit, quantity,\n        lot_number as lotNumber, movement_date as movementDate, reference_no as referenceNo, notes,\n        created_by_name as createdByName, created_at as createdAt FROM inventory_movements\n        WHERE lot_number IN (${marks}) ORDER BY created_at`).bind(JSON.stringify(lots)).all<Record<string, unknown>>(),\n      d1.prepare(`SELECT id, dispatch_no as dispatchNo, item_name as itemName, unit, quantity,\n        lot_number as lotNumber, dispatch_date as dispatchDate, dispatch_time as dispatchTime,\n        destination_name as destinationName, waybill_no as waybillNo, recipient_name as recipientName,\n        driver_name as driverName, vehicle_plate as vehiclePlate, created_by_name as createdByName,\n        created_at as createdAt FROM sterile_dispatches WHERE lot_number IN (${marks}) ORDER BY created_at`)\n        .bind(JSON.stringify(lots)).all<Record<string, unknown>>(),\n      d1.prepare(`SELECT i.current_qty as currentQty FROM inventory_items i JOIN warehouses w ON w.id = i.warehouse_id\n        WHERE w.code IN (\'WH-FIN\', \'WH-FP\') AND i.lot_number IN (${marks})`).bind(JSON.stringify(lots)).all<{ currentQty: number }>(),\n      d1.prepare(`SELECT id, inspection_no as inspectionNo, template_name as templateName, stage, product_name as productName,\n        lot_number as lotNumber, received_qty as receivedQty, sample_size as sampleSize, accepted_qty as acceptedQty,\n        rejected_qty as rejectedQty, result, inspected_by_name as inspectedByName, inspected_at as inspectedAt\n        FROM qc_inspections WHERE lot_number IN (${marks}) ORDER BY inspected_at`).bind(JSON.stringify(lots)).all<Record<string, unknown>>(),\n    ]);\n\n    // Module inventory uses its record id as the movement reference. Read\n    // persisted debits, never re-evaluate today\'s BOM for historic production.\n    const moduleRefs = [...new Set([\n      ...movements.results.map(row => String(row.referenceNo || "")),\n      ...releases.results.map(row => String(row.sourceRecordId || "")),\n    ].filter(Boolean))];\n    const modules = moduleRefs.length ? await d1.prepare(`SELECT id, product_name as productName,\n      module_name as moduleName, work_date as workDate, operator_name as operatorName,\n      total_count as totalCount, healthy_count as healthyCount, repair_pending_count as repairPendingCount\n      FROM module_records WHERE id IN (${idList}) ORDER BY created_at`)\n      .bind(JSON.stringify(moduleRefs)).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };\n    const moduleIds = modules.results.map(row => String(row.id));\n    const moduleConsumptions = moduleIds.length ? await d1.prepare(`SELECT reference_no as moduleRecordId,\n      item_name as itemName, lot_number as lotNumber, unit, -quantity as quantity\n      FROM inventory_movements WHERE reference_no IN (${idList})\n      AND movement_type = \'production_consume\' AND quantity < 0 ORDER BY created_at, id`)\n      .bind(JSON.stringify(moduleIds)).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };\n\n    const orderWorkflows = await d1.prepare(`SELECT id FROM workflow_records WHERE work_order_code IN (\n      SELECT order_code FROM production_orders WHERE lot_number IN (${marks}))`).bind(JSON.stringify(lots)).all<{ id: string }>();\n    const workflowIds = [...new Set([\n      ...orderWorkflows.results.map(row => row.id),\n      ...directlyRelated.results.map((row) => String(row.sourceWorkflowRecordId || "")),\n      ...releases.results.filter((row) => String(row.sourceType).startsWith("production") || String(row.sourceType).startsWith("injection")).map((row) => String(row.sourceRecordId || "")),\n    ].filter(Boolean))];\n    const workflows = workflowIds.length ? await d1.prepare(`SELECT id, form_type as formType, plan_id as planId,\n      plan_code as planCode, work_order_code as workOrderCode, product_name as productName,\n      bom_revision_no as bomRevisionNo, work_date as workDate, module_name as moduleName,\n      machine_code as machineCode, mold_code as moldCode, material_name as materialName,\n      material_lot as materialLot, total_count as totalCount, accepted_count as acceptedCount,\n      repaired_count as repairedCount, scrap_count as scrapCount, rejected_count as rejectedCount,\n      created_by_name as createdByName, created_at as createdAt FROM workflow_records\n      WHERE id IN (${idList}) ORDER BY created_at`).bind(JSON.stringify(workflowIds)).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };\n    const batchIds = directlyRelated.results.map((row) => String(row.id));\n    const packagingConsumptions = batchIds.length ? await d1.prepare(`SELECT packaging_batch_id as packagingBatchId,\n      item_name as itemName, lot_number as lotNumber, unit, quantity FROM packaging_consumptions\n      WHERE packaging_batch_id IN (${idList}) ORDER BY created_at`).bind(JSON.stringify(batchIds)).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };\n    const assemblyConsumptions = workflowIds.length ? await d1.prepare(`SELECT a.workflow_record_id as workflowRecordId,\n      a.item_name as itemName, a.unit, a.quantity, l.lot_number as lotNumber\n      FROM assembly_consumptions a LEFT JOIN cleanroom_material_request_lines l ON l.id = a.request_line_id\n      WHERE a.workflow_record_id IN (${idList}) ORDER BY a.created_at`).bind(JSON.stringify(workflowIds)).all<Record<string, unknown>>() : { results: [] as Record<string, un'... 8318 more characters,
+    expected: /w\.code = 'WH-FIN'/,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at tests\rendered-html.test.mjs:212:1
+✖ uses product-specific QC templates to gate warehouse receipt (9.0587ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /QCT-TROCAR-FINAL-10/. Input:
+  
+  'import { validateQcVisits } from "../../lib/qc-visits.mjs";\n' +
+    'import { getRuntimeD1 } from "../../../db/runtime-schema";\n' +
+    'import { handleQcDefinition, QcDefinitionError } from "../../../db/qc-definitions";\n' +
+    'import { AuthUser, hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";\n' +
+    '\n' +
+    'const OFFICIAL_CONTROLLED_CURRENT = "Official Controlled Current";\n' +
+    '\n' +
+    'function canInspect(user: AuthUser) { return user.roleTitle.includes("QC"); }\n' +
+    'function canManage(user: AuthUser) { return isProductionManager(user) || /سرپرست.*QC/.test(user.roleTitle); }\n' +
+    'function text(payload: Record<string, unknown>, key: string) { return String(payload[key] ?? "").trim(); }\n' +
+    '\n' +
+    'async function loadData(d1: D1Database) {\n' +
+    '  const [templates, items, releases, inspections, results, personnel, visits] = await Promise.all([\n' +
+    '    d1.prepare(`SELECT id, name, stage, product_pattern as productPattern, module_pattern as modulePattern, source_type as sourceType,\n' +
+    '      governance_status as governanceStatus, erp_ready as ready, product_id as productId, product_family as productFamily,\n' +
+    '      is_active as isActive, created_by_name as createdByName, created_at as createdAt\n' +
+    "      , (governance_status = 'Official Controlled Current' OR\n" +
+    '        EXISTS(SELECT 1 FROM qc_inspections q WHERE q.template_id = qc_templates.id) OR\n' +
+    '        EXISTS(SELECT 1 FROM production_in_process_inspections p WHERE p.criteria_template_id = qc_templates.id)) as isLocked,\n' +
+    '      (SELECT source_template_id FROM qc_template_versions v WHERE v.template_id = qc_templates.id) as sourceTemplateId,\n' +
+    '      (SELECT source_reference FROM qc_template_versions v WHERE v.template_id = qc_templates.id) as sourceReference\n' +
+    '      FROM qc_templates ORDER BY stage, name`).all<Record<string, unknown>>(),\n' +
+    '    d1.prepare(`SELECT id, template_id as templateId, sort_order as sortOrder, category, criterion,\n' +
+    '      specification, result_type as resultType, options_json as optionsJson, min_value as minValue,\n' +
+    '      max_value as maxValue, unit, method_tool as methodTool, check_frequency as checkFrequency, is_required as isRequired FROM qc_template_items\n' +
+    '      ORDER BY template_id, sort_order`).all<Record<string, unknown>>(),\n' +
+    '    d1.prepare(`SELECT q.id, q.release_no as releaseNo, q.source_type as sourceType, q.item_name as itemName,\n' +
+    "      COALESCE(m.module_name, w.module_name, '') as moduleName, COALESCE(p.id, '') as productId, COALESCE(p.family, '') as productFamily,\n" +
+    '      q.unit, q.quantity, q.lot_number as lotNumber, q.status, q.created_by_name as createdByName,\n' +
+    '      q.created_at as createdAt FROM quality_releases q\n' +
+    '      LEFT JOIN workflow_records w ON w.id = q.source_record_id\n' +
+    '      LEFT JOIN module_records m ON m.id = q.source_record_id\n' +
+    '      LEFT JOIN products p ON p.name = COALESCE(m.product_name, w.product_name) AND p.is_active = 1\n' +
+    "      WHERE q.status = 'pending_qc' ORDER BY q.created_at`).all<Record<string, unknown>>(),\n" +
+    '    d1.prepare(`SELECT id, inspection_no as inspectionNo, template_id as templateId, template_name as templateName,\n' +
+    '      stage, source_release_id as sourceReleaseId, product_name as productName, lot_number as lotNumber,\n' +
+    '      supplier_name as supplierName, module_name as moduleName, part_name as partName, trace_reference as traceReference, source_machine as sourceMachine,\n' +
+    '      source_material as sourceMaterial, source_operator_personnel_id as sourceOperatorPersonnelId,\n' +
+    '      source_operator as sourceOperator, stop_form_no as stopFormNo, production_date as productionDate,\n' +
+    '      batch_counter as batchCounter, inspection_time as inspectionTime, received_qty as receivedQty, sample_size as sampleSize,\n' +
+    '      accepted_qty as acceptedQty, rejected_qty as rejectedQty, result, finalized_release as finalizedRelease, notes,\n' +
+    '      inspected_by_name as inspectedByName, inspected_at as inspectedAt\n' +
+    '      FROM qc_inspections ORDER BY inspected_at DESC LIMIT 300`).all<Record<string, unknown>>(),\n' +
+    '    d1.prepare(`SELECT id, inspection_id as inspectionId, template_item_id as templateItemId, criterion,\n' +
+    '      specification, result_value as resultValue, status, notes FROM qc_inspection_results`).all<Record<string, unknown>>(),\n' +
+    '    d1.prepare(`SELECT id, personnel_no as personnelNo, full_name as fullName, department, job_title as jobTitle\n' +
+    '      FROM personnel WHERE is_active = 1 ORDER BY full_name, personnel_no`).all<Record<string, unknown>>(),\n' +
+    '    d1.prepare(`SELECT inspection_id as inspectionId, inspection_date as inspectionDate, inspection_time as inspectionTime, sample_size as sampleSize FROM qc_inspection_visits ORDER BY inspection_id, row_no`).all<Record<string, unknown>>(),\n' +
+    '  ]);\n' +
+    '  const groupedItems = new Map<string, Record<string, unknown>[]>();\n' +
+    '  for (const item of items.results) groupedItems.set(String(item.templateId), [...(groupedItems.get(String(item.templateId)) || []), item]);\n' +
+    '  const groupedResults = new Map<string, Record<string, unknown>[]>();\n' +
+    '  for (const result of results.results) groupedResults.set(String(result.inspectionId), [...(groupedResults.get(String(result.inspectionId)) || []), result]);\n' +
+    '  let referenceItems: string[] = [];\n' +
+    '  try {\n' +
+    '    const references = await d1.prepare(`SELECT name FROM products WHERE is_active = 1\n' +
+    '      UNION SELECT item_name as name FROM inventory_items\n' +
+    '      UNION SELECT item_name as name FROM bom_lines ORDER BY name`).all<{ name: string }>();\n' +
+    '    referenceItems = references.results.map((row: { name: string }) => row.name).filter(Boolean);\n' +
+    '  } catch { referenceItems = []; }\n' +
+    '  return {\n' +
+    '    moduleSources: (await d1.prepare(`SELECT m.id, m.product_name as productName, p.id as productId,\n' +
+    '      m.module_name as moduleName, m.work_date as workDate, m.operator_name as operatorName,\n' +
+    '      m.total_count as totalCount, m.healthy_count as healthyCount, m.repaired_count as repairedCount, m.repair_pending_count as repairPendingCount FROM module_records m JOIN products p ON p.name = m.product_name\n' +
+    '      WHERE p.is_active = 1 ORDER BY m.created_at DESC LIMIT 300`).all()).results,\n' +
+    '    templates: templates.results.map((row: Record<string, unknown>) => ({ ...row, items: groupedItems.get(String(row.id)) || [] })),\n' +
+    '    releases: releases.results,\n' +
+    '    inspections: inspections.results.map((row: Record<string, unknown>) => ({ ...row, visits: visits.results.filter(visit => visit.inspectionId === row.id), results: groupedResults.get(String(row.id)) || [] })),\n' +
+    '    personnel: personnel.results,\n' +
+    '    referenceItems,\n' +
+    '    incomingItems: templates.results.filter((row: Record<string, unknown>) => row.stage === "incoming" && row.productPattern !== "*")\n' +
+    '      .map((row: Record<string, unknown>) => String(row.productPattern)).sort((a: string, b: string) => a.localeCompare(b, "fa")),\n' +
+    '  };\n' +
+    '}\n' +
+    '\n' +
+    'function releaseStage(sourceType: string) {\n' +
+    '  return sourceType.startsWith("injection") ? "injection" : (sourceType.startsWith("packaging") || sourceType === "module_stapler_packaging") ? "final" : "in_process";\n' +
+    '}\n' +
+    '\n' +
+    'function templateMatches(template: Record<string, unknown>, stage: string, sourceType: string, productName: string, moduleName = "") {\n' +
+    '  const pattern = String(template.productPattern || "*");\n' +
+    '  const modulePattern = String(template.modulePattern || "*");\n' +
+    '  return String(template.stage) === stage && (!template.sourceType || sourceType.startsWith(String(template.sourceType)))\n' +
+    '    && (pattern === "*" || productName.includes(pattern)) && (modulePattern === "*" || moduleName.includes(modulePattern));\n' +
+    '}\n' +
+    '\n' +
+    'function isOperationalQcTemplate(template: Record<string, unknown>) {\n' +
+    '  return template.governanceStatus === OFFICIAL_CONTROLLED_CURRENT && Number(template.ready) === 1;\n' +
+    '}\n' +
+    '\n' +
+    'export async function GET(request: Request) {\n' +
+    '  try {\n' +
+    '    const user = await requireSessionUser(request);\n' +
+    '    await requireRolePermission(user, "qc-inspections", "view");\n' +
+    '    // Read access follows the same role permission used by navigation. Write gates remain separate.\n' +
+    '    return Response.json({ ...(await loadData(getRuntimeD1())), permissions: {\n' +
+    '      requestScope: user.id,\n' +
+    '      canInspect: canInspect(user) && await hasRolePermission(user, "qc-inspections", "record"),\n' +
+    '      canManage: canManage(user) && await hasRolePermission(user, "qc-inspections", "edit"),\n' +
+    '      canApprove: canManage(user) && await hasRolePermission(user, "qc-inspections", "edit") && await hasRolePermission(user, "qc-inspections", "approve"),\n' +
+    '    } });\n' +
+    '  } catch (error) {\n' +
+    '    console.error("QC_INSPECTIONS_GET_FAILED", error instanceof Error ? `${error.name}: ${error.message}` : String(error));\n' +
+    '    const status = error instanceof QcDefinitionError ? error.status : error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : error instanceof Error && error.message === "ROLE_PERMISSION_DENIED" ? 403 : 500;\n' +
+    '    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت فرم‌های کنترل کیفیت انجام نشد." }, { status });\n' +
+    '  }\n' +
+    '}\n' +
+    '\n' +
+    'export async function POST(request: Request) {\n' +
+    '  try {\n' +
+    '    const user = await requireSessionUser(request);\n' +
+    '    const payload = await request.json() as Record<string, unknown>;\n' +
+    '    const action = text(payload, "action");\n' +
+    '    const templateActions = ["create-template", "save-template-mapping", "update-template", "set-template-active", "delete-template", "add-template-item", "update-template-item", "delete-template-item", "clone-template", "approve-template"];\n' +
+    '    await requireRolePermission(user, "qc-inspections", action === "approve-template" ? "approve" : templateActions.includes(action) ? "edit" : "record");\n' +
+    '    const d1 = getRuntimeD1();\n' +
+    '    if (templateActions.includes(action)) {\n' +
+    '      if (action === "approve-template") await requireRolePermission(user, "qc-inspections", "edit");\n' +
+    '      if (!canManage(user)) return Response.json({ error: "تعریف قالب QC فقط برای سرپرست QC و مدیر تولید فعال است." }, { status: 403 });\n' +
+    '      const result = await handleQcDefinition(d1, user, payload);\n' +
+    '      return Response.json({ ...(await loadData(d1)), ...result }, { status: result.replayed ? 200 : 201 });\n' +
+    '    }\n' +
+    '    if (action !== "inspect-release" && action !== "inspect-incoming" && action !'... 15333 more characters
+  
+      at TestContext.<anonymous> (file:///C:/Users/milad/Documents/BPA%20ERP%20Main/tests/rendered-html.test.mjs:226:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'import { validateQcVisits } from "../../lib/qc-visits.mjs";\nimport { getRuntimeD1 } from "../../../db/runtime-schema";\nimport { handleQcDefinition, QcDefinitionError } from "../../../db/qc-definitions";\nimport { AuthUser, hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";\n\nconst OFFICIAL_CONTROLLED_CURRENT = "Official Controlled Current";\n\nfunction canInspect(user: AuthUser) { return user.roleTitle.includes("QC"); }\nfunction canManage(user: AuthUser) { return isProductionManager(user) || /سرپرست.*QC/.test(user.roleTitle); }\nfunction text(payload: Record<string, unknown>, key: string) { return String(payload[key] ?? "").trim(); }\n\nasync function loadData(d1: D1Database) {\n  const [templates, items, releases, inspections, results, personnel, visits] = await Promise.all([\n    d1.prepare(`SELECT id, name, stage, product_pattern as productPattern, module_pattern as modulePattern, source_type as sourceType,\n      governance_status as governanceStatus, erp_ready as ready, product_id as productId, product_family as productFamily,\n      is_active as isActive, created_by_name as createdByName, created_at as createdAt\n      , (governance_status = \'Official Controlled Current\' OR\n        EXISTS(SELECT 1 FROM qc_inspections q WHERE q.template_id = qc_templates.id) OR\n        EXISTS(SELECT 1 FROM production_in_process_inspections p WHERE p.criteria_template_id = qc_templates.id)) as isLocked,\n      (SELECT source_template_id FROM qc_template_versions v WHERE v.template_id = qc_templates.id) as sourceTemplateId,\n      (SELECT source_reference FROM qc_template_versions v WHERE v.template_id = qc_templates.id) as sourceReference\n      FROM qc_templates ORDER BY stage, name`).all<Record<string, unknown>>(),\n    d1.prepare(`SELECT id, template_id as templateId, sort_order as sortOrder, category, criterion,\n      specification, result_type as resultType, options_json as optionsJson, min_value as minValue,\n      max_value as maxValue, unit, method_tool as methodTool, check_frequency as checkFrequency, is_required as isRequired FROM qc_template_items\n      ORDER BY template_id, sort_order`).all<Record<string, unknown>>(),\n    d1.prepare(`SELECT q.id, q.release_no as releaseNo, q.source_type as sourceType, q.item_name as itemName,\n      COALESCE(m.module_name, w.module_name, \'\') as moduleName, COALESCE(p.id, \'\') as productId, COALESCE(p.family, \'\') as productFamily,\n      q.unit, q.quantity, q.lot_number as lotNumber, q.status, q.created_by_name as createdByName,\n      q.created_at as createdAt FROM quality_releases q\n      LEFT JOIN workflow_records w ON w.id = q.source_record_id\n      LEFT JOIN module_records m ON m.id = q.source_record_id\n      LEFT JOIN products p ON p.name = COALESCE(m.product_name, w.product_name) AND p.is_active = 1\n      WHERE q.status = \'pending_qc\' ORDER BY q.created_at`).all<Record<string, unknown>>(),\n    d1.prepare(`SELECT id, inspection_no as inspectionNo, template_id as templateId, template_name as templateName,\n      stage, source_release_id as sourceReleaseId, product_name as productName, lot_number as lotNumber,\n      supplier_name as supplierName, module_name as moduleName, part_name as partName, trace_reference as traceReference, source_machine as sourceMachine,\n      source_material as sourceMaterial, source_operator_personnel_id as sourceOperatorPersonnelId,\n      source_operator as sourceOperator, stop_form_no as stopFormNo, production_date as productionDate,\n      batch_counter as batchCounter, inspection_time as inspectionTime, received_qty as receivedQty, sample_size as sampleSize,\n      accepted_qty as acceptedQty, rejected_qty as rejectedQty, result, finalized_release as finalizedRelease, notes,\n      inspected_by_name as inspectedByName, inspected_at as inspectedAt\n      FROM qc_inspections ORDER BY inspected_at DESC LIMIT 300`).all<Record<string, unknown>>(),\n    d1.prepare(`SELECT id, inspection_id as inspectionId, template_item_id as templateItemId, criterion,\n      specification, result_value as resultValue, status, notes FROM qc_inspection_results`).all<Record<string, unknown>>(),\n    d1.prepare(`SELECT id, personnel_no as personnelNo, full_name as fullName, department, job_title as jobTitle\n      FROM personnel WHERE is_active = 1 ORDER BY full_name, personnel_no`).all<Record<string, unknown>>(),\n    d1.prepare(`SELECT inspection_id as inspectionId, inspection_date as inspectionDate, inspection_time as inspectionTime, sample_size as sampleSize FROM qc_inspection_visits ORDER BY inspection_id, row_no`).all<Record<string, unknown>>(),\n  ]);\n  const groupedItems = new Map<string, Record<string, unknown>[]>();\n  for (const item of items.results) groupedItems.set(String(item.templateId), [...(groupedItems.get(String(item.templateId)) || []), item]);\n  const groupedResults = new Map<string, Record<string, unknown>[]>();\n  for (const result of results.results) groupedResults.set(String(result.inspectionId), [...(groupedResults.get(String(result.inspectionId)) || []), result]);\n  let referenceItems: string[] = [];\n  try {\n    const references = await d1.prepare(`SELECT name FROM products WHERE is_active = 1\n      UNION SELECT item_name as name FROM inventory_items\n      UNION SELECT item_name as name FROM bom_lines ORDER BY name`).all<{ name: string }>();\n    referenceItems = references.results.map((row: { name: string }) => row.name).filter(Boolean);\n  } catch { referenceItems = []; }\n  return {\n    moduleSources: (await d1.prepare(`SELECT m.id, m.product_name as productName, p.id as productId,\n      m.module_name as moduleName, m.work_date as workDate, m.operator_name as operatorName,\n      m.total_count as totalCount, m.healthy_count as healthyCount, m.repaired_count as repairedCount, m.repair_pending_count as repairPendingCount FROM module_records m JOIN products p ON p.name = m.product_name\n      WHERE p.is_active = 1 ORDER BY m.created_at DESC LIMIT 300`).all()).results,\n    templates: templates.results.map((row: Record<string, unknown>) => ({ ...row, items: groupedItems.get(String(row.id)) || [] })),\n    releases: releases.results,\n    inspections: inspections.results.map((row: Record<string, unknown>) => ({ ...row, visits: visits.results.filter(visit => visit.inspectionId === row.id), results: groupedResults.get(String(row.id)) || [] })),\n    personnel: personnel.results,\n    referenceItems,\n    incomingItems: templates.results.filter((row: Record<string, unknown>) => row.stage === "incoming" && row.productPattern !== "*")\n      .map((row: Record<string, unknown>) => String(row.productPattern)).sort((a: string, b: string) => a.localeCompare(b, "fa")),\n  };\n}\n\nfunction releaseStage(sourceType: string) {\n  return sourceType.startsWith("injection") ? "injection" : (sourceType.startsWith("packaging") || sourceType === "module_stapler_packaging") ? "final" : "in_process";\n}\n\nfunction templateMatches(template: Record<string, unknown>, stage: string, sourceType: string, productName: string, moduleName = "") {\n  const pattern = String(template.productPattern || "*");\n  const modulePattern = String(template.modulePattern || "*");\n  return String(template.stage) === stage && (!template.sourceType || sourceType.startsWith(String(template.sourceType)))\n    && (pattern === "*" || productName.includes(pattern)) && (modulePattern === "*" || moduleName.includes(modulePattern));\n}\n\nfunction isOperationalQcTemplate(template: Record<string, unknown>) {\n  return template.governanceStatus === OFFICIAL_CONTROLLED_CURRENT && Number(template.ready) === 1;\n}\n\nexport async function GET(request: Request) {\n  try {\n    const user = await requireSessionUser(request);\n    await requireRolePermission(user, "qc-inspections", "view");\n    // Read access follows the same role permission used by navigation. Write gates remain separate.\n    return Response.json({ ...(await loadData(getRuntimeD1())), permissions: {\n      requestScope: user.id,\n      canInspect: canInspect(user) && await hasRolePermission(user, "qc-inspections", "record"),\n      canManage: canManage(user) && await hasRolePermission(user, "qc-inspections", "edit"),\n      canApprove: canManage(user) && await hasRolePermission(user, "qc-inspections", "edit") && await hasRolePermission(user, "qc-inspections", "approve"),\n    } });\n  } catch (error) {\n    console.error("QC_INSPECTIONS_GET_FAILED", error instanceof Error ? `${error.name}: ${error.message}` : String(error));\n    const status = error instanceof QcDefinitionError ? error.status : error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : error instanceof Error && error.message === "ROLE_PERMISSION_DENIED" ? 403 : 500;\n    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت فرم‌های کنترل کیفیت انجام نشد." }, { status });\n  }\n}\n\nexport async function POST(request: Request) {\n  try {\n    const user = await requireSessionUser(request);\n    const payload = await request.json() as Record<string, unknown>;\n    const action = text(payload, "action");\n    const templateActions = ["create-template", "save-template-mapping", "update-template", "set-template-active", "delete-template", "add-template-item", "update-template-item", "delete-template-item", "clone-template", "approve-template"];\n    await requireRolePermission(user, "qc-inspections", action === "approve-template" ? "approve" : templateActions.includes(action) ? "edit" : "record");\n    const d1 = getRuntimeD1();\n    if (templateActions.includes(action)) {\n      if (action === "approve-template") await requireRolePermission(user, "qc-inspections", "edit");\n      if (!canManage(user)) return Response.json({ error: "تعریف قالب QC فقط برای سرپرست QC و مدیر تولید فعال است." }, { status: 403 });\n      const result = await handleQcDefinition(d1, user, payload);\n      return Response.json({ ...(await loadData(d1)), ...result }, { status: result.replayed ? 200 : 201 });\n    }\n    if (action !== "inspect-release" && action !== "inspect-incoming" && action !'... 15333 more characters,
+    expected: /QCT-TROCAR-FINAL-10/,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at tests\rendered-html.test.mjs:358:1
+✖ organizes the ERP and protects QC, inventory masters, audit history, and go-live reset (6.5846ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /سابقه بازرسی دارد و قابل حذف نیست/. Input:
+  
+  'import { validateQcVisits } from "../../lib/qc-visits.mjs";\n' +
+    'import { getRuntimeD1 } from "../../../db/runtime-schema";\n' +
+    'import { handleQcDefinition, QcDefinitionError } from "../../../db/qc-definitions";\n' +
+    'import { AuthUser, hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";\n' +
+    '\n' +
+    'const OFFICIAL_CONTROLLED_CURRENT = "Official Controlled Current";\n' +
+    '\n' +
+    'function canInspect(user: AuthUser) { return user.roleTitle.includes("QC"); }\n' +
+    'function canManage(user: AuthUser) { return isProductionManager(user) || /سرپرست.*QC/.test(user.roleTitle); }\n' +
+    'function text(payload: Record<string, unknown>, key: string) { return String(payload[key] ?? "").trim(); }\n' +
+    '\n' +
+    'async function loadData(d1: D1Database) {\n' +
+    '  const [templates, items, releases, inspections, results, personnel, visits] = await Promise.all([\n' +
+    '    d1.prepare(`SELECT id, name, stage, product_pattern as productPattern, module_pattern as modulePattern, source_type as sourceType,\n' +
+    '      governance_status as governanceStatus, erp_ready as ready, product_id as productId, product_family as productFamily,\n' +
+    '      is_active as isActive, created_by_name as createdByName, created_at as createdAt\n' +
+    "      , (governance_status = 'Official Controlled Current' OR\n" +
+    '        EXISTS(SELECT 1 FROM qc_inspections q WHERE q.template_id = qc_templates.id) OR\n' +
+    '        EXISTS(SELECT 1 FROM production_in_process_inspections p WHERE p.criteria_template_id = qc_templates.id)) as isLocked,\n' +
+    '      (SELECT source_template_id FROM qc_template_versions v WHERE v.template_id = qc_templates.id) as sourceTemplateId,\n' +
+    '      (SELECT source_reference FROM qc_template_versions v WHERE v.template_id = qc_templates.id) as sourceReference\n' +
+    '      FROM qc_templates ORDER BY stage, name`).all<Record<string, unknown>>(),\n' +
+    '    d1.prepare(`SELECT id, template_id as templateId, sort_order as sortOrder, category, criterion,\n' +
+    '      specification, result_type as resultType, options_json as optionsJson, min_value as minValue,\n' +
+    '      max_value as maxValue, unit, method_tool as methodTool, check_frequency as checkFrequency, is_required as isRequired FROM qc_template_items\n' +
+    '      ORDER BY template_id, sort_order`).all<Record<string, unknown>>(),\n' +
+    '    d1.prepare(`SELECT q.id, q.release_no as releaseNo, q.source_type as sourceType, q.item_name as itemName,\n' +
+    "      COALESCE(m.module_name, w.module_name, '') as moduleName, COALESCE(p.id, '') as productId, COALESCE(p.family, '') as productFamily,\n" +
+    '      q.unit, q.quantity, q.lot_number as lotNumber, q.status, q.created_by_name as createdByName,\n' +
+    '      q.created_at as createdAt FROM quality_releases q\n' +
+    '      LEFT JOIN workflow_records w ON w.id = q.source_record_id\n' +
+    '      LEFT JOIN module_records m ON m.id = q.source_record_id\n' +
+    '      LEFT JOIN products p ON p.name = COALESCE(m.product_name, w.product_name) AND p.is_active = 1\n' +
+    "      WHERE q.status = 'pending_qc' ORDER BY q.created_at`).all<Record<string, unknown>>(),\n" +
+    '    d1.prepare(`SELECT id, inspection_no as inspectionNo, template_id as templateId, template_name as templateName,\n' +
+    '      stage, source_release_id as sourceReleaseId, product_name as productName, lot_number as lotNumber,\n' +
+    '      supplier_name as supplierName, module_name as moduleName, part_name as partName, trace_reference as traceReference, source_machine as sourceMachine,\n' +
+    '      source_material as sourceMaterial, source_operator_personnel_id as sourceOperatorPersonnelId,\n' +
+    '      source_operator as sourceOperator, stop_form_no as stopFormNo, production_date as productionDate,\n' +
+    '      batch_counter as batchCounter, inspection_time as inspectionTime, received_qty as receivedQty, sample_size as sampleSize,\n' +
+    '      accepted_qty as acceptedQty, rejected_qty as rejectedQty, result, finalized_release as finalizedRelease, notes,\n' +
+    '      inspected_by_name as inspectedByName, inspected_at as inspectedAt\n' +
+    '      FROM qc_inspections ORDER BY inspected_at DESC LIMIT 300`).all<Record<string, unknown>>(),\n' +
+    '    d1.prepare(`SELECT id, inspection_id as inspectionId, template_item_id as templateItemId, criterion,\n' +
+    '      specification, result_value as resultValue, status, notes FROM qc_inspection_results`).all<Record<string, unknown>>(),\n' +
+    '    d1.prepare(`SELECT id, personnel_no as personnelNo, full_name as fullName, department, job_title as jobTitle\n' +
+    '      FROM personnel WHERE is_active = 1 ORDER BY full_name, personnel_no`).all<Record<string, unknown>>(),\n' +
+    '    d1.prepare(`SELECT inspection_id as inspectionId, inspection_date as inspectionDate, inspection_time as inspectionTime, sample_size as sampleSize FROM qc_inspection_visits ORDER BY inspection_id, row_no`).all<Record<string, unknown>>(),\n' +
+    '  ]);\n' +
+    '  const groupedItems = new Map<string, Record<string, unknown>[]>();\n' +
+    '  for (const item of items.results) groupedItems.set(String(item.templateId), [...(groupedItems.get(String(item.templateId)) || []), item]);\n' +
+    '  const groupedResults = new Map<string, Record<string, unknown>[]>();\n' +
+    '  for (const result of results.results) groupedResults.set(String(result.inspectionId), [...(groupedResults.get(String(result.inspectionId)) || []), result]);\n' +
+    '  let referenceItems: string[] = [];\n' +
+    '  try {\n' +
+    '    const references = await d1.prepare(`SELECT name FROM products WHERE is_active = 1\n' +
+    '      UNION SELECT item_name as name FROM inventory_items\n' +
+    '      UNION SELECT item_name as name FROM bom_lines ORDER BY name`).all<{ name: string }>();\n' +
+    '    referenceItems = references.results.map((row: { name: string }) => row.name).filter(Boolean);\n' +
+    '  } catch { referenceItems = []; }\n' +
+    '  return {\n' +
+    '    moduleSources: (await d1.prepare(`SELECT m.id, m.product_name as productName, p.id as productId,\n' +
+    '      m.module_name as moduleName, m.work_date as workDate, m.operator_name as operatorName,\n' +
+    '      m.total_count as totalCount, m.healthy_count as healthyCount, m.repaired_count as repairedCount, m.repair_pending_count as repairPendingCount FROM module_records m JOIN products p ON p.name = m.product_name\n' +
+    '      WHERE p.is_active = 1 ORDER BY m.created_at DESC LIMIT 300`).all()).results,\n' +
+    '    templates: templates.results.map((row: Record<string, unknown>) => ({ ...row, items: groupedItems.get(String(row.id)) || [] })),\n' +
+    '    releases: releases.results,\n' +
+    '    inspections: inspections.results.map((row: Record<string, unknown>) => ({ ...row, visits: visits.results.filter(visit => visit.inspectionId === row.id), results: groupedResults.get(String(row.id)) || [] })),\n' +
+    '    personnel: personnel.results,\n' +
+    '    referenceItems,\n' +
+    '    incomingItems: templates.results.filter((row: Record<string, unknown>) => row.stage === "incoming" && row.productPattern !== "*")\n' +
+    '      .map((row: Record<string, unknown>) => String(row.productPattern)).sort((a: string, b: string) => a.localeCompare(b, "fa")),\n' +
+    '  };\n' +
+    '}\n' +
+    '\n' +
+    'function releaseStage(sourceType: string) {\n' +
+    '  return sourceType.startsWith("injection") ? "injection" : (sourceType.startsWith("packaging") || sourceType === "module_stapler_packaging") ? "final" : "in_process";\n' +
+    '}\n' +
+    '\n' +
+    'function templateMatches(template: Record<string, unknown>, stage: string, sourceType: string, productName: string, moduleName = "") {\n' +
+    '  const pattern = String(template.productPattern || "*");\n' +
+    '  const modulePattern = String(template.modulePattern || "*");\n' +
+    '  return String(template.stage) === stage && (!template.sourceType || sourceType.startsWith(String(template.sourceType)))\n' +
+    '    && (pattern === "*" || productName.includes(pattern)) && (modulePattern === "*" || moduleName.includes(modulePattern));\n' +
+    '}\n' +
+    '\n' +
+    'function isOperationalQcTemplate(template: Record<string, unknown>) {\n' +
+    '  return template.governanceStatus === OFFICIAL_CONTROLLED_CURRENT && Number(template.ready) === 1;\n' +
+    '}\n' +
+    '\n' +
+    'export async function GET(request: Request) {\n' +
+    '  try {\n' +
+    '    const user = await requireSessionUser(request);\n' +
+    '    await requireRolePermission(user, "qc-inspections", "view");\n' +
+    '    // Read access follows the same role permission used by navigation. Write gates remain separate.\n' +
+    '    return Response.json({ ...(await loadData(getRuntimeD1())), permissions: {\n' +
+    '      requestScope: user.id,\n' +
+    '      canInspect: canInspect(user) && await hasRolePermission(user, "qc-inspections", "record"),\n' +
+    '      canManage: canManage(user) && await hasRolePermission(user, "qc-inspections", "edit"),\n' +
+    '      canApprove: canManage(user) && await hasRolePermission(user, "qc-inspections", "edit") && await hasRolePermission(user, "qc-inspections", "approve"),\n' +
+    '    } });\n' +
+    '  } catch (error) {\n' +
+    '    console.error("QC_INSPECTIONS_GET_FAILED", error instanceof Error ? `${error.name}: ${error.message}` : String(error));\n' +
+    '    const status = error instanceof QcDefinitionError ? error.status : error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : error instanceof Error && error.message === "ROLE_PERMISSION_DENIED" ? 403 : 500;\n' +
+    '    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت فرم‌های کنترل کیفیت انجام نشد." }, { status });\n' +
+    '  }\n' +
+    '}\n' +
+    '\n' +
+    'export async function POST(request: Request) {\n' +
+    '  try {\n' +
+    '    const user = await requireSessionUser(request);\n' +
+    '    const payload = await request.json() as Record<string, unknown>;\n' +
+    '    const action = text(payload, "action");\n' +
+    '    const templateActions = ["create-template", "save-template-mapping", "update-template", "set-template-active", "delete-template", "add-template-item", "update-template-item", "delete-template-item", "clone-template", "approve-template"];\n' +
+    '    await requireRolePermission(user, "qc-inspections", action === "approve-template" ? "approve" : templateActions.includes(action) ? "edit" : "record");\n' +
+    '    const d1 = getRuntimeD1();\n' +
+    '    if (templateActions.includes(action)) {\n' +
+    '      if (action === "approve-template") await requireRolePermission(user, "qc-inspections", "edit");\n' +
+    '      if (!canManage(user)) return Response.json({ error: "تعریف قالب QC فقط برای سرپرست QC و مدیر تولید فعال است." }, { status: 403 });\n' +
+    '      const result = await handleQcDefinition(d1, user, payload);\n' +
+    '      return Response.json({ ...(await loadData(d1)), ...result }, { status: result.replayed ? 200 : 201 });\n' +
+    '    }\n' +
+    '    if (action !== "inspect-release" && action !== "inspect-incoming" && action !'... 15333 more characters
+  
+      at TestContext.<anonymous> (file:///C:/Users/milad/Documents/BPA%20ERP%20Main/tests/rendered-html.test.mjs:371:130)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'import { validateQcVisits } from "../../lib/qc-visits.mjs";\nimport { getRuntimeD1 } from "../../../db/runtime-schema";\nimport { handleQcDefinition, QcDefinitionError } from "../../../db/qc-definitions";\nimport { AuthUser, hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";\n\nconst OFFICIAL_CONTROLLED_CURRENT = "Official Controlled Current";\n\nfunction canInspect(user: AuthUser) { return user.roleTitle.includes("QC"); }\nfunction canManage(user: AuthUser) { return isProductionManager(user) || /سرپرست.*QC/.test(user.roleTitle); }\nfunction text(payload: Record<string, unknown>, key: string) { return String(payload[key] ?? "").trim(); }\n\nasync function loadData(d1: D1Database) {\n  const [templates, items, releases, inspections, results, personnel, visits] = await Promise.all([\n    d1.prepare(`SELECT id, name, stage, product_pattern as productPattern, module_pattern as modulePattern, source_type as sourceType,\n      governance_status as governanceStatus, erp_ready as ready, product_id as productId, product_family as productFamily,\n      is_active as isActive, created_by_name as createdByName, created_at as createdAt\n      , (governance_status = \'Official Controlled Current\' OR\n        EXISTS(SELECT 1 FROM qc_inspections q WHERE q.template_id = qc_templates.id) OR\n        EXISTS(SELECT 1 FROM production_in_process_inspections p WHERE p.criteria_template_id = qc_templates.id)) as isLocked,\n      (SELECT source_template_id FROM qc_template_versions v WHERE v.template_id = qc_templates.id) as sourceTemplateId,\n      (SELECT source_reference FROM qc_template_versions v WHERE v.template_id = qc_templates.id) as sourceReference\n      FROM qc_templates ORDER BY stage, name`).all<Record<string, unknown>>(),\n    d1.prepare(`SELECT id, template_id as templateId, sort_order as sortOrder, category, criterion,\n      specification, result_type as resultType, options_json as optionsJson, min_value as minValue,\n      max_value as maxValue, unit, method_tool as methodTool, check_frequency as checkFrequency, is_required as isRequired FROM qc_template_items\n      ORDER BY template_id, sort_order`).all<Record<string, unknown>>(),\n    d1.prepare(`SELECT q.id, q.release_no as releaseNo, q.source_type as sourceType, q.item_name as itemName,\n      COALESCE(m.module_name, w.module_name, \'\') as moduleName, COALESCE(p.id, \'\') as productId, COALESCE(p.family, \'\') as productFamily,\n      q.unit, q.quantity, q.lot_number as lotNumber, q.status, q.created_by_name as createdByName,\n      q.created_at as createdAt FROM quality_releases q\n      LEFT JOIN workflow_records w ON w.id = q.source_record_id\n      LEFT JOIN module_records m ON m.id = q.source_record_id\n      LEFT JOIN products p ON p.name = COALESCE(m.product_name, w.product_name) AND p.is_active = 1\n      WHERE q.status = \'pending_qc\' ORDER BY q.created_at`).all<Record<string, unknown>>(),\n    d1.prepare(`SELECT id, inspection_no as inspectionNo, template_id as templateId, template_name as templateName,\n      stage, source_release_id as sourceReleaseId, product_name as productName, lot_number as lotNumber,\n      supplier_name as supplierName, module_name as moduleName, part_name as partName, trace_reference as traceReference, source_machine as sourceMachine,\n      source_material as sourceMaterial, source_operator_personnel_id as sourceOperatorPersonnelId,\n      source_operator as sourceOperator, stop_form_no as stopFormNo, production_date as productionDate,\n      batch_counter as batchCounter, inspection_time as inspectionTime, received_qty as receivedQty, sample_size as sampleSize,\n      accepted_qty as acceptedQty, rejected_qty as rejectedQty, result, finalized_release as finalizedRelease, notes,\n      inspected_by_name as inspectedByName, inspected_at as inspectedAt\n      FROM qc_inspections ORDER BY inspected_at DESC LIMIT 300`).all<Record<string, unknown>>(),\n    d1.prepare(`SELECT id, inspection_id as inspectionId, template_item_id as templateItemId, criterion,\n      specification, result_value as resultValue, status, notes FROM qc_inspection_results`).all<Record<string, unknown>>(),\n    d1.prepare(`SELECT id, personnel_no as personnelNo, full_name as fullName, department, job_title as jobTitle\n      FROM personnel WHERE is_active = 1 ORDER BY full_name, personnel_no`).all<Record<string, unknown>>(),\n    d1.prepare(`SELECT inspection_id as inspectionId, inspection_date as inspectionDate, inspection_time as inspectionTime, sample_size as sampleSize FROM qc_inspection_visits ORDER BY inspection_id, row_no`).all<Record<string, unknown>>(),\n  ]);\n  const groupedItems = new Map<string, Record<string, unknown>[]>();\n  for (const item of items.results) groupedItems.set(String(item.templateId), [...(groupedItems.get(String(item.templateId)) || []), item]);\n  const groupedResults = new Map<string, Record<string, unknown>[]>();\n  for (const result of results.results) groupedResults.set(String(result.inspectionId), [...(groupedResults.get(String(result.inspectionId)) || []), result]);\n  let referenceItems: string[] = [];\n  try {\n    const references = await d1.prepare(`SELECT name FROM products WHERE is_active = 1\n      UNION SELECT item_name as name FROM inventory_items\n      UNION SELECT item_name as name FROM bom_lines ORDER BY name`).all<{ name: string }>();\n    referenceItems = references.results.map((row: { name: string }) => row.name).filter(Boolean);\n  } catch { referenceItems = []; }\n  return {\n    moduleSources: (await d1.prepare(`SELECT m.id, m.product_name as productName, p.id as productId,\n      m.module_name as moduleName, m.work_date as workDate, m.operator_name as operatorName,\n      m.total_count as totalCount, m.healthy_count as healthyCount, m.repaired_count as repairedCount, m.repair_pending_count as repairPendingCount FROM module_records m JOIN products p ON p.name = m.product_name\n      WHERE p.is_active = 1 ORDER BY m.created_at DESC LIMIT 300`).all()).results,\n    templates: templates.results.map((row: Record<string, unknown>) => ({ ...row, items: groupedItems.get(String(row.id)) || [] })),\n    releases: releases.results,\n    inspections: inspections.results.map((row: Record<string, unknown>) => ({ ...row, visits: visits.results.filter(visit => visit.inspectionId === row.id), results: groupedResults.get(String(row.id)) || [] })),\n    personnel: personnel.results,\n    referenceItems,\n    incomingItems: templates.results.filter((row: Record<string, unknown>) => row.stage === "incoming" && row.productPattern !== "*")\n      .map((row: Record<string, unknown>) => String(row.productPattern)).sort((a: string, b: string) => a.localeCompare(b, "fa")),\n  };\n}\n\nfunction releaseStage(sourceType: string) {\n  return sourceType.startsWith("injection") ? "injection" : (sourceType.startsWith("packaging") || sourceType === "module_stapler_packaging") ? "final" : "in_process";\n}\n\nfunction templateMatches(template: Record<string, unknown>, stage: string, sourceType: string, productName: string, moduleName = "") {\n  const pattern = String(template.productPattern || "*");\n  const modulePattern = String(template.modulePattern || "*");\n  return String(template.stage) === stage && (!template.sourceType || sourceType.startsWith(String(template.sourceType)))\n    && (pattern === "*" || productName.includes(pattern)) && (modulePattern === "*" || moduleName.includes(modulePattern));\n}\n\nfunction isOperationalQcTemplate(template: Record<string, unknown>) {\n  return template.governanceStatus === OFFICIAL_CONTROLLED_CURRENT && Number(template.ready) === 1;\n}\n\nexport async function GET(request: Request) {\n  try {\n    const user = await requireSessionUser(request);\n    await requireRolePermission(user, "qc-inspections", "view");\n    // Read access follows the same role permission used by navigation. Write gates remain separate.\n    return Response.json({ ...(await loadData(getRuntimeD1())), permissions: {\n      requestScope: user.id,\n      canInspect: canInspect(user) && await hasRolePermission(user, "qc-inspections", "record"),\n      canManage: canManage(user) && await hasRolePermission(user, "qc-inspections", "edit"),\n      canApprove: canManage(user) && await hasRolePermission(user, "qc-inspections", "edit") && await hasRolePermission(user, "qc-inspections", "approve"),\n    } });\n  } catch (error) {\n    console.error("QC_INSPECTIONS_GET_FAILED", error instanceof Error ? `${error.name}: ${error.message}` : String(error));\n    const status = error instanceof QcDefinitionError ? error.status : error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : error instanceof Error && error.message === "ROLE_PERMISSION_DENIED" ? 403 : 500;\n    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت فرم‌های کنترل کیفیت انجام نشد." }, { status });\n  }\n}\n\nexport async function POST(request: Request) {\n  try {\n    const user = await requireSessionUser(request);\n    const payload = await request.json() as Record<string, unknown>;\n    const action = text(payload, "action");\n    const templateActions = ["create-template", "save-template-mapping", "update-template", "set-template-active", "delete-template", "add-template-item", "update-template-item", "delete-template-item", "clone-template", "approve-template"];\n    await requireRolePermission(user, "qc-inspections", action === "approve-template" ? "approve" : templateActions.includes(action) ? "edit" : "record");\n    const d1 = getRuntimeD1();\n    if (templateActions.includes(action)) {\n      if (action === "approve-template") await requireRolePermission(user, "qc-inspections", "edit");\n      if (!canManage(user)) return Response.json({ error: "تعریف قالب QC فقط برای سرپرست QC و مدیر تولید فعال است." }, { status: 403 });\n      const result = await handleQcDefinition(d1, user, payload);\n      return Response.json({ ...(await loadData(d1)), ...result }, { status: result.replayed ? 200 : 201 });\n    }\n    if (action !== "inspect-release" && action !== "inspect-incoming" && action !'... 15333 more characters,
+    expected: /سابقه بازرسی دارد و قابل حذف نیست/,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at tests\rendered-html.test.mjs:671:1
+✖ aligns trocar module QC and scrap choices with the signed FR-QC-02 source forms (7.5424ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /source-aligned-v3/. Input:
+  
+  'import { validateQcVisits } from "../../lib/qc-visits.mjs";\n' +
+    'import { getRuntimeD1 } from "../../../db/runtime-schema";\n' +
+    'import { handleQcDefinition, QcDefinitionError } from "../../../db/qc-definitions";\n' +
+    'import { AuthUser, hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";\n' +
+    '\n' +
+    'const OFFICIAL_CONTROLLED_CURRENT = "Official Controlled Current";\n' +
+    '\n' +
+    'function canInspect(user: AuthUser) { return user.roleTitle.includes("QC"); }\n' +
+    'function canManage(user: AuthUser) { return isProductionManager(user) || /سرپرست.*QC/.test(user.roleTitle); }\n' +
+    'function text(payload: Record<string, unknown>, key: string) { return String(payload[key] ?? "").trim(); }\n' +
+    '\n' +
+    'async function loadData(d1: D1Database) {\n' +
+    '  const [templates, items, releases, inspections, results, personnel, visits] = await Promise.all([\n' +
+    '    d1.prepare(`SELECT id, name, stage, product_pattern as productPattern, module_pattern as modulePattern, source_type as sourceType,\n' +
+    '      governance_status as governanceStatus, erp_ready as ready, product_id as productId, product_family as productFamily,\n' +
+    '      is_active as isActive, created_by_name as createdByName, created_at as createdAt\n' +
+    "      , (governance_status = 'Official Controlled Current' OR\n" +
+    '        EXISTS(SELECT 1 FROM qc_inspections q WHERE q.template_id = qc_templates.id) OR\n' +
+    '        EXISTS(SELECT 1 FROM production_in_process_inspections p WHERE p.criteria_template_id = qc_templates.id)) as isLocked,\n' +
+    '      (SELECT source_template_id FROM qc_template_versions v WHERE v.template_id = qc_templates.id) as sourceTemplateId,\n' +
+    '      (SELECT source_reference FROM qc_template_versions v WHERE v.template_id = qc_templates.id) as sourceReference\n' +
+    '      FROM qc_templates ORDER BY stage, name`).all<Record<string, unknown>>(),\n' +
+    '    d1.prepare(`SELECT id, template_id as templateId, sort_order as sortOrder, category, criterion,\n' +
+    '      specification, result_type as resultType, options_json as optionsJson, min_value as minValue,\n' +
+    '      max_value as maxValue, unit, method_tool as methodTool, check_frequency as checkFrequency, is_required as isRequired FROM qc_template_items\n' +
+    '      ORDER BY template_id, sort_order`).all<Record<string, unknown>>(),\n' +
+    '    d1.prepare(`SELECT q.id, q.release_no as releaseNo, q.source_type as sourceType, q.item_name as itemName,\n' +
+    "      COALESCE(m.module_name, w.module_name, '') as moduleName, COALESCE(p.id, '') as productId, COALESCE(p.family, '') as productFamily,\n" +
+    '      q.unit, q.quantity, q.lot_number as lotNumber, q.status, q.created_by_name as createdByName,\n' +
+    '      q.created_at as createdAt FROM quality_releases q\n' +
+    '      LEFT JOIN workflow_records w ON w.id = q.source_record_id\n' +
+    '      LEFT JOIN module_records m ON m.id = q.source_record_id\n' +
+    '      LEFT JOIN products p ON p.name = COALESCE(m.product_name, w.product_name) AND p.is_active = 1\n' +
+    "      WHERE q.status = 'pending_qc' ORDER BY q.created_at`).all<Record<string, unknown>>(),\n" +
+    '    d1.prepare(`SELECT id, inspection_no as inspectionNo, template_id as templateId, template_name as templateName,\n' +
+    '      stage, source_release_id as sourceReleaseId, product_name as productName, lot_number as lotNumber,\n' +
+    '      supplier_name as supplierName, module_name as moduleName, part_name as partName, trace_reference as traceReference, source_machine as sourceMachine,\n' +
+    '      source_material as sourceMaterial, source_operator_personnel_id as sourceOperatorPersonnelId,\n' +
+    '      source_operator as sourceOperator, stop_form_no as stopFormNo, production_date as productionDate,\n' +
+    '      batch_counter as batchCounter, inspection_time as inspectionTime, received_qty as receivedQty, sample_size as sampleSize,\n' +
+    '      accepted_qty as acceptedQty, rejected_qty as rejectedQty, result, finalized_release as finalizedRelease, notes,\n' +
+    '      inspected_by_name as inspectedByName, inspected_at as inspectedAt\n' +
+    '      FROM qc_inspections ORDER BY inspected_at DESC LIMIT 300`).all<Record<string, unknown>>(),\n' +
+    '    d1.prepare(`SELECT id, inspection_id as inspectionId, template_item_id as templateItemId, criterion,\n' +
+    '      specification, result_value as resultValue, status, notes FROM qc_inspection_results`).all<Record<string, unknown>>(),\n' +
+    '    d1.prepare(`SELECT id, personnel_no as personnelNo, full_name as fullName, department, job_title as jobTitle\n' +
+    '      FROM personnel WHERE is_active = 1 ORDER BY full_name, personnel_no`).all<Record<string, unknown>>(),\n' +
+    '    d1.prepare(`SELECT inspection_id as inspectionId, inspection_date as inspectionDate, inspection_time as inspectionTime, sample_size as sampleSize FROM qc_inspection_visits ORDER BY inspection_id, row_no`).all<Record<string, unknown>>(),\n' +
+    '  ]);\n' +
+    '  const groupedItems = new Map<string, Record<string, unknown>[]>();\n' +
+    '  for (const item of items.results) groupedItems.set(String(item.templateId), [...(groupedItems.get(String(item.templateId)) || []), item]);\n' +
+    '  const groupedResults = new Map<string, Record<string, unknown>[]>();\n' +
+    '  for (const result of results.results) groupedResults.set(String(result.inspectionId), [...(groupedResults.get(String(result.inspectionId)) || []), result]);\n' +
+    '  let referenceItems: string[] = [];\n' +
+    '  try {\n' +
+    '    const references = await d1.prepare(`SELECT name FROM products WHERE is_active = 1\n' +
+    '      UNION SELECT item_name as name FROM inventory_items\n' +
+    '      UNION SELECT item_name as name FROM bom_lines ORDER BY name`).all<{ name: string }>();\n' +
+    '    referenceItems = references.results.map((row: { name: string }) => row.name).filter(Boolean);\n' +
+    '  } catch { referenceItems = []; }\n' +
+    '  return {\n' +
+    '    moduleSources: (await d1.prepare(`SELECT m.id, m.product_name as productName, p.id as productId,\n' +
+    '      m.module_name as moduleName, m.work_date as workDate, m.operator_name as operatorName,\n' +
+    '      m.total_count as totalCount, m.healthy_count as healthyCount, m.repaired_count as repairedCount, m.repair_pending_count as repairPendingCount FROM module_records m JOIN products p ON p.name = m.product_name\n' +
+    '      WHERE p.is_active = 1 ORDER BY m.created_at DESC LIMIT 300`).all()).results,\n' +
+    '    templates: templates.results.map((row: Record<string, unknown>) => ({ ...row, items: groupedItems.get(String(row.id)) || [] })),\n' +
+    '    releases: releases.results,\n' +
+    '    inspections: inspections.results.map((row: Record<string, unknown>) => ({ ...row, visits: visits.results.filter(visit => visit.inspectionId === row.id), results: groupedResults.get(String(row.id)) || [] })),\n' +
+    '    personnel: personnel.results,\n' +
+    '    referenceItems,\n' +
+    '    incomingItems: templates.results.filter((row: Record<string, unknown>) => row.stage === "incoming" && row.productPattern !== "*")\n' +
+    '      .map((row: Record<string, unknown>) => String(row.productPattern)).sort((a: string, b: string) => a.localeCompare(b, "fa")),\n' +
+    '  };\n' +
+    '}\n' +
+    '\n' +
+    'function releaseStage(sourceType: string) {\n' +
+    '  return sourceType.startsWith("injection") ? "injection" : (sourceType.startsWith("packaging") || sourceType === "module_stapler_packaging") ? "final" : "in_process";\n' +
+    '}\n' +
+    '\n' +
+    'function templateMatches(template: Record<string, unknown>, stage: string, sourceType: string, productName: string, moduleName = "") {\n' +
+    '  const pattern = String(template.productPattern || "*");\n' +
+    '  const modulePattern = String(template.modulePattern || "*");\n' +
+    '  return String(template.stage) === stage && (!template.sourceType || sourceType.startsWith(String(template.sourceType)))\n' +
+    '    && (pattern === "*" || productName.includes(pattern)) && (modulePattern === "*" || moduleName.includes(modulePattern));\n' +
+    '}\n' +
+    '\n' +
+    'function isOperationalQcTemplate(template: Record<string, unknown>) {\n' +
+    '  return template.governanceStatus === OFFICIAL_CONTROLLED_CURRENT && Number(template.ready) === 1;\n' +
+    '}\n' +
+    '\n' +
+    'export async function GET(request: Request) {\n' +
+    '  try {\n' +
+    '    const user = await requireSessionUser(request);\n' +
+    '    await requireRolePermission(user, "qc-inspections", "view");\n' +
+    '    // Read access follows the same role permission used by navigation. Write gates remain separate.\n' +
+    '    return Response.json({ ...(await loadData(getRuntimeD1())), permissions: {\n' +
+    '      requestScope: user.id,\n' +
+    '      canInspect: canInspect(user) && await hasRolePermission(user, "qc-inspections", "record"),\n' +
+    '      canManage: canManage(user) && await hasRolePermission(user, "qc-inspections", "edit"),\n' +
+    '      canApprove: canManage(user) && await hasRolePermission(user, "qc-inspections", "edit") && await hasRolePermission(user, "qc-inspections", "approve"),\n' +
+    '    } });\n' +
+    '  } catch (error) {\n' +
+    '    console.error("QC_INSPECTIONS_GET_FAILED", error instanceof Error ? `${error.name}: ${error.message}` : String(error));\n' +
+    '    const status = error instanceof QcDefinitionError ? error.status : error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : error instanceof Error && error.message === "ROLE_PERMISSION_DENIED" ? 403 : 500;\n' +
+    '    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت فرم‌های کنترل کیفیت انجام نشد." }, { status });\n' +
+    '  }\n' +
+    '}\n' +
+    '\n' +
+    'export async function POST(request: Request) {\n' +
+    '  try {\n' +
+    '    const user = await requireSessionUser(request);\n' +
+    '    const payload = await request.json() as Record<string, unknown>;\n' +
+    '    const action = text(payload, "action");\n' +
+    '    const templateActions = ["create-template", "save-template-mapping", "update-template", "set-template-active", "delete-template", "add-template-item", "update-template-item", "delete-template-item", "clone-template", "approve-template"];\n' +
+    '    await requireRolePermission(user, "qc-inspections", action === "approve-template" ? "approve" : templateActions.includes(action) ? "edit" : "record");\n' +
+    '    const d1 = getRuntimeD1();\n' +
+    '    if (templateActions.includes(action)) {\n' +
+    '      if (action === "approve-template") await requireRolePermission(user, "qc-inspections", "edit");\n' +
+    '      if (!canManage(user)) return Response.json({ error: "تعریف قالب QC فقط برای سرپرست QC و مدیر تولید فعال است." }, { status: 403 });\n' +
+    '      const result = await handleQcDefinition(d1, user, payload);\n' +
+    '      return Response.json({ ...(await loadData(d1)), ...result }, { status: result.replayed ? 200 : 201 });\n' +
+    '    }\n' +
+    '    if (action !== "inspect-release" && action !== "inspect-incoming" && action !'... 15333 more characters
+  
+      at TestContext.<anonymous> (file:///C:/Users/milad/Documents/BPA%20ERP%20Main/tests/rendered-html.test.mjs:677:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'import { validateQcVisits } from "../../lib/qc-visits.mjs";\nimport { getRuntimeD1 } from "../../../db/runtime-schema";\nimport { handleQcDefinition, QcDefinitionError } from "../../../db/qc-definitions";\nimport { AuthUser, hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";\n\nconst OFFICIAL_CONTROLLED_CURRENT = "Official Controlled Current";\n\nfunction canInspect(user: AuthUser) { return user.roleTitle.includes("QC"); }\nfunction canManage(user: AuthUser) { return isProductionManager(user) || /سرپرست.*QC/.test(user.roleTitle); }\nfunction text(payload: Record<string, unknown>, key: string) { return String(payload[key] ?? "").trim(); }\n\nasync function loadData(d1: D1Database) {\n  const [templates, items, releases, inspections, results, personnel, visits] = await Promise.all([\n    d1.prepare(`SELECT id, name, stage, product_pattern as productPattern, module_pattern as modulePattern, source_type as sourceType,\n      governance_status as governanceStatus, erp_ready as ready, product_id as productId, product_family as productFamily,\n      is_active as isActive, created_by_name as createdByName, created_at as createdAt\n      , (governance_status = \'Official Controlled Current\' OR\n        EXISTS(SELECT 1 FROM qc_inspections q WHERE q.template_id = qc_templates.id) OR\n        EXISTS(SELECT 1 FROM production_in_process_inspections p WHERE p.criteria_template_id = qc_templates.id)) as isLocked,\n      (SELECT source_template_id FROM qc_template_versions v WHERE v.template_id = qc_templates.id) as sourceTemplateId,\n      (SELECT source_reference FROM qc_template_versions v WHERE v.template_id = qc_templates.id) as sourceReference\n      FROM qc_templates ORDER BY stage, name`).all<Record<string, unknown>>(),\n    d1.prepare(`SELECT id, template_id as templateId, sort_order as sortOrder, category, criterion,\n      specification, result_type as resultType, options_json as optionsJson, min_value as minValue,\n      max_value as maxValue, unit, method_tool as methodTool, check_frequency as checkFrequency, is_required as isRequired FROM qc_template_items\n      ORDER BY template_id, sort_order`).all<Record<string, unknown>>(),\n    d1.prepare(`SELECT q.id, q.release_no as releaseNo, q.source_type as sourceType, q.item_name as itemName,\n      COALESCE(m.module_name, w.module_name, \'\') as moduleName, COALESCE(p.id, \'\') as productId, COALESCE(p.family, \'\') as productFamily,\n      q.unit, q.quantity, q.lot_number as lotNumber, q.status, q.created_by_name as createdByName,\n      q.created_at as createdAt FROM quality_releases q\n      LEFT JOIN workflow_records w ON w.id = q.source_record_id\n      LEFT JOIN module_records m ON m.id = q.source_record_id\n      LEFT JOIN products p ON p.name = COALESCE(m.product_name, w.product_name) AND p.is_active = 1\n      WHERE q.status = \'pending_qc\' ORDER BY q.created_at`).all<Record<string, unknown>>(),\n    d1.prepare(`SELECT id, inspection_no as inspectionNo, template_id as templateId, template_name as templateName,\n      stage, source_release_id as sourceReleaseId, product_name as productName, lot_number as lotNumber,\n      supplier_name as supplierName, module_name as moduleName, part_name as partName, trace_reference as traceReference, source_machine as sourceMachine,\n      source_material as sourceMaterial, source_operator_personnel_id as sourceOperatorPersonnelId,\n      source_operator as sourceOperator, stop_form_no as stopFormNo, production_date as productionDate,\n      batch_counter as batchCounter, inspection_time as inspectionTime, received_qty as receivedQty, sample_size as sampleSize,\n      accepted_qty as acceptedQty, rejected_qty as rejectedQty, result, finalized_release as finalizedRelease, notes,\n      inspected_by_name as inspectedByName, inspected_at as inspectedAt\n      FROM qc_inspections ORDER BY inspected_at DESC LIMIT 300`).all<Record<string, unknown>>(),\n    d1.prepare(`SELECT id, inspection_id as inspectionId, template_item_id as templateItemId, criterion,\n      specification, result_value as resultValue, status, notes FROM qc_inspection_results`).all<Record<string, unknown>>(),\n    d1.prepare(`SELECT id, personnel_no as personnelNo, full_name as fullName, department, job_title as jobTitle\n      FROM personnel WHERE is_active = 1 ORDER BY full_name, personnel_no`).all<Record<string, unknown>>(),\n    d1.prepare(`SELECT inspection_id as inspectionId, inspection_date as inspectionDate, inspection_time as inspectionTime, sample_size as sampleSize FROM qc_inspection_visits ORDER BY inspection_id, row_no`).all<Record<string, unknown>>(),\n  ]);\n  const groupedItems = new Map<string, Record<string, unknown>[]>();\n  for (const item of items.results) groupedItems.set(String(item.templateId), [...(groupedItems.get(String(item.templateId)) || []), item]);\n  const groupedResults = new Map<string, Record<string, unknown>[]>();\n  for (const result of results.results) groupedResults.set(String(result.inspectionId), [...(groupedResults.get(String(result.inspectionId)) || []), result]);\n  let referenceItems: string[] = [];\n  try {\n    const references = await d1.prepare(`SELECT name FROM products WHERE is_active = 1\n      UNION SELECT item_name as name FROM inventory_items\n      UNION SELECT item_name as name FROM bom_lines ORDER BY name`).all<{ name: string }>();\n    referenceItems = references.results.map((row: { name: string }) => row.name).filter(Boolean);\n  } catch { referenceItems = []; }\n  return {\n    moduleSources: (await d1.prepare(`SELECT m.id, m.product_name as productName, p.id as productId,\n      m.module_name as moduleName, m.work_date as workDate, m.operator_name as operatorName,\n      m.total_count as totalCount, m.healthy_count as healthyCount, m.repaired_count as repairedCount, m.repair_pending_count as repairPendingCount FROM module_records m JOIN products p ON p.name = m.product_name\n      WHERE p.is_active = 1 ORDER BY m.created_at DESC LIMIT 300`).all()).results,\n    templates: templates.results.map((row: Record<string, unknown>) => ({ ...row, items: groupedItems.get(String(row.id)) || [] })),\n    releases: releases.results,\n    inspections: inspections.results.map((row: Record<string, unknown>) => ({ ...row, visits: visits.results.filter(visit => visit.inspectionId === row.id), results: groupedResults.get(String(row.id)) || [] })),\n    personnel: personnel.results,\n    referenceItems,\n    incomingItems: templates.results.filter((row: Record<string, unknown>) => row.stage === "incoming" && row.productPattern !== "*")\n      .map((row: Record<string, unknown>) => String(row.productPattern)).sort((a: string, b: string) => a.localeCompare(b, "fa")),\n  };\n}\n\nfunction releaseStage(sourceType: string) {\n  return sourceType.startsWith("injection") ? "injection" : (sourceType.startsWith("packaging") || sourceType === "module_stapler_packaging") ? "final" : "in_process";\n}\n\nfunction templateMatches(template: Record<string, unknown>, stage: string, sourceType: string, productName: string, moduleName = "") {\n  const pattern = String(template.productPattern || "*");\n  const modulePattern = String(template.modulePattern || "*");\n  return String(template.stage) === stage && (!template.sourceType || sourceType.startsWith(String(template.sourceType)))\n    && (pattern === "*" || productName.includes(pattern)) && (modulePattern === "*" || moduleName.includes(modulePattern));\n}\n\nfunction isOperationalQcTemplate(template: Record<string, unknown>) {\n  return template.governanceStatus === OFFICIAL_CONTROLLED_CURRENT && Number(template.ready) === 1;\n}\n\nexport async function GET(request: Request) {\n  try {\n    const user = await requireSessionUser(request);\n    await requireRolePermission(user, "qc-inspections", "view");\n    // Read access follows the same role permission used by navigation. Write gates remain separate.\n    return Response.json({ ...(await loadData(getRuntimeD1())), permissions: {\n      requestScope: user.id,\n      canInspect: canInspect(user) && await hasRolePermission(user, "qc-inspections", "record"),\n      canManage: canManage(user) && await hasRolePermission(user, "qc-inspections", "edit"),\n      canApprove: canManage(user) && await hasRolePermission(user, "qc-inspections", "edit") && await hasRolePermission(user, "qc-inspections", "approve"),\n    } });\n  } catch (error) {\n    console.error("QC_INSPECTIONS_GET_FAILED", error instanceof Error ? `${error.name}: ${error.message}` : String(error));\n    const status = error instanceof QcDefinitionError ? error.status : error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : error instanceof Error && error.message === "ROLE_PERMISSION_DENIED" ? 403 : 500;\n    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت فرم‌های کنترل کیفیت انجام نشد." }, { status });\n  }\n}\n\nexport async function POST(request: Request) {\n  try {\n    const user = await requireSessionUser(request);\n    const payload = await request.json() as Record<string, unknown>;\n    const action = text(payload, "action");\n    const templateActions = ["create-template", "save-template-mapping", "update-template", "set-template-active", "delete-template", "add-template-item", "update-template-item", "delete-template-item", "clone-template", "approve-template"];\n    await requireRolePermission(user, "qc-inspections", action === "approve-template" ? "approve" : templateActions.includes(action) ? "edit" : "record");\n    const d1 = getRuntimeD1();\n    if (templateActions.includes(action)) {\n      if (action === "approve-template") await requireRolePermission(user, "qc-inspections", "edit");\n      if (!canManage(user)) return Response.json({ error: "تعریف قالب QC فقط برای سرپرست QC و مدیر تولید فعال است." }, { status: 403 });\n      const result = await handleQcDefinition(d1, user, payload);\n      return Response.json({ ...(await loadData(d1)), ...result }, { status: result.replayed ? 200 : 201 });\n    }\n    if (action !== "inspect-release" && action !== "inspect-incoming" && action !'... 15333 more characters,
+    expected: /source-aligned-v3/,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at tests\rendered-html.test.mjs:801:1
+✖ keeps the notification center available during a fresh local schema startup (1.1248ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /SELECT[\s\S]*FROM user_notifications WHERE user_id = \?/. Input:
+  
+  'export async function GET(request: Request) {\n' +
+    '  try {\n' +
+    '    const user = await requireSessionUser(request);\n' +
+    '    const d1 = getRuntimeD1();\n' +
+    '    return Response.json({ notifications: await notificationList(d1,user) });\n' +
+    '  } catch (error) {\n' +
+    '    if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });\n' +
+    '    return Response.json({ error: error instanceof Error ? error.message : "دریافت اعلان‌ها انجام نشد." }, { status: 500 });\n' +
+    '  }\n' +
+    '}\n'
+  
+      at TestContext.<anonymous> (file:///C:/Users/milad/Documents/BPA%20ERP%20Main/tests/rendered-html.test.mjs:805:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'export async function GET(request: Request) {\n  try {\n    const user = await requireSessionUser(request);\n    const d1 = getRuntimeD1();\n    return Response.json({ notifications: await notificationList(d1,user) });\n  } catch (error) {\n    if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });\n    return Response.json({ error: error instanceof Error ? error.message : "دریافت اعلان‌ها انجام نشد." }, { status: 500 });\n  }\n}\n',
+    expected: /SELECT[\s\S]*FROM user_notifications WHERE user_id = \?/,
+    operator: 'match',
+    diff: 'simple'
+  }

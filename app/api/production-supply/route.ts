@@ -1,0 +1,28 @@
+import {purchaseReadScope} from '../../../db/purchase-access';
+import {decoratePurchaseSupply} from '../../lib/purchase-shortage-source.mjs';
+import {getRuntimeD1} from "../../../db/runtime-schema";
+import {isProductionPlanner,requireRolePermission,requireSessionUser} from "../../../db/auth";
+import {canReadMonthlyPlan} from '../../lib/monthly-plan-policy.mjs';
+import {releaseOrderStatements,reserveOrderStatements,productionSupplyProjection} from '../../lib/production-supply.mjs';
+const message=(e:unknown)=>e instanceof Error?e.message:'دریافت تأمین دستور انجام نشد.';
+export async function GET(request:Request){
+ try{const user=await requireSessionUser(request);await requireRolePermission(user,'material-needs','view');const db=getRuntimeD1();
+  const url=new URL(request.url),id=url.searchParams.get('orderId');
+  const planner=isProductionPlanner(user)&&canReadMonthlyPlan(user);
+  const warehouseIds=planner||user.roleTitle.includes('سرپرست انبارها')?null:(await db.prepare('SELECT id FROM warehouses w WHERE w.is_active=1 AND (w.keeper_user_id=? OR EXISTS(SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id=w.id AND a.user_id=? AND a.can_view=1))').bind(user.id,user.id).all<{id:string}>()).results.map(r=>r.id);
+  const projection=await productionSupplyProjection(db,{orderId:id||'',warehouseIds});
+  return Response.json({...projection,orders:(await decoratePurchaseSupply(db,projection.orders,await purchaseReadScope(user,'p'))).map(({allocations,...row}:any)=>row),canReserve:planner,basis:'issued-bom-free-stock-and-completed-modules'}, {headers:{'Cache-Control':'private, no-store'}});
+ }catch(e){const m=message(e);return Response.json({error:m},{status:m==='AUTH_REQUIRED'?401:m==='ROLE_PERMISSION_DENIED'?403:500});}
+}
+export async function POST(request:Request){
+ try{const user=await requireSessionUser(request);await requireRolePermission(user,'work-orders','record');if(!isProductionPlanner(user)||!canReadMonthlyPlan(user))return Response.json({error:'رزرو و لغو دستور فقط برای مسئول برنامه‌ریزی و مدیر فعال است.'},{status:403});
+  const p=await request.json() as Record<string,unknown>,id=String(p.orderId||''),db=getRuntimeD1();
+  if(p.action==='reserve'){const result=await reserveOrderStatements(db,id,user);await db.batch(result.statements);return Response.json({ok:true,order:result.projection});}
+  if(p.action==='cancel-order'){
+   const reason=String(p.reason||'').trim();if(reason.length<5)return Response.json({error:'علت لغو باقی‌مانده دستور را بنویسید.'},{status:400});
+   const order=await db.prepare("SELECT id FROM production_orders WHERE id=? AND status='released'").bind(id).first();if(!order)return Response.json({error:'دستور باز پیدا نشد.'},{status:409});
+   if(await db.prepare("SELECT 1 FROM cleanroom_material_requests WHERE production_order_id=? AND status IN ('requested','partially_delivered')").bind(id).first())return Response.json({error:'ابتدا درخواست تحویل بازِ این دستور را تعیین تکلیف کنید.'},{status:409});
+   await db.batch([db.prepare("UPDATE production_orders SET status='cancelled' WHERE id=? AND status='released' AND NOT EXISTS(SELECT 1 FROM cleanroom_material_requests WHERE production_order_id=? AND status IN ('requested','partially_delivered'))").bind(id,id),db.prepare("SELECT CASE WHEN changes()=1 THEN 1 ELSE json('PRODUCTION_RESERVATION_CONFLICT') END"),...await releaseOrderStatements(db,id,user,reason)]);return Response.json({ok:true});
+  }return Response.json({error:'عملیات معتبر نیست.'},{status:400});
+ }catch(e){const m=message(e);return Response.json({error:/RESERVATION|malformed JSON/.test(m)?'موجودی یا رزرو هم‌زمان تغییر کرده است؛ تازه‌سازی کنید.':m},{status:m==='AUTH_REQUIRED'?401:m==='ROLE_PERMISSION_DENIED'?403:/RESERVATION|malformed JSON/.test(m)?409:500});}
+}

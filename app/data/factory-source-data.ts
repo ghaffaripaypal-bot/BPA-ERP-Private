@@ -125,6 +125,21 @@ export const authoritativePersonnel: PersonnelSource[] = [
   ["امین فلاحی غیاث آبادی", "تزریق کار", "کلین روم"],
 ].map(([fullName, jobTitle, workplace]) => ({ fullName, jobTitle, workplace }));
 
+export function isAssemblyPersonnel(person: { fullName: string; department: string; jobTitle: string; isActive: number | boolean }) {
+  if (!person.isActive) return false;
+  const normalize = (value: string) => value.replace(/[يى]/g, "ی").replace(/ك/g, "ک").replace(/[\s‌‍]+/g, "");
+  const title = normalize(person.jobTitle);
+  const department = normalize(person.department);
+  const assemblyTitle = /مونتاژ|بستهبندی|سرپرستتولید/.test(title);
+  const otherTitle = /انبار|تزریق|کنترلکیفیت|خدمات|اداری|نگهبان|تاسیسات|مسئولفنی/.test(title);
+  if (otherTitle) return false;
+  if (assemblyTitle || /مونتاژ/.test(department)) return true;
+  // Generic titles may have replaced the imported job title; match the exact
+  // authoritative identity, never manufacture a personnel record or guess names.
+  const source = authoritativePersonnel.find(row => normalize(row.fullName) === normalize(person.fullName));
+  return Boolean(source && /مونتاژ|بستهبندی|سرپرستتولید/.test(normalize(source.jobTitle)));
+}
+
 export function assemblyFamilyForProduct(productName: string): AssemblyModuleSource["family"] | "" {
   const normalized = productName.replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit))).toLowerCase();
   if (/استپلر|stapler|60p/.test(normalized)) return "stapler";
@@ -143,5 +158,12 @@ export function moduleLabel(module: AssemblyModuleSource, productName: string) {
 
 export function modulesForProduct(productName: string) {
   const family = assemblyFamilyForProduct(productName);
-  return family ? assemblyModuleCatalog.filter((module) => module.family === family).map((module) => ({ ...module, label: moduleLabel(module, productName) })) : [];
+  const clipSize = /\b(XLarge|XL)\b/i.test(productName) ? "XL"
+    : /\b(Large|L)\b/i.test(productName) ? "L"
+      : /\b(Medium|M)\b/i.test(productName) ? "M" : "";
+  return family ? assemblyModuleCatalog.filter((module) => module.family === family).map((module) => ({
+    ...module,
+    parts: family === "clip" && clipSize ? module.parts.filter(part => !/\s(M|L|XL)$/.test(part) || part.endsWith(` ${clipSize}`)) : module.parts,
+    label: moduleLabel(module, productName),
+  })) : [];
 }

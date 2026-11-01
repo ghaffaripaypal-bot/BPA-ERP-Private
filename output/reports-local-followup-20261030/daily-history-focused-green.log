@@ -1,0 +1,85 @@
+✔ daily history parses known UTC instants without inventing business-date times in UTC (144.7812ms)
+✔ daily history parses known UTC instants without inventing business-date times in Europe/Berlin (143.056ms)
+✔ daily history parses known UTC instants without inventing business-date times in Asia/Tehran (184.5505ms)
+✔ monthly penalties increase 200/300/400 thousand toman, reset in next Jalali month and post exactly once to salary (1331.1069ms)
+✔ no retroactive, holiday or owner penalties; an audit failure rolls back both penalty and salary (1616.228ms)
+✔ FIN08 approved penalty rule has canonical Rial values and explicit two-unit explanatory text (1.4462ms)
+✔ approved Tehran cutoff is shared by deadline, rule and reminder text (38.8126ms)
+✔ alternate source cutoff changes deadline, rule and manager notice together (0.9105ms)
+✔ exact 19:59:59 20:00:00 20:00:01 Tehran boundaries retain inclusive cutoff (0.8463ms)
+✔ changing the source policy reaches actual reminder, rule and calculation consumers (156.9663ms)
+✔ invalid cutoff fails closed (0.7592ms)
+✔ manager approves a report and replies without creating any score, replay is safe and discussion is private (436.2469ms)
+✔ Tehran deadline and Jalali dates stay correct around midnight and 20:00 (15.3645ms)
+✔ report, notification and audit commit together; retries do not duplicate (168.6222ms)
+✔ drafts are private and do not notify or satisfy a daily requirement (138.2702ms)
+✔ revision conflicts cannot overwrite a concurrent draft or append a false audit (144.2985ms)
+✔ notification failure rolls back report and audit rather than falsely succeeding (120.3788ms)
+✔ attachment ownership, missing files and private manager download are enforced (136.2563ms)
+✔ manager alone configures explicit future workdays; retroactive penalties are blocked (77.6146ms)
+✔ deadline job records missing and late only for workdays, once, with no finance changes (91.6656ms)
+✔ 20:01 manager notice lists currently missing active staff without duplicating or naming submitted staff (89.4866ms)
+✔ authentication and denied roles fail closed; clients cannot change author or recipient (91.3892ms)
+✔ submission validation rejects empty text, future dates and duplicate or invalid attachments (80.6966ms)
+✔ on-time reports remain exempt from a deadline breach (91.1697ms)
+✔ migration and runtime schema describe the same report tables (13.813ms)
+✔ factory calendar excludes Thursday Friday official holidays and unknown years; owner never has a duty (4.0897ms)
+✔ 18 Tehran reminder sends only to active missing/draft reporters once across restarts and failures (203.3454ms)
+✔ manager is exempt in roster and cannot be added to duty; owner-only SMS test uses own number and idempotency (92.5599ms)
+✔ inbox filters all dates and one author before pagination, with inclusive ranges and normalized search (108.6825ms)
+✔ historical exact scores remain private while all new scoring requests are disabled (98.4718ms)
+✔ approval validates payload, drafts and missing reports without writing synthetic grades (100.6999ms)
+✔ review migration and runtime schema agree without changing old report migration (9.669ms)
+✔ performance uses all filtered submitted reports beyond pagination, keeps zero, excludes ungraded and enforces identity (138.4118ms)
+✔ performance groups by Jalali report month, weights report scores and does not infer missing scores (2.5095ms)
+✔ report discussion is private and stays locked until explicit manager approval plus score (91.4163ms)
+✔ approval response retries and discussion retries are idempotent and reject payload reuse (92.1412ms)
+✔ approval, first response and score roll back together if the notification fails (129.4559ms)
+✔ same review key with a raced different payload cannot change score or approve (85.7086ms)
+✔ discussion pages retain all messages with equal timestamps and validate input without changing reports (75.1008ms)
+✔ discussion migration matches runtime schema and reply failures roll back the complete operation (67.1771ms)
+✔ approval is permanent while later manager messages notify the exact report author (79.24ms)
+✔ legacy zero score is preserved when the manager approves without grading (79.298ms)
+✔ a concurrent winning approval cannot be overwritten or create a second first reply (70.4018ms)
+✔ future interval grading is refused and approval leaves both score tables empty (68.7046ms)
+✔ interval analytics keep exact historical scores and aggregate honest bounds (1.1254ms)
+✔ historical interval precision survives new approval and stays visible to its author (54.6061ms)
+✔ approval failure preserves historical grades and cannot attach a new interval (82.1066ms)
+✔ band migration agrees with runtime and leaves historical exact reviews untouched (44.7853ms)
+✔ discussion unread receipts belong to one user and report and acknowledge only displayed message IDs (97.0676ms)
+✔ unapproved discussion cannot be marked read and receipt migration matches runtime (59.4844ms)
+✔ performance presets filter actual SQLite reports by Tehran Jalali months and preserve score history (120.5828ms)
+✔ performance DTO emits only known instant fields as explicit ISO without mutating history or ordinary daily reports (92.3415ms)
+✔ audit display uses the shared zero-padded Tehran report instant contract (3.8111ms)
+✔ known SQLite UTC timestamps serialize to explicit ISO without reinterpreting date-only business values (1.8355ms)
+✔ stored audit display stays identical in UTC, Berlin and Tehran (626.9423ms)
+✔ approved midpoint weights individual reports equally and leaves unknowns and zero honest (41.3064ms)
+✔ Tehran Jalali presets cross midnight, month and year boundaries independent of host timezone (49.7395ms)
+✔ display thresholds validate boundaries and never color unknown grades (0.6612ms)
+✔ threshold classification and sorting retain unrounded mean near 80 (9.2715ms)
+file:///C:/Users/milad/.codex/worktrees/reports-apk4-feature-retry/BPA%20ERP/tests/report-time.test.mjs:12
+ page.match(/آخرین دریافت موفق: <bdi[^>]*>\{([^}]+)\}/g).map(block=>block.match(/>\{([^}]+)\}/)[1]).find(expression=>expression.includes('formatReportInstant')),
+                                                        ^
+
+TypeError: Cannot read properties of null (reading 'map')
+    at file:///C:/Users/milad/.codex/worktrees/reports-apk4-feature-retry/BPA%20ERP/tests/report-time.test.mjs:12:57
+    at ModuleJob.run (node:internal/modules/esm/module_job:439:25)
+    at async node:internal/modules/esm/loader:643:26
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)
+
+Node.js v24.19.0
+✖ tests\report-time.test.mjs (158.7166ms)
+ℹ tests 60
+ℹ suites 0
+ℹ pass 59
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6229.6132
+
+✖ failing tests:
+
+test at tests\report-time.test.mjs:1:1
+✖ tests\report-time.test.mjs (158.7166ms)
+  'test failed'

@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS packaging_receipts (source_release_id TEXT PRIMARY KEY NOT NULL, declared_qty INTEGER NOT NULL, received_qty INTEGER NOT NULL, discrepancy_reason TEXT NOT NULL DEFAULT '', received_by_user_id TEXT NOT NULL, received_by_name TEXT NOT NULL, received_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);

@@ -1,0 +1,12 @@
+{
+  "version": "0.22.22",
+  "liveFilesMatch": true,
+  "files": 27,
+  "bytes": 3280416,
+  "privatePathsBlocked": true,
+  "externalShellResources": false,
+  "legacyDomainDisconnected": {
+    "unreachable": true
+  },
+  "at": "2026-10-17T04:48:04.906Z"
+}

@@ -1,0 +1,9 @@
+✔ RPT01 same HTTP instant aligns real header, report stamps, audit/history and binary exports despite device skew (37868.6527ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 38939.7761

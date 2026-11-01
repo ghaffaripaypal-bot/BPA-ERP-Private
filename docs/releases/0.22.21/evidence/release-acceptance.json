@@ -1,0 +1,28 @@
+{
+  "version": "0.22.21",
+  "codeCommit": "6b2bcab",
+  "workflowRun": 38955756297,
+  "job": 117158078997,
+  "conclusion": "success",
+  "tests": 503,
+  "passed": 502,
+  "failed": 0,
+  "skipped": 1,
+  "backupVerified": true,
+  "codeOnly": true,
+  "liveReadOnlyVerified": true,
+  "operationalProductionTestRecordsCreated": false,
+  "liveRole": "Zamani QA owner",
+  "copyRoles": [
+    "Azizi",
+    "Yazdan"
+  ],
+  "copyWidths": [
+    1440,
+    390
+  ],
+  "open": [
+    "steel pin code pending owner; ET018 rejected",
+    "historical stock 555 case not reproduced"
+  ]
+}

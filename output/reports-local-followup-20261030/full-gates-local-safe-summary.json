@@ -1,0 +1,63 @@
+{
+  "localOnly": true,
+  "unit": {
+    "head": "b054582c5fc07bca7dffdb4fd3df89d366079333",
+    "files": 306,
+    "tests": 2413,
+    "pass": 2412,
+    "fail": 0,
+    "cancelled": 0,
+    "skip": 1,
+    "exit": 0,
+    "sourceUnchanged": true,
+    "sourceSha256": "92a90fd3ba8f018eab437b75229977fc53ca6c6e6360a532f8812b85f940f501",
+    "rawLogSha256": "b3a2083a9b18c47cf54d47621a151db36e746eaaa34a61757cfd3841594c00b5",
+    "finished": "2026-10-30T17:52:11.537Z"
+  },
+  "browser": {
+    "files": 126,
+    "tests": 232,
+    "skipped": 0,
+    "failedFiles": 0,
+    "allExit0": true,
+    "noWatchdog": true,
+    "interrupted": false,
+    "sourceInputsUnchanged": true,
+    "allTestSourcesUnchanged": true,
+    "started": "2026-10-30T16:57:43.213Z",
+    "finished": "2026-10-30T17:56:28.215Z",
+    "rawSummarySha256": "829b849c824478fe3caf8972b7ba42405fd6a03e83c10e21850694118c9dd234"
+  },
+  "trial": {
+    "tests": 6,
+    "pass": 6,
+    "skip": 0,
+    "exit": 0,
+    "includedInFullUnit": true
+  },
+  "portable": {
+    "tests": 1,
+    "pass": 1,
+    "skip": 0,
+    "exit": 0,
+    "separate": true
+  },
+  "liveAcceptanceSamples": 0,
+  "privatePathsOmitted": true,
+  "postBothPreservation": {
+    "localOnly": true,
+    "checkedAt": "2026-10-30T17:56:29.574Z",
+    "currentHead": "b054582c5fc07bca7dffdb4fd3df89d366079333",
+    "formalHead": "0d2ab390f09d182502184ac2663383a734caa36c",
+    "productionSourceFiles": 458,
+    "productionSourceSha256": "38e4ccc139938440bd142d956dab0c3482f452965e578adf7e3df361a8476d29",
+    "productionSourceUnchanged": true,
+    "harnessSha256": "0da26f8579346c0b79759496faaa2b2a3a304805219aa27f01fcc8f658dc25b4",
+    "protectedBusinessTables": 170,
+    "businessSha256": "26a60b573fa9633ae42e44cfccc91dfe19f372c46aa86ff517066fde1fadac50",
+    "businessUnchanged": true,
+    "schemaSha256": "485aa50039853948c3ab32b8eb67a7992e1dd09ce3327463a32c678502161011",
+    "schemaUnchanged": true,
+    "method": "Existing tracked sourceSnapshot and readonly/query_only businessFingerprint; no SQL mutation, profiling, build, browser or network calls."
+  }
+}

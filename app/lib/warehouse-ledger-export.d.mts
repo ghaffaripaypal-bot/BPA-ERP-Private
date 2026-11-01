@@ -1,0 +1,1 @@
+export function loadWarehouseLedgerExport<T extends {id:string}>(params:URLSearchParams,fetchPage:(params:URLSearchParams)=>Promise<{movements:T[];total:number;snapshotRevision:number}>):Promise<T[]>;

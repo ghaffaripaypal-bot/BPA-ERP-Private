@@ -1,0 +1,7 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {existsSync} from 'node:fs';
+const url=new URL('../app/lib/payroll-response-state.mjs',import.meta.url);
+async function helper(){assert.ok(existsSync(url),'payroll response-state helper missing');return import(url);}
+test('a payroll write supersedes an older read; only the latest request may apply data and disposed reads cannot apply',async()=>{const {createPayrollResponseGate}=await helper(),gate=createPayrollResponseGate(),oldRead=gate.begin(),write=gate.begin();assert.equal(gate.isCurrent(oldRead),false);assert.equal(gate.isCurrent(write),true);const freshRead=gate.begin();assert.equal(gate.isCurrent(write),false);assert.equal(gate.isCurrent(freshRead),true);gate.invalidate();assert.equal(gate.isCurrent(freshRead),false);});
+test('payroll form snapshots distinguish a newer person, period or unsaved amount/notes without changing input values',async()=>{const {payrollFormSnapshot}=await helper(),before=[['personnelId','P1'],['periodLabel','1405/07'],['baseSalary','1200'],['notes','old']],copy=structuredClone(before);assert.equal(payrollFormSnapshot(before),payrollFormSnapshot(copy));for(const [field,next] of [['personnelId','P2'],['periodLabel','1405/08'],['baseSalary','700'],['notes','new unsaved']])assert.notEqual(payrollFormSnapshot(before),payrollFormSnapshot(before.map(([key,value])=>[key,key===field?next:value])));assert.deepEqual(before,copy);});

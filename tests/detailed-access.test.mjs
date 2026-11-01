@@ -1,0 +1,129 @@
+import * as passwordPolicy from '../app/lib/password-policy.mjs';
+import * as monthlyPlanPolicy from '../app/lib/monthly-plan-policy.mjs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFile} from 'node:fs/promises';
+import vm from 'node:vm';
+import ts from 'typescript';
+import * as policy from '../app/lib/access-policy.mjs';
+import * as role from '../app/lib/role-policy.mjs';
+import * as qa from '../app/lib/qa-role.mjs';
+import * as injection from '../app/lib/injection-workflow-policy.mjs';
+const grant=(viewId,flags={})=>({viewId,canView:1,canRecord:1,canEdit:1,canApprove:1,...flags});
+async function load(file,mocks){
+ mocks={'./session-management.mjs':await import('../db/session-management.mjs'),...mocks};
+ const module={exports:{}};
+ const source=await readFile(new URL('../'+file,import.meta.url),'utf8');
+ const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
+ vm.runInNewContext(code,{module,exports:module.exports,require:key=>{if(key==='../app/lib/password-policy.mjs')return passwordPolicy;if(key==='../app/lib/monthly-plan-policy.mjs')return monthlyPlanPolicy;if(!(key in mocks))throw Error('Unexpected import '+key);return mocks[key];},crypto,TextEncoder,Uint8Array,Request,Response,Headers,URL,Date,Error,console});return module.exports;
+}
+async function fixture(){
+ const sql=new DatabaseSync(':memory:');
+ sql.exec(`CREATE TABLE factory_users(id TEXT PRIMARY KEY,username TEXT,display_name TEXT,role_title TEXT,is_active INTEGER DEFAULT 1);
+ CREATE TABLE audit_events(id TEXT PRIMARY KEY,area TEXT,action TEXT,entity_type TEXT,entity_id TEXT,summary TEXT,before_data TEXT,after_data TEXT,created_by_user_id TEXT,created_by_name TEXT);
+ CREATE TABLE inventory_items(id TEXT PRIMARY KEY,current_qty REAL);INSERT INTO inventory_items VALUES('KEEP',555);`);
+ sql.exec(await readFile(new URL('../drizzle/0030_curvy_jack_flag.sql',import.meta.url),'utf8'));
+ for(const [id,name,roleTitle] of [['usr-milad-zamani','مالک','مدیر تولید'],['usr-danesh','خانم دانش','بسته‌بندی'],['peer','همکار','بسته‌بندی'],['limited','محدود','محدود']])sql.prepare('INSERT INTO factory_users(id,username,display_name,role_title) VALUES(?,?,?,?)').run(id,id,name,roleTitle);
+ for(const title of ['مدیر تولید','بسته‌بندی'])for(const view of policy.mainAccessViews)sql.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES(?,?,?,1,1,1,1)').run(title+'-'+view,title,view);
+ const migration=await readFile(new URL('../drizzle/0072_detailed_access.sql',import.meta.url),'utf8');sql.exec(migration);
+ const calls=[];let beforeBatch;
+ const d1={prepare(text){let args=[];const query={sql:text,bind(...values){args=values;return query;},execute(){calls.push(text);const st=sql.prepare(text);return st.columns().length?{results:st.all(...args)}:{results:[],meta:{changes:Number(st.run(...args).changes)}};},async first(){return query.execute().results[0]||null;},async all(){return query.execute();},async run(){return query.execute();}};return query;},async batch(queries){if(beforeBatch?.(queries)!==false)beforeBatch=null;sql.exec('BEGIN IMMEDIATE');try{const result=queries.map(q=>q.execute());sql.exec('COMMIT');return result;}catch(e){sql.exec('ROLLBACK');throw e;}}};
+ const auth=await load('db/auth.ts',{'../app/lib/access-policy.mjs':policy,'./runtime-schema':{getRuntimeD1:()=>d1},'./audit':{writeAudit:async()=>{throw Error('Unexpected non-atomic audit');}},'../app/lib/role-policy.mjs':role,'../app/lib/qa-role.mjs':qa,'../app/lib/injection-workflow-policy.mjs':injection});
+ const access=await load('db/detailed-access.ts',{'./auth':auth,'./runtime-schema':{getRuntimeD1:()=>d1},'../app/lib/access-policy.mjs':policy});
+ const user=async id=>{const row=sql.prepare('SELECT id,display_name as displayName,role_title as roleTitle FROM factory_users WHERE id=?').get(id);return {...row,permissions:await auth.permissionsForUser(row),accessResolved:true};};
+ return {sql,migration,auth,access,user,calls,owner:await user('usr-milad-zamani'),setBeforeBatch(fn){beforeBatch=fn;}};
+}
+
+test('Danesh restrictions affect only the named sections and account; no inventory changes',async()=>{
+ const f=await fixture();try{const danesh=await f.user('usr-danesh'),peer=await f.user('peer');
+ for(const id of ['module','warehouse:stock','warehouse:in','warehouse:out','warehouse:injection','packaging:authenticity']){
+  for(const action of ['view','record','edit','approve'])assert.equal(await f.auth.hasRolePermission(danesh,id,action),false,id+':'+action);
+  assert.equal(await f.auth.hasRolePermission(peer,id,'view'),true,id);
+ }
+ for(const id of ['warehouse:history','warehouse:return','packaging:batches','forms','transfer','purchase'])assert.equal(await f.auth.hasRolePermission(danesh,id,'view'),true,id);
+ assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='KEEP'").get().n,555);
+ assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM audit_events WHERE id='AUD-access-danesh-0072'").get().n,1);
+ }finally{f.sql.close();}
+});
+test('missing scopes inherit, explicit denial cascades, production planning ceiling remains closed',()=>{
+ let permissions=policy.resolveAccess('سرپرست تولید',[grant('warehouse'),grant('plan')],[grant('warehouse:in',{canView:0})]);
+ const user={roleTitle:'سرپرست تولید',permissions};
+ assert.equal(policy.permissionAllows(user,'warehouse:in','record'),false);
+ assert.equal(policy.permissionAllows(user,'warehouse:out','record'),true);
+ assert.equal(policy.permissionAllows(user,'plan'),false);
+ assert.equal(policy.permissionAllows(user,'made-up-scope'),false);assert.equal(policy.permissionAllows(user,'warehouse:unknown'),false);
+ permissions=policy.resolveAccess('مسئول',[grant('warehouse',{canView:0})],[grant('warehouse:in')]);
+ assert.equal(policy.permissionAllows({roleTitle:'مسئول',permissions},'warehouse:in'),false);
+});
+test('injection form material requests keep their original independent form path, but explicit denial wins',()=>{
+ const base=[grant('forms'),grant('warehouse',{canView:0,canRecord:0,canApprove:0})];
+ let permissions=policy.resolveAccess('سرپرست تزریق',base);
+ assert.equal(policy.permissionAllows({roleTitle:'سرپرست تزریق',permissions},'warehouse:injection','record'),true);
+ assert.equal(policy.permissionAllows({roleTitle:'سرپرست تزریق',permissions},'warehouse:out','record'),false);
+ permissions=policy.resolveAccess('سرپرست تزریق',base,[grant('warehouse:injection',{canView:0})]);
+ assert.equal(policy.permissionAllows({roleTitle:'سرپرست تزریق',permissions},'warehouse:injection','record'),false);
+});
+test('read-only inspection, atomic user save, reset to inheritance and stale revision rejection',async()=>{
+ const f=await fixture();try{
+ f.calls.length=0;const old=await f.access.readDetailedAccess(f.owner,'user','peer');
+ assert.ok(f.calls.every(sql=>/^SELECT/.test(sql)));const audits=f.sql.prepare('SELECT COUNT(*) n FROM audit_events').get().n;
+ const saved=await f.access.saveDetailedAccess(f.owner,{kind:'user',id:'peer',revision:old.revision,rows:[grant('module',{canView:0})]});
+ assert.equal(saved.revision,old.revision+1);assert.equal(await f.auth.hasRolePermission(await f.user('peer'),'module'),false);
+ assert.equal(await f.auth.hasRolePermission(await f.user('usr-milad-zamani'),'module'),true);
+ await assert.rejects(()=>f.access.saveDetailedAccess(f.owner,{kind:'user',id:'peer',revision:old.revision,rows:[]}),/ACCESS_CHANGED/);
+ assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM audit_events').get().n,audits+1);
+ await f.access.saveDetailedAccess(f.owner,{kind:'user',id:'peer',revision:saved.revision,rows:[]});
+ assert.equal(await f.auth.hasRolePermission(await f.user('peer'),'module'),true);
+ const audit=f.sql.prepare("SELECT before_data,after_data FROM audit_events WHERE action='update_detailed_access' ORDER BY rowid DESC LIMIT 1").get();
+ assert.equal(JSON.parse(audit.before_data).rows[0].viewId,'module');assert.equal(JSON.parse(audit.after_data).rows.length,0);
+ }finally{f.sql.close();}
+});
+test('audit failure rolls back grants and revision; edits cannot lock owner out',async()=>{
+ const f=await fixture();try{const old=await f.access.readDetailedAccess(f.owner,'user','peer');
+ f.sql.exec("CREATE TRIGGER fail_access_audit BEFORE INSERT ON audit_events WHEN NEW.action='update_detailed_access' BEGIN SELECT RAISE(ABORT,'AUDIT_FAILURE'); END;");
+ await assert.rejects(()=>f.access.saveDetailedAccess(f.owner,{kind:'user',id:'peer',revision:old.revision,rows:[grant('module',{canView:0})]}),/AUDIT_FAILURE/);
+ assert.equal((await f.access.readDetailedAccess(f.owner,'user','peer')).revision,old.revision);
+ assert.equal(await f.auth.hasRolePermission(await f.user('peer'),'module'),true);
+ await assert.rejects(()=>f.access.saveDetailedAccess(f.owner,{kind:'user',id:f.owner.id,revision:0,rows:[grant('admin',{canView:0})]}),/خودتان/);
+ }finally{f.sql.close();}
+});
+test('unknown, duplicate and malformed scope values are rejected; unauthorized manager cannot read or edit',async()=>{
+ const f=await fixture();try{
+ for(const rows of [[grant('unknown')],[grant('module'),grant('module')],[{...grant('module'),canView:'0'}]])await assert.rejects(()=>f.access.saveDetailedAccess(f.owner,{kind:'user',id:'peer',revision:0,rows}));
+ const limited=await f.user('limited');await assert.rejects(()=>f.access.readDetailedAccess(limited,'user','peer'),/FORBIDDEN/);
+ }finally{f.sql.close();}
+});
+test('restart never re-creates an owner-edited Danesh override',async()=>{
+ const f=await fixture();try{const old=await f.access.readDetailedAccess(f.owner,'user','usr-danesh');await f.access.saveDetailedAccess(f.owner,{kind:'user',id:'usr-danesh',revision:old.revision,rows:[]});
+ f.sql.exec(f.migration);assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM user_permission_overrides WHERE user_id='usr-danesh'").get().n,0);
+ assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM audit_events WHERE id='AUD-access-danesh-0072'").get().n,1);
+ }finally{f.sql.close();}
+});
+test('role and personal changes retain account-bound purchase approval',async()=>{
+ const f=await fixture();try{
+ await f.access.saveDetailedAccess(f.owner,{kind:'user',id:'peer',revision:0,rows:[grant('purchase')]});
+ assert.equal(await f.auth.hasRolePermission(await f.user('peer'),'purchase','approve'),false);
+ assert.equal(await f.auth.hasRolePermission(f.owner,'purchase','approve'),true);
+ const old=await f.access.readDetailedAccess(f.owner,'role','بسته‌بندی');
+ const next=old.rows.map(r=>r.viewId==='warehouse'?{...r,canEdit:0}:r);
+ await f.access.saveDetailedAccess(f.owner,{kind:'role',id:'بسته‌بندی',revision:old.revision,rows:next});
+ assert.equal(await f.auth.hasRolePermission(await f.user('peer'),'warehouse:stock','edit'),false);
+ assert.equal(await f.auth.hasRolePermission(await f.user('usr-danesh'),'warehouse:stock'),false);
+ }finally{f.sql.close();}
+});
+
+test('business-only backup excludes personal access and revision state; full host backup remains whole-database',async()=>{
+ const backup=await readFile(new URL('../db/backups.ts',import.meta.url),'utf8');
+ const block=backup.slice(backup.indexOf('const protectedTables'),backup.indexOf('function quotedIdentifier'));
+ for(const table of ['role_permissions','user_permission_overrides','access_subject_versions','access_migration_markers'])assert.ok(block.includes('"'+table+'"'));
+});
+
+test('a change after the initial version read is rejected by the transactional guard, before any grant or audit',async()=>{
+ const f=await fixture();try{const initial=await f.access.readDetailedAccess(f.owner,'user','peer');
+ f.setBeforeBatch(queries=>{if(!queries.some(q=>q.sql.includes('SELECT CASE WHEN COALESCE')))return false;f.sql.prepare("INSERT INTO access_subject_versions(subject_type,subject_id,revision) VALUES('user','peer',1)").run();});
+ await assert.rejects(()=>f.access.saveDetailedAccess(f.owner,{kind:'user',id:'peer',revision:initial.revision,rows:[grant('module',{canView:0})]}),/ACCESS_CHANGED/);
+ assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM user_permission_overrides WHERE user_id='peer'").get().n,0);
+ assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='update_detailed_access'").get().n,0);
+ }finally{f.sql.close();}
+});

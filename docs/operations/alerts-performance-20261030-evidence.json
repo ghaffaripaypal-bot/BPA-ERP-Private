@@ -1,0 +1,491 @@
+{
+  "schemaVersion": 1,
+  "localOnly": true,
+  "noLiaraOrPush": true,
+  "baselineBuildCommit": "2652c092483a79eef034772ee8c93b4855d00c80",
+  "optimizedSource": "uncommitted working tree on codex/reports-apk4; production build reviewed",
+  "representativeData": {
+    "sourceOperationalTables": 172,
+    "sourceRows": 37537,
+    "tableSizes": {
+      "inventory_items": 1353,
+      "inventory_movements": 1761,
+      "products": 14,
+      "bom_revisions": 32,
+      "bom_lines": 583,
+      "production_orders": 11,
+      "purchase_requests": 64,
+      "quality_releases": 37
+    },
+    "sourceBackupSha256": "0a4e53ab7f8c9dd04b74f95f2b3c922329fae54470ab794313d76a9eee7899fe",
+    "sourceUntouched": true,
+    "syntheticSessionOnlyDisposableCopy": true
+  },
+  "groups": [
+    {
+      "label": "baseline",
+      "profile": "localhost",
+      "width": 1440,
+      "mode": "cold",
+      "n": 5,
+      "completeMs": {
+        "min": 729.0999999940395,
+        "median": 969.2000000029802,
+        "max": 1016
+      },
+      "allUnder2000ms": true,
+      "navigationSkeletonMs": {
+        "min": 271,
+        "max": 444.6000000014901
+      },
+      "decodedAllApiBytes": 2294098
+    },
+    {
+      "label": "baseline",
+      "profile": "localhost",
+      "width": 1440,
+      "mode": "warm",
+      "n": 5,
+      "completeMs": {
+        "min": 787.2000000029802,
+        "median": 976.6000000014901,
+        "max": 1070.8999999985099
+      },
+      "allUnder2000ms": true,
+      "navigationSkeletonMs": {
+        "min": 243.60000000149012,
+        "max": 304.1000000014901
+      },
+      "decodedAllApiBytes": 2294098
+    },
+    {
+      "label": "baseline",
+      "profile": "localhost",
+      "width": 390,
+      "mode": "cold",
+      "n": 5,
+      "completeMs": {
+        "min": 1032.5,
+        "median": 1068.1000000014901,
+        "max": 1267.9000000059605
+      },
+      "allUnder2000ms": true,
+      "navigationSkeletonMs": {
+        "min": 418.5,
+        "max": 507
+      },
+      "decodedAllApiBytes": 2294098
+    },
+    {
+      "label": "baseline",
+      "profile": "localhost",
+      "width": 390,
+      "mode": "warm",
+      "n": 5,
+      "completeMs": {
+        "min": 935.3000000044703,
+        "median": 984.1000000014901,
+        "max": 1110.2999999970198
+      },
+      "allUnder2000ms": true,
+      "navigationSkeletonMs": {
+        "min": 308.19999999552965,
+        "max": 367.1000000014901
+      },
+      "decodedAllApiBytes": 2294098
+    },
+    {
+      "label": "baseline",
+      "profile": "8mbps-80ms",
+      "width": 1440,
+      "mode": "cold",
+      "n": 5,
+      "completeMs": {
+        "min": 5212.80000000447,
+        "median": 5305.5,
+        "max": 5657.29999999702
+      },
+      "allUnder2000ms": false,
+      "navigationSkeletonMs": {
+        "min": 2662.3000000044703,
+        "max": 2693.89999999851
+      },
+      "decodedAllApiBytes": 2294098
+    },
+    {
+      "label": "baseline",
+      "profile": "8mbps-80ms",
+      "width": 1440,
+      "mode": "warm",
+      "n": 5,
+      "completeMs": {
+        "min": 2946.60000000149,
+        "median": 2966.2000000029802,
+        "max": 2978.7999999970198
+      },
+      "allUnder2000ms": false,
+      "navigationSkeletonMs": {
+        "min": 346.80000000447035,
+        "max": 374.80000000447035
+      },
+      "decodedAllApiBytes": 2294098
+    },
+    {
+      "label": "baseline",
+      "profile": "8mbps-80ms",
+      "width": 390,
+      "mode": "cold",
+      "n": 5,
+      "completeMs": {
+        "min": 5193.69999999553,
+        "median": 5249.60000000149,
+        "max": 5526.39999999851
+      },
+      "allUnder2000ms": false,
+      "navigationSkeletonMs": {
+        "min": 2649.0999999940395,
+        "max": 2763.60000000149
+      },
+      "decodedAllApiBytes": 2294098
+    },
+    {
+      "label": "baseline",
+      "profile": "8mbps-80ms",
+      "width": 390,
+      "mode": "warm",
+      "n": 5,
+      "completeMs": {
+        "min": 3121.1999999955297,
+        "median": 3281.89999999851,
+        "max": 3309.0999999940395
+      },
+      "allUnder2000ms": false,
+      "navigationSkeletonMs": {
+        "min": 432.30000000447035,
+        "max": 537
+      },
+      "decodedAllApiBytes": 2294098
+    },
+    {
+      "label": "optimized",
+      "profile": "localhost",
+      "width": 1440,
+      "mode": "cold",
+      "n": 5,
+      "completeMs": {
+        "min": 365.5,
+        "median": 387.69999999552965,
+        "max": 540.6000000014901
+      },
+      "allUnder2000ms": true,
+      "navigationSkeletonMs": {
+        "min": 236.79999999701977,
+        "max": 418.30000000447035
+      },
+      "decodedAllApiBytes": 260813
+    },
+    {
+      "label": "optimized",
+      "profile": "localhost",
+      "width": 1440,
+      "mode": "warm",
+      "n": 5,
+      "completeMs": {
+        "min": 325.5,
+        "median": 347,
+        "max": 358
+      },
+      "allUnder2000ms": true,
+      "navigationSkeletonMs": {
+        "min": 194,
+        "max": 204.20000000298023
+      },
+      "decodedAllApiBytes": 260813
+    },
+    {
+      "label": "optimized",
+      "profile": "localhost",
+      "width": 390,
+      "mode": "cold",
+      "n": 5,
+      "completeMs": {
+        "min": 353.5,
+        "median": 380.5,
+        "max": 439.80000000447035
+      },
+      "allUnder2000ms": true,
+      "navigationSkeletonMs": {
+        "min": 234,
+        "max": 274.8999999985099
+      },
+      "decodedAllApiBytes": 260813
+    },
+    {
+      "label": "optimized",
+      "profile": "localhost",
+      "width": 390,
+      "mode": "warm",
+      "n": 5,
+      "completeMs": {
+        "min": 291,
+        "median": 301.6000000014901,
+        "max": 324
+      },
+      "allUnder2000ms": true,
+      "navigationSkeletonMs": {
+        "min": 178.59999999403954,
+        "max": 194.40000000596046
+      },
+      "decodedAllApiBytes": 260813
+    },
+    {
+      "label": "optimized",
+      "profile": "8mbps-80ms",
+      "width": 1440,
+      "mode": "cold",
+      "n": 5,
+      "completeMs": {
+        "min": 3048.2999999970198,
+        "median": 3115.2999999970198,
+        "max": 3141.89999999851
+      },
+      "allUnder2000ms": false,
+      "navigationSkeletonMs": {
+        "min": 2664,
+        "max": 2696.5999999940395
+      },
+      "decodedAllApiBytes": 260813
+    },
+    {
+      "label": "optimized",
+      "profile": "8mbps-80ms",
+      "width": 1440,
+      "mode": "warm",
+      "n": 5,
+      "completeMs": {
+        "min": 746.7000000029802,
+        "median": 774.5,
+        "max": 826.5
+      },
+      "allUnder2000ms": true,
+      "navigationSkeletonMs": {
+        "min": 353.69999999552965,
+        "max": 370.5
+      },
+      "decodedAllApiBytes": 260813
+    },
+    {
+      "label": "optimized",
+      "profile": "8mbps-80ms",
+      "width": 390,
+      "mode": "cold",
+      "n": 5,
+      "completeMs": {
+        "min": 3041.5,
+        "median": 3051.60000000149,
+        "max": 3113.89999999851
+      },
+      "allUnder2000ms": false,
+      "navigationSkeletonMs": {
+        "min": 2655.60000000149,
+        "max": 2671.89999999851
+      },
+      "decodedAllApiBytes": 260813
+    },
+    {
+      "label": "optimized",
+      "profile": "8mbps-80ms",
+      "width": 390,
+      "mode": "warm",
+      "n": 5,
+      "completeMs": {
+        "min": 758.1000000014901,
+        "median": 771.8999999985099,
+        "max": 841.3999999985099
+      },
+      "allUnder2000ms": true,
+      "navigationSkeletonMs": {
+        "min": 339.30000000447035,
+        "max": 441.19999999552965
+      },
+      "decodedAllApiBytes": 260813
+    }
+  ],
+  "rawHttp": {
+    "baseline": {
+      "paths": [
+        {
+          "path": "/api/warehouses",
+          "encoding": "gzip",
+          "encodedBytes": 109512,
+          "decodedBytes": 1220244,
+          "gzipVsIdentityShaEqual": true,
+          "differingTopLevelKeys": []
+        },
+        {
+          "path": "/api/catalog",
+          "encoding": "identity",
+          "encodedBytes": 146155,
+          "decodedBytes": 146155,
+          "gzipVsIdentityShaEqual": true,
+          "differingTopLevelKeys": []
+        },
+        {
+          "path": "/api/production-orders",
+          "encoding": "identity",
+          "encodedBytes": 7204,
+          "decodedBytes": 7204,
+          "gzipVsIdentityShaEqual": true,
+          "differingTopLevelKeys": []
+        },
+        {
+          "path": "/api/purchase-requests",
+          "encoding": "identity",
+          "encodedBytes": 844255,
+          "decodedBytes": 844255,
+          "gzipVsIdentityShaEqual": false,
+          "differingTopLevelKeys": [
+            "requests"
+          ]
+        },
+        {
+          "path": "/api/quality-releases",
+          "encoding": "identity",
+          "encodedBytes": 24372,
+          "decodedBytes": 24372,
+          "gzipVsIdentityShaEqual": true,
+          "differingTopLevelKeys": []
+        }
+      ],
+      "encodedTotal": 1131498,
+      "decodedTotal": 2242230
+    },
+    "optimized": {
+      "paths": [
+        {
+          "path": "/api/warehouses?alerts=1",
+          "encoding": "gzip",
+          "encodedBytes": 28975,
+          "decodedBytes": 139709,
+          "gzipVsIdentityShaEqual": true,
+          "differingTopLevelKeys": []
+        },
+        {
+          "path": "/api/catalog?alerts=1",
+          "encoding": "identity",
+          "encodedBytes": 53325,
+          "decodedBytes": 53325,
+          "gzipVsIdentityShaEqual": true,
+          "differingTopLevelKeys": []
+        },
+        {
+          "path": "/api/production-orders?alerts=1",
+          "encoding": "identity",
+          "encodedBytes": 933,
+          "decodedBytes": 933,
+          "gzipVsIdentityShaEqual": true,
+          "differingTopLevelKeys": []
+        },
+        {
+          "path": "/api/purchase-requests?alerts=1",
+          "encoding": "identity",
+          "encodedBytes": 9458,
+          "decodedBytes": 9458,
+          "gzipVsIdentityShaEqual": true,
+          "differingTopLevelKeys": []
+        },
+        {
+          "path": "/api/quality-releases?alerts=1",
+          "encoding": "identity",
+          "encodedBytes": 5556,
+          "decodedBytes": 5556,
+          "gzipVsIdentityShaEqual": true,
+          "differingTopLevelKeys": []
+        }
+      ],
+      "encodedTotal": 98247,
+      "decodedTotal": 208981
+    }
+  },
+  "all80CountCardFingerprintsEqual": true,
+  "cardFingerprint": "8a5d71fc2e6e5d1a2517f0bbe7a7aa90ed86addd22dadcf7e034192e1c7fca6e",
+  "all80RequiredApiBodiesComplete": true,
+  "all80PageErrorsZero": true,
+  "interpretation": {
+    "localhost": "Production bundle on local native SQLite; no throttling. Before also under2s. After all20 fullnavigation values under2s.",
+    "controlled": "CDP8Mbps80msCPU1x after environment relay transparently decompresses gzip. NOT actualcompressedwire8Mbps and NOT live latency reproduction.",
+    "cold": "Fresh browsercontext/cacheDisabled; server/OS cachesnotcold.",
+    "warm": "Primeexcluded, samecontext HTTPcacheenabled, noPlaywrightrouting.",
+    "compression": "Browser responses carry x-content-encoding-over-network=gzip; CDPencodedDataLength is not originalwire. NativeHTTPrawbytes/gunzipSHA measuredindependently.",
+    "failures": "Controlledcold still3.04–3.14sec duebootstrapassetfloor; navigation skeleton alsoexceeds200ms. Do not claim allACpassed or liveacceptance.",
+    "source": "OriginalarchiveandrestoredDBSHA verified beforeandafter allruns. Productionneveraccessed."
+  },
+  "verification": {
+    "baseCommit": "9b27daa7b4e6a8b9669806e114a9cd82a6fce7fd",
+    "uncommitted": true,
+    "currentSourceSha256": "e624821bacb9f8c1e7bb31a192c5ca18596ac373fe9aff3f5f66ea188c637f95",
+    "unit": {
+      "files": 293,
+      "raw": {
+        "tests": 2338,
+        "pass": 2333,
+        "fail": 4,
+        "skipped": 1
+      },
+      "testAdapterCorrection": "actual module whitelist only; assertions and fixtures unchanged",
+      "affectedFileRerun": {
+        "tests": 26,
+        "pass": 26,
+        "fail": 0,
+        "skipped": 0
+      },
+      "portableAlternate": {
+        "tests": 1,
+        "pass": 1,
+        "fail": 0,
+        "skipped": 0
+      },
+      "finalDistinctCovered": 2338,
+      "applicationSourceChangedDuringRerun": false,
+      "matchedFailedTests": [
+        {
+          "name": "legacy final warehouse keeper receives the existing ready packing release once without crediting historical finished stock again",
+          "initial": "FAIL",
+          "affectedFileRerun": "PASS"
+        },
+        {
+          "name": "legacy final receipt pins the packed output catalog and rejects preflight or concurrent identity drift atomically",
+          "initial": "FAIL",
+          "affectedFileRerun": "PASS"
+        },
+        {
+          "name": "legacy packaging releases without a batch retain their previous workflow date boundary",
+          "initial": "FAIL",
+          "affectedFileRerun": "PASS"
+        },
+        {
+          "name": "new staged release cannot bypass counted carton custody through generic receive or its GET action",
+          "initial": "FAIL",
+          "affectedFileRerun": "PASS"
+        }
+      ]
+    },
+    "rawLogSha256": {
+      "final-unit.log": "6b7c46d022ae52ec1145b87126739dfb84a0e61758a86c8170d19816993047fc",
+      "ready-packing-loader-green.log": "95d6b03c93fb1bab4173a94860ffc300a04a40fb69399650160a06b1137d32ac",
+      "portable-alternate.log": "dec123992c0e1898a7f989cda6674f55ae1bd83b6a1db3511575b53901cc6794"
+    }
+  },
+  "sitePublicShell": {
+    "at": "2026-10-30T08:10:14.108Z",
+    "readOnly": true,
+    "url": "https://erp.evotecmed.com/",
+    "status": 200,
+    "expectedOldVersion": "0.23.1",
+    "expectedOldCommit": "ac0569505b15bcde87ffca0a610cbb5a8c0681c2",
+    "expectedSha256": "051239df3c862621b40a5b33cf671bdfeff76fbdd9670bf4ea2210e7d35c5a46",
+    "actualSha256": "051239df3c862621b40a5b33cf671bdfeff76fbdd9670bf4ea2210e7d35c5a46",
+    "oldPublicShellMatches": true
+  },
+  "productionAcceptance": "PENDING"
+}

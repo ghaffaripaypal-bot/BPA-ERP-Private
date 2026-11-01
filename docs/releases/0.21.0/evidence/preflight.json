@@ -1,0 +1,14 @@
+{
+  "testedAt": "2026-09-13T16:05:52.230Z",
+  "backupSha256": "e8ee220545d29845d96c0cb24ad20ffb2c8b0c69a8c0bb529bba23b6dae47529",
+  "backupBytes": 4497064,
+  "migrations": [
+    "0056_qc_entity_workspace.sql"
+  ],
+  "migrationPasses": 2,
+  "existingTables": 79,
+  "existingRows": 11895,
+  "changedExistingTables": [],
+  "foreignKeyViolationsBefore": 0,
+  "foreignKeyViolationsAfter": 0
+}

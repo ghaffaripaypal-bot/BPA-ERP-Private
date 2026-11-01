@@ -1,0 +1,30 @@
+{
+  "version": "0.21.97",
+  "date": "2026-10-03",
+  "typecheck": "passed",
+  "unitTests": {
+    "tests": 360,
+    "passed": 360,
+    "failed": 0
+  },
+  "build": "passed",
+  "dryRun": "passed",
+  "github": "published",
+  "cloudflare": "published",
+  "publicSmoke": "passed_both_domains",
+  "authenticatedBrowserAcceptance": "not_performed_browser_unavailable",
+  "productionTestMutations": 0,
+  "productionSchemaMigration": "not_required",
+  "policy": {
+    "request": "all_authenticated_valid_accounts",
+    "approveReject": "usr-milad-zamani",
+    "purchaseStatus": "usr-saghian",
+    "warehouseReceipt": "usr-ghavamzadeh"
+  },
+  "sourceCommit": "b9f1bba75c925a6d59b6765e7c8ce4fbadc45c28",
+  "workerVersionId": "a641c4fa-2f13-478b-816c-12d06e3b8f7d",
+  "anonymousPurchaseGET": {
+    "https://kavkanabadi.site": 401,
+    "https://bpa-erp.ghaffaripaypal.workers.dev": 401
+  }
+}

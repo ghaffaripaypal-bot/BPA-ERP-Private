@@ -1,0 +1,14 @@
+{
+  "environment": "production",
+  "version": "0.21.9",
+  "sourceCommit": "e595ca44c5b0b049ee675d4c4fa25ceec279f3e7",
+  "artifactSha256": "a177344422f046648a0cc2bcdb3e9b3f57c3a8209e2c36656ba6226869c19019",
+  "workerVersionId": "6a0a514e-68de-42bf-ad86-6c349db08148",
+  "url": "https://kavkanabadi.site/",
+  "deployedAt": "2026-09-16T08:20:32.118Z",
+  "databaseId": "450ab97e-c0c1-4ecb-a6c6-be6a857af3cf",
+  "previousWorkerVersionId": "7ecdedce-3331-47db-ac04-eab6cbce24bd",
+  "migrations": [],
+  "schemaVersion": 56,
+  "databaseWrites": false
+}

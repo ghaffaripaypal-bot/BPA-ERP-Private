@@ -1,0 +1,23 @@
+import {releaseMigrations} from '../deployment/node-host/release-migrations.mjs';
+// Refresh runtime and public artifacts without changing the copy's gate or persistent data.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {createRequire} from 'node:module';
+const root=fileURLToPath(new URL('../',import.meta.url)),context=path.join(root,'output/liara-migration/copy-context');
+const config=JSON.parse(await fs.readFile(path.join(context,'private-config.json'),'utf8'));
+if(config.origin!=='https://bpa-erp-copy-20261015.liara.run')throw Error('Only the protected copy may be refreshed');
+for(const name of ['start.mjs','server.mjs','release-migrations.mjs','http.mjs','avatar.mjs','environment.mjs','sqlite.mjs','files.mjs','barrier.mjs','backup.mjs','scheduler.mjs','cloud-backups.mjs','disk-backups.mjs','jobs.mjs','package.json','package-lock.json','Dockerfile'])await fs.copyFile(path.join(root,'deployment/node-host',name),path.join(context,name));
+await fs.mkdir(path.join(context,'release-migrations'),{recursive:true});
+for(const migration of releaseMigrations)await fs.copyFile(path.join(root,'drizzle',migration.file),path.join(context,'release-migrations',migration.file));
+await fs.cp(path.join(root,'dist/client'),path.join(context,'public'),{recursive:true});
+const require=createRequire(import.meta.url),esbuild=require(require.resolve('esbuild',{paths:[path.dirname(require.resolve('wrangler/package.json'))]}));
+const entries=[];async function visit(directory){for(const item of await fs.readdir(directory,{withFileTypes:true})){const file=path.join(directory,item.name);if(item.isDirectory())await visit(file);else if(item.name==='route.ts')entries.push(file);}}await visit(path.join(root,'app/api'));entries.sort();
+const imports=entries.map((file,index)=>`import * as r${index} from ${JSON.stringify(file)};`).join('\n');
+const mapping=entries.map((file,index)=>`${JSON.stringify('/'+path.relative(path.join(root,'app'),path.dirname(file)).split(path.sep).join('/'))}:r${index}`).join(',');
+const shared={bundle:true,format:'esm',platform:'node',target:'node22',define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'shared-host-environment',setup(build){build.onResolve({filter:/^cloudflare:workers$/},()=>({path:'./environment.mjs',external:true}));}}],logLevel:'warning'};
+await esbuild.build({...shared,stdin:{contents:imports+'\nexport const routes={'+mapping+'};',resolveDir:root,sourcefile:'liara-routes.mjs'},outfile:path.join(context,'routes.mjs')});
+await esbuild.build({...shared,stdin:{contents:`import {runDailyBackup,monitorBackup,fullBackupJobs} from './db/backups.ts';import {runDailyReportDeadlines} from './db/daily-work-reports.ts';import {runDailyReportReminders} from './db/daily-report-reminders.ts';export const applicationJobs={runDailyBackup,monitorBackup,fullBackupJobs,runDailyReportDeadlines,runDailyReportReminders};`,resolveDir:root,sourcefile:'liara-application-jobs.mjs'},outfile:path.join(context,'application-jobs.mjs')});
+config.version=JSON.parse(await fs.readFile(path.join(root,'package.json'),'utf8')).version;
+await fs.writeFile(path.join(context,'private-config.json'),JSON.stringify(config),{mode:0o600});
+console.log(JSON.stringify({environment:'liara-copy',version:config.version,routes:entries.length,persistentDataReset:false,gateChanged:false}));

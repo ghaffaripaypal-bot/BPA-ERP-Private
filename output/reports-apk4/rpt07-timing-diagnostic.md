@@ -1,0 +1,3 @@
+# RPT07 timing diagnostic preserved
+Initial instrumented browser run failed with `Local first data request to 50 rendered rows: 3133`.
+Root cause in measurement: timestamp update was outside the /api/ request condition; it started at the HTML request, including cold Vite module compilation. It did not measure the claimed data request boundary. The assertion was not relaxed. The listener was corrected to start only at the first /api/ request. Subsequent evidence records both full cold dev navigation and actual API-request-to-rendered-50-row timing separately. No live network or cold production acceptance is claimed.

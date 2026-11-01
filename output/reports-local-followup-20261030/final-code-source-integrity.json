@@ -1,0 +1,10 @@
+{
+  "localOnly": true,
+  "checkedAt": "2026-10-30T18:03:05.303283+00:00",
+  "afterBothWholeSuites": true,
+  "sourceFiles": 1437,
+  "sourceManifestSha256": "92a90fd3ba8f018eab437b75229977fc53ca6c6e6360a532f8812b85f940f501",
+  "unchanged": true,
+  "changedFiles": [],
+  "method": "Rehash every entry in the final full-unit source manifest after browser completion and generated-artifact preservation."
+}

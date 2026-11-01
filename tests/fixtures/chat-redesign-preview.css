@@ -1,0 +1,5 @@
+.preview-topbar {position:sticky;top:0;height:62px;min-height:62px;padding:12px 28px;display:flex;align-items:center;justify-content:space-between;background:#fff;border-bottom:1px solid #e6ebef;z-index:90;}.preview-topbar a{font-size:14px;font-weight:700;color:#315361;text-decoration:none;}.preview-topbar span{font-size:12px;color:#6b7e87;background:#f3f6f8;padding:4px 9px;border-radius:8px;}.preview-content{max-width:1440px;margin:auto;padding:28px;}@media(max-width:760px){.preview-content{padding:16px 12px;}.preview-topbar{padding:10px 14px;}.preview-topbar a{font-size:12px;}.preview-topbar span{font-size:10px;}.preview-content .chat-layout.panel.mobile-room-open{height:var(--chat-room-height);}}
+.preview-topbar a {width:auto;min-width:0;white-space:nowrap;max-width:none;flex:1;} .preview-topbar span {white-space:nowrap;width:auto;flex:none;}
+
+.preview-topbar a {color:var(--ink);background:var(--paper);}
+.preview-topbar span {color:var(--muted);background:var(--canvas);}

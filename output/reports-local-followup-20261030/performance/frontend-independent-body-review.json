@@ -1,0 +1,557 @@
+{
+  "commit": "420dc1a",
+  "originalFunctions": 90,
+  "currentFunctions": 90,
+  "workspaceDeclarations": 34,
+  "all34WorkspaceBodiesByteEqual": true,
+  "changed": [
+    {
+      "name": "Home",
+      "present": true,
+      "bodyEqual": false,
+      "movedTo": "app/page.tsx"
+    }
+  ],
+  "rows": [
+    {
+      "name": "writeRtlWorkbook",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceShared.tsx"
+    },
+    {
+      "name": "exportVisibleTablesToExcel",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/page.tsx"
+    },
+    {
+      "name": "ActionDialog",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceShared.tsx"
+    },
+    {
+      "name": "OperationFeedback",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspacePrivate.tsx"
+    },
+    {
+      "name": "useActionDialog",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceShared.tsx"
+    },
+    {
+      "name": "useResponsiveTableCards",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/page.tsx"
+    },
+    {
+      "name": "DataFeedback",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceShared.tsx"
+    },
+    {
+      "name": "useUnsavedFormChanges",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/page.tsx"
+    },
+    {
+      "name": "readApiJson",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceShared.tsx"
+    },
+    {
+      "name": "emptyProductionInspection",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspacePrivate.tsx"
+    },
+    {
+      "name": "isOperationalQcTemplate",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspacePrivate.tsx"
+    },
+    {
+      "name": "GlobalSelectSearch",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/page.tsx"
+    },
+    {
+      "name": "roleVisibleViews",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceShared.tsx"
+    },
+    {
+      "name": "userVisibleViews",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceShared.tsx"
+    },
+    {
+      "name": "PageContext",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/page.tsx"
+    },
+    {
+      "name": "IntegerInput",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceShared.tsx"
+    },
+    {
+      "name": "userCan",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceShared.tsx"
+    },
+    {
+      "name": "useMasterDefinitions",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspacePrivate.tsx"
+    },
+    {
+      "name": "MasterDefinitionsView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "partsForModule",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspacePrivate.tsx"
+    },
+    {
+      "name": "normalizeModuleText",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/page.tsx"
+    },
+    {
+      "name": "moduleOrdinal",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/page.tsx"
+    },
+    {
+      "name": "belongsToModule",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/page.tsx"
+    },
+    {
+      "name": "catalogProductForPlan",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspacePrivate.tsx"
+    },
+    {
+      "name": "uploadPrivateAttachment",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspacePrivate.tsx"
+    },
+    {
+      "name": "deliverSignedSmsRelay",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspacePrivate.tsx"
+    },
+    {
+      "name": "UserAvatar",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceShared.tsx"
+    },
+    {
+      "name": "allowedWorkflowTypes",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceShared.tsx"
+    },
+    {
+      "name": "jalaliParts",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceShared.tsx"
+    },
+    {
+      "name": "toJalaliString",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceShared.tsx"
+    },
+    {
+      "name": "normalizeJalaliDate",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceShared.tsx"
+    },
+    {
+      "name": "formatJalaliDateTime",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspacePrivate.tsx"
+    },
+    {
+      "name": "jalaliMonthHasEnded",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspacePrivate.tsx"
+    },
+    {
+      "name": "findGregorianDate",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceShared.tsx"
+    },
+    {
+      "name": "jalaliDateRange",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspacePrivate.tsx"
+    },
+    {
+      "name": "Time24Input",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/page.tsx"
+    },
+    {
+      "name": "JalaliDatePicker",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceShared.tsx"
+    },
+    {
+      "name": "PayrollPeriodPicker",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspacePrivate.tsx"
+    },
+    {
+      "name": "JalaliMonthPicker",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspacePrivate.tsx"
+    },
+    {
+      "name": "Login",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/page.tsx"
+    },
+    {
+      "name": "AuditRouteDirectory",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceShared.tsx"
+    },
+    {
+      "name": "Dashboard",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/page.tsx"
+    },
+    {
+      "name": "OperationDetails",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspacePrivate.tsx"
+    },
+    {
+      "name": "moduleOptionsForProduct",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/page.tsx"
+    },
+    {
+      "name": "effectiveWorkMinutes",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspacePrivate.tsx"
+    },
+    {
+      "name": "ModuleForm",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "ProductionPlan",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "ProductionOrdersView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "parseBomQuantity",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspacePrivate.tsx"
+    },
+    {
+      "name": "bomLineUnit",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspacePrivate.tsx"
+    },
+    {
+      "name": "normalizeMaterialKey",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspacePrivate.tsx"
+    },
+    {
+      "name": "normalizeMaterialUnit",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspacePrivate.tsx"
+    },
+    {
+      "name": "convertMaterialQuantity",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspacePrivate.tsx"
+    },
+    {
+      "name": "calculateMaterialNeeds",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspacePrivate.tsx"
+    },
+    {
+      "name": "isAssemblyBomLine",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/page.tsx"
+    },
+    {
+      "name": "CleanroomRequestsView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "isPackagingBomLine",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspacePrivate.tsx"
+    },
+    {
+      "name": "PackagingView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "SterileDispatchView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "LegacyBomView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/page.tsx"
+    },
+    {
+      "name": "BomView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "InjectionMaterialRequestsPanel",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "FormsView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "FormsViewContent",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "MaterialNeedsWorkspace",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/page.tsx"
+    },
+    {
+      "name": "MaterialNeedsView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "SystemAlertsView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/page.tsx"
+    },
+    {
+      "name": "WarehouseView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "QcInspectionsView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "NonconformitiesView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "TransfersView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "PurchaseView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "UserAdminView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "ProfileView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "InjectionWeeklyView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "PpcView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "ProgressView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "ProductionDossierView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "PerformanceReviewView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "ProductionPerformanceReviewView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "LotTraceabilityView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "InventoryCountsView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "ConsumptionVarianceView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "MonthlyClosingView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "ReportsView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "ManagementReportsView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "FinanceView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "PayrollView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "BackupRestoreView",
+      "present": true,
+      "bodyEqual": true,
+      "movedTo": "app/components/workspaces/WorkspaceViews.tsx"
+    },
+    {
+      "name": "Home",
+      "present": true,
+      "bodyEqual": false,
+      "movedTo": "app/page.tsx"
+    }
+  ]
+}

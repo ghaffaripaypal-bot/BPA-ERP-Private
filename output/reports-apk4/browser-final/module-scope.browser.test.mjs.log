@@ -1,0 +1,35 @@
+TAP version 13
+# MODULE_SCOPE width=1440 size=5
+# MODULE_SCOPE width=1440 size=10
+# MODULE_SCOPE width=1440 size=12
+# Subtest: real ModuleForm keeps size-scoped leaks, canonical valve values and packaging operations at desktop and mobile widths
+    # Subtest: module scope at 1440px
+    ok 1 - module scope at 1440px
+      ---
+      duration_ms: 15180.3747
+      type: 'test'
+      ...
+# MODULE_SCOPE width=390 size=5
+# MODULE_SCOPE width=390 size=10
+# MODULE_SCOPE width=390 size=12
+    # Subtest: module scope at 390px
+    ok 2 - module scope at 390px
+      ---
+      duration_ms: 12897.4189
+      type: 'test'
+      ...
+    1..2
+ok 1 - real ModuleForm keeps size-scoped leaks, canonical valve values and packaging operations at desktop and mobile widths
+  ---
+  duration_ms: 29968.3499
+  type: 'test'
+  ...
+1..1
+# tests 3
+# suites 0
+# pass 3
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 31061.7178

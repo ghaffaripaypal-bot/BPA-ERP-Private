@@ -1,0 +1,21 @@
+import {ensureBomRuntimeColumns} from './helpers/bom-runtime-columns.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import {createHash} from 'node:crypto';import {readFileSync} from 'node:fs';
+import {monthlyFixture} from './fixtures/monthly-product-api.mjs';
+import {releaseMigrations,applyAdditiveReleaseMigrations} from '../deployment/node-host/release-migrations.mjs';
+import {requiredMigrations,releasePaths} from '../scripts/lib/liara-release-intent.mjs';
+const id='0117-monthly-plan-product',file='0117_monthly_plan_product.sql',root=new URL('../',import.meta.url);
+test('0117 registered and mirrored; real SQLite runs twice without changing any old cell or other row hash',async()=>{
+ assert.deepEqual(releaseMigrations.find(m=>m.id===id),{id,file,mode:'additive'});assert.ok(requiredMigrations.includes(id));assert.ok(releasePaths.includes('release-migrations/'+file));assert.equal(readFileSync(new URL('drizzle/'+file,root),'utf8'),readFileSync(new URL('deployment/node-host/release-migrations/'+file,root),'utf8'));
+ const f=monthlyFixture({pre117:true}),d=f.raw;try{
+  d.exec("INSERT INTO production_plans(id,plan_code,plan_month,product_name,target_count,start_date,due_date,created_by_user_id,created_by_name) VALUES('SYN-OLD','SYN-OLD','آبان 1405','نام تاریخی حفظ شود',17,'2026-10-23','2026-11-21','synthetic','synthetic');CREATE TABLE host_schema_updates(id TEXT PRIMARY KEY,applied_at TEXT DEFAULT CURRENT_TIMESTAMP)");
+  for(const m of releaseMigrations.filter(m=>m.id<id))d.prepare('INSERT INTO host_schema_updates(id) VALUES(?)').run(m.id);
+  ensureBomRuntimeColumns(d);d.prepare('INSERT INTO host_schema_updates(id) VALUES(?)').run('0118-bom-revision-source-columns');
+  const tables=d.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name<>'host_schema_updates' ORDER BY name").all().map(r=>r.name);
+  const columns=d.prepare('PRAGMA table_info(production_plans)').all().map(r=>r.name),snapshot=()=>Object.fromEntries(tables.map(t=>{const rows=d.prepare('SELECT '+(t==='production_plans'?columns.join(','):'*')+' FROM '+t).all();return [t,{count:rows.length,sha256:createHash('sha256').update(JSON.stringify(rows)).digest('hex')}];}));
+  const before=snapshot(),oldSchema=d.prepare("SELECT type,name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' AND name<>'production_plans' ORDER BY type,name").all();
+  const options={sqlDirectory:new URL('drizzle/',root)};
+  assert.deepEqual((await applyAdditiveReleaseMigrations(d,options)).applied,[id]);assert.deepEqual(snapshot(),before);assert.deepEqual(d.prepare("SELECT type,name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' AND name<>'production_plans' ORDER BY type,name").all(),oldSchema);
+  const column=d.prepare('PRAGMA table_info(production_plans)').all().find(c=>c.name==='product_id');assert.equal(column.type,'TEXT');assert.equal(column.notnull,0);assert.equal(column.dflt_value,null);assert.equal(d.prepare('SELECT product_id FROM production_plans').get().product_id,null);assert.deepEqual((await applyAdditiveReleaseMigrations(d,options)).applied,[]);assert.deepEqual(snapshot(),before);assert.equal(d.prepare('PRAGMA integrity_check').get().integrity_check,'ok');assert.deepEqual(d.prepare('PRAGMA foreign_key_check').all(),[]);
+  console.log(JSON.stringify({kind:'synthetic-migration-preservation',tables:tables.length,before,integrity:'ok',foreignKeys:0}));
+ }finally{f.close();}
+});

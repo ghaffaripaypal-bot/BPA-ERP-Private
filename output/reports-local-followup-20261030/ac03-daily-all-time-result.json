@@ -1,0 +1,139 @@
+{
+  "localOnly": true,
+  "bead": "bpa_erp-apk.4.1.7",
+  "scope": "all actually displayed daily report/detail instant renderers; API/storage/read/seen/review unchanged",
+  "previousSubmittedAtCommit": "49376e4876e279485cc21d8d03741376635a98e6",
+  "discussionBodyIdenticalExceptTimeMarkup": true,
+  "actualDiscussionRed": {
+    "unitFailed": 6,
+    "browserFailed": 1,
+    "oldShortFormat": "۱۴۰۵/۸/۷, ۱۲:۳۰",
+    "expected": "۱۴۰۵/۰۸/۰۷ ۱۲:۳۰:۰۷",
+    "unknownPreviouslyThrew": true
+  },
+  "green": {
+    "focused": 71,
+    "uniqueBrowserTests": 9,
+    "browserFiles": 3,
+    "timezoneWidthCases": 6,
+    "binaryExports": 18,
+    "fail": 0,
+    "skip": 0,
+    "liveSamples": 0
+  },
+  "browserProof": "output/reports-local-followup-20261030/clock-parity/run-1793370040070/summary.json",
+  "files": [
+    {
+      "path": "app/sections/DailyReportDiscussion.tsx",
+      "sha256": "d6d117b7e87f5518700d34f15a4c075c7cc08e41f650c2caefc2be0d49a4230e"
+    },
+    {
+      "path": "tests/daily-report-discussion-time.test.mjs",
+      "sha256": "67062f7339d7bd94c25fcfc1967ddf965b2f46202bad03411b98916ee116429a"
+    },
+    {
+      "path": "tests/report-clock-parity.browser.test.mjs",
+      "sha256": "d6b11a3ac5b697e616df8d62d72045e437f4837f5639373aa79eb2702cfe2d9d"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/ac03-daily-renderer-inventory.md",
+      "sha256": "f1c9ddf2a14edf14cf47d42633e161045f3a302302a21a5c55aea605dd29ab69"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/remaining-ac-audit.md",
+      "sha256": "0340c3af80256f33ab3be813722ff6115082739cbf347486fee6bbf56104afe4"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/ac03-discussion-time-unit-red.log",
+      "sha256": "9ebe95033248f2f558635fbafb5b33e6649ee9f38f3a1c691dec73b0f4fb1f52"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/ac03-discussion-time-browser-red.log",
+      "sha256": "3d69da280d6deaca97dc5ff7d90152a9dfa38320902b087293471cec7619e9f4"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/ac03-discussion-time-unit-green.log",
+      "sha256": "c935bf380c917af58747e02621510d649923d2c0de1f65d1534520b8a13efffc"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/ac03-discussion-time-browser-green.log",
+      "sha256": "b0d5a9ace0cc806d08b79dcf7984ea90567024727920a012b775a0ed9bee1e26"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/ac03-daily-all-time-focused-green.log",
+      "sha256": "69d9f3b3a0a8680f1ab9d4994e8bdd9f24051f7af1ad265bf05414d754a1a17f"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/ac03-daily-all-time-browser-regression.log",
+      "sha256": "99d075408c869802feabcf37189c97af5f276bfb276adadad34d453cea5af131"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/ac03-daily-all-time-browser-regression/summary.json",
+      "sha256": "e20817256959a709d6fe594013fb932a8c3de2b490437536d7db8ad5b0f85d3c"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/ac03-daily-all-time-browser-regression/report-clock-parity.browser.test.mjs.log",
+      "sha256": "584193ad33a2276242703f734f2caa81accd037fea7f6839179e8bfbee472744"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/ac03-daily-all-time-browser-regression/daily-report-shell.browser.test.mjs.log",
+      "sha256": "5f582dc0f77625644c8e5fa26b1d9e0ae2bab034927fa42c3ae391c793298685"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/ac03-daily-all-time-browser-regression/daily-report-mobile-unread.browser.test.mjs.log",
+      "sha256": "c0d34e3341910f6c9f94608020c9c8fe8d39b45fd03993557e9ffc83173fb6d7"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/clock-parity/run-1793370040070/detail-Asia-Tehran-1440.png",
+      "sha256": "46074ada9a0eaf0e4f67fe8f2263ff35dc973de5408fc2a8ac6a7bda8aed9440"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/clock-parity/run-1793370040070/detail-Asia-Tehran-390.png",
+      "sha256": "7016ffda50e6eaa591615ff811004e74207fcae22f4ecabb62f240ff41810c14"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/clock-parity/run-1793370040070/detail-Europe-Berlin-1440.png",
+      "sha256": "46074ada9a0eaf0e4f67fe8f2263ff35dc973de5408fc2a8ac6a7bda8aed9440"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/clock-parity/run-1793370040070/detail-Europe-Berlin-390.png",
+      "sha256": "7016ffda50e6eaa591615ff811004e74207fcae22f4ecabb62f240ff41810c14"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/clock-parity/run-1793370040070/detail-UTC-1440.png",
+      "sha256": "5d0aca293b22c9f83e06e2bc2ca2d0996c64191f507807155a10a1bf6f4eae86"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/clock-parity/run-1793370040070/detail-UTC-390.png",
+      "sha256": "7016ffda50e6eaa591615ff811004e74207fcae22f4ecabb62f240ff41810c14"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/clock-parity/run-1793370040070/list-Asia-Tehran-1440.png",
+      "sha256": "6a27f1c711133a8b89b48717b22e60b4edd5d245d4a31508eb54075bb7d59e17"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/clock-parity/run-1793370040070/list-Asia-Tehran-390.png",
+      "sha256": "f890a463b66fafec57dc6a9730266c9d156118d4e2a75eae4d6ab5d5b186202e"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/clock-parity/run-1793370040070/list-Europe-Berlin-1440.png",
+      "sha256": "32330e64776c72fe82720447d9e88c52532954377e428921495ab60c511376d4"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/clock-parity/run-1793370040070/list-Europe-Berlin-390.png",
+      "sha256": "f890a463b66fafec57dc6a9730266c9d156118d4e2a75eae4d6ab5d5b186202e"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/clock-parity/run-1793370040070/list-UTC-1440.png",
+      "sha256": "6a27f1c711133a8b89b48717b22e60b4edd5d245d4a31508eb54075bb7d59e17"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/clock-parity/run-1793370040070/list-UTC-390.png",
+      "sha256": "f890a463b66fafec57dc6a9730266c9d156118d4e2a75eae4d6ab5d5b186202e"
+    },
+    {
+      "path": "output/reports-local-followup-20261030/clock-parity/run-1793370040070/summary.json",
+      "sha256": "d8c3809550bfab6300ed6af06dd3e343a082c6b695f216809a3c5adb5feb359c"
+    }
+  ]
+}

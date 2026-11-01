@@ -1,0 +1,95 @@
+{
+  "checkedAt": "2026-09-14T13:07:48.779Z",
+  "environment": "production",
+  "assets": [
+    {
+      "path": "/_next/static/css/index.CK_I3cfo.css",
+      "status": 200,
+      "matchesLocal": true
+    },
+    {
+      "path": "/_next/static/chunks/index-GBqQMfC-.js",
+      "status": 200,
+      "matchesLocal": true
+    },
+    {
+      "path": "/_next/static/chunks/rolldown-runtime-D8crsZiy.js",
+      "status": 200,
+      "matchesLocal": true
+    },
+    {
+      "path": "/_next/static/chunks/framework-BAgm_b2f.js",
+      "status": 200,
+      "matchesLocal": true
+    },
+    {
+      "path": "/_next/static/chunks/layout-segment-context-BW-23G10.js",
+      "status": 200,
+      "matchesLocal": true
+    },
+    {
+      "path": "/_next/static/chunks/page-R5lh3PGY.js",
+      "status": 200,
+      "matchesLocal": true
+    },
+    {
+      "path": "/_next/static/chunks/dialog-focus-C6A95ozw.js",
+      "status": 200,
+      "matchesLocal": true
+    }
+  ],
+  "unauthenticatedApi": [
+    {
+      "path": "/api/finance",
+      "status": 401
+    },
+    {
+      "path": "/api/operation-requests",
+      "status": 401
+    },
+    {
+      "path": "/api/warehouse-transfers",
+      "status": 401
+    },
+    {
+      "path": "/api/cleanroom-material-requests",
+      "status": 401
+    },
+    {
+      "path": "/api/module-records",
+      "status": 401
+    },
+    {
+      "path": "/api/workflow-records",
+      "status": 401
+    },
+    {
+      "path": "/api/packaging-batches",
+      "status": 401
+    },
+    {
+      "path": "/api/sterile-dispatches",
+      "status": 401
+    },
+    {
+      "path": "/api/purchase-requests",
+      "status": 401
+    },
+    {
+      "path": "/api/inventory-counts",
+      "status": 401
+    },
+    {
+      "path": "/api/files",
+      "status": 401
+    },
+    {
+      "path": "/api/qc-inspections",
+      "status": 401
+    },
+    {
+      "path": "/api/production-progress",
+      "status": 401
+    }
+  ]
+}

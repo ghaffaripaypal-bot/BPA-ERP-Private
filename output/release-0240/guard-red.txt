@@ -1,0 +1,650 @@
+✖ 0240 exact authorization accepts the wire intent and rejects adjacent versions (2.1328ms)
+✖ 0240 actual publisher installs exactly116117, keeps old cells NULL, and replays without writes (83.2506ms)
+✖ 0240 startup additive migration before publisher retains exact existing markers and values (64.827ms)
+✖ 0240 rejects BigInt cell without a receipt (60.712ms)
+✖ 0240 rejects blob cell without a receipt (59.2884ms)
+✖ 0240 rejects storage type without a receipt (64.1954ms)
+✖ 0240 rejects infinite REAL sign without a receipt (58.175ms)
+✖ 0240 rejects business row addition without a receipt (59.2444ms)
+✖ 0240 rejects business row deletion without a receipt (1082.9736ms)
+✖ 0240 rejects old plan cell without a receipt (66.4125ms)
+✖ 0240 rejects new product cell backfill without a receipt (62.3926ms)
+✖ 0240 rejects quoted table cell without a receipt (56.436ms)
+✖ 0240 rejects existing migration marker without a receipt (57.0274ms)
+✖ 0240 rejects unrelated marker addition without a receipt (59.1851ms)
+✖ 0240 rejects unrelated marker deletion without a receipt (46.6519ms)
+✖ 0240 rejects old schema column without a receipt (66.7753ms)
+✖ 0240 rejects old schema rename without a receipt (60.7902ms)
+✖ 0240 rejects rogue new table without a receipt (60.366ms)
+✖ 0240 rejects rogue new index without a receipt (55.5854ms)
+✖ 0240 rejects rogue trigger without a receipt (57.3865ms)
+✖ 0240 rejects reviewed index wrong columns without a receipt (59.8925ms)
+✖ 0240 rejects reviewed index wrong sort without a receipt (57.2754ms)
+✖ 0240 rejects reviewed index partial without a receipt (53.6972ms)
+✖ 0240 rejects reviewed index missing without a receipt (61.9551ms)
+✖ 0240 cannot exclude an already existing 0116-audit-report-keyset marker (69.5145ms)
+✖ 0240 cannot exclude an already existing 0117-monthly-plan-product marker (588.3266ms)
+✖ 0240 rejects before incompatible product shape: wrong FK (56.843ms)
+✖ 0240 rejects during incompatible product shape: wrong FK (50.2205ms)
+✖ 0240 rejects before incompatible product shape: wrong FK target (53.0631ms)
+✖ 0240 rejects during incompatible product shape: wrong FK target (61.9715ms)
+✖ 0240 rejects before incompatible product shape: default (51.8514ms)
+✖ 0240 rejects during incompatible product shape: default (51.3041ms)
+✖ 0240 rejects before incompatible product shape: wrong type (52.3501ms)
+✖ 0240 rejects during incompatible product shape: wrong type (53.0605ms)
+✖ 0240 rejects before incompatible product shape: wrong update action (51.8954ms)
+✖ 0240 rejects during incompatible product shape: wrong update action (54.9755ms)
+✖ 0240 rejects before incompatible product shape: extra constraint (52.6587ms)
+✖ 0240 rejects during incompatible product shape: extra constraint (53.5583ms)
+✖ 0240 rejects before incompatible product shape: generated (57.3604ms)
+✖ 0240 rejects during incompatible product shape: generated (50.6927ms)
+✖ 0240 refuses preexisting malformed reviewed index even when migration would silently skip it (62.858ms)
+✖ 0240 emitted finalizer executes actual116117 SQLite and fits the authenticated command budget (37.3503ms)
+ℹ tests 42
+ℹ suites 0
+ℹ pass 0
+ℹ fail 42
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4038.8014
+
+✖ failing tests:
+
+test at tests\liara-release-0240-preservation.test.mjs:41:1
+✖ 0240 exact authorization accepts the wire intent and rejects adjacent versions (2.1328ms)
+  Error: INTENT_IDENTITY
+      at validateIntent (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-release-intent.mjs:20:154)
+      at createIntent (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-release-intent.mjs:29:56)
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:43:15)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1382:25)
+      at Test.start (node:internal/test_runner/test:1242:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:387:17)
+
+test at tests\liara-release-0240-preservation.test.mjs:47:1
+✖ 0240 actual publisher installs exactly116117, keeps old cells NULL, and replays without writes (83.2506ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+
+  + undefined
+  - true
+
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:50:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:60:1
+✖ 0240 startup additive migration before publisher retains exact existing markers and values (64.827ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+
+  + undefined
+  - true
+
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:65:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:94:54
+✖ 0240 rejects BigInt cell without a receipt (60.712ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:96:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:94:54
+✖ 0240 rejects blob cell without a receipt (59.2884ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:96:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:94:54
+✖ 0240 rejects storage type without a receipt (64.1954ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:96:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:94:54
+✖ 0240 rejects infinite REAL sign without a receipt (58.175ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:96:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:94:54
+✖ 0240 rejects business row addition without a receipt (59.2444ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:96:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:94:54
+✖ 0240 rejects business row deletion without a receipt (1082.9736ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:96:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:94:54
+✖ 0240 rejects old plan cell without a receipt (66.4125ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:96:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:94:54
+✖ 0240 rejects new product cell backfill without a receipt (62.3926ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:96:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:94:54
+✖ 0240 rejects quoted table cell without a receipt (56.436ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:96:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:94:54
+✖ 0240 rejects existing migration marker without a receipt (57.0274ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:96:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:94:54
+✖ 0240 rejects unrelated marker addition without a receipt (59.1851ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:96:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:94:54
+✖ 0240 rejects unrelated marker deletion without a receipt (46.6519ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/. Input:
+
+  'Error: MIGRATION_MISSING'
+
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:96:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: MIGRATION_MISSING
+        at finalizeRelease (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-release-intent.mjs:93:141)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:96:3)
+        at async Test.run (node:internal/test_runner/test:1389:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:960:7),
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:94:54
+✖ 0240 rejects old schema column without a receipt (66.7753ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:96:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:94:54
+✖ 0240 rejects old schema rename without a receipt (60.7902ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:96:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:94:54
+✖ 0240 rejects rogue new table without a receipt (60.366ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:96:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:94:54
+✖ 0240 rejects rogue new index without a receipt (55.5854ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:96:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:94:54
+✖ 0240 rejects rogue trigger without a receipt (57.3865ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:96:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:94:54
+✖ 0240 rejects reviewed index wrong columns without a receipt (59.8925ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:96:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:94:54
+✖ 0240 rejects reviewed index wrong sort without a receipt (57.2754ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:96:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:94:54
+✖ 0240 rejects reviewed index partial without a receipt (53.6972ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:96:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:94:54
+✖ 0240 rejects reviewed index missing without a receipt (61.9551ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:96:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_(ROWS|SCHEMA)_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:101:33
+✖ 0240 cannot exclude an already existing 0116-audit-report-keyset marker (69.5145ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:104:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_ROWS_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:101:33
+✖ 0240 cannot exclude an already existing 0117-monthly-plan-product marker (588.3266ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:104:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_ROWS_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:117:94
+✖ 0240 rejects before incompatible product shape: wrong FK (56.843ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:121:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_SCHEMA_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:117:94
+✖ 0240 rejects during incompatible product shape: wrong FK (50.2205ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:121:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_SCHEMA_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:117:94
+✖ 0240 rejects before incompatible product shape: wrong FK target (53.0631ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:121:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_SCHEMA_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:117:94
+✖ 0240 rejects during incompatible product shape: wrong FK target (61.9715ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:121:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_SCHEMA_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:117:94
+✖ 0240 rejects before incompatible product shape: default (51.8514ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:121:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_SCHEMA_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:117:94
+✖ 0240 rejects during incompatible product shape: default (51.3041ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:121:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_SCHEMA_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:117:94
+✖ 0240 rejects before incompatible product shape: wrong type (52.3501ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:121:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_SCHEMA_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:117:94
+✖ 0240 rejects during incompatible product shape: wrong type (53.0605ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:121:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_SCHEMA_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:117:94
+✖ 0240 rejects before incompatible product shape: wrong update action (51.8954ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:121:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_SCHEMA_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:117:94
+✖ 0240 rejects during incompatible product shape: wrong update action (54.9755ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:121:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_SCHEMA_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:117:94
+✖ 0240 rejects before incompatible product shape: extra constraint (52.6587ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:121:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_SCHEMA_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:117:94
+✖ 0240 rejects during incompatible product shape: extra constraint (53.5583ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:121:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_SCHEMA_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:117:94
+✖ 0240 rejects before incompatible product shape: generated (57.3604ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:121:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_SCHEMA_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:117:94
+✖ 0240 rejects during incompatible product shape: generated (50.6927ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:121:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_SCHEMA_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:126:1
+✖ 0240 refuses preexisting malformed reviewed index even when migration would silently skip it (62.858ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:129:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /RELEASE_0240_SCHEMA_CHANGED/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests\liara-release-0240-preservation.test.mjs:134:1
+✖ 0240 emitted finalizer executes actual116117 SQLite and fits the authenticated command budget (37.3503ms)
+  Error: INTENT_IDENTITY
+      at validateIntent (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/scripts/lib/liara-release-intent.mjs:20:154)
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/liara-release-0240-preservation.test.mjs:136:16)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7)

@@ -1,0 +1,176 @@
+{
+  "commit": "420dc1a",
+  "originalTopLevelInitializers": 28,
+  "allEqual": true,
+  "changes": [],
+  "rows": [
+    {
+      "name": "APP_VERSION",
+      "present": true,
+      "equal": true,
+      "movedTo": "app/page.tsx"
+    },
+    {
+      "name": "LazyChatView",
+      "present": true,
+      "equal": true,
+      "movedTo": "app/page.tsx"
+    },
+    {
+      "name": "QcWorkspace",
+      "present": true,
+      "equal": true,
+      "movedTo": "app/page.tsx"
+    },
+    {
+      "name": "QcTraceForm",
+      "present": true,
+      "equal": true,
+      "movedTo": "app/page.tsx"
+    },
+    {
+      "name": "QcSourceImport",
+      "present": true,
+      "equal": true,
+      "movedTo": "app/components/workspaces/WorkspacePrivate.tsx"
+    },
+    {
+      "name": "loadXlsx",
+      "present": true,
+      "equal": true,
+      "movedTo": "app/components/workspaces/WorkspaceShared.tsx"
+    },
+    {
+      "name": "maintenanceTableLabels",
+      "present": true,
+      "equal": true,
+      "movedTo": "app/components/workspaces/WorkspacePrivate.tsx"
+    },
+    {
+      "name": "navItems",
+      "present": true,
+      "equal": true,
+      "movedTo": "app/components/workspaces/WorkspaceShared.tsx"
+    },
+    {
+      "name": "moldOptions",
+      "present": true,
+      "equal": true,
+      "movedTo": "app/components/workspaces/WorkspacePrivate.tsx"
+    },
+    {
+      "name": "injectionMaterials",
+      "present": true,
+      "equal": true,
+      "movedTo": "app/components/workspaces/WorkspacePrivate.tsx"
+    },
+    {
+      "name": "colorOptions",
+      "present": true,
+      "equal": true,
+      "movedTo": "app/components/workspaces/WorkspacePrivate.tsx"
+    },
+    {
+      "name": "scrapReasonOptions",
+      "present": true,
+      "equal": true,
+      "movedTo": "app/components/workspaces/WorkspacePrivate.tsx"
+    },
+    {
+      "name": "qcChecklist",
+      "present": true,
+      "equal": true,
+      "movedTo": "app/components/workspaces/WorkspacePrivate.tsx"
+    },
+    {
+      "name": "formatNumber",
+      "present": true,
+      "equal": true,
+      "movedTo": "app/components/workspaces/WorkspaceShared.tsx"
+    },
+    {
+      "name": "MAX_ATTACHMENT_BYTES",
+      "present": true,
+      "equal": true,
+      "movedTo": "app/components/workspaces/WorkspacePrivate.tsx"
+    },
+    {
+      "name": "workflowTabs",
+      "present": true,
+      "equal": true,
+      "movedTo": "app/components/workspaces/WorkspacePrivate.tsx"
+    },
+    {
+      "name": "persianDateFormatter",
+      "present": true,
+      "equal": true,
+      "movedTo": "app/components/workspaces/WorkspaceShared.tsx"
+    },
+    {
+      "name": "jalaliMonths",
+      "present": true,
+      "equal": true,
+      "movedTo": "app/components/workspaces/WorkspaceShared.tsx"
+    },
+    {
+      "name": "jalaliWeekdays",
+      "present": true,
+      "equal": true,
+      "movedTo": "app/components/workspaces/WorkspaceShared.tsx"
+    },
+    {
+      "name": "jalaliDateCache",
+      "present": true,
+      "equal": true,
+      "movedTo": "app/components/workspaces/WorkspaceShared.tsx"
+    },
+    {
+      "name": "auditWarehouseTabs",
+      "present": true,
+      "equal": true,
+      "movedTo": "app/components/workspaces/WorkspaceShared.tsx"
+    },
+    {
+      "name": "auditFinanceTabs",
+      "present": true,
+      "equal": true,
+      "movedTo": "app/components/workspaces/WorkspaceShared.tsx"
+    },
+    {
+      "name": "auditPayrollTabs",
+      "present": true,
+      "equal": true,
+      "movedTo": "app/components/workspaces/WorkspaceShared.tsx"
+    },
+    {
+      "name": "auditDailyFormTabs",
+      "present": true,
+      "equal": true,
+      "movedTo": "app/components/workspaces/WorkspaceShared.tsx"
+    },
+    {
+      "name": "auditInjectionTabs",
+      "present": true,
+      "equal": true,
+      "movedTo": "app/components/workspaces/WorkspaceShared.tsx"
+    },
+    {
+      "name": "auditSection",
+      "present": true,
+      "equal": true,
+      "movedTo": "app/page.tsx"
+    },
+    {
+      "name": "bomRows",
+      "present": true,
+      "equal": true,
+      "movedTo": "app/page.tsx"
+    },
+    {
+      "name": "adminNavGroups",
+      "present": true,
+      "equal": true,
+      "movedTo": "app/page.tsx"
+    }
+  ]
+}

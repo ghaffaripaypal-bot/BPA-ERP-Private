@@ -32,7 +32,7 @@ export async function POST(request: Request) {
     if (!allowedSourceTypes.has(sourceType) || !sourceId || !reason) return Response.json({ error: "فرم مرجع و علت اصلاح الزامی است." }, { status: 400 });
     const d1 = await ensureSchema();
     const table = sourceType === "module" ? "module_records" : "workflow_records";
-    const original = await d1.prepare(`SELECT created_by_user_id as createdByUserId FROM ${table} WHERE id = ?`).bind(sourceId).first<{ createdByUserId: string }>();
+    const original = await d1.prepare(`SELECT ${sourceType==='module'?'operator_user_id':'created_by_user_id'} as createdByUserId FROM ${table} WHERE id = ?`).bind(sourceId).first<{ createdByUserId: string }>();
     if (!original) return Response.json({ error: "فرم مرجع پیدا نشد." }, { status: 404 });
     const isManager = isProductionManager(user);
     if (!isManager && original.createdByUserId !== user.id) return Response.json({ error: "فقط ثبت‌کننده فرم یا مدیر تولید می‌تواند اصلاحیه ثبت کند." }, { status: 403 });
@@ -40,5 +40,6 @@ export async function POST(request: Request) {
     await d1.prepare("INSERT INTO form_corrections (id, source_type, source_id, reason, correction_data, created_by_user_id, created_by_name) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(`COR-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`, sourceType, sourceId, reason, correctionData, user.id, user.displayName).run();
     const rows = await d1.prepare("SELECT id, source_type as sourceType, source_id as sourceId, reason, correction_data as correctionData, created_by_name as createdByName, created_at as createdAt FROM form_corrections ORDER BY created_at DESC LIMIT 250").all();
     return Response.json({ corrections: rows.results }, { status: 201 });
-  } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "ثبت اصلاحیه انجام نشد." }, { status: 500 }); }
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 }); return Response.json({ error: error instanceof Error ? error.message : "ثبت اصلاحیه انجام نشد." }, { status: 500 }); }
 }

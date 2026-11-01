@@ -1,0 +1,87 @@
+{
+  "release": "0.22.5",
+  "verification": "deployed D1 identities evaluated with updated source helper; not authenticated browser acceptance",
+  "advanceRows": 22,
+  "recipientRows": 2,
+  "recorderRows": 22,
+  "missingPersonnel": 0,
+  "rowsWritten": 0,
+  "changedDb": false,
+  "outcomes": [
+    {
+      "scope": "record",
+      "query": "فاطمه رستمی",
+      "count": 2
+    },
+    {
+      "scope": "record",
+      "query": "فاطمه",
+      "count": 2
+    },
+    {
+      "scope": "record",
+      "query": "رستمی",
+      "count": 2
+    },
+    {
+      "scope": "record",
+      "query": "رستمی فاطمه",
+      "count": 2
+    },
+    {
+      "scope": "record",
+      "query": "فاطمه‌رستمي",
+      "count": 2
+    },
+    {
+      "scope": "personnel",
+      "query": "فاطمه رستمی",
+      "count": 2
+    },
+    {
+      "scope": "personnel",
+      "query": "فاطمه",
+      "count": 2
+    },
+    {
+      "scope": "personnel",
+      "query": "رستمی",
+      "count": 2
+    },
+    {
+      "scope": "personnel",
+      "query": "رستمی فاطمه",
+      "count": 2
+    },
+    {
+      "scope": "personnel",
+      "query": "فاطمه‌رستمي",
+      "count": 2
+    },
+    {
+      "scope": "recorder",
+      "query": "فاطمه رستمی",
+      "count": 22
+    },
+    {
+      "scope": "recorder",
+      "query": "فاطمه",
+      "count": 22
+    },
+    {
+      "scope": "recorder",
+      "query": "رستمی",
+      "count": 22
+    },
+    {
+      "scope": "recorder",
+      "query": "رستمی فاطمه",
+      "count": 22
+    },
+    {
+      "scope": "recorder",
+      "query": "فاطمه‌رستمي",
+      "count": 22
+    }
+  ]
+}

@@ -1,0 +1,1667 @@
+{
+  "localOnly": true,
+  "productionConnections": 0,
+  "sessionsCreated": 0,
+  "queries": "readonly + query_only + BEGIN/ROLLBACK; COUNT(*), PRAGMA table_info and sqlite_master only; no business row values selected",
+  "inputPathsOmitted": true,
+  "identity": {
+    "previousReviewedExpectedLogicalProofMatched": true,
+    "expectedLogicalSchemaSha256": "3e54046058607c1bc0293207239fe0d18884759eb5b75c7479df25a7b83a9567",
+    "expectedPhysicalShaMatchesPreviousAudit": true,
+    "archiveHashDistinctFromDatabaseHash": true,
+    "allFiveInputFilesUntouched": true
+  },
+  "snapshots": {
+    "benchmark": {
+      "declaredTables": 172,
+      "declaredRows": 37537,
+      "backupObjectTimestampUtc": "2026-10-30T06:00:39.425Z",
+      "backupVerifiedAtUtc": "2026-10-30T06:02:35.401Z",
+      "archiveBytes": 25045176
+    },
+    "newRetry": {
+      "declaredTables": 172,
+      "declaredRows": 37827,
+      "backupObjectTimestampUtc": "2026-10-30T11:06:58.806Z",
+      "backupVerifiedAtUtc": "2026-10-30T11:08:53.614Z",
+      "archiveBytes": 25279143
+    }
+  },
+  "before": {
+    "benchmarkDatabase": {
+      "sha256": "f7042e9825987f2fadce6a0ea24ea3ab8302eec5daaa609eb3d3c7909939e21e",
+      "bytes": 12865536,
+      "modifiedUtc": "2026-10-30T13:52:56.020Z"
+    },
+    "benchmarkRestoredSource": {
+      "sha256": "4805da9e1b4843538779523e3b5aed9e6368a8345cd56a4295456fb5363dbd04",
+      "bytes": 12865536,
+      "modifiedUtc": "2026-10-30T06:00:28.000Z"
+    },
+    "newRetryExpectedDatabase": {
+      "sha256": "ffcca133ed410764c288e6bec532fb3d5219e4b99c68394b2c85b92aa6f9758a",
+      "bytes": 13496320,
+      "modifiedUtc": "2026-10-30T11:06:47.000Z"
+    },
+    "benchmarkArchive": {
+      "sha256": "0a4e53ab7f8c9dd04b74f95f2b3c922329fae54470ab794313d76a9eee7899fe",
+      "bytes": 25045176,
+      "modifiedUtc": "2026-10-30T06:02:32.935Z"
+    },
+    "newRetryArchive": {
+      "sha256": "ecd0a28eb11fc7e9c2f655390b07a0a33d0703c5592040f63926751f2771a48a",
+      "bytes": 25279143,
+      "modifiedUtc": "2026-10-30T11:08:51.023Z"
+    }
+  },
+  "after": {
+    "benchmarkDatabase": {
+      "sha256": "f7042e9825987f2fadce6a0ea24ea3ab8302eec5daaa609eb3d3c7909939e21e",
+      "bytes": 12865536,
+      "modifiedUtc": "2026-10-30T13:52:56.020Z"
+    },
+    "benchmarkRestoredSource": {
+      "sha256": "4805da9e1b4843538779523e3b5aed9e6368a8345cd56a4295456fb5363dbd04",
+      "bytes": 12865536,
+      "modifiedUtc": "2026-10-30T06:00:28.000Z"
+    },
+    "newRetryExpectedDatabase": {
+      "sha256": "ffcca133ed410764c288e6bec532fb3d5219e4b99c68394b2c85b92aa6f9758a",
+      "bytes": 13496320,
+      "modifiedUtc": "2026-10-30T11:06:47.000Z"
+    },
+    "benchmarkArchive": {
+      "sha256": "0a4e53ab7f8c9dd04b74f95f2b3c922329fae54470ab794313d76a9eee7899fe",
+      "bytes": 25045176,
+      "modifiedUtc": "2026-10-30T06:02:32.935Z"
+    },
+    "newRetryArchive": {
+      "sha256": "ecd0a28eb11fc7e9c2f655390b07a0a33d0703c5592040f63926751f2771a48a",
+      "bytes": 25279143,
+      "modifiedUtc": "2026-10-30T11:08:51.023Z"
+    }
+  },
+  "allRelevantCountsEqual": true,
+  "allRelevantSchemasEqual": true,
+  "benchmarkAllSchemaSha256": "485aa50039853948c3ab32b8eb67a7992e1dd09ce3327463a32c678502161011",
+  "newRetryAllSchemaSha256": "485aa50039853948c3ab32b8eb67a7992e1dd09ce3327463a32c678502161011",
+  "comparisons": [
+    {
+      "table": "daily_work_reports",
+      "benchmarkRestoredRows": 126,
+      "benchmarkRuntimeRows": 126,
+      "newRetryExpectedRows": 126,
+      "deltaExpectedMinusBenchmark": 0,
+      "countsEqual": true,
+      "benchmarkRuntimeMatchesRestoredCount": true,
+      "exactSchemaEqual": true,
+      "benchmarkSchema": {
+        "table": "daily_work_reports",
+        "rows": 126,
+        "schemaSha256": "5b1aefb72e0f61c10cbb0c371c6e6fcd083e3d3333cb3c44d440d919debf2f9c",
+        "ddlObjects": [
+          {
+            "type": "index",
+            "name": "idx_daily_reports_recipient_date",
+            "sha256": "cf1864e2e85272dc8e0a2dfb8be28c3e845d314e81fd50a12c50b5554fa6b8ef"
+          },
+          {
+            "type": "table",
+            "name": "daily_work_reports",
+            "sha256": "b66d0309da05dbd95eed884b01ca453568cc8157330cc8c3afd15cd1f8871ed5"
+          }
+        ],
+        "columns": [
+          {
+            "name": "id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 1,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "user_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "report_date",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "author_name",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "author_role",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "recipient_user_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "title",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
+          },
+          {
+            "name": "body",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
+          },
+          {
+            "name": "attachments",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "47db3da7eb4c650ef6f4e46bd6851227257a9fa5c9ec2c67ff7919f2e5e2f42b"
+          },
+          {
+            "name": "status",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "3a501e4f213c677b20a8c531ba8769041b5094ab615f25c8ab2b8e495dd0209e"
+          },
+          {
+            "name": "submitted_at",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
+          },
+          {
+            "name": "seen_at",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
+          },
+          {
+            "name": "revision",
+            "type": "INTEGER",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"
+          },
+          {
+            "name": "last_request_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "request_hash",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "created_at",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "updated_at",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          }
+        ]
+      },
+      "newRetrySchema": {
+        "table": "daily_work_reports",
+        "rows": 126,
+        "schemaSha256": "5b1aefb72e0f61c10cbb0c371c6e6fcd083e3d3333cb3c44d440d919debf2f9c",
+        "ddlObjects": [
+          {
+            "type": "index",
+            "name": "idx_daily_reports_recipient_date",
+            "sha256": "cf1864e2e85272dc8e0a2dfb8be28c3e845d314e81fd50a12c50b5554fa6b8ef"
+          },
+          {
+            "type": "table",
+            "name": "daily_work_reports",
+            "sha256": "b66d0309da05dbd95eed884b01ca453568cc8157330cc8c3afd15cd1f8871ed5"
+          }
+        ],
+        "columns": [
+          {
+            "name": "id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 1,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "user_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "report_date",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "author_name",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "author_role",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "recipient_user_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "title",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
+          },
+          {
+            "name": "body",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
+          },
+          {
+            "name": "attachments",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "47db3da7eb4c650ef6f4e46bd6851227257a9fa5c9ec2c67ff7919f2e5e2f42b"
+          },
+          {
+            "name": "status",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "3a501e4f213c677b20a8c531ba8769041b5094ab615f25c8ab2b8e495dd0209e"
+          },
+          {
+            "name": "submitted_at",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
+          },
+          {
+            "name": "seen_at",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
+          },
+          {
+            "name": "revision",
+            "type": "INTEGER",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"
+          },
+          {
+            "name": "last_request_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "request_hash",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "created_at",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "updated_at",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          }
+        ]
+      }
+    },
+    {
+      "table": "daily_report_reviews",
+      "benchmarkRestoredRows": 84,
+      "benchmarkRuntimeRows": 84,
+      "newRetryExpectedRows": 84,
+      "deltaExpectedMinusBenchmark": 0,
+      "countsEqual": true,
+      "benchmarkRuntimeMatchesRestoredCount": true,
+      "exactSchemaEqual": true,
+      "benchmarkSchema": {
+        "table": "daily_report_reviews",
+        "rows": 84,
+        "schemaSha256": "96604ec334f0cb4ca447bd8158d7e4198de5f8f5fa41fe1ff48b747b3e1fade7",
+        "ddlObjects": [
+          {
+            "type": "table",
+            "name": "daily_report_reviews",
+            "sha256": "8f8faf9a94d624d6fcf5bec20ef3e53766351a2694b3f359260fa9716bfea1d0"
+          }
+        ],
+        "columns": [
+          {
+            "name": "report_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 1,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "score",
+            "type": "INTEGER",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "revision",
+            "type": "INTEGER",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"
+          },
+          {
+            "name": "reviewed_by_user_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "reviewed_by_name",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "reviewed_at",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "last_request_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          }
+        ]
+      },
+      "newRetrySchema": {
+        "table": "daily_report_reviews",
+        "rows": 84,
+        "schemaSha256": "96604ec334f0cb4ca447bd8158d7e4198de5f8f5fa41fe1ff48b747b3e1fade7",
+        "ddlObjects": [
+          {
+            "type": "table",
+            "name": "daily_report_reviews",
+            "sha256": "8f8faf9a94d624d6fcf5bec20ef3e53766351a2694b3f359260fa9716bfea1d0"
+          }
+        ],
+        "columns": [
+          {
+            "name": "report_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 1,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "score",
+            "type": "INTEGER",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "revision",
+            "type": "INTEGER",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"
+          },
+          {
+            "name": "reviewed_by_user_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "reviewed_by_name",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "reviewed_at",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "last_request_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          }
+        ]
+      }
+    },
+    {
+      "table": "daily_report_review_bands",
+      "benchmarkRestoredRows": 72,
+      "benchmarkRuntimeRows": 72,
+      "newRetryExpectedRows": 72,
+      "deltaExpectedMinusBenchmark": 0,
+      "countsEqual": true,
+      "benchmarkRuntimeMatchesRestoredCount": true,
+      "exactSchemaEqual": true,
+      "benchmarkSchema": {
+        "table": "daily_report_review_bands",
+        "rows": 72,
+        "schemaSha256": "6033a7a51b5c4c1e33484ad870bc688ddbef46e7226954b127d8b32ffd9b6661",
+        "ddlObjects": [
+          {
+            "type": "table",
+            "name": "daily_report_review_bands",
+            "sha256": "c9aaec126ba6d3abc28fc915903189f962c1451613fffbc02dcc99ae2d0dae0a"
+          }
+        ],
+        "columns": [
+          {
+            "name": "report_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 1,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "band",
+            "type": "INTEGER",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          }
+        ]
+      },
+      "newRetrySchema": {
+        "table": "daily_report_review_bands",
+        "rows": 72,
+        "schemaSha256": "6033a7a51b5c4c1e33484ad870bc688ddbef46e7226954b127d8b32ffd9b6661",
+        "ddlObjects": [
+          {
+            "type": "table",
+            "name": "daily_report_review_bands",
+            "sha256": "c9aaec126ba6d3abc28fc915903189f962c1451613fffbc02dcc99ae2d0dae0a"
+          }
+        ],
+        "columns": [
+          {
+            "name": "report_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 1,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "band",
+            "type": "INTEGER",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          }
+        ]
+      }
+    },
+    {
+      "table": "daily_report_approvals",
+      "benchmarkRestoredRows": 94,
+      "benchmarkRuntimeRows": 94,
+      "newRetryExpectedRows": 94,
+      "deltaExpectedMinusBenchmark": 0,
+      "countsEqual": true,
+      "benchmarkRuntimeMatchesRestoredCount": true,
+      "exactSchemaEqual": true,
+      "benchmarkSchema": {
+        "table": "daily_report_approvals",
+        "rows": 94,
+        "schemaSha256": "d412f62b875053e07d1dc55caca75601faf0eb56831f06f02b7d24313d374fff",
+        "ddlObjects": [
+          {
+            "type": "table",
+            "name": "daily_report_approvals",
+            "sha256": "b194002e4641c2852e60b702a4696e34e0d72a325f5fa8a115ae5013ed4de30b"
+          }
+        ],
+        "columns": [
+          {
+            "name": "report_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 1,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "approved_by",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "approved_at",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          }
+        ]
+      },
+      "newRetrySchema": {
+        "table": "daily_report_approvals",
+        "rows": 94,
+        "schemaSha256": "d412f62b875053e07d1dc55caca75601faf0eb56831f06f02b7d24313d374fff",
+        "ddlObjects": [
+          {
+            "type": "table",
+            "name": "daily_report_approvals",
+            "sha256": "b194002e4641c2852e60b702a4696e34e0d72a325f5fa8a115ae5013ed4de30b"
+          }
+        ],
+        "columns": [
+          {
+            "name": "report_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 1,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "approved_by",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "approved_at",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          }
+        ]
+      }
+    },
+    {
+      "table": "daily_report_workdays",
+      "benchmarkRestoredRows": 169,
+      "benchmarkRuntimeRows": 169,
+      "newRetryExpectedRows": 169,
+      "deltaExpectedMinusBenchmark": 0,
+      "countsEqual": true,
+      "benchmarkRuntimeMatchesRestoredCount": true,
+      "exactSchemaEqual": true,
+      "benchmarkSchema": {
+        "table": "daily_report_workdays",
+        "rows": 169,
+        "schemaSha256": "7a5980fc09de3d432fa6e35aaf9156b95f6ca3ad4c8258fa3ec735e7bc50a4d1",
+        "ddlObjects": [
+          {
+            "type": "index",
+            "name": "idx_daily_workdays_deadline",
+            "sha256": "b78c2db1866caa4f1be1752baa59a3d02237042f26a2f71b0af7a0ac2bcd56e6"
+          },
+          {
+            "type": "table",
+            "name": "daily_report_workdays",
+            "sha256": "0da58cffcd69ac4f7c0b8d9f6e7645d18c42fe078f036b7bc79874a78b4f2817"
+          }
+        ],
+        "columns": [
+          {
+            "name": "user_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 1,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "report_date",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 2,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "is_required",
+            "type": "INTEGER",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "deadline_at",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "configured_by",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "configured_at",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          }
+        ]
+      },
+      "newRetrySchema": {
+        "table": "daily_report_workdays",
+        "rows": 169,
+        "schemaSha256": "7a5980fc09de3d432fa6e35aaf9156b95f6ca3ad4c8258fa3ec735e7bc50a4d1",
+        "ddlObjects": [
+          {
+            "type": "index",
+            "name": "idx_daily_workdays_deadline",
+            "sha256": "b78c2db1866caa4f1be1752baa59a3d02237042f26a2f71b0af7a0ac2bcd56e6"
+          },
+          {
+            "type": "table",
+            "name": "daily_report_workdays",
+            "sha256": "0da58cffcd69ac4f7c0b8d9f6e7645d18c42fe078f036b7bc79874a78b4f2817"
+          }
+        ],
+        "columns": [
+          {
+            "name": "user_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 1,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "report_date",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 2,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "is_required",
+            "type": "INTEGER",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "deadline_at",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "configured_by",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "configured_at",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          }
+        ]
+      }
+    },
+    {
+      "table": "daily_report_breaches",
+      "benchmarkRestoredRows": 22,
+      "benchmarkRuntimeRows": 22,
+      "newRetryExpectedRows": 22,
+      "deltaExpectedMinusBenchmark": 0,
+      "countsEqual": true,
+      "benchmarkRuntimeMatchesRestoredCount": true,
+      "exactSchemaEqual": true,
+      "benchmarkSchema": {
+        "table": "daily_report_breaches",
+        "rows": 22,
+        "schemaSha256": "3cf32d8d98e1807617e905596fac3824346f339558f43c78b824402c0d389c5e",
+        "ddlObjects": [
+          {
+            "type": "table",
+            "name": "daily_report_breaches",
+            "sha256": "f2aea04ecdd6f3f1475269399bd322179dde3990df9f3f4fedc86fbccc8a9b1c"
+          }
+        ],
+        "columns": [
+          {
+            "name": "id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 1,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "user_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "report_date",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "deadline_at",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "detected_at",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "status",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "0aa5b48f166573c6578aefc0995ba11cb261eeb9101515dfd44f4b97cb6149b1"
+          }
+        ]
+      },
+      "newRetrySchema": {
+        "table": "daily_report_breaches",
+        "rows": 22,
+        "schemaSha256": "3cf32d8d98e1807617e905596fac3824346f339558f43c78b824402c0d389c5e",
+        "ddlObjects": [
+          {
+            "type": "table",
+            "name": "daily_report_breaches",
+            "sha256": "f2aea04ecdd6f3f1475269399bd322179dde3990df9f3f4fedc86fbccc8a9b1c"
+          }
+        ],
+        "columns": [
+          {
+            "name": "id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 1,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "user_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "report_date",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "deadline_at",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "detected_at",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "status",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "0aa5b48f166573c6578aefc0995ba11cb261eeb9101515dfd44f4b97cb6149b1"
+          }
+        ]
+      }
+    },
+    {
+      "table": "daily_report_messages",
+      "benchmarkRestoredRows": 27,
+      "benchmarkRuntimeRows": 27,
+      "newRetryExpectedRows": 27,
+      "deltaExpectedMinusBenchmark": 0,
+      "countsEqual": true,
+      "benchmarkRuntimeMatchesRestoredCount": true,
+      "exactSchemaEqual": true,
+      "benchmarkSchema": {
+        "table": "daily_report_messages",
+        "rows": 27,
+        "schemaSha256": "1d1098d5c1f0171a809b1c9c3c3eb1a3e4aafc89ddbc68f7dee79578bd40f329",
+        "ddlObjects": [
+          {
+            "type": "index",
+            "name": "idx_daily_report_messages_page",
+            "sha256": "b15e8aa066e8624ad6106aaa17eade8e595117e1e2bb7877317d57b7d0d3401d"
+          },
+          {
+            "type": "table",
+            "name": "daily_report_messages",
+            "sha256": "c4bd746ad63a88ed73e174422d0cb228a98801fc8fbaa8f6e7c3529ddc7828df"
+          }
+        ],
+        "columns": [
+          {
+            "name": "id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 1,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "report_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "sender_user_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "sender_name",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "body",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "request_hash",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "created_at",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          }
+        ]
+      },
+      "newRetrySchema": {
+        "table": "daily_report_messages",
+        "rows": 27,
+        "schemaSha256": "1d1098d5c1f0171a809b1c9c3c3eb1a3e4aafc89ddbc68f7dee79578bd40f329",
+        "ddlObjects": [
+          {
+            "type": "index",
+            "name": "idx_daily_report_messages_page",
+            "sha256": "b15e8aa066e8624ad6106aaa17eade8e595117e1e2bb7877317d57b7d0d3401d"
+          },
+          {
+            "type": "table",
+            "name": "daily_report_messages",
+            "sha256": "c4bd746ad63a88ed73e174422d0cb228a98801fc8fbaa8f6e7c3529ddc7828df"
+          }
+        ],
+        "columns": [
+          {
+            "name": "id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 1,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "report_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "sender_user_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "sender_name",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "body",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "request_hash",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "created_at",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          }
+        ]
+      }
+    },
+    {
+      "table": "daily_report_message_reads",
+      "benchmarkRestoredRows": 23,
+      "benchmarkRuntimeRows": 23,
+      "newRetryExpectedRows": 23,
+      "deltaExpectedMinusBenchmark": 0,
+      "countsEqual": true,
+      "benchmarkRuntimeMatchesRestoredCount": true,
+      "exactSchemaEqual": true,
+      "benchmarkSchema": {
+        "table": "daily_report_message_reads",
+        "rows": 23,
+        "schemaSha256": "fb8eefdab9e144c1e9588b24d9a58c8c9ef5e6e622832915baab48e84919083a",
+        "ddlObjects": [
+          {
+            "type": "table",
+            "name": "daily_report_message_reads",
+            "sha256": "3e705996e25378bae04752d866d8a646d3f7762912f1b79e3237c14571fd6119"
+          }
+        ],
+        "columns": [
+          {
+            "name": "user_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 1,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "message_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 2,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "read_at",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          }
+        ]
+      },
+      "newRetrySchema": {
+        "table": "daily_report_message_reads",
+        "rows": 23,
+        "schemaSha256": "fb8eefdab9e144c1e9588b24d9a58c8c9ef5e6e622832915baab48e84919083a",
+        "ddlObjects": [
+          {
+            "type": "table",
+            "name": "daily_report_message_reads",
+            "sha256": "3e705996e25378bae04752d866d8a646d3f7762912f1b79e3237c14571fd6119"
+          }
+        ],
+        "columns": [
+          {
+            "name": "user_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 1,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "message_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 2,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "read_at",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          }
+        ]
+      }
+    },
+    {
+      "table": "factory_users",
+      "benchmarkRestoredRows": 15,
+      "benchmarkRuntimeRows": 15,
+      "newRetryExpectedRows": 15,
+      "deltaExpectedMinusBenchmark": 0,
+      "countsEqual": true,
+      "benchmarkRuntimeMatchesRestoredCount": true,
+      "exactSchemaEqual": true,
+      "benchmarkSchema": {
+        "table": "factory_users",
+        "rows": 15,
+        "schemaSha256": "a709918b0c2bb158a3028987bbd9fb862fff7670aa77abd476a330d2a138b58e",
+        "ddlObjects": [
+          {
+            "type": "index",
+            "name": "factory_users_username_unique",
+            "sha256": "3acd680ba92ea1f01f7ffd4f619859f7385394852337f0d65e78be8c0797db7a"
+          },
+          {
+            "type": "table",
+            "name": "factory_users",
+            "sha256": "fadd206e2dd6cc4f937d7db58e746023ad6a7589550b186d8ebdfa18a9a08d4d"
+          }
+        ],
+        "columns": [
+          {
+            "name": "id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 1,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "username",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "display_name",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "role_title",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "is_active",
+            "type": "INTEGER",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
+          },
+          {
+            "name": "created_at",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "9ff7b5b715046baeffdb1af30ed68f6e43b40bf43d1f76734de5b26ecacb58e8"
+          },
+          {
+            "name": "pin_hash",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
+          },
+          {
+            "name": "email",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
+          },
+          {
+            "name": "pin_salt",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
+          },
+          {
+            "name": "pin_iterations",
+            "type": "INTEGER",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+          },
+          {
+            "name": "must_change_pin",
+            "type": "INTEGER",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
+          },
+          {
+            "name": "failed_login_count",
+            "type": "INTEGER",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+          },
+          {
+            "name": "locked_until",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
+          },
+          {
+            "name": "mobile",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
+          },
+          {
+            "name": "last_seen_at",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
+          },
+          {
+            "name": "avatar_key",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
+          },
+          {
+            "name": "password_policy_version",
+            "type": "INTEGER",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+          }
+        ]
+      },
+      "newRetrySchema": {
+        "table": "factory_users",
+        "rows": 15,
+        "schemaSha256": "a709918b0c2bb158a3028987bbd9fb862fff7670aa77abd476a330d2a138b58e",
+        "ddlObjects": [
+          {
+            "type": "index",
+            "name": "factory_users_username_unique",
+            "sha256": "3acd680ba92ea1f01f7ffd4f619859f7385394852337f0d65e78be8c0797db7a"
+          },
+          {
+            "type": "table",
+            "name": "factory_users",
+            "sha256": "fadd206e2dd6cc4f937d7db58e746023ad6a7589550b186d8ebdfa18a9a08d4d"
+          }
+        ],
+        "columns": [
+          {
+            "name": "id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 1,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "username",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "display_name",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "role_title",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "is_active",
+            "type": "INTEGER",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
+          },
+          {
+            "name": "created_at",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "9ff7b5b715046baeffdb1af30ed68f6e43b40bf43d1f76734de5b26ecacb58e8"
+          },
+          {
+            "name": "pin_hash",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
+          },
+          {
+            "name": "email",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
+          },
+          {
+            "name": "pin_salt",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
+          },
+          {
+            "name": "pin_iterations",
+            "type": "INTEGER",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+          },
+          {
+            "name": "must_change_pin",
+            "type": "INTEGER",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
+          },
+          {
+            "name": "failed_login_count",
+            "type": "INTEGER",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+          },
+          {
+            "name": "locked_until",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
+          },
+          {
+            "name": "mobile",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
+          },
+          {
+            "name": "last_seen_at",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
+          },
+          {
+            "name": "avatar_key",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
+          },
+          {
+            "name": "password_policy_version",
+            "type": "INTEGER",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+          }
+        ]
+      }
+    },
+    {
+      "table": "audit_events",
+      "benchmarkRestoredRows": 2383,
+      "benchmarkRuntimeRows": 2383,
+      "newRetryExpectedRows": 2383,
+      "deltaExpectedMinusBenchmark": 0,
+      "countsEqual": true,
+      "benchmarkRuntimeMatchesRestoredCount": true,
+      "exactSchemaEqual": true,
+      "benchmarkSchema": {
+        "table": "audit_events",
+        "rows": 2383,
+        "schemaSha256": "76c49034d67e906c18b8979303592de29964d39b62f31a39837e4e3628330c16",
+        "ddlObjects": [
+          {
+            "type": "index",
+            "name": "idx_audit_events_area_created",
+            "sha256": "78826ec9e84be44eebf18b82f8f28efe893ef5ad22f7bf1ff2aad2c187a428d1"
+          },
+          {
+            "type": "index",
+            "name": "idx_audit_events_entity_created",
+            "sha256": "f7692bb6d2165d6baaca22c595619590dafc6db066b96838c42caef7f4101755"
+          },
+          {
+            "type": "index",
+            "name": "idx_audit_report_area_created_id",
+            "sha256": "713ca9361ada5537bd09e5d0bad48b7a497e610044f9255accba5c8f098e189a"
+          },
+          {
+            "type": "index",
+            "name": "idx_audit_report_created_id",
+            "sha256": "6eb5a36471271d8f3d7bf2828c2176303f1a711260bab7bb149a467ee8de66b3"
+          },
+          {
+            "type": "index",
+            "name": "idx_audit_report_user_created_id",
+            "sha256": "46a311eb2d619173fa5dbf79f71c44673a4c8fdee910dc6ceb43434c1dd3e94f"
+          },
+          {
+            "type": "table",
+            "name": "audit_events",
+            "sha256": "252ac130ca757df82ced89b8b87c923f4841d6fd37e08df9b4dfaeafc87771b1"
+          }
+        ],
+        "columns": [
+          {
+            "name": "id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 1,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "area",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "action",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "entity_type",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "entity_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
+          },
+          {
+            "name": "summary",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "before_data",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "437da515a768a74bdc5d9c67803dfe8e3f0339ebad2e87474f5d3fde0427bd80"
+          },
+          {
+            "name": "after_data",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "437da515a768a74bdc5d9c67803dfe8e3f0339ebad2e87474f5d3fde0427bd80"
+          },
+          {
+            "name": "created_by_user_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "created_by_name",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "created_at",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "9ff7b5b715046baeffdb1af30ed68f6e43b40bf43d1f76734de5b26ecacb58e8"
+          }
+        ]
+      },
+      "newRetrySchema": {
+        "table": "audit_events",
+        "rows": 2383,
+        "schemaSha256": "76c49034d67e906c18b8979303592de29964d39b62f31a39837e4e3628330c16",
+        "ddlObjects": [
+          {
+            "type": "index",
+            "name": "idx_audit_events_area_created",
+            "sha256": "78826ec9e84be44eebf18b82f8f28efe893ef5ad22f7bf1ff2aad2c187a428d1"
+          },
+          {
+            "type": "index",
+            "name": "idx_audit_events_entity_created",
+            "sha256": "f7692bb6d2165d6baaca22c595619590dafc6db066b96838c42caef7f4101755"
+          },
+          {
+            "type": "index",
+            "name": "idx_audit_report_area_created_id",
+            "sha256": "713ca9361ada5537bd09e5d0bad48b7a497e610044f9255accba5c8f098e189a"
+          },
+          {
+            "type": "index",
+            "name": "idx_audit_report_created_id",
+            "sha256": "6eb5a36471271d8f3d7bf2828c2176303f1a711260bab7bb149a467ee8de66b3"
+          },
+          {
+            "type": "index",
+            "name": "idx_audit_report_user_created_id",
+            "sha256": "46a311eb2d619173fa5dbf79f71c44673a4c8fdee910dc6ceb43434c1dd3e94f"
+          },
+          {
+            "type": "table",
+            "name": "audit_events",
+            "sha256": "252ac130ca757df82ced89b8b87c923f4841d6fd37e08df9b4dfaeafc87771b1"
+          }
+        ],
+        "columns": [
+          {
+            "name": "id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 1,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "area",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "action",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "entity_type",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "entity_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
+          },
+          {
+            "name": "summary",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "before_data",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "437da515a768a74bdc5d9c67803dfe8e3f0339ebad2e87474f5d3fde0427bd80"
+          },
+          {
+            "name": "after_data",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "437da515a768a74bdc5d9c67803dfe8e3f0339ebad2e87474f5d3fde0427bd80"
+          },
+          {
+            "name": "created_by_user_id",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "created_by_name",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          {
+            "name": "created_at",
+            "type": "TEXT",
+            "notNull": true,
+            "primaryKeyOrder": 0,
+            "defaultSqlSha256": "9ff7b5b715046baeffdb1af30ed68f6e43b40bf43d1f76734de5b26ecacb58e8"
+          }
+        ]
+      }
+    }
+  ],
+  "limitations": "Dated local copies. Declared snapshot row totals exclude later local-session setup. Counts and schema equality do not establish equality of business values or latest-production identity. No data was changed to match counts."
+}

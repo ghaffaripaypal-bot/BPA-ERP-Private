@@ -1,0 +1,382 @@
+{
+  "phase": "ready stable loader on fresh ECD expected copy; two cold1440 diagnostic prototypes",
+  "cases": [
+    {
+      "source": "reports-content-ready-loader-ecd-prototype-performance-20261030/metrics.json",
+      "kind": "performance",
+      "completeMs": 1911.5,
+      "bodyFinishedMs": 1819.199951171875,
+      "domMatchMs": 1911.5,
+      "apis": [
+        {
+          "path": "/api/auth/me",
+          "method": "GET",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 6550,
+          "sha256": "c6877825ac5e3875dc41b0faaf956b93e0e3e6395424044f451b29c21e3e2160",
+          "startMs": 1437.71484375,
+          "responseEndMs": 1539.04884375,
+          "bodyObservedEndMs": 1550.199951171875
+        },
+        {
+          "path": "/api/files",
+          "method": "GET",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 1488,
+          "sha256": "99638c42a2429abed60fd44480365aaac5372f75f7e2975bb536f74d21642a46",
+          "startMs": 1551.06689453125,
+          "responseEndMs": 1639.06089453125,
+          "bodyObservedEndMs": 1644.199951171875
+        },
+        {
+          "path": "/api/appearance",
+          "method": "GET",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 52,
+          "sha256": "887175287989c5622a940e4bab9947cfaf61b8db77b02d0c58f5393b15701287",
+          "startMs": 1619.39501953125,
+          "responseEndMs": 1719.20601953125,
+          "bodyObservedEndMs": 1722.199951171875
+        },
+        {
+          "path": "/api/auth/activity",
+          "method": "POST",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 11,
+          "sha256": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
+          "startMs": 1622.352783203125,
+          "responseEndMs": 1719.521783203125,
+          "bodyObservedEndMs": 1723.199951171875
+        },
+        {
+          "path": "/api/push",
+          "method": "GET",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 350,
+          "sha256": "2bb473f6c89e43b7cc279c2a9850336622a36010eb92495dc6f1d0eaf2edd176",
+          "startMs": 1618.49609375,
+          "responseEndMs": 1719.35309375,
+          "bodyObservedEndMs": 1723.199951171875
+        },
+        {
+          "path": "/api/production-plans",
+          "method": "GET",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 7103,
+          "sha256": "75d008e6d0926519863a891e999d4690e2b7e872a765f689c620db1640336f69",
+          "startMs": 1625.6630859375,
+          "responseEndMs": 1748.2630859375,
+          "bodyObservedEndMs": 1748.199951171875
+        },
+        {
+          "path": "/api/daily-reports",
+          "method": "GET",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 17411,
+          "sha256": "cb724258533eaefecd860aad13c227243a8491bfe88c673f9a23bd351f28adfd",
+          "startMs": 1614.491943359375,
+          "responseEndMs": 1765.452943359375,
+          "bodyObservedEndMs": 1819.199951171875
+        },
+        {
+          "path": "/api/notifications",
+          "method": "GET",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 43381,
+          "sha256": "455dfeac725be0b303902a2af1c007445d48d44c8359f17e29c1fcdb3b3deb93",
+          "startMs": 1621.65283203125,
+          "responseEndMs": 1797.98283203125,
+          "bodyObservedEndMs": 1915.199951171875
+        }
+      ],
+      "resources": [
+        {
+          "path": "/_next/static/css/index.D-gEyR9I.css",
+          "startMs": 119.70000000298023,
+          "endMs": 1034.2000000029802,
+          "decodedBytes": 206570,
+          "priority": "VeryHigh"
+        },
+        {
+          "path": "/_next/static/css/page.qaacccFe.css",
+          "startMs": 119.90000000596046,
+          "endMs": 254.30000001192093,
+          "decodedBytes": 8328,
+          "priority": "VeryHigh"
+        },
+        {
+          "path": "/_next/static/css/SecondFactor.C6JVrObJ.css",
+          "startMs": 120,
+          "endMs": 224.1000000089407,
+          "decodedBytes": 1054,
+          "priority": "VeryHigh"
+        },
+        {
+          "path": "/_next/static/css/WorkspaceShared.K9eVjj4M.css",
+          "startMs": 120.1000000089407,
+          "endMs": 301.1000000089407,
+          "decodedBytes": 17744,
+          "priority": "VeryHigh"
+        },
+        {
+          "path": "/_next/static/css/DailyWorkReports.CDwYFSb-.css",
+          "startMs": 120.1000000089407,
+          "endMs": 301.70000000298023,
+          "decodedBytes": 19892,
+          "priority": "VeryHigh"
+        },
+        {
+          "path": "/_next/static/chunks/index-BgKeKtMo.js",
+          "startMs": 120.20000000298023,
+          "endMs": 1111.5,
+          "decodedBytes": 224201,
+          "priority": "High"
+        },
+        {
+          "path": "/_next/static/chunks/WorkspaceShared-PmI-IpmV.js",
+          "startMs": 121.40000000596046,
+          "endMs": 1121.2000000029802,
+          "decodedBytes": 26948,
+          "priority": "High"
+        },
+        {
+          "path": "/_next/static/chunks/DailyWorkReports-nMtXJnol.js",
+          "startMs": 121.80000001192093,
+          "endMs": 1295.7000000029802,
+          "decodedBytes": 49857,
+          "priority": "High"
+        },
+        {
+          "path": "/_next/static/chunks/PerformanceReviewView-BHXV25XI.js",
+          "startMs": 134.5,
+          "endMs": 1413.7000000029802,
+          "decodedBytes": 1284,
+          "priority": "High"
+        },
+        {
+          "path": "/_next/static/chunks/ProductionPerformanceReviewView-CQznT60Y.js",
+          "startMs": 135.20000000298023,
+          "endMs": 1435.7000000029802,
+          "decodedBytes": 9836,
+          "priority": "High"
+        },
+        {
+          "path": "/fonts/Vazir.ttf",
+          "startMs": 1046.7000000029802,
+          "endMs": 1249.7000000029802,
+          "decodedBytes": 84096,
+          "priority": "VeryHigh"
+        },
+        {
+          "path": "/_next/static/css/ReportChart.B5hCQptX.css",
+          "startMs": 1420.800000011921,
+          "endMs": 1515.6000000089407,
+          "decodedBytes": 1416,
+          "priority": "VeryHigh"
+        }
+      ],
+      "runtimeDiagnostics": {
+        "pageErrors": 0,
+        "consoleErrors": 0,
+        "hydrationErrors": 0,
+        "cspConsoleErrors": 0,
+        "expectedLocalBlockedResourceErrors": 0,
+        "backendPermissionResourceErrors": 0,
+        "unexpectedConsoleErrors": 0
+      },
+      "businessUnchanged": true,
+      "sourceUntouched": true
+    },
+    {
+      "source": "reports-content-ready-loader-ecd-prototype-audit-20261030/metrics.json",
+      "kind": "audit",
+      "completeMs": 2049,
+      "bodyFinishedMs": 1961.800048828125,
+      "domMatchMs": 2049,
+      "apis": [
+        {
+          "path": "/api/auth/me",
+          "method": "GET",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 6550,
+          "sha256": "c6877825ac5e3875dc41b0faaf956b93e0e3e6395424044f451b29c21e3e2160",
+          "startMs": 1425.748046875,
+          "responseEndMs": 1709.236046875,
+          "bodyObservedEndMs": 1722.800048828125
+        },
+        {
+          "path": "/api/files",
+          "method": "GET",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 1488,
+          "sha256": "99638c42a2429abed60fd44480365aaac5372f75f7e2975bb536f74d21642a46",
+          "startMs": 1722.902099609375,
+          "responseEndMs": 1810.120099609375,
+          "bodyObservedEndMs": 1844.800048828125
+        },
+        {
+          "path": "/api/auth/activity",
+          "method": "POST",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 11,
+          "sha256": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
+          "startMs": 1812.64306640625,
+          "responseEndMs": 1916.29106640625,
+          "bodyObservedEndMs": 1923.800048828125
+        },
+        {
+          "path": "/api/push",
+          "method": "GET",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 350,
+          "sha256": "2bb473f6c89e43b7cc279c2a9850336622a36010eb92495dc6f1d0eaf2edd176",
+          "startMs": 1809.251953125,
+          "responseEndMs": 1916.438953125,
+          "bodyObservedEndMs": 1923.800048828125
+        },
+        {
+          "path": "/api/appearance",
+          "method": "GET",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 52,
+          "sha256": "887175287989c5622a940e4bab9947cfaf61b8db77b02d0c58f5393b15701287",
+          "startMs": 1810.098876953125,
+          "responseEndMs": 1916.452876953125,
+          "bodyObservedEndMs": 1923.800048828125
+        },
+        {
+          "path": "/api/audit-log",
+          "method": "GET",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 16711,
+          "sha256": "0b69efb9c57287990477f462d518c5b6279d05ad2791610e0b3ce03f971b21f0",
+          "startMs": 1843.569091796875,
+          "responseEndMs": 1960.858091796875,
+          "bodyObservedEndMs": 1961.800048828125
+        },
+        {
+          "path": "/api/notifications",
+          "method": "GET",
+          "status": 200,
+          "locallyBlockedRead": false,
+          "bytes": 43381,
+          "sha256": "455dfeac725be0b303902a2af1c007445d48d44c8359f17e29c1fcdb3b3deb93",
+          "startMs": 1811.646240234375,
+          "responseEndMs": 1992.340240234375,
+          "bodyObservedEndMs": 2075.800048828125
+        }
+      ],
+      "resources": [
+        {
+          "path": "/_next/static/css/index.D-gEyR9I.css",
+          "startMs": 122.1000000089407,
+          "endMs": 1001.7000000029802,
+          "decodedBytes": 206570,
+          "priority": "VeryHigh"
+        },
+        {
+          "path": "/_next/static/css/page.qaacccFe.css",
+          "startMs": 122.40000000596046,
+          "endMs": 265.70000000298023,
+          "decodedBytes": 8328,
+          "priority": "VeryHigh"
+        },
+        {
+          "path": "/_next/static/css/SecondFactor.C6JVrObJ.css",
+          "startMs": 122.5,
+          "endMs": 219.70000000298023,
+          "decodedBytes": 1054,
+          "priority": "VeryHigh"
+        },
+        {
+          "path": "/_next/static/css/WorkspaceShared.K9eVjj4M.css",
+          "startMs": 122.5,
+          "endMs": 311.6000000089407,
+          "decodedBytes": 17744,
+          "priority": "VeryHigh"
+        },
+        {
+          "path": "/_next/static/css/DailyWorkReports.CDwYFSb-.css",
+          "startMs": 122.70000000298023,
+          "endMs": 320.5,
+          "decodedBytes": 19892,
+          "priority": "VeryHigh"
+        },
+        {
+          "path": "/_next/static/chunks/index-BgKeKtMo.js",
+          "startMs": 122.70000000298023,
+          "endMs": 1095.6000000089407,
+          "decodedBytes": 224201,
+          "priority": "High"
+        },
+        {
+          "path": "/_next/static/chunks/WorkspaceShared-PmI-IpmV.js",
+          "startMs": 124.1000000089407,
+          "endMs": 1126.9000000059605,
+          "decodedBytes": 26948,
+          "priority": "High"
+        },
+        {
+          "path": "/_next/static/chunks/DailyWorkReports-nMtXJnol.js",
+          "startMs": 124.70000000298023,
+          "endMs": 1343.2999999970198,
+          "decodedBytes": 49857,
+          "priority": "High"
+        },
+        {
+          "path": "/_next/static/chunks/ManagementReportsView-nIF_DjXL.js",
+          "startMs": 138.20000000298023,
+          "endMs": 1457.7000000029802,
+          "decodedBytes": 37256,
+          "priority": "High"
+        },
+        {
+          "path": "/_next/static/chunks/AuditReport-C6DeGnJt.js",
+          "startMs": 140.79999999701977,
+          "endMs": 1693.9000000059605,
+          "decodedBytes": 10495,
+          "priority": "High"
+        },
+        {
+          "path": "/fonts/Vazir.ttf",
+          "startMs": 1018.7000000029802,
+          "endMs": 1283.6000000089407,
+          "decodedBytes": 84096,
+          "priority": "VeryHigh"
+        },
+        {
+          "path": "/_next/static/css/ReportChart.B5hCQptX.css",
+          "startMs": 1412.9000000059605,
+          "endMs": 1520.9000000059605,
+          "decodedBytes": 1416,
+          "priority": "VeryHigh"
+        }
+      ],
+      "runtimeDiagnostics": {
+        "pageErrors": 0,
+        "consoleErrors": 0,
+        "hydrationErrors": 0,
+        "cspConsoleErrors": 0,
+        "expectedLocalBlockedResourceErrors": 0,
+        "backendPermissionResourceErrors": 0,
+        "unexpectedConsoleErrors": 0
+      },
+      "businessUnchanged": true,
+      "sourceUntouched": true
+    }
+  ]
+}

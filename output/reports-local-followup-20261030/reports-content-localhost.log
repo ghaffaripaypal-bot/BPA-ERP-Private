@@ -1,0 +1,25 @@
+{"kind":"performance","width":1440,"mode":"cold","run":1,"profile":"localhost","domMatchMs":1040,"bodyFinishedMs":941.699951171875,"completeMs":1040,"rows":13,"under2000ms":true}
+{"kind":"performance","width":1440,"mode":"cold","run":2,"profile":"localhost","domMatchMs":840.8999999985099,"bodyFinishedMs":745.5,"completeMs":840.8999999985099,"rows":13,"under2000ms":true}
+{"kind":"performance","width":1440,"mode":"cold","run":3,"profile":"localhost","domMatchMs":748,"bodyFinishedMs":643.39990234375,"completeMs":748,"rows":13,"under2000ms":true}
+{"kind":"performance","width":1440,"mode":"warm","run":0,"profile":"localhost","domMatchMs":752.6000000014901,"bodyFinishedMs":650.5,"completeMs":752.6000000014901,"rows":13,"under2000ms":true}
+{"kind":"performance","width":1440,"mode":"warm","run":1,"profile":"localhost","domMatchMs":1037.1000000014901,"bodyFinishedMs":885.800048828125,"completeMs":1037.1000000014901,"rows":13,"under2000ms":true}
+{"kind":"performance","width":1440,"mode":"warm","run":2,"profile":"localhost","domMatchMs":1275,"bodyFinishedMs":1131.199951171875,"completeMs":1275,"rows":13,"under2000ms":true}
+{"kind":"performance","width":1440,"mode":"warm","run":3,"profile":"localhost","domMatchMs":1291.1000000014901,"bodyFinishedMs":1135.300048828125,"completeMs":1291.1000000014901,"rows":13,"under2000ms":true}
+{"kind":"performance","width":390,"mode":"cold","run":1,"profile":"localhost","domMatchMs":1392,"bodyFinishedMs":1297.800048828125,"completeMs":1392,"rows":13,"under2000ms":true}
+{"kind":"performance","width":390,"mode":"cold","run":2,"profile":"localhost","domMatchMs":849.5,"bodyFinishedMs":772.300048828125,"completeMs":849.5,"rows":13,"under2000ms":true}
+{"kind":"performance","width":390,"mode":"cold","run":3,"profile":"localhost","domMatchMs":1038.2999999970198,"bodyFinishedMs":941.5,"completeMs":1038.2999999970198,"rows":13,"under2000ms":true}
+{"kind":"performance","width":390,"mode":"warm","run":0,"profile":"localhost","domMatchMs":1106.2000000029802,"bodyFinishedMs":1000.5,"completeMs":1106.2000000029802,"rows":13,"under2000ms":true}
+{"kind":"performance","width":390,"mode":"warm","run":1,"profile":"localhost","domMatchMs":697.3999999985099,"bodyFinishedMs":621.800048828125,"completeMs":697.3999999985099,"rows":13,"under2000ms":true}
+{"kind":"performance","width":390,"mode":"warm","run":2,"profile":"localhost","domMatchMs":592.5999999940395,"bodyFinishedMs":506.10009765625,"completeMs":592.5999999940395,"rows":13,"under2000ms":true}
+{"kind":"performance","width":390,"mode":"warm","run":3,"profile":"localhost","domMatchMs":598.8999999985099,"bodyFinishedMs":521.199951171875,"completeMs":598.8999999985099,"rows":13,"under2000ms":true}
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+page.waitForFunction: Timeout 30000ms exceeded.
+    at C:\Users\milad\.codex\worktrees\reports-apk4-feature-retry\BPA ERP\scripts\benchmarks\reports-content-local\browser-benchmark.mjs:79:16 {
+  log: [],
+  name: 'TimeoutError'
+}
+
+Node.js v24.19.0

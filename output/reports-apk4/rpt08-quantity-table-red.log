@@ -1,0 +1,25 @@
+✖ RPT08 missing raw quantities agree between table and chart in injection quality and performance (6451.5367ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8184.5374
+
+✖ failing tests:
+
+test at tests\rpt08-report-charts.browser.test.mjs:60:1
+✖ RPT08 missing raw quantities agree between table and chart in injection quality and performance (6451.5367ms)
+  AssertionError [ERR_ASSERTION]: injection
+      at TestContext.<anonymous> (file:///C:/Users/milad/.codex/worktrees/reports-apk4/BPA%20ERP/tests/rpt08-report-charts.browser.test.mjs:62:286)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: '۱\t۱۴۰۵/۰۷/۲۱\t—\n—\n\tمحصول الف\t—\nLot: —\n\t۰\t۰',
+    expected: /نامشخص/,
+    operator: 'match',
+    diff: 'simple'
+  }

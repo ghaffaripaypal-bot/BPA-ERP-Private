@@ -1,0 +1,81 @@
+{
+  "version": "0.21.99",
+  "date": "2026-10-06",
+  "tests": {
+    "total": 370,
+    "pass": 370,
+    "fail": 0,
+    "new_regressions": 3
+  },
+  "actors": [
+    "usr-abdoli",
+    "usr-karimi",
+    "usr-azizi",
+    "usr-ghavamzadeh",
+    "usr-yazdan"
+  ],
+  "d1_account_lookup": {
+    "rows_written": 0,
+    "changed_db": false
+  },
+  "local_ui": {
+    "desktop": true,
+    "mobile": true,
+    "daily_save": true,
+    "hourly_save": true,
+    "history_visible": true,
+    "payroll_tabs_hidden": true,
+    "horizontal_overflow": false
+  },
+  "authenticated_live_account_acceptance": false,
+  "real_test_leave_mutations": 0,
+  "migration_required": false,
+  "deployment": {
+    "source_commit": "9ea8eb778204024bcfcbfe210e9fc51352e03037",
+    "worker_version_id": "e22cb2bf-22e5-4f73-91cd-ddbcec5632d3",
+    "github_pushed": true,
+    "cloudflare_published": true
+  },
+  "public_smoke": {
+    "expectedVersion": "0.21.99",
+    "ok": true,
+    "reports": [
+      {
+        "baseUrl": "https://kavkanabadi.site",
+        "expectedVersion": "0.21.99",
+        "discoveredVersions": [
+          "0.21.99"
+        ],
+        "assetCount": 8,
+        "jsAssets": 6,
+        "cssAssets": 2,
+        "checkedUiContracts": true,
+        "ok": true,
+        "failures": []
+      },
+      {
+        "baseUrl": "https://bpa-erp.ghaffaripaypal.workers.dev",
+        "expectedVersion": "0.21.99",
+        "discoveredVersions": [
+          "0.21.99"
+        ],
+        "assetCount": 8,
+        "jsAssets": 6,
+        "cssAssets": 2,
+        "checkedUiContracts": true,
+        "ok": true,
+        "failures": []
+      }
+    ]
+  },
+  "public_access": [
+    {
+      "base": "https://kavkanabadi.site",
+      "unauthenticated_leave_scope_status": 401
+    },
+    {
+      "base": "https://bpa-erp.ghaffaripaypal.workers.dev",
+      "unauthenticated_leave_scope_status": 401
+    }
+  ]
+}

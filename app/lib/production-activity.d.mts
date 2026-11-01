@@ -1,0 +1,16 @@
+export function productionSupervisorAccount(user:{id:string}):boolean;
+export function sharedTrocarName(value:string):string;
+export function isSharedTrocar(value:string):boolean;
+export function activityProducts(products:any[]):any[];
+export function leakTestParts(productName?:string):('canula'|'ultrasonic')[];
+export function leakDefectReasons(moduleName:string,reasons?:string[],productName?:string):string[];
+
+export function requestStockLabel(item:{itemName:string}):string;
+
+export const supportActivities:string[];
+export function disassemblyActivity(name:string):boolean;
+export function validateModuleOperation(input:any,counts:{moduleName:string;totalCount:number;healthyCount:number;repairPendingCount:number;activityName?:string;productName?:string},options?:{allowLegacySupport?:boolean;productName?:string;allowLegacyLeakTests?:boolean}):any;
+
+export function duplicateProductionOriginal(record:any,records:any[]):any;
+export function productionRecordStatus(record:any):string;
+export const productionRecordStatusLabels:Record<string,string>;

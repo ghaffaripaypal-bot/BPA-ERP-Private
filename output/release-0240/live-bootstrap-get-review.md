@@ -1,0 +1,14 @@
+<div dir="rtl" style="font-family:Vazir,sans-serif;text-align:right">
+
+# بررسی اثر جانبی GETهای مسدودشدهٔ راه‌اندازی
+
+**نتیجهٔ بررسی source:** شاخه‌های مشخص زیر در کد بررسی‌شده، نوشتن ردیف تجاری یا DDL انجام نمی‌دهند. این نتیجه دلیل قطعی ماندن صفحه در حالت آماده‌سازی نیست و موفقیت رابط یا API زنده را ثابت نمی‌کند. هیچ شبکه، نشست خصوصی، پایگاه واقعی یا API زنده بررسی نشد.
+
+- **`GET /api/appearance` بدون query:** `app/api/appearance/route.ts:6–14` فقط session و `SELECT` تنظیم ظاهر را می‌خواند؛ در صورت نبود ردیف، مقدار پیش‌فرض صرفاً در حافظهٔ پاسخ ساخته می‌شود. `PATCH` و `POST` مسیرهای نوشتن جداگانه‌اند و باید مسدود بمانند. نبود جدول می‌تواند پاسخ خطا دهد؛ ایجاد جدول یا ردیف پیش‌شرط این خواندن نیست.
+- **`GET /api/push` بدون query:** `app/api/push/route.ts:7–9` و `db/push-store.mjs:15` فقط session، دو SELECT تنظیمات/دستگاه و کلید عمومی محیط را می‌خوانند. ثبت اشتراک، preferences و revoke در POST هستند و همچنان باید مسدود باشند؛ خواندن کلید عمومی به‌معنی ارسال push نیست. نبود جدول موجب خطاست، نه ایجاد آن.
+- **`GET /api/files` محدود به query یکتا و دقیق `key=profiles/...` با `size=avatar` یا بدون `size`، یا `key=backgrounds/...` بدون `size`:** `app/api/files/route.ts:65–80` پس از احراز هویت object را می‌خواند؛ پس‌زمینه علاوه بر مالکیت، با SELECT ترجیح همان کاربر تطبیق داده می‌شود. `deployment/node-host/files.mjs:13–31` برای `head/get` تنها `readFile/stat` و stream حافظه‌ای دارد؛ `init/mkdir` در put/list است، نه get. `deployment/node-host/avatar.mjs:5–14` اندازهٔ avatar را پس از مجوز صرفاً در حافظه cache می‌کند. فایل یا تصویر لازم نیست ساخته شود. **کلیدهای attachments ممنوع بمانند:** شاخهٔ پیوست daily-report می‌تواند `ensureDailyReportSchema` را اجرا کند (`route.ts:91–97`). از query تکراری/اضافی و هر key غیر از دو prefix بالا جلوگیری شود.
+- **`GET /api/material-needs` بدون query:** `app/api/material-needs/route.ts:11–49` فقط SELECT و `PRAGMA table_info` و projection را فراخوانی می‌کند. زنجیرهٔ `productionSupplyProjection`، `supplyForOrder`، `reservationStock`، `assemblyRouteOptions`، `readInjectionEligibility`، `decoratePurchaseSupply` و خواندن coverage/minimum در شاخه‌های بررسی‌شده فقط SELECT و محاسبهٔ حافظه‌ای دارند؛ آماده‌سازی statementهای محافظ SELECT به‌معنی ثبت داده نیست. توابع مجاور `reserveOrderStatements` و عملیات ثبت خرید از GET فراخوانی نمی‌شوند. نبود داده/جدول ممکن است به خطا یا نتیجهٔ محدود منجر شود؛ نباید با ردیف فرضی اصلاح شود.
+
+افزودن این مسیرها، اگر برای آزمون لازم باشد، باید به همان method و query محدود شود و همهٔ روش‌های نوشتن، chat و سایر مسیرهای ناشناخته مسدود بمانند. sourceهای تازهٔ این زنجیره و فایل host مربوط باید در قرارداد هش و اثبات runtime مربوط به همان نسخه لحاظ شوند؛ `--run` همچنان proof تازهٔ احرازشده و مقایسهٔ schema را لازم دارد. نتیجهٔ خطا یا منبع ناموجود باید به‌عنوان unavailable ثبت شود، بدون شبیه‌سازی مقدار تجاری.
+
+</div>

@@ -1,0 +1,40 @@
+✔ backup snapshot reads every operational table within one transaction and excludes accounts (3.1752ms)
+✔ valid parent and child restore is one transaction and preserves protected users (1.7678ms)
+✔ late duplicate-key failure rolls back earlier deletes and inserts (1.3582ms)
+✔ incomplete tables, unknown columns and invalid rows are rejected before mutation (1.3293ms)
+✔ restore refuses concurrent value changes even when row counts remain identical (2.6966ms)
+✔ unchanged locked definitions are retained; changing a locked definition fails atomically (2.6509ms)
+✔ many rows use bounded JSON chunks without one statement per row (12.5887ms)
+✔ backup GET listing performs no schema, token, export or retention mutation (139.7131ms)
+✔ restore API verifies its safety copy and consumes authorization in the same transaction (179.2601ms)
+✔ stored backup is prepared through POST while GET remains read-only (121.376ms)
+✔ restore API leaves data and authorization untouched if the safety copy cannot be verified (129.6465ms)
+✔ view-only managers cannot mutate warehouses, counts, month closing, transfers, packaging or sterile dispatch (446.0091ms)
+✔ warehouse and count permission responses disable actions for view-only managers (156.1731ms)
+✔ transfer scope applies before row limit and is preserved in mutation responses (93.8332ms)
+✔ count approval racing with another approval creates a single adjustment (83.1974ms)
+✔ count approval cannot overwrite a stock movement after its preflight read (70.9263ms)
+✔ count approval rejects row values changed after its preflight read (63.7673ms)
+✔ sterile dispatch cannot overdraw stock after another dispatch wins (62.4917ms)
+✔ manual warehouse out checks stock inside the ledger transaction (78.058ms)
+✔ manual warehouse out rechecks reservations created during its preflight (70.94ms)
+✔ packaging sums repeated stock usage before any deduction (65.3464ms)
+✔ packaging rechecks consumed source quantity even if warehouse stock was replenished (61.6075ms)
+✔ integer entry accepts both Persian digit sets without changing decimal meaning (0.9011ms)
+✔ injection delivery retry changes stock and movement once (60.8172ms)
+✔ stock changing between preflight and batch aborts the whole delivery (59.3929ms)
+✔ concurrent transfer dispatch is rejected after the winning dispatch (75.6117ms)
+✔ finance rejects negative, nonfinite, unknown and inactive account entries (59.776ms)
+✔ account balance includes transactions beyond the visible history limit (65.6077ms)
+✔ QC warehouse receipt is atomic and does not merge a different unit (66.6982ms)
+✔ catalog cardex respects warehouse scope and treats signed production use as outgoing (73.1749ms)
+✔ used catalog base unit cannot silently reinterpret stock (69.969ms)
+✔ a monthly plan cannot be reduced below its allocated production orders (66.7986ms)
+ℹ tests 32
+ℹ suites 0
+ℹ pass 32
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2364.2791

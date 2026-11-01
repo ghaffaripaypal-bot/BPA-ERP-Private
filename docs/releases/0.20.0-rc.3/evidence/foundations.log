@@ -1,0 +1,43 @@
+✔ view-only managers cannot mutate warehouses, counts, month closing, transfers, packaging or sterile dispatch (412.5849ms)
+✔ warehouse and count permission responses disable actions for view-only managers (145.1445ms)
+✔ warehouse create and edit capabilities are independent, including API enforcement (117.2653ms)
+✔ a custom warehouse role can record only in the explicitly granted warehouse (115.0399ms)
+✔ custom packaging and month-closing grants do not depend on job-title spelling (121.2226ms)
+✔ view-only transfer UI capabilities and received quality batches fail closed (109.2714ms)
+✔ transfer scope applies before row limit and is preserved in mutation responses (99.5111ms)
+✔ count approval racing with another approval creates a single adjustment (108.5809ms)
+✔ count approval cannot overwrite a stock movement after its preflight read (99.6201ms)
+✔ count approval rejects row values changed after its preflight read (107.5614ms)
+✔ sterile dispatch cannot overdraw stock after another dispatch wins (98.595ms)
+✔ manual warehouse out checks stock inside the ledger transaction (109.0233ms)
+✔ manual warehouse out rechecks reservations created during its preflight (119.5996ms)
+✔ packaging sums repeated stock usage before any deduction (103.1053ms)
+✔ packaging rechecks consumed source quantity even if warehouse stock was replenished (107.2983ms)
+✔ integer entry accepts both Persian digit sets without changing decimal meaning (0.4926ms)
+✔ month report includes module consumption once by work date even without an order (110.6421ms)
+✔ module packaging pending QC or awaiting receipt prevents month closing (129.0282ms)
+✔ closed month rejects backdated stock and child edits; reopen preserves every plan status (165.9851ms)
+✔ month close detects an operational write between report calculation and commit (100.7394ms)
+✔ an old closed snapshot protects Jalali edits without inventing historic plan states (110.7465ms)
+✔ monthly selector includes unplanned operational months in both date calendars (99.9027ms)
+✔ month closes only after its final day ends, including leap Esfand and Tehran midnight (2.3839ms)
+✔ stapler source output becomes one final QC batch without another parts consumption (115.26ms)
+✔ partial stapler declarations share a guarded source balance under concurrency (111.901ms)
+✔ legacy module QC quantities and wrong source/order prevent another stapler declaration (109.8269ms)
+✔ injection delivery retry changes stock and movement once (96.8671ms)
+✔ stock changing between preflight and batch aborts the whole delivery (96.1971ms)
+✔ concurrent transfer dispatch is rejected after the winning dispatch (97.8655ms)
+✔ finance rejects negative, nonfinite, unknown and inactive account entries (90.8106ms)
+✔ account balance includes transactions beyond the visible history limit (111.1291ms)
+✔ QC warehouse receipt is atomic and does not merge a different unit (106.2128ms)
+✔ catalog cardex respects warehouse scope and treats signed production use as outgoing (115.8443ms)
+✔ used catalog base unit cannot silently reinterpret stock (108.654ms)
+✔ a monthly plan cannot be reduced below its allocated production orders (104.1735ms)
+ℹ tests 35
+ℹ suites 0
+ℹ pass 35
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4338.4168

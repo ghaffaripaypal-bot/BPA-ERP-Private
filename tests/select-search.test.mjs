@@ -5,11 +5,22 @@ import {
   filterSelectOptions,
   nextEnabledOptionIndex,
   normalizeSelectSearch,
+  shouldUseSelectSearch,
 } from "../app/lib/select-search.mjs";
 
 test("normalizes Persian and Arabic letters and digits for master-data search", () => {
   assert.equal(normalizeSelectSearch("  كالا ۱۲٣  "), "کالا 123");
   assert.equal(normalizeSelectSearch("يى"), "یی");
+  assert.equal(normalizeSelectSearch("قوام‌زاده"), normalizeSelectSearch("قوام زاده"));
+});
+
+test("only explicitly opted-in selects use the search dialog", () => {
+  assert.equal(shouldUseSelectSearch({ searchableSelect: "true" }), true);
+  assert.equal(shouldUseSelectSearch({ searchableSelect: "false" }), false);
+  assert.equal(shouldUseSelectSearch({}), false);
+  assert.equal(shouldUseSelectSearch({ searchableSelect: "true", nativeSelect: "true" }), false);
+  assert.equal(shouldUseSelectSearch({ searchableSelect: "true", disabled: true }), false);
+  assert.equal(shouldUseSelectSearch({ searchableSelect: "true", multiple: true }), false);
 });
 
 test("filters by title, code or group and caps very large result lists", () => {

@@ -22,6 +22,7 @@ function e164Iran(value: string) {
 async function sendIpPanelWebservice(settings: SmsSettings, mobile: string, message: string) {
   if (!settings.IP_PANEL_API_TOKEN || !settings.IP_PANEL_SENDER) return { sent: false, reason: "webservice_not_configured" };
   const response = await fetch("https://edge.ippanel.com/v1/api/send", {
+    signal: AbortSignal.timeout(20000),
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: settings.IP_PANEL_API_TOKEN },
     body: JSON.stringify({
@@ -44,20 +45,21 @@ function workflowPattern(settings: SmsSettings, event: string) {
   return "";
 }
 
-async function sendIpPanelPattern(settings: SmsSettings, mobile: string, message: string, patternCode: string) {
+async function sendIpPanelPattern(settings: SmsSettings, mobile: string, message: string, patternCode: string, patternParameters: PatternParameters = {}) {
   if (!settings.IP_PANEL_API_TOKEN || !settings.IP_PANEL_SENDER || !patternCode) return { sent: false, reason: "pattern_not_configured", provider: "ippanel_pattern" };
   const sender = e164Iran(settings.IP_PANEL_SENDER);
   const receiver = e164Iran(mobile);
   const params = { code: message };
+  Object.assign(params, normalizePatternParameters(message, patternParameters));
   const edgeBody = JSON.stringify({ sending_type: "pattern", from_number: sender, code: patternCode, recipients: [receiver], params });
-  const attempts = [
+  const attempts: Array<{ provider: string; endpoint: string; headers: Record<string, string>; body: string }> = [
     { provider: "ippanel_edge", endpoint: "https://edge.ippanel.com/v1/api/send", headers: { "Content-Type": "application/json", Authorization: settings.IP_PANEL_API_TOKEN }, body: edgeBody },
     { provider: "ippanel_edge_retry", endpoint: "https://edge.ippanel.com/v1/api/send", headers: { "Content-Type": "application/json", Authorization: settings.IP_PANEL_API_TOKEN }, body: edgeBody },
     { provider: "ippanel_api2", endpoint: "https://api2.ippanel.com/api/v1/sms/pattern/normal/send", headers: { "Content-Type": "application/json", Apikey: settings.IP_PANEL_API_TOKEN }, body: JSON.stringify({ code: patternCode, sender, recipient: receiver, variable: params }) },
   ];
   let lastReason = "pattern_delivery_failed";
   for (const [index, attempt] of attempts.entries()) {
-    const response = await fetch(attempt.endpoint, { method: "POST", headers: attempt.headers, body: attempt.body });
+    const response = await fetch(attempt.endpoint, { method: "POST", headers: attempt.headers, body: attempt.body, signal: AbortSignal.timeout(20000) });
     const responseText = await response.text();
     if (response.ok) {
       let messageId = "";
@@ -115,7 +117,7 @@ export async function sendWorkflowSms(mobile: string, message: string, event: st
     if (settings.SMS_RELAY_URL && settings.SMS_RELAY_SECRET) {
       return sendWorkflowThroughIranRelay(settings, mobile, patternValue || message, event, patternCode, patternParameters);
     }
-    return sendIpPanelPattern(settings, mobile, patternValue || message, patternCode);
+    return sendIpPanelPattern(settings, mobile, patternValue || message, patternCode, patternParameters);
   }
   if (!settings.SMS_RELAY_URL || !settings.SMS_RELAY_SECRET) return sendIpPanelWebservice(settings, mobile, message);
   const timestamp = Math.floor(Date.now() / 1000).toString();

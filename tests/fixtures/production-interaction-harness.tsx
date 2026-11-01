@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { FormsView, Login } from "../../app/page";
+import {Login} from '../../app/page';
+import {FormsView} from '../../app/components/workspaces/FormsView';
 import "../../app/globals.css";
 
 type FormsViewProps = Parameters<typeof FormsView>[0];
@@ -10,6 +11,7 @@ const families = [
   { id: "stapler", name: "Stapler 60", family: "Stapler" },
   { id: "clips", name: "Polymer Clips M", family: "Polymer Clips" },
 ];
+if(new URLSearchParams(location.search).has('handoff'))families[1].name='استپلر 60P';
 
 const products = families.map((product) => ({
   ...product,
@@ -182,6 +184,7 @@ const historicalRecord: FormsViewProps["records"][number] = {
 };
 
 function Harness() {
+  const testRole=new URLSearchParams(location.search).get("form")==="injection"?"مسئول تزریق":"سرپرست تولید";
   const authenticated = sessionStorage.getItem("bpa-harness-auth") === "1";
   const requestedView = new URLSearchParams(location.search).get("view");
   const [loggedIn, setLoggedIn] = useState(authenticated);
@@ -208,31 +211,33 @@ function Harness() {
     );
   }
   return (
-    <main dir="rtl" className="content">
+    <main dir="rtl" className="content" data-production-harness="forms">
       <div className="page-actions">
         <button onClick={() => navigate("dashboard")}>Dashboard</button>
         <b data-testid="active-view">Forms View</b>
       </div>
       <FormsView
-        plans={plans as FormsViewProps["plans"]}
-        productionOrders={productionOrders as FormsViewProps["productionOrders"]}
+        initialOrderId={new URLSearchParams(location.search).get("order")||""}
+        plans={(new URLSearchParams(location.search).has("withoutPlans") ? [] : plans) as FormsViewProps["plans"]}
+        productionOrders={(new URLSearchParams(location.search).has("availability") ? productionOrders.slice(0,1) : productionOrders.map(order=>order.id==='order-stapler'&&new URLSearchParams(location.search).has('orderState')?{...order,status:new URLSearchParams(location.search).get('orderState')}:order)) as FormsViewProps["productionOrders"]}
         cleanroomRequests={[]}
         currentUser={{
           id: "user-harness",
           username: "harness",
           displayName: "Harness User",
-          roleTitle: "سرپرست تولید",
+          roleTitle: testRole,
           email: "",
           mobile: "",
           isActive: 1,
+          permissions: [{ roleTitle: testRole, viewId: "forms", canView: new URLSearchParams(location.search).has("denyForms")?0:1, canRecord: 1, canEdit: 1, canApprove: 0 }],
         } as FormsViewProps["currentUser"]}
         records={[historicalRecord]}
         products={products as FormsViewProps["products"]}
         revisions={revisions as FormsViewProps["revisions"]}
         bomLines={bomLines as FormsViewProps["bomLines"]}
         personnel={[
-          { id: "PER-001", personnelNo: "001", fullName: "Operator One", department: "Production", jobTitle: "Operator" },
-          { id: "PER-002", personnelNo: "002", fullName: "Operator Two", department: "Production", jobTitle: "Operator" },
+          { id: "PER-001", personnelNo: "001", fullName: "Operator One", department: "Production", jobTitle: "Operator", defaultShiftId: "" },
+          { id: "PER-002", personnelNo: "002", fullName: "Operator Two", department: "Production", jobTitle: "Operator", defaultShiftId: "" },
         ]}
         productionCriteriaTemplates={criteriaTemplates as FormsViewProps["productionCriteriaTemplates"]}
         warehouses={[{ id: "WH-PACK-ID", code: "WH-PACK", name: "Packing", warehouseType: "packing", keeperUserId: "", keeperName: "", isActive: 1 }]}

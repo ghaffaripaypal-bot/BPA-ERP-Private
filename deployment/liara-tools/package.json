@@ -1,0 +1,5 @@
+{
+  "name": "bpa-liara-deployment-tools",
+  "private": true,
+  "dependencies": {"@liara/cli": "9.5.1"}
+}

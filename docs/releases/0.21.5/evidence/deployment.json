@@ -1,0 +1,15 @@
+{
+  "environment": "production",
+  "version": "0.21.5",
+  "sourceCommit": "963296d41d7a7fe176e22d8b065d3326bbf9dddc",
+  "artifactSha256": "f2d4d28e39fe33b64084b2528513e1a43459e8bc29ca5d20374258ca70d19bee",
+  "workerVersionId": "c23cf970-1fc0-42ca-8ef6-e0b5b27237eb",
+  "url": "https://kavkanabadi.site/",
+  "deployedAt": "2026-09-14T13:07:00.601Z",
+  "databaseId": "450ab97e-c0c1-4ecb-a6c6-be6a857af3cf",
+  "previousWorkerVersionId": "9fc39376-6a91-4e5e-b4e8-0439aa72506c",
+  "migrations": [],
+  "schemaVersion": 56,
+  "databaseWrites": true,
+  "databaseChange": "Initialize nine finance category definitions in existing master_definitions; transaction values unchanged"
+}

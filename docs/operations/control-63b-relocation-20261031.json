@@ -1,0 +1,142 @@
+{
+  "scope": "Only relocate diagnostic control checkout with Git and rerun typecheck",
+  "date": "2026-10-31",
+  "branch": "codex/base-bom-qty",
+  "checkedHead": "099de3ee98ffaa37e3e38fd66750b90ac416c246",
+  "sameHeadForFreshBeforeAndAfter": true,
+  "primarySourceEqualsEdb15bd": true,
+  "sourceFiles": 2110,
+  "sourceAggregateSha256": "ce54ab3f5af385a7d8450feeb3803ecf7f7059e36f2cc7b803831007b630735e",
+  "reportRead": "docs/operations/base-readiness-edb15bd-20261031.html",
+  "method": "git worktree move",
+  "from": "C:\\Users\\milad\\.codex\\worktrees\\base-bom-qty\\BPA ERP\\output\\leave-privacy-diagnosis\\control-63b",
+  "to": "C:\\Users\\milad\\.codex\\worktrees\\leave-privacy-control-63b\\BPA ERP",
+  "pathChecks": {
+    "sourceInsideOwnedOutput": true,
+    "targetOutsideProject": true,
+    "sameVolume": true,
+    "destinationAbsent": true,
+    "sourceDetachedAndClean": true,
+    "protectedWorktreeDifferent": true
+  },
+  "move": {
+    "started": "2026-10-31T08:08:04.624Z",
+    "finished": "2026-10-31T08:08:06.111Z",
+    "method": "git worktree move",
+    "from": "C:\\Users\\milad\\.codex\\worktrees\\base-bom-qty\\BPA ERP\\output\\leave-privacy-diagnosis\\control-63b",
+    "to": "C:\\Users\\milad\\.codex\\worktrees\\leave-privacy-control-63b\\BPA ERP",
+    "gitExit": 0,
+    "sourceAbsent": true,
+    "destinationRegistered": true,
+    "controlHead": "63b04c2c9d6f8eb5f8fb4cb09b3a1dc2cfa801a3",
+    "controlDetachedAndClean": true,
+    "controlFilesPreserved": 2815,
+    "linksPreserved": 1,
+    "trackedProjectFilesPreserved": 2827,
+    "evidenceFilesPreserved": 344,
+    "referenceInputPairsPreserved": 11,
+    "protectedHead": "63b04c2c9d6f8eb5f8fb4cb09b3a1dc2cfa801a3",
+    "protectedClean": true,
+    "gitFileAfter": "gitdir: C:/Users/milad/Documents/BPA ERP/.git/worktrees/control-63b\n",
+    "beforeLogSha256": "8cd222285def38b74ead24aedbd62dfe4ea5c90045a4fd011f033a46807d69d9"
+  },
+  "verification": {
+    "oldPathAbsent": true,
+    "newPathOutsideProject": true,
+    "newPathRegisteredByGit": true,
+    "detachedControlHeadUnchanged": true,
+    "controlFilesUnchanged": 2815,
+    "junctionsUnchanged": 1,
+    "originalTrackedProjectFilesUnchanged": 2827,
+    "relatedEvidenceFilesUnchanged": 344,
+    "referenceInputPairsUnchanged": 11,
+    "all188RuntimeHashesMatch": true,
+    "tsconfigAndPackageScriptsUnchanged": true
+  },
+  "typecheck": {
+    "command": "pnpm run typecheck",
+    "freshBefore": {
+      "head": "099de3ee98ffaa37e3e38fd66750b90ac416c246",
+      "exit": 2,
+      "diagnostics": 2,
+      "code": "TS2307"
+    },
+    "after": {
+      "head": "099de3ee98ffaa37e3e38fd66750b90ac416c246",
+      "exit": 0,
+      "diagnostics": 0
+    },
+    "historicalBefore": {
+      "head": "edb15bd16b64bd18cf8a7c321797f7421015a82b",
+      "exit": 2,
+      "logSha256": "8cd222285def38b74ead24aedbd62dfe4ea5c90045a4fd011f033a46807d69d9",
+      "usedAsFreshResult": false
+    },
+    "currentInvocations": 2,
+    "blockerResolved": true
+  },
+  "logs": {
+    "historical-before.log": {
+      "path": "output/control-63b-relocation/historical-before.log",
+      "sha256": "8cd222285def38b74ead24aedbd62dfe4ea5c90045a4fd011f033a46807d69d9"
+    },
+    "fresh-before.log": {
+      "path": "output/control-63b-relocation/fresh-before.log",
+      "sha256": "8cd222285def38b74ead24aedbd62dfe4ea5c90045a4fd011f033a46807d69d9"
+    },
+    "after.log": {
+      "path": "output/control-63b-relocation/after.log",
+      "sha256": "5a3973f79ed9becd5f23c4feff467513814de7ea381d75a4d2e339aa8b8edca9"
+    }
+  },
+  "provenance": {
+    "fullBeforeInventory": "output/control-63b-relocation/before.json",
+    "moveProof": "output/control-63b-relocation/move.json",
+    "oldReportsAndLogContentsNotRewritten": true,
+    "oldPathReferencesRemainHistorical": true,
+    "newLocationMappingRecorded": true,
+    "nodeModulesJunctionTargetUnchanged": true
+  },
+  "protected": {
+    "root": "C:/Users/milad/.codex/worktrees/reports-apk4-feature-retry/BPA ERP",
+    "head": "63b04c2c9d6f8eb5f8fb4cb09b3a1dc2cfa801a3",
+    "clean": true,
+    "contractSha256": "443e508a8deef968ccb41813f74d85ea6d7793dd83f8424f76b7d9d1a86aadce",
+    "branchRefUnchanged": true
+  },
+  "contractSha256": "4e5eba08af7dc4b6b9b1623fac082b073d1e41349d3621bd14a6000c166ef6d5",
+  "limits": {
+    "browserFailureStillOpen": "consumption-variance.browser.test.mjs line38 expectedtrue/actualfalse",
+    "readiness5_1_4StillBlocked": true,
+    "historicalTimeoutCauseUnresolved": true,
+    "noFullSuiteRun": true,
+    "noBrowserTestsRun": true,
+    "noBuildRun": true,
+    "noCodeOrTestChanges": true,
+    "noConfigChanges": true,
+    "noTimeoutChanges": true,
+    "noPush": true,
+    "noDeploy": true,
+    "noRealDataChanges": true,
+    "noLiveContact": true
+  },
+  "reportQa": [
+    {
+      "width": 1440,
+      "rtl": "rtl",
+      "font": "Vazir, sans-serif",
+      "fontLoaded": true,
+      "overflow": false,
+      "errors": []
+    },
+    {
+      "width": 390,
+      "rtl": "rtl",
+      "font": "Vazir, sans-serif",
+      "fontLoaded": true,
+      "overflow": false,
+      "errors": []
+    }
+  ],
+  "reportVisuallyInspected": true
+}

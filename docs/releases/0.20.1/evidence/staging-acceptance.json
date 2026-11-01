@@ -1,0 +1,39 @@
+{
+  "checkedAt": "2026-09-11T20:37:39.899Z",
+  "environment": "staging",
+  "version": "0.20.1-rc.1",
+  "results": [
+    {
+      "route": "/api/packaging-batches",
+      "first": 201,
+      "retry": 201,
+      "ack": "replayed",
+      "viewer": 403
+    },
+    {
+      "route": "/api/sterile-dispatches",
+      "first": 201,
+      "retry": 201,
+      "ack": "replayed",
+      "viewer": 403
+    }
+  ],
+  "inventory": [
+    {
+      "id": "STAGE-02001-BOX",
+      "current_qty": 0
+    },
+    {
+      "id": "STAGE-02001-FIN",
+      "current_qty": 0
+    },
+    {
+      "id": "STAGE-02001-SOURCE",
+      "current_qty": 0
+    }
+  ],
+  "packagingBatches": 1,
+  "sterileDispatches": 1,
+  "movements": 3,
+  "foreignKeyViolations": 0
+}

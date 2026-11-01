@@ -1,0 +1,2 @@
+export function bomReadiness(lines: Array<{ id: string; section: string; itemName: string; itemCode?: string; catalogItemId: string; quantity: string; unit: string }>, catalogItems: Array<{ id: string; code?: string; baseUnit: string }>, options?: { productCode?: string }): Array<{ id: string; section: string; itemName: string; reasons: string[] }>;
+export function traceEvidenceGaps(context: { productName: string; hasProduction: boolean; hasMovements: boolean; hasConsumption: boolean }): string[];

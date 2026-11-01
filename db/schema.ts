@@ -1,5 +1,62 @@
 import { sql } from "drizzle-orm";
-import { index, integer, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { type AnySQLiteColumn, check, foreignKey, index, integer, primaryKey, real, sqliteTable, text, unique, uniqueIndex } from "drizzle-orm/sqlite-core";
+
+export const dailyWorkReports = sqliteTable('daily_work_reports',{
+  id:text('id').primaryKey().notNull(),userId:text('user_id').notNull(),reportDate:text('report_date').notNull(),
+  authorName:text('author_name').notNull(),authorRole:text('author_role').notNull(),recipientUserId:text('recipient_user_id').notNull(),
+  title:text('title').notNull().default(''),body:text('body').notNull().default(''),attachments:text('attachments').notNull().default('[]'),
+  status:text('status').notNull().default('draft'),submittedAt:text('submitted_at').notNull().default(''),seenAt:text('seen_at').notNull().default(''),
+  revision:integer('revision').notNull().default(1),lastRequestId:text('last_request_id').notNull(),requestHash:text('request_hash').notNull(),createdAt:text('created_at').notNull(),updatedAt:text('updated_at').notNull(),
+},table=>[uniqueIndex('idx_daily_reports_user_date').on(table.userId,table.reportDate),index('idx_daily_reports_recipient_date').on(table.recipientUserId,table.reportDate,table.status),check('daily_report_status',sql`${table.status} IN ('draft','submitted')`)]);
+export const dailyReportReviews=sqliteTable('daily_report_reviews',{
+ reportId:text('report_id').primaryKey(),score:integer('score').notNull(),revision:integer('revision').notNull().default(1),reviewedByUserId:text('reviewed_by_user_id').notNull(),reviewedByName:text('reviewed_by_name').notNull(),reviewedAt:text('reviewed_at').notNull(),lastRequestId:text('last_request_id').notNull(),
+});
+export const dailyReportWorkdays = sqliteTable('daily_report_workdays',{
+  userId:text('user_id').notNull(),reportDate:text('report_date').notNull(),isRequired:integer('is_required').notNull(),deadlineAt:text('deadline_at').notNull(),configuredBy:text('configured_by').notNull(),configuredAt:text('configured_at').notNull(),
+},table=>[primaryKey({columns:[table.userId,table.reportDate]}),index('idx_daily_workdays_deadline').on(table.isRequired,table.deadlineAt),check('daily_workday_required',sql`${table.isRequired} IN (0,1)`)]);
+export const dailyReportBreaches = sqliteTable('daily_report_breaches',{
+  id:text('id').primaryKey().notNull(),userId:text('user_id').notNull(),reportDate:text('report_date').notNull(),deadlineAt:text('deadline_at').notNull(),detectedAt:text('detected_at').notNull(),status:text('status').notNull().default('pending_rule'),
+},table=>[uniqueIndex('idx_daily_breaches_user_date').on(table.userId,table.reportDate)]);
+
+export const dailyReportReminders = sqliteTable('daily_report_reminders',{
+ id:text('id').primaryKey(),userId:text('user_id').notNull(),reportDate:text('report_date').notNull(),kind:text('kind').notNull(),status:text('status').notNull(),attemptedAt:text('attempted_at').notNull(),finishedAt:text('finished_at').notNull().default(''),provider:text('provider').notNull().default(''),reason:text('reason').notNull().default(''),
+},table=>[uniqueIndex('idx_daily_reminders_user_date_kind').on(table.userId,table.reportDate,table.kind)]);
+
+export const dailyReportPenaltyLinks=sqliteTable('daily_report_penalty_links',{
+ userId:text('user_id').primaryKey(),personnelId:text('personnel_id').notNull().unique(),source:text('source').notNull(),createdAt:text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+export const dailyReportPenalties=sqliteTable('daily_report_penalties',{
+ id:text('id').primaryKey(),userId:text('user_id').notNull(),personnelId:text('personnel_id').notNull().default(''),reportDate:text('report_date').notNull(),periodLabel:text('period_label').notNull(),ordinal:integer('ordinal').notNull(),amountRial:integer('amount_rial').notNull(),status:text('status').notNull(),createdAt:text('created_at').notNull(),
+},t=>[uniqueIndex('idx_report_penalties_day').on(t.userId,t.reportDate),uniqueIndex('idx_report_penalties_ordinal').on(t.userId,t.periodLabel,t.ordinal)]);
+
+export const operationRequests = sqliteTable("operation_requests", {
+  userId: text("user_id").notNull(),
+  scope: text("scope").notNull(),
+  requestKey: text("request_key").notNull(),
+  payloadHash: text("payload_hash").notNull(),
+  entityId: text("entity_id").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, table => [primaryKey({columns:[table.userId,table.scope,table.requestKey]})]);
+
+export const operationCancellations = sqliteTable("operation_cancellations", {
+  userId: text("user_id").notNull(),
+  scope: text("scope").notNull(),
+  requestKey: text("request_key").notNull(),
+  payloadHash: text("payload_hash").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, table => [primaryKey({columns:[table.userId,table.scope,table.requestKey]})]);
+
+// Views and database period guards are maintained by migration 0051.
+export const productionCalendarMonths = sqliteTable("production_calendar_months", {
+  periodKey: text("period_key").primaryKey(),
+  gregorianStart: text("gregorian_start").notNull(),
+  gregorianEnd: text("gregorian_end").notNull(),
+});
+
+export const operationRevision = sqliteTable("operation_revision", {
+  id: integer("id").primaryKey(),
+  revision: integer("revision").notNull().default(0),
+});
 
 export const moduleRecords = sqliteTable("module_records", {
   id: text("id").primaryKey(),
@@ -47,6 +104,7 @@ export const factoryUsers = sqliteTable("factory_users", {
   pinSalt: text("pin_salt").notNull().default(""),
   pinIterations: integer("pin_iterations").notNull().default(0),
   mustChangePin: integer("must_change_pin", { mode: "boolean" }).notNull().default(true),
+  passwordPolicyVersion: integer("password_policy_version").notNull().default(0),
   failedLoginCount: integer("failed_login_count").notNull().default(0),
   lockedUntil: text("locked_until").notNull().default(""),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
@@ -106,6 +164,7 @@ export const payrollEntries = sqliteTable("payroll_entries", {
   undertimeMinutes: integer("undertime_minutes").notNull().default(0),
   undertimeAmount: real("undertime_amount").notNull().default(0),
   lunchCost: real("lunch_cost").notNull().default(0),
+  dailyReportFine:real("daily_report_fine").notNull().default(0),
   disciplinaryFine: real("disciplinary_fine").notNull().default(0),
   performanceFine: real("performance_fine").notNull().default(0),
   performanceReward: real("performance_reward").notNull().default(0),
@@ -133,6 +192,7 @@ export const personnelLeaves = sqliteTable("personnel_leaves", {
   id: text("id").primaryKey(),
   personnelId: text("personnel_id").notNull(),
   personnelName: text("personnel_name").notNull(),
+  leaveCategory: text("leave_category").notNull().default("annual"),
   leaveType: text("leave_type").notNull(),
   leaveDate: text("leave_date").notNull(),
   leaveEndDate: text("leave_end_date").notNull().default(""),
@@ -149,6 +209,16 @@ export const personnelLeaves = sqliteTable("personnel_leaves", {
 }, (table) => [
   index("idx_personnel_leaves_date_person").on(table.leaveDate, table.personnelId),
 ]);
+
+export const personnelLeaveOpenings = sqliteTable("personnel_leave_openings", {
+ personnelId:text("personnel_id").primaryKey().references(()=>personnel.id),
+ asOfDate:text("as_of_date").notNull(),
+ usedDays:real("used_days").notNull().default(0),
+ usedMinutes:integer("used_minutes").notNull().default(0),
+ notes:text("notes").notNull().default(""),
+ updatedBy:text("updated_by").notNull(),
+ updatedAt:text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
 
 export const payrollAdvances = sqliteTable("payroll_advances", {
   id: text("id").primaryKey(),
@@ -190,9 +260,15 @@ export const appSessions = sqliteTable("app_sessions", {
   id: text("id").primaryKey(),
   userId: text("user_id").notNull(),
   expiresAt: text("expires_at").notNull(),
+  passwordPolicyVersion: integer("password_policy_version").notNull().default(0),
+  deviceLabel: text("device_label").notNull().default(""),
+  browserLabel: text("browser_label").notNull().default(""),
+  lastActiveAt: text("last_active_at"),
+  revokedAt: text("revoked_at").notNull().default(""),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 }, (table) => [
   index("idx_app_sessions_expiry").on(table.expiresAt),
+  index("idx_app_sessions_user_active").on(table.userId,table.revokedAt,table.expiresAt),
 ]);
 
 export const rolePermissions = sqliteTable("role_permissions", {
@@ -228,6 +304,7 @@ export const productionPlans = sqliteTable("production_plans", {
   planBatchCode: text("plan_batch_code").notNull().default(""),
   planMonth: text("plan_month").notNull(),
   productName: text("product_name").notNull(),
+  productId: text("product_id").references(() => products.id, { onDelete: "restrict" }),
   bomRevisionId: text("bom_revision_id").notNull().default(""),
   bomRevisionNo: integer("bom_revision_no").notNull().default(0),
   targetCount: integer("target_count").notNull(),
@@ -336,6 +413,13 @@ export const productionInspectionParameterResults = sqliteTable("production_insp
   index("idx_production_parameter_inspection_order").on(table.inspectionId, table.sortOrder, table.createdAt),
 ]);
 
+export const workflowModuleOutputs = sqliteTable("workflow_module_outputs", {
+  workflowRecordId: text("workflow_record_id").primaryKey().references(() => workflowRecords.id, { onDelete: "restrict" }),
+  moduleRecordId: text("module_record_id").notNull().references(() => moduleRecords.id, { onDelete: "restrict" }),
+  quantity: integer("quantity").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [index("idx_workflow_module_outputs_module").on(table.moduleRecordId)]);
+
 export const assemblyConsumptions = sqliteTable("assembly_consumptions", {
   id: text("id").primaryKey(),
   workflowRecordId: text("workflow_record_id").notNull(),
@@ -366,6 +450,7 @@ export const packagingBatches = sqliteTable("packaging_batches", {
   finalLot: text("final_lot").notNull(),
   packedQty: integer("packed_qty").notNull(),
   scrapQty: integer("scrap_qty").notNull().default(0),
+  returnedToAssemblyQty: integer("returned_to_assembly_qty").notNull().default(0),
   packagingDate: text("packaging_date").notNull(),
   packagingCounter: text("packaging_counter").notNull().default(""),
   deliveredQty: integer("delivered_qty").notNull().default(0),
@@ -384,6 +469,16 @@ export const packagingBatches = sqliteTable("packaging_batches", {
   index("idx_packaging_batches_status_created").on(table.status, table.createdAt),
 ]);
 
+export const packagingReceipts = sqliteTable("packaging_receipts", {
+  sourceReleaseId: text("source_release_id").primaryKey(),
+  declaredQty: integer("declared_qty").notNull(),
+  receivedQty: integer("received_qty").notNull(),
+  discrepancyReason: text("discrepancy_reason").notNull().default(""),
+  receivedByUserId: text("received_by_user_id").notNull(),
+  receivedByName: text("received_by_name").notNull(),
+  receivedAt: text("received_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
 export const packagingConsumptions = sqliteTable("packaging_consumptions", {
   id: text("id").primaryKey(),
   packagingBatchId: text("packaging_batch_id").notNull(),
@@ -397,6 +492,17 @@ export const packagingConsumptions = sqliteTable("packaging_consumptions", {
 }, (table) => [
   index("idx_packaging_consumptions_batch").on(table.packagingBatchId),
 ]);
+
+export const readyPackagingEvidence = sqliteTable("ready_packaging_evidence", {
+  packagingBatchId: text("packaging_batch_id").primaryKey().notNull(),
+  productCode: text("product_code").notNull(),
+  ruleVersion: text("rule_version").notNull(),
+  width15Count: integer("width15_count").notNull().default(0),
+  width20Count: integer("width20_count").notNull().default(0),
+  authenticityLabelCount: integer("authenticity_label_count").notNull(),
+  snapshotJson: text("snapshot_json").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
 
 export const sterileDispatches = sqliteTable("sterile_dispatches", {
   id: text("id").primaryKey(),
@@ -415,7 +521,7 @@ export const sterileDispatches = sqliteTable("sterile_dispatches", {
   driverName: text("driver_name").notNull().default(""),
   vehiclePlate: text("vehicle_plate").notNull().default(""),
   notes: text("notes").notNull().default(""),
-  status: text("status").notNull().default("dispatched_closed"),
+  status: text("status").notNull().default("dispatched_open"),
   createdByUserId: text("created_by_user_id").notNull(),
   createdByName: text("created_by_name").notNull(),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
@@ -423,6 +529,29 @@ export const sterileDispatches = sqliteTable("sterile_dispatches", {
   index("idx_sterile_dispatches_date_created").on(table.dispatchDate, table.createdAt),
   index("idx_sterile_dispatches_item_lot").on(table.inventoryItemId, table.lotNumber),
 ]);
+
+export const sterileDispatchDocuments = sqliteTable("sterile_dispatch_documents", {
+  id:text("id").primaryKey(),
+  dispatchId:text("dispatch_id").notNull().references(()=>sterileDispatches.id),
+  documentType:text("document_type").notNull(),
+  fileKey:text("file_key").notNull().unique(),
+  fileName:text("file_name").notNull(),
+  contentType:text("content_type").notNull(),
+  sizeBytes:integer("size_bytes").notNull(),
+  createdByUserId:text("created_by_user_id").notNull(),
+  createdByName:text("created_by_name").notNull(),
+  createdAt:text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+},table=>[index("idx_sterile_documents_dispatch").on(table.dispatchId,table.createdAt)]);
+
+export const sterileDispatchEvents = sqliteTable("sterile_dispatch_events", {
+  id:text("id").primaryKey(),
+  dispatchId:text("dispatch_id").notNull().references(()=>sterileDispatches.id),
+  eventType:text("event_type").notNull(),
+  detailsJson:text("details_json").notNull().default("{}"),
+  createdByUserId:text("created_by_user_id").notNull(),
+  createdByName:text("created_by_name").notNull(),
+  createdAt:text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+},table=>[index("idx_sterile_events_dispatch").on(table.dispatchId,table.createdAt)]);
 
 export const warehouses = sqliteTable("warehouses", {
   id: text("id").primaryKey(),
@@ -616,10 +745,26 @@ export const purchaseRequests = sqliteTable("purchase_requests", {
   buyerName: text("buyer_name").notNull().default(""),
   purchasedAt: text("purchased_at").notNull().default(""),
   receivedAt: text("received_at").notNull().default(""),
+  receiptTrackingVersion: integer('receipt_tracking_version').notNull().default(0),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 }, (table) => [
   index("idx_purchase_requests_status_created").on(table.status, table.createdAt),
+  check('purchase_receipt_tracking_version',sql`${table.receiptTrackingVersion} IN (0,1)`),
 ]);
+
+export const purchaseReceipts=sqliteTable('purchase_receipts',{
+  id:text('id').primaryKey().notNull(),requestId:text('request_id').notNull().references(()=>purchaseRequests.id),
+  receiptNo:text('receipt_no').notNull().unique(),operationKey:text('operation_key').notNull(),
+  receivedByUserId:text('received_by_user_id').notNull(),receivedByName:text('received_by_name').notNull(),
+  receivedAt:text('received_at').notNull().default(sql`CURRENT_TIMESTAMP`),movementDate:text('movement_date').notNull(),
+},table=>[uniqueIndex('purchase_receipts_operation').on(table.receivedByUserId,table.operationKey),index('purchase_receipts_request').on(table.requestId,table.receivedAt,table.id)]);
+
+export const purchaseReceiptLines=sqliteTable('purchase_receipt_lines',{
+  id:text('id').primaryKey().notNull(),receiptId:text('receipt_id').notNull().references(()=>purchaseReceipts.id),requestId:text('request_id').notNull().references(()=>purchaseRequests.id),
+  requestLineId:text('request_line_id').notNull(),catalogItemId:text('catalog_item_id').notNull().default(''),itemCode:text('item_code').notNull().default(''),itemName:text('item_name').notNull(),
+  unit:text('unit').notNull(),warehouseId:text('warehouse_id').notNull(),supplierName:text('supplier_name').notNull().default(''),lotNumber:text('lot_number').notNull().default(''),
+  quantity:real('quantity').notNull(),quantityText:text('quantity_text').notNull(),inventoryItemId:text('inventory_item_id').notNull().references(()=>inventoryItems.id),movementId:text('movement_id').notNull().unique().references(()=>inventoryMovements.id),
+},table=>[uniqueIndex('purchase_receipt_lines_original').on(table.receiptId,table.requestLineId),index('purchase_receipt_lines_request').on(table.requestId,table.requestLineId),check('purchase_receipt_quantity',sql`${table.quantity}>0 AND ${table.quantity}<=9007199254740991`)]);
 
 export const purchaseRequestHistory = sqliteTable("purchase_request_history", {
   id: text("id").primaryKey(),
@@ -678,6 +823,7 @@ export const qualityReleases = sqliteTable("quality_releases", {
   quantity: real("quantity").notNull(),
   lotNumber: text("lot_number").notNull().default(""),
   status: text("status").notNull().default("pending_qc"),
+  qcStatus: text("qc_status").notNull().default(""),
   qcByUserId: text("qc_by_user_id").notNull().default(""),
   qcByName: text("qc_by_name").notNull().default(""),
   qcComment: text("qc_comment").notNull().default(""),
@@ -692,7 +838,28 @@ export const qualityReleases = sqliteTable("quality_releases", {
   index("idx_quality_releases_status_created").on(table.status, table.createdAt),
 ]);
 
+export const injectionOutputReceipts = sqliteTable('injection_output_receipts',{
+ workflowRecordId:text('workflow_record_id').primaryKey().notNull().references(()=>workflowRecords.id),
+ warehouseId:text('warehouse_id').notNull().references(()=>warehouses.id),
+ catalogItemId:text('catalog_item_id').notNull().references(()=>inventoryCatalog.id),
+ inventoryItemId:text('inventory_item_id').notNull().unique().references(()=>inventoryItems.id),
+ quantity:integer('quantity').notNull(),createdMovementId:text('created_movement_id').unique().references(()=>inventoryMovements.id),
+ createdByUserId:text('created_by_user_id').notNull(),createdByName:text('created_by_name').notNull(),
+ createdAt:text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+},table=>[check('injection_output_quantity',sql`${table.quantity}>=0 AND ${table.quantity}<=9007199254740991`),check('injection_output_integer',sql`typeof(${table.quantity})='integer'`)]);
+export const injectionOutputHandoffs = sqliteTable('injection_output_handoffs',{
+ workflowRecordId:text('workflow_record_id').primaryKey().notNull().references(()=>injectionOutputReceipts.workflowRecordId),
+ releaseId:text('release_id').notNull().unique().references(()=>qualityReleases.id),
+ transferId:text('transfer_id').unique().references(()=>warehouseTransfers.id),
+ sourceMovementId:text('source_movement_id').unique().references(()=>inventoryMovements.id),
+ scrapMovementId:text('scrap_movement_id').unique().references(()=>inventoryMovements.id),
+ receivedQuantity:integer('received_quantity').notNull(),scrapQuantity:integer('scrap_quantity').notNull(),
+ actorId:text('actor_id').notNull(),actorName:text('actor_name').notNull(),createdAt:text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+},table=>[check('injection_handoff_received_quantity',sql`${table.receivedQuantity}>=0 AND ${table.receivedQuantity}<=9007199254740991`),check('injection_handoff_scrap_quantity',sql`${table.scrapQuantity}>=0 AND ${table.scrapQuantity}<=9007199254740991`),check('injection_handoff_nonempty',sql`${table.receivedQuantity}+${table.scrapQuantity}>0`),check('injection_handoff_integer',sql`typeof(${table.receivedQuantity})='integer' AND typeof(${table.scrapQuantity})='integer'`),check('injection_handoff_transfer_lineage',sql`(${table.receivedQuantity}=0 AND ${table.transferId} IS NULL AND ${table.sourceMovementId} IS NULL) OR (${table.receivedQuantity}>0 AND ${table.transferId} IS NOT NULL AND ${table.sourceMovementId} IS NOT NULL)`),check('injection_handoff_scrap_lineage',sql`(${table.scrapQuantity}=0 AND ${table.scrapMovementId} IS NULL) OR (${table.scrapQuantity}>0 AND ${table.scrapMovementId} IS NOT NULL)`)]);
+
 export const qcTemplates = sqliteTable("qc_templates", {
+  catalogItemId: text("catalog_item_id").notNull().default(""),
+  layoutJson: text("layout_json").notNull().default("{}"),
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   stage: text("stage").notNull(),
@@ -738,7 +905,22 @@ export const qcTemplateItems = sqliteTable("qc_template_items", {
   index("idx_qc_template_items_template_sort").on(table.templateId, table.sortOrder),
 ]);
 
+export const qcSourceCatalogLinks = sqliteTable("qc_source_catalog_links", {
+  sourceKey: text("source_key").primaryKey(),
+  catalogItemId: text("catalog_item_id").notNull(),
+  linkedByUserId: text("linked_by_user_id").notNull(),
+  linkedByName: text("linked_by_name").notNull(),
+  linkedAt: text("linked_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
 export const qcInspections = sqliteTable("qc_inspections", {
+  inventoryItemId: text("inventory_item_id").notNull().default(""),
+  sourceMold: text("source_mold").notNull().default(""),
+  repairQty: integer("repair_qty").notNull().default(0),
+  repairCorrectedQty: integer("repair_corrected_qty").notNull().default(0),
+  scrapDetails: text("scrap_details").notNull().default("[]"),
+  partName: text("part_name").notNull().default(""),
+  traceReference: text("trace_reference").notNull().default(""),
   id: text("id").primaryKey(),
   inspectionNo: text("inspection_no").notNull().unique(),
   templateId: text("template_id").notNull(),
@@ -754,6 +936,7 @@ export const qcInspections = sqliteTable("qc_inspections", {
   sourceOperatorPersonnelId: text("source_operator_personnel_id").notNull().default(""),
   sourceOperator: text("source_operator").notNull().default(""),
   stopFormNo: text("stop_form_no").notNull().default(""),
+  stopEventsJson: text("stop_events_json").notNull().default("[]"),
   productionDate: text("production_date").notNull().default(""),
   batchCounter: text("batch_counter").notNull().default(""),
   inspectionTime: text("inspection_time").notNull().default(""),
@@ -773,6 +956,7 @@ export const qcInspections = sqliteTable("qc_inspections", {
 ]);
 
 export const qcInspectionResults = sqliteTable("qc_inspection_results", {
+  visitNo: integer("visit_no"),
   id: text("id").primaryKey(),
   inspectionId: text("inspection_id").notNull(),
   templateItemId: text("template_item_id").notNull(),
@@ -949,6 +1133,18 @@ export const products = sqliteTable("products", {
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 
+export const masterDefinitions = sqliteTable("master_definitions", {
+  id:text("id").primaryKey(),category:text("category").notNull(),code:text("code").notNull(),name:text("name").notNull(),
+  sortOrder:integer("sort_order").notNull().default(0),isActive:integer("is_active").notNull().default(1),
+  createdByUserId:text("created_by_user_id").notNull().default("system"),createdByName:text("created_by_name").notNull().default("سیستم"),
+  createdAt:text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),updatedAt:text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, table=>[uniqueIndex("idx_master_definitions_category_code").on(table.category,table.code)]);
+
+export const bomRevisionLocks = sqliteTable("bom_revision_locks", {
+  bomRevisionId: text("bom_revision_id").primaryKey().notNull(),
+  firstUsedAt: text("first_used_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
 export const bomRevisions = sqliteTable("bom_revisions", {
   id: text("id").primaryKey(),
   productId: text("product_id").notNull(),
@@ -1004,6 +1200,9 @@ export const auditEvents = sqliteTable("audit_events", {
   createdByName: text("created_by_name").notNull(),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 }, (table) => [
+  index("idx_audit_report_created_id").on(sql`${table.createdAt} DESC`, sql`${table.id} DESC`),
+  index("idx_audit_report_area_created_id").on(table.area, sql`${table.createdAt} DESC`, sql`${table.id} DESC`),
+  index("idx_audit_report_user_created_id").on(table.createdByName, sql`${table.createdAt} DESC`, sql`${table.id} DESC`),
   index("idx_audit_events_area_created").on(table.area, table.createdAt),
   index("idx_audit_events_entity_created").on(table.entityType, table.entityId, table.createdAt),
 ]);
@@ -1076,6 +1275,10 @@ export const maintenanceBackupHistory = sqliteTable("maintenance_backup_history"
 
 export const injectionWeeklyPlans = sqliteTable("injection_weekly_plans", {
   id: text("id").primaryKey(),
+  batchId: text('batch_id').notNull().default(''),
+  batchRowNo: integer('batch_row_no').notNull().default(0),
+  estimatedMinutes: real('estimated_minutes').notNull().default(0),
+  availableMinutes: real('available_minutes').notNull().default(0),
   weekLabel: text("week_label").notNull(),
   planId: text("plan_id").notNull().default(""),
   productName: text("product_name").notNull(),
@@ -1123,6 +1326,14 @@ export const injectionMaterialRequests = sqliteTable("injection_material_request
   colorWeightKg: real("color_weight_kg").notNull().default(0),
   colorPercent: real("color_percent").notNull().default(0),
   dryingTemperature: real("drying_temperature").notNull().default(0),
+  dryingDurationMinutes: integer("drying_duration_minutes").notNull().default(0),
+  deliveredColorGrams: real("delivered_color_grams"),
+  deliveredColorItemId: text("delivered_color_item_id").notNull().default(""),
+  deliveredColorName: text("delivered_color_name").notNull().default(""),
+  deliveredColorLot: text("delivered_color_lot").notNull().default(""),
+  deliveryRequestKey: text("delivery_request_key").notNull().default(""),
+  deliveryUserId: text("delivery_user_id").notNull().default(""),
+  deliveryOriginalKg: real("delivery_original_kg"),
   status: text("status").notNull().default("requested"),
   notes: text("notes").notNull().default(""),
   requestedByUserId: text("requested_by_user_id").notNull(),
@@ -1136,3 +1347,127 @@ export const injectionMaterialRequests = sqliteTable("injection_material_request
   index("idx_injection_material_requests_status_date").on(table.status, table.requestDate),
   index("idx_injection_material_requests_material").on(table.materialItemId, table.materialLot),
 ]);
+
+
+export const purchaseCleanroomCustody=sqliteTable('purchase_cleanroom_custody',{
+ receiptLineId:text('receipt_line_id').primaryKey().notNull().references(()=>purchaseReceiptLines.id),
+ sourceWarehouseId:text('source_warehouse_id').notNull().references(()=>warehouses.id),
+ targetWarehouseId:text('target_warehouse_id').notNull().references(()=>warehouses.id),
+},table=>[check('purchase_cleanroom_distinct_warehouses',sql`${table.sourceWarehouseId}<>${table.targetWarehouseId}`)]);
+export const purchaseCleanroomHandoffs=sqliteTable('purchase_cleanroom_handoffs',{
+ transferId:text('transfer_id').primaryKey().notNull().references(()=>warehouseTransfers.id),
+ receiptLineId:text('receipt_line_id').notNull().references(()=>purchaseCleanroomCustody.receiptLineId),
+ dispatchMovementId:text('dispatch_movement_id').notNull().unique().references(()=>inventoryMovements.id),
+},table=>[index('purchase_cleanroom_handoffs_line').on(table.receiptLineId)]);
+export const purchaseCleanroomCounts=sqliteTable('purchase_cleanroom_counts',{
+ id:text('id').primaryKey().notNull(),transferId:text('transfer_id').notNull().references(()=>purchaseCleanroomHandoffs.transferId),
+ quantity:real('quantity').notNull(),quantityText:text('quantity_text').notNull(),
+ inventoryItemId:text('inventory_item_id').notNull().references(()=>inventoryItems.id),movementId:text('movement_id').notNull().unique().references(()=>inventoryMovements.id),
+ completesHandoff:integer('completes_handoff').notNull().default(0),reason:text('reason').notNull().default(''),
+ countedByUserId:text('counted_by_user_id').notNull(),countedByName:text('counted_by_name').notNull(),
+ countedAt:text('counted_at').notNull().default(sql`CURRENT_TIMESTAMP`),movementDate:text('movement_date').notNull(),
+},table=>[index('purchase_cleanroom_counts_transfer').on(table.transferId),uniqueIndex('purchase_cleanroom_one_completion').on(table.transferId).where(sql`${table.completesHandoff}=1`),check('purchase_cleanroom_count_quantity',sql`${table.quantity}>0 AND ${table.quantity}<=9007199254740991`),check('purchase_cleanroom_completion_boolean',sql`${table.completesHandoff} IN (0,1)`)]);
+
+
+
+// FIN-03 identity reference; transactions keep their original text snapshot.
+export const financeCounterparties=sqliteTable('finance_counterparties',{
+ id:text('id').primaryKey().notNull(),name:text('name').notNull(),nameKey:text('name_key').notNull(),
+ kind:text('kind').notNull().default(''),code:text('code').notNull().default(''),codeKey:text('code_key').notNull().default(''),isActive:integer('is_active').notNull().default(1),
+ canonicalId:text('canonical_id').notNull().references(():AnySQLiteColumn=>financeCounterparties.id,{onDelete:'restrict'}),
+ version:integer('version').notNull().default(1),createdByUserId:text('created_by_user_id').notNull(),createdByName:text('created_by_name').notNull(),
+ createdAt:text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),updatedAt:text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+},table=>[uniqueIndex('finance_counterparties_kind_name_code').on(table.kind,table.nameKey,table.codeKey),uniqueIndex('idx_finance_counterparties_kind_code').on(table.kind,table.codeKey).where(sql`${table.codeKey}<>''`),index('idx_finance_counterparties_canonical').on(table.canonicalId),check('finance_counterparties_name',sql`length(trim(${table.name})) BETWEEN 1 AND 160`),check('finance_counterparties_kind',sql`${table.kind} IN ('','personnel','supplier','customer','other')`),check('finance_counterparties_active',sql`${table.isActive} IN (0,1)`)]);
+
+export const purchaseStageReminderClaims = sqliteTable("purchase_stage_reminder_claims", {
+ dedupeKey: text("dedupe_key").primaryKey().notNull(),
+ requestId: text("request_id").notNull().references(()=>purchaseRequests.id),
+ episodeId: text("episode_id").notNull().references(()=>purchaseRequestHistory.id),
+ stage: text("stage").notNull(), recipientUserId: text("recipient_user_id").notNull().references(()=>factoryUsers.id),
+ cycle: integer("cycle").notNull(), attemptedAt: text("attempted_at").notNull(),
+}, table=>[uniqueIndex("purchase_stage_reminder_claims_episode").on(table.requestId,table.episodeId,table.stage,table.recipientUserId,table.cycle),check("purchase_stage_claim_stage",sql`${table.stage} IN ('buyer','manager','delivery')`),check("purchase_stage_claim_cycle",sql`${table.cycle}>=1`)]);
+export const purchaseStageReminderEvents = sqliteTable("purchase_stage_reminder_events", {
+ id: text("id").primaryKey().notNull(), claimKey: text("claim_key").notNull().default(""),
+ requestId: text("request_id").notNull().references(()=>purchaseRequests.id), status: text("status").notNull(),
+ reason: text("reason").notNull().default(""), createdAt: text("created_at").notNull(),
+}, table=>[index("purchase_stage_reminder_events_date").on(table.createdAt,table.id),check("purchase_stage_event_status",sql`${table.status} IN ('attempted','accepted','failed','ambiguous','skipped','unknown')`)]);
+
+// FIN-05 additive mirrors. SQL migration0111 is the compatibility authority.
+// The finance parent tables are intentionally absent from this incomplete ORM schema.
+// These PRIVATE, UNEXPORTED key anchors express only already-existing SQL PK targets;
+// never export them, add inferred finance columns, or use them as migration authority.
+// Drizzle tooling scans exported tables only; tests verify it does not discover anchors.
+const bankFinanceAccountKeyAnchor=sqliteTable('finance_accounts',{
+ id:text('id').primaryKey().notNull(),
+});
+const bankFinanceTransactionKeyAnchor=sqliteTable('finance_transactions',{
+ id:text('id').primaryKey().notNull(),
+});
+export const bankReconciliationSettings=sqliteTable('bank_reconciliation_settings',{
+ accountId:text('account_id').primaryKey().notNull().references(()=>bankFinanceAccountKeyAnchor.id,{onDelete:'restrict'}),
+ dateToleranceDays:integer('date_tolerance_days').notNull().default(3),
+ amountTolerance:integer('amount_tolerance').notNull().default(0),version:integer('version').notNull().default(1),
+ updatedByUserId:text('updated_by_user_id').notNull(),updatedByName:text('updated_by_name').notNull(),
+ updatedAt:text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+},table=>[
+ check('bank_settings_date_tolerance',sql`typeof(${table.dateToleranceDays})='integer' AND ${table.dateToleranceDays} BETWEEN 0 AND 366`),
+ check('bank_settings_amount_tolerance',sql`typeof(${table.amountTolerance})='integer' AND ${table.amountTolerance} BETWEEN 0 AND 10000000000000`),
+]);
+export const bankStatementImports=sqliteTable('bank_statement_imports',{
+ id:text('id').primaryKey().notNull(),
+ accountId:text('account_id').notNull().references(()=>bankFinanceAccountKeyAnchor.id,{onDelete:'restrict'}),
+ contentHash:text('content_hash').notNull(),sourceName:text('source_name').notNull(),
+ createdByUserId:text('created_by_user_id').notNull(),createdByName:text('created_by_name').notNull(),
+ createdAt:text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+},table=>[
+ unique('bank_statement_imports_account_content').on(table.accountId,table.contentHash),
+ unique('bank_statement_imports_id_account').on(table.id,table.accountId),
+]);
+export const bankStatementRows=sqliteTable('bank_statement_rows',{
+ id:text('id').primaryKey().notNull(),accountId:text('account_id').notNull(),importId:text('import_id').notNull(),
+ rowOrdinal:integer('row_ordinal').notNull(),canonicalDate:text('canonical_date').notNull(),epochDay:integer('epoch_day').notNull(),
+ amount:integer('amount').notNull(),description:text('description').notNull().default(''),referenceNo:text('reference_no').notNull().default(''),
+},table=>[
+ foreignKey({columns:[table.importId,table.accountId],foreignColumns:[bankStatementImports.id,bankStatementImports.accountId]}).onDelete('restrict'),
+ unique('bank_statement_rows_import_ordinal').on(table.importId,table.rowOrdinal),
+ unique('bank_statement_rows_id_account').on(table.id,table.accountId),
+ index('idx_bank_statement_account_id').on(table.accountId,table.id),
+ check('bank_statement_row_ordinal',sql`typeof(${table.rowOrdinal})='integer' AND ${table.rowOrdinal}>0`),
+ check('bank_statement_row_amount',sql`typeof(${table.amount})='integer' AND ${table.amount}<>0 AND abs(${table.amount})<=10000000000000`),
+]);
+export const bankReconciliationMatches=sqliteTable('bank_reconciliation_matches',{
+ id:text('id').primaryKey().notNull(),accountId:text('account_id').notNull(),bankRowId:text('bank_row_id').notNull(),
+ bankSnapshot:text('bank_snapshot').notNull(),settingsSnapshot:text('settings_snapshot').notNull(),
+ confirmedByUserId:text('confirmed_by_user_id').notNull(),confirmedByName:text('confirmed_by_name').notNull(),
+ confirmedAt:text('confirmed_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+ auditEventId:text('audit_event_id').notNull().unique().references(()=>auditEvents.id,{onDelete:'restrict'}),
+ revokedAt:text('revoked_at'),revokedByUserId:text('revoked_by_user_id'),revokedByName:text('revoked_by_name'),
+ revocationReason:text('revocation_reason'),revocationAuditId:text('revocation_audit_id').unique().references(()=>auditEvents.id,{onDelete:'restrict'}),
+},table=>[
+ foreignKey({columns:[table.bankRowId,table.accountId],foreignColumns:[bankStatementRows.id,bankStatementRows.accountId]}).onDelete('restrict'),
+ unique('bank_reconciliation_matches_id_account').on(table.id,table.accountId),
+ uniqueIndex('uq_bank_active_row').on(table.bankRowId).where(sql`${table.revokedAt} IS NULL`),
+ index('idx_bank_matches_account').on(table.accountId,table.bankRowId,table.id),
+ check('bank_match_revocation',sql`(${table.revokedAt} IS NULL AND ${table.revocationReason} IS NULL AND ${table.revocationAuditId} IS NULL) OR (${table.revokedAt} IS NOT NULL AND length(trim(${table.revocationReason}))>0 AND ${table.revocationAuditId} IS NOT NULL)`),
+]);
+export const bankReconciliationMatchMembers=sqliteTable('bank_reconciliation_match_members',{
+ matchId:text('match_id').notNull(),accountId:text('account_id').notNull(),
+ transactionId:text('transaction_id').notNull().references(()=>bankFinanceTransactionKeyAnchor.id,{onDelete:'restrict'}),
+ ledgerSnapshot:text('ledger_snapshot').notNull(),revokedAt:text('revoked_at'),
+},table=>[
+ primaryKey({columns:[table.matchId,table.transactionId]}),
+ foreignKey({columns:[table.matchId,table.accountId],foreignColumns:[bankReconciliationMatches.id,bankReconciliationMatches.accountId]}).onDelete('restrict'),
+ uniqueIndex('uq_bank_active_transaction').on(table.transactionId).where(sql`${table.revokedAt} IS NULL`),
+]);
+
+// PUR-04 private key anchor references the existing SQL claim ledger only.
+const purchaseCoverageClaimKeyAnchor=sqliteTable('purchase_shortage_claims',{
+ requestId:text('request_id').notNull(),lineId:text('line_id').notNull(),orderId:text('order_id').notNull(),
+},table=>[primaryKey({columns:[table.requestId,table.lineId,table.orderId]})]);
+export const purchaseShortageCoverage=sqliteTable('purchase_shortage_coverage',{
+ requestId:text('request_id').notNull(),lineId:text('line_id').notNull(),orderId:text('order_id').notNull(),
+ quantityText:text('quantity_text').notNull(),receivedQuantityText:text('received_quantity_text').notNull().default('0'),
+},table=>[primaryKey({columns:[table.requestId,table.lineId,table.orderId]}),foreignKey({columns:[table.requestId,table.lineId,table.orderId],foreignColumns:[purchaseCoverageClaimKeyAnchor.requestId,purchaseCoverageClaimKeyAnchor.lineId,purchaseCoverageClaimKeyAnchor.orderId]}).onDelete('cascade'),check('purchase_coverage_nonnegative',sql`CAST(${table.quantityText} AS REAL)>=0`),check('purchase_coverage_received_nonnegative',sql`CAST(${table.receivedQuantityText} AS REAL)>=0`)]);
+export const purchaseShortageReceiptCoverage=sqliteTable('purchase_shortage_receipt_coverage',{
+ receiptLineId:text('receipt_line_id').notNull().references(()=>purchaseReceiptLines.id),orderId:text('order_id').notNull(),quantityText:text('quantity_text').notNull(),
+},table=>[primaryKey({columns:[table.receiptLineId,table.orderId]}),check('purchase_receipt_coverage_nonnegative',sql`CAST(${table.quantityText} AS REAL)>=0`)]);

@@ -1,0 +1,20 @@
+{
+  "version": "0.20.1-rc.1",
+  "checkedAt": "2026-09-11T15:08:45.600Z",
+  "moduleId": "MOD-1789139321781-42B32D",
+  "workflowId": "WF-1789139324231-9D42AA",
+  "moduleResponse": [
+    201,
+    200
+  ],
+  "workflowResponse": [
+    201,
+    201
+  ],
+  "sameIds": true,
+  "replayed": true,
+  "stockChangedOnlyOnce": 9,
+  "stockUnchangedOnDeclaration": true,
+  "viewerDenied": 403,
+  "payloadConflict": 409
+}

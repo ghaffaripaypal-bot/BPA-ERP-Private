@@ -1,0 +1,16 @@
+TAP version 13
+# Subtest: actual Flow timestamp uses Tehran midnight with RTL isolation at 1440/390 in three device zones
+ok 1 - actual Flow timestamp uses Tehran midnight with RTL isolation at 1440/390 in three device zones
+  ---
+  duration_ms: 16002.8836
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 17183.824

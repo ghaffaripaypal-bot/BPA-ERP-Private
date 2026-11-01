@@ -1,0 +1,100 @@
+{
+  "version": "0.22.9",
+  "status": "published; authenticated form checks passed; real creation and approval acceptance open",
+  "unit": 419,
+  "specificApiTests": 8,
+  "localViewports": [
+    1280,
+    390
+  ],
+  "checks": [
+    {
+      "item": "سه قطعه با یک ذخیره",
+      "local": "passed",
+      "desktopLive": "not exercised with real writes",
+      "mobileLive": "not exercised with real writes"
+    },
+    {
+      "item": "هدف/ماده/رنگ مستقل",
+      "local": "passed",
+      "desktopLive": "field controls rendered",
+      "mobileLive": "field controls rendered"
+    },
+    {
+      "item": "دستگاه و تاریخ مشترک و حفظ پس از ثبت",
+      "local": "passed",
+      "desktopLive": "not exercised with real writes",
+      "mobileLive": "not exercised with real writes"
+    },
+    {
+      "item": "مهلت ۲۰ ثانیه و حفظ رسید",
+      "local": "passed",
+      "desktopLive": "not exercised with real writes",
+      "mobileLive": "not exercised with real writes"
+    },
+    {
+      "item": "خطای فارسی و حفظ فرم",
+      "local": "passed",
+      "desktopLive": "not exercised with real writes",
+      "mobileLive": "not exercised with real writes"
+    },
+    {
+      "item": "عدم انتظار برای تازه‌سازی فهرست",
+      "local": "passed",
+      "desktopLive": "not exercised with real writes",
+      "mobileLive": "not exercised with real writes"
+    },
+    {
+      "item": "یک اعلان و تأیید کل گروه",
+      "local": "passed",
+      "desktopLive": "not exercised with real writes",
+      "mobileLive": "not exercised with real writes"
+    },
+    {
+      "item": "حفظ برنامه‌های قبلی",
+      "local": "passed",
+      "desktopLive": "not exercised with real writes",
+      "mobileLive": "not exercised with real writes"
+    },
+    {
+      "item": "هشدار ظرفیت بدون حدس",
+      "local": "passed",
+      "desktopLive": "manual capacity controls rendered; automatic standards unavailable",
+      "mobileLive": "manual capacity controls rendered; automatic standards unavailable"
+    },
+    {
+      "item": "نقش و جلوگیری از ثبت تکراری",
+      "local": "passed",
+      "desktopLive": "not exercised with real writes",
+      "mobileLive": "not exercised with real writes"
+    }
+  ],
+  "realTestProgramsCreated": 0,
+  "capacityAutomaticStandards": "not available; manual optional inputs",
+  "executableCommit": "3f7e8c4",
+  "branch": "codex/release-02116",
+  "workerVersionId": "530c411f-d2b7-4150-a379-9c36ffaae443",
+  "publicVersionChecks": {
+    "erp.evotecmed.com": "passed",
+    "bpa-erp.ghaffaripaypal.workers.dev": "passed"
+  },
+  "authenticatedLive": {
+    "account": "Zamani owner audit",
+    "version": "0.22.9",
+    "desktop": "form and three empty rows passed",
+    "mobile": "390x844, form and three empty rows passed; no horizontal overflow",
+    "realPostExecuted": false,
+    "screenshots": [
+      "evidence/live-injection-desktop.png",
+      "evidence/live-injection-mobile.png"
+    ]
+  },
+  "schemaPreparation": {
+    "missingColumnsAdded": 4,
+    "repeatCheckMissing": 0,
+    "historicalPlanCount": 7,
+    "historicalTargetSum": 113722,
+    "lastCreatedAt": "2026-08-23 05:05:17",
+    "aggregateSnapshotUnchanged": true
+  }
+}

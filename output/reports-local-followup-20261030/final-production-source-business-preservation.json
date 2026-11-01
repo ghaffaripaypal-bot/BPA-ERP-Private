@@ -1,0 +1,16 @@
+{
+  "localOnly": true,
+  "checkedAt": "2026-10-30T17:56:29.574Z",
+  "currentHead": "b054582c5fc07bca7dffdb4fd3df89d366079333",
+  "formalHead": "0d2ab390f09d182502184ac2663383a734caa36c",
+  "productionSourceFiles": 458,
+  "productionSourceSha256": "38e4ccc139938440bd142d956dab0c3482f452965e578adf7e3df361a8476d29",
+  "productionSourceUnchanged": true,
+  "harnessSha256": "0da26f8579346c0b79759496faaa2b2a3a304805219aa27f01fcc8f658dc25b4",
+  "protectedBusinessTables": 170,
+  "businessSha256": "26a60b573fa9633ae42e44cfccc91dfe19f372c46aa86ff517066fde1fadac50",
+  "businessUnchanged": true,
+  "schemaSha256": "485aa50039853948c3ab32b8eb67a7992e1dd09ce3327463a32c678502161011",
+  "schemaUnchanged": true,
+  "method": "Existing tracked sourceSnapshot and readonly/query_only businessFingerprint; no SQL mutation, profiling, build, browser or network calls."
+}

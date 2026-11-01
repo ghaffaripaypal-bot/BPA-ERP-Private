@@ -1,3 +1,4 @@
+import {readAppPageSource} from './helpers/app-page-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -14,13 +15,13 @@ import {
 const targetFamilies = ["Trocar", "Stapler", "Polymer Clips"];
 
 test("A1 removes only the six-digit login hint and A2 starts fresh login on dashboard", async () => {
-  const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const page = await readAppPageSource();
   const login = page.slice(page.indexOf("function Login("), page.indexOf("function Dashboard("));
   assert.doesNotMatch(login, /placeholder="۶ رقم"/);
   assert.match(login, /autoComplete="current-password"/);
   assert.match(login, /minLength=\{6\}/);
   assert.match(login, /maxLength=\{12\}/);
-  assert.match(page, /window\.history\.replaceState\(\{\}, "", "\/\?view=dashboard"\)/);
+  assert.match(page, /replaceAppLocation\(\{\}, "", "\/\?view=dashboard"\)/);
   assert.match(page, /requestedView[\s\S]{0,320}setLoggedIn\(true\)/, "authenticated refresh still honors its current view");
 });
 
@@ -243,6 +244,53 @@ test("production child validation fails closed for inactive personnel and invali
   assert.match(validateProductionChildren({ totalCount: 10, operatorPersonnelId: "PER-1", wasteRows: [], inspections: [{ inspectionTime: "14:00", cumulativeTotalCount: 11, sampleCount: 1, healthyCount: 1, rejectedCount: 0, result: "healthy" }] }).error, /کل تولید/);
 });
 
+test("production output is separate from operator waste and QC capture", async () => {
+  const page=await readAppPageSource();
+  const route=await readFile(new URL("../app/api/workflow-records/route.ts",import.meta.url),"utf8");
+  const forms=page.slice(page.indexOf("function FormsView("),page.indexOf("function SystemAlertsView("));
+  assert.match(forms,/تعداد تولید محصول/);
+  assert.doesNotMatch(forms,/name="operatorPersonnelId"|production-waste-title|production-inspection-title/);
+  assert.match(route,/pending_qc/);
+  assert.doesNotMatch(route,/INSERT INTO production_waste_rows|INSERT INTO production_in_process_inspections/);
+  assert.match(route,/FROM production_waste_rows/);
+  assert.match(route,/await d1\.batch\(statements\)/);
+});
+
+test("QC operational selectors and POST fail closed on Candidate or legacy templates", async () => {
+  const [page, route] = await Promise.all([
+    readAppPageSource(),
+    readFile(new URL("../app/api/qc-inspections/route.ts", import.meta.url), "utf8"),
+  ]);
+  const schema = (await readFile(new URL("../drizzle/0045_production_inspection_children.sql", import.meta.url), "utf8")).replaceAll("`", "");
+  assert.match(schema, /governance_status TEXT NOT NULL DEFAULT 'Candidate'/);
+  assert.match(schema, /erp_ready INTEGER NOT NULL DEFAULT 0/);
+  assert.match(route, /OFFICIAL_CONTROLLED_CURRENT = "Official Controlled Current"/);
+  assert.match(route, /template\.governanceStatus === OFFICIAL_CONTROLLED_CURRENT/);
+  assert.match(route, /Number\(template\.ready\) === 1/);
+  assert.match(page, /isOperationalQcTemplate/);
+  assert.match(page, /template\.productId === qcProduct\?\.id/);
+  assert.match(page, /template\.productFamily === qcProduct\?\.family/);
+  assert.match(page, /OFFICIAL_CRITERIA_GAP_MESSAGE/);
+});
+
+test("source has no invented Karimi/test-production form and documents the evidence-based shared path", async () => {
+  const [page, workflowDoc] = await Promise.all([
+    readAppPageSource(),
+    readFile(new URL("../docs/product/workflows.md", import.meta.url), "utf8"),
+  ]);
+  assert.doesNotMatch(page, /function (?:Karimi|TestProduction)/i);
+  assert.match(workflowDoc, /خاطره کریمی/);
+  assert.match(workflowDoc, /\?view=forms/);
+  assert.match(workflowDoc, /مسیر اختصاصی.*یافت نشد/);
+});
+
+// Preserve master-only regression cases during release integration.
+{
+const { default: assert } = await import("node:assert/strict");
+const { readFile } = await import("node:fs/promises");
+const { default: test } = await import("node:test");
+const { OFFICIAL_CRITERIA_GAP_MESSAGE, applyProductionEditorAction, canonicalizeProductionInspections, choosePersonnelId, resolveInProcessCriteria, validateProductionChildren } = await import("../app/lib/production-inspection.mjs");
+const targetFamilies = ["Trocar", "Stapler", "Polymer Clips"];
 test("Production UI/API use stable Personnel Master identity and normalized child rows", async () => {
   const [page, route] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
@@ -278,30 +326,4 @@ test("Production UI/API use stable Personnel Master identity and normalized chil
   assert.match(route, /result_type as resultType/);
   assert.doesNotMatch(forms, /resolveInProcessCriteria\([\s\S]{0,180},\s*\[\]\s*,?\s*\)/);
 });
-
-test("QC operational selectors and POST fail closed on Candidate or legacy templates", async () => {
-  const [page, route] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../app/api/qc-inspections/route.ts", import.meta.url), "utf8"),
-  ]);
-  assert.match(route, /governance_status TEXT NOT NULL DEFAULT 'Candidate'/);
-  assert.match(route, /erp_ready INTEGER NOT NULL DEFAULT 0/);
-  assert.match(route, /OFFICIAL_CONTROLLED_CURRENT = "Official Controlled Current"/);
-  assert.match(route, /template\.governanceStatus === OFFICIAL_CONTROLLED_CURRENT/);
-  assert.match(route, /Number\(template\.ready\) === 1/);
-  assert.match(page, /isOperationalQcTemplate/);
-  assert.match(page, /template\.productId === qcProduct\?\.id/);
-  assert.match(page, /template\.productFamily === qcProduct\?\.family/);
-  assert.match(page, /OFFICIAL_CRITERIA_GAP_MESSAGE/);
-});
-
-test("source has no invented Karimi/test-production form and documents the evidence-based shared path", async () => {
-  const [page, workflowDoc] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../docs/product/workflows.md", import.meta.url), "utf8"),
-  ]);
-  assert.doesNotMatch(page, /function (?:Karimi|TestProduction)/i);
-  assert.match(workflowDoc, /خاطره کریمی/);
-  assert.match(workflowDoc, /\?view=forms/);
-  assert.match(workflowDoc, /مسیر اختصاصی.*یافت نشد/);
-});
+}

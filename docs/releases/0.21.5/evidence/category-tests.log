@@ -1,0 +1,11 @@
+✔ finance categories include tools and support audited create rename removal and restore (307.6734ms)
+✔ finance category duplicates stale changes permissions and audit failure are rejected (208.495ms)
+✔ finance removed default category stays removed after reload and stale new entries cannot use it (208.0072ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1031.3043

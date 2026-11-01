@@ -1,0 +1,15 @@
+import {getD1} from '../../../db';
+import {requireSessionUser,canViewProductionData} from '../../../db/auth';
+import {canReadMonthlyPlan} from '../../lib/monthly-plan-policy.mjs';
+import {roleAllowsView} from '../../lib/role-policy.mjs';
+import {parsePlanScope,readPlanKpis} from '../../lib/report-plan-scope.mjs';
+
+export async function GET(request:Request){
+ const headers={'Cache-Control':'private, no-store'};
+ try{
+  const user=await requireSessionUser(request);
+  if(!canReadMonthlyPlan(user)||!roleAllowsView(user.roleTitle,'plan')||!canViewProductionData(user))return Response.json({error:'دسترسی برنامه ماهانه فعال نیست.'},{status:403,headers});
+  let scope;try{scope=parsePlanScope(new URL(request.url).searchParams);}catch(error){return Response.json({error:error instanceof Error?error.message:'دامنه گزارش معتبر نیست.'},{status:400,headers});}
+  return Response.json(await readPlanKpis(getD1(),scope),{headers});
+ }catch(error){const auth=error instanceof Error&&error.message==='AUTH_REQUIRED';return Response.json({error:auth?'ابتدا وارد سامانه شوید.':'خواندن کامل منابع گزارش انجام نشد؛ دوباره تلاش کنید.'},{status:auth?401:500,headers});}
+}
