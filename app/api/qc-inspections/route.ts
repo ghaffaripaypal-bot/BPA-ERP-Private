@@ -324,18 +324,6 @@ export async function POST(request: Request) {
         return Response.json({ error: "قالب رسمی با Product ID و خانواده دقیق محصول تطابق ندارد." }, { status: 400 });
       }
     }
-    const sourceOperatorPersonnelId = text(payload, "sourceOperatorPersonnelId");
-    const sourceOperatorRequired = action === "inspect-independent" && String(template.stage) === "in_process";
-    if (sourceOperatorRequired && !sourceOperatorPersonnelId) {
-      return Response.json({ error: "برای بازرسی حین تولید / مونتاژ، انتخاب اپراتور فعال از Personnel Master الزامی است." }, { status: 400 });
-    }
-    const sourceOperator = sourceOperatorPersonnelId
-      ? await d1.prepare("SELECT id, full_name as fullName FROM personnel WHERE id = ? AND is_active = 1")
-          .bind(sourceOperatorPersonnelId).first<{ id: string; fullName: string }>()
-      : null;
-    if (sourceOperatorPersonnelId && !sourceOperator) {
-      return Response.json({ error: "اپراتور انتخاب‌شده در Personnel Master فعال نیست." }, { status: 400 });
-    }
     const itemRows = await d1.prepare(`SELECT id, criterion, specification, result_type as resultType,
       min_value as minValue, max_value as maxValue, is_required as isRequired FROM qc_template_items
       WHERE template_id = ? ORDER BY sort_order`).bind(templateId).all<{ id: string; criterion: string; specification: string; resultType: string; minValue: number | null; maxValue: number | null; isRequired: number }>();
