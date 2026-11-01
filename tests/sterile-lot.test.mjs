@@ -23,6 +23,17 @@ async function fixture(){
  return{sql,api,call,payload,deny:()=>{deny=true;},race:()=>{race=true;}};
 }
 
+test('WH01 sterile dispatch rejects requested overstock before quantity rounding',async t=>{
+ const f=await fixture();t.after(()=>f.sql.close());
+ const before=f.sql.prepare('SELECT * FROM inventory_items ORDER BY id').all();
+ for(const quantity of [10.0004,'10.0000000000000000001']){
+  const r=await f.call({...f.payload,quantity});
+  assert.equal(r.status,400);assert.match((await r.json()).error,/موجودی.*کافی نیست/);
+ }
+ assert.deepEqual(f.sql.prepare('SELECT * FROM inventory_items ORDER BY id').all(),before);
+ for(const table of ['inventory_movements','sterile_dispatches','sterile_dispatch_events'])assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM '+table).get().n,0,table);
+});
+
 test('WH-02 missing-lot dispatch succeeds once with real stock movements and retains original lot and history',async t=>{
  const f=await fixture();t.after(()=>f.sql.close());
  const before=f.sql.prepare('SELECT id,lot_number FROM inventory_items ORDER BY id').all();

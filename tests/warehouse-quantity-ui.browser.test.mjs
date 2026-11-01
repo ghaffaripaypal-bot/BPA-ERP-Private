@@ -34,6 +34,7 @@ test('WH01 actual outbound field follows Lot, announces availability and rejects
   await quantity.fill('۲٫۵');assert.equal(await quantity.getAttribute('aria-invalid'),'false');assert.equal(await error.count(),0);assert.ok(await submit.isEnabled());
   await lot.selectOption('I2');
   assert.match(await help.innerText(),/۲٫۲۵.*کیلوگرم.*LOT-B/);assert.equal(await quantity.getAttribute('max'),'2.25');assert.equal(await quantity.getAttribute('aria-invalid'),'true');assert.ok(await submit.isDisabled());
+  await quantity.fill('۲٫۲۵۰۰۰۰۰۰۰۰۰۰۰۰۰۰۰۰۱');assert.equal(await quantity.getAttribute('aria-invalid'),'true');assert.ok(await submit.isDisabled());
   await quantity.fill('۲٫۲۵');assert.ok(await submit.isEnabled());
   await lot.selectOption('I-DUP');assert.equal(await p.locator('select[name="itemId"]').inputValue(),'I-DUP');
   assert.equal(await quantity.getAttribute('max'),'1');assert.ok(await submit.isDisabled());
@@ -45,4 +46,27 @@ test('WH01 actual outbound field follows Lot, announces availability and rejects
   assert.deepEqual(errors,[]);assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);await p.close();
  }
  await writeFile(out+'/checks.json',JSON.stringify({widths:[1440,390],synthetic:true,liveWrites:false,actualWarehouseView:true,lotChange:true,persianDecimal:true},null,2));
+});
+
+test('WH01 every warehouse type displays small stock accurately and blocks overdraw without a Lot',{timeout:180000},async t=>{
+ const directory='output/wh01-stock-guard-20261101';await mkdir(directory,{recursive:true});
+ const vite=await createServer({root:fileURLToPath(new URL('../',import.meta.url)),cacheDir:directory+'/vite-cache',configFile:false,appType:'spa',logLevel:'error',optimizeDeps:{entries:['tests/fixtures/warehouse-quantity.html']},server:{host:'127.0.0.1',port:0,watch:null}});
+ await vite.listen();t.after(()=>vite.close());
+ const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});t.after(()=>browser.close());
+ const types=['raw','cleanroom','assembly','injection','packaging','finished','label','scrap','consumable','general'];
+ for(const width of [1440,390])for(const type of types){
+  const p=await browser.newPage({viewport:{width,height:1000}});const errors=[];p.on('pageerror',e=>errors.push(e.message));
+  await p.goto(`http://127.0.0.1:${vite.httpServer.address().port}/tests/fixtures/warehouse-quantity.html?tiny=1&warehouseType=${type}`);
+  await p.locator('select[name="warehouseId"]').selectOption('A');await p.locator('select[name="itemId"]').selectOption('I-TINY');
+  const quantity=p.locator('input[name="quantity"]'),help=p.locator('#movement-quantity-help'),submit=quantity.locator('xpath=ancestor::form').locator('button[type="submit"]');
+  assert.match(await help.innerText(),/۰٫۰۰۰۲/,'small positive stock must never be displayed as zero: '+type);
+  assert.match(await p.locator('select[name="outboundLotItemId"] option[value="I-TINY"]').innerText(),/۰٫۰۰۰۲/);
+  assert.equal(await quantity.getAttribute('max'),'0.0002');
+  await quantity.fill('۰٫۰۰۰۳');assert.equal(await quantity.getAttribute('aria-invalid'),'true');assert.ok(await submit.isDisabled());
+  assert.match(await p.locator('#movement-quantity-error').innerText(),/بیشتر/);
+  await quantity.fill('۰٫۰۰۰۲');assert.ok(await submit.isEnabled());
+  assert.equal(await p.locator('input[type="hidden"][name="lotNumber"]').inputValue(),'','blank Lot policy is unchanged');
+  assert.deepEqual(errors,[]);await p.close();
+ }
+ await writeFile(directory+'/warehouse-ui-matrix.json',JSON.stringify({types,widths:[1440,390],cases:20,synthetic:true,liveWrites:false},null,2));
 });

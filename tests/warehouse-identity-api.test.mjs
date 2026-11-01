@@ -78,7 +78,7 @@ async function exercise(id, stocks, request, status, selectedId, {setup, race, r
     // Legacy catalog attachment is an existing ordinary bootstrap side effect;
     // finish it before measuring the requested movement, as in the copy probe.
     assert.equal((await post({action: '__identity_bootstrap__'})).status, 400);
-    setup?.(binding.database);
+    await setup?.(binding.database);
     let before = snapshot();
     let raced = false;
     if (race) {
@@ -196,6 +196,46 @@ for (const [field, value] of [['lot_number', 'NEW-LOT'], ['catalog_item_id', 'D'
 }
 test('direct overstock reports the selected Lot balance without pooling another Lot', () => exercise('overstock-lot', [stock('A', {qty: 1}), stock('B', {lot: 'LOT-2', qty: 100})], payload({itemId: 'A'}), 400, undefined, {
   rejectMessage: /Lot.*LOT-1.*1.*عدد/,
+}));
+
+// Scope by the selected physical row, including raw/component stock with no
+// Lot. Other warehouses must never provide headroom for this withdrawal.
+for (const type of ['raw','cleanroom','assembly','injection','packaging','finished','label','scrap','consumable','general']) {
+  for (const quantity of [2.2504, 2.25]) {
+    test(`WH01 ${type}: ${quantity > 2.25 ? 'rejects excess' : 'allows exact balance'} with blank Lot`, async () => {
+      const priorUser=context.user;
+      try {
+        await exercise(`all-warehouses-${type}-${quantity}`, [stock('A',{qty:2.25,lot:''}),stock('OTHER',{warehouse:'Z',qty:1000,lot:''})],
+          payload({itemId:'A',lotNumber:'',quantity}), quantity>2.25?400:201, quantity>2.25?undefined:'A', {
+            setup: async db => {
+              db.prepare('UPDATE warehouses SET warehouse_type=? WHERE id=?').run(type,'W');
+              if(['cleanroom','injection'].includes(type)) {
+                db.exec("INSERT OR IGNORE INTO factory_users(id,username,display_name,role_title) VALUES('usr-vahedi','synthetic-custodian','Synthetic custodian','انبار کلین‌روم')");
+                db.exec("UPDATE warehouses SET code='FIXTURE-PRIOR-CLEAN' WHERE code='WH-CLEAN'");
+                db.prepare('UPDATE warehouses SET code=?,keeper_user_id=? WHERE id=?').run(type==='cleanroom'?'WH-CLEAN':'WH-INJECTION','usr-vahedi','W');
+                if(type==='injection')db.prepare("UPDATE warehouses SET code='WH-CLEAN',keeper_user_id='usr-vahedi' WHERE id='Z'").run();
+                context.user={id:'usr-vahedi',displayName:'Synthetic custodian',roleTitle:'انبار کلین‌روم'};
+                // Finish the existing custody grant bootstrap for this newly
+                // configured fixture before taking the no-write snapshot.
+                assert.equal((await post({action:'__identity_bootstrap__'})).status,400);
+              }
+            },
+            ...(quantity>2.25?{rejectMessage:/کافی نیست.*2\.25.*عدد/}:{}),
+          });
+      } finally {context.user=priorUser;}
+    });
+  }
+}
+
+for(const quantity of ['2.2504','2.2504e0','2.2500000000000000001'])test('unrounded string overstock is rejected: '+quantity,()=>exercise('unrounded-'+quantity,[stock('A',{qty:2.25})],payload({itemId:'A',quantity}),400,undefined,{rejectMessage:/کافی نیست/}));
+test('decimal text beyond double precision cannot bypass the atomic guard',()=>exercise('text-exact-race',[stock('A',{qty:3})],payload({itemId:'A',quantity:'2.2500000000000000001'}),409,undefined,{
+ race:db=>db.prepare("UPDATE inventory_items SET current_qty=2.25 WHERE id='A'").run(),
+}));
+test('unrounded outbound bound survives a concurrent stock decrease',()=>exercise('unrounded-race',[stock('A',{qty:3})],payload({itemId:'A',quantity:2.2504}),409,undefined,{
+ race:db=>db.prepare("UPDATE inventory_items SET current_qty=2.2502 WHERE id='A'").run(),
+}));
+test('unrounded outbound bound survives a concurrent pooled reservation',()=>exercise('unrounded-reservation-race',[stock('A',{qty:3})],payload({itemId:'A',quantity:2.2504}),409,undefined,{
+ race:db=>db.exec("INSERT INTO stock_reservations(id,warehouse_id,catalog_item_id,item_name,quantity,fulfilled_qty,source_type,source_id,source_line_id,status,created_by_user_id,created_by_name) VALUES('R','W','C','Synthetic Part',0.7498,0,'fixture','fixture','line','active','synthetic-manager','Synthetic manager')"),
 }));
 test('two direct outgoing requests cannot jointly exceed the same physical Lot', async () => {
   const file = new URL('concurrent-outbound.sqlite', output);

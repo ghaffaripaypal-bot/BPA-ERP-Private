@@ -1,4 +1,5 @@
 import {purchaseQuantity} from './purchase-form.mjs';
+import {requiredOutboundStock} from './outbound-stock-quantity.mjs';
 export const warehouseQuantity = purchaseQuantity;
 
 /** @param {any} input */
@@ -9,9 +10,10 @@ export function warehouseFormReview(input) {
   const item=input.items.find(row=>row.id===input.itemId);
   if(!item || (input.stock && item.warehouseId!==input.sourceId))issues.push({target:'item',message:input.stock?'کالا را از فهرست همین انبار و Lot موردنظر انتخاب کنید.':'کالا را از فهرست مرکزی انبار انتخاب کنید.'});
   const quantity=warehouseQuantity(input.quantity);
+  const required=Number.isFinite(quantity)&&input.stock?requiredOutboundStock(input.quantity,quantity):quantity;
   if(!Number.isFinite(quantity))issues.push({target:'quantity',message:'مقدار مثبت وارد کنید؛ عدد فارسی و اعشاری قابل ثبت است.'});
-  else if(input.stock && item && (!Number.isFinite(Number(item.currentQty))||quantity>Number(item.currentQty)))issues.push({target:'quantity',message:'مقدار از ماندهٔ همین کالا / Lot بیشتر است.'});
-  else if(input.outbound && item?.outboundAvailability?.status==='known' && Number.isFinite(item.outboundAvailability.maxOutboundQty) && quantity>item.outboundAvailability.maxOutboundQty)issues.push({target:'quantity',message:'مقدار از ماندهٔ آزاد پس از رزرو همین کالا در انبار بیشتر است.'});
+  else if(input.stock && item && (!Number.isFinite(Number(item.currentQty))||required>Number(item.currentQty)))issues.push({target:'quantity',message:'مقدار از ماندهٔ همین کالا / Lot بیشتر است.'});
+  else if(input.outbound && item?.outboundAvailability?.status==='known' && Number.isFinite(item.outboundAvailability.maxOutboundQty) && required>item.outboundAvailability.maxOutboundQty)issues.push({target:'quantity',message:'مقدار از ماندهٔ آزاد پس از رزرو همین کالا در انبار بیشتر است.'});
   return issues;
 }
 

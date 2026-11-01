@@ -1,4 +1,5 @@
 import {readWarehouseAlerts} from '../../lib/system-alerts-read.mjs';
+import {requiredOutboundStock} from '../../lib/outbound-stock-quantity.mjs';
 import {reportWireRows} from '../../lib/report-time.mjs';
 import {readWarehouseLedgerFilters,warehouseLedgerPredicate,warehouseLedgerTypeSql,warehouseLedgerDateSql,warehouseLedgerSortDateSql} from '../../lib/warehouse-ledger-filters.mjs';
 import {warehouseOutboundAvailability} from '../../lib/warehouse-outbound-availability.mjs';
@@ -485,6 +486,10 @@ export async function POST(request: Request) {
       if (!warehouseId || !["in", "out", "return"].includes(movementType) || !qty || qty <= 0 || (!itemName && !requestedItemId && !requestedCatalogItemId) || !date) {
         return Response.json({ error: "نوع گردش، انبار، کالا، مقدار و تاریخ الزامی است." }, { status: 400 });
       }
+      // amount() validates the input and keeps the existing three-decimal ledger
+      // format. Rounding down must never authorize a request above actual stock;
+      // rounding up must still be covered by the physical deduction as well.
+      const requiredOutboundQty = movementType === "out" ? requiredOutboundStock(payload.quantity, qty) : 0;
       const warehouse = await d1.prepare("SELECT id, code, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE id = ? AND is_active = 1").bind(warehouseId).first<{ id: string; code: string; keeperUserId: string; keeperName: string }>();
       if (!warehouse) return Response.json({ error: "انبار فعال پیدا نشد." }, { status: 404 });
       const warehouseType=await d1.prepare("SELECT warehouse_type AS type FROM warehouses WHERE id=?").bind(warehouseId).first<{type:string}>();
@@ -523,12 +528,12 @@ export async function POST(request: Request) {
       const injectionStockGuard=item?await injectionOutputGenericStockGuard(d1,item.id):null;
       if (movementType === "out") {
         if (!item) return Response.json({ error: "کالا / Lot انتخاب‌شده در این انبار موجود نیست؛ از موجودی همین انبار انتخاب کنید." }, { status: 400 });
-        if (Number(item.currentQty) < qty) return Response.json({ error: `موجودی همین کالا / Lot برای خروج کافی نیست؛ ماندهٔ Lot «${item.lotNumber || "ثبت نشده"}» در این انبار: ${item.currentQty} ${item.unit}.` }, { status: 400 });
+        if (Number(item.currentQty) < requiredOutboundQty) return Response.json({ error: `موجودی همین کالا / Lot برای خروج کافی نیست؛ ماندهٔ Lot «${item.lotNumber || "ثبت نشده"}» در این انبار: ${item.currentQty} ${item.unit}.` }, { status: 400 });
         const totals = await d1.prepare(`SELECT
           (SELECT COALESCE(SUM(current_qty), 0) FROM inventory_items WHERE warehouse_id = ? AND item_name = ?) as onHand,
           (SELECT COALESCE(SUM(MAX(quantity - fulfilled_qty, 0)), 0) FROM stock_reservations WHERE warehouse_id = ? AND item_name = ? AND status = 'active') as reserved`)
           .bind(warehouseId, itemName, warehouseId, itemName).first<{ onHand: number; reserved: number }>();
-        if (Number(totals?.onHand || 0) - Number(totals?.reserved || 0) < qty) return Response.json({ error: "بخشی از موجودی برای درخواست مونتاژ رزرو شده و قابل خروج آزاد نیست." }, { status: 409 });
+        if (Number(totals?.onHand || 0) - Number(totals?.reserved || 0) < requiredOutboundQty) return Response.json({ error: "بخشی از موجودی برای درخواست مونتاژ رزرو شده و قابل خروج آزاد نیست." }, { status: 409 });
       }
       if (!item) {
         if (movementType === "out") return Response.json({ error: "کالای انتخاب‌شده در این انبار وجود ندارد." }, { status: 400 });
@@ -557,11 +562,11 @@ export async function POST(request: Request) {
           .bind(item.id, warehouseId, item.catalogItemId, item.itemName, item.lotNumber, item.unit)] : []),
         ...(movementType === 'out' ? [await qcStockMovementGuard(d1,itemName,lot)] : []),
         stockResultGuard(d1, item.id, warehouseId, delta),
-        stockTransactionGuard(d1, item.id, warehouseId, movementType === "out" ? qty : 0),
+        stockTransactionGuard(d1, item.id, warehouseId, requiredOutboundQty),
         ...(movementType === "out" ? [d1.prepare(`SELECT CASE WHEN
           (SELECT COALESCE(SUM(current_qty), 0) FROM inventory_items WHERE warehouse_id = ? AND item_name = ?) -
           (SELECT COALESCE(SUM(MAX(quantity - fulfilled_qty, 0)), 0) FROM stock_reservations WHERE warehouse_id = ? AND item_name = ? AND status = 'active') >= ?
-          THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(warehouseId, itemName, warehouseId, itemName, qty)] : []),
+          THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(warehouseId, itemName, warehouseId, itemName, requiredOutboundQty)] : []),
         d1.prepare("UPDATE inventory_items SET current_qty = current_qty + ?, unit = ?, supplier = CASE WHEN ? <> '' THEN ? ELSE supplier END, last_movement_at = ? WHERE id = ?")
           .bind(delta, unit, text(payload, "supplier"), text(payload, "supplier"), date, item.id),
         d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, supplier, lot_number, movement_date,

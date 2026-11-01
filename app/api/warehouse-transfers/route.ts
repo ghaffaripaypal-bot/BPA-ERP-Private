@@ -1,4 +1,5 @@
 import {exactTransferAvailability,exactTransferBalance} from '../../lib/warehouse-transfer-exact.mjs';
+import {requiredOutboundStock} from '../../lib/outbound-stock-quantity.mjs';
 import { stockResultGuard } from "../../lib/stock-transaction-guard.mjs";
 import { warehouseActionScope, transferCapabilities } from "../../../db/warehouse-access";
 import { getD1 } from "../../../db";
@@ -151,10 +152,11 @@ export async function POST(request: Request) {
       const quantity = amount(payload, "quantity");
       const movementDate = text(payload, "movementDate");
       if (!sourceWarehouseId || !targetWarehouseId || sourceWarehouseId === targetWarehouseId || !itemId || quantity <= 0 || !movementDate) return Response.json({ error: "مبدا، مقصد، کالا، مقدار و تاریخ حواله الزامی است." }, { status: 400 });
+      const requiredSourceQty = requiredOutboundStock(payload.quantity, quantity);
       if (!await hasWarehouseAccess(d1, user, sourceWarehouseId)) return Response.json({ error: "برای درخواست حواله از این انبار دسترسی ندارید." }, { status: 403 });
       const item = await d1.prepare("SELECT id, item_name as itemName, unit, lot_number as lotNumber, supplier, current_qty as currentQty FROM inventory_items WHERE id = ? AND warehouse_id = ?").bind(itemId, sourceWarehouseId).first<{ id: string; itemName: string; unit: string; lotNumber: string; supplier: string; currentQty: number }>();
-      if (!item || Number(item.currentQty) < quantity) return Response.json({ error: "کالای انتخابی یا موجودی آن در انبار مبدا کافی نیست." }, { status: 400 });
-      const availability=await exactTransferAvailability(d1,item.id,sourceWarehouseId,quantity);
+      if (!item || Number(item.currentQty) < requiredSourceQty) return Response.json({ error: "کالای انتخابی یا موجودی آن در انبار مبدا کافی نیست." }, { status: 400 });
+      const availability=await exactTransferAvailability(d1,item.id,sourceWarehouseId,requiredSourceQty);
       const target = await warehouse(d1, targetWarehouseId);
       if (!target) return Response.json({ error: "انبار مقصد فعال نیست." }, { status: 400 });
       const qcStatus = ["WH-CLEAN", "WH-PACK", "WH-FIN"].includes(target.code) ? "pending" : "not_required";

@@ -3,6 +3,7 @@ import {qcStockMovementGuard,qcMovementErrorResponse} from '../../lib/qc-receipt
 import { getD1 } from "../../../db";
 import { AuthUser, isProductionManager, requireRolePermission, requireSessionUser, hasRolePermission } from "../../../db/auth";
 import { stockTransactionGuard, isStockTransactionConflict } from "../../lib/stock-transaction-guard.mjs";
+import {requiredOutboundStock} from '../../lib/outbound-stock-quantity.mjs';
 import { env } from "cloudflare:workers";
 import { ensureSterileCaseSchema, resolveSterileWarehouseAccess, loadSterileCase, sterileCaseWriteGuard, sterileCaseEvent, sterileDocumentTypes, requiredSterileDocuments } from "../../lib/sterile-case.mjs";
 
@@ -99,6 +100,7 @@ export async function POST(request: Request) {
       return Response.json({ error: "محصول، تعداد، تاریخ خروج، مقصد استریل و تحویل‌گیرنده الزامی است." }, { status: 400 });
     }
     const warehouseId = access.warehouse.id;
+    const requiredStock = requiredOutboundStock(payload.quantity, quantity);
     const warehouseKeeperId = access.warehouse.keeperUserId;
     const warehouseKeeperName = access.warehouse.keeperName;
     const operation = await beginOperation(d1, request, user.id, "sterile:create", payload);
@@ -106,7 +108,7 @@ export async function POST(request: Request) {
     const item = await d1.prepare(`SELECT id, item_name as itemName, unit, lot_number as lotNumber,
       current_qty as currentQty FROM inventory_items WHERE id = ? AND warehouse_id = ? LIMIT 1`)
       .bind(inventoryItemId, warehouseId).first<{ id: string; itemName: string; unit: string; lotNumber: string; currentQty: number }>();
-    if (!item || Number(item.currentQty) < quantity) return Response.json({ error: "موجودی Lot انتخاب‌شده برای این خروج کافی نیست." }, { status: 400 });
+    if (!item || Number(item.currentQty) < requiredStock) return Response.json({ error: "موجودی Lot انتخاب‌شده برای این خروج کافی نیست." }, { status: 400 });
     if (item.unit === "عدد" && !Number.isInteger(quantity)) return Response.json({ error: "تعداد خروج برای واحد «عدد» باید عدد صحیح باشد." }, { status: 400 });
     const id = `STD-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
     const dispatchNo = `ST-${String(Date.now()).slice(-9)}`;
@@ -116,7 +118,7 @@ export async function POST(request: Request) {
     const notes = String(payload.notes || "").trim();
     await operation.commit([
       await qcStockMovementGuard(d1,item.itemName,item.lotNumber),
-      stockTransactionGuard(d1, item.id, warehouseId, quantity),
+      stockTransactionGuard(d1, item.id, warehouseId, requiredStock),
       d1.prepare(`INSERT INTO sterile_dispatches (id, dispatch_no, warehouse_id, inventory_item_id,
         item_name, unit, quantity, lot_number, dispatch_date, dispatch_time, destination_name,
         waybill_no, recipient_name, driver_name, vehicle_plate, notes, created_by_user_id, created_by_name,status)

@@ -45,6 +45,15 @@ test('zero, negative and excessive outgoing quantities retain business validatio
  for(const quantity of [0,-1,102]){const before=snapshot();const response=await post(api,{...movement(),movementType:'out',quantity});assert.equal(response.status,400,await response.text());assert.deepEqual(snapshot(),before);}
 });
 
+test('transfer cannot round an overstock request down to the available source balance',async()=>{
+ fixture();db.exec("UPDATE inventory_items SET current_qty=2.25 WHERE id='stock'");
+ const before=snapshot();
+ for(const quantity of [2.2504,'2.2500000000000000001']){
+  const response=await post(transfers,{action:'create',sourceWarehouseId:'clean',targetWarehouseId:'assembly',itemId:'stock',quantity,movementDate:'1405/08/01'});
+  assert.equal(response.status,400);assert.match((await response.json()).error,/موجودی.*کافی نیست/);assert.deepEqual(snapshot(),before);
+ }
+});
+
 test('safe large whole quantities remain valid without a new business cap',async()=>{
  fixture();for(const quantity of ['10000000000000',String(Number.MAX_SAFE_INTEGER)]){
  const response=await post(api,{...movement(),itemId:'',itemName:'large '+quantity,quantity});assert.equal(response.status,400); // Unknown catalog identity still uses its original guard.

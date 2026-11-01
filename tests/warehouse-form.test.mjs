@@ -25,6 +25,12 @@ test('incoming catalog selection requires a known identity without imposing an o
   assert.deepEqual(warehouseFormReview({...input,transfer:false,stock:false,quantity:100}),[]);
   assert.ok(warehouseFormReview({...input,transfer:false,stock:false,itemId:'MISSING'}).length);
 });
+
+test('outbound form rejects decimal text above stock even when Number rounds it to the balance',()=>{
+ const items=[{...stock[0],currentQty:2.25}];
+ for(const quantity of ['2.2500000000000000001','۲٫۲۵۰۰۰۰۰۰۰۰۰۰۰۰۰۰۰۰۱'])assert.ok(warehouseFormReview({...input,items,quantity,outbound:true}).some(i=>i.target==='quantity'));
+ assert.deepEqual(warehouseFormReview({...input,items,quantity:'۲٫۲۵',outbound:true}),[]);
+});
 test('cleanroom handover supports partial rows, Persian quantities and aggregate cap across identical stock',()=>{
   const request={lines:[line,{...line,id:'L2'}]};
   assert.deepEqual(deliveryReview(request,stock,{L:{inventoryItemId:'S',quantity:'۴٫۵'}}),[]);

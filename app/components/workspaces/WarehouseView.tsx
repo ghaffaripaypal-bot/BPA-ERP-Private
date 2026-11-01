@@ -2083,7 +2083,7 @@ export function WarehouseView({
                       {catalogItems.find((row) => row.id === item.catalogItemId)
                         ?.code || "—"}{" "}
                       · {item.itemName} · Lot: {item.lotNumber || "—"} · مانده:{" "}
-                      {formatNumber(item.currentQty)} {item.unit}
+                      {formatStockQuantity(item.currentQty)} {item.unit}
                     </option>
                   ))}
                 </select>
@@ -2154,7 +2154,7 @@ export function WarehouseView({
                 aria-describedby={`movement-quantity-help${movementQuantityError?" movement-quantity-error":""}`}
                 required
               />
-              <small id="movement-quantity-help" aria-live="polite" style={{display:"block"}}>{movementType==="out" ? selectedMovementItem ? `ماندهٔ فیزیکی همین Lot: ${formatNumber(selectedMovementItem.currentQty)} ${selectedMovementItem.unit} · Lot: ${selectedMovementItem.lotNumber || "ثبت نشده"} · ${outboundAvailability?.status==="known" ? `رزرو کل همین کالا در انبار: ${formatNumber(outboundAvailability.pooledReservedQty??0)} ${selectedMovementItem.unit} · ماندهٔ آزاد کل همین کالا در انبار: ${formatNumber(outboundAvailability.pooledAvailableQty??0)} ${selectedMovementItem.unit} · حداکثر قابل خروج: ${formatNumber(outboundMax??0)} ${selectedMovementItem.unit}` : `ماندهٔ آزاد پس از رزرو: نامشخص؛ ${outboundAvailability?.reason || "اطلاعات کامل رزرو در دسترس نیست."} · سقف فیزیکی همین Lot: ${formatNumber(selectedMovementItem.currentQty)} ${selectedMovementItem.unit}`}` : "برای نمایش حداکثر قابل خروج، کالا / Lot را انتخاب کنید." : "مقدار مثبت وارد کنید؛ عدد فارسی و اعشاری پذیرفته می‌شود."}</small>
+              <small id="movement-quantity-help" aria-live="polite" style={{display:"block"}}>{movementType==="out" ? selectedMovementItem ? `ماندهٔ فیزیکی همین Lot: ${formatStockQuantity(selectedMovementItem.currentQty)} ${selectedMovementItem.unit} · Lot: ${selectedMovementItem.lotNumber || "ثبت نشده"} · ${outboundAvailability?.status==="known" ? `رزرو کل همین کالا در انبار: ${formatStockQuantity(outboundAvailability.pooledReservedQty??0)} ${selectedMovementItem.unit} · ماندهٔ آزاد کل همین کالا در انبار: ${formatStockQuantity(outboundAvailability.pooledAvailableQty??0)} ${selectedMovementItem.unit} · حداکثر قابل خروج: ${formatStockQuantity(outboundMax??0)} ${selectedMovementItem.unit}` : `ماندهٔ آزاد پس از رزرو: نامشخص؛ ${outboundAvailability?.reason || "اطلاعات کامل رزرو در دسترس نیست."} · سقف فیزیکی همین Lot: ${formatStockQuantity(selectedMovementItem.currentQty)} ${selectedMovementItem.unit}`}` : "برای نمایش حداکثر قابل خروج، کالا / Lot را انتخاب کنید." : "مقدار مثبت وارد کنید؛ عدد فارسی و اعشاری پذیرفته می‌شود."}</small>
               {movementQuantityError && <small id="movement-quantity-error" className="form-error" role="alert" style={{display:"block"}}>{movementQuantityError}</small>}
             </label>
             <label>
@@ -2178,7 +2178,7 @@ export function WarehouseView({
                   onChange={event=>{setMovementItemId(event.target.value);setMovementError("");}}>
                   <option value="">ابتدا کالا را انتخاب کنید</option>
                   {outboundLotItems.map(item=><option key={item.id} value={item.id}>
-                    {item.lotNumber || "Lot ثبت نشده"} · مانده: {formatNumber(item.currentQty)} {item.unit} · {item.id}
+                    {item.lotNumber || "Lot ثبت نشده"} · مانده: {formatStockQuantity(item.currentQty)} {item.unit} · {item.id}
                   </option>)}
                 </select>
                 <input type="hidden" name="lotNumber" value={selectedMovementItem?.lotNumber || ""} />
@@ -2224,7 +2224,7 @@ export function WarehouseView({
               <textarea name="notes" placeholder="علت، مقصد یا توضیح تکمیلی" />
             </label>
           </div>
-          {movementType==="out" && selectedMovementItem && <p className="context-strip">ماندهٔ این کالا / Lot: {formatNumber(selectedMovementItem.currentQty)} {selectedMovementItem.unit}</p>}
+          {movementType==="out" && selectedMovementItem && <p className="context-strip">ماندهٔ این کالا / Lot: {formatStockQuantity(selectedMovementItem.currentQty)} {selectedMovementItem.unit}</p>}
           <FormReview issues={movementIssues} formRef={movementFormRef} busy={saving}/>
           <p className="form-hint">
             تاریخ ثبت، همان تاریخ واقعی گردش ورود، خروج یا برگشت کالا است.
