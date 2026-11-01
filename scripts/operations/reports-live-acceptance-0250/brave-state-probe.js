@@ -1,0 +1,1 @@
+console.log("BPA_STATE "+JSON.stringify({guard:!!window.__BPA_RO,kpis:!!window.__BPA_RO?.kpis,pending:window.__BPA_RO?.pending,responses:window.__BPA_RO?.responses.map(r=>({path:r.path,status:r.status,bodyComplete:!!r.endMs,invalidJSON:!!r.invalidJSON})),blocked:window.__BPA_RO?.blocked,errors:window.__BPA_RO?.errors}))

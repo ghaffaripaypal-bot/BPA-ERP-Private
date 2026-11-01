@@ -1,0 +1,1322 @@
+{
+  "date": "2026-11-01",
+  "timezone": "Asia/Tehran",
+  "outcome": "PARTIAL_BLOCKED_LOCAL_OBSERVATION",
+  "baseCommit": "fd93dd27c50a2727091b330bdcebfddb25b4415d",
+  "expectedRuntimeCommit": "bf15f5700a2f0141462871583f689098a5edbff2",
+  "versionVisibleBeforeAcceptance": "v0.25.0",
+  "runtimeCommitCurrentLiveHashVerified": false,
+  "ownerRole": "manager-owner (id comparison verified; no name retained)",
+  "criteriaCounts": {
+    "PASS": 2,
+    "FAIL": 0,
+    "NOT-TESTABLE": 58
+  },
+  "preconditions": [
+    {
+      "id": "PRE-AUTH",
+      "status": "PASS",
+      "evidence": "../../output/reports-live-acceptance-v0250-20261101/authenticated-get-preflight.json",
+      "reason": "GET احرازشده با پاسخ۲۰۰ و تأیید حساب مالک در Brave موجود"
+    },
+    {
+      "id": "PRE-OBSERVATION",
+      "status": "FAIL",
+      "evidence": "../../output/reports-live-acceptance-v0250-20261101/final-browser-state.json",
+      "reason": "پس از تغییر نما، window.__BPA_RO دیگر حاضر نبود؛ گارد و ثبت نتایج در document تازه قابل تأیید نیست.",
+      "childBead": "bpa_erp-apk.4.9.4.1"
+    }
+  ],
+  "performance": {
+    "cold": {
+      "status": "NOT-TESTABLE",
+      "reason": "تصمیم صریح مالک: همین نشست موجود، بدون context تازه",
+      "validSamples": 0,
+      "medianMs": null,
+      "p95Ms": null
+    },
+    "warm": {
+      "status": "NOT-TESTABLE",
+      "reason": "warm batch شروع شد ولی هیچ نمونهٔ قابل بازیابی و اعتبارسنجی باقی نماند؛ زمان‌ها حدس زده نمی‌شوند.",
+      "validSamples": 0,
+      "medianMs": null,
+      "p95Ms": null
+    },
+    "targetMs": 2000,
+    "skeletonTargetMs": 200,
+    "serverCold": "UNKNOWN",
+    "network": {
+      "interfacesUp": [
+        "Wi-Fi",
+        "happ-default-tun SocksTunnel Tunnel"
+      ],
+      "vpnOrTunnelPresent": true,
+      "vpnEgressLocation": "UNKNOWN",
+      "throttling": "none"
+    }
+  },
+  "noCurrentLiveSlaResult": true,
+  "historicalRemoteRootCause": "UNKNOWN",
+  "sourcePdf": "اصل PDF در مسیر ثبت‌شده و محل‌های جستجوی محلی یافت نشد؛ متن مؤثر ۶۰ معیار و SHA سند از requirements.json خوانده شد.",
+  "sourcePdfExpectedSha256": "cedd420f8ab8fece165c7d27120d1231cfd0f1c70a3065140e108da03db75d23",
+  "reports": [
+    {
+      "id": "RPT-01",
+      "title": "ساعت سربرگ و قالب زمان ناهمگون",
+      "pdfPages": [
+        3,
+        4
+      ],
+      "criteria": [
+        {
+          "id": "RPT-01-AC-01",
+          "check": "ساعت سربرگ مستقل از timezone مرورگر/سرور همیشه Asia/Tehran باشد.",
+          "status": "NOT-TESTABLE",
+          "reason": "تغییر timezone و انطباق ساعت سربرگ با مرجع در این تلاش بررسی نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-01-AC-02",
+          "check": "سربرگ، آخرین دریافت، تاریخچه و timestamp همه گزارش‌ها در یک لحظه یک زمان تهران با اختلاف تیک چندثانیه داشته باشند؛ معیار صریح PDF کمتر از یک دقیقه است.",
+          "status": "NOT-TESTABLE",
+          "reason": "مقایسه هم‌زمان تمام نقاط زمان انجام نشد؛ فقط Date پاسخ GET محفوظ است.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-01-AC-03",
+          "check": "قالب تمام تاریخ/زمان گزارش YYYY/MM/DD HH:MM:SS با صفر پیشرو باشد.",
+          "status": "NOT-TESTABLE",
+          "reason": "قالب تمام timestampهای رابط بررسی نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-01-AC-04",
+          "check": "ساعت دستگاه منحرف با offset زمان سرور همگام شود؛ Date header یا API معتبر.",
+          "status": "NOT-TESTABLE",
+          "reason": "آزمون انحراف ساعت دستگاه انجام نشد و ساعت سیستم تغییر نکرد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-01-AC-05",
+          "check": "timestamp API ISO8601 با UTC/offset صریح باشد؛ تبدیل تهران فقط نمایش.",
+          "status": "NOT-TESTABLE",
+          "reason": "Date header دارای GMT است؛ این شاهد به‌تنهایی ISO8601 بدنهٔ تمام APIها را ثابت نمی‌کند.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-01-AC-06",
+          "check": "محاسبات دستی offset حذف و formatter مشترک با hourCycle h23 استفاده شود.",
+          "status": "NOT-TESTABLE",
+          "reason": "حذف offset دستی و formatter مشترک از مشاهدهٔ این تلاش اثبات نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-01-AC-07",
+          "check": "تغییر TZ سیستم به UTC یا اروپا زمان سربرگ را تغییر ندهد.",
+          "status": "NOT-TESTABLE",
+          "reason": "timezone سیستم یا مرورگر تغییر نکرد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-01-AC-08",
+          "check": "تست واحد formatter در TZ=UTC و Europe/Berlin و Asia/Tehran یکسان و در CI پاس شود.",
+          "status": "NOT-TESTABLE",
+          "reason": "CI و آزمون formatter چند timezone در این تلاش اجرا یا پذیرش نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        }
+      ]
+    },
+    {
+      "id": "RPT-02",
+      "title": "ناهمخوانی دامنه KPI برنامه و تولید",
+      "pdfPages": [
+        5,
+        6
+      ],
+      "criteria": [
+        {
+          "id": "RPT-02-AC-01",
+          "check": "هر کارت KPI و جدول دامنه مؤثر/فیلتر صریح از داده API نه متن ثابت نشان دهد.",
+          "status": "NOT-TESTABLE",
+          "reason": "دامنه API روشن است؛ تصویر و tooltip تمام کارت‌ها ثبت نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/kpi-api.json",
+              "label": "پاسخ GET ماسک‌شدهٔ فعلی"
+            },
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-02-AC-02",
+          "check": "پیش‌فرض ماه جاری و برنامه فعال همان ماه باشد.",
+          "status": "PASS",
+          "reason": "پیش‌فرض GET: period=1405/08، include_overdue=false و plan_status=active؛ ۴ ردیف همگی در همان ماه.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/kpi-api.json",
+              "label": "پاسخ GET ماسک‌شدهٔ فعلی"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-02-AC-03",
+          "check": "گزینه صریح شامل برنامه‌های باز ماه‌های گذشته با برچسب/جدول مشخص باشد.",
+          "status": "NOT-TESTABLE",
+          "reason": "GET معوقه ۱۴ برنامه برگرداند؛ نمایش برچسب و جدول معوقه در رابط بررسی نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/kpi-api.json",
+              "label": "پاسخ GET ماسک‌شدهٔ فعلی"
+            },
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-02-AC-04",
+          "check": "برای scope یکسان تعداد برنامه، هدف و تولید در گزارش و PPC/پیشرفت دقیقاً برابر باشند.",
+          "status": "NOT-TESTABLE",
+          "reason": "برابری هم‌زمان گزارش/PPC/پیشرفت بررسی نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/kpi-api.json",
+              "label": "پاسخ GET ماسک‌شدهٔ فعلی"
+            },
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-02-AC-05",
+          "check": "سرویس واحد KPI با period/include_overdue/product_id مبنا باشد.",
+          "status": "NOT-TESTABLE",
+          "reason": "پارامترها در پاسخ حضور دارند؛ استفادهٔ همه مصرف‌کننده‌ها از سرویس واحد در این تلاش اثبات نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/kpi-api.json",
+              "label": "پاسخ GET ماسک‌شدهٔ فعلی"
+            },
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-02-AC-06",
+          "check": "scope و plan_count در پاسخ موجود باشد.",
+          "status": "PASS",
+          "reason": "در هر دو پاسخ scope و plan_count موجودند؛ plan_count با تعداد plans برابر است: ۴ و ۱۴.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/kpi-api.json",
+              "label": "پاسخ GET ماسک‌شدهٔ فعلی"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-02-AC-07",
+          "check": "period و include_overdue در URL و لینک‌ها و Excel/PDF یکسان باشد.",
+          "status": "NOT-TESTABLE",
+          "reason": "دامنه در URL نمای فعلی دیده شد؛ Back و اشتراک و Excel/PDF بررسی نشدند.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/kpi-api.json",
+              "label": "پاسخ GET ماسک‌شدهٔ فعلی"
+            },
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-02-AC-08",
+          "check": "تولید کلین‌روم مبنای اعلام بسته‌بندی و برنامه مبنای خروج اعلام‌شده با یادداشت متقابل/لینک توضیح داده شود.",
+          "status": "NOT-TESTABLE",
+          "reason": "production_basis در API مشخص است؛ یادداشت متقابل و دامنه کلین‌روم در رابط بررسی نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/kpi-api.json",
+              "label": "پاسخ GET ماسک‌شدهٔ فعلی"
+            },
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-02-AC-09",
+          "check": "تعریف مکتوب شاخص‌ها و tooltip وجود داشته باشد.",
+          "status": "NOT-TESTABLE",
+          "reason": "تعریف و tooltip در رابط بررسی نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/kpi-api.json",
+              "label": "پاسخ GET ماسک‌شدهٔ فعلی"
+            },
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-02-AC-10",
+          "check": "تست seeded برابری endpointها برای scope برابر در CI باشد.",
+          "status": "NOT-TESTABLE",
+          "reason": "آزمون seeded/CI این تلاش اجرا نشد؛ شواهد قدیمی پذیرش فعلی نیستند.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/kpi-api.json",
+              "label": "پاسخ GET ماسک‌شدهٔ فعلی"
+            },
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-02-AC-11",
+          "check": "fixture تاریخی ماه آبان 1405: 14 برنامه،48072 هدف،13409 تولید؛ با گذشته AP0506-03 برچسب معوقه و15/56072/14409؛ این اعداد فقط fixture سند هستند.",
+          "status": "NOT-TESTABLE",
+          "reason": "اعداد سند fixture هستند؛ برای آزمون زنده هیچ fixture یا دادهٔ ساختگی وارد نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/kpi-api.json",
+              "label": "پاسخ GET ماسک‌شدهٔ فعلی"
+            },
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        }
+      ]
+    },
+    {
+      "id": "RPT-03",
+      "title": "پیشرفت بالای صد درصد",
+      "pdfPages": [
+        6,
+        7
+      ],
+      "criteria": [
+        {
+          "id": "RPT-03-AC-01",
+          "check": "عرض پیشرفت از100% تجاوز نکند.",
+          "status": "NOT-TESTABLE",
+          "reason": "عرض و جعبهٔ پیشرفت بررسی نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/kpi-api.json",
+              "label": "پاسخ GET ماسک‌شدهٔ فعلی"
+            },
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-03-AC-02",
+          "check": "116.6% نشان متمایز مازاد+16.6% داشته و مقدار دقیق در tooltip بماند.",
+          "status": "NOT-TESTABLE",
+          "reason": "API دارای ردیف بالای ۱۰۰٪ است؛ نشان و tooltip آن در رابط پذیرش نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/kpi-api.json",
+              "label": "پاسخ GET ماسک‌شدهٔ فعلی"
+            },
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-03-AC-03",
+          "check": "فیلتر یا مرتب‌سازی مازاد تولید فراهم باشد.",
+          "status": "NOT-TESTABLE",
+          "reason": "فیلتر و مرتب‌سازی مازاد در رابط بررسی نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/kpi-api.json",
+              "label": "پاسخ GET ماسک‌شدهٔ فعلی"
+            },
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-03-AC-04",
+          "check": "همان رفتار/کامپوننت در پیشرفت برنامه تولید برقرار باشد.",
+          "status": "NOT-TESTABLE",
+          "reason": "رفتار مشترک نمای پیشرفت بررسی نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/kpi-api.json",
+              "label": "پاسخ GET ماسک‌شدهٔ فعلی"
+            },
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        }
+      ]
+    },
+    {
+      "id": "RPT-04",
+      "title": "پیش‌فرض دستور بدون خروجی و انتخابگر بی‌جستجو",
+      "pdfPages": [
+        8,
+        9
+      ],
+      "criteria": [
+        {
+          "id": "RPT-04-AC-01",
+          "check": "ورود پیش‌فرض آخرین دستور دارای خروجی قابل قبول>0 یا بسته‌بندی>0 و جدول معنادار باشد.",
+          "status": "NOT-TESTABLE",
+          "reason": "نمای انحراف مصرف پس از مانع ابزار بررسی نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-04-AC-02",
+          "check": "گزینه فقط دستورهای دارای خروجی در فیلتر، پیش‌فرض فعال باشد.",
+          "status": "NOT-TESTABLE",
+          "reason": "پیش‌فرض فیلتر خروجی در رابط بررسی نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-04-AC-03",
+          "check": "combobox کد/محصول/تاریخ را جستجو و خروجی هر گزینه را نشان دهد.",
+          "status": "NOT-TESTABLE",
+          "reason": "جستجو و خروجی گزینه‌ها در رابط بررسی نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-04-AC-04",
+          "check": "بدون خروجی با برچسب خاکستری بدون خروجی مشخص باشد.",
+          "status": "NOT-TESTABLE",
+          "reason": "گزینهٔ بدون خروجی در رابط بررسی نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-04-AC-05",
+          "check": "انتخاب دستور بدون خروجی پیام علت و لینک فرم ثبت تولید بدهد؛ هشت ردیف — نمایش ندهد.",
+          "status": "NOT-TESTABLE",
+          "reason": "پیام و لینک بدون خروجی بررسی نشد؛ فرم تولید باز یا ثبت نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-04-AC-06",
+          "check": "دستور انتخابی wo در URL و Back/اشتراک کار کند.",
+          "status": "NOT-TESTABLE",
+          "reason": "انتخاب، URL، Back و اشتراک بررسی نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        }
+      ]
+    },
+    {
+      "id": "RPT-05",
+      "title": "هشدار تنظیمات غالب و کندی هشدارها",
+      "pdfPages": [
+        10,
+        11
+      ],
+      "criteria": [
+        {
+          "id": "RPT-05-AC-01",
+          "check": "هشدار تکمیل داده پایه بدون حد سفارش و موارد مشابه در بخش collapsed چک‌لیست تکمیل تنظیمات انتهای صفحه یا صفحه داده پایه جدا شود.",
+          "status": "NOT-TESTABLE",
+          "reason": "صفحه هشدارها به پذیرش معتبر نرسید.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-05-AC-02",
+          "check": "کارت‌های جمع‌بندی اصلی فقط اقدامات عملیاتی؛ تعداد تنظیمات جدا باشد.",
+          "status": "NOT-TESTABLE",
+          "reason": "کارت‌های عملیاتی و تنظیمات شمارش نشدند.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-05-AC-03",
+          "check": "کارت بدون حد سفارش در جمع موارد باز اصلی حساب نشود؛ تنظیمات جداگانه شمارش شود.",
+          "status": "NOT-TESTABLE",
+          "reason": "تفکیک شمارش حد سفارش در رابط بررسی نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-05-AC-04",
+          "check": "ترتیب فوری توقف خط/کسری، امروز، برنامه‌ریزی، تنظیمات با نشان شدت باشد.",
+          "status": "NOT-TESTABLE",
+          "reason": "ترتیب شدت و گروه‌ها بررسی نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-05-AC-05",
+          "check": "snapshot هشدار با بازحساب دوره‌ای/رویداد و زمان آخرین به‌روزرسانی نمایان باشد.",
+          "status": "NOT-TESTABLE",
+          "reason": "snapshot و زمان آخرین بازحساب در رابط بررسی نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-05-AC-06",
+          "check": "skeleton کمتر از200ms و محتوای کامل کمتر از2s باشد.",
+          "status": "NOT-TESTABLE",
+          "reason": "مالک cold واقعی را با همین نشست NOT-TESTABLE انتخاب کرد؛ warm معتبر نیز صفر است. skeleton، میانه و p95 نامشخص‌اند؛ هیچ SLA فعلی PASS یا FAIL نشده است.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-05-AC-07",
+          "check": "کل عملیاتی+تنظیمات با مجموع کارت‌ها همچنان برابر باشد.",
+          "status": "NOT-TESTABLE",
+          "reason": "برابری کارت‌ها و شمارش‌ها بررسی نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-05-AC-08",
+          "check": "مسئول پیگیری و اقدام بعدی و CTA هر کارت حفظ شود.",
+          "status": "NOT-TESTABLE",
+          "reason": "مسئول، اقدام بعدی و CTA بررسی نشدند؛ هیچ اقدام تجاری کلیک نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        }
+      ]
+    },
+    {
+      "id": "RPT-06",
+      "title": "میانگین بازه‌ای، نمودار و پیش‌تنظیم عملکرد",
+      "pdfPages": [
+        12,
+        13
+      ],
+      "criteria": [
+        {
+          "id": "RPT-06-AC-01",
+          "check": "میانگین یک عدد واحد قابل اتکا با قاعده مستند تبدیل امتیاز بازه‌ای قدیمی باشد؛ بازه در tooltip حفظ شود.",
+          "status": "NOT-TESTABLE",
+          "reason": "آرشیو امتیاز و میانگین بازه‌ای در این تلاش مشاهده نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-06-AC-02",
+          "check": "مرتب‌سازی عددی صعودی/نزولی درست باشد.",
+          "status": "NOT-TESTABLE",
+          "reason": "مرتب‌سازی امتیاز بررسی نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-06-AC-03",
+          "check": "آستانه قابل تنظیم رنگ قرمز/کهربایی/سبز داشته باشد؛60/80 مثال است.",
+          "status": "NOT-TESTABLE",
+          "reason": "رنگ‌ها و کنترل آستانه مشاهده نشدند؛ تغییر یا ذخیره تنظیمات ممنوع بود و انجام نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-06-AC-04",
+          "check": "هر ردیف sparkline ماهانه داشته باشد.",
+          "status": "NOT-TESTABLE",
+          "reason": "sparkline ردیف‌ها بررسی نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-06-AC-05",
+          "check": "بالای جدول نمودار روند کلی باشد.",
+          "status": "NOT-TESTABLE",
+          "reason": "نمودار روند کلی بررسی نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-06-AC-06",
+          "check": "پیش‌تنظیم این ماه/ماه قبل/3ماه اخیر و محدوده تاریخ و فیلتر محصول یا خط وجود داشته باشد.",
+          "status": "NOT-TESTABLE",
+          "reason": "preset و فیلتر عملکرد بررسی نشد؛ دادهٔ حقوق/شبا/خانواده باز نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-06-AC-07",
+          "check": "این ماه بر ماه شمسی/تهران حساب شود؛ مثال آبان1405 فقط آبان.",
+          "status": "NOT-TESTABLE",
+          "reason": "محدودهٔ ماه عملکرد بررسی نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-06-AC-08",
+          "check": "preset و product در URL حفظ شوند.",
+          "status": "NOT-TESTABLE",
+          "reason": "بقای preset/product در URL بررسی نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-06-AC-09",
+          "check": "محتوای اصلی کمتر از2s باشد؛ پیش‌تجمیع ماهانه گزینه پیشنهادی.",
+          "status": "NOT-TESTABLE",
+          "reason": "هیچ نمونه معتبر سرعت عملکرد ثبت نشد؛ میانه و p95 نامشخص.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        }
+      ]
+    },
+    {
+      "id": "RPT-07",
+      "title": "ممیزی کند و شماره/برچسب/فیلتر ناپایدار",
+      "pdfPages": [
+        14,
+        15
+      ],
+      "criteria": [
+        {
+          "id": "RPT-07-AC-01",
+          "check": "صفحه‌بندی سرور حدود50یا بارگذاری تدریجی؛ اولین صفحه کمتر از2s.",
+          "status": "NOT-TESTABLE",
+          "reason": "هیچ نمونه معتبر اولین صفحه ممیزی ثبت نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-07-AC-02",
+          "check": "ترتیب پایدار created_at DESC,id DESC با cursor و index متناسب.",
+          "status": "NOT-TESTABLE",
+          "reason": "ترتیب/cursor/index زنده بررسی نشد؛ ممیزی فاقد فیلتر خصوصی باز نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-07-AC-03",
+          "check": "شماره ردیف بر ترتیب نمایش بعد از sort و در صفحه‌ها پیوسته offset+index+1 باشد.",
+          "status": "NOT-TESTABLE",
+          "reason": "شماره ردیف در چند صفحه بررسی نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-07-AC-04",
+          "check": "شناسه رویداد ستون مستقل/ریز باشد و از بین نرود.",
+          "status": "NOT-TESTABLE",
+          "reason": "ستون شناسه رویداد مشاهده نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-07-AC-05",
+          "check": "عملیات فارسی خوانا؛ کد خام در جزئیات حفظ شود.",
+          "status": "NOT-TESTABLE",
+          "reason": "برچسب و جزئیات کد خام مشاهده نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-07-AC-06",
+          "check": "fallback ناشناخته و ثبت هشدار برای کد بی‌برچسب، معیار نهایی ستون بدون کد خام انگلیسی.",
+          "status": "NOT-TESTABLE",
+          "reason": "fallback ناشناخته نیازمند رویداد موجود است و در این تلاش بررسی نشد؛ داده ساخته نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-07-AC-07",
+          "check": "فیلتر تاریخ/بخش/کاربر/جستجو در URL؛ reload/Back/اشتراک حفظ شود.",
+          "status": "NOT-TESTABLE",
+          "reason": "پایداری فیلتر/Reload/Back بررسی نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-07-AC-08",
+          "check": "Excel همه نتایج فیلترشده را بدهد نه فقط صفحه فعلی؛ حجم زیاد job/streaming پیشنهادی.",
+          "status": "NOT-TESTABLE",
+          "reason": "Excel کامل فیلترشده دریافت نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        }
+      ]
+    },
+    {
+      "id": "RPT-08",
+      "title": "نمودار، ستون ویرایش بی‌مصرف و لینک منشأ",
+      "pdfPages": [
+        16
+      ],
+      "criteria": [
+        {
+          "id": "RPT-08-AC-01",
+          "check": "هر تب حداقل نمودار مرتبط برنامه‌درمقابل‌عملکرد/روند تولیدوضایعات/انحراف مصرف داشته باشد.",
+          "status": "NOT-TESTABLE",
+          "reason": "تمام تب‌های گزارش بررسی نشدند.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-08-AC-02",
+          "check": "نمودار RTL با رقم فارسی و چاپ در PDF باشد.",
+          "status": "NOT-TESTABLE",
+          "reason": "RTL، رقم و چاپ نمودارهای زنده بررسی نشد؛ QA گزارش HTML جای آن نیست.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-08-AC-03",
+          "check": "داده نمودار از همان endpoint جدول باشد نه کوئری با دامنه متفاوت.",
+          "status": "NOT-TESTABLE",
+          "reason": "هم‌دامنه بودن endpoint نمودار/جدول برای تمام تب‌ها بررسی نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-08-AC-04",
+          "check": "ستون ویرایش اگر همه ردیف‌ها — است مخفی باشد؛ فقط با عملیات و مجوز واقعی نمایش یابد.",
+          "status": "NOT-TESTABLE",
+          "reason": "ستون ویرایش و مجوز آن بررسی نشد؛ هیچ ویرایش انجام نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-08-AC-05",
+          "check": "کد برنامه،دستور وLot در همه جدول‌ها لینک منشأ درست داشته باشد.",
+          "status": "NOT-TESTABLE",
+          "reason": "لینک منشأ در تمام جدول‌ها بررسی نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        },
+        {
+          "id": "RPT-08-AC-06",
+          "check": "لینک پرونده/برنامه/ردیابی Lot کلیک میانی تب جدید پشتیبانی کند.",
+          "status": "NOT-TESTABLE",
+          "reason": "کلیک میانی و تب جدید بررسی نشد.",
+          "evidence": [
+            {
+              "href": "../../output/reports-live-acceptance-v0250-20261101/observation-gate-failure.json",
+              "label": "مانع ابزار و حدود مشاهده"
+            }
+          ],
+          "liveScreenshots": "NOT_CAPTURED",
+          "timing": null
+        }
+      ]
+    }
+  ],
+  "failureCard": {
+    "id": "bpa_erp-apk.4.9.4.1",
+    "parent": "bpa_erp-apk.4.9.4",
+    "type": "local_acceptance_tool_failure",
+    "productFailureProven": false,
+    "siteChanges": false
+  },
+  "authProof": {
+    "stage": "authenticated-preflight",
+    "path": "/api/auth/me",
+    "method": "GET",
+    "at": "2026-11-01T15:55:20.989Z",
+    "status": 200,
+    "dateHeader": "Sun, 01 Nov 2026 15:55:20 GMT",
+    "authenticated": true,
+    "managerRole": false,
+    "permissions": [
+      {
+        "view": "plan",
+        "canView": true
+      },
+      {
+        "view": "progress",
+        "canView": true
+      },
+      {
+        "view": "reports",
+        "canView": true
+      },
+      {
+        "view": "consumption-variance",
+        "canView": true
+      },
+      {
+        "view": "performance",
+        "canView": true
+      },
+      {
+        "view": "system-alerts",
+        "canView": true
+      }
+    ],
+    "pass": true,
+    "code": "AUTHENTICATED_GET_PASSED"
+  },
+  "kpiEvidence": {
+    "current": {
+      "scope": {
+        "period": "1405/08",
+        "include_overdue": false,
+        "product_id": "",
+        "start": "1405/08/01",
+        "end_exclusive": "1405/09/01",
+        "plan_status": "active",
+        "production_basis": "plan_id_lifetime_declared_accepted_plus_repaired",
+        "period_production_basis": "same_plan_cohort_declarations_by_work_date",
+        "product_basis": "explicit_plan_product_or_legacy_bom_lineage"
+      },
+      "plan_count": 4,
+      "target": 17640,
+      "produced": 0,
+      "produced_in_period": 0,
+      "complete": false,
+      "cohort_complete": true,
+      "issues": [
+        "unresolved_bom_product_id",
+        "unresolved_bom_product_id",
+        "unresolved_bom_product_id"
+      ],
+      "plans": [
+        {
+          "id": "PLAN-1792674589574-1-D5BFA",
+          "code": "AP0508-01",
+          "period": "1405/08",
+          "target": 4500,
+          "produced": 0,
+          "overdue": false
+        },
+        {
+          "id": "PLAN-1792674589574-2-32235",
+          "code": "AP0508-02",
+          "period": "1405/08",
+          "target": 6000,
+          "produced": 0,
+          "overdue": false
+        },
+        {
+          "id": "PLAN-1792674589574-3-04007",
+          "code": "AP0508-03",
+          "period": "1405/08",
+          "target": 1500,
+          "produced": 0,
+          "overdue": false
+        },
+        {
+          "id": "PLAN-1792674589574-4-01BC3",
+          "code": "AP0508-04",
+          "period": "1405/08",
+          "target": 5640,
+          "produced": 0,
+          "overdue": false
+        }
+      ]
+    },
+    "overdue": {
+      "scope": {
+        "period": "1405/08",
+        "include_overdue": true,
+        "product_id": "",
+        "start": "1405/08/01",
+        "end_exclusive": "1405/09/01",
+        "plan_status": "active",
+        "production_basis": "plan_id_lifetime_declared_accepted_plus_repaired",
+        "period_production_basis": "same_plan_cohort_declarations_by_work_date",
+        "product_basis": "explicit_plan_product_or_legacy_bom_lineage"
+      },
+      "plan_count": 14,
+      "target": 48072,
+      "produced": 12916,
+      "produced_in_period": 0,
+      "complete": false,
+      "cohort_complete": true,
+      "issues": [
+        "unresolved_bom_product_id",
+        "unresolved_bom_product_id",
+        "unresolved_bom_product_id"
+      ],
+      "plans": [
+        {
+          "id": "PLAN-1787413849293-5-CD282",
+          "code": "AP0506-2-05",
+          "period": "1405/06",
+          "target": 11000,
+          "produced": 0,
+          "overdue": true
+        },
+        {
+          "id": "PLAN-1789547289376-1-72786",
+          "code": "AP0506-3-01",
+          "period": "1405/07",
+          "target": 144,
+          "produced": 150,
+          "overdue": true
+        },
+        {
+          "id": "PLAN-1789547289376-2-5DF68",
+          "code": "AP0506-3-02",
+          "period": "1405/07",
+          "target": 288,
+          "produced": 288,
+          "overdue": true
+        },
+        {
+          "id": "PLAN-1789547289376-3-C0837",
+          "code": "AP0506-3-03",
+          "period": "1405/07",
+          "target": 1000,
+          "produced": 0,
+          "overdue": true
+        },
+        {
+          "id": "PLAN-1789547289376-4-BE44B",
+          "code": "AP0506-3-04",
+          "period": "1405/07",
+          "target": 3000,
+          "produced": 1650,
+          "overdue": true
+        },
+        {
+          "id": "PLAN-1789547289376-5-B2006",
+          "code": "AP0506-3-05",
+          "period": "1405/07",
+          "target": 4500,
+          "produced": 4895,
+          "overdue": true
+        },
+        {
+          "id": "PLAN-1789547289376-6-5A4AB",
+          "code": "AP0506-3-06",
+          "period": "1405/07",
+          "target": 3800,
+          "produced": 3219,
+          "overdue": true
+        },
+        {
+          "id": "PLAN-1789547289376-7-74120",
+          "code": "AP0506-3-07",
+          "period": "1405/07",
+          "target": 1200,
+          "produced": 1206,
+          "overdue": true
+        },
+        {
+          "id": "PLAN-1789547289376-8-24951",
+          "code": "AP0506-3-08",
+          "period": "1405/07",
+          "target": 1500,
+          "produced": 1508,
+          "overdue": true
+        },
+        {
+          "id": "PLAN-1789547289376-9-C7FC3",
+          "code": "AP0506-3-09",
+          "period": "1405/07",
+          "target": 4000,
+          "produced": 0,
+          "overdue": true
+        },
+        {
+          "id": "PLAN-1792674589574-1-D5BFA",
+          "code": "AP0508-01",
+          "period": "1405/08",
+          "target": 4500,
+          "produced": 0,
+          "overdue": false
+        },
+        {
+          "id": "PLAN-1792674589574-2-32235",
+          "code": "AP0508-02",
+          "period": "1405/08",
+          "target": 6000,
+          "produced": 0,
+          "overdue": false
+        },
+        {
+          "id": "PLAN-1792674589574-3-04007",
+          "code": "AP0508-03",
+          "period": "1405/08",
+          "target": 1500,
+          "produced": 0,
+          "overdue": false
+        },
+        {
+          "id": "PLAN-1792674589574-4-01BC3",
+          "code": "AP0508-04",
+          "period": "1405/08",
+          "target": 5640,
+          "produced": 0,
+          "overdue": false
+        }
+      ]
+    },
+    "dateHeader": "Sun, 01 Nov 2026 16:12:08 GMT"
+  },
+  "diagnostic": {
+    "code": "LOCAL_OBSERVATION_CHANNEL_LOST_AFTER_DOCUMENT_CHANGE",
+    "stage": "warm-production-entry",
+    "serverFailureProven": false,
+    "authenticatedGetStatus": 200,
+    "warmResultMarkerObserved": false,
+    "finalBrowserProof": {
+      "guard": false,
+      "documentContextReplaced": true,
+      "samples": [],
+      "query": "?view=reports&report=production&period=1405%2F08&include_overdue=false&product_id=",
+      "at": "2026-11-01T16:42:49.515Z"
+    },
+    "rootCauseCurrentTool": "GET guard, response records, counters and job lived in one window/document. A new document replaced that execution context; no browser-level interception or fresh-document binding was available in the existing non-CDP Brave session.",
+    "historicalCause": "UNKNOWN; does not identify the historical 0.24.0 failure",
+    "localRepairsBeforeStop": [
+      "UIA source text was bounded into verified chunks; incomplete source was not executed",
+      "safe console result capture moved to complete native UIA text instead of truncated fragments; completed KPI reads recovered without replay",
+      "concurrent typing produced an iif syntax error; owner-approved keyboard pause allowed verified setup",
+      "result prefixes bound to unique local operation ids"
+    ],
+    "remaining": "A controlled browser transport must enforce GET-only before each new document and prove runtime/body/DOM ownership; no product or site changes performed.",
+    "documentReplacementInferredFromMissingLocalState": true,
+    "independentNavigationTraceAvailable": false,
+    "preciseScope": "Directly observed: helper installed in previous state, query changed to production, current window.__BPA_RO absent and samples unavailable. Document replacement is the explanation consistent with these observations; no browser-level navigation trace was available."
+  },
+  "scope": {
+    "onlyToolIssuedSiteRequests": "GET",
+    "passwordReadOrSaved": false,
+    "cookieFileExtracted": false,
+    "businessWriteCommandIssued": false,
+    "publish": false,
+    "push": false,
+    "merge": false,
+    "maintenance": false,
+    "databaseMutationCommand": false,
+    "payrollIbanFamilyViewed": false,
+    "currentFullBrowserNetworkCoverageProven": false,
+    "currentDatabaseCellEqualityVerified": false
+  },
+  "sourceHashes": {
+    "requirements.json": "51fbd24b6e4f5d0cc26b65425e7f92e18b9715614a7f7745e0b8d65db26ad3c2"
+  }
+}
