@@ -1,0 +1,83 @@
+{
+  "task": "bpa_erp-0p9",
+  "sourceSha256": "706c83dea1e9b2d7f17f63240272579cbb9d95e46e288fdd43e466f028e6a1c2",
+  "approvedByOwner": true,
+  "source": "injection-opening-stock.xlsx",
+  "warehouse": "WH-INJECTION",
+  "postingDate": "1405/08/10",
+  "referenceNo": "EXCEL-INITIAL-INJECTION-706c83dea1e9",
+  "auditId": "INJOPEN-706c83dea1e9-AUDIT",
+  "rows": [
+    {
+      "code": "EJ013",
+      "name": "پوشر استپلر J سایز منگنه 4.1( یک دندانه)",
+      "quantity": 82020,
+      "unit": "عدد"
+    },
+    {
+      "code": "EJ009",
+      "name": "پوشر استپلر J سایز منگنه 3.5 ( 2 چپ)",
+      "quantity": 46720,
+      "unit": "عدد"
+    },
+    {
+      "code": "EJ008",
+      "name": "پوشر استپلر J سایز منگنه 3.5 ( 2راست)",
+      "quantity": 70660,
+      "unit": "عدد"
+    },
+    {
+      "code": "EJ007",
+      "name": "پوشر استپلر J سایز منگنه 3.5 ( یک دندانه)",
+      "quantity": 41150,
+      "unit": "عدد"
+    },
+    {
+      "code": "EJ010",
+      "name": "پوشر استپلر J سایز منگنه 3.8( یک دندانه)",
+      "quantity": 26000,
+      "unit": "عدد"
+    },
+    {
+      "code": "ET026",
+      "name": "شیر سایز 5-10-12",
+      "quantity": 0,
+      "unit": "عدد"
+    },
+    {
+      "code": "ET047",
+      "name": "هولدر نگهدارنده سایز 10",
+      "quantity": 0,
+      "unit": "عدد"
+    },
+    {
+      "code": "ET017",
+      "name": "U سایز 10-12",
+      "quantity": 0,
+      "unit": "عدد"
+    },
+    {
+      "code": "ET014",
+      "name": "آپرکپ سایز 5",
+      "quantity": 1838,
+      "unit": "عدد"
+    }
+  ],
+  "total": 268388,
+  "zeroRows": 3,
+  "movements": 6,
+  "priorDataUnchanged": true,
+  "protectedTables": 174,
+  "schemaUnchanged": true,
+  "noCatalogCreated": true,
+  "operationSha256": "89984d88e25baf13b44c394c7b4294a7d24b986934f77e36321a593980f3d50b",
+  "copyChecks": [
+    "nine_rows_three_zeros_six_movements_and_prior_data_preserved",
+    "duplicate_import_rejected",
+    "missing_catalog_rejected_without_writes",
+    "late_failure_rolls_back_entire_import"
+  ],
+  "readbackVerifiedAt": "2026-11-01T17:20:00.352Z",
+  "push": false,
+  "publish": false
+}
