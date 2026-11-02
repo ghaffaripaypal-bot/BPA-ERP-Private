@@ -226,6 +226,7 @@ export function PurchaseView({
   const { active: activeDefinitions } = useMasterDefinitions();
   const purchaseUnits = activeDefinitions("unit").map((row) => row.name);
   type PurchaseItem = {
+    freeTextVersion?:number;
     actualPurchaseVersion?:number;purchasedQuantity?:number;purchasedOrderQuantities?:{orderId:string;quantity:number}[];purchasedUnallocatedQuantity?:number;
     minimumSource?:{warehouseId:string;basis:string};purchaseGlobalUncoveredQuantity?:number;
     catalogItemId?: string; itemCode?: string; lineId?: string; snapshotVersion?: number;
@@ -974,6 +975,7 @@ export function PurchaseView({
     </>
   );
   const purchaseLineEditor=(row:PurchaseItem,index:number,update:(fn:(all:PurchaseItem[])=>PurchaseItem[])=>void,allRows:PurchaseItem[],creating=false)=>{
+    const freeEditable=!row.catalogItemId&&(creating||row.freeTextVersion===1);
     const quantityError=creating?(createQuantityIssues.find(issue=>issue.path===`items[${index}].quantity`)?.message||createQuantityServerErrors[`items[${index}].quantity`]||''):'';
     const setField=(field:keyof PurchaseItem,value:string)=>update(all=>all.map((item,i)=>i===index?{...item,[field]:value}:item));
     return <fieldset className="purchase-line-editor" data-review-target={`purchase-line-${index}`} tabIndex={-1} disabled={saving||uploading>0} key={index}>
@@ -983,10 +985,11 @@ export function PurchaseView({
       {row.sourceType==="production_shortage"&&<p className="info-note">از کسری تولید · {row.orderReferences?.map(order=>order.orderCode).join('، ')||'دستورهای مرتبط'} · کسری مبنا {formatStockQuantity(row.expectedShortage||0)} {row.unit} · نسخه {row.readRevision}</p>}
       {row.sourceType==="production_shortage"&&(row.workOrderIds?.length||0)>1&&row.workOrderIds?.map(orderId=><label key={orderId}>مقدار خرید دستور {row.orderReferences?.find(r=>r.id===orderId)?.orderCode||orderId} · مانده مجاز {row.orderCoverage?.find(r=>r.orderId===orderId)?.remainingQuantity??'نیازمند تازه‌سازی'}<input inputMode="decimal" value={row.orderQuantities?.find(r=>r.orderId===orderId)?.quantity??''} onChange={event=>{const quantity=event.currentTarget.value;update(all=>all.map((r,i)=>i===index?{...r,orderQuantities:(r.workOrderIds||[]).map(id=>({orderId:id,quantity:id===orderId?quantity:r.orderQuantities?.find(a=>a.orderId===id)?.quantity??''}))}:r));}} required/></label>)}
       {!row.minimumSource&&row.sourceType!=="production_shortage"&&<PurchaseCatalogPicker onSelect={selected=>update(all=>all.map((item,i)=>i===index?{...item,catalogItemId:selected.id,itemCode:selected.code,itemName:selected.name,unit:selected.baseUnit}:item))}/>}
-      <small style={{gridColumn:'1 / -1'}}>{row.catalogItemId?`${row.itemCode} · ${row.itemName} · ${row.unit}`:'کالای پایه انتخاب نشده؛ برای ثبت جدید از انتخابگر بالا استفاده کنید.'}</small>
-      <label><span>نام کالا <span className="field-required" aria-hidden="true">*</span></span><input className="purchase-item-name" readOnly value={row.itemName} onChange={event=>setField('itemName',event.currentTarget.value)} placeholder="نام کالا" required/></label>
+      <small style={{gridColumn:'1 / -1'}}>{row.catalogItemId?`${row.itemCode} · ${row.itemName} · ${row.unit}`:freeEditable?'نام و واحد کالا را وارد کنید؛ پس از رسید انبار، خودکار در تعاریف پایه ثبت می‌شود.':'ردیف متنی قدیمی؛ نام و واحد محفوظ است و خودکار به تعریف پایه متصل نمی‌شود.'}</small>
+      <label><span>نام کالا <span className="field-required" aria-hidden="true">*</span></span><input className="purchase-item-name" readOnly={!freeEditable} value={row.itemName} onChange={event=>setField('itemName',event.currentTarget.value)} placeholder="نام کالا" required/></label>
       <label><span>مقدار <span className="field-required" aria-hidden="true">*</span></span><input value={row.quantity} onChange={event=>setField('quantity',event.currentTarget.value)} type="text" inputMode="decimal" dir="ltr" aria-label={`مقدار قلم ${index+1}`} data-review-target={creating?`purchase-quantity-${index}`:undefined} aria-invalid={quantityError?true:undefined} aria-describedby={quantityError?`purchase-create-quantity-error-${index}`:undefined} placeholder="مثلاً ۱۰۰ یا ۰٫۵" required/>{quantityError&&<small id={`purchase-create-quantity-error-${index}`} className="feedback error" role="alert">{quantityError}</small>}</label>
-      <label><span>واحد <span className="field-required" aria-hidden="true">*</span></span><select disabled value={row.unit} onChange={event=>setField('unit',event.currentTarget.value)} required>{[...new Set([...(purchaseUnits.length?purchaseUnits:["عدد"]),row.unit].filter(Boolean))].map(unit=><option key={unit}>{unit}</option>)}</select></label>
+      {creating&&row.catalogItemId&&!row.minimumSource&&row.sourceType!=="production_shortage"&&<button type="button" className="secondary small-action" onClick={()=>update(all=>all.map((item,i)=>i===index?{...item,catalogItemId:undefined,itemCode:undefined,snapshotVersion:undefined,freeTextVersion:1}:item))}>کالای تعریف‌نشده</button>}
+      <label><span>واحد <span className="field-required" aria-hidden="true">*</span></span>{row.catalogItemId?<select disabled value={row.unit}>{[row.unit].map(unit=><option key={unit}>{unit}</option>)}</select>:<><input className="purchase-item-unit" aria-label={`واحد قلم ${index+1}`} list={`purchase-units-${creating?'new':'edit'}-${index}`} readOnly={!freeEditable} value={row.unit} onChange={event=>setField('unit',event.currentTarget.value)} required placeholder="واحد کالا"/><datalist id={`purchase-units-${creating?'new':'edit'}-${index}`}>{purchaseUnits.map(unit=><option key={unit} value={unit}/>)}</datalist></>}</label>
       <label><span>انبار مقصد <span className="field-required" aria-hidden="true">*</span></span><select disabled={Boolean(row.minimumSource)} value={row.warehouseId} onChange={event=>setField('warehouseId',event.currentTarget.value)} required><option value="">انتخاب انبار مقصد</option>{warehouses.filter(warehouse=>warehouse.isActive&&(row.sourceType!=="production_shortage"||warehouse.shortageAuthorized===true)).map(warehouse=><option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select></label>
       <label>تأمین‌کننده <small>(اختیاری)</small><input value={row.supplierName} onChange={event=>setField('supplierName',event.currentTarget.value)} placeholder="نام تأمین‌کننده"/></label>
       <label className="purchase-file-field">{uploading?"در حال بارگذاری…":row.attachmentData||row.attachmentUrl?"تغییر پیوست":"بارگذاری پیوست"}<input type="file" disabled={saving||uploading>0} onChange={event=>void uploadLineAttachment(event.currentTarget.files?.[0],index,update)}/></label>
@@ -1195,7 +1198,7 @@ export function PurchaseView({
             <button
               type="button"
               className="add-row" disabled={saving || uploading > 0 || rows.some(row=>row.sourceType==="production_shortage")}
-              onClick={() => setRows((all) => [...all, { ...emptyItem }])}
+              onClick={() => setRows((all) => [...all, { ...emptyItem,freeTextVersion:1 }])}
             >
               ＋ افزودن قلم
             </button>
@@ -1250,7 +1253,7 @@ export function PurchaseView({
             <button
               type="button"
               className="add-row" disabled={saving || uploading > 0 || editRows.some(row=>row.sourceType==="production_shortage")}
-              onClick={() => setEditRows((all) => [...all, { ...emptyItem }])}
+              onClick={() => setEditRows((all) => [...all, { ...emptyItem,freeTextVersion:1 }])}
             >
               ＋ افزودن قلم
             </button>

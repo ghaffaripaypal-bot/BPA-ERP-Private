@@ -8,14 +8,14 @@ const adapter={prepare(sql){let args=[];return{sql,bind(...v){args=v;return this
 globalThis.__purchase={adapter,attachmentCalls:0,smsCalls:0,get actor(){return actor},allow:(v,a)=>`${v}:${a}`!==denied};
 const auth=data(`export const requireSessionUser=async()=>{if(!globalThis.__purchase.actor)throw Error('AUTH_REQUIRED');return globalThis.__purchase.actor};export const hasRolePermission=async(u,v,a)=>globalThis.__purchase.allow(v,a);export const requireRolePermission=async(u,v,a)=>{if(!globalThis.__purchase.allow(v,a))throw Error('ROLE_PERMISSION_DENIED')};export const canCreatePurchaseRequest=()=>true;export const isProductionManager=u=>u.id==='usr-milad-zamani'||u.roleTitle.includes('مدیر تولید');export const isPurchaser=u=>u.id==='usr-saghian';export const isPurchaseWarehouseReceiver=u=>u.id==='usr-ghavamzadeh';`);
 const scope=data(ts.transpileModule(readFileSync(new URL('db/purchase-access.ts',root),'utf8').replace("'./auth'",JSON.stringify(auth)),{compilerOptions:{module:ts.ModuleKind.ESNext}}).outputText);
-async function load(path){let s=readFileSync(new URL(path,root),'utf8').replace(/(['"])cloudflare:workers\1/,JSON.stringify(data('export const env={}'))).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/auth\1/,JSON.stringify(auth)).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/purchase-access\1/,JSON.stringify(scope)).replace(/(['"])\.\.\/\.\.\/\.\.\/db(?:\/runtime-schema)?\1/,JSON.stringify(data('export const getD1=()=>globalThis.__purchase.adapter;export const getRuntimeD1=getD1;'))).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/files\1/,JSON.stringify(data('export const storePrivateAttachment=async(c,n,t,d)=>{globalThis.__purchase.attachmentCalls++;return d};'))).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/sms\1/,JSON.stringify(data('export const sendWorkflowSms=async()=>{globalThis.__purchase.smsCalls++;return {sent:false}};export const workflowSmsDateTime=()=>"test";'))).replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,p)=>JSON.stringify(new URL(p,new URL(path,root)).href));return import(data(ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText))}
+async function load(path){let s=readFileSync(new URL(path,root),'utf8').replace(/(['"])cloudflare:workers\1/,JSON.stringify(data('export const env={}'))).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/auth\1/,JSON.stringify(auth)).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/purchase-access\1/,JSON.stringify(scope)).replace(/(['"])\.\.\/\.\.\/\.\.\/db(?:\/runtime-schema)?\1/,JSON.stringify(data('export const getD1=()=>globalThis.__purchase.adapter;export const getRuntimeD1=getD1;export const runtimeSchemaErrorMessage=()=>null;'))).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/files\1/,JSON.stringify(data('export const storePrivateAttachment=async(c,n,t,d)=>{globalThis.__purchase.attachmentCalls++;return d};'))).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/sms\1/,JSON.stringify(data('export const sendWorkflowSms=async()=>{globalThis.__purchase.smsCalls++;return {sent:false}};export const workflowSmsDateTime=()=>"test";'))).replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,p)=>JSON.stringify(new URL(p,new URL(path,root)).href));return import(data(ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText))}
 const api=await load('app/api/purchase-requests/route.ts');
 function fixture(){db?.close();db=new DatabaseSync(':memory:');for(const f of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.+\.sql$/.test(f)).sort())db.exec(readFileSync(new URL('drizzle/'+f,root),'utf8'));db.exec(`INSERT INTO warehouses(id,code,name) VALUES('W','W','انبار');INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('C','EC1','قطعه','عدد'),('D','EC2','دیگر','عدد');`);actor={id:'requester',displayName:'test',roleTitle:'test'};denied='';beforeCommit=null;globalThis.__purchase.attachmentCalls=0;globalThis.__purchase.smsCalls=0}
 const line={catalogItemId:'C',itemName:'قطعه',unit:'عدد',quantity:2,warehouseId:'W'};
 const post=(payload,key=crypto.randomUUID())=>api.POST(new Request('http://localhost/api/purchase-requests',{method:'POST',headers:{'Idempotency-Key':key},body:JSON.stringify(payload)}));
 async function create(items=[line],key){const r=await post({action:'create',items},key);assert.equal(r.status,201,await r.clone().text());return (await r.json()).purchaseRequest}
 const stored=id=>JSON.parse(db.prepare('SELECT items FROM purchase_requests WHERE id=?').get(id).items);
-// Synthetic historical documents are seeded directly: the new API must reject text creation.
+// Synthetic historical documents remain unversioned and keep their old receipt semantics.
 async function historical(items){
  const id='OLD-'+crypto.randomUUID();
  const snapshots=items.map(item=>item.catalogItemId?{...item,itemCode:item.catalogItemId==='C'?'EC1':'EC2',snapshotVersion:1,lineId:crypto.randomUUID()}:item);
@@ -51,15 +51,57 @@ test('ordinary unlinked receipt reuses single captured canonical stock without s
 test('ambiguous preexisting old-key stock fails before any write or audit',async()=>{fixture();const r=await historical([{itemName:'قطعه',unit:'عدد',quantity:2,warehouseId:'W'}]);db.prepare("UPDATE purchase_requests SET status='purchased' WHERE id=?").run(r.id);db.exec("INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty) VALUES('a','W','C','قطعه','عدد','L',7),('b','W','','قطعه','عدد','L',8)");actor.id='usr-ghavamzadeh';const before=db.prepare('SELECT count(*) n FROM purchase_request_history').get().n;assert.equal((await post({action:'mark-received',id:r.id,lots:{0:'L'}})).status,409);assert.equal(db.prepare('SELECT count(*) n FROM inventory_movements').get().n,0);assert.equal(db.prepare('SELECT count(*) n FROM purchase_request_history').get().n,before)});
 for(const mutation of ["UPDATE inventory_items SET current_qty=8 WHERE id='prior'","UPDATE inventory_items SET catalog_item_id='D' WHERE id='prior'","INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty) VALUES('extra','W','','قطعه','عدد','L',4)"])test(`captured legacy target race rolls back: ${mutation}`,async()=>{fixture();const r=await historical([{itemName:'قطعه',unit:'عدد',quantity:2,warehouseId:'W'}]);db.prepare("UPDATE purchase_requests SET status='purchased' WHERE id=?").run(r.id);db.exec("INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty) VALUES('prior','W','C','قطعه','عدد','L',7)");actor.id='usr-ghavamzadeh';const h=db.prepare('SELECT count(*) n FROM purchase_request_history').get().n,c=db.prepare('SELECT count(*) n FROM operation_requests').get().n;beforeCommit=()=>db.exec(mutation);const response=await post({action:'mark-received',id:r.id,lots:{0:'L'}});assert.equal(response.status,409,await response.text());assert.equal(db.prepare('SELECT count(*) n FROM inventory_movements').get().n,0);assert.equal(db.prepare('SELECT count(*) n FROM purchase_request_history').get().n,h);assert.equal(db.prepare('SELECT count(*) n FROM operation_requests').get().n,c);assert.equal(db.prepare('SELECT status FROM purchase_requests WHERE id=?').get(r.id).status,'purchased')});
 
-test('new text-only or mixed purchases fail atomically; legacy notes edits preserve their unlinked identity',async()=>{
- for(const items of [[{itemName:'قدیمی',unit:'عدد',quantity:1,warehouseId:'W'}],[line,{itemName:'قدیمی',unit:'عدد',quantity:1,warehouseId:'W'}]]){
-  fixture();const res=await post({action:'create',items});assert.equal(res.status,400,await res.clone().text());
-  for(const table of ['purchase_requests','purchase_request_history','operation_requests','user_notifications'])assert.equal(db.prepare(`SELECT count(*) n FROM ${table}`).get().n,0);
+test('new text-only and mixed purchases accept names and units without creating master data',async()=>{
+ for(const items of [[{itemName:'کالای آزاد',unit:'متر ویژه',quantity:1,warehouseId:'W'}],[line,{itemName:'کالای آزاد',unit:'متر ویژه',quantity:1,warehouseId:'W'}]]){
+  fixture();const doc=await create(items),free=stored(doc.id).find(i=>!i.catalogItemId);
+  assert.equal(free.freeTextVersion,1);assert.ok(free.lineId);
+  assert.equal(db.prepare('SELECT count(*) n FROM inventory_catalog').get().n,3);
+ }
+ for(const missing of [{itemName:'',unit:'عدد'},{itemName:'آزاد',unit:''},{itemName:'آزاد'}]){
+  fixture();assert.equal((await post({action:'create',items:[{...missing,quantity:1,warehouseId:'W'}]})).status,400);
+  assert.equal(db.prepare('SELECT count(*) n FROM purchase_requests').get().n,0);
  }
  fixture();const doc=await historical([{itemName:'کالای قدیمی',unit:'عدد',quantity:2,warehouseId:'W'}]),prior=stored(doc.id);
  const res=await post({action:'edit-request',id:doc.id,items:prior,notes:'صرفاً توضیح'});assert.equal(res.status,200,await res.clone().text());
- assert.equal(stored(doc.id)[0].catalogItemId,undefined);assert.equal(stored(doc.id)[0].itemName,'کالای قدیمی');
- const old=stored(doc.id)[0];assert.equal((await post({action:'edit-request',id:doc.id,items:[old,{...old,lineId:'NEW'}]})).status,400);
+ assert.equal(stored(doc.id)[0].catalogItemId,undefined);assert.equal(stored(doc.id)[0].freeTextVersion,undefined);
+});
+
+test('new free receipt defines a selectable master only on positive receipt, preserving immutable snapshots and replay',async()=>{
+ fixture();const doc=await create([{itemName:'کالای آزاد',unit:'متر ویژه',quantity:3,warehouseId:'W'}]),original=db.prepare('SELECT items FROM purchase_requests WHERE id=?').get(doc.id).items;
+ db.prepare("UPDATE purchase_requests SET status='purchased' WHERE id=?").run(doc.id);actor.id='usr-ghavamzadeh';
+ const payload={action:'mark-received',id:doc.id,receiptLines:[{lineId:stored(doc.id)[0].lineId,quantity:1,lotNumber:'FREE'}]},key=crypto.randomUUID();
+ let res=await post(payload,key);assert.equal(res.status,200,await res.clone().text());const first=(await res.json()).receipt;
+ const master=db.prepare("SELECT * FROM inventory_catalog WHERE name='کالای آزاد'").get();assert.ok(master);assert.match(master.code,/^ITM-/);assert.equal(master.base_unit,'متر ویژه');assert.equal(master.created_by_user_id,'usr-ghavamzadeh');
+ const stock=db.prepare("SELECT * FROM inventory_items WHERE catalog_item_id=?").get(master.id);assert.equal(stock.current_qty,1);
+ assert.equal(first.lines[0].catalogItemId,'');assert.equal(first.lines[0].inventoryItemId,stock.id);assert.equal(db.prepare('SELECT items FROM purchase_requests WHERE id=?').get(doc.id).items,original);
+ res=await post(payload,key);assert.equal(res.headers.get('Idempotency-Status'),'replayed');assert.equal((await res.json()).receipt.id,first.id);
+ payload.receiptLines[0].quantity=2;res=await post(payload);assert.equal(res.status,200,await res.clone().text());assert.equal((await res.json()).purchaseRequest.status,'received');
+ assert.equal(db.prepare("SELECT count(*) n FROM inventory_catalog WHERE name='کالای آزاد'").get().n,1);assert.equal(db.prepare('SELECT current_qty FROM inventory_items WHERE id=?').get(stock.id).current_qty,3);
+ const lookup=await load('app/api/purchase-catalog/route.ts'),result=await (await lookup.GET(new Request('http://localhost/api/purchase-catalog?q=آزاد'))).json();assert.equal(result.items[0].id,master.id);
+ actor.id='requester';const next=await create([{catalogItemId:master.id,itemName:master.name,unit:master.base_unit,quantity:1,warehouseId:'W'}]);assert.equal(stored(next.id)[0].catalogItemId,master.id);
+});
+
+test('free receipt reuses only compatible active named master and protects old inventory and historical originals',async()=>{
+ fixture();const doc=await create([{itemName:'قطعه',unit:'عدد',quantity:1,warehouseId:'W'}]);db.prepare("UPDATE purchase_requests SET status='purchased' WHERE id=?").run(doc.id);db.exec("INSERT INTO inventory_items(id,warehouse_id,item_name,unit,lot_number,current_qty) VALUES('OLD','W','قطعه','عدد','L',7)");actor.id='usr-ghavamzadeh';
+ const res=await post({action:'mark-received',id:doc.id,lots:{0:'L'}});assert.equal(res.status,200,await res.clone().text());assert.equal(db.prepare("SELECT current_qty FROM inventory_items WHERE id='OLD'").get().current_qty,7);assert.equal(db.prepare("SELECT current_qty FROM inventory_items WHERE catalog_item_id='C'").get().current_qty,1);assert.equal(db.prepare('SELECT count(*) n FROM inventory_catalog').get().n,3);
+});
+
+test('free receipt rejects inactive or incompatible named master and rolls back every planned definition on failure',async()=>{
+ for(const sql of ["UPDATE inventory_catalog SET is_active=0 WHERE id='C'","UPDATE inventory_catalog SET base_unit='kg' WHERE id='C'"]){
+  fixture();const doc=await create([{itemName:'آزاد نو',unit:'عدد',quantity:1,warehouseId:'W'},{itemName:'قطعه',unit:'عدد',quantity:1,warehouseId:'W'}]);db.prepare("UPDATE purchase_requests SET status='purchased' WHERE id=?").run(doc.id);db.exec(sql);actor.id='usr-ghavamzadeh';
+  const before=db.prepare('SELECT count(*) n FROM operation_requests').get().n,res=await post({action:'mark-received',id:doc.id,lots:{0:'L',1:'L'}});assert.equal(res.status,409,await res.clone().text());
+  for(const table of ['purchase_receipts','purchase_receipt_lines','inventory_movements','inventory_items'])assert.equal(db.prepare(`SELECT count(*) n FROM ${table}`).get().n,0);
+  assert.equal(db.prepare('SELECT count(*) n FROM inventory_catalog').get().n,3);assert.equal(db.prepare('SELECT count(*) n FROM operation_requests').get().n,before);
+ }
+ fixture();const doc=await create([{itemName:'رقابت',unit:'عدد',quantity:1,warehouseId:'W'}]);db.prepare("UPDATE purchase_requests SET status='purchased' WHERE id=?").run(doc.id);actor.id='usr-ghavamzadeh';
+ beforeCommit=()=>db.prepare("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('RACE','RACE','رقابت','kg')").run();
+ assert.equal((await post({action:'mark-received',id:doc.id,lots:{0:'L'}})).status,409);assert.equal(db.prepare('SELECT count(*) n FROM purchase_receipts').get().n,0);assert.equal(db.prepare('SELECT count(*) n FROM inventory_items').get().n,0);assert.equal(db.prepare("SELECT count(*) n FROM inventory_catalog WHERE name='رقابت'").get().n,1);
+});
+
+test('zero and forbidden free receipts create no definition',async()=>{
+ fixture();const doc=await create([{itemName:'صفر',unit:'عدد',quantity:1,warehouseId:'W'}]);db.prepare("UPDATE purchase_requests SET status='purchased' WHERE id=?").run(doc.id);
+ assert.equal((await post({action:'mark-received',id:doc.id,lots:{0:'L'}})).status,403);actor.id='usr-ghavamzadeh';
+ assert.equal((await post({action:'mark-received',id:doc.id,receiptLines:[{lineId:stored(doc.id)[0].lineId,quantity:0}]})).status,400);assert.equal(db.prepare('SELECT count(*) n FROM inventory_catalog').get().n,3);
 });
 
 test('minimum-source create rechecks free stock, open coverage, identity and snapshot atomically',async()=>{
@@ -148,4 +190,28 @@ test('PARSER boundary: edit retains the previous Number parsing and stored histo
  let response=await post({action:'edit-request',id:request.id,items:[{...original,quantity:'1e3'}]});assert.equal(response.status,200,await response.clone().text());assert.equal(stored(request.id)[0].quantity,1000);
  const before=JSON.stringify(stored(request.id)),history=db.prepare('SELECT COUNT(*) n FROM purchase_request_history').get().n;
  response=await post({action:'edit-request',id:request.id,items:[{...stored(request.id)[0],quantity:'۱۲۰'}]});assert.equal(response.status,400);assert.equal(JSON.stringify(stored(request.id)),before);assert.equal(db.prepare('SELECT COUNT(*) n FROM purchase_request_history').get().n,history);
+});
+
+test('free partial receipt follows its first master ID after rename without changing immutable snapshots',async()=>{
+ fixture();const doc=await create([{itemName:'نام ثابت رسید',unit:'عدد',quantity:2,warehouseId:'W'}]);db.prepare("UPDATE purchase_requests SET status='purchased' WHERE id=?").run(doc.id);actor.id='usr-ghavamzadeh';
+ const payload={action:'mark-received',id:doc.id,receiptLines:[{lineId:stored(doc.id)[0].lineId,quantity:1,lotNumber:'L'}]};let r=await post(payload);assert.equal(r.status,200,await r.clone().text());
+ db.exec("UPDATE inventory_catalog SET name='نام تغییرکرده' WHERE name='نام ثابت رسید'");r=await post(payload);assert.equal(r.status,200,await r.clone().text());assert.equal(db.prepare('SELECT count(*) n FROM purchase_receipts').get().n,2);assert.equal(db.prepare("SELECT count(*) n FROM inventory_catalog WHERE name='نام ثابت رسید'").get().n,0);assert.equal(db.prepare('SELECT count(*) n FROM inventory_items').get().n,1);assert.equal(db.prepare('SELECT current_qty FROM inventory_items').get().current_qty,2);assert.equal(stored(doc.id)[0].itemName,'نام ثابت رسید');
+});
+test('free policy survives actual purchased quantities and mixed same-name receiving reuses one master and stock row',async()=>{
+ fixture();const doc=await create([{itemName:'قطعه',unit:'عدد',quantity:3,warehouseId:'W'},line]);db.prepare("UPDATE purchase_requests SET status='purchasing',buyer_user_id='usr-saghian' WHERE id=?").run(doc.id);actor.id='usr-saghian';
+ const original=stored(doc.id);let r=await post({action:'mark-purchased',id:doc.id,purchasedItems:original.map(item=>({lineId:item.lineId,quantity:2}))});assert.equal(r.status,200,await r.clone().text());assert.equal(stored(doc.id)[0].freeTextVersion,1);actor.id='usr-ghavamzadeh';
+ r=await post({action:'mark-received',id:doc.id,lots:{0:'L',1:'L'}});assert.equal(r.status,200,await r.clone().text());assert.equal(db.prepare("SELECT count(*) n FROM inventory_items WHERE catalog_item_id='C'").get().n,1);assert.equal(db.prepare("SELECT current_qty FROM inventory_items WHERE catalog_item_id='C'").get().current_qty,4);assert.equal(db.prepare('SELECT count(*) n FROM inventory_catalog').get().n,3);
+});
+
+test('new free edits require explicit name and unit even when submitted marker is omitted',async()=>{
+ fixture();const doc=await create([{itemName:'ویرایش آزاد',unit:'متر ویژه',quantity:2,warehouseId:'W'}]),old=stored(doc.id)[0],before=db.prepare('SELECT items FROM purchase_requests WHERE id=?').get(doc.id).items;
+ for(const candidate of [{...old,unit:''},{...old,unit:undefined},{...old,unit:'',freeTextVersion:undefined},{...old,itemName:''}]){
+  const res=await post({action:'edit-request',id:doc.id,items:[candidate]});assert.equal(res.status,400,await res.clone().text());assert.equal(db.prepare('SELECT items FROM purchase_requests WHERE id=?').get(doc.id).items,before);
+ }
+ const res=await post({action:'edit-request',id:doc.id,items:[{...old,itemName:'نام تازه',unit:'متر',quantity:3}]});assert.equal(res.status,200,await res.clone().text());assert.equal(stored(doc.id)[0].freeTextVersion,1);assert.equal(stored(doc.id)[0].lineId,old.lineId);
+});
+
+test('appending a new free line to edit cannot inherit a default unit without supplying one',async()=>{
+ fixture();const doc=await create(),before=db.prepare('SELECT items FROM purchase_requests WHERE id=?').get(doc.id).items;
+ const r=await post({action:'edit-request',id:doc.id,items:[...stored(doc.id),{itemName:'قلم تازه',quantity:1,warehouseId:'W'}]});assert.equal(r.status,400,await r.clone().text());assert.equal(db.prepare('SELECT items FROM purchase_requests WHERE id=?').get(doc.id).items,before);
 });
