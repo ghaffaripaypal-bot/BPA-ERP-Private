@@ -371,7 +371,7 @@ export async function POST(request: Request) {
       const line = await canonicalBomLine(d1, payload);
       if (!line.unit) return Response.json({ error: "واحد مصرف الزامی است." }, { status: 400 });
       await assertNoDuplicateBomLine(d1, { bomRevisionId, section: asText(payload, "section"), catalogItemId: line.catalogItemId, itemName: line.itemName });
-      await d1.prepare("INSERT INTO bom_lines (id, bom_revision_id, section, item_name, item_code, catalog_item_id, quantity, unit, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(`LINE-${crypto.randomUUID().slice(0, 8)}`, bomRevisionId, asText(payload, "section"), line.itemName, line.itemCode, line.catalogItemId, quantity, line.unit, asText(payload, "notes")).run();
+      await d1.prepare("INSERT INTO bom_lines (id, bom_revision_id, section, item_name, item_code, catalog_item_id, quantity, unit, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(`LINE-${crypto.randomUUID().slice(0, 8)}`, bomRevisionId, asText(payload, "section"), line.itemName, line.itemCode, line.catalogItemId, asText(payload, "quantity"), line.unit, asText(payload, "notes")).run();
     } else if (action === "update-line") {
       const lineId = asText(payload, "lineId"); const itemName = asText(payload, "itemName");
       if (!lineId || !itemName) return Response.json({ error: "شرح قلم الزامی است." }, { status: 400 });
