@@ -1,3 +1,4 @@
+import {loadApiV1Auth, loadApiKeyAdmin, loadApiKeyHttp} from './helpers/api-v1-modules.mjs';
 import * as runtimeErrors from './helpers/runtime-schema-errors.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,7 +21,7 @@ async function load(file,imports){
  imports={'./session-management.mjs':await import('../db/session-management.mjs'),...imports};
  const module={exports:{}};
  vm.runInNewContext(ts.transpileModule(await readFile(new URL('../'+file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,
- {module,exports:module.exports,require:key=>{assert.ok(key in imports,key);return imports[key];},crypto,TextEncoder,Uint8Array,Date,Error,Request,Response,Headers,URL});
+ {module,exports:module.exports,require:key=>{if(key==='./api-v1-auth')return loadApiV1Auth(imports['./runtime-schema']);if(key==='../../../db/api-key-admin')return loadApiKeyAdmin({runtime:imports['../../../db/runtime-schema'],auth:imports['../../../db/auth'],database:imports['../../../db']});if(key==='../../lib/api-key-http')return loadApiKeyHttp();assert.ok(key in imports,key);return imports[key];},crypto,TextEncoder,Uint8Array,Date,Error,Request,Response,Headers,URL});
  return module.exports;
 }
 const safePassword='vZ!qR7tN2xYm',key='local-only-policy-rollout-key'.repeat(3);

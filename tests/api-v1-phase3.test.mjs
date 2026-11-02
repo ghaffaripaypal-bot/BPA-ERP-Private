@@ -1,3 +1,4 @@
+import {applyLegacyModuleColumns} from './helpers/module-runtime-columns.mjs';
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -53,12 +54,13 @@ function load(file, overrides, cache = new Map()) {
   return loadedModule.exports;
 }
 
-// Use the owning operational routes' actual CREATE/ALTER SQL, not v1's DTOs,
-// so a v1 query against an invented or missing source column fails here.
+// Start from real versioned migrations, never v1 DTO declarations.
+// Explicit legacy module columns are applied from the owning route below.
 function sourceSql() {
   if (sqlCache.has("migrations")) return sqlCache.get("migrations");
-  // Runtime routes no longer own DDL. Read only table/column declarations from
-  // the actual versioned migration chain; no seeds or business statements run.
+  // Read only table/column declarations from the actual migration chain.
+  // Some legacy runtime columns still need the owning-route overlay below;
+  // no seeds or business statements run.
   const text = readdirSync(resolve(root, "drizzle")).filter((name) => name.endsWith(".sql")).sort().map((name) => readFileSync(resolve(root, "drizzle", name), "utf8")).join("\n");
   const statements = [...text.matchAll(/(?:CREATE TABLE|ALTER TABLE)[\s\S]*?;/gi)].map(([sql]) => sql.replaceAll("`", "").replace(/^CREATE TABLE (?!IF NOT EXISTS)/i, "CREATE TABLE IF NOT EXISTS "));
   sqlCache.set("migrations", statements);
@@ -86,6 +88,7 @@ async function fixture({ scopes = ["reports:read", "settings:read", "purchase:re
       if (column && !db.prepare(`PRAGMA table_info(${table})`).all().some((row) => row.name === column)) db.exec(alter);
     }
   }
+  applyLegacyModuleColumns(db);
   function insert(table, values) {
     const row = {};
     for (const column of db.prepare(`PRAGMA table_info(${table})`).all()) {

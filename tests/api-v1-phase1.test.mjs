@@ -241,7 +241,7 @@ test("detail and pagination use stable IDs; malformed queries and SQL injection 
   }
   assert.deepEqual((await (await f.request("inventory-items?warehouseId=%27%20OR%201%3D1--")).json()).data, []);
   assert.equal((await f.request("payroll")).status, 404);
-  assert.equal((await f.request("settings/roles")).status, 404);
+  assert.equal((await f.request("settings/roles")).status, 403);
 });
 
 test("material needs uses explicit revision and quantity, preserves fractions, and never invents unknown consumption", async () => {

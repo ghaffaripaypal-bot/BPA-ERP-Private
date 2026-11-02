@@ -1,3 +1,4 @@
+import {loadApiV1Auth} from './helpers/api-v1-modules.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
@@ -7,7 +8,7 @@ import vm from 'node:vm';
 const root=new URL('../',import.meta.url), db=new DatabaseSync(':memory:');
 const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)??null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){return db.prepare(sql).run(...args);}};},async batch(items){db.exec('BEGIN');try{for(const s of items)await (/^\s*(SELECT|PRAGMA)/.test(s.sql)?s.all():s.run());db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}}};
 async function load(path,bindings={}){const source=readFileSync(new URL(path,root),'utf8');const imports=[...source.matchAll(/from\s+['"]([^'"]+)['"]/g)].map(m=>m[1]);const modules={...bindings};for(const name of imports)if(!(name in modules))modules[name]=await import(new URL(name,new URL(path,root)));const module={exports:{}};vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,{module,exports:module.exports,require:name=>modules[name],Error,crypto,TextEncoder,Uint8Array,Request,Response,Headers,Date,console,URL});return module.exports;}
-const auth=await load('db/auth.ts',{'./runtime-schema':{getRuntimeD1:()=>adapter},'./audit':{writeAudit:async()=>{}}});
+const auth=await load('db/auth.ts',{'./api-v1-auth':loadApiV1Auth({getRuntimeD1:()=>adapter}),'./runtime-schema':{getRuntimeD1:()=>adapter},'./audit':{writeAudit:async()=>{}}});
 const auditEvents=[];
 const api=await load('app/api/payroll/route.ts',{'../../../db':{getD1:()=>adapter},'../../../db/auth':auth,'../../../db/audit':{writeAudit:async(user,event)=>{auditEvents.push(event);}},'../../data/factory-source-data':{authoritativePersonnel:[]}});
 for(const f of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.+\.sql$/.test(f)).sort())db.exec(readFileSync(new URL('drizzle/'+f,root),'utf8'));

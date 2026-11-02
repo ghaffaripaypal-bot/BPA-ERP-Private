@@ -1,3 +1,4 @@
+import {loadApiV1Auth} from './helpers/api-v1-modules.mjs';
 import * as passwordPolicy from '../app/lib/password-policy.mjs';
 import * as monthlyPlanPolicy from '../app/lib/monthly-plan-policy.mjs';
 import test from 'node:test';
@@ -16,7 +17,7 @@ async function load(file,mocks){
  const module={exports:{}};
  const source=await readFile(new URL('../'+file,import.meta.url),'utf8');
  const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
- vm.runInNewContext(code,{module,exports:module.exports,require:key=>{if(key==='../app/lib/password-policy.mjs')return passwordPolicy;if(key==='../app/lib/monthly-plan-policy.mjs')return monthlyPlanPolicy;if(!(key in mocks))throw Error('Unexpected import '+key);return mocks[key];},crypto,TextEncoder,Uint8Array,Request,Response,Headers,URL,Date,Error,console});return module.exports;
+ vm.runInNewContext(code,{module,exports:module.exports,require:key=>{if(key==='./api-v1-auth')return loadApiV1Auth(mocks['./runtime-schema']);if(key==='../app/lib/password-policy.mjs')return passwordPolicy;if(key==='../app/lib/monthly-plan-policy.mjs')return monthlyPlanPolicy;if(!(key in mocks))throw Error('Unexpected import '+key);return mocks[key];},crypto,TextEncoder,Uint8Array,Request,Response,Headers,URL,Date,Error,console});return module.exports;
 }
 async function fixture(){
  const sql=new DatabaseSync(':memory:');

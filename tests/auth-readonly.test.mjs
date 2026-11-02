@@ -1,3 +1,4 @@
+import {loadApiV1Auth} from './helpers/api-v1-modules.mjs';
 import * as passwordPolicy from '../app/lib/password-policy.mjs';
 import * as monthlyPlanPolicy from '../app/lib/monthly-plan-policy.mjs';
 import * as accessPolicy from '../app/lib/access-policy.mjs';
@@ -41,6 +42,7 @@ async function loadTypeScriptModule(relativePath, mocks) {
     module,
     exports: module.exports,
     require(specifier) {
+      if (specifier === "./api-v1-auth") return loadApiV1Auth(mocks["./runtime-schema"]);
       if(specifier==='../app/lib/password-policy.mjs')return passwordPolicy;
       if(specifier==='../app/lib/monthly-plan-policy.mjs')return monthlyPlanPolicy;
       if (specifier==='../app/lib/access-policy.mjs')return accessPolicy;

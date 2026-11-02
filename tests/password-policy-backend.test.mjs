@@ -1,3 +1,4 @@
+import {loadApiV1Auth} from './helpers/api-v1-modules.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -30,7 +31,7 @@ async function fixture({id='target',roleTitle='ordinary',finance=false,override=
  const observedCrypto={...crypto,getRandomValues:crypto.getRandomValues.bind(crypto),randomUUID:crypto.randomUUID.bind(crypto),subtle:{digest:crypto.subtle.digest.bind(crypto.subtle),deriveBits:crypto.subtle.deriveBits.bind(crypto.subtle),importKey(...args){imported.push(new TextDecoder().decode(args[1]));return crypto.subtle.importKey(...args);}}};
  const mocks={'../app/lib/monthly-plan-policy.mjs':monthly,'../app/lib/access-policy.mjs':access,'../app/lib/role-policy.mjs':role,'../app/lib/qa-role.mjs':qa,'../app/lib/injection-workflow-policy.mjs':injection,'../app/lib/password-policy.mjs':policy,'./runtime-schema':{getRuntimeD1:()=>binding},'./audit':{writeAudit:async(_user,event)=>audit.push(event)}};
  mocks['./session-management.mjs']=await import('../db/session-management.mjs');
- const module={exports:{}};vm.runInNewContext(ts.transpileModule(await readFile(new URL('../db/auth.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{module,exports:module.exports,require:key=>{assert.ok(key in mocks,key);return mocks[key];},crypto:observedCrypto,TextEncoder,Uint8Array,Date,Error});
+ const module={exports:{}};vm.runInNewContext(ts.transpileModule(await readFile(new URL('../db/auth.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{module,exports:module.exports,require:key=>{if(key==='./api-v1-auth')return loadApiV1Auth(mocks['./runtime-schema']);assert.ok(key in mocks,key);return mocks[key];},crypto:observedCrypto,TextEncoder,Uint8Array,Date,Error});
  const user=()=>sql.prepare('SELECT id,username,display_name as displayName,role_title as roleTitle,email,mobile,must_change_pin as mustChangePin FROM factory_users WHERE id=?').get(id);
  const manager={id:'synthetic-admin',roleTitle:'admin',accessResolved:true,permissions:[{viewId:'admin',canView:1,canEdit:1}]};
  const snapshot=()=>JSON.stringify(sql.prepare('SELECT * FROM factory_users ORDER BY id').all());
