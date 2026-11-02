@@ -9,9 +9,10 @@ import {spawn} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {liaraToken,liaraApi,liaraApp} from './lib/liara-api.mjs';
 import {validateApiV1Backup} from './lib/liara-api-v1-release.mjs';
+import {liaraMaintenanceCommand} from './lib/liara-maintenance-command.mjs';
 import {backupScript} from './lib/liara-release-backup.mjs';
 import {createReleaseRemote,verifyWithRetries,persistPreparedIntent} from './lib/liara-release-exec.mjs';
-import {reviewedReleaseVersion,snapshotStage,assertStageFrozen,createIntent,persistIntent,verifyIntentScript,finalizeIntentScript} from './lib/liara-release-intent.mjs';
+import {reviewedReleaseVersion,snapshotStage,assertStageFrozen,createIntent,persistIntent,persistIntentScript,verifyIntentScript,finalizeIntentScript} from './lib/liara-release-intent.mjs';
 import {recoveryProofScript,recoverOldRuntime,reviewedCurrentRecoveryBaseline} from './lib/liara-release-recovery.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url)),output=path.join(root,'output/liara-migration');
 const active=JSON.parse(await fs.readFile(path.join(root,'deployment/active-platform.json'),'utf8'));
@@ -57,6 +58,8 @@ const preflight=await safePublicationPreflight({checkpoint:haltCheckpoint,
 });
 log({maintenanceQuotaPreflight:preflight.quota,siteInterrupted:false});
 const snapshot=await snapshotStage(stage);
+// Refuse oversized immutable-intent operations while the old site is still live.
+if(acceptedBackup){const preview=createIntent({version:artifact.version,commit:artifact.commit,hashes:snapshot.hashes,backup:acceptedBackup});for(const script of [persistIntentScript(preview),verifyIntentScript(preview.id),finalizeIntentScript(preview.id,{version:artifact.version})])liaraMaintenanceCommand(script);}
 const oldProof=preflight.before;
 if(oldProof.verified!==true||oldProof.version!==oldVersion||oldProof.commit!==reviewedCurrentRecoveryBaseline.commit)throw Error('Independent old-runtime proof required before maintenance');
 await fs.writeFile(path.join(output,'code-premaintenance-proof.json'),JSON.stringify(oldProof,null,2));

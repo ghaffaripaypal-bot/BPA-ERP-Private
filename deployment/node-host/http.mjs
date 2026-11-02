@@ -82,7 +82,8 @@ export function createHost({routes,publicDirectory,origin,environment,gateHash,g
    if(copy&&url.pathname==='/api/auth/pin-recovery')return await reply(res,Response.json({error:'بازیابی و ارسال پیامک در نسخهٔ انتقال غیرفعال است.'},{status:403}),method);
    if(url.pathname.startsWith('/api/')){
     if(maintenance)return await reply(res,Response.json({error:'سامانه در حال انتقال است؛ لطفاً پس از پایان انتقال دوباره تلاش کنید.',code:'MIGRATION_MAINTENANCE'},{status:503,headers:{'Retry-After':'120'}}),method);
-    const route=routes[url.pathname],handler=route?.[method];
+    // Exact routes retain method/priority semantics; only API v1 uses this catchall.
+    const route=routes[url.pathname]||(url.pathname.startsWith('/api/v1/')?routes['/api/v1/[...resource]']:undefined),handler=route?.[method];
     if(!handler)return await reply(res,Response.json({error:route?'روش مجاز نیست.':'مسیر پیدا نشد.'},{status:route?405:404}),method);
     const request=new Request(url,{method,headers:req.headers,...(body?{body}: {})});
     const response=await(barrier?barrier.run(()=>handler(request)):handler(request));

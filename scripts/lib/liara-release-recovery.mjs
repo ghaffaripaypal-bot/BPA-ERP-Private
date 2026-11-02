@@ -82,7 +82,7 @@ const knownOld0250Paths=Object.freeze([...knownOld0240Paths,
 export const reviewed0250RuntimeReceipt=Object.freeze({
  version:'0.25.0',commit:'bf15f5700a2f0141462871583f689098a5edbff2',
  receipt:Object.freeze({file:'0.25.0.json',sha256:'ca78f92b7bb96b32d3fdf663a8e0107a8d35aa83d2441b91dce43832e00abbd8',files:44}),
- extraRuntimeHashes:Object.freeze({'files.mjs':'d4abcd2def82d30f7827d4c41656d842ea1100ef29a76ad297d17eecca6cf7e4'}),
+ extraRuntimeHashes:Object.freeze({'files.mjs':'d4abcd2def82d30f7827d4c41656d842ea1100ef29a76ad297d17eecca6cf7e4','http.mjs':'9cc47e033eae4a0caa494403623bb3c41fc646ac2d52ba9aea74501a5e372782'}),
 });
 export const reviewedCurrentRecoveryBaseline=Object.freeze({version:reviewed0250RuntimeReceipt.version,commit:reviewed0250RuntimeReceipt.commit});
 const recoveryContracts=Object.freeze({
