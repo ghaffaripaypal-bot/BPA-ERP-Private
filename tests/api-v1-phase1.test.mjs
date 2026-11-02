@@ -8,6 +8,7 @@ import vm from "node:vm";
 import test from "node:test";
 import ts from "typescript";
 
+const nativeRequire = createRequire(import.meta.url);
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const routeFile = resolve(root, "app/api/v1/[...resource]/route.ts");
 const secret = "PRIVATE-SALARY-IBAN-FAMILY";
@@ -52,14 +53,18 @@ function loadModule(file, overrides, cache = new Map()) {
   cache.set(file, loadedModule);
   const code = ts.transpileModule(readFileSync(file, "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
-    fileName: file,
+    fileName: file + ".ts",
   }).outputText;
   vm.runInNewContext(code, {
     module: loadedModule, exports: loadedModule.exports,
     require(name) {
       if (Object.hasOwn(overrides, name)) return overrides[name];
-      assert.ok(name.startsWith("."), `unexpected dependency: ${name}`);
-      return loadModule(resolve(dirname(file), `${name}.ts`), overrides, cache);
+      if (name.startsWith("node:")) return nativeRequire(name);
+      assert.ok(name.startsWith("."), "unexpected dependency: " + name);
+      const target = resolve(dirname(file), name);
+      const resolvedFile = [target, target + ".ts", target + ".mjs", target + ".js"].find(existsSync);
+      assert.ok(resolvedFile, "missing dependency: " + name);
+      return loadModule(resolvedFile, overrides, cache);
     },
     Request, Response, Headers, URL, TextEncoder, Uint8Array, crypto, Date, console,
     setTimeout, clearTimeout,
@@ -271,6 +276,7 @@ test("phase 1 keys cannot use the older unscoped production API routes", async (
 test("scoped key provisioning stores only the hash, allowed scopes and an expiry", async () => {
   const f = await fixture();
   f.db.exec("PRAGMA query_only=OFF");
+  f.db.exec(readFileSync(resolve(root, "drizzle/0072_detailed_access.sql"), "utf8").match(/CREATE TABLE IF NOT EXISTS user_permission_overrides[\s\S]*?;/)[0]);
   const d1 = { prepare(sql) {
     const statement = f.db.prepare(sql);
     let bindings = [];

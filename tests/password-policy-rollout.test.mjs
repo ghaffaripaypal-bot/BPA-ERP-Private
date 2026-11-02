@@ -1,3 +1,4 @@
+import * as runtimeErrors from './helpers/runtime-schema-errors.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -160,7 +161,7 @@ test('real login/me/profile and ERP reads accept legacy flags without writing au
   const loginApi=await load('app/api/auth/login/route.ts',{'../../../../db/auth':f.auth,'../../../../db/mfa':noMfa});
   const response=await loginApi.POST(f.request('existing','/api/auth/login',{identity:'synthetic.user',pin:'legacy'}));assert.equal(response.status,200);assert.equal((await response.json()).user.mustChangePin,0);
   const sessionId=response.headers.get('set-cookie').match(/bpa_session=([^;]+)/)[1];
-  const me=await load('app/api/auth/me/route.ts',{'../../../../db/auth':f.auth});
+  const me=await load('app/api/auth/me/route.ts',{'../../../../db/auth':f.auth,'../../../../db/runtime-schema':runtimeErrors});
   const profile=await load('app/api/profile/route.ts',{'../../lib/password-policy.mjs':password,'cloudflare:workers':{env:{}},'../../../db':{getD1:()=>f.d1},'../../../db/auth':f.auth});
   const erp=await load('app/api/appearance/route.ts',{'cloudflare:workers':{env:{}},'../../../db':{getD1:()=>f.d1},'../../../db/auth':f.auth,'../../lib/appearance.mjs':appearance});
   const before=f.snapshot();
