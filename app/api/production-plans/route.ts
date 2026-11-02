@@ -5,7 +5,7 @@ import {planCalendarIssue} from '../../lib/factory-integrity.mjs';
 import {productionPeriod} from '../../lib/production-period.mjs';
 import { roleAllowsView } from "../../lib/role-policy.mjs";
 import { getD1 } from "../../../db";
-import { getRuntimeD1 } from "../../../db/runtime-schema";
+import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import { canViewProductionData, isProductionPlanner, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { writeAudit } from "../../../db/audit";
 

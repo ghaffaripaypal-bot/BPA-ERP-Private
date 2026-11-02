@@ -1,6 +1,6 @@
 import { evaluateNewPassword } from "../../../lib/password-policy.mjs";
 import { adminSaveUser, hasRolePermission, requireSessionUser, newPasswordPolicyForUser, passwordPolicyErrorPayload } from "../../../../db/auth";
-import { getRuntimeD1 } from "../../../../db/runtime-schema";
+import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../../db/runtime-schema";
 
 export async function GET(request: Request) {
   try {

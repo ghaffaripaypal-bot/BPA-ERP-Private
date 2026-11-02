@@ -4,7 +4,7 @@ import {BOM_OWNER_ID,orderUnstartedSql} from '../../lib/bom-revision-policy.mjs'
 import {productionDateKey,orderCompletionDateError} from '../../lib/factory-integrity.mjs';
 import {reserveOrderStatements,releaseOrderStatements,supplyInstalled} from '../../lib/production-supply.mjs';
 import { getD1 } from "../../../db";
-import { getRuntimeD1 } from "../../../db/runtime-schema";
+import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import { hasRolePermission, isProductionPlanner, requireRolePermission, requireSessionUser } from "../../../db/auth";
 
 const fields = `SELECT id, order_code as orderCode, plan_id as planId, plan_code as planCode,
