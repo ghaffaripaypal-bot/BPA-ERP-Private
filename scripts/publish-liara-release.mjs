@@ -51,9 +51,11 @@ const receipt=path.join(output,'code-publication-status.json');
 // Current provider metadata supplies the cap. A newest-first release page must
 // reach yesterday; otherwise today's count is incomplete and maintenance is refused.
 const oldVersion=reviewedCurrentRecoveryBaseline.version;
+// The already-paid bundle includes this supported builder; runtime stays in Iran.
+const buildLocation=artifact.version==='0.25.1'?'germany':'iran';
 const preflight=await safePublicationPreflight({checkpoint:haltCheckpoint,
  inspectHealthy:async()=>{await probe(401);return remote(recoveryProofScript({expectedVersion:oldVersion,enabled:'1'}));},
- checkQuota:async()=>{const me=await api('/v1/me'),{project:quotaProject}=await api('/v1/projects/'+liaraApp),history=await api('/v1/projects/'+liaraApp+'/releases');return assertRollbackCapacity(assertMaintenanceQuota({project:quotaProject,maxDaily:me?.plans?.projectBundlePlans?.[quotaProject.planID]?.[quotaProject.bundlePlanID]?.maxDeploymentCountInDay,releases:history?.releases}));},
+ checkQuota:async()=>{const me=await api('/v1/me'),{project:quotaProject}=await api('/v1/projects/'+liaraApp),history=await api('/v1/projects/'+liaraApp+'/releases');const bundle=me?.plans?.projectBundlePlans?.[quotaProject.planID]?.[quotaProject.bundlePlanID];if(buildLocation==='germany'&&bundle?.germanyBuilder!==true)throw Error('INCLUDED_GERMANY_BUILDER_REQUIRED');return assertRollbackCapacity(assertMaintenanceQuota({project:quotaProject,maxDaily:bundle?.maxDeploymentCountInDay,releases:history?.releases}));},
  prepare:()=>prepareOfflineDependencies({stage,remote,log})
 });
 log({maintenanceQuotaPreflight:preflight.quota,siteInterrupted:false});
@@ -92,7 +94,7 @@ if(process.env.CI==='true'){
 }
 await assertStageFrozen(stage,snapshot);
 deployDispatched=true;
-await run(process.execPath,[path.join(root,'deployment/liara-tools/node_modules/@liara/cli/bin/run.js'),'deploy','--account',account,'--app',liaraApp,'--platform','docker','--path',stage,'--port','3000','--disks','erp-production:/app/data','--disks','erp-data:/app/backup-volume','--build-location','iran','--no-app-logs','--message','Verified code-only ERP release '+artifact.version]);
+await run(process.execPath,[path.join(root,'deployment/liara-tools/node_modules/@liara/cli/bin/run.js'),'deploy','--account',account,'--app',liaraApp,'--platform','docker','--path',stage,'--port','3000','--disks','erp-production:/app/data','--disks','erp-data:/app/backup-volume','--build-location',buildLocation,'--no-app-logs','--message','Verified code-only ERP release '+artifact.version]);
 await assertStageFrozen(stage,snapshot);
 await verifyWithRetries({remote,script:verifyIntentScript(prepared.id),log});
 await wait(503);
