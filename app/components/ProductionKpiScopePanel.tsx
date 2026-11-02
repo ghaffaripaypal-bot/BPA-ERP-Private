@@ -22,7 +22,7 @@ export function ProductionKpiScopePanel({currentUser,revision}:{currentUser?:{id
  const exportWorkbook=async()=>{if(!ready)return;try{setExportError('');const XLSX=await import('xlsx-js-style'),book=XLSX.utils.book_new();for(const sheet of scopeSheets(data)){const ws=XLSX.utils.aoa_to_sheet(sheet.rows);XLSX.utils.book_append_sheet(book,ws,sheet.name);}await downloadErpWorkbook(XLSX,book,`BPA-plan-scope-${scope?.period.replace('/','-')}.xlsx`);}catch{setExportError('ساخت اکسل انجام نشد؛ دوباره تلاش کنید.');}};
  const year=Number(scope?.period.slice(0,4)||1405),month=scope?.period.slice(5)||'01';
  const caption=data?scopeCaption(data):'';
- const card=(label:string,value:number|null,definition:string)=>data?<article className="panel" title={definition}><span>{label}</span><strong>{number(value)}</strong><small>ماه {displayDigits(data.scope.period)}؛ {number(data.plan_count)} برنامه{data.overdue.plan_count?`؛ ${number(data.overdue.plan_count)} معوقه`:''}{!data.cohort_complete?'؛ جمع جزئی':''}</small></article>:null;
+ const card=(label:string,value:number|null,definition:string)=>data?<article className="panel" title={definition}><span>{label}</span><strong>{number(value)}</strong><small>{displayDigits(caption)}</small></article>:null;
  return <section className="production-kpi-scope" aria-label="برنامه و تولید هم‌دامنه">
   <div className="panel-head"><h2>برنامه و تولید هم‌دامنه</h2><div className="row-actions no-print"><button type="button" className="secondary" disabled={!ready} onClick={exportWorkbook}>اکسل همه برنامه‌های دامنه</button><button type="button" className="secondary" disabled={!ready} onClick={()=>window.print()}>چاپ / ذخیره PDF دامنه</button></div></div>
   {scope&&<div className="scope-controls no-print">

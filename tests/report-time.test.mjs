@@ -17,7 +17,7 @@ function child(zone,instant,body){
  const script=`import vm from 'node:vm';${existsSync(helper)?`import {formatReportInstant} from '${helper.href}';`:''}
  const value=${JSON.stringify(instant)};
  class FixedDate extends Date {constructor(...args){super(...(args.length?args:[value]));}}
- const context={Date:FixedDate,report:{observedAt:value},loadedInstant:new FixedDate(),Intl,${existsSync(helper)?'formatReportInstant,':''}};
+ const context={Date:FixedDate,displayClock:{read:()=>({epochMs:Date.parse(value)})},report:{observedAt:value},loadedInstant:new FixedDate(),Intl,${existsSync(helper)?'formatReportInstant,':''}};
  ${body}`;
  const result=spawnSync(process.execPath,['--input-type=module','-e',script],{env:{...process.env,TZ:zone},encoding:'utf8',windowsHide:true});
  assert.equal(result.status,0,result.stderr);return JSON.parse(result.stdout);
@@ -31,6 +31,17 @@ for(const [instant,expected] of [
   const values=child(zone,instant,`console.log(JSON.stringify(${JSON.stringify(expressions)}.map(expression=>vm.runInNewContext(expression,context))));`);
   assert.deepEqual(values,[expected,expected,expected],zone);
  }
+});
+
+test('cleanroom received timestamp uses the shared server clock even when the device is eight hours ahead',async()=>{
+ const {default:vm}=await import('node:vm');
+ const {formatReportInstant}=await import(helper.href);
+ const epoch=Date.parse('2026-10-26T20:35:07Z');
+ class SkewedDate extends Date {constructor(...args){super(...(args.length?args:[epoch+8*3600000]));}}
+ let reads=0;
+ const value=vm.runInNewContext(expressions[2],{Date:SkewedDate,formatReportInstant,displayClock:{read:()=>{reads++;return {epochMs:epoch};}}});
+ assert.equal(value,'۱۴۰۵/۰۸/۰۵ ۰۰:۰۵:۰۷');
+ assert.equal(reads,1,'one server-clock reading captures the receive instant');
 });
 
 test('strict report instant accepts only finite known instants and rejects invented calendar days',async()=>{

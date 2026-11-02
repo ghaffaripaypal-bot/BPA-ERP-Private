@@ -2537,11 +2537,11 @@ export default function Home() {
       if(background && !canBackgroundRefresh(document))return;
       if (generation === cleanroomRefreshGeneration.current) {
         setCleanroomCanDeliver(canDeliver);setCleanroomRequests(allRequests);setCleanroomRequestHistory(allHistory);setCleanroomStock(stock);
-        setCleanroomLoadedAt(formatReportInstant(new Date()));setCleanroomLoadError("");
+        setCleanroomLoadedAt(formatReportInstant(new Date(displayClock.read().epochMs)));setCleanroomLoadError("");
       }
     } catch (error) { if (generation === cleanroomRefreshGeneration.current) setCleanroomLoadError(error instanceof Error ? error.message : "ارتباط با سرور برقرار نشد؛ فهرست ممکن است قدیمی باشد."); }
     finally { if (generation === cleanroomRefreshGeneration.current) if(!background)setCleanroomLoading(false); }
-  }, []);
+  }, [displayClock]);
 
   const refreshWorkflowRecords = useCallback(async (background = false) => {
     const generation = ++workflowRefreshGeneration.current;

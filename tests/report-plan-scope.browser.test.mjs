@@ -2,6 +2,42 @@ import test from 'node:test';import {createServer} from 'vite';import {fileURLTo
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright').catch(()=>import(pathToFileURL(join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs')).href));
 let fixtureServer;let base;
 test.before(async()=>{let origin=process.env.BPA_SCOPE_PREVIEW;if(!origin){fixtureServer=await createServer({configFile:fileURLToPath(new URL('./fixtures/report-plan-scope-vite.config.mjs',import.meta.url)),server:{host:'127.0.0.1',port:0,watch:{ignored:['**/output/**']}}});await fixtureServer.listen();origin='http://127.0.0.1:'+fixtureServer.httpServer.address().port;}if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin))throw Error('Local fixture only');base=origin+'/tests/fixtures/report-plan-scope.html';fs.mkdirSync('output/reports-scope-02282',{recursive:true});});test.after(async()=>{await fixtureServer?.close();});
+
+test('default month comes from the API despite a skewed device; every KPI states the full API scope',{timeout:120000},async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true});
+ try{for(const view of ['reports','ppc','progress']){
+  const page=await browser.newPage({viewport:{width:390,height:1000}});
+  await page.addInitScript(()=>{const OriginalDate=Date;window.Date=class extends OriginalDate{constructor(...args){super(...(args.length?args:['2032-01-01T00:00:00Z']));}static now(){return OriginalDate.parse('2032-01-01T00:00:00Z');}};});
+  const expected=await (await page.request.get(new URL('/api/production-kpis',base).href)).json();
+  await page.goto(base+`?view=${view}&report=production`);
+  await page.locator('.scope-effective').waitFor();
+  assert.equal(new URL(await page.url()).searchParams.get('period'),expected.scope.period,'URL must adopt the authoritative API month');
+  assert.equal(JSON.parse(await page.locator('.scope-effective').getAttribute('data-scope')).period,expected.scope.period);
+  const first=await page.evaluate(()=>window.scopeCalls.find(url=>url.startsWith('/api/production-kpis')));
+  assert.equal(new URL(first,base).searchParams.has('period'),false,'initial GET must not pin the skewed device month');
+  await page.locator('[name=kpiOverdue]').check();await page.locator('.scope-effective').filter({hasText:'معوقه'}).waitFor();
+  await page.locator('[name=kpiProduct]').selectOption('PRODUCT2');
+  await page.waitForFunction(()=>document.querySelector('.scope-effective')?.getAttribute('data-scope')?.includes('PRODUCT2'));
+  for(const text of await page.locator('.scope-kpis article small').allTextContents()){
+   assert.match(text,/PRODUCT۲|PRODUCT2/,'each card carries the API product identity');
+   assert.match(text,/شامل برنامه‌های فعال ماه‌های قبل/,'each card carries the overdue selection even if zero plans are overdue');
+  }
+  await page.close();
+ }}finally{await browser.close();}
+});
+
+test('each KPI caption identifies selected product and overdue mode even without overdue rows',{timeout:60000},async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true});
+ try{const page=await browser.newPage({viewport:{width:390,height:1000}});
+  await page.goto(base+'?view=reports&report=production&period=1405/08&include_overdue=true&product_id=PRODUCT2');
+  await page.locator('.scope-effective').waitFor();
+  assert.equal(await page.locator('.scope-kpis article small').count(),4);
+  for(const text of await page.locator('.scope-kpis article small').allTextContents()){
+   assert.match(text,/PRODUCT۲|PRODUCT2/);
+   assert.match(text,/شامل برنامه‌های فعال ماه‌های قبل/);
+  }
+ }finally{await browser.close();}
+});
 test('actual Reports PPC and Progress share SQLite service cohort at desktop/mobile and export same full filtered scope',{timeout:120000},async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});try{
   for(const width of [1440,390])for(const view of ['reports','ppc','progress']){
