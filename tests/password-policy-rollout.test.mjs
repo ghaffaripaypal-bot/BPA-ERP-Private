@@ -158,7 +158,7 @@ test('migration preserves every existing credential/session and business record 
 test('real login/me/profile and ERP reads accept legacy flags without writing auth rows',async()=>{
  const f=await fixture();try{
   const noMfa={mfaFailure:()=>Response.json({error:'auth failed'},{status:503})};
-  const loginApi=await load('app/api/auth/login/route.ts',{'../../../../db/auth':f.auth,'../../../../db/mfa':noMfa});
+  const loginApi=await load('app/api/auth/login/route.ts',{'../../../../db/auth':f.auth,'../../../../db/mfa':noMfa,'../../../../db/runtime-schema':runtimeErrors});
   const response=await loginApi.POST(f.request('existing','/api/auth/login',{identity:'synthetic.user',pin:'legacy'}));assert.equal(response.status,200);assert.equal((await response.json()).user.mustChangePin,0);
   const sessionId=response.headers.get('set-cookie').match(/bpa_session=([^;]+)/)[1];
   const me=await load('app/api/auth/me/route.ts',{'../../../../db/auth':f.auth,'../../../../db/runtime-schema':runtimeErrors});

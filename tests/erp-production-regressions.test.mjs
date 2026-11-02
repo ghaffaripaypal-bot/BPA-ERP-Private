@@ -56,7 +56,7 @@ export const isProductionPlanner = () => false;`);
 async function route(name) {
   let source = await readFile(new URL(`app/api/${name}/route.ts`, root), "utf8");
   source = source.replaceAll('"../../../db"', JSON.stringify(url("export const getD1 = () => globalThis.__erpRegression.d1();")))
-    .replaceAll('"../../../db/runtime-schema"', JSON.stringify(url("export const getRuntimeD1 = () => globalThis.__erpRegression.d1();")))
+    .replaceAll('"../../../db/runtime-schema"', JSON.stringify(url("export const getRuntimeD1 = () => globalThis.__erpRegression.d1();export {RUNTIME_SCHEMA_MISSING,runtimeSchemaErrorMessage} from "+JSON.stringify(new URL('tests/helpers/runtime-schema-errors.mjs',root).href)+";")))
     .replaceAll('"../../../db/qc-definitions"', JSON.stringify(url(compile((await readFile(new URL("db/qc-definitions.ts", root), "utf8")).replace('"../app/lib/qc-workspace-data.mjs"',JSON.stringify(new URL("app/lib/qc-workspace-data.mjs",root).href)).replace('import sourceTemplates from "../app/data/qc-source-templates.json";',`const sourceTemplates = ${await readFile(new URL('app/data/qc-source-templates.json',root),'utf8')};`)))))
     .replaceAll('"../../../db/auth"' , JSON.stringify(authUrl))
     .replaceAll('"cloudflare:workers"', JSON.stringify(url("export const env = {};")))

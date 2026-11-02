@@ -1,3 +1,4 @@
+import * as runtimeErrors from './helpers/runtime-schema-errors.mjs';
 import * as passwordPolicy from '../app/lib/password-policy.mjs';
 import * as monthlyPlanPolicy from '../app/lib/monthly-plan-policy.mjs';
 import * as accessPolicy from '../app/lib/access-policy.mjs';
@@ -156,7 +157,7 @@ test('password login sets only a pending-factor cookie until the second factor c
  const f=await fixture();try{
   const setup=await begin(f,'enroll');const enabled=await mfa.confirmFactorChallenge(f.d1,key,setup.token,await totpAt(setup.secret,currentStep()),'enroll',{userId:f.user.id});
   const glue={beginMfa:(_id,purpose)=>begin(f,purpose),mfaCookie:(_request,token)=>'bpa_mfa='+token+'; HttpOnly; SameSite=Strict',mfaFailure:error=>Response.json({error:error.message},{status:error.status||503})};
-  const api=await load('app/api/auth/login/route.ts',{'../../../../db/auth':f.auth,'../../../../db/mfa':glue});const response=await api.POST(f.request('/api/auth/login',{identity:'test.user',pin:'test-password'}));assert.equal(response.status,200);assert.equal((await response.json()).secondFactorRequired,true);assert.match(response.headers.get('set-cookie'),/^bpa_mfa=/);assert.doesNotMatch(response.headers.get('set-cookie'),/bpa_session/);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM app_sessions').get().n,0);
+  const api=await load('app/api/auth/login/route.ts',{'../../../../db/auth':f.auth,'../../../../db/mfa':glue,'../../../../db/runtime-schema':runtimeErrors});const response=await api.POST(f.request('/api/auth/login',{identity:'test.user',pin:'test-password'}));assert.equal(response.status,200);assert.equal((await response.json()).secondFactorRequired,true);assert.match(response.headers.get('set-cookie'),/^bpa_mfa=/);assert.doesNotMatch(response.headers.get('set-cookie'),/bpa_session/);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM app_sessions').get().n,0);
   const token=response.headers.get('set-cookie').split(';')[0].slice('bpa_mfa='.length);const done=await mfa.confirmFactorChallenge(f.d1,key,token,enabled.recoveryCodes[0],'login');assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM app_sessions WHERE id=?').get(done.sessionId).n,1);
   assert.equal((await api.POST(f.request('/api/auth/login',{identity:'test.user',pin:'test-password'},'https://evil.invalid'))).status,403);
  }finally{f.sql.close();}
