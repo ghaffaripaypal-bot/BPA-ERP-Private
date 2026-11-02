@@ -209,7 +209,8 @@ test("production-drift track preserves eight business rows, leaves unverified 00
   try {
     await applyMigrations(database, "drizzle", 42);
     const fresh0044 = await readMigration("drizzle", "0044_controlled_runtime_schema.sql");
-    const runtimeAlters = [...fresh0044.matchAll(/^ALTER TABLE[^\r\n]*;/gim)]
+    const bom0118 = await readMigration("drizzle", "0118_bom_revision_source_columns.sql");
+    const runtimeAlters = [...(fresh0044 + "\n" + bom0118).matchAll(/^ALTER TABLE[^\r\n]*;/gim)]
       .map(([statement]) => statement)
       .filter((statement) => !/idempotency_key/i.test(statement));
     assert.equal(runtimeAlters.length, 11);
@@ -281,7 +282,8 @@ test("production-drift framework lists 0045 once and skips it on rerun", async (
   try {
     await applyMigrations(database, "drizzle", 42);
     const fresh0044 = await readMigration("drizzle", "0044_controlled_runtime_schema.sql");
-    const runtimeAlters = [...fresh0044.matchAll(/^ALTER TABLE[^\r\n]*;/gim)]
+    const bom0118 = await readMigration("drizzle", "0118_bom_revision_source_columns.sql");
+    const runtimeAlters = [...(fresh0044 + "\n" + bom0118).matchAll(/^ALTER TABLE[^\r\n]*;/gim)]
       .map(([statement]) => statement)
       .filter((statement) => !/idempotency_key/i.test(statement));
     for (const alter of runtimeAlters) database.exec(alter);
@@ -309,4 +311,25 @@ test("canonical and production-drift 0043/0045 are byte-identical and the migrat
   assert.equal(drift0045, canonical0045);
   assert.match(config, /"migrations_dir"\s*:\s*"drizzle-production-drift"/);
   assert.doesNotMatch(config, /"assets"|"triggers"|"r2_buckets"/);
+});
+
+
+test("combined 0044 and 0118 chain installs BOM columns once at their canonical revision", async () => {
+  const database = new DatabaseSync(":memory:");
+  try {
+    await applyMigrations(database, "drizzle", 44);
+    assert.equal(tableColumns(database, "bom_revisions").has("bom_name"), false);
+    assert.equal(tableColumns(database, "bom_lines").has("catalog_item_id"), false);
+    await applyMigrations(database, "drizzle");
+    for (const [table, column] of [["bom_revisions", "bom_name"], ["bom_lines", "catalog_item_id"]]) {
+      const fields = database.prepare("PRAGMA table_info(" + table + ")").all().filter(row => row.name === column);
+      assert.equal(fields.length, 1);
+      assert.equal(fields[0].type, "TEXT");
+      assert.equal(fields[0].notnull, 1);
+      assert.equal(fields[0].dflt_value, "''");
+    }
+    assert.deepEqual(await applyMigrations(database, "drizzle"), []);
+  } finally {
+    database.close();
+  }
 });

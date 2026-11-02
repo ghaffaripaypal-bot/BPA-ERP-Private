@@ -1,13 +1,11 @@
 -- Controlled runtime-schema boundary. Do not apply without the documented preflight.
 -- These constant defaults preserve existing rows while moving former route-time
 -- ALTER TABLE work into the versioned D1 migration chain.
+-- BOM bom_name/catalog_item_id are owned by 0118 in the combined chain.
+-- Existing production-drift columns remain untouched.
 ALTER TABLE `factory_users` ADD `mobile` TEXT NOT NULL DEFAULT '';
 --> statement-breakpoint
 ALTER TABLE `factory_users` ADD `last_seen_at` TEXT NOT NULL DEFAULT '';
---> statement-breakpoint
-ALTER TABLE `bom_revisions` ADD `bom_name` TEXT NOT NULL DEFAULT '';
---> statement-breakpoint
-ALTER TABLE `bom_lines` ADD `catalog_item_id` TEXT NOT NULL DEFAULT '';
 --> statement-breakpoint
 ALTER TABLE `production_orders` ADD `completed_date` TEXT NOT NULL DEFAULT '';
 --> statement-breakpoint
