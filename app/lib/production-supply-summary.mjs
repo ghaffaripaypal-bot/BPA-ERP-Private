@@ -1,3 +1,4 @@
+import {purchaseShortageOrderQuantity} from './purchase-shortage-presentation.mjs';
 export function summarizeSupply(orders){
  const grouped=new Map(),issues=[];
  for(const order of orders){for(const issue of order.issues||[])issues.push({...issue,orderId:order.id,orderCode:order.orderCode});
@@ -7,7 +8,7 @@ export function summarizeSupply(orders){
    if(Number(line.shortage)>0){
     row.purchaseEligible=row.purchaseEligible&&line.purchaseEligible===true;
     if(line.purchaseReason)row.purchaseReason=line.purchaseReason;
-    row.purchaseUncoveredQuantity+=Number(line.purchaseUncoveredQuantity??line.shortage);row.purchaseCoverageLegacyBlocked=row.purchaseCoverageLegacyBlocked||Boolean(line.purchaseCoverageLegacyBlocked);row.orderCoverage.push({orderId:order.id,remainingQuantity:Number(line.purchaseUncoveredQuantity??line.shortage)});
+    row.purchaseUncoveredQuantity+=Number(line.purchaseUncoveredQuantity??line.shortage);row.purchaseCoverageLegacyBlocked=row.purchaseCoverageLegacyBlocked||Boolean(line.purchaseCoverageLegacyBlocked);row.orderCoverage.push({orderId:order.id,remainingQuantity:purchaseShortageOrderQuantity(Number(line.purchaseUncoveredQuantity??line.shortage),line.unit)});
     row.expectedShortage+=Number(line.shortage);if(!row.workOrderIds.includes(order.id)){row.workOrderIds.push(order.id);row.orderReferences.push({id:order.id,orderCode:order.orderCode});}
    }
     for(const claim of line.openPurchases||[])if(!row.openPurchases.some(c=>c.requestId===claim.requestId&&Boolean(c.blocked)===Boolean(claim.blocked)))row.openPurchases.push(claim);
@@ -15,5 +16,5 @@ export function summarizeSupply(orders){
    row.stock=Math.max(row.stock,Number(line.stock||0));row.reserved=Math.max(row.reserved,Number(line.reserved||0));
    if(!row.plans.includes(order.orderCode))row.plans.push(order.orderCode);if(!row.products.includes(order.productName))row.products.push(order.productName);if(!row.orderIds.includes(order.id))row.orderIds.push(order.id);grouped.set(key,row);
   }
- }return Object.assign([...grouped.values()].map(row=>({...row,purchaseUncoveredQuantity:Math.min(row.purchaseUncoveredQuantity,row.purchaseGlobalUncoveredQuantity??Infinity),purchaseEligible:row.purchaseEligible&&row.shortage>0,workOrderIds:row.workOrderIds.sort(),orderReferences:row.orderReferences.sort((a,b)=>a.id.localeCompare(b.id))})),{issues});
+ }return Object.assign([...grouped.values()].map(row=>({...row,purchaseUncoveredQuantity:purchaseShortageOrderQuantity(Math.min(row.purchaseUncoveredQuantity,row.purchaseGlobalUncoveredQuantity??Infinity),row.unit),purchaseEligible:row.purchaseEligible&&row.shortage>0,workOrderIds:row.workOrderIds.sort(),orderReferences:row.orderReferences.sort((a,b)=>a.id.localeCompare(b.id))})),{issues});
 }

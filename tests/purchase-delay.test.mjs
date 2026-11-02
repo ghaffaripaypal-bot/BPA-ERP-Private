@@ -2,6 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 const delay=await import('../app/lib/purchase-delay.mjs').catch(()=>({}));
+
+test('PUR08 cancelled request is closed without querying or inventing a reminder clock',async()=>{
+ const rows=[{id:'CANCELLED',status:'cancelled'}];
+ await delay.purchaseDelayReadback({prepare(){assert.fail('terminal request needs no stage query');}},rows,new Date('2026-11-03T06:00:00Z'));
+ assert.deepEqual(rows[0].delay,{known:true,overdue:false,stage:'closed',asOf:'2026-11-03T06:00:00.000Z'});
+});
 test('read-only delay uses audited transition and agreed working-day SLA, partial receipt does not restart it',async()=>{
  assert.equal(typeof delay.purchaseDelayReadback,'function');
  const db=new DatabaseSync(':memory:');

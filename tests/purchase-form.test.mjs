@@ -7,8 +7,14 @@ import React from 'react';
 import {createRequire} from 'node:module';
 import {renderToStaticMarkup} from 'react-dom/server';
 const require=createRequire(import.meta.url),exports={};
-new Function('require','exports',ts.transpileModule(fs.readFileSync(new URL('../app/components/PurchaseProgress.tsx',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText)((id)=>id==='../lib/purchase-form.mjs'?require('../app/lib/purchase-form.mjs'):require(id),exports);
+new Function('require','exports',ts.transpileModule(fs.readFileSync(new URL('../app/components/PurchaseProgress.tsx',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText)((id)=>id.startsWith('../lib/purchase-')?require('../app/lib/'+id.split('/').at(-1)):require(id),exports);
 const row={catalogItemId:'C',itemName:'قطعه',quantity:'2',unit:'عدد',warehouseId:'W'},warehouses=[{id:'W',isActive:1},{id:'OFF',isActive:0}];
+
+test('PUR08 cancelled request has a terminal result and no suggested future action or pending steps',()=>{
+ assert.match(purchaseProgress('cancelled').next,/لغو/);
+ const html=renderToStaticMarkup(React.createElement(exports.PurchaseProgress,{status:'cancelled'}));
+ assert.match(html,/نتیجه:/);assert.match(html,/لغو/);assert.doesNotMatch(html,/اقدام بعدی|در انتظار|aria-current/);
+});
 test('purchase quantities accept Persian/Arabic decimals and grouped digits, rejecting ambiguous or invalid numbers',()=>{
  for(const [raw,expected] of [['۱۲۳',123],['٠٫٥',.5],['1,234.5',1234.5],['۱٬۲۳۴',1234],[' 2 ',2],['.001',.001]])assert.equal(purchaseQuantity(raw),expected);
  for(const raw of ['',0,-1,'NaN','Infinity','1,2','1 2','2e3','2.5.0','-۰٫۵'])assert.ok(Number.isNaN(purchaseQuantity(raw)));

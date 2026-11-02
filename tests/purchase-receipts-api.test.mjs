@@ -27,6 +27,30 @@ async function purchased(items=[{...line,quantity:.3},{...line,catalogItemId:'D'
 const receive=(doc,values,key)=>post({action:'mark-received',id:doc.id,receiptLines:stored(doc.id).map((item,i)=>({lineId:item.lineId||`legacy:${i}`,quantity:values[i]??0,lotNumber:'LOT-'+i}))},key);
 const n=t=>db.prepare(`SELECT COUNT(*) n FROM ${t}`).get().n;
 
+test('PUR08 server archive uses terminal statuses after complete receipt and never rewrites legacy purchases',async()=>{
+ const doc=await purchased([{...line,quantity:2}]);
+ let response=await receive(doc,[1]);assert.equal(response.status,200);assert.equal((await response.json()).purchaseRequest.status,'partially_received');
+ actor.id='usr-milad-zamani';
+ let body=await (await api.GET(new Request('http://localhost/api/purchase-requests?section=history'))).json();assert.equal(body.requests.length,0);
+ actor.id='usr-ghavamzadeh';response=await receive(doc,[1]);assert.equal(response.status,200);assert.equal((await response.json()).purchaseRequest.status,'received');
+ actor.id='usr-milad-zamani';
+ for(const status of ['purchased','rejected','cancelled','approved','pending'])db.prepare("INSERT INTO purchase_requests(id,request_no,status,subject,items,requested_by_user_id,requested_by_name,received_at) VALUES(?,?,?,'old request',?,'usr-saghian','owner','old date without linked receipt')").run(status,status,status,JSON.stringify([{itemName:'old text',unit:'عدد',quantity:2,warehouseId:'W'}]));
+ const before=JSON.stringify(db.prepare('SELECT * FROM purchase_requests ORDER BY id').all());
+ for(const paged of ['', '&pageSize=20']){
+  body=await (await api.GET(new Request('http://localhost/api/purchase-requests?section=history'+paged))).json();assert.deepEqual(body.requests.map(row=>row.status).sort(),['cancelled','received','rejected']);
+  body=await (await api.GET(new Request('http://localhost/api/purchase-requests?section=requests'+paged))).json();assert.deepEqual(body.requests.map(row=>row.status).sort(),['approved','pending','purchased']);
+ }
+ actor.id='usr-saghian';const previousAllow=globalThis.__shortagePurchase.allow;
+ globalThis.__shortagePurchase.allow=(view,action)=>view!=='purchase'||!['edit','approve'].includes(action);
+ try{
+  body=await (await api.GET(new Request('http://localhost/api/purchase-requests?section=history'))).json();assert.deepEqual(body.requests.map(row=>row.status).sort(),['cancelled','received','rejected']);
+  db.prepare("UPDATE purchase_requests SET requested_by_user_id='private-owner' WHERE status IN ('cancelled','rejected')").run();
+  body=await (await api.GET(new Request('http://localhost/api/purchase-requests?section=history'))).json();assert.deepEqual(body.requests.map(row=>row.status),['received']);
+  db.prepare("UPDATE purchase_requests SET requested_by_user_id='usr-saghian' WHERE status IN ('cancelled','rejected')").run();
+ }finally{globalThis.__shortagePurchase.allow=previousAllow;}
+ assert.equal(JSON.stringify(db.prepare('SELECT * FROM purchase_requests ORDER BY id').all()),before);
+});
+
 test('two partial receipts and completion keep original quantities and replay the exact immutable first receipt',async()=>{
  const doc=await purchased(),original=stored(doc.id),key=crypto.randomUUID();
  let r=await receive(doc,[.1,0],key);assert.equal(r.status,200,await r.clone().text());const first=await r.json();assert.equal(first.purchaseRequest.status,'partially_received');assert.ok(first.receipt?.id);assert.equal(first.receipt.lines.length,1);assert.equal(first.receipt.lines[0].quantity,.1);assert.equal(first.purchaseRequest.receivedAt,'');

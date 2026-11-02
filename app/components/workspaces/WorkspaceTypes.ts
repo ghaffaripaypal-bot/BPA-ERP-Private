@@ -814,7 +814,7 @@ export type PurchaseRequest = {
   sourceType?: string; source_type?: string;
   id: string;
   requestNo: string;
-  status: "pending" | "under_review" | "approved" | "purchasing" | "awaiting_confirmation" | "rejected" | "purchased" | "partially_received" | "received";
+  status: "pending" | "under_review" | "approved" | "purchasing" | "awaiting_confirmation" | "rejected" | "purchased" | "partially_received" | "received" | "cancelled";
   receiptTrackingVersion?: number;
   receiptState?: PurchaseReceiptState;
   delay?: PurchaseDelay;

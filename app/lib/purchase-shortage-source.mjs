@@ -5,6 +5,7 @@ import {productionSupplyProjection} from './production-supply.mjs';
 import {minimumCommitmentSnapshotSql} from './purchase-minimum.mjs';
 import {injectionMoldCatalog} from './injection-mold-catalog.mjs';
 import {purchasedOrderQuantity} from './purchase-actual-quantities.mjs';
+import {purchaseShortageOrderQuantity} from './purchase-shortage-presentation.mjs';
 const failure=(message,status=409)=>{throw new OperationError(message,status)};
 const isMolded=code=>moldedCodes.has(String(code||'').trim().toUpperCase());
 const moldedCodes=new Set(injectionMoldCatalog.flatMap(m=>m.catalogCodes));
@@ -18,7 +19,7 @@ async function minimumProductionLimits(db,excludeRequest=''){
   try{
    const shortage=exactQuantitySum(projection.orders.flatMap(order=>order.lines.filter(line=>line.catalogItemId===item.catalogItemId&&line.unit===item.unit).map(line=>line.shortage)));
    const covered=await purchaseGlobalCoverageState(db,item.catalogItemId,item.unit,excludeRequest),remaining=exactQuantityDifference(shortage,covered.covered);
-   limits.set(key,compareExactQuantity(remaining,0)>0?Number(remaining):0);
+   limits.set(key,compareExactQuantity(remaining,0)>0?purchaseShortageOrderQuantity(Number(remaining),item.unit):0);
   }catch{limits.set(key,0);}
  }
  return limits;
@@ -75,13 +76,14 @@ export async function purchaseSourceStatements(db,{id,items,sourceType,user,mana
    const available=uncoveredPurchaseQuantity(line.shortage,relevant);
    ss.push(purchaseCoverageSnapshotGuard(db,item.catalogItemId,item.unit,order.id,id,relevant));
    if(available.legacyBlocked)failure('پوشش درخواست قدیمی تفکیک دستور ندارد؛ ابتدا مبنای همان درخواست را تعیین تکلیف کنید.');
-   slots.push({orderId:order.id,remaining:available.remaining});
+   slots.push({orderId:order.id,remaining:purchaseShortageOrderQuantity(available.remaining,item.unit)});
    ss.push(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM production_orders WHERE id=? AND status='released' AND bom_revision_id=?) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END").bind(order.id,order.bomRevisionId));
    refs.push({item,order,line});
   }
   if(Math.abs(shortage-item.expectedShortage)>1e-7)failure('کسری محاسبه‌شده تغییر کرده است؛ تازه‌سازی کنید.');
   const factoryShortage=exactQuantitySum(factoryProjection.orders.flatMap(o=>o.lines.filter(l=>l.catalogItemId===item.catalogItemId&&l.unit===item.unit).map(l=>l.shortage))),factoryCoverage=await purchaseGlobalCoverageState(db,item.catalogItemId,item.unit,id);
-  if(compareExactQuantity(item.quantity,exactQuantityDifference(factoryShortage,factoryCoverage.covered))>0)failure('پوشش کل درخواست‌ها و خریدهای در راه از کسری واقعی بیشتر می‌شود؛ مبنا را تازه‌سازی کنید.');
+  const exactRemaining=exactQuantityDifference(factoryShortage,factoryCoverage.covered);
+  if(compareExactQuantity(item.quantity,purchaseShortageOrderQuantity(exactRemaining,item.unit))>0)failure('پوشش کل درخواست‌ها و خریدهای در راه از کسری واقعی بیشتر می‌شود؛ مبنا را تازه‌سازی کنید.');
   ss.push(factoryCoverage.guard,factoryCoverage.minimumGuard);coverageProbes.push(factoryCoverage.snapshotChanged);
   const allocations=allocatePurchaseCoverage(item,slots);
   item.orderQuantities=allocations.map(a=>({orderId:a.orderId,quantity:Number(a.quantityText)}));
@@ -147,7 +149,7 @@ export async function refreshPurchaseSourceDraft(db,request,user,manager,lineIds
    if(!claim||!order||order.bomRevisionId!==claim.bom_revision_id||!line||!(line.shortage>0)||isMolded(line.itemCode))failure('دستور، نسخهٔ BOM، واحد یا کسری مثبت این ارجاع تغییر کرده است؛ ردیف نامعتبر را حذف یا درخواست را تعیین تکلیف کنید.');
 
    const available=uncoveredPurchaseQuantity(line.shortage,otherCoverage.filter(c=>c.catalog_item_id===item.catalogItemId&&c.unit===item.unit&&c.order_id===orderId));
-   orderCoverage.push({orderId,remainingQuantity:Number(available.remaining)});
+   orderCoverage.push({orderId,remainingQuantity:purchaseShortageOrderQuantity(Number(available.remaining),item.unit)});
    shortage+=line.shortage;refs.push({id:order.id,orderCode:order.orderCode});
   }
   fresh.push({...item,purchaseGlobalUncoveredQuantity:minimumLimits.get(JSON.stringify([item.catalogItemId,item.unit])),orderCoverage,workOrderIds:refs.map(r=>r.id),orderReferences:refs,expectedShortage:shortage,readRevision:before.revision});

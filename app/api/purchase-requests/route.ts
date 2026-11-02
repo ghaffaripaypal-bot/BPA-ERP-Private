@@ -1,6 +1,7 @@
 import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import {readPurchaseAlerts} from '../../lib/system-alerts-read.mjs';
 import {reportWireRows} from '../../lib/report-time.mjs';
+import {PURCHASE_TERMINAL_STATUSES} from '../../lib/purchase-list-filters.mjs';
 import {purchaseCoverageReceiptLineStatements} from '../../lib/purchase-shortage-coverage.mjs';
 import {purchaseReceiptCustodyReadback,purchaseReceiptPhysicalWarehouse,purchaseReceiptCustodyStatements} from '../../lib/purchase-cleanroom-custody.mjs';
 import {refreshPurchaseSourceDraft,purchaseSourceWarehouses,redactPurchaseSourceHistory,purchaseSourceInstalled,purchaseSourceStatements,purchaseSourceReadback,readPurchaseSourceType} from '../../lib/purchase-shortage-source.mjs';
@@ -142,17 +143,20 @@ export async function GET(request: Request) {
     const traceSql=traceReceiptId?' AND id IN (SELECT request_id FROM purchase_receipts WHERE id=?)':traceMovementId?' AND id IN (SELECT request_id FROM purchase_receipt_lines WHERE movement_id=?)':'';
     const traceArgs=traceReceiptId?[traceReceiptId]:traceMovementId?[traceMovementId]:[];
     const reportParams=new URL(request.url).searchParams;
+    const section=reportParams.get('section');
+    const sectionSql=section==='history'||section==='requests'?` AND status ${section==='history'?'IN':'NOT IN'} (${PURCHASE_TERMINAL_STATUSES.map(()=>'?').join(',')})`:'';
+    const sectionArgs=sectionSql?[...PURCHASE_TERMINAL_STATUSES]:[];
     if(reportParams.has('pageSize')){
       if(traceArgs.length)return Response.json({error:'ردیابی رسید باید با نمایش کامل درخواست باز شود.'},{status:400});
       let cursor;try{cursor=reportPageCursor(reportParams.get('cursor'));}catch{return Response.json({error:'نشانی صفحهٔ گزارش معتبر نیست.'},{status:400});}
       const size=Math.min(200,Math.max(1,Number.parseInt(reportParams.get('pageSize')||'100',10)||100));
-      const rows=await d1.prepare(`SELECT id,request_no AS requestNo,status,subject,created_at AS createdAt FROM purchase_requests WHERE ${scope.sql}
+      const rows=await d1.prepare(`SELECT id,request_no AS requestNo,status,subject,created_at AS createdAt FROM purchase_requests WHERE ${scope.sql}${sectionSql}
         ${cursor?'AND (created_at < ? OR (created_at = ? AND id < ?))':''}
-        ORDER BY created_at DESC,id DESC LIMIT ?`).bind(...scope.args,...(cursor?[cursor[0],cursor[0],cursor[1]]:[]),size+1).all<{id:string;createdAt:string}>();
+        ORDER BY created_at DESC,id DESC LIMIT ?`).bind(...scope.args,...sectionArgs,...(cursor?[cursor[0],cursor[0],cursor[1]]:[]),size+1).all<{id:string;createdAt:string}>();
       const requests=rows.results.slice(0,size),last=requests.at(-1);
       return Response.json({requests:reportParams.get('report')==='1'?reportWireRows(requests,['createdAt']):requests,nextCursor:rows.results.length>size&&last?JSON.stringify([last.createdAt,last.id]):null});
     }
-    const requests=await d1.prepare(`${selectFields} WHERE ${scope.sql}${requestId ? " AND id = ?" : ""}${traceSql} ORDER BY created_at DESC LIMIT ${requestId||traceArgs.length ? 1 : 200}`).bind(...scope.args,...(requestId ? [requestId] : []),...traceArgs).all();
+    const requests=await d1.prepare(`${selectFields} WHERE ${scope.sql}${sectionSql}${requestId ? " AND id = ?" : ""}${traceSql} ORDER BY created_at DESC LIMIT ${requestId||traceArgs.length ? 1 : 200}`).bind(...scope.args,...sectionArgs,...(requestId ? [requestId] : []),...traceArgs).all();
     const visibleIds = (requests.results as Array<{ id: string }>).map((row) => row.id);
     const history = visibleIds.length ? await d1.prepare(`SELECT id, purchase_request_id as purchaseRequestId, request_no as requestNo, action, comment,
       before_data as beforeData, after_data as afterData, created_by_name as createdByName, created_at as createdAt

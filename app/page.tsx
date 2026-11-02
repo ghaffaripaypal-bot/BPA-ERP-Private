@@ -45,7 +45,7 @@ import {SortableTable} from './components/SortableTable';
 import {loadReportData,reportSources} from './lib/management-report-data.mjs';
 import {createDisplayClock,observeDisplayFetch,bindDisplayClockLifecycle,displayClockLabel} from './lib/display-clock.mjs';
 import type {DisplayClock,ClockReading,DisplayClockSample} from './lib/display-clock.mjs';
-import {matchesPurchaseList,purchasePersonKey} from './lib/purchase-list-filters.mjs';
+import {matchesPurchaseList,purchasePersonKey,isPurchaseTerminal} from './lib/purchase-list-filters.mjs';
 import {reportRangeError,inReportRange} from './lib/management-report-filters.mjs';
 import {reportLabel,reportTimestamp} from './lib/report-labels.mjs';
 import {formatReportInstant} from './lib/report-time.mjs';
@@ -2675,7 +2675,7 @@ export default function Home() {
         const request = data.requests?.[0];
         if (!request) throw new Error("درخواست مرتبط در دسترسی شما پیدا نشد.");
         setFocusedPurchase({ request, history: data.history ?? [] });
-        setPurchaseSection(["received", "rejected"].includes(request.status) ? "history" : "requests");
+        setPurchaseSection(isPurchaseTerminal(request.status) ? "history" : "requests");
         setNavigationNotice("");
       } catch (error) {
         if (!controller.signal.aborted) setNavigationNotice(error instanceof Error ? error.message : "دریافت درخواست مرتبط انجام نشد.");
