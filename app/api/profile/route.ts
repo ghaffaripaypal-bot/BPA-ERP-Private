@@ -1,13 +1,15 @@
 import { env } from "cloudflare:workers";
 import { getD1 } from "../../../db";
-import { createApiToken, getSessionUser, listApiTokens, revokeApiToken, updateUserProfile } from "../../../db/auth";
+import { getSessionUser, listApiTokens, updateUserProfile } from "../../../db/auth";
+import { createManagedApiKey, revokeManagedApiKey } from "../../../db/api-key-admin";
+import { apiKeyJson, apiKeyMutationGuard, apiKeyError } from "../../lib/api-key-http";
 
-function unauthorized() { return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 }); }
+function unauthorized() { return apiKeyJson({ error: "ابتدا وارد سامانه شوید." }, 401); }
 
 export async function GET(request: Request) {
   const user = await getSessionUser(request);
   if (!user) return unauthorized();
-  return Response.json({ user, apiTokens: user.id === "usr-milad-zamani" ? await listApiTokens(user) : [] });
+  return apiKeyJson({ user, apiTokens: user.id === "usr-milad-zamani" ? await listApiTokens(user) : [] });
 }
 
 export async function PATCH(request: Request) {
@@ -41,15 +43,19 @@ export async function POST(request: Request) {
   try {
     const user = await getSessionUser(request);
     if (!user) return unauthorized();
-    if (user.id !== "usr-milad-zamani") return Response.json({ error: "مدیریت API فقط برای میلاد زمانی فعال است." }, { status: 403 });
-    const payload = await request.json() as { action?: string; label?: string; id?: string; scopes?: unknown; expiresAt?: string };
+    if (user.id !== "usr-milad-zamani") return apiKeyJson({ error: "FORBIDDEN" }, 403);
+    const blocked = apiKeyMutationGuard(request); if (blocked) return blocked;
+    let payload: Record<string, unknown>;
+    try { const input: unknown = await request.json(); if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error(); payload = input as Record<string, unknown>; }
+    catch { return apiKeyJson({ error: "API_DRAFT_INVALID" }, 400); }
     if (payload.action === "revoke-token") {
-      await revokeApiToken(user, String(payload.id ?? ""));
-      return Response.json({ revoked: true });
+      await revokeManagedApiKey(user, payload.id);
+      return apiKeyJson({ revoked: true });
     }
-    const apiToken = await createApiToken(user, String(payload.label ?? ""), payload.scopes, payload.expiresAt);
-    return Response.json({ apiToken }, { status: 201 });
-  } catch {
-    return Response.json({ error: "ساخت کلید API انجام نشد." }, { status: 400 });
+    if (payload.action !== "create-token") throw new Error("API_ACTION_INVALID");
+    const created = await createManagedApiKey(user, { ...payload, label: payload.label ?? "اتصال خارجی", expiresAt: payload.expiresAt ?? new Date(Date.now() + 90 * 86400_000).toISOString() });
+    return apiKeyJson({ apiToken: { ...created.apiKey, token: created.token } }, 201);
+  } catch (error) {
+    return apiKeyError(error);
   }
 }

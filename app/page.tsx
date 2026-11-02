@@ -43,6 +43,8 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
+const ApiKeyPanel = lazy(() => import("./components/ApiKeyPanel").then((module) => ({ default: module.ApiKeyPanel })));
+
 const APP_VERSION = "0.19.42"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
@@ -794,14 +796,6 @@ type FinanceTransaction = {
   referenceNo: string;
   notes: string;
   createdByName: string;
-  createdAt: string;
-};
-
-type ApiToken = {
-  id: string;
-  label: string;
-  prefix: string;
-  lastUsedAt: string;
   createdAt: string;
 };
 type AuditEvent = {
@@ -18519,18 +18513,12 @@ function ProfileView({
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [tokens, setTokens] = useState<ApiToken[]>([]);
-  const [tokenLabel, setTokenLabel] = useState("اتصال گزارش‌گیری");
-  const [newApiToken, setNewApiToken] = useState("");
   const canManageApi = currentUser.id === "usr-milad-zamani";
-  const apiBase =
-    typeof window === "undefined" ? "" : `${window.location.origin}/api/v1`;
 
   const refresh = useCallback(async () => {
     const response = await fetch("/api/profile", { cache: "no-store" });
     const data = (await response.json()) as {
       user?: FactoryUser;
-      apiTokens?: ApiToken[];
     };
     if (response.ok) {
       if (data.user) {
@@ -18538,7 +18526,6 @@ function ProfileView({
         setEmail(data.user.email || "");
         setMobile(data.user.mobile || "");
       }
-      setTokens(data.apiTokens ?? []);
     }
   }, [onChanged]);
 
@@ -18596,43 +18583,6 @@ function ProfileView({
     const reader = new FileReader();
     reader.onload = () => setAvatarData(String(reader.result || ""));
     reader.readAsDataURL(file);
-  };
-
-  const createToken = async () => {
-    setError("");
-    setNewApiToken("");
-    const response = await fetch("/api/profile", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "create-token", label: tokenLabel }),
-    });
-    const data = (await response.json()) as {
-      apiToken?: { token: string };
-      error?: string;
-    };
-    if (!response.ok || !data.apiToken) {
-      setError(data.error || "ساخت کلید API انجام نشد.");
-      return;
-    }
-    setNewApiToken(data.apiToken.token);
-    await refresh();
-  };
-
-  const revokeToken = async (id: string) => {
-    const confirmed = await openDialog({
-      title: "غیرفعال‌کردن کلید API",
-      description:
-        "اتصال هر نرم‌افزاری که از این کلید استفاده می‌کند بلافاصله قطع می‌شود.",
-      confirmLabel: "غیرفعال‌کردن",
-      tone: "danger",
-    });
-    if (!confirmed) return;
-    await fetch("/api/profile", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "revoke-token", id }),
-    });
-    await refresh();
   };
 
   return (
@@ -18764,86 +18714,12 @@ function ProfileView({
           </div>
         </form>
         {canManageApi && (
-          <article className="panel api-panel">
-            <div className="panel-head">
-              <div>
-                <h3>اتصال API</h3>
-                <p>
-                  برای اتصال ابزار گزارش‌گیری یا نرم‌افزار دیگر به داده‌های BPA
-                  ERP.
-                </p>
-              </div>
-              <span className="badge blue">v1</span>
-            </div>
-            <div className="fields two">
-              <label>
-                نام اتصال
-                <input
-                  value={tokenLabel}
-                  onChange={(event) => setTokenLabel(event.target.value)}
-                />
-              </label>
-              <div className="api-create">
-                <button
-                  className="secondary"
-                  type="button"
-                  onClick={() => void createToken()}
-                >
-                  ساخت کلید API
-                </button>
-              </div>
-            </div>
-            {newApiToken && (
-              <div className="api-secret">
-                <b>این کلید فقط همین یک‌بار نمایش داده می‌شود:</b>
-                <code>{newApiToken}</code>
-                <button
-                  type="button"
-                  className="row-edit"
-                  onClick={() =>
-                    void navigator.clipboard?.writeText(newApiToken)
-                  }
-                >
-                  کپی
-                </button>
-              </div>
-            )}
-            <div className="api-docs">
-              <b>آدرس‌های اتصال</b>
-              <code>GET {apiBase}/health</code>
-              <code>GET {apiBase}/production-plans</code>
-              <code>
-                GET {apiBase}/workflow-records?formType=qc&amp;from=1405/01/01
-              </code>
-              <small>
-                در هدر درخواست بفرستید: Authorization: Bearer کلید-API
-              </small>
-            </div>
-            <div className="token-list">
-              {tokens.length ? (
-                tokens.map((token) => (
-                  <div key={token.id}>
-                    <span>
-                      <b>{token.label}</b>
-                      <small>
-                        {token.prefix}… · آخرین استفاده:{" "}
-                        {token.lastUsedAt || "هنوز استفاده نشده"}
-                      </small>
-                    </span>
-                    <button
-                      type="button"
-                      className="row-delete"
-                      onClick={() => void revokeToken(token.id)}
-                    >
-                      غیرفعال‌کردن
-                    </button>
-                  </div>
-                ))
-              ) : (
-                <p className="muted">هنوز کلید API ساخته نشده است.</p>
-              )}
-            </div>
-          </article>
+          <Suspense fallback={<article className="panel api-panel" role="status">در حال بارگذاری مدیریت کلیدها…</article>}>
+            <ApiKeyPanel canManage={canManageApi} confirmRevoke={(label) => openDialog({
+              title: "لغو کلید API", description: `دسترسی اتصال «${label}» بلافاصله قطع می‌شود و لغو قابل بازگشت نیست.`,
+              confirmLabel: "لغو کلید", tone: "danger",
+            })} />
+          </Suspense>
         )}
       </div>
       {dialogNode}
