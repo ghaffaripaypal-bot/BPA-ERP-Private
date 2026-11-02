@@ -417,10 +417,10 @@ export function ProfileView({
       <details className="profile-section" id="profile-security"><summary>روش ورود، نشست‌ها و تأیید دومرحله‌ای</summary><ActiveSessions key={currentUser.id}/><LoginMethods /><SecondFactorSettings /></details>
         {canManageApi && (<details className="profile-section" id="profile-connections"><summary>اتصال‌های نرم‌افزاری</summary>
           <Suspense fallback={<article className="panel api-panel" role="status">در حال بارگذاری مدیریت کلیدها…</article>}>
-            <ApiKeyPanel canManage={canManageApi} confirmRevoke={(label) => openDialog({
+            <ApiKeyPanel canManage={canManageApi} confirmRevoke={async (label) => Boolean(await openDialog({
               title: "لغو کلید API", description: `دسترسی اتصال «${label}» بلافاصله قطع می‌شود و لغو قابل بازگشت نیست.`,
               confirmLabel: "لغو کلید", tone: "danger",
-            })} />
+            }))} />
           </Suspense>
 </details>)}
       {isQaOwner(currentUser)&&<details className="profile-section" id="profile-audit"><summary>نقشه دسترسی و ابزارهای مدیر</summary><AuditRouteDirectory allowedViews={userVisibleViews(currentUser)} onNavigate={onNavigate}/></details>}
