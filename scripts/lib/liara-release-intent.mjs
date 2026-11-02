@@ -3,12 +3,15 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {releaseMigrations} from '../../deployment/node-host/release-migrations.mjs';
+import {validateApiV1Backup} from './liara-api-v1-release.mjs';
 
-export const releasePaths=Object.freeze(['server.mjs','jobs.mjs','drive-backups.mjs','routes.mjs','application-jobs.mjs','private-config.json','public/index.html','release-migrations.mjs',...releaseMigrations.map(m=>'release-migrations/'+m.file),'release-0250-finalizer.mjs']);
+export const releasePaths=Object.freeze(['server.mjs','jobs.mjs','drive-backups.mjs','routes.mjs','application-jobs.mjs','private-config.json','public/index.html','release-migrations.mjs',...releaseMigrations.map(m=>'release-migrations/'+m.file),'release-0250-finalizer.mjs','files.mjs','release-0251-finalizer.mjs']);
 export const requiredMigrations=Object.freeze(releaseMigrations.map(m=>m.id));
 // Accepted historical intents never inherit migrations from a newer registry.
 const historical0240=Object.freeze(['0086-bom-revision-locks','0087-cleanroom-vahedi-custody','0088-assembly-opening','0089-component-processing','0090-assembly-flow','0091-production-supply','0092-injection-supply','0093-injection-draft-access','0094-sterile-case-documents','0095-ready-product-packaging','0096-ready-product-bom-products','0097-production-record-modes','0098-optional-production-consumption','0099-full-backup-runs','0100-finance-transaction-cancellations','0101-purchase-shortage-sources','0102-purchase-receipts','0103-qc-informational-processing','0104-bom-display-labels','0105-physical-packaging-stages','0106-purchase-cleanroom-custody','0107-password-policy-rollout','0108-purchase-stage-reminders','0109-session-management','0110-finance-counterparties','0111-bank-reconciliation','0112-purchase-shortage-coverage','0113-handle-box-master','0114-leave-entitlement','0115-manual-attendance','0116-audit-report-keyset','0117-monthly-plan-product']);
+const historical0250=Object.freeze([...historical0240,'0118-bom-revision-source-columns','0119-bom-pdf-replacement','0120-injection-output-stock']);
 function intentContract(version){
+ if(version==='0.25.0')return {migrations:[...historical0250],paths:['server.mjs','jobs.mjs','drive-backups.mjs','routes.mjs','application-jobs.mjs','private-config.json','public/index.html','release-migrations.mjs',...historical0250.map(id=>'release-migrations/'+id.replaceAll('-','_')+'.sql'),'release-0250-finalizer.mjs']};
  if(!['0.24.0','0.23.1'].includes(version))return {paths:releasePaths,migrations:requiredMigrations};
  const migrations=version==='0.24.0'?[...historical0240]:historical0240.slice(0,-2);
  return {migrations,paths:['server.mjs','jobs.mjs','drive-backups.mjs','routes.mjs','application-jobs.mjs','private-config.json','public/index.html','release-migrations.mjs',...migrations.map(id=>'release-migrations/'+id.replaceAll('-','_')+'.sql')]};
@@ -21,7 +24,7 @@ export function validateBackup(backup){
 }
 
 // Only exact owner-reviewed releases extend the older release family.
-export function reviewedReleaseVersion(version){return /^0\.22\.\d+$/.test(version||'')||version==='0.23.1'||version==='0.24.0'||version==='0.25.0';}
+export function reviewedReleaseVersion(version){return /^0\.22\.\d+$/.test(version||'')||version==='0.23.1'||version==='0.24.0'||version==='0.25.0'||version==='0.25.1';}
 export function validateIntent(text,id){
  if(typeof text!=='string'||Buffer.byteLength(text)>65536||!/^[a-f0-9]{64}$/.test(id)||digestText(text)!==id)throw Error('INTENT_DIGEST');
  let intent;try{intent=JSON.parse(text);}catch{throw Error('INTENT_JSON');}
@@ -30,7 +33,7 @@ export function validateIntent(text,id){
  const contract=intentContract(intent.version);
  if(!intent.artifactHashes||JSON.stringify(Object.keys(intent.artifactHashes).sort())!==JSON.stringify([...contract.paths].sort())||Object.values(intent.artifactHashes).some(v=>!/^[a-f0-9]{64}$/.test(v)))throw Error('INTENT_PATHS');
  if(JSON.stringify(intent.requiredMigrations)!==JSON.stringify(contract.migrations))throw Error('INTENT_MIGRATIONS');
- validateBackup(intent.backup);
+ if(intent.version==='0.25.1')validateApiV1Backup(intent.backup);else validateBackup(intent.backup);
  return intent;
 }
 export function createIntent({version,commit,hashes,backup}){
@@ -39,7 +42,8 @@ export function createIntent({version,commit,hashes,backup}){
 }
 export async function snapshotStage(stage){
  const copied=await fs.lstat(path.join(stage,'app-code')).then(s=>{if(!s.isDirectory()||s.isSymbolicLink())throw Error('STAGE_COPY_INVALID');return true;},e=>{if(e.code==='ENOENT')return false;throw e;}),hashes={};
- for(const name of releasePaths){
+ const version=JSON.parse(await fs.readFile(path.join(stage,'private-config.json'),'utf8')).version;
+ for(const name of intentContract(version).paths){
   const original=path.join(stage,name);if(!(await fs.lstat(original)).isFile())throw Error('STAGE_FILE_INVALID');
   const digest=digestText(await fs.readFile(original));hashes[name]=digest;
   if(copied){const copy=path.join(stage,'app-code',name);if(!(await fs.lstat(copy)).isFile()||digestText(await fs.readFile(copy))!==digest)throw Error('STAGE_COPY_DIVERGED');}
@@ -267,23 +271,24 @@ export async function finalizeRelease({intent,id,database,applyMigrations,backup
 export function build0250FinalizerModule(){
  return "import fs from 'node:fs/promises';import path from 'node:path';import {createHash} from 'node:crypto';\nconst digestText="+digestText.toString()+';\n'+[validateBackup,verifyRuntime,clone025Production,clone025Database,preserve0250,finalize025Release].map(f=>f.toString()).join('\n')+'\nexport {finalize025Release as finalizeRelease};\n';
 }
-function remoteLibrary(functions=[validateBackup,validateIntent,loadIntent,verifyRuntime,finalizeRelease]){
+function remoteLibrary(functions=[validateBackup,validateIntent,loadIntent,verifyRuntime,finalizeRelease],version){
  const migrationIds="releasePaths.filter(p=>p.startsWith('release-migrations/')).map(p=>p.slice(19,-4).replaceAll('_','-'))";
  // Share the verified filename metadata on the wire. Refuse serialization if a
  // future migration breaks the current exact id/filename correspondence.
  if(JSON.stringify(releasePaths.filter(p=>p.startsWith('release-migrations/')).map(p=>p.slice(19,-4).replaceAll('_','-')))!==JSON.stringify(requiredMigrations))throw Error('SERIALIZED_MIGRATIONS');
- const contract=`const historical0240=requiredMigrations.slice(0,32);if(digestText(JSON.stringify(historical0240))!==${JSON.stringify(digestText(JSON.stringify(historical0240)))})throw Error('INTENT_MIGRATIONS');function intentContract(version){const n=version==='0.24.0'?32:version==='0.23.1'?30:0;return n?{paths:releasePaths.slice(0,n+8),migrations:historical0240.slice(0,n)}:{paths:releasePaths,migrations:requiredMigrations};}`;
+ const contract=version?`const pinnedVersion=${JSON.stringify(version)};function intentContract(version){if(version!==pinnedVersion)throw Error('INTENT_IDENTITY');return {paths:releasePaths,migrations:requiredMigrations};}`:`const historical0240=${JSON.stringify(historical0240)},historical0250=${JSON.stringify(historical0250)};${intentContract.toString()}`;
+ functions=[validateApiV1Backup,...functions.filter(fn=>fn!==validateApiV1Backup)];
  const require=createRequire(import.meta.url),esbuild=require(require.resolve('esbuild',{paths:[path.dirname(require.resolve('wrangler/package.json'))]}));
  const names=functions.map(f=>f.name),body=functions.map(f=>f===finalizeRelease?f.toString().replace("if(intent.version==='0.25.0')return finalize025Release({intent,id,database,applyMigrations,backup,directory,receipts,environment});",''):f.toString()).join('\n');
  const compact=esbuild.transformSync('const Bpa0250=(()=>{'+body+'\nreturn {'+names.join(',')+'};})()',{minify:true,target:'node22'}).code;
  return `const fs=require('node:fs/promises'),path=require('node:path'),{createHash}=require('node:crypto');const releasePaths=${JSON.stringify(releasePaths)},requiredMigrations=${migrationIds},intentDirectory=${JSON.stringify(intentDirectory)};const digestText=${digestText.toString()},reviewedReleaseVersion=${reviewedReleaseVersion.toString()};${contract}${compact};const {${names.join(',')}}=Bpa0250;`;
 }
-function privateScript(body,functions){return `(async()=>{${remoteLibrary(functions)}if(process.env.BPA_ENVIRONMENT!=='liara-production'||process.env.BPA_PRODUCTION_ENABLED!=='0')return console.log('BPA_RELEASE_RESULT '+JSON.stringify({matched:false,reason:'maintenance-environment'}));if(process.getuid()===0){process.setgroups([]);process.setgid(1000);process.setuid(1000);}${body}})().catch(()=>{console.log('BPA_RELEASE_RESULT '+JSON.stringify({matched:false,reason:'intent-or-operation-failed'}));process.exitCode=1;});`;}
+function privateScript(body,functions,version){return `(async()=>{${remoteLibrary(functions,version)}if(process.env.BPA_ENVIRONMENT!=='liara-production'||process.env.BPA_PRODUCTION_ENABLED!=='0')return console.log('BPA_RELEASE_RESULT '+JSON.stringify({matched:false,reason:'maintenance-environment'}));if(process.getuid()===0){process.setgroups([]);process.setgid(1000);process.setuid(1000);}${body}})().catch(()=>{console.log('BPA_RELEASE_RESULT '+JSON.stringify({matched:false,reason:'intent-or-operation-failed'}));process.exitCode=1;});`;}
 // Persistence validates the same complete intent/backup contract, but never runs
 // runtime verification or finalization. Omit only those unused serialized helpers
 // so added migration hashes cannot overflow the unchanged authenticated budget.
 export function persistIntentScript(prepared){
- const script=privateScript(`const result=await persistIntent(intentDirectory,${JSON.stringify({id:prepared.id,text:prepared.text})});console.log('BPA_RELEASE_RESULT '+JSON.stringify(result));`,[validateBackup,validateIntent,persistIntent]);
+ const script=privateScript(`const result=await persistIntent(intentDirectory,${JSON.stringify({id:prepared.id,text:prepared.text})});console.log('BPA_RELEASE_RESULT '+JSON.stringify(result));`,[validateBackup,validateIntent,persistIntent],prepared.intent.version==='0.25.1'?'0.25.1':undefined);
  const require=createRequire(import.meta.url),esbuild=require(require.resolve('esbuild',{paths:[path.dirname(require.resolve('wrangler/package.json'))]}));
  // Compact the complete wire operation with the standard build tool. Intent
  // string contents and every validator remain intact; the7000-byte gate stays.
@@ -292,12 +297,12 @@ export function persistIntentScript(prepared){
 export function verifyIntentScript(id){if(!/^[a-f0-9]{64}$/.test(id))throw Error('INTENT_DIGEST');return privateScript(`const intent=await loadIntent(intentDirectory,${JSON.stringify(id)});const result=await verifyRuntime(intent);console.log('BPA_RELEASE_RESULT '+JSON.stringify({...result,intent:${JSON.stringify(id)},version:intent.version,commit:intent.commit}));`,[validateBackup,validateIntent,loadIntent,verifyRuntime]);}
 export function finalizeIntentScript(id,{resumeBackup,version}={}){
  if(!/^[a-f0-9]{64}$/.test(id))throw Error('INTENT_DIGEST');
- if(resumeBackup)validateBackup(resumeBackup);
- if(version!==undefined&&version!=='0.25.0')throw Error('FINALIZER_VERSION');
- const modern=version==='0.25.0';
+ if(resumeBackup){if(version==='0.25.1')validateApiV1Backup(resumeBackup);else validateBackup(resumeBackup);}
+ if(version!==undefined&&!['0.25.0','0.25.1'].includes(version))throw Error('FINALIZER_VERSION');
+ const modern=['0.25.0','0.25.1'].includes(version);
  return privateScript(`const id=${JSON.stringify(id)},intent=await loadIntent(intentDirectory,id),match=await verifyRuntime(intent);if(!match.matched)return console.log('BPA_RELEASE_RESULT '+JSON.stringify(match));
- if(${modern?"intent.version!=='0.25.0'":"intent.version==='0.25.0'"})throw Error('FINALIZER_VERSION');
- ${modern?"const {finalizeRelease}=await import('/app/release-0250-finalizer.mjs');":''}
+ if(${modern?"intent.version!=="+JSON.stringify(version):"['0.25.0','0.25.1'].includes(intent.version)"})throw Error('FINALIZER_VERSION');
+ ${modern?"const {finalizeRelease}=await import('/app/release-"+(version==='0.25.1'?'0251':'0250')+"-finalizer.mjs');":''}
  const {SqliteBinding}=await import('/app/sqlite.mjs'),{applyPublisherReleaseMigrations}=await import('/app/release-migrations.mjs'),db=new SqliteBinding('/app/data/runtime/erp.sqlite');
  try{const result=await finalizeRelease({intent,id,database:db.database,applyMigrations:applyPublisherReleaseMigrations${resumeBackup?',backup:'+JSON.stringify(resumeBackup):''}});console.log('BPA_RELEASE_RESULT '+JSON.stringify(result));}finally{db.close();}`,modern?[validateBackup,validateIntent,loadIntent,verifyRuntime]:undefined);
 }

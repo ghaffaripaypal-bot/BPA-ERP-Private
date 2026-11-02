@@ -17,9 +17,24 @@ export function apiStorage(): R2Bucket {
 export async function takeApiLease(storage: R2Bucket, tokenId: string, now = Date.now()) {
   const start = crypto.getRandomValues(new Uint32Array(1))[0] % LIMIT;
   const prefix = `api-v1/rate/${encodeURIComponent(tokenId)}/`;
-  const snapshot = await storage.list({ prefix, limit: 100, include: ["customMetadata"] });
-  if (snapshot.truncated) throw new Error("API_RATE_STATE_INVALID");
-  const slots = new Map(snapshot.objects.map((object) => [object.key, object]));
+  async function readSlots() {
+    const snapshot = await storage.list({ prefix, limit: 100, include: ["customMetadata"] });
+    if (snapshot.truncated) throw new Error("API_RATE_STATE_INVALID");
+    const slots = new Map<string, R2Object>();
+    for (const object of snapshot.objects) {
+      const slot = object.key.slice(prefix.length);
+      if (!object.key.startsWith(prefix) || !/^(?:[0-9]|[1-5][0-9])\.json$/.test(slot) ||
+        slots.has(object.key) || !Number.isFinite(Number(object.customMetadata?.usedAt))) {
+        throw new Error("API_RATE_STATE_INVALID");
+      }
+      slots.set(object.key, object);
+    }
+    return slots;
+  }
+  let slots = await readSlots();
+  // Only the standalone filesystem host opts into scanning all sixty slots.
+  // R2 retains the Workers budget; arbitrary capability values cannot raise it.
+  const attemptLimit = (storage as R2Bucket & { readonly rateLeaseAttemptLimit?: number }).rateLeaseAttemptLimit === 60 ? 60 : 40;
   let retryAfter = 60;
   let attempts = 0;
   for (let offset = 0; offset < LIMIT; offset++) {
@@ -32,7 +47,7 @@ export async function takeApiLease(storage: R2Bucket, tokenId: string, now = Dat
       if (remaining > 0) { retryAfter = Math.min(retryAfter, Math.max(1, Math.ceil(remaining / 1000))); continue; }
     }
     // Leave room for authentication, role checks, data and audit subrequests.
-    if (++attempts > 40) throw new Error("API_RATE_CONTENTION");
+    if (++attempts > attemptLimit) throw new Error("API_RATE_CONTENTION");
     try {
       const saved = await storage.put(key, JSON.stringify({ usedAt: now, lease: crypto.randomUUID() }), {
         onlyIf: current ? { etagMatches: current.etag } : { etagDoesNotMatch: "*" },
@@ -46,6 +61,15 @@ export async function takeApiLease(storage: R2Bucket, tokenId: string, now = Dat
       const isSlotContention = failure?.code === 10058 || failure?.status === 429 ||
         (typeof failure?.message === "string" && /\(10058\)$/.test(failure.message));
       if (!isSlotContention) throw error;
+    }
+    // Contention invalidates our list snapshot. Bounded refreshes avoid
+    // spending the mutation budget retrying slots another request just filled.
+    // A refreshed full window yields 429; free slots after the attempt budget
+    // fail closed instead of certifying an unobserved exhausted window.
+    if (attempts % 20 === 0) {
+      slots = await readSlots();
+      retryAfter = 60;
+      offset = -1;
     }
   }
   return { allowed: false, retryAfter };

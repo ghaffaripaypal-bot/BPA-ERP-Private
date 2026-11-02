@@ -38,6 +38,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0118-bom-revision-source-columns',file:'0118_bom_revision_source_columns.sql',mode:'additive'},
  {id:'0119-bom-pdf-replacement',file:'0119_bom_pdf_replacement.sql',mode:'publisher'},
  {id:'0120-injection-output-stock',file:'0120_injection_output_stock.sql',mode:'publisher'},
+ {id:'0121-api-v1-scopes',file:'0121_api_v1_scopes.sql',source:'0046_api_v1_scopes.sql',mode:'publisher'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 async function apply(database,migrations,sqlDirectory=defaultDirectory){
@@ -106,7 +107,18 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
       executable=executable.replace(new RegExp(`ALTER TABLE ${table} ADD COLUMN ${name}[^;]+;`),'');
      }
     }
+    if(migration.id==='0121-api-v1-scopes')for(const [name,defaultValue] of [['scopes',"'[]'"],['expires_at',"''"]]){
+     const column=database.prepare('PRAGMA table_xinfo(api_access_tokens)').all().find(c=>c.name===name);
+     if(column){
+      if(column.type!=='TEXT'||column.notnull!==1||column.dflt_value!==defaultValue||column.pk!==0||column.hidden!==0)throw Error('API_V1_SCOPE_SCHEMA_MISMATCH');
+      executable=executable.replace(new RegExp(`ALTER TABLE api_access_tokens ADD COLUMN ${name}[^;]+;`),'');
+     }
+    }
     database.exec(executable);
+    if(migration.id==='0121-api-v1-scopes')for(const [name,defaultValue] of [['scopes',"'[]'"],['expires_at',"''"]]){
+     const column=database.prepare('PRAGMA table_xinfo(api_access_tokens)').all().find(c=>c.name===name);
+     if(!column||column.type!=='TEXT'||column.notnull!==1||column.dflt_value!==defaultValue||column.pk!==0||column.hidden!==0)throw Error('API_V1_SCOPE_SCHEMA_MISMATCH');
+    }
     if(migration.id==='0119-bom-pdf-replacement'&&!database.prepare("SELECT 1 FROM bom_pdf_replacement_runs WHERE id='owner-pdf-20261031' AND status='complete'").get())throw Error('BOM_PDF_PRODUCT_BASIS_REQUIRED');
     if(migration.id==='0109-session-management'&&database.prepare("PRAGMA index_info('idx_app_sessions_user_active')").all().map(c=>c.name).join(',')!=='user_id,revoked_at,expires_at')throw Error('SESSION_MANAGEMENT_SCHEMA_MISMATCH');
     if(migration.id==='0087-cleanroom-vahedi-custody'&&!database.prepare(`SELECT 1 FROM warehouses w JOIN factory_users u ON u.id=w.keeper_user_id

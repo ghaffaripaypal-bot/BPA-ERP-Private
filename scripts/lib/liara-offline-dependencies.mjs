@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
-import {reviewed024RuntimeAttestation} from './liara-release-recovery.mjs';
+import {reviewed024RuntimeAttestation,reviewed0250RuntimeReceipt} from './liara-release-recovery.mjs';
 
 const require=createRequire(new URL('../../deployment/node-host/package.json',import.meta.url));
 const tar=require('tar');
@@ -67,21 +67,25 @@ export async function stageDependencyArchive({stage,archive,proof,fingerprint}) 
 export async function verifyReviewedDependencyRuntime({config,readFile,lstat,baseline=reviewed024RuntimeAttestation}){
  const reject=()=>{throw Error('DEPENDENCY_RUNTIME');};
  if(config?.version!==baseline.version)reject();
- const file='/app/data/maintenance/release-receipts/'+baseline.attestation.file,stat=await lstat(file);
+ const descriptor=baseline.receipt||baseline.attestation;
+ const file='/app/data/maintenance/release-receipts/'+descriptor.file,stat=await lstat(file);
  if(!stat.isFile()||stat.isSymbolicLink()||!Number.isSafeInteger(stat.size)||stat.size<0||stat.size>65536)reject();
- const bytes=await readFile(file);if(Buffer.byteLength(bytes)>65536||hash(bytes)!==baseline.attestation.sha256)reject();
+ const bytes=await readFile(file);if(Buffer.byteLength(bytes)>65536||hash(bytes)!==descriptor.sha256)reject();
  const receipt=JSON.parse(bytes.toString('utf8'));
- if(receipt.verified!==true||receipt.version!==baseline.version||receipt.commit!==baseline.commit||!receipt.artifactHashes||Array.isArray(receipt.artifactHashes)||Object.keys(receipt.artifactHashes).length!==40)reject();
+ if(receipt.verified!==true||receipt.version!==baseline.version||receipt.commit!==baseline.commit||!receipt.artifactHashes||Array.isArray(receipt.artifactHashes)||Object.keys(receipt.artifactHashes).length!==(descriptor.files||40))reject();
  for(const [name,expectedHash]of Object.entries(receipt.artifactHashes)){
   const parts=name.split('/');if(name.includes('\\')||parts.some(p=>!p||p==='.'||p==='..'||p==='.env'||p.startsWith('.env.')||p==='.npmrc'||p.endsWith('.private.json'))||['data','node_modules'].includes(parts[0])||!/^[a-f0-9]{64}$/.test(expectedHash))reject();
   const artifact='/app/'+name,s=await lstat(artifact);if(!s.isFile()||s.isSymbolicLink()||hash(await readFile(artifact))!==expectedHash)reject();
  }
- return {verified:true,version:receipt.version,commit:receipt.commit,files:40};
+ for(const [name,expectedHash]of Object.entries(baseline.extraRuntimeHashes||{})){
+  const s=await lstat('/app/'+name);if(!s.isFile()||s.isSymbolicLink()||hash(await readFile('/app/'+name))!==expectedHash)reject();
+ }
+ return {verified:true,version:receipt.version,commit:receipt.commit,files:descriptor.files||40};
 }
 function exportScript(expected) {
  return `(async()=>{const fs=require('node:fs/promises'),p=require('node:path'),c=require('node:crypto'),assert=require('node:assert/strict'),tar=await import('tar'),expected=${JSON.stringify(expected)},hash=v=>c.createHash('sha256').update(v).digest('hex');
- const reviewed024RuntimeAttestation=${JSON.stringify(reviewed024RuntimeAttestation)};${verifyReviewedDependencyRuntime.toString()};
- const config=JSON.parse(await fs.readFile('/app/private-config.json','utf8'));if(config.version===reviewed024RuntimeAttestation.version){await verifyReviewedDependencyRuntime({config,readFile:fs.readFile,lstat:fs.lstat});}else{assert.ok(/^0\\.22\\.\\d+$/.test(config.version));const receipt=JSON.parse(await fs.readFile('/app/data/maintenance/release-receipts/'+config.version+'.json','utf8'));assert.ok(receipt.verified&&receipt.backup.restored);for(const[name,digest]of Object.entries(receipt.artifactHashes)){assert.ok(!name.split('/').includes('..'));assert.equal(hash(await fs.readFile('/app/'+name)),digest);}}
+ const reviewed024RuntimeAttestation=${JSON.stringify(reviewed024RuntimeAttestation)},reviewed0250RuntimeReceipt=${JSON.stringify(reviewed0250RuntimeReceipt)};${verifyReviewedDependencyRuntime.toString()};
+ const config=JSON.parse(await fs.readFile('/app/private-config.json','utf8'));if(config.version===reviewed0250RuntimeReceipt.version){await verifyReviewedDependencyRuntime({config,readFile:fs.readFile,lstat:fs.lstat,baseline:reviewed0250RuntimeReceipt});}else if(config.version===reviewed024RuntimeAttestation.version){await verifyReviewedDependencyRuntime({config,readFile:fs.readFile,lstat:fs.lstat});}else{assert.ok(/^0\\.22\\.\\d+$/.test(config.version));const receipt=JSON.parse(await fs.readFile('/app/data/maintenance/release-receipts/'+config.version+'.json','utf8'));assert.ok(receipt.verified&&receipt.backup.restored);for(const[name,digest]of Object.entries(receipt.artifactHashes)){assert.ok(!name.split('/').includes('..'));assert.equal(hash(await fs.readFile('/app/'+name)),digest);}}
  const packageText=await fs.readFile('/app/package.json','utf8'),lockText=await fs.readFile('/app/package-lock.json','utf8'),originalDockerHash=config.verifiedDependencyArchive?.originalDockerHash||hash((await fs.readFile('/app/Dockerfile','utf8')).replaceAll('\\r\\n','\\n'));
  const packageHash=hash(JSON.stringify(JSON.parse(packageText))),lockHash=hash(JSON.stringify(JSON.parse(lockText)));if(packageHash!==expected.packageHash||lockHash!==expected.lockHash||originalDockerHash!==expected.originalDockerHash||process.platform!=='linux'||process.arch!=='x64'){console.log('BPA_RELEASE_RESULT '+JSON.stringify({compatible:false,reason:'dependency-or-Node-base-changed'}));return;}
  const lock=JSON.parse(lockText);for(const name of Object.keys(JSON.parse(packageText).dependencies))assert.equal(JSON.parse(await fs.readFile('/app/node_modules/'+name+'/package.json','utf8')).version,lock.packages['node_modules/'+name].version);

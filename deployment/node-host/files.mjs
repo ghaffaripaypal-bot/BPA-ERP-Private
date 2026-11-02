@@ -4,13 +4,28 @@ import path from 'node:path';
 import {Readable,Transform} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 import {createHash,randomUUID} from 'node:crypto';
+import {setTimeout as delay} from 'node:timers/promises';
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const keyOf=value=>{if(typeof value!=='string'||!value||Buffer.byteLength(value)>1024||value.includes('\0'))throw Error('OBJECT_KEY_INVALID');return value;};
 const headerNames={contentType:'Content-Type',contentDisposition:'Content-Disposition',contentLanguage:'Content-Language',contentEncoding:'Content-Encoding',cacheControl:'Cache-Control',cacheExpiry:'Expires'};
 export class FileBucket {
  constructor(directory){this.directory=path.resolve(directory);}
+ // The standalone Node host has no Workers per-request subrequest budget.
+ get rateLeaseAttemptLimit(){return 60;}
  ref(key){return path.join(this.directory,'refs',hash(keyOf(key))+'.json');}
  async init(){await fs.mkdir(path.join(this.directory,'refs'),{recursive:true});await fs.mkdir(path.join(this.directory,'blobs'),{recursive:true});}
+ async lock(key){
+  const target=this.ref(key)+'.lock',deadline=performance.now()+10_000;
+  // mkdir is exclusive across instances and OS processes on the private volume.
+  // Never steal an aged lock: a paused writer could still commit its old ref.
+  // A crashed holder leaves this key fail-closed until explicit maintenance.
+  for(;;){
+   try{await fs.mkdir(target,{mode:0o700});return ()=>fs.rmdir(target);}
+   catch(error){if(error.code!=='EEXIST'&&!(process.platform==='win32'&&error.code==='EPERM'))throw error;}
+   if(performance.now()>=deadline)throw Error('OBJECT_LOCK_TIMEOUT');
+   await delay(5+Math.floor(Math.random()*16));
+  }
+ }
  async head(key,attempt=0){
   let data;try{data=JSON.parse(await fs.readFile(this.ref(key),'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}
   if(data.key!==key||!/^[-a-z0-9]+$/.test(data.blob))throw Error('OBJECT_METADATA_INVALID');
@@ -32,7 +47,19 @@ export class FileBucket {
  }
  async put(key,value,options={}){
   keyOf(key);await this.init();
+  const unlock=await this.lock(key);
+  try{return await this.putLocked(key,value,options);}finally{await unlock();}
+ }
+ async putLocked(key,value,options){
   const old=await this.head(key),blob=randomUUID(),file=path.join(this.directory,'blobs',blob);
+  const condition=options.onlyIf;
+  if(condition){
+   // Fail closed for conditions this filesystem adapter does not implement.
+   if(typeof condition!=='object'||![Object.prototype,null].includes(Object.getPrototypeOf(condition))||Object.keys(condition).some(name=>!['etagMatches','etagDoesNotMatch'].includes(name)))throw Error('OBJECT_CONDITION_UNSUPPORTED');
+   const matches=etag=>etag==='*'?!!old:!!old&&old.etag===etag.replace(/^"|"$/g,'');
+   if(condition.etagMatches!==undefined&&!matches(condition.etagMatches))return null;
+   if(condition.etagDoesNotMatch!==undefined&&matches(condition.etagDoesNotMatch))return null;
+  }
   const digest=createHash('sha256');let size=0;
   const meter=new Transform({transform(chunk,_encoding,callback){size+=chunk.length;digest.update(chunk);callback(null,chunk);}});
   let input;
@@ -53,7 +80,7 @@ export class FileBucket {
    return this.object(data);
   }catch(e){await fs.unlink(temporary).catch(()=>{});if(!(await this.head(key))?.blob?.includes(blob))await fs.unlink(file).catch(()=>{});throw e;}
  }
- async delete(keys){for(const key of Array.isArray(keys)?keys:[keys]){const item=await this.head(key);if(!item)continue;await fs.unlink(this.ref(key));await fs.unlink(path.join(this.directory,'blobs',item.blob)).catch(e=>{if(e.code!=='ENOENT')throw e;});}}
+ async delete(keys){await this.init();for(const key of Array.isArray(keys)?keys:[keys]){const unlock=await this.lock(key);try{const item=await this.head(key);if(!item)continue;await fs.unlink(this.ref(key));await fs.unlink(path.join(this.directory,'blobs',item.blob)).catch(e=>{if(e.code!=='ENOENT')throw e;});}finally{await unlock();}}}
  async list({prefix='',cursor,limit=1000,include=[]}={}){
   await this.init();limit=Math.max(1,Math.min(1000,limit));
   const after=cursor?Buffer.from(cursor,'base64url').toString('utf8'):'';

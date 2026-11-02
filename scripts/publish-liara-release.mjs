@@ -8,6 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {spawn} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {liaraToken,liaraApi,liaraApp} from './lib/liara-api.mjs';
+import {validateApiV1Backup} from './lib/liara-api-v1-release.mjs';
 import {backupScript} from './lib/liara-release-backup.mjs';
 import {createReleaseRemote,verifyWithRetries,persistPreparedIntent} from './lib/liara-release-exec.mjs';
 import {reviewedReleaseVersion,snapshotStage,assertStageFrozen,createIntent,persistIntent,verifyIntentScript,finalizeIntentScript} from './lib/liara-release-intent.mjs';
@@ -20,6 +21,8 @@ if(!authorizedMaintenanceVersion)assertMaintenancePublisherAllowed(active);
 const artifact=JSON.parse(await fs.readFile(path.join(output,'code-release.json'),'utf8'));
 assertMaintenancePublisherAllowed(active,authorizedMaintenanceVersion?{authorizedMaintenanceVersion,artifactVersion:artifact.version}:{});
 if(artifact.containsSeed!==false||artifact.app!==liaraApp||!/^deploy-release-\d+$/.test(artifact.stage))throw Error('Reviewed code-only artifact required');
+// Owner-approved database-only backup is scoped to this exact 0.25.1 release.
+const acceptedBackup=artifact.version==='0.25.1'?validateApiV1Backup(JSON.parse(await fs.readFile(path.join(root,'output/api-v1-live-release-20261102/backup-summary.json'),'utf8'))):null;
 const haltCheckpoint=path.join(output,'publication-halt.json');
 await assertNoPublicationHalt(haltCheckpoint);
 const stage=path.join(output,artifact.stage);try{await fs.access(path.join(stage,'seed'));throw Error('Code releases must never contain factory seed');}catch(e){if(e.code!=='ENOENT')throw e;}
@@ -29,6 +32,11 @@ const token=await liaraToken(),remote=createReleaseRemote({WebSocket,token,log})
 if(project.scale!==1||vars.get('BPA_ENVIRONMENT')!=='liara-production'||vars.get('BPA_PRODUCTION_ENABLED')!=='1')throw Error('One active Liara production instance required');
 const probe=async(status)=>{const r=await fetch(active.origin+'/api/auth/me',{signal:AbortSignal.timeout(15000)});if(r.status!==status)throw Error('Production API state not confirmed');if(status===503&&(await r.json()).code!=='MIGRATION_MAINTENANCE')throw Error('Unexpected production maintenance response');};
 await probe(401);
+if(acceptedBackup){
+ const archiveProof=await remote(`(async()=>{const fs=require('node:fs/promises'),{createHash}=require('node:crypto');const file='/app/backup-volume/production-backups/database-only/${acceptedBackup.fileName}',bytes=await fs.readFile(file);const matched=bytes.length===${acceptedBackup.bytes}&&createHash('sha256').update(bytes).digest('hex')==='${acceptedBackup.sha256}';if(!matched)throw Error('ACCEPTED_BACKUP_CHANGED');console.log('BPA_RELEASE_RESULT '+JSON.stringify({matched,scope:'database-only',sha256:'${acceptedBackup.sha256}'}));})().catch(()=>{console.log('BPA_RELEASE_RESULT '+JSON.stringify({matched:false}));process.exitCode=1;});`);
+ if(archiveProof.matched!==true)throw Error('Accepted database backup archive not confirmed');
+ log({acceptedDatabaseBackup:true,sha256:acceptedBackup.sha256,independent:true,objectsIncluded:false});
+}
 // Verify and transfer unchanged public software dependencies while users can
 // still work. Backup, request drain and migration gates remain below.
 const {prepareOfflineDependencies}=await import('./lib/liara-offline-dependencies.mjs');
@@ -58,7 +66,7 @@ try{
 await setEnabled('0');await wait(503);
 // Drain requests from the former instance; avoid overlapping SQLite writers.
 await new Promise(r=>setTimeout(r,90000));
-const backup=await remote(backupScript);if(backup.restored!==true)throw Error('Verified predeployment backup required');
+const backup=acceptedBackup||await remote(backupScript);if(backup.restored!==true)throw Error('Verified predeployment backup required');
 await fs.writeFile(path.join(output,'code-predeployment-backup.json'),JSON.stringify(backup,null,2));
 if(artifact.version==='0.25.0'){
  const {downloadAndVerifyPredeployBackup}=await import('./lib/liara-independent-predeploy-backup.mjs');
@@ -67,6 +75,7 @@ if(artifact.version==='0.25.0'){
  await fs.writeFile(path.join(output,'code-predeployment-independent-backup.json'),JSON.stringify(independent,null,2),{mode:0o600});
  log({independentBackupVerified:true,sha256:backup.sha256,tables:independent.proof.tables,objects:independent.proof.objects});
 }
+const backupIdentity=acceptedBackup?backup.fileName:backup.key;
 const prepared=createIntent({version:artifact.version,commit:artifact.commit,hashes:snapshot.hashes,backup});
 await persistIntent(path.join(output,'prepared-releases'),prepared);
 log({preparedIntent:prepared.id,version:artifact.version,commit:artifact.commit});
@@ -86,11 +95,11 @@ await verifyWithRetries({remote,script:verifyIntentScript(prepared.id),log});
 await wait(503);
 // Reverify intended hashes, apply guarded migrations, check SQL and persist receipt.
 finalizationStarted=true;
-const migrations=await remote(finalizeIntentScript(prepared.id,artifact.version==='0.25.0'?{version:artifact.version}:undefined));
-if(migrations.verified!==true||migrations.intent!==prepared.id||migrations.backup!==backup.key)throw Error('Release migrations not confirmed; maintenance retained');
-await fs.writeFile(path.join(output,'code-release-migrations.json'),JSON.stringify({version:artifact.version,...migrations,backup:backup.key,at:new Date().toISOString()},null,2));
+const migrations=await remote(finalizeIntentScript(prepared.id,['0.25.0','0.25.1'].includes(artifact.version)?{version:artifact.version}:undefined));
+if(migrations.verified!==true||migrations.intent!==prepared.id||migrations.backup!==backupIdentity)throw Error('Release migrations not confirmed; maintenance retained');
+await fs.writeFile(path.join(output,'code-release-migrations.json'),JSON.stringify({version:artifact.version,...migrations,backup:backupIdentity,at:new Date().toISOString()},null,2));
 await setEnabled('1');await wait(401);
-await fs.writeFile(receipt,JSON.stringify({version:artifact.version,active:true,codeOnly:true,backup:backup.key,at:new Date().toISOString()},null,2));
+await fs.writeFile(receipt,JSON.stringify({version:artifact.version,active:true,codeOnly:true,backup:backupIdentity,at:new Date().toISOString()},null,2));
 console.log(JSON.stringify({version:artifact.version,active:true,codeOnly:true,backupVerified:true}));
 }catch(error){
  // Only failures before CLI dispatch can recover automatically. A failed CLI

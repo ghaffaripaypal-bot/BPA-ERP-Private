@@ -68,8 +68,25 @@ const reviewed0240Commit='0c17b63f7812275386775fdbe6296cc01063e6a5';
 // The standard024 receipt belongs to an older artifact. Only this independently
 // verified, named historical publication is accepted; no candidate inherits it.
 const reviewed0240Attestation=Object.freeze({file:'0.24.0-owner-waived-0c17b63f7812.json',sha256:'76f5fd1bb0f9a2c72bd35bf80b74bfb154189504adc3b75507676e4d2a237a5c',runtimeTreeSha256:'59c9e6260ec0d4859bbc3c2882737e3032a628762d78df5b8567bf1d213ce87e',runtimeFiles:198,waiver:{ownerDirectRequest:'bedune backup enteshar ru github o liararo anjam bede',scope:'this-exact-artifact-only',commit:reviewed0240Commit,at:'2026-10-31T13:35:25.034Z'}});
-export const reviewedCurrentRecoveryBaseline=Object.freeze({version:'0.24.0',commit:reviewed0240Commit});
+const knownOld0250Migrations=Object.freeze([...knownOld0240Migrations,
+ ['0118-bom-revision-source-columns','0118_bom_revision_source_columns.sql'],
+ ['0119-bom-pdf-replacement','0119_bom_pdf_replacement.sql'],
+ ['0120-injection-output-stock','0120_injection_output_stock.sql'],
+]);
+const knownOld0250Paths=Object.freeze([...knownOld0240Paths,
+ 'release-migrations/0118_bom_revision_source_columns.sql',
+ 'release-migrations/0119_bom_pdf_replacement.sql',
+ 'release-migrations/0120_injection_output_stock.sql',
+ 'release-0250-finalizer.mjs',
+]);
+export const reviewed0250RuntimeReceipt=Object.freeze({
+ version:'0.25.0',commit:'bf15f5700a2f0141462871583f689098a5edbff2',
+ receipt:Object.freeze({file:'0.25.0.json',sha256:'ca78f92b7bb96b32d3fdf663a8e0107a8d35aa83d2441b91dce43832e00abbd8',files:44}),
+ extraRuntimeHashes:Object.freeze({'files.mjs':'d4abcd2def82d30f7827d4c41656d842ea1100ef29a76ad297d17eecca6cf7e4'}),
+});
+export const reviewedCurrentRecoveryBaseline=Object.freeze({version:reviewed0250RuntimeReceipt.version,commit:reviewed0250RuntimeReceipt.commit});
 const recoveryContracts=Object.freeze({
+ '0.25.0':Object.freeze({paths:knownOld0250Paths,migrations:knownOld0250Migrations,commit:reviewed0250RuntimeReceipt.commit,maxMigration:120,receiptSha256:reviewed0250RuntimeReceipt.receipt.sha256,extraRuntimeHashes:reviewed0250RuntimeReceipt.extraRuntimeHashes}),
  '0.24.0':Object.freeze({paths:knownOld0240Paths,migrations:knownOld0240Migrations,commit:reviewed0240Commit,maxMigration:117,attestation:reviewed0240Attestation}),
  '0.23.1':Object.freeze({paths:knownOld0231Paths,migrations:knownOld0231Migrations,commit:reviewed0231Commit,maxMigration:115}),
  '0.22.100':Object.freeze({paths:knownOld100Paths,migrations:knownOld100Migrations,commit:reviewed100Commit,maxMigration:113}),
@@ -111,6 +128,7 @@ export async function captureRecoveryProof({directory='/app',database,environmen
  if(contract.attestation){const handle=attestationHandle||await openRecoveryAttestation(expectedVersion,directory);try{receiptText=await readRecoveryAttestation(handle);}finally{if(!attestationHandle)await handle.close();}}
  else{if(attestationHandle)throw Error('RECOVERY_ATTESTATION');const receiptFile=path.join(directory,'data/maintenance/release-receipts',expectedVersion+'.json'),stat=await fs.lstat(receiptFile);if(!stat.isFile()||stat.isSymbolicLink()||stat.size>65536)throw Error('RECOVERY_RECEIPT');receiptText=await fs.readFile(receiptFile,'utf8');}
  const receipt=JSON.parse(receiptText);
+ if(contract.receiptSha256&&digest(receiptText)!==contract.receiptSha256)throw Error('RECOVERY_RECEIPT_HASH');
  if(contract.attestation){const a=contract.attestation;if(digest(receiptText)!==a.sha256||receipt.backup!==null||receipt.runtimeTreeSha256!==a.runtimeTreeSha256||receipt.runtimeFiles!==a.runtimeFiles||JSON.stringify(receipt.backupWaiver)!==JSON.stringify(a.waiver))throw Error('RECOVERY_ATTESTATION');}
  else if(receipt.backup?.restored!==true)throw Error('RECOVERY_RECEIPT');
  if(receipt.verified!==true||receipt.version!==expectedVersion||!/^[a-f0-9]{40}$/.test(receipt.commit||''))throw Error('RECOVERY_RECEIPT');
@@ -122,6 +140,11 @@ export async function captureRecoveryProof({directory='/app',database,environmen
   const file=path.join(directory,name),fileStat=await fs.lstat(file),expected=receipt.artifactHashes[name];
   if(!fileStat.isFile()||fileStat.isSymbolicLink()||!/^[a-f0-9]{64}$/.test(expected||''))throw Error('RECOVERY_RUNTIME_HASH');
   const actual=digest(await fs.readFile(file));if(actual!==expected)throw Error('RECOVERY_RUNTIME_HASH');artifactHashes[name]=actual;
+ }
+ for(const [name,expected]of Object.entries(contract.extraRuntimeHashes||{})){
+  const file=path.join(directory,name),stat=await fs.lstat(file);
+  if(!stat.isFile()||stat.isSymbolicLink()||digest(await fs.readFile(file))!==expected)throw Error('RECOVERY_RUNTIME_HASH');
+  artifactHashes[name]=expected;
  }
  const sql=database.transaction(()=>{
   if(database.prepare('PRAGMA integrity_check').get()?.integrity_check!=='ok'||database.prepare('PRAGMA foreign_key_check').all().length)throw Error('RECOVERY_SQL_INTEGRITY');
@@ -142,7 +165,7 @@ function proofIdentity(proof){
  if(contract.attestation){if(proof.receiptSha256!==undefined||Object.entries(provenance).some(([key,value])=>proof[key]!==value))throw Error('RECOVERY_PROOF_INVALID');}
  else if(!/^[a-f0-9]{64}$/.test(proof.receiptSha256||''))throw Error('RECOVERY_PROOF_INVALID');
  for(const key of ['schemaSha256','migrationsSha256'])if(!/^[a-f0-9]{64}$/.test(proof[key]||''))throw Error('RECOVERY_PROOF_INVALID');
- if(JSON.stringify(Object.keys(proof.artifactHashes||{}).sort())!==JSON.stringify([...contract.paths].sort())||Object.values(proof.artifactHashes).some(v=>!/^[a-f0-9]{64}$/.test(v)))throw Error('RECOVERY_PROOF_INVALID');
+ if(JSON.stringify(Object.keys(proof.artifactHashes||{}).sort())!==JSON.stringify([...contract.paths,...Object.keys(contract.extraRuntimeHashes||{})].sort())||Object.values(proof.artifactHashes).some(v=>!/^[a-f0-9]{64}$/.test(v)))throw Error('RECOVERY_PROOF_INVALID');
  return JSON.stringify({version:proof.version,commit:proof.commit,...provenance,schemaSha256:proof.schemaSha256,migrationsSha256:proof.migrationsSha256,artifactHashes:Object.fromEntries(Object.entries(proof.artifactHashes).sort(([a],[b])=>a.localeCompare(b)))});
 }
 

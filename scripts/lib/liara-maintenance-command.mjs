@@ -5,7 +5,7 @@ import {gzipSync,brotliCompressSync,constants} from 'node:zlib';
 export function liaraMaintenanceCommand(script) {
  if(typeof script!=='string'||!script.trim())throw Error('Maintenance script required');
  const bytes=Buffer.from(script,'utf8');
- const gzip=gzipSync(bytes,{level:9}).toString('base64url'),brotli=brotliCompressSync(bytes,{params:{[constants.BROTLI_PARAM_QUALITY]:8}}).toString('base64url');
+ const gzip=gzipSync(bytes,{level:9}).toString('base64url'),brotli=brotliCompressSync(bytes,{params:{[constants.BROTLI_PARAM_QUALITY]:10}}).toString('base64url');
  const compact=brotli.length+12<gzip.length,encoded=compact?brotli:gzip,decompress=compact?'brotliDecompressSync':'gunzipSync';
  const command=`node -e eval(require(/node:zlib/.source).${decompress}(Buffer.from(/${encoded}/.source,/base64url/.source)).toString())`;
  // Reserve 1024 URL-safe token bytes and all current endpoint parameters. Refuse
