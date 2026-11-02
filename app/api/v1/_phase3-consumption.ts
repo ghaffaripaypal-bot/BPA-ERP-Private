@@ -1,0 +1,74 @@
+import type { Resource } from "./_phase1";
+import { phase2Resources } from "./_phase2-resources";
+import { bomSource, manager, sourceRows, stockSource } from "./_report-sources";
+import { managesWarehouses } from "./_source-policy";
+
+function perUnit(value: unknown, unit: string) {
+  const text = String(value ?? "").replace(/[۰-۹٠-٩]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".includes(digit) ? "۰۱۲۳۴۵۶۷۸۹".indexOf(digit) : "٠١٢٣٤٥٦٧٨٩".indexOf(digit))).replace(/٫/g, ".").trim();
+  const match = /^(\d+(?:\.\d+)?)(?:\s*\/\s*(\d+(?:\.\d+)?))?(?:\s+(عدد|گرم|کیلوگرم|رول|بسته|g|kg|cc))?$/i.exec(text);
+  if (!match || (match[3] && match[3] !== unit)) return null;
+  const result = Number(match[1]) / (match[2] ? Number(match[2]) : 1);
+  return result > 0 && Number.isFinite(result) ? result : null;
+}
+const rounded = (value: number) => Math.round(value * 1000) / 1000;
+
+export const consumptionReport: Resource = {
+  scope: "reports:read", views: ["reports", "consumption-variance"],
+  sources: [phase2Resources["production-orders"], phase2Resources["workflow-records"], phase2Resources["packaging-batches"], stockSource, bomSource],
+  allow: (user) => manager(user) || /سرپرست تولید|کمک.?سرپرست تولید|سرپرست انبارها/.test(user.roleTitle),
+  filters: { orderId: "order_id" }, requiredParams: ["orderId"],
+  fields: ["id", "order_id", "bom_line_id", "section", "item_name", "item_code", "quantity", "unit", "assembly_basis", "packaging_basis", "assembly_count", "assembly_visible", "assembly_actual", "assembly_min_unit", "assembly_max_unit", "packaging_count", "packaging_visible", "packaging_actual", "packaging_min_unit", "packaging_max_unit"],
+  table: (user, values, url) => {
+    const orders = sourceRows(phase2Resources["production-orders"], ["id", "order_code", "bom_revision_id"], user, values);
+    const workflows = sourceRows(phase2Resources["workflow-records"], ["id", "form_type", "work_order_code", "accepted_count", "repaired_count"], user, values);
+    const batches = sourceRows(phase2Resources["packaging-batches"], ["id", "source_workflow_record_id", "packed_qty"], user, values);
+    const stock = sourceRows(stockSource, ["id"], user, values);
+    const assemblyVisible = managesWarehouses(user) ? "1 = 1" : "EXISTS (SELECT 1 FROM visible_stock s WHERE s.id = l.inventory_item_id)";
+    const packingVisible = managesWarehouses(user) ? "1 = 1" : "EXISTS (SELECT 1 FROM visible_stock s WHERE s.id = c.inventory_item_id)";
+    values.push(url.searchParams.get("orderId"));
+    return `(WITH orders AS (${orders}), workflows AS (${workflows}), batches AS (${batches}), visible_stock AS (${stock}),
+      assembly AS (SELECT a.production_order_id, l.bom_line_id, COUNT(*) AS all_count,
+        SUM(CASE WHEN ${assemblyVisible} THEN 1 ELSE 0 END) AS visible_count,
+        SUM(CASE WHEN ${assemblyVisible} THEN a.quantity END) AS actual_qty,
+        MIN(CASE WHEN ${assemblyVisible} THEN a.unit END) AS min_unit,
+        MAX(CASE WHEN ${assemblyVisible} THEN a.unit END) AS max_unit
+        FROM assembly_consumptions a JOIN cleanroom_material_request_lines l ON l.id = a.request_line_id
+        GROUP BY a.production_order_id, l.bom_line_id),
+      packing AS (SELECT w.work_order_code, c.bom_line_id, COUNT(*) AS all_count,
+        SUM(CASE WHEN ${packingVisible} THEN 1 ELSE 0 END) AS visible_count,
+        SUM(CASE WHEN ${packingVisible} THEN c.quantity END) AS actual_qty,
+        MIN(CASE WHEN ${packingVisible} THEN c.unit END) AS min_unit,
+        MAX(CASE WHEN ${packingVisible} THEN c.unit END) AS max_unit
+        FROM packaging_consumptions c JOIN batches b ON b.id = c.packaging_batch_id
+        JOIN workflows w ON w.id = b.source_workflow_record_id GROUP BY w.work_order_code, c.bom_line_id)
+      SELECT o.id || ':' || l.id AS id, o.id AS order_id, l.id AS bom_line_id, l.section, l.item_name, l.item_code, l.quantity, l.unit,
+        (SELECT COALESCE(SUM(w.accepted_count + w.repaired_count),0) FROM workflows w WHERE w.form_type = 'production' AND w.work_order_code = o.order_code) AS assembly_basis,
+        (SELECT COALESCE(SUM(b.packed_qty),0) FROM batches b JOIN workflows w ON w.id = b.source_workflow_record_id WHERE w.work_order_code = o.order_code) AS packaging_basis,
+        COALESCE(a.all_count,0) AS assembly_count, COALESCE(a.visible_count,0) AS assembly_visible, a.actual_qty AS assembly_actual, a.min_unit AS assembly_min_unit, a.max_unit AS assembly_max_unit,
+        COALESCE(p.all_count,0) AS packaging_count, COALESCE(p.visible_count,0) AS packaging_visible, p.actual_qty AS packaging_actual, p.min_unit AS packaging_min_unit, p.max_unit AS packaging_max_unit
+      FROM orders o JOIN bom_lines l ON l.bom_revision_id = o.bom_revision_id
+      LEFT JOIN assembly a ON a.production_order_id = o.id AND a.bom_line_id = l.id
+      LEFT JOIN packing p ON p.work_order_code = o.order_code AND p.bom_line_id = l.id WHERE o.id = ?)`;
+  },
+  project: (row) => {
+    const text = `${row.section} ${row.itemName}`;
+    const stage = /بسته.?بندی|لیبل|جعبه|کارتن|تایوک|Tyvek|پاکت/i.test(text) ? "packaging" : /مواد اولیه|تزریق|پلیمر|گرانول|مستربچ|پیگمنت|مصرفی/i.test(text) ? "excluded" : "assembly";
+    const unit = String(row.unit ?? "");
+    const perUnitQty = perUnit(row.quantity, unit);
+    // Public row keys are camelCase, not the internal SQL aliases.
+    const basis = stage === "packaging" ? Number(row.packagingBasis) : Number(row.assemblyBasis);
+    const count = stage === "packaging" ? Number(row.packagingCount) : Number(row.assemblyCount);
+    const visible = stage === "packaging" ? Number(row.packagingVisible) : Number(row.assemblyVisible);
+    const minUnit = stage === "packaging" ? row.packagingMinUnit : row.assemblyMinUnit;
+    const maxUnit = stage === "packaging" ? row.packagingMaxUnit : row.assemblyMaxUnit;
+    let status = stage === "excluded" ? "excluded" : perUnitQty === null ? "unconfigured" : !unit ? "missing_unit" : !Number.isFinite(basis) || basis < 0 ? "invalid_basis" : !basis ? "no_basis" : count !== visible ? "incomplete_scope" : !count ? "missing_actual" : minUnit !== unit || maxUnit !== unit ? "unit_mismatch" : "known";
+    const standardQty = perUnitQty !== null && unit && Number.isFinite(basis) && basis > 0 && stage !== "excluded" ? rounded(perUnitQty * basis) : null;
+    const actual = stage === "packaging" ? row.packagingActual : row.assemblyActual;
+    const actualQty = status === "known" && typeof actual === "number" ? rounded(actual) : null;
+    const varianceQty = standardQty !== null && actualQty !== null ? rounded(actualQty - standardQty) : null;
+    if (status === "known") status = varianceQty! > 0.0001 ? "over" : varianceQty! < -0.0001 ? "under" : "balanced";
+    return { id: row.id, orderId: row.orderId, bomLineId: row.bomLineId, stage, itemName: row.itemName, itemCode: row.itemCode, unit, bomQuantity: perUnitQty === null ? null : row.quantity,
+      perUnitQty, basisQty: stage === "excluded" || !Number.isFinite(basis) ? null : basis, standardQty, actualQty, varianceQty,
+      variancePercent: varianceQty !== null && standardQty! > 0 ? Math.round(varianceQty / standardQty! * 1000) / 10 : null, status };
+  },
+};

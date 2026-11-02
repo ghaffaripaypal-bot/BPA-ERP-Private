@@ -1,6 +1,6 @@
 import { getRuntimeD1 } from "./runtime-schema";
 
-export const apiReadScopeViews = { "warehouse:read": "warehouse", "bom:read": "bom", "purchase:read": "purchase", "production:read": "plan" } as const;
+export const apiReadScopeViews = { "warehouse:read": "warehouse", "bom:read": "bom", "purchase:read": "purchase", "production:read": "plan", "reports:read": "reports", "settings:read": "admin" } as const;
 export type ApiReadScope = keyof typeof apiReadScopeViews;
 export function isApiReadScope(scope: unknown): scope is ApiReadScope {
   return typeof scope === "string" && Object.hasOwn(apiReadScopeViews, scope);
