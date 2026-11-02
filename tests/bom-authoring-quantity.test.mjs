@@ -45,6 +45,19 @@ for(const action of ['add-line','update-line'])for(const linked of [false,true])
 for(const action of ['add-line','update-line'])for(const quantity of ['1/6','1/72','1/5000','1/10000','1.175','1.12345','۱٫۵','١٫٥','1.5 عدد','1000001'])test(`${action} preserves positive quantity ${quantity}`,async()=>{
  setup(false);await post({action:"fixture-initialize"});const response=await post({action,bomRevisionId:'R',lineId:'L',itemName:'تغییر',quantity,unit:'عدد'});assert.equal(response.status,201,JSON.stringify(await response.json()));assert.equal(sql.prepare("SELECT quantity FROM bom_lines WHERE item_name='تغییر'").get().quantity,quantity);assert.equal(audit.length,1);
 });
+// BASE-01: JSON numbers, localized zero fractions and numeric-looking text
+// must follow the same no-write boundary as plain invalid quantity strings.
+for(const action of ['add-line','update-line'])for(const linked of [false,true])test(`BASE-01 ${action} ${linked?'catalog':'manual'} rejects numeric and disguised invalid quantities`,async()=>{
+ setup(false);await post({action:'fixture-initialize'});
+ if(linked)sql.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('C','TEST-C','کالای آزمون','عدد')");
+ const before=snapshot();
+ for(const quantity of [0,-1,-0.25,'  ','۰٫۰۰','٠/٢','-۱','−۱','1/-2','-1/-2','12abc','1 عدد اضافی']){
+  const response=await post({action,bomRevisionId:'R',lineId:'L',itemName:'تغییر',catalogItemId:linked?'C':'',quantity,unit:'عدد'});
+  const body=await response.json();
+  assert.equal(response.status,422,JSON.stringify(quantity));assert.equal(body.code,'INVALID_QTY');assert.equal(body.field,'quantity');assert.deepEqual(snapshot(),before);
+ }
+});
+
 test('legacy invalid source remains unchanged and clone retains original quantity',async()=>{
  setup(false);await post({action:"fixture-initialize"});sql.exec("UPDATE bom_lines SET quantity='0 عدد' WHERE id='L'");const before=sql.prepare("SELECT * FROM bom_lines WHERE id='L'").get();
  const response=await post({action:'create-revision',productId:'P',sourceRevisionId:'R',changeReason:'مرجع معتبر'});assert.equal(response.status,201,JSON.stringify(await response.json()));assert.deepEqual(sql.prepare("SELECT * FROM bom_lines WHERE id='L'").get(),before);assert.equal(sql.prepare("SELECT l.quantity FROM bom_lines l JOIN bom_revisions r ON r.id=l.bom_revision_id WHERE r.product_id='P' AND l.id<>'L'").get().quantity,'0 عدد');
