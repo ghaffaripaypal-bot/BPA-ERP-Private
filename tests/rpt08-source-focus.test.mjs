@@ -11,8 +11,8 @@ import {renderToStaticMarkup} from 'react-dom/server';
 test('root forms source focus reaches real authorized API beyond 300 orders and renders exact historical UI',async()=>{
  const db=new DatabaseSync(':memory:');
  for(const file of fs.readdirSync(new URL('../drizzle/',import.meta.url)).filter(f=>/^\d{4}_.*\.sql$/.test(f)).sort())db.exec(fs.readFileSync(new URL('../drizzle/'+file,import.meta.url),'utf8'));
- // These existing runtime columns are installed by the application's schema adapter.
- for(const name of ['completed_date','completed_by_name','closed_at'])db.exec('ALTER TABLE production_orders ADD COLUMN '+name+" TEXT NOT NULL DEFAULT ''");
+ // Completion fields are supplied by the canonical versioned migrations.
+ // Completion columns are already installed by the versioned migrations.
  const columns=db.prepare('PRAGMA table_info(production_orders)').all();
  const insert=(id,date,status)=>{const row={id,order_code:'CODE-'+id,plan_id:'P',plan_code:'PLAN',product_name:'synthetic',work_date:date,status,target_count:10};for(const c of columns)if(c.notnull&&c.dflt_value===null&&!(c.name in row))row[c.name]=/INT|REAL/.test(c.type)?0:'';const keys=Object.keys(row);db.prepare('INSERT INTO production_orders('+keys.join(',')+') VALUES('+keys.map(()=>'?').join(',')+')').run(...Object.values(row));};
  insert('HISTORICAL','1400/01/01','closed');for(let i=0;i<301;i++)insert('NEW-'+i,'1405/08/01','released');

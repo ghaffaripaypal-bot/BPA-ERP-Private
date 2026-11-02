@@ -22,7 +22,7 @@ const ids={buyer:'usr-saghian',manager:'usr-milad-zamani',delivery:'usr-ghavamza
 function fixture(t){
  const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());
  for(const name of readdirSync(new URL('../drizzle/',import.meta.url)).filter(n=>/^\d{4}_.+\.sql$/.test(n)).sort())sql.exec(readFileSync(new URL('../drizzle/'+name,import.meta.url),'utf8'));
- sql.exec("ALTER TABLE factory_users ADD COLUMN mobile TEXT NOT NULL DEFAULT ''");
+
  for(const id of [...Object.values(ids),'wrong-person'])sql.prepare('INSERT INTO factory_users(id,username,display_name,role_title,mobile) VALUES(?,?,?,?,?)').run(id,id,id,'مدیر','09120000000');
  let beforeBatch=null,beforeSend=null;const denied=new Set(),sent=[];
  const db={prepare(q){let args=[];return {bind(...v){args=v;return this;},async first(){return sql.prepare(q).get(...args)||null;},async all(){return {results:sql.prepare(q).all(...args)};},execute(){return {meta:{changes:Number(sql.prepare(q).run(...args).changes)}};},async run(){return this.execute();}};},async batch(statements){if(beforeBatch){const h=beforeBatch;beforeBatch=null;h();}sql.exec('BEGIN');try{const r=statements.map(s=>s.execute());sql.exec('COMMIT');return r;}catch(e){sql.exec('ROLLBACK');throw e;}}};

@@ -96,3 +96,8 @@ pnpm exec wrangler d1 migrations list bpa-erp-db --remote --config wrangler.migr
 ## Data bootstrap و محدوده deferred
 
 GET/Auth عادی هیچ seed یا اصلاح Master Data انجام نمی‌دهد. مقداردهی کاتالوگ خالی فقط از action صریح و مجاز `initialize-catalog-v1` با audit انجام می‌شود. routeهای خارج allowlist که runtime DDL یا seed دارند deferred و خارج از این batch هستند. این سند مجوز deploy، reset، R2/D1 write، backup remote یا هیچ اقدام Production نیست.
+
+
+## پاک‌سازی fixtureهای ستون‌های موجود و مقدار ردیف BOM — ۲ نوامبر ۲۰۲۶
+
+fixtureهای پس از زنجیرهٔ کامل migration دیگر mobile، last_seen_at یا تاریخ‌های تکمیل سفارش را با ALTER دوباره نمی‌سازند؛ مالک schema همان migrationهای موجود است و هیچ فایل migration در این اصلاح تغییر نکرد. در مسیر افزودن ردیف BOM، مقدار اعتبارسنجی‌شده با همان متن ورودی ذخیره می‌شود؛ کسر، ارقام فارسی/عربی و دقت اعشار حفظ می‌شوند، همانند مسیر ویرایش. کنترل مقدار مثبت، قفل نسخه، تعارض و تاریخچه تغییر نکردند. ۱۲۰ آزمون مرتبط محلی موفق شدند؛ این یادداشت مجوز push، انتشار یا عملیات زنده نیست.

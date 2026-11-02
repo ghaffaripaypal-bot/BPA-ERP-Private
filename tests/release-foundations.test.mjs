@@ -1109,8 +1109,8 @@ test('cancelled delivery cannot arrive late; recovery cancellation uses approve 
 
 async function purchaseFixture(){
  setup();stock();user.id='usr-milad-zamani';const api=await route('purchase-requests');await api.GET(new Request('http://localhost/api/test'));
- // The historical bootstrap adds this column at runtime; standardization is tracked in D11.
- db.exec("ALTER TABLE factory_users ADD COLUMN mobile TEXT NOT NULL DEFAULT ''; INSERT INTO factory_users(id,username,display_name,role_title) VALUES('TEST-MANAGER','stage.manager','مدیر آزمایشی','مدیر تولید')");
+ // Mobile is already provided by the canonical versioned migrations.
+ db.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('TEST-MANAGER','stage.manager','مدیر آزمایشی','مدیر تولید')");
  db.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('PUR-TEST-C','PUR-TEST-C','آزمایشی','کیلوگرم');UPDATE inventory_items SET catalog_item_id='PUR-TEST-C' WHERE id='TEST-STOCK'");
  const payload={action:'create',notes:'آزمایش',items:[{catalogItemId:'PUR-TEST-C',itemName:'آزمایشی',quantity:4,unit:'کیلوگرم',warehouseId:'TEST-RAW',supplierName:'',description:'',attachmentData:'r2:attachments/purchase/fixture',attachmentName:'مشخصات.txt'}]};
  return {api,payload};

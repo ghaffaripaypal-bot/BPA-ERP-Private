@@ -40,7 +40,7 @@ function fixture({without102 = false} = {}) {
     if (without102 && file.startsWith('0102_')) continue;
     db.exec(readFileSync(new URL('drizzle/' + file, root), 'utf8'));
   }
-  db.exec("ALTER TABLE factory_users ADD COLUMN mobile TEXT NOT NULL DEFAULT '';" +
+  db.exec("" +
     "INSERT INTO warehouses(id,code,name) VALUES('W','W','synthetic warehouse');" +
     "INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('C','EC1','synthetic part','عدد');" +
     "INSERT INTO products(id,code,name) VALUES('P','BPD-10','synthetic product');" +
