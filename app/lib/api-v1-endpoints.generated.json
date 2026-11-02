@@ -1,0 +1,306 @@
+[
+  {
+    "path": "/api/v1/warehouses",
+    "scopes": [
+      "warehouse:read"
+    ],
+    "requiredQueries": [],
+    "detail": true
+  },
+  {
+    "path": "/api/v1/inventory-catalog",
+    "scopes": [
+      "warehouse:read"
+    ],
+    "requiredQueries": [],
+    "detail": true
+  },
+  {
+    "path": "/api/v1/inventory-items",
+    "scopes": [
+      "warehouse:read"
+    ],
+    "requiredQueries": [],
+    "detail": true
+  },
+  {
+    "path": "/api/v1/inventory-movements",
+    "scopes": [
+      "warehouse:read"
+    ],
+    "requiredQueries": [],
+    "detail": true
+  },
+  {
+    "path": "/api/v1/warehouse-transfers",
+    "scopes": [
+      "warehouse:read"
+    ],
+    "requiredQueries": [],
+    "detail": true
+  },
+  {
+    "path": "/api/v1/inventory-counts",
+    "scopes": [
+      "warehouse:read"
+    ],
+    "requiredQueries": [],
+    "detail": true
+  },
+  {
+    "path": "/api/v1/cleanroom-material-requests",
+    "scopes": [
+      "warehouse:read"
+    ],
+    "requiredQueries": [],
+    "detail": true
+  },
+  {
+    "path": "/api/v1/products",
+    "scopes": [
+      "bom:read"
+    ],
+    "requiredQueries": [],
+    "detail": true
+  },
+  {
+    "path": "/api/v1/bom-revisions",
+    "scopes": [
+      "bom:read"
+    ],
+    "requiredQueries": [],
+    "detail": true
+  },
+  {
+    "path": "/api/v1/purchase-requests",
+    "scopes": [
+      "purchase:read"
+    ],
+    "requiredQueries": [],
+    "detail": true
+  },
+  {
+    "path": "/api/v1/purchase-receipts",
+    "scopes": [
+      "purchase:read"
+    ],
+    "requiredQueries": [],
+    "detail": true
+  },
+  {
+    "path": "/api/v1/production-plans",
+    "scopes": [
+      "production:read"
+    ],
+    "requiredQueries": [],
+    "detail": true
+  },
+  {
+    "path": "/api/v1/production-orders",
+    "scopes": [
+      "production:read"
+    ],
+    "requiredQueries": [],
+    "detail": true
+  },
+  {
+    "path": "/api/v1/workflow-records",
+    "scopes": [
+      "production:read"
+    ],
+    "requiredQueries": [],
+    "detail": true
+  },
+  {
+    "path": "/api/v1/module-records",
+    "scopes": [
+      "production:read"
+    ],
+    "requiredQueries": [],
+    "detail": true
+  },
+  {
+    "path": "/api/v1/injection-weekly-plans",
+    "scopes": [
+      "production:read"
+    ],
+    "requiredQueries": [],
+    "detail": true
+  },
+  {
+    "path": "/api/v1/injection-material-requests",
+    "scopes": [
+      "production:read"
+    ],
+    "requiredQueries": [],
+    "detail": true
+  },
+  {
+    "path": "/api/v1/packaging-batches",
+    "scopes": [
+      "production:read"
+    ],
+    "requiredQueries": [],
+    "detail": true
+  },
+  {
+    "path": "/api/v1/sterile-dispatches",
+    "scopes": [
+      "production:read"
+    ],
+    "requiredQueries": [],
+    "detail": true
+  },
+  {
+    "path": "/api/v1/qc-inspections",
+    "scopes": [
+      "production:read"
+    ],
+    "requiredQueries": [],
+    "detail": true
+  },
+  {
+    "path": "/api/v1/nonconformities",
+    "scopes": [
+      "production:read"
+    ],
+    "requiredQueries": [],
+    "detail": true
+  },
+  {
+    "path": "/api/v1/quality-releases",
+    "scopes": [
+      "production:read"
+    ],
+    "requiredQueries": [],
+    "detail": true
+  },
+  {
+    "path": "/api/v1/reports/summary",
+    "scopes": [
+      "reports:read",
+      "production:read",
+      "warehouse:read",
+      "purchase:read"
+    ],
+    "requiredQueries": [],
+    "detail": false
+  },
+  {
+    "path": "/api/v1/reports/production",
+    "scopes": [
+      "reports:read",
+      "production:read"
+    ],
+    "requiredQueries": [],
+    "detail": false
+  },
+  {
+    "path": "/api/v1/reports/inventory",
+    "scopes": [
+      "reports:read",
+      "warehouse:read"
+    ],
+    "requiredQueries": [],
+    "detail": false
+  },
+  {
+    "path": "/api/v1/reports/purchases",
+    "scopes": [
+      "reports:read",
+      "purchase:read"
+    ],
+    "requiredQueries": [],
+    "detail": false
+  },
+  {
+    "path": "/api/v1/reports/consumption-variance",
+    "scopes": [
+      "reports:read",
+      "production:read",
+      "warehouse:read",
+      "bom:read"
+    ],
+    "requiredQueries": [
+      "orderId"
+    ],
+    "detail": false
+  },
+  {
+    "path": "/api/v1/reports/lot-traceability",
+    "scopes": [
+      "reports:read",
+      "production:read",
+      "warehouse:read"
+    ],
+    "requiredQueries": [
+      "lot"
+    ],
+    "detail": false
+  },
+  {
+    "path": "/api/v1/settings/general",
+    "scopes": [
+      "settings:read"
+    ],
+    "requiredQueries": [],
+    "detail": false
+  },
+  {
+    "path": "/api/v1/settings/master-definitions",
+    "scopes": [
+      "settings:read"
+    ],
+    "requiredQueries": [],
+    "detail": true
+  },
+  {
+    "path": "/api/v1/settings/shifts",
+    "scopes": [
+      "settings:read"
+    ],
+    "requiredQueries": [],
+    "detail": true
+  },
+  {
+    "path": "/api/v1/settings/roles",
+    "scopes": [
+      "settings:read"
+    ],
+    "requiredQueries": [],
+    "detail": true
+  },
+  {
+    "path": "/api/v1/bom-revisions/{id}/lines",
+    "scopes": [
+      "bom:read"
+    ],
+    "requiredQueries": [],
+    "detail": false
+  },
+  {
+    "path": "/api/v1/material-needs",
+    "scopes": [
+      "bom:read"
+    ],
+    "requiredQueries": [
+      "bomRevisionId",
+      "targetCount"
+    ],
+    "detail": false
+  },
+  {
+    "path": "/api/v1/purchase-requests/{id}/history",
+    "scopes": [
+      "purchase:read"
+    ],
+    "requiredQueries": [],
+    "detail": false
+  },
+  {
+    "path": "/api/v1/health",
+    "scopes": [],
+    "requiredQueries": [],
+    "detail": false
+  }
+]

@@ -7,6 +7,7 @@ import { writeAudit } from "./audit";
 import { roleAllowsView } from "../app/lib/role-policy.mjs";
 import { isQaOwner, QA_ROLE_TITLE } from "../app/lib/qa-role.mjs";
 import { injectionAccountPermissions, injectionExecutorUserId, isInjectionExecutor } from "../app/lib/injection-workflow-policy.mjs";
+import { apiReadScopeViews, isApiReadScope } from "./api-v1-auth";
 
 export type AuthUser = {
   id: string;
@@ -499,9 +500,9 @@ function randomToken() {
 }
 
 export async function createApiToken(user: AuthUser, label: string, requestedScopes: unknown = [], requestedExpiry?: string) {
-  if (!Array.isArray(requestedScopes) || requestedScopes.some((scope) => scope !== "warehouse:read" && scope !== "bom:read")) throw new Error("API_SCOPE_INVALID");
-  const scopes = [...new Set(requestedScopes as string[])];
-  for (const scope of scopes) await requireRolePermission(user, scope === "warehouse:read" ? "warehouse" : "bom");
+  if (!Array.isArray(requestedScopes) || !requestedScopes.every(isApiReadScope)) throw new Error("API_SCOPE_INVALID");
+  const scopes = [...new Set(requestedScopes)];
+  for (const scope of scopes) await requireRolePermission(user, apiReadScopeViews[scope]);
   const expiresAt = requestedExpiry ?? (scopes.length ? new Date(Date.now() + 90 * 86400_000).toISOString() : "");
   if ((scopes.length && !expiresAt) || (expiresAt && (!Number.isFinite(Date.parse(expiresAt)) || Date.parse(expiresAt) <= Date.now()))) throw new Error("API_EXPIRY_INVALID");
   const d1 = getRuntimeD1();
