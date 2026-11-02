@@ -209,7 +209,7 @@ export function ModuleForm({
   useEffect(()=>setPhysicalMode(productionRecordModeForUser(currentUser)==='operational'),[currentUser.id]);
   const statisticsOnly=canChoosePhysicalMode&&!physicalMode;
   const moduleProducts = activityProducts(products);
-  const [productName, setProductName] = useState(moduleProducts[0]?.name || "");
+  const [productName, setProductName] = useState("");
   const [leakCounts,setLeakCounts]=useState({canula:0,ultrasonic:0});
   const [leakTotals,setLeakTotals]=useState({canula:0,ultrasonic:0});
   const [disassemblySize,setDisassemblySize]=useState("");
@@ -370,16 +370,12 @@ export function ModuleForm({
   const assemblyOperators = personnel.filter(isAssemblyPersonnel);
 
   useEffect(() => {
-    if (
-      moduleProducts.length &&
-      !moduleProducts.some((product) => product.name === productName)
-    )
-      setProductName(moduleProducts[0].name);
+    setProductName(current => !current || moduleProducts.some(product => product.name === current) ? current : "");
   }, [moduleProducts, productName]);
 
   useEffect(() => {
     // A queued route refresh may run after a user's selection; validate the latest value.
-    setModule(current => moduleOptions.includes(current) ? current : moduleOptions[0] || "");
+    setModule(current => moduleOptions.includes(current) ? current : "");
   }, [module, moduleOptions]);
 
   useEffect(() => {

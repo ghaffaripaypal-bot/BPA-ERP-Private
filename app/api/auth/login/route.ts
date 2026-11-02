@@ -1,4 +1,5 @@
 import { startSession } from "../../../../db/auth";
+import { RUNTIME_SCHEMA_MISSING, runtimeSchemaErrorMessage } from "../../../../db/runtime-schema";
 import {beginMfa,mfaCookie,mfaFailure} from '../../../../db/mfa';
 
 export async function POST(request: Request) {
@@ -17,6 +18,8 @@ export async function POST(request: Request) {
       headers: { "Set-Cookie": `bpa_session=${session.id}; Path=/; HttpOnly; SameSite=Strict${secure}; Max-Age=10800` },
     });
   } catch (error) {
+    const schemaMessage = runtimeSchemaErrorMessage(error, "");
+    if (schemaMessage.startsWith(RUNTIME_SCHEMA_MISSING)) return Response.json({ error: schemaMessage }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
     return mfaFailure(error);
   }
 }

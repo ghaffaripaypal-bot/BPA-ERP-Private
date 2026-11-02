@@ -1,4 +1,4 @@
-import { runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
+import { getRuntimeD1, RUNTIME_SCHEMA_MISSING, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import {reportWireRows,reportInstantIso} from '../../lib/report-time.mjs';
 import {optionalConsumptionStatements,readConsumption,attachConsumption,validateConsumptionPolicy} from '../../lib/production-optional-consumption.mjs';
 import {assemblyConversionStatements,assemblyRouteOptions,mergeAssemblyContext} from '../../lib/assembly-flow.mjs';
@@ -250,7 +250,7 @@ export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     await requireRolePermission(user, "module", "view");
-    const d1 = await ensureSchema();
+    const d1 = getRuntimeD1();
     const optionsFor=new URL(request.url).searchParams.get('optionsFor');
     if(optionsFor){const flow=await assemblyRouteOptions(d1,optionsFor);return Response.json({...flow,routes:mergeAssemblyContext(flow,buildModuleContext(modulesForProduct(optionsFor),[]))});}
     let cursor: string[] = [];
@@ -293,9 +293,10 @@ export async function GET(request: Request) {
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز این عملیات را ندارید." }, { status: 403 });
+    const schemaMessage = runtimeSchemaErrorMessage(error, "خطا در دریافت ثبت‌ها");
     return Response.json(
-      { error: runtimeSchemaErrorMessage(error, "خطا در دریافت ثبت‌ها") },
-      { status: 500 },
+      { error: schemaMessage },
+      { status: schemaMessage.startsWith(RUNTIME_SCHEMA_MISSING) ? 503 : 500 },
     );
   }
 }

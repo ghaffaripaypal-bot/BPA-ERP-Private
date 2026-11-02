@@ -242,11 +242,9 @@ export function FormsViewContent({
     return () => media.removeEventListener("change", update);
   }, []);
   useEffect(() => { setHistoryVisibleCount(historyPageSize); }, [historyQuery, historyPageSize,historyProduct,historyKind,historyFrom,historyTo,formType]);
-  const [selectedPlanId, setSelectedPlanId] = useState(
-    plans.find((plan) => plan.status === "active")?.id || plans[0]?.id || "",
-  );
+  const [selectedPlanId, setSelectedPlanId] = useState("");
   const [selectedOrderId, setSelectedOrderId] = useState(
-    productionOrders.find((order) => order.id===initialOrderId&&order.status === "released")?.id || productionOrders.find((order) => order.status === "released")?.id || "",
+    productionOrders.find((order) => order.id===initialOrderId&&order.status === "released")?.id || "",
   );
   const [operatorPersonnelId, setOperatorPersonnelId] = useState("");
   const [personnelSearch, setPersonnelSearch] = useState("");
@@ -283,7 +281,7 @@ export function FormsViewContent({
   const selectedOrder =
     productionOrders.find(
       (order) => order.id === selectedOrderId && order.status === "released",
-    ) || productionOrders.find((order) => order.status === "released");
+    );
   const [readyFlowActive,setReadyFlowActive]=useState(false);
   const staplerOutput = formType === "production" && (isStaplerPilotProduct(selectedOrder?.productName || "")||readyFlowActive);
   const [sourceModuleId, setSourceModuleId] = useState("");
@@ -319,11 +317,9 @@ export function FormsViewContent({
   },[formType,selectedOrder?.id,selectedOrder?.productName,selectedOrder?.orderCode,sourceRefresh]);
   const selectedOutputSource=outputSources.find(row=>row.id===sourceModuleId);
   const selectedPlan =
-    formType === "production" && selectedOrder
-      ? { id: selectedOrder.planId, planCode: selectedOrder.planCode, productName: selectedOrder.productName, lotNumber: selectedOrder.lotNumber }
-      : plans.find((plan) => plan.id === selectedPlanId) ||
-        plans.find((plan) => plan.status === "active") ||
-        plans[0];
+    formType === "production"
+      ? selectedOrder && { id: selectedOrder.planId, planCode: selectedOrder.planCode, productName: selectedOrder.productName, lotNumber: selectedOrder.lotNumber }
+      : plans.find((plan) => plan.id === selectedPlanId && plan.status === "active");
   const selectedProduct = catalogProductForPlan(
     products,
     selectedPlan?.productName || "",
@@ -505,16 +501,8 @@ export function FormsViewContent({
   }, [activeShifts, selectedOperator]);
 
   useEffect(() => {
-    const firstActivePlan =
-      plans.find((plan) => plan.status === "active") || plans[0];
-    if (
-      firstActivePlan &&
-      (!selectedPlanId ||
-        !plans.some(
-          (plan) => plan.id === selectedPlanId && plan.status === "active",
-        ))
-    )
-      setSelectedPlanId(firstActivePlan.id);
+    if (selectedPlanId && !plans.some(plan => plan.id === selectedPlanId && plan.status === "active"))
+      setSelectedPlanId("");
   }, [plans, selectedPlanId]);
 
   useEffect(() => {
@@ -523,9 +511,7 @@ export function FormsViewContent({
         (order) => order.id === selectedOrderId && order.status === "released",
       )
     )
-      setSelectedOrderId(
-        productionOrders.find((order) => order.status === "released")?.id || "",
-      );
+      setSelectedOrderId("");
   }, [productionOrders, selectedOrderId]);
 
   useEffect(() => {
@@ -601,9 +587,11 @@ export function FormsViewContent({
         : accepted + rejected === total;
   const clearExitEntry=()=>{setTotal(0);setAccepted(0);setRepaired(0);setScrap(0);setRejected(0);setWasteRows([]);setInspectionRows([emptyProductionInspection()]);setSavedId("");setError("");setContextRevision(value=>value+1);};
   const exitIssues=formType==="production"?productionExitReview({order:selectedOrder,bom:selectedBomRevision,total,shift:"derived",destination:packingWarehouse,stapler:staplerOutput,sourceLoading,sourceError,sources:outputSources,sourceId:sourceModuleId}):[];
+  const contextReady = formType === "injection" || (formType === "production" ? Boolean(selectedOrder && selectedPlan && selectedBomRevision) : Boolean(selectedPlan));
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if(saving)return;
+    if(!contextReady){setError("ابتدا محصول از دستور تولید یا برنامه فعال را انتخاب کنید.");return;}
     if(exitIssues.length){setError(exitIssues[0].message);focusReviewTarget(exitForm.current,exitIssues[0].target);return;}
     const form = new FormData(event.currentTarget);
     if (
@@ -891,7 +879,7 @@ export function FormsViewContent({
                   data-form-context="true" data-review-target="exit-order" value={selectedOrder?.id || ""}
                   onChange={event=>void changeFormSelect(event,selectedOrder?.id||"",value=>{clearExitEntry();setSelectedOrderId(value);})}
                 >
-                  {entryAvailability.availableOrders.length === 0 && <option value="">دستور تولید ابلاغ‌شده‌ای در دسترس نیست</option>}
+                  <option value="">{entryAvailability.availableOrders.length ? "انتخاب دستور تولید" : "دستور تولید ابلاغ‌شده‌ای در دسترس نیست"}</option>
                   {entryAvailability.availableOrders
                     .map((order: ProductionOrder) => (
                       <option value={order.id} key={order.id}>
@@ -924,6 +912,7 @@ export function FormsViewContent({
                     setSelectedBomRevisionId("");
                   }}
                 >
+                  <option value="">انتخاب برنامه</option>
                   {plans
                     .filter((plan) => plan.status === "active")
                     .map((plan) => (

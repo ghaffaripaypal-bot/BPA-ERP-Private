@@ -265,7 +265,7 @@ export function ProductionPlan({
       setPlanLines([
         {
           key: `line-${++planLineSequence.current}`,
-          productId: activeProducts[0]?.id || "",
+          productId: "",
           targetCount: "",
           priority: "normal",
         },

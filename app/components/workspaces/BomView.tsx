@@ -221,18 +221,26 @@ export function BomView({
   >({});
   const [catalogPickerLineId, setCatalogPickerLineId] = useState("");
   const [catalogPickerQuery, setCatalogPickerQuery] = useState("");
-  const [addLineCatalogItemId, setAddLineCatalogItemId] = useState("");
+  const [newLineCatalogItemId, setNewLineCatalogItemId] = useState("");
+  const [newLineCatalogPickerOpen, setNewLineCatalogPickerOpen] = useState(false);
+  const [newLineCatalogPickerQuery, setNewLineCatalogPickerQuery] = useState("");
+  const [addingLine, setAddingLine] = useState(false);
+  const addingLineRef = useRef(false);
+  const selectedNewLineCatalogItem = catalogItems.find(item => item.id === newLineCatalogItemId);
+  const visibleNewLineCatalogItems = catalogItems.filter(item => {
+    if (!item.isActive) return false;
+    const needle = normalizeSelectSearch(newLineCatalogPickerQuery);
+    return !needle || normalizeSelectSearch(`${item.code} ${item.name} ${item.category || ""}`).includes(needle);
+  });
   const [addLineUnit, setAddLineUnit] = useState("");
   const [addLineQuantity, setAddLineQuantity] = useState("");
   const addLineQuantityErrorId = useId();
-  const addLineQuantityError = bomQuantityIssue(addLineQuantity, catalogItems.find(item => item.id === addLineCatalogItemId)?.baseUnit || addLineUnit);
+  const addLineQuantityError = bomQuantityIssue(addLineQuantity, catalogItems.find(item => item.id === newLineCatalogItemId)?.baseUnit || addLineUnit);
   const isManager =
     userCan(currentUser, "bom", "record") ||
     userCan(currentUser, "bom", "edit");
   const selectedProduct =
-    products.find((product) => product.id === selectedProductId) ||
-    products.find((product) => product.code === "BPD-10") ||
-    products[0];
+    products.find((product) => product.id === selectedProductId);
   const productRevisions = revisions.filter(
     (revision) => revision.productId === selectedProduct?.id && revision.status !== 'archived',
   );
@@ -240,7 +248,13 @@ export function BomView({
     productRevisions.find((revision) => revision.id === selectedRevisionId) ||
     productRevisions.find((revision) => revision.status === "active") ||
     productRevisions[0];
-  useEffect(() => setAddLineQuantity(""), [activeRevision?.id]);
+  useEffect(() => {
+    setNewLineCatalogItemId("");
+    setNewLineCatalogPickerOpen(false);
+    setNewLineCatalogPickerQuery("");
+    setAddLineUnit("");
+    setAddLineQuantity("");
+  }, [activeRevision?.id]);
   const canEditRevision = isManager && activeRevision?.canEdit === true;
   const canEditRevisionMetadata=isManager&&(activeRevision?.canEditMetadata===true||canEditRevision);
   const canCreateRevision = isManager && selectedProduct?.canCreateRevision === true;
@@ -266,10 +280,6 @@ export function BomView({
     setProductPickerQuery("");
   };
 
-  useEffect(() => {
-    if (!selectedProductId && selectedProduct)
-      setSelectedProductId(selectedProduct.id);
-  }, [selectedProduct, selectedProductId]);
   useEffect(() => {
     setSelectedRevisionId("");
   }, [selectedProductId]);
@@ -472,10 +482,12 @@ export function BomView({
   };
   const addLine = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!activeRevision || !canEditRevision) return;
+    if (addingLineRef.current || !activeRevision || !canEditRevision) return;
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
-    if(bomQuantityIssue(String(form.get("quantity") || ""), catalogItems.find(item => item.id === addLineCatalogItemId)?.baseUnit || String(form.get("unit") || "")))return;
+    if(bomQuantityIssue(String(form.get("quantity") || ""), catalogItems.find(item => item.id === newLineCatalogItemId)?.baseUnit || String(form.get("unit") || "")))return;
+    addingLineRef.current = true;
+    setAddingLine(true);
     try {
       await mutate({
         action: "add-line",
@@ -489,11 +501,16 @@ export function BomView({
       });
       setNotice("قلم به BOM فعال اضافه شد.");
       formElement.reset();
-      setAddLineCatalogItemId("");
+      setNewLineCatalogItemId("");
       setAddLineUnit("");
       setAddLineQuantity("");
+      setNewLineCatalogPickerOpen(false);
+      setNewLineCatalogPickerQuery("");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "ثبت قلم انجام نشد.");
+    } finally {
+      addingLineRef.current = false;
+      setAddingLine(false);
     }
   };
   const editLine = async (line: BomLine) => {
@@ -888,6 +905,7 @@ export function BomView({
                             <button
                               type="button"
                               className="row-edit"
+                              aria-label={`ویرایش ${row.itemCode || "بدون کد"} — ${row.itemName} — ${row.section || "بدون گروه"}`}
                               onClick={() => void editLine(row)}
                             >
                               ویرایش
@@ -895,6 +913,7 @@ export function BomView({
                             <button
                               type="button"
                               className="row-delete"
+                              aria-label={`حذف ${row.itemCode || "بدون کد"} — ${row.itemName} — ${row.section || "بدون گروه"}`}
                               onClick={() => void deleteLine(row)}
                             >
                               حذف
@@ -923,46 +942,55 @@ export function BomView({
             >
               <label>
                 گروه
-                <input name="section" placeholder="قطعات اصلی / مواد اولیه" />
+                <input name="section" placeholder="قطعات اصلی / مواد اولیه" disabled={addingLine} />
               </label>
-              <label>
-                کالای مرکزی / منبع
-                <select
-                  name="catalogItemId"
-                  value={addLineCatalogItemId}
-                  onChange={(event) => setAddLineCatalogItemId(event.target.value)}
-                >
-                  <option value="">بدون اتصال مرکزی</option>
-                  {catalogItems.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.code} — {item.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div className="bom-add-line-picker">
+                <span>کالای مرکزی / منبع</span>
+                <input type="hidden" name="catalogItemId" value={newLineCatalogItemId} />
+                <button type="button" className="secondary" disabled={addingLine}
+                  aria-expanded={newLineCatalogPickerOpen}
+                  onClick={() => setNewLineCatalogPickerOpen(open => !open)}>
+                  {selectedNewLineCatalogItem ? `${selectedNewLineCatalogItem.code} — ${selectedNewLineCatalogItem.name}` : "انتخاب کالای مرکزی یا ثبت قلم دستی"}
+                </button>
+                {newLineCatalogPickerOpen && <div className="bom-catalog-picker">
+                  <input type="search" aria-label="جست‌وجوی کالای مرکزی برای ردیف جدید BOM"
+                    placeholder="جست‌وجوی کد، نام یا گروه کالا…" disabled={addingLine}
+                    value={newLineCatalogPickerQuery} onChange={event => setNewLineCatalogPickerQuery(event.target.value)} />
+                  <div className="bom-catalog-picker-results" role="listbox" aria-label="کالاهای مرکزی برای ردیف جدید BOM">
+                    <button type="button" role="option" aria-selected={!newLineCatalogItemId} disabled={addingLine}
+                      onClick={() => {setNewLineCatalogItemId("");setAddLineUnit("");setNewLineCatalogPickerOpen(false);}}>بدون اتصال مرکزی / قلم دستی</button>
+                    {visibleNewLineCatalogItems.map(item => <button type="button" key={item.id} role="option"
+                      aria-selected={item.id === newLineCatalogItemId} disabled={addingLine}
+                      onClick={() => {setNewLineCatalogItemId(item.id);setAddLineUnit("");setNewLineCatalogPickerOpen(false);setNewLineCatalogPickerQuery("");}}>
+                      <b><bdi dir="ltr">{item.code}</bdi> — {item.name}</b><small>{item.baseUnit}{item.category ? ` · ${item.category}` : ""}</small>
+                    </button>)}
+                    {!visibleNewLineCatalogItems.length && <p role="status">کالای فعالی مطابق جست‌وجو پیدا نشد.</p>}
+                  </div>
+                </div>}
+              </div>
               <label>
                 شرح قلم دستی
                 <input
                   name="itemName"
-                  placeholder="اگر منبع مرکزی انتخاب نشده"
+                  placeholder="اگر منبع مرکزی انتخاب نشده" disabled={addingLine}
                 />
               </label>
               <label>
                 کد / گرید
-                <input name="itemCode" />
+                <input name="itemCode" disabled={addingLine} />
               </label>
               <label>
                 مقدار
-                <input name="quantity" required value={addLineQuantity} onChange={event => setAddLineQuantity(event.target.value)} aria-invalid={Boolean(addLineQuantityError)} aria-describedby={addLineQuantityError ? addLineQuantityErrorId : undefined} />
+                <input name="quantity" type="text" required disabled={addingLine} value={addLineQuantity} onChange={event => setAddLineQuantity(event.target.value)} aria-invalid={Boolean(addLineQuantityError)} aria-describedby={addLineQuantityError ? addLineQuantityErrorId : undefined} />
                 {addLineQuantityError && <small id={addLineQuantityErrorId} className="integer-field-error" role="alert">{addLineQuantityError}</small>}
               </label>
               <label>
                 واحد
                 <select
                   name="unit"
-                  required={!addLineCatalogItemId}
-                  disabled={Boolean(addLineCatalogItemId)}
-                  value={catalogItems.find((item) => item.id === addLineCatalogItemId)?.baseUnit || addLineUnit}
+                  required={!newLineCatalogItemId}
+                  disabled={addingLine || Boolean(newLineCatalogItemId)}
+                  value={catalogItems.find((item) => item.id === newLineCatalogItemId)?.baseUnit || addLineUnit}
                   onChange={(event) => setAddLineUnit(event.target.value)}
                 >
                   <option value="">انتخاب واحد</option>
@@ -975,8 +1003,8 @@ export function BomView({
                 </select>
               </label>
               <div className="form-actions">
-                <button className="primary" type="submit" disabled={Boolean(addLineQuantityError)}>
-                  ＋ افزودن ردیف به همین BOM
+                <button className="primary" type="submit" disabled={addingLine || Boolean(addLineQuantityError)}>
+                  {addingLine ? "در حال ثبت ردیف…" : "＋ افزودن ردیف به همین BOM"}
                 </button>
               </div>
             </form>
@@ -1011,13 +1039,13 @@ export function BomView({
             <div className="fields two">
               <label>
                 کد محصول
-                <input name="code" placeholder="مثلاً BPO-10" required />
+                <input name="code" placeholder="کد رسمی محصول" required />
               </label>
               <label>
                 نام محصول
                 <input
                   name="name"
-                  placeholder="مثلاً تروکار 10 اپتیک"
+                  placeholder="نام رسمی محصول"
                   required
                 />
               </label>

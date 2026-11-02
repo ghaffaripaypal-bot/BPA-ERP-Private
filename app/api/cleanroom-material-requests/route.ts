@@ -1,3 +1,4 @@
+import {safeBomAmount} from '../../lib/bom-amount.mjs';
 import { activeCleanroomCustody } from "../../lib/cleanroom-custody.mjs";
 import { cleanroomMatches } from "../../lib/cleanroom-matching.mjs";
 import { getD1 } from "../../../db";
@@ -27,11 +28,15 @@ function canView(user: AuthUser) {
   return isProductionManager(user) || isProductionSupervisor(user) || user.roleTitle.includes("انبار کلین‌روم") || user.roleTitle.includes("سرپرست انبارها");
 }
 
-function positiveNumber(value: unknown) {
-  const amount = Math.round(Number(value) * 1000) / 1000;
-  if (!Number.isFinite(amount)) return 0;
-  return amount > 0 ? amount : 0;
+function cleanroomBomQuantity(source: {quantity:string;unit:string}, fromBom: boolean) {
+  if (!fromBom) return 0;
+  const amount = safeBomAmount(source);
+  if (!amount.valid || !Number.isFinite(amount.amount) || amount.amount <= 0)
+    throw Object.assign(new Error("مقدار یا واحد ردیف BOM معتبر نیست؛ ابتدا مرجع را اصلاح کنید."), {code:"INVALID_BOM_QTY"});
+  return amount.amount;
 }
+
+
 
 async function ensureSchema() {
   const d1 = getD1();
@@ -270,6 +275,10 @@ export async function POST(request: Request) {
       }
       if (!selected.length || selected.length !== inputLines.length) return Response.json({ error: "همه ردیف‌ها باید قلم معتبر داشته باشند." }, { status: 400 });
       if (new Set(selected.map(row => row.source.id)).size !== selected.length) return Response.json({ error: "قطعه تکراری را در یک ردیف ثبت کنید." }, { status: 400 });
+      const invalidBomLine = selected.find(({source}) => {
+        try { cleanroomBomQuantity(source, bomById.has(source.id)); return false; } catch { return true; }
+      });
+      if (invalidBomLine) return Response.json({error:"مقدار یا واحد ردیف BOM معتبر نیست؛ درخواست ثبت نشد.",invalidBomLine:invalidBomLine.source.id},{status:422});
       const id = `CRQ-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
       const requestNo = `CR-${String(Date.now()).slice(-9)}-${id.slice(-6)}`;
       const statements: D1PreparedStatement[] = [
@@ -288,7 +297,7 @@ export async function POST(request: Request) {
         statements.push(d1.prepare(`INSERT INTO cleanroom_material_request_lines (id, request_id, bom_line_id,
           section, item_name, item_code, unit, per_product_qty, requested_qty) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
           .bind(lineId, id, line.source.id, line.source.section, line.source.itemName,
-            line.source.itemCode, line.source.unit || "عدد", positiveNumber(line.source.quantity), 0));
+            line.source.itemCode, line.source.unit || "عدد", cleanroomBomQuantity(line.source, bomById.has(line.source.id)), 0));
 
       }
       statements.push(...notificationStatements(d1, cleanroom.keeperUserId, `cleanroom-request:${id}`, "درخواست جدید قطعات مونتاژ", `${requestNo} ${order ? `برای ${order.productName}` : "به‌صورت عمومی"} ثبت شد.`));

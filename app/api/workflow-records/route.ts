@@ -13,7 +13,7 @@ import { beginOperation, operationErrorResponse } from "../../lib/operation-guar
 import {RECORD_MODE_STATISTICS,canRecordIndependentStatistics} from '../../lib/production-record-mode.mjs';
 import { isStaplerPilotProduct, staplerOutputSources, allocateStaplerOutput } from "../../lib/stapler-output.mjs";
 import { getD1 } from "../../../db";
-import { getRuntimeD1 } from "../../../db/runtime-schema";
+import { getRuntimeD1, RUNTIME_SCHEMA_MISSING, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import { isProductionManager, requireRolePermission, requireSessionUser, roleAllowsWorkflow } from "../../../db/auth";
 import {
   canonicalizeProductionInspections,
@@ -265,7 +265,6 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     await requireRolePermission(user, "forms", "view");
     const d1 = getRuntimeD1();
-    await ensureProductionRevisions(d1);
     const url = new URL(request.url);
     if(url.searchParams.has('statisticsConsumptionProductId')){if(!canRecordIndependentStatistics(user)||!roleAllowsWorkflow(user,'production'))return Response.json({error:'مجوز منبع مصرف آماری ندارید.'},{status:403});await requireRolePermission(user,'forms','record');return Response.json({consumptionSources:await statisticsConsumptionSources(d1,url.searchParams.get('statisticsConsumptionProductId')||'')});}
     if (url.searchParams.get("action") === "output-warehouses") {
@@ -356,7 +355,8 @@ export async function GET(request: Request) {
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز مشاهده این فرم را ندارید." }, { status: 403 });
-    return Response.json({ error: error instanceof Error ? error.message : "خطا در دریافت فرم‌های متصل" }, { status: 500 });
+    const schemaMessage = runtimeSchemaErrorMessage(error, "خطا در دریافت فرم‌های متصل");
+    return Response.json({ error: schemaMessage }, { status: schemaMessage.startsWith(RUNTIME_SCHEMA_MISSING) ? 503 : 500 });
   }
 }
 

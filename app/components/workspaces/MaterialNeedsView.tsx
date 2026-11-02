@@ -224,6 +224,7 @@ export function MaterialNeedsView({
     availableItems,
     availableCatalogItems,
   );
+  const missingBomIssues = needs.issues.filter(issue => issue.lineId.startsWith("plan:"));
   const shortageCount = needs.filter((item) => item.shortage > 0).length;
   return (
     <section>
@@ -236,7 +237,7 @@ export function MaterialNeedsView({
           </p>
         </div>
         {canCreatePurchase && (
-          <button type="button" className="primary" onClick={onOpenPurchase}>
+          <button type="button" className="primary" onClick={onOpenPurchase} disabled={needs.issues.length > 0} title={needs.issues.length ? "ابتدا ابهام مقدار، واحد یا BOM را رفع کنید." : ""}>
             ثبت درخواست خرید
           </button>
         )}
@@ -266,6 +267,12 @@ export function MaterialNeedsView({
         </div>
       </article>
       <DataFeedback loading={loading} error={loadError} label="اطلاعات گزارش تولید و موجودی"/>
+      {!loading && !loadError && missingBomIssues.length > 0 && <div className="notice bom-calculation-warning" role="alert">
+        <b>نیاز مواد بعضی برنامه‌ها نامشخص است؛ محاسبهٔ MRP آن‌ها متوقف شد.</b>
+        <p>برای برنامه‌های بدون BOM معتبر، عدد صفر فرض نشده و درخواست خرید تا رفع ابهام فعال نیست.</p>
+        <ul>{missingBomIssues.map(issue => <li key={issue.lineId}>{issue.itemName} — {issue.reason}</li>)}</ul>
+        <a href="?view=bom">تکمیل و انتخاب BOM</a>
+      </div>}
       {!loading&&!loadError&&<BomCalculationWarning productIds={filteredPlans.map(p=>catalogProductForPlan(products,p.productName)?.id||"")} revisions={revisions} lines={lines} catalogItems={availableCatalogItems}/>}
       {!loading && !loadError && <div className="report-kpis">
         <article className="panel">

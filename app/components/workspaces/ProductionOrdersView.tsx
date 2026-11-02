@@ -203,20 +203,18 @@ export function ProductionOrdersView({
 }) {
   const { openDialog, dialogNode } = useActionDialog();
   const activePlans = plans.filter((plan) => plan.status === "active");
-  const [selectedPlanId, setSelectedPlanId] = useState(
-    activePlans[0]?.id || "",
-  );
+  const [selectedPlanId, setSelectedPlanId] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const selectedPlan =
-    activePlans.find((plan) => plan.id === selectedPlanId) || activePlans[0];
+    activePlans.find((plan) => plan.id === selectedPlanId);
   const selectedProduct = catalogProductForPlan(
     products,
     selectedPlan?.productName || "",
   );
   const matchingRevisions = revisions
-    .filter((revision) => revision.productId === selectedProduct?.id&&['active','available'].includes(revision.status))
+    .filter((revision) => revision.productId === selectedProduct?.id&&['active','available'].includes(revision.status)&&lines.some(line => line.bomRevisionId === revision.id))
     .sort((a, b) => Number(b.status==='active')-Number(a.status==='active')||b.revisionNo - a.revisionNo);
   const allocatedCount = orders.filter(order => order.planId === selectedPlan?.id).reduce((sum, order) => sum + Number(order.targetCount || 0), 0);
   const remainingCount = Math.max(0, Number(selectedPlan?.targetCount || 0) - allocatedCount);
@@ -250,6 +248,7 @@ export function ProductionOrdersView({
           : "";
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!selectedPlan) { setError("ابتدا برنامه ماهانه را انتخاب کنید."); return; }
     setSaving(true);
     setError("");
     setMessage("");

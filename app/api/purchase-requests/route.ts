@@ -1,4 +1,4 @@
-import { runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
+import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import {readPurchaseAlerts} from '../../lib/system-alerts-read.mjs';
 import {reportWireRows} from '../../lib/report-time.mjs';
 import {purchaseCoverageReceiptLineStatements} from '../../lib/purchase-shortage-coverage.mjs';
@@ -18,7 +18,6 @@ import {inspectSmsRelay} from "../../lib/sms-diagnostics.mjs";
 import {env} from "cloudflare:workers";
 import {beginOperation,operationErrorResponse} from "../../lib/operation-guard.mjs";
 import {purchaseReadScope} from '../../../db/purchase-access';
-import { getD1 } from "../../../db";
 import { canCreatePurchaseRequest, isProductionManager, hasRolePermission, isPurchaseWarehouseReceiver, isPurchaser, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { storePrivateAttachment } from "../../../db/files";
 import { sendWorkflowSms, workflowSmsDateTime } from "../../../db/sms";
@@ -48,77 +47,6 @@ function purchaseSmsParameters(requestNo: string, actorName: string, subject = "
     datetime: stamp,
     subject: subject || "درخواست خرید BPA",
   };
-}
-
-async function ensureSchema() {
-  const d1 = getD1();
-  await d1.batch([
-    d1.prepare(`CREATE TABLE IF NOT EXISTS warehouses (
-      id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
-      warehouse_type TEXT NOT NULL DEFAULT 'general', keeper_user_id TEXT NOT NULL DEFAULT '',
-      keeper_name TEXT NOT NULL DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1,
-      created_by_user_id TEXT NOT NULL DEFAULT 'system', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`),
-    d1.prepare(`CREATE TABLE IF NOT EXISTS inventory_items (
-      id TEXT PRIMARY KEY NOT NULL, warehouse_id TEXT NOT NULL, item_name TEXT NOT NULL,
-      item_category TEXT NOT NULL DEFAULT '', unit TEXT NOT NULL DEFAULT 'عدد', supplier TEXT NOT NULL DEFAULT '',
-      lot_number TEXT NOT NULL DEFAULT '', current_qty REAL NOT NULL DEFAULT 0, min_qty REAL NOT NULL DEFAULT 0,
-      last_movement_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`),
-    d1.prepare(`CREATE TABLE IF NOT EXISTS inventory_movements (
-      id TEXT PRIMARY KEY NOT NULL, movement_type TEXT NOT NULL, warehouse_id TEXT NOT NULL,
-      item_id TEXT NOT NULL DEFAULT '', item_name TEXT NOT NULL, unit TEXT NOT NULL, quantity REAL NOT NULL,
-      supplier TEXT NOT NULL DEFAULT '', lot_number TEXT NOT NULL DEFAULT '', movement_date TEXT NOT NULL,
-      requester_user_id TEXT NOT NULL DEFAULT '', requester_name TEXT NOT NULL DEFAULT '',
-      deliverer_user_id TEXT NOT NULL DEFAULT '', deliverer_name TEXT NOT NULL DEFAULT '',
-      keeper_user_id TEXT NOT NULL DEFAULT '', keeper_name TEXT NOT NULL DEFAULT '',
-      reference_no TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
-      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`),
-    d1.prepare(`CREATE TABLE IF NOT EXISTS purchase_requests (
-      id TEXT PRIMARY KEY NOT NULL, request_no TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'pending',
-      subject TEXT NOT NULL, warehouse_id TEXT NOT NULL DEFAULT '', supplier_name TEXT NOT NULL DEFAULT '',
-      priority TEXT NOT NULL DEFAULT 'normal', items TEXT NOT NULL DEFAULT '[]', notes TEXT NOT NULL DEFAULT '', approval_comment TEXT NOT NULL DEFAULT '',
-      attachment_url TEXT NOT NULL DEFAULT '', requested_by_user_id TEXT NOT NULL, requested_by_name TEXT NOT NULL,
-      approved_by_user_id TEXT NOT NULL DEFAULT '', approved_by_name TEXT NOT NULL DEFAULT '', approved_at TEXT NOT NULL DEFAULT '',
-      buyer_user_id TEXT NOT NULL DEFAULT '', buyer_name TEXT NOT NULL DEFAULT '', purchased_at TEXT NOT NULL DEFAULT '',
-      received_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_purchase_requests_status_created ON purchase_requests(status, created_at DESC)"),
-    d1.prepare(`CREATE TABLE IF NOT EXISTS purchase_request_history (
-      id TEXT PRIMARY KEY NOT NULL, purchase_request_id TEXT NOT NULL, request_no TEXT NOT NULL,
-      action TEXT NOT NULL, comment TEXT NOT NULL DEFAULT '', before_data TEXT NOT NULL DEFAULT '{}', after_data TEXT NOT NULL DEFAULT '{}',
-      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_purchase_history_request_created ON purchase_request_history(purchase_request_id, created_at DESC)"),
-    d1.prepare(`CREATE TABLE IF NOT EXISTS user_notifications (
-      id TEXT PRIMARY KEY NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL,
-      title TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', target_view TEXT NOT NULL DEFAULT 'dashboard',
-      is_read INTEGER NOT NULL DEFAULT 0, read_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_user_notifications_user_created ON user_notifications(user_id, created_at DESC)"),
-  ]);
-  const purchaseColumns = await d1.prepare("PRAGMA table_info(purchase_requests)").all<{ name: string }>();
-  const legacyColumns = [
-    ["approval_comment", "ALTER TABLE purchase_requests ADD COLUMN approval_comment TEXT NOT NULL DEFAULT ''"],
-    ["attachment_name", "ALTER TABLE purchase_requests ADD COLUMN attachment_name TEXT NOT NULL DEFAULT ''"],
-    ["attachment_type", "ALTER TABLE purchase_requests ADD COLUMN attachment_type TEXT NOT NULL DEFAULT ''"],
-    ["attachment_data", "ALTER TABLE purchase_requests ADD COLUMN attachment_data TEXT NOT NULL DEFAULT ''"],
-  ] as const;
-  for (const [name, sql] of legacyColumns) {
-    if (purchaseColumns.results.some((column) => column.name === name)) continue;
-    try {
-      await d1.prepare(sql).run();
-    } catch (error) {
-      // Another initializer may have won after our snapshot. Accept only that exact column/definition.
-      const message = error instanceof Error ? error.message : String(error);
-      if (!new RegExp("^(?:D1_ERROR:\\s*)?duplicate column name: " + name + "(?:: SQLITE_ERROR)?$", "i").test(message)) throw error;
-      const current = await d1.prepare("PRAGMA table_info(purchase_requests)").all<{ name: string; type: string; notnull: number; dflt_value: string; pk: number }>();
-      const winner = current.results.find((column) => column.name === name);
-      if (!winner || winner.type.toUpperCase() !== "TEXT" || winner.notnull !== 1 || winner.dflt_value !== "''" || winner.pk !== 0) throw error;
-    }
-  }
-  return d1;
 }
 
 async function addPurchaseNotification(
@@ -182,7 +110,7 @@ export async function GET(request: Request) {
       if([...alertParams.keys()].some(key=>!['alerts','requestId','receiptId','movementId','pageSize','cursor'].includes(key)))return Response.json({error:'پارامتر هشدار خرید معتبر نیست.'},{status:400});
       const ids=['requestId','receiptId','movementId'].map(key=>alertParams.get(key)?.trim()||'');if(ids.some(id=>id.length>120)||ids[1]&&ids[2])return Response.json({error:'شناسه درخواست یا رسید معتبر نیست.'},{status:400});
       if(alertParams.has('pageSize')){if(ids[1]||ids[2])return Response.json({error:'ردیابی رسید باید با نمایش کامل درخواست باز شود.'},{status:400});try{reportPageCursor(alertParams.get('cursor'));}catch{return Response.json({error:'نشانی صفحهٔ گزارش معتبر نیست.'},{status:400});}}
-      return Response.json(await readPurchaseAlerts(getD1(),{scope:await purchaseReadScope(user),params:alertParams}),{headers:{'Cache-Control':'private, no-store'}});
+      return Response.json(await readPurchaseAlerts(getRuntimeD1(),{scope:await purchaseReadScope(user),params:alertParams}),{headers:{'Cache-Control':'private, no-store'}});
     }
 
     if(new URL(request.url).searchParams.get('smsDiagnostics')==='1') {
@@ -193,7 +121,7 @@ export async function GET(request: Request) {
     const requestId = new URL(request.url).searchParams.get("requestId")?.trim() || "";
     const traceReceiptId=new URL(request.url).searchParams.get('receiptId')?.trim()||'',traceMovementId=new URL(request.url).searchParams.get('movementId')?.trim()||'';
     if ([requestId,traceReceiptId,traceMovementId].some(id=>id.length>120)||traceReceiptId&&traceMovementId) return Response.json({ error: "شناسه درخواست یا رسید معتبر نیست." }, { status: 400 });
-    const d1 = await ensureSchema();
+    const d1 = getRuntimeD1();
     const refreshSource=new URL(request.url).searchParams.get('refreshSource')==='1';
     if(refreshSource){
       if(!requestId)return Response.json({error:'برای تازه‌سازی مبنای کسری، درخواست مشخص را باز کنید.'},{status:400});
@@ -242,7 +170,8 @@ export async function GET(request: Request) {
     if(error instanceof Error&&error.message==='ROLE_PERMISSION_DENIED')return Response.json({error:'مجوز این عملیات خرید فعال نیست.'},{status:403});
     if(error instanceof Error&&/^FILE_REFERENCE_/.test(error.message))return Response.json({error:'پیوست متعلق به این درخواست یا کاربر نیست.'},{status:403});
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
-    return Response.json({ error: runtimeSchemaErrorMessage(error, "دریافت درخواست‌های خرید انجام نشد.") }, { status: 500 });
+    const message=runtimeSchemaErrorMessage(error, "دریافت درخواست‌های خرید انجام نشد.");
+    return Response.json({ error: message }, { status: message.startsWith("RUNTIME_SCHEMA_MISSING:") ? 503 : 500 });
   }
 }
 
@@ -253,7 +182,7 @@ export async function POST(request: Request) {
     const action = text(payload, "action");
     if (action === "test-manager-sms" || action === "test-buyer-sms") {
       if (user.id !== "usr-milad-zamani" || !await hasRolePermission(user, "purchase", "approve")) return Response.json({ error: "اجازه آزمون پیامک خرید برای نقش شما فعال نیست." }, { status: 403 });
-      const d1 = await ensureSchema();
+      const d1 = getRuntimeD1();
       const isBuyerTest = action === "test-buyer-sms";
       const recipient = isBuyerTest
         ? await d1.prepare("SELECT mobile FROM factory_users WHERE id = 'usr-saghian' OR username = 'saghian' ORDER BY CASE WHEN id = 'usr-saghian' THEN 0 ELSE 1 END LIMIT 1").first<{ mobile: string }>()
@@ -269,7 +198,7 @@ export async function POST(request: Request) {
     if(!['create','edit-request','under-review','approve','reject','start-purchase','await-confirmation','mark-purchased','mark-received'].includes(action))return Response.json({error:'عملیات خرید شناخته نشد.'},{status:400});
     if ((['under-review','approve','reject'].includes(action) && user.id !== 'usr-milad-zamani') || (action === 'edit-request' && ['usr-saghian','usr-ghavamzadeh'].includes(user.id)) || (['start-purchase','await-confirmation','mark-purchased'].includes(action) && user.id !== 'usr-saghian') || (action === 'mark-received' && user.id !== 'usr-ghavamzadeh')) return Response.json({error:'این مرحله خرید برای حساب شما مجاز نیست.'},{status:403});
     await requireRolePermission(user,'purchase',['under-review','approve','reject'].includes(action)?'approve':action==='edit-request'?'edit':'record');
-    const d1=await ensureSchema();
+    const d1=getRuntimeD1();
     if(action==='create'&&!canCreatePurchaseRequest(user) || ['start-purchase','await-confirmation','mark-purchased'].includes(action)&&!isPurchaser(user) || action==='mark-received'&&!isPurchaseWarehouseReceiver(user))return Response.json({error:'مجوز این عملیات خرید برای حساب شما فعال نیست.'},{status:403});
     const id=action==='create'?`PR-${crypto.randomUUID().slice(0,8).toUpperCase()}`:text(payload,'id');
     const current=action==='create'?null:await d1.prepare(`${selectFields} WHERE id=?`).bind(id).first<Record<string,any>>();

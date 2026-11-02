@@ -186,6 +186,7 @@ export function PurchaseView({
   requests: suppliedRequests,
   history,
   onChanged,
+  onOpenNewRequest,
   initialShowForm = false,
   initialItems = [],
   focusRequestId = "",
@@ -200,6 +201,7 @@ export function PurchaseView({
   requests: PurchaseRequest[];
   history: PurchaseHistory[];
   onChanged: () => Promise<void>;
+  onOpenNewRequest?: () => void;
   initialShowForm?: boolean;
   initialItems?: any[];
   focusRequestId?: string;
@@ -252,6 +254,18 @@ export function PurchaseView({
     attachmentData: "",
   };
   const [showForm, setShowForm] = useState(initialShowForm);
+  const revealNewRequestForm = useCallback(() => {
+    const form = createFormRef.current;
+    if (!form) return;
+    form.scrollIntoView({ behavior: "smooth", block: "start" });
+    const field = Array.from(form.querySelectorAll<HTMLElement>("input, select, textarea, button"))
+      .find(element => !element.matches(":disabled") && element.getClientRects().length > 0);
+    field?.focus({ preventScroll: true });
+  }, []);
+  useEffect(() => {
+    if (!showForm) return;
+    revealNewRequestForm();
+  }, [showForm, revealNewRequestForm]);
   const purchaseUrlValue=(key:string,fallback="")=>typeof window==="undefined"?fallback:new URLSearchParams(window.location.search).get(key)||fallback;
   const [requestQuery, setRequestQuery] = useState(()=>purchaseUrlValue("purchaseQ"));
   const [requestDelay,setRequestDelay]=useState(()=>purchaseUrlValue('purchaseDelay','all'));
@@ -403,18 +417,14 @@ export function PurchaseView({
           : "در این بخش فقط درخواست‌های مجاز برای نقش شما نمایش داده می‌شود.";
   const openNewRequest = () => {
     if(saving||uploading)return;
-    if(showForm&&!editingRequest){createFormRef.current?.scrollIntoView({behavior:"smooth",block:"start"});return;}
+    if(showForm&&!editingRequest){revealNewRequestForm();return;}
     void requestWorkspaceChange(workspaceRef.current,()=>{
     setEditingRequest(null);setRows([{...emptyItem}]);
     setError("");
     setMessage("");
     setDetailRequest(null);
+    if(!showForm&&onOpenNewRequest)onOpenNewRequest();
     setShowForm(true);
-    requestAnimationFrame(() =>
-      document
-        .getElementById("purchase-new-request")
-        ?.scrollIntoView({ behavior: "smooth", block: "start" }),
-    );
     });
   };
   const uploadLineAttachment = async (
@@ -488,9 +498,11 @@ export function PurchaseView({
       setMessage(`درخواست ${data.purchaseRequest?.requestNo || ""} با موفقیت ثبت شد.`);
       markFormSaved(submittedForm);setShowForm(false);
       setRows([{ ...emptyItem }]);
-      const smsNotice=await purchaseSmsNotice(data,deliverSignedSmsRelay);
-      if(smsNotice)setMessage(`درخواست ${data.purchaseRequest?.requestNo || ""} با موفقیت ثبت شد. ${smsNotice}`);
       try { await onChanged(); } catch { setMessage(previous=>previous+" فهرست تازه نشد؛ صفحه را تازه کنید، درخواست را دوباره ثبت نکنید."); }
+      setSaving(false);
+      void purchaseSmsNotice(data,deliverSignedSmsRelay).then(smsNotice=>{
+        if(smsNotice)setMessage(previous=>previous+" "+smsNotice);
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : "ثبت درخواست انجام نشد.");
     } finally {
@@ -1040,6 +1052,114 @@ export function PurchaseView({
         <b>{currentActionGuide}</b>
       </div>
       <OperationFeedback error={error} message={message} />
+      <DataFeedback loading={loading} error={loadError} label="درخواست‌های خرید" onRetry={onRetry} />
+      {(!loading || allRequests.length>0) && (!loadError || allRequests.length>0) && (section === "requests" || section === "history") && (
+        <div className={`panel purchase-filter-bar ${purchaseFiltersOpen?'is-open':''}`} role="search" aria-label="یافتن درخواست خرید">
+          <button type="button" className="secondary purchase-filter-toggle" aria-expanded={purchaseFiltersOpen} onClick={()=>setPurchaseFiltersOpen(open=>!open)}>جست‌وجو و فیلتر درخواست‌ها</button>
+          <div className="purchase-filter-fields">
+          <label>
+            جست‌وجوی درخواست
+            <input type="search" value={requestQuery} onChange={event => setRequestQuery(event.currentTarget.value)} placeholder="شماره، قلم، درخواست‌کننده یا تاریخ" />
+          </label>
+          <label>
+            وضعیت
+            <select value={requestStatusFilter} onChange={event => setRequestStatusFilter(event.currentTarget.value)}>
+              <option value="all">همه وضعیت‌ها</option>
+              {Object.entries(labels).filter(([value]) => filterableStatuses.has(value as PurchaseRequest["status"])).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <label>زمان پیگیری<select value={requestDelay} onChange={event=>setRequestDelay(event.currentTarget.value)}><option value="all">همه</option><option value="overdue">موعد پیگیری رسیده</option><option value="unknown">زمان نامشخص</option></select></label>
+          <label>درخواست‌کننده<select value={requestPerson} onChange={event=>setRequestPerson(event.target.value)}><option value="">همه افراد</option>{Array.from(new Map((section==='requests'?requests:archivedRequests).map(row=>[purchasePersonKey(row),row.requestedByName])).entries()).sort((a,b)=>String(a[1]).localeCompare(String(b[1]),'fa')).map(([id,name])=><option key={id} value={id}>{name||'نامشخص'}</option>)}</select></label>
+          <JalaliDatePicker label="ثبت از تاریخ" value={requestFrom} onChange={setRequestFrom}/>
+          <JalaliDatePicker label="ثبت تا تاریخ" value={requestTo} onChange={setRequestTo}/>
+          {requestDateError&&<p className="feedback error" role="alert">{requestDateError}</p>}
+          </div>
+          <CollectionFilterStatus resultCount={section==='requests'?visibleRequests.length:visibleArchivedRequests.length} loadedCount={section==='requests'?requests.length:archivedRequests.length} recordLabel={section==='requests'?'درخواست':'درخواست آرشیوی'} active={requestDelay!=='all'||!!requestQuery.trim()||requestStatusFilter!=='all'||!!requestPerson||!!requestFrom||!!requestTo} onClear={()=>{setRequestDelay('all');setRequestQuery('');setRequestStatusFilter('all');setRequestPerson('');setRequestFrom('');setRequestTo('');}}/>
+        </div>
+      )}
+      {(!loading || allRequests.length>0) && (!loadError || allRequests.length>0) && section === "requests" && <article className="panel table-panel purchase-table">
+        <div className="panel-head">
+          <div>
+            <h3>کارپوشه درخواست‌های خرید</h3>
+            <p>برای دیدن هر قلم و وضعیت آن، جزئیات را باز کنید.</p>
+          </div>
+        </div>
+        <div className="responsive-table">
+          <CollectionTable label="درخواست‌های خرید" searchable={false} compactMobile>
+            <thead>
+              <tr>
+                <th>شماره</th>
+                <th>تاریخ ثبت</th>
+                <th>اقلام</th>
+                <th>درخواست‌کننده</th>
+                <th>وضعیت</th>
+                <th>عملیات</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visibleRequests.map((request) => (
+                <tr key={request.id}>
+                  <td data-sort-value={request.requestNo}>
+                    {<bdi dir="ltr">{request.requestNo}</bdi>}
+                  </td>
+                  <td data-sort-value={request.createdAt}>{displayDigits(normalizeJalaliDate(request.createdAt))}</td>
+                  <td>
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() => {setDetailRequest(request);setReceiptEditing(false);setSelectedReceiptId("");}}
+                    >
+                      {request.subject}
+                    </button>
+                  </td>
+                  <td data-sort-value={request.requestedByName}>{request.requestedByName}</td>
+                  <td data-sort-value={labels[request.status]}><b>{labels[request.status]}</b><small className="table-subline">{purchaseProgress(request.status).next}</small><small className={request.delay?.overdue?'table-subline red-text':'table-subline'}>{purchaseDelayLabel(request.delay)}</small></td>
+                  <td>
+                    <div className="row-actions">
+                      <button
+                        type="button"
+                        className="secondary small-action"
+                        onClick={() => {setDetailRequest(request);setReceiptEditing(false);setSelectedReceiptId("");}}
+                      >
+                        جزئیات
+                      </button>
+                      {isBuyer && canRecordPurchase && (request.status === "approved" || request.status === "purchasing" || request.status === "awaiting_confirmation") && (
+                        <button
+                          type="button"
+                          className="row-edit"
+                          disabled={saving || uploading > 0}
+                          onClick={() =>
+                            void changeStatus(request, request.status === "approved" ? "start-purchase" : "mark-purchased")
+                          }
+                        >
+                          {request.status === "approved" ? "شروع خرید" : "خرید انجام شد"}
+                        </button>
+                      )}
+                      {isBuyer && canRecordPurchase && ['approved','purchasing'].includes(request.status) && <button type="button" className="secondary small-action" disabled={saving||uploading>0} onClick={()=>void changeStatus(request,'await-confirmation')}>منتظر تأیید</button>}
+                      {isBuyer && canRecordPurchase && request.status==='awaiting_confirmation' && <button type="button" className="secondary small-action" disabled={saving||uploading>0} onClick={()=>void changeStatus(request,'start-purchase')}>ادامهٔ خرید</button>}
+                      {isWarehouseReceiver && canRecordPurchase &&
+                        ["purchased","partially_received"].includes(request.status) && (
+                          <button
+                            type="button"
+                            className="row-edit"
+                            disabled={saving || uploading > 0}
+                            onClick={() =>
+                              void changeStatus(request, "mark-received")
+                            }
+                          >
+                            {request.status==="partially_received"?"دریافت مانده":"تحویل انبار"}
+                          </button>
+                        )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {!visibleRequests.length && <tr><td colSpan={6} className="empty-cell">{requests.length ? "درخواستی با این فیلتر پیدا نشد." : "درخواست فعالی وجود ندارد."}</td></tr>}
+            </tbody>
+          </CollectionTable>
+        </div>
+      </article>
+      }
       {showForm && isRequester && (
         <form
           ref={createFormRef} noValidate id="purchase-new-request"
@@ -1333,114 +1453,6 @@ export function PurchaseView({
           </div>
         </article>{dialogNode}</DetailDrawer>
       )}
-      <DataFeedback loading={loading} error={loadError} label="درخواست‌های خرید" onRetry={onRetry} />
-      {(!loading || allRequests.length>0) && (!loadError || allRequests.length>0) && (section === "requests" || section === "history") && (
-        <div className={`panel purchase-filter-bar ${purchaseFiltersOpen?'is-open':''}`} role="search" aria-label="یافتن درخواست خرید">
-          <button type="button" className="secondary purchase-filter-toggle" aria-expanded={purchaseFiltersOpen} onClick={()=>setPurchaseFiltersOpen(open=>!open)}>جست‌وجو و فیلتر درخواست‌ها</button>
-          <div className="purchase-filter-fields">
-          <label>
-            جست‌وجوی درخواست
-            <input type="search" value={requestQuery} onChange={event => setRequestQuery(event.currentTarget.value)} placeholder="شماره، قلم، درخواست‌کننده یا تاریخ" />
-          </label>
-          <label>
-            وضعیت
-            <select value={requestStatusFilter} onChange={event => setRequestStatusFilter(event.currentTarget.value)}>
-              <option value="all">همه وضعیت‌ها</option>
-              {Object.entries(labels).filter(([value]) => filterableStatuses.has(value as PurchaseRequest["status"])).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-          </label>
-          <label>زمان پیگیری<select value={requestDelay} onChange={event=>setRequestDelay(event.currentTarget.value)}><option value="all">همه</option><option value="overdue">موعد پیگیری رسیده</option><option value="unknown">زمان نامشخص</option></select></label>
-          <label>درخواست‌کننده<select value={requestPerson} onChange={event=>setRequestPerson(event.target.value)}><option value="">همه افراد</option>{Array.from(new Map((section==='requests'?requests:archivedRequests).map(row=>[purchasePersonKey(row),row.requestedByName])).entries()).sort((a,b)=>String(a[1]).localeCompare(String(b[1]),'fa')).map(([id,name])=><option key={id} value={id}>{name||'نامشخص'}</option>)}</select></label>
-          <JalaliDatePicker label="ثبت از تاریخ" value={requestFrom} onChange={setRequestFrom}/>
-          <JalaliDatePicker label="ثبت تا تاریخ" value={requestTo} onChange={setRequestTo}/>
-          {requestDateError&&<p className="feedback error" role="alert">{requestDateError}</p>}
-          </div>
-          <CollectionFilterStatus resultCount={section==='requests'?visibleRequests.length:visibleArchivedRequests.length} loadedCount={section==='requests'?requests.length:archivedRequests.length} recordLabel={section==='requests'?'درخواست':'درخواست آرشیوی'} active={requestDelay!=='all'||!!requestQuery.trim()||requestStatusFilter!=='all'||!!requestPerson||!!requestFrom||!!requestTo} onClear={()=>{setRequestDelay('all');setRequestQuery('');setRequestStatusFilter('all');setRequestPerson('');setRequestFrom('');setRequestTo('');}}/>
-        </div>
-      )}
-      {(!loading || allRequests.length>0) && (!loadError || allRequests.length>0) && section === "requests" && <article className="panel table-panel purchase-table">
-        <div className="panel-head">
-          <div>
-            <h3>کارپوشه درخواست‌های خرید</h3>
-            <p>برای دیدن هر قلم و وضعیت آن، جزئیات را باز کنید.</p>
-          </div>
-        </div>
-        <div className="responsive-table">
-          <CollectionTable label="درخواست‌های خرید" searchable={false} compactMobile>
-            <thead>
-              <tr>
-                <th>شماره</th>
-                <th>تاریخ ثبت</th>
-                <th>اقلام</th>
-                <th>درخواست‌کننده</th>
-                <th>وضعیت</th>
-                <th>عملیات</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visibleRequests.map((request) => (
-                <tr key={request.id}>
-                  <td data-sort-value={request.requestNo}>
-                    {<bdi dir="ltr">{request.requestNo}</bdi>}
-                  </td>
-                  <td data-sort-value={request.createdAt}>{displayDigits(normalizeJalaliDate(request.createdAt))}</td>
-                  <td>
-                    <button
-                      type="button"
-                      className="text-button"
-                      onClick={() => {setDetailRequest(request);setReceiptEditing(false);setSelectedReceiptId("");}}
-                    >
-                      {request.subject}
-                    </button>
-                  </td>
-                  <td data-sort-value={request.requestedByName}>{request.requestedByName}</td>
-                  <td data-sort-value={labels[request.status]}><b>{labels[request.status]}</b><small className="table-subline">{purchaseProgress(request.status).next}</small><small className={request.delay?.overdue?'table-subline red-text':'table-subline'}>{purchaseDelayLabel(request.delay)}</small></td>
-                  <td>
-                    <div className="row-actions">
-                      <button
-                        type="button"
-                        className="secondary small-action"
-                        onClick={() => {setDetailRequest(request);setReceiptEditing(false);setSelectedReceiptId("");}}
-                      >
-                        جزئیات
-                      </button>
-                      {isBuyer && canRecordPurchase && (request.status === "approved" || request.status === "purchasing" || request.status === "awaiting_confirmation") && (
-                        <button
-                          type="button"
-                          className="row-edit"
-                          disabled={saving || uploading > 0}
-                          onClick={() =>
-                            void changeStatus(request, request.status === "approved" ? "start-purchase" : "mark-purchased")
-                          }
-                        >
-                          {request.status === "approved" ? "شروع خرید" : "خرید انجام شد"}
-                        </button>
-                      )}
-                      {isBuyer && canRecordPurchase && ['approved','purchasing'].includes(request.status) && <button type="button" className="secondary small-action" disabled={saving||uploading>0} onClick={()=>void changeStatus(request,'await-confirmation')}>منتظر تأیید</button>}
-                      {isBuyer && canRecordPurchase && request.status==='awaiting_confirmation' && <button type="button" className="secondary small-action" disabled={saving||uploading>0} onClick={()=>void changeStatus(request,'start-purchase')}>ادامهٔ خرید</button>}
-                      {isWarehouseReceiver && canRecordPurchase &&
-                        ["purchased","partially_received"].includes(request.status) && (
-                          <button
-                            type="button"
-                            className="row-edit"
-                            disabled={saving || uploading > 0}
-                            onClick={() =>
-                              void changeStatus(request, "mark-received")
-                            }
-                          >
-                            {request.status==="partially_received"?"دریافت مانده":"تحویل انبار"}
-                          </button>
-                        )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-              {!visibleRequests.length && <tr><td colSpan={6} className="empty-cell">{requests.length ? "درخواستی با این فیلتر پیدا نشد." : "درخواست فعالی وجود ندارد."}</td></tr>}
-            </tbody>
-          </CollectionTable>
-        </div>
-      </article>
-      }
       {(!loading || allRequests.length>0) && (!loadError || allRequests.length>0) && section === "history" && historyPanel}
       {['create','edit-request','under-review','approve','reject','start-purchase','await-confirmation','mark-purchased','mark-received'].map(action=><OperationRecovery key={action} endpoint="/api/purchase-requests" userId={currentUser.id} action={action}
         title={{create:'نتیجه ثبت قبلی خرید','edit-request':'نتیجه ویرایش قبلی خرید','under-review':'نتیجه بررسی قبلی خرید',approve:'نتیجه تأیید قبلی خرید',reject:'نتیجه رد قبلی خرید','start-purchase':'نتیجه شروع خرید','await-confirmation':'نتیجه وضعیت منتظر تأیید','mark-purchased':'نتیجه ثبت انجام خرید','mark-received':'نتیجه تحویل قبلی خرید'}[action]}

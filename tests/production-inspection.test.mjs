@@ -292,38 +292,51 @@ const { default: test } = await import("node:test");
 const { OFFICIAL_CRITERIA_GAP_MESSAGE, applyProductionEditorAction, canonicalizeProductionInspections, choosePersonnelId, resolveInProcessCriteria, validateProductionChildren } = await import("../app/lib/production-inspection.mjs");
 const targetFamilies = ["Trocar", "Stapler", "Polymer Clips"];
 test("Production UI/API use stable Personnel Master identity and normalized child rows", async () => {
-  const [page, route] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../app/api/workflow-records/route.ts", import.meta.url), "utf8"),
+  // Current owner contract: production output is count-only; Personnel Master
+  // identity, visits and parameter child rows belong to the specialized QC form.
+  const [forms,qc,route,qcRoute] = await Promise.all([
+    readFile(new URL("../app/components/workspaces/FormsViewContent.tsx",import.meta.url),"utf8"),
+    readFile(new URL("../app/components/workspaces/QcInspectionsView.tsx",import.meta.url),"utf8"),
+    readFile(new URL("../app/api/workflow-records/route.ts",import.meta.url),"utf8"),
+    readFile(new URL("../app/api/qc-inspections/route.ts",import.meta.url),"utf8"),
   ]);
-  const forms = page.slice(page.indexOf("function FormsView("), page.indexOf("function SystemAlertsView("));
-  assert.match(forms, /name="operatorPersonnelId"/);
-  assert.match(forms, /type="search"[\s\S]{0,220}جست‌وجوی پرسنل/);
-  assert.match(forms, /\+ افزودن بازرسی/);
-  assert.match(forms, /\+ افزودن ضایعات/);
-  assert.match(forms, /OFFICIAL_CRITERIA_GAP_MESSAGE/);
-  assert.match(forms, /criteriaResolution\.parameters\.map/);
-  assert.match(forms, /parameter\.resultType === "number"/);
-  assert.match(forms, /deriveProductionParameterStatus/);
-  assert.match(forms, /criteriaResolution,/);
-  assert.match(forms, /setInspectionRows\([\s\S]{0,260}applyProductionEditorAction/);
-  assert.match(forms, /setWasteRows\([\s\S]{0,260}applyProductionEditorAction/);
-  assert.match(page, /<FormsView[\s\S]{0,500}bomLines=\{bomLines\}[\s\S]{0,300}personnel=\{workflowPersonnel\}[\s\S]{0,300}productionCriteriaTemplates=\{workflowCriteriaTemplates\}/);
-  assert.match(page, /setWorkflowPersonnel\(data\.personnel \?\? \[\]\)/);
-  assert.match(page, /setWorkflowCriteriaTemplates\(data\.criteriaTemplates \?\? \[\]\)/);
-  assert.match(route, /FROM personnel WHERE id = \? AND is_active = 1/);
-  assert.match(route, /parentCounts\.every\(\(value\) => Number\.isInteger\(value\) && value >= 0\)/);
-  assert.match(route, /INSERT INTO production_waste_rows/);
-  assert.match(route, /INSERT INTO production_in_process_inspections/);
-  assert.match(route, /INSERT INTO production_inspection_parameter_results/);
-  assert.match(route, /await d1\.batch\(statements\)/);
-  assert.match(route, /governance_status = 'Official Controlled Current'/);
-  assert.match(route, /erp_ready = 1/);
-  assert.match(route, /product_id = \?/);
-  assert.match(route, /product_family = \?/);
-  assert.match(route, /current\.status = 'active'/);
-  assert.match(route, /canonicalizeProductionInspections\(inspections, criteriaResolution\)/);
-  assert.match(route, /result_type as resultType/);
-  assert.doesNotMatch(forms, /resolveInProcessCriteria\([\s\S]{0,180},\s*\[\]\s*,?\s*\)/);
+  assert.match(forms,/operatorPersonnelId: ""/);
+  assert.match(forms,/wasteRows: \[\]/);
+  assert.match(forms,/inspections: \[\]/);
+  assert.doesNotMatch(forms,/name="operatorPersonnelId"|production-waste-title|production-inspection-title/);
+  assert.match(route,/formType === "production" && \(text\("operatorPersonnelId"\) \|\| wasteRows\.length \|\| inspections\.length/);
+  assert.match(route,/بازرسی از مسیر QC ثبت می‌شود/);
+  assert.match(qc,/name="sourceOperatorPersonnelId"/);
+  assert.match(qc,/type="search"[\s\S]{0,230}placeholder="نام یا شماره پرسنلی"/);
+  assert.match(qc,/value=\{person\.id\}/);
+  assert.match(qc,/person\.fullName[\s\S]{0,80}person\.personnelNo/);
+  assert.match(qcRoute,/FROM personnel WHERE id = \? AND is_active = 1/);
+  assert.match(qcRoute,/sourceOperatorRequired && !sourceOperatorPersonnelId/);
+  assert.match(qcRoute,/sourceOperatorPersonnelId && !sourceOperator/);
+  assert.match(qcRoute,/sourceOperator\?\.id \|\| "", sourceOperator\?\.fullName \|\| ""/);
+  assert.match(qcRoute,/INSERT INTO qc_inspection_visits/);
+  assert.match(qcRoute,/INSERT INTO qc_inspection_results/);
+  assert.match(qcRoute,/await d1\.batch\(statements\)/);
+  assert.match(qcRoute,/template\.governanceStatus === OFFICIAL_CONTROLLED_CURRENT/);
+  assert.match(qcRoute,/Number\(template\.ready\) === 1/);
+  assert.match(qcRoute,/String\(template\.productId\) !== authoritativeProduct\.id/);
+  assert.match(qcRoute,/String\(template\.productFamily\) !== authoritativeProduct\.family/);
+  assert.match(route,/FROM production_waste_rows/);
+  assert.match(route,/FROM production_in_process_inspections/);
+  assert.match(route,/FROM production_inspection_parameter_results/);
+  const {workspaceBinding}=await import('./helpers/workspace-selection.mjs');
+  const people=[{id:'fixture-person',fullName:'نام آزمون',personnelNo:'fixture-no',department:'مونتاژ',jobTitle:'اپراتور'}];
+  assert.deepEqual(workspaceBinding('QcInspectionsView','visibleSourceOperators',{personnel:people,sourceOperatorSearch:'fixture-no'}),people);
+  assert.deepEqual(workspaceBinding('QcInspectionsView','visibleSourceOperators',{personnel:people,sourceOperatorSearch:'missing'}),[]);
+  const {validateQcResults}=await import('../app/lib/qc-workspace.mjs');
+  const {validateQcVisits}=await import('../app/lib/qc-visits.mjs');
+  const items=[{id:'fixture-parameter',criterion:'آزمون',resultType:'number',isRequired:1,minValue:1,maxValue:3}];
+  const visits=validateQcVisits([{inspectionDate:'1405/08/11',inspectionTime:'09:30',sampleSize:2}],4,0);
+  assert.equal(visits.sampleSize,2);
+  const results=validateQcResults(items,[{templateItemId:'fixture-parameter',visitNo:0,resultValue:'2'}],1);
+  assert.equal(results[0].item.id,'fixture-parameter');assert.equal(results[0].visitNo,0);assert.equal(results[0].status,'pass');
+  assert.throws(()=>validateQcResults(items,[{templateItemId:'foreign',visitNo:0,resultValue:'2'}],1));
+  assert.throws(()=>validateQcResults(items,[{templateItemId:'fixture-parameter',visitNo:1,resultValue:'2'}],1));
+  assert.throws(()=>validateQcVisits([{inspectionDate:'1405/08/11',inspectionTime:'09:30',sampleSize:0}],4,0));
 });
 }

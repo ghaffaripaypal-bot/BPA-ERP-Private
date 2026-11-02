@@ -138,8 +138,8 @@ export async function POST(request: Request) {
     const plan = await d1.prepare("SELECT id, plan_code as planCode, product_name as productName, lot_number as lotNumber, target_count as targetCount FROM production_plans WHERE id = ? AND status = 'active'").bind(planId).first<{ id: string; planCode: string; productName: string; lotNumber: string; targetCount: number }>();
     if (!plan) return Response.json({ error: "برنامه فعال پیدا نشد." }, { status: 400 });
     const revision = await d1.prepare(`SELECT r.id, r.revision_no as revisionNo, p.name as productName, p.code as productCode FROM bom_revisions r
-      JOIN products p ON p.id = r.product_id WHERE r.id = ? AND r.status IN ('active','available') AND p.is_active=1 LIMIT 1`).bind(bomRevisionId).first<{ id: string; revisionNo: number; productName: string; productCode: string }>();
-    if (!revision || !sameProduct(plan.productName, { name: revision.productName, code: revision.productCode })) return Response.json({ error: "BOM انتخاب‌شده با محصول برنامه مطابقت ندارد." }, { status: 400 });
+      JOIN products p ON p.id = r.product_id WHERE r.id = ? AND r.status IN ('active','available') AND p.is_active=1 AND EXISTS (SELECT 1 FROM bom_lines l WHERE l.bom_revision_id = r.id) LIMIT 1`).bind(bomRevisionId).first<{ id: string; revisionNo: number; productName: string; productCode: string }>();
+    if (!revision || !sameProduct(plan.productName, { name: revision.productName, code: revision.productCode })) return Response.json({ error: "BOM انتخاب‌شده باید دارای ردیف و متعلق به محصول برنامه باشد.", targetHref: "?view=bom" }, { status: 400 });
     const completed = await d1.prepare("SELECT COALESCE(SUM(target_count), 0) as total FROM production_orders WHERE plan_id = ? AND status <> 'cancelled'").bind(planId).first<{ total: number }>();
     if (Number(completed?.total || 0) + targetCount > Number(plan.targetCount)) return Response.json({ error: "جمع دستورهای روزانه از تعداد برنامه ماهانه بیشتر می‌شود." }, { status: 400 });
     const id = `PO-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
@@ -150,7 +150,7 @@ export async function POST(request: Request) {
       created_by_user_id, created_by_name) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'released', ?, ?, ?
       WHERE EXISTS (SELECT 1 FROM production_plans p WHERE p.id = ? AND p.status = 'active' AND p.target_count >= ? +
         (SELECT COALESCE(SUM(o.target_count), 0) FROM production_orders o WHERE o.plan_id = p.id AND o.status <> 'cancelled'))
-      AND EXISTS(SELECT 1 FROM bom_revisions r JOIN products p ON p.id=r.product_id WHERE r.id=? AND r.status IN ('active','available') AND p.is_active=1)`)
+      AND EXISTS(SELECT 1 FROM bom_revisions r JOIN products p ON p.id=r.product_id WHERE r.id=? AND r.status IN ('active','available') AND p.is_active=1 AND EXISTS (SELECT 1 FROM bom_lines l WHERE l.bom_revision_id = r.id))`)
       .bind(id, orderCode, plan.id, plan.planCode, plan.productName, revision.id, revision.revisionNo, workDate,
         effectiveLotNumber, targetCount, responsibleName, String(payload.notes ?? "").trim(), user.id, user.displayName, plan.id, targetCount,revision.id);
     const supply=await supplyInstalled(d1)?await reserveOrderStatements(d1,{id,orderCode,planId:plan.id,productName:plan.productName,bomRevisionId:revision.id,bomRevisionNo:revision.revisionNo,targetCount,workDate,status:'released'},user):null;

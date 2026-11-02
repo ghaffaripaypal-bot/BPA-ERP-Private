@@ -827,13 +827,15 @@ export function calculateMaterialNeeds(
   for (const plan of plans.filter((item) => item.status === "active")) {
     const product = catalogProductForPlan(products, plan.productName);
     const revision = revisions
-      .filter((item) => item.productId === product?.id)
-      .sort(
-        (a, b) =>
-          (a.status === "active" ? -1 : 0) - (b.status === "active" ? -1 : 0) ||
-          b.revisionNo - a.revisionNo,
-      )[0];
-    if (!revision) continue;
+      .filter((item) => item.productId === product?.id &&
+        (plan.bomRevisionId ? item.id === plan.bomRevisionId : item.status === "active") &&
+        lines.some(line => line.bomRevisionId === item.id))
+      .sort((a, b) => b.revisionNo - a.revisionNo)[0];
+    if (!revision) {
+      issues.push({lineId: "plan:" + plan.id, itemName: plan.productName,
+        reason: "BOM فعال و دارای ردیف برای برنامه، یا نسخهٔ دقیق ابلاغ‌شده، مشخص نیست."});
+      continue;
+    }
     for (const line of lines.filter(
       (item) => item.bomRevisionId === revision.id,
     )) {

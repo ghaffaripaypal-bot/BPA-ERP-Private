@@ -483,10 +483,10 @@ export function WarehouseView({
 
   useEffect(() => {
 
-    if (!warehouseIdForImport && activeWarehouses.length)
-      setWarehouseIdForImport(activeWarehouses[0].id);
-    if (!accessWarehouseId && activeWarehouses.length)
-      setAccessWarehouseId(activeWarehouses[0].id);
+    if (warehouseIdForImport && !activeWarehouses.some(warehouse => warehouse.id === warehouseIdForImport))
+      setWarehouseIdForImport("");
+    if (accessWarehouseId && !activeWarehouses.some(warehouse => warehouse.id === accessWarehouseId))
+      setAccessWarehouseId("");
   }, [
     accessWarehouseId,
     activeWarehouses,
@@ -1285,7 +1285,11 @@ export function WarehouseView({
       );
       return;
     }
-    if (!warehouseIdForImport || !normalizedImportRows.length) {
+    if (!warehouseIdForImport) {
+      setMovementError("ابتدا انبار ثبت موجودی اولیه را انتخاب کنید.");
+      return;
+    }
+    if (!normalizedImportRows.length) {
       setMovementError(
         "ستون نام کالا و مقدار را انتخاب کنید تا حداقل یک ردیف معتبر پیدا شود.",
       );
@@ -1683,6 +1687,7 @@ export function WarehouseView({
                     onClick={() => void importInitial()}
                     disabled={
                       importing ||
+                      !warehouseIdForImport ||
                       !normalizedImportRows.length ||
                       Boolean(invalidImportRows.length)
                     }

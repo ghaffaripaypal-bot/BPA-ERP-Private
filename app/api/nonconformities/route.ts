@@ -1,4 +1,4 @@
-import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
+import { getRuntimeD1, RUNTIME_SCHEMA_MISSING, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import { AuthUser, isProductionManager, requireSessionUser } from "../../../db/auth";
 import { isQaOwner } from "../../lib/qa-role.mjs";
 
@@ -18,29 +18,6 @@ function canCompleteRework(user: AuthUser, assignedToUserId: string) {
   return user.id === assignedToUserId || /سرپرست تولید|کمک.?سرپرست تولید|سرپرست تزریق/.test(user.roleTitle) || isQaOwner(user);
 }
 function text(payload: Record<string, unknown>, key: string) { return String(payload[key] ?? "").trim(); }
-
-async function ensureSchema() {
-  const d1 = getD1();
-  await d1.batch([
-    d1.prepare(`CREATE TABLE IF NOT EXISTS quality_nonconformities (
-      id TEXT PRIMARY KEY NOT NULL, ncr_no TEXT NOT NULL UNIQUE, inspection_id TEXT NOT NULL,
-      source_release_id TEXT NOT NULL, product_name TEXT NOT NULL, lot_number TEXT NOT NULL DEFAULT '',
-      source_type TEXT NOT NULL DEFAULT '', unit TEXT NOT NULL DEFAULT 'عدد', rejected_qty REAL NOT NULL DEFAULT 0,
-      status TEXT NOT NULL DEFAULT 'awaiting_disposition', disposition TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '',
-      assigned_to_user_id TEXT NOT NULL DEFAULT '', assigned_to_name TEXT NOT NULL DEFAULT '', due_date TEXT NOT NULL DEFAULT '',
-      disposition_notes TEXT NOT NULL DEFAULT '', followup_release_id TEXT NOT NULL DEFAULT '',
-      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, closed_by_name TEXT NOT NULL DEFAULT '', closed_at TEXT NOT NULL DEFAULT '')`),
-    d1.prepare(`CREATE TABLE IF NOT EXISTS quality_nonconformity_history (
-      id TEXT PRIMARY KEY NOT NULL, ncr_id TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '',
-      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_quality_ncr_status_created ON quality_nonconformities(status, created_at DESC)"),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_quality_ncr_release ON quality_nonconformities(source_release_id)"),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_quality_ncr_followup_release ON quality_nonconformities(followup_release_id)"),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_quality_ncr_history_ncr_created ON quality_nonconformity_history(ncr_id, created_at DESC)"),
-  ]);
-  return d1;
-}
 
 async function loadData(d1: D1Database, user: AuthUser, focusId = "") {
   const [ncrs, history, people, warehouses] = await Promise.all([
@@ -68,13 +45,14 @@ export async function GET(request: Request) {
     const query=new URL(request.url).searchParams;
     if(query.get('report')==='1'){
       const {readReportPage}=await import('../../lib/report-page.mjs');
-      const page=await readReportPage(await ensureSchema(),`SELECT id,product_name AS productName,status,created_at AS createdAt,created_at AS pageAt FROM quality_nonconformities`,'created_at',query,['createdAt']);
+      const page=await readReportPage(getRuntimeD1(),`SELECT id,product_name AS productName,status,created_at AS createdAt,created_at AS pageAt FROM quality_nonconformities`,'created_at',query,['createdAt']);
       return Response.json({ncrs:page.rows,nextCursor:page.nextCursor});
     }
-    return Response.json(await loadData(await ensureSchema(), user,(new URL(request.url).searchParams.get("focus")||"").slice(0,120)));
+    return Response.json(await loadData(getRuntimeD1(), user,(new URL(request.url).searchParams.get("focus")||"").slice(0,120)));
   } catch (error) {
     const unauthorized = error instanceof Error && error.message === "AUTH_REQUIRED";
-    return Response.json({ error: unauthorized ? "ابتدا وارد سامانه شوید." : runtimeSchemaErrorMessage(error, "دریافت عدم انطباق‌ها انجام نشد.") }, { status: unauthorized ? 401 : 500 });
+    const message = unauthorized ? "ابتدا وارد سامانه شوید." : runtimeSchemaErrorMessage(error, "دریافت عدم انطباق‌ها انجام نشد.");
+    return Response.json({ error: message }, { status: unauthorized ? 401 : message.startsWith(RUNTIME_SCHEMA_MISSING) ? 503 : 500 });
   }
 }
 

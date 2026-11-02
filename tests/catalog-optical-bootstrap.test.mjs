@@ -193,7 +193,8 @@ test("non-empty catalog with legacy BPO-12 receives no bootstrap mutation", asyn
 });
 
 test("product forms use neutral official product placeholders", async () => {
-  const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const sources = await Promise.all(["../app/page.tsx", "../app/components/workspaces/BomView.tsx"].map(file => readFile(new URL(file, import.meta.url), "utf8")));
+  const page = sources.join("\n");
   const placeholders = [...page.matchAll(/placeholder="([^"]*)"/g)].map((match) => match[1]);
 
   assert.equal(placeholders.filter((value) => value === "کد رسمی محصول").length, 2);
