@@ -1,10 +1,16 @@
 import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { scopedApiPrincipal, type ApiPrincipal, type ApiReadScope } from "../../../db/api-v1-auth";
 import { apiStorage, recordApiRequest, takeApiLease, type ApiRequestEvent } from "./_phase1-policy";
+import { phase2Resources, purchaseHistory } from "./_phase2-resources";
 
-type Resource = {
+export type Resource = {
   table: string; fields: string[]; scope: ApiReadScope; views: string[];
   warehouses?: string[]; filters?: Record<string, string>; date?: string; catalog?: boolean;
+  allow?: (principal: ApiPrincipal) => boolean;
+  rowScope?: (principal: ApiPrincipal, values: unknown[]) => string;
+  project?: (row: Record<string, unknown>) => Record<string, unknown>;
+  parentColumn?: string;
+  expressions?: Record<string, string>;
 };
 const resources: Record<string, Resource> = {
   warehouses: { table: "warehouses", fields: ["id", "code", "name", "warehouse_type", "is_active"], scope: "warehouse:read", views: ["warehouse"], warehouses: ["id"] },
@@ -16,6 +22,7 @@ const resources: Record<string, Resource> = {
   "cleanroom-material-requests": { table: "cleanroom_material_requests", fields: ["id", "request_no", "production_order_id", "order_code", "product_name", "bom_revision_id", "bom_revision_no", "cleanroom_warehouse_id", "status", "needed_date", "completed_at", "created_at"], scope: "warehouse:read", views: ["warehouse", "cleanroom-requests"], warehouses: ["cleanroom_warehouse_id"], filters: { warehouseId: "cleanroom_warehouse_id", status: "status", productionOrderId: "production_order_id" }, date: "created_at" },
   products: { table: "products", fields: ["id", "code", "name", "variant", "bom_status", "is_active", "created_at"], scope: "bom:read", views: ["bom"] },
   "bom-revisions": { table: "bom_revisions", fields: ["id", "product_id", "revision_no", "status", "bom_name", "created_at"], scope: "bom:read", views: ["bom"], filters: { productId: "product_id", status: "status" } },
+  ...phase2Resources,
 };
 const bomLines: Resource = { table: "bom_lines", fields: ["id", "bom_revision_id", "section", "item_name", "item_code", "catalog_item_id", "quantity", "unit"], scope: "bom:read", views: ["bom"] };
 const camel = (column: string) => column.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
@@ -37,6 +44,7 @@ function managesWarehouses(principal: ApiPrincipal) {
 
 async function permit(principal: ApiPrincipal, resource: Resource) {
   if (!principal.scopes.includes(resource.scope)) throw new ApiError(403, "SCOPE_DENIED");
+  if (resource.allow && !resource.allow(principal)) throw new ApiError(403, "ROLE_PERMISSION_DENIED");
   for (const view of resource.views) {
     const permission = await getRuntimeD1().prepare(`SELECT can_view as canView FROM role_permissions WHERE role_title = ? AND view_id = ?`)
       .bind(principal.roleTitle, view).first<{ canView: number }>();
@@ -65,6 +73,8 @@ async function readRows(url: URL, principal: ApiPrincipal, resource: Resource, i
   const { limit, cursor } = queryOptions(url, resource, extra);
   const clauses: string[] = [];
   const values: unknown[] = [];
+  const expression = (column: string) => resource.expressions?.[column] ?? `r.${column}`;
+  if (resource.rowScope) clauses.push(`(${resource.rowScope(principal, values)})`);
   if (!managesWarehouses(principal)) {
     for (const column of resource.warehouses ?? []) clauses.push(warehouseClause(`r.${column}`, principal, values));
     if (resource.catalog) {
@@ -72,10 +82,10 @@ async function readRows(url: URL, principal: ApiPrincipal, resource: Resource, i
     }
   }
   if (id) { clauses.push("r.id = ?"); values.push(id); }
-  if (revisionId) { clauses.push("r.bom_revision_id = ?"); values.push(revisionId); }
+  if (revisionId) { clauses.push(`r.${resource.parentColumn ?? "bom_revision_id"} = ?`); values.push(revisionId); }
   for (const [key, column] of Object.entries(resource.filters ?? {})) {
     const value = url.searchParams.get(key);
-    if (value) { clauses.push(`r.${column} = ?`); values.push(value); }
+    if (value) { clauses.push(`${expression(column)} = ?`); values.push(value); }
   }
   if (resource.date) {
     for (const [key, operator] of [["from", ">="], ["to", "<="]]) {
@@ -85,12 +95,15 @@ async function readRows(url: URL, principal: ApiPrincipal, resource: Resource, i
   }
   if (cursor && !id) { clauses.push("r.id > ?"); values.push(cursor); }
   values.push(limit + 1);
-  const selected = resource.fields.map((column) => `r.${column} AS ${camel(column)}`).join(", ");
+  const selected = resource.fields.map((column) => `${expression(column)} AS ${camel(column)}`).join(", ");
   const result = await getRuntimeD1().prepare(`SELECT ${selected} FROM ${resource.table} r
     ${clauses.length ? `WHERE ${clauses.join(" AND ")}` : ""} ORDER BY r.id ASC LIMIT ?`).bind(...values).all<Record<string, unknown>>();
   // Project again at the response boundary: SQL or driver changes cannot add fields.
   const fields = resource.fields.map(camel);
-  const rows = result.results.slice(0, limit).map((row) => Object.fromEntries(fields.map((field) => [field, row[field]])));
+  const rows = result.results.slice(0, limit).map((row) => {
+    const safe = Object.fromEntries(fields.map((field) => [field, row[field]]));
+    return resource.project ? resource.project(safe) : safe;
+  });
   if (id && !rows.length) throw new ApiError(404, "NOT_FOUND");
   return { data: id ? rows[0] : rows, count: rows.length, nextCursor: result.results.length > limit ? String(rows[rows.length - 1].id) : null };
 }
@@ -118,9 +131,10 @@ export async function phase1Request(request: Request): Promise<Response> {
     const parts = url.pathname.replace(/^\/api\/v1\//, "").split("/").map(decodeURIComponent);
     const isLines = parts[0] === "bom-revisions" && parts.length === 3 && parts[2] === "lines";
     const isNeeds = parts[0] === "material-needs" && parts.length === 1;
-    const resource = isLines || isNeeds ? bomLines : Object.hasOwn(resources, parts[0]) && parts.length <= 2 ? resources[parts[0]] : undefined;
+    const isHistory = parts[0] === "purchase-requests" && parts.length === 3 && Boolean(parts[1]) && parts[2] === "history";
+    const resource = isHistory ? purchaseHistory : isLines || isNeeds ? bomLines : Object.hasOwn(resources, parts[0]) && parts.length <= 2 ? resources[parts[0]] : undefined;
     if (resource) {
-      event.route = isLines ? "/bom-revisions/{id}/lines" : isNeeds ? "/material-needs" : `/${parts[0]}${parts.length === 2 ? "/{id}" : ""}`;
+      event.route = isHistory ? "/purchase-requests/{id}/history" : isLines ? "/bom-revisions/{id}/lines" : isNeeds ? "/material-needs" : `/${parts[0]}${parts.length === 2 ? "/{id}" : ""}`;
       event.scope = resource.scope;
     }
     const principal = await scopedApiPrincipal(request);
@@ -147,8 +161,14 @@ export async function phase1Request(request: Request): Promise<Response> {
           return { ...line, targetCount, perUnitQty, requiredQty: reason ? null : perUnitQty! * targetCount, reason };
         }) };
       } else {
+        if (isHistory) {
+          queryOptions(url, resource);
+          const parentUrl = new URL(url);
+          parentUrl.search = "";
+          await readRows(parentUrl, principal, phase2Resources["purchase-requests"], parts[1]);
+        }
         if (isLines) await requireRevision(parts[1]);
-        body = await readRows(url, principal, resource, !isLines && parts.length === 2 ? parts[1] : undefined, isLines ? parts[1] : undefined);
+        body = await readRows(url, principal, resource, !isLines && parts.length === 2 ? parts[1] : undefined, isLines || isHistory ? parts[1] : undefined);
       }
       response = Response.json(body);
     }

@@ -1,12 +1,10 @@
-import { getD1 } from "../../../../db";
-import { apiJson, apiUser, options } from "../_lib";
+import { phase1Request } from "../_phase1";
 
-export async function OPTIONS() { return options(); }
-export async function GET(request: Request) {
-  if (!await apiUser(request)) return apiJson({ error: "کلید API معتبر نیست." }, 401);
-  const plans = await getD1().prepare(`SELECT id, plan_code as planCode, plan_batch_code as planBatchCode, plan_month as planMonth,
-    product_name as productName, target_count as targetCount, start_date as startDate, due_date as dueDate,
-    lot_number as lotNumber, priority, status, notes, created_by_name as createdByName, created_at as createdAt
-    FROM production_plans ORDER BY created_at DESC LIMIT 500`).all();
-  return apiJson({ data: plans.results, count: plans.results.length });
-}
+export const dynamic = "force-dynamic";
+export const GET = phase1Request;
+export const HEAD = phase1Request;
+export const POST = phase1Request;
+export const PUT = phase1Request;
+export const PATCH = phase1Request;
+export const DELETE = phase1Request;
+export const OPTIONS = phase1Request;
