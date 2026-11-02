@@ -57,6 +57,26 @@ async function storedBackupHistory(d1: D1Database, _files?: R2Bucket) {
   return rows.map(row=>({...row,bytes:null,artifactKind:'legacy-local-json'}));
 }
 
+async function releaseBackupReceipts() {
+  const source = (env as unknown as {
+    BPA_BACKUP_RECEIPTS?: {list: () => Promise<Array<{fileName: string; sha256?: string}>>};
+  }).BPA_BACKUP_RECEIPTS;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const receipts = await Promise.race([
+      Promise.resolve().then(() => source?.list() || []),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('BACKUP_RECEIPTS_TIMEOUT')), 8000);
+      }),
+    ]);
+    return {receipts, catalogError: ''};
+  } catch {
+    return {receipts: [], catalogError: 'دریافت سوابق انتشار انجام نشد؛ دوباره تلاش کنید.'};
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
@@ -70,9 +90,9 @@ export async function GET(request: Request) {
       if(!reader)return Response.json({error:'فضای دانلود پشتیبان در دسترس نیست؛ فهرست محفوظ است.'},{status:503});
       try{const bytes=await reader.read(item.key);const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes as BufferSource)),b=>b.toString(16).padStart(2,'0')).join('');if(bytes.byteLength!==item.bytes||hash!==item.sha256)throw Error('BACKUP_DOWNLOAD_VERIFY');return new Response(bytes as BodyInit,{headers:{'Content-Type':'application/octet-stream','Content-Disposition':`attachment; filename="${item.key.split('/').pop()}"`,'Cache-Control':'no-store'}});}catch{return Response.json({error:'دانلود پشتیبان کامل نشد؛ نسخه یا فضای ذخیره را بررسی کنید.'},{status:503});}
     }
-    const [listing,health,indexed,receipts]=await Promise.all([storedBackupHistory(getD1(), (env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES).then(history=>({history,historyError:''}),()=>({history:[],historyError:'دریافت فهرست خروجی‌های JSON انجام نشد؛ دوباره تلاش کنید.'})),readBackupHealth(getD1()),listFullBackupArtifacts(getD1()),(env as unknown as {BPA_BACKUP_RECEIPTS?:{list:()=>Promise<Array<{fileName:string;sha256?:string}>>}}).BPA_BACKUP_RECEIPTS?.list()||Promise.resolve([])]);
+    const [listing,health,indexed,{receipts,catalogError}]=await Promise.all([storedBackupHistory(getD1(), (env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES).then(history=>({history,historyError:''}),()=>({history:[],historyError:'دریافت فهرست خروجی‌های JSON انجام نشد؛ دوباره تلاش کنید.'})),readBackupHealth(getD1()),listFullBackupArtifacts(getD1()),releaseBackupReceipts()]);
     const fullHistory=[...indexed,...receipts.filter(r=>!indexed.some((i:{fileName:string})=>i.fileName===r.fileName)).map(({sha256,...row})=>row)];
-    return Response.json({ ...listing,health,fullHistory,historyArtifactKind:'legacy-local-json',healthArtifactKind:'full-encrypted-backup',
+    return Response.json({ ...listing,health,fullHistory,catalogError,historyArtifactKind:'legacy-local-json',healthArtifactKind:'full-encrypted-backup',
       artifactNotice:'سلامت بالا مربوط به پشتیبان کامل رمزگذاری‌شده است؛ فهرست زیر خروجی‌های محلی JSON است و تأیید بکاپ کامل نیست.' });
   } catch (error) {
     const unauthorized = error instanceof Error && error.message === "AUTH_REQUIRED";

@@ -208,6 +208,7 @@ export function BackupRestoreView({ currentUser }: { currentUser: FactoryUser })
       const data = (await response.json()) as {
         health?: {status:string;lastSuccess:string;lastFailure:string;message:string};
         historyError?: string;
+        catalogError?: string;
         fullHistory?: Array<{id:string;kind:string;status?:string;fileName:string;bytes:number;createdAt:string;tableCount:number;recordCount:number;downloadAvailable:boolean}>;
         history?: BackupHistory[];
         error?: string;
@@ -216,7 +217,8 @@ export function BackupRestoreView({ currentUser }: { currentUser: FactoryUser })
         throw new Error(data.error || "دریافت تاریخچه انجام نشد.");
       if(!data.historyError)setHistory([...(data.fullHistory||[]).map(row=>({...row,action:'full_'+row.kind,backupStatus:row.status||'verified',schemaVersion:0,detail:'پشتیبان کامل رمزگذاری‌شده',createdByName:'سامانه'})),...(data.history||[])]);
       setBackupHealth(data.health||null);setError(data.historyError||'');
-      if (announce&&!data.historyError)
+      setMessage(data.catalogError||'');
+      if (announce&&!data.historyError&&!data.catalogError)
         setMessage(
           `فهرست به‌روز شد؛ ${formatNumber((data.history?.length || 0)+(data.fullHistory?.length || 0))} نسخه پشتیبان ثبت شده است.`,
         );

@@ -21,3 +21,12 @@ test('partial metadata failure retains prior history while refreshing canonical 
  assert.deepEqual(JSON.parse(JSON.stringify(f.state.health)),health);
  assert.equal(f.state.error,historyError);assert.equal(f.state.message,'');assert.equal(f.state.refreshing,false);
 });
+
+test('release receipt failure still displays the available backup catalog with a retry warning',async()=>{
+ const fullHistory=[{id:'FULL1',kind:'daily',fileName:'full/copy/daily-copy.bpaenc'}];
+ const catalogError='دریافت سوابق انتشار انجام نشد؛ دوباره تلاش کنید.';
+ const f=setup(async()=>Response.json({history:[],fullHistory,catalogError}));
+ await complete(f.load,true);
+ assert.equal(f.state.history[0].id,'FULL1');
+ assert.equal(f.state.error,'');assert.equal(f.state.message,catalogError);assert.equal(f.state.refreshing,false);
+});
