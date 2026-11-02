@@ -1,3 +1,4 @@
+import {inheritedPackagingLot} from './packaging-lot.mjs';
 import {packagingMaterialKind} from './packaging-consumption.mjs';
 import {PHYSICAL_PACKAGING_VERSION,splitPhysicalPackaging,packagingFreeStockGuard,validateDeferredPackagingLines} from './physical-packaging-policy.mjs';
 import {cartonStageInsert} from './physical-packaging.mjs';
@@ -132,8 +133,10 @@ export async function recordReadyPacking(db,user,input,request,{canUseWarehouse=
   const materials=materialsFor(ctx,plan);
   const source=ctx.items.find(i=>i.id===input.sourceInventoryItemId&&i.catalogItemId===identity.bulk.id&&i.unit==='عدد');
   if(!source||!Number.isFinite(Number(source.currentQty))||Number(source.currentQty)<plan.count)fail('موجودی محصول آماده در انبار بسته‌بندی کافی نیست؛ ابتدا حوالهٔ تحویل را دریافت کنید.');
-  const date=dateValue(input.packagingDate),lot=typeof input.finalLot==='string'?input.finalLot.trim():'';
-  if(!lot||lot.length>120||/[\x00-\x1f]/.test(lot))fail('شماره لات نهایی معتبر را وارد کنید.');
+  const date=dateValue(input.packagingDate),lotReview=inheritedPackagingLot(source.lotNumber,input.finalLot);
+  if(lotReview.error)fail(lotReview.error);
+  const lot=lotReview.lot;
+  if(lot.length>120||/[\x00-\x1f]/.test(lot))fail('شماره لات ورودی معتبر نیست؛ مرجع موجودی را بررسی کنید.');
   if(input.widths!==undefined&&(!input.widths||!['width15','width20'].every(k=>Number.isSafeInteger(input.widths[k])&&input.widths[k]>=0)||input.widths.width15+input.widths.width20!==plan.count))fail('جزئیات اختیاری عرض رول باید با تعداد محصول تطبیق داشته باشد.');
   if(!input.materials||typeof input.materials!=='object'||Array.isArray(input.materials)||Object.keys(input.materials).length!==materials.length)fail('همهٔ ردیف‌های مصرفی BOM را به موجودی واقعی متصل کنید.');
   const chosen=materials.map(m=>{const item=m.items.find(i=>i.id===input.materials[m.id]);if(!item||item.id===source.id||!Number.isFinite(Number(item.currentQty))||Number(item.currentQty)<m.quantity)fail(`موجودی واقعی «${m.name}» کافی یا معتبر نیست.`);return{...m,item};});

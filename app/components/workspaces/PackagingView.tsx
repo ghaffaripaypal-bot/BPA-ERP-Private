@@ -394,7 +394,8 @@ export function PackagingView({
               <input
                 key={selectedSource?.id || "no-source"}
                 name="finalLot"
-                defaultValue={selectedSource?.lotNumber || ""}
+                value={selectedSource?.lotNumber || ""}
+                readOnly
                 required
               />
             </label>

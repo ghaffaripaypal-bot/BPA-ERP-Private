@@ -34,7 +34,7 @@ async function fixture(beforeSource=()=>{}){
  source=source.replace('"../../../db/warehouse-access"',JSON.stringify(url('export const warehouseActionScope=async()=>true;')));
  return import(url(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));
 }
-const payload=(extra={})=>({flowVersion:PHYSICAL_PACKAGING_VERSION,sourceReleaseId:'Q',packagingDate:'1405/07/30',finalLot:'FINAL-LOT',packedQty:11,returnedToAssemblyQty:3,deliveredQty:14,consumptions:[{bomLineId:'B',inventoryItemId:'BOX',quantity:999}],...extra});
+const payload=(extra={})=>({flowVersion:PHYSICAL_PACKAGING_VERSION,sourceReleaseId:'Q',packagingDate:'1405/07/30',finalLot:'SOURCE-LOT',packedQty:11,returnedToAssemblyQty:3,deliveredQty:14,consumptions:[{bomLineId:'B',inventoryItemId:'BOX',quantity:999}],...extra});
 const post=(api,p=payload(),key=crypto.randomUUID())=>api.POST(new Request('http://test.invalid/api',{method:'POST',headers:{'content-type':'application/json','Idempotency-Key':key},body:JSON.stringify(p)}));
 test('real BOM fractions determine discrete box/carton consumption and reject unknown units/factors',()=>{
  const lines=[{id:'B',itemName:'جعبه',quantity:'۱/۵',unit:'عدد'},{id:'C',itemName:'کارتن',quantity:'1/20',unit:'عدد'}];
@@ -129,4 +129,28 @@ test('new product packing rejects ambiguous or foreign source stock identity and
 
 test('invalid deferred carton or carton label definitions cannot consume Danesh stock or freeze a stage',async()=>{
  for(const kind of ['zero','unit','label']){const api=await fixture(()=>{if(kind==='zero')db.exec("UPDATE bom_lines SET quantity='0' WHERE id='C'");if(kind==='unit')db.exec("UPDATE bom_lines SET unit='گرم' WHERE id='C'");if(kind==='label')db.exec("INSERT INTO bom_lines(id,bom_revision_id,section,item_name,quantity,unit) VALUES('CL','BR','بسته‌بندی','لیبل کارتن','invalid','عدد');INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('CCL','CCL','لیبل کارتن','عدد')");});const r=await post(api);assert.equal(r.status,409,kind+':'+await r.clone().text());assert.equal(db.prepare("SELECT current_qty n FROM inventory_items WHERE id='SRC'").get().n,100);assert.equal(db.prepare("SELECT current_qty n FROM inventory_items WHERE id='BOX'").get().n,100);assert.equal(db.prepare('SELECT COUNT(*) n FROM packaging_carton_stages').get().n,0);}
+});
+
+
+test('assembly lot is authoritative: omitted inherits, tampered or blank-source requests never change stock',async()=>{
+ for(const mode of ['omitted','mismatch','blank-source']){
+  const api=await fixture();await api.GET(new Request('http://test.invalid/api'));
+  const p=payload();if(mode==='omitted')delete p.finalLot;else if(mode==='mismatch')p.finalLot='REPLACEMENT';else db.exec("UPDATE quality_releases SET lot_number='' WHERE id='Q';UPDATE inventory_items SET lot_number='' WHERE id='SRC'");
+  const before=JSON.stringify(['inventory_items','inventory_movements','packaging_batches','quality_releases'].map(t=>db.prepare('SELECT * FROM '+t+' ORDER BY rowid').all()));
+  const key=crypto.randomUUID(),r=await post(api,p,key);
+  if(mode==='omitted'){
+   assert.equal(r.status,201,await r.clone().text());const saved=db.prepare('SELECT source_lot,final_lot FROM packaging_batches').get();assert.equal(saved.source_lot,'SOURCE-LOT');assert.equal(saved.final_lot,'SOURCE-LOT');assert.equal(db.prepare("SELECT lot_number FROM quality_releases WHERE source_type='packaging'").get().lot_number,'SOURCE-LOT');
+   assert.equal((await post(api,p,key)).status,201);
+  }else{assert.equal(r.status,400,await r.clone().text());assert.match((await r.json()).error,/لات|Lot/);assert.equal(JSON.stringify(['inventory_items','inventory_movements','packaging_batches','quality_releases'].map(t=>db.prepare('SELECT * FROM '+t+' ORDER BY rowid').all())),before);}
+ }
+});
+
+
+test('assembly release lot and the exact selected physical row remain pinned until commit',async()=>{
+ for(const mode of ['release-lot','physical-row-lot']){
+  const api=await fixture();await api.GET(new Request('http://test.invalid/api'));let raced;
+  const snapshot=()=>JSON.stringify(['inventory_items','inventory_movements','packaging_batches','quality_releases'].map(t=>db.prepare('SELECT * FROM '+t+' ORDER BY rowid').all()));
+  hook=()=>{if(mode==='release-lot')db.exec("UPDATE quality_releases SET lot_number='CONCURRENT' WHERE id='Q'");else db.exec("UPDATE inventory_items SET lot_number='CONCURRENT' WHERE id='SRC';INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty) VALUES('OTHER-SOURCE','P','CAT-P','محصول','عدد','SOURCE-LOT',100)");raced=snapshot();};
+  const r=await post(api);assert.equal(r.status,409,mode+': '+await r.clone().text());assert.equal(snapshot(),raced,mode);
+ }
 });

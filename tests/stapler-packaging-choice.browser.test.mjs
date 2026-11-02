@@ -24,13 +24,13 @@ for(const width of [1440,390])test('selected stapler C or AZ recipe uses21boxes 
    await box.locator('select').selectOption(recipe.inventoryItemId);assert.equal(await box.locator('select').inputValue(),recipe.inventoryItemId);
    assert.equal(await page.getByText('کارتن مادر استپلر',{exact:true}).count(),0,'the selected carton recipe belongs to Ghavam');
    await page.getByLabel('تعداد تحویلی از مونتاژ',{exact:true}).fill('121');
-   await page.getByLabel('Lot محصول نهایی',{exact:true}).fill('FINAL-'+recipe.key);
+   assert.equal(await page.getByLabel('Lot محصول نهایی',{exact:true}).evaluate(e=>e.readOnly),true);const inheritedLot=await page.getByLabel('Lot محصول نهایی',{exact:true}).inputValue();assert.ok(inheritedLot);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
    await page.screenshot({path:`${out}/selected-${recipe.key}-${width}.png`,fullPage:true});
    const save=page.getByRole('button',{name:'ثبت لیبل و جعبه؛ آماده تحویل به قوام‌زاده',exact:true});assert.equal(await save.isEnabled(),true);await save.click();
    await page.getByText('لیبل و جعبه ثبت شد؛ بچ آماده دریافت شمارش‌شده قوام‌زاده است.',{exact:true}).waitFor();
    const payload=await page.evaluate(()=>window.__packingPayload);
-   assert.equal(payload.sourceReleaseId,'Q');assert.equal(payload.packedQty,121);assert.equal(payload.boxConsumedQty,'21');assert.equal(payload.cartonConsumedQty,null);
+   assert.equal(payload.finalLot,inheritedLot);assert.equal(payload.sourceReleaseId,'Q');assert.equal(payload.packedQty,121);assert.equal(payload.boxConsumedQty,'21');assert.equal(payload.cartonConsumedQty,null);
    assert.deepEqual(payload.consumptions.map(({bomLineId,inventoryItemId})=>({bomLineId,inventoryItemId})),[{bomLineId:'B',inventoryItemId:recipe.inventoryItemId}]);
   }
   await page.goto(base+'?recipe=missing');
