@@ -73,7 +73,7 @@ import {LazyDetails} from "../../components/LazyDetails";
 import {readableError,statusText,traceText,installPersianValidation,tableSearchText} from "../../lib/ui-feedback.mjs";
 import {advanceMatchesSearch,summarizePayrollAdvances} from "../../lib/payroll-advance.mjs";
 import {moneyEdit,normalizeFinanceSearch} from "../../lib/money-input.mjs";
-import {financeLedgerWindow} from "../../lib/finance-ledger-window.mjs";
+import {financeLedgerWindow,financeLedgerSelection} from "../../lib/finance-ledger-window.mjs";
 import {DailyWorkReports,DailyReportReminder} from '../../sections/DailyWorkReports';
 import {leaveCategoryLabels} from "../../lib/personnel-summary.mjs";
 import {sortPersonnel,leaveBalanceLabel,LEAVE_DAY_MINUTES} from "../../lib/payroll-leave.mjs";
@@ -203,6 +203,8 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
   const [editingCategory,setEditingCategory]=useState<(typeof categoryRows)[number] | null>(null);
   const workspaceRef=useRef<HTMLElement>(null);
   const [accounts, setAccounts] = useState<FinanceAccount[]>([]);
+  const [pettyCounterpartySuggestions,setPettyCounterpartySuggestions]=useState<string[]>([]);
+  const pettyCounterpartyListId=useId();
   const [cancelledHistory,setCancelledHistory]=useState<FinanceTransaction[]>([]);
   const [historyCursor,setHistoryCursor]=useState<string|null>(null);
   const [historyLoading,setHistoryLoading]=useState(false);
@@ -227,6 +229,8 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
   const [formKey, setFormKey] = useState(0);
   const [editingAccount, setEditingAccount] = useState<FinanceAccount | null>(null);
   const [editingTransaction, setEditingTransaction] = useState<FinanceTransaction | null>(null);
+  const [transactionAccountId,setTransactionAccountId]=useState("");
+  useEffect(()=>setTransactionAccountId(""),[editingTransaction?.id,selectedId,tab,formKey]);
   const [reconcileAccountId, setReconcileAccountId] = useState("");
   const [reconciliation, setReconciliation] = useState<{
     from: string; to: string; bankCount: number; systemCount: number; bankTotal: number; systemTotal: number;
@@ -243,7 +247,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "دریافت اطلاعات مالی انجام نشد.");
         if (controller.signal.aborted) return;
-        setCategoryRows(data.categories || []);setAccounts(data.accounts || []);setReportIds(ids=>ids.filter(id=>(data.accounts || []).some((a:FinanceAccount)=>a.id===id)));
+        setPettyCounterpartySuggestions(Array.isArray(data.pettyCounterpartySuggestions)?data.pettyCounterpartySuggestions.filter((name:unknown)=>typeof name==='string'):[]);setCategoryRows(data.categories || []);setAccounts(data.accounts || []);setReportIds(ids=>ids.filter(id=>(data.accounts || []).some((a:FinanceAccount)=>a.id===id)));
         setPermissions(data.permissions || {canManage:false,canRecord:false});
         if (!selectedId && data.accounts?.length) {
           setSelectedId((data.accounts.find((a:FinanceAccount)=>a.isActive) || data.accounts[0]).id);
@@ -253,7 +257,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
         setLoadedId(selectedId);
         setError("");
       } catch (cause) {
-        if (!controller.signal.aborted) { setLoadedId(""); setError(cause instanceof Error ? cause.message : "دریافت اطلاعات انجام نشد."); }
+        if (!controller.signal.aborted) { setPettyCounterpartySuggestions([]);setLoadedId(""); setError(cause instanceof Error ? cause.message : "دریافت اطلاعات انجام نشد."); }
       } finally { if (!controller.signal.aborted) setLoading(false); }
     })();
     return () => controller.abort();
@@ -262,12 +266,13 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
   const ready = !loading && loadedId===selectedId;
   // Keep only this account's edit snapshot mounted even if refreshing the list fails.
   const ledger = ready ? transactions.filter(t=>t.accountId===selectedId&&t.status!=='cancelled'&&!t.cancelledAt) : editingTransaction?.accountId===selectedId ? [editingTransaction] : [];
-  const normalizedLedgerSearch=normalizeFinanceSearch(ledgerSearch);
-  const visibleLedger=ledger.filter(row=>(!ledgerCategory||row.category===ledgerCategory)&&normalizeFinanceSearch([row.transactionDate,row.counterparty,row.description,row.category,row.notes,row.referenceNo,row.debit,row.credit].join(" ")).includes(normalizedLedgerSearch));
+  const ledgerSelection=(()=>{try{return {rows:financeLedgerSelection(ledger,{accountId:selectedId,search:ledgerSearch,category:ledgerCategory,from:ledgerFrom,to:ledgerTo}),error:''};}catch(cause){return {rows:[] as FinanceTransaction[],error:cause instanceof Error?cause.message:'بازهٔ تاریخ دفتر معتبر نیست.'};}})();
+  const visibleLedger=ledgerSelection.rows;
+  const hasLedgerFilters=!!(ledgerSearch.trim()||ledgerCategory||ledgerFrom||ledgerTo);
   const ledgerPageCount=Math.max(1,Math.ceil(visibleLedger.length/ledgerLimit));
   const effectiveLedgerPage=Math.min(ledgerPage,ledgerPageCount-1);
   const displayedLedger=visibleLedger.slice(effectiveLedgerPage*ledgerLimit,(effectiveLedgerPage+1)*ledgerLimit);
-  useEffect(()=>setLedgerPage(0),[selectedId,ledgerSearch,ledgerCategory,ledgerLimit]);
+  useEffect(()=>setLedgerPage(0),[selectedId,ledgerSearch,ledgerCategory,ledgerFrom,ledgerTo,ledgerLimit]);
   const chooseAccount = (id:string) => {setSelectedId(id);setLedgerLimit(10);setLedgerSearch("");setLedgerCategory("");setExpandedLedger(new Set());setEditingTransaction(null);setMessage("");};
   const mutate = async (payload:Record<string,unknown>) => {
     if (saving) return false;
@@ -276,7 +281,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
       const response = await fetch("/api/finance", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...payload,ledgerAccountId:selectedId})});
       const data = await response.json();
       if (!response.ok) {if(response.status===409&&payload.action==='delete-transaction')setRefresh(n=>n+1);throw new Error(data.error || "ذخیره اطلاعات مالی انجام نشد.");}
-      setCategoryRows(data.categories || []);setAccounts(data.accounts || []);setReportIds(ids=>ids.filter(id=>(data.accounts || []).some((a:FinanceAccount)=>a.id===id)));setTransactions(data.transactions || []);setTehranPayments(data.tehranPayments||[]);setOfficialInvoices(data.officialInvoices||[]);setLoadedId(selectedId);
+      setPettyCounterpartySuggestions(Array.isArray(data.pettyCounterpartySuggestions)?data.pettyCounterpartySuggestions.filter((name:unknown)=>typeof name==='string'):[]);setCategoryRows(data.categories || []);setAccounts(data.accounts || []);setReportIds(ids=>ids.filter(id=>(data.accounts || []).some((a:FinanceAccount)=>a.id===id)));setTransactions(data.transactions || []);setTehranPayments(data.tehranPayments||[]);setOfficialInvoices(data.officialInvoices||[]);setLoadedId(selectedId);
       if (!selectedId && data.documentId && payload.action==="save-account") setSelectedId(data.documentId);
       setReconciliation(null);setExpenseReport(null);setCancelledHistory([]);setHistoryCursor(null);
       if(payload.action==='delete-account') {
@@ -365,23 +370,23 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
       setCancelledHistory(rows=>append?[...rows,...data.history]:data.history);setHistoryCursor(data.nextCursor);
     }catch(cause){setError(cause instanceof Error?cause.message:'دریافت سابقه انجام نشد.');}finally{setHistoryLoading(false);}
   };
-  const exportLedger = async (filtered=false) => {
+  const exportLedger = async () => {
     if (!selected || !ready) return;
     setError("");
     try {
       const period=financeLedgerWindow(selected,ledger,ledgerFrom,ledgerTo);
-      if(filtered){const ids=new Set(visibleLedger.map(row=>row.id));period.rows=period.rows.filter(row=>ids.has(row.id));}
+      period.rows=financeLedgerSelection(ledger,{accountId:selectedId,search:ledgerSearch,category:ledgerCategory,from:ledgerFrom,to:ledgerTo});
       const xlsx=await loadXlsx();
       const sheet=xlsx.utils.aoa_to_sheet([
-        ["دفتر گردش حساب",selected.name,"واحد مبالغ","ریال","از تاریخ",ledgerFrom||"همه","تا تاریخ",ledgerTo||"همه","دامنه و فیلتر",filtered?`همه نتایج فیلتر؛ جست‌وجو: ${ledgerSearch||"همه"}؛ دسته: ${ledgerCategory||"همه"}`:"کل حساب در بازه"],
-        ["مانده حساب در ابتدای بازه",period.openingBalance,"مانده حساب در پایان بازه",period.closingBalance],
+        ["دفتر گردش حساب",selected.name,"واحد مبالغ","ریال","از تاریخ",ledgerFrom||"همه","تا تاریخ",ledgerTo||"همه","دامنه و فیلتر",`همه نتایج فیلتر؛ جست‌وجو: ${ledgerSearch||"همه"}؛ دسته: ${ledgerCategory||"همه"}؛ ترتیب: جدیدترین گردش، زمان ثبت، شناسه`],
+        ["مانده کل حساب در ابتدای بازه (پیش از فیلتر شرح/دسته)",period.openingBalance,"مانده کل حساب در پایان بازه (پیش از فیلتر شرح/دسته)",period.closingBalance],
         ["ردیف","تاریخ","طرف حساب","شرح","دسته‌بندی","دریافت","پرداخت","مانده پس از گردش","شماره سند","توضیحات","ثبت‌کننده","وضعیت تحویل فاکتور"],
         ...period.rows.map((r,index)=>[index+1,r.transactionDate,r.counterparty,r.description,r.category,r.debit,r.credit,r.runningBalance===null?'نامشخص':r.runningBalance,r.referenceNo,r.notes,r.createdByName,r.invoiceReceived?"فاکتور دریافت شد":"(بدون فاکتور)"])
       ]);
       for(const address of ['B2','D2',...period.rows.flatMap((_,index)=>[`F${index+4}`,`G${index+4}`,`H${index+4}`])]){const cell=sheet[address];if(cell?.t==='n'){cell.z='#,##0';cell.s={...cell.s,numFmt:'#,##0'};}}
       sheet["!bpaHeaderRow"]=2;const book=xlsx.utils.book_new();xlsx.utils.book_append_sheet(book,sheet,"دفتر گردش حساب");
       const rangeLabel=ledgerFrom?`-${ledgerFrom.replaceAll('/','-')}-تا-${ledgerTo.replaceAll('/','-')}`:'';
-      await writeRtlWorkbook(book,`گردش-${selected.name.replace(/[\\/:*?"<>|]/g,"-")}${rangeLabel}${filtered?"-فیلتر":""}.xlsx`);
+      await writeRtlWorkbook(book,`گردش-${selected.name.replace(/[\\/:*?"<>|]/g,"-")}${rangeLabel}${hasLedgerFilters?"-فیلتر":""}.xlsx`);
     } catch(cause) {setError(cause instanceof Error?cause.message:"ساخت خروجی اکسل انجام نشد؛ دوباره تلاش کنید.");}
   };
   const reconcileStatement = async (file?: File) => {
@@ -471,11 +476,11 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
         <legend>{tehran?(record?"ویرایش پرداخت تهران":"پرداخت از تهران"):record?"اصلاح رکورد گردش":"ثبت دریافت / پرداخت"}</legend>
         <p className="muted">{tehran?"پرداخت‌های تهران در دفتر مستقل ثبت می‌شوند و از ماندهٔ تنخواه‌ها کم نمی‌شوند. مبالغ به ریال است.":"مبالغ به ریال است. فقط یکی از دریافت یا پرداخت را وارد کنید."}</p>
         <div className="fields four">
-          {!tehran&&<label>حساب <span className="field-required" aria-hidden="true">*</span><select name="accountId" required defaultValue={record?.accountId || selectedId}>
+          {!tehran&&<label>حساب <span className="field-required" aria-hidden="true">*</span><select name="accountId" required defaultValue={record?.accountId || selectedId} onChange={event=>setTransactionAccountId(event.target.value)}>
             <option value="">انتخاب حساب</option>{accounts.filter(a=>a.isActive || a.id===record?.accountId).map(a=><option key={a.id} value={a.id}>{a.name}{a.isActive?"":" (غیرفعال)"}</option>)}
           </select></label>}
           <JalaliDatePicker label="تاریخ" name="transactionDate" required defaultValue={record?.transactionDate||(tehran?today:undefined)}/>
-          <FinanceCounterpartyPicker initialId={record?.counterpartyId} originalText={record?.counterparty||""} required={tehran} readOnly={!!record}/>
+          {!tehran&&accounts.find(a=>a.id===(transactionAccountId||record?.accountId||selectedId))?.accountType==='petty_cash'?<label>طرف حساب<input name="counterparty" defaultValue={record?.counterparty||""} autoComplete="off" list={pettyCounterpartyListId} placeholder="نام قبلی یا نام تازه"/><datalist id={pettyCounterpartyListId}>{pettyCounterpartySuggestions.map(name=><option key={name} value={name}/>)}</datalist></label>:<FinanceCounterpartyPicker key={transactionAccountId||record?.accountId||selectedId} initialId={!transactionAccountId||transactionAccountId===record?.accountId?record?.counterpartyId:undefined} originalText={!transactionAccountId||transactionAccountId===record?.accountId?record?.counterparty||"":""} required={tehran} readOnly={!!record&&(!transactionAccountId||transactionAccountId===record.accountId)}/>}
           {!tehran&&<label>دسته‌بندی<select name="category" defaultValue={record?.category || ""}><option value="">انتخاب</option>{[...new Set([...categories,...(record?.category?[record.category]:[])])].map(c=><option key={c}>{c}</option>)}</select></label>}
         </div>
         <p className="form-hint">فیلدهای دارای * الزامی‌اند؛ در هر ردیف فقط دریافت یا پرداخت را وارد کنید. واحد مبالغ ریال است.</p>
@@ -562,15 +567,15 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
     </>}
     {tab==="transaction"&&permissions.canRecord&&<article className="panel">{transactionForm()}</article>}
     {tab==="ledger"&&<>
-      <article className="panel finance-ledger-heading"><label>انتخاب حساب یا تنخواه<select value={selectedId} disabled={saving || !!editingTransaction} onChange={e=>chooseAccount(e.target.value)}><option value="">انتخاب حساب</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}{a.isActive?"":" (غیرفعال)"}</option>)}</select></label><details className="finance-export-period"><summary>خروجی اکسل حساب و انتخاب دوره</summary><div className="finance-export-fields"><JalaliDatePicker label="از تاریخ خروجی" value={ledgerFrom} onChange={setLedgerFrom}/><JalaliDatePicker label="تا تاریخ خروجی" value={ledgerTo} onChange={setLedgerTo}/><button className="secondary" type="button" disabled={!ledgerFrom&&!ledgerTo} onClick={()=>{setLedgerFrom('');setLedgerTo('');}}>کل دوره</button><button className="secondary" type="button" disabled={!selected || !ready || saving} onClick={()=>void exportLedger()}>دریافت اکسل دفتر گردش</button><button className="secondary" type="button" disabled={!selected || !ready || saving} onClick={()=>void exportLedger(true)}>دریافت اکسل نتایج فیلتر</button><p className="muted">با انتخاب هر دو تاریخ، فقط گردش همان بازه صادر می‌شود و ماندهٔ ابتدای بازه از گردش‌های قبلی محاسبه می‌شود. با «کل دوره»، همهٔ گردش‌های این حساب صادر می‌شوند.</p></div></details></article>
+      <article className="panel finance-ledger-heading"><label>انتخاب حساب یا تنخواه<select value={selectedId} disabled={saving || !!editingTransaction} onChange={e=>chooseAccount(e.target.value)}><option value="">انتخاب حساب</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}{a.isActive?"":" (غیرفعال)"}</option>)}</select></label><details className="finance-export-period"><summary>خروجی اکسل حساب و انتخاب دوره</summary><div className="finance-export-fields" inert={!!editingTransaction||undefined}><JalaliDatePicker label="از تاریخ دفتر" value={ledgerFrom} onChange={value=>{if(!editingTransaction)setLedgerFrom(value);}}/><JalaliDatePicker label="تا تاریخ دفتر" value={ledgerTo} onChange={value=>{if(!editingTransaction)setLedgerTo(value);}}/><button className="secondary" type="button" disabled={!!editingTransaction||(!ledgerFrom&&!ledgerTo)} onClick={()=>{setLedgerFrom('');setLedgerTo('');}}>کل دوره</button><button className="secondary" type="button" disabled={!selected || !ready || saving || !!ledgerSelection.error} onClick={()=>void exportLedger()}>دریافت اکسل دفتر گردش</button><button className="secondary" type="button" disabled={!selected || !ready || saving || !!ledgerSelection.error} onClick={()=>void exportLedger()}>دریافت اکسل نتایج فیلتر</button><p className="muted">هر دو خروجی، همهٔ نتایج فیلترهای جاری را با ترتیب دفتر و مستقل از صفحه صادر می‌کنند. تاریخ روی دفتر و خروجی اعمال می‌شود؛ «کل دوره» فقط محدودیت تاریخ را پاک می‌کند. مانده‌های ابتدا و انتهای بازه مربوط به کل حساب‌اند، پیش از فیلتر شرح و دسته.</p></div></details></article>
       {selected&&<><h2>گردش و مانده {selected.name}</h2><p className="muted">مانده و جمع‌های زیر مربوط به کل حساب‌اند.</p><div className="report-kpis">
         {[["موجودی فعلی",selected.balance],["مانده آغازین",selected.openingBalance],["جمع دریافت",ledger.reduce((n,r)=>n+Number(r.debit),0)],["جمع پرداخت",ledger.reduce((n,r)=>n+Number(r.credit),0)]].map(([label,amount])=><article className="panel" key={String(label)}><span>{label}</span><strong className={ready&&Number(amount)<0?"red-text":undefined}>{ready?formatFinanceNumber(amount):"…"}</strong><small>ریال{ready&&Number(amount)<0?" · مانده منفی":""}</small></article>)}
       </div></>}
-      <div className="panel finance-ledger-filters" role="search" aria-label="فیلتر گردش حساب"><label>جست‌وجو در گردش حساب<input type="search" value={ledgerSearch} disabled={!!editingTransaction} onChange={e=>{setLedgerSearch(e.target.value);setLedgerLimit(10);}} placeholder="شرح، طرف حساب، دسته، تاریخ یا شماره سند"/></label><label>دسته‌بندی<select value={ledgerCategory} disabled={!!editingTransaction} onChange={event=>{setLedgerCategory(event.target.value);setLedgerLimit(10);}}><option value="">همه دسته‌ها</option>{Array.from(new Set(ledger.map(row=>row.category))).filter(Boolean).sort((a,b)=>a.localeCompare(b,'fa')).map(category=><option key={category}>{category}</option>)}</select></label><button type="button" className="secondary" disabled={!!editingTransaction||(!ledgerSearch&&!ledgerCategory)} onClick={()=>{setLedgerSearch("");setLedgerCategory("");setLedgerLimit(10);}}>پاک‌کردن فیلترها</button><p className="muted">{ready ? <>نمایش {formatFinanceNumber(displayedLedger.length)} ردیف از {formatFinanceNumber(visibleLedger.length)} نتیجهٔ جست‌وجو و {formatFinanceNumber(ledger.length)} گردش این حساب؛ مانده مربوط به کل حساب است؛ خروجی «نتایج فیلتر» همه نتایج جست‌وجو/دسته در بازه خروجی و «دفتر گردش» کل حساب در همان بازه را شامل می‌شود.</> : "در حال دریافت گردش این حساب…"}</p>{(!!ledgerSearch.trim()||!!ledgerCategory)&&<div className="finance-filter-totals" role="status" aria-busy={!ready}>{ready?<><b>جمع نتایج فیلتر</b><span>{formatFinanceNumber(visibleLedger.length)} گردش</span><span>دریافت: {formatFinanceNumber(visibleLedger.reduce((sum,row)=>sum+Number(row.debit),0))} ریال</span><span>پرداخت: {formatFinanceNumber(visibleLedger.reduce((sum,row)=>sum+Number(row.credit),0))} ریال</span></>:<span>جمع نتایج تا دریافت موفق فهرست در دسترس نیست.</span>}</div>}{editingTransaction&&<p className="muted">ابتدا اصلاح گردش را ذخیره کنید یا انصراف دهید؛ فیلترها هنگام ویرایش ثابت می‌مانند. هنگام دریافت دوباره، ارقام قبلی تا پایان دریافت نمایش داده می‌شوند.</p>}</div>
+      <div className="panel finance-ledger-filters" role="search" aria-label="فیلتر گردش حساب"><label>جست‌وجو در گردش حساب<input type="search" value={ledgerSearch} disabled={!!editingTransaction} onChange={e=>{setLedgerSearch(e.target.value);setLedgerLimit(10);}} placeholder="شرح، طرف حساب، دسته، تاریخ یا شماره سند"/></label><label>دسته‌بندی<select value={ledgerCategory} disabled={!!editingTransaction} onChange={event=>{setLedgerCategory(event.target.value);setLedgerLimit(10);}}><option value="">همه دسته‌ها</option>{Array.from(new Set(ledger.map(row=>row.category))).filter(Boolean).sort((a,b)=>a.localeCompare(b,'fa')).map(category=><option key={category}>{category}</option>)}</select></label><button type="button" className="secondary" disabled={!!editingTransaction||(!hasLedgerFilters)} onClick={()=>{setLedgerSearch("");setLedgerCategory("");setLedgerFrom("");setLedgerTo("");setLedgerLimit(10);}}>پاک‌کردن فیلترها</button><p className="muted">{ready ? <>نمایش {formatFinanceNumber(displayedLedger.length)} ردیف از {formatFinanceNumber(visibleLedger.length)} نتیجهٔ جست‌وجو و {formatFinanceNumber(ledger.length)} گردش این حساب؛ مانده هر ردیف مربوط به کل حساب است؛ هر دو خروجی تمام نتایج همین فیلترها را با ترتیب دفتر، مستقل از صفحه، شامل می‌شوند.</> : "در حال دریافت گردش این حساب…"}</p>{ledgerSelection.error&&<p className="form-error" role="alert">{ledgerSelection.error}</p>}{hasLedgerFilters&&!ledgerSelection.error&&<div className="finance-filter-totals" role="status" aria-busy={!ready}>{ready?<><b>جمع نتایج فیلتر</b><span>{formatFinanceNumber(visibleLedger.length)} گردش</span><span>دریافت: {formatFinanceNumber(visibleLedger.reduce((sum,row)=>sum+Number(row.debit),0))} ریال</span><span>پرداخت: {formatFinanceNumber(visibleLedger.reduce((sum,row)=>sum+Number(row.credit),0))} ریال</span></>:<span>جمع نتایج تا دریافت موفق فهرست در دسترس نیست.</span>}</div>}{editingTransaction&&<p className="muted">ابتدا اصلاح گردش را ذخیره کنید یا انصراف دهید؛ فیلترها هنگام ویرایش ثابت می‌مانند. هنگام دریافت دوباره، ارقام قبلی تا پایان دریافت نمایش داده می‌شوند.</p>}</div>
       <article className="panel table-panel"><div className="panel-head"><div><h3>دفتر گردش حساب{selected?` ${selected.name}`:""}</h3><p>جدیدترین گردش در بالا است؛ مانده هر ردیف پس از همان گردش محاسبه شده است. همه مبالغ به ریال.</p></div></div><div className="responsive-table"><SortableTable className="mobile-card-table finance-ledger-table">
         <thead><tr><th>ردیف</th><th>تاریخ</th><th>طرف حساب</th><th>شرح / دسته</th><th>دریافت</th><th>پرداخت</th><th>مانده</th><th>سند / ثبت‌کننده</th><th>تحویل فاکتور</th><th>عملیات</th></tr></thead>
         <tbody>{displayedLedger.map((row,index)=><Fragment key={row.id}><tr className={expandedLedger.has(row.id)?"finance-row-expanded":""}><td data-label="ردیف">{formatFinanceNumber(effectiveLedgerPage*ledgerLimit+index+1)}</td><td data-label="تاریخ">{displayDigits(row.transactionDate)}</td><td data-label="طرف حساب">{row.counterparty || "—"}</td><td data-label="شرح / دسته"><b>{row.description}</b>{row.isOfficialInvoice&&<small className="badge blue">فاکتور رسمی</small>}<small className="table-subline">{row.category}</small>{row.notes&&<small className="table-subline">{row.notes}</small>}</td><td data-label="دریافت" className="green-text">{formatFinanceNumber(row.debit)}</td><td data-label="پرداخت" className="red-text">{formatFinanceNumber(row.credit)}</td><td data-label="مانده" className={Number(row.runningBalance)<0?"red-text":undefined}>{formatFinanceNumber(row.runningBalance)}</td><td data-label="سند / ثبت‌کننده">{row.referenceNo || "—"}<small className="table-subline">{row.createdByName}</small></td><td data-label="تحویل فاکتور"><label className="finance-invoice-received"><input type="checkbox" checked={Boolean(row.invoiceReceived)} disabled={!permissions.canManage || row.can_edit===false || saving || deleting || !!editingTransaction} aria-label={`فاکتور دریافت شد؛ ${row.description}؛ ${row.referenceNo || row.id}`} onChange={e=>void mutate({action:"set-invoice-received",id:row.id,expectedRevision:row.revision,invoiceReceived:e.target.checked})}/><span>فاکتور دریافت شد</span></label>{!row.invoiceReceived&&<small className="table-subline">بدون فاکتور</small>}</td><td data-label="عملیات">{permissions.canManage?<div className="finance-row-actions"><button className="secondary" type="button" aria-label={`ویرایش گردش ${row.description}`} disabled={saving} onClick={()=>setEditingTransaction(row)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving || deleting} aria-label={`ابطال گردش ${row.description}`} onClick={()=>void deleteRecord(row,false)}>ابطال</button></div>:"فقط مشاهده"}<button type="button" className="secondary finance-row-toggle" aria-expanded={expandedLedger.has(row.id)} aria-label={`جزئیات گردش ${row.description}`} onClick={()=>setExpandedLedger(previous=>{const next=new Set(previous);next.has(row.id)?next.delete(row.id):next.add(row.id);return next;})}>{expandedLedger.has(row.id)?"بستن جزئیات":"جزئیات بیشتر"}</button></td></tr>{editingTransaction?.id===row.id&&<tr className="finance-edit-row"><td colSpan={10}>{transactionForm(editingTransaction)}</td></tr>}</Fragment>)}
-        {!visibleLedger.length&&<tr><td colSpan={10} className="empty-cell">{loading?"در حال دریافت گردش…":!ready?"اطلاعات حساب دریافت نشد.":selected?(ledger.length?"گردشی مطابق جست‌وجو پیدا نشد.":"برای این حساب هنوز گردشی ثبت نشده است."):"حساب یا تنخواه را انتخاب کنید."}</td></tr>}</tbody>
+        {!visibleLedger.length&&<tr><td colSpan={10} className="empty-cell">{ledgerSelection.error?"بازهٔ تاریخ دفتر را اصلاح کنید.":loading?"در حال دریافت گردش…":!ready?"اطلاعات حساب دریافت نشد.":selected?(ledger.length?"گردشی مطابق جست‌وجو پیدا نشد.":"برای این حساب هنوز گردشی ثبت نشده است."):"حساب یا تنخواه را انتخاب کنید."}</td></tr>}</tbody>
       </SortableTable></div><nav className="finance-ledger-pagination" aria-label="صفحه‌بندی دفتر گردش"><label>تعداد ردیف دفتر در صفحه<select aria-label="تعداد ردیف دفتر در صفحه" value={ledgerLimit} disabled={!!editingTransaction} onChange={event=>setLedgerLimit(Number(event.target.value))}>{Array.from(new Set([10,25,50,100,ledgerLimit])).sort((a,b)=>a-b).map(size=><option key={size} value={size}>{formatFinanceNumber(size)}</option>)}</select></label><button className="secondary" type="button" aria-label="اولین صفحه دفتر" disabled={!!editingTransaction||effectiveLedgerPage===0} onClick={()=>setLedgerPage(0)}>اول</button><button className="secondary" type="button" aria-label="صفحه قبلی دفتر" disabled={!!editingTransaction||effectiveLedgerPage===0} onClick={()=>setLedgerPage(effectiveLedgerPage-1)}>قبلی</button><span role="status">صفحه {formatFinanceNumber(effectiveLedgerPage+1)} از {formatFinanceNumber(ledgerPageCount)}</span><button className="secondary" type="button" aria-label="صفحه بعدی دفتر" disabled={!!editingTransaction||effectiveLedgerPage>=ledgerPageCount-1} onClick={()=>setLedgerPage(effectiveLedgerPage+1)}>بعدی</button><button className="secondary" type="button" aria-label="آخرین صفحه دفتر" disabled={!!editingTransaction||effectiveLedgerPage>=ledgerPageCount-1} onClick={()=>setLedgerPage(ledgerPageCount-1)}>آخر</button></nav>{effectiveLedgerPage===0&&displayedLedger.length<visibleLedger.length&&<div className="finance-ledger-more"><button className="secondary" type="button" onClick={()=>setLedgerLimit(limit=>limit+10)}>نمایش ۱۰ گردش دیگر</button></div>}</article>
     </>}
       {tab==="reconciliation"&&<BankReconciliationPanel accounts={accounts}/>}

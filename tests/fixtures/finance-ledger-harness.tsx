@@ -12,6 +12,11 @@ const accounts=[
  {id:'B',accountType:'bank',name:'بانک آزمایشی',bankName:'',accountNo:'',cardNo:'',iban:'',openingBalance:50000,isActive:1,balance:50000,revision:'b'},
 ];
 let transactions=Array.from({length:75},(_,index)=>({id:`TX-${index+1}`,accountId:'A',accountName:'تنخواه آزمایشی',transactionDate:'1405/07/03',transactionType:'payment',counterparty:`طرف حساب ${index+1}`,description:index===74?'ردیف قدیمی قابل جست‌وجو':`پرداخت آزمایشی ${index+1}`,category:'آزمایشی',debit:0,credit:1000,referenceNo:`REF-${index+1}`,notes:'',createdByName:'کاربر آزمایشی',createdAt:'2026-09-25',runningBalance:25000+index*1000,invoiceReceived:false,revision:`r-${index+1}`}));
+if(new URLSearchParams(location.search).has('fin04')){
+ transactions=Array.from({length:120},(_,i)=>({...transactions[0],id:`F-${String(i+1).padStart(3,'0')}`,transactionDate:`1405/07/0${Math.floor(i/40)+1}`,description:`تراکنش ویژه ${i+1}`,category:i%2===0?'هدف':'دیگر',credit:100,referenceNo:`D-${i+1}`,createdAt:'2026-10-01',runningBalance:100000-(i+1)*100}));
+ transactions.push({...transactions[0],id:'FOREIGN',accountId:'B',description:'تراکنش ویژه بانک'}, {...transactions[0],id:'CANCELLED',status:'cancelled'} as typeof transactions[number]);
+ accounts[0].balance=88000;
+}
 let draftFailed=false;
 let history:typeof transactions=[];
 window.fetch=async(input,init)=>{

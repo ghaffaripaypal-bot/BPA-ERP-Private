@@ -48,6 +48,25 @@ export function leaveScopeFence(db, user, access, personnelId, purpose = 'leave'
 
 export const canAccessLeavePerson = (access, personnelId) => Boolean(access.all || (Array.isArray(access.personnelIds) ? access.personnelIds.includes(personnelId) : access.personnelId && access.personnelId === personnelId));
 
+// Leave registration is narrower than team visibility and other HR operations.
+export function leaveRegistrationAccess(readAccess, canWrite) {
+  const personnelIds = readAccess.all || !readAccess.personnelId ? [] : [readAccess.personnelId];
+  return {all: readAccess.all, personnelId: readAccess.personnelId, personnelIds,
+    canEdit: Boolean(canWrite && (readAccess.all || personnelIds.length))};
+}
+
+export function leaveRegistrationFence(db, user, access, personnelId, allowInactive = false) {
+  const target = 'EXISTS(SELECT 1 FROM personnel WHERE id=? AND (is_active=1 OR ?=1))';
+  if (access.all) return db.prepare(`SELECT CASE WHEN ${target} THEN 1 ELSE json('HR_SCOPE_CONFLICT') END`).bind(personnelId, Number(allowInactive));
+  return db.prepare(`SELECT CASE WHEN
+    (SELECT COUNT(*) FROM daily_report_penalty_links WHERE user_id=?)=1
+    AND EXISTS(SELECT 1 FROM daily_report_penalty_links WHERE user_id=? AND personnel_id=?)
+    AND (SELECT COUNT(*) FROM daily_report_penalty_links WHERE personnel_id=?)=1
+    AND ${target}
+    THEN 1 ELSE json('HR_SCOPE_CONFLICT') END`)
+    .bind(user.id,user.id,personnelId,personnelId,personnelId,Number(allowInactive));
+}
+
 export function newHrRecordNotification(db, user, kind, id) {
   if (user.id === 'usr-0a582200-0') return [];
   return [db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view)

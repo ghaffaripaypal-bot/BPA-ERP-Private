@@ -15,13 +15,16 @@ import {manualAttendanceImportFence,decorateManualAttendance} from "../../lib/ma
 import { advanceRevision } from "../../lib/payroll-advance.mjs";
 import { parseIntegerInput } from "../../lib/integer-input.mjs";
 
-import { resolveLeaveAccess, canAccessLeavePerson, leaveScopeFence, scopeLeaveResponse, payrollLeaveWriteValues, attendanceLeaveWriteValues, isPrivateLeaveStatus, newHrRecordNotification } from "../../lib/leave-access.mjs";
+import { resolveLeaveAccess, canAccessLeavePerson, leaveRegistrationAccess, leaveRegistrationFence, scopeLeaveResponse, payrollLeaveWriteValues, attendanceLeaveWriteValues, isPrivateLeaveStatus, newHrRecordNotification } from "../../lib/leave-access.mjs";
 
 const personnelSeeds = authoritativePersonnel;
 const privateAttendanceStatusSql=["مرخصی","استعلاجی","استحقاقی","تشویقی","غیبت","leave","sick","absence"].map(value=>`lower(attendance_records.status) LIKE '%${value}%'`).join(" OR ");
 
 async function leaveAccess(d1: D1Database, user: Awaited<ReturnType<typeof requireSessionUser>>) {
-  return resolveLeaveAccess(d1, user, await hasRolePermission(user,"leave","record") || await hasRolePermission(user,"payroll","record") || await hasRolePermission(user,"payroll","edit"));
+  const canRecord=await hasRolePermission(user,"leave","record") || await hasRolePermission(user,"payroll","record");
+  const read=await resolveLeaveAccess(d1,user,canRecord || await hasRolePermission(user,"payroll","edit"));
+  const write=leaveRegistrationAccess(read,read.canEdit);
+  return {...read,write,canCreate:Boolean(canRecord&&write.canEdit),writeScope:{all:write.all,personnelIds:write.personnelIds}};
 }
 
 function number(payload: Record<string, unknown>, key: string) {
@@ -300,7 +303,7 @@ async function responseData(d1: D1Database, includePayroll: boolean, access: Awa
     const balance=leaveBalance(row.leaveDays,row.leaveMinutes);
     return {...row,leaveDays:balance.days,leaveMinutes:balance.totalMinutes%LEAVE_DAY_MINUTES};
   });
-  return scopeLeaveResponse({ ...(page?{pagination:{...page,hasMore}}:complete?{snapshotComplete:true}:{}),leaveBalances:await scopedLeaveBalances(d1,access),canManageLeaveEntitlements:access.all,dailyReportPenalties:includePayroll?await reportPenaltyData(d1):[],personnel: normalizedPersonnel, shifts: shifts.results, payrollEntries: normalizedPayroll,
+  return scopeLeaveResponse({ leaveWriteScope:access.writeScope,...(page?{pagination:{...page,hasMore}}:complete?{snapshotComplete:true}:{}),leaveBalances:await scopedLeaveBalances(d1,access),canManageLeaveEntitlements:access.all,dailyReportPenalties:includePayroll?await reportPenaltyData(d1):[],personnel: normalizedPersonnel, shifts: shifts.results, payrollEntries: normalizedPayroll,
     attendance: await decorateManualAttendance(d1,attendance.results), leaves: leaves.results.map(row=>({...row,revision:leaveRevision(row)})), advances: advances.results.map(row=>({...row,revision:advanceRevision(row)})), importBatches: importBatches.results }, access);
 }
 
@@ -312,8 +315,8 @@ async function responseLeaveData(d1: D1Database, access: Awaited<ReturnType<type
     COALESCE(NULLIF(leave_end_date,''),leave_date) as leaveEndDate,duration_days as durationDays,covered_dates as coveredDates,
     start_time as startTime,end_time as endTime,minutes,notes,status,created_by_name as createdByName,created_at as createdAt, (SELECT annual_minutes FROM personnel_leave_allocations a WHERE a.leave_id=personnel_leaves.id) AS annualMinutes,(SELECT unpaid_minutes FROM personnel_leave_allocations a WHERE a.leave_id=personnel_leaves.id) AS unpaidMinutes
     FROM personnel_leaves ORDER BY leave_date DESC,created_at DESC,id`).all();
-  return {...scopeLeaveResponse({leaveBalances:await scopedLeaveBalances(d1,access),canManageLeaveEntitlements:access.all,personnel:sortPersonnel(personnel.results),leaves:leaves.results.map(row=>({...row,revision:leaveRevision(row)})),
-    }, access, true), permissions:{canManage:false,canRecord:access.canEdit,canEditPersonnel:false,canEditLeaves:access.canEdit}};
+  return {...scopeLeaveResponse({leaveWriteScope:access.writeScope,leaveBalances:await scopedLeaveBalances(d1,access),canManageLeaveEntitlements:access.all,personnel:sortPersonnel(personnel.results),leaves:leaves.results.map(row=>({...row,revision:leaveRevision(row)})),
+    }, access, true), permissions:{canManage:false,canRecord:access.canEdit,canEditPersonnel:false,canEditLeaves:access.write.canEdit,canCreateLeaves:access.canCreate}};
 }
 
 export async function GET(request: Request) {
@@ -337,7 +340,7 @@ export async function GET(request: Request) {
     if (!canUseOperationalDirectory) return Response.json({ error: "دسترسی مشاهده فهرست عملیاتی پرسنل برای این نقش فعال نیست." }, { status: 403 });
     const canEditPersonnel = await hasRolePermission(user, "payroll", "edit");
     const access=await leaveAccess(d1,user);
-    return Response.json({ ...(await responseData(d1, includePayroll, access,page,!page&&new URL(request.url).searchParams.get("complete")==="1")), permissions: { canManage: includePayroll, canRecord: await hasRolePermission(user,"payroll","record"), canEditPersonnel, canEditLeaves: access.canEdit } });
+    return Response.json({ ...(await responseData(d1, includePayroll, access,page,!page&&new URL(request.url).searchParams.get("complete")==="1")), permissions: { canManage: includePayroll, canRecord: await hasRolePermission(user,"payroll","record"), canEditPersonnel, canEditLeaves: access.write.canEdit,canCreateLeaves:access.canCreate } });
   } catch (error) {
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت اطلاعات پرسنل و حقوق انجام نشد." }, { status });
@@ -425,11 +428,11 @@ export async function POST(request: Request) {
         leave_type as leaveType,leave_category as leaveCategory,leave_date as leaveDate,COALESCE(NULLIF(leave_end_date,''),leave_date) as leaveEndDate,
         duration_days as durationDays,covered_dates as coveredDates,start_time as startTime,end_time as endTime,minutes,notes,status,
         created_by_name as createdByName,created_at as createdAt,created_by_user_id as createdByUserId FROM personnel_leaves WHERE id=?`).bind(id).first<any>();
-      if(!access.canEdit || (before && !canAccessLeavePerson(access,before.personnelId)) || (action!=="cancel-leave" && !canAccessLeavePerson(access,text(payload,"personnelId"))))return Response.json({error:"دسترسی مرخصی این پرسنل فعال نیست."},{status:403});
+      if(!access.write.canEdit || (before && !canAccessLeavePerson(access.write,before.personnelId)) || (action!=="cancel-leave" && !canAccessLeavePerson(access.write,text(payload,"personnelId"))))return Response.json({error:"دسترسی ثبت یا ویرایش مرخصی این پرسنل فعال نیست."},{status:403});
       if(action!=="save-leave"&&!before)return Response.json({error:"سابقه مرخصی پیدا نشد."},{status:404});
       if(before&&(before.status!=="registered"||text(payload,"expectedRevision")!==leaveRevision(before)))return Response.json({error:"سابقه تغییر کرده یا حذف شده است؛ فهرست را تازه کنید."},{status:409});
       const scopeIds=[...new Set([before?.personnelId,action!=="cancel-leave"?text(payload,"personnelId"):""].filter(Boolean))];
-      const statements: D1PreparedStatement[]=scopeIds.map(personnelId=>leaveScopeFence(d1,user,access,personnelId));
+      const statements: D1PreparedStatement[]=scopeIds.map(personnelId=>leaveRegistrationFence(d1,user,access.write,personnelId,personnelId===before?.personnelId));
       if(before)statements.push(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM personnel_leaves WHERE id=?
         AND personnel_id=? AND personnel_name=? AND leave_type=? AND leave_category=? AND leave_date=?
         AND COALESCE(NULLIF(leave_end_date,''),leave_date)=? AND duration_days=? AND covered_dates=?
@@ -692,7 +695,7 @@ export async function POST(request: Request) {
 
     const includePayroll=await hasRolePermission(user,"payroll","view");
     if(!includePayroll||new URL(request.url).searchParams.get("scope")==="leaves")return Response.json({...await responseLeaveData(d1,access),operationSummary});
-    return Response.json({ ...(await responseData(d1, true,access)), permissions: { canManage: includePayroll, canRecord: await hasRolePermission(user,"payroll","record"), canEditPersonnel: await hasRolePermission(user,"payroll","edit"), canEditLeaves: access.canEdit }, operationSummary });
+    return Response.json({ ...(await responseData(d1, true,access)), permissions: { canManage: includePayroll, canRecord: await hasRolePermission(user,"payroll","record"), canEditPersonnel: await hasRolePermission(user,"payroll","edit"), canEditLeaves: access.write.canEdit,canCreateLeaves:access.canCreate }, operationSummary });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     const status = message === "AUTH_REQUIRED" ? 401 : message === "ROLE_PERMISSION_DENIED" ? 403 : (message.includes("LEAVE_CONFLICT")||message.includes("ADVANCE_CONFLICT")||message.includes("REPORT_FINE_CONFLICT")||message.includes("malformed JSON")) ? 409 : 500;
