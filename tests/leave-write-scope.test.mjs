@@ -1,0 +1,105 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync,readdirSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import ts from 'typescript';
+
+const root=new URL('../',import.meta.url),moduleUrl=text=>'data:text/javascript;base64,'+Buffer.from(text).toString('base64');
+let db,actor,denied,beforeWrite;
+const adapter={prepare(sql){let args=[];return {sql,bind(...values){args=values;return this;},async first(){return db.prepare(sql).get(...args)??null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){return {meta:{changes:db.prepare(sql).run(...args).changes}};}};},async batch(statements){
+ if(beforeWrite&&statements.some(row=>/INSERT INTO personnel_leaves|UPDATE personnel_leaves/.test(row.sql))){const hook=beforeWrite;beforeWrite=null;hook();}
+ db.exec('BEGIN');try{const results=[];for(const row of statements)results.push(/^\s*(SELECT|PRAGMA)/i.test(row.sql)?await row.all():await row.run());db.exec('COMMIT');return results;}catch(error){db.exec('ROLLBACK');throw error;}
+}};
+globalThis.__fin17={adapter,get user(){return actor;},can:(view,action)=>!denied.has(view+':'+action)};
+let source=readFileSync(new URL('app/api/payroll/route.ts',root),'utf8')
+ .replace('"../../../db"',JSON.stringify(moduleUrl('export const getD1=()=>globalThis.__fin17.adapter;')))
+ .replace('"../../../db/auth"',JSON.stringify(moduleUrl("export const requireSessionUser=async()=>globalThis.__fin17.user;export const hasRolePermission=async(u,v,a='view')=>globalThis.__fin17.can(v,a);export const requireRolePermission=async(u,v,a)=>{if(!await hasRolePermission(u,v,a))throw Error('ROLE_PERMISSION_DENIED');};")))
+ .replace('"../../../db/audit"',JSON.stringify(moduleUrl('export const writeAudit=async()=>{};')))
+ .replace('"../../../db/personnel-source.mjs"',JSON.stringify(moduleUrl('export const authoritativePersonnel=[];export const personnelAssemblyEligible=()=>false;')))
+ .replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,path)=>JSON.stringify(new URL(path,new URL('app/api/payroll/route.ts',root)).href));
+const api=await import(moduleUrl(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));
+const get=async(scope='leaves')=>api.GET(new Request('http://local.invalid/api/payroll'+(scope?'?scope='+scope:'')));
+const post=payload=>api.POST(new Request('http://local.invalid/api/payroll?scope=leaves',{method:'POST',body:JSON.stringify(payload)}));
+const leave=(personnelId,date='1405/07/23')=>({action:'save-leave',personnelId,leaveType:'daily',leaveCategory:'annual',leaveDate:date});
+async function fixture(id='employee'){
+ db?.close();db=new DatabaseSync(':memory:');denied=new Set();beforeWrite=null;
+ actor={id:'usr-milad-zamani',roleTitle:'آزمون',displayName:'آزمون'};
+ for(const file of readdirSync(new URL('drizzle/',root)).filter(file=>/^\d{4}_.+\.sql$/.test(file)).sort())db.exec(readFileSync(new URL('drizzle/'+file,root),'utf8'));
+ assert.equal((await get()).status,200);
+ db.exec("INSERT INTO personnel(id,personnel_no,full_name,department,job_title,is_active) VALUES('SELF','101','شخص خود','انبار','اپراتور',1),('OTHER','202','شخص دیگر','انبار','اپراتور',1),('PER-HR-007','303','عضو تیم ساختگی','مونتاژ','اپراتور',1),('PER-HR-008','308','عضو تیم ساختگی دوم','مونتاژ','اپراتور',1),('WORKFORCE','404','نیروی ساختگی','تزریق','تزریق کار',1),('INACTIVE','505','شخص بایگانی','انبار','اپراتور',0)");
+ db.prepare("INSERT INTO daily_report_penalty_links(user_id,personnel_id,source) VALUES(?,'SELF','synthetic-local-test')").run(id);
+ assert.equal((await post(leave('SELF','1405/07/20'))).status,200);
+ assert.equal((await post(leave('PER-HR-007','1405/07/20'))).status,200);
+ actor={id,roleTitle:'مدیر تولید',displayName:'فاطمه رستمی'};
+}
+const snapshot=()=>JSON.stringify(['personnel_leaves','personnel_leave_allocations','audit_events','user_notifications'].map(table=>db.prepare('SELECT * FROM '+table+' ORDER BY rowid').all()));
+
+test('FIN17 fixed manager and Rostami record others, while all response shapes expose the same explicit write scope',async()=>{
+ for(const id of ['usr-milad-zamani','usr-0a582200-0']){
+  await fixture(id);for(const scope of ['leaves','']){const data=await(await get(scope)).json();assert.equal(data.leaveWriteScope.all,true);assert.equal(data.permissions.canEditLeaves,true);}
+  const response=await post(leave('OTHER'));assert.equal(response.status,200,await response.clone().text());assert.equal((await response.json()).leaveWriteScope.all,true);
+  denied.add('leave:record');denied.add('payroll:record');assert.equal((await post(leave('OTHER','1405/07/24'))).status,403);
+ }
+});
+
+test('FIN17 supervisor team and workforce remain readable but only own linked person is writable',async()=>{
+ for(const [id,visible] of [['usr-abdoli','PER-HR-007'],['usr-karimi','PER-HR-008'],['usr-azizi','WORKFORCE']]){
+  await fixture(id);const data=await(await get()).json();assert.ok(data.leavePersonnel.some(row=>row.id===visible));
+  assert.deepEqual(data.leaveWriteScope,{all:false,personnelIds:['SELF']});
+  const before=snapshot();assert.equal((await post(leave(visible))).status,403);assert.equal(snapshot(),before);
+  const own=await post(leave('SELF'));assert.equal(own.status,200,await own.clone().text());assert.deepEqual((await own.json()).leaveWriteScope,{all:false,personnelIds:['SELF']});
+ }
+});
+
+test('FIN17 team leave update, cancel and retarget cannot bypass own-only writes, and own revision/audit still work',async()=>{
+ await fixture('usr-abdoli');let data=await(await get()).json(),own=data.leaves.find(row=>row.personnelId==='SELF'),other=data.leaves.find(row=>row.personnelId==='PER-HR-007');
+ const before=snapshot();
+ for(const payload of [{...leave('PER-HR-007'),action:'update-leave',id:other.id,expectedRevision:other.revision},{...leave('SELF'),action:'update-leave',id:other.id,expectedRevision:other.revision},{action:'cancel-leave',id:other.id,expectedRevision:other.revision,reason:'آزمون'},{...leave('PER-HR-007'),action:'update-leave',id:own.id,expectedRevision:own.revision}])assert.equal((await post(payload)).status,403);
+ assert.equal(snapshot(),before);
+ const payload={...leave('SELF'),action:'update-leave',id:own.id,expectedRevision:own.revision,notes:'اصلاح مجاز خود'};
+ let response=await post(payload);assert.equal(response.status,200,await response.clone().text());assert.equal((await post(payload)).status,409);
+ own=(await response.json()).leaves.find(row=>row.id===own.id);
+ response=await post({action:'cancel-leave',id:own.id,expectedRevision:own.revision,reason:'اصلاح مجاز'});assert.equal(response.status,200);
+ const audit=db.prepare("SELECT action,before_data,after_data FROM audit_events WHERE entity_id=? ORDER BY rowid").all(own.id);assert.equal(audit.length,3);assert.equal(JSON.parse(audit[1].before_data).notes,'');assert.equal(JSON.parse(audit[1].after_data).notes,'اصلاح مجاز خود');
+});
+
+test('FIN17 forged managerial titles and legacy Rostami alias never grant write access to others',async()=>{
+ for(const id of ['employee','usr-rostami']){await fixture(id);const before=snapshot();assert.equal((await post(leave('OTHER'))).status,403);assert.equal(snapshot(),before);assert.equal((await(await get()).json()).leaveWriteScope.all,false);}
+});
+
+test('FIN17 unlinked and nonunique mappings fail closed even with record grants',async()=>{
+ for(const mode of ['unlinked','duplicateUser','sharedPerson']){
+  await fixture('usr-abdoli');
+  if(mode==='unlinked')db.exec('DELETE FROM daily_report_penalty_links');
+  else{db.exec('DROP TABLE daily_report_penalty_links;CREATE TABLE daily_report_penalty_links(user_id TEXT,personnel_id TEXT,source TEXT)');db.exec("INSERT INTO daily_report_penalty_links VALUES('usr-abdoli','SELF','test')");db.prepare('INSERT INTO daily_report_penalty_links VALUES(?,?,?)').run(mode==='duplicateUser'?'usr-abdoli':'other',mode==='duplicateUser'?'OTHER':'SELF','test');}
+  const data=await(await get()).json();assert.equal(data.permissions.canEditLeaves,false);assert.deepEqual(data.leaveWriteScope,{all:false,personnelIds:[]});const before=snapshot();assert.equal((await post(leave('SELF'))).status,403);assert.equal(snapshot(),before);
+ }
+});
+
+test('FIN17 create update and cancel recheck own identity at commit and roll leave allocation audit and notifications back',async()=>{
+ for(const action of ['save-leave','update-leave','cancel-leave']){
+  await fixture('usr-abdoli');const row=(await(await get()).json()).leaves.find(row=>row.personnelId==='SELF'),before=snapshot();
+  beforeWrite=()=>db.exec("UPDATE daily_report_penalty_links SET personnel_id='OTHER' WHERE user_id='usr-abdoli'");
+  const response=await post(action==='save-leave'?leave('SELF'):{...leave('SELF'),action,id:row.id,expectedRevision:row.revision,reason:'آزمون'});
+  assert.equal(response.status,409,await response.clone().text());assert.equal(snapshot(),before);
+ }
+});
+
+test('FIN17 new and retargeted archived leaves fail but authorized historical edit and cancel remain available',async()=>{
+ await fixture('usr-abdoli');db.exec("UPDATE personnel SET is_active=0 WHERE id='SELF'");
+ assert.equal((await post(leave('SELF'))).status,400);
+ let row=(await(await get('')).json()).leaves.find(row=>row.personnelId==='SELF');
+ let response=await post({...leave('SELF','1405/07/20'),action:'update-leave',id:row.id,expectedRevision:row.revision,notes:'حفظ تاریخی'});assert.equal(response.status,200,await response.clone().text());
+ row=(await response.json()).leaves.find(item=>item.id===row.id);assert.equal((await post({action:'cancel-leave',id:row.id,expectedRevision:row.revision,reason:'تاریخی'})).status,200);
+ actor.id='usr-milad-zamani';row=(await(await get('')).json()).leaves.find(row=>row.personnelId==='PER-HR-007');assert.equal((await post({...leave('INACTIVE'),action:'update-leave',id:row.id,expectedRevision:row.revision})).status,400);
+});
+
+test('FIN17 edit-only grant retains own update and cancel but does not permit creation or another person',async()=>{
+ await fixture('usr-abdoli');denied.add('leave:record');denied.add('payroll:record');
+ const data=await(await get('')).json();assert.equal(data.permissions.canEditLeaves,true);assert.equal(data.permissions.canCreateLeaves,false);
+ let row=data.leaves.find(item=>item.personnelId==='SELF');
+ assert.equal((await post(leave('SELF'))).status,403);
+ assert.equal((await post({...leave('PER-HR-007'),action:'update-leave',id:row.id,expectedRevision:row.revision})).status,403);
+ let response=await post({...leave('SELF'),action:'update-leave',id:row.id,expectedRevision:row.revision,notes:'ویرایش با مجوز قبلی'});assert.equal(response.status,200,await response.clone().text());
+ row=(await response.json()).leaves.find(item=>item.id===row.id);assert.equal((await post({action:'cancel-leave',id:row.id,expectedRevision:row.revision,reason:'اصلاح'})).status,200);
+});

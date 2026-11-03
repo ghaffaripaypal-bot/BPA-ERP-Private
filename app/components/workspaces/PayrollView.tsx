@@ -228,6 +228,7 @@ export function PayrollView({
   useEffect(() => { setTab(leaveOnly?"leaves":initialTab); }, [initialTab,leaveOnly]);
   const [personnel, setPersonnel] = useState<PersonnelRecord[]>([]);
   const [leavePersonnel,setLeavePersonnel]=useState<PersonnelRecord[]>([]);
+  const [leaveWriteScope,setLeaveWriteScope]=useState<{all:boolean;personnelIds:string[]}>({all:false,personnelIds:[]});
   const [shifts, setShifts] = useState<WorkShift[]>([]);
   const [entries, setEntries] = useState<PayrollEntry[]>([]);
   const [dailyReportPenalties,setDailyReportPenalties]=useState<any[]>([]);
@@ -261,6 +262,9 @@ export function PayrollView({
   const [leaveBalances,setLeaveBalances]=useState<EntitlementBalance[]>([]);
   const [canManageLeaveEntitlements,setCanManageLeaveEntitlements]=useState(false);
   const [selectedLeave,setSelectedLeave]=useState<PersonnelLeave|null>(null);
+  const [leavePersonId,setLeavePersonId]=useState('');
+  const [leavePersonQuery,setLeavePersonQuery]=useState('');
+  useEffect(()=>{setLeavePersonId(selectedLeave?.personnelId||'');setLeavePersonQuery('');},[selectedLeave,tab]);
   const [leaveQuery,setLeaveQuery]=useState("");
   const [showCancelledLeaves,setShowCancelledLeaves]=useState(false);
   useEffect(()=>{setSelectedLeave(null);},[tab]);
@@ -283,7 +287,13 @@ export function PayrollView({
     canManage: false, canRecord:false,
     canEditPersonnel: false,
     canEditLeaves: false,
+    canCreateLeaves: false,
   });
+  const canWriteLeavePerson=(id:string)=>Boolean(permissions.canEditLeaves&&(leaveWriteScope.all||leaveWriteScope.personnelIds.includes(id)));
+  const leaveWritePeople=leavePersonnel.filter(person=>canWriteLeavePerson(person.id)&&(Boolean(person.isActive)||person.id===selectedLeave?.personnelId));
+  if(selectedLeave&&canWriteLeavePerson(selectedLeave.personnelId)&&!leaveWritePeople.some(person=>person.id===selectedLeave.personnelId))leaveWritePeople.push({id:selectedLeave.personnelId,fullName:selectedLeave.personnelName,personnelNo:'',isActive:false} as PersonnelRecord);
+  const leavePersonNeedle=normalizeSelectSearch(leavePersonQuery);
+  const leavePersonChoices=leaveWritePeople.filter(person=>person.id===leavePersonId||!leavePersonNeedle||normalizeSelectSearch(`${person.personnelNo} ${person.fullName}`).includes(leavePersonNeedle));
   const [selectedPerson, setSelectedPerson] = useState<PersonnelRecord | null>(
     null,
   );
@@ -340,6 +350,7 @@ export function PayrollView({
         canRecordWork?:boolean;
         personnel?: PersonnelRecord[];
         leavePersonnel?: PersonnelRecord[];
+        leaveWriteScope?:{all:boolean;personnelIds:string[]};
         shifts?: WorkShift[];
         payrollEntries?: PayrollEntry[];
         dailyReportPenalties?:any[];
@@ -349,7 +360,7 @@ export function PayrollView({
         canManageLeaveEntitlements?:boolean;
         advances?: PayrollAdvance[];
         importBatches?: PayrollImportBatch[];
-        permissions?: { canManage: boolean; canRecord:boolean; canEditPersonnel: boolean; canEditLeaves: boolean };
+        permissions?: { canManage: boolean; canRecord:boolean; canEditPersonnel: boolean; canEditLeaves: boolean;canCreateLeaves:boolean };
         error?: string;
       };
       if(!payrollResponses.current.isCurrent(ticket))return;
@@ -358,6 +369,7 @@ export function PayrollView({
       setCanRecordWork(Boolean(data.canRecordWork));
       setPersonnel(sortPersonnel(data.personnel || []));
       setLeavePersonnel(sortPersonnel(data.leavePersonnel || []));
+      setLeaveWriteScope(data.leaveWriteScope||{all:false,personnelIds:[]});
       setShifts(data.shifts || []);
       setEntries(previous=>page>1&&!complete?mergeOperationalRows(previous,data.payrollEntries||[]):data.payrollEntries||[]);
       setDailyReportPenalties(data.dailyReportPenalties||[]);
@@ -368,7 +380,7 @@ export function PayrollView({
       setAdvances(data.advances || []);
       setImportBatches(data.importBatches || []);
       setPermissions(
-        data.permissions || { canManage: false, canRecord:false, canEditPersonnel: false, canEditLeaves: false },
+        data.permissions || { canManage: false, canRecord:false, canEditPersonnel: false, canEditLeaves: false,canCreateLeaves:false },
       );
     } catch (loadError) {
       if(!payrollResponses.current.isCurrent(ticket))return;
@@ -401,6 +413,7 @@ export function PayrollView({
       const data = (await response.json()) as {
         personnel?: PersonnelRecord[];
         leavePersonnel?: PersonnelRecord[];
+        leaveWriteScope?:{all:boolean;personnelIds:string[]};
         shifts?: WorkShift[];
         payrollEntries?: PayrollEntry[];
         dailyReportPenalties?:any[];
@@ -410,7 +423,7 @@ export function PayrollView({
         canManageLeaveEntitlements?:boolean;
         advances?: PayrollAdvance[];
         importBatches?: PayrollImportBatch[];
-        permissions?: { canManage:boolean; canRecord:boolean; canEditPersonnel:boolean; canEditLeaves:boolean };
+        permissions?: { canManage:boolean; canRecord:boolean; canEditPersonnel:boolean; canEditLeaves:boolean;canCreateLeaves:boolean };
         operationSummary?: {
           type?: string;
           totalRows?: number;
@@ -428,6 +441,7 @@ export function PayrollView({
       if (!response.ok) throw new Error(data.error || "ذخیره انجام نشد.");
       setPersonnel(sortPersonnel(data.personnel || []));
       setLeavePersonnel(sortPersonnel(data.leavePersonnel || []));
+      setLeaveWriteScope(data.leaveWriteScope||{all:false,personnelIds:[]});
       setShifts(data.shifts || []);
       setEntries(data.payrollEntries || []);
       setPayrollPage(1);setPayrollHasMore(false);setPayrollComplete((data.attendance?.length||0)<5000);
@@ -540,6 +554,7 @@ export function PayrollView({
   };
   const saveLeave = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if(!canWriteLeavePerson(leavePersonId)||(!selectedLeave&&!permissions.canCreateLeaves)||(selectedLeave&&!canWriteLeavePerson(selectedLeave.personnelId))){setError('دسترسی ثبت یا ویرایش مرخصی این پرسنل فعال نیست.');return;}
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     try {
@@ -560,6 +575,7 @@ export function PayrollView({
       markFormSaved(formElement);
       formElement.reset();
       setSelectedLeave(null);
+      setLeavePersonId('');setLeavePersonQuery('');
       setLeaveType("daily");
       setLeaveStartDate(todayJalali);
       setLeaveEndDate(todayJalali);
@@ -571,6 +587,7 @@ export function PayrollView({
     }
   };
   const editLeave=(leave:PersonnelLeave)=>{
+    if(!canWriteLeavePerson(leave.personnelId))return;
     void requestWorkspaceChange(workspaceRef.current,()=>{
       setSelectedLeave(leave);setLeaveType(leave.leaveType as "daily"|"hourly");
       setLeaveStartDate(leave.leaveDate);setLeaveEndDate(leave.leaveEndDate);
@@ -578,6 +595,7 @@ export function PayrollView({
     });
   };
   const cancelLeave=async(leave:PersonnelLeave)=>{
+    if(!canWriteLeavePerson(leave.personnelId))return;
     const answer=await openDialog({title:"حذف مرخصی",description:`مرخصی «${leave.personnelName}» در ${leave.leaveDate} از محاسبات کنار گذاشته می‌شود؛ رکورد و سابقهٔ ممیزی حفظ می‌شوند.`,tone:"danger",confirmLabel:"حذف از محاسبات",fields:[{name:"reason",label:"دلیل حذف",type:"textarea",required:true}]});
     if(!answer)return;
     try{await mutate({action:"cancel-leave",id:leave.id,expectedRevision:leave.revision,reason:answer.reason});setMessage("مرخصی از محاسبات حذف شد؛ سابقه محفوظ است.");if(selectedLeave?.id===leave.id)setSelectedLeave(null);}
@@ -1399,10 +1417,11 @@ export function PayrollView({
         <div className="personnel-workspace">
           {tab==="leaves"&&<LeaveEntitlement key={leavePersonnel.map(person=>person.id).join('|')} personnel={leavePersonnel} canManage={canManageLeaveEntitlements} embedded initialBalances={leaveBalances} onSaved={()=>void load()}/>}
           <form id="payroll-leave-form" key={`${tab}-${selectedLeave?.id||"new"}`} className="panel warehouse-form" onSubmit={saveLeave}>
-            <fieldset disabled={saving || !permissions.canEditLeaves}><legend>{selectedLeave?"ویرایش سابقه":tab==="absences"?"غیبت":"مرخصی"}</legend>
+            <fieldset disabled={saving || !(selectedLeave?permissions.canEditLeaves:permissions.canCreateLeaves)}><legend>{selectedLeave?"ویرایش سابقه":tab==="absences"?"غیبت":"مرخصی"}</legend>
             <div className="panel-head"><div><h3>{selectedLeave?"ویرایش مرخصی / غیبت":tab==="absences"?"ثبت غیبت پرسنل":"ثبت مرخصی پرسنل"}</h3><p>{tab === "absences" ? "غیبت روزانه یا ساعتی در کارکرد ثبت می‌شود؛ از سهمیهٔ مرخصی استحقاقی کم نمی‌شود. مبلغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شود." : "مرخصی روزانه یک روز یا یک بازه است؛ مرخصی ساعتی با شروع و پایان ثبت می‌شود. هر ۹ ساعت، یک روز مصرف استحقاقی محسوب می‌شود."}</p></div></div>
             <div className="fields four">
-              <label>پرسنل<select name="personnelId" data-searchable-select="true" required defaultValue={selectedLeave?.personnelId||""}><option value="">انتخاب پرسنل</option>{leavePersonnel.filter(person=>Boolean(person.isActive)||person.id===selectedLeave?.personnelId).map(person=><option key={person.id} value={person.id}>{person.personnelNo} · {person.fullName}</option>)}</select></label>
+              <label>جست‌وجوی پرسنل مرخصی<input type="search" aria-label="جست‌وجوی پرسنل مرخصی" placeholder="نام یا کد پرسنلی" value={leavePersonQuery} onChange={event=>setLeavePersonQuery(event.target.value)}/></label>
+              <label>پرسنل<select name="personnelId" required value={leavePersonId} onChange={event=>setLeavePersonId(event.target.value)}><option value="">انتخاب پرسنل</option>{leavePersonChoices.map(person=><option key={person.id} value={person.id}>{person.personnelNo?`${person.personnelNo} · `:''}{person.fullName}</option>)}</select></label>
               <label>واحد ثبت مرخصی / غیبت<select name="leaveType" value={leaveType} onChange={event=>setLeaveType(event.target.value as "daily"|"hourly")}><option value="daily">روزانه</option><option value="hourly">ساعتی</option></select></label>
               {tab!=="absences"&&<label>نوع مرخصی<select name="leaveCategory" defaultValue={selectedLeave?.leaveCategory||"annual"}><option value="annual">استحقاقی — کسر از سهمیه</option><option value="sick">استعلاجی — بدون کسر</option><option value="incentive">تشویقی — بدون کسر</option></select></label>}
               <JalaliDatePicker label={leaveType==="daily"?"از تاریخ":"تاریخ مرخصی"} name="leaveDate" value={leaveStartDate} onChange={value=>{setLeaveStartDate(value);if(leaveType==="hourly"||leaveEndDate<value)setLeaveEndDate(value);}}/>
@@ -1410,7 +1429,7 @@ export function PayrollView({
               <label>توضیحات<input name="notes" defaultValue={selectedLeave?.notes||""}/></label>
             </div>
             {leaveType==="daily"&&<div className={`leave-duration-summary ${jalaliDateRange(leaveStartDate,leaveEndDate).length?"valid":"invalid"}`}>{jalaliDateRange(leaveStartDate,leaveEndDate).length?`${formatNumber(jalaliDateRange(leaveStartDate,leaveEndDate).length)} روز پیوسته از ${displayDigits(leaveStartDate)} تا ${displayDigits(leaveEndDate)}`:"تاریخ پایان باید مساوی یا بعد از شروع باشد؛ بازه حداکثر ۳۶۶ روز است."}</div>}
-            <div className="form-actions">{permissions.canEditLeaves&&<button className="primary" disabled={saving}>{selectedLeave?"ذخیره ویرایش":tab==="absences"?"ثبت غیبت":"ثبت مرخصی"}</button>}{selectedLeave&&<button type="button" className="secondary" onClick={()=>void requestWorkspaceChange(workspaceRef.current,()=>{setSelectedLeave(null);setLeaveType("daily");setLeaveStartDate(todayJalali);setLeaveEndDate(todayJalali);})}>انصراف از ویرایش</button>}</div>
+            <div className="form-actions">{(selectedLeave?permissions.canEditLeaves:permissions.canCreateLeaves)&&<button className="primary" disabled={saving||!canWriteLeavePerson(leavePersonId)}>{selectedLeave?"ذخیره ویرایش":tab==="absences"?"ثبت غیبت":"ثبت مرخصی"}</button>}{selectedLeave&&<button type="button" className="secondary" onClick={()=>void requestWorkspaceChange(workspaceRef.current,()=>{setSelectedLeave(null);setLeaveType("daily");setLeaveStartDate(todayJalali);setLeaveEndDate(todayJalali);})}>انصراف از ویرایش</button>}</div>
           </fieldset></form>
           <article className="panel table-panel payroll-leave-history">
             <div className="panel-head"><div><h3>{tab==="absences"?"سوابق غیبت":"مرخصی‌های ثبت‌شده"}</h3><p>{leaveOnly?"فقط سوابق مجاز این حساب نمایش داده می‌شوند؛ ویرایش و حذف با حفظ سابقه و ثبت علت انجام می‌شود.":"ویرایش و حذف، گزارش مصرف را به‌روز می‌کنند؛ مبالغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شوند."}</p></div><span className="badge blue">{formatNumber(filteredLeaves.length)} سابقه</span></div>
@@ -1424,7 +1443,7 @@ export function PayrollView({
                 <td data-label="ساعت">{leave.leaveType==="hourly"?`${leave.startTime} تا ${leave.endTime}`:"تمام روز"}</td>
                 <td data-label="مدت">{leaveBalanceLabel(leave.leaveType==="daily"?leave.durationDays||1:0,leave.leaveType==="hourly"?leave.minutes:0)}{Number(leave.unpaidMinutes)>0&&<small className="table-subline">بدون حقوق: {formatNumber(leave.unpaidMinutes||0)} دقیقه</small>}</td>
                 <td data-label="مانده فعلی">{(()=>{const balance=leaveBalances.find(row=>row.personnelId===leave.personnelId);return balance?.known?`${formatNumber(balance.availableMinutes??0)} دقیقه`:'نامشخص';})()}</td><td data-label="توضیحات">{leave.notes||"—"}</td><td data-label="ثبت‌کننده / وضعیت">{leave.createdByName}<small className="table-subline">{leave.status==="registered"?"ثبت‌شده":"حذف‌شده از محاسبات"}</small></td>
-                <td data-label="عملیات">{permissions.canEditLeaves&&leave.status==="registered"?<div className="finance-row-actions"><button type="button" className="secondary" disabled={saving} aria-label={`ویرایش مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>editLeave(leave)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving} aria-label={`حذف مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>void cancelLeave(leave)}>حذف</button></div>:"فقط مشاهده"}</td>
+                <td data-label="عملیات">{canWriteLeavePerson(leave.personnelId)&&leave.status==="registered"?<div className="finance-row-actions"><button type="button" className="secondary" disabled={saving} aria-label={`ویرایش مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>editLeave(leave)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving} aria-label={`حذف مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>void cancelLeave(leave)}>حذف</button></div>:"فقط مشاهده"}</td>
               </tr>)}
               {!filteredLeaves.length&&<tr><td colSpan={10} className="empty-cell">سابقه‌ای با این فیلتر وجود ندارد.</td></tr>}
             </tbody></CollectionTable></div>

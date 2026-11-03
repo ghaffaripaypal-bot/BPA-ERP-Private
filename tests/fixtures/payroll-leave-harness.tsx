@@ -4,7 +4,7 @@ import {PayrollView} from '../../app/components/workspaces/PayrollView';
 import {personnelSummary} from '../../app/lib/personnel-summary.mjs';
 import {advanceRevision} from '../../app/lib/payroll-advance.mjs';
 import {hoursToMinutes,leaveRevision} from '../../app/lib/payroll-leave.mjs';
-import {canManageAllLeaves,canAccessLeavePerson,scopeLeaveResponse} from '../../app/lib/leave-access.mjs';
+import {canManageAllLeaves,canAccessLeavePerson,scopeLeaveResponse,leaveRegistrationAccess} from '../../app/lib/leave-access.mjs';
 import '../../app/globals.css';
 import '../../app/appearance.css';
 import '../../app/release-theme.css';
@@ -15,6 +15,7 @@ const canEdit=!new URLSearchParams(location.search).has('readonly');
 const actorMode=new URLSearchParams(location.search).get('actor')||'employee';
 const actor={id:actorMode==='manager'?'usr-milad-zamani':actorMode==='rostami'?'usr-0a582200-0':actorMode==='unlinked'?'unlinked':'employee'};
 const access={all:canManageAllLeaves(actor),personnelId:actorMode==='employee'?'P1':'',canEdit:canEdit&&actorMode!=='unlinked'};
+const writeAccess=leaveRegistrationAccess(access,access.canEdit);
 const personnel=[{id:'P10',personnelNo:'10',fullName:'نفر ده',isActive:1},{id:'P2',personnelNo:'2',fullName:'نفر دو',isActive:1},{id:'P1',personnelNo:'1',fullName:'نفر یک',isActive:1}].map(p=>({...p,department:'مونتاژ',jobTitle:'اپراتور',defaultShiftId:'SHIFT-1'}));
 if(new URLSearchParams(location.search).has('bankCases'))personnel.forEach(p=>Object.assign(p,{iban:'•••• 1234',agreedSalary:97531}));
 if(new URLSearchParams(location.search).has('directoryCases'))personnel.push(...Array.from({length:48},(_,i)=>({...personnel[0],id:`DIR-${i}`,personnelNo:String(100+i),fullName:i===47?'نفر هدف قدیمی':`نفر ساختگی ${i}`})));
@@ -32,7 +33,7 @@ if(new URLSearchParams(location.search).has('recorderCases')){
 }
 let opening:any={asOfDate:'1405/06/01',usedDays:3,usedMinutes:30,notes:'مبنای نمونه'};
 let lastPayload:any=null;
-const data=()=>({...scopeLeaveResponse({personnel,shifts:[],payrollEntries:[],attendance:[],leaves:leaves.map(row=>({...row,revision:leaveRevision(row)})),advances:leaveOnly?[]:advances.map(row=>({...row,revision:advanceRevision(row)})),importBatches:[]},access,leaveOnly),permissions:{canManage:!leaveOnly,canRecord:leaveOnly?access.canEdit:true,canEditPersonnel:!leaveOnly&&canEdit,canEditLeaves:access.canEdit}});
+const data=()=>({...scopeLeaveResponse({leaveWriteScope:{all:writeAccess.all,personnelIds:writeAccess.personnelIds},personnel,shifts:[],payrollEntries:[],attendance:[],leaves:leaves.map(row=>({...row,revision:leaveRevision(row)})),advances:leaveOnly?[]:advances.map(row=>({...row,revision:advanceRevision(row)})),importBatches:[]},access,leaveOnly),permissions:{canManage:!leaveOnly,canRecord:leaveOnly?access.canEdit:true,canEditPersonnel:!leaveOnly&&canEdit,canEditLeaves:writeAccess.canEdit,canCreateLeaves:writeAccess.canEdit}});
 window.fetch=async(input,init={})=>{
  const url=new URL(String(input),location.origin),p=init.method==='POST'?JSON.parse(String(init.body)):null;
  if(p){lastPayload=p;document.querySelector('#last-payload')!.textContent=JSON.stringify(lastPayload,null,2);}
@@ -48,7 +49,7 @@ window.fetch=async(input,init={})=>{
     if(new URLSearchParams(location.search).has('bankCases')){if(p.action==='reveal-personnel-iban')return Response.json({id:p.id,iban:'IR123456789012345678901234'});if(p.action==='save-personnel')return Response.json(data());}
     if(['save-leave','update-leave','cancel-leave'].includes(p.action)){
       const before=leaves.find(row=>row.id===p.id);
-      if(!access.canEdit||(before&&!canAccessLeavePerson(access,before.personnelId))||(p.action!=='cancel-leave'&&!canAccessLeavePerson(access,p.personnelId)))return Response.json({error:'دسترسی ندارید.'},{status:403});
+      if(!writeAccess.canEdit||(before&&!canAccessLeavePerson(writeAccess,before.personnelId))||(p.action!=='cancel-leave'&&!canAccessLeavePerson(writeAccess,p.personnelId)))return Response.json({error:'دسترسی ندارید.'},{status:403});
     }
     if(p.action==='cancel-leave')leaves=leaves.map(row=>row.id===p.id?{...row,status:'cancelled'}:row);
     else if(['save-leave','update-leave'].includes(p.action)){
