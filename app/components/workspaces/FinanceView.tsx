@@ -227,6 +227,8 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
   const [formKey, setFormKey] = useState(0);
   const [editingAccount, setEditingAccount] = useState<FinanceAccount | null>(null);
   const [editingTransaction, setEditingTransaction] = useState<FinanceTransaction | null>(null);
+  const [transactionAccountId,setTransactionAccountId]=useState("");
+  useEffect(()=>setTransactionAccountId(""),[editingTransaction?.id,selectedId,tab,formKey]);
   const [reconcileAccountId, setReconcileAccountId] = useState("");
   const [reconciliation, setReconciliation] = useState<{
     from: string; to: string; bankCount: number; systemCount: number; bankTotal: number; systemTotal: number;
@@ -472,11 +474,11 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
         <legend>{tehran?(record?"ویرایش پرداخت تهران":"پرداخت از تهران"):record?"اصلاح رکورد گردش":"ثبت دریافت / پرداخت"}</legend>
         <p className="muted">{tehran?"پرداخت‌های تهران در دفتر مستقل ثبت می‌شوند و از ماندهٔ تنخواه‌ها کم نمی‌شوند. مبالغ به ریال است.":"مبالغ به ریال است. فقط یکی از دریافت یا پرداخت را وارد کنید."}</p>
         <div className="fields four">
-          {!tehran&&<label>حساب <span className="field-required" aria-hidden="true">*</span><select name="accountId" required defaultValue={record?.accountId || selectedId}>
+          {!tehran&&<label>حساب <span className="field-required" aria-hidden="true">*</span><select name="accountId" required defaultValue={record?.accountId || selectedId} onChange={event=>setTransactionAccountId(event.target.value)}>
             <option value="">انتخاب حساب</option>{accounts.filter(a=>a.isActive || a.id===record?.accountId).map(a=><option key={a.id} value={a.id}>{a.name}{a.isActive?"":" (غیرفعال)"}</option>)}
           </select></label>}
           <JalaliDatePicker label="تاریخ" name="transactionDate" required defaultValue={record?.transactionDate||(tehran?today:undefined)}/>
-          <FinanceCounterpartyPicker initialId={record?.counterpartyId} originalText={record?.counterparty||""} required={tehran} readOnly={!!record}/>
+          {!tehran&&accounts.find(a=>a.id===(transactionAccountId||record?.accountId||selectedId))?.accountType==='petty_cash'?<label>طرف حساب<input name="counterparty" defaultValue={record?.counterparty||""} autoComplete="off"/></label>:<FinanceCounterpartyPicker key={transactionAccountId||record?.accountId||selectedId} initialId={!transactionAccountId||transactionAccountId===record?.accountId?record?.counterpartyId:undefined} originalText={!transactionAccountId||transactionAccountId===record?.accountId?record?.counterparty||"":""} required={tehran} readOnly={!!record&&(!transactionAccountId||transactionAccountId===record.accountId)}/>}
           {!tehran&&<label>دسته‌بندی<select name="category" defaultValue={record?.category || ""}><option value="">انتخاب</option>{[...new Set([...categories,...(record?.category?[record.category]:[])])].map(c=><option key={c}>{c}</option>)}</select></label>}
         </div>
         <p className="form-hint">فیلدهای دارای * الزامی‌اند؛ در هر ردیف فقط دریافت یا پرداخت را وارد کنید. واحد مبالغ ریال است.</p>
