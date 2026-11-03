@@ -1,4 +1,6 @@
 "use client";
+import {ProductionPlanShortage,useProductionPlanShortages} from '../ProductionPlanShortage';
+import {planDeadline} from '../../lib/production-plan-deadline.mjs';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
 import {ReportSourceLink} from '../../components/ReportSourceLink';
@@ -197,6 +199,7 @@ export function ProductionPlan({
   onRetry: () => void;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
+  const materialShortages=useProductionPlanShortages(plans);
   const [showForm, setShowForm] = useState(false);
   const [showArchive, setShowArchive] = useState(()=>typeof window!=="undefined"&&!!new URLSearchParams(window.location.search).get("plan"));
   const [focusedPlanId,setFocusedPlanId]=useState(()=>typeof window==='undefined'?'':new URLSearchParams(window.location.search).get("plan")||'');
@@ -412,7 +415,7 @@ export function ProductionPlan({
       وضعیت:
         plan.status === "closed"
           ? "بسته"
-          : plan.dueDate < toJalaliString(new Date())
+          : planDeadline(plan.dueDate,materialShortages.today).overdue===true
             ? "سررسید گذشته"
             : "فعال",
     }));
@@ -440,6 +443,7 @@ export function ProductionPlan({
             گذشته» باقی می‌ماند و از ویرایش با سابقه می‌توانید مهلت را تمدید
             کنید.
           </p>
+          <p className="muted">کسری قطعات بر اساس BOM دقیق، کل موجودی انبارهای فعال و پیش‌تولید مستند محاسبه می‌شود؛ گذشت مهلت به‌تنهایی کسری ایجاد نمی‌کند.</p>
         </div>
         <div className="page-actions no-print">
           <button
@@ -449,6 +453,7 @@ export function ProductionPlan({
           >
             خروجی Excel
           </button>
+          <button className="secondary" type="button" onClick={materialShortages.retry} disabled={materialShortages.loading}>تازه‌سازی کسری قطعات</button>
           <button
             className="secondary"
             onClick={() => window.print()}
@@ -678,6 +683,7 @@ export function ProductionPlan({
                 <th>کد برنامه / ردیف</th>
                 <th>ماه / محصول</th>
                 <th>تعداد هدف</th>
+                <th title="مرتب‌سازی این ستون بر اساس مهلت پایان برنامه است">کسری قطعات / مهلت پایان</th>
                 <th>بازه برنامه</th>
                 <th>ثبت‌کننده</th>
                 <th>وضعیت</th>
@@ -687,7 +693,7 @@ export function ProductionPlan({
             <tbody>
               {activePlans.length ? (
                 activePlans.map((plan) => {
-                  const overdue = plan.dueDate < toJalaliString(new Date());
+                  const overdue = planDeadline(plan.dueDate,materialShortages.today).overdue===true;
                   return (
                     <tr key={plan.id} data-workbench-record={plan.id} tabIndex={-1}>
                       <td>
@@ -705,6 +711,7 @@ export function ProductionPlan({
                         </small>
                       </td>
                       <td>{formatNumber(plan.targetCount)}</td>
+                      <td data-sort-value={planDeadline(plan.dueDate,materialShortages.today).date}><ProductionPlanShortage dueDate={plan.dueDate} today={materialShortages.today} summary={materialShortages.plans.get(plan.id)} loading={materialShortages.loading} error={materialShortages.error}/></td>
                       <td>
                         {displayDigits(normalizeJalaliDate(plan.startDate))}
                         <small className="table-subline">
@@ -745,7 +752,7 @@ export function ProductionPlan({
                 })
               ) : (
                 <tr>
-                  <td colSpan={canEditPlan ? 7 : 6} className="empty-cell">
+                  <td colSpan={canEditPlan ? 8 : 7} className="empty-cell">
                     برنامه فعالی وجود ندارد.
                   </td>
                 </tr>

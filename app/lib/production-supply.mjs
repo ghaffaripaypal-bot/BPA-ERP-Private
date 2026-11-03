@@ -12,8 +12,8 @@ export async function supplyOrder(db,value){
  if(!o)throw Error('دستور تولید پیدا نشد.');
  return{id:o.id,orderCode:o.orderCode??o.order_code,productName:o.productName??o.product_name,bomRevisionId:o.bomRevisionId??o.bom_revision_id,bomRevisionNo:o.bomRevisionNo??o.bom_revision_no,targetCount:Number(o.targetCount??o.target_count),workDate:o.workDate??o.work_date,status:o.status||'released',planId:o.planId??o.plan_id};
 }
-export async function reservationStock(db,{excludeOrderId='',restoredRecordId=''}={}){
- const stocks=await all(db,`SELECT i.*,w.code warehouse_code,s.entity_key,s.version_id,e.kind flow_kind,m.work_order source_work_order,m.product_name source_product FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id LEFT JOIN assembly_flow_stock_entities s ON s.item_id=i.id LEFT JOIN assembly_flow_entities e ON e.version_id=s.version_id AND e.entity_key=s.entity_key LEFT JOIN module_records m ON i.id='ASMOUT-'||m.id WHERE w.is_active=1 AND w.code IN ('WH-CLEAN','WH-ASSEMBLY') AND (m.id IS NULL OR m.record_mode='operational') ORDER BY i.created_at,i.id`);
+export async function reservationStock(db,{excludeOrderId='',restoredRecordId='',stockScope='operational'}={}){
+ const stocks=await all(db,`SELECT i.*,w.code warehouse_code,s.entity_key,s.version_id,e.kind flow_kind,m.work_order source_work_order,m.product_name source_product FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id LEFT JOIN assembly_flow_stock_entities s ON s.item_id=i.id LEFT JOIN assembly_flow_entities e ON e.version_id=s.version_id AND e.entity_key=s.entity_key LEFT JOIN module_records m ON i.id='ASMOUT-'||m.id WHERE w.is_active=1 ${stockScope==='all-active'?'':"AND w.code IN ('WH-CLEAN','WH-ASSEMBLY')"} AND (m.id IS NULL OR m.record_mode='operational') ORDER BY i.created_at,i.id`);
  if(!await supplyInstalled(db))return stocks.map(s=>({...s,available:Number(s.current_qty),reserved:0,ownReserved:0}));
  const holds=await all(db,`SELECT r.*,a.item_id,a.unit FROM stock_reservations r JOIN production_stock_allocations a ON a.reservation_id=r.id WHERE r.status='active'`);
  const legacy=await all(db,"SELECT * FROM stock_reservations r WHERE status='active' AND NOT EXISTS(SELECT 1 FROM production_stock_allocations a WHERE a.reservation_id=r.id)");
@@ -26,16 +26,16 @@ export async function reservationStock(db,{excludeOrderId='',restoredRecordId=''
   return{...s,reserved,ownReserved:mine+ownRestored,available:Math.max(0,Number(s.current_qty)-reserved)};
  });
 }
-/** @param {{virtualUsed?:Map<string,number>,warehouseIds?:string[]|null}} supplyOptions */
+/** @param {{virtualUsed?:Map<string,number>,warehouseIds?:string[]|null,stockScope?:'operational'|'all-active',monthlyDemand?:boolean}} supplyOptions */
 export async function supplyForOrder(db,value,supplyOptions={}){
- const {virtualUsed=new Map(),warehouseIds=null}=supplyOptions;
+ const {virtualUsed=new Map(),warehouseIds=null,stockScope='operational',monthlyDemand=false}=supplyOptions;
  const revisionRow=await supplyInstalled(db)?await db.prepare('SELECT revision FROM production_supply_revision WHERE id=1').first():null,readRevision=revisionRow?.revision??0;
  const order=await supplyOrder(db,value),catalog=await all(db,'SELECT id,code,name,base_unit baseUnit FROM inventory_catalog WHERE is_active=1');
  const columns=await all(db,'PRAGMA table_info(bom_lines)'),linked=columns.some(c=>c.name==='catalog_item_id');
  const source=await all(db,`SELECT id,section,item_name itemName,item_code itemCode,${linked?'catalog_item_id':"''"} catalogItemId,quantity,unit FROM bom_lines WHERE bom_revision_id=? ORDER BY id`,order.bomRevisionId);
  const revision=await db.prepare('SELECT revision_no FROM bom_revisions WHERE id=?').bind(order.bomRevisionId).first();
  if(!revision||Number(revision.revision_no)!==order.bomRevisionNo)throw Error('نسخهٔ BOM ابلاغ‌شده معتبر نیست.');
- const produced=await db.prepare("SELECT COALESCE(SUM(total_count),0) qty FROM workflow_records WHERE form_type='production' AND result<>'cancelled' AND work_order_code IN (?,?)").bind(order.orderCode,order.id).first();
+ const produced=monthlyDemand?{qty:0}:await db.prepare("SELECT COALESCE(SUM(total_count),0) qty FROM workflow_records WHERE form_type='production' AND result<>'cancelled' AND work_order_code IN (?,?)").bind(order.orderCode,order.id).first();
  const options=await assemblyRouteOptions(db,order.productName),rawCatalog=options.active?await all(db,'SELECT id,code,base_unit,is_active FROM inventory_catalog'):[];
  const entities=options.active?(await all(db,'SELECT * FROM assembly_flow_entities WHERE version_id=?',options.versionId)).map(e=>resolveApprovedAssemblyIdentity(e,rawCatalog)):[],edges=options.active?await all(db,'SELECT * FROM assembly_flow_inputs WHERE version_id=?',options.versionId):[];
  const approved=approvedBomSource(order,source,catalog,{entities,edges});
@@ -48,9 +48,10 @@ export async function supplyForOrder(db,value,supplyOptions={}){
  }
  for(const id of ambiguous)grouped.delete(id);
  if(!source.length)issues.push({lineId:'',itemName:order.productName,reason:'BOM ابلاغ‌شده ردیف مصرف ندارد.'});
- const stocks=(await reservationStock(db,{excludeOrderId:order.id})).filter(s=>!warehouseIds||warehouseIds.includes(s.warehouse_id)).map(s=>({...s,available:Math.max(0,s.available-(virtualUsed.get(s.id)||0))})),allocations=[];
+ const stocks=(await reservationStock(db,{excludeOrderId:monthlyDemand?'':order.id,stockScope})).filter(s=>!warehouseIds||warehouseIds.includes(s.warehouse_id)).map(s=>({...s,available:Math.max(0,s.available-(virtualUsed.get(s.id)||0))})),allocations=[];
+ if(stockScope==='all-active')for(const s of stocks){const line=grouped.get(s.catalog_item_id);if(line&&(!s.flow_kind||s.flow_kind==='raw')&&(!Number.isFinite(Number(s.current_qty))||s.unit!==line.unit))issues.push({lineId:line.lineIds[0]||'',itemName:line.itemName,reason:'مقدار یا واحد موجودی قطعه با واحد پایهٔ BOM تطبیق ندارد؛ پوشش کامل نامشخص است.'});}
  let readyCount=0;
- for(const s of stocks.filter(s=>s.flow_kind==='ready'&&[order.id,order.orderCode].includes(s.source_work_order)&&s.source_product===order.productName)){
+ for(const s of stocks.filter(s=>!monthlyDemand&&s.flow_kind==='ready'&&[order.id,order.orderCode].includes(s.source_work_order)&&s.source_product===order.productName)){
   const q=Math.min(Math.floor(s.available),remainingTarget-readyCount);if(q<=0)continue;readyCount+=q;allocations.push({itemId:s.id,warehouseId:s.warehouse_id,catalogItemId:s.catalog_item_id||'',itemName:s.item_name,unit:s.unit,quantity:q,kind:'ready',entityKey:s.entity_key,available:s.available});
  }
  if(readyCount)for(const line of grouped.values())line.moduleOffset=line.required*readyCount/remainingTarget;
@@ -59,8 +60,11 @@ export async function supplyForOrder(db,value,supplyOptions={}){
   const byKey=new Map(entities.map(e=>[e.entity_key,e]));
   function contents(key,seen=new Set()){if(seen.has(key))return null;const e=byKey.get(key);if(!e||e.stock_status!=='linked')return null;if(e.kind==='qc')return new Map();if(e.kind==='raw')return (e.unit==='عدد'||e.unitApproval)&&e.catalog_id?new Map([[e.catalog_id,e.unitApproval?.factor||1]]):null;const children=edges.filter(r=>r.parent_key===key);if(!children.length)return null;const out=new Map();for(const r of children){const sub=contents(r.component_key,new Set([...seen,key]));if(!sub)return null;for(const[c,q]of sub)out.set(c,(out.get(c)||0)+q*Number(r.quantity));}return out;}
   const washed=new Set((await all(db,'SELECT item_id FROM assembly_module_washes')).map(r=>r.item_id));
-  const modules=stocks.filter(s=>s.warehouse_code==='WH-ASSEMBLY'&&allowed.has(s.entity_key)&&s.available>0&&byKey.get(s.entity_key)?.kind==='module'&&(!s.source_work_order||[order.id,order.orderCode].includes(s.source_work_order))&&(!(byKey.get(s.entity_key)?.family==='clips'&&/^ماژول مونتاژ/.test(s.item_name)&&s.id.startsWith('ASMOUT-'))||washed.has(s.id))).map(s=>({...s,contents:contents(s.entity_key)})).filter(s=>s.contents?.size&&[...s.contents].every(([c])=>grouped.has(c))).sort((a,b)=>[...b.contents.values()].reduce((n,q)=>n+q,0)-[...a.contents.values()].reduce((n,q)=>n+q,0)||a.id.localeCompare(b.id));
+  const moduleCandidates=stocks.filter(s=>(stockScope==='all-active'||s.warehouse_code==='WH-ASSEMBLY')&&allowed.has(s.entity_key)&&s.available>0&&byKey.get(s.entity_key)?.kind==='module'&&(!s.source_work_order||(!monthlyDemand&&[order.id,order.orderCode].includes(s.source_work_order)))&&(!(byKey.get(s.entity_key)?.family==='clips'&&/^ماژول مونتاژ/.test(s.item_name)&&s.id.startsWith('ASMOUT-'))||washed.has(s.id))).map(s=>({...s,contents:contents(s.entity_key)}));
+  if(stockScope==='all-active')for(const s of moduleCandidates)if(!s.contents?.size)issues.push({lineId:'',itemName:s.item_name,reason:'محتوای قطعات موجودی پیش‌تولید از مرجع ساخت قطعی نیست؛ پوشش کامل نامشخص است.'});
+  const modules=moduleCandidates.filter(s=>s.contents?.size&&[...s.contents].every(([c])=>grouped.has(c))).sort((a,b)=>[...b.contents.values()].reduce((n,q)=>n+q,0)-[...a.contents.values()].reduce((n,q)=>n+q,0)||a.id.localeCompare(b.id));
   for(const s of modules){const capacity=Math.min(...[...s.contents].map(([c,q])=>(grouped.get(c).required-grouped.get(c).moduleOffset)/q)),qty=Math.min(Math.floor(s.available+tolerance),Math.max(0,Math.floor(capacity+tolerance)));if(!qty)continue;
+   if(stockScope==='all-active'&&s.unit!==byKey.get(s.entity_key)?.unit){issues.push({lineId:'',itemName:s.item_name,reason:'واحد موجودی پیش‌تولید با مرجع ساخت تطبیق ندارد؛ پوشش کامل نامشخص است.'});continue;}
    allocations.push({itemId:s.id,warehouseId:s.warehouse_id,catalogItemId:s.catalog_item_id||'',itemName:s.item_name,unit:s.unit,quantity:qty,kind:'module',entityKey:s.entity_key,available:s.available});for(const[c,q]of s.contents)grouped.get(c).moduleOffset+=q*qty;
   }
  }
@@ -74,11 +78,11 @@ export async function supplyForOrder(db,value,supplyOptions={}){
  if(revisionRow&&(await db.prepare('SELECT revision FROM production_supply_revision WHERE id=1').first()).revision!==readRevision)throw Error('PRODUCTION_RESERVATION_CONFLICT');
  return{...order,readRevision,remainingTarget,produced:Number(produced?.qty||0),lines:[...grouped.values()],allocations,issues,moduleReferences:approved.references,sourceApprovals:approved.approvals,complete:issues.length===0};
 }
-/** @param {{orderId?:string,planId?:string,warehouseIds?:string[]|null}} options */
+/** @param {{orderId?:string,planId?:string,warehouseIds?:string[]|null,stockScope?:'operational'|'all-active'}} options */
 export async function productionSupplyProjection(db,options={}){
- const {orderId='',planId='',warehouseIds=null}=options;
+ const {orderId='',planId='',warehouseIds=null,stockScope='operational'}=options;
  const ids=await all(db,"SELECT id FROM production_orders WHERE status='released' ORDER BY created_at,id"),virtualUsed=new Map(),result=[];
- for(const row of ids){const p=await supplyForOrder(db,row.id,{virtualUsed,warehouseIds}),stocks=await reservationStock(db,{excludeOrderId:p.id});
+ for(const row of ids){const p=await supplyForOrder(db,row.id,{virtualUsed,warehouseIds,stockScope}),stocks=await reservationStock(db,{excludeOrderId:p.id,stockScope});
   for(const a of p.allocations){const own=Number(stocks.find(s=>s.id===a.itemId)?.ownReserved||0),free=Math.max(0,a.quantity-own);virtualUsed.set(a.itemId,(virtualUsed.get(a.itemId)||0)+free);}result.push(p);
  }
  const selected=result.filter(p=>(!orderId||p.id===orderId)&&(!planId||p.planId===planId)),rows=summarizeSupply(selected);
