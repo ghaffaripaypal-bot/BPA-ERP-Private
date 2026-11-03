@@ -1,4 +1,5 @@
 "use client";
+import {mergeOperationalRows} from "../../lib/operational-pagination.mjs";
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
 import {ReportSourceLink} from '../../components/ReportSourceLink';
@@ -216,6 +217,14 @@ export function PayrollView({
   const [attendanceFrom,setAttendanceFrom]=useState('');
   const [attendanceTo,setAttendanceTo]=useState('');
   const [attendanceHistoryLoading,setAttendanceHistoryLoading]=useState(false);
+  const [attendanceHistoryPage,setAttendanceHistoryPage]=useState(1);
+  const [attendanceHistoryMore,setAttendanceHistoryMore]=useState(false);
+  const attendanceHistoryRequest=useRef<AbortController|null>(null);
+  const payrollReadRequest=useRef<AbortController|null>(null);
+  const [payrollPage,setPayrollPage]=useState(1);
+  const [payrollComplete,setPayrollComplete]=useState(false);
+  const [payrollHasMore,setPayrollHasMore]=useState(false);
+  useEffect(()=>{attendanceHistoryRequest.current?.abort();setAttendanceHistory(null);setAttendanceHistoryMore(false);setAttendanceHistoryLoading(false);},[attendancePersonId,attendanceFrom,attendanceTo]);
   const [attendanceQuery, setAttendanceQuery] = useState("");
   const [attendancePageSize, setAttendancePageSize] = useState(20);
   const [attendanceVisibleCount, setAttendanceVisibleCount] = useState(20);
@@ -318,12 +327,31 @@ export function PayrollView({
       jobs.remove();
     };
   }, [tab, selectedPerson, personnelDepartments, personnelJobTitles]);
-  const load = useCallback(async () => {
+  const loadAttendanceHistory=async(page:number)=>{
+    attendanceHistoryRequest.current?.abort();const controller=new AbortController();attendanceHistoryRequest.current=controller;
+    setError('');setAttendanceHistoryLoading(true);
+    try{
+      const query=new URLSearchParams({personnelId:attendancePersonId,from:attendanceFrom,to:attendanceTo,pageSize:'100',page:String(page)});
+      const response=await fetch(`/api/payroll-attendance?${query}`,{cache:'no-store',signal:controller.signal});const data=await response.json();
+      if(!response.ok)throw new Error(data.error||'دریافت حضور و غیاب انجام نشد.');
+      if(controller.signal.aborted)return;
+      setAttendanceHistory(previous=>page>1?mergeOperationalRows(previous||[],data.attendance||[]):data.attendance||[]);
+      setAttendanceHistoryPage(page);setAttendanceHistoryMore(Boolean(data.pagination?.hasMore));setAttendanceVisibleCount(page*100);
+    }catch(cause){if(!controller.signal.aborted)setError(cause instanceof Error?cause.message:'دریافت حضور و غیاب انجام نشد.');}
+    finally{if(attendanceHistoryRequest.current===controller)setAttendanceHistoryLoading(false);}
+  };
+  const load = useCallback(async (page = 1, complete = false) => {
     const ticket=payrollResponses.current.begin();
-    setRefreshingPayroll(true);
+    payrollReadRequest.current?.abort();const controller=new AbortController();payrollReadRequest.current=controller;
+    if(page===1)setMissingAdvanceOnly(false);
+    setError("");setRefreshingPayroll(true);
     try {
-      const response = await fetch(leaveOnly?"/api/payroll?scope=leaves":"/api/payroll", { cache: "no-store" });
+      const response = complete&&!leaveOnly
+        ? await fetch("/api/payroll?complete=1",{cache:"no-store",signal:controller.signal})
+        : await fetch(leaveOnly?"/api/payroll?scope=leaves":`/api/payroll?pageSize=100&page=${page}`, { cache: "no-store",signal:controller.signal });
       const data = (await response.json()) as {
+        pagination?:{page:number;pageSize:number;hasMore:boolean};
+        snapshotComplete?:boolean;
         canRecordWork?:boolean;
         personnel?: PersonnelRecord[];
         leavePersonnel?: PersonnelRecord[];
@@ -346,9 +374,10 @@ export function PayrollView({
       setPersonnel(sortPersonnel(data.personnel || []));
       setLeavePersonnel(sortPersonnel(data.leavePersonnel || []));
       setShifts(data.shifts || []);
-      setEntries(data.payrollEntries || []);
+      setEntries(previous=>page>1&&!complete?mergeOperationalRows(previous,data.payrollEntries||[]):data.payrollEntries||[]);
       setDailyReportPenalties(data.dailyReportPenalties||[]);
-      setAttendance(data.attendance || []);
+      setAttendance(previous=>page>1&&!complete?mergeOperationalRows(previous,data.attendance||[]):data.attendance||[]);
+      setPayrollPage(page);setPayrollHasMore(Boolean(data.pagination?.hasMore));setPayrollComplete(complete?Boolean(data.snapshotComplete):page===1&&!data.pagination?.hasMore);
       setLeaves(data.leaves || []);
       setLeaveBalances(data.leaveBalances||[]);setCanManageLeaveEntitlements(Boolean(data.canManageLeaveEntitlements));
       setAdvances(data.advances || []);
@@ -370,7 +399,7 @@ export function PayrollView({
   useEffect(() => {
     setSaving(false);
     void load();
-    return()=>payrollResponses.current.invalidate();
+    return()=>{payrollResponses.current.invalidate();payrollReadRequest.current?.abort();attendanceHistoryRequest.current?.abort();};
   }, [load]);
   const mutate = async (payload: Record<string, unknown>) => {
     const ticket=payrollResponses.current.begin();
@@ -416,6 +445,7 @@ export function PayrollView({
       setLeavePersonnel(sortPersonnel(data.leavePersonnel || []));
       setShifts(data.shifts || []);
       setEntries(data.payrollEntries || []);
+      setPayrollPage(1);setPayrollHasMore(false);setPayrollComplete((data.attendance?.length||0)<5000);
       setDailyReportPenalties(data.dailyReportPenalties||[]);
       setAttendance(data.attendance || []);
       setLeaves(data.leaves || []);
@@ -663,6 +693,7 @@ export function PayrollView({
   );
   const recordedWorkDays = (entry: PayrollEntry) => Number(entry.workDays);
   const exportPayroll = async () => {
+    if(!payrollComplete)return;
     const XLSX = await loadXlsx();
     const rows = visibleEntries.map((entry) => {
       const person = personnel.find((row) => row.id === entry.personnelId);
@@ -922,6 +953,7 @@ export function PayrollView({
     setSaving(true);
     setError("");
     try {
+      const XLSX = await loadXlsx();
       const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
       const raw = XLSX.utils.sheet_to_json<unknown[]>(
         workbook.Sheets[workbook.SheetNames[0]],
@@ -1191,7 +1223,7 @@ export function PayrollView({
         </div>
         <button type="button" className="secondary" data-payroll-refresh disabled={saving||refreshingPayroll} onClick={()=>{setError("");void load();}}>{refreshingPayroll?"در حال تازه‌سازی…":"تازه‌سازی اطلاعات"}</button>
         {!leaveOnly&&<div className="row-actions">
-          <button type="button" className="secondary" onClick={exportPayroll}>
+          <button type="button" className="secondary" disabled={!payrollComplete||refreshingPayroll} onClick={exportPayroll}>
             خروجی Excel
           </button>
           <button
@@ -1214,8 +1246,13 @@ export function PayrollView({
           {error ? readableError(error) : message}
         </div>
       )}
+      {!leaveOnly&&<div className="notice" role="status" aria-live="polite">
+        {refreshingPayroll?"در حال دریافت اطلاعات؛ لطفاً منتظر بمانید…":payrollComplete?"اطلاعات حقوق و حضور و غیاب کامل دریافت شد.":`صفحهٔ ${formatNumber(payrollPage)} دریافت شد؛ ${formatNumber(entries.length)} ردیف حقوق و ${formatNumber(attendance.length)} تردد دریافت‌شده. جست‌وجو در ردیف‌های دریافت‌شده است؛ جمع و تطبیق پس از دریافت کامل نمایش داده می‌شوند.`}
+        {payrollHasMore&&<button type="button" className="secondary" disabled={refreshingPayroll||saving} onClick={()=>void load(payrollPage+1)}>دریافت صفحهٔ بعد</button>}
+        {!payrollComplete&&<button type="button" className="secondary" disabled={refreshingPayroll||saving} onClick={()=>void load(1,true)}>دریافت کامل برای محاسبه و خروجی</button>}
+      </div>}
       {tab==='work'&&canRecordWork&&<PersonnelWorkRecords DatePicker={JalaliDatePicker}/>}
-      {showFinancialSummary&&<div className="payroll-advance-summary">
+      {payrollComplete&&showFinancialSummary&&<div className="payroll-advance-summary">
         <div data-advance-period><PayrollPeriodPicker value={periodLabel} onChange={changeSummaryPeriod}/></div>
         <div className="payroll-kpis">
           <article className="panel" data-active-advance-count={advanceSummary.activeCount}>
@@ -1233,7 +1270,7 @@ export function PayrollView({
           <button type="button" className="secondary" data-show-missing-advances disabled={saving} onClick={showMissingAdvances}>نمایش همین {formatNumber(advanceSummary.missingPayrollCount)} مورد</button>
         </div>}
       </div>}
-      {!leaveOnly&&["payroll","reconciliation"].includes(tab) && (
+      {!leaveOnly&&payrollComplete&&["payroll","reconciliation"].includes(tab) && (
         <div className="payroll-kpis">
           <article className="panel">
             <span>ردیف حقوق دوره</span>
@@ -1300,7 +1337,7 @@ export function PayrollView({
                 <h3>نتیجه مغایرت‌گیری {periodLabel}</h3>
                 <p>روز حضور فقط برای مشاهده است؛ مغایرت بر اساس اضافه‌کار، کسرکار و مرخصی تعیین می‌شود. افرادِ فقط در فایل دستگاه، اطلاعاتی هستند و خطا محسوب نمی‌شوند.</p>
               </div>
-              <span className={`badge ${reconciliationMismatchCount ? "red" : "green"}`}>
+              <span className={`badge ${reconciliationMismatchCount ? "red" : "green"}`} hidden={!payrollComplete}>
                 {formatNumber(reconciliationMismatchCount)} مورد نیازمند بررسی
               </span>
             </div>
@@ -1317,7 +1354,7 @@ export function PayrollView({
                   </tr>
                 </thead>
                 <tbody>
-                  {reconciliationRows.length ? reconciliationRows.map((row) => (
+                  {payrollComplete&&reconciliationRows.length ? reconciliationRows.map((row) => (
                     <tr key={row.key} className={row.status === "mismatch" ? "reconciliation-mismatch" : ""}>
                       <td>
                         <b>{row.personnelName}</b>
@@ -1337,13 +1374,13 @@ export function PayrollView({
                       </td>
                     </tr>
                   )) : (
-                    <tr><td colSpan={6} className="empty-cell">ابتدا فایل حقوق و سپس فایل اثر انگشت این دوره را وارد کنید.</td></tr>
+                    <tr><td colSpan={6} className="empty-cell">{payrollComplete?"ابتدا فایل حقوق و سپس فایل اثر انگشت این دوره را وارد کنید.":"برای تطبیق دقیق، دریافت کامل اطلاعات را انتخاب کنید."}</td></tr>
                   )}
                 </tbody>
               </SortableTable>
             </div>
           </article>
-          {attendanceOnlyCount > 0 && (
+          {payrollComplete&&attendanceOnlyCount > 0 && (
             <p className="payroll-attendance-note">
               {formatNumber(attendanceOnlyCount)} نفر فقط در فایل دستگاه دیده شدند؛ برای این دوره ردیف حقوق ندارند و در شمار مغایرت قرار نگرفته‌اند.
             </p>
@@ -1424,7 +1461,7 @@ export function PayrollView({
             <div className="form-actions"><button className="primary" disabled={saving}>{selectedAdvance?"ذخیره ویرایش مساعده":"ثبت مساعده"}</button>{selectedAdvance&&<button type="button" className="secondary" onClick={()=>void requestWorkspaceChange(workspaceRef.current,()=>setSelectedAdvance(null))}>انصراف از ویرایش</button>}</div>
           </fieldset></form>
           <article id="payroll-advance-history" className="panel table-panel payroll-advance-history">
-            <div className="panel-head"><div><h3>دفتر مساعده‌ها</h3><p>{formatNumber(advanceSummary.activeCount)} مساعده فعال در کل سابقه از {formatNumber(advances.length)} سابقه · {formatNumber(filteredAdvances.length)} نتیجه</p></div></div>
+            <div className="panel-head"><div><h3>دفتر مساعده‌ها</h3><p>{formatNumber(advances.filter(row=>row.status==="active").length)} مساعده فعال در کل سابقه از {formatNumber(advances.length)} سابقه · {formatNumber(filteredAdvances.length)} نتیجه</p></div></div>
             {missingAdvanceOnly&&<p className="notice">فقط همان رکوردهای فاقد ردیف حقوق دورهٔ {displayDigits(periodLabel)}؛ جست‌وجوی قبلی پاک شده و در این حالت اعمال نمی‌شود. <button type="button" className="secondary" onClick={()=>setMissingAdvanceOnly(false)}>نمایش کل دفتر مساعده‌ها</button></p>}
             <div className="fields two">
               <label>جست‌وجو در دفتر مساعده‌ها<input type="search" disabled={missingAdvanceOnly} value={advanceQuery} onChange={event=>setAdvanceQuery(event.target.value)} placeholder={advanceSearchScope==="recorder"?"نام ثبت‌کننده":advanceSearchScope==="personnel"?"نام یا شماره پرسنلی دریافت‌کننده":"نام دریافت‌کننده، شماره مساعده، تاریخ، مبلغ یا توضیحات"}/></label>
@@ -1458,22 +1495,12 @@ export function PayrollView({
       )}
       {tab === "attendance" && (
         <>
-          <form className="panel" onSubmit={async event=>{
-            event.preventDefault();setError('');setAttendanceHistoryLoading(true);
-            try{
-              const query=new URLSearchParams({personnelId:attendancePersonId,from:attendanceFrom,to:attendanceTo});
-              const response=await fetch(`/api/payroll-attendance?${query}`,{cache:'no-store'});
-              const data=await response.json();
-              if(!response.ok)throw new Error(data.error||'دریافت حضور و غیاب انجام نشد.');
-              setAttendanceHistory(data.attendance||[]);setAttendanceVisibleCount(attendancePageSize);
-            }catch(cause){setError(cause instanceof Error?cause.message:'دریافت حضور و غیاب انجام نشد.');}
-            finally{setAttendanceHistoryLoading(false);}
-          }}><fieldset disabled={attendanceHistoryLoading}><legend>جست‌وجوی حضور و غیاب یک نفر در بازهٔ تاریخ</legend>
+          <form className="panel" onSubmit={event=>{event.preventDefault();void loadAttendanceHistory(1);}}><fieldset disabled={attendanceHistoryLoading}><legend>جست‌وجوی حضور و غیاب یک نفر در بازهٔ تاریخ</legend>
             <div className="fields four"><label>پرسنل<select required data-searchable-select="true" value={attendancePersonId} onChange={event=>{setAttendancePersonId(event.target.value);setAttendanceHistory(null);}}><option value="">انتخاب پرسنل</option>{personnel.map(person=><option key={person.id} value={person.id}>{person.fullName} · {person.personnelNo}</option>)}</select></label>
               <JalaliDatePicker label="از تاریخ حضور" required value={attendanceFrom} onChange={value=>{setAttendanceFrom(value);setAttendanceHistory(null);}}/>
               <JalaliDatePicker label="تا تاریخ حضور" required value={attendanceTo} onChange={value=>{setAttendanceTo(value);setAttendanceHistory(null);}}/></div>
-            <div className="form-actions"><button className="primary">{attendanceHistoryLoading?'در حال دریافت…':'نمایش همهٔ روزهای بازه'}</button><button type="button" className="secondary" disabled={attendanceHistory===null} onClick={()=>{setAttendanceHistory(null);setAttendanceVisibleCount(attendancePageSize);}}>نمایش فهرست اخیر</button></div>
-            <p className="muted">این جست‌وجو همهٔ رکوردهای همان نفر و بازه را مستقیم از پایگاه داده می‌خواند؛ فهرست عمومی اخیر ممکن است به سقف نمایش برسد.</p>
+            <div className="form-actions"><button className="primary">{attendanceHistoryLoading?'در حال دریافت…':'نمایش روزهای بازه'}</button><button type="button" className="secondary" disabled={attendanceHistory===null} onClick={()=>{attendanceHistoryRequest.current?.abort();setAttendanceHistoryMore(false);setAttendanceHistory(null);setAttendanceVisibleCount(attendancePageSize);}}>نمایش فهرست اخیر</button></div>
+            <p className="muted">این جست‌وجو رکوردهای همان نفر و بازه را صفحه‌به‌صفحه از پایگاه داده می‌خواند؛ برای ادامه، «دریافت صفحهٔ بعد بازه» را بزنید.</p>
           </fieldset></form>
           <article className="panel">
             <div className="panel-head">
@@ -1555,6 +1582,7 @@ export function PayrollView({
                 </tbody>
               </SortableTable>
             </div>
+            {attendanceHistory!==null&&attendanceHistoryMore&&<button type="button" className="secondary" disabled={attendanceHistoryLoading} onClick={()=>void loadAttendanceHistory(attendanceHistoryPage+1)}>{attendanceHistoryLoading?"در حال دریافت…":"دریافت صفحهٔ بعد بازه"}</button>}
             {filteredAttendance.length > 0 && <div className="warehouse-stock-pagination">
               <span role="status">نمایش {formatNumber(displayedAttendance.length)} از {formatNumber(filteredAttendance.length)} رکورد دریافت‌شده؛ جست‌وجو روی همهٔ این رکوردها انجام می‌شود.</span>
               {displayedAttendance.length < filteredAttendance.length && <button type="button" className="secondary" onClick={() => setAttendanceVisibleCount(count => count + attendancePageSize)}>نمایش {formatNumber(attendancePageSize)} رکورد دیگر</button>}

@@ -585,7 +585,7 @@ export const navItems: { id: View; label: string; icon: string; group: NavGroup 
     id: "shift-definitions",
     label: "تعریف شیفت‌ها",
     icon: "◷",
-    group: "تعاریف پایه",
+    group: "حقوق و دستمزد",
   },
   {
     id: "admin",

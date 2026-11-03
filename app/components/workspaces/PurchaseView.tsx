@@ -195,6 +195,7 @@ export function PurchaseView({
   loading = false,
   loadError = "",
   onRetry,
+  page = 1,hasMore = false,onLoadMore,onLoadAll,
 }: {
   currentUser: FactoryUser;
   warehouses: Warehouse[];
@@ -210,6 +211,7 @@ export function PurchaseView({
   loading?: boolean;
   loadError?: string;
   onRetry?: () => void;
+  page?:number;hasMore?:boolean;onLoadMore?:()=>void;onLoadAll?:()=>void;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
   const [purchaseCompletion,setPurchaseCompletion]=useState<PurchaseRequest|null>(null);
@@ -1021,6 +1023,9 @@ export function PurchaseView({
       </div>
       <OperationFeedback error={error} message={message} />
       <DataFeedback loading={loading} error={loadError} label="درخواست‌های خرید" onRetry={onRetry} />
+      <p className="notice" role="status" aria-live="polite">{loading?"در حال دریافت درخواست‌های خرید؛ لطفاً منتظر بمانید…":`صفحهٔ ${formatNumber(page)}؛ ${formatNumber(allRequests.length)} درخواست دریافت‌شده. جست‌وجو، فیلتر و شمارش روی درخواست‌های دریافت‌شده است.`}
+        {hasMore&&<><button type="button" className="secondary" disabled={loading} onClick={onLoadMore}>دریافت صفحهٔ بعد</button><button type="button" className="secondary" disabled={loading} onClick={onLoadAll}>دریافت کامل برای جست‌وجوی همهٔ سوابق</button></>}
+      </p>
       {(!loading || allRequests.length>0) && (!loadError || allRequests.length>0) && (section === "requests" || section === "history") && (
         <div className={`panel purchase-filter-bar ${purchaseFiltersOpen?'is-open':''}`} role="search" aria-label="یافتن درخواست خرید">
           <button type="button" className="secondary purchase-filter-toggle" aria-expanded={purchaseFiltersOpen} onClick={()=>setPurchaseFiltersOpen(open=>!open)}>جست‌وجو و فیلتر درخواست‌ها</button>

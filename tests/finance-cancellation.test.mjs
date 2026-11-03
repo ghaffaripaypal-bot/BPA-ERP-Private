@@ -44,8 +44,8 @@ test('reasoned cancellation retains original bytes, exact balance preview and im
  assert.equal((await post(h,{action:'update-transaction',id:'T',expectedRevision:preview.revision})).status,409);
  assert.equal((await post(h,{action:'delete-account',id:'A',confirmed:true,reason:'reason'})).status,409);
 });
-test('amount or date edits require reason and snapshots; cancellation preview stale on ledger insert',async()=>{
- setup();const h=await api(),t=(await get(h)).transactions[0];
+test('bank amount or date edits require reason and snapshots; cancellation preview stale on ledger insert',async()=>{
+ setup();db.exec("UPDATE finance_accounts SET account_type='bank' WHERE id='A'");const h=await api(),t=(await get(h)).transactions[0];
  const edit={...t,action:'update-transaction',expectedRevision:t.revision,transactionDate:'1405/07/22'};
  assert.equal((await post(h,edit)).status,400);assert.equal((await post(h,{...edit,reason:'correction'})).status,200);
  const {preview}=await cancellationPreview(h);db.exec("INSERT INTO finance_transactions(id,account_id,transaction_date,transaction_type,debit,created_by_user_id,created_by_name) VALUES('NEW','A','1405/07/22','receipt',2,'TEST','TEST')");
