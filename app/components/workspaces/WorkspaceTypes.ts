@@ -324,6 +324,7 @@ export type BackupHistory = {
 };
 
 export type PersonnelRecord = {
+  assemblyEligible?: boolean;
   id: string;
   personnelNo: string;
   fullName: string;

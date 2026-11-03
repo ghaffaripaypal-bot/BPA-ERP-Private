@@ -105,28 +105,7 @@ export const assemblyModuleCatalog: AssemblyModuleSource[] = [
   { family: "clip", moduleNo: "2", title: "بسته‌بندی کلیپس", parts: ["چسب کلیپس", "بلیستر", "لیبل محصول", "اندیکاتور", "کاغذ گرید پیپر", "تایوک"] },
 ];
 
-export type PersonnelSource = { fullName: string; jobTitle: string; workplace: string };
-
-export const authoritativePersonnel: PersonnelSource[] = [
-  ["فاطمه رستمی", "کارمند اداری", "اداری"], ["سکینه عبدلی", "کنترل کیفیت", "کلین روم"], ["نگار قوام زاده", "انباردار", "سوله"],
-  ["قربانعلی مومیوند", "تاسیسات", "سوله"], ["مژگان عزیزی", "سرپرست مونتاژ", "کلین روم"], ["شیوا رجبی", "مونتاژکار", "کلین روم"],
-  ["خاطره کریمی", "کنترل کیفیت", "کلین روم"], ["امیرحسین امینی", "خدمات", "کلین روم"], ["ناصر رحیمی", "نگهبان", "سوله"],
-  ["محمدولی باجلان", "تاسیسات", "سوله"], ["زهرا منصوری", "مونتاژکار", "کلین روم"], ["محمد عارف نیا", "تزریق کار", "کلین روم"],
-  ["سمیه خزائی", "مونتاژکار", "کلین روم"], ["فیروزه بهرامی رضایی", "مونتاژکار", "کلین روم"], ["سمانه ملک زاده", "کنترل کیفیت", "کلین روم"],
-  ["یاسمین سقائیان", "کارمند اداری", "اداری"], ["مهرسا محمدی", "مونتاژکار", "کلین روم"], ["مینا باریکانی", "مسئول فنی", "اداری"],
-  ["مهتاب قوردوئی میلان", "مونتاژکار", "کلین روم"], ["اسحاق اسماعیل پورپنجک", "خدمات", "اداری"], ["یزدان شش یکانی", "سرپرست تولید", "کلین روم"],
-  ["مریم خوشدل کیسم جوکل", "مونتاژکار", "کلین روم"], ["مهوش یوسفوند", "مونتاژکار", "کلین روم"], ["زهره قدیانی", "مونتاژکار", "کلین روم"],
-  ["میترا محمدی", "مونتاژکار", "کلین روم"], ["مصطفی شعبانپور", "مدیر پروژه دندانی", "آزمایشگاه"], ["خدیجه برکی", "مونتاژکار", "کلین روم"],
-  ["ساناز حقیقت نیا", "مونتاژکار", "کلین روم"], ["فاطمه ارغون دو", "مونتاژکار", "کلین روم"], ["حدیثه حبیب خدایی", "مونتاژکار", "کلین روم"],
-  ["شیوا غابشی پور", "مونتاژکار", "کلین روم"], ["زهرا امیری", "مونتاژکار", "کلین روم"], ["مریم وحدتی", "مونتاژکار", "کلین روم"],
-  ["محبوبه باقری", "مونتاژکار", "کلین روم"], ["سمیه ساعی کوسه صفر", "مونتاژکار", "کلین روم"], ["عاطفه کیانی", "مونتاژکار", "کلین روم"],
-  ["آمنه دانشی کهن", "بسته بندی", "سوله"], ["فرزانه شیخ مطهر واحدی", "انباردار", "کلین روم"], ["زهره عزیزی", "مونتاژکار", "کلین روم"],
-  ["زهرا کیانی", "مونتاژکار", "کلین روم"], ["افسانه سادات کبیری", "مونتاژکار", "کلین روم"], ["مریم پرنیا جمایران", "مونتاژکار", "کلین روم"],
-  ["لیلا معرف زاده", "مونتاژکار", "کلین روم"], ["امیرمهدی عارف نیا", "تزریق کار", "کلین روم"], ["احسان پهلون زاده", "خدمات", "سوله"],
-  ["امین فلاحی غیاث آبادی", "تزریق کار", "کلین روم"],
-].map(([fullName, jobTitle, workplace]) => ({ fullName, jobTitle, workplace }));
-
-export function isAssemblyPersonnel(person: { fullName: string; department: string; jobTitle: string; isActive: number | boolean }) {
+export function isAssemblyPersonnel(person: { fullName: string; department: string; jobTitle: string; isActive: number | boolean; assemblyEligible?: boolean }) {
   if (!person.isActive) return false;
   const normalize = (value: string) => value.replace(/[يى]/g, "ی").replace(/ك/g, "ک").replace(/[\s‌‍]+/g, "");
   const title = normalize(person.jobTitle);
@@ -135,10 +114,8 @@ export function isAssemblyPersonnel(person: { fullName: string; department: stri
   const otherTitle = /انبار|تزریق|کنترلکیفیت|خدمات|اداری|نگهبان|تاسیسات|مسئولفنی/.test(title);
   if (otherTitle) return false;
   if (assemblyTitle || /مونتاژ/.test(department)) return true;
-  // Generic titles may have replaced the imported job title; match the exact
-  // authoritative identity, never manufacture a personnel record or guess names.
-  const source = authoritativePersonnel.find(row => normalize(row.fullName) === normalize(person.fullName));
-  return Boolean(source && /مونتاژ|بستهبندی|سرپرستتولید/.test(normalize(source.jobTitle)));
+  // Generic-title identity fallback is resolved by the authenticated server.
+  return person.assemblyEligible === true;
 }
 
 export function assemblyFamilyForProduct(productName: string): AssemblyModuleSource["family"] | "" {

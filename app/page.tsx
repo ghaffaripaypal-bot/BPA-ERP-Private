@@ -959,7 +959,7 @@ export function Login({
             نام کاربری یا شماره موبایل و رمز ورود شخصی خود را وارد کنید؛ دسترسی‌ها متناسب با نقش شما
             اعمال می‌شود.
           </p>
-          {sessionExpired&&<p className="notice" role="status">به‌دلیل سه ساعت بی‌فعالیتی از حساب خارج شدید؛ دوباره وارد شوید.</p>}
+          {sessionExpired&&<p className="notice" role="status">نشست ورود پایان یافته یا بسته شده است؛ دوباره وارد شوید.</p>}
           {!secondFactor&&onSmsLogin&&<div className="login-method-tabs" role="group" aria-label="روش ورود"><button type="button" aria-pressed={loginMethod==='password'} disabled={submitting} onClick={()=>{setLoginMethod('password');setError('');}}>ورود با رمز</button><button type="button" aria-pressed={loginMethod==='sms'} disabled={submitting} onClick={()=>{setLoginMethod('sms');setError('');setPin('');}}>ورود پیامکی</button></div>}
           {!secondFactor&&<form onSubmit={event=>{if(loginMethod==='password')void submit(event);else event.preventDefault();}}>
             <label>
@@ -1166,7 +1166,7 @@ export function Login({
               </form>
             ))}
           <p className="demo-note">
-            پس از پنج تلاش ناموفق، ورود برای ۱۵ دقیقه موقتاً قفل می‌شود.
+            پس از پنج تلاش ناموفق، ورود برای ۱۵ دقیقه موقتاً قفل می‌شود. پس از سه ساعت بی‌فعالیتی، نشست ورود پایان می‌یابد.
           </p>
         </div>
       </section>

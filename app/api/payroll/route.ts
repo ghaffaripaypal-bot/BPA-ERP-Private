@@ -6,7 +6,7 @@ import {canRecordPersonnelWork,workRecordData,saveWorkRecord,updateWorkRecord,Pe
 import { getD1 } from "../../../db";
 import { hasRolePermission, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { writeAudit } from "../../../db/audit";
-import { authoritativePersonnel } from "../../data/factory-source-data";
+import { authoritativePersonnel, personnelAssemblyEligible } from "../../../db/personnel-source.mjs";
 import { findPersonnelIdentityMatch } from "../../lib/personnel-identity.mjs";
 import { sortPersonnel, leaveBalance, leaveRevision, LEAVE_DAY_MINUTES } from "../../lib/payroll-leave.mjs";
 import {ensureLeaveEntitlementSchema,prepareLeaveAllocation,leaveEntitlementSummary} from "../../lib/leave-entitlement.mjs";
@@ -294,7 +294,7 @@ async function responseData(d1: D1Database, includePayroll: boolean, access: Awa
   if(page)for(const result of pageSets)result.results=pageRows(result.results,page).rows;
   const normalizedPersonnel = sortPersonnel(personnel.results).map((person:any)=>{
     const balance=leaveBalance(person.leaveUsedDaysTo14050601,person.leaveUsedMinutesTo14050601);
-    return {...person,...(includePayroll?{iban:maskPersonnelIban(person.iban)}:{}),leaveUsedDaysTo14050601:balance.days,leaveUsedMinutesTo14050601:balance.totalMinutes%LEAVE_DAY_MINUTES};
+    return {...person,assemblyEligible:personnelAssemblyEligible(person),...(includePayroll?{iban:maskPersonnelIban(person.iban)}:{}),leaveUsedDaysTo14050601:balance.days,leaveUsedMinutesTo14050601:balance.totalMinutes%LEAVE_DAY_MINUTES};
   });
   const normalizedPayroll=payrollEntries.results.map((row:any)=>{
     const balance=leaveBalance(row.leaveDays,row.leaveMinutes);
