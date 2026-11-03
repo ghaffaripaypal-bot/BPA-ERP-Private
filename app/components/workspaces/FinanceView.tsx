@@ -203,6 +203,8 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
   const [editingCategory,setEditingCategory]=useState<(typeof categoryRows)[number] | null>(null);
   const workspaceRef=useRef<HTMLElement>(null);
   const [accounts, setAccounts] = useState<FinanceAccount[]>([]);
+  const [pettyCounterpartySuggestions,setPettyCounterpartySuggestions]=useState<string[]>([]);
+  const pettyCounterpartyListId=useId();
   const [cancelledHistory,setCancelledHistory]=useState<FinanceTransaction[]>([]);
   const [historyCursor,setHistoryCursor]=useState<string|null>(null);
   const [historyLoading,setHistoryLoading]=useState(false);
@@ -245,7 +247,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "دریافت اطلاعات مالی انجام نشد.");
         if (controller.signal.aborted) return;
-        setCategoryRows(data.categories || []);setAccounts(data.accounts || []);setReportIds(ids=>ids.filter(id=>(data.accounts || []).some((a:FinanceAccount)=>a.id===id)));
+        setPettyCounterpartySuggestions(Array.isArray(data.pettyCounterpartySuggestions)?data.pettyCounterpartySuggestions.filter((name:unknown)=>typeof name==='string'):[]);setCategoryRows(data.categories || []);setAccounts(data.accounts || []);setReportIds(ids=>ids.filter(id=>(data.accounts || []).some((a:FinanceAccount)=>a.id===id)));
         setPermissions(data.permissions || {canManage:false,canRecord:false});
         if (!selectedId && data.accounts?.length) {
           setSelectedId((data.accounts.find((a:FinanceAccount)=>a.isActive) || data.accounts[0]).id);
@@ -255,7 +257,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
         setLoadedId(selectedId);
         setError("");
       } catch (cause) {
-        if (!controller.signal.aborted) { setLoadedId(""); setError(cause instanceof Error ? cause.message : "دریافت اطلاعات انجام نشد."); }
+        if (!controller.signal.aborted) { setPettyCounterpartySuggestions([]);setLoadedId(""); setError(cause instanceof Error ? cause.message : "دریافت اطلاعات انجام نشد."); }
       } finally { if (!controller.signal.aborted) setLoading(false); }
     })();
     return () => controller.abort();
@@ -279,7 +281,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
       const response = await fetch("/api/finance", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...payload,ledgerAccountId:selectedId})});
       const data = await response.json();
       if (!response.ok) {if(response.status===409&&payload.action==='delete-transaction')setRefresh(n=>n+1);throw new Error(data.error || "ذخیره اطلاعات مالی انجام نشد.");}
-      setCategoryRows(data.categories || []);setAccounts(data.accounts || []);setReportIds(ids=>ids.filter(id=>(data.accounts || []).some((a:FinanceAccount)=>a.id===id)));setTransactions(data.transactions || []);setTehranPayments(data.tehranPayments||[]);setOfficialInvoices(data.officialInvoices||[]);setLoadedId(selectedId);
+      setPettyCounterpartySuggestions(Array.isArray(data.pettyCounterpartySuggestions)?data.pettyCounterpartySuggestions.filter((name:unknown)=>typeof name==='string'):[]);setCategoryRows(data.categories || []);setAccounts(data.accounts || []);setReportIds(ids=>ids.filter(id=>(data.accounts || []).some((a:FinanceAccount)=>a.id===id)));setTransactions(data.transactions || []);setTehranPayments(data.tehranPayments||[]);setOfficialInvoices(data.officialInvoices||[]);setLoadedId(selectedId);
       if (!selectedId && data.documentId && payload.action==="save-account") setSelectedId(data.documentId);
       setReconciliation(null);setExpenseReport(null);setCancelledHistory([]);setHistoryCursor(null);
       if(payload.action==='delete-account') {
@@ -478,7 +480,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
             <option value="">انتخاب حساب</option>{accounts.filter(a=>a.isActive || a.id===record?.accountId).map(a=><option key={a.id} value={a.id}>{a.name}{a.isActive?"":" (غیرفعال)"}</option>)}
           </select></label>}
           <JalaliDatePicker label="تاریخ" name="transactionDate" required defaultValue={record?.transactionDate||(tehran?today:undefined)}/>
-          {!tehran&&accounts.find(a=>a.id===(transactionAccountId||record?.accountId||selectedId))?.accountType==='petty_cash'?<label>طرف حساب<input name="counterparty" defaultValue={record?.counterparty||""} autoComplete="off"/></label>:<FinanceCounterpartyPicker key={transactionAccountId||record?.accountId||selectedId} initialId={!transactionAccountId||transactionAccountId===record?.accountId?record?.counterpartyId:undefined} originalText={!transactionAccountId||transactionAccountId===record?.accountId?record?.counterparty||"":""} required={tehran} readOnly={!!record&&(!transactionAccountId||transactionAccountId===record.accountId)}/>}
+          {!tehran&&accounts.find(a=>a.id===(transactionAccountId||record?.accountId||selectedId))?.accountType==='petty_cash'?<label>طرف حساب<input name="counterparty" defaultValue={record?.counterparty||""} autoComplete="off" list={pettyCounterpartyListId} placeholder="نام قبلی یا نام تازه"/><datalist id={pettyCounterpartyListId}>{pettyCounterpartySuggestions.map(name=><option key={name} value={name}/>)}</datalist></label>:<FinanceCounterpartyPicker key={transactionAccountId||record?.accountId||selectedId} initialId={!transactionAccountId||transactionAccountId===record?.accountId?record?.counterpartyId:undefined} originalText={!transactionAccountId||transactionAccountId===record?.accountId?record?.counterparty||"":""} required={tehran} readOnly={!!record&&(!transactionAccountId||transactionAccountId===record.accountId)}/>}
           {!tehran&&<label>دسته‌بندی<select name="category" defaultValue={record?.category || ""}><option value="">انتخاب</option>{[...new Set([...categories,...(record?.category?[record.category]:[])])].map(c=><option key={c}>{c}</option>)}</select></label>}
         </div>
         <p className="form-hint">فیلدهای دارای * الزامی‌اند؛ در هر ردیف فقط دریافت یا پرداخت را وارد کنید. واحد مبالغ ریال است.</p>

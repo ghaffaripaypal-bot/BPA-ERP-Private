@@ -103,13 +103,22 @@ async function ensureSchema(){
  return d1;
 }
 async function listData(d1:D1Database,accountId='',canManage=true){
- const [a,t,tehran,invoices]=await Promise.all([
+ const [a,t,tehran,invoices,pettyNames]=await Promise.all([
  d1.prepare(`SELECT a.*,a.opening_balance+COALESCE((SELECT SUM(debit-credit) FROM finance_transactions WHERE account_id=a.id AND entry_source='account' AND NOT EXISTS(SELECT 1 FROM finance_transaction_cancellations c WHERE c.transaction_id=finance_transactions.id)),0) AS balance FROM finance_accounts a ORDER BY is_active DESC,account_type,name,id`).all<Row>(),
  d1.prepare(`SELECT t.*,a.name AS account_name,a.opening_balance+SUM(t.debit-t.credit) OVER (PARTITION BY t.account_id ORDER BY t.transaction_date,t.created_at,t.id ROWS UNBOUNDED PRECEDING) AS running_balance FROM finance_transactions t JOIN finance_accounts a ON a.id=t.account_id WHERE t.entry_source='account' AND ${activeSql('t')} ${accountId?'AND t.account_id=?':''} ORDER BY t.transaction_date DESC,t.created_at DESC,t.id DESC ${accountId?'':'LIMIT 1000'}`).bind(...(accountId?[accountId]:[])).all<Row>(),
  d1.prepare("SELECT * FROM finance_transactions WHERE entry_source='tehran' AND NOT EXISTS(SELECT 1 FROM finance_transaction_cancellations c WHERE c.transaction_id=finance_transactions.id) ORDER BY transaction_date DESC,created_at DESC,id DESC").all<Row>(),
- d1.prepare("SELECT t.*,a.name AS account_name FROM finance_transactions t LEFT JOIN finance_accounts a ON a.id=t.account_id WHERE t.is_official_invoice=1 AND NOT EXISTS(SELECT 1 FROM finance_transaction_cancellations c WHERE c.transaction_id=t.id) ORDER BY t.transaction_date DESC,t.created_at DESC,t.id DESC").all<Row>()]);
+ d1.prepare("SELECT t.*,a.name AS account_name FROM finance_transactions t LEFT JOIN finance_accounts a ON a.id=t.account_id WHERE t.is_official_invoice=1 AND NOT EXISTS(SELECT 1 FROM finance_transaction_cancellations c WHERE c.transaction_id=t.id) ORDER BY t.transaction_date DESC,t.created_at DESC,t.id DESC").all<Row>(),
+ // Names only, from the full view-authorized petty history, including cancelled originals.
+ d1.prepare("SELECT t.counterparty FROM finance_transactions t JOIN finance_accounts a ON a.id=t.account_id WHERE a.account_type='petty_cash' AND t.entry_source='account' AND TRIM(t.counterparty)<>'' ORDER BY t.created_at,t.id").all<Row>()]);
+ const pettyCounterpartySuggestions:string[]=[],seenNames=new Set<string>();
+ for(const row of pettyNames.results){
+  const original=String(row.counterparty??'');
+  // Match existing normalizeCounterparty letter/digit/spacing rules without changing stored text.
+  const key=digits(original).replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[\s\u200c]+/g,' ').trim().toLocaleLowerCase('fa');
+  if(key&&!seenNames.has(key)){seenNames.add(key);pettyCounterpartySuggestions.push(original);}
+ }
  const dto=(r:Row)=>({...transactionData(r),can_edit:canManage,can_delete:canManage,lock_reason:canManage?null:'مجوز ویرایش مالی ندارید.'});
- return {categories:await categoryData(d1),accounts:await Promise.all(a.results.map(async r=>({id:r.id,accountType:r.account_type,name:r.name,bankName:r.bank_name,accountNo:r.account_no,cardNo:r.card_no,iban:maskedIban(r.iban),openingBalance:r.opening_balance,isActive:r.is_active,balance:r.balance,revision:await accountRevision(r)}))),transactions:t.results.map(dto),tehranPayments:tehran.results.map(dto),tehranTotal:tehran.results.reduce((total,r)=>total+Number(r.credit),0),officialInvoices:invoices.results.map(dto),ledgerAccountId:accountId};
+ return {pettyCounterpartySuggestions,categories:await categoryData(d1),accounts:await Promise.all(a.results.map(async r=>({id:r.id,accountType:r.account_type,name:r.name,bankName:r.bank_name,accountNo:r.account_no,cardNo:r.card_no,iban:maskedIban(r.iban),openingBalance:r.opening_balance,isActive:r.is_active,balance:r.balance,revision:await accountRevision(r)}))),transactions:t.results.map(dto),tehranPayments:tehran.results.map(dto),tehranTotal:tehran.results.reduce((total,r)=>total+Number(r.credit),0),officialInvoices:invoices.results.map(dto),ledgerAccountId:accountId};
 }
 function failure(error:unknown){const message=error instanceof Error?error.message:'';return Response.json({error:message==='AUTH_REQUIRED'?'ابتدا وارد سامانه شوید.':message==='ROLE_PERMISSION_DENIED'?'مجوز این عملیات مالی را ندارید.':error instanceof FinanceError?message:'عملیات مالی انجام نشد؛ دوباره اطلاعات را دریافت کنید.'},{status:message==='AUTH_REQUIRED'?401:message==='ROLE_PERMISSION_DENIED'?403:error instanceof FinanceError?error.status:500});}
 // A deterministic snapshot protects account deletion from newly added or edited entries.
