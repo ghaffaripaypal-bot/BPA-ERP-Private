@@ -1,0 +1,60 @@
+{
+  "card": "bpa_erp-b5b",
+  "date": "2026-11-03",
+  "branch": "codex/release-next",
+  "base": "ba05eae3",
+  "ownerClarification": "Fix schematic on production progress; supersedes initial removal request.",
+  "source": "ProgressView -> ProductionKpiScopePanel -> ProductionPlanProgress; useScopedProductionKpis retains existing refresh triggers.",
+  "mathAndApiUnchanged": true,
+  "perPlanScale": "Own target = 100%; reuse ProductionAchievement unknown/surplus semantics.",
+  "backgroundRefresh": "Same-scope snapshot stays visible while fetching; export/print disabled; independent target changes refresh; scope/permission/errors fail closed.",
+  "discardedApproach": "Content fingerprint was tested then removed to preserve target changes independent of workflow records.",
+  "baselineUnit": {
+    "pass": 4,
+    "fail": 0
+  },
+  "red": {
+    "initialBrowser": {
+      "fail": 2
+    },
+    "fingerprintFreshness": {
+      "fail": 1
+    },
+    "originalSnapshotReproduction": "output/production-progress-display-20261103/original-snapshot-red.log"
+  },
+  "final": {
+    "unitApiPass": 15,
+    "unitApiFail": 0,
+    "dedicatedBrowserPass": 2,
+    "dedicatedBrowserFail": 0,
+    "scopeRegressionPass": 2,
+    "scopeRegressionFail": 0,
+    "widths": [
+      1440,
+      390
+    ]
+  },
+  "lint": {
+    "baseline": 0,
+    "final": 0,
+    "added": 0
+  },
+  "typeOwned": {
+    "rootFiles": 429,
+    "files": 3,
+    "diagnostics": 0
+  },
+  "commit": "Root final review accepted; exact local commit hash recorded in Beads.",
+  "deployment": false,
+  "liveAcceptance": false,
+  "realDataWrites": 0,
+  "reportVisual": {
+    "widths": [
+      1440,
+      390
+    ],
+    "rtl": true,
+    "vazirLoaded": true,
+    "overflow": false
+  }
+}

@@ -32,6 +32,25 @@ test('an archived source cannot be cloned back into new selectable choices',asyn
 });
 
 const snapshot=()=>({lines:sql.prepare('SELECT * FROM bom_lines ORDER BY id').all(),revisions:sql.prepare('SELECT * FROM bom_revisions ORDER BY id').all(),audit:[...audit],events:sql.prepare('SELECT * FROM audit_events ORDER BY id').all()});
+test('linked BOM edits preserve the selected SI unit and canonical catalog identity',async()=>{
+ setup(false);await post({action:'fixture-initialize'});sql.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('C','LOCAL-MASS','ماده آزمون','کیلوگرم')");
+ const response=await post({action:'update-line',lineId:'L',itemName:'نام دستکاری‌شده',itemCode:'WRONG',catalogItemId:'C',quantity:'2 گرم',unit:'گرم'});
+ assert.equal(response.status,201,JSON.stringify(await response.json()));
+ assert.deepEqual({...sql.prepare("SELECT item_name,item_code,catalog_item_id,quantity,unit FROM bom_lines WHERE id='L'").get()},{item_name:'ماده آزمون',item_code:'LOCAL-MASS',catalog_item_id:'C',quantity:'2 گرم',unit:'گرم'});
+ assert.equal(sql.prepare("SELECT base_unit FROM inventory_catalog WHERE id='C'").get().base_unit,'کیلوگرم');
+});
+test('linked BOM rejects an unapproved unit instead of silently replacing it',async()=>{
+ setup(false);await post({action:'fixture-initialize'});sql.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('C','LOCAL-MASS','ماده آزمون','کیلوگرم')");const before=snapshot();
+ const response=await post({action:'update-line',lineId:'L',itemName:'ماده آزمون',catalogItemId:'C',quantity:'2',unit:'بسته'});
+ assert.equal(response.status,422);assert.deepEqual(snapshot(),before);
+});
+test('owner edits a linked unit in a used BOM alternative while preserving the frozen source and plan',async()=>{
+ setup(false);await post({action:'fixture-initialize'});sql.exec("UPDATE products SET code='STP-60P',name='کارتریج استپلر 60P' WHERE id='P';INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('C','LOCAL-MASS','ماده آزمون','کیلوگرم');UPDATE bom_lines SET catalog_item_id='C',unit='کیلوگرم' WHERE id='L';INSERT INTO production_plans(id,plan_code,plan_month,product_name,bom_revision_id,target_count,start_date,due_date,created_by_user_id,created_by_name) VALUES('PLAN','PLAN','1405/07','کارتریج استپلر 60P','R',10,'1405/07/01','1405/07/30','test','test')");const original=sql.prepare("SELECT * FROM bom_lines WHERE id='L'").get();
+ const response=await post({action:'create-revision',productId:'P',sourceRevisionId:'R',asAlternative:true,bomName:'اصلاح مستقل',changeReason:'اصلاح واحد از مرجع'});assert.equal(response.status,201);
+ const result=await response.json(),clone=result.revisions.find(r=>r.id!=='R'&&r.productId==='P');assert.equal(clone.canEdit,true);assert.equal(clone.status,'available');
+ const line=result.lines.find(l=>l.bomRevisionId===clone.id);assert.equal((await post({action:'update-line',lineId:line.id,catalogItemId:'C',itemName:line.itemName,quantity:'2 گرم',unit:'گرم'})).status,201);assert.equal(sql.prepare('SELECT unit FROM bom_lines WHERE id=?').get(line.id).unit,'گرم');
+ assert.deepEqual(sql.prepare("SELECT * FROM bom_lines WHERE id='L'").get(),original);assert.equal(sql.prepare("SELECT status FROM bom_revisions WHERE id='R'").get().status,'active');assert.equal(sql.prepare("SELECT bom_revision_id FROM production_plans WHERE id='PLAN'").get().bom_revision_id,'R');
+});
 for(const action of ['add-line','update-line'])for(const quantity of [[1],['۱٫۵'],[],{},null,true])test(`${action} rejects non-scalar quantity ${JSON.stringify(quantity)} without writes`,async()=>{
  setup(false);await post({action:'fixture-initialize'});const before=snapshot();
  const response=await post({action,bomRevisionId:'R',lineId:'L',itemName:'قلم آزمون',quantity,unit:'عدد'}),body=await response.json();

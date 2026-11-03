@@ -214,6 +214,8 @@ export function WarehouseView({
   onSectionChange?: (section:string)=>void;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
+  const { active: activeDefinitions } = useMasterDefinitions();
+  const unitDefinitions = activeDefinitions("unit");
   const [movementType, setMovementType] = useState<"in" | "out" | "return">(
     initialMovementType,
   );
@@ -590,6 +592,8 @@ export function WarehouseView({
           label: "واحد پایه",
           value: item.baseUnit,
           required: true,
+          type: "select",
+          options: [...new Set([...unitDefinitions.map(row => row.name), item.baseUnit].filter(Boolean))],
         },
       ],
     });

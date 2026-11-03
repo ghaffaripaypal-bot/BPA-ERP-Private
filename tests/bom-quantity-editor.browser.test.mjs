@@ -10,7 +10,7 @@ async function selectFixtureProduct(page){
  else{await page.locator('.bom-product-picker-toggle').click();await page.getByRole('option').filter({hasText:'محصول آزمون'}).click();}
 }
 for(const width of [1440,390])for(const linked of [false,true])test(`BOM add/edit reject invalid quantity inline and retain approved fractions at ${width} ${linked?'catalog':'manual'}`,{timeout:180000},async t=>{
- const server=await startPushFixtureServer({dependencyEntries:['react','react-dom/client','react/jsx-dev-runtime','xlsx-js-style','qrcode']});t.after(()=>server.close());
+ const server=await startPushFixtureServer({stableRun:true,dependencyEntries:['react','react-dom/client','react/jsx-dev-runtime','xlsx-js-style','qrcode']});t.after(()=>server.close());
  const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});t.after(()=>browser.close());
  const page=await browser.newPage({viewport:{width,height:1000}}),writes=[],errors=[];page.on('pageerror',e=>errors.push(e.message));
  const fixture=structuredClone(data);if(linked)Object.assign(fixture.lines[0],{catalogItemId:'C',unit:'رول'});
@@ -36,14 +36,14 @@ for(const width of [1440,390])for(const linked of [false,true])test(`BOM add/edi
 });
 
 test('shared action dialog without a validator keeps its existing submission behavior',{timeout:90000},async t=>{
- const server=await startPushFixtureServer({dependencyEntries:['react','react-dom/client','react/jsx-dev-runtime','xlsx-js-style','qrcode']});t.after(()=>server.close());
+ const server=await startPushFixtureServer({stableRun:true,dependencyEntries:['react','react-dom/client','react/jsx-dev-runtime','xlsx-js-style','qrcode']});t.after(()=>server.close());
  const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});t.after(()=>browser.close());const page=await browser.newPage();
  await page.goto(server.url+'/tests/fixtures/bom-quantity-editor.html?legacy-dialog',{waitUntil:'networkidle'});const dialog=page.getByRole('dialog');
  await dialog.getByLabel('یادداشت',{exact:true}).fill('ویرایش آزمون');const save=dialog.getByRole('button',{name:'تأیید و ادامه',exact:true});assert.equal(await save.isEnabled(),true);await save.click();assert.deepEqual(await page.evaluate(()=>window.__dialogResult),{note:'ویرایش آزمون'});
 });
 
 test('BOM quantity draft clears when changing the selected revision',{timeout:90000},async t=>{
- const server=await startPushFixtureServer({dependencyEntries:['react','react-dom/client','react/jsx-dev-runtime','xlsx-js-style','qrcode']});t.after(()=>server.close());
+ const server=await startPushFixtureServer({stableRun:true,dependencyEntries:['react','react-dom/client','react/jsx-dev-runtime','xlsx-js-style','qrcode']});t.after(()=>server.close());
  const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});t.after(()=>browser.close());
  const page=await browser.newPage(),fixture=structuredClone(data);fixture.revisions.push({...fixture.revisions[0],id:'R2',revisionNo:2,status:'available'});
  await page.addInitScript(value=>window.__bomQuantityData=value,fixture);await page.route('**/api/master-definitions**',r=>r.fulfill({json:{definitions:[]}}));

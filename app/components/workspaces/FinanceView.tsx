@@ -178,6 +178,8 @@ import {ProductionSupplyPanel,XLSX,loadXlsx,writeRtlWorkbook,ActionDialog,useAct
 import {QcSourceImport,AuditReport,ManualAttendance,BankReconciliationPanel,FinanceCounterpartyPicker,FinanceCounterpartiesPanel,PhysicalPackagingPanel,SterileCasePanel,AssemblyOpeningStock,ComponentProcessing,FlowReconciliationReport,ReadyProductPackaging,InjectionBatchForm,CatalogIdentityPanel,PersonnelSummary,ProductionKpiScopePanel,OperationFeedback,maintenanceTableLabels,emptyProductionInspection,isOperationalQcTemplate,useMasterDefinitions,moldOptions,injectionMaterials,colorOptions,scrapReasonOptions,partsForModule,catalogProductForPlan,qcChecklist,MAX_ATTACHMENT_BYTES,uploadPrivateAttachment,deliverSignedSmsRelay,workflowTabs,formatJalaliDateTime,jalaliMonthHasEnded,jalaliDateRange,PayrollPeriodPicker,JalaliMonthPicker,OperationDetails,effectiveWorkMinutes,parseBomQuantity,bomLineUnit,normalizeMaterialKey,normalizeMaterialUnit,convertMaterialQuantity,calculateMaterialNeeds,isPackagingBomLine} from './WorkspacePrivate';
 
 
+type FinanceLedgerSelector=(ledger:FinanceTransaction[],filters:{accountId:string;search:string;category:string;from:string;to:string})=>FinanceTransaction[];
+
 export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab?: string; onTabChange?: (tab: string) => void } = {}) {
   const formatFinanceNumber=(value:unknown)=>typeof value==='number'&&Number.isSafeInteger(value)?formatNumber(value):'نامشخص';
   const financeUrlValue=(key:string)=>typeof window==='undefined'?'':new URLSearchParams(window.location.search).get(key)||'';
@@ -266,7 +268,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
   const ready = !loading && loadedId===selectedId;
   // Keep only this account's edit snapshot mounted even if refreshing the list fails.
   const ledger = ready ? transactions.filter(t=>t.accountId===selectedId&&t.status!=='cancelled'&&!t.cancelledAt) : editingTransaction?.accountId===selectedId ? [editingTransaction] : [];
-  const ledgerSelection=(()=>{try{return {rows:financeLedgerSelection(ledger,{accountId:selectedId,search:ledgerSearch,category:ledgerCategory,from:ledgerFrom,to:ledgerTo}),error:''};}catch(cause){return {rows:[] as FinanceTransaction[],error:cause instanceof Error?cause.message:'بازهٔ تاریخ دفتر معتبر نیست.'};}})();
+  const ledgerSelection=(()=>{try{return {rows:(financeLedgerSelection as FinanceLedgerSelector)(ledger,{accountId:selectedId,search:ledgerSearch,category:ledgerCategory,from:ledgerFrom,to:ledgerTo}),error:''};}catch(cause){return {rows:[] as FinanceTransaction[],error:cause instanceof Error?cause.message:'بازهٔ تاریخ دفتر معتبر نیست.'};}})();
   const visibleLedger=ledgerSelection.rows;
   const hasLedgerFilters=!!(ledgerSearch.trim()||ledgerCategory||ledgerFrom||ledgerTo);
   const ledgerPageCount=Math.max(1,Math.ceil(visibleLedger.length/ledgerLimit));
@@ -375,7 +377,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
     setError("");
     try {
       const period=financeLedgerWindow(selected,ledger,ledgerFrom,ledgerTo);
-      period.rows=financeLedgerSelection(ledger,{accountId:selectedId,search:ledgerSearch,category:ledgerCategory,from:ledgerFrom,to:ledgerTo});
+      period.rows=(financeLedgerSelection as FinanceLedgerSelector)(ledger,{accountId:selectedId,search:ledgerSearch,category:ledgerCategory,from:ledgerFrom,to:ledgerTo});
       const xlsx=await loadXlsx();
       const sheet=xlsx.utils.aoa_to_sheet([
         ["دفتر گردش حساب",selected.name,"واحد مبالغ","ریال","از تاریخ",ledgerFrom||"همه","تا تاریخ",ledgerTo||"همه","دامنه و فیلتر",`همه نتایج فیلتر؛ جست‌وجو: ${ledgerSearch||"همه"}؛ دسته: ${ledgerCategory||"همه"}؛ ترتیب: جدیدترین گردش، زمان ثبت، شناسه`],

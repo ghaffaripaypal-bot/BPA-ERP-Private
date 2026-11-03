@@ -9,3 +9,5 @@
 @media print{.scope-progress-tooltip{display:none!important}.scope-progress-track,.scope-surplus-badge{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
 /* The shared scope table scrolls on mobile; report card-column hiding must not hide achievement. */
 @media(max-width:700px){.management-reports .production-kpi-scope .scope-table tr:not(.report-expanded)>td:nth-child(n+5){display:table-cell}}
+
+.scope-plan-progress{margin:18px 0;padding:16px;border:1px solid #c5d5dd;border-radius:10px}.scope-plan-progress-row{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:14px 0;border-top:1px solid #d7e1e6}.scope-plan-progress-row>div{min-width:0;overflow-wrap:anywhere}.scope-plan-progress-row p{margin:4px 0}.scope-plan-progress-row .scope-progress{min-width:180px;flex-shrink:0}@media(max-width:600px){.scope-plan-progress-row{align-items:stretch;flex-direction:column;gap:8px}.scope-plan-progress-row .scope-progress{width:100%;min-width:0}}

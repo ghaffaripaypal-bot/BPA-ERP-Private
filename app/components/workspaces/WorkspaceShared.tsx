@@ -299,7 +299,18 @@ export function ActionDialog({
             {options.fields?.map((field) => (
               <label key={field.name}>
                 {field.label}
-                {field.type === "textarea" ? (
+                {field.type === "select" ? (
+                  <select
+                    name={field.name}
+                    defaultValue={field.value}
+                    required={field.required}
+                    aria-invalid={field.validate ? Boolean(fieldErrors[field.name]) : undefined}
+                    aria-describedby={fieldErrors[field.name] ? `${fieldId}-${field.name}-error` : undefined}
+                  >
+                    <option value="">انتخاب کنید</option>
+                    {field.options?.map(value => <option key={value} value={value}>{value}</option>)}
+                  </select>
+                ) : field.type === "textarea" ? (
                   <textarea
                     name={field.name}
                     defaultValue={field.value}
