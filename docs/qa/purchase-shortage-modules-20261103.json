@@ -1,0 +1,56 @@
+{
+  "date": "2026-11-03",
+  "card": "bpa_erp-ykz",
+  "branch": "codex/release-next",
+  "baseline": "71836f9f",
+  "source": [
+    "ProductionSupplyPanel",
+    "GET /api/material-needs",
+    "order.bomRevisionId + line.lineIds -> source.section"
+  ],
+  "canonicalShortageUnchanged": true,
+  "moduleAllocationIntroduced": false,
+  "baselineTests": {
+    "pass": 18,
+    "fail": 1,
+    "cause": "Existing runtime-schema mock omitted runtimeSchemaErrorMessage"
+  },
+  "focusedUnitApi": {
+    "pass": 22,
+    "fail": 0
+  },
+  "browserWidths": [
+    1440,
+    390
+  ],
+  "browserResult": {
+    "newModuleFilter": {
+      "pass": 1,
+      "fail": 0,
+      "widths": [
+        1440,
+        390
+      ]
+    },
+    "priorPur06Regression": {
+      "pass": 1,
+      "fail": 0,
+      "widths": [
+        1440,
+        390
+      ]
+    },
+    "screenshots": "output/purchase-shortage-modules-20261103/ui-{1440,390}.png"
+  },
+  "lint": {
+    "baselineErrors": 8,
+    "finalErrors": 8,
+    "added": 0,
+    "rulesDisabledInSource": false
+  },
+  "typecheck": "Raw full run failed and remains recorded. Owned ProductionSupplyPanel under original config/module resolution with output excluded: 426 root files, zero diagnostics (output/purchase-shortage-modules-20261103/type-owned.json). No full-typeclean claim.",
+  "commit": "Root pre-commit review accepted; local commit records final hash in Beads.",
+  "deployment": false,
+  "liveAcceptance": false,
+  "realDataWrites": 0
+}
