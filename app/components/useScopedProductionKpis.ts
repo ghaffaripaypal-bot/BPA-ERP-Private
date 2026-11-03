@@ -27,7 +27,7 @@ export function useScopedProductionKpis(enabled:boolean,revision?:unknown){
  useEffect(()=>{const restore=()=>setSelection(read());window.addEventListener('popstate',restore);return()=>window.removeEventListener('popstate',restore);},[]);
  useEffect(()=>{
   if(!enabled||!selection.scope||selection.error){setLoading(false);return;}
-  const controller=new AbortController();setLoading(true);setData(null);setError('');
+  const controller=new AbortController();setLoading(true);setError('');
   void fetch('/api/production-kpis?'+key,{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(20000)])}).then(async response=>{
    const next=await response.json();if(!response.ok)throw Error(next.error||'دریافت گزارش انجام نشد.');
    const expectedScope=selection.defaultPeriod?scopeFromLocation(scopeQuery({...selection.scope,period:next?.scope?.period})):selection.scope;
