@@ -509,6 +509,7 @@ export async function POST(request: Request) {
     }
     const [totalCount, acceptedCount, repairedCount, scrapCount, rejectedCount] = parentCounts;
     if (totalCount <= 0) return Response.json({ error: "تعداد کل باید بیشتر از صفر باشد." }, { status: 400 });
+    if (formType === "injection" && acceptedCount <= 0) return Response.json({ error: "تعداد سالم برای ساخت Lot خروج تزریق باید بیشتر از صفر باشد." }, { status: 400 });
     if (formType === "production" && acceptedCount + repairedCount !== totalCount) {
       return Response.json({ error: "در فرم تولید، جمع سالم و تعمیری باید با تعداد کل برابر باشد." }, { status: 400 });
     }

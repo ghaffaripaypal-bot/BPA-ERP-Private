@@ -10,6 +10,7 @@ import {recordProcessing} from '../app/lib/component-processing-ledger.mjs';
 import {prepareBackupRestore} from '../app/lib/backup-restore-plan.mjs';
 import {OperationBarrier} from '../deployment/node-host/barrier.mjs';
 import {FileBucket} from '../deployment/node-host/files.mjs';
+import {createOperationClient} from '../app/lib/operation-request.mjs';
 const root=new URL('../',import.meta.url),mod=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
 const injector={id:'usr-arefnia',displayName:'عارف‌نیا',roleTitle:'سرپرست تزریق'},keeper={id:'usr-vahedi',displayName:'واحدی',roleTitle:'انبار کلین‌روم'};
 let ctx;
@@ -92,7 +93,7 @@ test('processing pending cannot bypass washing or printing; good and scrap debit
  await recordProcessing(f.db,{id:'PRINT',releaseId:q.id,stage:'print',good:allScrap?0:3,scrap:allScrap?8:2,expectedVersion:allScrap?0:1,reason:'چاپ واقعی در آزمون',workDate:todayInTehran(),context:{}},{id:'usr-yazdan',displayName:'یزدان'});
  response=await receive(f,q.id);assert.equal(response.status,200,await response.clone().text());assert.equal(balance('WH-INJECTION'),0);assert.equal(balance('WH-CLEAN'),allScrap?0:6);assert.equal(balance('WH-MILL'),0);
  assert.equal(f.sql.prepare(`SELECT SUM(${ledgerSignedSql()}) n FROM inventory_movements WHERE warehouse_id='INJ' AND reference_no=?`).get(q.release_no).n,-8);
- const receipts=f.sql.prepare('SELECT * FROM component_processing_receipts').get();assert.equal(receipts.received_quantity,allScrap?0:6);assert.equal(receipts.scrap_quantity,allScrap?8:2);
+ const receipts=f.sql.prepare('SELECT * FROM component_processing_receipts').get();assert.equal(receipts.received_quantity,allScrap?0:6);assert.equal(receipts.scrap_quantity,allScrap?8:2);if(allScrap){assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM inventory_items WHERE warehouse_id='CLEAN'").get().n,0);assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM inventory_movements WHERE warehouse_id='CLEAN'").get().n,0);}
  const snapshot=f.sql.prepare('SELECT * FROM inventory_movements').all();await receive(f,q.id);assert.deepEqual(f.sql.prepare('SELECT * FROM inventory_movements').all(),snapshot);}
 });
 
@@ -104,8 +105,27 @@ test('own 24h correction adjusts injection stock by delta once, while a complete
  response=await post(f.workflow,{action:'update',id:r.id,expectedRevision:1,reason:'شرح بدون تغییر تعداد',notes:'شرح جدید'});assert.equal(response.status,200,await response.clone().text());assert.equal(balance('WH-CLEAN'),9);
 });
 
-test('all-scrap initial report can gain good stock in its 24h correction without a second receipt lineage',async()=>{
- const f=await fixture(),r=await create(f,{...payload(),acceptedCount:0,scrapCount:10});assert.equal(balance('WH-INJECTION'),0);
+test('AUD04 new injection output rejects zero or malformed good count without any business write',async()=>{
+ const f=await fixture();const snapshot=()=>JSON.stringify(['workflow_records','record_operation_details','inventory_items','inventory_movements','quality_releases','injection_output_receipts','injection_material_requests','audit_events','operation_requests'].map(table=>f.sql.prepare('SELECT * FROM '+table+' ORDER BY rowid').all()));const before=snapshot();
+ for(const acceptedCount of [0,-1,'0','',null,false,[],{},'NaN','Infinity']){
+  const response=await post(f.workflow,{...payload(),acceptedCount,scrapCount:10});
+  assert.ok([400,409].includes(response.status),JSON.stringify(acceptedCount)+': '+await response.clone().text());assert.equal(response.headers.get('Idempotency-Status'),'rejected');assert.match((await response.json()).error,/تعداد|شمارش/);assert.equal(snapshot(),before);
+ }
+});
+
+test('AUD04 rejected injection quantity clears recovery and a corrected positive request commits once',async()=>{
+ const f=await fixture(),client=createOperationClient(),saved=new Map(),storage={getItem:key=>saved.get(key)||null,setItem:(key,value)=>saved.set(key,value),removeItem:key=>saved.delete(key)},endpoint='/api/workflow-records';
+ const send=input=>client(endpoint,{method:'POST',body:JSON.stringify(input)},injector.id,(_url,init)=>f.workflow.POST(new Request('http://local.test'+endpoint,init)),storage);
+ let response=await send({...payload(),acceptedCount:0,scrapCount:10});assert.equal(response.status,400,await response.clone().text());assert.equal(response.headers.get('Idempotency-Status'),'rejected');assert.equal(await client.getPending(endpoint,injector.id,storage),null);
+ response=await send(payload());assert.equal(response.status,201,await response.clone().text());assert.equal(response.headers.get('Idempotency-Status'),'committed');assert.equal(await client.getPending(endpoint,injector.id,storage),null);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM injection_output_receipts').get().n,1);
+});
+
+test('AUD04 legacy zero injection receipt can gain positive stock in its existing 24h correction',async()=>{
+ let f=await fixture();const r=await create(f);
+ const report=f.sql.prepare('SELECT * FROM workflow_records WHERE id=?').get(r.id),details=f.sql.prepare('SELECT * FROM record_operation_details WHERE record_id=?').get(r.id),item=f.sql.prepare('SELECT * FROM inventory_items WHERE id=?').get('INJOUT-'+r.id),receipt=f.sql.prepare('SELECT * FROM injection_output_receipts WHERE workflow_record_id=?').get(r.id);
+ // Seed an isolated historical receipt directly; never alter protected receipt identity or real data.
+ f=await fixture();const seed=(table,row)=>f.sql.prepare(`INSERT INTO ${table}(${Object.keys(row).join(',')}) VALUES(${Object.keys(row).map(()=>'?').join(',')})`).run(...Object.values(row));
+ seed('workflow_records',{...report,accepted_count:0,scrap_count:10});seed('record_operation_details',details);seed('inventory_items',{...item,current_qty:0});seed('injection_output_receipts',{...receipt,quantity:0,created_movement_id:null});
  const response=await post(f.workflow,{action:'update',id:r.id,expectedRevision:0,reason:'اصلاح سالم اولیه',acceptedCount:2,scrapCount:8});assert.equal(response.status,200,await response.clone().text());assert.equal(balance('WH-INJECTION'),2);assert.equal(good(r.id).quantity,2);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM injection_output_receipts').get().n,1);
 });
 

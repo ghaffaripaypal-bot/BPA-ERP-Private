@@ -194,6 +194,7 @@ export async function POST(request: Request) {
         const target = await warehouse(d1, current.targetWarehouseId);
         if (!await hasWarehouseAccess(d1, user, current.targetWarehouseId, true)) return Response.json({ error: "تأیید دریافت فقط برای انباردار مقصد یا کاربر تأییدکننده این انبار فعال است." }, { status: 403 });
         if (current.status !== "dispatched") return Response.json({ error: "فقط حواله ارسال شده قابل تایید دریافت است." }, { status: 400 });
+        if (!Number.isFinite(current.quantity) || current.quantity <= 0) return Response.json({ error: "مقدار حواله برای ساخت Lot مقصد باید عدد معتبر بیشتر از صفر باشد." }, { status: 400 });
         const sourceItem = await d1.prepare("SELECT catalog_item_id as catalogItemId FROM inventory_items WHERE id = ?").bind(current.itemId).first<{ catalogItemId: string | null }>();
         const existing = await d1.prepare("SELECT id,current_qty AS currentQty FROM inventory_items WHERE warehouse_id = ? AND item_name = ? AND lot_number = ? AND unit = ? AND COALESCE(catalog_item_id, '') = ? LIMIT 1").bind(current.targetWarehouseId, current.itemName, current.lotNumber, current.unit, sourceItem?.catalogItemId || "").first<{ id: string; currentQty: number }>();
         const itemId = existing?.id || `ITEM-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
