@@ -175,7 +175,7 @@ export async function GET(request: Request) {
       canManage: canManage(user) && await hasRolePermission(user, "qc-inspections", "edit"),
       canApprove: canManage(user) && await hasRolePermission(user, "qc-inspections", "edit") && await hasRolePermission(user, "qc-inspections", "approve"),
     } });
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     console.error("QC_INSPECTIONS_GET_FAILED", error instanceof Error ? `${error.name}: ${error.message}` : String(error));
     const status = error instanceof QcDefinitionError ? error.status : error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : error instanceof Error && error.message === "ROLE_PERMISSION_DENIED" ? 403 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت فرم‌های کنترل کیفیت انجام نشد." }, { status });
@@ -430,7 +430,7 @@ export async function POST(request: Request) {
     }
     await d1.batch(statements);
     return Response.json(await loadData(d1), { status: 201 });
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if(error instanceof Error&&error.message.includes('QC_SOURCE_CHANGED'))return Response.json({error:'تعداد، لات یا وضعیت بچ هم‌زمان اصلاح شده است؛ فرم بازرسی را تازه کنید.'},{status:409});
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     if (error instanceof Error && /QC_REPORT_FINALIZED|UNIQUE constraint failed: qc_product_report_inspections/.test(error.message))

@@ -117,7 +117,7 @@ export async function GET(request: Request) {
     if (!await hasRolePermission(user, "packaging", "view")) return Response.json({ error: "مشاهده بچ‌های بسته‌بندی برای نقش شما فعال نیست." }, { status: 403 });
     const d1 = await ensureSchema();
     return Response.json(await loadData(d1,user.id==='usr-danesh' && await hasRolePermission(user,'packaging','record') && await hasRolePermission(user,'packaging:batches','record')));
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت بچ‌های بسته‌بندی انجام نشد." }, { status });
   }
@@ -327,7 +327,7 @@ export async function POST(request: Request) {
     await operation.commit(statements, { id });
     return Response.json(await loadData(d1,user.id==='usr-danesh'), { status: 201 });
     }, async () => Response.json({...await loadData(d1,user.id==='usr-danesh'),replayed:true},{status:201}));
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if (error instanceof PackagingInputError) return Response.json({error:error.message},{status:400});
     if(error instanceof Error && /PACKAGING_RECEIVE_CONFLICT|UNIQUE constraint failed: packaging_receipts/.test(error.message))return Response.json({error:'این بچ قبلاً دریافت شده یا اطلاعات آن هم‌زمان تغییر کرده است.'},{status:409});
     const qcError=qcMovementErrorResponse(error);if(qcError)return qcError;

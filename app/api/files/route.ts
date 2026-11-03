@@ -55,7 +55,7 @@ export async function POST(request: Request) {
       customMetadata: { kind, ownerUserId: user.id, conversationId, requestId: "", dispatchId, originalName, size: String(size) },
     });
     return Response.json({ attachment: { name: originalName, type: contentType, data: `r2:${key}`, size } }, { status: 201 });
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const message = error instanceof Error ? error.message : "";
     const status = message === "AUTH_REQUIRED" ? 401 : message === "ROLE_PERMISSION_DENIED" ? 403 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : status === 403 ? "اجازه بارگذاری این فایل را ندارید." : "بارگذاری فایل انجام نشد." }, { status });
@@ -120,7 +120,7 @@ export async function GET(request: Request) {
       headers.set('Content-Disposition',`attachment; filename="${safeName(name)}"; filename*=UTF-8''${encodeURIComponent(name).replace(/'/g,'%27')}`);
     }
     return new Response(object.body as unknown as ReadableStream<Uint8Array>, { headers });
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({error:'مجوز دریافت این پیوست را ندارید.'},{status:403});
     return Response.json({ error: "دریافت فایل انجام نشد." }, { status: 500 });

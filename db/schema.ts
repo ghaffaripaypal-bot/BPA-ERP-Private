@@ -1473,3 +1473,9 @@ export const purchaseShortageCoverage=sqliteTable('purchase_shortage_coverage',{
 export const purchaseShortageReceiptCoverage=sqliteTable('purchase_shortage_receipt_coverage',{
  receiptLineId:text('receipt_line_id').notNull().references(()=>purchaseReceiptLines.id),orderId:text('order_id').notNull(),quantityText:text('quantity_text').notNull(),
 },table=>[primaryKey({columns:[table.receiptLineId,table.orderId]}),check('purchase_receipt_coverage_nonnegative',sql`CAST(${table.quantityText} AS REAL)>=0`)]);
+
+
+export const accessOperationGrants = sqliteTable('access_operation_grants', {
+  subjectType:text('subject_type').notNull(),subjectId:text('subject_id').notNull(),
+  scope:text('scope').notNull(),action:text('action').notNull(),allowed:integer('allowed').notNull().default(0),
+}, table=>[primaryKey({columns:[table.subjectType,table.subjectId,table.scope,table.action]})]);

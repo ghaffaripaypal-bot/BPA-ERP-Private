@@ -242,7 +242,7 @@ export async function GET(request: Request) {
   // the BOM editor is role-controlled in the UI; every mutation is enforced
   // below, while this shared lookup remains available to authenticated users.
   try { const user=await requireSessionUser(request); if(new URL(request.url).searchParams.get('alerts')==='1')return Response.json(await readCatalogAlerts(getRuntimeD1()),{headers:{'Cache-Control':'private, no-store'}});return Response.json(await readCatalog(getRuntimeD1(),user)); }
-  catch (error) { return Response.json({ error: error instanceof Error ? error.message : "دریافت فهرست محصولات انجام نشد." }, { status: error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500 }); }
+  catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403}); return Response.json({ error: error instanceof Error ? error.message : "دریافت فهرست محصولات انجام نشد." }, { status: error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500 }); }
 }
 
 export async function POST(request: Request) {
@@ -398,7 +398,7 @@ export async function POST(request: Request) {
     };
     if(!auditWritten)await writeAudit(user, { area: "catalog", action, entityType, entityId, summary: summaries[action] || "تعاریف کالا تغییر کرد", after: payload });
     return Response.json(await readCatalog(d1,user), { status: 201 });
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const message = error instanceof Error ? error.message : "ذخیره کاتالوگ انجام نشد.";
     if(error instanceof Error && "code" in error && error.code === "INVALID_QTY")return Response.json({error:message,code:"INVALID_QTY",field:"quantity"},{status:422});
     if(/BOM_REVISION_USED/.test(message))return Response.json({error:'این نسخه BOM در گردش تولید استفاده شده و تغییر یا حذف آن مجاز نیست؛ نسخه جدید بسازید.'},{status:409});

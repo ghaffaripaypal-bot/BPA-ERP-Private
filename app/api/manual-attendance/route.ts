@@ -29,7 +29,7 @@ export async function GET(request:Request){try{
  for(let i=0;i<requests.length;i+=80){const ids=requests.slice(i,i+80).map(r=>r.id);history.push(...(await db.prepare(`SELECT request_id AS requestId,action,before_data AS beforeData,after_data AS afterData,actor_name AS actorName,created_at AS createdAt,note FROM attendance_manual_audit WHERE request_id IN (${ids.map(()=>'?').join(',')}) ORDER BY created_at,rowid`).bind(...ids).all<Record<string,unknown>>()).results);}
  const withHistory:Record<string,unknown>[]=requests.map(row=>({...row,history:history.filter(h=>h.requestId===row.id).map(({beforeData,afterData,...event})=>({...event,before:JSON.parse(String(beforeData)),after:JSON.parse(String(afterData))}))}));
  return Response.json({personnel:people,requests:withHistory.sort((a,b)=>String(b.workDate).localeCompare(String(a.workDate))),attendance:await decorateManualAttendance(db,attendance),canRequest:access.canEdit,canApprove:canManageAllLeaves(user),monthLockAvailable:false});
-}catch(e){return failure(e);}}
+}catch(e){if((e as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});return failure(e);}}
 
 export async function POST(request:Request){try{
  const user=await requireSessionUser(request);await requireRolePermission(user,'leave','record');const db=getD1(),p=await request.json() as Record<string,unknown>;
@@ -73,4 +73,4 @@ export async function POST(request:Request){try{
  statements.push(db.prepare(`INSERT INTO attendance_manual_audit(id,request_id,action,before_data,after_data,actor_id,actor_name,note) VALUES(?,?,?,?,?,?,?,?)`).bind('MAA-'+crypto.randomUUID(),id,approved?'approved':'rejected',String(row.original_data),JSON.stringify(after),user.id,user.displayName,note));
  await db.batch(statements);
  return Response.json({ok:true,request:await db.prepare(`SELECT ${requestColumns} FROM attendance_manual_requests WHERE id=?`).bind(id).first()});
-}catch(e){return failure(e);}}
+}catch(e){if((e as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});return failure(e);}}

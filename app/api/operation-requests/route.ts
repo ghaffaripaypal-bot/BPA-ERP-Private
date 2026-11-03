@@ -35,7 +35,7 @@ async function handle(request: Request, cancel: boolean) {
     }
     const operation = await (cancel ? cancelOperation : readOperation)(getD1(),user.id,scope,key,hash);
     return Response.json({operation});
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const known = operationErrorResponse(error); if (known) return known;
     const status = error instanceof Error && error.message === 'AUTH_REQUIRED' ? 401
       : error instanceof Error && error.message === 'ROLE_PERMISSION_DENIED' ? 403 : 500;

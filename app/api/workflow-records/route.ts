@@ -353,7 +353,7 @@ export async function GET(request: Request) {
         ),
       })),
     });
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز مشاهده این فرم را ندارید." }, { status: 403 });
     const schemaMessage = runtimeSchemaErrorMessage(error, "خطا در دریافت فرم‌های متصل");
@@ -735,7 +735,7 @@ export async function POST(request: Request) {
     const created = await readCreatedWorkflow(d1, id);
     return Response.json({ record: created }, { status: 201 });
     }, async result => Response.json({record:await readCreatedWorkflow(d1,result.id),replayed:true},{status:201}));
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if(error instanceof ProductionRevisionError||error instanceof InjectionSupplyError||error instanceof InjectionOutputError)return Response.json({error:error.message},{status:error.status});
     if(error instanceof Error&&error.message.includes('INJECTION_MATERIAL_CONFLICT'))return Response.json({error:'ماندهٔ مواد هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.'},{status:409});
     if(error instanceof Error&&/PRODUCTION_REVISION_CONFLICT|malformed JSON/.test(error.message))return Response.json({error:'سابقه، بچ یا موجودی هم‌زمان تغییر کرده است؛ فهرست را تازه کنید. ویرایش ذخیره نشد.'},{status:409});

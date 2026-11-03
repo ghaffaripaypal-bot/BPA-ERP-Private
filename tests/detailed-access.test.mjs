@@ -1,3 +1,5 @@
+import * as base14OperationStore from '../db/access-operations.mjs';
+import * as base14OperationHttp from '../app/lib/access-operations.mjs';
 import {loadApiV1Auth} from './helpers/api-v1-modules.mjs';
 import * as passwordPolicy from '../app/lib/password-policy.mjs';
 import * as monthlyPlanPolicy from '../app/lib/monthly-plan-policy.mjs';
@@ -13,11 +15,11 @@ import * as qa from '../app/lib/qa-role.mjs';
 import * as injection from '../app/lib/injection-workflow-policy.mjs';
 const grant=(viewId,flags={})=>({viewId,canView:1,canRecord:1,canEdit:1,canApprove:1,...flags});
 async function load(file,mocks){
- mocks={'./session-management.mjs':await import('../db/session-management.mjs'),...mocks};
+ mocks={'./access-operations.mjs':await import('../db/access-operations.mjs'),'../app/lib/access-operations.mjs':await import('../app/lib/access-operations.mjs'),'./session-management.mjs':await import('../db/session-management.mjs'),...mocks};
  const module={exports:{}};
  const source=await readFile(new URL('../'+file,import.meta.url),'utf8');
  const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
- vm.runInNewContext(code,{module,exports:module.exports,require:key=>{if(key==='./api-v1-auth')return loadApiV1Auth(mocks['./runtime-schema']);if(key==='../app/lib/password-policy.mjs')return passwordPolicy;if(key==='../app/lib/monthly-plan-policy.mjs')return monthlyPlanPolicy;if(!(key in mocks))throw Error('Unexpected import '+key);return mocks[key];},crypto,TextEncoder,Uint8Array,Request,Response,Headers,URL,Date,Error,console});return module.exports;
+ vm.runInNewContext(code,{module,exports:module.exports,require:key=>{if(key==='./access-operations.mjs')return base14OperationStore;if(key==='../app/lib/access-operations.mjs')return base14OperationHttp;if(key==='./api-v1-auth')return loadApiV1Auth(mocks['./runtime-schema']);if(key==='../app/lib/password-policy.mjs')return passwordPolicy;if(key==='../app/lib/monthly-plan-policy.mjs')return monthlyPlanPolicy;if(!(key in mocks))throw Error('Unexpected import '+key);return mocks[key];},crypto,TextEncoder,Uint8Array,Request,Response,Headers,URL,Date,Error,console});return module.exports;
 }
 async function fixture(){
  const sql=new DatabaseSync(':memory:');
@@ -27,7 +29,7 @@ async function fixture(){
  sql.exec(await readFile(new URL('../drizzle/0030_curvy_jack_flag.sql',import.meta.url),'utf8'));
  for(const [id,name,roleTitle] of [['usr-milad-zamani','مالک','مدیر تولید'],['usr-danesh','خانم دانش','بسته‌بندی'],['peer','همکار','بسته‌بندی'],['limited','محدود','محدود']])sql.prepare('INSERT INTO factory_users(id,username,display_name,role_title) VALUES(?,?,?,?)').run(id,id,name,roleTitle);
  for(const title of ['مدیر تولید','بسته‌بندی'])for(const view of policy.mainAccessViews)sql.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES(?,?,?,1,1,1,1)').run(title+'-'+view,title,view);
- const migration=await readFile(new URL('../drizzle/0072_detailed_access.sql',import.meta.url),'utf8');sql.exec(migration);
+ const migration=await readFile(new URL('../drizzle/0072_detailed_access.sql',import.meta.url),'utf8');sql.exec(migration);sql.exec(await readFile(new URL('../drizzle/0122_access_operations.sql',import.meta.url),'utf8'));
  const calls=[];let beforeBatch;
  const d1={prepare(text){let args=[];const query={sql:text,bind(...values){args=values;return query;},execute(){calls.push(text);const st=sql.prepare(text);return st.columns().length?{results:st.all(...args)}:{results:[],meta:{changes:Number(st.run(...args).changes)}};},async first(){return query.execute().results[0]||null;},async all(){return query.execute();},async run(){return query.execute();}};return query;},async batch(queries){if(beforeBatch?.(queries)!==false)beforeBatch=null;sql.exec('BEGIN IMMEDIATE');try{const result=queries.map(q=>q.execute());sql.exec('COMMIT');return result;}catch(e){sql.exec('ROLLBACK');throw e;}}};
  const auth=await load('db/auth.ts',{'../app/lib/access-policy.mjs':policy,'./runtime-schema':{getRuntimeD1:()=>d1},'./audit':{writeAudit:async()=>{throw Error('Unexpected non-atomic audit');}},'../app/lib/role-policy.mjs':role,'../app/lib/qa-role.mjs':qa,'../app/lib/injection-workflow-policy.mjs':injection});

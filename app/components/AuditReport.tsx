@@ -1,4 +1,6 @@
 'use client';
+import {authorizedPrint} from '../lib/access-output-client.mjs';
+
 import {ReportChart} from './ReportChart';
 import {useEffect,useRef,useState} from 'react';
 import {flushSync} from 'react-dom';
@@ -57,7 +59,7 @@ export function AuditReport({from,to,displayClock}:{from:string;to:string;displa
     if(!isCurrent())return;
     flushSync(()=>setPrintRows(rows));
     if(!isCurrent())return;
-    window.print();
+    void authorizedPrint();
    }
   }catch(reason){if(isCurrent())setOutputError(reason instanceof Error?reason.message:'دریافت خروجی انجام نشد.');}
   finally{if(outputController.current===controller){outputController.current=null;if(mounted.current&&activeKey.current===startedKey)setBusy(false);}}

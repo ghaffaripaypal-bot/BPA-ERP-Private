@@ -1,4 +1,6 @@
 "use client";
+import {authorizedPrint,authorizeOutput} from '../../lib/access-output-client.mjs';
+
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
 import {ReportSourceLink} from '../../components/ReportSourceLink';
@@ -1168,6 +1170,7 @@ export function WarehouseView({
     </th>
   );
   const exportStock = async () => {
+    try{await authorizeOutput('export','warehouse:stock');
     const XLSX = await loadXlsx();
     const rows = visibleStockItems.map((item) => ({
       انبار:
@@ -1188,7 +1191,8 @@ export function WarehouseView({
       XLSX.utils.json_to_sheet(rows),
       "موجودی",
     );
-    await writeRtlWorkbook(book, "BPA-inventory.xlsx");
+    await writeRtlWorkbook(book, "BPA-inventory.xlsx",'warehouse:stock');
+    }catch(error){setMovementError(readableError(error));}
   };
   const openCardex = async (item: InventoryItem) => {
     setCardexLoading(true);
@@ -1226,6 +1230,7 @@ export function WarehouseView({
     try{const response=await fetch('/api/warehouses',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'record-ledger-baseline',itemId:row.id,expectedQty:row.currentQty,expectedLedger:row.ledgerBalance,reason:answer.reason})});const result=await response.json();if(!response.ok)throw Error(result.error);setCardex(null);setMessage(`سند ${result.referenceNo} ثبت شد؛ موجودی تغییر نکرد. کاردکس را دوباره باز کنید.`);applyResponse(result);}catch(e){setMovementError(readableError(e));}
   };
   const exportCardex = async () => {
+    try{await authorizeOutput('export','warehouse:history');
     const XLSX = await loadXlsx();
     if (!cardex) return;
     const book = XLSX.utils.book_new();
@@ -1249,28 +1254,30 @@ export function WarehouseView({
       ),
       "کاردکس",
     );
-    await writeRtlWorkbook(book, `BPA-cardex-${cardex.catalogItem.code}.xlsx`);
+    await writeRtlWorkbook(book, `BPA-cardex-${cardex.catalogItem.code}.xlsx`,'warehouse:history');
+    }catch(error){setMovementError(readableError(error));}
   };
 
   const ledgerHeadings=['نوع','تاریخ','انبار','کالا','مقدار','واحد','Lot','درخواست‌کننده','تحویل‌دهنده','انباردار','سند','توضیحات'];
   const ledgerCells=(r:InventoryMovement)=>[r.ledgerType==='transfer'?`انتقال — ${movementLabels[r.movementType]||r.movementType}`:movementLabels[r.movementType]||r.movementType,r.movementDate,r.warehouseName,r.itemName,r.quantity,r.unit,r.lotNumber,r.requesterName,r.delivererName,r.keeperName,r.referenceNo,r.notes];
-  const readCompleteHistory=async()=>{
+  const readCompleteHistory=async(purpose:'export'|'print'='export')=>{
+    await authorizeOutput(purpose,'warehouse:history');
     if(historyFilterError)throw Error(historyFilterError);
     const key=historyExportKey.current;
     const rows=await loadWarehouseLedgerExport<InventoryMovement>(writeWarehouseLedgerFilters(new URLSearchParams(),historyFilters),async params=>{
-      const response=await fetch('/api/warehouses?'+params,{cache:'no-store'});const data=await response.json();if(!response.ok)throw Error(data.error||'دریافت خروجی کامل انجام نشد.');return data;
+      const response=await fetch('/api/warehouses?'+new URLSearchParams([...params.entries(),['purpose',purpose]]),{cache:'no-store'});const data=await response.json();if(!response.ok)throw Error(data.error||'دریافت خروجی کامل انجام نشد.');return data;
     });
     if(key!==historyExportKey.current)throw Error('فیلتر یا حساب کاربری هنگام ساخت خروجی تغییر کرد؛ دوباره تلاش کنید.');
     historyExportRows.current=rows;return rows;
   };
-  const exportCompleteHistory=async()=>{setHistoryExporting(true);setHistoryError('');try{const rows=await readCompleteHistory(),xlsx=await loadXlsx(),book=xlsx.utils.book_new();xlsx.utils.book_append_sheet(book,xlsx.utils.aoa_to_sheet([ledgerHeadings,...rows.map(ledgerCells)]),'گردش انبار');await writeRtlWorkbook(book,'BPA-warehouse-ledger.xlsx');}catch(e){setHistoryError(readableError(e));}finally{setHistoryExporting(false);}};
+  const exportCompleteHistory=async()=>{setHistoryExporting(true);setHistoryError('');try{const rows=await readCompleteHistory(),xlsx=await loadXlsx(),book=xlsx.utils.book_new();xlsx.utils.book_append_sheet(book,xlsx.utils.aoa_to_sheet([ledgerHeadings,...rows.map(ledgerCells)]),'گردش انبار');await writeRtlWorkbook(book,'BPA-warehouse-ledger.xlsx','warehouse:history');}catch(e){setHistoryError(readableError(e));}finally{setHistoryExporting(false);}};
   const printCompleteHistory=async()=>{
     const preview=window.open('','_blank');if(!preview){setHistoryError('اجازه بازشدن پنجره چاپ را در مرورگر فعال کنید.');return;}
     setHistoryExporting(true);setHistoryError('');try{
-      const rows=await readCompleteHistory(),doc=preview.document;doc.documentElement.lang='fa';doc.documentElement.dir='rtl';doc.title='گردش انبار';
+      const rows=await readCompleteHistory('print'),doc=preview.document;doc.documentElement.lang='fa';doc.documentElement.dir='rtl';doc.title='گردش انبار';
       const style=doc.createElement('style');style.textContent=`@font-face{font-family:Vazir;src:url(${new URL('/fonts/Vazir.ttf',location.origin).href})}body{font-family:Vazir,sans-serif;direction:rtl;padding:16px}table{border-collapse:collapse;width:100%;font-size:10px}td,th{border:1px solid #999;padding:5px;text-align:right}thead{display:table-header-group}@page{size:A4 landscape;margin:10mm}`;doc.head.append(style);
       const title=doc.createElement('h1');title.textContent='گردش انبار';doc.body.append(title);const scope=doc.createElement('p');scope.textContent=`انبار: ${warehouses.find(w=>w.id===historyFilters.warehouseId)?.name||'همه انبارهای مجاز'}؛ از ${historyFilters.from||'ابتدای سوابق'} تا ${historyFilters.to||'آخرین سوابق'}؛ ${rows.length} گردش`;doc.body.append(scope);
-      const table=doc.createElement('table'),head=doc.createElement('thead'),header=doc.createElement('tr');for(const label of ledgerHeadings){const th=doc.createElement('th');th.textContent=label;header.append(th);}head.append(header);table.append(head);const body=doc.createElement('tbody');for(const row of rows){const tr=doc.createElement('tr');for(const value of ledgerCells(row)){const td=doc.createElement('td');td.textContent=String(value??'');tr.append(td);}body.append(tr);}table.append(body);doc.body.append(table);await doc.fonts.ready;preview.addEventListener('afterprint',()=>preview.close(),{once:true});preview.focus();preview.print();
+      const table=doc.createElement('table'),head=doc.createElement('thead'),header=doc.createElement('tr');for(const label of ledgerHeadings){const th=doc.createElement('th');th.textContent=label;header.append(th);}head.append(header);table.append(head);const body=doc.createElement('tbody');for(const row of rows){const tr=doc.createElement('tr');for(const value of ledgerCells(row)){const td=doc.createElement('td');td.textContent=String(value??'');tr.append(td);}body.append(tr);}table.append(body);doc.body.append(table);await doc.fonts.ready;preview.addEventListener('afterprint',()=>preview.close(),{once:true});await authorizeOutput('print','warehouse:history');preview.focus();preview.print();
     }catch(e){preview.close();setHistoryError(readableError(e));}finally{setHistoryExporting(false);}
   };
   useEffect(()=>{
@@ -2330,7 +2337,7 @@ export function WarehouseView({
             <button
               type="button"
               className="secondary"
-              onClick={() => window.print()}
+              onClick={() => void authorizedPrint('warehouse:stock')}
             >
               PDF / چاپ
             </button>
@@ -2421,7 +2428,7 @@ export function WarehouseView({
           </SortableTable>
         </div>
       </article>}
-      {activeSection === "stock" && <article className="panel table-panel warehouse-stock-table">
+      {activeSection === "stock" && <article className="panel table-panel warehouse-stock-table" data-output-scope="warehouse:stock">
         <div className="panel-head">
           <div>
             <h3>موجودی فعلی به تفکیک انبار و کالا</h3>
@@ -2556,7 +2563,7 @@ export function WarehouseView({
         </div>}
       </article>}
       {(activeSection === "stock" || activeSection === "history") && cardex && (
-        <article className="panel table-panel inventory-cardex-panel">
+        <article className="panel table-panel inventory-cardex-panel" data-output-scope="warehouse:history">
           {(cardex.reconciliation||[]).map(row=><div key={row.id} className="notice"><span>Lot {row.lotNumber||'ثبت نشده'} · اختلاف اسناد: {formatNumber(row.difference)} {row.unit}</span>{permissions.canManage&&userCan(currentUser,'warehouse','approve')&&<button type="button" className="secondary" onClick={()=>void reconcileCardexItem(row)}>بررسی و ثبت سند مبنا</button>}</div>)}
 
           {Boolean(cardex.reconciliationDifference)&&<p className="form-error" role="alert">ماندهٔ اسناد ({formatNumber(cardex.ledgerBalance||0)}) با موجودی فعلی ({formatNumber(cardex.balance)}) برابر نیست؛ اختلاف {formatNumber(cardex.reconciliationDifference||0)} {cardex.catalogItem.baseUnit}. سند موجودی اول دوره یا اصلاحی نیازمند بررسی مسئول است؛ هیچ سند تاریخی حدسی ساخته نشده است.</p>}
@@ -2583,7 +2590,7 @@ export function WarehouseView({
               <button
                 type="button"
                 className="secondary"
-                onClick={() => window.print()}
+                onClick={() => void authorizedPrint('warehouse:history')}
               >
                 PDF / چاپ
               </button>
@@ -2675,7 +2682,7 @@ export function WarehouseView({
           </div>
         </article>
       )}
-      {activeSection === "history" && <article className="panel table-panel warehouse-history">
+      {activeSection === "history" && <article className="panel table-panel warehouse-history" data-output-scope="warehouse:history">
         <div className="panel-head">
           <div>
             <h3>گردش‌های ورود و خروج</h3>

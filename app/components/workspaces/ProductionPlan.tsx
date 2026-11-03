@@ -1,4 +1,6 @@
 "use client";
+import {authorizedPrint} from '../../lib/access-output-client.mjs';
+
 import {ProductionPlanShortage,useProductionPlanShortages} from '../ProductionPlanShortage';
 import {planDeadline} from '../../lib/production-plan-deadline.mjs';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
@@ -456,7 +458,7 @@ export function ProductionPlan({
           <button className="secondary" type="button" onClick={materialShortages.retry} disabled={materialShortages.loading}>تازه‌سازی کسری قطعات</button>
           <button
             className="secondary"
-            onClick={() => window.print()}
+            onClick={() => void authorizedPrint()}
             disabled={!plans.length}
           >
             چاپ / ذخیره PDF

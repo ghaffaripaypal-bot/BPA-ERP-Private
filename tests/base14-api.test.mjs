@@ -1,0 +1,153 @@
+import {apiScopes} from '../app/lib/access-operations.mjs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync,readdirSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import path from 'node:path';
+import {SqliteBinding} from '../deployment/node-host/sqlite.mjs';
+const require=createRequire(import.meta.url),esbuild=require(require.resolve('esbuild',{paths:[path.dirname(require.resolve('wrangler/package.json'))]}));
+const db=new SqliteBinding(':memory:');globalThis.__base14Db=db;
+for(const name of readdirSync('drizzle').filter(n=>/^\d{4}_.+\.sql$/.test(n)).sort())db.database.exec(readFileSync('drizzle/'+name,'utf8'));
+for(const [name,type] of [['email',"TEXT NOT NULL DEFAULT ''"],['mobile',"TEXT NOT NULL DEFAULT ''"],['avatar_key',"TEXT NOT NULL DEFAULT ''"],['must_change_pin','INTEGER NOT NULL DEFAULT 0']])if(!db.database.prepare('PRAGMA table_info(factory_users)').all().some(c=>c.name===name))db.database.exec(`ALTER TABLE factory_users ADD COLUMN ${name} ${type}`);
+const routeImports=Object.keys(apiScopes).filter(key=>readFileSync('app/api/'+key+'/route.ts','utf8').includes('requireSessionUser')).map((key,index)=>({key,index}));
+const routeSource=routeImports.map(({key,index})=>`import * as r${index} from './app/api/${key}/route.ts';`).join('\n')+'\nexport const allRoutes={'+routeImports.map(({key,index})=>JSON.stringify(key)+':r'+index).join(',')+'};';
+const bundle=await esbuild.build({stdin:{contents:routeSource+"export * as gate from './app/api/access-operation/route.ts';export * as payroll from './app/api/payroll/route.ts';export * as finance from './app/api/finance/route.ts';export * as access from './app/api/admin/access/route.ts';",resolveDir:process.cwd()},bundle:true,write:false,platform:'node',format:'esm',logLevel:'silent',plugins:[{name:'local-db',setup(b){
+ b.onResolve({filter:/runtime-schema$/},()=>({path:'runtime',namespace:'local'}));
+ b.onResolve({filter:/^(?:\.\.\/)+db$/},()=>({path:'db',namespace:'local'}));
+ b.onResolve({filter:/^cloudflare:workers$/},()=>({path:'env',namespace:'local'}));
+ b.onLoad({filter:/.*/,namespace:'local'},a=>({contents:a.path==='env'?'export const env={get DB(){return globalThis.__base14Db}};':'export const getD1=()=>globalThis.__base14Db;export const getRuntimeD1=getD1;export const RUNTIME_SCHEMA_MISSING="RUNTIME_SCHEMA_MISSING";export const runtimeSchemaErrorMessage=(_error,fallback)=>fallback;'}));
+}}]});
+const api=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64'));
+test.after(()=>{db.close();delete globalThis.__base14Db;});
+const roles=['ادمین سیستم','تاسیسات','سرپرست انبارها','سرپرست تأسیسات','سرپرست تزریق','سرپرست تولید','مدیر تولید','مسئول QC','مسئول انبار کلین‌روم','مسئول بازرگانی','مسئول برنامه‌ریزی','مسئول فنی','مسئول واحد بسته‌بندی','ممیز جامع سامانه','کارمند اداری','کمک‌سرپرست تولید'];
+function account(role,index){const id=role==='ممیز جامع سامانه'?'usr-milad-zamani':'BASE14-'+index;
+ db.database.prepare('INSERT INTO factory_users(id,username,display_name,role_title,is_active) VALUES(?,?,?,?,1)').run(id,id,'Synthetic',role);
+ db.database.prepare("INSERT INTO app_sessions(id,user_id,expires_at) VALUES(?,?,datetime('now','+1 day'))").run('SESSION-'+id,id);
+ for(const scope of ['payroll','finance'])db.database.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES(?,?,?,1,1,1,1) ON CONFLICT(role_title,view_id) DO UPDATE SET can_view=1,can_record=1,can_edit=1,can_approve=1').run(id+scope,role,scope);
+ return {id,role,cookie:'bpa_session=SESSION-'+id};}
+const request=(actor,url,body)=>new Request('http://local/api/'+url,{method:body?'POST':'GET',headers:{cookie:actor.cookie,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
+const allow=(actor,scope,action,value=1)=>db.database.prepare("INSERT INTO access_operation_grants VALUES('role',?,?,?,?) ON CONFLICT DO UPDATE SET allowed=excluded.allowed").run(actor.role,scope,action,value);
+
+for(const [index,role] of roles.entries())test('BASE14 API allowed/denied for role '+role,async()=>{
+ const actor=account(role,index);
+ for(const action of ['export','print','delete']){
+  const before=db.database.prepare('SELECT total_changes() n').get().n;
+  assert.equal((await api.gate.GET(request(actor,`access-operation?scope=payroll&action=${action}`))).status,403);
+  if(action!=='delete')assert.equal((await api.payroll.GET(request(actor,`payroll?purpose=${action}`))).status,403);
+  assert.equal(db.database.prepare('SELECT total_changes() n').get().n,before,'denial must precede any route schema/business write');
+  allow(actor,'payroll',action);
+  assert.equal((await api.gate.GET(request(actor,`access-operation?scope=payroll&action=${action}`))).status,200);
+  if(action!=='delete'){const response=await api.payroll.GET(request(actor,`payroll?purpose=${action}`));assert.equal(response.status,200,await response.clone().text());}
+  if(action==='delete'){
+   allow(actor,'finance','delete');
+   const accountId='ROLE-ACCOUNT-'+index,transactionId='ROLE-TX-'+index;
+   db.database.prepare("INSERT INTO finance_accounts(id,account_type,name,opening_balance,created_by_user_id,created_by_name) VALUES(?,'petty_cash','Synthetic',10000,?,'Synthetic')").run(accountId,actor.id);
+   db.database.prepare("INSERT INTO finance_transactions(id,account_id,transaction_date,transaction_type,description,credit,created_by_user_id,created_by_name) VALUES(?,?,'1405/07/21','payment','Synthetic',1200,?,'Synthetic')").run(transactionId,accountId,actor.id);
+   const previewResponse=await api.finance.GET(request(actor,'finance?cancelTransactionId='+transactionId));assert.equal(previewResponse.status,200);const {preview}=await previewResponse.json();
+   const deleted=await api.finance.POST(request(actor,'finance',{action:'delete-transaction',id:transactionId,reason:'Local per-role test',confirmed:true,expectedRevision:preview.revision,expectedLedgerRevision:preview.ledgerRevision}));assert.equal(deleted.status,200,await deleted.clone().text());
+   assert.equal(db.database.prepare('SELECT COUNT(*) n FROM finance_transaction_cancellations WHERE transaction_id=?').get(transactionId).n,1);
+   allow(actor,'finance','delete',0);
+  }
+  allow(actor,'payroll',action,0);
+  assert.equal((await api.gate.GET(request(actor,`access-operation?scope=payroll&action=${action}`))).status,403,'revocation applies on the next request');
+ }
+ const before=db.database.prepare('SELECT total_changes() n').get().n;
+ assert.equal((await api.payroll.GET(request(actor,'payroll?complete=1'))).status,403);
+ assert.equal((await api.finance.POST(request(actor,'finance',{action:'delete-transaction',id:'UNTOUCHED',reason:'copy',confirmed:true}))).status,403);
+ assert.equal(db.database.prepare('SELECT total_changes() n').get().n,before);
+});
+
+test('BASE14 unauthorized session, invalid operation, unsupported scope and personal deny fail closed',async()=>{
+ assert.equal((await api.gate.GET(new Request('http://local/api/access-operation?scope=payroll&action=export'))).status,401);
+ const actor={id:'BASE14-0',role:roles[0],cookie:'bpa_session=SESSION-BASE14-0'};allow(actor,'payroll','export');
+ db.database.prepare("INSERT INTO access_operation_grants VALUES('user',?,'payroll','export',0)").run(actor.id);
+ assert.equal((await api.gate.GET(request(actor,'access-operation?scope=payroll&action=export'))).status,403);
+ for(const query of ['scope=payroll&action=invalid','scope=dashboard&action=delete'])assert.equal((await api.gate.GET(request(actor,'access-operation?'+query))).status,403);
+ assert.equal((await api.payroll.GET(request(actor,'payroll?purpose=invalid'))).status,403);
+});
+
+
+test('BASE14 every mapped data endpoint rejects direct export before any write',async()=>{
+ const actor={id:'BASE14-0',role:roles[0],cookie:'bpa_session=SESSION-BASE14-0'};
+ for(const [route,handlers] of Object.entries(api.allRoutes)){
+  if(!handlers.GET)continue;
+  const before=db.database.prepare('SELECT total_changes() n').get().n;
+  const response=await handlers.GET(request(actor,route+'?purpose=export'));
+  assert.equal(response.status,403,route+' must preserve the central denial status');
+  assert.equal(db.database.prepare('SELECT total_changes() n').get().n,before,route+' must deny before schema/data writes');
+ }
+});
+
+test('BASE14 query purpose cannot disguise destructive POST and valid deletion retains the audit',async()=>{
+ const actor={id:'BASE14-0',role:roles[0],cookie:'bpa_session=SESSION-BASE14-0'};
+ allow(actor,'finance','export');
+ const denied=await api.finance.POST(request(actor,'finance?purpose=export',{action:'delete-transaction',id:'COPY',reason:'copy',confirmed:true}));assert.equal(denied.status,403);
+ allow(actor,'finance','delete');
+ db.database.exec("INSERT INTO finance_accounts(id,account_type,name,opening_balance,created_by_user_id,created_by_name) VALUES('BASE14-ACCOUNT','petty_cash','Synthetic',10000,'BASE14','Synthetic');INSERT INTO finance_transactions(id,account_id,transaction_date,transaction_type,description,credit,is_official_invoice,created_by_user_id,created_by_name) VALUES('BASE14-TX','BASE14-ACCOUNT','1405/07/21','payment','Synthetic',1200,1,'BASE14','Synthetic')");
+ const previewResponse=await api.finance.GET(request(actor,'finance?cancelTransactionId=BASE14-TX'));assert.equal(previewResponse.status,200);const {preview}=await previewResponse.json();
+ const response=await api.finance.POST(request(actor,'finance',{action:'delete-transaction',id:'BASE14-TX',reason:'Local permission test',confirmed:true,expectedRevision:preview.revision,expectedLedgerRevision:preview.ledgerRevision}));
+ assert.equal(response.status,200,await response.clone().text());
+ assert.equal(db.database.prepare("SELECT COUNT(*) n FROM finance_transaction_cancellations WHERE transaction_id='BASE14-TX'").get().n,1);
+ assert.equal(db.database.prepare("SELECT COUNT(*) n FROM audit_events WHERE entity_id='BASE14-TX' AND action='delete_transaction'").get().n,1);
+});
+
+test('BASE14 seven-field role save is atomic, stale saves fail, personal deny and reset preserve inheritance',async()=>{
+ const actor={id:'BASE14-0',role:roles[0],cookie:'bpa_session=SESSION-BASE14-0'};
+ db.database.prepare("INSERT INTO role_permissions(id,role_title,view_id,can_view,can_edit) VALUES('BASE14-ADMIN',?,'admin',1,1)").run(actor.role);
+ let response=await api.access.GET(request(actor,'admin/access?kind=role&id='+encodeURIComponent(actor.role)));assert.equal(response.status,200);const before=await response.json();
+ const rows=[{viewId:'warehouse',canView:1,canRecord:1,canEdit:1,canApprove:0,canDelete:0,canExport:1,canPrint:1},{viewId:'warehouse:history',canView:1,canRecord:0,canEdit:0,canApprove:0,canDelete:0,canExport:0,canPrint:1},{viewId:'admin',canView:1,canRecord:0,canEdit:1,canApprove:0,canDelete:0,canExport:0,canPrint:0}];
+ const body={kind:'role',id:actor.role,revision:before.revision,rows};
+ response=await api.access.POST(request(actor,'admin/access',body));assert.equal(response.status,200,await response.clone().text());
+ assert.equal((await api.access.POST(request(actor,'admin/access',body))).status,409);
+ assert.equal((await api.gate.GET(request(actor,'access-operation?scope=warehouse:history&action=print'))).status,200);
+ assert.equal((await api.gate.GET(request(actor,'access-operation?scope=warehouse:history&action=export'))).status,403);
+ const personal=await(await api.access.GET(request(actor,'admin/access?kind=user&id='+actor.id))).json();
+ assert.equal(personal.baseline.find(r=>r.viewId==='warehouse').canPrint,1,'personal preview must include role output inheritance');
+ const denied=[{viewId:'warehouse',canView:1,canRecord:0,canEdit:0,canApprove:0,canDelete:0,canExport:0,canPrint:0}];
+ response=await api.access.POST(request(actor,'admin/access',{kind:'user',id:actor.id,revision:personal.revision,rows:[...denied,{viewId:'admin',canView:1,canRecord:0,canEdit:1,canApprove:0,canDelete:0,canExport:0,canPrint:0}]}));assert.equal(response.status,200);
+ assert.equal((await api.gate.GET(request(actor,'access-operation?scope=warehouse:history&action=print'))).status,403);
+ const current=await response.json();
+ response=await api.access.POST(request(actor,'admin/access',{kind:'user',id:actor.id,revision:current.revision,rows:[]}));assert.equal(response.status,200);
+ assert.equal((await api.gate.GET(request(actor,'access-operation?scope=warehouse:history&action=print'))).status,200);
+});
+
+
+test('BASE14 explicit personal leave operations survive universal entry-point grants',async()=>{
+ const actor={id:'BASE14-1',role:roles[1],cookie:'bpa_session=SESSION-BASE14-1'};
+ for(const action of ['delete','export','print']){
+  allow(actor,'leave',action);
+  assert.equal((await api.gate.GET(request(actor,'access-operation?scope=leave&action='+action))).status,200,action);
+ }
+});
+
+test('BASE14 legacy maintenance backup and reset paths require the independent operations before writes',async()=>{
+ const actor={id:'usr-milad-zamani',role:'ممیز جامع سامانه',cookie:'bpa_session=SESSION-usr-milad-zamani'};
+ db.database.prepare("INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES('BASE14-BACKUP',?,'backup',1,1,1,1)").run(actor.role);
+ const before=db.database.prepare('SELECT total_changes() n').get().n;
+ const handlers=api.allRoutes['admin/system-maintenance'];
+ assert.equal((await handlers.GET(request(actor,'admin/system-maintenance?action=backup'))).status,403);
+ assert.equal((await handlers.POST(request(actor,'admin/system-maintenance',{}))).status,403);
+ assert.equal(db.database.prepare('SELECT total_changes() n').get().n,before);
+});
+
+
+test('BASE14 state-transition deletion aliases and child export cannot bypass independent grants',async()=>{
+ const actor={id:'BASE14-2',role:roles[2],cookie:'bpa_session=SESSION-BASE14-2'};
+ for(const scope of ['master-definitions','module','qc-inspections','warehouse','admin'])db.database.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES(?,?,?,1,1,1,1)').run('ALIASES-'+scope,actor.role,scope);
+ const calls=[['admin/users',{id:'UNTOUCHED',isActive:false}],['finance',{action:' delete-transaction ',id:'UNTOUCHED',confirmed:true,reason:'copy'}],['payroll',{action:' archive-personnel ',id:'UNTOUCHED'}],['payroll',{action:'set-advance-status',id:'UNTOUCHED',status:' cancelled '}],['payroll',{action:'set-advance-status',id:'UNTOUCHED',status:'cancelled'}],['master-definitions',{action:'set-active',id:'UNTOUCHED',isActive:false}],['module-records',{action:'reset-test-data'}],['qc-inspections',{action:'set-template-active',id:'UNTOUCHED',isActive:0}]];
+ for(const [route,body] of calls){const before=db.database.prepare('SELECT total_changes() n').get().n;assert.equal((await api.allRoutes[route].POST(request(actor,route,body))).status,403,route);assert.equal(db.database.prepare('SELECT total_changes() n').get().n,before);}
+ allow(actor,'warehouse','export');
+ db.database.prepare("INSERT INTO access_operation_grants VALUES('user',?,'warehouse:history','export',0)").run(actor.id);
+ assert.equal((await api.allRoutes.warehouses.GET(request(actor,'warehouses?action=movement-history&purpose=export'))).status,403);
+});
+
+
+test('BASE14 a single inherited operation override does not revoke sibling operations or ordinary viewing',async()=>{
+ const actor={id:'BASE14-3',role:roles[3],cookie:'bpa_session=SESSION-BASE14-3'};
+ db.database.prepare("INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES('PARTIAL-ROOT',?,'warehouse',1,1,1,1)").run(actor.role);
+ allow(actor,'warehouse','export');allow(actor,'warehouse','print');
+ db.database.prepare("INSERT INTO access_operation_grants VALUES('user',?,'warehouse:history','export',0)").run(actor.id);
+ assert.equal((await api.gate.GET(request(actor,'access-operation?scope=warehouse:history&action=export'))).status,403);
+ assert.equal((await api.gate.GET(request(actor,'access-operation?scope=warehouse:history&action=print'))).status,200);
+ assert.equal((await api.allRoutes.warehouses.GET(request(actor,'warehouses?action=movement-history&purpose=print'))).status,200);
+});

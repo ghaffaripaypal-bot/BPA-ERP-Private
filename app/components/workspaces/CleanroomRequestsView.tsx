@@ -1,4 +1,6 @@
 "use client";
+import {authorizedPrint} from '../../lib/access-output-client.mjs';
+
 import {CleanroomRequestEditor} from '../CleanroomRequestEditor';
 import {AssemblyPartReturn} from '../AssemblyPartReturn';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
@@ -533,7 +535,7 @@ export function CleanroomRequestsView({
       {message && <div role="status" className="profile-success">{message}</div>}
       {canDeliver&&<AssemblyPartReturn userId={currentUser.id} onSaved={onChanged} DatePicker={JalaliDatePicker}/>}
       {printRequest && <section className="panel cleanroom-request-print" dir="rtl">
-        <div className="no-print form-actions"><button type="button" onClick={() => window.print()}>چاپ این درخواست</button><button type="button" onClick={() => setPrintRequest(null)}>بستن پیش‌نمایش</button></div>
+        <div className="no-print form-actions"><button type="button" onClick={() => void authorizedPrint()}>چاپ این درخواست</button><button type="button" onClick={() => setPrintRequest(null)}>بستن پیش‌نمایش</button></div>
         <h2>درخواست قطعات از انبار کلین‌روم</h2>
         <p>{<bdi dir="ltr">{printRequest.requestNo}</bdi>} · {printRequest.productName} · {<bdi dir="ltr">{printRequest.orderCode}</bdi>}</p>
         <p>تاریخ نیاز: {displayDigits(printRequest.neededDate)} · درخواست‌کننده: {printRequest.requestedByName}</p>

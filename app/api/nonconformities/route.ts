@@ -49,7 +49,7 @@ export async function GET(request: Request) {
       return Response.json({ncrs:page.rows,nextCursor:page.nextCursor});
     }
     return Response.json(await loadData(getRuntimeD1(), user,(new URL(request.url).searchParams.get("focus")||"").slice(0,120)));
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const unauthorized = error instanceof Error && error.message === "AUTH_REQUIRED";
     const message = unauthorized ? "ابتدا وارد سامانه شوید." : runtimeSchemaErrorMessage(error, "دریافت عدم انطباق‌ها انجام نشد.");
     return Response.json({ error: message }, { status: unauthorized ? 401 : message.startsWith(RUNTIME_SCHEMA_MISSING) ? 503 : 500 });
@@ -130,7 +130,7 @@ export async function POST(request: Request) {
       ]);
     } else return Response.json({ error: "عملیات عدم انطباق شناخته نشد." }, { status: 400 });
     return Response.json(await loadData(d1, user), { status: 201 });
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     const unauthorized = error instanceof Error && error.message === "AUTH_REQUIRED";
     return Response.json({ error: unauthorized ? "ابتدا وارد سامانه شوید." : runtimeSchemaErrorMessage(error, "ثبت اقدام عدم انطباق انجام نشد.") }, { status: unauthorized ? 401 : 500 });

@@ -17,7 +17,7 @@ export async function GET(request:Request){try{
  const warehouses=await db.prepare('SELECT id,keeper_user_id AS keeperUserId FROM warehouses WHERE is_active=1').all<{id:string;keeperUserId:string}>(),ids=[];
  for(const w of warehouses.results)if(w.keeperUserId===user.id&&await warehouseActionScope(db,user,w.id,'record'))ids.push(w.id);
  const data=await physicalPackagingData(db,user,ids);data.canRecord=data.canRecord&&await hasRolePermission(user,'packaging','record')&&await hasRolePermission(user,'packaging:batches','record');return Response.json(data,{headers});
-}catch(e){return errorResponse(e);}}
+}catch(e){if((e as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});return errorResponse(e);}}
 export async function POST(request:Request){try{
  const user=await requireSessionUser(request);await requireRolePermission(user,'packaging','record');await requireRolePermission(user,'packaging:batches','record');
  const origin=request.headers.get('origin');if(origin&&origin!==new URL(request.url).origin)return Response.json({error:'مبدأ درخواست معتبر نیست.'},{status:403,headers});
@@ -26,4 +26,4 @@ export async function POST(request:Request){try{
   const warehouse=await db.prepare('SELECT keeper_user_id AS keeperUserId FROM warehouses WHERE id=? AND is_active=1').bind(id).first<{keeperUserId:string}>();
   return warehouse?.keeperUserId===user.id&&await warehouseActionScope(db,user,id,'record');
  }});
-}catch(e){return errorResponse(e);}}
+}catch(e){if((e as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});return errorResponse(e);}}

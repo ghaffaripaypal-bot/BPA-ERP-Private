@@ -298,7 +298,7 @@ export async function GET(request: Request) {
     }));
     const reportOnly=new URL(request.url).searchParams.get('report')==='1';
     return Response.json({nextCursor,records:reportOnly?reportWireRows(visibleRecords,['createdAt','supervisorReviewAt']).map(record=>({...record,consumption:record.consumption?{...record.consumption,at:reportInstantIso(record.consumption.at),history:reportWireRows(record.consumption.history||[],['at'])}:record.consumption})):visibleRecords});
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز این عملیات را ندارید." }, { status: 403 });
     const schemaMessage = runtimeSchemaErrorMessage(error, "خطا در دریافت ثبت‌ها");
@@ -552,7 +552,7 @@ export async function POST(request: Request) {
     const record = await d1.prepare("SELECT * FROM module_records WHERE id = ?").bind(id).first();
     return Response.json({ record:record?{...record,consumption:await readConsumption(d1,id)}:record }, { status: 201 });
     }, async result => Response.json({record: (await attachConsumption(d1,[await d1.prepare("SELECT * FROM module_records WHERE id = ?").bind(result.id).first()]))[0], replayed:true}));
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if(error instanceof ProductionRevisionError)return Response.json({error:error.message},{status:error.status});
     if(error instanceof Error&&/PRODUCTION_REVISION_CONFLICT/.test(error.message))return Response.json({error:"سابقه یا موجودی هم‌زمان تغییر کرده است؛ فهرست را تازه کنید. ویرایش ذخیره نشد."},{status:409});
     const operationError = operationErrorResponse(error); if (operationError) return operationError;

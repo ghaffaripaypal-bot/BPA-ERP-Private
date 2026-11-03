@@ -173,7 +173,7 @@ export async function GET(request: Request) {
     await purchaseSourceReadback(d1,requests.results,canReadSupply,['usr-saghian','usr-ghavamzadeh'].includes(user.id)&&await hasRolePermission(user,'purchase','record'));
     const sourceWarehouses=canReadSupply?await purchaseSourceWarehouses(d1,user,isProductionManager(user)):[];
     return Response.json({ ...(page?{pagination:{...page,hasMore:pageResult.hasMore}}:{}),requests: requests.results, history:canReadSupply?history.results:redactPurchaseSourceHistory(history.results), destinations:destinations.results.map((warehouse:any)=>({...warehouse,shortageAuthorized:canReadSupply&&(!sourceWarehouses||sourceWarehouses.includes(warehouse.id))})) });
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const known=operationErrorResponse(error);if(known)return known;
     if(error instanceof Error&&error.message==='ROLE_PERMISSION_DENIED')return Response.json({error:'مجوز این عملیات خرید فعال نیست.'},{status:403});
     if(error instanceof Error&&/^FILE_REFERENCE_/.test(error.message))return Response.json({error:'پیوست متعلق به این درخواست یا کاربر نیست.'},{status:403});
@@ -407,7 +407,7 @@ export async function POST(request: Request) {
     }
     return outcome;
 
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const known=operationErrorResponse(error);if(known)return known;
     if(error instanceof Error&&error.message==='ROLE_PERMISSION_DENIED')return Response.json({error:'مجوز این عملیات خرید فعال نیست.'},{status:403});
     if(error instanceof Error&&/^FILE_REFERENCE_/.test(error.message))return Response.json({error:'پیوست متعلق به این درخواست یا کاربر نیست.'},{status:403});

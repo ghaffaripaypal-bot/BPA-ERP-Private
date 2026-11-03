@@ -132,7 +132,7 @@ export async function GET(request: Request) {
     if (!await hasRolePermission(user, "inventory-counts", "view")) return Response.json({ error: "مجوز مشاهده انبارگردانی برای نقش شما فعال نیست." }, { status: 403 });
     const d1 = await ensureSchema();
     return Response.json(await readData(d1, user));
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const unauthorized = error instanceof Error && error.message === "AUTH_REQUIRED";
     return Response.json({ error: unauthorized ? "ابتدا وارد سامانه شوید." : "دریافت انبارگردانی انجام نشد." }, { status: unauthorized ? 401 : 500 });
   }
@@ -303,7 +303,7 @@ export async function POST(request: Request) {
     }
     return respond(documentId);
     },async(result)=>respond(result.id));
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if(error instanceof InjectionOutputError)return Response.json({error:error.message},{status:error.status});
     if(error instanceof Error&&error.message.includes('INJECTION_OUTPUT_CONFLICT'))return Response.json({error:'این ردیف به رسید تولید تزریق متصل شده است؛ اصلاح شمارش به سند اصلاحی مرتبط نیاز دارد.'},{status:409});
     const known=operationErrorResponse(error);if(known)return known;

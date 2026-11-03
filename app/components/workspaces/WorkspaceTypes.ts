@@ -298,6 +298,7 @@ export type FactoryUser = {
 };
 
 export type RolePermission = {
+  canDelete?:number|boolean;canExport?:number|boolean;canPrint?:number|boolean;
   roleTitle: string;
   viewId: string;
   canView: number | boolean;

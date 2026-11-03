@@ -41,7 +41,7 @@ async function responseData(d1: D1Database, user: Awaited<ReturnType<typeof requ
 
 export async function GET(request: Request) {
   try { const user = await requireSessionUser(request); if (!canReadMonthlyPlan(user)) return Response.json({error:"دسترسی گزارش برنامه ماهانه فعال نیست."},{status:403}); if (!await hasRolePermission(user, "monthly-closing", "view")) return Response.json({ error: "دسترسی گزارش ماهانه فعال نیست." }, { status: 403 }); const url = new URL(request.url); const d1 = getD1(); return Response.json(await responseData(d1, user, url.searchParams.get("month") || "")); }
-  catch (error) { return Response.json({ error: error instanceof Error && error.message === "AUTH_REQUIRED" ? "ابتدا وارد سامانه شوید." : "دریافت گزارش بستن ماه انجام نشد." }, { status: error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500 }); }
+  catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403}); return Response.json({ error: error instanceof Error && error.message === "AUTH_REQUIRED" ? "ابتدا وارد سامانه شوید." : "دریافت گزارش بستن ماه انجام نشد." }, { status: error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500 }); }
 }
 
 export async function POST(request: Request) {
@@ -82,6 +82,6 @@ export async function POST(request: Request) {
       ]);
     } else return Response.json({ error: "عملیات بستن ماه شناخته نشد." }, { status: 400 });
     return Response.json(await responseData(d1, user, planMonth), { status: 201 });
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 }); if (error instanceof Error && /MONTH_CLOSE_CONFLICT|malformed JSON|UNIQUE constraint failed: monthly_closings/.test(error.message)) return Response.json({error:"اطلاعات ماه هم‌زمان تغییر کرد؛ گزارش را تازه‌سازی و دوباره بررسی کنید."},{status:409}); const unauthorized = error instanceof Error && error.message === "AUTH_REQUIRED"; return Response.json({ error: unauthorized ? "ابتدا وارد سامانه شوید." : error instanceof Error ? error.message : "عملیات بستن ماه انجام نشد." }, { status: unauthorized ? 401 : 500 }); }
 }

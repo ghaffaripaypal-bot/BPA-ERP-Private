@@ -86,7 +86,7 @@ export async function GET(request:Request) {
       AND NOT EXISTS(SELECT 1 FROM daily_report_message_reads x WHERE x.user_id=? AND x.message_id=m.id) GROUP BY m.report_id`).bind(...reportIds,user.id,user.id).all<{reportId:string;count:number}>()).results:[];
     const unpackUnread=(row:Report)=>{const dto={...unpack(row),discussionUnreadCount:unread.find(r=>r.reportId===row.id)?.count||0};return performanceOnly?reportWireRows([dto],['createdAt','updatedAt','submittedAt','seenAt','reviewedAt'])[0]:dto;};
     return Response.json({userId:user.id,isManager:manager,canApprove:manager&&await hasRolePermission(user,'daily-reports','record')&&await hasRolePermission(user,'daily-reports','approve'),date,today:tehranDay(),deadlineAt:reportDeadline(date),mine:mine?unpackUnread(mine):null,focused:focused?unpackUnread(focused):null,duty:performanceOnly?reportWireRows([duty],['deadlineAt'])[0]:duty,dutyStatus:reportDutyStatus(duty,mine),reports:rows.results.slice(0,50).map(unpackUnread),nextOffset:rows.results.length>50?offset+50:null,roster:performanceOnly?reportWireRows(roster as Record<string,unknown>[],['submittedAt','deadlineAt']):roster,users:performanceOnly?reportWireRows(users as Record<string,unknown>[],['submittedAt','deadlineAt']):users,authors,performance,effectiveFilters:{period,from:period==='day'?date:period==='all'?'':from,to:period==='day'?date:period==='all'?'':to},penaltyRule:'monthly_incremental_200k_100k_toman',timezone:'Asia/Tehran'});
-  }catch(error){return failure(error);}
+  }catch(error){if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});return failure(error);}
 }
 export async function POST(request:Request) {
   try {
@@ -209,5 +209,5 @@ export async function POST(request:Request) {
     let deadlineCheckPending=false;
     if(action==='submit')try{await runDailyReportDeadlines(db,now);}catch{deadlineCheckPending=true;}
     return Response.json({ok:true,report:unpack(saved),deadlineCheckPending});
-  }catch(error){return failure(error);}
+  }catch(error){if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});return failure(error);}
 }

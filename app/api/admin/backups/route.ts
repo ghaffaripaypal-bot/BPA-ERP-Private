@@ -94,7 +94,7 @@ export async function GET(request: Request) {
     const fullHistory=[...indexed,...receipts.filter(r=>!indexed.some((i:{fileName:string})=>i.fileName===r.fileName)).map(({sha256,...row})=>row)];
     return Response.json({ ...listing,health,fullHistory,catalogError,historyArtifactKind:'legacy-local-json',healthArtifactKind:'full-encrypted-backup',
       artifactNotice:'سلامت بالا مربوط به پشتیبان کامل رمزگذاری‌شده است؛ فهرست زیر خروجی‌های محلی JSON است و تأیید بکاپ کامل نیست.' });
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const unauthorized = error instanceof Error && error.message === "AUTH_REQUIRED";
     return Response.json({ error: unauthorized ? "ابتدا وارد سامانه شوید." : "دریافت فهرست پشتیبان انجام نشد." }, { status: unauthorized ? 401 : 500 });
   }
@@ -146,7 +146,7 @@ async function handleBackupTransfer(request: Request, action: string, requestedK
     ]);
     await writeAudit(user, { area: "system", action: "backup_export", entityType: "backup", summary: `پشتیبان شامل ${recordCount} رکورد دریافت شد` });
     return Response.json({ backup, fileName, resetToken: token, history: await storedBackupHistory(d1, files) });
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     console.error("MANUAL_BACKUP_FAILED", error);
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "تهیه پشتیبان انجام نشد." }, { status });
@@ -155,9 +155,9 @@ async function handleBackupTransfer(request: Request, action: string, requestedK
 
 export async function POST(request: Request) {
   try {
+    const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     if (["export", "stored"].includes(String(payload.action))) return handleBackupTransfer(request, String(payload.action), String(payload.key || ""));
-    const user = await requireSessionUser(request);
     if (!await hasRolePermission(user, "backup", "approve")) return Response.json({ error: "اجازه بازیابی نسخه پشتیبان برای نقش شما فعال نیست." }, { status: 403 });
     if(!canManageMonthlyPlan(user)) return Response.json({error:"بازیابی داده برنامه ماهانه فقط برای میلاد زمانی مجاز است."},{status:403});
     if (String(payload.action || "") !== "restore") return Response.json({ error: "عملیات معتبر نیست." }, { status: 400 });
@@ -197,7 +197,7 @@ export async function POST(request: Request) {
       safetyKey,
       history: await storedBackupHistory(d1, files).catch(() => []),
     });
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if (error instanceof BackupValidationError) return Response.json({ error: error.message }, { status: 400 });
     if (error instanceof Error && /BACKUP_RESTORE_CONFLICT|malformed JSON/.test(error.message)) return Response.json({ error: "داده‌ها یا مجوز بازیابی هم‌زمان تغییر کرده‌اند؛ بازیابی انجام نشد. نسخه ایمنی تازه تهیه و دوباره بررسی کنید." }, { status: 409 });
     if (error instanceof Error && /QC_DEFINITION_LOCKED|FOREIGN KEY|constraint failed/i.test(error.message)) return Response.json({ error: "فایل با قیود داده یا تعاریف قفل‌شده QC سازگار نیست؛ کل بازیابی برگشت خورد و داده فعلی حفظ شد." }, { status: 409 });

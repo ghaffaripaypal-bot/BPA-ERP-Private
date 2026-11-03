@@ -1,4 +1,6 @@
 "use client";
+import {authorizedPrint} from '../../lib/access-output-client.mjs';
+
 import {PurchaseCompletionEditor,type PurchasedItemInput} from '../PurchaseCompletionEditor';
 import {purchaseActualDraft,purchaseActualSummary} from '../../lib/purchase-actual-ui.mjs';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
@@ -1261,7 +1263,7 @@ export function PurchaseView({
               <p>ثبت: {displayDigits(formatJalaliDateTime(detailRequest.createdAt))}</p>
             </div>
             <div className="row-actions no-print">
-              <button type="button" className="primary" onClick={() => window.print()}>
+              <button type="button" className="primary" onClick={() => void authorizedPrint()}>
                 چاپ درخواست خرید
               </button>
 

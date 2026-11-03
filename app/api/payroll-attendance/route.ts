@@ -30,7 +30,7 @@ export async function GET(request:Request){
   const access=await resolveLeaveAccess(db,user,false);
   const result=pageRows(attendance,page);
   return Response.json({person,from,to,...(page?{pagination:{...page,hasMore:result.hasMore}}:{}),attendance:scopeLeaveAttendance(await decorateManualAttendance(db,result.rows),access)});
- }catch(error){
+ }catch(error){if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
   const message=error instanceof Error?error.message:'';
   return Response.json({error:message==='ROLE_PERMISSION_DENIED'?'مجوز مشاهدهٔ حضور و غیاب ندارید.':'دریافت ریز حضور و غیاب انجام نشد.'},{status:message==='AUTH_REQUIRED'?401:message==='ROLE_PERMISSION_DENIED'?403:500});
  }

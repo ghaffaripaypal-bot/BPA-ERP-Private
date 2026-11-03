@@ -1,11 +1,12 @@
 "use client";
+import {approvalDescription} from '../lib/access-operations.mjs';
 import {useCallback,useEffect,useState,useRef} from 'react';
 import {accessSections,accessFields,emptyAccess,resolveAccess,scopeFields} from '../lib/access-policy.mjs';
 
-type Row={viewId:string;canView:number;canRecord:number;canEdit:number;canApprove:number};
+type Row={viewId:string;canView:number;canRecord:number;canEdit:number;canApprove:number;canDelete?:number;canExport?:number;canPrint?:number};
 type Snapshot={rows:Row[];baseline:Row[];effective:Row[];revision:number;displayName:string;roleTitle:string};
 type Item={id:string;label:string;group:string};
-const labels:Record<string,string>={canView:'مشاهده',canRecord:'ثبت',canEdit:'ویرایش',canApprove:'تأیید'};
+const labels:Record<string,string>={canView:'مشاهده',canRecord:'ثبت',canEdit:'ویرایش',canApprove:'تأیید',canDelete:'حذف',canExport:'خروجی',canPrint:'چاپ'};
 export default function DetailedAccessEditor({kind,id,items,canEdit,onSaved}: {kind:'role'|'user';id:string;items:Item[];canEdit:boolean;onSaved?:()=>void|Promise<void>}) {
  const formRef=useRef<HTMLFormElement>(null);
  const [snapshot,setSnapshot]=useState<Snapshot|null>(null),[rows,setRows]=useState<Row[]>([]);
@@ -25,6 +26,7 @@ export default function DetailedAccessEditor({kind,id,items,canEdit,onSaved}: {k
  const visible=catalog.filter(item=>normalize(item.label+' '+item.group+' '+(item.parent?items.find(p=>p.id===item.parent)?.label:'' )).includes(normalize(query)));
  const groups=[...new Set(visible.map(item=>item.group))];
  const change=(viewId:string,field:string,value:boolean)=>{
+  if(value&&viewId==='payroll'&&['canExport','canPrint'].includes(field)&&!window.confirm('این مجوز امکان دریافت اطلاعات حساس حقوق و پرسنل را می‌دهد. ادامه می‌دهید؟'))return;
   const actual=rows.find(row=>row.viewId===viewId)||effective.find(row=>row.viewId===viewId)||{viewId,...emptyAccess};
   const next={...actual,[field]:Number(value)};
   if(field==='canView'&&!value)Object.assign(next,emptyAccess);else if(value)next.canView=1;
@@ -40,6 +42,7 @@ export default function DetailedAccessEditor({kind,id,items,canEdit,onSaved}: {k
  return <form ref={formRef} onSubmit={e=>{e.preventDefault();void save();}} className="detailed-access" aria-label={kind==='user'?'دسترسی اختصاصی کاربر':'دسترسی تفصیلی نقش'} data-bpa-unsaved={dirty?'true':'false'} data-access-dirty={dirty?'true':'false'}>
   <h3>{kind==='user'?'دسترسی اختصاصی '+(snapshot?.displayName||'کاربر'):'دسترسی تفصیلی نقش'}</h3>
   <p className="muted">{kind==='user'?'پیش‌فرض از نقش و مسئولیت مصوب کاربر خوانده می‌شود. تغییر این جدول فقط برای همین کاربر است.':'مجوزهای اصلی و زیر‌بخش‌ها را جدا تنظیم کنید. زیر‌بخش بدون تنظیم اختصاصی، از منوی مادر پیروی می‌کند.'} بستن منوی مادر، همهٔ زیر‌بخش‌های آن را می‌بندد. مجوز تأیید خرید و مسئولیت‌های مصوب با این جدول به فرد دیگری منتقل نمی‌شوند.</p>
+  <p className="notice">حذف، خروجی و چاپ مجوزهای جدا هستند و پیش‌فرض بسته‌اند. بایگانی و ابطال نیز مجوز حذف لازم دارند. خروجی و چاپ حقوق شامل داده‌های حساس است؛ فقط به نقش لازم اعطا کنید.</p>
   <p className="form-hint">«مشاهده» در کنترل کیفیت شامل انتخاب قطعه / محصول، دیدن پارامترها و جزئیات سوابق است؛ مجوز ثبت نتیجه، ویرایش قالب یا تأیید، با مشاهده فعال نمی‌شود.</p>
   <div className="access-editor-tools"><label>جست‌وجوی بخش<input type="search" data-form-context="true" value={query} onChange={e=>setQuery(e.target.value)} placeholder="نام منو یا زیر‌بخش"/></label>
    <button type="button" className="secondary" disabled={loading||saving} onClick={()=>{if(!dirty||window.confirm('تغییرات ذخیره‌نشده کنار گذاشته شوند؟'))void load();}}>تازه‌سازی</button>
@@ -48,11 +51,11 @@ export default function DetailedAccessEditor({kind,id,items,canEdit,onSaved}: {k
   {snapshot&&!loading&&<><p className="muted">{visible.length.toLocaleString('fa-IR')} بخش · {dirty?'تغییرات ذخیره‌نشده':'ذخیره‌شده'}</p>
    {groups.map(group=><details className="access-editor-group" key={group} open={Boolean(query)||undefined}>
     <summary>{group} <small>{visible.filter(item=>item.group===group).length.toLocaleString('fa-IR')} بخش</small></summary>
-    <div className="responsive-table"><table><thead><tr><th>بخش</th><th>مبنای دسترسی</th>{accessFields.map((field:string)=><th key={field}>{labels[field]}</th>)}</tr></thead><tbody>
+    <div className="responsive-table"><table><thead><tr><th>بخش</th><th>مبنای دسترسی</th>{accessFields.map((field:string)=><th key={field} title={field==='canApprove'?'معنای تأیید کنار هر بخش مشخص است.':labels[field]}>{labels[field]}</th>)}</tr></thead><tbody>
     {visible.filter(item=>item.group===group).map(item=>{const explicit=rows.find(row=>row.viewId===item.id),actual=effective.find(row=>row.viewId===item.id)||{viewId:item.id,...emptyAccess};
-      return <tr key={item.id} className={item.parent?'access-subsection':''} data-access-scope={item.id}><td>{item.parent&&<small>{items.find(p=>p.id===item.parent)?.label} / </small>}<b>{item.label}</b>{explicit&&actual.canView===0&&explicit.canView!==0&&<small>بسته به مجوز مادر یا مسئولیت مصوب</small>}</td>
+      return <tr key={item.id} className={item.parent?'access-subsection':''} data-access-scope={item.id}><td>{item.parent&&<small>{items.find(p=>p.id===item.parent)?.label} / </small>}<b title={approvalDescription(item.id)}>{item.label}</b>{explicit&&actual.canView===0&&explicit.canView!==0&&<small>بسته به مجوز مادر یا مسئولیت مصوب</small>}</td>
        <td>{explicit?<><span>اختصاصی</span>{(kind==='user'||item.parent)&&<button type="button" className="secondary" disabled={!canEdit||saving} onClick={()=>inherit(item.id)}>بازگشت به پیش‌فرض</button>}</>:<span>{kind==='user'?'پیش‌فرض نقش':'از منوی مادر'}</span>}</td>
-       {accessFields.map((field:string)=><td key={field}>{!scopeFields(item.id).includes(field)?<span title="این عملیات در این بخش وجود ندارد">—</span>:<input type="checkbox" aria-label={labels[field]+' '+item.label} checked={Boolean((explicit||actual)[field as keyof Row])} disabled={!canEdit||saving||(item.id==='dashboard'&&field==='canView')} onChange={e=>change(item.id,field,e.target.checked)}/>}</td>)}</tr>;
+       {accessFields.map((field:string)=><td key={field}>{!scopeFields(item.id).includes(field)?<input type="checkbox" disabled checked={false} aria-label={labels[field]+' '+item.label} title="این عملیات در این بخش وجود ندارد"/>:<input type="checkbox" aria-label={labels[field]+' '+item.label} checked={Boolean((explicit||actual)[field as keyof Row])} title={field==='canApprove'?approvalDescription(item.id):labels[field]} disabled={!canEdit||saving||(item.id==='dashboard'&&field==='canView')} onChange={e=>change(item.id,field,e.target.checked)}/>}</td>)}</tr>;
     })}</tbody></table></div></details>)}
    {!visible.length&&<p>بخشی با این عبارت پیدا نشد.</p>}
    <div className="form-actions"><button type="button" className="primary" disabled={!canEdit||saving||!dirty} onClick={()=>void save()}>{saving?'در حال ذخیره…':kind==='user'?'ذخیره دسترسی همین کاربر':'ذخیره دسترسی نقش'}</button></div>

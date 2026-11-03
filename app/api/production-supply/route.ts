@@ -12,7 +12,7 @@ export async function GET(request:Request){
   const warehouseIds=planner||user.roleTitle.includes('سرپرست انبارها')?null:(await db.prepare('SELECT id FROM warehouses w WHERE w.is_active=1 AND (w.keeper_user_id=? OR EXISTS(SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id=w.id AND a.user_id=? AND a.can_view=1))').bind(user.id,user.id).all<{id:string}>()).results.map(r=>r.id);
   const projection=await productionSupplyProjection(db,{orderId:id||'',warehouseIds});
   return Response.json({...projection,orders:(await decoratePurchaseSupply(db,projection.orders,await purchaseReadScope(user,'p'))).map(({allocations,...row}:any)=>row),canReserve:planner,basis:'issued-bom-free-stock-and-completed-modules'}, {headers:{'Cache-Control':'private, no-store'}});
- }catch(e){const m=message(e);return Response.json({error:m},{status:m==='AUTH_REQUIRED'?401:m==='ROLE_PERMISSION_DENIED'?403:500});}
+ }catch(e){if((e as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});const m=message(e);return Response.json({error:m},{status:m==='AUTH_REQUIRED'?401:m==='ROLE_PERMISSION_DENIED'?403:500});}
 }
 export async function POST(request:Request){
  try{const user=await requireSessionUser(request);await requireRolePermission(user,'work-orders','record');if(!isProductionPlanner(user)||!canReadMonthlyPlan(user))return Response.json({error:'رزرو و لغو دستور فقط برای مسئول برنامه‌ریزی و مدیر فعال است.'},{status:403});
@@ -24,5 +24,5 @@ export async function POST(request:Request){
    if(await db.prepare("SELECT 1 FROM cleanroom_material_requests WHERE production_order_id=? AND status IN ('requested','partially_delivered')").bind(id).first())return Response.json({error:'ابتدا درخواست تحویل بازِ این دستور را تعیین تکلیف کنید.'},{status:409});
    await db.batch([db.prepare("UPDATE production_orders SET status='cancelled' WHERE id=? AND status='released' AND NOT EXISTS(SELECT 1 FROM cleanroom_material_requests WHERE production_order_id=? AND status IN ('requested','partially_delivered'))").bind(id,id),db.prepare("SELECT CASE WHEN changes()=1 THEN 1 ELSE json('PRODUCTION_RESERVATION_CONFLICT') END"),...await releaseOrderStatements(db,id,user,reason)]);return Response.json({ok:true});
   }return Response.json({error:'عملیات معتبر نیست.'},{status:400});
- }catch(e){const m=message(e);return Response.json({error:/RESERVATION|malformed JSON/.test(m)?'موجودی یا رزرو هم‌زمان تغییر کرده است؛ تازه‌سازی کنید.':m},{status:m==='AUTH_REQUIRED'?401:m==='ROLE_PERMISSION_DENIED'?403:/RESERVATION|malformed JSON/.test(m)?409:500});}
+ }catch(e){if((e as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});const m=message(e);return Response.json({error:/RESERVATION|malformed JSON/.test(m)?'موجودی یا رزرو هم‌زمان تغییر کرده است؛ تازه‌سازی کنید.':m},{status:m==='AUTH_REQUIRED'?401:m==='ROLE_PERMISSION_DENIED'?403:/RESERVATION|malformed JSON/.test(m)?409:500});}
 }

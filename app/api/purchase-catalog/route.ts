@@ -15,4 +15,4 @@ export async function GET(request:Request){try{
  if(after&&start===0)return Response.json({error:'نتیجه جستجو تغییر کرده است؛ جستجو را تازه کنید.'},{status:409});
  const items=matches.slice(start,start+size),last=items.at(-1);
  return Response.json({items,nextCursor:start+size<matches.length&&last?JSON.stringify([q,last.id]):null},{headers:{'Cache-Control':'private, no-store'}});
-}catch(error){const m=error instanceof Error?error.message:'';return Response.json({error:m==='AUTH_REQUIRED'?'ابتدا وارد سامانه شوید.':m==='ROLE_PERMISSION_DENIED'?'مجوز مشاهده خرید ندارید.':'جستجوی کالا انجام نشد.'},{status:m==='AUTH_REQUIRED'?401:m==='ROLE_PERMISSION_DENIED'?403:500});}}
+}catch(error){if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});const m=error instanceof Error?error.message:'';return Response.json({error:m==='AUTH_REQUIRED'?'ابتدا وارد سامانه شوید.':m==='ROLE_PERMISSION_DENIED'?'مجوز مشاهده خرید ندارید.':'جستجوی کالا انجام نشد.'},{status:m==='AUTH_REQUIRED'?401:m==='ROLE_PERMISSION_DENIED'?403:500});}}

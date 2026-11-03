@@ -53,7 +53,7 @@ export async function GET(request: Request) {
     const nextCursor = plans.results.length > pageSize && last ? JSON.stringify([last.createdAt,last.id]) : null;
     return Response.json({plans:visible,nextCursor});
   }
-  catch (error) {
+  catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const status=error instanceof Error&&error.message==='AUTH_REQUIRED'?401:error instanceof Error&&error.message==='ROLE_PERMISSION_DENIED'?403:500;
     console.error('INJECTION_PLAN_READ_FAILED',{status,kind:error instanceof Error?error.name:'unknown'});
     return Response.json({error:status===401?'ابتدا وارد حساب خود شوید.':status===403?'مجوز مشاهدهٔ برنامه تزریق ندارید.':'دریافت برنامه‌های تزریق انجام نشد؛ دوباره تلاش کنید.'},{status});
@@ -181,7 +181,7 @@ export async function POST(request: Request) {
       const response=await reply(ids[0],201),data=await response.json();return Response.json({...data,capacity},{status:201});
       } catch(e) {if(e instanceof InjectionSupplyError)return Response.json({error:e.message},{status:e.status});if(e instanceof Error&&/INJECTION_PLAN_CONFLICT|INJECTION_SUPPLY_CONFLICT|PRODUCTION_RESERVATION|malformed JSON/.test(e.message))return Response.json({error:'برنامه یا دریافت‌کننده هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.'},{status:409});throw e;}
     },result=>reply(result.id));
-  } catch(error) {
+  } catch(error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if(error instanceof InjectionSupplyError)return Response.json({error:error.message},{status:error.status});
     const known=operationErrorResponse(error);if(known)return known;
     console.error('INJECTION_PLAN_FAILED',{traceId,action,phase,elapsedMs:Date.now()-started,kind:error instanceof Error?error.name:'unknown',category:error instanceof Error&&/no such table|no such column/.test(error.message)?'SCHEMA_NOT_READY':error instanceof Error&&/constraint|SQLITE|D1_ERROR/i.test(error.message)?'DATABASE_ERROR':'REQUEST_ERROR'});

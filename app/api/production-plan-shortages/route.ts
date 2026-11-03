@@ -21,7 +21,7 @@ export async function GET(request:Request){
    return Response.json({today,scopeComplete:false,plans:plans.results.map(p=>({planId:p.id,complete:false,lines:[],sources:[],issues:[{reason:'دسترسی لازم برای محاسبهٔ کل موجودی همهٔ انبارهای فعال کامل نیست؛ کسری نامشخص است.'}]}))},{headers:{'Cache-Control':'private, no-store'}});
   }
   return Response.json({...await readProductionPlanShortages(db),today,scopeComplete:true},{headers:{'Cache-Control':'private, no-store'}});
- }catch(error){
+ }catch(error){if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
   const message=error instanceof Error?error.message:'';
   if(message==='AUTH_REQUIRED')return Response.json({error:'ابتدا وارد سامانه شوید.'},{status:401});
   if(/^(?:ROLE_)?PERMISSION_DENIED$/.test(message))return Response.json({error:'مجوز مشاهدهٔ برنامه و کسری مواد فعال نیست.'},{status:403});

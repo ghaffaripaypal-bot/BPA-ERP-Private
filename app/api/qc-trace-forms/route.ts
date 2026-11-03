@@ -28,7 +28,7 @@ export async function GET(request:Request){
   return Response.json({products:products.results,forms:page,
    nextCursor:forms.results.length>50&&last?{createdAt:String(last.created_at),id:String(last.id)}:null,
    canRecord:isQcInspector(user)&&await (async()=>{try{await requireRolePermission(user,'qc-inspections','record');return true;}catch{return false;}})()});
- }catch(error){return errorResponse(error);}
+ }catch(error){if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});return errorResponse(error);}
 }
 export async function POST(request:Request){
  try{
@@ -76,5 +76,5 @@ export async function POST(request:Request){
    throw error;
   }
   return Response.json({id,rootId:rootId||id,revision,replayed:false},{status:201});
- }catch(error){return errorResponse(error);}
+ }catch(error){if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});return errorResponse(error);}
 }

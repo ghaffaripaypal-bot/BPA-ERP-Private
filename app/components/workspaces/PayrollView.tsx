@@ -1,4 +1,6 @@
 "use client";
+import {authorizedPrint} from '../../lib/access-output-client.mjs';
+
 import {mergeOperationalRows} from "../../lib/operational-pagination.mjs";
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
@@ -284,6 +286,7 @@ export function PayrollView({
   ).includes(attendanceNeedle));
   const displayedAttendance = filteredAttendance.slice(0, attendanceVisibleCount);
   const [permissions, setPermissions] = useState({
+    canExport:false,canPrint:false,canDelete:false,
     canManage: false, canRecord:false,
     canEditPersonnel: false,
     canEditLeaves: false,
@@ -360,7 +363,7 @@ export function PayrollView({
         canManageLeaveEntitlements?:boolean;
         advances?: PayrollAdvance[];
         importBatches?: PayrollImportBatch[];
-        permissions?: { canManage: boolean; canRecord:boolean; canEditPersonnel: boolean; canEditLeaves: boolean;canCreateLeaves:boolean };
+        permissions?: { canExport?:boolean;canPrint?:boolean;canDelete?:boolean;canManage: boolean; canRecord:boolean; canEditPersonnel: boolean; canEditLeaves: boolean;canCreateLeaves:boolean };
         error?: string;
       };
       if(!payrollResponses.current.isCurrent(ticket))return;
@@ -380,7 +383,7 @@ export function PayrollView({
       setAdvances(data.advances || []);
       setImportBatches(data.importBatches || []);
       setPermissions(
-        data.permissions || { canManage: false, canRecord:false, canEditPersonnel: false, canEditLeaves: false,canCreateLeaves:false },
+        {canManage:false,canRecord:false,canEditPersonnel:false,canEditLeaves:false,canCreateLeaves:false,...data.permissions,canExport:!!data.permissions?.canExport,canPrint:!!data.permissions?.canPrint,canDelete:!!data.permissions?.canDelete},
       );
     } catch (loadError) {
       if(!payrollResponses.current.isCurrent(ticket))return;
@@ -423,7 +426,7 @@ export function PayrollView({
         canManageLeaveEntitlements?:boolean;
         advances?: PayrollAdvance[];
         importBatches?: PayrollImportBatch[];
-        permissions?: { canManage:boolean; canRecord:boolean; canEditPersonnel:boolean; canEditLeaves:boolean;canCreateLeaves:boolean };
+        permissions?: { canExport?:boolean;canPrint?:boolean;canDelete?:boolean;canManage:boolean; canRecord:boolean; canEditPersonnel:boolean; canEditLeaves:boolean;canCreateLeaves:boolean };
         operationSummary?: {
           type?: string;
           totalRows?: number;
@@ -451,7 +454,7 @@ export function PayrollView({
       setLeaveBalances(data.leaveBalances||[]);setCanManageLeaveEntitlements(Boolean(data.canManageLeaveEntitlements));
       setAdvances(data.advances || []);
       setImportBatches(data.importBatches || []);
-      if(data.permissions)setPermissions(data.permissions);
+      if(data.permissions)setPermissions({...data.permissions,canExport:!!data.permissions.canExport,canPrint:!!data.permissions.canPrint,canDelete:!!data.permissions.canDelete});
       setMessage("اطلاعات با سابقه ممیزی ذخیره شد.");
       return data.operationSummary;
     } catch (cause) {
@@ -1227,16 +1230,16 @@ export function PayrollView({
         </div>
         <button type="button" className="secondary" data-payroll-refresh disabled={saving||refreshingPayroll} onClick={()=>{setError("");void load();}}>{refreshingPayroll?"در حال تازه‌سازی…":"تازه‌سازی اطلاعات"}</button>
         {!leaveOnly&&<div className="row-actions">
-          <button type="button" className="secondary" disabled={!payrollComplete||refreshingPayroll} onClick={exportPayroll}>
+          {permissions.canExport&&<button type="button" className="secondary" disabled={!payrollComplete||refreshingPayroll} onClick={exportPayroll}>
             خروجی Excel
-          </button>
-          <button
+          </button>}
+          {permissions.canPrint&&<button
             type="button"
             className="secondary"
-            onClick={() => window.print()}
+            onClick={() => void authorizedPrint('payroll')}
           >
             چاپ / PDF
-          </button>
+          </button>}
         </div>}
       </div>
       {<WorkspaceSubnav

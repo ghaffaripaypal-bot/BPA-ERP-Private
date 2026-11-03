@@ -69,7 +69,7 @@ export async function GET(request: Request) {
       return detail?Response.json({case:detail,permissions:{canCreate:access.canCreate}},{headers:{'Cache-Control':'private, no-store'}}):Response.json({error:'پرونده پیدا نشد.'},{status:404});
     }
     return Response.json({ ...(await loadData(d1, access.warehouse.id)), permissions: { canCreate: access.canCreate } });
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت حواله‌های خروج انجام نشد." }, { status });
   }
@@ -141,7 +141,7 @@ export async function POST(request: Request) {
     ], { id });
     return Response.json({ ...(await loadData(d1, warehouseId)), permissions: { canCreate: access.canCreate } }, { status: 201 });
     }, async () => Response.json({...await loadData(d1,warehouseId),permissions:{canCreate:access.canCreate},replayed:true},{status:201}));
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const operationError = operationErrorResponse(error); if (operationError) return operationError;
     const qcError=qcMovementErrorResponse(error);if(qcError)return qcError;
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });

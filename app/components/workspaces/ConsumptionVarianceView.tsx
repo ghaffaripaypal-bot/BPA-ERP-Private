@@ -1,4 +1,6 @@
 "use client";
+import {authorizedPrint} from '../../lib/access-output-client.mjs';
+
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
 import {ReportSourceLink} from '../../components/ReportSourceLink';
@@ -319,7 +321,7 @@ export function ConsumptionVarianceView() {
           </button>
           <button
             className="secondary"
-            onClick={() => window.print()}
+            onClick={() => void authorizedPrint()}
             disabled={!report||loading||!hasOutput}
           >
             چاپ / ذخیره PDF

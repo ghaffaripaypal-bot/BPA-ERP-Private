@@ -165,7 +165,7 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     const d1 = getRuntimeD1();
     return Response.json({ notifications: await notificationList(d1,user) },{headers:{'Cache-Control':'private, no-store'}});
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json({ error: error instanceof Error ? error.message : "دریافت اعلان‌ها انجام نشد." }, { status: 500 });
   }
@@ -203,7 +203,7 @@ export async function POST(request: Request) {
     else if (payload.action === "read" && String(payload.id ?? "")) await d1.prepare("UPDATE user_notifications SET is_read = 1, read_at = CURRENT_TIMESTAMP WHERE user_id = ? AND (id = ? OR (?<>'' AND dedupe_key=?))").bind(user.id,String(payload.id),recoveredCleanroomReadKey,recoveredCleanroomReadKey).run();
     else return Response.json({ error: "عملیات اعلان شناخته نشد." }, { status: 400 });
     return Response.json({ notifications: await notificationList(d1,user) });
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json({ error: error instanceof Error ? error.message : "ثبت وضعیت اعلان انجام نشد." }, { status: 500 });
   }
