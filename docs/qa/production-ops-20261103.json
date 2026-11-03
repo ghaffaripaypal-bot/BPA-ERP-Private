@@ -1,0 +1,148 @@
+{
+  "date": "2026-11-03",
+  "branch": "codex/release-next",
+  "base": "db34ece3008b3c037dbda3120c156a6bc8eac068",
+  "scope": [
+    "bpa_erp-26s.1",
+    "bpa_erp-26s.2",
+    "bpa_erp-26s.4",
+    "bpa_erp-26s.5",
+    "bpa_erp-26s.6",
+    "bpa_erp-26s.8",
+    "bpa_erp-26s.9"
+  ],
+  "consolidation": {
+    "source": "bpa_erp-26s.9",
+    "target": "bpa_erp-nsn.20",
+    "targetRemainsOpen": true,
+    "parentRemainsOpen": true
+  },
+  "previousImplementation": {
+    "26s.1": "43d06a08",
+    "26s.2": "43d06a08",
+    "26s.4": "1095c0a8"
+  },
+  "focused": {
+    "unitAndApi": {
+      "pass": 57,
+      "fail": 0,
+      "skip": 0
+    },
+    "statisticsApi": {
+      "pass": 6,
+      "fail": 0,
+      "skip": 0
+    },
+    "browser": {
+      "pass": 1,
+      "fail": 0,
+      "widths": [
+        1440,
+        390
+      ],
+      "inactivePrintCreateAndEdit": true
+    },
+    "uniqueTests": 64,
+    "currentCopyRepeat": {
+      "pass": 7,
+      "fail": 0,
+      "countedAgain": false
+    }
+  },
+  "dataProof": {
+    "currentSourceSha256": "efd1633419b30e564df0ed1dc576270c970c34833c7f33f7fc0615874b1556fb",
+    "oldSourceSha256": "c814bc2115c1b2827d74e521c4a3a7f1669cda3c715ea9a3e44b99eb87cf089c",
+    "sourceUnchanged": true,
+    "protectedTablesUnchanged": 14,
+    "realDataWrites": 0
+  },
+  "ownerAnswers": [
+    {
+      "date": "1405/08/12",
+      "source": "current conversation",
+      "input": "سیلیکون کانولا در پرس کانولا ۱۰",
+      "code": "ET034",
+      "quote": "بله، همان ET034 است"
+    },
+    {
+      "date": "1405/08/12",
+      "source": "current conversation",
+      "input": "فنر کف کوتاه در ماژول ۲",
+      "code": "ET020",
+      "quote": "بله، همان ET020 است"
+    }
+  ],
+  "gates": {
+    "independentReview": "no remaining Important or Critical findings",
+    "lint": {
+      "files": 16,
+      "newDiagnostics": 0
+    },
+    "sourceTypecheck": {
+      "baselineErrors": 5,
+      "finalErrors": 5,
+      "newErrors": 0,
+      "baselineDiagnostics": [
+        {
+          "file": "app/api/consumption-variance/route.ts",
+          "line": 98,
+          "code": 18048,
+          "message": "'perUnitQty' is possibly 'undefined'."
+        },
+        {
+          "file": "app/api/consumption-variance/route.ts",
+          "line": 101,
+          "code": 18048,
+          "message": "'perUnitQty' is possibly 'undefined'."
+        },
+        {
+          "file": "app/api/stapler-pilot/route.ts",
+          "line": 52,
+          "code": 2339,
+          "message": "Property 'id' does not exist on type 'string[] | CatalogItem'.   Property 'id' does not exist on type 'string[]'."
+        },
+        {
+          "file": "app/page.tsx",
+          "line": 1586,
+          "code": 2304,
+          "message": "Cannot find name 'BomQuantityValue'."
+        },
+        {
+          "file": "tests/fixtures/operational-selection-harness.tsx",
+          "line": 2,
+          "code": 2724,
+          "message": "'\"../../app/page\"' has no exported member named 'ProductionDossierView'. Did you mean 'ProductionOrdersView'?"
+        }
+      ]
+    },
+    "knownOutsideScope": "Existing actual-flow-snapshot test fails with VIEWs and/or subqueries nested too deep; not changed.",
+    "fullSuiteRun": false,
+    "buildRun": false
+  },
+  "restrictions": {
+    "push": false,
+    "merge": false,
+    "deploy": false,
+    "liveRequests": false
+  },
+  "evidenceSha256": {
+    "output/production-ops-20261103/baseline-unit.log": "bb501fce9e1461ca7c0b2be7ea45e47936d0d3fb123c5c5164982c5b76b24599",
+    "output/production-ops-20261103/baseline-api.log": "cc2cf2d03ae70e419e2fd6ab43e50b83df84c2d117d0750606cbbc8dd3e5af07",
+    "output/production-ops-20261103/baseline-identity.log": "895ed1235951ab686e61b5f523e8e171b9c65f0c7589427c58d4280a25f4a680",
+    "output/production-ops-20261103/red-support.log": "fc3d1bc099676d54f21eacec3c8cb34e669c856a369c66f1dbbd7a7418647994",
+    "output/production-ops-20261103/red-batch.log": "d6916be01d549b86ce729a512617fbb02371505e398e6544777960c019f0cd52",
+    "output/production-ops-20261103/red-ready.log": "fbe064ac7a57f3fa9583699120db9039badb52bf5084e2ffe43e56a4ab432912",
+    "output/production-ops-20261103/red-inactive.log": "c34cb0a3e698269e704c9e911783ecc269e38f2e47b042d6869ccaa9d6f3142a",
+    "output/production-ops-20261103/red-identities.log": "c6bf6d617070f143d7618015799076c1024a5a904b3d4b993a16e8f6853b3743",
+    "output/production-ops-20261103/final-unit-api.log": "f219102b05cf29b4c01897659c4575edfc2cf6fd9e1554eaf6d9fe3157429c29",
+    "output/production-ops-20261103/final-statistics-api.log": "8cc240204a5c3b9c59726f93b32c55c9b7aad9c6457040d3db366bd11915d8c5",
+    "output/production-ops-20261103/browser-final.log": "a5df32548887dd6e9fb387ca774a145de8477a6a7ccfb1c9099c75714d832b73",
+    "output/production-ops-20261103/browser-evidence.private.json": "660514327feb7d85e0643d3cab7a2c46f488bc1505492ebc78a546ea93f44f18",
+    "output/production-ops-20261103/current-final-api.log": "1f899b61fdf2d577ac0cd0dbf7b6f704727ba95952645651e5427b7fdd969ab9",
+    "output/production-ops-20261103/context-consumption.log": "dbff9f23b3a61b8199b5f52f4ac9dcc423c740bf9fb531dd39377420c9a46af8",
+    "output/production-ops-20261103/typecheck-baseline.json": "4a4bdf71e4f3a7b987aa55d2b048acf08c88eb35fda639c120999c0ca638db47",
+    "output/production-ops-20261103/typecheck-final.log": "33b8f88e0231ee1ba4a38e3d974652a20b7b4c304ee481477435d61fcd028e14",
+    "output/production-ops-20261103/lint-comparison.json": "ad04c22223ea4dfbb3fb98b506b51ea00a011a51d253272a592633bc148a08d6",
+    "output/production-ops-20261103/lint-new-browser.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}

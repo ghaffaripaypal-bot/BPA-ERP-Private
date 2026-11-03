@@ -8,7 +8,13 @@ export const assemblySourceApprovals=Object.freeze([
  Object.freeze({key:'clips:چسب',family:'clips',name:'چسب',code:'EC013',source:'تطبیق چسب کلیپس با کد موجود ec013؛ فایل مرجع و تأیید مدیر ۱۴۰۵/۰۸/۰۱'}),
  Object.freeze({key:'stapler:پین پرچ کارتریج',family:'stapler',name:'پین پرچ کارتریج',code:'ES018',source:'تأیید مدیر ۱۴۰۵/۰۸/۰۱؛ پین پرچ کارتریج همان پرچ بغل است؛ مصرف مستقل دو عدد در مرحلهٔ نهایی'}),
 ]);
-export function resolveApprovedAssemblyIdentity(entity,catalogItems){
+// Owner answers identify these two otherwise unlinked legacy inputs only in
+// the named operations. They do not override a future explicit recipe link.
+export const contextualAssemblySourceApprovals=Object.freeze([
+ Object.freeze({key:'trocar:سیلیکون کانولا',family:'trocar',name:'سیلیکون کانولا',code:'ET034',parents:Object.freeze(['trocar:پرس کانولا سایز 10']),source:'تأیید مالک در گفت‌وگوی جاری ۱۴۰۵/۰۸/۱۲: «بله، همان ET034 است»؛ سیلیکون کانولا در پرس کانولا ۱۰ همان سیلیکون ۱۰–۱۲ (ولو ۱) است'}),
+ Object.freeze({key:'trocar:فنر کف کوتاه',family:'trocar',name:'فنر کف کوتاه',code:'ET020',parents:Object.freeze(['trocar:ماندرن سایز 10','trocar:ماندرن استیل سایز 10','trocar:ماندرن سایز 12','trocar:ماندرن استیل سایز 12']),source:'تأیید مالک در گفت‌وگوی جاری ۱۴۰۵/۰۸/۱۲: «بله، همان ET020 است»؛ فنر کف کوتاه در ماژول ۲ همان فنر وسط سایز ۵–۱۰–۱۲ است'}),
+]);
+export function resolveApprovedAssemblyIdentity(entity,catalogItems,{parentKey}={}){
  let resolved=entity,catalog=catalogItems.find(c=>c.id===entity.catalog_id);
  // The owner identified the actual one-piece valve on 1405/08/03. This
  // correction applies to this legacy recipe only, never its separate opening
@@ -24,6 +30,11 @@ export function resolveApprovedAssemblyIdentity(entity,catalogItems){
   const approval=assemblySourceApprovals.find(a=>a.key===entity.entity_key&&a.family===entity.family&&a.name===entity.name);
   const matches=approval?catalogItems.filter(c=>c.is_active&&String(c.code).toUpperCase()===approval.code):[];
   if(matches.length===1){catalog=matches[0];resolved={...entity,catalog_id:catalog.id,catalog_code:catalog.code,identityApproval:approval,...(catalog.base_unit==='عدد'?{unit:'عدد',stock_status:'linked'}:{})};}
+  if(!approval&&(!entity.unit||entity.unit==='عدد')){
+   const contextual=contextualAssemblySourceApprovals.find(a=>a.key===entity.entity_key&&a.family===entity.family&&a.name===entity.name&&a.parents.includes(parentKey));
+   const candidates=contextual?catalogItems.filter(c=>c.is_active&&String(c.code).toUpperCase()===contextual.code):[];
+   if(candidates.length===1&&candidates[0].base_unit==='عدد'){catalog=candidates[0];resolved={...entity,catalog_id:catalog.id,catalog_code:catalog.code,unit:'عدد',stock_status:'linked',identityApproval:contextual};}
+  }
  }
  return resolveApprovedAssemblyUnit(resolved,catalog);
 }

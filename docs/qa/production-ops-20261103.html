@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>هفت کارت ثبت تولید — بررسی محلی ۱۲ آبان</title>
+<style>@font-face{font-family:Vazir;src:url('../../public/fonts/Vazir.ttf')}*{box-sizing:border-box}body{margin:0;background:#f3f5f7;color:#193043;font:14px/1.9 Vazir,sans-serif;text-align:right}main{max-width:1060px;margin:28px auto;background:#fff;padding:32px;border-top:6px solid #13666a;border-radius:10px}h1{font-size:23px;margin:0 0 10px}h2{font-size:17px;margin:24px 0 8px}p{margin:8px 0}.meta{color:#506574}.receipt{background:#eaf4ef;padding:12px 16px;border-radius:6px}table{border-collapse:collapse;width:100%;margin-top:12px}th,td{padding:10px 12px;border:1px solid #d9e2e8;vertical-align:top}th{background:#edf3f6}.small{font-size:12px;color:#506574}bdi,code{direction:ltr;unicode-bidi:isolate;font-family:Vazir,sans-serif}a{color:#13666a}@media(max-width:640px){main{margin:0;padding:18px 12px;border-radius:0}h1{font-size:20px}th,td{padding:8px 6px;font-size:12px}}@media print{body{background:white}main{margin:0;padding:10px;border:0}}</style></head>
+<body><main>
+<h1>ثبت تولید و فعالیت‌های مونتاژ</h1><p class="meta">۱۲ آبان ۱۴۰۵ · فقط بررسی و اصلاح محلی · شاخهٔ <bdi>codex/release-next</bdi></p>
+<p class="receipt"><strong>۶۴ تست مرتبط موفق:</strong> ۵۷ واحد و API، ۶ API آمار روزانه و یک تست مرورگر شامل هر دو عرض ۱۴۴۰ و ۳۹۰. هفت تست منتخب نیز جداگانه روی کپی جاری داده اجرا و تأیید شدند؛ این تکرار به جمع ۶۴ اضافه نشده است.</p>
+<table><thead><tr><th>کارت</th><th>نتیجه و محدوده</th></tr></thead><tbody>
+<tr><td><bdi>26s.1</bdi></td><td>رفتار موجود تأیید شد: مسیر جایگزین بسته‌بندی 03001 برای ثبت تازه پنهان است؛ بسته‌بندی اصلی، برچسب اصالت 03001 و مشاهده/ویرایش سوابق حفظ شدند.</td></tr>
+<tr><td><bdi>26s.2</bdi></td><td>رفتار موجود تأیید شد: هر دو ولو یک‌تکه و چهارتکه برای ۱۰ و ۱۲ انتخاب و ثبت/بازپخش/ویرایش می‌شوند؛ سایز ۵ این گزینه‌ها را ندارد. اصلاح قبلی <bdi>43d06a08</bdi> دوباره پیاده‌سازی نشد.</td></tr>
+<tr><td><bdi>26s.4</bdi></td><td>رفتار موجودِ ضایعات سه سایز سوزن و QC سوزن در فرم و API جاری تأیید شد؛ ثبت و ویرایش مستقل اندازه‌ها بدون تغییر موجودی در حالت فقط آمار. شواهد کد قبلی <bdi>1095c0a8</bdi> حفظ شد.</td></tr>
+<tr><td><bdi>26s.5</bdi></td><td>دمونتاژ فک فلزی و جا انداختن کارتریج فک دمونتاژی به فعالیت جانبی افزوده شدند؛ قطعه، تعداد و سایز در ثبت و ویرایش الزامی است. پلیسه‌گیری و اصلاح پک مرجوعی نیز تأیید شدند؛ موجودی یا WIP ساخته نمی‌شود.</td></tr>
+<tr><td><bdi>26s.6</bdi></td><td>با تأیید صریح مالک، سیلیکون کانولا در پرس کانولا ۱۰ به ET034 و فنر کف کوتاه در عملیات مرتبط ماژول ۲ به ET020 وصل می‌شود؛ فقط زمینهٔ دقیق legacy، کد فعال و یکتا و واحد عدد. مقدار منبع یک حفظ شده؛ BOM، master و نسخهٔ منبع بازنویسی نشده‌اند.</td></tr>
+<tr><td><bdi>26s.8</bdi></td><td>نام واقعی قطعات چاپ از کاتالوگ و فهرست مصوب همان خانواده در ثبت و ویرایش نمایش داده می‌شود؛ حتی با غیرفعال بودن موتور مسیر. قطعات لیزر و مسیر فیزیکی تازه به این فهرست اضافه نمی‌شوند.</td></tr>
+<tr><td><bdi>26s.9 → nsn.20</bdi></td><td>ثبت روزانهٔ هندل تأیید شد؛ فرم و سرور برای محصول آماده منبع مصرف مونتاژ نمی‌پذیرند. بسته‌بندی دوباره مصرف نمی‌شود. کارت ۹ در nsn.20 تجمیع می‌شود؛ دامنهٔ گسترده‌تر nsn.20 و والد 26s باز می‌ماند.</td></tr>
+</tbody></table>
+<h2>تصمیم‌های مالک و حفظ سوابق</h2>
+<p>در گفت‌وگوی جاری ۱۴۰۵/۰۸/۱۲، مالک برای ET034 گفت «بله، همان ET034 است» و برای ET020 گفت «بله، همان ET020 است». این پاسخ‌ها فقط هویت دو ورودی مشخص را تأیید می‌کنند؛ ضریب بسته، نام سراسری یا مصرف BOM محصول دوقلو از آن‌ها استنتاج نشده است.</p>
+<p>تست‌های مصرف، اصلاح، جبران یکباره و رقابت کاتالوگ موفق‌اند. رسید آماری قدیمی که مصرفش رد یا صرف‌نظر شده با نگاشت جدید دوباره مصرف نمی‌کند. هش منبع جاری و ۱۴ جدول حفاظت‌شده در آزمون‌های کپی داده برابر ماندند.</p>
+<h2>حدود تأیید</h2>
+<p>بازبینی مستقل بدون یافتهٔ مهم یا بحرانی باقی‌مانده پایان یافت. lint فایل‌های تغییرکرده و تازه خطای افزوده ندارد. بررسی TypeScript همان پنج خطای قبلی خارج از تغییر را دارد؛ مقایسه با HEAD این برابری را تأیید کرد. خطای قبلی آزمون snapshot گزارش جریان با پیام «VIEWs and/or subqueries nested too deep» خارج از این هفت کارت دست‌نخورده است.</p>
+<p>مجموعهٔ کامل تست و build طبق محدودیت مالک اجرا نشد. دادهٔ واقعی تغییر نکرد؛ نوشتن تست‌ها فقط در حافظه یا کپی مستقل محلی بود. هیچ push، ادغام، انتشار یا درخواست به سایت زنده انجام نشد.</p>
+<p class="small">مبنای شاخه: <bdi>db34ece3</bdi> · هش commit نهایی و وضعیت تک‌تک کارت‌ها در Beads ثبت می‌شود. <a href="production-ops-20261103.json">رسید آزمون‌ها و هش شواهد</a></p>
+</main></body></html>

@@ -1,3 +1,4 @@
+import {isReadyProduct} from '../../lib/ready-product-identity.mjs';
 import {attachWorkflowOrderIds} from '../../lib/report-source-lineage.mjs';
 import {reportWireRows} from '../../lib/report-time.mjs';
 import {optionalConsumptionStatements,readConsumption,attachConsumption,statisticsConsumptionSources,validateConsumptionPolicy} from '../../lib/production-optional-consumption.mjs';
@@ -427,6 +428,7 @@ export async function POST(request: Request) {
         if(['repairedCount','scrapCount','rejectedCount'].some(k=>payload[k]!==undefined&&Number(payload[k])!==0)||(payload.acceptedCount!==undefined&&Number(payload.acceptedCount)!==total)||text('operatorPersonnelId')||(Array.isArray(payload.wasteRows)&&payload.wasteRows.length)||(Array.isArray(payload.inspections)&&payload.inspections.length))return Response.json({error:'شمارش آمار تولید معتبر نیست؛ بازرسی و ضایعات از فرم تخصصی ثبت می‌شوند.'},{status:400});
         const product=await d1.prepare('SELECT id,code,name,variant FROM products WHERE id=? AND is_active=1').bind(text('productId')).first<{id:string;code:string;name:string;variant:string}>();
         if(!product)return Response.json({error:'محصول فعال را انتخاب کنید.'},{status:400});
+        if(isReadyProduct(product)&&text('actualConsumptionSource'))return Response.json({error:'این محصول آماده، ماژول مونتاژ ندارد؛ آمار روزانه بدون منبع مصرف مونتاژ ثبت می‌شود.'},{status:400});
         const lot=text('outputLotNumber')||text('lotNumber');
         if(!lot||lot.length>120||text('counter').length>120||text('productionConditions').length>500||text('notes').length>5000)return Response.json({error:'لات، شمارنده یا توضیحات معتبر نیست.'},{status:400});
         if(['planId','productionOrderId','workOrderCode','bomRevisionId','sourceModuleId','cleanroomRequestId','outputWarehouseId'].some(k=>text(k)))return Response.json({error:'آمار مستقل به سند مصرف یا دریافت انبار متصل نمی‌شود.'},{status:400});

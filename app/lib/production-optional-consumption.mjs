@@ -1,3 +1,4 @@
+import {isReadyProduct} from './ready-product-identity.mjs';
 import {assemblyConversionStatements,AssemblyInputAuthorityError} from './assembly-flow.mjs';
 import {ModuleInventoryShortageError} from './module-inventory-error.mjs';
 import {reservationStock} from './production-supply.mjs';
@@ -25,7 +26,7 @@ async function fence(db,table,excludeId){
  return {q,args,value:(await db.prepare(q).bind(...args).first()).value};
 }
 export async function statisticsConsumptionSources(db,productId,{restored=new Map()}={}){
- const product=await db.prepare('SELECT id,name FROM products WHERE id=? AND is_active=1').bind(productId).first();if(!product)return [];
+ const product=await db.prepare('SELECT id,code,name FROM products WHERE id=? AND is_active=1').bind(productId).first();if(!product||isReadyProduct(product))return [];
  const canonical=new Set((await db.prepare("SELECT m.id FROM module_records m JOIN assembly_record_routes r ON r.record_id=m.id JOIN inventory_items i ON i.id='ASMOUT-'||m.id JOIN assembly_flow_stock_entities link ON link.item_id=i.id AND link.version_id=r.version_id AND link.entity_key=r.entity_key JOIN assembly_flow_entities e ON e.version_id=r.version_id AND e.entity_key=r.entity_key AND e.kind='ready' WHERE m.record_mode='operational' AND m.product_name=? AND m.work_order=''").bind(product.name).all()).results.map(r=>r.id));
  const stocks=(await reservationStock(db)).map(s=>({...s,available:s.available+(restored.get(s.id)||0)}));
  return stocks.filter(s=>s.warehouse_code==='WH-ASSEMBLY'&&s.flow_kind==='ready'&&s.source_product===product.name&&s.id.startsWith('ASMOUT-')&&!s.source_work_order&&s.unit==='عدد'&&s.available>0&&canonical.has(s.id.slice(7))).map(s=>({id:s.id.slice(7),label:s.item_name+' · '+(s.lot_number||'بدون لات'),availableQty:s.available,unit:s.unit,lotNumber:s.lot_number,sourceKind:'canonical_ready_module'}));
@@ -41,7 +42,12 @@ export async function optionalConsumptionStatements(db,user,p){
  fences.push(await fence(db,'module_records',p.recordId));
  if(p.activityType==='support'){status='not_required';reason='no_inputs';message='این فعالیت مصرف مواد ندارد';}
  else if(p.sourceType==='workflow'){
-  if(!sourceId)skipped('source_not_selected','منبع واقعی آماده انتخاب نشده است');
+  const product=await db.prepare('SELECT code FROM products WHERE id=? AND is_active=1').bind(p.productId).first();
+  if(isReadyProduct(product)){
+   if(sourceId)throw Object.assign(Error('این محصول آماده، منبع مصرف مونتاژ ندارد.'),{status:400});
+   status='not_required';reason='ready_product_statistics';sourceKind='ready_product_statistics';message='فقط آمار محصول آماده ثبت شد؛ این فرم مصرف مونتاژ یا بسته‌بندی ندارد';
+  }
+  else if(!sourceId)skipped('source_not_selected','منبع واقعی آماده انتخاب نشده است');
   else{
    const rows=await statisticsConsumptionSources(db,p.productId,{restored:p.restored}),selected=rows.find(r=>r.id===sourceId);
    const source=selected?await db.prepare("SELECT i.*,r.version_id,m.work_date,m.record_mode,m.product_name,m.work_order FROM inventory_items i JOIN module_records m ON i.id='ASMOUT-'||m.id JOIN assembly_record_routes r ON r.record_id=m.id JOIN assembly_flow_stock_entities link ON link.item_id=i.id AND link.version_id=r.version_id AND link.entity_key=r.entity_key JOIN assembly_flow_entities e ON e.version_id=r.version_id AND e.entity_key=r.entity_key AND e.kind='ready' WHERE m.record_mode='operational' AND m.work_order='' AND m.id=?").bind(sourceId).first():null;

@@ -13,9 +13,10 @@ import { ModuleInventoryShortageError } from "../../lib/module-inventory-error.m
 import { getD1 } from "../../../db";
 import { env } from "cloudflare:workers";
 import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
-import { buildModuleContext, moduleReturnParts, moduleWasteParts, previousModuleSources, decodeModuleDetails, encodeModuleDetails, validateDetailRows } from "../../lib/module-context.mjs";
+import { approvedModulePrintContext, buildModuleContext, moduleReturnParts, moduleWasteParts, previousModuleSources, decodeModuleDetails, encodeModuleDetails, validateDetailRows } from "../../lib/module-context.mjs";
 import { STAPLER_PRODUCT, STAPLER_STAGES, STAPLER_WIP_ITEMS, stageOutputCode } from "../../lib/stapler-pilot.mjs";
 import { modulesForProduct } from "../../data/factory-source-data";
+import type {ModuleLine,ModuleOption} from '../../lib/module-context.mjs';
 
 const createTableSql = `CREATE TABLE IF NOT EXISTS module_records (
   id TEXT PRIMARY KEY NOT NULL,
@@ -187,6 +188,13 @@ async function staplerInventoryStatements(d1: D1Database, params: {
   return statements;
 }
 
+async function approvedModuleContext(d1:D1Database,productName:string,flow:{active:boolean;routes:ModuleOption[]},lines:ModuleLine[]){
+ const modules=mergeAssemblyContext(flow,buildModuleContext(modulesForProduct(productName),lines));
+ if(!modules.some((row:ModuleOption)=>row.label==='چاپ قطعات'))return modules;
+ const catalog=(await d1.prepare('SELECT code,name FROM inventory_catalog WHERE is_active=1 ORDER BY code').all<{code:string;name:string}>()).results;
+ return approvedModulePrintContext(productName,modules,catalog);
+}
+
 async function moduleRevisionContext(d1:D1Database,before:any,input:any){
  const next=(key:string,oldKey:string)=>String(input[key]??before[oldKey]??'').trim();
  const activityType=next('activityType','activity_type'),activityName=activityType==='support'?next('activityName','activity_name'):'';
@@ -197,7 +205,7 @@ async function moduleRevisionContext(d1:D1Database,before:any,input:any){
  if(activityType==='production'&&identityChanged){const p=await d1.prepare('SELECT name FROM products WHERE is_active=1 AND name IN(SELECT value FROM json_each(?)) LIMIT 1').bind(JSON.stringify(names)).first();if(!p)throw new ProductionRevisionError('محصول فعال را انتخاب کنید.');}
  const lines=(await d1.prepare(`SELECT section,item_name AS itemName FROM bom_lines WHERE bom_revision_id IN(SELECT r.id FROM bom_revisions r JOIN products p ON p.id=r.product_id WHERE p.name IN(SELECT value FROM json_each(?)) AND r.id=(SELECT r2.id FROM bom_revisions r2 WHERE r2.product_id=p.id ORDER BY (r2.status='active') DESC,r2.revision_no DESC LIMIT 1))`).bind(JSON.stringify(names)).all<{section:string;itemName:string}>()).results;
  const flow=await assemblyRouteOptions(d1,productName,{includeRetired:!identityChanged});
- const modules=mergeAssemblyContext(flow,buildModuleContext(modulesForProduct(productName),lines)),selected=modules.find((m:any)=>m.label===moduleName);
+ const modules=await approvedModuleContext(d1,productName,flow,lines),selected=modules.find((m:any)=>m.label===moduleName);
  if(activityType==='production'&&identityChanged&&!selected)throw new ProductionRevisionError('ماژول باید متعلق به محصول انتخاب‌شده باشد.');
  let operatorId=String(input.operatorPersonnelId??input.operatorUserId??before.operator_user_id).trim(),operatorName=before.operator_name;
  if(operatorId!==before.operator_user_id){const p=await d1.prepare('SELECT id,full_name AS name FROM personnel WHERE id=? AND is_active=1').bind(operatorId).first<{id:string;name:string}>();if(!p)throw new ProductionRevisionError('اپراتور جدید را از فهرست پرسنل فعال انتخاب کنید.');operatorId=p.id;operatorName=p.name;}
@@ -252,7 +260,7 @@ export async function GET(request: Request) {
     await requireRolePermission(user, "module", "view");
     const d1 = getRuntimeD1();
     const optionsFor=new URL(request.url).searchParams.get('optionsFor');
-    if(optionsFor){const flow=await assemblyRouteOptions(d1,optionsFor);return Response.json({...flow,routes:mergeAssemblyContext(flow,buildModuleContext(modulesForProduct(optionsFor),[]))});}
+    if(optionsFor){const flow=await assemblyRouteOptions(d1,optionsFor);return Response.json({...flow,routes:await approvedModuleContext(d1,optionsFor,flow,[])});}
     let cursor: string[] = [];
     const rawCursor = new URL(request.url).searchParams.get("cursor");
     if (rawCursor) {
@@ -431,7 +439,7 @@ export async function POST(request: Request) {
         const product=await d1.prepare("SELECT id FROM products WHERE is_active=1 AND code NOT IN ('HPB-L','PA-BF-18','PA-BF-23') AND name IN(SELECT value FROM json_each(?)) LIMIT 1").bind(JSON.stringify(names)).first();
         if(!product)return Response.json({error:'محصول تولیدی فعال را انتخاب کنید.'},{status:400});
         const flow=await assemblyRouteOptions(d1,text('productName'));
-        if(!mergeAssemblyContext(flow,buildModuleContext(modulesForProduct(text('productName')),[])).some((m:any)=>m.label===text('moduleName'))||(isSharedTrocar(text('productName'))&&/بسته.?بندی/.test(text('moduleName'))))return Response.json({error:'ماژول باید متعلق به محصول انتخاب‌شده باشد.'},{status:400});
+        if(!(await approvedModuleContext(d1,text('productName'),flow,[])).some((m:any)=>m.label===text('moduleName'))||(isSharedTrocar(text('productName'))&&/بسته.?بندی/.test(text('moduleName'))))return Response.json({error:'ماژول باید متعلق به محصول انتخاب‌شده باشد.'},{status:400});
       }
       if(text('workOrder'))return Response.json({error:'آمار مستقل به دستور مصرف متصل نمی‌شود.'},{status:400});
     }
@@ -479,7 +487,7 @@ export async function POST(request: Request) {
         SELECT r.id FROM bom_revisions r JOIN products p ON p.id=r.product_id WHERE p.name IN(SELECT value FROM json_each(?))
         AND r.id=(SELECT r2.id FROM bom_revisions r2 WHERE r2.product_id=p.id ORDER BY (r2.status='active') DESC,r2.revision_no DESC LIMIT 1))`).bind(JSON.stringify(names)).all<{section:string;itemName:string}>();
       const flow=await assemblyRouteOptions(d1,text('productName'));
-      const modules = mergeAssemblyContext(flow,buildModuleContext(modulesForProduct(text("productName")), lines.results));
+      const modules = await approvedModuleContext(d1,text('productName'),flow,lines.results);
       const ownParts = moduleWasteParts(text('productName'),text('moduleName'),modules);
       const previousParts = moduleReturnParts(text("moduleName"), modules, lines.results);
       if (wasteRows.some(row => !ownParts.includes(row.part)) || previousModuleReturnDetails.some(row => !previousParts.includes(row.part))) {

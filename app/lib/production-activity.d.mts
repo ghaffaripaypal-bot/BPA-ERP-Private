@@ -8,6 +8,7 @@ export function leakDefectReasons(moduleName:string,reasons?:string[],productNam
 export function requestStockLabel(item:{itemName:string}):string;
 
 export const supportActivities:string[];
+export function supportWorkRequired(name:string):boolean;
 export function disassemblyActivity(name:string):boolean;
 export function validateModuleOperation(input:any,counts:{moduleName:string;totalCount:number;healthyCount:number;repairPendingCount:number;activityName?:string;productName?:string},options?:{allowLegacySupport?:boolean;productName?:string;allowLegacyLeakTests?:boolean}):any;
 
