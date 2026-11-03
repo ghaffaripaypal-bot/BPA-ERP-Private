@@ -176,7 +176,7 @@ import type {
 } from "../../lib/production-inspection";
 import type {View,ActionDialogField,ActionDialogOptions,MasterDefinition,ModuleRecord,FactoryUser,RolePermission,ChatMode,BackupHistory,PersonnelRecord,WorkShift,PayrollEntry,AttendanceRecord,PersonnelLeave,PayrollAdvance,PayrollImportBatch,FinanceAccount,FinanceTransaction,ApiToken,AuditEvent,MaintenanceCount,Warehouse,InventoryItem,PackagingStockItem,CleanroomStockItem,InventoryCatalogItem,InventoryMovement,InventoryCardex,TransferPermissions,WarehousePermissions,WarehouseAccess,InventoryCount,InventoryCountLine,InventoryCountHistory,ConsumptionVarianceOrder,ConsumptionVarianceRow,ConsumptionVarianceReport,CatalogProduct,BomRevision,BomLine,FormCorrection,PurchaseRequest,SmsRelayRequest,PurchaseHistory,WarehouseTransfer,QualityRelease,QcTemplateItem,QcTemplate,ProductionCriteriaTemplate,QcInspectionResult,QcInspection,NonconformityHistory,Nonconformity,NcrPerson,MonthlyReportRow,MonthlyReport,MonthlyClosing,MonthlyClosingHistory,UserNotification,InjectionWeeklyPlan,InjectionMaterial,InjectionMaterialRequest,ProductionPlanRecord,ProductionOrder,CleanroomRequestLine,CleanroomMaterialRequest,CleanroomRequestHistory,PackagingSource,PackagingConsumption,PackagingBatch,SterileDispatch,LotTraceEvent,LotTrace,WorkflowRecord,ProductionPersonnel,NavGroup,IntegerInputProps,PerformanceStandard,PayrollTab,DailyFormTab,InjectionTab,IssuedMaterialOrder,MaterialNeedsSnapshot,ActionAlert,ManagementReportTab} from './WorkspaceTypes';
 import {ProductionSupplyPanel,XLSX,loadXlsx,writeRtlWorkbook,ActionDialog,useActionDialog,DataFeedback,readApiJson,navItems,roleVisibleViews,userVisibleViews,IntegerInput,userCan,formatNumber,UserAvatar,allowedWorkflowTypes,persianDateFormatter,jalaliMonths,jalaliWeekdays,jalaliDateCache,jalaliParts,toJalaliString,normalizeJalaliDate,findGregorianDate,JalaliDatePicker,auditWarehouseTabs,auditFinanceTabs,auditPayrollTabs,auditDailyFormTabs,auditInjectionTabs,AuditRouteDirectory} from "./WorkspaceShared";
-import {QcSourceImport,AuditReport,ManualAttendance,BankReconciliationPanel,FinanceCounterpartyPicker,FinanceCounterpartiesPanel,PhysicalPackagingPanel,SterileCasePanel,AssemblyOpeningStock,ComponentProcessing,FlowReconciliationReport,ReadyProductPackaging,InjectionBatchForm,CatalogIdentityPanel,PersonnelSummary,ProductionKpiScopePanel,OperationFeedback,maintenanceTableLabels,emptyProductionInspection,isOperationalQcTemplate,useMasterDefinitions,moldOptions,injectionMaterials,colorOptions,scrapReasonOptions,partsForModule,catalogProductForPlan,qcChecklist,MAX_ATTACHMENT_BYTES,uploadPrivateAttachment,deliverSignedSmsRelay,workflowTabs,formatJalaliDateTime,jalaliMonthHasEnded,jalaliDateRange,PayrollPeriodPicker,JalaliMonthPicker,OperationDetails,effectiveWorkMinutes,parseBomQuantity,bomLineUnit,normalizeMaterialKey,normalizeMaterialUnit,convertMaterialQuantity,calculateMaterialNeeds,isPackagingBomLine} from './WorkspacePrivate';
+import {QcSourceImport,AuditReport,ManualAttendance,BankReconciliationPanel,FinanceCounterpartyPicker,FinanceCounterpartiesPanel,PhysicalPackagingPanel,SterileCasePanel,AssemblyOpeningStock,ComponentProcessing,FlowReconciliationReport,ReadyProductPackaging,InjectionBatchForm,CatalogIdentityPanel,PersonnelSummary,ProductionKpiScopePanel,OperationFeedback,maintenanceTableLabels,emptyProductionInspection,isOperationalQcTemplate,moldOptions,injectionMaterials,colorOptions,scrapReasonOptions,partsForModule,catalogProductForPlan,qcChecklist,MAX_ATTACHMENT_BYTES,uploadPrivateAttachment,deliverSignedSmsRelay,workflowTabs,formatJalaliDateTime,jalaliMonthHasEnded,jalaliDateRange,PayrollPeriodPicker,JalaliMonthPicker,OperationDetails,effectiveWorkMinutes,parseBomQuantity,bomLineUnit,normalizeMaterialKey,normalizeMaterialUnit,convertMaterialQuantity,calculateMaterialNeeds,isPackagingBomLine} from './WorkspacePrivate';
 
 
 export function PayrollView({
@@ -192,7 +192,28 @@ export function PayrollView({
   useEffect(() => {
     if(!leaveOnly)void loadXlsx();
   }, [leaveOnly]);
-  const { active: activeDefinitions } = useMasterDefinitions();
+  const [personnelDefinitions,setPersonnelDefinitions]=useState<MasterDefinition[]>([]);
+  const [personnelDefinitionsLoading,setPersonnelDefinitionsLoading]=useState(true);
+  const [personnelDefinitionsError,setPersonnelDefinitionsError]=useState(false);
+  const [personnelDefinitionsAttempt,setPersonnelDefinitionsAttempt]=useState(0);
+  useEffect(()=>{
+    const controller=new AbortController();
+    setPersonnelDefinitionsLoading(true);setPersonnelDefinitionsError(false);
+    void (async()=>{
+      try{
+        const response=await fetch('/api/master-definitions',{cache:'no-store',signal:controller.signal});
+        if(!response.ok)throw new Error('PERSONNEL_DEFINITIONS_FAILED');
+        const data=await response.json() as {definitions?:MasterDefinition[]};
+        if(!Array.isArray(data.definitions))throw new Error('PERSONNEL_DEFINITIONS_FAILED');
+        if(!controller.signal.aborted)setPersonnelDefinitions(data.definitions);
+      }catch{if(!controller.signal.aborted)setPersonnelDefinitionsError(true);}
+      finally{if(!controller.signal.aborted)setPersonnelDefinitionsLoading(false);}
+    })();
+    return()=>controller.abort();
+  },[personnelDefinitionsAttempt]);
+  const activeDefinitions=useCallback((category:string)=>personnelDefinitions
+    .filter(row=>row.category===category&&Boolean(row.isActive))
+    .sort((a,b)=>a.sortOrder-b.sortOrder||a.name.localeCompare(b.name,'fa')),[personnelDefinitions]);
   const personnelDepartments = useMemo(
     () => activeDefinitions("department").map((row) => row.name),
     [activeDefinitions],
@@ -266,6 +287,9 @@ export function PayrollView({
   const [selectedPerson, setSelectedPerson] = useState<PersonnelRecord | null>(
     null,
   );
+  const personnelDefinitionsReady=!personnelDefinitionsLoading&&!personnelDefinitionsError
+    &&Boolean(personnelDepartments.length||selectedPerson?.department)
+    &&Boolean(personnelJobTitles.length||selectedPerson?.jobTitle);
   const personnelEditor=useRef<HTMLDetailsElement>(null);
   const personnelForm=useRef<HTMLFormElement>(null);
   const openPersonnelEditor=(person:PersonnelRecord|null)=>void requestFormContextChange(personnelForm.current,()=>{setSelectedPerson(person);if(personnelEditor.current)personnelEditor.current.open=true;requestAnimationFrame(()=>{personnelEditor.current?.scrollIntoView({block:"start",behavior:"smooth"});personnelForm.current?.querySelector<HTMLInputElement>("input")?.focus({preventScroll:true});});});
@@ -288,45 +312,6 @@ export function PayrollView({
   const payrollResponses=useRef(createPayrollResponseGate());
   const advanceContextRef=useRef({advances,entries,periodLabel,personnel,permissions});
   advanceContextRef.current={advances,entries,periodLabel,personnel,permissions};
-  useEffect(() => {
-    const attachList = (fieldName: string, id: string, values: string[]) => {
-      let list = document.getElementById(id) as HTMLDataListElement | null;
-      if (!list) {
-        list = document.createElement("datalist");
-        list.id = id;
-        document.body.append(list);
-      }
-      list.replaceChildren(
-        ...values.map((value) => {
-          const option = document.createElement("option");
-          option.value = value;
-          return option;
-        }),
-      );
-      document
-        .querySelectorAll<HTMLInputElement>(`input[name="${fieldName}"]`)
-        .forEach((field) => field.setAttribute("list", id));
-      return list;
-    };
-    const departments = attachList(
-      "department",
-      "bpa-personnel-departments",
-      personnelDepartments.length
-        ? personnelDepartments
-        : ["تولید", "تزریق", "مونتاژ", "کنترل کیفیت", "انبار", "بسته‌بندی"],
-    );
-    const jobs = attachList(
-      "jobTitle",
-      "bpa-personnel-job-titles",
-      personnelJobTitles.length
-        ? personnelJobTitles
-        : ["اپراتور", "سرپرست", "مسئول کنترل کیفیت", "انباردار", "مدیر"],
-    );
-    return () => {
-      departments.remove();
-      jobs.remove();
-    };
-  }, [tab, selectedPerson, personnelDepartments, personnelJobTitles]);
   const loadAttendanceHistory=async(page:number)=>{
     attendanceHistoryRequest.current?.abort();const controller=new AbortController();attendanceHistoryRequest.current=controller;
     setError('');setAttendanceHistoryLoading(true);
@@ -464,6 +449,7 @@ export function PayrollView({
   };
   const savePersonnel = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if(!personnelDefinitionsReady){setError('واحد و سمت معتبر را پس از دریافت تعاریف انتخاب کنید.');return;}
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     try {
@@ -1620,6 +1606,8 @@ export function PayrollView({
                   </button>
                 )}
               </div>
+              {personnelDefinitionsLoading&&<p role="status">در حال دریافت واحدها و سمت‌ها…</p>}
+              {personnelDefinitionsError&&<div className="notice" role="alert">دریافت واحدها و سمت‌ها انجام نشد. <button type="button" className="secondary" onClick={()=>setPersonnelDefinitionsAttempt(attempt=>attempt+1)}>تلاش دوباره</button></div>}
               <div className="fields four">
                 <label>
                   شماره پرسنلی
@@ -1639,19 +1627,31 @@ export function PayrollView({
                 </label>
                 <label>
                   واحد
-                  <input
+                  <select
                     name="department"
-                    defaultValue={selectedPerson?.department || "مونتاژ"}
+                    defaultValue={selectedPerson?.department || ""}
+                    disabled={personnelDefinitionsLoading||personnelDefinitionsError}
                     required
-                  />
+                  >
+                    <option value="">انتخاب واحد</option>
+                    {selectedPerson?.department&&!personnelDepartments.includes(selectedPerson.department)&&<option value={selectedPerson.department} key={selectedPerson.department}>{selectedPerson.department} (مقدار قبلی پرونده)</option>}
+                    {personnelDepartments.map(name=><option value={name} key={name}>{name}</option>)}
+                  </select>
+                  {!personnelDefinitionsLoading&&!personnelDefinitionsError&&!personnelDepartments.length&&<small>واحد فعالی تعریف نشده است.</small>}
                 </label>
                 <label>
                   سمت
-                  <input
+                  <select
                     name="jobTitle"
-                    defaultValue={selectedPerson?.jobTitle || "اپراتور"}
+                    defaultValue={selectedPerson?.jobTitle || ""}
+                    disabled={personnelDefinitionsLoading||personnelDefinitionsError}
                     required
-                  />
+                  >
+                    <option value="">انتخاب سمت</option>
+                    {selectedPerson?.jobTitle&&!personnelJobTitles.includes(selectedPerson.jobTitle)&&<option value={selectedPerson.jobTitle} key={selectedPerson.jobTitle}>{selectedPerson.jobTitle} (مقدار قبلی پرونده)</option>}
+                    {personnelJobTitles.map(name=><option value={name} key={name}>{name}</option>)}
+                  </select>
+                  {!personnelDefinitionsLoading&&!personnelDefinitionsError&&!personnelJobTitles.length&&<small>سمت فعالی تعریف نشده است.</small>}
                 </label>
                 <label>
                   موبایل
@@ -1762,7 +1762,7 @@ export function PayrollView({
                 </label>
               </div>
               <div className="form-actions">
-                <button className="primary" disabled={saving}>
+                <button className="primary" disabled={saving||!personnelDefinitionsReady}>
                   ذخیره پرونده
                 </button>
               </div>
