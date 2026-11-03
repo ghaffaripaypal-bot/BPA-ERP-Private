@@ -1,4 +1,5 @@
 "use client";
+import {mergeOperationalRows,fetchCompleteOperationalSnapshot} from "./lib/operational-pagination.mjs";
 import {DeferredManagementReportsView as ManagementReportsView,DeferredPerformanceReviewView as PerformanceReviewView} from './components/workspaces/WorkspaceShared';
 import {loadAlertSources} from './lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from './lib/report-chart.mjs';
@@ -45,7 +46,7 @@ import {SortableTable} from './components/SortableTable';
 import {loadReportData,reportSources} from './lib/management-report-data.mjs';
 import {createDisplayClock,observeDisplayFetch,bindDisplayClockLifecycle,displayClockLabel} from './lib/display-clock.mjs';
 import type {DisplayClock,ClockReading,DisplayClockSample} from './lib/display-clock.mjs';
-import {matchesPurchaseList,purchasePersonKey} from './lib/purchase-list-filters.mjs';
+import {matchesPurchaseList,purchasePersonKey,isPurchaseTerminal} from './lib/purchase-list-filters.mjs';
 import {reportRangeError,inReportRange} from './lib/management-report-filters.mjs';
 import {reportLabel,reportTimestamp} from './lib/report-labels.mjs';
 import {formatReportInstant} from './lib/report-time.mjs';
@@ -958,7 +959,7 @@ export function Login({
             نام کاربری یا شماره موبایل و رمز ورود شخصی خود را وارد کنید؛ دسترسی‌ها متناسب با نقش شما
             اعمال می‌شود.
           </p>
-          {sessionExpired&&<p className="notice" role="status">به‌دلیل سه ساعت بی‌فعالیتی از حساب خارج شدید؛ دوباره وارد شوید.</p>}
+          {sessionExpired&&<p className="notice" role="status">نشست ورود پایان یافته یا بسته شده است؛ دوباره وارد شوید.</p>}
           {!secondFactor&&onSmsLogin&&<div className="login-method-tabs" role="group" aria-label="روش ورود"><button type="button" aria-pressed={loginMethod==='password'} disabled={submitting} onClick={()=>{setLoginMethod('password');setError('');}}>ورود با رمز</button><button type="button" aria-pressed={loginMethod==='sms'} disabled={submitting} onClick={()=>{setLoginMethod('sms');setError('');setPin('');}}>ورود پیامکی</button></div>}
           {!secondFactor&&<form onSubmit={event=>{if(loginMethod==='password')void submit(event);else event.preventDefault();}}>
             <label>
@@ -1165,7 +1166,7 @@ export function Login({
               </form>
             ))}
           <p className="demo-note">
-            پس از پنج تلاش ناموفق، ورود برای ۱۵ دقیقه موقتاً قفل می‌شود.
+            پس از پنج تلاش ناموفق، ورود برای ۱۵ دقیقه موقتاً قفل می‌شود. پس از سه ساعت بی‌فعالیتی، نشست ورود پایان می‌یابد.
           </p>
         </div>
       </section>
@@ -2083,7 +2084,7 @@ export default function Home() {
   const [releaseFocusAttempt, setReleaseFocusAttempt] = useState(0);
   const [cleanroomFocusId, setCleanroomFocusId] = useState("");
   const [cleanroomFocusAttempt, setCleanroomFocusAttempt] = useState(0);
-  const [focusedPurchase, setFocusedPurchase] = useState<{ request: PurchaseRequest; history: PurchaseHistory[] } | null>(null);
+  const [focusedPurchase, setFocusedPurchase] = useState<{ owner:string;request: PurchaseRequest; history: PurchaseHistory[] } | null>(null);
   const [reportSection, setReportSection] =
     useState<ManagementReportTab>("cleanroom");
   const [chatSection, setChatSection] = useState<ChatMode>("direct");
@@ -2634,16 +2635,26 @@ export default function Home() {
     }
   }, []);
 
+  const [purchaseListOwner,setPurchaseListOwner]=useState("");
+  const [purchaseListRequests,setPurchaseListRequests]=useState<PurchaseRequest[]>([]);
+  const [purchaseListHistory,setPurchaseListHistory]=useState<PurchaseHistory[]>([]);
+  const [purchaseListPage,setPurchaseListPage]=useState(1);
+  const [purchaseListHasMore,setPurchaseListHasMore]=useState(false);
+  const purchaseReadRequest=useRef<AbortController|null>(null);
   const purchaseRefreshGeneration=useRef(0);
-  const refreshPurchaseRequests = useCallback(async (background = false) => {
+  useEffect(()=>()=>{purchaseRefreshGeneration.current++;purchaseReadRequest.current?.abort();},[view,purchaseSection,currentUser?.id]);
+  const refreshPurchaseRequests = useCallback(async (background = false,page = 1,complete = false) => {
     const generation=++purchaseRefreshGeneration.current;
+    purchaseReadRequest.current?.abort();const controller=new AbortController();purchaseReadRequest.current=controller;
     if(!background)setPurchaseLoading(true);
     setPurchaseLoadError("");
     try {
-    const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")("/api/purchase-requests", {
-      cache: "no-store",
-    });
+    const listQuery=new URLSearchParams({detailPage: "1",pageSize:"100",page:String(page),section:purchaseSection});
+    const response = complete&&view === "purchase"
+      ? await fetchCompleteOperationalSnapshot((url:string,init:RequestInit)=>fetch(url,{...init,signal:controller.signal}),`/api/purchase-requests?${listQuery}`,["requests","history"])
+      : await fetch(view === "purchase"?`/api/purchase-requests?${listQuery}`:"/api/purchase-requests", {cache:"no-store",signal:controller.signal});
     const data = (await response.json()) as {
+      pagination?:{page:number;hasMore:boolean};
       requests?: PurchaseRequest[];
       history?: PurchaseHistory[];
       destinations?: Warehouse[];
@@ -2652,15 +2663,22 @@ export default function Home() {
     if (!response.ok) throw new Error(data.error || "دریافت درخواست‌های خرید انجام نشد.");
       if(background && !canBackgroundRefresh(document))return;
       if(generation!==purchaseRefreshGeneration.current)return;
-      setPurchaseRequests(data.requests ?? []);
-      setPurchaseHistory(data.history ?? []);
+      if(view === "purchase"){
+        setPurchaseListOwner(currentUser?.id||"");
+        setPurchaseListRequests(previous=>page>1?mergeOperationalRows(previous,data.requests??[]):data.requests??[]);
+        setPurchaseListHistory(previous=>page>1?mergeOperationalRows(previous,data.history??[]):data.history??[]);
+        setPurchaseListPage(page);setPurchaseListHasMore(Boolean(data.pagination?.hasMore));
+      }else{
+        setPurchaseRequests(data.requests ?? []);
+        setPurchaseHistory(data.history ?? []);
+      }
       setPurchaseDestinations(data.destinations ?? []);
     } catch (error) {
       if(generation===purchaseRefreshGeneration.current)setPurchaseLoadError(error instanceof Error ? error.message : "دریافت درخواست‌های خرید انجام نشد.");
     } finally {
-      if(!background)setPurchaseLoading(false);
+      if(!background&&generation===purchaseRefreshGeneration.current)setPurchaseLoading(false);
     }
-  }, []);
+  }, [view,purchaseSection,currentUser?.id]);
 
   useEffect(() => {
     if (!loggedIn || view !== "purchase" || !purchaseFocusId) return;
@@ -2674,15 +2692,15 @@ export default function Home() {
         if (controller.signal.aborted) return;
         const request = data.requests?.[0];
         if (!request) throw new Error("درخواست مرتبط در دسترسی شما پیدا نشد.");
-        setFocusedPurchase({ request, history: data.history ?? [] });
-        setPurchaseSection(["received", "rejected"].includes(request.status) ? "history" : "requests");
+        setFocusedPurchase({ owner:currentUser?.id||"",request, history: data.history ?? [] });
+        setPurchaseSection(isPurchaseTerminal(request.status) ? "history" : "requests");
         setNavigationNotice("");
       } catch (error) {
         if (!controller.signal.aborted) setNavigationNotice(error instanceof Error ? error.message : "دریافت درخواست مرتبط انجام نشد.");
       }
     })();
     return () => controller.abort();
-  }, [loggedIn, view, purchaseFocusId, purchaseFocusAttempt]);
+  }, [loggedIn, view, purchaseFocusId, purchaseFocusAttempt,currentUser?.id]);
 
   const refreshWarehouseTransfers = useCallback(async (background = false) => {
     const generation = ++transferRefreshGeneration.current;
@@ -3378,12 +3396,15 @@ export default function Home() {
     { id: "history", label: "تاریخچه و آرشیو" },
   ];
 
-  const purchaseRequestsForView = focusedPurchase
-    ? [focusedPurchase.request, ...purchaseRequests.filter(request => request.id !== focusedPurchase.request.id)]
-    : purchaseRequests;
-  const purchaseHistoryForView = focusedPurchase
-    ? [...purchaseHistory, ...focusedPurchase.history.filter(entry => !purchaseHistory.some(saved => saved.id === entry.id))]
-    : purchaseHistory;
+  const ownedPurchaseListRequests=purchaseListOwner===currentUser.id?purchaseListRequests:[];
+  const ownedPurchaseListHistory=purchaseListOwner===currentUser.id?purchaseListHistory:[];
+  const ownedFocusedPurchase=focusedPurchase?.owner===currentUser.id?focusedPurchase:null;
+  const purchaseRequestsForView = ownedFocusedPurchase
+    ? [ownedFocusedPurchase.request, ...ownedPurchaseListRequests.filter(request => request.id !== ownedFocusedPurchase.request.id)]
+    : ownedPurchaseListRequests;
+  const purchaseHistoryForView = ownedFocusedPurchase
+    ? [...ownedPurchaseListHistory, ...ownedFocusedPurchase.history.filter(entry => !ownedPurchaseListHistory.some(saved => saved.id === entry.id))]
+    : ownedPurchaseListHistory;
   const content = {
     dashboard: (
       <Dashboard user={currentUser} allowedViews={allowedViews} notices={userNotifications}
@@ -3727,11 +3748,15 @@ export default function Home() {
           }}
         />
         <PurchaseView
-          key={`${purchaseSection}:${purchaseFocusAttempt}:${purchaseDraftToken}`}
+          key={`${currentUser.id}:${purchaseSection}:${purchaseFocusAttempt}:${purchaseDraftToken}`}
           section={purchaseSection}
           focusRequestId={purchaseFocusId}
           focusToken={purchaseFocusId ? `${purchaseFocusId}:${purchaseFocusAttempt}` : ""}
-          loading={purchaseLoading}
+          loading={purchaseLoading||purchaseListOwner!==currentUser.id}
+          page={purchaseListOwner===currentUser.id?purchaseListPage:1}
+          hasMore={purchaseListOwner===currentUser.id&&purchaseListHasMore}
+          onLoadMore={()=>void refreshPurchaseRequests(false,purchaseListPage+1)}
+          onLoadAll={()=>void refreshPurchaseRequests(false,1,true)}
           loadError={purchaseLoadError}
           onRetry={() => void refreshPurchaseRequests()}
           initialItems={purchaseSection === "new"?purchaseShortageDraft:[]}

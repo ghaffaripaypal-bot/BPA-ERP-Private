@@ -7,6 +7,8 @@ import { isQaOwner } from "../../lib/qa-role.mjs";
 import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
 import {cancelCleanroomRemainder,CleanroomResolutionError} from '../../lib/cleanroom-resolution.mjs';
 import {transferReservedStockStatements} from '../../lib/production-supply.mjs';
+import {editCleanroomRequest,CleanroomEditError} from '../../lib/cleanroom-request-edit.mjs';
+import {assemblyPartReturnData,returnAssemblyPart,AssemblyPartReturnError,attachAssemblyPartReturns} from '../../lib/assembly-part-return.mjs';
 
 type RequestLineInput = { bomLineId?: unknown; inventoryItemId?: unknown; requestedQty?: unknown };
 type FulfillmentInput = { lineId?: unknown; inventoryItemId?: unknown; quantity?: unknown };
@@ -17,7 +19,8 @@ const requestFields = `SELECT r.id, r.request_no as requestNo, r.production_orde
   r.status, r.needed_date as neededDate, r.notes, r.requested_by_user_id as requestedByUserId,
   r.requested_by_name as requestedByName, r.completed_by_name as completedByName,
   r.completed_at as completedAt, r.created_at as createdAt,
-  COALESCE((SELECT o.status FROM production_orders o WHERE o.id=r.production_order_id),'') as productionOrderStatus
+  COALESCE((SELECT o.status FROM production_orders o WHERE o.id=r.production_order_id),'') as productionOrderStatus,
+  (SELECT count(*) FROM cleanroom_material_request_history h WHERE h.request_id=r.id) as revision
   FROM cleanroom_material_requests r`;
 
 function isProductionSupervisor(user: AuthUser) {
@@ -116,7 +119,7 @@ async function loadRequests(d1: D1Database) {
     created_by_name as createdByName, created_at as createdAt FROM cleanroom_material_request_history
     ORDER BY created_at DESC, id DESC`).all<Record<string, unknown>>();
   const groupedLines = new Map<string, Record<string, unknown>[]>();
-  for (const line of lines.results) {
+  for (const line of await attachAssemblyPartReturns(d1,lines.results)) {
     const requestId = String(line.requestId);
     groupedLines.set(requestId, [...(groupedLines.get(requestId) || []), line]);
   }
@@ -153,7 +156,7 @@ async function requestPage(d1: D1Database, cursor: PageCursor | null, pageSize: 
     FROM cleanroom_material_request_lines WHERE request_id IN (${ids.map(() => "?").join(",")})
     ORDER BY request_id, section, item_name`).bind(...ids).all<Record<string, unknown>>() : {results: []};
   const grouped = new Map<string, Record<string, unknown>[]>();
-  for (const line of lines.results) {
+  for (const line of await attachAssemblyPartReturns(d1,lines.results)) {
     const requestId = String(line.requestId);
     grouped.set(requestId, [...(grouped.get(requestId) || []), line]);
   }
@@ -190,6 +193,10 @@ export async function GET(request: Request) {
     const cleanroom = await activeCleanroomCustody(d1);
     if (!canView(user) && cleanroom?.keeperUserId !== user.id) return Response.json({ error: "مشاهده درخواست‌های کلین‌روم برای نقش شما فعال نیست." }, { status: 403 });
     const url = new URL(request.url);
+    if(url.searchParams.get('returnSources')==='1'){
+      await requireRolePermission(user,'cleanroom-requests','approve');
+      return Response.json(await assemblyPartReturnData(d1,user,{search:url.searchParams.get('search')||'',cursor:url.searchParams.get('cursor')||''}));
+    }
     const pageType = url.searchParams.get("pageType") || "requests";
     if (!['requests','history'].includes(pageType)) return Response.json({error:"نوع صفحهٔ درخواست نامعتبر است."},{status:400});
     const cursor = parsePageCursor(url.searchParams.get("cursor"));
@@ -203,6 +210,7 @@ export async function GET(request: Request) {
       : { results: [] };
     return Response.json({ ...(await requestPage(d1,cursor,pageSize)), ...(cursor ? {history:[],historyNextCursor:null} : await historyPage(d1,null,pageSize)), stock: stock.results, canDeliver: Boolean(cleanroom && cleanroom.keeperUserId === user.id) });
   } catch (error) {
+    if(error instanceof AssemblyPartReturnError)return Response.json({error:error.message},{status:error.status});
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : error instanceof Error && error.message === "ROLE_PERMISSION_DENIED" ? 403 : error instanceof Error && error.message === "INVALID_CURSOR" ? 400 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت درخواست‌های کلین‌روم انجام نشد." }, { status });
   }
@@ -213,23 +221,30 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const action = String(payload.action || "create");
-    if(!["create","deliver","cancel"].includes(action))return Response.json({error:"عملیات شناخته نشد."},{status:400});
-    await requireRolePermission(user, "cleanroom-requests", action === "create" ? "record" : "approve");
+    if(!["create","deliver","cancel","update","return"].includes(action))return Response.json({error:"عملیات شناخته نشد."},{status:400});
+    await requireRolePermission(user, "cleanroom-requests", action === "create" ? "record" : action==='update'?'edit':"approve");
     if(action==='cancel'&&!isProductionManager(user)&&!isQaOwner(user))return Response.json({error:'لغو مانده فقط برای مدیر مجاز فعال است.'},{status:403});
     const d1 = await ensureSchema();
     const cleanroom = await activeCleanroomCustody(d1);
     if (!cleanroom) return Response.json({ error: "انبار کلین‌روم فعال تعریف نشده است." }, { status: 400 });
 
     if(action==="create" && !isProductionSupervisor(user))return Response.json({error:"ثبت درخواست قطعه فقط برای سرپرست یا کمک‌سرپرست تولید فعال است."},{status:403});
-    if(action==="deliver"){
+    if(action==='update'&&!isProductionSupervisor(user)&&!isProductionManager(user))return Response.json({error:'ویرایش درخواست قطعه برای این نقش فعال نیست.'},{status:403});
+    if(action==="deliver"||action==='return'){
       if(cleanroom.keeperUserId !== user.id)return Response.json({error:"ثبت تحویل فقط برای مسئول یا تأییدکننده انبار کلین‌روم فعال است."},{status:403});
     }
     const operation=await beginOperation(d1,request,user.id,`cleanroom:${action}`,payload);
-    const respond=async(id:string)=>Response.json({documentId:id,...await loadRequests(d1)});
+    const respond=async(id:string)=>Response.json({documentId:id,...await(action==='return'?assemblyPartReturnData(d1,user):loadRequests(d1))});
     return await operation.run(async()=>{
     let documentId="";
 
-    if(action==='cancel'){
+    if(action==='return'){
+      try{documentId=await returnAssemblyPart(d1,user,payload,(statements:D1PreparedStatement[],result:{id:string})=>operation.commit(statements,result));}
+      catch(error){if(error instanceof AssemblyPartReturnError)return Response.json({error:error.message},{status:error.status});throw error;}
+    } else if(action==='update'){
+      try{documentId=await editCleanroomRequest(d1,user,payload,(statements:D1PreparedStatement[],result:{id:string})=>operation.commit(statements,result),{allowAll:isProductionManager(user)||isQaOwner(user),warehouseId:cleanroom.id});}
+      catch(error){if(error instanceof CleanroomEditError)return Response.json({error:error.message},{status:error.status});throw error;}
+    } else if(action==='cancel'){
       documentId=await cancelCleanroomRemainder(d1,user,payload,(statements:D1PreparedStatement[],result:{id:string})=>operation.commit(statements,result));
     } else if (action === "create") {
       if (!isProductionSupervisor(user)) return Response.json({ error: "ثبت درخواست قطعه فقط برای سرپرست یا کمک‌سرپرست تولید فعال است." }, { status: 403 });
@@ -413,8 +428,11 @@ export async function POST(request: Request) {
       return Response.json({ error: "عملیات شناخته نشد." }, { status: 400 });
     }
     return respond(documentId);
-    },async({id}: {id:string})=>respond(id));
+    },async({id}: {id:string})=>respond(id),action==='update'?'درخواست یا تحویل هم‌زمان تغییر کرده است؛ ویرایش انجام نشد. فهرست را تازه کنید.':action==='return'?'هویت قطعه، موجودی آزاد یا رسید برگشت هم‌زمان تغییر کرده است؛ برگشت ثبت نشد. فهرست را تازه کنید.':undefined);
   } catch (error) {
+    if(error instanceof AssemblyPartReturnError)return Response.json({error:error.message},{status:error.status});
+    if(error instanceof CleanroomEditError)return Response.json({error:error.message},{status:error.status});
+    if(error instanceof Error&&error.message.includes('CLEANROOM_EDIT_CONFLICT'))return Response.json({error:'درخواست یا تحویل هم‌زمان تغییر کرده است؛ ویرایش انجام نشد. فهرست را تازه کنید.'},{status:409});
     if(error instanceof CleanroomResolutionError)return Response.json({error:error.message},{status:error.status});
     if(error instanceof Error&&error.message.includes('CLEANROOM_DELIVERY_CONFLICT'))return Response.json({error:'تحویل، موجودی یا ردیف‌های درخواست هم‌زمان تغییر کرده‌اند؛ ثبت انجام نشد. فهرست را تازه کنید.'},{status:409});
     if(error instanceof Error&&error.message.includes('CLEANROOM_CANCEL_CONFLICT'))return Response.json({error:'تحویل یا وضعیت درخواست هم‌زمان تغییر کرده است؛ لغو انجام نشد. فهرست را تازه کنید.'},{status:409});

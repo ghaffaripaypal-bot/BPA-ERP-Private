@@ -1,0 +1,23 @@
+'use client';
+import {useState,type ComponentType,type FormEvent} from 'react';
+import {createPortal} from 'react-dom';
+import {OperationRecovery} from './OperationRecovery';
+import {operationFetch} from '../lib/operation-request.mjs';
+import {cleanroomMatches} from '../lib/cleanroom-matching.mjs';
+import type {CleanroomMaterialRequest,CleanroomStockItem,BomLine} from './workspaces/WorkspaceTypes';
+type DateControl=ComponentType<{name:string;label:string;required?:boolean;defaultValue?:string}>;
+export function CleanroomRequestEditor({request,userId,stock,bomLines,onSaved,DatePicker}:{request:CleanroomMaterialRequest;userId:string;stock:CleanroomStockItem[];bomLines:BomLine[];onSaved:()=>Promise<void>;DatePicker:DateControl}){
+ const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[keep,setKeep]=useState<string[]>([]),[added,setAdded]=useState<string[]>([]),[expectedRevision,setExpectedRevision]=useState(request.revision);
+ const completed=request.status==='delivered',lines=request.lines.filter(l=>!l.omitted),bom=bomLines.filter(l=>l.bomRevisionId===request.bomRevisionId),choices=stock.filter(s=>!request.bomRevisionId||bom.some(b=>cleanroomMatches(b,s)));
+ function begin(){setExpectedRevision(request.revision);setKeep(lines.map(l=>l.id));setAdded([]);setError('');setOpen(true);}
+ async function save(event:FormEvent<HTMLFormElement>){event.preventDefault();if(busy)return;setBusy(true);setError('');const values=Object.fromEntries(new FormData(event.currentTarget));try{
+  const r=await operationFetch('/api/cleanroom-material-requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...values,action:'update',requestId:request.id,expectedRevision,keepLineIds:keep,addInventoryItemIds:added})},userId),data=await r.json();if(!r.ok)throw Error(data.error||'ویرایش درخواست انجام نشد.');setOpen(false);await onSaved();
+ }catch(e){setError(e instanceof Error?e.message:'نتیجه ویرایش روشن نیست؛ درخواست قبلی را بررسی کنید.');}finally{setBusy(false);}}
+ return <><button type="button" className="secondary no-print" aria-label={'ویرایش درخواست '+request.requestNo} onClick={begin}>ویرایش درخواست</button>{open&&createPortal(<div className="production-edit-overlay" role="dialog" aria-modal="true" aria-label="ویرایش درخواست قطعه"><form className="panel production-edit-dialog" onSubmit={save}><h2>ویرایش درخواست {request.requestNo}</h2><p>{request.productName} · {request.orderCode}</p>
+ <p className="form-hint">تحویل، مصرف، موجودی و Lot قبلی تغییر نمی‌کنند. {completed?'درخواست تکمیل‌شده فقط تاریخ نیاز و توضیحات قابل ویرایش دارد.':'اقلام تحویل‌شده ثابت‌اند؛ تعداد اقلام تازه را انبار هنگام تحویل مشخص می‌کند.'}</p>
+ <OperationRecovery endpoint="/api/cleanroom-material-requests" action="update" userId={userId} onResolved={async result=>{if(result.status==='committed'){setOpen(false);await onSaved();}}}/>
+ <fieldset disabled={busy}><DatePicker name="neededDate" label="تاریخ نیاز" required defaultValue={request.neededDate}/><label>توضیحات درخواست<textarea name="notes" maxLength={5000} defaultValue={request.notes}/></label>
+ <section className="panel"><h3>اقلام درخواست</h3>{lines.map(line=><label key={line.id}><input type="checkbox" checked={keep.includes(line.id)} disabled={completed||line.deliveredQty>0} onChange={e=>setKeep(all=>e.target.checked?[...all,line.id]:all.filter(id=>id!==line.id))}/>{line.itemName} · تحویل {line.deliveredQty.toLocaleString('fa-IR')} {line.unit}{line.deliveredQty>0?' · تحویل ثبت‌شده محفوظ است':''}</label>)}</section>
+ {!completed&&<section><h3>اقلام تازه</h3>{added.map((id,index)=><label key={index}>قطعه تازه<select value={id} required onChange={e=>setAdded(all=>all.map((v,i)=>i===index?e.target.value:v))}><option value="">انتخاب از موجودی کلین‌روم</option>{choices.map(s=><option key={s.id} value={s.id}>{s.itemName} · {s.catalogCode} · {s.unit} · Lot {s.lotNumber||'بدون Lot'}</option>)}</select><button type="button" className="secondary" onClick={()=>setAdded(all=>all.filter((_,i)=>i!==index))}>حذف قلم تازه</button></label>)}<button type="button" className="secondary" onClick={()=>setAdded(all=>[...all,''])}>افزودن قلم درخواست</button></section>}
+ <label>علت ویرایش<textarea name="reason" required minLength={5} maxLength={1000}/></label>{error&&<p role="alert">{error}</p>}<div className="form-actions"><button type="submit" className="primary" disabled={busy}>{busy?'در حال ثبت…':'ذخیره ویرایش درخواست'}</button><button type="button" className="secondary" onClick={()=>setOpen(false)}>انصراف</button></div></fieldset></form></div>,document.body)}</>;
+}

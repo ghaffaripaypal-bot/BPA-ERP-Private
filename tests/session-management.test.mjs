@@ -122,3 +122,23 @@ test('metadata classifies actual sanitized UA without persisting UA, addresses, 
   assert.deepEqual(f.store.sessionRequestMetadata(new Request('https://erp.test',{headers:{'user-agent':'custom-client tracking-secret'}})),{device:'',browser:''});
  }finally{f.close();}
 });
+
+
+test('current legacy session uses only its own request metadata without rewriting old or foreign sessions',async()=>{
+ const f=await fixture();try{
+  const before=f.snapshot();
+  const request=new Request('https://erp.test/api/profile/sessions',{headers:{cookie:'bpa_session=current-secret','user-agent':'Mozilla/5.0 (Windows NT 10.0) Chrome/130.0 Safari/537.36'}});
+  const result=await f.store.listManagedSessions(f.d1,{id:'A'},request);
+  assert.equal(result.sessions.find(s=>s.current).device,'رایانه ویندوز');
+  assert.equal(result.sessions.find(s=>s.current).browser,'Chrome');
+  assert.equal(result.sessions.find(s=>!s.current).device,'نامشخص');
+  assert.equal(f.snapshot(),before);
+ }finally{f.close();}
+});
+
+test('device metadata handles desktop iPad UA and known client hints without inventing unknown devices',async()=>{
+ const f=await fixture();try{
+  assert.equal(f.store.sessionRequestMetadata(new Request('https://erp.test',{headers:{'user-agent':'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) Version/17.0 Mobile/15E148 Safari/604.1'}})).device,'تبلت iPad');
+  assert.equal(f.store.sessionRequestMetadata(new Request('https://erp.test',{headers:{'sec-ch-ua-platform':'"Windows"'}})).device,'رایانه ویندوز');
+ }finally{f.close();}
+});

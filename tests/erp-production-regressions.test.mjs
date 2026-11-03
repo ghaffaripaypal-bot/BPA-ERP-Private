@@ -302,6 +302,8 @@ test('imported QC registers without an operator, stock batch or lot and respects
     const base={action:'inspect-entity',stage:'imported',catalogItemId:'IMPORTED-PART',supplierName:'TEST SUPPLIER',receivedQty:100,
       productionDate:'1405/06/20',visits:[{inspectionDate:'1405/06/20',inspectionTime:'08:00',sampleSize:8}],
       results:criteria.map(row=>({visitNo:0,templateItemId:row.id,status:'pass'}))};
+    const quantitySnapshot=()=>JSON.stringify(['qc_inspections','quality_nonconformities','inventory_items','inventory_movements'].map(table=>database.prepare('SELECT * FROM '+table+' ORDER BY rowid').all())),beforeQuantity=quantitySnapshot();
+    for(const receivedQty of [0,-1,false,'',null,'NaN']){const invalid=await post(api,{...base,receivedQty});assert.equal(invalid.status,400,await invalid.clone().text());assert.equal(quantitySnapshot(),beforeQuantity);}
     const saved=await post(api,{...base,sampleSize:8,acceptedQty:6,rejectedQty:2});
     assert.equal(saved.status,201,await saved.clone().text());
     const record=database.prepare('SELECT * FROM qc_inspections').get();

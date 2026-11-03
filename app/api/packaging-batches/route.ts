@@ -342,7 +342,7 @@ export async function POST(request: Request) {
 async function receivePackaging(request:Request,user:Awaited<ReturnType<typeof requireSessionUser>>,payload:Record<string,unknown>){
   if(user.id!=='usr-danesh')return Response.json({error:'دریافت شمارش‌شده فقط برای مسئول بسته‌بندی دانش فعال است.'},{status:403});
   const id=String(payload.sourceReleaseId||'').trim(),qty=payload.receivedQty,reason=String(payload.discrepancyReason||'').trim();
-  if(!['number','string'].includes(typeof qty) || String(qty).trim()===''  || !Number.isSafeInteger(Number(qty)) || Number(qty)<0)return Response.json({error:'تعداد واقعی دریافت باید عدد صحیح نامنفی باشد.'},{status:400});
+  if(!['number','string'].includes(typeof qty) || String(qty).trim()===''  || !Number.isSafeInteger(Number(qty)) || Number(qty)<=0)return Response.json({error:'تعداد واقعی دریافت باید عدد صحیح بیشتر از صفر باشد.'},{status:400});
   const receivedQty=Number(qty),d1=await ensureSchema();
   const operation=await beginOperation(d1,request,user.id,'packaging:receive',payload);
   return operation.run(async()=>{

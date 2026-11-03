@@ -29,7 +29,7 @@ window.fetch=async(input,init={})=>{
   if(url.startsWith('/api/injection-weekly-plans')&&init.method==='POST'){
    const body=JSON.parse(init.body);document.body.dataset.batchPayload=JSON.stringify(body);posts++;document.body.dataset.posts=String(posts);
    const key=new Headers(init.headers).get('Idempotency-Key');if(scenario==='injection-failure')return Response.json({error:'بازهٔ تاریخ معتبر نیست.'},{status:400,headers:{'Idempotency-Key':key,'Idempotency-Status':'rejected'}});
-   return Response.json({ok:true,batchId:'LOCAL-BATCH',documentId:'LOCAL-ROW',plans:body.action==='approve-batch'?injectionBatchPlans.map(p=>({...p,status:'approved'})):body.lines,capacity:{exceeded:false}},{status:201,headers:{'Idempotency-Key':key,'Idempotency-Status':'committed'}});
+   return Response.json({ok:true,batchId:'LOCAL-BATCH',documentId:'LOCAL-ROW',plans:body.action==='approve'?injectionBatchPlans.filter(p=>p.id===body.id).map(p=>({...p,status:'approved'})):body.lines,capacity:{exceeded:false}},{status:201,headers:{'Idempotency-Key':key,'Idempotency-Status':'committed'}});
   }
 
   if(init.method==='POST'){posts++;document.body.dataset.posts=String(posts);return new Response(JSON.stringify({error:'Tests never commit records'}),{status:409});}

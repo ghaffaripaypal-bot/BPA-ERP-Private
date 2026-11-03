@@ -1,7 +1,7 @@
 import {reportWireRows} from '../../lib/report-time.mjs';
 import {env} from 'cloudflare:workers';
 import {getD1} from '../../../db';
-import {requireSessionUser,requireRolePermission} from '../../../db/auth';
+import {requireSessionUser,requireRolePermission,hasRolePermission} from '../../../db/auth';
 import {ensureDailyReportSchema,runDailyReportDeadlines} from '../../../db/daily-work-reports';
 import {DAILY_REPORT_RECIPIENT,normalizeDailyReport,tehranDay,validReportDate,reportDeadline,reportDutyStatus,effectiveReportDuty,factoryWorkday,calendarStart} from '../../lib/daily-work-report.mjs';
 import {payloadHash} from '../../lib/operation-payload.mjs';
@@ -54,7 +54,7 @@ export async function GET(request:Request) {
     const mine=await db.prepare(`SELECT ${fields} FROM daily_work_reports WHERE user_id=? AND report_date=?`).bind(user.id,date).first<Report>();
     const explicitDuty=await db.prepare(`SELECT is_required as isRequired,deadline_at as deadlineAt FROM daily_report_workdays WHERE user_id=? AND report_date=?`).bind(user.id,date).first<{isRequired:number;deadlineAt:string}>();
     const duty=effectiveReportDuty(user.id,date,explicitDuty);
-    const period=query.get('period')||(mode==='inbox'?'day':'all'),authorId=query.get('authorId')||'',requestedFrom=query.get('from')||'',requestedTo=query.get('to')||'',search=(query.get('search')||'').trim();
+    const requestedPeriod=query.get('period')||'all',period=requestedPeriod==='month'?'this_month':requestedPeriod,authorId=query.get('authorId')||'',requestedFrom=query.get('from')||'',requestedTo=query.get('to')||'',search=(query.get('search')||'').trim();
     const presetRange=performanceDateRange(period,new Date()),from=presetRange.from||requestedFrom,to=presetRange.to||requestedTo;
     if(!['day','all','range','this_month','last_month','last3months'].includes(period)||search.length>200||authorId.length>150)return Response.json({error:'فیلتر گزارش معتبر نیست.'},{status:400});
     if((from&&!validReportDate(from))||(to&&!validReportDate(to))||(period==='range'&&((!from&&!to)||(from&&to&&from>to))))return Response.json({error:'بازهٔ تاریخ معتبر نیست؛ تاریخ پایان نباید پیش از شروع باشد.'},{status:400});
@@ -85,7 +85,7 @@ export async function GET(request:Request) {
       WHERE m.report_id IN (${reportIds.map(()=>'?').join(',')}) AND m.sender_user_id<>?
       AND NOT EXISTS(SELECT 1 FROM daily_report_message_reads x WHERE x.user_id=? AND x.message_id=m.id) GROUP BY m.report_id`).bind(...reportIds,user.id,user.id).all<{reportId:string;count:number}>()).results:[];
     const unpackUnread=(row:Report)=>{const dto={...unpack(row),discussionUnreadCount:unread.find(r=>r.reportId===row.id)?.count||0};return performanceOnly?reportWireRows([dto],['createdAt','updatedAt','submittedAt','seenAt','reviewedAt'])[0]:dto;};
-    return Response.json({userId:user.id,isManager:manager,date,today:tehranDay(),deadlineAt:reportDeadline(date),mine:mine?unpackUnread(mine):null,focused:focused?unpackUnread(focused):null,duty:performanceOnly?reportWireRows([duty],['deadlineAt'])[0]:duty,dutyStatus:reportDutyStatus(duty,mine),reports:rows.results.slice(0,50).map(unpackUnread),nextOffset:rows.results.length>50?offset+50:null,roster:performanceOnly?reportWireRows(roster as Record<string,unknown>[],['submittedAt','deadlineAt']):roster,users:performanceOnly?reportWireRows(users as Record<string,unknown>[],['submittedAt','deadlineAt']):users,authors,performance,effectiveFilters:{period,from:period==='day'?date:period==='all'?'':from,to:period==='day'?date:period==='all'?'':to},penaltyRule:'monthly_incremental_200k_100k_toman',timezone:'Asia/Tehran'});
+    return Response.json({userId:user.id,isManager:manager,canApprove:manager&&await hasRolePermission(user,'daily-reports','record')&&await hasRolePermission(user,'daily-reports','approve'),date,today:tehranDay(),deadlineAt:reportDeadline(date),mine:mine?unpackUnread(mine):null,focused:focused?unpackUnread(focused):null,duty:performanceOnly?reportWireRows([duty],['deadlineAt'])[0]:duty,dutyStatus:reportDutyStatus(duty,mine),reports:rows.results.slice(0,50).map(unpackUnread),nextOffset:rows.results.length>50?offset+50:null,roster:performanceOnly?reportWireRows(roster as Record<string,unknown>[],['submittedAt','deadlineAt']):roster,users:performanceOnly?reportWireRows(users as Record<string,unknown>[],['submittedAt','deadlineAt']):users,authors,performance,effectiveFilters:{period,from:period==='day'?date:period==='all'?'':from,to:period==='day'?date:period==='all'?'':to},penaltyRule:'monthly_incremental_200k_100k_toman',timezone:'Asia/Tehran'});
   }catch(error){return failure(error);}
 }
 export async function POST(request:Request) {
@@ -131,7 +131,7 @@ export async function POST(request:Request) {
     }
     if(action==='review')return Response.json({error:'امتیازدهی گزارش غیرفعال شده است؛ گزارش را بدون امتیاز بررسی و پاسخ دهید.'},{status:409});
     if(action==='approve'){
-      if(user.id!==DAILY_REPORT_RECIPIENT)return Response.json({error:'بررسی گزارش فقط برای مدیر مجاز است.'},{status:403});
+      if(user.id!==DAILY_REPORT_RECIPIENT||!await hasRolePermission(user,'daily-reports','approve'))return Response.json({error:'بررسی گزارش فقط برای مدیر دارای مجوز تأیید مجاز است.'},{status:403});
       const id=String(payload.id||''),requestId=String(payload.requestId||''),reply=typeof payload.reply==='string'?payload.reply.trim():'';
       if(!/^[a-zA-Z0-9-]{10,100}$/.test(requestId)||reply.length>5000||payload.score!==undefined||payload.scoreBand!==undefined)return Response.json({error:'شناسه درخواست یا پاسخ معتبر نیست؛ امتیازدهی غیرفعال است.'},{status:400});
       const report=await db.prepare(`SELECT ${fields} FROM daily_work_reports WHERE id=? AND recipient_user_id=? AND status='submitted'`).bind(id,user.id).first<Report>();

@@ -117,7 +117,7 @@ export async function assemblyConversionStatements(db,p){
  if(!route)error('مسیر مصرف ماژول در نسخهٔ مرجع یافت نشد.');
  const assembly=await db.prepare("SELECT id FROM warehouses WHERE code='WH-ASSEMBLY' AND is_active=1").first();if(!assembly)error('انبار مونتاژ فعال نیست.');
  const catalog=(await db.prepare('SELECT id,code,base_unit,is_active FROM inventory_catalog').all()).results;
- let inputs=selected?(await db.prepare('SELECT e.*,i.quantity FROM assembly_flow_inputs i JOIN assembly_flow_entities e ON e.version_id=i.version_id AND e.entity_key=i.component_key WHERE i.version_id=? AND i.parent_key=? ORDER BY i.component_key').bind(options.versionId,route.entity_key).all()).results.map(e=>resolveApprovedAssemblyIdentity(e,catalog)):[];
+ let inputs=selected?(await db.prepare('SELECT e.*,i.quantity FROM assembly_flow_inputs i JOIN assembly_flow_entities e ON e.version_id=i.version_id AND e.entity_key=i.component_key WHERE i.version_id=? AND i.parent_key=? ORDER BY i.component_key').bind(options.versionId,route.entity_key).all()).results.map(e=>resolveApprovedAssemblyIdentity(e,catalog,{parentKey:route.entity_key})):[];
  if(useNail)inputs=nailInputs(nailContext,route,inputs);
  const labelHandoff=route.kind==='ready'&&(!p.restored||Boolean(readLabelHandoff(priorDetails)));
  const deferred=labelHandoff?moduleDeferredInputs(inputs):null;

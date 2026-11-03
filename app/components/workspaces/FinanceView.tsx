@@ -352,7 +352,8 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
   const saveTransaction = async (event:FormEvent<HTMLFormElement>,record?:FinanceTransaction,tehran=false) => {
     event.preventDefault();const form=new FormData(event.currentTarget);
     let reason="";
-    if(record){const answer=await openDialog({title:"دلیل اصلاح گردش",description:"تغییر مبلغ یا تاریخ همراه با مقادیر قبل و بعد ثبت می‌شود.",fields:[{name:"reason",label:"دلیل اصلاح",required:true,type:"textarea"}]});if(!answer)return;reason=String(answer.reason||"");}
+    const pettyCashEdit=record&&!tehran&&accounts.find(a=>a.id===record.accountId)?.accountType==='petty_cash'&&accounts.find(a=>a.id===form.get('accountId'))?.accountType==='petty_cash';
+    if(record&&!pettyCashEdit){const answer=await openDialog({title:"دلیل اصلاح گردش",description:"تغییر مبلغ یا تاریخ همراه با مقادیر قبل و بعد ثبت می‌شود.",fields:[{name:"reason",label:"دلیل اصلاح",required:true,type:"textarea"}]});if(!answer)return;reason=String(answer.reason||"");}
     if(await mutate({...Object.fromEntries(form),reason,isOfficialInvoice:form.get("isOfficialInvoice")==="on",action:tehran?(record?"update-tehran-payment":"save-tehran-payment"):(record?"update-transaction":"save-transaction"),id:record?.id,expectedRevision:record?.revision})) {
       setEditingTransaction(null);setFormKey(k=>k+1);
     }
@@ -497,7 +498,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
     <WorkspaceSubnav label="بخش مالی" items={auditFinanceTabs.filter(([id]) => id !== "transaction" || loading || permissions.canRecord).map(([id, label]) => ({ id, label }))} active={tab} onChange={value=>{if(!saving&&value!==tab)void requestWorkspaceChange(workspaceRef.current,()=>{setTab(value);setEditingTransaction(null);onTabChange?.(value);});}}/>
     {error&&<div className="form-error" role="alert">{readableError(error)} <button type="button" disabled={saving} onClick={()=>{setRefresh(n=>n+1);}}>دریافت دوباره فهرست</button></div>}
     {message&&<div className="profile-success" role="status">{message}</div>}
-    <FinanceCounterpartiesPanel/>
+    {!(['ledger','transaction'].includes(tab)&&selected?.accountType==='petty_cash')&&<FinanceCounterpartiesPanel/>}
     <details className="panel"><summary>سابقهٔ گردش‌های باطل‌شده — فقط مشاهده</summary><button type="button" className="secondary" disabled={historyLoading} onClick={()=>void loadCancelledHistory()}>دریافت سابقهٔ ابطال</button>
       {cancelledHistory.length>0&&<div className="responsive-table"><SortableTable className="mobile-card-table"><thead><tr><th>شناسه اصل</th><th>حساب</th><th>وضعیت</th><th>تاریخ</th><th>شرح</th><th>دریافت</th><th>پرداخت</th><th>دلیل</th><th>ابطال‌کننده</th><th>زمان ابطال</th></tr></thead><tbody>{cancelledHistory.map(row=><tr key={row.id}><td dir="ltr">{row.id}</td><td>{row.accountName||row.accountId||"نامشخص"}</td><td>باطل‌شده؛ فقط مشاهده</td><td>{displayDigits(row.transactionDate)}</td><td>{row.description}</td><td>{formatFinanceNumber(row.debit)}</td><td>{formatFinanceNumber(row.credit)}</td><td>{row.cancellationReason}</td><td>{row.cancelledByName}</td><td>{displayDigits(row.cancelledAt||'')}</td></tr>)}</tbody></SortableTable></div>}{historyCursor&&<button type="button" disabled={historyLoading} onClick={()=>void loadCancelledHistory(true)}>سابقهٔ بیشتر</button>}
     </details>

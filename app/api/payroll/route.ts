@@ -1,3 +1,4 @@
+import {operationalPage,operationalLimit,pageRows} from "../../lib/operational-pagination.mjs";
 import {mergePayrollImport} from "../../lib/payroll-input-template.mjs";
 import {maskPersonnelIban,isMaskedPersonnelBank} from "../../lib/personnel-bank.mjs";
 import {ensureReportPenaltySchema,reportPenaltyAmount,reportPenaltyFence,reportPenaltyData} from '../../lib/daily-report-penalties.mjs';
@@ -5,7 +6,7 @@ import {canRecordPersonnelWork,workRecordData,saveWorkRecord,updateWorkRecord,Pe
 import { getD1 } from "../../../db";
 import { hasRolePermission, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { writeAudit } from "../../../db/audit";
-import { authoritativePersonnel } from "../../data/factory-source-data";
+import { authoritativePersonnel, personnelAssemblyEligible } from "../../../db/personnel-source.mjs";
 import { findPersonnelIdentityMatch } from "../../lib/personnel-identity.mjs";
 import { sortPersonnel, leaveBalance, leaveRevision, LEAVE_DAY_MINUTES } from "../../lib/payroll-leave.mjs";
 import {ensureLeaveEntitlementSchema,prepareLeaveAllocation,leaveEntitlementSummary} from "../../lib/leave-entitlement.mjs";
@@ -237,7 +238,7 @@ async function scopedLeaveBalances(d1:D1Database,access:Awaited<ReturnType<typeo
  return Promise.all(rows.results.filter(row=>canAccessLeavePerson(access,row.id)).map(row=>leaveEntitlementSummary(d1,row.id)));
 }
 
-async function responseData(d1: D1Database, includePayroll: boolean, access: Awaited<ReturnType<typeof leaveAccess>>) {
+async function responseData(d1: D1Database, includePayroll: boolean, access: Awaited<ReturnType<typeof leaveAccess>>, page:ReturnType<typeof operationalPage>=null, complete=false) {
   const [personnel, shifts] = await Promise.all([
     d1.prepare(`SELECT id, personnel_no as personnelNo, full_name as fullName, department, job_title as jobTitle,
       ${includePayroll ? `mobile, employment_start_date as employmentStartDate, marital_status as maritalStatus,
@@ -269,12 +270,12 @@ async function responseData(d1: D1Database, includePayroll: boolean, access: Awa
       AND l.status = 'registered' AND covered.value LIKE payroll_entries.period_label || '/%') as leaveDays,
     COALESCE((SELECT SUM(CASE WHEN a.known_basis=1 THEN a.annual_minutes ELSE l.minutes END) FROM personnel_leaves l LEFT JOIN personnel_leave_allocations a ON a.leave_id=l.id WHERE l.personnel_id = payroll_entries.personnel_id AND l.leave_category = 'annual' AND l.leave_type = 'hourly'
       AND l.status = 'registered' AND l.leave_date LIKE payroll_entries.period_label || '/%'), 0) as leaveMinutes
-    FROM payroll_entries ORDER BY period_label DESC, personnel_name`).all() : { results: [] };
+    FROM payroll_entries ORDER BY period_label DESC, personnel_name,id${operationalLimit(page)}`).all() : { results: [] };
   const attendance = includePayroll ? await d1.prepare(`SELECT id, personnel_id as personnelId, personnel_name as personnelName, device_code as deviceCode,
     work_date as workDate, weekday, status, first_in as firstIn, last_out as lastOut, worked_minutes as workedMinutes,
     overtime_minutes as overtimeMinutes, undertime_minutes as undertimeMinutes, delay_minutes as delayMinutes,
     early_leave_minutes as earlyLeaveMinutes, hourly_leave_minutes as hourlyLeaveMinutes, source_file as sourceFile, created_at as createdAt
-    FROM attendance_records ORDER BY work_date DESC, personnel_name LIMIT 5000`).all() : { results: [] };
+    FROM attendance_records ORDER BY work_date DESC, personnel_name,id${page?operationalLimit(page):complete?"":" LIMIT 5000"}`).all() : { results: [] };
   const leaves = includePayroll ? await d1.prepare(`SELECT id, personnel_id as personnelId, personnel_name as personnelName,
     leave_category as leaveCategory, leave_type as leaveType, leave_date as leaveDate, COALESCE(NULLIF(leave_end_date, ''), leave_date) as leaveEndDate,
     duration_days as durationDays, covered_dates as coveredDates, start_time as startTime, end_time as endTime, minutes, notes, status,
@@ -288,15 +289,18 @@ async function responseData(d1: D1Database, includePayroll: boolean, access: Awa
     source_file as sourceFile, total_rows as totalRows, matched_rows as matchedRows, unmatched_rows as unmatchedRows,
     detail_json as detailJson, created_by_name as createdByName, created_at as createdAt
     FROM payroll_import_batches ORDER BY created_at DESC LIMIT 30`).all() : { results: [] };
+  const pageSets=[payrollEntries,attendance];
+  const hasMore=pageSets.some(result=>pageRows(result.results,page).hasMore);
+  if(page)for(const result of pageSets)result.results=pageRows(result.results,page).rows;
   const normalizedPersonnel = sortPersonnel(personnel.results).map((person:any)=>{
     const balance=leaveBalance(person.leaveUsedDaysTo14050601,person.leaveUsedMinutesTo14050601);
-    return {...person,...(includePayroll?{iban:maskPersonnelIban(person.iban)}:{}),leaveUsedDaysTo14050601:balance.days,leaveUsedMinutesTo14050601:balance.totalMinutes%LEAVE_DAY_MINUTES};
+    return {...person,assemblyEligible:personnelAssemblyEligible(person),...(includePayroll?{iban:maskPersonnelIban(person.iban)}:{}),leaveUsedDaysTo14050601:balance.days,leaveUsedMinutesTo14050601:balance.totalMinutes%LEAVE_DAY_MINUTES};
   });
   const normalizedPayroll=payrollEntries.results.map((row:any)=>{
     const balance=leaveBalance(row.leaveDays,row.leaveMinutes);
     return {...row,leaveDays:balance.days,leaveMinutes:balance.totalMinutes%LEAVE_DAY_MINUTES};
   });
-  return scopeLeaveResponse({ leaveBalances:await scopedLeaveBalances(d1,access),canManageLeaveEntitlements:access.all,dailyReportPenalties:includePayroll?await reportPenaltyData(d1):[],personnel: normalizedPersonnel, shifts: shifts.results, payrollEntries: normalizedPayroll,
+  return scopeLeaveResponse({ ...(page?{pagination:{...page,hasMore}}:complete?{snapshotComplete:true}:{}),leaveBalances:await scopedLeaveBalances(d1,access),canManageLeaveEntitlements:access.all,dailyReportPenalties:includePayroll?await reportPenaltyData(d1):[],personnel: normalizedPersonnel, shifts: shifts.results, payrollEntries: normalizedPayroll,
     attendance: await decorateManualAttendance(d1,attendance.results), leaves: leaves.results.map(row=>({...row,revision:leaveRevision(row)})), advances: advances.results.map(row=>({...row,revision:advanceRevision(row)})), importBatches: importBatches.results }, access);
 }
 
@@ -324,6 +328,7 @@ export async function GET(request: Request) {
       const d1=await ensureSchema();
       return Response.json({...await responseLeaveData(d1,await leaveAccess(d1,user)),canRecordWork:await canRecordPersonnelWork(d1,user)});
     }
+    let page;try{page=operationalPage(new URL(request.url).searchParams);}catch(error){return Response.json({error:(error as Error).message},{status:400});}
     const d1 = await ensureSchema();
     const includePayroll = await hasRolePermission(user, "payroll", "view");
     const canUseOperationalDirectory = includePayroll
@@ -332,7 +337,7 @@ export async function GET(request: Request) {
     if (!canUseOperationalDirectory) return Response.json({ error: "دسترسی مشاهده فهرست عملیاتی پرسنل برای این نقش فعال نیست." }, { status: 403 });
     const canEditPersonnel = await hasRolePermission(user, "payroll", "edit");
     const access=await leaveAccess(d1,user);
-    return Response.json({ ...(await responseData(d1, includePayroll, access)), permissions: { canManage: includePayroll, canRecord: await hasRolePermission(user,"payroll","record"), canEditPersonnel, canEditLeaves: access.canEdit } });
+    return Response.json({ ...(await responseData(d1, includePayroll, access,page,!page&&new URL(request.url).searchParams.get("complete")==="1")), permissions: { canManage: includePayroll, canRecord: await hasRolePermission(user,"payroll","record"), canEditPersonnel, canEditLeaves: access.canEdit } });
   } catch (error) {
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت اطلاعات پرسنل و حقوق انجام نشد." }, { status });

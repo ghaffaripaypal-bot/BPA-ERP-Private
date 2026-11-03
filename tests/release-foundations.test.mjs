@@ -47,7 +47,7 @@ async function route(name) {
     export const canCreatePurchaseRequest = () => true;
     export const isPurchaser = () => globalThis.__releaseTest.buyer;
     export const isPurchaseWarehouseReceiver = () => globalThis.__releaseTest.receiver;`);
-  source=source.replaceAll('"../../data/factory-source-data"',JSON.stringify(moduleUrl('export const authoritativePersonnel=[];')));
+  source=source.replaceAll('"../../../db/personnel-source.mjs"',JSON.stringify(moduleUrl('export const authoritativePersonnel=[];export const personnelAssemblyEligible=()=>false;')));
   const purchaseAccess=moduleUrl(ts.transpileModule(readFileSync(new URL('db/purchase-access.ts',root),'utf8').replace("'./auth'",JSON.stringify(auth)),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText);
   source=source.replaceAll('"../../../db/purchase-access"',JSON.stringify(purchaseAccess)).replaceAll("'../../../db/purchase-access'",JSON.stringify(purchaseAccess));
   source=source.replaceAll('"../../../db/files"',JSON.stringify(moduleUrl('export const storePrivateAttachment=async(c,n,t,d)=>{if(d.includes("FORBIDDEN"))throw Error("FILE_REFERENCE_FORBIDDEN");return d;};')));

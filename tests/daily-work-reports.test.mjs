@@ -17,10 +17,10 @@ const root=new URL('../',import.meta.url);
 function module(path,mocks){const source=ts.transpileModule(readFileSync(new URL(path,root),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;const m={exports:{}};vm.runInNewContext(source,{module:m,exports:m.exports,require:id=>{if(!(id in mocks))throw Error('Unexpected import '+id);return mocks[id];},crypto,Request,Response,Headers,Date:FixtureDate,URL,Error,console,TextEncoder,Uint8Array});return m.exports;}
 function fixture(){
  const db=new DatabaseSync(':memory:');db.exec(`CREATE TABLE factory_users(id TEXT PRIMARY KEY,display_name TEXT,role_title TEXT,is_active INTEGER,mobile TEXT);INSERT INTO factory_users VALUES('usr-a','کاربر الف','QC',1,'09120000001'),('usr-b','کاربر ب','انبار',1,'09120000002'),('usr-milad-zamani','زمانی','مدیر',1,'09120000003'),('inactive','غیرفعال','',0,'09120000004')`);
- let hook=null,deny=false,user={id:'usr-a',displayName:'کاربر الف',roleTitle:'QC'};
+ let hook=null,deny=false,approveDenied=false,user={id:'usr-a',displayName:'کاربر الف',roleTitle:'QC'};
  const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)||null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){return {meta:{changes:db.prepare(sql).run(...args).changes}};},execute(){return {meta:{changes:db.prepare(sql).run(...args).changes}};}};},async batch(stmts){if(hook&&stmts.some(s=>/^INSERT(?: OR IGNORE)? INTO (daily_work_reports|daily_report_reviews|daily_report_review_receipts)/.test(s.sql))){const run=hook;hook=null;run();}db.exec('BEGIN');try{const out=stmts.map(s=>s.execute());db.exec('COMMIT');return out;}catch(e){db.exec('ROLLBACK');throw e;}}};
  const files=new Map();const bucket={async head(key){return files.get(key)||null;},async get(key){const f=files.get(key);return f?{...f,body:'FILE',writeHttpMetadata(h){h.set('Content-Type','application/pdf');}}:null;},async put(key,_body,options){files.set(key,{size:100,...options});}};
- const auth={requireSessionUser:async()=>{if(!user)throw Error('AUTH_REQUIRED');return user;},requireRolePermission:async()=>{if(deny)throw Error('ROLE_PERMISSION_DENIED');},hasRolePermission:async()=>!deny,canCreatePurchaseRequest:()=>true};
+ const auth={requireSessionUser:async()=>{if(!user)throw Error('AUTH_REQUIRED');return user;},requireRolePermission:async()=>{if(deny)throw Error('ROLE_PERMISSION_DENIED');},hasRolePermission:async(_u,_v,action)=>!deny&&!(action==='approve'&&approveDenied),canCreatePurchaseRequest:()=>true};
  const daily=module('db/daily-work-reports.ts',{'../app/lib/daily-work-report.mjs':fixtureHelpers,'../app/lib/daily-report-penalties.mjs':penalties});
  const mocks={'../../lib/report-time.mjs':reportTime,'../../lib/sterile-case.mjs':sterileCase,'../../lib/report-performance.mjs':performance,'cloudflare:workers':{env:{BPA_FILES:bucket}},'../../../db':{getD1:()=>adapter},'../../../db/auth':auth,'../../../db/daily-work-reports':daily,'../../lib/daily-work-report.mjs':fixtureHelpers,'../../lib/operation-payload.mjs':hashes};
  let smsCalls=[],smsResult={sent:true,provider:'test'};const reminders=module('db/daily-report-reminders.ts',{'./sms':{sendWorkflowSms:async(...args)=>{smsCalls.push(args);return smsResult;}},'./daily-work-reports':daily,'../app/lib/daily-work-report.mjs':fixtureHelpers});
@@ -28,7 +28,7 @@ function fixture(){
  const fileApi=module('app/api/files/route.ts',{...mocks,'../../../db/purchase-access':{purchaseReadScope:async()=>({sql:'1',args:[]})},'../../lib/appearance.mjs':{ownsBackground:()=>false}});
  const today=helpers.tehranDay(new FixtureDate()),base={reportDate:today,title:'عنوان',body:'شرح واقعی آزمایشی محلی',attachments:[],revision:0,requestId:'request-000001',action:'submit'};
  const request=(body)=>new Request('http://test/api/daily-reports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
- return {db,adapter,daily,reminders,smsCalls,setSmsResult:r=>{smsResult=r;},api,fileApi,files,today,base,post:body=>api.POST(request({...base,...body})),get:query=>api.GET(new Request('http://test/api/daily-reports'+(query||''))),setUser:value=>{user=value;},deny:()=>{deny=true;},race:run=>{hook=run;}};
+ return {db,adapter,daily,reminders,smsCalls,setSmsResult:r=>{smsResult=r;},api,fileApi,files,today,base,post:body=>api.POST(request({...base,...body})),get:query=>api.GET(new Request('http://test/api/daily-reports'+(query||''))),setUser:value=>{user=value;},deny:()=>{deny=true;},denyApproval:()=>{approveDenied=true;},race:run=>{hook=run;}};
 }
 test('manager approves a report and replies without creating any score, replay is safe and discussion is private',async()=>{
  const f=fixture();try{const report=(await(await f.post({})).json()).report;
@@ -359,11 +359,64 @@ test('performance presets filter actual SQLite reports by Tehran Jalali months a
  }finally{f.db.close();}
 });
 
+test('manager inbox defaults to all dates without hiding older submitted reports or exposing drafts',async()=>{
+ const f=fixture();try{
+  await f.post({});const original=f.db.prepare('SELECT * FROM daily_work_reports').get();
+  const previous=performance.performanceDateRange('last_month',new FixtureDate());
+  for(const [id,status,recipient] of [['older-submitted','submitted',helpers.DAILY_REPORT_RECIPIENT],['older-draft','draft',helpers.DAILY_REPORT_RECIPIENT],['other-recipient','submitted','usr-b']]){
+   const row={...original,id,user_id:id==='older-submitted'?'usr-a':id==='older-draft'?'usr-b':'inactive',report_date:previous.from,status,recipient_user_id:recipient};
+   f.db.prepare(`INSERT INTO daily_work_reports(${Object.keys(row)}) VALUES(${Object.keys(row).map(()=>'?')})`).run(...Object.values(row));
+  }
+  const before=f.db.prepare('SELECT * FROM daily_work_reports ORDER BY id').all();
+  f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'مدیر'});
+  const response=await f.get('?mode=inbox');assert.equal(response.status,200);
+  const out=await response.json();assert.deepEqual(out.effectiveFilters,{period:'all',from:'',to:''});
+  assert.deepEqual(new Set(out.reports.map(r=>r.id)),new Set([original.id,'older-submitted']));
+  const day=await(await f.get('?mode=inbox&period=day')).json();assert.deepEqual(day.reports.map(r=>r.id),[original.id]);
+  assert.deepEqual(f.db.prepare('SELECT * FROM daily_work_reports ORDER BY id').all(),before);
+ }finally{f.db.close();}
+});
+
+test('period month aliases the established current Jalali month for manager reports and performance',async()=>{
+ const f=fixture();try{
+  await f.post({});const original=f.db.prepare('SELECT * FROM daily_work_reports').get();
+  const current=performance.performanceDateRange('this_month',new FixtureDate()),previous=performance.performanceDateRange('last_month',new FixtureDate());
+  for(const [id,day] of [['alias-start',current.from],['alias-end',current.to],['alias-previous',previous.from]]){
+   const row={...original,id,user_id:id==='alias-start'?'usr-b':id==='alias-end'?'inactive':'usr-a',report_date:day};f.db.prepare(`INSERT INTO daily_work_reports(${Object.keys(row)}) VALUES(${Object.keys(row).map(()=>'?')})`).run(...Object.values(row));
+  }
+  const before=f.db.prepare('SELECT * FROM daily_work_reports ORDER BY id').all();
+  f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'مدیر'});
+  for(const extra of ['','&performance=1']){
+   const response=await f.get('?mode=inbox&period=month'+extra);assert.equal(response.status,200);
+   const out=await response.json(),canonical=await(await f.get('?mode=inbox&period=this_month'+extra)).json();
+   assert.deepEqual(out,canonical);assert.deepEqual(out.effectiveFilters,{period:'this_month',...current});
+   if(!extra)assert.deepEqual(new Set(out.reports.map(r=>r.id)),new Set([original.id,'alias-start','alias-end']));
+  }
+  assert.equal((await f.get('?mode=inbox&period=months')).status,400);
+  f.setUser({id:'usr-b',displayName:'کاربر ب'});assert.equal((await f.get('?mode=inbox&period=month')).status,403);
+  assert.deepEqual(f.db.prepare('SELECT * FROM daily_work_reports ORDER BY id').all(),before);
+ }finally{f.db.close();}
+});
+
 test('performance DTO emits only known instant fields as explicit ISO without mutating history or ordinary daily reports',async()=>{
  const f=fixture();try{const row=(await(await f.post({})).json()).report;
  f.db.prepare("UPDATE daily_work_reports SET created_at='2026-10-29 09:01:02',submitted_at='2026-10-29 09:02:03',updated_at='2026-10-29T09:03:04',seen_at='' WHERE id=?").run(row.id);
  f.db.prepare("INSERT INTO daily_report_reviews VALUES(?,0,1,'usr-milad-zamani','مدیر','2026-10-29 09:04:05','legacy-instant')").run(row.id);
  const before=f.db.prepare('SELECT * FROM daily_work_reports WHERE id=?').get(row.id),ordinary=await(await f.get()).json(),out=await(await f.get('?performance=1&period=all&reportId='+row.id)).json();
  assert.equal(out.mine.createdAt,'2026-10-29T09:01:02.000Z');assert.equal(out.mine.submittedAt,'2026-10-29T09:02:03.000Z');assert.equal(out.mine.updatedAt,null);assert.equal(out.mine.reviewedAt,'2026-10-29T09:04:05.000Z');assert.equal(out.mine.seenAt,null);assert.equal(out.focused.createdAt,out.mine.createdAt);assert.equal(out.mine.reportDate,f.today);assert.equal(out.today,f.today);assert.equal(ordinary.mine.createdAt,'2026-10-29 09:01:02');assert.equal(ordinary.mine.updatedAt,'2026-10-29T09:03:04');assert.deepEqual(f.db.prepare('SELECT * FROM daily_work_reports WHERE id=?').get(row.id),before);
+ }finally{f.db.close();}
+});
+
+
+test('daily report approval capability requires the recipient identity and effective approve grant',async()=>{
+ const f=fixture();try{
+  const report=(await(await f.post({})).json()).report;
+  f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'مدیر'});
+  assert.equal((await(await f.get('?mode=inbox')).json()).canApprove,true);
+  f.denyApproval();
+  const data=await(await f.get('?mode=inbox')).json();assert.equal(data.canApprove,false);
+  const before=f.db.prepare('SELECT count(*) n FROM daily_report_approvals').get().n;
+  assert.equal((await f.post({action:'approve',id:report.id,requestId:'approval-denied-0001'})).status,403);
+  assert.equal(f.db.prepare('SELECT count(*) n FROM daily_report_approvals').get().n,before);
  }finally{f.db.close();}
 });

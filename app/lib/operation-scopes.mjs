@@ -58,6 +58,8 @@ const operationActions = {
     'qc-reject':{scope:'transfer:qc-reject',view:'transfer',permission:'approve',qc:true},
   },
   '/api/cleanroom-material-requests': {
+    update:{scope:'cleanroom:update',view:'cleanroom-requests',permission:'edit'},
+    return:{scope:'cleanroom:return',view:'cleanroom-requests',permission:'approve'},
     deliver:{scope:'cleanroom:deliver',view:'cleanroom-requests',permission:'approve'},
     cancel:{scope:'cleanroom:cancel',view:'cleanroom-requests',permission:'approve'},
   },

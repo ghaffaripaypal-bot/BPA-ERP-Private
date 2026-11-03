@@ -1,4 +1,19 @@
 import { STAPLER_STAGES } from "./stapler-pilot.mjs";
+import {processingRules} from './component-processing.mjs';
+
+// Names come from the active catalog; this list is an observation selector,
+// never a recipe, catalog mutation or source of physical stock.
+export function approvedModulePrintContext(productName,modules,catalog){
+ const prefix=/استپلر/.test(normalizeModuleText(productName))?'ES':/تروکار/.test(normalizeModuleText(productName))?'ET':'';
+ const codes=new Set(processingRules.filter(r=>r.print&&prefix&&r.code.startsWith(prefix)).map(r=>r.code));
+ const parts=[...new Set(catalog.filter(c=>codes.has(c.code)).map(c=>c.name))];
+ return modules.map(row=>row.label==='چاپ قطعات'?{...row,parts}:row);
+}
+
+export function moduleContextWithPrintParts(modules,approvedModules=[]){
+ const parts=approvedModules.find(row=>row.label==='چاپ قطعات')?.parts||[];
+ return modules.map(row=>row.label==='چاپ قطعات'?{...row,parts}:row);
+}
 export function normalizeModuleText(value = "") {
   return String(value).replace(/[۰-۹]/g, d => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
     .replace(/[٠-٩]/g, d => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))

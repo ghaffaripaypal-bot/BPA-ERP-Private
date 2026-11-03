@@ -43,6 +43,21 @@ async function fixture(t){
  return{sql,d1,state,post,products,snapshot,apis,race:hook=>{commitHook=hook;}};
 }
 const daily=p=>({recordMode:'statistics_only',formType:'production',productId:p.id,workDate:'1405/08/04',totalCount:2,acceptedCount:2,repairedCount:0,scrapCount:0,rejectedCount:0,outputLotNumber:'LOCAL-ONLY-STAT',counter:'12',productionConditions:'آزمون محلی'});
+test('ready daily statistics save and replay without assembly or packaging consumption; forged source fails closed',async t=>{
+ const f=await fixture(t);f.sql.exec(readFileSync(new URL('drizzle/0098_optional_production_consumption.sql',root),'utf8'));const before=f.snapshot();
+ for(const code of ['HPB-L','PA-BF-18','PA-BF-23']){
+  const p=f.products.find(p=>p.code===code);assert.ok(p);
+  const payload={...daily(p),inventoryPolicy:'if_available'},key=crypto.randomUUID();
+  const r=await f.post('workflow',payload,key);assert.equal(r.status,201,await r.clone().text());const b=await r.json();
+  assert.equal(b.record.productName,p.name);assert.equal(b.record.recordMode,'statistics_only');assert.deepEqual(b.record.consumption.allocations,[]);
+  assert.equal(b.record.consumption.status,'not_required');assert.equal(b.record.consumption.sourceKind,'ready_product_statistics');assert.equal(b.record.consumption.sourceId,'');
+  const replay=await f.post('workflow',payload,key);assert.equal(replay.status,201);assert.equal((await replay.json()).record.id,b.record.id);
+  for(const inventoryPolicy of [undefined,'if_available']){
+   const forged=await f.post('workflow',{...daily(p),inventoryPolicy,actualConsumptionSource:'FORGED-PACKAGING-SOURCE'});assert.equal(forged.status,400,await forged.clone().text());assert.match((await forged.json()).error,/مونتاژ|آماده|مصرف/);
+  }
+ }
+ assert.deepEqual(f.snapshot(),before);
+});
 test('all 14 real daily products save once without physical prerequisites or side effects',privateClone,async t=>{const f=await fixture(t),before=f.snapshot();assert.equal(f.products.length,14);for(const p of f.products){const payload=daily(p),key=crypto.randomUUID(),r=await f.post('workflow',payload,key);assert.equal(r.status,201,await r.clone().text());const body=await r.json();assert.equal(body.record.recordMode,'statistics_only');assert.equal(body.record.productName,p.name);assert.equal(body.record.result,'statistics_recorded');const replay=await f.post('workflow',payload,key);assert.equal(replay.status,201);assert.equal((await replay.json()).record.id,body.record.id);}assert.deepEqual(f.snapshot(),before);});
 test('reference module matrix accepts current choices, rejects retired alternate packing, and never becomes physical sources',privateClone,async t=>{const f=await fixture(t),matrix=JSON.parse(readFileSync(new URL('output/azizi-statistics-02271/module-audit/matrix.json',root),'utf8')),before=f.snapshot();for(const row of matrix.matrix)for(const m of row.modules){const r=await f.post('module',{...m.payload,recordMode:'statistics_only'});if(row.product.name==='استپلر 60P'&&m.label==='بسته بندی 03001'){assert.equal(r.status,400,await r.clone().text());continue;}assert.equal(r.status,201,row.product.name+' / '+m.label+' '+await r.clone().text());const b=await r.json();assert.equal(b.record.record_mode??b.record.recordMode,'statistics_only');assert.equal(f.sql.prepare('SELECT count(*) n FROM stapler_output_sources WHERE id=?').get(b.record.id).n,0);}for(const row of matrix.support){const r=await f.post('module',{...row.payload,recordMode:'statistics_only'});assert.equal(r.status,201,await r.clone().text());}assert.deepEqual(f.snapshot(),before);});
 test('statistics mode rejects wrong actor, unknown mode, product, invalid counts and future date',async t=>{const f=await fixture(t),p=daily(f.products[0]);for(const patch of [{recordMode:'unknown'},{productId:'missing'},{totalCount:1.2},{totalCount:-1},{workDate:'1499/01/01'}]){const r=await f.post('workflow',{...p,...patch});assert.equal(r.status,400,await r.clone().text());}f.state.user={...f.state.user,id:'usr-milad-zamani'};assert.equal((await f.post('workflow',p)).status,403);f.state.user={...f.state.user,id:'usr-azizi',permissions:[]};assert.equal((await f.post('workflow',p)).status,403);});

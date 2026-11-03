@@ -11,7 +11,7 @@ globalThis.__crCustody={audit:0,adapter,get user(){return actor;},allow(v,a){ret
 const auth=data('export const requireSessionUser=async()=>globalThis.__crCustody.user;export const requireRolePermission=async(u,v,a)=>{if(!globalThis.__crCustody.allow(v,a))throw new Error("ROLE_PERMISSION_DENIED")};export const hasRolePermission=async(u,v,a)=>globalThis.__crCustody.allow(v,a);export const isProductionManager=u=>u.id==="manager";');
 let scopeSource=readFileSync(new URL('db/warehouse-access.ts',root),'utf8').replace('"./auth"',JSON.stringify(auth)).replace('"../app/lib/cleanroom-custody.mjs"',JSON.stringify(new URL('app/lib/cleanroom-custody.mjs',root).href));
 const scopeUrl=data(ts.transpileModule(scopeSource,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText);
-async function loadRoute(path){let s=readFileSync(new URL(path,root),'utf8').replace('"../../../db"',JSON.stringify(data('export const getD1=()=>globalThis.__crCustody.adapter;'))).replace('"../../../db/runtime-schema"',JSON.stringify(data('export const getRuntimeD1=()=>globalThis.__crCustody.adapter;'))).replace('"../../../db/audit"',JSON.stringify(data('export const writeAudit=async()=>{globalThis.__crCustody.audit++};'))).replace('"../../../db/auth"',JSON.stringify(auth)).replace('"../../../db/warehouse-access"',JSON.stringify(scopeUrl)).replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,p)=>JSON.stringify(new URL(p,new URL(path,root)).href));return import(data(ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));}
+async function loadRoute(path){let s=readFileSync(new URL(path,root),'utf8').replace('"../../../db"',JSON.stringify(data('export const getD1=()=>globalThis.__crCustody.adapter;'))).replace('"../../../db/runtime-schema"',JSON.stringify(data('export const getRuntimeD1=()=>globalThis.__crCustody.adapter;export {RUNTIME_SCHEMA_MISSING,runtimeSchemaErrorMessage} from '+JSON.stringify(new URL('tests/helpers/runtime-schema-errors.mjs',root).href)+';'))).replace('"../../../db/audit"',JSON.stringify(data('export const writeAudit=async()=>{globalThis.__crCustody.audit++};'))).replace('"../../../db/auth"',JSON.stringify(auth)).replace('"../../../db/warehouse-access"',JSON.stringify(scopeUrl)).replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,p)=>JSON.stringify(new URL(p,new URL(path,root)).href));return import(data(ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));}
 const api=await loadRoute('app/api/warehouses/route.ts'),transfers=await loadRoute('app/api/warehouse-transfers/route.ts'),quality=await loadRoute('app/api/quality-releases/route.ts');
 const get=api=>api.GET(new Request('http://localhost/api'));
 const post=(api,payload)=>api.POST(new Request('http://localhost/api',{method:'POST',headers:{'Idempotency-Key':crypto.randomUUID()},body:JSON.stringify(payload)}));
@@ -20,6 +20,24 @@ function fixture(){db?.close();db=new DatabaseSync(':memory:');for(const f of re
 const movement=(warehouseId='clean')=>({action:'record-movement',warehouseId,movementType:'in',itemId:'stock',quantity:3,movementDate:'1405/08/01'});
 
 const snapshot=()=>({tables:['inventory_items','inventory_movements','warehouse_transfers','inventory_catalog','operation_requests','warehouse_user_access','warehouses'].filter(t=>db.prepare("SELECT 1 FROM sqlite_master WHERE name=?").get(t)).map(t=>[t,db.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all()]),audit:globalThis.__crCustody.audit});
+
+test('AUD04 legacy transfer dispatch and receipt reject invalid primary quantities without physical or document writes',async()=>{
+ fixture();
+ const created=await post(transfers,{action:'create',sourceWarehouseId:'clean',targetWarehouseId:'assembly',itemId:'stock',quantity:2,movementDate:'1405/08/01'});assert.equal(created.status,200,await created.clone().text());const id=(await created.json()).documentId;
+ for(const action of ['receive','dispatch'])for(const quantity of [0,-1,'bad']){
+  actor=action==='dispatch'?{id:'usr-vahedi',roleTitle:'انبار کلین‌روم',displayName:'واحدی'}:{id:'manager',roleTitle:'مدیر تولید',displayName:'مدیر'};
+  db.prepare('UPDATE warehouse_transfers SET status=?,quantity=? WHERE id=?').run(action==='dispatch'?'requested':'dispatched',quantity,id);const before=snapshot();
+  const response=await post(transfers,{action,id});assert.equal(response.status,action==='receive'?400:409,action+' '+quantity+': '+await response.clone().text());if(action==='receive')assert.match((await response.json()).error,/مقدار|تعداد/);assert.deepEqual(snapshot(),before);
+ }
+});
+
+test('AUD04 warehouse new Lot movements reject nonpositive quantities and preserve positive fractions',async()=>{
+ fixture();assert.equal((await post(api,movement())).status,201);db.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('CNEW','TEST-NEW','قلم آزمون جدید','عدد')");const before=snapshot();
+ for(const movementType of ['in','return'])for(const quantity of [0,-1,'0','',null,false,[],{},'NaN']){
+  const response=await post(api,{...movement(),movementType,itemId:'',catalogItemId:'CNEW',lotNumber:'NEW-LOT',quantity});assert.ok([400,422].includes(response.status),await response.clone().text());assert.deepEqual(snapshot(),before);
+ }
+ const response=await post(api,{...movement(),itemId:'',catalogItemId:'CNEW',lotNumber:'NEW-LOT',quantity:'1.125'});assert.equal(response.status,201,await response.clone().text());assert.equal(db.prepare("SELECT current_qty FROM inventory_items WHERE lot_number='NEW-LOT'").get().current_qty,1.125);
+});
 test('invalid scalar quantities fail before inventory, documents or audit writes',async()=>{
  for(const quantity of ['Infinity','1e309','NaN','abc',true,[],[2],{},'0x10',Number.MAX_VALUE,Number.MAX_SAFE_INTEGER+1]){
   for(const movementType of ['in','out','return']){fixture();const before=snapshot();const response=await post(api,{...movement(),movementType,quantity});assert.equal(response.status,422,`${movementType} ${JSON.stringify(quantity)}: ${await response.text()}`);assert.deepEqual(snapshot(),before);}

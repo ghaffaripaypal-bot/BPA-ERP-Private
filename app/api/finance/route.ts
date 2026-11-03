@@ -237,7 +237,11 @@ export async function POST(request:Request){try{
  }
  const identityGuard=selectedCounterparty?' AND EXISTS(SELECT 1 FROM finance_counterparties WHERE id=? AND canonical_id=id AND is_active=1 AND version=?)':'',identityArgs=selectedCounterparty?[selectedCounterparty.id,selectedCounterparty.version]:[];
  const after=Object.fromEntries(columns.map((c,i)=>[c,values[i]]));
- if(before&&!accountAction&&['debit','credit','transaction_date'].some(c=>before[c]!==after[c])&&!text(p,'reason'))throw new FinanceError('دلیل تغییر مبلغ یا تاریخ الزامی است.');
+ if(before&&!accountAction&&['debit','credit','transaction_date'].some(c=>before[c]!==after[c])&&!text(p,'reason')){
+  const sourceAccount=!tehranAction?await d1.prepare('SELECT account_type FROM finance_accounts WHERE id=?').bind(before.account_id).first<Row>():null;
+  const targetAccount=sourceAccount?.account_type==='petty_cash'?await d1.prepare('SELECT account_type FROM finance_accounts WHERE id=?').bind(after.account_id).first<Row>():null;
+  if(sourceAccount?.account_type!=='petty_cash'||targetAccount?.account_type!=='petty_cash')throw new FinanceError('دلیل تغییر مبلغ یا تاریخ الزامی است.');
+ }
  const auditId='AUD-'+crypto.randomUUID();
  const auditArgs=[auditId,'finance',accountAction?(update?'update_account':'create_account'):(update?'update_transaction':'create_transaction'),accountAction?'finance_account':'finance_transaction',id,accountAction?'ذخیره تعریف حساب مالی':text(p,'reason')||'ذخیره گردش مالی',JSON.stringify(before||{}),JSON.stringify(after),user.id,user.displayName];
  const auditInsert='INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)';

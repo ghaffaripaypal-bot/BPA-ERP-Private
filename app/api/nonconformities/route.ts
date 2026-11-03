@@ -80,6 +80,7 @@ export async function POST(request: Request) {
         if (!assignee) return Response.json({ error: "مسئول اصلاح را انتخاب کنید." }, { status: 400 });
         assignedToName = assignee.displayName; status = "rework_assigned";
       } else if (disposition === "scrap" || disposition === "mill") {
+        if (!Number.isFinite(current.rejectedQty) || current.rejectedQty <= 0) return Response.json({ error: "تعداد Lot ضایعات یا آسیاب باید عدد معتبر بیشتر از صفر باشد." }, { status: 400 });
         if (disposition === "mill" && !current.sourceType.startsWith("injection")) return Response.json({ error: "انبار آسیاب فقط برای ضایعات تزریق قابل انتخاب است." }, { status: 400 });
         const code = disposition === "mill" ? "WH-MILL" : "WH-SCRAP";
         const warehouse = await d1.prepare("SELECT id, name FROM warehouses WHERE code = ? AND is_active = 1").bind(code).first<{ id: string; name: string }>();
@@ -112,8 +113,9 @@ export async function POST(request: Request) {
         item_name as itemName, unit, lot_number as lotNumber FROM quality_releases WHERE id = ?`).bind(current.sourceReleaseId)
         .first<{ sourceType: string; targetWarehouseId: string; itemName: string; unit: string; lotNumber: string }>();
       if (!original) return Response.json({ error: "بچ مرجع برای کنترل مجدد پیدا نشد." }, { status: 400 });
-      const quantity = Number(payload.quantity || current.rejectedQty);
-      if (!(quantity > 0) || quantity > current.rejectedQty) return Response.json({ error: "تعداد اصلاح‌شده باید بیشتر از صفر و حداکثر برابر تعداد مردود باشد." }, { status: 400 });
+      const rawQuantity = payload.quantity === undefined ? current.rejectedQty : payload.quantity;
+      const quantity = Number(rawQuantity);
+      if (!["number", "string"].includes(typeof rawQuantity) || !String(rawQuantity).trim() || !Number.isFinite(quantity) || !Number.isFinite(current.rejectedQty) || !(quantity > 0) || quantity > current.rejectedQty) return Response.json({ error: "تعداد اصلاح‌شده باید عدد معتبر بیشتر از صفر و حداکثر برابر تعداد مردود باشد." }, { status: 400 });
       const releaseId = `QREL-${crypto.randomUUID().slice(0, 10).toUpperCase()}`; const releaseNo = `QR-${String(Date.now()).slice(-9)}`;
       await d1.batch([
         d1.prepare(`INSERT INTO quality_releases (id, release_no, source_type, source_record_id, target_warehouse_id,

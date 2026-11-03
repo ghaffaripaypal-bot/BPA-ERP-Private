@@ -1,5 +1,8 @@
 import {normalizeSelectSearch} from './select-search.mjs';
 import {inReportRange,reportRangeError} from './management-report-filters.mjs';
+export const PURCHASE_TERMINAL_STATUSES=Object.freeze(['received','rejected','cancelled']);
+/** @param {string} status */
+export const isPurchaseTerminal=status=>PURCHASE_TERMINAL_STATUSES.includes(status);
 export const purchasePersonKey=row=>row.requestedByUserId||`name:${row.requestedByName||''}`;
 export function matchesPurchaseList(row,{query='',person='',status='all',from='',to='',delay='all'}={}){
  if(delay==='overdue'&&row.delay?.overdue!==true||delay==='unknown'&&row.delay?.known===true)return false;

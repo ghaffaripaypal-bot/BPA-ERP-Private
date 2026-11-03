@@ -31,12 +31,13 @@ export async function recordPhysicalPackaging(db,user,input,request,{canUseWareh
   if(input.action==='receive-carton'){
    if(row.received_at)fail('این بچ قبلاً شمارش و دریافت شده است.',409);
    const qty=input.receivedQty,reason=String(input.discrepancyReason||'').trim();
-   if(!Number.isSafeInteger(qty)||qty<0||qty>row.declared_qty)fail('تعداد واقعی باید صحیح و بین صفر و تعداد تحویلی باشد.');
+   if(!Number.isSafeInteger(qty)||qty<=0||qty>row.declared_qty)fail('تعداد واقعی باید صحیح، بیشتر از صفر و حداکثر برابر تعداد تحویلی باشد.');
    if(qty!==row.declared_qty&&!reason)fail('علت رفع مغایرت با دانش الزامی است.');
    await operation.commit([fence(db,row),db.prepare(`UPDATE packaging_carton_stages SET received_qty=?,discrepancy_reason=?,received_by_user_id=?,received_by_name=?,received_at=CURRENT_TIMESTAMP WHERE packaging_batch_id=?`).bind(qty,reason,user.id,user.displayName,row.packaging_batch_id),audit(db,user,'receive_carton',row.packaging_batch_id,{declaredQty:row.declared_qty,receivedQty:qty,reason})],{id:row.packaging_batch_id});
    return Response.json({documentId:row.packaging_batch_id},{status:201});
   }
   if(input.action!=='complete-carton'||!row.received_at||row.received_qty===null)fail('ابتدا دریافت واقعی شمارش‌شده را ثبت کنید.',409);
+  if(!Number.isSafeInteger(row.received_qty)||row.received_qty<=0)fail('تعداد دریافت‌شده برای ساخت Lot محصول نهایی باید عدد صحیح بیشتر از صفر باشد.');
   const invalid=actualDateError(input.completionDate,row.packaging_date);if(invalid)fail(invalid);const date=productionDateKey(input.completionDate);
   let recipe;try{recipe=JSON.parse(row.recipe_json);}catch{fail('نسخهٔ مصرف مرحله کارتن خوانا نیست.',409);}
   const catalog=(await db.prepare('SELECT id,code,name,base_unit AS baseUnit,is_active AS isActive FROM inventory_catalog').all()).results;

@@ -324,6 +324,7 @@ export type BackupHistory = {
 };
 
 export type PersonnelRecord = {
+  assemblyEligible?: boolean;
   id: string;
   personnelNo: string;
   fullName: string;
@@ -814,7 +815,7 @@ export type PurchaseRequest = {
   sourceType?: string; source_type?: string;
   id: string;
   requestNo: string;
-  status: "pending" | "under_review" | "approved" | "purchasing" | "awaiting_confirmation" | "rejected" | "purchased" | "partially_received" | "received";
+  status: "pending" | "under_review" | "approved" | "purchasing" | "awaiting_confirmation" | "rejected" | "purchased" | "partially_received" | "received" | "cancelled";
   receiptTrackingVersion?: number;
   receiptState?: PurchaseReceiptState;
   delay?: PurchaseDelay;
@@ -1188,6 +1189,7 @@ export type InjectionMaterialRequest = {
 };
 
 export type ProductionPlanRecord = {
+  productionOrderCount?: number;
   id: string;
   planCode: string;
   planBatchCode: string;
@@ -1245,6 +1247,8 @@ export type CleanroomRequestLine = {
   requestedQty: number;
   deliveredQty: number;
   consumedQty: number;
+  returnedQty?: number;
+  remainingQty?: number;
   inventoryItemId: string;
   lotNumber: string;
   updatedAt: string;
@@ -1252,6 +1256,7 @@ export type CleanroomRequestLine = {
 
 export type CleanroomMaterialRequest = {
   id: string;
+  revision?: number;
   requestNo: string;
   productionOrderId: string;
   orderCode: string;

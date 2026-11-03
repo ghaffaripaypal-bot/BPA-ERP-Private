@@ -7,7 +7,8 @@ const managementId=(id,userId)=>digest('bpa:session-management:v1:'+userId+':'+i
 
 export function sessionRequestMetadata(request){
  const ua=String(request?.headers.get('user-agent')||'').replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g,'').slice(0,512);
- const device=/iPad/i.test(ua)?'تبلت iPad':/iPhone/i.test(ua)?'گوشی iPhone':/Android/i.test(ua)?'دستگاه Android':/Windows/i.test(ua)?'رایانه ویندوز':/Macintosh|Mac OS X/i.test(ua)?'رایانه Mac':/Linux/i.test(ua)?'رایانه Linux':'';
+ const platform=String(request?.headers.get('sec-ch-ua-platform')||'').replaceAll('"','');
+ const device=/iPad|Macintosh.*Mobile/i.test(ua)?'تبلت iPad':/iPhone/i.test(ua)?'گوشی iPhone':/Android/i.test(ua)||platform==='Android'?'دستگاه Android':/Windows/i.test(ua)||platform==='Windows'?'رایانه ویندوز':/Macintosh|Mac OS X/i.test(ua)||platform==='macOS'?'رایانه Mac':/Linux/i.test(ua)||platform==='Linux'?'رایانه Linux':'';
  const browser=/Edg(?:e|A|iOS)?\//i.test(ua)?'Edge':/OPR\/|Opera\//i.test(ua)?'Opera':/Firefox\/|FxiOS\//i.test(ua)?'Firefox':/Chrome\/|CriOS\//i.test(ua)?'Chrome':/Version\/[\d.]+.*Safari\//i.test(ua)?'Safari':'';
  return {device,browser};
 }
@@ -23,7 +24,8 @@ async function activeRows(db,userId){
 }
 export async function listManagedSessions(db,actor,request,targetUserId=actor.id){
  const current=await currentSession(db,actor,request),rows=await activeRows(db,targetUserId);
- return {sessions:await Promise.all(rows.map(async row=>({id:await managementId(row.id,targetUserId),device:row.device_label||'نامشخص',browser:row.browser_label||'نامشخص',ip:'نامشخص',createdAt:row.created_at||null,lastActiveAt:row.last_active_at||null,expiresAt:row.expires_at,current:row.id===current})))};
+ const metadata=sessionRequestMetadata(request);
+ return {sessions:await Promise.all(rows.map(async row=>({id:await managementId(row.id,targetUserId),device:row.device_label||(row.id===current?metadata.device:'')||'نامشخص',browser:row.browser_label||(row.id===current?metadata.browser:'')||'نامشخص',ip:'نامشخص',createdAt:row.created_at||null,lastActiveAt:row.last_active_at||null,expiresAt:row.expires_at,current:row.id===current})))};
 }
 export async function revokeManagedSessions(db,actor,request,payload,targetUserId=actor.id){
  const current=await currentSession(db,actor,request);

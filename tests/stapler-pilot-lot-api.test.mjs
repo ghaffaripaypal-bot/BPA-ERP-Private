@@ -26,6 +26,16 @@ async function fixture(t){
  return {sql,post,snapshot,inputItemIds,race:fn=>hook=fn};
 }
 const body=f=>({stageId:'packaging',totalQty:1,acceptedQty:1,scrapQty:0,inputItemIds:f.inputItemIds});
+
+test('AUD04 pilot rejects a nonfinite primary count even in a quality-only stage without stock inputs',async t=>{
+ const f=await fixture(t),stage=policy.STAPLER_STAGES.find(stage=>stage.qualityOnly);
+ f.sql.prepare('INSERT INTO stapler_pilot_stages(id,product_id,bom_revision_id,stage_order,stage_name) VALUES(?,?,?,?,?)').run('STP-60P-'+stage.id,'TEST','TEST',999,stage.name);
+ const before=f.snapshot();
+ for(const totalQty of [0,-1,'0','',null,false,[],{},'NaN','Infinity','1e309']){
+  const response=await f.post({stageId:stage.id,totalQty,acceptedQty:totalQty,scrapQty:0});assert.equal(response.status,400,String(totalQty)+': '+await response.clone().text());assert.equal(f.snapshot(),before);
+ }
+ const response=await f.post({stageId:stage.id,totalQty:1,acceptedQty:1,scrapQty:0});assert.equal(response.status,200,await response.clone().text());assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM inventory_items').get().n,Object.keys(f.inputItemIds).length);
+});
 test('pilot packaging inherits the assembly WIP lot instead of material lots or a generated lot',async t=>{
  const f=await fixture(t),r=await f.post(body(f));assert.equal(r.status,200,await r.clone().text());assert.equal((await r.json()).lot,'ASSEMBLY-LOT');assert.equal(f.sql.prepare('SELECT output_lot_number FROM stapler_pilot_records').get().output_lot_number,'ASSEMBLY-LOT');assert.equal(f.sql.prepare('SELECT lot_number FROM quality_releases').get().lot_number,'ASSEMBLY-LOT');
 });

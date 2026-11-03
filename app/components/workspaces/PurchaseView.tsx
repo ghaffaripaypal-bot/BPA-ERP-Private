@@ -46,7 +46,7 @@ import {SortableTable} from '../../components/SortableTable';
 import {loadReportData,reportSources} from '../../lib/management-report-data.mjs';
 import {createDisplayClock,observeDisplayFetch,bindDisplayClockLifecycle,displayClockLabel} from '../../lib/display-clock.mjs';
 import type {DisplayClock,ClockReading,DisplayClockSample} from '../../lib/display-clock.mjs';
-import {matchesPurchaseList,purchasePersonKey} from '../../lib/purchase-list-filters.mjs';
+import {matchesPurchaseList,purchasePersonKey,isPurchaseTerminal,PURCHASE_TERMINAL_STATUSES} from '../../lib/purchase-list-filters.mjs';
 import {reportRangeError,inReportRange} from '../../lib/management-report-filters.mjs';
 import {reportLabel,reportTimestamp} from '../../lib/report-labels.mjs';
 import {formatReportInstant} from '../../lib/report-time.mjs';
@@ -195,6 +195,7 @@ export function PurchaseView({
   loading = false,
   loadError = "",
   onRetry,
+  page = 1,hasMore = false,onLoadMore,onLoadAll,
 }: {
   currentUser: FactoryUser;
   warehouses: Warehouse[];
@@ -210,6 +211,7 @@ export function PurchaseView({
   loading?: boolean;
   loadError?: string;
   onRetry?: () => void;
+  page?:number;hasMore?:boolean;onLoadMore?:()=>void;onLoadAll?:()=>void;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
   const [purchaseCompletion,setPurchaseCompletion]=useState<PurchaseRequest|null>(null);
@@ -341,40 +343,10 @@ export function PurchaseView({
   const isAuditOwner = isQaOwner(currentUser);
   const isBuyer = currentUser.id === "usr-saghian";
   const isWarehouseReceiver = currentUser.id === "usr-ghavamzadeh";
-  const activeRequests = isAuditOwner
-    ? allRequests.filter((request) =>
-        request.status === "pending" || request.status === "under_review" || request.status === "approved" || request.status === "purchasing" || request.status === "awaiting_confirmation" || ["purchased","partially_received"].includes(request.status),
-      )
-    : isBuyer
-    ? allRequests.filter((request) => request.status === "approved" || request.status === "purchasing" || request.status === "awaiting_confirmation" || (request.requestedByUserId===currentUser.id && ["pending","under_review","purchased","partially_received"].includes(request.status)))
-    : isWarehouseReceiver
-      ? allRequests.filter((request) => ["purchased","partially_received"].includes(request.status) || (request.requestedByUserId===currentUser.id && ["pending","under_review","approved","purchasing","awaiting_confirmation"].includes(request.status)))
-      : isManager
-        ? allRequests.filter(
-            (request) =>
-              request.status === "pending" || request.status === "under_review" || request.status === "approved" || request.status === "purchasing" || request.status === "awaiting_confirmation",
-          )
-        : allRequests.filter(
-            (request) =>
-              request.status === "pending" || request.status === "under_review" || request.status === "approved" || request.status === "purchasing" || request.status === "awaiting_confirmation",
-          );
-  const archivedRequests = isAuditOwner
-    ? allRequests.filter((request) =>
-        request.status === "received" || request.status === "rejected",
-      )
-    : isBuyer
-    ? allRequests.filter(
-        (request) =>
-          (["purchased","partially_received"].includes(request.status) && request.requestedByUserId!==currentUser.id) || request.status === "received" || (request.status === "rejected" && request.requestedByUserId===currentUser.id),
-      )
-    : isWarehouseReceiver
-      ? allRequests.filter((request) => request.status === "received" || (request.status === "rejected" && request.requestedByUserId===currentUser.id))
-      : allRequests.filter(
-          (request) =>
-            ["purchased","partially_received"].includes(request.status) ||
-            request.status === "received" ||
-            request.status === "rejected",
-        );
+  // The API already applies the actor's private row scope. Archive membership
+  // depends only on lifecycle state, never on the viewer or request owner.
+  const activeRequests = allRequests.filter(request=>!isPurchaseTerminal(request.status));
+  const archivedRequests = allRequests.filter(request=>isPurchaseTerminal(request.status));
   const requests = activeRequests;
   const labels: Record<PurchaseRequest["status"], string> = {
     pending: "در انتظار تأیید",
@@ -386,6 +358,7 @@ export function PurchaseView({
     purchased: "خرید انجام شد",
     received: "تحویل انبار",
     partially_received: "دریافت بخشی",
+    cancelled: "لغوشده",
   };
   const normalizedRequestQuery = normalizeSelectSearch(requestQuery);
   const matchesRequestFilters = (request: PurchaseRequest) =>
@@ -402,9 +375,9 @@ export function PurchaseView({
     ].join(" ")).includes(normalizedRequestQuery));
   const visibleRequests = requests.filter(matchesRequestFilters);
   const visibleArchivedRequests = archivedRequests.filter(matchesRequestFilters);
-  const filterableStatuses = new Set((section === "history" ? archivedRequests : requests).map(request => request.status));
+  const filterableStatuses = new Set(section === "history" ? PURCHASE_TERMINAL_STATUSES : requests.map(request => request.status));
   const currentActionGuide = isAuditOwner
-    ? "درخواست‌های باز، از تأیید تا تحویل انبار، در کارپوشه‌اند؛ موارد تحویل‌شده و ردشده در آرشیو قرار می‌گیرند."
+    ? "درخواست‌های باز تا دریافت کامل در کارپوشه‌اند؛ موارد تحویل‌شده، ردشده و لغوشده در آرشیو قرار می‌گیرند."
     : isBuyer
     ? "درخواست جدید خودتان را هم می‌توانید ثبت کنید؛ خرید دیگر درخواست‌ها فقط پس از تأیید مدیر با «شروع خرید» و سپس «خرید انجام شد» ادامه می‌یابد."
     : isWarehouseReceiver
@@ -842,13 +815,7 @@ export function PurchaseView({
                   : "آرشیو درخواست‌های خرید"}
             </h3>
             <p>
-              {isAuditOwner
-                ? "درخواست‌های تحویل‌شده یا ردشده همراه با گردش‌های مرتبط نمایش داده می‌شوند."
-                : isBuyer
-                ? "درخواست‌ها بلافاصله پس از ثبت خرید به این بخش منتقل می‌شوند."
-                : isWarehouseReceiver
-                  ? "درخواست‌ها پس از دریافت کامل به این بخش منتقل می‌شوند؛ دریافت بخشی در کارپوشه می‌ماند."
-                  : "درخواست‌های خریداری‌شده، تحویل‌شده یا ردشده از کارپوشه فعال جدا نگهداری می‌شوند؛ خرید انجام‌شده هنوز ممکن است منتظر تحویل انبار باشد."}
+              درخواست‌های تحویل‌شده، ردشده و لغوشده در آرشیو هستند؛ خرید انجام‌شده و دریافت بخشی تا دریافت کامل در کارپوشه می‌مانند.
             </p>
           </div>
           <span className="badge blue">
@@ -1056,6 +1023,9 @@ export function PurchaseView({
       </div>
       <OperationFeedback error={error} message={message} />
       <DataFeedback loading={loading} error={loadError} label="درخواست‌های خرید" onRetry={onRetry} />
+      <p className="notice" role="status" aria-live="polite">{loading?"در حال دریافت درخواست‌های خرید؛ لطفاً منتظر بمانید…":`صفحهٔ ${formatNumber(page)}؛ ${formatNumber(allRequests.length)} درخواست دریافت‌شده. جست‌وجو، فیلتر و شمارش روی درخواست‌های دریافت‌شده است.`}
+        {hasMore&&<><button type="button" className="secondary" disabled={loading} onClick={onLoadMore}>دریافت صفحهٔ بعد</button><button type="button" className="secondary" disabled={loading} onClick={onLoadAll}>دریافت کامل برای جست‌وجوی همهٔ سوابق</button></>}
+      </p>
       {(!loading || allRequests.length>0) && (!loadError || allRequests.length>0) && (section === "requests" || section === "history") && (
         <div className={`panel purchase-filter-bar ${purchaseFiltersOpen?'is-open':''}`} role="search" aria-label="یافتن درخواست خرید">
           <button type="button" className="secondary purchase-filter-toggle" aria-expanded={purchaseFiltersOpen} onClick={()=>setPurchaseFiltersOpen(open=>!open)}>جست‌وجو و فیلتر درخواست‌ها</button>

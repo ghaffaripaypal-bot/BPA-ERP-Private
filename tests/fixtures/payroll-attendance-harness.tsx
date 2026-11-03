@@ -12,10 +12,17 @@ const attendance=Array.from({length:1519},(_,index)=>({
 }));
 const manualMode=new URLSearchParams(location.search).has('manual');
 const manualRows=[{...attendance[0],attendanceSource:'manual',calculationPending:true,overtimeMinutes:null,undertimeMinutes:null,delayMinutes:null,earlyLeaveMinutes:null,hourlyLeaveMinutes:null}];
+const pagingMode=new URLSearchParams(location.search).has('paging');
+(window as any).__paginationReads=[];
 window.fetch=async(input,init)=>{
   if(init?.method==='POST')throw Error('Fixture must not save payroll data');
   const path=new URL(String(input),location.origin).pathname;
   if(path==='/api/master-definitions')return Response.json({definitions:[]});
+  if(path==='/api/payroll'&&pagingMode){
+    (window as any).__paginationReads.push(String(input));
+    const params=new URL(String(input),location.origin).searchParams,page=Number(params.get('page')||'1'),complete=params.get('complete')==='1';
+    return Response.json({personnel:[],shifts:[],payrollEntries:[],attendance:complete?attendance:attendance.slice((page-1)*100,page*100),leaves:[],advances:[],importBatches:[],permissions:{canManage:true,canRecord:true,canEditPersonnel:true},...(complete?{snapshotComplete:true}:{pagination:{page,pageSize:100,hasMore:page<2}})});
+  }
   if(path==='/api/payroll')return Response.json({personnel:[],shifts:[],payrollEntries:manualMode?[{id:'PAY-MANUAL',personnelId:'PERSON-1',personnelName:'تردد دستی آزمون',periodLabel:'1405/07',workDays:1,overtimeMinutes:0,undertimeMinutes:0}]:[],attendance:manualMode?manualRows:attendance,leaves:[],advances:[],importBatches:[],permissions:{canManage:true,canRecord:true,canEditPersonnel:true}});
   throw Error(`Unexpected fixture request: ${path}`);
 };

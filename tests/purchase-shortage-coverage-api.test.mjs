@@ -18,9 +18,9 @@ async function create(items=[line],key){const r=await post({action:'create',item
 const stored=id=>JSON.parse(db.prepare('SELECT items FROM purchase_requests WHERE id=?').get(id).items);
 
 import {productionSupplyProjection} from '../app/lib/production-supply.mjs';
-function sourceFixture({mold=false,second=false}={}){fixture();if(mold)db.prepare("UPDATE inventory_catalog SET code=? WHERE id='C'").run(typeof mold==='string'?mold:'ET014');db.exec(`INSERT INTO products(id,code,name) VALUES('P','BPD-10','تروکار 10 دوقلو');
+function sourceFixture({mold=false,second=false,quantity="1",unit="عدد"}={}){fixture();db.prepare("UPDATE inventory_catalog SET base_unit=? WHERE id='C'").run(unit);if(mold)db.prepare("UPDATE inventory_catalog SET code=? WHERE id='C'").run(typeof mold==='string'?mold:'ET014');db.exec(`INSERT INTO products(id,code,name) VALUES('P','BPD-10','تروکار 10 دوقلو');
 INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES('R1','P',1,'active');
-INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,unit,quantity) VALUES('L1','R1','قطعه','${typeof mold==='string'?mold:mold?'ET014':'EC1'}','عدد','1');
+INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,unit,quantity) VALUES('L1','R1','قطعه','${typeof mold==='string'?mold:mold?'ET014':'EC1'}','${unit}','${quantity}');
 ${second?"INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,unit,quantity) VALUES('LD','R1','دیگر','EC2','عدد','1');":''}
 INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,created_by_user_id,created_by_name) VALUES
 ('O1','DT1','PRIVATE-PLAN','PRIVATE-CODE','تروکار 10 دوقلو','R1',1,'1405/08/01',4,'test','test','test'),
@@ -77,4 +77,29 @@ test('minimum-stock commitments also cap later production shortage purchase with
  response=await linked([{...item,quantity:4}]);assert.equal(response.status,201,await response.clone().text());
  const doc=(await response.json()).purchaseRequest,refreshed=await api.GET(new Request('http://localhost/api/purchase-requests?requestId='+doc.id+'&refreshSource=1'));
  assert.equal(refreshed.status,200,await refreshed.clone().text());assert.equal((await refreshed.json()).sourceDraft.items[0].purchaseGlobalUncoveredQuantity,4);
+});
+
+test('PUR06 server accepts ceil count purchase while retaining exact BOM shortage and preventing a duplicate',async()=>{
+ sourceFixture({quantity:"20.833333"});db.exec("UPDATE production_orders SET target_count=1 WHERE id='O1';UPDATE production_orders SET status='cancelled' WHERE id='O2'");
+ const source=await sourceLine(['O1']);assert.equal(source.expectedShortage,20.833333);
+ const response=await linked([{...source,quantity:21}]);assert.equal(response.status,201,await response.clone().text());
+ const doc=(await response.json()).purchaseRequest;assert.equal(stored(doc.id)[0].quantity,21);
+ assert.equal(db.prepare('SELECT expected_shortage FROM purchase_shortage_claims').get().expected_shortage,20.833333);
+ assert.equal(db.prepare('SELECT quantity_text FROM purchase_shortage_coverage').get().quantity_text,'21');
+ const refresh=await api.GET(new Request('http://localhost/api/purchase-requests?requestId='+doc.id+'&refreshSource=1'));assert.equal(refresh.status,200,await refresh.clone().text());const fresh=(await refresh.json()).sourceDraft.items[0];assert.equal(fresh.expectedShortage,20.833333);assert.equal(fresh.orderCoverage[0].remainingQuantity,21);
+ assert.equal((await linked([{...await sourceLine(['O1']),quantity:1}])).status,409);
+ assert.equal(count('inventory_movements'),0);assert.equal(count('purchase_requests'),1);
+});
+
+test('PUR06 server rejects over-rounding and keeps the pooled multiorder cap',async()=>{
+ sourceFixture({quantity:"0.3"});db.exec("UPDATE production_orders SET target_count=1");
+ const source=await sourceLine();assert.equal((await linked([{...source,quantity:2,orderQuantities:[{orderId:'O1',quantity:1},{orderId:'O2',quantity:1}]}])).status,409);
+ const response=await linked([{...source,quantity:1,orderQuantities:[{orderId:'O1',quantity:1},{orderId:'O2',quantity:0}]}]);assert.equal(response.status,201,await response.clone().text());
+ assert.equal((await linked([{...await sourceLine(['O2']),quantity:1}])).status,409);assert.equal(count('purchase_requests'),1);
+});
+
+test('PUR06 server preserves weight/volume precision instead of rounding stored requests to the display',async()=>{
+ sourceFixture({quantity:"0.1234567",unit:"کیلوگرم"});db.exec("UPDATE production_orders SET target_count=1 WHERE id='O1';UPDATE production_orders SET status='cancelled' WHERE id='O2'");
+ const source={...await sourceLine(['O1']),unit:'کیلوگرم',quantity:.1234567};const response=await linked([source]);assert.equal(response.status,201,await response.clone().text());
+ assert.equal(stored((await response.json()).purchaseRequest.id)[0].quantity,.1234567);
 });

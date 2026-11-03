@@ -63,6 +63,7 @@ export const purchaseSteps=[
   {status:'received',label:'ورود به انبار',actor:'تکمیل‌شده'},
 ];
 export function purchaseProgress(status){
+  if(status==='cancelled')return {index:-1,next:'درخواست لغو شده است؛ اقدام خرید بعدی ندارد و سوابق ثبت‌شده حفظ می‌شوند.'};
   if(status==='partially_received')return {index:3,next:'دریافت بخشی ثبت شده؛ دریافت مانده با قوام‌زاده است.'};
   if(status==='awaiting_confirmation')return {index:2,next:'منتظر تأیید در پیگیری سقاییان؛ سقاییان می‌تواند خرید را ادامه دهد یا مقدار واقعی را ثبت کند.'};
   if(status==='under_review')return {index:0,next:'در حال بررسی مدیر؛ مدیر می‌تواند درخواست را ویرایش، تأیید یا رد کند.'};

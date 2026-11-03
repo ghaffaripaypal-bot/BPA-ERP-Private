@@ -1,0 +1,221 @@
+{
+  "issue": "bpa_erp-9aw.4",
+  "date": "2026-11-03",
+  "branch": "codex/release-next",
+  "baseSha": "a61d916737d022c4e51f5167aff07dfdf1ab114c",
+  "source": [
+    {
+      "path": "app/api/nonconformities/route.ts",
+      "sha256": "d4c1e02b45aaf0efb23a32671d7bd8df95da7f6b67bd7d87e494d176ed8daf9c"
+    },
+    {
+      "path": "app/api/packaging-batches/route.ts",
+      "sha256": "f5e432a95de05df13a9fd54f4f682f5815b9a59d7ec5385323d5a76e6898b6da"
+    },
+    {
+      "path": "app/api/stapler-pilot/route.ts",
+      "sha256": "0928e2532e7ec1c1f64949ab66fbd94368f41572bec4233c3905430c1e74f5ff"
+    },
+    {
+      "path": "app/api/warehouse-transfers/route.ts",
+      "sha256": "b1e8a6f9fd28819c8a9dd5497b8ad299ff9f493cca990acf8634a21ccf6c0fef"
+    },
+    {
+      "path": "app/api/workflow-records/route.ts",
+      "sha256": "d95e71223398adf449cb8b90440a2343b542437b6772ec96a7559053f71e21bc"
+    },
+    {
+      "path": "app/lib/injection-output-stock.mjs",
+      "sha256": "5aeb7c24e0aeb1bbdd7188497664a3f7dc61a048df2f57141bb9dc5530d227f5"
+    },
+    {
+      "path": "app/lib/physical-packaging.mjs",
+      "sha256": "5a2af43524ec50e46a69e56ee89c53c52ea7d27b259b9db06f4a68ab7dc66951"
+    }
+  ],
+  "automated": {
+    "scope": "Lot quantity API only",
+    "log": "output/aud04-lot-zero/lot-focused-final.log",
+    "fullSuite": false,
+    "build": false,
+    "redLogs": [
+      "output/aud04-lot-zero/producer-red.log",
+      "output/aud04-lot-zero/transfer-receive-red.log",
+      "output/aud04-lot-zero/carton-pilot-red.log",
+      "output/aud04-lot-zero/injection-recovery-red.log"
+    ],
+    "baselineHarness": "warehouse-quantity-api runtimeSchemaErrorMessage export repaired mechanically; raw failure in output/aud04-lot-zero/baseline.log",
+    "lint": {
+      "sameDiagnostics": true,
+      "errors": 14,
+      "warnings": 0,
+      "files": [
+        {
+          "file": "C:\\Users\\milad\\.codex\\worktrees\\release-next\\BPA ERP\\app\\api\\nonconformities\\route.ts",
+          "errors": 0,
+          "warnings": 0
+        },
+        {
+          "file": "C:\\Users\\milad\\.codex\\worktrees\\release-next\\BPA ERP\\app\\api\\packaging-batches\\route.ts",
+          "errors": 5,
+          "warnings": 0
+        },
+        {
+          "file": "C:\\Users\\milad\\.codex\\worktrees\\release-next\\BPA ERP\\app\\api\\stapler-pilot\\route.ts",
+          "errors": 0,
+          "warnings": 0
+        },
+        {
+          "file": "C:\\Users\\milad\\.codex\\worktrees\\release-next\\BPA ERP\\app\\api\\warehouse-transfers\\route.ts",
+          "errors": 0,
+          "warnings": 0
+        },
+        {
+          "file": "C:\\Users\\milad\\.codex\\worktrees\\release-next\\BPA ERP\\app\\api\\workflow-records\\route.ts",
+          "errors": 8,
+          "warnings": 0
+        },
+        {
+          "file": "C:\\Users\\milad\\.codex\\worktrees\\release-next\\BPA ERP\\app\\lib\\injection-output-stock.mjs",
+          "errors": 0,
+          "warnings": 0
+        },
+        {
+          "file": "C:\\Users\\milad\\.codex\\worktrees\\release-next\\BPA ERP\\app\\lib\\physical-packaging.mjs",
+          "errors": 1,
+          "warnings": 0
+        }
+      ]
+    },
+    "typecheck": {
+      "sameDiagnostics": true,
+      "errorCount": 5
+    },
+    "results": {
+      "total": 23,
+      "pass": 23,
+      "fail": 0,
+      "skipped": 0
+    },
+    "command": "node --test --test-name-pattern='AUD04|new daily report credits|counted returns preserve|actual counted custody|pilot packaging inherits|fractional movement and transfer|processing pending|invalid new-item receipt|counted receipt idempotent|imported QC registers|known BOM rejection' tests/packaging-returns.test.mjs tests/physical-packaging-api.test.mjs tests/injection-output-stock.test.mjs tests/lot-quantity-ncr-api.test.mjs tests/warehouse-quantity-api.test.mjs tests/stapler-pilot-lot-api.test.mjs tests/ready-product-packaging-api.test.mjs tests/erp-production-regressions.test.mjs",
+    "historicalBaselineCountNotAdded": 14,
+    "redLogNote": "pilot-red.log was a delayed green run; the actual failing pilot and legacy carton reproduction is carton-pilot-red.log. Dispatch already rejected invalid quantity with 409 and was not a producer gap."
+  },
+  "commit": "هش محلی پس از بازبینی در کارت Beads ثبت می‌شود.",
+  "deployment": "انجام نشده",
+  "live": "اجرا نشده؛ دادهٔ واقعی تغییر نکرده",
+  "matrix": [
+    {
+      "producer": "تزریق عملیاتی تازه",
+      "path": "workflow-records + injection-output-stock",
+      "quantity": "acceptedCount",
+      "guard": "رد صفر پیش از commit؛ helper دفاعی نیز مثبت می‌خواهد",
+      "evidence": "RED:201 → GREEN:400/rejected؛ بازیابی و اصلاح legacy مثبت محفوظ",
+      "status": "fixed"
+    },
+    {
+      "producer": "دریافت بسته‌بندی",
+      "path": "packaging-batches / receive",
+      "quantity": "receivedQty",
+      "guard": "عدد صحیح >0",
+      "evidence": "RED:201 → GREEN:400؛ دریافت مثبت و Lot منبع محفوظ",
+      "status": "fixed"
+    },
+    {
+      "producer": "دریافت و تکمیل کارتن",
+      "path": "physical-packaging",
+      "quantity": "receivedQty / received_qty",
+      "guard": "عدد صحیح >0 در هر دو مرحله",
+      "evidence": "RED هر دو201 → GREEN400؛ legacy صفر بدون تغییر باقی می‌ماند",
+      "status": "fixed"
+    },
+    {
+      "producer": "تعیین تکلیف QC",
+      "path": "nonconformities / scrap,mill,complete-rework",
+      "quantity": "rejectedQty / quantity",
+      "guard": "متناهی و مثبت؛ صفر صریح به پیش‌فرض تبدیل نمی‌شود",
+      "evidence": "RED:201 → GREEN:400؛ اعشار مثبت و پیش‌فرض حذف‌شده محفوظ",
+      "status": "fixed"
+    },
+    {
+      "producer": "دریافت حواله قدیمی",
+      "path": "warehouse-transfers / receive",
+      "quantity": "current.quantity",
+      "guard": "متناهی و >0 پیش از ساخت ردیف مقصد",
+      "evidence": "RED:200 → GREEN:400؛ ارسال از قبل409/no-write بود",
+      "status": "fixed"
+    },
+    {
+      "producer": "پایلوت استپلر",
+      "path": "stapler-pilot / record",
+      "quantity": "totalQty / acceptedQty / scrapQty",
+      "guard": "متناهی؛ کل مثبت؛ خروجی فیزیکی از قبل مشروط به سالم مثبت",
+      "evidence": "RED Infinity:200 → GREEN400؛ عدد مثبت و کیفیت صرف محفوظ",
+      "status": "fixed"
+    },
+    {
+      "producer": "مونتاژ/تولید/ماژول",
+      "path": "workflow-records, module-records, assembly-flow",
+      "quantity": "totalCount / healthyCount / outputQuantity",
+      "guard": "کل مثبت؛ ساخت stock/release فقط با خروجی >0",
+      "evidence": "بازبینی منبع؛ آمار مستقل و شمارش فرعی صفر محفوظ",
+      "status": "existing"
+    },
+    {
+      "producer": "ساخت بسته‌بندی عادی/آماده",
+      "path": "packaging-batches, ready-product-packaging",
+      "quantity": "packedQty",
+      "guard": "safeInteger >0؛ دریافت آماده نیز receivedQty>0",
+      "evidence": "آزمون API آماده و دریافت/بسته‌بندی مثبت موفق؛ منبع حفظ شد",
+      "status": "existing"
+    },
+    {
+      "producer": "گردش عمومی و انتقال جدید انبار",
+      "path": "warehouses, warehouse-transfers",
+      "quantity": "quantity",
+      "guard": "parser معتبر + >0؛ ارسال legacy نیز guard موجود دارد",
+      "evidence": "API صفر/منفی/coercion رد؛ اعشار1.125 و انتقال2.125 محفوظ",
+      "status": "existing"
+    },
+    {
+      "producer": "بازرسی QC",
+      "path": "qc-inspections → qc-workspace-data / qc-visits",
+      "quantity": "receivedQty / sampleSize",
+      "guard": "مقدار اصلی و نمونه مثبت",
+      "evidence": "API صفر/منفی/تهی رد؛ بازرسی مثبت و شمارش نمونه مستقل موفق",
+      "status": "existing"
+    },
+    {
+      "producer": "خرید، تحویل کلین‌روم و برگشت قطعه",
+      "path": "purchase-requests, cleanroom-material-requests, purchase-cleanroom-flow, assembly-part-return",
+      "quantity": "quantity / received quantities",
+      "guard": "فقط ردیف مثبت موجودی می‌سازد؛ ردیف صفرِ دریافت جزئی skip می‌شود",
+      "evidence": "بازبینی منبع؛ شرط تازه و دادهٔ master ساخته نشد",
+      "status": "existing"
+    },
+    {
+      "producer": "موجودی اول دوره",
+      "path": "warehouses / import-initial؛ assembly opening imports",
+      "quantity": "opening quantity",
+      "guard": "استثنای صریح مالک؛ صفر مجاز",
+      "evidence": "آزمون API import-initial دو ردیف صفر را حفظ کرد",
+      "status": "exempt"
+    },
+    {
+      "producer": "اطلاعات و سوابق بدون Lot جدید",
+      "path": "quality-releases, component-processing, QC forms/reports, inventory-counts, planning",
+      "quantity": "good=0 با scrap مثبت / مانده / ارجاع",
+      "guard": "بدون ساخت stock یا MOV صفر جدید؛ تغییر سیاست ندارد",
+      "evidence": "QC all-scrap: receipt اطلاعاتی صفر، بدون ردیف/MOV مقصد؛ legacy اصلاح مثبت موفق",
+      "status": "no-new-lot"
+    },
+    {
+      "producer": "API و مسیر میزبان",
+      "path": "api/v1/_phase1؛ prepare-liara-release؛ node-host/http",
+      "quantity": "method / route handlers",
+      "guard": "v1 غیرGET=405؛ مسیرهای میزبان از همان app/api bundle می‌شوند",
+      "evidence": "بازبینی منبع؛ شبکه/میزبان واقعی اجرا نشد",
+      "status": "read-only"
+    }
+  ]
+}

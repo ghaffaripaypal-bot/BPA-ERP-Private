@@ -32,7 +32,7 @@ function movement(db,user,{id,warehouseId,itemId,itemName,quantity,lot,date,refe
 /** New reports fail closed until the additive receipt schema and exact master are installed. */
 export async function injectionOutputCreateStatements(db,user,{workflowId,requestId,itemName,lot,quantity,date}){
  if(!await installed(db))fail('ساختار رسید تولید تزریق آماده نیست؛ ثبت انجام نشد.');
- if(!count(quantity)||!lot)fail('تعداد سالم یا لات خروج تزریق معتبر نیست.');
+ if(!count(quantity)||quantity<=0||!lot)fail('تعداد سالم خروج تزریق باید عدد صحیح بیشتر از صفر و Lot معتبر باشد.');
  const warehouse=await custody(db);
  const linked=await db.prepare(`SELECT s.catalog_item_id FROM injection_material_program_links m JOIN injection_supply_links s ON s.program_row_id=m.program_row_id WHERE m.request_id=?`).bind(requestId).first();
  const candidates=(await db.prepare(`SELECT id,name,base_unit FROM inventory_catalog WHERE is_active=1 AND base_unit='عدد' AND ${linked?'id=?':'name=?'} LIMIT 2`).bind(linked?.catalog_item_id||itemName).all()).results;
