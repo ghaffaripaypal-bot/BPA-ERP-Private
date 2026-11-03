@@ -11,8 +11,15 @@ const ast=ts.createSourceFile('acceptance.mjs',source,ts.ScriptTarget.Latest,tru
 const declaration=ast.statements.flatMap(n=>ts.isVariableStatement(n)?[...n.declarationList.declarations]:[]).find(n=>n.name.getText(ast)==='data');
 const data=vm.runInNewContext('('+declaration.initializer.getText(ast)+')');
 const out=process.env.BPA_BROWSER_ARTIFACT_ROOT||'output/bom-edit-sync5/focus-regression';
+async function openLineEditor(page){
+ const product=page.locator('.bom-tree .tree-node').filter({hasText:'محصول آزمون'});
+ if(await product.isVisible())await product.click();
+ else{await page.locator('.bom-product-picker-toggle').click();await page.getByRole('option').filter({hasText:'محصول آزمون'}).click();}
+ await page.getByRole('button',{name:'ویرایش LOCAL-L — قلم آزمون — گروه آزمون',exact:true}).click();
+}
+
 for(const width of [1440,390])test(`dialog autofocus cannot steal a selected BOM quantity before Delete at ${width}`,{timeout:90000},async t=>{
- const server=await startPushFixtureServer({dependencyEntries:['react','react-dom/client','react/jsx-dev-runtime','xlsx-js-style','qrcode']});t.after(()=>server.close());
+ const server=await startPushFixtureServer({stableRun:true,dependencyEntries:['react','react-dom/client','react/jsx-dev-runtime','xlsx-js-style','qrcode']});t.after(()=>server.close());
  const browser=await chromium.launch({headless:true,channel:process.env.BPA_BROWSER_CHANNEL||'msedge'});t.after(()=>browser.close());const page=await browser.newPage({viewport:{width,height:1000}});
  const instant=new Date('2026-10-31T00:00:00Z');await page.clock.install({time:instant});await page.clock.pauseAt(instant);
  await page.addInitScript(data=>{
@@ -20,7 +27,7 @@ for(const width of [1440,390])test(`dialog autofocus cannot steal a selected BOM
   window.fetch=(input,init)=>{if(new URL(String(input),location.href).pathname==='/api/catalog'&&init?.method==='POST')window.__catalogPostAttempts.push(JSON.parse(init.body));return original(input,init);};
  },data);
  await page.route('**/api/master-definitions**',r=>r.fulfill({json:{definitions:[]}}));await page.route('**/api/catalog',r=>r.fulfill({json:{...data}}));
- await page.goto(server.url+'/tests/fixtures/bom-quantity-editor.html',{waitUntil:'networkidle'});await page.getByRole('button',{name:'ویرایش',exact:true}).click();
+ await page.goto(server.url+'/tests/fixtures/bom-quantity-editor.html',{waitUntil:'networkidle'});await openLineEditor(page);
  const dialog=page.getByRole('dialog'),input=dialog.locator('[name=quantity]'),save=dialog.getByRole('button',{name:'ذخیره ردیف',exact:true});
  const state=()=>dialog.evaluate(form=>({value:form.querySelector('[name=quantity]').value,activeName:document.activeElement?.getAttribute('name'),activeLabel:document.activeElement?.getAttribute('aria-label'),quantityFocused:document.activeElement===form.querySelector('[name=quantity]'),disabled:form.querySelector('button[type=submit]').disabled,aria:form.querySelector('[name=quantity]').getAttribute('aria-invalid')}));
  await input.selectText();const selected=await state();assert.equal(selected.quantityFocused,true);assert.equal(selected.value,'1/6');
@@ -35,11 +42,11 @@ for(const width of [1440,390])test(`dialog autofocus cannot steal a selected BOM
 });
 
 for(const width of [1440,390])test(`dialog retains its existing default focus when no field was chosen at ${width}`,{timeout:90000},async t=>{
- const server=await startPushFixtureServer({dependencyEntries:['react','react-dom/client','react/jsx-dev-runtime','xlsx-js-style','qrcode']});t.after(()=>server.close());
+ const server=await startPushFixtureServer({stableRun:true,dependencyEntries:['react','react-dom/client','react/jsx-dev-runtime','xlsx-js-style','qrcode']});t.after(()=>server.close());
  const browser=await chromium.launch({headless:true,channel:process.env.BPA_BROWSER_CHANNEL||'msedge'});t.after(()=>browser.close());const page=await browser.newPage({viewport:{width,height:1000}});
  const instant=new Date('2026-10-31T00:00:00Z');await page.clock.install({time:instant});await page.clock.pauseAt(instant);
  await page.addInitScript(data=>window.__bomQuantityData=data,data);await page.route('**/api/master-definitions**',r=>r.fulfill({json:{definitions:[]}}));
- await page.goto(server.url+'/tests/fixtures/bom-quantity-editor.html',{waitUntil:'networkidle'});await page.getByRole('button',{name:'ویرایش',exact:true}).click();const dialog=page.getByRole('dialog');await dialog.waitFor();
+ await page.goto(server.url+'/tests/fixtures/bom-quantity-editor.html',{waitUntil:'networkidle'});await openLineEditor(page);const dialog=page.getByRole('dialog');await dialog.waitFor();
  await page.evaluate(()=>document.activeElement?.blur());await page.clock.runFor(40);
  assert.equal(await dialog.getByRole('button',{name:'بستن',exact:true}).evaluate(button=>document.activeElement===button),true);
 });

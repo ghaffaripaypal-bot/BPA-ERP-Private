@@ -515,6 +515,8 @@ export function BomView({
   };
   const editLine = async (line: BomLine) => {
     const linkedCatalogItem = catalogItems.find((item) => item.id === line.catalogItemId);
+    const currentUnit = line.unit || linkedCatalogItem?.baseUnit || "";
+    const unitOptions = [...new Set([...unitDefinitions.map(row => row.name), currentUnit].filter(Boolean))];
     const values = await openDialog({
       title: "ویرایش ردیف BOM",
       description: `ویرایش «${line.itemName}» در نسخه انتخاب‌شده`,
@@ -533,11 +535,14 @@ export function BomView({
           label: "مقدار مصرف",
           value: line.quantity,
           required: true,
-          validate: (value, values) => bomQuantityIssue(value, linkedCatalogItem?.baseUnit || values.unit || ""),
+          validate: (value, values) => {
+            if (!linkedCatalogItem) return bomQuantityIssue(value, values.unit || "");
+            const amount = safeBomAmount({...line,quantity:value,unit:values.unit},[linkedCatalogItem]);
+            return amount.valid && Number.isFinite(amount.amount) && amount.amount > 0
+              ? "" : `مقدار مصرف باید معتبر، متناهی و بزرگ‌تر از صفر باشد. ${amount.reason}`;
+          },
         },
-        ...(linkedCatalogItem
-          ? []
-          : [{ name: "unit", label: "واحد", value: line.unit, required: true }]),
+        { name: "unit", label: "واحد", value: currentUnit, required: true, type: "select", options: unitOptions },
       ],
     });
     if (!values?.itemName.trim()) return;
@@ -550,7 +555,7 @@ export function BomView({
         itemCode: values.itemCode,
         catalogItemId: line.catalogItemId,
         quantity: values.quantity,
-        unit: linkedCatalogItem?.baseUnit || values.unit,
+        unit: values.unit,
       });
       setNotice("ردیف BOM ویرایش شد.");
     } catch (error) {
@@ -742,6 +747,9 @@ export function BomView({
                   form?.querySelector<HTMLInputElement>('input[name="section"]')?.focus({ preventScroll: true });
                 }}>＋ افزودن ردیف</button>
               )}
+              {activeRevision?.isUsed && canCreateRevision && (
+                <button type="button" className="secondary" onClick={() => void addRevision()}>ویرایش در نسخه جدید</button>
+              )}
               {productRevisions.length > 0 && (
                 <label className="bom-revision-picker">
                   انتخاب BOM
@@ -898,7 +906,7 @@ export function BomView({
                           )}
                         </td>
                         <td data-label="مقدار مصرف">
-                          {displayDigits(row.quantity)} {linked?.baseUnit || row.unit}
+                          {displayDigits(row.quantity)} {row.unit || linked?.baseUnit}
                         </td>
                         {canEditRevision && (
                           <td data-label="عملیات">

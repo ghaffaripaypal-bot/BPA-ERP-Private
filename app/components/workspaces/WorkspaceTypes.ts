@@ -218,7 +218,8 @@ export type ActionDialogField = {
   value?: string | number;
   placeholder?: string;
   required?: boolean;
-  type?: "text" | "number" | "textarea";
+  type?: "text" | "number" | "textarea" | "select";
+  options?: string[];
   min?: number;
   step?: number;
   hint?: string;
