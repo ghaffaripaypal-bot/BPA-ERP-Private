@@ -1,3 +1,4 @@
+import {normalizeFinanceSearch} from './money-input.mjs';
 const jalaliDate=/^1[34]\d{2}\/(0[1-9]|1[0-2])\/(0[1-9]|[12]\d|3[01])$/;
 function validDate(value){
  if(!jalaliDate.test(value))return false;
@@ -13,9 +14,21 @@ function validDate(value){
  return true;
 }
 
+function validateRange(from,to){
+ if(Boolean(from)!==Boolean(to))throw Error('تاریخ شروع و پایان دفتر را با هم انتخاب کنید.');
+ if((from&&!validDate(from))||(to&&!validDate(to))||from>to)throw Error('بازهٔ تاریخ دفتر معتبر نیست.');
+}
+
+export function financeLedgerSelection(ledger,{accountId,search='',category='',from='',to=''}={}){
+ validateRange(from,to);
+ const query=normalizeFinanceSearch(search);
+ const descending=(left,right)=>left===right?0:left>right?-1:1;
+ return ledger.filter(row=>(accountId===undefined||row.accountId===accountId)&&row.status!=='cancelled'&&!row.cancelledAt&&(!from||(row.transactionDate>=from&&row.transactionDate<=to))&&(!category||row.category===category)&&normalizeFinanceSearch([row.transactionDate,row.counterparty,row.description,row.category,row.notes,row.referenceNo,row.debit,row.credit].join(' ')).includes(query))
+  .sort((a,b)=>descending(a.transactionDate,b.transactionDate)||descending(a.createdAt||'',b.createdAt||'')||descending(a.id||'',b.id||''));
+}
+
 export function financeLedgerWindow(account,ledger,from='',to=''){
- if(Boolean(from)!==Boolean(to))throw Error('برای خروجی دوره‌ای، تاریخ شروع و پایان را با هم انتخاب کنید.');
- if((from&&!validDate(from))||(to&&!validDate(to))||from>to)throw Error('بازهٔ تاریخ خروجی معتبر نیست.');
+ validateRange(from,to);
  const rows=[...ledger.filter(row=>row.status!=='cancelled'&&!row.cancelledAt)].reverse();
  const exact=value=>{if(typeof value!=='number'||!Number.isSafeInteger(value))throw Error('مانده دقیق نامشخص است؛ خروجی مالی نیازمند بررسی داده است.');return BigInt(value);};
  const toNumber=value=>{if(value<BigInt(Number.MIN_SAFE_INTEGER)||value>BigInt(Number.MAX_SAFE_INTEGER))throw Error('مانده دقیق نامشخص است؛ خروجی مالی نیازمند بررسی داده است.');return Number(value);};
