@@ -71,7 +71,9 @@ const selectFields = `SELECT id, plan_code as planCode, plan_batch_code as planB
   product_name as productName, product_id as productId, bom_revision_id as bomRevisionId, bom_revision_no as bomRevisionNo, target_count as targetCount, start_date as startDate,
   due_date as dueDate, lot_number as lotNumber, priority, status, notes,
   created_by_user_id as createdByUserId, created_by_name as createdByName,
-  created_at as createdAt FROM production_plans`;
+  created_at as createdAt,
+  (SELECT COUNT(*) FROM production_orders o WHERE o.plan_id=production_plans.id AND o.status<>'cancelled') AS productionOrderCount
+  FROM production_plans`;
 
 const jalaliMonthNumbers: Record<string, string> = {
   "فروردین": "01", "اردیبهشت": "02", "خرداد": "03", "تیر": "04", "مرداد": "05", "شهریور": "06",

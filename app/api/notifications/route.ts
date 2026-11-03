@@ -36,11 +36,15 @@ async function pendingCleanroom(d1: D1Database, user: Awaited<ReturnType<typeof 
   if (!await hasRolePermission(user,"cleanroom-requests","view") || !await hasRolePermission(user,"cleanroom-requests","approve")) return [];
   const custody=await activeCleanroomCustody(d1);
   if(!custody || custody.keeperUserId!==user.id)return [];
-  const rows = await d1.prepare(`SELECT r.id, r.request_no as requestNo, r.requested_by_name as requestedByName, r.created_at as createdAt
+  const rows = await d1.prepare(`SELECT r.id, r.request_no as requestNo, r.requested_by_name as requestedByName, r.created_at as createdAt,
+    COALESCE(n.id,legacy.id) as savedId,CASE WHEN n.is_read=1 OR legacy.is_read=1 THEN 1 ELSE 0 END as isRead,
+    CASE WHEN n.is_read=1 THEN n.read_at WHEN legacy.is_read=1 THEN legacy.read_at ELSE '' END as readAt
     FROM cleanroom_material_requests r
+    LEFT JOIN user_notifications n ON n.user_id=? AND n.dedupe_key='cleanroom-request:'||r.id
+    LEFT JOIN user_notifications legacy ON legacy.user_id=? AND legacy.dedupe_key='CR-ACTION:'||r.id||':'||?
     WHERE r.status IN ('requested','partially_delivered') AND r.cleanroom_warehouse_id=?
-    ORDER BY julianday(r.created_at) DESC, r.id DESC LIMIT 100`).bind(custody.id).all<{id:string;requestNo:string;requestedByName:string;createdAt:string}>();
-  return rows.results.map(row=>({id:`CR-ACTION:${row.id}:${user.id}`, title:"درخواست قطعات منتظر تحویل", detail:`${row.requestNo} · ${row.requestedByName}`, targetView:"cleanroom-requests",targetRecordId:row.id,isRead:0,readAt:"",createdAt:row.createdAt,requestKey:`cleanroom-request:${row.id}`}));
+    ORDER BY julianday(r.created_at) DESC, r.id DESC LIMIT 100`).bind(user.id,user.id,user.id,custody.id).all<{id:string;requestNo:string;requestedByName:string;createdAt:string;savedId:string|null;isRead:number;readAt:string}>();
+  return rows.results.map(row=>({id:row.savedId||`CR-ACTION:${row.id}:${user.id}`, title:"درخواست قطعات منتظر تحویل", detail:`${row.requestNo} · ${row.requestedByName}`, targetView:"cleanroom-requests",targetRecordId:row.id,isRead:row.isRead,readAt:row.readAt,createdAt:row.createdAt,requestKey:`cleanroom-request:${row.id}`}));
 }
 
 async function pendingPurchases(d1: D1Database, user: Awaited<ReturnType<typeof requireSessionUser>>) {
@@ -74,6 +78,28 @@ async function pendingMonthlyPlans(d1: D1Database, user: Awaited<ReturnType<type
   return rows.results.map(row=>({id:`MONTHLY-PLAN-ACTION:${row.planId}:usr-abdoli`,title:'برنامهٔ ماهانه برای صدور دستور تولید',
     detail:`برنامهٔ ${row.batchCode||row.planId} · ${row.planMonth}: تعدادها را بر اساس BOM تفکیک و دستورهای تولید را صادر کنید.`,
     targetView:'plan',targetRecordId:row.planId,isRead:0,readAt:'',createdAt:row.createdAt,requestKey:`monthly-plan:${row.planId}:usr-abdoli`}));
+}
+
+// Legacy recovery stored CR-ACTION keys for the same request-created event.
+// Project only those known aliases together; delivery and later workflow events
+// keep their own keys. Historical rows are never rewritten or deleted by GET.
+function visibleNotificationActions(rows:Record<string,unknown>[]){
+  const events=new Map<string,Record<string,unknown>>();
+  for(const row of sortNotificationsNewestFirst(rows)){
+    const key=String(row.dedupeKey||row.requestKey||row.id);
+    const requestEvent=row.targetView==='cleanroom-requests'&&row.targetRecordId&&/^(?:cleanroom-request:|CR-ACTION:)/.test(key);
+    const identity=requestEvent?`cleanroom-request:${row.targetRecordId}`:`${row.targetView}:${key}`;
+    const previous=events.get(identity);
+    if(!previous){events.set(identity,row);continue;}
+    const selected=requestEvent&&key.startsWith('cleanroom-request:')?row:previous;
+    const read=selected.isRead?selected:row.isRead?row:previous.isRead?previous:null;
+    events.set(identity,{...selected,isRead:read?1:0,readAt:read?.readAt||selected.readAt});
+  }
+  const modules:Record<string,string>={purchase:'خرید','cleanroom-requests':'کلین‌روم',plan:'برنامهٔ ماهانه','work-orders':'دستور تولید','daily-reports':'گزارش روزانه',transfer:'حوالهٔ انبار','injection-plan':'برنامهٔ تزریق','injection-materials':'مواد تزریق',nonconformities:'عدم انطباق',chat:'گفتگو'};
+  return sortNotificationsNewestFirst([...events.values()].map(row=>{
+    const title=typeof row.title==='string'?row.title.trim():'',detail=typeof row.detail==='string'?row.detail.trim():'';
+    return {...row,title:title||`اعلان ${modules[String(row.targetView)]||'سامانه'}`,detail:detail||(row.targetRecordId?`شناسهٔ مرجع: ${row.targetRecordId}`:'متن توضیحی برای این اعلان ثبت نشده است.')};
+  }));
 }
 
 export async function notificationList(d1: D1Database, user: Awaited<ReturnType<typeof requireSessionUser>>) {
@@ -131,7 +157,7 @@ export async function notificationList(d1: D1Database, user: Awaited<ReturnType<
               : "")
           : row.targetView==='daily-reports'&&/^daily-report-(review|message):/.test(String(row.dedupeKey))?String(row.dedupeKey).split(':')[1]||'':assignmentRecordIdFromNotificationKey(row.dedupeKey,user.id),
   })));
-  return sortNotificationsNewestFirst([...pending.filter(row=>!stored.results.some(saved=>saved.id===row.id||saved.dedupeKey===row.requestKey)),...saved]);
+  return visibleNotificationActions([...pending.filter(row=>!stored.results.some(saved=>saved.id===row.id||saved.dedupeKey===row.requestKey)),...saved]);
 }
 
 export async function GET(request: Request) {
@@ -150,11 +176,13 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const d1 = await ensureSchema();
+    let recoveredCleanroomReadKey='';
     if (payload.action === "read-all" || (payload.action === "read" && /^(?:(CR|PURCHASE|MONTHLY-PLAN)-ACTION:|ASSIGNMENT:)/.test(String(payload.id || "")))) {
       const pending = await pendingCleanroom(d1,user);
-      for (const row of pending.filter(row=>payload.action === "read-all" || row.id===payload.id)) {
+      for (const row of pending.filter(row=>payload.action === "read-all" || row.id===payload.id || payload.id===`CR-ACTION:${row.targetRecordId}:${user.id}`)) {
+        if(payload.action==='read')recoveredCleanroomReadKey=row.requestKey;
         await d1.prepare(`INSERT OR IGNORE INTO user_notifications (id,dedupe_key,user_id,title,detail,target_view,is_read,read_at,created_at)
-          VALUES (?,?,?,?,?,'cleanroom-requests',1,CURRENT_TIMESTAMP,?)`).bind(row.id,row.id,user.id,row.title,row.detail,row.createdAt).run();
+          VALUES (?,?,?,?,?,'cleanroom-requests',1,CURRENT_TIMESTAMP,?)`).bind(row.id,row.requestKey,user.id,row.title,row.detail,row.createdAt).run();
       }
       const monthlyPlans=await pendingMonthlyPlans(d1,user);
       for(const row of monthlyPlans.filter(row=>payload.action==='read-all'||row.id===payload.id)){
@@ -172,7 +200,7 @@ export async function POST(request: Request) {
         VALUES(?,?,?,?,?,?,1,CURRENT_TIMESTAMP,?)`).bind(row.id,row.dedupeKey,user.id,row.title,row.detail,row.targetView,row.createdAt)));
     }
     if (payload.action === "read-all") await d1.prepare("UPDATE user_notifications SET is_read = 1, read_at = CURRENT_TIMESTAMP WHERE user_id = ? AND is_read = 0").bind(user.id).run();
-    else if (payload.action === "read" && String(payload.id ?? "")) await d1.prepare("UPDATE user_notifications SET is_read = 1, read_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?").bind(String(payload.id), user.id).run();
+    else if (payload.action === "read" && String(payload.id ?? "")) await d1.prepare("UPDATE user_notifications SET is_read = 1, read_at = CURRENT_TIMESTAMP WHERE user_id = ? AND (id = ? OR (?<>'' AND dedupe_key=?))").bind(user.id,String(payload.id),recoveredCleanroomReadKey,recoveredCleanroomReadKey).run();
     else return Response.json({ error: "عملیات اعلان شناخته نشد." }, { status: 400 });
     return Response.json({ notifications: await notificationList(d1,user) });
   } catch (error) {

@@ -54,7 +54,7 @@ export async function GET(request:Request) {
     const mine=await db.prepare(`SELECT ${fields} FROM daily_work_reports WHERE user_id=? AND report_date=?`).bind(user.id,date).first<Report>();
     const explicitDuty=await db.prepare(`SELECT is_required as isRequired,deadline_at as deadlineAt FROM daily_report_workdays WHERE user_id=? AND report_date=?`).bind(user.id,date).first<{isRequired:number;deadlineAt:string}>();
     const duty=effectiveReportDuty(user.id,date,explicitDuty);
-    const period=query.get('period')||(mode==='inbox'?'day':'all'),authorId=query.get('authorId')||'',requestedFrom=query.get('from')||'',requestedTo=query.get('to')||'',search=(query.get('search')||'').trim();
+    const requestedPeriod=query.get('period')||'all',period=requestedPeriod==='month'?'this_month':requestedPeriod,authorId=query.get('authorId')||'',requestedFrom=query.get('from')||'',requestedTo=query.get('to')||'',search=(query.get('search')||'').trim();
     const presetRange=performanceDateRange(period,new Date()),from=presetRange.from||requestedFrom,to=presetRange.to||requestedTo;
     if(!['day','all','range','this_month','last_month','last3months'].includes(period)||search.length>200||authorId.length>150)return Response.json({error:'فیلتر گزارش معتبر نیست.'},{status:400});
     if((from&&!validReportDate(from))||(to&&!validReportDate(to))||(period==='range'&&((!from&&!to)||(from&&to&&from>to))))return Response.json({error:'بازهٔ تاریخ معتبر نیست؛ تاریخ پایان نباید پیش از شروع باشد.'},{status:400});

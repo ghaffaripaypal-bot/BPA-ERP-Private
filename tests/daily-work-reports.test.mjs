@@ -359,6 +359,45 @@ test('performance presets filter actual SQLite reports by Tehran Jalali months a
  }finally{f.db.close();}
 });
 
+test('manager inbox defaults to all dates without hiding older submitted reports or exposing drafts',async()=>{
+ const f=fixture();try{
+  await f.post({});const original=f.db.prepare('SELECT * FROM daily_work_reports').get();
+  const previous=performance.performanceDateRange('last_month',new FixtureDate());
+  for(const [id,status,recipient] of [['older-submitted','submitted',helpers.DAILY_REPORT_RECIPIENT],['older-draft','draft',helpers.DAILY_REPORT_RECIPIENT],['other-recipient','submitted','usr-b']]){
+   const row={...original,id,user_id:id==='older-submitted'?'usr-a':id==='older-draft'?'usr-b':'inactive',report_date:previous.from,status,recipient_user_id:recipient};
+   f.db.prepare(`INSERT INTO daily_work_reports(${Object.keys(row)}) VALUES(${Object.keys(row).map(()=>'?')})`).run(...Object.values(row));
+  }
+  const before=f.db.prepare('SELECT * FROM daily_work_reports ORDER BY id').all();
+  f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'مدیر'});
+  const response=await f.get('?mode=inbox');assert.equal(response.status,200);
+  const out=await response.json();assert.deepEqual(out.effectiveFilters,{period:'all',from:'',to:''});
+  assert.deepEqual(new Set(out.reports.map(r=>r.id)),new Set([original.id,'older-submitted']));
+  const day=await(await f.get('?mode=inbox&period=day')).json();assert.deepEqual(day.reports.map(r=>r.id),[original.id]);
+  assert.deepEqual(f.db.prepare('SELECT * FROM daily_work_reports ORDER BY id').all(),before);
+ }finally{f.db.close();}
+});
+
+test('period month aliases the established current Jalali month for manager reports and performance',async()=>{
+ const f=fixture();try{
+  await f.post({});const original=f.db.prepare('SELECT * FROM daily_work_reports').get();
+  const current=performance.performanceDateRange('this_month',new FixtureDate()),previous=performance.performanceDateRange('last_month',new FixtureDate());
+  for(const [id,day] of [['alias-start',current.from],['alias-end',current.to],['alias-previous',previous.from]]){
+   const row={...original,id,user_id:id==='alias-start'?'usr-b':id==='alias-end'?'inactive':'usr-a',report_date:day};f.db.prepare(`INSERT INTO daily_work_reports(${Object.keys(row)}) VALUES(${Object.keys(row).map(()=>'?')})`).run(...Object.values(row));
+  }
+  const before=f.db.prepare('SELECT * FROM daily_work_reports ORDER BY id').all();
+  f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'مدیر'});
+  for(const extra of ['','&performance=1']){
+   const response=await f.get('?mode=inbox&period=month'+extra);assert.equal(response.status,200);
+   const out=await response.json(),canonical=await(await f.get('?mode=inbox&period=this_month'+extra)).json();
+   assert.deepEqual(out,canonical);assert.deepEqual(out.effectiveFilters,{period:'this_month',...current});
+   if(!extra)assert.deepEqual(new Set(out.reports.map(r=>r.id)),new Set([original.id,'alias-start','alias-end']));
+  }
+  assert.equal((await f.get('?mode=inbox&period=months')).status,400);
+  f.setUser({id:'usr-b',displayName:'کاربر ب'});assert.equal((await f.get('?mode=inbox&period=month')).status,403);
+  assert.deepEqual(f.db.prepare('SELECT * FROM daily_work_reports ORDER BY id').all(),before);
+ }finally{f.db.close();}
+});
+
 test('performance DTO emits only known instant fields as explicit ISO without mutating history or ordinary daily reports',async()=>{
  const f=fixture();try{const row=(await(await f.post({})).json()).report;
  f.db.prepare("UPDATE daily_work_reports SET created_at='2026-10-29 09:01:02',submitted_at='2026-10-29 09:02:03',updated_at='2026-10-29T09:03:04',seen_at='' WHERE id=?").run(row.id);

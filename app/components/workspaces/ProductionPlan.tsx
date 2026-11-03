@@ -718,6 +718,7 @@ export function ProductionPlan({
                         >
                           {overdue ? "سررسید گذشته" : "فعال"}
                         </span>
+                        {plan.productionOrderCount===0&&<small className="table-subline status pending" role="status" data-plan-order-warning>بدون دستور تولید؛ صدور دستور را بررسی کنید.</small>}
                       </td>
                       {canEditPlan && (
                         <td>
