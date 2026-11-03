@@ -44,6 +44,7 @@ function replaceTyped(table,id,changes){
 /** Applies exactly the reviewed snapshot, verifies all tables inside the same lock. */
 export function applyPurchaseMigration(db,dryRun,{actorId}){
  if(dryRun?.format!=='bpa-purchase-legacy-migration-v1'||dryRun.digest!==digest(dryRun))fail('PLAN_DIGEST_MISMATCH');
+ if(dryRun.options.liveApplyAuthorization==='requires_separate_owner_confirmation')fail('AC06_APPLY_REQUIRES_OWNER_CONFIRMATION');
  db.exec('BEGIN IMMEDIATE');try{
   const changes=dryRun.plan.changes,history=db.prepare('SELECT * FROM purchase_request_history WHERE action=?').all(action);
   const namespace=history.filter(row=>row.id.startsWith(`PMIG:${dryRun.plan.migrationId}:`));

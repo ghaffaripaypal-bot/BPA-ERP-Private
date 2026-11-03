@@ -38,6 +38,11 @@ for(const sql of ["UPDATE protected_data SET value=2","UPDATE purchase_requests 
 test('AC06 no eligible changes means no UPDATE, no audit and no marker data',()=>{
  assert.equal(typeof migration.createPurchaseMigrationDryRun,'function');const db=fixture();try{const plan=migration.createPurchaseMigrationDryRun(db,{...options,roundingApprovals:[]}),n=db.prepare('SELECT total_changes() n').get().n;assert.equal(plan.plan.changes.length,0);const result=migration.applyPurchaseMigration(db,plan,{actorId:'usr-milad-zamani'});assert.equal(result.changedRequests,0);assert.equal(db.prepare('SELECT total_changes() n').get().n,n);}finally{db.close();}
 });
+test('AC06 approved quantity with separate execution approval pending cannot be applied',()=>{
+ const db=fixture();try{const plan=migration.createPurchaseMigrationDryRun(db,{...options,liveApplyAuthorization:'requires_separate_owner_confirmation'}),n=db.prepare('SELECT total_changes() n').get().n;
+ assert.throws(()=>migration.applyPurchaseMigration(db,plan,{actorId:'usr-milad-zamani'}),/AC06_APPLY_REQUIRES_OWNER_CONFIRMATION/);assert.equal(db.prepare('SELECT total_changes() n').get().n,n);assert.equal(JSON.parse(db.prepare('SELECT items FROM purchase_requests').get().items)[0].quantity,.001);
+ }finally{db.close();}
+});
 test('AC06 one migration ID cannot execute a different plan on disjoint requests later',()=>{
  const db=fixture();try{
  const first=migration.createPurchaseMigrationDryRun(db,options);migration.applyPurchaseMigration(db,first,{actorId:'usr-milad-zamani'});
