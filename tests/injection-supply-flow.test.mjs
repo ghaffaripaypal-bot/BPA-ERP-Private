@@ -45,8 +45,8 @@ test('linked draft edit and every approval boundary revalidate the exact active 
  ctx.sql.exec("UPDATE master_definitions SET is_active=0 WHERE code='TM01'");assert.equal((await post(handler,{action:'submit-batch',id})).status,409);
  ctx.sql.exec("UPDATE master_definitions SET is_active=1 WHERE code='TM01'");assert.equal((await post(handler,{action:'submit-batch',id})).status,200);
  ctx.user={id:'usr-yazdan',displayName:'یزدان',roleTitle:'سرپرست تولید'};
- ctx.sql.exec("UPDATE master_definitions SET name='قالب دیگر' WHERE code='TM01'");assert.equal((await post(handler,{action:'approve-batch',id})).status,409);
- ctx.sql.exec("UPDATE master_definitions SET name='آپرکپ' WHERE code='TM01'");assert.equal((await post(handler,{action:'approve-batch',id})).status,200);
+ ctx.sql.exec("UPDATE master_definitions SET name='قالب دیگر' WHERE code='TM01'");assert.equal((await post(handler,{action:'approve',id})).status,409);
+ ctx.sql.exec("UPDATE master_definitions SET name='آپرکپ' WHERE code='TM01'");assert.equal((await post(handler,{action:'approve',id})).status,200);
  ctx.user={id:'usr-arefnia',displayName:'آقای عارف‌نیا',roleTitle:'اپراتور تزریق'};
  ctx.sql.exec("UPDATE master_definitions SET is_active=0 WHERE code='TM01'");assert.equal((await post(handler,{action:'start',id})).status,409);
  assert.equal(ctx.sql.prepare('SELECT status FROM injection_weekly_plans WHERE id=?').get(id).status,'approved');
@@ -76,7 +76,7 @@ test('Abdoli drafts exact shortage once, Yazdan approves, then Arefnia alone exe
  fixture();const handler=await api(),key=crypto.randomUUID();let r=await post(handler,body(),key);assert.equal(r.status,201,await r.clone().text());const d=await r.json(),id=d.documentId;assert.equal(d.status,'draft');assert.equal(ctx.sql.prepare('SELECT COUNT(*) n FROM user_notifications').get().n,0);assert.equal(ctx.sql.prepare('SELECT bom_revision_id FROM injection_supply_links WHERE program_row_id=?').get(id).bom_revision_id,'R1');await post(handler,body(),key);assert.equal(ctx.sql.prepare('SELECT COUNT(*) n FROM injection_weekly_plans').get().n,1);
  r=await post(handler,{action:'submit-batch',id});assert.equal(r.status,200,await r.clone().text());assert.equal(ctx.sql.prepare("SELECT COUNT(*) n FROM user_notifications WHERE user_id='usr-yazdan'").get().n,1);
  ctx.user={id:'usr-arefnia',displayName:'آقای عارف‌نیا',roleTitle:'اپراتور تزریق'};assert.equal((await post(handler,{action:'start',id})).status,409);
- ctx.user={id:'usr-yazdan',displayName:'یزدان',roleTitle:'سرپرست تولید'};r=await post(handler,{action:'approve-batch',id});assert.equal(r.status,200,await r.clone().text());
+ ctx.user={id:'usr-yazdan',displayName:'یزدان',roleTitle:'سرپرست تولید'};r=await post(handler,{action:'approve',id});assert.equal(r.status,200,await r.clone().text());
  ctx.user={id:'usr-arefnia',displayName:'آقای عارف‌نیا',roleTitle:'اپراتور تزریق'};assert.equal((await post(handler,{action:'start',id})).status,200);assert.equal((await post(handler,{action:'update',id,...body().lines[0]})).status,403);
 });
 test('stale shortage, duplicate planned demand and wrong BOM are rejected without draft rows',async()=>{
@@ -85,16 +85,16 @@ test('stale shortage, duplicate planned demand and wrong BOM are rejected withou
 test('cancelled source order cannot be approved or executed through an old injection draft',async()=>{
  fixture();const handler=await api(),id=(await(await post(handler,body())).json()).documentId;assert.equal((await post(handler,{action:'submit-batch',id})).status,200);
  ctx.sql.exec("UPDATE production_orders SET status='cancelled' WHERE id='O1'");ctx.user={id:'usr-yazdan',displayName:'یزدان',roleTitle:'سرپرست تولید'};
- assert.equal((await post(handler,{action:'approve-batch',id})).status,409);assert.equal(ctx.sql.prepare('SELECT status FROM injection_weekly_plans WHERE id=?').get(id).status,'pending_approval');
+ assert.equal((await post(handler,{action:'approve',id})).status,409);assert.equal(ctx.sql.prepare('SELECT status FROM injection_weekly_plans WHERE id=?').get(id).status,'pending_approval');
 });
 test('Yazdan cannot approve a shortage that was supplied after draft submission',async()=>{
- fixture();const handler=await api(),id=(await(await post(handler,body())).json()).documentId;await post(handler,{action:'submit-batch',id});ctx.sql.exec("UPDATE inventory_items SET current_qty=130 WHERE id='S'");ctx.user={id:'usr-yazdan',displayName:'یزدان',roleTitle:'سرپرست تولید'};assert.equal((await post(handler,{action:'approve-batch',id})).status,409);
+ fixture();const handler=await api(),id=(await(await post(handler,body())).json()).documentId;await post(handler,{action:'submit-batch',id});ctx.sql.exec("UPDATE inventory_items SET current_qty=130 WHERE id='S'");ctx.user={id:'usr-yazdan',displayName:'یزدان',roleTitle:'سرپرست تولید'};assert.equal((await post(handler,{action:'approve',id})).status,409);
 });
 test('material request binds the exact approved injection row and keeps draft requests out',async()=>{
  fixture();const handler=await api();const draft=await(await post(handler,body())).json(),id=draft.documentId;
  ctx.sql.exec("INSERT INTO warehouses(id,code,name) VALUES('RAW','WH-RAW','مواد');INSERT INTO inventory_items(id,warehouse_id,item_name,unit,current_qty) VALUES('MAT','RAW','ABS','کیلوگرم',100)");
  ctx.user={id:'usr-arefnia',displayName:'آقای عارف‌نیا',roleTitle:'اپراتور تزریق'};const materials=await api('app/api/injection-material-requests/route.ts'),request={action:'create',programRowId:id,requestDate:'1405/07/30',machineCode:'دستگاه آزمون',moldCode:'TM01',materialItemId:'MAT',requestedKg:5};
  assert.equal((await post(materials,request)).status,409);
- ctx.user={id:'usr-abdoli',displayName:'عبدلی',roleTitle:'PPC'};assert.equal((await post(handler,{action:'submit-batch',id})).status,200);ctx.user={id:'usr-yazdan',displayName:'یزدان',roleTitle:'سرپرست تولید'};assert.equal((await post(handler,{action:'approve-batch',id})).status,200);
+ ctx.user={id:'usr-abdoli',displayName:'عبدلی',roleTitle:'PPC'};assert.equal((await post(handler,{action:'submit-batch',id})).status,200);ctx.user={id:'usr-yazdan',displayName:'یزدان',roleTitle:'سرپرست تولید'};assert.equal((await post(handler,{action:'approve',id})).status,200);
  ctx.user={id:'usr-arefnia',displayName:'آقای عارف‌نیا',roleTitle:'اپراتور تزریق'};assert.equal((await post(materials,{...request,programRowId:''})).status,409);const r=await post(materials,request);assert.equal(r.status,201,await r.clone().text());assert.equal(ctx.sql.prepare('SELECT COUNT(*) n FROM injection_material_program_links WHERE program_row_id=?').get(id).n,1);
 });

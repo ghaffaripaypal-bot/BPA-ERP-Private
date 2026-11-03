@@ -443,14 +443,14 @@ export function InjectionWeeklyView({
   const programSorting=<label className="injection-program-sort">ترتیب برنامه‌ها<select value={programOrder} onChange={event=>setProgramOrder(event.target.value)}><option value="date-desc">شروع برنامه؛ جدیدتر</option><option value="date-asc">شروع برنامه؛ قدیمی‌تر</option><option value="machine">دستگاه</option><option value="part">قطعهٔ اول برنامه</option><option value="target">جمع هدف برنامه؛ بیشتر</option><option value="material">مادهٔ قطعهٔ اول</option><option value="author">ثبت‌کننده</option><option value="status">وضعیت</option></select></label>;
   const programActions=(notice:InjectionWeeklyPlan)=><div className="injection-status-actions">
     {canAnnounce && notice.status==='draft' && (!notice.batchId||notice.batchRowNo===1) && <ActionButton busy={saving} onClick={()=>void transition(notice.id,notice.batchId?'submit-batch':'submit')}>ارسال برای تأیید</ActionButton>}
-    {canApprove && ['pending_approval','announced'].includes(notice.status) && (!notice.batchId||notice.batchRowNo===1) && <ActionButton busy={saving} onClick={()=>void transition(notice.id,notice.batchId?'approve-batch':'approve')}>{notice.batchId?`تأیید کل برنامه (${formatNumber(notices.filter(n=>n.batchId===notice.batchId).length)} قطعه)`:'تأیید برنامه'}</ActionButton>}
+    {canApprove && ['pending_approval','announced'].includes(notice.status) && <ActionButton busy={saving} onClick={()=>void transition(notice.id,'approve')}>تأیید همین قالب</ActionButton>}
     {canExecute && notice.status==='approved' && <ActionButton busy={saving} onClick={()=>void transition(notice.id,'start')}>شروع اجرا</ActionButton>}
     {canExecute && notice.status==='in_progress' && <ActionButton busy={saving} onClick={()=>void transition(notice.id,'complete')}>اتمام اجرا</ActionButton>}
   </div>;
   const programEdit=(notice:InjectionWeeklyPlan)=>canAnnounce && userCan(currentUser,'injection-plan','edit') && ['draft','pending_approval','announced'].includes(notice.status) && (currentUser.roleTitle.includes('مدیر تولید')||isQaOwner(currentUser)||notice.announcedByUserId===currentUser.id)?<ActionButton tone="secondary" disabled={saving} onClick={()=>startEdit(notice)}>ویرایش با سابقه</ActionButton>:null;
   return (
     <section className="injection-plan-page">
-      <WorkspaceHeading title="برنامه تزریق" description="هر قطعه تاریخ و هدف مستقل دارد؛ تأیید، کل برنامهٔ همان دستگاه را برای اجرا ارسال می‌کند." meta={canAnnounce?'ثبت برنامه':canApprove?'تأیید برنامه‌ها':canExecute?'اجرای برنامه‌های تأییدشده':'فقط مشاهده'}>
+      <WorkspaceHeading title="برنامه تزریق" description="هر قالب تاریخ، هدف و تأیید مستقل دارد؛ تأیید یک قالب، وضعیت قالب‌های دیگر را تغییر نمی‌دهد." meta={canAnnounce?'ثبت برنامه':canApprove?'تأیید برنامه‌ها':canExecute?'اجرای برنامه‌های تأییدشده':'فقط مشاهده'}>
         <ActionButton tone="secondary" onClick={exportInjection} disabled={!notices.length}>خروجی Excel</ActionButton>
         <ActionButton tone="secondary" onClick={()=>window.print()} disabled={!notices.length}>چاپ / ذخیره PDF</ActionButton>
       </WorkspaceHeading>
@@ -813,12 +813,12 @@ export function InjectionWeeklyView({
         </>
       )}
       {injectionTab === "approval" && <article className="panel approval-queue">
-        <div className="panel-head"><div><h2>برنامه‌های منتظر تأیید یزدان</h2><p>تأیید هر کارت، همهٔ قطعات همان برنامه را برای اجرای عارف‌نیا آزاد می‌کند. تاریخ گذشته، برنامهٔ بررسی‌نشده را پنهان نمی‌کند.</p></div><span className="badge blue">{formatNumber(pendingCount)} برنامه</span></div>
+        <div className="panel-head"><div><h2>برنامه‌های منتظر تأیید یزدان</h2><p>هر قالب را با دکمهٔ همان ردیف تأیید کنید؛ فقط همان قطعه برای اجرای عارف‌نیا آزاد می‌شود. تاریخ گذشته، برنامهٔ بررسی‌نشده را پنهان نمی‌کند.</p></div><span className="badge blue">{formatNumber(pendingCount)} برنامه</span></div>
         <label className="audit-route-search">جست‌وجوی برنامه‌های منتظر تأیید<input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="دستگاه، قطعه، قالب یا ثبت‌کننده"/></label>
         {programSorting}
         {programWindow.groups.map(group=>{const key=group[0].batchId||group[0].id;const rows=[...group].sort((a,b)=>(a.batchRowNo||0)-(b.batchRowNo||0)),first=rows[0];return <article className="approval-queue-card" key={key}>
-          <div className="panel-head"><div><h3>{first.weekLabel} · {first.machineCode}</h3><p>ثبت‌کننده: {first.announcedByName} · {formatNumber(rows.length)} ردیف قطعه</p></div>{canApprove&&<button className="primary" disabled={saving} type="button" onClick={()=>void transition(first.id,first.batchId?'approve-batch':'approve')}>{saving?'در حال ثبت…':first.batchId?'تأیید کل برنامه و ارسال برای عارف‌نیا':'تأیید برنامه'}</button>}</div>
-          <ul className="approval-parts">{rows.map(row=><li key={row.id} data-workbench-record={row.id} tabIndex={-1}><b>{row.moldCode} · {row.partName||row.productName}</b><span>{formatNumber(row.targetCount)} عدد</span><small>{displayDigits(normalizeJalaliDate(row.startDate))} تا {displayDigits(normalizeJalaliDate(row.endDate))}</small>{row.replacementMoldCode&&<small>جایگزین: {row.replacementMoldCode} · {formatNumber(row.replacementTargetCount||0)} عدد</small>}</li>)}</ul>
+          <div className="panel-head"><div><h3>{first.weekLabel} · {first.machineCode}</h3><p>ثبت‌کننده: {first.announcedByName} · {formatNumber(rows.length)} قالب در انتظار تأیید جداگانه</p></div></div>
+          <ul className="approval-parts">{rows.map(row=><li key={row.id} data-workbench-record={row.id} tabIndex={-1}><b>{row.moldCode} · {row.partName||row.productName}</b><span>{formatNumber(row.targetCount)} عدد</span><small>{displayDigits(normalizeJalaliDate(row.startDate))} تا {displayDigits(normalizeJalaliDate(row.endDate))}</small>{row.replacementMoldCode&&<small>جایگزین: {row.replacementMoldCode} · {formatNumber(row.replacementTargetCount||0)} عدد</small>}{programActions(row)}</li>)}</ul>
           <details><summary>جزئیات مواد، رنگ و دستورالعمل</summary>{rows.map(row=><div key={row.id}><b>{row.moldCode}</b><p>ماده: {row.materialName||'ثبت نشده'} · رنگ: {row.colorName||'بدون رنگ'}</p><p>{row.protocolNotes||'دستورالعمل جدا ثبت نشده'}</p>{row.notes&&<p>{row.notes}</p>}</div>)}</details>
         </article>;})}
         {visibleCount<programWindow.total&&<ActionButton tone="secondary" onClick={()=>setVisibleCount(count=>count+20)}>نمایش ۲۰ برنامهٔ بعدی</ActionButton>}

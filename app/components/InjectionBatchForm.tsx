@@ -37,7 +37,7 @@ export function InjectionBatchForm({userId,machines,molds,materials,colors,DateP
  };
  return <details className="injection-create panel"><summary>＋ برنامهٔ جدید تزریق</summary>
   <form className="injection-batch-form" onSubmit={submit}>
-   <div className="panel-head"><div><h3>برنامهٔ چندقطعه‌ای دستگاه</h3><p>دستگاه مشترک است؛ تاریخ شروع و پایان هر قطعه را در تقویم همان ردیف وارد کنید. نوشتن تاریخ در توضیحات جایگزین آن نیست. همهٔ ردیف‌ها یکجا برای تأیید یزدان ارسال می‌شوند.</p></div></div>
+   <div className="panel-head"><div><h3>برنامهٔ چندقطعه‌ای دستگاه</h3><p>دستگاه مشترک است؛ تاریخ شروع و پایان هر قطعه را در تقویم همان ردیف وارد کنید. نوشتن تاریخ در توضیحات جایگزین آن نیست. همهٔ ردیف‌ها یکجا برای بررسی یزدان ارسال می‌شوند؛ تأیید هر قالب جداگانه انجام می‌شود.</p></div></div>
    <fieldset disabled={busy} className="injection-batch-fields">
     <div className="fields two"><label>عنوان هفته<input name="weekLabel" placeholder="مثلاً هفتهٔ چهارم مهر" required/></label><label>دستگاه<select name="machineCode" required value={machine} onChange={e=>setMachine(e.currentTarget.value)}>{machines.map(m=><option key={m}>{m}</option>)}</select></label></div>
     <label>ساعات در دسترس دستگاه در کل بازهٔ این برنامه (اختیاری)<input inputMode="decimal" value={hours} onChange={e=>setHours(e.currentTarget.value)} placeholder="از تقویم کاری واقعی دستگاه"/></label>

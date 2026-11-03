@@ -612,7 +612,7 @@ export function FormsViewContent({
         !String(form.get("outputLotNumber") ?? "").trim())
     ) {
       setError(
-        "ابتدا درخواست مواد تحویل‌شده، نام قطعه و Lot خروجی را مشخص کنید.",
+        "ابتدا سند تحویل مواد از انبار را از فهرست انتخاب کنید؛ سپس نام قطعه و Lot خروجی را کامل کنید.",
       );
       return;
     }
@@ -1012,7 +1012,8 @@ export function FormsViewContent({
           )}
           {formType === "injection" && (
             <>
-              <p className="form-hint">مصرف این فرم از یکی از حواله‌های واقعاً تحویل‌شدهٔ انبار کسر می‌شود. نام ماده، Lot، دستگاه یا قالب را جست‌وجو کنید و حوالهٔ درست را انتخاب کنید.</p>
+              <section className="notice" aria-label="راهنمای فرم تزریق"><h3>راهنمای ثبت فرم تزریق</h3><ol><li>سند مواد تحویل‌گرفته‌شده از انبار را با شماره، نام ماده یا Lot پیدا و انتخاب کنید.</li><li>دستگاه و قالب را بررسی کنید؛ برای پیدا کردن قالب، نام یا کد آن را جست‌وجو کنید.</li><li>وزن یک قطعه، کویتهٔ فعال و تعداد ضرب را وارد کنید تا مصرف مواد محاسبه شود؛ وزن راهگاه و دورریز اضافه را جدا بنویسید.</li><li>تعداد سالم و ضایعات، شیفت، Lot خروجی و در صورت وجود توقف‌ها را کامل و فرم را ثبت کنید.</li></ol></section>
+              <p className="form-hint">«حوالهٔ تحویل‌شده» یعنی سند درخواست مواد تزریق که انبار، تحویل واقعی مواد آن را ثبت کرده است. این فهرست فقط تحویل‌های دارای ماندهٔ قابل مصرف را نشان می‌دهد؛ اگر فقط یک سند دارید، همان یک گزینه نمایش داده می‌شود. اگر فهرست خالی است، وضعیت تحویل مواد را با مسئول انبار بررسی کنید.</p>
               <label>جست‌وجوی مواد تحویل‌گرفته‌شده<input type="search" aria-label="جست‌وجوی مواد تحویل‌گرفته‌شده" value={injectionRequestSearch} onChange={event=>setInjectionRequestSearch(event.target.value)} placeholder="نام ماده، Lot، شماره حواله، دستگاه یا قالب"/></label>
               <div className="fields three">
                 <label>
@@ -1029,7 +1030,7 @@ export function FormsViewContent({
                     }}
                     required
                   >
-                    <option value="">انتخاب حوالهٔ تحویل‌شده</option>
+                    <option value="">انتخاب سند تحویل مواد از انبار</option>
                     {searchedInjectionRequests.map((row) => (
                       <option key={row.id} value={row.id}>
                         {row.requestNo} · {row.materialName} · Lot{" "}
@@ -1039,7 +1040,7 @@ export function FormsViewContent({
                     ))}
                   </select>
                 </label>
-                <InjectionMachineMoldFields requestId={injectionMaterialRequestId} machineCode={selectedInjectionRequest?.machineCode || ""} moldCode={selectedInjectionRequest?.moldCode || ""}/>
+                <InjectionMachineMoldFields key={injectionMaterialRequestId} requestId={injectionMaterialRequestId} machineCode={selectedInjectionRequest?.machineCode || ""} moldCode={selectedInjectionRequest?.moldCode || ""}/>
               </div>
               <div className="fields four">
                 <label>
@@ -1048,7 +1049,7 @@ export function FormsViewContent({
                     value={
                       selectedInjectionRequest
                         ? `${selectedInjectionRequest.materialName} · ${selectedInjectionRequest.materialLot || "بدون Lot"}`
-                        : "ابتدا درخواست را انتخاب کنید"
+                        : "ابتدا سند تحویل مواد از انبار را در فهرست بالا انتخاب کنید."
                     }
                     readOnly
                   />

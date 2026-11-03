@@ -95,10 +95,11 @@ export async function POST(request: Request) {
         await operation.commit(rows.flatMap(r=>[d1.prepare("UPDATE injection_weekly_plans SET status='cancelled',updated_by_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='draft'").bind(user.displayName,r.id),d1.prepare("SELECT CASE WHEN changes()=1 THEN 1 ELSE json('INJECTION_PLAN_CONFLICT') END"),audit(String(r.id),{status:'draft'},{status:'cancelled'},text('editComment'))]),{id:String(before.id)});return reply(String(before.id));
       }
       if(transition){
+        if(action==='approve-batch')return Response.json({error:'تأیید یکجای چند قالب فعال نیست؛ هر قطعه را از دکمهٔ تأیید همان قالب جداگانه تأیید کنید.'},{status:409});
         const before=await d1.prepare(`${selectFields} WHERE id=?`).bind(text('id')).first<Record<string,unknown>>();
         if(!before)return Response.json({error:'برنامه پیدا نشد.'},{status:404});
         const baseAction=action.replace('-batch','');
-        if(before.batchId&&['approve','submit'].includes(action))return Response.json({error:'این ردیف عضو برنامهٔ چندقطعه‌ای است؛ کل برنامه را یکجا ارسال یا تأیید کنید.'},{status:409});
+        if(before.batchId&&action==='submit')return Response.json({error:'این ردیف عضو برنامهٔ چندقطعه‌ای است؛ کل برنامه را یکجا برای بررسی ارسال کنید. تأیید هر قالب جداگانه است.'},{status:409});
         if(batchAction&&!before.batchId)return Response.json({error:'برنامهٔ چندقطعه‌ای پیدا نشد.'},{status:400});
         const rows=batchAction?(await d1.prepare(`${selectFields} WHERE batch_id=? ORDER BY batch_row_no,id`).bind(before.batchId).all<Record<string,unknown>>()).results:[before];
         if(baseAction==='submit'&&!isProductionManager(user)&&rows.some(r=>r.announcedByUserId!==user.id))return Response.json({error:'فقط ثبت‌کننده می‌تواند برنامه را ارسال کند.'},{status:403});
@@ -108,7 +109,7 @@ export async function POST(request: Request) {
         if(baseAction==='approve'&&!executor)return Response.json({error:'حساب فعال آقای عارف‌نیا برای دریافت برنامه تعریف نشده است.'},{status:409});
         if(baseAction==='submit'&&!await d1.prepare("SELECT id FROM factory_users WHERE id='usr-yazdan' AND is_active=1").first())return Response.json({error:'حساب فعال یزدان برای دریافت برنامه پیدا نشد.'},{status:409});
         const statements=rows.flatMap(r=>[
-          d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_weekly_plans WHERE id=? AND status=? AND updated_at=?) THEN 1 ELSE json('INJECTION_PLAN_CONFLICT') END").bind(r.id,r.status,r.updatedAt),
+          d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_weekly_plans WHERE id=? AND status=? AND updated_at=? AND batch_id=? AND mold_code=?) THEN 1 ELSE json('INJECTION_PLAN_CONFLICT') END").bind(r.id,r.status,r.updatedAt,r.batchId||'',r.moldCode||''),
           d1.prepare('UPDATE injection_weekly_plans SET status=?,updated_by_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(step.to,user.displayName,r.id),
           audit(String(r.id),{status:r.status},{status:step.to,batchId:r.batchId},`وضعیت برنامه: ${r.status} → ${step.to}`),
         ]);
