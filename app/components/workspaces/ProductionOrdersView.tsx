@@ -204,6 +204,7 @@ export function ProductionOrdersView({
   const { openDialog, dialogNode } = useActionDialog();
   const activePlans = plans.filter((plan) => plan.status === "active");
   const [selectedPlanId, setSelectedPlanId] = useState("");
+  const [selectedBomRevisionId, setSelectedBomRevisionId] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -216,6 +217,10 @@ export function ProductionOrdersView({
   const matchingRevisions = revisions
     .filter((revision) => revision.productId === selectedProduct?.id&&['active','available'].includes(revision.status)&&lines.some(line => line.bomRevisionId === revision.id))
     .sort((a, b) => Number(b.status==='active')-Number(a.status==='active')||b.revisionNo - a.revisionNo);
+  const selectedBomRevision = matchingRevisions.find(revision => revision.id === selectedBomRevisionId);
+  useEffect(() => {
+    if (selectedBomRevisionId && !selectedBomRevision) setSelectedBomRevisionId("");
+  }, [selectedBomRevisionId, selectedBomRevision]);
   const allocatedCount = orders.filter(order => order.planId === selectedPlan?.id).reduce((sum, order) => sum + Number(order.targetCount || 0), 0);
   const remainingCount = Math.max(0, Number(selectedPlan?.targetCount || 0) - allocatedCount);
   const canCreate =
@@ -249,6 +254,7 @@ export function ProductionOrdersView({
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!selectedPlan) { setError("ابتدا برنامه ماهانه را انتخاب کنید."); return; }
+    if (!selectedBomRevision) { setError("BOM مصرفی معتبر را از فهرست فعلی انتخاب کنید."); return; }
     setSaving(true);
     setError("");
     setMessage("");
@@ -276,6 +282,7 @@ export function ProductionOrdersView({
         throw new Error(data.error || "ثبت دستور تولید انجام نشد.");
       setMessage(`دستور ${data.order?.orderCode || "جدید"} ثبت شد.`);
       formElement.reset();
+      setSelectedBomRevisionId("");
       await onChanged();
     } catch (submitError) {
       setError(
@@ -366,7 +373,7 @@ export function ProductionOrdersView({
               محصول از برنامه ماهانه
               <select
                 value={selectedPlan?.id || ""}
-                onChange={(event) => setSelectedPlanId(event.target.value)}
+                onChange={(event) => { setSelectedPlanId(event.target.value); setSelectedBomRevisionId(""); }}
                 required
               >
                 <option value="">انتخاب برنامه</option>
@@ -382,6 +389,8 @@ export function ProductionOrdersView({
               BOM مصرفی
               <select
                 name="bomRevisionId"
+                value={selectedBomRevision?.id || ""}
+                onChange={(event) => setSelectedBomRevisionId(event.target.value)}
                 required
                 disabled={!matchingRevisions.length}
               >
@@ -402,6 +411,18 @@ export function ProductionOrdersView({
             />
             <p className="form-hint">این تاریخ برنامه است؛ تولید زودتر مجاز است و تاریخ واقعی در آمار تولید ثبت می‌شود.</p>
           </div>
+          {selectedBomRevision && (
+            <section className="panel" data-selected-bom-preview aria-label="شرح BOM مصرفی انتخاب‌شده" aria-live="polite">
+              <p><b>BOM مصرفی این ابلاغ: {selectedBomRevision.bomName || "بدون نام"}</b> · نسخه {formatNumber(selectedBomRevision.revisionNo)} · {selectedBomRevision.status === "active" ? "فعال" : "قابل انتخاب"}</p>
+              <p>شناسه مرجع: <bdi dir="ltr">{selectedBomRevision.id}</bdi> · منبع: {selectedBomRevision.sourceName || "در تعریف BOM ثبت نشده"}</p>
+              <p className="form-hint">مقادیر زیر عین ردیف‌های این نسخه و به‌ازای مبنای تعریف‌شده در BOM هستند؛ مقدار کل ابلاغ نیستند. همین نسخه با ثبت ابلاغ ثابت می‌شود.</p>
+              <ul className="bom-preview">
+                {lines.filter(line => line.bomRevisionId === selectedBomRevision.id).map(line => (
+                  <li key={line.id}>{line.section ? `${line.section} · ` : ""}{line.itemName}{line.itemCode ? <> · <bdi dir="ltr">{line.itemCode}</bdi></> : null} · {displayDigits(line.quantity)}{line.unit ? ` ${line.unit}` : ""}</li>
+                ))}
+              </ul>
+            </section>
+          )}
           <div className="fields two">
             <label htmlFor="production-order-target-count">
               تعداد این ابلاغ
@@ -492,6 +513,7 @@ export function ProductionOrdersView({
             <tbody>
               {visibleOrders.length ? (
                 visibleOrders.map((order) => {
+                  const orderRevision = revisions.find(revision => revision.id === order.bomRevisionId && revision.revisionNo === order.bomRevisionNo);
                   const timing = !order.completedDate
                     ? ""
                     : order.completedDate === order.workDate
@@ -510,6 +532,9 @@ export function ProductionOrdersView({
                       <td>برنامه: {displayDigits(order.workDate)}<small className="table-subline">{order.actualStartDate?`شروع واقعی: ${displayDigits(order.actualStartDate)} · آخرین تولید: ${displayDigits(order.actualLastDate||order.actualStartDate)}`:'آمار تولید ثبت نشده'}</small></td>
                       <td>{order.productName}</td>
                       <td>
+                        <b>{orderRevision?.bomName || "مرجع BOM در فهرست فعلی یافت نشد"}</b>
+                        <small className="table-subline">شناسه مرجع: <bdi dir="ltr">{order.bomRevisionId || "نامشخص"}</bdi></small>
+                        {orderRevision && <small className="table-subline">منبع: {orderRevision.sourceName || "در تعریف BOM ثبت نشده"}</small>}
                         <details>
                           <summary>BOM {order.bomRevisionNo}</summary>
                           <ul className="bom-preview">
