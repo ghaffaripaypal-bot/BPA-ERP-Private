@@ -1,0 +1,11 @@
+import {useState,type ComponentProps} from 'react';import {createRoot} from 'react-dom/client';
+import {ModuleForm} from '../../app/components/workspaces/ModuleForm';
+import {CleanroomRequestsView} from '../../app/components/workspaces/CleanroomRequestsView';
+import '../../app/globals.css';import '../../app/release-theme.css';
+type ModuleProps=ComponentProps<typeof ModuleForm>;type RequestProps=ComponentProps<typeof CleanroomRequestsView>;
+const context=(window as unknown as {__productionEditReturnContext:{module:Omit<ModuleProps,'onSaved'>;requests:Omit<RequestProps,'onChanged'>}}).__productionEditReturnContext;
+window.addEventListener('bpa:confirm-form-context',event=>{const detail=(event as CustomEvent<{handled:boolean;complete:(accepted:boolean)=>void}>).detail;detail.handled=true;detail.complete(true);});
+function Harness(){const [records,setRecords]=useState(context.module?.records||[]),[requests,setRequests]=useState(context.requests?.requests||[]),[history,setHistory]=useState(context.requests?.history||[]);const mode=new URLSearchParams(location.search).get('view');
+ const refresh=async()=>{const r=await fetch('/api/cleanroom-material-requests');const b=await r.json();setRequests(b.requests);setHistory(b.history);};
+ return <main dir="rtl" className="content">{mode==='module'?<ModuleForm {...context.module} records={records} onSaved={async()=>{const r=await fetch('/api/module-records');setRecords((await r.json()).records);}}/>:<><button type="button" onClick={()=>void refresh()}>تازه‌سازی داده آزمایش</button><CleanroomRequestsView {...context.requests} requests={requests} history={history} onChanged={refresh}/></>}</main>;
+}createRoot(document.getElementById('root')!).render(<Harness/>);

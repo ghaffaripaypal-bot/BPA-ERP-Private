@@ -1245,6 +1245,8 @@ export type CleanroomRequestLine = {
   requestedQty: number;
   deliveredQty: number;
   consumedQty: number;
+  returnedQty?: number;
+  remainingQty?: number;
   inventoryItemId: string;
   lotNumber: string;
   updatedAt: string;
@@ -1252,6 +1254,7 @@ export type CleanroomRequestLine = {
 
 export type CleanroomMaterialRequest = {
   id: string;
+  revision?: number;
   requestNo: string;
   productionOrderId: string;
   orderCode: string;

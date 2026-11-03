@@ -1,6 +1,7 @@
 import {getD1} from "../../../db";
 import {requireSessionUser, requireRolePermission} from "../../../db/auth";
 import {operationScopeDefinition} from "../../lib/operation-scopes.mjs";
+import {canManageCleanroomCustody} from '../../lib/cleanroom-custody.mjs';
 import {cancelOperation, readOperation, operationErrorResponse} from "../../lib/operation-state.mjs";
 
 async function handle(request: Request, cancel: boolean) {
@@ -11,6 +12,10 @@ async function handle(request: Request, cancel: boolean) {
     const definition = operationScopeDefinition(scope);
     if (!definition || !/^[a-zA-Z0-9-]{16,80}$/.test(key) || !/^[a-f0-9]{64}$/.test(hash)) return Response.json({error:'شناسه درخواست معتبر نیست.'},{status:400});
     await requireRolePermission(user, definition.view, 'view');
+    if(scope==='cleanroom:return'){
+      await requireRolePermission(user,'cleanroom-requests','approve');
+      if(!await canManageCleanroomCustody(getD1(),user))throw Error('ROLE_PERMISSION_DENIED');
+    }
     if(scope==='purchase-cleanroom:dispatch'||scope==='purchase-cleanroom:receive'){
       if(user.id!==(scope.endsWith(':dispatch')?'usr-ghavamzadeh':'usr-vahedi'))throw new Error('ROLE_PERMISSION_DENIED');
       await requireRolePermission(user,'transfer',scope.endsWith(':dispatch')?'record':'approve');

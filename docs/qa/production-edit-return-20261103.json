@@ -1,0 +1,142 @@
+{
+  "date": "2026-11-03",
+  "branch": "codex/release-next",
+  "base": "4a4576cfbb7debadc6766001075528b2506e2946",
+  "scope": [
+    "bpa_erp-26s.3",
+    "bpa_erp-26s.11"
+  ],
+  "parentRemainsOpen": true,
+  "focused": {
+    "newApi": {
+      "pass": 17,
+      "fail": 0,
+      "skip": 0
+    },
+    "regression": {
+      "pass": 54,
+      "fail": 0,
+      "skip": 0
+    },
+    "browser": {
+      "pass": 2,
+      "fail": 0,
+      "widths": [
+        1440,
+        390
+      ],
+      "matrix": [
+        {
+          "390": "PASS",
+          "1440": "PASS",
+          "scenario": "edit-only module history; metadata edit; empty source page pagination; readable history; no overflow"
+        },
+        {
+          "390": "N/A - recovery scenario used",
+          "1440": "PASS",
+          "scenario": "stale open edit rejected and fresh manual retry; lost reply with same-key retry"
+        },
+        {
+          "390": "PASS",
+          "1440": "N/A - same-key retry scenario used",
+          "scenario": "committed operation recovery clears source quantity reason and disables submit"
+        }
+      ]
+    },
+    "uniqueTests": 73,
+    "repeatedRunsCountedAgain": false
+  },
+  "gates": {
+    "review": "independent static review accepted; no remaining Important/Critical findings",
+    "lint": {
+      "files": 15,
+      "newDiagnostics": 0,
+      "fingerprint": "rule/severity/semantic message; code frames and absolute source locations omitted"
+    },
+    "sourceTypecheck": {
+      "baselineErrors": 5,
+      "finalErrors": 5,
+      "newErrors": 0,
+      "diagnostics": [
+        {
+          "file": "app/api/consumption-variance/route.ts",
+          "line": 98,
+          "code": 18048,
+          "message": "'perUnitQty' is possibly 'undefined'."
+        },
+        {
+          "file": "app/api/consumption-variance/route.ts",
+          "line": 101,
+          "code": 18048,
+          "message": "'perUnitQty' is possibly 'undefined'."
+        },
+        {
+          "file": "app/api/stapler-pilot/route.ts",
+          "line": 52,
+          "code": 2339,
+          "message": "Property 'id' does not exist on type 'string[] | CatalogItem'.   Property 'id' does not exist on type 'string[]'."
+        },
+        {
+          "file": "app/page.tsx",
+          "line": 1586,
+          "code": 2304,
+          "message": "Cannot find name 'BomQuantityValue'."
+        },
+        {
+          "file": "tests/fixtures/operational-selection-harness.tsx",
+          "line": 2,
+          "code": 2724,
+          "message": "'\"../../app/page\"' has no exported member named 'ProductionDossierView'. Did you mean 'ProductionOrdersView'?"
+        }
+      ]
+    },
+    "diffCheck": "PASS",
+    "fullSuiteRun": false,
+    "buildRun": false
+  },
+  "sourceEvidence": {
+    "rolesReadOnly": true,
+    "sourceSha256": "efd1633419b30e564df0ed1dc576270c970c34833c7f33f7fc0615874b1556fb",
+    "sourceAfterSha256": "efd1633419b30e564df0ed1dc576270c970c34833c7f33f7fc0615874b1556fb",
+    "unchanged": true,
+    "metadataOnly": true
+  },
+  "contracts": {
+    "requestEdit": "own scope/edit permission; immutable delivered identity and stock; header/line/omission CAS; initial open revision; typed preflight rejected receipts",
+    "partReturn": "actual classified existing assembly part; available after exact reservation budget; same unit/Lot; atomic received warehouse transfer with out/in movements; optional original CRASM lineage/cap; no generic assembly grant",
+    "schemaMigrationAdded": false,
+    "masterChanges": false,
+    "existingLeaveAndDailyRevisionLogicPreserved": true
+  },
+  "baselineNote": "Initial 46 passing cases plus a routing-file loader failure from old runtime-schema export mock. Mechanical fixture export repair activated 8 routing cases; final regression has 54 actual passing tests. No assertion was weakened.",
+  "restrictions": {
+    "realDataWrites": 0,
+    "liveRequests": 0,
+    "push": false,
+    "merge": false,
+    "deploy": false,
+    "sms": false
+  },
+  "evidenceSha256": {
+    "output/production-edit-return-20261103/baseline.log": "1ecff4b5f68ea1c117fc86b6ddd5fdb33ed4de8eab4cdb4c1718c022378a5aa1",
+    "output/production-edit-return-20261103/baseline-routing-repaired.log": "07c4da51581a120787044c280075f8cb392a23b18c0a4b860be604f49ae63a64",
+    "output/production-edit-return-20261103/baseline-edit-only-api.log": "03a8ef52fab1c575dff1e761c184068da63d1389f79d68aa8b7c980a2c5bd952",
+    "output/production-edit-return-20261103/red-api.log": "527c36c407d4609c50c976b700410a13f9fb98b81814c580cad3703694fcf88e",
+    "output/production-edit-return-20261103/red-edit-only-ui.log": "afa49f40b11de13e64f4e48c7b36e049019bea84c9811b481d375972f6ce4b19",
+    "output/production-edit-return-20261103/red-edit-bom-holds.log": "4c627d7b504283b76004289560522beab735e87d8bf8a658fdda5f1cf145da0e",
+    "output/production-edit-return-20261103/red-edit-hold.log": "78b38303786b124f97b68c5cb5a5bd53a288b7551570512fc96c984f820b919b",
+    "output/production-edit-return-20261103/red-return-races-decimals.log": "c6fc8817a2130f12e988e010a366229e0c6a69e6f124ab9d47f37854261a55c0",
+    "output/production-edit-return-20261103/red-linked-decimal.log": "8f1e0c54525ccb43feea9ebdcb9e5b8cd2628ddee4681ac91c9dcbb4df53f226",
+    "output/production-edit-return-20261103/red-open-revision-ui.log": "cad3f744d32edc176ea0d1c72b8356a2b69dfb958ff2c8bcb96147e041366efa",
+    "output/production-edit-return-20261103/red-recovery-reset-ui.log": "1a54730abc958b1cfd90425f63d89aed53352f929b50d857691a0e8afa8d6a20",
+    "output/production-edit-return-20261103/green-return-races-decimals.log": "5b8e6edf1945bd305e61d469c22558134c1fa4ca458a93074ae0e3a042b8232a",
+    "output/production-edit-return-20261103/green-recovery-revision-ui.log": "94993bcd077beb190dbee73d245c813334e02fcec9147503d8ad6ce5242d1953",
+    "output/production-edit-return-20261103/final-api.log": "e193b0e93a0d6d4f6e783f652147376be6cb786f6fdb438acc556daae4158717",
+    "output/production-edit-return-20261103/final-regression.log": "f29c0361fe7d253521ab6a1d555b56d5dbee6cce369a3c9e3d3d9f5d1f400269",
+    "output/production-edit-return-20261103/final-browser.log": "66d02cb23f18f6d06efca3a726f2c2a43cd1b7ad8602a933ff17b379a7c50412",
+    "output/production-edit-return-20261103/current-role-evidence.json": "ad82044bcbfcc87741fe23ac738b251b4e1c85e9d45fec9ba82f4b775b4179be",
+    "output/production-edit-return-20261103/typecheck-baseline.json": "5c9ec286e05f0da0a133d81380ef3d7bc870387497e6d85e4c8f9df07f579ee5",
+    "output/production-edit-return-20261103/typecheck-final.log": "33b8f88e0231ee1ba4a38e3d974652a20b7b4c304ee481477435d61fcd028e14",
+    "output/production-edit-return-20261103/lint-final-comparison.json": "63f4cc3d142121ecf1e93e5fd584212389b52dae0b597971d1a75223fd8046be"
+  }
+}
