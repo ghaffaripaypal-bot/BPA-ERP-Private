@@ -402,7 +402,7 @@ export function ProductionOrdersView({
                 </option>
                 {matchingRevisions.map((revision) => (
                   <option value={revision.id} key={revision.id}>
-                    {revision.bomName || "BOM"} · نسخه {formatNumber(revision.revisionNo)}
+                    {revision.bomName || "BOM"} · {revision.notes?.trim() || "توضیحات ثبت نشده"}
                   </option>
                 ))}
               </select>
