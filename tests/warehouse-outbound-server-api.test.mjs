@@ -90,7 +90,7 @@ async function fixture(id, run) {
   const file = new URL(id + '.sqlite', output);
   copyFileSync(seed, file);
   binding = new SqliteBinding(fileURLToPath(file));
-  try { await run(); } finally { binding.close(); binding = null; }
+  try { await run(file); } finally { binding.close(); binding = null; }
 }
 async function reject(id, request, status, message, session) {
   const before = snapshot();
@@ -188,6 +188,63 @@ for (const differentLots of [false, true]) {
       beforeSha256: digest(loserBefore), afterSha256: digest(loserAfter), unchanged: digest(loserBefore) === digest(loserAfter)});
   }));
 }
+
+test('WH03 actual authenticated API rejects unknown or unrelated Lot references without writes', () => fixture('wh03-unrelated-lots', async () => {
+  stock('A'); stock('Z', 'LOT-1', 100, 'Z');
+  binding.database.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('D','WH03-OTHER','Synthetic Other','عدد'); INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty) VALUES('DROW','W','D','Synthetic Other','عدد','OTHER-ITEM-LOT',10)");
+  for (const [id, fields, status, message] of [
+    ['unknown-row', {itemId: 'MISSING'}, 400, /کالا.*Lot.*این انبار موجود نیست/],
+    ['wrong-warehouse', {itemId: 'Z'}, 400, /کالا.*Lot.*این انبار موجود نیست/],
+    ['unknown-lot', {itemId: '', lotNumber: 'NONEXISTENT-LOT'}, 400, /کالا.*Lot.*این انبار موجود نیست/],
+    ['other-item-lot', {itemId: '', lotNumber: 'OTHER-ITEM-LOT'}, 400, /کالا.*Lot.*این انبار موجود نیست/],
+    ['explicit-unrelated-lot', {itemId: 'A', lotNumber: 'OTHER-ITEM-LOT'}, 409, /Lot.*تطابق ندارد/],
+  ]) await reject('wh03-' + id, movement(fields), status, message);
+}));
+
+test('WH03 actual authenticated API uses the selected physical identity and preserves real blank Lot stock', () => fixture('wh03-valid-lots', async () => {
+  stock('A'); stock('BLANK', '', 3);
+  binding.database.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('D','WH03-STALE','Synthetic stale hint','بسته')");
+  // An explicit physical ID remains authoritative over stale display hints;
+  // rejecting these hints would break the existing legacy canonical contract.
+  const canonical = await post(movement({catalogItemId: 'D', itemName: 'Stale hint', unit: 'kg'}));
+  assert.equal(canonical.status, 201, await canonical.clone().text());
+  const blank = await post(movement({itemId: 'BLANK', lotNumber: '', quantity: 1}));
+  assert.equal(blank.status, 201, await blank.clone().text());
+  assert.deepEqual(binding.database.prepare('SELECT item_id,warehouse_id,item_name,unit,lot_number,quantity FROM inventory_movements ORDER BY rowid').all(), [
+    {item_id: 'A', warehouse_id: 'W', item_name: 'Synthetic Part', unit: 'عدد', lot_number: 'LOT-1', quantity: 2},
+    {item_id: 'BLANK', warehouse_id: 'W', item_name: 'Synthetic Part', unit: 'عدد', lot_number: '', quantity: 1},
+  ]);
+  assert.equal(binding.database.prepare('SELECT COUNT(*) n FROM audit_events').get().n, 2);
+  assert.equal(binding.database.prepare("SELECT current_qty q FROM inventory_items WHERE id='A'").get().q, 8);
+  assert.equal(binding.database.prepare("SELECT current_qty q FROM inventory_items WHERE id='BLANK'").get().q, 2);
+}));
+
+test('WH03 actual authenticated API rechecks Lot identity after another connection commits a change', () => fixture('wh03-lot-race', async file => {
+  stock('A');
+  const originalBatch = binding.batch.bind(binding);
+  let externalState;
+  binding.batch = statements => {
+    if (!externalState && statements.some(statement => /^UPDATE inventory_items SET current_qty = current_qty/.test(statement.sql))) {
+      const external = new SqliteBinding(fileURLToPath(file));
+      try { external.database.prepare("UPDATE inventory_items SET lot_number='LOT-CHANGED' WHERE id='A'").run(); }
+      finally { external.close(); }
+      externalState = snapshot();
+    }
+    return originalBatch(statements);
+  };
+  const response = await post(movement());
+  const body = await response.json();
+  assert.ok(externalState, 'authorized request must reach the actual stock transaction after preflight');
+  assert.equal(response.status, 409, JSON.stringify(body));
+  assert.match(body.error, /موجودی.*هم‌زمان/);
+  const afterState = snapshot();
+  assert.deepEqual(afterState, externalState, 'rejected request must preserve the externally committed Lot and all tables/schema/revisions');
+  assert.equal(binding.database.prepare("SELECT current_qty q FROM inventory_items WHERE id='A'").get().q, 10);
+  assert.equal(binding.database.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n, 0);
+  assert.equal(binding.database.prepare('SELECT COUNT(*) n FROM audit_events').get().n, 0);
+  results.push({id: 'wh03-lot-race', status: response.status, actualExternalConnection: true,
+    beforeSha256: digest(externalState), afterSha256: digest(afterState), unchanged: digest(externalState) === digest(afterState)});
+}));
 
 after(() => {
   writeFileSync(new URL('results.json', output), JSON.stringify({actualRoute: 'app/api/warehouses/route.ts', actualAuth: 'db/auth.ts',
