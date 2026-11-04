@@ -1,7 +1,8 @@
-import test from 'node:test';
+import test, {after} from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {readFileSync,readdirSync} from 'node:fs';
+import {mkdirSync,readFileSync,readdirSync,writeFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 import ts from 'typescript';
 const root=new URL('../',import.meta.url),data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');let db,actor,denied='',beforeCommit;
 const adapter={prepare(sql){let args=[];return{sql,bind(...v){args=v;return this},async first(){return db.prepare(sql).get(...args)||null},async all(){return{results:db.prepare(sql).all(...args)}},async run(){return db.prepare(sql).run(...args)}}},async batch(ss){if(beforeCommit&&ss.some(s=>s.sql.includes('INSERT INTO operation_requests'))){let f=beforeCommit;beforeCommit=null;f()}db.exec('BEGIN');try{let out=[];for(const s of ss)out.push(await (/^\s*(SELECT|PRAGMA)/.test(s.sql)?s.all():s.run()));db.exec('COMMIT');return out}catch(e){db.exec('ROLLBACK');throw e}}};
@@ -15,6 +16,27 @@ const line={catalogItemId:'C',itemName:'قطعه',unit:'عدد',quantity:2,wareh
 const post=(payload,key=crypto.randomUUID())=>api.POST(new Request('http://localhost/api/purchase-requests',{method:'POST',headers:{'Idempotency-Key':key},body:JSON.stringify(payload)}));
 async function create(items=[line],key){const r=await post({action:'create',items},key);assert.equal(r.status,201,await r.clone().text());return (await r.json()).purchaseRequest}
 const stored=id=>JSON.parse(db.prepare('SELECT items FROM purchase_requests WHERE id=?').get(id).items);
+const pur01Evidence=[];
+function databaseSnapshot(){
+ return {
+  schema:db.prepare("SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name").all(),
+  tables:db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all()
+   .map(({name})=>[name,db.prepare('SELECT * FROM "'+name.replaceAll('"','""')+'" ORDER BY rowid').all()]),
+ };
+}
+const snapshotDigest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
+async function assertRejectedIdentity(id,payload,message){
+ const before=databaseSnapshot(),response=await post(payload),body=await response.json(),afterState=databaseSnapshot();
+ assert.equal(response.status,400,JSON.stringify(body));assert.match(body.error,message);
+ assert.deepEqual(afterState,before,'identity rejection must preserve all tables, schema and technical revisions');
+ assert.equal(globalThis.__purchase.attachmentCalls,0);assert.equal(globalThis.__purchase.smsCalls,0);
+ pur01Evidence.push({id,status:response.status,error:body.error,beforeSha256:snapshotDigest(before),afterSha256:snapshotDigest(afterState),unchanged:true});
+}
+after(()=>{
+ const directory=new URL('output/pur01-release-next-20261104/',root);mkdirSync(directory,{recursive:true});
+ writeFileSync(new URL('api-identity-checks.json',directory),JSON.stringify({actualRoute:'app/api/purchase-requests/route.ts',sqlite:'node:sqlite real transactions in existing adapter',auth:'existing fixture stub',smsAndAttachments:'existing fixture stubs',synthetic:true,productionWrites:0,cases:pur01Evidence},null,2)+'\n');
+ db?.close();
+});
 // Synthetic historical documents remain unversioned and keep their old receipt semantics.
 async function historical(items){
  const id='OLD-'+crypto.randomUUID();
@@ -25,6 +47,49 @@ async function historical(items){
 
 test('actual create derives canonical snapshot and stable line ID, never trusts name/code',async()=>{fixture();const r=await create([{...line,itemName:'tampered',itemCode:'wrong'}]);const [s]=stored(r.id);assert.equal(s.catalogItemId,'C');assert.equal(s.itemCode,'EC1');assert.equal(s.itemName,'قطعه');assert.equal(s.unit,'عدد');assert.equal(s.snapshotVersion,1);assert.ok(s.lineId)});
 test('actual API invalid/inactive ID, unit mismatch and duplicate reject whole operation',async()=>{for(const items of [[{...line,catalogItemId:'missing'}],[{...line,unit:'kg'}],[line,line]]){fixture();assert.equal((await post({action:'create',items})).status,400);assert.equal(db.prepare('SELECT count(*) n FROM purchase_requests').get().n,0)}fixture();db.exec("UPDATE inventory_catalog SET is_active=0 WHERE id='C'");assert.equal((await post({action:'create',items:[line]})).status,400)});
+test('PUR01 rejects forged selected identities and mixed requests without changing the complete database',async()=>{
+ for(const [id,items,message,setup] of [
+  ['unknown',[{...line,catalogItemId:'MISSING',freeTextVersion:1}],/کالای پایه معتبر/],
+  ['inactive',[line],/کالای پایه معتبر/,"UPDATE inventory_catalog SET is_active=0 WHERE id='C'"],
+  ['unit',[{...line,unit:'kg'}],/واحد.*مرجع/],
+  ['duplicate',[line,{...line,lineId:'FORGED-LINE'}],/تکراری/],
+  ['mixed',[line,{...line,catalogItemId:'MISSING',freeTextVersion:1}],/کالای پایه معتبر/],
+ ]){
+  fixture();if(setup)db.exec(setup);
+  await assertRejectedIdentity(id,{action:'create',items:items.map(item=>({...item,attachmentName:'never.txt',attachmentData:'data:text/plain;base64,QQ=='})),attachment:{name:'never.txt',type:'text/plain',data:'data:text/plain;base64,QQ=='}},message);
+ }
+});
+test('PUR01 selected master overrides forged display snapshots and cannot acquire the free-item policy',async()=>{
+ fixture();const masterBefore=db.prepare('SELECT * FROM inventory_catalog ORDER BY id').all();
+ const request=await create([{...line,itemName:'FORGED-NAME',itemCode:'FORGED-CODE',snapshotVersion:999,freeTextVersion:1,lineId:'FORGED-LINE'}]);
+ const [saved]=stored(request.id);
+ assert.equal(saved.catalogItemId,'C');assert.equal(saved.itemName,'قطعه');assert.equal(saved.itemCode,'EC1');assert.equal(saved.unit,'عدد');assert.equal(saved.snapshotVersion,1);
+ assert.equal(saved.freeTextVersion,undefined);assert.ok(saved.lineId);assert.notEqual(saved.lineId,'FORGED-LINE');
+ assert.deepEqual(db.prepare('SELECT * FROM inventory_catalog ORDER BY id').all(),masterBefore);
+ assert.equal(db.prepare('SELECT count(*) n FROM inventory_items').get().n,0);assert.equal(db.prepare('SELECT count(*) n FROM inventory_movements').get().n,0);
+ const history=db.prepare('SELECT after_data FROM purchase_request_history WHERE purchase_request_id=?').get(request.id);
+ assert.equal(JSON.parse(JSON.parse(history.after_data).items)[0].catalogItemId,'C');
+ pur01Evidence.push({id:'canonical-selected-master',status:201,catalogItemId:saved.catalogItemId,itemCode:saved.itemCode,snapshotVersion:saved.snapshotVersion,freePolicyAssigned:false,masterUnchanged:true});
+});
+test('PUR01 linked edit cannot remove its master ID by forging a free-item marker',async()=>{
+ fixture();const request=await create(),[saved]=stored(request.id);
+ globalThis.__purchase.attachmentCalls=0;globalThis.__purchase.smsCalls=0;
+ await assertRejectedIdentity('linked-edit-drop-id',{action:'edit-request',id:request.id,items:[{...saved,catalogItemId:'',freeTextVersion:1}],editComment:'identity tamper'},/کالای پیوندشده.*کالای پایه/);
+});
+test('PUR01 master changes after preflight survive an atomic rejection of the new request',async()=>{
+ for(const [id,mutation] of [['code',"UPDATE inventory_catalog SET code='CHANGED' WHERE id='C'"],['inactive',"UPDATE inventory_catalog SET is_active=0 WHERE id='C'"]]){
+  fixture();let changedState;
+  // Existing adapter hook models a change before BEGIN on this same connection;
+  // this is not evidence of independent host connections or authentication.
+  beforeCommit=()=>{db.exec(mutation);changedState=databaseSnapshot();};
+  const response=await post({action:'create',items:[line]}),body=await response.json();
+  assert.ok(changedState,'valid selected identity must reach the stock/document transaction');
+  assert.equal(response.status,409,JSON.stringify(body));assert.match(body.error,/هم‌زمان.*تغییر/);
+  const afterState=databaseSnapshot();assert.deepEqual(afterState,changedState,'rollback must preserve the intervening master change and every technical revision');
+  assert.equal(db.prepare('SELECT count(*) n FROM purchase_requests').get().n,0);assert.equal(db.prepare('SELECT count(*) n FROM operation_requests').get().n,0);
+  pur01Evidence.push({id:'preflight-'+id,status:response.status,sameConnectionHook:true,beforeSha256:snapshotDigest(changedState),afterSha256:snapshotDigest(afterState),unchanged:true});
+ }
+});
 test('retained edit and committed replay preserve snapshot after master change/deactivation',async()=>{fixture();const key=crypto.randomUUID(),payload={action:'create',items:[line]},r=await create([line],key),s=stored(r.id)[0];db.exec("UPDATE inventory_catalog SET name='rename',is_active=0 WHERE id='C'");assert.equal((await post(payload,key)).headers.get('Idempotency-Status'),'replayed');const response=await post({action:'edit-request',id:r.id,items:[{...s,itemName:'forged',quantity:3}],editComment:'edit'});assert.equal(response.status,200,await response.text());assert.equal(stored(r.id)[0].itemName,'قطعه');assert.equal(stored(r.id)[0].quantity,3);assert.equal((await post({action:'edit-request',id:r.id,items:[{...s,catalogItemId:'missing'}]})).status,400)});
 test('master race rolls back claim and document atomically; historical services stay unlinked',async()=>{fixture();beforeCommit=()=>db.exec("UPDATE inventory_catalog SET base_unit='kg' WHERE id='C'");assert.equal((await post({action:'create',items:[line]})).status,409);assert.equal(db.prepare('SELECT count(*) n FROM purchase_requests').get().n,0);assert.equal(db.prepare('SELECT count(*) n FROM operation_requests').get().n,0);const r=await historical([{itemName:'خدمات تعمیر',unit:'خدمت',quantity:1,warehouseId:'W'}]);assert.equal(stored(r.id)[0].catalogItemId,undefined);assert.equal(stored(r.id)[0].itemName,'خدمات تعمیر')});
 test('linked receiving never merges same-name unlinked stock and carries exact ID; replay once',async()=>{fixture();const r=await create();db.prepare("UPDATE purchase_requests SET status='purchased' WHERE id=?").run(r.id);db.exec("INSERT INTO inventory_items(id,warehouse_id,item_name,unit,lot_number,current_qty) VALUES('legacy','W','قطعه','عدد','L',7)");actor.id='usr-ghavamzadeh';const payload={action:'mark-received',id:r.id,lots:{0:'L'}},key=crypto.randomUUID();let res=await post(payload,key);assert.equal(res.status,200,await res.text());assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='legacy'").get().q,7);assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE catalog_item_id='C'").get().q,2);res=await post(payload,key);assert.equal(res.headers.get('Idempotency-Status'),'replayed');assert.equal(db.prepare('SELECT count(*) n FROM inventory_movements').get().n,1)});

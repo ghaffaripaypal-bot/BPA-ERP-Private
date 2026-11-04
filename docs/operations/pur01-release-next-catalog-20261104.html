@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>PUR-01 — انتخاب کالای پایه و کنترل شناسه</title>
+  <style>
+    @font-face{font-family:Vazir;src:url('../../public/fonts/Vazir.ttf')}
+    *{box-sizing:border-box}body{font-family:Vazir,sans-serif;direction:rtl;text-align:right;max-width:1040px;margin:32px auto;padding:20px;line-height:1.95;color:#183142;background:white}
+    h1,h2{color:#15536a}h1{font-size:26px}h2{font-size:20px;margin-top:28px}p{margin:12px 0}
+    table{border-collapse:collapse;width:100%;margin:18px 0}th,td{padding:10px;border-bottom:1px solid #d7e2e9;text-align:right;vertical-align:top}th{background:#edf4f7}
+    code{direction:ltr;unicode-bidi:isolate;overflow-wrap:anywhere;font-size:.92em}a{color:#155f87;overflow-wrap:anywhere}.note{padding:14px;background:#fff5dc;border-right:4px solid #d99a12}
+    @media(max-width:600px){body{margin:8px auto;padding:14px}h1{font-size:22px}th,td{padding:7px;font-size:13px}}
+  </style>
+</head>
+<body>
+  <h1>PUR-01 — انتخاب کالای پایه و کنترل شناسه</h1>
+  <p>۱۳ آبان ۱۴۰۵ / ۲۰۲۶-۱۱-۰۴؛ شاخهٔ <code>codex/release-next</code>، پایهٔ <code>98d2fb17</code>؛ تحویل محلی <code>bpa_erp-apk.3.1.3</code>.</p>
+  <p>انتخاب کالای موجود پیش‌تر با شناسهٔ <code>catalogItemId</code> پیاده شده بود؛ نام، کد و واحد از کالای پایه خوانده می‌شوند. رفتار درخواست کالای تعریف‌نشده نیز با تصمیم صریح قبلی مالک و کامیت <code>93218c68</code> مجاز شده بود: نام و واحد آزاد در درخواست، تعریف پایه فقط هنگام رسید مثبت انبار. هر دو فرزند <code>.3.1.1</code> و <code>.3.1.2</code> بسته‌اند و در این کار بازگشایی یا دوباره پیاده‌سازی نشدند.</p>
+  <p class="note">این تحویل فقط تست و مستندسازی مسیر «کالای موجودِ انتخاب‌شده» است. runtime و قاعدهٔ کالای تعریف‌نشده تغییر نکردند. پرسش ثبت‌شده برای مالک هنوز باز است: استثنای درخواست کالای تعریف‌نشده باقی بماند، یا برای همهٔ درخواست‌های تازه انتخاب کالای پایه اجباری شود؟ نتیجهٔ تست‌های این سند مستقل از پاسخ آن پرسش است.</p>
+  <p>در قرارداد فعلی، مسیر آزاد حتی نام همسان یک master موجود را نیز می‌پذیرد و هنگام رسید، مرجع فعال و سازگار را استفاده می‌کند. پس این سند ادعا نمی‌کند تمام کالاهای موجود الزاماً با شناسه درخواست می‌شوند. محدودکردن مسیر آزاد به نام واقعاً تعریف‌نشده، یا حذف کامل آن، تصمیم و تغییر جداگانه می‌خواهد؛ کل درخواست PUR-01 هنوز تکمیل‌شده معرفی نمی‌شود.</p>
+
+  <h2>رابط واقعی و درخواست ارسالی</h2>
+  <p>خود <code>PurchaseView</code> با fixture موجود محلی در عرض‌های ۱۴۴۰ و ۳۹۰ اجرا شد. انتخاب گزینهٔ «EC1 — قطعه آزمایشی — عدد» شناسهٔ <code>C</code> را در وضعیت فرم می‌گذارد؛ نام فقط‌خواندنی و واحد مرجع قفل است. پس از تغییر مستقیم DOM نام و واحد و تزریق کنترل‌های پنهان با شناسهٔ ناموجود، payload واقعی ساخته‌شده توسط فرم همچنان <code>catalogItemId=C</code>، کد <code>EC1</code>، نام و واحد مرجع، مقدار ۲ و مقصد <code>W</code> داشت.</p>
+  <p>فقط fetch درخواست POST در fixture محلی ضبط شد و پاسخ مصنوعی <code>LOCAL_CAPTURE_ONLY</code> گرفت؛ سرور زنده یا عملیات تجاری فراخوانی نشد. این آزمون ثابت می‌کند دست‌کاری کنترل‌های نمایشی، وضعیت انتخاب معتبر را عوض نمی‌کند. درخواست مستقیم با واحد جعلی جداگانه در سرور رد می‌شود؛ این دو قرارداد با هم خلط نشده‌اند.</p>
+  <p><a href="../../output/pur01-release-next-20261104/selected-master-1440.png">تصویر انتخاب دسکتاپ</a>، <a href="../../output/pur01-release-next-20261104/selected-master-390.png">تصویر انتخاب گوشی</a> و <a href="../../output/pur01-release-next-20261104/ui-identity-checks.json">payloadهای ضبط‌شده</a>.</p>
+
+  <h2>کنترل API و حفظ تمام بانک در درخواست ردشده</h2>
+  <p>از fixture قبلی <code>purchase-catalog-api.test.mjs</code> استفاده شد؛ loader یا harness دوم ساخته نشد. خود مسیر فعلی <code>/api/purchase-requests</code>، helperهای هویت و تراکنش SQLite روی دادهٔ مصنوعی اجرا شدند. احراز هویت، SMS و پیوست در همین fixture قبلی stub هستند؛ این آزمون‌ها اثبات نشست واقعی، مجوز زنده یا تراکنش مستقل میزبان نیستند.</p>
+  <table>
+    <thead><tr><th>سناریو</th><th>نتیجهٔ مشاهده‌شده</th></tr></thead>
+    <tbody>
+      <tr><td>شناسهٔ ناموجود همراه marker کالای آزاد؛ شناسهٔ غیرفعال؛ واحد خلاف مرجع؛ شناسهٔ تکراری؛ دستهٔ معتبر و نامعتبر</td><td><code>400</code> با پیام فارسی مربوط به کالای پایه، واحد یا تکرار. snapshot تمام جدول‌ها، schema و revisionهای فنی عیناً ثابت؛ شمارنده‌های پیوست و SMS صفر.</td></tr>
+      <tr><td>نام، کد، snapshot و marker جعلی با شناسهٔ معتبر</td><td><code>201</code> با شناسهٔ <code>C</code> و snapshot مرجع نسخهٔ ۱؛ نام و کد جعلی ذخیره نشدند، marker آزاد حذف شد و شناسهٔ ردیف تازه توسط سرور ساخته شد. master و موجودی تغییر نکردند.</td></tr>
+      <tr><td>حذف شناسهٔ کالای پایه از ردیف پیوندشده هنگام ویرایش با marker آزاد جعلی</td><td><code>400</code> و پیام انتخاب کالای پایهٔ دیگر؛ snapshot کامل تمام بانک و revisionها ثابت ماند.</td></tr>
+      <tr><td>تغییر کد یا غیرفعال‌شدن master پس از پیش‌بررسی</td><td>با hook موجود adapter و همان اتصال، تغییر پیش از BEGIN اعمال شد؛ درخواست جدید <code>409</code> گرفت و rollback کرد. snapshot پس از تغییر بیرونی با پس از رد برابر بود؛ تغییر بیرونی حفظ و تعداد سند و claim صفر ماند.</td></tr>
+    </tbody>
+  </table>
+  <p>مقایسهٔ کامل شامل جدول‌های عملیاتی و فنی است؛ جدولی برای سبزشدن تست حذف نشد. در سناریوهای race، نقطهٔ مقایسه پس از تغییر master است؛ حفظ آن تغییر با نادیده‌گرفتن آن اشتباه نشده است. این hook بازتولید رقابت زمانی در fixture است و اتصال مستقل یا هم‌زمانی میزبان را اثبات نمی‌کند.</p>
+  <p><a href="../../output/pur01-release-next-20261104/api-identity-checks.json">نتیجهٔ ماتریس و هش snapshotها</a>.</p>
+
+  <h2>اعتبارسنجی محلی و دامنهٔ شمارش</h2>
+  <p>خط مبنا: ۶۱ تست در چهار فایل API/فرم/parser و یک تست مرورگر در هر دو عرض، همه موفق. چهار تست API و یک تست مرورگر اضافه شد. اجرای نهایی همان چهار فایل: ۶۵ موفق، صفر شکست و صفر کنارگذاری؛ کل فایل مرورگر: ۲ موفق، صفر شکست و صفر کنارگذاری. اجراهای موقت و خط مبنا به جمع نهایی اضافه نشده‌اند.</p>
+  <p>ESLint هر دو فایل تست با قواعد اصلی موفق است؛ متن همین دو فایل از HEAD پایه نیز مستقل موفق بود. <code>git diff --check</code> موفق است و مسیرهای <code>app</code>، <code>db</code> و <code>deployment</code> تغییری ندارند. نقص تازهٔ runtime بازتولید نشد؛ این کار ادعای رفع نقص تازه، پاس‌شدن build/typecheck یا مجموعهٔ کامل پروژه ندارد.</p>
+  <p>شواهد: <a href="../../output/pur01-release-next-20261104/baseline-api.log">۶۱ تست خط مبنا</a>، <a href="../../output/pur01-release-next-20261104/baseline-browser.log">مرورگر خط مبنا</a>، <a href="../../output/pur01-release-next-20261104/final-api.log">۶۵ تست نهایی</a>، <a href="../../output/pur01-release-next-20261104/final-browser.log">۲ تست نهایی مرورگر</a>، <a href="../../output/pur01-release-next-20261104/eslint-focused.log">ESLint</a> و <a href="../../output/pur01-release-next-20261104/review-manifest.json">manifest بازبینی</a>.</p>
+
+  <h2>تحویل، Beads و مرز اجرا</h2>
+  <p>commit فقط محلی پس از بازبینی root ثبت می‌شود؛ هش و شواهد در کارت <code>bpa_erp-apk.3.1.3</code> می‌آیند. فرزند فقط برای همین دامنه بسته می‌شود. والد <code>bpa_erp-apk.3.1</code> برای معیارهای گسترده‌تر، پرسش باز مالک و پذیرش انتشار باز می‌ماند.</p>
+  <p>هیچ push، merge، انتشار، تماس با سایت یا بانک زنده، نشست واقعی، تغییر دادهٔ واقعی، master/BOM، رسید واقعی، schema، تاریخچه، AC06 apply، پیامک یا تطبیق خودکار سوابق قدیمی انجام نشد. قواعد موجود کالای تعریف‌نشده، رسید و مجوزها حفظ شدند. پذیرش زنده انجام نشده است.</p>
+</body>
+</html>
