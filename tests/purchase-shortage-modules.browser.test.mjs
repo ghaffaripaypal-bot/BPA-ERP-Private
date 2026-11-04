@@ -12,12 +12,12 @@ test('module source filter preserves one shared shortage and exact purchase draf
   assert.equal(await shared.count(),1);assert.match(await shared.innerText(),/ماژول الف · DT1/);assert.match(await shared.innerText(),/ماژول ب · DT1/);assert.match(await shared.innerText(),/ماژول ج · DT2/);
   assert.equal(await page.getByText('نسخه فعال اشتباه',{exact:true}).count(),0);assert.equal(await shared.getByTitle('مقدار دقیق کسری: 0.7 عدد').count(),1);
   await filter.selectOption('ماژول ب');assert.equal(await shared.count(),1);assert.equal(await page.getByRole('row').filter({hasText:'MEASURED'}).count(),0);
-  await shared.getByRole('checkbox').check();await page.getByRole('button',{name:'ثبت درخواست خرید برای کسری',exact:true}).click();
+  await shared.getByRole('checkbox').check();await page.getByRole('button',{name:/^ثبت درخواست خرید برای کسری · [۰-۹]+ قلم$/}).click();
   const [draft]=JSON.parse(await page.getByLabel('پیش‌نویس خرید').textContent());assert.equal(draft.quantity,1);assert.equal(draft.expectedShortage,.7);assert.deepEqual(draft.workOrderIds,['O1','O2']);
   await filter.selectOption('ماژول / مرحله نامشخص');assert.equal(await page.getByRole('row').filter({hasText:'UNKNOWN'}).count(),1);assert.equal(await shared.count(),0);
   await page.getByRole('combobox').first().selectOption('O1');assert.equal(await page.getByRole('row').filter({hasText:'UNKNOWN'}).count(),0);
   await page.getByRole('combobox').first().selectOption('all');await filter.selectOption('all');await shared.getByRole('checkbox').uncheck();
-  const measured=page.getByRole('row').filter({hasText:'MEASURED'});await measured.getByRole('checkbox').check();await page.getByRole('button',{name:'ثبت درخواست خرید برای کسری',exact:true}).click();
+  const measured=page.getByRole('row').filter({hasText:'MEASURED'});await measured.getByRole('checkbox').check();await page.getByRole('button',{name:/^ثبت درخواست خرید برای کسری · [۰-۹]+ قلم$/}).click();
   assert.equal(JSON.parse(await page.getByLabel('پیش‌نویس خرید').textContent())[0].quantity,.1234567);
   assert.equal(await page.evaluate(()=>window.__reads),1);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);assert.deepEqual(errors,[]);
   await page.screenshot({path:`output/purchase-shortage-modules-20261103/ui-${width}.png`,fullPage:true});await page.close();

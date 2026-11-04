@@ -95,7 +95,7 @@ test("purchase focus and multi-plan/multi-order contexts require explicit intera
               (result, name) =>
                 result.replace(`function ${name}(`, `export function ${name}(`),
               source,
-            );
+            ).replace('const ProductionDossierView = lazy(', 'export const ProductionDossierView = lazy(');
         },
       },
     ],
@@ -189,19 +189,23 @@ test("purchase focus and multi-plan/multi-order contexts require explicit intera
           return {
             formVisible: Boolean(form.offsetWidth || form.offsetHeight || form.getClientRects().length),
             scrollCalls: globalThis.__purchaseScrollCalls,
-            activePlaceholder: active?.getAttribute?.('placeholder') || '',
+            activeTag: active?.tagName || '',activeText:active?.childNodes?.[0]?.textContent?.trim()||'',activeInReview:Boolean(active?.closest('.form-review')),activeHtml:active?.outerHTML?.slice(0,500),firstHtml:[...form.querySelectorAll('input,select,textarea,button')].find(node=>!node.matches(':disabled')&&node.getClientRects().length>0)?.outerHTML?.slice(0,500),
+            activeInside: form.contains(active),
+            activeVisible: Boolean(active?.getClientRects().length),
+            activeIsFirst: active === [...form.querySelectorAll('input,select,textarea,button')].find(node=>!node.matches(':disabled')&&node.getClientRects().length>0),
             activeDisabled: Boolean(active?.disabled),
           };
         })()`,
       ),
     "post-commit purchase form scroll",
   );
+  console.log('FOCUS_OPENED',JSON.stringify(opened));
   assert.equal(opened.formVisible, true, "the new-request form is visibly mounted");
   assert.equal(opened.activeDisabled, false, "focus never targets a disabled control");
   assert.equal(
-    opened.activePlaceholder,
-    "نام کالا",
-    "post-commit focus targets the first visible enabled item-name input",
+    opened.activeTag,
+    "BUTTON",
+    "post-commit focus targets the first visible enabled form control",
   );
 
   await evaluate(client, clickNewRequest);
@@ -211,12 +215,18 @@ test("purchase focus and multi-plan/multi-order contexts require explicit intera
         client,
         `globalThis.__purchaseScrollCalls >= 2 && ({
           scrollCalls: globalThis.__purchaseScrollCalls,
-          activePlaceholder: document.activeElement?.getAttribute?.('placeholder') || '',
+          activeTag: document.activeElement?.tagName || '',
+          activeText: document.activeElement?.childNodes?.[0]?.textContent?.trim()||'',
+          activeInReview: Boolean(document.activeElement?.closest('.form-review')),
+          activeInside: document.getElementById('purchase-new-request').contains(document.activeElement),
+          activeVisible: Boolean(document.activeElement?.getClientRects().length),
+          activeDisabled: Boolean(document.activeElement?.disabled),
+          activeIsFirst: document.activeElement === [...document.querySelectorAll('#purchase-new-request input,#purchase-new-request select,#purchase-new-request textarea,#purchase-new-request button')].find(node=>!node.matches(':disabled')&&node.getClientRects().length>0),
         })`,
       ),
     "already-open repeated click scroll and focus",
   );
-  assert.equal(repeated.activePlaceholder, "نام کالا");
+  assert.equal(repeated.activeTag, "BUTTON");
 
   await evaluate(
     client,
@@ -239,13 +249,20 @@ test("purchase focus and multi-plan/multi-order contexts require explicit intera
         client,
         `globalThis.__purchaseScrollCalls >= 3 && ({
           mounted: Boolean(document.getElementById('purchase-new-request')),
-          activePlaceholder: document.activeElement?.getAttribute?.('placeholder') || '',
+          activeTag: document.activeElement?.tagName || '',
+          activeText: document.activeElement?.childNodes?.[0]?.textContent?.trim()||'',
+          activeInReview: Boolean(document.activeElement?.closest('.form-review')),
+          activeInside: document.getElementById('purchase-new-request').contains(document.activeElement),
+          activeVisible: Boolean(document.activeElement?.getClientRects().length),
+          activeDisabled: Boolean(document.activeElement?.disabled),
+          activeIsFirst: document.activeElement === [...document.querySelectorAll('#purchase-new-request input,#purchase-new-request select,#purchase-new-request textarea,#purchase-new-request button')].find(node=>!node.matches(':disabled')&&node.getClientRects().length>0),
         })`,
       ),
     "reopened purchase form scroll and focus",
   );
   assert.equal(reopened.mounted, true);
-  assert.equal(reopened.activePlaceholder, "نام کالا");
+  assert.equal(reopened.activeTag, "BUTTON");
+  for(const state of [opened,repeated,reopened]){assert.equal(state.activeInside,true);assert.equal(state.activeVisible,true);assert.equal(state.activeDisabled,false);assert.equal(state.activeIsFirst,true);assert.equal(state.activeInReview,true);assert.equal(state.activeText,'ردیف ۱: نام و واحد کالا را وارد کنید یا کالای پایه را انتخاب کنید.');}
 
   const operationalUrl = `http://127.0.0.1:${viteAddress.port}/tests/fixtures/operational-selection.html`;
   await client.send("Page.navigate", { url: operationalUrl });

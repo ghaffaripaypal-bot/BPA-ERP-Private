@@ -1,0 +1,363 @@
+{
+  "date": "2026-11-04",
+  "branch": "codex/release-next",
+  "baseCommit": "f61e695112255b3197d9d0218e2603135640b0e1",
+  "parents": [
+    "bpa_erp-apk.3.4",
+    "bpa_erp-apk.3.5"
+  ],
+  "localChildren": [
+    "bpa_erp-apk.3.4.2",
+    "bpa_erp-apk.3.5.6"
+  ],
+  "ownerDecisions": {
+    "bpa_erp-apk.8.23": "Fixed agreed 3/7/10; configurability explicitly excluded, not implemented",
+    "bpa_erp-apk.8.24": "Manual authorized warehouse selection; default requirement explicitly excluded, not implemented"
+  },
+  "criteria": [
+    {
+      "id": "PUR-04-AC01",
+      "requirement": "انتخاب ردیف و انتخاب همهٔ اقلام مجاز نمایان",
+      "disposition": "موجود؛ مرورگر واقعی دو عرض",
+      "acceptance": "local"
+    },
+    {
+      "id": "PUR-04-AC02",
+      "requirement": "شمار فارسی در نام قابل‌دسترسی دکمه، صفر انتخاب غیرفعال",
+      "disposition": "اصلاح محلی با RED/GREEN",
+      "acceptance": "local"
+    },
+    {
+      "id": "PUR-04-AC03",
+      "requirement": "هویت، واحد، مقدار و ارجاع دقیق؛ شمارشی رو به بالا و وزن دقیق",
+      "disposition": "موجود؛ مقصد دستی مجاز طبق تصمیم 8.24؛ الزام پیش‌فرض خارج از دامنه",
+      "acceptance": "local"
+    },
+    {
+      "id": "PUR-04-AC04",
+      "requirement": "مقدار قابل ویرایش و کنترل سقف هر دستور",
+      "disposition": "موجود؛ آزمون API و مرورگر",
+      "acceptance": "local"
+    },
+    {
+      "id": "PUR-04-AC05",
+      "requirement": "source_type و workOrderIds قطعی",
+      "disposition": "موجود؛ آزمون واقعی API/SQLite",
+      "acceptance": "local"
+    },
+    {
+      "id": "PUR-04-AC06",
+      "requirement": "ارجاع دستور در جزئیات",
+      "disposition": "موجود؛ خواندن با دامنهٔ دسترسی مستقل",
+      "acceptance": "local"
+    },
+    {
+      "id": "PUR-04-AC07",
+      "requirement": "درخواست باز، replay و منع پوشش اضافی اتمی",
+      "disposition": "موجود؛ هم‌زمانی، بازگشت تراکنش و دریافت جزئی",
+      "acceptance": "local"
+    },
+    {
+      "id": "PUR-05-AC01",
+      "requirement": "پیش‌پر رسید با اصل خرید، مانده، مقصد و ارجاع",
+      "disposition": "موجود؛ فرزند بستهٔ 3.5.1 تکرار نشد",
+      "acceptance": "local"
+    },
+    {
+      "id": "PUR-05-AC02",
+      "requirement": "پیوند شناسهٔ ردیف درخواست، رسید و گردش",
+      "disposition": "موجود؛ اصل درخواست تغییرناپذیر",
+      "acceptance": "local"
+    },
+    {
+      "id": "PUR-05-AC03",
+      "requirement": "رسید جزئی و ماندهٔ دقیق",
+      "disposition": "موجود؛ دریافت دوباره و رقابت پوشش داده شد",
+      "acceptance": "local"
+    },
+    {
+      "id": "PUR-05-AC04",
+      "requirement": "تکمیل دریافت، وضعیت نهایی و لینک رسید",
+      "disposition": "موجود؛ تحویل و شمارش کلین‌روم مستقل ماند",
+      "acceptance": "local"
+    },
+    {
+      "id": "PUR-05-AC05",
+      "requirement": "سن وضعیت فعال، تأخیر و فیلتر؛ SLA ثابت مالک",
+      "disposition": "سن تقویمی افزوده شد؛ تنظیم‌پذیری طبق 8.23 خارج از دامنه",
+      "acceptance": "local"
+    },
+    {
+      "id": "PUR-05-AC06",
+      "requirement": "۲۲ مهر تا ۴ آبان: ۱۲ روز تقویمی",
+      "disposition": "آزمون SQL واقعی، مستقل از روزکاری SLA",
+      "acceptance": "local"
+    },
+    {
+      "id": "PUR-05-AC07",
+      "requirement": "اعلان مسئول بعدی بدون ارسال تکراری",
+      "disposition": "قاعدهٔ نهایی مالک: سقاییان هر۳، زمانی یک‌بار۷، قوام‌زاده هر۱۰ روز کاری؛ ساعت قبلی ثابت",
+      "acceptance": "local"
+    },
+    {
+      "id": "PUR-05-AC08",
+      "requirement": "۷ روز، آستانهٔ عمومی همهٔ مراحل نیست",
+      "disposition": "۳/۷/۱۰ ثابت طبق تصمیم مالک؛ تنظیمات جدید ساخته نشد",
+      "acceptance": "local"
+    }
+  ],
+  "polymer": {
+    "canonicalCatalogId": true,
+    "baseUnit": "کیلوگرم",
+    "shortage": 0.875,
+    "requested": 0.6,
+    "remaining": 0.275,
+    "noNewFormula": true,
+    "noPhysicalStockOnRequest": true,
+    "moldedPartRemainsInjection": true
+  },
+  "automated": {
+    "baseline": {
+      "unitFiles": 52,
+      "tests": 409,
+      "pass": 402,
+      "fail": 6,
+      "skipped": 1,
+      "log": "output/pur04-pur05-20261104/unit-baseline.log"
+    },
+    "finalUnit": {
+      "files": 52,
+      "tests": 447,
+      "pass": 447,
+      "fail": 0,
+      "skipped": 0,
+      "log": "output/pur04-pur05-20261104/unit-final.log"
+    },
+    "rawBrowser": {
+      "files": 19,
+      "tests": 26,
+      "pass": 22,
+      "fail": 4,
+      "skipped": 0,
+      "log": "output/pur04-pur05-20261104/browser-final.log"
+    },
+    "latestDistinctBrowser": {
+      "files": 19,
+      "tests": 26,
+      "pass": 26,
+      "fail": 0,
+      "skipped": 0,
+      "oneUninterruptedGreenRun": false,
+      "replacedFailedCases": 4,
+      "replacements": [
+        {
+          "file": "production-supply.browser.test.mjs",
+          "exit": 0,
+          "passed": true,
+          "timedOut": false,
+          "watchdogMs": 900000,
+          "tests": 2,
+          "skipped": 0,
+          "sourceUnchanged": true,
+          "sourceSha256": "3011084f674fa6f239c55341b10b6ef019b2dc90031d1ceebb4af041081c9da3",
+          "durationMs": 7245,
+          "log": "C:\\Users\\milad\\.codex\\worktrees\\release-next\\BPA ERP\\output\\pur04-pur05-20261104\\browser-retry\\production-supply.browser.test.mjs.log"
+        },
+        {
+          "file": "purchase-stability.browser.test.mjs",
+          "exit": 0,
+          "passed": true,
+          "timedOut": false,
+          "watchdogMs": 900000,
+          "tests": 1,
+          "skipped": 0,
+          "sourceUnchanged": true,
+          "sourceSha256": "0209c3dedc862ed45bdd61cd97d926c496ebe2f7143b94a0d919ad2ebaad42fc",
+          "durationMs": 23027,
+          "log": "C:\\Users\\milad\\.codex\\worktrees\\release-next\\BPA ERP\\output\\pur04-pur05-20261104\\browser-diagnostic\\purchase-stability.browser.test.mjs.log"
+        },
+        {
+          "file": "purchase-focus.browser.test.mjs",
+          "exit": 0,
+          "passed": true,
+          "timedOut": false,
+          "watchdogMs": 900000,
+          "tests": 1,
+          "skipped": 0,
+          "sourceUnchanged": true,
+          "sourceSha256": "c2afa1019b260e6dcae21e51a0a67f0d2236166411f2793ed07607a31cc71250",
+          "durationMs": 31361,
+          "log": "C:\\Users\\milad\\.codex\\worktrees\\release-next\\BPA ERP\\output\\dossier-selection-20261104\\browser-final\\purchase-focus.browser.test.mjs.log"
+        }
+      ],
+      "retainedPlanningHomeCases": 6,
+      "updatedPlanningWitness": {
+        "file": "planning-manual-refresh.browser.test.mjs",
+        "exit": 0,
+        "passed": true,
+        "timedOut": false,
+        "watchdogMs": 900000,
+        "tests": 6,
+        "skipped": 0,
+        "sourceUnchanged": true,
+        "sourceSha256": "430c533ff4d4f6f1c3a0436542fcbdf06d69b5f7be62c8c9f01d279ab75d54f0",
+        "durationMs": 67582,
+        "log": "C:\\Users\\milad\\.codex\\worktrees\\release-next\\BPA ERP\\output\\dossier-selection-20261104\\browser-final\\planning-manual-refresh.browser.test.mjs.log"
+      },
+      "separatePpcFix": {
+        "card": "bpa_erp-1s0",
+        "ownerAuthorization": "رفع محدود پرونده تولید، با کارت و commit محلی جدا مجاز است.",
+        "commit": "df4ec0031a38f190993b0ed40ffe16cda0dff2f4",
+        "summary": "output/dossier-selection-20261104/browser-final/summary.json",
+        "scopeOutsidePur": true
+      },
+      "externalRegression": null
+    },
+    "redLogs": [
+      "output/pur04-pur05-20261104/selection-count-red.log",
+      "output/pur04-pur05-20261104/status-age-red.log"
+    ],
+    "typecheck": {
+      "sourceDiagnostics": 5,
+      "newOwnedDiagnostics": 0,
+      "wholeProjectGreen": false,
+      "log": "output/pur04-pur05-20261104/typecheck-source.log"
+    },
+    "lint": {
+      "ownedFiles": 4,
+      "baselineErrors": 11,
+      "currentErrors": 11,
+      "newErrors": 0,
+      "baselineWarnings": 0,
+      "currentWarnings": 0,
+      "wholeProjectGreen": false,
+      "proof": "output/pur04-pur05-20261104/lint-comparison.json"
+    },
+    "review": "Independent source/fixture review found no P1/P2; final completed receipts reviewed separately"
+  },
+  "privateCopy": {
+    "sourceSha256": "6bf9e4cd2b1d12309d29e92c8eaa1e94e7b294308a4e6e81ed6f7b3d769cec3c",
+    "sourceHashAfter": "6bf9e4cd2b1d12309d29e92c8eaa1e94e7b294308a4e6e81ed6f7b3d769cec3c",
+    "schemaOnlyOnUniqueCopy": [
+      "0102_purchase_receipts.sql",
+      "0106_purchase_cleanroom_custody.sql"
+    ],
+    "originalTables": 139,
+    "originalRows": 22946,
+    "everyOriginalBusinessRowPreserved": true,
+    "exactMetadataExceptions": {
+      "operation_revision": 11,
+      "production_supply_revision": 7
+    },
+    "revisionPhases": [
+      {
+        "phase": "create",
+        "operationRevision": 1,
+        "productionSupplyRevision": 0,
+        "expected": [
+          1,
+          0
+        ]
+      },
+      {
+        "phase": "direct-mark-purchased",
+        "operationRevision": 1,
+        "productionSupplyRevision": 0,
+        "expected": [
+          1,
+          0
+        ]
+      },
+      {
+        "phase": "receipt",
+        "operationRevision": 4,
+        "productionSupplyRevision": 3,
+        "expected": [
+          4,
+          3
+        ]
+      },
+      {
+        "phase": "dispatch",
+        "operationRevision": 2,
+        "productionSupplyRevision": 2,
+        "expected": [
+          2,
+          2
+        ]
+      },
+      {
+        "phase": "counted-receive",
+        "operationRevision": 3,
+        "productionSupplyRevision": 2,
+        "expected": [
+          3,
+          2
+        ]
+      }
+    ],
+    "triggerSources": [
+      "0051_production_period_guards.sql",
+      "0091_production_supply.sql"
+    ],
+    "sourceOpenedWritable": false,
+    "httpSchemaUnchanged": true
+  },
+  "harnessRepairs": [
+    "Publisher SQL fixture packages registry source||file (0121 mapping), without runtime/migration changes",
+    "Actual runtime error exports and real cold getter binding; no request-time DDL restored",
+    "Obsolete cold schema tests now prove 503 on GET, existing 500 on POST, no DDL or business changes, controlled external 0044 repair and retry",
+    "Cold concurrency/replay/rollback and malformed schema preservation remain",
+    "Focus tests assert actual first FormReview issue button and current lazy const test-only exposure; all multi-order assertions retained",
+    "Stability conjunction is captured atomically then split into three assertions. Two earlier failures remain unexplained transient failures; no product-fix claim"
+  ],
+  "beads": {
+    "alreadyDone": "Closed descendants were inspected without reimplementation",
+    "alreadyClosed": {
+      "id": "bpa_erp-apk.3.5.2",
+      "implementationCommit": "0abd3c012d9e35a50167db6d847e7560c07d9db1",
+      "evidence": "Two current Windows raw full passes; existing cleanup implementation, no permanent flake-proof claim"
+    },
+    "proposedCloseAfterLocalCommit": [
+      "bpa_erp-apk.3.4.2",
+      "bpa_erp-apk.3.5.6"
+    ],
+    "remainOpen": [
+      "bpa_erp-apk.3.5.3"
+    ],
+    "parentReleaseGate": "No blanket parent closure from local tests"
+  },
+  "commit": "Exact owned local commit only after root review; final hash recorded in Beads",
+  "deployment": false,
+  "push": false,
+  "liveAcceptance": false,
+  "liveBusinessWrites": 0,
+  "smsSent": 0,
+  "freshReleaseBackupRestore": false,
+  "reportVisualQa": "output/pur04-pur05-20261104/report-visual-qa-final.json",
+  "ownedFiles": [
+    "app/components/ProductionSupplyPanel.tsx",
+    "app/lib/purchase-delay.mjs",
+    "app/lib/purchase-form.mjs",
+    "app/components/purchase-receipt.tsx",
+    "tests/purchase-shortage-api.test.mjs",
+    "tests/purchase-shortage-ui.browser.test.mjs",
+    "tests/purchase-actual-coverage-api.test.mjs",
+    "tests/node-host-purchase-receipts-migration.test.mjs",
+    "tests/purchase-cleanroom-recovery.test.mjs",
+    "tests/purchase-cold-schema-api.test.mjs",
+    "tests/purchase-shortage-modules.browser.test.mjs",
+    "tests/purchase-shortage-presentation.browser.test.mjs",
+    "tests/purchase-cleanroom-custody-api.test.mjs",
+    "tests/purchase-delay.test.mjs",
+    "tests/purchase-form.test.mjs",
+    "tests/purchase-receipts-api.test.mjs",
+    "tests/purchase-receipt-ui.test.mjs",
+    "tests/purchase-focus.browser.test.mjs",
+    "tests/purchase-stability.browser.test.mjs",
+    "docs/product/workflows.md",
+    "docs/qa/pur04-pur05-20261104.html",
+    "docs/qa/pur04-pur05-20261104.json"
+  ],
+  "preservedOutsideScope": "Original two report screenshots plus concurrent auth/daily-approval/report work excluded"
+}

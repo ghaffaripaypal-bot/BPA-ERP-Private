@@ -49,7 +49,7 @@ export function ProductionSupplyPanel({canCreatePurchase=false,onOpenPurchase,Da
    {canReserve&&chosen.map(o=><article className="panel" key={o.id}><div className="panel-head"><div><h3>{o.orderCode} · {o.productName}</h3><p>BOM {o.bomRevisionNo} · باقی‌مانده تولید {number(o.remainingTarget)} عدد</p></div><button className="secondary" disabled={busy} onClick={()=>void mutate('reserve',o.id)}>بازمحاسبه و رزرو</button><button className="secondary" disabled={busy} onClick={()=>{setCancelId(o.id);setReason('');}}>لغو باقی‌مانده دستور</button></div>{cancelId===o.id&&<form onSubmit={e=>{e.preventDefault();void mutate('cancel-order',o.id);}}><label>علت لغو<textarea required minLength={5} value={reason} onChange={e=>setReason(e.target.value)}/></label><button className="primary" disabled={busy}>لغو با حفظ سابقه و آزادسازی رزرو</button><button type="button" className="secondary" onClick={()=>setCancelId('')}>انصراف</button></form>}</article>)}
    {canReserve&&userId&&<InjectionSupplyDraft orders={orders} DatePicker={DatePicker} userId={userId} onSaved={()=>void refresh()}/>}
    {canCreatePurchase&&onOpenPurchase&&<MinimumPurchasePanel onOpenPurchase={onOpenPurchase}/>}
-   {canCreatePurchase&&onOpenPurchase&&<button className="primary" disabled={loading||busy||!selectedRows.length} onClick={()=>onOpenPurchase(purchaseDraft())}>ثبت درخواست خرید برای کسری</button>}
+   {canCreatePurchase&&onOpenPurchase&&<button className="primary" disabled={loading||busy||!selectedRows.length} onClick={()=>onOpenPurchase(purchaseDraft())}>ثبت درخواست خرید برای کسری<span> · {number(selectedRows.length)} قلم</span></button>}
   </div>}
  </section>;
 }

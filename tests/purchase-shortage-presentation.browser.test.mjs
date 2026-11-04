@@ -14,13 +14,13 @@ test('PUR06 exact tooltip, count draft, measured display, issue-row filter and R
   assert.equal(await page.getByTitle('مقدار دقیق کسری: 0.1234567 کیلوگرم').count(),1);
   await countRow.getByText('انتخاب برای خرید',{exact:true}).click();assert.equal(await countRow.getByRole('checkbox').isChecked(),true);
   assert.equal(await countRow.getByRole('checkbox').evaluate(el=>getComputedStyle(el.closest('label')).direction),'rtl');
-  await page.getByRole('button',{name:'ثبت درخواست خرید برای کسری',exact:true}).click();
+  await page.getByRole('button',{name:/^ثبت درخواست خرید برای کسری · [۰-۹]+ قلم$/}).click();
   const [draft]=JSON.parse(await page.getByLabel('پیش‌نویس خرید').textContent());assert.equal(draft.quantity,21);assert.equal(draft.expectedShortage,20.833333);
-  const weightRow=page.getByRole('row').filter({hasText:'WEIGHT'});await countRow.getByRole('checkbox').uncheck();await weightRow.getByRole('checkbox').check();await page.getByRole('button',{name:'ثبت درخواست خرید برای کسری',exact:true}).click();
+  const weightRow=page.getByRole('row').filter({hasText:'WEIGHT'});await countRow.getByRole('checkbox').uncheck();await weightRow.getByRole('checkbox').check();await page.getByRole('button',{name:/^ثبت درخواست خرید برای کسری · [۰-۹]+ قلم$/}).click();
   const [weight]=JSON.parse(await page.getByLabel('پیش‌نویس خرید').textContent());assert.equal(weight.quantity,.1234567);
   assert.equal(await page.getByRole('status').filter({hasText:'۲ ردیف نیازمند بررسی'}).count(),1);await page.getByRole('button',{name:'فقط ردیف‌های ناقص'}).click();
   assert.equal(await page.getByRole('row').filter({hasText:'COUNT'}).count(),0);assert.equal(await page.getByRole('row').filter({hasText:'کد کالا نامشخص است'}).count(),1);assert.equal(await page.getByRole('row').filter({hasText:'واحد مرجع نامشخص است'}).count(),1);
-  assert.equal(await page.getByRole('button',{name:'ثبت درخواست خرید برای کسری',exact:true}).isDisabled(),true);
+  assert.equal(await page.getByRole('button',{name:/^ثبت درخواست خرید برای کسری · [۰-۹]+ قلم$/}).isDisabled(),true);
   await page.getByLabel('جست‌وجوی قطعه یا کد').fill('بی‌کد');assert.equal(await page.getByRole('row').filter({hasText:'واحد مرجع نامشخص است'}).count(),0);await page.getByLabel('جست‌وجوی قطعه یا کد').fill('');
   await page.getByRole('combobox').first().selectOption('HEALTHY');assert.equal(await page.getByRole('row').filter({hasText:'کد کالا نامشخص است'}).count(),0);
   await page.getByRole('button',{name:'نمایش همهٔ ردیف‌ها'}).click();assert.equal(await page.getByRole('row').filter({hasText:'HEALTHY-ITEM'}).count(),1);await page.getByRole('combobox').first().selectOption('all');assert.equal(await countRow.count(),1);

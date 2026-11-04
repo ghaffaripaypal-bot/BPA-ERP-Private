@@ -121,3 +121,17 @@ test('receipt refuses unrepresentable physical fractional result below safe ceil
 
 
 test('committed receipt replay precedes fresh catalog warehouse and lifecycle checks but still requires current actor and record permission',async()=>{const doc=await purchased([{...line,quantity:1}]),key=crypto.randomUUID();let r=await receive(doc,[.4],key);assert.equal(r.status,200,await r.clone().text());const first=(await r.json()).receipt;db.exec("UPDATE inventory_catalog SET base_unit='changed' WHERE id='C';UPDATE warehouses SET is_active=0 WHERE id='W'");r=await receive(doc,[.4],key);assert.equal(r.status,200,await r.clone().text());assert.equal((await r.json()).receipt.id,first.id);assert.equal(n('purchase_receipts'),1);denied='purchase:record';r=await receive(doc,[.4],key);assert.equal(r.status,403);denied='';actor.id='usr-saghian';assert.equal((await receive(doc,[.4],key)).status,403);actor.id='usr-ghavamzadeh';assert.ok([400,409].includes((await receive(doc,[.1])).status));assert.equal(n('purchase_receipts'),1);assert.equal(n('inventory_movements'),1)});
+
+
+test('PUR05 actual GET returns proven calendar status age without resetting working-day receipt SLA or writing business data',async()=>{
+ const doc=await purchased([{...line,quantity:2}]);
+ db.prepare("UPDATE purchase_requests SET purchased_at='2026-10-14 06:00:00' WHERE id=?").run(doc.id);
+ db.prepare('INSERT INTO purchase_request_history(id,purchase_request_id,request_no,action,created_by_user_id,created_by_name,created_at,before_data,after_data) VALUES(?,?,?,?,?,?,?,?,?)').run('AGE-'+doc.id,doc.id,doc.requestNo,'mark-purchased','usr-saghian','fixture buyer','2026-10-14 06:00:00','{"status":"purchasing"}','{"status":"purchased"}');
+ const changes=()=>db.prepare('SELECT total_changes() n').get().n,before=changes();
+ let response=await api.GET(new Request('http://localhost/api/purchase-requests?requestId='+doc.id));assert.equal(response.status,200,await response.clone().text());
+ let request=(await response.json()).requests[0];assert.equal(request.delay.statusAge.known,true);assert.equal(request.delay.statusAge.changedAt,'2026-10-14T06:00:00.000Z');assert.equal(request.delay.thresholdDays,10);assert.equal(changes(),before);
+ const originalDays=request.delay.workingDays;
+ response=await receive(doc,[1]);assert.equal(response.status,200,await response.clone().text());request=(await response.json()).purchaseRequest;
+ assert.equal(request.status,'partially_received');assert.equal(request.delay.statusAge.calendarDays,0);assert.equal(request.delay.thresholdDays,10);assert.equal(request.delay.workingDays,originalDays);
+ const partialChanges=changes();response=await api.GET(new Request('http://localhost/api/purchase-requests?requestId='+doc.id));assert.equal(response.status,200);assert.equal((await response.json()).requests[0].delay.statusAge.calendarDays,0);assert.equal(changes(),partialChanges);
+});
