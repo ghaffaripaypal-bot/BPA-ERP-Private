@@ -23,7 +23,8 @@ const privateAttendanceStatusSql=["مرخصی","استعلاجی","استحقا�
 async function leaveAccess(d1: D1Database, user: Awaited<ReturnType<typeof requireSessionUser>>) {
   const canRecord=await hasRolePermission(user,"leave","record") || await hasRolePermission(user,"payroll","record");
   const read=await resolveLeaveAccess(d1,user,canRecord || await hasRolePermission(user,"payroll","edit"));
-  const write=leaveRegistrationAccess(read,read.canEdit);
+  const registration=await resolveLeaveAccess(d1,user,read.canEdit,'leave-registration');
+  const write=leaveRegistrationAccess(registration,read.canEdit,user);
   return {...read,write,canCreate:Boolean(canRecord&&write.canEdit),writeScope:{all:write.all,personnelIds:write.personnelIds}};
 }
 
