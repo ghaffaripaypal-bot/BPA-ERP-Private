@@ -23,6 +23,8 @@ const labels:Record<string,string>={operator_name:'اپراتور',operator_user
 function historyValues(value:any) {
  let operation:any={},parts:any[]=[];try{operation=JSON.parse(value?.operationDetails||'{}');}catch{}try{parts=JSON.parse(value?.scrap_details||'[]');}catch{}
  labels.supportWork='قطعه / تعداد / سایز فعالیت جانبی';
+ labels.printedPart='قطعه چاپ';
+ if(operation.printedPart){const part=operation.printedPart;operation.printedPart=`${part.name} · ${part.code}`;}
  if(operation.supportWork){const w=operation.supportWork;operation.supportWork=`${w.partName} · ${w.quantity} عدد · سایز ${w.size}${w.productName?' · '+w.productName:''}`;}
  const describe=(rows:any[])=>rows.map(row=>`${row.part}: ${row.count} · ${row.reason||''} ${row.detail||''}`).join('؛ ');
  return {...value,...operation,jawCondition:operation.jawCondition==='new'?'نو':operation.jawCondition==='disassembled'?'دمونتاژی':'',leakTests:(operation.leakTests||[]).map((r:any)=>`${r.part==='canula'?'کانولا':'اولتراسونیک'}: کل ${r.totalCount}، نشتی ${r.leakCount}`).join('؛ '),helperDetails:(value?.helpers||[]).map((r:any)=>`${r.name_snapshot||r.name}: ${r.start_time||r.startTime} تا ${r.end_time||r.endTime}، توقف ${r.downtime_minutes??r.downtimeMinutes}`).join('؛ '),needleType:operation.needleType==='fire'?'فایر':operation.needleType==='final'?'محصول نهایی':'',defects:(operation.defectRows||[]).map((row:any)=>`${row.reason}: ${row.count}`).join('؛ '),partWaste:describe(parts.filter(p=>p.kind==='waste')),partReturns:describe(parts.filter(p=>p.kind!=='waste'))};

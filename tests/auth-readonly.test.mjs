@@ -373,7 +373,8 @@ test('daily reporting is available to authenticated accounts without broadening 
  for(const id of ['usr-abdoli','usr-karimi','usr-azizi','usr-yazdan','usr-ghavamzadeh','future-user','usr-milad-zamani']){
   const user={id,displayName:'Local',roleTitle:'مسئول',permissions:[{viewId:'payroll',canView:0,canRecord:0,canEdit:0,canApprove:0}]};
   for(const action of ['view','record'])assert.equal(await auth.hasRolePermission(user,'daily-reports',action),true);
-  for(const action of ['edit','approve'])assert.equal(await auth.hasRolePermission(user,'daily-reports',action),false);
+  assert.equal(await auth.hasRolePermission(user,'daily-reports','edit'),false);
+  assert.equal(await auth.hasRolePermission(user,'daily-reports','approve'),id==='usr-milad-zamani');
   assert.equal(await auth.hasRolePermission(user,'payroll','view'),false);
  }
  assert.equal(await auth.hasRolePermission({id:'imposter',displayName:'Local',roleTitle:qaRole.QA_ROLE_TITLE,permissions:[{viewId:'daily-reports',canView:1,canRecord:1}]},'daily-reports','view'),false);

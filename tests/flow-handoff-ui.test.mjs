@@ -22,7 +22,7 @@ async function components({bomProductId}={}){
  import {safeBomAmount} from ${JSON.stringify(new URL('app/lib/bom-amount.mjs',root).href)};
  import {selectCleanroomRequests} from ${JSON.stringify(new URL('app/lib/cleanroom-request-list.mjs',root).href)};
  const useMasterDefinitions=()=>({active:()=>[]});const useActionDialog=()=>({openDialog:async()=>null,dialogNode:null});const userCan=()=>true;const isQaOwner=u=>u.id==='usr-milad-zamani';const formatNumber=String;const normalizeSelectSearch=s=>String(s||'');const bomReadiness=()=>[];const catalogProductForPlan=(p)=>p[0];const displayDigits=String;const normalizeJalaliDate=String;const toJalaliString=()=> '1405/08/01';const formUnitOptions=[];const formatDate=String;const formatNotificationDate=String;
- const Null=()=>null;const ProductionSupplyPanel=Null,DataFeedback=Null,OperationFeedback=Null,OperationRecovery=Null,BomCalculationWarning=Null,IntegerInput=Null,JalaliDatePicker=Null,CollectionTable=({children})=>React.createElement('table',null,children),SortableTable=CollectionTable;
+ const Null=()=>null;const ProductionSupplyPanel=Null,DataFeedback=Null,OperationFeedback=Null,OperationRecovery=Null,BomCalculationWarning=Null,IntegerInput=Null,JalaliDatePicker=Null,AssemblyPartReturn=Null,CollectionTable=({children})=>React.createElement('table',null,children),SortableTable=CollectionTable;
  `;
  const source=prefix+functions+'\nexport{'+names.join(',')+'};';
  return import('data:text/javascript;base64,'+Buffer.from(ts.transpileModule(source,{fileName:'page.tsx',compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React}}).outputText).toString('base64'));

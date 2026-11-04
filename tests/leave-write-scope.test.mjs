@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import ts from 'typescript';
+import {resolveLeaveAccess,scopeLeaveResponse,payrollLeaveWriteValues,attendanceLeaveWriteValues} from '../app/lib/leave-access.mjs';
 
 const root=new URL('../',import.meta.url),moduleUrl=text=>'data:text/javascript;base64,'+Buffer.from(text).toString('base64');
 let db,actor,denied,beforeWrite;
@@ -26,13 +27,62 @@ async function fixture(id='employee'){
  actor={id:'usr-milad-zamani',roleTitle:'آزمون',displayName:'آزمون'};
  for(const file of readdirSync(new URL('drizzle/',root)).filter(file=>/^\d{4}_.+\.sql$/.test(file)).sort())db.exec(readFileSync(new URL('drizzle/'+file,root),'utf8'));
  assert.equal((await get()).status,200);
- db.exec("INSERT INTO personnel(id,personnel_no,full_name,department,job_title,is_active) VALUES('SELF','101','شخص خود','انبار','اپراتور',1),('OTHER','202','شخص دیگر','انبار','اپراتور',1),('PER-HR-007','303','عضو تیم ساختگی','مونتاژ','اپراتور',1),('PER-HR-008','308','عضو تیم ساختگی دوم','مونتاژ','اپراتور',1),('WORKFORCE','404','نیروی ساختگی','تزریق','تزریق کار',1),('INACTIVE','505','شخص بایگانی','انبار','اپراتور',0)");
+ db.exec("INSERT INTO personnel(id,personnel_no,full_name,department,job_title,is_active) VALUES('SELF','101','شخص خود','انبار','اپراتور',1),('OTHER','202','شخص دیگر','انبار','اپراتور',1),('PER-HR-007','303','عضو تیم ساختگی','مونتاژ','اپراتور',1),('PER-HR-008','308','عضو تیم ساختگی دوم','مونتاژ','اپراتور',1),('WORKFORCE','404','نیروی ساختگی','تزریق','تزریق کار',1),('INACTIVE','505','شخص بایگانی','انبار','اپراتور',0),('CLEAN-AS','601','مونتاژ کلین','کلین روم','مونتاژکار',1),('CLEAN-INJ','602','تزریق کلین','کلین روم','تزریق کار',1),('CLEAN-QC','603','کنترل کلین','کلین روم','کنترل کیفیت',1),('CLEAN-LEAD','604','سرپرست کلین','کلین روم','سرپرست',1),('OLD-WORK','605','نیروی بایگانی','مونتاژ','مونتاژکار',0)");
  db.prepare("INSERT INTO daily_report_penalty_links(user_id,personnel_id,source) VALUES(?,'SELF','synthetic-local-test')").run(id);
  assert.equal((await post(leave('SELF','1405/07/20'))).status,200);
  assert.equal((await post(leave('PER-HR-007','1405/07/20'))).status,200);
  actor={id,roleTitle:'مدیر تولید',displayName:'فاطمه رستمی'};
 }
 const snapshot=()=>JSON.stringify(['personnel_leaves','personnel_leave_allocations','audit_events','user_notifications'].map(table=>db.prepare('SELECT * FROM '+table+' ORDER BY rowid').all()));
+
+test('FIN17 Azizi and Yazdan create edit and cancel only active assembly injection workforce and preserve self',async()=>{
+ for(const id of ['usr-azizi','usr-yazdan']){
+  await fixture(id);const data=await(await get()).json(),allowed=['SELF','PER-HR-007','PER-HR-008','WORKFORCE','CLEAN-AS','CLEAN-INJ'];
+  assert.deepEqual([...data.leaveWriteScope.personnelIds].sort(),[...allowed].sort());assert.equal(data.leaveWriteScope.all,false);assert.equal(data.canManageLeaveEntitlements,false);
+  assert.ok(allowed.every(person=>data.leavePersonnel.some(row=>row.id===person)));
+   for(const person of ['PER-HR-007','WORKFORCE','CLEAN-AS','CLEAN-INJ']){
+   let response=await post(leave(person));assert.equal(response.status,200,await response.clone().text());let row=(await response.json()).leaves.find(row=>row.personnelId===person&&row.leaveDate==='1405/07/23');
+   response=await post({...leave(person),action:'update-leave',id:row.id,expectedRevision:row.revision,notes:'اصلاح مجاز تولید'});assert.equal(response.status,200,await response.clone().text());
+   row=(await response.json()).leaves.find(item=>item.id===row.id);assert.equal((await post({action:'cancel-leave',id:row.id,expectedRevision:row.revision,reason:'اصلاح تولید'})).status,200);
+   assert.equal(db.prepare('SELECT COUNT(*) n FROM audit_events WHERE entity_id=?').get(row.id).n,3);
+  }
+  for(const person of ['OTHER','CLEAN-QC','CLEAN-LEAD','OLD-WORK','INACTIVE']){const before=snapshot();assert.equal((await post(leave(person))).status,403,person);assert.equal(snapshot(),before);}
+  const user=actor;actor={id:'usr-milad-zamani',displayName:'آزمون مدیر'};const outsideRows=[];
+  for(const person of ['OTHER','CLEAN-QC']){const response=await post(leave(person));assert.equal(response.status,200);outsideRows.push((await response.json()).leaves.find(row=>row.personnelId===person));}
+  actor=user;const inside=(await(await get()).json()).leaves.find(row=>row.personnelId==='PER-HR-007'&&row.status==='registered');
+  for(const outside of outsideRows){const before=snapshot();for(const payload of [
+   {...leave(outside.personnelId),action:'update-leave',id:outside.id,expectedRevision:outside.revision},
+   {action:'cancel-leave',id:outside.id,expectedRevision:outside.revision,reason:'ممنوع'},
+   {...leave('WORKFORCE'),action:'update-leave',id:outside.id,expectedRevision:outside.revision},
+   {...leave(outside.personnelId),action:'update-leave',id:inside.id,expectedRevision:inside.revision}
+  ])assert.equal((await post(payload)).status,403);assert.equal(snapshot(),before);}
+  assert.equal((await post(leave('SELF'))).status,200);
+ }
+});
+
+test('FIN17 workforce write eligibility is rechecked atomically for create edit cancel and retarget',async()=>{
+ for(const id of ['usr-azizi','usr-yazdan'])for(const action of ['save-leave','update-leave','cancel-leave','retarget-source','retarget-destination']){
+  await fixture(id);let response=await post(leave('WORKFORCE'));assert.equal(response.status,200,await response.clone().text());
+  const row=(await response.json()).leaves.find(row=>row.personnelId==='WORKFORCE'),before=snapshot();
+  beforeWrite=()=>db.exec(action==='save-leave'||action==='retarget-destination'?"UPDATE personnel SET job_title='کنترل کیفیت' WHERE id='CLEAN-AS'":"UPDATE personnel SET is_active=0 WHERE id='WORKFORCE'");
+  const payload=action==='save-leave'?leave('CLEAN-AS'):{...leave(action.startsWith('retarget')?'CLEAN-AS':'WORKFORCE'),action:action.startsWith('retarget')?'update-leave':action,id:row.id,expectedRevision:row.revision,notes:'تغییر',reason:'آزمون'};
+  response=await post(payload);assert.equal(response.status,409,await response.clone().text());assert.equal(snapshot(),before);
+ }
+});
+
+test('FIN17 Yazdan leave-registration visibility does not widen default overtime attendance payroll or quota access',async()=>{
+ await fixture('usr-yazdan');const defaultRead=await resolveLeaveAccess(adapter,actor,true);assert.deepEqual(defaultRead.personnelIds,['SELF']);
+ for(const purpose of ['overtime','mission'])assert.deepEqual((await resolveLeaveAccess(adapter,actor,true,purpose)).personnelIds,['SELF']);
+ const payload={reportedLeaveDays:99,reportedLeaveMinutes:99,totalLeaveUsedText:'changed'},before={reported_leave_days:2,reported_leave_minutes:3,total_leave_used_text:'old'};
+ assert.deepEqual(payrollLeaveWriteValues(defaultRead,'WORKFORCE',payload,before),{reportedLeaveDays:2,reportedLeaveMinutes:3,totalLeaveUsedText:'old'});
+ assert.deepEqual(attendanceLeaveWriteValues(defaultRead,'WORKFORCE',{hourlyLeaveMinutes:99,status:'مرخصی تغییر'},{hourly_leave_minutes:12,status:'حاضر'}),{hourlyLeaveMinutes:12,status:'حاضر'});
+ const data=await(await get('')).json(),person=data.leavePersonnel.find(person=>person.id==='WORKFORCE');
+ assert.ok(person);assert.deepEqual(Object.keys(person).sort(),['fullName','id','isActive','personnelNo']);
+ const leaveOnly=await(await get()).json();assert.deepEqual(Object.keys(leaveOnly.personnel.find(person=>person.id==='WORKFORCE')).sort(),['fullName','id','isActive','personnelNo']);
+ const projected=scopeLeaveResponse({personnel:[{id:'WORKFORCE',personnelNo:'404',fullName:'آزمون',isActive:1,leaveUsedDaysTo14050601:8,iban:'PRIVATE',agreedSalary:100}]},{...defaultRead,write:{canEdit:true,...data.leaveWriteScope}},true);
+ assert.deepEqual(Object.keys(projected.personnel[0]).sort(),['fullName','id','isActive','personnelNo']);
+ assert.equal(data.canManageLeaveEntitlements,false);assert.ok(data.leaveBalances.every(row=>row.personnelId==='SELF'));assert.equal('leaveUsedDaysTo14050601' in data.personnel.find(row=>row.id==='WORKFORCE'),false);
+});
 
 test('FIN17 fixed manager and Rostami record others, while all response shapes expose the same explicit write scope',async()=>{
  for(const id of ['usr-milad-zamani','usr-0a582200-0']){
@@ -42,8 +92,8 @@ test('FIN17 fixed manager and Rostami record others, while all response shapes e
  }
 });
 
-test('FIN17 supervisor team and workforce remain readable but only own linked person is writable',async()=>{
- for(const [id,visible] of [['usr-abdoli','PER-HR-007'],['usr-karimi','PER-HR-008'],['usr-azizi','WORKFORCE']]){
+test('FIN17 other supervisor teams remain readable but only own linked person is writable',async()=>{
+ for(const [id,visible] of [['usr-abdoli','PER-HR-007'],['usr-karimi','PER-HR-008']]){
   await fixture(id);const data=await(await get()).json();assert.ok(data.leavePersonnel.some(row=>row.id===visible));
   assert.deepEqual(data.leaveWriteScope,{all:false,personnelIds:['SELF']});
   const before=snapshot();assert.equal((await post(leave(visible))).status,403);assert.equal(snapshot(),before);

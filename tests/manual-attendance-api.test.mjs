@@ -29,3 +29,12 @@ test('missing authentication and permission return401/403; malformed JSON return
 test('scoped GET exposes immutable before/after history only to authorized personnel scope',async()=>{fixture();const original=device();const id=await create({kind:'device-correction',sourceId:'DEV',sourceRevision:JSON.stringify(original),reason:'device-failure'});reviewer();assert.equal((await approve(id)).status,200);let body=await(await get('?personnelId=SELF')).json();const item=body.requests.find(r=>r.id===id);assert.equal(item.history.length,2);assert.deepEqual(item.history.find(h=>h.action==='approved').before,original);actor={id:'foreign',displayName:'رستمی',roleTitle:'مدیر'};body=await(await get()).json();assert.equal(body.requests.length,0);});
 test('import guard blocks approved person/day even with another device code and rolls back earlier import statements',async()=>{fixture();const id=await create();reviewer();assert.equal((await approve(id)).status,200);await assert.rejects(()=>adapter.batch([adapter.prepare("UPDATE attendance_records SET worked_minutes=1"),manualAttendanceImportFence(adapter,'NEW-DEVICE','1405/07/20','SELF')]),/JSON|CONFLICT/i);assert.equal(db.prepare('SELECT worked_minutes n FROM attendance_records').get().n,600);await adapter.batch([manualAttendanceImportFence(adapter,'NEW-DEVICE','1405/07/21','SELF')]);});
 test.after(()=>{db?.close();delete globalThis.__manualAttendance;});
+
+test('FIN17 workforce leave writers Azizi and Yazdan cannot approve manual attendance',async()=>{
+ for(const userId of ['usr-azizi','usr-yazdan']){
+  fixture();const id=await create();db.prepare("UPDATE daily_report_penalty_links SET user_id=? WHERE user_id='employee'").run(userId);actor={id:userId,displayName:'آزمون تولید'};
+  assert.equal((await(await get()).json()).canApprove,false);
+  const before=JSON.stringify(['attendance_manual_requests','attendance_manual_audit','attendance_records'].map(table=>db.prepare('SELECT * FROM '+table).all()));
+  assert.equal((await approve(id)).status,403);assert.equal(JSON.stringify(['attendance_manual_requests','attendance_manual_audit','attendance_records'].map(table=>db.prepare('SELECT * FROM '+table).all())),before);
+ }
+});

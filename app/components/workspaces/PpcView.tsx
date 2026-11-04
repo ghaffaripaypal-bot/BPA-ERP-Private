@@ -404,7 +404,7 @@ export function PpcView({
           </article>
         </section>
       )}
-      {tab === "mrp" && !effectiveLoading && !effectiveError && <ProductionSupplyPanel DatePicker={JalaliDatePicker}/>}
+      {tab === "mrp" && <fieldset disabled={effectiveLoading || Boolean(effectiveError)} style={{border:0,padding:0,margin:0,minWidth:0}} onSubmitCapture={event=>{if(effectiveLoading || effectiveError){event.preventDefault();event.stopPropagation();}}}><ProductionSupplyPanel DatePicker={JalaliDatePicker} refreshToken={orders}/></fieldset>}
 
     </section>
   );

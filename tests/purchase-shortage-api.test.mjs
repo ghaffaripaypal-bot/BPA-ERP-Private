@@ -28,6 +28,42 @@ INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_r
 async function sourceLine(ids=['O1','O2'],catalogItemId='C'){const p=await productionSupplyProjection(adapter);return {...line,catalogItemId,sourceType:'production_shortage',workOrderIds:ids,orderQuantities:ids.map(orderId=>({orderId,quantity:2/ids.length})),expectedShortage:p.orders.filter(o=>ids.includes(o.id)).reduce((n,o)=>n+o.lines.find(l=>l.catalogItemId===catalogItemId).shortage,0),readRevision:p.orders[0].readRevision}}
 const linked=(items,key)=>post({action:'create',sourceType:'production_shortage',items},key);
 const count=t=>db.prepare(`SELECT count(*) n FROM ${t}`).get().n;
+
+test('POLYMER catalog shortage keeps canonical fractional unit, exact source and pending coverage without physical stock writes',async()=>{
+ fixture();
+ // Synthetic in-memory source only. POLYMER is a catalog category, never a formula or a new factory master.
+ db.exec(`UPDATE warehouses SET code='WH-CLEAN' WHERE id='W';
+ UPDATE inventory_catalog SET code='POLYMER',name='مواد پلیمری آزمون',category='POLYMER',base_unit='کیلوگرم' WHERE id='C';
+ INSERT INTO products(id,code,name) VALUES('P','BPD-10','تروکار 10 دوقلو');
+ INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES('R1','P',1,'active');
+ INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,unit,quantity) VALUES('L1','R1','مواد پلیمری آزمون','POLYMER','کیلوگرم','0.125');
+ INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,created_by_user_id,created_by_name) VALUES
+ ('O1','DT1','PRIVATE-PLAN','PRIVATE-CODE','تروکار 10 دوقلو','R1',1,'1405/08/01',4,'test','test','test'),
+ ('O2','DT2','PRIVATE-PLAN','PRIVATE-CODE','تروکار 10 دوقلو','R1',1,'1405/08/01',6,'test','test','test');
+ INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES('POLYMER-STOCK','W','C','مواد پلیمری آزمون','کیلوگرم',0.375);`);
+ const mrp=await load('app/api/material-needs/route.ts'),read=async()=>{
+  const response=await mrp.GET(new Request('http://localhost/api/material-needs'));
+  assert.equal(response.status,200,await response.clone().text());return response.json();
+ };
+ const before=JSON.stringify(db.prepare('SELECT * FROM inventory_items').all()),snapshot=await read();
+ const rows=snapshot.supplyOrders.flatMap(order=>order.lines);
+ assert.ok(rows.every(row=>row.purchaseEligible===true&&row.unit==='کیلوگرم'&&row.catalogItemId==='C'));
+ assert.equal(rows.reduce((n,row)=>n+row.shortage,0),0.875);
+ const item={...await sourceLine(),unit:'کیلوگرم',quantity:0.6,orderQuantities:[{orderId:'O1',quantity:0.125},{orderId:'O2',quantity:0.475}]},key=crypto.randomUUID();
+ const doc=await docFrom(await linked([item],key)),original=stored(doc.id)[0];
+ assert.equal(original.itemCode,'POLYMER');assert.equal(original.itemName,'مواد پلیمری آزمون');
+ assert.equal(original.unit,'کیلوگرم');assert.equal(original.quantity,0.6);assert.equal(original.catalogItemId,'C');
+ const result=await api.GET(new Request('http://localhost/api/purchase-requests?requestId='+doc.id)),body=await result.json(),saved=JSON.parse(body.requests[0].items)[0];
+ assert.equal(body.requests[0].source_type,'production_shortage');
+ assert.deepEqual(saved.workOrderIds,['O1','O2']);assert.deepEqual(saved.orderReferences,[{id:'O1',orderCode:'DT1'},{id:'O2',orderCode:'DT2'}]);
+ const fresh=await read();assert.equal(fresh.supplyOrders[1].lines[0].purchaseUncoveredQuantity,0.275);
+ assert.ok(fresh.supplyOrders[1].lines[0].openPurchases.some(p=>p.requestId===doc.id&&p.requestNo===doc.requestNo));
+ assert.equal((await linked([item],key)).headers.get('Idempotency-Status'),'replayed');
+ const excess={...await sourceLine(['O2']),unit:'کیلوگرم',quantity:0.276,orderQuantities:[{orderId:'O2',quantity:0.276}]};
+ assert.equal((await linked([excess])).status,409);
+ assert.equal(count('purchase_requests'),1);assert.equal(JSON.stringify(db.prepare('SELECT * FROM inventory_items').all()),before);
+ for(const table of ['inventory_movements','stock_reservations','finance_transactions'])assert.equal(count(table),0,table);
+});
 test('selected source creates canonical editable purchase and persists exact order claims, readback and replay',async()=>{sourceFixture();const item=await sourceLine(),key=crypto.randomUUID(),r=await linked([{...item,quantity:2}],key);assert.equal(r.status,201,await r.clone().text());const doc=(await r.json()).purchaseRequest;assert.equal(doc.sourceType,'production_shortage');assert.equal(doc.source_type,'production_shortage');assert.deepEqual(stored(doc.id)[0].workOrderIds,['O1','O2']);assert.equal(stored(doc.id)[0].quantity,2);assert.equal(count('purchase_request_sources'),1);assert.equal(count('purchase_shortage_claims'),2);const get=await api.GET(new Request('http://localhost/api/purchase-requests?requestId='+doc.id)),body=await get.json();assert.deepEqual(JSON.parse(body.requests[0].items)[0].orderReferences,[{id:'O1',orderCode:'DT1'},{id:'O2',orderCode:'DT2'}]);assert.ok(!JSON.stringify(body).includes('PRIVATE-PLAN'));const replay=await linked([{...item,quantity:2}],key);assert.equal(replay.headers.get('Idempotency-Status'),'replayed');assert.equal(count('purchase_requests'),1);assert.equal(count('inventory_movements'),0);assert.equal(count('stock_reservations'),0);assert.equal(count('finance_transactions'),0)});
 test('overcoverage on overlapping exact order rejects and non-overlap may proceed',async()=>{sourceFixture();let r=await linked([await sourceLine(['O1'])]);assert.equal(r.status,201,await r.clone().text());r=await linked([{...await sourceLine(['O1','O2']),quantity:4,orderQuantities:[{orderId:'O1',quantity:3},{orderId:'O2',quantity:1}]}]);assert.equal(r.status,409,await r.clone().text());assert.equal(count('purchase_requests'),1);r=await linked([await sourceLine(['O2'])]);assert.equal(r.status,201,await r.clone().text());assert.equal(count('purchase_shortage_claims'),2)});
 test('stale projection/invalid source and destination deny whole document',async()=>{for(const mutate of [i=>({...i,expectedShortage:i.expectedShortage+1}),i=>({...i,readRevision:i.readRevision-1}),i=>({...i,workOrderIds:['missing']}),i=>({...i,unit:'kg'}),i=>({...i,warehouseId:''}),i=>({...i,quantity:-1})]){sourceFixture();const r=await linked([mutate(await sourceLine())]);assert.ok([400,409].includes(r.status),await r.clone().text());assert.equal(count('purchase_requests'),0);assert.equal(count('operation_requests'),0)}});

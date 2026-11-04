@@ -1,0 +1,5 @@
+export type PrintingStatisticPart={code:string;name:string};
+export function printingStatisticParts(product:string,catalog:Array<{code:string;name:string;is_active?:number;isActive?:boolean}>):PrintingStatisticPart[];
+export function printingCountsUnchanged(before:Record<string,unknown>,after:Record<string,unknown>,oldParts?:{waste?:Array<{part:string;count:number}>;returns?:Array<{part:string;count:number}>},nextParts?:{waste?:Array<{part:string;count:number}>;returns?:Array<{part:string;count:number}>}):boolean;
+export function validateLegacyPrintingQuantities(oldParts:{waste?:Array<{part:string;count:number}>;returns?:Array<{part:string;count:number}>},nextParts:{waste?:Array<{part:string;count:number}>;returns?:Array<{part:string;count:number}>},options:PrintingStatisticPart[]):void;
+export function resolvePrintingStatisticPart(input:unknown,context:{productName:string;moduleName:string;activityType?:string;options?:PrintingStatisticPart[];previous?:PrintingStatisticPart;unchanged?:boolean}):PrintingStatisticPart|undefined;

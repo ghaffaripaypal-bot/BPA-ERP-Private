@@ -13,6 +13,7 @@ const directTeams = {
 // supervisors, QC and services are not assembly/injection workforce.
 const assemblyInjectionWorkforce = "is_active=1 AND (department IN ('مونتاژ','تزریق') OR (department='کلین روم' AND job_title IN ('مونتاژکار','تزریق کار')))";
 const hasWorkforceScope = (user, purpose) => user?.id === 'usr-azizi' && ['leave','overtime'].includes(purpose);
+const hasLeaveRegistrationWorkforceScope = (user,purpose) => ['usr-azizi','usr-yazdan'].includes(user?.id) && purpose==='leave-registration';
 
 export async function resolveLeaveAccess(db, user, canEdit, purpose = 'leave') {
   if (canManageAllLeaves(user)) return { all: true, personnelId: '', personnelIds: [], canEdit: Boolean(canEdit) };
@@ -25,7 +26,7 @@ export async function resolveLeaveAccess(db, user, canEdit, purpose = 'leave') {
   const own = owners.length === 1 ? personnelId : '';
   const team = own ? directTeams[user.id] || [] : [];
   const conditions = team.length ? [`id IN (${team.map(() => '?').join(',')})`] : [];
-  if (own && hasWorkforceScope(user,purpose)) conditions.push(`(${assemblyInjectionWorkforce})`);
+  if (own && (hasWorkforceScope(user,purpose)||hasLeaveRegistrationWorkforceScope(user,purpose))) conditions.push(`(${assemblyInjectionWorkforce})`);
   const existingTeam = conditions.length ? (await db.prepare(`SELECT id FROM personnel WHERE ${conditions.join(' OR ')}`).bind(...team).all()).results.map(row => String(row.id)) : [];
   const personnelIds = own ? [...new Set([own, ...existingTeam])] : [];
   return { all: false, personnelId: own, personnelIds, canEdit: Boolean(canEdit && own) };
@@ -49,8 +50,9 @@ export function leaveScopeFence(db, user, access, personnelId, purpose = 'leave'
 export const canAccessLeavePerson = (access, personnelId) => Boolean(access.all || (Array.isArray(access.personnelIds) ? access.personnelIds.includes(personnelId) : access.personnelId && access.personnelId === personnelId));
 
 // Leave registration is narrower than team visibility and other HR operations.
-export function leaveRegistrationAccess(readAccess, canWrite) {
-  const personnelIds = readAccess.all || !readAccess.personnelId ? [] : [readAccess.personnelId];
+/** @param {{id?:string}} [user] */
+export function leaveRegistrationAccess(readAccess, canWrite, user = undefined) {
+  const personnelIds = readAccess.all || !readAccess.personnelId ? [] : canWrite&&hasLeaveRegistrationWorkforceScope(user,'leave-registration') ? readAccess.personnelIds : [readAccess.personnelId];
   return {all: readAccess.all, personnelId: readAccess.personnelId, personnelIds,
     canEdit: Boolean(canWrite && (readAccess.all || personnelIds.length))};
 }
@@ -58,6 +60,13 @@ export function leaveRegistrationAccess(readAccess, canWrite) {
 export function leaveRegistrationFence(db, user, access, personnelId, allowInactive = false) {
   const target = 'EXISTS(SELECT 1 FROM personnel WHERE id=? AND (is_active=1 OR ?=1))';
   if (access.all) return db.prepare(`SELECT CASE WHEN ${target} THEN 1 ELSE json('HR_SCOPE_CONFLICT') END`).bind(personnelId, Number(allowInactive));
+  if(hasLeaveRegistrationWorkforceScope(user,'leave-registration'))return db.prepare(`SELECT CASE WHEN
+    (SELECT COUNT(*) FROM daily_report_penalty_links WHERE user_id=?)=1
+    AND EXISTS(SELECT 1 FROM daily_report_penalty_links l JOIN personnel p ON p.id=l.personnel_id WHERE l.user_id=? AND l.personnel_id=?)
+    AND (SELECT COUNT(*) FROM daily_report_penalty_links WHERE personnel_id=?)=1
+    AND EXISTS(SELECT 1 FROM personnel WHERE id=? AND ((id=? AND (is_active=1 OR ?=1)) OR (${assemblyInjectionWorkforce})))
+    THEN 1 ELSE json('HR_SCOPE_CONFLICT') END`)
+    .bind(user.id,user.id,access.personnelId,access.personnelId,personnelId,access.personnelId,Number(allowInactive));
   return db.prepare(`SELECT CASE WHEN
     (SELECT COUNT(*) FROM daily_report_penalty_links WHERE user_id=?)=1
     AND EXISTS(SELECT 1 FROM daily_report_penalty_links WHERE user_id=? AND personnel_id=?)
@@ -106,13 +115,15 @@ export function scopeLeaveAttendance(rows, access) {
 
 export function scopeLeaveResponse(data, access, leavesOnly = false) {
   const allowed = id => canAccessLeavePerson(access, id);
+  const leaveAllowed = id => allowed(id)||Boolean(access.write?.canEdit&&canAccessLeavePerson(access.write,id));
+  const leavePerson = row => allowed(row.id)?row:Object.fromEntries(['id','personnelNo','fullName','isActive'].filter(key=>key in row).map(key=>[key,row[key]]));
   const remove = (row, keys) => Object.fromEntries(Object.entries(row).filter(([key]) => !keys.includes(key)));
   const personnel = data.personnel || [];
   return {
     ...data,
-    personnel: leavesOnly ? personnel.filter(row => allowed(row.id)) : personnel.map(row => allowed(row.id) ? row : remove(row, ['leaveUsedDaysTo14050601', 'leaveUsedMinutesTo14050601'])),
-    leavePersonnel: personnel.filter(row => allowed(row.id)),
-    leaves: (data.leaves || []).filter(row => allowed(row.personnelId)),
+    personnel: leavesOnly ? personnel.filter(row => leaveAllowed(row.id)).map(leavePerson) : personnel.map(row => allowed(row.id) ? row : remove(row, ['leaveUsedDaysTo14050601', 'leaveUsedMinutesTo14050601'])),
+    leavePersonnel: personnel.filter(row => leaveAllowed(row.id)).map(leavePerson),
+    leaves: (data.leaves || []).filter(row => leaveAllowed(row.personnelId)),
     ...(data.payrollEntries && { payrollEntries: data.payrollEntries.map(row => allowed(row.personnelId) ? row : remove(row, ['leaveDays', 'leaveMinutes', 'reportedLeaveDays', 'reportedLeaveMinutes', 'totalLeaveUsedText'])) }),
     ...(data.attendance && { attendance: scopeLeaveAttendance(data.attendance, access) }),
   };

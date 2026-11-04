@@ -50,7 +50,11 @@ test('purchase remains mounted on refresh and approval stays disabled after SMS 
   await evaluate(client,"(()=>{const input=document.querySelector('form.purchase-form textarea[name=notes]');input.focus();Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,'اطلاعات ذخیره‌نشده آزمایشی');input.dispatchEvent(new Event('input',{bubbles:true}));})()");
   await eventually(()=>evaluate(client,"document.querySelector('form.purchase-form').dataset.bpaUnsaved==='true'"),'dirty form');
   await evaluate(client,"window.__form=document.querySelector('form.purchase-form');window.__reads=Number(document.body.dataset.purchaseReads);window.dispatchEvent(new Event('focus'))");
-  assert.equal(await evaluate(client,"Number(document.body.dataset.purchaseReads)===window.__reads && document.querySelector('form.purchase-form')===window.__form && document.querySelector('textarea[name=notes]').value==='اطلاعات ذخیره‌نشده آزمایشی'"),true);
+  const preserved=await evaluate(client,"({before:window.__reads,after:Number(document.body.dataset.purchaseReads),sameForm:document.querySelector('form.purchase-form')===window.__form,notes:document.querySelector('textarea[name=notes]')?.value,scopedNotes:document.querySelector('form.purchase-form textarea[name=notes]')?.value,dirty:document.querySelector('form.purchase-form')?.dataset.bpaUnsaved})");
+  console.log('DIRTY_FOCUS_PROOF',width,JSON.stringify(preserved));
+  assert.equal(preserved.after,preserved.before,'dirty focus never starts a purchase read');
+  assert.equal(preserved.sameForm,true,'dirty focus preserves form identity');
+  assert.equal(preserved.notes,'اطلاعات ذخیره‌نشده آزمایشی','dirty focus preserves exact entered notes');
   if(width===390)assert.equal(await evaluate(client,'document.documentElement.scrollWidth<=innerWidth'),true);
  }
 });

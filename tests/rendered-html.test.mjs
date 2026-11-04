@@ -766,18 +766,21 @@ test("records module repair statistics and attributes previous-stage returns cor
 });
 
 test("imports the authoritative personnel roster and prints a complete purchase request", async () => {
-  const [page, css, payroll, factorySource] = await Promise.all([
+  const [page, css, payroll, factorySource, outputClient] = await Promise.all([
     readAppPageSource(),
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
     readFile(new URL("../app/api/payroll/route.ts", import.meta.url), "utf8"),
-    readFile(new URL("../app/data/factory-source-data.ts", import.meta.url), "utf8"),
+    readFile(new URL("../db/personnel-source.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../app/lib/access-output-client.mjs", import.meta.url), "utf8"),
   ]);
   const compactCss = css.replace(/\s+/g, "");
   assert.match(payroll, /authoritative-personnel-20260824/);
+  assert.match(payroll, /import\s*\{[^}]*authoritativePersonnel[^}]*\}\s*from\s*["']\.\.\/\.\.\/\.\.\/db\/personnel-source\.mjs["']/);
   assert.match(factorySource, /\["یاسمین سقائیان", "کارمند اداری", "اداری"\]/);
   assert.match(factorySource, /\["یزدان شش یکانی", "سرپرست تولید", "کلین روم"\]/);
   assert.match(page, /چاپ درخواست خرید/);
-  assert.match(page, /window\.print\(\)/);
+  assert.match(page, /onClick=\{\(\) => void authorizedPrint\(\)\}[\s\S]{0,100}چاپ درخواست خرید/);
+  assert.match(outputClient, /window\.print\(\)/);
   assert.match(page, /purchase-print-table/);
   assert.match(page, /مقدار \/ تعداد/);
   assert.match(page, /purchase-print-description/);

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync,readdirSync,existsSync} from 'node:fs';
+import {readFileSync,readdirSync,existsSync,mkdtempSync,copyFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join,resolve,dirname} from 'node:path';
 import {createHash} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {bomReadiness} from '../app/lib/definition-readiness.mjs';
@@ -89,18 +91,25 @@ test('approved fractions and approved unit conversions remain usable for PDF rea
  for(const [quantity,unit,catalog]of [['0.30/200','رول',{id:'C',code:'V',baseUnit:'رول'}],['0.28/70','رول',{id:'C',code:'V',baseUnit:'رول'}],['1','عدد',{id:'C',code:'ec013',baseUnit:'رول'}]])
   assert.deepEqual(bomReadiness([{id:'L',section:'مصرفی',itemName:'قلم',catalogItemId:'C',quantity,unit}],[catalog]),[]);
 });
-test('the reproducible packaged migration stays publisher-only and ordinary startup does not replace BOM data',async()=>{
+test('the reproducible packaged migration stays publisher-only and ordinary startup does not replace BOM data',async t=>{
+ const sqlDirectory=mkdtempSync(join(tmpdir(),'bpa-bom-migrations-'));
+ t.after(()=>{assert.equal(dirname(resolve(sqlDirectory)),resolve(tmpdir()));rmSync(sqlDirectory,{recursive:true,force:true});});
+ // New publisher SQL is versioned with the host; older SQL remains in Drizzle.
+ for(const m of releaseMigrations){
+  const packaged=new URL('deployment/node-host/release-migrations/'+m.file,root);
+  copyFileSync(existsSync(packaged)?packaged:new URL('drizzle/'+m.file,root),join(sqlDirectory,m.file));
+ }
  assert.equal(buildPdfBomReplacementSql(data),migration);
  assert.equal(readFileSync(new URL('deployment/node-host/release-migrations/0119_bom_pdf_replacement.sql',root),'utf8'),migration);
  assert.equal(releaseMigrations.find(m=>m.id==='0119-bom-pdf-replacement').mode,'publisher');
  const db=fixture();db.exec('CREATE TABLE host_schema_updates(id TEXT PRIMARY KEY,applied_at TEXT DEFAULT CURRENT_TIMESTAMP)');
  for(const m of releaseMigrations.filter(m=>!m.id.startsWith('0118-')&&!m.id.startsWith('0119-')))db.prepare('INSERT INTO host_schema_updates(id) VALUES(?)').run(m.id);
- const before=history(db);await applyAdditiveReleaseMigrations(db,{sqlDirectory:new URL('drizzle/',root)});
+ const before=history(db);await applyAdditiveReleaseMigrations(db,{sqlDirectory});
  assert.equal(history(db),before);assert.equal(db.prepare("SELECT status FROM bom_revisions WHERE id='OLD'").get().status,'active');
  assert.equal(db.prepare("SELECT 1 FROM sqlite_schema WHERE name='bom_pdf_replacement_runs'").get(),undefined);
- await assert.rejects(()=>applyPublisherReleaseMigrations(db,{sqlDirectory:new URL('drizzle/',root),environment:'liara-production',productionEnabled:'1',backupVerified:true}),/MAINTENANCE/);
+ await assert.rejects(()=>applyPublisherReleaseMigrations(db,{sqlDirectory,environment:'liara-production',productionEnabled:'1',backupVerified:true}),/MAINTENANCE/);
  assert.equal(history(db),before);
- await applyPublisherReleaseMigrations(db,{sqlDirectory:new URL('drizzle/',root),environment:'liara-production',productionEnabled:'0',backupVerified:true});
+ await applyPublisherReleaseMigrations(db,{sqlDirectory,environment:'liara-production',productionEnabled:'0',backupVerified:true});
  assert.equal(history(db),before);assert.equal(db.prepare("SELECT status FROM bom_revisions WHERE id='OLD'").get().status,'archived');db.close();
 });
 test('metal/plastic shafts and single/four-piece valves remain independent exact PDF choices',()=>{

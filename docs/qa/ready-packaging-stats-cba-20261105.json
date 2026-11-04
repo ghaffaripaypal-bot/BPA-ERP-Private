@@ -1,0 +1,218 @@
+{
+  "issue": "bpa_erp-cba",
+  "date": "2026-11-05",
+  "timezone": "Asia/Tehran",
+  "branch": "codex/release-next",
+  "base": "c9af10ca4691acba8e997c5954166fe12d177942",
+  "scope": "Only separate selection and registration of existing Handle and Forceps masters in module statistics; no physical/default-mode behavior change",
+  "source": {
+    "canonicalCodes": [
+      "HPB-L",
+      "PA-BF-18",
+      "PA-BF-23"
+    ],
+    "runtimeIdentity": "Actual active DB row and canonical code; no fixed product id or display-name assumption",
+    "datedBackupIdentityProof": {
+      "version": "0.28.0",
+      "sourceCreatedAt": "2026-11-03T21:01:03.857Z",
+      "restoredAt": "2026-11-04T05:01:15.088Z",
+      "sqliteSha256": "768cc13dfac1bea7a457063c78c791428295696269be933da54d922a60640b4b",
+      "readOnly": true,
+      "currentLiveEvidence": false
+    },
+    "automatedFixtureSha256": "29c0d3449d64465fc0a7d8e4ad450300abb626dd92902d369243c339f468aeb1",
+    "fixtureOriginalUnchanged": true,
+    "newMasterOrBOM": false,
+    "statisticsActivity": "بسته‌بندی",
+    "consumptionStatus": "not_required",
+    "newStockWipQcOrPhysicalPacking": false,
+    "oldAppliedConsumptionEdits": "Existing exact compensation and receipt/replay ledger retained",
+    "automatedFixtureVersion": "Restored0.22.71 copy, distinct from dated0.28.0 identity-only evidence",
+    "automatedFixtureOriginalUnchanged": true
+  },
+  "automated": {
+    "unitApi": {
+      "files": 25,
+      "tests": 199,
+      "pass": 196,
+      "fail": 2,
+      "skip": 1,
+      "log": "output/handle-packaging-stats-cba/final-related-unit-api.log"
+    },
+    "knownFailures": [
+      {
+        "test": "actual flow snapshot retains persisted statistics discriminator",
+        "card": "bpa_erp-2n6",
+        "error": "VIEWs and/or subqueries nested too deep"
+      },
+      {
+        "test": "flow snapshot retains original input deduction date after statistical work date edit",
+        "card": "bpa_erp-2n6",
+        "error": "VIEWs and/or subqueries nested too deep"
+      }
+    ],
+    "conditionalWitness": {
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "notDoubleCounted": true,
+      "log": "output/handle-packaging-stats-cba/portable-conditional-case.log"
+    },
+    "newUnitApi": {
+      "tests": 7,
+      "pass": 7,
+      "fail": 0,
+      "firstGreen": "output/handle-packaging-stats-cba/first-backend-green.log",
+      "latest": "output/handle-packaging-stats-cba/final-affected-api.log"
+    },
+    "browser": {
+      "uniqueFiles": 12,
+      "tests": 19,
+      "pass": 18,
+      "fail": 1,
+      "skip": 0,
+      "newReadyForms": 12,
+      "newReadyRevisions": 12,
+      "actors": [
+        "usr-azizi",
+        "usr-yazdan"
+      ],
+      "widths": [
+        1440,
+        390
+      ],
+      "protectedTables": 133,
+      "protectedUnchanged": true,
+      "originalUnchanged": true,
+      "pageErrors": [],
+      "summary": "output/handle-packaging-stats-cba/browser-final-summary.json",
+      "raw": "output/handle-packaging-stats-cba/final-related-browser/summary.json",
+      "newFileLatest": "output/handle-packaging-stats-cba/final-affected-browser-run/summary.json",
+      "newFileEvidence": "output/handle-packaging-stats-cba/final-affected-browser/evidence.json",
+      "method": "Latest full-file results; corrected two-actor new browser replaces its prior test-marker failure, no double count",
+      "knownFailure": {
+        "card": "bpa_erp-3rf",
+        "test": "module helper controls add, remove, select and submit on desktop and mobile",
+        "error": "Timed out waiting for helper submitted with production; last value: false",
+        "before": "output/handle-packaging-stats-cba/baseline-related-browser/module-helper.browser.test.mjs.log",
+        "after": "output/handle-packaging-stats-cba/final-related-browser/module-helper.browser.test.mjs.log"
+      },
+      "physicalReadyAndBomEditor": {
+        "tests": 2,
+        "pass": 2,
+        "sourceSha256": "9403889b9c41bb0af4400544bb63118682d34d938a07f3a32bc15a0497669f98",
+        "unchangedExactHistoricalSource": true,
+        "initialMissingFixtureRawRetained": true
+      }
+    },
+    "sourceTypes": {
+      "status": "completed",
+      "exit": 2,
+      "baselineCount": 5,
+      "currentCount": 5,
+      "added": [],
+      "removed": [],
+      "log": "output/handle-packaging-stats-cba/final-source-type-corrected.log",
+      "comparison": "output/handle-packaging-stats-cba/type-comparison-corrected.json"
+    },
+    "lint": {
+      "baseline": 413,
+      "current": 413,
+      "added": [],
+      "removed": [],
+      "newFiles": [],
+      "inputs": {
+        "base": "output/handle-packaging-stats-cba/baseline-lint.json",
+        "current": "output/handle-packaging-stats-cba/final-lint-existing-corrected.json",
+        "fresh": "output/handle-packaging-stats-cba/final-lint-new-corrected.json"
+      },
+      "comparison": "output/handle-packaging-stats-cba/lint-comparison-corrected.json"
+    },
+    "official": {
+      "test": {
+        "command": "pnpm test",
+        "exit": 2,
+        "diagnostics": 201,
+        "groups": {
+          "app": 4,
+          "output": 194,
+          "tests": 3
+        },
+        "ownedDiagnostics": [],
+        "buildReached": false,
+        "unitReached": false,
+        "log": "output/handle-packaging-stats-cba/official-pnpm-test-final.log"
+      },
+      "lint": {
+        "command": "pnpm lint --format json",
+        "exit": 1,
+        "signal": null,
+        "timedOut": true,
+        "limitMs": 60000,
+        "durationMs": 60558
+      },
+      "globalPassClaimed": false
+    },
+    "red": [
+      "output/handle-packaging-stats-cba/red-ready-products.log",
+      "output/handle-packaging-stats-cba/red-applied-transition.log",
+      "output/handle-packaging-stats-cba/red-yazdan-draft-run/ready-packaging-statistics.browser.test.mjs.log"
+    ],
+    "baselineUi": {
+      "log": "output/handle-packaging-stats-cba/baseline-ui-corrected/evidence.json",
+      "scope": "c9af10ca ModuleForm selector with unchanged default activityProducts behavior and current dependencies; not a full immutable bundle",
+      "actors": [
+        "usr-azizi",
+        "usr-yazdan"
+      ],
+      "widths": [
+        1440,
+        390
+      ]
+    },
+    "unreliableInitialExactLabelSelectorLogsCountedAsProof": false,
+    "rawIntermediateFailuresRetained": true
+  },
+  "ownedFiles": [
+    "app/lib/ready-packaging-statistics.mjs",
+    "app/lib/ready-packaging-statistics.d.mts",
+    "app/lib/production-activity.mjs",
+    "app/lib/production-activity.d.mts",
+    "app/api/module-records/route.ts",
+    "app/components/workspaces/ModuleForm.tsx",
+    "app/sections/ModuleRevisionFields.tsx",
+    "app/lib/production-optional-consumption.mjs",
+    "tests/ready-packaging-statistics.test.mjs",
+    "tests/ready-packaging-statistics.browser.test.mjs",
+    "tests/fixtures/ready-packaging-statistics-api.mjs",
+    "docs/product/workflows.md",
+    "docs/qa/ready-packaging-stats-cba-20261105.html",
+    "docs/qa/ready-packaging-stats-cba-20261105.json"
+  ],
+  "protectedPreexisting": [
+    "output/reports-apk4/monthly-product-1440.png",
+    "output/reports-apk4/monthly-product-390.png"
+  ],
+  "commit": {
+    "localOnly": true,
+    "beads": "bpa_erp-cba",
+    "receipt": "output/handle-packaging-stats-cba/commit-receipt.json"
+  },
+  "deployment": {
+    "push": false,
+    "merge": false,
+    "published": false
+  },
+  "live": {
+    "verified": false,
+    "writes": false
+  },
+  "backupRestore": {
+    "newBackupOrRestoreForThisTask": false,
+    "existingRestoredCopiesReadOnly": true
+  },
+  "evidenceRoot": "output/handle-packaging-stats-cba/",
+  "review": {
+    "receipt": "output/handle-packaging-stats-cba/final-review-receipt.json"
+  }
+}

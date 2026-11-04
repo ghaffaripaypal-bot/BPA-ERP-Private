@@ -2856,6 +2856,8 @@ export default function Home() {
   }, []);
 
   const retryPlanning = () => {void refreshPlans();void refreshWarehouses();void refreshCatalog();void refreshProductionOrders();void refreshWorkflowRecords();void refreshInjectionWeeklyPlans();};
+  const isManualPlanningView = ["plan", "ppc", "work-orders", "production-dossier"].includes(view);
+  const planningLoading = plansLoading || warehouseLoading || catalogLoading || ordersLoading || workflowRecordsLoading || injectionPlansLoading;
   // Identity is checked during render, before effects can clear old state. A new
   // session object (including a same-id permission change) owns a new snapshot.
   const alertOwnerRef=useRef<{user:typeof currentUser;view:View;key:number}|null>(null);
@@ -2986,26 +2988,11 @@ export default function Home() {
   }, [loggedIn, refreshWarehouses, view]);
 
   useEffect(() => {
-    if (!loggedIn || !currentUser) return;
+    if (!loggedIn || !currentUser || isManualPlanningView) return;
     const refreshVisibleData = async () => {
       if (document.visibilityState !== "visible") return;
       if (view === "material-needs") return; // Scoped MRP refresh runs inside its workspace.
-      if (
-        [
-          "ppc",
-          "plan",
-          "work-orders",
-          "production-dossier",
-        ].includes(view)
-      ) {
-        await Promise.allSettled([
-          refreshPlans(true),
-          refreshProductionOrders(true),
-          refreshWorkflowRecords(true),
-          refreshWarehouses(true),
-          refreshCatalog(true),
-        ]);
-      } else if (view === "system-alerts") {
+      if (view === "system-alerts") {
         // The common visibility/focus/30-second scheduler awaits every source.
         // Foreground loader flags keep partial refreshes out of the snapshot.
         await refreshAlerts();
@@ -3039,6 +3026,7 @@ export default function Home() {
     refreshAlerts,
     currentUser,
     loggedIn,
+    isManualPlanningView,
     refreshCleanroomRequests,
     refreshCatalog,
     refreshInjectionWeeklyPlans,
@@ -4075,6 +4063,7 @@ export default function Home() {
           {workbenchFocus.id&&workbenchFocus.view===view&&<div className="workbench-target-context" role="status"><span>{workbenchFocusState==="found"?"سند مرتبط با کارپوشه مشخص شده است.":workbenchFocusState==="missing"?"سند مرتبط در فهرست دریافت‌شده پیدا نشد؛ ممکن است وضعیت یا دسترسی آن تغییر کرده باشد.":"در حال یافتن سند مرتبط با کارپوشه…"}</span><button type="button" className="secondary" onClick={()=>void navigateTo("dashboard")}>بازگشت به کارهای من</button></div>}
           <span className="navigation-announcer" role="status" aria-live="polite">{activeNavItem?.label}</span>
           <PageContext item={activeNavItem} notice={accessNotice} onNavigate={(view) => { void navigateTo(view, true); }} />
+          {isManualPlanningView && <div className="form-actions"><button type="button" className="secondary" aria-label="تازه‌سازی اطلاعات برنامه‌ریزی" onClick={retryPlanning} disabled={planningLoading}>{planningLoading ? "در حال دریافت اطلاعات…" : "تازه‌سازی اطلاعات برنامه‌ریزی"}</button></div>}
           <Suspense fallback={<div className="data-feedback loading" role="status" aria-live="polite"><span className="section-loading-spinner"/>در حال دریافت بخش…</div>}>
             {content}
           </Suspense>

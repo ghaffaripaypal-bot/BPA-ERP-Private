@@ -36,3 +36,5 @@ test('purchase under review still asks the manager to decide and never displays 
  const progress=purchaseProgress('under_review');assert.equal(progress.index,0);assert.match(progress.next,/مدیر/);assert.match(progress.next,/بررسی/);
  const html=renderToStaticMarkup(React.createElement(exports.PurchaseProgress,{status:'under_review'}));assert.equal((html.match(/aria-current="step"/g)||[]).length,1);assert.doesNotMatch(html,/class="complete"/);
 });
+
+test('PUR05 calendar status age label stays distinct from working-day SLA and known age survives unknown SLA',async()=>{const {purchaseDelayLabel}=await import('../app/lib/purchase-form.mjs');const label=purchaseDelayLabel({known:true,stage:'delivery',workingDays:9,thresholdDays:10,statusAge:{known:true,calendarDays:12}});assert.match(label,/در این وضعیت: ۱۲ روز تقویمی/);assert.match(label,/۹ روز کاری/);assert.match(label,/۱۰ روز کاری/);assert.match(purchaseDelayLabel({known:false,statusAge:{known:true,calendarDays:12}}),/در این وضعیت: ۱۲ روز تقویمی/);assert.match(purchaseDelayLabel({known:false,statusAge:{known:false}}),/سن وضعیت: نامشخص/);});

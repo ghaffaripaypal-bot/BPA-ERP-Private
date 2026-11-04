@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>انتخاب صریح پرونده تولید — شواهد محلی</title>
+<style>
+@font-face{font-family:Vazirmatn;src:url('../../public/fonts/Vazirmatn-Regular.ttf')}@font-face{font-family:Vazirmatn;src:url('../../public/fonts/Vazirmatn-Bold.ttf');font-weight:700}*{box-sizing:border-box}body{margin:0;background:#f0f4f6;color:#233b4b;font:14px/1.95 Vazirmatn,sans-serif;text-align:right}main{max-width:980px;margin:24px auto;padding:28px;background:white;border-top:5px solid #197071}h1{font-size:23px;margin:0 0 12px}h2{font-size:17px;margin:24px 0 8px}p{margin:10px 0}.result{background:#e9f5ef;border-right:4px solid #347b59;padding:12px}.limits{background:#fff5e3;padding:12px}table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{border:1px solid #d8e2e7;padding:9px;vertical-align:top;overflow-wrap:anywhere}th{background:#edf4f5}th:last-child,td:last-child{width:100px}code,bdi{direction:ltr;unicode-bidi:isolate;overflow-wrap:anywhere}code{font:12px/1.9 Vazirmatn,sans-serif}a{color:#156969}li{margin:6px 0;overflow-wrap:anywhere}@media(max-width:700px){main{margin:0;padding:16px}h1{font-size:20px}th,td{padding:7px}}@media print{body{background:white}main{margin:0;max-width:none;padding:12px}h2{break-after:avoid}tr{break-inside:avoid}}
+</style></head>
+<body><main>
+<h1>انتخاب صریح دستور در پرونده تولید</h1>
+<p>۱۳ آبان ۱۴۰۵ · کارت <bdi>bpa_erp-1s0</bdi> · شاخهٔ <bdi>codex/release-next</bdi> · مبنای کد <bdi>72cf164a</bdi> · اصلاح محلی جداگانه</p>
+<p class="result">۸ آزمون واحد انتخاب و ۷ آزمون مرورگر مرتبط موفق، با صفر شکست و کنارگذاری. انتخاب اولیه خالی است؛ نمایش پرونده با انتخاب صریح دستور انجام می‌شود. این نتیجه مربوط به محیط محلی است.</p>
+<h2>مشکل و اصلاح محدود</h2>
+<p>در استخراج صفحه به workspace با کامیت <bdi>cc07780f</bdi>، رفتار انتخاب خودکار دستور نخست دوباره وارد پرونده تولید شده بود؛ اصلاح قبلی <bdi>7411d0f3</bdi> و آزمون مرورگر انتخاب خالی/صریح موجود بودند. پیش از اصلاح، همان آزمون واقعی در انتظار کنترل چنددستور شکست خورد. آزمون تازه نیز انتخاب خودکار، fallback نمایش، جایگزینی دستور حذف‌شده و نبود انتخاب‌گر را بازتولید کرد.</p>
+<p>اکنون انتخاب و نمایش فقط از شناسهٔ صریح کاربر پیروی می‌کنند. انتخاب معتبر پس از تازه‌سازی حفظ می‌شود؛ حذف یا خروج دستور از فهرست جاری/آرشیو، انتخاب را خالی می‌کند. فهرست انتخاب، جست‌وجو و دکمهٔ آرشیو در حالت خالی نیز در دسترس‌اند. انتخاب‌گر همهٔ دستورهای همان تب را نشان می‌دهد و جست‌وجو فهرست دکمه‌ها را محدود می‌کند؛ جست‌وجو انتخاب جاری را جایگزین نمی‌کند.</p>
+<p>محاسبات و اتصال داده‌های پرونده، جدول و مرتب‌سازی، محتوای قابل چاپ و مقصد دکمه‌های مراحل تغییر نکردند. داده، BOM، Lot، موجودی، مجوز، API و schema تغییر نکردند.</p>
+<h2>شواهد خودکار</h2>
+<table><thead><tr><th>آزمون و دامنه</th><th>نتیجه</th></tr></thead><tbody>
+<tr><td>۶ آزمون جدید روی state، effect، lookup و handlerهای واقعی <bdi>ProductionDossierView</bdi>: خالی‌بودن اولیه، انتخاب صریح، جست‌وجو، حفظ پس از تازه‌سازی، پاک‌شدن پس از حذف/آرشیو، انتخاب‌گر و دکمهٔ قبلی</td><td>۶ موفق</td></tr>
+<tr><td>دو آزمون قدیمی انتخاب عملیاتی؛ fixture ثبت دستور فقط مقادیر پیش‌فرض <bdi>loading:false</bdi> و <bdi>loadError:''</bdi> را گرفت؛ تمام assertionها و بررسی صفر درخواست بدون انتخاب برنامه حفظ شدند</td><td>۲ موفق</td></tr>
+<tr><td>مرورگر قدیمی خرید/چندبرنامه/چنددستور: فوکوس سه‌مرحله‌ای فرم خرید، گزینهٔ خالی به‌اضافهٔ دو دستور، نبود کد دستور در عنوان اولیه و نمایش <bdi>ORDER-B</bdi> پس از انتخاب دستور دوم</td><td>۱ موفق</td></tr>
+<tr><td>مرورگر تازه‌سازی دستی برنامه‌ریزی: سیاست دریافت، حفظ فرم/انتخاب و پیش‌نویس در پاسخ کند، موفق و ناموفق، در عرض‌های پوشش‌داده‌شدهٔ ۱۴۴۰ و ۳۹۰</td><td>۶ موفق</td></tr>
+</tbody></table>
+<h2>خط مبنا و حدود پذیرش</h2>
+<div class="limits"><p>واحد قدیمی انتخاب عملیاتی پیش از تغییر، یک موفق و یک شکست <bdi>ReferenceError: loading is not defined</bdi> داشت. این مانع با تکمیل fixture مطابق پیش‌فرض واقعی رفع شد؛ منطق ابلاغ تولید تغییر نکرد.</p>
+<p>lint محدود پرونده تولید پیش و پس از اصلاح همان ۴۱۳ خطای import استفاده‌نشده را دارد؛ مقایسهٔ rule و پیام، تشخیص تازه‌ای نشان نداد. lint هر دو فایل تست صفر خطاست. typecheck محدود به منبع همان پنج خطای قبلی را دارد: دو مورد <bdi>consumption-variance</bdi>، یک مورد <bdi>stapler-pilot</bdi>، نام <bdi>BomQuantityValue</bdi> در پوسته و export fixture انتخاب عملیاتی. typecheck رسمی با الگوی فراگیر فایل‌ها پیش از نتیجه متوقف شد؛ موفقیت typecheck، lint سراسری، build یا کل مجموعه آزمون‌ها ادعا نمی‌شود.</p></div>
+<h2>دامنهٔ تحویل و بازاجرا</h2>
+<p>چهار فایل متعلق به این کارت‌اند؛ بستهٔ خرید و تصاویر قبلی خارج از commit آن می‌مانند. هش commit محلی و نتیجهٔ بازبینی در کارت Beads ثبت می‌شوند. هیچ push، انتشار، ادغام، پذیرش زنده یا تغییر دادهٔ اصلی انجام نشده است.</p>
+<ul><li><bdi>app/components/workspaces/ProductionDossierView.tsx</bdi></li><li><bdi>tests/production-dossier-selection.test.mjs</bdi></li><li><bdi>tests/operational-selection.test.mjs</bdi></li><li><bdi>docs/operations/dossier-selection-local-20261104.html</bdi></li></ul>
+<p><code>node --test tests/production-dossier-selection.test.mjs tests/operational-selection.test.mjs</code></p>
+<p><code>node scripts/test-browser.mjs --files purchase-focus.browser.test.mjs planning-manual-refresh.browser.test.mjs --output output/dossier-selection-20261104/browser-final</code></p>
+<p>لاگ‌ها و رسید خام محلی در <bdi>output/dossier-selection-20261104/</bdi>؛ نتیجهٔ مرورگر در <bdi>browser-final/summary.json</bdi> و دو فایل <bdi>*.log</bdi> همان پوشه است. تست مرورگر خرید به بستهٔ مستقل خرید تعلق دارد و در این commit تغییر نمی‌کند.</p>
+</main></body></html>

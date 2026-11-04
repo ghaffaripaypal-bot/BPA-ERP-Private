@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>WH-03 — انتخاب Lot موجود و کنترل سرور</title>
+  <style>
+    @font-face{font-family:Vazir;src:url('../../public/fonts/Vazir.ttf')}
+    *{box-sizing:border-box}body{font-family:Vazir,sans-serif;direction:rtl;text-align:right;max-width:1040px;margin:32px auto;padding:20px;line-height:1.95;color:#183142;background:#fff}
+    h1,h2{color:#15536a}h1{font-size:26px}h2{font-size:20px;margin-top:28px}p{margin:12px 0}
+    table{border-collapse:collapse;width:100%;margin:18px 0}th,td{padding:10px;border-bottom:1px solid #d7e2e9;text-align:right;vertical-align:top}th{background:#edf4f7}
+    code{direction:ltr;unicode-bidi:isolate;overflow-wrap:anywhere;font-size:.92em}a{color:#155f87;overflow-wrap:anywhere}.note{padding:14px;background:#fff5dc;border-right:4px solid #d99a12}
+    @media(max-width:600px){body{margin:8px auto;padding:14px}h1{font-size:22px}th,td{padding:7px;font-size:13px}}
+  </style>
+</head>
+<body>
+  <h1>WH-03 — انتخاب Lot موجود و کنترل سرور</h1>
+  <p>۱۳ آبان ۱۴۰۵ / ۲۰۲۶-۱۱-۰۴؛ شاخهٔ <code>codex/release-next</code>، پایهٔ <code>6ecfc828</code>؛ کارت تحویل محلی <code>bpa_erp-apk.6.3.3</code>.</p>
+  <p>رفتار خواسته‌شده پیش از این کار وجود داشت؛ کامیت‌های <code>d5332a2e</code> و <code>60a333cb</code> در تاریخچهٔ شاخه حاضرند. بنابراین runtime تغییر نکرد. این تحویل فقط پوشش آزمون رابط و سرور را تقویت می‌کند؛ اصلاح‌های دو فرزند بستهٔ <code>.6.3.1</code> و <code>.6.3.2</code> دوباره پیاده‌سازی نشدند و کارت‌ها بازگشایی نشدند.</p>
+
+  <h2>رابط واقعی و دادهٔ ارسالی</h2>
+  <p>آزمون مرورگری، خود <code>WarehouseView</code> را روی fixture محلی در عرض‌های ۱۴۴۰ و ۳۹۰ اجرا می‌کند. Lot خروج، انتخابگر ردیف موجودی همان انبار و همان کاتالوگ/واحد است؛ ردیف بدون موجودی، انبار دیگر، کاتالوگ دیگر و واحد دیگر در گزینه‌های آن نیستند. هر گزینه Lot، مانده، واحد و شناسهٔ ردیف را نشان می‌دهد؛ دو ردیف با Lot یکسان نیز هویت جدا دارند.</p>
+  <p>با انتخاب <code>I2</code>، Lot برابر <code>LOT-B</code> و سقف برابر <code>2.25</code> کیلوگرم است. پس از دست‌کاری فیلد مخفی به <code>FORGED-LOT</code>، درخواست واقعی تولیدشده توسط فرم همچنان <code>itemId=I2</code> و <code>lotNumber=LOT-B</code> ارسال می‌کند. فقط fetch همان درخواست در fixture محلی ضبط می‌شود و پاسخ مصنوعی می‌گیرد؛ هیچ درخواست تولیدی انجام نشده است.</p>
+  <p>انتخاب ردیف واقعی با Lot خالی همچنان مجاز است و مقدار خالی ارسال می‌کند. تغییر کالا مقدار را پاک می‌کند؛ پاک‌کردن و انتخاب دوبارهٔ انبار، کالا/Lot و مقدار قبلی را باقی نمی‌گذارد. خروج Lot آزاد قابل تایپ ندارد. Lot ورودی در دامنهٔ تغییر نبود.</p>
+  <p>تصویر انتخاب فعال: <a href="../../output/wh03-release-next-20261104/lot-selected-1440.png">دسکتاپ ۱۴۴۰</a>، <a href="../../output/wh03-release-next-20261104/lot-selected-390.png">گوشی ۳۹۰</a>؛ <a href="../../output/wh03-release-next-20261104/ui-payload-checks.json">درخواست‌های ضبط‌شده و پاک‌سازی وضعیت</a>.</p>
+
+  <h2>کنترل سرور و بی‌اثر بودن رد</h2>
+  <p>fixture مشترک قبلی دوباره استفاده شد؛ کپی تازه‌ای از harness ساخته نشد. مسیر فعلی <code>/api/warehouses</code> با <code>db/auth.ts</code>، مجوزهای واقعی، سابقهٔ واقعی و تراکنش واقعی میزبان SQLite اجرا می‌شود. فقط اتصال بانک و نشست‌ها در دادهٔ مصنوعی محلی هستند.</p>
+  <table>
+    <thead><tr><th>درخواست</th><th>نتیجهٔ مشاهده‌شده</th></tr></thead>
+    <tbody>
+      <tr><td>شناسهٔ ردیف ناموجود؛ شناسهٔ ردیف انبار دیگر؛ Lot ناموجود؛ Lot کالای دیگر در fallback</td><td><code>400</code> با پیام نبود کالا/Lot در همان انبار؛ snapshot کامل تمام جدول‌ها و schema ثابت ماند.</td></tr>
+      <tr><td>شناسهٔ ردیف معتبر با Lot نامرتبط</td><td><code>409</code> با پیام عدم تطابق Lot؛ هیچ گردش، کسر موجودی یا سابقه‌ای ثبت نشد.</td></tr>
+      <tr><td>تغییر Lot پس از پیش‌بررسی در اتصال مستقل SQLite</td><td>درخواست مجاز به تراکنش واقعی رسید و <code>409</code> گرفت. snapshot پس از commit اتصال مستقل با snapshot پس از رد برابر بود؛ تغییر خارجی حفظ شد، مانده ۱۰ ماند و تعداد گردش/سابقه صفر بود.</td></tr>
+      <tr><td>انتخاب معتبر و ردیف واقعی بدون Lot</td><td>هر دو <code>201</code>؛ موجودی همان ردیف، هویت کالا، انبار، واحد، Lot و تعداد سوابق صحیح کنترل شدند. این موفقیت، ردهای بالا را از شکست احراز هویت تفکیک می‌کند.</td></tr>
+    </tbody>
+  </table>
+  <p>قرارداد قبلی هویت حفظ شد: با شناسهٔ فیزیکی صریح و معتبر، نام/واحد/کاتالوگِ نمایشی قدیمی در payload از روی همان ردیف canonical می‌شوند. این حالت با انتخاب Lot نامرتبط فرق دارد؛ آزمون آن را به‌عنوان رفتار مجاز قبلی کنترل می‌کند. کنترل رزروها و موجودی همان ردیف نیز حفظ است.</p>
+
+  <h2>اعتبارسنجی محلی</h2>
+  <p>خط مبنا پیش از تغییر: ۸۴ آزمون سرور/فرم و یک آزمون مرورگر شامل هر دو عرض موفق بودند. نتیجهٔ نهایی: هر ۸۷ آزمون سرور/فرم و هر ۳ آزمون مرورگری موفق؛ صفر شکست، صفر کنارگذاری. فایل مرورگری شامل آزمون تازهٔ WH-03 و دو آزمون قبلی، از جمله ماتریس ۲۰ حالت انبار/عرض است. این شمارش‌ها مستقل‌اند و آزمون‌های پایه دوباره به جمع نهایی افزوده نشده‌اند.</p>
+  <p>ESLint هر دو فایل تغییرکرده با قواعد اصلی موفق است؛ متن همین دو فایل از HEAD پایه نیز مستقل موفق بود. <code>git diff --check</code> موفق و diff مسیرهای اجرایی <code>app</code>، <code>db</code> و <code>deployment</code> صفر است. هیچ نقص تازهٔ محصول بازتولید نشد؛ کد موجود حفظ شد. build، typecheck و مجموعهٔ کامل پروژه برای این تغییر محدود آزمون/سند اجرا نشدند.</p>
+  <p>شواهد: <a href="../../output/wh03-release-next-20261104/baseline-server.log">خط مبنای سرور</a>، <a href="../../output/wh03-release-next-20261104/baseline-browser.log">خط مبنای مرورگر</a>، <a href="../../output/wh03-release-next-20261104/final-server.log">۸۷ آزمون نهایی سرور</a>، <a href="../../output/wh03-release-next-20261104/final-browser.log">۳ آزمون نهایی مرورگر</a> و <a href="../../output/wh03-release-next-20261104/eslint-focused.log">ESLint</a>. JSON snapshotهای این اجرای سرور، به‌علت استفاده از fixture مشترک، دقیقاً در <a href="../../output/wh01-release-next-20261104/server-1793777100951/results.json"><code>output/wh01-release-next-20261104/server-1793777100951/results.json</code></a> ثبت شده است.</p>
+
+  <h2>کامیت، انتشار و حدود پذیرش</h2>
+  <p class="note">تحویل فقط محلی است. هش کامیت و بازبینی در کارت <code>bpa_erp-apk.6.3.3</code> ثبت می‌شوند و فرزند با شواهد همین دامنه بسته می‌شود. والد <code>bpa_erp-apk.6.3</code> به‌علت معیارهای گسترده‌تر و پذیرش انتشار باز می‌ماند؛ این گزارش ادعای تکمیل تمام معیارهای والد ندارد.</p>
+  <p>هیچ push، merge، انتشار، دسترسی به تولید، نشست واقعی، تغییر دادهٔ واقعی، پیامک، مهاجرت تاریخچه، master/BOM یا schema انجام نشد. Lot خالیِ واقعی، QC اطلاعاتی و قواعد موجودی/رزرو حفظ شدند؛ FIFO/FEFO، مهاجرت تاریخی و معیارهای دیگر PDF به دامنه افزوده نشدند. پذیرش زنده انجام نشده است.</p>
+</body>
+</html>

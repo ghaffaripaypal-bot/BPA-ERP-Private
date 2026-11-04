@@ -9,9 +9,9 @@ new Function('require','exports',ts.transpileModule(fs.readFileSync(new URL('../
 const originals=[{lineId:'stable-A',itemName:'قطعه',quantity:.3,unit:'عدد',warehouseId:'W'},{itemName:'دوم',quantity:2,unit:'عدد',warehouseId:'W'}];
 const request={id:'P',status:'purchased',items:JSON.stringify(originals),receiptTrackingVersion:1};
 test('per-line received status and delay distinguish complete and outstanding lines',()=>{
- const html=renderToStaticMarkup(React.createElement(component.PurchaseReceiptReadback,{request:{...request,status:'partially_received',delay:{known:true,stage:'delivery',workingDays:14,thresholdDays:10,overdue:true,overdueDays:4},receiptState:{tracking:'tracked',receipts:[],lines:[{lineId:'stable-A',orderedQuantity:.3,receivedQuantity:.3,remainingQuantity:0},{lineId:'legacy:1',orderedQuantity:2,receivedQuantity:1,remainingQuantity:1}]}},warehouses:[]}));
+ const html=renderToStaticMarkup(React.createElement(component.PurchaseReceiptReadback,{request:{...request,status:'partially_received',delay:{known:true,stage:'delivery',statusAge:{known:true,calendarDays:12},workingDays:14,thresholdDays:10,overdue:true,overdueDays:4},receiptState:{tracking:'tracked',receipts:[],lines:[{lineId:'stable-A',orderedQuantity:.3,receivedQuantity:.3,remainingQuantity:0},{lineId:'legacy:1',orderedQuantity:2,receivedQuantity:1,remainingQuantity:1}]}},warehouses:[]}));
  assert.match(html,/دریافت کامل/);assert.match(html,/دریافت بخشی/);
- assert.equal((html.match(/۴ روز کاری پس از موعد/g)||[]).length,1);
+ assert.equal((html.match(/۴ روز کاری پس از موعد/g)||[]).length,1);assert.match(html,/در این وضعیت: ۱۲ روز تقویمی/);
 });
 test('receipt drafts prefill exact remaining and preserve stable legacy identities and originals',()=>{
  assert.equal(typeof form.purchaseReceiptDraft,'function');

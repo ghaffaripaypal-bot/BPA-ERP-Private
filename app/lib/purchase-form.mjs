@@ -33,10 +33,11 @@ export function purchaseCreateQuantityIssues(rows){
 
 export function purchaseDelayLabel(delay){
  if(delay?.stage==='closed')return 'پیگیری این مرحله پایان یافته است.';
- if(!delay?.known)return 'زمان پیگیری: نامشخص؛ تاریخ معتبر یا تقویم مرحله در دسترس نیست.';
  const fa=n=>Number(n).toLocaleString('fa-IR');
+ const age=delay?.statusAge?.known?`در این وضعیت: ${fa(delay.statusAge.calendarDays)} روز تقویمی`:'سن وضعیت: نامشخص';
+ if(!delay?.known)return `${age} · زمان پیگیری: نامشخص؛ تاریخ معتبر یا تقویم مرحله در دسترس نیست.`;
  const start=delay.stage==='delivery'?'از انجام خرید':'از تأیید خرید';
- return `${start}: ${fa(delay.workingDays)} روز کاری · مهلت پیگیری ${fa(delay.thresholdDays)} روز کاری${delay.overdue?delay.overdueDays>0?` · ${fa(delay.overdueDays)} روز کاری پس از موعد`:' · موعد پیگیری رسیده است':''}`;
+ return `${age} · ${start}: ${fa(delay.workingDays)} روز کاری · مهلت پیگیری ${fa(delay.thresholdDays)} روز کاری${delay.overdue?delay.overdueDays>0?` · ${fa(delay.overdueDays)} روز کاری پس از موعد`:' · موعد پیگیری رسیده است':''}`;
 }
 /** @param {any[]} rows @param {any[]} warehouses */
 export function purchaseItemsReview(rows,warehouses,previous=[]){

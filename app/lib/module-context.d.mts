@@ -1,8 +1,8 @@
-export type ModuleOption = { label: string; title: string; parts: string[]; group?:string; family?:string;entityKey?:string;needsBomRoute?:boolean };
+export type ModuleOption = { label: string; title: string; parts: string[]; printingParts?:Array<{code:string;name:string}>; group?:string; family?:string;entityKey?:string;needsBomRoute?:boolean };
 export type ModuleLine = { section: string; itemName: string };
 export type ReturnDetail = { part: string; count: number; reason: string; detail: string };
 export function normalizeModuleText(value?: string): string;
-export function approvedModulePrintContext(productName:string,modules:ModuleOption[],catalog:Array<{code:string;name:string}>):ModuleOption[];
+export function approvedModulePrintContext(productName:string,modules:ModuleOption[],catalog:Array<{code:string;name:string}>,options?:{recordMode?:string}):ModuleOption[];
 export function moduleContextWithPrintParts(modules:ModuleOption[],approvedModules?:ModuleOption[]):ModuleOption[];
 export function moduleOperationTitle(value:string):string;
 export function resolveModuleOperation(value:string,modules:ModuleOption[]):ModuleOption|null;

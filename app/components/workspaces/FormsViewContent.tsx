@@ -55,6 +55,7 @@ import {permissionAllows} from "../../lib/access-policy.mjs";
 import {leakTestParts,duplicateProductionOriginal,productionRecordStatus,productionRecordStatusLabels,supportActivities,disassemblyActivity,activityProducts,isSharedTrocar,sharedTrocarName,requestStockLabel} from '../../lib/production-activity.mjs';
 import {GramWeightField,InjectionMachineMoldFields} from "../../components/InjectionEntryFields";
 import {InjectionConsumptionFields} from '../../components/InjectionConsumptionFields';
+import {injectionEntryDefaults} from '../../lib/injection-entry-defaults.mjs';
 import {InjectionColorDescriptions,InjectionStopsEditor,InjectionDailySummary} from "../../components/InjectionDailyFields";
 import {InjectionStatsEditor} from '../../sections/InjectionStatsEditor';
 import {IndependentProductionStatistics} from '../../sections/IndependentProductionStatistics';
@@ -275,6 +276,8 @@ export function FormsViewContent({
   const [injectionRequestSearch,setInjectionRequestSearch]=useState("");
   const [injectionOutputItemName, setInjectionOutputItemName] = useState("");
   const [injectionWeightReset, setInjectionWeightReset] = useState(0);
+  const [injectionMoldChoice,setInjectionMoldChoice]=useState({requestId:'',value:''});
+  const [injectionCycleDraft,setInjectionCycleDraft]=useState<{context:string;value:string}|null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [savedId, setSavedId] = useState("");
@@ -391,6 +394,10 @@ export function FormsViewContent({
   const selectedInjectionRequest = usableInjectionRequests.find(
     (row) => row.id === injectionMaterialRequestId,
   );
+  const selectedInjectionMold=injectionMoldChoice.requestId===injectionMaterialRequestId?injectionMoldChoice.value:selectedInjectionRequest?.moldCode||'';
+  const injectionContext=JSON.stringify([injectionMaterialRequestId,selectedInjectionRequest?.partName||'',selectedInjectionMold]);
+  const injectionDefaults=injectionEntryDefaults(records,{partName:selectedInjectionRequest?.partName||'',moldCode:selectedInjectionMold});
+  const injectionCycleValue=injectionCycleDraft?.context===injectionContext?injectionCycleDraft.value:String(injectionDefaults.cycleSeconds??'');
   const workOrderCode =
     formType === "production"
       ? selectedOrder?.orderCode || "—"
@@ -732,7 +739,7 @@ export function FormsViewContent({
       };
       if (!response.ok) throw new Error(data.error || "ثبت فرم انجام نشد.");
       setSavedId(data.record?.id || "ثبت جدید");
-      if(formType === "injection") setInjectionWeightReset(value=>value+1);
+      if(formType === "injection") {setInjectionWeightReset(value=>value+1);setInjectionCycleDraft(null);}
       if (staplerOutput) setSourceRefresh(v=>v+1);
       setTotal(0);
       setAccepted(0);
@@ -1026,6 +1033,8 @@ export function FormsViewContent({
                       const row = usableInjectionRequests.find(
                         (item) => item.id === id,
                       );
+                      setInjectionMoldChoice({requestId:id,value:row?.moldCode||''});
+                      setInjectionCycleDraft(null);
                       if (row) setInjectionOutputItemName(row.expectedOutputName || row.partName);
                     }}
                     required
@@ -1040,7 +1049,7 @@ export function FormsViewContent({
                     ))}
                   </select>
                 </label>
-                <InjectionMachineMoldFields key={injectionMaterialRequestId} requestId={injectionMaterialRequestId} machineCode={selectedInjectionRequest?.machineCode || ""} moldCode={selectedInjectionRequest?.moldCode || ""}/>
+                <InjectionMachineMoldFields key={injectionMaterialRequestId} requestId={injectionMaterialRequestId} machineCode={selectedInjectionRequest?.machineCode || ""} moldCode={selectedInjectionRequest?.moldCode || ""} onMoldChange={value=>{setInjectionMoldChoice({requestId:injectionMaterialRequestId,value});setInjectionCycleDraft(null);}}/>
               </div>
               <div className="fields four">
                 <label>
@@ -1056,10 +1065,10 @@ export function FormsViewContent({
                 </label>
                 <label>
                   سیکل تزریق (ثانیه)
-                  <input name="cycleSeconds" type="number" min="0" step="0.1" />
+                  <input name="cycleSeconds" type="number" min="0" step="0.1" value={injectionCycleValue} onChange={event=>setInjectionCycleDraft({context:injectionContext,value:event.target.value})}/>
                 </label>
               </div>
-              <InjectionConsumptionFields key={`material-${injectionMaterialRequestId}-${injectionWeightReset}`} totalCount={total} acceptedCount={accepted} scrapCount={scrap} onTotal={setTotal} maxKg={selectedInjectionRequest ? selectedInjectionRequest.deliveredKg-selectedInjectionRequest.consumedKg : undefined}/>
+              <InjectionConsumptionFields key={`material-${injectionContext}-${injectionWeightReset}`} totalCount={total} acceptedCount={accepted} scrapCount={scrap} onTotal={setTotal} initial={{version:1,pieceWeightGrams:injectionDefaults.pieceWeightGrams??'',cavities:'',shots:'',runnerScrapKg:injectionDefaults.runnerScrapKg??0,clumpKg:0}} syncUntouchedInitial maxKg={selectedInjectionRequest ? selectedInjectionRequest.deliveredKg-selectedInjectionRequest.consumedKg : undefined}/>
               <InjectionColorDescriptions key={`descriptions-${injectionMaterialRequestId}-${injectionWeightReset}`} colorName={selectedInjectionRequest?.colorName||''} masterbatchName={selectedInjectionRequest?.deliveredColorName||''}/>
               <InjectionStopsEditor key={`stops-${injectionWeightReset}`}/>
               <div className="fields three">
