@@ -207,47 +207,112 @@ export function ProductionDossierView({
   );
   const [showArchive, setShowArchive] = useState(false);
   const visibleOrders = showArchive ? archivedOrders : activeOrders;
-  const [selectedOrderId, setSelectedOrderId] = useState(
-    activeOrders[0]?.id || "",
-  );
+  const [selectedOrderId, setSelectedOrderId] = useState("");
   const [query, setQuery] = useState("");
   useEffect(() => {
-    if (!visibleOrders.some((order) => order.id === selectedOrderId))
-      setSelectedOrderId(visibleOrders[0]?.id || "");
+    if (
+      selectedOrderId &&
+      !visibleOrders.some((order) => order.id === selectedOrderId)
+    )
+      setSelectedOrderId("");
   }, [visibleOrders, selectedOrderId]);
   const filteredOrders = visibleOrders.filter((order) =>
     `${order.orderCode} ${order.planCode} ${order.productName} ${order.responsibleName}`.includes(
       query.trim(),
     ),
   );
-  const order =
-    visibleOrders.find((item) => item.id === selectedOrderId) ||
-    filteredOrders[0] ||
-    visibleOrders[0];
+  const order = visibleOrders.find((item) => item.id === selectedOrderId);
+  const orderChooser = (
+    <aside className="panel dossier-list">
+      <div className="panel-head">
+        <div>
+          <h3>{showArchive ? "پرونده‌های بسته" : "پرونده‌های جاری"}</h3>
+          <p>یک پرونده را انتخاب کنید.</p>
+        </div>
+      </div>
+      <div className="row-actions">
+        <button
+          type="button"
+          className={showArchive ? "secondary" : "row-edit"}
+          onClick={() => setShowArchive(false)}
+        >
+          جاری ({activeOrders.length})
+        </button>
+        <button
+          type="button"
+          className={showArchive ? "row-edit" : "secondary"}
+          onClick={() => setShowArchive(true)}
+        >
+          آرشیو ({archivedOrders.length})
+        </button>
+      </div>
+      <label className="full-field">
+        دستور تولید
+        <select
+          value={selectedOrderId}
+          onChange={(event) => setSelectedOrderId(event.target.value)}
+        >
+          <option value="">انتخاب دستور تولید</option>
+          {visibleOrders.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.productName} · {item.orderCode} · {displayDigits(item.workDate)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <input
+        className="search"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        placeholder="جست‌وجوی محصول یا دستور…"
+      />
+      {filteredOrders.map((item) => (
+        <button
+          type="button"
+          key={item.id}
+          className={item.id === selectedOrderId ? "active" : ""}
+          onClick={() => setSelectedOrderId(item.id)}
+        >
+          <b>{item.productName}</b>
+          <span>{<bdi dir="ltr">{item.orderCode}</bdi>}</span>
+          <small>
+            {displayDigits(item.workDate)} · {item.responsibleName}
+          </small>
+        </button>
+      ))}
+    </aside>
+  );
   if (!order)
     return (
-      <section>
+      <section className="production-dossier-page">
         <div className="welcome-row compact">
           <div>
             <p className="eyebrow">زنجیره یکپارچه برنامه تا خروج کارخانه</p>
             <h1>{showArchive ? "آرشیو پرونده تولید" : "پرونده تولید"}</h1>
             <p className="muted">
-              {showArchive
-                ? "پرونده بسته یا لغوشده‌ای در آرشیو نیست."
-                : "برای تشکیل پرونده، ابتدا از برنامه ماهانه یک ابلاغ اجرایی فعال صادر کنید."}
+              {visibleOrders.length
+                ? "برای مشاهده پرونده و ورود به عملیات مرتبط، یک دستور تولید را صریحاً انتخاب کنید."
+                : showArchive
+                  ? "پرونده بسته یا لغوشده‌ای در آرشیو نیست."
+                  : "برای تشکیل پرونده، ابتدا از برنامه ماهانه یک ابلاغ اجرایی فعال صادر کنید."}
             </p>
           </div>
-          <span className="revision-chip">بدون پرونده</span>
+          <span className="revision-chip">{visibleOrders.length ? "انتخاب نشده" : "بدون پرونده"}</span>
         </div>
-        <article className="panel empty-state">
-          <h3>
-            {showArchive ? "آرشیو خالی است" : "دستور اجرایی فعالی وجود ندارد"}
-          </h3>
-          <p>
-            پرونده تولید محل ورود اطلاعات نیست؛ اطلاعات آن با کد ابلاغ از
-            فرم‌های تولید، QC، انبار، بسته‌بندی و خروج کارخانه جمع می‌شود.
-          </p>
-        </article>
+        <div className="dossier-layout">
+          {orderChooser}
+          <article className="panel empty-state">
+            <h3>
+              {visibleOrders.length
+                ? "دستور تولید را انتخاب کنید"
+                : showArchive ? "آرشیو خالی است" : "دستور اجرایی فعالی وجود ندارد"}
+            </h3>
+            <p>
+              پرونده تولید محل ورود اطلاعات نیست؛ اطلاعات آن با کد ابلاغ از
+              فرم‌های تولید، QC، انبار، بسته‌بندی و خروج کارخانه جمع می‌شود.
+            </p>
+          </article>
+        </div>
       </section>
     );
   const plan = plans.find((item) => item.id === order.planId);
@@ -439,50 +504,7 @@ export function ProductionDossierView({
         </span>
       </div>
       <div className="dossier-layout">
-        <aside className="panel dossier-list">
-          <div className="panel-head">
-            <div>
-              <h3>{showArchive ? "پرونده‌های بسته" : "پرونده‌های جاری"}</h3>
-              <p>یک پرونده را انتخاب کنید.</p>
-            </div>
-          </div>
-          <div className="row-actions">
-            <button
-              type="button"
-              className={showArchive ? "secondary" : "row-edit"}
-              onClick={() => setShowArchive(false)}
-            >
-              جاری ({activeOrders.length})
-            </button>
-            <button
-              type="button"
-              className={showArchive ? "row-edit" : "secondary"}
-              onClick={() => setShowArchive(true)}
-            >
-              آرشیو ({archivedOrders.length})
-            </button>
-          </div>
-          <input
-            className="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="جست‌وجوی محصول یا دستور…"
-          />
-          {filteredOrders.map((item) => (
-            <button
-              type="button"
-              key={item.id}
-              className={item.id === order.id ? "active" : ""}
-              onClick={() => setSelectedOrderId(item.id)}
-            >
-              <b>{item.productName}</b>
-              <span>{<bdi dir="ltr">{item.orderCode}</bdi>}</span>
-              <small>
-                {displayDigits(item.workDate)} · {item.responsibleName}
-              </small>
-            </button>
-          ))}
-        </aside>
+        {orderChooser}
         <div className="dossier-main">
           <div className="warehouse-kpis">
             <article className="panel">
