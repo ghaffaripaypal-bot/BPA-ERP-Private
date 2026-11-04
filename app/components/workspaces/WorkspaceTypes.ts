@@ -1529,6 +1529,7 @@ export type ActionAlert = {
 
 export type ManagementReportTab =
   | "cleanroom"
+  | "tehran"
   | "flow"
   | "production"
   | "injection"

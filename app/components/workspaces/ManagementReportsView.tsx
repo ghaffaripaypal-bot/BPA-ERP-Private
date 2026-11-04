@@ -1,5 +1,6 @@
 "use client";
 import {authorizedPrint} from '../../lib/access-output-client.mjs';
+import {TehranMonthlyCardex} from '../../sections/TehranMonthlyCardex';
 
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
@@ -199,7 +200,7 @@ export function ManagementReportsView({
   const [localDisplayClock]=useState(()=>createDisplayClock());
   const displayClock=suppliedDisplayClock||localDisplayClock;
   const boot=typeof window==='undefined'?new URLSearchParams():new URLSearchParams(window.location.search);
-  const [tab, setTab] = useState<ManagementReportTab>(()=>{const requested=boot.get("report")||initialTab;if(requested==="production"&&!canReadScopedKpis(currentUser))return "cleanroom";return requested==="flow"?canReadFlowReport(currentUser)?"flow":"cleanroom":["cleanroom","production","injection","quality","inventory","performance","labor","audit"].includes(requested)?requested as ManagementReportTab:"cleanroom";});
+  const [tab, setTab] = useState<ManagementReportTab>(()=>{const requested=boot.get("report")||initialTab;if(requested==="production"&&!canReadScopedKpis(currentUser))return "cleanroom";return requested==="flow"?canReadFlowReport(currentUser)?"flow":"cleanroom":["cleanroom","tehran","production","injection","quality","inventory","performance","labor","audit"].includes(requested)?requested as ManagementReportTab:"cleanroom";});
   const [fromDate, setFromDate] = useState(reportRangeError(boot.get('from'),boot.get('to'))?'':boot.get('from')||'');
   const [toDate, setToDate] = useState(reportRangeError(boot.get("from"),boot.get("to"))?"":boot.get("to")||"");
   const [draftFrom,setDraftFrom]=useState(fromDate),[draftTo,setDraftTo]=useState(toDate);
@@ -232,6 +233,7 @@ export function ManagementReportsView({
     [
       ...(canReadFlowReport(currentUser)?[{id:"flow" as ManagementReportTab,label:"تطبیق کل جریان",hint:"منبع، مراحل و مغایرت"}]:[]),
       {id:"cleanroom",label:"تولید کلین‌روم",hint:"تعداد واقعی هر محصول در بازه"},
+      {id:"tehran",label:"کاردکس تهران",hint:"بسته‌بندی، وزن فرمولی و ضایعات"},
       ...(canReadScopedKpis(currentUser)?[{id:"production" as ManagementReportTab,label:"برنامه و تولید",hint:"هدف، تولید، مانده و تحقق"}]:[]),
       { id: "injection", label: "تزریق", hint: "دستگاه، قالب و مواد" },
       { id: "quality", label: "کیفیت و NCR", hint: "قبول، رد و عدم انطباق" },
@@ -253,7 +255,7 @@ export function ManagementReportsView({
       { id: "audit", label: "تاریخچه ممیزی", hint: "کاربر، زمان و تغییر" },
     ];
   useEffect(() => {
-    if(tab==="flow")return;
+    if(tab==="flow"||tab==="tehran")return;
     if(tab==="production"||tab==="audit"){setLoading(false);setLoadError('');setLoadedKey(requestKey);return;}
     const controller=new AbortController();setLoading(true);setLoadError('');
     const reportPaths=new Set(reportSources(tab).map((source:{path:string})=>source.path));
@@ -525,7 +527,7 @@ export function ManagementReportsView({
             تزریق، QC، انبار و پرسنل محاسبه می‌شوند.
           </p>
         </div>
-        {tab!=="flow"&&tab!=="production"&&tab!=="audit"&&<div className="row-actions no-print">
+        {tab!=="flow"&&tab!=="tehran"&&tab!=="production"&&tab!=="audit"&&<div className="row-actions no-print">
           <button className="secondary" type="button" disabled={pending||!!loadError||!!rangeError} onClick={exportRows}>
             اکسل کل بازه
           </button>
@@ -559,7 +561,7 @@ export function ManagementReportsView({
           </button>
         ))}
       </div>
-      {tab==="flow"?<FlowReconciliationReport user={currentUser} DatePicker={JalaliDatePicker}/>:<>
+      {tab==="tehran"?<TehranMonthlyCardex user={currentUser}/>:tab==="flow"?<FlowReconciliationReport user={currentUser} DatePicker={JalaliDatePicker}/>:<>
       {tab!=="production"&&<>{tab!=="audit"&&<p className="report-updated" role="status">{pending?"در حال دریافت اطلاعات گزارش…":loadError?"دریافت ناموفق؛ اعداد نمایش داده نمی‌شوند.":<span style={{minWidth:0}}>آخرین دریافت موفق: <bdi dir="ltr" style={{whiteSpace:'nowrap'}}>{formatReportInstant(loadedInstant)}</bdi> {loadedClock&&<small style={{display:'block'}} data-clock-status={loadedClock.status} data-clock-source={loadedClock.source} data-clock-sampled-at={loadedClock.sampledAtUtc||undefined} data-clock-age-ms={loadedClock.sampleAgeMs??undefined} data-clock-uncertainty-ms={loadedClock.uncertaintyMs??undefined}>{loadedClock.status==='fresh'?'پایان دریافت گزارش':`${displayClockLabel(loadedClock)}؛ پایان دریافت گزارش`}</small>}</span>} <button type="button" className="secondary no-print" disabled={pending} onClick={()=>setReload(n=>n+1)}>تازه‌سازی گزارش</button></p>}
       <div className={`report-filter-panel ${filtersOpen?"is-open":""}`}
         aria-label="فیلتر گزارش"
