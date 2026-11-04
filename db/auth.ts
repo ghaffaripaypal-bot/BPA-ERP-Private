@@ -86,7 +86,7 @@ export async function assignedPermissionsForUser(user:Pick<AuthUser,'id'|'displa
   const purchase=effective.find((row:RolePermission)=>row.viewId==="purchase") || {roleTitle:user.roleTitle,viewId:"purchase",canView:0,canRecord:0,canEdit:0,canApprove:0};
   const requestPermission={...purchase,canView:1,canRecord:1,canApprove:user.id==="usr-milad-zamani"?1:0,canEdit:["usr-saghian","usr-ghavamzadeh"].includes(user.id)?0:purchase.canEdit};
   const withPurchase=[...effective.filter((row:RolePermission)=>!['purchase','daily-reports'].includes(row.viewId)),requestPermission,
-    {roleTitle:user.roleTitle,viewId:'daily-reports',canView:1,canRecord:1,canEdit:0,canApprove:0}];
+    {roleTitle:user.roleTitle,viewId:'daily-reports',canView:1,canRecord:1,canEdit:0,canApprove:user.id==='usr-milad-zamani'?(effective.find((row:RolePermission)=>row.viewId==='daily-reports')?.canApprove??0):0}];
   // This grants the personal entry point only; the API limits every row to
   // the uniquely linked employee or the owner's explicitly assigned team.
   if(!user.id)return withPurchase.filter(row=>row.viewId!=="leave");
