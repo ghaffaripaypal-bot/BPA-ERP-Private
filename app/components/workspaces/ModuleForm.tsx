@@ -128,6 +128,7 @@ import {safeBomAmount} from '../../lib/bom-amount.mjs';
 import { bomReadiness } from "../../lib/definition-readiness.mjs";
 import { parseIntegerInput } from "../../lib/integer-input.mjs";
 import { buildModuleContext, moduleContextWithPrintParts, moduleReturnParts, moduleWasteParts, modulePartLabel, previousModuleSources, parseReturnDetails, updateDetailRow, qualityYield, belongsToModule as matchesBomModule } from "../../lib/module-context.mjs";
+import {readyPackagingStatisticsContext} from '../../lib/ready-packaging-statistics.mjs';
 import {SupportWorkFields,emptySupportWork} from '../../components/SupportWorkFields';
 import {
   FormEvent,
@@ -208,7 +209,8 @@ export function ModuleForm({
   const [physicalMode,setPhysicalMode]=useState(()=>productionRecordModeForUser(currentUser)==='operational');
   useEffect(()=>setPhysicalMode(productionRecordModeForUser(currentUser)==='operational'),[currentUser.id]);
   const statisticsOnly=canChoosePhysicalMode&&!physicalMode;
-  const moduleProducts = activityProducts(products);
+  const selectedRecordMode=statisticsOnly?RECORD_MODE_STATISTICS:'operational';
+  const moduleProducts = activityProducts(products,{recordMode:selectedRecordMode});
   const [productName, setProductName] = useState("");
   const [leakCounts,setLeakCounts]=useState({canula:0,ultrasonic:0});
   const [leakTotals,setLeakTotals]=useState({canula:0,ultrasonic:0});
@@ -293,13 +295,14 @@ export function ModuleForm({
     const revisionIds=new Set([...ids].map(id=>revisions.filter(r=>r.productId===id).sort((a,b)=>Number(b.status==='active')-Number(a.status==='active')||b.revisionNo-a.revisionNo)[0]?.id));
     return bomLines.filter(line=>revisionIds.has(line.bomRevisionId));
   }, [bomLines, activeRevision?.id,productName,products,revisions]);
-  const selectedRecordMode=statisticsOnly?RECORD_MODE_STATISTICS:'operational';
+  const readyStatisticsContext=useMemo(()=>readyPackagingStatisticsContext(products.find(product=>product.name===productName),selectedRecordMode),[products,productName,selectedRecordMode]);
+  const readyPackagingStatistics=Boolean(readyStatisticsContext?.routes.length);
   const [flowOptions,setFlowOptions]=useState<{productName:string;recordMode:string;active:boolean;routes:Array<{label:string;title:string;group:string;parts:string[];printingParts?:Array<{code:string;name:string}>}>}>({productName:'',recordMode:'',active:false,routes:[]});
   const [flowError,setFlowError]=useState('');
   useEffect(()=>{let cancelled=false;setFlowError('');setFlowOptions({productName,recordMode:selectedRecordMode,active:false,routes:[]});if(!productName||isSupportActivity)return;fetch('/api/module-records?optionsFor='+encodeURIComponent(productName)+(statisticsOnly?'&recordMode='+RECORD_MODE_STATISTICS:''),{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||'دریافت مسیر ماژول انجام نشد.');if(!cancelled)setFlowOptions({...d,productName,recordMode:selectedRecordMode});}).catch(e=>{if(!cancelled)setFlowError(e.message);});return()=>{cancelled=true;};},[productName,isSupportActivity,selectedRecordMode,statisticsOnly]);
   // Old-product routes must never drive selection during the new product's render.
   const productFlowOptions=flowOptions.productName===productName&&flowOptions.recordMode===selectedRecordMode?flowOptions:null;
-  const availableModules = useMemo(() => moduleContextWithPrintParts(productFlowOptions?.active?productFlowOptions.routes:buildModuleContext(modulesForProduct(productName), productModuleLines),productFlowOptions?.routes).filter(row=>!isSharedTrocar(productName)||!/بسته.?بندی/.test(row.label)), [productName, productModuleLines,productFlowOptions]);
+  const availableModules = useMemo(() => moduleContextWithPrintParts(readyStatisticsContext?readyStatisticsContext.routes:productFlowOptions?.active?productFlowOptions.routes:buildModuleContext(modulesForProduct(productName), productModuleLines),productFlowOptions?.routes).filter(row=>!isSharedTrocar(productName)||!/بسته.?بندی/.test(row.label)), [productName, productModuleLines,productFlowOptions,readyStatisticsContext]);
   const moduleOptions = useMemo(() => availableModules.map(row => row.label), [availableModules]);
   const previousSources = useMemo(() => previousModuleSources(module, availableModules, productModuleLines), [module, availableModules, productModuleLines]);
   const previousParts = useMemo(() => moduleReturnParts(module, availableModules, productModuleLines), [module, availableModules, productModuleLines]);
@@ -335,7 +338,7 @@ export function ModuleForm({
           : "داخل بازه";
 
   const reviewIssues:FormIssue[]=[];
-  if(flowError&&!isSupportActivity)reviewIssues.push({target:'module-work',message:flowError});
+  if(flowError&&!isSupportActivity&&!readyPackagingStatistics)reviewIssues.push({target:'module-work',message:flowError});
   if(personnelLoading)reviewIssues.push({target:"module-work",message:"منتظر دریافت فهرست پرسنل و شیفت‌ها بمانید."});
   if(personnelLoadError)reviewIssues.push({target:"module-work",message:personnelLoadError});
   if(!operatorName)reviewIssues.push({target:"module-work",message:"پرسنل اصلی را انتخاب کنید."});
@@ -438,8 +441,9 @@ export function ModuleForm({
   const applyDraft = () => {
     try {
       const saved = JSON.parse(localStorage.getItem(`bpa-module-draft-${currentUser.id}`) || "null");
-      if (!saved || typeof saved !== "object" || !moduleProducts.some(product => product.name === saved.productName)) throw new Error("محصول پیش‌نویس در فهرست جاری نیست؛ ابتدا تعاریف را بررسی کنید.");
-      if(canChoosePhysicalMode)setPhysicalMode(productionRecordModeForUser(currentUser,saved.recordMode)==='operational');
+      const savedMode=productionRecordModeForUser(currentUser,saved?.recordMode);
+      if (!saved || typeof saved !== "object" || !activityProducts(products,{recordMode:savedMode}).some(product => product.name === saved.productName)) throw new Error("محصول پیش‌نویس در فهرست جاری نیست؛ ابتدا تعاریف را بررسی کنید.");
+      if(canChoosePhysicalMode)setPhysicalMode(savedMode==='operational');
       restoringContext.current = { product: saved.productName, module: String(saved.module || "") };
       setProductName(saved.productName); setModule(String(saved.module || ""));
       setPrintedPartCode(typeof saved.printedPartCode==='string'?saved.printedPartCode:"");
@@ -631,7 +635,7 @@ export function ModuleForm({
           {savedId&&<div className="module-save-receipt" role="status"><strong>فرم ثبت شد · {savedId}</strong>{statisticsOnly&&(savedConsumption!==undefined?<ProductionConsumptionStatus record={{consumption:savedConsumption}}/>:<p>وضعیت مصرف را از رسید موجود در سوابق بررسی کنید.</p>)}{refreshWarning&&<p>{refreshWarning}</p>}</div>}
           {error&&<div className="form-error" role="alert">{readableError(error)}</div>}
           <FormReview issues={reviewIssues} formRef={draftForm} busy={saving}/>
-          {statisticsOnly&&<p className="form-hint">اگر مواد کافی باشد، مصرف واقعی هم ثبت می‌شود؛ در صورت کمبود فقط آمار ذخیره می‌شود.</p>}
+          {statisticsOnly&&<p className="form-hint">{readyPackagingStatistics?'این ثبت فقط آمار بسته‌بندی است؛ عملیات و مصرف واقعی در بخش بسته‌بندی انجام می‌شود.':'اگر مواد کافی باشد، مصرف واقعی هم ثبت می‌شود؛ در صورت کمبود فقط آمار ذخیره می‌شود.'}</p>}
           <fieldset disabled={saving} className="module-fields">
           {draftNotice && <div className="notice" role="status">{draftNotice}</div>}
           {draftAvailable && <div className="notice module-draft-actions"><span>پیش‌نویس ذخیره‌شده دارید.</span> <button type="button" className="secondary" onClick={restoreDraft}>بازیابی پیش‌نویس</button> <button type="button" className="secondary red-text" onClick={() => void deleteDraft()}>حذف پیش‌نویس</button></div>}
@@ -987,7 +991,7 @@ export function ModuleForm({
           {!isSupportActivity && <section aria-label="ضایعات قطعات ماژول" data-review-target="module-waste" tabIndex={-1}>
             <h3>ضایعات به تفکیک قطعه</h3>
             {!statisticsOnly && STAPLER_STAGES.find(stage => stage.name === module)?.inputs.filter(input => input.kind === "reusable").map(input => <p className="form-hint" key={input.name}>{input.name}: ابزار گردشی خط است؛ مصرف استاندارد صفر و کسر موجودی فقط بابت ضایعات ثبت‌شده انجام می‌شود.</p>)}
-            <p className="form-hint">{statisticsOnly?'ضایعات همراه آمار ثبت می‌شوند؛ مصرف واقعی فقط با مسیر معتبر و موجودی کامل، یک‌باره ثبت می‌شود.':/کلیپس/.test(productName)?'ضایعات ورودی مرحله و بلیستر، تایوک و گریدپیپر همین سایز قابل ثبت است؛ مقدار ضایعات از موجودی واقعی مونتاژ کسر می‌شود.':'هر ردیف، تعداد قطعه ضایع‌شده همین ماژول است؛ با تعداد ماژول‌های تولیدشده جمع نمی‌شود و مرجوعی مرحله قبل نیست.'}</p>
+            <p className="form-hint">{readyPackagingStatistics?'این ثبت فقط آمار بسته‌بندی است؛ عملیات و مصرف واقعی در بخش بسته‌بندی انجام می‌شود.':statisticsOnly?'ضایعات همراه آمار ثبت می‌شوند؛ مصرف واقعی فقط با مسیر معتبر و موجودی کامل، یک‌باره ثبت می‌شود.':/کلیپس/.test(productName)?'ضایعات ورودی مرحله و بلیستر، تایوک و گریدپیپر همین سایز قابل ثبت است؛ مقدار ضایعات از موجودی واقعی مونتاژ کسر می‌شود.':'هر ردیف، تعداد قطعه ضایع‌شده همین ماژول است؛ با تعداد ماژول‌های تولیدشده جمع نمی‌شود و مرجوعی مرحله قبل نیست.'}</p>
             {wasteRows.map((row, index) => <div className="defect-row detailed" key={index}>
               <select aria-label={`قطعه ضایعات ${index + 1}`} value={row.part} required onChange={event => { const value = event.currentTarget.value; setWasteRows(all => updateDetailRow(all, index, "part", value)); }}>
                 <option value="">انتخاب قطعهٔ ضایعات</option>{ownParts.map(part => <option key={part} value={part}>{modulePartLabel(part,productName)}</option>)}

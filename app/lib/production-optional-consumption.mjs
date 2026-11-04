@@ -1,4 +1,5 @@
-import {isReadyProduct} from './ready-product-identity.mjs';
+import {isReadyProduct,readyProductCodes} from './ready-product-identity.mjs';
+import {readyPackagingStatisticsContext} from './ready-packaging-statistics.mjs';
 import {assemblyConversionStatements,AssemblyInputAuthorityError} from './assembly-flow.mjs';
 import {ModuleInventoryShortageError} from './module-inventory-error.mjs';
 import {reservationStock} from './production-supply.mjs';
@@ -40,7 +41,13 @@ export async function optionalConsumptionStatements(db,user,p){
  const fences=[];
  for(const table of ['assembly_flow_versions','assembly_flow_entities','assembly_flow_inputs','assembly_flow_stock_entities','assembly_module_washes','inventory_catalog','stock_reservations','production_stock_allocations','warehouses','products','cleanroom_material_requests','cleanroom_material_request_lines'])fences.push(await fence(db,table));
  fences.push(await fence(db,'module_records',p.recordId));
+ const readyModuleProduct=p.sourceType==='module'&&p.activityType!=='support'?await db.prepare('SELECT code,is_active AS isActive FROM products WHERE name=? AND code IN(SELECT value FROM json_each(?)) LIMIT 1').bind(p.productName,JSON.stringify(readyProductCodes)).first():null;
  if(p.activityType==='support'){status='not_required';reason='no_inputs';message='این فعالیت مصرف مواد ندارد';}
+ else if(readyModuleProduct){
+  const context=readyPackagingStatisticsContext(readyModuleProduct,'statistics_only');
+  if(!context?.routes.some(row=>row.label===p.moduleName)||p.actualConsumptionSource||(p.wasteRows||[]).length)throw Object.assign(Error('آمار بسته‌بندی محصول آماده معتبر نیست.'),{status:400});
+  status='not_required';reason='ready_product_packaging_statistics';sourceKind='ready_product_packaging_statistics';sourceId='';message='این ثبت فقط آمار بسته‌بندی است؛ عملیات و مصرف واقعی در بخش بسته‌بندی انجام می‌شود';
+ }
  else if(p.sourceType==='workflow'){
   const product=await db.prepare('SELECT code FROM products WHERE id=? AND is_active=1').bind(p.productId).first();
   if(isReadyProduct(product)){
