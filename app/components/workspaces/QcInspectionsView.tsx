@@ -1,4 +1,6 @@
 "use client";
+import {authorizedPrint} from '../../lib/access-output-client.mjs';
+
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
 import {ReportSourceLink} from '../../components/ReportSourceLink';
@@ -779,7 +781,7 @@ export function QcInspectionsView({
           <button
             className="secondary"
             type="button"
-            onClick={() => window.print()}
+            onClick={() => void authorizedPrint()}
           >
             چاپ / ذخیره PDF
           </button>

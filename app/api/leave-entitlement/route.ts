@@ -16,7 +16,7 @@ export async function GET(request: Request) {
     const db=getD1(),access=await resolveLeaveAccess(db,user,false);
     await ensureLeaveEntitlementSchema(db);
     return Response.json(await leaveEntitlementData(db,user,access),{headers});
-  }catch(error){return failure(error);}
+  }catch(error){if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});return failure(error);}
 }
 export async function POST(request: Request) {
   try {
@@ -27,5 +27,5 @@ export async function POST(request: Request) {
     const db=getD1();await ensureLeaveEntitlementSchema(db);
     const balance=await saveLeaveEntitlement(db,user,payload);
     return Response.json({balance},{headers});
-  }catch(error){return failure(error);}
+  }catch(error){if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});return failure(error);}
 }

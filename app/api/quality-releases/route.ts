@@ -98,7 +98,7 @@ export async function GET(request: Request) {
     for(const release of releases)if(release.rawSourceType==='packaging'&&await hasCartonStage(d1,release.sourceRecordId))release.canReceive=0;
     const last = releases.at(-1);
     return Response.json({releases,qcGracePolicy:await readQcGracePolicy(d1),nextCursor:result.results.length>pageSize&&last?JSON.stringify([last.createdAt,last.id]):null});
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز این عملیات کیفیت یا دریافت انبار برای نقش شما فعال نیست." }, { status: 403 });
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json({ error: error instanceof Error ? error.message : "دریافت بچ‌های کنترل کیفیت انجام نشد." }, { status: 500 });
@@ -210,7 +210,7 @@ export async function POST(request: Request) {
     } else return Response.json({ error: "عملیات بچ کنترل کیفیت شناخته نشد." }, { status: 400 });
     const release = await d1.prepare(`${fields} WHERE q.id = ?`).bind(id).first();
     return Response.json({ release });
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if(error instanceof InjectionOutputError)return Response.json({error:error.message},{status:error.status});
     if(error instanceof Error&&/INJECTION_OUTPUT_CONFLICT|STOCK_TRANSACTION_CONFLICT/.test(error.message))return Response.json({error:'موجودی یا سند انتقال تزریق تغییر کرده است؛ تازه‌سازی کنید. دریافت دوباره ثبت نشد.'},{status:409});
     if(error instanceof ReadyPackingError)return Response.json({error:error.message},{status:error.status});

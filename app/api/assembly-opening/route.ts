@@ -22,7 +22,7 @@ export async function GET(request:Request){
   const history=itemKey?(await db.prepare('SELECT * FROM assembly_stock_events WHERE item_key=? ORDER BY expected_version DESC').bind(itemKey).all()).results:[];
   const operationallyLinked=Boolean(await db.prepare("SELECT 1 FROM sqlite_master WHERE name='assembly_flow_versions'").first()&&await db.prepare('SELECT 1 FROM assembly_flow_versions LIMIT 1').first());
   return Response.json({rows:rows.results,history,canCount:isSystemOwner(user)&&!operationallyLinked,operationallyLinked});
- }catch(error){return failure(error);}
+ }catch(error){if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});return failure(error);}
 }
 export async function POST(request:Request){
  try{
@@ -33,5 +33,5 @@ export async function POST(request:Request){
   if(input.action==='import')return Response.json(await importAssemblyOpening(db,input.manifest,user));
   if(input.action==='count')return Response.json(await countAssemblyStock(db,input,user));
   throw Error('ASSEMBLY_OPENING_INVALID');
- }catch(error){return failure(error);}
+ }catch(error){if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});return failure(error);}
 }

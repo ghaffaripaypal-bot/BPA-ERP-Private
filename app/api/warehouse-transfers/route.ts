@@ -119,7 +119,7 @@ export async function GET(request: Request) {
     const pageSize = Number.isInteger(requestedSize) ? Math.max(20,Math.min(requestedSize,200)) : 100;
     const d1 = getD1();
     return Response.json({...await pagedVisibleTransfers(d1,user,cursor,pageSize), permissions: await transferCapabilities(d1, user) });
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json({ error: "دریافت حواله های انتقال انجام نشد." }, { status: 500 });
   }
@@ -220,7 +220,7 @@ export async function POST(request: Request) {
     }
     return respond(documentId);
     },async({id}: {id:string})=>respond(id));
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if(error instanceof InjectionOutputError)return Response.json({error:error.message},{status:error.status});
     if(error instanceof Error&&error.message.includes('INJECTION_OUTPUT_CONFLICT'))return Response.json({error:'این موجودی به رسید تولید تزریق متصل شده است؛ انتقال را از دریافت بچ کلین‌روم انجام دهید.'},{status:409});
     if (error instanceof Error && error.message === "INVALID_WAREHOUSE_QUANTITY") return Response.json({ error: "مقدار باید عدد معتبر و متناهی با دقت قابل ثبت باشد." }, { status: 422 });

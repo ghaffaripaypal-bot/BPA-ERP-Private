@@ -38,7 +38,7 @@ export async function GET(request: Request) {
       return Response.json({requests:page.rows,nextCursor:page.nextCursor});
     }
     return Response.json(await data(await ensureSchema())); }
-  catch (error) { return Response.json({ error: error instanceof Error ? error.message : "دریافت درخواست مواد تزریق انجام نشد." }, { status: error instanceof Error && error.message==='ROLE_PERMISSION_DENIED'?403:error instanceof Error && error.message==='AUTH_REQUIRED'?401:500 }); }
+  catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403}); return Response.json({ error: error instanceof Error ? error.message : "دریافت درخواست مواد تزریق انجام نشد." }, { status: error instanceof Error && error.message==='ROLE_PERMISSION_DENIED'?403:error instanceof Error && error.message==='AUTH_REQUIRED'?401:500 }); }
 }
 
 export async function POST(request: Request) {
@@ -112,7 +112,7 @@ export async function POST(request: Request) {
       } else return Response.json({ error: "عملیات درخواست مواد شناخته نشد." }, { status: 400 });
     }
     return Response.json(await data(d1), { status: 201 });
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     const message = error instanceof Error ? error.message : "ثبت درخواست مواد انجام نشد.";
     if (message.startsWith("INJECTION_INPUT:")) return Response.json({error:message.slice("INJECTION_INPUT:".length)},{status:400});

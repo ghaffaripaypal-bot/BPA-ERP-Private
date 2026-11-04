@@ -116,7 +116,7 @@ export async function GET(request: Request) {
       noBasis: rows.filter((row) => row.status === "no_basis").length,
     };
     return Response.json({ orders: orders.results, ordersNextCursor:orders.nextCursor, selectedId, report: { order, rows, excludedRows, summary, generatedAt: new Date().toISOString() } });
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const unauthorized = error instanceof Error && error.message === "AUTH_REQUIRED";
     return Response.json({ error: unauthorized ? "ابتدا وارد سامانه شوید." : "محاسبه انحراف مصرف انجام نشد." }, { status: unauthorized ? 401 : 500 });
   }

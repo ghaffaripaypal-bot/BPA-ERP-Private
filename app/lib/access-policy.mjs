@@ -1,6 +1,7 @@
+import {operationFields,supportedOperation} from './access-operations.mjs';
 import {roleAllowsView} from './role-policy.mjs';
 
-export const accessFields = ['canView','canRecord','canEdit','canApprove'];
+export const accessFields = ['canView','canRecord','canEdit','canApprove','canDelete','canExport','canPrint'];
 export const mainAccessViews = ['dashboard','daily-reports','chat','ppc','module','plan','work-orders','production-dossier','progress','injection-plan','qc-inspections','nonconformities','bom','master-definitions','material-needs','warehouse','inventory-counts','cleanroom-requests','packaging','sterile-dispatch','transfer','purchase','finance','forms','reports','monthly-closing','consumption-variance','lot-traceability','performance','payroll','leave','shift-definitions','system-alerts','admin','backup'];
 export const accessSections = {
  warehouse: [['stock','موجودی انبار'],['in','ورود به انبار'],['out','خروج و تحویل'],['return','برگشت به انبار'],['injection','درخواست مواد تزریق'],['history','گردش و سوابق'],['suggestions','پیشنهادهای تولید و QC'],['catalog','کالاها و لیبل‌ها'],['define','تعریف انبارها'],['import','ورود اولیه اکسل'],['access','دسترسی انبارها']],
@@ -8,7 +9,7 @@ export const accessSections = {
  admin: [['roles','نقش‌ها و مجوزها'],['users','کاربران و استثنای دسترسی']]
 };
 export const accessScopeIds = [...mainAccessViews,...Object.entries(accessSections).flatMap(([parent,rows])=>rows.map(([id])=>parent+':'+id))];
-export const emptyAccess = {canView:0,canRecord:0,canEdit:0,canApprove:0};
+export const emptyAccess = {canView:0,canRecord:0,canEdit:0,canApprove:0,canDelete:0,canExport:0,canPrint:0};
 export function accessParent(id) {return String(id).split(':')[0];}
 // Material requests are also used by the injection daily form. Preserve that
 // existing path without granting inventory movement or warehouse administration.
@@ -20,11 +21,15 @@ function scopeBase(rows,id) {
 }
 export function scopeFields(id) {
  const supported={
+ 'dashboard':['canView'],'chat':['canView','canRecord','canEdit'],'daily-reports':['canView','canRecord','canApprove'],
+ 'leave':['canView','canRecord','canEdit'],'shift-definitions':['canView','canRecord','canEdit'],
+ 'admin':['canView','canEdit'],'backup':['canView','canRecord','canApprove'],
+ 'system-alerts':['canView'],'reports':['canView'],'performance':['canView'],'material-needs':['canView'],'lot-traceability':['canView'],'consumption-variance':['canView'],
  'warehouse:stock':['canView','canEdit'],'warehouse:in':['canView','canRecord'],'warehouse:out':['canView','canRecord'],'warehouse:return':['canView','canRecord'],
  'warehouse:history':['canView','canEdit'],'warehouse:suggestions':['canView'],'warehouse:catalog':['canView','canRecord','canEdit'],
  'warehouse:define':['canView','canRecord','canEdit'],'warehouse:import':['canView','canRecord'],'warehouse:access':['canView','canEdit'],
  'packaging:batches':['canView','canRecord'],'packaging:authenticity':['canView'],'admin:roles':['canView','canEdit'],'admin:users':['canView','canEdit']};
- return supported[id]||accessFields;
+ return [...(supported[id]||accessFields.slice(0,4)),...Object.entries(operationFields).filter(([action])=>supportedOperation(id,action)).map(([,field])=>field)];
 }
 export function permissionAllows(user,id,action='view') {
  // A navigation shortcut, with exactly the existing material-request scope.
@@ -36,7 +41,8 @@ export function permissionAllows(user,id,action='view') {
  const rows=user.permissions||[];
  const root=scopeBase(rows,id);
  const row=rows.find(r=>r.viewId===id)||root;
- const field=action==='view'?'canView':action==='record'?'canRecord':action==='edit'?'canEdit':'canApprove';
+ const field={view:'canView',record:'canRecord',edit:'canEdit',approve:'canApprove',...operationFields}[action];
+ if(!field||(operationFields[action]&&!supportedOperation(id,action)))return false;
  return Boolean(root?.canView && row?.canView && root?.[field] && row?.[field]);
 }
 // An absent subsection inherits its parent; an absent main view stays closed.
@@ -49,7 +55,10 @@ export function resolveAccess(roleTitle,base,overrides=[]) {
    const root=scopeBase(roots,viewId);
    const requested=source.get(viewId)||root;
    return {roleTitle,viewId,...Object.fromEntries(accessFields.map(field=>[field,Number(Boolean(root?.canView && root?.[field] && requested?.canView && requested?.[field]))]))};
- })].map(row=>roleAllowsView(roleTitle,accessParent(row.viewId))?row:{...row,...emptyAccess});
+ })].map(row=>{
+   if(!roleAllowsView(roleTitle,accessParent(row.viewId)))return {...row,...emptyAccess};
+   return {...row,...Object.fromEntries(Object.values(operationFields).filter(field=>!scopeFields(row.viewId).includes(field)).map(field=>[field,0]))};
+ });
 }
 export function validateAccessRows(rows) {
  if(!Array.isArray(rows)||rows.length>accessScopeIds.length)throw new Error('فهرست دسترسی معتبر نیست.');
@@ -57,7 +66,8 @@ export function validateAccessRows(rows) {
  return rows.map(row=>{
    if(!row||!accessScopeIds.includes(row.viewId)||seen.has(row.viewId))throw new Error('بخش تکراری یا نامعتبر در فهرست دسترسی است.');
    seen.add(row.viewId);
-   if(accessFields.some(f=>![0,1,true,false].includes(row[f])))throw new Error('مقدار مجوز باید فعال یا غیرفعال باشد.');
+   if(accessFields.some(f=>![0,1,true,false].includes(row[f]??(Object.values(operationFields).includes(f)?0:undefined))))throw new Error('مقدار مجوز باید فعال یا غیرفعال باشد.');
+   if(Object.values(operationFields).some(field=>row[field]&&!scopeFields(row.viewId).includes(field)))throw new Error('این عملیات در بخش انتخابی وجود ندارد.');
    const next={viewId:row.viewId,...Object.fromEntries(accessFields.map(f=>[f,Number(Boolean(row[f]))]))};
    if(!next.canView)Object.assign(next,emptyAccess);
    if(row.viewId==='dashboard')next.canView=1;

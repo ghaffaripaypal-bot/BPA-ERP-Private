@@ -1,4 +1,6 @@
 "use client";
+import {authorizedPrint} from '../../lib/access-output-client.mjs';
+
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
 import {ReportSourceLink} from '../../components/ReportSourceLink';
@@ -452,7 +454,7 @@ export function InjectionWeeklyView({
     <section className="injection-plan-page">
       <WorkspaceHeading title="برنامه تزریق" description="هر قالب تاریخ، هدف و تأیید مستقل دارد؛ تأیید یک قالب، وضعیت قالب‌های دیگر را تغییر نمی‌دهد." meta={canAnnounce?'ثبت برنامه':canApprove?'تأیید برنامه‌ها':canExecute?'اجرای برنامه‌های تأییدشده':'فقط مشاهده'}>
         <ActionButton tone="secondary" onClick={exportInjection} disabled={!notices.length}>خروجی Excel</ActionButton>
-        <ActionButton tone="secondary" onClick={()=>window.print()} disabled={!notices.length}>چاپ / ذخیره PDF</ActionButton>
+        <ActionButton tone="secondary" onClick={()=>void authorizedPrint()} disabled={!notices.length}>چاپ / ذخیره PDF</ActionButton>
       </WorkspaceHeading>
       {['update','submit','submit-batch','approve','approve-batch','start','complete'].map(action=><OperationRecovery key={action} client={injectionOperationFetch} endpoint="/api/injection-weekly-plans" userId={currentUser.id} action={action} title="نتیجهٔ اقدام قبلی برنامهٔ تزریق" onResolved={()=>{void onChanged().catch(()=>setError('نتیجهٔ اقدام مشخص شد؛ فهرست دوباره دریافت نشد.'));}}/>)}
       <WorkspaceSubnav

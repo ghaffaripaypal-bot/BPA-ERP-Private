@@ -1,0 +1,13 @@
+import {createRoot} from 'react-dom/client';
+import DetailedAccessEditor from '../../app/components/DetailedAccessEditor';
+import {resolveAccess} from '../../app/lib/access-policy.mjs';
+import '../../app/globals.css';import '../../app/release-theme.css';
+if(!['localhost','127.0.0.1'].includes(location.hostname))throw Error('Local copy only');
+let rows=[{viewId:'payroll',canView:1,canRecord:1,canEdit:1,canApprove:0,canDelete:0,canExport:0,canPrint:0}],revision=1;
+(window as any).base14Saves=[];
+window.fetch=async(_url,init)=>{
+ if(init?.method==='POST'){const body=JSON.parse(String(init.body));(window as any).base14Saves.push(body);rows=body.rows;revision++;}
+ return Response.json({rows,baseline:[],effective:resolveAccess('نقش آزمون',rows),revision,displayName:'نقش آزمون',roleTitle:'نقش آزمون'});
+};
+const items=[{id:'dashboard',label:'داشبورد',group:'عمومی'},{id:'payroll',label:'حقوق',group:'عمومی'},{id:'warehouse',label:'انبار',group:'عمومی'},{id:'backup',label:'پشتیبان',group:'عمومی'}];
+createRoot(document.getElementById('root')!).render(<main style={{padding:16}}><DetailedAccessEditor kind="role" id="نقش آزمون" items={items} canEdit/></main>);

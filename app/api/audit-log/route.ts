@@ -22,7 +22,7 @@ export async function GET(request: Request) {
     // Options obey the same confidential-entity exclusion as every page/export.
     const options=!url.searchParams.has('cursor')?await d1.prepare(`SELECT DISTINCT area,created_by_name AS user FROM audit_events ${scope?'WHERE '+scope:''} ORDER BY area,created_by_name`).bind().all<{area:string;user:string}>():null;
     return Response.json({events:url.searchParams.get('report')==='1'?reportWireRows(events,['createdAt']):events,options:options?{areas:[...new Set(options.results.map(row=>row.area))],users:[...new Set(options.results.map(row=>row.user))]}:undefined,nextCursor:rows.results.length>query.size&&last?JSON.stringify([last.createdAt,last.id]):null},{headers:{'Cache-Control':'private, no-store'}});
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت تاریخچه ممیزی انجام نشد." }, { status });
   }

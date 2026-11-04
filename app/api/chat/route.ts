@@ -111,7 +111,7 @@ export async function GET(request: Request) {
     const oldest = page.at(-1);
     return Response.json({ messages: page.reverse(), conversation: member,
       nextCursor: messages.results.length > 50 && oldest ? { createdAt: String(oldest.createdAt), id: String(oldest.id) } : null });
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const message = error instanceof Error ? error.message : "";
     const status = message === "AUTH_REQUIRED" ? 401 : message === "ROLE_PERMISSION_DENIED" ? 403 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : status === 403 ? "دسترسی گفت‌وگو برای نقش شما فعال نیست." : "دریافت گفت‌وگوها انجام نشد." }, { status });
@@ -219,7 +219,7 @@ export async function POST(request: Request) {
       FROM conversation_messages WHERE conversation_id = ? ORDER BY created_at DESC, id DESC LIMIT 50`).bind(conversationId).all();
     await d1.prepare("UPDATE conversation_members SET last_read_at = CURRENT_TIMESTAMP WHERE conversation_id = ? AND user_id = ?").bind(conversationId, user.id).run();
     return Response.json({ messages: messages.results.reverse(), ...(await listData(d1, user.id)) });
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const message = error instanceof Error ? error.message : "";
     const status = message === "AUTH_REQUIRED" ? 401 : message === "ROLE_PERMISSION_DENIED" ? 403 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : status === 403 ? "دسترسی لازم برای این عملیات را ندارید." : "عملیات گفت‌وگو انجام نشد." }, { status });

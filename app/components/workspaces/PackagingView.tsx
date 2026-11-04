@@ -1,4 +1,6 @@
 "use client";
+import {authorizedPrint} from '../../lib/access-output-client.mjs';
+
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
 import {ReportSourceLink} from '../../components/ReportSourceLink';
@@ -235,7 +237,7 @@ export function PackagingView({
     (batch) => batch.id === authenticityBatchId,
   );
   const printAuthenticityRequest = () => {
-    if (authenticityBatch) window.setTimeout(() => window.print(), 50);
+    if (authenticityBatch) window.setTimeout(() => void authorizedPrint(), 50);
   };
 
   const chooseSource = (id: string) => {

@@ -340,8 +340,8 @@ export async function GET(request: Request) {
     if (!canUseOperationalDirectory) return Response.json({ error: "دسترسی مشاهده فهرست عملیاتی پرسنل برای این نقش فعال نیست." }, { status: 403 });
     const canEditPersonnel = await hasRolePermission(user, "payroll", "edit");
     const access=await leaveAccess(d1,user);
-    return Response.json({ ...(await responseData(d1, includePayroll, access,page,!page&&new URL(request.url).searchParams.get("complete")==="1")), permissions: { canManage: includePayroll, canRecord: await hasRolePermission(user,"payroll","record"), canEditPersonnel, canEditLeaves: access.write.canEdit,canCreateLeaves:access.canCreate } });
-  } catch (error) {
+    return Response.json({ ...(await responseData(d1, includePayroll, access,page,!page&&new URL(request.url).searchParams.get("complete")==="1")), permissions: { canExport:await hasRolePermission(user,"payroll","export"),canPrint:await hasRolePermission(user,"payroll","print"),canDelete:await hasRolePermission(user,"payroll","delete"),canManage: includePayroll, canRecord: await hasRolePermission(user,"payroll","record"), canEditPersonnel, canEditLeaves: access.write.canEdit,canCreateLeaves:access.canCreate } });
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت اطلاعات پرسنل و حقوق انجام نشد." }, { status });
   }
@@ -695,8 +695,8 @@ export async function POST(request: Request) {
 
     const includePayroll=await hasRolePermission(user,"payroll","view");
     if(!includePayroll||new URL(request.url).searchParams.get("scope")==="leaves")return Response.json({...await responseLeaveData(d1,access),operationSummary});
-    return Response.json({ ...(await responseData(d1, true,access)), permissions: { canManage: includePayroll, canRecord: await hasRolePermission(user,"payroll","record"), canEditPersonnel: await hasRolePermission(user,"payroll","edit"), canEditLeaves: access.write.canEdit,canCreateLeaves:access.canCreate }, operationSummary });
-  } catch (error) {
+    return Response.json({ ...(await responseData(d1, true,access)), permissions: { canExport:await hasRolePermission(user,"payroll","export"),canPrint:await hasRolePermission(user,"payroll","print"),canDelete:await hasRolePermission(user,"payroll","delete"),canManage: includePayroll, canRecord: await hasRolePermission(user,"payroll","record"), canEditPersonnel: await hasRolePermission(user,"payroll","edit"), canEditLeaves: access.write.canEdit,canCreateLeaves:access.canCreate }, operationSummary });
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const message = error instanceof Error ? error.message : "";
     const status = message === "AUTH_REQUIRED" ? 401 : message === "ROLE_PERMISSION_DENIED" ? 403 : (message.includes("LEAVE_CONFLICT")||message.includes("ADVANCE_CONFLICT")||message.includes("REPORT_FINE_CONFLICT")||message.includes("malformed JSON")) ? 409 : 500;
     return Response.json({ error: status === 409 ? message.includes("ADVANCE_CONFLICT")?"مساعده هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.":"سابقه هم‌زمان تغییر کرده یا با مرخصی دیگری تداخل دارد؛ فهرست را تازه کنید." : status === 401 ? "ابتدا وارد سامانه شوید." : status === 403 ? "سطح دسترسی لازم برای این عملیات فعال نیست." : message || "ذخیره اطلاعات حقوق انجام نشد." }, { status });

@@ -47,7 +47,7 @@ export async function GET(request: Request) {
         onHandQty:items.results.filter(item=>item.catalogItemId===row.id).reduce((sum,item)=>sum+Number(item.currentQty||0),0),
       })), stockScope: "permitted-active-warehouses",
     }, {headers: {"Cache-Control":"private, no-store"}});
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const message=error instanceof Error?error.message:"دریافت اطلاعات کسری مواد انجام نشد.";
     return Response.json({error:message==="ROLE_PERMISSION_DENIED"?"دسترسی مشاهده کسری مواد برای شما فعال نیست.":message},
       {status:message==="AUTH_REQUIRED"?401:message==="ROLE_PERMISSION_DENIED"?403:500});

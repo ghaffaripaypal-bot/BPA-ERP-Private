@@ -1,7 +1,9 @@
+import {operationRows,mergeOperationRows} from './access-operations.mjs';
+import {operationFields} from '../app/lib/access-operations.mjs';
 import {AuthUser,hasRolePermission,assignedPermissionsForUser,permissionsForUser} from './auth';
 import {getRuntimeD1} from './runtime-schema';
 import {accessScopeIds,validateAccessRows,resolveAccess,permissionAllows} from '../app/lib/access-policy.mjs';
-type AccessRow={viewId:string;canView:number;canRecord:number;canEdit:number;canApprove:number};
+type AccessRow={viewId:string;canView:number;canRecord:number;canEdit:number;canApprove:number;canDelete?:number;canExport?:number;canPrint?:number};
 type Subject={kind:'role'|'user';id:string};
 async function target(manager:AuthUser,kind:string,id:string,action:'view'|'edit') {
  if(!['role','user'].includes(kind)||!id||id.length>120)throw new Error('موضوع دسترسی معتبر نیست.');
@@ -27,9 +29,10 @@ export async function readDetailedAccess(manager:AuthUser,kind:string,id:string)
   d1.prepare(`SELECT ${rowSql} FROM ${kind==='role'?'role_permissions WHERE role_title':'user_permission_overrides WHERE user_id'}=? ORDER BY view_id`).bind(id),
   d1.prepare('SELECT revision FROM access_subject_versions WHERE subject_type=? AND subject_id=?').bind(kind,id)
  ]);
- const rows=batch[0].results as unknown as AccessRow[];
+ const baseline=kind==='role'?[]:await permissionsForUser(user!,undefined,false);
+ const rows=mergeOperationRows(batch[0].results as unknown as AccessRow[],await operationRows(d1,kind,id),baseline) as AccessRow[];
  const revision=Number((batch[1].results[0] as {revision?:number}|undefined)?.revision||0);
- const baseline=kind==='role'?[]:await assignedPermissionsForUser(user!);
+
  return {subject,roleTitle:kind==='role'?id:user!.roleTitle,displayName:kind==='role'?id:user!.displayName,rows,revision,
   baseline,effective:resolveAccess(kind==='role'?id:user!.roleTitle,kind==='role'?rows:baseline,kind==='role'?[]:rows),scopeIds:accessScopeIds};
 }
@@ -53,6 +56,8 @@ export async function saveDetailedAccess(manager:AuthUser,payload:{kind?:unknown
   d1.prepare("SELECT CASE WHEN COALESCE((SELECT revision FROM access_subject_versions WHERE subject_type=? AND subject_id=?),0)=? THEN 1 ELSE json('ACCESS_CHANGED') END").bind(kind,id,payload.revision),
   d1.prepare('INSERT INTO access_subject_versions(subject_type,subject_id,revision) VALUES (?,?,1) ON CONFLICT(subject_type,subject_id) DO UPDATE SET revision=revision+1').bind(kind,id),
   d1.prepare(`DELETE FROM ${table} WHERE ${field}=?`).bind(id),
+  d1.prepare('DELETE FROM access_operation_grants WHERE subject_type=? AND subject_id=?').bind(kind,id),
+  ...normalized.flatMap(row=>Object.entries(operationFields).map(([action,field])=>d1.prepare('INSERT INTO access_operation_grants(subject_type,subject_id,scope,action,allowed) VALUES(?,?,?,?,?)').bind(kind,id,row.viewId,action,Number(Boolean(row[field as keyof AccessRow]))))),
   ...normalized.map(row=>d1.prepare(`INSERT INTO ${table}(${kind==='role'?'id,':''}${field},view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id) VALUES (${kind==='role'?'?,':''}?,?,?,?,?,?,?)`).bind(...(kind==='role'?[`RPERM-${crypto.randomUUID()}`]:[]),id,row.viewId,row.canView,row.canRecord,row.canEdit,row.canApprove,manager.id)),
   d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name) VALUES (?,'access','update_detailed_access',?,?,?,?,?,?,?)`).bind(`AUD-${crypto.randomUUID()}`,kind,id,`ویرایش دسترسی تفصیلی ${before.displayName}`,JSON.stringify({revision:before.revision,rows:before.rows}),JSON.stringify({revision:before.revision+1,rows:normalized,reason:String(payload.reason||'').trim().slice(0,500)}),manager.id,manager.displayName)
  ]);}catch(error){

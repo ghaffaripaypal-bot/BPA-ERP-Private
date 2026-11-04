@@ -1,4 +1,6 @@
 "use client";
+import {authorizedPrint} from '../../lib/access-output-client.mjs';
+
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
 import {ReportSourceLink} from '../../components/ReportSourceLink';
@@ -393,7 +395,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
           >
             خروجی Excel
           </button>
-          <button className="secondary" onClick={() => window.print()}>
+          <button className="secondary" onClick={() => void authorizedPrint()}>
             چاپ / ذخیره PDF
           </button>
         </div>

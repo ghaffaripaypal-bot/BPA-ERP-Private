@@ -215,8 +215,8 @@ export let XLSX: typeof import("xlsx-js-style");
 
 export const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
 
-export async function writeRtlWorkbook(workbook: WorkBook, fileName: string) {
-  await downloadErpWorkbook(await loadXlsx(),workbook,fileName);
+export async function writeRtlWorkbook(workbook: WorkBook, fileName: string, scope?:string) {
+  await downloadErpWorkbook(await loadXlsx(),workbook,fileName,scope);
 }
 
 export function ActionDialog({
@@ -790,24 +790,12 @@ export function IntegerInput({
   );
 }
 
-export function userCan(
-  user: FactoryUser,
-  viewId: View,
-  action: "record" | "edit" | "approve",
-) {
-  if(viewId==="plan" && !canReadMonthlyPlan(user))return false;
-  if(viewId==="injection-materials")return permissionAllows(user,"warehouse:injection",action);
-  if (!roleAllowsView(user.roleTitle, viewId)) return false;
-  const permission = user.permissions?.find((row) => row.viewId === viewId);
-  // سطح دسترسی باید پیش‌فرضِ بسته داشته باشد؛ نبودن رکورد مجوز به معنی اجازه‌دادن نیست.
+export function userCan(user:FactoryUser,viewId:View,action:'record'|'edit'|'approve'|'delete'|'export'|'print') {
+  if(viewId==='plan'&&!canReadMonthlyPlan(user))return false;
+  if(viewId==='injection-materials')return permissionAllows(user,viewId,action);
+  const permission=user.permissions?.find(row=>row.viewId===viewId);
   if (!permission) return false;
-  return Boolean(permission.canView) && Boolean(
-    action === "record"
-      ? permission.canRecord
-      : action === "edit"
-        ? permission.canEdit
-        : permission.canApprove,
-  );
+  return permissionAllows(user,viewId,action);
 }
 
 

@@ -1,3 +1,5 @@
+import {operationRows,mergeOperationRows} from './access-operations.mjs';
+import {enforceRequestOperation} from '../app/lib/access-operations.mjs';
 import { CURRENT_PASSWORD_POLICY_VERSION, evaluateNewPassword, passwordPolicyErrorPayload } from "../app/lib/password-policy.mjs";
 import {monthlyPlanPermission} from "../app/lib/monthly-plan-policy.mjs";
 import {accessParent, permissionAllows, resolveAccess} from "../app/lib/access-policy.mjs";
@@ -29,9 +31,10 @@ export type RolePermission = {
   canRecord: number;
   canEdit: number;
   canApprove: number;
+  canDelete?:number;canExport?:number;canPrint?:number;
 };
 
-export type PermissionAction = "view" | "record" | "edit" | "approve";
+export type PermissionAction = "view" | "record" | "edit" | "approve" | "delete" | "export" | "print";
 
 const permissionViews = ["dashboard", "daily-reports", "chat", "ppc", "module", "plan", "work-orders", "production-dossier", "progress", "injection-plan", "qc-inspections", "nonconformities", "bom", "master-definitions", "material-needs", "warehouse", "inventory-counts", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "purchase", "finance", "forms", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance", "payroll", "leave", "shift-definitions", "system-alerts", "admin", "backup"] as const;
 
@@ -91,14 +94,14 @@ export async function assignedPermissionsForUser(user:Pick<AuthUser,'id'|'displa
 }
 
 export async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'roleTitle'>, existing?:RolePermission[], includeOverrides=true):Promise<RolePermission[]> {
-  const base = await assignedPermissionsForUser(user,existing);
+  const base = mergeOperationRows(await assignedPermissionsForUser(user,existing),await operationRows(getRuntimeD1(),'role',user.roleTitle));
   // Invalid audit-role assignments remain closed, including personal overrides.
   if(user.roleTitle===QA_ROLE_TITLE && !isQaOwner(user))return resolveAccess(user.roleTitle,base);
   const overrides=includeOverrides?(await getRuntimeD1().prepare(`SELECT view_id as viewId,can_view as canView,can_record as canRecord,can_edit as canEdit,can_approve as canApprove FROM user_permission_overrides WHERE user_id=?`).bind(user.id).all<RolePermission>()).results:[];
-  const result=resolveAccess(user.roleTitle,base,overrides) as RolePermission[];
+  const result=resolveAccess(user.roleTitle,base,mergeOperationRows(overrides,includeOverrides?await operationRows(getRuntimeD1(),'user',user.id):[],base)) as RolePermission[];
   // Configurable permissions never reassign the approved purchase workflow.
   const protectedPermissions=result.map(row=>accessParent(row.viewId)==='plan'?{...row,canView:monthlyPlanPermission(user)?row.canView:0,canRecord:monthlyPlanPermission(user,'record')?row.canRecord:0,canEdit:monthlyPlanPermission(user,'edit')?row.canEdit:0,canApprove:monthlyPlanPermission(user,'approve')?row.canApprove:0}:row.viewId==='purchase' && user.id!=='usr-milad-zamani'?{...row,canApprove:0}:row.viewId==='injection-plan'&&user.id==='usr-vahedi'?{...row,canEdit:0}:row);
-  return [...protectedPermissions.filter(row=>row.viewId!=='leave'),...(user.id?[{roleTitle:user.roleTitle,viewId:'leave',canView:1,canRecord:1,canEdit:1,canApprove:0}]:[])];
+  return [...protectedPermissions.filter(row=>row.viewId!=='leave'),...(user.id?[{...protectedPermissions.find(row=>row.viewId==='leave'),roleTitle:user.roleTitle,viewId:'leave',canView:1,canRecord:1,canEdit:1,canApprove:0}]:[])];
 }
 
 export async function requireRolePermission(user: AuthUser, viewId: string, action: PermissionAction = "view") {
@@ -186,6 +189,7 @@ export async function getSessionUser(request: Request): Promise<AuthUser | null>
 export async function requireSessionUser(request: Request) {
   const user = await getSessionUser(request);
   if (!user) throw new Error("AUTH_REQUIRED");
+  await enforceRequestOperation(user,request,hasRolePermission);
   return user;
 }
 

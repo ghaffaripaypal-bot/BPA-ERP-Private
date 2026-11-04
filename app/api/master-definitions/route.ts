@@ -73,7 +73,7 @@ export async function GET(request: Request) {
     // Active definition values are shared lookups used by permitted forms.
     // The editor page and all writes remain permission-controlled.
     return Response.json({ definitions: await readRows(), permissions: { canManage: await hasRolePermission(user, "master-definitions", "edit") } });
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     return Response.json({ error: error instanceof Error ? error.message : "دریافت تعاریف پایه انجام نشد." }, { status: 500 });
   }
 }
@@ -113,7 +113,7 @@ export async function POST(request: Request) {
       await writeAudit(user, { area: "master_data", action: "delete", entityType: existing.category, entityId: id, summary: `حذف تعریف پایه «${existing.name}»`, before: existing });
     } else return Response.json({ error: "عملیات ناشناخته است." }, { status: 400 });
     return Response.json({ definitions: await readRows() });
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     return Response.json({ error: error instanceof Error ? error.message : "ذخیره تعریف پایه انجام نشد." }, { status: 500 });
   }
 }

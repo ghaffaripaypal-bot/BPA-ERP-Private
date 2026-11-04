@@ -50,5 +50,5 @@ export async function GET(request:Request) {
         })};
     });
     return Response.json({orders:rows,unassigned:unassigned.results,totalOrders:count?.total || 0,limit:200});
-  } catch(e){return Response.json({error:e instanceof Error&&e.message==='AUTH_REQUIRED'?'ابتدا وارد شوید.':'دریافت گزارش پیشرفت انجام نشد.'},{status:e instanceof Error&&e.message==='AUTH_REQUIRED'?401:500});}
+  } catch(e){if((e as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});return Response.json({error:e instanceof Error&&e.message==='AUTH_REQUIRED'?'ابتدا وارد شوید.':'دریافت گزارش پیشرفت انجام نشد.'},{status:e instanceof Error&&e.message==='AUTH_REQUIRED'?401:500});}
 }

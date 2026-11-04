@@ -209,7 +209,7 @@ export async function GET(request: Request) {
           WHERE warehouse_id = ? AND current_qty >= 0 ORDER BY item_name, lot_number`).bind(cleanroom.id).all()
       : { results: [] };
     return Response.json({ ...(await requestPage(d1,cursor,pageSize)), ...(cursor ? {history:[],historyNextCursor:null} : await historyPage(d1,null,pageSize)), stock: stock.results, canDeliver: Boolean(cleanroom && cleanroom.keeperUserId === user.id) });
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if(error instanceof AssemblyPartReturnError)return Response.json({error:error.message},{status:error.status});
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : error instanceof Error && error.message === "ROLE_PERMISSION_DENIED" ? 403 : error instanceof Error && error.message === "INVALID_CURSOR" ? 400 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت درخواست‌های کلین‌روم انجام نشد." }, { status });
@@ -429,7 +429,7 @@ export async function POST(request: Request) {
     }
     return respond(documentId);
     },async({id}: {id:string})=>respond(id),action==='update'?'درخواست یا تحویل هم‌زمان تغییر کرده است؛ ویرایش انجام نشد. فهرست را تازه کنید.':action==='return'?'هویت قطعه، موجودی آزاد یا رسید برگشت هم‌زمان تغییر کرده است؛ برگشت ثبت نشد. فهرست را تازه کنید.':undefined);
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if(error instanceof AssemblyPartReturnError)return Response.json({error:error.message},{status:error.status});
     if(error instanceof CleanroomEditError)return Response.json({error:error.message},{status:error.status});
     if(error instanceof Error&&error.message.includes('CLEANROOM_EDIT_CONFLICT'))return Response.json({error:'درخواست یا تحویل هم‌زمان تغییر کرده است؛ ویرایش انجام نشد. فهرست را تازه کنید.'},{status:409});

@@ -18,10 +18,10 @@ export async function GET(request:Request){try{
  const moduleWashes=await clipWashBatches(db);
  const moduleWashHistory=await db.prepare("SELECT 1 FROM sqlite_master WHERE name='assembly_module_washes'").first()?(await db.prepare('SELECT source_product,source_module,good,scrap,work_date,reason,actor_name,created_at FROM assembly_module_washes ORDER BY created_at DESC,id DESC LIMIT 50').all()).results:[];
  return Response.json({rows,moduleWashes,moduleWashHistory,rules:processingRules.map(r=>({...r,name:catalog.find(c=>c.code.toUpperCase()===r.code)?.name||r.code})),version:processingRuleVersion,source:processingSource,canRecord:actor(user)&&(isSystemOwner(user)||await hasRolePermission(user,'module','record'))});
- }catch(e){return failure(e);}}
+ }catch(e){if((e as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});return failure(e);}}
 export async function POST(request:Request){try{
  const user=await requireSessionUser(request);if(!actor(user))throw Error('دسترسی ثبت عملیات قطعات ندارید.');
  if(!isSystemOwner(user))await requireRolePermission(user,'module','record');
  const body=await request.text();if(body.length>20000)throw Error('اطلاعات بیش از حد مجاز است.');
  const input=JSON.parse(body);return Response.json(input.kind==='clip-wash'?await washClipModule(getRuntimeD1(),input,user):await recordProcessing(getRuntimeD1(),input,user));
- }catch(e){return failure(e);}}
+ }catch(e){if((e as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});return failure(e);}}

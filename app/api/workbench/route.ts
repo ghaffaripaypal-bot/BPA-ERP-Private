@@ -19,7 +19,7 @@ export async function GET(request:Request) {
       period:url.searchParams.get('period')||'today',group:url.searchParams.get('group')||'',offset,
     });
     return Response.json(result,{headers:{'Cache-Control':'private, no-store'}});
-  }catch(error) {
+  }catch(error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const message=error instanceof Error?error.message:'';
     const status=message==='AUTH_REQUIRED'?401:message==='WORKBENCH_GROUP_DENIED'?403:message==='بازهٔ خلاصه معتبر نیست.'?400:500;
     return Response.json({error:status===401?'ابتدا وارد سامانه شوید.':status===403?'این کارپوشه برای حساب شما مجاز نیست.':status===400?message:'دریافت کارپوشه انجام نشد؛ دوباره تلاش کنید.'},{status,headers:{'Cache-Control':'private, no-store'}});

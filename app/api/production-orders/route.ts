@@ -49,7 +49,7 @@ export async function GET(request: Request) {
     const eligibleIds=new Set(eligible.results.map(row=>row.id));
     const decorated=orders.results.map(raw=>{const row=raw as Record<string,unknown>;const dates=actuals.results.filter(actual=>actual.orderCode===row.orderCode).map(actual=>productionDateKey(actual.workDate)).filter(Boolean).sort();return {...row,canChangeBom:canApproveBomChange&&eligibleIds.has(String(row.id)),actualStartDate:dates[0]||'',actualLastDate:dates.at(-1)||''};});
     return Response.json({ orders: decorated, executors: executors.results });
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : runtimeSchemaErrorMessage(error, "دریافت دستورهای تولید انجام نشد.") }, { status });
   }
@@ -159,7 +159,7 @@ export async function POST(request: Request) {
       responsible.id, "دستور تولید جدید از PPC", `${orderCode} · ${plan.productName} · ${targetCount.toLocaleString("fa-IR")} عدد · BOM ${revision.revisionNo}`)]);
     const order = await d1.prepare(`${fields} WHERE id = ?`).bind(id).first();
     return Response.json({ order,supply:supply?.projection }, { status: 201 });
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if(error instanceof Error && /ORDER_CLOSE_CONFLICT|BOM_ORDER_CONFLICT|PRODUCTION_RESERVATION|malformed JSON/.test(error.message))return Response.json({error:'دستور، رزرو یا درخواست تأمین هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.'},{status:409});
     if(error instanceof Error && /^(?:ROLE_)?PERMISSION_DENIED$/.test(error.message))return Response.json({error:'مجوز ثبت دستور تولید ندارید.'},{status:403});
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });

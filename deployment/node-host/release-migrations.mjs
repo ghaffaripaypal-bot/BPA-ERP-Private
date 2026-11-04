@@ -39,6 +39,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0119-bom-pdf-replacement',file:'0119_bom_pdf_replacement.sql',mode:'publisher'},
  {id:'0120-injection-output-stock',file:'0120_injection_output_stock.sql',mode:'publisher'},
  {id:'0121-api-v1-scopes',file:'0121_api_v1_scopes.sql',source:'0046_api_v1_scopes.sql',mode:'publisher'},
+ {id:'0122-access-operations',file:'0122_access_operations.sql',mode:'publisher'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 async function apply(database,migrations,sqlDirectory=defaultDirectory){

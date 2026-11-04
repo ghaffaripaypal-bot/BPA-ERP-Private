@@ -195,7 +195,7 @@ export async function GET(request:Request){try{
  if(query.get('report')==='expenses')return await expenseReport(d1,query);
  if(deleteId){const snapshot=await accountDeletionSnapshot(d1,deleteId);return Response.json({preview:{id:deleteId,name:snapshot.account.name,transactionCount:snapshot.transactions.length,can_delete:snapshot.transactions.length===0,lock_reason:snapshot.transactions.length?'حساب دارای گردش فعال یا باطل‌شده قابل حذف نیست؛ آن را غیرفعال کنید.':null,balance:Number(snapshot.account.opening_balance)+snapshot.transactions.reduce((sum,t)=>sum+Number(t.debit)-Number(t.credit),0),revision:snapshot.token}});}
  return Response.json({...await listData(d1,query.get('accountId')||'',await hasRolePermission(user,'finance','edit')),permissions:{canManage:await hasRolePermission(user,'finance','edit'),canRecord:await hasRolePermission(user,'finance','record')}});
-}catch(e){return failure(e);}}
+}catch(e){if((e as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});return failure(e);}}
 async function setInvoiceReceived(d1:D1Database,user:Awaited<ReturnType<typeof requireSessionUser>>,p:Row){
  const id=text(p,'id'),before=await d1.prepare('SELECT * FROM finance_transactions WHERE id=?').bind(id).first<Row>();
  if(!before)throw new FinanceError('گردش پیدا نشد؛ فهرست را تازه کنید.',404);
@@ -274,4 +274,4 @@ export async function POST(request:Request){try{
   if(!results[0].meta.changes)throw new FinanceError('حساب دیگر فعال نیست؛ فهرست را تازه کنید.',409);
  }
  return Response.json({...await listData(d1,text(p,'ledgerAccountId'),await hasRolePermission(user,'finance','edit')),documentId:id});
-}catch(e){return failure(e);}}
+}catch(e){if((e as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});return failure(e);}}

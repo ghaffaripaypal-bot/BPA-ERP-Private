@@ -120,7 +120,7 @@ export async function GET(request: Request) {
     const d1 = getRuntimeD1();
     const plans = await d1.prepare(`${selectFields} ORDER BY created_at DESC`).all();
     return Response.json({ plans: plans.results.map(p=>({...p,calendarIssue:planCalendarIssue(p)})) });
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     console.error("production-plans POST failed", error);
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json(
@@ -265,7 +265,7 @@ export async function POST(request: Request) {
 
     const plan = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first();
     return Response.json({ plan }, { status: 201 });
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if(error instanceof Error && [productIdRequired,productIdInvalid].includes(error.message))return Response.json({error:error.message},{status:400});
     // SQLite json() raises "malformed JSON" for transactional guards.
     if(error instanceof Error && /MONTHLY_PRODUCT_CHANGED|malformed JSON/.test(error.message))return Response.json({error:'اطلاعات برنامه یا محصول هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.'},{status:409});

@@ -9,7 +9,7 @@ export async function GET(request:Request){try{
  const permissions={canRecord:await hasRolePermission(user,'finance','record'),canManage:await hasRolePermission(user,'finance','edit'),canMerge:await hasRolePermission(user,'finance','edit')&&await hasRolePermission(user,'finance','approve')};
  if(q.get('mode')==='history'||q.get('mode')==='unmatched')return Response.json({...await counterpartyHistory(d1,q),permissions});
  return Response.json({counterparties:await listCounterparties(d1,q),permissions});
-}catch(e){return failure(e);}}
+}catch(e){if((e as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});return failure(e);}}
 export async function POST(request:Request){try{
  const user=await requireSessionUser(request);await requireRolePermission(user,'finance','view');
  const p=await request.json() as Record<string,unknown>,action=String(p.action??'');
@@ -20,4 +20,4 @@ export async function POST(request:Request){try{
  if(action==='merge')return Response.json(await mergeCounterparties(d1,user,p));
  if(action==='link')return Response.json(await linkCounterparty(d1,user,p));
  return Response.json({counterparty:await saveCounterparty(d1,user,p)});
-}catch(e){return failure(e);}}
+}catch(e){if((e as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});return failure(e);}}

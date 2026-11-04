@@ -18,7 +18,7 @@ test('logout revokes only the matching session devices in the same atomic batch'
  await auth.endSession(new Request('https://erp.test',{headers:{cookie:'bpa_session=local-session'}}));assert.equal(calls.length,1);assert.equal(calls[0].batch.length,2);assert.match(calls[0].batch[0].sql,/UPDATE push_subscriptions/);assert.equal(calls[0].batch[0].values[0].length,64);assert.doesNotMatch(calls[0].batch[0].values[0],/local-session/);assert.match(calls[0].batch[1].sql,/DELETE FROM app_sessions/);
 });
 
-const overrideOnlyD1={prepare(sql){assert.match(sql,/FROM user_permission_overrides/);return {bind(){return this;},async all(){return {results:[]};}};}};
+const overrideOnlyD1={prepare(sql){if(sql.includes("sqlite_schema"))return {async first(){return null;}};assert.match(sql,/FROM user_permission_overrides/);return {bind(){return this;},async all(){return {results:[]};}};}};
 function functionBody(source, name, nextName) {
   const start = source.indexOf("export async function " + name);
   const end = nextName ? source.indexOf("export async function " + nextName, start + 1) : source.length;
@@ -27,7 +27,17 @@ function functionBody(source, name, nextName) {
 }
 
 async function loadTypeScriptModule(relativePath, mocks) {
-  mocks={"./session-management.mjs":await import('../db/session-management.mjs'),...mocks};
+  mocks={"./access-operations.mjs":await import('../db/access-operations.mjs'),"../app/lib/access-operations.mjs":await import('../app/lib/access-operations.mjs'),"./session-management.mjs":await import('../db/session-management.mjs'),...mocks};
+  if(mocks['./runtime-schema']){
+    const runtime=mocks['./runtime-schema'];
+    mocks={...mocks,'./runtime-schema':{...runtime,getRuntimeD1:()=>{
+      const database=runtime.getRuntimeD1();
+      return {...database,prepare(sql){
+        if(sql.includes('sqlite_schema')&&sql.includes('access_operation_grants'))return {async first(){return null;}};
+        return database.prepare(sql);
+      }};
+    }}};
+  }
   const source = await readFile(new URL(relativePath, import.meta.url), "utf8");
   const compiled = ts.transpileModule(source, {
     compilerOptions: {

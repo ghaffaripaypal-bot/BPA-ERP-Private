@@ -11,5 +11,5 @@ export async function GET(request:Request){
   if(!canReadMonthlyPlan(user)||!roleAllowsView(user.roleTitle,'plan')||!canViewProductionData(user))return Response.json({error:'دسترسی برنامه ماهانه فعال نیست.'},{status:403,headers});
   let scope;try{scope=parsePlanScope(new URL(request.url).searchParams);}catch(error){return Response.json({error:error instanceof Error?error.message:'دامنه گزارش معتبر نیست.'},{status:400,headers});}
   return Response.json(await readPlanKpis(getD1(),scope),{headers});
- }catch(error){const auth=error instanceof Error&&error.message==='AUTH_REQUIRED';return Response.json({error:auth?'ابتدا وارد سامانه شوید.':'خواندن کامل منابع گزارش انجام نشد؛ دوباره تلاش کنید.'},{status:auth?401:500,headers});}
+ }catch(error){if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});const auth=error instanceof Error&&error.message==='AUTH_REQUIRED';return Response.json({error:auth?'ابتدا وارد سامانه شوید.':'خواندن کامل منابع گزارش انجام نشد؛ دوباره تلاش کنید.'},{status:auth?401:500,headers});}
 }

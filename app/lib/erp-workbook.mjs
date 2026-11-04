@@ -1,3 +1,4 @@
+import {authorizeOutput} from './access-output-client.mjs';
 import {tableDateKey} from './ui-feedback.mjs';
 import {reportDate} from './management-report-filters.mjs';
 const latin=value=>String(value??'').replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
@@ -37,7 +38,9 @@ export function erpWorkbookBytes(XLSX,book){
  });
  return new Uint8Array(XLSX.CFB.write(archive,{type:'array',fileType:'zip',compression:true}));
 }
-export async function downloadErpWorkbook(XLSX,book,name){
+/** @param {any} XLSX @param {any} book @param {string} name @param {string} [scope] */
+export async function downloadErpWorkbook(XLSX,book,name,scope=undefined){
+ await authorizeOutput('export',scope);
  const bytes=erpWorkbookBytes(XLSX,book),url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
  const anchor=document.createElement('a');anchor.href=url;anchor.download=name;document.body.append(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
 }

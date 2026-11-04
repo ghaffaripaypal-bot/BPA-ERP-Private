@@ -21,6 +21,7 @@ const protectedTables = new Set([
   "factory_users",
   "app_sessions",
   "role_permissions",
+  "access_operation_grants",
   "user_permission_overrides",
   "access_subject_versions",
   "access_migration_markers",

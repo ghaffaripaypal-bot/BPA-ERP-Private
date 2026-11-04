@@ -18,7 +18,7 @@ function failure(error:unknown){
  if(message.includes('PERIOD_CLOSED'))return Response.json({error:'دورهٔ ثبت بسته است؛ ابتدا با مجوز و علت بازگشایی شود.'},{status:409,headers});
  console.error('READY_PACKAGING_FAILED');return Response.json({error:'ثبت یا دریافت بسته‌بندی محصول آماده انجام نشد؛ اطلاعات قبلی حفظ شد.'},{status:500,headers});
 }
-export async function GET(request:Request){try{const user=await requireSessionUser(request);await requireRolePermission(user,'packaging','view');return Response.json(await readyPackingData(await database(),user,{canRecord:await canRecord(user)}),{headers});}catch(e){return failure(e);}}
+export async function GET(request:Request){try{const user=await requireSessionUser(request);await requireRolePermission(user,'packaging','view');return Response.json(await readyPackingData(await database(),user,{canRecord:await canRecord(user)}),{headers});}catch(e){if((e as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});return failure(e);}}
 export async function POST(request:Request){try{
  const user=await requireSessionUser(request);await requireRolePermission(user,'packaging','record');await requireRolePermission(user,'packaging:batches','record');
  if(!await canRecord(user))throw new ReadyPackingError('ثبت و دریافت محصول آماده فقط برای دانش مجاز است.',403);
@@ -29,4 +29,4 @@ export async function POST(request:Request){try{
  if(input.action==='receive-ready')return await receiveReadyTransfer(db,user,input,request,{canUseWarehouse:async(id:string)=>warehouseActionScope(db,user,id,'record')});
  if(input.action&&input.action!=='create')throw new ReadyPackingError('عملیات بسته‌بندی شناخته نشد.');
  return await recordReadyPacking(db,user,input,request,{canUseWarehouse:async(id:string)=>warehouseActionScope(db,user,id,'record')});
- }catch(e){return failure(e);}}
+ }catch(e){if((e as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});return failure(e);}}

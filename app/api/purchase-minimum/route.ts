@@ -17,7 +17,7 @@ export async function GET(request:Request){
   const ids=await purchaseSourceWarehouses(db,user,isProductionManager(user));
   const result=await readMinimumPurchases(db,ids,requestId);
   return Response.json({rows:result.rows},{headers:{'Cache-Control':'private, no-store'}});
- }catch(error){
+ }catch(error){if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
   const message=error instanceof Error?error.message:'دریافت کسری حداقل موجودی انجام نشد.';
   return Response.json({error:message},{status:message==='AUTH_REQUIRED'?401:message==='ROLE_PERMISSION_DENIED'?403:500});
  }

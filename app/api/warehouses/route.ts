@@ -312,7 +312,7 @@ export async function GET(request: Request) {
     const canManage = isWarehouseManager(user) && await hasRolePermission(user, "warehouse", "edit");
     const canCreate = isWarehouseManager(user) && roleRecord;
     return Response.json({ ...data, permissions: { canManage, canCreate, canImport: canCreate || Boolean(roleRecord && custody?.keeperUserId === user.id), canMove, recordWarehouseIds, access: ownAccess } });
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if(error instanceof Error && error.message==='ROLE_PERMISSION_DENIED')return Response.json({error:'دسترسی این بخش انبار برای شما فعال نیست.'},{status:403});
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json({ error: runtimeSchemaErrorMessage(error, "دریافت اطلاعات انبار انجام نشد.") }, { status: 500 });
@@ -635,7 +635,7 @@ export async function POST(request: Request) {
     }
 
     return Response.json({ error: "عملیات انبار شناخته نشد." }, { status: 400 });
-  } catch (error) {
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if(error instanceof InjectionOutputError)return Response.json({error:error.message},{status:error.status});
     if(error instanceof Error&&error.message.includes('INJECTION_OUTPUT_CONFLICT'))return Response.json({error:'موجودی به رسید تولید تزریق متصل شده است؛ گردش عمومی ثبت نشد. از سند مرتبط استفاده کنید.'},{status:409});
     if (error instanceof Error && error.message === "INVALID_WAREHOUSE_QUANTITY") return Response.json({ error: "مقدار باید عدد معتبر و متناهی با دقت قابل ثبت باشد." }, { status: 422 });

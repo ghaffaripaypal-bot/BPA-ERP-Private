@@ -11,7 +11,7 @@ function failure(error:unknown) {
   return Response.json({error:code==='AUTH_REQUIRED'?'ابتدا وارد سامانه شوید.':code==='PIN_CHANGE_REQUIRED'?'ابتدا رمز ورود خود را تغییر دهید.':code==='THEME_INVALID'?'حالت نمایش معتبر نیست.':code==='BACKGROUND_INVALID'?'عکس PNG، JPG یا WebP معتبر و حداکثر ۲ مگابایت انتخاب کنید.':'ذخیره یا دریافت تنظیمات ظاهر انجام نشد.'},{status:code==='AUTH_REQUIRED'?401:code==='PIN_CHANGE_REQUIRED'?403:code==='THEME_INVALID'||code==='BACKGROUND_INVALID'?400:500});
 }
 export async function GET(request:Request) {
-  try {const user=await requireSessionUser(request);return Response.json({preferences:await preferences(user.id)},{headers:{'Cache-Control':'private, no-store'}});}catch(error){return failure(error);}
+  try {const user=await requireSessionUser(request);return Response.json({preferences:await preferences(user.id)},{headers:{'Cache-Control':'private, no-store'}});}catch(error){if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});return failure(error);}
 }
 export async function PATCH(request:Request) {
   try {
@@ -20,7 +20,7 @@ export async function PATCH(request:Request) {
     await getD1().prepare(`INSERT INTO user_appearance_preferences(user_id,theme) VALUES(?,?)
       ON CONFLICT(user_id) DO UPDATE SET theme=excluded.theme,background_key=CASE WHEN ?=1 THEN '' ELSE background_key END,updated_at=CURRENT_TIMESTAMP`).bind(user.id,theme,payload.removeBackground===true?1:0).run();
     return Response.json({preferences:await preferences(user.id)});
-  }catch(error){return failure(error);}
+  }catch(error){if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});return failure(error);}
 }
 export async function POST(request:Request) {
   try {
@@ -40,5 +40,5 @@ export async function POST(request:Request) {
     await getD1().prepare(`INSERT INTO user_appearance_preferences(user_id,background_key) VALUES(?,?)
       ON CONFLICT(user_id) DO UPDATE SET background_key=excluded.background_key,updated_at=CURRENT_TIMESTAMP`).bind(user.id,key).run();
     return Response.json({preferences:await preferences(user.id)},{status:201});
-  }catch(error){return failure(error);}
+  }catch(error){if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});return failure(error);}
 }

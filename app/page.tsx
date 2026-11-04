@@ -1,4 +1,5 @@
 "use client";
+import {authorizeOutput} from './lib/access-output-client.mjs';
 import {mergeOperationalRows,fetchCompleteOperationalSnapshot} from "./lib/operational-pagination.mjs";
 import {DeferredManagementReportsView as ManagementReportsView,DeferredPerformanceReviewView as PerformanceReviewView} from './components/workspaces/WorkspaceShared';
 import {loadAlertSources} from './lib/alert-sources.mjs';
@@ -216,6 +217,7 @@ const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => (
 
 
 export async function exportVisibleTablesToExcel(viewLabel: string) {
+  await authorizeOutput('export');
   const tables = Array.from(
     document.querySelectorAll<HTMLTableElement>(".content table"),
   ).filter((table) => table.getClientRects().length > 0);
@@ -3219,6 +3221,7 @@ export default function Home() {
     ? "این بخش برای نقش شما مجاز نیست؛ به نمای کلی هدایت شدید."
     : navigationNotice;
   const exportCurrentView = async () => {
+    try{
     const exported = await exportVisibleTablesToExcel(
       activeNavItem?.label || "report",
     );
@@ -3227,6 +3230,7 @@ export default function Home() {
         ? `${formatNumber(exported)} جدول این صفحه با چیدمان راست‌چین و فونت وزیر دریافت شد.`
         : "در این صفحه جدول قابل خروجی وجود ندارد.",
     );
+    }catch(error){setNavigationNotice(readableError(error));}
   };
   const logout = async () => {
     if (!(await confirmDiscardUnsavedChanges())) return;
@@ -4027,7 +4031,7 @@ export default function Home() {
             <small style={{display:clockReading.status==='fresh'?'none':'block',fontSize:9,lineHeight:1.3}} data-clock-status={clockReading.status}>{clockReading.status==='fresh'?'':displayClockLabel(clockReading)}</small>
           </div>
           <div className="top-actions">
-            {hasExportableTable && activeView !== "reports" && (
+            {hasExportableTable && permissionAllows(currentUser,activeView==='warehouse'?'warehouse:'+warehouseSection:activeView,'export') && activeView !== "reports" && (
               <button
                 type="button"
                 className="header-report no-print"
@@ -4067,7 +4071,7 @@ export default function Home() {
             </button>
           </div>
         </header>
-        <div className="content">
+        <div className="content" data-access-scope-root={activeView==='warehouse'?'warehouse:'+warehouseSection:activeView}>
           {workbenchFocus.id&&workbenchFocus.view===view&&<div className="workbench-target-context" role="status"><span>{workbenchFocusState==="found"?"سند مرتبط با کارپوشه مشخص شده است.":workbenchFocusState==="missing"?"سند مرتبط در فهرست دریافت‌شده پیدا نشد؛ ممکن است وضعیت یا دسترسی آن تغییر کرده باشد.":"در حال یافتن سند مرتبط با کارپوشه…"}</span><button type="button" className="secondary" onClick={()=>void navigateTo("dashboard")}>بازگشت به کارهای من</button></div>}
           <span className="navigation-announcer" role="status" aria-live="polite">{activeNavItem?.label}</span>
           <PageContext item={activeNavItem} notice={accessNotice} onNavigate={(view) => { void navigateTo(view, true); }} />

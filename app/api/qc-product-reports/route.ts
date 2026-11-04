@@ -49,7 +49,7 @@ export async function GET(request:Request){
    ||productId.length>100||reportId.length>100||cursorAt.length>50||cursorId.length>100)
    return Response.json({error:'درخواست تاریخچه معتبر نیست.'},{status:400});
   return Response.json(await load(getRuntimeD1(),reportId?{reportId}:productId?{productId,cursorAt,cursorId}:undefined));
- }catch(error){return fail(error);}
+ }catch(error){if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});return fail(error);}
 }
 export async function POST(request:Request){
  try{
@@ -115,5 +115,5 @@ export async function POST(request:Request){
    return Response.json({reportId,replayed:false,...await load(db)});
   }
   throw Error('عملیات فرم محصول شناخته نشد.');
- }catch(error){return fail(error);}
+ }catch(error){if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});return fail(error);}
 }

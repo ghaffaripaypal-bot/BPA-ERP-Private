@@ -1,0 +1,231 @@
+{
+  "format": "bpa-tehran-stage1-local-review-v1",
+  "recordedAt": "2026-11-04T04:45:20.858Z",
+  "bead": "bpa_erp-apk.14.7.1",
+  "parent": "bpa_erp-apk.14.7",
+  "branch": "codex/release-next",
+  "baseHead": "664b4f6eb704222377b7119794eafa89eb57a342",
+  "state": "pre-commit-freeze",
+  "source": {
+    "candidateSha256": "e9ca16f67bc49e00e50846710cd9b4d556ff62255fa5ee735ac236636391e19c",
+    "packetSha256": "268c4a6e02fea4464943017a09d4daa7cf0efe6f8b09d504a4eb548bab357949",
+    "definitions": 26,
+    "rows": 546,
+    "pdfs": 15,
+    "materialCells": {
+      "positive": 37,
+      "explicitZero": 1,
+      "unknown": 14
+    },
+    "basis": "One named-product BOM composition, inferred from product header/component quantities/total consumption; literal per-one-product denominator is not printed.",
+    "crosswalkHmcXl": "Exact EC006 -> CM08 -> ABS-757K only",
+    "basisAuthority": {
+      "kind": "root-design-review",
+      "date": "2026-11-04",
+      "literalPerOneProductDenominatorPrinted": false
+    },
+    "productLabelEvidence": "Current anchored product name, frozen PDF definition productName, and exact existing ready-product names only; names never select a recipe."
+  },
+  "validation": {
+    "baselines": [
+      {
+        "tests": 54,
+        "pass": 54,
+        "fail": 0,
+        "skip": 0
+      },
+      {
+        "tests": 43,
+        "pass": 43,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "dedicated": {
+      "tests": 24,
+      "pass": 24,
+      "fail": 0,
+      "skip": 0,
+      "log": "output/tehran-monthly-stage1/review-freeze-dedicated.log"
+    },
+    "browser": {
+      "tests": 1,
+      "pass": 1,
+      "viewports": [
+        1440,
+        390
+      ],
+      "actualXlsxDownload": true,
+      "printGrant": true,
+      "deniedOutput": true,
+      "staleReportHidden": true,
+      "log": "output/tehran-monthly-stage1/review-freeze-browser.log",
+      "inclusiveMonthlyPolicyVerified": true,
+      "dailyAndMonthlyTotalsSeparate": true
+    },
+    "focusedRaw": {
+      "tests": 130,
+      "pass": 129,
+      "fail": 1,
+      "skip": 0,
+      "log": "output/tehran-monthly-stage1/focused-regression.log",
+      "failure": "Pre-existing bom-pdf-replacement publisher-only test cannot read drizzle/0121_api_v1_scopes.sql; path absent in HEAD664b4f6e while HEAD release-migrations references it.",
+      "finalProjectionGuardDelta": "Latest review fixes are covered by dedicated24 and domain31 separate raw runs; the130 raw run remains failed and is never called full green.",
+      "phase": "pre-review implementation"
+    },
+    "eslint": {
+      "files": 14,
+      "errors": 638,
+      "warnings": 4,
+      "added": [],
+      "log": "output/tehran-monthly-stage1/scoped-eslint-review-final.json",
+      "originalRules": true
+    },
+    "typescript": {
+      "canonicalCommand": "pnpm test -> tsc --noEmit",
+      "canonicalExitCode": 2,
+      "buildAndNodeSuiteSkipped": true,
+      "log": "output/tehran-monthly-stage1/canonical-pnpm-test.log",
+      "comparison": "output/tehran-monthly-stage1/canonical-typescript-delta.json",
+      "historicalCompilerHost": {
+        "rawBaseline": 202,
+        "rawCurrent": 202,
+        "harnessOnlyDiagnostic": {
+          "code": 5074,
+          "count": 1,
+          "description": "Incremental compiler-host setup diagnostic; not a project source error."
+        },
+        "rawLogsPreserved": true
+      },
+      "baselineDiagnostics": 201,
+      "currentDiagnostics": 201,
+      "addedDiagnostics": 0,
+      "scopeBreakdown": {
+        "output": 194,
+        "tests": 3,
+        "app": 4
+      },
+      "scopeNote": "tsconfig diagnostics include generated output artifacts and test fixtures; these are not201 operational-application errors."
+    },
+    "readOnly": {
+      "queryOnly": true,
+      "totalChangesStable": true,
+      "schemaStable": true,
+      "includesActualAuth": true,
+      "allCapturedQueriesSelect": true,
+      "missingSchemaNeverRepaired": true
+    },
+    "reportVisual": {
+      "rtl": true,
+      "vazirLoaded": true,
+      "overflow": false,
+      "screenshot": "output/tehran-monthly-stage1/evidence-report.png",
+      "finalQA": [
+        {
+          "width": 1100,
+          "dir": "rtl",
+          "vazirLoaded": true,
+          "overflow": false,
+          "preCommitSnapshot": true,
+          "closedQuestion": true,
+          "futureFormOpen": true,
+          "monthlyIncludesDaily": true
+        },
+        {
+          "width": 390,
+          "dir": "rtl",
+          "vazirLoaded": true,
+          "overflow": false,
+          "preCommitSnapshot": true,
+          "closedQuestion": true,
+          "futureFormOpen": true,
+          "monthlyIncludesDaily": true
+        }
+      ],
+      "finalQAFile": "output/tehran-monthly-stage1/html-qa-final.json"
+    },
+    "domainWithExistingInjection": {
+      "tests": 31,
+      "pass": 31,
+      "fail": 0,
+      "skip": 0,
+      "log": "output/tehran-monthly-stage1/review-freeze-unit.log",
+      "notAddedToDedicatedCount": true
+    },
+    "globalLint": {
+      "command": "pnpm lint --ignore-pattern 'output/**'",
+      "label": "generated output artifacts excluded; original config and rules",
+      "exitCode": 1,
+      "errors": 15596,
+      "warnings": 56,
+      "log": "output/tehran-monthly-stage1/canonical-lint-output-excluded.log"
+    },
+    "standaloneBuild": {
+      "command": "pnpm run build",
+      "exitCode": 0,
+      "route": "/api/tehran-monthly-cardex",
+      "routePresent": true,
+      "typecheckClaim": false,
+      "fullSuiteClaim": false,
+      "log": "output/tehran-monthly-stage1/canonical-build-standalone.log"
+    },
+    "canonicalBundlePrivacy": {
+      "clientMatches": 0,
+      "serverMatches": 1,
+      "log": "output/tehran-monthly-stage1/canonical-bundle-privacy.json"
+    }
+  },
+  "boundaries": {
+    "productionAccess": false,
+    "productionCredentialsRead": false,
+    "realBusinessDataChanged": false,
+    "schemaChanged": false,
+    "bomChanged": false,
+    "inventoryChanged": false,
+    "commit": false,
+    "push": false,
+    "merge": false,
+    "deployment": false,
+    "liveAcceptance": false,
+    "backupRestore": false,
+    "sms": false
+  },
+  "pending": {
+    "rootFinalCommitApproval": true,
+    "localCommit": true,
+    "parentAndPlanningStageRemainOpen": true,
+    "futureMonthlyForm": "bpa_erp-apk.14.7.2",
+    "monthlySourceNotRecorded": true
+  },
+  "policy": {
+    "monthlyQCIncludesDaily": true,
+    "monthlyAggregateAddedToDaily": false,
+    "decisionSource": "bpa_erp-apk.8.22",
+    "decisionStatus": "answered-and-closed",
+    "sourceStatus": {
+      "monthlyQC": "not_recorded"
+    },
+    "dailyRole": "detail_and_reconciliation",
+    "futureMonthlyForm": "bpa_erp-apk.14.7.2",
+    "futureMonthlyFormStatus": "open",
+    "finalWasteBasis": "monthly_qc_aggregate",
+    "accountingFinalBasis": "production_formula_plus_monthly_qc_aggregate",
+    "knownSubtotalBasis": "production_formula_plus_daily_known_detail_only"
+  },
+  "review": {
+    "rootDesignAndSourceApproved": true,
+    "independentReviewer": "tehran_report_review",
+    "mode": "read-only; no execution",
+    "previousP2": "Product identity mismatch across module/order/workflow/batch vs pinned BOM",
+    "previousP2Resolved": true,
+    "remainingP1P2": 0,
+    "serviceSha256": "840f7dd6b553145d60162c0d2407121edce06e552cabd1d8ebab503146e3f351"
+  },
+  "notes": [
+    "Explicit legacy direct kg and valid formula-v1 are both supported; formulas with invalid or conflicting aliases never fall back.",
+    "Catalog IDs and unique business codes are pinned; full approved material names are an exact namespace crosscheck, no guessed EM mapping.",
+    "Approved OTHER materials remain outside PC/ABS without contaminating target-only totals.",
+    "Canonical pnpm test/lint are not green. Build and focused tests have separate positive evidence."
+  ],
+  "snapshotPurpose": "Recorded before local commit; commit identity and final handoff evidence are recorded in Beads bpa_erp-apk.14.7.1, avoiding circular commit hashes."
+}

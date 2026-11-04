@@ -1,4 +1,6 @@
 "use client";
+import {authorizedPrint} from '../lib/access-output-client.mjs';
+
 import {ProductionPlanProgress} from './ProductionPlanProgress';
 import {ReportSourceLink} from './ReportSourceLink';
 import {useState,useEffect} from 'react';
@@ -24,7 +26,7 @@ export function ProductionKpiScopePanel({currentUser,revision}:{currentUser?:{id
  const caption=data?scopeCaption(data):'';
  const card=(label:string,value:number|null,definition:string)=>data?<article className="panel" title={definition}><span>{label}</span><strong>{number(value)}</strong><small>{displayDigits(caption)}</small></article>:null;
  return <section className="production-kpi-scope" aria-label="برنامه و تولید هم‌دامنه">
-  <div className="panel-head"><h2>برنامه و تولید هم‌دامنه</h2><div className="row-actions no-print"><button type="button" className="secondary" disabled={!ready||loading} onClick={exportWorkbook}>اکسل همه برنامه‌های دامنه</button><button type="button" className="secondary" disabled={!ready||loading} onClick={()=>window.print()}>چاپ / ذخیره PDF دامنه</button></div></div>
+  <div className="panel-head"><h2>برنامه و تولید هم‌دامنه</h2><div className="row-actions no-print"><button type="button" className="secondary" disabled={!ready||loading} onClick={exportWorkbook}>اکسل همه برنامه‌های دامنه</button><button type="button" className="secondary" disabled={!ready||loading} onClick={()=>void authorizedPrint()}>چاپ / ذخیره PDF دامنه</button></div></div>
   {scope&&<div className="scope-controls no-print">
    <label>ماه برنامه<select name="kpiMonth" value={month} onChange={e=>state.select({period:`${year}/${e.target.value}`})}>{jalaliMonths.map((name,i)=><option key={name} value={String(i+1).padStart(2,'0')}>{name}</option>)}</select></label>
    <label>سال برنامه<select name="kpiYear" value={year} onChange={e=>state.select({period:`${e.target.value}/${month}`})}>{Array.from({length:401},(_,i)=>1200+i).map(y=><option key={y} value={y}>{y.toLocaleString('fa-IR',{useGrouping:false})}</option>)}</select></label>
