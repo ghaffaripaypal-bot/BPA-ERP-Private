@@ -1,12 +1,12 @@
 "use client";
-import {useCallback,useEffect,useState,type ComponentType} from 'react';
+import {useCallback,useEffect,useRef,useState,type ComponentType} from 'react';
 import {MinimumPurchasePanel} from './MinimumPurchasePanel';
 import {InjectionSupplyDraft} from './InjectionSupplyDraft';
 import {summarizeSupply} from '../lib/production-supply-summary.mjs';
 import {supplyModuleSources,UNKNOWN_SUPPLY_MODULE} from '../lib/purchase-shortage-modules.mjs';
 import {purchaseShortageDisplay} from '../lib/purchase-shortage-presentation.mjs';
 import {formatStockQuantity as number} from '../lib/stock-quantity.mjs';
-export function ProductionSupplyPanel({canCreatePurchase=false,onOpenPurchase,DatePicker}:{canCreatePurchase?:boolean;onOpenPurchase?:(items:any[])=>void;DatePicker?:ComponentType<any>}){
+export function ProductionSupplyPanel({canCreatePurchase=false,onOpenPurchase,DatePicker,refreshToken}:{canCreatePurchase?:boolean;onOpenPurchase?:(items:any[])=>void;DatePicker?:ComponentType<any>;refreshToken?:unknown}){
  const[snapshot,setSnapshot]=useState<{orders:any[];bomLines:{id:string;bomRevisionId:string;section:string}[]}>({orders:[],bomLines:[]});
  const{orders,bomLines}=snapshot;
  const[moduleFilter,setModuleFilter]=useState('all');
@@ -15,20 +15,31 @@ export function ProductionSupplyPanel({canCreatePurchase=false,onOpenPurchase,Da
  const[purchaseSelection,setPurchaseSelection]=useState<string[]>([]),[issuesOnly,setIssuesOnly]=useState(false);
  const rowKey=(r:any)=>r.catalogItemId+'|'+r.unit;
  const eligible=(r:any)=>r.purchaseEligible===true&&r.purchaseUncoveredQuantity>0&&!r.purchaseCoverageLegacyBlocked;
- const refresh=useCallback(async()=>{setLoading(true);setError('');try{const r=await fetch('/api/material-needs',{cache:'no-store',signal:AbortSignal.timeout(20000)}),d=await r.json();if(!r.ok)throw Error(d.error||'دریافت کسری مواد انجام نشد.');if(!Array.isArray(d.supplyOrders))throw Error('محاسبهٔ دستورهای ابلاغ‌شده دریافت نشد؛ دوباره تلاش کنید.');setSnapshot({orders:d.supplyOrders,bomLines:Array.isArray(d.lines)?d.lines:[]});setPurchaseSelection([]);setCanReserve(Boolean(d.canReserve));setUserId(d.actorId||'');}catch(e){setError(e instanceof Error?e.message:'دریافت انجام نشد.');}finally{setLoading(false);}},[]);
- useEffect(()=>{void refresh();},[refresh]);
+ const refreshGeneration=useRef(0);
+ const refresh=useCallback(async()=>{
+  const generation=++refreshGeneration.current;setLoading(true);setError('');
+  try{
+   const r=await fetch('/api/material-needs',{cache:'no-store',signal:AbortSignal.timeout(20000)}),d=await r.json();
+   if(!r.ok)throw Error(d.error||'دریافت کسری مواد انجام نشد.');
+   if(!Array.isArray(d.supplyOrders))throw Error('محاسبهٔ دستورهای ابلاغ‌شده دریافت نشد؛ دوباره تلاش کنید.');
+   if(generation!==refreshGeneration.current)return;
+   setSnapshot({orders:d.supplyOrders,bomLines:Array.isArray(d.lines)?d.lines:[]});setCanReserve(Boolean(d.canReserve));setUserId(d.actorId||'');
+  }catch(e){if(generation===refreshGeneration.current)setError(e instanceof Error?e.message:'دریافت انجام نشد.');}
+  finally{if(generation===refreshGeneration.current)setLoading(false);}
+ },[]);
+ useEffect(()=>{void refresh();return()=>{refreshGeneration.current+=1;};},[refresh,refreshToken]);
  const chosen=selected==='all'?orders:orders.filter(o=>o.id===selected),rows=summarizeSupply(chosen);
  const moduleSources=supplyModuleSources(chosen,bomLines);
  const moduleOptions=[...new Set([...supplyModuleSources(orders,bomLines).values()].flatMap(sources=>sources.map(source=>source.section)))].sort((a,b)=>a.localeCompare(b,'fa'));
  const filtered=rows.filter(r=>!issuesOnly&&(!shortageOnly||r.shortage>0)&&`${r.itemName} ${r.itemCode}`.includes(search.trim())&&(moduleFilter==='all'||moduleSources.get(rowKey(r))?.some(source=>source.section===moduleFilter)));
  const visibleEligible=filtered.filter(eligible),selectedRows=visibleEligible.filter(r=>purchaseSelection.includes(rowKey(r)));
  const purchaseDraft=()=>selectedRows.map(r=>({catalogItemId:r.catalogItemId,itemCode:r.itemCode,itemName:r.itemName,unit:r.unit,quantity:r.purchaseUncoveredQuantity,purchaseGlobalUncoveredQuantity:r.purchaseGlobalUncoveredQuantity,warehouseId:'',sourceType:'production_shortage',workOrderIds:r.workOrderIds,expectedShortage:r.expectedShortage,readRevision:r.readRevision,orderReferences:r.orderReferences,orderCoverage:r.orderCoverage}));
- async function mutate(action:string,orderId:string){if(busy)return;setBusy(true);setError('');setNotice('');try{const r=await fetch('/api/production-supply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,orderId,reason}),signal:AbortSignal.timeout(20000)}),d=await r.json();if(!r.ok)throw Error(d.error);setNotice(action==='reserve'?'رزرو دستور ثبت شد؛ موجودی فیزیکی کم نشده است.':'باقی‌مانده دستور لغو و رزرو آن آزاد شد؛ سوابق حفظ شدند.');setCancelId('');setReason('');await refresh();}catch(e){setError(e instanceof Error?e.message:'نتیجهٔ ثبت تأیید نشد؛ ابتدا تازه‌سازی کنید.');}finally{setBusy(false);}}
+ async function mutate(action:string,orderId:string){if(busy||loading||error)return;setBusy(true);setError('');setNotice('');try{const r=await fetch('/api/production-supply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,orderId,reason}),signal:AbortSignal.timeout(20000)}),d=await r.json();if(!r.ok)throw Error(d.error);setNotice(action==='reserve'?'رزرو دستور ثبت شد؛ موجودی فیزیکی کم نشده است.':'باقی‌مانده دستور لغو و رزرو آن آزاد شد؛ سوابق حفظ شدند.');setCancelId('');setReason('');await refresh();}catch(e){setError(e instanceof Error?e.message:'نتیجهٔ ثبت تأیید نشد؛ ابتدا تازه‌سازی کنید.');}finally{setBusy(false);}}
  return <section dir="rtl" aria-label="تأمین دستورهای تولید">
   <div className="welcome-row compact"><div><p className="eyebrow">نسخهٔ BOM ابلاغ‌شده · ماژول کامل · موجودی آزاد</p><h2>کسری مواد و پیشنهاد خرید</h2><p className="muted">رزرو، تعداد فیزیکی را کم نمی‌کند. مصرف و تحویل واقعی با سند جدا ثبت می‌شوند.</p></div><button className="secondary" disabled={loading||busy} onClick={()=>void refresh()}>تازه‌سازی کسری مواد</button></div>
   <p className="context-strip">مبنای موجودی: موجودی انبارهای مجاز و فعال شما</p>
   {error&&<div role="alert" className="form-error">{error}<button className="secondary" onClick={()=>void refresh()}>تلاش مجدد دریافت کسری مواد</button></div>}{notice&&<p role="status" className="info-note">{notice}</p>}
-  {loading&&!orders.length?<p role="status">در حال محاسبهٔ نیاز دستورها…</p>:!error&&<>
+  {loading&&!orders.length?<p role="status">در حال محاسبهٔ نیاز دستورها…</p>:<div inert={loading||Boolean(error)} aria-disabled={loading||Boolean(error)} onSubmitCapture={event=>{if(loading||error){event.preventDefault();event.stopPropagation();}}}>
    <article className="panel"><div className="fields two"><label>دستور تولید<select value={selected} onChange={e=>setSelected(e.target.value)}><option value="all">همهٔ دستورهای باز</option>{orders.map(o=><option key={o.id} value={o.id}>{o.orderCode} · {o.productName} · BOM {o.bomRevisionNo}</option>)}</select></label><label>ماژول / مرحلهٔ BOM<select aria-label="ماژول / مرحلهٔ BOM" value={moduleFilter} onChange={e=>setModuleFilter(e.target.value)}><option value="all">همهٔ ماژول‌ها / مراحل</option>{moduleOptions.map(section=><option key={section} value={section}>{section}</option>)}</select></label><label>جست‌وجوی قطعه یا کد<input value={search} onChange={e=>setSearch(e.target.value)}/></label></div><label><input type="checkbox" checked={shortageOnly} onChange={e=>setShortageOnly(e.target.checked)}/> فقط اقلام دارای کسری</label><p className="muted">فیلتر، سهم دستورهای دیگر را جابه‌جا نمی‌کند. محصول آمادهٔ منتظر اعلام تولید و ماژول کامل دوباره به نیاز قطعات تبدیل نمی‌شوند.</p><p className="muted">فیلتر ماژول، قطعات مرتبط را نشان می‌دهد. کسری مشترک هر قطعه یک‌بار برای همهٔ ماژول‌های آن محاسبه می‌شود؛ مقدار کسری، سهم مستقل ماژول انتخابی نیست.</p></article>
    {!orders.length&&<p className="info-note">دستور ابلاغ‌شدهٔ بازی وجود ندارد؛ برنامهٔ ماهانه به‌تنهایی نیاز قطعی یا رزرو ایجاد نمی‌کند.</p>}
    {(rows.issues.length>0||issuesOnly)&&<div className="notice" role="status">محاسبه کامل نیست؛ {number(rows.issues.length)} ردیف نیازمند بررسی کد یا واحد <button type="button" className="secondary" aria-pressed={issuesOnly} onClick={()=>setIssuesOnly(value=>!value)}>{issuesOnly?'نمایش همهٔ ردیف‌ها':'فقط ردیف‌های ناقص'}</button></div>}
@@ -39,6 +50,6 @@ export function ProductionSupplyPanel({canCreatePurchase=false,onOpenPurchase,Da
    {canReserve&&userId&&<InjectionSupplyDraft orders={orders} DatePicker={DatePicker} userId={userId} onSaved={()=>void refresh()}/>}
    {canCreatePurchase&&onOpenPurchase&&<MinimumPurchasePanel onOpenPurchase={onOpenPurchase}/>}
    {canCreatePurchase&&onOpenPurchase&&<button className="primary" disabled={loading||busy||!selectedRows.length} onClick={()=>onOpenPurchase(purchaseDraft())}>ثبت درخواست خرید برای کسری</button>}
-  </>}
+  </div>}
  </section>;
 }

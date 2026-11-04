@@ -253,6 +253,7 @@ export function ProductionOrdersView({
           : "";
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (loading || loadError) return;
     if (!selectedPlan) { setError("ابتدا برنامه ماهانه را انتخاب کنید."); return; }
     if (!selectedBomRevision) { setError("BOM مصرفی معتبر را از فهرست فعلی انتخاب کنید."); return; }
     setSaving(true);
@@ -295,6 +296,7 @@ export function ProductionOrdersView({
     }
   };
   const changeOrderBom = async (order: ProductionOrder) => {
+    if (loading || loadError) return;
     if (!order.canChangeBom || currentUser.id !== "usr-milad-zamani") return;
     const oldRevision = revisions.find(row => row.id === order.bomRevisionId);
     const next = revisions.filter(row => row.productId === oldRevision?.productId && row.status === "active" && row.id !== order.bomRevisionId);
@@ -309,6 +311,7 @@ export function ProductionOrdersView({
     } catch(error){setError(error instanceof Error?error.message:"تغییر نسخه انجام نشد.");}
   };
   const closeOrder = async (id: string) => {
+    if (loading || loadError) return;
     const values = await openDialog({
       title: "ثبت انجام ابلاغ تولید",
       description:
@@ -338,9 +341,9 @@ export function ProductionOrdersView({
     setMessage(`انجام ابلاغ با تاریخ ${completedDate} ثبت شد.`);
     await onChanged();
   };
-  if(loading||loadError)return <section><h1>ابلاغ‌های تولید</h1><DataFeedback loading={loading} error={loadError} onRetry={onRetry} label="برنامه و ابلاغ تولید"/></section>;
   return (
     <section>
+      <DataFeedback loading={loading} error={loadError} onRetry={onRetry} label="برنامه و ابلاغ تولید"/>
       <div className="welcome-row compact">
         <div>
           <p className="eyebrow">
@@ -471,6 +474,7 @@ export function ProductionOrdersView({
               className="primary"
               disabled={
                 saving ||
+                loading || Boolean(loadError) ||
                 !activePlans.length ||
                 !matchingRevisions.length ||
                 !executors.length
@@ -482,7 +486,7 @@ export function ProductionOrdersView({
         </form>
       )}
       {!canCreate && <OperationFeedback error={error} message={message} />}
-      {canCreate && <ProductionSupplyPanel DatePicker={JalaliDatePicker} key={orders.map(o=>o.id+o.status).join(',')}/> }
+      {canCreate && <fieldset disabled={loading || Boolean(loadError)} style={{border:0,padding:0,margin:0,minWidth:0}} onSubmitCapture={event=>{if(loading || loadError){event.preventDefault();event.stopPropagation();}}}><ProductionSupplyPanel DatePicker={JalaliDatePicker} refreshToken={orders}/></fieldset>}
       <article className="panel table-panel">
         <div className="panel-head">
           <div>
@@ -557,12 +561,13 @@ export function ProductionOrdersView({
                       <td>
                         {order.status === "released" ? (
                           <div className="row-actions">
-                            {order.canChangeBom && currentUser.id === "usr-milad-zamani" && <button type="button" className="secondary" onClick={()=>void changeOrderBom(order)}>استثنای تغییر BOM</button>}
-                            {onOpenProduction && <button type="button" className="secondary" onClick={() => onOpenProduction(order.id)}>بازکردن فرم تولید</button>}
+                            {order.canChangeBom && currentUser.id === "usr-milad-zamani" && <button type="button" className="secondary" disabled={loading || Boolean(loadError)} onClick={()=>void changeOrderBom(order)}>استثنای تغییر BOM</button>}
+                            {onOpenProduction && <button type="button" className="secondary" disabled={loading || Boolean(loadError)} onClick={() => onOpenProduction(order.id)}>بازکردن فرم تولید</button>}
                             {canClose ? (
                               <button
                                 type="button"
                                 className="row-edit"
+                                disabled={loading || Boolean(loadError)}
                                 onClick={() => void closeOrder(order.id)}
                               >
                                 ✓ ثبت انجام

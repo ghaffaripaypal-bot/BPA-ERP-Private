@@ -27,7 +27,10 @@ test('AUD07 actual monthly and scoped tables warn only from known order counts, 
     assert.equal(await page.locator(`[data-plan-id="${ids[i]}"] [data-plan-order-warning]`).count(),want);
    }
    assert.equal(await page.locator('[data-workbench-record="UNKNOWN-ORDER-COUNT"] [data-plan-order-warning]').count(),0);
-   const surplus=page.locator(`[data-plan-id="${ids[2]}"] .scope-surplus-badge`);assert.equal(await surplus.getAttribute('aria-label'),'هشدار: تولید از هدف برنامه بیشتر است');assert.match(await surplus.innerText(),/۰٫۰۰۱/);assert.equal(await page.locator(`[data-plan-id="${ids[2]}"] [role=progressbar]`).getAttribute('aria-valuenow'),'100');
+   for(const region of [page.getByRole('figure',{name:'پیشرفت هر برنامه نسبت به هدف خودش',exact:true}),page.getByRole('table',{name:'برنامه‌های دامنه',exact:true})]){
+    const result=region.locator(`[data-plan-id="${ids[2]}"]`),surplus=result.locator('.scope-surplus-badge');
+    assert.equal(await surplus.count(),1);assert.equal(await surplus.getAttribute('aria-label'),'هشدار: تولید از هدف برنامه بیشتر است');assert.match(await surplus.innerText(),/۰٫۰۰۱/);assert.equal(await result.getByRole('progressbar').getAttribute('aria-valuenow'),'100');
+   }
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);assert.deepEqual(errors,[]);
    await page.screenshot({path:`${out}/aud07-${width}.png`,fullPage:true});
    await page.route('**/api/production-kpis?*',async route=>{const response=await route.fetch(),body=await response.json();delete body.plans.find(p=>p.id===ids[0]).product_lineage;await route.fulfill({response,json:body});});
