@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>WH-01 — پذیرش محلی کنترل سرور خروج انبار</title>
+  <style>
+    @font-face{font-family:Vazir;src:url('../../public/fonts/Vazir.ttf')}
+    *{box-sizing:border-box}body{font-family:Vazir,sans-serif;direction:rtl;text-align:right;max-width:1040px;margin:32px auto;padding:20px;line-height:1.95;color:#183142;background:#fff}
+    h1,h2{color:#15536a}h1{font-size:26px}h2{font-size:20px;margin-top:28px}p{margin:12px 0}
+    table{border-collapse:collapse;width:100%;margin:18px 0}th,td{padding:10px;border-bottom:1px solid #d7e2e9;text-align:right;vertical-align:top}th{background:#edf4f7}
+    code{direction:ltr;unicode-bidi:isolate;overflow-wrap:anywhere;font-size:.92em}a{color:#155f87;overflow-wrap:anywhere}.note{padding:14px;background:#fff5dc;border-right:4px solid #d99a12}
+    @media(max-width:600px){body{margin:8px auto;padding:14px}h1{font-size:22px}th,td{padding:7px;font-size:13px}}
+  </style>
+</head>
+<body>
+  <h1>WH-01 — پذیرش محلی کنترل سرور خروج انبار</h1>
+  <p>۱۳ آبان ۱۴۰۵ / ۲۰۲۶-۱۱-۰۴؛ شاخهٔ <code>codex/release-next</code>، پایهٔ <code>d3285ae8</code>؛ کارت تحویل محلی <code>bpa_erp-apk.6.1.9</code>.</p>
+  <p>کنترل خروج بیش از موجودی در کد فعلی وجود داشت: اصلاح‌های <code>d5332a2e</code> و <code>78b38b09</code> هر دو در تاریخچهٔ همین شاخه‌اند. این تحویل، آزمون مستقیم سرور با احراز هویت واقعی و اصلاح اتصال دو آزمون قدیمی به قرارداد فعلی خطای schema است. هیچ کد اجرایی، schema یا سیاست انبار تغییر نکرد.</p>
+
+  <h2>شواهد منبع و رفتار سرور</h2>
+  <p>آزمون جدید، ماژول فعلی <code>app/api/warehouses/route.ts</code> و <code>db/auth.ts</code>، حل مجوزهای نقش و فرد از جمله وابستگی‌های فعلی BASE-14، سابقهٔ واقعی <code>db/audit.ts</code> و تراکنش واقعی <code>SqliteBinding</code> را اجرا می‌کند. فقط اتصال بانک به fixture مصنوعی محلی متصل است؛ کاربر و نشست نیز فقط در همان fixture ساخته می‌شوند.</p>
+  <table>
+    <thead><tr><th>سناریو</th><th>نتیجهٔ مشاهده‌شده</th></tr></thead>
+    <tbody>
+      <tr><td>خروج مستقیم بیش از ماندهٔ همان کالا، انبار، Lot و واحد</td><td>پاسخ <code>400</code> با پیام کمبود شامل Lot، مقدار موجود و واحد؛ موجودی Lot دیگر و انبار دیگر مجوز اضافه‌برداشت نمی‌دهند. مقدار <code>2.2504</code> و متن دقیق <code>2.2500000000000000001</code> از ماندهٔ <code>2.25</code> رد شدند.</td></tr>
+      <tr><td>صفر، منفی و متن نامعتبر</td><td>صفر و منفی <code>400</code>؛ متن نامعتبر و ارقام فارسیِ ارسال‌شدهٔ مستقیم طبق اعتبارسنج فعلی <code>422</code>. قرارداد ورودی API در این کار تغییر نکرد.</td></tr>
+      <tr><td>دسترسی واقعی</td><td>بدون نشست <code>401</code>؛ نداشتن مجوز ثبت نقش، ثبت همان انبار یا زیربخش خروج <code>403</code>. درخواست‌های اضافه‌برداشت مجاز از احراز هویت عبور کرده‌اند و با پیام موجودی رد شده‌اند.</td></tr>
+      <tr><td>مرز مجاز</td><td>خروج دقیق ماندهٔ فیزیکی و دقیق ماندهٔ آزاد پس از رزرو <code>201</code>؛ هویت ردیف، واحد، Lot، مقدار و یک سابقهٔ عامل صحیح کنترل شدند. رزروها تغییر نکردند.</td></tr>
+      <tr><td>دو خروج هم‌زمان از یک Lot</td><td>هر دو درخواست پیش‌بررسی را می‌گذرانند؛ از دو خروج ۶تایی از ماندهٔ ۱۰ فقط یکی موفق است: <code>201 / 409</code>؛ ماندهٔ نهایی ۴، یک گردش و یک سابقه.</td></tr>
+      <tr><td>دو خروج هم‌زمان از دو Lot با استخر آزاد مشترک</td><td>دو ردیف ۱۰تایی، رزرو ۱۲ و ماندهٔ آزاد ۸؛ از دو خروج ۶تایی فقط یکی موفق است: <code>201 / 409</code>؛ ماندهٔ کل ۱۴ و رزرو ۱۲ حفظ شد. همهٔ جدول‌ها، schema، سابقه و revisionها در تراکنش بازنده ثابت ماندند.</td></tr>
+    </tbody>
+  </table>
+  <p>مقایسهٔ snapshot کامل برای همهٔ درخواست‌های ردشده انجام شد. آزمون‌های قبلی هویت انبار نیز ماتریس ۱۰ نوع انبار، Lot خالی، تغییر هم‌زمان هویت/موجودی/رزرو و rollback پس از خطای ثبت گردش را حفظ می‌کنند.</p>
+
+  <h2>آزمون و حدود اعتبار</h2>
+  <p>خط مبنای تازه: ۳۹ آزمون، ۳۷ موفق و دو شکست loader پیش از اجرای تست؛ علت، نبود export جدید <code>runtimeSchemaErrorMessage</code> در mock دو فایل بود. هر دو loader به helper واقعی موجود متصل شدند؛ هیچ assertion قدیمی حذف یا تضعیف نشد. بازاجرای کامل دو فایل: ۷۶ موفق، صفر شکست. آزمون تازهٔ سرور: ۷ موفق، صفر شکست.</p>
+  <p id="focused-result">اجرای نهایی تازهٔ هر ۷ فایل مرتبط: ۱۲۰ آزمون موفق، صفر شکست و صفر کنارگذاری؛ خروج فرمان <code>0</code>. کنترل فاصله‌های diff نیز موفق است.</p>
+  <p>ESLint با قواعد اصلی برای فایل تازه و آزمون هویت موفق است. اجرای هر سه فایل، دو خطای قبلی <code>no-unused-vars</code> برای <code>transfers</code> و <code>quality</code> در فایل <code>warehouse-netfree-api.test.mjs</code> دارد؛ همان دو خطا با متن فایل از HEAD پایه عیناً بازتولید شدند. قانون lint خاموش نشد و اصلاح خارج از دامنه انجام نشد.</p>
+  <p>اجرای نخست آزمون تازه ۳ موفق و ۴ شکست fixture داشت: انتظار نادرست برای ارقام فارسی مستقیم، نبود <code>updated_by_user_id</code> در ردیف fixture و متن واقعی پاسخ تعارض تراکنش. ورودی fixture و انتظارها با قرارداد فعلی تطبیق یافتند؛ خام نخست جدا حفظ شد. این شکست‌ها RED نقص محصول معرفی نمی‌شوند؛ رفتار موجود محصول با تست تازه تأیید شد.</p>
+  <p>شواهد محلی: <a href="../../output/wh01-release-next-20261104/baseline-focused.log">خط مبنا</a>، <a href="../../output/wh01-release-next-20261104/server-first.log">اجرای خام نخست</a>، <a href="../../output/wh01-release-next-20261104/server-corrected.log">آزمون سرور اصلاح‌شده</a>، <a href="../../output/wh01-release-next-20261104/final-focused.log">مجموعهٔ نهایی مرتبط</a> و <a href="../../output/wh01-release-next-20261104/eslint-baseline-netfree.log">بازآزمایی lint پایه</a>. مسیر snapshotها و JSON اثرانگشت در خروجی آزمون ثبت شده است.</p>
+
+  <h2>کامیت، انتشار و پذیرش زنده</h2>
+  <p class="note">دامنه فقط آزمون و تحویل محلی است. هش کامیت و نتیجهٔ بازبینی در کارت <code>bpa_erp-apk.6.1.9</code> ثبت می‌شود. والد <code>bpa_erp-apk.6.1</code> و پیگیری‌های <code>.4</code> و <code>.7</code> باز می‌مانند. هیچ push، merge، انتشار، اتصال به تولید، نشست واقعی، پیامک یا تغییر دادهٔ واقعی انجام نشده است.</p>
+  <p>قواعد Lot، مقدار اولیهٔ صفر، دادهٔ مرجع، API v1، schema و تاریخچه تغییر نکردند. تلورانس تعمدی اصلاح جبرانی تولید تا <code>-0.00001</code> در <code>production-revisions.mjs</code> نیز خارج از این کنترل خروج عمومی و دست‌نخورده است. build، typecheck، lint سراسری و مجموعهٔ کامل پروژه اجرا نشدند؛ این تحویل هیچ ادعای آمادگی انتشار یا پذیرش زنده ندارد.</p>
+</body>
+</html>

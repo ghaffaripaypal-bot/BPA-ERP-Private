@@ -21,7 +21,7 @@ const context = {
   user: {id: 'synthetic-manager', displayName: 'Synthetic manager', roleTitle: 'مدیر تولید'},
 };
 globalThis.__warehouseIdentityTest = context;
-const database = data('export const getD1=()=>globalThis.__warehouseIdentityTest.db;export const getRuntimeD1=getD1;');
+const database = data('export const getD1=()=>globalThis.__warehouseIdentityTest.db;export const getRuntimeD1=getD1;export {runtimeSchemaErrorMessage} from '+JSON.stringify(new URL('tests/helpers/runtime-schema-errors.mjs',root).href)+';');
 const auth = data(`export const requireSessionUser=async()=>globalThis.__warehouseIdentityTest.user;
 export const requireRolePermission=async()=>{};export const hasRolePermission=async()=>true;
 export const isProductionManager=u=>u.id==='synthetic-manager';`);
