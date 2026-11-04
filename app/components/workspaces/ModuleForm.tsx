@@ -218,6 +218,7 @@ export function ModuleForm({
   const [activityName, setActivityName] = useState("");
   const [supportWork,setSupportWork]=useState(emptySupportWork);
   const [workInstruction, setWorkInstruction] = useState("");
+  const [printedPartCode,setPrintedPartCode]=useState("");
 
   const isSupportActivity = activityType === "support";
   const [personnel, setPersonnel] = useState<PersonnelRecord[]>([]);
@@ -292,16 +293,18 @@ export function ModuleForm({
     const revisionIds=new Set([...ids].map(id=>revisions.filter(r=>r.productId===id).sort((a,b)=>Number(b.status==='active')-Number(a.status==='active')||b.revisionNo-a.revisionNo)[0]?.id));
     return bomLines.filter(line=>revisionIds.has(line.bomRevisionId));
   }, [bomLines, activeRevision?.id,productName,products,revisions]);
-  const [flowOptions,setFlowOptions]=useState<{productName:string;active:boolean;routes:Array<{label:string;title:string;group:string;parts:string[]}>}>({productName:'',active:false,routes:[]});
+  const selectedRecordMode=statisticsOnly?RECORD_MODE_STATISTICS:'operational';
+  const [flowOptions,setFlowOptions]=useState<{productName:string;recordMode:string;active:boolean;routes:Array<{label:string;title:string;group:string;parts:string[];printingParts?:Array<{code:string;name:string}>}>}>({productName:'',recordMode:'',active:false,routes:[]});
   const [flowError,setFlowError]=useState('');
-  useEffect(()=>{let cancelled=false;setFlowError('');setFlowOptions({productName,active:false,routes:[]});if(!productName||isSupportActivity)return;fetch('/api/module-records?optionsFor='+encodeURIComponent(productName),{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||'دریافت مسیر ماژول انجام نشد.');if(!cancelled)setFlowOptions({...d,productName});}).catch(e=>{if(!cancelled)setFlowError(e.message);});return()=>{cancelled=true;};},[productName,isSupportActivity]);
+  useEffect(()=>{let cancelled=false;setFlowError('');setFlowOptions({productName,recordMode:selectedRecordMode,active:false,routes:[]});if(!productName||isSupportActivity)return;fetch('/api/module-records?optionsFor='+encodeURIComponent(productName)+(statisticsOnly?'&recordMode='+RECORD_MODE_STATISTICS:''),{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||'دریافت مسیر ماژول انجام نشد.');if(!cancelled)setFlowOptions({...d,productName,recordMode:selectedRecordMode});}).catch(e=>{if(!cancelled)setFlowError(e.message);});return()=>{cancelled=true;};},[productName,isSupportActivity,selectedRecordMode,statisticsOnly]);
   // Old-product routes must never drive selection during the new product's render.
-  const productFlowOptions=flowOptions.productName===productName?flowOptions:null;
+  const productFlowOptions=flowOptions.productName===productName&&flowOptions.recordMode===selectedRecordMode?flowOptions:null;
   const availableModules = useMemo(() => moduleContextWithPrintParts(productFlowOptions?.active?productFlowOptions.routes:buildModuleContext(modulesForProduct(productName), productModuleLines),productFlowOptions?.routes).filter(row=>!isSharedTrocar(productName)||!/بسته.?بندی/.test(row.label)), [productName, productModuleLines,productFlowOptions]);
   const moduleOptions = useMemo(() => availableModules.map(row => row.label), [availableModules]);
   const previousSources = useMemo(() => previousModuleSources(module, availableModules, productModuleLines), [module, availableModules, productModuleLines]);
   const previousParts = useMemo(() => moduleReturnParts(module, availableModules, productModuleLines), [module, availableModules, productModuleLines]);
   const ownParts = moduleWasteParts(productName,module,availableModules);
+  const printingParts=availableModules.find(row=>row.label===module)?.printingParts||[];
   const actualMinutes = effectiveWorkMinutes(
     startTime,
     endTime,
@@ -345,6 +348,7 @@ export function ModuleForm({
   if(isSupportActivity&&disassemblyActivity(activityName)&&!disassemblySize)reviewIssues.push({target:"module-work",message:"سایز قطعهٔ دمونتاژ را انتخاب کنید."});
   const hasSupportWork=Boolean(supportWork.partName||supportWork.quantity||supportWork.size||supportWork.productName);
   if(isSupportActivity&&(supportWorkRequired(activityName)||hasSupportWork)&&(!supportWork.partName.trim()||!supportWork.size.trim()||!Number.isSafeInteger(supportWork.quantity)||supportWork.quantity<=0))reviewIssues.push({target:'module-work',message:'نام قطعه، تعداد صحیح مثبت و سایز فعالیت جانبی را تکمیل کنید.'});
+  if(statisticsOnly&&!isSupportActivity&&module==='چاپ قطعات'&&!printingParts.some(p=>p.code===printedPartCode))reviewIssues.push({target:'module-counts',message:'قطعهٔ آمار چاپ را از فهرست مصوب انتخاب کنید.'});
   if(!isSupportActivity&&module==='تست نشتی')for(const part of leakTestParts(productName))if(leakCounts[part]>leakTotals[part])reviewIssues.push({target:'module-counts',message:`نشتی ${part==='canula'?'کانولا':'اولتراسونیک'} بیشتر از تعداد کل همان قطعه است.`});
   if(!isSupportActivity){
     if(!countsBalanced)reviewIssues.push({target:"module-counts",message:"جمع سالم و تعمیری باید برابر تعداد کل باشد."});
@@ -393,7 +397,7 @@ export function ModuleForm({
     try { localStorage.setItem(
       `bpa-module-draft-${currentUser.id}`,
       JSON.stringify({
-        version: 7, recordMode: statisticsOnly ? RECORD_MODE_STATISTICS : 'operational', supportWork, leakCounts, leakTotals, disassemblySize, operatorName, operatorPersonnelId, helpers, startTime, endTime, activityType, activityName, workInstruction,
+        version: 8, printedPartCode, recordMode: statisticsOnly ? RECORD_MODE_STATISTICS : 'operational', supportWork, leakCounts, leakTotals, disassemblySize, operatorName, operatorPersonnelId, helpers, startTime, endTime, activityType, activityName, workInstruction,
         values,
         productName,
         module,
@@ -438,6 +442,7 @@ export function ModuleForm({
       if(canChoosePhysicalMode)setPhysicalMode(productionRecordModeForUser(currentUser,saved.recordMode)==='operational');
       restoringContext.current = { product: saved.productName, module: String(saved.module || "") };
       setProductName(saved.productName); setModule(String(saved.module || ""));
+      setPrintedPartCode(typeof saved.printedPartCode==='string'?saved.printedPartCode:"");
       const count = (value: unknown) => Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : 0;
       setTotal(count(saved.total)); setHealthy(count(saved.healthy)); setRepairRequired(count(saved.repairRequired)); setRepairedCorrected(count(saved.repairedCorrected));
       setWashing(count(saved.washing)); setPreviousModuleReturn(count(saved.previousModuleReturn)); setDowntimeMinutes(count(saved.downtimeMinutes));
@@ -453,6 +458,7 @@ export function ModuleForm({
       setInventoryPreview(null);
       window.requestAnimationFrame(() => {
         for (const [name, value] of Object.entries(saved.values || {})) {
+          if(name==='printedPartCode')continue; // Controlled state survives metadata arriving after draft restore.
           const field = draftForm.current?.elements.namedItem(name);
           if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement || field instanceof HTMLTextAreaElement) || field.type === "hidden") continue;
           const proto = field instanceof HTMLSelectElement ? HTMLSelectElement.prototype : field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -468,7 +474,7 @@ export function ModuleForm({
 
   const restoreDraft=()=>void requestFormContextChange(draftForm.current,applyDraft);
 
-  const clearModuleEntry=()=>{setLeakCounts({canula:0,ultrasonic:0});setLeakTotals({canula:0,ultrasonic:0});setTotal(0);setHealthy(0);setRepairRequired(0);setRepairedCorrected(0);setWashing(0);setPreviousModuleReturn(0);setReturnRows([]);setWasteRows([]);setHelpers([]);setSupportWork(emptySupportWork());setWorkInstruction("");setInventoryPreview(null);setSavedId("");setError("");setDraftRevision(value=>value+1);};
+  const clearModuleEntry=()=>{setPrintedPartCode("");setLeakCounts({canula:0,ultrasonic:0});setLeakTotals({canula:0,ultrasonic:0});setTotal(0);setHealthy(0);setRepairRequired(0);setRepairedCorrected(0);setWashing(0);setPreviousModuleReturn(0);setReturnRows([]);setWasteRows([]);setHelpers([]);setSupportWork(emptySupportWork());setWorkInstruction("");setInventoryPreview(null);setSavedId("");setError("");setDraftRevision(value=>value+1);};
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if(saving)return;
@@ -482,7 +488,7 @@ export function ModuleForm({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          ...(statisticsOnly?{recordMode:RECORD_MODE_STATISTICS,inventoryPolicy:'if_available'}:{}),
+          ...(statisticsOnly?{recordMode:RECORD_MODE_STATISTICS,inventoryPolicy:'if_available',...(!isSupportActivity&&module==='چاپ قطعات'?{printedPart:{code:printedPartCode}}:{})}:{}),
           workDate: form.get("workDate"),
           operatorUserId: operatorPersonnelId,
           operatorPersonnelId,
@@ -722,6 +728,7 @@ export function ModuleForm({
                 {['main','packaging'].map(group=><optgroup key={group} label={group==='packaging'?'ماژول‌های بسته‌بندی':'ماژول‌های اصلی'}>{availableModules.filter(item=>item.group===group).map(row=><option key={row.label} value={row.label}>{row.title||row.label}</option>)}</optgroup>)}
               </select>
             </label>
+            {statisticsOnly&&module==='چاپ قطعات'&&<label>قطعهٔ آمار چاپ<select aria-label="قطعهٔ آمار چاپ" name="printedPartCode" value={printedPartCode} required onChange={event=>setPrintedPartCode(event.target.value)} disabled={!printingParts.length}><option value="">انتخاب قطعهٔ نیازمند چاپ</option>{printingParts.map(part=><option key={part.code} value={part.code}>{part.name} · {part.code}</option>)}</select>{!printingParts.length&&<small>فهرست قطعات مصوب هنوز آماده نیست؛ پس از دریافت آن قطعه را انتخاب کنید.</small>}</label>}
             {["ربات سوزن","QC سوزن"].includes(module) && <label>نوع سوزن<select name="needleType" required defaultValue=""><option value="" disabled>انتخاب نوع سوزن</option><option value="fire">فایر</option><option value="final">محصول نهایی</option></select></label>}
             {["مونتاژ فک فلزی","QC مرحلهٔ نهایی"].includes(module)&&<label>وضعیت فک فلزی<select name="jawCondition" required defaultValue=""><option value="">انتخاب وضعیت</option><option value="new">نو</option><option value="disassembled">دمونتاژی</option></select></label>}
             <div className="context-strip">

@@ -1,6 +1,7 @@
 import {releaseCanReceive,qcReceiptAllowedSql,physicalReceiptLineageAvailableSql} from './qc-receipt-policy.mjs';
 import {readConsumption,reviseConsumptionStatements} from './production-optional-consumption.mjs';
 import {validateModuleOperation} from './production-activity.mjs';
+import {printingCountsUnchanged,resolvePrintingStatisticPart,validateLegacyPrintingQuantities} from './printing-statistics.mjs';
 import {helperMinutes} from './module-labor.mjs';
 import {decodeModuleDetails,encodeModuleDetails,validateDetailRows} from './module-context.mjs';
 import {productionDateKey,actualDateError} from './factory-integrity.mjs';
@@ -77,6 +78,11 @@ export async function editModuleRecord(d1,user,input,rebuild,commit,resolveConte
  if(after.notes.length>5000||after.downtime_reason.length>1000)fail('توضیحات بیش از حد مجاز است.');
  const operationDetails=await d1.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').bind(before.id).first();
  const nextDetails={...JSON.parse(operationDetails?.details_json||'{}')};
+ if(isStatisticsRecord(before)){
+  if(!identityChanged&&after.module_name==='چاپ قطعات')try{validateLegacyPrintingQuantities(oldParts,{waste,returns},context.printingParts||[]);}catch(e){fail(e.message);}
+  let printedPart;try{printedPart=resolvePrintingStatisticPart(input.printedPart,{productName:after.product_name,moduleName:after.module_name,activityType:after.activity_type,options:context.printingParts||[],previous:nextDetails.printedPart,unchanged:printingCountsUnchanged(before,after,oldParts,{waste,returns})});}catch(e){fail(e.message);}
+  delete nextDetails.printedPart;if(printedPart)nextDetails.printedPart=printedPart;
+ }
  if(input.workInstruction!==undefined){nextDetails.workInstruction=String(input.workInstruction).trim();if(nextDetails.workInstruction.length>2000)fail('دستورالعمل بیش از حد مجاز است.');}
  const operationInput={...nextDetails,...input};
  // A changed operation starts without unrelated needle/leak metadata.

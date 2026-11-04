@@ -1,0 +1,282 @@
+{
+  "issue": "bpa_erp-4rg",
+  "date": "2026-11-04",
+  "branch": "codex/release-next",
+  "base": "344bc26dea840c56179e01ae45208ddadf9798a4",
+  "scope": "Only print statistics; required printedPart for total counts; physical processing and nonstatistics behavior preserved",
+  "source": {
+    "runtimeFiles": [
+      {
+        "path": "app/lib/printing-statistics.mjs",
+        "sha256": "b84bec6ed3f64f0701a05eaa580a835e6b7bc1c5afbb88fd0c3b3368dbb1ece3"
+      },
+      {
+        "path": "app/lib/printing-statistics.d.mts",
+        "sha256": "27c440ad06d45d7407d89cd986962eba45e6590884b1e455b2ef2befe916d911"
+      },
+      {
+        "path": "app/lib/module-context.mjs",
+        "sha256": "2088566ec38bbf2b3d801ad94512bee22c846bcf872168d80436f732e1006742"
+      },
+      {
+        "path": "app/lib/module-context.d.mts",
+        "sha256": "c929f42332bc223ef2aacd97c78a18d264ae7b6c5b6ad23dbe5bc4fe8a75eca0"
+      },
+      {
+        "path": "app/api/module-records/route.ts",
+        "sha256": "ffa5b942c45125c90af298241a5a1ae042454b05a421d5bf34626e45d74360b9"
+      },
+      {
+        "path": "app/lib/production-revisions.mjs",
+        "sha256": "f62799d4886d881d4912854d58da2e70dbde08cff969f2b9f268cd6197a59801"
+      },
+      {
+        "path": "app/components/workspaces/ModuleForm.tsx",
+        "sha256": "978520017802a2112daf67c2a16d82f68cd240debd238c5f8b10fb1bb1114bfb"
+      },
+      {
+        "path": "app/sections/ModuleRevisionFields.tsx",
+        "sha256": "3cf500cebeadf2537c2d521405d7bc1ae093ec86984bbb3d4a4170e07a88b963"
+      },
+      {
+        "path": "app/components/workspaces/WorkspacePrivate.tsx",
+        "sha256": "77bb3bf0314243059d5e7d04dca6d7e71fb6db86b92c2951dc8d03f9c681eb3f"
+      },
+      {
+        "path": "app/sections/ProductionEdits.tsx",
+        "sha256": "9d075e1f6be994bf25b5746bfe7e0975928f40863859c3ab1f9d5b4bb2ce0551"
+      }
+    ],
+    "testFiles": [
+      "tests/printing-statistics.test.mjs",
+      "tests/printing-statistics-api.test.mjs",
+      "tests/printing-statistics.browser.test.mjs",
+      "tests/production-ops-batch.test.mjs",
+      "tests/production-ops-batch.browser.test.mjs",
+      "tests/production-statistics-api.test.mjs",
+      "tests/azizi-statistics.browser.test.mjs",
+      "tests/fixtures/azizi-statistics-api.mjs"
+    ],
+    "documentFiles": [
+      "docs/product/workflows.md",
+      "docs/qa/printing-parts-4rg-20261104.html",
+      "docs/qa/printing-parts-4rg-20261104.json"
+    ],
+    "ownedManifest": [
+      "app/lib/printing-statistics.mjs",
+      "app/lib/printing-statistics.d.mts",
+      "app/lib/module-context.mjs",
+      "app/lib/module-context.d.mts",
+      "app/api/module-records/route.ts",
+      "app/lib/production-revisions.mjs",
+      "app/components/workspaces/ModuleForm.tsx",
+      "app/sections/ModuleRevisionFields.tsx",
+      "app/components/workspaces/WorkspacePrivate.tsx",
+      "app/sections/ProductionEdits.tsx",
+      "tests/printing-statistics.test.mjs",
+      "tests/printing-statistics-api.test.mjs",
+      "tests/printing-statistics.browser.test.mjs",
+      "tests/production-ops-batch.test.mjs",
+      "tests/production-ops-batch.browser.test.mjs",
+      "tests/production-statistics-api.test.mjs",
+      "tests/azizi-statistics.browser.test.mjs",
+      "tests/fixtures/azizi-statistics-api.mjs",
+      "docs/product/workflows.md",
+      "docs/qa/printing-parts-4rg-20261104.html",
+      "docs/qa/printing-parts-4rg-20261104.json"
+    ],
+    "existingImplementation": "Closed OPS-08 bpa_erp-26s.8 at4a4576cf; new owner delta only",
+    "approvedCodes": [
+      "ET050",
+      "ET015",
+      "ET028",
+      "ES024",
+      "ES017",
+      "ET043",
+      "ET045"
+    ],
+    "physicalSourceUnchanged": [
+      "app/lib/component-processing.mjs",
+      "app/lib/component-processing-ledger.mjs",
+      "app/components/ComponentProcessing.tsx",
+      "app/api/component-processing/route.ts"
+    ],
+    "identityEvidence": "docs/data/bom-pdf-20261031/definitions.json plus read-only restored active catalog; ET015 historical12-10 name retained; ES024 differs fromES008",
+    "privateFixtureInputs": {
+      "copies": 7,
+      "allOriginalSourcesUnchanged": true,
+      "proof": "output/printing-parts-4rg/fixture-copy-receipts.private.json"
+    }
+  },
+  "automated": {
+    "newUnitApi": {
+      "tests": 8,
+      "pass": 8,
+      "fail": 0,
+      "skip": 0,
+      "log": "output/printing-parts-4rg/green-unit-api.log"
+    },
+    "relatedUnitApi": {
+      "files": 19,
+      "tests": 157,
+      "pass": 154,
+      "fail": 2,
+      "skip": 1,
+      "method": "Latest full-file results; production-package-modules6PASS replaces missing-fixture failure; no double count",
+      "logs": [
+        "output/printing-parts-4rg/all-related-unit-api.log",
+        "output/printing-parts-4rg/package-projections-with-fixture.log"
+      ],
+      "failures": [
+        {
+          "test": "actual flow snapshot retains persisted statistics discriminator",
+          "card": "bpa_erp-2n6",
+          "source": "app/lib/flow-report-data.mjs:80",
+          "error": "VIEWs and/or subqueries nested too deep"
+        },
+        {
+          "test": "flow snapshot retains original input deduction date after statistical work date edit",
+          "card": "bpa_erp-2n6",
+          "source": "app/lib/flow-report-data.mjs:80",
+          "error": "VIEWs and/or subqueries nested too deep"
+        }
+      ],
+      "conditionalSkip": {
+        "test": "portable API daily applied edit and duplicate cancel compensate once without raw BOM double use",
+        "reason": "Private restored source is present, so portable canonical ready-generation fixture case is conditional",
+        "separateWitness": {
+          "pass": 1,
+          "fail": 0,
+          "skip": 0,
+          "log": "output/printing-parts-4rg/portable-conditional-case.log"
+        },
+        "countedTwice": false
+      }
+    },
+    "browser": {
+      "uniqueFiles": 10,
+      "tests": 14,
+      "pass": 13,
+      "fail": 1,
+      "skip": 0,
+      "coreLog": "output/printing-parts-4rg/green-print-browser-3/summary.json",
+      "relatedLog": "output/printing-parts-4rg/final-related-browser/summary.json",
+      "fullAziziMatrix": {
+        "desktopModules": 231,
+        "pass": 2,
+        "fail": 0,
+        "skip": 0,
+        "log": "output/printing-parts-4rg/final-related-browser/azizi-statistics.browser.test.mjs.log"
+      },
+      "baselineFailure": {
+        "test": "module helper controls add, remove, select and submit on desktop and mobile",
+        "error": "Timed out waiting for helper submitted with production; last value: false",
+        "card": "bpa_erp-3rf",
+        "prePatchLog": "output/printing-parts-4rg/baseline-shared-browser/module-helper.browser.test.mjs.log",
+        "finalLog": "output/printing-parts-4rg/final-related-browser/module-helper.browser.test.mjs.log"
+      },
+      "affectedAfterTypeFix": {
+        "pass": 1,
+        "fail": 0,
+        "skip": 0,
+        "log": "output/printing-parts-4rg/final-affected-browser/summary.json",
+        "notRecounted": true
+      }
+    },
+    "sourceTypes": {
+      "baselineErrors": 5,
+      "finalErrors": 5,
+      "newErrors": 0,
+      "baselineLog": "output/printing-parts-4rg/baseline-type.log",
+      "finalLog": "output/printing-parts-4rg/final-type.log",
+      "firstOwnedErrorLog": "output/printing-parts-4rg/first-final-type-with-owned-diagnostics.log"
+    },
+    "lint": {
+      "scopedBaseline": 786,
+      "scopedCurrent": 786,
+      "addedDiagnostics": 0,
+      "removedDiagnostics": 0,
+      "newFilesDiagnostics": 0,
+      "comparison": "Multiset path+severity+rule+first diagnostic line; code frames/line shifts and text formatter terminal period normalized",
+      "proof": "output/printing-parts-4rg/lint-comparison.json",
+      "official": {
+        "command": "pnpm lint --format json",
+        "timedOut": true,
+        "limitMs": 60000,
+        "globalPassClaimed": false
+      }
+    },
+    "officialFirst": {
+      "command": "pnpm test",
+      "exit": 2,
+      "timedOut": false,
+      "durationMs": 113187,
+      "diagnostics": 203,
+      "groups": {
+        "app": 6,
+        "output": 194,
+        "tests": 3
+      },
+      "buildReached": false,
+      "unitReached": false,
+      "note": "Two owned typing errors in this first snapshot were subsequently corrected. Canonical config scans historical output snapshots. Final retry recorded separately."
+    },
+    "officialFinal": {
+      "command": "pnpm test",
+      "code": 2,
+      "timedOut": false,
+      "durationMs": 8704,
+      "limitMs": 180000,
+      "diagnostics": 201,
+      "groups": {
+        "app": 4,
+        "output": 194,
+        "tests": 3
+      },
+      "ownedDiagnostics": [],
+      "buildReached": false,
+      "unitReached": false,
+      "log": "output/printing-parts-4rg/official-pnpm-test-final.log",
+      "receipt": "output/printing-parts-4rg/official-pnpm-test-final.receipt.json",
+      "globalPassClaimed": false
+    },
+    "redEvidence": [
+      "output/printing-parts-4rg/red-unit-api.log",
+      "output/printing-parts-4rg/red-browser/printing-statistics.browser.test.mjs.log",
+      "output/printing-parts-4rg/red-legacy-scalars.log",
+      "output/printing-parts-4rg/red-legacy-excluded.log",
+      "output/printing-parts-4rg/red-delayed-draft-browser/printing-statistics.browser.test.mjs.log"
+    ],
+    "rawIntermediateFailuresRetained": true,
+    "affectedApi": {
+      "tests": 15,
+      "pass": 15,
+      "fail": 0,
+      "skip": 0,
+      "log": "output/printing-parts-4rg/final-affected-api.log",
+      "notRecounted": true
+    },
+    "diffCheck": "Passed; unrelated prior two PNGs excluded from ownership"
+  },
+  "commit": {
+    "policy": "Exact owned paths; local only after independent review",
+    "hashEvidence": "Beads bpa_erp-4rg records final hash after commit authorization"
+  },
+  "deployment": {
+    "performed": false,
+    "push": false,
+    "merge": false
+  },
+  "live": {
+    "verified": false,
+    "businessWrites": false
+  },
+  "review": {
+    "reviewOutcomeEvidence": [
+      "Beads bpa_erp-4rg",
+      "output/printing-parts-4rg/commit-receipt.json"
+    ],
+    "policy": "Latest independent review outcome and local commit evidence are recorded in the task and receipt."
+  },
+  "evidenceRoot": "output/printing-parts-4rg/"
+}

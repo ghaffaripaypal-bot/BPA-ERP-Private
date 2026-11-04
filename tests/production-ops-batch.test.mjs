@@ -56,8 +56,8 @@ test('jaw support work is selectable and requires explicit part quantity and siz
 });
 test('module print choices use only approved catalog identities for the selected product family',privateCopy,async()=>{
  const f=await moduleFixFixture();try{const before=f.snapshot(),hash=f.hash();
-  for(const [productName,codes]of [['تروکار 10',['ET014','ET015','ET050','ET028','ET043','ET045']],['استپلر 60P',['ES016','ES017','ES008']]]){
-   const r=await f.dispatch('/api/module-records?optionsFor='+encodeURIComponent(productName));assert.equal(r.status,200);
+  for(const [productName,codes]of [['تروکار 10',['ET015','ET050','ET028','ET043','ET045']],['استپلر 60P',['ES017','ES024']]]){
+   const r=await f.dispatch('/api/module-records?optionsFor='+encodeURIComponent(productName)+'&recordMode=statistics_only');assert.equal(r.status,200);
    const parts=(await r.json()).routes.find(row=>row.label==='چاپ قطعات').parts;
    const approved=codes.map(code=>f.sql.prepare('SELECT name FROM inventory_catalog WHERE code=? AND is_active=1').get(code).name);
    assert.deepEqual([...parts].sort(),[...approved].sort());
