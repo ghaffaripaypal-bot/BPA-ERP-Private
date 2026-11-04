@@ -1,4 +1,5 @@
 import {readAppPageSource} from './helpers/app-page-source.mjs';
+import {reportLoadEffectSource} from './helpers/report-load-effect-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, existsSync} from 'node:fs';
@@ -54,10 +55,7 @@ test('strict report instant accepts only finite known instants and rejects inven
 
 test('management fetch freezes server display quality while legacy export retains device format after failure or stale response',async()=>{
  const [{default:vm},{default:ts}]=await Promise.all([import('node:vm'),import('typescript')]);
- const start=page.indexOf('  useEffect(() => {\n    if(tab==="flow")return;',page.indexOf('export function ManagementReportsView'));
- const end=page.indexOf('  const inRange = ',start);
- assert.ok(start>0&&end>start);
- const code=ts.transpileModule(page.slice(start,end),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
+ const code=ts.transpileModule(reportLoadEffectSource(),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
  let resolve,reject,cleanup,legacy='old',anchor=null,quality=null,dateCalls=0,clockReads=0;
  const reading={epochMs:Date.parse('2026-10-26T20:30:00Z'),status:'fresh',source:'http-date',sampledAtUtc:'2026-10-26T20:29:59.500Z',sampleAgeMs:500,uncertaintyMs:594,reason:null};
  class FixedDate extends Date {constructor(...args){super(...(args.length?args:['2026-10-26T20:35:07Z']));dateCalls++;}}

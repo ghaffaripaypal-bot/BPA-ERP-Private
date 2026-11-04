@@ -1,4 +1,5 @@
 import {readAppPageSource} from './helpers/app-page-source.mjs';
+import {reportLoadEffectSource} from './helpers/report-load-effect-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -19,7 +20,7 @@ test('actual management transport samples raw headers; successful UI stamp freez
  const context={tab:'cleanroom',reload:0,fromDate:'',toDate:'',requestKey:'cleanroom',window:{location:{origin:'https://local.test'}},fetch,Date:DeviceDate,AbortController,Set,
   displayClock,observeDisplayFetch,reportSources,loadReportData,deadlineFetch,useEffect:fn=>{cleanup=fn();},
   setLoading:()=>{},setLoadError:v=>{error=v;},setLoadedKey:()=>{},setWorkflowRecords:()=>{},setLoadedAt:v=>{legacy=v;},setLoadedInstant:v=>{instant=v;},setLoadedClock:v=>{quality=v;},readableError:e=>e.message};
- const effect=code('  useEffect(() => {\n    if(tab==="flow")return;','  const inRange = ');
+ const effect=ts.transpileModule(reportLoadEffectSource(),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
  vm.runInNewContext(effect,context);await new Promise(r=>setTimeout(r,15));
  assert.equal(calls,1);assert.ok(Math.abs(instant.getTime()-epoch)<1000);assert.equal(quality.source,'http-date');assert.equal(quality.status,'fresh');
  assert.equal(legacy,new Date(epoch+8*3600000).toLocaleString('fa-IR',{timeZone:'Asia/Tehran'}));
