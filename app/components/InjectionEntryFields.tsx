@@ -10,7 +10,7 @@ export function GramWeightField({name,label,required=false,maxKg,defaultKg=0}:{n
 }
 
 type Definition={id:string;category:string;code:string;name:string;isActive:boolean|number;sortOrder:number};
-export function InjectionMachineMoldFields({requestId,machineCode,moldCode}:{requestId:string;machineCode:string;moldCode:string}) {
+export function InjectionMachineMoldFields({requestId,machineCode,moldCode,onMoldChange}:{requestId:string;machineCode:string;moldCode:string;onMoldChange?:(value:string)=>void}) {
   const [definitions,setDefinitions]=useState<Definition[]>([]),[failed,setFailed]=useState(false);
   const [search,setSearch]=useState({requestId,value:''}),[choice,setChoice]=useState({requestId,value:moldCode});
   const query=search.requestId===requestId?search.value:'',selectedMold=choice.requestId===requestId?choice.value:moldCode;
@@ -23,6 +23,6 @@ export function InjectionMachineMoldFields({requestId,machineCode,moldCode}:{req
     const matches=category==='mold'?rows.filter(row=>normalizeSelectSearch(`${row.name} ${row.code}`).includes(needle)):rows;
     const visible=category==='mold'?rows.filter(row=>matches.includes(row)||valueOf(row)===selectedMold):rows;
     const selectedMissing=category==='mold'&&selectedMold&&selectedMold!==current&&!rows.some(row=>valueOf(row)===selectedMold);
-    return <label key={name}>{label}<select key={`${requestId}-${name}`} name={name} aria-label={label} {...(category==='mold'?{value:selectedMold,onChange:(event:ChangeEvent<HTMLSelectElement>)=>setChoice({requestId,value:event.target.value})}:{defaultValue:current})} required><option value="">انتخاب {label}</option>{current&&!currentRow&&<option value={current}>{current} · سند تحویل مواد</option>}{selectedMissing&&<option value={selectedMold}>{selectedMold} · انتخاب فعلی</option>}{visible.map(row=><option key={row.id} value={valueOf(row)}>{row.name} · {row.code}</option>)}</select>{category==='mold'&&query&&<small className="form-hint" role="status">{matches.length?`${matches.length.toLocaleString('fa-IR')} قالب مطابق جست‌وجو`:'قالبی مطابق جست‌وجو پیدا نشد؛ انتخاب فعلی حفظ شد.'}</small>}{failed&&<small className="form-hint">فهرست دریافت نشد؛ مقدار درخواست حفظ شده است. برای دریافت فهرست، صفحه را دوباره باز کنید.</small>}</label>;
+    return <label key={name}>{label}<select key={`${requestId}-${name}`} name={name} aria-label={label} {...(category==='mold'?{value:selectedMold,onChange:(event:ChangeEvent<HTMLSelectElement>)=>{setChoice({requestId,value:event.target.value});onMoldChange?.(event.target.value);}}:{defaultValue:current})} required><option value="">انتخاب {label}</option>{current&&!currentRow&&<option value={current}>{current} · سند تحویل مواد</option>}{selectedMissing&&<option value={selectedMold}>{selectedMold} · انتخاب فعلی</option>}{visible.map(row=><option key={row.id} value={valueOf(row)}>{row.name} · {row.code}</option>)}</select>{category==='mold'&&query&&<small className="form-hint" role="status">{matches.length?`${matches.length.toLocaleString('fa-IR')} قالب مطابق جست‌وجو`:'قالبی مطابق جست‌وجو پیدا نشد؛ انتخاب فعلی حفظ شد.'}</small>}{failed&&<small className="form-hint">فهرست دریافت نشد؛ مقدار درخواست حفظ شده است. برای دریافت فهرست، صفحه را دوباره باز کنید.</small>}</label>;
   })}</>;
 }

@@ -1,6 +1,11 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {DatabaseSync} from 'node:sqlite';import{readFileSync,readdirSync}from'node:fs';
+import test from 'node:test';import assert from 'node:assert/strict';import {DatabaseSync} from 'node:sqlite';import{readFileSync,readdirSync,mkdtempSync,copyFileSync,mkdirSync,existsSync}from'node:fs';import{join}from'node:path';
 import{releaseMigrations,applyPublisherReleaseMigrations,applyAdditiveReleaseMigrations}from'../deployment/node-host/release-migrations.mjs';
-const root=new URL('../',import.meta.url),id='0120-injection-output-stock',file='0120_injection_output_stock.sql',maintenance={environment:'liara-production',productionEnabled:'0',backupVerified:true,sqlDirectory:new URL('drizzle/',root)};
+const root=new URL('../',import.meta.url),id='0120-injection-output-stock',file='0120_injection_output_stock.sql';
+// Assemble the publisher's real registry sources, including renamed packages such as 0121.
+function publisherFixtureDirectory(parent){mkdirSync(parent,{recursive:true});const directory=mkdtempSync(parent instanceof URL?new URL('migration-sql-',parent):join(parent,'migration-sql-'));for(const migration of releaseMigrations)copyFileSync(new URL('drizzle/'+(migration.source||migration.file),root),join(directory,migration.file));return directory;}
+const sqlDirectory=publisherFixtureDirectory(new URL('../output/injection-prefill-20261104/',import.meta.url));
+const maintenance={environment:'liara-production',productionEnabled:'0',backupVerified:true,sqlDirectory};
+test('publisher fixture creates a missing parent and packages exact real registry sources',()=>{const parent=join(sqlDirectory,'fresh-parent','nested');assert.equal(existsSync(parent),false);const directory=publisherFixtureDirectory(parent);for(const migration of releaseMigrations)assert.equal(readFileSync(join(directory,migration.file),'utf8'),readFileSync(new URL('drizzle/'+(migration.source||migration.file),root),'utf8'));});
 function fixture(){const db=new DatabaseSync(':memory:');for(const f of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.+\.sql$/.test(f)&&f<'0118').sort())db.exec(readFileSync(new URL('drizzle/'+f,root),'utf8'));
  db.exec(`INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-vahedi','mig-vahedi','واحدی','انبار کلین‌روم'),('usr-arefnia','mig-arefnia','عارف‌نیا','سرپرست تزریق');
  INSERT INTO warehouses(id,code,name,keeper_user_id,keeper_name) VALUES('CLEAN','WH-CLEAN','کلین‌روم','usr-vahedi','واحدی');

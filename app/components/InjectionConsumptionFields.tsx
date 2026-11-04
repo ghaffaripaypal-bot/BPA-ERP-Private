@@ -2,18 +2,21 @@
 import {useState} from 'react';
 import {injectionConsumption} from '../lib/injection-consumption.mjs';
 type Basis={version:1;pieceWeightGrams:number|string;cavities:number|string;shots:number|string;runnerScrapKg?:number;clumpKg?:number};
-export function InjectionConsumptionFields({totalCount,acceptedCount,scrapCount,maxKg,initial,onTotal}:{totalCount:number;acceptedCount:number;scrapCount:number;maxKg?:number;initial?:Basis;onTotal?:(n:number)=>void}){
+export function InjectionConsumptionFields({totalCount,acceptedCount,scrapCount,maxKg,initial,syncUntouchedInitial=false,onTotal}:{totalCount:number;acceptedCount:number;scrapCount:number;maxKg?:number;initial?:Basis;syncUntouchedInitial?:boolean;onTotal?:(n:number)=>void}){
  const [piece,setPiece]=useState(String(initial?.pieceWeightGrams??'')),[cavities,setCavities]=useState(String(initial?.cavities??'')),[shots,setShots]=useState(String(initial?.shots??'')),[runners,setRunners]=useState(String((initial?.runnerScrapKg??0)*1000)),[purge,setPurge]=useState(String((initial?.clumpKg??0)*1000));
- const basis={version:1,pieceWeightGrams:piece,cavities,shots,runnerScrapKg:Number(runners)/1000,clumpKg:Number(purge)/1000};
+ const [edited,setEdited]=useState({piece:false,runners:false});
+ const pieceValue=syncUntouchedInitial&&!edited.piece?String(initial?.pieceWeightGrams??''):piece;
+ const runnerValue=syncUntouchedInitial&&!edited.runners?String((initial?.runnerScrapKg??0)*1000):runners;
+ const basis={version:1,pieceWeightGrams:pieceValue,cavities,shots,runnerScrapKg:Number(runnerValue)/1000,clumpKg:Number(purge)/1000};
  let result:ReturnType<typeof injectionConsumption>=null,error='';
- if(piece&&cavities&&shots)try{result=injectionConsumption(basis,{totalCount,acceptedCount,scrapCount});if(maxKg!==undefined&&result&&result.materialKg>maxKg+1e-9)error='مصرف محاسبه‌شده از ماندهٔ مواد تحویل‌شده بیشتر است.';}catch(e){error=e instanceof Error?e.message:'مبنای مصرف معتبر نیست.';}
+ if(pieceValue&&cavities&&shots)try{result=injectionConsumption(basis,{totalCount,acceptedCount,scrapCount});if(maxKg!==undefined&&result&&result.materialKg>maxKg+1e-9)error='مصرف محاسبه‌شده از ماندهٔ مواد تحویل‌شده بیشتر است.';}catch(e){error=e instanceof Error?e.message:'مبنای مصرف معتبر نیست.';}
  const updateShots=(c:string,s:string)=>{const n=Number(c)*Number(s);if(c&&s&&Number.isSafeInteger(n)&&n>0&&n<=1e9)onTotal?.(n);};
  const grams=(n:number|undefined)=>n===undefined?'—':(n*1000).toLocaleString('fa-IR',{maximumFractionDigits:6});
  return <section aria-label="محاسبهٔ مصرف مواد تزریق"><h3>مصرف مواد بر اساس تولید واقعی</h3><p className="form-hint">کویتهٔ فعالِ همین قطعه × تعداد ضرب = تعداد کل. تعداد سالم و معیوب را جدا وارد کنید.</p><div className="fields three">
- <label>وزن یک قطعه (گرم)<input aria-label="وزن یک قطعه (گرم)" type="number" inputMode="decimal" min="0.000001" step="any" required value={piece} onChange={e=>setPiece(e.target.value)}/></label>
+ <label>وزن یک قطعه (گرم)<input aria-label="وزن یک قطعه (گرم)" type="number" inputMode="decimal" min="0.000001" step="any" required value={pieceValue} onChange={e=>{setPiece(e.target.value);setEdited(previous=>({...previous,piece:true}));}}/></label>
  <label>کویتهٔ فعال<input aria-label="کویتهٔ فعال" type="number" inputMode="numeric" min="1" step="1" required value={cavities} onChange={e=>{setCavities(e.target.value);updateShots(e.target.value,shots);}}/></label>
  <label>تعداد ضرب<input aria-label="تعداد ضرب" type="number" inputMode="numeric" min="1" step="1" required value={shots} onChange={e=>{setShots(e.target.value);updateShots(cavities,e.target.value);}}/></label>
- <label>راهگاه (گرم)<input aria-label="راهگاه (گرم)" type="number" inputMode="decimal" min="0" step="0.001" required value={runners} onChange={e=>setRunners(e.target.value)}/></label>
+ <label>راهگاه (گرم)<input aria-label="راهگاه (گرم)" type="number" inputMode="decimal" min="0" step="0.001" required value={runnerValue} onChange={e=>{setRunners(e.target.value);setEdited(previous=>({...previous,runners:true}));}}/></label>
  <label>کلوخه و دورریز اضافه (گرم)<input aria-label="کلوخه و دورریز اضافه (گرم)" type="number" inputMode="decimal" min="0" step="0.001" required value={purge} onChange={e=>setPurge(e.target.value)}/></label>
  <label>مصرف کل ماده (گرم)<input aria-label="مصرف کل ماده (گرم)" readOnly value={grams(result?.materialKg)}/></label>
  </div><p className="form-hint">وزن قطعات: {grams(result?.partsKg)} گرم؛ سهم قطعات معیوب: {grams(result?.rejectMassKg)} گرم، داخل همین وزن است. مواد برگشتی و پلی‌استایرن جدا ثبت می‌شوند.</p>
