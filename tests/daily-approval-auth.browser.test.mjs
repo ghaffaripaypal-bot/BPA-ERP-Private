@@ -9,8 +9,8 @@ import {dailyApprovalFixture} from './fixtures/daily-approval-auth-api.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
 
-for(const width of [1440,390])test(`real daily approval capability and one-click two-way discussion at ${width}`,{timeout:120000},async()=>{
- const f=await dailyApprovalFixture();let server,browser;
+for(const width of [1440,390])test(`legacy recipient without grants approves once and opens two-way discussion at ${width}`,{timeout:120000},async()=>{
+ const f=await dailyApprovalFixture({approval:null});let server,browser;
  try{
   server=await createServer({root,configFile:false,cacheDir:`output/browser-fixture-cache/daily-approval-${process.pid}-${width}`,plugins:[react(),{name:'real-daily-test-api',configureServer(vite){vite.middlewares.use(async(req,res,next)=>{
    if(!req.url?.startsWith('/api/'))return next();
