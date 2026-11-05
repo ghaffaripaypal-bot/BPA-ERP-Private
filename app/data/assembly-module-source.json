@@ -1,0 +1,2879 @@
+{
+  "schemaVersion": 1,
+  "sources": [
+    {
+      "family": "stapler",
+      "file": "stapler.xlsx",
+      "sha256": "fd03f571c8ffd7754bc7a15b94e873fc541303651f9fd18e74235dc4aed9c764",
+      "sheet": "BOM",
+      "rows": [
+        {
+          "row": 2,
+          "ParentItemCode": "ربات پوشر",
+          "ComponentItemCode": "پوشر سه دندانه چپ",
+          "QtyPer": 15
+        },
+        {
+          "row": 3,
+          "ParentItemCode": "ربات پوشر",
+          "ComponentItemCode": "کارتریج استپلر",
+          "QtyPer": 1
+        },
+        {
+          "row": 4,
+          "ParentItemCode": "ربات پوشر",
+          "ComponentItemCode": "پوشر سه دندانه راست",
+          "QtyPer": 15
+        },
+        {
+          "row": 5,
+          "ParentItemCode": "ربات سوزن",
+          "ComponentItemCode": "ربات پوشر",
+          "QtyPer": 1
+        },
+        {
+          "row": 6,
+          "ParentItemCode": "ربات سوزن",
+          "ComponentItemCode": "منگنه استپلر سایز 4",
+          "QtyPer": 30
+        },
+        {
+          "row": 7,
+          "ParentItemCode": "ربات سوزن",
+          "ComponentItemCode": "منگنه استپلر سایز 3.5",
+          "QtyPer": 30
+        },
+        {
+          "row": 8,
+          "ParentItemCode": "ربات سوزن",
+          "ComponentItemCode": "منگنه استپلر سایز 3",
+          "QtyPer": 30
+        },
+        {
+          "row": 9,
+          "ParentItemCode": "مونتاژ هولدر فلزی محصول نهایی",
+          "ComponentItemCode": "ربات سوزن",
+          "QtyPer": 1
+        },
+        {
+          "row": 10,
+          "ParentItemCode": "مونتاژ هولدر فلزی محصول نهایی",
+          "ComponentItemCode": "فنر کارتریج",
+          "QtyPer": 2
+        },
+        {
+          "row": 11,
+          "ParentItemCode": "مونتاژ هولدر فلزی محصول نهایی",
+          "ComponentItemCode": "هولدر کارتریج استپلر",
+          "QtyPer": 0
+        },
+        {
+          "row": 12,
+          "ParentItemCode": "مونتاژ هولدر فلزی محصول نهایی",
+          "ComponentItemCode": "اسلایدر",
+          "QtyPer": 1
+        },
+        {
+          "row": 13,
+          "ParentItemCode": "مونتاژ هولدر فلزی فایر",
+          "ComponentItemCode": "ربات سوزن",
+          "QtyPer": 1
+        },
+        {
+          "row": 14,
+          "ParentItemCode": "مونتاژ هولدر فلزی فایر",
+          "ComponentItemCode": "هولدر کارتریج استپلر",
+          "QtyPer": 1
+        },
+        {
+          "row": 15,
+          "ParentItemCode": "مونتاژ هولدر فلزی فایر",
+          "ComponentItemCode": "اسلایدر",
+          "QtyPer": 1
+        },
+        {
+          "row": 16,
+          "ParentItemCode": "پیش تولید انویل",
+          "ComponentItemCode": "انویل",
+          "QtyPer": 1
+        },
+        {
+          "row": 17,
+          "ParentItemCode": "پیش تولید انویل",
+          "ComponentItemCode": "رابط فک کوچک",
+          "QtyPer": 1
+        },
+        {
+          "row": 18,
+          "ParentItemCode": "پیش تولید انویل",
+          "ComponentItemCode": "اتصال رابط فک",
+          "QtyPer": 1
+        },
+        {
+          "row": 19,
+          "ParentItemCode": "پیش تولید رابط بزرگ",
+          "ComponentItemCode": "رابط فک بزرگ",
+          "QtyPer": 1
+        },
+        {
+          "row": 20,
+          "ParentItemCode": "پیش تولید رابط بزرگ",
+          "ComponentItemCode": "اتصال رابط فک",
+          "QtyPer": 1
+        },
+        {
+          "row": 21,
+          "ParentItemCode": "پیش تولید اچ",
+          "ComponentItemCode": "اچ استپلر سایز کوچک",
+          "QtyPer": 1
+        },
+        {
+          "row": 22,
+          "ParentItemCode": "پیش تولید اچ",
+          "ComponentItemCode": "اچ استپلر سایز بزرگ",
+          "QtyPer": 1
+        },
+        {
+          "row": 23,
+          "ParentItemCode": "پیش تولید تیغ",
+          "ComponentItemCode": "تیغ استپلر",
+          "QtyPer": 1
+        },
+        {
+          "row": 24,
+          "ParentItemCode": "پیش تولید تیغ",
+          "ComponentItemCode": "قفل",
+          "QtyPer": 1
+        },
+        {
+          "row": 25,
+          "ParentItemCode": "مونتاژ فک فلزی",
+          "ComponentItemCode": "پیش تولید انویل",
+          "QtyPer": 1
+        },
+        {
+          "row": 26,
+          "ParentItemCode": "مونتاژ فک فلزی",
+          "ComponentItemCode": "پیش تولید رابط بزرگ",
+          "QtyPer": 1
+        },
+        {
+          "row": 27,
+          "ParentItemCode": "مونتاژ فک فلزی",
+          "ComponentItemCode": "پیش تولید اچ",
+          "QtyPer": 2
+        },
+        {
+          "row": 28,
+          "ParentItemCode": "مونتاژ فک فلزی",
+          "ComponentItemCode": "پیش تولید تیغ",
+          "QtyPer": 1
+        },
+        {
+          "row": 29,
+          "ParentItemCode": "مونتاژ فک فلزی",
+          "ComponentItemCode": "شفت استپلر",
+          "QtyPer": 1
+        },
+        {
+          "row": 30,
+          "ParentItemCode": "مونتاژ فک فلزی",
+          "ComponentItemCode": "محافظ شفت کوچک",
+          "QtyPer": 1
+        },
+        {
+          "row": 31,
+          "ParentItemCode": "مونتاژ فک فلزی",
+          "ComponentItemCode": "محافظ شفت بزرگ",
+          "QtyPer": 1
+        },
+        {
+          "row": 32,
+          "ParentItemCode": "مونتاژ فک فلزی",
+          "ComponentItemCode": "لوله فلزی",
+          "QtyPer": 1
+        },
+        {
+          "row": 33,
+          "ParentItemCode": "مونتاژ فک فلزی",
+          "ComponentItemCode": "کلاهک ایمنی",
+          "QtyPer": 1
+        },
+        {
+          "row": 34,
+          "ParentItemCode": "پرچ بغل",
+          "ComponentItemCode": "مونتاژ فک فلزی",
+          "QtyPer": 1
+        },
+        {
+          "row": 35,
+          "ParentItemCode": "پرچ بغل",
+          "ComponentItemCode": "پین پرچ بغل",
+          "QtyPer": 2
+        },
+        {
+          "row": 36,
+          "ParentItemCode": "تست عملکرد 1",
+          "ComponentItemCode": "لوله نصفه",
+          "QtyPer": 0
+        },
+        {
+          "row": 37,
+          "ParentItemCode": "پرچ نهایی هولدر و فک فلزی",
+          "ComponentItemCode": "پرچ بغل",
+          "QtyPer": 1
+        },
+        {
+          "row": 38,
+          "ParentItemCode": "پرچ نهایی هولدر و فک فلزی",
+          "ComponentItemCode": "مونتاژ هولدر فلزی محصول نهایی",
+          "QtyPer": 1
+        },
+        {
+          "row": 39,
+          "ParentItemCode": "پرچ نهایی هولدر و فک فلزی",
+          "ComponentItemCode": "پین پرچ کارتریج",
+          "QtyPer": 2
+        },
+        {
+          "row": 40,
+          "ParentItemCode": "بسته بندی",
+          "ComponentItemCode": "پرچ نهایی هولدر و فک فلزی",
+          "QtyPer": 1
+        },
+        {
+          "row": 41,
+          "ParentItemCode": "بسته بندی",
+          "ComponentItemCode": "ماژول فایر",
+          "QtyPer": 1
+        },
+        {
+          "row": 42,
+          "ParentItemCode": "بسته بندی",
+          "ComponentItemCode": "بلیستر",
+          "QtyPer": 1
+        },
+        {
+          "row": 43,
+          "ParentItemCode": "بسته بندی",
+          "ComponentItemCode": "تایوک",
+          "QtyPer": 1
+        },
+        {
+          "row": 44,
+          "ParentItemCode": "بسته بندی",
+          "ComponentItemCode": "لیبل محصول",
+          "QtyPer": 1.175
+        },
+        {
+          "row": 45,
+          "ParentItemCode": "بسته بندی",
+          "ComponentItemCode": "لیبل 4تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 46,
+          "ParentItemCode": "بسته بندی",
+          "ComponentItemCode": "اندیکاتور",
+          "QtyPer": 1
+        },
+        {
+          "row": 47,
+          "ParentItemCode": "بسته بندی",
+          "ComponentItemCode": "محافظ قفل",
+          "QtyPer": 1
+        },
+        {
+          "row": 48,
+          "ParentItemCode": "بسته بندی",
+          "ComponentItemCode": "برچسب اصالت 10001",
+          "QtyPer": 1
+        },
+        {
+          "row": 49,
+          "ParentItemCode": "بسته بندی 03001",
+          "ComponentItemCode": "پرچ نهایی هولدر و فک فلزی",
+          "QtyPer": 1
+        },
+        {
+          "row": 50,
+          "ParentItemCode": "بسته بندی 03001",
+          "ComponentItemCode": "ماژول فایر",
+          "QtyPer": 1
+        },
+        {
+          "row": 51,
+          "ParentItemCode": "بسته بندی 03001",
+          "ComponentItemCode": "بلیستر",
+          "QtyPer": 1
+        },
+        {
+          "row": 52,
+          "ParentItemCode": "بسته بندی 03001",
+          "ComponentItemCode": "تایوک",
+          "QtyPer": 1
+        },
+        {
+          "row": 53,
+          "ParentItemCode": "بسته بندی 03001",
+          "ComponentItemCode": "لیبل محصول",
+          "QtyPer": 1.175
+        },
+        {
+          "row": 54,
+          "ParentItemCode": "بسته بندی 03001",
+          "ComponentItemCode": "لیبل 4تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 55,
+          "ParentItemCode": "بسته بندی 03001",
+          "ComponentItemCode": "اندیکاتور",
+          "QtyPer": 1
+        },
+        {
+          "row": 56,
+          "ParentItemCode": "بسته بندی 03001",
+          "ComponentItemCode": "محافظ قفل",
+          "QtyPer": 1
+        },
+        {
+          "row": 57,
+          "ParentItemCode": "بسته بندی 03001",
+          "ComponentItemCode": "برچسب اصالت 03001",
+          "QtyPer": 1
+        }
+      ]
+    },
+    {
+      "family": "trocar",
+      "file": "trocar.xlsx",
+      "sha256": "d1261366c975a557e5f05e2706df56373292041e53b74a57bf32ce7368a85358",
+      "sheet": "مواداولیه",
+      "rows": [
+        {
+          "row": 2,
+          "ParentItemCode": "پیش تولید ماژول 1 سایز 5",
+          "ComponentItemCode": "محافظ تیغ 5",
+          "QtyPer": 1
+        },
+        {
+          "row": 3,
+          "ParentItemCode": "پیش تولید ماژول 1 سایز 5",
+          "ComponentItemCode": "محافظ شفت 5",
+          "QtyPer": 1
+        },
+        {
+          "row": 4,
+          "ParentItemCode": "پیش تولید ماژول 1 سایز 5",
+          "ComponentItemCode": "تیغ سایز 5",
+          "QtyPer": 1
+        },
+        {
+          "row": 5,
+          "ParentItemCode": "پیش تولید ماژول 1 سایز 5",
+          "ComponentItemCode": "شفت پلی کربنات 5",
+          "QtyPer": 1
+        },
+        {
+          "row": 6,
+          "ParentItemCode": "پیش تولید ماژول 1 سایز 5",
+          "ComponentItemCode": "در آپرکپ سایز 5",
+          "QtyPer": 1
+        },
+        {
+          "row": 7,
+          "ParentItemCode": "پیش تولید ماژول 1 سایز 5",
+          "ComponentItemCode": "اچ",
+          "QtyPer": 1
+        },
+        {
+          "row": 8,
+          "ParentItemCode": "پیش تولید ماژول 1 استیل سایز 5",
+          "ComponentItemCode": "محافظ تیغ 5",
+          "QtyPer": 1
+        },
+        {
+          "row": 9,
+          "ParentItemCode": "پیش تولید ماژول 1 استیل سایز 5",
+          "ComponentItemCode": "محافظ شفت 5",
+          "QtyPer": 1
+        },
+        {
+          "row": 10,
+          "ParentItemCode": "پیش تولید ماژول 1 استیل سایز 5",
+          "ComponentItemCode": "تیغ سایز 5",
+          "QtyPer": 1
+        },
+        {
+          "row": 11,
+          "ParentItemCode": "پیش تولید ماژول 1 استیل سایز 5",
+          "ComponentItemCode": "شفت استیل سایز 5",
+          "QtyPer": 1
+        },
+        {
+          "row": 12,
+          "ParentItemCode": "پیش تولید ماژول 1 استیل سایز 5",
+          "ComponentItemCode": "در آپرکپ سایز 5",
+          "QtyPer": 1
+        },
+        {
+          "row": 13,
+          "ParentItemCode": "پیش تولید ماژول 1 استیل سایز 5",
+          "ComponentItemCode": "اچ",
+          "QtyPer": 1
+        },
+        {
+          "row": 14,
+          "ParentItemCode": "ماندرن پلی کربنات سایز 5",
+          "ComponentItemCode": "پیش تولید ماژول 1 سایز 5",
+          "QtyPer": 1
+        },
+        {
+          "row": 15,
+          "ParentItemCode": "ماندرن پلی کربنات سایز 5",
+          "ComponentItemCode": "آپرکپ سایز 5",
+          "QtyPer": 1
+        },
+        {
+          "row": 16,
+          "ParentItemCode": "ماندرن پلی کربنات سایز 5",
+          "ComponentItemCode": "U سایز 5",
+          "QtyPer": 1
+        },
+        {
+          "row": 17,
+          "ParentItemCode": "ماندرن پلی کربنات سایز 5",
+          "ComponentItemCode": "کلید",
+          "QtyPer": 1
+        },
+        {
+          "row": 18,
+          "ParentItemCode": "ماندرن پلی کربنات سایز 5",
+          "ComponentItemCode": "فنر پین",
+          "QtyPer": 2
+        },
+        {
+          "row": 19,
+          "ParentItemCode": "ماندرن پلی کربنات سایز 5",
+          "ComponentItemCode": "فنر کف بلند",
+          "QtyPer": 1
+        },
+        {
+          "row": 20,
+          "ParentItemCode": "ماندرن پلی کربنات سایز 5",
+          "ComponentItemCode": "فنر کلید",
+          "QtyPer": 1
+        },
+        {
+          "row": 21,
+          "ParentItemCode": "ماندرن پلی کربنات سایز 5",
+          "ComponentItemCode": " پین پلی کرینات",
+          "QtyPer": 2
+        },
+        {
+          "row": 22,
+          "ParentItemCode": "ماندرن استیل سایز 5",
+          "ComponentItemCode": "پیش تولید ماژول 1 استیل سایز 5",
+          "QtyPer": 1
+        },
+        {
+          "row": 23,
+          "ParentItemCode": "ماندرن استیل سایز 5",
+          "ComponentItemCode": "آپرکپ سایز 5",
+          "QtyPer": 1
+        },
+        {
+          "row": 24,
+          "ParentItemCode": "ماندرن استیل سایز 5",
+          "ComponentItemCode": "U سایز 5",
+          "QtyPer": 1
+        },
+        {
+          "row": 25,
+          "ParentItemCode": "ماندرن استیل سایز 5",
+          "ComponentItemCode": "کلید",
+          "QtyPer": 1
+        },
+        {
+          "row": 26,
+          "ParentItemCode": "ماندرن استیل سایز 5",
+          "ComponentItemCode": "فنر پین",
+          "QtyPer": 2
+        },
+        {
+          "row": 27,
+          "ParentItemCode": "ماندرن استیل سایز 5",
+          "ComponentItemCode": "فنر کف بلند",
+          "QtyPer": 1
+        },
+        {
+          "row": 28,
+          "ParentItemCode": "ماندرن استیل سایز 5",
+          "ComponentItemCode": "فنر کلید",
+          "QtyPer": 1
+        },
+        {
+          "row": 29,
+          "ParentItemCode": "ماندرن استیل سایز 5",
+          "ComponentItemCode": "پین استیل",
+          "QtyPer": 2
+        },
+        {
+          "row": 30,
+          "ParentItemCode": "کانولا شیرخورده سایز 5",
+          "ComponentItemCode": "شیر",
+          "QtyPer": 1
+        },
+        {
+          "row": 31,
+          "ParentItemCode": "کانولا شیرخورده سایز 5",
+          "ComponentItemCode": "کانولا سایز 5",
+          "QtyPer": 1
+        },
+        {
+          "row": 32,
+          "ParentItemCode": "پیش تولید کانولا سایز 5",
+          "ComponentItemCode": "کانولا شیرخورده سایز 5",
+          "QtyPer": 1
+        },
+        {
+          "row": 33,
+          "ParentItemCode": "پیش تولید کانولا سایز 5",
+          "ComponentItemCode": "مغزی",
+          "QtyPer": 1
+        },
+        {
+          "row": 34,
+          "ParentItemCode": "پرس کانولا سایز 5",
+          "ComponentItemCode": "پیش تولید کانولا سایز 5",
+          "QtyPer": 1
+        },
+        {
+          "row": 35,
+          "ParentItemCode": "پرس کانولا سایز 5",
+          "ComponentItemCode": "در کانولا سایز 5",
+          "QtyPer": 1
+        },
+        {
+          "row": 36,
+          "ParentItemCode": "پرس کانولا سایز 5",
+          "ComponentItemCode": "سیلیکون کوچک",
+          "QtyPer": 1
+        },
+        {
+          "row": 37,
+          "ParentItemCode": "پرس کانولا سایز 5",
+          "ComponentItemCode": "سیلیکون بزرگ",
+          "QtyPer": 1
+        },
+        {
+          "row": 38,
+          "ParentItemCode": "بسته بندی سایز 5 سینگل",
+          "ComponentItemCode": "ماندرن پلی کربنات سایز 5",
+          "QtyPer": 1
+        },
+        {
+          "row": 39,
+          "ParentItemCode": "بسته بندی سایز 5 سینگل",
+          "ComponentItemCode": "پرس کانولا سایز 5",
+          "QtyPer": 1
+        },
+        {
+          "row": 40,
+          "ParentItemCode": "بسته بندی سایز 5 سینگل",
+          "ComponentItemCode": "هولدر نگهدارنده سایز 5",
+          "QtyPer": 1
+        },
+        {
+          "row": 41,
+          "ParentItemCode": "بسته بندی سایز 5 سینگل",
+          "ComponentItemCode": "لیبل تروکار",
+          "QtyPer": 0.19444444444444445
+        },
+        {
+          "row": 42,
+          "ParentItemCode": "بسته بندی سایز 5 سینگل",
+          "ComponentItemCode": "تایوک رولی",
+          "QtyPer": 0.004
+        },
+        {
+          "row": 43,
+          "ParentItemCode": "بسته بندی سایز 5 سینگل",
+          "ComponentItemCode": "برچسب اصالت سایز 5 سینگل",
+          "QtyPer": 1
+        },
+        {
+          "row": 44,
+          "ParentItemCode": "بسته بندی سایز 5 سینگل",
+          "ComponentItemCode": "لیبل 4 تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 45,
+          "ParentItemCode": "بسته بندی سایز 5 سینگل",
+          "ComponentItemCode": "جعبه تروکار سایز 5 قدیم",
+          "QtyPer": 0.16666666666666666
+        },
+        {
+          "row": 46,
+          "ParentItemCode": "بسته بندی سایز 5 سینگل",
+          "ComponentItemCode": "کارتن تروکار سایز 5 قدیم",
+          "QtyPer": 0.013888888888888888
+        },
+        {
+          "row": 47,
+          "ParentItemCode": "بسته بندی سایز 5 سینگل استیل",
+          "ComponentItemCode": "ماندرن استیل سایز 5",
+          "QtyPer": 1
+        },
+        {
+          "row": 48,
+          "ParentItemCode": "بسته بندی سایز 5 سینگل استیل",
+          "ComponentItemCode": "پرس کانولا سایز 5",
+          "QtyPer": 1
+        },
+        {
+          "row": 49,
+          "ParentItemCode": "بسته بندی سایز 5 سینگل استیل",
+          "ComponentItemCode": "هولدر نگهدارنده سایز 5",
+          "QtyPer": 1
+        },
+        {
+          "row": 50,
+          "ParentItemCode": "بسته بندی سایز 5 سینگل استیل",
+          "ComponentItemCode": "لیبل تروکار",
+          "QtyPer": 0.19444444444444445
+        },
+        {
+          "row": 51,
+          "ParentItemCode": "بسته بندی سایز 5 سینگل استیل",
+          "ComponentItemCode": "تایوک رولی",
+          "QtyPer": 0.004
+        },
+        {
+          "row": 52,
+          "ParentItemCode": "بسته بندی سایز 5 سینگل استیل",
+          "ComponentItemCode": "برچسب اصالت سایز 5 سینگل",
+          "QtyPer": 1
+        },
+        {
+          "row": 53,
+          "ParentItemCode": "بسته بندی سایز 5 سینگل استیل",
+          "ComponentItemCode": "لیبل 4 تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 54,
+          "ParentItemCode": "بسته بندی سایز 5 سینگل استیل",
+          "ComponentItemCode": "جعبه تروکار سایز 5 قدیم",
+          "QtyPer": 0.16666666666666666
+        },
+        {
+          "row": 55,
+          "ParentItemCode": "بسته بندی سایز 5 سینگل استیل",
+          "ComponentItemCode": "کارتن تروکار سایز 5 قدیم",
+          "QtyPer": 0.013888888888888888
+        },
+        {
+          "row": 56,
+          "ParentItemCode": "بسته بندی سایز 5 دوقلو",
+          "ComponentItemCode": "ماندرن پلی کربنات سایز 5",
+          "QtyPer": 1
+        },
+        {
+          "row": 57,
+          "ParentItemCode": "بسته بندی سایز 5 دوقلو",
+          "ComponentItemCode": "پرس کانولا سایز 5",
+          "QtyPer": 2
+        },
+        {
+          "row": 58,
+          "ParentItemCode": "بسته بندی سایز 5 دوقلو",
+          "ComponentItemCode": "هولدر نگهدارنده سایز 5",
+          "QtyPer": 1
+        },
+        {
+          "row": 59,
+          "ParentItemCode": "بسته بندی سایز 5 دوقلو",
+          "ComponentItemCode": "لیبل تروکار",
+          "QtyPer": 0.19444444444444445
+        },
+        {
+          "row": 60,
+          "ParentItemCode": "بسته بندی سایز 5 دوقلو",
+          "ComponentItemCode": "برچسب اصالت سایز 5 دوقلو",
+          "QtyPer": 1
+        },
+        {
+          "row": 61,
+          "ParentItemCode": "بسته بندی سایز 5 دوقلو",
+          "ComponentItemCode": "تایوک 5",
+          "QtyPer": 0.004
+        },
+        {
+          "row": 62,
+          "ParentItemCode": "بسته بندی سایز 5 دوقلو",
+          "ComponentItemCode": "لیبل 4 تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 63,
+          "ParentItemCode": "بسته بندی سایز 5 دوقلو",
+          "ComponentItemCode": "جعبه تروکار سایز 5 قدیم",
+          "QtyPer": 0.16666666666666666
+        },
+        {
+          "row": 64,
+          "ParentItemCode": "بسته بندی سایز 5 دوقلو",
+          "ComponentItemCode": "کارتن تروکار سایز 5 قدیم",
+          "QtyPer": 0.013888888888888888
+        },
+        {
+          "row": 65,
+          "ParentItemCode": "بسته بندی سایز 5 دوقلو استیل",
+          "ComponentItemCode": "ماندرن استیل سایز 5",
+          "QtyPer": 1
+        },
+        {
+          "row": 66,
+          "ParentItemCode": "بسته بندی سایز 5 دوقلو استیل",
+          "ComponentItemCode": "پرس کانولا سایز 5",
+          "QtyPer": 2
+        },
+        {
+          "row": 67,
+          "ParentItemCode": "بسته بندی سایز 5 دوقلو استیل",
+          "ComponentItemCode": "هولدر نگهدارنده سایز 5",
+          "QtyPer": 1
+        },
+        {
+          "row": 68,
+          "ParentItemCode": "بسته بندی سایز 5 دوقلو استیل",
+          "ComponentItemCode": "لیبل تروکار",
+          "QtyPer": 0.19444444444444445
+        },
+        {
+          "row": 69,
+          "ParentItemCode": "بسته بندی سایز 5 دوقلو استیل",
+          "ComponentItemCode": "تایوک 5",
+          "QtyPer": 0.004
+        },
+        {
+          "row": 70,
+          "ParentItemCode": "بسته بندی سایز 5 دوقلو استیل",
+          "ComponentItemCode": "برچسب اصالت سایز 5 دوقلو",
+          "QtyPer": 1
+        },
+        {
+          "row": 71,
+          "ParentItemCode": "بسته بندی سایز 5 دوقلو استیل",
+          "ComponentItemCode": "لیبل 4 تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 72,
+          "ParentItemCode": "بسته بندی سایز 5 دوقلو استیل",
+          "ComponentItemCode": "جعبه تروکار سایز 5 قدیم",
+          "QtyPer": 0.16666666666666666
+        },
+        {
+          "row": 73,
+          "ParentItemCode": "بسته بندی سایز 5 دوقلو استیل",
+          "ComponentItemCode": "کارتن تروکار سایز 5 قدیم",
+          "QtyPer": 0.013888888888888888
+        },
+        {
+          "row": 74,
+          "ParentItemCode": "پیش تولید ماژول 1 سایز 10",
+          "ComponentItemCode": "محافظ تیغ سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 75,
+          "ParentItemCode": "پیش تولید ماژول 1 سایز 10",
+          "ComponentItemCode": "محافظ شفت 10/12",
+          "QtyPer": 1
+        },
+        {
+          "row": 76,
+          "ParentItemCode": "پیش تولید ماژول 1 سایز 10",
+          "ComponentItemCode": "تیغ سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 77,
+          "ParentItemCode": "پیش تولید ماژول 1 سایز 10",
+          "ComponentItemCode": "شفت پلی کربنات 10/12",
+          "QtyPer": 1
+        },
+        {
+          "row": 78,
+          "ParentItemCode": "پیش تولید ماژول 1 سایز 10",
+          "ComponentItemCode": "در آپرکپ 10/12",
+          "QtyPer": 1
+        },
+        {
+          "row": 79,
+          "ParentItemCode": "پیش تولید ماژول 1 سایز 10",
+          "ComponentItemCode": "اچ",
+          "QtyPer": 1
+        },
+        {
+          "row": 80,
+          "ParentItemCode": "پیش تولید ماژول 1 استیل سایز 10",
+          "ComponentItemCode": "محافظ تیغ سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 81,
+          "ParentItemCode": "پیش تولید ماژول 1 استیل سایز 10",
+          "ComponentItemCode": "محافظ شفت 10/12",
+          "QtyPer": 1
+        },
+        {
+          "row": 82,
+          "ParentItemCode": "پیش تولید ماژول 1 استیل سایز 10",
+          "ComponentItemCode": "تیغ سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 83,
+          "ParentItemCode": "پیش تولید ماژول 1 استیل سایز 10",
+          "ComponentItemCode": "شفت استیل 10/12",
+          "QtyPer": 1
+        },
+        {
+          "row": 84,
+          "ParentItemCode": "پیش تولید ماژول 1 استیل سایز 10",
+          "ComponentItemCode": "در آپرکپ 10/12",
+          "QtyPer": 1
+        },
+        {
+          "row": 85,
+          "ParentItemCode": "پیش تولید ماژول 1 استیل سایز 10",
+          "ComponentItemCode": "اچ",
+          "QtyPer": 1
+        },
+        {
+          "row": 86,
+          "ParentItemCode": "ماندرن سایز 10",
+          "ComponentItemCode": "پیش تولید ماژول 1 سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 87,
+          "ParentItemCode": "ماندرن سایز 10",
+          "ComponentItemCode": "آپرکپ سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 88,
+          "ParentItemCode": "ماندرن سایز 10",
+          "ComponentItemCode": "10/12 سایزU",
+          "QtyPer": 1
+        },
+        {
+          "row": 89,
+          "ParentItemCode": "ماندرن سایز 10",
+          "ComponentItemCode": "کلید",
+          "QtyPer": 1
+        },
+        {
+          "row": 90,
+          "ParentItemCode": "ماندرن سایز 10",
+          "ComponentItemCode": "فنر پین",
+          "QtyPer": 2
+        },
+        {
+          "row": 91,
+          "ParentItemCode": "ماندرن سایز 10",
+          "ComponentItemCode": "فنر کف کوتاه",
+          "QtyPer": 1
+        },
+        {
+          "row": 92,
+          "ParentItemCode": "ماندرن سایز 10",
+          "ComponentItemCode": "فنر کلید",
+          "QtyPer": 1
+        },
+        {
+          "row": 93,
+          "ParentItemCode": "ماندرن سایز 10",
+          "ComponentItemCode": "پین پلی کرینات",
+          "QtyPer": 2
+        },
+        {
+          "row": 94,
+          "ParentItemCode": "ماندرن استیل سایز 10",
+          "ComponentItemCode": "پیش تولید ماژول 1 استیل سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 95,
+          "ParentItemCode": "ماندرن استیل سایز 10",
+          "ComponentItemCode": "آپرکپ سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 96,
+          "ParentItemCode": "ماندرن استیل سایز 10",
+          "ComponentItemCode": "10/12 سایزU",
+          "QtyPer": 1
+        },
+        {
+          "row": 97,
+          "ParentItemCode": "ماندرن استیل سایز 10",
+          "ComponentItemCode": "کلید",
+          "QtyPer": 1
+        },
+        {
+          "row": 98,
+          "ParentItemCode": "ماندرن استیل سایز 10",
+          "ComponentItemCode": "فنر پین",
+          "QtyPer": 2
+        },
+        {
+          "row": 99,
+          "ParentItemCode": "ماندرن استیل سایز 10",
+          "ComponentItemCode": "فنر کف کوتاه",
+          "QtyPer": 1
+        },
+        {
+          "row": 100,
+          "ParentItemCode": "ماندرن استیل سایز 10",
+          "ComponentItemCode": "فنر کلید",
+          "QtyPer": 1
+        },
+        {
+          "row": 101,
+          "ParentItemCode": "ماندرن استیل سایز 10",
+          "ComponentItemCode": "پین استیل",
+          "QtyPer": 2
+        },
+        {
+          "row": 102,
+          "ParentItemCode": "کانولا شیرخورده سایز 10",
+          "ComponentItemCode": "شیر",
+          "QtyPer": 1
+        },
+        {
+          "row": 103,
+          "ParentItemCode": "کانولا شیرخورده سایز 10",
+          "ComponentItemCode": "کانولا سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 104,
+          "ParentItemCode": "پیش تولید کانولا سایز 10",
+          "ComponentItemCode": "کانولا شیرخورده سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 105,
+          "ParentItemCode": "پیش تولید کانولا سایز 10",
+          "ComponentItemCode": "مغزی",
+          "QtyPer": 1
+        },
+        {
+          "row": 106,
+          "ParentItemCode": "پیش تولید در کانولا",
+          "ComponentItemCode": "فنر در کانولا سایز 10/12",
+          "QtyPer": 4
+        },
+        {
+          "row": 107,
+          "ParentItemCode": "پیش تولید در کانولا",
+          "ComponentItemCode": "در کانولا سایز 10/12",
+          "QtyPer": 1
+        },
+        {
+          "row": 108,
+          "ParentItemCode": "پرس کانولا سایز 10",
+          "ComponentItemCode": "پیش تولید کانولا سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 109,
+          "ParentItemCode": "پرس کانولا سایز 10",
+          "ComponentItemCode": "پیش تولید در کانولا",
+          "QtyPer": 1
+        },
+        {
+          "row": 110,
+          "ParentItemCode": "پرس کانولا سایز 10",
+          "ComponentItemCode": "سیلیکون کانولا",
+          "QtyPer": 1
+        },
+        {
+          "row": 111,
+          "ParentItemCode": "پرس کانولا سایز 10",
+          "ComponentItemCode": "قفل کانولا سایز 10/12",
+          "QtyPer": 2
+        },
+        {
+          "row": 112,
+          "ParentItemCode": "پیش تولید ولو 4 تکه",
+          "ComponentItemCode": "سیلیکون ناخنی",
+          "QtyPer": 4
+        },
+        {
+          "row": 113,
+          "ParentItemCode": "پیش تولید ولو 4 تکه",
+          "ComponentItemCode": "سیلیکون 4تکه",
+          "QtyPer": 4
+        },
+        {
+          "row": 114,
+          "ParentItemCode": "پیش تولید ولو 4 تکه",
+          "ComponentItemCode": "سیلیکون ساپورت",
+          "QtyPer": 1
+        },
+        {
+          "row": 115,
+          "ParentItemCode": "پیش تولید ولو 4 تکه",
+          "ComponentItemCode": "هولدر کف سایز 10/12",
+          "QtyPer": 1
+        },
+        {
+          "row": 116,
+          "ParentItemCode": "پیش تولید ولو 4 تکه",
+          "ComponentItemCode": "هولدر نهایی سایز 10/12",
+          "QtyPer": 1
+        },
+        {
+          "row": 117,
+          "ParentItemCode": "پیش تولید ولو 4 تکه",
+          "ComponentItemCode": "هولدر میانی سایز 10/12",
+          "QtyPer": 1
+        },
+        {
+          "row": 118,
+          "ParentItemCode": "پیش تولید ولو 4 تکه",
+          "ComponentItemCode": "سیلیکون کف",
+          "QtyPer": 1
+        },
+        {
+          "row": 119,
+          "ParentItemCode": "پیش تولید ولو یک تکه",
+          "ComponentItemCode": "سیلیکون ناخنی",
+          "QtyPer": 4
+        },
+        {
+          "row": 120,
+          "ParentItemCode": "پیش تولید ولو یک تکه",
+          "ComponentItemCode": "سیلیکون یک تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 121,
+          "ParentItemCode": "پیش تولید ولو یک تکه",
+          "ComponentItemCode": "سیلیکون ساپورت",
+          "QtyPer": 1
+        },
+        {
+          "row": 122,
+          "ParentItemCode": "پیش تولید ولو یک تکه",
+          "ComponentItemCode": "هولدر کف سایز 10/12",
+          "QtyPer": 1
+        },
+        {
+          "row": 123,
+          "ParentItemCode": "پیش تولید ولو یک تکه",
+          "ComponentItemCode": "هولدر نهایی سایز 10/12",
+          "QtyPer": 1
+        },
+        {
+          "row": 124,
+          "ParentItemCode": "پیش تولید ولو یک تکه",
+          "ComponentItemCode": "هولدر میانی سایز 10/12",
+          "QtyPer": 1
+        },
+        {
+          "row": 125,
+          "ParentItemCode": "پیش تولید ولو یک تکه",
+          "ComponentItemCode": "سیلیکون کف",
+          "QtyPer": 1
+        },
+        {
+          "row": 126,
+          "ParentItemCode": "پرس التراسونیک سایز 10 - ولو یک تکه",
+          "ComponentItemCode": "پیش تولید ولو یک تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 127,
+          "ParentItemCode": "پرس التراسونیک سایز 10 - ولو یک تکه",
+          "ComponentItemCode": "التراسونیک کف سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 128,
+          "ParentItemCode": "پرس التراسونیک سایز 10 - ولو یک تکه",
+          "ComponentItemCode": "التراسونیک بالا سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 129,
+          "ParentItemCode": "پرس التراسونیک سایز 10 -ولو 4 تکه",
+          "ComponentItemCode": "پیش تولید ولو 4 تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 130,
+          "ParentItemCode": "پرس التراسونیک سایز 10 -ولو 4 تکه",
+          "ComponentItemCode": "التراسونیک کف سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 131,
+          "ParentItemCode": "پرس التراسونیک سایز 10 -ولو 4 تکه",
+          "ComponentItemCode": "التراسونیک بالا سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 132,
+          "ParentItemCode": "بسته بندی 10 سینگل - ولو یک تکه",
+          "ComponentItemCode": "پرس التراسونیک سایز 10 - ولو یک تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 133,
+          "ParentItemCode": "بسته بندی 10 سینگل - ولو یک تکه",
+          "ComponentItemCode": "ماندرن سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 134,
+          "ParentItemCode": "بسته بندی 10 سینگل - ولو یک تکه",
+          "ComponentItemCode": "پرس کانولا سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 135,
+          "ParentItemCode": "بسته بندی 10 سینگل - ولو یک تکه",
+          "ComponentItemCode": "تایوک رولی",
+          "QtyPer": 0.004
+        },
+        {
+          "row": 136,
+          "ParentItemCode": "بسته بندی 10 سینگل - ولو یک تکه",
+          "ComponentItemCode": "هولدر نگهدارنده سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 137,
+          "ParentItemCode": "بسته بندی 10 سینگل - ولو یک تکه",
+          "ComponentItemCode": "لیبل محصول",
+          "QtyPer": 1.2
+        },
+        {
+          "row": 138,
+          "ParentItemCode": "بسته بندی 10 سینگل - ولو یک تکه",
+          "ComponentItemCode": "لیبل 4تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 139,
+          "ParentItemCode": "بسته بندی 10 سینگل - ولو یک تکه",
+          "ComponentItemCode": "برچسب اصالت سایز 10 سینگل",
+          "QtyPer": 1
+        },
+        {
+          "row": 140,
+          "ParentItemCode": "بسته بندی 10 سینگل - ولو یک تکه",
+          "ComponentItemCode": "جعبه تروکار سایز 10 قدیم",
+          "QtyPer": 0.16666666666666666
+        },
+        {
+          "row": 141,
+          "ParentItemCode": "بسته بندی 10 سینگل - ولو یک تکه",
+          "ComponentItemCode": "کارتن تروکار سایز 10/12 قدیم",
+          "QtyPer": 0.013888888888888888
+        },
+        {
+          "row": 142,
+          "ParentItemCode": "بسته بندی 10 سینگل - ولو 4 تکه",
+          "ComponentItemCode": "پرس التراسونیک سایز 10 -ولو 4 تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 143,
+          "ParentItemCode": "بسته بندی 10 سینگل - ولو 4 تکه",
+          "ComponentItemCode": "ماندرن سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 144,
+          "ParentItemCode": "بسته بندی 10 سینگل - ولو 4 تکه",
+          "ComponentItemCode": "پرس کانولا سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 145,
+          "ParentItemCode": "بسته بندی 10 سینگل - ولو 4 تکه",
+          "ComponentItemCode": "تایوک رولی",
+          "QtyPer": 0.004
+        },
+        {
+          "row": 146,
+          "ParentItemCode": "بسته بندی 10 سینگل - ولو 4 تکه",
+          "ComponentItemCode": "هولدر نگهدارنده سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 147,
+          "ParentItemCode": "بسته بندی 10 سینگل - ولو 4 تکه",
+          "ComponentItemCode": "لیبل محصول",
+          "QtyPer": 1.2
+        },
+        {
+          "row": 148,
+          "ParentItemCode": "بسته بندی 10 سینگل - ولو 4 تکه",
+          "ComponentItemCode": "لیبل 4تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 149,
+          "ParentItemCode": "بسته بندی 10 سینگل - ولو 4 تکه",
+          "ComponentItemCode": "برچسب اصالت سایز 10 سینگل",
+          "QtyPer": 1
+        },
+        {
+          "row": 150,
+          "ParentItemCode": "بسته بندی 10 سینگل - ولو 4 تکه",
+          "ComponentItemCode": "جعبه تروکار سایز 10 قدیم",
+          "QtyPer": 0.16666666666666666
+        },
+        {
+          "row": 151,
+          "ParentItemCode": "بسته بندی 10 سینگل - ولو 4 تکه",
+          "ComponentItemCode": "کارتن تروکار سایز 10/12 قدیم",
+          "QtyPer": 0.013888888888888888
+        },
+        {
+          "row": 152,
+          "ParentItemCode": "بسته بندی 10 سینگل استیل - ولو یک تکه",
+          "ComponentItemCode": "پرس التراسونیک سایز 10 - ولو یک تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 153,
+          "ParentItemCode": "بسته بندی 10 سینگل استیل - ولو یک تکه",
+          "ComponentItemCode": "ماندرن استیل سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 154,
+          "ParentItemCode": "بسته بندی 10 سینگل استیل - ولو یک تکه",
+          "ComponentItemCode": "پرس کانولا سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 155,
+          "ParentItemCode": "بسته بندی 10 سینگل استیل - ولو یک تکه",
+          "ComponentItemCode": "تایوک رولی",
+          "QtyPer": 0.004
+        },
+        {
+          "row": 156,
+          "ParentItemCode": "بسته بندی 10 سینگل استیل - ولو یک تکه",
+          "ComponentItemCode": "هولدر نگهدارنده سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 157,
+          "ParentItemCode": "بسته بندی 10 سینگل استیل - ولو یک تکه",
+          "ComponentItemCode": "لیبل محصول",
+          "QtyPer": 1.2
+        },
+        {
+          "row": 158,
+          "ParentItemCode": "بسته بندی 10 سینگل استیل - ولو یک تکه",
+          "ComponentItemCode": "لیبل 4تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 159,
+          "ParentItemCode": "بسته بندی 10 سینگل استیل - ولو یک تکه",
+          "ComponentItemCode": "برچسب اصالت سایز 10 سینگل",
+          "QtyPer": 1
+        },
+        {
+          "row": 160,
+          "ParentItemCode": "بسته بندی 10 سینگل استیل - ولو یک تکه",
+          "ComponentItemCode": "جعبه تروکار سایز 10 قدیم",
+          "QtyPer": 0.16666666666666666
+        },
+        {
+          "row": 161,
+          "ParentItemCode": "بسته بندی 10 سینگل استیل - ولو یک تکه",
+          "ComponentItemCode": "کارتن تروکار سایز 10/12 قدیم",
+          "QtyPer": 0.013888888888888888
+        },
+        {
+          "row": 162,
+          "ParentItemCode": "بسته بندی 10 سینگل استیل - ولو 4 تکه",
+          "ComponentItemCode": "پرس التراسونیک سایز 10 -ولو 4 تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 163,
+          "ParentItemCode": "بسته بندی 10 سینگل استیل - ولو 4 تکه",
+          "ComponentItemCode": "ماندرن استیل سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 164,
+          "ParentItemCode": "بسته بندی 10 سینگل استیل - ولو 4 تکه",
+          "ComponentItemCode": "پرس کانولا سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 165,
+          "ParentItemCode": "بسته بندی 10 سینگل استیل - ولو 4 تکه",
+          "ComponentItemCode": "تایوک رولی",
+          "QtyPer": 0.004
+        },
+        {
+          "row": 166,
+          "ParentItemCode": "بسته بندی 10 سینگل استیل - ولو 4 تکه",
+          "ComponentItemCode": "هولدر نگهدارنده سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 167,
+          "ParentItemCode": "بسته بندی 10 سینگل استیل - ولو 4 تکه",
+          "ComponentItemCode": "لیبل محصول",
+          "QtyPer": 1.2
+        },
+        {
+          "row": 168,
+          "ParentItemCode": "بسته بندی 10 سینگل استیل - ولو 4 تکه",
+          "ComponentItemCode": "لیبل 4تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 169,
+          "ParentItemCode": "بسته بندی 10 سینگل استیل - ولو 4 تکه",
+          "ComponentItemCode": "برچسب اصالت سایز 10 سینگل",
+          "QtyPer": 1
+        },
+        {
+          "row": 170,
+          "ParentItemCode": "بسته بندی 10 سینگل استیل - ولو 4 تکه",
+          "ComponentItemCode": "جعبه تروکار سایز 10 قدیم",
+          "QtyPer": 0.16666666666666666
+        },
+        {
+          "row": 171,
+          "ParentItemCode": "بسته بندی 10 سینگل استیل - ولو 4 تکه",
+          "ComponentItemCode": "کارتن تروکار سایز 10/12 قدیم",
+          "QtyPer": 0.013888888888888888
+        },
+        {
+          "row": 172,
+          "ParentItemCode": "بسته بندی 10 دوقلو - ولو یک تکه",
+          "ComponentItemCode": "پرس التراسونیک سایز 10 - ولو یک تکه",
+          "QtyPer": 2
+        },
+        {
+          "row": 173,
+          "ParentItemCode": "بسته بندی 10 دوقلو - ولو یک تکه",
+          "ComponentItemCode": "پرس کانولا سایز 10",
+          "QtyPer": 2
+        },
+        {
+          "row": 174,
+          "ParentItemCode": "بسته بندی 10 دوقلو - ولو یک تکه",
+          "ComponentItemCode": "ماندرن سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 175,
+          "ParentItemCode": "بسته بندی 10 دوقلو - ولو یک تکه",
+          "ComponentItemCode": "تایوک 10",
+          "QtyPer": 0.04
+        },
+        {
+          "row": 176,
+          "ParentItemCode": "بسته بندی 10 دوقلو - ولو یک تکه",
+          "ComponentItemCode": "هولدر نگهدارنده سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 177,
+          "ParentItemCode": "بسته بندی 10 دوقلو - ولو یک تکه",
+          "ComponentItemCode": "لیبل محصول",
+          "QtyPer": 1.2
+        },
+        {
+          "row": 178,
+          "ParentItemCode": "بسته بندی 10 دوقلو - ولو یک تکه",
+          "ComponentItemCode": "لیبل 4تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 179,
+          "ParentItemCode": "بسته بندی 10 دوقلو - ولو یک تکه",
+          "ComponentItemCode": "برچسب اصالت سایز 10 دوقلو",
+          "QtyPer": 1
+        },
+        {
+          "row": 180,
+          "ParentItemCode": "بسته بندی 10 دوقلو - ولو یک تکه",
+          "ComponentItemCode": "جعبه تروکار سایز 10 قدیم",
+          "QtyPer": 0.16666666666666666
+        },
+        {
+          "row": 181,
+          "ParentItemCode": "بسته بندی 10 دوقلو - ولو یک تکه",
+          "ComponentItemCode": "کارتن تروکار سایز 10/12 قدیم",
+          "QtyPer": 0.013888888888888888
+        },
+        {
+          "row": 182,
+          "ParentItemCode": "بسته بندی 10 دوقلو - ولو 4 تکه",
+          "ComponentItemCode": "پرس التراسونیک سایز 10 -ولو 4 تکه",
+          "QtyPer": 2
+        },
+        {
+          "row": 183,
+          "ParentItemCode": "بسته بندی 10 دوقلو - ولو 4 تکه",
+          "ComponentItemCode": "پرس کانولا سایز 10",
+          "QtyPer": 2
+        },
+        {
+          "row": 184,
+          "ParentItemCode": "بسته بندی 10 دوقلو - ولو 4 تکه",
+          "ComponentItemCode": "ماندرن سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 185,
+          "ParentItemCode": "بسته بندی 10 دوقلو - ولو 4 تکه",
+          "ComponentItemCode": "تایوک 10",
+          "QtyPer": 0.04
+        },
+        {
+          "row": 186,
+          "ParentItemCode": "بسته بندی 10 دوقلو - ولو 4 تکه",
+          "ComponentItemCode": "هولدر نگهدارنده سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 187,
+          "ParentItemCode": "بسته بندی 10 دوقلو - ولو 4 تکه",
+          "ComponentItemCode": "لیبل محصول",
+          "QtyPer": 1.2
+        },
+        {
+          "row": 188,
+          "ParentItemCode": "بسته بندی 10 دوقلو - ولو 4 تکه",
+          "ComponentItemCode": "لیبل 4تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 189,
+          "ParentItemCode": "بسته بندی 10 دوقلو - ولو 4 تکه",
+          "ComponentItemCode": "برچسب اصالت سایز 10 دوقلو",
+          "QtyPer": 1
+        },
+        {
+          "row": 190,
+          "ParentItemCode": "بسته بندی 10 دوقلو - ولو 4 تکه",
+          "ComponentItemCode": "جعبه تروکار سایز 10 قدیم",
+          "QtyPer": 0.16666666666666666
+        },
+        {
+          "row": 191,
+          "ParentItemCode": "بسته بندی 10 دوقلو - ولو 4 تکه",
+          "ComponentItemCode": "کارتن تروکار سایز 10/12 قدیم",
+          "QtyPer": 0.013888888888888888
+        },
+        {
+          "row": 192,
+          "ParentItemCode": "بسته بندی 10 دوقلو استیل - ولو یک تکه",
+          "ComponentItemCode": "پرس التراسونیک سایز 10 - ولو یک تکه",
+          "QtyPer": 2
+        },
+        {
+          "row": 193,
+          "ParentItemCode": "بسته بندی 10 دوقلو استیل - ولو یک تکه",
+          "ComponentItemCode": "پرس کانولا سایز 10",
+          "QtyPer": 2
+        },
+        {
+          "row": 194,
+          "ParentItemCode": "بسته بندی 10 دوقلو استیل - ولو یک تکه",
+          "ComponentItemCode": "ماندرن استیل سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 195,
+          "ParentItemCode": "بسته بندی 10 دوقلو استیل - ولو یک تکه",
+          "ComponentItemCode": "تایوک 10",
+          "QtyPer": 0.04
+        },
+        {
+          "row": 196,
+          "ParentItemCode": "بسته بندی 10 دوقلو استیل - ولو یک تکه",
+          "ComponentItemCode": "هولدر نگهدارنده سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 197,
+          "ParentItemCode": "بسته بندی 10 دوقلو استیل - ولو یک تکه",
+          "ComponentItemCode": "لیبل محصول",
+          "QtyPer": 1.2
+        },
+        {
+          "row": 198,
+          "ParentItemCode": "بسته بندی 10 دوقلو استیل - ولو یک تکه",
+          "ComponentItemCode": "لیبل 4تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 199,
+          "ParentItemCode": "بسته بندی 10 دوقلو استیل - ولو یک تکه",
+          "ComponentItemCode": "برچسب اصالت سایز 10 دوقلو",
+          "QtyPer": 1
+        },
+        {
+          "row": 200,
+          "ParentItemCode": "بسته بندی 10 دوقلو استیل - ولو یک تکه",
+          "ComponentItemCode": "جعبه تروکار سایز 10 قدیم",
+          "QtyPer": 0.16666666666666666
+        },
+        {
+          "row": 201,
+          "ParentItemCode": "بسته بندی 10 دوقلو استیل - ولو یک تکه",
+          "ComponentItemCode": "کارتن تروکار سایز 10/12 قدیم",
+          "QtyPer": 0.013888888888888888
+        },
+        {
+          "row": 202,
+          "ParentItemCode": "بسته بندی 10 دوقلو استیل- ولو 4 تکه",
+          "ComponentItemCode": "پرس التراسونیک سایز 10 -ولو 4 تکه",
+          "QtyPer": 2
+        },
+        {
+          "row": 203,
+          "ParentItemCode": "بسته بندی 10 دوقلو استیل- ولو 4 تکه",
+          "ComponentItemCode": "پرس کانولا سایز 10",
+          "QtyPer": 2
+        },
+        {
+          "row": 204,
+          "ParentItemCode": "بسته بندی 10 دوقلو استیل- ولو 4 تکه",
+          "ComponentItemCode": "ماندرن استیل سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 205,
+          "ParentItemCode": "بسته بندی 10 دوقلو استیل- ولو 4 تکه",
+          "ComponentItemCode": "تایوک 10",
+          "QtyPer": 0.04
+        },
+        {
+          "row": 206,
+          "ParentItemCode": "بسته بندی 10 دوقلو استیل- ولو 4 تکه",
+          "ComponentItemCode": "هولدر نگهدارنده سایز 10",
+          "QtyPer": 1
+        },
+        {
+          "row": 207,
+          "ParentItemCode": "بسته بندی 10 دوقلو استیل- ولو 4 تکه",
+          "ComponentItemCode": "لیبل محصول",
+          "QtyPer": 1.2
+        },
+        {
+          "row": 208,
+          "ParentItemCode": "بسته بندی 10 دوقلو استیل- ولو 4 تکه",
+          "ComponentItemCode": "لیبل 4تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 209,
+          "ParentItemCode": "بسته بندی 10 دوقلو استیل- ولو 4 تکه",
+          "ComponentItemCode": "برچسب اصالت سایز 10 دوقلو",
+          "QtyPer": 1
+        },
+        {
+          "row": 210,
+          "ParentItemCode": "بسته بندی 10 دوقلو استیل- ولو 4 تکه",
+          "ComponentItemCode": "جعبه تروکار سایز 10 قدیم",
+          "QtyPer": 0.16666666666666666
+        },
+        {
+          "row": 211,
+          "ParentItemCode": "بسته بندی 10 دوقلو استیل- ولو 4 تکه",
+          "ComponentItemCode": "کارتن تروکار سایز 10/12 قدیم",
+          "QtyPer": 0.013888888888888888
+        },
+        {
+          "row": 212,
+          "ParentItemCode": "پیش تولید ماژول 1 سایز 12",
+          "ComponentItemCode": "محافظ تیغ 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 213,
+          "ParentItemCode": "پیش تولید ماژول 1 سایز 12",
+          "ComponentItemCode": "محافظ شفت 10/12",
+          "QtyPer": 1
+        },
+        {
+          "row": 214,
+          "ParentItemCode": "پیش تولید ماژول 1 سایز 12",
+          "ComponentItemCode": "تیغ 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 215,
+          "ParentItemCode": "پیش تولید ماژول 1 سایز 12",
+          "ComponentItemCode": "شفت پلی کربنات 10/12",
+          "QtyPer": 1
+        },
+        {
+          "row": 216,
+          "ParentItemCode": "پیش تولید ماژول 1 سایز 12",
+          "ComponentItemCode": "در آپرکپ 10/12",
+          "QtyPer": 1
+        },
+        {
+          "row": 217,
+          "ParentItemCode": "پیش تولید ماژول 1 سایز 12",
+          "ComponentItemCode": "اچ",
+          "QtyPer": 1
+        },
+        {
+          "row": 218,
+          "ParentItemCode": "پیش تولید ماژول 1 استیل سایز 12",
+          "ComponentItemCode": "محافظ تیغ 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 219,
+          "ParentItemCode": "پیش تولید ماژول 1 استیل سایز 12",
+          "ComponentItemCode": "محافظ شفت 10/12",
+          "QtyPer": 1
+        },
+        {
+          "row": 220,
+          "ParentItemCode": "پیش تولید ماژول 1 استیل سایز 12",
+          "ComponentItemCode": "تیغ 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 221,
+          "ParentItemCode": "پیش تولید ماژول 1 استیل سایز 12",
+          "ComponentItemCode": "شفت استیل 10/12",
+          "QtyPer": 1
+        },
+        {
+          "row": 222,
+          "ParentItemCode": "پیش تولید ماژول 1 استیل سایز 12",
+          "ComponentItemCode": "در آپرکپ 10/12",
+          "QtyPer": 1
+        },
+        {
+          "row": 223,
+          "ParentItemCode": "پیش تولید ماژول 1 استیل سایز 12",
+          "ComponentItemCode": "اچ",
+          "QtyPer": 1
+        },
+        {
+          "row": 224,
+          "ParentItemCode": "ماندرن سایز 12",
+          "ComponentItemCode": "پیش تولید ماژول 1 سایز 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 225,
+          "ParentItemCode": "ماندرن سایز 12",
+          "ComponentItemCode": "آپرکپ سایز 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 226,
+          "ParentItemCode": "ماندرن سایز 12",
+          "ComponentItemCode": "U سایز 10/12",
+          "QtyPer": 1
+        },
+        {
+          "row": 227,
+          "ParentItemCode": "ماندرن سایز 12",
+          "ComponentItemCode": "کلید",
+          "QtyPer": 1
+        },
+        {
+          "row": 228,
+          "ParentItemCode": "ماندرن سایز 12",
+          "ComponentItemCode": "فنر پین",
+          "QtyPer": 2
+        },
+        {
+          "row": 229,
+          "ParentItemCode": "ماندرن سایز 12",
+          "ComponentItemCode": "فنر کف کوتاه",
+          "QtyPer": 1
+        },
+        {
+          "row": 230,
+          "ParentItemCode": "ماندرن سایز 12",
+          "ComponentItemCode": "فنر کلید",
+          "QtyPer": 1
+        },
+        {
+          "row": 231,
+          "ParentItemCode": "ماندرن سایز 12",
+          "ComponentItemCode": "پین پلی کرینات",
+          "QtyPer": 2
+        },
+        {
+          "row": 232,
+          "ParentItemCode": "ماندرن استیل سایز 12",
+          "ComponentItemCode": "پیش تولید ماژول 1 استیل سایز 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 233,
+          "ParentItemCode": "ماندرن استیل سایز 12",
+          "ComponentItemCode": "آپرکپ سایز 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 234,
+          "ParentItemCode": "ماندرن استیل سایز 12",
+          "ComponentItemCode": "10/12 سایزU",
+          "QtyPer": 1
+        },
+        {
+          "row": 235,
+          "ParentItemCode": "ماندرن استیل سایز 12",
+          "ComponentItemCode": "کلید",
+          "QtyPer": 1
+        },
+        {
+          "row": 236,
+          "ParentItemCode": "ماندرن استیل سایز 12",
+          "ComponentItemCode": "فنر پین",
+          "QtyPer": 2
+        },
+        {
+          "row": 237,
+          "ParentItemCode": "ماندرن استیل سایز 12",
+          "ComponentItemCode": "فنر کف کوتاه",
+          "QtyPer": 1
+        },
+        {
+          "row": 238,
+          "ParentItemCode": "ماندرن استیل سایز 12",
+          "ComponentItemCode": "فنر کلید",
+          "QtyPer": 1
+        },
+        {
+          "row": 239,
+          "ParentItemCode": "ماندرن استیل سایز 12",
+          "ComponentItemCode": "پین استیل",
+          "QtyPer": 2
+        },
+        {
+          "row": 240,
+          "ParentItemCode": "کانولا شیرخورده سایز 12",
+          "ComponentItemCode": "شیر",
+          "QtyPer": 1
+        },
+        {
+          "row": 241,
+          "ParentItemCode": "کانولا شیرخورده سایز 12",
+          "ComponentItemCode": "کانولا سایز 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 242,
+          "ParentItemCode": "پیش تولید کانولا سایز 12",
+          "ComponentItemCode": "کانولا شیرخورده سایز 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 243,
+          "ParentItemCode": "پیش تولید کانولا سایز 12",
+          "ComponentItemCode": "مغزی",
+          "QtyPer": 1
+        },
+        {
+          "row": 244,
+          "ParentItemCode": "پرس کانولا سایز 12",
+          "ComponentItemCode": "پیش تولید کانولا سایز 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 245,
+          "ParentItemCode": "پرس کانولا سایز 12",
+          "ComponentItemCode": "پیش تولید در کانولا",
+          "QtyPer": 1
+        },
+        {
+          "row": 246,
+          "ParentItemCode": "پرس کانولا سایز 12",
+          "ComponentItemCode": "سیلیکون کانولا",
+          "QtyPer": 1
+        },
+        {
+          "row": 247,
+          "ParentItemCode": "پرس کانولا سایز 12",
+          "ComponentItemCode": "قفل کانولا سایز 10/12",
+          "QtyPer": 2
+        },
+        {
+          "row": 248,
+          "ParentItemCode": "پرس التراسونیک سایز 12 - ولو یک تکه",
+          "ComponentItemCode": "پیش تولید ولو یک تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 249,
+          "ParentItemCode": "پرس التراسونیک سایز 12 - ولو یک تکه",
+          "ComponentItemCode": "التراسونیک کف سایز 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 250,
+          "ParentItemCode": "پرس التراسونیک سایز 12 - ولو یک تکه",
+          "ComponentItemCode": "التراسونیک بالا سایز 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 251,
+          "ParentItemCode": "پرس التراسونیک سایز 12 - ولو 4 تکه",
+          "ComponentItemCode": "پیش تولید ولو 4 تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 252,
+          "ParentItemCode": "پرس التراسونیک سایز 12 - ولو 4 تکه",
+          "ComponentItemCode": "التراسونیک کف سایز 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 253,
+          "ParentItemCode": "پرس التراسونیک سایز 12 - ولو 4 تکه",
+          "ComponentItemCode": "التراسونیک بالا سایز 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 254,
+          "ParentItemCode": "بسته بندی 12 سینگل - ولو یک تکه",
+          "ComponentItemCode": "پرس التراسونیک سایز 12 - ولو یک تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 255,
+          "ParentItemCode": "بسته بندی 12 سینگل - ولو یک تکه",
+          "ComponentItemCode": "ماندرن سایز 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 256,
+          "ParentItemCode": "بسته بندی 12 سینگل - ولو یک تکه",
+          "ComponentItemCode": "پرس کانولا سایز 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 257,
+          "ParentItemCode": "بسته بندی 12 سینگل - ولو یک تکه",
+          "ComponentItemCode": "تایوک رولی",
+          "QtyPer": 0.004
+        },
+        {
+          "row": 258,
+          "ParentItemCode": "بسته بندی 12 سینگل - ولو یک تکه",
+          "ComponentItemCode": "هولدر نگهدارنده سایز 12 ",
+          "QtyPer": 1
+        },
+        {
+          "row": 259,
+          "ParentItemCode": "بسته بندی 12 سینگل - ولو یک تکه",
+          "ComponentItemCode": "لیبل محصول",
+          "QtyPer": 1.2
+        },
+        {
+          "row": 260,
+          "ParentItemCode": "بسته بندی 12 سینگل - ولو یک تکه",
+          "ComponentItemCode": "لیبل 4تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 261,
+          "ParentItemCode": "بسته بندی 12 سینگل - ولو یک تکه",
+          "ComponentItemCode": "برچسب اصالت سایز 12 سینگل",
+          "QtyPer": 1
+        },
+        {
+          "row": 262,
+          "ParentItemCode": "بسته بندی 12 سینگل - ولو یک تکه",
+          "ComponentItemCode": "جعبه تروکار سایز 12 قدیم",
+          "QtyPer": 0.16666666666666666
+        },
+        {
+          "row": 263,
+          "ParentItemCode": "بسته بندی 12 سینگل - ولو یک تکه",
+          "ComponentItemCode": "کارتن تروکار سایز 10/12 قدیم",
+          "QtyPer": 0.013888888888888888
+        },
+        {
+          "row": 264,
+          "ParentItemCode": "بسته بندی 12 سینگل - ولو 4 تکه",
+          "ComponentItemCode": "پرس التراسونیک سایز 12 - ولو 4 تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 265,
+          "ParentItemCode": "بسته بندی 12 سینگل - ولو 4 تکه",
+          "ComponentItemCode": "ماندرن سایز 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 266,
+          "ParentItemCode": "بسته بندی 12 سینگل - ولو 4 تکه",
+          "ComponentItemCode": "پرس کانولا سایز 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 267,
+          "ParentItemCode": "بسته بندی 12 سینگل - ولو 4 تکه",
+          "ComponentItemCode": "تایوک رولی",
+          "QtyPer": 0.004
+        },
+        {
+          "row": 268,
+          "ParentItemCode": "بسته بندی 12 سینگل - ولو 4 تکه",
+          "ComponentItemCode": "هولدر نگهدارنده سایز 12 ",
+          "QtyPer": 1
+        },
+        {
+          "row": 269,
+          "ParentItemCode": "بسته بندی 12 سینگل - ولو 4 تکه",
+          "ComponentItemCode": "لیبل محصول",
+          "QtyPer": 1.2
+        },
+        {
+          "row": 270,
+          "ParentItemCode": "بسته بندی 12 سینگل - ولو 4 تکه",
+          "ComponentItemCode": "لیبل 4تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 271,
+          "ParentItemCode": "بسته بندی 12 سینگل - ولو 4 تکه",
+          "ComponentItemCode": "برچسب اصالت سایز 12 سینگل",
+          "QtyPer": 1
+        },
+        {
+          "row": 272,
+          "ParentItemCode": "بسته بندی 12 سینگل - ولو 4 تکه",
+          "ComponentItemCode": "جعبه تروکار سایز 12 قدیم",
+          "QtyPer": 0.16666666666666666
+        },
+        {
+          "row": 273,
+          "ParentItemCode": "بسته بندی 12 سینگل - ولو 4 تکه",
+          "ComponentItemCode": "کارتن تروکار سایز 10/12 قدیم",
+          "QtyPer": 0.013888888888888888
+        },
+        {
+          "row": 274,
+          "ParentItemCode": "بسته بندی 12 سینگل استیل - ولو یک تکه",
+          "ComponentItemCode": "پرس التراسونیک سایز 12 - ولو یک تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 275,
+          "ParentItemCode": "بسته بندی 12 سینگل استیل - ولو یک تکه",
+          "ComponentItemCode": "ماندرن استیل سایز 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 276,
+          "ParentItemCode": "بسته بندی 12 سینگل استیل - ولو یک تکه",
+          "ComponentItemCode": "پرس کانولا سایز 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 277,
+          "ParentItemCode": "بسته بندی 12 سینگل استیل - ولو یک تکه",
+          "ComponentItemCode": "تایوک رولی",
+          "QtyPer": 0.004
+        },
+        {
+          "row": 278,
+          "ParentItemCode": "بسته بندی 12 سینگل استیل - ولو یک تکه",
+          "ComponentItemCode": "هولدر نگهدارنده سایز 12 ",
+          "QtyPer": 1
+        },
+        {
+          "row": 279,
+          "ParentItemCode": "بسته بندی 12 سینگل استیل - ولو یک تکه",
+          "ComponentItemCode": "لیبل محصول",
+          "QtyPer": 1.2
+        },
+        {
+          "row": 280,
+          "ParentItemCode": "بسته بندی 12 سینگل استیل - ولو یک تکه",
+          "ComponentItemCode": "لیبل 4تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 281,
+          "ParentItemCode": "بسته بندی 12 سینگل استیل - ولو یک تکه",
+          "ComponentItemCode": "برچسب اصالت سایز 12 سینگل",
+          "QtyPer": 1
+        },
+        {
+          "row": 282,
+          "ParentItemCode": "بسته بندی 12 سینگل استیل - ولو یک تکه",
+          "ComponentItemCode": "جعبه تروکار سایز 12 قدیم",
+          "QtyPer": 0.16666666666666666
+        },
+        {
+          "row": 283,
+          "ParentItemCode": "بسته بندی 12 سینگل استیل - ولو یک تکه",
+          "ComponentItemCode": "کارتن تروکار سایز 10/12 قدیم",
+          "QtyPer": 0.013888888888888888
+        },
+        {
+          "row": 284,
+          "ParentItemCode": "بسته بندی 12 سینگل استیل - ولو 4 تکه",
+          "ComponentItemCode": "پرس التراسونیک سایز 12 - ولو 4 تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 285,
+          "ParentItemCode": "بسته بندی 12 سینگل استیل - ولو 4 تکه",
+          "ComponentItemCode": "ماندرن استیل سایز 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 286,
+          "ParentItemCode": "بسته بندی 12 سینگل استیل - ولو 4 تکه",
+          "ComponentItemCode": "پرس کانولا سایز 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 287,
+          "ParentItemCode": "بسته بندی 12 سینگل استیل - ولو 4 تکه",
+          "ComponentItemCode": "تایوک رولی",
+          "QtyPer": 0.004
+        },
+        {
+          "row": 288,
+          "ParentItemCode": "بسته بندی 12 سینگل استیل - ولو 4 تکه",
+          "ComponentItemCode": "هولدر نگهدارنده سایز 12 ",
+          "QtyPer": 1
+        },
+        {
+          "row": 289,
+          "ParentItemCode": "بسته بندی 12 سینگل استیل - ولو 4 تکه",
+          "ComponentItemCode": "لیبل محصول",
+          "QtyPer": 1.2
+        },
+        {
+          "row": 290,
+          "ParentItemCode": "بسته بندی 12 سینگل استیل - ولو 4 تکه",
+          "ComponentItemCode": "لیبل 4تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 291,
+          "ParentItemCode": "بسته بندی 12 سینگل استیل - ولو 4 تکه",
+          "ComponentItemCode": "برچسب اصالت سایز 12 سینگل",
+          "QtyPer": 1
+        },
+        {
+          "row": 292,
+          "ParentItemCode": "بسته بندی 12 سینگل استیل - ولو 4 تکه",
+          "ComponentItemCode": "جعبه تروکار سایز 12 قدیم",
+          "QtyPer": 0.16666666666666666
+        },
+        {
+          "row": 293,
+          "ParentItemCode": "بسته بندی 12 سینگل استیل - ولو 4 تکه",
+          "ComponentItemCode": "کارتن تروکار سایز 10/12 قدیم",
+          "QtyPer": 0.013888888888888888
+        },
+        {
+          "row": 294,
+          "ParentItemCode": "بسته بندی 12 دوقلو - ولو یک تکه",
+          "ComponentItemCode": "پرس التراسونیک سایز 12 - ولو یک تکه",
+          "QtyPer": 2
+        },
+        {
+          "row": 295,
+          "ParentItemCode": "بسته بندی 12 دوقلو - ولو یک تکه",
+          "ComponentItemCode": "ماندرن سایز 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 296,
+          "ParentItemCode": "بسته بندی 12 دوقلو - ولو یک تکه",
+          "ComponentItemCode": "پرس کانولا سایز 12",
+          "QtyPer": 2
+        },
+        {
+          "row": 297,
+          "ParentItemCode": "بسته بندی 12 دوقلو - ولو یک تکه",
+          "ComponentItemCode": "تایوک 12",
+          "QtyPer": 0.04
+        },
+        {
+          "row": 298,
+          "ParentItemCode": "بسته بندی 12 دوقلو - ولو یک تکه",
+          "ComponentItemCode": "هولدر نگهدارنده سایز 12 ",
+          "QtyPer": 1
+        },
+        {
+          "row": 299,
+          "ParentItemCode": "بسته بندی 12 دوقلو - ولو یک تکه",
+          "ComponentItemCode": "لیبل محصول",
+          "QtyPer": 1.2
+        },
+        {
+          "row": 300,
+          "ParentItemCode": "بسته بندی 12 دوقلو - ولو یک تکه",
+          "ComponentItemCode": "لیبل 4تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 301,
+          "ParentItemCode": "بسته بندی 12 دوقلو - ولو یک تکه",
+          "ComponentItemCode": "برچسب اصالت سایز 12 دوقلو",
+          "QtyPer": 1
+        },
+        {
+          "row": 302,
+          "ParentItemCode": "بسته بندی 12 دوقلو - ولو یک تکه",
+          "ComponentItemCode": "جعبه تروکار سایز 12 قدیم",
+          "QtyPer": 0.16666666666666666
+        },
+        {
+          "row": 303,
+          "ParentItemCode": "بسته بندی 12 دوقلو - ولو یک تکه",
+          "ComponentItemCode": "کارتن تروکار سایز 10/12 قدیم",
+          "QtyPer": 0.013888888888888888
+        },
+        {
+          "row": 304,
+          "ParentItemCode": "بسته بندی 12 دوقلو - ولو 4 تکه",
+          "ComponentItemCode": "پرس التراسونیک سایز 12 - ولو 4 تکه",
+          "QtyPer": 2
+        },
+        {
+          "row": 305,
+          "ParentItemCode": "بسته بندی 12 دوقلو - ولو 4 تکه",
+          "ComponentItemCode": "ماندرن سایز 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 306,
+          "ParentItemCode": "بسته بندی 12 دوقلو - ولو 4 تکه",
+          "ComponentItemCode": "پرس کانولا سایز 12",
+          "QtyPer": 2
+        },
+        {
+          "row": 307,
+          "ParentItemCode": "بسته بندی 12 دوقلو - ولو 4 تکه",
+          "ComponentItemCode": "تایوک 12",
+          "QtyPer": 0.04
+        },
+        {
+          "row": 308,
+          "ParentItemCode": "بسته بندی 12 دوقلو - ولو 4 تکه",
+          "ComponentItemCode": "هولدر نگهدارنده سایز 12 ",
+          "QtyPer": 1
+        },
+        {
+          "row": 309,
+          "ParentItemCode": "بسته بندی 12 دوقلو - ولو 4 تکه",
+          "ComponentItemCode": "لیبل محصول",
+          "QtyPer": 1.2
+        },
+        {
+          "row": 310,
+          "ParentItemCode": "بسته بندی 12 دوقلو - ولو 4 تکه",
+          "ComponentItemCode": "لیبل 4تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 311,
+          "ParentItemCode": "بسته بندی 12 دوقلو - ولو 4 تکه",
+          "ComponentItemCode": "برچسب اصالت سایز 12 دوقلو",
+          "QtyPer": 1
+        },
+        {
+          "row": 312,
+          "ParentItemCode": "بسته بندی 12 دوقلو - ولو 4 تکه",
+          "ComponentItemCode": "جعبه تروکار سایز 12 قدیم",
+          "QtyPer": 0.16666666666666666
+        },
+        {
+          "row": 313,
+          "ParentItemCode": "بسته بندی 12 دوقلو - ولو 4 تکه",
+          "ComponentItemCode": "کارتن تروکار سایز 10/12 قدیم",
+          "QtyPer": 0.013888888888888888
+        },
+        {
+          "row": 314,
+          "ParentItemCode": "بسته بندی 12 دوقلو استیل- ولو یک تکه",
+          "ComponentItemCode": "پرس التراسونیک سایز 12 - ولو یک تکه",
+          "QtyPer": 2
+        },
+        {
+          "row": 315,
+          "ParentItemCode": "بسته بندی 12 دوقلو استیل- ولو یک تکه",
+          "ComponentItemCode": "ماندرن استیل سایز 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 316,
+          "ParentItemCode": "بسته بندی 12 دوقلو استیل- ولو یک تکه",
+          "ComponentItemCode": "پرس کانولا سایز 12",
+          "QtyPer": 2
+        },
+        {
+          "row": 317,
+          "ParentItemCode": "بسته بندی 12 دوقلو استیل- ولو یک تکه",
+          "ComponentItemCode": "تایوک 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 318,
+          "ParentItemCode": "بسته بندی 12 دوقلو استیل- ولو یک تکه",
+          "ComponentItemCode": "هولدر نگهدارنده سایز 12 ",
+          "QtyPer": 1
+        },
+        {
+          "row": 319,
+          "ParentItemCode": "بسته بندی 12 دوقلو استیل- ولو یک تکه",
+          "ComponentItemCode": "لیبل محصول",
+          "QtyPer": 1.2
+        },
+        {
+          "row": 320,
+          "ParentItemCode": "بسته بندی 12 دوقلو استیل- ولو یک تکه",
+          "ComponentItemCode": "لیبل 4تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 321,
+          "ParentItemCode": "بسته بندی 12 دوقلو استیل- ولو یک تکه",
+          "ComponentItemCode": "برچسب اصالت سایز 12 دوقلو",
+          "QtyPer": 1
+        },
+        {
+          "row": 322,
+          "ParentItemCode": "بسته بندی 12 دوقلو استیل- ولو یک تکه",
+          "ComponentItemCode": "جعبه تروکار سایز 12 قدیم",
+          "QtyPer": 0.16666666666666666
+        },
+        {
+          "row": 323,
+          "ParentItemCode": "بسته بندی 12 دوقلو استیل- ولو یک تکه",
+          "ComponentItemCode": "کارتن تروکار سایز 10/12 قدیم",
+          "QtyPer": 0.013888888888888888
+        },
+        {
+          "row": 324,
+          "ParentItemCode": "بسته بندی 12 دوقلو استیل- ولو 4 تکه",
+          "ComponentItemCode": "پرس التراسونیک سایز 12 - ولو 4 تکه",
+          "QtyPer": 2
+        },
+        {
+          "row": 325,
+          "ParentItemCode": "بسته بندی 12 دوقلو استیل- ولو 4 تکه",
+          "ComponentItemCode": "ماندرن استیل سایز 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 326,
+          "ParentItemCode": "بسته بندی 12 دوقلو استیل- ولو 4 تکه",
+          "ComponentItemCode": "پرس کانولا سایز 12",
+          "QtyPer": 2
+        },
+        {
+          "row": 327,
+          "ParentItemCode": "بسته بندی 12 دوقلو استیل- ولو 4 تکه",
+          "ComponentItemCode": "تایوک 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 328,
+          "ParentItemCode": "بسته بندی 12 دوقلو استیل- ولو 4 تکه",
+          "ComponentItemCode": "هولدر نگهدارنده سایز 12 ",
+          "QtyPer": 1
+        },
+        {
+          "row": 329,
+          "ParentItemCode": "بسته بندی 12 دوقلو استیل- ولو 4 تکه",
+          "ComponentItemCode": "لیبل محصول",
+          "QtyPer": 1.2
+        },
+        {
+          "row": 330,
+          "ParentItemCode": "بسته بندی 12 دوقلو استیل- ولو 4 تکه",
+          "ComponentItemCode": "لیبل 4تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 331,
+          "ParentItemCode": "بسته بندی 12 دوقلو استیل- ولو 4 تکه",
+          "ComponentItemCode": "برچسب اصالت سایز 12 دوقلو",
+          "QtyPer": 1
+        },
+        {
+          "row": 332,
+          "ParentItemCode": "بسته بندی 12 دوقلو استیل- ولو 4 تکه",
+          "ComponentItemCode": "جعبه تروکار سایز 12 قدیم",
+          "QtyPer": 0.16666666666666666
+        },
+        {
+          "row": 333,
+          "ParentItemCode": "بسته بندی 12 دوقلو استیل- ولو 4 تکه",
+          "ComponentItemCode": "کارتن تروکار سایز 10/12 قدیم",
+          "QtyPer": 0.013888888888888888
+        },
+        {
+          "row": 334,
+          "ParentItemCode": "ماژول 1 اپتیکال",
+          "ComponentItemCode": "U اپتیکال",
+          "QtyPer": 1
+        },
+        {
+          "row": 335,
+          "ParentItemCode": "ماژول 1 اپتیکال",
+          "ComponentItemCode": "کانولا اپتیکال",
+          "QtyPer": 1
+        },
+        {
+          "row": 336,
+          "ParentItemCode": "ماژول 1 اپتیکال",
+          "ComponentItemCode": "آپرکپ اپتیکال",
+          "QtyPer": 1
+        },
+        {
+          "row": 337,
+          "ParentItemCode": "بسته بندی تروکار اپتیکال - ولو 4 تکه",
+          "ComponentItemCode": "ماژول 1 اپتیکال",
+          "QtyPer": 1
+        },
+        {
+          "row": 338,
+          "ParentItemCode": "بسته بندی تروکار اپتیکال - ولو 4 تکه",
+          "ComponentItemCode": "پیش تولید در کانولا",
+          "QtyPer": 1
+        },
+        {
+          "row": 339,
+          "ParentItemCode": "بسته بندی تروکار اپتیکال - ولو 4 تکه",
+          "ComponentItemCode": "کانولا شیرخورده سایز 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 340,
+          "ParentItemCode": "بسته بندی تروکار اپتیکال - ولو 4 تکه",
+          "ComponentItemCode": "پیش تولید کانولا سایز 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 341,
+          "ParentItemCode": "بسته بندی تروکار اپتیکال - ولو 4 تکه",
+          "ComponentItemCode": "پرس کانولا سایز 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 342,
+          "ParentItemCode": "بسته بندی تروکار اپتیکال - ولو 4 تکه",
+          "ComponentItemCode": "پرس التراسونیک سایز 12 - ولو 4 تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 343,
+          "ParentItemCode": "بسته بندی تروکار اپتیکال - ولو 4 تکه",
+          "ComponentItemCode": "لیبل محصول",
+          "QtyPer": 1.2
+        },
+        {
+          "row": 344,
+          "ParentItemCode": "بسته بندی تروکار اپتیکال - ولو 4 تکه",
+          "ComponentItemCode": "لیبل 4تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 345,
+          "ParentItemCode": "بسته بندی تروکار اپتیکال - ولو 4 تکه",
+          "ComponentItemCode": "هولدر نگهدارنده سایز 12 ",
+          "QtyPer": 1
+        },
+        {
+          "row": 346,
+          "ParentItemCode": "بسته بندی تروکار اپتیکال - ولو 4 تکه",
+          "ComponentItemCode": "تایوک رولی سایز 5",
+          "QtyPer": 0.004
+        },
+        {
+          "row": 347,
+          "ParentItemCode": "بسته بندی تروکار اپتیکال - ولو 4 تکه",
+          "ComponentItemCode": "جعبه تروکار سایز 12 قدیم",
+          "QtyPer": 0.16
+        },
+        {
+          "row": 348,
+          "ParentItemCode": "بسته بندی تروکار اپتیکال - ولو 4 تکه",
+          "ComponentItemCode": "کارتن تروکار سایز 10/12 قدیم",
+          "QtyPer": 0.01
+        },
+        {
+          "row": 349,
+          "ParentItemCode": "بسته بندی تروکار اپتیکال - ولو یک تکه",
+          "ComponentItemCode": "ماژول 1 اپتیکال",
+          "QtyPer": 1
+        },
+        {
+          "row": 350,
+          "ParentItemCode": "بسته بندی تروکار اپتیکال - ولو یک تکه",
+          "ComponentItemCode": "پیش تولید در کانولا",
+          "QtyPer": 1
+        },
+        {
+          "row": 351,
+          "ParentItemCode": "بسته بندی تروکار اپتیکال - ولو یک تکه",
+          "ComponentItemCode": "کانولا شیرخورده سایز 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 352,
+          "ParentItemCode": "بسته بندی تروکار اپتیکال - ولو یک تکه",
+          "ComponentItemCode": "پیش تولید کانولا سایز 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 353,
+          "ParentItemCode": "بسته بندی تروکار اپتیکال - ولو یک تکه",
+          "ComponentItemCode": "پرس کانولا سایز 12",
+          "QtyPer": 1
+        },
+        {
+          "row": 354,
+          "ParentItemCode": "بسته بندی تروکار اپتیکال - ولو یک تکه",
+          "ComponentItemCode": "پرس التراسونیک سایز 12 - ولو یک تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 355,
+          "ParentItemCode": "بسته بندی تروکار اپتیکال - ولو یک تکه",
+          "ComponentItemCode": "لیبل محصول",
+          "QtyPer": 1.2
+        },
+        {
+          "row": 356,
+          "ParentItemCode": "بسته بندی تروکار اپتیکال - ولو یک تکه",
+          "ComponentItemCode": "لیبل 4تکه",
+          "QtyPer": 1
+        },
+        {
+          "row": 357,
+          "ParentItemCode": "بسته بندی تروکار اپتیکال - ولو یک تکه",
+          "ComponentItemCode": "هولدر نگهدارنده سایز 12 ",
+          "QtyPer": 1
+        },
+        {
+          "row": 358,
+          "ParentItemCode": "بسته بندی تروکار اپتیکال - ولو یک تکه",
+          "ComponentItemCode": "تایوک رولی سایز 5",
+          "QtyPer": 0.004
+        },
+        {
+          "row": 359,
+          "ParentItemCode": "بسته بندی تروکار اپتیکال - ولو یک تکه",
+          "ComponentItemCode": "جعبه تروکار سایز 12 قدیم",
+          "QtyPer": 0.16
+        },
+        {
+          "row": 360,
+          "ParentItemCode": "بسته بندی تروکار اپتیکال - ولو یک تکه",
+          "ComponentItemCode": "کارتن تروکار سایز 10/12 قدیم",
+          "QtyPer": 0.01
+        }
+      ]
+    },
+    {
+      "family": "clips",
+      "file": "clips.xlsx",
+      "sha256": "a4b54d10f9439c713ae417a5564e185e9d31bf3e4ab04c1c09c4bfb9cdfa3dbb",
+      "sheet": "مواداولیه",
+      "rows": [
+        {
+          "row": 2,
+          "ParentItemCode": "ماژول مونتاژ لارج",
+          "ComponentItemCode": "کارتریج لارج",
+          "QtyPer": 1
+        },
+        {
+          "row": 3,
+          "ParentItemCode": "ماژول مونتاژ لارج",
+          "ComponentItemCode": "کلیپس لارج",
+          "QtyPer": 6
+        },
+        {
+          "row": 4,
+          "ParentItemCode": "ماژول مونتاژ لارج",
+          "ComponentItemCode": "کاور لارج",
+          "QtyPer": 1
+        },
+        {
+          "row": 5,
+          "ParentItemCode": "ماژول مونتاژ ایکس لارج",
+          "ComponentItemCode": "کارتریج ایکس لارج",
+          "QtyPer": 1
+        },
+        {
+          "row": 6,
+          "ParentItemCode": "ماژول مونتاژ ایکس لارج",
+          "ComponentItemCode": "کلیپس ایکس لارج",
+          "QtyPer": 6
+        },
+        {
+          "row": 7,
+          "ParentItemCode": "ماژول مونتاژ ایکس لارج",
+          "ComponentItemCode": "کاور ایکس لارج",
+          "QtyPer": 1
+        },
+        {
+          "row": 8,
+          "ParentItemCode": "ماژول مونتاژ مدیوم",
+          "ComponentItemCode": "کارتریج مدیوم",
+          "QtyPer": 1
+        },
+        {
+          "row": 9,
+          "ParentItemCode": "ماژول مونتاژ مدیوم",
+          "ComponentItemCode": "کلیپس مدیوم",
+          "QtyPer": 6
+        },
+        {
+          "row": 10,
+          "ParentItemCode": "ماژول مونتاژ مدیوم",
+          "ComponentItemCode": "کاور مدیوم",
+          "QtyPer": 1
+        },
+        {
+          "row": 11,
+          "ParentItemCode": "ماژول چسب لارج",
+          "ComponentItemCode": "ماژول مونتاژ لارج",
+          "QtyPer": 1
+        },
+        {
+          "row": 12,
+          "ParentItemCode": "ماژول چسب لارج",
+          "ComponentItemCode": "چسب",
+          "QtyPer": 1
+        },
+        {
+          "row": 13,
+          "ParentItemCode": "ماژول چسب ایکس لارج",
+          "ComponentItemCode": "ماژول مونتاژ ایکس لارج",
+          "QtyPer": 1
+        },
+        {
+          "row": 14,
+          "ParentItemCode": "ماژول چسب ایکس لارج",
+          "ComponentItemCode": "چسب",
+          "QtyPer": 1
+        },
+        {
+          "row": 15,
+          "ParentItemCode": "ماژول چسب مدیوم",
+          "ComponentItemCode": "ماژول مونتاژ مدیوم",
+          "QtyPer": 1
+        },
+        {
+          "row": 16,
+          "ParentItemCode": "ماژول چسب مدیوم",
+          "ComponentItemCode": "چسب",
+          "QtyPer": 1
+        },
+        {
+          "row": 17,
+          "ParentItemCode": "بسته بندی لارج",
+          "ComponentItemCode": "ماژول چسب لارج",
+          "QtyPer": 1
+        },
+        {
+          "row": 18,
+          "ParentItemCode": "بسته بندی لارج",
+          "ComponentItemCode": "بلیستر لارج",
+          "QtyPer": 1
+        },
+        {
+          "row": 19,
+          "ParentItemCode": "بسته بندی لارج",
+          "ComponentItemCode": "تایوک چاپدار لارج",
+          "QtyPer": 1
+        },
+        {
+          "row": 20,
+          "ParentItemCode": "بسته بندی لارج",
+          "ComponentItemCode": "برچسب اصالت لارج",
+          "QtyPer": 1
+        },
+        {
+          "row": 21,
+          "ParentItemCode": "بسته بندی لارج",
+          "ComponentItemCode": "جعبه کلیپس لارج",
+          "QtyPer": 0.07142857142857142
+        },
+        {
+          "row": 22,
+          "ParentItemCode": "بسته بندی لارج",
+          "ComponentItemCode": "کارتن مادر هموکلیپس- لارج",
+          "QtyPer": 0.0014285714285714286
+        },
+        {
+          "row": 23,
+          "ParentItemCode": "بسته بندی لارج",
+          "ComponentItemCode": "لیبل محصول",
+          "QtyPer": 1.1
+        },
+        {
+          "row": 24,
+          "ParentItemCode": "بسته بندی ایکس لارج",
+          "ComponentItemCode": "ماژول چسب ایکس لارج",
+          "QtyPer": 1
+        },
+        {
+          "row": 25,
+          "ParentItemCode": "بسته بندی ایکس لارج",
+          "ComponentItemCode": "بلیستر ایکس لارج",
+          "QtyPer": 1
+        },
+        {
+          "row": 26,
+          "ParentItemCode": "بسته بندی ایکس لارج",
+          "ComponentItemCode": "تایوک چاپدار ایکس لارج",
+          "QtyPer": 1
+        },
+        {
+          "row": 27,
+          "ParentItemCode": "بسته بندی ایکس لارج",
+          "ComponentItemCode": "برچسب اصالت ایکس لارج",
+          "QtyPer": 1
+        },
+        {
+          "row": 28,
+          "ParentItemCode": "بسته بندی ایکس لارج",
+          "ComponentItemCode": "جعبه کلیپس ایکس لارج",
+          "QtyPer": 0.07142857142857142
+        },
+        {
+          "row": 29,
+          "ParentItemCode": "بسته بندی ایکس لارج",
+          "ComponentItemCode": "کارتن مادر هموکلیپس- ایکس لارج",
+          "QtyPer": 0.0014285714285714286
+        },
+        {
+          "row": 30,
+          "ParentItemCode": "بسته بندی ایکس لارج",
+          "ComponentItemCode": "لیبل محصول",
+          "QtyPer": 1.1
+        },
+        {
+          "row": 31,
+          "ParentItemCode": "بسته بندی مدیوم",
+          "ComponentItemCode": "ماژول چسب مدیوم",
+          "QtyPer": 1
+        },
+        {
+          "row": 32,
+          "ParentItemCode": "بسته بندی مدیوم",
+          "ComponentItemCode": "بلیستر مدیوم",
+          "QtyPer": 1
+        },
+        {
+          "row": 33,
+          "ParentItemCode": "بسته بندی مدیوم",
+          "ComponentItemCode": "تایوک چاپدار مدیوم",
+          "QtyPer": 1
+        },
+        {
+          "row": 34,
+          "ParentItemCode": "بسته بندی مدیوم",
+          "ComponentItemCode": "برچسب اصالت مدیوم",
+          "QtyPer": 1
+        },
+        {
+          "row": 35,
+          "ParentItemCode": "بسته بندی مدیوم",
+          "ComponentItemCode": "جعبه کلیپس مدیوم",
+          "QtyPer": 0.07142857142857142
+        },
+        {
+          "row": 36,
+          "ParentItemCode": "بسته بندی مدیوم",
+          "ComponentItemCode": "کارتن مادر هموکلیپس- مدیوم",
+          "QtyPer": 0.0014285714285714286
+        },
+        {
+          "row": 37,
+          "ParentItemCode": "بسته بندی مدیوم",
+          "ComponentItemCode": "لیبل محصول",
+          "QtyPer": 1.1
+        },
+        {
+          "row": 38,
+          "ParentItemCode": "بسته بندی لارج-- گرید پیپر",
+          "ComponentItemCode": "ماژول چسب لارج",
+          "QtyPer": 1
+        },
+        {
+          "row": 39,
+          "ParentItemCode": "بسته بندی لارج-- گرید پیپر",
+          "ComponentItemCode": "بلیستر لارج",
+          "QtyPer": 1
+        },
+        {
+          "row": 40,
+          "ParentItemCode": "بسته بندی لارج-- گرید پیپر",
+          "ComponentItemCode": "تایوک گرید پیپر",
+          "QtyPer": 1
+        },
+        {
+          "row": 41,
+          "ParentItemCode": "بسته بندی لارج-- گرید پیپر",
+          "ComponentItemCode": "برچسب اصالت لارج",
+          "QtyPer": 1
+        },
+        {
+          "row": 42,
+          "ParentItemCode": "بسته بندی لارج-- گرید پیپر",
+          "ComponentItemCode": "جعبه کلیپس لارج",
+          "QtyPer": 0.07142857142857142
+        },
+        {
+          "row": 43,
+          "ParentItemCode": "بسته بندی لارج-- گرید پیپر",
+          "ComponentItemCode": "کارتن مادر هموکلیپس- لارج",
+          "QtyPer": 0.0014285714285714286
+        },
+        {
+          "row": 44,
+          "ParentItemCode": "بسته بندی لارج-- گرید پیپر",
+          "ComponentItemCode": "لیبل محصول",
+          "QtyPer": 1.1
+        },
+        {
+          "row": 45,
+          "ParentItemCode": "بسته بندی لارج-- گرید پیپر",
+          "ComponentItemCode": "اندیکاتور چسب‌دار",
+          "QtyPer": 1
+        },
+        {
+          "row": 46,
+          "ParentItemCode": "بسته بندی ایکس لارج- گرید پیپر",
+          "ComponentItemCode": "ماژول چسب ایکس لارج",
+          "QtyPer": 1
+        },
+        {
+          "row": 47,
+          "ParentItemCode": "بسته بندی ایکس لارج- گرید پیپر",
+          "ComponentItemCode": "بلیستر ایکس لارج",
+          "QtyPer": 1
+        },
+        {
+          "row": 48,
+          "ParentItemCode": "بسته بندی ایکس لارج- گرید پیپر",
+          "ComponentItemCode": "تایوک گرید پیپر",
+          "QtyPer": 1
+        },
+        {
+          "row": 49,
+          "ParentItemCode": "بسته بندی ایکس لارج- گرید پیپر",
+          "ComponentItemCode": "برچسب اصالت ایکس لارج",
+          "QtyPer": 1
+        },
+        {
+          "row": 50,
+          "ParentItemCode": "بسته بندی ایکس لارج- گرید پیپر",
+          "ComponentItemCode": "جعبه کلیپس ایکس لارج",
+          "QtyPer": 0.07142857142857142
+        },
+        {
+          "row": 51,
+          "ParentItemCode": "بسته بندی ایکس لارج- گرید پیپر",
+          "ComponentItemCode": "کارتن مادر هموکلیپس- ایکس لارج",
+          "QtyPer": 0.0014285714285714286
+        },
+        {
+          "row": 52,
+          "ParentItemCode": "بسته بندی ایکس لارج- گرید پیپر",
+          "ComponentItemCode": "لیبل محصول",
+          "QtyPer": 1.1
+        },
+        {
+          "row": 53,
+          "ParentItemCode": "بسته بندی ایکس لارج- گرید پیپر",
+          "ComponentItemCode": "اندیکاتور چسب‌دار",
+          "QtyPer": 1
+        },
+        {
+          "row": 54,
+          "ParentItemCode": "بسته بندی مدیوم- گرید پیپر",
+          "ComponentItemCode": "ماژول چسب مدیوم",
+          "QtyPer": 1
+        },
+        {
+          "row": 55,
+          "ParentItemCode": "بسته بندی مدیوم- گرید پیپر",
+          "ComponentItemCode": "بلیستر مدیوم",
+          "QtyPer": 1
+        },
+        {
+          "row": 56,
+          "ParentItemCode": "بسته بندی مدیوم- گرید پیپر",
+          "ComponentItemCode": "تایوک گرید پیپر",
+          "QtyPer": 1
+        },
+        {
+          "row": 57,
+          "ParentItemCode": "بسته بندی مدیوم- گرید پیپر",
+          "ComponentItemCode": "برچسب اصالت مدیوم",
+          "QtyPer": 1
+        },
+        {
+          "row": 58,
+          "ParentItemCode": "بسته بندی مدیوم- گرید پیپر",
+          "ComponentItemCode": "جعبه کلیپس مدیوم",
+          "QtyPer": 0.07142857142857142
+        },
+        {
+          "row": 59,
+          "ParentItemCode": "بسته بندی مدیوم- گرید پیپر",
+          "ComponentItemCode": "کارتن مادر هموکلیپس- مدیوم",
+          "QtyPer": 0.0014285714285714286
+        },
+        {
+          "row": 60,
+          "ParentItemCode": "بسته بندی مدیوم- گرید پیپر",
+          "ComponentItemCode": "لیبل محصول",
+          "QtyPer": 1.1
+        },
+        {
+          "row": 61,
+          "ParentItemCode": "بسته بندی مدیوم- گرید پیپر",
+          "ComponentItemCode": "اندیکاتور چسب‌دار",
+          "QtyPer": 1
+        }
+      ]
+    }
+  ]
+}
