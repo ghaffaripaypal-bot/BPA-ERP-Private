@@ -1,0 +1,196 @@
+{
+  "card": "bpa_erp-k34",
+  "date": "2026-11-05",
+  "timezone": "Asia/Tehran",
+  "branch": "codex/release-next",
+  "base": "55d3ac8bf305772620e90e6ec24395d85d6d9abd",
+  "publishedCodeUsedForRed": "1c0d394b5e8593f8c8c449a6227ff3832b2fe411",
+  "ownerAnswer": "بله، فقط همین سه محصول برای مدیر",
+  "scope": {
+    "account": "usr-milad-zamani",
+    "existingRole": "ممیز جامع سامانه",
+    "view": "module",
+    "form": "ثبت آمار ماژول",
+    "activity": "production",
+    "stage": "بسته‌بندی",
+    "canonicalActiveCodes": [
+      "HPB-L",
+      "PA-BF-18",
+      "PA-BF-23"
+    ],
+    "existingModuleViewRecordEditPermissionsRequired": true,
+    "serverDeterminesPurposeFromCanonicalDatabaseProduct": true,
+    "updateRequiresStoredAndTargetReadyStatistics": true,
+    "globalStatisticsPolicyUnchanged": true,
+    "masterBomRolesStockPhysicalRoutesChanged": false,
+    "consumption": "not_required",
+    "otherActorsAndOrdinaryOperationalSupportPreserved": true
+  },
+  "manifest": [
+    "app/lib/ready-packaging-statistics.mjs",
+    "app/lib/ready-packaging-statistics.d.mts",
+    "app/components/workspaces/ModuleForm.tsx",
+    "app/api/module-records/route.ts",
+    "app/lib/production-optional-consumption.mjs",
+    "tests/fixtures/module-statistics-bootstrap-api.mjs",
+    "tests/fixtures/module-statistics-bootstrap-harness.tsx",
+    "tests/fixtures/module-statistics-bootstrap.html",
+    "tests/module-statistics-bootstrap.test.mjs",
+    "tests/module-statistics-bootstrap.browser.test.mjs",
+    "tests/ready-packaging-statistics.test.mjs",
+    "docs/product/workflows.md",
+    "docs/qa/module-statistics-k34-20261105.html",
+    "docs/qa/module-statistics-k34-20261105.json"
+  ],
+  "sources": {
+    "managerAutomatedFixture": {
+      "kind": "Exact copy of dated independently restored0.29 backup; not current live",
+      "sha256": "f5e637ed5f20c657a89cbd68bdaa58339dd352637a676e1bdb1c27ce0f14dec4",
+      "sourceCreatedAt": "2026-11-04T21:00:58.673Z",
+      "independentRestoredAt": "2026-11-04T22:24:33.832Z",
+      "actualCatalogSerializerAndActualProfilePermissionResolver": true,
+      "sessionBoundary": "Fixture-selected existing actor; not real cookie authentication or live login",
+      "privateSourceAbsent": "New tests explicitly skip",
+      "originalUnchanged": true,
+      "receipt": "output/module-statistics-k34/source-copy.private.json"
+    },
+    "oldReadyUnitAndLoaderWitness": {
+      "kind": "Existing restored0.22.71 copy",
+      "sha256": "29c0d3449d64465fc0a7d8e4ad450300abb626dd92902d369243c339f468aeb1",
+      "originalUnchanged": true
+    },
+    "oldPrintingBrowser": {
+      "kind": "Existing restored0.22.72 copy expected by unchanged operational fixture",
+      "sha256": "c814bc2115c1b2827d74e521c4a3a7f1669cda3c715ea9a3e44b99eb87cf089c",
+      "originalUnchanged": true,
+      "receipt": "output/printing-parts-4rg/browser/evidence.private.json"
+    }
+  },
+  "validation": {
+    "prepatchExistingReadyAndMode": {
+      "tests": 9,
+      "pass": 9
+    },
+    "redPublishedApi": {
+      "tests": 2,
+      "pass": 1,
+      "fail": 1,
+      "expectedFailure": "Manager ready statistics403 before fix"
+    },
+    "redBrowser": "Native selector HPB-L absent at1440 before patch",
+    "finalRelatedUnitApi": {
+      "tests": 63,
+      "pass": 58,
+      "fail": 4,
+      "conditionalSkip": 1,
+      "log": "output/module-statistics-k34/final-related-unit-api.log"
+    },
+    "finalAffectedApiAfterFixtureLocalNameLintFix": {
+      "tests": 4,
+      "pass": 4,
+      "fail": 0,
+      "skip": 0,
+      "log": "output/module-statistics-k34/final-affected-api.log",
+      "subsetOfRelated63": true
+    },
+    "relatedFailures": [
+      {
+        "count": 1,
+        "kind": "Existing Flow SQLite VIEW nesting failure",
+        "followup": "bpa_erp-2n6"
+      },
+      {
+        "count": 3,
+        "kind": "Unchanged old fixture auth dataURL cannot resolve ./access-operations.mjs",
+        "followup": "bpa_erp-s2q",
+        "baselineProof": "Exact55d3 fixture/auth loader reproduced failure before actor selection and API route load; not a full execution of three test bodies on an independent archive",
+        "proof": "output/module-statistics-k34/parity-baseline-55d3.json"
+      }
+    ],
+    "managerBrowser": {
+      "tests": 1,
+      "pass": 1,
+      "widths": [
+        1440,
+        390
+      ],
+      "readyCreates": 6,
+      "readyRevisions": 6,
+      "draftReloadRestores": 2,
+      "operationalSupportCreates": 2,
+      "readyProtectedSnapshotUnchanged": true,
+      "supportSupplyRevisionDelta": 2,
+      "supportOtherProtectedTablesUnchanged": true,
+      "existingCounterTrigger": "drizzle/0101_purchase_shortage_sources.sql:51-53",
+      "horizontalOverflow": false,
+      "manualVisualAcceptance": false,
+      "proof": "output/module-statistics-k34/manager-browser-green/evidence.json"
+    },
+    "priorReadyBrowser": {
+      "tests": 1,
+      "pass": 1,
+      "actors": [
+        "usr-azizi",
+        "usr-yazdan"
+      ],
+      "widths": [
+        1440,
+        390
+      ],
+      "summary": "output/module-statistics-k34/final-related-browser/summary.json"
+    },
+    "priorPrintingBrowser": {
+      "tests": 1,
+      "pass": 1,
+      "widths": [
+        1440,
+        390
+      ],
+      "summary": "output/module-statistics-k34/final-printing-correct-source/summary.json"
+    },
+    "discardedAttemptsRetained": [
+      "Initial manager browser counter expectation failed after all functional cases; corrected to exact existing operational-support counter delta, no runtime change",
+      "Printing invoked with wrong0.22.71 source failed because record_mode absent; unchanged test rerun only with existing expected0.22.72 source passed"
+    ],
+    "sourceType": {
+      "diagnostics": 5,
+      "ownedDiagnostics": 0,
+      "baselineDiagnostics": 5,
+      "added": [],
+      "excludedGeneratedOutput": true,
+      "log": "output/module-statistics-k34/source-type-final.log"
+    },
+    "scopedLint": {
+      "baseline": 370,
+      "currentExisting": 370,
+      "newFiles": 0,
+      "added": 0,
+      "proof": "output/module-statistics-k34/lint-comparison.json"
+    },
+    "officialTest": {
+      "status": "Blocked at typecheck before build/full suite",
+      "exit": 2,
+      "diagnostics": 201,
+      "baselineDiagnostics": 201,
+      "added": 0,
+      "removed": 0,
+      "groups": {
+        "app": 4,
+        "output": 194,
+        "tests": 3
+      },
+      "log": "output/module-statistics-k34/official-pnpm-test.log",
+      "comparison": "output/module-statistics-k34/official-type-comparison.json"
+    },
+    "officialGlobalLint": "Not rerun for this narrow card; scoped comparison only, no global-green claim"
+  },
+  "handoff": {
+    "commitReceipt": "output/module-statistics-k34/commit-receipt.json",
+    "independentReviewRequired": true,
+    "localOnly": true,
+    "push": false,
+    "publication": false,
+    "liveAuthenticationOrAcceptance": false,
+    "liveDataWrites": false
+  }
+}

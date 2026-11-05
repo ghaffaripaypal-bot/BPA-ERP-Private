@@ -1,0 +1,193 @@
+{
+  "card": "bpa_erp-6lr",
+  "date": "2026-11-05",
+  "branch": "codex/release-next",
+  "basedOn": "f4669d608a7ba23762f0d15abb88d5b711127705",
+  "scope": {
+    "view": "work-orders",
+    "form": "خردکردن و ابلاغ برنامه",
+    "control": "select[name=bomRevisionId]",
+    "roles": [
+      "authorized production planner",
+      "authorized production manager"
+    ],
+    "viewportWidths": [
+      1440,
+      390
+    ],
+    "runtimeChange": "One option-label line: bomName plus trimmed notes or explicit missing-description text; revision ID and all selection/preview/frozen behavior unchanged"
+  },
+  "manifest": [
+    "app/components/workspaces/ProductionOrdersView.tsx",
+    "tests/production-bom-description.test.mjs",
+    "tests/fixtures/production-bom-preview.tsx",
+    "tests/production-bom-preview.browser.test.mjs",
+    "docs/qa/bom-consumption-description-6lr-20261105.html",
+    "docs/qa/bom-consumption-description-6lr-20261105.json",
+    "docs/product/workflows.md"
+  ],
+  "source": {
+    "description": "BomRevision.notes",
+    "authoring": "app/components/workspaces/BomView.tsx:393-407",
+    "pdfImporter": "scripts/build-bom-pdf-replacement.mjs:31-33",
+    "catalog": "app/api/catalog/route.ts:220-226;237;243",
+    "catalogFlow": "app/page.tsx:2619-2630;3485-3492",
+    "revisionType": "app/components/workspaces/WorkspaceTypes.ts:778-793",
+    "overlay": "bom_revision_display_labels.display_notes -> decoratedRevisions.notes",
+    "noApiDtoDataSchemaChange": true
+  },
+  "dataProof": {
+    "source": "already independently restored 0.29 backup copy only",
+    "readOnly": true,
+    "queryOnly": true,
+    "selectableRevisions": 27,
+    "nonblankDescriptions": 26,
+    "blankDescriptions": 1,
+    "jsonLikeDescriptions": 0,
+    "databaseSha256Before": "f5e637ed5f20c657a89cbd68bdaa58339dd352637a676e1bdb1c27ce0f14dec4",
+    "databaseSha256After": "f5e637ed5f20c657a89cbd68bdaa58339dd352637a676e1bdb1c27ce0f14dec4",
+    "rawBackupContentsCommitted": false
+  },
+  "automated": {
+    "baseline": {
+      "relatedUnitApiSelection": 48,
+      "frozenUi": 2,
+      "browserBothWidths": "PASS"
+    },
+    "red": {
+      "newRealSelectRenderTests": {
+        "pass": 0,
+        "fail": 2,
+        "log": "output/bom-consumption-description-6lr-20261105/red-unit.log"
+      },
+      "browser": {
+        "labelMismatches": 6,
+        "widths": [
+          1440,
+          390
+        ],
+        "log": "output/bom-consumption-description-6lr-20261105/red-browser.log"
+      }
+    },
+    "green": {
+      "relatedUnitApiSelection": {
+        "pass": 50,
+        "fail": 0,
+        "log": "output/bom-consumption-description-6lr-20261105/green-unit.log"
+      },
+      "frozenUi": {
+        "pass": 2,
+        "fail": 0,
+        "log": "output/bom-consumption-description-6lr-20261105/green-frozen-ui.log"
+      },
+      "browser": {
+        "pass": 1,
+        "fail": 0,
+        "widths": [
+          1440,
+          390
+        ],
+        "assertions": [
+          "description including long multiline text",
+          "explicit missing-description fallback",
+          "unchanged revision IDs",
+          "draft/archive exclusion",
+          "empty initial selection",
+          "selected preview and exact source",
+          "plan reset and stale protection",
+          "exact frozen identity and source",
+          "RTL",
+          "no page errors",
+          "no non-GET requests",
+          "no horizontal page overflow"
+        ],
+        "log": "output/bom-consumption-description-6lr-20261105/green-browser.log"
+      }
+    },
+    "lint": {
+      "before": [
+        {
+          "errors": 408,
+          "warnings": 0
+        }
+      ],
+      "after": [
+        {
+          "errors": 408,
+          "warnings": 0
+        }
+      ],
+      "sameDiagnostics": true,
+      "comparison": "output/bom-consumption-description-6lr-20261105/eslint-comparison.json"
+    },
+    "typecheck": {
+      "baselineCount": 201,
+      "greenCount": 201,
+      "newDiagnostics": [],
+      "resolvedDiagnostics": [],
+      "ownedRuntime": [],
+      "command": "node node_modules/typescript/bin/tsc --noEmit --incremental false --pretty false",
+      "baselineExit": 2,
+      "greenExit": 2,
+      "comparison": "output/bom-consumption-description-6lr-20261105/typecheck-comparison.json"
+    },
+    "fullSuiteAndBuild": "not run; official type gate retains 201 baseline diagnostics; no full-green claim"
+  },
+  "protectedFiles": [
+    {
+      "path": "output/reports-apk4/monthly-product-1440.png",
+      "sha256": "4025fce1ca3c919b42b11866f73f2748bb358abcf4e6d618b80563b140956cec",
+      "after": "4025fce1ca3c919b42b11866f73f2748bb358abcf4e6d618b80563b140956cec",
+      "unchanged": true
+    },
+    {
+      "path": "output/reports-apk4/monthly-product-390.png",
+      "sha256": "4d658cda8a0f2ce2b30db756215d6e100b7069d0e7e412eeba818be5338a8b2a",
+      "after": "4d658cda8a0f2ce2b30db756215d6e100b7069d0e7e412eeba818be5338a8b2a",
+      "unchanged": true
+    }
+  ],
+  "sourceHashes": [
+    {
+      "path": "app/components/workspaces/ProductionOrdersView.tsx",
+      "sha256": "4ede6302dda9c1dea82d5fac830df570208b83456790d26bbdca4110a5c27935"
+    },
+    {
+      "path": "tests/production-bom-description.test.mjs",
+      "sha256": "48fcf009f90178dff873905b8add775758a4ba0c9bbc5c8f34c85100f105cd4e"
+    },
+    {
+      "path": "tests/fixtures/production-bom-preview.tsx",
+      "sha256": "7ae37b695b258b56e8203c953b30287a50c6cd0f39862b2aa96bfad7526cc329"
+    },
+    {
+      "path": "tests/production-bom-preview.browser.test.mjs",
+      "sha256": "47c06da4b504c1b2f0271811d76f5ae3563656f6ac4f733f3df23be4f6bce826"
+    },
+    {
+      "path": "docs/product/workflows.md",
+      "sha256": "8ea01353de4061ec7138d67b0ada3ac6f1b5c3055668998585cc89ed0434191d"
+    }
+  ],
+  "commit": {
+    "authority": "local only after root review",
+    "receipt": "output/bom-consumption-description-6lr-20261105/commit-receipt.json",
+    "beads": "bpa_erp-6lr"
+  },
+  "deployment": {
+    "published": false,
+    "pushed": false,
+    "merged": false
+  },
+  "live": {
+    "interactionVerified": false,
+    "businessWrites": 0,
+    "authWrites": 0,
+    "newBackupOrRestore": false
+  },
+  "limitations": [
+    "Local synthetic display fixture is not live acceptance.",
+    "Full project TypeScript and lint remain baseline-red.",
+    "Native select retains its existing width and presentation."
+  ]
+}
