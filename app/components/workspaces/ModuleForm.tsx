@@ -128,7 +128,7 @@ import {safeBomAmount} from '../../lib/bom-amount.mjs';
 import { bomReadiness } from "../../lib/definition-readiness.mjs";
 import { parseIntegerInput } from "../../lib/integer-input.mjs";
 import { buildModuleContext, moduleContextWithPrintParts, moduleReturnParts, moduleWasteParts, modulePartLabel, previousModuleSources, parseReturnDetails, updateDetailRow, qualityYield, belongsToModule as matchesBomModule } from "../../lib/module-context.mjs";
-import {readyPackagingStatisticsContext} from '../../lib/ready-packaging-statistics.mjs';
+import {readyPackagingStatisticsContext,READY_PACKAGING_STATISTICS_MODULE,isReadyPackagingStatisticsManager,managerReadyPackagingStatistics} from '../../lib/ready-packaging-statistics.mjs';
 import {SupportWorkFields,emptySupportWork} from '../../components/SupportWorkFields';
 import {
   FormEvent,
@@ -208,15 +208,16 @@ export function ModuleForm({
   const canChoosePhysicalMode=canRecordIndependentStatistics(currentUser);
   const [physicalMode,setPhysicalMode]=useState(()=>productionRecordModeForUser(currentUser)==='operational');
   useEffect(()=>setPhysicalMode(productionRecordModeForUser(currentUser)==='operational'),[currentUser.id]);
-  const statisticsOnly=canChoosePhysicalMode&&!physicalMode;
-  const selectedRecordMode=statisticsOnly?RECORD_MODE_STATISTICS:'operational';
-  const moduleProducts = activityProducts(products,{recordMode:selectedRecordMode});
   const [productName, setProductName] = useState("");
+  const [activityType, setActivityType] = useState<"production" | "support">("production");
+  const managerReadyAllowed=canRecord&&userCan(currentUser,'module','record')&&isReadyPackagingStatisticsManager(currentUser);
+  const statisticsOnly=canChoosePhysicalMode&&!physicalMode||managerReadyAllowed&&activityType==='production'&&managerReadyPackagingStatistics(currentUser,products.find(product=>product.name===productName));
+  const selectedRecordMode=statisticsOnly?RECORD_MODE_STATISTICS:'operational';
+  const moduleProducts = activityProducts(products,{recordMode:statisticsOnly||managerReadyAllowed&&activityType==='production'?RECORD_MODE_STATISTICS:'operational'});
   const [leakCounts,setLeakCounts]=useState({canula:0,ultrasonic:0});
   const [leakTotals,setLeakTotals]=useState({canula:0,ultrasonic:0});
   const [disassemblySize,setDisassemblySize]=useState("");
   const [module, setModule] = useState("");
-  const [activityType, setActivityType] = useState<"production" | "support">("production");
   const [activityName, setActivityName] = useState("");
   const [supportWork,setSupportWork]=useState(emptySupportWork);
   const [workInstruction, setWorkInstruction] = useState("");
@@ -441,7 +442,7 @@ export function ModuleForm({
   const applyDraft = () => {
     try {
       const saved = JSON.parse(localStorage.getItem(`bpa-module-draft-${currentUser.id}`) || "null");
-      const savedMode=productionRecordModeForUser(currentUser,saved?.recordMode);
+      const savedMode=managerReadyAllowed&&saved?.recordMode===RECORD_MODE_STATISTICS&&saved.activityType==='production'&&saved.module===READY_PACKAGING_STATISTICS_MODULE&&managerReadyPackagingStatistics(currentUser,products.find(product=>product.name===saved.productName))?RECORD_MODE_STATISTICS:productionRecordModeForUser(currentUser,saved?.recordMode);
       if (!saved || typeof saved !== "object" || !activityProducts(products,{recordMode:savedMode}).some(product => product.name === saved.productName)) throw new Error("محصول پیش‌نویس در فهرست جاری نیست؛ ابتدا تعاریف را بررسی کنید.");
       if(canChoosePhysicalMode)setPhysicalMode(savedMode==='operational');
       restoringContext.current = { product: saved.productName, module: String(saved.module || "") };

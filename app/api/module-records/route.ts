@@ -5,7 +5,7 @@ import {assemblyConversionStatements,assemblyRouteOptions,mergeAssemblyContext} 
 import {performanceStandards} from '../../lib/production-standards.mjs';
 import {resolvePrintingStatisticPart} from '../../lib/printing-statistics.mjs';
 import {readyProductCodes} from '../../lib/ready-product-identity.mjs';
-import {readyPackagingStatisticsContext} from '../../lib/ready-packaging-statistics.mjs';
+import {readyPackagingStatisticsContext,READY_PACKAGING_STATISTICS_MODULE,isReadyPackagingStatisticsManager,managerReadyPackagingStatistics} from '../../lib/ready-packaging-statistics.mjs';
 import {isSharedTrocar,sharedTrocarName,supportActivities,validateModuleOperation} from '../../lib/production-activity.mjs';
 import {ensureProductionRevisions,revisionFields,editModuleRecord,ProductionRevisionError} from '../../lib/production-revisions.mjs';
 import {actualDateError} from '../../lib/factory-integrity.mjs';
@@ -191,9 +191,21 @@ async function staplerInventoryStatements(d1: D1Database, params: {
   return statements;
 }
 
+async function readyModuleProduct(d1:D1Database,productName:string){
+ return d1.prepare('SELECT code,is_active AS isActive FROM products WHERE name=? AND code IN(SELECT value FROM json_each(?)) LIMIT 1').bind(productName,JSON.stringify(readyProductCodes)).first<{code:string;isActive:number}>();
+}
 async function readyModuleStatisticsContext(d1:D1Database,productName:string){
- const product=await d1.prepare('SELECT code,is_active AS isActive FROM products WHERE name=? AND code IN(SELECT value FROM json_each(?)) LIMIT 1').bind(productName,JSON.stringify(readyProductCodes)).first<{code:string;isActive:number}>();
- return readyPackagingStatisticsContext(product,RECORD_MODE_STATISTICS);
+ return readyPackagingStatisticsContext(await readyModuleProduct(d1,productName),RECORD_MODE_STATISTICS);
+}
+async function managerReadyStatisticsPurpose(d1:D1Database,user:{id:string},payload:Record<string,unknown>){
+ if(!isReadyPackagingStatisticsManager(user))return false;
+ const action=String(payload.action||'create');let before:Record<string,unknown>|null=null;
+ if(action==='update'){
+  before=await d1.prepare('SELECT product_name,module_name,activity_type,record_mode FROM module_records WHERE id=?').bind(String(payload.id||'')).first<Record<string,unknown>>();
+  if(!before||!isStatisticsRecord(before)||before.activity_type!=='production'||before.module_name!==READY_PACKAGING_STATISTICS_MODULE||!managerReadyPackagingStatistics(user,await readyModuleProduct(d1,String(before.product_name))))return false;
+ }else if(action!=='create'||payload.recordMode!==RECORD_MODE_STATISTICS)return false;
+ const mode=payload.recordMode??before?.record_mode,activity=payload.activityType??before?.activity_type??'production',moduleName=String(payload.moduleName??before?.module_name??'').trim(),productName=String(payload.productName??before?.product_name??'').trim();
+ return mode===RECORD_MODE_STATISTICS&&activity==='production'&&moduleName===READY_PACKAGING_STATISTICS_MODULE&&managerReadyPackagingStatistics(user,await readyModuleProduct(d1,productName));
 }
 async function moduleFlowOptions(d1:D1Database,productName:string,recordMode='operational',options={}){
  if(recordMode===RECORD_MODE_STATISTICS){const ready=await readyModuleStatisticsContext(d1,productName);if(ready)return ready;}
@@ -207,11 +219,12 @@ async function approvedModuleContext(d1:D1Database,productName:string,flow:{acti
  return approvedModulePrintContext(productName,modules,catalog,{recordMode});
 }
 
-async function moduleRevisionContext(d1:D1Database,before:any,input:any){
+async function moduleRevisionContext(d1:D1Database,before:any,input:any,user:{id:string}){
  const next=(key:string,oldKey:string)=>String(input[key]??before[oldKey]??'').trim();
  const activityType=next('activityType','activity_type'),activityName=activityType==='support'?next('activityName','activity_name'):'';
  if(!['support','production'].includes(activityType)||activityType==='support'&&!supportActivities.includes(activityName))throw new ProductionRevisionError('نوع یا نام فعالیت معتبر نیست.');
  const productName=activityType==='support'?'':next('productName','product_name'),moduleName=activityType==='support'?activityName:next('moduleName','module_name');
+ if(isReadyPackagingStatisticsManager(user)&&isStatisticsRecord(before)&&!await managerReadyStatisticsPurpose(d1,user,{...input,action:'update',id:before.id}))throw new ProductionRevisionError('مجوز مدیر فقط برای آمار بسته‌بندی همین محصولات آماده است.',403);
  const identityChanged=productName!==before.product_name||moduleName!==before.module_name||activityType!==before.activity_type;
  const names=isSharedTrocar(productName)?(await d1.prepare('SELECT name FROM products WHERE is_active=1').all<{name:string}>()).results.filter(p=>sharedTrocarName(p.name)===productName).map(p=>p.name):[productName];
  if(activityType==='production'&&identityChanged){const p=await d1.prepare('SELECT name FROM products WHERE is_active=1 AND name IN(SELECT value FROM json_each(?)) LIMIT 1').bind(JSON.stringify(names)).first();if(!p)throw new ProductionRevisionError('محصول فعال را انتخاب کنید.');}
@@ -327,7 +340,8 @@ export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
     const payload = (await request.json()) as Record<string, unknown>;
-    validateConsumptionPolicy(user,payload,payload.recordMode===RECORD_MODE_STATISTICS||payload.action==='update'||payload.action==='cancel-duplicate');
+    const managerReadyPurpose=isReadyPackagingStatisticsManager(user)&&(payload.recordMode===RECORD_MODE_STATISTICS||payload.action==='update')?await managerReadyStatisticsPurpose(getRuntimeD1(),user,payload):false;
+    validateConsumptionPolicy(user,payload,payload.recordMode===RECORD_MODE_STATISTICS||payload.action==='update'||payload.action==='cancel-duplicate',{managerReadyPackaging:managerReadyPurpose});
     if (payload.action === "reset-test-data") {
       if (!isProductionManager(user)) return Response.json({ error: "فقط مدیر تولید امکان پاک‌سازی دارد." }, { status: 403 });
       return resetModuleRecords(String(payload.resetKey ?? ""));
@@ -363,14 +377,14 @@ export async function POST(request: Request) {
           if(!identityChanged&&!stage)return [];
           if(restored.size&&!identityChanged&&(!stage||normalizeFa(before.product_name)!==normalizeFa(STAPLER_PRODUCT.name)))throw new ProductionRevisionError('این ثبت قدیمی مسیر مصرف متفاوت دارد؛ پیش از تغییر تعداد، نگاشت مستند مصرف آن باید تطبیق داده شود.',409);
           return staplerInventoryStatements(d1,{recordId:before.id,moduleName:after.module_name,productName:after.product_name,totalCount:after.total_count,healthyCount:after.healthy_count,workDate:after.work_date,userId:user.id,userName:user.displayName,wasteRows:decodeModuleDetails(after.scrap_details).waste,restored,suppressOutput:hasOutput&&!identityChanged});
-        }, (statements,result)=>operation.commit(statements,result), (before,input)=>moduleRevisionContext(d1,before,input));
+        }, (statements,result)=>operation.commit(statements,result), (before,input)=>moduleRevisionContext(d1,before,input,user));
         return Response.json({id});
       },async result=>Response.json({...result,replayed:true}));
     }
     await requireRolePermission(user, "module", "record");
     if(payload.recordMode!==undefined&&!['operational',RECORD_MODE_STATISTICS].includes(String(payload.recordMode)))return Response.json({error:'نوع ثبت معتبر نیست.'},{status:400});
     const statistics=payload.recordMode===RECORD_MODE_STATISTICS;
-    if(statistics&&!canRecordIndependentStatistics(user))return Response.json({error:'مجوز ثبت آمار مستقل ندارید.'},{status:403});
+    if(statistics&&!canRecordIndependentStatistics(user)&&!managerReadyPurpose)return Response.json({error:'مجوز ثبت آمار مستقل ندارید.'},{status:403});
     if (payload.action === "preview-inventory") {
       const preview: InventoryPreview = { inputs: [], output: "", outputQty: 0, destination: "", issues: [] };
       if (!(await assemblyRouteOptions(getD1(),String(payload.productName||""))).active && normalizeFa(String(payload.productName || "")) !== normalizeFa(STAPLER_PRODUCT.name)) return Response.json({ error: "پیش‌نمایش مصرف خودکار فعلاً برای استپلر 60P فعال است." }, { status: 400 });

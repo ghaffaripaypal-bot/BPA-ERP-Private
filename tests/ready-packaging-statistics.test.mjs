@@ -51,7 +51,7 @@ test('ready statistics reject unrelated modules and preserve actual actor active
    const r=await f.dispatch(url,'POST',f.payload({productName:product.name,...patch}));assert.equal(r.status,400,JSON.stringify(patch)+' '+await r.clone().text());
   }
   const original=f.state.user;try{
-   for(const id of ['usr-yazdan','usr-milad-zamani']){const actor=f.sql.prepare('SELECT id,display_name AS displayName,role_title AS roleTitle FROM factory_users WHERE id=? AND is_active=1').get(id);assert.ok(actor);actor.permissions=await f.state.auth.permissionsForUser(actor);actor.accessResolved=true;f.state.user=actor;const r=await f.dispatch(url,'POST',f.payload());assert.equal(r.status,id==='usr-yazdan'?201:403,await r.clone().text());}
+   for(const id of ['usr-yazdan','usr-milad-zamani']){const actor=f.sql.prepare('SELECT id,display_name AS displayName,role_title AS roleTitle FROM factory_users WHERE id=? AND is_active=1').get(id);assert.ok(actor);actor.permissions=await f.state.auth.permissionsForUser(actor);actor.accessResolved=true;f.state.user=actor;const r=await f.dispatch(url,'POST',f.payload());assert.equal(r.status,201,await r.clone().text());if(id==='usr-milad-zamani'){const ordinary=f.payload({productName:f.products.find(p=>p.code==='STP-60P').name,moduleName:'تمیزکاری'});assert.equal((await f.dispatch(url,'POST',ordinary)).status,403);}}
   }finally{f.state.user=original;}
   f.sql.prepare('UPDATE products SET is_active=0 WHERE code=?').run('HPB-L');
   const inactive=await f.dispatch(url+'?optionsFor='+encodeURIComponent(f.handle.name)+'&recordMode=statistics_only');assert.deepEqual((await inactive.json()).routes,[]);assert.equal((await f.dispatch(url,'POST',f.payload())).status,400);

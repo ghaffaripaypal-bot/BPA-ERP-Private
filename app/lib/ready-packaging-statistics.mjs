@@ -2,6 +2,8 @@ import {isReadyProduct} from './ready-product-identity.mjs';
 import {RECORD_MODE_STATISTICS} from './production-record-mode.mjs';
 
 export const READY_PACKAGING_STATISTICS_MODULE='بسته‌بندی';
+export const isReadyPackagingStatisticsManager=user=>user?.id==='usr-milad-zamani';
+export const managerReadyPackagingStatistics=(user,product)=>isReadyPackagingStatisticsManager(user)&&Boolean(readyPackagingStatisticsContext(product,RECORD_MODE_STATISTICS)?.routes.length);
 // A labor/count observation for existing ready-product masters, never a
 // manufacturing route, recipe, stock identity or physical packaging action.
 export function readyPackagingStatisticsContext(product,recordMode){

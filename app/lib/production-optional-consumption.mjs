@@ -1,15 +1,15 @@
 import {isReadyProduct,readyProductCodes} from './ready-product-identity.mjs';
-import {readyPackagingStatisticsContext} from './ready-packaging-statistics.mjs';
+import {readyPackagingStatisticsContext,isReadyPackagingStatisticsManager} from './ready-packaging-statistics.mjs';
 import {assemblyConversionStatements,AssemblyInputAuthorityError} from './assembly-flow.mjs';
 import {ModuleInventoryShortageError} from './module-inventory-error.mjs';
 import {reservationStock} from './production-supply.mjs';
 import {productionDateKey} from './factory-integrity.mjs';
 import {canRecordIndependentStatistics} from './production-record-mode.mjs';
 const installed=db=>db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='production_consumption_receipts'").first();
-export function validateConsumptionPolicy(user,payload,statistics){
+export function validateConsumptionPolicy(user,payload,statistics,{managerReadyPackaging=false}={}){
  if(payload.inventoryPolicy===undefined)return;
  if(payload.inventoryPolicy!=='if_available'||!statistics)throw Object.assign(Error('سیاست مصرف فقط برای آمار مستقل معتبر است.'),{status:400});
- if(!canRecordIndependentStatistics(user))throw Object.assign(Error('مجوز مصرف اختیاری آمار مستقل ندارید.'),{status:403});
+ if(!canRecordIndependentStatistics(user)&&!(managerReadyPackaging&&isReadyPackagingStatisticsManager(user)))throw Object.assign(Error('مجوز مصرف اختیاری آمار مستقل ندارید.'),{status:403});
 }
 export async function readConsumption(db,id){
  if(!await installed(db))return null;
