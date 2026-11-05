@@ -1,4 +1,6 @@
 "use client";
+import {markFormCommitted} from '../../lib/form-draft-events.mjs';
+import {DraftForm,useDraftState} from "../FormDraft";
 import {authorizedPrint} from '../../lib/access-output-client.mjs';
 
 import {ProductionPlanShortage,useProductionPlanShortages} from '../ProductionPlanShortage';
@@ -210,7 +212,7 @@ export function ProductionPlan({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [savedCode, setSavedCode] = useState("");
-  const [planLines, setPlanLines] = useState([
+  const [planLines, setPlanLines] = useDraftState('production-plan', "planLines", [
     { key: "line-1", productId: "", targetCount: "", priority: "normal" },
   ]);
   const planLineSequence = useRef(1);
@@ -266,7 +268,7 @@ export function ProductionPlan({
       );
       if (!response.ok) throw new Error(data.error || "ثبت برنامه انجام نشد.");
       setSavedCode(data.batchCode || "برنامه جدید");
-      formElement.reset();
+      markFormCommitted(formElement);formElement.reset();
       setPlanLines([
         {
           key: `line-${++planLineSequence.current}`,
@@ -291,13 +293,14 @@ export function ProductionPlan({
 
   const correctBatchMonth=async(plan:ProductionPlanRecord)=>{
     const batchCode=plan.planBatchCode||plan.planCode;
-    const values=await openDialog({title:`اصلاح ماه برنامه ${batchCode}`,description:'ماه همهٔ ردیف‌های همین برنامه اصلاح می‌شود؛ شناسه‌ها، هدف‌ها و سوابق تولید حفظ می‌شوند. ماه بسته‌شده قابل تغییر مستقیم نیست.',confirmLabel:'ثبت اصلاح ماه با سابقه',fields:[{name:'planMonth',label:'ماه و سال درست، مانند مهر 1405',required:true},{name:'reason',label:'علت اصلاح ماه',type:'textarea',required:true}]});
+    const values=await openDialog({draftId:`production-plan-month:${batchCode}`,title:`اصلاح ماه برنامه ${batchCode}`,description:'ماه همهٔ ردیف‌های همین برنامه اصلاح می‌شود؛ شناسه‌ها، هدف‌ها و سوابق تولید حفظ می‌شوند. ماه بسته‌شده قابل تغییر مستقیم نیست.',confirmLabel:'ثبت اصلاح ماه با سابقه',fields:[{name:'planMonth',label:'ماه و سال درست، مانند مهر 1405',required:true},{name:'reason',label:'علت اصلاح ماه',type:'textarea',required:true}]});
     if(!values)return;setSaving(true);setError('');
-    try{const r=await fetch('/api/production-plans',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'correct-batch-month',batchCode,expectedMonth:plan.planMonth,...values})});const result=await r.json();if(!r.ok)throw Error(result.error);await onChanged();setSavedCode(`ماه برنامه ${batchCode} اصلاح شد؛ سابقهٔ تغییر ثبت شد.`);}catch(e){setError(readableError(e));}finally{setSaving(false);}
+    try{const r=await fetch('/api/production-plans',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'correct-batch-month',batchCode,expectedMonth:plan.planMonth,...values})});const result=await r.json();if(!r.ok)throw Error(result.error);markFormCommitted(values);await onChanged();setSavedCode(`ماه برنامه ${batchCode} اصلاح شد؛ سابقهٔ تغییر ثبت شد.`);}catch(e){setError(readableError(e));}finally{setSaving(false);}
   };
 
   const editPlan = async (plan: ProductionPlanRecord) => {
     const values = await openDialog({
+      draftId:`production-plan-edit:${plan.id}`,
       title: `اصلاح برنامه ${plan.planCode}`,
       description: "تغییرات با سابقه کاربر و زمان ثبت می‌شوند.",
       confirmLabel: "ذخیره اصلاح",
@@ -353,7 +356,7 @@ export function ProductionPlan({
       );
       if (!response.ok)
         throw new Error(data.error || "اصلاح برنامه انجام نشد.");
-      setSavedCode(`اصلاح ${plan.planCode}`);
+      markFormCommitted(values);setSavedCode(`اصلاح ${plan.planCode}`);
       await onChanged();
       window.setTimeout(() => setSavedCode(""), 4000);
     } catch (editError) {
@@ -484,7 +487,7 @@ export function ProductionPlan({
       />
 
       {showForm && (
-        <form className="panel production-plan-form" onSubmit={submit}>
+        <DraftForm draftId={'production-plan'} className="panel production-plan-form" onSubmit={submit}>
           <div className="panel-head">
             <div>
               <h3>ثبت برنامه ماهانه جدید</h3>
@@ -634,7 +637,7 @@ export function ProductionPlan({
               {saving ? "در حال ذخیره…" : "ثبت برنامه تولید"}
             </button>
           </div>
-        </form>
+        </DraftForm>
       )}
 
       <section className="kpi-grid plan-kpis">

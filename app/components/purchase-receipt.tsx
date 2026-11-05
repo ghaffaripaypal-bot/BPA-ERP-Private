@@ -1,4 +1,5 @@
 "use client";
+import {DraftForm,useDraftState} from "./FormDraft";
 import {useState} from 'react';
 import {purchaseReceiptDraft,purchaseReceiptAllocations,purchaseReceiptQuantity,purchaseReceiptReview,purchaseDelayLabel} from '../lib/purchase-form.mjs';
 
@@ -12,10 +13,14 @@ type ReceiptDraftLine = {purchasedQuantity?:number;receiptUnallocatedRemainingQu
 const number=(value:number|string)=>String(value).replace(/\d/g,digit=>'۰۱۲۳۴۵۶۷۸۹'[Number(digit)]);
 
 export function PurchaseReceiptEditor({request,warehouses,busy,onSubmit,onCancel}:{request:Request;warehouses:Warehouse[];busy:boolean;onSubmit:(lines:PurchaseReceiptInput[],form:HTMLFormElement,stagingWarehouseId?:string)=>Promise<void>;onCancel:()=>void}){
-  const [rows,setRows]=useState<ReceiptDraftLine[]>(()=>purchaseReceiptDraft(request).map((row:any)=>row.receiptAllocationSlots?.length?{...row,workOrderIds:row.receiptAllocationSlots.map((slot:any)=>slot.orderId),orderReferences:row.receiptAllocationSlots.map((slot:any)=>({id:slot.orderId,orderCode:slot.orderCode})),orderCoverage:row.receiptAllocationSlots}:row));
-  const [error,setError]=useState(''),[stagingWarehouseId,setStagingWarehouseId]=useState('');
+  type Edit={quantity:string;lotNumber:string;receiptUnallocatedQuantity?:string;receiptOrderQuantities?:{orderId:string;quantity:string}[]};
+  const [edits,setEdits]=useDraftState<Record<string,Edit>>(`purchase:receipt:${request.id}`,"lines",{});
+  const baseRows:ReceiptDraftLine[]=purchaseReceiptDraft(request).map((row:any)=>row.receiptAllocationSlots?.length?{...row,workOrderIds:row.receiptAllocationSlots.map((slot:any)=>slot.orderId),orderReferences:row.receiptAllocationSlots.map((slot:any)=>({id:slot.orderId,orderCode:slot.orderCode})),orderCoverage:row.receiptAllocationSlots}:row);
+  const rows=baseRows.map(row=>{const edit=edits[row.lineId];return {...row,quantity:edit?.quantity??row.quantity,lotNumber:edit?.lotNumber??row.lotNumber,receiptUnallocatedQuantity:edit?.receiptUnallocatedQuantity??row.receiptUnallocatedQuantity,receiptOrderQuantities:edit?.receiptOrderQuantities??row.receiptOrderQuantities};});
+  const setRows=(update:(rows:ReceiptDraftLine[])=>ReceiptDraftLine[])=>setEdits(Object.fromEntries(update(rows).map(row=>[row.lineId,{quantity:row.quantity,lotNumber:row.lotNumber,receiptUnallocatedQuantity:row.receiptUnallocatedQuantity,receiptOrderQuantities:row.receiptOrderQuantities}])));
+  const [error,setError]=useState(''),[stagingWarehouseId,setStagingWarehouseId]=useDraftState(`purchase:receipt:${request.id}`,"stagingWarehouseId",'');
   const needsStaging=rows.some(row=>purchaseReceiptQuantity(row.quantity)>0&&warehouses.find(w=>w.id===row.warehouseId)?.code==='WH-CLEAN');
-  return <form className="purchase-receipt-editor no-print" noValidate onSubmit={async event=>{
+  return <DraftForm draftId={`purchase:receipt:${request.id}`} className="purchase-receipt-editor no-print" noValidate onSubmit={async event=>{
     event.preventDefault();if(busy)return;const submittedForm=event.currentTarget;
     const issues=purchaseReceiptReview(rows);if(issues.length){setError(issues[0].message);document.getElementById(issues[0].target)?.querySelector('input')?.focus();return;}
     if(needsStaging&&!stagingWarehouseId){setError('انبار دریافت اولیه نزد قوام‌زاده را انتخاب کنید.');return;}
@@ -37,7 +42,7 @@ export function PurchaseReceiptEditor({request,warehouses,busy,onSubmit,onCancel
     </fieldset>)}
     {error&&<p role="alert" className="form-error">{error}</p>}
     <div className="row-actions"><button type="submit" className="primary" disabled={busy}>{busy?'در حال ثبت…':'ثبت این دریافت'}</button><button type="button" className="secondary" disabled={busy} onClick={onCancel}>انصراف از دریافت</button></div>
-  </form>;
+  </DraftForm>;
 }
 
 export function PurchaseReceiptReadback({request,warehouses,selectedReceiptId='',onSelect,formatReceivedAt}:{request:Request;warehouses:Warehouse[];selectedReceiptId?:string;onSelect?:(id:string)=>void;formatReceivedAt:(value:string)=>string}){

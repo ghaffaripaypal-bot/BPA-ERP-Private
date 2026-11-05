@@ -1,4 +1,6 @@
 "use client";
+import {DraftForm,useDraftState,useDraftActions} from '../FormDraft';
+import {markFormCommitted} from '../../lib/form-draft-events.mjs';
 import {formatBusinessTime,latinDigits} from '../../lib/locale-format.mjs';
 import {NumericInput} from '../NumericInput';
 import {authorizedPrint} from '../../lib/access-output-client.mjs';
@@ -266,9 +268,10 @@ export function PayrollView({
   const [leaveBalances,setLeaveBalances]=useState<EntitlementBalance[]>([]);
   const [canManageLeaveEntitlements,setCanManageLeaveEntitlements]=useState(false);
   const [selectedLeave,setSelectedLeave]=useState<PersonnelLeave|null>(null);
-  const [leavePersonId,setLeavePersonId]=useState('');
+  const leaveDraftId=`payroll-leave:${tab}:${selectedLeave?.id||'new'}`;
+  const [leavePersonId,setLeavePersonId]=useDraftState(leaveDraftId,'personnelId',selectedLeave?.personnelId||'');
   const [leavePersonQuery,setLeavePersonQuery]=useState('');
-  useEffect(()=>{setLeavePersonId(selectedLeave?.personnelId||'');setLeavePersonQuery('');},[selectedLeave,tab]);
+  useEffect(()=>{setLeavePersonQuery('');},[selectedLeave,tab]);
   const [leaveQuery,setLeaveQuery]=useState("");
   const [showCancelledLeaves,setShowCancelledLeaves]=useState(false);
   useEffect(()=>{setSelectedLeave(null);},[tab]);
@@ -313,13 +316,13 @@ export function PayrollView({
   const [payrollDraftPersonId,setPayrollDraftPersonId]=useState("");
   const canViewPayrollLeave=leavePersonnel.some(person=>person.id===payrollPersonId);
   useEffect(()=>setPayrollPersonId(selectedEntry?.personnelId||payrollDraftPersonId),[selectedEntry,payrollDraftPersonId]);
-  const [periodLabel, setPeriodLabel] = useState(
+  const [periodLabel, setPeriodLabel] = useDraftState('payroll-period','periodLabel',
     toJalaliString(new Date()).slice(0, 7),
   );
   const todayJalali = toJalaliString(new Date());
-  const [leaveType, setLeaveType] = useState<"daily" | "hourly">("daily");
-  const [leaveStartDate, setLeaveStartDate] = useState(todayJalali);
-  const [leaveEndDate, setLeaveEndDate] = useState(todayJalali);
+  const [leaveType, setLeaveType] = useDraftState<"daily" | "hourly">(leaveDraftId,'leaveType',selectedLeave?.leaveType as "daily"|"hourly"||"daily");
+  const [leaveStartDate, setLeaveStartDate] = useDraftState(leaveDraftId,'leaveDate',selectedLeave?.leaveDate||todayJalali);
+  const [leaveEndDate, setLeaveEndDate] = useDraftState(leaveDraftId,'leaveEndDate',selectedLeave?.leaveEndDate||todayJalali);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
@@ -494,6 +497,7 @@ export function PayrollView({
         serviceRoute: form.get("serviceRoute"),
         isActive: form.get("isActive") === "on",
       });
+      markFormCommitted(formElement);
       setSelectedPerson(null);
       formElement.reset();
     } catch (saveError) {
@@ -549,6 +553,7 @@ export function PayrollView({
         breakMinutes: form.get("breakMinutes"),
         isActive: form.get("isActive") === "on",
       });
+      markFormCommitted(formElement);
       setSelectedShift(null);
       formElement.reset();
     } catch (saveError) {
@@ -578,6 +583,7 @@ export function PayrollView({
         notes: form.get("notes"),
       });
       markFormSaved(formElement);
+      markFormCommitted(formElement);
       formElement.reset();
       setSelectedLeave(null);
       setLeavePersonId('');setLeavePersonQuery('');
@@ -594,16 +600,15 @@ export function PayrollView({
   const editLeave=(leave:PersonnelLeave)=>{
     if(!canWriteLeavePerson(leave.personnelId))return;
     void requestWorkspaceChange(workspaceRef.current,()=>{
-      setSelectedLeave(leave);setLeaveType(leave.leaveType as "daily"|"hourly");
-      setLeaveStartDate(leave.leaveDate);setLeaveEndDate(leave.leaveEndDate);
+      setSelectedLeave(leave);
       document.getElementById("payroll-leave-form")?.scrollIntoView({behavior:"smooth",block:"start"});
     });
   };
   const cancelLeave=async(leave:PersonnelLeave)=>{
     if(!canWriteLeavePerson(leave.personnelId))return;
-    const answer=await openDialog({title:"حذف مرخصی",description:`مرخصی «${leave.personnelName}» در ${leave.leaveDate} از محاسبات کنار گذاشته می‌شود؛ رکورد و سابقهٔ ممیزی حفظ می‌شوند.`,tone:"danger",confirmLabel:"حذف از محاسبات",fields:[{name:"reason",label:"دلیل حذف",type:"textarea",required:true}]});
+    const answer=await openDialog({draftId:`payroll-cancel-leave:${leave.id}`,title:"حذف مرخصی",description:`مرخصی «${leave.personnelName}» در ${leave.leaveDate} از محاسبات کنار گذاشته می‌شود؛ رکورد و سابقهٔ ممیزی حفظ می‌شوند.`,tone:"danger",confirmLabel:"حذف از محاسبات",fields:[{name:"reason",label:"دلیل حذف",type:"textarea",required:true}]});
     if(!answer)return;
-    try{await mutate({action:"cancel-leave",id:leave.id,expectedRevision:leave.revision,reason:answer.reason});setMessage("مرخصی از محاسبات حذف شد؛ سابقه محفوظ است.");if(selectedLeave?.id===leave.id)setSelectedLeave(null);}
+    try{await mutate({action:"cancel-leave",id:leave.id,expectedRevision:leave.revision,reason:answer.reason});markFormCommitted(answer);setMessage("مرخصی از محاسبات حذف شد؛ سابقه محفوظ است.");if(selectedLeave?.id===leave.id)setSelectedLeave(null);}
     catch(e){setError(e instanceof Error?e.message:"حذف مرخصی انجام نشد.");}
   };
   const savePayroll = async (event: FormEvent<HTMLFormElement>) => {
@@ -638,6 +643,7 @@ export function PayrollView({
         notes: form.get("notes"),
       });
       if(!formElement.isConnected||payrollFormSnapshot(new FormData(formElement))!==submittedDraft)return;
+      markFormCommitted(formElement);
       setSelectedEntry(null);
       setPayrollDraftPersonId("");
       formElement.reset();
@@ -664,6 +670,7 @@ export function PayrollView({
         notes: form.get("notes"),
       });
       markFormSaved(formElement);
+      markFormCommitted(formElement);
       formElement.reset();
       setSelectedAdvance(null);
       setMessage(
@@ -1421,7 +1428,7 @@ export function PayrollView({
       {(tab === "leaves" || tab === "absences") && (
         <div className="personnel-workspace">
           {tab==="leaves"&&<LeaveEntitlement key={leavePersonnel.map(person=>person.id).join('|')} personnel={leavePersonnel} canManage={canManageLeaveEntitlements} embedded initialBalances={leaveBalances} onSaved={()=>void load()}/>}
-          <form id="payroll-leave-form" key={`${tab}-${selectedLeave?.id||"new"}`} className="panel warehouse-form" onSubmit={saveLeave}>
+          <DraftForm draftId={`payroll-leave:${tab}:${selectedLeave?.id||'new'}`} id="payroll-leave-form" key={`${tab}-${selectedLeave?.id||"new"}`} className="panel warehouse-form" onSubmit={saveLeave}>
             <fieldset disabled={saving || !(selectedLeave?permissions.canEditLeaves:permissions.canCreateLeaves)}><legend>{selectedLeave?"ویرایش سابقه":tab==="absences"?"غیبت":"مرخصی"}</legend>
             <div className="panel-head"><div><h3>{selectedLeave?"ویرایش مرخصی / غیبت":tab==="absences"?"ثبت غیبت پرسنل":"ثبت مرخصی پرسنل"}</h3><p>{tab === "absences" ? "غیبت روزانه یا ساعتی در کارکرد ثبت می‌شود؛ از سهمیهٔ مرخصی استحقاقی کم نمی‌شود. مبلغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شود." : "مرخصی روزانه یک روز یا یک بازه است؛ مرخصی ساعتی با شروع و پایان ثبت می‌شود. هر ۹ ساعت، یک روز مصرف استحقاقی محسوب می‌شود."}</p></div></div>
             <div className="fields four">
@@ -1434,8 +1441,8 @@ export function PayrollView({
               <label>توضیحات<input name="notes" defaultValue={selectedLeave?.notes||""}/></label>
             </div>
             {leaveType==="daily"&&<div className={`leave-duration-summary ${jalaliDateRange(leaveStartDate,leaveEndDate).length?"valid":"invalid"}`}>{jalaliDateRange(leaveStartDate,leaveEndDate).length?`${formatNumber(jalaliDateRange(leaveStartDate,leaveEndDate).length)} روز پیوسته از ${displayDigits(leaveStartDate)} تا ${displayDigits(leaveEndDate)}`:"تاریخ پایان باید مساوی یا بعد از شروع باشد؛ بازه حداکثر ۳۶۶ روز است."}</div>}
-            <div className="form-actions">{(selectedLeave?permissions.canEditLeaves:permissions.canCreateLeaves)&&<button className="primary" disabled={saving||!canWriteLeavePerson(leavePersonId)}>{selectedLeave?"ذخیره ویرایش":tab==="absences"?"ثبت غیبت":"ثبت مرخصی"}</button>}{selectedLeave&&<button type="button" className="secondary" onClick={()=>void requestWorkspaceChange(workspaceRef.current,()=>{setSelectedLeave(null);setLeaveType("daily");setLeaveStartDate(todayJalali);setLeaveEndDate(todayJalali);})}>انصراف از ویرایش</button>}</div>
-          </fieldset></form>
+            <div className="form-actions">{(selectedLeave?permissions.canEditLeaves:permissions.canCreateLeaves)&&<button className="primary" disabled={saving||!canWriteLeavePerson(leavePersonId)}>{selectedLeave?"ذخیره ویرایش":tab==="absences"?"ثبت غیبت":"ثبت مرخصی"}</button>}{selectedLeave&&<button type="button" className="secondary" onClick={()=>void requestWorkspaceChange(workspaceRef.current,()=>{setSelectedLeave(null);})}>انصراف از ویرایش</button>}</div>
+          </fieldset></DraftForm>
           <article className="panel table-panel payroll-leave-history">
             <div className="panel-head"><div><h3>{tab==="absences"?"سوابق غیبت":"مرخصی‌های ثبت‌شده"}</h3><p>{leaveOnly?"فقط سوابق مجاز این حساب نمایش داده می‌شوند؛ ویرایش و حذف با حفظ سابقه و ثبت علت انجام می‌شود.":"ویرایش و حذف، گزارش مصرف را به‌روز می‌کنند؛ مبالغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شوند."}</p></div><span className="badge blue">{formatNumber(filteredLeaves.length)} سابقه</span></div>
             <div className="fields"><label>{tab==='absences'?'جست‌وجوی سوابق غیبت':'جست‌وجوی سوابق مرخصی'}<input type="search" value={leaveQuery} onChange={e=>setLeaveQuery(e.target.value)} placeholder={tab==='absences'?'نام، شماره پرسنلی، تاریخ یا نوع غیبت':'نام، شماره پرسنلی، تاریخ یا نوع مرخصی'}/></label><label><input type="checkbox" checked={showCancelledLeaves} onChange={e=>setShowCancelledLeaves(e.target.checked)}/>نمایش سوابق حذف‌شده</label></div>
@@ -1457,7 +1464,7 @@ export function PayrollView({
       )}
       {tab === "advances" && (
         <>
-          <form id="payroll-advance-form" key={selectedAdvance?.id||`new-advance-${periodLabel}`} className="panel warehouse-form" onSubmit={saveAdvance}>
+          <DraftForm draftId={`payroll-advance:${selectedAdvance?.id||'new'}`} id="payroll-advance-form" key={selectedAdvance?.id||`new-advance-${periodLabel}`} className="panel warehouse-form" onSubmit={saveAdvance}>
             <fieldset disabled={saving||(selectedAdvance?!permissions.canEditPersonnel:!permissions.canRecord)}><legend>مساعده پرسنل</legend>
             <div className="panel-head"><div><h3>{selectedAdvance?"ویرایش مساعده":"ثبت مساعده پرسنل"}</h3><p>مبلغ هر قسط از مبلغ کل و تعداد اقساط محاسبه می‌شود. ویرایش، حقوق‌های قبلاً ثبت‌شده را خودکار تغییر نمی‌دهد.</p>{selectedAdvance&&<small><bdi dir="ltr">{selectedAdvance.advanceNo}</bdi> — شماره و وضعیت مساعده حفظ می‌شود.</small>}</div></div>
             <div className="fields four">
@@ -1469,7 +1476,7 @@ export function PayrollView({
               <label className="span-two">توضیحات<input name="notes" defaultValue={selectedAdvance?.notes||""} placeholder="علت، توافق یا توضیح تکمیلی"/></label>
             </div>
             <div className="form-actions"><button className="primary" disabled={saving}>{selectedAdvance?"ذخیره ویرایش مساعده":"ثبت مساعده"}</button>{selectedAdvance&&<button type="button" className="secondary" onClick={()=>void requestWorkspaceChange(workspaceRef.current,()=>setSelectedAdvance(null))}>انصراف از ویرایش</button>}</div>
-          </fieldset></form>
+          </fieldset></DraftForm>
           <article id="payroll-advance-history" className="panel table-panel payroll-advance-history">
             <div className="panel-head"><div><h3>دفتر مساعده‌ها</h3><p>{formatNumber(advances.filter(row=>row.status==="active").length)} مساعده فعال در کل سابقه از {formatNumber(advances.length)} سابقه · {formatNumber(filteredAdvances.length)} نتیجه</p></div></div>
             {missingAdvanceOnly&&<p className="notice">فقط همان رکوردهای فاقد ردیف حقوق دورهٔ {displayDigits(periodLabel)}؛ جست‌وجوی قبلی پاک شده و در این حالت اعمال نمی‌شود. <button type="button" className="secondary" onClick={()=>setMissingAdvanceOnly(false)}>نمایش کل دفتر مساعده‌ها</button></p>}
@@ -1604,7 +1611,7 @@ export function PayrollView({
         <div className="personnel-workspace">
           {permissions.canEditPersonnel ? (
             <details className="personnel-editor panel" ref={personnelEditor}><summary>افزودن یا ویرایش پرونده پرسنلی</summary>
-            <form
+            <DraftForm draftId={`payroll-personnel:${selectedPerson?.id||'new'}`}
               ref={personnelForm}
               key={selectedPerson?.id || "new-person"}
               className="panel warehouse-form"
@@ -1790,7 +1797,7 @@ export function PayrollView({
                   ذخیره پرونده
                 </button>
               </div>
-            </form></details>
+            </DraftForm></details>
           ) : (
             <div className="notice">
               <span>🔒</span>
@@ -1908,7 +1915,7 @@ export function PayrollView({
       )}
       {tab === "shifts" && (
         <>
-          <form
+          <DraftForm draftId={`payroll-shift:${selectedShift?.id||'new'}`}
             key={selectedShift?.id || "new-shift"}
             className="panel warehouse-form"
             onSubmit={saveShift}
@@ -1971,7 +1978,7 @@ export function PayrollView({
                 ذخیره شیفت
               </button>
             </div>
-          </form>
+          </DraftForm>
           <article className="panel table-panel">
             <div className="responsive-table">
               <SortableTable>
@@ -2013,7 +2020,7 @@ export function PayrollView({
       {tab === "payroll" && (
         <>
           <article className="panel table-panel"><h3>دفتر جرایم گزارش روزانه</h3><p>از ۲۷ مهر ۱۴۰۵؛ مهلت ساعت {dailyReportPolicy.displayCutoff} روز کاری. {dailyReportPolicy.penalty.label} مبنای ذخیره و محاسبه ریال است.</p><div className="table-wrap"><SortableTable className="mobile-card-table"><thead><tr><th>ردیف</th><th>کاربر / پرسنل</th><th>روز گزارش</th><th>دوره</th><th>نوبت</th><th>جریمه (ریال)</th><th>وضعیت</th></tr></thead><tbody>{dailyReportPenalties.map((f,i)=><tr key={f.id}><td>{formatNumber(i+1)}</td><td>{f.userName}<small className="table-subline">{f.personnelName||"نیازمند اتصال به پرسنل"}</small></td><td>{displayDigits(toJalaliString(new Date(f.reportDate+'T12:00:00Z')))}</td><td>{displayDigits(f.periodLabel)}</td><td>{formatNumber(f.ordinal)}</td><td data-label="جریمه (ریال)">{formatNumber(f.amountRial)}</td><td>{f.status==='posted'?'ثبت در کسورات دوره':'منتظر اتصال پرسنلی'}</td></tr>)}{!dailyReportPenalties.length&&<tr><td colSpan={7}>هنوز جریمه‌ای ثبت نشده است.</td></tr>}</tbody></SortableTable></div></article>
-          <form
+          <DraftForm draftId={`payroll-entry:${selectedEntry?.id||'new'}:${periodLabel}`}
             id="payroll-entry-form"
             key={selectedEntry?.id || `new-payroll-${payrollDraftPersonId}`}
             className="panel warehouse-form"
@@ -2255,7 +2262,7 @@ export function PayrollView({
               </button>
             </div>
             </fieldset>
-          </form>
+          </DraftForm>
           <article className="panel table-panel">
             <div className="panel-head">
               <label>

@@ -1,4 +1,6 @@
 "use client";
+import {DraftForm,useDraftState,useDraftActions} from '../FormDraft';
+import {markFormCommitted} from '../../lib/form-draft-events.mjs';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
 import {ReportSourceLink} from '../../components/ReportSourceLink';
@@ -211,31 +213,23 @@ export function BomView({
   const unitDefinitions = activeDefinitions("unit");
   const variantDefinitions = activeDefinitions("product_variant");
   const [query, setQuery] = useState("");
-  const [selectedProductId, setSelectedProductId] = useState("");
-  const [selectedRevisionId, setSelectedRevisionId] = useState("");
+  const [selectedProductId, setSelectedProductId] = useDraftState('bom-context','productId',"");
+  const [selectedRevisionId, setSelectedRevisionId] = useDraftState(`bom-context:${selectedProductId}`,'revisionId',"");
   const [productPickerOpen, setProductPickerOpen] = useState(false);
   const [productPickerQuery, setProductPickerQuery] = useState("");
   const [notice, setNotice] = useState("");
-  const [catalogLinkDrafts, setCatalogLinkDrafts] = useState<
-    Record<string, string>
-  >({});
   const [catalogPickerLineId, setCatalogPickerLineId] = useState("");
   const [catalogPickerQuery, setCatalogPickerQuery] = useState("");
-  const [newLineCatalogItemId, setNewLineCatalogItemId] = useState("");
   const [newLineCatalogPickerOpen, setNewLineCatalogPickerOpen] = useState(false);
   const [newLineCatalogPickerQuery, setNewLineCatalogPickerQuery] = useState("");
   const [addingLine, setAddingLine] = useState(false);
   const addingLineRef = useRef(false);
-  const selectedNewLineCatalogItem = catalogItems.find(item => item.id === newLineCatalogItemId);
   const visibleNewLineCatalogItems = catalogItems.filter(item => {
     if (!item.isActive) return false;
     const needle = normalizeSelectSearch(newLineCatalogPickerQuery);
     return !needle || normalizeSelectSearch(`${item.code} ${item.name} ${item.category || ""}`).includes(needle);
   });
-  const [addLineUnit, setAddLineUnit] = useState("");
-  const [addLineQuantity, setAddLineQuantity] = useState("");
   const addLineQuantityErrorId = useId();
-  const addLineQuantityError = bomQuantityIssue(addLineQuantity, catalogItems.find(item => item.id === newLineCatalogItemId)?.baseUnit || addLineUnit);
   const isManager =
     userCan(currentUser, "bom", "record") ||
     userCan(currentUser, "bom", "edit");
@@ -248,12 +242,19 @@ export function BomView({
     productRevisions.find((revision) => revision.id === selectedRevisionId) ||
     productRevisions.find((revision) => revision.status === "active") ||
     productRevisions[0];
+  const addLineDraftId=`bom-add-line:${activeRevision?.id||'none'}`;
+  const catalogLinkDraftId=`bom-catalog-links:${activeRevision?.id||'none'}`;
+  const catalogLinkDraftActions=useDraftActions(catalogLinkDraftId);
+  const [catalogLinkDrafts,setCatalogLinkDrafts]=useDraftState<Record<string,string>>(catalogLinkDraftId,'links',{});
+  const catalogLinkDraftRef=useRef(catalogLinkDrafts);catalogLinkDraftRef.current=catalogLinkDrafts;
+  const [newLineCatalogItemId, setNewLineCatalogItemId] = useDraftState(addLineDraftId,'catalogItemId',"");
+  const [addLineUnit, setAddLineUnit] = useDraftState(addLineDraftId,'unit',"");
+  const [addLineQuantity, setAddLineQuantity] = useDraftState(addLineDraftId,'quantity',"");
+  const selectedNewLineCatalogItem = catalogItems.find(item => item.id === newLineCatalogItemId);
+  const addLineQuantityError = bomQuantityIssue(addLineQuantity, selectedNewLineCatalogItem?.baseUnit || addLineUnit);
   useEffect(() => {
-    setNewLineCatalogItemId("");
     setNewLineCatalogPickerOpen(false);
     setNewLineCatalogPickerQuery("");
-    setAddLineUnit("");
-    setAddLineQuantity("");
   }, [activeRevision?.id]);
   const canEditRevision = isManager && activeRevision?.canEdit === true;
   const canEditRevisionMetadata=isManager&&(activeRevision?.canEditMetadata===true||canEditRevision);
@@ -280,9 +281,6 @@ export function BomView({
     setProductPickerQuery("");
   };
 
-  useEffect(() => {
-    setSelectedRevisionId("");
-  }, [selectedProductId]);
   const mutate = async (payload: Record<string, unknown>) => {
     const response = await fetch("/api/catalog", {
       method: "POST",
@@ -314,6 +312,7 @@ export function BomView({
       const createdProduct = data.products?.find(
         (product) => product.code === String(form.get("code") || "").toUpperCase(),
       );
+      markFormCommitted(formElement);
       if (createdProduct) setSelectedProductId(createdProduct.id);
       setNotice("محصول جدید ثبت شد؛ اکنون می‌توانید برای آن BOM بسازید.");
       formElement.reset();
@@ -326,6 +325,7 @@ export function BomView({
   const addRevision = async () => {
     if (!selectedProduct || !canCreateRevision) return;
     const values = await openDialog({
+      draftId:`bom-create-revision:${selectedProduct.id}`,
       title: "ایجاد BOM جدید",
       description: activeRevision
         ? `قطعات «${activeRevision.bomName || `BOM ${activeRevision.revisionNo}`}» برای «${selectedProduct.name}» کپی می‌شوند؛ سپس می‌توانید منبع هر ردیف را تعیین، ردیف اضافه یا حذف کنید.`
@@ -360,6 +360,7 @@ export function BomView({
         notes: values.notes,
         changeReason: values.changeReason || "",
       });
+      markFormCommitted(values);
       const createdRevision = data.revisions
         ?.filter((revision) => revision.productId === selectedProduct.id)
         .sort((first, second) => second.revisionNo - first.revisionNo)[0];
@@ -378,6 +379,7 @@ export function BomView({
   const editRevision = async () => {
     if (!activeRevision || !canEditRevisionMetadata) return;
     const values = await openDialog({
+      draftId:`bom-edit-revision:${activeRevision.id}`,
       title: "ویرایش مشخصات BOM",
       description:
         "نام و توضیحات نسخه تغییر می‌کند؛ ردیف‌های BOM دست‌نخورده می‌مانند.",
@@ -406,6 +408,7 @@ export function BomView({
         bomName: values.bomName.trim(),
         notes: values.notes,
       });
+      markFormCommitted(values);
       setNotice("نام و مشخصات BOM ویرایش شد.");
     } catch (error) {
       setNotice(
@@ -500,6 +503,7 @@ export function BomView({
         unit: form.get("unit"),
       });
       setNotice("قلم به BOM فعال اضافه شد.");
+      markFormCommitted(formElement);
       formElement.reset();
       setNewLineCatalogItemId("");
       setAddLineUnit("");
@@ -518,6 +522,7 @@ export function BomView({
     const currentUnit = line.unit || linkedCatalogItem?.baseUnit || "";
     const unitOptions = [...new Set([...unitDefinitions.map(row => row.name), currentUnit].filter(Boolean))];
     const values = await openDialog({
+      draftId:`bom-edit-line:${line.id}`,
       title: "ویرایش ردیف BOM",
       description: `ویرایش «${line.itemName}» در نسخه انتخاب‌شده`,
       confirmLabel: "ذخیره ردیف",
@@ -557,6 +562,7 @@ export function BomView({
         quantity: values.quantity,
         unit: values.unit,
       });
+      markFormCommitted(values);
       setNotice("ردیف BOM ویرایش شد.");
     } catch (error) {
       setNotice(
@@ -594,22 +600,14 @@ export function BomView({
         unit: catalogItem?.baseUnit || "",
         notes: line.notes,
       });
-      setCatalogLinkDrafts((drafts) => {
-        const next = { ...drafts };
-        delete next[line.id];
-        return next;
-      });
+      const next={...catalogLinkDraftRef.current};delete next[line.id];setCatalogLinkDrafts(next);
+      if(!Object.keys(next).length)catalogLinkDraftActions.commit();
       setNotice(
         catalogItemId
           ? "کالای مرکزی و کد یکتای انبار به ردیف BOM متصل شد."
           : "اتصال کالای مرکزی از ردیف BOM برداشته شد.",
       );
     } catch (error) {
-      setCatalogLinkDrafts((drafts) => {
-        const next = { ...drafts };
-        delete next[line.id];
-        return next;
-      });
       setNotice(
         error instanceof Error ? error.message : "اتصال کالای مرکزی انجام نشد.",
       );
@@ -798,7 +796,7 @@ export function BomView({
             </div>
           </div>
           {activeRevision?.isUsed && <p className="inline-notice" role="status">این نسخه در برنامه یا تولید استفاده شده و قفل است؛ سوابق تغییر نمی‌کنند. استثنای مدیر فقط با نسخهٔ جدید و ثبت علت انجام می‌شود.</p>}
-          <div className="responsive-table">
+          <DraftForm draftId={catalogLinkDraftId} onSubmit={event=>event.preventDefault()}><div className="responsive-table">
             <SortableTable className="mobile-card-table bom-lines-table">
               <thead>
                 <tr>
@@ -941,8 +939,8 @@ export function BomView({
               </tbody>
             </SortableTable>
           </div>
-          {canEditRevision && activeRevision && (
-            <form
+          </DraftForm>{canEditRevision && activeRevision && (
+            <DraftForm draftId={`bom-add-line:${activeRevision?.id||'none'}`}
               id="bom-add-line"
               key={`add-line-${activeRevision.id}`}
               className="bom-inline-line-form fields four"
@@ -1015,7 +1013,7 @@ export function BomView({
                   {addingLine ? "در حال ثبت ردیف…" : "＋ افزودن ردیف به همین BOM"}
                 </button>
               </div>
-            </form>
+            </DraftForm>
           )}
           <div className="bom-foot">
             <span>
@@ -1031,7 +1029,7 @@ export function BomView({
       </div>
       {isManager && (
         <div className="warehouse-admin-grid">
-          <form
+          <DraftForm draftId={'catalog-product:new'}
             className="panel warehouse-form bom-product-admin"
             onSubmit={addProduct}
           >
@@ -1096,7 +1094,7 @@ export function BomView({
                 حذف کامل محصول
               </button>
             </div>
-          </form>
+          </DraftForm>
         </div>
       )}
       {notice && (

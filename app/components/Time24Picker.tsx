@@ -1,8 +1,9 @@
 "use client";
+import {useDraftState} from './FormDraft';
 import {displayDigits} from '../lib/display-format.mjs';
 import {useEffect,useRef,useState} from 'react';
 export function Time24Picker({name,label,value,onChange,defaultValue='',required=false,disabled=false}:{name?:string;label:string;value?:string;onChange?:(value:string)=>void;defaultValue?:string;required?:boolean;disabled?:boolean}) {
-  const [internal,setInternal]=useState(defaultValue);
+  const [internal,setInternal]=useDraftState('', `time:${name||label}`, defaultValue);
   const [resetVersion,setResetVersion]=useState(0);
   const inputRef=useRef<HTMLInputElement>(null);
   useEffect(()=>{

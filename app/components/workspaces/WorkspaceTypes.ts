@@ -227,6 +227,7 @@ export type ActionDialogField = {
 };
 
 export type ActionDialogOptions = {
+    draftId?: string;
   title: string;
   description?: string;
   confirmLabel?: string;

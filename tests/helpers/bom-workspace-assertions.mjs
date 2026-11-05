@@ -3,7 +3,9 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {safeBomAmount} from '../../app/lib/bom-amount.mjs';
 import {normalizeSelectSearch} from '../../app/lib/select-search.mjs';
-import {workspaceBinding,workspaceFunction,workspaceEffect,workspaceElements} from './workspace-selection.mjs';
+import {createDraftStore} from '../../app/lib/form-draft-store.mjs';
+import {markFormCommitted} from '../../app/lib/form-draft-events.mjs';
+import {workspaceBinding,workspaceFunction,workspaceEffect,workspaceElements,workspaceState} from './workspace-selection.mjs';
 
 export function assertBomRowActionLabels() {
   const row={id:'fixture-row',itemCode:'FIXTURE',itemName:'قلم آزمون',section:'گروه آزمون'};
@@ -42,28 +44,39 @@ export async function assertBomNewLineWorkflow() {
   assert.notEqual(bomQuantityIssue('1 گرم','عدد'),'','conflicting units remain rejected');
 
   const reset={};
-  workspaceEffect('BomView','setNewLineCatalogItemId("")',{
-    setNewLineCatalogItemId:value=>{reset.item=value;},setNewLineCatalogPickerOpen:value=>{reset.open=value;},
-    setNewLineCatalogPickerQuery:value=>{reset.query=value;},setAddLineUnit:value=>{reset.unit=value;},setAddLineQuantity:value=>{reset.quantity=value;},
+  workspaceEffect('BomView','setNewLineCatalogPickerOpen(false)',{
+    setNewLineCatalogPickerOpen:value=>{reset.open=value;},setNewLineCatalogPickerQuery:value=>{reset.query=value;},
   });
-  assert.deepEqual(reset,{item:'',open:false,query:'',unit:'',quantity:''});
+  assert.deepEqual(reset,{open:false,query:''});
+  const stored=new Map(),storage={getItem:key=>stored.get(key)||null,setItem:(key,value)=>stored.set(key,value),removeItem:key=>stored.delete(key)};
+  const scope=id=>workspaceBinding('BomView','addLineDraftId',{activeRevision:{id}});
+  const firstRevision=createDraftStore('fixture-user',scope('first'),storage);
+  firstRevision.set('catalogItemId','fixture-active');firstRevision.set('quantity','1/14');firstRevision.set('unit','عدد');
+  const secondRevision=createDraftStore('fixture-user',scope('second'),storage);
+  for(const [field,state]of [['catalogItemId','newLineCatalogItemId'],['quantity','addLineQuantity'],['unit','addLineUnit']]){
+    assert.equal(secondRevision.get(field)??workspaceState('BomView',state),'','another revision cannot inherit these entered values');
+  }
+  assert.equal(createDraftStore('fixture-user',scope('first'),storage).get('catalogItemId'),'fixture-active','returning to the original revision restores its own unfinished draft');
 
   const formValues={quantity:'1/14',catalogItemId:'fixture-active',section:'گروه آزمون',itemName:'',itemCode:'',unit:''};
   const writes=[],busy=[],cleared={},addingLineRef={current:false};
   let releaseMutation;
   const handler=workspaceBinding('BomView','addLine',{
-    activeRevision:{id:'fixture-revision'},canEditRevision:true,addingLineRef,bomQuantityIssue,
+    activeRevision:{id:'fixture-revision'},canEditRevision:true,addingLineRef,bomQuantityIssue,markFormCommitted,
     catalogItems,newLineCatalogItemId:'fixture-active',FormData:class{get(key){return formValues[key];}},
     mutate:payload=>{writes.push(payload);return new Promise(resolve=>{releaseMutation=resolve;});},
     setAddingLine:value=>busy.push(value),setNotice(){},setNewLineCatalogItemId:value=>{cleared.item=value;},
     setAddLineUnit:value=>{cleared.unit=value;},setAddLineQuantity:value=>{cleared.quantity=value;},
     setNewLineCatalogPickerOpen:value=>{cleared.open=value;},setNewLineCatalogPickerQuery:value=>{cleared.query=value;},
   });
-  const form={reset(){cleared.formReset=true;}},event={preventDefault(){},currentTarget:form};
+  let commits=0;
+  const form={reset(){cleared.formReset=true;},dispatchEvent(event){assert.equal(event.type,'bpa:form-committed');commits++;return true;}},event={preventDefault(){},currentTarget:form};
   const first=handler(event);assert.equal(addingLineRef.current,true);assert.deepEqual(busy,[true]);
+  assert.equal(commits,0,'a pending mutation must keep its draft');
   await handler(event);assert.equal(writes.length,1,'a second submit while saving cannot duplicate the row');
   assert.deepEqual(writes[0],{action:'add-line',bomRevisionId:'fixture-revision',section:'گروه آزمون',itemName:'',itemCode:'',catalogItemId:'fixture-active',quantity:'1/14',unit:''});
   releaseMutation();await first;assert.equal(addingLineRef.current,false);assert.deepEqual(busy,[true,false]);
+  assert.equal(commits,1,'only the successful mutation commits the submitted draft');
   assert.deepEqual(cleared,{formReset:true,item:'',unit:'',quantity:'',open:false,query:''});
   formValues.quantity='1/0';await handler(event);assert.equal(writes.length,1,'invalid quantity never reaches mutation');
 }

@@ -1,4 +1,6 @@
 "use client";
+import {DraftForm,useDraftState,useDraftActions} from "../FormDraft";
+import {markFormCommitted} from "../../lib/form-draft-events.mjs";
 import {authorizedPrint,authorizeOutput} from '../../lib/access-output-client.mjs';
 
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
@@ -218,25 +220,26 @@ export function WarehouseView({
   const { openDialog, dialogNode } = useActionDialog();
   const { active: activeDefinitions } = useMasterDefinitions();
   const unitDefinitions = activeDefinitions("unit");
-  const [movementType, setMovementType] = useState<"in" | "out" | "return">(
+  const [movementType, setMovementType] = useDraftState<"in" | "out" | "return">("warehouse:movement","type",
     initialMovementType,
   );
   const movementFormRef=useRef<HTMLFormElement>(null);
   const movementBusy=useRef(false);
-  const [movementItemId,setMovementItemId]=useState("");
-  const [movementQuantity,setMovementQuantity]=useState("");
-  const [selectedWarehouseId, setSelectedWarehouseId] = useState("");
+  const [movementItemId,setMovementItemId]=useDraftState("warehouse:movement","itemId","");
+  const [movementQuantity,setMovementQuantity]=useDraftState("warehouse:movement","quantity","");
+  const [selectedWarehouseId, setSelectedWarehouseId] = useDraftState("warehouse:movement","warehouseId","");
   const [centralItemPickerOpen, setCentralItemPickerOpen] = useState(false);
   const [centralItemPickerQuery, setCentralItemPickerQuery] = useState("");
-  const [selectedCentralItemId, setSelectedCentralItemId] = useState("");
-  const [includeNewWarehouseItem,setIncludeNewWarehouseItem]=useState(false);
-  const [warehouseIdForImport, setWarehouseIdForImport] = useState("");
+  const [selectedCentralItemId, setSelectedCentralItemId] = useDraftState("warehouse:movement","centralItemId","");
+  const [includeNewWarehouseItem,setIncludeNewWarehouseItem]=useDraftState("warehouse:movement","includeNew",false);
+  const [warehouseIdForImport, setWarehouseIdForImport] = useDraftState("warehouse:import","warehouseId","");
   const [movementError, setMovementError] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
-  const [fileHeaders, setFileHeaders] = useState<string[]>([]);
-  const [fileRows, setFileRows] = useState<string[][]>([]);
-  const [importMap, setImportMap] = useState<Record<string, number>>({});
+  const [fileHeaders, setFileHeaders] = useDraftState<string[]>("warehouse:import","headers",[]);
+  const [fileRows, setFileRows] = useDraftState<string[][]>("warehouse:import","rows",[]);
+  const [importMap, setImportMap] = useDraftState<Record<string, number>>("warehouse:import","mapping",{});
+  const importDraftActions=useDraftActions("warehouse:import");
   const [importing, setImporting] = useState(false);
   const [stockFilters, setStockFilters] = useState({query: "", warehouseId: "all"});
   const stockQuery = stockFilters.query;
@@ -481,9 +484,9 @@ export function WarehouseView({
     count_adjustment_in: "اصلاح افزایشی انبارگردانی",
     count_adjustment_out: "اصلاح کاهشی انبارگردانی",
   };
-  const [accessWarehouseId, setAccessWarehouseId] = useState("");
-  const [accessUserId, setAccessUserId] = useState("");
-  const [accessLevel, setAccessLevel] = useState("view");
+  const [accessWarehouseId, setAccessWarehouseId] = useDraftState("warehouse:access","warehouseId","");
+  const [accessUserId, setAccessUserId] = useDraftState("warehouse:access","userId","");
+  const [accessLevel, setAccessLevel] = useDraftState("warehouse:access","level","view");
 
   useEffect(() => {
 
@@ -571,12 +574,12 @@ export function WarehouseView({
       return;
     }
     applyResponse(data);
-    formElement.reset();
+    markFormCommitted(formElement);formElement.reset();
     setMessage("شناسنامه مرکزی کالا ثبت شد.");
   };
   const editCatalogItem = async (item: InventoryCatalogItem) => {
     const values = await openDialog({
-      title: "ویرایش شناسنامه کالا",
+      draftId: `warehouse:catalog:edit:${item.id}`,title: "ویرایش شناسنامه کالا",
       description:
         "کد یکتا در BOM، موجودی و کاردکس استفاده می‌شود؛ فقط در صورت اطمینان آن را تغییر دهید.",
       confirmLabel: "ذخیره شناسنامه",
@@ -625,7 +628,7 @@ export function WarehouseView({
       setMovementError(data.error || "ویرایش شناسنامه انجام نشد.");
       return;
     }
-    applyResponse(data);
+    markFormCommitted(values);applyResponse(data);
     setMessage("شناسنامه کالا و موجودی‌های مرتبط به‌روزرسانی شد.");
   };
   const toggleCatalogItem = async (item: InventoryCatalogItem) => {
@@ -691,7 +694,7 @@ export function WarehouseView({
     }
     applyResponse(data);
     setEditingWarehouseId("");
-    formElement.reset();
+    markFormCommitted(formElement);formElement.reset();
     setMessage(
       editingWarehouse ? "مشخصات انبار ویرایش شد." : "انبار جدید تعریف شد.",
     );
@@ -728,6 +731,7 @@ export function WarehouseView({
     );
   };
   const saveAccess = async (event: FormEvent<HTMLFormElement>) => {
+    const submittedForm=event.currentTarget;
     event.preventDefault();
     setMovementError("");
     if (!accessWarehouseId || !accessUserId) {
@@ -759,7 +763,7 @@ export function WarehouseView({
       return;
     }
     applyResponse(data);
-    setAccessUserId("");
+    markFormCommitted(submittedForm);setAccessUserId("");
     setAccessLevel("view");
     setMessage("سطح دسترسی انبار ذخیره شد.");
   };
@@ -814,7 +818,7 @@ export function WarehouseView({
   };
   const setReorder = async (item: InventoryItem) => {
     const values = await openDialog({
-      title: "نقطه سفارش و حداقل موجودی",
+      draftId: `warehouse:reorder:${item.id}`,title: "نقطه سفارش و حداقل موجودی",
       description: `تنظیم هشدار خرید برای «${item.itemName}» با واحد ${item.unit}`,
       confirmLabel: "ذخیره حدود",
       fields: [
@@ -864,7 +868,7 @@ export function WarehouseView({
       setMovementError(data.error || "تنظیم حداقل سفارش انجام نشد.");
       return;
     }
-    applyResponse(data);
+    markFormCommitted(values);applyResponse(data);
     setMessage("حداقل موجودی و سفارش پیشنهادی ذخیره شد.");
   };
 
@@ -918,7 +922,7 @@ export function WarehouseView({
         movements?: InventoryMovement[];
       };
       if (!response.ok) throw new Error(data.error || "ثبت گردش انجام نشد.");
-      formElement.reset();clearMovement();markFormSaved(formElement);
+      markFormCommitted(formElement);formElement.reset();clearMovement();markFormSaved(formElement);
       setMessage(
         `${movementLabel} با نام درخواست‌کننده، تحویل‌دهنده و انباردار ثبت شد.`,
       );
@@ -1225,9 +1229,9 @@ export function WarehouseView({
     }
   };
   const reconcileCardexItem=async(row:NonNullable<InventoryCardex['reconciliation']>[number])=>{
-    const answer=await openDialog({title:'ثبت سند مبنای کاردکس',description:`${row.itemName} · Lot ${row.lotNumber||'ثبت نشده'}: موجودی ${formatNumber(row.currentQty)}، ماندهٔ اسناد ${formatNumber(row.ledgerBalance)} و اختلاف ${formatNumber(row.difference)} ${row.unit}. سند با تاریخ امروز ساخته می‌شود؛ موجودی فیزیکی تغییر نمی‌کند و ورود تاریخی ساختگی نیست.`,confirmLabel:'ثبت سند مبنا با حفظ موجودی',fields:[{name:'reason',label:'علت و مرجع بررسی مانده',type:'textarea',required:true}]});
+    const answer=await openDialog({draftId:`warehouse:cardex-baseline:${row.id}`,title:'ثبت سند مبنای کاردکس',description:`${row.itemName} · Lot ${row.lotNumber||'ثبت نشده'}: موجودی ${formatNumber(row.currentQty)}، ماندهٔ اسناد ${formatNumber(row.ledgerBalance)} و اختلاف ${formatNumber(row.difference)} ${row.unit}. سند با تاریخ امروز ساخته می‌شود؛ موجودی فیزیکی تغییر نمی‌کند و ورود تاریخی ساختگی نیست.`,confirmLabel:'ثبت سند مبنا با حفظ موجودی',fields:[{name:'reason',label:'علت و مرجع بررسی مانده',type:'textarea',required:true}]});
     if(!answer)return;
-    try{const response=await fetch('/api/warehouses',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'record-ledger-baseline',itemId:row.id,expectedQty:row.currentQty,expectedLedger:row.ledgerBalance,reason:answer.reason})});const result=await response.json();if(!response.ok)throw Error(result.error);setCardex(null);setMessage(`سند ${result.referenceNo} ثبت شد؛ موجودی تغییر نکرد. کاردکس را دوباره باز کنید.`);applyResponse(result);}catch(e){setMovementError(readableError(e));}
+    try{const response=await fetch('/api/warehouses',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'record-ledger-baseline',itemId:row.id,expectedQty:row.currentQty,expectedLedger:row.ledgerBalance,reason:answer.reason})});const result=await response.json();if(!response.ok)throw Error(result.error);setCardex(null);markFormCommitted(answer);setMessage(`سند ${result.referenceNo} ثبت شد؛ موجودی تغییر نکرد. کاردکس را دوباره باز کنید.`);applyResponse(result);}catch(e){setMovementError(readableError(e));}
   };
   const exportCardex = async () => {
     try{await authorizeOutput('export','warehouse:history');
@@ -1336,7 +1340,7 @@ export function WarehouseView({
       };
       if (!response.ok)
         throw new Error(data.error || "ورود موجودی اولیه انجام نشد.");
-      applyResponse(data);
+      importDraftActions.commit();applyResponse(data);
       setMessage(
         `${formatNumber(data.imported || 0)} ردیف موجودی اولیه از Excel ثبت شد.`,
       );
@@ -1490,7 +1494,7 @@ export function WarehouseView({
               </SortableTable>
             </div>
           </article>}
-          {activeSection === "define" && (editingWarehouse ? permissions.canManage : permissions.canCreate) && <form
+          {activeSection === "define" && (editingWarehouse ? permissions.canManage : permissions.canCreate) && <DraftForm draftId={`warehouse:definition:${editingWarehouse?.id || "new"}`}
             key={editingWarehouse?.id || "new-warehouse"}
             className="panel warehouse-form"
             onSubmit={submitWarehouse}
@@ -1574,8 +1578,8 @@ export function WarehouseView({
                 {editingWarehouse ? "ذخیره ویرایش انبار" : "تعریف انبار"}
               </button>
             </div>
-          </form>}
-          {activeSection === "import" && permissions.canImport && <article className="panel import-panel">
+          </DraftForm>}
+          {activeSection === "import" && permissions.canImport && <DraftForm draftId="warehouse:import" onSubmit={event=>event.preventDefault()} className="panel import-panel">
             <div className="panel-head">
               <div>
                 <h3>ورود اولیه از Excel</h3>
@@ -1606,7 +1610,7 @@ export function WarehouseView({
               <label>
                 فایل موجودی (.xlsx / .xls / .csv)
                 <input
-                  type="file"
+                  type="file" name="warehouseImport"
                   accept=".xlsx,.xls,.csv"
                   onChange={(event) => {
                     const file = event.target.files?.[0];
@@ -1710,7 +1714,7 @@ export function WarehouseView({
                 </div>
               </>
             )}
-          </article>}
+          </DraftForm>}
         </div>
       )}
       {activeSection === "access" && permissions.canManage && (
@@ -1757,7 +1761,7 @@ export function WarehouseView({
               </small>
             </div>
           </div>
-          <form className="fields four" onSubmit={saveAccess}>
+          <DraftForm draftId="warehouse:access" className="fields four" onSubmit={saveAccess}>
             <label>
               افزودن کاربر
               <select
@@ -1798,7 +1802,7 @@ export function WarehouseView({
                 {accessUserId ? "ذخیره تغییر سطح" : "افزودن دسترسی"}
               </button>
             </div>
-          </form>
+          </DraftForm>
           <div className="responsive-table">
             <SortableTable>
               <thead>
@@ -1898,7 +1902,7 @@ export function WarehouseView({
               {formatNumber(catalogItems.length)} کالا
             </span>
           </div>
-          {permissions.canCreate && <details className="catalog-create"><summary>＋ تعریف کالای جدید در شناسنامه</summary><form className="fields four" onSubmit={saveCatalogItem}>
+          {permissions.canCreate && <details className="catalog-create"><summary>＋ تعریف کالای جدید در شناسنامه</summary><DraftForm draftId="warehouse:catalog:new" className="fields four" onSubmit={saveCatalogItem}>
             <label>
               کد یکتا
               <input name="code" placeholder="مثلاً PART-UPPER-10" required />
@@ -1932,7 +1936,7 @@ export function WarehouseView({
             <div className="form-actions">
               <button className="primary">افزودن کالا</button>
             </div>
-          </form></details>}
+          </DraftForm></details>}
           <label className="table-search">جست‌وجو در شناسنامهٔ همهٔ کالاها
             <label>انبار فهرست کالا<select aria-label="انبار فهرست کالا" value={stockWarehouseId} onChange={e=>setStockWarehouseId(e.target.value)}><option value="all">تجمیع همهٔ انبارهای مجاز</option>{activeWarehouses.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></label>
             <input type="search" value={catalogQuery} onChange={event => setCatalogQuery(event.target.value)} placeholder="نام، کد، گروه، واحد یا بارکد" />
@@ -2029,7 +2033,7 @@ export function WarehouseView({
         </>
       )}
       {["in", "out", "return"].includes(activeSection) && permissions.canMove && (
-        <form
+        <DraftForm draftId="warehouse:movement"
           ref={movementFormRef}
           className="panel warehouse-form warehouse-movement-form"
           onSubmit={submitMovement}
@@ -2261,7 +2265,7 @@ export function WarehouseView({
             </button>
           </div>
           </fieldset>
-        </form>
+        </DraftForm>
       )}
       <datalist id="warehouse-catalog-options">
         {catalogItems

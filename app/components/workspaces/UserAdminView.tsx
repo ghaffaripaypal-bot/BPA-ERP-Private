@@ -1,4 +1,6 @@
 "use client";
+import {DraftForm,useDraftState,useDraftActions} from '../FormDraft';
+import {markFormCommitted} from '../../lib/form-draft-events.mjs';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
 import {ReportSourceLink} from '../../components/ReportSourceLink';
@@ -193,7 +195,9 @@ export function UserAdminView({
   const [adminNewPassword, setAdminNewPassword] = useState("");
   const [adminPasswordUsername, setAdminPasswordUsername] = useState("");
   const [adminPasswordMobile, setAdminPasswordMobile] = useState("");
-  const [adminPasswordRole, setAdminPasswordRole] = useState("کارمند اداری");
+  const userDraftId=`settings-user:${selected?.id||'new'}`;
+  const {hasDraft:hasUserDraft}=useDraftActions(userDraftId);
+  const [adminPasswordRole, setAdminPasswordRole] = useDraftState(userDraftId,'roleTitle',"کارمند اداری");
   const [adminPasswordPolicy, setAdminPasswordPolicy] = useState<{key:string;minLength:6}|null>(null);
   const passwordPolicyKey = `${selected?.id || ""}|${adminPasswordRole}`;
   const adminPasswordMinimum = adminPasswordPolicy?.key === passwordPolicyKey ? adminPasswordPolicy.minLength : undefined;
@@ -205,7 +209,8 @@ export function UserAdminView({
   const [saving, setSaving] = useState(false);
   const [roles, setRoles] = useState<string[]>([]);
   const [selectedRole, setSelectedRole] = useState("");
-  const [newRoleName, setNewRoleName] = useState("");
+  const [newRoleName, setNewRoleName] = useDraftState('settings-role:new','roleTitle',"");
+  const roleDraftActions=useDraftActions('settings-role:new');
   const [creatingRole, setCreatingRole] = useState(false);
   const [rolesLoading, setRolesLoading] = useState(true);
   const [rolesLoadError, setRolesLoadError] = useState("");
@@ -236,8 +241,8 @@ export function UserAdminView({
     setAdminNewPassword("");
     setAdminPasswordUsername(selected?.username || "");
     setAdminPasswordMobile(selected?.mobile || "");
-    setAdminPasswordRole(selected?.roleTitle || (roles.includes("کارمند اداری") ? "کارمند اداری" : roles[0] || "کارمند اداری"));
-  }, [selected, roles]);
+    if(!hasUserDraft)setAdminPasswordRole(selected?.roleTitle || (roles.includes("کارمند اداری") ? "کارمند اداری" : roles[0] || "کارمند اداری"));
+  }, [selected, roles,hasUserDraft,setAdminPasswordRole]);
   useEffect(() => {
     let active = true;
     setAdminPasswordPolicy(null);
@@ -279,6 +284,7 @@ export function UserAdminView({
         error?: string;
       };
       if (!response.ok) throw new Error(data.error || "ذخیره انجام نشد.");
+      markFormCommitted(formElement);
       onChanged(data.users || []);
       setSelected(null);
       setAdminNewPassword("");
@@ -315,6 +321,7 @@ export function UserAdminView({
       setRoles(data.roles ?? []);
       const savedRole = data.roleTitle || roleTitle;
       if (!data.roles?.includes(savedRole)) throw new Error("پاسخ ثبت نقش کامل نیست؛ فهرست نقش‌ها را تازه‌سازی کنید.");
+      roleDraftActions.commit();
       setSelectedRole(savedRole);
       setNewRoleName("");
       setMessage(
@@ -419,7 +426,7 @@ export function UserAdminView({
                   ))}
                 </select>
               </label>
-              <label>
+              <DraftForm draftId="settings-role:new" onSubmit={event=>{event.preventDefault();void createRole();}}><label>
                 نقش جدید
                 <span className="inline-role-create">
                   <input
@@ -436,7 +443,7 @@ export function UserAdminView({
                     {creatingRole ? "در حال تعریف نقش…" : "＋ ثبت نقش جدید"}
                   </button>
                 </span>
-              </label>
+              </label></DraftForm>
             </div>
           </div>
           {rolesLoading && <p role="status">در حال دریافت فهرست نقش‌ها…</p>}
@@ -447,7 +454,7 @@ export function UserAdminView({
       )}
       {adminTab === "users" && permissionAllows(currentUser,'admin:users') && (
         <>
-          <form
+          <DraftForm draftId={`settings-user:${selected?.id||'new'}`}
             key={selected?.id || "new-user"}
             className="panel user-admin-form"
             onSubmit={submit}
@@ -557,7 +564,7 @@ export function UserAdminView({
                 {saving ? "در حال ذخیره…" : "ذخیره کاربر"}
               </button>
             </div>
-          </form>
+          </DraftForm>
           {selected && <article className="panel"><DetailedAccessEditor key={selected.id} kind="user" id={selected.id} items={accessNavItems} canEdit={permissionAllows(currentUser,'admin:users','edit')} onSaved={async()=>{if(selected.id===currentUser.id){const response=await fetch('/api/auth/me',{cache:'no-store'});const data=await response.json();if(response.ok&&data.user)onSessionChanged(data.user);}}}/></article>}
           {selected && permissionAllows(currentUser,'admin:users','view') && permissionAllows(currentUser,'admin:users','edit') && <ActiveSessions key={'sessions:'+selected.id} targetUserId={selected.id}/>}
           <article className="panel table-panel">

@@ -7,6 +7,7 @@ import ts from "typescript";
 import { createOperationClient } from "../app/lib/operation-request.mjs";
 import { beginOperation } from "../app/lib/operation-guard.mjs";
 import { purchaseSmsNotice } from "../app/lib/purchase-sms-result.mjs";
+import { markFormCommitted } from "../app/lib/form-draft-events.mjs";
 
 const componentUrl = new URL("../app/components/workspaces/PurchaseView.tsx", import.meta.url);
 const routeUrl = new URL("../app/api/purchase-requests/route.ts", import.meta.url);
@@ -18,7 +19,13 @@ function compile(source, modules = {}, globals = {}) {
   return compiledModule.exports;
 }
 
-test("UX-002 refreshes committed purchase state before attempting the client relay", async () => {
+async function within(promise,milliseconds,message){
+  let timer;
+  try{return await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(typeof message==='function'?message():message)),milliseconds);})]);}
+  finally{clearTimeout(timer);}
+}
+
+test("UX-002 refreshes committed purchase state before attempting the client relay", {timeout:20000}, async () => {
   const source = await readFile(componentUrl, "utf8");
   const submit = source.slice(source.indexOf("const submit = async"), source.indexOf("const changeStatus"));
   assert.match(submit, /operationFetch\("\/api\/purchase-requests"/);
@@ -34,18 +41,21 @@ test("UX-002 refreshes committed purchase state before attempting the client rel
       setCreateQuantityServerErrors(){},focusReviewTarget(){},setError:value=>errors.push(value),
       setSaving:value=>events.push(value?'saving':'released'),setMessage:value=>messages.push(value),
       setShowForm:value=>events.push(value?'opened':'closed'),setRows(){},markFormSaved:()=>events.push('saved'),
-      purchaseQuantity:Number,purchaseReceiptQuantity:Number,purchaseSmsNotice,
+      purchaseQuantity:Number,purchaseReceiptQuantity:Number,purchaseSmsNotice,markFormCommitted,
       operationFetch:async()=>Response.json({documentId:'LOCAL-PR',purchaseRequest:{id:'LOCAL-PR',requestNo:'LOCAL-1'},relayRequest:{local:true}}),
       acceptCommitted:()=>events.push('accepted'),
       onChanged:async()=>{events.push('refresh');if(refreshFails)throw Error('local list offline');},
       deliverSignedSmsRelay:async()=>{events.push('relay');relayStarted();await new Promise(resolve=>{releaseRelay=resolve;});throw Error('local relay failed');},
     });
-    const running=execute({preventDefault(){},currentTarget:{}});
+    const submittedForm=new EventTarget();
+    submittedForm.addEventListener("bpa:form-committed",()=>events.push("draft-committed"));
+    const running=execute({preventDefault(){},currentTarget:submittedForm});
     try {
-      await started;
+      await within(started,5000,()=>`Client relay did not start; events=${JSON.stringify(events)}; errors=${JSON.stringify(errors)}`);
       assert.ok(events.indexOf('refresh')>=0&&events.indexOf('refresh')<events.indexOf('relay'),JSON.stringify(events));
       assert.ok(events.indexOf('released')>=0&&events.indexOf('released')<events.indexOf('relay'),'Committed form unlocks before slow relay');
       assert.ok(events.includes('closed'));assert.ok(events.includes('saved'));
+      assert.ok(events.includes('draft-committed'),'The real success event reaches the submitted form before relay');
     } finally {releaseRelay?.();await running;}
     assert.deepEqual(errors,[''],'Relay/list failure must not turn committed create into a failed form');
     assert.ok(messages.some(value=>typeof value==='function'||String(value).includes('ثبت شد')));
@@ -55,7 +65,9 @@ test("UX-002 refreshes committed purchase state before attempting the client rel
   const init={method:'POST',body:JSON.stringify({action:'create',items:[]})};let calls=0,release;
   const fetcher=async(_,request)=>{calls++;await new Promise(resolve=>{release=resolve;});return Response.json({documentId:'LOCAL-PR'},{status:201,headers:{'Idempotency-Key':request.headers.get('Idempotency-Key'),'Idempotency-Status':'committed'}});};
   const one=client('/api/purchase-requests',init,'LOCAL-A',fetcher,storage);
-  while(!release)await new Promise(resolve=>setImmediate(resolve));
+  const releaseDeadline=Date.now()+5000;
+  while(!release&&Date.now()<releaseDeadline)await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(typeof release,"function","Guarded transport must start within the bounded local fixture");
   const two=client('/api/purchase-requests',init,'LOCAL-A',fetcher,storage);release();
   const responses=await Promise.all([one,two]);assert.equal(calls,1);assert.deepEqual(await responses[0].json(),await responses[1].json());assert.equal(values.size,0);
 });

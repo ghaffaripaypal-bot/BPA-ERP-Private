@@ -1,4 +1,6 @@
 "use client";
+import {DraftForm,useDraftState,useDraftActions} from '../FormDraft';
+import {markFormCommitted} from '../../lib/form-draft-events.mjs';
 import {NumericInput} from '../NumericInput';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
@@ -229,6 +231,7 @@ export function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUse
       });
       const data = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(data.error || "ذخیره تعریف انجام نشد.");
+      markFormCommitted(formElement);
       setEditing(null);
       formElement.reset();
       await refresh();
@@ -262,6 +265,7 @@ export function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUse
   };
   const remove = async (row: MasterDefinition) => {
     const confirmed = await openDialog({
+      draftId:`master-definition-remove:${row.id}`,
       fields: [{name:"confirmCode",label:"کد تعریف را برای تأیید حذف وارد کنید",hint:row.code,required:true}],
       title: "حذف کامل تعریف پایه",
       description: `تعریف «${row.name}» حذف می‌شود؛ عنوان ذخیره‌شده در سوابق قدیمی تغییر نمی‌کند.`,
@@ -281,6 +285,7 @@ export function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUse
       return;
     }
     if (editing?.id === row.id) setEditing(null);
+    markFormCommitted(confirmed);
     await refresh();
     setMessage("تعریف پایه حذف شد.");
   };
@@ -305,7 +310,7 @@ export function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUse
           setEditing(null);
         }}
       />
-      <form
+      <DraftForm draftId={`master-definition:${category}:${editing?.id||'new'}`}
         key={editing?.id || `new-${category}`}
         className="panel warehouse-form"
         onSubmit={save}
@@ -357,7 +362,7 @@ export function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUse
             {saving ? "در حال ذخیره…" : "ذخیره تعریف"}
           </button>
         </div>
-      </form>
+      </DraftForm>
       <article className="panel table-panel">
         <div className="panel-head">
           <div>

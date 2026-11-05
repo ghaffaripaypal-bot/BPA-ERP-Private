@@ -1,4 +1,6 @@
 "use client";
+import {markFormCommitted} from '../../lib/form-draft-events.mjs';
+import {DraftForm,useDraftState} from "../FormDraft";
 import {authorizedPrint} from '../../lib/access-output-client.mjs';
 
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
@@ -216,9 +218,10 @@ export function InjectionWeeklyView({
   const [visibleCount, setVisibleCount] = useState(20);
   const [programOrder,setProgramOrder]=useState("date-desc");
   useEffect(() => setVisibleCount(20), [injectionTab, search,programOrder]);
-  const [machineCode, setMachineCode] = useState("120-1");
-  const [moldCode, setMoldCode] = useState("");
   const [editing, setEditing] = useState<InjectionWeeklyPlan | null>(null);
+  const [machineCode, setMachineCode] = useDraftState(`injection-weekly:${editing?.id||"new"}`, "machineCode", editing?.machineCode||"120-1");
+  const [moldCode, setMoldCode] = useDraftState(`injection-weekly:${editing?.id||"new"}`, "moldCode", editing?.moldCode||"");
+
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success,setSuccess]=useState("");
@@ -312,8 +315,6 @@ export function InjectionWeeklyView({
 
   const startEdit = (notice: InjectionWeeklyPlan) => {
     setEditing(notice);
-    setMachineCode(notice.machineCode || "120-1");
-    setMoldCode(notice.moldCode);
     onTabChange("schedule");
     setError("");
     window.requestAnimationFrame(() =>
@@ -360,7 +361,7 @@ export function InjectionWeeklyView({
       if (!response.ok)
         throw new Error(data.error || "ثبت برنامه تزریق انجام نشد.");
       if(data.plans)setCommittedPlans(rows=>[...new Map([...rows,...data.plans!].map(r=>[r.id,r])).values()]);
-      markFormSaved(formElement);setSuccess('ویرایش برنامه با سابقه ثبت شد.');
+      markFormCommitted(formElement);markFormSaved(formElement);setSuccess('ویرایش برنامه با سابقه ثبت شد.');
       void onChanged().catch(()=>setError('ویرایش ثبت شده است؛ دریافت دوبارهٔ فهرست انجام نشد.'));
       formElement.reset();
       setEditing(null);
@@ -474,7 +475,7 @@ export function InjectionWeeklyView({
       {canAnnounce && currentUser.id!=='usr-abdoli' && injectionTab==='schedule' && !editing && <InjectionBatchForm userId={currentUser.id} machines={machines} molds={activeMolds} materials={activeMaterials} colors={activeColors} busy={saving} setBusy={setSaving} onChanged={onChanged} onSaved={plans=>setCommittedPlans(rows=>[...rows,...plans as InjectionWeeklyPlan[]])} DatePicker={JalaliDatePicker} defaultDate={today}/>}
       {currentUser.id==='usr-abdoli' && injectionTab==='schedule' && !editing && <p className="info-note">پیش‌نویس جدید را از <a href="/?view=material-needs">کسری واقعی مواد</a> بسازید؛ سپس آن را اینجا بررسی و برای یزدان ارسال کنید.</p>}
       {canAnnounce && injectionTab === "schedule" && editing && (
-        <details className="injection-create panel" open={Boolean(editing)}><summary>{editing ? "ویرایش برنامهٔ تزریق" : "＋ برنامهٔ جدید تزریق"}</summary><form
+        <details className="injection-create panel" open={Boolean(editing)}><summary>{editing ? "ویرایش برنامهٔ تزریق" : "＋ برنامهٔ جدید تزریق"}</summary><DraftForm draftId={`injection-weekly:${editing?.id||"new"}`}
           key={editing?.id || "new-injection-plan"}
           className="panel production-plan-form injection-plan-form"
           onSubmit={submit}
@@ -497,8 +498,6 @@ export function InjectionWeeklyView({
                 className="secondary"
                 onClick={() => {
                   setEditing(null);
-                  setMoldCode("");
-                  setMachineCode("120-1");
                 }}
               >
                 انصراف از ویرایش
@@ -684,7 +683,7 @@ export function InjectionWeeklyView({
             </button>
             {!editing && <label><input type="checkbox" name="saveDraft"/>ذخیره به صورت پیش‌نویس</label>}
           </div>
-        </form></details>
+        </DraftForm></details>
       )}
       {injectionTab === "report" && (
         <>

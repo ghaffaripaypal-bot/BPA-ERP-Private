@@ -1,4 +1,5 @@
 "use client";
+import {DraftForm,useDraftState} from "../components/FormDraft";
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {permissionAllows} from '../lib/access-policy.mjs';
 import {authorizedPrint} from '../lib/access-output-client.mjs';
@@ -21,7 +22,7 @@ function reportBody(body:unknown):Report{
  return report;
 }
 export function TehranMonthlyCardex({user}:{user?:ReportUser}){
- const [month,setMonth]=useState(''),[requestedMonth,setRequestedMonth]=useState(''),[reload,setReload]=useState(0);
+ const [month,setMonth]=useDraftState('tehran-monthly-cardex', "month", ''),[requestedMonth,setRequestedMonth]=useState(''),[reload,setReload]=useState(0);
  const [report,setReport]=useState<Report|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[outputBusy,setOutputBusy]=useState(false);
  const generation=useRef(0),selectedReport=useRef<Report|null>(null);
  const mayExport=Boolean(user&&permissionAllows(user,'reports','export')),mayPrint=Boolean(user&&permissionAllows(user,'reports','print'));
@@ -32,7 +33,7 @@ export function TehranMonthlyCardex({user}:{user?:ReportUser}){
   void fetch('/api/tehran-monthly-cardex'+(query.size?'?'+query:''),{cache:'no-store',signal:controller.signal}).then(async response=>{
    const body=await response.json();if(!response.ok)throw Error(body.error||'دریافت گزارش انجام نشد.');const next=reportBody(body);
    if(controller.signal.aborted||generation.current!==current)return;
-   selectedReport.current=next;setReport(next);setMonth(next.scope.month);
+   selectedReport.current=next;setReport(next);setMonth(current=>current||next.scope.month);
   }).catch(cause=>{if(!controller.signal.aborted)setError(cause instanceof Error?cause.message:'دریافت گزارش انجام نشد.');})
    .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
   return()=>controller.abort();
@@ -64,7 +65,7 @@ export function TehranMonthlyCardex({user}:{user?:ReportUser}){
  return <section className="tehran-monthly-cardex" data-tehran-monthly-cardex data-output-scope="reports" dir="rtl" aria-label="کاردکس ماهانه تهران">
   <div className="tehran-cardex-heading"><div><h2>کاردکس ماهانه تهران</h2><p>مصرف فرمولی / حسابداری محصول بسته‌بندی‌شده؛ این گزارش برداشت جدیدی از موجودی انجام نمی‌دهد.</p></div>
    <div className="row-actions no-print"><button type="button" className="secondary" disabled={!report||loading||outputBusy||!mayExport} onClick={()=>void output('export')}>اکسل گزارش</button><button type="button" className="secondary" disabled={!report||loading||outputBusy||!mayPrint} onClick={()=>void output('print')}>چاپ گزارش</button></div></div>
-  <form className="tehran-cardex-filter no-print" onSubmit={applyMonth}><label>ماه گزارش<input value={month} placeholder="1405/08" inputMode="numeric" dir="ltr" onChange={event=>setMonth(event.target.value)} required/></label><button type="submit" className="secondary" disabled={loading||outputBusy}>نمایش ماه</button><button type="button" className="secondary" disabled={loading||outputBusy} onClick={()=>setReload(value=>value+1)}>تازه‌سازی گزارش</button></form>
+  <DraftForm draftId={'tehran-monthly-cardex'} className="tehran-cardex-filter no-print" onSubmit={applyMonth}><label>ماه گزارش<input value={month} placeholder="1405/08" inputMode="numeric" dir="ltr" onChange={event=>setMonth(event.target.value)} required/></label><button type="submit" className="secondary" disabled={loading||outputBusy}>نمایش ماه</button><button type="button" className="secondary" disabled={loading||outputBusy} onClick={()=>setReload(value=>value+1)}>تازه‌سازی گزارش</button></DraftForm>
   {loading&&<p role="status">در حال دریافت منابع گزارش…</p>}{error&&<p className="notice" role="alert">{error}</p>}
   {report&&<><p className="tehran-cardex-scope">{report.scope.label} · از <bdi>{report.scope.start}</bdi> تا پیش از <bdi>{report.scope.end}</bdi> · {report.definitions.production}</p>
    <p>{report.definitions.mass}</p><div className="tehran-cardex-totals">{(['PC','ABS'] as const).map(material=><article className="panel" key={material}><h3>{material}</h3><p>ضایعات روزانه، جمع معلوم: <strong>{kilograms(report.totals.dailyWasteSubtotal[material].knownKg)}</strong></p><p>ضایعات نهایی ماهانه: <strong>{kilograms(report.totals.wasteTotal[material].totalKg)}</strong></p><p>زیرجمع حسابداری مستند: <strong>{kilograms(report.totals.accountingConsumption[material].knownKg)}</strong></p><p>مصرف حسابداری نهایی: <strong>{kilograms(report.totals.accountingConsumption[material].totalKg)}</strong></p><small>زیرجمع مستند از تولید فرمولی و جزئیات معلوم روزانه است؛ مصرف نهایی تا ثبت تجمیع کل QC ماهانه نامشخص می‌ماند.</small></article>)}</div>

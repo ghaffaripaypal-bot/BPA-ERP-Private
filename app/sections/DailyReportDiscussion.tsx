@@ -1,11 +1,13 @@
 'use client';
+import {markFormCommitted} from '../lib/form-draft-events.mjs';
+import {DraftForm,useDraftState} from "../components/FormDraft";
 import {useCallback,useEffect,useLayoutEffect,useRef,useState,type RefObject} from 'react';
 import {markFormSaved} from '../lib/form-context.mjs';
 import {reportInstantIso,formatReportInstant} from '../lib/report-time.mjs';
 type Message={id:string;senderUserId:string;senderName:string;isManager:boolean;body:string;createdAt:string};
 const messageTime=(value:string)=>{const iso=reportInstantIso(value);return iso?formatReportInstant(iso):'';};
 export function DailyReportDiscussion({reportId,approved,userId,formRef,onBusy,onUnreadChange}:{reportId:string;approved:boolean;userId:string;formRef:RefObject<HTMLFormElement|null>;onBusy:(busy:boolean)=>void;onUnreadChange?:(id:string,count:number)=>void}){
- const [messages,setMessages]=useState<Message[]>([]),[cursor,setCursor]=useState<string|null|undefined>(),[loading,setLoading]=useState(false),[error,setError]=useState(''),[body,setBody]=useState(''),[busy,setBusy]=useState(false);
+ const [messages,setMessages]=useState<Message[]>([]),[cursor,setCursor]=useState<string|null|undefined>(),[loading,setLoading]=useState(false),[error,setError]=useState(''),[body,setBody]=useDraftState(`daily-report-discussion:${reportId}`, "body", ''),[busy,setBusy]=useState(false);
  const acknowledged=useRef(new Set<string>()),acknowledging=useRef(false),onUnread=useRef(onUnreadChange);onUnread.current=onUnreadChange;
  const generation=useRef(0),attempt=useRef<{body:string;id:string}|null>(null),list=useRef<HTMLDivElement>(null),stick=useRef(true),history=useRef<Message[]>([]),scrollAnchor=useRef<{height:number;top:number}|null>(null);
  const load=useCallback(async(before?:string,scrollToEnd=false)=>{
@@ -20,7 +22,7 @@ export function DailyReportDiscussion({reportId,approved,userId,formRef,onBusy,o
    history.current=merged;setMessages(merged);setCursor(old=>before||old===undefined||!overlaps?d.nextCursor:old);setError('');
   }catch(e){if(token===generation.current)setError(e instanceof Error?e.message:'گفتگو دریافت نشد.');}finally{if(token===generation.current)setLoading(false);}
  },[reportId]);
- useEffect(()=>{const activeGeneration=++generation.current;history.current=[];setMessages([]);setCursor(undefined);setBody('');setError('');if(!approved)return;void load();const timer=setInterval(()=>{if(!document.hidden)void load();},15000);return()=>{generation.current=activeGeneration+1;clearInterval(timer);};},[load,approved]);
+ useEffect(()=>{const activeGeneration=++generation.current;history.current=[];setMessages([]);setCursor(undefined);setError('');if(!approved)return;void load();const timer=setInterval(()=>{if(!document.hidden)void load();},15000);return()=>{generation.current=activeGeneration+1;clearInterval(timer);};},[load,approved]);
  useLayoutEffect(()=>{if(!list.current)return;const anchor=scrollAnchor.current;if(anchor){list.current.scrollTop=anchor.top+list.current.scrollHeight-anchor.height;scrollAnchor.current=null;}else if(stick.current)list.current.scrollTop=list.current.scrollHeight;},[messages]);
  // Reading is acknowledged only for peer messages intersecting the visible thread.
  useEffect(()=>{
@@ -49,8 +51,8 @@ export function DailyReportDiscussion({reportId,approved,userId,formRef,onBusy,o
    {!messages.length&&<p className="dr-hint">{loading?'در حال دریافت پاسخ‌ها…':'هنوز پاسخی ثبت نشده است.'}</p>}
    {messages.map(message=><article key={message.id} data-message-id={message.id} data-peer-message={message.senderUserId!==userId?true:undefined} className={`dr-thread-message ${message.senderUserId===userId?'mine':''}`}><b>{message.isManager?'مدیر':message.senderName}</b><p dir="auto">{message.body}</p><time dateTime={reportInstantIso(message.createdAt)||undefined}><bdi dir="ltr">{messageTime(message.createdAt)}</bdi></time></article>)}
   </div>
-  <form ref={formRef} data-bpa-unsaved={body.trim()?'true':'false'} className="dr-thread-compose" onSubmit={async e=>{e.preventDefault();if(busy||!body.trim())return;setBusy(true);setError('');if(attempt.current?.body!==body)attempt.current={body,id:crypto.randomUUID()};try{const r=await fetch('/api/daily-reports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'reply',id:reportId,body,requestId:attempt.current.id})}),d=await r.json();if(!r.ok)throw Error(d.error||'پاسخ ثبت نشد.');setBody('');attempt.current=null;markFormSaved(formRef.current);await load(undefined,true);}catch(e){setError(e instanceof Error?e.message:'ارسال پاسخ انجام نشد.');}finally{setBusy(false);}}}>
+  <DraftForm draftId={`daily-report-discussion:${reportId}`} ref={formRef} data-bpa-unsaved={body.trim()?'true':'false'} className="dr-thread-compose" onSubmit={async e=>{e.preventDefault();if(busy||!body.trim())return;setBusy(true);setError('');if(attempt.current?.body!==body)attempt.current={body,id:crypto.randomUUID()};try{const r=await fetch('/api/daily-reports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'reply',id:reportId,body,requestId:attempt.current.id})}),d=await r.json();if(!r.ok)throw Error(d.error||'پاسخ ثبت نشد.');setBody('');attempt.current=null;markFormCommitted(formRef.current);markFormSaved(formRef.current);await load(undefined,true);}catch(e){setError(e instanceof Error?e.message:'ارسال پاسخ انجام نشد.');}finally{setBusy(false);}}}>
    <label className="dr-sr-only" htmlFor={'report-reply-'+reportId}>پاسخ به گزارش</label><textarea id={'report-reply-'+reportId} name="reportReply" value={body} maxLength={5000} disabled={busy} onChange={e=>setBody(e.target.value)} placeholder="پاسخ خود را بنویسید…"/><button type="submit" className="dr-primary" disabled={busy||!body.trim()}>{busy?'در حال ارسال…':'ارسال پاسخ'}</button>
-  </form>
+  </DraftForm>
  </section>;
 }

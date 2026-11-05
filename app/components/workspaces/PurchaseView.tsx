@@ -1,4 +1,6 @@
 "use client";
+import {DraftForm,useDraftState,useDraftCommitter} from "../FormDraft";
+import {markFormCommitted} from "../../lib/form-draft-events.mjs";
 import {authorizedPrint} from '../../lib/access-output-client.mjs';
 
 import {PurchaseCompletionEditor,type PurchasedItemInput} from '../PurchaseCompletionEditor';
@@ -182,6 +184,34 @@ import {ProductionSupplyPanel,XLSX,loadXlsx,writeRtlWorkbook,ActionDialog,useAct
 import {QcSourceImport,AuditReport,ManualAttendance,BankReconciliationPanel,FinanceCounterpartyPicker,FinanceCounterpartiesPanel,PhysicalPackagingPanel,SterileCasePanel,AssemblyOpeningStock,ComponentProcessing,FlowReconciliationReport,ReadyProductPackaging,InjectionBatchForm,CatalogIdentityPanel,PersonnelSummary,ProductionKpiScopePanel,OperationFeedback,maintenanceTableLabels,emptyProductionInspection,isOperationalQcTemplate,useMasterDefinitions,moldOptions,injectionMaterials,colorOptions,scrapReasonOptions,partsForModule,catalogProductForPlan,qcChecklist,MAX_ATTACHMENT_BYTES,uploadPrivateAttachment,deliverSignedSmsRelay,workflowTabs,formatJalaliDateTime,jalaliMonthHasEnded,jalaliDateRange,PayrollPeriodPicker,JalaliMonthPicker,OperationDetails,effectiveWorkMinutes,parseBomQuantity,bomLineUnit,normalizeMaterialKey,normalizeMaterialUnit,convertMaterialQuantity,calculateMaterialNeeds,isPackagingBomLine} from './WorkspacePrivate';
 
 
+type PurchaseItem = {
+    freeTextVersion?:number;
+    actualPurchaseVersion?:number;purchasedQuantity?:number;purchasedOrderQuantities?:{orderId:string;quantity:number}[];purchasedUnallocatedQuantity?:number;
+    minimumSource?:{warehouseId:string;basis:string};purchaseGlobalUncoveredQuantity?:number;
+    catalogItemId?: string; itemCode?: string; lineId?: string; snapshotVersion?: number;
+    sourceType?: string; orderQuantities?: {orderId:string;quantity:number|string}[]; orderCoverage?: {orderId:string;remainingQuantity:number}[]; workOrderIds?: string[]; expectedShortage?: number; readRevision?: number; orderReferences?: {id:string;orderCode:string}[];
+    itemName: string;
+    quantity: string;
+    unit: string;
+    description: string;
+    warehouseId: string;
+    supplierName: string;
+    attachmentUrl: string;
+    attachmentName?: string;
+    attachmentType?: string;
+    attachmentData?: string;
+  };
+// Persist editable purchase values, while keeping source revisions and stock snapshots in memory.
+function usePurchaseDraftRows(draftId:string,initial:PurchaseItem[]):[PurchaseItem[],React.Dispatch<React.SetStateAction<PurchaseItem[]>>]{
+ const [values,setValues]=useDraftState<PurchaseItem[]|null>(draftId,"rows",null);
+ const initialKey=JSON.stringify(initial);
+ const source=useRef<{scope:string;initialKey:string;rows:PurchaseItem[]}>({scope:draftId,initialKey,rows:initial});
+ if(source.current.scope!==draftId||source.current.initialKey!==initialKey)source.current={scope:draftId,initialKey,rows:initial};
+ const authorityKeys=["readRevision","expectedShortage","minimumSource","orderCoverage","orderReferences","purchaseGlobalUncoveredQuantity"] as const;
+ const rows=useMemo(()=>(values||initial).map((row,index)=>{const base=source.current.rows.find(candidate=>row.lineId&&candidate.lineId===row.lineId)||initial.find(candidate=>row.lineId&&candidate.lineId===row.lineId)||initial[index];return {...base,...row,...Object.fromEntries(authorityKeys.filter(key=>base&&key in base).map(key=>[key,base[key]]))};}),[values,initialKey,draftId]);
+ const setRows:React.Dispatch<React.SetStateAction<PurchaseItem[]>>=update=>{const next=typeof update==='function'?update(rows):update;source.current={scope:draftId,initialKey,rows:next};setValues(next.map(row=>Object.fromEntries(Object.entries(row).filter(([key])=>!(authorityKeys as readonly string[]).includes(key))) as PurchaseItem));};
+ return [rows,setRows];
+}
 export function PurchaseView({
   currentUser,
   warehouses,
@@ -216,6 +246,7 @@ export function PurchaseView({
   page?:number;hasMore?:boolean;onLoadMore?:()=>void;onLoadAll?:()=>void;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
+  const commitDraft=useDraftCommitter();
   const [purchaseCompletion,setPurchaseCompletion]=useState<PurchaseRequest|null>(null);
   const [confirmedRequests,setConfirmedRequests]=useState<Record<string,PurchaseRequest>>({});
   const allRequests=mergeCommittedPurchases(suppliedRequests,confirmedRequests) as PurchaseRequest[];
@@ -229,23 +260,6 @@ export function PurchaseView({
   const workspaceRef=useRef<HTMLElement>(null),createFormRef=useRef<HTMLFormElement>(null),editFormRef=useRef<HTMLFormElement>(null);
   const { active: activeDefinitions } = useMasterDefinitions();
   const purchaseUnits = activeDefinitions("unit").map((row) => row.name);
-  type PurchaseItem = {
-    freeTextVersion?:number;
-    actualPurchaseVersion?:number;purchasedQuantity?:number;purchasedOrderQuantities?:{orderId:string;quantity:number}[];purchasedUnallocatedQuantity?:number;
-    minimumSource?:{warehouseId:string;basis:string};purchaseGlobalUncoveredQuantity?:number;
-    catalogItemId?: string; itemCode?: string; lineId?: string; snapshotVersion?: number;
-    sourceType?: string; orderQuantities?: {orderId:string;quantity:number|string}[]; orderCoverage?: {orderId:string;remainingQuantity:number}[]; workOrderIds?: string[]; expectedShortage?: number; readRevision?: number; orderReferences?: {id:string;orderCode:string}[];
-    itemName: string;
-    quantity: string;
-    unit: string;
-    description: string;
-    warehouseId: string;
-    supplierName: string;
-    attachmentUrl: string;
-    attachmentName?: string;
-    attachmentType?: string;
-    attachmentData?: string;
-  };
   const emptyItem: PurchaseItem = {
     itemName: "",
     quantity: "",
@@ -285,7 +299,7 @@ export function PurchaseView({
   },[requestQuery,requestStatusFilter,requestPerson,requestFrom,requestTo,requestDelay]);
   const requestDateError=reportRangeError(requestFrom,requestTo);
   const [purchaseFiltersOpen,setPurchaseFiltersOpen]=useState(false);
-  const [rows, setRows] = useState<PurchaseItem[]>(()=>initialItems.length?initialItems.map(row=>({...emptyItem,...row,quantity:String(row.quantity),warehouseId:row.minimumSource?row.warehouseId:""})):[{ ...emptyItem }]);
+  const [rows, setRows] = usePurchaseDraftRows("purchase:request:new",initialItems.length?initialItems.map(row=>({...emptyItem,...row,quantity:String(row.quantity),warehouseId:row.minimumSource?row.warehouseId:""})):[{ ...emptyItem }]);
   const [createQuantityServerErrors,setCreateQuantityServerErrors]=useState<Record<string,string>>({});
   const createQuantityIssues=purchaseCreateQuantityIssues(rows);
   const createReviewIssues=[...purchaseItemsReview(rows,warehouses),...createQuantityIssues];
@@ -306,7 +320,8 @@ export function PurchaseView({
   const [editingRequest, setEditingRequest] = useState<PurchaseRequest | null>(
     null,
   );
-  const [editRows, setEditRows] = useState<PurchaseItem[]>([{ ...emptyItem }]);
+  const initialEditRows:PurchaseItem[]=(()=>{try{return editingRequest?JSON.parse(editingRequest.items).map((row:PurchaseItem)=>({...emptyItem,...row,warehouseId:row.warehouseId||editingRequest.warehouseId,supplierName:row.supplierName||editingRequest.supplierName,attachmentUrl:row.attachmentUrl||editingRequest.attachmentUrl})):[{...emptyItem}];}catch{return [{...emptyItem}];}})();
+  const [editRows, setEditRows] = usePurchaseDraftRows(`purchase:request:edit:${editingRequest?.id||"none"}`,initialEditRows);
   const editingRequestIdRef=useRef<string|null>(null);
   editingRequestIdRef.current=editingRequest?.id||null;
   useEffect(()=>()=>{editingRequestIdRef.current=null;},[]);
@@ -395,7 +410,7 @@ export function PurchaseView({
     if(saving||uploading)return;
     if(showForm&&!editingRequest){revealNewRequestForm();return;}
     void requestWorkspaceChange(workspaceRef.current,()=>{
-    setEditingRequest(null);setRows([{...emptyItem}]);
+    setEditingRequest(null);
     setError("");
     setMessage("");
     setDetailRequest(null);
@@ -472,7 +487,7 @@ export function PurchaseView({
         throw new Error(data.error || "ثبت درخواست انجام نشد.");
       }
       setMessage(`درخواست ${data.purchaseRequest?.requestNo || ""} با موفقیت ثبت شد.`);
-      markFormSaved(submittedForm);setShowForm(false);
+      markFormCommitted(submittedForm);markFormSaved(submittedForm);setShowForm(false);
       setRows([{ ...emptyItem }]);
       try { await onChanged(); } catch { setMessage(previous=>previous+" فهرست تازه نشد؛ صفحه را تازه کنید، درخواست را دوباره ثبت نکنید."); }
       setSaving(false);
@@ -502,14 +517,15 @@ export function PurchaseView({
       approvalComment?: string;
       purchasedItems?:PurchasedItemInput[];
     } = { action, id: request.id,...(purchasedItems?{purchasedItems}:{}) };
+    let dialogValues:Record<string,string>|null=null;
     if (action === "approve" || action === "reject" || action === "under-review") {
-      const decision = await openDialog({title: action === "reject" ? "رد درخواست خرید" : action === "under-review" ? "بررسی درخواست خرید" : "تأیید درخواست خرید",
+      const decision = await openDialog({draftId:`purchase:decision:${action}:${request.id}`,title: action === "reject" ? "رد درخواست خرید" : action === "under-review" ? "بررسی درخواست خرید" : "تأیید درخواست خرید",
         description: `درخواست ${request.requestNo} · ${request.subject}`,tone: action === "reject" ? "danger" : "default",
         confirmLabel: action === "reject" ? "ثبت رد درخواست" : action === "under-review" ? "ثبت در حال بررسی" : "تأیید و ارسال به خرید",
         fields: [{name:"reason",label:action === "reject" ? "علت رد درخواست" : action === "under-review" ? "توضیح بررسی (اختیاری)" : "توضیح تأیید (اختیاری)",type:"textarea",required:action === "reject"}]
       });
       if(!decision)return;
-      payload.approvalComment=decision.reason?.trim() || reviewComments[request.id]?.trim() || "";
+      dialogValues=decision;payload.approvalComment=decision.reason?.trim() || reviewComments[request.id]?.trim() || "";
     }
     if (action === "mark-received") {
       try {purchaseReceiptDraft(request);}catch(cause){setError(cause instanceof Error?cause.message:"اقلام این درخواست قابل خواندن نیستند؛ مرجع درخواست را بررسی کنید.");return;}
@@ -532,7 +548,7 @@ export function PurchaseView({
       setError(data.error || "عملیات انجام نشد.");
       throw Error(data.error || "عملیات انجام نشد.");
     }
-    acceptCommitted(committedPurchase(request,action,data) as PurchaseRequest);
+    markFormCommitted(dialogValues);acceptCommitted(committedPurchase(request,action,data) as PurchaseRequest);
     const committedMessage=`تغییر وضعیت درخواست ${request.requestNo} با موفقیت ثبت شد.`;
     setMessage(committedMessage);
     void onChanged().catch(()=>setMessage(previous=>previous+" فهرست تازه نشد؛ وضعیت ثبت‌شده حفظ شد."));
@@ -552,7 +568,7 @@ export function PurchaseView({
       const data=await response.json() as {error?:string;purchaseRequest?:PurchaseRequest;receiptId?:string};
       if(!response.ok)throw Error(data.error||"ثبت دریافت انجام نشد.");
       if(!data.purchaseRequest?.receiptState||!data.receiptId||!data.purchaseRequest.receiptState.receipts.some(receipt=>receipt.id===data.receiptId))throw Error("پاسخ رسید کامل نیست؛ نتیجهٔ ثبت قبلی را بررسی کنید و دوباره ثبت نکنید.");
-      markFormSaved(submittedForm);acceptCommitted(committedPurchase(request,"mark-received",data) as PurchaseRequest);setSelectedReceiptId(data.receiptId);setReceiptEditing(false);
+      markFormCommitted(submittedForm);markFormSaved(submittedForm);acceptCommitted(committedPurchase(request,"mark-received",data) as PurchaseRequest);setSelectedReceiptId(data.receiptId);setReceiptEditing(false);
       setMessage("این دریافت ثبت شد؛ اصل درخواست محفوظ است. رسید و گردش‌های دقیق در پایین نمایش داده می‌شوند.");
       void onChanged().catch(()=>setMessage(previous=>previous+" فهرست تازه نشد؛ رسید ثبت‌شده حفظ شد."));
     } catch(cause){setError(cause instanceof Error?cause.message:"ثبت دریافت انجام نشد.");}
@@ -564,7 +580,7 @@ export function PurchaseView({
     if(!response.ok)throw Error(data.error||"دریافت رسید عملیات انجام نشد.");
     const request=data.requests?.find(row=>row.id===result.documentId),receipt=request?.receiptState?.receipts.find(row=>row.operationKey===result.requestKey&&row.receivedByUserId===currentUser.id);
     if(!request||!receipt)throw Error("رسید دقیق این عملیات در دسترس نیست؛ دوباره ثبت نکنید و مرجع عملیات را بررسی کنید.");
-    acceptCommitted(request);setDetailRequest(request);setReceiptEditing(false);setSelectedReceiptId(receipt.id);
+    commitDraft(`purchase:receipt:${request.id}`);acceptCommitted(request);setDetailRequest(request);setReceiptEditing(false);setSelectedReceiptId(receipt.id);
   };
   const refreshMinimumEdit=async()=>{
     if(!editingRequest||sourceRefreshing)return;
@@ -590,16 +606,9 @@ export function PurchaseView({
       parsed = JSON.parse(request.items);
       if(!Array.isArray(parsed)||!parsed.length||parsed.some(row=>!row||typeof row!=="object"))throw Error();
     } catch {setError("اقلام درخواست قابل خواندن نیستند؛ فرم باز شما حفظ شد.");return;}
-    const normalized = parsed.map((row) => ({
-      ...emptyItem,
-      ...row,
-      warehouseId: row.warehouseId || request.warehouseId,
-      supplierName: row.supplierName || request.supplierName,
-      attachmentUrl: row.attachmentUrl || request.attachmentUrl,
-    }));
     void requestWorkspaceChange(workspaceRef.current,()=>{setShowForm(false);
     setEditingRequest(request);
-    setEditRows(normalized.length ? normalized : [{ ...emptyItem }]);
+    // The record-scoped hook restores editable values over this freshly read request.
     setError("");setMessage("");
     requestAnimationFrame(()=>editFormRef.current?.scrollIntoView({behavior:"smooth",block:"start"}));
     });
@@ -661,7 +670,7 @@ export function PurchaseView({
       const data = (await response.json()) as { error?: string };
       if (!response.ok)
         throw new Error(data.error || "ویرایش درخواست انجام نشد.");
-      markFormSaved(submittedForm);
+      markFormCommitted(submittedForm);markFormSaved(submittedForm);
       setMessage(`ویرایش درخواست ${editingRequest.requestNo} ثبت شد.`);
       setEditingRequest(null);
       try{await onChanged();}catch{setMessage(previous=>previous+" فهرست تازه نشد؛ ویرایش را دوباره ثبت نکنید.");}
@@ -961,7 +970,7 @@ export function PurchaseView({
       <label><span>واحد <span className="field-required" aria-hidden="true">*</span></span>{row.catalogItemId?<select disabled value={row.unit}>{[row.unit].map(unit=><option key={unit}>{unit}</option>)}</select>:<><input className="purchase-item-unit" aria-label={`واحد قلم ${index+1}`} list={`purchase-units-${creating?'new':'edit'}-${index}`} readOnly={!freeEditable} value={row.unit} onChange={event=>setField('unit',event.currentTarget.value)} required placeholder="واحد کالا"/><datalist id={`purchase-units-${creating?'new':'edit'}-${index}`}>{purchaseUnits.map(unit=><option key={unit} value={unit}/>)}</datalist></>}</label>
       <label><span>انبار مقصد <span className="field-required" aria-hidden="true">*</span></span><select disabled={Boolean(row.minimumSource)} value={row.warehouseId} onChange={event=>setField('warehouseId',event.currentTarget.value)} required><option value="">انتخاب انبار مقصد</option>{warehouses.filter(warehouse=>warehouse.isActive&&(row.sourceType!=="production_shortage"||warehouse.shortageAuthorized===true)).map(warehouse=><option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select></label>
       <label>تأمین‌کننده <small>(اختیاری)</small><input value={row.supplierName} onChange={event=>setField('supplierName',event.currentTarget.value)} placeholder="نام تأمین‌کننده"/></label>
-      <label className="purchase-file-field">{uploading?"در حال بارگذاری…":row.attachmentData||row.attachmentUrl?"تغییر پیوست":"بارگذاری پیوست"}<input type="file" disabled={saving||uploading>0} onChange={event=>void uploadLineAttachment(event.currentTarget.files?.[0],index,update)}/></label>
+      <label className="purchase-file-field">{uploading?"در حال بارگذاری…":row.attachmentData||row.attachmentUrl?"تغییر پیوست":"بارگذاری پیوست"}<input type="file" name={`purchaseAttachment_${index}`} disabled={saving||uploading>0} onChange={event=>void uploadLineAttachment(event.currentTarget.files?.[0],index,update)}/></label>
       {(row.attachmentData||row.attachmentUrl||row.attachmentName)&&<div className="purchase-line-attachment"><PurchaseAttachment data={row.attachmentData} url={row.attachmentUrl} name={row.attachmentName}/><button type="button" className="secondary small-action" onClick={event=>{update(all=>all.map((item,i)=>i===index?{...item,attachmentData:'',attachmentName:'',attachmentType:'',attachmentUrl:''}:item));event.currentTarget.form?.dispatchEvent(new Event('bpa:form-unsaved',{bubbles:true}));}}>برداشتن پیوست این قلم</button></div>}
       <label className="purchase-line-description">توضیحات کالا <small>(اختیاری)</small><input value={row.description} onChange={event=>setField('description',event.currentTarget.value)} placeholder="مدل، مشخصات یا توضیحات لازم برای خرید"/></label>
       {allRows.length>1&&<button type="button" className="row-delete" aria-label={`حذف قلم ${index+1}`} onClick={event=>{update(all=>all.filter((_,i)=>i!==index));event.currentTarget.form?.dispatchEvent(new Event('bpa:form-unsaved',{bubbles:true}));}}>حذف قلم</button>}
@@ -1136,7 +1145,7 @@ export function PurchaseView({
       </article>
       }
       {showForm && isRequester && (
-        <form
+        <DraftForm draftId="purchase:request:new"
           ref={createFormRef} noValidate id="purchase-new-request"
           className={`panel purchase-form${showForm ? " purchase-form-open" : ""}`}
           onSubmit={submit}
@@ -1192,10 +1201,10 @@ export function PurchaseView({
               {saving ? "در حال ثبت…" : "ارسال برای تأیید"}
             </button>
           </div>
-        </form>
+        </DraftForm>
       )}
       {editingRequest && (
-        <form
+        <DraftForm draftId={`purchase:request:edit:${editingRequest.id}`}
           key={editingRequest.id} ref={editFormRef} noValidate className="panel purchase-form purchase-edit-form"
           onSubmit={saveEdit}
         >
@@ -1253,7 +1262,7 @@ export function PurchaseView({
               {sourceRefreshing?"در حال تازه‌سازی مبنای کسری…":saving ? "در حال ذخیره…" : "ذخیره تغییرات"}
             </button>
           </div>
-        </form>
+        </DraftForm>
       )}
       {detailRequest && (
         <DetailDrawer title={`درخواست خرید ${detailRequest.requestNo}`} busy={saving || uploading > 0} onClose={()=>closeReceiptContext(true)}><article className="panel purchase-detail">
@@ -1432,7 +1441,27 @@ export function PurchaseView({
       {['create','edit-request','under-review','approve','reject','start-purchase','await-confirmation','mark-purchased','mark-received'].map(action=><OperationRecovery key={action} endpoint="/api/purchase-requests" userId={currentUser.id} action={action}
         title={{create:'نتیجه ثبت قبلی خرید','edit-request':'نتیجه ویرایش قبلی خرید','under-review':'نتیجه بررسی قبلی خرید',approve:'نتیجه تأیید قبلی خرید',reject:'نتیجه رد قبلی خرید','start-purchase':'نتیجه شروع خرید','await-confirmation':'نتیجه وضعیت منتظر تأیید','mark-purchased':'نتیجه ثبت انجام خرید','mark-received':'نتیجه تحویل قبلی خرید'}[action]}
         canCancel={action==='under-review'?canApprovePurchase:userCan(currentUser,'purchase',['approve','reject'].includes(action)?'approve':action==='edit-request'?'edit':'record')}
-        onResolved={async(result)=>{setError('');if(result.status==='committed'){if(action==='mark-received'){try{await recoverReceipt(result as {documentId:string;requestKey?:string});}catch(cause){setError(cause instanceof Error?cause.message:'رسید عملیات قابل خواندن نیست؛ دوباره ثبت نکنید.');}}if(action==='mark-purchased')setPurchaseCompletion(null);if(action==='create'){markFormSaved(createFormRef.current);setShowForm(false);setRows([{...emptyItem}]);}if(action==='edit-request'){markFormSaved(editFormRef.current);setEditingRequest(null);}setMessage('رسید عملیات خرید تأیید شد؛ دوباره ثبت نکنید.');const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>previous+' '+warning);}}}/>)}
+        onResolved={async(result)=>{
+          setError('');if(result.status!=='committed')return;
+          if(action==='mark-received'){
+            try{await recoverReceipt(result as {documentId:string;requestKey?:string});}
+            catch(cause){setError(cause instanceof Error?cause.message:'رسید عملیات قابل خواندن نیست؛ دوباره ثبت نکنید.');}
+          }
+          if(action==='mark-purchased'){
+            commitDraft(`purchase:completion:${result.documentId}`);
+            if(purchaseCompletion?.id===result.documentId)setPurchaseCompletion(null);
+          }
+          if(action==='create'){
+            commitDraft('purchase:request:new');markFormSaved(createFormRef.current);setShowForm(false);
+          }
+          if(action==='edit-request'){
+            commitDraft(`purchase:request:edit:${result.documentId}`);
+            if(editingRequest?.id===result.documentId){markFormSaved(editFormRef.current);setEditingRequest(null);}
+          }
+          if(['under-review','approve','reject'].includes(action))commitDraft(`purchase:decision:${action}:${result.documentId}`);
+          setMessage('رسید عملیات خرید تأیید شد؛ دوباره ثبت نکنید.');
+          const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>previous+' '+warning);
+        }}/>) }
       {purchaseCompletion&&<PurchaseCompletionEditor key={purchaseCompletion.id} request={purchaseCompletion} busy={saving} onCancel={()=>setPurchaseCompletion(null)} onSubmit={items=>changeStatus(purchaseCompletion,'mark-purchased',items)}/>}
       {!detailRequest && dialogNode}
     </section>

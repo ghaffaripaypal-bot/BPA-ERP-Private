@@ -1,4 +1,6 @@
 "use client";
+import {DraftForm,useDraftState,useDraftActions} from "../FormDraft";
+import {markFormCommitted} from "../../lib/form-draft-events.mjs";
 import {formatEventTime} from '../../lib/locale-format.mjs';
 import {authorizedPrint} from '../../lib/access-output-client.mjs';
 
@@ -183,6 +185,17 @@ import {ProductionSupplyPanel,XLSX,loadXlsx,writeRtlWorkbook,ActionDialog,useAct
 import {QcSourceImport,AuditReport,ManualAttendance,BankReconciliationPanel,FinanceCounterpartyPicker,FinanceCounterpartiesPanel,PhysicalPackagingPanel,SterileCasePanel,AssemblyOpeningStock,ComponentProcessing,FlowReconciliationReport,ReadyProductPackaging,InjectionBatchForm,CatalogIdentityPanel,PersonnelSummary,ProductionKpiScopePanel,OperationFeedback,maintenanceTableLabels,emptyProductionInspection,isOperationalQcTemplate,useMasterDefinitions,moldOptions,injectionMaterials,colorOptions,scrapReasonOptions,partsForModule,catalogProductForPlan,qcChecklist,MAX_ATTACHMENT_BYTES,uploadPrivateAttachment,deliverSignedSmsRelay,workflowTabs,formatJalaliDateTime,jalaliMonthHasEnded,jalaliDateRange,PayrollPeriodPicker,JalaliMonthPicker,OperationDetails,effectiveWorkMinutes,parseBomQuantity,bomLineUnit,normalizeMaterialKey,normalizeMaterialUnit,convertMaterialQuantity,calculateMaterialNeeds,isPackagingBomLine} from './WorkspacePrivate';
 
 
+type DeliveryValues=Record<string,{inventoryItemId:string;quantity:string;removed?:boolean}>;
+type CancellationValues=Record<string,{reason:string;confirmation:string}>;
+function RequestDraftValues({request,onDelivery,onReasons,onCancellation,children}:{request:CleanroomMaterialRequest;onDelivery:React.Dispatch<React.SetStateAction<DeliveryValues>>;onReasons:React.Dispatch<React.SetStateAction<Record<string,string>>>;onCancellation:React.Dispatch<React.SetStateAction<CancellationValues>>;children:(values:{deliveryDraft:DeliveryValues;setDeliveryDraft:React.Dispatch<React.SetStateAction<DeliveryValues>>;closedOrderReasons:Record<string,string>;setClosedOrderReasons:React.Dispatch<React.SetStateAction<Record<string,string>>>;cancelDrafts:CancellationValues;setCancelDrafts:React.Dispatch<React.SetStateAction<CancellationValues>>})=>React.ReactNode}){
+ const [deliveryDraft,setDeliveryDraft]=useDraftState<DeliveryValues>(`cleanroom:delivery:${request.id}`,"lines",{});
+ const [closedOrderReasons,setClosedOrderReasons]=useDraftState<Record<string,string>>(`cleanroom:delivery:${request.id}`,"closedOrderReasons",{});
+ const [cancelDrafts,setCancelDrafts]=useDraftState<CancellationValues>(`cleanroom:cancel:${request.id}`,"values",{});
+ useEffect(()=>{onDelivery(all=>{const next={...all};for(const line of request.lines)delete next[line.id];return {...next,...deliveryDraft};});},[deliveryDraft,request.id,onDelivery]);
+ useEffect(()=>{onReasons(all=>({...all,[request.id]:closedOrderReasons[request.id]||""}));},[closedOrderReasons,request.id,onReasons]);
+ useEffect(()=>{onCancellation(all=>({...all,[request.id]:cancelDrafts[request.id]||{reason:"",confirmation:""}}));},[cancelDrafts,request.id,onCancellation]);
+ return children({deliveryDraft,setDeliveryDraft,closedOrderReasons,setClosedOrderReasons,cancelDrafts,setCancelDrafts});
+}
 export function CleanroomRequestsView({
   currentUser,
   products,
@@ -216,10 +229,12 @@ export function CleanroomRequestsView({
   focusRequestId?: string;
   focusToken?: number;
 }) {
-  const [requestRows, setRequestRows] = useState([
+  const cancelForms=useRef<Record<string,HTMLFormElement|null>>({});
+  const [requestRows, setRequestRows] = useDraftState("cleanroom:request:new","rows",[
     { id: "row-1", inventoryItemId: "" },
   ]);
-  const [nextRowNumber, setNextRowNumber] = useState(2);
+  const requestDraftActions=useDraftActions("cleanroom:request:new");
+  const [nextRowNumber, setNextRowNumber] = useDraftState("cleanroom:request:new","nextRowNumber",2);
   const [deliveryDraft, setDeliveryDraft] = useState<
     Record<string, { inventoryItemId: string; quantity: string; removed?: boolean }>
   >({});
@@ -271,8 +286,8 @@ export function CleanroomRequestsView({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const [productId, setProductId] = useState("");
-  const [selectedModule, setSelectedModule] = useState("");
+  const [productId, setProductId] = useDraftState("cleanroom:request:new","productId","");
+  const [selectedModule, setSelectedModule] = useDraftState("cleanroom:request:new","module","");
   const [printRequest, setPrintRequest] = useState<CleanroomMaterialRequest | null>(null);
   // Cleanroom requests are intentionally inventory-first: the requester chooses
   // from the complete live Cleanroom stock list. Product/module filtering belongs
@@ -311,8 +326,8 @@ export function CleanroomRequestsView({
     try{
       const response=await operationFetch('/api/cleanroom-material-requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'cancel',requestId:request.id,reason:cancelDrafts[request.id]?.reason||'',confirmation:cancelDrafts[request.id]?.confirmation||'',expectedStatus:request.status,expectedLines:request.lines.map(line=>({id:line.id,deliveredQty:line.deliveredQty}))})},currentUser.id);
       const result=await response.json();if(!response.ok)throw Error(result.error||'لغو مانده انجام نشد.');
-      setDeliveryDraft(all=>clearDeliveredDraft(all,request.lines) as typeof all);markFormSaved(deliveryForms.current[request.id]);
-      setMessage('فقط مانده درخواست لغو شد؛ تحویل‌های قبلی و موجودی تغییر نکردند.');
+      setDeliveryDraft(all=>clearDeliveredDraft(all,request.lines) as typeof all);markFormCommitted(deliveryForms.current[request.id]);markFormSaved(deliveryForms.current[request.id]);
+      markFormCommitted(cancelForms.current[request.id]);setMessage('فقط مانده درخواست لغو شد؛ تحویل‌های قبلی و موجودی تغییر نکردند.');
       const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
     }catch(e){setError(e instanceof Error?e.message:'لغو مانده انجام نشد.');}finally{operationBusy.current=false;setSaving(false);}
   };
@@ -344,7 +359,7 @@ export function CleanroomRequestsView({
       setMessage("درخواست قطعات کلین‌روم ثبت و برای مسئول انبار ارسال شد.");
       setRequestRows([{ id: "row-1", inventoryItemId: "" }]);
       setNextRowNumber(2);
-      formElement.reset();markFormSaved(formElement);
+      markFormCommitted(formElement);formElement.reset();markFormSaved(formElement);
       const warning=await refreshCommittedRecord(onChanged);
       if(warning)setMessage(previous=>`${previous} ${warning}`);
     } catch (requestError) {
@@ -388,7 +403,7 @@ export function CleanroomRequestsView({
       if (!response.ok) throw new Error(data.error || "ثبت تحویل انجام نشد.");
       setMessage(fulfillments.some(row=>row.quantity !== "") ? "تحویل ثبت شد؛ از کلین‌روم کسر و به موجودی مونتاژ اضافه شد." : "کنارگذاشتن اقلام پیش از تحویل ثبت شد.");
       setDeliveryDraft(all=>clearDeliveredDraft(all,request.lines) as typeof all);
-      markFormSaved(deliveryForms.current[request.id]);
+      markFormCommitted(deliveryForms.current[request.id]);markFormSaved(deliveryForms.current[request.id]);
       setTimeout(()=>markFormSaved(deliveryForms.current[request.id]),0);
       const warning=await refreshCommittedRecord(onChanged);
       if(warning)setMessage(previous=>`${previous} ${warning}`);
@@ -437,22 +452,22 @@ export function CleanroomRequestsView({
         </span>
       </div>
       <OperationRecovery endpoint="/api/cleanroom-material-requests" userId={currentUser.id} canCancel={canCreate} title="نتیجه درخواست قبلی کلین‌روم" onResolved={async(result)=>{
-        setError("");if(result.status==="committed")setMessage("درخواست قبلی ثبت شده است؛ دوباره ثبت نکنید.");
+        setError("");if(result.status==="committed"){requestDraftActions.commit();setRequestRows([{id:"row-1",inventoryItemId:""}]);setMessage("درخواست قبلی ثبت شده است؛ دوباره ثبت نکنید.");}
         const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
       }} />
       <OperationRecovery endpoint="/api/cleanroom-material-requests" userId={currentUser.id} action="deliver" canCancel={canDeliver} title="نتیجه تحویل قبلی کلین‌روم" onResolved={async(result)=>{
         setError("");if(result.status==="committed"){
           const request=requests.find(row=>row.id===result.documentId);
-          if(request){setDeliveryDraft(all=>clearDeliveredDraft(all,request.lines) as typeof all);markFormSaved(deliveryForms.current[request.id]);}
+          if(request){setDeliveryDraft(all=>clearDeliveredDraft(all,request.lines) as typeof all);markFormCommitted(deliveryForms.current[request.id]);markFormSaved(deliveryForms.current[request.id]);}
           setMessage("تحویل قبلی ثبت شده است؛ دوباره ثبت نکنید.");
         }const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
       }} />
       <OperationRecovery endpoint="/api/cleanroom-material-requests" userId={currentUser.id} action="cancel" canCancel={canCancel} title="نتیجه لغو ماندهٔ قبلی کلین‌روم" onResolved={async(result)=>{
-        setError("");if(result.status==="committed")setMessage("لغو مانده قبلاً ثبت شده است؛ دوباره ثبت نکنید.");
+        setError("");if(result.status==="committed"){markFormCommitted(cancelForms.current[result.documentId]);markFormCommitted(deliveryForms.current[result.documentId]);setMessage("لغو مانده قبلاً ثبت شده است؛ دوباره ثبت نکنید.");}
         const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
       }} />
       {canCreate && (
-        <form ref={requestFormRef} className="panel production-plan-form" onSubmit={createRequest}>
+        <DraftForm draftId="cleanroom:request:new" ref={requestFormRef} className="panel production-plan-form" onSubmit={createRequest}>
           <fieldset className="warehouse-field-lock" disabled={saving}>
           <div className="panel-head">
             <div>
@@ -530,7 +545,7 @@ export function CleanroomRequestsView({
             </button>
           </div>
           </fieldset>
-        </form>
+        </DraftForm>
       )}
       {error && <div role="alert" className="form-error">{readableError(error)}</div>}
       {message && <div role="status" className="profile-success">{message}</div>}
@@ -560,7 +575,7 @@ export function CleanroomRequestsView({
       {requests.some(hasDeliveryDraft) && <p className="form-hint" role="status">درخواست‌های دارای مقدارِ تحویل ثبت‌نشده هنگام جست‌وجو و تغییر فیلتر هم دیده می‌شوند تا پیش‌نویس از دست نرود.</p>}
       <div className="request-board">
         {filteredRequests.filter((request,index)=>index<visibleRequestCount || hasDeliveryDraft(request)).map((request) => (
-          <details className={`panel table-panel cleanroom-request-card${request.id===focusRequestId?" notification-target-row":""}`} key={request.id} id={`cleanroom-request-${request.id}`}>
+          <RequestDraftValues key={request.id} request={request} onDelivery={setDeliveryDraft} onReasons={setClosedOrderReasons} onCancellation={setCancelDrafts}>{({deliveryDraft,setDeliveryDraft,closedOrderReasons,setClosedOrderReasons,cancelDrafts,setCancelDrafts})=>(<details className={`panel table-panel cleanroom-request-card${request.id===focusRequestId?" notification-target-row":""}`} key={request.id} id={`cleanroom-request-${request.id}`}>
             <summary className="panel-head" tabIndex={0}>
               <div>
                 <h3>
@@ -582,7 +597,7 @@ export function CleanroomRequestsView({
             <button type="button" className="secondary no-print" onClick={() => setPrintRequest(request)}>پیش‌نمایش چاپ درخواست</button>
             {userCan(currentUser,'cleanroom-requests','edit')&&request.status!=='cancelled'&&(request.requestedByUserId===currentUser.id||isQaOwner(currentUser)||/مدیر تولید|مدیر کل|ادمین سیستم/.test(currentUser.roleTitle))&&<CleanroomRequestEditor request={request} userId={currentUser.id} stock={cleanroomStock} bomLines={bomLines} onSaved={onChanged} DatePicker={JalaliDatePicker}/>}
             {['closed','cancelled'].includes(request.productionOrderStatus||'')&&['requested','partially_delivered'].includes(request.status)&&<p className="notice" role="status">دستور مرتبط <bdi dir="ltr">{request.orderCode}</bdi> بسته یا لغو شده، اما این درخواست باز است. واقعیت تحویل باید بررسی شود؛ بدون تحویل واقعی آن را تحویل‌شده نکنید. مدیر مجاز می‌تواند فقط مانده را با ثبت علت لغو کند.</p>}
-            <form ref={node=>{deliveryForms.current[request.id]=node;}} onSubmit={event=>{event.preventDefault();void deliver(request);}} aria-label={`تحویل ${request.requestNo}`}>
+            <DraftForm draftId={`cleanroom:delivery:${request.id}`} ref={node=>{deliveryForms.current[request.id]=node;}} onSubmit={event=>{event.preventDefault();void deliver(request);}} aria-label={`تحویل ${request.requestNo}`}>
             <div className="responsive-table" data-review-target="delivery-start">
               <SortableTable>
                 <thead>
@@ -710,9 +725,9 @@ export function CleanroomRequestsView({
               </div>
               </>
             )}
-            </form>
-            {canCancel&&['requested','partially_delivered'].includes(request.status)&&<details className="panel no-print"><summary>لغو فقط مانده درخواست</summary><p>تحویل‌های ثبت‌شده، مصرف و موجودی تغییر نمی‌کنند. شماره درخواست را برای تأیید وارد کنید: <bdi dir="ltr">{request.requestNo}</bdi></p><label>علت لغو مانده<textarea maxLength={1000} value={cancelDrafts[request.id]?.reason||''} onChange={event=>{const value=event.currentTarget.value;setCancelDrafts(all=>({...all,[request.id]:{confirmation:all[request.id]?.confirmation||'',reason:value}}));}}/></label><label>شماره درخواست برای تأیید<input dir="ltr" value={cancelDrafts[request.id]?.confirmation||''} onChange={event=>{const value=event.currentTarget.value;setCancelDrafts(all=>({...all,[request.id]:{reason:all[request.id]?.reason||'',confirmation:value}}));}}/></label><button type="button" className="danger" disabled={saving||(cancelDrafts[request.id]?.reason||'').trim().length<5||cancelDrafts[request.id]?.confirmation!==request.requestNo} onClick={()=>void requestFormContextChange(deliveryForms.current[request.id],()=>void cancelRemainder(request),false)}>لغو مانده با ثبت سابقه</button></details>}
-          </details>
+            </DraftForm>
+            {canCancel&&['requested','partially_delivered'].includes(request.status)&&<details className="panel no-print"><summary>لغو فقط مانده درخواست</summary><DraftForm draftId={`cleanroom:cancel:${request.id}`} ref={node=>{cancelForms.current[request.id]=node;}} onSubmit={event=>event.preventDefault()}><p>تحویل‌های ثبت‌شده، مصرف و موجودی تغییر نمی‌کنند. شماره درخواست را برای تأیید وارد کنید: <bdi dir="ltr">{request.requestNo}</bdi></p><label>علت لغو مانده<textarea maxLength={1000} value={cancelDrafts[request.id]?.reason||''} onChange={event=>{const value=event.currentTarget.value;setCancelDrafts(all=>({...all,[request.id]:{confirmation:all[request.id]?.confirmation||'',reason:value}}));}}/></label><label>شماره درخواست برای تأیید<input dir="ltr" value={cancelDrafts[request.id]?.confirmation||''} onChange={event=>{const value=event.currentTarget.value;setCancelDrafts(all=>({...all,[request.id]:{reason:all[request.id]?.reason||'',confirmation:value}}));}}/></label><button type="button" className="danger" disabled={saving||(cancelDrafts[request.id]?.reason||'').trim().length<5||cancelDrafts[request.id]?.confirmation!==request.requestNo} onClick={()=>void requestFormContextChange(deliveryForms.current[request.id],()=>void cancelRemainder(request),false)}>لغو مانده با ثبت سابقه</button></DraftForm></details>}
+          </details>)}</RequestDraftValues>
         ))}
       </div>
       <div className="warehouse-stock-pagination" role="status"><span>{formatNumber(filteredRequests.filter((request,index)=>index<visibleRequestCount || hasDeliveryDraft(request)).length)} از {formatNumber(filteredRequests.length)} درخواست</span>

@@ -25,12 +25,16 @@ test("UX-009 mutation warehouse contexts start empty and block missing selection
 test("UX-010 multi-product, multi-plan, and multi-order mutations do not invent first-record context", async () => {
   const [moduleForm,productionPlan,workOrdersView,bomView,formsView]=await Promise.all(['ModuleForm','ProductionPlan','ProductionOrdersView','BomView','FormsViewContent'].map(readWorkspace));
   const products=[{id:'fixture-product',name:'محصول آزمون'}];
+  // Exercise a fresh, fully hydrated form with no restored draft. Restoration
+  // itself is covered by the real component browser tests.
+  const cleanModule={moduleDraft:{hydrating:false,hasDraft:false},autoRestoredContext:{current:null},productName:'',module:''};
+  const cleanWorkflow={draftHydrating:false,workflowDraft:{hydrating:false,hasDraft:false}};
   assert.equal(workspaceState('ModuleForm','productName',{moduleProducts:products}),'');
-  assert.equal(workspaceSelectionAfterEffects('ModuleForm','productName',{moduleProducts:products}),'');
-  assert.equal(workspaceSelectionAfterEffects('ModuleForm','module',{moduleOptions:['مرحله آزمون']}),'');
-  assert.equal(workspaceSelectionAfterEffects('ModuleForm','module',{moduleOptions:['مرحله آزمون']},'مرحله آزمون'),'مرحله آزمون','an allowed explicit module survives refresh');
+  assert.equal(workspaceSelectionAfterEffects('ModuleForm','productName',{...cleanModule,moduleProducts:products}),'');
+  assert.equal(workspaceSelectionAfterEffects('ModuleForm','module',{...cleanModule,moduleOptions:['مرحله آزمون']}),'');
+  assert.equal(workspaceSelectionAfterEffects('ModuleForm','module',{...cleanModule,moduleOptions:['مرحله آزمون']},'مرحله آزمون'),'مرحله آزمون','an allowed explicit module survives refresh');
   let latestProduct=products[0].name;
-  workspaceEffect('ModuleForm','setProductName', {moduleProducts:products,productName:'old-invalid-product',setProductName:next=>{latestProduct=typeof next==='function'?next(latestProduct):next;}});
+  workspaceEffect('ModuleForm','setProductName', {...cleanModule,moduleProducts:products,productName:'old-invalid-product',setProductName:next=>{latestProduct=typeof next==='function'?next(latestProduct):next;}});
   assert.equal(latestProduct,products[0].name,'a queued invalid-context effect cannot overwrite a later explicit product choice');
   assert.doesNotMatch(moduleForm,/setProductName\(moduleProducts\[0\]\.name\)/);
   const plans=[{id:'fixture-plan',status:'active'}],productionOrders=[{id:'fixture-order',status:'released',planId:'fixture-plan'}];
@@ -39,8 +43,8 @@ test("UX-010 multi-product, multi-plan, and multi-order mutations do not invent 
   assert.equal(workspaceState('FormsViewContent','selectedOrderId',{productionOrders,initialOrderId:'fixture-order'}),'fixture-order','an explicit released-order deep link remains supported');
   assert.equal(workspaceBinding('FormsViewContent','selectedOrder',{productionOrders,selectedOrderId:''}),undefined);
   assert.equal(workspaceBinding('FormsViewContent','selectedPlan',{formType:'qc',selectedOrder:undefined,plans,selectedPlanId:''}),undefined);
-  assert.equal(workspaceSelectionAfterEffects('FormsViewContent','selectedPlanId',{plans}),'');
-  assert.equal(workspaceSelectionAfterEffects('FormsViewContent','selectedOrderId',{productionOrders,initialOrderId:''}),'');
+  assert.equal(workspaceSelectionAfterEffects('FormsViewContent','selectedPlanId',{...cleanWorkflow,plans}),'');
+  assert.equal(workspaceSelectionAfterEffects('FormsViewContent','selectedOrderId',{...cleanWorkflow,productionOrders,initialOrderId:''}),'');
   assert.match(formsView,/<option value="">[^<]*(?:برنامه|دستور)/);
   assert.match(formsView,/contextReady/);
   let requests=0,errors=[];

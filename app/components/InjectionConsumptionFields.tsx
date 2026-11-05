@@ -1,11 +1,11 @@
 "use client";
+import {useDraftState} from './FormDraft';
 import {NumericInput} from './NumericInput';
-import {useState} from 'react';
 import {injectionConsumption} from '../lib/injection-consumption.mjs';
 type Basis={version:1;pieceWeightGrams:number|string;cavities:number|string;shots:number|string;runnerScrapKg?:number;clumpKg?:number};
-export function InjectionConsumptionFields({totalCount,acceptedCount,scrapCount,maxKg,initial,syncUntouchedInitial=false,onTotal}:{totalCount:number;acceptedCount:number;scrapCount:number;maxKg?:number;initial?:Basis;syncUntouchedInitial?:boolean;onTotal?:(n:number)=>void}){
- const [piece,setPiece]=useState(String(initial?.pieceWeightGrams??'')),[cavities,setCavities]=useState(String(initial?.cavities??'')),[shots,setShots]=useState(String(initial?.shots??'')),[runners,setRunners]=useState(String((initial?.runnerScrapKg??0)*1000)),[purge,setPurge]=useState(String((initial?.clumpKg??0)*1000));
- const [edited,setEdited]=useState({piece:false,runners:false});
+export function InjectionConsumptionFields({totalCount,acceptedCount,scrapCount,maxKg,initial,syncUntouchedInitial=false,onTotal,draftScope=""}:{totalCount:number;acceptedCount:number;scrapCount:number;maxKg?:number;initial?:Basis;syncUntouchedInitial?:boolean;draftScope?:string;onTotal?:(n:number)=>void}){
+ const [piece,setPiece]=useDraftState('', `injectionConsumption:${draftScope}:piece`, String(initial?.pieceWeightGrams??'')),[cavities,setCavities]=useDraftState('', `injectionConsumption:${draftScope}:cavities`, String(initial?.cavities??'')),[shots,setShots]=useDraftState('', `injectionConsumption:${draftScope}:shots`, String(initial?.shots??'')),[runners,setRunners]=useDraftState('', `injectionConsumption:${draftScope}:runners`, String((initial?.runnerScrapKg??0)*1000)),[purge,setPurge]=useDraftState('', `injectionConsumption:${draftScope}:purge`, String((initial?.clumpKg??0)*1000));
+ const [edited,setEdited]=useDraftState('', `injectionConsumption:${draftScope}:edited`, {piece:false,runners:false});
  const pieceValue=syncUntouchedInitial&&!edited.piece?String(initial?.pieceWeightGrams??''):piece;
  const runnerValue=syncUntouchedInitial&&!edited.runners?String((initial?.runnerScrapKg??0)*1000):runners;
  const basis={version:1,pieceWeightGrams:pieceValue,cavities,shots,runnerScrapKg:Number(runnerValue)/1000,clumpKg:Number(purge)/1000};

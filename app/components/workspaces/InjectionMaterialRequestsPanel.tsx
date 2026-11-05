@@ -1,4 +1,6 @@
 "use client";
+import {DraftForm} from "../FormDraft";
+import {markFormCommitted} from "../../lib/form-draft-events.mjs";
 import {NumericInput} from '../NumericInput';
 import {formatBusinessDate} from '../../lib/locale-format.mjs';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
@@ -261,7 +263,7 @@ export function InjectionMaterialRequestsPanel({
       const data = (await response.json()) as { error?: string };
       if (!response.ok)
         throw new Error(data.error || "ثبت درخواست مواد انجام نشد.");
-      formElement.reset();
+      markFormCommitted(formElement);formElement.reset();
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "ثبت درخواست مواد انجام نشد.");
@@ -277,8 +279,10 @@ export function InjectionMaterialRequestsPanel({
     const suggested =
       action === "approve" ? row.requestedKg : row.deliveredKg - row.consumedKg;
     let entered = suggested;
+    let dialogValues:Record<string,string>|null=null;
     if (action !== "return-remainder") {
       const values = await openDialog({
+        draftId:`injection:material-request:${action}:${row.id}`,
         title:
           action === "approve"
             ? "تأیید وزن درخواست مواد"
@@ -298,7 +302,7 @@ export function InjectionMaterialRequestsPanel({
         ],
       });
       if (!values) return;
-      entered = Number(values.weight);
+      dialogValues=values;entered = Number(values.weight);
       if (!Number.isFinite(entered) || entered <= 0) {
         setError("وزن باید عددی بزرگ‌تر از صفر باشد.");
         return;
@@ -320,7 +324,7 @@ export function InjectionMaterialRequestsPanel({
       setError(data.error || "عملیات درخواست مواد انجام نشد.");
       return;
     }
-    await load();
+    markFormCommitted(dialogValues);await load();
   };
   const statusLabel: Record<string, string> = {
     requested: "در انتظار تأیید انبار",
@@ -348,7 +352,7 @@ export function InjectionMaterialRequestsPanel({
       </div>
       {deliveryRow&&<InjectionMaterialDeliveryDialog key={deliveryRow.id} row={deliveryRow} materials={materials} userId={currentUser.id} onClose={()=>setDeliveryRow(null)} onCommitted={load}/>}
       {canCreate && (
-        <form className="warehouse-form" onSubmit={submit}>
+        <DraftForm draftId="injection:material-request:new" className="warehouse-form" onSubmit={submit}>
           <label>ردیف برنامهٔ تأییدشدهٔ تزریق<select name="programRowId" onChange={e=>{const p=programOptions.find(p=>p.id===e.target.value),f=e.currentTarget.form;if(p&&f){const machine=f.elements.namedItem("machineCode") as HTMLSelectElement|null,mold=f.elements.namedItem("moldCode") as HTMLSelectElement|null;if(machine)machine.value=p.machineCode;if(mold)mold.value=p.moldCode;}}}><option value="">انتخاب برنامه؛ درخواست قدیمیِ مستقل فقط بدون برنامهٔ متصل مجاز است</option>{programOptions.map(p=><option key={p.id} value={p.id}>{p.machineCode} · {p.partName} · {formatBusinessDate(p.startDate)} تا {formatBusinessDate(p.endDate)}</option>)}</select></label>
           <div className="fields four">
             <JalaliDatePicker
@@ -456,7 +460,7 @@ export function InjectionMaterialRequestsPanel({
               {saving ? "در حال ثبت…" : "ارسال درخواست به انبار"}
             </button>
           </div>
-        </form>
+        </DraftForm>
       )}
       {error && <div className="form-error">{readableError(error)}</div>}
       <div className="responsive-table">

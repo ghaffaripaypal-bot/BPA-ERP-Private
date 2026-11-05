@@ -1,4 +1,6 @@
 "use client";
+import {DraftForm} from '../FormDraft';
+import {markFormCommitted} from '../../lib/form-draft-events.mjs';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
 import {ReportSourceLink} from '../../components/ReportSourceLink';
@@ -314,9 +316,9 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
         if(!Number.isSafeInteger(preview.currentBalance)||!Number.isSafeInteger(preview.projectedBalance))throw new Error("مانده دقیق نامشخص است؛ ابطال انجام نشد.");
         description=`گردش «${record.id}» باطل می‌شود. ${preview.entrySource==='tehran'?'جمع پرداخت تهران':'مانده حساب'} پیش از ابطال: ${formatFinanceNumber(preview.currentBalance)} ریال؛ اثر: ${formatFinanceNumber(preview.effect)} ریال؛ پس از ابطال: ${formatFinanceNumber(preview.projectedBalance)} ریال. اصل گردش و سابقه محفوظ می‌ماند.`;
       }
-      const result=await openDialog({title:accountAction?"حذف حساب خالی":"ابطال تراکنش",description,tone:"danger",confirmLabel:accountAction?"حذف حساب خالی":"ابطال تراکنش",fields:[...(accountAction?[{name:"confirmName",label:"نام حساب را برای تأیید وارد کنید",hint:name,required:true}]:[]),{name:"reason",label:"دلیل ابطال / حذف",required:true,type:"textarea"}]});
+      const result=await openDialog({draftId:`finance-${accountAction?'delete-account':'cancel-transaction'}:${record.id}`,title:accountAction?"حذف حساب خالی":"ابطال تراکنش",description,tone:"danger",confirmLabel:accountAction?"حذف حساب خالی":"ابطال تراکنش",fields:[...(accountAction?[{name:"confirmName",label:"نام حساب را برای تأیید وارد کنید",hint:name,required:true}]:[]),{name:"reason",label:"دلیل ابطال / حذف",required:true,type:"textarea"}]});
       if(!result)return;
-      if(await mutate({action:accountAction?"delete-account":"delete-transaction",id:record.id,expectedRevision,expectedLedgerRevision,confirmed:true,...result}))setMessage(accountAction?"حساب خالی حذف و سابقه ثبت شد.":(record as FinanceTransaction).entrySource==="tehran"?"پرداخت تهران باطل شد؛ اصل گردش و سابقه حفظ شد.":"تراکنش باطل شد؛ مانده به‌روز و اصل گردش حفظ شد.");
+      if(await mutate({action:accountAction?"delete-account":"delete-transaction",id:record.id,expectedRevision,expectedLedgerRevision,confirmed:true,...result})){markFormCommitted(result);setMessage(accountAction?"حساب خالی حذف و سابقه ثبت شد.":(record as FinanceTransaction).entrySource==="tehran"?"پرداخت تهران باطل شد؛ اصل گردش و سابقه حفظ شد.":"تراکنش باطل شد؛ مانده به‌روز و اصل گردش حفظ شد.");}
     }catch(cause){setError(cause instanceof Error?cause.message:"حذف انجام نشد.");}
     finally{setDeleting(false);}
   };
@@ -343,26 +345,26 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
     }catch{setError('خروجی اکسل آماده نشد.');}
   };
   const saveFinanceCategory=async(event:FormEvent<HTMLFormElement>)=>{
-    event.preventDefault();const values=new FormData(event.currentTarget);
-    if(await mutate({action:'save-category',id:editingCategory?.id,expectedRevision:editingCategory?.revision,name:values.get('name'),isActive:editingCategory?Boolean(editingCategory.isActive):true})){setEditingCategory(null);setFormKey(k=>k+1);setMessage('دسته‌بندی ذخیره شد.');}
+    event.preventDefault();const formElement=event.currentTarget,values=new FormData(formElement);
+    if(await mutate({action:'save-category',id:editingCategory?.id,expectedRevision:editingCategory?.revision,name:values.get('name'),isActive:editingCategory?Boolean(editingCategory.isActive):true})){markFormCommitted(formElement);setEditingCategory(null);setFormKey(k=>k+1);setMessage('دسته‌بندی ذخیره شد.');}
   };
   const toggleFinanceCategory=async(category:(typeof categoryRows)[number])=>{
     if(category.isActive){const answer=await openDialog({title:'حذف دسته از انتخاب‌های جدید',description:`دسته «${category.name}» از فهرست انتخاب کنار گذاشته می‌شود؛ ${formatFinanceNumber(category.usageCount)} تراکنش قبلی و گزارش آن‌ها حفظ می‌شوند.`,confirmLabel:'حذف دسته',tone:'danger'});if(!answer)return;}
     if(await mutate({action:'save-category',id:category.id,expectedRevision:category.revision,name:category.name,isActive:!category.isActive})){setEditingCategory(null);setMessage(category.isActive?'دسته از انتخاب‌های جدید حذف شد؛ سوابق حفظ شدند.':'دسته دوباره فعال شد.');}
   };
   const saveAccount = async (event:FormEvent<HTMLFormElement>) => {
-    event.preventDefault();const form=new FormData(event.currentTarget);
+    event.preventDefault();const formElement=event.currentTarget,form=new FormData(formElement);
     if(await mutate({...Object.fromEntries(form),action:"save-account",id:editingAccount?.id,expectedRevision:editingAccount?.revision,isActive:form.get("isActive")!=="0"})) {
-      setEditingAccount(null);setFormKey(k=>k+1);
+      markFormCommitted(formElement);setEditingAccount(null);setFormKey(k=>k+1);
     }
   };
   const saveTransaction = async (event:FormEvent<HTMLFormElement>,record?:FinanceTransaction,tehran=false) => {
-    event.preventDefault();const form=new FormData(event.currentTarget);
-    let reason="";
+    event.preventDefault();const formElement=event.currentTarget,form=new FormData(formElement);
+    let reason="",reasonValues:Record<string,string>|null=null;
     const pettyCashEdit=record&&!tehran&&accounts.find(a=>a.id===record.accountId)?.accountType==='petty_cash'&&accounts.find(a=>a.id===form.get('accountId'))?.accountType==='petty_cash';
-    if(record&&!pettyCashEdit){const answer=await openDialog({title:"دلیل اصلاح گردش",description:"تغییر مبلغ یا تاریخ همراه با مقادیر قبل و بعد ثبت می‌شود.",fields:[{name:"reason",label:"دلیل اصلاح",required:true,type:"textarea"}]});if(!answer)return;reason=String(answer.reason||"");}
+    if(record&&!pettyCashEdit){const answer=await openDialog({draftId:`finance-correction:${record.id}`,title:"دلیل اصلاح گردش",description:"تغییر مبلغ یا تاریخ همراه با مقادیر قبل و بعد ثبت می‌شود.",fields:[{name:"reason",label:"دلیل اصلاح",required:true,type:"textarea"}]});if(!answer)return;reasonValues=answer;reason=String(answer.reason||"");}
     if(await mutate({...Object.fromEntries(form),reason,isOfficialInvoice:form.get("isOfficialInvoice")==="on",action:tehran?(record?"update-tehran-payment":"save-tehran-payment"):(record?"update-transaction":"save-transaction"),id:record?.id,expectedRevision:record?.revision})) {
-      setEditingTransaction(null);setFormKey(k=>k+1);
+      markFormCommitted(formElement);if(reasonValues)markFormCommitted(reasonValues);setEditingTransaction(null);setFormKey(k=>k+1);
     }
   };
   const loadCancelledHistory=async(append=false)=>{
@@ -473,7 +475,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
   const categories=categoryRows.filter(c=>c.isActive).map(c=>c.name);
   const accountTypeName=(type:string)=>type==="bank"?"بانک":type==="cash"?"صندوق نقدی":"تنخواه";
   const transactionForm=(record?:FinanceTransaction,tehran=false)=>(
-    <FinanceAmountForm key={`${record?.id || "new"}-${formKey}`} className="finance-edit-form" accounts={accounts} previous={record} independentLedger={tehran} onSubmit={event=>void saveTransaction(event,record,tehran)} aria-label={tehran?"ثبت پرداخت تهران":record?"ویرایش رکورد گردش":"ثبت گردش مالی"}>
+    <FinanceAmountForm draftId={`finance-${tehran?'tehran':'transaction'}:${record?.id||'new'}`} key={`${record?.id || "new"}-${formKey}`} className="finance-edit-form" accounts={accounts} previous={record} independentLedger={tehran} onSubmit={event=>void saveTransaction(event,record,tehran)} aria-label={tehran?"ثبت پرداخت تهران":record?"ویرایش رکورد گردش":"ثبت گردش مالی"}>
       <fieldset disabled={saving || loading}>
         <legend>{tehran?(record?"ویرایش پرداخت تهران":"پرداخت از تهران"):record?"اصلاح رکورد گردش":"ثبت دریافت / پرداخت"}</legend>
         <p className="muted">{tehran?"پرداخت‌های تهران در دفتر مستقل ثبت می‌شوند و از ماندهٔ تنخواه‌ها کم نمی‌شوند. مبالغ به ریال است.":"مبالغ به ریال است. فقط یکی از دریافت یا پرداخت را وارد کنید."}</p>
@@ -540,11 +542,11 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
       </>}
     </>}
     {tab==="categories"&&<>
-      {permissions.canManage&&<form className="panel" key={`category-${editingCategory?.id||'new'}-${formKey}`} onSubmit={saveFinanceCategory}><fieldset disabled={saving || loading}><legend>{editingCategory?'ویرایش دسته‌بندی':'افزودن دسته‌بندی مالی'}</legend><label>نام دسته<input name="name" required maxLength={80} defaultValue={editingCategory?.name}/></label><p className="muted">تغییر نام، عنوان این دسته را در گردش‌های قبلی هم به‌روز می‌کند؛ مبلغ و تاریخ تراکنش تغییر نمی‌کند.</p><div className="form-actions"><button className="primary">ذخیره دسته</button>{editingCategory&&<button type="button" className="secondary" onClick={()=>setEditingCategory(null)}>انصراف از ویرایش دسته</button>}</div></fieldset></form>}
+      {permissions.canManage&&<DraftForm draftId={`finance-category:${editingCategory?.id||'new'}`} className="panel" key={`category-${editingCategory?.id||'new'}-${formKey}`} onSubmit={saveFinanceCategory}><fieldset disabled={saving || loading}><legend>{editingCategory?'ویرایش دسته‌بندی':'افزودن دسته‌بندی مالی'}</legend><label>نام دسته<input name="name" required maxLength={80} defaultValue={editingCategory?.name}/></label><p className="muted">تغییر نام، عنوان این دسته را در گردش‌های قبلی هم به‌روز می‌کند؛ مبلغ و تاریخ تراکنش تغییر نمی‌کند.</p><div className="form-actions"><button className="primary">ذخیره دسته</button>{editingCategory&&<button type="button" className="secondary" onClick={()=>setEditingCategory(null)}>انصراف از ویرایش دسته</button>}</div></fieldset></DraftForm>}
       <article className="panel table-panel"><div className="panel-head"><h3>دسته‌بندی‌های مالی و تنخواه</h3><p>جمع‌ها از گردش‌های فعال در تمام حساب‌ها و دوره‌ها محاسبه می‌شوند؛ گردش باطل‌شده فقط در سابقه است.</p></div><div className="responsive-table"><SortableTable><thead><tr><th>ردیف</th><th>نام دسته</th><th>تراکنش‌های مرتبط</th><th>جمع پرداخت (ریال)</th><th>جمع دریافت (ریال)</th><th>جمع مبالغ (ریال)</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>{categoryRows.map((c,index)=><tr key={c.id}><td>{formatFinanceNumber(index+1)}</td><td>{c.name}</td><td>{formatFinanceNumber(c.usageCount)}</td><td>{formatFinanceNumber(c.totalExpense)}</td><td>{formatFinanceNumber(c.totalReceipt)}</td><td>{formatFinanceNumber(Number(c.totalExpense)+Number(c.totalReceipt))}</td><td>{c.isActive?'فعال':'حذف‌شده از انتخاب‌ها'}</td><td>{permissions.canManage?<div className="finance-row-actions"><button type="button" className="secondary" disabled={saving} aria-label={`ویرایش دسته ${c.name}`} onClick={()=>setEditingCategory(c)}>ویرایش</button><button type="button" className="secondary" disabled={saving} aria-label={`${c.isActive?'حذف':'فعال‌سازی'} دسته ${c.name}`} onClick={()=>void toggleFinanceCategory(c)}>{c.isActive?'حذف':'فعال‌سازی مجدد'}</button></div>:'فقط مشاهده'}</td></tr>)}</tbody></SortableTable></div></article>
     </>}
     {tab==="accounts"&&<>
-      {permissions.canManage&&<form key={`account-${editingAccount?.id || "new"}-${formKey}`} className="panel finance-account-form" onSubmit={saveAccount}>
+      {permissions.canManage&&<DraftForm draftId={`finance-account:${editingAccount?.id||'new'}`} key={`account-${editingAccount?.id || "new"}-${formKey}`} className="panel finance-account-form" onSubmit={saveAccount}>
         <fieldset disabled={saving || loading}><legend>{editingAccount?`ویرایش حساب ${editingAccount.name}`:"تعریف حساب جدید"}</legend>
           <div className="fields four">
             <label>نوع حساب<select name="accountType" defaultValue={editingAccount?.accountType || "petty_cash"}><option value="petty_cash">تنخواه</option><option value="bank">بانک</option><option value="cash">صندوق نقدی</option></select></label>
@@ -561,7 +563,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
           {editingAccount&&<p className="muted">اصلاح مانده آغازین روی مانده فعلی و مانده تمام ردیف‌های این حساب اثر دارد؛ گردش‌های قبلی حفظ می‌شوند.</p>}
           <div className="form-actions"><button className="primary">{saving?"در حال ذخیره…":editingAccount?"ذخیره تغییرات حساب":"ذخیره حساب"}</button>{editingAccount&&<button type="button" className="secondary" onClick={()=>setEditingAccount(null)}>انصراف از ویرایش</button>}</div>
         </fieldset>
-      </form>}
+      </DraftForm>}
       <article className="panel table-panel"><div className="panel-head"><h3>حساب‌ها و تنخواه‌های تعریف‌شده</h3></div><div className="responsive-table"><SortableTable>
         <thead><tr><th>ردیف</th><th>نام / نوع</th><th>بانک</th><th>شماره حساب</th><th>شماره کارت / شبا</th><th>مانده آغازین (ریال)</th><th>مانده فعلی (ریال)</th><th>وضعیت</th><th>عملیات</th></tr></thead>
         <tbody>{accounts.map((a,index)=><tr key={a.id}><td>{formatFinanceNumber(index+1)}</td><td><b>{a.name}</b><small className="table-subline">{accountTypeName(a.accountType)}</small></td><td>{a.bankName || "—"}</td><td dir="ltr">{a.accountNo || "—"}</td><td dir="ltr">{a.cardNo || "—"}<small className="table-subline">{a.iban || "—"}</small></td><td>{formatFinanceNumber(a.openingBalance)}</td><td className={Number(a.balance)<0?"red-text":undefined}>{formatFinanceNumber(a.balance)}</td><td>{a.isActive?"فعال":"غیرفعال"}</td><td><div className="finance-row-actions">{permissions.canManage&&<button type="button" className="secondary" disabled={saving || loading} aria-label={`ویرایش حساب ${a.name}`} onClick={()=>{setEditingAccount(a);document.querySelector('.finance-account-form')?.scrollIntoView({behavior:'smooth',block:'start'});}}>ویرایش</button>}{permissions.canManage&&<button type="button" className="secondary red-text" disabled={saving || deleting || loading} aria-label={`حذف حساب ${a.name}`} onClick={()=>void deleteRecord(a,true)}>حذف کامل</button>}<button type="button" className="secondary" disabled={saving} onClick={()=>{chooseAccount(a.id);setTab("ledger");}}>گردش این حساب</button></div></td></tr>)}{!accounts.length&&!loading&&<tr><td colSpan={9} className="empty-cell">هنوز حسابی تعریف نشده است.</td></tr>}</tbody>

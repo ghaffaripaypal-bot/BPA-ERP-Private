@@ -1,4 +1,6 @@
 "use client";
+import {DraftForm,useDraftState,useDraftActions} from "../FormDraft";
+import {markFormCommitted} from "../../lib/form-draft-events.mjs";
 import {NumericInput} from '../NumericInput';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
@@ -200,7 +202,8 @@ export function SterileDispatchView({
   onRetry?: () => Promise<void>;
   onChanged: () => Promise<void>;
 }) {
-  const [itemId, setItemId] = useState("");
+  const dispatchDraftActions=useDraftActions("sterile:dispatch:new");
+  const [itemId, setItemId] = useDraftState("sterile:dispatch:new","itemId","");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -237,7 +240,7 @@ export function SterileDispatchView({
       const data = (await response.json()) as { error?: string };
       if (!response.ok)
         throw new Error(data.error || "ثبت خروج از کارخانه انجام نشد.");
-      formElement.reset();
+      markFormCommitted(formElement);formElement.reset();
       setItemId("");
       setMessage(
         "حواله خروج ثبت شد؛ موجودی محصول نهایی کاهش یافت و گردش کارخانه برای این مقدار پایان یافت.",
@@ -267,7 +270,7 @@ export function SterileDispatchView({
         <span className="revision-chip">پایان گردش کارخانه</span>
       </div>
       <OperationRecovery endpoint="/api/sterile-dispatches" userId={currentUser.id} canCancel={canCreate} onResolved={async(result)=>{
-        setError("");if(result.status==="committed")setItemId("");await onChanged();
+        setError("");if(result.status==="committed"){dispatchDraftActions.commit();setItemId("");}await onChanged();
       }} />
       {!loading && !loadError && missingLotItems.length > 0 && (
         <p className="notice" role="status" style={{ display: "block" }}>
@@ -277,7 +280,7 @@ export function SterileDispatchView({
         </p>
       )}
       {canCreate && (
-        <form className="panel production-plan-form" onSubmit={submit}>
+        <DraftForm draftId="sterile:dispatch:new" className="panel production-plan-form" onSubmit={submit}>
           <fieldset className="module-fields" disabled={saving || loading || Boolean(loadError)}>
           <div className="panel-head">
             <div>
@@ -376,7 +379,7 @@ export function SterileDispatchView({
             </button>
           </div>
           </fieldset>
-        </form>
+        </DraftForm>
       )}
       {error && !canCreate && <div className="form-error">{readableError(error)}</div>}
       {message && <div className="profile-success">{message}</div>}

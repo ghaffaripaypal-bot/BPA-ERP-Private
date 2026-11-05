@@ -1,6 +1,7 @@
 "use client";
 import {createContext,useContext,useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import type {ComponentProps} from 'react';
+import {DraftForm,useDraftState,useFormDraftId} from './FormDraft';
 import {displayDigits} from '../lib/display-format.mjs';
 import './finance-review.css';
 import {financeTransactionPreview} from '../lib/finance-preview.mjs';
@@ -8,14 +9,14 @@ import {financeMoney,financeMoneyWords,FINANCE_MONEY_ERROR} from '../lib/finance
 type PreviewAccount={id:string;name:string;balance?:number};
 type PreviewPrevious={accountId:string;debit:number;credit:number};
 const AmountValidity=createContext({valid:false,setValid:(_valid:boolean)=>{},setMoney:(_money:{direction:string;amount:string})=>{},preview:financeTransactionPreview({direction:'',amount:'',account:undefined,previous:undefined})});
-export function FinanceAmountForm({accounts=[],previous,independentLedger=false,...props}:ComponentProps<'form'>&{accounts?:PreviewAccount[];previous?:PreviewPrevious;independentLedger?:boolean}){
+export function FinanceAmountForm({accounts=[],previous,independentLedger=false,draftId,...props}:ComponentProps<'form'>&{draftId:string;accounts?:PreviewAccount[];previous?:PreviewPrevious;independentLedger?:boolean}){
  const [valid,setValid]=useState(false),[money,setMoney]=useState({direction:'',amount:''}),[details,setDetails]=useState({accountId:'',counterparty:'',transactionDate:''});
  const formRef=useRef<HTMLFormElement|null>(null);
  const readDetails=()=>{if(!formRef.current)return;const data=new FormData(formRef.current);setDetails({accountId:String(data.get('accountId')||''),counterparty:String(data.get('counterparty')||''),transactionDate:String(data.get('transactionDate')||'')});};
  useEffect(readDetails,[]);
  const refresh=()=>queueMicrotask(readDetails);
  const preview=financeTransactionPreview({...money,...details,account:accounts.find(a=>a.id===details.accountId),previous,independentLedger});
- return <AmountValidity.Provider value={{valid,setValid,setMoney,preview}}><form {...props} ref={formRef} onChange={event=>{props.onChange?.(event);refresh();}} onInput={event=>{props.onInput?.(event);refresh();}} onClick={event=>{props.onClick?.(event);refresh();}}/></AmountValidity.Provider>;
+ return <AmountValidity.Provider value={{valid,setValid,setMoney,preview}}><DraftForm {...props} draftId={draftId} ref={formRef} onChange={event=>{props.onChange?.(event);refresh();}} onInput={event=>{props.onInput?.(event);refresh();}} onClick={event=>{props.onClick?.(event);refresh();}}/></AmountValidity.Provider>;
 }
 export function FinanceAmountSubmit(props:ComponentProps<'button'>){
  const {valid,preview}=useContext(AmountValidity);
@@ -33,8 +34,9 @@ export function FinanceTransactionReview({independentLedger=false}:{independentL
  </div>;
 }
 export function FinanceAmounts({debit=0,credit=0,paymentOnly=false}:{debit?:number;credit?:number;paymentOnly?:boolean}) {
- const [direction,setDirection]=useState(paymentOnly||credit>0?'credit':'debit');
- const [value,setValue]=useState(()=>{const parsed=financeMoney(String(credit||debit||''));return parsed.valid?displayDigits(parsed.text.replace(/,/g,'٬')):'';});
+ const draftId=useFormDraftId();
+ const [direction,setDirection]=useDraftState(draftId,'direction',paymentOnly||credit>0?'credit':'debit');
+ const [value,setValue]=useDraftState(draftId,'amount',()=>{const parsed=financeMoney(String(credit||debit||''));return parsed.valid?displayDigits(parsed.text.replace(/,/g,'٬')):'';});
  const inputRef=useRef<HTMLInputElement|null>(null),nextCaret=useRef<number|null>(null);
  useLayoutEffect(()=>{if(inputRef.current&&nextCaret.current!==null){inputRef.current.setSelectionRange(nextCaret.current,nextCaret.current);nextCaret.current=null;}},[value]);
  const {setValid,setMoney}=useContext(AmountValidity),parsed=financeMoney(value),hintId=useId();

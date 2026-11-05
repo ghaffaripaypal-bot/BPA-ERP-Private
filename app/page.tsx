@@ -1,4 +1,6 @@
 "use client";
+import {FormDraftProvider,DraftForm} from './components/FormDraft';
+import {markFormCommitted} from './lib/form-draft-events.mjs';
 import {authorizeOutput} from './lib/access-output-client.mjs';
 import {mergeOperationalRows,fetchCompleteOperationalSnapshot} from "./lib/operational-pagination.mjs";
 import {DeferredManagementReportsView as ManagementReportsView,DeferredPerformanceReviewView as PerformanceReviewView} from './components/workspaces/WorkspaceShared';
@@ -1356,6 +1358,7 @@ function LegacyBomView({
         variant: form.get("variant"),
       });
       setNotice("محصول جدید ثبت شد؛ سپس نسخه BOM آن را ایجاد کنید.");
+      markFormCommitted(formElement);
       formElement.reset();
     } catch (error) {
       setNotice(
@@ -1408,6 +1411,7 @@ function LegacyBomView({
         quantity: form.get("quantity"),
       });
       setNotice("قلم به نسخه فعال BOM اضافه شد.");
+      markFormCommitted(formElement);
       formElement.reset();
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "ثبت قلم انجام نشد.");
@@ -1631,7 +1635,7 @@ function LegacyBomView({
       </div>
       {isManager && (
         <div className="warehouse-admin-grid">
-          <form className="panel warehouse-form" onSubmit={addProduct}>
+          <DraftForm draftId="legacy-bom:product" className="panel warehouse-form" onSubmit={addProduct}>
             <div className="panel-head">
               <div>
                 <h3>تعریف محصول</h3>
@@ -1666,7 +1670,7 @@ function LegacyBomView({
                 ثبت محصول
               </button>
             </div>
-          </form>
+          </DraftForm>
           <article className="panel warehouse-form">
             <div className="panel-head">
               <div>
@@ -1685,7 +1689,7 @@ function LegacyBomView({
               </button>
             </div>
             {activeRevision && (
-              <form className="fields four" onSubmit={addLine}>
+              <DraftForm draftId={`legacy-bom:line:${activeRevision.id}`} className="fields four" onSubmit={addLine}>
                 <label>
                   گروه
                   <input name="section" placeholder="مواد اولیه" />
@@ -1711,7 +1715,7 @@ function LegacyBomView({
                     افزودن قلم
                   </button>
                 </div>
-              </form>
+              </DraftForm>
             )}
           </article>
         </div>
@@ -3883,7 +3887,7 @@ export default function Home() {
     ),
   }[activeView];
   return (
-    <AppearanceProvider key={currentUser.id} userId={currentUser.id}><PushProvider userId={currentUser.id} onOpenSettings={()=>navigateTo("profile")}><main
+    <FormDraftProvider key={currentUser.id} userId={currentUser.id}><AppearanceProvider userId={currentUser.id}><PushProvider userId={currentUser.id} onOpenSettings={()=>navigateTo("profile")}><main
       className={`app-shell ${sidebarCollapsed ? "sidebar-is-collapsed" : ""}`}
       dir="rtl"
     >
@@ -4096,6 +4100,6 @@ export default function Home() {
           ))}
         </nav>
         {unsavedChangesDialog}
-      </main></PushProvider></AppearanceProvider>
+      </main></PushProvider></AppearanceProvider></FormDraftProvider>
   );
 }

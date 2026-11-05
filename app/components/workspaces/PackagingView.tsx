@@ -1,4 +1,6 @@
 "use client";
+import {DraftForm,useDraftState,useDraftActions} from "../FormDraft";
+import {markFormCommitted} from "../../lib/form-draft-events.mjs";
 import {NumericInput} from '../NumericInput';
 import {formatLocalNumber} from '../../lib/locale-format.mjs';
 import {authorizedPrint} from '../../lib/access-output-client.mjs';
@@ -207,12 +209,13 @@ export function PackagingView({
     (source) =>
       Number(source.remainingReleaseQty) > 0 && Number(source.currentQty) > 0,
   );
-  const [sourceId, setSourceId] = useState("");
-  const [packedQty, setPackedQty] = useState(0);
-  const [returnedToAssemblyQty, setReturnedToAssemblyQty] = useState(0);
-  const [draft, setDraft] = useState<
+  const batchDraftActions=useDraftActions("packaging:batch:new");
+  const [sourceId, setSourceId] = useDraftState("packaging:batch:new","sourceId","");
+  const [packedQty, setPackedQty] = useDraftState("packaging:batch:new","packedQty",0);
+  const [returnedToAssemblyQty, setReturnedToAssemblyQty] = useDraftState("packaging:batch:new","returnedToAssemblyQty",0);
+  const [draft, setDraft] = useDraftState<
     Record<string, { inventoryItemId: string; quantity: string }>
-  >({});
+  >("packaging:batch:new","materials",{});
   const [authenticityBatchId, setAuthenticityBatchId] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -303,7 +306,7 @@ export function PackagingView({
       const data = (await response.json()) as { error?: string };
       if (!response.ok)
         throw new Error(data.error || "ثبت بسته‌بندی انجام نشد.");
-      setMessage("لیبل و جعبه ثبت شد؛ بچ آماده دریافت شمارش‌شده قوام‌زاده است.");
+      markFormCommitted(formElement);setMessage("لیبل و جعبه ثبت شد؛ بچ آماده دریافت شمارش‌شده قوام‌زاده است.");
       setSourceId("");
       setPackedQty(0);
       setReturnedToAssemblyQty(0);
@@ -350,11 +353,11 @@ export function PackagingView({
       <PhysicalPackagingPanel currentUser={currentUser} DatePicker={JalaliDatePicker} onChanged={onChanged}/>
       <OperationRecovery endpoint="/api/packaging-batches" userId={currentUser.id} canCancel={canCreate} onResolved={async(result)=>{
         setError("");
-        if(result.status==="committed"){setSourceId("");setPackedQty(0);setReturnedToAssemblyQty(0);setDraft({});}
+        if(result.status==="committed"){batchDraftActions.commit();setSourceId("");setPackedQty(0);setReturnedToAssemblyQty(0);setDraft({});}
         await onChanged();
       }} />
       {canCreate && (
-        <form className="panel production-plan-form" onSubmit={submit}>
+        <DraftForm draftId="packaging:batch:new" className="panel production-plan-form" onSubmit={submit}>
           <div className="panel-head">
             <div>
               <h3>بچ بسته‌بندی جدید</h3>
@@ -582,7 +585,7 @@ export function PackagingView({
               {saving ? "در حال ثبت…" : "ثبت لیبل و جعبه؛ آماده تحویل به قوام‌زاده"}
             </button>
           </div>
-        </form>
+        </DraftForm>
       )}
       {error && !canCreate && <div className="form-error">{readableError(error)}</div>}
       {message && <div className="profile-success">{message}</div>}

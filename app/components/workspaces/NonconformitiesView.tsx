@@ -1,4 +1,6 @@
 "use client";
+import {markFormCommitted} from '../../lib/form-draft-events.mjs';
+import {DraftForm,useDraftState,useDraftActions} from "../FormDraft";
 import {authorizedPrint} from '../../lib/access-output-client.mjs';
 
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
@@ -196,7 +198,8 @@ export function NonconformitiesView({
     canCompleteAny: false,
   });
   const [selected, setSelected] = useState<Nonconformity | null>(null);
-  const [disposition, setDisposition] = useState("quarantine");
+  const draftActions=useDraftActions(`ncr-disposition:${selected?.id||"new"}`);
+  const [disposition, setDisposition] = useDraftState(`ncr-disposition:${selected?.id||"new"}`, "disposition", selected?.disposition||"quarantine");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
@@ -281,7 +284,7 @@ export function NonconformitiesView({
       setNcrs(data.ncrs || []);
       setPeople(data.people || []);
       if (data.permissions) setPermissions(data.permissions);
-      setSelected(null);
+      draftActions.commit();setSelected(null);
       setMessage("تعیین تکلیف ثبت و به کارپوشه مسئول بعدی ارسال شد.");
       await onChanged();
     } catch (submitError) {
@@ -296,6 +299,7 @@ export function NonconformitiesView({
   };
   const completeRework = async (ncr: Nonconformity) => {
     const values = await openDialog({
+      draftId:`ncr-rework:${ncr.id}`,
       title: "پایان اصلاح و ارسال برای کنترل مجدد",
       description: `${ncr.productName} · پرونده ${ncr.ncrNo}`,
       confirmLabel: "ارسال به QC",
@@ -347,7 +351,7 @@ export function NonconformitiesView({
     setNcrs(data.ncrs || []);
     setPeople(data.people || []);
     if (data.permissions) setPermissions(data.permissions);
-    setMessage("بچ اصلاح‌شده برای کنترل مجدد QC ساخته شد.");
+    markFormCommitted(values);setMessage("بچ اصلاح‌شده برای کنترل مجدد QC ساخته شد.");
     await onChanged();
   };
   const exportNcr = async () => {
@@ -428,7 +432,7 @@ export function NonconformitiesView({
         </article>
       </div>}
       {permissions.canDisposition && selected && (
-        <form className="panel ncr-action-form" onSubmit={submitDisposition}>
+        <DraftForm draftId={`ncr-disposition:${selected?.id||"new"}`} className="panel ncr-action-form" onSubmit={submitDisposition}>
           <div className="panel-head">
             <div>
               <h3>تعیین تکلیف {<bdi dir="ltr">{selected.ncrNo}</bdi>}</h3>
@@ -504,7 +508,7 @@ export function NonconformitiesView({
               {saving ? "در حال ثبت…" : "ثبت تعیین تکلیف"}
             </button>
           </div>
-        </form>
+        </DraftForm>
       )}
       {(error || message) && (
         <div
@@ -594,7 +598,7 @@ export function NonconformitiesView({
                               className="row-edit"
                               onClick={() => {
                                 setSelected(ncr);
-                                setDisposition(ncr.disposition || "quarantine");
+
                               }}
                             >
                               تعیین تکلیف
