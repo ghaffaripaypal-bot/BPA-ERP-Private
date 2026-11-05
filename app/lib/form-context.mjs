@@ -6,7 +6,10 @@ export function markFormSaved(form) {
   if(form?.isConnected)form.dispatchEvent(new Event('bpa:form-saved',{bubbles:true}));
 }
 function applyContext(form,apply,replace) {
-  if(replace)form?.reset?.();
+  if(replace){
+    form?.dispatchEvent?.(new Event('bpa:form-context-replacing',{bubbles:true}));
+    form?.reset?.();
+  }
   apply();
   if(!replace)return;
   markFormSaved(form);

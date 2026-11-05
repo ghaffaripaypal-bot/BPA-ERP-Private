@@ -22,6 +22,7 @@ export function createDraftStore(userId,formId,storage) {
   edit(){muted=false;},
   set(field,value){if(credentialField(field))return;touched.add(field);fields={...fields,[field]:safeDraftValue(value)};persist();notify();},
   setNative(value){touched.add('__native');native=safeDraftValue(value);persist();notify();},
+  discardNative(){generation++;touched.add('__native');native={};restored=false;persist();notify();},
   hydrate(saved){if(muted||saved?.version!==1||(saved.updatedAt||0)<updatedAt)return;const safe=safeDraftValue(saved);for(const [field,value]of Object.entries(safe.fields||{}))if(!touched.has(field))fields[field]=value;if(!touched.has('__native'))native=safe.native||{};restored=Object.keys(fields).length>0||Object.keys(native).length>0;updatedAt=Math.max(updatedAt,saved.updatedAt||0);notify();},
   snapshot:()=>({version:1,updatedAt,fields:safeDraftValue(fields),native:safeDraftValue(native)}),
   acknowledgePersistence(){problem='';notify();},

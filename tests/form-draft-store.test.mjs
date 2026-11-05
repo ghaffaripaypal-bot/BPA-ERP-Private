@@ -24,3 +24,14 @@ test('malformed storage is not executed and storage failure is explicit',()=>{
  const broken=mod.createDraftStore('a','one',{getItem:()=>'{broken',setItem:()=>{throw Error('quota');},removeItem:()=>{}});
  broken.set('notes','keep');assert.match(broken.error(),/ذخیره/);assert.equal(broken.get('notes'),'keep');
 });
+
+test('replacing form context discards native replay without losing hook fields or another form',()=>{
+ const data=new Map(),storage={getItem:key=>data.get(key)||null,setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key)};
+ const a=mod.createDraftStore('a','one',storage),b=mod.createDraftStore('a','two',storage);
+ a.set('module','selected');a.set('total',12);a.setNative({moduleName:{value:''},notes:{value:'old'}});b.setNative({notes:{value:'other'}});
+ const generation=a.generation();
+ a.discardNative();
+ assert.equal(a.generation(),generation+1);assert.deepEqual(a.native(),{});
+ assert.equal(a.get('module'),'selected');assert.equal(a.get('total'),12);assert.deepEqual(b.native(),{notes:{value:'other'}});
+ a.set('total',0);assert.equal(a.hasDraft(),true);assert.equal(JSON.parse(data.get(a.key)).fields.total,0);
+});
