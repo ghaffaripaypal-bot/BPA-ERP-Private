@@ -2,7 +2,9 @@
 // once; GET, ordinary writes and process restarts never extend its expiry.
 export const QC_GRACE_POLICY_ID='finished-products-7-days';
 export const QC_GRACE_SOURCES_SQL="'production','packaging','packaging_stapler','module_stapler_packaging'";
-export const QC_GRACE_ACTIVE_SQL=`EXISTS(SELECT 1 FROM qc_receipt_policies p WHERE p.id='${QC_GRACE_POLICY_ID}' AND datetime(p.starts_at)<=datetime('now') AND datetime(p.expires_at)>datetime('now'))`;
+// Owner approval on 1405/08/14: exactly20Tehran calendar days, never reboot-relative.
+export const QC_OWNER_EXTENSION=Object.freeze({startsAt:'2026-11-04T20:30:00.000Z',expiresAt:'2026-11-24T20:30:00.000Z'});
+export const QC_GRACE_ACTIVE_SQL=`((datetime('now')>=datetime('${QC_OWNER_EXTENSION.startsAt}') AND datetime('now')<datetime('${QC_OWNER_EXTENSION.expiresAt}')) OR EXISTS(SELECT 1 FROM qc_receipt_policies p WHERE p.id='${QC_GRACE_POLICY_ID}' AND datetime(p.starts_at)<=datetime('now') AND datetime(p.expires_at)>datetime('now')))`;
 export function effectiveQcStatusSql(alias='q',hasQcStatus=true){
  const stored=hasQcStatus?`${alias}.qc_status`:"''";
  return `CASE WHEN ${alias}.status IN ('qc_rejected','rejected','quarantine','quarantined','hold') THEN ${alias}.status WHEN ${stored}<>'' THEN ${stored} WHEN ${alias}.status='received' THEN 'unknown' ELSE ${alias}.status END`;
@@ -38,12 +40,16 @@ export async function ensureQcReceiptSchema(d1){
  }
 }
 /** @param {D1Database} d1 */
-export async function readQcGracePolicy(d1){
+export async function readQcGracePolicy(d1,now=new Date()){
+ const instant=now.getTime(),extensionActive=instant>=Date.parse(QC_OWNER_EXTENSION.startsAt)&&instant<Date.parse(QC_OWNER_EXTENSION.expiresAt);
+ const extension={active:true,...QC_OWNER_EXTENSION};
  try{
-  const row=await d1.prepare(`SELECT starts_at as startsAt,expires_at as expiresAt,CASE WHEN datetime(starts_at)<=datetime('now') AND datetime(expires_at)>datetime('now') THEN 1 ELSE 0 END as active FROM qc_receipt_policies WHERE id=?`).bind(QC_GRACE_POLICY_ID).first();
-  return {active:Boolean(row?.active),startsAt:row?.startsAt||null,expiresAt:row?.expiresAt||null};
+  const row=await d1.prepare(`SELECT starts_at as startsAt,expires_at as expiresAt FROM qc_receipt_policies WHERE id=?`).bind(QC_GRACE_POLICY_ID).first();
+  if(extensionActive)return extension;
+  const timestamp=value=>Date.parse(typeof value==='string'&&/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)?value.replace(' ','T')+'Z':value);
+  return {active:Boolean(row&&timestamp(row.startsAt)<=instant&&timestamp(row.expiresAt)>instant),startsAt:row?.startsAt||null,expiresAt:row?.expiresAt||null};
  }catch(error){
-  if(/no such table:\s*(?:main\.)?qc_receipt_policies\b/i.test(String(error)))return {active:false,startsAt:null,expiresAt:null};
+  if(/no such table:\s*(?:main\.)?qc_receipt_policies\b/i.test(String(error)))return extensionActive?extension:{active:false,startsAt:null,expiresAt:null};
   throw error;
  }
 }
