@@ -8,6 +8,7 @@ import {canManageInjectionOutputCustody,injectionOutputGenericStockGuard,Injecti
 import {ledgerSignedSql,todayInTehran} from '../../lib/factory-integrity.mjs';
 import { getD1 } from "../../../db";
 import { stockResultGuard, stockTransactionGuard, isStockTransactionConflict } from "../../lib/stock-transaction-guard.mjs";
+import {exactTransferBalance} from '../../lib/warehouse-transfer-exact.mjs';
 import {qcStockMovementGuard,qcMovementErrorResponse} from '../../lib/qc-receipt-policy.mjs';
 import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import { writeAudit } from "../../../db/audit";
@@ -528,7 +529,7 @@ export async function POST(request: Request) {
       const injectionStockGuard=item?await injectionOutputGenericStockGuard(d1,item.id):null;
       if (movementType === "out") {
         if (!item) return Response.json({ error: "کالا / Lot انتخاب‌شده در این انبار موجود نیست؛ از موجودی همین انبار انتخاب کنید." }, { status: 400 });
-        if (Number(item.currentQty) < requiredOutboundQty) return Response.json({ error: `موجودی همین کالا / Lot برای خروج کافی نیست؛ ماندهٔ Lot «${item.lotNumber || "ثبت نشده"}» در این انبار: ${item.currentQty} ${item.unit}.` }, { status: 400 });
+        if (Number(item.currentQty) < requiredOutboundQty) return Response.json({ error: `موجودی همین کالا / Lot برای خروج کافی نیست؛ ماندهٔ Lot «${item.lotNumber || "ثبت نشده"}» در این انبار: ${item.currentQty} ${item.unit}.`,code:'INSUFFICIENT_STOCK',availableQty:item.currentQty,itemId:item.id,warehouseId,lotNumber:item.lotNumber,unit:item.unit }, { status: 422 });
         const totals = await d1.prepare(`SELECT
           (SELECT COALESCE(SUM(current_qty), 0) FROM inventory_items WHERE warehouse_id = ? AND item_name = ?) as onHand,
           (SELECT COALESCE(SUM(MAX(quantity - fulfilled_qty, 0)), 0) FROM stock_reservations WHERE warehouse_id = ? AND item_name = ? AND status = 'active') as reserved`)
@@ -549,6 +550,7 @@ export async function POST(request: Request) {
       const requesterName = text(payload, "requesterName") || requester.name;
       const delivererName = text(payload, "delivererName") || deliverer.name;
       const delta = movementType === "out" ? -qty : qty;
+      const balance=exactTransferBalance(d1,item.id,warehouseId,item.currentQty,delta,true);
       const movementId = `MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
       await d1.batch([
         ...(injectionStockGuard?[injectionStockGuard]:[]),
@@ -562,13 +564,14 @@ export async function POST(request: Request) {
           .bind(item.id, warehouseId, item.catalogItemId, item.itemName, item.lotNumber, item.unit)] : []),
         ...(movementType === 'out' ? [await qcStockMovementGuard(d1,itemName,lot)] : []),
         stockResultGuard(d1, item.id, warehouseId, delta),
+        balance.guard,
         stockTransactionGuard(d1, item.id, warehouseId, requiredOutboundQty),
         ...(movementType === "out" ? [d1.prepare(`SELECT CASE WHEN
           (SELECT COALESCE(SUM(current_qty), 0) FROM inventory_items WHERE warehouse_id = ? AND item_name = ?) -
           (SELECT COALESCE(SUM(MAX(quantity - fulfilled_qty, 0)), 0) FROM stock_reservations WHERE warehouse_id = ? AND item_name = ? AND status = 'active') >= ?
           THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(warehouseId, itemName, warehouseId, itemName, requiredOutboundQty)] : []),
-        d1.prepare("UPDATE inventory_items SET current_qty = current_qty + ?, unit = ?, supplier = CASE WHEN ? <> '' THEN ? ELSE supplier END, last_movement_at = ? WHERE id = ?")
-          .bind(delta, unit, text(payload, "supplier"), text(payload, "supplier"), date, item.id),
+        d1.prepare("UPDATE inventory_items SET current_qty = ?, unit = ?, supplier = CASE WHEN ? <> '' THEN ? ELSE supplier END, last_movement_at = ? WHERE id = ?")
+          .bind(balance.nextQuantity, unit, text(payload, "supplier"), text(payload, "supplier"), date, item.id),
         d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, supplier, lot_number, movement_date,
           requester_user_id, requester_name, deliverer_user_id, deliverer_name, keeper_user_id, keeper_name, reference_no, notes, created_by_user_id, created_by_name)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
@@ -639,6 +642,7 @@ export async function POST(request: Request) {
     if(error instanceof InjectionOutputError)return Response.json({error:error.message},{status:error.status});
     if(error instanceof Error&&error.message.includes('INJECTION_OUTPUT_CONFLICT'))return Response.json({error:'موجودی به رسید تولید تزریق متصل شده است؛ گردش عمومی ثبت نشد. از سند مرتبط استفاده کنید.'},{status:409});
     if (error instanceof Error && error.message === "INVALID_WAREHOUSE_QUANTITY") return Response.json({ error: "مقدار باید عدد معتبر و متناهی با دقت قابل ثبت باشد." }, { status: 422 });
+    if(error instanceof Error&&error.message==='STOCK_TRANSACTION_CONFLICT: unrepresentable exact transfer balance')return Response.json({error:'این مقدار در ماندهٔ فعلی با دقت موجودی قابل ثبت نیست؛ گردشی ثبت نشد.',code:'STOCK_PRECISION_CONFLICT'},{status:409});
     const qcError=qcMovementErrorResponse(error);if(qcError)return qcError;
     if(error instanceof Error&&/LEDGER_BASELINE_CONFLICT|malformed JSON/.test(error.message))return Response.json({error:"ماندهٔ کاردکس هم‌زمان تغییر کرده است؛ دوباره بررسی کنید."},{status:409});
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });

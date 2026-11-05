@@ -60,7 +60,7 @@ test('invalid new-item receipt, import and thresholds leave the database and aud
 test('zero, negative and excessive outgoing quantities retain business validation without writes',async()=>{
  fixture();await api.GET(new Request('http://localhost/api')); // GET never bootstraps; warm bootstrap through a valid receipt.
  assert.equal((await post(api,{...movement(),quantity:1})).status,201);
- for(const quantity of [0,-1,102]){const before=snapshot();const response=await post(api,{...movement(),movementType:'out',quantity});assert.equal(response.status,400,await response.text());assert.deepEqual(snapshot(),before);}
+ for(const quantity of [0,-1,102]){const before=snapshot();const response=await post(api,{...movement(),movementType:'out',quantity});assert.equal(response.status,quantity===102?422:400,await response.text());assert.deepEqual(snapshot(),before);}
 });
 
 test('transfer cannot round an overstock request down to the available source balance',async()=>{

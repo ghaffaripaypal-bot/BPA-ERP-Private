@@ -9,6 +9,7 @@ import {SqliteBinding} from '../deployment/node-host/sqlite.mjs';
 // Exercises the actual route, actual audit and actual host transaction; only
 // connection/auth resolution is bound to this isolated synthetic fixture.
 const root = new URL('../', import.meta.url);
+const inMemory=process.env.BPA_TEST_IN_MEMORY==='1';
 const output = new URL(`output/next93-warehouse/test-run-${Date.now()}/`, root);
 mkdirSync(output, {recursive: true});
 const data = source => 'data:text/javascript;base64,' + Buffer.from(source).toString('base64');
@@ -39,7 +40,7 @@ const post = payload => api.POST(new Request('http://synthetic.invalid/api/wareh
   method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload),
 }));
 const seed = new URL('seed.sqlite', output);
-binding = new SqliteBinding(fileURLToPath(seed));
+binding = new SqliteBinding(inMemory?':memory:':fileURLToPath(seed));
 for (const file of readdirSync(new URL('drizzle/', root)).filter(file => /^\d{4}_.+\.sql$/.test(file)).sort()) {
   await binding.exec(readFileSync(new URL('drizzle/' + file, root), 'utf8'));
 }
@@ -50,6 +51,7 @@ INSERT INTO warehouses(id,code,name,warehouse_type)
 INSERT INTO inventory_catalog(id,code,name,base_unit)
   VALUES('C','IDENTITY-C','Synthetic Part','عدد'),('D','IDENTITY-D','Synthetic Other','عدد');`);
 assert.equal((await post({action: '__identity_bootstrap__'})).status, 400);
+const memorySeed=inMemory?binding.database.serialize():null;
 binding.close();
 binding = null;
 
@@ -71,8 +73,10 @@ const digest = value => createHash('sha256').update(JSON.stringify(value)).diges
 const results = [];
 async function exercise(id, stocks, request, status, selectedId, {setup, race, rejectMessage} = {}) {
   const file = new URL(id + '.sqlite', output);
-  copyFileSync(seed, file);
-  binding = new SqliteBinding(fileURLToPath(file));
+  // A requested external race still uses a real independent disk connection.
+  const memoryCase=inMemory&&!race;
+  if(!memoryCase){if(inMemory)writeFileSync(file,memorySeed);else copyFileSync(seed,file);}
+  binding = new SqliteBinding(memoryCase?memorySeed:fileURLToPath(file));
   try {
     for (const row of stocks) insertStock(binding.database, row);
     // Legacy catalog attachment is an existing ordinary bootstrap side effect;
@@ -84,7 +88,7 @@ async function exercise(id, stocks, request, status, selectedId, {setup, race, r
     if (race) {
       const originalBatch = binding.batch.bind(binding);
       binding.batch = statements => {
-        if (!raced && statements.some(statement => /^UPDATE inventory_items SET current_qty = current_qty/.test(statement.sql))) {
+        if (!raced && statements.some(statement => /^UPDATE inventory_items SET current_qty =/.test(statement.sql))) {
           // A separate real connection commits first. The loser's snapshot is
           // measured AFTER that commit, including the external trigger revisions.
           const external = new SqliteBinding(fileURLToPath(file));
@@ -194,7 +198,7 @@ for (const [field, value] of [['lot_number', 'NEW-LOT'], ['catalog_item_id', 'D'
     race: db => db.prepare(`UPDATE inventory_items SET ${field}=? WHERE id='A'`).run(value),
   }));
 }
-test('direct overstock reports the selected Lot balance without pooling another Lot', () => exercise('overstock-lot', [stock('A', {qty: 1}), stock('B', {lot: 'LOT-2', qty: 100})], payload({itemId: 'A'}), 400, undefined, {
+test('direct overstock reports the selected Lot balance without pooling another Lot', () => exercise('overstock-lot', [stock('A', {qty: 1}), stock('B', {lot: 'LOT-2', qty: 100})], payload({itemId: 'A'}), 422, undefined, {
   rejectMessage: /Lot.*LOT-1.*1.*عدد/,
 }));
 
@@ -206,7 +210,7 @@ for (const type of ['raw','cleanroom','assembly','injection','packaging','finish
       const priorUser=context.user;
       try {
         await exercise(`all-warehouses-${type}-${quantity}`, [stock('A',{qty:2.25,lot:''}),stock('OTHER',{warehouse:'Z',qty:1000,lot:''})],
-          payload({itemId:'A',lotNumber:'',quantity}), quantity>2.25?400:201, quantity>2.25?undefined:'A', {
+          payload({itemId:'A',lotNumber:'',quantity}), quantity>2.25?422:201, quantity>2.25?undefined:'A', {
             setup: async db => {
               db.prepare('UPDATE warehouses SET warehouse_type=? WHERE id=?').run(type,'W');
               if(['cleanroom','injection'].includes(type)) {
@@ -227,7 +231,7 @@ for (const type of ['raw','cleanroom','assembly','injection','packaging','finish
   }
 }
 
-for(const quantity of ['2.2504','2.2504e0','2.2500000000000000001'])test('unrounded string overstock is rejected: '+quantity,()=>exercise('unrounded-'+quantity,[stock('A',{qty:2.25})],payload({itemId:'A',quantity}),400,undefined,{rejectMessage:/کافی نیست/}));
+for(const quantity of ['2.2504','2.2504e0','2.2500000000000000001'])test('unrounded string overstock is rejected: '+quantity,()=>exercise('unrounded-'+quantity,[stock('A',{qty:2.25})],payload({itemId:'A',quantity}),422,undefined,{rejectMessage:/کافی نیست/}));
 test('decimal text beyond double precision cannot bypass the atomic guard',()=>exercise('text-exact-race',[stock('A',{qty:3})],payload({itemId:'A',quantity:'2.2500000000000000001'}),409,undefined,{
  race:db=>db.prepare("UPDATE inventory_items SET current_qty=2.25 WHERE id='A'").run(),
 }));
@@ -239,8 +243,8 @@ test('unrounded outbound bound survives a concurrent pooled reservation',()=>exe
 }));
 test('two direct outgoing requests cannot jointly exceed the same physical Lot', async () => {
   const file = new URL('concurrent-outbound.sqlite', output);
-  copyFileSync(seed, file);
-  binding = new SqliteBinding(fileURLToPath(file));
+  if(!inMemory)copyFileSync(seed,file);
+  binding = new SqliteBinding(inMemory?memorySeed:fileURLToPath(file));
   try {
     insertStock(binding.database, stock('A'));
     const responses = await Promise.all([post(payload({itemId: 'A', quantity: 6})), post(payload({itemId: 'A', quantity: 6}))]);

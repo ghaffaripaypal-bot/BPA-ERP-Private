@@ -10,6 +10,7 @@ import {runtimeSchemaErrorMessage, RUNTIME_SCHEMA_MISSING} from './helpers/runti
 // Execute the current route, authentication/BASE-14 permissions, audit and host
 // transaction. Only the database connection points at isolated synthetic data.
 const root = new URL('../', import.meta.url);
+const inMemory=process.env.BPA_TEST_IN_MEMORY==='1';
 const output = new URL(`output/wh01-release-next-20261104/server-${Date.now()}/`, root);
 mkdirSync(output, {recursive: true});
 let binding;
@@ -45,7 +46,7 @@ const post = (body, session = 'synthetic-session') => api.POST(new Request('http
 const movement = (extra = {}) => ({action: 'record-movement', movementType: 'out', warehouseId: 'W', itemId: 'A',
   catalogItemId: 'C', lotNumber: 'LOT-1', quantity: 2, movementDate: '1405/08/13', ...extra});
 const seed = new URL('seed.sqlite', output);
-binding = new SqliteBinding(fileURLToPath(seed));
+binding = new SqliteBinding(inMemory?':memory:':fileURLToPath(seed));
 for (const file of readdirSync(new URL('drizzle/', root)).filter(file => /^\d{4}_.+\.sql$/.test(file)).sort()) {
   await binding.exec(readFileSync(new URL('drizzle/' + file, root), 'utf8'));
 }
@@ -65,6 +66,7 @@ assert.equal((await post({action: '__server_test_bootstrap__'})).status, 400);
 // Audit schema/index setup is an ordinary bootstrap; finish it before measuring
 // rejected requests, without inserting a movement or audit event.
 await load(new URL('db/audit.ts', root)).ensureAuditSchema();
+const memorySeed=inMemory?binding.database.serialize():null;
 binding.close();
 binding = null;
 
@@ -88,8 +90,10 @@ function reserve(quantity) {
 }
 async function fixture(id, run) {
   const file = new URL(id + '.sqlite', output);
-  copyFileSync(seed, file);
-  binding = new SqliteBinding(fileURLToPath(file));
+  // The external-connection case always keeps a real file and real second connection.
+  const memoryCase=inMemory&&id!=='wh03-lot-race';
+  if(!memoryCase){if(inMemory)writeFileSync(file,memorySeed);else copyFileSync(seed,file);}
+  binding = new SqliteBinding(memoryCase?memorySeed:fileURLToPath(file));
   try { await run(file); } finally { binding.close(); binding = null; }
 }
 async function reject(id, request, status, message, session) {
@@ -102,13 +106,66 @@ async function reject(id, request, status, message, session) {
   assert.equal(response.status, status, JSON.stringify(body));
   assert.match(body.error, message);
   assert.deepEqual(afterState, before, 'rejected request must leave the complete database and schema unchanged');
+  return body;
 }
 
 test('actual authenticated API rejects direct overstock on the selected Lot without borrowing other stock', () => fixture('direct-overstock', async () => {
   stock('A', 'LOT-1', 2.25); stock('B', 'LOT-2', 100); stock('Z', 'LOT-1', 1000, 'Z');
   for (const quantity of [3, 2.2504, '2.2500000000000000001']) {
-    await reject('overstock-' + quantity, movement({quantity}), 400, /موجودی.*کافی نیست.*LOT-1.*2\.25.*عدد/);
+    const body=await reject('overstock-' + quantity, movement({quantity}), 422, /موجودی.*کافی نیست.*LOT-1.*2\.25.*عدد/);
+    assert.deepEqual({...body,error:undefined},{error:undefined,code:'INSUFFICIENT_STOCK',availableQty:2.25,itemId:'A',warehouseId:'W',lotNumber:'LOT-1',unit:'عدد'});
   }
+}));
+
+test('WH01 precision rejects unrepresentable incoming and outgoing balances without ledger or audit writes',()=>fixture('precision-large',async()=>{
+  stock('A','LOT-1',Number.MAX_SAFE_INTEGER-1);
+  for(const movementType of ['in','return','out']){
+    const body=await reject('precision-'+movementType,movement({movementType,quantity:'0.125'}),409,/دقت موجودی.*ثبت نیست.*گردشی ثبت نشد/);
+    assert.equal(body.code,'STOCK_PRECISION_CONFLICT');
+  }
+}));
+
+test('WH01 exact decimal balance and large whole boundary remain valid',()=>fixture('precision-exact',async()=>{
+  stock('A','LOT-1',0.1);
+  let response=await post(movement({movementType:'in',quantity:'0.2'}));
+  assert.equal(response.status,201,await response.clone().text());
+  assert.equal(binding.database.prepare("SELECT current_qty q FROM inventory_items WHERE id='A'").get().q,0.3);
+  response=await post(movement({quantity:'0.1'}));assert.equal(response.status,201,await response.clone().text());
+  assert.equal(binding.database.prepare("SELECT current_qty q FROM inventory_items WHERE id='A'").get().q,0.2);
+  binding.database.prepare("UPDATE inventory_items SET current_qty=? WHERE id='A'").run(Number.MAX_SAFE_INTEGER-1);
+  response=await post(movement({movementType:'in',quantity:1}));assert.equal(response.status,201,await response.clone().text());
+  assert.equal(binding.database.prepare("SELECT current_qty q FROM inventory_items WHERE id='A'").get().q,Number.MAX_SAFE_INTEGER);
+}));
+
+test('WH01 legacy binary fraction noise preserves ordinary incoming return and outgoing movements',()=>fixture('precision-legacy-noise',async()=>{
+  stock('A','LOT-1',0.30000000000000004);
+  for(const movementType of ['in','return','out']){
+    binding.database.prepare("UPDATE inventory_items SET current_qty=? WHERE id='A'").run(0.30000000000000004);
+    const response=await post(movement({movementType,quantity:'0.1'}));
+    assert.equal(response.status,201,await response.clone().text());
+    assert.equal(binding.database.prepare("SELECT current_qty q FROM inventory_items WHERE id='A'").get().q,movementType==='out'?0.20000000000000004:0.4);
+  }
+}));
+
+test('WH01 generic roundoff uses the existing tolerance without rejecting canonical large fractions',()=>fixture('precision-tolerance',async()=>{
+  stock('A','LOT-1',9000000000);
+  let response=await post(movement({movementType:'in',quantity:'0.001'}));
+  assert.equal(response.status,201,await response.clone().text());
+  assert.equal(binding.database.prepare("SELECT current_qty q FROM inventory_items WHERE id='A'").get().q,9000000000.001);
+  binding.database.prepare("UPDATE inventory_items SET current_qty=? WHERE id='A'").run(1000000000.0000002);
+  response=await post(movement({movementType:'in',quantity:'0.1'}));assert.equal(response.status,201,await response.clone().text());
+  assert.equal(binding.database.prepare("SELECT current_qty q FROM inventory_items WHERE id='A'").get().q,1000000000.1000001);
+  binding.database.prepare("UPDATE inventory_items SET current_qty=? WHERE id='A'").run(9000000000.000002);
+  const body=await reject('precision-over-tolerance',movement({movementType:'in',quantity:'0.001'}),409,/دقت موجودی.*ثبت نیست/);
+  assert.equal(body.code,'STOCK_PRECISION_CONFLICT');
+}));
+
+test('WH01 generic option never changes strict transfer behavior or permits an unchanged balance',()=>fixture('precision-default',async()=>{
+  const {exactTransferBalance}=load(new URL('app/lib/warehouse-transfer-exact.mjs',root));
+  assert.throws(()=>exactTransferBalance(binding,'A','W',0.30000000000000004,0.1),/unrepresentable/);
+  assert.equal(exactTransferBalance(binding,'A','W',0.30000000000000004,0.1,true).nextQuantity,0.4);
+  assert.throws(()=>exactTransferBalance(binding,'A','W',1000000000,0.00000001,true),/unrepresentable/);
+  assert.throws(()=>exactTransferBalance(binding,'A','W',Number.MAX_SAFE_INTEGER,0.00000001,true),/unrepresentable/);
 }));
 
 test('actual authenticated API rejects zero, negative and nonnumeric outbound without writes', () => fixture('invalid-outbound', async () => {
@@ -160,7 +217,7 @@ for (const differentLots of [false, true]) {
     let loserBefore;
     let loserAfter;
     binding.batch = async statements => {
-      if (!statements.some(statement => /^UPDATE inventory_items SET current_qty = current_qty/.test(statement.sql))) return originalBatch(statements);
+      if (!statements.some(statement => /^UPDATE inventory_items SET current_qty =/.test(statement.sql))) return originalBatch(statements);
       // Both requests must pass preflight before either real transaction runs.
       if (++reached === 2) release();
       await bothPreflighted;
@@ -224,7 +281,7 @@ test('WH03 actual authenticated API rechecks Lot identity after another connecti
   const originalBatch = binding.batch.bind(binding);
   let externalState;
   binding.batch = statements => {
-    if (!externalState && statements.some(statement => /^UPDATE inventory_items SET current_qty = current_qty/.test(statement.sql))) {
+    if (!externalState && statements.some(statement => /^UPDATE inventory_items SET current_qty =/.test(statement.sql))) {
       const external = new SqliteBinding(fileURLToPath(file));
       try { external.database.prepare("UPDATE inventory_items SET lot_number='LOT-CHANGED' WHERE id='A'").run(); }
       finally { external.close(); }

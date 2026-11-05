@@ -28,10 +28,17 @@ export async function exactTransferAvailability(db,itemId,warehouseId,quantity){
  * @param {string} warehouseId
  * @param {number} currentQuantity
  * @param {number} delta
+ * @param {boolean} [allowLegacyRoundoff] Generic movements only: preserve the
+ * stock engine's existing 1e-7 allowance for legacy REAL arithmetic tails.
  */
-export function exactTransferBalance(db,itemId,warehouseId,currentQuantity,delta){
+export function exactTransferBalance(db,itemId,warehouseId,currentQuantity,delta,allowLegacyRoundoff=false){
  if(!safe(currentQuantity)||!safe(delta))conflict('invalid exact transfer balance');
  const nextText=exactQuantitySum([currentQuantity,delta]),nextQuantity=Number(nextText);
- if(!safe(nextQuantity)||compareExactQuantity(nextQuantity,nextText)!==0)conflict('unrepresentable exact transfer balance');
+ if(!safe(nextQuantity))conflict('unrepresentable exact transfer balance');
+ const error=exactQuantityDifference(nextQuantity,nextText);
+ // Compare decimal spellings, not (next-current)-delta: floating subtraction
+ // itself loses precision on otherwise valid large canonical balances.
+ if(compareExactQuantity(error,0)!==0&&(!allowLegacyRoundoff||compareExactQuantity(error,'0.0000001')>0||compareExactQuantity(error,'-0.0000001')<0))conflict('unrepresentable exact transfer balance');
+ if((delta>0&&nextQuantity<=currentQuantity)||(delta<0&&nextQuantity>=currentQuantity))conflict('unrepresentable exact transfer balance');
  return {nextQuantity,guard:db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_items WHERE id=? AND warehouse_id=? AND current_qty=?) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END").bind(itemId,warehouseId,currentQuantity)};
 }
