@@ -1479,3 +1479,37 @@ export const accessOperationGrants = sqliteTable('access_operation_grants', {
   subjectType:text('subject_type').notNull(),subjectId:text('subject_id').notNull(),
   scope:text('scope').notNull(),action:text('action').notNull(),allowed:integer('allowed').notNull().default(0),
 }, table=>[primaryKey({columns:[table.subjectType,table.subjectId,table.scope,table.action]})]);
+
+export const assemblyModuleRevisions=sqliteTable('assembly_module_revisions',{
+ id:text('id').primaryKey(),parentRevisionId:text('parent_revision_id').notNull(),definitionsJson:text('definitions_json').notNull(),reason:text('reason').notNull(),createdByUserId:text('created_by_user_id').notNull(),createdByName:text('created_by_name').notNull(),createdAt:text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+export const assemblyModuleHead=sqliteTable('assembly_module_head',{
+ singleton:integer('singleton').primaryKey(),revisionId:text('revision_id').notNull().references(()=>assemblyModuleRevisions.id),
+});
+export const assemblyModuleReceipts=sqliteTable('assembly_module_receipts',{
+ id:text('id').primaryKey(),recordId:text('record_id').notNull(),revisionNo:integer('revision_no').notNull(),definitionRevisionId:text('definition_revision_id').notNull(),definitionJson:text('definition_json').notNull(),receiptJson:text('receipt_json').notNull(),createdAt:text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+},table=>[uniqueIndex('idx_assembly_module_receipt_revision').on(table.recordId,table.revisionNo)]);
+export const assemblyModuleOutputLinks=sqliteTable('assembly_module_output_links',{
+ itemId:text('item_id').primaryKey().references(()=>inventoryItems.id),receiptId:text('receipt_id').notNull().references(()=>assemblyModuleReceipts.id),family:text('family').notNull(),moduleId:text('module_id').notNull(),outputName:text('output_name').notNull(),disposition:text('disposition').notNull(),
+});
+export const assemblyModuleReuseClaims=sqliteTable('assembly_module_reuse_claims',{
+ id:text('id').primaryKey(),itemId:text('item_id').notNull().references(()=>inventoryItems.id),sourceReceiptId:text('source_receipt_id').notNull().references(()=>assemblyModuleReceipts.id),recordId:text('record_id').notNull(),executionReceiptId:text('execution_receipt_id').notNull().references(()=>assemblyModuleReceipts.id),movementId:text('movement_id').notNull().unique().references(()=>inventoryMovements.id),quantity:integer('quantity').notNull(),createdAt:text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+export const assemblyModuleTraceIdentities=sqliteTable('assembly_module_trace_identities',{
+ id:text('id').primaryKey(),role:text('role').notNull(),code:text('code').notNull(),rootItemId:text('root_item_id').notNull().references(()=>inventoryItems.id),createdRecordId:text('created_record_id').notNull(),
+},table=>[uniqueIndex('idx_assembly_trace_identity').on(table.role,table.code)]);
+export const assemblyModuleTracePairs=sqliteTable('assembly_module_trace_pairs',{
+ pairCode:text('pair_code').primaryKey(),holderIdentityId:text('holder_identity_id').notNull().references(()=>assemblyModuleTraceIdentities.id),anvilIdentityId:text('anvil_identity_id').notNull().references(()=>assemblyModuleTraceIdentities.id),holderSourceItemId:text('holder_source_item_id').notNull().references(()=>inventoryItems.id),anvilSourceItemId:text('anvil_source_item_id').notNull().references(()=>inventoryItems.id),recordId:text('record_id').notNull(),reason:text('reason').notNull(),replacedPairsJson:text('replaced_pairs_json').notNull().default('[]'),createdAt:text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+export const assemblyModuleTraceBindings=sqliteTable('assembly_module_trace_bindings',{
+ identityId:text('identity_id').primaryKey().references(()=>assemblyModuleTraceIdentities.id),pairCode:text('pair_code').notNull().references(()=>assemblyModuleTracePairs.pairCode),
+});
+export const assemblyModuleTracePositions=sqliteTable('assembly_module_trace_positions',{
+ identityId:text('identity_id').primaryKey().references(()=>assemblyModuleTraceIdentities.id),itemId:text('item_id').notNull().references(()=>inventoryItems.id),receiptId:text('receipt_id').notNull().default(''),movementCount:integer('movement_count').notNull(),
+});
+export const assemblyModuleTraceUses=sqliteTable('assembly_module_trace_uses',{
+ id:text('id').primaryKey(),recordId:text('record_id').notNull(),receiptId:text('receipt_id').notNull().default(''),pairCode:text('pair_code').notNull().references(()=>assemblyModuleTracePairs.pairCode),cartridgeCode:text('cartridge_code').notNull().default(''),event:text('event').notNull(),createdAt:text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+export const assemblyModuleBrandMarks=sqliteTable('assembly_module_brand_marks',{
+ recordId:text('record_id').primaryKey(),brandText:text('brand_text').notNull(),quantity:integer('quantity').notNull(),createdAt:text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});

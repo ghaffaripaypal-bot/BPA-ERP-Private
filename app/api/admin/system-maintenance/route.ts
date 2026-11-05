@@ -82,6 +82,8 @@ export async function POST(request: Request) {
     const token = String(payload.resetToken || "").trim();
     if (!token) return Response.json({ error: "ابتدا فایل پشتیبان را دریافت کنید." }, { status: 400 });
     const d1 = await ensureSchema();
+    const moduleReceiptSchema=await d1.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assembly_module_receipts'").first();
+    if(moduleReceiptSchema&&(await d1.prepare('SELECT 1 FROM assembly_module_receipts LIMIT 1').first()||await d1.prepare('SELECT 1 FROM assembly_module_trace_pairs LIMIT 1').first()||await d1.prepare('SELECT 1 FROM assembly_module_brand_marks LIMIT 1').first()))return Response.json({error:'رسید مصرف مستقیم و ردیابی ماژول وجود دارد؛ پاک‌سازی عمومی این سوابق و موجودی مجاز نیست.'},{status:409});
     const stored = await d1.prepare(`SELECT id FROM maintenance_reset_tokens WHERE token_hash = ? AND requested_by_user_id = ?
       AND used_at = '' AND expires_at > CURRENT_TIMESTAMP LIMIT 1`).bind(await digest(token), user.id).first<{ id: string }>();
     if (!stored) return Response.json({ error: "مجوز پاک‌سازی منقضی یا قبلاً استفاده شده است؛ دوباره پشتیبان بگیرید." }, { status: 400 });
@@ -90,20 +92,31 @@ export async function POST(request: Request) {
     // Cancellation history and its original rows are one reset unit even if other
     // reset groups use separate batches. No ordinary finance action reaches this.
     const financeTables=tables.filter(table=>['finance_transactions','finance_transaction_cancellations'].includes(table));
-    if(financeTables.includes('finance_transactions')){
+    if(financeTables.includes('finance_transactions')&&!moduleReceiptSchema){
       const sidecar=await d1.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='finance_transaction_cancellations'").first();
       await d1.batch([...(sidecar?[d1.prepare('DELETE FROM finance_transaction_cancellations')]:[]),d1.prepare('DELETE FROM finance_transactions')]);
     }
     // Purchase receipt trace and its physical stock/MOV must survive or reset
     // together, including failure in a later operational delete. Keep every
     // nonfinance dependency in one atomic batch; finance retains its own pair.
-    const otherTables=tables.filter(table=>!financeTables.includes(table));
-    const receiptFirst=[...otherTables.filter(table=>table==='purchase_receipt_lines'),...otherTables.filter(table=>table!=='purchase_receipt_lines')];
-    if(receiptFirst.length)await d1.batch([
+    // With module history installed every reset delete shares the module fence,
+    // including finance; a late QC/brand receipt must leave the entire reset intact.
+    const otherTables=tables.filter(table=>moduleReceiptSchema||!financeTables.includes(table));
+    const childrenFirst=['purchase_receipt_lines','finance_transaction_cancellations'];
+    const receiptFirst=[...otherTables.filter(table=>childrenFirst.includes(table)),...otherTables.filter(table=>!childrenFirst.includes(table))];
+    if(receiptFirst.length)try{await d1.batch([
+      // Recheck under the same write transaction: QC and brand rows have no
+      // foreign key to module_records, so FK checks alone cannot fence a race.
+      ...(moduleReceiptSchema?[d1.prepare("SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM assembly_module_receipts) AND NOT EXISTS(SELECT 1 FROM assembly_module_trace_pairs) AND NOT EXISTS(SELECT 1 FROM assembly_module_brand_marks) THEN 1 ELSE json('ASSEMBLY_MODULE_RESET_CONFLICT') END")]:[]),
       d1.prepare('PRAGMA defer_foreign_keys = ON'),
       ...receiptFirst.map(table=>d1.prepare(`DELETE FROM ${table}`)),
       d1.prepare("SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM pragma_foreign_key_check) THEN 1 ELSE json('RESET_FOREIGN_KEY_CONFLICT') END"),
-    ]);
+    ]);}catch(error){
+      // SQLite reports the fail-closed expression as malformed JSON. After the
+      // atomic rollback, distinguish a newly arrived module receipt for the UI.
+      if(moduleReceiptSchema&&(await d1.prepare('SELECT 1 FROM assembly_module_receipts LIMIT 1').first()||await d1.prepare('SELECT 1 FROM assembly_module_trace_pairs LIMIT 1').first()||await d1.prepare('SELECT 1 FROM assembly_module_brand_marks LIMIT 1').first()))return Response.json({error:'رسید یا ردیابی ماژول هم‌زمان ثبت شد؛ پاک‌سازی انجام نشد. دوباره وضعیت را بررسی کنید.'},{status:409});
+      throw error;
+    }
     await d1.prepare("UPDATE maintenance_reset_tokens SET used_at = CURRENT_TIMESTAMP WHERE id = ?").bind(stored.id).run();
     await writeAudit(user, { area: "system", action: "go_live_reset", entityType: "system", summary: "داده‌های آزمایشی پس از تهیه پشتیبان پاک‌سازی شد", before, after: { preserved: ["users", "roles", "warehouses", "products", "BOM", "QC templates", "inventory catalog"] } });
     return Response.json({ reset: true, deleted: before.reduce((sum, row) => sum + row.total, 0) });

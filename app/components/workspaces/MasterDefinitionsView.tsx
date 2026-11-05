@@ -179,6 +179,8 @@ import {ProductionSupplyPanel,XLSX,loadXlsx,writeRtlWorkbook,ActionDialog,useAct
 import {QcSourceImport,AuditReport,ManualAttendance,BankReconciliationPanel,FinanceCounterpartyPicker,FinanceCounterpartiesPanel,PhysicalPackagingPanel,SterileCasePanel,AssemblyOpeningStock,ComponentProcessing,FlowReconciliationReport,ReadyProductPackaging,InjectionBatchForm,CatalogIdentityPanel,PersonnelSummary,ProductionKpiScopePanel,OperationFeedback,maintenanceTableLabels,emptyProductionInspection,isOperationalQcTemplate,useMasterDefinitions,moldOptions,injectionMaterials,colorOptions,scrapReasonOptions,partsForModule,catalogProductForPlan,qcChecklist,MAX_ATTACHMENT_BYTES,uploadPrivateAttachment,deliverSignedSmsRelay,workflowTabs,formatJalaliDateTime,jalaliMonthHasEnded,jalaliDateRange,PayrollPeriodPicker,JalaliMonthPicker,OperationDetails,effectiveWorkMinutes,parseBomQuantity,bomLineUnit,normalizeMaterialKey,normalizeMaterialUnit,convertMaterialQuantity,calculateMaterialNeeds,isPackagingBomLine} from './WorkspacePrivate';
 
 
+import { AssemblyModuleDefinitions } from "../AssemblyModuleDefinitions";
+
 export function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUser }) {
   const { openDialog, dialogNode } = useActionDialog();
   const { definitions, refresh } = useMasterDefinitions();
@@ -200,6 +202,7 @@ export function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUse
     ["product_variant", "گونه‌های محصول"],
     ["marital_status", "وضعیت تأهل"],
     ["scrap_reason", "دلایل ضایعات"],
+    ["assembly_module", "تعریف ماژول و اجزای آن"],
   ] as const;
   const rows = definitions.filter((row) => row.category === category);
   const save = async (event: FormEvent<HTMLFormElement>) => {
@@ -305,7 +308,7 @@ export function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUse
           setEditing(null);
         }}
       />
-      <form
+      {category === "assembly_module" ? <AssemblyModuleDefinitions userId={currentUser.id}/> : <><form
         key={editing?.id || `new-${category}`}
         className="panel warehouse-form"
         onSubmit={save}
@@ -426,6 +429,7 @@ export function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUse
           </SortableTable>
         </div>
       </article>
+      </>}
       {dialogNode}
     </section>
   );

@@ -5,6 +5,14 @@ import {openStateSql} from './factory-integrity.mjs';
 export async function buildMonthlyProductionReport(d1, planMonth) {
   const period=productionPeriod(planMonth),args=periodArgs(period);
   const query=async(sql,bind=[]) => (await d1.prepare(sql).bind(...bind).all()).results;
+  const directReceipts=(await query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assembly_module_receipts'")).length>0;
+  // New immutable receipts own their exact corrected net consumption. Reusable
+  // holder custody is a transfer of an existing part, not fresh material use.
+  const historicalModuleFilter=directReceipts?"AND NOT EXISTS(SELECT 1 FROM assembly_module_receipts ar WHERE ar.record_id=m.id)":"";
+  const directModuleMaterials=directReceipts?`UNION ALL SELECT m.product_name,json_extract(a.value,'$.itemName'),json_extract(a.value,'$.unit'),json_extract(a.value,'$.quantity'),m.work_date
+    FROM assembly_module_receipts r JOIN module_records m ON m.id=r.record_id,json_each(r.receipt_json,'$.allocations') a
+    WHERE r.revision_no=(SELECT MAX(latest.revision_no) FROM assembly_module_receipts latest WHERE latest.record_id=r.record_id)
+      AND COALESCE(json_extract(r.receipt_json,'$.status'),'')<>'cancelled' AND json_extract(a.value,'$.kind')='direct'`:"";
   const [plans,workflows,modules,packaging,quality,assembly,packMaterials,unresolved,openCleanroom,openInjection,lowStock,openPurchases,pendingOutput]=await Promise.all([
     query(`SELECT id,product_name AS productName,target_count AS targetCount,status FROM production_plans WHERE ${normalizeTextSql('plan_month')}=?`,[latinDigits(planMonth).trim()]),
     query(`SELECT id,product_name AS productName,form_type AS formType,accepted_count AS acceptedCount,repaired_count AS repairedCount,scrap_count AS scrapCount,material_kg AS materialKg,material_name AS materialName FROM workflow_records WHERE ${inPeriodSql('work_date')}`,args),
@@ -15,7 +23,8 @@ export async function buildMonthlyProductionReport(d1, planMonth) {
       FROM quality_releases q JOIN quality_source_dates s ON s.id=q.id WHERE ${inPeriodSql('s.work_date')}`,args),
     query(`SELECT product_name AS productName,item_name AS itemName,unit,SUM(quantity) AS quantity FROM (
       SELECT m.product_name,v.item_name,v.unit,-v.quantity AS quantity,m.work_date FROM inventory_movements v
-      JOIN module_records m ON m.id=v.reference_no WHERE v.movement_type='production_consume'
+      JOIN module_records m ON m.id=v.reference_no WHERE v.movement_type='production_consume' ${historicalModuleFilter}
+      ${directModuleMaterials}
       UNION ALL SELECT s.product_name,s.item_name,s.unit,s.quantity,s.work_date FROM assembly_consumption_sources s
       WHERE s.source_type='workflow' OR NOT EXISTS(SELECT 1 FROM inventory_movements v WHERE v.reference_no=s.source_id
         AND v.movement_type='production_consume' AND v.item_name=s.item_name AND v.unit=s.unit)

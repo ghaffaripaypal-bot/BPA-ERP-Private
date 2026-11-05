@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {buildAssemblyModuleDefinitions,directModuleRequirements} from '../app/lib/assembly-module-definitions.mjs';
+import {buildAssemblyModuleDefinitions,directModuleRequirements,validateAssemblyModuleDefinitions} from '../app/lib/assembly-module-definitions.mjs';
 const source=JSON.parse(readFileSync(new URL('../app/data/assembly-module-source.json',import.meta.url),'utf8'));
 const definitions=()=>buildAssemblyModuleDefinitions(source);
 const find=(family,name)=>definitions().modules.find(m=>m.family===family&&m.name===name);
@@ -65,3 +65,11 @@ test('invalid or cyclic edited definitions fail before use; quantity must be pos
  const cycle=structuredClone(source);cycle.sources[0].rows.push({row:999,ParentItemCode:'ربات پوشر',ComponentItemCode:'ربات سوزن',QtyPer:1});assert.throws(()=>buildAssemblyModuleDefinitions(cycle),/چرخه/);
  for(const qty of [0,-1,Infinity,NaN,1.5])assert.throws(()=>requirements('stapler','ربات پوشر',qty),/تعداد/);
 });
+test('edited definitions cannot forge identity, outputs, QC consumption or input-free production',()=>{
+ const edits=[m=>m.id='forged',m=>m.inputs=[],m=>m.inputs.forEach(i=>i.quantity=0),m=>m.inputs[0].quantity=.5,m=>m.inputs[0].name=' ',m=>m.outputs=[{name:'invented',quantity:1,unit:'عدد',disposition:'reusable'}],m=>m.references=[{}],m=>m.displayName=' ',m=>m.kind='qc'];
+ for(const edit of edits){const modules=definitions().modules;edit(modules.find(m=>m.name==='ربات پوشر'));assert.throws(()=>validateAssemblyModuleDefinitions(modules));}
+ for(const quantity of [0,-1,.5,Infinity,Number.MAX_SAFE_INTEGER+1]){const modules=definitions().modules;modules.find(m=>m.kind==='disassembly').outputs[0].quantity=quantity;assert.throws(()=>validateAssemblyModuleDefinitions(modules));}
+ const modules=definitions().modules;modules.find(m=>m.kind==='qc').outputs=[{name:'fake',quantity:1,unit:'عدد',disposition:'reusable'}];assert.throws(()=>validateAssemblyModuleDefinitions(modules));
+});
+
+test('display labels cannot select two different definitions in one family',()=>{const modules=definitions().modules;modules.find(m=>m.name==='ربات سوزن').displayName='ربات پوشر';assert.throws(()=>validateAssemblyModuleDefinitions(modules),/نمایشی/);});

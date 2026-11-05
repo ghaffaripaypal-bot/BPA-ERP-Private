@@ -1,4 +1,5 @@
 "use client";
+import {AssemblyModuleTraceFields,type AssemblyTraceSource,type AssemblyTracePair} from '../AssemblyModuleTraceFields';
 import {formatBusinessTime} from '../../lib/locale-format.mjs';
 import {NumericInput} from '../NumericInput';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
@@ -254,6 +255,7 @@ export function ModuleForm({
   const [draftRevision, setDraftRevision] = useState(0);
   const draftForm = useRef<HTMLFormElement>(null);
   const restoringContext = useRef<{ product: string; module: string } | null>(null);
+  const pendingDraftFields=useRef<{product:string;module:string;values:Record<string,unknown>}|null>(null);
   const [draftAvailable, setDraftAvailable] = useState(false);
   useEffect(() => { try { setDraftAvailable(Boolean(localStorage.getItem(`bpa-module-draft-${currentUser.id}`))); } catch {} }, [currentUser.id]);
   const [inventoryPreview, setInventoryPreview] = useState<{ key: string; inputs: Array<{ name: string; unit?: string; requiredQty: number; availableQty: number; cleanroomQty?:number; shortage: number; reusable: boolean }>; output: string; outputQty: number; destination: string; issues: string[] } | null>(null);
@@ -262,7 +264,9 @@ export function ModuleForm({
   const previewInventory = async () => {
     setPreviewLoading(true);
     try {
-      const response = await fetch("/api/module-records", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "preview-inventory", ...JSON.parse(previewKey) }) });
+      const values=draftForm.current?new FormData(draftForm.current):null;
+      const referenceSources=(selectedDefinition?.references||[]).map(name=>{const option=productFlowOptions?.referenceOptions?.find(r=>r.id===values?.get('moduleReference:'+name));return {name,recordId:option?.recordId,itemId:option?.itemId};});
+      const response = await fetch("/api/module-records", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "preview-inventory", ...JSON.parse(previewKey),...(statisticsOnly?{recordMode:RECORD_MODE_STATISTICS}:{}),definitionRevisionId:productFlowOptions?.definitionRevisionId,referenceSources,reusableHolderItemId:values?.get('reusableHolderItemId'),tracePairIds:values?.getAll('tracePairIds'),traceRepairPairIds:values?.getAll('traceRepairPairIds') }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "پیش‌نمایش دریافت نشد.");
       setInventoryPreview({ key: previewKey, ...data.preview });
@@ -300,11 +304,23 @@ export function ModuleForm({
   }, [bomLines, activeRevision?.id,productName,products,revisions]);
   const readyStatisticsContext=useMemo(()=>readyPackagingStatisticsContext(products.find(product=>product.name===productName),selectedRecordMode),[products,productName,selectedRecordMode]);
   const readyPackagingStatistics=Boolean(readyStatisticsContext?.routes.length);
-  const [flowOptions,setFlowOptions]=useState<{productName:string;recordMode:string;active:boolean;routes:Array<{label:string;title:string;group:string;parts:string[];printingParts?:Array<{code:string;name:string}>}>}>({productName:'',recordMode:'',active:false,routes:[]});
+  const [flowOptions,setFlowOptions]=useState<{productName:string;recordMode:string;active:boolean;strictModules?:boolean;definitionRevisionId?:string;schemaReady?:boolean;trace?:{sources:AssemblyTraceSource[];pairs:AssemblyTracePair[]};reusableSources?:Array<{itemId:string;receiptId:string;moduleName:string;available:number;label:string}>;referenceOptions?:Array<{id:string;recordId?:string;itemId?:string;name:string;quantity:number;label:string}>;routes:Array<{label:string;title:string;group:string;parts:string[];definitionId?:string;kind?:string;references?:string[];reusePredecessor?:string;printingParts?:Array<{code:string;name:string}>}>}>({productName:'',recordMode:'',active:false,routes:[]});
+  const [flowRefresh,setFlowRefresh]=useState(0);
   const [flowError,setFlowError]=useState('');
-  useEffect(()=>{let cancelled=false;setFlowError('');setFlowOptions({productName,recordMode:selectedRecordMode,active:false,routes:[]});if(!productName||isSupportActivity)return;fetch('/api/module-records?optionsFor='+encodeURIComponent(productName)+(statisticsOnly?'&recordMode='+RECORD_MODE_STATISTICS:''),{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||'دریافت مسیر ماژول انجام نشد.');if(!cancelled)setFlowOptions({...d,productName,recordMode:selectedRecordMode});}).catch(e=>{if(!cancelled)setFlowError(e.message);});return()=>{cancelled=true;};},[productName,isSupportActivity,selectedRecordMode,statisticsOnly]);
+  useEffect(()=>{let cancelled=false;setFlowError('');setFlowOptions(current=>current.productName===productName&&current.recordMode===selectedRecordMode?current:{productName,recordMode:selectedRecordMode,active:false,routes:[]});if(!productName||isSupportActivity)return;fetch('/api/module-records?optionsFor='+encodeURIComponent(productName)+(statisticsOnly?'&recordMode='+RECORD_MODE_STATISTICS:''),{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||'دریافت مسیر ماژول انجام نشد.');if(!cancelled)setFlowOptions({...d,productName,recordMode:selectedRecordMode});}).catch(e=>{if(!cancelled)setFlowError(e.message);});return()=>{cancelled=true;};},[productName,isSupportActivity,selectedRecordMode,statisticsOnly,flowRefresh]);
   // Old-product routes must never drive selection during the new product's render.
   const productFlowOptions=flowOptions.productName===productName&&flowOptions.recordMode===selectedRecordMode?flowOptions:null;
+  const selectedDefinition=productFlowOptions?.routes.find(r=>r.label===module&&r.definitionId);
+  useEffect(()=>{
+    const pending=pendingDraftFields.current;
+    if(!pending||pending.product!==productName||pending.module!==module||!productFlowOptions?.active)return;
+    for(const [name,value] of Object.entries(pending.values)){
+      const field=draftForm.current?.elements.namedItem(name);
+      if(field instanceof HTMLSelectElement){const values=Array.isArray(value)?value.map(String):[String(value??'')];for(const option of field.options)option.selected=values.includes(option.value);field.dispatchEvent(new Event('change',{bubbles:true}));}
+      else if(field instanceof HTMLInputElement||field instanceof HTMLTextAreaElement){field.value=String(value??'');field.dispatchEvent(new Event('input',{bubbles:true}));}
+    }
+    pendingDraftFields.current=null;
+  },[productFlowOptions,productName,module,repairRequired]);
   const availableModules = useMemo(() => moduleContextWithPrintParts(readyStatisticsContext?readyStatisticsContext.routes:productFlowOptions?.active?productFlowOptions.routes:buildModuleContext(modulesForProduct(productName), productModuleLines),productFlowOptions?.routes).filter(row=>!isSharedTrocar(productName)||!/بسته.?بندی/.test(row.label)), [productName, productModuleLines,productFlowOptions,readyStatisticsContext]);
   const moduleOptions = useMemo(() => availableModules.map(row => row.label), [availableModules]);
   const previousSources = useMemo(() => previousModuleSources(module, availableModules, productModuleLines), [module, availableModules, productModuleLines]);
@@ -341,6 +357,8 @@ export function ModuleForm({
           : "داخل بازه";
 
   const reviewIssues:FormIssue[]=[];
+  if(selectedDefinition&&productFlowOptions?.schemaReady===false)reviewIssues.push({target:'module-work',message:'ساختار ثبت مصرف مستقیم هنوز نصب نشده است؛ ثبت متوقف است.'});
+  if(productFlowOptions?.strictModules&&module&&!moduleOptions.includes(module))reviewIssues.push({target:'module-work',message:'تعریف ماژول تغییر کرده؛ انتخاب ماژول را بازبینی کنید. اطلاعات فرم حفظ شده است.'});
   if(flowError&&!isSupportActivity&&!readyPackagingStatistics)reviewIssues.push({target:'module-work',message:flowError});
   if(personnelLoading)reviewIssues.push({target:"module-work",message:"منتظر دریافت فهرست پرسنل و شیفت‌ها بمانید."});
   if(personnelLoadError)reviewIssues.push({target:"module-work",message:personnelLoadError});
@@ -385,8 +403,9 @@ export function ModuleForm({
 
   useEffect(() => {
     // A queued route refresh may run after a user's selection; validate the latest value.
-    setModule(current => moduleOptions.includes(current) ? current : "");
-  }, [module, moduleOptions]);
+    if(pendingDraftFields.current?.product===productName&&!productFlowOptions?.active)return;
+    if(!productFlowOptions?.strictModules)setModule(current => moduleOptions.includes(current) ? current : "");
+  }, [module, moduleOptions,productFlowOptions?.strictModules,productFlowOptions?.active,productName]);
 
   useEffect(() => {
     if (restoringContext.current?.product === productName && restoringContext.current?.module === module) { restoringContext.current = null; return; }
@@ -399,7 +418,8 @@ export function ModuleForm({
   }, [productName, module]);
 
   const saveDraft = (form: HTMLFormElement) => {
-    const values = Object.fromEntries(new FormData(form).entries());
+    const values:Record<string,FormDataEntryValue|FormDataEntryValue[]> = Object.fromEntries(new FormData(form).entries());
+    for(const select of form.querySelectorAll<HTMLSelectElement>('select[multiple][name]'))values[select.name]=Array.from(select.selectedOptions,option=>option.value);
     try { localStorage.setItem(
       `bpa-module-draft-${currentUser.id}`,
       JSON.stringify({
@@ -448,6 +468,7 @@ export function ModuleForm({
       if (!saved || typeof saved !== "object" || !activityProducts(products,{recordMode:savedMode}).some(product => product.name === saved.productName)) throw new Error("محصول پیش‌نویس در فهرست جاری نیست؛ ابتدا تعاریف را بررسی کنید.");
       if(canChoosePhysicalMode)setPhysicalMode(savedMode==='operational');
       restoringContext.current = { product: saved.productName, module: String(saved.module || "") };
+      pendingDraftFields.current={product:saved.productName,module:String(saved.module||''),values:Object.fromEntries(Object.entries(saved.values||{}).filter(([name])=>name.startsWith('trace')||name.startsWith('moduleReference:')||name==='reusableHolderItemId'))};
       setProductName(saved.productName); setModule(String(saved.module || ""));
       setPrintedPartCode(typeof saved.printedPartCode==='string'?saved.printedPartCode:"");
       const count = (value: unknown) => Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : 0;
@@ -468,6 +489,7 @@ export function ModuleForm({
           if(name==='printedPartCode')continue; // Controlled state survives metadata arriving after draft restore.
           const field = draftForm.current?.elements.namedItem(name);
           if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement || field instanceof HTMLTextAreaElement) || field.type === "hidden") continue;
+          if(field instanceof HTMLSelectElement&&field.multiple&&Array.isArray(value)){for(const option of field.options)option.selected=value.includes(option.value);field.dispatchEvent(new Event('change',{bubbles:true}));continue;}
           const proto = field instanceof HTMLSelectElement ? HTMLSelectElement.prototype : field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
           Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(field, String(value ?? ""));
           field.dispatchEvent(new Event("input", { bubbles: true })); field.dispatchEvent(new Event("change", { bubbles: true }));
@@ -496,6 +518,11 @@ export function ModuleForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...(statisticsOnly?{recordMode:RECORD_MODE_STATISTICS,inventoryPolicy:'if_available',...(!isSupportActivity&&module==='چاپ قطعات'?{printedPart:{code:printedPartCode}}:{})}:{}),
+          definitionRevisionId:productFlowOptions?.definitionRevisionId,
+          reusableHolderItemId:form.get('reusableHolderItemId'),
+          tracePairIds:form.getAll('tracePairIds'),traceRepairPairIds:form.getAll('traceRepairPairIds'),
+          traceBrandText:form.get('traceBrandText'),traceHolderSourceId:form.get('traceHolderSourceId'),traceAnvilSourceId:form.get('traceAnvilSourceId'),tracePairRows:form.get('tracePairRows'),traceReason:form.get('traceReason'),traceReplacePairIds:form.getAll('traceReplacePairIds'),
+          referenceSources:(selectedDefinition?.references||[]).map(name=>{const option=productFlowOptions?.referenceOptions?.find(r=>r.id===form.get('moduleReference:'+name));return {name,recordId:option?.recordId,itemId:option?.itemId};}),
           workDate: form.get("workDate"),
           operatorUserId: operatorPersonnelId,
           operatorPersonnelId,
@@ -638,7 +665,7 @@ export function ModuleForm({
           {savedId&&<div className="module-save-receipt" role="status"><strong>فرم ثبت شد · {savedId}</strong>{statisticsOnly&&(savedConsumption!==undefined?<ProductionConsumptionStatus record={{consumption:savedConsumption}}/>:<p>وضعیت مصرف را از رسید موجود در سوابق بررسی کنید.</p>)}{refreshWarning&&<p>{refreshWarning}</p>}</div>}
           {error&&<div className="form-error" role="alert">{readableError(error)}</div>}
           <FormReview issues={reviewIssues} formRef={draftForm} busy={saving}/>
-          {statisticsOnly&&<p className="form-hint">{readyPackagingStatistics?'این ثبت فقط آمار بسته‌بندی است؛ عملیات و مصرف واقعی در بخش بسته‌بندی انجام می‌شود.':'اگر مواد کافی باشد، مصرف واقعی هم ثبت می‌شود؛ در صورت کمبود فقط آمار ذخیره می‌شود.'}</p>}
+          {statisticsOnly&&<p className="form-hint">{readyPackagingStatistics?'این ثبت فقط آمار بسته‌بندی است؛ عملیات و مصرف واقعی در بخش بسته‌بندی انجام می‌شود.':selectedDefinition?selectedDefinition.kind==='qc'?'این آزمون کنترل کیفیت فقط نتیجه و مرجع را ثبت می‌کند و مصرف یا خروجی موجودی ندارد.':'ورودی‌های مستقیم همین ماژول مصرف و خروجی نیمه‌ساخته ثبت می‌شود؛ کمبود موجودی ثبت را متوقف می‌کند و مقدار کسری نمایش داده می‌شود.':'اگر مواد کافی باشد، مصرف واقعی هم ثبت می‌شود؛ در صورت کمبود فقط آمار ذخیره می‌شود.'}</p>}
           <fieldset disabled={saving} className="module-fields">
           {draftNotice && <div className="notice" role="status">{draftNotice}</div>}
           {draftAvailable && <div className="notice module-draft-actions"><span>پیش‌نویس ذخیره‌شده دارید.</span> <button type="button" className="secondary" onClick={restoreDraft}>بازیابی پیش‌نویس</button> <button type="button" className="secondary red-text" onClick={() => void deleteDraft()}>حذف پیش‌نویس</button></div>}
@@ -670,6 +697,10 @@ export function ModuleForm({
                 <option value="support">فعالیت جانبی / پشتیبان</option>
               </select>
             </label>
+            {productFlowOptions?.strictModules&&<><button type="button" className="secondary" onClick={()=>{setInventoryPreview(null);setFlowRefresh(n=>n+1);}}>تازه‌سازی تعریف و مراجع ماژول</button><p className="form-hint">ورودی‌های مستقیم همین ماژول مصرف و خروجی نیمه‌ساخته ثبت می‌شود. کسری موجودی ثبت را متوقف می‌کند؛ مواد مراحل قبل دوباره مصرف نمی‌شوند.</p></>}
+            {(selectedDefinition?.references||[]).map(name=><label key={name}>مرجع {name}<select name={'moduleReference:'+name} required defaultValue="" onChange={()=>setInventoryPreview(null)}><option value="">انتخاب مرجع واقعی</option>{productFlowOptions?.referenceOptions?.filter(r=>r.name===name).map(r=><option key={r.id} value={r.id}>{r.label}</option>)}</select></label>)}
+            {selectedDefinition?.reusePredecessor&&<label>هولدر برگشتی از دمونتاژ: ۱ عدد برای هر واحد<select name="reusableHolderItemId" defaultValue="" required onChange={()=>setInventoryPreview(null)}><option value="">انتخاب خروجی واقعی دمونتاژ</option>{productFlowOptions?.reusableSources?.filter(r=>r.moduleName===selectedDefinition.reusePredecessor).map(r=><option key={r.itemId} value={r.itemId}>{r.label}</option>)}</select><small>ضریب هولدر ماده خام در فرمول صفر می‌ماند؛ هولدر برگشتی یک‌بار به این مونتاژ منتقل می‌شود.</small></label>}
+            {productFlowOptions?.trace&&module&&!isSupportActivity&&<AssemblyModuleTraceFields moduleName={module} totalCount={total} repairPendingCount={repairRequired} sources={productFlowOptions.trace.sources} pairs={productFlowOptions.trace.pairs} enabled={!saving}/>}
             {isSupportActivity ? (
               <label>
                 فعالیت جانبی
@@ -750,7 +781,9 @@ export function ModuleForm({
           {isSupportActivity&&!disassemblyActivity(activityName)&&<SupportWorkFields value={supportWork} onChange={setSupportWork} products={moduleProducts} partNames={bomLines.map(line=>line.itemName)} required={supportWorkRequired(activityName)}/>}
           {!statisticsOnly&&!isSupportActivity&&<p className="form-hint">پیش‌تولید ماژول به برنامه یا دستور ابلاغ‌شده وابسته نیست؛ مواد از موجودی آزاد مونتاژ مصرف می‌شوند. اعلام تولید محصول نهایی همچنان از دستور تولید انجام می‌شود.</p>}
           {!isSupportActivity && module==='تست نشتی' && <section className="panel"><h3>آمار مستقل تست نشتی</h3>{leakTestParts(productName).map(part=><div className="fields three" key={part}><label>تعداد کل {part==='canula'?'کانولا':'اولتراسونیک'}<IntegerInput value={leakTotals[part]} onValueChange={value=>setLeakTotals(c=>({...c,[part]:value}))}/></label><label>نشتی {part==='canula'?'کانولا':'اولتراسونیک'}<IntegerInput value={leakCounts[part]} onValueChange={value=>setLeakCounts(c=>({...c,[part]:value}))}/></label><p>سالم: {formatNumber(Math.max(0,leakTotals[part]-leakCounts[part]))}</p></div>)}<p className="form-hint">هر ایراد با تعداد کل همان قطعه کنترل می‌شود؛ آمار پایین جمع آزمون‌هاست و موجودی جدید ایجاد نمی‌کند.</p></section>}
-          {!isSupportActivity && STAPLER_STAGES.find(stage => stage.name === module)?.qualityOnly && <p className="form-hint">این عملیات، تعداد انجام‌شده و نفرـساعت را ثبت می‌کند؛ تعداد ثبت‌شده دوباره به موجودی محصول یا ماژول اضافه نمی‌شود.</p>}
+          {!isSupportActivity && selectedDefinition?.kind==='qc' && <p className="form-hint">این آزمون، تعداد سالم و تعمیری و نفرـساعت را ثبت می‌کند و هیچ مصرف یا خروجی موجودی ندارد.</p>}
+          {!isSupportActivity && !selectedDefinition && STAPLER_STAGES.find(stage => stage.name === module)?.qualityOnly && <p className="form-hint">این عملیات، تعداد انجام‌شده و نفرـساعت را ثبت می‌کند؛ تعداد ثبت‌شده دوباره به موجودی محصول یا ماژول اضافه نمی‌شود.</p>}
+          {selectedDefinition?.kind==='disassembly'&&<p className="form-hint">دمونتاژ جداگانه: هولدر مونتاژشده مصرف و هولدر فلزی قابل استفاده بازگردانده می‌شود. نصب قطعات نو در ماژول مونتاژ بعدی ثبت می‌شود.</p>}
           {!isSupportActivity && <>
           <div className="form-section-head separated">
             <span>۲</span>
@@ -1006,7 +1039,7 @@ export function ModuleForm({
             </div>)}
             <button type="button" className="add-row" onClick={() => setWasteRows(all => [...all, { part: "", count: 0, reason: "", detail: "" }])}>افزودن ردیف ضایعات</button>
           </section>}
-          {!statisticsOnly && !isSupportActivity && (productFlowOptions?.active||availableModules.some(row => STAPLER_STAGES.some(stage => stage.name === row.label))) && <section className="inventory-preview" aria-label="پیش‌نمایش اثر ثبت">
+          {(!statisticsOnly||Boolean(selectedDefinition)) && !isSupportActivity && (productFlowOptions?.active||availableModules.some(row => STAPLER_STAGES.some(stage => stage.name === row.label))) && <section className="inventory-preview" aria-label="پیش‌نمایش اثر ثبت">
             <button type="button" className="secondary" disabled={previewLoading || total <= 0} onClick={() => void previewInventory()}>{previewLoading ? "در حال محاسبه…" : "بررسی مصرف و موجودی پیش از ثبت"}</button>
             <p className="form-hint">این بررسی موجودی را رزرو نمی‌کند؛ هنگام ثبت دوباره کنترل می‌شود.</p>
             {inventoryPreview?.key === previewKey && <>

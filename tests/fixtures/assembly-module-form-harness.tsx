@@ -1,0 +1,8 @@
+import {createRoot} from 'react-dom/client';
+import {ModuleForm} from '../../app/components/workspaces/ModuleForm';
+import type {CatalogProduct,FactoryUser} from '../../app/components/workspaces/WorkspaceTypes';
+import '../../app/globals.css';import '../../app/release-theme.css';
+const user={id:'usr-azizi',username:'test',email:'',mobile:'',displayName:'آزمون',roleTitle:'سرپرست تولید',isActive:1,accessResolved:true,permissions:[{roleTitle:'سرپرست تولید',viewId:'module',canView:1,canRecord:1,canEdit:1,canApprove:0}]} as FactoryUser;
+const products=[{id:'STP',code:'STP-60P',name:'استپلر 60P',family:'استپلر',variant:'60P',isActive:1,bomStatus:'ready'}] as CatalogProduct[];
+window.addEventListener('bpa:confirm-form-context',event=>{const d=(event as CustomEvent<{handled:boolean;complete:(yes:boolean)=>void}>).detail;d.handled=true;d.complete(true);});
+createRoot(document.getElementById('root')!).render(<main dir="rtl" className="content"><ModuleForm currentUser={user} products={products} revisions={[]} bomLines={[]} records={[]} canRecord onSaved={async()=>{}}/></main>);

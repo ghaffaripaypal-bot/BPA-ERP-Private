@@ -33,6 +33,7 @@ export function buildAssemblyModuleDefinitions(document){
  // Only the assembled WIP is debited. Its already consumed inner parts are
  // disposal references, never a second debit of the original raw inventory.
  add('stapler','دمونتاژ کارتریج',[['مونتاژ هولدر فلزی فایر',1]],{kind:'disassembly',outputs:[{name:'هولدر کارتریج استپلر',quantity:1,unit:'عدد',disposition:'reusable'}],scrapReferences:['کارتریج استپلر','پوشر سه دندانه چپ','پوشر سه دندانه راست','اسلایدر']});
+ get('stapler','مونتاژ هولدر فلزی محصول نهایی').reusePredecessor='دمونتاژ کارتریج';
  for(const size of ['لارج','مدیوم','ایکس لارج']){
   const press='ماژول پرس '+size,montage='ماژول مونتاژ '+size;
   get('clips',montage);add('clips',press,[[montage,1]]);
@@ -56,12 +57,22 @@ export function buildAssemblyModuleDefinitions(document){
 
 /** Also applied to edited revisions before they become authoritative. */
 export function validateAssemblyModuleDefinitions(modules){
- if(!Array.isArray(modules)||!modules.length)fail('تعریف ماژول خالی است.');
- const index=new Map();
+ if(!Array.isArray(modules)||!modules.length||modules.length>500)fail('تعریف ماژول خالی یا بیش از حد مجاز است.');
+ const index=new Map(),labels=new Set();
+ const validName=n=>typeof n==='string'&&n===canonical(n)&&n.length>0&&n.length<=300&&![...n].some(c=>c.charCodeAt(0)<32);
  for(const m of modules){
-  if(!families.has(m.family)||!clean(m.name)||packing(m.name)||!['module','qc','disassembly'].includes(m.kind)||!Array.isArray(m.inputs))fail('تعریف ماژول معتبر نیست.');
+  if(!m||!families.has(m.family)||!validName(m.name)||packing(m.name)||/JNJ/i.test(m.name)||!['module','qc','disassembly'].includes(m.kind)||!Array.isArray(m.inputs)||m.inputs.length>200||m.id!==moduleId(m.family,m.name)||(m.displayName!==undefined&&!validName(m.displayName)))fail('تعریف ماژول معتبر نیست.');
   const key=moduleId(m.family,m.name);if(index.has(key))fail('ماژول تکراری است.');index.set(key,m);
-  const names=new Set();for(const i of m.inputs){if(!clean(i.name)||names.has(canonical(i.name)))fail('جزء تکراری یا نامعتبر است.');names.add(canonical(i.name));if(!Number.isFinite(i.quantity)||i.quantity<0||i.quantity>Number.MAX_SAFE_INTEGER||i.unit!=='عدد')fail('مقدار یا واحد جزء معتبر نیست.');}
+  const label=moduleId(m.family,m.displayName||m.name);if(labels.has(label))fail('نام نمایشی ماژول تکراری است.');labels.add(label);
+  const names=new Set();for(const i of m.inputs){if(!i||!validName(i.name)||names.has(i.name))fail('جزء تکراری یا نامعتبر است.');names.add(i.name);if(!Number.isSafeInteger(i.quantity)||i.quantity<0||i.unit!=='عدد')fail('مقدار یا واحد جزء معتبر نیست.');}
+  for(const refs of [m.references,m.scrapReferences??[]])if(!Array.isArray(refs)||refs.length>200||refs.some(n=>!validName(n))||new Set(refs).size!==refs.length)fail('مرجع ماژول معتبر نیست.');
+  if(m.kind==='qc'){if(m.inputs.some(i=>i.quantity>0)||(m.outputs??[]).length)fail('آزمون کنترل کیفیت مصرف یا خروجی موجودی ندارد.');}
+  else if(!m.inputs.some(i=>i.quantity>0))fail('ماژول فیزیکی باید ورودی مثبت داشته باشد.');
+  if(m.kind!=='disassembly'&&m.outputs!==undefined)fail('خروجی ماژول عادی از نام همان ماژول تعیین می‌شود.');
+  if(m.kind==='disassembly'){
+   if(!Array.isArray(m.outputs)||!m.outputs.length||m.outputs.length>100)fail('خروجی دمونتاژ الزامی است.');
+   const seen=new Set();for(const o of m.outputs){if(!o||!validName(o.name)||seen.has(o.name)||!Number.isSafeInteger(o.quantity)||o.quantity<=0||o.unit!=='عدد'||o.disposition!=='reusable')fail('خروجی دمونتاژ معتبر نیست.');seen.add(o.name);}
+  }
  }
  const active=new Set(),visited=new Set();
  function visit(id){if(active.has(id))fail('چرخه در تعریف ماژول وجود دارد.');if(visited.has(id))return;active.add(id);const m=index.get(id);for(const i of m.inputs){const child=moduleId(m.family,i.name);if(i.quantity>0&&index.has(child))visit(child);}active.delete(id);visited.add(id);}

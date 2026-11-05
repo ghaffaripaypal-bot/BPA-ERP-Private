@@ -46,7 +46,7 @@ test('ModuleForm preserves requested module and submitted identity across delaye
       await form.getByLabel('تعداد کل کانولا',{exact:true}).fill('10');await form.getByLabel('نشتی کانولا',{exact:true}).fill('2');
       ready=page.waitForResponse(r=>new URL(r.url()).searchParams.get('optionsFor')==='استپلر 60P');await page.evaluate(()=>window.__moduleTransition.release('استپلر 60P'));await(await ready).finished();
       await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-      assert.equal(await product.inputValue(),'تروکار 5');assert.equal(await module.inputValue(),'تست نشتی','late response from old product must be ignored');assert.equal(await form.getByLabel('تعداد کل کانولا',{exact:true}).inputValue(),'10');
+      assert.equal(await product.inputValue(),'تروکار 5');assert.equal(await module.inputValue(),'تست نشتی','late response from old product must be ignored');assert.equal(await form.getByLabel('تعداد کل کانولا',{exact:true}).inputValue(),'۱۰');
       assert.deepEqual(errors,[]);evidence.push({width,selectedProduct:await product.inputValue(),selectedModule:await module.inputValue(),payload});
       await page.screenshot({path:out+'/selected-'+width+'.png',fullPage:false});
     }finally{await page.close()}

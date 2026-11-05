@@ -1,4 +1,5 @@
 import {releaseCanReceive,qcReceiptAllowedSql,physicalReceiptLineageAvailableSql} from './qc-receipt-policy.mjs';
+import {readModuleReceipt,reviseModuleExecution} from './assembly-module-execution.mjs';
 import {readConsumption,reviseConsumptionStatements} from './production-optional-consumption.mjs';
 import {validateModuleOperation} from './production-activity.mjs';
 import {printingCountsUnchanged,resolvePrintingStatisticPart,validateLegacyPrintingQuantities} from './printing-statistics.mjs';
@@ -14,7 +15,7 @@ export async function ensureProductionRevisions(d1) {
  await d1.prepare(`CREATE TABLE IF NOT EXISTS production_record_revisions(id TEXT PRIMARY KEY NOT NULL,source_type TEXT NOT NULL,source_id TEXT NOT NULL,revision INTEGER NOT NULL,reason TEXT NOT NULL,before_data TEXT NOT NULL,after_data TEXT NOT NULL,created_by_user_id TEXT NOT NULL,created_by_name TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(source_type,source_id,revision))`).run();
 }
 const fail=(message,status=400)=>{throw new ProductionRevisionError(message,status);};
-async function preserveConsumption(db,before,input){const receipt=await readConsumption(db,before.id);if(input.inventoryPolicy!==undefined&&(!receipt||input.inventoryPolicy!=='if_available'))fail('سیاست مصرف ثبت پیشین قابل تغییر نیست.');if(input.actualConsumptionSource!==undefined&&String(input.actualConsumptionSource)!==(receipt?.sourceId||''))fail('منبع مصرف ثبت پیشین قابل تغییر نیست.');}
+async function preserveConsumption(db,before,input){const strict=await readModuleReceipt(db,before.id);if(strict){if(input.actualConsumptionSource)fail('منبع مصرف رسید ماژول قابل تغییر نیست.');return;}const receipt=await readConsumption(db,before.id);if(input.inventoryPolicy!==undefined&&(!receipt||input.inventoryPolicy!=='if_available'))fail('سیاست مصرف ثبت پیشین قابل تغییر نیست.');if(input.actualConsumptionSource!==undefined&&String(input.actualConsumptionSource)!==(receipt?.sourceId||''))fail('منبع مصرف ثبت پیشین قابل تغییر نیست.');}
 const preserveMode=(before,input)=>{if(input.recordMode!==undefined&&input.recordMode!==(before.record_mode||'operational'))fail('نوع ثبت پس از ایجاد قابل تغییر نیست.');};
 const integer=(input,key)=>{const n=Number(input[key]);if(!['number','string'].includes(typeof input[key])||!String(input[key]??'').trim()||!Number.isSafeInteger(n)||n<0)fail('تعدادها باید عدد صحیح نامنفی باشند.');return n;};
 const guard=(d1,condition,args=[])=>d1.prepare(`SELECT CASE WHEN ${condition} THEN 1 ELSE json('PRODUCTION_REVISION_CONFLICT') END`).bind(...args);
@@ -74,6 +75,7 @@ export async function editModuleRecord(d1,user,input,rebuild,commit,resolveConte
  if(!validateDetailRows(waste)||!validateDetailRows(returns)||waste.some(row=>!(context.wasteParts||oldParts.waste.map(r=>r.part)).includes(row.part))||returns.some(row=>!(context.returnParts||oldParts.returns.map(r=>r.part)).includes(row.part)))fail('قطعه ضایعات یا مرجوعی باید با محصول و ماژول انتخاب‌شده تطابق داشته باشد.');
  after.scrap_details=encodeModuleDetails(returns,waste);after.scrap_count=waste.reduce((sum,row)=>sum+row.count,0);after.returned_count=returns.reduce((sum,row)=>sum+row.count,0);
  const changedCounts=identityChanged||after.total_count!==before.total_count||after.healthy_count!==before.healthy_count||JSON.stringify(waste)!==JSON.stringify(oldParts.waste);
+ if(changedCounts&&await d1.prepare("SELECT 1 FROM sqlite_master WHERE name='assembly_module_trace_pairs'").first()&&(await d1.prepare('SELECT 1 FROM assembly_module_trace_pairs WHERE record_id=? LIMIT 1').bind(before.id).first()||await d1.prepare('SELECT 1 FROM assembly_module_brand_marks WHERE record_id=? LIMIT 1').bind(before.id).first()||await d1.prepare("SELECT 1 FROM assembly_module_trace_uses WHERE record_id=? AND event='mark' LIMIT 1").bind(before.id).first()))fail('این آمار دارای علامت‌گذاری یا هویت ردیابی است؛ تعداد و هویت آن قابل بازنویسی نیست.',409);
  after.performance_state=after.performance_max_per_hour>0?'pending_supervisor':'not_applicable';after.supervisor_review_name='';after.supervisor_review_at='';
  if(after.notes.length>5000||after.downtime_reason.length>1000)fail('توضیحات بیش از حد مجاز است.');
  const operationDetails=await d1.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').bind(before.id).first();
@@ -98,8 +100,10 @@ export async function editModuleRecord(d1,user,input,rebuild,commit,resolveConte
   if(await d1.prepare("SELECT 1 FROM qc_inspections WHERE trace_reference=? LIMIT 1").bind('module-record:'+before.id).first())fail('این آمار بازرسی مرتبط دارد؛ تغییر محصول یا ماژول نیازمند اصلاح زنجیرهٔ بازرسی است.',409);
   statements.push(guard(d1,'NOT EXISTS(SELECT 1 FROM qc_inspections WHERE trace_reference=?)',['module-record:'+before.id]));
  }
- if(isStatisticsRecord(before))statements.push(...await reviseConsumptionStatements(d1,user,{recordId:before.id,sourceType:'module',productName:after.product_name,moduleName:after.module_name,activityType:after.activity_type,totalCount:after.total_count,healthyCount:after.healthy_count,workDate:after.work_date,wasteRows:waste}));
- if(changedCounts&&!isStatisticsRecord(before)){
+ const strictRevision=await reviseModuleExecution(d1,user,before,after,waste);
+ if(strictRevision)statements.push(...strictRevision);
+ else if(isStatisticsRecord(before))statements.push(...await reviseConsumptionStatements(d1,user,{recordId:before.id,sourceType:'module',productName:after.product_name,moduleName:after.module_name,activityType:after.activity_type,totalCount:after.total_count,healthyCount:after.healthy_count,workDate:after.work_date,wasteRows:waste}));
+ if(!strictRevision&&changedCounts&&!isStatisticsRecord(before)){
   if(await d1.prepare("SELECT 1 FROM sqlite_master WHERE name='assembly_module_washes'").first()){
    if(await d1.prepare("SELECT 1 FROM assembly_module_washes WHERE item_id='ASMOUT-'||?").bind(before.id).first())fail('این ماژول شست‌وشوی ثبت‌شده دارد؛ اصلاح تعداد یا هویت نیازمند تعیین تکلیف سند شست‌وشو و مرحله بعد است.',409);
    statements.push(guard(d1,"NOT EXISTS(SELECT 1 FROM assembly_module_washes WHERE item_id='ASMOUT-'||?)",[before.id]));

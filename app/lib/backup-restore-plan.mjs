@@ -1,4 +1,5 @@
 import {preparePurchaseCoverageBackup} from './purchase-coverage-backup.mjs';
+import {prepareAssemblyModuleBackup,assemblyModuleImmutableKeys} from './assembly-module-backup.mjs';
 import {prepareBankReconciliationBackup} from './bank-reconciliation-backup.mjs';
 import {purchaseStageTables,mergePurchaseStageReminderSnapshot} from './purchase-stage-backup.mjs';
 import {prepareFinanceCounterpartyBackup} from './finance-counterparty-backup.mjs';
@@ -78,6 +79,7 @@ function validateReceiptSnapshot(data){
 
 /** Produce a single transaction plan. The caller adds token consumption and audit in the same batch. */
 export async function prepareBackupRestore(d1, target, current, allowed) {
+  target=await prepareAssemblyModuleBackup(d1,target,current,allowed,invalid);
   target=await prepareFinanceCounterpartyBackup(d1,target,allowed,invalid);
   target=await prepareBankReconciliationBackup(d1,target,allowed,invalid);
   target=mergePurchaseStageReminderSnapshot(target,current,allowed,invalid);
@@ -245,7 +247,7 @@ export async function prepareBackupRestore(d1, target, current, allowed) {
       THEN 1 ELSE json('BACKUP_RESTORE_CONFLICT') END`).bind(...currentChunks));
     // HR preflight requires every retained immutable original/decision to be
     // identical in target. Append only missing IDs; never ignore invalid new rows.
-    const retainedKey=injectionOutputRestoreKeys[name]|| (manualAttendanceBackupTables.includes(name)?'id':null);
+    const retainedKey=assemblyModuleImmutableKeys[name]||injectionOutputRestoreKeys[name]|| (manualAttendanceBackupTables.includes(name)?'id':null);
     const retainedIds=retainedKey?new Set(current.data[name].map(row=>row[retainedKey])):null;
     let restoredRows=retainedIds?target.data[name].filter(row=>!retainedIds.has(row[retainedKey])):target.data[name];
     // Keep the validated snapshot intact. A closed batch with newly restored
@@ -257,7 +259,7 @@ export async function prepareBackupRestore(d1, target, current, allowed) {
   const statements = [
     ...guards,
     d1.prepare('PRAGMA defer_foreign_keys = ON'),
-    ...[...order].reverse().filter(name => changed.has(name)&&!purchaseStageTables.includes(name)&&!manualAttendanceBackupTables.includes(name)&&!Object.hasOwn(injectionOutputRestoreKeys,name)).map(name => d1.prepare(`DELETE FROM ${quote(name)}`)),
+    ...[...order].reverse().filter(name => changed.has(name)&&!purchaseStageTables.includes(name)&&!manualAttendanceBackupTables.includes(name)&&!Object.hasOwn(injectionOutputRestoreKeys,name)&&!Object.hasOwn(assemblyModuleImmutableKeys,name)).map(name => d1.prepare(`DELETE FROM ${quote(name)}`)),
     ...inserts,
     ...[...stagedProcessingReleases].map(([id,status])=>d1.prepare('UPDATE quality_releases SET status=? WHERE id=?').bind(status,id)),
     d1.prepare("SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM pragma_foreign_key_check) THEN 1 ELSE json('BACKUP_RESTORE_FOREIGN_KEY_CONFLICT') END"),

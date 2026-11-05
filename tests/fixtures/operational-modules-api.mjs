@@ -1,3 +1,4 @@
+import {seedLegacyModule} from './assembly-module-legacy-record.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync,copyFileSync,mkdirSync,existsSync} from 'node:fs';
 import {createHash} from 'node:crypto';
@@ -14,5 +15,5 @@ export async function moduleFixFixture(){
  const dispatch=(url,method='GET',payload,key=crypto.randomUUID())=>apis[url.startsWith('/api/workflow-records')?'workflow':'module'][method](new Request('http://local.invalid'+url,{method,headers:{'Content-Type':'application/json','Idempotency-Key':key},...(payload?{body:JSON.stringify(payload)}:{})}));
  const hash=()=>createHash('sha256').update(readFileSync(source)).digest('hex');const snapshot=()=>Object.fromEntries(['products','bom_revisions','bom_lines','inventory_catalog','inventory_items','inventory_movements','assembly_flow_versions','assembly_flow_entities','assembly_flow_inputs','assembly_record_routes','assembly_consumptions','quality_releases','qc_inspections','workflow_module_outputs'].map(table=>[table,createHash('sha256').update(JSON.stringify(sql.prepare('SELECT * FROM '+table+' ORDER BY rowid').all())).digest('hex')]));
  const person=sql.prepare('SELECT id,full_name FROM personnel WHERE is_active=1 LIMIT 1').get();const payload=(productName,moduleName)=>({recordMode:'statistics_only',inventoryPolicy:'if_available',activityType:'production',productName,moduleName,operatorPersonnelId:person.id,operatorName:person.full_name,workDate:'1405/08/04',shift:'1',totalCount:1,healthyCount:1,repairedCount:0,repairPendingCount:0,washingCount:0,returnedCount:0,downtimeMinutes:0,startTime:'08:00',endTime:'09:00',wasteRows:[],previousModuleReturnDetails:[],helpers:[],workOrder:''});
- return{sql,d1,dispatch,snapshot,hash,payload,state};
+ return{sql,d1,dispatch,snapshot,hash,payload,state,seedLegacy:(payload,key)=>seedLegacyModule({db:d1,user:state.user,payload,key})};
 }

@@ -156,7 +156,7 @@ test("module helper controls add, remove, select and submit on desktop and mobil
     assert.equal(await evaluate(client, `JSON.parse(localStorage.getItem('bpa-module-draft-TEST')).total`), 10);
     await evaluate(client, setValueExpression('#module-total-count', "11"));
     await evaluate(client, clickTextExpression("بازیابی پیش‌نویس"));
-    await eventually(() => evaluate(client, `document.querySelector('#module-total-count')?.value === '10'`), "draft restored");
+    await eventually(() => evaluate(client, `document.querySelector('#module-total-count')?.value === '۱۰'`), "draft restored");
     await evaluate(client, clickTextExpression("حذف پیش‌نویس"));
     await eventually(() => evaluate(client, `document.querySelector('.action-dialog [type="submit"]')?.textContent.includes('حذف پیش‌نویس')`), "draft deletion confirmation");
     assert.equal(await evaluate(client, `document.querySelector('.module-layout').inert`), true, "module form must be inert behind confirmation");
@@ -165,7 +165,7 @@ test("module helper controls add, remove, select and submit on desktop and mobil
     assert.equal(await evaluate(client, `document.querySelector('.module-layout').inert`), false, "module form must resume after confirmation");
     assert.equal(await evaluate(client, `localStorage.getItem('bpa-module-draft-TEST')`), null);
     await evaluate(client, clickTextExpression("ثبت نهایی فرم"));
-    await eventually(() => evaluate(client, `JSON.parse(sessionStorage.getItem('module-regression-records')||'[]').some(row=>row.helpers?.length===1)`), "helper submitted with production");
+    await eventually(() => evaluate(client, `JSON.parse(sessionStorage.getItem('module-regression-records')||'[]').some(row=>row.helpers?.length===1)`), "helper submitted with production: " + await evaluate(client, "document.querySelector('.form-review')?.innerText"));
     const record = await evaluate(client, `JSON.parse(sessionStorage.getItem('module-regression-records'))[0]`);
     assert.equal(record.operatorPersonnelId, "PERSON-1");
     assert.equal(record.helpers[0].personnelId, "PERSON-2");
