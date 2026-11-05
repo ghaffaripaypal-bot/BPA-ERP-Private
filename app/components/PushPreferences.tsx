@@ -1,5 +1,6 @@
 'use client';
 import {createContext,useContext,useEffect,useRef,useState,type ReactNode} from 'react';
+import {DraftForm,useDraftState,useDraftActions} from './FormDraft';
 import {ActionButton,StatusNotice,WorkspaceCard} from './Workspace';
 import {pushWait,requestPushSettings} from '../lib/push-client';
 import '../push-preferences.css';
@@ -12,6 +13,7 @@ const defaults:Settings={preferences:{action:true,purchase:true,ncr:true,approva
 const Context=createContext<PushState|null>(null);
 
 export function PushProvider({userId,children,onOpenSettings}:{userId:string;children:ReactNode;onOpenSettings?:()=>boolean|void|Promise<boolean|void>}){
+ const [pending,setPending]=useDraftState<Partial<Preferences>|null>('settings:push','preferences',null),draft=useDraftActions('settings:push');
  const [settings,setSettings]=useState(defaults),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[supported,setSupported]=useState(false),[permission,setPermission]=useState('default'),[deviceId,setDeviceId]=useState(''),[error,setError]=useState(''),[message,setMessage]=useState(''),[invite,setInvite]=useState(false),[loadVersion,setLoadVersion]=useState(0);
  const active=useRef(true),inFlight=useRef(false),currentUser=useRef(userId),deviceKey=`bpa:push:device:${userId}`,offerKey=`bpa:push:offered:${userId}`;
  currentUser.current=userId;
@@ -83,16 +85,16 @@ export function PushProvider({userId,children,onOpenSettings}:{userId:string;chi
   const subscription=registration?await pushWait(registration.pushManager.getSubscription()):null;if(!current())return;
   if(subscription)await pushWait(subscription.unsubscribe());if(current())setMessage(all?'اعلان همهٔ دستگاه‌ها خاموش شد.':'اعلان این دستگاه خاموش شد.');
  });
- const change=(key:keyof Preferences,value:boolean)=>run(async()=>{const data=await post({action:'preferences',preferences:{...settings.preferences,[key]:value}});if(current()){setSettings(data);setMessage('تنظیم نوع اعلان ذخیره شد.');}});
+ const change=(key:keyof Preferences,value:boolean)=>{const next={...settings.preferences,...pending,[key]:value};setPending(next);return run(async()=>{const data=await post({action:'preferences',preferences:next});if(current()){setSettings(data);draft.commit();setPending(null);setMessage('تنظیم نوع اعلان ذخیره شد.');}});};
  const reload=()=>setLoadVersion(version=>version+1);
- const value={settings,loading,busy,supported,permission,deviceId,error,message,enable,testDisplay,reload,revoke,change};
+ const value={settings:{...settings,preferences:{...settings.preferences,...pending}},loading,busy,supported,permission,deviceId,error,message,enable,testDisplay,reload,revoke,change};
  return <Context.Provider value={value}>{children}{invite&&<aside className="push-invite" role="region" aria-label="پیشنهاد اعلان"><strong>کارهای مهم را حتی با تب بسته ببینید</strong><p>می‌توانید اعلان‌های مربوط به مسئولیت خودتان را دریافت کنید. فعال‌کردن اختیاری است.</p><div className="push-actions"><ActionButton busy={busy} onClick={()=>void enable()}>فعال‌کردن اعلان</ActionButton><ActionButton tone="secondary" onClick={rememberOffer}>بعداً</ActionButton><ActionButton tone="secondary" onClick={rememberOffer}>نه، ممنون</ActionButton><ActionButton tone="secondary" onClick={()=>void openSettings()}>تنظیمات</ActionButton></div>{error&&<StatusNotice tone="error">{error}</StatusNotice>}</aside>}</Context.Provider>;
 }
 
 export function PushPreferences(){
  const state=useContext(Context);if(!state)return null;const {settings,loading,busy,supported,permission,deviceId,error,message,enable,testDisplay,reload,revoke,change}=state;
  const labels:{key:keyof Preferences;label:string}[]=[{key:'action',label:'نیازمند اقدام'},{key:'purchase',label:'خرید منتظر تحویل'},{key:'ncr',label:'عدم انطباق جدید'},{key:'approval',label:'تأییدهای منتظر'}];
- return <section id="push-settings" className="push-settings"><WorkspaceCard title="اعلان‌های پس‌زمینه" description="اعلان فقط برای کارهای مربوط به دسترسی و مسئولیت خودتان ارسال می‌شود.">
+ return <DraftForm draftId="settings:push" onSubmit={event=>event.preventDefault()}><section id="push-settings" className="push-settings"><WorkspaceCard title="اعلان‌های پس‌زمینه" description="اعلان فقط برای کارهای مربوط به دسترسی و مسئولیت خودتان ارسال می‌شود.">
   {loading?<p role="status">در حال دریافت تنظیمات اعلان…</p>:<><p>{!supported?'این مرورگر از اعلان پس‌زمینه پشتیبانی نمی‌کند.':!settings.configured?'اعلان پس‌زمینه هنوز توسط مدیر فعال نشده است.':permission==='denied'?'اجازهٔ اعلان در مرورگر بسته است؛ از تنظیمات مرورگر بازش کنید.':deviceId?'اعلان روی این دستگاه فعال است.':'فعال‌کردن اعلان اختیاری است.'}</p>
   <div className="push-actions">{deviceId?<><ActionButton tone="secondary" busy={busy} onClick={()=>void revoke()}>خاموش‌کردن این دستگاه</ActionButton><ActionButton tone="secondary" busy={busy} onClick={()=>void testDisplay()}>آزمون نمایش اعلان</ActionButton></>:<ActionButton busy={busy} disabled={!supported||!settings.configured||permission==='denied'} onClick={()=>void enable()}>فعال‌کردن روی این دستگاه</ActionButton>}{settings.devices.length>0&&<ActionButton tone="secondary" busy={busy} onClick={()=>void revoke(true)}>خاموش‌کردن همهٔ دستگاه‌ها</ActionButton>}{error&&!settings.configured&&<ActionButton tone="secondary" onClick={reload}>دریافت دوبارهٔ تنظیمات</ActionButton>}</div>
   <fieldset className="push-types" disabled={busy}><legend>نوع اعلان‌ها در همهٔ دستگاه‌های من</legend>{labels.map(({key,label})=><label key={key}><input type="checkbox" checked={settings.preferences[key]} onChange={event=>void change(key,event.target.checked)}/>{label}</label>)}</fieldset>
@@ -100,5 +102,5 @@ export function PushPreferences(){
   {deviceId&&<small>آزمون نمایش، فقط اعلان محلی همین دستگاه را بررسی می‌کند؛ دریافت Push از سرور را تأیید نمی‌کند.</small>}
   <small>بستن اجباری مرورگر، تنظیمات باتری یا اختلال اینترنت ممکن است تحویل اعلان را متوقف کند. اعلان داخل سامانه مستقل باقی می‌ماند.</small></>}
   {message&&<StatusNotice tone="success">{message}</StatusNotice>}{error&&<StatusNotice tone="error">{error}</StatusNotice>}
- </WorkspaceCard></section>;
+ </WorkspaceCard></section></DraftForm>;
 }

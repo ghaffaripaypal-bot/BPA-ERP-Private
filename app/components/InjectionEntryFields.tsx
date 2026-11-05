@@ -1,11 +1,12 @@
 "use client";
+import {useDraftState} from './FormDraft';
 import {NumericInput} from './NumericInput';
 import {useEffect,useState,type ChangeEvent} from 'react';
 import {normalizeSelectSearch} from '../lib/select-search.mjs';
 
 /** The ledger stays in kilograms; operators enter weighed amounts in grams. */
 export function GramWeightField({name,label,required=false,maxKg,defaultKg=0}:{name:string;label:string;required?:boolean;maxKg?:number;defaultKg?:number}) {
-  const [grams,setGrams]=useState(defaultKg ? String(Math.round(defaultKg*1e9)/1e6) : '');
+  const [grams,setGrams]=useDraftState('', `gram-weight:${name}`, defaultKg ? String(Math.round(defaultKg*1e9)/1e6) : '');
   const kg=grams===''?'':String(Math.round(Number(grams)*1000)/1e6);
   return <label>{label} (گرم)<NumericInput aria-label={`${label} (گرم)`} name={`${name}Grams`} type="number" inputMode="decimal" min={required?'0.001':'0'} max={maxKg===undefined?undefined:Math.round(maxKg*1e6)/1000} step="0.001" value={grams} onChange={event=>setGrams(event.target.value)} required={required}/><input type="hidden" name={name} value={kg}/></label>;
 }
@@ -13,7 +14,7 @@ export function GramWeightField({name,label,required=false,maxKg,defaultKg=0}:{n
 type Definition={id:string;category:string;code:string;name:string;isActive:boolean|number;sortOrder:number};
 export function InjectionMachineMoldFields({requestId,machineCode,moldCode,onMoldChange}:{requestId:string;machineCode:string;moldCode:string;onMoldChange?:(value:string)=>void}) {
   const [definitions,setDefinitions]=useState<Definition[]>([]),[failed,setFailed]=useState(false);
-  const [search,setSearch]=useState({requestId,value:''}),[choice,setChoice]=useState({requestId,value:moldCode});
+  const [search,setSearch]=useState({requestId,value:''}),[choice,setChoice]=useDraftState('', `injection-choice:${requestId}`, {requestId,value:moldCode});
   const query=search.requestId===requestId?search.value:'',selectedMold=choice.requestId===requestId?choice.value:moldCode;
   useEffect(()=>{let active=true;void fetch('/api/master-definitions',{cache:'no-store'}).then(async response=>{if(!response.ok)throw Error();const data=await response.json();if(active)setDefinitions(data.definitions||[]);}).catch(()=>{if(active)setFailed(true);});return()=>{active=false;};},[]);
   return <><div className="full-field" style={{gridColumn:'1 / -1'}}><label>جست‌وجوی قالب<input type="search" aria-label="جست‌وجوی قالب" value={query} onChange={event=>setSearch({requestId,value:event.target.value})} onKeyDown={event=>{if(event.key==='Enter')event.preventDefault();}} placeholder="نام یا کد قالب را بنویسید"/></label><button type="button" className="secondary" disabled={!query} onClick={()=>setSearch({requestId,value:''})}>پاک‌کردن جست‌وجوی قالب</button><small className="form-hint">جست‌وجو فقط فهرست را محدود می‌کند؛ قالب فعلی تا انتخاب صریح شما حفظ می‌شود.</small></div>{[['machine','machineCode','دستگاه',machineCode],['mold','moldCode','قالب',moldCode]].map(([category,name,label,current])=>{

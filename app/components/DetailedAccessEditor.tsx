@@ -1,7 +1,9 @@
 "use client";
+import {DraftForm,useDraftState,useDraftActions} from './FormDraft';
 import {approvalDescription} from '../lib/access-operations.mjs';
 import {useCallback,useEffect,useState,useRef} from 'react';
 import {accessSections,accessFields,emptyAccess,resolveAccess,scopeFields} from '../lib/access-policy.mjs';
+import {projectAccessDraft,updateAccessDraft} from '../lib/access-draft.mjs';
 
 type Row={viewId:string;canView:number;canRecord:number;canEdit:number;canApprove:number;canDelete?:number;canExport?:number;canPrint?:number};
 type Snapshot={rows:Row[];baseline:Row[];effective:Row[];revision:number;displayName:string;roleTitle:string};
@@ -9,13 +11,18 @@ type Item={id:string;label:string;group:string};
 const labels:Record<string,string>={canView:'مشاهده',canRecord:'ثبت',canEdit:'ویرایش',canApprove:'تأیید',canDelete:'حذف',canExport:'خروجی',canPrint:'چاپ'};
 export default function DetailedAccessEditor({kind,id,items,canEdit,onSaved}: {kind:'role'|'user';id:string;items:Item[];canEdit:boolean;onSaved?:()=>void|Promise<void>}) {
  const formRef=useRef<HTMLFormElement>(null);
- const [snapshot,setSnapshot]=useState<Snapshot|null>(null),[rows,setRows]=useState<Row[]>([]);
- const [loading,setLoading]=useState(false),[saving,setSaving]=useState(false),[dirty,setDirty]=useState(false);
+ const draftId=`settings-access:${kind}:${id}`,draftActions=useDraftActions(draftId);
+ const [snapshot,setSnapshot]=useState<Snapshot|null>(null);
+ const [changes,setChanges]=useDraftState<Record<string,Partial<Omit<Row,'viewId'>>|null>>(draftId,'fieldChanges',{});
+ const freshEffective=resolveAccess(snapshot?.roleTitle||'',kind==='role'?snapshot?.rows||[]:snapshot?.baseline||[],kind==='user'?snapshot?.rows||[]:[]) as Row[];
+ const rows=projectAccessDraft(snapshot?.rows||[],freshEffective,changes) as Row[];
+ const dirty=Object.keys(changes).length>0;
+ const [loading,setLoading]=useState(false),[saving,setSaving]=useState(false);
  const [query,setQuery]=useState(''),[error,setError]=useState(''),[message,setMessage]=useState('');
  const load=useCallback(async()=>{
   setLoading(true);setError('');setSnapshot(null);
   try {const response=await fetch('/api/admin/access?'+new URLSearchParams({kind,id}),{cache:'no-store'}),data=await response.json();
-   if(!response.ok)throw new Error(data.error||'دریافت دسترسی انجام نشد.');setSnapshot(data);setRows(data.rows);setDirty(false);
+   if(!response.ok)throw new Error(data.error||'دریافت دسترسی انجام نشد.');setSnapshot(data);
   }catch(e){setError(e instanceof Error?e.message:'دریافت دسترسی انجام نشد.');}finally{setLoading(false);}
  },[kind,id]);
  useEffect(()=>{void load();},[load]);
@@ -28,24 +35,23 @@ export default function DetailedAccessEditor({kind,id,items,canEdit,onSaved}: {k
  const change=(viewId:string,field:string,value:boolean)=>{
   if(value&&viewId==='payroll'&&['canExport','canPrint'].includes(field)&&!window.confirm('این مجوز امکان دریافت اطلاعات حساس حقوق و پرسنل را می‌دهد. ادامه می‌دهید؟'))return;
   const actual=rows.find(row=>row.viewId===viewId)||effective.find(row=>row.viewId===viewId)||{viewId,...emptyAccess};
-  const next={...actual,[field]:Number(value)};
-  if(field==='canView'&&!value)Object.assign(next,emptyAccess);else if(value)next.canView=1;
-  setRows(all=>[...all.filter(row=>row.viewId!==viewId),next]);setDirty(true);setMessage('');
+  const fresh=snapshot?.rows.find(row=>row.viewId===viewId)||freshEffective.find(row=>row.viewId===viewId)||{viewId,...emptyAccess};
+  setChanges(all=>updateAccessDraft(all,viewId,field,value,fresh,actual));setMessage('');
  };
- const inherit=(viewId:string)=>{setRows(all=>all.filter(row=>row.viewId!==viewId));setDirty(true);setMessage('');};
+ const inherit=(viewId:string)=>{setChanges(all=>({...all,[viewId]:null}));setMessage('');};
  const save=async()=>{
   if(!snapshot)return;setSaving(true);setError('');setMessage('');
   try {const response=await fetch('/api/admin/access',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,id,rows,revision:snapshot.revision})}),data=await response.json();
-   if(!response.ok)throw new Error(data.error||'ذخیره دسترسی انجام نشد.');setSnapshot(data);setRows(data.rows);setDirty(false);setMessage('دسترسی‌ها ذخیره شدند و از درخواست بعدی کاربر اعمال می‌شوند.');await onSaved?.();
+   if(!response.ok)throw new Error(data.error||'ذخیره دسترسی انجام نشد.');draftActions.commit();setChanges({});setSnapshot(data);setMessage('دسترسی‌ها ذخیره شدند و از درخواست بعدی کاربر اعمال می‌شوند.');await onSaved?.();
   }catch(e){setError(e instanceof Error?e.message:'ذخیره انجام نشد.');}finally{setSaving(false);}
  };
- return <form ref={formRef} onSubmit={e=>{e.preventDefault();void save();}} className="detailed-access" aria-label={kind==='user'?'دسترسی اختصاصی کاربر':'دسترسی تفصیلی نقش'} data-bpa-unsaved={dirty?'true':'false'} data-access-dirty={dirty?'true':'false'}>
+ return <DraftForm draftId={draftId} ref={formRef} onSubmit={e=>{e.preventDefault();void save();}} className="detailed-access" aria-label={kind==='user'?'دسترسی اختصاصی کاربر':'دسترسی تفصیلی نقش'} data-bpa-unsaved={dirty?'true':'false'} data-access-dirty={dirty?'true':'false'}>
   <h3>{kind==='user'?'دسترسی اختصاصی '+(snapshot?.displayName||'کاربر'):'دسترسی تفصیلی نقش'}</h3>
   <p className="muted">{kind==='user'?'پیش‌فرض از نقش و مسئولیت مصوب کاربر خوانده می‌شود. تغییر این جدول فقط برای همین کاربر است.':'مجوزهای اصلی و زیر‌بخش‌ها را جدا تنظیم کنید. زیر‌بخش بدون تنظیم اختصاصی، از منوی مادر پیروی می‌کند.'} بستن منوی مادر، همهٔ زیر‌بخش‌های آن را می‌بندد. مجوز تأیید خرید و مسئولیت‌های مصوب با این جدول به فرد دیگری منتقل نمی‌شوند.</p>
   <p className="notice">حذف، خروجی و چاپ مجوزهای جدا هستند و پیش‌فرض بسته‌اند. بایگانی و ابطال نیز مجوز حذف لازم دارند. خروجی و چاپ حقوق شامل داده‌های حساس است؛ فقط به نقش لازم اعطا کنید.</p>
   <p className="form-hint">«مشاهده» در کنترل کیفیت شامل انتخاب قطعه / محصول، دیدن پارامترها و جزئیات سوابق است؛ مجوز ثبت نتیجه، ویرایش قالب یا تأیید، با مشاهده فعال نمی‌شود.</p>
   <div className="access-editor-tools"><label>جست‌وجوی بخش<input type="search" data-form-context="true" value={query} onChange={e=>setQuery(e.target.value)} placeholder="نام منو یا زیر‌بخش"/></label>
-   <button type="button" className="secondary" disabled={loading||saving} onClick={()=>{if(!dirty||window.confirm('تغییرات ذخیره‌نشده کنار گذاشته شوند؟'))void load();}}>تازه‌سازی</button>
+   <button type="button" className="secondary" disabled={loading||saving} onClick={()=>{if(!dirty||window.confirm('تغییرات ذخیره‌نشده کنار گذاشته شوند؟')){draftActions.clear();void load();}}}>تازه‌سازی</button>
   </div>
   {loading&&<p role="status">در حال دریافت دسترسی‌ها…</p>}{error&&<p className="form-error" role="alert">{error}</p>}{message&&<p className="profile-success" role="status">{message}</p>}
   {snapshot&&!loading&&<><p className="muted">{visible.length.toLocaleString('fa-IR')} بخش · {dirty?'تغییرات ذخیره‌نشده':'ذخیره‌شده'}</p>
@@ -60,5 +66,5 @@ export default function DetailedAccessEditor({kind,id,items,canEdit,onSaved}: {k
    {!visible.length&&<p>بخشی با این عبارت پیدا نشد.</p>}
    <div className="form-actions"><button type="button" className="primary" disabled={!canEdit||saving||!dirty} onClick={()=>void save()}>{saving?'در حال ذخیره…':kind==='user'?'ذخیره دسترسی همین کاربر':'ذخیره دسترسی نقش'}</button></div>
   </>}
- </form>;
+ </DraftForm>;
 }

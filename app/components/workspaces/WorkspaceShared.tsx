@@ -1,4 +1,6 @@
 "use client";
+import {DraftForm,useDraftActions,useDraftState} from '../FormDraft';
+import {registerDraftCommit} from '../../lib/form-draft-events.mjs';
 import {createPublicCodeComponent} from '../../lib/public-code-component';
 import {requestedWorkspaceCode} from '../../lib/workspace-code-intent.mjs';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
@@ -230,6 +232,10 @@ export function ActionDialog({
   onConfirm: (values: Record<string, string>) => void;
 }) {
   const formRef = useRef<HTMLFormElement>(null);
+  const identity=JSON.stringify([options.title,options.description,(options.fields||[]).map(field=>[field.name,field.value])]);
+  let digest=2166136261;for(let index=0;index<identity.length;index++)digest=Math.imul(digest^identity.charCodeAt(index),16777619);
+  const draftId=options.draftId||`dialog:${options.title}:${(digest>>>0).toString(16)}`;
+  const draft=useDraftActions(draftId);
   const fieldId = useId();
   const [fieldValues, setFieldValues] = useState<Record<string, string>>(() =>
     Object.fromEntries((options.fields || []).map(field => [field.name, String(field.value ?? "")])),
@@ -265,11 +271,12 @@ export function ActionDialog({
     const values = Object.fromEntries(form.entries()) as Record<string, string>;
     setFieldValues(values);
     if(Object.values(validateFields(values)).some(Boolean))return;
+    registerDraftCommit(values,draft.commit);
     onConfirm(values);
   };
   return (
     <div className="action-dialog-backdrop" role="presentation">
-      <form
+      <DraftForm draftId={draftId}
         ref={formRef}
         className={`action-dialog ${options.tone === "danger" ? "danger" : ""}`}
         role="dialog"
@@ -298,7 +305,7 @@ export function ActionDialog({
         {Boolean(options.fields?.length) && (
           <div className="action-dialog-fields">
             {options.fields?.map((field) => (
-              <label key={field.name}>
+              <label key={field.name} data-no-draft={field.name==='confirmation'||undefined}>
                 {field.label}
                 {field.type === "select" ? (
                   <select
@@ -360,7 +367,7 @@ export function ActionDialog({
             {options.confirmLabel || "تأیید و ادامه"}
           </button>
         </div>
-      </form>
+      </DraftForm>
     </div>
   );
 }
@@ -752,8 +759,9 @@ export function IntegerInput({
   ...rest
 }: IntegerInputProps) {
   const controlled = value !== undefined;
-  const [internal, setInternal] = useState(String(defaultValue ?? ""));
-  const [editing, setEditing] = useState<string | null>(null);
+  const numericIdentity=useId();
+  const [internal, setInternal] = useDraftState('', `integer:${name||placeholder||numericIdentity}:internal`, String(defaultValue ?? ""));
+  const [editing, setEditing] = useDraftState<string | null>('', `integer:${name||placeholder||numericIdentity}:editing`, null);
   const [focused, setFocused] = useState(false);
   const raw = editing ?? (controlled ? String(value ?? "") : internal);
   const parsed = parseIntegerInput(raw, min);
@@ -954,7 +962,7 @@ export function JalaliDatePicker({
   value?: string;
   onChange?: (value: string) => void;
 }) {
-  const fieldIdentity=useId();
+  const fieldIdentity=useId(),dateDraft=useDraftActions('');
   const dateInput = useRef<HTMLInputElement>(null);
   const picker = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -968,7 +976,7 @@ export function JalaliDatePicker({
   );
   const todayValue = toJalaliString(new Date());
   const initial = (normalizedDefault&&!reportRangeError(normalizedDefault,"")?normalizedDefault:todayValue).split("/").map(Number);
-  const [internalValue, setInternalValue] = useState(
+  const [internalValue, setInternalValue] = useDraftState('', `date:${name||label}`,
     normalizedDefault || todayValue,
   );
   const value = controlledValue ?? internalValue;
@@ -1008,7 +1016,7 @@ export function JalaliDatePicker({
   useEffect(()=>{
     if(!normalizedDefault||reportRangeError(normalizedDefault,""))return;
     const [year,month]=normalizedDefault.split("/").map(Number);
-    if(year&&month){setViewYear(year);setViewMonth(month);setInternalValue(normalizedDefault);}
+    if(year&&month){setViewYear(year);setViewMonth(month);if(!dateDraft.hasDraft&&!dateDraft.hydrating)setInternalValue(normalizedDefault);}
   },[normalizedDefault]);
   const daysInMonth =
     viewMonth <= 6

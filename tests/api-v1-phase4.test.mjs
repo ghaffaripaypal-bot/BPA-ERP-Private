@@ -34,7 +34,8 @@ function load(relative, overrides, cache = new Map()) {
       }
       const target = resolve(dirname(file), name);
       if (target.endsWith(".json")) return JSON.parse(readFileSync(target, "utf8"));
-      return load(target.endsWith(".ts") || target.endsWith(".tsx") || target.endsWith(".mjs") ? target : `${target}.ts`, overrides, cache);
+      const resolvedTarget=existsSync(target)?target:[`${target}.ts`,`${target}.tsx`,`${target}.mjs`].find(existsSync);
+      return load(resolvedTarget||target, overrides, cache);
     },
     Request, Response, Headers, URL, TextEncoder, Uint8Array, crypto, Date, Intl, Error, fetch, console, setTimeout, clearTimeout,
   }, { filename: file });
@@ -317,7 +318,7 @@ test("the profile renders the actual panel for the owner and leaves other profil
   const avatar = shared.statements.find((item) => ts.isFunctionDeclaration(item) && item.name?.text === "UserAvatar"); assert.ok(avatar);
   const code = ts.transpileModule(`${avatar.getText(shared).replace(/^export /, "")}\nexport ${node.getText(source)}`, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 }, fileName: "profile.tsx" }).outputText;
   const loaded = { exports: {} };
-  vm.runInNewContext(code, { module: loaded, exports: loaded.exports, require: (name) => require(name), ...React, NewPasswordConditions: () => null, AppearanceSettings: () => null, PushPreferences: () => null, ActiveSessions: () => null, LoginMethods: () => null, SecondFactorSettings: () => null, isQaOwner: () => false, ApiKeyPanel: f.view.ApiKeyPanel, useActionDialog: () => ({ openDialog: async () => true, dialogNode: null }), console });
+  vm.runInNewContext(code, { module: loaded, exports: loaded.exports, require: (name) => require(name), ...React, ...load('app/components/FormDraft.tsx',f.overrides), ...load('app/lib/form-draft-events.mjs',f.overrides), NewPasswordConditions: () => null, AppearanceSettings: () => null, PushPreferences: () => null, ActiveSessions: () => null, LoginMethods: () => null, SecondFactorSettings: () => null, isQaOwner: () => false, ApiKeyPanel: f.view.ApiKeyPanel, useActionDialog: () => ({ openDialog: async () => true, dialogNode: null }), console });
   const props = { currentUser: { id: ownerId, username: "milad", displayName: "Milad", email: "", mobile: "", avatarKey: "", mustChangePin: 0 }, onChanged() {} };
   const owner = renderToStaticMarkup(React.createElement(loaded.exports.ProfileView, props));
   assert.ok(owner.includes("فهرست کلیدها")); assert.ok(owner.includes("رمز ورود جدید"));

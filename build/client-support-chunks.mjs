@@ -6,6 +6,7 @@ import path from 'node:path';
 // would pull deferred workspace code into authentication's critical path.
 export const initialSupportModules=Object.freeze([
  'app/components/Appearance.tsx',
+ 'app/components/FormDraft.tsx',
  'app/components/LoginMethods.tsx',
  'app/components/NewPasswordConditions.tsx',
  'app/components/NotificationCenter.tsx',
@@ -31,6 +32,9 @@ export const initialSupportModules=Object.freeze([
  'app/lib/erp-workbook.mjs',
  'app/lib/factory-integrity.mjs',
  'app/lib/form-context.mjs',
+ 'app/lib/form-draft-events.mjs',
+ 'app/lib/form-draft-files.mjs',
+ 'app/lib/form-draft-store.mjs',
  'app/lib/idle-session.mjs',
  'app/lib/injection-plan-client.mjs',
  'app/lib/integer-input.mjs',

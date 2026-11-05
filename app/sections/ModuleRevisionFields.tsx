@@ -1,4 +1,5 @@
 'use client';
+import {useDraftState} from '../components/FormDraft';
 import {NumericInput} from '../components/NumericInput';
 import {formatLocalNumber} from '../lib/locale-format.mjs';
 import {useState,useEffect,type ComponentType,type ChangeEvent} from 'react';
@@ -17,10 +18,10 @@ export function moduleRevisionValues(values:Record<string,FormDataEntryValue>){
 }
 export function ModuleRevisionFields({record,catalog={},DatePicker}:{record:any;catalog?:any;DatePicker:ComponentType<any>}){
  let details:any={};try{details=JSON.parse(record.operationDetails||'{}');}catch{}
- const [supportWork,setSupportWork]=useState(details.supportWork||emptySupportWork());
- const [printedPartCode,setPrintedPartCode]=useState(String(details.printedPart?.code||'')),[printCounts,setPrintCounts]=useState<Record<string,number>>({});
- const [product,setProduct]=useState(record.productName||''),[module,setModule]=useState(record.moduleName||''),[activityType,setActivityType]=useState(record.activityType||'production'),[activityName,setActivityName]=useState(record.activityName||''),[waste,setWaste]=useState<any[]>((record.wasteRows||[]).map((r:any)=>({...r,uiId:crypto.randomUUID()}))),[returns,setReturns]=useState<any[]>(JSON.parse(record.previousModuleReturnDetails||'[]').map((r:any)=>({...r,uiId:crypto.randomUUID()}))),[helpers,setHelpers]=useState<any[]>((record.helpers||[]).map((r:any)=>({...r,uiId:crypto.randomUUID()})));
- const [leaks,setLeaks]=useState(()=>['canula','ultrasonic'].map(part=>({part,totalCount:details.leakTests?.find((r:any)=>r.part===part)?.totalCount??0,leakCount:details.leakTests?.find((r:any)=>r.part===part)?.leakCount??details.defectRows?.find((r:any)=>r.reason==='نشتی '+(part==='canula'?'کانولا':'اولتراسونیک'))?.count??0})));
+ const [supportWork,setSupportWork]=useDraftState('', 'supportWork', details.supportWork||emptySupportWork());
+ const [printedPartCode,setPrintedPartCode]=useDraftState('', 'printedPartCode', String(details.printedPart?.code||'')),[printCounts,setPrintCounts]=useDraftState<Record<string,number>>('', 'printCounts', {});
+ const [product,setProduct]=useDraftState('', 'product', record.productName||''),[module,setModule]=useDraftState('', 'module', record.moduleName||''),[activityType,setActivityType]=useDraftState('', 'activityType', record.activityType||'production'),[activityName,setActivityName]=useDraftState('', 'activityName', record.activityName||''),[waste,setWaste]=useDraftState<any[]>('', 'waste', (record.wasteRows||[]).map((r:any)=>({...r,uiId:crypto.randomUUID()}))),[returns,setReturns]=useDraftState<any[]>('', 'returns', JSON.parse(record.previousModuleReturnDetails||'[]').map((r:any)=>({...r,uiId:crypto.randomUUID()}))),[helpers,setHelpers]=useDraftState<any[]>('', 'helpers', (record.helpers||[]).map((r:any)=>({...r,uiId:crypto.randomUUID()})));
+ const [leaks,setLeaks]=useDraftState('', 'leaks', ()=>['canula','ultrasonic'].map(part=>({part,totalCount:details.leakTests?.find((r:any)=>r.part===part)?.totalCount??0,leakCount:details.leakTests?.find((r:any)=>r.part===part)?.leakCount??details.defectRows?.find((r:any)=>r.reason==='نشتی '+(part==='canula'?'کانولا':'اولتراسونیک'))?.count??0})));
  const support=activityType==='support',leak=!support&&module==='تست نشتی',same=product===record.productName&&module===record.moduleName;
  const selectedRecordMode=isStatisticsRecord(record)?'statistics_only':'operational';
  const [flow,setFlow]=useState<{productName:string;recordMode:string;active:boolean;routes:any[]}|null>(null),[flowError,setFlowError]=useState('');

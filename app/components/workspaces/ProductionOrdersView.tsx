@@ -1,4 +1,6 @@
 "use client";
+import {markFormCommitted} from '../../lib/form-draft-events.mjs';
+import {DraftForm,useDraftState} from "../FormDraft";
 import {formatLocalNumber} from '../../lib/locale-format.mjs';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
@@ -204,8 +206,8 @@ export function ProductionOrdersView({
 }) {
   const { openDialog, dialogNode } = useActionDialog();
   const activePlans = plans.filter((plan) => plan.status === "active");
-  const [selectedPlanId, setSelectedPlanId] = useState("");
-  const [selectedBomRevisionId, setSelectedBomRevisionId] = useState("");
+  const [selectedPlanId, setSelectedPlanId] = useDraftState('production-order', "selectedPlanId", "");
+  const [selectedBomRevisionId, setSelectedBomRevisionId] = useDraftState('production-order', "selectedBomRevisionId", "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -283,7 +285,7 @@ export function ProductionOrdersView({
       if (!response.ok)
         throw new Error(data.error || "ثبت دستور تولید انجام نشد.");
       setMessage(`دستور ${data.order?.orderCode || "جدید"} ثبت شد.`);
-      formElement.reset();
+      markFormCommitted(formElement);formElement.reset();
       setSelectedBomRevisionId("");
       await onChanged();
     } catch (submitError) {
@@ -302,18 +304,19 @@ export function ProductionOrdersView({
     const oldRevision = revisions.find(row => row.id === order.bomRevisionId);
     const next = revisions.filter(row => row.productId === oldRevision?.productId && row.status === "active" && row.id !== order.bomRevisionId);
     if (next.length !== 1) {setError("ابتدا نسخهٔ جدید و فعال BOM همین محصول را با علت تأیید مدیر بسازید؛ سپس دستور شروع‌نشده را به آن متصل کنید.");return;}
-    const values = await openDialog({title:"استثنای تغییر BOM دستور شروع‌نشده",description:`${order.orderCode} از نسخه ${order.bomRevisionNo} به ${next[0].bomName || `نسخه ${next[0].revisionNo}`} منتقل می‌شود؛ تعداد، تاریخ و سوابق تولید تغییر نمی‌کنند.`,confirmLabel:"تأیید مدیر و تغییر نسخه",fields:[{name:"changeReason",label:"علت استثنا",required:true,type:"textarea"}]});
+    const values = await openDialog({draftId:`production-order-bom:${order.id}`,title:"استثنای تغییر BOM دستور شروع‌نشده",description:`${order.orderCode} از نسخه ${order.bomRevisionNo} به ${next[0].bomName || `نسخه ${next[0].revisionNo}`} منتقل می‌شود؛ تعداد، تاریخ و سوابق تولید تغییر نمی‌کنند.`,confirmLabel:"تأیید مدیر و تغییر نسخه",fields:[{name:"changeReason",label:"علت استثنا",required:true,type:"textarea"}]});
     if (!values?.changeReason.trim()) return;
     setError("");setMessage("");
     try {
       const response=await fetch("/api/production-orders",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"change-bom",id:order.id,bomRevisionId:next[0].id,expectedBomRevisionId:order.bomRevisionId,changeReason:values.changeReason.trim()})});
       const data=await response.json() as {error?:string};if(!response.ok)throw Error(data.error || "تغییر نسخه انجام نشد.");
-      setMessage("نسخهٔ دستور با تأیید مدیر و ثبت علت در تاریخچه تغییر کرد.");await onChanged();
+      markFormCommitted(values);setMessage("نسخهٔ دستور با تأیید مدیر و ثبت علت در تاریخچه تغییر کرد.");await onChanged();
     } catch(error){setError(error instanceof Error?error.message:"تغییر نسخه انجام نشد.");}
   };
   const closeOrder = async (id: string) => {
     if (loading || loadError) return;
     const values = await openDialog({
+      draftId:`production-order-complete:${id}`,
       title: "ثبت انجام ابلاغ تولید",
       description:
         "تاریخ واقعی با تاریخ برنامه مقایسه و در گزارش زودتر/طبق برنامه/دیرتر ثبت می‌شود.",
@@ -339,7 +342,7 @@ export function ProductionOrdersView({
       setError(data.error || "ثبت انجام ابلاغ انجام نشد.");
       return;
     }
-    setMessage(`انجام ابلاغ با تاریخ ${completedDate} ثبت شد.`);
+    markFormCommitted(values);setMessage(`انجام ابلاغ با تاریخ ${completedDate} ثبت شد.`);
     await onChanged();
   };
   return (
@@ -362,7 +365,7 @@ export function ProductionOrdersView({
         </span>
       </div>
       {canCreate && (
-        <form className="panel production-plan-form" onSubmit={submit}>
+        <DraftForm draftId={'production-order'} className="panel production-plan-form" onSubmit={submit}>
           <div className="panel-head">
             <div>
               <h3>خردکردن و ابلاغ برنامه</h3>
@@ -484,7 +487,7 @@ export function ProductionOrdersView({
               {saving ? "در حال ثبت…" : "ثبت و ابلاغ به مجری"}
             </button>
           </div>
-        </form>
+        </DraftForm>
       )}
       {!canCreate && <OperationFeedback error={error} message={message} />}
       {canCreate && <fieldset disabled={loading || Boolean(loadError)} style={{border:0,padding:0,margin:0,minWidth:0}} onSubmitCapture={event=>{if(loading || loadError){event.preventDefault();event.stopPropagation();}}}><ProductionSupplyPanel DatePicker={JalaliDatePicker} refreshToken={orders}/></fieldset>}

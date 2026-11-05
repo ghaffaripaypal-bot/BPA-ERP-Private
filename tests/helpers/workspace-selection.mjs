@@ -19,7 +19,13 @@ function binding(file,name) {
   const {source,body}=component(file);
   for(const statement of body.statements)if(ts.isVariableStatement(statement))for(const declaration of statement.declarationList.declarations){
     if(ts.isIdentifier(declaration.name)&&declaration.name.text===name)return {expression:declaration.initializer.getText(source)};
-    if(ts.isArrayBindingPattern(declaration.name)&&declaration.name.elements[0]?.name?.getText(source)===name)return {expression:declaration.initializer.arguments[0].getText(source),setter:declaration.name.elements[1].name.getText(source)};
+    if(ts.isArrayBindingPattern(declaration.name)&&declaration.name.elements[0]?.name?.getText(source)===name){
+      const hook=declaration.initializer.expression.getText(source);
+      if(!['useState','useDraftState'].includes(hook))throw Error(`Unsupported state hook ${file}.${name}: ${hook}`);
+      const initial=declaration.initializer.arguments[hook==='useDraftState'?2:0];
+      if(!initial)throw Error(`Missing state initializer ${file}.${name}`);
+      return {expression:initial.getText(source),setter:declaration.name.elements[1].name.getText(source)};
+    }
   }
   throw Error(`Missing production binding ${file}.${name}`);
 }

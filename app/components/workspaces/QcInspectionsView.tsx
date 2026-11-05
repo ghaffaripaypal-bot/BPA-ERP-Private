@@ -1,4 +1,6 @@
 "use client";
+import {markFormCommitted} from '../../lib/form-draft-events.mjs';
+import {DraftForm,useDraftState,useDraftActions} from "../FormDraft";
 import {NumericInput} from '../NumericInput';
 import {authorizedPrint} from '../../lib/access-output-client.mjs';
 
@@ -201,6 +203,7 @@ export function QcInspectionsView({
   onChanged: () => Promise<void>;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
+  const inspectionDraft=useDraftActions('qc-inspection');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [templates, setTemplates] = useState<QcTemplate[]>([]);
@@ -208,37 +211,37 @@ export function QcInspectionsView({
   const [inspections, setInspections] = useState<QcInspection[]>([]);
   const [incomingItems, setIncomingItems] = useState<string[]>([]);
   const [moduleSources, setModuleSources] = useState<Array<{ id: string; productId: string; productName: string; moduleName: string; workDate: string; operatorName: string; totalCount: number; healthyCount: number; repairedCount: number; repairPendingCount: number }>>([]);
-  const [sourceModuleRecordId, setSourceModuleRecordId] = useState("");
-  const [visits, setVisits] = useState([{ id: "first", inspectionDate: toJalaliString(new Date()), inspectionTime: "", sampleSize: 0 }]);
+  const [sourceModuleRecordId, setSourceModuleRecordId] = useDraftState('qc-inspection', "sourceModuleRecordId", "");
+  const [visits, setVisits] = useDraftState('qc-inspection', "visits", [{ id: "first", inspectionDate: toJalaliString(new Date()), inspectionTime: "", sampleSize: 0 }]);
   const [personnel, setPersonnel] = useState<ProductionPersonnel[]>([]);
-  const [sourceOperatorPersonnelId, setSourceOperatorPersonnelId] = useState("");
+  const [sourceOperatorPersonnelId, setSourceOperatorPersonnelId] = useDraftState('qc-inspection', "sourceOperatorPersonnelId", "");
   const [sourceOperatorSearch, setSourceOperatorSearch] = useState("");
-  const [incomingProductName, setIncomingProductName] = useState("");
-  const [traceLot, setTraceLot] = useState("");
+  const [incomingProductName, setIncomingProductName] = useDraftState('qc-inspection', "incomingProductName", "");
+  const [traceLot, setTraceLot] = useDraftState('qc-inspection', "traceLot", "");
   const [permissions, setPermissions] = useState({
     canInspect: false,
     canManage: false,
     canApprove: false,
     requestScope: "",
   });
-  const [mode, setMode] = useState<"release" | "incoming" | "independent">(
+  const [mode, setMode] = useDraftState<"release" | "incoming" | "independent">('qc-inspection', "mode",
     workspaceMode === 'release' ? 'release' : 'independent',
   );
-  const [independentStage, setIndependentStage] = useState<
+  const [independentStage, setIndependentStage] = useDraftState<
     "injection" | "in_process" | "final"
-  >("in_process");
-  const [qcProductId, setQcProductId] = useState("");
-  const [qcModule, setQcModule] = useState("");
-  const [qcPart, setQcPart] = useState("");
-  const [releaseId, setReleaseId] = useState("");
-  const [templateId, setTemplateId] = useState("");
+  >('qc-inspection', "independentStage", "in_process");
+  const [qcProductId, setQcProductId] = useDraftState('qc-inspection', "qcProductId", "");
+  const [qcModule, setQcModule] = useDraftState('qc-inspection', "qcModule", "");
+  const [qcPart, setQcPart] = useDraftState('qc-inspection', "qcPart", "");
+  const [releaseId, setReleaseId] = useDraftState('qc-inspection', "releaseId", "");
+  const [templateId, setTemplateId] = useDraftState('qc-inspection', "templateId", "");
   const [templateQuery, setTemplateQuery] = useState("");
   const [templatePage,setTemplatePage] = useState(1);
   const templateLibrary = useRef<HTMLDivElement>(null);
   const [sourceOperationsOnly, setSourceOperationsOnly] = useState(false);
-  const [results, setResults] = useState<
+  const [results, setResults] = useDraftState<
     Record<string, { resultValue: string; status: string; notes: string }>
-  >({});
+  >('qc-inspection', "results", {});
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
@@ -369,14 +372,21 @@ export function QcInspectionsView({
     : mode === "incoming"
       ? Boolean(incomingProductName)
       : Boolean(qcProductId) && (independentStage !== "in_process" || Boolean(qcModule));
+  const restoredInspectionContext=useRef(inspectionDraft.hasDraft?JSON.stringify([qcProductId,qcModule,independentStage,mode]):null);
+  useEffect(()=>{if(!inspectionDraft.hydrating)restoredInspectionContext.current=inspectionDraft.hasDraft?JSON.stringify([qcProductId,qcModule,independentStage,mode]):null;},[inspectionDraft.hydrating]);
   useEffect(() => {
+    if(inspectionDraft.hydrating)return;
+    if(restoredInspectionContext.current===JSON.stringify([qcProductId,qcModule,independentStage,mode]))return;
+    restoredInspectionContext.current=null;
     setSourceModuleRecordId("");
     setVisits([{ id: crypto.randomUUID(), inspectionDate: toJalaliString(new Date()), inspectionTime: "", sampleSize: 0 }]);
     setSourceOperatorPersonnelId("");
     setSourceOperatorSearch("");
     setReleaseId("");
-  }, [qcProductId, qcModule, independentStage, mode]);
+  }, [qcProductId, qcModule, independentStage, mode,inspectionDraft.hydrating]);
   useEffect(() => {
+    if(loading||inspectionDraft.hydrating)return;
+    if(templateId&&inspectionDraft.hasDraft&&restoredInspectionContext.current===JSON.stringify([qcProductId,qcModule,independentStage,mode]))return;
     const next = eligibleTemplates.some(
       (template) => template.id === templateId,
     )
@@ -386,7 +396,7 @@ export function QcInspectionsView({
       setTemplateId(next);
       setResults({});
     }
-  }, [eligibleTemplates, templateId]);
+  }, [eligibleTemplates, templateId,loading,inspectionDraft.hydrating]);
 
   const setResult = (
     id: string,
@@ -404,7 +414,8 @@ export function QcInspectionsView({
     setSaving(true);
     setError("");
     setMessage("");
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     const payload = {
       action:
         mode === "release"
@@ -465,6 +476,7 @@ export function QcInspectionsView({
       };
       if (!response.ok)
         throw new Error(data.error || "ثبت کنترل کیفیت انجام نشد.");
+      markFormCommitted(formElement);
       setTemplates(data.templates || []);
       setReleases(data.releases || []);
       setInspections(data.inspections || []);
@@ -511,7 +523,7 @@ export function QcInspectionsView({
     setTemplates(data.templates || []);
     setReleases(data.releases || []);
     setInspections(data.inspections || []);
-    formElement.reset();
+    markFormCommitted(formElement);formElement.reset();
     setMessage("پیش‌نویس قالب QC ساخته شد؛ مشخصه‌ها و نگاشت دقیق محصول را تکمیل کنید. تأیید رسمی همچنان لازم است.");
     } catch (error) { setError(error instanceof Error ? error.message : "ارتباط برقرار نشد؛ وضعیت ثبت را با تازه‌سازی فهرست بررسی کنید."); }
     finally { setSaving(false); }
@@ -543,7 +555,7 @@ export function QcInspectionsView({
     setTemplates(data.templates || []);
     setReleases(data.releases || []);
     setInspections(data.inspections || []);
-    formElement.reset();
+    markFormCommitted(formElement);formElement.reset();
     setMessage("مشخصه کنترلی به قالب اضافه شد.");
     } catch (error) { setError(error instanceof Error ? error.message : "ارتباط برقرار نشد؛ وضعیت ثبت را با تازه‌سازی فهرست بررسی کنید."); }
     finally { setSaving(false); }
@@ -551,6 +563,7 @@ export function QcInspectionsView({
   const manageQc = async (
     payload: Record<string, unknown>,
     success: string,
+    draft?:Record<string,string>|HTMLFormElement,
   ) => {
     setError("");
     setMessage("");
@@ -564,23 +577,24 @@ export function QcInspectionsView({
     setTemplates(data.templates || []);
     setReleases(data.releases || []);
     setInspections(data.inspections || []);
-    setMessage(success);
+    markFormCommitted(draft);setMessage(success);
     } catch (error) {
       setError(error instanceof Error ? error.message : "ارتباط برقرار نشد؛ فهرست قالب‌ها را تازه‌سازی کنید.");
     } finally { setSaving(false); }
   };
   const cloneTemplate = async (template: QcTemplate) => {
-    const values = await openDialog({ title: "ساخت نسخه جدید قالب", description: "مشخصه‌ها در یک پیش‌نویس مستقل کپی می‌شوند. نسخه قبلی و سوابق آن محفوظ می‌مانند.", confirmLabel: "ساخت پیش‌نویس",
+    const values = await openDialog({ draftId:`qc-template-clone:${template.id}`,title: "ساخت نسخه جدید قالب", description: "مشخصه‌ها در یک پیش‌نویس مستقل کپی می‌شوند. نسخه قبلی و سوابق آن محفوظ می‌مانند.", confirmLabel: "ساخت پیش‌نویس",
       fields: [{ name: "name", label: "نام و بازنگری نسخه جدید", value: `${template.name} — نسخه جدید`, required: true }] });
-    if (values) await manageQc({ action: "clone-template", templateId: template.id, name: values.name }, "نسخه جدید به‌صورت پیش‌نویس ساخته شد؛ مشخصه‌ها و سند مرجع را بازبینی کنید.");
+    if (values) await manageQc({ action: "clone-template", templateId: template.id, name: values.name }, "نسخه جدید به‌صورت پیش‌نویس ساخته شد؛ مشخصه‌ها و سند مرجع را بازبینی کنید.",values);
   };
   const approveTemplate = async (template: QcTemplate) => {
-    const values = await openDialog({ title: "تأیید رسمی نسخه قالب", description: "فقط پس از تطبیق تمام مشخصه‌ها با سند مصوب تأیید کنید. بعد از تأیید، تغییرات به نسخه جدید نیاز دارد.", confirmLabel: "تأیید رسمی طبق سند",
+    const values = await openDialog({ draftId:`qc-template-approval:${template.id}`,title: "تأیید رسمی نسخه قالب", description: "فقط پس از تطبیق تمام مشخصه‌ها با سند مصوب تأیید کنید. بعد از تأیید، تغییرات به نسخه جدید نیاز دارد.", confirmLabel: "تأیید رسمی طبق سند",
       fields: [{ name: "sourceReference", label: "شماره سند، بازنگری و محل دسترسی به سند مصوب", value: template.sourceReference || "", required: true }] });
-    if (values) await manageQc({ action: "approve-template", templateId: template.id, sourceReference: values.sourceReference }, "نسخه قالب طبق سند مرجع تأیید و قفل شد.");
+    if (values) await manageQc({ action: "approve-template", templateId: template.id, sourceReference: values.sourceReference }, "نسخه قالب طبق سند مرجع تأیید و قفل شد.",values);
   };
   const editTemplate = async (template: QcTemplate) => {
     const values = await openDialog({
+      draftId:`qc-template-edit:${template.id}`,
       title: "ویرایش قالب کنترل کیفیت",
       description:
         "محدوده محصول و ماژول تعیین می‌کند این قالب در کدام فرم‌ها قابل انتخاب باشد.",
@@ -619,7 +633,7 @@ export function QcInspectionsView({
         modulePattern: values.modulePattern,
         sourceType: template.sourceType,
       },
-      "قالب QC ویرایش شد.",
+      "قالب QC ویرایش شد.",values,
     );
   };
   const toggleTemplate = async (template: QcTemplate) => {
@@ -655,6 +669,7 @@ export function QcInspectionsView({
   };
   const editCriterion = async (item: QcTemplateItem) => {
     const values = await openDialog({
+      draftId:`qc-criterion-edit:${item.id}`,
       title: "ویرایش مشخصه QC",
       description:
         "متن استاندارد پذیرش و روش کنترل را واضح و قابل ممیزی ثبت کنید.",
@@ -701,7 +716,7 @@ export function QcInspectionsView({
         checkFrequency: values.checkFrequency,
         isRequired: Boolean(item.isRequired),
       },
-      "مشخصه QC ویرایش شد.",
+      "مشخصه QC ویرایش شد.",values,
     );
   };
   const deleteCriterion = async (item: QcTemplateItem) => {
@@ -818,7 +833,7 @@ export function QcInspectionsView({
       {workspaceMode === 'release' && permissions.canInspect && !loading && !loadError && releases.length === 0 &&
         <div className="panel empty-state" role="status">در حال حاضر بچی منتظر تعیین تکلیف QC نیست. بازرسی‌های ثبت‌شده را در سوابق همین صفحه ببینید.</div>}
       {workspaceMode !== 'definitions' && permissions.canInspect && !loading && !loadError && !(workspaceMode === 'release' && releases.length === 0) && (
-        <form
+        <DraftForm draftId={'qc-inspection'}
           key={`${mode}:${independentStage}:${qcProductId}:${qcModule}:${qcPart}:${templateId}`}
           className="panel warehouse-form qc-form"
           onSubmit={submitInspection}
@@ -1411,7 +1426,7 @@ export function QcInspectionsView({
               {saving ? "در حال ثبت…" : "ثبت نهایی کنترل کیفیت"}
             </button>
           </div>
-        </form>
+        </DraftForm>
       )}
       {(error || message) && (
         <div
@@ -1428,7 +1443,7 @@ export function QcInspectionsView({
             <span>ساخت، ویرایش، غیرفعال‌سازی و حذف امن</span>
           </summary>}>
           <div className="qc-admin-grid">
-            <form onSubmit={createTemplate}>
+            <DraftForm draftId={'qc-template-create'} onSubmit={createTemplate}>
               <h3>پیش‌نویس قالب جدید</h3>
               <p className="form-hint">ساخت یا فعال‌سازی قالب، تأیید رسمی آن نیست.</p>
               <div className="fields two">
@@ -1468,8 +1483,8 @@ export function QcInspectionsView({
                 </label>
               </div>
               <button className="secondary" disabled={saving || catalogLoading || Boolean(catalogError)}>{saving ? "در حال ذخیره…" : "ساخت پیش‌نویس"}</button>
-            </form>
-            <form onSubmit={addCriterion}>
+            </DraftForm>
+            <DraftForm draftId={'qc-template-request'} onSubmit={addCriterion}>
               <h3>افزودن مشخصه</h3>
               <div className="fields two">
                 <label>
@@ -1527,7 +1542,7 @@ export function QcInspectionsView({
                 </label>
               </div>
               <button className="secondary" disabled={saving}>{saving ? "در حال ذخیره…" : "افزودن مشخصه"}</button>
-            </form>
+            </DraftForm>
           </div>
           <div className="qc-template-library" ref={templateLibrary}>
             <div className="qc-source-strip">
@@ -1560,10 +1575,10 @@ export function QcInspectionsView({
                   </span>
                 </summary>}>
                 <p className="form-hint">{template.governanceStatus === "Official Controlled Current" ? "قالب رسمی" : "پیش‌نویس / نیازمند تأیید رسمی"} · {template.catalogItemId ? `قطعه: ${template.productPattern}` : `محصول: ${products.find(product => product.id === template.productId)?.name || "نگاشت دقیق تعیین نشده"}`} · {isOperationalQcTemplate(template) && template.items.length ? "آماده استفاده طبق محدوده تعریف‌شده" : "هنوز آماده ثبت عملیاتی نیست"}</p>
-                {!template.isLocked && !template.catalogItemId && <form onSubmit={event => {
+                {!template.isLocked && !template.catalogItemId && <DraftForm draftId={`qc-template-mapping:${template.id}`} onSubmit={event => {
                   event.preventDefault();
-                  const form = new FormData(event.currentTarget);
-                  void manageQc({ action: "save-template-mapping", templateId: template.id, productId: form.get("productId"), modulePattern: form.get("modulePattern") }, "نگاشت پیش‌نویس ذخیره شد؛ تأیید رسمی قالب همچنان لازم است.");
+                  const formElement=event.currentTarget,form = new FormData(formElement);
+                  void manageQc({ action: "save-template-mapping", templateId: template.id, productId: form.get("productId"), modulePattern: form.get("modulePattern") }, "نگاشت پیش‌نویس ذخیره شد؛ تأیید رسمی قالب همچنان لازم است.",formElement);
                 }}>
                   <div className="fields two">
                     <label>محصول دقیق قالب<select name="productId" defaultValue={template.productId} required disabled={saving || catalogLoading || Boolean(catalogError)}>
@@ -1572,7 +1587,7 @@ export function QcInspectionsView({
                     <label>محدوده ماژول<input name="modulePattern" defaultValue={template.modulePattern} placeholder="نام مرحله یا * برای تمام مراحل محصول" required disabled={saving} /></label>
                   </div>
                   <button className="secondary" disabled={saving || catalogLoading || Boolean(catalogError)}>{saving ? "در حال ذخیره…" : "ذخیره نگاشت پیش‌نویس"}</button>
-                </form>}
+                </DraftForm>}
                 {Boolean(template.isLocked) && <p className="form-hint">این نسخه رسمی یا دارای سابقه است؛ برای تغییر مشخصه‌ها «نسخه جدید» بسازید.</p>}
                 {template.sourceTemplateId && <p className="form-hint">نسخه مبنا: {templates.find(row => row.id === template.sourceTemplateId)?.name || template.sourceTemplateId}</p>}
                 {template.sourceReference && <p className="form-hint">سند تأیید: {template.sourceReference}</p>}

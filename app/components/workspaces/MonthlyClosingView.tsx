@@ -1,4 +1,6 @@
 "use client";
+import {DraftForm,useDraftState,useDraftActions} from '../FormDraft';
+import {markFormCommitted} from '../../lib/form-draft-events.mjs';
 import {authorizedPrint} from '../../lib/access-output-client.mjs';
 
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
@@ -241,7 +243,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
     setSaving(true);
     setError("");
     setMessage("");
-    const form = new FormData(event.currentTarget);
+    const formElement=event.currentTarget,form = new FormData(formElement);
     try {
       const response = await fetch("/api/monthly-closing", {
         method: "POST",
@@ -264,6 +266,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
         error?: string;
       };
       if (!response.ok) throw new Error(data.error || "ماه بسته نشد.");
+      markFormCommitted(formElement);
       setReport(data.report || null);
       setError(data.reportError || "");
       setClosings(data.closings || []);
@@ -280,6 +283,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
   };
   const reopen = async () => {
     const values = await openDialog({
+      draftId:`monthly-reopen:${selectedMonth}`,
       title: `بازگشایی ماه ${selectedMonth}`,
       description: "علت و نام کاربر در تاریخچه مدیریتی غیرقابل حذف ثبت می‌شود.",
       confirmLabel: "بازگشایی ماه",
@@ -317,6 +321,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
     }
     setReport(data.report || null);
       setError(data.reportError || "");
+    markFormCommitted(values);
     setClosings(data.closings || []);
     setHistory(data.history || []);
     setMessage("ماه با ثبت علت بازگشایی شد.");
@@ -627,7 +632,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
             </article>
           ) : (
             canClose && (
-              <form
+              <DraftForm draftId={`monthly-closing:${selectedMonth}`}
                 className="panel monthly-close-form no-print"
                 onSubmit={submitClose}
               >
@@ -667,7 +672,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
                     {saving ? "در حال بستن…" : "بستن قطعی ماه"}
                   </button>
                 </div>
-              </form>
+              </DraftForm>
             )
           )}
         </>

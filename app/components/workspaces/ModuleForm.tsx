@@ -1,5 +1,8 @@
 "use client";
 import {AssemblyModuleTraceFields,type AssemblyTraceSource,type AssemblyTracePair} from '../AssemblyModuleTraceFields';
+import {markFormCommitted} from '../../lib/form-draft-events.mjs';
+import {DraftForm,useDraftState,useDraftActions} from "../FormDraft";
+
 import {formatBusinessTime} from '../../lib/locale-format.mjs';
 import {NumericInput} from '../NumericInput';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
@@ -208,52 +211,54 @@ export function ModuleForm({
   const returnReasonOptions = activeDefinitions("scrap_reason").map(
     (row) => row.name,
   );
+  const moduleDraft=useDraftActions('production-module');
   const canChoosePhysicalMode=canRecordIndependentStatistics(currentUser);
-  const [physicalMode,setPhysicalMode]=useState(()=>productionRecordModeForUser(currentUser)==='operational');
-  useEffect(()=>setPhysicalMode(productionRecordModeForUser(currentUser)==='operational'),[currentUser.id]);
-  const [productName, setProductName] = useState("");
-  const [activityType, setActivityType] = useState<"production" | "support">("production");
+  const [physicalMode,setPhysicalMode]=useDraftState('production-module', "physicalMode", ()=>productionRecordModeForUser(currentUser)==='operational');
+  useEffect(()=>{if(!moduleDraft.hydrating&&!moduleDraft.hasDraft)setPhysicalMode(productionRecordModeForUser(currentUser)==='operational');},[currentUser.id,moduleDraft.hydrating]);
+  const [productName, setProductName] = useDraftState('production-module', "productName", "");
+  const [activityType, setActivityType] = useDraftState<"production" | "support">('production-module', "activityType", "production");
   const managerReadyAllowed=canRecord&&userCan(currentUser,'module','record')&&isReadyPackagingStatisticsManager(currentUser);
   const statisticsOnly=canChoosePhysicalMode&&!physicalMode||managerReadyAllowed&&activityType==='production'&&managerReadyPackagingStatistics(currentUser,products.find(product=>product.name===productName));
   const selectedRecordMode=statisticsOnly?RECORD_MODE_STATISTICS:'operational';
   const moduleProducts = activityProducts(products,{recordMode:statisticsOnly||managerReadyAllowed&&activityType==='production'?RECORD_MODE_STATISTICS:'operational'});
-  const [leakCounts,setLeakCounts]=useState({canula:0,ultrasonic:0});
-  const [leakTotals,setLeakTotals]=useState({canula:0,ultrasonic:0});
-  const [disassemblySize,setDisassemblySize]=useState("");
-  const [module, setModule] = useState("");
-  const [activityName, setActivityName] = useState("");
-  const [supportWork,setSupportWork]=useState(emptySupportWork);
-  const [workInstruction, setWorkInstruction] = useState("");
-  const [printedPartCode,setPrintedPartCode]=useState("");
+  const [leakCounts,setLeakCounts]=useDraftState('production-module', "leakCounts", {canula:0,ultrasonic:0});
+  const [leakTotals,setLeakTotals]=useDraftState('production-module', "leakTotals", {canula:0,ultrasonic:0});
+  const [disassemblySize,setDisassemblySize]=useDraftState('production-module', "disassemblySize", "");
+  const [module, setModule] = useDraftState('production-module', "module", "");
+  const [activityName, setActivityName] = useDraftState('production-module', "activityName", "");
+  const [supportWork,setSupportWork]=useDraftState('production-module', "supportWork", emptySupportWork);
+  const [workInstruction, setWorkInstruction] = useDraftState('production-module', "workInstruction", "");
+  const [printedPartCode,setPrintedPartCode]=useDraftState('production-module', "printedPartCode", "");
 
   const isSupportActivity = activityType === "support";
   const [personnel, setPersonnel] = useState<PersonnelRecord[]>([]);
   const [shifts, setShifts] = useState<WorkShift[]>([]);
-  const [operatorName, setOperatorName] = useState("");
-  const [operatorPersonnelId, setOperatorPersonnelId] = useState("");
-  const [helpers, setHelpers] = useState<Array<{ id: string; personnelId: string; startTime: string; endTime: string; downtimeMinutes: number | null }>>([]);
+  const [operatorName, setOperatorName] = useDraftState('production-module', "operatorName", "");
+  const [operatorPersonnelId, setOperatorPersonnelId] = useDraftState('production-module', "operatorPersonnelId", "");
+  const [helpers, setHelpers] = useDraftState<Array<{ id: string; personnelId: string; startTime: string; endTime: string; downtimeMinutes: number | null }>>('production-module', "helpers", []);
 
   const [personnelLoadError, setPersonnelLoadError] = useState("");
   const [personnelLoading, setPersonnelLoading] = useState(true);
-  const [total, setTotal] = useState(0);
-  const [healthy, setHealthy] = useState(0);
-  const [repairRequired, setRepairRequired] = useState(0);
-  const [repairedCorrected, setRepairedCorrected] = useState(0);
-  const [washing, setWashing] = useState(0);
-  const [previousModuleReturn, setPreviousModuleReturn] = useState(0);
-  const [startTime, setStartTime] = useState("07:00");
-  const [endTime, setEndTime] = useState("17:00");
-  const [downtimeMinutes, setDowntimeMinutes] = useState(0);
-  const [returnRows, setReturnRows] = useState([
+  const [total, setTotal] = useDraftState('production-module', "total", 0);
+  const [healthy, setHealthy] = useDraftState('production-module', "healthy", 0);
+  const [repairRequired, setRepairRequired] = useDraftState('production-module', "repairRequired", 0);
+  const [repairedCorrected, setRepairedCorrected] = useDraftState('production-module', "repairedCorrected", 0);
+  const [washing, setWashing] = useDraftState('production-module', "washing", 0);
+  const [previousModuleReturn, setPreviousModuleReturn] = useDraftState('production-module', "previousModuleReturn", 0);
+  const [startTime, setStartTime] = useDraftState('production-module', "startTime", "07:00");
+  const [endTime, setEndTime] = useDraftState('production-module', "endTime", "17:00");
+  const [downtimeMinutes, setDowntimeMinutes] = useDraftState('production-module', "downtimeMinutes", 0);
+  const [returnRows, setReturnRows] = useDraftState('production-module', "returnRows", [
     { part: "سایر", count: 0, reason: "سایر", detail: "" },
   ]);
-  const [wasteRows, setWasteRows] = useState<Array<{ part: string; count: number; reason: string; detail: string }>>([]);
+  const [wasteRows, setWasteRows] = useDraftState<Array<{ part: string; count: number; reason: string; detail: string }>>('production-module', "wasteRows", []);
   const [savedId, setSavedId] = useState("");
   const [savedConsumption,setSavedConsumption]=useState<ProductionConsumption|null|undefined>(undefined);
   const [refreshWarning,setRefreshWarning]=useState("");
   const [draftNotice, setDraftNotice] = useState("");
   const [draftRevision, setDraftRevision] = useState(0);
   const draftForm = useRef<HTMLFormElement>(null);
+  const autoRestoredContext=useRef(moduleDraft.hasDraft?{product:productName,module}:null);
   const restoringContext = useRef<{ product: string; module: string } | null>(null);
   const pendingDraftFields=useRef<{product:string;module:string;values:Record<string,unknown>}|null>(null);
   const [draftAvailable, setDraftAvailable] = useState(false);
@@ -276,7 +281,7 @@ export function ModuleForm({
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  useEffect(()=>{if(module==='تست نشتی'&&!isSupportActivity){const parts=leakTestParts(productName),all=parts.reduce((n,p)=>n+leakTotals[p],0),leaks=parts.reduce((n,p)=>n+leakCounts[p],0);setTotal(all);setHealthy(Math.max(0,all-leaks));setRepairRequired(leaks);}},[module,isSupportActivity,leakTotals,leakCounts,productName]);
+  useEffect(()=>{if(!moduleDraft.hydrating&&module==='تست نشتی'&&!isSupportActivity){const parts=leakTestParts(productName),all=parts.reduce((n,p)=>n+leakTotals[p],0),leaks=parts.reduce((n,p)=>n+leakCounts[p],0);setTotal(all);setHealthy(Math.max(0,all-leaks));setRepairRequired(leaks);}},[module,isSupportActivity,leakTotals,leakCounts,productName,moduleDraft.hydrating]);
   const accountedTotal = healthy + repairRequired;
   const countsBalanced = accountedTotal === total;
   const correctedCountValid = repairedCorrected <= healthy;
@@ -397,17 +402,26 @@ export function ModuleForm({
 
   const assemblyOperators = personnel.filter(isAssemblyPersonnel);
 
+  useEffect(()=>{if(!moduleDraft.hydrating)autoRestoredContext.current=moduleDraft.hasDraft?{product:productName,module}:null;},[moduleDraft.hydrating]);
   useEffect(() => {
+    if(moduleDraft.hydrating)return;
+    if(autoRestoredContext.current?.product===productName)return;
     setProductName(current => !current || moduleProducts.some(product => product.name === current) ? current : "");
-  }, [moduleProducts, productName]);
+  }, [moduleProducts, productName,moduleDraft.hydrating]);
 
   useEffect(() => {
+    if(moduleDraft.hydrating)return;
+    if(autoRestoredContext.current?.product===productName&&autoRestoredContext.current?.module===module)return;
     // A queued route refresh may run after a user's selection; validate the latest value.
     if(pendingDraftFields.current?.product===productName&&!productFlowOptions?.active)return;
     if(!productFlowOptions?.strictModules)setModule(current => moduleOptions.includes(current) ? current : "");
-  }, [module, moduleOptions,productFlowOptions?.strictModules,productFlowOptions?.active,productName]);
+  }, [module, moduleOptions,productFlowOptions?.strictModules,productFlowOptions?.active,productName,moduleDraft.hydrating]);
+
 
   useEffect(() => {
+    if(moduleDraft.hydrating)return;
+    if(autoRestoredContext.current?.product===productName&&autoRestoredContext.current?.module===module)return;
+    autoRestoredContext.current=null;
     if (restoringContext.current?.product === productName && restoringContext.current?.module === module) { restoringContext.current = null; return; }
     restoringContext.current = null;
     setReturnRows([
@@ -415,7 +429,7 @@ export function ModuleForm({
     ]);
     setPreviousModuleReturn(0);
     setWasteRows([]);setLeakCounts({canula:0,ultrasonic:0});setLeakTotals({canula:0,ultrasonic:0});
-  }, [productName, module]);
+  }, [productName, module,moduleDraft.hydrating]);
 
   const saveDraft = (form: HTMLFormElement) => {
     const values:Record<string,FormDataEntryValue|FormDataEntryValue[]> = Object.fromEntries(new FormData(form).entries());
@@ -448,16 +462,17 @@ export function ModuleForm({
   const deleteDraft = async () => {
     const confirmed = await openDialog({
       title: "حذف پیش‌نویس این دستگاه",
-      description: "نسخهٔ ذخیره‌شدهٔ این فرم حذف می‌شود. اطلاعاتی که اکنون در فرم باز است تا زمان خروج باقی می‌ماند و هنوز ثبت تولید نیست.",
+      description: "پیش‌نویس ذخیره‌شده و اطلاعات واردشدهٔ همین فرم پاک می‌شوند. برای ادامه ابتدا اطلاعات لازم را ثبت یا کپی کنید.",
       confirmLabel: "حذف پیش‌نویس",
       tone: "danger",
     });
     if (!confirmed) return;
     try {
       localStorage.removeItem(`bpa-module-draft-${currentUser.id}`);
+      moduleDraft.clear();
       setDraftAvailable(false);
       draftForm.current?.dispatchEvent(new Event("bpa:form-unsaved", { bubbles: true }));
-      setDraftNotice("پیش‌نویس ذخیره‌شده حذف شد؛ اطلاعات فرم باز را پیش از خروج ثبت یا دوباره ذخیره کنید.");
+      setDraftNotice("پیش‌نویس و اطلاعات فرم پاک شدند.");
     } catch { setError("حذف پیش‌نویس روی این دستگاه ممکن نشد؛ دوباره تلاش کنید."); }
   };
 
@@ -501,6 +516,7 @@ export function ModuleForm({
     } catch (error) { setError(error instanceof Error ? error.message : "پیش‌نویس خوانده نشد."); }
   };
 
+  useEffect(()=>{const form=draftForm.current;if(!form)return;const clearLegacy=()=>{try{localStorage.removeItem(`bpa-module-draft-${currentUser.id}`);setDraftAvailable(false);}catch{/* The automatic store still reports storage errors. */}};form.addEventListener('bpa:form-draft-cleared',clearLegacy);return()=>form.removeEventListener('bpa:form-draft-cleared',clearLegacy);},[currentUser.id,draftRevision]);
   const restoreDraft=()=>void requestFormContextChange(draftForm.current,applyDraft);
 
   const clearModuleEntry=()=>{setPrintedPartCode("");setLeakCounts({canula:0,ultrasonic:0});setLeakTotals({canula:0,ultrasonic:0});setTotal(0);setHealthy(0);setRepairRequired(0);setRepairedCorrected(0);setWashing(0);setPreviousModuleReturn(0);setReturnRows([]);setWasteRows([]);setHelpers([]);setSupportWork(emptySupportWork());setWorkInstruction("");setInventoryPreview(null);setSavedId("");setError("");setDraftRevision(value=>value+1);};
@@ -565,7 +581,7 @@ export function ModuleForm({
       };
       if (!response.ok) throw new Error(data.error || "ثبت فرم انجام نشد.");
       try { localStorage.removeItem(`bpa-module-draft-${currentUser.id}`); setDraftAvailable(false); } catch {}
-      markFormSaved(draftForm.current);
+      markFormCommitted(draftForm.current);markFormSaved(draftForm.current);
       setSavedId(data.record?.id || "ثبت جدید");
       setSavedConsumption(data.record?.consumption);
       setRefreshWarning(await refreshCommittedRecord(onSaved));
@@ -582,6 +598,7 @@ export function ModuleForm({
 
   const requestModuleCorrection = async (record: ModuleRecord) => {
     const values = await openDialog({
+      draftId:`production-correction:module:${record.id}`,
       title: "ثبت اصلاحیه فرم ماژول",
       description:
         "فرم اصلی قفل می‌ماند و اصلاحیه با تاریخ، ساعت و نام کاربر ذخیره می‌شود.",
@@ -616,7 +633,7 @@ export function ModuleForm({
       setError(data.error || "ثبت اصلاحیه انجام نشد.");
       return;
     }
-    setSavedId("اصلاحیه با سابقه ثبت شد");
+    markFormCommitted(values);setSavedId("اصلاحیه با سابقه ثبت شد");
     window.setTimeout(() => setSavedId(""), 4000);
   };
 
@@ -652,14 +669,14 @@ export function ModuleForm({
         <p className="form-hint">ثبت با گردش انبار فقط برای کار جدید با موجودی واقعی و مسیر مصوب است؛ مواد مصرف و خروجی ساخته می‌شود. آمارهای قبلی را دوباره ثبت نکنید.</p>
       </div>}
       <div className="module-layout">
-        <form key={draftRevision} ref={draftForm} className="panel module-form" onSubmit={submit}>
+        <DraftForm draftId={'production-module'} key={draftRevision} ref={draftForm} className="panel module-form" onSubmit={submit}>
           <OperationRecovery endpoint="/api/module-records" userId={currentUser.id} onResolved={async(result)=>{
             setError("");
             if(result.status==="committed"){
               try { localStorage.removeItem(`bpa-module-draft-${currentUser.id}`);setDraftAvailable(false); } catch {}
               setTotal(0);setHealthy(0);setRepairRequired(0);setRepairedCorrected(0);setWashing(0);setPreviousModuleReturn(0);setReturnRows([]);setWasteRows([]);
             }
-            if(result.status==="committed"){setSavedId("ثبت بازیابی‌شده");setSavedConsumption(undefined);try{const response=await fetch("/api/module-records"),data=await response.json();if(response.ok)setSavedConsumption(data.records?.find((record:ModuleRecord)=>record.id===result.documentId)?.consumption);}catch{}setRefreshWarning(await refreshCommittedRecord(onSaved));}
+            if(result.status==="committed"){markFormCommitted(draftForm.current);setSavedId("ثبت بازیابی‌شده");setSavedConsumption(undefined);try{const response=await fetch("/api/module-records"),data=await response.json();if(response.ok)setSavedConsumption(data.records?.find((record:ModuleRecord)=>record.id===result.documentId)?.consumption);}catch{}setRefreshWarning(await refreshCommittedRecord(onSaved));}
             else await onSaved();
           }} />
           {savedId&&<div className="module-save-receipt" role="status"><strong>فرم ثبت شد · {savedId}</strong>{statisticsOnly&&(savedConsumption!==undefined?<ProductionConsumptionStatus record={{consumption:savedConsumption}}/>:<p>وضعیت مصرف را از رسید موجود در سوابق بررسی کنید.</p>)}{refreshWarning&&<p>{refreshWarning}</p>}</div>}
@@ -1087,7 +1104,7 @@ export function ModuleForm({
               {saving ? "در حال ذخیره…" : statisticsOnly ? "ثبت آمار" : "ثبت نهایی فرم"}
             </button>
           </div>
-        </form>
+        </DraftForm>
         <aside className="side-summary">
           <article className="panel summary-card">
             <p className="eyebrow">خلاصه ثبت</p>

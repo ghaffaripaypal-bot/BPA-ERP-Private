@@ -1,4 +1,6 @@
 "use client";
+import {markFormCommitted} from '../../lib/form-draft-events.mjs';
+import {DraftForm,useDraftState,useDraftActions} from "../FormDraft";
 import {formatBusinessTime} from '../../lib/locale-format.mjs';
 import {NumericInput} from '../NumericInput';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
@@ -215,9 +217,10 @@ export function FormsViewContent({
   onChanged: () => Promise<void>;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
+  const formTypeDraft=useDraftActions('production-workflow-context');
   const canChoosePhysicalMode=canRecordIndependentStatistics(currentUser);
-  const [physicalMode,setPhysicalMode]=useState(()=>productionRecordModeForUser(currentUser)==='operational');
-  useEffect(()=>setPhysicalMode(productionRecordModeForUser(currentUser)==='operational'),[currentUser.id]);
+  const [physicalMode,setPhysicalMode]=useDraftState('production-workflow-context','physicalMode',()=>productionRecordModeForUser(currentUser)==='operational');
+  useEffect(()=>{if(!formTypeDraft.hydrating&&!formTypeDraft.hasDraft)setPhysicalMode(productionRecordModeForUser(currentUser)==='operational');},[currentUser.id,formTypeDraft.hydrating]);
   const statisticsOnly=canChoosePhysicalMode&&!physicalMode;
   const entryAvailability = productionEntryAvailability(products, productionOrders);
   const exitForm=useRef<HTMLFormElement>(null);
@@ -228,7 +231,9 @@ export function FormsViewContent({
   const roleDefault: WorkflowRecord["formType"] =
     allowedFormTypes.includes(initialFormType) ? initialFormType : allowedFormTypes[0] || "production";
   const [formType, setFormType] =
-    useState<WorkflowRecord["formType"]>(roleDefault);
+    useDraftState<WorkflowRecord["formType"]>('production-workflow-context', "formType", roleDefault);
+  const workflowDraft=useDraftActions(`production-workflow:${formType}`);
+  const draftHydrating=workflowDraft.hydrating||formTypeDraft.hydrating;
   const [historyQuery, setHistoryQuery] = useState("");
   const [historyProduct,setHistoryProduct]=useState("");
   useEffect(()=>setHistoryProduct(""),[formType]);
@@ -245,41 +250,43 @@ export function FormsViewContent({
     return () => media.removeEventListener("change", update);
   }, []);
   useEffect(() => { setHistoryVisibleCount(historyPageSize); }, [historyQuery, historyPageSize,historyProduct,historyKind,historyFrom,historyTo,formType]);
-  const [selectedPlanId, setSelectedPlanId] = useState("");
-  const [selectedOrderId, setSelectedOrderId] = useState(
+  const [selectedPlanId, setSelectedPlanId] = useDraftState(`production-workflow:${formType}`, "selectedPlanId", "");
+  const [selectedOrderId, setSelectedOrderId] = useDraftState(`production-workflow:${formType}`, "selectedOrderId",
     productionOrders.find((order) => order.id===initialOrderId&&order.status === "released")?.id || "",
   );
-  const [operatorPersonnelId, setOperatorPersonnelId] = useState("");
+  const previousOrder=useRef(selectedOrderId),previousFormType=useRef(formType);
+  const sourceContext=useRef(JSON.stringify([formType,selectedOrderId]));
+  const [operatorPersonnelId, setOperatorPersonnelId] = useDraftState(`production-workflow:${formType}`, "operatorPersonnelId", "");
   const [personnelSearch, setPersonnelSearch] = useState("");
   const [shifts, setShifts] = useState<WorkShift[]>([]);
-  const [shiftCode, setShiftCode] = useState("");
-  const [wasteRows, setWasteRows] = useState<ProductionWasteRow[]>([]);
-  const [inspectionRows, setInspectionRows] = useState<ProductionInspectionRow[]>([
+  const [shiftCode, setShiftCode] = useDraftState(`production-workflow:${formType}`, "shiftCode", "");
+  const [wasteRows, setWasteRows] = useDraftState<ProductionWasteRow[]>(`production-workflow:${formType}`, "wasteRows", []);
+  const [inspectionRows, setInspectionRows] = useDraftState<ProductionInspectionRow[]>(`production-workflow:${formType}`, "inspectionRows", [
     emptyProductionInspection(),
   ]);
-  const [total, setTotal] = useState(0);
-  const [accepted, setAccepted] = useState(0);
-  const [repaired, setRepaired] = useState(0);
-  const [scrap, setScrap] = useState(0);
-  const [rejected, setRejected] = useState(0);
-  const [qcStage, setQcStage] = useState<"incoming" | "in-process" | "final">(
+  const [total, setTotal] = useDraftState(`production-workflow:${formType}`, "total", 0);
+  const [accepted, setAccepted] = useDraftState(`production-workflow:${formType}`, "accepted", 0);
+  const [repaired, setRepaired] = useDraftState(`production-workflow:${formType}`, "repaired", 0);
+  const [scrap, setScrap] = useDraftState(`production-workflow:${formType}`, "scrap", 0);
+  const [rejected, setRejected] = useDraftState(`production-workflow:${formType}`, "rejected", 0);
+  const [qcStage, setQcStage] = useDraftState<"incoming" | "in-process" | "final">(`production-workflow:${formType}`, "qcStage",
     "in-process",
   );
-  const [qcChecks, setQcChecks] = useState<Record<string, string>>({});
-  const [qcDefects, setQcDefects] = useState([
+  const [qcChecks, setQcChecks] = useDraftState<Record<string, string>>(`production-workflow:${formType}`, "qcChecks", {});
+  const [qcDefects, setQcDefects] = useDraftState(`production-workflow:${formType}`, "qcDefects", [
     { part: "سایر", count: 0, reason: "سایر" },
   ]);
-  const [selectedBomRevisionId, setSelectedBomRevisionId] = useState("");
+  const [selectedBomRevisionId, setSelectedBomRevisionId] = useDraftState(`production-workflow:${formType}`, "selectedBomRevisionId", "");
   const [injectionMaterialRequestId, setInjectionMaterialRequestId] =
-    useState("");
+    useDraftState(`production-workflow:${formType}`, "injectionMaterialRequestId", "");
   const [injectionMaterialRequests, setInjectionMaterialRequests] = useState<
     InjectionMaterialRequest[]
   >([]);
   const [injectionRequestSearch,setInjectionRequestSearch]=useState("");
-  const [injectionOutputItemName, setInjectionOutputItemName] = useState("");
+  const [injectionOutputItemName, setInjectionOutputItemName] = useDraftState(`production-workflow:${formType}`, "injectionOutputItemName", "");
   const [injectionWeightReset, setInjectionWeightReset] = useState(0);
-  const [injectionMoldChoice,setInjectionMoldChoice]=useState({requestId:'',value:''});
-  const [injectionCycleDraft,setInjectionCycleDraft]=useState<{context:string;value:string}|null>(null);
+  const [injectionMoldChoice,setInjectionMoldChoice]=useDraftState(`production-workflow:${formType}`, "injectionMoldChoice", {requestId:'',value:''});
+  const [injectionCycleDraft,setInjectionCycleDraft]=useDraftState<{context:string;value:string}|null>(`production-workflow:${formType}`, "injectionCycleDraft", null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [savedId, setSavedId] = useState("");
@@ -289,17 +296,18 @@ export function FormsViewContent({
     );
   const [readyFlowActive,setReadyFlowActive]=useState(false);
   const staplerOutput = formType === "production" && (isStaplerPilotProduct(selectedOrder?.productName || "")||readyFlowActive);
-  const [sourceModuleId, setSourceModuleId] = useState("");
+  const [sourceModuleId, setSourceModuleId] = useDraftState(`production-workflow:${formType}`, "sourceModuleId", "");
   const [outputSources, setOutputSources] = useState<Array<{id:string;workDate:string;remainingQty:number;labelHandoff?:unknown}>>([]);
   const [sourceLoading, setSourceLoading] = useState(false);
   const [sourceError, setSourceError] = useState("");
   const [outputWarehouses, setOutputWarehouses] = useState<Array<Pick<Warehouse, "id" | "code" | "name">>>([]);
   const [destinationError, setDestinationError] = useState("");
   useEffect(() => {
+    if(draftHydrating)return;
     if (initialOrderId && productionOrders.some((order) => order.id === initialOrderId && order.status === "released")) {
       setSelectedOrderId(initialOrderId);
     }
-  }, [initialOrderId, productionOrders]);
+  }, [initialOrderId, productionOrders,draftHydrating]);
 
   useEffect(() => {
     let cancelled = false;
@@ -311,15 +319,17 @@ export function FormsViewContent({
     }).catch(error => { if (!cancelled) setDestinationError(error instanceof Error ? error.message : "دریافت مقصد تحویل انجام نشد."); });
     return () => { cancelled = true; };
   }, [currentUser.id]);
+  useEffect(()=>{if(draftHydrating)return;previousOrder.current=selectedOrderId;previousFormType.current=formType;sourceContext.current=JSON.stringify([formType,selectedOrderId]);},[draftHydrating,formType]);
   const [sourceRefresh, setSourceRefresh] = useState(0);
   useEffect(() => {
-    let cancelled=false;setSourceModuleId("");setOutputSources([]);setSourceError("");
+    if(draftHydrating)return;
+    let cancelled=false;if(sourceContext.current!==JSON.stringify([formType,selectedOrderId]))setSourceModuleId("");sourceContext.current=JSON.stringify([formType,selectedOrderId]);setOutputSources([]);setSourceError("");
     if (formType!=="production"||!selectedOrder?.productName) { setReadyFlowActive(false);setSourceLoading(false); return; }
     setSourceLoading(true);
     const params = new URLSearchParams({action:"module-output-sources",productName:selectedOrder?.productName || "",workOrder:selectedOrder?.orderCode || ""});
     fetch(`/api/workflow-records?${params}`,{cache:"no-store"}).then(async response=>{const data=await response.json();if(!response.ok)throw Error(data.error || "دریافت خروجی ماژول انجام نشد.");if(!cancelled){setReadyFlowActive(Boolean(data.active));setOutputSources(data.sources || []);}}).catch(error=>{if(!cancelled)setSourceError(error.message);}).finally(()=>{if(!cancelled)setSourceLoading(false);});
     return ()=>{cancelled=true;};
-  },[formType,selectedOrder?.id,selectedOrder?.productName,selectedOrder?.orderCode,sourceRefresh]);
+  },[formType,selectedOrder?.id,selectedOrder?.productName,selectedOrder?.orderCode,sourceRefresh,draftHydrating]);
   const selectedOutputSource=outputSources.find(row=>row.id===sourceModuleId);
   const selectedPlan =
     formType === "production"
@@ -448,6 +458,7 @@ export function FormsViewContent({
   useEffect(()=>{let gone=false;if(formType==='injection'&&permissionAllows(currentUser,'warehouse:injection'))void fetch('/api/injection-material-requests',{cache:'no-store'}).then(async r=>{if(!r.ok)throw Error('دریافت درخواست‌های تحویل‌شده انجام نشد.');const d=await r.json();if(!gone)setInjectionMaterialRequests(d.requests||[]);}).catch(e=>{if(!gone)setError(e.message);});return()=>{gone=true;};},[formType,currentUser.id]);
   const requestCorrection = async (record: WorkflowRecord) => {
     const values = await openDialog({
+      draftId:`production-correction:workflow:${record.id}`,
       title: "ثبت اصلاحیه فرم قفل‌شده",
       description:
         "فرم اصلی تغییر نمی‌کند؛ اصلاحیه با تاریخ، ساعت و نام کاربر در سابقه می‌ماند.",
@@ -478,7 +489,7 @@ export function FormsViewContent({
       setError(data.error || "ثبت اصلاحیه انجام نشد.");
       return;
     }
-    setSavedId("اصلاحیه با سابقه ثبت شد");
+    markFormCommitted(values);setSavedId("اصلاحیه با سابقه ثبت شد");
     window.setTimeout(() => setSavedId(""), 4000);
   };
 
@@ -497,33 +508,41 @@ export function FormsViewContent({
   }, []);
 
   useEffect(() => {
-    if (activeShifts.some((shift) => shift.code === shiftCode)) return;
+    if(draftHydrating)return;
+    if (shiftCode&&(!activeShifts.length||activeShifts.some((shift) => shift.code === shiftCode))) return;
     setShiftCode(activeShifts[0]?.code || "");
-  }, [activeShifts, shiftCode]);
+  }, [activeShifts, shiftCode,draftHydrating]);
 
   useEffect(() => {
+    if(draftHydrating)return;
     if (!selectedOperator) return;
     const defaultShift = activeShifts.find(
       (shift) => shift.id === selectedOperator.defaultShiftId,
     );
-    if (defaultShift) setShiftCode(defaultShift.code);
-  }, [activeShifts, selectedOperator]);
+    if (defaultShift&&!workflowDraft.hasDraft) setShiftCode(defaultShift.code);
+  }, [activeShifts, selectedOperator,draftHydrating]);
 
   useEffect(() => {
+    if(draftHydrating)return;
+    if(workflowDraft.hasDraft&&selectedPlanId)return;
     if (selectedPlanId && !plans.some(plan => plan.id === selectedPlanId && plan.status === "active"))
       setSelectedPlanId("");
-  }, [plans, selectedPlanId]);
+  }, [plans, selectedPlanId,draftHydrating]);
 
   useEffect(() => {
+    if(draftHydrating)return;
+    if(workflowDraft.hasDraft&&selectedOrderId)return;
     if (
       !productionOrders.some(
         (order) => order.id === selectedOrderId && order.status === "released",
       )
     )
       setSelectedOrderId("");
-  }, [productionOrders, selectedOrderId]);
+  }, [productionOrders, selectedOrderId,draftHydrating]);
 
   useEffect(() => {
+    if(draftHydrating)return;
+    if(workflowDraft.hasDraft&&selectedBomRevisionId)return;
     if (
       !productRevisions.some(
         (revision) => revision.id === selectedBomRevisionId,
@@ -535,18 +554,23 @@ export function FormsViewContent({
           "",
       );
     }
-  }, [productRevisions, selectedBomRevisionId]);
+  }, [productRevisions, selectedBomRevisionId,draftHydrating]);
 
   useEffect(() => {
+    if(draftHydrating)return;
     if (!allowedFormTypes.includes(formType) && allowedFormTypes[0])
       setFormType(allowedFormTypes[0]);
-  }, [allowedFormTypes, formType]);
+  }, [allowedFormTypes, formType,draftHydrating]);
 
   useEffect(() => {
-    if (allowedFormTypes.includes(initialFormType)) setFormType(initialFormType);
-  }, [initialFormType, currentUser.id]);
+    if(draftHydrating)return;
+    if (!formTypeDraft.hasDraft&&allowedFormTypes.includes(initialFormType)) setFormType(initialFormType);
+  }, [initialFormType, currentUser.id,draftHydrating]);
 
   useEffect(() => {
+    if(draftHydrating)return;
+    previousOrder.current=selectedOrderId;previousFormType.current=formType;
+    if(workflowDraft.hasDraft)return;
     setTotal(0);
     setAccepted(0);
     setRepaired(0);
@@ -558,26 +582,33 @@ export function FormsViewContent({
     setWasteRows([]);
     setInspectionRows([emptyProductionInspection()]);
     setError("");
-  }, [formType]);
+  }, [formType,draftHydrating]);
 
   useEffect(() => {
+    if(draftHydrating)return;
+    if(previousOrder.current===selectedOrderId&&previousFormType.current===formType)return;
+    previousOrder.current=selectedOrderId;
     setWasteRows([]);
     setInspectionRows([emptyProductionInspection()]);
-  }, [selectedOrderId]);
+  }, [selectedOrderId,draftHydrating]);
 
   useEffect(() => {
+    if(draftHydrating)return;
+    if(!criteriaResolution.ready)return;
     setInspectionRows((all) => all.map((row) => {
       const official = createProductionInspection(criteriaResolution, row.inspectionTime);
       return {
         ...row,
         criteriaTemplateId: official.criteriaTemplateId,
         criteriaTemplateNameSnapshot: official.criteriaTemplateNameSnapshot,
-        parameterResults: official.parameterResults,
+        parameterResults: (official.parameterResults||[]).map(parameter=>{const saved=row.parameterResults?.find(result=>result.criterionId===parameter.criterionId);return saved?{...parameter,resultValue:saved.resultValue,status:saved.status,notes:saved.notes}:parameter;}),
       };
     }));
-  }, [criteriaResolution]);
+  }, [criteriaResolution,draftHydrating]);
 
   useEffect(() => {
+    if(draftHydrating)return;
+    if(workflowDraft.hasDraft&&injectionMaterialRequestId)return;
     if (
       injectionMaterialRequestId &&
       !usableInjectionRequests.some(
@@ -585,7 +616,7 @@ export function FormsViewContent({
       )
     )
       setInjectionMaterialRequestId("");
-  }, [injectionMaterialRequestId, usableInjectionRequests]);
+  }, [injectionMaterialRequestId, usableInjectionRequests,draftHydrating]);
 
   // Product output is linked to the selected order, not to a material request.
   const balanced =
@@ -750,7 +781,7 @@ export function FormsViewContent({
       setRejected(0);
       setWasteRows([]);
       setInspectionRows([emptyProductionInspection()]);
-      markFormSaved(exitForm.current);
+      markFormCommitted(exitForm.current);markFormSaved(exitForm.current);
       setRefreshWarning(await refreshCommittedRecord(onChanged));
       window.setTimeout(()=>markFormSaved(exitForm.current),0);
     } catch (submitError) {
@@ -784,7 +815,7 @@ export function FormsViewContent({
         if(result.status==="committed"){
           setSourceRefresh(v=>v+1);setTotal(0);setAccepted(0);setRepaired(0);setScrap(0);setRejected(0);setWasteRows([]);setInspectionRows([emptyProductionInspection()]);
         }
-        if(result.status==="committed"){setSavedId("ثبت بازیابی‌شده");markFormSaved(exitForm.current);setRefreshWarning(await refreshCommittedRecord(onChanged));}
+        if(result.status==="committed"){setSavedId("ثبت بازیابی‌شده");markFormCommitted(exitForm.current);markFormSaved(exitForm.current);setRefreshWarning(await refreshCommittedRecord(onChanged));}
         else await onChanged();
       }} />}
       <div className="workflow-tabs">
@@ -830,7 +861,7 @@ export function FormsViewContent({
           <span>بدون برنامه فعال، فرم‌های تولید و QC قابل ثبت نیستند.</span>
         </div>
       ) : (
-        <form ref={exitForm} key={`${formType}:${contextRevision}`} className="panel workflow-form" onSubmit={submit}>
+        <DraftForm draftId={`production-workflow:${formType}`} ref={exitForm} key={`${formType}:${contextRevision}`} className="panel workflow-form" onSubmit={submit}>
           {savedId&&<div role="status" className="module-save-receipt"><strong>فرم ثبت شد · {savedId}</strong>{refreshWarning&&<p>{refreshWarning}</p>}</div>}
           {error&&<div className="form-error" role="alert">{readableError(error)}</div>}
           {formType==="production"&&<><p className="form-hint">این فرم اعلام تولید محصول است؛ ثبت موفق یعنی ارسال برای بررسی QC، نه تأیید کیفیت یا خروج فیزیکی انبار. آمار اپراتور و ضایعات در فرم ماژول، و بازرسی در بخش QC ثبت می‌شوند.</p><FormReview issues={exitIssues} formRef={exitForm} busy={saving}/></>}
@@ -1070,7 +1101,7 @@ export function FormsViewContent({
                   <NumericInput name="cycleSeconds" type="number" min="0" step="0.1" value={injectionCycleValue} onChange={event=>setInjectionCycleDraft({context:injectionContext,value:event.target.value})}/>
                 </label>
               </div>
-              <InjectionConsumptionFields key={`material-${injectionContext}-${injectionWeightReset}`} totalCount={total} acceptedCount={accepted} scrapCount={scrap} onTotal={setTotal} initial={{version:1,pieceWeightGrams:injectionDefaults.pieceWeightGrams??'',cavities:'',shots:'',runnerScrapKg:injectionDefaults.runnerScrapKg??0,clumpKg:0}} syncUntouchedInitial maxKg={selectedInjectionRequest ? selectedInjectionRequest.deliveredKg-selectedInjectionRequest.consumedKg : undefined}/>
+              <InjectionConsumptionFields draftScope={injectionContext} key={`material-${injectionContext}-${injectionWeightReset}`} totalCount={total} acceptedCount={accepted} scrapCount={scrap} onTotal={setTotal} initial={{version:1,pieceWeightGrams:injectionDefaults.pieceWeightGrams??'',cavities:'',shots:'',runnerScrapKg:injectionDefaults.runnerScrapKg??0,clumpKg:0}} syncUntouchedInitial maxKg={selectedInjectionRequest ? selectedInjectionRequest.deliveredKg-selectedInjectionRequest.consumedKg : undefined}/>
               <InjectionColorDescriptions key={`descriptions-${injectionMaterialRequestId}-${injectionWeightReset}`} colorName={selectedInjectionRequest?.colorName||''} masterbatchName={selectedInjectionRequest?.deliveredColorName||''}/>
               <InjectionStopsEditor key={`stops-${injectionWeightReset}`}/>
               <div className="fields three">
@@ -1355,7 +1386,7 @@ export function FormsViewContent({
               {formType==="production"?"ثبت تولید برای بررسی QC":`ثبت نهایی فرم ${labels[formType]}`}
             </ActionButton>
           </div>
-        </form>
+        </DraftForm>
       )}
       </div>
       <article id="workflow-history" role="tabpanel" aria-label="سوابق ثبت‌ها" hidden={workspacePane!=="history"} className="panel table-panel workflow-history bpa-pane">

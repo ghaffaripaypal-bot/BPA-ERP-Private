@@ -3,6 +3,7 @@ import {safeBomAmount} from '../app/lib/bom-amount.mjs';
 import {qcReceiptAllowedSql} from '../app/lib/qc-receipt-policy.mjs';
 import {assertBomRowActionLabels,assertBomNewLineWorkflow} from './helpers/bom-workspace-assertions.mjs';
 import {readAppPageSource} from './helpers/app-page-source.mjs';
+import {workspaceBinding} from './helpers/workspace-selection.mjs';
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import test from "node:test";
@@ -1002,8 +1003,10 @@ test("keeps new BOM rows searchable, validated, reset between revisions, and loc
   assert.match(page, /در حال ثبت ردیف…/);
   assert.match(
     page,
-    /useEffect\(\(\) => \{[\s\S]{0,240}setNewLineCatalogItemId\(""\)[\s\S]{0,160}setNewLineCatalogPickerOpen\(false\)[\s\S]{0,160}setNewLineCatalogPickerQuery\(""\)[\s\S]{0,80}\}, \[activeRevision\?\.id\]\)/,
+    /useEffect\(\(\) => \{[\s\S]{0,160}setNewLineCatalogPickerOpen\(false\)[\s\S]{0,160}setNewLineCatalogPickerQuery\(""\)[\s\S]{0,80}\}, \[activeRevision\?\.id\]\)/,
   );
+  assert.match(page,/const addLineDraftId=`bom-add-line:\$\{activeRevision\?\.id\|\|'none'\}`/);
+  for(const field of ['catalogItemId','unit','quantity'])assert.ok(page.includes(`useDraftState(addLineDraftId,'${field}',`),`${field} must belong to this revision's independent draft`);
   assert.match(catalogRoute, /const amount=safeBomAmount/);
   assert.match(catalogRoute, /!amount\.valid \|\| !Number\.isFinite\(amount\.amount\) \|\| amount\.amount <= 0/);
   assert.match(catalogRoute, /code:"INVALID_QTY"/);
@@ -1086,14 +1089,15 @@ test("keeps the active purchase worklist first and opens the new-request form af
     /if\(showForm&&!editingRequest\)\{revealNewRequestForm\(\);return;\}/,
   );
   assert.doesNotMatch(openNewRequest, /requestAnimationFrame|getElementById/);
-  assert.ok(openNewRequest.indexOf("requestWorkspaceChange(workspaceRef.current") < openNewRequest.indexOf("setRows"), "discard approval must precede resetting the draft/context");
+  assert.ok(openNewRequest.indexOf("requestWorkspaceChange(workspaceRef.current") < openNewRequest.indexOf("setEditingRequest"), "context approval must precede changing the edited record");
+  assert.doesNotMatch(openNewRequest,/setRows\(/,'opening a new request preserves its independent unfinished draft');
   assert.match(
     activeReturn,
     /\{isRequester && \([\s\S]{0,180}onClick=\{openNewRequest\}/,
   );
   assert.match(
     activeReturn,
-    /\{showForm && isRequester && \([\s\S]{0,180}<form[\s\S]{0,160}ref=\{createFormRef\}/,
+    /\{showForm && isRequester && \([\s\S]{0,180}<DraftForm\b[\s\S]{0,160}ref=\{createFormRef\}/,
   );
   assert.match(
     purchaseView,
@@ -1112,6 +1116,16 @@ test("keeps the active purchase worklist first and opens the new-request form af
     purchaseWorkspace,
     /<PurchaseView\b(?:(?!\/>).)*onOpenNewRequest=\{\(\) => setPurchaseSection\("new"\)\}/s,
   );
+  const transitions=[];let approve;
+  const open=workspaceBinding('PurchaseView','openNewRequest',{
+    saving:false,uploading:0,showForm:false,editingRequest:{id:'fixture-edit'},workspaceRef:{current:{}},
+    requestWorkspaceChange(_root,change){approve=change;return Promise.resolve(false);},
+    setEditingRequest:value=>transitions.push(['editing',value]),setError(){},setMessage(){},setDetailRequest(){},
+    onOpenNewRequest:()=>transitions.push(['parent-new']),setShowForm:value=>transitions.push(['visible',value]),
+    setRows(){assert.fail('context navigation must not clear an unfinished create draft');},revealNewRequestForm(){assert.fail('the closed form must be revealed after committing the context change');},
+  });
+  open();assert.deepEqual(transitions,[],'pending or canceled approval cannot replace the visible context');
+  approve();assert.deepEqual(transitions,[['editing',null],['parent-new'],['visible',true]],'approved navigation opens the create form without discarding its entered rows');
 });
 
 test("uses an inline searchable central warehouse item picker on mobile", async () => {

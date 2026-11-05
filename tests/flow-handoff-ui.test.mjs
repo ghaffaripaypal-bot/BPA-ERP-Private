@@ -4,21 +4,26 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import ts from 'typescript';
 import React from 'react';
+import {createRequire} from 'node:module';
+import {pathToFileURL} from 'node:url';
 import {renderToStaticMarkup} from 'react-dom/server';
-const root=new URL('../',import.meta.url);
+const root=new URL('../',import.meta.url),require=createRequire(import.meta.url);
+// Import the production draft module and its actual dependencies inside the
+// source-execution fixture; no hook behavior is reimplemented here.
+const draftFile=new URL('app/components/FormDraft.tsx',root);
+const draftCode=ts.transpileModule(readFileSync(draftFile,'utf8'),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText.replace(/from\s+(['"])([^'"]+)\1/g,(_all,_quote,id)=>'from '+JSON.stringify(id.startsWith('.')?new URL(id,draftFile).href:pathToFileURL(require.resolve(id)).href));
+const draftModule='data:text/javascript;base64,'+Buffer.from(draftCode).toString('base64');
 async function components({bomProductId}={}){
  const file=ts.createSourceFile('page.tsx',readAppPageSource(),ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
- const names=['bomQuantityIssue','BomView','ProductionOrdersView','CleanroomRequestsView'];
- // SSR cannot click the picker. Hydrate only the explicitly selected product
- // state; derive hook names from the real component rather than an ordinal.
- const bom=file.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='BomView');
- const stateNames=[];
- for(const statement of bom.body.statements)if(ts.isVariableStatement(statement))for(const declaration of statement.declarationList.declarations)
-  if(ts.isArrayBindingPattern(declaration.name)&&ts.isCallExpression(declaration.initializer)&&declaration.initializer.expression.getText(file)==='useState')stateNames.push(declaration.name.elements[0].name.getText(file));
+ const names=['bomQuantityIssue','BomView','ProductionOrdersView','RequestDraftValues','CleanroomRequestsView'];
+ // SSR cannot click the product picker. Supply only the selected product's
+ // initial value to its real draft hook, using the same stable field identity.
  const functions=names.map(name=>file.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text===name).getText(file)).join('\n');
- const prefix=`import React,{useState as realUseState,useMemo,useEffect,useRef,useId} from ${JSON.stringify(new URL('node_modules/react/index.js',root).href)};
- const stateNames=${JSON.stringify(stateNames)},selectedProductId=${JSON.stringify(bomProductId||'')};let stateIndex=0;
- const useState=initial=>{const name=stateNames[stateIndex++];return realUseState(name==='selectedProductId'&&selectedProductId?selectedProductId:initial);};
+ const prefix=`import React,{useState,useMemo,useEffect,useRef,useId} from ${JSON.stringify(new URL('node_modules/react/index.js',root).href)};
+ import {DraftForm,useDraftState as actualUseDraftState,useDraftActions,useDraftCommitter} from ${JSON.stringify(draftModule)};
+ import {markFormCommitted} from ${JSON.stringify(new URL('app/lib/form-draft-events.mjs',root).href)};
+ const selectedProductId=${JSON.stringify(bomProductId||'')};
+ const useDraftState=(draftId,field,initial)=>actualUseDraftState(draftId,field,draftId==='bom-context'&&field==='productId'&&selectedProductId?selectedProductId:initial);
  import {safeBomAmount} from ${JSON.stringify(new URL('app/lib/bom-amount.mjs',root).href)};
  import {selectCleanroomRequests} from ${JSON.stringify(new URL('app/lib/cleanroom-request-list.mjs',root).href)};
  const useMasterDefinitions=()=>({active:()=>[]});const useActionDialog=()=>({openDialog:async()=>null,dialogNode:null});const userCan=()=>true;const isQaOwner=u=>u.id==='usr-milad-zamani';const formatNumber=String;const normalizeSelectSearch=s=>String(s||'');const bomReadiness=()=>[];const catalogProductForPlan=(p)=>p[0];const displayDigits=String;const normalizeJalaliDate=String;const toJalaliString=()=> '1405/08/01';const formUnitOptions=[];const formatDate=String;const formatNotificationDate=String;

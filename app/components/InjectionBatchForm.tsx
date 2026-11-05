@@ -1,4 +1,6 @@
 "use client";
+import {markFormCommitted} from '../lib/form-draft-events.mjs';
+import {DraftForm,useDraftState} from "./FormDraft";
 import {useState,type ComponentType,type FormEvent} from 'react';
 import {OperationRecovery} from './OperationRecovery';
 import {injectionOperationFetch} from '../lib/injection-plan-client.mjs';
@@ -12,8 +14,8 @@ type Line={key:string;startDate:string;endDate:string;moldCode:string;targetCoun
 const empty=(startDate:string,endDate=startDate):Line=>({key:crypto.randomUUID(),startDate,endDate,moldCode:'',targetCount:'',materialName:'',colorName:'',estimatedHours:'',protocolNotes:'',notes:''});
 type Props={userId:string;machines:string[];molds:ReadonlyArray<readonly [string,string]>;materials:string[];colors:string[];DatePicker:ComponentType<{label:string;name:string;required?:boolean;value?:string;onChange?:(value:string)=>void}>;defaultDate:string;busy:boolean;setBusy:(value:boolean)=>void;onChanged:()=>Promise<void>;onSaved?:(plans:unknown[])=>void};
 export function InjectionBatchForm({userId,machines,molds,materials,colors,DatePicker,defaultDate,busy,setBusy,onChanged,onSaved}:Props){
- const [lines,setLines]=useState<Line[]>(()=>[empty(defaultDate)]),[machine,setMachine]=useState(machines.includes('120-1')?'120-1':machines[0]||'');
- const [hours,setHours]=useState(''),[error,setError]=useState(''),[message,setMessage]=useState(''),[refreshError,setRefreshError]=useState(''),[retry,setRetry]=useState(false);
+ const [lines,setLines]=useDraftState<Line[]>('injection-batch', "lines", ()=>[empty(defaultDate)]),[machine,setMachine]=useDraftState('injection-batch', "machine", machines.includes('120-1')?'120-1':machines[0]||'');
+ const [hours,setHours]=useDraftState('injection-batch', "hours", ''),[error,setError]=useState(''),[message,setMessage]=useState(''),[refreshError,setRefreshError]=useState(''),[retry,setRetry]=useState(false);
  const edit=(key:string,field:keyof Line,value:string)=>setLines(rows=>rows.map(row=>row.key===key?{...row,[field]:value}:row));
  const refresh=()=>{setRefreshError('');void onChanged().catch(()=>setRefreshError('برنامه ثبت شده است؛ دریافت دوبارهٔ فهرست انجام نشد. برای تازه‌شدن فهرست تلاش کنید.'));};
  let capacity:{plannedMinutes:number;availableMinutes:number;unknown:number;exceeded:boolean;complete:boolean}|null=null;
@@ -29,14 +31,14 @@ export function InjectionBatchForm({userId,machines,molds,materials,colors,DateP
    const response=await injectionOperationFetch('/api/injection-weekly-plans',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)},userId);
    const result=await response.json();if(!response.ok)throw Error(result.error||'ثبت برنامه تزریق انجام نشد.');
    if(Array.isArray(result.plans))onSaved?.(result.plans);
-   markFormSaved(form);setLines([empty(lines[0].startDate,lines[0].endDate)]);
+   markFormCommitted(form);markFormSaved(form);setLines([empty(lines[0].startDate,lines[0].endDate)]);
    const warning=(result.capacity?.exceeded?' هشدار: جمع زمان برآوردی از ظرفیت واردشده بیشتر است.':'')+(!result.capacity?.complete?' کنترل کامل ظرفیت به ساعات دستگاه و زمان همهٔ ردیف‌ها نیاز دارد.':'');
    setMessage(payload.saveDraft?`پیش‌نویس ${displayDigits(payload.lines.length)} قطعه ثبت شد.${warning}`:`برنامهٔ ${displayDigits(payload.lines.length)} قطعه ثبت و برای آقای یزدان ارسال شد.${warning}`);
    refresh();
   }catch(e){setError(readableError(e));setRetry(true);}finally{setBusy(false);}
  };
  return <details className="injection-create panel"><summary>＋ برنامهٔ جدید تزریق</summary>
-  <form className="injection-batch-form" onSubmit={submit}>
+  <DraftForm draftId={'injection-batch'} className="injection-batch-form" onSubmit={submit}>
    <div className="panel-head"><div><h3>برنامهٔ چندقطعه‌ای دستگاه</h3><p>دستگاه مشترک است؛ تاریخ شروع و پایان هر قطعه را در تقویم همان ردیف وارد کنید. نوشتن تاریخ در توضیحات جایگزین آن نیست. همهٔ ردیف‌ها یکجا برای بررسی یزدان ارسال می‌شوند؛ تأیید هر قالب جداگانه انجام می‌شود.</p></div></div>
    <fieldset disabled={busy} className="injection-batch-fields">
     <div className="fields two"><label>عنوان هفته<input name="weekLabel" placeholder="مثلاً هفتهٔ چهارم مهر" required/></label><label>دستگاه<select name="machineCode" required value={machine} onChange={e=>setMachine(e.currentTarget.value)}>{machines.map(m=><option key={m}>{m}</option>)}</select></label></div>
@@ -56,7 +58,7 @@ export function InjectionBatchForm({userId,machines,molds,materials,colors,DateP
    {message&&<p className="notice" role="status">{message}</p>}
    {refreshError&&<div className="form-error" role="alert">{refreshError}<button type="button" className="secondary" onClick={refresh}>تازه‌سازی فهرست</button></div>}
    <div className="form-actions"><button className="primary" disabled={busy}>{busy?'در حال ذخیره…':retry?'تلاش مجدد همین ثبت':'ثبت و ارسال برای تأیید یزدان'}</button><p className="form-hint">هر قطعه بازهٔ مستقل دارد؛ ساعات ظرفیت مربوط به کل برنامه است. پس از ثبت، دستگاه و تاریخ قطعهٔ اول حفظ می‌شوند.</p></div>
-  </form>
-  <OperationRecovery endpoint="/api/injection-weekly-plans" userId={userId} action="create-batch" client={injectionOperationFetch} title="نتیجهٔ ثبت قبلی برنامهٔ تزریق" onResolved={result=>{if(result.status==='committed'){setLines([empty(lines[0].startDate,lines[0].endDate)]);setMessage(`ثبت قبلی انجام شده است. شماره سند: ${result.documentId}`);setRetry(false);const form=document.querySelector('.injection-batch-form');if(form)markFormSaved(form);}refresh();}}/>
+  </DraftForm>
+  <OperationRecovery endpoint="/api/injection-weekly-plans" userId={userId} action="create-batch" client={injectionOperationFetch} title="نتیجهٔ ثبت قبلی برنامهٔ تزریق" onResolved={result=>{if(result.status==='committed'){setLines([empty(lines[0].startDate,lines[0].endDate)]);setMessage(`ثبت قبلی انجام شده است. شماره سند: ${result.documentId}`);setRetry(false);const form=document.querySelector<HTMLFormElement>('.injection-batch-form');if(form){markFormCommitted(form);markFormSaved(form);}}refresh();}}/>
  </details>;
 }

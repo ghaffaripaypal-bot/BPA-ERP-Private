@@ -1,4 +1,6 @@
 "use client";
+import {DraftForm,useDraftState} from "../FormDraft";
+import {markFormCommitted} from "../../lib/form-draft-events.mjs";
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
 import {ReportSourceLink} from '../../components/ReportSourceLink';
@@ -178,6 +180,11 @@ import {ProductionSupplyPanel,XLSX,loadXlsx,writeRtlWorkbook,ActionDialog,useAct
 import {QcSourceImport,AuditReport,ManualAttendance,BankReconciliationPanel,FinanceCounterpartyPicker,FinanceCounterpartiesPanel,PhysicalPackagingPanel,SterileCasePanel,AssemblyOpeningStock,ComponentProcessing,FlowReconciliationReport,ReadyProductPackaging,InjectionBatchForm,CatalogIdentityPanel,PersonnelSummary,ProductionKpiScopePanel,OperationFeedback,maintenanceTableLabels,emptyProductionInspection,isOperationalQcTemplate,useMasterDefinitions,moldOptions,injectionMaterials,colorOptions,scrapReasonOptions,partsForModule,catalogProductForPlan,qcChecklist,MAX_ATTACHMENT_BYTES,uploadPrivateAttachment,deliverSignedSmsRelay,workflowTabs,formatJalaliDateTime,jalaliMonthHasEnded,jalaliDateRange,PayrollPeriodPicker,JalaliMonthPicker,OperationDetails,effectiveWorkMinutes,parseBomQuantity,bomLineUnit,normalizeMaterialKey,normalizeMaterialUnit,convertMaterialQuantity,calculateMaterialNeeds,isPackagingBomLine} from './WorkspacePrivate';
 
 
+function ReleaseReceiptDraft({id,onDate,children}:{id:string;onDate:(id:string,date:string)=>void;children:React.ReactNode}){
+ const [date,setDate]=useDraftState(`warehouse:release-receipt:${id}`,"date",()=>toJalaliString(new Date()));
+ useEffect(()=>{onDate(id,date);},[id,date,onDate]);
+ return <DraftForm draftId={`warehouse:release-receipt:${id}`} onSubmit={event=>event.preventDefault()}><JalaliDatePicker label="تاریخ خروج / ورود انبار" value={date} onChange={setDate}/>{children}</DraftForm>;
+}
 export function TransfersView({
   currentUser,
   warehouses,
@@ -217,12 +224,13 @@ export function TransfersView({
 }) {
   const formRef=useRef<HTMLFormElement>(null);
   const [receiptDates,setReceiptDates]=useState<Record<string,string>>({});
+  const onReceiptDate=useCallback((id:string,date:string)=>setReceiptDates(all=>all[id]===date?all:{...all,[id]:date}),[]);
   const operationBusy=useRef(false);
   const [message,setMessage]=useState("");
-  const [itemId,setItemId]=useState("");
-  const [quantity,setQuantity]=useState("");
-  const [sourceWarehouseId, setSourceWarehouseId] = useState("");
-  const [targetWarehouseId, setTargetWarehouseId] = useState("");
+  const [itemId,setItemId]=useDraftState("warehouse:transfer:new","itemId","");
+  const [quantity,setQuantity]=useDraftState("warehouse:transfer:new","quantity","");
+  const [sourceWarehouseId, setSourceWarehouseId] = useDraftState("warehouse:transfer:new","sourceWarehouseId","");
+  const [targetWarehouseId, setTargetWarehouseId] = useDraftState("warehouse:transfer:new","targetWarehouseId","");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [transferQuery, setTransferQuery] = useState("");
@@ -313,7 +321,7 @@ export function TransfersView({
       }, currentUser.id);
       const data = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(data.error || "ثبت حواله انجام نشد.");
-      formElement.reset();
+      markFormCommitted(formElement);formElement.reset();
       clearForm();setTargetWarehouseId("");markFormSaved(formElement);
       setMessage("حواله ثبت شد؛ ارسال مبدا و دریافت مقصد مراحل جداگانه‌اند.");
       const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
@@ -349,7 +357,7 @@ export function TransfersView({
     } catch(error) {setError(error instanceof Error?error.message:"عملیات حواله انجام نشد.");}
     finally {operationBusy.current=false;setSaving(false);}
   };
-  const receiveRelease = async (release: QualityRelease) => {
+  const receiveRelease = async (release: QualityRelease,submittedForm:HTMLFormElement|null) => {
     if(operationBusy.current)return;operationBusy.current=true;
     setError("");setMessage("");setSaving(true);
     try {
@@ -368,6 +376,7 @@ export function TransfersView({
       setError(data.error || "ثبت ورود بچ انجام نشد.");
       return;
     }
+    markFormCommitted(submittedForm);
     setMessage(data.reinspectionOnly ? "پیگیری دریافت‌شده ثبت شد؛ موجودی دوباره افزایش نیافت و نتیجهٔ QC تغییر نکرد." : "دریافت بچ و ورود به انبار ثبت شد.");
     const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
     }catch(error){setError(error instanceof Error?error.message:"ثبت ورود بچ انجام نشد.");}
@@ -408,10 +417,10 @@ export function TransfersView({
         ["qc-approve","نتیجه تأیید قبلی QC حواله",permissions.canQc],
         ["qc-reject","نتیجه رد قبلی QC حواله",permissions.canQc],
       ] as const).map(([action,title,canCancel])=><OperationRecovery key={action} endpoint="/api/warehouse-transfers" userId={currentUser.id} action={action} title={title} canCancel={canCancel} onResolved={async(result)=>{
-        setError("");if(result.status==="committed")setMessage("عملیات قبلی حواله ثبت شده است؛ دوباره ثبت نکنید.");
+        setError("");if(result.status==="committed"){if(action==="create")markFormCommitted(formRef.current);setMessage("عملیات قبلی حواله ثبت شده است؛ دوباره ثبت نکنید.");}
         const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
       }} />)}
-      {recordWarehouses.length > 0 && <form ref={formRef} className="panel transfer-form" onSubmit={submit}>
+      {recordWarehouses.length > 0 && <DraftForm draftId="warehouse:transfer:new" ref={formRef} className="panel transfer-form" onSubmit={submit}>
         <fieldset className="warehouse-field-lock" disabled={saving}>
         <div className="panel-head">
           <div>
@@ -524,7 +533,7 @@ export function TransfersView({
           </button>
         </div>
         </fieldset>
-      </form>}
+      </DraftForm>}
       <article className="panel table-panel quality-release-table">
         {releaseLoadError && <div className="form-error" role="alert">{readableError(releaseLoadError)}{onRetryReleases&&<button type="button" onClick={()=>void onRetryReleases()}>تلاش دوباره</button>}</div>}
         {releaseLoading && <p role="status">در حال دریافت بچ‌های مجاز…</p>}
@@ -615,13 +624,13 @@ export function TransfersView({
                         <div className="row-actions">
                           {(release.canReceive === undefined ? releaseCanReceive(release.status) : Boolean(release.canReceive)) &&
                             canReceiveRelease && (
-                              <><JalaliDatePicker label="تاریخ خروج / ورود انبار" value={receiptDates[release.id]||toJalaliString(new Date())} onChange={date=>setReceiptDates(all=>({...all,[release.id]:date}))}/><button
+                              <ReleaseReceiptDraft id={release.id} onDate={onReceiptDate}><button
                                 type="button"
                                 className="row-edit"
-                                disabled={saving} onClick={() => void receiveRelease(release)}
+                                disabled={saving} onClick={event => void receiveRelease(release,event.currentTarget.form)}
                               >
                                 ثبت ورود انبار
-                              </button></>
+                              </button></ReleaseReceiptDraft>
                             )}
                         </div>
                       </td>

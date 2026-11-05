@@ -1,4 +1,6 @@
 "use client";
+import {DraftForm,useDraftState,useDraftActions} from "../FormDraft";
+import {markFormCommitted} from "../../lib/form-draft-events.mjs";
 import {NumericInput} from '../NumericInput';
 import {formatBusinessDate} from '../../lib/locale-format.mjs';
 import {authorizedPrint} from '../../lib/access-output-client.mjs';
@@ -197,10 +199,10 @@ export function InventoryCountsView({
   const [history, setHistory] = useState<InventoryCountHistory[]>([]);
   const [recordWarehouseIds, setRecordWarehouseIds] = useState<string[]>([]);
   const [approveWarehouseIds, setApproveWarehouseIds] = useState<string[]>([]);
-  const [selectedId, setSelectedId] = useState("");
-  const [draft, setDraft] = useState<
+  const [selectedId, setSelectedId] = useDraftState("inventory-count:selection","id","");
+  const [lineEdits, setLineEdits] = useDraftState<
     Record<string, { actualQty: string; notes: string }>
-  >({});
+  >(`inventory-count:edit:${selectedId}`,"lines",{});
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
@@ -266,19 +268,10 @@ export function InventoryCountsView({
     selected &&
       (canApprove || ["submitted", "approved"].includes(selected.status)),
   );
-  useEffect(() => {
-    setDraft(
-      Object.fromEntries(
-        selectedLines.map((line) => [
-          line.id,
-          {
-            actualQty: line.actualQty === null ? "" : String(line.actualQty),
-            notes: line.notes || "",
-          },
-        ]),
-      ),
-    );
-  }, [selectedLines]);
+  const createDraftActions=useDraftActions("inventory-count:new");
+  const countDraftActions=useDraftActions(`inventory-count:edit:${selectedId}`);
+  const draft=Object.fromEntries(selectedLines.map(line=>[line.id,lineEdits[line.id]||{actualQty:line.actualQty===null?"":String(line.actualQty),notes:line.notes||""}]));
+  const setDraft=(update:(current:Record<string,{actualQty:string;notes:string}>)=>Record<string,{actualQty:string;notes:string}>)=>setLineEdits(update(draft));
   const counted = selectedLines.filter(
     (line) => draft[line.id]?.actualQty !== "",
   ).length;
@@ -321,7 +314,7 @@ export function InventoryCountsView({
     setSaving(true);
     setError("");
     setMessage("");
-    const form = new FormData(event.currentTarget);
+    const submittedForm=event.currentTarget,form = new FormData(submittedForm);
     try {
       const response = await operationFetch("/api/inventory-counts", {
         method: "POST",
@@ -346,7 +339,7 @@ export function InventoryCountsView({
       };
       if (!response.ok)
         throw new Error(data.error || "ایجاد انبارگردانی انجام نشد.");
-      applyData(data);
+      markFormCommitted(submittedForm);applyData(data);
       setSelectedId(data.documentId || data.counts?.[0]?.id || "");
       setMessage("سند انبارگردانی ایجاد شد؛ شمارش واقعی ردیف‌ها را ثبت کنید.");
     } catch (createError) {
@@ -391,7 +384,7 @@ export function InventoryCountsView({
         error?: string;
       };
       if (!response.ok) throw new Error(data.error || "ثبت شمارش انجام نشد.");
-      applyData(data);
+      countDraftActions.commit();applyData(data);
       setMessage(
         submit
           ? "شمارش برای تأیید نهایی ارسال شد."
@@ -452,7 +445,7 @@ export function InventoryCountsView({
   const review = async (action: "approve" | "return") => {
     if (!selected) return;
     const values = await openDialog({
-      title:
+      draftId: `inventory-count:${action}:${selected.id}`,title:
         action === "approve"
           ? "تأیید و اعمال مغایرت انبارگردانی"
           : "برگشت شمارش برای اصلاح",
@@ -495,7 +488,7 @@ export function InventoryCountsView({
       };
       if (!response.ok)
         throw new Error(data.error || "بررسی انبارگردانی انجام نشد.");
-      applyData(data);
+      markFormCommitted(values);applyData(data);
       setMessage(
         action === "approve"
           ? "انبارگردانی تأیید و مغایرت موجودی اعمال شد."
@@ -589,7 +582,7 @@ export function InventoryCountsView({
         </div>
       </div>
       {creatableWarehouses.length > 0 && (
-        <form
+        <DraftForm draftId="inventory-count:new"
           className="panel inventory-count-create no-print"
           onSubmit={createCount}
         >
@@ -626,7 +619,7 @@ export function InventoryCountsView({
               ایجاد فرم از موجودی فعلی
             </button>
           </div>
-        </form>
+        </DraftForm>
       )}
       <article className="panel inventory-count-selector">
         <label>
@@ -690,7 +683,7 @@ export function InventoryCountsView({
               علت برگشت: {selected.approvalComment}
             </div>
           )}
-          <article className="panel table-panel">
+          <DraftForm draftId={`inventory-count:edit:${selected.id}`} onSubmit={event=>event.preventDefault()} className="panel table-panel">
             <div className="panel-head">
               <div>
                 <h3>
@@ -853,7 +846,7 @@ export function InventoryCountsView({
                 </button>
               </div>
             )}
-          </article>
+          </DraftForm>
           <article className="panel table-panel warehouse-history">
             <div className="panel-head">
               <div>
@@ -899,7 +892,7 @@ export function InventoryCountsView({
       {['create','save','submit','refresh','approve','return'].map(action=><OperationRecovery key={action} endpoint="/api/inventory-counts" userId={currentUser.id} action={action}
         title={{create:'نتیجه ایجاد قبلی شمارش',save:'نتیجه ذخیره قبلی شمارش',submit:'نتیجه ارسال قبلی شمارش',refresh:'نتیجه به‌روزرسانی قبلی مبنا',approve:'نتیجه تأیید قبلی شمارش',return:'نتیجه برگشت قبلی شمارش'}[action]}
         canCancel={userCan(currentUser,'inventory-counts',['approve','return'].includes(action)?'approve':'record')}
-        onResolved={async(result)=>{setError('');if(result.status==='committed'){await load();setSelectedId(result.documentId);await onChanged();}}}/>)}
+        onResolved={async(result)=>{setError('');if(result.status==='committed'){if(action==='create')createDraftActions.commit();if(['save','submit'].includes(action)&&result.documentId===selectedId)countDraftActions.commit();await load();setSelectedId(result.documentId);await onChanged();}}}/>)}
       {dialogNode}
     </section>
   );

@@ -1,4 +1,6 @@
 "use client";
+import {DraftForm,useDraftState,useDraftActions} from '../FormDraft';
+import {markFormCommitted} from '../../lib/form-draft-events.mjs';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
 import {ReportSourceLink} from '../../components/ReportSourceLink';
@@ -190,15 +192,17 @@ export function ProfileView({
   onNavigate: (view: View, qcSection?: string) => void;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
-  const [username, setUsername] = useState(currentUser.username);
-  const [email, setEmail] = useState(currentUser.email || "");
-  const [mobile, setMobile] = useState(currentUser.mobile || "");
+  const draftId=`profile:${currentUser.id}`;
+  const {hasDraft}=useDraftActions(draftId);
+  const [username, setUsername] = useDraftState(draftId,'username',currentUser.username);
+  const [email, setEmail] = useDraftState(draftId,'email',currentUser.email || "");
+  const [mobile, setMobile] = useDraftState(draftId,'mobile',currentUser.mobile || "");
   const [currentPin, setCurrentPin] = useState("");
   const [newPin, setNewPin] = useState("");
   const [profilePasswordPolicy, setProfilePasswordPolicy] = useState<{id:string;minLength:6}|null>(null);
   const profilePasswordMinimum = profilePasswordPolicy?.id === currentUser.id ? profilePasswordPolicy.minLength : undefined;
   const [confirmPin, setConfirmPin] = useState("");
-  const [avatarData, setAvatarData] = useState("");
+  const [avatarData, setAvatarData] = useDraftState(draftId,'avatarData',"");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -213,13 +217,11 @@ export function ProfileView({
     if (response.ok) {
       if (data.user) {
         onChanged(data.user);
-        setUsername(data.user.username);
-        setEmail(data.user.email || "");
-        setMobile(data.user.mobile || "");
+        if(!hasDraft){setUsername(data.user.username);setEmail(data.user.email || "");setMobile(data.user.mobile || "");}
       }
       if (data.user && (data.passwordPolicy?.minLength === 6)) setProfilePasswordPolicy({id:data.user.id,minLength:data.passwordPolicy.minLength});
     }
-  }, [onChanged]);
+  }, [onChanged,hasDraft,setUsername,setEmail,setMobile]);
 
   useEffect(() => {
     void refresh();
@@ -227,6 +229,7 @@ export function ProfileView({
 
   const saveProfile = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const formElement=event.currentTarget;
     setError("");
     setMessage("");
     if (newPin && newPin !== confirmPin) {
@@ -246,6 +249,7 @@ export function ProfileView({
       };
       if (!response.ok || !data.user)
         throw new Error(data.error || "ذخیره تغییرات انجام نشد.");
+      markFormCommitted(formElement);
       onChanged(data.user);
       setCurrentPin("");
       setNewPin("");
@@ -321,7 +325,7 @@ export function ProfileView({
           />
         </label>
       </article>
-        <form className="panel profile-form" onSubmit={saveProfile}>
+        <DraftForm draftId={`profile:${currentUser.id}`} className="panel profile-form" onSubmit={saveProfile}>
           <div className="panel-head">
             <div>
               <h3>اطلاعات ورود و تماس</h3>
@@ -411,7 +415,7 @@ export function ProfileView({
               {saving ? "در حال ذخیره…" : "ذخیره تغییرات"}
             </button>
           </div>
-        </form>      </details>
+        </DraftForm>      </details>
       <details className="profile-section" id="profile-appearance"><summary>ظاهر و پس‌زمینه</summary><AppearanceSettings /></details>
       <details className="profile-section" id="profile-notifications"><summary>اعلان‌ها و دستگاه‌های من</summary><PushPreferences /></details>
       <details className="profile-section" id="profile-security"><summary>روش ورود، نشست‌ها و تأیید دومرحله‌ای</summary><ActiveSessions key={currentUser.id}/><LoginMethods /><SecondFactorSettings /></details>

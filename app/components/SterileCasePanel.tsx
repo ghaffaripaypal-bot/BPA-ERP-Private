@@ -1,4 +1,5 @@
 "use client";
+import {DraftForm,useDraftState,useDraftActions} from "./FormDraft";
 import {formatEventTime} from '../lib/locale-format.mjs';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {DetailDrawer} from './DetailDrawer';
@@ -25,9 +26,11 @@ function eventLabel(event:CaseEvent){
 
 export function SterileCasePanel({dispatchId,userId,canRecord,onClose,onChanged}:{dispatchId:string;userId:string;canRecord:boolean;onClose:()=>void;onChanged:()=>Promise<void>}){
  const [detail,setDetail]=useState<CaseDetail|null>(null),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
- const [documentType,setDocumentType]=useState('exit-form'),[file,setFile]=useState<File|null>(null);
+ const [documentType,setDocumentType]=useDraftState(`sterile:document:${dispatchId}`,"documentType",'exit-form'),[file,setFile]=useState<File|null>(null);
+ const draftActions=useDraftActions(`sterile:document:${dispatchId}`);
  const uploaded=useRef<{file:File;attachment:Attachment}|null>(null),form=useRef<HTMLFormElement>(null),fence=useRef(false),feedback=useRef<HTMLParagraphElement>(null);
  useEffect(()=>{if(detail?.status==='dispatched_closed')feedback.current?.focus();},[detail?.status]);
+ useEffect(()=>{const node=form.current;if(!node)return;const restore=(event:Event)=>{const field=event.target;if(field instanceof HTMLInputElement&&field.type==='file'){setFile(field.files?.[0]||null);uploaded.current=null;}};node.addEventListener('bpa:draft-files-restored',restore);return()=>node.removeEventListener('bpa:draft-files-restored',restore);},[detail?.id,detail?.status]);
  const load=async(signal?:AbortSignal)=>{
   const response=await deadlineFetch(fetch,20000,'دریافت پرونده زمان برد؛ دوباره تلاش کنید.')('/api/sterile-dispatches?'+new URLSearchParams({dispatchId}),{signal});
   const data=await response.json() as {case?:CaseDetail;error?:string};
@@ -40,7 +43,7 @@ export function SterileCasePanel({dispatchId,userId,canRecord,onClose,onChanged}
   return ()=>controller.abort();
  },[dispatchId]);
  const changed=()=>{void onChanged().catch(()=>{/* The case response is authoritative; history may be retried separately. */});};
- const recover=async()=>{await load();uploaded.current=null;setFile(null);form.current?.reset();setDocumentType('exit-form');changed();};
+ const recover=async()=>{await load();draftActions.commit();uploaded.current=null;setFile(null);form.current?.reset();setDocumentType('exit-form');changed();};
  async function mutate(payload:Record<string,unknown>){
   const response=await operationFetch('/api/sterile-dispatches',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)},userId,deadlineFetch(fetch,25000,'نتیجهٔ ثبت کامل دریافت نشد؛ از بخش نتیجهٔ ثبت قبلی بررسی کنید.'));
   const data=await response.json() as {case?:CaseDetail;error?:string};
@@ -59,7 +62,7 @@ export function SterileCasePanel({dispatchId,userId,canRecord,onClose,onChanged}
     uploaded.current={file,attachment:data.attachment};
    }
    await mutate({action:'add-document',dispatchId,documentType,attachment:uploaded.current!.attachment});
-   uploaded.current=null;setFile(null);form.current?.reset();setDocumentType('exit-form');setMessage('مدرک به پرونده پیوست شد.');
+   draftActions.commit();uploaded.current=null;setFile(null);form.current?.reset();setDocumentType('exit-form');setMessage('مدرک به پرونده پیوست شد.');
   }catch(e){setError(e instanceof Error?e.message:'افزودن مدرک انجام نشد.');}finally{fence.current=false;setBusy(false);}
  }
  async function closeCase(){
@@ -80,7 +83,7 @@ export function SterileCasePanel({dispatchId,userId,canRecord,onClose,onChanged}
     return <li key={type}><span aria-hidden="true">{ready?'✓':'○'}</span><span>{documentLabel(type)}</span><small>{ready?'پیوست شده':'در انتظار مدرک'}</small></li>;
    })}</ul></section>
    {canRecord&&<><OperationRecovery endpoint="/api/sterile-dispatches" action="add-document" userId={userId} title="نتیجهٔ افزودن مدرک قبلی" onResolved={recover}/><OperationRecovery endpoint="/api/sterile-dispatches" action="close-case" userId={userId} title="نتیجهٔ بستن پروندهٔ قبلی" onResolved={recover}/></>}
-   {canRecord&&open&&<form ref={form} onSubmit={addDocument} className="sterile-case-upload"><fieldset disabled={busy}><legend>افزودن مدرک</legend><label>نوع مدرک<select aria-label="نوع مدرک" value={documentType} onChange={e=>setDocumentType(e.target.value)}>{Object.entries(sterileDocumentTypes).map(([type,label])=><option key={type} value={type}>{label}</option>)}</select></label><label>فایل مدرک<input aria-label="فایل مدرک" type="file" required onChange={e=>{setFile(e.target.files?.[0]||null);uploaded.current=null;}}/></label><small>حداکثر ۵۰ مگابایت؛ نام فایل و ثبت‌کننده در سابقه می‌ماند.</small><button className="primary" disabled={busy||!file} type="submit">{busy?'در حال ثبت…':'افزودن مدرک'}</button></fieldset></form>}
+   {canRecord&&open&&<DraftForm draftId={`sterile:document:${dispatchId}`} ref={form} onSubmit={addDocument} className="sterile-case-upload"><fieldset disabled={busy}><legend>افزودن مدرک</legend><label>نوع مدرک<select aria-label="نوع مدرک" value={documentType} onChange={e=>setDocumentType(e.target.value)}>{Object.entries(sterileDocumentTypes).map(([type,label])=><option key={type} value={type}>{label}</option>)}</select></label><label>فایل مدرک<input aria-label="فایل مدرک" type="file" name="sterileDocument" required onChange={e=>{setFile(e.target.files?.[0]||null);uploaded.current=null;}}/></label><small>حداکثر ۵۰ مگابایت؛ نام فایل و ثبت‌کننده در سابقه می‌ماند.</small><button className="primary" disabled={busy||!file} type="submit">{busy?'در حال ثبت…':'افزودن مدرک'}</button></fieldset></DraftForm>}
    <section aria-label="پیوست‌های پرونده"><h3>پیوست‌ها</h3>{detail.documents.length?<ul className="sterile-case-documents">{detail.documents.map(document=><li key={document.id} className="sterile-case-document"><div><b>{documentLabel(document.documentType)}</b><small>{document.createdByName} · {timestamp(document.createdAt)}</small></div><a href={'/api/files?'+new URLSearchParams({key:document.fileKey})} target="_blank" rel="noopener noreferrer" download={document.fileName}><bdi>{document.fileName}</bdi></a></li>)}</ul>:<p className="muted">هنوز مدرکی به این پرونده پیوست نشده است.</p>}</section>
    <section aria-label="تاریخچهٔ پرونده"><h3>تاریخچه</h3><ol className="sterile-case-events">{detail.events.map(event=><li key={event.id}><b>{eventLabel(event)}</b><small>{event.createdByName} · {timestamp(event.createdAt)}</small></li>)}</ol></section>
    {canRecord&&open&&<footer className="sterile-case-close"><p>پس از بستن، مدارک قابل تغییر نیستند. تکمیل پرونده موجودی کارخانه را تغییر نمی‌دهد.</p><button type="button" className="primary" disabled={busy||detail.missingDocuments.length>0} onClick={()=>void closeCase()}>بستن پرونده با مدارک کامل</button></footer>}

@@ -1,4 +1,6 @@
 "use client";
+import {registerDraftCommit,markFormCommitted} from '../lib/form-draft-events.mjs';
+import {DraftForm,useDraftState,useDraftActions} from "../components/FormDraft";
 import {formatEventTime} from '../lib/locale-format.mjs';
 import {reportInstantIso} from '../lib/report-time.mjs';
 
@@ -22,6 +24,7 @@ type ChatMessage = { id: string; conversationId: string; senderUserId: string; s
 type MessageCursor = { createdAt: string; id: string };
 
 type ActionDialogOptions = {
+  draftId?:string;
   title: string;
   description?: string;
   confirmLabel?: string;
@@ -93,15 +96,16 @@ function ActionDialog({ options, onCancel, onConfirm }: { options: ActionDialogO
     };
   }, [onCancel]);
 
+  const draftActions=useDraftActions(options.draftId||`chat-action:${options.title}`);
   return <div className="action-dialog-backdrop" role="presentation">
-    <form ref={formRef} className={`action-dialog ${options.tone === "danger" ? "danger" : ""}`} role="dialog" aria-modal="true" aria-labelledby="chat-dialog-title" onSubmit={(event) => {
+    <DraftForm draftId={options.draftId||`chat-action:${options.title}`} ref={formRef} className={`action-dialog ${options.tone === "danger" ? "danger" : ""}`} role="dialog" aria-modal="true" aria-labelledby="chat-dialog-title" onSubmit={(event) => {
       event.preventDefault();
-      onConfirm(Object.fromEntries(new FormData(event.currentTarget).entries()) as Record<string, string>);
+      const values=Object.fromEntries(new FormData(event.currentTarget).entries()) as Record<string,string>;registerDraftCommit(values,draftActions.commit);onConfirm(values);
     }}>
       <div className="action-dialog-head"><div><span>{options.tone === "danger" ? "!" : "✓"}</span><div><h2 id="chat-dialog-title">{options.title}</h2>{options.description && <p>{options.description}</p>}</div></div><button type="button" className="action-dialog-close" aria-label="بستن" onClick={onCancel}>×</button></div>
       {options.fields?.length ? <div className="action-dialog-fields">{options.fields.map((field) => <label key={field.name}>{field.label}{field.type === "textarea" ? <textarea name={field.name} defaultValue={field.value} required={field.required} /> : <input name={field.name} defaultValue={field.value} required={field.required} />}</label>)}</div> : null}
       <div className="action-dialog-actions"><button type="button" className="secondary" onClick={onCancel}>انصراف</button><button type="submit" className={options.tone === "danger" ? "dialog-danger-action" : "primary"}>{options.confirmLabel || "تأیید و ادامه"}</button></div>
-    </form>
+    </DraftForm>
   </div>;
 }
 
@@ -151,23 +155,20 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
   const [nextCursor, setNextCursor] = useState<MessageCursor | null | undefined>(undefined);
   const [olderLoading, setOlderLoading] = useState(false);
   const [olderError, setOlderError] = useState("");
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const draft = drafts[selectedId] || "";
-  const setDraft = (value: string) => setDrafts(previous => ({ ...previous, [selectedId]: value }));
+  const [draft,setDraft]=useDraftState(`chat-compose:${selectedId}`,'body','');
+  const composeDraft=useDraftActions(`chat-compose:${selectedId}`),spaceDraft=useDraftActions('chat-create');
   const [search, setSearch] = useState("");
   const [unreadOnly,setUnreadOnly]=useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [directSearch, setDirectSearch] = useState("");
-  const [spaceTitle, setSpaceTitle] = useState("");
-  const [spaceDescription, setSpaceDescription] = useState("");
-  const [selectedMembers, setSelectedMembers] = useState<string[]>([]);
+  const [spaceTitle, setSpaceTitle] = useDraftState('chat-create', "spaceTitle", "");
+  const [spaceDescription, setSpaceDescription] = useDraftState('chat-create', "spaceDescription", "");
+  const [selectedMembers, setSelectedMembers] = useDraftState<string[]>('chat-create', "selectedMembers", []);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
   type Attachment = { name: string; type: string; data: string };
-  const [attachments, setAttachments] = useState<Record<string, Attachment | null>>({});
-  const attachment = attachments[selectedId] || null;
-  const setAttachment = (value: Attachment | null) => setAttachments(previous => ({ ...previous, [selectedId]: value }));
+  const [attachment,setAttachment]=useDraftState<Attachment|null>(`chat-compose:${selectedId}`,'attachment',null);
   const activeConversation = useRef(selectedId);
   activeConversation.current = selectedId;
   const messageRequest = useRef(0);
@@ -416,7 +417,7 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
   };
   const send = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); if (saving || uploadingAttachment || !selectedId || (!draft.trim() && !attachment)) return;
-    if (await post({ action: "send", conversationId: selectedId, body: draft, attachment })) { setDraft(""); setAttachment(null); if (attachmentInputRef.current) attachmentInputRef.current.value = ""; if(activeConversation.current===selectedId) await loadMessages(selectedId, true); }
+    if (await post({ action: "send", conversationId: selectedId, body: draft, attachment })) { composeDraft.commit();setDraft(""); setAttachment(null); if (attachmentInputRef.current) attachmentInputRef.current.value = ""; if(activeConversation.current===selectedId) await loadMessages(selectedId, true); }
   };
   const createDirect = async (userId: string) => {
     if (!userId) return;
@@ -428,13 +429,13 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
   const createSpace = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (await post({ action: "create-space", type: mode, title: spaceTitle, description: spaceDescription, memberUserIds: selectedMembers })) {
-      setSpaceTitle(""); setSpaceDescription(""); setSelectedMembers([]); setShowCreate(false); setMobileRoomOpen(true);
+      spaceDraft.commit();setSpaceTitle(""); setSpaceDescription(""); setSelectedMembers([]); setShowCreate(false); setMobileRoomOpen(true);
     }
   };
   const editMessage = async (message: ChatMessage) => {
-    const values = await openDialog({ title: "ویرایش پیام", description: "زمان و نام ویرایش‌کننده در سابقه پیام حفظ می‌شود.", confirmLabel: "ذخیره ویرایش", fields: [{ name: "body", label: "متن پیام", type: "textarea", value: message.body, required: true }] });
+    const values = await openDialog({ draftId:`chat-message-edit:${message.id}`,title: "ویرایش پیام", description: "زمان و نام ویرایش‌کننده در سابقه پیام حفظ می‌شود.", confirmLabel: "ذخیره ویرایش", fields: [{ name: "body", label: "متن پیام", type: "textarea", value: message.body, required: true }] });
     if (!values?.body.trim()) return;
-    await post({ action: "edit-message", conversationId: selectedId, messageId: message.id, body: values.body });
+    if(await post({ action: "edit-message", conversationId: selectedId, messageId: message.id, body: values.body }))markFormCommitted(values);
   };
   const deleteMessage = async (message: ChatMessage) => {
     const confirmed = await openDialog({ title: "حذف پیام", description: "متن پیام از گفت‌وگو حذف می‌شود؛ نام کاربر و زمان حذف در سابقه می‌ماند.", confirmLabel: "حذف پیام", tone: "danger" });
@@ -447,7 +448,7 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
   const openRoom = (id:string) => {setSelectedId(id);setMobileRoomOpen(true);};
   return <section ref={workspace} className="chat-page chat-minimal" style={{"--chat-workspace-height":`${workspaceHeight}px`,"--chat-room-top":`${roomViewport.top}px`,"--chat-room-height":`${roomViewport.height}px`} as CSSProperties}>
     <header className="chat-page-heading"><div><span className="chat-heading-icon"><ChatIcon name="chat" /></span><div><h1>گفت‌وگو</h1><p>پیام‌ها، فایل‌ها و هماهنگی‌های تیم، یک‌جا</p></div></div><div className="chat-heading-actions"><button type="button" className="primary chat-create-button" onClick={()=>setShowCreate(true)}><ChatIcon name="plus" /><span>{mode === "direct" ? "گفت‌وگوی جدید" : mode === "group" ? "گروه جدید" : "کانال جدید"}</span></button></div></header>
-    {showCreate && <div className="chat-create-backdrop" onClick={event=>{if(event.target===event.currentTarget)setShowCreate(false);}}><article ref={createPanelRef} className="panel chat-create-panel" role="dialog" aria-modal="true" aria-labelledby="chat-create-title"><header><h2 id="chat-create-title">{mode === "direct" ? "گفت‌وگوی جدید" : mode === "group" ? "گروه جدید" : "کانال جدید"}</h2><button type="button" className="chat-icon-button" aria-label="بستن گفت‌وگوی جدید" onClick={()=>setShowCreate(false)}><ChatIcon name="close" /></button></header>{mode === "direct" ? <div className="fields two"><div className="chat-direct-picker"><label>جست‌وجوی همکار<input type="search" value={directSearch} onChange={(event) => setDirectSearch(event.target.value)} placeholder="نام یا سمت همکار…" autoComplete="off" /></label><div className="chat-direct-results" role="listbox" aria-label="نتیجه جست‌وجوی همکار">{directCandidates.length ? directCandidates.map((user) => <button type="button" role="option" aria-selected="false" key={user.id} onClick={() => void createDirect(user.id)} disabled={saving}><UserAvatar name={user.displayName} avatarKey={user.avatarKey} /><span><b>{user.displayName}</b><small>{user.roleTitle}</small></span></button>) : <p>همکاری با این مشخصات پیدا نشد.</p>}</div></div><div className="chat-create-help"><b>چت شخصی</b><span>نام یا سمت همکار را جست‌وجو و انتخاب کنید؛ اگر گفت‌وگویی وجود داشته باشد، همان سابقه باز می‌شود.</span></div></div> : <form onSubmit={createSpace}><div className="fields two"><label>نام {mode === "group" ? "گروه" : "کانال"}<input value={spaceTitle} onChange={(event) => setSpaceTitle(event.target.value)} required /></label><label>توضیحات<input value={spaceDescription} onChange={(event) => setSpaceDescription(event.target.value)} /></label></div><div className="chat-member-picker"><b>اعضا</b>{availableUsers.filter((user) => user.id !== currentUser.id).map((user) => <label key={user.id}><input type="checkbox" checked={selectedMembers.includes(user.id)} onChange={(event) => setSelectedMembers((current) => event.target.checked ? [...current, user.id] : current.filter((id) => id !== user.id))} /><span>{user.displayName}<small>{user.roleTitle}</small></span></label>)}</div><div className="form-actions"><button className="primary" disabled={saving}>ساخت {mode === "group" ? "گروه" : "کانال"}</button></div></form>}</article></div>}
+    {showCreate && <div className="chat-create-backdrop" onClick={event=>{if(event.target===event.currentTarget)setShowCreate(false);}}><article ref={createPanelRef} className="panel chat-create-panel" role="dialog" aria-modal="true" aria-labelledby="chat-create-title"><header><h2 id="chat-create-title">{mode === "direct" ? "گفت‌وگوی جدید" : mode === "group" ? "گروه جدید" : "کانال جدید"}</h2><button type="button" className="chat-icon-button" aria-label="بستن گفت‌وگوی جدید" onClick={()=>setShowCreate(false)}><ChatIcon name="close" /></button></header>{mode === "direct" ? <div className="fields two"><div className="chat-direct-picker"><label>جست‌وجوی همکار<input type="search" value={directSearch} onChange={(event) => setDirectSearch(event.target.value)} placeholder="نام یا سمت همکار…" autoComplete="off" /></label><div className="chat-direct-results" role="listbox" aria-label="نتیجه جست‌وجوی همکار">{directCandidates.length ? directCandidates.map((user) => <button type="button" role="option" aria-selected="false" key={user.id} onClick={() => void createDirect(user.id)} disabled={saving}><UserAvatar name={user.displayName} avatarKey={user.avatarKey} /><span><b>{user.displayName}</b><small>{user.roleTitle}</small></span></button>) : <p>همکاری با این مشخصات پیدا نشد.</p>}</div></div><div className="chat-create-help"><b>چت شخصی</b><span>نام یا سمت همکار را جست‌وجو و انتخاب کنید؛ اگر گفت‌وگویی وجود داشته باشد، همان سابقه باز می‌شود.</span></div></div> : <DraftForm draftId={'chat-create'} onSubmit={createSpace}><div className="fields two"><label>نام {mode === "group" ? "گروه" : "کانال"}<input value={spaceTitle} onChange={(event) => setSpaceTitle(event.target.value)} required /></label><label>توضیحات<input value={spaceDescription} onChange={(event) => setSpaceDescription(event.target.value)} /></label></div><div className="chat-member-picker"><b>اعضا</b>{availableUsers.filter((user) => user.id !== currentUser.id).map((user) => <label key={user.id}><input type="checkbox" checked={selectedMembers.includes(user.id)} onChange={(event) => setSelectedMembers((current) => event.target.checked ? [...current, user.id] : current.filter((id) => id !== user.id))} /><span>{user.displayName}<small>{user.roleTitle}</small></span></label>)}</div><div className="form-actions"><button className="primary" disabled={saving}>ساخت {mode === "group" ? "گروه" : "کانال"}</button></div></DraftForm>}</article></div>}
     {error && <div className="form-error" role="alert">{error}</div>}
     <div className={`chat-layout panel ${mobileRoomOpen ? "mobile-room-open" : ""}`}>
       <aside className="chat-list" aria-label="فهرست گفت‌وگوها">
@@ -471,14 +472,14 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
             </div></Fragment>;
           }) : <div className="chat-welcome"><ChatIcon name="chat" /><b>{messageSearch ? "پیامی پیدا نشد" : "شروع گفت‌وگو"}</b><span>{messageSearch ? "عبارت دیگری جست‌وجو کنید." : "اولین پیام را بنویسید."}</span></div>}
         </div>
-        {readOnly ? <div className="chat-readonly"><ChatIcon name="chat" />این کانال فقط برای مطالعه است.</div> : <form className="chat-compose" onSubmit={send}>
+        {readOnly ? <div className="chat-readonly"><ChatIcon name="chat" />این کانال فقط برای مطالعه است.</div> : <DraftForm draftId={`chat-compose:${selectedId}`} className="chat-compose" onSubmit={send}>
           {uploadingAttachment ? <span className="chat-attachment-preview" role="status">در حال بارگذاری فایل…</span> : attachment && <span className="chat-attachment-preview"><ChatIcon name="file" /><span>{attachment.name}</span><button type="button" aria-label="حذف پیوست پیش از ارسال" onClick={()=>{setAttachment(null);if(attachmentInputRef.current)attachmentInputRef.current.value="";}}><ChatIcon name="close" /></button></span>}
           <input ref={attachmentInputRef} className="chat-file-input" type="file" onChange={event=>void chooseAttachment(event.target.files?.[0])} disabled={uploadingAttachment||saving} />
           <button type="button" className="chat-attachment-button chat-icon-button" aria-label="پیوست فایل تا ۵۰ مگابایت" onClick={()=>attachmentInputRef.current?.click()} disabled={uploadingAttachment||saving}><ChatIcon name="file" /></button>
           <textarea ref={composerRef} aria-label="متن پیام" value={draft} onChange={event=>setDraft(event.target.value)} placeholder="پیام خود را بنویسید…" rows={1} />
           <button className="primary chat-send-button" aria-label={saving?"در حال ارسال پیام":"ارسال پیام"} disabled={saving||uploadingAttachment||(!draft.trim()&&!attachment)}><ChatIcon name="send" /><span>{saving?"در حال ارسال…":"ارسال"}</span></button>
           <small className="chat-compose-hint">Enter برای ارسال · Shift+Enter برای خط جدید</small>
-        </form>}
+        </DraftForm>}
       </> : <div className="chat-welcome"><span className="chat-welcome-icon"><ChatIcon name="chat" /></span><b>گفت‌وگو را ادامه بده</b><span>از فهرست یک همکار را انتخاب کن یا گفت‌وگوی تازه‌ای بساز.</span><button type="button" className="chat-create-button" onClick={()=>setShowCreate(true)}><ChatIcon name="plus"/>شروع گفت‌وگو</button><small>ارسال پیام و فایل در فضای کاری کارخانه</small></div>}</div>
     </div>{dialogNode}
   </section>;

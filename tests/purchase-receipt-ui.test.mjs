@@ -5,7 +5,11 @@ import {purchaseSnapshotCaughtUp} from '../app/lib/purchase-committed-state.mjs'
 import {loadSystemAlerts} from './helpers/system-alerts-component.mjs';
 import fs from 'node:fs';import ts from 'typescript';import React from 'react';import {createRequire} from 'node:module';import {renderToStaticMarkup} from 'react-dom/server';
 const require=createRequire(import.meta.url),component={};
-new Function('require','exports',ts.transpileModule(fs.readFileSync(new URL('../app/components/purchase-receipt.tsx',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText)((id)=>id==='../lib/purchase-form.mjs'?form:require(id),component);
+const drafts={};
+const compile=relative=>ts.transpileModule(fs.readFileSync(new URL(relative,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
+const libraries=id=>id.startsWith('../lib/')?require('../app/lib/'+id.split('/').at(-1)):require(id);
+new Function('require','exports',compile('../app/components/FormDraft.tsx'))(libraries,drafts);
+new Function('require','exports',compile('../app/components/purchase-receipt.tsx'))((id)=>id==='./FormDraft'?drafts:id==='../lib/purchase-form.mjs'?form:libraries(id),component);
 const originals=[{lineId:'stable-A',itemName:'قطعه',quantity:.3,unit:'عدد',warehouseId:'W'},{itemName:'دوم',quantity:2,unit:'عدد',warehouseId:'W'}];
 const request={id:'P',status:'purchased',items:JSON.stringify(originals),receiptTrackingVersion:1};
 test('per-line received status and delay distinguish complete and outstanding lines',()=>{

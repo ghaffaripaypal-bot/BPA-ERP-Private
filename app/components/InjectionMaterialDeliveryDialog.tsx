@@ -1,4 +1,5 @@
 "use client";
+import {DraftForm,useDraftState,useDraftActions} from "./FormDraft";
 import {NumericInput} from './NumericInput';
 import {formatLocalNumber} from '../lib/locale-format.mjs';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
@@ -9,25 +10,26 @@ type Receipt={key:string;payload:{action:'deliver';id:string;deliveredKg:string;
 export function InjectionMaterialDeliveryDialog({row,materials,userId,onClose,onCommitted}:{row:DeliveryRow;materials:Material[];userId:string;onClose:()=>void;onCommitted:()=>Promise<void>}){
  const slot=`bpa-injection-delivery:${userId}:${row.id}`;
  const [pending,setPending]=useState<Receipt|null>(()=>{try{const r=JSON.parse(sessionStorage.getItem(slot)||'null');return r?.key&&r?.payload?.id===row.id?r:null;}catch{return null;}});
- const [kg,setKg]=useState(pending?.payload.deliveredKg??String(row.approvedKg));
- const [grams,setGrams]=useState(pending?.payload.deliveredColorGrams??'');
- const [colorId,setColorId]=useState(pending?.payload.colorItemId??'');
+ const [kg,setKg]=useDraftState(`injection:material-delivery:${row.id}`,"kg",pending?.payload.deliveredKg??String(row.approvedKg));
+ const [grams,setGrams]=useDraftState(`injection:material-delivery:${row.id}`,"grams",pending?.payload.deliveredColorGrams??'');
+ const [colorId,setColorId]=useDraftState(`injection:material-delivery:${row.id}`,"colorId",pending?.payload.colorItemId??'');
  const [busy,setBusy]=useState(false),[error,setError]=useState('');const fence=useRef(false);
  const dialogRef=useRef<HTMLElement>(null);
  useEffect(()=>{const node=dialogRef.current;if(!node)return;const release=containDialogFocus(node);const before=document.body.style.overflow;document.body.style.overflow='hidden';node.querySelector<HTMLInputElement>('input')?.focus();return()=>{release();document.body.style.overflow=before;};},[]);
  const remember=(r:Receipt|null)=>{setPending(r);try{if(r)sessionStorage.setItem(slot,JSON.stringify(r));else sessionStorage.removeItem(slot);}catch{/* Keep the same request in memory. */}};
+ const draftActions=useDraftActions(`injection:material-delivery:${row.id}`);
  async function submit(event:FormEvent<HTMLFormElement>){event.preventDefault();if(fence.current)return;fence.current=true;setBusy(true);setError('');
   const receipt=pending??{key:crypto.randomUUID(),payload:{action:'deliver' as const,id:row.id,deliveredKg:kg,deliveredColorGrams:grams,colorItemId:Number(grams)>0?colorId:''}};
   remember(receipt);
   try{const response=await fetch('/api/injection-material-requests',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':receipt.key},body:JSON.stringify(receipt.payload)});const data=await response.json();
    if(!response.ok){if(response.status>=400&&response.status<500&&![408,409,429].includes(response.status))remember(null);throw Error(data.error||'ثبت تحویل انجام نشد.');}
    if(response.headers.get('Idempotency-Key')!==receipt.key||!['committed','replayed'].includes(response.headers.get('Idempotency-Status')||''))throw Error('نتیجه ثبت مشخص نیست؛ همان تحویل را دوباره بررسی کنید.');
-   await onCommitted();remember(null);onClose();
+   draftActions.commit();remember(null);await onCommitted();onClose();
   }catch(e){setError(e instanceof Error?e.message:'نتیجه ثبت مشخص نیست؛ دوباره تلاش کنید.');}finally{fence.current=false;setBusy(false);}
  }
  return <div className="action-dialog-backdrop"><section ref={dialogRef} className="action-dialog" role="dialog" aria-modal="true" aria-label="تحویل واقعی مواد و رنگ" dir="rtl">
   <h2>تحویل واقعی مواد و رنگ</h2><p>{row.requestNo} · {row.materialName} · Lot {row.materialLot||'—'}</p>
-  <form onSubmit={submit} className="action-dialog-fields">
+  <DraftForm draftId={`injection:material-delivery:${row.id}`} onSubmit={submit} className="action-dialog-fields">
    <label>مواد تحویلی (کیلوگرم)<NumericInput name="deliveredKg" type="number" min="0.000001" max={row.approvedKg} step="any" required value={kg} disabled={busy||!!pending} onChange={e=>setKg(e.target.value)}/></label>
    <label>رنگ تحویلی (گرم)<NumericInput name="deliveredColorGrams" type="number" min="0" step="any" required value={grams} disabled={busy||!!pending} onChange={e=>{setGrams(e.target.value);if(Number(e.target.value)===0)setColorId('');}}/></label>
    <p className="form-hint">برای تحویل بدون رنگ، صفر وارد کنید.</p>
@@ -35,6 +37,6 @@ export function InjectionMaterialDeliveryDialog({row,materials,userId,onClose,on
    {pending&&!busy&&<p role="status">نتیجه تحویل قبلی هنوز مشخص نیست؛ تلاش مجدد با همان مقادیر انجام می‌شود.</p>}
    {error&&<p role="alert" className="form-error">{error}</p>}
    <div className="form-actions"><button className="primary" disabled={busy}>{busy?'در حال ثبت…':pending?'تلاش مجدد همان تحویل':'ثبت تحویل واقعی'}</button><button type="button" className="secondary" disabled={busy} onClick={onClose}>بستن</button></div>
-  </form>
+  </DraftForm>
  </section></div>;
 }
