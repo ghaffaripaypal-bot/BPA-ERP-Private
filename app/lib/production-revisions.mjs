@@ -1,3 +1,5 @@
+import {ProductionRevisionError} from './production-revision-error.mjs';
+export {ProductionRevisionError} from './production-revision-error.mjs';
 import {releaseCanReceive,qcReceiptAllowedSql,physicalReceiptLineageAvailableSql} from './qc-receipt-policy.mjs';
 import {readModuleReceipt,reviseModuleExecution} from './assembly-module-execution.mjs';
 import {readConsumption,reviseConsumptionStatements} from './production-optional-consumption.mjs';
@@ -8,7 +10,7 @@ import {decodeModuleDetails,encodeModuleDetails,validateDetailRows} from './modu
 import {productionDateKey,actualDateError} from './factory-integrity.mjs';
 import {isStatisticsRecord} from './production-record-mode.mjs';
 import {undoReservationUsageStatements,takeReservedStockStatements,returnReservationQuantityStatements} from './production-supply.mjs';
-export class ProductionRevisionError extends Error {constructor(message,status=400){super(message);this.status=status;}}
+
 export const revisionFields = (table,type) => `(SELECT COUNT(*) FROM production_record_revisions v WHERE v.source_type='${type}' AND v.source_id=${table}.id) AS revision,
  (SELECT json_group_array(json_object('revision',revision,'reason',reason,'before',json(before_data),'after',json(after_data),'name',created_by_name,'at',created_at)) FROM production_record_revisions v WHERE v.source_type='${type}' AND v.source_id=${table}.id) AS editHistory`;
 export async function ensureProductionRevisions(d1) {

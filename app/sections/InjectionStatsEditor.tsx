@@ -10,7 +10,7 @@ import {Time24Picker} from '../components/Time24Picker';
 import {OperationRecovery} from '../components/OperationRecovery';
 import {operationFetch} from '../lib/operation-request.mjs';
 import {deadlineFetch} from '../lib/injection-plan-client.mjs';
-import {injectionStatsEditWindow} from '../lib/injection-stats-revisions.mjs';
+import {injectionStatsEditWindow} from '../lib/injection-stats-edit-window.mjs';
 import {parseIntegerInput} from '../lib/integer-input.mjs';
 export function InjectionStatsEditor({record,userId,canEdit,onSaved,DatePicker}:{record:any;userId:string;canEdit:boolean;onSaved:()=>Promise<void>;DatePicker:ComponentType<any>}) {
  const [open,setOpen]=useState(false),[saving,setSaving]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),[now,setNow]=useState(()=>Date.now());

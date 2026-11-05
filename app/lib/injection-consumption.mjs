@@ -1,5 +1,5 @@
 import {latinDigits} from './production-period.mjs';
-import {ProductionRevisionError} from './production-revisions.mjs';
+import {ProductionRevisionError} from './production-revision-error.mjs';
 const fail=message=>{throw new ProductionRevisionError(message,400);};
 function amount(value,label,positive=false,integer=false){
  const raw=latinDigits(String(value??'')).trim().replace('٫','.');

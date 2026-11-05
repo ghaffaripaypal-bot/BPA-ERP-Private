@@ -1,3 +1,5 @@
+import {injectionStatsEditWindow} from './injection-stats-edit-window.mjs';
+export {injectionStatsEditWindow} from './injection-stats-edit-window.mjs';
 import {isInjectionExecutor} from './injection-workflow-policy.mjs';
 import {ProductionRevisionError,revisionStatements,stockAdjustment,qualityReleaseRevisionGuard} from './production-revisions.mjs';
 import {actualDateError} from './factory-integrity.mjs';
@@ -5,15 +7,9 @@ import {injectionPlanDate} from './injection-plan-input.mjs';
 import {latinDigits} from './production-period.mjs';
 import {injectionOperationDetails} from './injection-daily-details.mjs';
 import {injectionOutputRevisionStatements} from './injection-output-stock.mjs';
-const DAY=86400000;
+
 const fail=(message,status=400)=>{throw new ProductionRevisionError(message,status);};
-export function injectionStatsEditWindow(user,record,now=Date.now()) {
- const raw=String(record?.createdAt??record?.created_at??'');
- const created=Date.parse(/(?:Z|[+-]\d\d:?\d\d)$/.test(raw)?raw:raw.replace(' ','T')+'Z');
- const owner=record?.createdByUserId??record?.created_by_user_id;
- const type=record?.formType??record?.form_type;
- return {allowed:isInjectionExecutor(user)&&owner===user.id&&type==='injection'&&Number.isFinite(created)&&now>=created&&now<created+DAY,expiresAt:Number.isFinite(created)?new Date(created+DAY).toISOString():''};
-}
+
 const fence=(d1,condition,args=[])=>d1.prepare(`SELECT CASE WHEN ${condition} THEN 1 ELSE json('PRODUCTION_REVISION_CONFLICT') END`).bind(...args);
 const decimal=(value,label)=>{const text=latinDigits(value??'').trim().replace('٫','.');const n=Number(text);if(!/^\d+(?:\.\d+)?$/.test(text)||!Number.isFinite(n)||n<0||n>1e9)fail(`${label} باید عدد معتبر و نامنفی باشد.`);return n;};
 const count=(value,label)=>{const n=decimal(value,label);if(!Number.isSafeInteger(n))fail(`${label} باید عدد صحیح باشد.`);return n;};

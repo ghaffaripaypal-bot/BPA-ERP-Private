@@ -1,5 +1,5 @@
 import {latinDigits} from './production-period.mjs';
-import {ProductionRevisionError} from './production-revisions.mjs';
+import {ProductionRevisionError} from './production-revision-error.mjs';
 import {injectionConsumption} from './injection-consumption.mjs';
 export const injectionStopReasons=['technical_machine','quality_stop','other'];
 const fail=message=>{throw new ProductionRevisionError(message,400);};
