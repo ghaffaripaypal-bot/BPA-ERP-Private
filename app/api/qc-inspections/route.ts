@@ -1,3 +1,4 @@
+import {inputNumber} from '../../lib/locale-format.mjs';
 import { validateQcVisits } from "../../lib/qc-visits.mjs";
 import { validateQcResults } from "../../lib/qc-workspace.mjs";
 import { validateQcStops } from "../../lib/qc-stops.mjs";
@@ -228,7 +229,7 @@ export async function POST(request: Request) {
       return Response.json({ error: "قالب Candidate/Legacy یا NOT_READY در ثبت عملیاتی QC قابل استفاده نیست؛ فقط Official Controlled Current + ERP READY مجاز است." }, { status: 400 });
     }
     let sourceReleaseId = ""; let productName = text(payload, "productName"); let lotNumber = text(payload, "lotNumber");
-    let receivedQty = Number(payload.receivedQty || 0); let sourceType = "incoming"; let unit = text(payload, "unit") || "عدد"; let moduleName = text(payload, "moduleName"); let partName = text(payload, "partName");
+    let receivedQty = inputNumber(payload.receivedQty || 0); let sourceType = "incoming"; let unit = text(payload, "unit") || "عدد"; let moduleName = text(payload, "moduleName"); let partName = text(payload, "partName");
     let authoritativeProduct: { id: string; name: string; family: string } | null = null;
     const sourceModuleRecordId = text(payload, "sourceModuleRecordId");
     let traceReference = text(payload, "traceReference");
@@ -345,15 +346,15 @@ export async function POST(request: Request) {
       if (item.isRequired && (!row || !["pass", "fail"].includes(status))) return Response.json({ error: `نتیجه مشخصه «${item.criterion}» الزامی است.` }, { status: 400 });
       normalized.push({ item, value, status: status || "pass", notes: String(row?.notes || "").trim() });
     }
-    const rejectedQty = Number(payload.rejectedQty || 0);
+    const rejectedQty = inputNumber(payload.rejectedQty || 0);
     let visitData;
     try {
-      visitData = validateQcVisits(payload.visits ?? [{ inspectionDate: text(payload, "inspectionDate") || productionDate, inspectionTime: text(payload, "inspectionTime"), sampleSize: Number(payload.sampleSize) }], receivedQty, rejectedQty);
+      visitData = validateQcVisits(payload.visits ?? [{ inspectionDate: text(payload, "inspectionDate") || productionDate, inspectionTime: text(payload, "inspectionTime"), sampleSize: inputNumber(payload.sampleSize) }], receivedQty, rejectedQty);
     } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "ردیف بازرسی معتبر نیست." }, { status: 400 }); }
 
-    if(entityInspection && payload.sampleSize!==undefined && Number(payload.sampleSize)!==visitData.sampleSize)return Response.json({error:"تعداد کل نمونه باید با جمع نمونه نوبت‌ها برابر باشد."},{status:400});
+    if(entityInspection && payload.sampleSize!==undefined && inputNumber(payload.sampleSize)!==visitData.sampleSize)return Response.json({error:"تعداد کل نمونه باید با جمع نمونه نوبت‌ها برابر باشد."},{status:400});
     const acceptedQty = visitData.sampleSize - rejectedQty;
-    if (payload.acceptedQty !== undefined && Number(payload.acceptedQty) !== acceptedQty) {
+    if (payload.acceptedQty !== undefined && inputNumber(payload.acceptedQty) !== acceptedQty) {
       return Response.json({ error: "تعداد نمونه سالم باید برابر تعداد نمونه بازرسی‌شده منهای نمونه مردود باشد؛ این مقدار از کل بچ محاسبه نمی‌شود." }, { status: 400 });
     }
     const overall = normalized.some((row) => row.status === "fail") || rejectedQty > 0 ? "fail" : "pass";
@@ -389,7 +390,7 @@ export async function POST(request: Request) {
         receivedQty, visitData.sampleSize,
         acceptedQty, rejectedQty, overall, finalizeRelease ? 1 : 0, notes, user.id, user.displayName)];
     if (entityInspection) statements.push(d1.prepare(`UPDATE qc_inspections SET inventory_item_id=?,source_mold=?,repair_qty=?,repair_corrected_qty=?,scrap_details=? WHERE id=?`)
-      .bind(text(payload,"inventoryItemId"),text(payload,"sourceMold"),Number(payload.repairQty),Number(payload.repairCorrectedQty),JSON.stringify(payload.scrapDetails || []),inspectionId));
+      .bind(text(payload,"inventoryItemId"),text(payload,"sourceMold"),inputNumber(payload.repairQty),inputNumber(payload.repairCorrectedQty),JSON.stringify(payload.scrapDetails || []),inspectionId));
     if (reportId) statements.push(d1.prepare(`INSERT INTO qc_product_report_inspections(report_id,operation_name,revision,inspection_id,request_id,payload_hash,created_by_user_id)
       VALUES(?,?,?,?,?,?,?)`).bind(reportId,moduleName,reportRevision,inspectionId,reportRequestId,reportPayloadHash,user.id));
     visitData.visits.forEach((visit, index) => statements.push(d1.prepare(`INSERT INTO qc_inspection_visits (inspection_id, row_no, inspection_date, inspection_time, sample_size) VALUES (?, ?, ?, ?, ?)`).bind(inspectionId, index, visit.inspectionDate, visit.inspectionTime, visit.sampleSize)));

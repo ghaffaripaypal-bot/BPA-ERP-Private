@@ -343,7 +343,7 @@ export function LotTraceabilityView() {
         </button>
         <div className="lot-recent" aria-label="Lotهای اخیر">
           <b>Lotهای اخیر</b>
-          {recentLots.slice(0,6).map(row => <button key={row.lot} type="button" className="secondary" dir="ltr" onClick={() => {setQuery(row.lot);void load(row.lot);}}>{row.lot}</button>)}
+          {recentLots.slice(0,6).map(row => <button key={row.lot} type="button" className="secondary" dir="ltr" onClick={() => {setQuery(row.lot);void load(row.lot);}}><bdi dir="ltr">{row.lot}</bdi></button>)}
           {!recentLots.length && !loading && !error && <span>هنوز Lot ثبت نشده است.</span>}
         </div>
         <DataFeedback loading={loading} error={error} label="مسیر Lot" onRetry={() => load(query.trim())} />

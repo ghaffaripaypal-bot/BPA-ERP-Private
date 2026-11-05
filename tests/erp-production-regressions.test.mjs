@@ -63,6 +63,7 @@ async function route(name) {
     .replaceAll('"../../../db/audit"', JSON.stringify(url("export const writeAudit = async () => {};")))
     .replaceAll('"../../data/factory-source-data"', JSON.stringify(url(compile(await readFile(new URL("app/data/factory-source-data.ts", root), "utf8")))));
   source = source.replace(/["'](\.\.\/\.\.\/lib\/[^"']+\.mjs)["']/g, (_, rel) => JSON.stringify(new URL(rel, new URL(`app/api/${name}/route.ts`, root)).href));
+  source = source.replaceAll('"../../../db/personnel-source.mjs"', JSON.stringify(new URL('db/personnel-source.mjs', root).href));
   source = source.replaceAll('"../../../db/purchase-review-reminders.mjs"', JSON.stringify(new URL('db/purchase-review-reminders.mjs', root).href));
   source=source.replaceAll('"../../../db/purchase-stage-reminders.mjs"',JSON.stringify(new URL('db/purchase-stage-reminders.mjs',root).href)).replaceAll('"../../../db/purchase-stage-reminders"',JSON.stringify(url('export const currentPurchaseStageReminderForUser=async()=>false;')));
   if (name === "qc-inspections") source = source.replace('import incomingSeedData from "./incoming-seeds.generated.json";', `const incomingSeedData = ${await readFile(new URL("app/api/qc-inspections/incoming-seeds.generated.json", root), "utf8")};`);

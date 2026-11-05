@@ -1,4 +1,6 @@
 "use client";
+import {NumericInput} from '../NumericInput';
+import {formatLocalNumber} from '../../lib/locale-format.mjs';
 import {authorizedPrint} from '../../lib/access-output-client.mjs';
 
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
@@ -405,7 +407,7 @@ export function PackagingView({
           <div className="fields four">
             <label>
               تعداد تحویلی از مونتاژ
-              <input
+              <NumericInput
                 name="deliveredQty"
                 type="number"
                 min="1"
@@ -415,7 +417,7 @@ export function PackagingView({
             </label>
             <label>
               تعداد بسته‌بندی‌شده
-              <input
+              <NumericInput
                 type="number"
                 min="1"
                 max={
@@ -435,7 +437,7 @@ export function PackagingView({
             </label>
             <label>
               مرجوعی بسته‌بندی به مونتاژ
-              <input name="returnedToAssemblyQty"
+              <NumericInput name="returnedToAssemblyQty"
                 type="number"
                 min="0"
                 value={returnedToAssemblyQty || ""}
@@ -457,11 +459,11 @@ export function PackagingView({
           <div className="fields four">
             <label>
               جعبه مصرفی
-              <input name="boxConsumedQty" type="number" min="0" value={automaticConsumption.boxConsumedQty} readOnly />
+              <NumericInput name="boxConsumedQty" type="number" min="0" value={automaticConsumption.boxConsumedQty} readOnly />
             </label>
             <label>
               ضایعات جعبه
-              <input name="boxScrapQty" type="number" min="0" />
+              <NumericInput name="boxScrapQty" type="number" min="0" />
             </label>
             <p className="notice">کارتن و لیبل کارتن در مرحله قوام‌زاده و از موجودی انبار خودش مصرف می‌شود.</p>
           </div>
@@ -497,7 +499,7 @@ export function PackagingView({
                             </small>
                           </td>
                           <td data-label="مصرف استاندارد">
-                            {line.quantity} {line.unit}
+                            {displayDigits(line.quantity)} {line.unit}
                           </td>
                           <td data-label="نوع و موجودی واقعی">
                             <select
@@ -524,7 +526,7 @@ export function PackagingView({
                             </select>
                           </td>
                           <td data-label="مصرف واقعی">
-                            <input
+                            <NumericInput
                               className="table-input"
                               type="number"
                               min="0.001"

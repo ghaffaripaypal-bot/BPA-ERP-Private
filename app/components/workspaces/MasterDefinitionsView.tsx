@@ -1,4 +1,5 @@
 "use client";
+import {NumericInput} from '../NumericInput';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
 import {ReportSourceLink} from '../../components/ReportSourceLink';
@@ -340,7 +341,7 @@ export function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUse
           </label>
           <label>
             ترتیب نمایش (عدد کمتر، بالاتر)
-            <input
+            <NumericInput
               name="sortOrder"
               type="number"
               min="0"

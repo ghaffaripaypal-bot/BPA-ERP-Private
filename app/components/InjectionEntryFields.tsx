@@ -1,4 +1,5 @@
 "use client";
+import {NumericInput} from './NumericInput';
 import {useEffect,useState,type ChangeEvent} from 'react';
 import {normalizeSelectSearch} from '../lib/select-search.mjs';
 
@@ -6,7 +7,7 @@ import {normalizeSelectSearch} from '../lib/select-search.mjs';
 export function GramWeightField({name,label,required=false,maxKg,defaultKg=0}:{name:string;label:string;required?:boolean;maxKg?:number;defaultKg?:number}) {
   const [grams,setGrams]=useState(defaultKg ? String(Math.round(defaultKg*1e9)/1e6) : '');
   const kg=grams===''?'':String(Math.round(Number(grams)*1000)/1e6);
-  return <label>{label} (گرم)<input aria-label={`${label} (گرم)`} name={`${name}Grams`} type="number" inputMode="decimal" min={required?'0.001':'0'} max={maxKg===undefined?undefined:Math.round(maxKg*1e6)/1000} step="0.001" value={grams} onChange={event=>setGrams(event.target.value)} required={required}/><input type="hidden" name={name} value={kg}/></label>;
+  return <label>{label} (گرم)<NumericInput aria-label={`${label} (گرم)`} name={`${name}Grams`} type="number" inputMode="decimal" min={required?'0.001':'0'} max={maxKg===undefined?undefined:Math.round(maxKg*1e6)/1000} step="0.001" value={grams} onChange={event=>setGrams(event.target.value)} required={required}/><input type="hidden" name={name} value={kg}/></label>;
 }
 
 type Definition={id:string;category:string;code:string;name:string;isActive:boolean|number;sortOrder:number};

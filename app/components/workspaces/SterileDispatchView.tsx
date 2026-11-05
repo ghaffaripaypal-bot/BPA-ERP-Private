@@ -1,4 +1,5 @@
 "use client";
+import {NumericInput} from '../NumericInput';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
 import {ReportSourceLink} from '../../components/ReportSourceLink';
@@ -312,7 +313,7 @@ export function SterileDispatchView({
             </label>
             <label>
               تعداد خروج
-              <input
+              <NumericInput
                 name="quantity"
                 type="number"
                 min={selectedItem?.unit === "عدد" ? 1 : 0.001}

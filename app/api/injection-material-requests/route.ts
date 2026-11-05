@@ -1,3 +1,4 @@
+import {inputNumber} from '../../lib/locale-format.mjs';
 import { deliverInjectionMaterial, stockQuantity, shiftMass } from "../../lib/injection-material-delivery.mjs";
 import {injectionSourceOrderGuards} from '../../lib/injection-supply.mjs';
 import { getD1 } from "../../../db";
@@ -27,7 +28,7 @@ async function data(d1: D1Database) {
 }
 
 function value(payload: Record<string, unknown>, key: string) { return String(payload[key] ?? "").trim(); }
-function amount(payload: Record<string, unknown>, key: string) { return Math.max(0, Number(payload[key]) || 0); }
+function amount(payload: Record<string, unknown>, key: string) { return Math.max(0, inputNumber(payload[key]) || 0); }
 
 export async function GET(request: Request) {
   try { const user=await requireSessionUser(request); await requireRolePermission(user,'warehouse:injection','view');

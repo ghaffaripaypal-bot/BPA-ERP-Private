@@ -1,4 +1,5 @@
 "use client";
+import {NumericInput} from '../NumericInput';
 import {authorizedPrint} from '../../lib/access-output-client.mjs';
 
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
@@ -1239,7 +1240,7 @@ export function QcInspectionsView({
 
             <label>
               تعداد دریافتی
-              <input
+              <NumericInput
                 key={
                   selectedModuleSource?.id || selectedRelease?.id || incomingProductName || "incoming-qty"
                 }
@@ -1267,7 +1268,7 @@ export function QcInspectionsView({
           <div className="fields three">
             <label>
               تعداد ردشده
-              <input
+              <NumericInput
                 name="rejectedQty"
                 type="number"
                 min="0"
@@ -1352,7 +1353,7 @@ export function QcInspectionsView({
                         <td>
                           {item.resultType === "number" ? (
                             <div>
-                              <input
+                              <NumericInput
                                 type="number"
                                 step="any"
                                 value={row.resultValue}
@@ -1518,11 +1519,11 @@ export function QcInspectionsView({
                 </label>
                 <label>
                   حداقل
-                  <input name="minValue" type="number" step="any" />
+                  <NumericInput name="minValue" type="number" step="any" />
                 </label>
                 <label>
                   حداکثر
-                  <input name="maxValue" type="number" step="any" />
+                  <NumericInput name="maxValue" type="number" step="any" />
                 </label>
               </div>
               <button className="secondary" disabled={saving}>{saving ? "در حال ذخیره…" : "افزودن مشخصه"}</button>
@@ -1792,7 +1793,7 @@ export function QcInspectionsView({
                   key={`trace-${inspection.id}`}
                   href={`/?view=lot-traceability&lot=${encodeURIComponent(inspection.lotNumber)}`}
                 >
-                  {inspection.inspectionNo} · Lot {inspection.lotNumber}
+                  {inspection.inspectionNo} · Lot <bdi dir="ltr">{inspection.lotNumber}</bdi>
                 </a>
               ))}
           </div>

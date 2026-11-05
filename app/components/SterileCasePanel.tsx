@@ -1,4 +1,5 @@
 "use client";
+import {formatEventTime} from '../lib/locale-format.mjs';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {DetailDrawer} from './DetailDrawer';
 import {OperationRecovery} from './OperationRecovery';
@@ -12,10 +13,7 @@ type CaseEvent={id:string;eventType:string;detailsJson:string;createdByName:stri
 type CaseDetail={id:string;dispatchNo:string;itemName:string;quantity:number;unit:string;lotNumber:string;destinationName:string;status:string;documents:Document[];events:CaseEvent[];missingDocuments:string[]};
 type Attachment={data:string;name:string;size:number;type:string};
 const number=(n:number)=>new Intl.NumberFormat('fa-IR').format(n);
-function timestamp(value:string){
- const parsed=new Date(/[Zz]$|[+-]\d{2}:\d{2}$/.test(value)?value:value.replace(' ','T')+'Z');
- return Number.isFinite(parsed.getTime())?new Intl.DateTimeFormat('fa-IR',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Tehran'}).format(parsed):value;
-}
+const timestamp=(value:string)=>formatEventTime(value);
 function documentLabel(type:string){return sterileDocumentTypes[type as keyof typeof sterileDocumentTypes]||'مدرک تکمیلی';}
 function eventLabel(event:CaseEvent){
  if(event.eventType==='closed')return 'پرونده با مدارک کامل بسته شد';

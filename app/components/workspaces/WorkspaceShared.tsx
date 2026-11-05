@@ -128,6 +128,7 @@ import {watchIdleSession} from '../../lib/idle-session.mjs';
 import {BomCalculationWarning} from '../../components/BomCalculationWarning';
 import {safeBomAmount} from '../../lib/bom-amount.mjs';
 import { bomReadiness } from "../../lib/definition-readiness.mjs";
+import {formatLocalNumber,latinDigits} from '../../lib/locale-format.mjs';
 import { parseIntegerInput } from "../../lib/integer-input.mjs";
 import { buildModuleContext, moduleReturnParts, moduleWasteParts, modulePartLabel, previousModuleSources, parseReturnDetails, updateDetailRow, qualityYield, belongsToModule as matchesBomModule } from "../../lib/module-context.mjs";
 import {SupportWorkFields,emptySupportWork} from '../../components/SupportWorkFields';
@@ -757,7 +758,7 @@ export function IntegerInput({
   const raw = editing ?? (controlled ? String(value ?? "") : internal);
   const parsed = parseIntegerInput(raw, min);
   const invalid = !parsed.valid;
-  const display = focused || invalid ? raw : parsed.empty ? "" : Number(parsed.value).toLocaleString("en-US");
+  const display = focused || invalid ? raw : parsed.empty ? "" : formatLocalNumber(Number(parsed.value));
   return (
     <>
       <input
@@ -772,7 +773,7 @@ export function IntegerInput({
         placeholder={placeholder}
         onFocus={(event) => {
           setFocused(true);
-          if (parsed.valid) setEditing(parsed.text);
+          if (parsed.valid) setEditing(display);
           event.currentTarget.select();
         }}
         onBlur={() => { setFocused(false); if (parsed.valid) setEditing(null); }}
@@ -815,7 +816,7 @@ export function userCan(user:FactoryUser,viewId:View,action:'record'|'edit'|'app
 
 
 export const formatNumber = (value: number) =>
-  new Intl.NumberFormat("fa-IR").format(value || 0);
+  formatLocalNumber(value || 0);
 
 
 
@@ -959,7 +960,7 @@ export function JalaliDatePicker({
   useEffect(() => {
     const field=dateInput.current,form=field?.form;
     if(!form || !name)return;
-    const canonicalize=(event:FormDataEvent)=>{if(event.formData.has(name))event.formData.set(name,String(field?.value || "").replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))));};
+    const canonicalize=(event:FormDataEvent)=>{if(event.formData.has(name))event.formData.set(name,latinDigits(field?.value || ""));};
     form.addEventListener("formdata",canonicalize);return ()=>form.removeEventListener("formdata",canonicalize);
   },[name]);
   const normalizedDefault = normalizeJalaliDate(

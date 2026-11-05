@@ -1,3 +1,4 @@
+import {formatLocalNumber} from '../app/lib/locale-format.mjs';
 import {readAppPageSource} from './helpers/app-page-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,7 +21,7 @@ const moneyFields={lunchCost:1234567,disciplinaryFine:2000000,performanceFine:30
 function harness({entry:apiEntry,mutate:apiMutate}={}){
  const state={writes:[],error:'',saving:false,bytes:null,period:'1405/07'};
  const entry=apiEntry||{id:'SYNTHETIC',personnelId:'P1',personnelName:'شخص ساختگی',periodLabel:'1405/07',workDays:23,overtimeMinutes:95,undertimeMinutes:17,dailyReportFine:2000000,grossPay:24000000,totalDeductions:5999999,advanceSequence:2,...moneyFields};
- const context={...money,Error,console,payrollComplete:true,periodLabel:'1405/07',visibleEntries:[entry],personnel:[],reconciliationRows:[],recordedWorkDays:row=>row.workDays,loadXlsx:async()=>XLSX,setPeriodLabel(value){state.period=value;},setSaving(value){state.saving=value;},setError(value){state.error=value;},setMessage(){},async mutate(payload){state.writes.push(payload);if(apiMutate)return apiMutate(payload);return {matchedRows:1,totalRows:1};},async writeRtlWorkbook(workbook){state.bytes=XLSX.write(workbook,{type:'buffer',bookType:'xlsx'});}};
+ const context={formatLocalNumber,...money,Error,console,payrollComplete:true,periodLabel:'1405/07',visibleEntries:[entry],personnel:[],reconciliationRows:[],recordedWorkDays:row=>row.workDays,loadXlsx:async()=>XLSX,setPeriodLabel(value){state.period=value;},setSaving(value){state.saving=value;},setError(value){state.error=value;},setMessage(){},async mutate(payload){state.writes.push(payload);if(apiMutate)return apiMutate(payload);return {matchedRows:1,totalRows:1};},async writeRtlWorkbook(workbook){state.bytes=XLSX.write(workbook,{type:'buffer',bookType:'xlsx'});}};
  vm.runInNewContext(code,context);
  const importBytes=async bytes=>{await context.runImport({name:'حقوق مهر 1405.xlsx',arrayBuffer:async()=>bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength)});return state;};
  return{state,entry,importBytes,async importMatrix(matrix,sheetName="مهر"){const workbook=XLSX.utils.book_new();XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet(matrix),sheetName);return importBytes(XLSX.write(workbook,{type:'buffer',bookType:'xlsx'}));},export:context.runExport};

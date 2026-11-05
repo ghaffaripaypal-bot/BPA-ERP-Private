@@ -1,3 +1,4 @@
+import {inputNumber} from '../../lib/locale-format.mjs';
 import {inheritedPackagingLot} from '../../lib/packaging-lot.mjs';
 import {warehouseActionScope} from "../../../db/warehouse-access";
 import {PHYSICAL_PACKAGING_VERSION,splitPhysicalPackaging,packagingFreeStockGuard,validateDeferredPackagingLines} from '../../lib/physical-packaging-policy.mjs';
@@ -135,15 +136,15 @@ export async function POST(request: Request) {
     return await operation.run(async()=>{
     const sourceReleaseId = String(payload.sourceReleaseId || "").trim();
     const packagingDate = String(payload.packagingDate || "").trim();
-    const packedQty = Number(payload.packedQty);
-    const returnedToAssemblyQty = Number(payload.returnedToAssemblyQty ?? 0);
+    const packedQty = inputNumber(payload.packedQty);
+    const returnedToAssemblyQty = inputNumber(payload.returnedToAssemblyQty ?? 0);
     if (!Number.isSafeInteger(packedQty) || packedQty <= 0 || !Number.isSafeInteger(returnedToAssemblyQty) || returnedToAssemblyQty < 0) return Response.json({error:"تعداد بسته‌بندی و مرجوعی به مونتاژ باید عدد صحیح معتبر باشد."},{status:400});
-    if (Number(payload.scrapQty || 0) !== 0) return Response.json({error:"ثبت ضایعات بسته‌بندی جدید غیرفعال است؛ تعداد شمارش‌شده را در مرجوعی به مونتاژ وارد کنید."},{status:400});
+    if (inputNumber(payload.scrapQty || 0) !== 0) return Response.json({error:"ثبت ضایعات بسته‌بندی جدید غیرفعال است؛ تعداد شمارش‌شده را در مرجوعی به مونتاژ وارد کنید."},{status:400});
     const scrapQty = 0;
-    const deliveredQty = Number(payload.deliveredQty ?? packedQty + returnedToAssemblyQty);
+    const deliveredQty = inputNumber(payload.deliveredQty ?? packedQty + returnedToAssemblyQty);
     if (!Number.isSafeInteger(deliveredQty) || deliveredQty < 0) return Response.json({error:"تعداد تحویلی باید عدد صحیح نامنفی باشد."},{status:400});
     const discrepancyQty = deliveredQty - packedQty - returnedToAssemblyQty;
-    const boxScrapQty=Number(payload.boxScrapQty || 0),cartonScrapQty=Number(payload.cartonScrapQty || 0);
+    const boxScrapQty=inputNumber(payload.boxScrapQty || 0),cartonScrapQty=inputNumber(payload.cartonScrapQty || 0);
     if([payload.boxScrapQty,payload.cartonScrapQty].some(value=>typeof value==='boolean') || !Number.isSafeInteger(boxScrapQty) || boxScrapQty<0 || !Number.isSafeInteger(cartonScrapQty) || cartonScrapQty<0)
       return Response.json({error:'تعداد ضایعات جعبه و کارتن باید عدد صحیح نامنفی باشد.'},{status:400});
     const inputConsumptions = Array.isArray(payload.consumptions) ? payload.consumptions as ConsumptionInput[] : [];

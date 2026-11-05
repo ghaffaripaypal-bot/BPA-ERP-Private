@@ -1,3 +1,4 @@
+import {formatLocalNumber} from '../app/lib/locale-format.mjs';
 import {readAppPageSource} from './helpers/app-page-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -41,7 +42,7 @@ async function scenario({name,agreed=0,suffix='',values=four,omit=false,unit,rep
   const columns=[['نام و نام خانوادگی','شخص ساختگی'],['شماره پرسنلی','MAP97'],['روزهای کارکرد',30],['حقوق دریافتی',999],['ساعات اضافه کاری',95/60],['کسر کار دقیقه',17],['کسر بیمه تکمیلی',200000],['پاداش تشویقی',400000],['هزینه ناهار',10000],['جریمه انضباطی',20000],['جریمه عملکرد',30000],['پاداش عملکرد',500000],['کسر مساعده',40000],['سایر کسورات',50000],...omit?[]:Object.entries(values).map(([key,value])=>[headers[key]+(unit?` (${unit})`:suffix),value])];
   const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([columns.map(x=>x[0]),columns.map(x=>x[1])]),unit?'آبان':'مهر');const bytes=XLSX.write(wb,{type:'buffer',bookType:'xlsx'});
   const state={payloads:[],error:'',period:'1405/07',status:null};
-  const context={...money,Error,console,periodLabel:'1405/07',setPeriodLabel(v){state.period=v;},setSaving(){},setError(v){state.error=v;},setMessage(){},loadXlsx:async()=>XLSX,mutate:async payload=>{state.payloads.push(JSON.parse(JSON.stringify(payload)));const response=await fixture.post(api,payload);state.status=response.status;assert.equal(response.status,200,await response.clone().text());return (await response.json()).operationSummary;}};
+  const context={formatLocalNumber,...money,Error,console,periodLabel:'1405/07',setPeriodLabel(v){state.period=v;},setSaving(){},setError(v){state.error=v;},setMessage(){},loadXlsx:async()=>XLSX,mutate:async payload=>{state.payloads.push(JSON.parse(JSON.stringify(payload)));const response=await fixture.post(api,payload);state.status=response.status;assert.equal(response.status,200,await response.clone().text());return (await response.json()).operationSummary;}};
   vm.runInNewContext(code,context);const run=()=>context.runImport({name:'حقوق خارجی 1405.xlsx',arrayBuffer:async()=>bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength)});
   await run();const after=read();
   if(unit){assert.equal(state.payloads.length,0);assert.match(state.error,/واحد ستون.*ریال/);assert.equal(state.period,'1405/07');assert.deepEqual(after,before);}

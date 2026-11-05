@@ -1,3 +1,4 @@
+import {formatLocalNumber} from '../app/lib/locale-format.mjs';
 import {readAppPageSource} from './helpers/app-page-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -74,7 +75,7 @@ test('actual downloadable template binary to actual importer to real API preserv
  db.exec("INSERT INTO personnel(id,personnel_no,full_name,agreed_salary,service_route,bank_name,is_active) VALUES('TEMPLATE','TEMPLATE','شخص ساختگی',30000000,'route','preserved-bank',1)");
  db.exec("INSERT INTO daily_report_penalties(id,user_id,personnel_id,report_date,period_label,ordinal,amount_rial,status,created_at) VALUES('TEMPLATE-FINE','TEMPLATE-USER','TEMPLATE','2026-10-19','1405/07',1,2000000,'posted','synthetic-local-only')");
  const state={error:'',writes:[],bytes:null};
- const context={...money,PAYROLL_INPUT_COLUMNS,Error,periodLabel:'1405/07',setPeriodLabel(){},setSaving(){},setError(v){state.error=v;},setMessage(){},loadXlsx:async()=>XLSX,writeRtlWorkbook:async workbook=>{state.bytes=XLSX.write(workbook,{type:'buffer',bookType:'xlsx'});},mutate:async payload=>{state.writes.push(payload);const res=await fixture.post(api,payload);assert.equal(res.status,200,await res.clone().text());return (await res.json()).operationSummary;}};
+ const context={formatLocalNumber,...money,PAYROLL_INPUT_COLUMNS,Error,periodLabel:'1405/07',setPeriodLabel(){},setSaving(){},setError(v){state.error=v;},setMessage(){},loadXlsx:async()=>XLSX,writeRtlWorkbook:async workbook=>{state.bytes=XLSX.write(workbook,{type:'buffer',bookType:'xlsx'});},mutate:async payload=>{state.writes.push(payload);const res=await fixture.post(api,payload);assert.equal(res.status,200,await res.clone().text());return (await res.json()).operationSummary;}};
  vm.runInNewContext(code,context);await context.download();assert.ok(state.bytes.length>1000);
  const workbook=XLSX.read(state.bytes,{type:'buffer'}),sheet=workbook.Sheets[workbook.SheetNames[0]];
  assert.equal(XLSX.utils.sheet_to_json(sheet,{header:1}).length,1);

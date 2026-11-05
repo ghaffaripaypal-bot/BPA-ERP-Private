@@ -1,3 +1,4 @@
+import * as localeFormat from '../app/lib/locale-format.mjs';
 import * as reportTime from '../app/lib/report-time.mjs';
 import * as performance from '../app/lib/report-performance.mjs';
 import * as penalties from '../app/lib/daily-report-penalties.mjs';
@@ -22,7 +23,7 @@ function fixture(){
  const files=new Map();const bucket={async head(key){return files.get(key)||null;},async get(key){const f=files.get(key);return f?{...f,body:'FILE',writeHttpMetadata(h){h.set('Content-Type','application/pdf');}}:null;},async put(key,_body,options){files.set(key,{size:100,...options});}};
  const auth={requireSessionUser:async()=>{if(!user)throw Error('AUTH_REQUIRED');return user;},requireRolePermission:async()=>{if(deny)throw Error('ROLE_PERMISSION_DENIED');},hasRolePermission:async(_u,_v,action)=>!deny&&!(action==='approve'&&approveDenied),canCreatePurchaseRequest:()=>true};
  const daily=module('db/daily-work-reports.ts',{'../app/lib/daily-work-report.mjs':fixtureHelpers,'../app/lib/daily-report-penalties.mjs':penalties});
- const mocks={'../../lib/report-time.mjs':reportTime,'../../lib/sterile-case.mjs':sterileCase,'../../lib/report-performance.mjs':performance,'cloudflare:workers':{env:{BPA_FILES:bucket}},'../../../db':{getD1:()=>adapter},'../../../db/auth':auth,'../../../db/daily-work-reports':daily,'../../lib/daily-work-report.mjs':fixtureHelpers,'../../lib/operation-payload.mjs':hashes};
+ const mocks={'../../lib/locale-format.mjs':localeFormat,'../../lib/report-time.mjs':reportTime,'../../lib/sterile-case.mjs':sterileCase,'../../lib/report-performance.mjs':performance,'cloudflare:workers':{env:{BPA_FILES:bucket}},'../../../db':{getD1:()=>adapter},'../../../db/auth':auth,'../../../db/daily-work-reports':daily,'../../lib/daily-work-report.mjs':fixtureHelpers,'../../lib/operation-payload.mjs':hashes};
  let smsCalls=[],smsResult={sent:true,provider:'test'};const reminders=module('db/daily-report-reminders.ts',{'./sms':{sendWorkflowSms:async(...args)=>{smsCalls.push(args);return smsResult;}},'./daily-work-reports':daily,'../app/lib/daily-work-report.mjs':fixtureHelpers});
  const api=module('app/api/daily-reports/route.ts',mocks);
  const fileApi=module('app/api/files/route.ts',{...mocks,'../../../db/purchase-access':{purchaseReadScope:async()=>({sql:'1',args:[]})},'../../lib/appearance.mjs':{ownsBackground:()=>false}});

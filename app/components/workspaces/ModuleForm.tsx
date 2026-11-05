@@ -1,4 +1,6 @@
 "use client";
+import {formatBusinessTime} from '../../lib/locale-format.mjs';
+import {NumericInput} from '../NumericInput';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
 import {ReportSourceLink} from '../../components/ReportSourceLink';
@@ -598,7 +600,7 @@ export function ModuleForm({
       <OperationRecovery endpoint="/api/module-records" userId={currentUser.id} canCancel={false} onResolved={onSaved} />
       <div className="welcome-row compact"><div><p className="eyebrow">{userCan(currentUser,'module','edit')?'گزارش و ویرایش سوابق ماژول':'ثبت آمار ماژول · فقط مشاهده'}</p><h1>گزارش آمار ماژول</h1><p className="muted">{userCan(currentUser,'module','edit')?'ویرایش سوابق با حفظ تاریخچه فعال است؛ ثبت تازه برای این نقش غیرفعال است.':'نقش شما فقط اجازهٔ مشاهده دارد؛ ثبت و ویرایش برای این نقش غیرفعال است.'}</p></div><span className="draft-chip">{userCan(currentUser,'module','edit')?'● ویرایش با مجوز':'● فقط مشاهده'}</span></div>
       <div className="notice"><div className="pulse" /><span>ثبت تازه برای این نقش بسته است؛ ویرایش سوابق فقط با مجوز ویرایش همین بخش فعال است.</span></div>
-      <article className="panel table-panel"><div className="panel-head"><div><h3>آخرین ثبت‌های ماژول</h3><p>تاریخچهٔ قابل مشاهده برای این نقش</p></div><span className="badge blue">{historyLoading ? "در حال دریافت…" : historyError ? "دریافت ناموفق" : `${formatNumber(records.length)} ردیف`}</span></div><div className="table-wrap module-readonly-table"><SortableTable className="mobile-card-table"><thead><tr><th>تاریخ</th><th>محصول / ماژول</th><th>اپراتور</th><th>تعداد کل</th><th>سالم</th><th>شیفت</th><th>مرجوعی / ضایعات قطعات</th>{userCan(currentUser,'module','edit')&&<th>ویرایش / سابقه</th>}</tr></thead><tbody>{records.length ? records.map((record) => <tr key={record.id}><td data-label="تاریخ">{displayDigits(record.workDate)}</td><td data-label="محصول / ماژول">{record.productName} · {record.moduleName}{isStatisticsRecord(record)&&<ProductionConsumptionStatus record={record}/>}<OperationDetails value={record.operationDetails} /></td><td data-label="اپراتور">{record.operatorName}{record.helpers?.map(helper => <small className="table-subline" key={helper.personnelId}>کمکی: {helper.name} · {helper.startTime} تا {helper.endTime} · {formatNumber(helper.actualMinutes)} دقیقه</small>)}</td><td data-label="تعداد کل">{formatNumber(record.totalCount)}</td><td data-label="سالم">{formatNumber(record.healthyCount)}</td><td data-label="شیفت">{record.shift}</td><td data-label="مرجوعی / ضایعات قطعات"><details><summary>مشاهده جزئیات</summary>{parseReturnDetails(record.previousModuleReturnDetails).map((row, i) => <p key={`return-${i}`}>مرجوعی: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}{(record.wasteRows || []).map((row, i) => <p key={`waste-${i}`}>ضایعات: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}</details></td>{userCan(currentUser,'module','edit')&&<td data-label="ویرایش / سابقه"><ProductionRecordEditor record={record} type="module" userId={currentUser.id} onSaved={onSaved} DatePicker={JalaliDatePicker} catalog={{products,revisions,bomLines,personnel:assemblyOperators,shifts}}/><ProductionEditHistory record={record}/></td>}</tr>) : <tr><td colSpan={userCan(currentUser,'module','edit')?8:7} className="empty-cell">{historyLoading ? "در حال دریافت سوابق…" : historyError ? "دریافت سوابق ناموفق بود؛ از دکمه تلاش دوباره استفاده کنید." : "هنوز رکوردی برای نمایش وجود ندارد."}</td></tr>}</tbody></SortableTable></div></article>
+      <article className="panel table-panel"><div className="panel-head"><div><h3>آخرین ثبت‌های ماژول</h3><p>تاریخچهٔ قابل مشاهده برای این نقش</p></div><span className="badge blue">{historyLoading ? "در حال دریافت…" : historyError ? "دریافت ناموفق" : `${formatNumber(records.length)} ردیف`}</span></div><div className="table-wrap module-readonly-table"><SortableTable className="mobile-card-table"><thead><tr><th>تاریخ</th><th>محصول / ماژول</th><th>اپراتور</th><th>تعداد کل</th><th>سالم</th><th>شیفت</th><th>مرجوعی / ضایعات قطعات</th>{userCan(currentUser,'module','edit')&&<th>ویرایش / سابقه</th>}</tr></thead><tbody>{records.length ? records.map((record) => <tr key={record.id}><td data-label="تاریخ">{displayDigits(record.workDate)}</td><td data-label="محصول / ماژول">{record.productName} · {record.moduleName}{isStatisticsRecord(record)&&<ProductionConsumptionStatus record={record}/>}<OperationDetails value={record.operationDetails} /></td><td data-label="اپراتور">{record.operatorName}{record.helpers?.map(helper => <small className="table-subline" key={helper.personnelId}>کمکی: {helper.name} · {formatBusinessTime(helper.startTime)} تا {formatBusinessTime(helper.endTime)} · {formatNumber(helper.actualMinutes)} دقیقه</small>)}</td><td data-label="تعداد کل">{formatNumber(record.totalCount)}</td><td data-label="سالم">{formatNumber(record.healthyCount)}</td><td data-label="شیفت">{record.shift}</td><td data-label="مرجوعی / ضایعات قطعات"><details><summary>مشاهده جزئیات</summary>{parseReturnDetails(record.previousModuleReturnDetails).map((row, i) => <p key={`return-${i}`}>مرجوعی: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}{(record.wasteRows || []).map((row, i) => <p key={`waste-${i}`}>ضایعات: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}</details></td>{userCan(currentUser,'module','edit')&&<td data-label="ویرایش / سابقه"><ProductionRecordEditor record={record} type="module" userId={currentUser.id} onSaved={onSaved} DatePicker={JalaliDatePicker} catalog={{products,revisions,bomLines,personnel:assemblyOperators,shifts}}/><ProductionEditHistory record={record}/></td>}</tr>) : <tr><td colSpan={userCan(currentUser,'module','edit')?8:7} className="empty-cell">{historyLoading ? "در حال دریافت سوابق…" : historyError ? "دریافت سوابق ناموفق بود؛ از دکمه تلاش دوباره استفاده کنید." : "هنوز رکوردی برای نمایش وجود ندارد."}</td></tr>}</tbody></SortableTable></div></article>
       {dialogNode}
     </section>
   );
@@ -697,7 +699,7 @@ export function ModuleForm({
             <label>
               شیفت
               <select name="shift" defaultValue={shifts.find((shift) => Boolean(shift.isActive))?.code || "1"}>
-                {shifts.filter((shift) => Boolean(shift.isActive)).map((shift) => <option value={shift.code} key={shift.id}>{shift.name} · {shift.startTime} تا {shift.endTime}</option>)}
+                {shifts.filter((shift) => Boolean(shift.isActive)).map((shift) => <option value={shift.code} key={shift.id}>{shift.name} · {formatBusinessTime(shift.startTime)} تا {formatBusinessTime(shift.endTime)}</option>)}
               </select>
             </label>
           </div>
@@ -716,7 +718,7 @@ export function ModuleForm({
                   <PersonnelPicker label="انتخاب نفر کمکی" value={helper.personnelId} people={assemblyOperators} disabled={saving}
                     unavailable={[operatorPersonnelId, ...helpers.filter(row => row.id !== helper.id).map(row => row.personnelId)]}
                     onChange={id => update({ personnelId: id })} />
-                  <label>توقف نفر کمکی (دقیقه)<input type="number" min="0" step="1" value={stop || ""} disabled={saving} onChange={event => update({ downtimeMinutes: Number(event.target.value) })} /></label>
+                  <label>توقف نفر کمکی (دقیقه)<NumericInput type="number" min="0" step="1" value={stop || ""} disabled={saving} onChange={event => update({ downtimeMinutes: Number(event.target.value) })} /></label>
                   <div className="time-field">شروع کمک<Time24Picker label="شروع کمک" required value={start} disabled={saving} onChange={value => update({ startTime: value })} /></div>
                   <div className="time-field">پایان کمک<Time24Picker label="پایان کمک" required value={end} disabled={saving} onChange={value => update({ endTime: value })} /></div>
                 </div>
@@ -835,7 +837,7 @@ export function ModuleForm({
             </div>
             <label>
               کارکرد مفید (دقیقه)
-              <input
+              <NumericInput
                 name="actualMinutes"
                 type="number"
                 value={actualMinutes}
@@ -848,7 +850,7 @@ export function ModuleForm({
           <div className="fields two">
             <label>
               مدت توقف (دقیقه)
-              <input
+              <NumericInput
                 name="downtimeMinutes"
                 type="number"
                 min="0"
@@ -1133,7 +1135,7 @@ export function ModuleForm({
                     <td>
                       <b>{record.moduleName}</b>{isStatisticsRecord(record)&&<ProductionConsumptionStatus record={record}/>}<OperationDetails value={record.operationDetails} /><ProductionEditHistory record={record}/>
                     </td>
-                    <td>{record.operatorName}{record.helpers?.map(helper => <small className="table-subline" key={helper.personnelId}>کمکی: {helper.name} · {helper.startTime} تا {helper.endTime} · {formatNumber(helper.actualMinutes)} دقیقه</small>)}</td>
+                    <td>{record.operatorName}{record.helpers?.map(helper => <small className="table-subline" key={helper.personnelId}>کمکی: {helper.name} · {formatBusinessTime(helper.startTime)} تا {formatBusinessTime(helper.endTime)} · {formatNumber(helper.actualMinutes)} دقیقه</small>)}</td>
                     <td>{formatNumber(record.totalCount)}</td>
                     <td className="green-text">
                       {formatNumber(record.healthyCount)}

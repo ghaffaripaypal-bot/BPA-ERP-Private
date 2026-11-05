@@ -25,7 +25,7 @@ export function ProductionProgressReport({product='',from='',to=''}:{product?:st
     <p className="form-hint">تأمین: مقدار تحویل قطعه از CR نسبت به نیاز BOM ثابت برنامه، به تفکیک قطعه و واحد. تولید: خروج محصول ثبت‌شده نسبت به هدف برنامه؛ این شاخص به معنی تأیید QC نیست. بازه بر مبنای تاریخ دستور اجرایی است؛ مقدار تولید، مجموع ثبت‌های همان دستور در تمام تاریخ‌هاست. وضعیت‌ها مستقیماً از اسناد خوانده می‌شوند.</p>
     {loading&&<p role="status">در حال دریافت…</p>}{error&&<p role="alert">{error}</p>}
     {data&&!loading&&!error&&<><p>نمایش {display(data.orders.length)} از {display(data.totalOrders)} برنامه اجرایی؛ سقف گزارش {display(data.limit)} برنامه اخیر.</p>
-      {data.orders.map(o=><details key={o.id}><summary><ReportSourceLink kind="order" id={o.id}>{o.orderCode}</ReportSourceLink> · {o.productName} · تولید {display(o.productionPercent)}٪ · {statusLabels[o.status]||o.status}</summary>
+      {data.orders.map(o=><details key={o.id}><summary><ReportSourceLink kind="order" id={o.id}><bdi dir="ltr">{o.orderCode}</bdi></ReportSourceLink> · {o.productName} · تولید {display(o.productionPercent)}٪ · {statusLabels[o.status]||o.status}</summary>
         <p>برنامه ماهانه: <ReportSourceLink kind="plan" id={o.planId}>{o.planCode||"—"}</ReportSourceLink> · تاریخ: {displayDigits(o.workDate)} · مسئول اجرا: {o.responsibleName||'ثبت نشده'} · آخرین فعالیت: {displayDigits(o.lastActivity)}</p>
         <p>هدف محصول: {display(o.plannedQty)} · خروج محصول ثبت‌شده: {display(o.producedQty)} · مانده تولید: {display(o.remainingQty)}</p>
         {o.supplyRequests.map(s=><p key={s.requestNo}>{s.requestNo} · {statusLabels[s.status]||s.status} · مسئول تحویل: {s.responsibleName||'ثبت نشده'}</p>)}

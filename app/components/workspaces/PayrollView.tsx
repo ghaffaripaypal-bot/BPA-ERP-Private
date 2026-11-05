@@ -1,4 +1,6 @@
 "use client";
+import {formatBusinessTime,latinDigits} from '../../lib/locale-format.mjs';
+import {NumericInput} from '../NumericInput';
 import {authorizedPrint} from '../../lib/access-output-client.mjs';
 
 import {mergeOperationalRows} from "../../lib/operational-pagination.mjs";
@@ -658,7 +660,7 @@ export function PayrollView({
         requestDate: form.get("requestDate"),
         amount: form.get("amount"),
         installmentCount: form.get("installmentCount"),
-        firstDeductionPeriod: form.get("firstDeductionPeriod"),
+        firstDeductionPeriod: latinDigits(form.get("firstDeductionPeriod")),
         notes: form.get("notes"),
       });
       markFormSaved(formElement);
@@ -1457,13 +1459,13 @@ export function PayrollView({
         <>
           <form id="payroll-advance-form" key={selectedAdvance?.id||`new-advance-${periodLabel}`} className="panel warehouse-form" onSubmit={saveAdvance}>
             <fieldset disabled={saving||(selectedAdvance?!permissions.canEditPersonnel:!permissions.canRecord)}><legend>مساعده پرسنل</legend>
-            <div className="panel-head"><div><h3>{selectedAdvance?"ویرایش مساعده":"ثبت مساعده پرسنل"}</h3><p>مبلغ هر قسط از مبلغ کل و تعداد اقساط محاسبه می‌شود. ویرایش، حقوق‌های قبلاً ثبت‌شده را خودکار تغییر نمی‌دهد.</p>{selectedAdvance&&<small>{selectedAdvance.advanceNo} — شماره و وضعیت مساعده حفظ می‌شود.</small>}</div></div>
+            <div className="panel-head"><div><h3>{selectedAdvance?"ویرایش مساعده":"ثبت مساعده پرسنل"}</h3><p>مبلغ هر قسط از مبلغ کل و تعداد اقساط محاسبه می‌شود. ویرایش، حقوق‌های قبلاً ثبت‌شده را خودکار تغییر نمی‌دهد.</p>{selectedAdvance&&<small><bdi dir="ltr">{selectedAdvance.advanceNo}</bdi> — شماره و وضعیت مساعده حفظ می‌شود.</small>}</div></div>
             <div className="fields four">
               <label>پرسنل<select name="personnelId" data-searchable-select="true" required defaultValue={selectedAdvance?.personnelId||""}><option value="">انتخاب پرسنل</option>{personnel.filter(person=>Boolean(person.isActive)||person.id===selectedAdvance?.personnelId).map(person=><option value={person.id} key={person.id}>{person.fullName} · {person.personnelNo}</option>)}</select></label>
               <JalaliDatePicker label="تاریخ مساعده" name="requestDate" defaultValue={selectedAdvance?.requestDate||todayJalali}/>
               <label>مبلغ مساعده (ریال)<input name="amount" type="text" inputMode="numeric" dir="ltr" required defaultValue={selectedAdvance?moneyEdit(String(selectedAdvance.amount)).text:""} onChange={event=>{const input=event.currentTarget,formatted=moneyEdit(input.value,input.selectionStart??input.value.length);input.setCustomValidity(formatted.valid?"":"مبلغ صحیح غیرمنفی وارد کنید.");if(formatted.valid){input.value=formatted.text;input.setSelectionRange(formatted.caret,formatted.caret);}}}/></label>
-              <label>تعداد اقساط<input name="installmentCount" type="number" min="1" max="36" defaultValue={selectedAdvance?.installmentCount||1} required/></label>
-              <label>اولین دوره کسر<input name="firstDeductionPeriod" defaultValue={selectedAdvance?.firstDeductionPeriod||periodLabel} pattern="1[34][0-9]{2}/(0[1-9]|1[0-2])" placeholder="۱۴۰۵/۰۵" required/></label>
+              <label>تعداد اقساط<NumericInput name="installmentCount" type="number" min="1" max="36" defaultValue={selectedAdvance?.installmentCount||1} required/></label>
+              <label>اولین دوره کسر<input name="firstDeductionPeriod" defaultValue={selectedAdvance?.firstDeductionPeriod||periodLabel} pattern="[1۱١][34۳۴٣٤][0-9۰-۹٠-٩]{2}/([0۰٠][1-9۱-۹١-٩]|[1۱١][0-2۰-۲٠-٢])" placeholder="۱۴۰۵/۰۵" required/></label>
               <label className="span-two">توضیحات<input name="notes" defaultValue={selectedAdvance?.notes||""} placeholder="علت، توافق یا توضیح تکمیلی"/></label>
             </div>
             <div className="form-actions"><button className="primary" disabled={saving}>{selectedAdvance?"ذخیره ویرایش مساعده":"ثبت مساعده"}</button>{selectedAdvance&&<button type="button" className="secondary" onClick={()=>void requestWorkspaceChange(workspaceRef.current,()=>setSelectedAdvance(null))}>انصراف از ویرایش</button>}</div>
@@ -1481,7 +1483,7 @@ export function PayrollView({
               <thead><tr><th>ردیف</th><th>شماره / تاریخ</th><th>پرسنل</th><th>مبلغ (ریال)</th><th>اقساط (ریال)</th><th>شروع کسر</th><th>وضعیت</th><th>توضیحات</th><th>عملیات</th></tr></thead>
               <tbody>{filteredAdvances.length?filteredAdvances.map((advance,index)=>(
                 <tr key={advance.id} data-advance-id={advance.id}>
-                  <td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="شماره / تاریخ"><b>{advance.advanceNo}</b><small className="table-subline">شناسه: <bdi dir="ltr">{advance.id}</bdi></small><small className="table-subline">{displayDigits(advance.requestDate)}</small></td>
+                  <td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="شماره / تاریخ"><b><bdi dir="ltr">{advance.advanceNo}</bdi></b><small className="table-subline">شناسه: <bdi dir="ltr">{advance.id}</bdi></small><small className="table-subline">{displayDigits(advance.requestDate)}</small></td>
                   <td data-label="پرسنل">{advance.personnelName}<small className="table-subline">{personnel.find(p=>p.id===advance.personnelId)?.personnelNo||"—"}</small></td>
                   <td data-label="مبلغ (ریال)">{formatNumber(advance.amount)} ریال</td><td data-label="اقساط (ریال)">{formatNumber(advance.installmentCount)} × {formatNumber(advance.installmentAmount)}</td><td data-label="شروع کسر">{displayDigits(advance.firstDeductionPeriod)}</td>
                   <td data-label="وضعیت"><span className={`status ${advance.status === "active" ? "pending" : advance.status === "settled" ? "done" : "rejected"}`}>{advance.status === "active" ? "فعال" : advance.status === "settled" ? "تسویه‌شده" : "لغوشده"}</span></td>
@@ -1681,7 +1683,7 @@ export function PayrollView({
                 </label>
                 <label>
                   حقوق توافق‌شده ماهانه (ریال)
-                  <input name="agreedSalary" type="number" min="0" defaultValue={selectedPerson?.agreedSalary || 0} />
+                  <NumericInput name="agreedSalary" type="number" min="0" defaultValue={selectedPerson?.agreedSalary || 0} />
                 </label>
                 <JalaliDatePicker
                   label="تاریخ شروع به کار"
@@ -1701,7 +1703,7 @@ export function PayrollView({
                 </label>
                 <label>
                   تعداد فرزند
-                  <input
+                  <NumericInput
                     name="childrenCount"
                     type="number"
                     min="0"
@@ -1946,7 +1948,7 @@ export function PayrollView({
               </div>
               <label>
                 استراحت (دقیقه)
-                <input
+                <NumericInput
                   name="breakMinutes"
                   type="number"
                   min="0"
@@ -1988,8 +1990,8 @@ export function PayrollView({
                     <tr key={shift.id}>
                       <td>{<bdi dir="ltr">{shift.code}</bdi>}</td>
                       <td>{shift.name}</td>
-                      <td>{shift.startTime}</td>
-                      <td>{shift.endTime}</td>
+                      <td>{formatBusinessTime(shift.startTime)}</td>
+                      <td>{formatBusinessTime(shift.endTime)}</td>
                       <td>{formatNumber(shift.breakMinutes)} دقیقه</td>
                       <td>
                         <button
@@ -2062,7 +2064,7 @@ export function PayrollView({
               </label>
               <label>
                 روزهای کارکرد
-                <input
+                <NumericInput
                   name="workDays"
                   type="number"
                   min="0"
@@ -2072,7 +2074,7 @@ export function PayrollView({
               </label>
               {canViewPayrollLeave?<><label>
                 مرخصی فایل (روز)
-                <input
+                <NumericInput
                   name="reportedLeaveDays"
                   type="number"
                   min="0"
@@ -2082,7 +2084,7 @@ export function PayrollView({
               </label>
               <label>
                 مرخصی فایل (دقیقه)
-                <input
+                <NumericInput
                   name="reportedLeaveMinutes"
                   type="number"
                   min="0"
@@ -2099,7 +2101,7 @@ export function PayrollView({
               </label></>:<p className="muted">به اطلاعات مرخصی این پرسنل دسترسی ندارید.</p>}
               <label>
                 حقوق پایه (ریال)
-                <input
+                <NumericInput
                   name="baseSalary"
                   type="number"
                   min="0"
@@ -2108,7 +2110,7 @@ export function PayrollView({
               </label>
               <label>
                 اضافه‌کار (دقیقه)
-                <input
+                <NumericInput
                   name="overtimeMinutes"
                   type="number"
                   min="0"
@@ -2117,7 +2119,7 @@ export function PayrollView({
               </label>
               <label>
                 مبلغ اضافه‌کار (ریال)
-                <input
+                <NumericInput
                   name="overtimeAmount"
                   type="number"
                   min="0"
@@ -2126,7 +2128,7 @@ export function PayrollView({
               </label>
               <label>
                 کسرکار (دقیقه)
-                <input
+                <NumericInput
                   name="undertimeMinutes"
                   type="number"
                   min="0"
@@ -2135,7 +2137,7 @@ export function PayrollView({
               </label>
               <label>
                 مبلغ کسرکار (ریال)
-                <input
+                <NumericInput
                   name="undertimeAmount"
                   type="number"
                   min="0"
@@ -2144,7 +2146,7 @@ export function PayrollView({
               </label>
               <label>
                 هزینه ناهار (ریال)
-                <input
+                <NumericInput
                   name="lunchCost"
                   type="number"
                   min="0"
@@ -2154,7 +2156,7 @@ export function PayrollView({
               <label>جریمهٔ خودکار گزارش روزانه (ریال)<input readOnly value={formatNumber(dailyReportPenalties.filter(f=>f.personnelId===(selectedEntry?.personnelId||payrollPersonId)&&f.periodLabel===(selectedEntry?.periodLabel||periodLabel)).reduce((n,f)=>n+f.amountRial,0))}/><small>از دفتر جرایم همین ماه؛ علاوه بر جریمهٔ دستی در حقوق نهایی کسر می‌شود.</small></label>
               <label>
                 جریمه انضباطی دستی (ریال)
-                <input
+                <NumericInput
                   name="disciplinaryFine"
                   type="number"
                   min="0"
@@ -2163,7 +2165,7 @@ export function PayrollView({
               </label>
               <label>
                 جریمه عملکرد (ریال)
-                <input
+                <NumericInput
                   name="performanceFine"
                   type="number"
                   min="0"
@@ -2172,7 +2174,7 @@ export function PayrollView({
               </label>
               <label>
                 پاداش عملکرد (ریال)
-                <input
+                <NumericInput
                   name="performanceReward"
                   type="number"
                   min="0"
@@ -2181,7 +2183,7 @@ export function PayrollView({
               </label>
               <label>
                 کسر مساعده (ریال)
-                <input
+                <NumericInput
                   name="advanceDeduction"
                   type="number"
                   min="0"
@@ -2190,7 +2192,7 @@ export function PayrollView({
               </label>
               <label>
                 چندمین مساعده سال
-                <input
+                <NumericInput
                   name="advanceSequence"
                   type="number"
                   min="0"
@@ -2199,7 +2201,7 @@ export function PayrollView({
               </label>
               <label>
                 بیمه (ریال)
-                <input
+                <NumericInput
                   name="insuranceDeduction"
                   type="number"
                   min="0"
@@ -2208,7 +2210,7 @@ export function PayrollView({
               </label>
               <label>
                 مالیات (ریال)
-                <input
+                <NumericInput
                   name="taxDeduction"
                   type="number"
                   min="0"
@@ -2217,7 +2219,7 @@ export function PayrollView({
               </label>
               <label>
                 سایر مزایا (ریال)
-                <input
+                <NumericInput
                   name="otherEarnings"
                   type="number"
                   min="0"
@@ -2226,7 +2228,7 @@ export function PayrollView({
               </label>
               <label>
                 سایر کسورات (ریال)
-                <input
+                <NumericInput
                   name="otherDeductions"
                   type="number"
                   min="0"
@@ -2235,7 +2237,7 @@ export function PayrollView({
               </label>
               <label>
                 هزینه سرویس راننده (ریال)
-                <input
+                <NumericInput
                   name="serviceDriverCost"
                   type="number"
                   min="0"

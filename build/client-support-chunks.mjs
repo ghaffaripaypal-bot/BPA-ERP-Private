@@ -34,6 +34,7 @@ export const initialSupportModules=Object.freeze([
  'app/lib/idle-session.mjs',
  'app/lib/injection-plan-client.mjs',
  'app/lib/integer-input.mjs',
+ 'app/lib/locale-format.mjs',
  'app/lib/management-report-filters.mjs',
  'app/lib/monthly-plan-policy.mjs',
  'app/lib/notification-time.mjs',

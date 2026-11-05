@@ -7,6 +7,7 @@ import {gzip as gzipCallback,createGzip} from 'node:zlib';
 import {promisify} from 'node:util';
 import {createHash,createHmac,timingSafeEqual,randomBytes} from 'node:crypto';
 import {avatarResponse} from './avatar.mjs';
+import {eventTimeResponse} from './event-wire-time.mjs';
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.webmanifest':'application/manifest+json','.ttf':'font/ttf','.woff2':'font/woff2','.woff':'font/woff','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'};
 const equal=(a,b)=>{const x=Buffer.from(a),y=Buffer.from(b);return x.length===y.length&&timingSafeEqual(x,y);};
 const gzip=promisify(gzipCallback);
@@ -86,7 +87,7 @@ export function createHost({routes,publicDirectory,origin,environment,gateHash,g
     const route=routes[url.pathname]||(url.pathname.startsWith('/api/v1/')?routes['/api/v1/[...resource]']:undefined),handler=route?.[method];
     if(!handler)return await reply(res,Response.json({error:route?'روش مجاز نیست.':'مسیر پیدا نشد.'},{status:route?405:404}),method);
     const request=new Request(url,{method,headers:req.headers,...(body?{body}: {})});
-    const response=await(barrier?barrier.run(()=>handler(request)):handler(request));
+    const response=await eventTimeResponse(await(barrier?barrier.run(()=>handler(request)):handler(request)));
     return await reply(res,method==='GET'?await avatarResponse(url,response):response,method,method==='GET'&&['/api/warehouses','/api/payroll'].includes(url.pathname)?req.headers['accept-encoding']||'':undefined);
    }
    if(!['GET','HEAD'].includes(method))return await reply(res,new Response('',{status:405}),method);

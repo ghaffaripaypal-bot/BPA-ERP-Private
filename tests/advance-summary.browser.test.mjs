@@ -51,7 +51,7 @@ test('actual PayrollView shares exact advance cohort and guarded authorized draf
   await click('[data-advance-id=B] [data-create-payroll]');
   await wait("document.querySelector('#payroll-entry-form select[name=personnelId]')?.value==='P1'",'draft person');
   assert.equal(await run("document.querySelector('#payroll-entry-form input[name=periodLabel]').value"),'1405/07');
-  assert.equal(await run("document.querySelector('#payroll-entry-form input[name=advanceDeduction]').value"),'0');
+  assert.equal(await run("document.querySelector('#payroll-entry-form input[name=advanceDeduction]').value"),'۰');
   assert.equal(await run('window.__writes.length'),0);
   // Saving the ordinary draft changes state through the existing mutation response.
   await run("document.querySelector('#payroll-entry-form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))");
@@ -60,14 +60,14 @@ test('actual PayrollView shares exact advance cohort and guarded authorized draf
   await wait("document.querySelectorAll('[data-advance-id]').length===1",'filtered table rederived');
   await click('[data-advance-id=I] [data-defer-advance]');
   await wait("document.querySelector('#payroll-advance-form input[name=firstDeductionPeriod]')?.value==='1405/07'",'existing revision form');
-  await input('#payroll-advance-form input[name=firstDeductionPeriod]','1405/09');
+  await input('#payroll-advance-form input[name=firstDeductionPeriod]','۱۴۰۵/۰۹');
   await run("document.querySelector('#payroll-advance-form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))");
   await wait("document.querySelector('[data-missing-advance-count]')?.dataset.missingAdvanceCount==='0'",'all resolved');
   assert.equal(await run("document.querySelector('[data-show-missing-advances]')"),null);
   assert.equal(await run("document.querySelectorAll('[data-advance-id]').length"),0);
   assert.equal(await run("document.querySelector('.payroll-advance-history').textContent.includes('موردی باقی نمانده')"),true);
   assert.deepEqual(await run('window.__writes.map(row=>row.action)'),['save-payroll','update-advance']);
-  assert.equal(await run("window.__writes[1].id==='I'&&window.__writes[1].expectedRevision==='revision-I'"),true);
+  assert.equal(await run("window.__writes[1].id==='I'&&window.__writes[1].expectedRevision==='revision-I'&&window.__writes[1].firstDeductionPeriod==='1405/09'"),true);
   await input('[data-advance-period] label:nth-child(2) select','9');
   await wait("document.querySelector('[data-missing-advance-count]')?.dataset.missingAdvanceCount==='5'",'period recomputes future cohort');
   assert.deepEqual(await run("[...document.querySelectorAll('[data-advance-id]')].map(el=>el.dataset.advanceId)"),['B','A','F','Z','I']);

@@ -1,4 +1,5 @@
 "use client";
+import {formatLocalNumber} from '../../lib/locale-format.mjs';
 import {authorizedPrint} from '../../lib/access-output-client.mjs';
 
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
@@ -563,7 +564,7 @@ export function ConsumptionVarianceView() {
                   <li key={`${row.itemName}-${index}`}>
                     <b>{row.itemName}</b>
                     <span>
-                      {row.quantity} {row.unit} · {row.section || "بدون گروه"}
+                      {displayDigits(row.quantity)} {row.unit} · {row.section || "بدون گروه"}
                     </span>
                   </li>
                 ))}

@@ -1,4 +1,6 @@
 "use client";
+import {formatBusinessTime} from '../../lib/locale-format.mjs';
+import {NumericInput} from '../NumericInput';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
 import {ReportSourceLink} from '../../components/ReportSourceLink';
@@ -904,7 +906,7 @@ export function FormsViewContent({
                     <summary>محصولات بدون دستور تولید باز ({formatNumber(entryAvailability.unavailableProducts.length)})</summary>
                     <p>این محصولات در کاتالوگ فعال‌اند؛ برای ثبت تولید، عبدلی باید دستور تولید را صادر و ابلاغ کند.</p>
                     <ul>{entryAvailability.unavailableProducts.map((product: CatalogProduct) => (
-                      <li key={product.id}>{product.name} · {product.code} — دستور تولید باز ندارد</li>
+                      <li key={product.id}>{product.name} · <bdi dir="ltr">{product.code}</bdi> — دستور تولید باز ندارد</li>
                     ))}</ul>
                   </details>
                 )}
@@ -952,7 +954,7 @@ export function FormsViewContent({
                 </option>
                 {activeShifts.map((shift) => (
                   <option value={shift.code} key={shift.id}>
-                    {shift.name} · {shift.startTime} تا {shift.endTime}
+                    {shift.name} · {formatBusinessTime(shift.startTime)} تا {formatBusinessTime(shift.endTime)}
                   </option>
                 ))}
               </select>
@@ -1065,7 +1067,7 @@ export function FormsViewContent({
                 </label>
                 <label>
                   سیکل تزریق (ثانیه)
-                  <input name="cycleSeconds" type="number" min="0" step="0.1" value={injectionCycleValue} onChange={event=>setInjectionCycleDraft({context:injectionContext,value:event.target.value})}/>
+                  <NumericInput name="cycleSeconds" type="number" min="0" step="0.1" value={injectionCycleValue} onChange={event=>setInjectionCycleDraft({context:injectionContext,value:event.target.value})}/>
                 </label>
               </div>
               <InjectionConsumptionFields key={`material-${injectionContext}-${injectionWeightReset}`} totalCount={total} acceptedCount={accepted} scrapCount={scrap} onTotal={setTotal} initial={{version:1,pieceWeightGrams:injectionDefaults.pieceWeightGrams??'',cavities:'',shots:'',runnerScrapKg:injectionDefaults.runnerScrapKg??0,clumpKg:0}} syncUntouchedInitial maxKg={selectedInjectionRequest ? selectedInjectionRequest.deliveredKg-selectedInjectionRequest.consumedKg : undefined}/>
@@ -1076,7 +1078,7 @@ export function FormsViewContent({
                 <GramWeightField key={`ps-${injectionWeightReset}`} name="polystyreneKg" label="پلی‌استایرن"/>
                 <label>
                   هدف تزریق
-                  <input
+                  <NumericInput
                     name="plannedCount"
                     type="number"
                     min="0"
@@ -1215,7 +1217,7 @@ export function FormsViewContent({
                       <option key={part}>{part}</option>
                     ))}
                   </select>
-                  <input
+                  <NumericInput
                     type="number"
                     min="0"
                     value={row.count}
