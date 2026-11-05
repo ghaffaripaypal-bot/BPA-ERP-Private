@@ -1,3 +1,4 @@
+import {inputNumber} from '../../lib/locale-format.mjs';
 import {readOrderAlerts} from '../../lib/system-alerts-read.mjs';
 import {canReadMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
 import {BOM_OWNER_ID,orderUnstartedSql} from '../../lib/bom-revision-policy.mjs';
@@ -129,7 +130,7 @@ export async function POST(request: Request) {
     const workDate = String(payload.workDate ?? "").trim();
     const responsibleName = String(payload.responsibleName ?? "").trim();
     const lotNumber = String(payload.lotNumber ?? "").trim();
-    const targetCount = Math.max(0, Math.trunc(Number(payload.targetCount) || 0));
+    const targetCount = Math.max(0, Math.trunc(inputNumber(payload.targetCount) || 0));
     if (!planId || !workDate || !responsibleName || targetCount <= 0) return Response.json({ error: "برنامه، تاریخ، مسئول و تعداد دستور الزامی است." }, { status: 400 });
     const responsible = await d1.prepare(`SELECT id, display_name as displayName FROM factory_users
       WHERE display_name = ? AND is_active = 1 AND (role_title LIKE '%سرپرست تولید%' OR role_title LIKE '%کمک%سرپرست تولید%') LIMIT 1`)

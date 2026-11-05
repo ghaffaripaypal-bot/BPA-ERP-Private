@@ -1,4 +1,6 @@
 "use client";
+import {NumericInput} from '../NumericInput';
+import {formatBusinessDate} from '../../lib/locale-format.mjs';
 import {authorizedPrint} from '../../lib/access-output-client.mjs';
 
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
@@ -695,7 +697,7 @@ export function InventoryCountsView({
                   {selected.countNo} · {selected.warehouseName}
                 </h3>
                 <p>
-                  {selected.countDate} · ایجادکننده: {selected.createdByName} ·
+                  {formatBusinessDate(selected.countDate)} · ایجادکننده: {selected.createdByName} ·
                   برای موجودی صفر نیز عدد ۰ وارد کنید.
                 </p>
               </div>
@@ -744,7 +746,7 @@ export function InventoryCountsView({
                         </td>
                         <td>
                           {editable ? (
-                            <input
+                            <NumericInput
                               className="count-input"
                               type="number"
                               min="0"

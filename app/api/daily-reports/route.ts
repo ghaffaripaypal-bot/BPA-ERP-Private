@@ -1,3 +1,4 @@
+import {inputNumber} from '../../lib/locale-format.mjs';
 import {reportWireRows} from '../../lib/report-time.mjs';
 import {env} from 'cloudflare:workers';
 import {getD1} from '../../../db';
@@ -183,7 +184,7 @@ export async function POST(request:Request) {
     const prior=await db.prepare(`SELECT ${fields},last_request_id as lastRequestId,request_hash as requestHash FROM daily_work_reports WHERE user_id=? AND report_date=?`).bind(user.id,date).first<Report & {lastRequestId:string;requestHash:string}>();
     if(prior?.lastRequestId===requestId){if(prior.requestHash!==hash)return Response.json({error:'شناسهٔ تکراری با محتوای متفاوت است.'},{status:409});return Response.json({ok:true,report:unpack(prior),replayed:true});}
     if(prior?.status==='submitted')return Response.json({error:'گزارش این روز ارسال شده است؛ سابقه را ببینید.'},{status:409});
-    if(Number(payload.revision||0)!==(prior?.revision||0))return Response.json({error:'پیش‌نویس در دستگاه دیگری تغییر کرده است؛ تازه‌سازی کنید.'},{status:409});
+    if(inputNumber(payload.revision||0)!==(prior?.revision||0))return Response.json({error:'پیش‌نویس در دستگاه دیگری تغییر کرده است؛ تازه‌سازی کنید.'},{status:409});
     const recipient=await db.prepare('SELECT id FROM factory_users WHERE id=? AND is_active=1').bind(DAILY_REPORT_RECIPIENT).first();
     if(!recipient)return Response.json({error:'حساب گیرنده فعال نیست؛ گزارش ارسال نشد.'},{status:409});
     const bucket=(env as unknown as {BPA_FILES?:R2Bucket}).BPA_FILES;

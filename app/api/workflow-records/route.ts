@@ -1,3 +1,4 @@
+import {inputNumber} from '../../lib/locale-format.mjs';
 import {isReadyProduct} from '../../lib/ready-product-identity.mjs';
 import {attachWorkflowOrderIds} from '../../lib/report-source-lineage.mjs';
 import {reportWireRows} from '../../lib/report-time.mjs';
@@ -400,7 +401,7 @@ export async function POST(request: Request) {
     if (String(payload.formType ?? "") === "qc") return Response.json({ error: "ثبت QC فقط از بخش فرم‌ها و بازرسی QC انجام می‌شود." }, { status: 400 });
     await requireRolePermission(user, "forms", payload.action === "update" || payload.action === "delete" || payload.action === "cancel-duplicate" ? "edit" : "record");
     const text = (key: string) => String(payload[key] ?? "").trim();
-    const number = (key: string) => Math.max(0, Number(payload[key]) || 0);
+    const number = (key: string) => Math.max(0, inputNumber(payload[key]) || 0);
     const integer = (key: string) => Math.trunc(number(key));
     const d1 = await ensureSchema();
     await ensureProductionRevisions(d1);
@@ -423,9 +424,9 @@ export async function POST(request: Request) {
       const operation=await beginOperation(d1,request,user.id,'workflow:create',payload);
       return await operation.run(async()=>{
         const dateError=actualDateError(text('workDate'));if(dateError)return Response.json({error:dateError},{status:400});
-        const total=Number(payload.totalCount);
+        const total=inputNumber(payload.totalCount);
         if(!['number','string'].includes(typeof payload.totalCount)||!String(payload.totalCount).trim()||!Number.isSafeInteger(total)||total<=0)return Response.json({error:'تعداد تولید باید عدد صحیح مثبت باشد.'},{status:400});
-        if(['repairedCount','scrapCount','rejectedCount'].some(k=>payload[k]!==undefined&&Number(payload[k])!==0)||(payload.acceptedCount!==undefined&&Number(payload.acceptedCount)!==total)||text('operatorPersonnelId')||(Array.isArray(payload.wasteRows)&&payload.wasteRows.length)||(Array.isArray(payload.inspections)&&payload.inspections.length))return Response.json({error:'شمارش آمار تولید معتبر نیست؛ بازرسی و ضایعات از فرم تخصصی ثبت می‌شوند.'},{status:400});
+        if(['repairedCount','scrapCount','rejectedCount'].some(k=>payload[k]!==undefined&&inputNumber(payload[k])!==0)||(payload.acceptedCount!==undefined&&inputNumber(payload.acceptedCount)!==total)||text('operatorPersonnelId')||(Array.isArray(payload.wasteRows)&&payload.wasteRows.length)||(Array.isArray(payload.inspections)&&payload.inspections.length))return Response.json({error:'شمارش آمار تولید معتبر نیست؛ بازرسی و ضایعات از فرم تخصصی ثبت می‌شوند.'},{status:400});
         const product=await d1.prepare('SELECT id,code,name,variant FROM products WHERE id=? AND is_active=1').bind(text('productId')).first<{id:string;code:string;name:string;variant:string}>();
         if(!product)return Response.json({error:'محصول فعال را انتخاب کنید.'},{status:400});
         if(isReadyProduct(product)&&text('actualConsumptionSource'))return Response.json({error:'این محصول آماده، ماژول مونتاژ ندارد؛ آمار روزانه بدون منبع مصرف مونتاژ ثبت می‌شود.'},{status:400});
@@ -465,7 +466,7 @@ export async function POST(request: Request) {
     return await operation.run(async () => {
     const actualError=actualDateError(text("workDate"));if(actualError)return Response.json({error:actualError},{status:400});
     const bomRevisionId = text("bomRevisionId");
-    const bomRevisionNo = Math.max(0, Math.trunc(Number(payload.bomRevisionNo) || 0));
+    const bomRevisionNo = Math.max(0, Math.trunc(inputNumber(payload.bomRevisionNo) || 0));
     let actualWorkOrderCode = text("workOrderCode");
     let productionOrderId = "";
     let productionOrderTarget = 0;

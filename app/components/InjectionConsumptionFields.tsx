@@ -1,4 +1,5 @@
 "use client";
+import {NumericInput} from './NumericInput';
 import {useState} from 'react';
 import {injectionConsumption} from '../lib/injection-consumption.mjs';
 type Basis={version:1;pieceWeightGrams:number|string;cavities:number|string;shots:number|string;runnerScrapKg?:number;clumpKg?:number};
@@ -13,11 +14,11 @@ export function InjectionConsumptionFields({totalCount,acceptedCount,scrapCount,
  const updateShots=(c:string,s:string)=>{const n=Number(c)*Number(s);if(c&&s&&Number.isSafeInteger(n)&&n>0&&n<=1e9)onTotal?.(n);};
  const grams=(n:number|undefined)=>n===undefined?'—':(n*1000).toLocaleString('fa-IR',{maximumFractionDigits:6});
  return <section aria-label="محاسبهٔ مصرف مواد تزریق"><h3>مصرف مواد بر اساس تولید واقعی</h3><p className="form-hint">کویتهٔ فعالِ همین قطعه × تعداد ضرب = تعداد کل. تعداد سالم و معیوب را جدا وارد کنید.</p><div className="fields three">
- <label>وزن یک قطعه (گرم)<input aria-label="وزن یک قطعه (گرم)" type="number" inputMode="decimal" min="0.000001" step="any" required value={pieceValue} onChange={e=>{setPiece(e.target.value);setEdited(previous=>({...previous,piece:true}));}}/></label>
- <label>کویتهٔ فعال<input aria-label="کویتهٔ فعال" type="number" inputMode="numeric" min="1" step="1" required value={cavities} onChange={e=>{setCavities(e.target.value);updateShots(e.target.value,shots);}}/></label>
- <label>تعداد ضرب<input aria-label="تعداد ضرب" type="number" inputMode="numeric" min="1" step="1" required value={shots} onChange={e=>{setShots(e.target.value);updateShots(cavities,e.target.value);}}/></label>
- <label>راهگاه (گرم)<input aria-label="راهگاه (گرم)" type="number" inputMode="decimal" min="0" step="0.001" required value={runnerValue} onChange={e=>{setRunners(e.target.value);setEdited(previous=>({...previous,runners:true}));}}/></label>
- <label>کلوخه و دورریز اضافه (گرم)<input aria-label="کلوخه و دورریز اضافه (گرم)" type="number" inputMode="decimal" min="0" step="0.001" required value={purge} onChange={e=>setPurge(e.target.value)}/></label>
+ <label>وزن یک قطعه (گرم)<NumericInput aria-label="وزن یک قطعه (گرم)" type="number" inputMode="decimal" min="0.000001" step="any" required value={pieceValue} onChange={e=>{setPiece(e.target.value);setEdited(previous=>({...previous,piece:true}));}}/></label>
+ <label>کویتهٔ فعال<NumericInput aria-label="کویتهٔ فعال" type="number" inputMode="numeric" min="1" step="1" required value={cavities} onChange={e=>{setCavities(e.target.value);updateShots(e.target.value,shots);}}/></label>
+ <label>تعداد ضرب<NumericInput aria-label="تعداد ضرب" type="number" inputMode="numeric" min="1" step="1" required value={shots} onChange={e=>{setShots(e.target.value);updateShots(cavities,e.target.value);}}/></label>
+ <label>راهگاه (گرم)<NumericInput aria-label="راهگاه (گرم)" type="number" inputMode="decimal" min="0" step="0.001" required value={runnerValue} onChange={e=>{setRunners(e.target.value);setEdited(previous=>({...previous,runners:true}));}}/></label>
+ <label>کلوخه و دورریز اضافه (گرم)<NumericInput aria-label="کلوخه و دورریز اضافه (گرم)" type="number" inputMode="decimal" min="0" step="0.001" required value={purge} onChange={e=>setPurge(e.target.value)}/></label>
  <label>مصرف کل ماده (گرم)<input aria-label="مصرف کل ماده (گرم)" readOnly value={grams(result?.materialKg)}/></label>
  </div><p className="form-hint">وزن قطعات: {grams(result?.partsKg)} گرم؛ سهم قطعات معیوب: {grams(result?.rejectMassKg)} گرم، داخل همین وزن است. مواد برگشتی و پلی‌استایرن جدا ثبت می‌شوند.</p>
  {error&&<p role="alert" className="form-error">{error}</p>}<input type="hidden" name="injectionConsumption" value={JSON.stringify(basis)}/><input type="hidden" name="materialKg" value={result?.materialKg??''}/>

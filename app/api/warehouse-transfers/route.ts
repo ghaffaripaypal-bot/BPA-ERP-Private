@@ -1,3 +1,4 @@
+import {inputNumber,canonicalNumericText} from '../../lib/locale-format.mjs';
 import {exactTransferAvailability,exactTransferBalance} from '../../lib/warehouse-transfer-exact.mjs';
 import {requiredOutboundStock} from '../../lib/outbound-stock-quantity.mjs';
 import { stockResultGuard } from "../../lib/stock-transaction-guard.mjs";
@@ -19,7 +20,9 @@ const transferFields = `SELECT t.id, t.transfer_no as transferNo, t.status, t.so
 
 const text = (payload: Record<string, unknown>, key: string) => String(payload[key] ?? "").trim();
 function amount(payload: Record<string, unknown>, key: string) {
-  const raw = payload[key];
+  const source = payload[key];
+  const raw = typeof source==='string'&&source.trim()?canonicalNumericText(source):source;
+  if(raw===null&&source!==null)throw new Error('INVALID_WAREHOUSE_QUANTITY');
   // Empty optional thresholds retain their zero default; objects and booleans are never quantities.
   if (raw === undefined || raw === null || (typeof raw === "string" && !raw.trim())) return 0;
   if ((typeof raw !== "number" && typeof raw !== "string") ||
@@ -152,7 +155,7 @@ export async function POST(request: Request) {
       const quantity = amount(payload, "quantity");
       const movementDate = text(payload, "movementDate");
       if (!sourceWarehouseId || !targetWarehouseId || sourceWarehouseId === targetWarehouseId || !itemId || quantity <= 0 || !movementDate) return Response.json({ error: "مبدا، مقصد، کالا، مقدار و تاریخ حواله الزامی است." }, { status: 400 });
-      const requiredSourceQty = requiredOutboundStock(payload.quantity, quantity);
+      const requiredSourceQty = requiredOutboundStock(canonicalNumericText(payload.quantity)??payload.quantity, quantity);
       if (!await hasWarehouseAccess(d1, user, sourceWarehouseId)) return Response.json({ error: "برای درخواست حواله از این انبار دسترسی ندارید." }, { status: 403 });
       const item = await d1.prepare("SELECT id, item_name as itemName, unit, lot_number as lotNumber, supplier, current_qty as currentQty FROM inventory_items WHERE id = ? AND warehouse_id = ?").bind(itemId, sourceWarehouseId).first<{ id: string; itemName: string; unit: string; lotNumber: string; supplier: string; currentQty: number }>();
       if (!item || Number(item.currentQty) < requiredSourceQty) return Response.json({ error: "کالای انتخابی یا موجودی آن در انبار مبدا کافی نیست." }, { status: 400 });

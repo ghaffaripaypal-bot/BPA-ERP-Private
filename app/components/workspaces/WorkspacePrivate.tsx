@@ -1,4 +1,5 @@
 "use client";
+import {formatBusinessDate,formatEventTime,latinDigits} from '../../lib/locale-format.mjs';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
 import {ReportSourceLink} from '../../components/ReportSourceLink';
@@ -559,27 +560,7 @@ export const workflowTabs: {
   { id: "injection", label: "ثبت تزریق روزانه", step: "۲" },
 ];
 
-export function formatJalaliDateTime(value: string) {
-  if (!value) return "—";
-  if (/^(?:13|14)\d{2}[/-]\d{2}[/-]\d{2}/.test(value))return displayDigits(value.replaceAll("-", "/"));
-  const source =
-    /^\d{4}-\d{2}-\d{2}(?:\s|T)/.test(value) &&
-    !/[zZ]|[+-]\d\d:?\d\d$/.test(value)
-      ? `${value.replace(" ", "T")}Z`
-      : value;
-  const date = new Date(source);
-  if (Number.isNaN(date.getTime())) return normalizeJalaliDate(value);
-  return new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-    timeZone: "Asia/Tehran",
-  }).format(date);
-}
+export function formatJalaliDateTime(value:string){const text=latinDigits(value);return /^(?:13|14)\d{2}[/-]/.test(text)||/^\d{4}-\d{2}-\d{2}$/.test(text)?formatBusinessDate(text):formatEventTime(value);}
 
 export function jalaliMonthHasEnded(planMonth: string) { try { return periodHasEnded(productionPeriod(planMonth)); } catch { return false; } }
 

@@ -1,3 +1,4 @@
+import {inputNumber} from '../../lib/locale-format.mjs';
 import {getRuntimeD1} from "../../../db/runtime-schema";
 import {requireRolePermission,requireSessionUser} from "../../../db/auth";
 import {qcTraceTemplateForProduct,validateQcTraceForm} from "../../lib/qc-trace-forms.mjs";
@@ -45,7 +46,7 @@ export async function POST(request:Request){
   const values=validateQcTraceForm(template,body.values);
   const lotNumber=values.A.value,productionDate=values.B.value,planNo=values.C.value,counter=values.D.value;
   const rootId=String(body.rootId||'');
-  const expectedRevision=Number(body.expectedRevision||0);
+  const expectedRevision=inputNumber(body.expectedRevision||0);
   const canonical=JSON.stringify({productId:product.id,sourceSheet:template.sheet,rootId,expectedRevision,values});
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(canonical))),byte=>byte.toString(16).padStart(2,'0')).join('');
   const replay=await db.prepare('SELECT id,root_id as rootId,revision,payload_hash as payloadHash,created_by_user_id as userId FROM qc_manual_trace_forms WHERE request_id=?').bind(requestId).first<{id:string;rootId:string;revision:number;payloadHash:string;userId:string}>();

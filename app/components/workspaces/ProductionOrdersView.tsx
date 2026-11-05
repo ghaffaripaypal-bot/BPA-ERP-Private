@@ -1,4 +1,5 @@
 "use client";
+import {formatLocalNumber} from '../../lib/locale-format.mjs';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
 import {ReportSourceLink} from '../../components/ReportSourceLink';
@@ -549,7 +550,7 @@ export function ProductionOrdersView({
                               )
                               .map((line) => (
                                 <li key={line.id}>
-                                  {line.itemName} · {line.quantity}
+                                  {line.itemName} · {displayDigits(line.quantity)}
                                   {line.unit ? ` ${line.unit}` : ""}
                                 </li>
                               ))}

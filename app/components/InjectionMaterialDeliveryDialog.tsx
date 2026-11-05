@@ -1,4 +1,6 @@
 "use client";
+import {NumericInput} from './NumericInput';
+import {formatLocalNumber} from '../lib/locale-format.mjs';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {containDialogFocus} from '../lib/dialog-focus.mjs';
 type DeliveryRow={id:string;requestNo:string;materialName:string;materialLot:string;materialItemId:string;approvedKg:number};
@@ -26,10 +28,10 @@ export function InjectionMaterialDeliveryDialog({row,materials,userId,onClose,on
  return <div className="action-dialog-backdrop"><section ref={dialogRef} className="action-dialog" role="dialog" aria-modal="true" aria-label="تحویل واقعی مواد و رنگ" dir="rtl">
   <h2>تحویل واقعی مواد و رنگ</h2><p>{row.requestNo} · {row.materialName} · Lot {row.materialLot||'—'}</p>
   <form onSubmit={submit} className="action-dialog-fields">
-   <label>مواد تحویلی (کیلوگرم)<input name="deliveredKg" type="number" min="0.000001" max={row.approvedKg} step="any" required value={kg} disabled={busy||!!pending} onChange={e=>setKg(e.target.value)}/></label>
-   <label>رنگ تحویلی (گرم)<input name="deliveredColorGrams" type="number" min="0" step="any" required value={grams} disabled={busy||!!pending} onChange={e=>{setGrams(e.target.value);if(Number(e.target.value)===0)setColorId('');}}/></label>
+   <label>مواد تحویلی (کیلوگرم)<NumericInput name="deliveredKg" type="number" min="0.000001" max={row.approvedKg} step="any" required value={kg} disabled={busy||!!pending} onChange={e=>setKg(e.target.value)}/></label>
+   <label>رنگ تحویلی (گرم)<NumericInput name="deliveredColorGrams" type="number" min="0" step="any" required value={grams} disabled={busy||!!pending} onChange={e=>{setGrams(e.target.value);if(Number(e.target.value)===0)setColorId('');}}/></label>
    <p className="form-hint">برای تحویل بدون رنگ، صفر وارد کنید.</p>
-   <label>موجودی واقعی رنگ / Lot<select aria-label="موجودی واقعی رنگ / Lot" name="colorItemId" value={colorId} required={Number(grams)>0} disabled={busy||!!pending||Number(grams)===0} onChange={e=>setColorId(e.target.value)}><option value="">انتخاب ردیف موجودی رنگ</option>{materials.filter(m=>m.id!==row.materialItemId&&m.currentQty>0).map(m=><option key={m.id} value={m.id}>{m.itemName} · Lot {m.lotNumber||'—'} · {m.currentQty} {m.unit}</option>)}</select></label>
+   <label>موجودی واقعی رنگ / Lot<select aria-label="موجودی واقعی رنگ / Lot" name="colorItemId" value={colorId} required={Number(grams)>0} disabled={busy||!!pending||Number(grams)===0} onChange={e=>setColorId(e.target.value)}><option value="">انتخاب ردیف موجودی رنگ</option>{materials.filter(m=>m.id!==row.materialItemId&&m.currentQty>0).map(m=><option key={m.id} value={m.id}>{m.itemName} · Lot {m.lotNumber||'—'} · {formatLocalNumber(m.currentQty)} {m.unit}</option>)}</select></label>
    {pending&&!busy&&<p role="status">نتیجه تحویل قبلی هنوز مشخص نیست؛ تلاش مجدد با همان مقادیر انجام می‌شود.</p>}
    {error&&<p role="alert" className="form-error">{error}</p>}
    <div className="form-actions"><button className="primary" disabled={busy}>{busy?'در حال ثبت…':pending?'تلاش مجدد همان تحویل':'ثبت تحویل واقعی'}</button><button type="button" className="secondary" disabled={busy} onClick={onClose}>بستن</button></div>

@@ -1,3 +1,4 @@
+import {inputNumber,canonicalNumericText} from '../../lib/locale-format.mjs';
 import {readWarehouseAlerts} from '../../lib/system-alerts-read.mjs';
 import {requiredOutboundStock} from '../../lib/outbound-stock-quantity.mjs';
 import {reportWireRows} from '../../lib/report-time.mjs';
@@ -186,7 +187,9 @@ function text(payload: Record<string, unknown>, key: string) {
 }
 
 function amount(payload: Record<string, unknown>, key: string) {
-  const raw = payload[key];
+  const source = payload[key];
+  const raw = typeof source==='string'&&source.trim()?canonicalNumericText(source):source;
+  if(raw===null&&source!==null)throw new Error('INVALID_WAREHOUSE_QUANTITY');
   // Empty optional thresholds retain their zero default; objects and booleans are never quantities.
   if (raw === undefined || raw === null || (typeof raw === "string" && !raw.trim())) return 0;
   if ((typeof raw !== "number" && typeof raw !== "string") ||
@@ -344,7 +347,7 @@ export async function POST(request: Request) {
       await requireRolePermission(user,'warehouse','approve');
       if(!isWarehouseManager(user))return Response.json({error:'ثبت سند مبنای کاردکس فقط برای مسئول مجاز انبار فعال است.'},{status:403});
       const itemId=text(payload,'itemId'),reason=text(payload,'reason');
-      const expectedQty=Number(payload.expectedQty),expectedLedger=Number(payload.expectedLedger);
+      const expectedQty=inputNumber(payload.expectedQty),expectedLedger=inputNumber(payload.expectedLedger);
       if(!itemId||!reason||!Number.isFinite(expectedQty)||!Number.isFinite(expectedLedger))return Response.json({error:'قلم، مانده‌های بررسی‌شده و علت اصلاح الزامی است.'},{status:400});
       const item=await d1.prepare(`${selectItems} WHERE id=?`).bind(itemId).first<{id:string;warehouseId:string;itemName:string;unit:string;lotNumber:string;currentQty:number}>();
       if(!item)return Response.json({error:'قلم موجودی پیدا نشد.'},{status:404});
@@ -489,7 +492,7 @@ export async function POST(request: Request) {
       // amount() validates the input and keeps the existing three-decimal ledger
       // format. Rounding down must never authorize a request above actual stock;
       // rounding up must still be covered by the physical deduction as well.
-      const requiredOutboundQty = movementType === "out" ? requiredOutboundStock(payload.quantity, qty) : 0;
+      const requiredOutboundQty = movementType === "out" ? requiredOutboundStock(canonicalNumericText(payload.quantity)??payload.quantity, qty) : 0;
       const warehouse = await d1.prepare("SELECT id, code, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE id = ? AND is_active = 1").bind(warehouseId).first<{ id: string; code: string; keeperUserId: string; keeperName: string }>();
       if (!warehouse) return Response.json({ error: "انبار فعال پیدا نشد." }, { status: 404 });
       const warehouseType=await d1.prepare("SELECT warehouse_type AS type FROM warehouses WHERE id=?").bind(warehouseId).first<{type:string}>();

@@ -1,3 +1,4 @@
+import * as localeFormat from '../app/lib/locale-format.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
@@ -14,7 +15,7 @@ function fixture({status='active',withLine=true}={}){
  sql.exec("INSERT INTO products(id,code,name) VALUES('SYN-P','SYN-P','Synthetic Product');INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES('SYN-R','SYN-P',1,'"+status+"');INSERT INTO production_plans(id,plan_code,plan_month,product_name,target_count,start_date,due_date,created_by_user_id,created_by_name) VALUES('SYN-PLAN','SYN-PLAN','1405/08','Synthetic Product',10,'1405/08/01','1405/08/30','SYN-OWNER','Synthetic Owner');INSERT INTO factory_users(id,username,display_name,role_title,pin_hash) VALUES('SYN-OWNER','synthetic.owner','Synthetic Owner','برنامه‌ریزی PPC','fixture'),('SYN-EXEC','synthetic.exec','Synthetic Executor','سرپرست تولید','fixture');");
  if(withLine)sql.exec("INSERT INTO bom_lines(id,bom_revision_id,item_name,quantity,unit) VALUES('SYN-L','SYN-R','Synthetic part','1','عدد')");
  const d1={prepare(q){let args=[];return{bind(...a){args=a;return this},async first(){return sql.prepare(q).get(...args)||null},async all(){return{results:sql.prepare(q).all(...args)}},async run(){return{meta:{changes:sql.prepare(q).run(...args).changes}}}}},async batch(ss){if(d1.beforeBatch){const f=d1.beforeBatch;d1.beforeBatch=null;f()}sql.exec('BEGIN');try{const out=[];for(const s of ss)out.push(await s.run());sql.exec('COMMIT');return out}catch(e){sql.exec('ROLLBACK');throw e}}};
- const compiledModule={exports:{}},imports={
+ const compiledModule={exports:{}},imports={'../../lib/locale-format.mjs':localeFormat,
  '../../../db':{getD1:()=>d1},'../../../db/runtime-schema':{getRuntimeD1:()=>d1,runtimeSchemaErrorMessage:(e,f)=>e?.message||f},
  '../../../db/auth':{requireSessionUser:async()=>({id:'SYN-OWNER',displayName:'Synthetic Owner',roleTitle:'برنامه‌ریزی PPC'}),requireRolePermission:async()=>{},isProductionPlanner:()=>true,hasRolePermission:async()=>true},
  '../../lib/system-alerts-read.mjs':{},'../../lib/monthly-plan-policy.mjs':{canReadMonthlyPlan:()=>true},

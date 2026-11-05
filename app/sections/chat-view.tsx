@@ -1,4 +1,6 @@
-'use client';
+"use client";
+import {formatEventTime} from '../lib/locale-format.mjs';
+import {reportInstantIso} from '../lib/report-time.mjs';
 
 import './chat-minimal.css';
 
@@ -38,19 +40,7 @@ async function chatResponse<T>(response: Response): Promise<T & { error?: string
   }
 }
 
-function normalizeJalaliDate(value: string) {
-  if (!value) return "—";
-  const date = new Date(value.includes("T") ? value : `${value.replace(" ", "T")}Z`);
-  if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(date);
-}
+function normalizeJalaliDate(value:string){return value?formatEventTime(value):'—';}
 
 async function uploadPrivateAttachment(file: File, kind: "chat", conversationId: string) {
   if (file.size > MAX_ATTACHMENT_BYTES) throw new Error("حجم پیوست حداکثر ۵۰ مگابایت است.");
@@ -71,7 +61,7 @@ function ChatIcon({name}: {name: IconName}) {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]} /></svg>;
 }
 function messageDate(value: string) {
-  const date = new Date(value.includes("T") ? value : `${value.replace(" ","T")}Z`);
+  const instant=reportInstantIso(value);const date=new Date(instant||NaN);
   return Number.isNaN(date.getTime()) ? null : date;
 }
 const chatDay = (value: string) => {const date=messageDate(value);return date ? new Intl.DateTimeFormat("fa-IR-u-ca-persian",{day:"numeric",month:"long",year:"numeric",timeZone:"Asia/Tehran"}).format(date) : "تاریخ نامشخص";};

@@ -1,3 +1,4 @@
+import {inputNumber} from '../../lib/locale-format.mjs';
 import { getRuntimeD1, RUNTIME_SCHEMA_MISSING, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import {reportWireRows,reportInstantIso} from '../../lib/report-time.mjs';
 import {optionalConsumptionStatements,readConsumption,attachConsumption,validateConsumptionPolicy} from '../../lib/production-optional-consumption.mjs';
@@ -388,16 +389,16 @@ export async function POST(request: Request) {
     if (payload.action === "preview-inventory") {
       const preview: InventoryPreview = { inputs: [], output: "", outputQty: 0, destination: "", issues: [] };
       if (!(await assemblyRouteOptions(getD1(),String(payload.productName||""))).active && normalizeFa(String(payload.productName || "")) !== normalizeFa(STAPLER_PRODUCT.name)) return Response.json({ error: "پیش‌نمایش مصرف خودکار فعلاً برای استپلر 60P فعال است." }, { status: 400 });
-      if (!Number.isSafeInteger(payload.totalCount) || Number(payload.totalCount) <= 0 || !Number.isSafeInteger(payload.healthyCount) || Number(payload.healthyCount) < 0 || Number(payload.healthyCount) > Number(payload.totalCount) || !validateDetailRows(payload.wasteRows ?? [])) return Response.json({ error: "تعداد کل، سالم و ردیف‌های ضایعات را تکمیل کنید." }, { status: 400 });
+      if (!Number.isSafeInteger(inputNumber(payload.totalCount)) || inputNumber(payload.totalCount) <= 0 || !Number.isSafeInteger(inputNumber(payload.healthyCount)) || inputNumber(payload.healthyCount) < 0 || inputNumber(payload.healthyCount) > inputNumber(payload.totalCount) || !validateDetailRows(payload.wasteRows ?? [])) return Response.json({ error: "تعداد کل، سالم و ردیف‌های ضایعات را تکمیل کنید." }, { status: 400 });
       try {
         // Prepare the exact save plan without executing any statement/schema write.
-        await staplerInventoryStatements(getD1(), { recordId: "PREVIEW", productName: String(payload.productName), moduleName: String(payload.moduleName), totalCount: Number(payload.totalCount), healthyCount: Number(payload.healthyCount), workDate: "", userId: user.id, userName: user.displayName, wasteRows: (payload.wasteRows ?? []) as Array<{ part: string; count: number }>, preview });
+        await staplerInventoryStatements(getD1(), { recordId: "PREVIEW", productName: String(payload.productName), moduleName: String(payload.moduleName), totalCount: inputNumber(payload.totalCount), healthyCount: inputNumber(payload.healthyCount), workDate: "", userId: user.id, userName: user.displayName, wasteRows: (payload.wasteRows ?? []) as Array<{ part: string; count: number }>, preview });
       } catch (error) { preview.issues.push(error instanceof Error ? error.message : "محاسبه موجودی انجام نشد."); }
       return Response.json({ preview, ready: preview.issues.length === 0 });
     }
 
 
-    const number = (key: string) => Math.max(0, Math.trunc(Number(payload[key]) || 0));
+    const number = (key: string) => Math.max(0, Math.trunc(inputNumber(payload[key]) || 0));
     const text = (key: string) => String(payload[key] ?? "").trim();
     const activityType = text("activityType") || "production";
     const activityName = text("activityName");
@@ -459,7 +460,7 @@ export async function POST(request: Request) {
     return await operation.run(async () => {
     let printingParts:Array<{code:string;name:string}>=[];
     if(statistics){
-      if(!text('workDate')||['totalCount','healthyCount','repairedCount','repairPendingCount','washingCount','returnedCount','downtimeMinutes'].some(k=>payload[k]!==undefined&&(!['number','string'].includes(typeof payload[k])||!String(payload[k]).trim()||!Number.isSafeInteger(Number(payload[k]))||Number(payload[k])<0)))return Response.json({error:'تاریخ و تعدادهای صحیح نامنفی معتبر الزامی است.'},{status:400});
+      if(!text('workDate')||['totalCount','healthyCount','repairedCount','repairPendingCount','washingCount','returnedCount','downtimeMinutes'].some(k=>payload[k]!==undefined&&(!['number','string'].includes(typeof payload[k])||!String(payload[k]).trim()||!Number.isSafeInteger(inputNumber(payload[k]))||inputNumber(payload[k])<0)))return Response.json({error:'تاریخ و تعدادهای صحیح نامنفی معتبر الزامی است.'},{status:400});
       const person=await d1.prepare('SELECT id FROM personnel WHERE id=? AND is_active=1').bind(text('operatorPersonnelId')||text('operatorUserId')).first();
       if(!person)return Response.json({error:'اپراتور اصلی را از پرسنل فعال انتخاب کنید.'},{status:400});
       if(!await d1.prepare('SELECT id FROM work_shifts WHERE code=? AND is_active=1').bind(text('shift')||'1').first())return Response.json({error:'شیفت فعال را انتخاب کنید.'},{status:400});

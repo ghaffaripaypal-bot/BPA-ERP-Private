@@ -1,11 +1,12 @@
 "use client";
 
+import {formatEventTime} from '../lib/locale-format.mjs';
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { API_KEY_STATUS_LABELS, API_SCOPE_OPTIONS } from "../lib/api-key-contract";
 import { createApiKeyController, type ApiKeyController, type ApiKeyPanelState } from "../lib/api-key-controller";
 import endpoints from "../lib/api-v1-endpoints.generated.json";
 
-const dateLabel = (value: string) => value && Number.isFinite(Date.parse(value)) ? new Intl.DateTimeFormat("fa-IR-u-ca-persian", { timeZone: "Asia/Tehran", dateStyle: "short", timeStyle: "short" }).format(new Date(value)) : "ثبت نشده";
+const dateLabel = (value:string)=>value?formatEventTime(value):'ثبت نشده';
 
 export function ApiKeyPanelView({ state, controller, apiBase = "/api/v1" }: { state: ApiKeyPanelState; controller: ApiKeyController; apiBase?: string }) {
   if (!state.canManage) return null;

@@ -1,3 +1,4 @@
+import {inputNumber,latinDigits} from '../../lib/locale-format.mjs';
 import {operationalPage,operationalLimit,pageRows} from "../../lib/operational-pagination.mjs";
 import {mergePayrollImport} from "../../lib/payroll-input-template.mjs";
 import {maskPersonnelIban,isMaskedPersonnelBank} from "../../lib/personnel-bank.mjs";
@@ -29,15 +30,16 @@ async function leaveAccess(d1: D1Database, user: Awaited<ReturnType<typeof requi
 }
 
 function number(payload: Record<string, unknown>, key: string) {
-  return Math.max(0, Number(payload[key]) || 0);
+  return Math.max(0, inputNumber(payload[key]) || 0);
 }
 
 function integer(payload: Record<string, unknown>, key: string) {
-  return Math.max(0, Math.trunc(Number(payload[key]) || 0));
+  return Math.max(0, Math.trunc(inputNumber(payload[key]) || 0));
 }
 
 function text(payload: Record<string, unknown>, key: string) {
-  return String(payload[key] ?? "").trim();
+  const value=String(payload[key] ?? "").trim();
+  return /(?:Date|Time)$|^(?:periodLabel|firstDeductionPeriod)$/.test(key)?latinDigits(value):value;
 }
 
 const persianDateFormatter = new Intl.DateTimeFormat("en-US-u-ca-persian", {

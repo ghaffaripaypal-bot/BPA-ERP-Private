@@ -1,4 +1,5 @@
 "use client";
+import {formatLocalNumber} from '../../lib/locale-format.mjs';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
 import {ReportSourceLink} from '../../components/ReportSourceLink';
@@ -236,14 +237,14 @@ export function ProductionDossierView({
           className={showArchive ? "secondary" : "row-edit"}
           onClick={() => setShowArchive(false)}
         >
-          جاری ({activeOrders.length})
+          جاری ({formatLocalNumber(activeOrders.length)})
         </button>
         <button
           type="button"
           className={showArchive ? "row-edit" : "secondary"}
           onClick={() => setShowArchive(true)}
         >
-          آرشیو ({archivedOrders.length})
+          آرشیو ({formatLocalNumber(archivedOrders.length)})
         </button>
       </div>
       <label className="full-field">

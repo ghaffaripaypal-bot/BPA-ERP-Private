@@ -1,3 +1,4 @@
+import {inputNumber} from '../../lib/locale-format.mjs';
 import {createMonthlyPlanWithNotification,monthlyPlanRecipientError} from "../../lib/monthly-plan-notification.mjs";
 import {canReadMonthlyPlan,canManageMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
 import {normalizeTextSql} from '../../lib/production-period.mjs';
@@ -180,7 +181,7 @@ export async function POST(request: Request) {
       const before = await d1.prepare(`${selectFields} WHERE id = ?`).bind(planId).first<Record<string, unknown>>();
       if (!before) return Response.json({ error: "برنامه پیدا نشد." }, { status: 404 });
       if (String(before.status) !== "active") return Response.json({ error: "فقط برنامه فعال قابل اصلاح است." }, { status: 409 });
-      const targetCount = Math.max(0, Math.trunc(Number(payload.targetCount) || 0));
+      const targetCount = Math.max(0, Math.trunc(inputNumber(payload.targetCount) || 0));
       if (targetCount <= 0 || !text("startDate") || !text("dueDate")) return Response.json({ error: "تعداد هدف و بازه برنامه الزامی است." }, { status: 400 });
       if (text("dueDate") < text("startDate")) return Response.json({ error: "تاریخ پایان نمی‌تواند قبل از شروع باشد." }, { status: 400 });
       const calendarIssue=planCalendarIssue({...before,startDate:text("startDate"),dueDate:text("dueDate")});
@@ -220,7 +221,7 @@ export async function POST(request: Request) {
       return Response.json({ plans: plans.results, batchCode }, { status: 201 });
     }
 
-    const targetCount = Math.max(0, Math.trunc(Number(payload.targetCount) || 0));
+    const targetCount = Math.max(0, Math.trunc(inputNumber(payload.targetCount) || 0));
     const product = await selectedProduct(d1,payload.productId);
     if (!text("planMonth") || targetCount <= 0 || !text("startDate") || !text("dueDate")) {
       return Response.json({ error: "ماه، محصول، تعداد هدف و تاریخ‌های برنامه الزامی است." }, { status: 400 });
@@ -229,7 +230,7 @@ export async function POST(request: Request) {
       return Response.json({ error: "تاریخ پایان نمی‌تواند قبل از تاریخ شروع باشد." }, { status: 400 });
     }
     const bomRevisionId = text("bomRevisionId");
-    const bomRevisionNo = Math.max(0, Math.trunc(Number(payload.bomRevisionNo) || 0));
+    const bomRevisionNo = Math.max(0, Math.trunc(inputNumber(payload.bomRevisionNo) || 0));
     if (bomRevisionId || bomRevisionNo) {
       const revision = await d1.prepare(`SELECT r.id FROM bom_revisions r
         JOIN products p ON p.id = r.product_id WHERE r.id = ? AND r.revision_no = ? AND p.id = ? AND r.status IN ('active','available')`).bind(bomRevisionId, bomRevisionNo, product.id).first<{ id: string }>();

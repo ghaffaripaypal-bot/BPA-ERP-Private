@@ -1,3 +1,4 @@
+import {inputNumber} from '../../lib/locale-format.mjs';
 import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
 import {qcStockMovementGuard,qcMovementErrorResponse} from '../../lib/qc-receipt-policy.mjs';
 import { getD1 } from "../../../db";
@@ -91,7 +92,7 @@ export async function POST(request: Request) {
       return await mutateCase(d1,request,user,access.warehouse.id,payload);
     }
     const inventoryItemId = String(payload.inventoryItemId || "").trim();
-    const quantity = Math.round((Number(payload.quantity) || 0) * 1000) / 1000;
+    const quantity = Math.round((inputNumber(payload.quantity) || 0) * 1000) / 1000;
     const dispatchDate = String(payload.dispatchDate || "").trim();
     const dispatchTime = String(payload.dispatchTime || "").trim();
     const destinationName = String(payload.destinationName || "").trim();

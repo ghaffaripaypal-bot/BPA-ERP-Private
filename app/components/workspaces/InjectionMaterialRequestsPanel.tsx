@@ -1,4 +1,6 @@
 "use client";
+import {NumericInput} from '../NumericInput';
+import {formatBusinessDate} from '../../lib/locale-format.mjs';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
 import {ReportSourceLink} from '../../components/ReportSourceLink';
@@ -347,7 +349,7 @@ export function InjectionMaterialRequestsPanel({
       {deliveryRow&&<InjectionMaterialDeliveryDialog key={deliveryRow.id} row={deliveryRow} materials={materials} userId={currentUser.id} onClose={()=>setDeliveryRow(null)} onCommitted={load}/>}
       {canCreate && (
         <form className="warehouse-form" onSubmit={submit}>
-          <label>ردیف برنامهٔ تأییدشدهٔ تزریق<select name="programRowId" onChange={e=>{const p=programOptions.find(p=>p.id===e.target.value),f=e.currentTarget.form;if(p&&f){const machine=f.elements.namedItem("machineCode") as HTMLSelectElement|null,mold=f.elements.namedItem("moldCode") as HTMLSelectElement|null;if(machine)machine.value=p.machineCode;if(mold)mold.value=p.moldCode;}}}><option value="">انتخاب برنامه؛ درخواست قدیمیِ مستقل فقط بدون برنامهٔ متصل مجاز است</option>{programOptions.map(p=><option key={p.id} value={p.id}>{p.machineCode} · {p.partName} · {p.startDate} تا {p.endDate}</option>)}</select></label>
+          <label>ردیف برنامهٔ تأییدشدهٔ تزریق<select name="programRowId" onChange={e=>{const p=programOptions.find(p=>p.id===e.target.value),f=e.currentTarget.form;if(p&&f){const machine=f.elements.namedItem("machineCode") as HTMLSelectElement|null,mold=f.elements.namedItem("moldCode") as HTMLSelectElement|null;if(machine)machine.value=p.machineCode;if(mold)mold.value=p.moldCode;}}}><option value="">انتخاب برنامه؛ درخواست قدیمیِ مستقل فقط بدون برنامهٔ متصل مجاز است</option>{programOptions.map(p=><option key={p.id} value={p.id}>{p.machineCode} · {p.partName} · {formatBusinessDate(p.startDate)} تا {formatBusinessDate(p.endDate)}</option>)}</select></label>
           <div className="fields four">
             <JalaliDatePicker
               label="تاریخ درخواست"
@@ -379,7 +381,7 @@ export function InjectionMaterialRequestsPanel({
                 ))}
               </select>
             </label>
-            <label>زمان خشک‌کن (ساعت)<input name="dryingDurationHours" type="number" min="0" step="0.1" placeholder="مثلاً ۳٫۵" /></label>
+            <label>زمان خشک‌کن (ساعت)<NumericInput name="dryingDurationHours" type="number" min="0" step="0.1" placeholder="مثلاً ۳٫۵" /></label>
           </div>
           <div className="fields four">
             <label>
@@ -398,7 +400,7 @@ export function InjectionMaterialRequestsPanel({
             </label>
             <label>
               وزن درخواستی kg
-              <input
+              <NumericInput
                 name="requestedKg"
                 type="number"
                 min="0.001"
@@ -434,15 +436,15 @@ export function InjectionMaterialRequestsPanel({
             </label>
             <label>
               وزن رنگ kg
-              <input name="colorWeightKg" type="number" min="0" step="0.001" />
+              <NumericInput name="colorWeightKg" type="number" min="0" step="0.001" />
             </label>
             <label>
               درصد رنگ
-              <input name="colorPercent" type="number" min="0" step="0.01" />
+              <NumericInput name="colorPercent" type="number" min="0" step="0.01" />
             </label>
             <label>
               دمای خشک‌کن °C
-              <input name="dryingTemperature" type="number" min="0" step="1" />
+              <NumericInput name="dryingTemperature" type="number" min="0" step="1" />
             </label>
           </div>
           <label className="full-field">

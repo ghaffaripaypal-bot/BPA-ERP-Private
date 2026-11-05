@@ -1,3 +1,4 @@
+import * as localeFormat from '../app/lib/locale-format.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -19,7 +20,7 @@ async function fixture(view=1){
  let reads=0,writes=0;
  const db={prepare(){const q={bind(){return q;},async all(){reads++;return {results:[]};},async first(){reads++;return null;},async run(){writes++;throw Error('UNEXPECTED_WRITE');}};return q;},async batch(){writes++;throw Error('UNEXPECTED_BATCH');}};
  const auth={requireSessionUser:async()=>user,requireRolePermission:async(u,id,action)=>{if(!permissionAllows(u,id,action))throw Error('ROLE_PERMISSION_DENIED');},hasRolePermission:async(u,id,action)=>permissionAllows(u,id,action),isProductionManager:()=>false};
- const mocks={'../../../db/runtime-schema':{getRuntimeD1:()=>db},'../../../db/auth':auth,'../../lib/qa-role.mjs':qa,'../../lib/qc-visits.mjs':visits,'../../lib/qc-workspace.mjs':workspace,'../../lib/qc-stops.mjs':stops,'../../lib/qc-trace-forms.mjs':trace,'../../lib/qc-product-report.mjs':reports,'../../lib/qc-incoming-policy.mjs':policies,'../../data/qc-source-templates.json':{default:sources},'../../lib/qc-workspace-data.mjs':{qcLookups:async()=>({catalog:[],products:[],modules:[],parts:[],stock:[],definitions:[]})},'../../../db/qc-definitions':{QcDefinitionError:class extends Error{}}};
+ const mocks={'../../lib/locale-format.mjs':localeFormat,'../../../db/runtime-schema':{getRuntimeD1:()=>db},'../../../db/auth':auth,'../../lib/qa-role.mjs':qa,'../../lib/qc-visits.mjs':visits,'../../lib/qc-workspace.mjs':workspace,'../../lib/qc-stops.mjs':stops,'../../lib/qc-trace-forms.mjs':trace,'../../lib/qc-product-report.mjs':reports,'../../lib/qc-incoming-policy.mjs':policies,'../../data/qc-source-templates.json':{default:sources},'../../lib/qc-workspace-data.mjs':{qcLookups:async()=>({catalog:[],products:[],modules:[],parts:[],stock:[],definitions:[]})},'../../../db/qc-definitions':{QcDefinitionError:class extends Error{}}};
  mocks['../../lib/qc-receipt-policy.mjs']=receiptPolicies;
  const routes={};
  for(const name of ['qc-inspections','qc-trace-forms','qc-product-reports','qc-incoming-policies']){
