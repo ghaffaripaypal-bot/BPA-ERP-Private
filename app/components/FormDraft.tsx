@@ -36,7 +36,7 @@ export function useDraftState<T>(draftId:string,field:string,initial:T|(()=>T)):
  useSyncExternalStore(store?.subscribe||emptySubscribe,store?.version||zero,zero);
  const value=store?.get(field),valid=value!==undefined&&(fallback===null||Array.isArray(fallback)?fallback===null||Array.isArray(value):typeof fallback===typeof value);
  const current=(valid?value:fallback) as T,currentRef=useRef(current);currentRef.current=current;
- const set=useCallback<Dispatch<SetStateAction<T>>>(next=>{const result=typeof next==='function'?(next as (value:T)=>T)(currentRef.current):next;currentRef.current=result;if(store)store.set(field,result);else setFallback(result);},[store,field]);
+ const set=useCallback<Dispatch<SetStateAction<T>>>(next=>{const result=typeof next==='function'?(next as (value:T)=>T)(currentRef.current):next;if(Object.is(result,currentRef.current))return;currentRef.current=result;if(store)store.set(field,result);else setFallback(result);},[store,field]);
  return [current,set];
 }
 export function useDraftActions(draftId:string) {
