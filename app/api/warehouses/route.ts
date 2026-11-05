@@ -9,6 +9,7 @@ import {ledgerSignedSql,todayInTehran} from '../../lib/factory-integrity.mjs';
 import { getD1 } from "../../../db";
 import { stockResultGuard, stockTransactionGuard, isStockTransactionConflict } from "../../lib/stock-transaction-guard.mjs";
 import {exactTransferBalance} from '../../lib/warehouse-transfer-exact.mjs';
+import {readOutboundLotState,prepareOutboundLotGuard,OutboundLotError} from '../../lib/outbound-lot-metadata.mjs';
 import {qcStockMovementGuard,qcMovementErrorResponse} from '../../lib/qc-receipt-policy.mjs';
 import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import { writeAudit } from "../../../db/audit";
@@ -216,9 +217,9 @@ async function accessFor(d1: D1Database, user: AuthUser) {
 }
 
 async function readData(d1: D1Database, user?: AuthUser) {
-  const [warehouses, items, movements, allAccesses, catalog, reservations, availabilitySnapshot] = await Promise.all([
+  const [warehouses, items, movements, allAccesses, catalog, reservations, availabilitySnapshot, lotState] = await Promise.all([
     d1.prepare(`${selectWarehouses} ORDER BY is_active DESC, name`).all(),
-    d1.prepare(`${selectItems} ORDER BY item_name, lot_number`).all(),
+    d1.prepare(`${selectItems} ORDER BY item_name, lot_number, id`).all(),
     d1.prepare(`${selectMovements} ORDER BY m.created_at DESC LIMIT 250`).all(),
     d1.prepare("SELECT warehouse_id as warehouseId, user_id as userId, can_view as canView, can_record as canRecord, can_edit as canEdit, can_approve as canApprove, updated_at as updatedAt FROM warehouse_user_access").all(),
     d1.prepare(`SELECT id, code, name, category, base_unit as baseUnit, barcode, description, is_active as isActive,
@@ -227,11 +228,15 @@ async function readData(d1: D1Database, user?: AuthUser) {
       SUM(MAX(quantity - fulfilled_qty, 0)) as reservedQty FROM stock_reservations WHERE status = 'active'
       GROUP BY warehouse_id, catalog_item_id, item_name`).all(),
     d1.prepare(`SELECT json_object('inventoryItems',json((SELECT json_group_array(json_object('id',id,'warehouse_id',warehouse_id,'catalog_item_id',catalog_item_id,'item_name',item_name,'unit',unit,'current_qty',current_qty)) FROM inventory_items)),'reservations',json((SELECT json_group_array(json_object('id',id,'warehouse_id',warehouse_id,'catalog_item_id',catalog_item_id,'item_name',item_name,'quantity',quantity,'fulfilled_qty',fulfilled_qty,'status',status)) FROM stock_reservations)),'catalog',json((SELECT json_group_array(json_object('id',id,'name',name,'base_unit',base_unit)) FROM inventory_catalog)),'allocations',json((SELECT json_group_array(json_object('reservation_id',reservation_id,'item_id',item_id,'unit',unit)) FROM production_stock_allocations))) AS snapshot`).first<{snapshot:string}>(),
+    readOutboundLotState(d1),
   ]);
   const snapshot=availabilitySnapshot ? JSON.parse(availabilitySnapshot.snapshot) : {};
+  const lotIdentities=new Map(lotState.snapshot.items.map(item=>[item.id,item]));
   const projectedItems=(items.results as Array<Record<string,unknown>>).map(item=>{
     const raw=snapshot.inventoryItems?.find((r:Record<string,unknown>)=>r.id===item.id);
-    return {...item,...(raw ? {currentQty:raw.current_qty,unit:raw.unit,itemName:raw.item_name,catalogItemId:raw.catalog_item_id,warehouseId:raw.warehouse_id}:{}),outboundAvailability:warehouseOutboundAvailability({...snapshot,itemId:item.id,complete:Boolean(availabilitySnapshot)})};
+    const projected={...item,...(raw ? {currentQty:raw.current_qty,unit:raw.unit,itemName:raw.item_name,catalogItemId:raw.catalog_item_id,warehouseId:raw.warehouse_id}:{})};
+    const identity=lotIdentities.get(item.id),sameIdentity=identity&&identity.warehouse_id===projected.warehouseId&&identity.catalog_item_id===projected.catalogItemId&&identity.item_name===projected.itemName&&identity.unit===projected.unit&&identity.lot_number===item.lotNumber;
+    return {...projected,outboundAvailability:warehouseOutboundAvailability({...snapshot,itemId:item.id,complete:Boolean(availabilitySnapshot)}),outboundLot:sameIdentity?lotState.metadata.get(String(item.id)):undefined};
   });
   const decorateCatalog = (visibleItems: Array<Record<string, unknown>>, allowedWarehouseIds?: Set<string>) => (catalog.results as Array<Record<string, unknown>>).map((row) => {
     const related = visibleItems.filter((item) => item.catalogItemId ? item.catalogItemId === row.id : item.itemName === row.name);
@@ -551,6 +556,7 @@ export async function POST(request: Request) {
       const delivererName = text(payload, "delivererName") || deliverer.name;
       const delta = movementType === "out" ? -qty : qty;
       const balance=exactTransferBalance(d1,item.id,warehouseId,item.currentQty,delta,true);
+      const outboundLot=movementType==='out'?await prepareOutboundLotGuard(d1,item.id):null;
       const movementId = `MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
       await d1.batch([
         ...(injectionStockGuard?[injectionStockGuard]:[]),
@@ -563,6 +569,7 @@ export async function POST(request: Request) {
         ) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`)
           .bind(item.id, warehouseId, item.catalogItemId, item.itemName, item.lotNumber, item.unit)] : []),
         ...(movementType === 'out' ? [await qcStockMovementGuard(d1,itemName,lot)] : []),
+        ...(outboundLot?[outboundLot.guard]:[]),
         stockResultGuard(d1, item.id, warehouseId, delta),
         balance.guard,
         stockTransactionGuard(d1, item.id, warehouseId, requiredOutboundQty),
@@ -639,6 +646,7 @@ export async function POST(request: Request) {
 
     return Response.json({ error: "عملیات انبار شناخته نشد." }, { status: 400 });
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
+    if(error instanceof OutboundLotError)return Response.json({error:error.message,code:error.code},{status:409});
     if(error instanceof InjectionOutputError)return Response.json({error:error.message},{status:error.status});
     if(error instanceof Error&&error.message.includes('INJECTION_OUTPUT_CONFLICT'))return Response.json({error:'موجودی به رسید تولید تزریق متصل شده است؛ گردش عمومی ثبت نشد. از سند مرتبط استفاده کنید.'},{status:409});
     if (error instanceof Error && error.message === "INVALID_WAREHOUSE_QUANTITY") return Response.json({ error: "مقدار باید عدد معتبر و متناهی با دقت قابل ثبت باشد." }, { status: 422 });

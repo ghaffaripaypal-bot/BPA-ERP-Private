@@ -1,4 +1,5 @@
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
+import type {OutboundLotMetadata} from '../../lib/outbound-lot-metadata.mjs';
 import type {auditPayrollTabs,auditDailyFormTabs,auditInjectionTabs} from './WorkspaceShared';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
 import {ReportSourceLink} from '../../components/ReportSourceLink';
@@ -549,6 +550,8 @@ export type Warehouse = {
 };
 
 export type InventoryItem = {
+  createdAt?: string;
+  outboundLot?: OutboundLotMetadata;
   outboundAvailability?: {status:string;reason:string;physicalQty:number|null;pooledOnHandQty:number|null;pooledReservedQty:number|null;pooledAvailableQty:number|null;maxOutboundQty:number|null};
   id: string;
   warehouseId: string;

@@ -127,6 +127,7 @@ import {SecondFactorPrompt,SecondFactorSettings} from '../../components/SecondFa
 import {watchIdleSession} from '../../lib/idle-session.mjs';
 import {BomCalculationWarning} from '../../components/BomCalculationWarning';
 import {safeBomAmount} from '../../lib/bom-amount.mjs';
+import {sortOutboundLots,outboundLotSummary} from '../../lib/outbound-lot-metadata.mjs';
 import { bomReadiness } from "../../lib/definition-readiness.mjs";
 import { parseIntegerInput } from "../../lib/integer-input.mjs";
 import { buildModuleContext, moduleReturnParts, moduleWasteParts, modulePartLabel, previousModuleSources, parseReturnDetails, updateDetailRow, qualityYield, belongsToModule as matchesBomModule } from "../../lib/module-context.mjs";
@@ -869,12 +870,13 @@ export function WarehouseView({
   };
 
   const selectedMovementItem=stockForMovement.find(item=>item.id===movementItemId);
-  const outboundLotItems=stockForMovement.filter(item=>selectedMovementItem
+  const outboundLotItems=sortOutboundLots(stockForMovement.filter(item=>selectedMovementItem
     && (selectedMovementItem.catalogItemId ? item.catalogItemId===selectedMovementItem.catalogItemId : item.id===selectedMovementItem.id)
-    && item.unit===selectedMovementItem.unit);
+    && item.unit===selectedMovementItem.unit));
   const outboundAvailability=selectedMovementItem?.outboundAvailability;
   const outboundMax=outboundAvailability?.status==='known' && typeof outboundAvailability.maxOutboundQty==='number' ? Math.min(selectedMovementItem?.currentQty??0,outboundAvailability.maxOutboundQty) : selectedMovementItem?.currentQty;
   const movementIssues=warehouseFormReview({warehouses:recordWarehouses,sourceId:selectedWarehouseId,items:movementType==="out"?stockForMovement:activeCentralItems,itemId:movementType==="out"?selectedMovementItem?.id:selectedCentralItemId,quantity:movementQuantity,stock:movementType==="out",outbound:movementType==="out"});
+  if(movementType==='out'&&selectedMovementItem?.outboundLot?.blocked)movementIssues.push({target:'item',message:selectedMovementItem.outboundLot.reason});
   const movementQuantityError=movementQuantity.trim()?movementIssues.find(issue=>issue.target==="quantity")?.message:undefined;
   const clearMovement=()=>{setMovementItemId("");setMovementQuantity("");setSelectedCentralItemId("");setCentralItemPickerOpen(false);setCentralItemPickerQuery("");};
   const changeMovementType=(value:"in"|"out"|"return")=>{if(value!==movementType)void requestFormContextChange(movementFormRef.current,()=>{clearMovement();setMovementType(value);});};
@@ -2094,12 +2096,12 @@ export function WarehouseView({
               {movementType === "out" ? (
                 <select name="itemId" required data-review-target="item" data-form-context="true" data-searchable-select="true" value={movementItemId} onChange={event=>void changeFormSelect(event,movementItemId,value=>{setMovementItemId(value);setMovementQuantity("");})}>
                   <option value="">انتخاب کالا</option>
-                  {stockForMovement.map((item) => (
-                    <option key={item.id} value={item.id}>
+                  {sortOutboundLots(stockForMovement).map((item) => (
+                    <option key={item.id} value={item.id} disabled={Boolean(item.outboundLot?.blocked)}>
                       {catalogItems.find((row) => row.id === item.catalogItemId)
                         ?.code || "—"}{" "}
                       · {item.itemName} · Lot: {item.lotNumber || "—"} · مانده:{" "}
-                      {formatStockQuantity(item.currentQty)} {item.unit}
+                      {formatStockQuantity(item.currentQty)} {item.unit} · {outboundLotSummary(item.outboundLot)}
                     </option>
                   ))}
                 </select>
@@ -2191,13 +2193,15 @@ export function WarehouseView({
               {movementType === "out" ? <>
                 <select name="outboundLotItemId" data-searchable-select="true" required
                   value={selectedMovementItem?.id || ""} disabled={!selectedMovementItem}
+                  aria-invalid={Boolean(selectedMovementItem?.outboundLot?.blocked)} aria-describedby="outbound-lot-status"
                   onChange={event=>{setMovementItemId(event.target.value);setMovementError("");}}>
                   <option value="">ابتدا کالا را انتخاب کنید</option>
-                  {outboundLotItems.map(item=><option key={item.id} value={item.id}>
-                    {item.lotNumber || "Lot ثبت نشده"} · مانده: {formatStockQuantity(item.currentQty)} {item.unit} · {item.id}
+                  {outboundLotItems.map(item=><option key={item.id} value={item.id} disabled={Boolean(item.outboundLot?.blocked)}>
+                    {item.lotNumber || "Lot ثبت نشده"} · مانده: {formatStockQuantity(item.currentQty)} {item.unit} · {item.id} · {outboundLotSummary(item.outboundLot)}
                   </option>)}
                 </select>
                 <input type="hidden" name="lotNumber" value={selectedMovementItem?.lotNumber || ""} />
+                <small id="outbound-lot-status" role={selectedMovementItem?.outboundLot?.blocked?'alert':undefined} style={{display:'block'}}>{outboundLotSummary(selectedMovementItem?.outboundLot)} {selectedMovementItem?.outboundLot?.reason}</small>
               </> : <input name="lotNumber" key={movementType} placeholder="Lot (در صورت وجود)" />}
             </label>
             {movementType !== "out" && (

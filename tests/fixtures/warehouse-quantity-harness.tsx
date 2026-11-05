@@ -17,5 +17,15 @@ items.push(
  {...items[0],id:'I-OTHER-UNIT',unit:'بسته'},
 );
 if(fixtureParams.has('tiny'))items.push({...items[0],id:'I-TINY',lotNumber:'',currentQty:0.0002});
+if(fixtureParams.has('lotmeta')){
+ const meta=(fifoAt,extra={})=>({blocked:false,qcStatus:'unknown',sources:[],issues:[],inspectionResults:[],reason:'',fifoAt,expiryDate:null,...extra});
+ items.find(row=>row.id==='I1').outboundLot=meta('2026-01-03T00:00:00.000Z');
+ items.find(row=>row.id==='I2').outboundLot=meta('2026-01-01T00:00:00.000Z',{qcStatus:'informational',sources:[{kind:'release',id:'FIX-PENDING',status:'pending_qc'}]});
+ items.find(row=>row.id==='I-DUP').outboundLot=meta('2026-01-02T00:00:00.000Z',{blocked:true,qcStatus:'blocked',sources:[{kind:'release',id:'FIX-QC',status:'qc_rejected'}],reason:'این Lot به قرنطینه یا مردودی صریح متصل است؛ خروج مجاز نیست.'});
+ items.find(row=>row.id==='I-BLANK').outboundLot=meta(null,{inspectionResults:['fail'],sources:[{kind:'inspection',id:'FIX-INSPECTION',status:'fail'}]});
+}
 window.fetch=async(input,init)=>{if(init?.method&&init.method!=='GET')throw Error('Fixture forbids business writes');return Response.json(String(input).startsWith('/api/catalog-identities')?{catalog:catalogItems,products:[],links:[],canEdit:false}:{definitions:[],movements:[],total:0});};
-createRoot(document.getElementById('root')!).render(<main style={{padding:16}}><WarehouseView currentUser={user} users={[user]} warehouses={warehouses} items={items} catalogItems={catalogItems} movements={[]} workflowRecords={[]} accesses={[]} permissions={{canManage:true,canCreate:true,canImport:true,canMove:true,recordWarehouseIds:['A']}} initialMovementType="out" activeSection="out" onSectionChange={()=>{}} onChanged={()=>{}}/></main>);
+const enhancerUrl='/__wh03-select-search.tsx';
+const enhancer=fixtureParams.has('enhanced')?await import(/* @vite-ignore */enhancerUrl):null;
+const SearchEnhancer=enhancer?.GlobalSelectSearch;
+createRoot(document.getElementById('root')!).render(<>{SearchEnhancer&&<SearchEnhancer/>}<main style={{padding:16}}><WarehouseView currentUser={user} users={[user]} warehouses={warehouses} items={items} catalogItems={catalogItems} movements={[]} workflowRecords={[]} accesses={[]} permissions={{canManage:true,canCreate:true,canImport:true,canMove:true,recordWarehouseIds:['A']}} initialMovementType="out" activeSection="out" onSectionChange={()=>{}} onChanged={()=>{}}/></main></>);

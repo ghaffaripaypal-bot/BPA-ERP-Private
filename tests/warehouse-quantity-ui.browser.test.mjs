@@ -3,8 +3,60 @@ import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {createServer} from 'vite';
 import {fileURLToPath} from 'node:url';
+import {readFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import ts from 'typescript';
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
 const out='output/warehouse-quantity-ui-02281';
+test('WH03 Lot QC metadata, disabled sources and valid FIFO order remain usable at desktop/mobile',{timeout:180000},async t=>{
+ const directory='output/wh01-wh03-20261105';await mkdir(directory,{recursive:true});
+ const pageText=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8'),pageSource=ts.createSourceFile('page.tsx',pageText,ts.ScriptTarget.ESNext,true,ts.ScriptKind.TSX);
+ const enhancer=pageSource.statements.find(node=>ts.isFunctionDeclaration(node)&&node.name?.text==='GlobalSelectSearch');assert.ok(enhancer,'test uses the actual production search enhancer');
+ const virtual='\0wh03-select-search.tsx',enhancerSource=`import React,{useState,useEffect,useRef,useCallback} from 'react';import {shouldUseSelectSearch,filterSelectOptions,nextEnabledOptionIndex,commitSelectValue} from '/app/lib/select-search.mjs';import {containDialogFocus} from '/app/lib/dialog-focus.mjs';import {formatNumber} from '/app/components/workspaces/WorkspaceShared.tsx';export ${enhancer.getText(pageSource)}`;
+ const enhancerCode=ts.transpileModule(enhancerSource,{fileName:'wh03-enhancer.tsx',compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX}}).outputText;
+ const baseline=process.env.BPA_WH03_BASELINE_UI,baselineView=baseline?execFileSync('git',['show',baseline+':app/components/workspaces/WarehouseView.tsx'],{encoding:'utf8'}):null;
+ const plugins=[{name:'wh03-actual-search-enhancer',resolveId(id){if(id==='/__wh03-select-search.tsx')return virtual;},load(id){if(id===virtual)return enhancerCode;if(baselineView&&id.replaceAll('\\','/').endsWith('/app/components/workspaces/WarehouseView.tsx'))return baselineView;}}];
+ const vite=await createServer({root:fileURLToPath(new URL('../',import.meta.url)),cacheDir:directory+'/vite-wh03-cache',plugins,configFile:false,appType:'spa',logLevel:'error',optimizeDeps:{entries:['tests/fixtures/warehouse-quantity.html']},server:{host:'127.0.0.1',port:0,watch:null}});
+ await vite.listen();t.after(()=>vite.close());const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});t.after(()=>browser.close());
+ const results=[];
+ for(const width of [1440,390]){
+  const page=await browser.newPage({viewport:{width,height:1000}}),errors=[];page.on('pageerror',error=>errors.push(error.message));
+  await page.goto('http://127.0.0.1:'+vite.httpServer.address().port+'/tests/fixtures/warehouse-quantity.html?lotmeta=1&enhanced=1');
+  const item=page.locator('select[name="itemId"]'),lot=page.locator('select[name="outboundLotItemId"]'),quantity=page.locator('input[name="quantity"]');
+  await page.locator('select[name="warehouseId"]').selectOption('A');await item.selectOption('I1');
+  // Playwright's option.isDisabled() returns false on this runtime even with
+  // native disabled=true; verify that property and the actual modal button.
+  assert.equal(await item.locator('option[value="I-DUP"]').evaluate(option=>option.disabled),true);assert.equal(await lot.locator('option[value="I-DUP"]').evaluate(option=>option.disabled),true);
+  assert.deepEqual(await lot.locator('option').evaluateAll(rows=>rows.map(row=>row.value)),['','I2','I-DUP','I1','I-BLANK']);
+  assert.match(await lot.locator('option[value="I-DUP"]').innerText(),/قرنطینه.*مردود.*FIX-QC.*انقضا.*ثبت نشده/);
+  assert.match(await lot.locator('option[value="I2"]').innerText(),/در انتظار.*اطلاعاتی/);
+  await page.waitForFunction(()=>document.querySelector('select[name="outboundLotItemId"]')?.getAttribute('aria-haspopup')==='dialog');
+  await lot.click();const dialog=page.locator('.select-search-dialog'),bad=dialog.getByRole('option',{name:/FIX-QC/});
+  await dialog.waitFor();assert.ok(await bad.isDisabled());const dialogBox=await dialog.boundingBox();assert.ok(dialogBox&&dialogBox.x>=0&&dialogBox.x+dialogBox.width<=width+1);
+  await page.screenshot({path:directory+'/wh03-lot-qc-picker-'+width+'.png',fullPage:true});
+  const box=await bad.boundingBox();assert.ok(box);await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
+  assert.ok(await dialog.isVisible());assert.equal(await lot.inputValue(),'I1','click on the actual disabled result cannot select it');
+  const search=dialog.getByPlaceholder('جست‌وجوی عنوان، کد یا گروه…');await search.click();await search.fill('LOT');await search.fill('');
+  await page.waitForFunction(()=>document.querySelector('.select-search-dialog input')?.getAttribute('aria-activedescendant')==='select-search-option-0');
+  await search.press('ArrowDown');await page.waitForFunction(()=>document.querySelector('.select-search-dialog input')?.getAttribute('aria-activedescendant')==='select-search-option-1');
+  await search.press('ArrowDown');await page.waitForFunction(()=>document.querySelector('.select-search-dialog input')?.getAttribute('aria-activedescendant')==='select-search-option-3');
+  const activeId=await search.getAttribute('aria-activedescendant');assert.ok(activeId);assert.doesNotMatch(await page.locator('#'+activeId).innerText(),/FIX-QC/);
+  await search.press('Enter');await dialog.waitFor({state:'hidden'});assert.equal(await lot.inputValue(),'I1','keyboard skips the rejected result');
+  await lot.selectOption('I2');await quantity.fill('1');const form=quantity.locator('xpath=ancestor::form'),submit=form.locator('button[type="submit"]');
+  assert.ok(await submit.isEnabled(),'pending QC remains informational');
+  await lot.selectOption('I-BLANK');assert.ok(await submit.isEnabled(),'a real blank Lot and informational inspection failure remain usable');
+  assert.match(await page.locator('#outbound-lot-status').innerText(),/بازرسی ناموفق.*اطلاعاتی.*انقضا.*ثبت نشده/);
+  await page.evaluate(()=>{const prior=window.fetch;window.__wh03Qcwrites=0;window.fetch=async(input,init)=>{if(init?.method==='POST')window.__wh03Qcwrites++;return prior(input,init);};});
+  await lot.locator('option[value="I-DUP"]').evaluate(option=>{option.disabled=false;});await lot.selectOption('I-DUP');
+  assert.ok(await submit.isDisabled());assert.equal(await lot.getAttribute('aria-invalid'),'true');
+  assert.match(await page.locator('#outbound-lot-status').innerText(),/خروج مجاز نیست/);
+  await form.evaluate(node=>node.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+  assert.equal(await page.evaluate(()=>window.__wh03Qcwrites),0,'forced DOM selection must not bypass review');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),true);assert.deepEqual(errors,[]);
+  await page.screenshot({path:directory+'/wh03-lot-qc-'+width+'.png',fullPage:true});results.push({width,disabledRejected:true,actualEnhancerMouseAndKeyboard:true,pendingAllowed:true,blankAllowed:true,fifo:true,writes:0});await page.close();
+ }
+ await writeFile(directory+'/wh03-lot-qc-browser.json',JSON.stringify(results,null,2)+'\n');
+});
 test('WH03 existing Lot selection submits the physical row despite hidden-field tampering at desktop/mobile',{timeout:180000},async t=>{
  const directory='output/wh03-release-next-20261104';await mkdir(directory,{recursive:true});
  const vite=await createServer({root:fileURLToPath(new URL('../',import.meta.url)),cacheDir:directory+'/vite-cache',configFile:false,appType:'spa',logLevel:'error',optimizeDeps:{entries:['tests/fixtures/warehouse-quantity.html']},server:{host:'127.0.0.1',port:0,watch:null}});

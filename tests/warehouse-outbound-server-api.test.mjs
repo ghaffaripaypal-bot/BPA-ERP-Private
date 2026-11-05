@@ -88,10 +88,10 @@ function reserve(quantity) {
   binding.database.prepare(`INSERT INTO stock_reservations(id,warehouse_id,catalog_item_id,item_name,quantity,source_type,source_id,source_line_id,status,created_by_user_id,created_by_name)
     VALUES('R','W','C','Synthetic Part',?,'fixture','synthetic','line','active','synthetic-manager','Synthetic manager')`).run(quantity);
 }
-async function fixture(id, run) {
+async function fixture(id, run, {external=false}={}) {
   const file = new URL(id + '.sqlite', output);
   // The external-connection case always keeps a real file and real second connection.
-  const memoryCase=inMemory&&id!=='wh03-lot-race';
+  const memoryCase=inMemory&&!external&&id!=='wh03-lot-race';
   if(!memoryCase){if(inMemory)writeFileSync(file,memorySeed);else copyFileSync(seed,file);}
   binding = new SqliteBinding(memoryCase?memorySeed:fileURLToPath(file));
   try { await run(file); } finally { binding.close(); binding = null; }
@@ -302,6 +302,144 @@ test('WH03 actual authenticated API rechecks Lot identity after another connecti
   results.push({id: 'wh03-lot-race', status: response.status, actualExternalConnection: true,
     beforeSha256: digest(externalState), afterSha256: digest(afterState), unchanged: digest(externalState) === digest(afterState)});
 }));
+
+function qcReceipt(id,itemId,{status='pending_qc',warehouse='W'}={}){
+  const row=binding.database.prepare('SELECT * FROM inventory_items WHERE id=?').get(itemId);
+  binding.database.prepare(`INSERT INTO quality_releases(id,release_no,source_type,source_record_id,target_warehouse_id,item_name,unit,quantity,lot_number,status,qc_status,qc_comment,created_by_user_id,created_by_name)
+    VALUES(?,?,'production',?,?,?,?,?,?,'received',?,'QC_PRIVATE_COMMENT','synthetic-manager','PRIVATE_SOURCE_ACTOR')`).run(id,id,'SRC-'+id,warehouse,row.item_name,row.unit,10,row.lot_number,status);
+  binding.database.prepare(`INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,created_by_user_id,created_by_name)
+    VALUES(?,'in',?,?,?,?,?,?, '1405/08/13',?,'synthetic-manager','Synthetic manager')`).run(id+'-IN',warehouse,itemId,row.item_name,row.unit,10,row.lot_number,id);
+}
+
+test('WH03 QC metadata and FIFO are exact-row projections with minimal source descriptors',()=>fixture('wh03-qc-metadata',async()=>{
+  stock('A');stock('B');qcReceipt('Q','A',{status:'qc_rejected'});
+  binding.database.exec("UPDATE inventory_items SET created_at='2026-01-01 00:00:00' WHERE id='A';UPDATE inventory_items SET created_at='' WHERE id='B'");
+  const response=await api.GET(new Request('http://synthetic.invalid/api/warehouses',{headers:{Cookie:'bpa_session=synthetic-session'}}));
+  assert.equal(response.status,200);const body=await response.json(),a=body.items.find(row=>row.id==='A'),b=body.items.find(row=>row.id==='B');
+  assert.equal(a.outboundLot.blocked,true);assert.equal(b.outboundLot.blocked,false);assert.equal(b.outboundLot.qcStatus,'unknown');
+  assert.equal(a.outboundLot.fifoAt,'2026-01-01T00:00:00.000Z');assert.equal(b.outboundLot.fifoAt,null);assert.equal(a.outboundLot.expiryDate,null);
+  assert.deepEqual(a.outboundLot.sources,[{kind:'release',id:'Q',status:'qc_rejected'}]);
+  assert.doesNotMatch(JSON.stringify(a.outboundLot),/QC_PRIVATE_COMMENT|PRIVATE_SOURCE_ACTOR|source_record|warehouse_id|snapshot/);
+}));
+
+test('WH03 explicit linked rejected receipt blocks only its physical row, pending QC stays usable',()=>fixture('wh03-qc-blocked',async()=>{
+  stock('A');stock('B');qcReceipt('Q','A',{status:'qc_rejected'});
+  const body=await reject('wh03-explicit-rejected',movement(),409,/قرنطینه|مردود/);assert.equal(body.code,'OUTBOUND_LOT_BLOCKED');
+  const other=await post(movement({itemId:'B'}));assert.equal(other.status,201,await other.clone().text());
+  binding.database.exec("UPDATE quality_releases SET qc_status='pending_qc' WHERE id='Q'");
+  const pending=await post(movement());assert.equal(pending.status,201,await pending.clone().text());
+}));
+
+test('WH03 current direct-row NCR quarantine blocks a blank Lot without making Lot mandatory',()=>fixture('wh03-qc-blank-ncr',async()=>{
+  stock('A','');stock('B','');
+  binding.database.exec(`INSERT INTO qc_inspections(id,inspection_no,template_id,template_name,stage,inventory_item_id,product_name,lot_number,result,inspected_by_user_id,inspected_by_name)
+    VALUES('I','I','','Synthetic','incoming','A','Synthetic Part','','fail','synthetic-manager','Synthetic manager');
+    INSERT INTO quality_nonconformities(id,ncr_no,inspection_id,source_release_id,product_name,lot_number,unit,status,disposition,created_by_user_id,created_by_name)
+    VALUES('N','N','I','','Synthetic Part','','عدد','quarantined','quarantine','synthetic-manager','Synthetic manager')`);
+  await reject('wh03-blank-ncr',movement({lotNumber:''}),409,/قرنطینه|مردود/);
+  const blank=await post(movement({itemId:'B',lotNumber:''}));assert.equal(blank.status,201,await blank.clone().text());
+  binding.database.exec("UPDATE quality_nonconformities SET status='closed_released' WHERE id='N'");
+  const released=await post(movement({lotNumber:''}));assert.equal(released.status,201,await released.clone().text());
+}));
+
+test('WH03 received revision compensation and smaller rereceipt retain current rejected QC',()=>fixture('wh03-qc-revision',async()=>{
+  stock('A','LOT-1',8);qcReceipt('Q','A',{status:'qc_rejected'});
+  binding.database.exec(`UPDATE quality_releases SET quantity=8 WHERE id='Q';
+    INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,created_by_user_id,created_by_name)
+    VALUES('REV','adjustment','W','A','Synthetic Part','عدد',-10,'LOT-1','1405/08/13','Q','synthetic-manager','Synthetic manager'),
+    ('NEW-IN','in','W','A','Synthetic Part','عدد',8,'LOT-1','1405/08/13','Q','synthetic-manager','Synthetic manager')`);
+  const body=await reject('wh03-revised-receipt',movement(),409,/قرنطینه|مردود/);assert.equal(body.code,'OUTBOUND_LOT_BLOCKED');
+}));
+
+test('WH03 actual positive-quantity outgoing movement preserves remaining source after a later rejection',()=>fixture('wh03-qc-positive-out',async()=>{
+  stock('A');qcReceipt('Q','A');
+  const first=await post(movement({quantity:3,referenceNo:'Q'}));assert.equal(first.status,201,await first.clone().text());
+  assert.equal(binding.database.prepare("SELECT quantity FROM inventory_movements WHERE movement_type='out'").get().quantity,3);
+  binding.database.exec("UPDATE quality_releases SET qc_status='qc_rejected' WHERE id='Q'");
+  await reject('wh03-remaining-seven',movement(),409,/قرنطینه|مردود/);
+  assert.equal(binding.database.prepare("SELECT current_qty q FROM inventory_items WHERE id='A'").get().q,7);
+}));
+
+function transferFixture({injection=false}={}){
+  stock('S','LOT-1',0,'Z');stock('A','LOT-1',injection?8:10);
+  if(injection)qcReceipt('Q','A',{status:'qc_rejected'});else qcReceipt('Q','S',{status:'qc_rejected',warehouse:'Z'});
+  const ref=injection?'Q':'TX',quantity=injection?8:10;
+  binding.database.prepare(`INSERT INTO warehouse_transfers(id,transfer_no,status,source_warehouse_id,target_warehouse_id,item_id,item_name,unit,quantity,lot_number,qc_status,requested_by_user_id,requested_by_name)
+    VALUES('T',?,'received','Z','W','S','Synthetic Part','عدد',?,'LOT-1','pending','synthetic-manager','Synthetic manager')`).run(ref,quantity);
+  binding.database.prepare(`INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,created_by_user_id,created_by_name)
+    VALUES('DISPATCH','out','Z','S','Synthetic Part','عدد',?,'LOT-1','1405/08/13',?,'synthetic-manager','PRIVATE_SOURCE_ACTOR')`).run(quantity,ref);
+  if(!injection)binding.database.exec(`INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,created_by_user_id,created_by_name)
+    VALUES('DEST-IN','in','W','A','Synthetic Part','عدد',10,'LOT-1','1405/08/13','TX','synthetic-manager','Synthetic manager')`);
+}
+function injectionFixture({withHandoff=true}={}){
+  transferFixture({injection:true});
+  binding.database.exec(`UPDATE quality_releases SET source_type='injection',source_record_id='WF' WHERE id='Q';UPDATE inventory_movements SET quantity=8 WHERE id='Q-IN';
+    INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,product_name,work_date,accepted_count,record_mode,created_by_user_id,created_by_name)
+    VALUES('WF','injection','','','','Synthetic Part','1405/08/13',10,'operational','synthetic-manager','Synthetic manager');
+    INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,created_by_user_id,created_by_name)
+    VALUES('ORIGIN','in','Z','S','Synthetic Part','عدد',10,'LOT-1','1405/08/13','WF','synthetic-manager','Synthetic manager'),
+    ('SCRAP','processing_scrap','Z','S','Synthetic Part','عدد',-2,'LOT-1','1405/08/13','Q','synthetic-manager','Synthetic manager');
+    INSERT INTO injection_output_receipts(workflow_record_id,warehouse_id,catalog_item_id,inventory_item_id,quantity,created_movement_id,created_by_user_id,created_by_name)
+    VALUES('WF','Z','C','S',10,'ORIGIN','synthetic-manager','Synthetic manager')`);
+  if(withHandoff)binding.database.exec(`INSERT INTO injection_output_handoffs(workflow_record_id,release_id,transfer_id,source_movement_id,scrap_movement_id,received_quantity,scrap_quantity,actor_id,actor_name)
+    VALUES('WF','Q','T','DISPATCH','SCRAP',8,2,'synthetic-manager','Synthetic manager')`);
+}
+test('WH03 actual injection shared release/transfer number requires its explicit receipt and workflow pointers',()=>fixture('wh03-qc-injection-alias',async()=>{
+  injectionFixture();
+  const body=await reject('wh03-injection-alias',movement(),409,/قرنطینه|مردود/);assert.equal(body.code,'OUTBOUND_LOT_BLOCKED');
+}));
+
+test('WH03 inherited upstream QC is visible without exposing hidden warehouse or private source payload',()=>fixture('wh03-qc-private-upstream',async()=>{
+  transferFixture();binding.database.exec(`INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view,can_record,can_edit,can_approve)
+    VALUES('VIEW-W','W','synthetic-viewer',1,0,0,0)`);
+  const response=await api.GET(new Request('http://synthetic.invalid/api/warehouses',{headers:{Cookie:'bpa_session=synthetic-view-session'}}));
+  assert.equal(response.status,200);const body=await response.json();assert.deepEqual(body.items.map(row=>row.id),['A']);
+  assert.ok(!body.warehouses.some(row=>row.id==='Z'));assert.equal(body.items[0].outboundLot.blocked,true);
+  assert.ok(body.items[0].outboundLot.sources.some(source=>source.kind==='release'&&source.id==='Q'));
+  assert.doesNotMatch(JSON.stringify(body),/QC_PRIVATE_COMMENT|PRIVATE_SOURCE_ACTOR|"snapshot"|"source_record_id"|"source_warehouse_id"/);
+}));
+
+for(const change of ['status','new-release','new-ncr','upstream-status','new-dispatch','new-injection-handoff'])test('WH03 exact QC '+change+' after preflight is fenced through a real independent connection',()=>fixture('wh03-qc-race-'+change,async file=>{
+  if(change==='new-injection-handoff')injectionFixture({withHandoff:false});
+  else if(change==='upstream-status'||change==='new-dispatch'){
+    transferFixture();if(change==='upstream-status')binding.database.exec("UPDATE quality_releases SET qc_status='pending_qc' WHERE id='Q'");else binding.database.exec("DELETE FROM inventory_movements WHERE id='DISPATCH'");
+  }else{stock('A');if(change!=='new-release')qcReceipt('Q','A');}
+  if(change==='new-release')binding.database.exec(`INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,created_by_user_id,created_by_name)
+    VALUES('Q-IN','in','W','A','Synthetic Part','عدد',10,'LOT-1','1405/08/13','Q','synthetic-manager','Synthetic manager')`);
+  const original=binding.batch.bind(binding);let externalState;
+  binding.batch=async statements=>{
+    if(!externalState&&statements.some(statement=>statement.sql.includes('OUTBOUND_LOT_STATE_CHANGED'))){
+      const external=new SqliteBinding(fileURLToPath(file));try{
+        if(change==='status'||change==='upstream-status')external.database.exec("UPDATE quality_releases SET qc_status='qc_rejected' WHERE id='Q'");
+        if(change==='new-release')external.database.exec(`INSERT INTO quality_releases(id,release_no,source_type,source_record_id,target_warehouse_id,item_name,unit,quantity,lot_number,status,qc_status,created_by_user_id,created_by_name)
+          VALUES('Q','Q','production','S','W','Synthetic Part','عدد',10,'LOT-1','received','qc_rejected','synthetic-manager','Synthetic manager')`);
+        if(change==='new-ncr')external.database.exec(`INSERT INTO quality_nonconformities(id,ncr_no,inspection_id,source_release_id,product_name,lot_number,unit,status,disposition,created_by_user_id,created_by_name)
+          VALUES('N','N','','Q','Synthetic Part','LOT-1','عدد','quarantined','quarantine','synthetic-manager','Synthetic manager')`);
+        if(change==='new-dispatch')external.database.exec(`INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,created_by_user_id,created_by_name)
+          VALUES('DISPATCH','out','Z','S','Synthetic Part','عدد',10,'LOT-1','1405/08/13','TX','synthetic-manager','Synthetic manager')`);
+        if(change==='new-injection-handoff')external.database.exec(`INSERT INTO injection_output_handoffs(workflow_record_id,release_id,transfer_id,source_movement_id,scrap_movement_id,received_quantity,scrap_quantity,actor_id,actor_name)
+          VALUES('WF','Q','T','DISPATCH','SCRAP',8,2,'synthetic-manager','Synthetic manager')`);
+      }finally{external.close();}externalState=snapshot();
+    }
+    return original(statements);
+  };
+  const response=await post(movement()),body=await response.json();assert.ok(externalState,'the real guarded transaction must be reached');
+  assert.equal(response.status,409,JSON.stringify(body));assert.match(body.error,/تغییر|هم‌زمان|تازه/);
+  assert.deepEqual(snapshot(),externalState,'losing transaction preserves all externally committed QC and every other table');
+},{external:true}));
+
+test('WH03 unrelated-row QC race stays independent and does not cause a false stockout conflict',()=>fixture('wh03-qc-race-unrelated',async file=>{
+  stock('A');stock('Z','LOT-1',10,'Z');qcReceipt('Q','A');qcReceipt('OTHER','Z',{warehouse:'Z'});
+  const original=binding.batch.bind(binding);let reached=false;
+  binding.batch=async statements=>{
+    if(!reached&&statements.some(statement=>statement.sql.includes('OUTBOUND_LOT_STATE_CHANGED'))){
+      reached=true;const external=new SqliteBinding(fileURLToPath(file));try{external.database.exec("UPDATE quality_releases SET qc_status='qc_rejected' WHERE id='OTHER'");}finally{external.close();}
+    }return original(statements);
+  };
+  const response=await post(movement());assert.ok(reached,'a real QC guard must be observed');assert.equal(response.status,201,await response.clone().text());
+  assert.equal(binding.database.prepare("SELECT current_qty q FROM inventory_items WHERE id='A'").get().q,8);
+  assert.equal(binding.database.prepare("SELECT qc_status s FROM quality_releases WHERE id='OTHER'").get().s,'qc_rejected');
+},{external:true}));
 
 after(() => {
   writeFileSync(new URL('results.json', output), JSON.stringify({actualRoute: 'app/api/warehouses/route.ts', actualAuth: 'db/auth.ts',
