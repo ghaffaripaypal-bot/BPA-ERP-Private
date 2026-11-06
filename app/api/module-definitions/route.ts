@@ -1,6 +1,6 @@
 import {getRuntimeD1} from '../../../db/runtime-schema';
 import {hasRolePermission,requireSessionUser} from '../../../db/auth';
-import {AssemblyModuleError,readModuleDefinitions,saveModuleDefinitions} from '../../lib/assembly-module-store.mjs';
+import {AssemblyModuleError,readModuleDefinitions,saveModuleDefinitions,readModuleComponentCatalog} from '../../lib/assembly-module-store.mjs';
 const failure=(error:unknown)=>{
  if(error instanceof AssemblyModuleError)return Response.json({error:error.message,code:error.code,...error.details},{status:error.status});
  const message=error instanceof Error?error.message:'';
@@ -11,10 +11,10 @@ const failure=(error:unknown)=>{
 export async function GET(request:Request){try{
  const user=await requireSessionUser(request);
  const [canManage,canCreate]=await Promise.all([hasRolePermission(user,'master-definitions','edit'),hasRolePermission(user,'master-definitions','record')]);
- return Response.json({...await readModuleDefinitions(getRuntimeD1()),permissions:{canManage,canCreate}});
+ const db=getRuntimeD1();return Response.json({...await readModuleDefinitions(db),catalog:await readModuleComponentCatalog(db),permissions:{canManage,canCreate}});
 }catch(error){return failure(error);}}
 export async function POST(request:Request){try{
  const user=await requireSessionUser(request),payload=await request.json();
  const [canManage,canCreate]=await Promise.all([hasRolePermission(user,'master-definitions','edit'),hasRolePermission(user,'master-definitions','record')]);
- return Response.json({...await saveModuleDefinitions(getRuntimeD1(),user,payload,{canManage,canCreate}),permissions:{canManage,canCreate}});
+ const db=getRuntimeD1();return Response.json({...await saveModuleDefinitions(db,user,payload,{canManage,canCreate}),catalog:await readModuleComponentCatalog(db),permissions:{canManage,canCreate}});
 }catch(error){return failure(error);}}

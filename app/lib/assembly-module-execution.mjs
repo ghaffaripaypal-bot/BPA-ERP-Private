@@ -71,12 +71,14 @@ export async function planModuleExecution(db,user,p,internal={}){
   const catalog=await all(db,'SELECT id,name,base_unit,is_active FROM inventory_catalog');
   const shortages=[],budget=new Map();
   for(const line of needed){
-   const names=[line.name,...(state.aliases[line.name]||[])].map(normal),isWip=state.modules.some(m=>m.family===definition.family&&m.name===line.name);
+   const names=[line.name,...(state.aliases[line.name]||[])].map(normal),isWip=Boolean(line.moduleId)||!line.catalogItemId&&state.modules.some(m=>m.family===definition.family&&m.name===line.name);
+   if(line.catalogItemId){const master=catalog.find(c=>c.id===line.catalogItemId);if(!master||master.is_active!==1||master.base_unit!==line.unit||master.name!==line.name)fail('قطعه انتخاب‌شده در کاتالوگ تغییر کرده است؛ تعریف ماژول را بازبینی کنید.');statements.push(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_catalog WHERE id=? AND name=? AND base_unit=? AND is_active=1) THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END").bind(master.id,master.name,master.base_unit));}
    const candidates=stocks.filter(s=>{
     const link=links.find(l=>l.item_id===s.id),old=legacy.find(l=>l.item_id===s.id),master=catalog.find(c=>c.id===s.catalog_item_id);
     if(line.reuseSource)return s.id===line.reuseSource&&link?.disposition==='reusable'&&link.module_id===definition.family+':'+definition.reusePredecessor;
     if(link?.disposition==='repair')return false;
-    if(isWip)return link?link.family===definition.family&&link.output_name===line.name&&link.disposition==='wip':old?.family===definition.family&&old.name===line.name&&old.kind==='module';
+    if(isWip)return link?link.family===definition.family&&(!line.moduleId||link.module_id===line.moduleId)&&link.output_name===line.name&&link.disposition==='wip':old?.family===definition.family&&old.name===line.name&&old.kind==='module';
+    if(line.catalogItemId)return s.catalog_item_id===line.catalogItemId&&(!link||link.disposition==='reusable')&&(!old||old.kind==='raw');
     return (!link||link.disposition==='reusable')&&(!old||old.kind==='raw')&&names.includes(normal(master?.name||s.item_name))&&(!master||master.is_active===1&&master.base_unit===line.unit);
    });
    for(const item of candidates){const link=links.find(l=>l.item_id===item.id);if(link?.disposition!=='reusable')continue;const row=await db.prepare('SELECT * FROM assembly_module_receipts WHERE id=?').bind(link.receipt_id).first(),latest=await readModuleReceipt(db,row.record_id),source=JSON.parse(row.receipt_json),out=source.outputs.find(o=>o.itemId===item.id);if(!out||latest.id!==row.id||source.status==='cancelled'){item.available=0;continue;}const used=Number((await db.prepare('SELECT COALESCE(SUM(quantity),0) n FROM assembly_module_reuse_claims WHERE item_id=?').bind(item.id).first()).n),restoredClaim=internal.previous?.receipt.allocations.filter(a=>a.itemId===item.id&&a.kind==='reuse_custody').reduce((n,a)=>n+a.quantity,0)||0;const external=Number((await db.prepare(externalReuseSql).bind(item.id).first()).n);item.reuse={receiptId:row.id,capacity:out.quantity-external,used:used-restoredClaim,external};item.available=Math.min(item.available,out.quantity-used-external+restoredClaim);}

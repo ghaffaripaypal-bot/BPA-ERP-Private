@@ -24,7 +24,7 @@ export function eligibleAssemblyModules(modules,product){
   return !valve(product)||valve(product)===valve(root);
  });
  const index=new Map(modules.filter(m=>m.family===family).map(m=>[norm(m.name),m])),visited=new Set();
- function visit(name){const m=index.get(norm(name));if(!m||visited.has(m.id))return;visited.add(m.id);for(const i of m.inputs)if(i.quantity>0)visit(i.name);for(const n of m.references)visit(n);}
+ function visit(name){const m=index.get(norm(name));if(!m||visited.has(m.id))return;visited.add(m.id);for(const i of m.inputs)if(i.quantity>0&&!i.catalogItemId)visit(i.name);for(const n of m.references)visit(n);}
  for(const row of s.rows.filter(r=>matching.includes(r.ParentItemCode.trim())&&r.QtyPer>0)){
   let name=row.ComponentItemCode;
   if(optical(product))name=name.replace('پرس التراسونیک سایز 12','پرس التراسونیک اپتیکال');

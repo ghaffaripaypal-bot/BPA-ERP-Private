@@ -58,13 +58,17 @@ export function buildAssemblyModuleDefinitions(document){
 /** Also applied to edited revisions before they become authoritative. */
 export function validateAssemblyModuleDefinitions(modules){
  if(!Array.isArray(modules)||!modules.length||modules.length>500)fail('تعریف ماژول خالی یا بیش از حد مجاز است.');
- const index=new Map(),labels=new Set();
+ const index=new Map(),labels=new Set(),codes=new Set();
  const validName=n=>typeof n==='string'&&n===canonical(n)&&n.length>0&&n.length<=300&&![...n].some(c=>c.charCodeAt(0)<32);
  for(const m of modules){
   if(!m||!families.has(m.family)||!validName(m.name)||packing(m.name)||/JNJ/i.test(m.name)||!['module','qc','disassembly'].includes(m.kind)||!Array.isArray(m.inputs)||m.inputs.length>200||m.id!==moduleId(m.family,m.name)||(m.displayName!==undefined&&!validName(m.displayName)))fail('تعریف ماژول معتبر نیست.');
   const key=moduleId(m.family,m.name);if(index.has(key))fail('ماژول تکراری است.');index.set(key,m);
+  if(m.code!==undefined){if(typeof m.code!=='string'||m.code!==m.code.trim()||m.code.length>100||[...m.code].some(c=>c.charCodeAt(0)<32||c.charCodeAt(0)===127))fail('کد ماژول معتبر نیست.');if(m.code){const code=m.code.toLocaleUpperCase('en-US');if(codes.has(code))fail('کد ماژول تکراری است.');codes.add(code);}}
   const label=moduleId(m.family,m.displayName||m.name);if(labels.has(label))fail('نام نمایشی ماژول تکراری است.');labels.add(label);
-  const names=new Set();for(const i of m.inputs){if(!i||!validName(i.name)||names.has(i.name))fail('جزء تکراری یا نامعتبر است.');names.add(i.name);if(!Number.isSafeInteger(i.quantity)||i.quantity<0||i.unit!=='عدد')fail('مقدار یا واحد جزء معتبر نیست.');}
+  const names=new Set(),refs=new Set();for(const i of m.inputs){if(!i||!validName(i.name)||names.has(i.name))fail('جزء تکراری یا نامعتبر است.');names.add(i.name);if(!Number.isSafeInteger(i.quantity)||i.quantity<0||i.unit!=='عدد')fail('مقدار یا واحد جزء معتبر نیست.');
+   for(const key of ['moduleId','catalogItemId'])if(i[key]!==undefined&&(typeof i[key]!=='string'||!i[key]||i[key].length>500||[...i[key]].some(c=>c.charCodeAt(0)<32||c.charCodeAt(0)===127)))fail('شناسه جزء معتبر نیست.');
+   if(i.moduleId&&i.catalogItemId)fail('جزء باید فقط یک مرجع داشته باشد.');const ref=i.moduleId?'module:'+i.moduleId:i.catalogItemId?'catalog:'+i.catalogItemId:null;if(ref&&refs.has(ref))fail('مرجع جزء تکراری است.');if(ref)refs.add(ref);
+  }
   for(const refs of [m.references,m.scrapReferences??[]])if(!Array.isArray(refs)||refs.length>200||refs.some(n=>!validName(n))||new Set(refs).size!==refs.length)fail('مرجع ماژول معتبر نیست.');
   if(m.kind==='qc'){if(m.inputs.some(i=>i.quantity>0)||(m.outputs??[]).length)fail('آزمون کنترل کیفیت مصرف یا خروجی موجودی ندارد.');}
   else if(!m.inputs.some(i=>i.quantity>0))fail('ماژول فیزیکی باید ورودی مثبت داشته باشد.');
@@ -74,8 +78,9 @@ export function validateAssemblyModuleDefinitions(modules){
    const seen=new Set();for(const o of m.outputs){if(!o||!validName(o.name)||seen.has(o.name)||!Number.isSafeInteger(o.quantity)||o.quantity<=0||o.unit!=='عدد'||o.disposition!=='reusable')fail('خروجی دمونتاژ معتبر نیست.');seen.add(o.name);}
   }
  }
+ for(const m of modules)for(const i of m.inputs)if(i.moduleId){const child=index.get(i.moduleId);if(!child||child.family!==m.family||child.kind!=='module'||child.name!==i.name)fail('ماژول جزء باید از ماژول‌های مونتاژ همین خانواده باشد.');}
  const active=new Set(),visited=new Set();
- function visit(id){if(active.has(id))fail('چرخه در تعریف ماژول وجود دارد.');if(visited.has(id))return;active.add(id);const m=index.get(id);for(const i of m.inputs){const child=moduleId(m.family,i.name);if(i.quantity>0&&index.has(child))visit(child);}active.delete(id);visited.add(id);}
+ function visit(id){if(active.has(id))fail('چرخه در تعریف ماژول وجود دارد.');if(visited.has(id))return;active.add(id);const m=index.get(id);for(const i of m.inputs){const child=i.moduleId||(!i.catalogItemId?moduleId(m.family,i.name):null);if((i.moduleId||i.quantity>0)&&index.has(child))visit(child);}active.delete(id);visited.add(id);}
  for(const id of index.keys())visit(id);
  return true;
 }
@@ -85,5 +90,5 @@ export function directModuleRequirements(module,count){
  if(!Number.isSafeInteger(count)||count<=0)fail('تعداد باید عدد صحیح و بیشتر از صفر باشد.');
  if(!module)fail('ماژول انتخاب نشده است.');
  if(module.kind==='qc')return [];
- return module.inputs.filter(i=>i.quantity>0).map(i=>{const quantity=i.quantity*count;if(!Number.isSafeInteger(quantity))fail('تعداد مصرف قابل ثبت نیست.');return {name:i.name,quantity,unit:i.unit};});
+ return module.inputs.filter(i=>i.quantity>0).map(i=>{const quantity=i.quantity*count;if(!Number.isSafeInteger(quantity))fail('تعداد مصرف قابل ثبت نیست.');return {name:i.name,quantity,unit:i.unit,...(i.moduleId?{moduleId:i.moduleId}:{}),...(i.catalogItemId?{catalogItemId:i.catalogItemId}:{})};});
 }

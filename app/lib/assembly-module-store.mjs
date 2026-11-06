@@ -15,7 +15,12 @@ export async function readModuleDefinitions(db){
 export function definitionRevisionGuard(db,revisionId){return db.prepare("SELECT CASE WHEN COALESCE((SELECT revision_id FROM assembly_module_head WHERE singleton=1),?)=? THEN 1 ELSE json('ASSEMBLY_DEFINITION_CONFLICT') END").bind(BUNDLED_MODULE_REVISION,revisionId);}
 const stable=value=>Array.isArray(value)?value.map(stable):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,stable(value[key])])):value;
 const same=(a,b)=>JSON.stringify(stable(a))===JSON.stringify(stable(b));
-const frozenFields=definition=>Object.fromEntries(Object.entries(definition).filter(([key])=>!['inputs','displayName'].includes(key)));
+const frozenFields=definition=>Object.fromEntries(Object.entries(definition).filter(([key])=>!['inputs','displayName','code'].includes(key)));
+export async function readModuleComponentCatalog(db){
+ const exists=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='inventory_catalog'").first();
+ if(!exists)return [];
+ return (await db.prepare("SELECT id,code,name,base_unit AS unit FROM inventory_catalog WHERE is_active=1 AND base_unit='عدد' ORDER BY code,name,id").all()).results;
+}
 export async function saveModuleDefinitions(db,user,payload,permissions){
  if(!permissions?.canManage&&!permissions?.canCreate)throw new AssemblyModuleError('مجوز تغییر تعریف ماژول را ندارید.',403,'FORBIDDEN');
  const current=await readModuleDefinitions(db);
@@ -29,18 +34,31 @@ export async function saveModuleDefinitions(db,user,payload,permissions){
   const before=previous.get(next.id);
   if(before){
    if(!same(before,next)&&!permissions.canManage)throw new AssemblyModuleError('مجوز ویرایش ماژول موجود را ندارید.',403,'FORBIDDEN');
+   if(before.code&&!next.code)throw new AssemblyModuleError('کد مستقل ثبت‌شدهٔ ماژول را خالی نکنید.');
    if(before.kind==='disassembly'&&!same(before.inputs,next.inputs))throw new AssemblyModuleError('ورودی فیزیکی دمونتاژ برای جلوگیری از ایجاد موجودی بدون منشأ قابل تغییر نیست.');
    // Only the label and direct inputs are editable. Physical recovery and QC
    // contracts cannot be forged by a raw HTTP payload.
    if(!same(frozenFields(before),frozenFields(next)))throw new AssemblyModuleError('هویت، نوع، منشأ و قواعد خروجی ماژول قابل تغییر نیست.');
   }else{
    if(!permissions.canCreate)throw new AssemblyModuleError('مجوز ایجاد ماژول را ندارید.',403,'FORBIDDEN');
+   if(!next.code)throw new AssemblyModuleError('کد مستقل ماژول جدید الزامی است.');
    if(next.kind!=='module'||next.references.length||next.outputs||next.scrapReferences||next.productScope||next.referenceStatus||next.reusePredecessor||next.source!=='manual')throw new AssemblyModuleError('ماژول جدید باید تعریف مونتاژ با منشأ دستی و ورودی مستقیم باشد.');
   }
+ }
+ const catalogGuards=[];
+ for(const next of payload.modules)for(const input of next.inputs)if(!input.catalogItemId&&!input.moduleId){
+  const old=previous.get(next.id)?.inputs.some(i=>!i.catalogItemId&&!i.moduleId&&(i.name===input.name||(current.aliases[i.name]||[]).includes(input.name)));
+  if(!old)throw new AssemblyModuleError('جزء جدید را از فهرست قطعات یا ماژول‌های همین خانواده انتخاب کنید.');
+ }
+ for(const next of payload.modules)for(const input of next.inputs)if(input.catalogItemId){
+  const item=await db.prepare('SELECT id,name,base_unit,is_active FROM inventory_catalog WHERE id=?').bind(input.catalogItemId).first();
+  if(!item||item.is_active!==1||item.name!==input.name||item.base_unit!==input.unit)throw new AssemblyModuleError('قطعه انتخاب‌شده فعال نیست یا نام و واحد آن با کاتالوگ مطابقت ندارد.');
+  catalogGuards.push(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_catalog WHERE id=? AND name=? AND base_unit=? AND is_active=1) THEN 1 ELSE json('ASSEMBLY_CATALOG_CONFLICT') END").bind(item.id,item.name,item.base_unit));
  }
  const revisionId='AMREV-'+crypto.randomUUID();
  try{await db.batch([
   definitionRevisionGuard(db,current.revisionId),
+  ...catalogGuards,
   db.prepare('INSERT INTO assembly_module_revisions(id,parent_revision_id,definitions_json,reason,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?)').bind(revisionId,current.revisionId,JSON.stringify(payload.modules),reason,user.id,user.displayName),
   db.prepare('INSERT INTO assembly_module_head(singleton,revision_id) VALUES(1,?) ON CONFLICT(singleton) DO UPDATE SET revision_id=excluded.revision_id').bind(revisionId),
   db.prepare("INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name) VALUES(?,'production','update','assembly_module_definitions',?,?,?,?,?,?)").bind(crypto.randomUUID(),revisionId,reason,JSON.stringify({revisionId:current.revisionId}),JSON.stringify({revisionId,modules:payload.modules}),user.id,user.displayName),

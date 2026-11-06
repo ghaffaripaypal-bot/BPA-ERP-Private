@@ -10,6 +10,7 @@ type ResponseData = {
   aliases: Record<string, string[]>;
   permissions: {canManage: boolean; canCreate: boolean};
   schemaReady: boolean;
+  catalog?: {id: string; code: string; name: string; unit: string}[];
 };
 type DraftModule = Omit<AssemblyModuleDefinition, "inputs"> & {
   inputs: (Omit<AssemblyModuleDefinition["inputs"][number], "quantity"> & {quantity: number | string})[];
@@ -19,7 +20,7 @@ const families = [["stapler", "استپلر 60P"], ["trocar", "تروکار"], [
 const fromServer = (data: ResponseData): Draft => ({baseRevisionId: data.revisionId, modules: data.modules, selectedId: data.modules[0]?.id || "", family: data.modules[0]?.family || "stapler", reason: ""});
 function renderableModule(row: DraftModule): boolean {
   return Boolean(row && typeof row.id === "string" && typeof row.name === "string" && families.some(([family]) => family === row.family)
-    && (row.displayName === undefined || typeof row.displayName === "string") && ["module", "qc", "disassembly"].includes(row.kind)
+    && (row.displayName === undefined || typeof row.displayName === "string") && (row.code === undefined || typeof row.code === "string") && ["module", "qc", "disassembly"].includes(row.kind)
     && Array.isArray(row.inputs) && row.inputs.every(input => input && typeof input.name === "string" && typeof input.unit === "string" && (typeof input.quantity === "string" || (typeof input.quantity === "number" && Number.isFinite(input.quantity))))
     && Array.isArray(row.references) && row.references.every(name => typeof name === "string")
     && (row.outputs === undefined || (Array.isArray(row.outputs) && row.outputs.every(output => output && typeof output.name === "string" && typeof output.quantity === "number" && Number.isFinite(output.quantity) && typeof output.unit === "string" && typeof output.disposition === "string")))
@@ -29,6 +30,7 @@ function requireResponse(data: ResponseData): ResponseData {
   if (!data || typeof data.revisionId !== "string" || !data.revisionId || typeof data.schemaReady !== "boolean" || typeof data.permissions?.canManage !== "boolean" || typeof data.permissions?.canCreate !== "boolean" || !Array.isArray(data.modules) || !data.modules.every(row => renderableModule(row) && row.inputs.every(input => Number.isSafeInteger(input.quantity) && input.quantity >= 0))) {
     throw new Error("پاسخ معتبر تعریف‌ها دریافت نشد؛ پیش‌نویس حفظ شد.");
   }
+  if (data.catalog !== undefined && (!Array.isArray(data.catalog) || data.catalog.some(row => !row || typeof row.id !== "string" || typeof row.code !== "string" || typeof row.name !== "string" || row.unit !== "عدد"))) throw new Error("فهرست معتبر قطعات دریافت نشد؛ پیش‌نویس حفظ شد.");
   return data;
 }
 
@@ -133,6 +135,8 @@ function ModuleDefinitionsEditor({userId}: {userId: string}) {
   }
 
   const selected = draft?.modules.find(row => row.id === draft.selectedId);
+  const moduleChoices = draft?.modules.filter(row => row.family === selected?.family && row.id !== selected?.id && row.kind === "module") || [];
+  const catalogChoices = server?.catalog || [];
   const isNew = selected && server && !server.modules.some(row => row.id === selected.id);
   const editable = Boolean(server?.schemaReady && (isNew ? server.permissions.canCreate : server?.permissions.canManage) && !saving && !loading);
   function updateSelected(change: Partial<DraftModule>) {
@@ -161,6 +165,8 @@ function ModuleDefinitionsEditor({userId}: {userId: string}) {
     if (draft.reason.trim().length < 5) {setError("دلیل تغییر را با حداقل ۵ نویسه بنویسید."); return;}
     const modules: AssemblyModuleDefinition[] = [];
     for (const row of draft.modules) {
+      const previous = server.modules.find(item => item.id === row.id);
+      if ((!previous || previous.code) && !row.code?.trim()) {setError(`کد مستقل ماژول «${row.displayName || row.name}» را وارد کنید.`); return;}
       const inputs: AssemblyModuleDefinition["inputs"] = [];
       for (const input of row.inputs) {
         const parsed = parseIntegerInput(input.quantity, 0);
@@ -199,19 +205,34 @@ function ModuleDefinitionsEditor({userId}: {userId: string}) {
     {draft && server && <>
       <div className="fields two">
         <label>خانواده محصول<select value={draft.family} disabled={saving} onChange={event => {const family = event.target.value; setCurrent({...draft, family, selectedId: draft.modules.find(row => row.family === family)?.id || ""}, dirtyRef.current); setAdding(false);}}>{families.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-        <label>ماژول<select aria-label="ماژول" value={draft.selectedId} disabled={saving} onChange={event => setCurrent({...draft, selectedId: event.target.value}, dirtyRef.current)}>{!draft.modules.some(row => row.family === draft.family) && <option value="">ماژولی تعریف نشده</option>}{draft.modules.filter(row => row.family === draft.family).map(row => <option key={row.id} value={row.id}>{row.displayName || row.name}</option>)}</select></label>
+        <label>ماژول<select aria-label="ماژول" value={draft.selectedId} disabled={saving} onChange={event => setCurrent({...draft, selectedId: event.target.value}, dirtyRef.current)}>{!draft.modules.some(row => row.family === draft.family) && <option value="">ماژولی تعریف نشده</option>}{draft.modules.filter(row => row.family === draft.family).map(row => <option key={row.id} value={row.id}>{row.code ? `${row.code} · ` : ""}{row.displayName || row.name}</option>)}</select></label>
       </div>
       <div className="form-actions"><button type="button" className="secondary" disabled={!server.schemaReady || !server.permissions.canCreate || saving || loading} onClick={() => {setAdding(true); setCurrent({...draft, adding: true, newName}, true);}}>افزودن ماژول</button><button type="button" className="secondary" disabled={saving || loading || (!dirty && !storageWarning)} onClick={clearDraft}>پاک کردن پیش‌نویس</button></div>
       {adding && <div className="fields two"><label>نام ماژول جدید<input value={newName} onChange={event => {setNewName(event.target.value); setCurrent({...draft, adding: true, newName: event.target.value}, true);}} disabled={saving || loading || !server.schemaReady || !server.permissions.canCreate}/></label><button type="button" className="secondary" disabled={saving || loading || !server.schemaReady || !server.permissions.canCreate} onClick={addModule}>ایجاد در پیش‌نویس</button></div>}
       <form onSubmit={save}>
         {selected && <>
           <label>نام نمایشی ماژول<input value={selected.displayName ?? selected.name} disabled={!editable} onChange={event => updateSelected({displayName: event.target.value})}/></label>
+          <label>کد مستقل ماژول<input dir="auto" maxLength={100} aria-required={Boolean(isNew || server.modules.find(row => row.id === selected.id)?.code)} value={selected.code ?? ""} disabled={!editable} onChange={event => updateSelected({code: event.target.value})}/></label>
+          <p className="muted">کد را خودتان تعیین کنید؛ برای ماژول جدید الزامی و مستقل از کد کالای پایه است. تعریف‌های قدیمی بدون کد حفظ می‌شوند.</p>
           <p className="muted">نام ثابت: {selected.name} · {selected.kind === "qc" ? "کنترل کیفیت" : selected.kind === "disassembly" ? "دمونتاژ" : "مونتاژ"}</p>
           {selected.kind === "qc" ? <p>این مرحله کنترل کیفیت است و مصرف یا خروجی انبار ندارد.</p> : <>
             {selected.kind === "disassembly" && <p>برای حفظ مرجع فیزیکی دمونتاژ، ورودی و خروجی این مرحله ثابت است.</p>}
             <h3>ورودی‌های مستقیم برای یک واحد خروجی</h3>
             {selected.inputs.map((input, index) => <fieldset key={index} style={{minWidth: 0, padding: 12, marginBlock: 12, border: "1px solid var(--border, #d8e0e8)", borderRadius: 12}} disabled={!editable || selected.kind !== "module"}><legend>جزء {index + 1}</legend><div style={{display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 150px), 1fr))", gap: 12}}>
-              <label>نام جزء {index + 1}<input value={input.name} onChange={event => updateSelected({inputs: selected.inputs.map((row, rowIndex) => rowIndex === index ? {...row, name: event.target.value} : row)})}/></label>
+              <label>نام جزء {index + 1}<select value={input.moduleId ? `module:${input.moduleId}` : input.catalogItemId ? `catalog:${input.catalogItemId}` : "legacy"} onChange={event => {
+                const choice = event.target.value;
+                const componentModule = moduleChoices.find(row => `module:${row.id}` === choice);
+                const catalog = catalogChoices.find(row => `catalog:${row.id}` === choice);
+                if (!componentModule && !catalog) return;
+                const replacement = componentModule ? {name: componentModule.name, moduleId: componentModule.id, unit: "عدد", quantity: input.quantity, source: "manual"} : {name: catalog!.name, catalogItemId: catalog!.id, unit: catalog!.unit, quantity: input.quantity, source: "manual"};
+                updateSelected({inputs: selected.inputs.map((row, rowIndex) => rowIndex === index ? replacement : row)});
+              }}>
+                {!input.moduleId && !input.catalogItemId && <option value="legacy">{input.name ? `${input.name} · تعریف قبلی بدون اتصال` : "انتخاب جزء…"}</option>}
+                {input.moduleId && !moduleChoices.some(row => row.id === input.moduleId) && <option value={`module:${input.moduleId}`}>{input.name} · مرجع نیازمند بازبینی</option>}
+                {input.catalogItemId && !catalogChoices.some(row => row.id === input.catalogItemId) && <option value={`catalog:${input.catalogItemId}`}>{input.name} · قطعه در فهرست فعال نیست</option>}
+                <optgroup label="ماژول‌های همین خانواده">{moduleChoices.map(row => <option key={row.id} value={`module:${row.id}`}>{row.code ? `${row.code} · ` : ""}{row.displayName || row.name}</option>)}</optgroup>
+                <optgroup label="قطعات کاتالوگ با واحد عدد">{catalogChoices.map(row => <option key={row.id} value={`catalog:${row.id}`}>{row.code} · {row.name}</option>)}</optgroup>
+              </select></label>
               <label>مقدار جزء {index + 1}<input inputMode="numeric" value={input.quantity} onChange={event => updateSelected({inputs: selected.inputs.map((row, rowIndex) => rowIndex === index ? {...row, quantity: event.target.value} : row)})}/></label>
               <label>واحد جزء {index + 1}<select value={input.unit} disabled><option value={input.unit}>{input.unit}</option></select></label>
             </div><button type="button" className="secondary" onClick={() => updateSelected({inputs: selected.inputs.filter((_, rowIndex) => rowIndex !== index)})}>حذف جزء {index + 1}</button></fieldset>)}
