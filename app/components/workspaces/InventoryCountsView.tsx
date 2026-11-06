@@ -1,7 +1,6 @@
 "use client";
 import {DraftForm,useDraftState,useDraftActions} from "../FormDraft";
 import {markFormCommitted} from "../../lib/form-draft-events.mjs";
-import {NumericInput} from '../NumericInput';
 import {formatBusinessDate} from '../../lib/locale-format.mjs';
 import {authorizedPrint} from '../../lib/access-output-client.mjs';
 
@@ -47,6 +46,7 @@ import "../../reports-uiux.css";
 import {CollectionFilterStatus} from '../../components/CollectionFilterStatus';
 import '../../components/collection-filter-status.css';
 import {SortableTable} from '../../components/SortableTable';
+import {InventoryCountGroups} from '../../components/InventoryCountGroups';
 import {loadReportData,reportSources} from '../../lib/management-report-data.mjs';
 import {createDisplayClock,observeDisplayFetch,bindDisplayClockLifecycle,displayClockLabel} from '../../lib/display-clock.mjs';
 import type {DisplayClock,ClockReading,DisplayClockSample} from '../../lib/display-clock.mjs';
@@ -517,6 +517,8 @@ export function InventoryCountsView({
           سند: selected.countNo,
           تاریخ: selected.countDate,
           کالا: line.itemName,
+          کد_کالا: line.catalogCode || "",
+          شناسه_موجودی: line.inventoryItemId,
           بارکد: line.barcode,
           Lot: line.lotNumber,
           واحد: line.unit,
@@ -654,7 +656,7 @@ export function InventoryCountsView({
         <>
           <div className="report-kpis">
             <article className="panel">
-              <span>ردیف‌های فرم</span>
+              <span>شناسه‌های فرم</span>
               <strong>{formatNumber(selectedLines.length)}</strong>
               <small>{selected.warehouseName}</small>
             </article>
@@ -700,108 +702,11 @@ export function InventoryCountsView({
                 {statusLabel(selected.status)}
               </span>
             </div>
-            <div className="responsive-table">
-              <SortableTable>
-                <thead>
-                  <tr>
-                    <th>کالا / کد</th>
-                    <th>Lot</th>
-                    <th>واحد</th>
-                    <th>موجودی سیستم</th>
-                    <th>شمارش واقعی</th>
-                    <th>مغایرت</th>
-                    <th>توضیح ردیف</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {selectedLines.map((line) => {
-                    const actual = draft[line.id]?.actualQty ?? "";
-                    const liveVariance =
-                      actual === ""
-                        ? null
-                        : Number(actual) - Number(line.systemQty);
-                    return (
-                      <tr key={line.id}>
-                        <td>
-                          <b>{line.itemName}</b>
-                          <small className="table-subline">
-                            {line.barcode || "بدون کد"}
-                          </small>
-                        </td>
-                        <td>{line.lotNumber || "—"}</td>
-                        <td>{line.unit}</td>
-                        <td>
-                          {showComparison ? (
-                            formatNumber(line.systemQty)
-                          ) : (
-                            <span className="muted">پس از ارسال</span>
-                          )}
-                        </td>
-                        <td>
-                          {editable ? (
-                            <NumericInput
-                              className="count-input"
-                              type="number"
-                              min="0"
-                              step="any"
-                              value={actual}
-                              onChange={(event) =>
-                                setDraft((current) => ({
-                                  ...current,
-                                  [line.id]: {
-                                    actualQty: event.target.value,
-                                    notes: current[line.id]?.notes || "",
-                                  },
-                                }))
-                              }
-                              aria-label={`موجودی واقعی ${line.itemName}`}
-                            />
-                          ) : line.actualQty === null ? (
-                            "ثبت نشده"
-                          ) : (
-                            formatNumber(line.actualQty)
-                          )}
-                        </td>
-                        <td
-                          className={
-                            Number(liveVariance ?? line.varianceQty) < 0
-                              ? "red-text"
-                              : Number(liveVariance ?? line.varianceQty) > 0
-                                ? "green-text"
-                                : ""
-                          }
-                        >
-                          {showComparison &&
-                          (line.actualQty !== null || liveVariance !== null)
-                            ? formatNumber(liveVariance ?? line.varianceQty)
-                            : "—"}
-                        </td>
-                        <td>
-                          {editable ? (
-                            <input
-                              value={draft[line.id]?.notes || ""}
-                              onChange={(event) =>
-                                setDraft((current) => ({
-                                  ...current,
-                                  [line.id]: {
-                                    actualQty:
-                                      current[line.id]?.actualQty || "",
-                                    notes: event.target.value,
-                                  },
-                                }))
-                              }
-                              placeholder="اختیاری"
-                            />
-                          ) : (
-                            line.notes || "—"
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </SortableTable>
-            </div>
+            <InventoryCountGroups
+              key={selected.id} lines={selectedLines} warehouseId={selected.warehouseId}
+              draft={draft} editable={editable} showComparison={showComparison} saving={saving}
+              onDraftChange={next=>setDraft(()=>next)} formatNumber={formatNumber}
+            />
             {editable && (
               <div className="inventory-count-actions no-print">
                 <button

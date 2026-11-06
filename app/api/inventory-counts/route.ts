@@ -3,6 +3,7 @@ import { getD1 } from "../../../db";
 import { AuthUser, isProductionManager, requireSessionUser, hasRolePermission, requireRolePermission } from "../../../db/auth";
 import { isStockTransactionConflict } from "../../lib/stock-transaction-guard.mjs";
 import {injectionOutputGenericStockGuard,InjectionOutputError} from '../../lib/injection-output-stock.mjs';
+import {inventoryCountLineSelect} from '../../lib/inventory-count-groups.mjs';
 
 const countFields = `SELECT c.id, c.count_no as countNo, c.warehouse_id as warehouseId,
   c.warehouse_name as warehouseName, c.count_date as countDate, c.status, c.notes,
@@ -88,11 +89,7 @@ async function readData(d1: D1Database, user: AuthUser) {
   const placeholders = warehouseIds.map(() => "?").join(",");
   const [counts, lines, history] = await Promise.all([
     d1.prepare(`${countFields} WHERE c.warehouse_id IN (${placeholders}) ORDER BY c.updated_at DESC LIMIT 100`).bind(...warehouseIds).all<Record<string, unknown>>(),
-    d1.prepare(`SELECT l.id, l.count_id as countId, l.inventory_item_id as inventoryItemId,
-      l.item_name as itemName, l.barcode, l.lot_number as lotNumber, l.unit,
-      l.system_qty as systemQty, l.actual_qty as actualQty, l.variance_qty as varianceQty,
-      l.notes, l.counted_by_name as countedByName, l.counted_at as countedAt
-      FROM inventory_count_lines l JOIN inventory_counts c ON c.id = l.count_id
+    d1.prepare(`${inventoryCountLineSelect}
       WHERE c.warehouse_id IN (${placeholders}) ORDER BY l.item_name, l.lot_number`).bind(...warehouseIds).all<Record<string, unknown>>(),
     d1.prepare(`SELECT h.id, h.count_id as countId, h.action, h.detail,
       h.created_by_name as createdByName, h.created_at as createdAt

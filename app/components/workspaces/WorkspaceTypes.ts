@@ -193,6 +193,7 @@ export type View =
   | "material-needs"
   | "warehouse"
   | "inventory-counts"
+  | "inventory-adjustments"
   | "cleanroom-requests"
   | "packaging"
   | "sterile-dispatch"
@@ -679,6 +680,10 @@ export type InventoryCountLine = {
   id: string;
   countId: string;
   inventoryItemId: string;
+  warehouseId?: string;
+  catalogItemId?: string;
+  catalogCode?: string;
+  catalogName?: string;
   itemName: string;
   barcode: string;
   lotNumber: string;
