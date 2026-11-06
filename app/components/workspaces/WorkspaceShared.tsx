@@ -538,6 +538,7 @@ export const navItems: { id: View; label: string; icon: string; group: NavGroup 
     group: "کنترل کیفیت",
   },
   { id: "warehouse", label: "موجودی، ورود و خروج", icon: "▣", group: "انبار" },
+  { id: "inventory-adjustments", label: "اصلاح دستی موجودی", icon: "±", group: "تنظیمات" },
   { id: "inventory-counts", label: "انبارگردانی", icon: "#", group: "انبار" },
   {
     id: "packaging",
@@ -738,6 +739,7 @@ export function userVisibleViews(user: FactoryUser): Set<View> {
     );
     views.add("dashboard");
     views.add("profile");
+    if(views.has("inventory-counts") && permissionAllows(user,"inventory-counts","approve"))views.add("inventory-adjustments");
     if(permissionAllows(user,"warehouse:injection"))views.add("injection-materials");
     return views;
   }

@@ -1,0 +1,49 @@
+import {getRuntimeD1} from '../../../db/runtime-schema';
+import {AuthUser,requireSessionUser,requireRolePermission,hasRolePermission,isProductionManager} from '../../../db/auth';
+import {warehouseActionScope} from '../../../db/warehouse-access';
+import {beginOperation,operationErrorResponse} from '../../lib/operation-guard.mjs';
+import {previewInventoryAdjustment,prepareInventoryAdjustment,readInventoryAdjustment,InventoryAdjustmentError} from '../../lib/manual-inventory-adjustment.mjs';
+import {isStockTransactionConflict} from '../../lib/stock-transaction-guard.mjs';
+
+async function canAdjust(db:D1Database,user:AuthUser,warehouseId:string){
+ if(!await hasRolePermission(user,'inventory-counts','approve')||!await warehouseActionScope(db,user,warehouseId,'approve'))return false;
+ if(isProductionManager(user)||user.roleTitle.includes('سرپرست انبارها'))return true;
+ const access=await db.prepare('SELECT can_view,can_approve FROM warehouse_user_access WHERE warehouse_id=? AND user_id=?').bind(warehouseId,user.id).first<{can_view:number;can_approve:number}>();
+ return Boolean(access?.can_view&&access?.can_approve);
+}
+function failure(error:unknown){
+ const operation=operationErrorResponse(error);if(operation)return operation;
+ const message=error instanceof Error?error.message:'';
+ if(message==='AUTH_REQUIRED')return Response.json({error:'ابتدا وارد سامانه شوید.'},{status:401});
+ if(message==='ROLE_PERMISSION_DENIED'||(error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'مجوز اصلاح موجودی برای شما فعال نیست.'},{status:403});
+ if(error instanceof InventoryAdjustmentError)return Response.json({error:message},{status:error.status});
+ if(isStockTransactionConflict(error))return Response.json({error:'موجودی، رزرو یا مشخصات ردیف تغییر کرده است؛ پیش‌نمایش تازه بگیرید.'},{status:409});
+ if((error as {status?:number})?.status===409||(error as {code?:string})?.code==='OUTBOUND_LOT_BLOCKED')return Response.json({error:message},{status:409});
+ if(error instanceof SyntaxError)return Response.json({error:'اطلاعات درخواست معتبر نیست.'},{status:400});
+ return Response.json({error:'اصلاح موجودی انجام نشد؛ دوباره تلاش کنید.'},{status:500});
+}
+export async function GET(request:Request){
+ try{
+  const user=await requireSessionUser(request);await requireRolePermission(user,'inventory-counts','view');const db=getRuntimeD1();
+  const rows=await db.prepare('SELECT id,name FROM warehouses WHERE is_active=1 ORDER BY name').all<{id:string;name:string}>();
+  const warehouses=[];
+  for(const row of rows.results)if(await warehouseActionScope(db,user,row.id,'view'))warehouses.push({...row,canAdjust:await canAdjust(db,user,row.id)});
+  if(!warehouses.length)return Response.json({warehouses:[],items:[]});
+  const items=await db.prepare(`SELECT i.id,i.warehouse_id warehouseId,i.catalog_item_id catalogItemId,c.code,c.name itemName,i.unit,i.current_qty currentQuantity,i.lot_number lotNumber,i.supplier
+   FROM inventory_items i JOIN inventory_catalog c ON c.id=i.catalog_item_id WHERE c.is_active=1 AND trim(c.code)<>'' AND i.unit=c.base_unit AND i.warehouse_id IN (${warehouses.map(()=>'?').join(',')}) ORDER BY c.code,i.lot_number,i.id`).bind(...warehouses.map(w=>w.id)).all();
+  return Response.json({warehouses,items:items.results});
+ }catch(error){return failure(error)}
+}
+export async function POST(request:Request){
+ try{
+  const user=await requireSessionUser(request);await requireRolePermission(user,'inventory-counts','view');await requireRolePermission(user,'inventory-counts','approve');
+  const payload=await request.json() as Record<string,unknown>,db=getRuntimeD1();
+  if(!payload||!['preview','apply'].includes(String(payload.action)))return Response.json({error:'عملیات اصلاح معتبر نیست.'},{status:400});
+  if(!await canAdjust(db,user,String(payload.warehouseId||'')))return Response.json({error:'مجوز تأیید اصلاح در این انبار فعال نیست.'},{status:403});
+  if(payload.action==='preview')return Response.json({preview:await previewInventoryAdjustment(db,user,payload)});
+  const operation=await beginOperation(db,request,user.id,'inventory:manual-adjustment',payload);
+  return await operation.run(async()=>{
+   try{const plan=await prepareInventoryAdjustment(db,user,payload);await operation.commit(plan.statements,{id:plan.id});return Response.json({receipt:plan.receipt},{status:201});}catch(error){return failure(error)}
+  },async({id})=>Response.json({receipt:await readInventoryAdjustment(db,id)}));
+ }catch(error){return failure(error)}
+}

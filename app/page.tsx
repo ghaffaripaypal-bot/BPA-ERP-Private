@@ -189,7 +189,7 @@ import {ProductionSupplyPanel,XLSX,loadXlsx,writeRtlWorkbook,ActionDialog,useAct
 export {JalaliDatePicker,AuditRouteDirectory} from './components/workspaces/WorkspaceShared';
 
 
-const APP_VERSION = "0.40.4"
+const APP_VERSION = "0.40.6"
 const DailyWorkReports = lazy(() => import('./sections/DailyWorkReports').then(module => ({default: module.DailyWorkReports})));
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
@@ -2044,6 +2044,7 @@ export const ProductionPerformanceReviewView = lazy(() => import('./components/w
 
 export const LotTraceabilityView = lazy(() => import('./components/workspaces/LotTraceabilityView').then(module => ({default: module.LotTraceabilityView})));
 
+export const InventoryAdjustmentsView = lazy(() => import('./components/workspaces/InventoryAdjustmentsView').then(module => ({default: module.InventoryAdjustmentsView})));
 export const InventoryCountsView = lazy(() => import('./components/workspaces/InventoryCountsView').then(module => ({default: module.InventoryCountsView})));
 
 export const ConsumptionVarianceView = lazy(() => import('./components/workspaces/ConsumptionVarianceView').then(module => ({default: module.ConsumptionVarianceView})));
@@ -3631,6 +3632,7 @@ export default function Home() {
         />}
       </div>
     ),
+    "inventory-adjustments": <InventoryAdjustmentsView key={currentUser.id} userId={currentUser.id}/>,
     "inventory-counts": (
       <InventoryCountsView
         currentUser={currentUser}
