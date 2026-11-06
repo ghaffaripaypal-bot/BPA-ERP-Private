@@ -77,6 +77,16 @@ async function releaseBackupReceipts() {
   }
 }
 
+type ManualDriveBinding={copy:(item:{key:string;bytes:number;sha256:string})=>Promise<{verified:boolean;bytes:number;sha256:string}>};
+function manualDrive(){return (env as unknown as {BPA_BACKUP_DRIVE?:ManualDriveBinding}).BPA_BACKUP_DRIVE;}
+async function findDownloadableBackup(id:string){
+  const indexed=await findFullBackupDownload(getD1(),id);if(indexed)return indexed;
+  if(!/^RELEASE-0_22_\d+$/.test(id))return null;
+  const receipts=(env as unknown as {BPA_BACKUP_RECEIPTS?:{list:()=>Promise<Array<{id:string;fileName:string;bytes:number;sha256?:string}>>}}).BPA_BACKUP_RECEIPTS;
+  const row=(await receipts?.list()||[]).find(r=>r.id===id);
+  return row&&/^[a-f0-9]{64}$/.test(row.sha256||'')?{key:row.fileName,bytes:row.bytes,sha256:row.sha256!}:null;
+}
+
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
@@ -85,14 +95,14 @@ export async function GET(request: Request) {
     const downloadId=new URL(request.url).searchParams.get('download');
     if(downloadId){
       if(!canManageMonthlyPlan(user))return Response.json({error:'دریافت پشتیبان کامل فقط برای مدیر مجاز است.'},{status:403});
-      let item=await findFullBackupDownload(getD1(),downloadId);if(!item&&/^RELEASE-0_22_\d+$/.test(downloadId)){const receipts=(env as unknown as {BPA_BACKUP_RECEIPTS?:{list:()=>Promise<Array<{id:string;fileName:string;bytes:number;sha256?:string}>>}}).BPA_BACKUP_RECEIPTS;const row=(await receipts?.list()||[]).find(r=>r.id===downloadId);if(row)item={key:row.fileName,bytes:row.bytes,sha256:row.sha256};}if(!item)return Response.json({error:'نسخهٔ قابل دانلود پیدا نشد.'},{status:404});
+      const item=await findDownloadableBackup(downloadId);if(!item)return Response.json({error:'نسخهٔ قابل دانلود پیدا نشد.'},{status:404});
       const reader=(env as unknown as {BPA_BACKUP_READER?:{read:(key:string)=>Promise<Uint8Array>}}).BPA_BACKUP_READER;
       if(!reader)return Response.json({error:'فضای دانلود پشتیبان در دسترس نیست؛ فهرست محفوظ است.'},{status:503});
       try{const bytes=await reader.read(item.key);const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes as BufferSource)),b=>b.toString(16).padStart(2,'0')).join('');if(bytes.byteLength!==item.bytes||hash!==item.sha256)throw Error('BACKUP_DOWNLOAD_VERIFY');return new Response(bytes as BodyInit,{headers:{'Content-Type':'application/octet-stream','Content-Disposition':`attachment; filename="${item.key.split('/').pop()}"`,'Cache-Control':'no-store'}});}catch{return Response.json({error:'دانلود پشتیبان کامل نشد؛ نسخه یا فضای ذخیره را بررسی کنید.'},{status:503});}
     }
     const [listing,health,indexed,{receipts,catalogError}]=await Promise.all([storedBackupHistory(getD1(), (env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES).then(history=>({history,historyError:''}),()=>({history:[],historyError:'دریافت فهرست خروجی‌های JSON انجام نشد؛ دوباره تلاش کنید.'})),readBackupHealth(getD1()),listFullBackupArtifacts(getD1()),releaseBackupReceipts()]);
     const fullHistory=[...indexed,...receipts.filter(r=>!indexed.some((i:{fileName:string})=>i.fileName===r.fileName)).map(({sha256,...row})=>row)];
-    return Response.json({ ...listing,health,fullHistory,catalogError,historyArtifactKind:'legacy-local-json',healthArtifactKind:'full-encrypted-backup',
+    return Response.json({ ...listing,health,fullHistory,catalogError,manualDriveConfigured:!!manualDrive(),historyArtifactKind:'legacy-local-json',healthArtifactKind:'full-encrypted-backup',
       artifactNotice:'سلامت بالا مربوط به پشتیبان کامل رمزگذاری‌شده است؛ فهرست زیر خروجی‌های محلی JSON است و تأیید بکاپ کامل نیست.' });
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const unauthorized = error instanceof Error && error.message === "AUTH_REQUIRED";
@@ -157,6 +167,22 @@ export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
+    if(payload.action==='copy-drive'){
+      if(!canManageMonthlyPlan(user)||!await hasRolePermission(user,'backup','view')||!await hasRolePermission(user,'backup','record'))return Response.json({error:'کپی پشتیبان کامل فقط برای مدیر دارای مجوز پشتیبان‌گیری مجاز است.'},{status:403});
+      const item=await findDownloadableBackup(String(payload.id||''));if(!item)return Response.json({error:'نسخهٔ تأییدشدهٔ انتخاب‌شده پیدا نشد.'},{status:404});
+      const drive=manualDrive();if(!drive)return Response.json({error:'Google Drive برای کپی دستی تنظیم نشده یا تنظیمات آن ناقص است؛ پشتیبان خودکار روی لیارا مستقل است.'},{status:503});
+      try{
+        const result=await drive.copy(item);
+        if(result.verified!==true||result.bytes!==item.bytes||result.sha256!==item.sha256)throw Error('DRIVE_BACKUP_HASH_MISMATCH');
+        let warning='';
+        try{await writeAudit(user,{area:'system',action:'backup_drive_copy',entityType:'backup',summary:'کپی دستی آرشیو رمزگذاری‌شده در Google Drive با دریافت مجدد و تطبیق هش تأیید شد'});}catch{warning='کپی تأیید شد، اما ثبت رویداد آن کامل نشد؛ بررسی مدیر لازم است.';}
+        return Response.json({verified:true,message:'کپی دستی Google Drive با دریافت مجدد و تطبیق هش تأیید شد.',warning});
+      }catch(error){
+        if(error instanceof Error&&error.message==='DRIVE_BACKUP_COPY_BUSY')return Response.json({error:'یک کپی دستی Google Drive در جریان است؛ پس از پایان آن دوباره تلاش کنید.'},{status:409});
+        const auth=error instanceof Error&&error.message==='DRIVE_BACKUP_AUTH_FAILED';
+        return Response.json({error:auth?'اتصال Google Drive منقضی یا لغو شده است؛ برای کپی دستی، مالک باید اتصال را دوباره تأیید کند. پشتیبان اصلی تغییر نکرد.':'کپی دستی Google Drive تأیید نشد؛ اتصال یا فضای ذخیره را بررسی کنید. پشتیبان اصلی تغییر نکرد.'},{status:503});
+      }
+    }
     if (["export", "stored"].includes(String(payload.action))) return handleBackupTransfer(request, String(payload.action), String(payload.key || ""));
     if (!await hasRolePermission(user, "backup", "approve")) return Response.json({ error: "اجازه بازیابی نسخه پشتیبان برای نقش شما فعال نیست." }, { status: 403 });
     if(!canManageMonthlyPlan(user)) return Response.json({error:"بازیابی داده برنامه ماهانه فقط برای میلاد زمانی مجاز است."},{status:403});

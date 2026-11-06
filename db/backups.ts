@@ -155,13 +155,13 @@ export async function readBackupHealth(d1:D1Database,now=new Date()) {
   const rows=await d1.prepare(`SELECT r.id,r.status,r.started_at AS startedAt,r.finished_at AS finishedAt,
     r.replica_required AS replicaRequired,r.bytes,r.table_count AS tableCount,r.record_count AS recordCount,r.object_count AS objectCount,
     CASE WHEN p.status='verified' THEN 1 ELSE 0 END AS primaryVerified,
-    CASE WHEN g.status='verified' THEN 1 ELSE 0 END AS driveVerified
+    CASE WHEN g.status='verified' THEN 1 ELSE 0 END AS driveVerified,g.status AS driveStatus,r.error_code AS errorCode
     FROM full_backup_runs r LEFT JOIN full_backup_destinations p ON p.run_id=r.id AND p.destination='primary'
     LEFT JOIN full_backup_destinations g ON g.run_id=r.id AND g.destination='drive'
     WHERE r.id IN (SELECT id FROM full_backup_runs ORDER BY started_at DESC,id DESC LIMIT 1)
       OR r.id IN (SELECT id FROM full_backup_runs WHERE status='succeeded' ORDER BY finished_at DESC LIMIT 1)
       OR r.id IN (SELECT id FROM full_backup_runs WHERE status='failed' ORDER BY finished_at DESC LIMIT 1)`)
-    .all<{id:string;status:string;startedAt:string;finishedAt:string;replicaRequired:number;bytes:number;tableCount:number;recordCount:number;objectCount:number;primaryVerified:number;driveVerified:number}>();
+    .all<{id:string;status:string;startedAt:string;finishedAt:string;replicaRequired:number;bytes:number;tableCount:number;recordCount:number;objectCount:number;primaryVerified:number;driveVerified:number;driveStatus:string;errorCode:string}>();
   return fullBackupHealth(rows.results,now);
 }
 

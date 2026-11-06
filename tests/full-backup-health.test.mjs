@@ -26,3 +26,17 @@ test('both upload and download must match independently packed local digest and 
   assert.throws(()=>verifyBackupReceipts(packed,packed,bad),/RECEIPT_MISMATCH/);
  }
 });
+
+test('verified primary remains healthy with a visible optional Drive failure, never masks missing primary verification',()=>{
+ const row={...ok,replicaRequired:0,driveVerified:0,driveStatus:'failed',errorCode:'FULL_BACKUP_DRIVE_UPLOAD_FAILED'};
+ const health=fullBackupHealth([row],new Date(at));
+ assert.equal(health.status,'healthy');assert.equal(health.googleDriveRequired,false);
+ assert.equal(health.googleDriveStatus,'failed');assert.match(health.googleDriveWarning,/Google Drive/);
+ assert.equal(health.lastSuccess,at);assert.equal(health.lastFailure,'');
+ assert.notEqual(fullBackupHealth([{...row,primaryVerified:0}],new Date(at)).status,'healthy');
+ assert.equal(fullBackupHealth([{...row,status:'failed',errorCode:'FULL_BACKUP_PRIMARY_VERIFY_FAILED'}],new Date(at)).status,'failed');
+ assert.equal(fullBackupHealth([{...row,driveStatus:'verified',driveVerified:1,errorCode:''}],new Date(at)).googleDriveWarning,'');
+ assert.equal(fullBackupHealth([{...row,driveStatus:'not_configured',errorCode:''}],new Date(at)).googleDriveStatus,'not_configured');
+ const retention=fullBackupHealth([{...row,driveStatus:'verified',driveVerified:1,errorCode:'FULL_BACKUP_DRIVE_RETENTION_FAILED'}],new Date(at));
+ assert.equal(retention.status,'healthy');assert.equal(retention.googleDriveVerified,true);assert.match(retention.googleDriveWarning,/نگهداری/);
+});

@@ -13,6 +13,7 @@ import {SeparateDiskBackupStore} from '../deployment/node-host/disk-backups.mjs'
 import {productionJobHandlers} from '../deployment/node-host/jobs.mjs';
 import * as fullBackupJobs from '../deployment/node-host/full-backup-runs.mjs';
 import {restoreEncryptedBackup} from '../deployment/node-host/cloud-backups.mjs';
+import {recordVerifiedBackupArtifact} from '../app/lib/backup-artifact-catalog.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url)),require=createRequire(import.meta.url);
 const esbuild=require(require.resolve('esbuild',{paths:[path.dirname(require.resolve('wrangler/package.json'))]}));
 async function fixture(t){
@@ -23,8 +24,8 @@ async function fixture(t){
  const bucket=new FileBucket(path.join(folder,'objects'));await bucket.init();await bucket.put('synthetic.txt','test');
  return {folder,db,bucket};
 }
-for(const fault of ['PREPARE','LOCAL_EXPORT','SNAPSHOT','ARCHIVE','PRIMARY_UPLOAD','PRIMARY_DOWNLOAD','PRIMARY_VERIFY','DRIVE_UPLOAD','DRIVE_DOWNLOAD','DRIVE_VERIFY','PRIMARY_RETENTION','DRIVE_RETENTION','RECEIPT'])
- test('actual handler '+fault+' failure records safe terminal attempt and retry notification once',async t=>{
+for(const fault of ['PREPARE','LOCAL_EXPORT','SNAPSHOT','ARCHIVE','PRIMARY_UPLOAD','PRIMARY_DOWNLOAD','PRIMARY_VERIFY','PRIMARY_RETENTION','RECEIPT'])
+ test('actual handler '+fault+' records primary failure or an independent optional Drive warning',async t=>{
   const {folder,db,bucket}=await fixture(t),disk=new SeparateDiskBackupStore(path.join(folder,'primary')),drive=new SeparateDiskBackupStore(path.join(folder,'drive'));
   const failingStore=(store,prefix)=>({upload:async(...args)=>{if(fault===prefix+'_UPLOAD')throw Error('synthetic private location');return store.upload(...args);},download:async(...args)=>{if(fault===prefix+'_DOWNLOAD')throw Error('synthetic download');const receipt=await store.download(...args);return fault===prefix+'_VERIFY'?{...receipt,sha256:'0'.repeat(64)}:receipt;},retain:async(...args)=>{if(fault===prefix+'_RETENTION')throw Error('synthetic retention');return store.retain(...args);}});
   if(fault==='PREPARE')await fs.writeFile(path.join(folder,'backup-work'),'blocked');
@@ -35,7 +36,6 @@ for(const fault of ['PREPARE','LOCAL_EXPORT','SNAPSHOT','ARCHIVE','PRIMARY_UPLOA
   const rows=(await db.prepare('SELECT status,error_code FROM full_backup_runs').all()).results;
   assert.equal(rows.length,2);assert.ok(rows.every(row=>row.status==='failed'&&row.error_code==='FULL_BACKUP_'+fault+'_FAILED'));
   assert.equal((await db.prepare('SELECT COUNT(*) n FROM user_notifications').first()).n,1);
-  if(fault.startsWith('DRIVE'))assert.equal((await db.prepare("SELECT COUNT(*) n FROM full_backup_destinations WHERE destination='primary' AND status='verified'").first()).n,2);
  });
 test('prepared applicationJobs bundle imports standalone with canonical helpers and no Node/Drive storage dependencies',async t=>{
  const {folder,db}=await fixture(t),outfile=path.join(folder,'application-jobs.mjs');
@@ -59,8 +59,8 @@ test('actual handler retry after reopened persisted failure succeeds and its enc
  assert.deepEqual(statuses.map(row=>row.status),['failed','succeeded']);
  assert.equal((await db.prepare('SELECT COUNT(*) n FROM user_notifications').first()).n,1);
  const status=JSON.parse(await fs.readFile(path.join(folder,'backup-status.private.json'),'utf8'));
- assert.equal(status.primaryVerified,true);assert.equal(status.googleDriveVerified,true);
- await replica.download(status.key,path.join(folder,'restore.bpaenc'));
+ assert.equal(status.primaryVerified,true);assert.equal(status.googleDriveVerified,false);assert.equal(status.googleDriveMode,'manual-only');
+ await store.download(status.key,path.join(folder,'restore.bpaenc'));
  assert.equal((await restoreEncryptedBackup(path.join(folder,'restore.bpaenc'),path.join(folder,'restored'),encryptionKey,status.sha256)).ok,true);
  const copied=new SqliteBinding(path.join(folder,'restored','erp.sqlite'),{readonly:true});
  assert.equal((await copied.prepare('SELECT id FROM example').first()).id,7);copied.close();
@@ -82,10 +82,37 @@ test('backup GET denies unauthorized and lists only metadata without reading arc
  const unavailable=await response.json();assert.equal(unavailable.health.status,'unknown');assert.equal(unavailable.historyError,'');assert.equal(listed,0);
 });
 test('release preparation exact applicationJobs entry bundles and imports all tracking APIs without new flat runtime files',async t=>{
- const {folder}=await fixture(t),source=await fs.readFile(path.join(root,'scripts/prepare-liara-release.mjs'),'utf8');
+ const {folder}=await fixture(t),source=await fs.readFile(path.join(root,'scripts/lib/liara-application-bundles.mjs'),'utf8');
  const entry=source.match(/stdin:\{contents:("import \{runDailyBackup[^\n]+?"),resolveDir:root/);
  assert.ok(entry);const outfile=path.join(folder,'prepared-jobs.mjs');await fs.writeFile(path.join(folder,'environment.mjs'),'export const env={};');
  await esbuild.build({stdin:{contents:JSON.parse(entry[1]),resolveDir:root},outfile,bundle:true,format:'esm',platform:'node',logLevel:'silent',plugins:[{name:'environment',setup(build){build.onResolve({filter:/^cloudflare:workers$/},()=>({path:'./environment.mjs',external:true}));}}]});
  const {applicationJobs}=await import(pathToFileURL(outfile));
  for(const method of ['startFullBackupRun','recordFullBackupArchive','verifyFullBackupDestination','finishFullBackupRun','failFullBackupRun','notifyFullBackupFailure'])assert.equal(typeof applicationJobs.fullBackupJobs[method],'function');
+});
+
+test('manual Drive endpoint requires owner and record permission; errors are explicit and leave daily evidence unchanged',async t=>{
+ const {folder,db}=await fixture(t),calls=[];
+ const item={id:'MANUAL-COPY-SOURCE',runId:'',kind:'daily',key:'full/production/daily-2026-11-06T00-00-00.000Z.bpaenc',bytes:100,sha256:'a'.repeat(64),createdAt:'2026-11-06T00:00:00.000Z',tableCount:1,recordCount:1,objectCount:0};
+ await recordVerifiedBackupArtifact(db,item);
+ const state={db,user:{id:'usr-milad-zamani',displayName:'synthetic'},record:true,drive:{copy:async value=>{calls.push(value);return {verified:true,bytes:value.bytes,sha256:value.sha256};}}};
+ globalThis.__manualDriveRoute=state;t.after(()=>{delete globalThis.__manualDriveRoute;});
+ const outfile=path.join(folder,'manual-drive-route.mjs');
+ await esbuild.build({entryPoints:[path.join(root,'app/api/admin/backups/route.ts')],outfile,bundle:true,format:'esm',platform:'node',logLevel:'silent',plugins:[{name:'manual-drive-bindings',setup(build){
+  build.onResolve({filter:/^(cloudflare:workers|\.\.\/\.\.\/\.\.\/\.\.\/db(?:\/auth|\/audit)?)$/},args=>({path:args.path,namespace:'test-stub'}));
+  build.onLoad({filter:/.*/,namespace:'test-stub'},args=>({contents:args.path==='cloudflare:workers'?"export const env={get BPA_BACKUP_DRIVE(){return globalThis.__manualDriveRoute.drive}}":args.path.endsWith('/auth')?"export const requireSessionUser=async()=>globalThis.__manualDriveRoute.user;export const hasRolePermission=async(_u,_v,op)=>op!=='record'||globalThis.__manualDriveRoute.record":args.path.endsWith('/audit')?"export const writeAudit=async()=>{if(globalThis.__manualDriveRoute.failAudit)throw Error('private audit failure')}":"export const getD1=()=>globalThis.__manualDriveRoute.db"}));
+ }}]});
+ const route=await import(pathToFileURL(outfile));
+ const post=(id=item.id)=>route.POST(new Request('https://copy/api/admin/backups',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'copy-drive',id})}));
+ state.user.id='someone-else';assert.equal((await post()).status,403);state.user.id='usr-milad-zamani';state.record=false;assert.equal((await post()).status,403);state.record=true;
+ assert.equal(calls.length,0);assert.equal((await post('../unindexed')).status,404);
+ const before=db.database.prepare('SELECT total_changes() n').get().n;
+ const response=await post();assert.equal(response.status,200);assert.equal((await response.json()).verified,true);assert.deepEqual(calls[0],{key:item.key,bytes:item.bytes,sha256:item.sha256});
+ state.failAudit=true;const auditFailure=await post();assert.equal(auditFailure.status,200);const auditResult=await auditFailure.json();assert.equal(auditResult.verified,true);assert.match(auditResult.warning,/ثبت.*رویداد/);state.failAudit=false;
+ state.drive={copy:async()=>{throw Error('DRIVE_BACKUP_AUTH_FAILED');}};
+ const auth=await post();assert.equal(auth.status,503);assert.match((await auth.json()).error,/اتصال.*Google Drive.*منقضی|Google Drive.*لغو/);
+ state.drive={copy:async()=>{throw Error('private-secret-token');}};
+ const failed=await post();assert.equal(failed.status,503);assert.doesNotMatch(await failed.text(),/private-secret/);
+ state.drive=undefined;const unavailable=await post();assert.equal(unavailable.status,503);assert.match((await unavailable.json()).error,/تنظیم/);
+ assert.equal(db.database.prepare('SELECT total_changes() n').get().n,before,'manual copy never changes daily receipts, history, or stock');
+ const listing=await route.GET(new Request('https://copy/api/admin/backups'));assert.equal((await listing.json()).manualDriveConfigured,false);
 });

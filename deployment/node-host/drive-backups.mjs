@@ -1,11 +1,37 @@
 // Second destination only: encrypted archives; no ERP tables, keys or plaintext.
 import fs from 'node:fs/promises';
+import path from 'node:path';
 import {createReadStream,createWriteStream} from 'node:fs';
 import {pipeline} from 'node:stream/promises';
 import {Readable} from 'node:stream';
 import {fileDigest} from './cloud-backups.mjs';
 const api='https://www.googleapis.com/drive/v3/files';
 const validId=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{10,200}$/.test(value);
+export function createManualBackupDriveCopier({copy}){
+ let active=false;
+ return {async copy(item){if(active)throw Error('DRIVE_BACKUP_COPY_BUSY');active=true;try{return await copy(item);}finally{active=false;}}};
+}
+export function createConfiguredManualBackupDrive({config,store,directory}){
+ let replica;try{replica=new GoogleDriveBackupStore(config);}catch{return undefined;}
+ return createManualBackupDriveCopier({copy:item=>copyExistingBackupToDrive({store,replica,item,directory})});
+}
+// Explicit manual copy of an indexed primary archive. No snapshot, retention,
+// scheduler receipts or production data are changed by this operation.
+export async function copyExistingBackupToDrive({store,replica,item,directory}){
+ if(!replica)throw Error('DRIVE_BACKUP_CONFIGURATION_REQUIRED');
+ if(!/^full\/production\/[A-Za-z0-9._-]+\.bpaenc$/.test(item?.key||'')||!/^[a-f0-9]{64}$/.test(item?.sha256||'')||!Number.isSafeInteger(item?.bytes)||item.bytes<36)throw Error('DRIVE_BACKUP_PRIMARY_VERIFY_FAILED');
+ const working=await fs.mkdtemp(path.join(directory,'manual-drive-'));
+ try{
+  const primaryFile=path.join(working,'primary.bpaenc'),driveFile=path.join(working,'drive.bpaenc');
+  const primary=await store.download(item.key,primaryFile);
+  if(primary.sha256!==item.sha256||primary.bytes!==item.bytes||(await fs.stat(primaryFile)).size!==item.bytes||await fileDigest(primaryFile)!==item.sha256)throw Error('DRIVE_BACKUP_PRIMARY_VERIFY_FAILED');
+  const uploaded=await replica.upload(primaryFile,item.key);
+  if(uploaded.sha256!==item.sha256||uploaded.bytes!==item.bytes)throw Error('DRIVE_BACKUP_HASH_MISMATCH');
+  const downloaded=await replica.download(item.key,driveFile);
+  if(downloaded.sha256!==item.sha256||downloaded.bytes!==item.bytes||(await fs.stat(driveFile)).size!==item.bytes||await fileDigest(driveFile)!==item.sha256)throw Error('DRIVE_BACKUP_HASH_MISMATCH');
+  return {verified:true,bytes:item.bytes,sha256:item.sha256};
+ }finally{await fs.rm(working,{recursive:true,force:true});}
+}
 export class GoogleDriveBackupStore {
  constructor({clientId,clientSecret,refreshToken,folderId,fetchImpl=fetch}){
   if(!clientId||!clientSecret||!refreshToken||!validId(folderId))throw Error('DRIVE_BACKUP_CONFIGURATION_REQUIRED');

@@ -180,7 +180,9 @@ import {QcSourceImport,AuditReport,ManualAttendance,BankReconciliationPanel,Fina
 
 export function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
   const { openDialog, dialogNode } = useActionDialog();
-  const [backupHealth,setBackupHealth]=useState<{status:string;lastSuccess:string;lastFailure:string;message:string}|null>(null);
+  const [backupHealth,setBackupHealth]=useState<{status:string;lastSuccess:string;lastFailure:string;message:string;googleDriveStatus?:string;googleDriveWarning?:string}|null>(null);
+  const [manualDriveConfigured,setManualDriveConfigured]=useState(false);
+  const [driveCopyError,setDriveCopyError]=useState('');
   const [maintenanceScreen,setMaintenanceScreen]=useState(false);
   const [history, setHistory] = useState<BackupHistory[]>([]);
   const [backupFile, setBackupFile] = useState<{
@@ -196,6 +198,7 @@ export function BackupRestoreView({ currentUser }: { currentUser: FactoryUser })
   const [error, setError] = useState("");
   const canCreateBackup = userCan(currentUser, "backup", "record");
   const canRestoreBackup = userCan(currentUser, "backup", "approve");
+  const canCopyBackup = userCan(currentUser, "backup", "record");
   const load = useCallback(async (announce = false) => {
     setRefreshing(true);
     setError("");
@@ -209,6 +212,7 @@ export function BackupRestoreView({ currentUser }: { currentUser: FactoryUser })
         health?: {status:string;lastSuccess:string;lastFailure:string;message:string};
         historyError?: string;
         catalogError?: string;
+        manualDriveConfigured?: boolean;
         fullHistory?: Array<{id:string;kind:string;status?:string;fileName:string;bytes:number;createdAt:string;tableCount:number;recordCount:number;downloadAvailable:boolean}>;
         history?: BackupHistory[];
         error?: string;
@@ -217,6 +221,7 @@ export function BackupRestoreView({ currentUser }: { currentUser: FactoryUser })
         throw new Error(data.error || "دریافت تاریخچه انجام نشد.");
       if(!data.historyError)setHistory([...(data.fullHistory||[]).map(row=>({...row,action:'full_'+row.kind,backupStatus:row.status||'verified',schemaVersion:0,detail:'پشتیبان کامل رمزگذاری‌شده',createdByName:'سامانه'})),...(data.history||[])]);
       setBackupHealth(data.health||null);setError(data.historyError||'');
+      setManualDriveConfigured(data.manualDriveConfigured===true);
       setMessage(data.catalogError||'');
       if (announce&&!data.historyError&&!data.catalogError)
         setMessage(
@@ -257,6 +262,17 @@ export function BackupRestoreView({ currentUser }: { currentUser: FactoryUser })
     void load(false);
     void loadCleanupCounts();
   }, [load, loadCleanupCounts]);
+  const copyToDrive = async (id:string) => {
+    setSaving(true);setDriveCopyError('');setMessage('در حال کپی دستی در Google Drive و بررسی فایل…');
+    try{
+      const response=await fetch('/api/admin/backups',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'copy-drive',id}),cache:'no-store'});
+      const result=await response.json() as {verified?:boolean;message?:string;error?:string;warning?:string};
+      if(!response.ok||!result.verified)throw Error(result.error||'کپی دستی Google Drive تأیید نشد.');
+      setMessage(result.message||'کپی Google Drive تأیید شد.');
+      setDriveCopyError(result.warning||'');
+    }catch(error){setMessage('');setDriveCopyError(error instanceof Error?error.message:'کپی دستی Google Drive انجام نشد.');}
+    finally{setSaving(false);}
+  };
   const download = async () => {
     setSaving(true);
     setError("");
@@ -548,6 +564,9 @@ export function BackupRestoreView({ currentUser }: { currentUser: FactoryUser })
       )}
       {!maintenanceScreen && <>
       {backupHealth&&!refreshing&&<article className={backupHealth.status==='healthy'||backupHealth.status==='pending'||backupHealth.status==='unknown'?"notice":"form-error"} role="status"><b>{backupHealth.message}</b><span>آخرین پشتیبان کامل روزانهٔ تأییدشده: {backupHealth.lastSuccess?formatJalaliDateTime(backupHealth.lastSuccess):'نامشخص؛ تا نخستین اجرای روزانه با ثبت شواهد کامل'}</span>{backupHealth.lastFailure&&<span>آخرین شکست: {formatJalaliDateTime(backupHealth.lastFailure)}</span>}</article>}
+      <article className="notice" style={{display:'grid',gap:'0.5rem'}}><b>پشتیبان خودکار روی لیارا</b><span>هر روز ساعت ۰۰:۳۰ به وقت تهران، مستقل از روشن بودن کامپیوتر شما تهیه و بررسی می‌شود. Google Drive در اجرای خودکار استفاده نمی‌شود.</span></article>
+      <article className="notice" style={{display:'grid',gap:'0.5rem'}}><b>نسخهٔ دستی برای شما</b><span>در فهرست پایین، آرشیو کامل را روی سیستم خود دانلود کنید یا همان نسخه را دستی در Google Drive کپی کنید.</span><span>{manualDriveConfigured?'اتصال Google Drive تنظیم شده است؛ اعتبار اتصال و صحت فایل هنگام کپی دستی بررسی می‌شود.':'Google Drive تنظیم نشده است؛ دانلود روی سیستم و بکاپ خودکار لیارا مستقل در دسترس‌اند.'}</span>{backupHealth?.googleDriveWarning&&<span>آخرین سابقهٔ Google Drive: {backupHealth.googleDriveWarning}</span>}</article>
+      {driveCopyError&&<p className="form-error" role="alert">{driveCopyError}</p>}
       <p className="notice">سلامت بالا از شواهد پشتیبان کامل رمزگذاری‌شده خوانده می‌شود. نوع هر ردیف در فهرست مشخص است؛ خروجی JSON با آرشیو کامل رمزگذاری‌شدهٔ پایگاه داده و فایل‌های خصوصی یکسان نیست. خروجی JSON به‌تنهایی تأیید سلامت پشتیبان کامل نیست.</p>
       <div className="notice">
         <span>✓</span>
@@ -668,7 +687,7 @@ export function BackupRestoreView({ currentUser }: { currentUser: FactoryUser })
                     <td>{row.createdByName}</td>
                     <td>{row.detail}</td>
                     <td>
-                      {row.action.startsWith("full_") ? (row.downloadAvailable && currentUser.id==="usr-milad-zamani" ? <a className="row-edit" href={`/api/admin/backups?download=${encodeURIComponent(row.id)}`}>دانلود رمزگذاری‌شده</a> : "دانلود در دسترس نیست") : row.fileName.startsWith("backups/") &&
+                      {row.action.startsWith("full_") ? (row.downloadAvailable && currentUser.id==="usr-milad-zamani" ? <><a className="row-edit" href={`/api/admin/backups?download=${encodeURIComponent(row.id)}`}>دانلود رمزگذاری‌شده</a><button type="button" className="row-edit" disabled={saving||!manualDriveConfigured||!canCopyBackup} onClick={()=>void copyToDrive(row.id)}>کپی دستی در Google Drive</button></> : "دانلود در دسترس نیست") : row.fileName.startsWith("backups/") &&
                       ["auto_export", "export"].includes(row.action) ? (
                         <button
                           type="button"

@@ -129,10 +129,10 @@ if(!production){
  const {readBackupReceiptCatalog}=await import('./disk-backups.mjs');
  env.BPA_BACKUP_RECEIPTS={list:()=>readBackupReceiptCatalog(path.join(data,'maintenance/release-receipts'))};
  env.BPA_BACKUP_READER={read:key=>store.read(key)};
- let replica;
  if(process.env.BPA_GOOGLE_DRIVE_BACKUP==='1'){
-  const {GoogleDriveBackupStore}=await import('./drive-backups.mjs');
-  replica=new GoogleDriveBackupStore({clientId:process.env.BPA_GOOGLE_CLIENT_ID,clientSecret:process.env.BPA_GOOGLE_CLIENT_SECRET,refreshToken:process.env.BPA_GOOGLE_REFRESH_TOKEN,folderId:process.env.BPA_GOOGLE_BACKUP_FOLDER_ID});
+  const {createConfiguredManualBackupDrive}=await import('./drive-backups.mjs');
+  env.BPA_BACKUP_DRIVE=createConfiguredManualBackupDrive({config:{clientId:process.env.BPA_GOOGLE_CLIENT_ID,clientSecret:process.env.BPA_GOOGLE_CLIENT_SECRET,refreshToken:process.env.BPA_GOOGLE_REFRESH_TOKEN,folderId:process.env.BPA_GOOGLE_BACKUP_FOLDER_ID},store,directory:data});
+  if(!env.BPA_BACKUP_DRIVE)console.warn('MANUAL_DRIVE_CONFIGURATION_UNAVAILABLE');
  }
  const {productionJobHandlers}=await import('./jobs.mjs'),{applicationJobs}=await import('./application-jobs.mjs');
  let pushHandler;
@@ -141,7 +141,7 @@ if(!production){
   pushHandler=createPushHandler({db:DB,applicationJobs,config:{publicKey:process.env.BPA_VAPID_PUBLIC_KEY,privateKey:process.env.BPA_VAPID_PRIVATE_KEY,subject:process.env.BPA_VAPID_SUBJECT}});
   env.BPA_PUSH_ENABLED='1';env.BPA_VAPID_PUBLIC_KEY=process.env.BPA_VAPID_PUBLIC_KEY;
  }
- scheduler=new DurableScheduler(database,productionJobHandlers({db:DB,bucket:BPA_FILES,barrier,data,store,replica,encryptionKey:process.env.BPA_BACKUP_ENCRYPTION_KEY,applicationJobs,pushHandler}));
+ scheduler=new DurableScheduler(database,productionJobHandlers({db:DB,bucket:BPA_FILES,barrier,data,store,encryptionKey:process.env.BPA_BACKUP_ENCRYPTION_KEY,applicationJobs,pushHandler}));
 }
 const {routes}=await import('./routes.mjs');
 const server=createHost({routes,publicDirectory:path.join(root,'public'),origin:production?config.origin:(process.env.PUBLIC_ORIGIN||config.origin),environment,gateHash:config.gateHash,gateSecret:config.gateSecret,barrier,maintenance:production&&!activated});

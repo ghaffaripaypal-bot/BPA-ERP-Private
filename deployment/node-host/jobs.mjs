@@ -3,7 +3,7 @@ import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {createFullBackup} from './backup.mjs';
 import {packEncryptedBackup} from './cloud-backups.mjs';
-export function productionJobHandlers({db,bucket,barrier,data,store,replica,encryptionKey,applicationJobs,pushHandler,logger=console}){
+export function productionJobHandlers({db,bucket,barrier,data,store,encryptionKey,applicationJobs,pushHandler,logger=console}){
  if(!store)throw Error('Production backup destination required');
  const work=path.join(data,'backup-work');
  return {
@@ -17,7 +17,7 @@ export function productionJobHandlers({db,bucket,barrier,data,store,replica,encr
    if(!tracking)throw Error('FULL_BACKUP_TRACKING_REQUIRED');
    const id='FBR-'+randomUUID();let stage='PREPARE',local;
    // Every invocation is an attempt; retry alerts share its persisted UTC daily key.
-   await barrier.run(()=>tracking.startFullBackupRun(db,{id,replicaRequired:!!replica}));
+   await barrier.run(()=>tracking.startFullBackupRun(db,{id,replicaRequired:false}));
    try{
    await fs.mkdir(work,{recursive:true,mode:0o700});
    // This folder contains only host-created backup work, never factory records.
@@ -38,17 +38,9 @@ export function productionJobHandlers({db,bucket,barrier,data,store,replica,encr
     stage='PRIMARY_DOWNLOAD';const primaryDownload=await store.download(key,path.join(directory,'verified-download.bpaenc'));
     stage='PRIMARY_VERIFY';await barrier.run(()=>tracking.verifyFullBackupDestination(db,id,'primary',packed,receipt,primaryDownload));
     stage='PRIMARY_RETENTION';await store.retain('full/production/',7);
-    const status={...summary,...receipt,runId:id,primaryVerified:true,googleDriveConfigured:!!replica,googleDriveVerified:false,at:new Date().toISOString()};
+    const status={...summary,...receipt,runId:id,primaryVerified:true,googleDriveMode:'manual-only',googleDriveVerified:false,at:new Date().toISOString()};
     stage='RECEIPT';
     await fs.writeFile(path.join(data,'backup-status.private.json'),JSON.stringify(status),{mode:0o600});
-    if(replica){
-     stage='DRIVE_UPLOAD';const remote=await replica.upload(archive,key);
-     stage='DRIVE_DOWNLOAD';const downloaded=await replica.download(key,path.join(directory,'verified-drive-download.bpaenc'));
-     stage='DRIVE_VERIFY';await barrier.run(()=>tracking.verifyFullBackupDestination(db,id,'drive',packed,remote,downloaded));
-     stage='DRIVE_RETENTION';await replica.retain('full/production/',30);
-     stage='RECEIPT';
-     await fs.writeFile(path.join(data,'backup-status.private.json'),JSON.stringify({...status,googleDriveVerified:true,googleDriveFileId:remote.id,at:new Date().toISOString()}),{mode:0o600});
-    }
     stage='COMPLETE';await barrier.run(async()=>{await tracking.recordVerifiedBackupArtifact(db,{id,runId:id,kind:'daily',key,bytes:packed.bytes,sha256:packed.sha256,createdAt:status.at,tableCount:summary.tables,recordCount:summary.rows,objectCount:summary.objects});await tracking.finishFullBackupRun(db,id);});
     logger.info('HOST_FULL_BACKUP_VERIFIED',{tables:summary.tables,objects:summary.objects});
    }catch(error){
