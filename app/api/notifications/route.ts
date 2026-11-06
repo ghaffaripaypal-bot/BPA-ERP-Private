@@ -1,6 +1,6 @@
 import {canReadMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
 import {activeCleanroomCustody} from "../../lib/cleanroom-custody.mjs";
-import {sortNotificationsNewestFirst} from "../../lib/notification-time.mjs";
+import {notificationTimestamp,sortNotificationsNewestFirst} from "../../lib/notification-time.mjs";
 import { getD1 } from "../../../db";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { isProductionManager, requireSessionUser, hasRolePermission } from "../../../db/auth";
@@ -43,7 +43,7 @@ async function pendingCleanroom(d1: D1Database, user: Awaited<ReturnType<typeof 
     LEFT JOIN user_notifications n ON n.user_id=? AND n.dedupe_key='cleanroom-request:'||r.id
     LEFT JOIN user_notifications legacy ON legacy.user_id=? AND legacy.dedupe_key='CR-ACTION:'||r.id||':'||?
     WHERE r.status IN ('requested','partially_delivered') AND r.cleanroom_warehouse_id=?
-    ORDER BY julianday(r.created_at) DESC, r.id DESC LIMIT 100`).bind(user.id,user.id,user.id,custody.id).all<{id:string;requestNo:string;requestedByName:string;createdAt:string;savedId:string|null;isRead:number;readAt:string}>();
+    ORDER BY julianday(r.created_at) DESC, r.id DESC`).bind(user.id,user.id,user.id,custody.id).all<{id:string;requestNo:string;requestedByName:string;createdAt:string;savedId:string|null;isRead:number;readAt:string}>();
   return rows.results.map(row=>({id:row.savedId||`CR-ACTION:${row.id}:${user.id}`, title:"درخواست قطعات منتظر تحویل", detail:`${row.requestNo} · ${row.requestedByName}`, targetView:"cleanroom-requests",targetRecordId:row.id,isRead:row.isRead,readAt:row.readAt,createdAt:row.createdAt,requestKey:`cleanroom-request:${row.id}`}));
 }
 
@@ -52,7 +52,7 @@ async function pendingPurchases(d1: D1Database, user: Awaited<ReturnType<typeof 
   const rows = await d1.prepare(`SELECT p.id, p.request_no as requestNo, p.subject, p.requested_by_name as requestedByName, p.created_at as createdAt
     FROM purchase_requests p WHERE p.status IN ('pending','under_review')
     AND NOT EXISTS (SELECT 1 FROM user_notifications n WHERE n.user_id=? AND n.dedupe_key='purchase-approve-'||p.id||'-'||?)
-    ORDER BY julianday(p.created_at) DESC, p.id DESC LIMIT 100`).bind(user.id,user.id)
+    ORDER BY julianday(p.created_at) DESC, p.id DESC`).bind(user.id,user.id)
     .all<{id:string;requestNo:string;subject:string;requestedByName:string;createdAt:string}>();
   return rows.results.map(row=>({id:`PURCHASE-ACTION:${row.id}:${user.id}`,title:"تأیید درخواست خرید",
     detail:`${row.requestNo} · ${row.subject} · ${row.requestedByName}`,targetView:"purchase",targetRecordId:row.id,
@@ -74,7 +74,7 @@ async function pendingMonthlyPlans(d1: D1Database, user: Awaited<ReturnType<type
     SELECT 1 FROM production_plans p JOIN user_notifications n
       ON n.dedupe_key='monthly-plan:'||p.id||':usr-abdoli' AND n.user_id='usr-abdoli'
     WHERE COALESCE(NULLIF(p.plan_batch_code,''),p.id)=g.batchKey
-  ) ORDER BY julianday(createdAt) DESC,planId DESC LIMIT 100`).all<{planId:string;batchCode:string;planMonth:string;createdAt:string}>();
+  ) ORDER BY julianday(createdAt) DESC,planId DESC`).all<{planId:string;batchCode:string;planMonth:string;createdAt:string}>();
   return rows.results.map(row=>({id:`MONTHLY-PLAN-ACTION:${row.planId}:usr-abdoli`,title:'برنامهٔ ماهانه برای صدور دستور تولید',
     detail:`برنامهٔ ${row.batchCode||row.planId} · ${row.planMonth}: تعدادها را بر اساس BOM تفکیک و دستورهای تولید را صادر کنید.`,
     targetView:'plan',targetRecordId:row.planId,isRead:0,readAt:'',createdAt:row.createdAt,requestKey:`monthly-plan:${row.planId}:usr-abdoli`}));
@@ -107,7 +107,7 @@ export async function notificationList(d1: D1Database, user: Awaited<ReturnType<
     read_at as readAt, created_at as createdAt FROM user_notifications WHERE user_id = ?
     AND dedupe_key NOT LIKE 'quality-review-%' AND dedupe_key NOT LIKE 'transfer-quality-%'
     AND NOT (?='usr-milad-zamani' AND (title='بچ منتظر تأیید QC' OR dedupe_key LIKE 'daily-report-sms:%'))
-    ORDER BY julianday(created_at) DESC, id DESC LIMIT 100`).bind(user.id,user.id).all<Record<string,unknown>>();
+    ORDER BY julianday(created_at) DESC, id DESC`).bind(user.id,user.id).all<Record<string,unknown>>();
   const access=new Map<string,Promise<boolean>>();
   const canView=(view:string,action='view')=>{const key=view+':'+action;if(!access.has(key))access.set(key,hasRolePermission(user,view,action as 'view'|'approve'));return access.get(key)!;};
   const pending = [...await pendingMonthlyPlans(d1,user),...await pendingCleanroom(d1,user), ...await pendingPurchases(d1,user),...await pendingAssignments(d1,user,canView,await injectionExecutorUserId(d1),isProductionManager(user)||user.roleTitle.includes('سرپرست انبارها'))];
@@ -160,12 +160,44 @@ export async function notificationList(d1: D1Database, user: Awaited<ReturnType<
   return visibleNotificationActions([...pending.filter(row=>!stored.results.some(saved=>saved.id===row.id||saved.dedupeKey===row.requestKey)),...saved]);
 }
 
+// Paginate the authorized, deduplicated durable/recovery union, never a raw SQL
+// page: filtering raw rows first can hide aliases or drop recovered assignments.
+function inboxQuery(request:Request){
+  const params=new URL(request.url).searchParams;
+  if(!params.has('limit'))return null;
+  if(['limit','unread','type','from','to','cursor'].some(key=>params.getAll(key).length>1))throw Error('INVALID_NOTIFICATION_QUERY');
+  const limit=params.get('limit');
+  const unread=params.get('unread')||'',type=params.get('type')||'',from=params.get('from')||'',to=params.get('to')||'';
+  const validDate=(value:string)=>!value||(/^\d{4}-\d{2}-\d{2}$/.test(value)&&notificationTimestamp(value)!==null);
+  if(limit!=='30'||!['','1','0'].includes(unread)||!validDate(from)||!validDate(to)||(from&&to&&from>to)||type.length>80||!/^[a-z0-9:-]*$/.test(type))throw Error('INVALID_NOTIFICATION_QUERY');
+  let cursor:[number|null,string]|null=null;
+  if(params.get('cursor')){
+    try{cursor=JSON.parse(decodeURIComponent(params.get('cursor')!));}catch{throw Error('INVALID_NOTIFICATION_QUERY');}
+    if(!Array.isArray(cursor)||cursor.length!==2||(cursor[0]!==null&&(!Number.isFinite(cursor[0])||typeof cursor[0]!=='number'))||typeof cursor[1]!=='string'||!cursor[1]||cursor[1].length>1000)throw Error('INVALID_NOTIFICATION_QUERY');
+  }
+  return {unread,type,from,to,cursor};
+}
+function inboxPage(rows:Record<string,unknown>[],query:NonNullable<ReturnType<typeof inboxQuery>>){
+  const date=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'});
+  const filtered=rows.filter(row=>{
+    if(query.unread&&Boolean(row.isRead)===(query.unread==='1'))return false;
+    if(query.type&&row.targetView!==query.type)return false;
+    if(query.from||query.to){const stamp=notificationTimestamp(row.createdAt);if(stamp===null)return false;const day=date.format(new Date(stamp));if((query.from&&day<query.from)||(query.to&&day>query.to))return false;}
+    if(query.cursor){const [stamp,id]=query.cursor,current=notificationTimestamp(row.createdAt);if(current===stamp)return String(row.id)<id;if(stamp===null)return false;if(current!==null&&current>=stamp)return false;}
+    return true;
+  });
+  const notifications=filtered.slice(0,30),last=notifications.at(-1);
+  return {notifications,nextCursor:filtered.length>30&&last?encodeURIComponent(JSON.stringify([notificationTimestamp(last.createdAt),String(last.id)])):null};
+}
+
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    const d1 = getRuntimeD1();
-    return Response.json({ notifications: await notificationList(d1,user) },{headers:{'Cache-Control':'private, no-store'}});
+    const query=inboxQuery(request),d1 = getRuntimeD1();
+    const notifications=await notificationList(d1,user);
+    return Response.json(query?inboxPage(notifications,query):{notifications},{headers:{'Cache-Control':'private, no-store'}});
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
+    if (error instanceof Error && error.message === 'INVALID_NOTIFICATION_QUERY') return Response.json({error:'فیلتر یا نشانگر صفحهٔ اعلان معتبر نیست.'},{status:400});
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json({ error: error instanceof Error ? error.message : "دریافت اعلان‌ها انجام نشد." }, { status: 500 });
   }

@@ -207,3 +207,60 @@ test('cleanroom warehouse workbench receipt and dispatch reject global keeper by
 });
 
 test('manual buyer confirmation-wait remains in buyer follow-up without entering manager approvals',async()=>{const s=setup();try{addPurchase(s.db,'WAIT','awaiting_confirmation');addPurchase(s.db,'BUY','purchasing');const buyer=await loadWorkbench(s.adapter,user('usr-saghian'),can('purchase:view','purchase:record'),{now});assert.deepEqual(buyer.groups.flatMap(g=>g.tasks.map(t=>t.id)).sort(),['BUY','WAIT']);const manager=await loadWorkbench(s.adapter,user('usr-milad-zamani'),can('purchase:view','purchase:approve'),{now});assert.equal(manager.totalTasks,0);assert.equal(s.writes,0);}finally{s.db.close();}});
+
+
+test('dashboard task and metric sources fail independently without cross-part reads',async()=>{
+ const state=setup();addPurchase(state.db,'P');
+ const actor=user('usr-milad-zamani'),permission=can('purchase:view','purchase:approve','finance:view');
+ const original=state.adapter.prepare;
+ state.adapter.prepare=function(sql){if(sql.includes('FROM finance_transactions f'))throw new Error('metric source offline');return original(sql);};
+ try{
+ const tasks=await loadWorkbench(state.adapter,actor,permission,{now,part:'tasks'});
+ assert.equal(tasks.totalTasks,1);assert.deepEqual(tasks.metrics,[]);
+ await assert.rejects(()=>loadWorkbench(state.adapter,actor,permission,{now,part:'metrics'}),/metric source offline/);
+ assert.equal(state.writes,0);
+ }finally{state.db.close();}
+});
+
+test('workbench week starts Saturday in Tehran across a Gregorian date boundary',()=>{
+ const range=workbenchPeriod('week',new Date('2026-10-02T21:00:00Z'));
+ assert.equal(range.start,range.today);assert.equal(range.gregorianStart,'2026/10/03');
+ const friday=workbenchPeriod('week',new Date('2026-10-02T09:00:00Z'));
+ assert.equal(friday.gregorianStart,'2026/09/26');assert.equal(friday.gregorianEnd,'2026/10/02');
+});
+
+
+test('role KPI metadata, deadline drilldowns and source drilldowns reconcile without writes',async()=>{
+ const state=setup();
+ try{
+  const sql="INSERT INTO quality_nonconformities(id,ncr_no,inspection_id,source_release_id,product_name,status,assigned_to_user_id,due_date,created_by_user_id,created_by_name) VALUES(?,?,'I','R','محصول','rework_assigned',?,?,'LOCAL','همکار')";
+  const insert=state.db.prepare(sql);insert.run('LATE','LATE','SELF','1405/07/01');insert.run('TODAY','TODAY','SELF','1405/07/10');insert.run('FOREIGN','FOREIGN','OTHER','1405/07/01');
+  const permission=can('nonconformities:view');const result=await loadWorkbench(state.adapter,user('SELF','QC'),permission,{now,part:'metrics'});
+  assert.equal(result.metrics.length,3);assert.equal(result.metrics.find(m=>m.id==='open-tasks').value,2);assert.equal(result.metrics.find(m=>m.id==='overdue-tasks').value,1);
+  for(const metric of result.metrics){assert.ok(metric.scope);assert.ok(metric.calculation);assert.equal(metric.period.zone,'Asia/Tehran');assert.ok(metric.drilldown);}
+  const detail=await loadWorkbench(state.adapter,user('SELF','QC'),permission,{now,filter:'overdue',part:'tasks'});assert.equal(detail.totalTasks,1);assert.deepEqual(detail.groups.flatMap(g=>g.tasks).map(t=>t.id),['LATE']);
+  state.db.exec("INSERT INTO finance_transactions(id,account_id,transaction_date,transaction_type,debit,credit,description,created_by_user_id,created_by_name) VALUES('IN','A','1405/07/10','receipt',50,0,'داخل بازه','LOCAL','LOCAL'),('OUT','A','1405/07/09','receipt',70,0,'خارج بازه','LOCAL','LOCAL')");
+  const finance=await loadWorkbench(state.adapter,user('SELF'),can('finance:view'),{now,metric:'finance-receipts'});assert.equal(finance.detail.total,1);assert.equal(finance.detail.rows[0].id,'IN');assert.equal(finance.detail.rows[0].value,50);
+  await assert.rejects(()=>loadWorkbench(state.adapter,user('OTHER'),permission,{now,metric:'finance-receipts'}),/WORKBENCH_GROUP_DENIED/);assert.equal(state.writes,0);
+ }finally{state.db.close();}
+});
+
+
+test('NCR preview never hides overdue Gregorian dates behind four future Jalali deadlines',async()=>{
+ const state=setup();try{
+ const insert=state.db.prepare("INSERT INTO quality_nonconformities(id,ncr_no,inspection_id,source_release_id,product_name,status,assigned_to_user_id,due_date,created_by_user_id,created_by_name) VALUES(?,?,'I','R','محصول','rework_assigned','SELF',?,'LOCAL','همکار')");
+ for(let i=0;i<4;i++)insert.run('F'+i,'F'+i,'1405/09/01');insert.run('LATE','LATE','2026-11-01');
+ const result=await loadWorkbench(state.adapter,user('SELF','QC'),can('nonconformities:view'),{now:new Date('2026-11-07T10:00:00Z')});assert.equal(result.totalTasks,5);assert.equal(result.groups[0].tasks[0].id,'LATE');assert.equal(result.groups[0].tasks.length,4);assert.equal(state.writes,0);
+ }finally{state.db.close();}
+});
+
+
+test('QC KPI and drilldown assign UTC inspection instants to Tehran day with exclusive end',async()=>{
+ const state=setup();try{
+ const insert=state.db.prepare("INSERT INTO qc_inspections(id,inspection_no,template_id,template_name,stage,product_name,result,inspected_by_user_id,inspected_by_name,inspected_at) VALUES(?,?,'T','قالب','in_process','محصول','accepted','LOCAL','همکار',?)");
+ insert.run('BEFORE','BEFORE','2026-11-06 20:29:59');insert.run('IN','IN','2026-11-06 21:00:00');insert.run('END','END','2026-11-07 20:30:00');
+ const options={now:new Date('2026-11-07T00:00:00Z')},permission=can('qc-inspections:view');
+ const result=await loadWorkbench(state.adapter,user('QC','QC'),permission,options);assert.equal(result.metrics.find(m=>m.id==='qc-inspections').value,1);
+ const detail=await loadWorkbench(state.adapter,user('QC','QC'),permission,{...options,metric:'qc-inspections'});assert.equal(detail.detail.total,1);assert.equal(detail.detail.rows[0].id,'IN');assert.equal(state.writes,0);
+ }finally{state.db.close();}
+});

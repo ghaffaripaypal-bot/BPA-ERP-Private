@@ -1,4 +1,6 @@
 import {reportDate} from './management-report-filters.mjs';
+import {reportDayBounds} from './report-day-bounds.mjs';
+import {reportInstantIso} from './report-time.mjs';
 export const workbenchStatusLabels={pending:'منتظر تأیید',under_review:'در حال بررسی',approved:'آماده اقدام',purchasing:'در حال خرید',awaiting_confirmation:'منتظر تأیید · پیگیری خرید',purchased:'منتظر ورود انبار',requested:'منتظر اقدام',partially_delivered:'تحویل جزئی',released:'ابلاغ‌شده',pending_approval:'منتظر تأیید',announced:'نیازمند تأیید اجرا',in_progress:'در حال اجرا',pending_supervisor:'منتظر بررسی',rework_assigned:'منتظر اصلاح',dispatched:'ارسال‌شده',qc_approved:'QC تأییدشده',pending_qc:'منتظر QC'};
 export function workbenchDisplayDate(value) {
   const raw=String(value||'').trim().replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
@@ -41,16 +43,45 @@ export function workbenchTarget(task) {
   return `/?${params}`;
 }
 
-// Only NCR due_date is a deadline. Production work_date is a planned start,
-// not evidence that the operator is late. The server remains the scope owner.
-export function workbenchFocus(groups,allowedViews,today){
+// A planned production date is not a deadline. Only explicit deadlines and
+// already configured SLA values may make work overdue.
+export function workbenchTaskTiming(task,now=Date.now()){
+ const created=reportInstantIso(task.created_at||task.createdAt);
+ const createdMs=created?Date.parse(created):null;
+ const rawSla=task.sla_hours??task.slaHours;
+ const slaHours=rawSla!==null&&rawSla!==undefined&&rawSla!==''&&Number.isFinite(Number(rawSla))&&Number(rawSla)>0?Number(rawSla):null;
+ let deadlineAt=null,date='';
+ const due=task.due_at||(task.groupId==='ncr-rework'?task.dueDate:'');
+ if(due){
+  const instant=reportInstantIso(due);
+  if(instant){deadlineAt=instant;date=reportDate(instant);}
+  else {try{date=reportDate(due);deadlineAt=reportDayBounds(date).end.replace(' ','T')+'Z';}catch{date='';}}
+ }else if(slaHours!==null&&createdMs!==null){deadlineAt=new Date(createdMs+slaHours*3600000).toISOString();date=reportDate(deadlineAt);}
+ const stamp=Number(now),deadlineMs=deadlineAt?Date.parse(deadlineAt):null;
+ return {createdAt:created,deadlineAt,date,slaHours,
+  ageHours:createdMs!==null&&Number.isFinite(stamp)?Math.max(0,(stamp-createdMs)/3600000):null,
+  overdueHours:deadlineMs!==null&&Number.isFinite(stamp)?Math.max(0,(stamp-deadlineMs)/3600000):null};
+}
+
+// Both the focus cards and the All list consume this one total order.
+export function workbenchOrderedTasks(groups,allowedViews,today,now){
+ let reference=now;
+ if(!Number.isFinite(reference)){try{reference=Date.parse(reportDayBounds(today).start.replace(' ','T')+'Z');}catch{reference=Date.now();}}
+ const rows=groups.filter(group=>allowedViews.has(group.view)).flatMap(group=>group.tasks.filter(task=>allowedViews.has(task.targetView)).map(source=>{
+  const task={...source,groupId:group.id},details=workbenchTaskTiming(task,reference);
+  const deadline=details.deadlineAt?Date.parse(details.deadlineAt):null;
+  const rank=deadline===null?2:deadline<=reference?0:1;
+  const planned=source.dueDate?reportDate(source.dueDate):'';
+  const timing=deadline!==null?(rank===0?'مهلت گذشته':details.date===today?'مهلت امروز':'مهلت اقدام'):planned?(group.id==='production-execute'?'تاریخ برنامه':'تاریخ مرتبط'):'';
+  return {task,timing,rank,...details,date:details.date||planned};
+ }));
+ return rows.sort((a,b)=>a.rank-b.rank||
+  (Date.parse(a.deadlineAt||'')||Infinity)-(Date.parse(b.deadlineAt||'')||Infinity)||
+  (Date.parse(a.createdAt||'')||Infinity)-(Date.parse(b.createdAt||'')||Infinity)||
+  String(a.task.createdAt||'').localeCompare(String(b.task.createdAt||''))||
+  String(a.task.id).localeCompare(String(b.task.id))||String(a.task.groupId).localeCompare(String(b.task.groupId)));
+}
+export function workbenchFocus(groups,allowedViews,today,now){
  const authorized=groups.filter(group=>allowedViews.has(group.view));
- const actions=authorized.flatMap(group=>group.tasks.filter(task=>allowedViews.has(task.targetView)).map(task=>{
-  const date=task.dueDate?reportDate(task.dueDate):'';
-  const deadline=group.id==='ncr-rework'&&date;
-  const rank=deadline&&date<today?0:deadline&&date===today?1:2;
-  const timing=deadline?(rank===0?'مهلت گذشته':rank===1?'مهلت امروز':'مهلت اقدام'):date?(group.id==='production-execute'?'تاریخ برنامه':'تاریخ مرتبط'):'';
-  return {task,timing,rank,date};
- })).sort((a,b)=>a.rank-b.rank||(a.timing.startsWith('مهلت')&&b.timing.startsWith('مهلت')?a.date.localeCompare(b.date):0)||String(a.task.createdAt||'').localeCompare(String(b.task.createdAt||''))||String(a.task.id).localeCompare(String(b.task.id))).slice(0,3);
- return {total:authorized.reduce((sum,g)=>sum+Math.max(0,Number(g.total)||0),0),actions};
+ return {total:authorized.reduce((sum,g)=>sum+Math.max(0,Number(g.total)||0),0),actions:workbenchOrderedTasks(groups,allowedViews,today,now).slice(0,3)};
 }

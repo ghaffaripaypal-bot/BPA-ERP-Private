@@ -12,7 +12,7 @@ export function createAppHistory({browser,hasChanges,confirmLeave,apply,canNavig
   let current={index:initialIndex,url:path(browser)},pending=null,disposed=false;
   const state=(value,index)=>({...value,[key]:{session,index}});
   history.replaceState(state(history.state,initialIndex),'',current.url);
-  const commit=(index,url)=>{const changed=url!==current.url;current={index,url};if(changed)apply();};
+  const commit=(index,url)=>{const changed=url!==current.url;current={index,url};if(changed){apply();if(typeof browser.dispatchEvent==='function'&&typeof browser.Event==='function')browser.dispatchEvent(new browser.Event('bpa:location-applied'));}};
   const finish=()=>{
     if(!pending||!pending.atHome||pending.answer===null)return;
     if(!pending.answer){pending=null;return;}
@@ -64,3 +64,12 @@ export function installAppHistory(options){const controller=createAppHistory(opt
 export function pushAppLocation(value,unused,url){return active?active.push(url,value):(window.history.pushState(value,unused,url),true);}
 /** @param {any} value @param {string} unused @param {string} url */
 export function replaceAppLocation(value,unused,url){return active?active.replace(url,value):(window.history.replaceState(value,unused,url),true);}
+
+/** Observe accepted application traversal, or native traversal in standalone fixtures.
+ * @param {()=>void} listener @param {any} [browser]
+ */
+export function observeAppLocation(listener,browser=window){
+ const onPop=()=>{if(!browser.history.state?.[key])listener();};
+ browser.addEventListener('popstate',onPop);browser.addEventListener('bpa:location-applied',listener);
+ return()=>{browser.removeEventListener('popstate',onPop);browser.removeEventListener('bpa:location-applied',listener);};
+}

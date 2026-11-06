@@ -1,3 +1,5 @@
+import {reportDayBounds} from './report-day-bounds.mjs';
+import {workbenchOrderedTasks} from './workbench-navigation.mjs';
 import {qcReceiptAllowedSql} from './qc-receipt-policy.mjs';
 import {activeCleanroomCustody} from "./cleanroom-custody.mjs";
 import {openStateSql} from './factory-integrity.mjs';
@@ -5,19 +7,44 @@ import {normalizeDateSql, productionPeriod, productionMonthForDate} from './prod
 
 const tehranCalendar = new Intl.DateTimeFormat('en-US-u-ca-persian', {year:'numeric',month:'2-digit',day:'2-digit',timeZone:'Asia/Tehran'});
 export function workbenchPeriod(mode = 'today', now = new Date()) {
-  if (!['today','month'].includes(mode)) throw new Error('بازهٔ خلاصه معتبر نیست.');
+  if (!['today','week','month'].includes(mode)) throw new Error('بازهٔ خلاصه معتبر نیست.');
   const parts=Object.fromEntries(tehranCalendar.formatToParts(now).map(part=>[part.type,part.value]));
   const today=`${parts.year}/${parts.month}/${parts.day}`;
   const month=productionPeriod(productionMonthForDate(today));
   const gregorian=new Intl.DateTimeFormat('en-CA',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'Asia/Tehran'}).format(now).replaceAll('-','/');
-  return {mode,today,start:mode==='today'?today:month.start,end:today,gregorianStart:mode==='today'?gregorian:month.gregorianStart,gregorianEnd:gregorian};
+  const day=new Date(gregorian.replaceAll('/','-')+'T12:00:00Z');
+  day.setUTCDate(day.getUTCDate()-((day.getUTCDay()+1)%7));
+  const weekGregorian=day.toISOString().slice(0,10).replaceAll('-','/');
+  const weekParts=Object.fromEntries(tehranCalendar.formatToParts(day).map(part=>[part.type,part.value]));
+  const weekStart=`${weekParts.year}/${weekParts.month}/${weekParts.day}`;
+  return {mode,today,start:mode==='today'?today:mode==='week'?weekStart:month.start,end:today,gregorianStart:mode==='today'?gregorian:mode==='week'?weekGregorian:month.gregorianStart,gregorianEnd:gregorian};
 }
 
 // Every source is an open operational state, never an unread notification.
 // COUNT is over the entire permitted set; only the preview is paginated.
-export async function loadWorkbench(d1, user, can, {executorId=null,globalWarehouse=false,qaOwner=false,period='today',group='',offset=0,now=new Date()}={}) {
+export async function loadWorkbench(d1, user, can, {executorId=null,globalWarehouse=false,qaOwner=false,period='today',group='',offset=0,part='all',filter='all',metric='',now=new Date()}={}) {
+  if(!['all','tasks','metrics'].includes(part))throw new Error('WORKBENCH_PART_INVALID');
+  if(!['all','overdue','due-today'].includes(filter))throw new Error('WORKBENCH_PART_INVALID');
   const range=workbenchPeriod(period,now);
   const tables=new Set((await d1.prepare("SELECT name FROM sqlite_master WHERE type='table'").all()).results.map(row=>row.name));
+  const windowSql=field=>`(${normalizeDateSql(field)} BETWEEN ? AND ? OR ${normalizeDateSql(field)} BETWEEN ? AND ?)`;
+  const dateArgs=[range.start,range.end,range.gregorianStart,range.gregorianEnd];
+  const utcStart=reportDayBounds(range.start).start,utcEnd=reportDayBounds(range.end).end;
+  const qcWindow=`((length(q.inspected_at)>10 AND julianday(q.inspected_at)>=julianday(?) AND julianday(q.inspected_at)<julianday(?)) OR (length(q.inspected_at)<=10 AND ${windowSql('q.inspected_at')}))`;
+  const qcDates=[utcStart,utcEnd,...dateArgs];
+  const definitions={
+    'module-records':{view:'module',table:'module_records',sql:`SELECT m.id,m.work_date AS date,m.product_name AS label,1 AS value FROM module_records m WHERE ${windowSql('m.work_date')}`},
+    'labor-hours':{view:'module',table:'module_records',sql:`SELECT m.id,m.work_date AS date,m.product_name AS label,(m.actual_minutes+${tables.has('module_record_helpers')?'COALESCE((SELECT SUM(h.actual_minutes) FROM module_record_helpers h WHERE h.module_record_id=m.id),0)':'0'})/60.0 AS value FROM module_records m WHERE ${windowSql('m.work_date')}`},
+    'qc-inspections':{view:'qc-inspections',table:'qc_inspections',args:qcDates,sql:`SELECT q.id,q.inspected_at AS date,q.product_name AS label,1 AS value FROM qc_inspections q WHERE ${qcWindow}`},
+    ...Object.fromEntries(['receipts','expenses'].map(kind=>['finance-'+kind,{view:'finance',table:'finance_transactions',sql:`SELECT f.id,f.transaction_date AS date,f.description AS label,${kind==='receipts'?'f.debit':'f.credit'} AS value FROM finance_transactions f WHERE ${tables.has('finance_transaction_cancellations')?'NOT EXISTS(SELECT 1 FROM finance_transaction_cancellations c WHERE c.transaction_id=f.id) AND ':''}${windowSql('f.transaction_date')}`}]))
+  };
+  if(metric){
+    const source=definitions[metric];if(!source||!can(source.view))throw new Error('WORKBENCH_GROUP_DENIED');
+    if(!tables.has(source.table))throw new Error('WORKBENCH_SOURCE_UNAVAILABLE');
+    const results=await d1.batch([d1.prepare(`SELECT COUNT(*) AS total FROM (${source.sql})`).bind(...(source.args||dateArgs)),d1.prepare(`SELECT * FROM (${source.sql}) ORDER BY date DESC,id ASC LIMIT 20 OFFSET ?`).bind(...(source.args||dateArgs),offset)]);
+    const total=Number(results[0].results[0]?.total||0),rows=results[1].results;
+    return {userId:user.id,range,groups:[],totalTasks:0,metrics:[],generatedAt:now.toISOString(),page:null,detail:{metric,rows,total,nextOffset:offset+rows.length<total?offset+rows.length:null}};
+  }
   const custody=tables.has('warehouses')&&tables.has('factory_users')?await activeCleanroomCustody(d1):null;
   const groups=[],queries=[];
   const add=(id,title,view,section,recordType,from,where,values,fields)=>{
@@ -75,22 +102,34 @@ export async function loadWorkbench(d1, user, can, {executorId=null,globalWareho
     `r.status IN ('requested','approved') AND w.is_active=1 AND ${warehouseScope}`,warehouseArgs,
     `r.id,r.request_no AS label,r.material_name||' · '||w.name AS detail,r.status,r.created_at AS createdAt,'' AS dueDate`);
 
+  const dueSql=normalizeDateSql('dueDate');
+  const overdueSql=`${dueSql}<>'' AND (CASE WHEN SUBSTR(${dueSql},1,4)<'1700' THEN ${dueSql}<'${range.today}' ELSE ${dueSql}<'${range.gregorianEnd}' END)`;
+  const todaySql=`(${dueSql}='${range.today}' OR ${dueSql}='${range.gregorianEnd}')`;
+  if(filter!=='all')for(const query of queries)query.sql=`SELECT * FROM (${query.sql}) WHERE ${query.id==='ncr-rework'?(filter==='overdue'?overdueSql:todaySql):'0'}`;
   if(group&&!groups.some(item=>item.id===group))throw new Error('WORKBENCH_GROUP_DENIED');
   let counts=[],tasks=[];
   if(queries.length) {
     // Keep each source independent: production D1 rejects large compound SELECTs.
     // One read-only batch still gives counts and preview rows one transaction.
-    const countStatements=queries.map(query=>d1.prepare(`SELECT COUNT(*) AS total FROM (${query.sql})`).bind(...query.values));
-    const previewQueries=group?[queries[groups.findIndex(item=>item.id===group)]]:queries;
-    const previewStatements=previewQueries.map(query=>d1.prepare(`SELECT * FROM (${query.sql}) ORDER BY ${query.id==='ncr-rework'?`CASE WHEN ${normalizeDateSql('dueDate')}='' THEN 1 ELSE 0 END,${normalizeDateSql('dueDate')} ASC,`:''}createdAt ASC,id ASC LIMIT ? OFFSET ?`).bind(...query.values,group?20:4,group?offset:0));
+    const countStatements=queries.map(query=>d1.prepare(`SELECT COUNT(*) AS total,${query.id==='ncr-rework'?`COALESCE(SUM(CASE WHEN ${overdueSql} THEN 1 ELSE 0 END),0)`:'0'} AS overdue,${query.id==='ncr-rework'?`COALESCE(SUM(CASE WHEN ${todaySql} THEN 1 ELSE 0 END),0)`:'0'} AS dueToday FROM (${query.sql})`).bind(...query.values));
+    const previewQueries=part==='metrics'?[]:group?[queries[groups.findIndex(item=>item.id===group)]]:queries;
+    // NCR dates may be Jalali or Gregorian: a lexical LIMIT can hide overdue work.
+    // Read only this actor's NCR queue and apply the same chronological comparator.
+    const previewStatements=previewQueries.map(query=>query.id==='ncr-rework'
+      ?d1.prepare(`SELECT * FROM (${query.sql})`).bind(...query.values)
+      :d1.prepare(`SELECT * FROM (${query.sql}) ORDER BY CASE WHEN length(createdAt)>10 THEN julianday(createdAt) END IS NULL,CASE WHEN length(createdAt)>10 THEN julianday(createdAt) END ASC,createdAt ASC,id ASC LIMIT ? OFFSET ?`).bind(...query.values,group?20:4,group?offset:0));
     const results=await d1.batch([...countStatements,...previewStatements]);
-    counts=results.slice(0,groups.length).map((result,index)=>({groupId:groups[index].id,total:Number(result.results[0]?.total||0)}));
-    tasks=results.slice(groups.length).flatMap(result=>result.results);
+    counts=results.slice(0,groups.length).map((result,index)=>({groupId:groups[index].id,total:Number(result.results[0]?.total||0),overdue:Number(result.results[0]?.overdue||0),dueToday:Number(result.results[0]?.dueToday||0)}));
+    tasks=results.slice(groups.length).flatMap((result,index)=>{
+      const query=previewQueries[index];if(query.id!=='ncr-rework')return result.results;
+      const sorted=workbenchOrderedTasks([{id:query.id,view:'nonconformities',tasks:result.results}],new Set(['nonconformities']),range.today,now.getTime()).map(item=>item.task);
+      return sorted.slice(group?offset:0,(group?offset:0)+(group?20:4));
+    });
   }
   const metrics=[];
   const window=(field)=>`(${normalizeDateSql(field)} BETWEEN ? AND ? OR ${normalizeDateSql(field)} BETWEEN ? AND ?)`;
   const dates=[range.start,range.end,range.gregorianStart,range.gregorianEnd];
-  if(can('module')) {
+  if(part!=='tasks'&&can('module')) {
     if(!tables.has('module_records'))metrics.push({id:'module-records',label:'ثبت آمار ماژول',value:null,unit:'ثبت',detail:'منبع اطلاعات در دسترس نیست.'});
     else {
       const helper=tables.has('module_record_helpers')?'COALESCE((SELECT SUM(h.actual_minutes) FROM module_record_helpers h WHERE h.module_record_id=m.id),0)':'0';
@@ -99,15 +138,26 @@ export async function loadWorkbench(d1, user, can, {executorId=null,globalWareho
         {id:'labor-hours',label:'کارکرد نفرات',value:Math.round(Number(data.minutes)/60*10)/10,unit:'نفر‌ساعت',detail:'شامل نفر اصلی و نفرات کمکی همان ثبت‌ها',view:'module'});
     }
   }
-  if(can('qc-inspections')) {
-    const data=tables.has('qc_inspections')?await d1.prepare(`SELECT COUNT(*) AS total FROM qc_inspections q WHERE ${window('q.inspected_at')}`).bind(...dates).first():null;
+  if(part!=='tasks'&&can('qc-inspections')) {
+    const data=tables.has('qc_inspections')?await d1.prepare(`SELECT COUNT(*) AS total FROM qc_inspections q WHERE ${qcWindow}`).bind(...qcDates).first():null;
     metrics.push({id:'qc-inspections',label:'بازرسی‌های ثبت‌شده',value:data?Number(data.total):null,unit:'بازرسی',detail:data?'تعداد سوابق QC در بازهٔ انتخابی':'منبع اطلاعات در دسترس نیست.',view:'qc-inspections'});
   }
-  if(can('finance')) {
+  if(part!=='tasks'&&can('finance')) {
     const data=tables.has('finance_transactions')?await d1.prepare(`SELECT COUNT(*) AS total,COALESCE(SUM(debit),0) AS receipts,COALESCE(SUM(credit),0) AS expenses FROM finance_transactions f WHERE ${tables.has('finance_transaction_cancellations')?'NOT EXISTS(SELECT 1 FROM finance_transaction_cancellations c WHERE c.transaction_id=f.id) AND ':''}${window('f.transaction_date')}`).bind(...dates).first():null;
     metrics.push({id:'finance-receipts',label:'دریافت ثبت‌شده',value:data?Number(data.receipts):null,unit:'ریال',detail:'جمع دفتر گردش در بازهٔ انتخابی',view:'finance',section:'ledger'},
       {id:'finance-expenses',label:'پرداخت ثبت‌شده',value:data?Number(data.expenses):null,unit:'ریال',detail:'جمع دفتر گردش در بازهٔ انتخابی',view:'finance',section:'ledger'});
   }
+  if(part!=='tasks'&&(metrics.length||groups.length)){
+    const taskMetrics=[
+      {id:'open-tasks',label:'کارهای منتظر اقدام من',value:counts.reduce((sum,row)=>sum+row.total,0),unit:'کار',detail:'تعداد تمام کارهای باز در محدودهٔ مسئولیت و مجوز حساب',filter:'all'},
+      {id:'overdue-tasks',label:'کارهای دارای مهلت گذشته',value:counts.reduce((sum,row)=>sum+row.overdue,0),unit:'کار',detail:'فقط مهلت واقعی عدم انطباق؛ تاریخ برنامه و SLA تعیین‌نشده محاسبه نمی‌شوند',filter:'overdue'},
+      {id:'due-today-tasks',label:'کارهای با مهلت امروز',value:counts.reduce((sum,row)=>sum+row.dueToday,0),unit:'کار',detail:'مهلت واقعی در روز جاری تهران؛ کارهای بدون مهلت شامل نیستند',filter:'due-today'},
+    ];
+    for(const item of metrics){item.scope='سوابق مجاز برای نقش حساب فعلی';item.period={start:range.start,end:range.end,zone:'Asia/Tehran'};item.calculation=item.detail;item.drilldown={metric:item.id,period};}
+    for(const item of taskMetrics){item.scope='کارهای باز تخصیص‌یافته به همین حساب';item.period={start:null,end:range.today,zone:'Asia/Tehran'};item.calculation=item.detail;item.drilldown={filter:item.filter};}
+    const selected=[...metrics,...taskMetrics].slice(0,Math.min(5,Math.max(3,metrics.length)));
+    metrics.splice(0,metrics.length,...selected);
+  }
   const resultGroups=groups.map(item=>({...item,total:Number(counts.find(count=>count.groupId===item.id)?.total||0),tasks:tasks.filter(task=>task.groupId===item.id)}));
-  return {userId:user.id,range,groups:resultGroups,totalTasks:resultGroups.reduce((sum,item)=>sum+item.total,0),metrics,generatedAt:now.toISOString(),page:group?{group,offset,nextOffset:offset+tasks.length<Number(counts.find(item=>item.groupId===group)?.total||0)?offset+tasks.length:null}:null};
+  return {userId:user.id,filter,range,groups:resultGroups,totalTasks:resultGroups.reduce((sum,item)=>sum+item.total,0),metrics,generatedAt:now.toISOString(),page:group?{group,offset,nextOffset:offset+tasks.length<Number(counts.find(item=>item.groupId===group)?.total||0)?offset+tasks.length:null}:null};
 }

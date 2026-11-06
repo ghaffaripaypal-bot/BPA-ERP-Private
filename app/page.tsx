@@ -103,6 +103,9 @@ import {warehouseCatalog} from './lib/warehouse-catalog.mjs';
 import {qcSection, qcSections} from './lib/qc-workspace.mjs';
 import {injectionStatusLabels,isInjectionExecutor} from './lib/injection-workflow-policy.mjs';
 import {ProductionProgressReport} from './sections/ProductionProgressReport';
+import {clearWorkbenchCache} from './lib/workbench-return-cache.mjs';
+import {NotificationsInbox} from "./components/NotificationsInbox";
+import {requestJson} from "./lib/bounded-json-request.mjs";
 import {NotificationCenter} from "./components/NotificationCenter";
 import {RoleWorkbench,type WorkbenchTask} from "./sections/RoleWorkbench";
 import {workbenchTarget} from "./lib/workbench-navigation.mjs";
@@ -1194,16 +1197,18 @@ const auditSection = (view: View, section?: string) => {
 
 
 
-function Dashboard({user,allowedViews,onNavigate,onTask,onNotice,notices}: {
+function Dashboard({user,allowedViews,onNavigate,onTask,onNotice,onReadAll,onViewAll,notices}: {
   user: FactoryUser; allowedViews:Set<View>;
   onNavigate:(view:View,section?:string)=>void;
   onTask:(task:WorkbenchTask)=>void;
-  onNotice:(notice:UserNotification)=>void;
+  onNotice:(notice:UserNotification)=>Promise<void>;
+  onReadAll:()=>Promise<void>;
+  onViewAll:()=>void;
   notices:UserNotification[];
 }) {
   return <div className="role-workbench"><DailyReportReminder userId={user.id} onOpen={()=>onNavigate('daily-reports')}/><RoleWorkbench key={user.id} user={user} allowedViews={allowedViews}
     notices={notices} onNavigate={(target,section)=>onNavigate(target as View,section)} onTask={onTask}
-    onNotice={notice=>{const original=notices.find(row=>row.id===notice.id);if(original)onNotice(original);}}
+    onNotice={notice=>{const original=notices.find(row=>row.id===notice.id);return original?onNotice(original):Promise.reject(new Error('اعلان در دسترس نیست.'));}} onReadAll={onReadAll} onViewAll={onViewAll}
     directory={isQaOwner(user)?<AuditRouteDirectory allowedViews={allowedViews} onNavigate={onNavigate}/>:undefined}/></div>;
 }
 
@@ -2104,6 +2109,16 @@ export default function Home() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [inboxOpen,setInboxOpen]=useState(false);
+  const inboxDialog=useRef<HTMLElement>(null);
+  useEffect(()=>{
+    if(!inboxOpen)return;
+    const previous=document.activeElement as HTMLElement|null;
+    const release=containDialogFocus(inboxDialog.current);
+    const escape=(event:KeyboardEvent)=>{if(event.key==='Escape')setInboxOpen(false);};
+    document.addEventListener('keydown',escape);
+    return()=>{release();document.removeEventListener('keydown',escape);previous?.focus();};
+  },[inboxOpen]);
   const [navigationNotice, setNavigationNotice] = useState("");
   const [hasExportableTable, setHasExportableTable] = useState(false);
   const navigationNoticeTimer = useRef<number | null>(null);
@@ -2322,7 +2337,7 @@ export default function Home() {
   const notificationSeen=useRef<Set<string>|null>(null);
   const notificationUser=useRef('');
   notificationUser.current=currentUser?.id||'';
-  useEffect(()=>{notificationSeen.current=null;setUserNotifications([]);setNewNotification(null);},[currentUser?.id]);
+  useEffect(()=>{clearWorkbenchCache();++notificationGeneration.current;notificationSeen.current=null;setUserNotifications([]);setNewNotification(null);setInboxOpen(false);},[currentUser?.id]);
   useEffect(()=>{if(!newNotification)return;const timer=window.setTimeout(()=>setNewNotification(null),8000);return()=>window.clearTimeout(timer);},[newNotification]);
   const [injectionWeeklyPlans, setInjectionWeeklyPlans] = useState<
     InjectionWeeklyPlan[]
@@ -2802,8 +2817,9 @@ export default function Home() {
   }, [currentUser?.id]);
 
   const notificationGeneration=useRef(0);
+  const notificationMutation=useRef(false);
   const refreshNotifications = useCallback(async () => {
-    const owner=notificationUser.current;if(!owner)return;
+    const owner=notificationUser.current;if(!owner||notificationMutation.current)return;
     const generation=++notificationGeneration.current;
     let clockSample:DisplayClockSample|null=null;
     try {
@@ -2812,7 +2828,7 @@ export default function Home() {
     const data = (await response.json()) as {
       notifications?: UserNotification[];
     };
-    if (response.ok&&notificationUser.current===owner) {
+    if (response.ok&&notificationUser.current===owner&&generation===notificationGeneration.current&&!notificationMutation.current&&Array.isArray(data.notifications)) {
       const notices=data.notifications??[];
       const incoming=notificationSeen.current?notices.find(notice=>!notice.isRead&&!notificationSeen.current!.has(notice.id)):null;
       if(incoming)setNewNotification(incoming);
@@ -3323,10 +3339,25 @@ export default function Home() {
   const unreadNotifications = userNotifications.filter(
     (notification) => !notification.isRead,
   );
+  const mutateNotifications=async(action:'read'|'read-all',id?:string)=>{
+    const owner=notificationUser.current;
+    if(!owner)throw new Error('نشست تغییر کرده است؛ دوباره وارد شوید.');
+    if(notificationMutation.current)throw new Error('ثبت اعلان قبلی هنوز در حال انجام است.');
+    notificationMutation.current=true;const ticket=++notificationGeneration.current;
+    try{
+      const data=await requestJson<{notifications?:UserNotification[]}>("/api/notifications",{
+        method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,id}),
+      });
+      if(!Array.isArray(data.notifications))throw new Error('پاسخ اعلان‌ها معتبر نیست؛ دوباره تلاش کنید.');
+      if(notificationUser.current!==owner||ticket!==notificationGeneration.current)throw new Error('نشست تغییر کرده است؛ دوباره وارد شوید.');
+      setUserNotifications(data.notifications);
+    }finally{++notificationGeneration.current;notificationMutation.current=false;}
+  };
   const markNotification = async (notification: UserNotification) => {
+    if(!notification.isRead)await mutateNotifications('read',notification.id);
     if (notification.targetView === "purchase" && view === "purchase" && hasUnsavedFormChanges && !(await confirmDiscardUnsavedChanges())) return;
     if (!(await navigateTo(notification.targetView, false))) return;
-    setNewNotification(null);
+    setNewNotification(null);setInboxOpen(false);
     if(notification.targetView==='plan'&&notification.targetRecordId)setWorkbenchFocus(current=>({view:'plan',id:notification.targetRecordId!,token:current.token+1}));
     if(notification.targetView==='chat'&&notification.targetRecordId)setChatNotificationFocus(current=>({id:notification.targetRecordId!,token:current.token+1}));
     if(notification.targetView==='daily-reports'&&notification.targetRecordId)setWorkbenchFocus(current=>({view:'daily-reports',id:notification.targetRecordId!,token:current.token+1}));
@@ -3360,29 +3391,9 @@ export default function Home() {
       if (requestId) replaceAppLocation({}, "", `/?view=cleanroom-requests&cleanroom=${encodeURIComponent(requestId)}`);
     }
     setNotificationsOpen(false);
-    if (!notification.isRead) {
-      const response = await fetch("/api/notifications", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "read", id: notification.id }),
-      });
-      const data = (await response.json()) as {
-        notifications?: UserNotification[];
-      };
-      if (response.ok) setUserNotifications(data.notifications ?? []);
-    }
   };
-  const markAllNotifications = async () => {
-    const response = await fetch("/api/notifications", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "read-all" }),
-    });
-    const data = (await response.json()) as {
-      notifications?: UserNotification[];
-    };
-    if (response.ok) setUserNotifications(data.notifications ?? []);
-  };
+  const markAllNotifications = async () => {await mutateNotifications('read-all');};
+
   const warehouseTabs = auditWarehouseTabs.map(([id, label]) => ({ id, label })).filter(tab=>permissionAllows(currentUser,"warehouse:"+tab.id)).filter(tab => ["in", "out", "return"].includes(tab.id) ? warehousePermissions.canMove
     : tab.id === "import" ? warehousePermissions.canImport
     : tab.id === "access" ? warehousePermissions.canManage
@@ -3407,7 +3418,7 @@ export default function Home() {
       <Dashboard user={currentUser} allowedViews={allowedViews} notices={userNotifications}
         onNavigate={(target,section)=>{void navigateTo(target,true,section);}}
         onTask={task=>{void openWorkbenchTask(task);}}
-        onNotice={notice=>{void markNotification(notice);}} />
+        onNotice={markNotification} onReadAll={markAllNotifications} onViewAll={()=>setInboxOpen(true)} />
     ),
     chat: (
       <Suspense
@@ -4016,8 +4027,8 @@ export default function Home() {
             ☰
           </button>
           <NotificationCenter open={notificationsOpen} onToggle={()=>{setMenuOpen(false);setNotificationsOpen(value=>!value);}} onClose={()=>setNotificationsOpen(false)} notices={userNotifications}
-            onRead={notice=>{const original=userNotifications.find(row=>row.id===notice.id);if(original)void markNotification(original);}}
-            onReadAll={()=>void markAllNotifications()} formatDate={normalizeJalaliDate}/>
+            onRead={notice=>{const original=userNotifications.find(row=>row.id===notice.id);return original?markNotification(original):Promise.reject(new Error("اعلان در دسترس نیست."));}}
+            onReadAll={markAllNotifications} onViewAll={()=>{setNotificationsOpen(false);setInboxOpen(true);}} formatDate={normalizeJalaliDate}/>
           <div className="top-date">
             <b>{today}</b>
             <span>کارخانه پرشین ارسا <small dir="ltr">EVOTEC</small></span>
@@ -4074,7 +4085,8 @@ export default function Home() {
             {content}
           </Suspense>
         </div>
-        {newNotification&&<aside className="in-app-notification" aria-live="polite"><button type="button" onClick={()=>void markNotification(newNotification)}><b>{newNotification.title}</b><span>{newNotification.detail}</span><small>بازکردن مورد مرتبط</small></button><button type="button" aria-label="بستن اعلان تازه" onClick={()=>setNewNotification(null)}>×</button></aside>}
+        {inboxOpen&&<div className="notifications-inbox-overlay"><section ref={inboxDialog} className="panel notifications-inbox-dialog" role="dialog" aria-modal="true" aria-label="همهٔ اعلان‌ها"><button type="button" className="secondary" onClick={()=>setInboxOpen(false)}>بستن اعلان‌ها</button><NotificationsInbox key={currentUser.id} notices={userNotifications} onRead={notice=>markNotification(notice as UserNotification)} onReadAll={markAllNotifications} DatePicker={JalaliDatePicker}/></section></div>}
+        {newNotification&&<aside className="in-app-notification" aria-live="polite"><button type="button" onClick={()=>{void markNotification(newNotification).catch(reason=>setNavigationNotice(reason instanceof Error?reason.message:"خواندن اعلان انجام نشد."));}}><b>{newNotification.title}</b><span>{newNotification.detail}</span><small>بازکردن مورد مرتبط</small></button><button type="button" aria-label="بستن اعلان تازه" onClick={()=>setNewNotification(null)}>×</button></aside>}
       </div>
       <nav className="mobile-nav" aria-label="دسترسی سریع موبایل">
         {(!isManager && canUseForms

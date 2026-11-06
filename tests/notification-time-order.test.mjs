@@ -26,7 +26,7 @@ async function fixture() {
  const source=ts.transpileModule(readFileSync(new URL('../app/api/notifications/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,m={exports:{}};
  // Resolve pure shared helpers while keeping authentication/database boundaries local.
  for(const match of source.matchAll(/require\("(\.\.\/\.\.\/lib\/[^\"]+\.mjs)"\)/g))if(!(match[1] in mocks))mocks[match[1]]=await import(new URL(match[1],new URL('../app/api/notifications/route.ts',import.meta.url)));
- vm.runInNewContext(source,{module:m,exports:m.exports,require:id=>{if(!(id in mocks))throw Error('Unexpected import '+id);return mocks[id];},Response,Request,Date,Intl,console});
+ vm.runInNewContext(source,{module:m,exports:m.exports,require:id=>{if(!(id in mocks))throw Error('Unexpected import '+id);return mocks[id];},URL,Response,Request,Date,Intl,console});
  return {db,adapter,user,api:m.exports,writes:()=>writes};
 }
 function saved(f,id,time,isRead=0){f.db.prepare("INSERT INTO user_notifications(id,dedupe_key,user_id,title,target_view,created_at,is_read) VALUES(?,?,'usr-milad-zamani',?,'purchase',?,?)").run(id,'purchase-approve-'+id+'-usr-milad-zamani',id,time,isRead);}
@@ -150,9 +150,9 @@ test('merged notices use actual newest instant, not pending priority, string ord
  assert.deepEqual(Array.from(rows,r=>r.id),['sqlite','CR-ACTION:cr:usr-milad-zamani','iso','PURCHASE-ACTION:pending:usr-milad-zamani','future-date-offset','bad']);assert.equal(f.writes(),0);
  }finally{f.db.close();}
 });
-test('saved newest 100 are selected by instant before the SQL limit',async()=>{
+test('saved notices beyond100 remain available in actual instant order',async()=>{
  const f=await fixture();try{for(let i=0;i<100;i++)saved(f,'old-'+i,'2026-10-20T12:00:00Z');saved(f,'actually-newest','2026-10-20 13:00:00');
- const rows=await f.api.notificationList(f.adapter,f.user);assert.equal(rows.length,100);assert.equal(rows[0].id,'actually-newest');assert.equal(f.writes(),0);
+ const rows=await f.api.notificationList(f.adapter,f.user);assert.equal(rows.length,101);assert.equal(rows[0].id,'actually-newest');assert.equal(f.writes(),0);
  }finally{f.db.close();}
 });
 for(const action of ['read','read-all'])test(action+' preserves original event time when materializing pending purchase and cleanroom notices',async()=>{
@@ -164,12 +164,12 @@ for(const action of ['read','read-all'])test(action+' preserves original event t
  }finally{f.db.close();}
 });
 import {pendingAssignments} from '../app/lib/assigned-notifications.mjs';
-test('dynamic assignment candidates select newest 100 instants before limiting',async()=>{
+test('dynamic assignment candidates beyond100 remain available in actual instant order',async()=>{
  const db=new DatabaseSync(':memory:');let writes=0;
  try{db.exec(`CREATE TABLE factory_users(id TEXT,display_name TEXT,is_active INTEGER,role_title TEXT);CREATE TABLE user_notifications(user_id TEXT,dedupe_key TEXT);CREATE TABLE production_orders(id TEXT,order_code TEXT,product_name TEXT,created_at TEXT,status TEXT,responsible_name TEXT);INSERT INTO factory_users VALUES('operator','کاربر',1,'سرپرست تولید');`);
  const insert=db.prepare("INSERT INTO production_orders VALUES(?,?,'محصول',?,'released','کاربر')");for(let i=0;i<100;i++)insert.run('old-'+i,'old-'+i,'2026-10-20T12:00:00Z');insert.run('new','new','2026-10-20 13:45:00');
  const adapter={prepare(sql){let args=[];return{bind(...values){assert.ok(values.length<=100);args=values;return this;},async all(){return{results:db.prepare(sql).all(...args)};},async run(){writes++;throw Error('Unexpected write');}};}};
  const rows=await pendingAssignments(adapter,{id:'operator',displayName:'کاربر',roleTitle:'سرپرست تولید'},async view=>view==='work-orders',null);
- assert.equal(rows.length,100);assert.equal(rows[0].targetRecordId,'new');assert.equal(writes,0);
+ assert.equal(rows.length,101);assert.equal(rows[0].targetRecordId,'new');assert.equal(writes,0);
  }finally{db.close();}
 });

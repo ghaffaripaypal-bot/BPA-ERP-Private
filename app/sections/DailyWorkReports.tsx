@@ -1,7 +1,7 @@
 "use client";
 import {markFormCommitted} from '../lib/form-draft-events.mjs';
 import {DraftForm,useDraftState,useDraftActions} from "../components/FormDraft";
-import {useCallback,useEffect,useRef,useState,type ComponentType} from 'react';
+import {useCallback,useEffect,useMemo,useRef,useState,type ComponentType} from 'react';
 import {DAILY_REPORT_RECIPIENT,tehranDay,displayReportDate,parseReportDate,reportDutyLabels,type DailyAttachment} from '../lib/daily-work-report.mjs';
 import {requestFormContextChange,markFormSaved} from '../lib/form-context.mjs';
 import '../daily-work-reports.css';
@@ -11,6 +11,9 @@ import {ReportPerformance} from './ReportPerformance';
 import {performanceDateRange,validPerformanceThresholds} from '../lib/report-performance.mjs';
 import {reportInstantIso,formatReportInstant} from '../lib/report-time.mjs';
 import type {ReportPerformanceData} from '../lib/report-performance.mjs';
+import {requestJson} from '../lib/bounded-json-request.mjs';
+import {createReportTabLoader} from '../lib/report-tab-loading.mjs';
+import {pushAppLocation,observeAppLocation} from '../lib/app-history.mjs';
 
 type User={id:string;displayName:string;roleTitle:string};
 type Report=ReportReview&{id:string;userId:string;reportDate:string;authorName:string;authorRole:string;title:string;body:string;attachments:DailyAttachment[];status:string;submittedAt:string;seenAt:string;revision:number;discussionUnreadCount?:number};
@@ -29,7 +32,14 @@ export function DailyWorkReports({user,focus,DatePicker,performanceOnly=false}:{
   const draftStatus=useRef({report:reportDraft.hasDraft,calendar:calendarDraft.hasDraft});
   useEffect(()=>{draftStatus.current={report:reportDraft.hasDraft,calendar:calendarDraft.hasDraft};},[reportDraft.hasDraft,calendarDraft.hasDraft]);
   const manager=user.id===DAILY_REPORT_RECIPIENT;
-  const [tab,setTab]=useState(performanceOnly?'performance':manager?'inbox':'today'),[data,setData]=useState<Data|null>(null),[loading,setLoading]=useState(true),[loadingMore,setLoadingMore]=useState(false),[busy,setBusy]=useState(false),[uploading,setUploading]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+  const allowedTabs=useMemo(()=>performanceOnly?['performance']:manager?['inbox','performance','missing','calendar']:['today','history','performance'],[performanceOnly,manager]);
+  const readTab=useCallback(()=>{const value=typeof window==='undefined'?'':new URLSearchParams(window.location.search).get('dailyReportTab')||'';return allowedTabs.includes(value)?value:allowedTabs[0];},[allowedTabs]);
+  const [storedTab,setTab]=useState(readTab),tab=allowedTabs.includes(storedTab)?storedTab:allowedTabs[0];
+  const [data,setData]=useState<Data|null>(null),[loading,setLoading]=useState(true),[loadingMore,setLoadingMore]=useState(false),[busy,setBusy]=useState(false),[uploading,setUploading]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+  const tabLoader=useRef(createReportTabLoader()),requestController=useRef<AbortController|null>(null);
+  const owner=JSON.stringify({user,performanceOnly});
+  const [dataOwner,setDataOwner]=useState('');
+  useEffect(()=>{const loader=tabLoader.current;return()=>{loader.clear();requestController.current?.abort();};},[owner]);
   const [title,setTitle]=useDraftState(`daily-report:${date}`, "title", ''),[body,setBody]=useDraftState(`daily-report:${date}`, "body", ''),[files,setFiles]=useDraftState<DailyAttachment[]>(`daily-report:${date}`, "files", []),[revision,setRevision]=useState(0),[savedFingerprint,setSavedFingerprint]=useState(''),[selected,setSelected]=useState<Report|null>(null),[selectedUsers,setSelectedUsers]=useDraftState<string[]>(`daily-report-calendar:${date}`, "selectedUsers", []),[calendarDirty,setCalendarDirty]=useState(false);
   const reviewForm=useRef<HTMLFormElement>(null),discussionForm=useRef<HTMLFormElement>(null),viewer=useRef<HTMLDivElement>(null);
   const [detailOpen,setDetailOpen]=useState(false);
@@ -41,8 +51,9 @@ export function DailyWorkReports({user,focus,DatePicker,performanceOnly=false}:{
   const draftFilters=(value:typeof emptyFilters)=>({...value,from:value.from?displayReportDate(value.from):'',to:value.to?displayReportDate(value.to):''});
   const readThresholds=():[number,number]=>{if(!performanceOnly||typeof window==='undefined')return [60,80];const q=new URLSearchParams(window.location.search),low=q.has('performanceLow')?Number(q.get('performanceLow')):60,high=q.has('performanceHigh')?Number(q.get('performanceHigh')):80;return validPerformanceThresholds(low,high)?[low,high]:[60,80];};
   const [filters,setFilters]=useState(readUrl),[filterDraft,setFilterDraft]=useState(()=>draftFilters(readUrl())),[thresholds,setThresholds]=useState<[number,number]>(readThresholds);
-  const writeUrl=(next:typeof emptyFilters,colors=thresholds,selectedDate=date)=>{if(!performanceOnly)return;const url=new URL(window.location.href);for(const [key,value] of Object.entries({performancePeriod:next.period,performanceAuthor:next.authorId,performanceFrom:next.period==='range'?next.from:'',performanceTo:next.period==='range'?next.to:'',performanceSearch:next.search,performanceLow:String(colors[0]),performanceHigh:String(colors[1])})){if(value)url.searchParams.set(key,value);else url.searchParams.delete(key);}if(next.period==='day')url.searchParams.set('performanceDate',selectedDate);else url.searchParams.delete('performanceDate');if(url.href!==window.location.href)window.history.pushState(null,'',url);};
-  useEffect(()=>{if(!performanceOnly)return;const restore=()=>{const next=readUrl();setFilters(next);setFilterDraft(draftFilters(next));setThresholds(readThresholds());const queryDate=new URLSearchParams(window.location.search).get('performanceDate');if(queryDate&&parseReportDate(queryDate)){setDate(queryDate);setDateText(displayReportDate(queryDate));}};window.addEventListener('popstate',restore);return()=>window.removeEventListener('popstate',restore);},[performanceOnly]);
+  const writeUrl=(next:typeof emptyFilters,colors=thresholds,selectedDate=date)=>{if(!performanceOnly)return;const url=new URL(window.location.href);for(const [key,value] of Object.entries({performancePeriod:next.period,performanceAuthor:next.authorId,performanceFrom:next.period==='range'?next.from:'',performanceTo:next.period==='range'?next.to:'',performanceSearch:next.search,performanceLow:String(colors[0]),performanceHigh:String(colors[1])})){if(value)url.searchParams.set(key,value);else url.searchParams.delete(key);}if(next.period==='day')url.searchParams.set('performanceDate',selectedDate);else url.searchParams.delete('performanceDate');if(url.href!==window.location.href)pushAppLocation(window.history.state,'',url.href);};
+  useEffect(()=>{const restore=()=>{setTab(readTab());};return observeAppLocation(restore);},[readTab]);
+  useEffect(()=>{if(!performanceOnly)return;const restore=()=>{const next=readUrl();setFilters(next);setFilterDraft(draftFilters(next));setThresholds(readThresholds());const queryDate=new URLSearchParams(window.location.search).get('performanceDate');if(queryDate&&parseReportDate(queryDate)){setDate(queryDate);setDateText(displayReportDate(queryDate));}};return observeAppLocation(restore);},[performanceOnly]);
 
   const listMode=['inbox','history','performance'].includes(tab);
   const form=useRef<HTMLFormElement>(null),generation=useRef(0),attempt=useRef<{fingerprint:string;requestId:string}|null>(null);
@@ -50,16 +61,26 @@ export function DailyWorkReports({user,focus,DatePicker,performanceOnly=false}:{
   const readOnly=data?.mine?.status==='submitted',mode=(tab==='inbox'||(tab==='performance'&&manager))?'inbox':'mine';
   const hydrate=(mine:Report|null,force=false)=>{const t=mine?.title||'',b=mine?.body||'',f=mine?.attachments||[];if(force||!draftStatus.current.report||mine?.status==='submitted'){setTitle(t);setBody(b);setFiles(f);}setRevision(mine?.revision||0);setSavedFingerprint(JSON.stringify({title:t,body:b,files:f}));};
   const load=useCallback(async(offset=0,hydrateForm=true)=>{
-    const token=++generation.current;if(offset)setLoadingMore(true);else{setLoading(true);setLoadingMore(false);}setError('');
-    try{const response=await fetch(`/api/daily-reports?${new URLSearchParams({date,mode,offset:String(offset),reportId:focus?.id||'',performance:tab==='performance'?'1':'',...(listMode?filters:{})})}`,{cache:'no-store'});const result=await response.json() as Data&{error?:string};
-      if(!response.ok||result.userId!==user.id)throw Error(result.error||'نشست تغییر کرده است؛ دوباره وارد شوید.');
+    const token=++generation.current;requestController.current?.abort();const controller=new AbortController();requestController.current=controller;if(offset)setLoadingMore(true);else{setLoading(true);setLoadingMore(false);setData(null);}setError('');
+    try{const url=`/api/daily-reports?${new URLSearchParams({date,mode,offset:String(offset),reportId:focus?.id||'',performance:tab==='performance'?'1':'',...(listMode?filters:{})})}`;
+      const request=()=>requestJson<Data>(url,{cache:'no-store',signal:controller.signal});
+      const result=offset?await request():await tabLoader.current.load(owner,url,request);
+      if(result.userId!==user.id||result.isManager!==manager)throw Error('نشست تغییر کرده است؛ دوباره وارد شوید.');
       if(token!==generation.current)return;
-      setData(old=>offset?{...result,reports:[...new Map([...(old?.reports||[]),...result.reports].map(r=>[r.id,r] as const)).values()]}:result);
+      setDataOwner(owner);setData(old=>offset?{...result,reports:[...new Map([...(old?.reports||[]),...result.reports].map(r=>[r.id,r] as const)).values()]}:result);
       if(hydrateForm&&!offset)hydrate(result.mine);
       if(!offset){if(!draftStatus.current.calendar)setSelectedUsers(result.users.filter(u=>u.isRequired).map(u=>u.id));setCalendarDirty(draftStatus.current.calendar);setSelected(null);}
     }catch(e){if(token===generation.current)setError(e instanceof Error?e.message:'دریافت گزارش‌ها انجام نشد.');}finally{if(token===generation.current){setLoading(false);setLoadingMore(false);}}
-  },[date,mode,user.id,focus?.id,listMode,filters,tab]);
-  useEffect(()=>{if(reportDraft.hydrating||calendarDraft.hydrating)return;void load();return()=>{++generation.current;};},[load,reportDraft.hydrating,calendarDraft.hydrating]);
+  },[date,mode,user.id,focus?.id,listMode,filters,tab,owner,manager]);
+  useEffect(()=>{if(reportDraft.hydrating||calendarDraft.hydrating)return;void load();return()=>{++generation.current;requestController.current?.abort();};},[load,reportDraft.hydrating,calendarDraft.hydrating]);
+  useEffect(()=>{
+    if(loading||!data||dataOwner!==owner||data.userId!==user.id||performanceOnly||focus?.id)return;
+    const index=allowedTabs.indexOf(tab),adjacent=allowedTabs.filter((_,i)=>Math.abs(i-index)===1);
+    for(const next of adjacent){const isList=['inbox','history','performance'].includes(next),nextMode=next==='inbox'||(next==='performance'&&manager)?'inbox':'mine';
+      const url=`/api/daily-reports?${new URLSearchParams({date,mode:nextMode,offset:'0',reportId:'',performance:next==='performance'?'1':'',...(isList?filters:{})})}`;
+      void tabLoader.current.prefetch(owner,url,async signal=>{const result=await requestJson<Data>(url,{cache:'no-store',signal});if(result.userId!==user.id||result.isManager!==manager)throw Error('SESSION_CHANGED');return result;});
+    }
+  },[loading,data,dataOwner,user.id,performanceOnly,focus?.id,tab,date,filters,manager,owner,allowedTabs]);
   useEffect(()=>{if(!focus?.id)return;const reportDate=focus.id.slice(-10);if(parseReportDate(reportDate)){setDate(reportDate);setDateText(displayReportDate(reportDate));setTab(manager?'inbox':'history');}},[focus?.token,focus?.id,manager]);
   useEffect(()=>{
     if(!focus?.id||!data||loading||(consumedFocus.current?.id===focus.id&&consumedFocus.current.token===focus.token))return;
@@ -70,7 +91,7 @@ export function DailyWorkReports({user,focus,DatePicker,performanceOnly=false}:{
   useEffect(()=>{if(form.current)form.current.dispatchEvent(new Event(dirty||calendarDirty?'bpa:form-unsaved':'bpa:form-saved',{bubbles:true}));},[dirty,calendarDirty,tab,loading]);
   const changeContext=(apply:()=>void)=>{if(busy||uploading||reviewBusy)return;void requestFormContextChange(activeContextForm(),()=>{setNotice('');apply();});};
   const changeReportDate=(value:string)=>changeContext(()=>{setDateText(value);const parsed=parseReportDate(value);if(parsed){setDate(parsed);if(tab==='performance'&&filters.period==='day')writeUrl(filters,thresholds,parsed);}});
-  const post=async(payload:Record<string,unknown>)=>{const r=await fetch('/api/daily-reports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const d=await r.json();if(!r.ok)throw Error(d.error||'ثبت انجام نشد.');return d;};
+  const post=async(payload:Record<string,unknown>)=>{tabLoader.current.clear();const r=await fetch('/api/daily-reports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const d=await r.json();if(!r.ok)throw Error(d.error||'ثبت انجام نشد.');return d;};
   const save=async(action:'draft'|'submit')=>{
     if(busy||uploading)return;if(action==='submit'&&!body.trim()){setError('شرح گزارش را بنویسید.');return;}
     setBusy(true);setError('');setNotice('');const fp=JSON.stringify({action,date,title,body,files,revision});
@@ -108,11 +129,11 @@ export function DailyWorkReports({user,focus,DatePicker,performanceOnly=false}:{
   const tabItems=manager?[['inbox','گزارش‌های دریافتی'],['performance','گزارش عملکرد'],['missing','پیگیری ثبت روزانه'],['calendar','روزهای کاری']]:[['today','گزارش امروز'],['history','گزارش‌های من'],['performance','آرشیو ارزیابی من']];
   return <section className="daily-reports" dir="rtl">
     <header className="dr-heading"><div><p className="eyebrow">{performanceOnly?'گزارش‌ها / عملکرد پرسنل':'گزارش و پیگیری روزانهٔ همکاران'}</p><h1>{performanceOnly?'آرشیو ارزیابی گزارش‌های پرسنل':'گزارش کار روزانه'}</h1><p>{performanceOnly?'میانگین ماهانه و روند ارزیابی گزارش‌های روزانه؛ مستقل از راندمان تولید و محاسبات حقوق.':'شرح کار و پیوست‌ها را برای مدیر ارسال کن؛ سوابق هر روز جدا نگهداری می‌شود.'}</p></div>{(!listMode||filterDraft.period==='day')&&<div className="dr-date">{DatePicker?<DatePicker label="تاریخ گزارش" value={dateText.replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))} onChange={changeReportDate}/>:<><label htmlFor="daily-report-date">تاریخ شمسی</label><div><input id="daily-report-date" inputMode="numeric" value={dateText} onChange={e=>setDateText(e.target.value)} placeholder={displayReportDate(tehranDay())}/><button type="button" disabled={busy||uploading} onClick={()=>{const d=parseReportDate(dateText);if(!d){setError(`تاریخ را مانند ${displayReportDate(tehranDay())} وارد کن.`);return;}changeReportDate(dateText);}}>نمایش</button></div></>}</div>}</header>
-    {!performanceOnly&&<nav className="dr-tabs" aria-label="بخش‌های گزارش روزانه">{tabItems.map(([id,label])=><button key={id} type="button" className={tab===id?'active':''} aria-current={tab===id?'page':undefined} onClick={()=>changeContext(()=>setTab(id))}>{label}</button>)}</nav>}
+    {!performanceOnly&&<nav className="dr-tabs" aria-label="بخش‌های گزارش روزانه">{tabItems.map(([id,label])=><button key={id} type="button" className={tab===id?'active':''} aria-current={tab===id?'page':undefined} onClick={()=>changeContext(()=>{const url=new URL(window.location.href);url.searchParams.set('dailyReportTab',id);if(pushAppLocation(window.history.state,'',url.href))setTab(id);})}>{label}</button>)}</nav>}
     {error&&<div className="form-error" role="alert">{error} <button type="button" disabled={busy||uploading} onClick={()=>changeContext(()=>void load())}>دریافت دوباره</button></div>}
     {notice&&<div className="dr-notice" role="status">{notice}</div>}
-    {loading&&<p role="status">در حال دریافت گزارش‌ها…</p>}
-    {!loading&&data&&<>
+    {loading&&<div role="status" aria-label="در حال دریافت گزارش‌ها" data-report-skeleton className="dr-card"><p>در حال دریافت گزارش‌ها…</p>{[1,2,3].map(row=><div key={row} aria-hidden="true" style={{height:24,marginBlock:12,borderRadius:8,background:'var(--border, #e5e7eb)',opacity:0.55,width:`${100-row*12}%`}}/>)}</div>}
+    {!loading&&dataOwner===owner&&data?.userId===user.id&&data.isManager===manager&&<>
       {tab==='today'&&<p className="dr-notice">مهلت ارسال در روز کاری ساعت ۲۰ است؛ عدم ارسال در مهلت مشمول جریمهٔ انضباطی همان ماه است: بار اول ۲۰۰ هزار تومان و هر بار ۱۰۰ هزار تومان بیشتر. پنجشنبه، جمعه و تعطیلات رسمی مستثنا هستند.</p>}
       {tab==='today'&&<div className="dr-grid"><DraftForm draftId={`daily-report:${date}`} ref={form} className="dr-card dr-form" data-bpa-unsaved={dirty?'true':'false'} onSubmit={e=>{e.preventDefault();void save('submit');}}>
         <input type="hidden" name="reportAttachments" value={JSON.stringify(files)}/>

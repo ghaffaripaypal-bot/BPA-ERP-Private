@@ -1,11 +1,19 @@
 "use client";
 import {useEffect,useRef,useState,type CSSProperties} from 'react';
 import {formatNotificationDateTime,sortNotificationsNewestFirst} from '../lib/notification-time.mjs';
-type Notice={id:string;title:string;detail:string;isRead:number|boolean;createdAt:string};
-export function NotificationCenter({open,onToggle,onClose,notices,onRead,onReadAll}:{open:boolean;onToggle:()=>void;onClose:()=>void;notices:Notice[];onRead:(notice:Notice)=>void;onReadAll:()=>void;formatDate?:(value:string)=>string}) {
+export type NotificationNotice={id:string;title:string;detail:string;isRead:number|boolean;createdAt:string;targetView?:string;targetRecordId?:string;targetRecordType?:string};
+export function NotificationCenter<T extends NotificationNotice>({open,onToggle,onClose,notices,onRead,onReadAll,onViewAll}:{open:boolean;onToggle:()=>void;onClose:()=>void;notices:T[];onRead:(notice:T)=>void|Promise<void>;onReadAll:()=>void|Promise<void>;onViewAll?:()=>void;formatDate?:(value:string)=>string}) {
   const root=useRef<HTMLDivElement>(null),toggle=useRef<HTMLButtonElement>(null);
   const [panelTop,setPanelTop]=useState(70);
   const [panelLeft,setPanelLeft]=useState(10);
+  const [busy,setBusy]=useState(false),[error,setError]=useState('');
+  const inFlight=useRef(false);
+  const act=async(action:()=>void|Promise<void>)=>{
+    if(inFlight.current)return;
+    inFlight.current=true;setBusy(true);setError('');
+    try{await action();}catch(reason){setError(reason instanceof Error?reason.message:'ثبت وضعیت اعلان انجام نشد. دوباره تلاش کنید.');}
+    finally{inFlight.current=false;setBusy(false);}
+  };
   const unread=notices.filter(n=>!n.isRead).length;
   useEffect(()=>{
     if(!open)return;
@@ -35,8 +43,10 @@ export function NotificationCenter({open,onToggle,onClose,notices,onRead,onReadA
     </button>
     {open&&<section id="notifications-panel" className="notification-popover" aria-label="اعلان‌های من" style={{'--notification-top':`${panelTop}px`,'--notification-left':`${panelLeft}px`} as CSSProperties}>
       <div className="notification-head"><div><strong>اعلان‌های من</strong><span>{unread.toLocaleString('fa-IR')} خوانده‌نشده از {notices.length.toLocaleString('fa-IR')}</span></div><button type="button" className="notification-close" aria-label="بستن اعلان‌ها" onClick={()=>{onClose();toggle.current?.focus();}}>×</button></div>
-      {unread>0&&<button type="button" className="notification-read-all" onClick={onReadAll}>علامت‌گذاری همه به‌عنوان خوانده‌شده</button>}
-      <div className="notification-list">{notices.length?sortNotificationsNewestFirst(notices).map(notice=><button type="button" className={`notification-item ${notice.isRead?'read':'unread'}`} key={notice.id} onClick={()=>onRead(notice)}><b>{notice.title}</b><small>{notice.detail}</small><i>{notice.isRead?'خوانده‌شده':'جدید'} · {formatNotificationDateTime(notice.createdAt)}</i></button>):<p className="notification-empty">اعلانی برای نمایش وجود ندارد.</p>}</div>
+      {error&&<p role="alert" className="notification-empty">{error}</p>}
+      {unread>0&&<button type="button" className="notification-read-all" disabled={busy} onClick={()=>void act(onReadAll)}>{busy?'در حال ثبت…':'علامت‌گذاری همه به‌عنوان خوانده‌شده'}</button>}
+      <div className="notification-list" aria-busy={busy}>{notices.length?sortNotificationsNewestFirst(notices).map(notice=><button type="button" disabled={busy} className={`notification-item ${notice.isRead?'read':'unread'}`} key={notice.id} onClick={()=>void act(()=>onRead(notice))}><b>{notice.title}</b><small>{notice.detail}</small><i>{notice.isRead?'خوانده‌شده':'جدید'} · {formatNotificationDateTime(notice.createdAt)}</i></button>):<p className="notification-empty">اعلانی برای نمایش وجود ندارد.</p>}</div>
+      {onViewAll&&<button type="button" className="notification-read-all" onClick={()=>{onClose();onViewAll();}}>مشاهدهٔ همهٔ اعلان‌ها</button>}
     </section>}
   </div>;
 }

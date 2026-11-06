@@ -18,7 +18,7 @@ export async function pendingAssignments(d1,user,canView,executorId,globalWareho
     const orders=await d1.prepare(`SELECT id,order_code as orderCode,product_name as productName,created_at as createdAt
       FROM production_orders WHERE status='released' AND responsible_name=?
       AND ?=(SELECT id FROM factory_users WHERE display_name=responsible_name AND is_active=1 AND (role_title LIKE '%سرپرست تولید%' OR role_title LIKE '%کمک%سرپرست تولید%') LIMIT 1)
-      AND NOT EXISTS(SELECT 1 FROM user_notifications WHERE user_id=? AND dedupe_key='production-order:'||production_orders.id||':'||?) ORDER BY julianday(created_at) DESC, id DESC LIMIT 100`).bind(user.displayName,user.id,user.id,user.id).all();
+      AND NOT EXISTS(SELECT 1 FROM user_notifications WHERE user_id=? AND dedupe_key='production-order:'||production_orders.id||':'||?) ORDER BY julianday(created_at) DESC, id DESC`).bind(user.displayName,user.id,user.id,user.id).all();
     for(const row of orders.results)add(row.id,`production-order:${row.id}:${user.id}`,'دستور تولید ابلاغ‌شده',`${row.orderCode} · ${row.productName}`,'work-orders',row.createdAt);
   }
   if(tables.has('injection_weekly_plans')&&await canView('injection-plan')) {
@@ -28,7 +28,7 @@ export async function pendingAssignments(d1,user,canView,executorId,globalWareho
       const rows=await d1.prepare(`SELECT id,part_name as partName,status,created_at as createdAt FROM injection_weekly_plans WHERE status IN (${states.map(()=>'?').join(',')})
         AND (?='approve' OR batch_id='' OR NOT EXISTS(SELECT 1 FROM injection_weekly_plans earlier WHERE earlier.batch_id=injection_weekly_plans.batch_id AND earlier.status IN ('pending_approval','announced') AND (earlier.batch_row_no<injection_weekly_plans.batch_row_no OR (earlier.batch_row_no=injection_weekly_plans.batch_row_no AND earlier.id<injection_weekly_plans.id))))
         AND NOT EXISTS(SELECT 1 FROM user_notifications WHERE user_id=? AND dedupe_key='injection:'||?||':'||injection_weekly_plans.id||':'||injection_weekly_plans.id||':'||?)
-        ORDER BY julianday(created_at) DESC, id DESC LIMIT 100`).bind(...states,action,user.id,action,user.id).all();
+        ORDER BY julianday(created_at) DESC, id DESC`).bind(...states,action,user.id,action,user.id).all();
       for(const row of rows.results){const action=states.includes('approved')?'approve':'submit',key=`injection:${action}:${row.id}:${row.id}:${user.id}`;
         add(row.id,key,action==='approve'?'برنامه تزریق آماده اجرا':'برنامه تزریق منتظر تأیید',row.partName,'injection-plan',row.createdAt);
       }
@@ -37,7 +37,7 @@ export async function pendingAssignments(d1,user,canView,executorId,globalWareho
   if(tables.has('quality_nonconformities')&&await canView('nonconformities')) {
     const rows=await d1.prepare(`SELECT id,ncr_no as ncrNo,product_name as productName,created_at as createdAt FROM quality_nonconformities
       WHERE assigned_to_user_id=? AND status='rework_assigned'
-      AND NOT EXISTS(SELECT 1 FROM user_notifications WHERE user_id=? AND dedupe_key='ncr-assigned:'||quality_nonconformities.id||':'||?) ORDER BY julianday(created_at) DESC, id DESC LIMIT 100`).bind(user.id,user.id,user.id).all();
+      AND NOT EXISTS(SELECT 1 FROM user_notifications WHERE user_id=? AND dedupe_key='ncr-assigned:'||quality_nonconformities.id||':'||?) ORDER BY julianday(created_at) DESC, id DESC`).bind(user.id,user.id,user.id).all();
     for(const row of rows.results)add(row.id,`ncr-assigned:${row.id}:${user.id}`,'اقدام اصلاحی ارجاع‌شده',`${row.ncrNo} · ${row.productName}`,'nonconformities',row.createdAt);
   }
   // Warehouse tasks follow the same warehouse scope as the action API.
@@ -50,13 +50,13 @@ export async function pendingAssignments(d1,user,canView,executorId,globalWareho
         JOIN warehouses w ON w.id=t.${warehouseColumn} WHERE t.status=? AND w.is_active=1 AND ${warehouseScope}
 
         AND NOT EXISTS(SELECT 1 FROM user_notifications n WHERE n.user_id=? AND n.dedupe_key='transfer-'||?||'-'||t.id||'-'||?)
-        ORDER BY julianday(t.requested_at) DESC, t.id DESC LIMIT 100`).bind(stage,...scopeArgs,user.id,stage,user.id).all();
+        ORDER BY julianday(t.requested_at) DESC, t.id DESC`).bind(stage,...scopeArgs,user.id,stage,user.id).all();
       for(const row of rows.results)add(row.id,`transfer-${stage}-${row.id}-${user.id}`,title,`${row.transferNo} · ${row.itemName}`,'transfer',row.createdAt);
     }
     if(tables.has('quality_releases')) {
       const rows=await d1.prepare(`SELECT q.id,q.release_no as releaseNo,q.item_name as itemName,q.created_at as createdAt FROM quality_releases q
         JOIN warehouses w ON w.id=q.target_warehouse_id WHERE ${qcReceiptAllowedSql('q')} AND w.is_active=1 AND ${warehouseScope}
-        AND NOT EXISTS(SELECT 1 FROM user_notifications n WHERE n.user_id=? AND n.dedupe_key='quality-receive-'||q.id||'-'||?) ORDER BY julianday(q.created_at) DESC, q.id DESC LIMIT 100`).bind(...scopeArgs,user.id,user.id).all();
+        AND NOT EXISTS(SELECT 1 FROM user_notifications n WHERE n.user_id=? AND n.dedupe_key='quality-receive-'||q.id||'-'||?) ORDER BY julianday(q.created_at) DESC, q.id DESC`).bind(...scopeArgs,user.id,user.id).all();
       for(const row of rows.results)add(row.id,`quality-receive-${row.id}-${user.id}`,'بچ آماده دریافت فیزیکی',`${row.releaseNo} · ${row.itemName}`,'transfer',row.createdAt);
     }
   }
@@ -64,7 +64,7 @@ export async function pendingAssignments(d1,user,canView,executorId,globalWareho
     const rows=await d1.prepare(`SELECT r.id,r.request_no as requestNo,r.material_name as materialName,r.status,r.created_at as createdAt FROM injection_material_requests r
       JOIN inventory_items i ON i.id=r.material_item_id JOIN warehouses w ON w.id=i.warehouse_id
       WHERE r.status IN ('requested','approved') AND w.is_active=1 AND ${warehouseScope}
-      AND NOT EXISTS(SELECT 1 FROM user_notifications n WHERE n.user_id=? AND n.dedupe_key='injection-material:'||r.status||':'||r.id||':'||?) ORDER BY julianday(r.created_at) DESC, r.id DESC LIMIT 100`).bind(...scopeArgs,user.id,user.id).all();
+      AND NOT EXISTS(SELECT 1 FROM user_notifications n WHERE n.user_id=? AND n.dedupe_key='injection-material:'||r.status||':'||r.id||':'||?) ORDER BY julianday(r.created_at) DESC, r.id DESC`).bind(...scopeArgs,user.id,user.id).all();
     for(const row of rows.results)add(row.id,`injection-material:${row.status}:${row.id}:${user.id}`,row.status==='requested'?'درخواست مواد تزریق منتظر تأیید':'مواد تزریق منتظر تحویل',`${row.requestNo} · ${row.materialName}`,'injection-materials',row.createdAt);
   }
   return notices;
