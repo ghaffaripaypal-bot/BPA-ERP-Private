@@ -20,7 +20,7 @@ export const apiScopes={
  'injection-weekly-plans':'injection-plan','module-records':'module','workflow-records':'forms','production-plans':'plan','production-supply':'work-orders',
  finance:'finance','finance-counterparties':'finance','bank-reconciliation':'finance',payroll:'payroll','payroll-attendance':'payroll','personnel-summary':'payroll',
  'leave-entitlement':'leave','manual-attendance':'leave','qc-inspections':'qc-inspections','qc-product-reports':'qc-inspections','qc-trace-forms':'qc-inspections',
- warehouses:'warehouse','inventory-counts':'inventory-counts','inventory-adjustments':'inventory-counts','warehouse-transfers':'transfer','injection-material-requests':'warehouse:injection',
+ warehouses:'warehouse','inventory-counts':'inventory-counts','inventory-adjustments':'inventory-counts','assembly-count-baseline':'inventory-counts','warehouse-transfers':'transfer','injection-material-requests':'warehouse:injection',
  'purchase-requests':'purchase','purchase-catalog':'purchase','purchase-minimum':'purchase','purchase-cleanroom-custody':'purchase',
  'packaging-batches':'packaging','physical-packaging':'packaging','ready-product-packaging':'packaging','sterile-dispatches':'sterile-dispatch',
  'flow-report':'reports','audit-log':'reports','production-progress':'progress','production-kpis':'reports','tehran-monthly-cardex':'reports',
@@ -52,7 +52,7 @@ async function resolveRequestOperation(request){
  if(request.method==='DELETE')return {scope,action:'delete'};
  // Read the cloned request only. The route retains its original body and validation.
  const body=await request.clone().json().catch(()=>null),action=String(body?.action||'').trim(),status=String(body?.status||'').trim(),revisionStatus=String(body?.revisionStatus||'').trim();
- if(path==='inventory-adjustments'&&['preview','apply'].includes(action))return {scope,action:'approve'};
+ if(['inventory-adjustments','assembly-count-baseline'].includes(path)&&['preview','apply'].includes(action))return {scope,action:'approve'};
  if(path==='admin/users'&&body?.isActive===false)return {scope,action:'delete'};
  if(path==='payroll'&&action==='cancel-leave')scope='leave';
  if(path==='payroll'&&action==='save-shift')scope='shift-definitions';

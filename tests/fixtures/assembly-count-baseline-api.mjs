@@ -1,0 +1,11 @@
+import {readFileSync} from 'node:fs';
+import ts from 'typescript';
+import {baselineFixture} from './assembly-count-baseline.mjs';
+const root=new URL('../../',import.meta.url);
+export async function baselineApiFixture(){
+ const c=await baselineFixture(),cache=new Map();
+ for(const [id,approve] of [['usr-milad-zamani',1],['other-owner',1],['reader',0]]){const role='آزمون '+id;c.sql.prepare('INSERT INTO factory_users(id,username,display_name,role_title) VALUES(?,?,?,?)').run(id,id,'عامل مصنوعی',role);c.sql.prepare("INSERT INTO app_sessions(id,user_id,expires_at) VALUES(?,?,datetime('now','+1 day'))").run('session-'+id,id);c.sql.prepare("INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_approve) VALUES(?,?,'inventory-counts',1,1,?)").run(id,role,approve);c.sql.prepare('INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view,can_record,can_approve) VALUES(?,?,?,?,?,?)').run(id,'assembly',id,1,1,1);}
+ function load(file){if(['db/runtime-schema.ts','db/index.ts'].some(p=>file.href===new URL(p,root).href))return{getRuntimeD1:()=>c.db,getD1:()=>c.db};if(file.href===new URL('app/lib/assembly-count-baseline-policy.mjs',root).href)return{assemblyCountBaselineApproval:c.approval};if(file.pathname.endsWith('.json'))return JSON.parse(readFileSync(file,'utf8'));if(cache.has(file.href))return cache.get(file.href).exports;const loaded={exports:{}};cache.set(file.href,loaded);const code=ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true},fileName:file.pathname+'.ts'}).outputText;new Function('require','module','exports',code)(name=>{if(!name.startsWith('.'))throw Error('unbound '+name);const url=new URL(name==='.'?'./index':name,file);if(!/\.(ts|mjs|json)$/.test(url.pathname))url.pathname+='.ts';return load(url)},loaded,loaded.exports);return loaded.exports;}
+ const api=load(new URL('app/api/assembly-count-baseline/route.ts',root));
+ return{...c,close:()=>c.sql.close(),post:(actor,body,key='baseline-api-fixture-0001')=>api.POST(new Request('http://local/api/assembly-count-baseline',{method:'POST',headers:{...(actor?{cookie:'bpa_session=session-'+actor}:{}),'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(body)}))};
+}

@@ -1,0 +1,13 @@
+import {setup} from '../helpers/production-supply-db.mjs';
+import {payloadHash} from '../../app/lib/operation-payload.mjs';
+export async function baselineFixture(){
+ const c=setup();
+ c.sql.exec("INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number,last_movement_at) VALUES('OLD','assembly','C','تاریخی','عدد',0,'historical','1405/08/14'),('JNJ','assembly','C','JNJ تاریخی','عدد',0,'','1405/08/14'); INSERT INTO inventory_counts(id,count_no,warehouse_id,warehouse_name,count_date,status,created_by_user_id,created_by_name) VALUES('ZERO','IC-ZERO','assembly','مونتاژ','1405/08/14','approved','fixture','آزمون'); INSERT INTO inventory_count_lines(id,count_id,inventory_item_id,item_name,unit,system_qty,actual_qty,variance_qty) VALUES('Z1','ZERO','OLD','تاریخی','عدد',20,0,-20),('Z2','ZERO','JNJ','JNJ تاریخی','عدد',500,0,-500); INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name) VALUES('FLOW','fixture','1405/07/29','مصنوعی','fixture','آزمون');");
+ const rows=Array.from({length:105},(_,n)=>({sourceRow:n+2,sourceName:'شمارش مصنوعی '+n,sourceProduct:'تروکار',quantity:n===7?748:n===17?528:1,unit:'عدد',catalogId:'CAT-'+n,catalogCode:'FIX-'+n,catalogName:'شناسنامه مصنوعی '+n,family:'trocar',kind:n===0?'module':'raw',stageName:n===0?'مرحله آزمون':'شناسنامه مصنوعی '+n,stageKey:'count:'+n,...(n===17?{provenanceKind:'counted_recovered_holder'}:{})}));
+ for(const r of rows)c.sql.prepare('INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,?,?)').run(r.catalogId,r.catalogCode,r.catalogName,r.unit);
+ c.manifest={format:'bpa-erp-approved-corrected-baseline-v1',sourceSha256:'a'.repeat(64),zeroCountNo:'IC-ZERO',documentDate:'1405/08/14',warehouseId:'assembly',rows};
+ c.approval={manifestSha256:await payloadHash(c.manifest),sourceSha256:c.manifest.sourceSha256,zeroCountNo:'IC-ZERO',warehouseId:'assembly',sourceRowCount:105,sourceQtyChecksum:rows.reduce((a,r)=>a+r.quantity,0),oldPhysicalCount:2,verifiedDayTehran:new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tehran'}).format(new Date()),archiveSha256:'b'.repeat(64),independentRestoreArchiveSha256:'b'.repeat(64),integrity:'ok',foreignKeyViolations:0};
+ c.payload={manifest:c.manifest,reason:'ثبت شمارش فعلی مصنوعی بدون بازپخش تولید'};
+ c.protected=()=>({old:c.sql.prepare("SELECT * FROM inventory_items WHERE id IN('OLD','JNJ','S') ORDER BY id").all(),zero:c.sql.prepare("SELECT * FROM inventory_counts WHERE id='ZERO'").all(),oldLines:c.sql.prepare("SELECT * FROM inventory_count_lines WHERE count_id='ZERO' ORDER BY id").all(),orders:c.sql.prepare('SELECT * FROM production_orders ORDER BY id').all()});
+ return c;
+}

@@ -46,6 +46,7 @@ import "../../reports-uiux.css";
 import {CollectionFilterStatus} from '../../components/CollectionFilterStatus';
 import '../../components/collection-filter-status.css';
 import {SortableTable} from '../../components/SortableTable';
+import {AssemblyCountBaselinePanel} from './AssemblyCountBaselinePanel';
 import {InventoryCountGroups} from '../../components/InventoryCountGroups';
 import {loadReportData,reportSources} from '../../lib/management-report-data.mjs';
 import {createDisplayClock,observeDisplayFetch,bindDisplayClockLifecycle,displayClockLabel} from '../../lib/display-clock.mjs';
@@ -583,6 +584,11 @@ export function InventoryCountsView({
           </button>
         </div>
       </div>
+      {selected?.status === "approved" && selected.countNo === "IC-957022296-1D8C-3" && (
+        <AssemblyCountBaselinePanel key={`${currentUser.id}:${selected.id}`} userId={currentUser.id}
+          zeroCountId={selected.id} zeroCountNo={selected.countNo} warehouseId={selected.warehouseId}
+          canApprove={canApprove} onApplied={async () => { await load(); await onChanged(); }} />
+      )}
       {creatableWarehouses.length > 0 && (
         <DraftForm draftId="inventory-count:new"
           className="panel inventory-count-create no-print"
