@@ -13,6 +13,7 @@ import * as policy from '../app/lib/access-policy.mjs';
 import * as role from '../app/lib/role-policy.mjs';
 import * as qa from '../app/lib/qa-role.mjs';
 import * as injection from '../app/lib/injection-workflow-policy.mjs';
+import * as accessDraft from '../app/lib/access-draft.mjs';
 const grant=(viewId,flags={})=>({viewId,canView:1,canRecord:1,canEdit:1,canApprove:1,...flags});
 async function load(file,mocks){
  mocks={'./access-operations.mjs':await import('../db/access-operations.mjs'),'../app/lib/access-operations.mjs':await import('../app/lib/access-operations.mjs'),'./session-management.mjs':await import('../db/session-management.mjs'),...mocks};
@@ -58,6 +59,25 @@ test('missing scopes inherit, explicit denial cascades, production planning ceil
  assert.equal(policy.permissionAllows(user,'made-up-scope'),false);assert.equal(policy.permissionAllows(user,'warehouse:unknown'),false);
  permissions=policy.resolveAccess('مسئول',[grant('warehouse',{canView:0})],[grant('warehouse:in')]);
  assert.equal(policy.permissionAllows({roleTitle:'مسئول',permissions},'warehouse:in'),false);
+});
+test('warehouse stock grant leaves every other effective permission unchanged when the role has no warehouse subsections',async()=>{
+ const f=await fixture();
+ try {
+  const roleTitle='کمک‌سرپرست تولید',id='usr-azizi';
+  f.sql.prepare('INSERT INTO factory_users(id,username,display_name,role_title) VALUES(?,?,?,?)').run(id,id,'خانم عزیزی',roleTitle);
+  f.sql.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES(?,?,?,?,?,?,?)').run('azizi-warehouse',roleTitle,'warehouse',0,0,0,0);
+  f.sql.prepare('INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id) VALUES(?,?,?,?,?,?,?)').run(id,'warehouse:history',1,0,0,0,f.owner.id);
+  const before=(await f.user(id)).permissions;
+  const snapshot=await f.access.readDetailedAccess(f.owner,'user',id);
+  const changes=accessDraft.prepareWarehouseStockView(snapshot.effective);
+  const rows=accessDraft.projectAccessDraft(snapshot.rows,snapshot.effective,changes);
+  assert.equal(rows.find(row=>row.viewId==='warehouse:in').canView,0,'an unchanged inherited denial must be sent as an explicit row');
+  await f.access.saveDetailedAccess(f.owner,{kind:'user',id,revision:snapshot.revision,rows});
+  const after=(await f.user(id)).permissions;
+  assert.equal(JSON.stringify(after),JSON.stringify(before.map(row=>['warehouse','warehouse:stock'].includes(row.viewId)?{...row,canView:1}:row)));
+  assert.deepEqual(accessDraft.prepareWarehouseStockView(after),{});
+  assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='KEEP'").get().n,555);
+ }finally{f.sql.close();}
 });
 test('injection form material requests keep their original independent form path, but explicit denial wins',()=>{
  const base=[grant('forms'),grant('warehouse',{canView:0,canRecord:0,canApprove:0})];

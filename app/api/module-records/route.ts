@@ -12,11 +12,11 @@ import {resolvePrintingStatisticPart} from '../../lib/printing-statistics.mjs';
 import {readyProductCodes} from '../../lib/ready-product-identity.mjs';
 import {assemblyStatisticsObservations,isAssemblyStatisticsObservation} from '../../lib/assembly-statistics-observations.mjs';
 import {readyPackagingStatisticsContext,READY_PACKAGING_STATISTICS_MODULE,isReadyPackagingStatisticsManager,managerReadyPackagingStatistics} from '../../lib/ready-packaging-statistics.mjs';
-import {isSharedTrocar,sharedTrocarName,supportActivities,validateModuleOperation} from '../../lib/production-activity.mjs';
+import {activityProducts,isSharedTrocar,sharedTrocarName,supportActivities,validateModuleOperation} from '../../lib/production-activity.mjs';
 import {ensureProductionRevisions,revisionFields,editModuleRecord,ProductionRevisionError} from '../../lib/production-revisions.mjs';
 import {actualDateError} from '../../lib/factory-integrity.mjs';
 import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
-import {RECORD_MODE_STATISTICS,canRecordIndependentStatistics,isStatisticsRecord} from '../../lib/production-record-mode.mjs';
+import {RECORD_MODE_STATISTICS,canRecordIndependentStatistics,isStatisticsRecord,requiresOperationalModuleEntry} from '../../lib/production-record-mode.mjs';
 import { helperMinutes } from "../../lib/module-labor.mjs";
 import { ModuleInventoryShortageError } from "../../lib/module-inventory-error.mjs";
 import { getD1 } from "../../../db";
@@ -238,6 +238,21 @@ async function approvedModuleContext(d1:D1Database,productName:string,flow:{acti
  return approvedModulePrintContext(productName,modules,catalog,{recordMode});
 }
 
+const operationalModuleRequired=()=>Response.json({error:'ثبت جدید ماژول برای این حساب فقط با مسیر عملیاتی مجاز است.',code:'MODULE_OPERATIONAL_REQUIRED'},{status:403});
+async function operationalModuleOptions(d1:D1Database,productName:string){
+ const products=(await d1.prepare('SELECT id,code,name,is_active AS isActive FROM products WHERE is_active=1').all<{id:string;code:string;name:string;isActive:number}>()).results;
+ if(!assemblyModuleFamily(productName)||!activityProducts(products,{recordMode:'operational'}).some(product=>product.name===productName))return {active:false,routes:[]};
+ const flow=await assemblyRouteOptions(d1,productName);
+ const options=await approvedModuleContext(d1,productName,flow,[]);
+ const routes=options.flatMap((route:ModuleOption)=>{
+  const physical=flow.routes.some((item:ModuleOption)=>item.label===route.label)||(!flow.active&&normalizeFa(productName)===normalizeFa(STAPLER_PRODUCT.name)&&STAPLER_STAGES.some(stage=>!stage.qualityOnly&&stage.name===route.label));
+  if(isSharedTrocar(productName)&&/بسته.?بندی/.test(route.label))return [];
+  if(physical)return [{...route,operationalInformationOnly:false}];
+  return isRecordOnlyModule(productName,route.label)?[{...route,operationalInformationOnly:true}]:[];
+ });
+ return {...flow,routes};
+}
+
 async function moduleRevisionContext(d1:D1Database,before:any,input:any,user:{id:string}){
  const next=(key:string,oldKey:string)=>String(input[key]??before[oldKey]??'').trim();
  const activityType=next('activityType','activity_type'),activityName=activityType==='support'?next('activityName','activity_name'):'';
@@ -308,7 +323,12 @@ export async function GET(request: Request) {
     await requireRolePermission(user, "module", "view");
     const d1 = getRuntimeD1();
     const optionsFor=new URL(request.url).searchParams.get('optionsFor');
-    if(optionsFor){const mode=new URL(request.url).searchParams.get('recordMode')===RECORD_MODE_STATISTICS?RECORD_MODE_STATISTICS:'operational',flow=await moduleFlowOptions(d1,optionsFor,mode);return Response.json({...flow,routes:await approvedModuleContext(d1,optionsFor,flow,[],mode)});}
+    if(optionsFor){
+      const mode=new URL(request.url).searchParams.get('recordMode')===RECORD_MODE_STATISTICS?RECORD_MODE_STATISTICS:'operational';
+      // Historical statistics editors still read their original option set.
+      if(requiresOperationalModuleEntry(user)&&mode==='operational')return Response.json(await operationalModuleOptions(d1,optionsFor));
+      const flow=await moduleFlowOptions(d1,optionsFor,mode);return Response.json({...flow,routes:await approvedModuleContext(d1,optionsFor,flow,[],mode)});
+    }
     let cursor: string[] = [];
     const rawCursor = new URL(request.url).searchParams.get("cursor");
     if (rawCursor) {
@@ -407,6 +427,13 @@ export async function POST(request: Request) {
     await requireRolePermission(user, "module", "record");
     if(payload.recordMode!==undefined&&!['operational',RECORD_MODE_STATISTICS].includes(String(payload.recordMode)))return Response.json({error:'نوع ثبت معتبر نیست.'},{status:400});
     const statistics=payload.recordMode===RECORD_MODE_STATISTICS;
+    if(requiresOperationalModuleEntry(user)){
+      if(statistics)return operationalModuleRequired();
+      if((String(payload.activityType??'').trim()||'production')==='production'&&(payload.productName||payload.moduleName)){
+        const options=await operationalModuleOptions(getRuntimeD1(),String(payload.productName??'').trim());
+        if(!options.routes.some((route:ModuleOption)=>normalizeFa(route.label)===normalizeFa(String(payload.moduleName??''))))return Response.json({error:'برای این محصول و ماژول مسیر عملیاتی مصوب وجود ندارد؛ ثبت انجام نشد.',code:'MODULE_OPERATIONAL_ROUTE_REQUIRED'},{status:422});
+      }
+    }
     const directModulePayload=['definitionRevisionId','reusableHolderItemId','referenceSources','tracePairIds','traceRepairPairIds'].some(key=>Array.isArray(payload[key])?payload[key].length>0:Boolean(payload[key]));
     if(directModulePayload&&assemblyModuleFamily(String(payload.productName||''))&&!statistics)return Response.json({error:'این درخواست مربوط به آمار مستقل با تعریف مصرف مستقیم است؛ نوع ثبت با تعریف انتخاب‌شده سازگار نیست.',code:'MODULE_RECORD_MODE_REQUIRED'},{status:422});
     if(statistics&&!canRecordIndependentStatistics(user)&&!managerReadyPurpose)return Response.json({error:'مجوز ثبت آمار مستقل ندارید.'},{status:403});

@@ -67,6 +67,49 @@ test('flow reports treat independent daily and module statistics as intentional 
 test('forged ready-stock links cannot make stored statistics allocatable or reservable',privateClone,async t=>{const f=await fixture(t),p=f.products.find(p=>p.code==='STP-60P'),e=f.sql.prepare("SELECT * FROM assembly_flow_entities WHERE kind='ready' LIMIT 1").get(),warehouse=f.sql.prepare("SELECT id FROM warehouses WHERE code='WH-ASSEMBLY'").get();assert.ok(p);assert.ok(e);f.sql.prepare("INSERT INTO module_records(id,work_date,operator_name,module_name,product_name,work_order,total_count,healthy_count,start_time,end_time,actual_minutes,record_mode) VALUES('STAT-READY','1405/08/04','LOCAL','بسته بندی',?,'',2,2,'08:00','09:00',60,'statistics_only')").run(p.name);f.sql.prepare("INSERT INTO inventory_items(id,warehouse_id,item_name,unit,current_qty) VALUES('ASMOUT-STAT-READY',?,'LOCAL','عدد',2)").run(warehouse.id);f.sql.prepare("INSERT INTO assembly_record_routes(record_id,version_id,entity_key) VALUES('STAT-READY',?,?)").run(e.version_id,e.entity_key);assert.equal((await assemblyReadySources(f.d1,p.name)).sources.some(s=>s.id==='STAT-READY'),false);assert.equal((await reservationStock(f.d1)).some(s=>s.id==='ASMOUT-STAT-READY'),false);assert.equal((await staplerOutputSources(f.d1,p.name)).some(s=>s.id==='STAT-READY'),false);await assert.rejects(allocateAssemblyReady(f.d1,{quantity:1,productName:p.name,workOrder:'LOCAL-ORDER',moduleId:'STAT-READY',workflowId:'LOCAL',workDate:'1405/08/04'}),/خروجی/);});
 test('actual flow snapshot retains persisted statistics discriminator',async t=>{const f=await fixture(t),p=f.products[0],r=await(await f.post('workflow',daily(p))).json(),snapshot=await readFlowSnapshot(f.d1,{product:p.name,from:'1405/08/04',to:'1405/08/04'});assert.equal(snapshot.declarations.find(w=>w.id===r.record.id).record_mode,'statistics_only');const report=buildFlowReport(snapshot);assert.equal(report.issues.some(i=>i.sourceId===r.record.id),false);});
 const modulePayload=()=>({recordMode:'statistics_only',activityType:'production',productName:'استپلر 60P',moduleName:'ربات سوزن',needleType:'final',operatorPersonnelId:'PERSON-STAT-CI',operatorName:'آزمون محلی',workDate:'1405/08/04',shift:'1',totalCount:2,healthyCount:2,repairedCount:0,repairPendingCount:0,washingCount:0,returnedCount:0,downtimeMinutes:0,startTime:'08:00',endTime:'09:00',wasteRows:[],previousModuleReturnDetails:[],helpers:[],workOrder:''});
+test('Azizi can only create operational modules, preserves daily statistics and edits prior statistics without movement',async t=>{
+ const f=await fixture(t),payload=modulePayload();
+ f.sql.exec("INSERT OR IGNORE INTO products(id,code,name) VALUES('LOCAL-PRODUCT-TROCAR','LOCAL-TROCAR-10','تروکار 10')");
+ const before=f.snapshot();
+ for(const action of [undefined,'create','preview-inventory']){
+  const denied=await f.post('module',{...payload,action});assert.equal(denied.status,403,await denied.clone().text());
+ }
+ const options=await f.apis.module.GET(new Request('http://local.invalid/api/module-records?optionsFor='+encodeURIComponent(payload.productName)+'&recordMode=statistics_only'));
+ assert.equal(options.status,200);
+ assert.ok((await options.json()).routes.some(route=>route.label==='تمیزکاری'));
+ for(const invalid of [{productName:'فورسپس سایز 18',moduleName:'بسته بندی',needleType:''},{activityType:' production ',productName:'فورسپس سایز 18',moduleName:'بسته بندی',needleType:''},{productName:'تروکار 10',moduleName:'پرس ولو یک‌تکه',needleType:''}]){
+  const denied=await f.post('module',{...payload,recordMode:'operational',...invalid});assert.equal(denied.status,422,await denied.clone().text());
+ }
+ assert.equal(f.sql.prepare('SELECT count(*) n FROM module_records').get().n,0);
+ const dailySaved=await f.post('workflow',daily(f.products[0]));assert.equal(dailySaved.status,201,await dailySaved.clone().text());
+ const historical={...payload,moduleName:'تمیزکاری',needleType:''};
+ f.state.user={...f.state.user,id:'usr-yazdan'};
+ const old=await f.post('module',historical);assert.equal(old.status,201,await old.clone().text());const id=(await old.json()).record.id;
+ f.state.user={...f.state.user,id:'usr-azizi'};
+ const edited=await f.post('module',{...historical,action:'update',id,expectedRevision:0,reason:'اصلاح سابقه آماری',notes:'یادداشت اصلاح شد'});
+ assert.equal(edited.status,200,await edited.clone().text());assert.equal(f.sql.prepare('SELECT record_mode FROM module_records WHERE id=?').get(id).record_mode,'statistics_only');
+ assert.deepEqual(f.snapshot(),before);
+});
+test('Azizi operational route records material, output and work time while informational and support stay non-material',async t=>{
+ const f=await fixture(t),payload={...modulePayload(),recordMode:'operational'};
+ f.sql.exec("INSERT OR IGNORE INTO warehouses(id,code,name) VALUES('LOCAL-AM','WH-ASSEMBLY','مونتاژ آزمون'),('LOCAL-FP','WH-FP','محصول آزمون')");
+ const assembly=f.sql.prepare("SELECT id FROM warehouses WHERE code='WH-ASSEMBLY'").get().id;
+ for(const [index,name] of ['ربات پوشر','منگنه استپلر سایز 3','منگنه استپلر سایز 3.5','منگنه استپلر سایز 4'].entries()){
+  const code=index===0?'WIP-STP-PUSHER':'LOCAL-RAW-'+index;
+  f.sql.prepare('INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,?,\'عدد\')').run('LOCAL-CAT-'+index,code,name);
+  f.sql.prepare('INSERT INTO inventory_items(id,warehouse_id,item_name,catalog_item_id,unit,current_qty) VALUES(?,?,?,?,\'عدد\',100)').run('LOCAL-STOCK-'+index,assembly,name,'LOCAL-CAT-'+index);
+ }
+ const record=await f.post('module',payload);assert.equal(record.status,201,await record.clone().text());const {id,record_mode,actual_minutes}= (await record.json()).record;
+ assert.equal(record_mode,'operational');assert.equal(actual_minutes,60);
+ const movement=f.sql.prepare('SELECT movement_type kind,quantity FROM inventory_movements WHERE reference_no=?').all(id);
+ assert.deepEqual(movement.filter(m=>m.kind==='production_consume').map(m=>m.quantity).sort((a,b)=>a-b),[-60,-60,-60,-2]);
+ assert.deepEqual(movement.filter(m=>m.kind==='production_output').map(m=>m.quantity),[2]);
+ const after=f.snapshot();
+ for(const variant of [{moduleName:'تمیزکاری',needleType:''},{activityType:'support',activityName:'سایر',productName:'',moduleName:'',totalCount:0,healthyCount:0,needleType:''}]){
+  const response=await f.post('module',{...payload,...variant});assert.equal(response.status,201,await response.clone().text());assert.equal((await response.json()).record.actual_minutes,60);
+ }
+ assert.deepEqual(f.snapshot(),after);
+});
 test('portable daily/module create replay and module edit preserve zero-stock physical ledger',async t=>{const f=await fixture(t),before=f.snapshot();for(const [kind,payload]of [['workflow',daily(f.products[0])],['module',modulePayload()]]){const key=crypto.randomUUID(),r=await f.post(kind,payload,key);assert.equal(r.status,201,await r.clone().text());const b=await r.json(),again=await f.post(kind,payload,key);assert.equal(again.status,kind==='module'?200:201);assert.equal((await again.json()).record.id,b.record.id);if(kind==='module'){const edit=await f.post(kind,{...payload,action:'update',id:b.record.id,expectedRevision:0,reason:'اصلاح آمار محلی',totalCount:3,healthyCount:3});assert.equal(edit.status,200,await edit.clone().text());}}assert.deepEqual(f.snapshot(),before);});
 test('module statistics edit cannot acquire an operational order or ready-product module',async t=>{const f=await fixture(t),payload=modulePayload(),r=await(await f.post('module',payload)).json();assert.ok(r.record,JSON.stringify(r));f.sql.exec("INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,created_by_user_id,created_by_name) VALUES('LOCAL-ORDER','LOCAL-ORDER','','','استپلر 60P','',0,'1405/08/04',2,'LOCAL','LOCAL','LOCAL')");const before=f.snapshot();const edit=await f.post('module',{...payload,action:'update',id:r.record.id,expectedRevision:0,reason:'تغییر اتصال آماری آزمایشی',workOrder:'LOCAL-ORDER'});assert.equal(edit.status,400,await edit.clone().text());assert.deepEqual(f.snapshot(),before);});
 test('cancellation fences a concurrent date edit of the kept statistics record',async t=>{const f=await fixture(t),payload=daily(f.products[0]),a=await(await f.post('workflow',payload)).json(),b=await(await f.post('workflow',payload)).json();f.race(()=>f.sql.prepare("UPDATE workflow_records SET work_date='1405/08/03' WHERE id=?").run(b.record.id));const r=await f.post('workflow',{action:'cancel-duplicate',id:a.record.id,duplicateOfId:b.record.id,expectedRevision:0,reason:'ابطال تکراری آزمایشی'});assert.equal(r.status,409,await r.clone().text());assert.equal(f.sql.prepare('SELECT result FROM workflow_records WHERE id=?').get(a.record.id).result,'statistics_recorded');});

@@ -19,6 +19,27 @@ test('BASE14 matrix has seven operations, unavailable actions, approval explanat
   await page.goto(server.url+'/tests/fixtures/payroll-leave.html',{waitUntil:'networkidle'});
   assert.equal(await page.getByRole('button',{name:'خروجی Excel',exact:true,includeHidden:true}).count(),0);
   assert.equal(await page.getByRole('button',{name:'چاپ / PDF',exact:true,includeHidden:true}).count(),0);
+  await page.goto(server.url+'/tests/fixtures/base14-access.html?stockOnly',{waitUntil:'networkidle'});
+  const prepare=page.getByRole('button',{name:'آماده‌کردن فقط مشاهدهٔ موجودی انبار',exact:true});
+  const save=page.getByRole('button',{name:'ذخیره دسترسی همین کاربر',exact:true});
+  await prepare.click();
+  assert.equal(await page.getByRole('checkbox',{name:'مشاهده موجودی انبار',exact:true}).isChecked(),true);
+  assert.equal(await page.getByRole('checkbox',{name:'مشاهده ورود به انبار',exact:true}).isChecked(),false);
+  assert.equal(await page.getByRole('checkbox',{name:'ثبت درخواست مواد تزریق',exact:true}).isChecked(),true);
+  await page.getByRole('button',{name:'لغو آماده‌سازی مشاهدهٔ موجودی',exact:true}).click();
+  assert.equal(await save.isDisabled(),true);
+  assert.equal(await page.evaluate(()=>window.base14Saves.length),0);
+  await prepare.click();await page.reload({waitUntil:'networkidle'});assert.equal(await save.isDisabled(),true);
+  await prepare.click();await save.click();
+  await page.getByText('دسترسی‌ها ذخیره شدند',{exact:false}).waitFor();
+  const posted=await page.evaluate(()=>window.base14Saves[0]);
+  assert.equal(posted.kind,'user');assert.equal(posted.revision,1);
+  for(const id of ['warehouse','warehouse:stock']){
+   const grant=posted.rows.find(row=>row.viewId===id);
+   assert.equal(grant.canView,1);assert.ok(Object.entries(grant).every(([field,value])=>!field.startsWith('can')||field==='canView'||value===0));
+  }
+  assert.equal(posted.rows.find(row=>row.viewId==='warehouse:in').canView,0);
+  assert.equal(posted.rows.find(row=>row.viewId==='warehouse:injection').canRecord,1);
   assert.deepEqual(errors,[]);await page.close();
  }
 });

@@ -3,7 +3,7 @@ import {DraftForm,useDraftState,useDraftActions} from './FormDraft';
 import {approvalDescription} from '../lib/access-operations.mjs';
 import {useCallback,useEffect,useState,useRef} from 'react';
 import {accessSections,accessFields,emptyAccess,resolveAccess,scopeFields} from '../lib/access-policy.mjs';
-import {projectAccessDraft,updateAccessDraft} from '../lib/access-draft.mjs';
+import {prepareWarehouseStockView,projectAccessDraft,updateAccessDraft} from '../lib/access-draft.mjs';
 
 type Row={viewId:string;canView:number;canRecord:number;canEdit:number;canApprove:number;canDelete?:number;canExport?:number;canPrint?:number};
 type Snapshot={rows:Row[];baseline:Row[];effective:Row[];revision:number;displayName:string;roleTitle:string};
@@ -14,13 +14,15 @@ export default function DetailedAccessEditor({kind,id,items,canEdit,onSaved}: {k
  const draftId=`settings-access:${kind}:${id}`,draftActions=useDraftActions(draftId);
  const [snapshot,setSnapshot]=useState<Snapshot|null>(null);
  const [changes,setChanges]=useDraftState<Record<string,Partial<Omit<Row,'viewId'>>|null>>(draftId,'fieldChanges',{});
+ const [warehouseStockPrepared,setWarehouseStockPrepared]=useState(false);
  const freshEffective=resolveAccess(snapshot?.roleTitle||'',kind==='role'?snapshot?.rows||[]:snapshot?.baseline||[],kind==='user'?snapshot?.rows||[]:[]) as Row[];
- const rows=projectAccessDraft(snapshot?.rows||[],freshEffective,changes) as Row[];
- const dirty=Object.keys(changes).length>0;
+ const warehouseStockDraft=kind==='user'&&snapshot?prepareWarehouseStockView(freshEffective):{};
+ const rows=projectAccessDraft(snapshot?.rows||[],freshEffective,warehouseStockPrepared?warehouseStockDraft:changes) as Row[];
+ const dirty=warehouseStockPrepared||Object.keys(changes).length>0;
  const [loading,setLoading]=useState(false),[saving,setSaving]=useState(false);
  const [query,setQuery]=useState(''),[error,setError]=useState(''),[message,setMessage]=useState('');
  const load=useCallback(async()=>{
-  setLoading(true);setError('');setSnapshot(null);
+  setLoading(true);setError('');setSnapshot(null);setWarehouseStockPrepared(false);
   try {const response=await fetch('/api/admin/access?'+new URLSearchParams({kind,id}),{cache:'no-store'}),data=await response.json();
    if(!response.ok)throw new Error(data.error||'دریافت دسترسی انجام نشد.');setSnapshot(data);
   }catch(e){setError(e instanceof Error?e.message:'دریافت دسترسی انجام نشد.');}finally{setLoading(false);}
@@ -42,7 +44,7 @@ export default function DetailedAccessEditor({kind,id,items,canEdit,onSaved}: {k
  const save=async()=>{
   if(!snapshot)return;setSaving(true);setError('');setMessage('');
   try {const response=await fetch('/api/admin/access',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,id,rows,revision:snapshot.revision})}),data=await response.json();
-   if(!response.ok)throw new Error(data.error||'ذخیره دسترسی انجام نشد.');draftActions.commit();setChanges({});setSnapshot(data);setMessage('دسترسی‌ها ذخیره شدند و از درخواست بعدی کاربر اعمال می‌شوند.');await onSaved?.();
+   if(!response.ok)throw new Error(data.error||'ذخیره دسترسی انجام نشد.');draftActions.commit();setChanges({});setWarehouseStockPrepared(false);setSnapshot(data);setMessage('دسترسی‌ها ذخیره شدند و از درخواست بعدی کاربر اعمال می‌شوند.');await onSaved?.();
   }catch(e){setError(e instanceof Error?e.message:'ذخیره انجام نشد.');}finally{setSaving(false);}
  };
  return <DraftForm draftId={draftId} ref={formRef} onSubmit={e=>{e.preventDefault();void save();}} className="detailed-access" aria-label={kind==='user'?'دسترسی اختصاصی کاربر':'دسترسی تفصیلی نقش'} data-bpa-unsaved={dirty?'true':'false'} data-access-dirty={dirty?'true':'false'}>
@@ -52,6 +54,11 @@ export default function DetailedAccessEditor({kind,id,items,canEdit,onSaved}: {k
   <p className="form-hint">«مشاهده» در کنترل کیفیت شامل انتخاب قطعه / محصول، دیدن پارامترها و جزئیات سوابق است؛ مجوز ثبت نتیجه، ویرایش قالب یا تأیید، با مشاهده فعال نمی‌شود.</p>
   <div className="access-editor-tools"><label>جست‌وجوی بخش<input type="search" data-form-context="true" value={query} onChange={e=>setQuery(e.target.value)} placeholder="نام منو یا زیر‌بخش"/></label>
    <button type="button" className="secondary" disabled={loading||saving} onClick={()=>{if(!dirty||window.confirm('تغییرات ذخیره‌نشده کنار گذاشته شوند؟')){draftActions.clear();void load();}}}>تازه‌سازی</button>
+   {canEdit&&Object.keys(warehouseStockDraft).length>0&&<button type="button" className="secondary" disabled={(!warehouseStockPrepared&&dirty)||loading||saving} title="انبارهای قابل مشاهده جداگانه در بخش دسترسی انبارها تنظیم می‌شوند." onClick={()=>{
+    setWarehouseStockPrepared(!warehouseStockPrepared);
+    if(warehouseStockPrepared)setMessage('');
+    else {setQuery('انبار');setMessage('مشاهدهٔ موجودی آماده شد. برای اعمال، دسترسی همین کاربر را ذخیره کنید.');}
+   }}>{warehouseStockPrepared?'لغو آماده‌سازی مشاهدهٔ موجودی':'آماده‌کردن فقط مشاهدهٔ موجودی انبار'}</button>}
   </div>
   {loading&&<p role="status">در حال دریافت دسترسی‌ها…</p>}{error&&<p className="form-error" role="alert">{error}</p>}{message&&<p className="profile-success" role="status">{message}</p>}
   {snapshot&&!loading&&<><p className="muted">{visible.length.toLocaleString('fa-IR')} بخش · {dirty?'تغییرات ذخیره‌نشده':'ذخیره‌شده'}</p>
@@ -60,8 +67,8 @@ export default function DetailedAccessEditor({kind,id,items,canEdit,onSaved}: {k
     <div className="responsive-table"><table><thead><tr><th>بخش</th><th>مبنای دسترسی</th>{accessFields.map((field:string)=><th key={field} title={field==='canApprove'?'معنای تأیید کنار هر بخش مشخص است.':labels[field]}>{labels[field]}</th>)}</tr></thead><tbody>
     {visible.filter(item=>item.group===group).map(item=>{const explicit=rows.find(row=>row.viewId===item.id),actual=effective.find(row=>row.viewId===item.id)||{viewId:item.id,...emptyAccess};
       return <tr key={item.id} className={item.parent?'access-subsection':''} data-access-scope={item.id}><td>{item.parent&&<small>{items.find(p=>p.id===item.parent)?.label} / </small>}<b title={approvalDescription(item.id)}>{item.label}</b>{explicit&&actual.canView===0&&explicit.canView!==0&&<small>بسته به مجوز مادر یا مسئولیت مصوب</small>}</td>
-       <td>{explicit?<><span>اختصاصی</span>{(kind==='user'||item.parent)&&<button type="button" className="secondary" disabled={!canEdit||saving} onClick={()=>inherit(item.id)}>بازگشت به پیش‌فرض</button>}</>:<span>{kind==='user'?'پیش‌فرض نقش':'از منوی مادر'}</span>}</td>
-       {accessFields.map((field:string)=><td key={field}>{!scopeFields(item.id).includes(field)?<input type="checkbox" disabled checked={false} aria-label={labels[field]+' '+item.label} title="این عملیات در این بخش وجود ندارد"/>:<input type="checkbox" aria-label={labels[field]+' '+item.label} checked={Boolean((explicit||actual)[field as keyof Row])} title={field==='canApprove'?approvalDescription(item.id):labels[field]} disabled={!canEdit||saving||(item.id==='dashboard'&&field==='canView')} onChange={e=>change(item.id,field,e.target.checked)}/>}</td>)}</tr>;
+       <td>{explicit?<><span>اختصاصی</span>{(kind==='user'||item.parent)&&<button type="button" className="secondary" disabled={!canEdit||saving||warehouseStockPrepared} onClick={()=>inherit(item.id)}>بازگشت به پیش‌فرض</button>}</>:<span>{kind==='user'?'پیش‌فرض نقش':'از منوی مادر'}</span>}</td>
+       {accessFields.map((field:string)=><td key={field}>{!scopeFields(item.id).includes(field)?<input type="checkbox" disabled checked={false} aria-label={labels[field]+' '+item.label} title="این عملیات در این بخش وجود ندارد"/>:<input type="checkbox" aria-label={labels[field]+' '+item.label} checked={Boolean((explicit||actual)[field as keyof Row])} title={field==='canApprove'?approvalDescription(item.id):labels[field]} disabled={!canEdit||saving||warehouseStockPrepared||(item.id==='dashboard'&&field==='canView')} onChange={e=>change(item.id,field,e.target.checked)}/>}</td>)}</tr>;
     })}</tbody></table></div></details>)}
    {!visible.length&&<p>بخشی با این عبارت پیدا نشد.</p>}
    <div className="form-actions"><button type="button" className="primary" disabled={!canEdit||saving||!dirty} onClick={()=>void save()}>{saving?'در حال ذخیره…':kind==='user'?'ذخیره دسترسی همین کاربر':'ذخیره دسترسی نقش'}</button></div>

@@ -1,4 +1,4 @@
-import {accessFields,accessScopeIds,emptyAccess,scopeFields} from './access-policy.mjs';
+import {accessFields,accessScopeIds,accessSections,emptyAccess,scopeFields} from './access-policy.mjs';
 
 function fieldDelta(viewId,value) {
  if(!value||typeof value!=='object'||Array.isArray(value))return {};
@@ -24,4 +24,21 @@ export function projectAccessDraft(rows,effective,changes) {
   const next={...fresh,...delta,viewId};if(!next.canView)Object.assign(next,emptyAccess);projected.set(viewId,next);
  }
  return [...projected.values()];
+}
+
+// A previously closed parent can expose inherited or dormant grants when opened.
+// Persist the former effective rights of every sibling alongside the new stock grant.
+export function prepareWarehouseStockView(effective) {
+ const byId=new Map(effective.map(row=>[row.viewId,row]));
+ if(byId.get('warehouse')?.canView!==0)return {};
+ const viewOnly={...emptyAccess,canView:1};
+ const changes={warehouse:viewOnly,'warehouse:stock':viewOnly};
+ for(const [section] of accessSections.warehouse){
+  if(section==='stock')continue;
+  const viewId='warehouse:'+section;
+  const previous=byId.get(viewId);
+  if(!previous)return {};
+  changes[viewId]=Object.fromEntries(scopeFields(viewId).map(field=>[field,Number(Boolean(previous[field]))]));
+ }
+ return changes;
 }

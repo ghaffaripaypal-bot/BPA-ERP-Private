@@ -5,9 +5,56 @@ test('actual ModuleForm keeps shortage/conflict drafts and restores every select
  for(const width of[1440,390])await t.test('draft '+width,async()=>{const page=await browser.newPage({viewport:{width,height:1050}}),posts=[],errors=[];page.on('pageerror',e=>errors.push(e.message));let revision=1;
   const pairs=[1,2].map(n=>({pairId:'PAIR-'+n,holderCode:'H'+n,anvilCode:'A'+n,label:'جفت '+n}));
   await page.route('**/api/**',async route=>{const url=new URL(route.request().url());if(url.pathname==='/api/payroll')return route.fulfill({json:{personnel:[{id:'P',fullName:'اپراتور آزمون',personnelNo:'P',department:'مونتاژ',jobTitle:'اپراتور مونتاژ',isActive:1}],shifts:[{id:'S',name:'شیفت',code:'1',startTime:'07:00',endTime:'17:00',isActive:1}]}});if(url.searchParams.has('optionsFor')){await new Promise(resolve=>setTimeout(resolve,150));return route.fulfill({json:{active:true,strictModules:true,schemaReady:true,definitionRevisionId:'REV-'+revision,trace:{sources:[],pairs},routes:[{label:'ربات پوشر',title:'ربات پوشر',group:'main',parts:[],definitionId:'stapler:ربات پوشر',kind:'module',references:[]}]}});}if(url.pathname==='/api/module-records'&&route.request().method()==='POST'){posts.push(route.request().postDataJSON());return route.fulfill({status:posts.length===1?422:409,json:{error:posts.length===1?'کسری پوشر زرد: ۱ عدد':'نسخه تعریف تغییر کرد'}});}return route.fulfill({json:{definitions:[],records:[],items:[],products:[],warehouses:[],events:[],policy:{}}});});
-  await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/tests/fixtures/assembly-module-form.html');const form=page.locator('.module-form');await form.locator('select').filter({has:page.locator('option[value="استپلر 60P"]')}).selectOption('استپلر 60P');await form.locator('select[name="moduleName"]').selectOption('ربات پوشر');await form.locator('[name="tracePairIds"]').waitFor();assert.match(await form.innerText(),/کمبود موجودی ثبت را متوقف می‌کند/);assert.doesNotMatch(await form.innerText(),/در صورت کمبود فقط آمار ذخیره/);await form.locator('[data-personnel-picker="پرسنل"] .personnel-picker-trigger').click();await page.locator('[data-personnel-id="P"]').click();await form.locator('#module-total-count').fill('2');await form.locator('#module-healthy-count').fill('1');await form.getByLabel('تعداد تعمیری',{exact:true}).fill('1');await form.locator('[name="tracePairIds"]').selectOption(['PAIR-1','PAIR-2']);await form.locator('[name="traceRepairPairIds"]').selectOption('PAIR-2');await form.locator('[name="notes"]').fill('توضیح scalar محفوظ');
+  await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/tests/fixtures/assembly-module-form.html');const form=page.locator('.module-form');await page.getByRole('group',{name:'نوع ثبت جدید'}).getByRole('button',{name:'ثبت آمار',exact:true}).click();await form.locator('select').filter({has:page.locator('option[value="استپلر 60P"]')}).selectOption('استپلر 60P');await form.locator('select[name="moduleName"]').selectOption('ربات پوشر');await form.locator('[name="tracePairIds"]').waitFor();assert.match(await form.innerText(),/کمبود موجودی ثبت را متوقف می‌کند/);assert.doesNotMatch(await form.innerText(),/در صورت کمبود فقط آمار ذخیره/);await form.locator('[data-personnel-picker="پرسنل"] .personnel-picker-trigger').click();await page.locator('[data-personnel-id="P"]').click();await form.locator('#module-total-count').fill('2');await form.locator('#module-healthy-count').fill('1');await form.getByLabel('تعداد تعمیری',{exact:true}).fill('1');await form.locator('[name="tracePairIds"]').selectOption(['PAIR-1','PAIR-2']);await form.locator('[name="traceRepairPairIds"]').selectOption('PAIR-2');await form.locator('[name="notes"]').fill('توضیح scalar محفوظ');
   await form.getByRole('button',{name:'ثبت آمار',exact:true}).click();await page.getByText('کسری پوشر زرد: ۱ عدد',{exact:true}).waitFor();assert.deepEqual(posts[0].tracePairIds,['PAIR-1','PAIR-2']);assert.deepEqual(posts[0].traceRepairPairIds,['PAIR-2']);assert.equal(await form.locator('#module-total-count').inputValue(),'۲');await form.getByRole('button',{name:'ثبت آمار',exact:true}).click();await page.getByText('نسخه تعریف تغییر کرد',{exact:true}).waitFor();revision++;await form.getByRole('button',{name:'تازه‌سازی تعریف و مراجع ماژول'}).click();await page.waitForResponse(r=>r.url().includes('optionsFor='));assert.equal(await form.locator('[name="notes"]').inputValue(),'توضیح scalar محفوظ');
-  await form.getByRole('button',{name:'ذخیره پیش‌نویس',exact:true}).click();const draft=await page.evaluate(()=>JSON.parse(localStorage.getItem('bpa-module-draft-usr-azizi')));assert.deepEqual(draft.values.tracePairIds,['PAIR-1','PAIR-2']);assert.deepEqual(draft.values.traceRepairPairIds,['PAIR-2']);assert.ok(!Object.keys(draft.values).some(k=>/password|token|secret/i.test(k)));
+  await form.getByRole('button',{name:'ذخیره پیش‌نویس',exact:true}).click();const draft=await page.evaluate(()=>JSON.parse(localStorage.getItem('bpa-module-draft-usr-yazdan')));assert.deepEqual(draft.values.tracePairIds,['PAIR-1','PAIR-2']);assert.deepEqual(draft.values.traceRepairPairIds,['PAIR-2']);assert.ok(!Object.keys(draft.values).some(k=>/password|token|secret/i.test(k)));
   await page.reload();await page.getByRole('button',{name:'بازیابی پیش‌نویس',exact:true}).click();await form.locator('[name="traceRepairPairIds"]').waitFor();await page.waitForFunction(()=>document.querySelector('[name="tracePairIds"]')?.selectedOptions.length===2);assert.equal(await form.locator('[name="notes"]').inputValue(),'توضیح scalar محفوظ');assert.deepEqual(await form.locator('[name="traceRepairPairIds"]').evaluate(s=>Array.from(s.selectedOptions,o=>o.value)),['PAIR-2']);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);assert.deepEqual(errors,[]);await page.screenshot({path:fileURLToPath(new URL('module-form-'+width+'.png',out)),fullPage:false});await page.close();
  });
+ for(const width of [1440,390])await t.test('Azizi operational only '+width,async()=>{
+  const page=await browser.newPage({viewport:{width,height:1000}}),requests=[],posts=[];
+  const previousManual='bpa-module-draft-usr-azizi',previousNative='bpa-form-draft-v1:usr-azizi:production-module';
+  try{
+   await page.addInitScript(({previousManual,previousNative})=>{
+    localStorage.setItem(previousManual,JSON.stringify({recordMode:'statistics_only',productName:'استپلر 60P',module:'ربات پوشر',total:99}));
+    localStorage.setItem(previousNative,JSON.stringify({version:1,updatedAt:Date.now(),fields:{productName:'استپلر 60P',module:'ربات پوشر',total:99},native:{notes:{value:'متن پیش‌نویس قدیمی'}}}));
+   },{previousManual,previousNative});
+   await page.route('**/api/**',async route=>{
+    const request=route.request(),url=new URL(request.url());
+    if(url.pathname==='/api/payroll')return route.fulfill({json:{personnel:[{id:'P',fullName:'اپراتور آزمون',department:'مونتاژ',jobTitle:'اپراتور مونتاژ',isActive:1}],shifts:[{id:'S',name:'شیفت',code:'1',startTime:'07:00',endTime:'17:00',isActive:1}]}});
+    if(url.searchParams.has('optionsFor')){
+     requests.push(url.searchParams.get('recordMode'));
+     return route.fulfill({json:{active:true,routes:[{label:'ربات پوشر',title:'ربات پوشر',group:'main',parts:[],entityKey:'stapler:ربات پوشر'},{label:'تمیزکاری',title:'تمیزکاری',group:'packaging',parts:[],operationalInformationOnly:true}]}});
+    }
+    if(url.pathname==='/api/module-records'&&request.method()==='POST'){
+     posts.push(request.postDataJSON());return route.fulfill({status:422,json:{error:'کمبود آزمایشی؛ گردش ثبت نشد'}});
+    }
+    return route.fulfill({json:{definitions:[],records:[],items:[],products:[],warehouses:[],events:[],policy:{}}});
+   });
+   await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/tests/fixtures/assembly-module-form.html?actor=azizi');
+   await page.getByRole('heading',{name:'ثبت عملیاتی ماژول'}).waitFor();
+   await page.getByText(/پیش‌نویس قبلی روی این دستگاه محفوظ است/).waitFor();
+   assert.equal(await page.getByRole('group',{name:'نوع ثبت جدید'}).count(),0);
+   assert.equal(await page.getByRole('button',{name:'بازیابی پیش‌نویس',exact:true}).count(),0);
+   const form=page.locator('.module-form');
+   const product=form.locator('select').filter({has:page.locator('option[value="استپلر 60P"]')});
+   assert.equal(await product.inputValue(),'');
+   await product.selectOption('استپلر 60P');
+   const module=form.locator('select[name="moduleName"]');
+   await module.locator('option[value="تمیزکاری"]').waitFor({state:'attached'});
+   assert.deepEqual(await module.locator('option').evaluateAll(options=>options.map(option=>option.value)),['','ربات پوشر','تمیزکاری']);
+   await module.selectOption('ربات پوشر');
+   await form.locator('[data-personnel-picker="پرسنل"] .personnel-picker-trigger').click();
+   await page.locator('[data-personnel-id="P"]').click();
+   await form.locator('#module-total-count').fill('1');
+   await form.locator('#module-healthy-count').fill('1');
+   assert.equal(await form.locator('[name="notes"]').inputValue(),'');
+   await form.getByRole('button',{name:'ثبت نهایی فرم',exact:true}).click();
+   await page.getByText('کمبود آزمایشی؛ گردش ثبت نشد',{exact:true}).waitFor();
+   assert.deepEqual(requests,[null]);assert.equal(posts.length,1);
+   assert.equal(posts[0].recordMode,'operational');assert.equal(posts[0].totalCount,1);assert.equal(posts[0].inventoryPolicy,undefined);
+   assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).total,previousManual),99);
+   assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).fields.total,previousNative),99);
+  }finally{await page.close();}
+ });
+
 });
