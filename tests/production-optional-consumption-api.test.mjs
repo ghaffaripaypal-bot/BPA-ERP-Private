@@ -59,6 +59,24 @@ async function seedAvailable(f){
 }
 test('current API replays and edits historical applied module exactly once, including lost response',async t=>{const f=await fixture(t);await seedAvailable(f);const payload=modulePayload(),key=crypto.randomUUID(),r=await f.seedLegacy(payload,key);assert.equal(r.status,201,await r.clone().text());const b=await r.json();assert.equal(b.record.consumption.status,'applied');const initial=f.sql.prepare('SELECT SUM(quantity) q FROM inventory_movements WHERE reference_no=?').get(b.record.id).q;const replay=await f.post('module',payload,key);assert.equal((await replay.json()).record.id,b.record.id);assert.equal(f.sql.prepare('SELECT SUM(quantity) q FROM inventory_movements WHERE reference_no=?').get(b.record.id).q,initial);let edit=await f.post('module',{...payload,action:'update',id:b.record.id,expectedRevision:0,reason:'اصلاح تعداد آزمایشی',totalCount:3,healthyCount:3});assert.equal(edit.status,200,await edit.clone().text());let receipt=f.sql.prepare('SELECT * FROM production_consumption_receipts WHERE record_id=? ORDER BY revision DESC LIMIT 1').get(b.record.id);assert.equal(receipt.status,'applied');assert.equal(receipt.revision,3);const original=f.d1.batch.bind(f.d1);let once=true;f.d1.batch=async ss=>{const result=await original(ss);if(once&&ss.some(s=>s.query.includes('INSERT INTO operation_requests'))){once=false;throw Error('LOST APPLIED REPLY');}return result;};const lost=await f.post('module',{...payload,action:'update',id:b.record.id,expectedRevision:1,reason:'اصلاح با پاسخ گم‌شده',totalCount:4,healthyCount:4});assert.equal(lost.headers.get('Idempotency-Status'),'replayed');assert.equal(lost.status,200,await lost.clone().text());assert.equal((await lost.json()).id,b.record.id);assert.equal(f.sql.prepare('SELECT status FROM production_consumption_receipts WHERE record_id=? ORDER BY revision DESC LIMIT 1').get(b.record.id).status,'applied');f.d1.batch=original;f.race(()=>{throw Error('UNKNOWN BEFORE COMMIT');});const count=f.sql.prepare('SELECT COUNT(*) n FROM production_consumption_receipts').get().n,bad=await f.post('module',{...payload,action:'update',id:b.record.id,expectedRevision:2,reason:'اصلاح با خطای پیش از ثبت',totalCount:5,healthyCount:5});assert.equal(bad.status,500);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM production_consumption_receipts').get().n,count);});
 test('legacy optional helper persists truthful skipped receipt on concurrent shortage',async t=>{const f=await fixture(t);await seedAvailable(f);f.race(()=>f.sql.exec("UPDATE inventory_items SET current_qty=0 WHERE warehouse_id IN(SELECT id FROM warehouses WHERE code='WH-ASSEMBLY')"));const r=await f.seedLegacy(modulePayload());assert.equal(r.status,201,await r.clone().text());const b=await r.json();assert.equal(b.record.consumption.status,'skipped');assert.equal(b.record.consumption.reason,'concurrent_state_changed');assert.match(b.record.consumption.message,/هم‌زمان/);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM inventory_movements WHERE reference_no=?').get(b.record.id).n,0);});
+test('Azizi can only replay matching historical statistics requests and performs no writes',async t=>{
+ const f=await fixture(t),key=crypto.randomUUID(),requestKey=crypto.randomUUID(),payload={...modulePayload(),requestKey};
+ const saved=(await (await f.seedLegacy(payload,key)).json()).record;
+ f.sql.exec('CREATE TABLE IF NOT EXISTS module_request_keys (request_key TEXT PRIMARY KEY,payload_hash TEXT,user_id TEXT,record_id TEXT)');
+ f.sql.prepare('INSERT INTO module_request_keys VALUES(?,?,?,?)').run(requestKey,createHash('sha256').update(JSON.stringify(payload)).digest('hex'),f.state.user.id,saved.id);
+ f.d1.batch=async()=>{throw Error('Historical replay must be read-only');};
+ for(const header of [key,'']){
+  const replay=await f.post('module',payload,header);
+  assert.equal(replay.status,200,await replay.clone().text());
+  assert.equal((await replay.json()).record.id,saved.id);
+  const mismatch=await f.post('module',{...payload,notes:'different'},header);
+  assert.equal(mismatch.status,409,await mismatch.clone().text());
+ }
+ for(const [p,header] of [[modulePayload(),crypto.randomUUID()],[{...payload,action:'preview-inventory'},key],[{...payload,requestKey:crypto.randomUUID()},'']]){
+  const denied=await f.post('module',p,header);
+  assert.equal(denied.status,403,await denied.clone().text());
+ }
+});
 test('current API never retroconsumes a historical skipped receipt after stock becomes available',async t=>{
  const f=await fixture(t);await seedAvailable(f);f.sql.exec("UPDATE inventory_items SET current_qty=0 WHERE warehouse_id IN(SELECT id FROM warehouses WHERE code='WH-ASSEMBLY')");
  const payload=modulePayload(),key=crypto.randomUUID(),created=await f.seedLegacy(payload,key);assert.equal(created.status,201,await created.clone().text());const saved=(await created.json()).record;assert.equal(saved.consumption.status,'skipped');
@@ -79,6 +97,10 @@ test('conditional receipts obey actor/permission and closed month guards without
 
 test('separate valve press and packaging statistics do not consume stock',async t=>{
  const f=await fixture(t);
+ // New independent module statistics remain available to Yazdan. Azizi is
+ // covered separately by the operational-only and historical receipt tests.
+ f.sql.prepare('INSERT OR IGNORE INTO factory_users(id,username,display_name,role_title) VALUES(?,?,?,?)').run('usr-yazdan','test-yazdan','آزمون محلی',f.state.user.roleTitle);
+ f.state.user={...f.state.user,id:'usr-yazdan'};
  const product=f.products.find(p=>p.code==='STP-60P').name;
  f.sql.prepare("INSERT OR IGNORE INTO products(id,code,name) VALUES('LOCAL-TROCAR-10','LOCAL-TROCAR-10','تروکار 10 سینگل')").run();
  const options=async(name,mode='statistics_only')=>{

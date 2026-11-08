@@ -239,6 +239,28 @@ async function approvedModuleContext(d1:D1Database,productName:string,flow:{acti
 }
 
 const operationalModuleRequired=()=>Response.json({error:'ثبت جدید ماژول برای این حساب فقط با مسیر عملیاتی مجاز است.',code:'MODULE_OPERATIONAL_REQUIRED'},{status:403});
+const validModuleRequestKey=/^[a-zA-Z0-9-]{16,80}$/;
+async function moduleRequestHash(payload:Record<string,unknown>){
+ return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(payload))))).map(byte=>byte.toString(16).padStart(2,"0")).join("");
+}
+async function replayHistoricalModuleStatistics(request:Request,userId:string,payload:Record<string,unknown>){
+ if(payload.action!==undefined&&payload.action!=='create')return operationalModuleRequired();
+ const requestKey=String(payload.requestKey??'').trim();
+ if(!validModuleRequestKey.test(request.headers.get('Idempotency-Key')||requestKey))return operationalModuleRequired();
+ const d1=getRuntimeD1();
+ const replay=async({id}:{id:string})=>{
+  const record=await d1.prepare('SELECT * FROM module_records WHERE id=? AND record_mode=?').bind(id,RECORD_MODE_STATISTICS).first();
+  return record?Response.json({record:{...record,consumption:await readConsumption(d1,id)},replayed:true}):operationalModuleRequired();
+ };
+ const operation=await beginOperation(d1,request,userId,'module:create',payload);
+ return operation.run(async()=>{
+  if(!validModuleRequestKey.test(requestKey)||!await d1.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='module_request_keys'").first())return operationalModuleRequired();
+  const prior=await d1.prepare('SELECT user_id AS userId,payload_hash AS payloadHash,record_id AS id FROM module_request_keys WHERE request_key=?').bind(requestKey).first<{userId:string;payloadHash:string;id:string}>();
+  if(!prior)return operationalModuleRequired();
+  if(prior.userId!==userId||prior.payloadHash!==await moduleRequestHash(payload))return Response.json({error:'شناسه تکراری با اطلاعات متفاوت؛ فرم را بازبینی کنید.'},{status:409});
+  return replay(prior);
+ },replay);
+}
 async function operationalModuleOptions(d1:D1Database,productName:string){
  const products=(await d1.prepare('SELECT id,code,name,is_active AS isActive FROM products WHERE is_active=1').all<{id:string;code:string;name:string;isActive:number}>()).results;
  if(!assemblyModuleFamily(productName)||!activityProducts(products,{recordMode:'operational'}).some(product=>product.name===productName))return {active:false,routes:[]};
@@ -428,7 +450,7 @@ export async function POST(request: Request) {
     if(payload.recordMode!==undefined&&!['operational',RECORD_MODE_STATISTICS].includes(String(payload.recordMode)))return Response.json({error:'نوع ثبت معتبر نیست.'},{status:400});
     const statistics=payload.recordMode===RECORD_MODE_STATISTICS;
     if(requiresOperationalModuleEntry(user)){
-      if(statistics)return operationalModuleRequired();
+      if(statistics)return await replayHistoricalModuleStatistics(request,user.id,payload);
       if((String(payload.activityType??'').trim()||'production')==='production'&&(payload.productName||payload.moduleName)){
         const options=await operationalModuleOptions(getRuntimeD1(),String(payload.productName??'').trim());
         if(!options.routes.some((route:ModuleOption)=>normalizeFa(route.label)===normalizeFa(String(payload.moduleName??''))))return Response.json({error:'برای این محصول و ماژول مسیر عملیاتی مصوب وجود ندارد؛ ثبت انجام نشد.',code:'MODULE_OPERATIONAL_ROUTE_REQUIRED'},{status:422});
@@ -541,8 +563,8 @@ export async function POST(request: Request) {
     const dateError=actualDateError(text("workDate")||new Date().toISOString().slice(0,10));if(dateError)return Response.json({error:dateError},{status:400});
     const requestKey = text("requestKey");
     if (normalizeFa(text("productName")) === normalizeFa(STAPLER_PRODUCT.name) && !requestKey && !request.headers.get("Idempotency-Key")) return Response.json({error:"برای ثبت استپلر صفحه را تازه‌سازی کنید تا شناسه امن درخواست ایجاد شود."}, {status:400});
-    if (requestKey && !/^[a-zA-Z0-9-]{16,80}$/.test(requestKey)) return Response.json({error:"شناسه درخواست معتبر نیست."}, {status:400});
-    const payloadHash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(payload))))).map(byte => byte.toString(16).padStart(2,"0")).join("");
+    if (requestKey && !validModuleRequestKey.test(requestKey)) return Response.json({error:"شناسه درخواست معتبر نیست."}, {status:400});
+    const payloadHash = await moduleRequestHash(payload);
     if (requestKey) {
       const prior = await d1.prepare("SELECT payload_hash as payloadHash, user_id as userId, record_id as recordId FROM module_request_keys WHERE request_key = ?").bind(requestKey).first<{payloadHash:string; userId:string; recordId:string}>();
       if (prior) {
