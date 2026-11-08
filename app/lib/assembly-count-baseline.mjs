@@ -1,5 +1,5 @@
 import {payloadHash} from './operation-payload.mjs';
-import {canReadFlowReport} from './flow-report-policy.mjs';
+import {isAssemblyMaintenanceOwner} from './assembly-maintenance-policy.mjs';
 
 export class AssemblyCountBaselineError extends Error {
  constructor(code,status=409){super(code);this.status=status;this.code=code;}
@@ -16,7 +16,7 @@ function predicate(db,sql,...args){return db.prepare(`SELECT CASE WHEN (${sql}) 
 
 /** The approval is pinned server-side evidence, never accepted from the HTTP body. */
 async function inspect(db,user,payload,approval){
- if(!canReadFlowReport(user)||!nonempty(user.displayName))fail('OWNER_REQUIRED');
+ if(!isAssemblyMaintenanceOwner(user)||!nonempty(user.displayName))fail('OWNER_REQUIRED');
  if(!approval||approval.verifiedDayTehran!==today()||!/^[a-f0-9]{64}$/.test(approval.archiveSha256||'')||approval.archiveSha256!==approval.independentRestoreArchiveSha256||approval.integrity!=='ok'||approval.foreignKeyViolations!==0)fail('SAME_DAY_INDEPENDENT_BACKUP_REQUIRED');
  const m=payload?.manifest;
  if(!m||m.format!=='bpa-erp-approved-corrected-baseline-v1'||await payloadHash(m)!==approval.manifestSha256||m.sourceSha256!==approval.sourceSha256||m.zeroCountNo!==approval.zeroCountNo||m.warehouseId!==approval.warehouseId||m.documentDate!=='1405/08/14')fail('EXACT_APPROVED_MANIFEST_REQUIRED');

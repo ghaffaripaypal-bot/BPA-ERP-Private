@@ -2,7 +2,7 @@
 export const operationFields={delete:'canDelete',export:'canExport',print:'canPrint'};
 export const deleteScopes=new Set(['chat','bom','master-definitions','plan','module','forms','work-orders','injection-plan','cleanroom-requests','finance','payroll','leave','shift-definitions','qc-inspections','warehouse','warehouse:define','warehouse:access','warehouse:catalog','admin','admin:users','backup']);
 export const outputScopes=new Set(['daily-reports','ppc','module','plan','work-orders','production-dossier','progress','injection-plan','qc-inspections','nonconformities','bom','master-definitions','material-needs','warehouse','inventory-counts','cleanroom-requests','packaging','sterile-dispatch','transfer','purchase','finance','forms','reports','monthly-closing','consumption-variance','lot-traceability','performance','payroll','leave','shift-definitions','system-alerts','admin','backup','warehouse:stock','warehouse:history','warehouse:catalog','packaging:batches','packaging:authenticity','admin:roles','admin:users']);
-export function supportedOperation(scope,action){return action==='delete'?deleteScopes.has(scope):['export','print'].includes(action)&&outputScopes.has(scope);}
+export function supportedOperation(scope,action){return scope==='reports:flow'?action==='export':action==='delete'?deleteScopes.has(scope):['export','print'].includes(action)&&outputScopes.has(scope);}
 export const approvalDescriptions={
  purchase:'تأیید درخواست خرید؛ فقط مسئول مصوب این گردش، بدون انتقال مسئولیت با تغییر نقش.',
  'daily-reports':'بررسی گزارش و پاسخ مدیر؛ بدون امتیازدهی.',
@@ -23,7 +23,7 @@ export const apiScopes={
  warehouses:'warehouse','inventory-counts':'inventory-counts','inventory-adjustments':'inventory-counts','assembly-count-baseline':'inventory-counts','warehouse-transfers':'transfer','injection-material-requests':'warehouse:injection',
  'purchase-requests':'purchase','purchase-catalog':'purchase','purchase-minimum':'purchase','purchase-cleanroom-custody':'purchase',
  'packaging-batches':'packaging','physical-packaging':'packaging','ready-product-packaging':'packaging','sterile-dispatches':'sterile-dispatch',
- 'flow-report':'reports','audit-log':'reports','production-progress':'progress','production-kpis':'reports','tehran-monthly-cardex':'reports',
+ 'flow-report':'reports:flow','audit-log':'reports','production-progress':'progress','production-kpis':'reports','tehran-monthly-cardex':'reports',
  'material-needs':'material-needs','consumption-variance':'consumption-variance','lot-traceability':'lot-traceability','monthly-closing':'monthly-closing',
  'daily-reports':'daily-reports','manager-daily-log':'system-alerts','production-orders':'work-orders','production-plan-shortages':'material-needs',
  'assembly-opening':'warehouse','component-processing':'forms','nonconformities':'nonconformities','quality-releases':'qc-inspections',

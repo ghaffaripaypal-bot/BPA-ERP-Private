@@ -1,6 +1,7 @@
 import {getD1} from '../../../db';
 import {requireSessionUser} from '../../../db/auth';
-import {canReadFlowReport} from '../../lib/flow-report-policy.mjs';
+import {canReadFlowReport,canExportFlowReport} from '../../lib/flow-report-policy.mjs';
+import {isAssemblyMaintenanceOwner} from '../../lib/assembly-maintenance-policy.mjs';
 import {flowFilter,buildFlowReport} from '../../lib/flow-report.mjs';
 import {readFlowSnapshot} from '../../lib/flow-report-data.mjs';
 import {inspectAssemblyReservations,ReservationInspectionError} from '../../lib/assembly-reservation-inspection.mjs';
@@ -8,8 +9,9 @@ export async function GET(request:Request){
  const headers={'Cache-Control':'private, no-store'};
  try{
   const user=await requireSessionUser(request);
-  if(!canReadFlowReport(user))return Response.json({error:'گزارش تطبیق کل جریان فقط برای مدیر کارخانه فعال است.'},{status:403,headers});
+  if(!canReadFlowReport(user))return Response.json({error:'مجوز مشاهدهٔ گزارش تطبیق کل جریان فعال نیست.'},{status:403,headers});
   const query=new URL(request.url).searchParams,details=query.get('reservationDetails');
+  if((query.get('purpose')==='export'&&!canExportFlowReport(user))||(details!==null&&!isAssemblyMaintenanceOwner(user)))return Response.json({error:'مجوز این عملیات در گزارش فعال نیست.'},{status:403,headers});
   let scope;try{scope=flowFilter(query);}catch(error){return Response.json({error:error instanceof Error?error.message:'فیلتر معتبر نیست.'},{status:400,headers});}
   if(details!==null&&(details!=='assembly'||scope.from||scope.to||scope.product))return Response.json({error:'جزئیات رزرو مونتاژ فقط از تصویر کامل و بدون فیلتر خوانده می‌شود.'},{status:400,headers});
   const snapshot=await readFlowSnapshot(getD1(),scope);

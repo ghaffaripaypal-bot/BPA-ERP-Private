@@ -1,8 +1,8 @@
 import {operationRows,mergeOperationRows} from './access-operations.mjs';
 import {operationFields} from '../app/lib/access-operations.mjs';
-import {AuthUser,hasRolePermission,assignedPermissionsForUser,permissionsForUser} from './auth';
+import {AuthUser,hasRolePermission,assignedPermissionsForUser,permissionsForUser,isSystemOwner} from './auth';
 import {getRuntimeD1} from './runtime-schema';
-import {accessScopeIds,validateAccessRows,resolveAccess,permissionAllows} from '../app/lib/access-policy.mjs';
+import {accessScopeIds,flowReportScope,validateAccessRows,resolveAccess,permissionAllows} from '../app/lib/access-policy.mjs';
 type AccessRow={viewId:string;canView:number;canRecord:number;canEdit:number;canApprove:number;canDelete?:number;canExport?:number;canPrint?:number};
 type Subject={kind:'role'|'user';id:string};
 async function target(manager:AuthUser,kind:string,id:string,action:'view'|'edit') {
@@ -34,7 +34,8 @@ export async function readDetailedAccess(manager:AuthUser,kind:string,id:string)
  const revision=Number((batch[1].results[0] as {revision?:number}|undefined)?.revision||0);
 
  return {subject,roleTitle:kind==='role'?id:user!.roleTitle,displayName:kind==='role'?id:user!.displayName,rows,revision,
-  baseline,effective:resolveAccess(kind==='role'?id:user!.roleTitle,kind==='role'?rows:baseline,kind==='role'?[]:rows),scopeIds:accessScopeIds};
+  baseline,effective:resolveAccess(kind==='role'?id:user!.roleTitle,kind==='role'?rows:baseline,kind==='role'?[]:rows),scopeIds:accessScopeIds,
+  canManageFlowReportGrant:kind==='user'&&isSystemOwner(manager)};
 }
 export async function saveDetailedAccess(manager:AuthUser,payload:{kind?:unknown;id?:unknown;rows?:unknown;revision?:unknown;reason?:unknown}) {
  const kind=String(payload.kind||''),id=String(payload.id||'');
@@ -43,6 +44,12 @@ export async function saveDetailedAccess(manager:AuthUser,payload:{kind?:unknown
  const rows=validateAccessRows(payload.rows) as AccessRow[];
  const before=await readDetailedAccess(manager,kind,id);
  if(before.revision!==payload.revision)throw new Error('ACCESS_CHANGED');
+ const flowGrant=(entries:AccessRow[])=>{
+  const row=entries.find(item=>item.viewId===flowReportScope);
+  return row?[Number(Boolean(row.canView)),Number(Boolean(row.canExport))].join(':'):'';
+ };
+ if(kind==='role'&&flowGrant(rows))throw new Error('مجوز گزارش تطبیق جریان به کاربر مشخص داده می‌شود.');
+ if(kind==='user'&&!before.canManageFlowReportGrant&&flowGrant(rows)!==flowGrant(before.rows))throw new Error('FORBIDDEN');
  const d1=getRuntimeD1();
  const ownTarget=kind==='user'?id===manager.id:id===manager.roleTitle;
  if(ownTarget) {

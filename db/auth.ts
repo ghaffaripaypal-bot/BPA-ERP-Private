@@ -2,7 +2,7 @@ import {operationRows,mergeOperationRows} from './access-operations.mjs';
 import {enforceRequestOperation} from '../app/lib/access-operations.mjs';
 import { CURRENT_PASSWORD_POLICY_VERSION, evaluateNewPassword, passwordPolicyErrorPayload } from "../app/lib/password-policy.mjs";
 import {monthlyPlanPermission} from "../app/lib/monthly-plan-policy.mjs";
-import {accessParent, permissionAllows, resolveAccess} from "../app/lib/access-policy.mjs";
+import {accessParent, flowReportScope, isUserOnlyAccessScope, permissionAllows, resolveAccess} from "../app/lib/access-policy.mjs";
 import { getRuntimeD1 } from "./runtime-schema";
 import {sessionRequestMetadata} from './session-management.mjs';
 import { writeAudit } from "./audit";
@@ -96,7 +96,9 @@ export async function assignedPermissionsForUser(user:Pick<AuthUser,'id'|'displa
 }
 
 export async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'roleTitle'>, existing?:RolePermission[], includeOverrides=true):Promise<RolePermission[]> {
-  const base = mergeOperationRows(await assignedPermissionsForUser(user,existing),await operationRows(getRuntimeD1(),'role',user.roleTitle));
+  const base = mergeOperationRows(await assignedPermissionsForUser(user,existing),await operationRows(getRuntimeD1(),'role',user.roleTitle)).filter((row:RolePermission)=>!isUserOnlyAccessScope(row.viewId));
+  // Preserve the existing owner report while allowing a configured personal grant or denial to take precedence.
+  if(isSystemOwner(user))base.push({roleTitle:user.roleTitle,viewId:flowReportScope,canView:1,canRecord:0,canEdit:0,canApprove:0,canExport:1});
   // Invalid audit-role assignments remain closed, including personal overrides.
   if(user.roleTitle===QA_ROLE_TITLE && !isQaOwner(user))return resolveAccess(user.roleTitle,base);
   const overrides=includeOverrides?(await getRuntimeD1().prepare(`SELECT view_id as viewId,can_view as canView,can_record as canRecord,can_edit as canEdit,can_approve as canApprove FROM user_permission_overrides WHERE user_id=?`).bind(user.id).all<RolePermission>()).results:[];

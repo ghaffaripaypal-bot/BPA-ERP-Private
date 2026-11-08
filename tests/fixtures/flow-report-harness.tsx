@@ -13,5 +13,6 @@ window.fetch=async(input,init={})=>{
  if(u.pathname==='/api/workflow-records')return Response.json({records:[],nextCursor:null});
  throw Error('Unexpected report source '+u.pathname);
 };
-const user={id:new URLSearchParams(location.search).get('user')||'usr-milad-zamani',roleTitle:'مدیر کارخانه',permissions:[{viewId:'reports',canView:1}]};
+const id=new URLSearchParams(location.search).get('user')||'usr-milad-zamani';
+const user={id,roleTitle:'مدیر کارخانه',permissions:[{viewId:'reports',canView:1},...(['usr-milad-zamani','flow-viewer'].includes(id)?[{viewId:'reports:flow',canView:1,canExport:Number(id==='usr-milad-zamani')}]:[])]};
 createRoot(document.getElementById('root')!).render(<main className="content" style={{maxWidth:1200,margin:'auto',padding:12}}><ManagementReportsView initialTab="flow" currentUser={user} records={[]} plans={[]} workflowRecords={[]} items={[]} movements={[]} purchaseRequests={[]} warehouses={[]}/></main>);

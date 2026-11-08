@@ -3,7 +3,8 @@ import {ReportChart} from './ReportChart';
 import {ReportSourceLink} from './ReportSourceLink';
 import {useEffect,useState,type ComponentType} from 'react';
 import {flowFilter,flowReportSheets,type FlowReport,type FlowMetric,type FlowEvidence} from '../lib/flow-report.mjs';
-import {canReadFlowReport} from '../lib/flow-report-policy.mjs';
+import {canReadFlowReport,canExportFlowReport} from '../lib/flow-report-policy.mjs';
+import type {FactoryUser} from './workspaces/WorkspaceTypes';
 import {downloadErpWorkbook} from '../lib/erp-workbook.mjs';
 import {pushAppLocation} from '../lib/app-history.mjs';
 import {formatReportInstant} from '../lib/report-time.mjs';
@@ -13,7 +14,7 @@ const labels:Record<string,string>={inputConsumption:'مصرف ورودیِ آم
 const fmt=(n:number|null)=>n===null?'نامشخص':n.toLocaleString('fa-IR',{maximumFractionDigits:6});
 function Metric({value}:{value:FlowMetric}){return <span className={`flow-metric ${value.state}`} title={value.reason}>{value.state==='not_applicable'?'کاربرد ندارد':fmt(value.value)}{value.unit&&value.value!==null&&<small> {value.unit}</small>}{value.reason&&value.value===null&&<small className="flow-reason">{value.reason}</small>}</span>;}
 function Evidence({rows}:{rows:FlowEvidence[]}){return <div className="flow-table-scroll"><table><thead><tr><th>مرحله / سند</th><th>محصول یا قطعه</th><th>تاریخ مرحله</th><th>مقدار و واحد</th><th>وضعیت / علت</th></tr></thead><tbody>{rows.map((e,i)=><tr key={e.stage+e.sourceId+i}><td>{labels[e.stage]||e.stage}<br/><bdi>{e.document}</bdi><small className="flow-reason"><bdi>{e.sourceId}</bdi></small></td><td>{e.productName||'نامشخص'}</td><td><bdi>{e.date||'نامشخص'}</bdi></td><td>{fmt(e.quantity)} {e.unit}</td><td>{e.status}<small className="flow-reason">{e.reason}</small></td></tr>)}{!rows.length&&<tr><td colSpan={5}>در این بازه سند مرتبط ثبت نشده است.</td></tr>}</tbody></table></div>;}
-export function FlowReconciliationReport({user,DatePicker}:{user?:{id:string};DatePicker:Picker}){
+export function FlowReconciliationReport({user,DatePicker}:{user?:Pick<FactoryUser,'id'|'roleTitle'|'permissions'>;DatePicker:Picker}){
  const allowed=canReadFlowReport(user),initial=()=>{try{return flowFilter(new URLSearchParams(typeof location==='undefined'?'':location.search));}catch{return {from:'',to:'',product:''};}};
  const [scope,setScope]=useState(initial),[draft,setDraft]=useState(initial),[report,setReport]=useState<FlowReport|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[reload,setReload]=useState(0),[filterError,setFilterError]=useState(''),[exportError,setExportError]=useState('');
  const [choices,setChoices]=useState<string[]>([]);
@@ -25,9 +26,20 @@ export function FlowReconciliationReport({user,DatePicker}:{user?:{id:string};Da
  useEffect(()=>{const restore=()=>{const value=initial();setDraft(value);setScope(value);};window.addEventListener('popstate',restore);return()=>window.removeEventListener('popstate',restore);},[]);
  if(!allowed)return null;
  const apply=(next=draft)=>{try{const valid=flowFilter(new URLSearchParams(next));setFilterError('');setScope(valid);setDraft(valid);const url=new URL(location.href);url.searchParams.set('report','flow');for(const [key,value]of Object.entries(valid))value?url.searchParams.set(key,value):url.searchParams.delete(key);pushAppLocation(history.state,'',url.pathname+url.search);}catch(e){setFilterError(e instanceof Error?e.message:'بازه معتبر نیست.');}};
- const exportAll=async()=>{if(!report)return;setExportError('');try{const XLSX=await import('xlsx-js-style'),book=XLSX.utils.book_new();for(const sheet of flowReportSheets(report))XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet(sheet.rows),sheet.name);await downloadErpWorkbook(XLSX,book,'BPA-flow-reconciliation.xlsx');}catch{setExportError('ساخت اکسل انجام نشد؛ دوباره تلاش کنید.');}};
+ const exportAll=async()=>{
+  if(!report||!canExportFlowReport(user))return;
+  setExportError('');
+  try{
+   const response=await fetch('/api/flow-report?'+new URLSearchParams({...scope,purpose:'export'}),{cache:'no-store'});
+   const payload=await response.json();
+   if(!response.ok)throw Error(payload.error||'دریافت خروجی گزارش انجام نشد.');
+   const XLSX=await import('xlsx-js-style'),book=XLSX.utils.book_new();
+   for(const sheet of flowReportSheets(payload.report))XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet(sheet.rows),sheet.name);
+   await downloadErpWorkbook(XLSX,book,'BPA-flow-reconciliation.xlsx');
+  }catch(error){setExportError(error instanceof Error?error.message:'ساخت اکسل انجام نشد؛ دوباره تلاش کنید.');}
+ };
  return <section className="flow-report" dir="rtl" role="tabpanel" id="report-panel-flow" aria-labelledby="report-tab-flow">
-  <div className="flow-title"><div><h2>تطبیق کل جریان</h2><p>برنامه و وضعیت کل عمر دستور، فعالیت مستند بازه و موجودی کنونی، هر کدام با دامنهٔ جدا.</p></div><button type="button" className="secondary" disabled={loading||!!error||!report} onClick={()=>void exportAll()}>اکسل تمام شواهد</button></div>
+  <div className="flow-title"><div><h2>تطبیق کل جریان</h2><p>برنامه و وضعیت کل عمر دستور، فعالیت مستند بازه و موجودی کنونی، هر کدام با دامنهٔ جدا.</p></div>{canExportFlowReport(user)&&<button type="button" className="secondary" disabled={loading||!!error||!report} onClick={()=>void exportAll()}>اکسل تمام شواهد</button>}</div>
   <div className="panel flow-filters no-print"><DatePicker label="شروع بازه" name="flowFrom" value={draft.from} onChange={from=>setDraft({...draft,from})}/><DatePicker label="پایان بازه" name="flowTo" value={draft.to} onChange={to=>setDraft({...draft,to})}/><label>محصول<select name="flowProduct" value={draft.product} onChange={e=>setDraft({...draft,product:e.target.value})}><option value="">همه محصولات</option>{[...new Set([...choices,...(draft.product?[draft.product]:[])])].map(p=><option key={p}>{p}</option>)}</select></label><div className="row-actions"><button type="button" onClick={()=>apply()}>اعمال فیلتر جریان</button><button type="button" className="secondary" onClick={()=>apply({from:'',to:'',product:''})}>پاک‌کردن فیلتر جریان</button><button type="button" className="secondary" disabled={loading} onClick={()=>setReload(n=>n+1)}>تازه‌سازی جریان</button></div></div>
   {filterError&&<p role="alert" className="form-error">{filterError}</p>}{exportError&&<p role="alert" className="form-error">{exportError}</p>}
   <details open className="panel flow-legend"><summary>مسئول هر مرحله</summary><ol><li>مدیر: برنامهٔ خصوصی؛ عبدلی: تفکیک و ابلاغ دستور</li><li>یزدان: تأیید تزریق؛ عارف‌نیا: اجرا؛ قوام‌زاده: تحویل مواد</li><li>واحدی: فقط قطعات کلین‌روم و تحویل به مونتاژ</li><li>یزدان / عزیزی: مونتاژ و اعلام تولید</li><li>دانش: دریافت شمارشی محصول و بسته‌بندی</li><li>قوام‌زاده: محصول نهایی و خروج استریل</li></ol></details>

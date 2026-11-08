@@ -5,10 +5,11 @@ import {readFileSync} from 'node:fs';
 import {flowFixture} from './fixtures/flow-report-data.mjs';
 
 const moduleUrl=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
-let reads=0,user={id:'usr-milad-zamani'},snapshot;
+const flowUser=(id,canExport=0)=>({id,roleTitle:'مدیر',permissions:[{viewId:'reports',canView:1},{viewId:'reports:flow',canView:1,canExport}]});
+let reads=0,user=flowUser('usr-milad-zamani',1),snapshot;
 globalThis.__reservationReadTest={get user(){return user;},get snapshot(){reads++;return structuredClone(snapshot);}};
 function fixture(){
-  reads=0;user={id:'usr-milad-zamani'};snapshot=flowFixture();
+  reads=0;user=flowUser('usr-milad-zamani',1);snapshot=flowFixture();
   snapshot.warehouses.push({id:'A',code:'WH-ASSEMBLY',name:'مونتاژ آزمون',is_active:1});
   snapshot.items.push({id:'A1',warehouse_id:'A',catalog_item_id:'C',item_name:'قطعه آزمون',unit:'عدد',current_qty:20});
   snapshot.catalog=[{id:'C',code:'PART-TEST',name:'قطعه آزمون',base_unit:'عدد',is_active:1}];
@@ -36,6 +37,16 @@ test('owner receives report and exact reservation identities from one existing s
 test('normal report output remains unchanged and does not disclose detailed bindings by default',async()=>{
   fixture();const response=await(await route()).GET(new Request('http://test/api/flow-report'));
   const result=await response.json();assert.equal(response.status,200);assert.ok(result.report);assert.equal('reservationInspection' in result,false);assert.equal(reads,1);
+});
+test('delegated report view does not grant export or reservation inspection',async()=>{
+  fixture();const api=await route();
+  user=flowUser('delegate');
+  assert.equal((await api.GET(new Request('http://test/api/flow-report?purpose=export'))).status,403);
+  assert.equal((await api.GET(new Request('http://test/api/flow-report?reservationDetails=assembly'))).status,403);
+  assert.equal(reads,0);
+  assert.equal((await api.GET(new Request('http://test/api/flow-report'))).status,200);
+  user=flowUser('delegate',1);
+  assert.equal((await api.GET(new Request('http://test/api/flow-report?purpose=export'))).status,200);
 });
 
 test('anonymous and other broad roles cannot read bindings or trigger any business read',async()=>{

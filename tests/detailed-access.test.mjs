@@ -60,6 +60,27 @@ test('missing scopes inherit, explicit denial cascades, production planning ceil
  permissions=policy.resolveAccess('مسئول',[grant('warehouse',{canView:0})],[grant('warehouse:in')]);
  assert.equal(policy.permissionAllows({roleTitle:'مسئول',permissions},'warehouse:in'),false);
 });
+test('flow report uses protected personal grants while preserving owner access and independent export',async()=>{
+ const f=await fixture();try{
+  const scope=policy.flowReportScope;
+  const row=grant(scope,{canRecord:0,canEdit:0,canApprove:0,canExport:0});
+  assert.equal(await f.auth.hasRolePermission(f.owner,scope,'export'),true);
+  assert.equal(await f.auth.hasRolePermission(await f.user('peer'),scope),false);
+  const role=await f.access.readDetailedAccess(f.owner,'role','بسته‌بندی');
+  await assert.rejects(f.access.saveDetailedAccess(f.owner,{kind:'role',id:'بسته‌بندی',revision:role.revision,rows:[...role.rows,row]}),/کاربر مشخص/);
+  const peer=await f.user('peer'),subject=await f.access.readDetailedAccess(f.owner,'user','usr-danesh');
+  assert.equal((await f.access.readDetailedAccess(peer,'user','usr-danesh')).canManageFlowReportGrant,false);
+  await assert.rejects(f.access.saveDetailedAccess(peer,{kind:'user',id:'usr-danesh',revision:subject.revision,rows:[...subject.rows,row]}),/FORBIDDEN/);
+  const saved=await f.access.saveDetailedAccess(f.owner,{kind:'user',id:'usr-danesh',revision:subject.revision,rows:[...subject.rows,row]});
+  const user=await f.user('usr-danesh');
+  assert.equal(await f.auth.hasRolePermission(user,scope),true);
+  assert.equal(await f.auth.hasRolePermission(user,scope,'export'),false);
+  await assert.rejects(f.access.saveDetailedAccess(peer,{kind:'user',id:'usr-danesh',revision:saved.revision,rows:subject.rows}),/FORBIDDEN/);
+  await f.access.saveDetailedAccess(f.owner,{kind:'user',id:'usr-danesh',revision:saved.revision,rows:subject.rows});
+  assert.equal(await f.auth.hasRolePermission(await f.user('usr-danesh'),scope),false);
+  assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='KEEP'").get().n,555);
+ }finally{f.sql.close();}
+});
 test('warehouse stock grant leaves every other effective permission unchanged when the role has no warehouse subsections',async()=>{
  const f=await fixture();
  try {

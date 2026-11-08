@@ -6,8 +6,11 @@ export const mainAccessViews = ['dashboard','daily-reports','chat','ppc','module
 export const accessSections = {
  warehouse: [['stock','موجودی انبار'],['in','ورود به انبار'],['out','خروج و تحویل'],['return','برگشت به انبار'],['injection','درخواست مواد تزریق'],['history','گردش و سوابق'],['suggestions','پیشنهادهای تولید و QC'],['catalog','کالاها و لیبل‌ها'],['define','تعریف انبارها'],['import','ورود اولیه اکسل'],['access','دسترسی انبارها']],
  packaging: [['batches','ثبت بسته‌بندی محصول نهایی'],['authenticity','درخواست و چاپ برچسب اصالت']],
+ reports: [['flow','تطبیق کل جریان']],
  admin: [['roles','نقش‌ها و مجوزها'],['users','کاربران و استثنای دسترسی']]
 };
+export const flowReportScope='reports:flow';
+export const isUserOnlyAccessScope=id=>id===flowReportScope;
 export const accessScopeIds = [...mainAccessViews,...Object.entries(accessSections).flatMap(([parent,rows])=>rows.map(([id])=>parent+':'+id))];
 export const emptyAccess = {canView:0,canRecord:0,canEdit:0,canApprove:0,canDelete:0,canExport:0,canPrint:0};
 export function accessParent(id) {return String(id).split(':')[0];}
@@ -15,6 +18,7 @@ export function accessParent(id) {return String(id).split(':')[0];}
 // existing path without granting inventory movement or warehouse administration.
 function scopeBase(rows,id) {
  const root=rows.find(r=>r.viewId===accessParent(id));
+ if(id===flowReportScope)return {...emptyAccess,canView:root?.canView,canExport:root?.canView};
  if(id!=='warehouse:injection')return root;
  const forms=rows.find(r=>r.viewId==='forms');
  return {...root,canView:Number(Boolean(root?.canView||forms?.canView)),canRecord:Number(Boolean((root?.canView&&root?.canRecord)||(forms?.canView&&forms?.canRecord)))};
@@ -24,7 +28,7 @@ export function scopeFields(id) {
  'dashboard':['canView'],'chat':['canView','canRecord','canEdit'],'daily-reports':['canView','canRecord','canApprove'],
  'leave':['canView','canRecord','canEdit'],'shift-definitions':['canView','canRecord','canEdit'],
  'admin':['canView','canEdit'],'backup':['canView','canRecord','canApprove'],
- 'system-alerts':['canView'],'reports':['canView'],'performance':['canView'],'material-needs':['canView'],'lot-traceability':['canView'],'consumption-variance':['canView'],
+ 'system-alerts':['canView'],'reports':['canView'],[flowReportScope]:['canView'],'performance':['canView'],'material-needs':['canView'],'lot-traceability':['canView'],'consumption-variance':['canView'],
  'warehouse:stock':['canView','canEdit'],'warehouse:in':['canView','canRecord'],'warehouse:out':['canView','canRecord'],'warehouse:return':['canView','canRecord'],
  'warehouse:history':['canView','canEdit'],'warehouse:suggestions':['canView'],'warehouse:catalog':['canView','canRecord','canEdit'],
  'warehouse:define':['canView','canRecord','canEdit'],'warehouse:import':['canView','canRecord'],'warehouse:access':['canView','canEdit'],
@@ -40,7 +44,7 @@ export function permissionAllows(user,id,action='view') {
  if(!roleAllowsView(user.roleTitle,parent))return false;
  const rows=user.permissions||[];
  const root=scopeBase(rows,id);
- const row=rows.find(r=>r.viewId===id)||root;
+ const row=rows.find(r=>r.viewId===id)||(isUserOnlyAccessScope(id)?emptyAccess:root);
  const field={view:'canView',record:'canRecord',edit:'canEdit',approve:'canApprove',...operationFields}[action];
  if(!field||(operationFields[action]&&!supportedOperation(id,action)))return false;
  return Boolean(root?.canView && row?.canView && root?.[field] && row?.[field]);
@@ -53,7 +57,7 @@ export function resolveAccess(roleTitle,base,overrides=[]) {
  const roots=mainAccessViews.map(viewId=>({roleTitle,viewId,...emptyAccess,...source.get(viewId)}));
  return [...roots,...accessScopeIds.filter(id=>id.includes(':')).map(viewId=>{
    const root=scopeBase(roots,viewId);
-   const requested=source.get(viewId)||root;
+   const requested=source.get(viewId)||(isUserOnlyAccessScope(viewId)?emptyAccess:root);
    return {roleTitle,viewId,...Object.fromEntries(accessFields.map(field=>[field,Number(Boolean(root?.canView && root?.[field] && requested?.canView && requested?.[field]))]))};
  })].map(row=>{
    if(!roleAllowsView(roleTitle,accessParent(row.viewId)))return {...row,...emptyAccess};

@@ -1,5 +1,5 @@
 import {inspectAssemblyReservations,ReservationInspectionError} from './assembly-reservation-inspection.mjs';
-import {canReadFlowReport} from './flow-report-policy.mjs';
+import {isAssemblyMaintenanceOwner} from './assembly-maintenance-policy.mjs';
 
 const fail=code=>new ReservationInspectionError(code);
 const explicitIds=value=>Array.isArray(value)&&value.length>0&&value.every(id=>typeof id==='string'&&id.length>0)&&new Set(value).size===value.length;
@@ -16,7 +16,7 @@ function exactRow(db,table,row){
  * No HTTP route imports this helper. No order cancellation is performed.
  */
 export async function prepareSelectedAssemblyReservationRelease(db,snapshot,request,user){
-  if(!canReadFlowReport(user)||!user.displayName)throw new ReservationInspectionError('OWNER_REQUIRED',403);
+  if(!isAssemblyMaintenanceOwner(user)||!user.displayName)throw new ReservationInspectionError('OWNER_REQUIRED',403);
   if(!explicitIds(request?.reservationIds)||!explicitIds(request?.targetItemIds)||typeof request.reason!=='string'||request.reason.trim().length<5)throw fail('EXPLICIT_RESERVATION_ITEM_IDS_AND_REASON_REQUIRED');
   const inspection=await inspectAssemblyReservations(snapshot);
   const warehouseId=inspection.warehouse.id;

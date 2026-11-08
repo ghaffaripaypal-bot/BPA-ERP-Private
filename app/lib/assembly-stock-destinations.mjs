@@ -1,4 +1,4 @@
-import {canReadFlowReport} from './flow-report-policy.mjs';
+import {isAssemblyMaintenanceOwner} from './assembly-maintenance-policy.mjs';
 
 export class AssemblyDestinationError extends Error {
   constructor(code,status=409){super(code);this.name='AssemblyDestinationError';this.status=status;}
@@ -14,7 +14,7 @@ const conflict="json('ASSEMBLY_DESTINATION_CONFLICT')";
  * idempotent operation. A subsequent correction supplies counted quantities.
  */
 export async function prepareAssemblyStockDestinations(db,snapshot,request,user){
-  if(!canReadFlowReport(user)||!text(user.displayName))throw new AssemblyDestinationError('OWNER_REQUIRED',403);
+ if(!isAssemblyMaintenanceOwner(user)||!text(user.displayName))throw new AssemblyDestinationError('OWNER_REQUIRED',403);
   if(!snapshot||['warehouses','catalog','items'].some(k=>!Array.isArray(snapshot[k])))fail('COMPLETE_DESTINATION_SNAPSHOT_REQUIRED');
   for(const key of ['warehouses','catalog','items'])if(new Set(snapshot[key].map(r=>r.id)).size!==snapshot[key].length||snapshot[key].some(r=>!text(r.id)))fail('DUPLICATE_OR_MISSING_SNAPSHOT_ID');
   const wh=snapshot.warehouses.filter(w=>w.id===request?.warehouseId&&w.code==='WH-ASSEMBLY'&&w.is_active===1);

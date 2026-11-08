@@ -1,6 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {buildFlowReport,flowReportSheets,flowFilter} from '../app/lib/flow-report.mjs';
 import {canReadFlowReport} from '../app/lib/flow-report-policy.mjs';
+import {permissionAllows,resolveAccess} from '../app/lib/access-policy.mjs';
 import {flowFixture} from './fixtures/flow-report-data.mjs';
 const scope={from:'1405/08/01',to:'1405/08/02',product:''};
 test('flow distinguishes lifetime30/remaining70 from period10 and real receipts9 packing8 FG8 without join multiplication',()=>{
@@ -21,7 +22,21 @@ test('ready product is packing-only and product filter still includes unrelated 
  const r=buildFlowReport(d,{...scope,product:'هندل'});assert.equal(r.orders.length,0);assert.equal(r.ready.length,1);assert.equal(r.ready[0].stages.assembly.state,'not_applicable');assert.equal(r.ready[0].stages.packing.value,10);assert.equal(r.totals.declaration.value,0);
 });
 test('filter normalizes both numeral sets, rejects reversed/invalid dates, policy denies broad roles and Abdoli',()=>{
- assert.equal(flowFilter(new URLSearchParams({from:'۱۴۰۵/۰۸/۰۱',to:'١٤٠٥/٠٨/٠٢'})).from,'1405/08/01');assert.throws(()=>flowFilter(new URLSearchParams({from:'1405/08/02',to:'1405/08/01'})));assert.throws(()=>flowFilter(new URLSearchParams({from:'invalid'})));for(const id of ['usr-abdoli','usr-danesh','admin',''])assert.equal(canReadFlowReport({id,roleTitle:'مدیر',permissions:[{viewId:'reports',canView:1}]}),false);assert.equal(canReadFlowReport({id:'usr-milad-zamani'}),true);
+ assert.equal(flowFilter(new URLSearchParams({from:'۱۴۰۵/۰۸/۰۱',to:'١٤٠٥/٠٨/٠٢'})).from,'1405/08/01');assert.throws(()=>flowFilter(new URLSearchParams({from:'1405/08/02',to:'1405/08/01'})));assert.throws(()=>flowFilter(new URLSearchParams({from:'invalid'})));for(const id of ['usr-abdoli','usr-danesh','admin',''])assert.equal(canReadFlowReport({id,roleTitle:'مدیر',permissions:[{viewId:'reports',canView:1}]}),false);
+});
+test('flow report grants are explicit, independent of broad reports export, and intersect with parent visibility',()=>{
+ const parent={viewId:'reports',canView:1,canExport:0};
+ const explicit={viewId:'reports:flow',canView:1,canExport:1};
+ const user=(id,permissions)=>({id,roleTitle:'مدیر',permissions});
+ assert.equal(canReadFlowReport(user('first',[parent])),false);
+ assert.equal(canReadFlowReport(user('usr-milad-zamani',[parent])),false);
+ for(const id of ['first','second']){
+  const permissions=resolveAccess('مدیر',[parent],[explicit]);
+  assert.equal(canReadFlowReport(user(id,permissions)),true);
+  assert.equal(permissionAllows(user(id,permissions),'reports:flow','export'),true);
+  assert.equal(permissionAllows(user(id,permissions),'reports:flow','print'),false);
+ }
+ assert.equal(canReadFlowReport(user('first',resolveAccess('مدیر',[{...parent,canView:0}],[explicit]))),false);
 });
 test('actual injection and processing retain explicit single-order link, kg independent, shared requests counted once',()=>{
  const d=flowFixture();d.programs=[{id:'PR',product_name:'تروکار تست',part_name:'قطعه',target_count:100,start_date:'1405/08/01'}];d.injectionLinks=[{program_row_id:'PR',order_id:'O'}];d.materialLinks=[{request_id:'IR',program_row_id:'PR'}];d.materialRequests=[{id:'IR',request_no:'IM1',request_date:'1405/08/01',delivered_kg:2,consumed_kg:1}];d.injections=[{id:'IW',injection_material_request_id:'IR',product_name:'قطعه',work_date:'1405/08/01',accepted_count:40,repaired_count:0,scrap_count:3,material_kg:1,result:'pending_qc'}];d.releases.push({id:'IQ',release_no:'QI',source_type:'injection',source_record_id:'IW',item_name:'قطعه',unit:'عدد',quantity:40,status:'received',target_warehouse_id:'CLEAN'});d.items.push({id:'IPART',warehouse_id:'CLEAN',unit:'عدد',current_qty:38});d.movements.push({id:'IMOV',reference_no:'QI',warehouse_id:'CLEAN',item_id:'IPART',unit:'عدد',quantity:38,movement_type:'in',movement_date:'1405/08/01'});d.processing=[{release_id:'IQ',received_quantity:38,scrap_quantity:2,created_at:'2026-10-23 08:00:00'}];
