@@ -195,13 +195,32 @@ test("requester visibility is preserved on purchase lists, details, history and 
   assert.equal((await f.request("purchase-receipts/pr4")).status, 404);
 });
 
-for (const [userId, username, ids] of [["usr-saghian", "saghian", ["pr1", "pr3", "pr4"]], ["usr-ghavamzadeh", "ghavamzadeh", ["pr1", "pr4"]], ["alias", "saghian", ["pr1", "pr3", "pr4"]]]) {
+for (const [userId, username, ids] of [["usr-saghian", "saghian", ["pr1", "pr3", "pr4"]], ["usr-ghavamzadeh", "ghavamzadeh", ["pr1", "pr4"]], ["alias", "saghian", ["pr1"]]]) {
   test(`purchase operational account ${userId}/${username} only sees existing allowed statuses`, async () => {
     const f = await fixture({ userId, username, roleTitle: "خرید", managePurchase: false });
     assert.deepEqual((await (await f.request("purchase-requests")).json()).data.map((row) => row.id), ids);
     assert.equal((await f.request("purchase-requests/pr2/history")).status, 404);
   });
 }
+
+test("bearer purchase stage grants retain lifecycle scope and require an authorized token and section", async()=>{
+  const f=await fixture({userId:'delegated',username:'delegated',roleTitle:'خرید',managePurchase:false});
+  const seed=(db,update)=>{db.exec('PRAGMA query_only=OFF');try{update();}finally{db.exec('PRAGMA query_only=ON');}};
+  const put=f.db.prepare('INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve) VALUES(?,?,?,0,0,0)');
+  seed(f.db,()=>put.run('delegated','purchase:buy',1));
+  const ids=async()=>((await (await f.request('purchase-requests')).json()).data.map(row=>row.id));
+  assert.deepEqual(await ids(),['pr1','pr3','pr4']);
+  assert.equal((await f.request('purchase-requests/pr2/history')).status,404);
+  seed(f.db,()=>f.db.prepare("UPDATE user_permission_overrides SET can_view=0 WHERE view_id='purchase:buy'").run());
+  assert.deepEqual(await ids(),['pr1']);
+  seed(f.db,()=>put.run('delegated','purchase:decision',1));
+  assert.equal((await f.request('purchase-requests/pr2/history')).status,200);
+  seed(f.db,()=>put.run('delegated','purchase',0));
+  assert.deepEqual(await ids(),[]);
+  const noTokenScope=await fixture({userId:'delegated',username:'delegated',roleTitle:'خرید',managePurchase:false,scopes:['production:read']});
+  seed(noTokenScope.db,()=>noTokenScope.db.prepare('INSERT INTO user_permission_overrides VALUES(?,?,?,0,0,0)').run('delegated','purchase:decision',1));
+  assert.equal((await noTokenScope.request('purchase-requests')).status,403);
+});
 
 test("production executors see only their released orders; quality releases and sterile dispatches keep existing record boundaries", async () => {
   const f = await fixture({ userId: "u1", username: "executor", displayName: "Executor", roleTitle: "سرپرست تولید", managePurchase: false });

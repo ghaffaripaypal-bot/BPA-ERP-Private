@@ -1,21 +1,28 @@
 import { canReadMonthlyPlan } from "../../lib/monthly-plan-policy.mjs";
+import { legacyPurchaseStages, purchaseStageScopes } from "../../lib/access-policy.mjs";
 import type { ApiPrincipal } from "../../../db/api-v1-auth";
 import type { Resource } from "./_phase1";
 
 const manager = (user: ApiPrincipal) => user.userId === "usr-milad-zamani" || /مدیر تولید|مدیر کل|ادمین سیستم/.test(user.roleTitle);
 const planner = (user: ApiPrincipal) => manager(user) || /برنامه.?ریزی/.test(user.roleTitle);
 
-/** Match the existing purchase GET's manager, buyer, receiver, requester rules. */
+/** Keep the bearer API's own lifecycle projection and apply explicit stage grants. */
 function purchaseScope(user: ApiPrincipal, values: unknown[], alias = "r") {
-  values.push(user.roleTitle);
+  const currentStages=legacyPurchaseStages({id:user.userId});
+  values.push(user.userId,user.roleTitle);
   const manages = `EXISTS (SELECT 1 FROM role_permissions pm WHERE pm.role_title = ? AND pm.view_id = 'purchase'
     AND pm.can_view = 1 AND (pm.can_edit = 1 OR pm.can_approve = 1))`;
-  const isBuyer = user.userId === "usr-saghian" || user.username === "saghian";
-  const isReceiver = user.userId === "usr-ghavamzadeh" || user.username === "ghavamzadeh";
-  if (isBuyer) return `(${manages} OR ${alias}.status IN ('approved','purchased','received'))`;
-  if (isReceiver) return `(${manages} OR ${alias}.status IN ('purchased','received'))`;
+  const stage=(name:keyof typeof purchaseStageScopes)=>{
+    values.push(user.userId,purchaseStageScopes[name],Number(name!=='decision'&&currentStages.includes(name)));
+    return `COALESCE((SELECT p.can_view FROM user_permission_overrides p WHERE p.user_id=? AND p.view_id=?),?)=1`;
+  };
+  const decision=stage('decision'),buy=stage('buy'),receive=stage('receive');
   values.push(user.userId);
-  return `(${manages} OR ${alias}.requested_by_user_id = ?)`;
+  return `(COALESCE((SELECT p.can_view FROM user_permission_overrides p WHERE p.user_id=? AND p.view_id='purchase'),1)=1
+    AND CASE WHEN ${manages} OR ${decision} THEN 1
+      WHEN ${buy} THEN ${alias}.status IN ('approved','purchased','received')
+      WHEN ${receive} THEN ${alias}.status IN ('purchased','received')
+      ELSE ${alias}.requested_by_user_id=? END)`;
 }
 
 function purchaseProjection(row: Record<string, unknown>) {
