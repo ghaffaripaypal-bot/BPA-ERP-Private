@@ -358,14 +358,14 @@ test("authenticated accounts receive personal leave entry without payroll expans
  assert.equal(await auth.hasRolePermission({id:"usr-milad-zamani",displayName:"Local",roleTitle:"Manager",permissions:[{viewId:"payroll",canView:1,canRecord:1,canEdit:1,canApprove:0}]},"payroll","edit"),true);
 });
 
-test('personal leave entry survives an old view override without granting payroll or approval',async()=>{
+test('an explicit personal leave override denies recording without granting payroll or approval',async()=>{
  const auth=await loadTypeScriptModule('../db/auth.ts',{
   './runtime-schema':{getRuntimeD1:()=>({prepare(){return {bind(){return this;},async all(){return{results:[{viewId:'leave',canView:0,canRecord:0,canEdit:0,canApprove:0}]};}};}})},
   '../app/lib/role-policy.mjs':{roleAllowsView},'../app/lib/qa-role.mjs':qaRole,
   '../app/lib/injection-workflow-policy.mjs':injectionPolicy,'./audit':{writeAudit:async()=>undefined},
  });
  const user={id:'personal-staff',displayName:'پرسنل',roleTitle:'Personal',permissions:[{viewId:'payroll',canView:0,canRecord:0,canEdit:0,canApprove:0}]};
- assert.equal(await auth.hasRolePermission(user,'leave','record'),true);assert.equal(await auth.hasRolePermission(user,'leave','approve'),false);assert.equal(await auth.hasRolePermission(user,'payroll','view'),false);
+ assert.equal(await auth.hasRolePermission(user,'leave','view'),false);assert.equal(await auth.hasRolePermission(user,'leave','record'),false);assert.equal(await auth.hasRolePermission(user,'leave','approve'),false);assert.equal(await auth.hasRolePermission(user,'payroll','view'),false);
 });
 
 test('daily reporting is available to authenticated accounts without broadening payroll or manager scope',async()=>{
