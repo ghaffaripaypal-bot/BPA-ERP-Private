@@ -1,5 +1,7 @@
 import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { scopedApiPrincipal, type ApiPrincipal, type ApiReadScope } from "../../../db/api-v1-auth";
+import { permissionsForUser } from "../../../db/auth";
+import { permissionAllows } from "../../lib/access-policy.mjs";
 import { apiStorage, recordApiRequest, takeApiLease, type ApiRequestEvent } from "./_phase1-policy";
 import { phase2Resources, purchaseHistory } from "./_phase2-resources";
 import { phase3Resources } from "./_phase3-resources";
@@ -42,11 +44,11 @@ async function permit(principal: ApiPrincipal, resource: Resource) {
     if (source.allow && !source.allow(principal)) throw new ApiError(403, "ROLE_PERMISSION_DENIED");
   }
   const views = [...new Set(required.flatMap((source) => source.views))];
-  // One read also bounds the cost of multi-source report authorization.
-  const permissions = await getRuntimeD1().prepare(`SELECT view_id as viewId, can_view as canView FROM role_permissions
-    WHERE role_title = ? AND view_id IN (${views.map(() => "?").join(",")})`).bind(principal.roleTitle, ...views).all<{ viewId: string; canView: number }>();
-  const visible = new Set(permissions.results.filter((row) => Number(row.canView)).map((row) => row.viewId));
-  if (views.some((view) => !visible.has(view))) throw new ApiError(403, "ROLE_PERMISSION_DENIED");
+  // Resolve once per request, using the same current grants and account policy
+  // as session reads. A previously issued key loses access after a personal denial.
+  const user = { id: principal.userId, displayName: principal.displayName, roleTitle: principal.roleTitle };
+  const permissions = await permissionsForUser(user, undefined, true, false);
+  if (views.some((view) => !permissionAllows({ ...user, permissions }, view, "view"))) throw new ApiError(403, "ROLE_PERMISSION_DENIED");
 }
 
 function queryOptions(url: URL, resource: Resource, extra: string[] = []) {

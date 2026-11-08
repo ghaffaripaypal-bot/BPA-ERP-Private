@@ -216,7 +216,7 @@ test("bearer purchase stage grants retain lifecycle scope and require an authori
   seed(f.db,()=>put.run('delegated','purchase:decision',1));
   assert.equal((await f.request('purchase-requests/pr2/history')).status,200);
   seed(f.db,()=>put.run('delegated','purchase',0));
-  assert.deepEqual(await ids(),[]);
+  assert.equal((await f.request('purchase-requests')).status,403);
   const noTokenScope=await fixture({userId:'delegated',username:'delegated',roleTitle:'خرید',managePurchase:false,scopes:['production:read']});
   seed(noTokenScope.db,()=>noTokenScope.db.prepare('INSERT INTO user_permission_overrides VALUES(?,?,?,0,0,0)').run('delegated','purchase:decision',1));
   assert.equal((await noTokenScope.request('purchase-requests')).status,403);

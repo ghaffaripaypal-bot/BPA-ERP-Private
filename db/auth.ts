@@ -95,8 +95,11 @@ export async function assignedPermissionsForUser(user:Pick<AuthUser,'id'|'displa
   return [...withPurchase.filter(row=>row.viewId!=="leave"),{roleTitle:user.roleTitle,viewId:"leave",canView:1,canRecord:1,canEdit:1,canApprove:0}];
 }
 
-export async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'roleTitle'>, existing?:RolePermission[], includeOverrides=true):Promise<RolePermission[]> {
-  const base = mergeOperationRows(await assignedPermissionsForUser(user,existing),await operationRows(getRuntimeD1(),'role',user.roleTitle)).filter((row:RolePermission)=>!isUserOnlyAccessScope(row.viewId));
+export async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'roleTitle'>, existing?:RolePermission[], includeOverrides=true, useAccountDefaults=true):Promise<RolePermission[]> {
+  // Bearer reads retain their explicit role baseline; session-only entry-point
+  // defaults must not widen an existing API key. Both use the same overrides.
+  const assigned = useAccountDefaults ? await assignedPermissionsForUser(user,existing) : existing || await permissionsForRole(user.roleTitle);
+  const base = mergeOperationRows(assigned,await operationRows(getRuntimeD1(),'role',user.roleTitle)).filter((row:RolePermission)=>!isUserOnlyAccessScope(row.viewId));
   // Preserve the existing owner report while allowing a configured personal grant or denial to take precedence.
   if(isSystemOwner(user))base.push({roleTitle:user.roleTitle,viewId:flowReportScope,canView:1,canRecord:0,canEdit:0,canApprove:0,canExport:1});
   if(isSystemOwner(user))base.push({roleTitle:user.roleTitle,viewId:managerDailyLogScope,canView:1,canRecord:0,canEdit:0,canApprove:0});
@@ -105,7 +108,7 @@ export async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'
     base.push({roleTitle:user.roleTitle,viewId:injectionWorkflowScopes[stage as keyof typeof injectionWorkflowScopes],canView:1,canRecord:0,canEdit:0,canApprove:0});
   }
   // Invalid audit-role assignments remain closed, including personal overrides.
-  if(user.roleTitle===QA_ROLE_TITLE && !isQaOwner(user))return resolveAccess(user.roleTitle,base);
+  if(user.roleTitle===QA_ROLE_TITLE && !isQaOwner(user))return resolveAccess(user.roleTitle,base.map(row=>({...row,canView:0,canRecord:0,canEdit:0,canApprove:0})));
   const overrides=includeOverrides?(await getRuntimeD1().prepare(`SELECT view_id as viewId,can_view as canView,can_record as canRecord,can_edit as canEdit,can_approve as canApprove FROM user_permission_overrides WHERE user_id=?`).bind(user.id).all<RolePermission>()).results:[];
   const purchaseOverride=overrides.find(row=>row.viewId==='purchase');
   const legacyStages=legacyPurchaseStages(user);

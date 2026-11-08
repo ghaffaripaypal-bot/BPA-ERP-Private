@@ -80,6 +80,7 @@ async function fixture({ scopes = ["warehouse:read", "bom:read"], roleView = 1, 
     CREATE TABLE api_access_tokens (id TEXT PRIMARY KEY, user_id TEXT, label TEXT, token_hash TEXT, token_prefix TEXT, revoked_at TEXT DEFAULT '', last_used_at TEXT DEFAULT '', created_at TEXT DEFAULT CURRENT_TIMESTAMP);
     CREATE TABLE factory_users (id TEXT PRIMARY KEY, username TEXT, display_name TEXT, role_title TEXT, email TEXT, is_active INTEGER);
     CREATE TABLE role_permissions (role_title TEXT, view_id TEXT, can_view INTEGER, can_record INTEGER, can_edit INTEGER, can_approve INTEGER);
+    CREATE TABLE user_permission_overrides (user_id TEXT, view_id TEXT, can_view INTEGER, can_record INTEGER, can_edit INTEGER, can_approve INTEGER);
     CREATE TABLE warehouse_user_access (warehouse_id TEXT, user_id TEXT, can_view INTEGER);
     CREATE TABLE warehouses (id TEXT PRIMARY KEY, code TEXT, name TEXT, warehouse_type TEXT, keeper_user_id TEXT, is_active INTEGER);
     CREATE TABLE inventory_catalog (id TEXT PRIMARY KEY, code TEXT, name TEXT, category TEXT, base_unit TEXT, barcode TEXT, is_active INTEGER, description TEXT);
@@ -151,6 +152,88 @@ async function fixture({ scopes = ["warehouse:read", "bom:read"], roleView = 1, 
 
 const warehousePaths = ["warehouses", "inventory-catalog", "inventory-items", "inventory-movements", "warehouse-transfers", "inventory-counts", "cleanroom-material-requests"];
 const bomPaths = ["products", "bom-revisions", "bom-revisions/b1/lines", "material-needs?bomRevisionId=b1&targetCount=8"];
+
+function configurePermissions(f, sql) {
+  f.db.exec("PRAGMA query_only=OFF");
+  try { f.db.exec(sql); } finally { f.db.exec("PRAGMA query_only=ON"); }
+}
+
+test("owner permissions: a personal denial immediately closes an existing key's list and detail", async () => {
+  const f = await fixture();
+  configurePermissions(f, "UPDATE factory_users SET id='usr-milad-zamani'; UPDATE api_access_tokens SET user_id='usr-milad-zamani'");
+  assert.equal((await f.request("inventory-items")).status, 200);
+  configurePermissions(f, "INSERT INTO user_permission_overrides VALUES ('usr-milad-zamani','warehouse',0,0,0,0)");
+  for (const path of ["inventory-items", "inventory-items/i1"]) {
+    assert.equal((await f.request(path)).status, 403, path);
+  }
+});
+
+test("owner permissions: personal allow uses the authoritative resolver and keeps warehouse rows scoped", async () => {
+  const f = await fixture({ roleView: 0 });
+  configurePermissions(f, "INSERT INTO user_permission_overrides VALUES ('u1','warehouse',1,0,0,0)");
+  const response = await f.request("inventory-items");
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).data.map(row => row.id), ["i1"]);
+  assert.equal((await f.request("inventory-items/i2")).status, 404);
+  assert.equal((await f.request("products")).status, 403);
+});
+
+test("owner permissions: reports require every source's effective grant and the token source scope", async () => {
+  const f = await fixture({ scopes: ["warehouse:read", "reports:read"] });
+  configurePermissions(f, `UPDATE factory_users SET role_title='مدیر تولید';
+    UPDATE role_permissions SET role_title='مدیر تولید';
+    INSERT INTO role_permissions VALUES ('مدیر تولید','reports',1,0,0,0);
+    INSERT INTO user_permission_overrides VALUES ('u1','warehouse',0,0,0,0)`);
+  assert.equal((await f.request("reports/inventory")).status, 403);
+  configurePermissions(f, "UPDATE user_permission_overrides SET can_view=1");
+  assert.equal((await f.request("reports/inventory")).status, 200);
+  configurePermissions(f, "INSERT INTO user_permission_overrides VALUES ('u1','reports',0,0,0,0)");
+  assert.equal((await f.request("reports/inventory")).status, 403);
+  configurePermissions(f, `UPDATE user_permission_overrides SET can_view=1;
+    UPDATE api_access_tokens SET scopes='["reports:read"]'`);
+  assert.equal((await f.request("reports/inventory")).status, 403);
+});
+
+test("owner permissions: unavailable personal grants fail closed before business rows are read", async () => {
+  const f = await fixture();
+  configurePermissions(f, "DROP TABLE user_permission_overrides");
+  assert.equal((await f.request("inventory-items")).status, 503);
+  assert.equal(f.statements.some(sql => /FROM inventory_items r/i.test(sql)), false);
+});
+
+test("owner permissions: session entry-point defaults do not widen bearer purchase or module reads", async () => {
+  const f = await fixture({ scopes: ["purchase:read", "production:read"] });
+  configurePermissions(f, `UPDATE factory_users SET id='usr-azizi';
+    UPDATE api_access_tokens SET user_id='usr-azizi';
+    INSERT INTO role_permissions VALUES ('warehouse operator','purchase',0,0,0,0),('warehouse operator','module',0,0,0,0)`);
+  const auth = loadModule(resolve(root, "db/auth.ts"), f.overrides);
+  const user = { id: "usr-azizi", displayName: "Synthetic", roleTitle: "warehouse operator" };
+  const session = await auth.permissionsForUser(user);
+  const bearer = await auth.permissionsForUser(user, undefined, true, false);
+  for (const view of ["purchase", "module"]) {
+    assert.equal(session.find(row => row.viewId === view).canView, 1, view);
+    assert.equal(bearer.find(row => row.viewId === view).canView, 0, view);
+  }
+  for (const path of ["purchase-requests", "module-records"]) assert.equal((await f.request(path)).status, 403, path);
+});
+
+test("owner permissions: a missing or inactive token account cannot read with an old key", async () => {
+  for (const sql of ["DELETE FROM factory_users", "UPDATE factory_users SET is_active=0"]) {
+    const f = await fixture();
+    configurePermissions(f, sql);
+    assert.equal((await f.request("inventory-items")).status, 401);
+    assert.equal(f.statements.some(statement => /FROM inventory_items r/i.test(statement)), false);
+  }
+});
+
+test("owner permissions: an audit role on a non-owner remains closed despite role and personal grants", async () => {
+  const f = await fixture();
+  configurePermissions(f, `UPDATE factory_users SET role_title='ممیز جامع سامانه';
+    UPDATE role_permissions SET role_title='ممیز جامع سامانه';
+    INSERT INTO user_permission_overrides VALUES ('u1','warehouse',1,1,1,1)`);
+  assert.equal((await f.request("inventory-items")).status, 403);
+  assert.equal(f.statements.some(sql => /FROM inventory_items r/i.test(sql)), false);
+});
 
 test("all planned warehouse and BOM GETs run real SQL and leave the entire database unchanged", async () => {
   const f = await fixture();

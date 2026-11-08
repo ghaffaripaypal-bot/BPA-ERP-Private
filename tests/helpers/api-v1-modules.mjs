@@ -43,6 +43,7 @@ export function loadReadApiForTest({runtime, storage}) {
     if (!file.href.startsWith(base.href)) throw new Error('API test module outside repository');
     if (file.pathname.endsWith('.json')) return JSON.parse(readFileSync(file, 'utf8'));
     if (file.href === new URL('db/runtime-schema.ts', base).href) return runtime;
+    if (file.href === new URL('db/audit.ts', base).href) return {writeAudit: async () => {throw new Error('Read API attempted a database audit write');}};
     if (cache.has(file.href)) return cache.get(file.href).exports;
     const loaded = {exports: {}};
     cache.set(file.href, loaded);

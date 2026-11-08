@@ -25,6 +25,7 @@ function loadCatchAll(storage,runtime){
  function load(file){
   assert.ok(file.href.startsWith(base.href));
   if(file.href===new URL('db/runtime-schema.ts',base).href)return runtime;
+  if(file.href===new URL('db/audit.ts',base).href)return {writeAudit:async()=>assert.fail('HTTP API attempted a database audit write')};
   if(file.pathname.endsWith('.json'))return JSON.parse(readFileSync(file,'utf8'));
   if(cache.has(file.href))return cache.get(file.href).exports;
   const loaded={exports:{}};cache.set(file.href,loaded);
@@ -42,7 +43,8 @@ async function realApi(t){
  const db=new DatabaseSync(':memory:');t.after(()=>db.close());
  db.exec(`CREATE TABLE api_access_tokens(id TEXT,user_id TEXT,token_hash TEXT,revoked_at TEXT,scopes TEXT,expires_at TEXT);
  CREATE TABLE factory_users(id TEXT,username TEXT,display_name TEXT,role_title TEXT,is_active INTEGER);
- CREATE TABLE role_permissions(role_title TEXT,view_id TEXT,can_view INTEGER);
+ CREATE TABLE role_permissions(role_title TEXT,view_id TEXT,can_view INTEGER,can_record INTEGER DEFAULT 0,can_edit INTEGER DEFAULT 0,can_approve INTEGER DEFAULT 0);
+ CREATE TABLE user_permission_overrides(user_id TEXT,view_id TEXT,can_view INTEGER,can_record INTEGER,can_edit INTEGER,can_approve INTEGER);
  CREATE TABLE warehouses(id TEXT,code TEXT,name TEXT,warehouse_type TEXT,is_active INTEGER,keeper_user_id TEXT);
  CREATE TABLE inventory_items(id TEXT,warehouse_id TEXT,catalog_item_id TEXT,item_name TEXT,unit TEXT,lot_number TEXT,current_qty REAL);
  CREATE TABLE products(id TEXT,code TEXT,name TEXT,variant TEXT,bom_status TEXT,is_active INTEGER,created_at TEXT);
@@ -53,7 +55,7 @@ async function realApi(t){
  INSERT INTO inventory_items VALUES('i','w','c','Synthetic item','عدد','SYNTHETIC',12);
  INSERT INTO bom_revisions VALUES('b','p',1,'active','Synthetic BOM','2026-11-02');
  INSERT INTO bom_lines VALUES('line','b','packing','Synthetic item','SYNTHETIC','c','2','عدد');`);
- for(const view of ['warehouse','bom','reports','admin'])db.prepare('INSERT INTO role_permissions VALUES(?,?,1)').run('مدیر کل',view);
+ for(const view of ['warehouse','bom','reports','admin'])db.prepare('INSERT INTO role_permissions(role_title,view_id,can_view) VALUES(?,?,1)').run('مدیر کل',view);
  const token='bpa_live_'+'a'.repeat(48),restricted='bpa_live_'+'b'.repeat(48);
  for(const [id,value,scopes] of [['key',token,['warehouse:read','bom:read','reports:read','settings:read']],['restricted',restricted,['warehouse:read']]]){
   db.prepare('INSERT INTO api_access_tokens VALUES(?,?,?,?,?,?)').run(id,'u',createHash('sha256').update(value).digest('hex'),'',JSON.stringify(scopes),'2099-01-01T00:00:00Z');
