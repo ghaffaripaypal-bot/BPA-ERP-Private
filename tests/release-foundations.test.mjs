@@ -256,6 +256,31 @@ test('sterile dispatch cannot overdraw stock after another dispatch wins', async
   assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,1);
 });
 
+test('sterile dispatch rolls back when keeper, delegated grant or selected warehouse changes before commit',async()=>{
+  for(const mode of ['keeper','grant','selection']){
+    const {api,payload}=await recoveryFixture();
+    globalThis.__releaseTest.manager=false;
+    if(mode==='grant')db.prepare("INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view,can_record) VALUES('SCOPE','TEST-RAW',?,1,1)").run(user.id);
+    else db.prepare("UPDATE warehouses SET keeper_user_id=? WHERE id='TEST-RAW'").run(user.id);
+    if(mode==='selection')db.exec("UPDATE warehouses SET code='WH-FP',warehouse_type='finished' WHERE id='TEST-RAW'");
+    beforeBatch=async()=>db.exec(mode==='keeper'?"UPDATE warehouses SET keeper_user_id='OTHER' WHERE id='TEST-RAW'":mode==='grant'?"UPDATE warehouse_user_access SET can_record=0 WHERE id='SCOPE'":"UPDATE warehouses SET code='WH-FIN' WHERE id='TEST-DST'");
+    const response=await post(api,{...payload,quantity:2},'sterile-scope-race-'+mode);
+    assert.equal(response.status,409,await response.clone().text());
+    assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='TEST-STOCK'").get().q,10);
+    for(const table of ['sterile_dispatches','sterile_dispatch_events','inventory_movements','operation_requests'])assert.equal(db.prepare('SELECT COUNT(*) n FROM '+table).get().n,0);
+  }
+});
+
+test('sterile keeper change retains an independent valid warehouse record grant',async()=>{
+  const {api,payload}=await recoveryFixture();
+  globalThis.__releaseTest.manager=false;
+  db.prepare("UPDATE warehouses SET keeper_user_id=? WHERE id='TEST-RAW'").run(user.id);
+  db.prepare("INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view,can_record) VALUES('SCOPE','TEST-RAW',?,1,1)").run(user.id);
+  beforeBatch=async()=>db.exec("UPDATE warehouses SET keeper_user_id='OTHER' WHERE id='TEST-RAW'");
+  assert.equal((await post(api,{...payload,quantity:2})).status,201);
+  assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='TEST-STOCK'").get().q,8);
+});
+
 test('sterile case stays open for documents and dispatch retry never deducts stock twice', async () => {
   const {api,payload}=await recoveryFixture();
   const key='sterile-case-open-0001';
@@ -328,6 +353,27 @@ async function sterileDocumentFixture(types=['exit-form','sterile-request','pack
   }
   return {api,row,objects};
 }
+
+test('sterile document attachment and closure roll back when warehouse grant is revoked during commit',async()=>{
+  const {api,row,objects}=await sterileDocumentFixture();
+  globalThis.__releaseTest.manager=false;
+  db.prepare("INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view,can_record) VALUES('SCOPE','TEST-RAW',?,1,1)").run(user.id);
+  objects.set('attachments/sterile/extra.pdf',{size:25,customMetadata:{kind:'sterile',dispatchId:row.id,ownerUserId:user.id}});
+  const before=db.prepare('SELECT COUNT(*) n FROM operation_requests').get().n;
+  for(const payload of [
+    {action:'add-document',dispatchId:row.id,documentType:'other',attachment:{data:'r2:attachments/sterile/extra.pdf'}},
+    {action:'close-case',dispatchId:row.id},
+  ]){
+    db.exec("UPDATE warehouse_user_access SET can_record=1 WHERE id='SCOPE'");
+    beforeBatch=async()=>db.exec("UPDATE warehouse_user_access SET can_record=0 WHERE id='SCOPE'");
+    const response=await post(api,payload);
+    assert.equal(response.status,409,await response.clone().text());
+    assert.equal(db.prepare('SELECT status FROM sterile_dispatches').get().status,'dispatched_open');
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM sterile_dispatch_documents').get().n,4);
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM sterile_dispatch_events').get().n,5);
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM operation_requests').get().n,before);
+  }
+});
 
 test('sterile closure requires warehouse receipt as well as the three factory documents',async()=>{
   const {api,row}=await sterileDocumentFixture(['exit-form','sterile-request','packing-list']);

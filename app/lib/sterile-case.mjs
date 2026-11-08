@@ -33,17 +33,37 @@ export async function ensureSterileCaseSchema(d1) {
   await d1.batch(sterileCaseSchema.map(sql=>d1.prepare(sql)));
 }
 
+const warehouseFields='id,keeper_user_id AS keeperUserId,keeper_name AS keeperName';
+const preferredWarehouse=`SELECT ${warehouseFields} FROM warehouses WHERE code='WH-FIN' AND is_active=1 LIMIT 1`;
+const fallbackWarehouses=`SELECT ${warehouseFields} FROM warehouses WHERE warehouse_type='finished' AND is_active=1 ORDER BY code LIMIT 2`;
+const warehouseGrant='SELECT can_view AS canView,can_record AS canRecord FROM warehouse_user_access WHERE warehouse_id=? AND user_id=? LIMIT 1';
+
 export async function resolveSterileWarehouseAccess(d1,user,{canView,canRecord,isManager}) {
   if(!canView)return {warehouse:null,canView:false,canCreate:false,configurationError:''};
-  let warehouse=await d1.prepare("SELECT id,keeper_user_id as keeperUserId,keeper_name as keeperName FROM warehouses WHERE code='WH-FIN' AND is_active=1 LIMIT 1").first();
+  let warehouse=await d1.prepare(preferredWarehouse).first();
   if(!warehouse){
-    const candidates=await d1.prepare("SELECT id,keeper_user_id as keeperUserId,keeper_name as keeperName FROM warehouses WHERE warehouse_type='finished' AND is_active=1 ORDER BY code LIMIT 2").all();
+    const candidates=await d1.prepare(fallbackWarehouses).all();
     if(candidates.results.length!==1)return {warehouse:null,canView:false,canCreate:false,configurationError:candidates.results.length>1?'بیش از یک انبار محصول نهایی فعال است؛ انبار مرجع خروج باید به‌صورت مشخص تعیین شود.':'انبار فعال محصول نهایی تعریف نشده است؛ تنظیمات انبارها را بررسی کنید.'};
     warehouse=candidates.results[0];
   }
   if(isManager)return {warehouse,canView:true,canCreate:canRecord,configurationError:''};
-  const access=await d1.prepare('SELECT can_view as canView,can_record as canRecord FROM warehouse_user_access WHERE warehouse_id=? AND user_id=? LIMIT 1').bind(warehouse.id,user.id).first();
+  const access=await d1.prepare(warehouseGrant).bind(warehouse.id,user.id).first();
   return {warehouse,configurationError:'',canView:warehouse.keeperUserId===user.id||Boolean(access?.canView),canCreate:canRecord&&(warehouse.keeperUserId===user.id||Boolean(access?.canView&&access?.canRecord))};
+}
+
+// Recheck the same warehouse resolution and custody immediately before writes.
+export function sterileWarehouseMutationGuard(d1,warehouseId,userId,isManager) {
+  return d1.prepare(`WITH preferred AS (${preferredWarehouse}), fallback AS (${fallbackWarehouses}), selected AS (
+    SELECT * FROM preferred
+    UNION ALL
+    SELECT * FROM fallback WHERE NOT EXISTS(SELECT 1 FROM preferred) AND (SELECT COUNT(*) FROM fallback)=1
+  )
+  SELECT CASE WHEN EXISTS(
+    SELECT 1 FROM selected w WHERE w.id=? AND (
+      ?=1 OR w.keeperUserId=? OR EXISTS(SELECT 1 FROM (${warehouseGrant}) a WHERE a.canView<>0 AND a.canRecord<>0)
+    )
+  ) THEN 1 ELSE json('STERILE_WAREHOUSE_SCOPE_CHANGED') END`)
+    .bind(warehouseId,Number(isManager),userId,warehouseId,userId);
 }
 
 export async function loadSterileCase(d1,id,warehouseId) {

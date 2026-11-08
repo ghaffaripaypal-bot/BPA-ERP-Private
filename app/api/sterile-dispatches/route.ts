@@ -6,7 +6,7 @@ import { AuthUser, isProductionManager, requireRolePermission, requireSessionUse
 import { stockTransactionGuard, isStockTransactionConflict } from "../../lib/stock-transaction-guard.mjs";
 import {requiredOutboundStock} from '../../lib/outbound-stock-quantity.mjs';
 import { env } from "cloudflare:workers";
-import { ensureSterileCaseSchema, resolveSterileWarehouseAccess, loadSterileCase, sterileCaseWriteGuard, sterileCaseEvent, sterileDocumentTypes, requiredSterileDocuments } from "../../lib/sterile-case.mjs";
+import { ensureSterileCaseSchema, resolveSterileWarehouseAccess, sterileWarehouseMutationGuard, loadSterileCase, sterileCaseWriteGuard, sterileCaseEvent, sterileDocumentTypes, requiredSterileDocuments } from "../../lib/sterile-case.mjs";
 
 function isWarehouseManager(user: AuthUser) {
   return isProductionManager(user) || user.roleTitle.includes("سرپرست انبارها");
@@ -33,11 +33,11 @@ async function ensureSchema() {
   return d1;
 }
 
-async function finalWarehouseAccess(d1: D1Database, user: AuthUser) {
+async function finalWarehouseAccess(d1: D1Database, user: AuthUser, isManager = isWarehouseManager(user)) {
   return resolveSterileWarehouseAccess(d1,user,{
     canView:await hasRolePermission(user,'sterile-dispatch','view'),
     canRecord:await hasRolePermission(user,'sterile-dispatch','record'),
-    isManager:isWarehouseManager(user),
+    isManager,
   });
 }
 
@@ -83,13 +83,16 @@ export async function POST(request: Request) {
     await requireRolePermission(user, "sterile-dispatch", "record");
     const payload = await request.json() as Record<string, unknown>;
     const d1 = await ensureSchema();
-    const access = await finalWarehouseAccess(d1, user);
+    const isManager=isWarehouseManager(user);
+    const access = await finalWarehouseAccess(d1, user, isManager);
     if(access.configurationError)return Response.json({error:access.configurationError,code:"FINAL_WAREHOUSE_CONFIGURATION"},{status:409});
     if (!access.warehouse || !access.canCreate) return Response.json({ error: "دسترسی ثبت خروج از انبار محصول نهایی برای شما فعال نیست." }, { status: 403 });
+    const warehouseId = access.warehouse.id;
+    const warehouseGuard=sterileWarehouseMutationGuard(d1,warehouseId,user.id,isManager);
     if(payload.action){
       if(!['add-document','close-case'].includes(String(payload.action)))return Response.json({error:'عملیات پرونده معتبر نیست.'},{status:400});
       caseAction=true;
-      return await mutateCase(d1,request,user,access.warehouse.id,payload);
+      return await mutateCase(d1,request,user,warehouseId,payload,warehouseGuard);
     }
     const inventoryItemId = String(payload.inventoryItemId || "").trim();
     const quantity = Math.round((inputNumber(payload.quantity) || 0) * 1000) / 1000;
@@ -100,7 +103,6 @@ export async function POST(request: Request) {
     if (!inventoryItemId || !Number.isFinite(quantity) || quantity <= 0 || !dispatchDate || !destinationName || !recipientName) {
       return Response.json({ error: "محصول، تعداد، تاریخ خروج، مقصد استریل و تحویل‌گیرنده الزامی است." }, { status: 400 });
     }
-    const warehouseId = access.warehouse.id;
     const requiredStock = requiredOutboundStock(payload.quantity, quantity);
     const warehouseKeeperId = access.warehouse.keeperUserId;
     const warehouseKeeperName = access.warehouse.keeperName;
@@ -118,6 +120,7 @@ export async function POST(request: Request) {
     const vehiclePlate = String(payload.vehiclePlate || "").trim();
     const notes = String(payload.notes || "").trim();
     await operation.commit([
+      warehouseGuard,
       await qcStockMovementGuard(d1,item.itemName,item.lotNumber),
       stockTransactionGuard(d1, item.id, warehouseId, requiredStock),
       d1.prepare(`INSERT INTO sterile_dispatches (id, dispatch_no, warehouse_id, inventory_item_id,
@@ -153,7 +156,7 @@ export async function POST(request: Request) {
   }
 }
 
-async function mutateCase(d1:D1Database,request:Request,user:AuthUser,warehouseId:string,payload:Record<string,unknown>){
+async function mutateCase(d1:D1Database,request:Request,user:AuthUser,warehouseId:string,payload:Record<string,unknown>,warehouseGuard:D1PreparedStatement){
   const id=String(payload.dispatchId||'');
   if(!id)return Response.json({error:'پرونده را انتخاب کنید.'},{status:400});
   const action=String(payload.action);
@@ -177,7 +180,7 @@ async function mutateCase(d1:D1Database,request:Request,user:AuthUser,warehouseI
         }
         if(!available)return Response.json({error:'یکی از فایل‌های الزامی پرونده در دسترس نیست؛ بستن پرونده انجام نشد.'},{status:409});
       }
-      await operation.commit([guard,d1.prepare("UPDATE sterile_dispatches SET status='dispatched_closed' WHERE id=? AND warehouse_id=? AND status='dispatched_open'").bind(id,warehouseId),sterileCaseEvent(d1,id,'closed',user,{documents:item.documents.map((d:{id:string})=>d.id)})],{id});
+      await operation.commit([warehouseGuard,guard,d1.prepare("UPDATE sterile_dispatches SET status='dispatched_closed' WHERE id=? AND warehouse_id=? AND status='dispatched_open'").bind(id,warehouseId),sterileCaseEvent(d1,id,'closed',user,{documents:item.documents.map((d:{id:string})=>d.id)})],{id});
       return current();
     }
     const type=String(payload.documentType||'');
@@ -196,7 +199,7 @@ async function mutateCase(d1:D1Database,request:Request,user:AuthUser,warehouseI
     const existing=await d1.prepare('SELECT id FROM sterile_dispatch_documents WHERE file_key=?').bind(key).first();
     if(existing)return Response.json({error:'این فایل قبلاً به پرونده پیوست شده است.'},{status:409});
     const documentId=crypto.randomUUID();
-    await operation.commit([guard,d1.prepare(`INSERT INTO sterile_dispatch_documents(id,dispatch_id,document_type,file_key,file_name,content_type,size_bytes,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?)`)
+    await operation.commit([warehouseGuard,guard,d1.prepare(`INSERT INTO sterile_dispatch_documents(id,dispatch_id,document_type,file_key,file_name,content_type,size_bytes,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?)`)
       .bind(documentId,id,type,key,name,contentType,size,user.id,user.displayName),sterileCaseEvent(d1,id,'document_added',user,{documentId,documentType:type,fileName:name})],{id});
     return current(201);
   },()=>current(action==='add-document'?201:200),'پرونده هم‌زمان تغییر کرده است؛ آن را دوباره باز کنید. ثبت انجام نشد.');
