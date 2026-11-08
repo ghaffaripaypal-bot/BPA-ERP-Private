@@ -42,6 +42,61 @@ test('FIN11 new TMP personnel are rejected without creating a master or changing
   }
  }finally{db.close();}
 });
+
+test('payroll actual save and import prorate leap Esfand and preserve the monthly cap',async()=>{
+ const fixture=await actualPayrollApi();await fixture.setup();const db=fixture.sql();
+ try{
+  const api=await fixture.route('payroll');await api.GET(new Request('http://test.invalid/api/payroll'));
+  db.exec("INSERT INTO personnel(id,personnel_no,full_name,agreed_salary,is_active) VALUES('LEAP-TEST','LEAP-TEST','شخص ساختگی آزمون',30000000,1)");
+  for(const action of ['save-payroll','import-payroll']){
+   for(const [periodLabel,workDays,expected] of [['1403/12',29,29000000],['1403/12',30,30000000],['1403/12',31,30000000],['1404/12',29,30000000],['1404/12',30,30000000],['1405/01',30,29032258],['1405/07',29,29000000]]){
+    const row={personnelId:'LEAP-TEST',personnelNo:'LEAP-TEST',...Object.fromEntries(PAYROLL_REQUIRED_INPUTS.map(key=>[key,0])),workDays};
+    const payload=action==='save-payroll'?{action,periodLabel,...row}:{action,periodLabel,rows:[row],sourceFile:'synthetic-local-only'};
+    const response=await fixture.post(api,payload);assert.equal(response.status,200,await response.clone().text());
+    const actual=db.prepare("SELECT base_salary FROM payroll_entries WHERE personnel_id='LEAP-TEST' AND period_label=?").get(periodLabel);
+    assert.equal(actual.base_salary,expected,`${action} ${periodLabel} ${workDays} days`);
+   }
+  }
+ }finally{db.close();}
+});
+
+test('payroll actual save and import reject invalid calendar years and months without writes',async()=>{
+ const fixture=await actualPayrollApi();await fixture.setup();const db=fixture.sql();
+ try{
+  const api=await fixture.route('payroll');await api.GET(new Request('http://test.invalid/api/payroll'));
+  db.exec("INSERT INTO personnel(id,personnel_no,full_name,agreed_salary,is_active) VALUES('PERIOD-TEST','PERIOD-TEST','شخص ساختگی آزمون',30000000,1)");
+  const before=JSON.stringify(db.prepare('SELECT * FROM payroll_entries').all());
+  for(const periodLabel of ['invalid','1299/12','1500/01','1403/00','1403/13','1403/1']){
+   for(const action of ['save-payroll','import-payroll']){
+    const row={personnelId:'PERIOD-TEST',personnelNo:'PERIOD-TEST',...Object.fromEntries(PAYROLL_REQUIRED_INPUTS.map(key=>[key,0])),workDays:29};
+    const response=await fixture.post(api,action==='save-payroll'?{action,periodLabel,...row}:{action,periodLabel,rows:[row]});
+    assert.ok(response.status===400||response.status===422,`${action} ${periodLabel}: ${response.status}`);
+    assert.equal(JSON.stringify(db.prepare('SELECT * FROM payroll_entries').all()),before);
+   }
+  }
+ }finally{db.close();}
+});
+
+test('payroll period metadata keeps its existing format and localized period labels reuse the same month',async()=>{
+ const fixture=await actualPayrollApi();await fixture.setup();const db=fixture.sql();
+ try{
+  const api=await fixture.route('payroll');await api.GET(new Request('http://test.invalid/api/payroll'));
+  db.exec("INSERT INTO personnel(id,personnel_no,full_name,agreed_salary,is_active) VALUES('DIGITS-TEST','DIGITS-TEST','شخص ساختگی آزمون',30000000,1)");
+  const row={personnelId:'DIGITS-TEST',personnelNo:'DIGITS-TEST',...Object.fromEntries(PAYROLL_REQUIRED_INPUTS.map(key=>[key,0])),workDays:29};
+  for(const periodLabel of ['1403/12','۱۴۰۳/۱۲','١٤٠٣/١٢']){
+   for(const action of ['save-payroll','import-payroll']){
+    const response=await fixture.post(api,action==='save-payroll'?{action,periodLabel,...row}:{action,periodLabel,filePeriod:'1403/12',selectedPeriod:'1403/12',rows:[row]});
+    assert.equal(response.status,200,await response.clone().text());
+    assert.equal(db.prepare("SELECT COUNT(*) count FROM payroll_entries WHERE personnel_id='DIGITS-TEST'").get().count,1);
+    assert.equal(db.prepare("SELECT period_label,base_salary FROM payroll_entries WHERE personnel_id='DIGITS-TEST'").get().period_label,'1403/12');
+   }
+  }
+  for(const key of ['filePeriod','selectedPeriod'])for(const value of ['۱۴۰۳/۱۲','١٤٠٣/١٢']){
+   const response=await fixture.post(api,{action:'import-payroll',periodLabel:'1403/12',filePeriod:'1403/12',selectedPeriod:'1403/12',rows:[row],[key]:value});
+   assert.equal(response.status,422,`${key} ${value}`);
+  }
+ }finally{db.close();}
+});
 test('actual API preserves omitted same-month fields, explicit zero overwrites; new month fails whole file before writes',async()=>{
  const fixture=await actualPayrollApi();await fixture.setup();const db=fixture.sql();
  try{

@@ -25,6 +25,18 @@ export function periodHasEnded(period,now=new Date()){
   const tehran=new Intl.DateTimeFormat('en-CA',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'Asia/Tehran'}).format(now).replaceAll('-','/');
   return tehran>=period.gregorianEnd;
 }
+const monthDaysCache=new Map();
+export function jalaliMonthDays(value){
+  const key=latinDigits(value).trim();
+  if(!/^1[34]\d{2}\/(0[1-9]|1[0-2])$/.test(key))return null;
+  if(!monthDaysCache.has(key)){
+    const [year,month]=key.split('/').map(Number);
+    const period=productionPeriod(`${jalaliMonths[month-1]} ${year}`);
+    const stamp=date=>Date.parse(date.replaceAll('/','-')+'T00:00:00Z');
+    monthDaysCache.set(key,(stamp(period.gregorianEnd)-stamp(period.gregorianStart))/86400000);
+  }
+  return monthDaysCache.get(key);
+}
 export function normalizeTextSql(expression){
   let sql=`trim(${expression})`;
   for(const digits of ['۰۱۲۳۴۵۶۷۸۹','٠١٢٣٤٥٦٧٨٩'])for(let i=0;i<10;i++)sql=`replace(${sql},'${digits[i]}','${i}')`;

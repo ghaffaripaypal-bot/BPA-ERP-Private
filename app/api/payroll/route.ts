@@ -1,4 +1,5 @@
 import {inputNumber,latinDigits} from '../../lib/locale-format.mjs';
+import {jalaliMonthDays} from '../../lib/production-period.mjs';
 import {operationalPage,operationalLimit,pageRows} from "../../lib/operational-pagination.mjs";
 import {mergePayrollImport} from "../../lib/payroll-input-template.mjs";
 import {maskPersonnelIban,isMaskedPersonnelBank} from "../../lib/personnel-bank.mjs";
@@ -103,11 +104,6 @@ function payrollTotals(payload: Record<string, unknown>) {
   const totalDeductions = number(payload, "totalDeductions") || calculatedDeductions;
   const netPay = number(payload, "netPay") || Math.max(0, grossPay - totalDeductions);
   return { grossPay, totalDeductions, netPay };
-}
-
-function jalaliMonthDays(periodLabel: string) {
-  const month = Number(periodLabel.split("/")[1]);
-  return month >= 1 && month <= 6 ? 31 : month <= 11 ? 30 : 29;
 }
 
 function payrollTotalsForPerson(payload: Record<string, unknown>, person: { agreedSalary?: number; serviceRoute?: string }, periodLabel: string) {
@@ -668,7 +664,7 @@ export async function POST(request: Request) {
     } else if (action === "save-payroll") {
       const periodLabel = text(payload, "periodLabel"); const personnelId = text(payload, "personnelId");
       const person = await d1.prepare("SELECT id, full_name as fullName, agreed_salary as agreedSalary, service_route as serviceRoute FROM personnel WHERE id = ? AND is_active = 1").bind(personnelId).first<{ id: string; fullName: string; agreedSalary:number; serviceRoute:string }>();
-      if (!periodLabel || !person) return Response.json({ error: "دوره حقوق و پرسنل فعال را انتخاب کنید." }, { status: 400 });
+      if (jalaliMonthDays(periodLabel)===null || !person) return Response.json({ error: "دوره حقوق و پرسنل فعال را انتخاب کنید." }, { status: 400 });
       const id = text(payload, "id") || `PAY-${crypto.randomUUID().slice(0, 10)}`;
       const calculated = payrollTotalsForPerson(payload, person, periodLabel);
       const automatic=await reportPenaltyAmount(d1,person.id,periodLabel);
