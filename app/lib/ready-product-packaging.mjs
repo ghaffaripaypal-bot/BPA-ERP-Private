@@ -18,8 +18,8 @@ export const READY_PACKING_SCHEMA=`CREATE TABLE IF NOT EXISTS ready_packaging_ev
 export async function ensureReadyPackingSchema(db){await db.prepare(READY_PACKING_SCHEMA).run();}
 const placeholders=values=>values.map(()=>'?').join(',');
 const uniqueCatalog=(rows,codes,legacyId)=>{
- const found=rows.filter(r=>codes.includes(r.code));
- if(found.length!==1||!found[0].is_active)return null;
+ const found=rows.filter(r=>codes.includes(legacyId?String(r.code).toUpperCase():r.code));
+ if(found.length!==1||!found[0].is_active||!codes.includes(found[0].code))return null;
  if(found[0].code==='ITM-E72434FC'&&found[0].id!==legacyId)return null;
  return found[0];
 };
@@ -90,7 +90,7 @@ export async function readyPackingData(db,user,{canRecord=false}={}){
  return{flowVersion:PHYSICAL_PACKAGING_VERSION,products,incoming,history,canRecord:Boolean(allowed)};
 }
 function catalogFence(db,catalog,codes){
- return db.prepare(`SELECT CASE WHEN (SELECT COUNT(*) FROM inventory_catalog WHERE code IN (${placeholders(codes)}))=1
+ return db.prepare(`SELECT CASE WHEN (SELECT COUNT(*) FROM inventory_catalog WHERE ${codes.length>1?'UPPER(code)':'code'} IN (${placeholders(codes)}))=1
  AND EXISTS(SELECT 1 FROM inventory_catalog WHERE id=? AND code=? AND name=? AND base_unit=? AND is_active=1)
  THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END`).bind(...codes,catalog.id,catalog.code,catalog.name,catalog.base_unit);
 }

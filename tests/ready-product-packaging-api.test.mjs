@@ -211,11 +211,20 @@ test('ready carton validation cannot be bypassed by posting directly to consume 
 test('Forceps18 and23 consume selected product, box and carton BOM purposes at their own custody stage exactly once',async t=>{
  for(const code of ['PA-BF-18','PA-BF-23']){
   const f=fixture(t);await ensureReadyPackingSchema(f.db);
+  const sourceCatalogId=code==='PA-BF-23'?'CAT-FD96CD1D-2':'C-PA-BF-18';
   if(code==='PA-BF-23'){
-   f.sql.exec("UPDATE products SET code='PA-BF-23',name='فورسپس سایز 23' WHERE id='READY-18';UPDATE inventory_catalog SET code='PA-BF-23',name='فورسپس سایز 23' WHERE id='C-PA-BF-18';UPDATE inventory_items SET item_name='فورسپس سایز 23' WHERE id='I-PA-BF-18';UPDATE bom_lines SET item_code='PA-BF-23',item_name='فورسپس سایز 23' WHERE id='L-PA-BF-18'");
+   f.sql.exec("UPDATE products SET code='PA-BF-23',name='فورسپس سایز 23' WHERE id='READY-18';UPDATE inventory_catalog SET id='CAT-FD96CD1D-2',code='PA-BF-23',name='فورسپس سایز 23' WHERE id='C-PA-BF-18';UPDATE inventory_items SET catalog_item_id='CAT-FD96CD1D-2',item_name='فورسپس سایز 23' WHERE id='I-PA-BF-18';UPDATE bom_lines SET catalog_item_id='CAT-FD96CD1D-2',item_code='ITM-E72434FC',item_name='فورسپس سایز 23' WHERE id='L-PA-BF-18'");
   }
   f.sql.exec("UPDATE warehouses SET keeper_user_id='usr-ghavamzadeh' WHERE id='F';INSERT INTO warehouses(id,code,name,keeper_user_id) VALUES('RAW','WH-RAW','مواد اولیه','usr-ghavamzadeh');UPDATE inventory_items SET warehouse_id='RAW' WHERE id='I-EP042';INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty) SELECT 'CARTON-LABEL','RAW',catalog_item_id,item_name,unit,'LOCAL-CARTON',50 FROM inventory_items WHERE id='I-EL009';UPDATE bom_lines SET quantity='2' WHERE id='L-EL009';UPDATE bom_lines SET quantity='1/5' WHERE id='L-EP049';UPDATE bom_lines SET quantity='1/25' WHERE id='L-EP042';INSERT INTO bom_lines(id,bom_revision_id,section,item_name,item_code,catalog_item_id,quantity,unit,notes) SELECT 'BOX-LABEL',bom_revision_id,'لیبل جعبه',item_name,item_code,catalog_item_id,'1/5',unit,'packingStage:product' FROM bom_lines WHERE id='L-EL009';INSERT INTO bom_lines(id,bom_revision_id,section,item_name,item_code,catalog_item_id,quantity,unit,notes) SELECT 'CARTON-LABEL',bom_revision_id,'لیبل کارتن',item_name,item_code,catalog_item_id,'1/25',unit,'packingStage:carton' FROM bom_lines WHERE id='L-EL009'");
   const input=body({productCode:code,packedQty:100,widths:undefined,materials:{...body().materials,'BOX-LABEL':'I-EL009'}}),key=crypto.randomUUID();
+  if(code==='PA-BF-23'){
+   const saved=f.snapshot();
+   f.race(()=>f.sql.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('COLLISION','pa-bf-23','ابهام آزمون','عدد')"),'INSERT INTO packaging_batches');
+   const collision=await recordReadyPacking(f.db,user,input,request());
+   assert.equal(collision.status,409,await collision.clone().text());
+   assert.equal(f.snapshot(),saved);
+   f.sql.exec("DELETE FROM inventory_catalog WHERE id='COLLISION'");
+  }
   let r=await recordReadyPacking(f.db,user,input,request(key));assert.equal(r.status,201,code+': '+await r.clone().text());const id=(await r.json()).documentId;
   assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='I-PA-BF-18'").get().n,100);
   assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='I-EL009'").get().n,780);
@@ -223,6 +232,7 @@ test('Forceps18 and23 consume selected product, box and carton BOM purposes at t
   assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='I-EP042'").get().n,1000);
   assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='CARTON-LABEL'").get().n,50);
   const evidence=f.sql.prepare('SELECT snapshot_json FROM ready_packaging_evidence WHERE packaging_batch_id=?').get(id).snapshot_json;
+  if(code==='PA-BF-23')assert.equal(f.sql.prepare("SELECT item_code FROM bom_lines WHERE id='L-PA-BF-18'").get().item_code,'ITM-E72434FC');
   const recipe=JSON.parse(f.sql.prepare('SELECT recipe_json FROM packaging_carton_stages WHERE packaging_batch_id=?').get(id).recipe_json);
   assert.equal(recipe.productCode,code);assert.equal(recipe.bomRevisionId,'BOM-TEST-18');assert.equal(recipe.lines.find(l=>l.id==='CARTON-LABEL').quantity,'1/25');
   assert.throws(()=>f.sql.exec("UPDATE bom_lines SET quantity='9' WHERE id='CARTON-LABEL'"),/BOM_REVISION_USED/);
@@ -233,7 +243,7 @@ test('Forceps18 and23 consume selected product, box and carton BOM purposes at t
   r=await physical.recordPhysicalPackaging(f.db,actor,finish,request(finishKey),options);assert.equal(r.status,201,await r.clone().text());
   assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='I-EP042'").get().n,996);
   assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='CARTON-LABEL'").get().n,46);
-  assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE warehouse_id='F' AND catalog_item_id='C-PA-BF-18'").get().n,100);
+  assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE warehouse_id='F' AND catalog_item_id=?").get(sourceCatalogId).n,100);
   const saved=f.snapshot();r=await physical.recordPhysicalPackaging(f.db,actor,finish,request(finishKey),options);assert.equal(r.headers.get('Idempotency-Status'),'replayed');assert.equal(f.snapshot(),saved);
   assert.equal(f.sql.prepare('SELECT snapshot_json FROM ready_packaging_evidence WHERE packaging_batch_id=?').get(id).snapshot_json,evidence);
   assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM module_records').get().n,0);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM workflow_records').get().n,0);
