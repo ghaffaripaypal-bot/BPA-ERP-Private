@@ -1,19 +1,67 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
-import {mkdtemp,rm} from 'node:fs/promises';
-import {createServer} from 'node:net';
-import {tmpdir} from 'node:os';
-import path from 'node:path';
-import {fileURLToPath} from 'node:url';
-import {createServer as createViteServer} from 'vite';
-const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-async function port(){const s=createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const p=s.address().port;await new Promise(r=>s.close(r));return p;}
-async function eventually(f){const end=Date.now()+10000;while(Date.now()<end){if(await f())return;await new Promise(r=>setTimeout(r,30));}throw Error('Local browser assertion timed out');}
-test('bank panel handles explicit grouped confirmation, history/revoke, read-only controls and 390px layout',async t=>{let chrome,client,profile;const vite=await createViteServer({root,configFile:false,optimizeDeps:{noDiscovery:true,include:['react','react-dom/client','react/jsx-runtime','react/jsx-dev-runtime']},logLevel:'error',server:{host:'127.0.0.1',port:0}});t.after(async()=>{client?.close();if(chrome?.exitCode===null){const stop=new Promise(r=>chrome.once('exit',r));chrome.kill();await stop;}if(profile){if(path.dirname(path.resolve(profile))!==path.resolve(tmpdir())||!path.basename(profile).startsWith('bpa-bank-'))throw Error('Unsafe profile');await rm(profile,{recursive:true,force:true});}await vite.close();});await vite.listen();const transformed=await vite.transformRequest('/tests/fixtures/bank-reconciliation-harness.tsx');assert.ok(transformed);await vite.transformRequest('/app/components/BankReconciliation.tsx');
- profile=await mkdtemp(path.join(tmpdir(),'bpa-bank-'));const p=await port();chrome=spawn('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',['--headless=new',`--remote-debugging-port=${p}`,`--user-data-dir=${profile}`,'--no-first-run','--disable-extensions','--window-size=1280,900',`http://127.0.0.1:${vite.httpServer.address().port}/tests/fixtures/bank-reconciliation.html`],{stdio:'ignore',windowsHide:true});let target;await eventually(async()=>{try{target=(await(await fetch(`http://127.0.0.1:${p}/json/list`)).json()).find(x=>x.type==='page');return !!target;}catch{return false;}});const ws=new WebSocket(target.webSocketDebuggerUrl),pending=new Map();let seq=0;await new Promise(r=>ws.addEventListener('open',r,{once:true}));ws.addEventListener('message',e=>{const d=JSON.parse(e.data);const c=pending.get(d.id);if(c){pending.delete(d.id);d.error?c.reject(Error(d.error.message)):c.resolve(d.result);}});client={close:()=>ws.close(),send(method,params={}){return new Promise((resolve,reject)=>{const id=++seq;pending.set(id,{resolve,reject});ws.send(JSON.stringify({id,method,params}));});}};const evalJs=async expression=>{const r=await client.send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description);return r.result.value;};const click=text=>evalJs(`[...document.querySelectorAll('button')].find(b=>b.textContent.includes(${JSON.stringify(text)})).click()`);
- await eventually(()=>evalJs('!!document.querySelector("select")'));
- const choose=()=>evalJs("(()=>{const s=document.querySelector('select[aria-label=\"حساب تطبیق بانکی\"]');s.value='A';s.dispatchEvent(new Event('change',{bubbles:true}));})()");
- for(const width of [1280,390]){await client.send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<600});if(width===390){await evalJs('location.reload()');await eventually(()=>evalJs('!!document.querySelector("select")&&window.bankWrites?.length===0'));}await choose();await eventually(()=>evalJs("document.body.textContent.includes('TRACK-123')"));assert.equal(await evalJs('window.bankWrites.length'),0);assert.equal(await evalJs("document.body.textContent.includes('دقیق')&&document.body.textContent.includes('انتخاب مبهم')"),true);await click('تطبیق دستی');await eventually(()=>evalJs("document.body.textContent.includes('عضو دوم')"));await evalJs("document.querySelectorAll('[data-bank-manual] input[type=checkbox]').forEach(e=>e.click())");await click('بررسی انتخاب');await eventually(()=>evalJs("!!document.querySelector('[data-bank-confirm]')"));assert.equal(await evalJs("window.bankWrites.filter(p=>p.action==='confirm').length"),0);await click('تأیید نهایی و ثبت تطبیق');await eventually(()=>evalJs("document.body.textContent.includes('تأییدکننده')"));assert.equal(await evalJs("window.bankWrites.find(p=>p.action==='confirm').transactionIds.length"),2);await click('لغو تطبیق');await eventually(()=>evalJs("!!document.querySelector('input[name=revocationReason]')"));await evalJs("(()=>{const e=document.querySelector('input[name=revocationReason]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'اشتباه');e.dispatchEvent(new Event('input',{bubbles:true}));})()");await click('ثبت لغو دلیل‌دار');await eventually(()=>evalJs("document.body.textContent.includes('لغوشده')"));assert.equal(await evalJs('document.documentElement.scrollWidth<=innerWidth'),true);}
- await evalJs("location.search='?readonly'");await eventually(()=>evalJs('!!document.querySelector("select")&&window.bankWrites?.length===0'));await choose();await eventually(()=>evalJs("document.body.textContent.includes('TRACK-123')"));assert.equal(await evalJs("[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.includes('تطبیق دستی'))"),false);assert.equal(await evalJs("document.querySelector('input[type=file]').disabled"),true);
+import { startPushFixtureServer } from './fixtures/push-vite-server.mjs';
+
+await import('../scripts/browser-test-runtime.mjs');
+const { chromium } = await import(process.env.BPA_PLAYWRIGHT_MODULE);
+
+test('bank panel handles explicit grouped confirmation, history/revoke, read-only controls and 390px layout', { timeout: 120_000 }, async () => {
+  const server = await startPushFixtureServer({
+    stableRun: true,
+    dependencyEntries: ['react', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
+  });
+  let browser;
+  try {
+    browser = await chromium.launch({ headless: true });
+    const url = server.url + '/tests/fixtures/bank-reconciliation.html';
+
+    for (const width of [1280, 390]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      page.setDefaultTimeout(15_000);
+      try {
+        await page.goto(url);
+        await page.getByLabel('حساب تطبیق بانکی').selectOption('A');
+        await page.getByText('TRACK-123').waitFor();
+        const writes = () => page.evaluate(() => window.bankWrites);
+        assert.deepEqual(await writes(), []);
+        await page.getByText('دقیق', { exact: false }).first().waitFor();
+        await page.getByText('انتخاب مبهم', { exact: false }).waitFor();
+
+        await page.getByRole('button', { name: 'تطبیق دستی یک یا چند گردش' }).click();
+        const choices = page.locator('[data-bank-manual]');
+        await choices.getByRole('checkbox', { name: /عضو اول/ }).check();
+        await choices.getByRole('checkbox', { name: /عضو دوم/ }).check();
+        await choices.getByRole('button', { name: 'بررسی انتخاب' }).click();
+        const confirmation = page.locator('[data-bank-confirm]');
+        await confirmation.waitFor();
+        assert.deepEqual((await writes()).map(row => row.action), ['preview-group']);
+        await confirmation.getByRole('button', { name: 'تأیید نهایی و ثبت تطبیق' }).click();
+        await page.getByText(/تأییدشده · تأییدکننده/).waitFor();
+        assert.deepEqual((await writes()).find(row => row.action === 'confirm').transactionIds, ['T1', 'T2']);
+
+        await page.getByRole('button', { name: 'لغو تطبیق' }).click();
+        await page.getByLabel('دلیل لغو').fill('اشتباه');
+        await page.getByRole('button', { name: 'ثبت لغو دلیل‌دار' }).click();
+        await page.getByText(/لغوشده · تأییدکننده/).waitFor();
+        assert.equal((await writes()).find(row => row.action === 'revoke').reason, 'اشتباه');
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      } finally {
+        await page.close();
+      }
+    }
+
+    const readOnly = await browser.newPage();
+    try {
+      await readOnly.goto(url + '?readonly');
+      await readOnly.getByLabel('حساب تطبیق بانکی').selectOption('A');
+      await readOnly.getByText('TRACK-123').waitFor();
+      assert.equal(await readOnly.getByRole('button', { name: 'تطبیق دستی یک یا چند گردش' }).isDisabled(), true);
+      assert.equal(await readOnly.locator('input[type=file]').isDisabled(), true);
+      assert.deepEqual(await readOnly.evaluate(() => window.bankWrites), []);
+    } finally {
+      await readOnly.close();
+    }
+  } finally {
+    try { await browser?.close(); } finally { await server.close(); }
+  }
 });
