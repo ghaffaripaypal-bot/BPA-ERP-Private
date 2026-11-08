@@ -1,3 +1,4 @@
+import {physicalPackagingCustody} from '../../lib/packaging-custody.mjs';
 import {getD1} from "../../../db";
 import {requireSessionUser, requireRolePermission,hasRolePermission} from "../../../db/auth";
 import {purchaseActionStage,purchaseStageAssigned,purchaseStageAllowsAsync} from '../../lib/purchase-stage-access.mjs';
@@ -22,9 +23,9 @@ async function handle(request: Request, cancel: boolean) {
       await requireRolePermission(user,'transfer',scope.endsWith(':dispatch')?'record':'approve');
     }
     if(scope==='packaging:receive'){
-      if(user.id!=='usr-danesh')throw new Error('ROLE_PERMISSION_DENIED');
       await requireRolePermission(user,'packaging','record');
       await requireRolePermission(user,'packaging:batches','record');
+      if(!await physicalPackagingCustody(getD1(),user.id))throw new Error('ROLE_PERMISSION_DENIED');
     }
     const purchaseAction=definition.view==='purchase'?scope.slice('purchase:'.length):'';
     const purchaseStage=purchaseActionStage(purchaseAction);
