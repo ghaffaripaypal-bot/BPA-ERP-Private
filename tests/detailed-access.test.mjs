@@ -114,6 +114,15 @@ test('purchase stage grants are owner-configured and do not grant broad purchase
   assert.equal(await f.auth.hasRolePermission(delegate,receive),false);
  }finally{f.sql.close();}
 });
+test('protected workflow scopes reject forged hidden actions and resolve them to zero',()=>{
+ for(const [parent,scope] of [['purchase','purchase:buy'],['injection-plan','injection-plan:manual'],['packaging','packaging:physical-custody'],['reports','reports:flow']]){
+  const row=grant(scope,{canRecord:0,canApprove:0});
+  assert.throws(()=>policy.validateAccessRows([row]),/این عملیات/);
+  const permissions=policy.resolveAccess('مدیر',[grant(parent)],[row]);
+  assert.equal(permissions.find(item=>item.viewId===scope).canEdit,0);
+  assert.equal(policy.permissionAllows({roleTitle:'مدیر',permissions:[grant(parent),row]},scope,'edit'),false);
+ }
+});
 test('warehouse stock grant leaves every other effective permission unchanged when the role has no warehouse subsections',async()=>{
  const f=await fixture();
  try {

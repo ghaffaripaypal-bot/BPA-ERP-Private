@@ -2,7 +2,7 @@ import {operationRows,mergeOperationRows} from './access-operations.mjs';
 import {operationFields} from '../app/lib/access-operations.mjs';
 import {AuthUser,hasRolePermission,assignedPermissionsForUser,permissionsForUser,isSystemOwner} from './auth';
 import {getRuntimeD1} from './runtime-schema';
-import {accessScopeIds,isUserOnlyAccessScope,validateAccessRows,resolveAccess,permissionAllows} from '../app/lib/access-policy.mjs';
+import {accessScopeIds,isUserOnlyAccessScope,scopeFields,validateAccessRows,resolveAccess,permissionAllows} from '../app/lib/access-policy.mjs';
 type AccessRow={viewId:string;canView:number;canRecord:number;canEdit:number;canApprove:number;canDelete?:number;canExport?:number;canPrint?:number};
 type Subject={kind:'role'|'user';id:string};
 async function target(manager:AuthUser,kind:string,id:string,action:'view'|'edit') {
@@ -44,7 +44,7 @@ export async function saveDetailedAccess(manager:AuthUser,payload:{kind?:unknown
  const rows=validateAccessRows(payload.rows) as AccessRow[];
  const before=await readDetailedAccess(manager,kind,id);
  if(before.revision!==payload.revision)throw new Error('ACCESS_CHANGED');
- const protectedGrants=(entries:AccessRow[])=>JSON.stringify(entries.filter(row=>isUserOnlyAccessScope(row.viewId)).map(row=>[row.viewId,Number(Boolean(row.canView)),Number(Boolean(row.canRecord)),Number(Boolean(row.canExport))]).sort());
+ const protectedGrants=(entries:AccessRow[])=>JSON.stringify(entries.filter(row=>isUserOnlyAccessScope(row.viewId)).map(row=>[row.viewId,...scopeFields(row.viewId).map(field=>Number(Boolean(row[field as keyof AccessRow])))]).sort());
  if(kind==='role'&&rows.some(row=>isUserOnlyAccessScope(row.viewId)))throw new Error('این مجوز به کاربر مشخص داده می‌شود.');
  if(kind==='user'&&!before.canManageProtectedGrants&&protectedGrants(rows)!==protectedGrants(before.rows))throw new Error('FORBIDDEN');
  const d1=getRuntimeD1();

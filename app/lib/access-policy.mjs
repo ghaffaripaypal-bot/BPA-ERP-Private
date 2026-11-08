@@ -57,7 +57,7 @@ export function permissionAllows(user,id,action='view') {
  const root=scopeBase(rows,id);
  const row=rows.find(r=>r.viewId===id)||(isUserOnlyAccessScope(id)?emptyAccess:root);
  const field={view:'canView',record:'canRecord',edit:'canEdit',approve:'canApprove',...operationFields}[action];
- if(!field||(operationFields[action]&&!supportedOperation(id,action)))return false;
+ if(!field||(isUserOnlyAccessScope(id)&&!scopeFields(id).includes(field))||(operationFields[action]&&!supportedOperation(id,action)))return false;
  return Boolean(root?.canView && row?.canView && root?.[field] && row?.[field]);
 }
 // An absent subsection inherits its parent; an absent main view stays closed.
@@ -68,8 +68,10 @@ export function resolveAccess(roleTitle,base,overrides=[]) {
  const roots=mainAccessViews.map(viewId=>({roleTitle,viewId,...emptyAccess,...source.get(viewId)}));
  return [...roots,...accessScopeIds.filter(id=>id.includes(':')).map(viewId=>{
    const root=scopeBase(roots,viewId);
-   const requested=source.get(viewId)||(isUserOnlyAccessScope(viewId)?emptyAccess:root);
-   return {roleTitle,viewId,...Object.fromEntries(accessFields.map(field=>[field,Number(Boolean(root?.canView && root?.[field] && requested?.canView && requested?.[field]))]))};
+   const explicitOnly=isUserOnlyAccessScope(viewId);
+   const allowedFields=explicitOnly?scopeFields(viewId):accessFields;
+   const requested=source.get(viewId)||(explicitOnly?emptyAccess:root);
+   return {roleTitle,viewId,...Object.fromEntries(accessFields.map(field=>[field,Number(Boolean(root?.canView && root?.[field] && requested?.canView && requested?.[field] && allowedFields.includes(field)))]))};
  })].map(row=>{
    if(!roleAllowsView(roleTitle,accessParent(row.viewId)))return {...row,...emptyAccess};
    return {...row,...Object.fromEntries(Object.values(operationFields).filter(field=>!scopeFields(row.viewId).includes(field)).map(field=>[field,0]))};
@@ -82,7 +84,8 @@ export function validateAccessRows(rows) {
    if(!row||!accessScopeIds.includes(row.viewId)||seen.has(row.viewId))throw new Error('بخش تکراری یا نامعتبر در فهرست دسترسی است.');
    seen.add(row.viewId);
    if(accessFields.some(f=>![0,1,true,false].includes(row[f]??(Object.values(operationFields).includes(f)?0:undefined))))throw new Error('مقدار مجوز باید فعال یا غیرفعال باشد.');
-   if(Object.values(operationFields).some(field=>row[field]&&!scopeFields(row.viewId).includes(field)))throw new Error('این عملیات در بخش انتخابی وجود ندارد.');
+  const restrictedFields=isUserOnlyAccessScope(row.viewId)?accessFields:Object.values(operationFields);
+  if(restrictedFields.some(field=>row[field]&&!scopeFields(row.viewId).includes(field)))throw new Error('این عملیات در بخش انتخابی وجود ندارد.');
    const next={viewId:row.viewId,...Object.fromEntries(accessFields.map(f=>[f,Number(Boolean(row[f]))]))};
    if(!next.canView)Object.assign(next,emptyAccess);
    if(row.viewId==='dashboard')next.canView=1;
