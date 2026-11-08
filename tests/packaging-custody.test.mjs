@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {DatabaseSync} from 'node:sqlite';
+import {physicalPackagingCustody, physicalPackagingCustodyFence} from '../app/lib/packaging-custody.mjs';
+test('physical custody permits the keeper and explicitly scoped delegates only, with revocation checked at commit',async()=>{
+ const sql=new DatabaseSync(':memory:');
+ sql.exec(`CREATE TABLE warehouses(id,code,is_active,keeper_user_id,keeper_name);
+ CREATE TABLE warehouse_user_access(warehouse_id,user_id,can_view,can_record);
+ CREATE TABLE user_permission_overrides(user_id,view_id,can_view,can_record);
+ INSERT INTO warehouses VALUES('P','WH-PACK',1,'keeper','Keeper'),('OTHER','WH-RAW',1,'delegate','Delegate');
+ INSERT INTO warehouse_user_access VALUES('P','delegate',1,1),('P','readonly',1,0);
+ INSERT INTO user_permission_overrides VALUES('delegate','packaging:batches',1,1),('readonly','packaging:physical-custody',1,1),('outside','packaging:physical-custody',1,1);`);
+ const db={prepare:q=>({bind:(...p)=>({first:async()=>sql.prepare(q).get(...p)})})};
+ const custody=(id,w='P')=>physicalPackagingCustody(db,id,w);
+ assert.equal((await custody('keeper')).id,'P');
+ for(const id of ['delegate','readonly','outside'])assert.equal(await custody(id),null);
+ assert.equal(await custody('delegate','OTHER'),null);
+ sql.exec("INSERT INTO user_permission_overrides VALUES('delegate','packaging:physical-custody',1,1)");
+ assert.equal((await custody('delegate')).keeperUserId,'keeper');
+ const fence=physicalPackagingCustodyFence(db,'delegate','P');
+ await fence.first();
+ sql.exec("DELETE FROM user_permission_overrides WHERE user_id='delegate' AND view_id='packaging:physical-custody'");
+ await assert.rejects(fence.first(),/malformed JSON/);
+ sql.exec("INSERT INTO user_permission_overrides VALUES('keeper','packaging:physical-custody',0,0)");
+ assert.equal(await custody('keeper'),null);
+ sql.close();
+});

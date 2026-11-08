@@ -1,3 +1,4 @@
+import {physicalPackagingCustody,physicalPackagingCustodyFence} from './packaging-custody.mjs';
 import {inheritedPackagingLot} from './packaging-lot.mjs';
 import {packagingMaterialKind} from './packaging-consumption.mjs';
 import {PHYSICAL_PACKAGING_VERSION,splitPhysicalPackaging,packagingFreeStockGuard,validateDeferredPackagingLines} from './physical-packaging-policy.mjs';
@@ -15,7 +16,6 @@ export const READY_PACKING_SCHEMA=`CREATE TABLE IF NOT EXISTS ready_packaging_ev
  authenticity_label_count INTEGER NOT NULL,snapshot_json TEXT NOT NULL,
  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`;
 export async function ensureReadyPackingSchema(db){await db.prepare(READY_PACKING_SCHEMA).run();}
-const writer=user=>{if(user?.id!=='usr-danesh')fail('ثبت بسته‌بندی محصول آماده فقط برای حساب دانش مجاز است.',403);};
 const placeholders=values=>values.map(()=>'?').join(',');
 const uniqueCatalog=(rows,codes,legacyId)=>{
  const found=rows.filter(r=>codes.includes(r.code));
@@ -31,7 +31,7 @@ const dateValue=(value,start='')=>{
 const audit=(db,user,action,id,before,after)=>db.prepare(`INSERT INTO audit_events
  (id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)
  VALUES(?,'packaging',?,'ready_packaging',?,?,?,?,?,?)`).bind('AUD-'+crypto.randomUUID(),action,id,
- action==='receive_ready'?'دریافت شمارش‌شده محصول آماده توسط دانش':'بسته‌بندی محصول آماده بدون مصرف ماژول',JSON.stringify(before),JSON.stringify(after),user.id,user.displayName);
+ action==='receive_ready'?'دریافت شمارش‌شده محصول آماده در انبار بسته‌بندی':'بسته‌بندی محصول آماده بدون مصرف ماژول',JSON.stringify(before),JSON.stringify(after),user.id,user.displayName);
 
 async function context(db){
  const catalog=(await db.prepare('SELECT id,code,name,base_unit,is_active FROM inventory_catalog').all()).results;
@@ -63,9 +63,10 @@ function materialsFor(ctx,plan){
 }
 export async function readyPackingData(db,user,{canRecord=false}={}){
  const ctx=await context(db);
+ const allowed=Boolean(canRecord&&ctx.pack&&await physicalPackagingCustody(db,user.id,ctx.pack.id));
  const products=readyProducts.map(def=>{
   const identity=identities(ctx,def),master=ctx.masters.find(p=>p.code===def.code),revisions=ctx.revisions.filter(r=>r.productId===master?.id&&r.status==='active');
-  const blockers=[...identity.errors];if(user.id==='usr-danesh'&&ctx.pack?.keeperUserId!==user.id)blockers.push('انبار بسته‌بندی فعال تحت مسئولیت دانش نیست؛ دریافت و مصرف مجاز نیست.');
+  const blockers=[...identity.errors];if(canRecord&&!allowed)blockers.push('مجوز مسئولیت انبار بسته‌بندی فعال نیست؛ دریافت و مصرف مجاز نیست.');
   if(!master?.is_active)blockers.push('تعریف فعال محصول در محصولات و BOM موجود نیست.');
   if(revisions.length!==1)blockers.push('BOM فعال و کامل بسته‌بندی را در محصولات و BOM تعریف کنید.');
   const boms=revisions.map(revision=>{const bom=bomContext(ctx,def,identity,revision);let errors=[];try{const plan=readyBomPlan(def.code,1,bom,publicCatalog(ctx.catalog)),carton=splitPhysicalPackaging(plan.lines).carton;if(!carton.some(l=>packagingMaterialKind(l)==='carton'))throw Error('ردیف واقعی کارتن در BOM این محصول مشخص نیست؛ مرجع محصول را پیش از مصرف تکمیل کنید.');validateDeferredPackagingLines(carton.map(l=>l.rawLine),1,publicCatalog(ctx.catalog),identity.output?.name||'');}catch(e){errors=[e.message];}return{...bom,blockers:errors};});
@@ -80,13 +81,13 @@ export async function readyPackingData(db,user,{canRecord=false}={}){
  t.qc_status AS qcStatus,t.dispatched_at AS dispatchedAt,i.catalog_item_id AS catalogItemId,w.name AS sourceWarehouseName
  FROM warehouse_transfers t JOIN inventory_items i ON i.id=t.item_id JOIN warehouses w ON w.id=t.source_warehouse_id
  WHERE t.target_warehouse_id=? AND t.status='dispatched' AND w.is_active=1 ORDER BY t.dispatched_at DESC,t.id`).bind(ctx.pack.id).all()).results:[];
- const incoming=transfers.filter(t=>readyProducts.some(p=>identities(ctx,p).bulk?.id===t.catalogItemId)).map(t=>({...t,canReceive:canRecord&&user.id==='usr-danesh'&&ctx.pack?.keeperUserId===user.id}));
+ const incoming=transfers.filter(t=>readyProducts.some(p=>identities(ctx,p).bulk?.id===t.catalogItemId)).map(t=>({...t,canReceive:allowed}));
  const history=(await db.prepare(`SELECT b.id,b.batch_no AS batchNo,b.product_name AS productName,b.packed_qty AS packedQty,b.final_lot AS finalLot,
  b.packaging_date AS packagingDate,b.box_consumed_qty AS boxes,b.carton_consumed_qty AS cartons,b.created_by_name AS createdByName,
  e.product_code AS productCode,e.rule_version AS ruleVersion,e.width15_count AS width15,e.width20_count AS width20,
  COALESCE(q.status,b.status) AS status FROM ready_packaging_evidence e JOIN packaging_batches b ON b.id=e.packaging_batch_id
  LEFT JOIN quality_releases q ON q.source_type='packaging' AND q.source_record_id=b.id ORDER BY b.created_at DESC,b.id LIMIT 100`).all()).results;
- return{flowVersion:PHYSICAL_PACKAGING_VERSION,products,incoming,history,canRecord:Boolean(canRecord&&user.id==='usr-danesh'&&ctx.pack?.keeperUserId===user.id)};
+ return{flowVersion:PHYSICAL_PACKAGING_VERSION,products,incoming,history,canRecord:Boolean(allowed)};
 }
 function catalogFence(db,catalog,codes){
  return db.prepare(`SELECT CASE WHEN (SELECT COUNT(*) FROM inventory_catalog WHERE code IN (${placeholders(codes)}))=1
@@ -109,7 +110,7 @@ function bomFence(db,ctx,bom){
 }
 function lineFence(db,line){return db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM bom_lines WHERE id=? AND bom_revision_id=? AND section=? AND item_name=? AND item_code=? AND catalog_item_id=? AND quantity=? AND unit=? AND notes=?) THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END`).bind(line.id,line.bomRevisionId,line.section,line.itemName,line.itemCode,line.catalogItemId,line.quantity,line.unit,line.notes);}
 export async function recordReadyPacking(db,user,input,request,{canUseWarehouse=async(_warehouseId)=>true}={}){
- writer(user);const operation=await beginOperation(db,request,user.id,'packaging:ready-create',input);
+ const operation=await beginOperation(db,request,user.id,'packaging:ready-create',input);
  return operation.run(async()=>{
   let commitStarted=false;
   try{
@@ -118,7 +119,7 @@ export async function recordReadyPacking(db,user,input,request,{canUseWarehouse=
   const definition=readyProducts.find(p=>p.code===input.productCode);if(!definition)fail('محصول آماده معتبر را انتخاب کنید.');
   const ctx=await context(db),identity=identities(ctx,definition);
   if(identity.errors.length)fail(identity.errors.join(' '));
-  if(ctx.pack.keeperUserId!==user.id||!await canUseWarehouse(ctx.pack.id))fail('ثبت فقط در انبار فعال تحت مسئولیت دانش مجاز است.',403);
+  const custody=await physicalPackagingCustody(db,user.id,ctx.pack.id);if(!custody||!await canUseWarehouse(ctx.pack.id))fail('ثبت فقط در انبار فعال با مجوز مسئولیت بسته‌بندی مجاز است.',403);
   const revision=ctx.revisions.find(r=>r.id===input.bomRevisionId);
   if(!revision||revision.revisionNo!==input.bomRevisionNo)fail('نسخهٔ فعال و منطبق BOM همین محصول را انتخاب کنید.');
   const bom=bomContext(ctx,definition,identity,revision);
@@ -145,7 +146,7 @@ export async function recordReadyPacking(db,user,input,request,{canUseWarehouse=
   const id='PKB-'+crypto.randomUUID(),batchNo='PK-R-'+crypto.randomUUID().slice(0,8).toUpperCase();
   const snapshot={sourceCustody:'selected-existing-physical-WH-PACK-stock',ruleVersion:READY_BOM_VERSION,productCode:plan.product.code,source,output:identity.output,finalWarehouseId:ctx.final.id,boxes:plan.boxes,cartons:plan.cartons,
    bom,sourceLines:plan.sourceLines,nonInventoryLines:plan.nonInventoryLines,authenticityLabelCount:plan.authenticityLabelCount,widths:input.widths||{},materials:chosen.map(({catalog,items,...m})=>m)};
-  const statements=[db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM warehouses WHERE id=? AND code='WH-PACK' AND is_active=1 AND keeper_user_id=?) THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END").bind(ctx.pack.id,user.id),bomFence(db,ctx,bom),...bom.lines.map(l=>lineFence(db,l)),catalogFence(db,identity.bulk,definition.bulkCodes),catalogFence(db,identity.output,definition.outputCodes||[definition.outputCode]),
+  const statements=[physicalPackagingCustodyFence(db,user.id,ctx.pack.id,custody.keeperUserId),bomFence(db,ctx,bom),...bom.lines.map(l=>lineFence(db,l)),catalogFence(db,identity.bulk,definition.bulkCodes),catalogFence(db,identity.output,definition.outputCodes||[definition.outputCode]),
    itemFence(db,source,ctx.pack.id),await qcStockMovementGuard(db,source.itemName,source.lotNumber),
    db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM warehouses WHERE id=? AND is_active=1 AND code='WH-FP') THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END").bind(ctx.final.id)];
   for(const [itemId,qty]of required)statements.push(db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_items WHERE id=? AND warehouse_id=? AND ROUND(current_qty*1000000)>=?) THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END`).bind(itemId,ctx.pack.id,Math.round(qty*1e6)));
@@ -169,9 +170,9 @@ export async function recordReadyPacking(db,user,input,request,{canUseWarehouse=
 }
 
 export async function receiveReadyTransfer(db,user,input,request,{canUseWarehouse=async(_warehouseId)=>true}={}){
- writer(user);const operation=await beginOperation(db,request,user.id,'packaging:ready-receive',input);
+ const operation=await beginOperation(db,request,user.id,'packaging:ready-receive',input);
  return operation.run(async()=>{
-  const ctx=await context(db);if(!ctx.pack)fail('انبار بسته‌بندی فعال و یکتا نیست.');if(ctx.pack.keeperUserId!==user.id||!await canUseWarehouse(ctx.pack.id))fail('دریافت فقط در انبار فعال تحت مسئولیت دانش مجاز است.',403);
+  const ctx=await context(db);if(!ctx.pack)fail('انبار بسته‌بندی فعال و یکتا نیست.');const custody=await physicalPackagingCustody(db,user.id,ctx.pack.id);if(!custody||!await canUseWarehouse(ctx.pack.id))fail('دریافت فقط در انبار فعال با مجوز مسئولیت بسته‌بندی مجاز است.',403);
   const t=await db.prepare(`SELECT t.*,i.catalog_item_id AS catalogItemId,i.item_name AS sourceItemName,i.lot_number AS sourceItemLot,i.unit AS sourceItemUnit,w.code AS sourceWarehouseCode
    FROM warehouse_transfers t JOIN inventory_items i ON i.id=t.item_id AND i.warehouse_id=t.source_warehouse_id JOIN warehouses w ON w.id=t.source_warehouse_id AND w.is_active=1 WHERE t.id=? AND t.target_warehouse_id=?`).bind(String(input.transferId||''),ctx.pack.id).first();
   const def=t&&readyProducts.find(p=>identities(ctx,p).bulk?.id===t.catalogItemId);
@@ -181,7 +182,7 @@ export async function receiveReadyTransfer(db,user,input,request,{canUseWarehous
   const date=dateValue(input.movementDate,t.dispatched_at),bulk=identities(ctx,def).bulk;
   const same=ctx.items.filter(i=>i.itemName===t.item_name&&i.lotNumber===t.lot_number);
   if(same.length>1||same.some(i=>i.catalogItemId!==t.catalogItemId||i.unit!=='عدد'))fail('موجودی مقصد برای این کالا و لات چندمعناست.',409);
-  const itemId=same[0]?.id||'ITEM-'+crypto.randomUUID(),statements=[db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM warehouses WHERE id=? AND code='WH-PACK' AND is_active=1 AND keeper_user_id=?) THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END").bind(ctx.pack.id,user.id),catalogFence(db,bulk,def.bulkCodes),
+  const itemId=same[0]?.id||'ITEM-'+crypto.randomUUID(),statements=[physicalPackagingCustodyFence(db,user.id,ctx.pack.id,custody.keeperUserId),catalogFence(db,bulk,def.bulkCodes),
    await qcStockMovementGuard(db,t.item_name,t.lot_number),
    db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM warehouse_transfers t JOIN warehouses w ON w.id=t.target_warehouse_id JOIN inventory_items i ON i.id=t.item_id
     WHERE t.id=? AND t.status='dispatched' AND t.quantity=? AND t.item_name=? AND t.unit='عدد' AND t.lot_number=? AND t.target_warehouse_id=? AND t.item_id=? AND i.catalog_item_id=? AND i.item_name=t.item_name AND i.unit=t.unit AND i.lot_number=t.lot_number AND w.code='WH-PACK' AND w.is_active=1)
@@ -189,7 +190,7 @@ export async function receiveReadyTransfer(db,user,input,request,{canUseWarehous
   if(same.length)statements.push(itemFence(db,same[0],ctx.pack.id));
   else statements.push(db.prepare('INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty) VALUES(?,?,?,?,?,?,0)').bind(itemId,ctx.pack.id,t.catalogItemId,t.item_name,t.unit,t.lot_number));
   statements.push(db.prepare('UPDATE inventory_items SET current_qty=current_qty+?,last_movement_at=? WHERE id=?').bind(t.quantity,date,itemId),
-   db.prepare(`INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,notes,created_by_user_id,created_by_name) VALUES(?,'in',?,?,?,?,?,?,?,?,?,?,?)`).bind('MOV-'+crypto.randomUUID(),ctx.pack.id,itemId,t.item_name,t.unit,t.quantity,t.lot_number,date,t.transfer_no,'دریافت شمارش‌شدهٔ محصول آماده توسط دانش',user.id,user.displayName),
+   db.prepare(`INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,notes,created_by_user_id,created_by_name) VALUES(?,'in',?,?,?,?,?,?,?,?,?,?,?)`).bind('MOV-'+crypto.randomUUID(),ctx.pack.id,itemId,t.item_name,t.unit,t.quantity,t.lot_number,date,t.transfer_no,'دریافت شمارش‌شدهٔ محصول آماده در انبار بسته‌بندی',user.id,user.displayName),
    db.prepare("UPDATE warehouse_transfers SET status='received',received_by_user_id=?,received_by_name=?,received_at=CURRENT_TIMESTAMP WHERE id=?").bind(user.id,user.displayName,t.id),
    audit(db,user,'receive_ready',t.id,{status:t.status,quantity:t.quantity},{status:'received',receivedQty:t.quantity,inventoryItemId:itemId}));
   await operation.commit(statements,{id:t.id});return Response.json({documentId:t.id,receivedQty:t.quantity},{status:201});

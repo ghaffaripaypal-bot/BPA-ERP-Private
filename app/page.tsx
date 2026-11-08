@@ -2314,6 +2314,7 @@ export default function Home() {
   const [packagingSources, setPackagingSources] = useState<PackagingSource[]>(
     [],
   );
+  const [packagingRecorderId, setPackagingRecorderId] = useState<string | null>(null);
   const [packagingBatches, setPackagingBatches] = useState<PackagingBatch[]>(
     [],
   );
@@ -2787,17 +2788,21 @@ export default function Home() {
     const data = (await response.json()) as {
       sources?: PackagingSource[];
       pendingReceipts?:PackagingPendingReceipt[];
+      canRecord?:boolean;
       packagingItems?: PackagingStockItem[];
       batches?: PackagingBatch[];
     };
     if(background && !canBackgroundRefresh(document))return;
       if (response.ok) {
       setPackagingPendingReceipts(data.pendingReceipts ?? []);
+      setPackagingRecorderId(data.canRecord === true ? currentUser?.id ?? null : null);
       setPackagingStockItems(data.packagingItems ?? []);
       setPackagingSources(data.sources ?? []);
       setPackagingBatches(data.batches ?? []);
+    } else {
+      setPackagingRecorderId(null);
     }
-  }, []);
+  }, [currentUser?.id]);
 
   const refreshSterileDispatches = useCallback(async (force = false, background = false) => {
     if(!currentUser || (!force && sterileDeniedAccount.current === currentUser.id))return;
@@ -3684,6 +3689,7 @@ export default function Home() {
         sources={packagingSources}
         packagingStockItems={packagingStockItems}
         pendingReceipts={packagingPendingReceipts}
+        canRecordInWarehouse={packagingRecorderId === currentUser.id}
         batches={packagingBatches}
         bomLines={bomLines}
         warehouses={warehouses}

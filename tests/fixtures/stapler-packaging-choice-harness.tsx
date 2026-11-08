@@ -33,4 +33,4 @@ window.fetch=async(input,options={})=>{
  if(url.pathname==='/api/ready-product-packaging')return Response.json({products:[],incoming:[],history:[],canRecord:false});
  return Response.json({error:'Unknown isolated packaging fixture API'},{status:404});
 };
-createRoot(document.getElementById('root')!).render(<main className="content"><PackagingView currentUser={currentUser} sources={sources} batches={[]} bomLines={bomLines} warehouses={[]} inventoryItems={[]} packagingStockItems={packagingStockItems} onChanged={async()=>{}}/></main>);
+createRoot(document.getElementById('root')!).render(<main className="content"><PackagingView canRecordInWarehouse currentUser={currentUser} sources={sources} batches={[]} bomLines={bomLines} warehouses={[]} inventoryItems={[]} packagingStockItems={packagingStockItems} onChanged={async()=>{}}/></main>);

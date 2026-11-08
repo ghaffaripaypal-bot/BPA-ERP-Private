@@ -75,7 +75,7 @@ test('ready transfer count mismatch still blocks but rejected QC permits one phy
 });
 
 function api(f,name,actor=user,denied=new Set()){
- const module={exports:{}},mocks={'../../lib/locale-format.mjs':localeFormat,'../../lib/system-alerts-read.mjs':alertRead,'../../lib/warehouse-transfer-exact.mjs':warehouseTransferExact,'../../../db':{getD1:()=>f.db},'../../../db/auth':{requireSessionUser:async()=>actor,hasRolePermission:async(_u,v,a='view')=>!denied.has(v+':'+a),requireRolePermission:async(_u,v,a='view')=>{if(denied.has(v+':'+a))throw Error('ROLE_PERMISSION_DENIED');},isProductionManager:()=>actor.id==='usr-milad-zamani'},'../../../db/warehouse-access':{warehouseActionScope:async(_db,_u,id)=>(actor.id==='usr-danesh'&&id==='P')||(actor.id==='usr-ghavamzadeh'&&id==='F')||(actor.id==='usr-vahedi'&&id==='CR'),transferCapabilities:async()=>({recordWarehouseIds:actor.id==='usr-vahedi'?['CR']:[],approveWarehouseIds:[],canQc:actor.id==='usr-milad-zamani'})},'../../lib/physical-packaging.mjs':physical,'../../lib/ready-product-packaging.mjs':ready,'../../lib/qc-receipt-policy.mjs':qcPolicy,'../../lib/operation-guard.mjs':operations,'../../lib/stock-transaction-guard.mjs':stockGuard,'../../lib/factory-integrity.mjs':integrity,'../../lib/component-processing-ledger.mjs':processing};
+ const module={exports:{}},mocks={'../../lib/locale-format.mjs':localeFormat,'../../lib/system-alerts-read.mjs':alertRead,'../../lib/warehouse-transfer-exact.mjs':warehouseTransferExact,'../../../db':{getD1:()=>f.db},'../../../db/auth':{requireSessionUser:async()=>actor,hasRolePermission:async(_u,v,a='view')=>!denied.has(v+':'+a),requireRolePermission:async(_u,v,a='view')=>{if(denied.has(v+':'+a))throw Error('ROLE_PERMISSION_DENIED');},isProductionManager:()=>actor.id==='usr-milad-zamani'},'../../../db/warehouse-access':{warehouseActionScope:async(_db,_u,id)=>(['usr-danesh','delegate'].includes(actor.id)&&id==='P')||(actor.id==='usr-ghavamzadeh'&&id==='F')||(actor.id==='usr-vahedi'&&id==='CR'),transferCapabilities:async()=>({recordWarehouseIds:actor.id==='usr-vahedi'?['CR']:[],approveWarehouseIds:[],canQc:actor.id==='usr-milad-zamani'})},'../../lib/physical-packaging.mjs':physical,'../../lib/ready-product-packaging.mjs':ready,'../../lib/qc-receipt-policy.mjs':qcPolicy,'../../lib/operation-guard.mjs':operations,'../../lib/stock-transaction-guard.mjs':stockGuard,'../../lib/factory-integrity.mjs':integrity,'../../lib/component-processing-ledger.mjs':processing};
  mocks['../../lib/injection-output-stock.mjs']=injectionOutputStock;
  mocks['../../lib/outbound-stock-quantity.mjs']=outboundStockQuantity;
  vm.runInNewContext(ts.transpileModule(readFileSync(new URL('app/api/'+name+'/route.ts',root),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{module,exports:module.exports,require:id=>{if(!(id in mocks))throw Error('Unexpected import '+id);return mocks[id];},Request,Response,Date,Intl,crypto,console,Error,URL});return module.exports;
@@ -256,4 +256,17 @@ test('ready product inherits the selected input lot and rejects a replacement wi
   if(mode==='omitted'){assert.equal(r.status,201,await r.clone().text());const saved=f.sql.prepare('SELECT source_lot,final_lot FROM packaging_batches').get();assert.equal(saved.source_lot,'LOT-PA-BF-18');assert.equal(saved.final_lot,saved.source_lot);assert.equal(f.sql.prepare("SELECT lot_number FROM quality_releases WHERE source_type='packaging'").get().lot_number,saved.source_lot);const after=f.snapshot();assert.equal((await recordReadyPacking(f.db,user,input,request(key))).headers.get('Idempotency-Status'),'replayed');assert.equal(f.snapshot(),after);}
   else {assert.equal(r.status,400,await r.clone().text());assert.match((await r.json()).error,/لات|Lot/);assert.equal(f.snapshot(),before);}
  }
+});
+
+test('ready-product HTTP grants the same options only with an explicit physical-custody delegation',async t=>{
+ const f=fixture(t);await ensureReadyPackingSchema(f.db);
+ const actor={id:'delegate',displayName:'آزمون',roleTitle:'مسئول بسته‌بندی'};
+ f.sql.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('delegate','delegate','آزمون','مسئول بسته‌بندی'); INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view,can_record) VALUES('WA','P','delegate',1,1)");
+ const route=api(f,'ready-product-packaging',actor),url='http://localhost/api/ready-product-packaging',get=()=>route.GET(new Request(url)),
+ post=()=>route.POST(new Request(url,{method:'POST',headers:{'Idempotency-Key':crypto.randomUUID()},body:JSON.stringify(body())}));
+ const before=f.snapshot();assert.equal((await (await get()).json()).canRecord,false);assert.equal((await post()).status,403);assert.equal(f.snapshot(),before);
+ f.sql.exec("INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id) VALUES('delegate','packaging:physical-custody',1,1,0,0,'owner')");
+ assert.equal((await (await get()).json()).canRecord,true);
+ const response=await post();assert.equal(response.status,201,await response.clone().text());
+ assert.equal(f.sql.prepare('SELECT created_by_user_id FROM packaging_batches').get().created_by_user_id,'delegate');
 });

@@ -186,6 +186,7 @@ import {QcSourceImport,AuditReport,ManualAttendance,BankReconciliationPanel,Fina
 
 export function PackagingView({
   pendingReceipts = [],
+  canRecordInWarehouse = false,
   packagingStockItems,
   currentUser,
   sources,
@@ -198,6 +199,7 @@ export function PackagingView({
   currentUser: FactoryUser;
   sources: PackagingSource[];
   pendingReceipts?:PackagingPendingReceipt[];
+  canRecordInWarehouse?: boolean;
   packagingStockItems?: PackagingStockItem[];
   batches: PackagingBatch[];
   bomLines: BomLine[];
@@ -237,7 +239,7 @@ export function PackagingView({
       Number(item.currentQty) > 0,
   );
   const canCreate =
-    currentUser.id === "usr-danesh" && userCan(currentUser, "packaging", "record") && permissionAllows(currentUser,"packaging:batches","record");
+    canRecordInWarehouse && userCan(currentUser, "packaging", "record") && permissionAllows(currentUser,"packaging:batches","record");
   const authenticityBatch = batches.find(
     (batch) => batch.id === authenticityBatchId,
   );
@@ -339,15 +341,15 @@ export function PackagingView({
           <p className="eyebrow">تکمیل محصول و ردیابی Lot</p>
           <h1>ثبت بسته‌بندی محصول</h1>
           <p className="muted">
-            محصول از دریافت واقعی دانش انتخاب می‌شود؛ لیبل محصول و جعبه طبق BOM مصرف و سپس برای دریافت شمارش‌شده و تکمیل کارتن به قوام‌زاده تحویل می‌شود.
+            محصول از دریافت واقعی انبار بسته‌بندی انتخاب می‌شود؛ لیبل محصول و جعبه طبق BOM مصرف و سپس برای دریافت شمارش‌شده و تکمیل کارتن به قوام‌زاده تحویل می‌شود.
           </p>
         </div>
         <span className="revision-chip">
-          {canCreate ? "ثبت خانم دانش" : "مشاهده مدیریتی"}
+          {canCreate ? "ثبت بسته‌بندی" : "مشاهده مدیریتی"}
         </span>
       </div>
-      <PackagingReceiptPanel currentUser={currentUser} receipts={pendingReceipts} history={sources} onChanged={onChanged}/>
-      {selectedSource && selectedSource.receivedQty == null && <p className="notice warning">این بچ سابقه دریافت شمارش‌شده دانش ندارد؛ ابتدا دریافت واقعی و مغایرت با تولید تعیین تکلیف شود. سوابق قبلی حفظ شده‌اند.</p>}
+      <PackagingReceiptPanel canRecord={canCreate} currentUser={currentUser} receipts={pendingReceipts} history={sources} onChanged={onChanged}/>
+      {selectedSource && selectedSource.receivedQty == null && <p className="notice warning">این بچ سابقه دریافت شمارش‌شده در بسته‌بندی ندارد؛ ابتدا دریافت واقعی و مغایرت با تولید تعیین تکلیف شود. سوابق قبلی حفظ شده‌اند.</p>}
       {readLabelHandoff(selectedSource?.labelHandoff)&&<p className="notice">این بچ بدون لیبل از مونتاژ رسیده است؛ فقط لیبل محصول و جعبه در این مرحله مصرف می‌شوند؛ کارتن و لیبل کارتن با قوام‌زاده است. اقلامی که قبلاً در مونتاژ مصرف شده‌اند دوباره کم نمی‌شوند.</p>}
       <ReadyProductPackaging currentUser={currentUser} DatePicker={JalaliDatePicker} onChanged={onChanged}/>
       <PhysicalPackagingPanel currentUser={currentUser} DatePicker={JalaliDatePicker} onChanged={onChanged}/>

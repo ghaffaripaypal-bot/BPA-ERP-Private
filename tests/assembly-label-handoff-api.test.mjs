@@ -29,7 +29,8 @@ async function fixture(t, marked = true, badAuthBinding = false) {
   sql.exec("INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,product_name,work_date,created_by_user_id,created_by_name,bom_revision_id,bom_revision_no) VALUES('WF','production','','','','استپلر 60P','1405/08/03','usr-danesh','دانش','BR',1); INSERT INTO quality_releases(id,release_no,source_type,source_record_id,target_warehouse_id,item_name,unit,quantity,lot_number,status,created_by_user_id,created_by_name) VALUES('Q','Q','production','WF','P','استپلر 60P','عدد',100,'SOURCE-LOT','received','usr-danesh','دانش');");
   sql.exec("CREATE TABLE IF NOT EXISTS packaging_receipts(source_release_id TEXT PRIMARY KEY,declared_qty INTEGER,received_qty INTEGER,discrepancy_reason TEXT DEFAULT '',received_by_user_id TEXT,received_by_name TEXT,received_at TEXT DEFAULT CURRENT_TIMESTAMP);INSERT INTO packaging_receipts(source_release_id,declared_qty,received_qty,received_by_user_id,received_by_name) VALUES('Q',100,100,'usr-danesh','دانش')");
   sql.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES('WF','production',?)").run(JSON.stringify(marked ? { labelsDeferred: marker } : {}));
-  globalThis.__assemblyLabelHandoffTest = { db, user };
+  const actor = {...user};
+  globalThis.__assemblyLabelHandoffTest = { db, user:actor };
   let source = readFileSync(new URL('app/api/packaging-batches/route.ts', root), 'utf8')
     .replaceAll('"../../../db"', JSON.stringify(codeUrl('export const getD1=()=>globalThis.__assemblyLabelHandoffTest.db;')))
     .replaceAll('"../../../db/auth"', JSON.stringify(codeUrl('export const requireSessionUser=async()=>globalThis.__assemblyLabelHandoffTest.user; export const requireRolePermission=async()=>{}; export const hasRolePermission=async()=>true;')))
@@ -38,9 +39,9 @@ async function fixture(t, marked = true, badAuthBinding = false) {
   const api = await import(codeUrl(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText));
   const post = (payload, key = crypto.randomUUID()) => api.POST(new Request('http://local-test.invalid/api/packaging-batches', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify(payload) }));
   const stock = () => sql.prepare('SELECT id,current_qty FROM inventory_items ORDER BY id').all();
-  return { sql, api, post, stock, race: callback => { hook = callback; } };
+  return { sql, api, post, stock, actor, race: callback => { hook = callback; } };
 }
-const payload = () => ({ flowVersion:PHYSICAL_PACKAGING_VERSION,sourceReleaseId: 'Q', packagingDate: '1405/08/03', finalLot: 'FINAL-LOT', packedQty: 13, deliveredQty: 13, consumptions: [{ bomLineId: 'L8', inventoryItemId: 'L8', quantity: 999 }, { bomLineId: 'L4', inventoryItemId: 'L4', quantity: 999 }, { bomLineId: 'BOX', inventoryItemId: 'BOX', quantity: 999 }, { bomLineId: 'AUTH', inventoryItemId: 'AUTH', quantity: 999 }] });
+const payload = () => ({ flowVersion:PHYSICAL_PACKAGING_VERSION,sourceReleaseId: 'Q', packagingDate: '1405/08/03', finalLot: 'SOURCE-LOT', packedQty: 13, deliveredQty: 13, consumptions: [{ bomLineId: 'L8', inventoryItemId: 'L8', quantity: 999 }, { bomLineId: 'L4', inventoryItemId: 'L4', quantity: 999 }, { bomLineId: 'BOX', inventoryItemId: 'BOX', quantity: 999 }, { bomLineId: 'AUTH', inventoryItemId: 'AUTH', quantity: 999 }] });
 
 test('packaging sources expose the server-loaded handoff provenance', async t => {
   const f = await fixture(t), data = await (await f.api.GET(new Request('http://local-test.invalid/api'))).json();
@@ -55,7 +56,7 @@ test('new marked packaging consumes only labels and actual containers exactly on
   assert.equal(qty('BOX'), 997); assert.equal(qty('CARTON'), 1000); assert.equal(qty('SRC'), 87);
   for (const id of ['BL', 'TY', 'IND', 'PRO', 'J']) assert.equal(qty(id), 1000, id);
   assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM packaging_consumptions').get().n, 4);
-  assert.match(f.sql.prepare('SELECT notes FROM packaging_batches').get().notes, /دانش|بدون لیبل/);
+  assert.match(f.sql.prepare('SELECT notes FROM packaging_batches').get().notes, /مسئول بسته‌بندی|بدون لیبل/);
   assert.equal(JSON.stringify(f.sql.prepare('SELECT * FROM bom_lines ORDER BY id').all()), master);
   const before = f.stock(); const retry = await f.post(input, key); assert.equal(retry.status, 201); assert.equal(retry.headers.get('Idempotency-Status'), 'replayed'); assert.deepEqual(f.stock(), before);
 });
@@ -105,4 +106,47 @@ test('a competing case-variant catalog code cannot make a marked label identity 
 test('old received source without an actual counted receipt stays visible and cannot create new output',async t=>{
  const f=await fixture(t);f.sql.exec('DELETE FROM packaging_receipts');const response=await f.post(payload());assert.equal(response.status,409);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM packaging_batches').get().n,0);
  const data=await(await f.api.GET(new Request('http://local/api'))).json();assert.equal(data.sources.length,1);assert.equal(data.sources[0].receivedQty,null);
+});
+
+test('delegated physical packaging uses the same stock rules and records the actual actor and keeper separately', async t => {
+  const f = await fixture(t);
+  f.actor.id = 'delegate'; f.actor.displayName = 'آزمون';
+  f.sql.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('delegate','delegate','آزمون','مسئول بسته‌بندی'); UPDATE warehouses SET keeper_name='دانش' WHERE id='P'; INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view,can_record) VALUES('WA','P','delegate',1,1)");
+  const request = new Request('http://local-test.invalid/api');
+  assert.equal((await (await f.api.GET(request)).json()).canRecord,false);
+  const before = f.stock();
+  assert.equal((await f.post(payload())).status,403);
+  assert.deepEqual(f.stock(),before);
+  f.sql.exec("INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id) VALUES('delegate','packaging:physical-custody',1,1,0,0,'owner')");
+  assert.equal((await (await f.api.GET(request)).json()).canRecord,true);
+  const key=crypto.randomUUID(),response=await f.post(payload(),key);
+  assert.equal(response.status,201,await response.clone().text());
+  assert.equal(f.sql.prepare('SELECT created_by_user_id FROM packaging_batches').get().created_by_user_id,'delegate');
+  const movements=f.sql.prepare("SELECT created_by_user_id,keeper_user_id FROM inventory_movements WHERE created_by_user_id='delegate'").all();
+  assert.ok(movements.length && movements.every(row=>row.keeper_user_id==='usr-danesh'));
+  const after=f.stock();
+  assert.equal((await f.post(payload(),key)).headers.get('Idempotency-Status'),'replayed');
+  assert.deepEqual(f.stock(),after);
+});
+
+test('delegated counted receipt preserves the QC status and rolls back when custody is revoked before commit', async t => {
+  const f = await fixture(t);
+  f.actor.id='delegate';
+  f.sql.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('delegate','delegate','Delegate','Packaging'); INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view,can_record) VALUES('WA','P','delegate',1,1); DELETE FROM packaging_receipts WHERE source_release_id='Q'; UPDATE quality_releases SET status='qc_rejected',qc_status='qc_rejected' WHERE id='Q'");
+  const grant="INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id) VALUES('delegate','packaging:physical-custody',1,1,0,0,'owner')";
+  const data=async()=>(await f.api.GET(new Request('http://local-test.invalid/api'))).json();
+  const input={action:'receive',sourceReleaseId:'Q',receivedQty:100};
+  assert.equal((await data()).pendingReceipts[0].canReceive,false);
+  assert.equal((await f.post(input)).status,403);
+  f.sql.exec(grant);
+  assert.equal((await data()).pendingReceipts[0].canReceive,true);
+  const before=f.stock();
+  f.race(()=>f.sql.exec("DELETE FROM user_permission_overrides WHERE user_id='delegate'"));
+  assert.equal((await f.post(input)).status,409);
+  assert.deepEqual(f.stock(),before);
+  f.sql.exec(grant);
+  const response=await f.post(input);
+  assert.equal(response.status,201,await response.clone().text());
+  const release=f.sql.prepare("SELECT status,qc_status,received_by_user_id FROM quality_releases WHERE id='Q'").get();
+  assert.deepEqual({...release},{status:'received',qc_status:'qc_rejected',received_by_user_id:'delegate'});
 });
