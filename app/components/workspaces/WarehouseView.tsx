@@ -1901,7 +1901,7 @@ export function WarehouseView({
       )}
       {activeSection === "catalog" && (permissions.canManage || permissions.canCreate) && (
         <>
-        {(currentUser.id==='usr-milad-zamani'||/مدیر تولید|مدیر کل|ادمین سیستم|سرپرست انبارها/.test(currentUser.roleTitle))&&<CatalogIdentityPanel onClassified={(id,category)=>onChanged({catalogItems:catalogItems.map(item=>item.id===id?{...item,category}:item),items:items.map(item=>item.catalogItemId===id?{...item,itemCategory:category}:item)})}/>}
+        {permissionAllows(currentUser,'warehouse:catalog','view')&&(currentUser.id==='usr-milad-zamani'||/مدیر تولید|مدیر کل|ادمین سیستم|سرپرست انبارها/.test(currentUser.roleTitle))&&<CatalogIdentityPanel onClassified={(id,category)=>onChanged({catalogItems:catalogItems.map(item=>item.id===id?{...item,category}:item),items:items.map(item=>item.catalogItemId===id?{...item,itemCategory:category}:item)})}/>}
         <article className="panel warehouse-catalog-panel">
           <div className="panel-head">
             <div>

@@ -1861,6 +1861,16 @@ test('catalog identity API enforces managerial permissions, same origin, revisio
  const send=origin=>api.POST(new Request('http://localhost/api/catalog-identities',{method:'POST',headers:{'Content-Type':'application/json',origin},body:JSON.stringify(payload)}));
  globalThis.__releaseTest.manager=false;assert.equal((await api.GET(new Request('http://localhost/api/catalog-identities'))).status,403);assert.equal((await send('http://localhost')).status,403);
  globalThis.__releaseTest.manager=true;globalThis.__releaseTest.denied.add('warehouse:edit');assert.equal((await send('http://localhost')).status,403);globalThis.__releaseTest.denied.clear();
+ const read=(suffix='')=>api.GET(new Request('http://localhost/api/catalog-identities'+suffix));
+ globalThis.__releaseTest.denied.add('warehouse:catalog:view');
+ assert.equal((await read()).status,403);
+ assert.equal((await read('?catalogItemId=C')).status,403);
+ assert.equal((await send('http://localhost')).status,403);
+ globalThis.__releaseTest.denied.clear();
+ globalThis.__releaseTest.denied.add('warehouse:catalog:edit');
+ assert.equal((await (await read()).json()).canEdit,false);
+ assert.equal((await send('http://localhost')).status,403);
+ globalThis.__releaseTest.denied.clear();
  assert.equal((await send('http://evil.example')).status,403);assert.equal((await send('http://localhost')).status,201);assert.equal((await send('http://localhost')).status,409);
  const history=await(await api.GET(new Request('http://localhost/api/catalog-identities?catalogItemId=C'))).json();assert.equal(history.history[0].productCode,'TEST-P');
  const deleted=await post(await route('catalog'),{action:'delete-product',productId:'P'});assert.equal(deleted.status,409,await deleted.clone().text());assert.ok(db.prepare("SELECT id FROM products WHERE id='P'").get());
