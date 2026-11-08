@@ -1,3 +1,4 @@
+import {stageHostMigrationFixture} from './helpers/host-migration-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync,existsSync} from 'node:fs';
@@ -10,7 +11,7 @@ import {once} from 'node:events';
 const root=new URL('../',import.meta.url),modulePath=new URL('deployment/node-host/release-migrations.mjs',root);
 const runner=async()=>{assert.ok(existsSync(modulePath),'Host needs an executable release migration runner');return import(modulePath)};
 function fixture(){const db=new DatabaseSync(':memory:');for(const file of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.+\.sql$/.test(f)&&f<'0086').sort())db.exec(readFileSync(new URL('drizzle/'+file,root),'utf8'));db.exec(`INSERT INTO factory_users(id,username,display_name,role_title,is_active) VALUES('usr-vahedi','fixture-vahedi','Fixture Keeper','fixture',1);INSERT INTO warehouses(id,code,name,keeper_user_id,keeper_name,is_active,created_by_user_id) VALUES('WC','WH-CLEAN','fixture','usr-ghavamzadeh','Old Keeper',1,'test');INSERT INTO products(id,code,name) VALUES('P','TEST','Fixture');INSERT INTO bom_revisions(id,product_id,revision_no) VALUES('R','P',1);INSERT INTO bom_lines(id,bom_revision_id,item_name,quantity,unit) VALUES('L','R','Fixture Part','1','unit');INSERT INTO production_plans(id,plan_code,plan_month,product_name,bom_revision_id,target_count,start_date,due_date,created_by_user_id,created_by_name) VALUES('PLAN','PLAN','1405/07','Fixture','R',3,'1405/07/01','1405/07/30','test','test')`);for(const d of [...new Map(JSON.parse(readFileSync(new URL('docs/data/bom-pdf-20261031/definitions.json',root),'utf8')).definitions.map(d=>[d.productCode,d])).values()])db.prepare('INSERT INTO products(id,code,name) VALUES(?,?,?)').run('BASIS-'+d.productCode,d.productCode,d.productName);return db;}
-const sqlDirectory=new URL('drizzle/',root),maintenance={environment:'liara-production',productionEnabled:'0',backupVerified:true};
+const sqlDirectory=stageHostMigrationFixture(test),maintenance={environment:'liara-production',productionEnabled:'0',backupVerified:true};
 
 const cancellationMigration='0100-finance-transaction-cancellations';
 function seedFinance(db){
@@ -49,7 +50,7 @@ test('wrong cancellation sidecar100 schema rolls back with no marker and preserv
   assert.equal(db.prepare('SELECT COUNT(*) n FROM host_schema_updates WHERE id=?').get(cancellationMigration).n,0);
   assert.deepEqual(snapshot(),before);assert.deepEqual(db.prepare("SELECT sql FROM sqlite_schema WHERE name='finance_transaction_cancellations'").get(),schemaBefore);assert.deepEqual(db.prepare('SELECT * FROM finance_transaction_cancellations').all(),wrongRows);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM host_schema_updates WHERE id='0099-full-backup-runs'").get().n,1,'Earlier independently committed migration remains valid');
-  db.exec('DROP TABLE finance_transaction_cancellations');const recovered=await applyPublisherReleaseMigrations(db,{sqlDirectory,...maintenance});assert.deepEqual(recovered.applied,[cancellationMigration,'0101-purchase-shortage-sources','0102-purchase-receipts','0103-qc-informational-processing','0104-bom-display-labels','0105-physical-packaging-stages','0106-purchase-cleanroom-custody','0107-password-policy-rollout','0108-purchase-stage-reminders','0109-session-management','0110-finance-counterparties','0111-bank-reconciliation','0112-purchase-shortage-coverage','0113-handle-box-master','0114-leave-entitlement','0115-manual-attendance','0116-audit-report-keyset','0117-monthly-plan-product','0118-bom-revision-source-columns','0119-bom-pdf-replacement','0120-injection-output-stock']);assert.deepEqual(snapshot(),before);
+  db.exec('DROP TABLE finance_transaction_cancellations');const recovered=await applyPublisherReleaseMigrations(db,{sqlDirectory,...maintenance});assert.deepEqual(recovered.applied,[cancellationMigration,'0101-purchase-shortage-sources','0102-purchase-receipts','0103-qc-informational-processing','0104-bom-display-labels','0105-physical-packaging-stages','0106-purchase-cleanroom-custody','0107-password-policy-rollout','0108-purchase-stage-reminders','0109-session-management','0110-finance-counterparties','0111-bank-reconciliation','0112-purchase-shortage-coverage','0113-handle-box-master','0114-leave-entitlement','0115-manual-attendance','0116-audit-report-keyset','0117-monthly-plan-product','0118-bom-revision-source-columns','0119-bom-pdf-replacement','0120-injection-output-stock','0121-api-v1-scopes','0122-access-operations','0123-assembly-module-definitions']);assert.deepEqual(snapshot(),before);
  }finally{db.close();}
 });
 
@@ -81,6 +82,7 @@ test('real host bootstrap loads bundled migration SQL twice without changing cus
  let child;
  try{
   for(const file of await fs.readdir(host))if(file.endsWith('.mjs'))await fs.copyFile(path.join(host,file),path.join(stage,file));
+  for(const file of ['event-wire-time.mjs','report-time.mjs'])await fs.copyFile(new URL('app/lib/'+file,root),path.join(stage,file));
   await fs.mkdir(path.join(stage,'release-migrations'));
   for(const {file} of (await runner()).releaseMigrations)await fs.copyFile(new URL(file,sqlDirectory),path.join(stage,'release-migrations',file));
   const runtime=path.join(stage,'data/runtime');await fs.mkdir(runtime,{recursive:true});

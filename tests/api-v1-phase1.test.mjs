@@ -11,6 +11,7 @@ import ts from "typescript";
 const nativeRequire = createRequire(import.meta.url);
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const routeFile = resolve(root, "app/api/v1/[...resource]/route.ts");
+const ratePolicyFile = resolve(root, "app/api/v1/_phase1-policy.ts");
 const secret = "PRIVATE-SALARY-IBAN-FAMILY";
 const token = `bpa_live_${"a".repeat(48)}`;
 
@@ -46,7 +47,7 @@ class ObjectStore {
   }
 }
 
-function loadModule(file, overrides, cache = new Map()) {
+function loadModule(file, overrides, cache = new Map(), leaseClock = Date) {
   assert.ok(existsSync(file), `phase 1 implementation missing: ${file}`);
   if (cache.has(file)) return cache.get(file).exports;
   const loadedModule = { exports: {} };
@@ -64,15 +65,15 @@ function loadModule(file, overrides, cache = new Map()) {
       const target = resolve(dirname(file), name);
       const resolvedFile = [target, target + ".ts", target + ".mjs", target + ".js"].find(existsSync);
       assert.ok(resolvedFile, "missing dependency: " + name);
-      return loadModule(resolvedFile, overrides, cache);
+      return loadModule(resolvedFile, overrides, cache, leaseClock);
     },
-    Request, Response, Headers, URL, TextEncoder, Uint8Array, crypto, Date, console,
+    Request, Response, Headers, URL, TextEncoder, Uint8Array, crypto, Date: file === ratePolicyFile ? leaseClock : Date, console,
     setTimeout, clearTimeout,
   }, { filename: file });
   return loadedModule.exports;
 }
 
-async function fixture({ scopes = ["warehouse:read", "bom:read"], roleView = 1, revoked = "", expires = "2099-01-01T00:00:00.000Z", store = new ObjectStore() } = {}) {
+async function fixture({ scopes = ["warehouse:read", "bom:read"], roleView = 1, revoked = "", expires = "2099-01-01T00:00:00.000Z", store = new ObjectStore(), leaseClock = Date } = {}) {
   assert.ok(existsSync(routeFile), "phase 1 catch-all route must exist");
   const db = new DatabaseSync(":memory:");
   db.exec(`
@@ -135,7 +136,7 @@ async function fixture({ scopes = ["warehouse:read", "bom:read"], roleView = 1, 
     "./runtime-schema": { getRuntimeD1: () => d1 },
     "./audit": { writeAudit: async () => assert.fail("GET wrote business audit") },
   };
-  const route = loadModule(routeFile, overrides);
+  const route = loadModule(routeFile, overrides, new Map(), leaseClock);
   const snapshot = () => [...db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all()]
     .map(({ name }) => [name, db.prepare(`SELECT * FROM "${name}" ORDER BY rowid`).all()]);
   const before = JSON.stringify(snapshot());
@@ -365,11 +366,19 @@ test("real local Workers R2 enforces leases and persists redacted request logs w
   const mf = new Miniflare({ modules: true, script: "export default { fetch() { return new Response('local test'); } };", compatibilityDate: "2026-05-22", r2Buckets: ["API_TEST"] });
   try {
     const store = await mf.getR2Bucket("API_TEST");
-    const f = await fixture({ store });
+    let leaseNow = Date.now();
+    class LeaseClock extends Date {
+      static now() { return leaseNow; }
+    }
+    const f = await fixture({ store, leaseClock: LeaseClock });
     for (let i = 0; i < 60; i++) assert.equal((await f.request("products")).status, 200);
     assert.equal((await f.request("warehouses")).status, 429);
+    leaseNow += 59_999;
+    assert.equal((await f.request("warehouses")).status, 429);
+    leaseNow += 1;
+    assert.equal((await f.request("warehouses")).status, 200);
     const audit = await store.list({ prefix: "api-v1/audit/" });
-    assert.equal(audit.objects.length, 61);
+    assert.equal(audit.objects.length, 63);
     const event = await (await store.get(audit.objects[0].key)).json();
     assert.deepEqual(Object.keys(event).sort(), ["at", "durationMs", "method", "requestId", "route", "scope", "status", "tokenId"]);
     assert.equal(JSON.stringify(f.snapshot()), f.before);

@@ -1,11 +1,10 @@
+import {stageHostMigrationFixture} from './helpers/host-migration-fixture.mjs';
 import {ensureBomRuntimeColumns,isolateOwnerBomDataMigration} from './helpers/bom-runtime-columns.mjs';
-import test from 'node:test';import assert from 'node:assert/strict';import {DatabaseSync} from 'node:sqlite';import {readFileSync,readdirSync,mkdtempSync,copyFileSync,mkdirSync} from 'node:fs';import {join} from 'node:path';
+import test from 'node:test';import assert from 'node:assert/strict';import {DatabaseSync} from 'node:sqlite';import {readFileSync,readdirSync} from 'node:fs';
 import {releaseMigrations,applyAdditiveReleaseMigrations,applyPublisherReleaseMigrations} from '../deployment/node-host/release-migrations.mjs';
 const root=new URL('../',import.meta.url),sqlDirectory=new URL('drizzle/',root),id='0102-purchase-receipts';
 // Test the publisher's real package names against its registered source files, including renamed 0121.
-const fixtureParent=new URL('output/pur04-pur05-20261104/',root);mkdirSync(fixtureParent,{recursive:true});
-const publisherDirectory=mkdtempSync(new URL('receipt-migration-sql-',fixtureParent));
-for(const migration of releaseMigrations)copyFileSync(new URL('drizzle/'+(migration.source||migration.file),root),join(publisherDirectory,migration.file));
+const publisherDirectory=stageHostMigrationFixture(test);
 const options={sqlDirectory:publisherDirectory,environment:'liara-production',productionEnabled:'0',backupVerified:true};
 function fixture(through=85){const db=new DatabaseSync(':memory:');for(const file of readdirSync(sqlDirectory).filter(f=>/^\d{4}_.+\.sql$/.test(f)&&Number(f.slice(0,4))<=85).sort())db.exec(readFileSync(new URL(file,sqlDirectory),'utf8'));db.exec("INSERT INTO factory_users(id,username,display_name,role_title,is_active) VALUES('usr-vahedi','local-vahedi','local keeper','local',1);INSERT INTO warehouses(id,code,name,keeper_user_id,keeper_name,is_active,created_by_user_id) VALUES('WC','WH-CLEAN','local','usr-ghavamzadeh','old keeper',1,'local');INSERT INTO purchase_requests(id,request_no,status,subject,items,requested_by_user_id,requested_by_name) VALUES('OLD','OLD-PR','received','old service','[{\"itemName\":\"old service\",\"quantity\":1,\"unit\":\"unit\"}]','old','old');INSERT INTO inventory_items(id,warehouse_id,item_name,unit,current_qty) VALUES('OLD-I','WC','old','unit',3);INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,movement_date,created_by_user_id,created_by_name) VALUES('OLD-M','in','WC','OLD-I','old','unit',3,'1405/08/01','old','old')");for(const file of readdirSync(sqlDirectory).filter(f=>/^\d{4}_.+\.sql$/.test(f)&&Number(f.slice(0,4))>85&&Number(f.slice(0,4))<=through).sort())db.exec(readFileSync(new URL(file,sqlDirectory),'utf8'));ensureBomRuntimeColumns(db);isolateOwnerBomDataMigration(db);return db}
 const installed=db=>!!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='purchase_receipts'").get();

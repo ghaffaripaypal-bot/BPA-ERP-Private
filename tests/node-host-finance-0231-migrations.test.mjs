@@ -1,3 +1,4 @@
+import {stageHostMigrationFixture} from './helpers/host-migration-fixture.mjs';
 import {ensureBomRuntimeColumns,isolateOwnerBomDataMigration} from './helpers/bom-runtime-columns.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,7 +8,7 @@ import {createHash} from 'node:crypto';
 import {releaseMigrations,applyAdditiveReleaseMigrations,applyPublisherReleaseMigrations} from '../deployment/node-host/release-migrations.mjs';
 import {releasePaths,requiredMigrations} from '../scripts/lib/liara-release-intent.mjs';
 
-const root=new URL('../',import.meta.url),sqlDirectory=new URL('drizzle/',root);
+const root=new URL('../',import.meta.url),drizzleDirectory=new URL('drizzle/',root),sqlDirectory=stageHostMigrationFixture(test);
 const additions=[
  {id:'0114-leave-entitlement',file:'0114_leave_entitlement.sql',mode:'publisher'},
  {id:'0115-manual-attendance',file:'0115_manual_attendance.sql',mode:'publisher'},
@@ -17,18 +18,18 @@ const triggers=['manual_attendance_audit_no_update','manual_attendance_audit_no_
 const maintenance={sqlDirectory,environment:'liara-production',productionEnabled:'0',backupVerified:true};
 function fixture(){
  const db=new DatabaseSync(':memory:');db.exec('PRAGMA foreign_keys=ON');
- const files=readdirSync(sqlDirectory).filter(f=>/^\d{4}_.+\.sql$/.test(f)&&f<'0114').sort();
- for(const file of files.filter(f=>f<'0086'))db.exec(readFileSync(new URL(file,sqlDirectory),'utf8'));
+ const files=readdirSync(drizzleDirectory).filter(f=>/^\d{4}_.+\.sql$/.test(f)&&f<'0114').sort();
+ for(const file of files.filter(f=>f<'0086'))db.exec(readFileSync(new URL(file,drizzleDirectory),'utf8'));
  db.exec(`INSERT INTO factory_users(id,username,display_name,role_title,is_active) VALUES('usr-vahedi','synthetic-migration-keeper','Synthetic keeper','synthetic',1);
  INSERT INTO warehouses(id,code,name,keeper_user_id,keeper_name,is_active,created_by_user_id) VALUES('SYNTH-W','WH-CLEAN','Synthetic','usr-vahedi','Synthetic keeper',1,'synthetic');
  INSERT INTO personnel(id,personnel_no,full_name) VALUES('SYNTH-P','SYNTH-P','Synthetic person');
  INSERT INTO finance_accounts(id,account_type,name,opening_balance,created_by_user_id,created_by_name) VALUES('SYNTH-F','bank','Synthetic account',125,'synthetic','Synthetic actor');`);
- for(const file of files.filter(f=>f>='0086'))db.exec(readFileSync(new URL(file,sqlDirectory),'utf8'));
+ for(const file of files.filter(f=>f>='0086'))db.exec(readFileSync(new URL(file,drizzleDirectory),'utf8'));
  // This scenario proves only114/115. Install unrelated later schema and
  // custody changes before the historical fingerprints, including injection120.
  // The owner BOM data packet119 is explicitly isolated by the shared helper;
  // its actual guarded replacement has independent tests with real prerequisites.
- for(const m of releaseMigrations.filter(m=>Number(m.id.slice(0,4))>115&&m.id!=='0119-bom-pdf-replacement'))db.exec(readFileSync(new URL(m.file,sqlDirectory),'utf8'));
+ for(const m of releaseMigrations.filter(m=>Number(m.id.slice(0,4))>115&&m.id!=='0119-bom-pdf-replacement'&&!files.includes(m.source??m.file)))db.exec(readFileSync(new URL(m.file,sqlDirectory),'utf8'));
  ensureBomRuntimeColumns(db);isolateOwnerBomDataMigration(db);
  const targetIds=new Set(additions.map(m=>m.id));
  for(const m of releaseMigrations.filter(m=>!targetIds.has(m.id)))db.prepare('INSERT OR IGNORE INTO host_schema_updates(id) VALUES(?)').run(m.id);
