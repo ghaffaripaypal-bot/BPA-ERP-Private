@@ -10,6 +10,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import * as helpers from '../app/lib/daily-work-report.mjs';
 import * as hashes from '../app/lib/operation-payload.mjs';
+import {assignmentRecordIdFromNotificationKey} from '../app/lib/notification-target.mjs';
 import * as sterileCase from '../app/lib/sterile-case.mjs';
 // Keep API submission tests independent of the real clock passing 20:00 Tehran.
 const FixtureDate=class extends Date {constructor(...args){super(...(args.length?args:[new Date().toISOString().slice(0,10)+'T09:00:00.000Z']));}static now(){return new FixtureDate().getTime();}};
@@ -69,6 +70,50 @@ test('drafts are private and do not notify or satisfy a daily requirement',async
  f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'زمانی',roleTitle:'مدیر'});const inbox=await(await f.get('?mode=inbox')).json();assert.equal(inbox.reports.length,0);
  f.setUser({id:'usr-b',displayName:'ب',roleTitle:'انبار'});assert.equal((await f.get('?mode=inbox')).status,403);assert.equal((await(await f.get()).json()).reports.length,0);
  f.setUser({id:'usr-a',displayName:'الف',roleTitle:'QC'});assert.equal((await f.post({requestId:'new-submit-0002',revision:1})).status,200);
+});
+test('Abdoli receives only copied submissions with read-only report and attachment access',async()=>{
+ const f=fixture();try{
+  const abdoli={id:'usr-abdoli',displayName:'عبدلی',roleTitle:'برنامه‌ریزی'};
+  const file={name:'نمونه.pdf',type:'application/pdf',size:100,data:'r2:attachments/daily-report/test/copy.pdf'};
+  const key=file.data.slice(3);
+  f.files.set(key,{size:100,customMetadata:{kind:'daily-report',ownerUserId:'usr-a',originalName:file.name}});
+  const historicalDate=new Date(Date.parse(f.today)-86400000).toISOString().slice(0,10);
+  const historical=(await (await f.post({reportDate:historicalDate,requestId:'historical-00001'})).json()).report;
+  f.db.prepare('INSERT INTO factory_users VALUES(?,?,?,?,?)').run(abdoli.id,abdoli.displayName,abdoli.roleTitle,1,'');
+  await f.post({action:'draft',attachments:[file]});
+  f.setUser(abdoli);
+  assert.equal((await f.fileApi.GET(new Request('http://test/api/files?key='+encodeURIComponent(key)))).status,403);
+  f.setUser({id:'usr-a',displayName:'الف',roleTitle:'QC'});
+  const payload={requestId:'copied-report-00001',revision:1,attachments:[file]};
+  const submitted=await f.post(payload);assert.equal(submitted.status,200,await submitted.clone().text());
+  const report=(await submitted.json()).report;
+  assert.equal((await f.post(payload)).status,200);
+  assert.equal((await f.post({reportDate:historicalDate,requestId:'historical-00001'})).status,200);
+  const copies=f.db.prepare("SELECT user_id,dedupe_key FROM user_notifications WHERE dedupe_key LIKE ? ORDER BY user_id").all('daily-report:'+report.id+':%');
+  assert.deepEqual(copies.map(row=>row.user_id),['usr-abdoli','usr-milad-zamani']);
+  assert.equal(assignmentRecordIdFromNotificationKey(copies[0].dedupe_key,abdoli.id),report.id);
+  assert.equal(assignmentRecordIdFromNotificationKey(copies[0].dedupe_key,'usr-b'),'');
+  f.db.prepare('UPDATE user_notifications SET is_read=1 WHERE dedupe_key=?').run(copies[0].dedupe_key);
+  f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'زمانی',roleTitle:'مدیر'});
+  assert.equal((await f.post({action:'approve',id:report.id,reply:'گفتگوی خصوصی',requestId:'manager-copy-approval'})).status,200);
+  f.setUser(abdoli);
+  const response=await f.get('?mode=inbox&reportId='+report.id);assert.equal(response.status,200);
+  const inbox=await response.json();
+  assert.equal(inbox.focused.id,report.id);assert.deepEqual(inbox.reports.map(row=>row.id),[report.id]);
+  assert.equal(inbox.focused.reviewApproved,false);assert.equal(inbox.focused.discussionUnreadCount,0);
+  assert.equal(inbox.isManager,false);assert.equal(inbox.canApprove,false);
+  assert.deepEqual(inbox.roster,[]);assert.deepEqual(inbox.authors,[]);
+  assert.equal((await (await f.get('?reportId='+historical.id)).json()).focused,null);
+  assert.equal((await f.get('?mode=inbox&performance=1')).status,403);
+  assert.equal((await f.get('?discussion='+report.id)).status,404);
+  for(const action of ['approve','mark-seen','set-workday'])assert.equal((await f.post({action,id:report.id,requestId:'copy-denied-00001'})).status,403);
+  assert.equal((await f.fileApi.GET(new Request('http://test/api/files?key='+encodeURIComponent(key)))).status,200);
+  assert.equal((await f.post({requestId:'abdoli-personal-0001'})).status,200);
+  assert.equal(f.db.prepare("SELECT COUNT(*) AS n FROM user_notifications WHERE user_id='usr-abdoli' AND dedupe_key LIKE 'daily-report:%'").get().n,1);
+  f.setUser({id:'usr-b',displayName:'دیگری',roleTitle:'برنامه‌ریزی'});
+  assert.equal((await f.get('?mode=inbox')).status,403);
+  assert.equal((await (await f.get('?reportId='+report.id)).json()).focused,null);
+ }finally{f.db.close();}
 });
 test('revision conflicts cannot overwrite a concurrent draft or append a false audit',async()=>{
  const f=fixture();await f.post({action:'draft'});f.race(()=>f.db.exec("UPDATE daily_work_reports SET revision=2,title='دستگاه دوم',last_request_id='concurrent'"));

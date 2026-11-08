@@ -2,6 +2,11 @@ import {dailyReportPolicy} from './daily-report-policy.mjs';
 import {factoryWorkday,calendarStart} from './factory-work-calendar.mjs';
 export {factoryWorkday,calendarStart};
 export const DAILY_REPORT_RECIPIENT = 'usr-milad-zamani';
+export const DAILY_REPORT_COPY_RECIPIENT = 'usr-abdoli';
+// The submission's private notification doubles as its durable copy receipt.
+export const dailyReportCopyReceipt = `EXISTS(SELECT 1 FROM user_notifications n
+  WHERE n.user_id=? AND n.target_view='daily-reports'
+  AND n.dedupe_key='daily-report:'||daily_work_reports.id||':'||n.user_id)`;
 export function tehranDay(now = new Date()) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now).map(p=>[p.type,p.value]));
   return `${parts.year}-${parts.month}-${parts.day}`;

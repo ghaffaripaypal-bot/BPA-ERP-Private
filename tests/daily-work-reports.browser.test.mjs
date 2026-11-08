@@ -41,3 +41,20 @@ test('Zamani inbox, workday roster and missing list work in both widths',async()
   assert.deepEqual(errors,[]);await page.close();
  }}finally{await browser.close();}
 });
+test('Abdoli opens a copied report from its notification focus on desktop and mobile',async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true});
+ try{for(const width of [1440,390]){
+   const page=await browser.newPage({viewport:{width,height:900}});
+   const errors=[];page.on('pageerror',e=>errors.push(e.message));
+   await page.goto(base+'/tests/fixtures/daily-work-reports.html?abdoli&focus');
+   await page.getByRole('link',{name:/گزارش مونتاژ.xlsx/}).waitFor();
+   assert.equal(await page.getByRole('heading',{name:'گزارش‌های دریافتی',exact:true}).count(),1);
+   assert.equal(await page.getByRole('button',{name:'روزهای کاری',exact:true}).count(),0);
+   assert.equal(await page.getByRole('button',{name:'پیگیری ثبت روزانه',exact:true}).count(),0);
+   assert.equal(await page.locator('.dr-viewer form').count(),0);
+   assert.equal(await page.evaluate(()=>window.lastPayload),undefined);
+   await page.getByRole('button',{name:'گزارش امروز',exact:true}).click();
+   await page.getByRole('button',{name:'ارسال گزارش به مدیر',exact:true}).waitFor();
+   assert.deepEqual(errors,[]);await page.close();
+ }}finally{await browser.close();}
+});
