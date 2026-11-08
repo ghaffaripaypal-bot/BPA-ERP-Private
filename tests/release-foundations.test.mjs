@@ -122,9 +122,14 @@ test('a custom warehouse role can record only in the explicitly granted warehous
 });
 
 test('custom packaging grants ignore title spelling while monthly closing remains account-bound',async()=>{
-  const api=await packagingFixture();globalThis.__releaseTest.manager=false;user.roleTitle='نقش سفارشی آزمون';
+  const api=await packagingFixture();globalThis.__releaseTest.manager=false;user.id='RELEASE-TEST';user.roleTitle='نقش سفارشی آزمون';
+  db.prepare("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-danesh','fixture.danesh','دانش','مسئول بسته‌بندی'),('RELEASE-TEST','fixture.packager',?,?)").run(user.displayName,user.roleTitle);
   assert.equal((await api.GET(new Request('http://localhost/api/test'))).status,200);
-  const r=await post(api,{flowVersion:PHYSICAL_PACKAGING_VERSION,sourceReleaseId:'Q-PACK',packagingDate:'1405/06/20',finalLot:'CUSTOM-LOT',packedQty:2,consumptions:[{bomLineId:'BL-1',inventoryItemId:'TEST-PACK',quantity:2},{bomLineId:'BL-2',inventoryItemId:'TEST-PACK',quantity:2}]});
+  const payload={flowVersion:PHYSICAL_PACKAGING_VERSION,sourceReleaseId:'Q-PACK',packagingDate:'1405/06/20',finalLot:'TEST-LOT',packedQty:2,consumptions:[{bomLineId:'BL-1',inventoryItemId:'TEST-PACK',quantity:2},{bomLineId:'BL-2',inventoryItemId:'TEST-PACK',quantity:2}]};
+  assert.equal((await post(api,payload)).status,403,'packaging section permission alone does not grant warehouse custody');
+  assert.equal(db.prepare('SELECT count(*) n FROM packaging_batches').get().n,0);
+  db.exec("INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view,can_record) VALUES('CUSTOM-CUSTODY','TEST-RAW','RELEASE-TEST',1,1); INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id) VALUES('RELEASE-TEST','packaging:physical-custody',1,1,0,0,'owner')");
+  const r=await post(api,payload);
   assert.equal(r.status,201,await r.text());
   const monthly=await route('monthly-closing');
   assert.equal((await monthly.GET(new Request('http://localhost/api/test'))).status,403,'custom broad grants cannot bypass monthly account policy');
