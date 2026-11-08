@@ -196,3 +196,31 @@ test('new nail stage converts source BOM parts once and later valve press consum
  assert.equal(qty('ET035'),88);assert.equal(sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='ASMOUT-NAIL'").get().n,1);
  assert.equal(JSON.parse(sql.prepare("SELECT details_json d FROM record_operation_details WHERE record_id='LEGACY'").get().d).assemblyNailExtension,undefined);
 });
+
+test('operational conversion consumes the exact approved-count WIP identity of the same stage',async()=>{
+ const manifest=fixture();
+ manifest.rows.find(row=>row.name==='ماندرن سایز 5').quantity=0;
+ await importAssemblyFlow(db,manifest,owner);
+ const version=(await assemblyRouteOptions(db,'تروکار 5 سینگل')).versionId;
+ sql.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('WIP','COUNT-WIP','ماندرن سایز 5','عدد')");
+ const entity=sql.prepare("INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,catalog_id,catalog_code,unit,stock_status) VALUES(?,?,?,?,'module','WIP','COUNT-WIP','عدد',?)");
+ const item=sql.prepare("INSERT INTO inventory_items(id,warehouse_id,item_name,item_category,unit,catalog_item_id,current_qty) VALUES(?,'A',?,'assembly_count_baseline','عدد','WIP',?)");
+ const link=sql.prepare("INSERT INTO assembly_flow_stock_entities(item_id,version_id,entity_key) VALUES(?,?,?)");
+ for(const [id,name,family,status,qty] of [['COUNT-VALID','ماندرن سایز 5','trocar','approved_count_baseline',10],['COUNT-OTHER','ماندرن سایز 5','clips','approved_count_baseline',30],['COUNT-WRONG-STAGE','ماندرن سایز 10','trocar','approved_count_baseline',30],['COUNT-UNAPPROVED','ماندرن سایز 5','trocar','linked',30]]){
+  const key='count-baseline:'+id;entity.run(version,key,family,name,status);item.run(id,name,qty);link.run(id,version,key);
+ }
+ const request={...params,productName:'تروکار 5 سینگل',moduleName:'بسته بندی سایز 5 سینگل'};
+ const preview={inputs:[],issues:[]};
+ await assemblyConversionStatements(db,{...request,preview});
+ assert.equal(preview.inputs[0].availableQty,10);
+ const capture=await assemblyConversionStatements(db,{...request,captureInputs:true});
+ assert.deepEqual(capture.allocations.map(a=>[a.itemId,a.entityKey,a.quantity]),[['COUNT-VALID','count-baseline:COUNT-VALID',2]]);
+ const stale=await assemblyConversionStatements(db,request);
+ sql.exec("UPDATE inventory_catalog SET is_active=0 WHERE id='WIP'");
+ await assert.rejects(db.batch(stale));
+ assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='COUNT-VALID'").get().current_qty,10);
+ sql.exec("UPDATE inventory_catalog SET is_active=1 WHERE id='WIP'");
+
+ await db.batch(await assemblyConversionStatements(db,request));
+ assert.deepEqual(sql.prepare("SELECT current_qty FROM inventory_items WHERE id LIKE 'COUNT-%' ORDER BY id").all().map(row=>row.current_qty),[30,30,8,30]);
+});

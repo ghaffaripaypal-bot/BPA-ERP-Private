@@ -96,6 +96,15 @@
 .chat-minimal .chat-attachment b {font-size:12px;word-break:break-word;}
 .chat-minimal .chat-attachment small {font-size:10px;color:var(--chat-muted);}
 .chat-minimal .chat-compose {display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:end;gap:10px;padding:16px 20px 10px;background:var(--paper,#fff);border-top:1px solid var(--chat-line);}
+.chat-minimal .chat-compose > :is(.form-draft-notice, p[role]) { grid-column: 1 / -1; min-width: 0; margin: 0; }
+.chat-minimal .chat-compose > .form-draft-notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.chat-minimal .chat-compose > .form-draft-notice > span { flex: 1 1 14rem; }
+.chat-minimal .chat-compose > .form-draft-notice > button { flex: 0 0 auto; max-width: 100%; }
 .chat-minimal .chat-compose textarea {min-width:0;min-height:44px;max-height:140px;padding:10px 12px;font-size:14px;line-height:1.6;resize:none;border:1px solid var(--line);border-radius:10px;background:var(--canvas);}
 .chat-minimal .chat-compose .chat-send-button {display:flex;align-items:center;justify-content:center;gap:7px;grid-column:auto;min-width:84px;min-height:44px;padding:10px 14px;border:0;border-radius:10px;box-shadow:none;background:var(--chat-accent);font-size:13px;}
 .chat-minimal .chat-compose .chat-send-button svg {transform:scaleX(-1);}

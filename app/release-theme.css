@@ -207,7 +207,7 @@ tbody td { border-bottom-color: #e6edf1; }
  .app-shell.sidebar-is-collapsed .main-area { margin-right: 96px; }
  .sidebar.collapsed .nav-section-items > a { min-height: 48px; min-width: 48px; background: rgb(255 255 255 / 8%); border: 1px solid rgb(255 255 255 / 16%); margin-block: 3px; }
  .sidebar.collapsed .nav-section-items > a > span:first-child { font-size: 25px; color: #fff; width: auto; height: auto; }
- .sidebar.collapsed .compact-group-title { font-size: 11px; color: #fff; line-height: 1.8; padding-block: 10px 5px; text-align: center; border-top: 1px solid rgb(255 255 255 / 25%); }
+ .sidebar.collapsed .compact-group-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: #fff; line-height: 1.8; padding-block: 10px 5px; text-align: center; border-top: 1px solid rgb(255 255 255 / 25%); }
  .sidebar.collapsed .nav-section-items > a.active { background: #fff; outline: 2px solid #eab45a; }
  .sidebar.collapsed .nav-section-items > a.active > span:first-child { color: #153f55; }
 }
@@ -221,8 +221,8 @@ tbody td { border-bottom-color: #e6edf1; }
 .lot-timeline p { margin-block: 6px; line-height: 1.9; overflow-wrap: anywhere; }
 @media (min-width: 761px) {
   .sidebar.collapsed { display: flex; flex-direction: column; }
-  .sidebar.collapsed nav { display: grid; overflow-y: auto; margin-top: 30px; }
-  .sidebar.collapsed .nav-section-items { display: grid; padding: 0; border: 0; }
+  .sidebar.collapsed nav { display: grid; grid-template-columns: minmax(0, 1fr); overflow-x: hidden; overflow-y: auto; margin-top: 30px; padding-inline: 3px; }
+  .sidebar.collapsed nav .nav-group > .nav-section-items { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; border: 0; }
   .sidebar.collapsed .nav-section-items > a { display: flex; justify-content: center; padding: 6px; font-size: 0 !important; }
   .sidebar.collapsed .nav-section-items > a > span:first-child { font-size: 18px; }
   .sidebar.collapsed .nav-label, .sidebar.collapsed .nav-section-items > a > i { display: none; }

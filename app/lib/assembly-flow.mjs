@@ -133,7 +133,18 @@ export async function assemblyConversionStatements(db,p){
   }
  }
  const washed=new Set((await db.prepare('SELECT item_id FROM assembly_module_washes').all()).results.map(r=>r.item_id));
- const stock=(await db.prepare('SELECT i.*,s.entity_key FROM inventory_items i LEFT JOIN assembly_flow_stock_entities s ON s.item_id=i.id WHERE i.warehouse_id=? ORDER BY i.created_at,i.id').bind(assembly.id).all()).results;
+ const stock=(await db.prepare(`
+  SELECT i.*,s.entity_key,e.family counted_family,e.name counted_stage
+  FROM inventory_items i
+  LEFT JOIN assembly_flow_stock_entities s ON s.item_id=i.id
+  LEFT JOIN assembly_flow_entities e ON e.version_id=s.version_id AND e.entity_key=s.entity_key
+   AND e.version_id=? AND e.kind='module' AND e.stock_status='approved_count_baseline'
+   AND e.entity_key LIKE 'count-baseline:%' AND i.item_category='assembly_count_baseline'
+   AND e.catalog_id=i.catalog_item_id AND e.unit=i.unit
+   AND EXISTS(SELECT 1 FROM inventory_catalog c WHERE c.id=e.catalog_id
+    AND c.code=e.catalog_code AND c.base_unit=e.unit AND c.is_active=1)
+  WHERE i.warehouse_id=? ORDER BY i.created_at,i.id
+ `).bind(options.versionId,assembly.id).all()).results;
  const supplyOrder=p.workOrder?await db.prepare("SELECT id,bom_revision_id FROM production_orders WHERE (id=? OR order_code=?) AND status='released'").bind(p.workOrder,p.workOrder).first():null;
  const reservationState=await reservationStock(db,{excludeOrderId:supplyOrder?.id||'',restoredRecordId:p.restored?p.recordId:''}),reservationBudget=new Map();
  for(const s of stock)s.current_qty=p.captureInputs&&!reservationState.some(r=>r.id===s.id)?0:Math.max(0,Number(s.current_qty)-Number(reservationState.find(r=>r.id===s.id)?.reserved||0));
@@ -144,14 +155,33 @@ export async function assemblyConversionStatements(db,p){
  for(const e of needed){if((e.unit!=='عدد'&&!e.unitApproval)||!['linked'].includes(e.stock_status)){error(`نگاشت کد یا واحد «${e.name}» نیازمند تکمیل است؛ تبدیل واحد یا موجودی فرضی اعمال نشد.`);}
   if(p.captureInputs&&e.kind==='raw'&&(!catalog.some(c=>c.id===e.catalog_id&&c.is_active&&c.code===e.catalog_code&&c.base_unit===e.unit)||catalog.filter(c=>c.is_active&&c.code.toUpperCase()===String(e.catalog_code).toUpperCase()).length!==1))error('کد و واحد فعال و یکتای قطعه در مرجع تأیید نشده است.');
   const needsWash=e.family==='clips'&&e.kind==='module'&&/^ماژول مونتاژ/.test(e.name);
-  const candidates=stock.filter(s=>(e.kind==='raw'?s.catalog_item_id===e.catalog_id:s.entity_key===e.entity_key)&&(!needsWash||!s.id.startsWith('ASMOUT-')||washed.has(s.id))),available=candidates.reduce((n,s)=>n+s.current_qty,0);let left=e.need;
+  const candidates=stock.filter(s=>{
+   const sameIdentity=e.kind==='raw'?s.catalog_item_id===e.catalog_id:s.entity_key===e.entity_key;
+   const countedWip=!needsWash&&e.kind==='module'&&s.counted_family===e.family&&s.counted_stage===e.name&&s.unit===e.unit;
+   return (sameIdentity||countedWip)&&(!needsWash||!s.id.startsWith('ASMOUT-')||washed.has(s.id));
+  });
+  const available=candidates.reduce((n,s)=>n+s.current_qty,0);let left=e.need;
   p.preview?.inputs.push({name:e.name,unit:e.unit,requiredQty:e.need,availableQty:available,shortage:Math.max(0,e.need-available),reusable:false});
   if(available+1e-7<e.need){if(p.preview){p.preview.issues.push(`موجودی ${e.name} کافی نیست.`);continue;}if(needsWash)throw new ModuleInventoryShortageError('شست‌وشوی ماژول کلیپس پرس‌شده را تکمیل کنید؛ ماندهٔ شسته‌شده کافی نیست.');throw new ModuleInventoryShortageError(`موجودی قابل مصرف «${e.name}» در مونتاژ ${available} ${e.unit} است؛ نیاز ${e.need} ${e.unit}.`);}
   for(const s of candidates){const used=Math.min(left,s.current_qty);if(used<=0)continue;if(s.unit!==e.unit)error(`واحد موجودی ${e.name} تطابق ندارد.`);left-=used;s.current_qty-=used;
-   if(p.captureInputs){captured.push({itemId:s.id,warehouseId:s.warehouse_id,itemName:s.item_name,unit:s.unit,quantity:used,lot:s.lot_number,catalogItemId:s.catalog_item_id||'',entityKey:e.kind==='raw'?'':e.entity_key});if(left<=1e-7)break;continue;}
+   const stockEntityKey=e.kind==='raw'?'':s.entity_key;
+   if(p.captureInputs){captured.push({itemId:s.id,warehouseId:s.warehouse_id,itemName:s.item_name,unit:s.unit,quantity:used,lot:s.lot_number,catalogItemId:s.catalog_item_id||'',entityKey:stockEntityKey});if(left<=1e-7)break;continue;}
+   if(stockEntityKey&&stockEntityKey!==e.entity_key){
+    statements.push(db.prepare(`
+     SELECT CASE WHEN EXISTS(
+      SELECT 1 FROM inventory_items i
+      JOIN assembly_flow_stock_entities s ON s.item_id=i.id
+      JOIN assembly_flow_entities e ON e.version_id=s.version_id AND e.entity_key=s.entity_key
+      JOIN inventory_catalog c ON c.id=i.catalog_item_id
+      WHERE i.id=? AND s.version_id=? AND s.entity_key=?
+       AND i.item_category='assembly_count_baseline' AND e.catalog_id=c.id
+       AND e.catalog_code=c.code AND e.unit=c.base_unit AND c.is_active=1
+     ) THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END
+    `).bind(s.id,options.versionId,stockEntityKey));
+   }
    if(e.unitApproval||e.identityApproval||e.wasteOnly)statements.push(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_catalog WHERE id=? AND code=? AND base_unit=? AND is_active=1) AND (SELECT COUNT(*) FROM inventory_catalog WHERE upper(code)=upper(?) AND is_active=1)=1 THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END").bind(e.catalog_id,e.catalog_code,e.unit,e.catalog_code));
    statements.push(...await takeReservedStockStatements(db,{itemId:s.id,orderId:supplyOrder?.id||'',quantity:used,recordId:p.recordId,user:{id:p.userId,displayName:p.userName},budget:reservationBudget,restoredRecordId:p.restored?p.recordId:''}));
-   statements.push(db.prepare("UPDATE inventory_items SET current_qty=current_qty-?,last_movement_at=? WHERE id=? AND current_qty>=? AND item_name=? AND unit=? AND catalog_item_id=? AND (?='' OR EXISTS(SELECT 1 FROM assembly_flow_stock_entities link WHERE link.item_id=inventory_items.id AND link.version_id=? AND link.entity_key=?))").bind(used,p.workDate,s.id,used,s.item_name,s.unit,s.catalog_item_id||'',e.kind==='raw'?'':e.entity_key,options.versionId,e.entity_key),stockGuard(db),db.prepare("INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,notes,created_by_user_id,created_by_name) VALUES(?,'production_consume',?,?,?,?,?,?,?,?,?,?,?)").bind('ASMC-'+crypto.randomUUID(),assembly.id,s.id,s.item_name,s.unit,-used,s.lot_number,p.workDate,p.recordId,'مصرف یک‌بارهٔ مسیر مصوب '+route.name+(e.unitApproval?'؛ '+e.unitApproval.source+'؛ کد '+e.catalog_code:'')+(e.identityApproval?'؛ '+e.identityApproval.source+'؛ کد '+e.catalog_code:''),p.userId,p.userName));statements.push(db.prepare(`INSERT INTO assembly_consumptions(id,workflow_record_id,production_order_id,cleanroom_request_id,request_line_id,item_name,unit,quantity,created_by_user_id,created_by_name) SELECT ?,?,r.production_order_id,r.id,l.id,l.item_name,l.unit,?,?,? FROM cleanroom_material_request_lines l JOIN cleanroom_material_requests r ON r.id=l.request_id WHERE 'CRASM-'||l.id=?`).bind('ASC-'+crypto.randomUUID(),p.recordId,used,p.userId,p.userName,s.id));if(left<=1e-7)break;
+   statements.push(db.prepare("UPDATE inventory_items SET current_qty=current_qty-?,last_movement_at=? WHERE id=? AND current_qty>=? AND item_name=? AND unit=? AND catalog_item_id=? AND (?='' OR EXISTS(SELECT 1 FROM assembly_flow_stock_entities link WHERE link.item_id=inventory_items.id AND link.version_id=? AND link.entity_key=?))").bind(used,p.workDate,s.id,used,s.item_name,s.unit,s.catalog_item_id||'',stockEntityKey,options.versionId,stockEntityKey),stockGuard(db),db.prepare("INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,notes,created_by_user_id,created_by_name) VALUES(?,'production_consume',?,?,?,?,?,?,?,?,?,?,?)").bind('ASMC-'+crypto.randomUUID(),assembly.id,s.id,s.item_name,s.unit,-used,s.lot_number,p.workDate,p.recordId,'مصرف یک‌بارهٔ مسیر مصوب '+route.name+(e.unitApproval?'؛ '+e.unitApproval.source+'؛ کد '+e.catalog_code:'')+(e.identityApproval?'؛ '+e.identityApproval.source+'؛ کد '+e.catalog_code:''),p.userId,p.userName));statements.push(db.prepare(`INSERT INTO assembly_consumptions(id,workflow_record_id,production_order_id,cleanroom_request_id,request_line_id,item_name,unit,quantity,created_by_user_id,created_by_name) SELECT ?,?,r.production_order_id,r.id,l.id,l.item_name,l.unit,?,?,? FROM cleanroom_material_request_lines l JOIN cleanroom_material_requests r ON r.id=l.request_id WHERE 'CRASM-'||l.id=?`).bind('ASC-'+crypto.randomUUID(),p.recordId,used,p.userId,p.userName,s.id));if(left<=1e-7)break;
   }
  }
  if(p.captureInputs)return {versionId:options.versionId,entityKey:route.entity_key||'',allocations:captured};
