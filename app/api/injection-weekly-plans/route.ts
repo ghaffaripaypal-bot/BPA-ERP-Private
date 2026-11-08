@@ -1,10 +1,10 @@
 import { getD1 } from "../../../db";
-import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { isQaOwner } from "../../lib/qa-role.mjs";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
 import {beginOperation,operationErrorResponse} from '../../lib/operation-guard.mjs';
 import {normalizeInjectionInput,injectionCapacity} from '../../lib/injection-plan-input.mjs';
-import {injectionExecutorUserId} from "../../lib/injection-workflow-policy.mjs";
+import {canSeeInjectionPlanningQueue,injectionExecutorUserId,injectionWorkflowCapabilities,legacyInjectionWorkflowStages} from "../../lib/injection-workflow-policy.mjs";
 import {assignmentStatements,injectionStageNotices} from "../../lib/assigned-notifications.mjs";
 import {injectionSupplyStatements,injectionSourceOrderGuards,InjectionSupplyError} from '../../lib/injection-supply.mjs';
 import {productionSupplyProjection} from '../../lib/production-supply.mjs';
@@ -23,14 +23,19 @@ const selectFields = `SELECT id, week_label as weekLabel, plan_id as planId, pro
 
 const ensureSchema = () => getRuntimeD1();
 
-const canAnnounce = (user: Awaited<ReturnType<typeof requireSessionUser>>) => isProductionManager(user) || ['usr-vahedi','usr-abdoli'].includes(user.id);
+type SessionUser=Awaited<ReturnType<typeof requireSessionUser>>;
+async function workflowCapabilities(d1:D1Database,user:SessionUser){
+ const legacy=user.accessResolved?[]:legacyInjectionWorkflowStages(user,{manager:isProductionManager(user),qa:isQaOwner(user),executorId:await injectionExecutorUserId(d1)});
+ return injectionWorkflowCapabilities(user,(view:string,action:'view'|'record'|'edit'|'approve')=>hasRolePermission(user,view,action),legacy);
+}
+const noStageAccess=()=>Response.json({error:'مجوز این مرحله از گردش برنامه تزریق فعال نیست.'},{status:403});
 
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     await requireRolePermission(user,"injection-plan","view");
     const d1=await ensureSchema();
-    if (!canAnnounce(user) && user.id!=="usr-abdoli" && user.id!=="usr-yazdan" && !user.roleTitle.includes("تزریق") && user.id!==await injectionExecutorUserId(d1)) return Response.json({error:"مجوز مشاهده برنامه تزریق ندارید."},{status:403});
+    const capabilities=await workflowCapabilities(d1,user);
     const url = new URL(request.url);
     const cursorText = url.searchParams.get("cursor");
     let cursor: [string, string] | null = null;
@@ -43,7 +48,7 @@ export async function GET(request: Request) {
     }
     const requestedSize = Number(url.searchParams.get("pageSize") || 100);
     const pageSize = Number.isInteger(requestedSize) ? Math.max(20, Math.min(requestedSize, 200)) : 100;
-    const filters = canAnnounce(user) || user.id === "usr-yazdan" || user.id === "usr-abdoli" ? [] : ["status IN ('approved','in_progress','completed')"];
+    const filters = canSeeInjectionPlanningQueue(capabilities) ? [] : ["status IN ('approved','in_progress','completed')"];
     const values: (string | number)[] = [];
     if (cursor) { filters.push("(created_at < ? OR (created_at = ? AND id < ?))"); values.push(cursor[0], cursor[0], cursor[1]); }
     const where = filters.length ? ` WHERE ${filters.join(" AND ")}` : "";
@@ -51,7 +56,7 @@ export async function GET(request: Request) {
     const visible = plans.results.slice(0,pageSize);
     const last = visible.at(-1);
     const nextCursor = plans.results.length > pageSize && last ? JSON.stringify([last.createdAt,last.id]) : null;
-    return Response.json({plans:visible,nextCursor});
+    return Response.json({plans:visible,nextCursor,capabilities},{headers:{'Cache-Control':'private, no-store'}});
   }
   catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const status=error instanceof Error&&error.message==='AUTH_REQUIRED'?401:error instanceof Error&&error.message==='ROLE_PERMISSION_DENIED'?403:500;
@@ -66,15 +71,21 @@ export async function POST(request: Request) {
   try {
     const user=await requireSessionUser(request),payload=await request.json() as Record<string,unknown>;
     const text=(key:string)=>String(payload[key]??'').trim();action=text('action')||'create';
-    if(action==='update'&&user.id==='usr-vahedi')return Response.json({error:'واحدی فقط می‌تواند برنامهٔ تزریق را ثبت و ارسال کند؛ ویرایش برنامه برای این حساب فعال نیست.'},{status:403});
     const creation=['create','create-batch'].includes(action),batchAction=['submit-batch','approve-batch'].includes(action);
     const transition=['submit','approve','start','complete'].includes(action)||batchAction;
     if(!creation&&!transition&&action!=='update'&&action!=='cancel-draft')return Response.json({error:'عملیات نامعتبر است.'},{status:400});
     await requireRolePermission(user,'injection-plan',action.startsWith('approve')?'approve':action==='update'?'edit':'record');
-    const d1=await ensureSchema(),executor=action==='start'||action==='complete'||action.startsWith('approve')?await injectionExecutorUserId(d1):null;
-    if(creation||action==='update'||action==='cancel-draft'||action.startsWith('submit')){
-      if(!canAnnounce(user))return Response.json({error:'ثبت برنامه فقط برای واحدی و مدیر تولید فعال است.'},{status:403});
-    }else if(!isQaOwner(user)&&(action.startsWith('approve')?user.id!=='usr-yazdan':user.id!==executor))return Response.json({error:'این مرحله برای حساب شما مجاز نیست.'},{status:403});
+    const d1=await ensureSchema(),capabilities=await workflowCapabilities(d1,user);
+    const canSubmit=(linked:boolean)=>linked?capabilities.canShortage:capabilities.canManual;
+    const canEdit=(linked:boolean)=>linked?capabilities.canEditShortage:capabilities.canEditManual;
+    const canReview=(linked:boolean)=>linked?capabilities.canReviewShortage:capabilities.canReview;
+    if(creation&&!capabilities.canManual&&!capabilities.canShortage)return noStageAccess();
+    if((action==='start'||action==='complete')&&!capabilities.canExecute)return noStageAccess();
+    if(action==='update'||action==='cancel-draft'||action.startsWith('submit')||action.startsWith('approve')){
+      const linked=Boolean(await d1.prepare('SELECT 1 FROM injection_supply_links WHERE program_row_id=?').bind(text('id')).first());
+      if(!(action==='update'?canEdit(linked):action.startsWith('approve')?canReview(linked):canSubmit(linked)))return noStageAccess();
+    }
+    const executor=action==='start'||action==='complete'||action.startsWith('approve')?await injectionExecutorUserId(d1):null;
     const operation=await beginOperation(d1,request,user.id,`injection-plan:${action}`,payload);
     const reply=async(id:string,status=200)=>{
       const first=await d1.prepare(`${selectFields} WHERE id=?`).bind(id).first<Record<string,unknown>>();
@@ -92,6 +103,7 @@ export async function POST(request: Request) {
         if(!before||before.status!=='draft'||before.announcedByUserId!==user.id||text('editComment').length<5)return Response.json({error:'فقط پیش‌نویس خودتان با علت قابل لغو است.'},{status:409});
         const rows=before.batchId?(await d1.prepare(`${selectFields} WHERE batch_id=?`).bind(before.batchId).all<Record<string,unknown>>()).results:[before];
         if(rows.some(r=>r.status!=='draft'||r.announcedByUserId!==user.id))return Response.json({error:'وضعیت برنامه تغییر کرده است.'},{status:409});
+        if(rows.some(r=>!canSubmit(Boolean(r.sourceOrderId))))return noStageAccess();
         await operation.commit(rows.flatMap(r=>[d1.prepare("UPDATE injection_weekly_plans SET status='cancelled',updated_by_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='draft'").bind(user.displayName,r.id),d1.prepare("SELECT CASE WHEN changes()=1 THEN 1 ELSE json('INJECTION_PLAN_CONFLICT') END"),audit(String(r.id),{status:'draft'},{status:'cancelled'},text('editComment'))]),{id:String(before.id)});return reply(String(before.id));
       }
       if(transition){
@@ -102,7 +114,7 @@ export async function POST(request: Request) {
         if(before.batchId&&action==='submit')return Response.json({error:'این ردیف عضو برنامهٔ چندقطعه‌ای است؛ کل برنامه را یکجا برای بررسی ارسال کنید. تأیید هر قالب جداگانه است.'},{status:409});
         if(batchAction&&!before.batchId)return Response.json({error:'برنامهٔ چندقطعه‌ای پیدا نشد.'},{status:400});
         const rows=batchAction?(await d1.prepare(`${selectFields} WHERE batch_id=? ORDER BY batch_row_no,id`).bind(before.batchId).all<Record<string,unknown>>()).results:[before];
-        if(baseAction==='submit'&&!isProductionManager(user)&&rows.some(r=>r.announcedByUserId!==user.id))return Response.json({error:'فقط ثبت‌کننده می‌تواند برنامه را ارسال کند.'},{status:403});
+        if(baseAction==='submit'&&rows.some(r=>!canSubmit(Boolean(r.sourceOrderId))||(!capabilities.canManageOthers&&r.announcedByUserId!==user.id)))return noStageAccess();
         const steps:Record<string,{from:string[];to:string}>={submit:{from:['draft'],to:'pending_approval'},approve:{from:['pending_approval','announced'],to:'approved'},start:{from:['approved'],to:'in_progress'},complete:{from:['in_progress'],to:'completed'}};
         const step=steps[baseAction];
         if(!rows.length||rows.some(r=>!step.from.includes(String(r.status))))return Response.json({error:'وضعیت برنامه تغییر کرده است؛ فهرست را تازه کنید.'},{status:409});
@@ -115,7 +127,7 @@ export async function POST(request: Request) {
         ]);
         const linked=rows.filter(r=>r.sourceOrderId);
         statements.unshift(...injectionSourceOrderGuards(d1,linked.map(r=>String(r.id))));
-        if(baseAction==='approve'&&linked.length&&user.id!=='usr-yazdan')return Response.json({error:'تأیید برنامهٔ متصل به کسری فقط برای یزدان است.'},{status:403});
+        if(baseAction==='approve'&&!canReview(Boolean(linked.length)))return noStageAccess();
         if(['submit','approve','start'].includes(baseAction)&&linked.length){const projection=await productionSupplyProjection(d1);const sourceLines=linked.map(r=>{const o=projection.orders.find(o=>o.id===r.sourceOrderId),line=o?.lines.find(l=>l.catalogItemId===r.sourceCatalogItemId);return{sourceOrderId:r.sourceOrderId,sourceCatalogItemId:r.sourceCatalogItemId,expectedBomRevisionId:r.sourceBomRevisionId,expectedShortage:line?.shortage,targetCount:r.targetCount,moldCode:r.moldCode,replacementMoldCode:r.replacementMoldCode,replacementTargetCount:r.replacementTargetCount};});statements.unshift(...await injectionSupplyStatements(d1,sourceLines,user,{excludeProgramIds:rows.map(r=>String(r.id))}));}
         const first=rows[0],partName=rows.map(r=>String(r.partName)).join('، ');
         statements.push(...assignmentStatements(d1,injectionStageNotices({action:baseAction,id:String(first.id),partName,creatorId:String(first.announcedByUserId),executorId:executor})));
@@ -147,8 +159,8 @@ export async function POST(request: Request) {
         const id=text('id'),before=await d1.prepare(`${selectFields} WHERE id=?`).bind(id).first<Record<string,unknown>>();
         if(!before)return Response.json({error:'ردیف برنامه پیدا نشد.'},{status:404});
         if(!['draft','pending_approval','announced'].includes(String(before.status)))return Response.json({error:'برنامه تأییدشده یا در حال اجرا قابل ویرایش نیست.'},{status:409});
-        if(!isProductionManager(user)&&before.announcedByUserId!==user.id)return Response.json({error:'فقط ثبت‌کننده می‌تواند این ردیف را اصلاح کند.'},{status:403});
-        if(user.id==='usr-abdoli'&&before.status!=='draft')return Response.json({error:'عبدلی فقط پیش‌نویس خود را پیش از ارسال ویرایش می‌کند.'},{status:409});
+        if(!canEdit(Boolean(before.sourceOrderId))||(!capabilities.canManageOthers&&before.announcedByUserId!==user.id))return noStageAccess();
+        if(before.sourceOrderId&&!capabilities.canEditManual&&before.status!=='draft')return Response.json({error:'ویرایش این برنامهٔ کسری فقط در وضعیت پیش‌نویس مجاز است.'},{status:409});
         if(!text('editComment'))return Response.json({error:'علت ویرایش الزامی است.'},{status:400});
         const p=input[0];
         if(before.batchId&&p.machineCode!==before.machineCode)return Response.json({error:'دستگاه مشترک برنامه از ویرایش یک ردیف تغییر نمی‌کند؛ برنامهٔ جدید ثبت کنید.'},{status:409});
@@ -161,7 +173,9 @@ export async function POST(request: Request) {
       }
       const saveDraft=payload.saveDraft===true;
       if(action!=='create-batch'&&input.some(p=>p.sourceOrderId))return Response.json({error:'پیش‌نویسِ کسری را از فرم چندقطعه‌ای ثبت کنید.'},{status:400});
-      if(user.id==='usr-abdoli'&&(!saveDraft||input.some(p=>!p.sourceOrderId||!p.sourceCatalogItemId)))return Response.json({error:'پیش‌نویس عبدلی باید از کسری واقعی دستور تولید ساخته شود؛ ابتدا پیش‌نویس ذخیره کنید.'},{status:400});
+      const linkedInput=input.some(p=>p.sourceOrderId);
+      if(!canSubmit(linkedInput))return noStageAccess();
+      if(linkedInput&&!saveDraft&&!capabilities.canManual)return Response.json({error:'برنامهٔ کسری را ابتدا به‌صورت پیش‌نویس ذخیره کنید.'},{status:400});
       if(!saveDraft&&!await d1.prepare("SELECT id FROM factory_users WHERE id='usr-yazdan' AND is_active=1").first())return Response.json({error:'حساب فعال یزدان برای ارسال برنامه پیدا نشد.'},{status:409});
       const batchId=action==='create-batch'?`IWB-${crypto.randomUUID()}`:'',ids=input.map((_,i)=>`IWP-${crypto.randomUUID()}-${String(i+1).padStart(3,'0')}`);
       const rangeStart=input.map(p=>String(p.startDate)).sort()[0],rangeEnd=input.map(p=>String(p.endDate)).sort().at(-1)!;
@@ -180,7 +194,22 @@ export async function POST(request: Request) {
       console.info('INJECTION_PLAN_SAVED',{traceId,action,rows:input.length,elapsedMs:Date.now()-started});
       const response=await reply(ids[0],201),data=await response.json();return Response.json({...data,capacity},{status:201});
       } catch(e) {if(e instanceof InjectionSupplyError)return Response.json({error:e.message},{status:e.status});if(e instanceof Error&&/INJECTION_PLAN_CONFLICT|INJECTION_SUPPLY_CONFLICT|PRODUCTION_RESERVATION|malformed JSON/.test(e.message))return Response.json({error:'برنامه یا دریافت‌کننده هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.'},{status:409});throw e;}
-    },result=>reply(result.id));
+    },async result=>{
+      if(creation||action==='update'||action==='cancel-draft'||action.startsWith('submit')||action.startsWith('approve')){
+        const first=await d1.prepare(`${selectFields} WHERE id=?`).bind(result.id).first<Record<string,unknown>>();
+        const includeBatch=action==='create-batch'||batchAction||action==='cancel-draft';
+        const rows=includeBatch&&first?.batchId?(await d1.prepare(`${selectFields} WHERE batch_id=?`).bind(first.batchId).all<Record<string,unknown>>()).results:first?[first]:[];
+        const allowed=(row:Record<string,unknown>)=>{
+          const linked=Boolean(row.sourceOrderId),owner=row.announcedByUserId===user.id;
+          if(creation)return canSubmit(linked);
+          if(action.startsWith('approve'))return canReview(linked);
+          if(action==='cancel-draft')return canSubmit(linked)&&owner;
+          return (action==='update'?canEdit(linked):canSubmit(linked))&&(owner||capabilities.canManageOthers);
+        };
+        if(!rows.length||rows.some(row=>!allowed(row)))return noStageAccess();
+      }
+      return reply(result.id);
+    });
   } catch(error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if(error instanceof InjectionSupplyError)return Response.json({error:error.message},{status:error.status});
     const known=operationErrorResponse(error);if(known)return known;

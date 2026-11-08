@@ -99,7 +99,7 @@ import {warehouseQuantity,warehouseFormReview,clearDeliveredDraft} from "../../l
 import {selectCleanroomRequests} from '../../lib/cleanroom-request-list.mjs';
 import {warehouseCatalog} from '../../lib/warehouse-catalog.mjs';
 import {qcSection, qcSections} from '../../lib/qc-workspace.mjs';
-import {injectionStatusLabels,isInjectionExecutor} from '../../lib/injection-workflow-policy.mjs';
+import {injectionStatusLabels,injectionWorkflowUiCapabilities} from '../../lib/injection-workflow-policy.mjs';
 import {ProductionProgressReport} from '../../sections/ProductionProgressReport';
 import {NotificationCenter} from "../../components/NotificationCenter";
 import {RoleWorkbench,type WorkbenchTask} from "../../sections/RoleWorkbench";
@@ -121,7 +121,6 @@ import { displayDigits, reportFilterSummary } from "../../lib/display-format.mjs
 import {cleanroomProductionQuantity,cleanroomProductionReport,cleanroomReportSheets,cleanroomProductionLot} from '../../lib/cleanroom-production-report.mjs';
 import { STAPLER_STAGES } from "../../lib/stapler-pilot.mjs";
 import { roleAllowsView } from "../../lib/role-policy.mjs";
-import { isQaOwner, QA_ROLE_TITLE } from "../../lib/qa-role.mjs";
 import {planCalendarIssue,productionDateKey,OPEN_PURCHASE_STATES,OPEN_CLEANROOM_STATES} from '../../lib/factory-integrity.mjs';
 import {canReadScopedKpis} from '../../lib/report-plan-scope-client.mjs';
 import {LoginMethods,SmsLogin} from '../../components/LoginMethods';
@@ -225,15 +224,20 @@ export function InjectionWeeklyView({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success,setSuccess]=useState("");
-  const canAnnounce =
-    userCan(currentUser,'injection-plan','record') && (["usr-vahedi","usr-abdoli"].includes(currentUser.id) ||
-    currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser));
-  const canApprove = (currentUser.id==='usr-yazdan' || isQaOwner(currentUser)) && userCan(currentUser,'injection-plan','approve');
-  const canExecute = (isInjectionExecutor(currentUser) || isQaOwner(currentUser)) && userCan(currentUser,'injection-plan','record');
+  const capabilities=injectionWorkflowUiCapabilities((scope:string,action:'view'|'record'|'edit'|'approve')=>permissionAllows(currentUser,scope,action));
+  const {canManual,canShortage,canEditManual,canEditShortage,canReview,canReviewShortage,canManageOthers,canExecute}=capabilities;
+  const canAnnounce=canManual||canShortage,canApprove=canReview||canReviewShortage;
+  const linked=(notice:InjectionWeeklyPlan)=>Boolean((notice as InjectionWeeklyPlan&{sourceOrderId?:string}).sourceOrderId);
+  const ownOrManaged=(notice:InjectionWeeklyPlan)=>canManageOthers||notice.announcedByUserId===currentUser.id;
+  const canSubmitNotice=(notice:InjectionWeeklyPlan)=>(linked(notice)?canShortage:canManual)&&ownOrManaged(notice);
+  const canReviewNotice=(notice:InjectionWeeklyPlan)=>linked(notice)?canReviewShortage:canReview;
+  const canEditNotice=(notice:InjectionWeeklyPlan)=>
+    ownOrManaged(notice)&&['draft','pending_approval','announced'].includes(notice.status)&&
+    (linked(notice)?canEditShortage&&(canEditManual||notice.status==='draft'):canEditManual);
   const transition = async (id:string,action:string) => {
     if(saving)return;setSaving(true);setError('');
     try { const response=await injectionOperationFetch('/api/injection-weekly-plans',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,action})},currentUser.id);
-      const data=await response.json();if(!response.ok)throw Error(data.error || 'تغییر وضعیت انجام نشد.');if(Array.isArray(data.plans))setCommittedPlans(rows=>[...new Map([...rows,...data.plans].map(r=>[r.id,r])).values()]);setSuccess(action.startsWith('submit')?'برنامه ثبت و برای آقای یزدان ارسال شد.':'وضعیت برنامه ثبت شد.');void onChanged().catch(()=>setError('وضعیت ثبت شده است؛ دریافت دوبارهٔ فهرست انجام نشد.'));
+      const data=await response.json();if(!response.ok)throw Error(data.error || 'تغییر وضعیت انجام نشد.');if(Array.isArray(data.plans))setCommittedPlans(rows=>[...new Map([...rows,...data.plans].map(r=>[r.id,r])).values()]);setSuccess(action.startsWith('submit')?'برنامه برای تأیید ارسال شد.':'وضعیت برنامه ثبت شد.');void onChanged().catch(()=>setError('وضعیت ثبت شده است؛ دریافت دوبارهٔ فهرست انجام نشد.'));
     } catch(e){setError(e instanceof Error?e.message:'ثبت وضعیت انجام نشد.');} finally{setSaving(false);}
   };
   const machines = activeDefinitions("machine").map((row) => row.name).length
@@ -251,7 +255,7 @@ export function InjectionWeeklyView({
     : colorOptions;
   const today = toJalaliString(new Date());
   const noticesForTab=injectionPlansForTab(notices,injectionTab,today,focusRecordId) as InjectionWeeklyPlan[];
-  const pendingCount=new Set(notices.filter(p=>['pending_approval','announced'].includes(p.status)).map(p=>p.batchId||p.id)).size;
+  const pendingCount=new Set(notices.filter(p=>canReviewNotice(p)&&['pending_approval','announced'].includes(p.status)).map(p=>p.batchId||p.id)).size;
   const [reportMachine,setReportMachine]=useState('');
   const [reportFrom,setReportFrom]=useState('');
   const [reportTo,setReportTo]=useState('');
@@ -306,7 +310,7 @@ export function InjectionWeeklyView({
   });
   const injectionTabs = [
     { id: "schedule", label: "برنامه تزریق" },
-    ...(canApprove?[{id:"approval",label:`منتظر تأیید یزدان (${formatNumber(pendingCount)})`}]:[]),
+    ...(canApprove?[{id:"approval",label:`منتظر تأیید (${formatNumber(pendingCount)})`}]:[]),
     { id: "archive", label: "آرشیو برنامه‌های قبلی" },
     { id: "report", label: "گزارش تزریق" },
   ];
@@ -445,12 +449,12 @@ export function InjectionWeeklyView({
 
   const programSorting=<label className="injection-program-sort">ترتیب برنامه‌ها<select value={programOrder} onChange={event=>setProgramOrder(event.target.value)}><option value="date-desc">شروع برنامه؛ جدیدتر</option><option value="date-asc">شروع برنامه؛ قدیمی‌تر</option><option value="machine">دستگاه</option><option value="part">قطعهٔ اول برنامه</option><option value="target">جمع هدف برنامه؛ بیشتر</option><option value="material">مادهٔ قطعهٔ اول</option><option value="author">ثبت‌کننده</option><option value="status">وضعیت</option></select></label>;
   const programActions=(notice:InjectionWeeklyPlan)=><div className="injection-status-actions">
-    {canAnnounce && notice.status==='draft' && (!notice.batchId||notice.batchRowNo===1) && <ActionButton busy={saving} onClick={()=>void transition(notice.id,notice.batchId?'submit-batch':'submit')}>ارسال برای تأیید</ActionButton>}
-    {canApprove && ['pending_approval','announced'].includes(notice.status) && <ActionButton busy={saving} onClick={()=>void transition(notice.id,'approve')}>تأیید همین قالب</ActionButton>}
+    {canSubmitNotice(notice) && notice.status==='draft' && (!notice.batchId||notice.batchRowNo===1) && <ActionButton busy={saving} onClick={()=>void transition(notice.id,notice.batchId?'submit-batch':'submit')}>ارسال برای تأیید</ActionButton>}
+    {canReviewNotice(notice) && ['pending_approval','announced'].includes(notice.status) && <ActionButton busy={saving} onClick={()=>void transition(notice.id,'approve')}>تأیید همین قالب</ActionButton>}
     {canExecute && notice.status==='approved' && <ActionButton busy={saving} onClick={()=>void transition(notice.id,'start')}>شروع اجرا</ActionButton>}
     {canExecute && notice.status==='in_progress' && <ActionButton busy={saving} onClick={()=>void transition(notice.id,'complete')}>اتمام اجرا</ActionButton>}
   </div>;
-  const programEdit=(notice:InjectionWeeklyPlan)=>canAnnounce && userCan(currentUser,'injection-plan','edit') && ['draft','pending_approval','announced'].includes(notice.status) && (currentUser.roleTitle.includes('مدیر تولید')||isQaOwner(currentUser)||notice.announcedByUserId===currentUser.id)?<ActionButton tone="secondary" disabled={saving} onClick={()=>startEdit(notice)}>ویرایش با سابقه</ActionButton>:null;
+  const programEdit=(notice:InjectionWeeklyPlan)=>canEditNotice(notice)?<ActionButton tone="secondary" disabled={saving} onClick={()=>startEdit(notice)}>ویرایش با سابقه</ActionButton>:null;
   return (
     <section className="injection-plan-page">
       <WorkspaceHeading title="برنامه تزریق" description="هر قالب تاریخ، هدف و تأیید مستقل دارد؛ تأیید یک قالب، وضعیت قالب‌های دیگر را تغییر نمی‌دهد." meta={canAnnounce?'ثبت برنامه':canApprove?'تأیید برنامه‌ها':canExecute?'اجرای برنامه‌های تأییدشده':'فقط مشاهده'}>
@@ -472,9 +476,9 @@ export function InjectionWeeklyView({
       {canApprove&&pendingCount>0&&injectionTab!=='approval'&&<div className="notice approval-cta"><b>{formatNumber(pendingCount)} برنامه منتظر تأیید شماست؛ برنامه‌های با تاریخ گذشته هم نیازمند تصمیم‌اند.</b><button className="primary" type="button" onClick={()=>onTabChange('approval')}>بررسی و تأیید برنامه‌های تزریق</button></div>}
       {success&&<p className="notice" role="status">{success}</p>}
       {error&&!editing&&<div className="form-error" role="alert">{readableError(error)}</div>}
-      {canAnnounce && currentUser.id!=='usr-abdoli' && injectionTab==='schedule' && !editing && <InjectionBatchForm userId={currentUser.id} machines={machines} molds={activeMolds} materials={activeMaterials} colors={activeColors} busy={saving} setBusy={setSaving} onChanged={onChanged} onSaved={plans=>setCommittedPlans(rows=>[...rows,...plans as InjectionWeeklyPlan[]])} DatePicker={JalaliDatePicker} defaultDate={today}/>}
-      {currentUser.id==='usr-abdoli' && injectionTab==='schedule' && !editing && <p className="info-note">پیش‌نویس جدید را از <a href="/?view=material-needs">کسری واقعی مواد</a> بسازید؛ سپس آن را اینجا بررسی و برای یزدان ارسال کنید.</p>}
-      {canAnnounce && injectionTab === "schedule" && editing && (
+      {canManual && injectionTab==='schedule' && !editing && <InjectionBatchForm userId={currentUser.id} machines={machines} molds={activeMolds} materials={activeMaterials} colors={activeColors} busy={saving} setBusy={setSaving} onChanged={onChanged} onSaved={plans=>setCommittedPlans(rows=>[...rows,...plans as InjectionWeeklyPlan[]])} DatePicker={JalaliDatePicker} defaultDate={today}/>}
+      {canShortage && !canManual && injectionTab==='schedule' && !editing && <p className="info-note">پیش‌نویس جدید را از <a href="/?view=material-needs">کسری واقعی مواد</a> بسازید؛ سپس آن را اینجا بررسی و برای تأیید ارسال کنید.</p>}
+      {injectionTab === "schedule" && editing && canEditNotice(editing) && (
         <details className="injection-create panel" open={Boolean(editing)}><summary>{editing ? "ویرایش برنامهٔ تزریق" : "＋ برنامهٔ جدید تزریق"}</summary><DraftForm draftId={`injection-weekly:${editing?.id||"new"}`}
           key={editing?.id || "new-injection-plan"}
           className="panel production-plan-form injection-plan-form"
@@ -679,7 +683,7 @@ export function InjectionWeeklyView({
                 ? "در حال ذخیره…"
                 : editing
                   ? "ذخیره ویرایش با سابقه"
-                  : "ثبت و ارسال برای تأیید سرپرست تولید (یزدان)"}
+                  : "ثبت و ارسال برای تأیید"}
             </button>
             {!editing && <label><input type="checkbox" name="saveDraft"/>ذخیره به صورت پیش‌نویس</label>}
           </div>
@@ -814,7 +818,7 @@ export function InjectionWeeklyView({
         </>
       )}
       {injectionTab === "approval" && <article className="panel approval-queue">
-        <div className="panel-head"><div><h2>برنامه‌های منتظر تأیید یزدان</h2><p>هر قالب را با دکمهٔ همان ردیف تأیید کنید؛ فقط همان قطعه برای اجرای عارف‌نیا آزاد می‌شود. تاریخ گذشته، برنامهٔ بررسی‌نشده را پنهان نمی‌کند.</p></div><span className="badge blue">{formatNumber(pendingCount)} برنامه</span></div>
+        <div className="panel-head"><div><h2>برنامه‌های منتظر تأیید</h2><p>هر قالب را با دکمهٔ همان ردیف تأیید کنید؛ فقط همان قطعه برای اجرای عارف‌نیا آزاد می‌شود. تاریخ گذشته، برنامهٔ بررسی‌نشده را پنهان نمی‌کند.</p></div><span className="badge blue">{formatNumber(pendingCount)} برنامه</span></div>
         <label className="audit-route-search">جست‌وجوی برنامه‌های منتظر تأیید<input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="دستگاه، قطعه، قالب یا ثبت‌کننده"/></label>
         {programSorting}
         {programWindow.groups.map(group=>{const key=group[0].batchId||group[0].id;const rows=[...group].sort((a,b)=>(a.batchRowNo||0)-(b.batchRowNo||0)),first=rows[0];return <article className="approval-queue-card" key={key}>
@@ -892,9 +896,7 @@ export function InjectionWeeklyView({
                               ? `ویرایش: ${notice.updatedByName} · ${normalizeJalaliDate(notice.updatedAt || "")}`
                               : "بدون ویرایش"}
                           </small>
-                          {canAnnounce && currentUser.id!=='usr-vahedi' && userCan(currentUser,'injection-plan','edit') && ['draft','pending_approval','announced'].includes(notice.status) &&
-                            (currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser) ||
-                              notice.announcedByUserId === currentUser.id) && (
+                          {canEditNotice(notice) && (
                               <button
                                 type="button"
                                 className="row-edit no-print"

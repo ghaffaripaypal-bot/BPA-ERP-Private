@@ -16,12 +16,37 @@ function setup(){db?.close();db=new DatabaseSync(':memory:');denied=false;before
  db.exec(`INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-vahedi','inj-test-vahedi','واحدی','انبار کلین‌روم'),('usr-yazdan','inj-test-yazdan','یزدان','سرپرست تولید'),('usr-arefnia','arefnia','آقای عارف‌نیا','اپراتور تزریق');
  INSERT INTO master_definitions(id,category,code,name) VALUES('TEST-MACHINE','machine','TEST-M','TEST-M'),('TEST-MOLD-A','mold','TEST-A','قطعه آزمون الف'),('TEST-MOLD-B','mold','TEST-B','قطعه آزمون ب'),('TEST-MATERIAL','material','TEST-ABS','ABS'),('TEST-COLOR','color','TEST-BLUE','آبی')`);
 }
-async function api(){let s=readFileSync(new URL('app/api/injection-weekly-plans/route.ts',root),'utf8');const auth=mod(`export const requireSessionUser=async()=>globalThis.__inj.user;export const requireRolePermission=async()=>globalThis.__inj.deny();export const isProductionManager=u=>u.id==='usr-milad-zamani';`);
+async function api(){let s=readFileSync(new URL('app/api/injection-weekly-plans/route.ts',root),'utf8');const auth=mod(`export const requireSessionUser=async()=>globalThis.__inj.user;export const hasRolePermission=async(u,v,a='view')=>{if(u.accessResolved)return !!u.permissions?.find(row=>row.viewId===v)?.['can'+a[0].toUpperCase()+a.slice(1)];return !(u.id==='usr-vahedi'&&v==='injection-plan'&&a==='edit');};export const requireRolePermission=async(u,v,a)=>{globalThis.__inj.deny();if(!await hasRolePermission(u,v,a))throw Error('ROLE_PERMISSION_DENIED');};export const isProductionManager=u=>u.id==='usr-milad-zamani';`);
  s=s.replaceAll('"../../../db"',JSON.stringify(mod('export const getD1=()=>globalThis.__inj.adapter;'))).replaceAll('"../../../db/runtime-schema"',JSON.stringify(mod('export const getRuntimeD1=()=>globalThis.__inj.adapter;'))).replaceAll('"../../../db/auth"',JSON.stringify(auth));
  s=s.replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,r)=>JSON.stringify(new URL(r,new URL('app/api/injection-weekly-plans/route.ts',root)).href));
  return import(mod(ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));}
 const body=()=>({action:'create-batch',weekLabel:'هفته آزمون',machineCode:'TEST-M',startDate:'۱۴۰۵/۰۷/۲۱',endDate:'۱۴۰۵/۰۷/۲۷',availableHours:'۸',lines:[{startDate:'۱۴۰۵/۰۷/۲۱',endDate:'۱۴۰۵/۰۷/۲۷',moldCode:'TEST-A',targetCount:'۱۰۰',materialName:'ABS',colorName:'آبی',estimatedHours:'۵'},{startDate:'۱۴۰۵/۰۷/۲۱',endDate:'۱۴۰۵/۰۷/۲۷',moldCode:'TEST-B',targetCount:'۲۰۰',materialName:'ABS',estimatedHours:'۴'}]});
 const post=(api,payload,key=crypto.randomUUID())=>api.POST(new Request('http://test.invalid/api/injection-weekly-plans',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(payload)}));
+
+test('equal explicit injection stage grants work for any account and a general plan grant cannot execute stages',async()=>{
+ setup();const handler=await api();
+ const select=()=>handler.GET(new Request('http://test.invalid/api/injection-weekly-plans'));
+ const configure=(id,roleTitle,scopes)=>{user={id,displayName:id,roleTitle,accessResolved:true,permissions:[
+  {viewId:'injection-plan',canView:1,canRecord:1,canEdit:1,canApprove:1},
+  ...scopes.map(stage=>({viewId:'injection-plan:'+stage,canView:1})),
+ ]};};
+ configure('first-new','برنامه‌ریزی',['manual']);
+ const first=await post(handler,body());assert.equal(first.status,201,await first.clone().text());
+ const id=(await first.json()).documentId,flags=(await (await select()).json()).capabilities;
+ configure('second-new','کارمند اداری',['manual']);
+ assert.deepEqual((await (await select()).json()).capabilities,flags);
+ assert.equal((await post(handler,body())).status,201);
+ assert.equal((await post(handler,{id,action:'approve'})).status,403);
+ configure('second-new','کارمند اداری',['review']);
+ assert.equal((await post(handler,{id,action:'approve'})).status,200);
+ assert.equal((await post(handler,{id,action:'start'})).status,403);
+ configure('first-new','برنامه‌ریزی',['execute']);
+ assert.equal((await post(handler,{id,action:'start'})).status,200);
+ configure('usr-vahedi','انبار کلین‌روم',[]);
+ assert.equal((await post(handler,body())).status,403);
+ assert.ok((await (await select()).json()).plans.every(row=>['approved','in_progress','completed'].includes(row.status)));
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+});
 
 test('approving one mold in a multi-part plan changes only that row, its audit and assignment',async()=>{
  setup();const handler=await api(),data=await(await post(handler,body())).json(),[first,second]=data.plans;
@@ -199,9 +224,9 @@ test('an old shared-date client cannot create rows with missing independent date
 test('Vahedi can create a program but cannot edit it even if a broad role edit grant exists',async()=>{
  setup();const handler=await api(),data=await(await post(handler,body())).json();
  const before=JSON.stringify(db.prepare('SELECT * FROM injection_weekly_plans ORDER BY id').all());const audits=db.prepare('SELECT COUNT(*) n FROM audit_events').get().n;
- const response=await post(handler,{...data.plans[0],action:'update',targetCount:999,editComment:'forbidden change'});assert.equal(response.status,403);assert.match((await response.json()).error,/واحدی.*ویرایش/);
+ const response=await post(handler,{...data.plans[0],action:'update',targetCount:999,editComment:'forbidden change'});assert.equal(response.status,403);assert.match((await response.json()).error,/مجوز|دسترسی/);
  assert.equal(JSON.stringify(db.prepare('SELECT * FROM injection_weekly_plans ORDER BY id').all()),before);assert.equal(db.prepare('SELECT COUNT(*) n FROM audit_events').get().n,audits);
- const {permissionAllows}=await import('../app/lib/access-policy.mjs');assert.equal(permissionAllows({...user,permissions:[{viewId:'injection-plan',canView:1,canEdit:1}]},'injection-plan','edit'),false);
+ const {permissionAllows}=await import('../app/lib/access-policy.mjs');assert.equal(permissionAllows({...user,permissions:[{viewId:'injection-plan',canView:1,canEdit:1}]},'injection-plan','edit'),true);
 });
 
 test('pending approvals stay visible after the planned dates and complete batches never lose their anchor',async()=>{
@@ -215,7 +240,7 @@ test('pending approvals stay visible after the planned dates and complete batche
 test('Abdoli reads plans but cannot create an unlinked plan, approve or execute',async()=>{
  setup();const handler=await api();await post(handler,body());user={id:'usr-abdoli',roleTitle:'مسئول برنامه‌ریزی',displayName:'عبدلی'};
  const r=await handler.GET(new Request('http://test.invalid/api/injection-weekly-plans'));assert.equal(r.status,200);const plans=(await r.json()).plans;assert.equal(plans.length,2);
- assert.equal((await post(handler,body())).status,400);
+ assert.equal((await post(handler,body())).status,403);
  for(const action of ['approve-batch','start'])assert.equal((await post(handler,{id:plans[0].id,action})).status,403);
  assert.equal(db.prepare("SELECT count(*) AS n FROM injection_weekly_plans WHERE status='pending_approval'").get().n,2);
 });

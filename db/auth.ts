@@ -8,7 +8,7 @@ import {sessionRequestMetadata} from './session-management.mjs';
 import { writeAudit } from "./audit";
 import { roleAllowsView } from "../app/lib/role-policy.mjs";
 import { isQaOwner, QA_ROLE_TITLE } from "../app/lib/qa-role.mjs";
-import { injectionAccountPermissions, injectionExecutorUserId, isInjectionExecutor } from "../app/lib/injection-workflow-policy.mjs";
+import { injectionAccountPermissions, injectionExecutorUserId, injectionWorkflowScopes, isInjectionExecutor, legacyInjectionWorkflowStages } from "../app/lib/injection-workflow-policy.mjs";
 import { apiReadScopeViews, isApiReadScope } from "./api-v1-auth";
 
 export type AuthUser = {
@@ -99,6 +99,10 @@ export async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'
   const base = mergeOperationRows(await assignedPermissionsForUser(user,existing),await operationRows(getRuntimeD1(),'role',user.roleTitle)).filter((row:RolePermission)=>!isUserOnlyAccessScope(row.viewId));
   // Preserve the existing owner report while allowing a configured personal grant or denial to take precedence.
   if(isSystemOwner(user))base.push({roleTitle:user.roleTitle,viewId:flowReportScope,canView:1,canRecord:0,canEdit:0,canApprove:0,canExport:1});
+  const executorId=isInjectionExecutor(user)?await injectionExecutorUserId(getRuntimeD1()):null;
+  for(const stage of legacyInjectionWorkflowStages(user,{manager:isProductionManager(user),qa:isQaOwner(user),executorId})){
+    base.push({roleTitle:user.roleTitle,viewId:injectionWorkflowScopes[stage as keyof typeof injectionWorkflowScopes],canView:1,canRecord:0,canEdit:0,canApprove:0});
+  }
   // Invalid audit-role assignments remain closed, including personal overrides.
   if(user.roleTitle===QA_ROLE_TITLE && !isQaOwner(user))return resolveAccess(user.roleTitle,base);
   const overrides=includeOverrides?(await getRuntimeD1().prepare(`SELECT view_id as viewId,can_view as canView,can_record as canRecord,can_edit as canEdit,can_approve as canApprove FROM user_permission_overrides WHERE user_id=?`).bind(user.id).all<RolePermission>()).results:[];
@@ -107,7 +111,7 @@ export async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'
   for(const [stage,scope] of Object.entries(purchaseStageScopes))if(legacyStages.includes(stage))base.push({roleTitle:user.roleTitle,viewId:scope,canView:stage==='decision'?(purchaseOverride?.canApprove??1):1,canRecord:0,canEdit:0,canApprove:0});
   const result=resolveAccess(user.roleTitle,base,mergeOperationRows(overrides,includeOverrides?await operationRows(getRuntimeD1(),'user',user.id):[],base)) as RolePermission[];
   // Configurable permissions never reassign the approved purchase workflow.
-  const protectedPermissions=result.map(row=>accessParent(row.viewId)==='plan'?{...row,canView:monthlyPlanPermission(user)?row.canView:0,canRecord:monthlyPlanPermission(user,'record')?row.canRecord:0,canEdit:monthlyPlanPermission(user,'edit')?row.canEdit:0,canApprove:monthlyPlanPermission(user,'approve')?row.canApprove:0}:row.viewId==='purchase' && user.id!=='usr-milad-zamani'?{...row,canApprove:0}:row.viewId==='injection-plan'&&user.id==='usr-vahedi'?{...row,canEdit:0}:row);
+  const protectedPermissions=result.map(row=>accessParent(row.viewId)==='plan'?{...row,canView:monthlyPlanPermission(user)?row.canView:0,canRecord:monthlyPlanPermission(user,'record')?row.canRecord:0,canEdit:monthlyPlanPermission(user,'edit')?row.canEdit:0,canApprove:monthlyPlanPermission(user,'approve')?row.canApprove:0}:row.viewId==='purchase' && user.id!=='usr-milad-zamani'?{...row,canApprove:0}:row);
   return [...protectedPermissions.filter(row=>row.viewId!=='leave'),...(user.id?[{...protectedPermissions.find(row=>row.viewId==='leave'),roleTitle:user.roleTitle,viewId:'leave',canView:1,canRecord:1,canEdit:1,canApprove:0}]:[])];
 }
 
@@ -286,8 +290,8 @@ export function isPurchaseWarehouseReceiver(user: AuthUser) {
   return purchaseStageAssigned(user,'receive');
 }
 
-export function isProductionManager(user: AuthUser) {
-  return isSystemOwner(user) || user.roleTitle.includes("مدیر تولید") || user.roleTitle.includes("مدیر کل") || user.roleTitle.includes("ادمین سیستم");
+export function isProductionManager(user: Pick<AuthUser,"id"|"roleTitle">) {
+  return isSystemOwner(user) || Boolean(user.roleTitle && ["مدیر تولید","مدیر کل","ادمین سیستم"].some(title=>user.roleTitle.includes(title)));
 }
 
 export function isSystemOwner(user: Pick<AuthUser, "id">) {

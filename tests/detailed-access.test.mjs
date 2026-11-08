@@ -60,6 +60,22 @@ test('missing scopes inherit, explicit denial cascades, production planning ceil
  permissions=policy.resolveAccess('مسئول',[grant('warehouse',{canView:0})],[grant('warehouse:in')]);
  assert.equal(policy.permissionAllows({roleTitle:'مسئول',permissions},'warehouse:in'),false);
 });
+test('injection stage grants preserve the legacy defaults but explicit personal grants and denials control each stage',async()=>{
+ const f=await fixture();try{
+  f.sql.prepare('INSERT INTO factory_users(id,username,display_name,role_title) VALUES(?,?,?,?)').run('usr-vahedi','fixture-vahedi','واحدی آزمون','بسته‌بندی');
+  const scopes=injection.injectionWorkflowScopes;
+  const caps=async id=>{const user=await f.user(id);return injection.injectionWorkflowCapabilities(user,(scope,action)=>f.auth.hasRolePermission(user,scope,action));};
+  assert.equal((await caps('usr-vahedi')).canManual,true);assert.equal((await caps('usr-vahedi')).canEditManual,false);
+  assert.equal((await caps('peer')).canManual,false);
+  const row=(scope,canView)=>grant(scope,{canView,canRecord:0,canEdit:0,canApprove:0,canExport:0,canDelete:0,canPrint:0});
+  const peer=await f.access.readDetailedAccess(f.owner,'user','peer');
+  await f.access.saveDetailedAccess(f.owner,{kind:'user',id:'peer',revision:peer.revision,rows:[...peer.rows,row(scopes.manual,1)]});
+  assert.equal((await caps('peer')).canManual,true);assert.equal((await caps('peer')).canExecute,false);
+  const original=await f.access.readDetailedAccess(f.owner,'user','usr-vahedi');
+  await f.access.saveDetailedAccess(f.owner,{kind:'user',id:'usr-vahedi',revision:original.revision,rows:[...original.rows,row(scopes.manual,0)]});
+  assert.equal((await caps('usr-vahedi')).canManual,false);assert.equal((await caps('usr-vahedi')).canShortage,true);
+ }finally{f.sql.close();}
+});
 test('flow report uses protected personal grants while preserving owner access and independent export',async()=>{
  const f=await fixture();try{
   const scope=policy.flowReportScope;

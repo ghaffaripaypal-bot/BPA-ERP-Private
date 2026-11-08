@@ -17,6 +17,19 @@ test('MRP supplies exact mold choices without dropping other needs or writing da
  response=await api.GET(new Request('http://test/api/material-needs'));result=await response.json();
  assert.ok(result.supplyOrders[0].lines.length>0);assert.equal(result.supplyOrders[0].lines[0].injection.status,'unavailable');
 });
+test('shortage drafting requires its own grant and complete stock scope independently of reservation',async()=>{
+ fixture('ET014');
+ const api=await load('app/api/material-needs/route.ts');
+ const read=async()=>{const r=await api.GET(new Request('http://test/api/material-needs'));assert.equal(r.status,200,await r.clone().text());return r.json();};
+ const root={viewId:'injection-plan',canView:1,canRecord:1};
+ const shortage={viewId:'injection-plan:shortage',canView:1};
+ ctx.user={id:'test-drafter',displayName:'آزمون',roleTitle:'کارمند اداری',permissions:[root,shortage]};
+ assert.equal((await read()).canDraftInjection,false);
+ ctx.sql.exec("UPDATE warehouses SET keeper_user_id='test-drafter'");
+ let result=await read();assert.equal(result.canDraftInjection,true);assert.equal(result.canReserve,false);assert.ok(result.supplyOrders.some(order=>order.id==='O1'));
+ ctx.user.permissions=[root];
+ result=await read();assert.equal(result.canDraftInjection,false);assert.equal(result.canReserve,false);
+});
 test('a cleanroom request racing cancellation keeps the order and its reservations intact',async()=>{
  fixture();const api=await load('app/api/production-supply/route.ts');await post(api,{action:'reserve',orderId:'O1'});const batch=ctx.db.batch;ctx.db.batch=async ss=>{ctx.sql.exec("INSERT INTO cleanroom_material_requests(id,request_no,production_order_id,order_code,product_name,bom_revision_id,bom_revision_no,cleanroom_warehouse_id,needed_date,requested_by_user_id,requested_by_name) VALUES('RACE','RACE','O1','DT1','تروکار 10 دوقلو','R1',1,'clean','1405/08/01','usr-yazdan','یزدان')");return batch(ss);};
  const r=await post(api,{action:'cancel-order',orderId:'O1',reason:'لغو با علت آزمایشی'});assert.equal(r.status,409);assert.equal(ctx.sql.prepare("SELECT status FROM production_orders WHERE id='O1'").get().status,'released');assert.equal(ctx.sql.prepare("SELECT SUM(quantity-fulfilled_qty) q FROM stock_reservations WHERE source_id='O1' AND status='active'").get().q,80);

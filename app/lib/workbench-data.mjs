@@ -5,6 +5,7 @@ import {activeCleanroomCustody} from "./cleanroom-custody.mjs";
 import {openStateSql} from './factory-integrity.mjs';
 import {normalizeDateSql, productionPeriod, productionMonthForDate} from './production-period.mjs';
 import {purchaseStageAllows} from './purchase-stage-access.mjs';
+import {injectionWorkflowCapabilities,legacyInjectionWorkflowStages} from './injection-workflow-policy.mjs';
 
 const tehranCalendar = new Intl.DateTimeFormat('en-US-u-ca-persian', {year:'numeric',month:'2-digit',day:'2-digit',timeZone:'Asia/Tehran'});
 export function workbenchPeriod(mode = 'today', now = new Date()) {
@@ -75,8 +76,18 @@ export async function loadWorkbench(d1, user, can, {executorId=null,globalWareho
   }
   if(tables.has('injection_weekly_plans')&&can('injection-plan')) {
     const fields=`p.id,p.part_name AS label,p.machine_code||' · '||p.product_name AS detail,p.status,p.created_at AS createdAt,p.end_date AS dueDate`;
-    if(user.id==='usr-yazdan'&&can('injection-plan','approve'))add('injection-approve','تأیید برنامهٔ تزریق','injection-plan','approval','','injection_weekly_plans p',"p.status IN ('pending_approval','announced') AND (p.batch_id='' OR p.batch_row_no=1)",[],fields);
-    if(executorId&&user.id===executorId&&can('injection-plan','record'))add('injection-execute','اجرای برنامهٔ تزریق','injection-plan','schedule','','injection_weekly_plans p',"p.status IN ('approved','in_progress')",[],fields);
+    const rights=await injectionWorkflowCapabilities(user,can,legacyInjectionWorkflowStages(user,{qa:qaOwner,executorId}));
+    if(rights.canReview||rights.canReviewShortage){
+      const eligible=(alias)=>{
+        const linked=tables.has('injection_supply_links')?`EXISTS(SELECT 1 FROM injection_supply_links s WHERE s.program_row_id=${alias}.id)`:'0';
+        return `${alias}.status IN ('pending_approval','announced') AND (${rights.canReview&&rights.canReviewShortage?'1':rights.canReview?`NOT ${linked}`:linked})`;
+      };
+      add('injection-approve','تأیید برنامهٔ تزریق','injection-plan','approval','','injection_weekly_plans p',
+        `${eligible('p')} AND (p.batch_id='' OR NOT EXISTS(SELECT 1 FROM injection_weekly_plans earlier
+          WHERE earlier.batch_id=p.batch_id AND (${eligible('earlier')})
+          AND (earlier.batch_row_no<p.batch_row_no OR (earlier.batch_row_no=p.batch_row_no AND earlier.id<p.id))))`,[],fields);
+    }
+    if(rights.canExecute)add('injection-execute','اجرای برنامهٔ تزریق','injection-plan','schedule','','injection_weekly_plans p',"p.status IN ('approved','in_progress')",[],fields);
   }
   if(tables.has('module_records')&&can('module')&&can('performance')&&can('performance','approve')) {
     add('performance-review','بررسی عملکرد پرسنل','performance','','','module_records m',

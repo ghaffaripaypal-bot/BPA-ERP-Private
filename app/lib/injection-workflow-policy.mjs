@@ -17,7 +17,58 @@ export function injectionAccountPermissions(user, permissions, executorId=null) 
   const existing=permissions.find(p=>p.viewId==='injection-plan');
   return [...permissions.filter(p=>p.viewId!=='injection-plan'),{roleTitle:user.roleTitle,viewId:'injection-plan',...existing,...assignment}];
 }
-export const injectionStatusLabels={draft:'پیش‌نویس',pending_approval:'در انتظار تأیید یزدان',approved:'تأییدشده',in_progress:'در حال اجرا',completed:'تکمیل‌شده',announced:'اعلام قدیمی؛ نیازمند تأیید اجرا'};
+
+export const injectionWorkflowScopes={
+  manual:'injection-plan:manual',shortage:'injection-plan:shortage',
+  review:'injection-plan:review',reviewShortage:'injection-plan:review-shortage',
+  manageOthers:'injection-plan:manage-others',execute:'injection-plan:execute',
+};
+
+// Compatibility defaults belong at the permissions boundary. Configured
+// personal grants and denials supersede these prior responsibilities.
+export function legacyInjectionWorkflowStages(user,{manager=false,qa=false,executorId=null}={}){
+  const id=user?.id,manual=manager||id==='usr-vahedi';
+  return [
+    ...(manual?['manual']:[]),
+    ...(manual||id==='usr-abdoli'?['shortage']:[]),
+    ...(qa||id==='usr-yazdan'?['review']:[]),
+    ...(id==='usr-yazdan'?['reviewShortage']:[]),
+    ...(manager?['manageOthers']:[]),
+    ...(qa||id&&id===executorId?['execute']:[]),
+  ];
+}
+
+export async function injectionWorkflowCapabilities(user,has,legacy=[]){
+  const assigned=stage=>user?.accessResolved||user?.permissions?.some(row=>row.viewId===injectionWorkflowScopes[stage])
+    ?has(injectionWorkflowScopes[stage],'view'):legacy.includes(stage);
+  const [record,edit,approve,manual,shortage,review,reviewShortage,manageOthers,execute]=await Promise.all([
+    has('injection-plan','record'),has('injection-plan','edit'),has('injection-plan','approve'),
+    assigned('manual'),assigned('shortage'),assigned('review'),assigned('reviewShortage'),assigned('manageOthers'),assigned('execute'),
+  ]);
+  return workflowFlags(record,edit,approve,manual,shortage,review,reviewShortage,manageOthers,execute);
+}
+
+function workflowFlags(record,edit,approve,manual,shortage,review,reviewShortage,manageOthers,execute){
+  return {
+    canManual:record&&manual,canShortage:record&&shortage,
+    canEditManual:edit&&manual,canEditShortage:edit&&shortage,
+    canReview:approve&&review,canReviewShortage:approve&&reviewShortage,
+    canManageOthers:manageOthers,canExecute:record&&execute,
+  };
+}
+
+export function injectionWorkflowUiCapabilities(has){
+  return workflowFlags(
+    has('injection-plan','record'),has('injection-plan','edit'),has('injection-plan','approve'),
+    ...['manual','shortage','review','reviewShortage','manageOthers','execute'].map(stage=>has(injectionWorkflowScopes[stage],'view')),
+  );
+}
+
+export function canSeeInjectionPlanningQueue(flags){
+  return flags.canManual||flags.canShortage||flags.canEditManual||flags.canEditShortage||flags.canReview||flags.canReviewShortage;
+}
+
+export const injectionStatusLabels={draft:'پیش‌نویس',pending_approval:'در انتظار تأیید برنامه',approved:'تأییدشده',in_progress:'در حال اجرا',completed:'تکمیل‌شده',announced:'اعلام قدیمی؛ نیازمند تأیید اجرا'};
 
 // Pending decisions are operational work, even after their planned dates pass.
 export function injectionPlansForTab(notices,tab,today,focusId='') {

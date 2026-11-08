@@ -11,7 +11,7 @@ for(const width of [1440,390])test('OPS07 approves one mold only in schedule and
  const browser=await chromium.launch({headless:true,channel:'msedge'});try{const page=await browser.newPage({viewport:{width,height:1000}});
  for(const view of ['schedule','approval']){
   await page.goto(base+'/tests/fixtures/injection-workspace.html?role=yazdan');await page.getByRole('heading',{name:'برنامه تزریق',exact:true}).waitFor();
-  if(view==='approval')await page.getByRole('tab',{name:/منتظر تأیید یزدان/}).click();else if(width===390)await page.locator('[data-program="P0"] summary').click();
+  if(view==='approval')await page.getByRole('tab',{name:/منتظر تأیید/}).click();else if(width===390)await page.locator('[data-program="P0"] summary').click();
   const selector=id=>view==='approval'?`.approval-parts [data-workbench-record="${id}"]`:width===390?`.injection-plan-cards [data-part="${id}"]`:`.injection-list-table tr[data-workbench-record="${id}"]`;const row=id=>page.locator(selector(id));const settled=async id=>{if(view==='approval')await row(id).waitFor({state:'detached'});else await page.waitForFunction(sel=>document.querySelector(sel)?.textContent.includes('تأییدشده'),selector(id));};
   assert.equal(await row('P0').getByRole('button',{name:'تأیید همین قالب',exact:true}).count(),1);
   await row('P0').getByRole('button',{name:'تأیید همین قالب',exact:true}).click();await page.waitForFunction(()=>window.testPosts.length===1);

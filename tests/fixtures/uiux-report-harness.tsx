@@ -52,7 +52,7 @@ function Harness(){
   return <main className="content" style={{maxWidth:1160,margin:'auto',padding:16}}>
     <header><p className="eyebrow">آزمون محلی با دادهٔ ساختگی</p><h1>بازآزمایی گزارش رابط</h1></header>
     {scenario==='lot'&&<LotTraceabilityView/>}
-    {scenario==='injection-approval'&&<InjectionWeeklyView currentUser={{id:'usr-yazdan',displayName:'یزدان آزمایشی',roleTitle:'سرپرست تولید',permissions:[{viewId:'injection-plan',canView:1,canRecord:0,canEdit:0,canApprove:1}]}} notices={injectionBatchPlans} records={[]} initialTab="schedule" onTabChange={()=>{}} onChanged={()=>new Promise(()=>{})} loading={false} loadError="" recordsLoading={false} recordsError="" canViewRecords={false} focusRecordId="INJ-1"/>}
+    {scenario==='injection-approval'&&<InjectionWeeklyView currentUser={{id:'usr-yazdan',displayName:'یزدان آزمایشی',roleTitle:'سرپرست تولید',permissions:[{viewId:'injection-plan',canView:1,canRecord:0,canEdit:0,canApprove:1},{viewId:'injection-plan:review',canView:1,canRecord:0,canEdit:0,canApprove:0}]}} notices={injectionBatchPlans} records={[]} initialTab="schedule" onTabChange={()=>{}} onChanged={()=>new Promise(()=>{})} loading={false} loadError="" recordsLoading={false} recordsError="" canViewRecords={false} focusRecordId="INJ-1"/>}
 
     {['injection','injection-failure'].includes(scenario)&&<InjectionBatchForm userId="LOCAL-INJECTION" machines={['TEST-M1','TEST-M2']} molds={[['TEST-A','قطعه الف'],['TEST-B','قطعه ب'],['TEST-C','قطعه ج']]} materials={['ABS','PC']} colors={['آبی','قرمز']} busy={batchBusy} setBusy={setBatchBusy} onChanged={()=>new Promise(()=>{})} DatePicker={JalaliDatePicker} defaultDate="1405/07/21"/>}
 
