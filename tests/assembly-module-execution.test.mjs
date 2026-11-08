@@ -23,6 +23,81 @@ test('selected catalog identity deactivated after plan rolls back all stock and 
  const plan=await planModuleExecution(db,user,await params('ربات پوشر',2));sql.exec("UPDATE inventory_catalog SET is_active=0 WHERE id='test-exact'");await assert.rejects(()=>db.batch(plan.statements));assert.equal(qty('قطعه انتخاب شده'),2);assert.equal(sql.prepare('SELECT count(*) n FROM assembly_module_receipts').get().n,0);
 });
 async function params(name,count=10,extra={}){return {recordId:'TEST-'+crypto.randomUUID(),productName:'استپلر 60P',moduleName:name,totalCount:count,healthyCount:count,repairPendingCount:0,workDate:'1405/08/14',definitionRevisionId:(await readModuleDefinitions(db)).revisionId,...extra};}
+function catalogStock(code,name,stockName,quantity){
+ const id='CAT-'+code,itemId=stock(stockName,quantity);
+ sql.prepare('INSERT INTO inventory_catalog(id,code,name,base_unit,is_active) VALUES(?,?,?,\'عدد\',1)').run(id,code,name);
+ sql.prepare('UPDATE inventory_items SET catalog_item_id=? WHERE id=?').run(id,itemId);
+ return {id,itemId};
+}
+test('approved ES018 supplies the final rivet pin without substituting for the side-riveted WIP',async()=>{
+ fixture();
+ const raw=catalogStock('ES018','پرچ بغل','پین بغل',1180);
+ stock('مونتاژ هولدر فلزی محصول نهایی',1,{wip:true});
+ const p=await params('پرچ نهایی هولدر و فک فلزی',1);
+ await assert.rejects(()=>planModuleExecution(db,user,p),error=>{
+  assert.equal(error.code,'INSUFFICIENT_STOCK');
+  assert.deepEqual(error.details.shortages.map(s=>s.name),['پرچ بغل']);
+  return true;
+ });
+ stock('پرچ بغل',1,{wip:true});
+ const plan=await planModuleExecution(db,user,p);
+ assert.equal(plan.previewInputs.find(input=>input.name==='پین پرچ کارتریج').availableQty,1180);
+ await db.batch(plan.statements);
+ assert.equal((await readModuleReceipt(db,p.recordId)).receipt.allocations.find(a=>a.name==='پین پرچ کارتریج').itemId,raw.itemId);
+ assert.equal(qty('پین بغل'),1178);
+});
+test('approved identity does not override explicit catalog choice or widen a contextual approval to another parent',async()=>{
+ fixture();
+ const approved=catalogStock('ES018','پرچ بغل','پین بغل',1180);
+ const explicit=catalogStock('TEST-EXPLICIT','پین پرچ کارتریج','پین منتخب',2);
+ const spring=catalogStock('ET020','فنر وسط سایز 5-10-12','فنر کف',7);
+ const state=await readModuleDefinitions(db),modules=structuredClone(state.modules);
+ modules.find(m=>m.name==='پرچ نهایی هولدر و فک فلزی').inputs=[{name:'پین پرچ کارتریج',catalogItemId:explicit.id,quantity:2,unit:'عدد',source:'manual'}];
+ for(const parent of ['ماندرن سایز 10','پرس التراسونیک سایز 10 - ولو یک تکه']){
+  modules.find(m=>m.name===parent).inputs=[{name:'فنر کف کوتاه',quantity:1,unit:'عدد',source:'manual'}];
+ }
+ // Model an existing source revision. The editor correctly rejects adding a new unlinked part.
+ sql.prepare('INSERT INTO assembly_module_revisions(id,parent_revision_id,definitions_json,reason,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?)')
+  .run('SOURCE-FIXTURE',state.revisionId,JSON.stringify(modules),'آزمون دامنهٔ هویت مصوب',user.id,user.displayName);
+ sql.exec("INSERT INTO assembly_module_head(singleton,revision_id) VALUES(1,'SOURCE-FIXTURE')");
+ const explicitPlan=await planModuleExecution(db,user,await params('پرچ نهایی هولدر و فک فلزی',1));
+ assert.equal(explicitPlan.receipt.allocations[0].itemId,explicit.itemId);
+ assert.notEqual(explicitPlan.receipt.allocations[0].itemId,approved.itemId);
+ const allowed=await planModuleExecution(db,user,await params('ماندرن سایز 10',1,{productName:'تروکار 10'}));
+ assert.equal(allowed.receipt.allocations[0].itemId,spring.itemId);
+ const blocked=await params('پرس التراسونیک سایز 10 - ولو یک تکه',1,{productName:'تروکار 10'});
+ await assert.rejects(()=>planModuleExecution(db,user,blocked),error=>error.code==='INSUFFICIENT_STOCK'&&error.details.shortages[0].available===0);
+});
+test('historical revisions keep their prior raw lookup and new revisions retain the exact approved identity',async()=>{
+ for(const originallyApproved of [false,true]){
+  fixture();
+  const approved=originallyApproved?catalogStock('ES018','پرچ بغل','پین بغل',10):null;
+  const legacy=stock('پین پرچ کارتریج',10);
+  stock('پرچ بغل',2,{wip:true});
+  stock('مونتاژ هولدر فلزی محصول نهایی',2,{wip:true});
+  const p=await params('پرچ نهایی هولدر و فک فلزی',2);
+  await db.batch((await planModuleExecution(db,user,p)).statements);
+  if(!approved)catalogStock('ES018','پرچ بغل','پین بغل',10);
+  const expectedItem=approved?.itemId||legacy;
+  const beforeReceipt=await readModuleReceipt(db,p.recordId);
+  assert.equal(Boolean(beforeReceipt.receipt.approvedRawIdentities),originallyApproved);
+  const record={id:p.recordId,module_name:p.moduleName,product_name:p.productName,activity_type:'production',record_mode:'statistics_only',total_count:2,healthy_count:2,work_date:p.workDate};
+  const after={...record,total_count:1,healthy_count:1};
+  const revised=await reviseModuleExecution(db,user,record,after,[]);
+  if(originallyApproved){
+   catalogStock('es018','همنام آزمون','موجودی اشتباه',100);
+   await assert.rejects(()=>db.batch(revised));
+   assert.equal((await readModuleReceipt(db,p.recordId)).revision_no,1);
+   sql.exec("UPDATE inventory_catalog SET is_active=0 WHERE code='es018'");
+  }
+  await db.batch(revised);
+  const receipt=await readModuleReceipt(db,p.recordId);
+  assert.equal(receipt.revision_no,2);
+  assert.equal(receipt.receipt.allocations.find(a=>a.name==='پین پرچ کارتریج').itemId,expectedItem);
+  assert.equal(qty('پین بغل'),originallyApproved?8:10);
+  assert.equal(qty('پین پرچ کارتریج'),originallyApproved?10:8);
+ }
+});
 test('pusher then needle consumes direct stock exactly once and creates WIP/immutable receipt',async()=>{fixture();for(const [name,n] of [['کارتریج استپلر',10],['پوشر زرد',150],['پوشر نارنجی',150],['منگنه استپلر سایز 3',300],['منگنه استپلر سایز 3.5',300],['منگنه استپلر سایز 4',300]])stock(name,n);
  const p=await params('ربات پوشر');await db.batch((await planModuleExecution(db,user,p)).statements);assert.equal(qty('ربات پوشر'),10);assert.equal(qty('پوشر زرد'),0);assert.equal(qty('کارتریج استپلر'),0);
  const n=await params('ربات سوزن');await db.batch((await planModuleExecution(db,user,n)).statements);assert.equal(qty('ربات پوشر'),0);assert.equal(qty('ربات سوزن'),10);assert.equal(qty('پوشر زرد'),0);assert.equal(sql.prepare("SELECT COUNT(*) n FROM inventory_movements WHERE item_name='کارتریج استپلر'").get().n,1);
