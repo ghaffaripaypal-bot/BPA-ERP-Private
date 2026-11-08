@@ -184,6 +184,9 @@ import {ProductionSupplyPanel,XLSX,loadXlsx,writeRtlWorkbook,ActionDialog,useAct
 import {QcSourceImport,AuditReport,ManualAttendance,BankReconciliationPanel,FinanceCounterpartyPicker,FinanceCounterpartiesPanel,PhysicalPackagingPanel,SterileCasePanel,AssemblyOpeningStock,ComponentProcessing,FlowReconciliationReport,ReadyProductPackaging,InjectionBatchForm,CatalogIdentityPanel,PersonnelSummary,ProductionKpiScopePanel,OperationFeedback,maintenanceTableLabels,emptyProductionInspection,isOperationalQcTemplate,useMasterDefinitions,moldOptions,injectionMaterials,colorOptions,scrapReasonOptions,partsForModule,catalogProductForPlan,qcChecklist,MAX_ATTACHMENT_BYTES,uploadPrivateAttachment,deliverSignedSmsRelay,workflowTabs,formatJalaliDateTime,jalaliMonthHasEnded,jalaliDateRange,PayrollPeriodPicker,JalaliMonthPicker,OperationDetails,effectiveWorkMinutes,parseBomQuantity,bomLineUnit,normalizeMaterialKey,normalizeMaterialUnit,convertMaterialQuantity,calculateMaterialNeeds,isPackagingBomLine} from './WorkspacePrivate';
 
 
+type ProductionOutputSource = {id:string;workDate:string;remainingQty:number;labelHandoff?:unknown};
+type ProductionOutputSourceResponse = {active?:boolean;readyRoutes?:string[]|null;sources?:ProductionOutputSource[]};
+
 export function FormsViewContent({
   initialFormType = "production",
   initialOrderId = "",
@@ -304,7 +307,7 @@ export function FormsViewContent({
   const [sourceRefresh, setSourceRefresh] = useState(0);
   const [sourceLookup,setSourceLookup]=useState<{
     key:string; active:boolean; error:string; readyRoutes:string[]|null;
-    sources:Array<{id:string;workDate:string;remainingQty:number;labelHandoff?:unknown}>;
+    sources:ProductionOutputSource[];
   }|null>(null);
   const sourceRequest=formType==="production"&&!statisticsOnly&&!draftHydrating&&!modeHydrating&&selectedOrder?.productName
     ? new URLSearchParams({action:"module-output-sources",productName:selectedOrder.productName,workOrder:selectedOrder.orderCode}).toString():"";
@@ -345,9 +348,15 @@ export function FormsViewContent({
     setSourceLookup(null);
     if(!sourceKey)return;
     const controller=new AbortController();
-    requestJson(`/api/workflow-records?${sourceRequest}`,{cache:"no-store",signal:controller.signal}).then(data=>{
-      if(!Array.isArray(data?.sources))throw Error("پاسخ دریافت خروجی ماژول معتبر نیست.");
-      if(!controller.signal.aborted)setSourceLookup({key:sourceKey,active:Boolean(data.active),error:"",sources:data.sources,readyRoutes:Array.isArray(data.readyRoutes)?data.readyRoutes:null});
+    requestJson(`/api/workflow-records?${sourceRequest}`,{cache:"no-store",signal:controller.signal}).then(result=>{
+      const data=result as ProductionOutputSourceResponse|null;
+      if(!Array.isArray(data?.sources)
+        || !data.sources.every(row=>row&&typeof row.id==="string"&&typeof row.workDate==="string"&&Number.isFinite(row.remainingQty))
+        || (data.active!==undefined&&typeof data.active!=="boolean")
+        || (data.readyRoutes!=null&&(!Array.isArray(data.readyRoutes)||!data.readyRoutes.every(route=>typeof route==="string")))){
+        throw Error("پاسخ دریافت خروجی ماژول معتبر نیست.");
+      }
+      if(!controller.signal.aborted)setSourceLookup({key:sourceKey,active:data.active===true,error:"",sources:data.sources,readyRoutes:data.readyRoutes??null});
     }).catch(error=>{
       if(!controller.signal.aborted)setSourceLookup({key:sourceKey,active:false,error:readableError(error instanceof Error?error.message:String(error)),sources:[],readyRoutes:null});
     });
