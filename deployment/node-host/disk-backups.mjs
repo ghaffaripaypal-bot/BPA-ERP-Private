@@ -50,11 +50,12 @@ export async function readBackupReceiptCatalog(directory){
  const result=[];
  // Canonical semantic versions only; numeric prerelease identifiers cannot have leading zeroes.
  const receiptName=/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(?:\+[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*)?\.json$/;
- for(const name of names.filter(n=>receiptName.test(n)).sort().slice(-100)){
+ for(const name of names.filter(n=>receiptName.test(n))){
   const target=path.join(directory,name),stat=await fs.lstat(target);if(!stat.isFile()||stat.isSymbolicLink()||stat.size>65536)continue;
   let r;try{r=JSON.parse(await fs.readFile(target,'utf8'));}catch{continue;}
-  const b=r.backup;if(r.verified!==true||r.version+'.json'!==name||!b?.restored||!/^full\/production\/predeploy-[a-zA-Z0-9._-]+\.bpaenc$/.test(b.key||'')||!Number.isSafeInteger(b.bytes)||b.bytes<=0||!/^[a-f0-9]{64}$/.test(b.sha256||'')||!Number.isFinite(Date.parse(r.at)))continue;
+  if(!r||typeof r!=='object'||Array.isArray(r)||typeof r.version!=='string'||typeof r.at!=='string')continue;
+  const b=r.backup;if(!b||typeof b!=='object'||Array.isArray(b)||typeof b.key!=='string'||typeof b.sha256!=='string'||r.verified!==true||r.version+'.json'!==name||b.restored!==true||!/^full\/production\/predeploy-[a-zA-Z0-9._-]+\.bpaenc$/.test(b.key)||!Number.isSafeInteger(b.bytes)||b.bytes<=0||!/^[a-f0-9]{64}$/.test(b.sha256)||!Number.isFinite(Date.parse(r.at)))continue;
   result.push({id:'RELEASE-'+r.version.replaceAll('.','_'),kind:'predeployment',fileName:b.key,bytes:b.bytes,sha256:b.sha256,createdAt:r.at,tableCount:b.tables??0,recordCount:b.rows??0,objectCount:b.objects??0,downloadAvailable:true});
  }
- return result;
+ return result.sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt)||(a.id<b.id?1:a.id>b.id?-1:0)).slice(0,100);
 }
