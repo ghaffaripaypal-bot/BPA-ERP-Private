@@ -6,6 +6,8 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const args = process.argv.slice(2);
 if (args.length > 1 || (args.length === 1 && args[0] !== '--node-host-only')) throw Error('Expected --node-host-only or no arguments');
 const nodeHostOnly = args[0] === '--node-host-only';
+const concurrency = process.env.BPA_TEST_CONCURRENCY;
+if (concurrency !== undefined && !/^[12]$/.test(concurrency)) throw Error('BPA_TEST_CONCURRENCY must be 1 or 2');
 
 function probeNodeHost() {
   return spawnSync(process.execPath, ['-e', `
@@ -53,6 +55,6 @@ if (probe.status !== 0) {
 
 const files = readdirSync(new URL('../tests/', import.meta.url)).filter(file =>
   file.endsWith('.test.mjs') && !file.endsWith('.browser.test.mjs') && (!nodeHostOnly || file.startsWith('node-host-')));
-const result = spawnSync(process.execPath, ['--test', ...files.map(file => `tests/${file}`)], { cwd: root, stdio: 'inherit' });
+const result = spawnSync(process.execPath, ['--test', ...(concurrency === undefined ? [] : ['--test-concurrency=' + concurrency]), ...files.map(file => `tests/${file}`)], { cwd: root, stdio: 'inherit' });
 if (result.error) throw result.error;
 process.exit(result.status ?? 1);
