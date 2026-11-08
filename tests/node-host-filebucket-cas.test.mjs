@@ -21,6 +21,7 @@ function modules(storage,runtime,random=crypto){
  const base=new URL('../',import.meta.url),cache=new Map();
  function load(file){
   if(file.href===new URL('db/runtime-schema.ts',base).href)return runtime;
+  if(file.href===new URL('db/audit.ts',base).href)return {writeAudit:async()=>assert.fail('GET database audit write')};
   if(cache.has(file.href))return cache.get(file.href).exports;
   const loaded={exports:{}};cache.set(file.href,loaded);
   if(file.pathname.endsWith('.json'))return JSON.parse(readFileSync(file,'utf8'));
@@ -35,19 +36,21 @@ function modules(storage,runtime,random=crypto){
  return {policy:load(new URL('app/api/v1/_phase1-policy.ts',base)),handler:()=>load(new URL('app/api/v1/_phase1.ts',base)).phase1Request};
 }
 
-async function httpFixture(t,storage,random=crypto){
+async function httpFixture(t,storage,random=crypto,personalDenied=false){
  const db=new DatabaseSync(':memory:');t.after(()=>db.close());
  const token='bpa_live_'+'a'.repeat(48),tokenHash=createHash('sha256').update(token).digest('hex');
  db.exec(`CREATE TABLE api_access_tokens(id TEXT,user_id TEXT,token_hash TEXT,revoked_at TEXT,scopes TEXT,expires_at TEXT);
  CREATE TABLE factory_users(id TEXT,username TEXT,display_name TEXT,role_title TEXT,is_active INTEGER);
- CREATE TABLE role_permissions(role_title TEXT,view_id TEXT,can_view INTEGER);
+ CREATE TABLE role_permissions(role_title TEXT,view_id TEXT,can_view INTEGER,can_record INTEGER DEFAULT 0,can_edit INTEGER DEFAULT 0,can_approve INTEGER DEFAULT 0);
+ CREATE TABLE user_permission_overrides(user_id TEXT,view_id TEXT,can_view INTEGER,can_record INTEGER,can_edit INTEGER,can_approve INTEGER);
  CREATE TABLE warehouses(id TEXT,code TEXT,name TEXT,warehouse_type TEXT,is_active INTEGER,keeper_user_id TEXT);
  CREATE TABLE warehouse_user_access(warehouse_id TEXT,user_id TEXT,can_view INTEGER);
- INSERT INTO factory_users VALUES('u','synthetic','Synthetic','ADMIN',1);
- INSERT INTO role_permissions VALUES('ADMIN','warehouse',1);`);
+ INSERT INTO factory_users VALUES('u','synthetic','Synthetic','مدیر کل',1);
+ INSERT INTO role_permissions(role_title,view_id,can_view) VALUES('مدیر کل','warehouse',1);`);
  db.prepare('INSERT INTO api_access_tokens VALUES(?,?,?,?,?,?)').run('key','u',tokenHash,'','["warehouse:read"]','2099-01-01T00:00:00Z');
+ if(personalDenied)db.exec("INSERT INTO user_permission_overrides VALUES('u','warehouse',0,0,0,0)");
  db.exec('PRAGMA query_only=ON');
- const snapshot=()=>JSON.stringify(['api_access_tokens','factory_users','role_permissions','warehouses','warehouse_user_access'].map(name=>db.prepare(`SELECT * FROM ${name}`).all()));
+ const snapshot=()=>JSON.stringify(['api_access_tokens','factory_users','role_permissions','user_permission_overrides','warehouses','warehouse_user_access'].map(name=>db.prepare(`SELECT * FROM ${name}`).all()));
  const before=snapshot(),statements=[];
  const runtime={getRuntimeD1:()=>({prepare(sql){assert.match(sql,/^\s*SELECT\b/i);statements.push(sql);const statement=db.prepare(sql);let params=[];return {bind(...values){params=values;return this;},async first(){return statement.get(...params)??null;},async all(){return {results:statement.all(...params)};},run(){assert.fail('GET write');}};},batch(){assert.fail('GET batch');}})};
  const handler=modules(storage,runtime,random).handler();
@@ -91,6 +94,17 @@ test('61st HTTP request is429, every request is privately audited, GET leaves SQ
  const events=await Promise.all(logs.objects.map(async item=>(await store.get(item.key)).json()));
  assert.equal(events.filter(event=>event.status===200).length,60);assert.equal(events.filter(event=>event.status===429).length,1);
  assert.ok(events.every(event=>!JSON.stringify(event).includes('bpa_live_')));
+});
+
+test('personal denial uses the actual resolver before warehouse reads and keeps SQLite unchanged',async t=>{
+ const {store}=await fixture(t),http=await httpFixture(t,store,crypto,true);
+ assert.equal((await http.request()).status,403);
+ assert.ok(http.statements.some(sql=>sql.includes('FROM user_permission_overrides')));
+ assert.ok(!http.statements.some(sql=>/\bFROM warehouses\b/i.test(sql)));
+ assert.equal(http.snapshot(),http.before);
+ const logs=await store.list({prefix:'api-v1/audit/'});assert.equal(logs.objects.length,1);
+ const event=await (await store.get(logs.objects[0].key)).json();assert.equal(event.status,403);
+ assert.ok(!JSON.stringify(event).includes('bpa_live_'));
 });
 
 for(const fixedStart of [false,true])test(`70 simultaneous stale snapshots share exactly60 leases without contention service errors (fixedStart=${fixedStart})`,async t=>{
