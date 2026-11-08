@@ -89,7 +89,7 @@ import qcProductionSources from '../../data/qc-production-sources.json';
 import {qcProductionChoices} from '../../lib/qc-entry.mjs';
 import {Time24Picker} from '../../components/Time24Picker';
 import {FormReview,focusReviewTarget,type FormIssue} from "../../components/FormReview";
-import {refreshCommittedRecord,productionExitReview} from "../../lib/form-review.mjs";
+import {refreshCommittedRecord,productionExitReview,productionExitSourceGuidance} from "../../lib/form-review.mjs";
 import {formFingerprint,markFormSaved,requestFormContextChange,changeFormSelect,requestWorkspaceChange} from "../../lib/form-context.mjs";
 import {installAppHistory,pushAppLocation,replaceAppLocation} from "../../lib/app-history.mjs";
 import {purchaseReceiptQuantity,purchaseItemsReview,purchaseQuantity,purchaseProgress,purchaseReceiptDraft,purchaseDelayLabel} from "../../lib/purchase-form.mjs";
@@ -300,6 +300,7 @@ export function FormsViewContent({
   const [outputSources, setOutputSources] = useState<Array<{id:string;workDate:string;remainingQty:number;labelHandoff?:unknown}>>([]);
   const [sourceLoading, setSourceLoading] = useState(false);
   const [sourceError, setSourceError] = useState("");
+  const [readyRoutes,setReadyRoutes]=useState<string[]|null>(null);
   const [outputWarehouses, setOutputWarehouses] = useState<Array<Pick<Warehouse, "id" | "code" | "name">>>([]);
   const [destinationError, setDestinationError] = useState("");
   useEffect(() => {
@@ -323,11 +324,11 @@ export function FormsViewContent({
   const [sourceRefresh, setSourceRefresh] = useState(0);
   useEffect(() => {
     if(draftHydrating)return;
-    let cancelled=false;if(sourceContext.current!==JSON.stringify([formType,selectedOrderId]))setSourceModuleId("");sourceContext.current=JSON.stringify([formType,selectedOrderId]);setOutputSources([]);setSourceError("");
+    let cancelled=false;if(sourceContext.current!==JSON.stringify([formType,selectedOrderId]))setSourceModuleId("");sourceContext.current=JSON.stringify([formType,selectedOrderId]);setOutputSources([]);setSourceError("");setReadyRoutes(null);
     if (formType!=="production"||!selectedOrder?.productName) { setReadyFlowActive(false);setSourceLoading(false); return; }
     setSourceLoading(true);
     const params = new URLSearchParams({action:"module-output-sources",productName:selectedOrder?.productName || "",workOrder:selectedOrder?.orderCode || ""});
-    fetch(`/api/workflow-records?${params}`,{cache:"no-store"}).then(async response=>{const data=await response.json();if(!response.ok)throw Error(data.error || "دریافت خروجی ماژول انجام نشد.");if(!cancelled){setReadyFlowActive(Boolean(data.active));setOutputSources(data.sources || []);}}).catch(error=>{if(!cancelled)setSourceError(error.message);}).finally(()=>{if(!cancelled)setSourceLoading(false);});
+    fetch(`/api/workflow-records?${params}`,{cache:"no-store"}).then(async response=>{const data=await response.json();if(!response.ok)throw Error(data.error || "دریافت خروجی ماژول انجام نشد.");if(!cancelled){setReadyFlowActive(Boolean(data.active));setOutputSources(data.sources || []);setReadyRoutes(Array.isArray(data.readyRoutes)?data.readyRoutes:null);}}).catch(error=>{if(!cancelled)setSourceError(error.message);}).finally(()=>{if(!cancelled)setSourceLoading(false);});
     return ()=>{cancelled=true;};
   },[formType,selectedOrder?.id,selectedOrder?.productName,selectedOrder?.orderCode,sourceRefresh,draftHydrating]);
   const selectedOutputSource=outputSources.find(row=>row.id===sourceModuleId);
@@ -1017,7 +1018,7 @@ export function FormsViewContent({
                 </select></label>
                 <p className="form-hint">قطعات در ثبت ماژول مصرف شده‌اند؛ این فرم فقط تعداد تولید همان منبع را اعلام می‌کند و قطعات دوباره مصرف نمی‌شوند.</p>
                 {sourceError && <p role="alert">{readableError(sourceError)}</p>}
-                {!sourceLoading && !sourceError && !outputSources.length && <p className="notice">خروجی بسته‌بندیِ دارای مانده پیدا نشد. ابتدا آمار ماژول بسته‌بندی را ثبت کنید؛ خروجی‌های قدیمیِ دارای بچ QC دوباره قابل خروج نیستند.</p>}
+                {!sourceLoading && !sourceError && !outputSources.length && <p className="notice">{productionExitSourceGuidance(readyRoutes)}</p>}
                 <button type="button" className="secondary" disabled={sourceLoading} onClick={()=>setSourceRefresh(v=>v+1)}>تازه‌سازی منابع خروج</button>
               </div> : null}
               <div className="fields three" key={`output-details-${selectedOrder?.id}`}>

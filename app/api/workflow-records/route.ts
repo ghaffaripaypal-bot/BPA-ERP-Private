@@ -279,7 +279,11 @@ export async function GET(request: Request) {
       const result = await d1.prepare(`SELECT id,code,name FROM warehouses WHERE is_active=1 AND code IN (${codes.map(()=>"?").join(",")}) ORDER BY code`).bind(...codes).all();
       return Response.json({ warehouses: result.results });
     }
-    if (url.searchParams.get("action") === "module-output-sources") {const product=url.searchParams.get('productName')||'',order=url.searchParams.get('workOrder')||'';const flow=await assemblyReadySources(d1,product,order);return Response.json({active:flow.active,sources:flow.active?flow.sources:await staplerOutputSources(d1,product,order)});}
+    if (url.searchParams.get("action") === "module-output-sources") {
+      const product=url.searchParams.get('productName')||'',order=url.searchParams.get('workOrder')||'';
+      const flow=await assemblyReadySources(d1,product,order);
+      return Response.json({active:flow.active,readyRoutes:flow.active?flow.readyRoutes:null,sources:flow.active?flow.sources:await staplerOutputSources(d1,product,order)});
+    }
     const cursorText = url.searchParams.get("cursor");
     let cursor: [string, string] | null = null;
     if (cursorText) {

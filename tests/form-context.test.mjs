@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {formFingerprint,requestFormContextChange,changeFormSelect,markFormSaved,requestWorkspaceChange} from '../app/lib/form-context.mjs';
-import {productionExitReview} from '../app/lib/form-review.mjs';
+import {productionExitReview,productionExitSourceGuidance} from '../app/lib/form-review.mjs';
+
+test('production exit distinguishes missing real ready stock from absent approved ready routes',()=>{
+ assert.match(productionExitSourceGuidance(['بسته بندی سایز 5 دوقلو']),/ثبت عملیاتی.*بسته بندی سایز 5 دوقلو/);
+ assert.match(productionExitSourceGuidance([]),/هیچ مسیر عملیاتی مصوب/);
+ assert.match(productionExitSourceGuidance(null),/ثبت عملیاتی/);
+});
 
 const field=(value,context=false)=>({name:'count',value,checked:null,context});
 const fakeForm=(dirty=true)=>({dataset:{bpaUnsaved:String(dirty)},isConnected:true,resets:0,saves:0,replacements:0,order:[],reset(){this.resets++;this.order.push('reset');},dispatchEvent(event){if(event.type==='bpa:form-saved')this.saves++;if(event.type==='bpa:form-context-replacing'){this.replacements++;this.order.push('replacing');}return true;}});

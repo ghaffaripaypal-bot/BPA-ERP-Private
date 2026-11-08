@@ -50,7 +50,11 @@ test('daily form shows actual new versus historical Stapler custody and availabl
           { id: 'NEW', workDate: '1405/08/04', remainingQty: 20, labelHandoff: { rule: DANESH_LABEL_HANDOFF_RULE, source: 'owner', sourceModuleId: 'NEW', deferredInputs: [] } },
           { id: 'OLD', workDate: '1405/07/01', remainingQty: 10 },
         ],
-      } : { active: false, sources: [] } });
+      } : {
+        active: true,
+        readyRoutes:url.searchParams.get('productName')==='Trocar 10D'?['بسته بندی 10 دوقلو - ولو یک تکه']:[],
+        sources: [],
+      } });
       return route.fulfill({ json: { records: [], definitions: [], personnel: [], shifts: [] } });
     });
 
@@ -62,7 +66,7 @@ test('daily form shows actual new versus historical Stapler custody and availabl
       const mountedAfterMs = Date.now() - started;
       const order = page.locator('[data-review-target="exit-order"]');
       await order.waitFor({ timeout: 15_000 });
-      const orderProducts = await order.locator('option').allTextContents();
+      const orderProducts = await order.locator('option:not([value=""])').allTextContents();
       assert.equal(orderProducts.length, 3);
       assert.ok(orderProducts.some(value => value.includes('Trocar 10D')));
       assert.ok(orderProducts.some(value => value.includes('استپلر 60P')));
@@ -91,6 +95,10 @@ test('daily form shows actual new versus historical Stapler custody and availabl
       assert.deepEqual(errors, []);
       assert.deepEqual(writes, []);
       await page.screenshot({ path: evidenceDirectory + '/delivery-' + width + '.png' });
+      await order.selectOption('order-trocar');
+      await page.getByText(/ثبت عملیاتی ماژول.*بسته بندی 10 دوقلو/).waitFor();
+      await order.selectOption('order-clips');
+      await page.getByText(/هیچ مسیر عملیاتی مصوب تولید خروجی آماده/).waitFor();
       proof.push({ width, mountedAfterMs, orderProducts, unknownRoute, newRoute, historicalRoute, errors, writes, reads, horizontalOverflow: false });
     } catch (error) {
       const state = await page.evaluate(() => ({

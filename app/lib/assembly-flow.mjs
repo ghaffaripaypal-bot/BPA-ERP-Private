@@ -203,7 +203,7 @@ export async function assemblyConversionStatements(db,p){
 export async function assemblyReadySources(db,productName,workOrder=''){
  const flow=await assemblyRouteOptions(db,productName);if(!flow.active)return {active:false,sources:[]};
  const rows=(await db.prepare(`SELECT m.id,m.work_date AS workDate,m.product_name AS productName,m.module_name AS moduleName,m.work_order AS workOrder,i.current_qty AS remainingQty,(SELECT details_json FROM record_operation_details d WHERE d.record_id=m.id) AS operationDetails FROM module_records m JOIN assembly_record_routes r ON r.record_id=m.id JOIN assembly_flow_entities e ON e.version_id=r.version_id AND e.entity_key=r.entity_key JOIN inventory_items i ON i.id='ASMOUT-'||m.id WHERE e.kind='ready' AND m.record_mode='operational' AND m.product_name=? AND (m.work_order='' OR m.work_order=?) AND i.current_qty>0 ORDER BY m.work_date,m.id`).bind(productName,workOrder).all()).results;
- return {active:true,sources:rows.map(row=>({...row,labelHandoff:readLabelHandoff(row.operationDetails)}))};
+ return {active:true,readyRoutes:flow.routes.filter(route=>route.group==='packaging').map(route=>route.title),sources:rows.map(row=>({...row,labelHandoff:readLabelHandoff(row.operationDetails)}))};
 }
 export async function allocateAssemblyReady(db,p){
  if(!Number.isSafeInteger(p.quantity)||p.quantity<=0||typeof p.productName!=='string'||!p.productName||typeof p.workOrder!=='string'||!p.workOrder)error('تعداد یا دستور اعلام تولید معتبر نیست.');

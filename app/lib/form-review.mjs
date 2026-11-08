@@ -52,6 +52,13 @@ export async function refreshCommittedRecord(refresh) {
   try{await refresh();return '';}catch{return COMMITTED_REFRESH_WARNING;}
 }
 
+/** @param {string[]|null} readyRoutes */
+export function productionExitSourceGuidance(readyRoutes) {
+  if (readyRoutes?.length === 0) return 'برای این محصول هیچ مسیر عملیاتی مصوب تولید خروجی آماده پیدا نشد. تعریف مسیر محصول را بررسی کنید.';
+  const operation=readyRoutes?.length ? `مرحلهٔ «${readyRoutes.join('» یا «')}»` : 'مرحلهٔ بسته‌بندی همین محصول';
+  return `خروجی عملیاتی دارای مانده برای این دستور پیدا نشد. در ثبت عملیاتی ماژول، ${operation} را بررسی و پیش‌نمایش موجودی را اجرا کنید. ثبت آماری منبع تحویل ایجاد نمی‌کند.`;
+}
+
 /** @param {{order:any,bom:any,total:number,shift:string,destination:any,stapler:boolean,sourceLoading:boolean,sourceError:string,sources:any[],sourceId:string}} input */
 export function productionExitReview({order,bom,total,shift,destination,stapler,sourceLoading,sourceError,sources,sourceId}) {
   const issues=[];
