@@ -1,10 +1,16 @@
-// Owner decision 1405/08/13: observation counts only. These codes never
+import {latinDigits} from './locale-format.mjs';
+
+// Owner decisions 1405/08/13 and 1405/08/17: observation counts only. These codes never
 // change processing requirements, batch stages, recipes or inventory.
-const approvedCodes=['ET050','ET015','ET028','ES024','ES017','ET043','ET045'];
+const trocarPrintCodes={'5':['ET014','ET028'],'10':['ET050','ET043'],'12':['ET015','ET045']};
+const staplerPrintCodes=['ES024','ES017'];
+const approvedCodes=[...Object.values(trocarPrintCodes).flat(),...staplerPrintCodes];
 const familyPrefix=product=>/استپلر/.test(String(product))?'ES':/تروکار/.test(String(product))?'ET':'';
-export function printingStatisticParts(product,catalog=[]){
+export function printingStatisticParts(product,catalog=[],productCode=''){
  const prefix=familyPrefix(product),parts=[];
- for(const code of approvedCodes.filter(c=>prefix&&c.startsWith(prefix))){
+ const size=/^BP[SDO]-(5|10|12)$/.exec(productCode)?.[1]??/(?:^|\D)(5|10|12)(?:\D|$)/.exec(latinDigits(product))?.[1];
+ const codes=prefix==='ES'?staplerPrintCodes:prefix==='ET'?trocarPrintCodes[size]||[]:[];
+ for(const code of codes){
   const matches=catalog.filter(c=>String(c.code).toUpperCase()===code&&c.is_active!==0&&c.isActive!==false);
   if(matches.length===1&&typeof matches[0].name==='string'&&matches[0].name.trim())parts.push({code,name:matches[0].name});
  }

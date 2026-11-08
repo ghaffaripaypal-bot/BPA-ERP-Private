@@ -90,7 +90,7 @@ test('actual ModuleForm keeps shortage/conflict drafts and restores every select
    assert.equal(posts.length,2);assert.deepEqual(errors,[]);
   }finally{await page.close();}
  });
- for(const width of [1440,390])await t.test('Azizi valve press and print observations '+width,async()=>{
+ for(const [actor,width] of [['azizi',1440],['yazdan',390],['zamani',1440]])await t.test(actor+' valve press and print observations '+width,async()=>{
   const page=await browser.newPage({viewport:{width,height:1000}}),posts=[],errors=[];
   page.on('pageerror',error=>errors.push(error.message));
   try{
@@ -109,7 +109,8 @@ test('actual ModuleForm keeps shortage/conflict drafts and restores every select
     }
     return route.fulfill({json:{records:[],definitions:[],items:[],products:[],warehouses:[],events:[],policy:{}}});
    });
-   await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/tests/fixtures/assembly-module-form.html?actor=azizi');
+   await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/tests/fixtures/assembly-module-form.html?actor='+actor);
+   if(actor==='yazdan')await page.getByRole('button',{name:'ثبت با گردش انبار',exact:true}).click();
    const form=page.locator('.module-form'),product=form.locator('select').filter({has:page.locator('option[value="تروکار 10"]')}),module=form.locator('select[name="moduleName"]');
    await product.selectOption(width===1440?'تروکار 10':'تروکار 12');
    await module.locator('option[value="پیش تولید ولو یک تکه"]').waitFor({state:'attached'});
@@ -126,6 +127,15 @@ test('actual ModuleForm keeps shortage/conflict drafts and restores every select
     assert.equal(posts.at(-1).printedPart?.code,activity==='چاپ قطعات'?'ET050':undefined);
    }
    assert.equal(posts.length,3);assert.deepEqual(errors,[]);
+  }finally{await page.close();}
+ });
+ await t.test('view-only module access does not expose the create form',async()=>{
+  const page=await browser.newPage();
+  try{
+   await page.route('**/api/**',route=>route.fulfill({json:{records:[],definitions:[],items:[],personnel:[],shifts:[],events:[],policy:{}}}));
+   await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/tests/fixtures/assembly-module-form.html?actor=viewer');
+   await page.getByRole('heading',{name:'گزارش آمار ماژول'}).waitFor();
+   assert.equal(await page.getByRole('button',{name:'ثبت نهایی فرم'}).count(),0);
   }finally{await page.close();}
  });
 });

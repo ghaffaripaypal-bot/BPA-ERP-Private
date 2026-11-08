@@ -80,11 +80,11 @@ test('Forceps label and QC are separate statistics-only activities with no inven
  for(const code of ['PA-BF-18','PA-BF-23'])for(const label of ['چسباندن لیبل','کنترل کیفیت']){
   const product=f.products.find(p=>p.code===code);
   assert.ok((await options(product.name)).some(route=>route.label===label&&route.parts.length===0));
-  assert.ok(!(await options(product.name,'operational')).some(route=>route.label===label));
+  assert.ok((await options(product.name,'operational')).some(route=>route.label===label&&route.operationalInformationOnly));
   const payload={...modulePayload(),productName:product.name,moduleName:label,needleType:'',inventoryPolicy:'if_available'};
   const preview=await f.post('module',{...payload,action:'preview-inventory'});assert.equal(preview.status,200,await preview.clone().text());
   assert.deepEqual((await preview.json()).preview.inputs,[]);
-  const denied=await f.post('module',{...payload,recordMode:'operational',inventoryPolicy:undefined});assert.equal(denied.status,422,await denied.clone().text());
+  const operational=await f.post('module',{...payload,recordMode:'operational',inventoryPolicy:undefined});assert.equal(operational.status,201,await operational.clone().text());
   const key=crypto.randomUUID(),created=await f.post('module',payload,key);assert.equal(created.status,201,await created.clone().text());
   const record=(await created.json()).record;
   assert.equal(record.actual_minutes,60);assert.equal(record.operator_user_id,'PERSON-STAT-CI');
@@ -129,7 +129,7 @@ test('Azizi can only create operational modules, preserves daily statistics and 
 test('Azizi operational form offers valve press and approved print as no-stock observations',async t=>{
  const f=await fixture(t);
  for(const size of [5,10,12])f.sql.prepare('INSERT OR IGNORE INTO products(id,code,name) VALUES(?,?,?)').run('LOCAL-TROCAR-'+size,'LOCAL-TROCAR-'+size,'تروکار '+size+' سینگل');
- for(const code of ['ET050','ET015','ET028','ET043','ET045','ES024','ES017'])f.sql.prepare("INSERT OR IGNORE INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,?,'عدد')").run('LOCAL-'+code,code,'قطعه '+code);
+ for(const code of ['ET014','ET050','ET015','ET028','ET043','ET045','ES024','ES017'])f.sql.prepare("INSERT OR IGNORE INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,?,'عدد')").run('LOCAL-'+code,code,'قطعه '+code);
  const options=async productName=>{
   const r=await f.apis.module.GET(new Request('http://local.invalid/api/module-records?'+new URLSearchParams({optionsFor:productName})));
   assert.equal(r.status,200,await r.clone().text());return (await r.json()).routes;
@@ -145,9 +145,14 @@ test('Azizi operational form offers valve press and approved print as no-stock o
   const edit=await f.post('module',{...payload,action:'update',id:record.id,expectedRevision:0,reason:'اصلاح آمار مشاهده',totalCount:3,healthyCount:3});
   assert.equal(edit.status,200,await edit.clone().text());
   const relink=await f.post('module',{...payload,action:'update',id:record.id,expectedRevision:1,reason:'تغییر هویت فعالیت آزمایشی',moduleName:'تمیزکاری'});
-  assert.equal(relink.status,409,await relink.clone().text());
+  assert.ok([400,409].includes(relink.status),await relink.clone().text());
   assert.equal((await f.post('module',{...payload,workOrder:'FORGED'})).status,400);
-  if(printedPart)assert.equal(JSON.parse(f.sql.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').get(record.id).details_json).printedPart.code,printedPart.code);
+  if(printedPart){
+   const wrongCode=productName==='تروکار 5'?'ET050':'ET014';
+   const wrong=await f.post('module',{...payload,action:'update',id:record.id,expectedRevision:1,reason:'تلاش ثبت قطعه سایز دیگر',totalCount:4,healthyCount:4,printedPart:{code:wrongCode}});
+   assert.equal(wrong.status,400,await wrong.clone().text());
+   assert.equal(JSON.parse(f.sql.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').get(record.id).details_json).printedPart.code,printedPart.code);
+  }
  };
  for(const size of [10,12])for(const stage of presses){
   const productName='تروکار '+size;
@@ -155,15 +160,28 @@ test('Azizi operational form offers valve press and approved print as no-stock o
   await observe(productName,stage);
  }
  assert.ok(!(await options('تروکار 5')).some(route=>presses.includes(route.label)));
- for(const [productName,codes] of [['تروکار 10',['ET050','ET015','ET028','ET043','ET045']],['استپلر 60P',['ES024','ES017']]]){
+ for(const [productName,codes] of [['تروکار 5',['ET014','ET028']],['تروکار 10',['ET050','ET043']],['تروکار 12',['ET015','ET045']],['استپلر 60P',['ES024','ES017']]]){
   const print=(await options(productName)).find(route=>route.label==='چاپ قطعات');
   assert.deepEqual(print.printingParts.map(part=>part.code).sort(),codes.sort());
   await observe(productName,'چاپ قطعات',{code:codes[0]});
-  for(const printedPart of [undefined,{code:'FORGED'}]){
+  for(const printedPart of [undefined,{code:'FORGED'},{code:codes.includes('ET014')?'ET050':'ET014'}]){
    const r=await f.post('module',{...modulePayload(),recordMode:'operational',productName,moduleName:'چاپ قطعات',needleType:'',printedPart});
    assert.equal(r.status,400,await r.clone().text());
   }
  }
+ const parityProducts=['تروکار 10','تروکار 12','فورسپس سایز 18'];
+ const azizi=f.state.user,expected=await Promise.all(parityProducts.map(options));
+ for(const id of ['usr-yazdan','usr-milad-zamani']){
+  f.state.user={...azizi,id};
+  assert.deepEqual(await Promise.all(parityProducts.map(options)),expected);
+  await observe('تروکار 10','چاپ قطعات',{code:'ET043'});
+  await observe('فورسپس سایز 18','کنترل کیفیت');
+ }
+ f.state.user={...azizi,id:'usr-viewer',permissions:azizi.permissions.map(row=>({...row,canRecord:0,canEdit:0}))};
+ assert.ok((await options('تروکار 10')).some(route=>route.label==='چاپ قطعات'));
+ const viewer=await f.post('module',{...modulePayload(),recordMode:'operational',productName:'تروکار 10',moduleName:'چاپ قطعات',printedPart:{code:'ET043'}});
+ assert.equal(viewer.status,403);
+ assert.equal((await f.post('module',{action:'update',id:'OUT-OF-SCOPE'})).status,403);
  assert.deepEqual(f.snapshot(),before);
 });
 test('Azizi operational route records material, output and work time while informational and support stay non-material',async t=>{

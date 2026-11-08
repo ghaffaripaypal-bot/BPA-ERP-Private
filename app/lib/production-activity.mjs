@@ -9,8 +9,8 @@ export function sharedTrocarName(value) {
  return size?`تروکار ${size}`:'';
 }
 export const isSharedTrocar = name => sharedTrocarName(name)===normalizeModuleText(name);
-export function activityProducts(products,{recordMode}={}) {
- products=products.filter(p=>!isReadyProduct(p)||recordMode==='statistics_only');
+export function activityProducts(products,{recordMode,includeReadyObservations=false}={}) {
+ products=products.filter(p=>!isReadyProduct(p)||recordMode==='statistics_only'||includeReadyObservations);
  const groups=[...new Set(products.filter(p=>p.isActive).map(p=>sharedTrocarName(p.name)).filter(Boolean))];
  return [...groups.map(name=>({id:`activity:${name}`,name,shared:true})),...products.filter(p=>p.isActive).map(p=>({...p,shared:false}))];
 }

@@ -4,8 +4,8 @@ import {printingStatisticParts} from './printing-statistics.mjs';
 
 // Names come from the active catalog; this list is an observation selector,
 // never a recipe, catalog mutation or source of physical stock.
-export function approvedModulePrintContext(productName,modules,catalog,{recordMode}={}){
- const printingParts=printingStatisticParts(productName,catalog);
+export function approvedModulePrintContext(productName,modules,catalog,{recordMode,productCode}={}){
+ const printingParts=printingStatisticParts(productName,catalog,productCode);
  if(recordMode==='statistics_only'){
   const parts=printingParts.map(p=>p.name);
   return modules.map(row=>row.label==='چاپ قطعات'?{...row,parts,printingParts}:row);

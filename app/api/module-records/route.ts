@@ -11,7 +11,7 @@ import {performanceStandards} from '../../lib/production-standards.mjs';
 import {resolvePrintingStatisticPart} from '../../lib/printing-statistics.mjs';
 import {readyProductCodes} from '../../lib/ready-product-identity.mjs';
 import {assemblyStatisticsObservations,hasValvePressStatistics,isAssemblyStatisticsObservation} from '../../lib/assembly-statistics-observations.mjs';
-import {readyPackagingStatisticsContext,READY_PACKAGING_STATISTICS_MODULE,isForcepsStatisticsActivity,isForcepsStatisticsProduct,isReadyPackagingStatisticsManager,managerReadyPackagingStatistics} from '../../lib/ready-packaging-statistics.mjs';
+import {readyPackagingStatisticsContext,READY_PACKAGING_STATISTICS_MODULE,isForcepsStatisticsActivity,isReadyPackagingStatisticsManager,managerReadyPackagingStatistics} from '../../lib/ready-packaging-statistics.mjs';
 import {activityProducts,isSharedTrocar,sharedTrocarName,supportActivities,validateModuleOperation} from '../../lib/production-activity.mjs';
 import {ensureProductionRevisions,revisionFields,editModuleRecord,ProductionRevisionError} from '../../lib/production-revisions.mjs';
 import {actualDateError} from '../../lib/factory-integrity.mjs';
@@ -234,8 +234,11 @@ async function approvedModuleContext(d1:D1Database,productName:string,flow:{acti
  if(recordMode===RECORD_MODE_STATISTICS){const ready=await readyModuleStatisticsContext(d1,productName);if(ready)return ready.routes;}
  const modules=(flow as {strictModules?:boolean}).strictModules?flow.routes:mergeAssemblyContext(flow,buildModuleContext(modulesForProduct(productName),lines));
  if(!modules.some((row:ModuleOption)=>row.label==='چاپ قطعات'))return modules;
- const catalog=(await d1.prepare('SELECT code,name FROM inventory_catalog WHERE is_active=1 ORDER BY code').all<{code:string;name:string}>()).results;
- return approvedModulePrintContext(productName,modules,catalog,{recordMode});
+ const [catalog,product]=await Promise.all([
+  d1.prepare('SELECT code,name FROM inventory_catalog WHERE is_active=1 ORDER BY code').all<{code:string;name:string}>(),
+  d1.prepare('SELECT code FROM products WHERE name=? AND is_active=1').bind(productName).all<{code:string}>(),
+ ]);
+ return approvedModulePrintContext(productName,modules,catalog.results,{recordMode,productCode:product.results.length===1?product.results[0].code:undefined});
 }
 
 const operationalModuleRequired=()=>Response.json({error:'ثبت جدید ماژول برای این حساب فقط با مسیر عملیاتی مجاز است.',code:'MODULE_OPERATIONAL_REQUIRED'},{status:403});
@@ -263,6 +266,9 @@ async function replayHistoricalModuleStatistics(request:Request,userId:string,pa
 }
 async function operationalModuleOptions(d1:D1Database,productName:string){
  const products=(await d1.prepare('SELECT id,code,name,is_active AS isActive FROM products WHERE is_active=1').all<{id:string;code:string;name:string;isActive:number}>()).results;
+ const exact=products.filter(product=>product.name===productName);
+ const ready=exact.length===1?readyPackagingStatisticsContext(exact[0],RECORD_MODE_STATISTICS):null;
+ if(ready)return {...ready,routes:ready.routes.map(route=>({...route,operationalInformationOnly:true,observationOnly:true}))};
  if(!assemblyModuleFamily(productName)||!activityProducts(products,{recordMode:'operational'}).some(product=>product.name===productName))return {active:false,routes:[]};
  const flow=await assemblyRouteOptions(d1,productName);
  const options=await approvedModuleContext(d1,productName,flow,[]);
@@ -353,7 +359,7 @@ export async function GET(request: Request) {
     if(optionsFor){
       const mode=new URL(request.url).searchParams.get('recordMode')===RECORD_MODE_STATISTICS?RECORD_MODE_STATISTICS:'operational';
       // Historical statistics editors still read their original option set.
-      if(requiresOperationalModuleEntry(user)&&mode==='operational')return Response.json(await operationalModuleOptions(d1,optionsFor));
+      if(mode==='operational')return Response.json(await operationalModuleOptions(d1,optionsFor));
       const flow=await moduleFlowOptions(d1,optionsFor,mode),routes=await approvedModuleContext(d1,optionsFor,flow,[],mode);
       return Response.json({...flow,routes:isReadyPackagingStatisticsManager(user)&&mode===RECORD_MODE_STATISTICS?routes.filter((route:ModuleOption)=>!isForcepsStatisticsActivity(route.label)):routes});
     }
@@ -456,20 +462,18 @@ export async function POST(request: Request) {
     if(payload.recordMode!==undefined&&!['operational',RECORD_MODE_STATISTICS].includes(String(payload.recordMode)))return Response.json({error:'نوع ثبت معتبر نیست.'},{status:400});
     const statistics=payload.recordMode===RECORD_MODE_STATISTICS;
     let operationalObservation:ModuleOption|undefined;
-    if(requiresOperationalModuleEntry(user)){
-      if(statistics)return await replayHistoricalModuleStatistics(request,user.id,payload);
-      if((String(payload.activityType??'').trim()||'production')==='production'&&(payload.productName||payload.moduleName)){
-        const options=await operationalModuleOptions(getRuntimeD1(),String(payload.productName??'').trim());
+    if(statistics&&requiresOperationalModuleEntry(user))return await replayHistoricalModuleStatistics(request,user.id,payload);
+    if(!statistics&&
+      (String(payload.activityType??'').trim()||'production')==='production'&&(payload.productName||payload.moduleName)){
+        const productName=String(payload.productName??'').trim(),options=await operationalModuleOptions(getRuntimeD1(),productName);
         const name=String(payload.moduleName??'').trim(),route=options.routes.find(item=>normalizeFa(item.label)===normalizeFa(name));
         if(!route)return Response.json({error:'برای این محصول و ماژول مسیر عملیاتی مصوب وجود ندارد؛ ثبت انجام نشد.',code:'MODULE_OPERATIONAL_ROUTE_REQUIRED'},{status:422});
-        if(route.operationalInformationOnly&&(route.label==='چاپ قطعات'||isAssemblyStatisticsObservation(String(payload.productName??''),route.label))){
+        if(route.operationalInformationOnly&&(route.label==='چاپ قطعات'||route.observationOnly)){
           if(route.label!==name)return Response.json({error:'فعالیت را از فهرست مصوب انتخاب کنید.'},{status:422});
           operationalObservation=route;
         }
-      }
     }
     const directModulePayload=['definitionRevisionId','reusableHolderItemId','referenceSources','tracePairIds','traceRepairPairIds'].some(key=>Array.isArray(payload[key])?payload[key].length>0:Boolean(payload[key]));
-    if(!statistics&&isForcepsStatisticsActivity(normalizeFa(String(payload.moduleName??'')))&&isForcepsStatisticsProduct(await readyModuleProduct(getRuntimeD1(),String(payload.productName??'').trim())))return Response.json({error:'این فعالیت فورسپس فقط در ثبت آمار ماژول مجاز است.',code:'MODULE_RECORD_MODE_REQUIRED'},{status:422});
     if(directModulePayload&&assemblyModuleFamily(String(payload.productName||''))&&!statistics)return Response.json({error:'این درخواست مربوط به آمار مستقل با تعریف مصرف مستقیم است؛ نوع ثبت با تعریف انتخاب‌شده سازگار نیست.',code:'MODULE_RECORD_MODE_REQUIRED'},{status:422});
     if(statistics&&!canRecordIndependentStatistics(user)&&!managerReadyPurpose)return Response.json({error:'مجوز ثبت آمار مستقل ندارید.'},{status:403});
     if (payload.action === "preview-inventory") {

@@ -117,7 +117,7 @@ test('separate valve press and packaging statistics do not consume stock',async 
  assert.ok(optic.includes('پرس ولو یک‌تکه'));
  assert.ok(!optic.includes('پرس ولو چهارتکه'));
  assert.ok(!(await options('تروکار 5')).some(x=>x.startsWith('پرس ولو')));
- assert.ok(!(await options('تروکار 10','operational')).includes('پرس ولو یک‌تکه'));
+ assert.ok((await options('تروکار 10','operational')).includes('پرس ولو یک‌تکه'));
  assert.ok((await options(product)).includes('بسته‌بندی'));
  const before=f.snapshot();
  for(const [productName,moduleName] of [['تروکار 10','پرس ولو یک‌تکه'],['تروکار 10','پرس ولو چهارتکه'],[product,'بسته‌بندی']]){

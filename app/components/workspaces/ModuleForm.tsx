@@ -134,7 +134,7 @@ import {safeBomAmount} from '../../lib/bom-amount.mjs';
 import { bomReadiness } from "../../lib/definition-readiness.mjs";
 import { parseIntegerInput } from "../../lib/integer-input.mjs";
 import { buildModuleContext, moduleContextWithPrintParts, moduleReturnParts, moduleWasteParts, modulePartLabel, previousModuleSources, parseReturnDetails, updateDetailRow, qualityYield, belongsToModule as matchesBomModule } from "../../lib/module-context.mjs";
-import {readyPackagingStatisticsContext,READY_PACKAGING_STATISTICS_MODULE,FORCEPS_QC_STATISTICS_MODULE,isQualityStatisticsPersonnel,isReadyPackagingStatisticsManager,managerReadyPackagingStatistics} from '../../lib/ready-packaging-statistics.mjs';
+import {readyPackagingStatisticsContext,READY_PACKAGING_STATISTICS_MODULE,FORCEPS_QC_STATISTICS_MODULE,isQualityStatisticsPersonnel,isReadyPackagingStatisticsManager} from '../../lib/ready-packaging-statistics.mjs';
 import {SupportWorkFields,emptySupportWork} from '../../components/SupportWorkFields';
 import {
   FormEvent,
@@ -211,23 +211,22 @@ export function ModuleForm({
   const returnReasonOptions = activeDefinitions("scrap_reason").map(
     (row) => row.name,
   );
-  const operationalOnly=requiresOperationalModuleEntry(currentUser);
+  const canChoosePhysicalMode=canRecordIndependentStatistics(currentUser)&&!requiresOperationalModuleEntry(currentUser);
+  const operationalOnly=!canChoosePhysicalMode;
   const moduleDraftId=operationalOnly?'production-module-operational':'production-module';
   const moduleDraft=useDraftActions(moduleDraftId);
   const previousModuleDraft=useDraftActions(operationalOnly?'production-module':'');
   const previousModuleDraftKey=`bpa-module-draft-${currentUser.id}`;
   const moduleDraftKey=operationalOnly?`bpa-module-draft-operational-${currentUser.id}`:previousModuleDraftKey;
-  const canChoosePhysicalMode=canRecordIndependentStatistics(currentUser)&&!operationalOnly;
   const defaultPhysicalMode=operationalOnly||productionRecordModeForUser(currentUser)==='operational';
   const [physicalMode,setPhysicalMode]=useDraftState(moduleDraftId, "physicalMode", defaultPhysicalMode);
   useEffect(()=>{if(!moduleDraft.hydrating&&!moduleDraft.hasDraft)setPhysicalMode(defaultPhysicalMode);},[currentUser.id,defaultPhysicalMode,moduleDraft.hydrating]);
   const outdatedStatisticsDraft=operationalOnly&&!physicalMode;
   const [productName, setProductName] = useDraftState(moduleDraftId, "productName", "");
   const [activityType, setActivityType] = useDraftState<"production" | "support">(moduleDraftId, "activityType", "production");
-  const managerReadyAllowed=canRecord&&userCan(currentUser,'module','record')&&isReadyPackagingStatisticsManager(currentUser);
-  const statisticsOnly=canChoosePhysicalMode&&!physicalMode||managerReadyAllowed&&activityType==='production'&&managerReadyPackagingStatistics(currentUser,products.find(product=>product.name===productName));
+  const statisticsOnly=canChoosePhysicalMode&&!physicalMode;
   const selectedRecordMode=statisticsOnly?RECORD_MODE_STATISTICS:'operational';
-  const moduleProducts = activityProducts(products,{recordMode:statisticsOnly||managerReadyAllowed&&activityType==='production'?RECORD_MODE_STATISTICS:'operational'});
+  const moduleProducts = activityProducts(products,{recordMode:selectedRecordMode,includeReadyObservations:!statisticsOnly});
   const [leakCounts,setLeakCounts]=useDraftState(moduleDraftId, "leakCounts", {canula:0,ultrasonic:0});
   const [leakTotals,setLeakTotals]=useDraftState(moduleDraftId, "leakTotals", {canula:0,ultrasonic:0});
   const [disassemblySize,setDisassemblySize]=useDraftState(moduleDraftId, "disassemblySize", "");
@@ -282,7 +281,7 @@ export function ModuleForm({
     try {
       const values=draftForm.current?new FormData(draftForm.current):null;
       const referenceSources=(selectedDefinition?.references||[]).map(name=>{const option=productFlowOptions?.referenceOptions?.find(r=>r.id===values?.get('moduleReference:'+name));return {name,recordId:option?.recordId,itemId:option?.itemId};});
-      const response = await fetch("/api/module-records", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "preview-inventory", ...JSON.parse(previewKey),...(statisticsOnly?{recordMode:RECORD_MODE_STATISTICS}:operationalOnly?{recordMode:'operational'}:{}),definitionRevisionId:productFlowOptions?.definitionRevisionId,referenceSources,reusableHolderItemId:values?.get('reusableHolderItemId'),tracePairIds:values?.getAll('tracePairIds'),traceRepairPairIds:values?.getAll('traceRepairPairIds') }) });
+      const response = await fetch("/api/module-records", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "preview-inventory", ...JSON.parse(previewKey),...(statisticsOnly?{recordMode:RECORD_MODE_STATISTICS}:{recordMode:'operational'}),definitionRevisionId:productFlowOptions?.definitionRevisionId,referenceSources,reusableHolderItemId:values?.get('reusableHolderItemId'),tracePairIds:values?.getAll('tracePairIds'),traceRepairPairIds:values?.getAll('traceRepairPairIds') }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "پیش‌نمایش دریافت نشد.");
       setInventoryPreview({ key: previewKey, ...data.preview });
@@ -335,7 +334,7 @@ export function ModuleForm({
   const selectedRoute=productFlowOptions?.routes.find(r=>r.label===module);
   const selectedDefinition=selectedRoute?.definitionId?selectedRoute:undefined;
   const assemblyObservation=statisticsOnly&&Boolean(selectedRoute?.observationOnly);
-  const operationalObservation=operationalOnly&&Boolean(selectedRoute?.operationalInformationOnly&&(selectedRoute.observationOnly||module==='چاپ قطعات'));
+  const operationalObservation=!statisticsOnly&&Boolean(selectedRoute?.operationalInformationOnly&&(selectedRoute.observationOnly||module==='چاپ قطعات'));
   const capturePrintedPart=!isSupportActivity&&module==='چاپ قطعات'&&(statisticsOnly||operationalObservation);
   useEffect(()=>{
     const pending=pendingDraftFields.current;
@@ -347,7 +346,7 @@ export function ModuleForm({
     }
     pendingDraftFields.current=null;
   },[productFlowOptions,productName,module,repairRequired]);
-  const availableModules = useMemo(() => moduleContextWithPrintParts(operationalOnly?productFlowOptions?.routes||[]:readyStatisticsContext?readyStatisticsContext.routes:productFlowOptions?.active?productFlowOptions.routes:buildModuleContext(modulesForProduct(productName), productModuleLines),productFlowOptions?.routes).filter(row=>!isSharedTrocar(productName)||!/بسته.?بندی/.test(row.label)), [operationalOnly,productName, productModuleLines,productFlowOptions,readyStatisticsContext]);
+  const availableModules = useMemo(() => moduleContextWithPrintParts(!statisticsOnly?productFlowOptions?.routes||[]:readyStatisticsContext?readyStatisticsContext.routes:productFlowOptions?.active?productFlowOptions.routes:buildModuleContext(modulesForProduct(productName), productModuleLines),productFlowOptions?.routes).filter(row=>!isSharedTrocar(productName)||!/بسته.?بندی/.test(row.label)), [statisticsOnly,productName, productModuleLines,productFlowOptions,readyStatisticsContext]);
   const moduleOptions = useMemo(() => availableModules.map(row => row.label), [availableModules]);
   const previousSources = useMemo(() => previousModuleSources(module, availableModules, productModuleLines), [module, availableModules, productModuleLines]);
   const previousParts = useMemo(() => moduleReturnParts(module, availableModules, productModuleLines), [module, availableModules, productModuleLines]);
@@ -424,7 +423,7 @@ export function ModuleForm({
   useEffect(() => { void loadModulePersonnel(); }, [loadModulePersonnel]);
 
   const assemblyOperators = personnel.filter(isAssemblyPersonnel);
-  const forcepsQualityStatistics=module===FORCEPS_QC_STATISTICS_MODULE&&Boolean(readyStatisticsContext?.routes.some(route=>route.label===module));
+  const forcepsQualityStatistics=module===FORCEPS_QC_STATISTICS_MODULE&&(operationalObservation||Boolean(readyStatisticsContext?.routes.some(route=>route.label===module)));
   const qualityPersonnel=personnel.filter(person=>isQualityStatisticsPersonnel(person)&&!isAssemblyPersonnel(person));
   const moduleOperators=forcepsQualityStatistics?[...assemblyOperators,...qualityPersonnel]:assemblyOperators;
   const clearQualityOperator=!moduleDraft.hydrating&&!forcepsQualityStatistics&&qualityPersonnel.some(person=>person.id===operatorPersonnelId);
@@ -510,8 +509,8 @@ export function ModuleForm({
     try {
       const saved = JSON.parse(localStorage.getItem(moduleDraftKey) || "null");
       if(operationalOnly&&saved?.recordMode!=='operational')throw new Error('این پیش‌نویس مربوط به ثبت آمار است و به گردش انبار تبدیل نمی‌شود. ثبت عملیاتی تازه را جداگانه انجام دهید.');
-      const savedMode=operationalOnly?'operational':managerReadyAllowed&&saved?.recordMode===RECORD_MODE_STATISTICS&&saved.activityType==='production'&&saved.module===READY_PACKAGING_STATISTICS_MODULE&&managerReadyPackagingStatistics(currentUser,products.find(product=>product.name===saved.productName))?RECORD_MODE_STATISTICS:productionRecordModeForUser(currentUser,saved?.recordMode);
-      if (!saved || typeof saved !== "object" || !activityProducts(products,{recordMode:savedMode}).some(product => product.name === saved.productName)) throw new Error("محصول پیش‌نویس در فهرست جاری نیست؛ ابتدا تعاریف را بررسی کنید.");
+      const savedMode=operationalOnly?'operational':productionRecordModeForUser(currentUser,saved?.recordMode);
+      if (!saved || typeof saved !== "object" || !activityProducts(products,{recordMode:savedMode,includeReadyObservations:savedMode==='operational'}).some(product => product.name === saved.productName)) throw new Error("محصول پیش‌نویس در فهرست جاری نیست؛ ابتدا تعاریف را بررسی کنید.");
       if(canChoosePhysicalMode)setPhysicalMode(savedMode==='operational');
       restoringContext.current = { product: saved.productName, module: String(saved.module || "") };
       pendingDraftFields.current={product:saved.productName,module:String(saved.module||''),values:Object.fromEntries(Object.entries(saved.values||{}).filter(([name])=>name.startsWith('trace')||name.startsWith('moduleReference:')||name==='reusableHolderItemId'))};
@@ -564,7 +563,7 @@ export function ModuleForm({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          ...(statisticsOnly?{recordMode:RECORD_MODE_STATISTICS,inventoryPolicy:'if_available'}:operationalOnly?{recordMode:'operational'}:{}),
+          ...(statisticsOnly?{recordMode:RECORD_MODE_STATISTICS,inventoryPolicy:'if_available'}:{recordMode:'operational'}),
           ...(capturePrintedPart?{printedPart:{code:printedPartCode}}:{}),
           definitionRevisionId:productFlowOptions?.definitionRevisionId,
           reusableHolderItemId:form.get('reusableHolderItemId'),
@@ -715,7 +714,7 @@ export function ModuleForm({
           {savedId&&<div className="module-save-receipt" role="status"><strong>فرم ثبت شد · {savedId}</strong>{statisticsOnly&&(savedConsumption!==undefined?<ProductionConsumptionStatus record={{consumption:savedConsumption}}/>:<p>وضعیت مصرف را از رسید موجود در سوابق بررسی کنید.</p>)}{refreshWarning&&<p>{refreshWarning}</p>}</div>}
           {error&&<div className="form-error" role="alert">{readableError(error)}</div>}
           <FormReview issues={reviewIssues} formRef={draftForm} busy={saving}/>
-          {operationalOnly&&<p className="form-hint">{isSupportActivity?'فعالیت جانبی و نفرـساعت ثبت می‌شود؛ گردش موجودی ندارد.':operationalObservation?'این فعالیت اطلاعاتی تعداد و کارکرد را ثبت می‌کند و گردش انبار ندارد.':selectedRoute?.operationalInformationOnly?'این عملیات اطلاعاتی خروجی انبار ندارد؛ کارکرد و نتیجه ثبت می‌شود.':'در مسیرهای دارای گردش انبار، مصرف، خروجی سالم و کارکرد ثبت می‌شود. کمبود موجودی ثبت را متوقف می‌کند.'}</p>}
+          {!statisticsOnly&&<p className="form-hint">{isSupportActivity?'فعالیت جانبی و نفرـساعت ثبت می‌شود؛ گردش موجودی ندارد.':operationalObservation?'این فعالیت اطلاعاتی تعداد و کارکرد را ثبت می‌کند و گردش انبار ندارد.':selectedRoute?.operationalInformationOnly?'این عملیات اطلاعاتی خروجی انبار ندارد؛ کارکرد و نتیجه ثبت می‌شود.':'در مسیرهای دارای گردش انبار، مصرف، خروجی سالم و کارکرد ثبت می‌شود. کمبود موجودی ثبت را متوقف می‌کند.'}</p>}
           {statisticsOnly&&<p className="form-hint">{readyPackagingStatistics?readyStatisticsHint:assemblyObservation?'فقط آمار مرحله ثبت می‌شود و گردش انبار ندارد.':selectedDefinition?selectedDefinition.kind==='qc'?'این آزمون کنترل کیفیت فقط نتیجه و مرجع را ثبت می‌کند و مصرف یا خروجی موجودی ندارد.':'ورودی‌های مستقیم همین ماژول مصرف و خروجی نیمه‌ساخته ثبت می‌شود؛ کمبود موجودی ثبت را متوقف می‌کند و مقدار کسری نمایش داده می‌شود.':'اگر مواد کافی باشد، مصرف واقعی هم ثبت می‌شود؛ در صورت کمبود فقط آمار ذخیره می‌شود.'}</p>}
           <fieldset disabled={saving} className="module-fields">
           {draftNotice && <div className="notice" role="status">{draftNotice}</div>}
@@ -975,7 +974,7 @@ export function ModuleForm({
           </div>}
           {personnelLoadError && <div className="form-error" role="alert">{readableError(personnelLoadError)} <button type="button" onClick={() => void loadModulePersonnel()}>دریافت دوباره فهرست پرسنل</button></div>}
 
-          {!isSupportActivity && (!operationalObservation||returnRows.length>0||previousModuleReturn>0) && <>
+          {!isSupportActivity && (!operationalObservation||previousModuleReturn>0||returnRows.some(row=>row.part||row.count>0||row.detail)) && <>
           <div className="form-section-head separated" data-review-target="module-returns" tabIndex={-1}>
             <span>۴</span>
             <div>

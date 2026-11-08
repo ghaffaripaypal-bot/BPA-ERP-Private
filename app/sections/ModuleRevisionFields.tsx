@@ -40,7 +40,7 @@ export function ModuleRevisionFields({record,catalog={},DatePicker,userId}:{reco
  const legacyMissingPrint=unchangedPrint&&!details.printedPart;
  const printOptions=modules.find(row=>row.label===module)?.printingParts||[];
  const printingParts=unchangedPrint&&details.printedPart&&!printOptions.some(p=>p.code===details.printedPart.code)?[...printOptions,details.printedPart]:printOptions;
- const forcepsQualityStatistics=!support&&module===FORCEPS_QC_STATISTICS_MODULE&&Boolean(readyRoutes?.some(route=>route.label===module));
+ const forcepsQualityStatistics=!support&&module===FORCEPS_QC_STATISTICS_MODULE&&(operationalObservation||Boolean(readyRoutes?.some(route=>route.label===module)));
  const people=[...(catalog.personnel||[]),...(forcepsQualityStatistics?catalog.qualityPersonnel||[]:[])],shifts=catalog.shifts||[];
  const count=(key:string,label:string,value:any,readOnly=false)=><label key={key+'-'+readOnly}>{label}<NumericInput name={key} type="number" min="0" step="1" required {...(readOnly?{readOnly:true,value}:{defaultValue:value||0,onChange:(event:ChangeEvent<HTMLInputElement>)=>setPrintCounts(current=>({...current,[key]:Number(event.target.value)}))})}/></label>;
  const resetParts=()=>{setWaste([]);setReturns([]);setPrintedPartCode('');};
