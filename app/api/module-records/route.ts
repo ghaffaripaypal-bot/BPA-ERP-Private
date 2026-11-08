@@ -11,7 +11,7 @@ import {performanceStandards} from '../../lib/production-standards.mjs';
 import {resolvePrintingStatisticPart} from '../../lib/printing-statistics.mjs';
 import {readyProductCodes} from '../../lib/ready-product-identity.mjs';
 import {assemblyStatisticsObservations,isAssemblyStatisticsObservation} from '../../lib/assembly-statistics-observations.mjs';
-import {readyPackagingStatisticsContext,READY_PACKAGING_STATISTICS_MODULE,isReadyPackagingStatisticsManager,managerReadyPackagingStatistics} from '../../lib/ready-packaging-statistics.mjs';
+import {readyPackagingStatisticsContext,READY_PACKAGING_STATISTICS_MODULE,isForcepsStatisticsActivity,isForcepsStatisticsProduct,isReadyPackagingStatisticsManager,managerReadyPackagingStatistics} from '../../lib/ready-packaging-statistics.mjs';
 import {activityProducts,isSharedTrocar,sharedTrocarName,supportActivities,validateModuleOperation} from '../../lib/production-activity.mjs';
 import {ensureProductionRevisions,revisionFields,editModuleRecord,ProductionRevisionError} from '../../lib/production-revisions.mjs';
 import {actualDateError} from '../../lib/factory-integrity.mjs';
@@ -349,7 +349,8 @@ export async function GET(request: Request) {
       const mode=new URL(request.url).searchParams.get('recordMode')===RECORD_MODE_STATISTICS?RECORD_MODE_STATISTICS:'operational';
       // Historical statistics editors still read their original option set.
       if(requiresOperationalModuleEntry(user)&&mode==='operational')return Response.json(await operationalModuleOptions(d1,optionsFor));
-      const flow=await moduleFlowOptions(d1,optionsFor,mode);return Response.json({...flow,routes:await approvedModuleContext(d1,optionsFor,flow,[],mode)});
+      const flow=await moduleFlowOptions(d1,optionsFor,mode),routes=await approvedModuleContext(d1,optionsFor,flow,[],mode);
+      return Response.json({...flow,routes:isReadyPackagingStatisticsManager(user)&&mode===RECORD_MODE_STATISTICS?routes.filter((route:ModuleOption)=>!isForcepsStatisticsActivity(route.label)):routes});
     }
     let cursor: string[] = [];
     const rawCursor = new URL(request.url).searchParams.get("cursor");
@@ -457,10 +458,16 @@ export async function POST(request: Request) {
       }
     }
     const directModulePayload=['definitionRevisionId','reusableHolderItemId','referenceSources','tracePairIds','traceRepairPairIds'].some(key=>Array.isArray(payload[key])?payload[key].length>0:Boolean(payload[key]));
+    if(!statistics&&isForcepsStatisticsActivity(normalizeFa(String(payload.moduleName??'')))&&isForcepsStatisticsProduct(await readyModuleProduct(getRuntimeD1(),String(payload.productName??'').trim())))return Response.json({error:'این فعالیت فورسپس فقط در ثبت آمار ماژول مجاز است.',code:'MODULE_RECORD_MODE_REQUIRED'},{status:422});
     if(directModulePayload&&assemblyModuleFamily(String(payload.productName||''))&&!statistics)return Response.json({error:'این درخواست مربوط به آمار مستقل با تعریف مصرف مستقیم است؛ نوع ثبت با تعریف انتخاب‌شده سازگار نیست.',code:'MODULE_RECORD_MODE_REQUIRED'},{status:422});
     if(statistics&&!canRecordIndependentStatistics(user)&&!managerReadyPurpose)return Response.json({error:'مجوز ثبت آمار مستقل ندارید.'},{status:403});
     if (payload.action === "preview-inventory") {
       const preview: InventoryPreview = { inputs: [], output: "", outputQty: 0, destination: "", issues: [] };
+      if(statistics&&isForcepsStatisticsActivity(normalizeFa(String(payload.moduleName??'')))){
+        const options=await readyModuleStatisticsContext(getRuntimeD1(),String(payload.productName??'').trim());
+        if(!options?.routes.some(route=>route.label===String(payload.moduleName??'').trim()))return Response.json({error:'این فعالیت برای محصول انتخاب‌شده مجاز نیست.'},{status:400});
+        return Response.json({preview:{...preview,output:'فقط آمار مرحله',destination:'بدون گردش انبار'},ready:true});
+      }
       if(statistics&&isAssemblyStatisticsObservation(String(payload.productName||''),String(payload.moduleName||''))){
         const flow=await moduleFlowOptions(getRuntimeD1(),String(payload.productName||''),RECORD_MODE_STATISTICS);
         if(!flow.routes.some((route:ModuleOption)=>route.label===payload.moduleName))return Response.json({error:'ماژول باید متعلق به محصول انتخاب‌شده باشد.'},{status:400});

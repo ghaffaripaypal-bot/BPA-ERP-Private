@@ -56,5 +56,38 @@ test('actual ModuleForm keeps shortage/conflict drafts and restores every select
    assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).fields.total,previousNative),99);
   }finally{await page.close();}
  });
-
+ for(const width of [1440,390])await t.test('Forceps label and QC statistics '+width,async()=>{
+  const page=await browser.newPage({viewport:{width,height:1000}}),posts=[],errors=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  try{
+   await page.route('**/api/**',route=>{
+    const request=route.request(),url=new URL(request.url());
+    if(url.pathname==='/api/payroll')return route.fulfill({json:{personnel:[{id:'P',fullName:'اپراتور آزمون',department:'بسته‌بندی',jobTitle:'اپراتور بسته‌بندی',isActive:1},{id:'QC',fullName:'کنترل‌کار آزمون',department:'کلین روم',jobTitle:'کنترل کیفیت',isActive:1}],shifts:[{id:'S',name:'شیفت',code:'1',startTime:'07:00',endTime:'17:00',isActive:1}]}});
+    if(url.searchParams.has('optionsFor'))return route.fulfill({json:{active:true,routes:[]}});
+    if(url.pathname==='/api/module-records'&&request.method()==='POST'){
+     posts.push(request.postDataJSON());
+     return route.fulfill({status:422,json:{error:'پایان آزمون آمار لیبل'}});
+    }
+    return route.fulfill({json:{records:[],definitions:[],items:[],products:[],warehouses:[],events:[],policy:{}}});
+   });
+   await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/tests/fixtures/assembly-module-form.html');
+   await page.getByRole('group',{name:'نوع ثبت جدید'}).getByRole('button',{name:'ثبت آمار',exact:true}).click();
+   const form=page.locator('.module-form'),product=form.locator('select').filter({has:page.locator('option[value="فورسپس سایز 18"]')}),module=form.locator('select[name="moduleName"]');
+   await product.selectOption(width===1440?'فورسپس سایز 18':'فورسپس سایز 23');
+   for(const [activity,picker,personId] of [['کنترل کیفیت','نفر کنترل کیفیت','QC'],['چسباندن لیبل','پرسنل','P']]){
+    await module.selectOption(activity);
+    assert.match(await form.innerText(),/این ثبت فقط آمار فعالیت و کارکرد است و گردش انبار ندارد/);
+    await form.locator(`[data-personnel-picker="${picker}"] .personnel-picker-trigger`).click();
+    if(personId==='P')assert.equal(await page.locator('[data-personnel-id="QC"]').count(),0);
+    await page.locator(`[data-personnel-id="${personId}"]`).click();
+    await form.locator('#module-total-count').fill('2');await form.locator('#module-healthy-count').fill('2');
+    await form.getByRole('button',{name:'ثبت آمار',exact:true}).click();
+    await page.getByText('پایان آزمون آمار لیبل',{exact:true}).waitFor();
+    assert.equal(posts.at(-1).recordMode,'statistics_only');
+    assert.equal(posts.at(-1).moduleName,activity);
+    assert.equal(posts.at(-1).operatorPersonnelId,personId);
+   }
+   assert.equal(posts.length,2);assert.deepEqual(errors,[]);
+  }finally{await page.close();}
+ });
 });

@@ -134,7 +134,7 @@ import {safeBomAmount} from '../../lib/bom-amount.mjs';
 import { bomReadiness } from "../../lib/definition-readiness.mjs";
 import { parseIntegerInput } from "../../lib/integer-input.mjs";
 import { buildModuleContext, moduleContextWithPrintParts, moduleReturnParts, moduleWasteParts, modulePartLabel, previousModuleSources, parseReturnDetails, updateDetailRow, qualityYield, belongsToModule as matchesBomModule } from "../../lib/module-context.mjs";
-import {readyPackagingStatisticsContext,READY_PACKAGING_STATISTICS_MODULE,isReadyPackagingStatisticsManager,managerReadyPackagingStatistics} from '../../lib/ready-packaging-statistics.mjs';
+import {readyPackagingStatisticsContext,READY_PACKAGING_STATISTICS_MODULE,FORCEPS_QC_STATISTICS_MODULE,isQualityStatisticsPersonnel,isReadyPackagingStatisticsManager,managerReadyPackagingStatistics} from '../../lib/ready-packaging-statistics.mjs';
 import {SupportWorkFields,emptySupportWork} from '../../components/SupportWorkFields';
 import {
   FormEvent,
@@ -318,8 +318,14 @@ export function ModuleForm({
     const revisionIds=new Set([...ids].map(id=>revisions.filter(r=>r.productId===id).sort((a,b)=>Number(b.status==='active')-Number(a.status==='active')||b.revisionNo-a.revisionNo)[0]?.id));
     return bomLines.filter(line=>revisionIds.has(line.bomRevisionId));
   }, [bomLines, activeRevision?.id,productName,products,revisions]);
-  const readyStatisticsContext=useMemo(()=>readyPackagingStatisticsContext(products.find(product=>product.name===productName),selectedRecordMode),[products,productName,selectedRecordMode]);
+  const readyStatisticsContext=useMemo(()=>{
+    const context=readyPackagingStatisticsContext(products.find(product=>product.name===productName),selectedRecordMode);
+    return context&&isReadyPackagingStatisticsManager(currentUser)?{...context,routes:context.routes.filter(route=>route.label===READY_PACKAGING_STATISTICS_MODULE)}:context;
+  },[products,productName,selectedRecordMode,currentUser]);
   const readyPackagingStatistics=Boolean(readyStatisticsContext?.routes.length);
+  const readyStatisticsHint=!module||module===READY_PACKAGING_STATISTICS_MODULE
+    ? 'این ثبت فقط آمار بسته‌بندی است؛ عملیات و مصرف واقعی در بخش بسته‌بندی انجام می‌شود.'
+    : 'این ثبت فقط آمار فعالیت و کارکرد است و گردش انبار ندارد.';
   const [flowOptions,setFlowOptions]=useState<{productName:string;recordMode:string;active:boolean;strictModules?:boolean;definitionRevisionId?:string;schemaReady?:boolean;trace?:{sources:AssemblyTraceSource[];pairs:AssemblyTracePair[]};reusableSources?:Array<{itemId:string;receiptId:string;moduleName:string;available:number;label:string}>;referenceOptions?:Array<{id:string;recordId?:string;itemId?:string;name:string;quantity:number;label:string}>;routes:Array<{label:string;title:string;group:string;parts:string[];definitionId?:string;kind?:string;observationOnly?:boolean;operationalInformationOnly?:boolean;references?:string[];reusePredecessor?:string;printingParts?:Array<{code:string;name:string}>}>}>({productName:'',recordMode:'',active:false,routes:[]});
   const [flowRefresh,setFlowRefresh]=useState(0);
   const [flowError,setFlowError]=useState('');
@@ -416,6 +422,13 @@ export function ModuleForm({
   useEffect(() => { void loadModulePersonnel(); }, [loadModulePersonnel]);
 
   const assemblyOperators = personnel.filter(isAssemblyPersonnel);
+  const forcepsQualityStatistics=module===FORCEPS_QC_STATISTICS_MODULE&&Boolean(readyStatisticsContext?.routes.some(route=>route.label===module));
+  const qualityPersonnel=personnel.filter(person=>isQualityStatisticsPersonnel(person)&&!isAssemblyPersonnel(person));
+  const moduleOperators=forcepsQualityStatistics?[...assemblyOperators,...qualityPersonnel]:assemblyOperators;
+  const clearQualityOperator=!moduleDraft.hydrating&&!forcepsQualityStatistics&&qualityPersonnel.some(person=>person.id===operatorPersonnelId);
+  useEffect(()=>{
+    if(clearQualityOperator){setOperatorPersonnelId('');setOperatorName('');}
+  },[clearQualityOperator,setOperatorPersonnelId,setOperatorName]);
 
   useEffect(()=>{if(!moduleDraft.hydrating)autoRestoredContext.current=moduleDraft.hasDraft?{product:productName,module}:null;},[moduleDraft.hydrating]);
   useEffect(() => {
@@ -660,7 +673,7 @@ export function ModuleForm({
       <OperationRecovery endpoint="/api/module-records" userId={currentUser.id} canCancel={false} onResolved={onSaved} />
       <div className="welcome-row compact"><div><p className="eyebrow">{userCan(currentUser,'module','edit')?'گزارش و ویرایش سوابق ماژول':'ثبت آمار ماژول · فقط مشاهده'}</p><h1>گزارش آمار ماژول</h1><p className="muted">{userCan(currentUser,'module','edit')?'ویرایش سوابق با حفظ تاریخچه فعال است؛ ثبت تازه برای این نقش غیرفعال است.':'نقش شما فقط اجازهٔ مشاهده دارد؛ ثبت و ویرایش برای این نقش غیرفعال است.'}</p></div><span className="draft-chip">{userCan(currentUser,'module','edit')?'● ویرایش با مجوز':'● فقط مشاهده'}</span></div>
       <div className="notice"><div className="pulse" /><span>ثبت تازه برای این نقش بسته است؛ ویرایش سوابق فقط با مجوز ویرایش همین بخش فعال است.</span></div>
-      <article className="panel table-panel"><div className="panel-head"><div><h3>آخرین ثبت‌های ماژول</h3><p>تاریخچهٔ قابل مشاهده برای این نقش</p></div><span className="badge blue">{historyLoading ? "در حال دریافت…" : historyError ? "دریافت ناموفق" : `${formatNumber(records.length)} ردیف`}</span></div><div className="table-wrap module-readonly-table"><SortableTable className="mobile-card-table"><thead><tr><th>تاریخ</th><th>محصول / ماژول</th><th>اپراتور</th><th>تعداد کل</th><th>سالم</th><th>شیفت</th><th>مرجوعی / ضایعات قطعات</th>{userCan(currentUser,'module','edit')&&<th>ویرایش / سابقه</th>}</tr></thead><tbody>{records.length ? records.map((record) => <tr key={record.id}><td data-label="تاریخ">{displayDigits(record.workDate)}</td><td data-label="محصول / ماژول">{record.productName} · {record.moduleName}{isStatisticsRecord(record)&&<ProductionConsumptionStatus record={record}/>}<OperationDetails value={record.operationDetails} /></td><td data-label="اپراتور">{record.operatorName}{record.helpers?.map(helper => <small className="table-subline" key={helper.personnelId}>کمکی: {helper.name} · {formatBusinessTime(helper.startTime)} تا {formatBusinessTime(helper.endTime)} · {formatNumber(helper.actualMinutes)} دقیقه</small>)}</td><td data-label="تعداد کل">{formatNumber(record.totalCount)}</td><td data-label="سالم">{formatNumber(record.healthyCount)}</td><td data-label="شیفت">{record.shift}</td><td data-label="مرجوعی / ضایعات قطعات"><details><summary>مشاهده جزئیات</summary>{parseReturnDetails(record.previousModuleReturnDetails).map((row, i) => <p key={`return-${i}`}>مرجوعی: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}{(record.wasteRows || []).map((row, i) => <p key={`waste-${i}`}>ضایعات: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}</details></td>{userCan(currentUser,'module','edit')&&<td data-label="ویرایش / سابقه"><ProductionRecordEditor record={record} type="module" userId={currentUser.id} onSaved={onSaved} DatePicker={JalaliDatePicker} catalog={{products,revisions,bomLines,personnel:assemblyOperators,shifts}}/><ProductionEditHistory record={record}/></td>}</tr>) : <tr><td colSpan={userCan(currentUser,'module','edit')?8:7} className="empty-cell">{historyLoading ? "در حال دریافت سوابق…" : historyError ? "دریافت سوابق ناموفق بود؛ از دکمه تلاش دوباره استفاده کنید." : "هنوز رکوردی برای نمایش وجود ندارد."}</td></tr>}</tbody></SortableTable></div></article>
+      <article className="panel table-panel"><div className="panel-head"><div><h3>آخرین ثبت‌های ماژول</h3><p>تاریخچهٔ قابل مشاهده برای این نقش</p></div><span className="badge blue">{historyLoading ? "در حال دریافت…" : historyError ? "دریافت ناموفق" : `${formatNumber(records.length)} ردیف`}</span></div><div className="table-wrap module-readonly-table"><SortableTable className="mobile-card-table"><thead><tr><th>تاریخ</th><th>محصول / ماژول</th><th>اپراتور</th><th>تعداد کل</th><th>سالم</th><th>شیفت</th><th>مرجوعی / ضایعات قطعات</th>{userCan(currentUser,'module','edit')&&<th>ویرایش / سابقه</th>}</tr></thead><tbody>{records.length ? records.map((record) => <tr key={record.id}><td data-label="تاریخ">{displayDigits(record.workDate)}</td><td data-label="محصول / ماژول">{record.productName} · {record.moduleName}{isStatisticsRecord(record)&&<ProductionConsumptionStatus record={record}/>}<OperationDetails value={record.operationDetails} /></td><td data-label="اپراتور">{record.operatorName}{record.helpers?.map(helper => <small className="table-subline" key={helper.personnelId}>کمکی: {helper.name} · {formatBusinessTime(helper.startTime)} تا {formatBusinessTime(helper.endTime)} · {formatNumber(helper.actualMinutes)} دقیقه</small>)}</td><td data-label="تعداد کل">{formatNumber(record.totalCount)}</td><td data-label="سالم">{formatNumber(record.healthyCount)}</td><td data-label="شیفت">{record.shift}</td><td data-label="مرجوعی / ضایعات قطعات"><details><summary>مشاهده جزئیات</summary>{parseReturnDetails(record.previousModuleReturnDetails).map((row, i) => <p key={`return-${i}`}>مرجوعی: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}{(record.wasteRows || []).map((row, i) => <p key={`waste-${i}`}>ضایعات: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}</details></td>{userCan(currentUser,'module','edit')&&<td data-label="ویرایش / سابقه"><ProductionRecordEditor record={record} type="module" userId={currentUser.id} onSaved={onSaved} DatePicker={JalaliDatePicker} catalog={{products,revisions,bomLines,personnel:assemblyOperators,qualityPersonnel,shifts}}/><ProductionEditHistory record={record}/></td>}</tr>) : <tr><td colSpan={userCan(currentUser,'module','edit')?8:7} className="empty-cell">{historyLoading ? "در حال دریافت سوابق…" : historyError ? "دریافت سوابق ناموفق بود؛ از دکمه تلاش دوباره استفاده کنید." : "هنوز رکوردی برای نمایش وجود ندارد."}</td></tr>}</tbody></SortableTable></div></article>
       {dialogNode}
     </section>
   );
@@ -700,7 +713,7 @@ export function ModuleForm({
           {error&&<div className="form-error" role="alert">{readableError(error)}</div>}
           <FormReview issues={reviewIssues} formRef={draftForm} busy={saving}/>
           {operationalOnly&&<p className="form-hint">{isSupportActivity?'فعالیت جانبی و نفرـساعت ثبت می‌شود؛ گردش موجودی ندارد.':selectedRoute?.operationalInformationOnly?'این عملیات اطلاعاتی خروجی انبار ندارد؛ کارکرد و نتیجه ثبت می‌شود.':'در مسیرهای دارای گردش انبار، مصرف، خروجی سالم و کارکرد ثبت می‌شود. کمبود موجودی ثبت را متوقف می‌کند.'}</p>}
-          {statisticsOnly&&<p className="form-hint">{readyPackagingStatistics?'این ثبت فقط آمار بسته‌بندی است؛ عملیات و مصرف واقعی در بخش بسته‌بندی انجام می‌شود.':assemblyObservation?'فقط آمار مرحله ثبت می‌شود و گردش انبار ندارد.':selectedDefinition?selectedDefinition.kind==='qc'?'این آزمون کنترل کیفیت فقط نتیجه و مرجع را ثبت می‌کند و مصرف یا خروجی موجودی ندارد.':'ورودی‌های مستقیم همین ماژول مصرف و خروجی نیمه‌ساخته ثبت می‌شود؛ کمبود موجودی ثبت را متوقف می‌کند و مقدار کسری نمایش داده می‌شود.':'اگر مواد کافی باشد، مصرف واقعی هم ثبت می‌شود؛ در صورت کمبود فقط آمار ذخیره می‌شود.'}</p>}
+          {statisticsOnly&&<p className="form-hint">{readyPackagingStatistics?readyStatisticsHint:assemblyObservation?'فقط آمار مرحله ثبت می‌شود و گردش انبار ندارد.':selectedDefinition?selectedDefinition.kind==='qc'?'این آزمون کنترل کیفیت فقط نتیجه و مرجع را ثبت می‌کند و مصرف یا خروجی موجودی ندارد.':'ورودی‌های مستقیم همین ماژول مصرف و خروجی نیمه‌ساخته ثبت می‌شود؛ کمبود موجودی ثبت را متوقف می‌کند و مقدار کسری نمایش داده می‌شود.':'اگر مواد کافی باشد، مصرف واقعی هم ثبت می‌شود؛ در صورت کمبود فقط آمار ذخیره می‌شود.'}</p>}
           <fieldset disabled={saving} className="module-fields">
           {draftNotice && <div className="notice" role="status">{draftNotice}</div>}
           {draftAvailable && <div className="notice module-draft-actions"><span>پیش‌نویس ذخیره‌شده دارید.</span> <button type="button" className="secondary" onClick={restoreDraft}>بازیابی پیش‌نویس</button> <button type="button" className="secondary red-text" onClick={() => void deleteDraft()}>حذف پیش‌نویس</button></div>}
@@ -757,11 +770,11 @@ export function ModuleForm({
                 </select>
               </label>
             )}
-            <PersonnelPicker label="پرسنل" value={operatorPersonnelId} people={assemblyOperators}
+            <PersonnelPicker label={forcepsQualityStatistics?'نفر کنترل کیفیت':'پرسنل'} value={operatorPersonnelId} people={moduleOperators}
               disabled={saving || personnelLoading || Boolean(personnelLoadError)}
               unavailable={helpers.map(row => row.personnelId)}
-              onChange={id => { setOperatorPersonnelId(id); setOperatorName(assemblyOperators.find(person => person.id === id)?.fullName || ""); }} />
-            <small className="form-hint">{formatNumber(assemblyOperators.length)} نفر فعال در مونتاژ، بسته‌بندی و سرپرستی تولید؛ نام و کد پرسنلی قابل جست‌وجو است.</small>
+              onChange={id => { setOperatorPersonnelId(id); setOperatorName(moduleOperators.find(person => person.id === id)?.fullName || ""); }} />
+            <small className="form-hint">{forcepsQualityStatistics?'نفر انجام‌دهندهٔ کنترل را از فهرست پرسنل فعال انتخاب کنید.':`${formatNumber(assemblyOperators.length)} نفر فعال در مونتاژ، بسته‌بندی و سرپرستی تولید؛ نام و کد پرسنلی قابل جست‌وجو است.`}</small>
             <label>
               شیفت
               <select name="shift" defaultValue={shifts.find((shift) => Boolean(shift.isActive))?.code || "1"}>
@@ -781,7 +794,7 @@ export function ModuleForm({
               return <div className="module-helper-card" key={helper.id}>
                 <div className="panel-head"><b>نفر کمکی {formatNumber(index + 1)}</b><button type="button" className="row-delete" aria-label={`حذف نفر کمکی ${index + 1}`} disabled={saving} onClick={() => setHelpers(rows => rows.filter(row => row.id !== helper.id))}>حذف نفر کمکی</button></div>
                 <div className="fields two">
-                  <PersonnelPicker label="انتخاب نفر کمکی" value={helper.personnelId} people={assemblyOperators} disabled={saving}
+                  <PersonnelPicker label="انتخاب نفر کمکی" value={helper.personnelId} people={moduleOperators} disabled={saving}
                     unavailable={[operatorPersonnelId, ...helpers.filter(row => row.id !== helper.id).map(row => row.personnelId)]}
                     onChange={id => update({ personnelId: id })} />
                   <label>توقف نفر کمکی (دقیقه)<NumericInput type="number" min="0" step="1" value={stop || ""} disabled={saving} onChange={event => update({ downtimeMinutes: Number(event.target.value) })} /></label>
@@ -1062,7 +1075,7 @@ export function ModuleForm({
           {!isSupportActivity && !assemblyObservation && <section aria-label="ضایعات قطعات ماژول" data-review-target="module-waste" tabIndex={-1}>
             <h3>ضایعات به تفکیک قطعه</h3>
             {!statisticsOnly && STAPLER_STAGES.find(stage => stage.name === module)?.inputs.filter(input => input.kind === "reusable").map(input => <p className="form-hint" key={input.name}>{input.name}: ابزار گردشی خط است؛ مصرف استاندارد صفر و کسر موجودی فقط بابت ضایعات ثبت‌شده انجام می‌شود.</p>)}
-            <p className="form-hint">{readyPackagingStatistics?'این ثبت فقط آمار بسته‌بندی است؛ عملیات و مصرف واقعی در بخش بسته‌بندی انجام می‌شود.':statisticsOnly?'ضایعات همراه آمار ثبت می‌شوند؛ مصرف واقعی فقط با مسیر معتبر و موجودی کامل، یک‌باره ثبت می‌شود.':/کلیپس/.test(productName)?'ضایعات ورودی مرحله و بلیستر، تایوک و گریدپیپر همین سایز قابل ثبت است؛ مقدار ضایعات از موجودی واقعی مونتاژ کسر می‌شود.':'هر ردیف، تعداد قطعه ضایع‌شده همین ماژول است؛ با تعداد ماژول‌های تولیدشده جمع نمی‌شود و مرجوعی مرحله قبل نیست.'}</p>
+            <p className="form-hint">{readyPackagingStatistics?readyStatisticsHint:statisticsOnly?'ضایعات همراه آمار ثبت می‌شوند؛ مصرف واقعی فقط با مسیر معتبر و موجودی کامل، یک‌باره ثبت می‌شود.':/کلیپس/.test(productName)?'ضایعات ورودی مرحله و بلیستر، تایوک و گریدپیپر همین سایز قابل ثبت است؛ مقدار ضایعات از موجودی واقعی مونتاژ کسر می‌شود.':'هر ردیف، تعداد قطعه ضایع‌شده همین ماژول است؛ با تعداد ماژول‌های تولیدشده جمع نمی‌شود و مرجوعی مرحله قبل نیست.'}</p>
             {wasteRows.map((row, index) => <div className="defect-row detailed" key={index}>
               <select aria-label={`قطعه ضایعات ${index + 1}`} value={row.part} required onChange={event => { const value = event.currentTarget.value; setWasteRows(all => updateDetailRow(all, index, "part", value)); }}>
                 <option value="">انتخاب قطعهٔ ضایعات</option>{ownParts.map(part => <option key={part} value={part}>{modulePartLabel(part,productName)}</option>)}
@@ -1217,7 +1230,7 @@ export function ModuleForm({
                     <td>{(record.wasteRows || []).length ? record.wasteRows!.map((row, index) => <small className="table-subline" key={index}>{row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</small>) : "—"}</td>
                     <td>{formatNumber(record.actualMinutes)} دقیقه</td>
                     <td>
-                      {userCan(currentUser,'module','edit')?<ProductionRecordEditor record={record} type="module" userId={currentUser.id} onSaved={onSaved} DatePicker={JalaliDatePicker} catalog={{products,revisions,bomLines,personnel:assemblyOperators,shifts}}/>:currentUser.roleTitle.includes("مدیر تولید")||isQaOwner(currentUser)||record.operatorUserId===currentUser.id?<button type="button" className="row-edit" onClick={()=>void requestModuleCorrection(record)}>ثبت اصلاحیه</button>:"—"}
+                      {userCan(currentUser,'module','edit')?<ProductionRecordEditor record={record} type="module" userId={currentUser.id} onSaved={onSaved} DatePicker={JalaliDatePicker} catalog={{products,revisions,bomLines,personnel:assemblyOperators,qualityPersonnel,shifts}}/>:currentUser.roleTitle.includes("مدیر تولید")||isQaOwner(currentUser)||record.operatorUserId===currentUser.id?<button type="button" className="row-edit" onClick={()=>void requestModuleCorrection(record)}>ثبت اصلاحیه</button>:"—"}
                     </td>
                   </tr>
                 ))

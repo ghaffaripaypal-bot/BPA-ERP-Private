@@ -1,6 +1,6 @@
 import {isAssemblyStatisticsObservation} from './assembly-statistics-observations.mjs';
 import {isReadyProduct,readyProductCodes} from './ready-product-identity.mjs';
-import {readyPackagingStatisticsContext,isReadyPackagingStatisticsManager} from './ready-packaging-statistics.mjs';
+import {readyPackagingStatisticsContext,READY_PACKAGING_STATISTICS_MODULE,isReadyPackagingStatisticsManager} from './ready-packaging-statistics.mjs';
 import {assemblyConversionStatements,AssemblyInputAuthorityError} from './assembly-flow.mjs';
 import {ModuleInventoryShortageError} from './module-inventory-error.mjs';
 import {reservationStock} from './production-supply.mjs';
@@ -47,7 +47,8 @@ export async function optionalConsumptionStatements(db,user,p){
  else if(readyModuleProduct){
   const context=readyPackagingStatisticsContext(readyModuleProduct,'statistics_only');
   if(!context?.routes.some(row=>row.label===p.moduleName)||p.actualConsumptionSource||(p.wasteRows||[]).length)throw Object.assign(Error('آمار بسته‌بندی محصول آماده معتبر نیست.'),{status:400});
-  status='not_required';reason='ready_product_packaging_statistics';sourceKind='ready_product_packaging_statistics';sourceId='';message='این ثبت فقط آمار بسته‌بندی است؛ عملیات و مصرف واقعی در بخش بسته‌بندی انجام می‌شود';
+  const packaging=p.moduleName===READY_PACKAGING_STATISTICS_MODULE;
+  status='not_required';reason=packaging?'ready_product_packaging_statistics':'ready_product_activity_statistics';sourceKind=reason;sourceId='';message=packaging?'این ثبت فقط آمار بسته‌بندی است؛ عملیات و مصرف واقعی در بخش بسته‌بندی انجام می‌شود':'فقط آمار فعالیت و کارکرد ثبت شد؛ گردش انبار ندارد';
  }
  else if(p.sourceType==='module'&&isAssemblyStatisticsObservation(p.productName,p.moduleName)){
   if(p.actualConsumptionSource)throw Object.assign(Error('این آمار ماژول منبع مصرف ندارد.'),{status:400});

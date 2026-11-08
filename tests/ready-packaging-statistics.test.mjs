@@ -16,12 +16,13 @@ test('module statistics offers existing Handle and both Forceps products separat
  }finally{f.sql.close();}
 });
 
-test('ready products use their canonical identities and one statistical packaging activity without borrowing assembly routes',async()=>{
+test('ready products use canonical identities and offer only their statistical activities',async()=>{
  const f=await readyStatisticsFixture();try{
   const before=f.snapshot();for(const product of f.readyProducts){const url='/api/module-records?optionsFor='+encodeURIComponent(product.name);
   const statistical=await f.dispatch(url+'&recordMode=statistics_only');assert.equal(statistical.status,200);
   const options=await statistical.json();assert.equal(options.active,true);
-  assert.deepEqual(options.routes.map(r=>({label:r.label,group:r.group,parts:r.parts})),[{label:'بسته‌بندی',group:'packaging',parts:[]}]);
+  const labels=product.code==='HPB-L'?['بسته‌بندی']:['بسته‌بندی','چسباندن لیبل','کنترل کیفیت'];
+  assert.deepEqual(options.routes.map(r=>({label:r.label,group:r.group,parts:r.parts})),labels.map(label=>({label,group:'packaging',parts:[]})));
   }
   assert.deepEqual(f.snapshot(),before);assert.equal(f.sourceHash(),f.sourceSha256);
  }finally{f.sql.close();}

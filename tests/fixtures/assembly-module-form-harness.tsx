@@ -5,7 +5,11 @@ import type {CatalogProduct,FactoryUser} from '../../app/components/workspaces/W
 import '../../app/globals.css';import '../../app/release-theme.css';
 const azizi=new URLSearchParams(location.search).get('actor')==='azizi';
 const user={id:azizi?'usr-azizi':'usr-yazdan',username:'test',email:'',mobile:'',displayName:'آزمون',roleTitle:'سرپرست تولید',isActive:1,accessResolved:true,permissions:[{roleTitle:'سرپرست تولید',viewId:'module',canView:1,canRecord:1,canEdit:1,canApprove:0}]} as FactoryUser;
-const products=[{id:'STP',code:'STP-60P',name:'استپلر 60P',family:'استپلر',variant:'60P',isActive:1,bomStatus:'ready'}] as CatalogProduct[];
+const products=[
+ {id:'STP',code:'STP-60P',name:'استپلر 60P',family:'استپلر',variant:'60P',isActive:1,bomStatus:'ready'},
+ {id:'F18',code:'PA-BF-18',name:'فورسپس سایز 18',family:'فورسپس',variant:'18',isActive:1,bomStatus:'ready'},
+ {id:'F23',code:'PA-BF-23',name:'فورسپس سایز 23',family:'فورسپس',variant:'23',isActive:1,bomStatus:'ready'},
+] as CatalogProduct[];
 window.addEventListener('bpa:confirm-form-context',event=>{const d=(event as CustomEvent<{handled:boolean;complete:(yes:boolean)=>void}>).detail;d.handled=true;d.complete(true);});
 const form=<main dir="rtl" className="content"><ModuleForm currentUser={user} products={products} revisions={[]} bomLines={[]} records={[]} canRecord onSaved={async()=>{}}/></main>;
 createRoot(document.getElementById('root')!).render(azizi?<FormDraftProvider userId={user.id}>{form}</FormDraftProvider>:form);
