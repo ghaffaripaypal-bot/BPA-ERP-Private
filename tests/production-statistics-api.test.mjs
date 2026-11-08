@@ -113,7 +113,7 @@ test('Azizi can only create operational modules, preserves daily statistics and 
  const options=await f.apis.module.GET(new Request('http://local.invalid/api/module-records?optionsFor='+encodeURIComponent(payload.productName)+'&recordMode=statistics_only'));
  assert.equal(options.status,200);
  assert.ok((await options.json()).routes.some(route=>route.label==='تمیزکاری'));
- for(const invalid of [{productName:'فورسپس سایز 18',moduleName:'بسته بندی',needleType:''},{activityType:' production ',productName:'فورسپس سایز 18',moduleName:'بسته بندی',needleType:''},{productName:'تروکار 10',moduleName:'پرس ولو یک‌تکه',needleType:''}]){
+ for(const invalid of [{productName:'فورسپس سایز 18',moduleName:'بسته بندی',needleType:''},{activityType:' production ',productName:'فورسپس سایز 18',moduleName:'بسته بندی',needleType:''},{productName:'تروکار 5',moduleName:'پرس ولو یک‌تکه',needleType:''}]){
   const denied=await f.post('module',{...payload,recordMode:'operational',...invalid});assert.equal(denied.status,422,await denied.clone().text());
  }
  assert.equal(f.sql.prepare('SELECT count(*) n FROM module_records').get().n,0);
@@ -124,6 +124,46 @@ test('Azizi can only create operational modules, preserves daily statistics and 
  f.state.user={...f.state.user,id:'usr-azizi'};
  const edited=await f.post('module',{...historical,action:'update',id,expectedRevision:0,reason:'اصلاح سابقه آماری',notes:'یادداشت اصلاح شد'});
  assert.equal(edited.status,200,await edited.clone().text());assert.equal(f.sql.prepare('SELECT record_mode FROM module_records WHERE id=?').get(id).record_mode,'statistics_only');
+ assert.deepEqual(f.snapshot(),before);
+});
+test('Azizi operational form offers valve press and approved print as no-stock observations',async t=>{
+ const f=await fixture(t);
+ for(const size of [5,10,12])f.sql.prepare('INSERT OR IGNORE INTO products(id,code,name) VALUES(?,?,?)').run('LOCAL-TROCAR-'+size,'LOCAL-TROCAR-'+size,'تروکار '+size+' سینگل');
+ for(const code of ['ET050','ET015','ET028','ET043','ET045','ES024','ES017'])f.sql.prepare("INSERT OR IGNORE INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,?,'عدد')").run('LOCAL-'+code,code,'قطعه '+code);
+ const options=async productName=>{
+  const r=await f.apis.module.GET(new Request('http://local.invalid/api/module-records?'+new URLSearchParams({optionsFor:productName})));
+  assert.equal(r.status,200,await r.clone().text());return (await r.json()).routes;
+ };
+ const before=f.snapshot(),presses=['پرس ولو یک‌تکه','پرس ولو چهارتکه'];
+ const observe=async(productName,moduleName,printedPart)=>{
+  const payload={...modulePayload(),recordMode:'operational',productName,moduleName,needleType:'',printedPart};
+  const preview=await f.post('module',{...payload,action:'preview-inventory'});assert.equal(preview.status,200,await preview.clone().text());assert.deepEqual((await preview.json()).preview.inputs,[]);
+  const key=crypto.randomUUID(),r=await f.post('module',payload,key);assert.equal(r.status,201,await r.clone().text());
+  const record=(await r.json()).record;
+  assert.equal(record.record_mode,'operational');assert.equal(record.actual_minutes,60);
+  assert.equal((await f.post('module',payload,key)).status,200);
+  const edit=await f.post('module',{...payload,action:'update',id:record.id,expectedRevision:0,reason:'اصلاح آمار مشاهده',totalCount:3,healthyCount:3});
+  assert.equal(edit.status,200,await edit.clone().text());
+  const relink=await f.post('module',{...payload,action:'update',id:record.id,expectedRevision:1,reason:'تغییر هویت فعالیت آزمایشی',moduleName:'تمیزکاری'});
+  assert.equal(relink.status,409,await relink.clone().text());
+  assert.equal((await f.post('module',{...payload,workOrder:'FORGED'})).status,400);
+  if(printedPart)assert.equal(JSON.parse(f.sql.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').get(record.id).details_json).printedPart.code,printedPart.code);
+ };
+ for(const size of [10,12])for(const stage of presses){
+  const productName='تروکار '+size;
+  assert.ok((await options(productName)).some(route=>route.label===stage&&route.operationalInformationOnly));
+  await observe(productName,stage);
+ }
+ assert.ok(!(await options('تروکار 5')).some(route=>presses.includes(route.label)));
+ for(const [productName,codes] of [['تروکار 10',['ET050','ET015','ET028','ET043','ET045']],['استپلر 60P',['ES024','ES017']]]){
+  const print=(await options(productName)).find(route=>route.label==='چاپ قطعات');
+  assert.deepEqual(print.printingParts.map(part=>part.code).sort(),codes.sort());
+  await observe(productName,'چاپ قطعات',{code:codes[0]});
+  for(const printedPart of [undefined,{code:'FORGED'}]){
+   const r=await f.post('module',{...modulePayload(),recordMode:'operational',productName,moduleName:'چاپ قطعات',needleType:'',printedPart});
+   assert.equal(r.status,400,await r.clone().text());
+  }
+ }
  assert.deepEqual(f.snapshot(),before);
 });
 test('Azizi operational route records material, output and work time while informational and support stay non-material',async t=>{

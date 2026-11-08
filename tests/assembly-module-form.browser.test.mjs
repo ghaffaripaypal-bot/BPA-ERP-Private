@@ -90,4 +90,42 @@ test('actual ModuleForm keeps shortage/conflict drafts and restores every select
    assert.equal(posts.length,2);assert.deepEqual(errors,[]);
   }finally{await page.close();}
  });
+ for(const width of [1440,390])await t.test('Azizi valve press and print observations '+width,async()=>{
+  const page=await browser.newPage({viewport:{width,height:1000}}),posts=[],errors=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  try{
+   await page.route('**/api/**',route=>{
+    const request=route.request(),url=new URL(request.url());
+    if(url.pathname==='/api/payroll')return route.fulfill({json:{personnel:[{id:'P',fullName:'اپراتور آزمون',department:'مونتاژ',jobTitle:'مونتاژ',isActive:1}],shifts:[{id:'S',name:'شیفت',code:'1',startTime:'07:00',endTime:'17:00',isActive:1}]}});
+    if(url.searchParams.has('optionsFor')){
+     const routes=[
+      {label:'پیش تولید ولو یک تکه',title:'پیش‌تولید ولو یک‌تکه',group:'main',parts:[]},
+      ...['پرس ولو یک‌تکه','پرس ولو چهارتکه'].map(label=>({label,title:label,group:'main',parts:[],observationOnly:true,operationalInformationOnly:true})),
+      {label:'چاپ قطعات',title:'چاپ قطعات',group:'main',parts:[],printingParts:[{code:'ET050',name:'قطعه چاپ آزمون'}],operationalInformationOnly:true},
+     ];return route.fulfill({json:{active:true,routes}});
+    }
+    if(url.pathname==='/api/module-records'&&request.method()==='POST'){
+     posts.push(request.postDataJSON());return route.fulfill({status:422,json:{error:'پایان آزمون اطلاعاتی'}});
+    }
+    return route.fulfill({json:{records:[],definitions:[],items:[],products:[],warehouses:[],events:[],policy:{}}});
+   });
+   await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/tests/fixtures/assembly-module-form.html?actor=azizi');
+   const form=page.locator('.module-form'),product=form.locator('select').filter({has:page.locator('option[value="تروکار 10"]')}),module=form.locator('select[name="moduleName"]');
+   await product.selectOption(width===1440?'تروکار 10':'تروکار 12');
+   await module.locator('option[value="پیش تولید ولو یک تکه"]').waitFor({state:'attached'});
+   assert.equal(await module.locator('option[value="پیش تولید ولو یک تکه"]').count(),1);
+   for(const activity of ['پرس ولو یک‌تکه','پرس ولو چهارتکه','چاپ قطعات']){
+    await module.selectOption(activity);
+    assert.match(await form.innerText(),/این فعالیت اطلاعاتی تعداد و کارکرد را ثبت می‌کند و گردش انبار ندارد/);
+    assert.equal(await form.getByRole('button',{name:'بررسی مصرف و موجودی پیش از ثبت'}).count(),0);
+    if(activity==='چاپ قطعات')await form.getByLabel('قطعهٔ آمار چاپ',{exact:true}).selectOption('ET050');
+    await form.locator('[data-personnel-picker="پرسنل"] .personnel-picker-trigger').click();await page.locator('[data-personnel-id="P"]').click();
+    await form.locator('#module-total-count').fill('2');await form.locator('#module-healthy-count').fill('2');
+    await form.getByRole('button',{name:'ثبت نهایی فرم',exact:true}).click();await page.getByText('پایان آزمون اطلاعاتی',{exact:true}).waitFor();
+    assert.equal(posts.at(-1).recordMode,'operational');assert.equal(posts.at(-1).moduleName,activity);
+    assert.equal(posts.at(-1).printedPart?.code,activity==='چاپ قطعات'?'ET050':undefined);
+   }
+   assert.equal(posts.length,3);assert.deepEqual(errors,[]);
+  }finally{await page.close();}
+ });
 });

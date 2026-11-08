@@ -82,7 +82,8 @@ export async function editModuleRecord(d1,user,input,rebuild,commit,resolveConte
  if(after.notes.length>5000||after.downtime_reason.length>1000)fail('توضیحات بیش از حد مجاز است.');
  const operationDetails=await d1.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').bind(before.id).first();
  const nextDetails={...JSON.parse(operationDetails?.details_json||'{}')};
- if(isStatisticsRecord(before)){
+ if(nextDetails.operationalObservation&&(identityChanged||waste.length||returns.length))fail('هویت و گردش موجودی این ثبت اطلاعاتی قابل تغییر نیست.',409);
+ if(isStatisticsRecord(before)||nextDetails.operationalObservation){
   if(!identityChanged&&after.module_name==='چاپ قطعات')try{validateLegacyPrintingQuantities(oldParts,{waste,returns},context.printingParts||[]);}catch(e){fail(e.message);}
   let printedPart;try{printedPart=resolvePrintingStatisticPart(input.printedPart,{productName:after.product_name,moduleName:after.module_name,activityType:after.activity_type,options:context.printingParts||[],previous:nextDetails.printedPart,unchanged:printingCountsUnchanged(before,after,oldParts,{waste,returns})});}catch(e){fail(e.message);}
   delete nextDetails.printedPart;if(printedPart)nextDetails.printedPart=printedPart;

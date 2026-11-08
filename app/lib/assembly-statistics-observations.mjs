@@ -7,7 +7,7 @@ const valvePressStages=[
  {source:'پیش تولید ولو یک تکه',label:'پرس ولو یک‌تکه'},
  {source:'پیش تولید ولو 4 تکه',label:'پرس ولو چهارتکه'},
 ];
-function hasValvePressStatistics(productName){
+export function hasValvePressStatistics(productName){
  const name=normalizeModuleText(productName);
  return assemblyModuleFamily(name)==='trocar'&&(/(?:^|\D)(?:10|12)(?:\D|$)/.test(name)||/اپتیک|optic/i.test(name));
 }
@@ -15,10 +15,10 @@ export function isAssemblyStatisticsObservation(productName,moduleName){
  if(moduleName===READY_PACKAGING_STATISTICS_MODULE)return Boolean(assemblyModuleFamily(productName))&&!isSharedTrocar(productName);
  return hasValvePressStatistics(productName)&&valvePressStages.some(stage=>stage.label===moduleName);
 }
-export function assemblyStatisticsObservations(productName,definitions){
+export function assemblyStatisticsObservations(productName,definitions,{includePackaging=true}={}){
  if(!definitions.length)return [];
  const routes=[];
- if(isAssemblyStatisticsObservation(productName,READY_PACKAGING_STATISTICS_MODULE)){
+ if(includePackaging&&isAssemblyStatisticsObservation(productName,READY_PACKAGING_STATISTICS_MODULE)){
   routes.push({label:READY_PACKAGING_STATISTICS_MODULE,title:READY_PACKAGING_STATISTICS_MODULE,group:'packaging',parts:[],observationOnly:true});
  }
  if(hasValvePressStatistics(productName)){

@@ -7,6 +7,8 @@ const azizi=new URLSearchParams(location.search).get('actor')==='azizi';
 const user={id:azizi?'usr-azizi':'usr-yazdan',username:'test',email:'',mobile:'',displayName:'آزمون',roleTitle:'سرپرست تولید',isActive:1,accessResolved:true,permissions:[{roleTitle:'سرپرست تولید',viewId:'module',canView:1,canRecord:1,canEdit:1,canApprove:0}]} as FactoryUser;
 const products=[
  {id:'STP',code:'STP-60P',name:'استپلر 60P',family:'استپلر',variant:'60P',isActive:1,bomStatus:'ready'},
+ {id:'T10',code:'BPS-10',name:'تروکار 10 سینگل',family:'تروکار',variant:'10',isActive:1,bomStatus:'ready'},
+ {id:'T12',code:'BPS-12',name:'تروکار 12 سینگل',family:'تروکار',variant:'12',isActive:1,bomStatus:'ready'},
  {id:'F18',code:'PA-BF-18',name:'فورسپس سایز 18',family:'فورسپس',variant:'18',isActive:1,bomStatus:'ready'},
  {id:'F23',code:'PA-BF-23',name:'فورسپس سایز 23',family:'فورسپس',variant:'23',isActive:1,bomStatus:'ready'},
 ] as CatalogProduct[];

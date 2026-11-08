@@ -10,7 +10,7 @@ import {assemblyConversionStatements,assemblyRouteOptions,mergeAssemblyContext} 
 import {performanceStandards} from '../../lib/production-standards.mjs';
 import {resolvePrintingStatisticPart} from '../../lib/printing-statistics.mjs';
 import {readyProductCodes} from '../../lib/ready-product-identity.mjs';
-import {assemblyStatisticsObservations,isAssemblyStatisticsObservation} from '../../lib/assembly-statistics-observations.mjs';
+import {assemblyStatisticsObservations,hasValvePressStatistics,isAssemblyStatisticsObservation} from '../../lib/assembly-statistics-observations.mjs';
 import {readyPackagingStatisticsContext,READY_PACKAGING_STATISTICS_MODULE,isForcepsStatisticsActivity,isForcepsStatisticsProduct,isReadyPackagingStatisticsManager,managerReadyPackagingStatistics} from '../../lib/ready-packaging-statistics.mjs';
 import {activityProducts,isSharedTrocar,sharedTrocarName,supportActivities,validateModuleOperation} from '../../lib/production-activity.mjs';
 import {ensureProductionRevisions,revisionFields,editModuleRecord,ProductionRevisionError} from '../../lib/production-revisions.mjs';
@@ -266,12 +266,17 @@ async function operationalModuleOptions(d1:D1Database,productName:string){
  if(!assemblyModuleFamily(productName)||!activityProducts(products,{recordMode:'operational'}).some(product=>product.name===productName))return {active:false,routes:[]};
  const flow=await assemblyRouteOptions(d1,productName);
  const options=await approvedModuleContext(d1,productName,flow,[]);
- const routes=options.flatMap((route:ModuleOption)=>{
+ const routes:ModuleOption[]=options.flatMap((route:ModuleOption)=>{
   const physical=flow.routes.some((item:ModuleOption)=>item.label===route.label)||(!flow.active&&normalizeFa(productName)===normalizeFa(STAPLER_PRODUCT.name)&&STAPLER_STAGES.some(stage=>!stage.qualityOnly&&stage.name===route.label));
   if(isSharedTrocar(productName)&&/بسته.?بندی/.test(route.label))return [];
   if(physical)return [{...route,operationalInformationOnly:false}];
   return isRecordOnlyModule(productName,route.label)?[{...route,operationalInformationOnly:true}]:[];
  });
+ if(hasValvePressStatistics(productName)){
+  const state=await readModuleDefinitions(d1);
+  const observations=assemblyStatisticsObservations(productName,eligibleAssemblyModules(state.modules,productName),{includePackaging:false});
+  routes.push(...observations.filter(observation=>!routes.some(route=>route.label===observation.label)).map(observation=>({...observation,operationalInformationOnly:true})));
+ }
  return {...flow,routes};
 }
 
@@ -450,11 +455,17 @@ export async function POST(request: Request) {
     await requireRolePermission(user, "module", "record");
     if(payload.recordMode!==undefined&&!['operational',RECORD_MODE_STATISTICS].includes(String(payload.recordMode)))return Response.json({error:'نوع ثبت معتبر نیست.'},{status:400});
     const statistics=payload.recordMode===RECORD_MODE_STATISTICS;
+    let operationalObservation:ModuleOption|undefined;
     if(requiresOperationalModuleEntry(user)){
       if(statistics)return await replayHistoricalModuleStatistics(request,user.id,payload);
       if((String(payload.activityType??'').trim()||'production')==='production'&&(payload.productName||payload.moduleName)){
         const options=await operationalModuleOptions(getRuntimeD1(),String(payload.productName??'').trim());
-        if(!options.routes.some((route:ModuleOption)=>normalizeFa(route.label)===normalizeFa(String(payload.moduleName??''))))return Response.json({error:'برای این محصول و ماژول مسیر عملیاتی مصوب وجود ندارد؛ ثبت انجام نشد.',code:'MODULE_OPERATIONAL_ROUTE_REQUIRED'},{status:422});
+        const name=String(payload.moduleName??'').trim(),route=options.routes.find(item=>normalizeFa(item.label)===normalizeFa(name));
+        if(!route)return Response.json({error:'برای این محصول و ماژول مسیر عملیاتی مصوب وجود ندارد؛ ثبت انجام نشد.',code:'MODULE_OPERATIONAL_ROUTE_REQUIRED'},{status:422});
+        if(route.operationalInformationOnly&&(route.label==='چاپ قطعات'||isAssemblyStatisticsObservation(String(payload.productName??''),route.label))){
+          if(route.label!==name)return Response.json({error:'فعالیت را از فهرست مصوب انتخاب کنید.'},{status:422});
+          operationalObservation=route;
+        }
       }
     }
     const directModulePayload=['definitionRevisionId','reusableHolderItemId','referenceSources','tracePairIds','traceRepairPairIds'].some(key=>Array.isArray(payload[key])?payload[key].length>0:Boolean(payload[key]));
@@ -463,6 +474,7 @@ export async function POST(request: Request) {
     if(statistics&&!canRecordIndependentStatistics(user)&&!managerReadyPurpose)return Response.json({error:'مجوز ثبت آمار مستقل ندارید.'},{status:403});
     if (payload.action === "preview-inventory") {
       const preview: InventoryPreview = { inputs: [], output: "", outputQty: 0, destination: "", issues: [] };
+      if(operationalObservation)return Response.json({preview:{...preview,output:'ثبت تعداد و کارکرد',destination:'بدون گردش انبار'},ready:true});
       if(statistics&&isForcepsStatisticsActivity(normalizeFa(String(payload.moduleName??'')))){
         const options=await readyModuleStatisticsContext(getRuntimeD1(),String(payload.productName??'').trim());
         if(!options?.routes.some(route=>route.label===String(payload.moduleName??'').trim()))return Response.json({error:'این فعالیت برای محصول انتخاب‌شده مجاز نیست.'},{status:400});
@@ -548,6 +560,7 @@ export async function POST(request: Request) {
     const d1 = await ensureSchema();
     const operation = await beginOperation(d1, request, user.id, "module:create", payload);
     return await operation.run(async () => {
+    if(operationalObservation&&(text('workOrder')||text('actualConsumptionSource')||wasteRows.length||previousModuleReturnDetails.length))return Response.json({error:'این فعالیت فقط تعداد و کارکرد دارد و به مصرف، مرجوعی یا دستور کار متصل نمی‌شود.'},{status:400});
     let printingParts:Array<{code:string;name:string}>=[];
     if(statistics){
       if(!text('workDate')||['totalCount','healthyCount','repairedCount','repairPendingCount','washingCount','returnedCount','downtimeMinutes'].some(k=>payload[k]!==undefined&&(!['number','string'].includes(typeof payload[k])||!String(payload[k]).trim()||!Number.isSafeInteger(inputNumber(payload[k]))||inputNumber(payload[k])<0)))return Response.json({error:'تاریخ و تعدادهای صحیح نامنفی معتبر الزامی است.'},{status:400});
@@ -622,7 +635,8 @@ export async function POST(request: Request) {
     if(['تست نشتی','تیغ و روغن','رکورد سوزن','پودر زنی فک فلزی','پودر زنی پوشر و کارتریج','چاپ قطعات','تمیزکاری'].includes(text('moduleName'))&&!selectedContext.some(row=>row.label===text('moduleName')))return Response.json({error:'این ماژول برای محصول انتخاب‌شده تعریف نشده است.'},{status:400});
     let operationDetails;
     try{operationDetails=validateModuleOperation(payload,{moduleName:isSupportActivity?'':text('moduleName'),activityName,totalCount,healthyCount,repairPendingCount},{productName:text('productName')});
-      if(statistics){const printedPart=resolvePrintingStatisticPart(payload.printedPart,{productName:text('productName'),moduleName:text('moduleName'),activityType,options:printingParts});if(printedPart)operationDetails.printedPart=printedPart;}
+      if(statistics||operationalObservation){const printedPart=resolvePrintingStatisticPart(payload.printedPart,{productName:text('productName'),moduleName:text('moduleName'),activityType,options:operationalObservation?.printingParts||printingParts});if(printedPart)operationDetails.printedPart=printedPart;}
+      if(operationalObservation)Object.assign(operationDetails,{operationalObservation:true});
     }
     catch(error){return Response.json({error:error instanceof Error?error.message:'اطلاعات عملیات معتبر نیست.'},{status:400});}
     const moduleInsert = d1.prepare(`INSERT INTO module_records (
@@ -661,7 +675,7 @@ export async function POST(request: Request) {
       statistics ? RECORD_MODE_STATISTICS : 'operational',
     );
     let inventoryStatements: D1PreparedStatement[];
-    try { inventoryStatements = isSupportActivity || statistics ? [] : await staplerInventoryStatements(d1, {
+    try { inventoryStatements = isSupportActivity || statistics || operationalObservation ? [] : await staplerInventoryStatements(d1, {
       recordId: id, moduleName: text("moduleName"), productName: text("productName"), totalCount, healthyCount,
       workDate: text("workDate") || new Date().toISOString().slice(0, 10), userId: user.id, userName: user.displayName, wasteRows,
     }); } catch (error) {
@@ -679,7 +693,7 @@ export async function POST(request: Request) {
     }else if(statistics&&payload.inventoryPolicy==='if_available')inventoryStatements=await optionalConsumptionStatements(d1,user,{recordId:id,sourceType:'module',productName:text('productName'),moduleName:text('moduleName'),activityType,totalCount,healthyCount,workDate:text('workDate'),wasteRows});
     await operation.commit([...(requestKey ? [d1.prepare("INSERT INTO module_request_keys (request_key,payload_hash,user_id,record_id) VALUES (?,?,?,?)").bind(requestKey,payloadHash,user.id,id)] : []), moduleInsert, d1.prepare("INSERT INTO record_operation_details (record_id,record_type,details_json) VALUES (?,'module',?)").bind(id, JSON.stringify(operationDetails)), ...helperRows.map(row => d1.prepare(`INSERT INTO module_record_helpers
       (id, module_record_id, personnel_id, name_snapshot, start_time, end_time, downtime_minutes, actual_minutes, created_by_user_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(crypto.randomUUID(), id, row.personnelId, row.name, row.startTime, row.endTime, row.downtimeMinutes, row.actualMinutes, user.id)), ...inventoryStatements, ...(statistics ? [d1.prepare("INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,after_data,created_by_user_id,created_by_name) VALUES(?,'production','create_statistics','module',?,'ثبت آمار مستقل ماژول',?,?,?)").bind(crypto.randomUUID(),id,JSON.stringify({productName:text('productName'),moduleName:text('moduleName'),activityType,totalCount,healthyCount,workDate:text('workDate'),recordMode:RECORD_MODE_STATISTICS}),user.id,user.displayName)] : [d1.prepare("DELETE FROM module_inventory_guards")])], { id });
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(crypto.randomUUID(), id, row.personnelId, row.name, row.startTime, row.endTime, row.downtimeMinutes, row.actualMinutes, user.id)), ...inventoryStatements, ...(statistics ? [d1.prepare("INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,after_data,created_by_user_id,created_by_name) VALUES(?,'production','create_statistics','module',?,'ثبت آمار مستقل ماژول',?,?,?)").bind(crypto.randomUUID(),id,JSON.stringify({productName:text('productName'),moduleName:text('moduleName'),activityType,totalCount,healthyCount,workDate:text('workDate'),recordMode:RECORD_MODE_STATISTICS}),user.id,user.displayName)] : operationalObservation ? [] : [d1.prepare("DELETE FROM module_inventory_guards")])], { id });
 
     const record = await d1.prepare("SELECT * FROM module_records WHERE id = ?").bind(id).first();
     return Response.json({ record:record?{...record,consumption:await readConsumption(d1,id)}:record }, { status: 201 });

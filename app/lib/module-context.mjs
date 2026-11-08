@@ -5,14 +5,15 @@ import {printingStatisticParts} from './printing-statistics.mjs';
 // Names come from the active catalog; this list is an observation selector,
 // never a recipe, catalog mutation or source of physical stock.
 export function approvedModulePrintContext(productName,modules,catalog,{recordMode}={}){
+ const printingParts=printingStatisticParts(productName,catalog);
  if(recordMode==='statistics_only'){
-  const printingParts=printingStatisticParts(productName,catalog),parts=printingParts.map(p=>p.name);
+  const parts=printingParts.map(p=>p.name);
   return modules.map(row=>row.label==='چاپ قطعات'?{...row,parts,printingParts}:row);
  }
  const prefix=/استپلر/.test(normalizeModuleText(productName))?'ES':/تروکار/.test(normalizeModuleText(productName))?'ET':'';
  const codes=new Set(processingRules.filter(r=>r.print&&prefix&&r.code.startsWith(prefix)).map(r=>r.code));
  const parts=[...new Set(catalog.filter(c=>codes.has(c.code)).map(c=>c.name))];
- return modules.map(row=>row.label==='چاپ قطعات'?{...row,parts}:row);
+ return modules.map(row=>row.label==='چاپ قطعات'?{...row,parts,printingParts}:row);
 }
 
 export function moduleContextWithPrintParts(modules,approvedModules=[]){

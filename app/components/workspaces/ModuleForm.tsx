@@ -335,6 +335,8 @@ export function ModuleForm({
   const selectedRoute=productFlowOptions?.routes.find(r=>r.label===module);
   const selectedDefinition=selectedRoute?.definitionId?selectedRoute:undefined;
   const assemblyObservation=statisticsOnly&&Boolean(selectedRoute?.observationOnly);
+  const operationalObservation=operationalOnly&&Boolean(selectedRoute?.operationalInformationOnly&&(selectedRoute.observationOnly||module==='چاپ قطعات'));
+  const capturePrintedPart=!isSupportActivity&&module==='چاپ قطعات'&&(statisticsOnly||operationalObservation);
   useEffect(()=>{
     const pending=pendingDraftFields.current;
     if(!pending||pending.product!==productName||pending.module!==module||!productFlowOptions?.active)return;
@@ -398,7 +400,7 @@ export function ModuleForm({
   if(isSupportActivity&&disassemblyActivity(activityName)&&!disassemblySize)reviewIssues.push({target:"module-work",message:"سایز قطعهٔ دمونتاژ را انتخاب کنید."});
   const hasSupportWork=Boolean(supportWork.partName||supportWork.quantity||supportWork.size||supportWork.productName);
   if(isSupportActivity&&(supportWorkRequired(activityName)||hasSupportWork)&&(!supportWork.partName.trim()||!supportWork.size.trim()||!Number.isSafeInteger(supportWork.quantity)||supportWork.quantity<=0))reviewIssues.push({target:'module-work',message:'نام قطعه، تعداد صحیح مثبت و سایز فعالیت جانبی را تکمیل کنید.'});
-  if(statisticsOnly&&!isSupportActivity&&module==='چاپ قطعات'&&!printingParts.some(p=>p.code===printedPartCode))reviewIssues.push({target:'module-counts',message:'قطعهٔ آمار چاپ را از فهرست مصوب انتخاب کنید.'});
+  if(capturePrintedPart&&!printingParts.some(p=>p.code===printedPartCode))reviewIssues.push({target:'module-counts',message:'قطعهٔ آمار چاپ را از فهرست مصوب انتخاب کنید.'});
   if(!isSupportActivity&&module==='تست نشتی')for(const part of leakTestParts(productName))if(leakCounts[part]>leakTotals[part])reviewIssues.push({target:'module-counts',message:`نشتی ${part==='canula'?'کانولا':'اولتراسونیک'} بیشتر از تعداد کل همان قطعه است.`});
   if(!isSupportActivity){
     if(!countsBalanced)reviewIssues.push({target:"module-counts",message:"جمع سالم و تعمیری باید برابر تعداد کل باشد."});
@@ -562,7 +564,8 @@ export function ModuleForm({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          ...(statisticsOnly?{recordMode:RECORD_MODE_STATISTICS,inventoryPolicy:'if_available',...(!isSupportActivity&&module==='چاپ قطعات'?{printedPart:{code:printedPartCode}}:{})}:operationalOnly?{recordMode:'operational'}:{}),
+          ...(statisticsOnly?{recordMode:RECORD_MODE_STATISTICS,inventoryPolicy:'if_available'}:operationalOnly?{recordMode:'operational'}:{}),
+          ...(capturePrintedPart?{printedPart:{code:printedPartCode}}:{}),
           definitionRevisionId:productFlowOptions?.definitionRevisionId,
           reusableHolderItemId:form.get('reusableHolderItemId'),
           tracePairIds:form.getAll('tracePairIds'),traceRepairPairIds:form.getAll('traceRepairPairIds'),
@@ -712,7 +715,7 @@ export function ModuleForm({
           {savedId&&<div className="module-save-receipt" role="status"><strong>فرم ثبت شد · {savedId}</strong>{statisticsOnly&&(savedConsumption!==undefined?<ProductionConsumptionStatus record={{consumption:savedConsumption}}/>:<p>وضعیت مصرف را از رسید موجود در سوابق بررسی کنید.</p>)}{refreshWarning&&<p>{refreshWarning}</p>}</div>}
           {error&&<div className="form-error" role="alert">{readableError(error)}</div>}
           <FormReview issues={reviewIssues} formRef={draftForm} busy={saving}/>
-          {operationalOnly&&<p className="form-hint">{isSupportActivity?'فعالیت جانبی و نفرـساعت ثبت می‌شود؛ گردش موجودی ندارد.':selectedRoute?.operationalInformationOnly?'این عملیات اطلاعاتی خروجی انبار ندارد؛ کارکرد و نتیجه ثبت می‌شود.':'در مسیرهای دارای گردش انبار، مصرف، خروجی سالم و کارکرد ثبت می‌شود. کمبود موجودی ثبت را متوقف می‌کند.'}</p>}
+          {operationalOnly&&<p className="form-hint">{isSupportActivity?'فعالیت جانبی و نفرـساعت ثبت می‌شود؛ گردش موجودی ندارد.':operationalObservation?'این فعالیت اطلاعاتی تعداد و کارکرد را ثبت می‌کند و گردش انبار ندارد.':selectedRoute?.operationalInformationOnly?'این عملیات اطلاعاتی خروجی انبار ندارد؛ کارکرد و نتیجه ثبت می‌شود.':'در مسیرهای دارای گردش انبار، مصرف، خروجی سالم و کارکرد ثبت می‌شود. کمبود موجودی ثبت را متوقف می‌کند.'}</p>}
           {statisticsOnly&&<p className="form-hint">{readyPackagingStatistics?readyStatisticsHint:assemblyObservation?'فقط آمار مرحله ثبت می‌شود و گردش انبار ندارد.':selectedDefinition?selectedDefinition.kind==='qc'?'این آزمون کنترل کیفیت فقط نتیجه و مرجع را ثبت می‌کند و مصرف یا خروجی موجودی ندارد.':'ورودی‌های مستقیم همین ماژول مصرف و خروجی نیمه‌ساخته ثبت می‌شود؛ کمبود موجودی ثبت را متوقف می‌کند و مقدار کسری نمایش داده می‌شود.':'اگر مواد کافی باشد، مصرف واقعی هم ثبت می‌شود؛ در صورت کمبود فقط آمار ذخیره می‌شود.'}</p>}
           <fieldset disabled={saving} className="module-fields">
           {draftNotice && <div className="notice" role="status">{draftNotice}</div>}
@@ -814,7 +817,7 @@ export function ModuleForm({
                 {['main','packaging'].map(group=><optgroup key={group} label={group==='packaging'?'ماژول‌های بسته‌بندی':'ماژول‌های اصلی'}>{availableModules.filter(item=>item.group===group).map(row=><option key={row.label} value={row.label}>{row.title||row.label}</option>)}</optgroup>)}
               </select>
             </label>
-            {statisticsOnly&&module==='چاپ قطعات'&&<label>قطعهٔ آمار چاپ<select aria-label="قطعهٔ آمار چاپ" name="printedPartCode" value={printedPartCode} required onChange={event=>setPrintedPartCode(event.target.value)} disabled={!printingParts.length}><option value="">انتخاب قطعهٔ نیازمند چاپ</option>{printingParts.map(part=><option key={part.code} value={part.code}>{part.name} · {part.code}</option>)}</select>{!printingParts.length&&<small>فهرست قطعات مصوب هنوز آماده نیست؛ پس از دریافت آن قطعه را انتخاب کنید.</small>}</label>}
+            {capturePrintedPart&&<label>قطعهٔ آمار چاپ<select aria-label="قطعهٔ آمار چاپ" name="printedPartCode" value={printedPartCode} required onChange={event=>setPrintedPartCode(event.target.value)} disabled={!printingParts.length}><option value="">انتخاب قطعهٔ نیازمند چاپ</option>{printingParts.map(part=><option key={part.code} value={part.code}>{part.name} · {part.code}</option>)}</select>{!printingParts.length&&<small>فهرست قطعات مصوب هنوز آماده نیست؛ پس از دریافت آن قطعه را انتخاب کنید.</small>}</label>}
             {["ربات سوزن","QC سوزن"].includes(module) && <label>نوع سوزن<select name="needleType" required defaultValue=""><option value="" disabled>انتخاب نوع سوزن</option><option value="fire">فایر</option><option value="final">محصول نهایی</option></select></label>}
             {["مونتاژ فک فلزی","QC مرحلهٔ نهایی"].includes(module)&&<label>وضعیت فک فلزی<select name="jawCondition" required defaultValue=""><option value="">انتخاب وضعیت</option><option value="new">نو</option><option value="disassembled">دمونتاژی</option></select></label>}
             <div className="context-strip">
@@ -866,14 +869,14 @@ export function ModuleForm({
               />
               <small className="table-subline">زیرمجموعه تعداد سالم</small>
             </label>
-            <label htmlFor="module-previous-return-count">
+            {(!operationalObservation||previousModuleReturn>0)&&<label htmlFor="module-previous-return-count">
               مرجوعی ماژول قبل
               <IntegerInput
                 id="module-previous-return-count"
                 value={previousModuleReturn}
                 onValueChange={setPreviousModuleReturn}
               />
-            </label>
+            </label>}
             <label htmlFor="module-washing-count">
               تعداد شست‌وشو
               <IntegerInput id="module-washing-count" value={washing} onValueChange={setWashing} />
@@ -972,7 +975,7 @@ export function ModuleForm({
           </div>}
           {personnelLoadError && <div className="form-error" role="alert">{readableError(personnelLoadError)} <button type="button" onClick={() => void loadModulePersonnel()}>دریافت دوباره فهرست پرسنل</button></div>}
 
-          {!isSupportActivity && <>
+          {!isSupportActivity && (!operationalObservation||returnRows.length>0||previousModuleReturn>0) && <>
           <div className="form-section-head separated" data-review-target="module-returns" tabIndex={-1}>
             <span>۴</span>
             <div>
@@ -1072,7 +1075,7 @@ export function ModuleForm({
             ＋ افزودن ردیف مرجوعی
           </button>
           </>}
-          {!isSupportActivity && !assemblyObservation && <section aria-label="ضایعات قطعات ماژول" data-review-target="module-waste" tabIndex={-1}>
+          {!isSupportActivity && !assemblyObservation && (!operationalObservation||wasteRows.length>0) && <section aria-label="ضایعات قطعات ماژول" data-review-target="module-waste" tabIndex={-1}>
             <h3>ضایعات به تفکیک قطعه</h3>
             {!statisticsOnly && STAPLER_STAGES.find(stage => stage.name === module)?.inputs.filter(input => input.kind === "reusable").map(input => <p className="form-hint" key={input.name}>{input.name}: ابزار گردشی خط است؛ مصرف استاندارد صفر و کسر موجودی فقط بابت ضایعات ثبت‌شده انجام می‌شود.</p>)}
             <p className="form-hint">{readyPackagingStatistics?readyStatisticsHint:statisticsOnly?'ضایعات همراه آمار ثبت می‌شوند؛ مصرف واقعی فقط با مسیر معتبر و موجودی کامل، یک‌باره ثبت می‌شود.':/کلیپس/.test(productName)?'ضایعات ورودی مرحله و بلیستر، تایوک و گریدپیپر همین سایز قابل ثبت است؛ مقدار ضایعات از موجودی واقعی مونتاژ کسر می‌شود.':'هر ردیف، تعداد قطعه ضایع‌شده همین ماژول است؛ با تعداد ماژول‌های تولیدشده جمع نمی‌شود و مرجوعی مرحله قبل نیست.'}</p>
@@ -1087,7 +1090,7 @@ export function ModuleForm({
             </div>)}
             <button type="button" className="add-row" onClick={() => setWasteRows(all => [...all, { part: "", count: 0, reason: "", detail: "" }])}>افزودن ردیف ضایعات</button>
           </section>}
-          {(!statisticsOnly||Boolean(selectedDefinition)) && !isSupportActivity && (productFlowOptions?.active||availableModules.some(row => STAPLER_STAGES.some(stage => stage.name === row.label))) && <section className="inventory-preview" aria-label="پیش‌نمایش اثر ثبت">
+          {(!statisticsOnly||Boolean(selectedDefinition)) && !isSupportActivity && !operationalObservation && (productFlowOptions?.active||availableModules.some(row => STAPLER_STAGES.some(stage => stage.name === row.label))) && <section className="inventory-preview" aria-label="پیش‌نمایش اثر ثبت">
             <button type="button" className="secondary" disabled={previewLoading || total <= 0 || outdatedStatisticsDraft} onClick={() => void previewInventory()}>{previewLoading ? "در حال محاسبه…" : "بررسی مصرف و موجودی پیش از ثبت"}</button>
             <p className="form-hint">این بررسی موجودی را رزرو نمی‌کند؛ هنگام ثبت دوباره کنترل می‌شود.</p>
             {inventoryPreview?.key === previewKey && <>
