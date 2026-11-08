@@ -352,7 +352,7 @@ export function PackagingView({
       {selectedSource && selectedSource.receivedQty == null && <p className="notice warning">این بچ سابقه دریافت شمارش‌شده در بسته‌بندی ندارد؛ ابتدا دریافت واقعی و مغایرت با تولید تعیین تکلیف شود. سوابق قبلی حفظ شده‌اند.</p>}
       {readLabelHandoff(selectedSource?.labelHandoff)&&<p className="notice">این بچ بدون لیبل از مونتاژ رسیده است؛ فقط لیبل محصول و جعبه در این مرحله مصرف می‌شوند؛ کارتن و لیبل کارتن با قوام‌زاده است. اقلامی که قبلاً در مونتاژ مصرف شده‌اند دوباره کم نمی‌شوند.</p>}
       <ReadyProductPackaging currentUser={currentUser} DatePicker={JalaliDatePicker} onChanged={onChanged}/>
-      <PhysicalPackagingPanel currentUser={currentUser} DatePicker={JalaliDatePicker} onChanged={onChanged}/>
+      <PhysicalPackagingPanel currentUser={currentUser} refreshSignal={batches} DatePicker={JalaliDatePicker} onChanged={onChanged}/>
       <OperationRecovery endpoint="/api/packaging-batches" userId={currentUser.id} canCancel={canCreate} onResolved={async(result)=>{
         setError("");
         if(result.status==="committed"){batchDraftActions.commit();setSourceId("");setPackedQty(0);setReturnedToAssemblyQty(0);setDraft({});}

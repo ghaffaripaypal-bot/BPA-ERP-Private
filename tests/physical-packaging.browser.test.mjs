@@ -11,3 +11,25 @@ for(const width of [1440,390])test('count actual handoff then complete only cart
  await page.getByLabel('موجودی کارتن کارتن فورسپس',{exact:true}).selectOption('I-C');await page.getByLabel('موجودی کارتن لیبل کارتن',{exact:true}).selectOption('I-CL');assert.equal(await page.locator('body').evaluate(e=>e.scrollWidth<=innerWidth),true);await mkdir('output/production-package-20261027/packing-ui',{recursive:true});await page.screenshot({path:`output/production-package-20261027/packing-ui/carton-${width}.png`,fullPage:true});await page.getByRole('button',{name:'تکمیل کارتن و ورود محصول نهایی',exact:true}).click();await page.getByRole('status').getByText('کارتن تکمیل و فقط تعداد واقعی وارد محصول نهایی شد.').waitFor();assert.deepEqual(writes[1].materials,{C:'I-C',CL:'I-CL'});assert.equal(writes.length,2);assert.deepEqual(errors,[]);
  }catch(error){console.error(error);throw error;}finally{await browser.close();await server.close();}
 });
+
+test('parent refresh brings a new carton handoff into the open queue and preserves the current draft',{timeout:90000},async()=>{
+ const server=await startPushFixtureServer({dependencyEntries:['react','react-dom/client']});
+ const browser=await chromium.launch({headless:true,channel:'msedge'});
+ try{
+  const page=await browser.newPage();
+  const batch=id=>({packaging_batch_id:id,batchNo:id,productName:'محصول آزمایشی',finalLot:'LOT-'+id,declared_qty:3,received_qty:null,received_at:'',completed_at:'',recipe:{lines:[]}});
+  let available=[batch('FIRST')],reads=0;
+  await page.route('**/api/physical-packaging',async route=>{reads++;await route.fulfill({json:{batches:available,items:[],canRecord:true}});});
+  await page.goto(server.url+'/tests/fixtures/physical-packaging.html?refresh');
+  const queue=page.getByLabel('بچ آمادهٔ کارتن',{exact:true});
+  await queue.selectOption('FIRST');
+  const count=page.getByLabel('تعداد واقعی دریافت کارتن',{exact:true});
+  await count.fill('2');
+  available=[batch('FIRST'),batch('NEXT')];
+  await page.getByRole('button',{name:'تازه‌سازی عادی صفحه',exact:true}).click();
+  await queue.locator('option[value=NEXT]').waitFor({state:'attached',timeout:2500});
+  assert.equal(await queue.inputValue(),'FIRST');
+  assert.match(await count.inputValue(),/۲|2/);
+  assert.equal(reads,2);
+ }finally{await browser.close();await server.close();}
+});

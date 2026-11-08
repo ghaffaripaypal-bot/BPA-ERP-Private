@@ -1,23 +1,42 @@
 'use client';
 import {DraftForm,useDraftState,useDraftActions} from "./FormDraft";
 import {NumericInput} from './NumericInput';
-import {useEffect,useState,type ComponentType,type FormEvent} from 'react';
+import {useCallback,useEffect,useRef,useState,type ComponentType,type FormEvent} from 'react';
 import {operationFetch} from '../lib/operation-request.mjs';
 import {PHYSICAL_PACKAGING_VERSION} from '../lib/physical-packaging-policy.mjs';
 import {calculatePackagingConsumption} from '../lib/packaging-consumption.mjs';
 import {calculateHandoffLabelQuantity} from '../lib/assembly-label-handoff.mjs';
 import {OperationRecovery} from './OperationRecovery';
+import {requestJson} from '../lib/bounded-json-request.mjs';
 type Line={id:string;itemName:string;itemCode:string;catalogItemId?:string;unit:string;quantity:string};
 type Batch={packaging_batch_id:string;batchNo:string;productName:string;finalLot:string;declared_qty:number;received_qty:number|null;received_at:string;completed_at:string;discrepancy_reason:string;received_by_name:string;recipe:{lines:Line[];error?:string}};
 type Item={id:string;warehouseId:string;warehouseName:string;catalogItemId:string;catalogCode:string;itemName:string;lotNumber:string;unit:string;currentQty:number};
 type Data={batches:Batch[];items:Item[];canRecord:boolean};
 const initial:Data={batches:[],items:[],canRecord:false};
 const number=(v:number)=>Number(v).toLocaleString('fa-IR',{maximumFractionDigits:6});
-export function PhysicalPackagingPanel({currentUser,DatePicker,onChanged}:{currentUser:{id:string};DatePicker:ComponentType<any>;onChanged:()=>Promise<void>}){
+export function PhysicalPackagingPanel({currentUser,DatePicker,onChanged,refreshSignal}:{currentUser:{id:string};DatePicker:ComponentType<any>;onChanged:()=>Promise<void>;refreshSignal?:readonly unknown[]}){
  const [data,setData]=useState<Data>(initial),[batchId,setBatchId]=useDraftState("packaging:carton","batchId",''),[count,setCount]=useDraftState("packaging:carton","count",''),[reason,setReason]=useDraftState("packaging:carton","reason",''),[materials,setMaterials]=useDraftState<Record<string,string>>("packaging:carton","materials",{}),[error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
  const draftActions=useDraftActions('packaging:carton');
- const reload=async()=>{try{const response=await fetch('/api/physical-packaging',{cache:'no-store'}),value=await response.json();if(!response.ok)throw Error(value.error||'دریافت مراحل کارتن انجام نشد.');setData(value);}catch(e){setError(e instanceof Error?e.message:'دریافت اطلاعات انجام نشد.');}};
- useEffect(()=>{setData(initial);void reload();},[currentUser.id]);
+ const inFlight=useRef<AbortController|null>(null);
+ const [loadError,setLoadError]=useState('');
+ const reload=useCallback(async()=>{
+  inFlight.current?.abort();
+  const controller=new AbortController();
+  inFlight.current=controller;
+  try{
+   const value=await requestJson<Data>('/api/physical-packaging',{cache:'no-store',signal:controller.signal});
+   if(!controller.signal.aborted){setData(value);setLoadError('');}
+  }catch(e){
+   if(!controller.signal.aborted)setLoadError(e instanceof Error?e.message:'دریافت اطلاعات انجام نشد.');
+  }finally{
+   if(inFlight.current===controller)inFlight.current=null;
+  }
+ },[]);
+ useEffect(()=>{setData(initial);setLoadError('');},[currentUser.id]);
+ useEffect(()=>{
+  void reload();
+  return ()=>inFlight.current?.abort();
+ },[currentUser.id,refreshSignal,reload]);
  const batch=data.batches.find(b=>b.packaging_batch_id===batchId),lines=batch?.recipe.lines||[];
  let quantities:Record<string,number>={},planError='';
  if(batch?.received_at&&Number(batch.received_qty)>0)try{quantities=calculatePackagingConsumption(lines,Number(batch.received_qty)).quantities;for(const line of lines)if(quantities[line.id]===undefined)quantities[line.id]=calculateHandoffLabelQuantity(line,Number(batch.received_qty),data.items.map(i=>({id:i.catalogItemId,code:i.catalogCode,baseUnit:i.unit})),batch.productName).quantity;}catch(e){planError=e instanceof Error?e.message:'مصرف BOM معتبر نیست.';}
@@ -25,6 +44,7 @@ export function PhysicalPackagingPanel({currentUser,DatePicker,onChanged}:{curre
   try{const response=await operationFetch('/api/physical-packaging',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,flowVersion:PHYSICAL_PACKAGING_VERSION,batchId,receivedQty:count===''?null:Number(count),discrepancyReason:reason,completionDate:form.get('completionDate'),materials:batch.received_qty===0?{}:materials})},currentUser.id),value=await response.json();if(!response.ok)throw Error(value.error||'ثبت انجام نشد.');draftActions.commit();setMessage(action==='receive-carton'?'دریافت واقعی ثبت شد؛ اکنون کارتن و لیبل کارتن را تکمیل کنید.':'کارتن تکمیل و فقط تعداد واقعی وارد محصول نهایی شد.');setMaterials({});await reload();await onChanged();}catch(e){setError(e instanceof Error?e.message:'ثبت انجام نشد؛ اطلاعات فرم حفظ شد.');}finally{setBusy(false);}
  }
  return <section className="panel" aria-label="تحویل و تکمیل کارتن قوام‌زاده"><div className="panel-head"><div><h2>تحویل به قوام‌زاده و تکمیل کارتن</h2><p className="muted">دانش محصول لیبل‌خورده و جعبه‌شده را آماده می‌کند؛ قوام‌زاده دریافت واقعی را می‌شمارد، سپس کارتن و لیبل کارتن را از موجودی انبار خود مصرف می‌کند. QC مانع عملیات نیست.</p></div><button className="secondary" type="button" disabled={busy} onClick={()=>void reload()}>تازه‌سازی مراحل کارتن</button></div>
+ {loadError&&<p role="alert" className="notice error">{loadError}</p>}
  {error&&<p role="alert" className="notice error">{error}</p>}{message&&<p role="status" className="notice">{message}</p>}
  {data.canRecord&&['receive-carton','complete-carton'].map(action=><OperationRecovery key={action} endpoint="/api/physical-packaging" action={action} userId={currentUser.id} canCancel={data.canRecord} title={action==='receive-carton'?'نتیجه دریافت قبلی کارتن':'نتیجه تکمیل قبلی کارتن'} onResolved={async result=>{if(result.status==='committed'){draftActions.commit();setMaterials({});setError('');}await reload();await onChanged();}}/>)}
  {data.canRecord&&<DraftForm draftId="packaging:carton" onSubmit={submit}><div className="fields two"><label>بچ آمادهٔ تحویل یا تکمیل کارتن<select aria-label="بچ آمادهٔ کارتن" required value={batchId} disabled={busy} onChange={e=>{setBatchId(e.target.value);setCount('');setReason('');setMaterials({});setError('');}}><option value="">انتخاب محصول و لات</option>{data.batches.filter(b=>!b.completed_at).map(b=><option key={b.packaging_batch_id} value={b.packaging_batch_id}>{b.batchNo} · {b.productName} · لات {b.finalLot} · {number(b.declared_qty)} عدد</option>)}</select></label>
