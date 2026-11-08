@@ -48,7 +48,9 @@ export class SeparateDiskBackupStore {
 export async function readBackupReceiptCatalog(directory){
  let names;try{names=await fs.readdir(directory);}catch(e){if(e.code==='ENOENT')return[];throw e;}
  const result=[];
- for(const name of names.filter(n=>/^0\.(?:22\.\d+|23\.1)\.json$/.test(n)).sort().slice(-100)){
+ // Canonical semantic versions only; numeric prerelease identifiers cannot have leading zeroes.
+ const receiptName=/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(?:\+[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*)?\.json$/;
+ for(const name of names.filter(n=>receiptName.test(n)).sort().slice(-100)){
   const target=path.join(directory,name),stat=await fs.lstat(target);if(!stat.isFile()||stat.isSymbolicLink()||stat.size>65536)continue;
   let r;try{r=JSON.parse(await fs.readFile(target,'utf8'));}catch{continue;}
   const b=r.backup;if(r.verified!==true||r.version+'.json'!==name||!b?.restored||!/^full\/production\/predeploy-[a-zA-Z0-9._-]+\.bpaenc$/.test(b.key||'')||!Number.isSafeInteger(b.bytes)||b.bytes<=0||!/^[a-f0-9]{64}$/.test(b.sha256||'')||!Number.isFinite(Date.parse(r.at)))continue;

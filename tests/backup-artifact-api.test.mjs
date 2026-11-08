@@ -17,4 +17,27 @@ await t.test('stalled receipt read returns available metadata within the server 
  }finally{clearTimeout(timer);}
 });
 state.receipts=originalReceipts;
+await t.test('actual catalog current semantic versions can be downloaded with unchanged access and integrity guards',async()=>{
+ const {readBackupReceiptCatalog}=await import('../deployment/node-host/disk-backups.mjs');
+ const version='0.40.15',id='RELEASE-0_40_15';
+ await fs.writeFile(path.join(dir,version+'.json'),JSON.stringify({version,verified:true,at:'2026-11-09T00:00:00.000Z',backup:{restored:true,key:'full/production/predeploy-synthetic.bpaenc',bytes:bytes.length,sha256}}));
+ state.receipts={list:()=>readBackupReceiptCatalog(dir)};
+ const listing=await api.GET(new Request('http://copy/api/admin/backups'));
+ assert.ok((await listing.json()).fullHistory.some(row=>row.id===id&&row.downloadAvailable));
+ const response=await api.GET(new Request('http://copy/api/admin/backups?download='+id));
+ assert.equal(response.status,200);assert.deepEqual(Buffer.from(await response.arrayBuffer()),bytes);
+ state.user={id:'usr-azizi'};assert.equal((await api.GET(new Request('http://copy/api/admin/backups?download='+id))).status,403);
+ state.user={id:'usr-milad-zamani'};state.allow=false;assert.equal((await api.GET(new Request('http://copy/api/admin/backups?download='+id))).status,403);state.allow=true;
+ state.reader={read:async()=>Buffer.from('tampered')};assert.equal((await api.GET(new Request('http://copy/api/admin/backups?download='+id))).status,503);
+ state.reader={read:async()=>bytes};
+ for(const version of ['1.2.3','10.20.30-rc.1+build.01']){
+  await fs.writeFile(path.join(dir,version+'.json'),JSON.stringify({version,verified:true,at:'2026-11-09T00:00:00.000Z',backup:{restored:true,key:'full/production/predeploy-synthetic.bpaenc',bytes:bytes.length,sha256}}));
+  assert.equal((await api.GET(new Request('http://copy/api/admin/backups?download='+encodeURIComponent('RELEASE-'+version.replaceAll('.','_'))))).status,200);
+ }
+ for(const id of ['RELEASE-latest','RELEASE-01_2_3','RELEASE-1_2_3-01','RELEASE-1_2_3+']){
+  state.receipts={list:async()=>[{id,fileName:'full/production/predeploy-synthetic.bpaenc',bytes:bytes.length,sha256}]};
+  assert.equal((await api.GET(new Request('http://copy/api/admin/backups?download='+encodeURIComponent(id)))).status,404);
+ }
+ state.receipts=originalReceipts;
+});
 r=await api.GET(new Request('http://copy/api/admin/backups?download=FULL1'));assert.equal(r.status,200);assert.deepEqual(Buffer.from(await r.arrayBuffer()),bytes);r=await api.GET(new Request('http://copy/api/admin/backups?download=RELEASE-0_22_98'));assert.equal(r.status,200);assert.deepEqual(Buffer.from(await r.arrayBuffer()),bytes);state.user={id:'usr-azizi'};assert.equal((await api.GET(new Request('http://copy/api/admin/backups?download=FULL1'))).status,403);state.allow=false;assert.equal((await api.GET(new Request('http://copy/api/admin/backups'))).status,403);state.allow=true;state.user={id:'usr-milad-zamani'};state.reader={read:async()=>Buffer.from('tampered')};assert.equal((await api.GET(new Request('http://copy/api/admin/backups?download=FULL1'))).status,503);state.reader=undefined;assert.equal((await api.GET(new Request('http://copy/api/admin/backups?download=FULL1'))).status,503);assert.equal((await api.GET(new Request('http://copy/api/admin/backups?download=..%2Fsecret'))).status,404);assert.equal(db.database.prepare('SELECT total_changes() n').get().n,before);});

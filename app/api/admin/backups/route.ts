@@ -81,7 +81,8 @@ type ManualDriveBinding={copy:(item:{key:string;bytes:number;sha256:string})=>Pr
 function manualDrive(){return (env as unknown as {BPA_BACKUP_DRIVE?:ManualDriveBinding}).BPA_BACKUP_DRIVE;}
 async function findDownloadableBackup(id:string){
   const indexed=await findFullBackupDownload(getD1(),id);if(indexed)return indexed;
-  if(!/^RELEASE-0_22_\d+$/.test(id))return null;
+  // Receipt IDs encode each semantic-version dot as an underscore.
+  if(!/^RELEASE-(0|[1-9]\d*)_(0|[1-9]\d*)_(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:_(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(?:\+[0-9a-zA-Z-]+(?:_[0-9a-zA-Z-]+)*)?$/.test(id))return null;
   const receipts=(env as unknown as {BPA_BACKUP_RECEIPTS?:{list:()=>Promise<Array<{id:string;fileName:string;bytes:number;sha256?:string}>>}}).BPA_BACKUP_RECEIPTS;
   const row=(await receipts?.list()||[]).find(r=>r.id===id);
   return row&&/^[a-f0-9]{64}$/.test(row.sha256||'')?{key:row.fileName,bytes:row.bytes,sha256:row.sha256!}:null;
