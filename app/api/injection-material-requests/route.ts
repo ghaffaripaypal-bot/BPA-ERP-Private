@@ -1,6 +1,7 @@
 import {inputNumber} from '../../lib/locale-format.mjs';
 import { deliverInjectionMaterial, stockQuantity, shiftMass } from "../../lib/injection-material-delivery.mjs";
 import {injectionSourceOrderGuards} from '../../lib/injection-supply.mjs';
+import {injectionRequestColor} from '../../lib/injection-request-color.mjs';
 import { getD1 } from "../../../db";
 import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 
@@ -67,6 +68,10 @@ export async function POST(request: Request) {
       const material = await d1.prepare(`SELECT i.item_name as itemName, i.lot_number as lotNumber FROM inventory_items i
         JOIN warehouses w ON w.id = i.warehouse_id WHERE i.id = ? AND w.code = 'WH-RAW'`).bind(materialItemId).first<{ itemName: string; lotNumber: string }>();
       if (!material || requestedKg <= 0) return Response.json({ error: "ماده اولیه و وزن درخواستی معتبر الزامی است." }, { status: 400 });
+      const color = Object.hasOwn(payload, "colorWeightGrams")
+        ? injectionRequestColor(requestedKg, payload.colorWeightGrams)
+        : {colorWeightKg: amount(payload, "colorWeightKg"), colorPercent: amount(payload, "colorPercent")};
+      if (!color) return Response.json({error: "وزن رنگ به گرم باید عدد معتبر و نامنفی باشد."}, {status:400});
       const id = `IMR-${crypto.randomUUID().slice(0, 10).toUpperCase()}`; const requestNo = `MR-${String(Date.now()).slice(-9)}`;
       const insert=d1.prepare(`INSERT INTO injection_material_requests (id, request_no, request_date, machine_code, mold_code,
         part_name, material_item_id, material_name, material_lot, requested_kg, color_type, color_name, color_code,
@@ -74,7 +79,7 @@ export async function POST(request: Request) {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, requestNo,
         value(payload, "requestDate"), value(payload, "machineCode"), mold.code, mold.name,
         materialItemId, material.itemName, material.lotNumber, requestedKg, value(payload, "colorType"), value(payload, "colorName"),
-        value(payload, "colorCode"), amount(payload, "colorWeightKg"), amount(payload, "colorPercent"),
+        value(payload, "colorCode"), color.colorWeightKg, color.colorPercent,
         amount(payload, "dryingTemperature"), dryingMinutes, value(payload, "notes"), user.id, user.displayName);
       await d1.batch([...(program?[...injectionSourceOrderGuards(d1,[program.id]),d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_weekly_plans WHERE id=? AND status IN ('approved','in_progress') AND machine_code=? AND mold_code=?) THEN 1 ELSE json('INJECTION_SUPPLY_CONFLICT') END").bind(program.id,program.machine_code,program.mold_code)]:[]),insert,...(program?[d1.prepare('INSERT INTO injection_material_program_links(request_id,program_row_id,created_by_user_id,created_by_name) VALUES(?,?,?,?)').bind(id,program.id,user.id,user.displayName)]:[])]);
     } else {

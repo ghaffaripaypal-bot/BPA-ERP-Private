@@ -41,7 +41,18 @@ test('WH-04 actual warehouse filters: fresh all, chips, URL Back, invalid scope 
   assert.equal(new URL(p.url()).searchParams.get('stockQuery'),'ولو');assert.equal(new URL(p.url()).searchParams.get('foo'),'keep');assert.ok(!new URL(p.url()).searchParams.has('stockWarehouse'));
   assert.equal(await select.locator('option[value="B"]').count(),0);assert.ok(!(await p.locator('body').innerText()).includes('کلین‌روم آزمایشی'));
   assert.equal(await body.locator('tr').count(),1);assert.ok((await body.innerText()).includes('مونتاژ آزمایشی'));
-  assert.deepEqual(errors,[]);assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);await p.screenshot({path:out+`/warehouse-${width}.png`,fullPage:true});await p.close();
+  assert.deepEqual(errors,[]);assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);await p.screenshot({path:out+`/warehouse-${width}.png`,fullPage:true});
+  await p.goto(base+'?aliasFixture&stockWarehouse=A&stockQuery='+encodeURIComponent('رابط کوچک'));
+  const search=p.getByLabel('جست‌وجوی موجودی',{exact:true});await search.waitFor();
+  const connector=body.locator('tr').filter({hasText:'ES003'});await connector.waitFor();
+  const balance=async()=>Number((await connector.locator('td').nth(3).innerText()).replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٬,]/g,''));
+  assert.equal(await balance(),1540,'alias search must include all matching stock by warehouse, catalog and unit');
+  const aliasDownload=p.waitForEvent('download');await p.getByRole('button',{name:'خروجی Excel موجودی',exact:true}).click();await (await aliasDownload).saveAs(out+`/alias-${width}.xlsx`);
+  const aliasBook=XLSX.readFile(out+`/alias-${width}.xlsx`);const aliasRows=XLSX.utils.sheet_to_json(aliasBook.Sheets[aliasBook.SheetNames[0]]);assert.equal(aliasRows.length,4);assert.equal(aliasRows.reduce((n,r)=>n+r['موجودی'],0),1540);assert.equal(new Set(aliasRows.map(r=>r['انبار'])).size,1);
+  await search.fill('SHIFT-2');assert.equal(await balance(),500,'lot search must stay at the matching physical row');
+  await search.fill('SUPPLIER-3');assert.equal(await balance(),500,'supplier search must stay at the matching physical row');
+  await search.fill('ES003');assert.equal(await connector.count(),2,'catalog search must keep unlike units in separate rows');
+  await p.close();
  }
  await writeFile(out+'/checks.json',JSON.stringify({widths:[1440,390],synthetic:true,liveWrites:false,sameAccountScopeShrink:true,unrelatedUrlParameterPreserved:true,printCancelEventLifecycle:true,nativeOsPrintDialogTested:false},null,2));
 });

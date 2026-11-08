@@ -309,13 +309,15 @@ export function ModuleForm({
   }, [bomLines, activeRevision?.id,productName,products,revisions]);
   const readyStatisticsContext=useMemo(()=>readyPackagingStatisticsContext(products.find(product=>product.name===productName),selectedRecordMode),[products,productName,selectedRecordMode]);
   const readyPackagingStatistics=Boolean(readyStatisticsContext?.routes.length);
-  const [flowOptions,setFlowOptions]=useState<{productName:string;recordMode:string;active:boolean;strictModules?:boolean;definitionRevisionId?:string;schemaReady?:boolean;trace?:{sources:AssemblyTraceSource[];pairs:AssemblyTracePair[]};reusableSources?:Array<{itemId:string;receiptId:string;moduleName:string;available:number;label:string}>;referenceOptions?:Array<{id:string;recordId?:string;itemId?:string;name:string;quantity:number;label:string}>;routes:Array<{label:string;title:string;group:string;parts:string[];definitionId?:string;kind?:string;references?:string[];reusePredecessor?:string;printingParts?:Array<{code:string;name:string}>}>}>({productName:'',recordMode:'',active:false,routes:[]});
+  const [flowOptions,setFlowOptions]=useState<{productName:string;recordMode:string;active:boolean;strictModules?:boolean;definitionRevisionId?:string;schemaReady?:boolean;trace?:{sources:AssemblyTraceSource[];pairs:AssemblyTracePair[]};reusableSources?:Array<{itemId:string;receiptId:string;moduleName:string;available:number;label:string}>;referenceOptions?:Array<{id:string;recordId?:string;itemId?:string;name:string;quantity:number;label:string}>;routes:Array<{label:string;title:string;group:string;parts:string[];definitionId?:string;kind?:string;observationOnly?:boolean;references?:string[];reusePredecessor?:string;printingParts?:Array<{code:string;name:string}>}>}>({productName:'',recordMode:'',active:false,routes:[]});
   const [flowRefresh,setFlowRefresh]=useState(0);
   const [flowError,setFlowError]=useState('');
   useEffect(()=>{let cancelled=false;setFlowError('');setFlowOptions(current=>current.productName===productName&&current.recordMode===selectedRecordMode?current:{productName,recordMode:selectedRecordMode,active:false,routes:[]});if(!productName||isSupportActivity)return;fetch('/api/module-records?optionsFor='+encodeURIComponent(productName)+(statisticsOnly?'&recordMode='+RECORD_MODE_STATISTICS:''),{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||'دریافت مسیر ماژول انجام نشد.');if(!cancelled)setFlowOptions({...d,productName,recordMode:selectedRecordMode});}).catch(e=>{if(!cancelled)setFlowError(e.message);});return()=>{cancelled=true;};},[productName,isSupportActivity,selectedRecordMode,statisticsOnly,flowRefresh]);
   // Old-product routes must never drive selection during the new product's render.
   const productFlowOptions=flowOptions.productName===productName&&flowOptions.recordMode===selectedRecordMode?flowOptions:null;
-  const selectedDefinition=productFlowOptions?.routes.find(r=>r.label===module&&r.definitionId);
+  const selectedRoute=productFlowOptions?.routes.find(r=>r.label===module);
+  const selectedDefinition=selectedRoute?.definitionId?selectedRoute:undefined;
+  const assemblyObservation=statisticsOnly&&Boolean(selectedRoute?.observationOnly);
   useEffect(()=>{
     const pending=pendingDraftFields.current;
     if(!pending||pending.product!==productName||pending.module!==module||!productFlowOptions?.active)return;
@@ -682,7 +684,7 @@ export function ModuleForm({
           {savedId&&<div className="module-save-receipt" role="status"><strong>فرم ثبت شد · {savedId}</strong>{statisticsOnly&&(savedConsumption!==undefined?<ProductionConsumptionStatus record={{consumption:savedConsumption}}/>:<p>وضعیت مصرف را از رسید موجود در سوابق بررسی کنید.</p>)}{refreshWarning&&<p>{refreshWarning}</p>}</div>}
           {error&&<div className="form-error" role="alert">{readableError(error)}</div>}
           <FormReview issues={reviewIssues} formRef={draftForm} busy={saving}/>
-          {statisticsOnly&&<p className="form-hint">{readyPackagingStatistics?'این ثبت فقط آمار بسته‌بندی است؛ عملیات و مصرف واقعی در بخش بسته‌بندی انجام می‌شود.':selectedDefinition?selectedDefinition.kind==='qc'?'این آزمون کنترل کیفیت فقط نتیجه و مرجع را ثبت می‌کند و مصرف یا خروجی موجودی ندارد.':'ورودی‌های مستقیم همین ماژول مصرف و خروجی نیمه‌ساخته ثبت می‌شود؛ کمبود موجودی ثبت را متوقف می‌کند و مقدار کسری نمایش داده می‌شود.':'اگر مواد کافی باشد، مصرف واقعی هم ثبت می‌شود؛ در صورت کمبود فقط آمار ذخیره می‌شود.'}</p>}
+          {statisticsOnly&&<p className="form-hint">{readyPackagingStatistics?'این ثبت فقط آمار بسته‌بندی است؛ عملیات و مصرف واقعی در بخش بسته‌بندی انجام می‌شود.':assemblyObservation?'فقط آمار مرحله ثبت می‌شود و گردش انبار ندارد.':selectedDefinition?selectedDefinition.kind==='qc'?'این آزمون کنترل کیفیت فقط نتیجه و مرجع را ثبت می‌کند و مصرف یا خروجی موجودی ندارد.':'ورودی‌های مستقیم همین ماژول مصرف و خروجی نیمه‌ساخته ثبت می‌شود؛ کمبود موجودی ثبت را متوقف می‌کند و مقدار کسری نمایش داده می‌شود.':'اگر مواد کافی باشد، مصرف واقعی هم ثبت می‌شود؛ در صورت کمبود فقط آمار ذخیره می‌شود.'}</p>}
           <fieldset disabled={saving} className="module-fields">
           {draftNotice && <div className="notice" role="status">{draftNotice}</div>}
           {draftAvailable && <div className="notice module-draft-actions"><span>پیش‌نویس ذخیره‌شده دارید.</span> <button type="button" className="secondary" onClick={restoreDraft}>بازیابی پیش‌نویس</button> <button type="button" className="secondary red-text" onClick={() => void deleteDraft()}>حذف پیش‌نویس</button></div>}
@@ -1041,7 +1043,7 @@ export function ModuleForm({
             ＋ افزودن ردیف مرجوعی
           </button>
           </>}
-          {!isSupportActivity && <section aria-label="ضایعات قطعات ماژول" data-review-target="module-waste" tabIndex={-1}>
+          {!isSupportActivity && !assemblyObservation && <section aria-label="ضایعات قطعات ماژول" data-review-target="module-waste" tabIndex={-1}>
             <h3>ضایعات به تفکیک قطعه</h3>
             {!statisticsOnly && STAPLER_STAGES.find(stage => stage.name === module)?.inputs.filter(input => input.kind === "reusable").map(input => <p className="form-hint" key={input.name}>{input.name}: ابزار گردشی خط است؛ مصرف استاندارد صفر و کسر موجودی فقط بابت ضایعات ثبت‌شده انجام می‌شود.</p>)}
             <p className="form-hint">{readyPackagingStatistics?'این ثبت فقط آمار بسته‌بندی است؛ عملیات و مصرف واقعی در بخش بسته‌بندی انجام می‌شود.':statisticsOnly?'ضایعات همراه آمار ثبت می‌شوند؛ مصرف واقعی فقط با مسیر معتبر و موجودی کامل، یک‌باره ثبت می‌شود.':/کلیپس/.test(productName)?'ضایعات ورودی مرحله و بلیستر، تایوک و گریدپیپر همین سایز قابل ثبت است؛ مقدار ضایعات از موجودی واقعی مونتاژ کسر می‌شود.':'هر ردیف، تعداد قطعه ضایع‌شده همین ماژول است؛ با تعداد ماژول‌های تولیدشده جمع نمی‌شود و مرجوعی مرحله قبل نیست.'}</p>

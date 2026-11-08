@@ -1,3 +1,4 @@
+import {isAssemblyStatisticsObservation} from './assembly-statistics-observations.mjs';
 import {isReadyProduct,readyProductCodes} from './ready-product-identity.mjs';
 import {readyPackagingStatisticsContext,isReadyPackagingStatisticsManager} from './ready-packaging-statistics.mjs';
 import {assemblyConversionStatements,AssemblyInputAuthorityError} from './assembly-flow.mjs';
@@ -47,6 +48,10 @@ export async function optionalConsumptionStatements(db,user,p){
   const context=readyPackagingStatisticsContext(readyModuleProduct,'statistics_only');
   if(!context?.routes.some(row=>row.label===p.moduleName)||p.actualConsumptionSource||(p.wasteRows||[]).length)throw Object.assign(Error('آمار بسته‌بندی محصول آماده معتبر نیست.'),{status:400});
   status='not_required';reason='ready_product_packaging_statistics';sourceKind='ready_product_packaging_statistics';sourceId='';message='این ثبت فقط آمار بسته‌بندی است؛ عملیات و مصرف واقعی در بخش بسته‌بندی انجام می‌شود';
+ }
+ else if(p.sourceType==='module'&&isAssemblyStatisticsObservation(p.productName,p.moduleName)){
+  if(p.actualConsumptionSource)throw Object.assign(Error('این آمار ماژول منبع مصرف ندارد.'),{status:400});
+  status='not_required';reason='assembly_statistics_observation';sourceKind='assembly_statistics_observation';sourceId='';message='فقط آمار مرحله ثبت شد؛ گردش انبار ندارد';
  }
  else if(p.sourceType==='workflow'){
   const product=await db.prepare('SELECT code FROM products WHERE id=? AND is_active=1').bind(p.productId).first();

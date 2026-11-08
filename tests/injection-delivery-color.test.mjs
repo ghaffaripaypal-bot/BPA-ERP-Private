@@ -29,3 +29,36 @@ test('stock or request race and downstream movement failure roll back whole deli
 test('exact decimal mass shifts and remainder preserve the original delivery receipt',async()=>{assert.equal(shiftMass(1.001,3),1001);assert.equal(stockQuantity(250,'kg'),0.25);const api=await setup();await post(api);db.exec('UPDATE injection_material_requests SET consumed_kg=1');assert.equal((await post(api,{action:'return-remainder',id:'req'})).status,201);assert.equal(qty('mat'),9000);assert.equal((await post(api)).status,200);assert.equal(qty('mat'),9000);assert.equal(qty('color'),1.75);});
 test('legacy delivery is unknown color and cannot be overwritten; permissions and reads are safe',async()=>{const api=await setup();denied=true;assert.equal((await post(api)).status,403);denied=false;db.exec("UPDATE injection_material_requests SET status='delivered',delivered_kg=3");const before=db.prepare('SELECT total_changes() n').get().n;const response=await api.GET(new Request('http://test/api'));const r=(await response.json()).requests[0];assert.equal(r.deliveredColorGrams,null);assert.equal(r.deliveredKg,3);assert.equal(db.prepare('SELECT total_changes() n').get().n,before);assert.equal((await post(api)).status,409);assert.equal(qty('mat'),10000);});
 test('host additive initializer runs twice and keeps legacy request values',async()=>{await setup();const local=new DatabaseSync(':memory:');for(const f of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.+\.sql$/.test(f)&&f<'0082').sort())local.exec(readFileSync(new URL('drizzle/'+f,root),'utf8'));local.exec("INSERT INTO injection_material_requests(id,request_no,request_date,machine_code,material_item_id,material_name,requested_kg,delivered_kg,status,requested_by_user_id,requested_by_name) VALUES('legacy','old','','','','',4,3,'delivered','','')");const server=readFileSync(new URL('deployment/node-host/server.mjs',root),'utf8');const source=server.slice(server.indexOf(' const injectionColumns='),server.indexOf('\n}).immediate();',server.indexOf(' const injectionColumns=')));const apply=new Function('DB',source);apply({database:local});apply({database:local});const r=local.prepare('SELECT * FROM injection_material_requests').get();assert.equal(r.delivered_kg,3);assert.equal(r.delivered_color_grams,null);local.close();});
+
+test('new material request derives color percent from Persian gram input and preserves existing kg rows', async () => {
+  const api = await setup();
+  db.exec("INSERT INTO master_definitions(id,category,code,name,is_active) VALUES('mold-test','mold','M1','قالب آزمون',1)");
+  const create = {action:'create', machineCode:'M', moldCode:'M1', materialItemId:'mat', requestedKg:'۵'};
+  const response = await post(api, {...create, colorType:'نرم‌کننده', colorWeightGrams:'۱۲۵٫۵', colorWeightKg:99, colorPercent:99});
+  assert.equal(response.status, 201, await response.clone().text());
+  const saved = db.prepare("SELECT color_type AS type,color_weight_kg AS kg,color_percent AS percent FROM injection_material_requests WHERE id<>'req'").get();
+  assert.equal(saved.type, 'نرم‌کننده');
+  assert.equal(saved.kg, 0.1255);
+  assert.ok(Math.abs(saved.percent - 2.51) < 1e-12);
+  const prior = db.prepare("SELECT color_weight_kg AS kg FROM injection_material_requests WHERE id='req'").get();
+  assert.equal(prior.kg, 0.8);
+  assert.equal((await post(api, {...create, colorWeightKg:0.2, colorPercent:7})).status, 201);
+  assert.equal(db.prepare('SELECT color_percent AS n FROM injection_material_requests WHERE color_weight_kg=0.2').get().n, 7);
+  assert.equal(qty('color'), 2);
+});
+
+test('new gram input rejects invalid values before writes and accepts an optional blank', async () => {
+  const api = await setup();
+  db.exec("INSERT INTO master_definitions(id,category,code,name,is_active) VALUES('mold-test','mold','M1','قالب آزمون',1)");
+  const create = {action:'create', machineCode:'M', moldCode:'M1', materialItemId:'mat', requestedKg:5};
+  const before = db.prepare('SELECT total_changes() AS n').get().n;
+  for (const invalid of ['-1', 'نامعتبر', true, null, '1e400']) {
+    const response = await post(api, {...create, colorWeightGrams:invalid});
+    assert.equal(response.status, 400, String(invalid));
+  }
+  assert.equal(db.prepare('SELECT total_changes() AS n').get().n, before);
+  assert.equal((await post(api, {...create, colorWeightGrams:''})).status, 201);
+  const saved = db.prepare("SELECT color_weight_kg AS kg,color_percent AS percent FROM injection_material_requests WHERE id<>'req'").get();
+  assert.equal(saved.kg, 0);
+  assert.equal(saved.percent, 0);
+});

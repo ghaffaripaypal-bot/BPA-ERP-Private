@@ -1039,24 +1039,35 @@ export function WarehouseView({
       return row;
     });
   const normalizedStockQuery = normalizeSelectSearch(stockQuery);
-  const visibleStockItems = (activeSection === "stock" ? items : []).filter(
-    (item) =>
-      (stockWarehouseId === "all" || item.warehouseId === stockWarehouseId) &&
-      (!normalizedStockQuery ||
-        [
-          item.itemName,
-          item.barcode,
-          item.lotNumber,
-          item.supplier,
-          catalogById.get(item.catalogItemId)?.code || "",
-        ].some((value) =>
-          normalizeSelectSearch(value).includes(normalizedStockQuery),
-        )),
+  const stockGroupKey = (item: InventoryItem) => JSON.stringify([
+    item.warehouseId,
+    item.catalogItemId || null,
+    item.catalogItemId ? '' : item.itemName,
+    item.unit,
+  ]);
+  const scopedStockItems = (activeSection === "stock" ? items : []).filter(
+    item => stockWarehouseId === "all" || item.warehouseId === stockWarehouseId,
   );
+  const matchesStockQuery = (value: string | undefined) =>
+    normalizeSelectSearch(value).includes(normalizedStockQuery);
+  const matchingStockGroups = new Set<string>();
+  if (normalizedStockQuery) {
+    for (const item of scopedStockItems) {
+      const catalog = catalogById.get(item.catalogItemId);
+      if ([item.itemName, catalog?.name, catalog?.code].some(matchesStockQuery)) {
+        matchingStockGroups.add(stockGroupKey(item));
+      }
+    }
+  }
+  // Item names identify the whole stock group; lot, barcode and supplier identify physical rows.
+  const visibleStockItems = normalizedStockQuery
+    ? scopedStockItems.filter(item => matchingStockGroups.has(stockGroupKey(item)) ||
+      [item.barcode, item.lotNumber, item.supplier].some(matchesStockQuery))
+    : scopedStockItems;
   const stockSummaryRows = Array.from(
     visibleStockItems
       .reduce((groups, item) => {
-        const key = `${item.warehouseId}:${item.catalogItemId || item.itemName}`;
+        const key = stockGroupKey(item);
         const current = groups.get(key) || {
           ...item,
           currentQty: 0,
@@ -2381,7 +2392,7 @@ export function WarehouseView({
           {!!stockQuery && <button type="button" className="secondary" aria-label="حذف فیلتر جست‌وجوی موجودی" onClick={() => setStockQuery("")}>جست‌وجو: {stockQuery} ×</button>}
           {(!!stockQuery || stockWarehouseId !== "all") && <button type="button" className="secondary" onClick={clearStockFilters}>نمایش همه انبارهای مجاز</button>}
         </div>
-        <CollectionFilterStatus resultCount={sortedStockItems.length} loadedCount={new Set(items.map(item=>`${item.warehouseId}:${item.catalogItemId||item.itemName}`)).size} recordLabel="کالا در انبار" active={!!stockQuery||stockWarehouseId!=="all"} onClear={clearStockFilters}/>
+        <CollectionFilterStatus resultCount={sortedStockItems.length} loadedCount={new Set(items.map(stockGroupKey)).size} recordLabel="کالا در انبار" active={!!stockQuery||stockWarehouseId!=="all"} onClear={clearStockFilters}/>
       </article>}
       {activeSection === "suggestions" && <article className="panel table-panel warehouse-history">
         <div className="panel-head">
@@ -2477,7 +2488,7 @@ export function WarehouseView({
                   const suppliers = Array.from(item.suppliers.entries());
                   return (
                     <tr
-                      key={`${item.warehouseId}-${item.catalogItemId || item.id}`}
+                      key={stockGroupKey(item)}
                     >
                       <td>
                         <b>

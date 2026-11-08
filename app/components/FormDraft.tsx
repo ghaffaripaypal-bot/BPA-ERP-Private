@@ -56,14 +56,14 @@ function applyNative(form:HTMLFormElement,saved:Record<string,any>) {
   field.dispatchEvent(new Event(field instanceof HTMLSelectElement?'change':'input',{bubbles:true}));
  }
 }
-export const DraftForm=forwardRef<HTMLFormElement,ComponentPropsWithoutRef<'form'>&{draftId:string}>(function DraftForm({draftId,children,onInputCapture,onChangeCapture,onClickCapture,...props},forwardedRef){
+export const DraftForm=forwardRef<HTMLFormElement,ComponentPropsWithoutRef<'form'>&{draftId:string;migrateNativeDraft?:(values:Record<string,unknown>)=>Record<string,unknown>}>(function DraftForm({draftId,migrateNativeDraft,children,onInputCapture,onChangeCapture,onClickCapture,...props},forwardedRef){
  const store=useStore(draftId),formRef=useRef<HTMLFormElement|null>(null),restored=useRef(false),timer=useRef<ReturnType<typeof setTimeout>|null>(null),files=useRef<Record<string,File[]>>({});
  const [fileRestored,setFileRestored]=useState(false),[fileError,setFileError]=useState('');
  useSyncExternalStore(store?.subscribe||emptySubscribe,store?.version||zero,zero);
  const ref=useCallback((form:HTMLFormElement|null)=>{formRef.current=form;if(typeof forwardedRef==='function')forwardedRef(form);else if(forwardedRef)forwardedRef.current=form;},[forwardedRef]);
  useEffect(()=>{const form=formRef.current;if(!store||!form)return;restored.current=false;
   let generation=store.generation();let pending:Record<string,any>={},applying=false,restoreTimer:ReturnType<typeof setTimeout>|null=null;
-  const restore=()=>{restoreTimer=null;if(generation!==store.generation()){generation=store.generation();pending={};restored.current=true;return;}if(!restored.current&&Object.keys(store.native()).length){pending={...store.native()};restored.current=true;}if(!Object.keys(pending).length)return;applying=true;applyNative(form,pending);applying=false;form.dispatchEvent(new Event('bpa:form-unsaved',{bubbles:true}));};
+  const restore=()=>{restoreTimer=null;if(generation!==store.generation()){generation=store.generation();pending={};restored.current=true;return;}if(!restored.current&&Object.keys(store.native()).length){const saved={...store.native()};pending=migrateNativeDraft?migrateNativeDraft(saved):saved;restored.current=true;}if(!Object.keys(pending).length)return;applying=true;applyNative(form,pending);applying=false;form.dispatchEvent(new Event('bpa:form-unsaved',{bubbles:true}));};
   const scheduleRestore=()=>{if(!restoreTimer)restoreTimer=setTimeout(restore,0);};
   const unsubscribe=store.subscribe(scheduleRestore),observer=new MutationObserver(scheduleRestore);observer.observe(form,{subtree:true,childList:true,attributes:true,attributeFilter:['disabled']});scheduleRestore();
   const touched=(event:Event)=>{if(applying)return;const field=event.target as HTMLInputElement;if(field?.name){delete pending[field.name];delete pending[`${field.name}:${field.value}`];}};form.addEventListener('input',touched,true);form.addEventListener('change',touched,true);
@@ -75,7 +75,7 @@ export const DraftForm=forwardRef<HTMLFormElement,ComponentPropsWithoutRef<'form
   const unload=()=>{if(timer.current){clearTimeout(timer.current);timer.current=null;store.setNative(nativeValues(form));}};
   window.addEventListener('pagehide',unload);
   return()=>{active=false;form.removeEventListener('bpa:form-draft-cleared',invalidate);form.removeEventListener('bpa:form-context-replacing',replacing);unsubscribe();observer.disconnect();if(restoreTimer)clearTimeout(restoreTimer);form.removeEventListener('input',touched,true);form.removeEventListener('change',touched,true);unload();form.removeEventListener('bpa:form-committed',committed);window.removeEventListener('pagehide',unload);};
- },[store]);
+ },[store,migrateNativeDraft]);
  // Capture must not notify React: it runs before React's controlled-input handler.
  const save=()=>{if(!store||!formRef.current)return;store.edit();if(timer.current)clearTimeout(timer.current);timer.current=setTimeout(()=>{timer.current=null;if(formRef.current)store.setNative(nativeValues(formRef.current));},0);};
  const saveFile=(target:EventTarget)=>{if(!store||!(target instanceof HTMLInputElement)||target.type!=='file'||target.closest('[data-no-draft]')||credentialField(target.name))return;const list=Array.from(target.files||[]),inputs=Array.from(formRef.current?.querySelectorAll('input[type=file]')||[]),key=target.name||`file-${inputs.indexOf(target)}`;files.current={...files.current,[key]:list};const saveGeneration=store.generation();void writeDraftFiles(store.key,files.current).then(()=>{if(saveGeneration!==store.generation())return;store.set('__files',Object.fromEntries(Object.entries(files.current).map(([id,items])=>[id,items.map(file=>({name:file.name,size:file.size,type:file.type}))])));setFileError('');}).catch(()=>setFileError('ذخیرهٔ فایل پیش‌نویس ممکن نشد؛ فرم را نبندید و فایل را نگه دارید.'));};

@@ -27,7 +27,7 @@ export function requestStockLabel(item) {
  return /پین پلی.?کربنات/.test(name)?`${name} — پین PC`: /شفت پلی.?کربنات/.test(name)?`${name} — شفت PC`:name;
 }
 
-export const supportActivities=['نظافت','پلیسه‌گیری','تزریق','دمونتاژ کانولا','دمونتاژ ماندرن','اصلاح پک‌های مرجوعی','دمونتاژ فک فلزی','جا انداختن کارتریج فک دمونتاژی'];
+export const supportActivities=['نظافت','پلیسه‌گیری','تزریق','دمونتاژ کانولا','دمونتاژ ماندرن','اصلاح پک‌های مرجوعی','دمونتاژ فک فلزی','جا انداختن کارتریج فک دمونتاژی','سایر'];
 export const supportWorkRequired=name=>['پلیسه‌گیری','اصلاح پک‌های مرجوعی','دمونتاژ فک فلزی','جا انداختن کارتریج فک دمونتاژی'].includes(name);
 export const disassemblyActivity=name=>['دمونتاژ کانولا','دمونتاژ ماندرن'].includes(name);
 export function validateModuleOperation(input,counts,{allowLegacySupport=false,productName=counts.productName??input.productName??'',allowLegacyLeakTests=false}={}) {

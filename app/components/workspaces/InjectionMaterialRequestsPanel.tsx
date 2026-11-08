@@ -2,7 +2,8 @@
 import {DraftForm} from "../FormDraft";
 import {markFormCommitted} from "../../lib/form-draft-events.mjs";
 import {NumericInput} from '../NumericInput';
-import {formatBusinessDate} from '../../lib/locale-format.mjs';
+import {formatBusinessDate,formatLocalNumber} from '../../lib/locale-format.mjs';
+import {injectionRequestColor,migrateInjectionColorDraft} from '../../lib/injection-request-color.mjs';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
 import {ReportSourceLink} from '../../components/ReportSourceLink';
@@ -202,6 +203,8 @@ export function InjectionMaterialRequestsPanel({
   const [deliveryRow,setDeliveryRow]=useState<InjectionMaterialRequest|null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [colorWeights, setColorWeights] = useState({requestedKg:'', colorWeightGrams:''});
+  const colorPercent = injectionRequestColor(colorWeights.requestedKg, colorWeights.colorWeightGrams)?.colorPercent;
   const canCreate =
     (currentUser.roleTitle.includes("تزریق") ||
       currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser)) &&
@@ -253,8 +256,7 @@ export function InjectionMaterialRequestsPanel({
           colorType: form.get("colorType"),
           colorName: form.get("colorName"),
           colorCode: form.get("colorCode"),
-          colorWeightKg: form.get("colorWeightKg"),
-          colorPercent: form.get("colorPercent"),
+          colorWeightGrams: form.get("colorWeightGrams"),
           dryingTemperature: form.get("dryingTemperature"),
           dryingDurationHours: form.get("dryingDurationHours"),
           notes: form.get("notes"),
@@ -352,7 +354,15 @@ export function InjectionMaterialRequestsPanel({
       </div>
       {deliveryRow&&<InjectionMaterialDeliveryDialog key={deliveryRow.id} row={deliveryRow} materials={materials} userId={currentUser.id} onClose={()=>setDeliveryRow(null)} onCommitted={load}/>}
       {canCreate && (
-        <DraftForm draftId="injection:material-request:new" className="warehouse-form" onSubmit={submit}>
+        <DraftForm draftId="injection:material-request:new" migrateNativeDraft={migrateInjectionColorDraft} className="warehouse-form" onSubmit={submit}
+          onReset={()=>setColorWeights({requestedKg:'', colorWeightGrams:''})}
+          onInput={event=>{
+            const field = event.target;
+            if (!(field instanceof HTMLInputElement)) return;
+            if (field.name !== 'requestedKg' && field.name !== 'colorWeightGrams') return;
+            const {name, value} = field;
+            setColorWeights(previous=>({...previous, [name]:value}));
+          }}>
           <label>ردیف برنامهٔ تأییدشدهٔ تزریق<select name="programRowId" onChange={e=>{const p=programOptions.find(p=>p.id===e.target.value),f=e.currentTarget.form;if(p&&f){const machine=f.elements.namedItem("machineCode") as HTMLSelectElement|null,mold=f.elements.namedItem("moldCode") as HTMLSelectElement|null;if(machine)machine.value=p.machineCode;if(mold)mold.value=p.moldCode;}}}><option value="">انتخاب برنامه؛ درخواست قدیمیِ مستقل فقط بدون برنامهٔ متصل مجاز است</option>{programOptions.map(p=><option key={p.id} value={p.id}>{p.machineCode} · {p.partName} · {formatBusinessDate(p.startDate)} تا {formatBusinessDate(p.endDate)}</option>)}</select></label>
           <div className="fields four">
             <JalaliDatePicker
@@ -418,6 +428,7 @@ export function InjectionMaterialRequestsPanel({
                 <option value="">بدون رنگ</option>
                 <option>پیگمنت</option>
                 <option>مستربچ</option>
+                <option>نرم‌کننده</option>
               </select>
             </label>
             <label>
@@ -439,12 +450,12 @@ export function InjectionMaterialRequestsPanel({
               <input name="colorCode" />
             </label>
             <label>
-              وزن رنگ kg
-              <NumericInput name="colorWeightKg" type="number" min="0" step="0.001" />
+              وزن رنگ (گرم)
+              <NumericInput name="colorWeightGrams" type="number" min="0" step="any" />
             </label>
             <label>
-              درصد رنگ
-              <NumericInput name="colorPercent" type="number" min="0" step="0.01" />
+              درصد نسبت به وزن مادهٔ درخواستی
+              <output aria-label="درصد نسبت به وزن مادهٔ درخواستی">{colorPercent===undefined?'—':`${formatLocalNumber(colorPercent)}٪`}</output>
             </label>
             <label>
               دمای خشک‌کن °C
@@ -509,7 +520,7 @@ export function InjectionMaterialRequestsPanel({
                     <small className="table-subline">رنگ تحویلی: {row.deliveredColorGrams==null?"نامشخص":`${formatNumber(row.deliveredColorGrams)} گرم`}</small>
                     {row.deliveredColorItemId&&<small className="table-subline">{row.deliveredColorName} · Lot {row.deliveredColorLot||"—"}</small>}
                     <small className="table-subline">
-                      {row.colorPercent ? `${row.colorPercent}%` : ""}
+                      {row.colorPercent ? `${formatLocalNumber(row.colorPercent)}٪` : ""}
                     </small>
                   </td>
                   <td>

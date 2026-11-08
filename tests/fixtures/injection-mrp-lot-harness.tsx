@@ -2,6 +2,7 @@ import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {MaterialNeedsWorkspace} from '../../app/page';
 import {InjectionMaterialRequestsPanel} from '../../app/components/workspaces/InjectionMaterialRequestsPanel';
+import {FormDraftProvider} from '../../app/components/FormDraft';
 import {WarehouseView} from '../../app/components/workspaces/WarehouseView';
 import '../../app/globals.css';
 import '../../app/release-theme.css';
@@ -18,10 +19,12 @@ const calls:{url:string;method:string;payload?:any;key?:string}[]=[];(window as 
 let deliveryCount=0,mrpCount=0;
 window.fetch=async(input,init)=>{const url=String(input),method=init?.method||'GET',payload=init?.body?JSON.parse(String(init.body)):undefined,key=new Headers(init?.headers).get('Idempotency-Key')||'';calls.push({url,method,payload,key});
  if(url.includes('master-definitions'))return Response.json({definitions:[]});
+ if(url==='/api/injection-material-requests'&&method==='POST'&&payload.action==='create')return Response.json({requests:[request,history],materials},{status:201});
  if(url==='/api/injection-material-requests'&&method==='POST'){deliveryCount++;Object.assign(request,{status:'delivered',deliveredKg:Number(payload.deliveredKg),deliveredColorGrams:Number(payload.deliveredColorGrams),deliveredColorItemId:payload.colorItemId,deliveredColorName:'رنگ واقعی',deliveredColorLot:'COLOR-LOT'});if(deliveryCount===1)throw Error('قطع ارتباط آزمایشی پس از ثبت؛ دوباره تلاش کنید.');return Response.json({requests:[request,history],materials},{status:200,headers:{'Idempotency-Key':key,'Idempotency-Status':'replayed'}});}
  if(url==='/api/injection-material-requests')return Response.json({requests:[request,history],materials});
  if(url==='/api/material-needs'){mrpCount++;if(mrpCount===1)return Response.json({error:'دریافت آزمایشی ناموفق؛ تلاش مجدد کنید.'},{status:503});return Response.json({canReserve:false,actorId:user.id,supplyOrders:[{id:'O',orderCode:'DT-TEST',productName:'محصول آزمون',bomRevisionId:'rev',bomRevisionNo:1,remainingTarget:100,lines:[{catalogItemId:'cat',itemCode:'REAL-CODE',itemName:'قطعه آزمون',unit:'عدد',required:200,moduleOffset:0,rawRequired:200,allocated:35,stock:35,reserved:0,shortage:165}],issues:[]}],plans:[{id:'plan',planCode:'PLAN-TEST',productName:'محصول آزمون',targetCount:100,status:'active'}],products:[{id:'prod',code:'PROD-TEST',name:'محصول آزمون',isActive:1}],revisions:[{id:'rev',productId:'prod',revisionNo:1,status:'active'}],lines:[{id:'line',bomRevisionId:'rev',section:'بخش',itemName:'قطعه آزمون',itemCode:'REAL-CODE',catalogItemId:'cat',quantity:'2',unit:'عدد'}],items,catalogItems,stockScope:'permitted-active-warehouses'});}
  if(url==='/api/warehouses'&&method==='POST')return Response.json({warehouses,items,catalogItems,movements:[]});
  return Response.json({error:'مسیر خارج از دامنهٔ آزمون: '+url},{status:403});
 };
-createRoot(document.getElementById('root')!).render(<main dir="rtl" className="content">{mode==='injection'?<InjectionMaterialRequestsPanel {...{currentUser:user} as any}/>:mode==='mrp'?<MaterialNeedsWorkspace canCreatePurchase={false} onOpenPurchase={()=>{}}/>:<WarehouseView {...{currentUser:user,users:[user],warehouses,items,catalogItems,movements:[],workflowRecords:[],accesses:[],permissions:{canManage:false,canMove:true,recordWarehouseIds:['raw']},initialMovementType:'out',activeSection:'out',onChanged:()=>{}} as any}/>}</main>);
+const operator={...user,id:'injection-operator-fixture',roleTitle:'اپراتور تزریق',permissions:[...user.permissions,{viewId:'forms',canView:1,canRecord:1,canEdit:0,canApprove:0}]};
+createRoot(document.getElementById('root')!).render(<main dir="rtl" className="content">{mode==='request'?<FormDraftProvider userId={operator.id}><InjectionMaterialRequestsPanel {...{currentUser:operator} as any}/></FormDraftProvider>:mode==='injection'?<InjectionMaterialRequestsPanel {...{currentUser:user} as any}/>:mode==='mrp'?<MaterialNeedsWorkspace canCreatePurchase={false} onOpenPurchase={()=>{}}/>:<WarehouseView {...{currentUser:user,users:[user],warehouses,items,catalogItems,movements:[],workflowRecords:[],accesses:[],permissions:{canManage:false,canMove:true,recordWarehouseIds:['raw']},initialMovementType:'out',activeSection:'out',onChanged:()=>{}} as any}/>}</main>);

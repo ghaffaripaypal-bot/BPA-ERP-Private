@@ -10,6 +10,7 @@ import {assemblyConversionStatements,assemblyRouteOptions,mergeAssemblyContext} 
 import {performanceStandards} from '../../lib/production-standards.mjs';
 import {resolvePrintingStatisticPart} from '../../lib/printing-statistics.mjs';
 import {readyProductCodes} from '../../lib/ready-product-identity.mjs';
+import {assemblyStatisticsObservations,isAssemblyStatisticsObservation} from '../../lib/assembly-statistics-observations.mjs';
 import {readyPackagingStatisticsContext,READY_PACKAGING_STATISTICS_MODULE,isReadyPackagingStatisticsManager,managerReadyPackagingStatistics} from '../../lib/ready-packaging-statistics.mjs';
 import {isSharedTrocar,sharedTrocarName,supportActivities,validateModuleOperation} from '../../lib/production-activity.mjs';
 import {ensureProductionRevisions,revisionFields,editModuleRecord,ProductionRevisionError} from '../../lib/production-revisions.mjs';
@@ -225,7 +226,7 @@ async function moduleFlowOptions(d1:D1Database,productName:string,recordMode='op
   const state=await readModuleDefinitions(d1),definitions=eligibleAssemblyModules(state.modules,productName);
   const routes=definitions.map(m=>({label:m.displayName||m.name,title:m.displayName||m.name,family:m.family,group:'main',parts:m.inputs.map(i=>i.name),definitionId:m.id,kind:m.kind,references:m.references,reusePredecessor:m.reusePredecessor}));
   const recordOnly=buildModuleContext(modulesForProduct(productName),[]).filter(m=>isRecordOnlyModule(productName,m.label)&&!routes.some(r=>r.label===m.label));
-  return {active:true,strictModules:true,definitionRevisionId:state.revisionId,schemaReady:state.schemaReady,referenceOptions:await moduleReferenceOptions(d1,productName,definitions),reusableSources:await reusableModuleSources(d1),trace:assemblyModuleFamily(productName)==='stapler'?await assemblyTraceOptions(d1):undefined,routes:[...routes,...recordOnly]};
+  return {active:true,strictModules:true,definitionRevisionId:state.revisionId,schemaReady:state.schemaReady,referenceOptions:await moduleReferenceOptions(d1,productName,definitions),reusableSources:await reusableModuleSources(d1),trace:assemblyModuleFamily(productName)==='stapler'?await assemblyTraceOptions(d1):undefined,routes:[...routes,...recordOnly,...assemblyStatisticsObservations(productName,definitions).filter(item=>!routes.some(route=>route.label===item.label))]};
  }
  return assemblyRouteOptions(d1,productName,options);
 }
@@ -251,7 +252,7 @@ async function moduleRevisionContext(d1:D1Database,before:any,input:any,user:{id
  const readyContext=recordMode===RECORD_MODE_STATISTICS?await readyModuleStatisticsContext(d1,productName):null;
  const strictReceipt=await readModuleReceipt(d1,before.id);
  if(strictReceipt&&identityChanged)throw new ProductionRevisionError('هویت ثبت دارای رسید مصرف مستقیم قابل تغییر نیست.',409);
- const flow=strictReceipt?{active:true,strictModules:true,routes:[{label:before.module_name,title:before.module_name,parts:strictReceipt.definition.inputs.map(i=>i.name),group:'main'}]}:await moduleFlowOptions(d1,productName,recordMode,{includeRetired:!identityChanged});
+ const flow=strictReceipt?{active:true,strictModules:true,routes:[{label:before.module_name,title:before.module_name,parts:strictReceipt.definition.inputs.map(i=>i.name),group:'main'}]}:await moduleFlowOptions(d1,productName,recordMode,{includeRetired:!identityChanged&&!isAssemblyStatisticsObservation(productName,moduleName)});
  const modules=await approvedModuleContext(d1,productName,flow,lines,recordMode),selected=modules.find((m:any)=>m.label===moduleName);
  if(activityType==='production'&&identityChanged&&!selected)throw new ProductionRevisionError('ماژول باید متعلق به محصول انتخاب‌شده باشد.');
  let operatorId=String(input.operatorPersonnelId??input.operatorUserId??before.operator_user_id).trim(),operatorName=before.operator_name;
@@ -411,6 +412,11 @@ export async function POST(request: Request) {
     if(statistics&&!canRecordIndependentStatistics(user)&&!managerReadyPurpose)return Response.json({error:'مجوز ثبت آمار مستقل ندارید.'},{status:403});
     if (payload.action === "preview-inventory") {
       const preview: InventoryPreview = { inputs: [], output: "", outputQty: 0, destination: "", issues: [] };
+      if(statistics&&isAssemblyStatisticsObservation(String(payload.productName||''),String(payload.moduleName||''))){
+        const flow=await moduleFlowOptions(getRuntimeD1(),String(payload.productName||''),RECORD_MODE_STATISTICS);
+        if(!flow.routes.some((route:ModuleOption)=>route.label===payload.moduleName))return Response.json({error:'ماژول باید متعلق به محصول انتخاب‌شده باشد.'},{status:400});
+        return Response.json({preview:{...preview,output:'فقط آمار مرحله',destination:'بدون گردش انبار'},ready:true});
+      }
       if(statistics&&assemblyModuleFamily(String(payload.productName||''))){
         try{const plan=await planModuleExecution(getRuntimeD1(),user,{recordId:'PREVIEW',productName:String(payload.productName||''),moduleName:String(payload.moduleName||''),definitionRevisionId:String(payload.definitionRevisionId||''),totalCount:inputNumber(payload.totalCount),healthyCount:inputNumber(payload.healthyCount),workDate:'',wasteRows:(payload.wasteRows||[]) as Array<{part:string;count:number}>,referenceSources:payload.referenceSources,reusableHolderItemId:String(payload.reusableHolderItemId||''),tracePairIds:payload.tracePairIds,traceRepairPairIds:payload.traceRepairPairIds});
           preview.inputs=plan.previewInputs;preview.output=plan.definition.kind==='qc'?'بدون گردش موجودی':plan.definition.name;preview.outputQty=plan.definition.kind==='qc'?0:inputNumber(payload.healthyCount);preview.destination='انبار مونتاژ';return Response.json({preview,ready:true});
@@ -497,7 +503,7 @@ export async function POST(request: Request) {
         const product=await d1.prepare("SELECT id FROM products WHERE is_active=1 AND name IN(SELECT value FROM json_each(?)) LIMIT 1").bind(JSON.stringify(names)).first();
         if(!product)return Response.json({error:'محصول تولیدی فعال را انتخاب کنید.'},{status:400});
         const readyContext=await readyModuleStatisticsContext(d1,text('productName'));
-        if(readyContext&&text('actualConsumptionSource'))return Response.json({error:'این آمار بسته‌بندی منبع مصرف ندارد.'},{status:400});
+        if((readyContext||isAssemblyStatisticsObservation(text('productName'),text('moduleName')))&&text('actualConsumptionSource'))return Response.json({error:'این آمار ماژول منبع مصرف ندارد.'},{status:400});
         const flow=await moduleFlowOptions(d1,text('productName'),RECORD_MODE_STATISTICS);
         const modules=await approvedModuleContext(d1,text('productName'),flow,[],RECORD_MODE_STATISTICS);
         if(!modules.some((m:any)=>m.label===text('moduleName'))||(isSharedTrocar(text('productName'))&&/بسته.?بندی/.test(text('moduleName'))))return Response.json({error:'ماژول باید متعلق به محصول انتخاب‌شده باشد.'},{status:400});

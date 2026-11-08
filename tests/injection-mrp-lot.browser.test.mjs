@@ -48,3 +48,43 @@ for(const width of [1440,390])test('actual page delivery, scoped MRP and exact s
   await page.screenshot({path:fileURLToPath(new URL('../output/warehouse-qc-20261022/selected-lot-'+width+'.png',import.meta.url)),fullPage:true});assert.deepEqual(errors,[]);
  }finally{await browser.close();}
 });
+
+for (const width of [1440, 390]) test('injection request restores kg drafts in grams and posts computed color inputs at '+width, async () => {
+  const browser = await chromium.launch({headless:true, channel:'msedge'});
+  try {
+    const page = await browser.newPage({viewport:{width,height:1000}});
+    await page.addInitScript(() => {
+      const key = 'bpa-form-draft-v1:injection-operator-fixture:injection%3Amaterial-request%3Anew';
+      if (sessionStorage.getItem('seeded')) return;
+      sessionStorage.setItem('seeded','1');
+      localStorage.setItem(key, JSON.stringify({version:1,updatedAt:Date.now(),fields:{},native:{requestedKg:{value:'۵'},colorWeightKg:{value:'۰٫۲'},colorPercent:{value:'۹۹'}}}));
+    });
+    await page.goto(base+'/tests/fixtures/injection-mrp-lot.html?mode=request');
+    const grams = page.getByLabel('وزن رنگ (گرم)', {exact:true});
+    const percent = page.getByLabel('درصد نسبت به وزن مادهٔ درخواستی', {exact:true});
+    await page.getByText('۴٪', {exact:true}).waitFor();
+    assert.equal(await grams.inputValue(), '۲۰۰');
+    await page.locator('[name=requestedKg]').fill('۱۰');
+    await page.getByText('۲٪', {exact:true}).waitFor();
+    await grams.fill('۱۲۵٫۵');
+    await page.getByText('۱٫۲۵۵٪', {exact:true}).waitFor();
+    await page.reload();
+    await page.getByText('۱٫۲۵۵٪', {exact:true}).waitFor();
+    assert.equal(await grams.inputValue(), '۱۲۵٫۵');
+    assert.deepEqual(await page.locator('[name=colorType] option').allTextContents(), ['بدون رنگ','پیگمنت','مستربچ','نرم‌کننده']);
+    await page.locator('[name=colorType]').selectOption('نرم‌کننده');
+    await page.locator('[name=moldCode]').selectOption({index:1});
+    await page.locator('[name=materialItemId]').selectOption('material');
+    await page.getByRole('button',{name:'ارسال درخواست به انبار'}).click();
+    await page.waitForFunction(() => window.__warehouseCalls.some(call=>call.method==='POST'));
+    const payload = await page.evaluate(() => window.__warehouseCalls.find(call=>call.method==='POST').payload);
+    assert.equal(payload.colorType, 'نرم‌کننده');
+    assert.equal(payload.colorWeightGrams, '125.5');
+    assert.equal(payload.requestedKg, '10');
+    assert.equal('colorWeightKg' in payload || 'colorPercent' in payload, false);
+    await page.waitForFunction(() => document.querySelector('output[aria-label="درصد نسبت به وزن مادهٔ درخواستی"]').textContent==='—');
+    assert.equal(await percent.textContent(), '—');
+    assert.equal(await grams.inputValue(), '');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth<=innerWidth), true);
+  } finally { await browser.close(); }
+});

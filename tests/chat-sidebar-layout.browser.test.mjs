@@ -85,24 +85,36 @@ for(const width of [1440,390]) test('saved chat draft keeps the editor and contr
   } finally {await page.close();}
 });
 
-test('desktop compact navigation keeps long titles and every shortcut within its rail',{timeout:60000},async()=>{
+test('desktop compact navigation centers named shortcuts and separates logo and toggle',{timeout:60000},async()=>{
   const {page,errors}=await open(1440,'dashboard');
   try {
     await page.getByRole('button',{name:'بستن منوی سمت راست'}).click();
     const sidebar=page.locator('.sidebar.collapsed');
-    await sidebar.locator('.compact-group-title').first().waitFor();
+    await sidebar.locator('nav a').first().waitFor();
     const layout=await sidebar.evaluate(rail=>{
       const nav=rail.querySelector('nav'), bounds=nav.getBoundingClientRect();
       const railBounds=rail.getBoundingClientRect(),toggle=rail.querySelector('.sidebar-collapse-toggle').getBoundingClientRect();
-      const labels=[...nav.querySelectorAll('.compact-group-title')].map(label=>({text:label.textContent,height:label.clientHeight,lineHeight:parseFloat(getComputedStyle(label).lineHeight),padding:parseFloat(getComputedStyle(label).paddingTop)+parseFloat(getComputedStyle(label).paddingBottom)}));
-      const clipped=[...nav.querySelectorAll('a')].filter(link=>{const box=link.getBoundingClientRect();return box.left<bounds.left-1||box.right>bounds.right+1;}).map(link=>link.getAttribute('aria-label'));
-      return {navWidth:nav.clientWidth,scrollWidth:nav.scrollWidth,labels,clipped,toggleInside:toggle.left>=railBounds.left&&toggle.right<=railBounds.right};
+      const logo=rail.querySelector('.sidebar-brand .brand-mark').getBoundingClientRect();
+      const center=rect=>(rect.left+rect.right)/2;
+      const links=[...nav.querySelectorAll('a')];
+      const clipped=links.filter(link=>{const box=link.getBoundingClientRect();return box.left<bounds.left-1||box.right>bounds.right+1;}).map(link=>link.getAttribute('aria-label'));
+      return {width:railBounds.width,navWidth:nav.clientWidth,scrollWidth:nav.scrollWidth,scrollbar:getComputedStyle(nav).scrollbarWidth,
+        visibleHeadings:[...nav.querySelectorAll('.compact-group-title')].filter(el=>el.getClientRects().length).length,
+        clipped,centered:links.every(link=>Math.abs(center(link.getBoundingClientRect())-center(railBounds))<=1),
+        named:links.every(link=>link.getAttribute('aria-label')&&link.title===link.getAttribute('aria-label')),
+        logoCentered:Math.abs(center(logo)-center(railBounds))<=1,toggleCentered:Math.abs(center(toggle)-center(railBounds))<=1,
+        headerSeparated:toggle.top>=logo.bottom+4&&toggle.bottom<=bounds.top};
     });
-    assert.ok(layout.labels.some(label=>label.text.length>12),JSON.stringify(layout));
-    assert.ok(layout.labels.every(label=>label.height<=Math.ceil(label.lineHeight+label.padding)+1),JSON.stringify(layout));
+    assert.ok(layout.width<=72,JSON.stringify(layout));
+    assert.equal(layout.visibleHeadings,0,JSON.stringify(layout));
     assert.equal(layout.scrollWidth,layout.navWidth,JSON.stringify(layout));
+    assert.equal(layout.scrollbar,'none',JSON.stringify(layout));
     assert.deepEqual(layout.clipped,[],JSON.stringify(layout));
-    assert.equal(layout.toggleInside,true);
+    assert.ok(layout.centered&&layout.named&&layout.logoCentered&&layout.toggleCentered&&layout.headerSeparated,JSON.stringify(layout));
+    await page.setViewportSize({width:1440,height:600});
+    assert.ok(await sidebar.locator('nav').evaluate(nav=>nav.scrollHeight>nav.clientHeight));
+    await sidebar.locator('nav a').last().focus();
+    assert.ok(await sidebar.locator('nav').evaluate(nav=>nav.scrollTop>0),'Keyboard focus must bring the last shortcut into view');
     await page.getByRole('button',{name:'باز کردن منوی سمت راست'}).click();
     assert.equal(await sidebar.count(),0);
     assert.deepEqual(errors,[]);

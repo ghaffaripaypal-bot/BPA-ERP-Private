@@ -76,3 +76,39 @@ test('flow snapshot retains original input deduction date after statistical work
 
 test('portable API daily applied edit and duplicate cancel compensate once without raw BOM double use',{skip:realCloneAvailable?'Portable canonical fixture exercises operational ready generation; private source UI covers actual ready route.':false},async t=>{const f=await fixture(t);await seedAvailable(f);const base=modulePayload();delete base.inventoryPolicy;base.recordMode='operational';for(const moduleName of ['ربات سوزن','بسته بندی']){const r=await f.post('module',{...base,moduleName,needleType:moduleName==='ربات سوزن'?'final':undefined});assert.equal(r.status,201,await r.clone().text());}const product=f.products.find(p=>p.code==='STP-60P'),sources=await(await f.apis.workflow.GET(new Request('http://local.invalid/api/workflow-records?statisticsConsumptionProductId='+product.id))).json();assert.equal(sources.consumptionSources.length,1);const source=sources.consumptionSources[0].id,payload={...daily(product),inventoryPolicy:'if_available',actualConsumptionSource:source};const raw=f.sql.prepare("SELECT SUM(current_qty) q FROM inventory_items WHERE catalog_item_id='P'").get().q;let r=await f.post('workflow',payload),a=await r.json();assert.equal(r.status,201,JSON.stringify(a));assert.equal(a.record.consumption.status,'applied');r=await f.post('workflow',{action:'update',id:a.record.id,expectedRevision:0,reason:'اصلاح تعداد آمار روزانه',totalCount:1});assert.equal(r.status,200,await r.clone().text());assert.equal(f.sql.prepare("SELECT status FROM production_consumption_receipts WHERE record_id=? ORDER BY revision DESC LIMIT 1").get(a.record.id).status,'applied');const keep=await(await f.post('workflow',{...payload,totalCount:1,acceptedCount:1})).json();assert.ok(keep.record,JSON.stringify(keep));const key=crypto.randomUUID(),cancel={action:'cancel-duplicate',id:a.record.id,duplicateOfId:keep.record.id,expectedRevision:1,reason:'آمار روزانه تکراری آزمایشی'};r=await f.post('workflow',cancel,key);assert.equal(r.status,200,await r.clone().text());assert.equal(f.sql.prepare("SELECT status FROM production_consumption_receipts WHERE record_id=? ORDER BY revision DESC LIMIT 1").get(a.record.id).status,'reversed');const quantity=f.sql.prepare("SELECT current_qty q FROM inventory_items WHERE id=?").get('ASMOUT-'+source).q;r=await f.post('workflow',cancel,key);assert.equal(r.status,200);assert.equal(f.sql.prepare("SELECT current_qty q FROM inventory_items WHERE id=?").get('ASMOUT-'+source).q,quantity);assert.equal(f.sql.prepare("SELECT SUM(current_qty) q FROM inventory_items WHERE catalog_item_id='P'").get().q,raw);});
 test('conditional receipts obey actor/permission and closed month guards without ledger fallback',async t=>{const f=await fixture(t);await seedAvailable(f);const payload=modulePayload(),saved=await(await f.seedLegacy(payload)).json();assert.equal(saved.record.consumption.status,'applied');const user=f.state.user;f.state.user={...user,id:'usr-milad-zamani'};assert.equal((await f.post('module',payload)).status,403);f.state.user={...user,permissions:[]};assert.equal((await f.post('module',payload)).status,403);f.state.user=user;f.sql.exec("INSERT INTO monthly_closings(id,close_no,plan_month,status,snapshot_json,closed_by_user_id,closed_by_name) VALUES('LOCAL-CLOSE','LOCAL-CLOSE','آبان 1405','closed','{}','LOCAL','LOCAL')");const before=f.snapshot(),receiptCount=f.sql.prepare('SELECT COUNT(*) n FROM production_consumption_receipts').get().n;for(const p of [{...payload,action:'update',id:saved.record.id,expectedRevision:0,reason:'اصلاح تاریخ در ماه بسته',workDate:'1405/08/03'},{...payload,action:'update',id:saved.record.id,expectedRevision:0,reason:'اصلاح مصرف ماه بسته',totalCount:3,healthyCount:3}]){const r=await f.post('module',p);assert.equal(r.status,409,await r.clone().text());}assert.deepEqual(f.snapshot(),before);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM production_consumption_receipts').get().n,receiptCount);});
+
+test('separate valve press and packaging statistics do not consume stock',async t=>{
+ const f=await fixture(t);
+ const product=f.products.find(p=>p.code==='STP-60P').name;
+ f.sql.prepare("INSERT OR IGNORE INTO products(id,code,name) VALUES('LOCAL-TROCAR-10','LOCAL-TROCAR-10','تروکار 10 سینگل')").run();
+ const options=async(name,mode='statistics_only')=>{
+  const r=await f.apis.module.GET(new Request('http://local.invalid/api/module-records?optionsFor='+encodeURIComponent(name)+'&recordMode='+mode));
+  assert.equal(r.status,200,await r.clone().text());return (await r.json()).routes.map(x=>x.label);
+ };
+ const labels=await options('تروکار 10');
+ assert.ok(labels.includes('پرس ولو یک‌تکه'));
+ assert.ok(labels.includes('پرس ولو چهارتکه'));
+ assert.ok(labels.includes('پیش تولید ولو یک تکه'));
+ assert.ok(!labels.includes('بسته‌بندی'));
+ assert.ok((await options('تروکار 12')).includes('پرس ولو چهارتکه'));
+ const optic=await options('تروکار اپتیکال سینگل ولو یک تکه');
+ assert.ok(optic.includes('پرس ولو یک‌تکه'));
+ assert.ok(!optic.includes('پرس ولو چهارتکه'));
+ assert.ok(!(await options('تروکار 5')).some(x=>x.startsWith('پرس ولو')));
+ assert.ok(!(await options('تروکار 10','operational')).includes('پرس ولو یک‌تکه'));
+ assert.ok((await options(product)).includes('بسته‌بندی'));
+ const before=f.snapshot();
+ for(const [productName,moduleName] of [['تروکار 10','پرس ولو یک‌تکه'],['تروکار 10','پرس ولو چهارتکه'],[product,'بسته‌بندی']]){
+  const payload={...modulePayload(),productName,moduleName,needleType:undefined,totalCount:3,healthyCount:3};
+  const r=await f.post('module',payload);
+  assert.equal(r.status,201,await r.clone().text());
+  const {record}=await r.json();
+  assert.equal(record.consumption.status,'not_required');
+  const edit=await f.post('module',{...payload,action:'update',id:record.id,expectedRevision:0,reason:'آزمون اصلاح آمار',totalCount:4,healthyCount:4});
+  assert.equal(edit.status,200,await edit.clone().text());
+  assert.equal(f.sql.prepare('SELECT status FROM production_consumption_receipts WHERE record_id=? ORDER BY revision DESC LIMIT 1').get(record.id).status,'not_required');
+ }
+ const support=await f.post('module',{recordMode:'statistics_only',activityType:'support',activityName:'سایر',operatorPersonnelId:'PERSON-STAT-CI',operatorName:'آزمون محلی',workDate:'1405/08/04',shift:'1',startTime:'08:00',endTime:'09:00'});
+ assert.equal(support.status,201,await support.clone().text());
+ assert.deepEqual(f.snapshot(),before);
+});
