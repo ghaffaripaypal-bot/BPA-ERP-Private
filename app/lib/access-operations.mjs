@@ -25,7 +25,7 @@ export const apiScopes={
  'packaging-batches':'packaging','physical-packaging':'packaging','ready-product-packaging':'packaging','sterile-dispatches':'sterile-dispatch',
  'flow-report':'reports:flow','audit-log':'reports','production-progress':'progress','production-kpis':'reports','tehran-monthly-cardex':'reports',
  'material-needs':'material-needs','consumption-variance':'consumption-variance','lot-traceability':'lot-traceability','monthly-closing':'monthly-closing',
- 'daily-reports':'daily-reports','manager-daily-log':'system-alerts','production-orders':'work-orders','production-plan-shortages':'material-needs',
+ 'daily-reports':'daily-reports','manager-daily-log':'admin:daily-log','production-orders':'work-orders','production-plan-shortages':'material-needs',
  'assembly-opening':'warehouse','component-processing':'forms','nonconformities':'nonconformities','quality-releases':'qc-inspections',
  users:'admin:users','admin/backups':'backup','admin/system-maintenance':'backup','admin/users':'admin:users','admin/roles':'admin:roles','admin/access':'admin',
 };

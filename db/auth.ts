@@ -2,7 +2,7 @@ import {operationRows,mergeOperationRows} from './access-operations.mjs';
 import {enforceRequestOperation} from '../app/lib/access-operations.mjs';
 import { CURRENT_PASSWORD_POLICY_VERSION, evaluateNewPassword, passwordPolicyErrorPayload } from "../app/lib/password-policy.mjs";
 import {monthlyPlanPermission} from "../app/lib/monthly-plan-policy.mjs";
-import {accessParent, flowReportScope, isUserOnlyAccessScope, permissionAllows, resolveAccess,legacyPurchaseStages,purchaseStageScopes,purchaseStageAssigned} from "../app/lib/access-policy.mjs";
+import {accessParent, flowReportScope, managerDailyLogScope, isUserOnlyAccessScope, permissionAllows, resolveAccess,legacyPurchaseStages,purchaseStageScopes,purchaseStageAssigned} from "../app/lib/access-policy.mjs";
 import { getRuntimeD1 } from "./runtime-schema";
 import {sessionRequestMetadata} from './session-management.mjs';
 import { writeAudit } from "./audit";
@@ -99,6 +99,7 @@ export async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'
   const base = mergeOperationRows(await assignedPermissionsForUser(user,existing),await operationRows(getRuntimeD1(),'role',user.roleTitle)).filter((row:RolePermission)=>!isUserOnlyAccessScope(row.viewId));
   // Preserve the existing owner report while allowing a configured personal grant or denial to take precedence.
   if(isSystemOwner(user))base.push({roleTitle:user.roleTitle,viewId:flowReportScope,canView:1,canRecord:0,canEdit:0,canApprove:0,canExport:1});
+  if(isSystemOwner(user))base.push({roleTitle:user.roleTitle,viewId:managerDailyLogScope,canView:1,canRecord:0,canEdit:0,canApprove:0});
   const executorId=isInjectionExecutor(user)?await injectionExecutorUserId(getRuntimeD1()):null;
   for(const stage of legacyInjectionWorkflowStages(user,{manager:isProductionManager(user),qa:isQaOwner(user),executorId})){
     base.push({roleTitle:user.roleTitle,viewId:injectionWorkflowScopes[stage as keyof typeof injectionWorkflowScopes],canView:1,canRecord:0,canEdit:0,canApprove:0});

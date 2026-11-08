@@ -115,13 +115,27 @@ test('purchase stage grants are owner-configured and do not grant broad purchase
  }finally{f.sql.close();}
 });
 test('protected workflow scopes reject forged hidden actions and resolve them to zero',()=>{
- for(const [parent,scope] of [['purchase','purchase:buy'],['injection-plan','injection-plan:manual'],['packaging','packaging:physical-custody'],['reports','reports:flow']]){
+ for(const [parent,scope] of [['purchase','purchase:buy'],['injection-plan','injection-plan:manual'],['packaging','packaging:physical-custody'],['reports','reports:flow'],['admin','admin:daily-log']]){
   const row=grant(scope,{canRecord:0,canApprove:0});
   assert.throws(()=>policy.validateAccessRows([row]),/این عملیات/);
   const permissions=policy.resolveAccess('مدیر',[grant(parent)],[row]);
   assert.equal(permissions.find(item=>item.viewId===scope).canEdit,0);
   assert.equal(policy.permissionAllows({roleTitle:'مدیر',permissions:[grant(parent),row]},scope,'edit'),false);
  }
+});
+test('manager daily log is an independent owner-delegated read-only capability',async()=>{
+ const f=await fixture();try{
+  const scope=policy.managerDailyLogScope,peer=await f.user('peer');
+  assert.equal(await f.auth.hasRolePermission(f.owner,scope),true);
+  assert.equal(await f.auth.hasRolePermission(peer,scope),false);
+  const snapshot=await f.access.readDetailedAccess(f.owner,'user','peer');
+  const row=grant(scope,{canRecord:0,canEdit:0,canApprove:0});
+  await assert.rejects(f.access.saveDetailedAccess(peer,{kind:'user',id:'peer',revision:snapshot.revision,rows:[row]}),/FORBIDDEN/);
+  await f.access.saveDetailedAccess(f.owner,{kind:'user',id:'peer',revision:snapshot.revision,rows:[row]});
+  const delegate=await f.user('peer');
+  assert.equal(await f.auth.hasRolePermission(delegate,scope),true);
+  for(const action of ['record','edit','approve','delete','export','print'])assert.equal(await f.auth.hasRolePermission(delegate,scope,action),false);
+ }finally{f.sql.close();}
 });
 test('warehouse stock grant leaves every other effective permission unchanged when the role has no warehouse subsections',async()=>{
  const f=await fixture();

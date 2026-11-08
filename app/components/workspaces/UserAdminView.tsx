@@ -53,7 +53,7 @@ import {formatReportInstant} from '../../lib/report-time.mjs';
 import {ReportTable} from '../../components/ReportTable';
 import {performanceStandards} from '../../lib/production-standards.mjs';
 import DetailedAccessEditor from "../../components/DetailedAccessEditor";
-import {permissionAllows} from "../../lib/access-policy.mjs";
+import {managerDailyLogScope,permissionAllows} from "../../lib/access-policy.mjs";
 import {leakTestParts,duplicateProductionOriginal,productionRecordStatus,productionRecordStatusLabels,supportActivities,disassemblyActivity,activityProducts,isSharedTrocar,sharedTrocarName,requestStockLabel} from '../../lib/production-activity.mjs';
 import {GramWeightField,InjectionMachineMoldFields} from "../../components/InjectionEntryFields";
 import {InjectionConsumptionFields} from '../../components/InjectionConsumptionFields';
@@ -202,7 +202,10 @@ export function UserAdminView({
   const passwordPolicyKey = `${selected?.id || ""}|${adminPasswordRole}`;
   const adminPasswordMinimum = adminPasswordPolicy?.key === passwordPolicyKey ? adminPasswordPolicy.minLength : undefined;
 
-  const [adminTab, setAdminTab] = useState<"roles" | "users" | "logs">(permissionAllows(currentUser,'admin:roles')?'roles':'users');
+  const canReadDailyLog=permissionAllows(currentUser,managerDailyLogScope);
+  const defaultAdminTab=permissionAllows(currentUser,'admin:roles')?'roles':permissionAllows(currentUser,'admin:users')?'users':canReadDailyLog?'logs':'users';
+  const [requestedAdminTab, setAdminTab] = useState<"roles" | "users" | "logs">(defaultAdminTab);
+  const adminTab=requestedAdminTab==='logs'&&!canReadDailyLog?defaultAdminTab:requestedAdminTab;
   const changeAccessContext=(change:()=>void)=>{if(document.querySelector('.detailed-access[data-access-dirty="true"]')&&!window.confirm('تغییرات دسترسی ذخیره نشده است. کنار گذاشته شود؟'))return;change();};
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -403,8 +406,8 @@ export function UserAdminView({
           <span>{message}</span>
         </div>
       )}
-      {currentUser.id === "usr-milad-zamani" && <button type="button" className="row-edit" aria-pressed={adminTab === "logs"} onClick={()=>changeAccessContext(()=>setAdminTab("logs"))}>سوابق روزانهٔ مدیر</button>}
-      {adminTab === "logs" && currentUser.id === "usr-milad-zamani" && <ManagerDailyLog DatePicker={JalaliDatePicker}/>}
+      {canReadDailyLog && <button type="button" className="row-edit" aria-pressed={adminTab === "logs"} onClick={()=>changeAccessContext(()=>setAdminTab("logs"))}>سوابق روزانهٔ مدیر</button>}
+      {adminTab === "logs" && canReadDailyLog && <ManagerDailyLog DatePicker={JalaliDatePicker}/>}
       {adminTab === "roles" && permissionAllows(currentUser,'admin:roles') && (
         <article className="panel role-access-panel">
           <div className="panel-head">
