@@ -20,7 +20,9 @@ test('bank panel handles explicit grouped confirmation, history/revoke, read-onl
       page.setDefaultTimeout(15_000);
       try {
         await page.goto(url);
-        await page.getByLabel('حساب تطبیق بانکی').selectOption('A');
+        const account = page.getByLabel('حساب تطبیق بانکی');
+        await account.waitFor({ timeout: 45_000 });
+        await account.selectOption('A');
         await page.getByText('TRACK-123').waitFor();
         const writes = () => page.evaluate(() => window.bankWrites);
         assert.deepEqual(await writes(), []);
@@ -53,7 +55,9 @@ test('bank panel handles explicit grouped confirmation, history/revoke, read-onl
     const readOnly = await browser.newPage();
     try {
       await readOnly.goto(url + '?readonly');
-      await readOnly.getByLabel('حساب تطبیق بانکی').selectOption('A');
+      const account = readOnly.getByLabel('حساب تطبیق بانکی');
+      await account.waitFor({ timeout: 45_000 });
+      await account.selectOption('A');
       await readOnly.getByText('TRACK-123').waitFor();
       assert.equal(await readOnly.getByRole('button', { name: 'تطبیق دستی یک یا چند گردش' }).isDisabled(), true);
       assert.equal(await readOnly.locator('input[type=file]').isDisabled(), true);

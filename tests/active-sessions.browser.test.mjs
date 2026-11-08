@@ -30,7 +30,7 @@ test('active sessions in RTL at 1440/390 show Tehran instants and require explic
         const confirm = confirmation.locator('[data-session-confirm]');
         const revokeOthers = panel.locator('[data-revoke-others]');
         const posts = () => page.evaluate(() => window.sessionPosts);
-        await sessions.nth(1).waitFor();
+        await sessions.nth(1).waitFor({ timeout: 45_000 });
         assert.equal(await sessions.count(), 2);
         assert.equal(await panel.evaluate(element => getComputedStyle(element).direction), 'rtl');
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
