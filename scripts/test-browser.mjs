@@ -10,11 +10,11 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 process.chdir(root);
 const args = process.argv.slice(2);
 if (args.includes('--help')) {
-  console.log('node scripts/test-browser.mjs [--files name.browser.test.mjs ...] [--output output/path] [--timeout-ms 900000]');
+  console.log('node scripts/test-browser.mjs [--files name.browser.test.mjs ...] [--output output/path] [--timeout-ms 900000] [--allow-skips]');
   console.log('Runs local fixtures only. Historical SQLite sources: BPA_BOM_STAGE_SOURCE, BPA_READY_COPY_SOURCE.');
   process.exit(0);
 }
-let requested = [], output = 'output/browser-tests/' + new Date().toISOString().replaceAll(/[:.]/g, '-'), timeoutMs = 900000;
+let requested = [], output = 'output/browser-tests/' + new Date().toISOString().replaceAll(/[:.]/g, '-'), timeoutMs = 900000, allowSkips = false;
 for (let index = 0; index < args.length; index++) {
   const flag = args[index];
   if (flag === '--files') {
@@ -22,6 +22,7 @@ for (let index = 0; index < args.length; index++) {
     if (!requested.length) throw Error('--files needs at least one file');
   } else if (flag === '--output') output = args[++index];
   else if (flag === '--timeout-ms') timeoutMs = Number(args[++index]);
+  else if (flag === '--allow-skips') allowSkips = true;
   else throw Error('Unknown option: ' + flag);
 }
 if (!output || !Number.isFinite(timeoutMs) || timeoutMs <= 0) throw Error('Invalid output or timeout');
@@ -33,7 +34,7 @@ if (!out.startsWith(path.resolve(root, 'output') + path.sep)) throw Error('--out
 await fs.mkdir(out, { recursive: true });
 const hash = async file => createHash('sha256').update(await fs.readFile(file)).digest('hex');
 const proof = { started: new Date().toISOString(), files, localFixturePorts: [4185, 63337], tests: [],
-  timeoutMs, note: 'Per-test declared timeouts are preserved. Watchdog failures and skipped tests fail this run.' };
+  timeoutMs, allowSkips, note: 'Per-test declared timeouts are preserved. Watchdog failures always fail this run.' };
 const sourceInputs = {};
 for (const key of ['BPA_BOM_STAGE_SOURCE', 'BPA_READY_COPY_SOURCE']) {
   if (process.env[key]) sourceInputs[key] = { path: path.resolve(process.env[key]), sha256: await hash(process.env[key]) };
@@ -96,17 +97,18 @@ try {
     } finally { await handle.close(); }
     const text = await fs.readFile(log, 'utf8'), skipped = Number(text.match(/^# skipped (\d+)$/m)?.[1] || 0);
     const tests = Number(text.match(/^# tests (\d+)$/m)?.[1] || 0), sourceUnchanged = sourceBefore === await hash(source);
-    const passed = exit === 0 && !timedOut && !skipped && tests > 0 && sourceUnchanged;
+    const passed = exit === 0 && !timedOut && (allowSkips || !skipped) && tests > 0 && sourceUnchanged;
     proof.tests.push({ file, exit, passed, timedOut, watchdogMs, tests, skipped, sourceUnchanged, sourceSha256: sourceBefore, durationMs: Date.now() - started, log });
     await fs.writeFile(path.join(out, 'summary.json'), JSON.stringify(proof, null, 2));
-    console.log((passed ? 'PASS ' : 'FAIL ') + file);
+    console.log((passed ? 'PASS ' : 'FAIL ') + file + (skipped ? ' (' + skipped + ' skipped)' : ''));
   }
   proof.finished = new Date().toISOString();
   proof.interrupted = interrupted;
   proof.sourceInputsUnchanged = (await Promise.all(Object.values(sourceInputs).map(async source => source.sha256 === await hash(source.path)))).every(Boolean);
   proof.failedFiles = proof.tests.filter(test => !test.passed).map(test => test.file);
+  proof.skippedTests = proof.tests.reduce((count, test) => count + test.skipped, 0);
   await fs.writeFile(path.join(out, 'summary.json'), JSON.stringify(proof, null, 2));
-  console.log(JSON.stringify({ output: out, files: files.length, failedFiles: proof.failedFiles }));
+  console.log(JSON.stringify({ output: out, files: files.length, failedFiles: proof.failedFiles, skippedTests: proof.skippedTests }));
   if (proof.failedFiles.length || interrupted || !proof.sourceInputsUnchanged) process.exitCode = 1;
 } finally {
   process.off('SIGINT', interrupt); process.off('SIGTERM', interrupt);
