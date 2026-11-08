@@ -113,7 +113,7 @@ export async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'
   const result=resolveAccess(user.roleTitle,base,mergeOperationRows(overrides,includeOverrides?await operationRows(getRuntimeD1(),'user',user.id):[],base)) as RolePermission[];
   // Configurable permissions never reassign the approved purchase workflow.
   const protectedPermissions=result.map(row=>accessParent(row.viewId)==='plan'?{...row,canView:monthlyPlanPermission(user)?row.canView:0,canRecord:monthlyPlanPermission(user,'record')?row.canRecord:0,canEdit:monthlyPlanPermission(user,'edit')?row.canEdit:0,canApprove:monthlyPlanPermission(user,'approve')?row.canApprove:0}:row.viewId==='purchase' && user.id!=='usr-milad-zamani'?{...row,canApprove:0}:row);
-  return [...protectedPermissions.filter(row=>row.viewId!=='leave'),...(user.id?[{...protectedPermissions.find(row=>row.viewId==='leave'),roleTitle:user.roleTitle,viewId:'leave',canView:1,canRecord:1,canEdit:1,canApprove:0}]:[])];
+  return protectedPermissions;
 }
 
 export async function requireRolePermission(user: AuthUser, viewId: string, action: PermissionAction = "view") {

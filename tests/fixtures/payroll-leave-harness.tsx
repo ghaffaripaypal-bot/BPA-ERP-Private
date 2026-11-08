@@ -1,5 +1,6 @@
 import {createRoot} from 'react-dom/client';
 import {exportVisibleTablesToExcel,useUnsavedFormChanges} from '../../app/page';
+import {FormDraftProvider} from '../../app/components/FormDraft';
 import {PayrollView} from '../../app/components/workspaces/PayrollView';
 import {personnelSummary} from '../../app/lib/personnel-summary.mjs';
 import {advanceRevision} from '../../app/lib/payroll-advance.mjs';
@@ -11,6 +12,7 @@ import '../../app/release-theme.css';
 import '../../app/design-system.css';
 if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');
 const leaveOnly=new URLSearchParams(location.search).has('leaveOnly');
+const leaveRecordOnly=new URLSearchParams(location.search).has('leaveRecordOnly');
 const canEdit=!new URLSearchParams(location.search).has('readonly');
 const actorMode=new URLSearchParams(location.search).get('actor')||'employee';
 const actor={id:actorMode==='manager'?'usr-milad-zamani':actorMode==='rostami'?'usr-0a582200-0':actorMode==='unlinked'?'unlinked':'employee'};
@@ -33,7 +35,7 @@ if(new URLSearchParams(location.search).has('recorderCases')){
 }
 let opening:any={asOfDate:'1405/06/01',usedDays:3,usedMinutes:30,notes:'مبنای نمونه'};
 let lastPayload:any=null;
-const data=()=>({...scopeLeaveResponse({leaveWriteScope:{all:writeAccess.all,personnelIds:writeAccess.personnelIds},personnel,shifts:[],payrollEntries:[],attendance:[],leaves:leaves.map(row=>({...row,revision:leaveRevision(row)})),advances:leaveOnly?[]:advances.map(row=>({...row,revision:advanceRevision(row)})),importBatches:[]},access,leaveOnly),permissions:{canManage:!leaveOnly,canRecord:leaveOnly?access.canEdit:true,canEditPersonnel:!leaveOnly&&canEdit,canEditLeaves:writeAccess.canEdit,canCreateLeaves:writeAccess.canEdit}});
+const data=()=>({...scopeLeaveResponse({leaveWriteScope:{all:writeAccess.all,personnelIds:writeAccess.personnelIds},personnel,shifts:[],payrollEntries:[],attendance:[],leaves:leaves.map(row=>({...row,revision:leaveRevision(row)})),advances:leaveOnly?[]:advances.map(row=>({...row,revision:advanceRevision(row)})),importBatches:[]},access,leaveOnly),permissions:{canManage:!leaveOnly,canRecord:leaveOnly?access.canEdit:true,canEditPersonnel:!leaveOnly&&canEdit,canEditLeaves:writeAccess.canEdit&&!leaveRecordOnly,canCreateLeaves:writeAccess.canEdit}});
 window.fetch=async(input,init={})=>{
  const url=new URL(String(input),location.origin),p=init.method==='POST'?JSON.parse(String(init.body)):null;
  if(p){lastPayload=p;document.querySelector('#last-payload')!.textContent=JSON.stringify(lastPayload,null,2);}
@@ -70,6 +72,6 @@ window.fetch=async(input,init={})=>{
 };
 function BankGuardObserver(){const {hasUnsavedFormChanges}=useUnsavedFormChanges();return <output data-testid="bank-unsaved">{String(hasUnsavedFormChanges)}</output>;}
 const initialTab=(new URLSearchParams(location.search).get('tab')||'leaves') as Parameters<typeof PayrollView>[0]['initialTab'];
-createRoot(document.getElementById('root')!).render(<main className="content" style={{padding:16}}><>{new URLSearchParams(location.search).has('bankCases')&&<BankGuardObserver/>}<PayrollView initialTab={initialTab} leaveOnly={leaveOnly} onTabChange={tab=>history.replaceState({},'',`?tab=${tab}`)}/></><pre id="last-payload" dir="ltr" style={{whiteSpace:'pre-wrap'}}/></main>);
+createRoot(document.getElementById('root')!).render(<main className="content" style={{padding:16}}><>{new URLSearchParams(location.search).has('bankCases')&&<BankGuardObserver/>}<FormDraftProvider userId={actor.id}><PayrollView initialTab={initialTab} leaveOnly={leaveOnly} onTabChange={tab=>history.replaceState({},'',`?tab=${tab}`)}/></FormDraftProvider></><pre id="last-payload" dir="ltr" style={{whiteSpace:'pre-wrap'}}/></main>);
 
 (window as any).__exportPayrollPrivacy=()=>exportVisibleTablesToExcel("آزمون حریم پرسنل");

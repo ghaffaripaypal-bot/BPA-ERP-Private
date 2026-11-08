@@ -45,3 +45,26 @@ test('leave-only accounts can edit, cancel and record absence on desktop and mob
   assert.deepEqual(errors,[]);await page.close();
  }}finally{await browser.close();}
 });
+
+test('leave view-only and record-only controls stay distinct in the rendered form',async()=>{
+ const browser=await chromium.launch({headless:true,...(process.platform==='win32'?{channel:'chrome'}:{})});
+ try{for(const width of [1440,390]){
+  const page=await browser.newPage({viewport:{width,height:1000}});
+  const form=page.locator('#payroll-leave-form');
+  const history=page.locator('.payroll-leave-history');
+  const edit=page.getByRole('button',{name:/ویرایش مرخصی/,includeHidden:true});
+  const create=form.getByRole('button',{name:'ثبت مرخصی',exact:true});
+  for(const [mode,canCreate] of [['readonly',false],['leaveRecordOnly',true]]){
+   await page.goto(base+'/tests/fixtures/payroll-leave.html?leaveOnly&privacyCases&'+mode);
+   await history.getByText('نفر یک',{exact:true}).first().waitFor({state:'attached'});
+   assert.equal(await history.getByText('توضیح خصوصی دیگری',{exact:true}).count(),0);
+   assert.equal(await edit.count(),0);
+   assert.equal(await create.count(),Number(canCreate));
+   if(canCreate){
+    await form.locator('select[name=personnelId]').selectOption('P1');
+    assert.equal(await create.isEnabled(),true);
+   }
+  }
+  await page.close();
+ }}finally{await browser.close();}
+});

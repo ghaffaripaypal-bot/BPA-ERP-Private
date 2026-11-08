@@ -21,12 +21,21 @@ import { resolveLeaveAccess, canAccessLeavePerson, leaveRegistrationAccess, leav
 const personnelSeeds = authoritativePersonnel;
 const privateAttendanceStatusSql=["مرخصی","استعلاجی","استحقاقی","تشویقی","غیبت","leave","sick","absence"].map(value=>`lower(attendance_records.status) LIKE '%${value}%'`).join(" OR ");
 
-async function leaveAccess(d1: D1Database, user: Awaited<ReturnType<typeof requireSessionUser>>) {
-  const canRecord=await hasRolePermission(user,"leave","record") || await hasRolePermission(user,"payroll","record");
-  const read=await resolveLeaveAccess(d1,user,canRecord || await hasRolePermission(user,"payroll","edit"));
-  const registration=await resolveLeaveAccess(d1,user,read.canEdit,'leave-registration');
-  const write=leaveRegistrationAccess(registration,read.canEdit,user);
-  return {...read,write,canCreate:Boolean(canRecord&&write.canEdit),writeScope:{all:write.all,personnelIds:write.personnelIds}};
+async function leaveGrants(user: Awaited<ReturnType<typeof requireSessionUser>>) {
+  const payrollRecord=await hasRolePermission(user,"payroll","record");
+  const canCreate=payrollRecord||await hasRolePermission(user,"leave","record");
+  const canUpdate=payrollRecord||await hasRolePermission(user,"payroll","edit")||await hasRolePermission(user,"leave","edit");
+  const canView=payrollRecord||await hasRolePermission(user,"leave","view")||await hasRolePermission(user,"payroll","view");
+  return {canView,canCreate,canUpdate};
+}
+
+async function leaveAccess(d1: D1Database, user: Awaited<ReturnType<typeof requireSessionUser>>, grants?:Awaited<ReturnType<typeof leaveGrants>>) {
+  const {canView,canCreate,canUpdate}=grants??await leaveGrants(user);
+  const canWrite=canCreate||canUpdate;
+  const read=await resolveLeaveAccess(d1,canView?user:undefined,canWrite);
+  const registration=canWrite?await resolveLeaveAccess(d1,user,true,'leave-registration'):read;
+  const write=leaveRegistrationAccess(registration,canWrite,user);
+  return {...read,write,canCreate:canCreate&&write.canEdit,canUpdate:canUpdate&&write.canEdit,writeScope:{all:write.all,personnelIds:write.personnelIds}};
 }
 
 function number(payload: Record<string, unknown>, key: string) {
@@ -319,7 +328,7 @@ async function responseLeaveData(d1: D1Database, access: Awaited<ReturnType<type
     start_time as startTime,end_time as endTime,minutes,notes,status,created_by_name as createdByName,created_at as createdAt, (SELECT annual_minutes FROM personnel_leave_allocations a WHERE a.leave_id=personnel_leaves.id) AS annualMinutes,(SELECT unpaid_minutes FROM personnel_leave_allocations a WHERE a.leave_id=personnel_leaves.id) AS unpaidMinutes
     FROM personnel_leaves ORDER BY leave_date DESC,created_at DESC,id`).all();
   return {...scopeLeaveResponse({leaveWriteScope:access.writeScope,leaveBalances:await scopedLeaveBalances(d1,access),canManageLeaveEntitlements:access.all,personnel:sortPersonnel(personnel.results),leaves:leaves.results.map(row=>({...row,revision:leaveRevision(row)})),
-    }, access, true), permissions:{canManage:false,canRecord:access.canEdit,canEditPersonnel:false,canEditLeaves:access.write.canEdit,canCreateLeaves:access.canCreate}};
+    }, access, true), permissions:{canManage:false,canRecord:access.canCreate,canEditPersonnel:false,canEditLeaves:access.canUpdate,canCreateLeaves:access.canCreate}};
 }
 
 export async function GET(request: Request) {
@@ -330,9 +339,10 @@ export async function GET(request: Request) {
       return Response.json(await workRecordData(await ensureSchema(),user));
     }
     if(new URL(request.url).searchParams.get("scope")==="leaves"){
-      if(!await hasRolePermission(user,"leave","record")&&!await hasRolePermission(user,"payroll","record"))return Response.json({error:"دسترسی ثبت مرخصی برای این حساب فعال نیست."},{status:403});
+      const grants=await leaveGrants(user);
+      if(!grants.canView)return Response.json({error:"دسترسی مشاهدهٔ مرخصی برای این حساب فعال نیست."},{status:403});
       const d1=await ensureSchema();
-      return Response.json({...await responseLeaveData(d1,await leaveAccess(d1,user)),canRecordWork:await canRecordPersonnelWork(d1,user)});
+      return Response.json({...await responseLeaveData(d1,await leaveAccess(d1,user,grants)),canRecordWork:await canRecordPersonnelWork(d1,user)});
     }
     let page;try{page=operationalPage(new URL(request.url).searchParams);}catch(error){return Response.json({error:(error as Error).message},{status:400});}
     const d1 = await ensureSchema();
@@ -343,7 +353,7 @@ export async function GET(request: Request) {
     if (!canUseOperationalDirectory) return Response.json({ error: "دسترسی مشاهده فهرست عملیاتی پرسنل برای این نقش فعال نیست." }, { status: 403 });
     const canEditPersonnel = await hasRolePermission(user, "payroll", "edit");
     const access=await leaveAccess(d1,user);
-    return Response.json({ ...(await responseData(d1, includePayroll, access,page,!page&&new URL(request.url).searchParams.get("complete")==="1")), permissions: { canExport:await hasRolePermission(user,"payroll","export"),canPrint:await hasRolePermission(user,"payroll","print"),canDelete:await hasRolePermission(user,"payroll","delete"),canManage: includePayroll, canRecord: await hasRolePermission(user,"payroll","record"), canEditPersonnel, canEditLeaves: access.write.canEdit,canCreateLeaves:access.canCreate } });
+    return Response.json({ ...(await responseData(d1, includePayroll, access,page,!page&&new URL(request.url).searchParams.get("complete")==="1")), permissions: { canExport:await hasRolePermission(user,"payroll","export"),canPrint:await hasRolePermission(user,"payroll","print"),canDelete:await hasRolePermission(user,"payroll","delete"),canManage: includePayroll, canRecord: await hasRolePermission(user,"payroll","record"), canEditPersonnel, canEditLeaves: access.canUpdate,canCreateLeaves:access.canCreate } });
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت اطلاعات پرسنل و حقوق انجام نشد." }, { status });
@@ -372,11 +382,12 @@ export async function POST(request: Request) {
       return Response.json({id:person.id,iban:person.iban},{headers:{"Cache-Control":"no-store"}});
     }
     const leaveAction=["save-leave","update-leave","cancel-leave"].includes(action);
-    const payrollLeaveAccess=await hasRolePermission(user,"payroll","record")||await hasRolePermission(user,"payroll","edit");
-    const leaveGrant=leaveAction&&((action==="save-leave"?await hasRolePermission(user,"payroll","record"):payrollLeaveAccess)||await hasRolePermission(user,"leave","record"));
-    if(!leaveGrant)await requireRolePermission(user, "payroll", action === "update-advance" || action === "save-personnel" || action === "archive-personnel" || action === "restore-personnel" || action === "update-leave" || action === "cancel-leave" ? "edit" : "record");
+    const grants=leaveAction?await leaveGrants(user):undefined;
+    if(grants){
+      if(!(action==="save-leave"?grants.canCreate:grants.canUpdate))throw new Error("ROLE_PERMISSION_DENIED");
+    }else await requireRolePermission(user, "payroll", action === "update-advance" || action === "save-personnel" || action === "archive-personnel" || action === "restore-personnel" ? "edit" : "record");
     const d1 = await ensureSchema();
-    const access=await leaveAccess(d1,user);
+    const access=await leaveAccess(d1,user,grants);
     let operationSummary: Record<string, unknown> | undefined;
 
     if (action === "save-personnel") {
@@ -698,7 +709,7 @@ export async function POST(request: Request) {
 
     const includePayroll=await hasRolePermission(user,"payroll","view");
     if(!includePayroll||new URL(request.url).searchParams.get("scope")==="leaves")return Response.json({...await responseLeaveData(d1,access),operationSummary});
-    return Response.json({ ...(await responseData(d1, true,access)), permissions: { canExport:await hasRolePermission(user,"payroll","export"),canPrint:await hasRolePermission(user,"payroll","print"),canDelete:await hasRolePermission(user,"payroll","delete"),canManage: includePayroll, canRecord: await hasRolePermission(user,"payroll","record"), canEditPersonnel: await hasRolePermission(user,"payroll","edit"), canEditLeaves: access.write.canEdit,canCreateLeaves:access.canCreate }, operationSummary });
+    return Response.json({ ...(await responseData(d1, true,access)), permissions: { canExport:await hasRolePermission(user,"payroll","export"),canPrint:await hasRolePermission(user,"payroll","print"),canDelete:await hasRolePermission(user,"payroll","delete"),canManage: includePayroll, canRecord: await hasRolePermission(user,"payroll","record"), canEditPersonnel: await hasRolePermission(user,"payroll","edit"), canEditLeaves: access.canUpdate,canCreateLeaves:access.canCreate }, operationSummary });
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const message = error instanceof Error ? error.message : "";
     const status = message === "AUTH_REQUIRED" ? 401 : message === "ROLE_PERMISSION_DENIED" ? 403 : (message.includes("LEAVE_CONFLICT")||message.includes("ADVANCE_CONFLICT")||message.includes("REPORT_FINE_CONFLICT")||message.includes("malformed JSON")) ? 409 : 500;

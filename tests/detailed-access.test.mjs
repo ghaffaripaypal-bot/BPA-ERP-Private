@@ -227,3 +227,20 @@ test('a change after the initial version read is rejected by the transactional g
  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='update_detailed_access'").get().n,0);
  }finally{f.sql.close();}
 });
+test('personal leave overrides honor view-only and denial while absent rows inherit',async()=>{
+ const f=await fixture();try{
+  const current=await f.access.readDetailedAccess(f.owner,'user','peer');
+  const inherited=await f.user('peer');
+  for(const action of ['view','record','edit'])assert.equal(await f.auth.hasRolePermission(inherited,'leave',action),true);
+  const rows=current.rows.filter(row=>row.viewId!=='leave');
+  const set=async(canView,canRecord,canEdit)=>{
+   const latest=await f.access.readDetailedAccess(f.owner,'user','peer');
+   await f.access.saveDetailedAccess(f.owner,{kind:'user',id:'peer',revision:latest.revision,rows:[...rows,grant('leave',{canView,canRecord,canEdit,canApprove:0})]});
+   const user=await f.user('peer');
+   return Promise.all(['view','record','edit'].map(action=>f.auth.hasRolePermission(user,'leave',action)));
+  };
+  assert.deepEqual(await set(1,0,0),[true,false,false]);
+  assert.deepEqual(await set(0,0,0),[false,false,false]);
+  assert.equal(await f.auth.hasRolePermission(await f.user('usr-danesh'),'leave','record'),true);
+ }finally{f.sql.close();}
+});
