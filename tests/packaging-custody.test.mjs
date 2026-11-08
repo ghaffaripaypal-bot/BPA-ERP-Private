@@ -5,6 +5,8 @@ import {physicalPackagingCustody, physicalPackagingCustodyFence} from '../app/li
 test('physical custody permits the keeper and explicitly scoped delegates only, with revocation checked at commit',async()=>{
  const sql=new DatabaseSync(':memory:');
  sql.exec(`CREATE TABLE warehouses(id,code,is_active,keeper_user_id,keeper_name);
+ CREATE TABLE factory_users(id,is_active);
+ INSERT INTO factory_users VALUES('keeper',1);
  CREATE TABLE warehouse_user_access(warehouse_id,user_id,can_view,can_record);
  CREATE TABLE user_permission_overrides(user_id,view_id,can_view,can_record);
  INSERT INTO warehouses VALUES('P','WH-PACK',1,'keeper','Keeper'),('OTHER','WH-RAW',1,'delegate','Delegate');
@@ -19,6 +21,10 @@ test('physical custody permits the keeper and explicitly scoped delegates only, 
  assert.equal((await custody('delegate')).keeperUserId,'keeper');
  const fence=physicalPackagingCustodyFence(db,'delegate','P');
  await fence.first();
+ sql.exec("UPDATE factory_users SET is_active=0 WHERE id='keeper'");
+ assert.equal(await custody('delegate'),null);
+ await assert.rejects(fence.first(),/malformed JSON/);
+ sql.exec("UPDATE factory_users SET is_active=1 WHERE id='keeper'");
  sql.exec("DELETE FROM user_permission_overrides WHERE user_id='delegate' AND view_id='packaging:physical-custody'");
  await assert.rejects(fence.first(),/malformed JSON/);
  sql.exec("INSERT INTO user_permission_overrides VALUES('keeper','packaging:physical-custody',0,0)");

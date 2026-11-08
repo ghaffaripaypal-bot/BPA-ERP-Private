@@ -31,7 +31,7 @@ test('AUD04 ready packaging rejects nonpositive or malformed primary count witho
 function fixture(t){const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());for(const f of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.*\.sql$/.test(f)).sort())sql.exec(readFileSync(new URL('drizzle/'+f,root),'utf8'));ensureBomRuntimeColumns(sql);let beforeBatch,batchMatch='';
  const db={prepare(q){let a=[];return{sql:q,bind(...v){a=v;return this;},async first(){return sql.prepare(q).get(...a)||null;},async all(){return{results:sql.prepare(q).all(...a)};},async run(){return{meta:{changes:sql.prepare(q).run(...a).changes}};},args:()=>a};},async batch(st){if(beforeBatch&&(!batchMatch||st.some(s=>s.sql.includes(batchMatch)))){const h=beforeBatch;beforeBatch=null;h();}sql.exec('BEGIN');try{const r=st.map(s=>{const stmt=sql.prepare(s.sql);return stmt.columns().length?{results:stmt.all(...s.args()),meta:{changes:0}}:{meta:{changes:stmt.run(...s.args()).changes}};});sql.exec('COMMIT');return r;}catch(e){sql.exec('ROLLBACK');throw e;}}};
  sql.exec("INSERT INTO warehouses(id,code,name,is_active) VALUES('P','WH-PACK','بسته‌بندی',1),('F','WH-FP','نهایی',1),('CR','WH-CLEAN','کلین‌روم',1)");
- sql.exec("UPDATE warehouses SET keeper_user_id='usr-danesh' WHERE id='P'");
+ sql.exec("INSERT OR IGNORE INTO factory_users(id,username,display_name,role_title) VALUES('usr-danesh','danesh','دانش','مسئول بسته‌بندی');UPDATE warehouses SET keeper_user_id='usr-danesh' WHERE id='P'");
  const mats=[['PA-BF-18','فورسپس سایز 18','عدد'],['EL009','لیبل هشت در ده','رول'],['EL012','لیبل چهار تکه','رول'],['EO863','اندیکاتور چسب‌دار','عدد'],['EP002','رول بسته‌بندی','رول'],['EP049','جعبه فورسپس','عدد'],['EP042','کارتن فورسپس','عدد'],['EHL001','هندل بالک','عدد'],['HPB-L','هندل نهایی','عدد']];
  for(const [code,name,unit] of mats){sql.prepare('INSERT INTO inventory_catalog(id,code,name,base_unit,is_active) VALUES(?,?,?,?,1)').run('C-'+code,code,name,unit);sql.prepare('INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty) VALUES(?,?,?,?,?,?,?)').run('I-'+code,'P','C-'+code,name,unit,'LOT-'+code,code==='PA-BF-18'?200:1000);}
  sql.exec("INSERT INTO products(id,code,name) VALUES('READY-18','PA-BF-18','فورسپس سایز 18');INSERT INTO bom_revisions(id,product_id,revision_no) VALUES('BOM-TEST-18','READY-18',1)");
@@ -67,6 +67,8 @@ test('only dispatched approved ready-product transfer to WH-PACK can be counted 
  const input={transferId:'T',receivedQty:10,movementDate:'1405/08/01'},key=crypto.randomUUID();let r=await receiveReadyTransfer(f.db,user,input,request(key));assert.equal(r.status,201,await r.clone().text());assert.equal(f.sql.prepare("SELECT status FROM warehouse_transfers WHERE id='T'").get().status,'received');
  assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE warehouse_id='P' AND catalog_item_id='C-PA-BF-18'").get().n,10);assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='I-PA-BF-18'").get().n,0);
  const saved=f.snapshot();r=await receiveReadyTransfer(f.db,user,input,request(key));assert.equal(r.status,201);assert.equal(r.headers.get('Idempotency-Status'),'replayed');assert.equal(f.snapshot(),saved);
+ f.sql.exec("UPDATE warehouses SET keeper_user_id='usr-ghavamzadeh' WHERE id='P'");
+ await assert.rejects(receiveReadyTransfer(f.db,user,input,request(key)),e=>e.status===403);assert.equal(f.snapshot(),saved);
 });
 test('ready transfer count mismatch still blocks but rejected QC permits one physical receipt',async t=>{
  const f=fixture(t);await ensureReadyPackingSchema(f.db);f.sql.exec("UPDATE inventory_items SET warehouse_id='CR' WHERE id='I-PA-BF-18';INSERT INTO warehouse_transfers(id,transfer_no,source_warehouse_id,target_warehouse_id,item_id,item_name,unit,quantity,lot_number,status,qc_status,requested_by_user_id,requested_by_name) VALUES('T','T-LOCAL','CR','P','I-PA-BF-18','فورسپس سایز 18','عدد',10,'LOT-PA-BF-18','dispatched','not_required','usr-vahedi','واحدی')");
@@ -263,10 +265,12 @@ test('ready-product HTTP grants the same options only with an explicit physical-
  const actor={id:'delegate',displayName:'آزمون',roleTitle:'مسئول بسته‌بندی'};
  f.sql.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('delegate','delegate','آزمون','مسئول بسته‌بندی'); INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view,can_record) VALUES('WA','P','delegate',1,1)");
  const route=api(f,'ready-product-packaging',actor),url='http://localhost/api/ready-product-packaging',get=()=>route.GET(new Request(url)),
- post=()=>route.POST(new Request(url,{method:'POST',headers:{'Idempotency-Key':crypto.randomUUID()},body:JSON.stringify(body())}));
+ key=crypto.randomUUID(),post=()=>route.POST(new Request(url,{method:'POST',headers:{'Idempotency-Key':key},body:JSON.stringify(body())}));
  const before=f.snapshot();assert.equal((await (await get()).json()).canRecord,false);assert.equal((await post()).status,403);assert.equal(f.snapshot(),before);
  f.sql.exec("INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id) VALUES('delegate','packaging:physical-custody',1,1,0,0,'owner')");
  assert.equal((await (await get()).json()).canRecord,true);
  const response=await post();assert.equal(response.status,201,await response.clone().text());
  assert.equal(f.sql.prepare('SELECT created_by_user_id FROM packaging_batches').get().created_by_user_id,'delegate');
+ f.sql.exec("DELETE FROM user_permission_overrides WHERE user_id='delegate'");
+ const saved=f.snapshot();assert.equal((await post()).status,403);assert.equal(f.snapshot(),saved);
 });

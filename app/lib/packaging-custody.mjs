@@ -1,4 +1,5 @@
 const custody = `w.code='WH-PACK' AND w.is_active=1
+ AND EXISTS(SELECT 1 FROM factory_users keeper WHERE keeper.id=w.keeper_user_id AND keeper.is_active=1)
  AND COALESCE((SELECT CASE WHEN o.can_view=1 AND o.can_record=1 THEN 1 ELSE 0 END
    FROM user_permission_overrides o WHERE o.user_id=? AND o.view_id='packaging:physical-custody'),
    CASE WHEN w.keeper_user_id=? THEN 1 ELSE 0 END)=1

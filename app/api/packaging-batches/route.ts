@@ -131,8 +131,9 @@ export async function POST(request: Request) {
     await requireRolePermission(user, "packaging", "record");
     await requireRolePermission(user, "packaging:batches", "record");
     const payload = await request.json() as Record<string, unknown>;
-    if(payload.action==='receive')return await receivePackaging(request,user,payload);
     const d1=await ensureSchema();
+    if(!await physicalPackagingCustody(d1,user.id))return Response.json({error:'مجوز مسئولیت انبار بسته‌بندی فعال نیست.'},{status:403});
+    if(payload.action==='receive')return await receivePackaging(d1,request,user,payload);
     const operation=await beginOperation(d1,request,user.id,'packaging:create',payload);
     return await operation.run(async()=>{
     const sourceReleaseId = String(payload.sourceReleaseId || "").trim();
@@ -341,10 +342,10 @@ export async function POST(request: Request) {
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : error instanceof Error ? error.message : "ثبت بچ بسته‌بندی انجام نشد." }, { status });
   }
 }
-async function receivePackaging(request:Request,user:Awaited<ReturnType<typeof requireSessionUser>>,payload:Record<string,unknown>){
+async function receivePackaging(d1:D1Database,request:Request,user:Awaited<ReturnType<typeof requireSessionUser>>,payload:Record<string,unknown>){
   const id=String(payload.sourceReleaseId||'').trim(),qty=payload.receivedQty,reason=String(payload.discrepancyReason||'').trim();
   if(!['number','string'].includes(typeof qty) || String(qty).trim()===''  || !Number.isSafeInteger(Number(qty)) || Number(qty)<=0)return Response.json({error:'تعداد واقعی دریافت باید عدد صحیح بیشتر از صفر باشد.'},{status:400});
-  const receivedQty=Number(qty),d1=await ensureSchema();
+  const receivedQty=Number(qty);
   const operation=await beginOperation(d1,request,user.id,'packaging:receive',payload);
   return operation.run(async()=>{
     const q=await d1.prepare(`SELECT q.*,w.code as warehouseCode FROM quality_releases q JOIN warehouses w ON w.id=q.target_warehouse_id JOIN workflow_records wf ON wf.id=q.source_record_id WHERE q.id=? AND q.source_type='production' AND w.code='WH-PACK' AND w.is_active=1`).bind(id).first<Record<string,any>>();

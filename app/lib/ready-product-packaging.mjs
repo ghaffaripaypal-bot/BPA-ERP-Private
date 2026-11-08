@@ -110,6 +110,8 @@ function bomFence(db,ctx,bom){
 }
 function lineFence(db,line){return db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM bom_lines WHERE id=? AND bom_revision_id=? AND section=? AND item_name=? AND item_code=? AND catalog_item_id=? AND quantity=? AND unit=? AND notes=?) THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END`).bind(line.id,line.bomRevisionId,line.section,line.itemName,line.itemCode,line.catalogItemId,line.quantity,line.unit,line.notes);}
 export async function recordReadyPacking(db,user,input,request,{canUseWarehouse=async(_warehouseId)=>true}={}){
+ const activeCustody=await physicalPackagingCustody(db,user.id);
+ if(!activeCustody||!await canUseWarehouse(activeCustody.id))return Response.json({error:'مجوز مسئولیت انبار بسته‌بندی فعال نیست.'},{status:403});
  const operation=await beginOperation(db,request,user.id,'packaging:ready-create',input);
  return operation.run(async()=>{
   let commitStarted=false;
@@ -170,6 +172,8 @@ export async function recordReadyPacking(db,user,input,request,{canUseWarehouse=
 }
 
 export async function receiveReadyTransfer(db,user,input,request,{canUseWarehouse=async(_warehouseId)=>true}={}){
+ const activeCustody=await physicalPackagingCustody(db,user.id);
+ if(!activeCustody||!await canUseWarehouse(activeCustody.id))fail('مجوز مسئولیت انبار بسته‌بندی فعال نیست.',403);
  const operation=await beginOperation(db,request,user.id,'packaging:ready-receive',input);
  return operation.run(async()=>{
   const ctx=await context(db);if(!ctx.pack)fail('انبار بسته‌بندی فعال و یکتا نیست.');const custody=await physicalPackagingCustody(db,user.id,ctx.pack.id);if(!custody||!await canUseWarehouse(ctx.pack.id))fail('دریافت فقط در انبار فعال با مجوز مسئولیت بسته‌بندی مجاز است.',403);

@@ -15,7 +15,7 @@ async function fixture(t, marked = true, badAuthBinding = false) {
   let hook;
   const db = { prepare(query) { let args = []; return { sql: query, bind(...values) { args = values; return this; }, async all() { return { results: sql.prepare(query).all(...args) }; }, async first() { return sql.prepare(query).get(...args) || null; }, async run() { const result = sql.prepare(query).run(...args); return { meta: { changes: result.changes } }; } }; }, async batch(statements) { if (hook && statements.some(s => /PACKAGING_TRANSACTION_CONFLICT/.test(s.sql))) { const run = hook; hook = null; run(); } sql.exec('BEGIN'); try { const results = []; for (const statement of statements) results.push(/^\s*(SELECT|PRAGMA)/.test(statement.sql) ? await statement.all() : await statement.run()); sql.exec('COMMIT'); return results; } catch (error) { sql.exec('ROLLBACK'); throw error; } } };
   sql.exec("INSERT INTO warehouses(id,code,name) VALUES('P','WH-PACK','بسته‌بندی'),('F','WH-FP','نهایی'); INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('PRODUCT-C','STP-60P','استپلر 60P','عدد'); INSERT INTO products(id,code,name,family,variant) VALUES('PR','STP-60P','استپلر 60P','استپلر','60P'); INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES('BR','PR',1,'active'); INSERT INTO inventory_items(id,warehouse_id,item_name,unit,current_qty,lot_number) VALUES('SRC','P','استپلر 60P','عدد',100,'SOURCE-LOT');");
-  sql.exec("UPDATE warehouses SET keeper_user_id='usr-danesh' WHERE id='P';UPDATE inventory_items SET catalog_item_id='PRODUCT-C' WHERE id='SRC'");
+  sql.exec("INSERT OR IGNORE INTO factory_users(id,username,display_name,role_title) VALUES('usr-danesh','danesh','دانش','مسئول بسته‌بندی');UPDATE warehouses SET keeper_user_id='usr-danesh' WHERE id='P';UPDATE inventory_items SET catalog_item_id='PRODUCT-C' WHERE id='SRC'");
   const materials = [['L8', 'EL009', 'لیبل محصول', 'رول', 'C8', '1.175'], ['L4', 'EL012', 'لیبل چهار تکه', 'رول', 'C4', '1'], ['AUTH', 'EL004', 'Cلیبل اصالت استپلر', 'عدد', 'CAT-AO-EL004', '1'], ['J', 'EL005', 'J لیبل اصالت استپلر', 'عدد', 'CAT-AO-EL005', null], ['BOX', 'EP015', 'جعبه استپلر AZ', 'عدد', 'CAT-FE5713E0-B', '1/6'], ['CARTON', 'EP037', 'کارتن مادر استپلر', 'عدد', 'CAT-23C332BC-A', '1/120'], ['BL', 'BL-TEST', 'بلیستر استپلر', 'عدد', 'CBL', '1'], ['TY', 'TY-TEST', 'تایوک استپلر', 'عدد', 'CTY', '1'], ['IND', 'IND-TEST', 'اندیکاتور', 'عدد', 'CIND', '1'], ['PRO', 'PRO-TEST', 'محافظ قفل', 'عدد', 'CPRO', '1']];
   for (const [id, code, name, unit, catalogId, quantity] of materials) {
     sql.prepare('INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,?,?)').run(catalogId, code, name, unit);
@@ -127,6 +127,9 @@ test('delegated physical packaging uses the same stock rules and records the act
   const after=f.stock();
   assert.equal((await f.post(payload(),key)).headers.get('Idempotency-Status'),'replayed');
   assert.deepEqual(f.stock(),after);
+  f.sql.exec("DELETE FROM user_permission_overrides WHERE user_id='delegate'");
+  assert.equal((await f.post(payload(),key)).status,403);
+  assert.deepEqual(f.stock(),after);
 });
 
 test('delegated counted receipt preserves the QC status and rolls back when custody is revoked before commit', async t => {
@@ -145,8 +148,11 @@ test('delegated counted receipt preserves the QC status and rolls back when cust
   assert.equal((await f.post(input)).status,409);
   assert.deepEqual(f.stock(),before);
   f.sql.exec(grant);
-  const response=await f.post(input);
+  const key=crypto.randomUUID();
+  const response=await f.post(input,key);
   assert.equal(response.status,201,await response.clone().text());
   const release=f.sql.prepare("SELECT status,qc_status,received_by_user_id FROM quality_releases WHERE id='Q'").get();
   assert.deepEqual({...release},{status:'received',qc_status:'qc_rejected',received_by_user_id:'delegate'});
+  f.sql.exec("DELETE FROM user_permission_overrides WHERE user_id='delegate'");
+  assert.equal((await f.post(input,key)).status,403);
 });
