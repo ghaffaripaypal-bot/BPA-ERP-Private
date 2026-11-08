@@ -55,6 +55,10 @@ test('an approved workspace switch handles its own forms without touching anothe
 });
 
 const exit=(changes={})=>({order:{id:'ORDER',status:'released'},bom:{id:'BOM'},total:20,shift:'1',destination:{id:'PACK'},stapler:false,sourceLoading:false,sourceError:'',sources:[],sourceId:'',...changes});
+test('unresolved ready-source lookup blocks even before the route is known to require a source',()=>{
+  assert.match(productionExitReview(exit({sourceLoading:true})).at(-1)?.message||'',/منتظر/);
+  assert.equal(productionExitReview(exit({sourceError:'READ_FAILED'})).at(-1)?.message,'READ_FAILED');
+});
 test('exit guidance requires a released order, fixed BOM, active shift and permitted destination',()=>{
   assert.deepEqual(productionExitReview(exit()),[]);
   for(const changes of [{order:null},{order:{status:'draft'}},{bom:null},{destination:null},{shift:''}])assert.ok(productionExitReview(exit(changes)).length);

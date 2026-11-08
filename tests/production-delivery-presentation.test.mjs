@@ -5,7 +5,7 @@ import {DANESH_LABEL_HANDOFF_RULE} from '../app/lib/assembly-label-handoff.mjs';
 const source={labelHandoff:{rule:DANESH_LABEL_HANDOFF_RULE,source:'owner-approved',sourceModuleId:'M',deferredInputs:[]}};
 test('new unlabeled Stapler source displays Danesh custody rather than the legacy final-warehouse shortcut',()=>{
  const result=productionDeliveryPresentation({stapler:true,requiresSource:true,source,warehouseName:'انبار بسته‌بندی دانش'});
- assert.equal(result.route,'QC → انبار بسته‌بندی دانش → انبار محصول نهایی');
+ assert.equal(result.route,'دریافت و بسته‌بندی (انبار بسته‌بندی دانش) → انبار محصول نهایی');
  assert.match(result.note,/بدون لیبل/);assert.match(result.note,/دانش/);assert.doesNotMatch(result.route,/QC نهایی/);
 });
 test('historical unmarked Stapler source keeps its original completed-packing presentation',()=>{

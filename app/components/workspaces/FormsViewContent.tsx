@@ -63,7 +63,7 @@ import {injectionEntryDefaults} from '../../lib/injection-entry-defaults.mjs';
 import {InjectionColorDescriptions,InjectionStopsEditor,InjectionDailySummary} from "../../components/InjectionDailyFields";
 import {InjectionStatsEditor} from '../../sections/InjectionStatsEditor';
 import {IndependentProductionStatistics} from '../../sections/IndependentProductionStatistics';
-import {RECORD_MODE_STATISTICS,canRecordIndependentStatistics,productionRecordModeForUser,isStatisticsRecord} from '../../lib/production-record-mode.mjs';
+import {RECORD_MODE_STATISTICS,canRecordIndependentStatistics,isStatisticsRecord} from '../../lib/production-record-mode.mjs';
 import {DuplicateProductionCancel,ProductionRecordEditor,ProductionEditHistory,PersonnelWorkRecords,ProductionConsumptionStatus,type ProductionConsumption} from '../../sections/ProductionEdits';
 import {canBackgroundRefresh,installBackgroundRefresh} from "../../lib/background-refresh.mjs";
 import {committedPurchase,mergeCommittedPurchases,purchaseSnapshotCaughtUp} from "../../lib/purchase-committed-state.mjs";
@@ -90,6 +90,7 @@ import {qcProductionChoices} from '../../lib/qc-entry.mjs';
 import {Time24Picker} from '../../components/Time24Picker';
 import {FormReview,focusReviewTarget,type FormIssue} from "../../components/FormReview";
 import {refreshCommittedRecord,productionExitReview,productionExitSourceGuidance} from "../../lib/form-review.mjs";
+import {requestJson} from "../../lib/bounded-json-request.mjs";
 import {formFingerprint,markFormSaved,requestFormContextChange,changeFormSelect,requestWorkspaceChange} from "../../lib/form-context.mjs";
 import {installAppHistory,pushAppLocation,replaceAppLocation} from "../../lib/app-history.mjs";
 import {purchaseReceiptQuantity,purchaseItemsReview,purchaseQuantity,purchaseProgress,purchaseReceiptDraft,purchaseDelayLabel} from "../../lib/purchase-form.mjs";
@@ -219,8 +220,13 @@ export function FormsViewContent({
   const { openDialog, dialogNode } = useActionDialog();
   const formTypeDraft=useDraftActions('production-workflow-context');
   const canChoosePhysicalMode=canRecordIndependentStatistics(currentUser);
-  const [physicalMode,setPhysicalMode]=useDraftState('production-workflow-context','physicalMode',()=>productionRecordModeForUser(currentUser)==='operational');
-  useEffect(()=>{if(!formTypeDraft.hydrating&&!formTypeDraft.hasDraft)setPhysicalMode(productionRecordModeForUser(currentUser)==='operational');},[currentUser.id,formTypeDraft.hydrating]);
+  const statisticsDraft=useDraftActions('production-statistics');
+  const [savedPhysicalMode,setPhysicalMode]=useDraftState<boolean|null>('production-workflow-context','physicalMode',null);
+  const physicalMode=typeof savedPhysicalMode==='boolean'?savedPhysicalMode:!statisticsDraft.hasDraft;
+  const modeHydrating=canChoosePhysicalMode&&(formTypeDraft.hydrating||statisticsDraft.hydrating);
+  useEffect(()=>{
+    if(canChoosePhysicalMode&&!modeHydrating&&savedPhysicalMode===null&&statisticsDraft.hasDraft)setPhysicalMode(false);
+  },[canChoosePhysicalMode,modeHydrating,savedPhysicalMode,statisticsDraft.hasDraft,setPhysicalMode]);
   const statisticsOnly=canChoosePhysicalMode&&!physicalMode;
   const entryAvailability = productionEntryAvailability(products, productionOrders);
   const exitForm=useRef<HTMLFormElement>(null);
@@ -294,13 +300,21 @@ export function FormsViewContent({
     productionOrders.find(
       (order) => order.id === selectedOrderId && order.status === "released",
     );
-  const [readyFlowActive,setReadyFlowActive]=useState(false);
-  const staplerOutput = formType === "production" && (isStaplerPilotProduct(selectedOrder?.productName || "")||readyFlowActive);
   const [sourceModuleId, setSourceModuleId] = useDraftState(`production-workflow:${formType}`, "sourceModuleId", "");
-  const [outputSources, setOutputSources] = useState<Array<{id:string;workDate:string;remainingQty:number;labelHandoff?:unknown}>>([]);
-  const [sourceLoading, setSourceLoading] = useState(false);
-  const [sourceError, setSourceError] = useState("");
-  const [readyRoutes,setReadyRoutes]=useState<string[]|null>(null);
+  const [sourceRefresh, setSourceRefresh] = useState(0);
+  const [sourceLookup,setSourceLookup]=useState<{
+    key:string; active:boolean; error:string; readyRoutes:string[]|null;
+    sources:Array<{id:string;workDate:string;remainingQty:number;labelHandoff?:unknown}>;
+  }|null>(null);
+  const sourceRequest=formType==="production"&&!statisticsOnly&&!draftHydrating&&!modeHydrating&&selectedOrder?.productName
+    ? new URLSearchParams({action:"module-output-sources",productName:selectedOrder.productName,workOrder:selectedOrder.orderCode}).toString():"";
+  const sourceKey=sourceRequest?JSON.stringify([currentUser.id,selectedOrder?.id,sourceRequest,sourceRefresh,contextRevision]):"";
+  const currentSourceLookup=sourceKey&&sourceLookup?.key===sourceKey?sourceLookup:null;
+  const sourceLoading=Boolean(sourceKey&&!currentSourceLookup);
+  const sourceError=currentSourceLookup?.error||"";
+  const readyRoutes=currentSourceLookup?.readyRoutes||null;
+  const outputSources=currentSourceLookup?.sources||[];
+  const staplerOutput = formType === "production" && (isStaplerPilotProduct(selectedOrder?.productName || "")||Boolean(currentSourceLookup?.active));
   const [outputWarehouses, setOutputWarehouses] = useState<Array<Pick<Warehouse, "id" | "code" | "name">>>([]);
   const [destinationError, setDestinationError] = useState("");
   useEffect(() => {
@@ -321,16 +335,24 @@ export function FormsViewContent({
     return () => { cancelled = true; };
   }, [currentUser.id]);
   useEffect(()=>{if(draftHydrating)return;previousOrder.current=selectedOrderId;previousFormType.current=formType;sourceContext.current=JSON.stringify([formType,selectedOrderId]);},[draftHydrating,formType]);
-  const [sourceRefresh, setSourceRefresh] = useState(0);
   useEffect(() => {
     if(draftHydrating)return;
-    let cancelled=false;if(sourceContext.current!==JSON.stringify([formType,selectedOrderId]))setSourceModuleId("");sourceContext.current=JSON.stringify([formType,selectedOrderId]);setOutputSources([]);setSourceError("");setReadyRoutes(null);
-    if (formType!=="production"||!selectedOrder?.productName) { setReadyFlowActive(false);setSourceLoading(false); return; }
-    setSourceLoading(true);
-    const params = new URLSearchParams({action:"module-output-sources",productName:selectedOrder?.productName || "",workOrder:selectedOrder?.orderCode || ""});
-    fetch(`/api/workflow-records?${params}`,{cache:"no-store"}).then(async response=>{const data=await response.json();if(!response.ok)throw Error(data.error || "دریافت خروجی ماژول انجام نشد.");if(!cancelled){setReadyFlowActive(Boolean(data.active));setOutputSources(data.sources || []);setReadyRoutes(Array.isArray(data.readyRoutes)?data.readyRoutes:null);}}).catch(error=>{if(!cancelled)setSourceError(error.message);}).finally(()=>{if(!cancelled)setSourceLoading(false);});
-    return ()=>{cancelled=true;};
-  },[formType,selectedOrder?.id,selectedOrder?.productName,selectedOrder?.orderCode,sourceRefresh,draftHydrating]);
+    const context=JSON.stringify([formType,selectedOrderId]);
+    if(sourceContext.current!==context)setSourceModuleId("");
+    sourceContext.current=context;
+  },[formType,selectedOrderId,draftHydrating,setSourceModuleId]);
+  useEffect(() => {
+    setSourceLookup(null);
+    if(!sourceKey)return;
+    const controller=new AbortController();
+    requestJson(`/api/workflow-records?${sourceRequest}`,{cache:"no-store",signal:controller.signal}).then(data=>{
+      if(!Array.isArray(data?.sources))throw Error("پاسخ دریافت خروجی ماژول معتبر نیست.");
+      if(!controller.signal.aborted)setSourceLookup({key:sourceKey,active:Boolean(data.active),error:"",sources:data.sources,readyRoutes:Array.isArray(data.readyRoutes)?data.readyRoutes:null});
+    }).catch(error=>{
+      if(!controller.signal.aborted)setSourceLookup({key:sourceKey,active:false,error:readableError(error instanceof Error?error.message:String(error)),sources:[],readyRoutes:null});
+    });
+    return ()=>controller.abort();
+  },[sourceKey,sourceRequest]);
   const selectedOutputSource=outputSources.find(row=>row.id===sourceModuleId);
   const selectedPlan =
     formType === "production"
@@ -835,7 +857,7 @@ export function FormsViewContent({
             </Fragment>
           ))}
       </div>
-      {canChoosePhysicalMode&&formType==="production"&&userCan(currentUser,"forms","record")&&workspacePane==="entry"&&<div role="group" aria-label="نوع ثبت جدید" className="panel">
+      {canChoosePhysicalMode&&!modeHydrating&&formType==="production"&&userCan(currentUser,"forms","record")&&workspacePane==="entry"&&<div role="group" aria-label="نوع ثبت جدید" className="panel">
         <p>نوع ثبت جدید</p>
         <button type="button" className="secondary" aria-pressed={!physicalMode} disabled={saving} onClick={()=>{if(physicalMode)void requestFormContextChange(exitForm.current,()=>{clearExitEntry();setPhysicalMode(false);});}}>ثبت آمار</button>{" "}
         <button type="button" className="secondary" aria-pressed={physicalMode} disabled={saving} onClick={()=>{if(!physicalMode)void requestFormContextChange(exitForm.current,()=>{clearExitEntry();setPhysicalMode(true);});}}>ثبت با گردش انبار</button>
@@ -845,7 +867,7 @@ export function FormsViewContent({
       <div className="bpa-pane" hidden={workspacePane!=="entry"} role="tabpanel" aria-label="ثبت جدید">
       {formType === "injection" && <p className="notice"><a href="/?view=injection-materials">درخواست روزانه مواد، پیگیری تأیید و تحویل انبار ←</a></p>}
 
-      {!userCan(currentUser, "forms", "record") ? <p className="notice">دسترسی شما به این فرم فقط مشاهده است. ثبت جدید برای این نقش فعال نیست.</p> : formType === "production" && statisticsOnly ? <IndependentProductionStatistics formRef={exitForm} onSavingChange={setSaving} products={products} userId={currentUser.id} onSaved={onChanged} DatePicker={JalaliDatePicker} today={toJalaliString(new Date())}/> : formType === "production" &&
+      {!userCan(currentUser, "forms", "record") ? <p className="notice">دسترسی شما به این فرم فقط مشاهده است. ثبت جدید برای این نقش فعال نیست.</p> : formType === "production" && modeHydrating ? <p role="status">در حال بررسی پیش‌نویس تولید…</p> : formType === "production" && statisticsOnly ? <IndependentProductionStatistics formRef={exitForm} onSavingChange={setSaving} products={products} userId={currentUser.id} onSaved={onChanged} DatePicker={JalaliDatePicker} today={toJalaliString(new Date())}/> : formType === "production" &&
       !productionOrders.some((order) => order.status === "released") ? (
         <div className="notice">
           <div className="pulse" />
@@ -865,7 +887,7 @@ export function FormsViewContent({
         <DraftForm draftId={`production-workflow:${formType}`} ref={exitForm} key={`${formType}:${contextRevision}`} className="panel workflow-form" onSubmit={submit}>
           {savedId&&<div role="status" className="module-save-receipt"><strong>فرم ثبت شد · {savedId}</strong>{refreshWarning&&<p>{refreshWarning}</p>}</div>}
           {error&&<div className="form-error" role="alert">{readableError(error)}</div>}
-          {formType==="production"&&<><p className="form-hint">این فرم اعلام تولید محصول است؛ ثبت موفق یعنی ارسال برای بررسی QC، نه تأیید کیفیت یا خروج فیزیکی انبار. آمار اپراتور و ضایعات در فرم ماژول، و بازرسی در بخش QC ثبت می‌شوند.</p><FormReview issues={exitIssues} formRef={exitForm} busy={saving}/></>}
+          {formType==="production"&&<><p className="form-hint">این فرم اعلام تولید محصول و ثبت حوالهٔ تحویل است. دریافت فیزیکی و تأیید کیفیت در مراحل جداگانه ثبت می‌شوند. آمار اپراتور و ضایعات در فرم ماژول و بازرسی در بخش QC ثبت می‌شوند.</p><FormReview issues={exitIssues} formRef={exitForm} busy={saving}/></>}
           <fieldset disabled={saving} className="module-fields">
           <div className="panel-head">
             <div>
@@ -1020,7 +1042,9 @@ export function FormsViewContent({
                 {sourceError && <p role="alert">{readableError(sourceError)}</p>}
                 {!sourceLoading && !sourceError && !outputSources.length && <p className="notice">{productionExitSourceGuidance(readyRoutes)}</p>}
                 <button type="button" className="secondary" disabled={sourceLoading} onClick={()=>setSourceRefresh(v=>v+1)}>تازه‌سازی منابع خروج</button>
-              </div> : null}
+              </div> : (sourceLoading||sourceError)&&<div data-review-target="exit-source" tabIndex={-1}>
+                {sourceLoading?<p role="status">در حال دریافت منبع تولید آمادهٔ تحویل…</p>:<><p role="alert">{sourceError}</p><button type="button" className="secondary" onClick={()=>setSourceRefresh(v=>v+1)}>تازه‌سازی منابع خروج</button></>}
+              </div>}
               <div className="fields three" key={`output-details-${selectedOrder?.id}`}>
                 <p className="form-hint">مشخصات محصول: {selectedOrder?.productName} · {selectedProduct?.variant}</p>
                 <label>شمارنده<input name="counter" maxLength={120} placeholder="شناسه تعریف‌شده در کارخانه" /></label>

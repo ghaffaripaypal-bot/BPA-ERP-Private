@@ -67,11 +67,11 @@ export function productionExitReview({order,bom,total,shift,destination,stapler,
   if(!shift)issues.push({target:'exit-shift',message:'شیفت فعال را انتخاب کنید.'});
   if(!destination)issues.push({target:'exit-order',message:'مقصد مجاز تحویل آماده نیست؛ دریافت اطلاعات انبار را بررسی کنید.'});
   if(!Number.isSafeInteger(total)||total<=0)issues.push({target:'exit-count',message:'تعداد خروج محصول باید عدد صحیح مثبت باشد.'});
-  if(stapler){
+  if(sourceLoading)issues.push({target:'exit-source',message:'منتظر دریافت خروجی‌های بسته‌بندی بمانید.'});
+  else if(sourceError)issues.push({target:'exit-source',message:sourceError});
+  else if(stapler){
     const source=sources.find(row=>row.id===sourceId);
-    if(sourceLoading)issues.push({target:'exit-source',message:'منتظر دریافت خروجی‌های بسته‌بندی بمانید.'});
-    else if(sourceError)issues.push({target:'exit-source',message:sourceError});
-    else if(!source)issues.push({target:'exit-source',message:'خروجی بسته‌بندی دارای مانده را انتخاب کنید.'});
+    if(!source)issues.push({target:'exit-source',message:'خروجی بسته‌بندی دارای مانده را انتخاب کنید.'});
     else if(total>source.remainingQty)issues.push({target:'exit-count',message:'تعداد خروج بیشتر از مانده منبع بسته‌بندی انتخاب‌شده است.'});
   }
   return issues;

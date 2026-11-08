@@ -2,6 +2,7 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import {Login} from '../../app/page';
 import {FormsView} from '../../app/components/workspaces/FormsView';
+import {FormDraftProvider} from '../../app/components/FormDraft';
 import "../../app/globals.css";
 
 type FormsViewProps = Parameters<typeof FormsView>[0];
@@ -222,7 +223,7 @@ function Harness() {
         productionOrders={(new URLSearchParams(location.search).has("availability") ? productionOrders.slice(0,1) : productionOrders.map(order=>order.id==='order-stapler'&&new URLSearchParams(location.search).has('orderState')?{...order,status:new URLSearchParams(location.search).get('orderState')}:order)) as FormsViewProps["productionOrders"]}
         cleanroomRequests={[]}
         currentUser={{
-          id: "user-harness",
+          id: new URLSearchParams(location.search).get("actor")||"user-harness",
           username: "harness",
           displayName: "Harness User",
           roleTitle: testRole,
@@ -248,4 +249,5 @@ function Harness() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<Harness />);
+const actor=new URLSearchParams(location.search).get("actor");
+createRoot(document.getElementById("root")!).render(actor?<FormDraftProvider userId={actor}><Harness /></FormDraftProvider>:<Harness />);

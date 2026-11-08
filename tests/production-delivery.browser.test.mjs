@@ -26,6 +26,7 @@ test('daily form shows actual new versus historical Stapler custody and availabl
     const page = await browser.newPage({ viewport: { width, height: 1000 } });
     const errors = [], writes = [], network = [], pending = new Set(), consoleMessages = [], reads = [];
     const started = Date.now();
+    let trocarLookupFailed=false;
     const log = (event, request, extra = {}) => network.push({ event, url: request.url(), elapsedMs: Date.now() - started, ...extra });
     page.on('pageerror', error => errors.push(error.message));
     page.on('request', request => { pending.add(request.url()); log('request', request); });
@@ -44,7 +45,12 @@ test('daily form shows actual new versus historical Stapler custody and availabl
       if (url.searchParams.get('action') === 'output-warehouses') return route.fulfill({ json: {
         warehouses: [{ id: 'P', code: 'WH-PACK', name: 'بسته‌بندی دانش' }, { id: 'F', code: 'WH-FP', name: 'محصول نهایی' }],
       } });
-      if (url.searchParams.get('action') === 'module-output-sources') return route.fulfill({ json: url.searchParams.get('productName') === 'استپلر 60P' ? {
+      if (url.searchParams.get('action') === 'module-output-sources') {
+        if(url.searchParams.get('productName')==='Trocar 10D'&&!trocarLookupFailed){
+          trocarLookupFailed=true;
+          return route.fulfill({status:500,json:{error:'خطای آزمایشی دریافت منبع'}});
+        }
+        return route.fulfill({ json: url.searchParams.get('productName') === 'استپلر 60P' ? {
         active: true,
         sources: [
           { id: 'NEW', workDate: '1405/08/04', remainingQty: 20, labelHandoff: { rule: DANESH_LABEL_HANDOFF_RULE, source: 'owner', sourceModuleId: 'NEW', deferredInputs: [] } },
@@ -55,15 +61,18 @@ test('daily form shows actual new versus historical Stapler custody and availabl
         readyRoutes:url.searchParams.get('productName')==='Trocar 10D'?['بسته بندی 10 دوقلو - ولو یک تکه']:[],
         sources: [],
       } });
+      }
       return route.fulfill({ json: { records: [], definitions: [], personnel: [], shifts: [] } });
     });
 
     try {
-      await page.goto('http://127.0.0.1:' + server.httpServer.address().port + '/tests/fixtures/production-interaction.html?view=forms&handoff', { waitUntil: 'commit', timeout: 30_000 });
+      await page.goto('http://127.0.0.1:' + server.httpServer.address().port + '/tests/fixtures/production-interaction.html?view=forms&handoff&actor=usr-azizi', { waitUntil: 'commit', timeout: 30_000 });
       // Measured cold module loading takes about 18s. Wait for React's real
       // fixture mount before applying the shorter control-interaction deadline.
       await page.locator('[data-production-harness="forms"]').waitFor({ state: 'visible', timeout: 60_000 });
       const mountedAfterMs = Date.now() - started;
+      const mode=page.getByRole('group',{name:'نوع ثبت جدید'});
+      await mode.getByRole('button',{name:'ثبت با گردش انبار',exact:true,pressed:true}).waitFor();
       const order = page.locator('[data-review-target="exit-order"]');
       await order.waitFor({ timeout: 15_000 });
       const orderProducts = await order.locator('option:not([value=""])').allTextContents();
@@ -81,7 +90,7 @@ test('daily form shows actual new versus historical Stapler custody and availabl
       assert.doesNotMatch(unknownRoute, /محصول نهایی/);
       await source.selectOption('NEW');
       const newRoute = await destination.inputValue();
-      assert.equal(newRoute, 'QC → بسته‌بندی دانش → انبار محصول نهایی');
+      assert.equal(newRoute, 'دریافت و بسته‌بندی (بسته‌بندی دانش) → انبار محصول نهایی');
       await page.getByText(/محصول بدون لیبل برای دریافت/).waitFor();
       await source.selectOption('OLD');
       const historicalRoute = await destination.inputValue();
@@ -96,9 +105,23 @@ test('daily form shows actual new versus historical Stapler custody and availabl
       assert.deepEqual(writes, []);
       await page.screenshot({ path: evidenceDirectory + '/delivery-' + width + '.png' });
       await order.selectOption('order-trocar');
+      await page.getByRole('alert').filter({hasText:'خطای آزمایشی دریافت منبع'}).waitFor();
+      await page.getByRole('button',{name:'تازه‌سازی منابع خروج'}).click();
       await page.getByText(/ثبت عملیاتی ماژول.*بسته بندی 10 دوقلو/).waitFor();
       await order.selectOption('order-clips');
       await page.getByText(/هیچ مسیر عملیاتی مصوب تولید خروجی آماده/).waitFor();
+      await page.evaluate(()=>{
+        localStorage.removeItem('bpa-form-draft-v1:usr-azizi:production-workflow-context');
+        localStorage.setItem('bpa-form-draft-v1:usr-azizi:production-statistics',JSON.stringify({
+          version:1,updatedAt:Date.now(),fields:{},native:{outputLotNumber:{value:'LOCAL-OLD-STAT-LOT'}},
+        }));
+      });
+      await page.reload({waitUntil:'commit'});
+      await mode.getByRole('button',{name:'ثبت آمار',exact:true,pressed:true}).waitFor({timeout:30_000});
+      const legacyLot=page.locator('.independent-production-statistics [name="outputLotNumber"]');
+      await page.waitForFunction(()=>document.querySelector('.independent-production-statistics [name="outputLotNumber"]')?.value==='LOCAL-OLD-STAT-LOT');
+      assert.equal(await legacyLot.inputValue(),'LOCAL-OLD-STAT-LOT');
+      assert.deepEqual(writes,[]);
       proof.push({ width, mountedAfterMs, orderProducts, unknownRoute, newRoute, historicalRoute, errors, writes, reads, horizontalOverflow: false });
     } catch (error) {
       const state = await page.evaluate(() => ({
