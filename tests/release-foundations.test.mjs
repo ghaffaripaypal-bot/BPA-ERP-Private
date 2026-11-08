@@ -1424,22 +1424,24 @@ test('finance validates Jalali dates and integer amounts while allowing correcti
  assert.equal((await post(api,financePayload(current,{accountId:'F-B'}))).status,409);
 });
 
-test('finance Excel exports the complete selected ledger in chronological order with balances',async()=>{
+test('finance Excel exports the complete selected ledger in displayed order with balances',async()=>{
  const source=readAppPageSource();
  const ast=ts.createSourceFile('page.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
  const view=ast.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='FinanceView');
  const declaration=view.body.statements.filter(ts.isVariableStatement).flatMap(s=>[...s.declarationList.declarations]).find(d=>d.name.getText(ast)==='exportLedger');
- const run=new Function('selected','ready','ledger','loadXlsx','writeRtlWorkbook','setError','financeLedgerWindow','ledgerFrom','ledgerTo',`return (${declaration.initializer.getText(ast)})();`);
- const {financeLedgerWindow}=await import(new URL('app/lib/finance-ledger-window.mjs',root));
+ const compiled=ts.transpileModule(`const exportLedger = ${declaration.initializer.getText(ast)};`,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
+ const execute=new Function('selected','ready','ledger','loadXlsx','writeRtlWorkbook','setError','financeLedgerWindow','ledgerFrom','ledgerTo','financeLedgerSelection','selectedId','ledgerSearch','ledgerCategory','hasLedgerFilters',`${compiled}\nreturn exportLedger();`);
+ const {financeLedgerWindow,financeLedgerSelection}=await import(new URL('app/lib/finance-ledger-window.mjs',root));
+ const run=(selected,ready,ledger,loadXlsx,writeRtlWorkbook,setError,from,to)=>execute(selected,ready,ledger.map(row=>({...row,accountId:'LEDGER'})),loadXlsx,writeRtlWorkbook,setError,financeLedgerWindow,from,to,financeLedgerSelection,'LEDGER','','',Boolean(from||to));
  const xlsx=(await import('xlsx-js-style')).default;let captured;
  const entries=[{transactionDate:'1405/06/22',counterparty:'=1+1',description:'دوم',category:'',debit:0,credit:20,runningBalance:90,referenceNo:'B',notes:'',createdByName:'اول'},{transactionDate:'1405/06/21',counterparty:'',description:'اول',category:'',debit:10,credit:0,runningBalance:110,referenceNo:'A',notes:'',createdByName:'اول'}];
- await run({name:'حساب/آزمایشی',openingBalance:100,balance:90},true,entries,async()=>xlsx,async(book,name)=>{captured={book,name};},e=>{if(e)assert.fail(e);},financeLedgerWindow,'','');
+ await run({name:'حساب/آزمایشی',openingBalance:100,balance:90},true,entries,async()=>xlsx,async(book,name)=>{captured={book,name};},e=>{if(e)assert.fail(e);},'','');
  assert.equal(captured.name,'گردش-حساب-آزمایشی.xlsx');
  const restored=xlsx.read(xlsx.write(captured.book,{type:'buffer',bookType:'xlsx'}),{type:'buffer',cellNF:true});
  const sheet=restored.Sheets['دفتر گردش حساب'];const rows=xlsx.utils.sheet_to_json(sheet,{header:1});
- assert.equal(rows[1][1],100);assert.equal(rows[1][3],90);assert.equal(rows[2][0],'ردیف');assert.equal(rows[3][0],1);assert.equal(rows[4][0],2);assert.equal(rows[3][1],'1405/06/21');assert.equal(rows[4][7],90);assert.equal(sheet.C5.v,'=1+1');assert.equal(sheet.C5.f,undefined);assert.equal(sheet.F4.t,'n');assert.equal(sheet.F4.z,'#,##0');
- captured=null;await run({name:'empty',openingBalance:10,balance:10},true,[],async()=>xlsx,async(book,name)=>{captured={book,name};},e=>{if(e)assert.fail(e);},financeLedgerWindow,'','');assert.equal(xlsx.utils.sheet_to_json(captured.book.Sheets['دفتر گردش حساب'],{header:1}).length,3);
- captured=null;await run({name:'حساب',openingBalance:100,balance:90},true,entries,async()=>xlsx,async(book,name)=>{captured={book,name};},e=>{if(e)assert.fail(e);},financeLedgerWindow,'1405/06/22','1405/06/22');
+ assert.equal(rows[1][1],100);assert.equal(rows[1][3],90);assert.equal(rows[2][0],'ردیف');assert.equal(rows[3][0],1);assert.equal(rows[4][0],2);assert.equal(rows[3][1],'1405/06/22');assert.equal(rows[4][1],'1405/06/21');assert.equal(rows[3][7],90);assert.equal(sheet.C4.v,'=1+1');assert.equal(sheet.C4.f,undefined);assert.equal(sheet.F5.t,'n');assert.equal(sheet.F5.z,'#,##0');
+ captured=null;await run({name:'empty',openingBalance:10,balance:10},true,[],async()=>xlsx,async(book,name)=>{captured={book,name};},e=>{if(e)assert.fail(e);},'','');assert.equal(xlsx.utils.sheet_to_json(captured.book.Sheets['دفتر گردش حساب'],{header:1}).length,3);
+ captured=null;await run({name:'حساب',openingBalance:100,balance:90},true,entries,async()=>xlsx,async(book,name)=>{captured={book,name};},e=>{if(e)assert.fail(e);},'1405/06/22','1405/06/22');
  assert.match(captured.name,/1405-06-22-تا-1405-06-22/);const periodRows=xlsx.utils.sheet_to_json(captured.book.Sheets['دفتر گردش حساب'],{header:1});assert.equal(periodRows.length,4);assert.equal(periodRows[1][1],110);assert.equal(periodRows[1][3],90);assert.equal(periodRows[3][1],'1405/06/22');
 });
 
