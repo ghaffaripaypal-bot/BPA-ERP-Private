@@ -7,14 +7,15 @@ import {shiftMass,stockQuantity} from '../app/lib/injection-material-delivery.mj
 const root=new URL('../',import.meta.url),mod=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
 let db,beforeBatch,denied=false;
 const adapter={prepare(sql){let args=[];return{bind(...a){args=a;return this;},async all(){return{results:db.prepare(sql).all(...args)};},async first(){return db.prepare(sql).get(...args)||null;},run(){const s=db.prepare(sql);return s.columns().length?{results:s.all(...args)}:{meta:{changes:s.run(...args).changes}};}};},async batch(ss){beforeBatch?.();beforeBatch=null;db.exec('BEGIN');try{const r=ss.map(s=>s.run());db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}}};
-globalThis.__delivery={adapter,user:{id:'tester',displayName:'آزمون',roleTitle:'انبار'},deny(){if(denied)throw Error('ROLE_PERMISSION_DENIED');}};
-async function setup(){db?.close();db=new DatabaseSync(':memory:');beforeBatch=null;denied=false;
+const warehouseUser={id:'tester',displayName:'آزمون',roleTitle:'انبار'};
+globalThis.__delivery={adapter,user:warehouseUser,manager:true,custody:true,deniedGrants:new Set(),deny(_user,view,action='view'){if(denied||this.deniedGrants.has(view+':'+action))throw Error('ROLE_PERMISSION_DENIED');}};
+async function setup(){db?.close();db=new DatabaseSync(':memory:');beforeBatch=null;denied=false;Object.assign(globalThis.__delivery,{user:warehouseUser,manager:true,custody:true,deniedGrants:new Set()});
  for(const f of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.+\.sql$/.test(f)).sort())db.exec(readFileSync(new URL('drizzle/'+f,root),'utf8'));
  db.exec(`INSERT INTO warehouses(id,code,name) VALUES('raw','WH-RAW','مواد');
  INSERT INTO inventory_items(id,warehouse_id,item_name,unit,current_qty) VALUES('mat','raw','مواد','گرم',10000),('color','raw','رنگ','کیلوگرم',2);
  INSERT INTO injection_material_requests(id,request_no,request_date,machine_code,material_item_id,material_name,requested_kg,approved_kg,status,requested_by_user_id,requested_by_name,color_weight_kg) VALUES('req','REQ','1405/07/30','M','mat','مواد',5,5,'approved','u','متقاضی',0.8);`);
  let s=readFileSync(new URL('app/api/injection-material-requests/route.ts',root),'utf8');
- s=s.replaceAll('"../../../db"',JSON.stringify(mod('export const getD1=()=>globalThis.__delivery.adapter;'))).replaceAll('"../../../db/auth"',JSON.stringify(mod('export const requireSessionUser=async()=>globalThis.__delivery.user; export const requireRolePermission=async()=>globalThis.__delivery.deny(); export const isProductionManager=()=>true;')));
+ s=s.replaceAll('"../../../db"',JSON.stringify(mod('export const getD1=()=>globalThis.__delivery.adapter;'))).replaceAll('"../../../db/auth"',JSON.stringify(mod('export const requireSessionUser=async()=>globalThis.__delivery.user; export const requireRolePermission=async(...a)=>globalThis.__delivery.deny(...a); export const hasRolePermission=async(...a)=>{try{globalThis.__delivery.deny(...a);return true;}catch{return false;}}; export const isProductionManager=()=>globalThis.__delivery.manager;'))).replaceAll('"../../../db/warehouse-access"',JSON.stringify(mod('export const warehouseActionScope=async()=>globalThis.__delivery.custody;')));
  s=s.replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,r)=>JSON.stringify(new URL(r,new URL('app/api/injection-material-requests/route.ts',root)).href));
  return import(mod(ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));
 }
@@ -29,6 +30,22 @@ test('stock or request race and downstream movement failure roll back whole deli
 test('exact decimal mass shifts and remainder preserve the original delivery receipt',async()=>{assert.equal(shiftMass(1.001,3),1001);assert.equal(stockQuantity(250,'kg'),0.25);const api=await setup();await post(api);db.exec('UPDATE injection_material_requests SET consumed_kg=1');assert.equal((await post(api,{action:'return-remainder',id:'req'})).status,201);assert.equal(qty('mat'),9000);assert.equal((await post(api)).status,200);assert.equal(qty('mat'),9000);assert.equal(qty('color'),1.75);});
 test('legacy delivery is unknown color and cannot be overwritten; permissions and reads are safe',async()=>{const api=await setup();denied=true;assert.equal((await post(api)).status,403);denied=false;db.exec("UPDATE injection_material_requests SET status='delivered',delivered_kg=3");const before=db.prepare('SELECT total_changes() n').get().n;const response=await api.GET(new Request('http://test/api'));const r=(await response.json()).requests[0];assert.equal(r.deliveredColorGrams,null);assert.equal(r.deliveredKg,3);assert.equal(db.prepare('SELECT total_changes() n').get().n,before);assert.equal((await post(api)).status,409);assert.equal(qty('mat'),10000);});
 test('host additive initializer runs twice and keeps legacy request values',async()=>{await setup();const local=new DatabaseSync(':memory:');for(const f of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.+\.sql$/.test(f)&&f<'0082').sort())local.exec(readFileSync(new URL('drizzle/'+f,root),'utf8'));local.exec("INSERT INTO injection_material_requests(id,request_no,request_date,machine_code,material_item_id,material_name,requested_kg,delivered_kg,status,requested_by_user_id,requested_by_name) VALUES('legacy','old','','','','',4,3,'delivered','','')");const server=readFileSync(new URL('deployment/node-host/server.mjs',root),'utf8');const source=server.slice(server.indexOf(' const injectionColumns='),server.indexOf('\n}).immediate();',server.indexOf(' const injectionColumns=')));const apply=new Function('DB',source);apply({database:local});apply({database:local});const r=local.prepare('SELECT * FROM injection_material_requests').get();assert.equal(r.delivered_kg,3);assert.equal(r.delivered_color_grams,null);local.close();});
+test('explicit material-request grant works across titles; inherited forms alone and missing raw custody fail closed',async()=>{
+ const api=await setup(),session=globalThis.__delivery;
+ session.user={...warehouseUser,id:'test-explicit',roleTitle:'کارمند اداری'};session.manager=false;session.custody=false;
+ db.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('test-explicit','fixture','آزمون','کارمند اداری'); INSERT INTO master_definitions(id,category,code,name,is_active) VALUES('mold-test','mold','M1','قالب آزمون',1)");
+ const create={action:'create',machineCode:'M',moldCode:'M1',materialItemId:'mat',requestedKg:2};
+ assert.equal((await post(api,create)).status,403);
+ db.exec("INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id) VALUES('test-explicit','warehouse:injection',1,1,0,0,'test-explicit')");
+ const granted=await post(api,create);assert.equal(granted.status,201,await granted.clone().text());
+ assert.deepEqual((await granted.json()).capabilities,{canCreate:true,canApprove:false,canReturn:false});
+ assert.equal((await post(api)).status,403);assert.equal(qty('mat'),10000);
+ session.custody=true;session.deniedGrants.add('warehouse:edit');
+ const flags=(await (await api.GET(new Request('http://test/api'))).json()).capabilities;
+ assert.deepEqual(flags,{canCreate:true,canApprove:true,canReturn:false});
+ assert.equal((await post(api)).status,201);assert.equal(qty('mat'),8000);
+ assert.equal((await post(api,{action:'return-remainder',id:'req'})).status,403);assert.equal(qty('mat'),8000);
+});
 
 test('new material request derives color percent from Persian gram input and preserves existing kg rows', async () => {
   const api = await setup();

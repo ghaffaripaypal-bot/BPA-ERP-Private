@@ -56,7 +56,6 @@ import {formatReportInstant} from '../../lib/report-time.mjs';
 import {ReportTable} from '../../components/ReportTable';
 import {performanceStandards} from '../../lib/production-standards.mjs';
 import DetailedAccessEditor from "../../components/DetailedAccessEditor";
-import {permissionAllows} from "../../lib/access-policy.mjs";
 import {leakTestParts,duplicateProductionOriginal,productionRecordStatus,productionRecordStatusLabels,supportActivities,disassemblyActivity,activityProducts,isSharedTrocar,sharedTrocarName,requestStockLabel} from '../../lib/production-activity.mjs';
 import {GramWeightField,InjectionMachineMoldFields} from "../../components/InjectionEntryFields";
 import {InjectionConsumptionFields} from '../../components/InjectionConsumptionFields';
@@ -122,7 +121,6 @@ import { displayDigits, reportFilterSummary } from "../../lib/display-format.mjs
 import {cleanroomProductionQuantity,cleanroomProductionReport,cleanroomReportSheets,cleanroomProductionLot} from '../../lib/cleanroom-production-report.mjs';
 import { STAPLER_STAGES } from "../../lib/stapler-pilot.mjs";
 import { roleAllowsView } from "../../lib/role-policy.mjs";
-import { isQaOwner, QA_ROLE_TITLE } from "../../lib/qa-role.mjs";
 import {planCalendarIssue,productionDateKey,OPEN_PURCHASE_STATES,OPEN_CLEANROOM_STATES} from '../../lib/factory-integrity.mjs';
 import {canReadScopedKpis} from '../../lib/report-plan-scope-client.mjs';
 import {LoginMethods,SmsLogin} from '../../components/LoginMethods';
@@ -179,19 +177,21 @@ import type {
   ProductionWasteRow,
 } from "../../lib/production-inspection";
 import type {View,ActionDialogField,ActionDialogOptions,MasterDefinition,ModuleRecord,FactoryUser,RolePermission,ChatMode,BackupHistory,PersonnelRecord,WorkShift,PayrollEntry,AttendanceRecord,PersonnelLeave,PayrollAdvance,PayrollImportBatch,FinanceAccount,FinanceTransaction,ApiToken,AuditEvent,MaintenanceCount,Warehouse,InventoryItem,PackagingStockItem,CleanroomStockItem,InventoryCatalogItem,InventoryMovement,InventoryCardex,TransferPermissions,WarehousePermissions,WarehouseAccess,InventoryCount,InventoryCountLine,InventoryCountHistory,ConsumptionVarianceOrder,ConsumptionVarianceRow,ConsumptionVarianceReport,CatalogProduct,BomRevision,BomLine,FormCorrection,PurchaseRequest,SmsRelayRequest,PurchaseHistory,WarehouseTransfer,QualityRelease,QcTemplateItem,QcTemplate,ProductionCriteriaTemplate,QcInspectionResult,QcInspection,NonconformityHistory,Nonconformity,NcrPerson,MonthlyReportRow,MonthlyReport,MonthlyClosing,MonthlyClosingHistory,UserNotification,InjectionWeeklyPlan,InjectionMaterial,InjectionMaterialRequest,ProductionPlanRecord,ProductionOrder,CleanroomRequestLine,CleanroomMaterialRequest,CleanroomRequestHistory,PackagingSource,PackagingConsumption,PackagingBatch,SterileDispatch,LotTraceEvent,LotTrace,WorkflowRecord,ProductionPersonnel,NavGroup,IntegerInputProps,PerformanceStandard,PayrollTab,DailyFormTab,InjectionTab,IssuedMaterialOrder,MaterialNeedsSnapshot,ActionAlert,ManagementReportTab} from './WorkspaceTypes';
-import {ProductionSupplyPanel,XLSX,loadXlsx,writeRtlWorkbook,ActionDialog,useActionDialog,DataFeedback,readApiJson,navItems,roleVisibleViews,userVisibleViews,IntegerInput,userCan,formatNumber,UserAvatar,allowedWorkflowTypes,persianDateFormatter,jalaliMonths,jalaliWeekdays,jalaliDateCache,jalaliParts,toJalaliString,normalizeJalaliDate,findGregorianDate,JalaliDatePicker,auditWarehouseTabs,auditFinanceTabs,auditPayrollTabs,auditDailyFormTabs,auditInjectionTabs,AuditRouteDirectory} from "./WorkspaceShared";
+import {ProductionSupplyPanel,XLSX,loadXlsx,writeRtlWorkbook,ActionDialog,useActionDialog,DataFeedback,readApiJson,navItems,roleVisibleViews,userVisibleViews,IntegerInput,formatNumber,UserAvatar,allowedWorkflowTypes,persianDateFormatter,jalaliMonths,jalaliWeekdays,jalaliDateCache,jalaliParts,toJalaliString,normalizeJalaliDate,findGregorianDate,JalaliDatePicker,auditWarehouseTabs,auditFinanceTabs,auditPayrollTabs,auditDailyFormTabs,auditInjectionTabs,AuditRouteDirectory} from "./WorkspaceShared";
 import {QcSourceImport,AuditReport,ManualAttendance,BankReconciliationPanel,FinanceCounterpartyPicker,FinanceCounterpartiesPanel,PhysicalPackagingPanel,SterileCasePanel,AssemblyOpeningStock,ComponentProcessing,FlowReconciliationReport,ReadyProductPackaging,InjectionBatchForm,CatalogIdentityPanel,PersonnelSummary,ProductionKpiScopePanel,OperationFeedback,maintenanceTableLabels,emptyProductionInspection,isOperationalQcTemplate,useMasterDefinitions,moldOptions,injectionMaterials,colorOptions,scrapReasonOptions,partsForModule,catalogProductForPlan,qcChecklist,MAX_ATTACHMENT_BYTES,uploadPrivateAttachment,deliverSignedSmsRelay,workflowTabs,formatJalaliDateTime,jalaliMonthHasEnded,jalaliDateRange,PayrollPeriodPicker,JalaliMonthPicker,OperationDetails,effectiveWorkMinutes,parseBomQuantity,bomLineUnit,normalizeMaterialKey,normalizeMaterialUnit,convertMaterialQuantity,calculateMaterialNeeds,isPackagingBomLine} from './WorkspacePrivate';
 
 
-export function InjectionMaterialRequestsPanel({
-  currentUser,
-  compact = false,
-  onUpdated,
-}: {
+type InjectionMaterialRequestsProps = {
   currentUser: FactoryUser;
   compact?: boolean;
   onUpdated?: (requests: InjectionMaterialRequest[]) => void;
-}) {
+};
+
+export function InjectionMaterialRequestsPanel(props: InjectionMaterialRequestsProps) {
+  return <InjectionMaterialRequestsForUser key={props.currentUser.id} {...props} />;
+}
+
+function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}: InjectionMaterialRequestsProps) {
   const { openDialog, dialogNode } = useActionDialog();
   const { active: activeDefinitions } = useMasterDefinitions();
   const machineDefinitions = activeDefinitions("machine");
@@ -200,25 +200,22 @@ export function InjectionMaterialRequestsPanel({
   const [requests, setRequests] = useState<InjectionMaterialRequest[]>([]);
   const [materials, setMaterials] = useState<InjectionMaterial[]>([]);
   const [programOptions,setProgramOptions]=useState<any[]>([]);
+  const [authority,setAuthority]=useState<{userId:string;canCreate:boolean;canApprove:boolean;canReturn:boolean}|null>(null);
   const [deliveryRow,setDeliveryRow]=useState<InjectionMaterialRequest|null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [colorWeights, setColorWeights] = useState({requestedKg:'', colorWeightGrams:''});
   const colorPercent = injectionRequestColor(colorWeights.requestedKg, colorWeights.colorWeightGrams)?.colorPercent;
-  const canCreate =
-    (currentUser.roleTitle.includes("تزریق") ||
-      currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser)) &&
-    userCan(currentUser, "forms", "record") && permissionAllows(currentUser,'warehouse:injection','record');
-  const canWarehouse =
-    (currentUser.roleTitle.includes("انبار") ||
-      currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser)) &&
-    userCan(currentUser, "warehouse", "approve") && permissionAllows(currentUser,'warehouse:injection','approve');
+  const canCreate=authority?.userId===currentUser.id&&authority.canCreate;
+  const canWarehouse=authority?.userId===currentUser.id&&authority.canApprove;
+  const canReturn=authority?.userId===currentUser.id&&authority.canReturn;
   const load = useCallback(async () => {
     const response = await fetch("/api/injection-material-requests", {
       cache: "no-store",
     });
     const data = (await response.json()) as {
       requests?: InjectionMaterialRequest[];
+      capabilities?: {canCreate:boolean;canApprove:boolean;canReturn:boolean};
       programOptions?:any[];
       materials?: InjectionMaterial[];
       error?: string;
@@ -228,10 +225,11 @@ export function InjectionMaterialRequestsPanel({
       return;
     }
     setRequests(data.requests || []);
+    setAuthority(data.capabilities?{...data.capabilities,userId:currentUser.id}:null);
     setMaterials(data.materials || []);
     setProgramOptions(data.programOptions||[]);
     onUpdated?.(data.requests || []);
-  }, [onUpdated]);
+  }, [currentUser.id,onUpdated]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -550,8 +548,8 @@ export function InjectionMaterialRequestsPanel({
                           ثبت تحویل
                         </button>
                       )}
-                      {canWarehouse &&
-                        ["delivered", "in_use"].includes(row.status) &&
+                      {canReturn &&
+                        row.status === "delivered" &&
                         row.deliveredKg > row.consumedKg && (
                           <button
                             type="button"

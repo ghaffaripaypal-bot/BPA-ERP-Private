@@ -3,7 +3,8 @@ import { deliverInjectionMaterial, stockQuantity, shiftMass } from "../../lib/in
 import {injectionSourceOrderGuards} from '../../lib/injection-supply.mjs';
 import {injectionRequestColor} from '../../lib/injection-request-color.mjs';
 import { getD1 } from "../../../db";
-import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { warehouseActionScope } from "../../../db/warehouse-access";
 
 const fields = `SELECT id, request_no as requestNo, request_date as requestDate, machine_code as machineCode,
   mold_code as moldCode, part_name as partName, material_item_id as materialItemId, material_name as materialName,
@@ -17,7 +18,24 @@ const fields = `SELECT id, request_no as requestNo, request_date as requestDate,
 
 async function ensureSchema() { return getD1(); }
 
-async function data(d1: D1Database) {
+type SessionUser = Awaited<ReturnType<typeof requireSessionUser>>;
+
+async function explicitRequestAuthority(d1: D1Database, user: SessionUser) {
+  // The old injection/manager path remains available. A general Forms grant
+  // alone inherits the subsection and must never silently authorize requests.
+  if (user.roleTitle.includes("تزریق") || isProductionManager(user)) return true;
+  return Boolean(await d1.prepare(`SELECT 1 FROM user_permission_overrides
+    WHERE user_id=? AND view_id='warehouse:injection' AND can_view=1 AND can_record=1
+    UNION ALL SELECT 1 FROM role_permissions WHERE role_title=? AND view_id='warehouse:injection' AND can_view=1 AND can_record=1 LIMIT 1`)
+    .bind(user.id,user.roleTitle).first());
+}
+
+async function rawCustody(d1: D1Database,user: SessionUser,action: "approve" | "edit") {
+  const raw=await d1.prepare("SELECT id FROM warehouses WHERE code='WH-RAW' AND is_active=1").first<{id:string}>();
+  return Boolean(raw&&await warehouseActionScope(d1,user,raw.id,action));
+}
+
+async function data(d1: D1Database,user: SessionUser) {
   const [requests, materials] = await Promise.all([
     d1.prepare(`${fields} ORDER BY created_at DESC LIMIT 250`).all(),
     d1.prepare(`SELECT i.id, i.item_name as itemName, i.lot_number as lotNumber, i.current_qty as currentQty,
@@ -25,7 +43,12 @@ async function data(d1: D1Database) {
       WHERE w.code = 'WH-RAW' AND w.is_active = 1 ORDER BY i.item_name, i.lot_number`).all(),
   ]);
   const programs=await d1.prepare("SELECT p.id,p.machine_code AS machineCode,p.mold_code AS moldCode,p.part_name AS partName,p.start_date AS startDate,p.end_date AS endDate FROM injection_weekly_plans p WHERE p.status IN ('approved','in_progress') ORDER BY p.start_date,p.id").all();
-  return { requests: requests.results, materials: materials.results,programOptions:programs.results };
+  const [canCreate,canApprove,canReturn]=await Promise.all([
+    (async()=>await hasRolePermission(user,'forms','record')&&await hasRolePermission(user,'warehouse:injection','record')&&await explicitRequestAuthority(d1,user))(),
+    (async()=>await hasRolePermission(user,'warehouse','approve')&&await hasRolePermission(user,'warehouse:injection','approve')&&await rawCustody(d1,user,'approve'))(),
+    (async()=>await hasRolePermission(user,'warehouse','edit')&&await hasRolePermission(user,'warehouse:injection','edit')&&await rawCustody(d1,user,'edit'))(),
+  ]);
+  return { requests: requests.results, materials: materials.results,programOptions:programs.results,capabilities:{canCreate,canApprove,canReturn} };
 }
 
 function value(payload: Record<string, unknown>, key: string) { return String(payload[key] ?? "").trim(); }
@@ -39,7 +62,7 @@ export async function GET(request: Request) {
       const page=await readReportPage(await ensureSchema(),fields.replace('created_at as createdAt','created_at as createdAt, created_at as pageAt'),'created_at',query,['createdAt','approvedAt','deliveredAt']);
       return Response.json({requests:page.rows,nextCursor:page.nextCursor});
     }
-    return Response.json(await data(await ensureSchema())); }
+    return Response.json(await data(await ensureSchema(),user),{headers:{'Cache-Control':'private, no-store'}}); }
   catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403}); return Response.json({ error: error instanceof Error ? error.message : "دریافت درخواست مواد تزریق انجام نشد." }, { status: error instanceof Error && error.message==='ROLE_PERMISSION_DENIED'?403:error instanceof Error && error.message==='AUTH_REQUIRED'?401:500 }); }
 }
 
@@ -52,7 +75,7 @@ export async function POST(request: Request) {
     const d1 = await ensureSchema();
     if (action === "create") {
       await requireRolePermission(user, "forms", "record");
-      if (!user.roleTitle.includes("تزریق") && !isProductionManager(user)) return Response.json({ error: "ثبت درخواست مواد فقط برای سرپرست تزریق فعال است." }, { status: 403 });
+      if (!await explicitRequestAuthority(d1,user)) return Response.json({ error: "مجوز ثبت درخواست مواد تزریق فعال نیست." }, { status: 403 });
       const mold = await d1.prepare("SELECT code,name FROM master_definitions WHERE category='mold' AND code=? AND is_active=1").bind(value(payload,"moldCode")).first<{code:string;name:string}>();
       if(!mold)return Response.json({error:"قالب فعال را از فهرست انتخاب کنید."},{status:400});
       const programRowId=value(payload,'programRowId');
@@ -84,6 +107,7 @@ export async function POST(request: Request) {
       await d1.batch([...(program?[...injectionSourceOrderGuards(d1,[program.id]),d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_weekly_plans WHERE id=? AND status IN ('approved','in_progress') AND machine_code=? AND mold_code=?) THEN 1 ELSE json('INJECTION_SUPPLY_CONFLICT') END").bind(program.id,program.machine_code,program.mold_code)]:[]),insert,...(program?[d1.prepare('INSERT INTO injection_material_program_links(request_id,program_row_id,created_by_user_id,created_by_name) VALUES(?,?,?,?)').bind(id,program.id,user.id,user.displayName)]:[])]);
     } else {
       await requireRolePermission(user, "warehouse", action === "approve" || action === "deliver" ? "approve" : "edit");
+      if(!await rawCustody(d1,user,action==='approve'||action==='deliver'?'approve':'edit'))return Response.json({error:'مجوز این عملیات در انبار مواد اولیه فعال نیست.'},{status:403});
       const id = value(payload, "id");
       const current = await d1.prepare(`${fields} WHERE id = ?`).bind(id).first<Record<string, unknown>>();
       if (!current) return Response.json({ error: "درخواست مواد پیدا نشد." }, { status: 404 });
@@ -95,11 +119,11 @@ export async function POST(request: Request) {
         const key = request.headers.get("Idempotency-Key")?.trim() || "";
         if (key.length > 200) return Response.json({error:"کلید ثبت معتبر نیست."},{status:400});
         const replayed = await deliverInjectionMaterial(d1, current, payload, user, key);
-        return Response.json(await data(d1), {status: replayed ? 200 : 201, headers: {"Idempotency-Key":key,"Idempotency-Status":replayed?"replayed":"committed"}});
+        return Response.json(await data(d1,user), {status: replayed ? 200 : 201, headers: {"Idempotency-Key":key,"Idempotency-Status":replayed?"replayed":"committed"}});
       } else if (action === "return-remainder") {
         const remainder = Math.max(0, Number(current.deliveredKg) - Number(current.consumedKg));
         if (!remainder) return Response.json({ error: "باقیمانده‌ای برای برگشت وجود ندارد." }, { status: 400 });
-        const stock = await d1.prepare("SELECT warehouse_id as warehouseId, unit FROM inventory_items WHERE id = ?").bind(String(current.materialItemId)).first<{ warehouseId: string; unit: string }>();
+        const stock = await d1.prepare("SELECT i.warehouse_id as warehouseId,i.unit FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id WHERE i.id=? AND w.code='WH-RAW' AND w.is_active=1").bind(String(current.materialItemId)).first<{ warehouseId: string; unit: string }>();
         if (!stock) return Response.json({ error: "ردیف موجودی ماده پیدا نشد." }, { status: 400 });
         // Old deliveries used stock-unit quantities directly; preserve their original accounting.
         const returnQty = current.deliveryOriginalKg == null ? remainder : stockQuantity(shiftMass(remainder, 3), stock.unit);
@@ -117,7 +141,7 @@ export async function POST(request: Request) {
         ]);
       } else return Response.json({ error: "عملیات درخواست مواد شناخته نشد." }, { status: 400 });
     }
-    return Response.json(await data(d1), { status: 201 });
+    return Response.json(await data(d1,user), { status: 201 });
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     const message = error instanceof Error ? error.message : "ثبت درخواست مواد انجام نشد.";
