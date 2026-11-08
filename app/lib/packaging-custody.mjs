@@ -19,3 +19,9 @@ export function physicalPackagingCustodyFence(db,userId,warehouseId,keeperId=nul
     THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END`)
     .bind(userId,userId,userId,userId,warehouseId,keeperId,keeperId);
 }
+
+export async function cartonWarehouseCustody(db,userId) {
+  if(userId!=='usr-ghavamzadeh')return null;
+  return await db.prepare("SELECT id FROM warehouses WHERE code='WH-FP' AND is_active=1 AND keeper_user_id=?")
+    .bind(userId).first() || null;
+}

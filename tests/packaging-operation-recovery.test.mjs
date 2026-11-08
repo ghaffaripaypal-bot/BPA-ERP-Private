@@ -7,8 +7,8 @@ import {operationScopeDefinition} from '../app/lib/operation-scopes.mjs';
 const source=readFileSync(new URL('../app/api/operation-requests/route.ts',import.meta.url),'utf8');
 const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 
-test('packaging receipt recovery checks live physical custody and queries only the acting user',async()=>{
- const actor={id:'delegated-operator'},operations=[];
+for(const [scope,warehouseId] of [['packaging:receive','WH-PACK'],['packaging:carton:receive-carton','WH-FP'],['packaging:carton:complete-carton','WH-FP']])test(scope+' recovery checks live custody and queries only the acting user',async()=>{
+ const actor={id:warehouseId==='WH-FP'?'usr-ghavamzadeh':'delegated-operator'},operations=[];
  let assigned=false,record=true;
  const module={exports:{}};
  const mocks={
@@ -19,7 +19,10 @@ test('packaging receipt recovery checks live physical custody and queries only t
   },
   '../../lib/cleanroom-custody.mjs':{},
   '../../lib/purchase-stage-access.mjs':{purchaseActionStage:()=>null},
-  '../../lib/packaging-custody.mjs':{physicalPackagingCustody:async(_db,id)=>assigned&&id===actor.id?{id:'WH-PACK'}:null},
+  '../../lib/packaging-custody.mjs':{
+   physicalPackagingCustody:async(_db,id)=>assigned&&id===actor.id?{id:'WH-PACK'}:null,
+   cartonWarehouseCustody:async(_db,id)=>assigned&&id===actor.id?{id:'WH-FP'}:null,
+  },
   '../../lib/operation-scopes.mjs':{operationScopeDefinition},
   '../../lib/operation-state.mjs':{
    operationErrorResponse:()=>null,
@@ -28,7 +31,7 @@ test('packaging receipt recovery checks live physical custody and queries only t
   },
  };
  vm.runInNewContext(compiled,{module,exports:module.exports,require:id=>{assert.ok(id in mocks,id);return mocks[id];},Request,Response,URL,Object,Error});
- const fields={scope:'packaging:receive',requestKey:'fixture-operation-1',payloadHash:'a'.repeat(64),userId:'someone-else'};
+ const fields={scope,requestKey:'fixture-operation-1',payloadHash:'a'.repeat(64),userId:'someone-else'};
  const url='http://localhost/api/operation-requests',get=()=>module.exports.GET(new Request(url+'?'+new URLSearchParams(fields)));
  const cancel=()=>module.exports.POST(new Request(url,{method:'POST',body:JSON.stringify(fields)}));
  assert.equal((await get()).status,403);assert.deepEqual(operations,[]);

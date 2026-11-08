@@ -1,4 +1,4 @@
-import {physicalPackagingCustody} from '../../lib/packaging-custody.mjs';
+import {cartonWarehouseCustody,physicalPackagingCustody} from '../../lib/packaging-custody.mjs';
 import {getD1} from "../../../db";
 import {requireSessionUser, requireRolePermission,hasRolePermission} from "../../../db/auth";
 import {purchaseActionStage,purchaseStageAssigned,purchaseStageAllowsAsync} from '../../lib/purchase-stage-access.mjs';
@@ -22,10 +22,11 @@ async function handle(request: Request, cancel: boolean) {
       if(user.id!==(scope.endsWith(':dispatch')?'usr-ghavamzadeh':'usr-vahedi'))throw new Error('ROLE_PERMISSION_DENIED');
       await requireRolePermission(user,'transfer',scope.endsWith(':dispatch')?'record':'approve');
     }
-    if(scope==='packaging:receive'){
+    if(scope==='packaging:receive'||scope.startsWith('packaging:carton:')){
       await requireRolePermission(user,'packaging','record');
       await requireRolePermission(user,'packaging:batches','record');
-      if(!await physicalPackagingCustody(getD1(),user.id))throw new Error('ROLE_PERMISSION_DENIED');
+      const custody=scope==='packaging:receive'?physicalPackagingCustody:cartonWarehouseCustody;
+      if(!await custody(getD1(),user.id))throw new Error('ROLE_PERMISSION_DENIED');
     }
     const purchaseAction=definition.view==='purchase'?scope.slice('purchase:'.length):'';
     const purchaseStage=purchaseActionStage(purchaseAction);

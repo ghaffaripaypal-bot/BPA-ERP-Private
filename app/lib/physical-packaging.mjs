@@ -4,6 +4,7 @@ import {calculateHandoffLabelQuantity} from './assembly-label-handoff.mjs';
 import {calculatePackagingConsumption,packagingMaterialKind} from './packaging-consumption.mjs';
 import {beginOperation} from './operation-guard.mjs';
 import {actualDateError,productionDateKey} from './factory-integrity.mjs';
+import {cartonWarehouseCustody} from './packaging-custody.mjs';
 export class PhysicalPackingError extends Error{constructor(message,status=400){super(message);this.status=status;}}
 const fail=(m,s=400)=>{throw new PhysicalPackingError(m,s);};
 export function cartonStageInsert(db,batchId,count,recipe){return db.prepare('INSERT INTO packaging_carton_stages(packaging_batch_id,flow_version,recipe_json,declared_qty) VALUES(?,?,?,?)').bind(batchId,PHYSICAL_PACKAGING_VERSION,JSON.stringify(recipe),count);}
@@ -12,28 +13,44 @@ export async function hasCartonStage(db,batchId){
  return table?await db.prepare('SELECT packaging_batch_id FROM packaging_carton_stages WHERE packaging_batch_id=?').bind(batchId).first():null;
 }
 export async function physicalPackagingData(db,user,warehouseIds=[]){
- const rows=(await db.prepare(`SELECT s.*,b.batch_no AS batchNo,b.product_name AS productName,b.final_lot AS finalLot,b.bom_revision_id AS bomRevisionId,b.bom_revision_no AS bomRevisionNo
- FROM packaging_carton_stages s JOIN packaging_batches b ON b.id=s.packaging_batch_id ORDER BY b.created_at DESC,b.id LIMIT 200`).all()).results;
+ const rows=(await db.prepare(`WITH recent_completed AS (
+  SELECT b.id FROM packaging_carton_stages s JOIN packaging_batches b ON b.id=s.packaging_batch_id
+  WHERE s.completed_at<>'' ORDER BY b.created_at DESC,b.id LIMIT 200
+ )
+ SELECT s.*,b.batch_no AS batchNo,b.product_name AS productName,b.final_lot AS finalLot,b.bom_revision_id AS bomRevisionId,b.bom_revision_no AS bomRevisionNo
+ FROM packaging_carton_stages s JOIN packaging_batches b ON b.id=s.packaging_batch_id
+ WHERE s.completed_at='' OR b.id IN (SELECT id FROM recent_completed)
+ ORDER BY b.created_at DESC,b.id`).all()).results;
  const items=(await db.prepare(`SELECT i.id,i.warehouse_id AS warehouseId,i.catalog_item_id AS catalogItemId,i.item_name AS itemName,i.lot_number AS lotNumber,i.unit,i.current_qty AS currentQty,c.code AS catalogCode,w.name AS warehouseName
  FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id AND w.is_active=1 JOIN inventory_catalog c ON c.id=i.catalog_item_id AND c.is_active=1 WHERE i.current_qty>0 ORDER BY w.name,i.item_name,i.lot_number`).all()).results.filter(i=>warehouseIds.includes(i.warehouseId));
- return {flowVersion:PHYSICAL_PACKAGING_VERSION,canRecord:user.id==='usr-ghavamzadeh',items,batches:rows.map(row=>{const {recipe_json,...r}=row;let recipe;try{recipe=JSON.parse(recipe_json);}catch{recipe={lines:[],error:'سند مصرف مرحله کارتن خوانا نیست.'};}return {...r,recipe};})};
+ const custody=await cartonWarehouseCustody(db,user.id);
+ return {flowVersion:PHYSICAL_PACKAGING_VERSION,canRecord:Boolean(custody&&warehouseIds.includes(custody.id)),items,batches:rows.map(row=>{const {recipe_json,...r}=row;let recipe;try{recipe=JSON.parse(recipe_json);}catch{recipe={lines:[],error:'سند مصرف مرحله کارتن خوانا نیست.'};}return {...r,recipe};})};
 }
 function fence(db,row){return db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM packaging_carton_stages WHERE packaging_batch_id=? AND flow_version=? AND recipe_json=? AND declared_qty=? AND received_qty IS ? AND received_at=? AND completed_at='') THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END`).bind(row.packaging_batch_id,row.flow_version,row.recipe_json,row.declared_qty,row.received_qty,row.received_at);}
 const audit=(db,user,action,id,data)=>db.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,after_data,created_by_user_id,created_by_name) VALUES(?,'packaging',?,'packaging_carton',?,?,?, ?,?)`).bind('AUD-'+crypto.randomUUID(),action,id,action==='receive_carton'?'دریافت شمارش‌شده توسط قوام‌زاده':'تکمیل کارتن و ورود محصول نهایی',JSON.stringify(data),user.id,user.displayName);
 export async function recordPhysicalPackaging(db,user,input,request,{canUseWarehouse=async(_warehouseId)=>false}={}){
  if(user.id!=='usr-ghavamzadeh')fail('دریافت و تکمیل کارتن فقط برای قوام‌زاده فعال است.',403);
+ const custody=await cartonWarehouseCustody(db,user.id);
+ if(!custody||!await canUseWarehouse(custody.id))return Response.json({error:'مجوز یا هویت انبار محصول نهایی معتبر نیست.'},{status:403});
+ const row=await db.prepare(`SELECT s.*,b.final_lot,b.product_name,b.batch_no,b.packaging_date,q.id AS release_id,q.target_warehouse_id,q.item_name,q.unit,q.lot_number,q.status AS release_status FROM packaging_carton_stages s JOIN packaging_batches b ON b.id=s.packaging_batch_id JOIN quality_releases q ON q.source_type='packaging' AND q.source_record_id=b.id WHERE s.packaging_batch_id=?`).bind(String(input.batchId||'')).first();
+ if(!row)return Response.json({error:'بچ آمادهٔ دریافت یا تکمیل کارتن موجود نیست.'},{status:409});
+ if(row.target_warehouse_id!==custody.id)return Response.json({error:'این بچ به انبار محصول نهایی تحت مسئولیت شما تعلق ندارد.'},{status:403});
  const operation=await beginOperation(db,request,user.id,'packaging:carton:'+input.action,input);
  return operation.run(async()=>{
   try {
   if(input.flowVersion!==PHYSICAL_PACKAGING_VERSION)return Response.json({error:'فرم بسته‌بندی تغییر کرده است؛ صفحه را تازه کنید.'},{status:409});
-  const row=await db.prepare(`SELECT s.*,b.final_lot,b.product_name,b.batch_no,b.packaging_date,q.id AS release_id,q.target_warehouse_id,q.item_name,q.unit,q.lot_number,q.status AS release_status FROM packaging_carton_stages s JOIN packaging_batches b ON b.id=s.packaging_batch_id JOIN quality_releases q ON q.source_type='packaging' AND q.source_record_id=b.id WHERE s.packaging_batch_id=?`).bind(String(input.batchId||'')).first();
-  if(!row||row.completed_at||row.release_status==='received')fail('بچ آمادهٔ دریافت یا تکمیل کارتن موجود نیست.',409);
+  if(row.completed_at||row.release_status==='received')fail('بچ آمادهٔ دریافت یا تکمیل کارتن موجود نیست.',409);
   if(input.action==='receive-carton'){
    if(row.received_at)fail('این بچ قبلاً شمارش و دریافت شده است.',409);
    const qty=input.receivedQty,reason=String(input.discrepancyReason||'').trim();
    if(!Number.isSafeInteger(qty)||qty<=0||qty>row.declared_qty)fail('تعداد واقعی باید صحیح، بیشتر از صفر و حداکثر برابر تعداد تحویلی باشد.');
    if(qty!==row.declared_qty&&!reason)fail('علت رفع مغایرت با دانش الزامی است.');
-   await operation.commit([fence(db,row),db.prepare(`UPDATE packaging_carton_stages SET received_qty=?,discrepancy_reason=?,received_by_user_id=?,received_by_name=?,received_at=CURRENT_TIMESTAMP WHERE packaging_batch_id=?`).bind(qty,reason,user.id,user.displayName,row.packaging_batch_id),audit(db,user,'receive_carton',row.packaging_batch_id,{declaredQty:row.declared_qty,receivedQty:qty,reason})],{id:row.packaging_batch_id});
+   const targetFence=db.prepare(`SELECT CASE WHEN EXISTS(
+     SELECT 1 FROM quality_releases q JOIN warehouses w ON w.id=q.target_warehouse_id
+     WHERE q.id=? AND q.source_type='packaging' AND q.source_record_id=? AND q.status=?
+       AND w.id=? AND w.code='WH-FP' AND w.is_active=1 AND w.keeper_user_id=?
+    ) THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END`).bind(row.release_id,row.packaging_batch_id,row.release_status,custody.id,user.id);
+   await operation.commit([fence(db,row),targetFence,db.prepare(`UPDATE packaging_carton_stages SET received_qty=?,discrepancy_reason=?,received_by_user_id=?,received_by_name=?,received_at=CURRENT_TIMESTAMP WHERE packaging_batch_id=?`).bind(qty,reason,user.id,user.displayName,row.packaging_batch_id),audit(db,user,'receive_carton',row.packaging_batch_id,{declaredQty:row.declared_qty,receivedQty:qty,reason})],{id:row.packaging_batch_id});
    return Response.json({documentId:row.packaging_batch_id},{status:201});
   }
   if(input.action!=='complete-carton'||!row.received_at||row.received_qty===null)fail('ابتدا دریافت واقعی شمارش‌شده را ثبت کنید.',409);

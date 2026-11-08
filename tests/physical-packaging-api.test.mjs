@@ -29,8 +29,46 @@ function physicalApi(f){
  const module={exports:{}},dependencies={'../../../db':{getD1:()=>f.db},'../../../db/auth':{requireSessionUser:async()=>user,requireRolePermission:async()=>{},hasRolePermission:async()=>true},'../../../db/warehouse-access':{warehouseActionScope:async(_db,_user,id)=>options.canUseWarehouse(id)},'../../lib/physical-packaging.mjs':physical,'../../lib/operation-guard.mjs':operationPolicy};
  const source=ts.transpileModule(readFileSync(new URL('app/api/physical-packaging/route.ts',root),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  vm.runInNewContext(source,{module,exports:module.exports,require:id=>{if(!(id in dependencies))throw Error('Unexpected import '+id);return dependencies[id];},Request,Response,Error,URL,console});
- return payload=>module.exports.POST(new Request('http://local/api/physical-packaging',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},body:JSON.stringify(payload)}));
+ return (payload,key=crypto.randomUUID())=>module.exports.POST(new Request('http://local/api/physical-packaging',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(payload)}));
 }
+
+test('carton counting and exact replay require current final warehouse custody',async t=>{
+ const f=await setup(t),post=physicalApi(f),key=crypto.randomUUID();
+ f.sql.exec("UPDATE warehouses SET keeper_user_id='REASSIGNED' WHERE id='F'");
+ assert.equal((await post(receive(),key)).status,403);
+ assert.equal((await physical.physicalPackagingData(f.db,user,['RAW'])).canRecord,false);
+ assert.equal(f.sql.prepare("SELECT received_qty FROM packaging_carton_stages WHERE packaging_batch_id='B'").get().received_qty,null);
+ f.sql.exec("UPDATE warehouses SET keeper_user_id='usr-ghavamzadeh' WHERE id='F'");
+ assert.equal((await physical.physicalPackagingData(f.db,user,['RAW','F'])).canRecord,true);
+ assert.equal((await post(receive(),key)).status,201);
+ f.sql.exec("UPDATE quality_releases SET target_warehouse_id='P' WHERE id='Q'");
+ assert.equal((await post(receive(),key)).status,403);
+ f.sql.exec("UPDATE quality_releases SET target_warehouse_id='F' WHERE id='Q'");
+ f.sql.exec("UPDATE warehouses SET keeper_user_id='REASSIGNED' WHERE id='F'");
+ assert.equal((await post(receive(),key)).status,403);
+ assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='receive_carton'").get().n,1);
+});
+
+test('changing the final warehouse keeper or release destination during count leaves no count or audit',async t=>{
+ for(const sql of ["UPDATE warehouses SET keeper_user_id='REASSIGNED' WHERE id='F'","UPDATE quality_releases SET target_warehouse_id='P' WHERE id='Q'"]){
+  const f=await setup(t),post=physicalApi(f);
+  f.race(()=>f.sql.exec(sql),'UPDATE packaging_carton_stages');
+  assert.equal((await post(receive())).status,409);
+  assert.equal(f.sql.prepare("SELECT received_qty FROM packaging_carton_stages WHERE packaging_batch_id='B'").get().received_qty,null);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='receive_carton'").get().n,0);
+ }
+});
+
+test('older pending carton stages remain visible while completed history stays bounded',async t=>{
+ const f=await setup(t);
+ const addBatch=f.sql.prepare(`INSERT INTO packaging_batches(id,batch_no,source_release_id,source_workflow_record_id,source_inventory_item_id,product_name,bom_revision_id,bom_revision_no,source_lot,final_lot,packed_qty,packaging_date,created_by_user_id,created_by_name,created_at)
+  SELECT ?,?,source_release_id,source_workflow_record_id,source_inventory_item_id,product_name,bom_revision_id,bom_revision_no,source_lot,final_lot,packed_qty,packaging_date,created_by_user_id,created_by_name,'2099-01-01' FROM packaging_batches WHERE id='B'`);
+ const addStage=f.sql.prepare("INSERT INTO packaging_carton_stages(packaging_batch_id,flow_version,recipe_json,declared_qty,completed_at) VALUES(?,?,'{}',1,'2099-01-01')");
+ for(let i=0;i<205;i++){addBatch.run('DONE-'+i,'DONE-'+i);addStage.run('DONE-'+i,PHYSICAL_PACKAGING_VERSION);}
+ const {batches}=await physical.physicalPackagingData(f.db,user,['F']);
+ assert.deepEqual(batches.filter(row=>!row.completed_at).map(row=>row.packaging_batch_id),['B']);
+ assert.equal(batches.filter(row=>row.completed_at).length,200);
+});
 
 test('AUD04 carton receipt rejects zero or malformed primary count without business writes',async t=>{
  const f=await setup(t),post=physicalApi(f),snapshot=()=>f.snapshot()+JSON.stringify(f.sql.prepare('SELECT * FROM packaging_carton_stages ORDER BY rowid').all());let before=snapshot();
@@ -46,7 +84,7 @@ test('AUD04 legacy zero carton receipt cannot complete a new output Lot or movem
  const response=await post({...complete(),materials:{}});assert.equal(response.status,400,await response.clone().text());assert.equal(response.headers.get('Idempotency-Status'),'rejected');assert.equal(snapshot(),before);
 });
 test('actual counted custody, rejected QC, selected carton BOM, and exactly-once final credit',async t=>{const f=await setup(t),key=crypto.randomUUID();let r=await recordPhysicalPackaging(f.db,user,receive(100),req(key),options);assert.equal(r.status,201);assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM inventory_items WHERE warehouse_id='F'").get().n,0);assert.equal((await recordPhysicalPackaging(f.db,user,receive(100),req(key),options)).headers.get('Idempotency-Status'),'replayed');const ckey=crypto.randomUUID();r=await recordPhysicalPackaging(f.db,user,complete(),req(ckey),options);assert.equal(r.status,201);assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE warehouse_id='F'").get().n,100);assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='I-EP042'").get().n,999);assert.equal(f.sql.prepare("SELECT qc_status FROM quality_releases WHERE id='Q'").get().qc_status,'qc_rejected');assert.equal((await recordPhysicalPackaging(f.db,user,complete(),req(ckey),options)).headers.get('Idempotency-Status'),'replayed');assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE warehouse_id='F'").get().n,100);});
-test('carton completion cannot precede count, use Danesh stock without permission, or double credit',async t=>{const f=await setup(t);assert.equal((await recordPhysicalPackaging(f.db,user,complete(),req(),options)).status,409);assert.equal((await recordPhysicalPackaging(f.db,user,receive(),req(),options)).status,201);assert.equal((await recordPhysicalPackaging(f.db,user,complete(),req())).status,400);assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='I-EP042'").get().n,1000);assert.equal((await recordPhysicalPackaging(f.db,user,complete(),req(),options)).status,201);assert.equal((await recordPhysicalPackaging(f.db,user,complete(),req(),options)).status,409);});
+test('carton completion cannot precede count, use Danesh stock without permission, or double credit',async t=>{const f=await setup(t);assert.equal((await recordPhysicalPackaging(f.db,user,complete(),req(),options)).status,409);assert.equal((await recordPhysicalPackaging(f.db,user,receive(),req(),options)).status,201);assert.equal((await recordPhysicalPackaging(f.db,user,complete(),req(),{canUseWarehouse:async id=>id==='F'})).status,400);assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='I-EP042'").get().n,1000);assert.equal((await recordPhysicalPackaging(f.db,user,complete(),req(),options)).status,201);assert.equal((await recordPhysicalPackaging(f.db,user,complete(),req(),options)).status,409);});
 test('concurrent carton stock and output identity changes roll back every inventory effect',async t=>{for(const mode of ['stock','identity','audit']){const f=await setup(t);await recordPhysicalPackaging(f.db,user,receive(),req(),options);f.race(()=>f.sql.exec(mode==='stock'?"UPDATE inventory_items SET current_qty=0 WHERE id='I-EP042'":mode==='identity'?"UPDATE inventory_catalog SET code='CHANGED' WHERE id='C-PA-BF-18'":"CREATE TRIGGER fail_carton BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'AUDIT_FAILURE');END"),'INSERT INTO packaging_carton_consumptions');const r=await recordPhysicalPackaging(f.db,user,complete(),req(),options).catch(e=>e);assert.ok(r.status===409||mode==='audit');assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM inventory_items WHERE warehouse_id='F'").get().n,0);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM packaging_carton_consumptions').get().n,0);assert.equal(f.sql.prepare("SELECT status FROM quality_releases WHERE id='Q'").get().status,'pending_carton');}});
 
 
