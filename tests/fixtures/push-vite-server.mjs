@@ -14,7 +14,15 @@ export async function startPushFixtureServer({workerSource,dependencyEntries,sta
   if(workerSource&&request.url==='/sw.js'){response.writeHead(200,{'Content-Type':'application/javascript','Cache-Control':'no-store'});response.end(workerSource());}
   else vite.middlewares(request,response);
  });
- vite=await createServer({root,cacheDir,configFile:root+'tests/fixtures/operation-vite.config.mjs',optimizeDeps,css:{postcss:{plugins:[]}},server:{middlewareMode:{server:http},hmr:stableRun?false:{server:http,overlay:false},watch:{ignored:["**/output/**","**/.git/**","**/.wrangler/**",...(stableRun?["**/docs/**"]:[])]}}});
+ vite=await createServer({
+  root,cacheDir,configFile:root+'tests/fixtures/operation-vite.config.mjs',optimizeDeps,css:{postcss:{plugins:[]}},
+  server:{
+   middlewareMode:{server:http},
+   // Vite can open its default WebSocket port in middleware mode even with HMR disabled.
+   ...(stableRun?{hmr:false,ws:false}:{hmr:{server:http,overlay:false}}),
+   watch:{ignored:["**/output/**","**/.git/**","**/.wrangler/**",...(stableRun?["**/docs/**"]:[])]},
+  },
+ });
  await new Promise((resolve,reject)=>{http.once('error',reject);http.listen(0,'127.0.0.1',resolve);});
  return{url:'http://127.0.0.1:'+http.address().port,async close(){
   await vite.close();await new Promise((resolve,reject)=>http.close(error=>error?reject(error):resolve()));

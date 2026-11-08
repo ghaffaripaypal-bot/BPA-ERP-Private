@@ -1,29 +1,68 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {spawn} from 'node:child_process';import {mkdtemp,rm,mkdir,writeFile} from 'node:fs/promises';import {createServer as createNetServer} from 'node:net';import {tmpdir} from 'node:os';import path from 'node:path';import {fileURLToPath} from 'node:url';import {createServer as createViteServer} from 'vite';
-const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-async function reservePort(){const s=createNetServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const port=s.address().port;await new Promise(r=>s.close(r));return port;}
-async function eventually(read,label){const until=Date.now()+20000;while(Date.now()<until){if(await read())return;await new Promise(r=>setTimeout(r,40));}throw Error('Timed out: '+label);}
-function connect(url){const ws=new WebSocket(url),pending=new Map();let id=0;ws.addEventListener('message',e=>{const d=JSON.parse(e.data),p=pending.get(d.id);if(!p)return;pending.delete(d.id);d.error?p.reject(Error(d.error.message)):p.resolve(d.result);});return {ready:new Promise((r,j)=>{ws.addEventListener('open',r,{once:true});ws.addEventListener('error',j,{once:true});}),send(method,params={}){const n=++id;return new Promise((resolve,reject)=>{pending.set(n,{resolve,reject});ws.send(JSON.stringify({id:n,method,params}));});},close(){ws.close();}};}
-async function evaluate(client,expression){const r=await client.send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||'Browser error');return r.result.value;}
-test('active sessions in RTL at 1440/390 show Tehran instants and require explicit cancelable confirmation for all/current revokes',{timeout:90000},async t=>{
- let chrome,client,profile;
- const vite=await createViteServer({root,configFile:path.join(root,'tests/fixtures/operation-vite.config.mjs'),appType:'spa',logLevel:'error',optimizeDeps:{entries:['tests/fixtures/active-sessions.html']},server:{host:'127.0.0.1',port:0}});
- t.after(async()=>{client?.close();if(chrome?.exitCode===null){const done=new Promise(r=>chrome.once('exit',r));chrome.kill();await done;}if(profile){if(path.dirname(path.resolve(profile))!==path.resolve(tmpdir())||!path.basename(profile).startsWith('bpa-sessions-'))throw Error('Unsafe cleanup');await rm(profile,{recursive:true,force:true});}await vite.close();});
- await vite.listen();const port=vite.httpServer.address().port;profile=await mkdtemp(path.join(tmpdir(),'bpa-sessions-'));const debug=await reservePort();
- chrome=spawn('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',['--headless=new',`--remote-debugging-port=${debug}`,`--user-data-dir=${profile}`,'--no-first-run','--disable-extensions','about:blank'],{stdio:'ignore',windowsHide:true});
- let tab;await eventually(async()=>{try{tab=(await(await fetch(`http://127.0.0.1:${debug}/json/list`)).json()).find(v=>v.type==='page');return !!tab;}catch{return false;}},'Chrome');client=connect(tab.webSocketDebuggerUrl);await client.ready;
- await mkdir(path.join(root,'output/active-sessions'),{recursive:true});
- for(const width of [1440,390]){
-  await client.send('Emulation.setDeviceMetricsOverride',{width,height:1000,deviceScaleFactor:1,mobile:width<600});await client.send('Page.navigate',{url:`http://127.0.0.1:${port}/tests/fixtures/active-sessions.html`});
-  try{await eventually(()=>evaluate(client,"document.querySelectorAll('[data-managed-session]').length===2"),'session list');}catch(error){throw Error(String(error)+' '+await evaluate(client,"JSON.stringify({url:location.href,body:document.body.innerText.slice(0,1500),reads:window.sessionReads})"));}
-  assert.equal(await evaluate(client,"getComputedStyle(document.querySelector('[data-active-sessions]')).direction"),'rtl');assert.equal(await evaluate(client,'document.documentElement.scrollWidth<=innerWidth'),true);
-  assert.equal(await evaluate(client,"document.querySelector('[data-active-sessions]').textContent.includes('۰۸:۳۰:۰۰')"),true,'UTC 05:00 renders 08:30 Tehran');
-  assert.equal(await evaluate(client,"document.querySelector('[data-active-sessions]').textContent.includes('نشست فعلی')"),true);assert.equal(await evaluate(client,"document.querySelector('[data-active-sessions]').textContent.includes('نامشخص')"),true);
-  await evaluate(client,"document.querySelector('[data-revoke-others]').click()");assert.equal(await evaluate(client,'window.sessionPosts.length'),0);assert.equal(await evaluate(client,"!!document.querySelector('[data-session-confirmation]')"),true);
-  await evaluate(client,"document.querySelector('[data-session-cancel]').click()");assert.equal(await evaluate(client,'window.sessionPosts.length'),0);
-  await evaluate(client,"document.querySelector('[data-revoke-others]').click()");await eventually(()=>evaluate(client,"!!document.querySelector('[data-session-confirm]')"),'confirmation shown');await evaluate(client,"document.querySelector('[data-session-confirm]').click()");await eventually(()=>evaluate(client,"document.querySelectorAll('[data-managed-session]').length===1"),'others revoked');assert.equal(await evaluate(client,'window.sessionPosts[0].confirmed'),true);
-  await evaluate(client,"document.querySelector('[data-session-revoke]').click()");assert.equal(await evaluate(client,'window.sessionPosts.length'),1);assert.equal(await evaluate(client,"document.querySelector('[data-session-confirmation]').textContent.includes('همین مرورگر')"),true);
-  assert.equal(await evaluate(client,"document.querySelector('[data-session-confirm]').getBoundingClientRect().height<70"),true,'confirmation label fits without letter wrapping');
-  const shot=await client.send('Page.captureScreenshot',{format:'png'});await writeFile(path.join(root,'output/active-sessions',`sessions-${width}.png`),Buffer.from(shot.data,'base64'));
-  await evaluate(client,"document.querySelector('[data-session-confirm]').click()");await eventually(()=>evaluate(client,"document.body.dataset.loggedOut==='yes'"),'current logout');assert.equal(await evaluate(client,'window.sessionPosts.length'),2);
- }
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { startPushFixtureServer } from './fixtures/push-vite-server.mjs';
+
+await import('../scripts/browser-test-runtime.mjs');
+const { chromium } = await import(process.env.BPA_PLAYWRIGHT_MODULE);
+
+test('active sessions in RTL at 1440/390 show Tehran instants and require explicit cancelable confirmation for all/current revokes', { timeout: 90_000 }, async () => {
+  const server = await startPushFixtureServer({
+    stableRun: true,
+    dependencyEntries: ['react', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
+  });
+  let browser;
+  try {
+    browser = await chromium.launch({ headless: true });
+    const output = process.env.BPA_BROWSER_ARTIFACT_ROOT || fileURLToPath(new URL('../output/active-sessions/', import.meta.url));
+    await mkdir(output, { recursive: true });
+
+    for (const width of [1440, 390]) {
+      const page = await browser.newPage({ viewport: { width, height: 1000 } });
+      page.setDefaultTimeout(15_000);
+      try {
+        await page.goto(server.url + '/tests/fixtures/active-sessions.html');
+        const panel = page.locator('[data-active-sessions]');
+        const sessions = panel.locator('[data-managed-session]');
+        const confirmation = panel.locator('[data-session-confirmation]');
+        const confirm = confirmation.locator('[data-session-confirm]');
+        const revokeOthers = panel.locator('[data-revoke-others]');
+        const posts = () => page.evaluate(() => window.sessionPosts);
+        await sessions.nth(1).waitFor();
+        assert.equal(await sessions.count(), 2);
+        assert.equal(await panel.evaluate(element => getComputedStyle(element).direction), 'rtl');
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+        await panel.getByText(/۰۸:۳۰:۰۰/).waitFor();
+        await panel.getByText('نشست فعلی', { exact: true }).waitFor();
+        await panel.getByText(/نامشخص/).first().waitFor();
+
+        await revokeOthers.click();
+        await confirmation.waitFor();
+        assert.deepEqual(await posts(), []);
+        await confirmation.locator('[data-session-cancel]').click();
+        await confirmation.waitFor({ state: 'hidden' });
+        assert.deepEqual(await posts(), []);
+        await revokeOthers.click();
+        await confirm.click();
+        await sessions.nth(1).waitFor({ state: 'detached' });
+        assert.equal(await sessions.count(), 1);
+        assert.equal((await posts())[0].confirmed, true);
+
+        await sessions.first().locator('[data-session-revoke]').click();
+        await confirmation.getByText(/همین مرورگر/).first().waitFor();
+        assert.equal((await posts()).length, 1);
+        assert.ok((await confirm.boundingBox()).height < 70, 'confirmation label fits without letter wrapping');
+        await page.screenshot({ path: path.join(output, 'sessions-' + width + '.png') });
+        await confirm.click();
+        await page.locator('body[data-logged-out="yes"]').waitFor();
+        assert.equal((await posts()).length, 2);
+      } finally {
+        await page.close();
+      }
+    }
+  } finally {
+    try { await browser?.close(); } finally { await server.close(); }
+  }
 });
