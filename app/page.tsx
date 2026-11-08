@@ -1740,6 +1740,13 @@ function LegacyBomView({
 /* eslint-enable @typescript-eslint/no-unused-vars */
 export const BomView = lazy(() => import('./components/workspaces/BomView').then(module => ({default: module.BomView})));
 
+function BomQuantityValue({line}: {line: BomLine}) {
+  const formatted = formatBomQuantity(line.quantity, line.unit);
+  return formatted.ok
+    ? <>{formatted.display}</>
+    : <span className="status danger" title={formatted.error}>خطای مقدار BOM</span>;
+}
+
 export const InjectionMaterialRequestsPanel = lazy(() => import('./components/workspaces/InjectionMaterialRequestsPanel').then(module => ({default: module.InjectionMaterialRequestsPanel})));
 
 export const FormsView = lazy(() => import('./components/workspaces/FormsView').then(module => ({default: module.FormsView})));

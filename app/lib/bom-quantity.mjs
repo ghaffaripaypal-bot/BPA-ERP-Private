@@ -18,6 +18,7 @@ function comparableUnit(value) {
  * Parses one legacy BOM quantity without guessing its unit. A textual suffix is
  * accepted only when it matches the centrally valid unit supplied by the row.
  */
+/** @returns {import('./bom-quantity').BomQuantityResult} */
 export function parseBomQuantity(value, expectedUnit) {
   const source = String(value ?? "").trim();
   const unit = String(expectedUnit ?? "").trim();

@@ -49,7 +49,8 @@ async function initialize(d1: D1Database, user: AuthUser) {
     statements.push(d1.prepare(`INSERT OR REPLACE INTO stapler_pilot_stages (id, product_id, bom_revision_id, stage_order, stage_name, output_catalog_item_id, output_name, quality_only, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`).bind(stageKey, product.id, revision.id, stage.order, stage.name, output?.id || "", stage.output, Number(Boolean(stage.qualityOnly))));
     for (const [index, input] of stage.inputs.entries()) {
       const source = input.kind === "wip" ? byName.get(normalize(input.name)) : mapped.find((row) => row.stageId === stage.id && row.input === input.name)?.item;
-      statements.push(d1.prepare(`INSERT OR REPLACE INTO stapler_pilot_stage_inputs (id, stage_id, input_catalog_item_id, input_name, input_kind, quantity, is_reusable) VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(`${stageKey}-IN-${index + 1}`, source?.id || "", input.name, input.kind, input.quantity, Number(input.kind === "reusable")));
+      const sourceId = source && !Array.isArray(source) ? source.id : "";
+      statements.push(d1.prepare(`INSERT OR REPLACE INTO stapler_pilot_stage_inputs (id, stage_id, input_catalog_item_id, input_name, input_kind, quantity, is_reusable) VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(`${stageKey}-IN-${index + 1}`, sourceId, input.name, input.kind, input.quantity, Number(input.kind === "reusable")));
     }
   }
   await d1.batch(statements); await writeAudit(user, { area: "production", action: "initialize_stapler_pilot", entityType: "product", entityId: product.id, summary: "Routing و میان‌ساخت‌های پایلوت استپلر 60P آماده شد", after: { stageCount: STAPLER_STAGES.length, wipCount: STAPLER_WIP_ITEMS.length } });

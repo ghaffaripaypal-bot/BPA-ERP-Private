@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
-import { ProductionDossierView, ProductionOrdersView } from "../../app/page";
+import { ProductionOrdersView } from "../../app/page";
+import { ProductionDossierView } from "../../app/components/workspaces/ProductionDossierView";
 
 const user = {
   id: "planner",
