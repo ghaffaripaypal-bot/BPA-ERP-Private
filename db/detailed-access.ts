@@ -2,7 +2,7 @@ import {operationRows,mergeOperationRows} from './access-operations.mjs';
 import {operationFields} from '../app/lib/access-operations.mjs';
 import {AuthUser,hasRolePermission,assignedPermissionsForUser,permissionsForUser,isSystemOwner} from './auth';
 import {getRuntimeD1} from './runtime-schema';
-import {accessScopeIds,flowReportScope,validateAccessRows,resolveAccess,permissionAllows} from '../app/lib/access-policy.mjs';
+import {accessScopeIds,isUserOnlyAccessScope,validateAccessRows,resolveAccess,permissionAllows} from '../app/lib/access-policy.mjs';
 type AccessRow={viewId:string;canView:number;canRecord:number;canEdit:number;canApprove:number;canDelete?:number;canExport?:number;canPrint?:number};
 type Subject={kind:'role'|'user';id:string};
 async function target(manager:AuthUser,kind:string,id:string,action:'view'|'edit') {
@@ -35,7 +35,7 @@ export async function readDetailedAccess(manager:AuthUser,kind:string,id:string)
 
  return {subject,roleTitle:kind==='role'?id:user!.roleTitle,displayName:kind==='role'?id:user!.displayName,rows,revision,
   baseline,effective:resolveAccess(kind==='role'?id:user!.roleTitle,kind==='role'?rows:baseline,kind==='role'?[]:rows),scopeIds:accessScopeIds,
-  canManageFlowReportGrant:kind==='user'&&isSystemOwner(manager)};
+  canManageProtectedGrants:kind==='user'&&isSystemOwner(manager)};
 }
 export async function saveDetailedAccess(manager:AuthUser,payload:{kind?:unknown;id?:unknown;rows?:unknown;revision?:unknown;reason?:unknown}) {
  const kind=String(payload.kind||''),id=String(payload.id||'');
@@ -44,12 +44,9 @@ export async function saveDetailedAccess(manager:AuthUser,payload:{kind?:unknown
  const rows=validateAccessRows(payload.rows) as AccessRow[];
  const before=await readDetailedAccess(manager,kind,id);
  if(before.revision!==payload.revision)throw new Error('ACCESS_CHANGED');
- const flowGrant=(entries:AccessRow[])=>{
-  const row=entries.find(item=>item.viewId===flowReportScope);
-  return row?[Number(Boolean(row.canView)),Number(Boolean(row.canExport))].join(':'):'';
- };
- if(kind==='role'&&flowGrant(rows))throw new Error('مجوز گزارش تطبیق جریان به کاربر مشخص داده می‌شود.');
- if(kind==='user'&&!before.canManageFlowReportGrant&&flowGrant(rows)!==flowGrant(before.rows))throw new Error('FORBIDDEN');
+ const protectedGrants=(entries:AccessRow[])=>JSON.stringify(entries.filter(row=>isUserOnlyAccessScope(row.viewId)).map(row=>[row.viewId,Number(Boolean(row.canView)),Number(Boolean(row.canRecord)),Number(Boolean(row.canExport))]).sort());
+ if(kind==='role'&&rows.some(row=>isUserOnlyAccessScope(row.viewId)))throw new Error('این مجوز به کاربر مشخص داده می‌شود.');
+ if(kind==='user'&&!before.canManageProtectedGrants&&protectedGrants(rows)!==protectedGrants(before.rows))throw new Error('FORBIDDEN');
  const d1=getRuntimeD1();
  const ownTarget=kind==='user'?id===manager.id:id===manager.roleTitle;
  if(ownTarget) {

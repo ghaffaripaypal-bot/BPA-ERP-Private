@@ -845,6 +845,7 @@ export type PurchaseRequest = {
   requestedByName: string;
   approvedByName: string;
   approvedAt: string;
+  buyerUserId?: string;
   buyerName: string;
   purchasedAt: string;
   receivedAt: string;

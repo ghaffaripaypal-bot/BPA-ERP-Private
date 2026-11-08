@@ -1,4 +1,5 @@
 "use client";
+import {purchaseActionStage,purchaseCanEditRequest,purchaseStageAllows} from '../../lib/purchase-stage-access.mjs';
 import {DraftForm,useDraftState,useDraftCommitter} from "../FormDraft";
 import {markFormCommitted} from "../../lib/form-draft-events.mjs";
 import {authorizedPrint} from '../../lib/access-output-client.mjs';
@@ -352,14 +353,15 @@ export function PurchaseView({
   useEffect(() => {
     if (initialShowForm) setShowForm(true);
   }, [initialShowForm]);
-  const canApprovePurchase = currentUser.id === "usr-milad-zamani" && userCan(currentUser, "purchase", "approve");
-  const canEditPurchase = !["usr-saghian", "usr-ghavamzadeh"].includes(currentUser.id) && userCan(currentUser, "purchase", "edit");
+  const canApprovePurchase = purchaseStageAllows(currentUser,'decision');
+  const canEditPurchase = purchaseCanEditRequest(currentUser);
   const isManager = canApprovePurchase || canEditPurchase;
   const canRecordPurchase = userCan(currentUser, "purchase", "record");
   const isRequester = canRecordPurchase;
   const isAuditOwner = isQaOwner(currentUser);
-  const isBuyer = currentUser.id === "usr-saghian";
-  const isWarehouseReceiver = currentUser.id === "usr-ghavamzadeh";
+  const isBuyer = purchaseStageAllows(currentUser,'buy');
+  const isWarehouseReceiver = purchaseStageAllows(currentUser,'receive');
+  const ownsPurchaseAction=(request:PurchaseRequest)=>isBuyer&&(!request.buyerUserId||request.buyerUserId===currentUser.id);
   // The API already applies the actor's private row scope. Archive membership
   // depends only on lifecycle state, never on the viewer or request owner.
   const activeRequests = allRequests.filter(request=>!isPurchaseTerminal(request.status));
@@ -820,9 +822,9 @@ export function PurchaseView({
               {isAuditOwner
                 ? "آرشیو درخواست‌های خرید"
                 : isBuyer
-                ? "آرشیو خریدهای سقاییان"
+                ? "آرشیو اقدام‌های خرید"
                 : isWarehouseReceiver
-                  ? "آرشیو تحویل‌های قوام‌زاده"
+                  ? "آرشیو دریافت‌های انبار"
                   : "آرشیو درخواست‌های خرید"}
             </h3>
             <p>
@@ -996,7 +998,7 @@ export function PurchaseView({
           </p>
         </div>
         <div className="row-actions">
-          {canApprovePurchase && (
+          {currentUser.id==='usr-milad-zamani'&&userCan(currentUser,'purchase','approve') && (
             <details className="purchase-diagnostics no-print">
               <summary>ابزارهای بررسی پیامک</summary>
               <button type="button" className="secondary" disabled={smsTesting||smsChecking} onClick={()=>void checkPurchaseSms()}>
@@ -1107,7 +1109,7 @@ export function PurchaseView({
                       >
                         جزئیات
                       </button>
-                      {isBuyer && canRecordPurchase && (request.status === "approved" || request.status === "purchasing" || request.status === "awaiting_confirmation") && (
+                      {ownsPurchaseAction(request) && canRecordPurchase && (request.status === "approved" || request.status === "purchasing" || request.status === "awaiting_confirmation") && (
                         <button
                           type="button"
                           className="row-edit"
@@ -1119,8 +1121,8 @@ export function PurchaseView({
                           {request.status === "approved" ? "شروع خرید" : "خرید انجام شد"}
                         </button>
                       )}
-                      {isBuyer && canRecordPurchase && ['approved','purchasing'].includes(request.status) && <button type="button" className="secondary small-action" disabled={saving||uploading>0} onClick={()=>void changeStatus(request,'await-confirmation')}>منتظر تأیید</button>}
-                      {isBuyer && canRecordPurchase && request.status==='awaiting_confirmation' && <button type="button" className="secondary small-action" disabled={saving||uploading>0} onClick={()=>void changeStatus(request,'start-purchase')}>ادامهٔ خرید</button>}
+                      {ownsPurchaseAction(request) && canRecordPurchase && ['approved','purchasing'].includes(request.status) && <button type="button" className="secondary small-action" disabled={saving||uploading>0} onClick={()=>void changeStatus(request,'await-confirmation')}>منتظر تأیید</button>}
+                      {ownsPurchaseAction(request) && canRecordPurchase && request.status==='awaiting_confirmation' && <button type="button" className="secondary small-action" disabled={saving||uploading>0} onClick={()=>void changeStatus(request,'start-purchase')}>ادامهٔ خرید</button>}
                       {isWarehouseReceiver && canRecordPurchase &&
                         ["purchased","partially_received"].includes(request.status) && (
                           <button
@@ -1281,7 +1283,7 @@ export function PurchaseView({
           <div className="purchase-decision-actions no-print" aria-label="تصمیم دربارهٔ این درخواست">
                       {(canApprovePurchase || canEditPurchase) && ["pending","under_review"].includes(detailRequest.status) && (
                         <>
-                          {canEditPurchase && (detailRequest.status === "pending" || currentUser.id === "usr-milad-zamani") && <button
+                          {canEditPurchase && (detailRequest.status === "pending" || canApprovePurchase) && <button
                             type="button"
                             className="secondary small-action" disabled={saving||uploading>0}
                             onClick={() => {setDetailRequest(null);startEdit(detailRequest);}}
@@ -1440,7 +1442,7 @@ export function PurchaseView({
       {(!loading || allRequests.length>0) && (!loadError || allRequests.length>0) && section === "history" && historyPanel}
       {['create','edit-request','under-review','approve','reject','start-purchase','await-confirmation','mark-purchased','mark-received'].map(action=><OperationRecovery key={action} endpoint="/api/purchase-requests" userId={currentUser.id} action={action}
         title={{create:'نتیجه ثبت قبلی خرید','edit-request':'نتیجه ویرایش قبلی خرید','under-review':'نتیجه بررسی قبلی خرید',approve:'نتیجه تأیید قبلی خرید',reject:'نتیجه رد قبلی خرید','start-purchase':'نتیجه شروع خرید','await-confirmation':'نتیجه وضعیت منتظر تأیید','mark-purchased':'نتیجه ثبت انجام خرید','mark-received':'نتیجه تحویل قبلی خرید'}[action]}
-        canCancel={action==='under-review'?canApprovePurchase:userCan(currentUser,'purchase',['approve','reject'].includes(action)?'approve':action==='edit-request'?'edit':'record')}
+        canCancel={purchaseActionStage(action)?purchaseStageAllows(currentUser,purchaseActionStage(action)):action==='edit-request'?canEditPurchase:canRecordPurchase}
         onResolved={async(result)=>{
           setError('');if(result.status!=='committed')return;
           if(action==='mark-received'){

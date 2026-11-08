@@ -32,6 +32,27 @@ test('buyer records actual fewer quantities without rewriting approval and recei
  const doc=await buying(),original=stored(doc.id),key=crypto.randomUUID();const body={action:'mark-purchased',id:doc.id,purchasedItems:[{lineId:original[0].lineId,quantity:6}]};let r=await post(body,key);assert.equal(r.status,200,await r.clone().text());let result=await r.json();assert.equal(result.purchaseRequest.receiptState.lines[0].remainingQuantity,6);assert.equal(stored(doc.id)[0].quantity,10);assert.equal(stored(doc.id)[0].purchasedQuantity,6);assert.equal(n('inventory_movements'),0);assert.equal(n('finance_transactions'),0);r=await post(body,key);assert.equal(r.headers.get('Idempotency-Status'),'replayed');assert.equal(n('purchase_request_history'),4);
  actor.id='usr-ghavamzadeh';r=await receive(doc,[7]);assert.equal(r.status,400);r=await receive(doc,[6]);assert.equal(r.status,200,await r.clone().text());result=await r.json();assert.equal(result.purchaseRequest.status,'received');assert.equal(result.purchaseRequest.receiptState.lines[0].remainingQuantity,0);assert.equal(n('inventory_movements'),1);assert.equal(stored(doc.id)[0].quantity,10);
 });
+test('explicit purchase stages allow different accounts equally, retain buyer ownership and deny revoked replay',async()=>{
+ fixture();
+ const doc=await create();
+ const setStage=(id,stage,canView=1)=>{actor={id,displayName:id,roleTitle:'ثبت آزمایشی',accessResolved:true,permissions:[{viewId:'purchase:'+stage,canView}]};};
+ setStage('approve-peer','decision');denied='purchase:approve';
+ assert.equal((await post({action:'approve',id:doc.id})).status,200);
+ denied='';
+ setStage('buyer-peer','buy');
+ assert.equal((await post({action:'start-purchase',id:doc.id})).status,200);
+ setStage('another-buyer','buy');
+ assert.equal((await post({action:'mark-purchased',id:doc.id})).status,409);
+ setStage('buyer-peer','buy');
+ const action={action:'mark-purchased',id:doc.id},key=crypto.randomUUID();
+ assert.equal((await post(action,key)).status,200);
+ setStage('buyer-peer','buy',0);
+ assert.equal((await post(action,key)).status,403);
+ setStage('receiver-peer','receive');
+ assert.equal((await receive(doc,[2])).status,200);
+ assert.equal(n('inventory_movements'),1);
+ assert.equal(db.prepare('SELECT approved_by_user_id,buyer_user_id FROM purchase_requests WHERE id=?').get(doc.id).buyer_user_id,'buyer-peer');
+});
 test('actual purchase validates complete stable line IDs count integers finite nonnegative values and a positive total',async()=>{
  for(const values of [[0,0],[-1,1],[1.5,1],['2',1],[null,1],[1]]){const doc=await buying([{...line,quantity:10},{...line,catalogItemId:'D',itemName:'دیگر',quantity:2}]),old=stored(doc.id);const rows=values.map((quantity,index)=>({lineId:old[index].lineId,quantity}));const r=await post({action:'mark-purchased',id:doc.id,purchasedItems:rows});assert.equal(r.status,400,await r.clone().text());assert.deepEqual(stored(doc.id),old);assert.equal(n('purchase_request_history'),3);}
  const doc=await buying(),old=stored(doc.id);for(const rows of [[{lineId:'wrong',quantity:2}],[{lineId:old[0].lineId,quantity:2},{lineId:old[0].lineId,quantity:2}]])assert.equal((await post({action:'mark-purchased',id:doc.id,purchasedItems:rows})).status,400);

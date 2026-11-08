@@ -4,6 +4,7 @@ import {qcReceiptAllowedSql} from './qc-receipt-policy.mjs';
 import {activeCleanroomCustody} from "./cleanroom-custody.mjs";
 import {openStateSql} from './factory-integrity.mjs';
 import {normalizeDateSql, productionPeriod, productionMonthForDate} from './production-period.mjs';
+import {purchaseStageAllows} from './purchase-stage-access.mjs';
 
 const tehranCalendar = new Intl.DateTimeFormat('en-US-u-ca-persian', {year:'numeric',month:'2-digit',day:'2-digit',timeZone:'Asia/Tehran'});
 export function workbenchPeriod(mode = 'today', now = new Date()) {
@@ -55,9 +56,9 @@ export async function loadWorkbench(d1, user, can, {executorId=null,globalWareho
   const warehouseArgs=[custody?.id||'',user.id,user.id,Number(globalWarehouse),user.id];
   if(tables.has('purchase_requests')&&can('purchase')) {
     const fields=`p.id,p.request_no AS label,p.subject||' · '||p.requested_by_name AS detail,p.status,p.created_at AS createdAt,'' AS dueDate`;
-    if(user.id==='usr-milad-zamani'&&can('purchase','approve')) add('purchase-approve','خریدهای منتظر تأیید','purchase','','','purchase_requests p',"p.status IN ('pending','under_review')",[],fields);
-    if(user.id==='usr-saghian'&&can('purchase','record')) add('purchase-buy','اقدام خرید','purchase','','','purchase_requests p',"p.status IN ('approved','purchasing','awaiting_confirmation')",[],fields);
-    if(user.id==='usr-ghavamzadeh'&&can('purchase','record')) add('purchase-receive','خریدهای منتظر ورود به انبار','purchase','','','purchase_requests p',"p.status IN ('purchased','partially_received')",[],fields);
+    if(purchaseStageAllows(user,'decision',can)) add('purchase-approve','خریدهای منتظر تأیید','purchase','','','purchase_requests p',"p.status IN ('pending','under_review')",[],fields);
+    if(purchaseStageAllows(user,'buy',can)) add('purchase-buy','اقدام خرید','purchase','','','purchase_requests p',"(p.status='approved' AND (COALESCE(p.buyer_user_id,'')='' OR p.buyer_user_id=?)) OR (p.status IN ('purchasing','awaiting_confirmation') AND p.buyer_user_id=?)",[user.id,user.id],fields);
+    if(purchaseStageAllows(user,'receive',can)) add('purchase-receive','خریدهای منتظر ورود به انبار','purchase','','','purchase_requests p',"p.status IN ('purchased','partially_received')",[],fields);
   }
   if(tables.has('cleanroom_material_requests')&&tables.has('warehouses')&&tables.has('factory_users')&&can('cleanroom-requests')&&can('cleanroom-requests','approve')) {
     if(custody?.keeperUserId===user.id) {

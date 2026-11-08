@@ -17,7 +17,7 @@ function setup(){
 }
 const can=(...permissions)=>(view,action='view')=>permissions.includes(view+':'+action);
 const user=(id,roleTitle='نقش محلی',displayName='همکار محلی')=>({id,roleTitle,displayName});
-const addPurchase=(db,id,status='pending')=>db.prepare("INSERT INTO purchase_requests(id,request_no,subject,status,requested_by_user_id,requested_by_name,created_at) VALUES(?,?,'قطعه',?,'LOCAL','همکار','2026-10-01 10:00:00')").run(id,id,status);
+const addPurchase=(db,id,status='pending',buyerId=['purchasing','awaiting_confirmation'].includes(status)?'usr-saghian':'')=>db.prepare("INSERT INTO purchase_requests(id,request_no,subject,status,requested_by_user_id,requested_by_name,buyer_user_id,created_at) VALUES(?,?,'قطعه',?,'LOCAL','همکار',?,'2026-10-01 10:00:00')").run(id,id,status,buyerId);
 
 test('workbench finance sums exclude cancellations while retaining original rows',async()=>{
  const state=setup(),db=state.db;
@@ -58,6 +58,17 @@ test('purchase under review remains manager actionable with its own status and n
  try{const result=await loadWorkbench(state.adapter,user('usr-milad-zamani'),permission,{now});assert.equal(result.totalTasks,1);assert.equal(result.groups[0].tasks[0].status,'under_review');
  for(const actor of ['usr-saghian','usr-ghavamzadeh','OTHER'])assert.equal((await loadWorkbench(state.adapter,user(actor),permission,{now})).totalTasks,0);
  }finally{state.db.close();}
+});
+test('equivalent purchase buyer grants show unassigned work and only their own existing assignment',async()=>{
+ const s=setup();try{
+  addPurchase(s.db,'OPEN','approved');
+  for(const id of ['FIRST','SECOND'])addPurchase(s.db,id,'purchasing',id);
+  for(const id of ['FIRST','SECOND']){
+   const actor={...user(id),accessResolved:true,permissions:[{viewId:'purchase:buy',canView:1}]};
+   const result=await loadWorkbench(s.adapter,actor,can('purchase:view','purchase:record','purchase:buy:view'),{now});
+   assert.deepEqual(result.groups[0].tasks.map(task=>task.id).sort(),[id,'OPEN'].sort());
+  }
+ }finally{s.db.close();}
 });
 
 test('warehouse work is scoped to active warehouses with action and view grants',async()=>{

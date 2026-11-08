@@ -1,5 +1,6 @@
 import {getD1} from "../../../db";
-import {requireSessionUser, requireRolePermission} from "../../../db/auth";
+import {requireSessionUser, requireRolePermission,hasRolePermission} from "../../../db/auth";
+import {purchaseActionStage,purchaseStageAssigned,purchaseStageAllowsAsync} from '../../lib/purchase-stage-access.mjs';
 import {operationScopeDefinition} from "../../lib/operation-scopes.mjs";
 import {canManageCleanroomCustody} from '../../lib/cleanroom-custody.mjs';
 import {cancelOperation, readOperation, operationErrorResponse} from "../../lib/operation-state.mjs";
@@ -25,12 +26,12 @@ async function handle(request: Request, cancel: boolean) {
       await requireRolePermission(user,'packaging','record');
       await requireRolePermission(user,'packaging:batches','record');
     }
+    const purchaseAction=definition.view==='purchase'?scope.slice('purchase:'.length):'';
+    const purchaseStage=purchaseActionStage(purchaseAction);
+    if(purchaseStage&&!await purchaseStageAllowsAsync(user,purchaseStage,(scope:string,action:'view'|'record'|'approve')=>hasRolePermission(user,scope,action)))throw new Error('ROLE_PERMISSION_DENIED');
     if (cancel) {
-      if (definition.view === 'purchase') {
-        const action = scope.slice('purchase:'.length);
-        if ((['under-review','approve','reject'].includes(action) && user.id !== 'usr-milad-zamani') || (action === 'edit-request' && ['usr-saghian','usr-ghavamzadeh'].includes(user.id)) || (['start-purchase','mark-purchased'].includes(action) && user.id !== 'usr-saghian') || (action === 'mark-received' && user.id !== 'usr-ghavamzadeh')) throw new Error('ROLE_PERMISSION_DENIED');
-      }
-      await requireRolePermission(user, definition.view, definition.permission || 'record');
+      if(purchaseAction==='edit-request'&&(purchaseStageAssigned(user,'buy')||purchaseStageAssigned(user,'receive')))throw new Error('ROLE_PERMISSION_DENIED');
+      if(!purchaseStage)await requireRolePermission(user, definition.view, definition.permission || 'record');
       if(definition.qc)await requireRolePermission(user,'qc-inspections','approve');
     }
     const operation = await (cancel ? cancelOperation : readOperation)(getD1(),user.id,scope,key,hash);

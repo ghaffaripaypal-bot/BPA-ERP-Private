@@ -3,6 +3,7 @@ import {requireSessionUser,requireRolePermission,isProductionManager} from '../.
 import {purchaseReadScope} from '../../../db/purchase-access';
 import {purchaseSourceWarehouses} from '../../lib/purchase-shortage-source.mjs';
 import {readMinimumPurchases} from '../../lib/purchase-minimum.mjs';
+import {purchaseStageAssigned} from '../../lib/purchase-stage-access.mjs';
 
 export async function GET(request:Request){
  try{
@@ -12,7 +13,7 @@ export async function GET(request:Request){
   if(requestId){
    await requireRolePermission(user,'purchase','edit');
    const scope=await purchaseReadScope(user);
-   if(['usr-saghian','usr-ghavamzadeh'].includes(user.id)||!await db.prepare(`SELECT id FROM purchase_requests WHERE id=? AND (${scope.sql})`).bind(requestId,...scope.args).first())return Response.json({error:'درخواست در دامنهٔ ویرایش شما نیست.'},{status:403});
+   if(purchaseStageAssigned(user,'buy')||purchaseStageAssigned(user,'receive')||!await db.prepare(`SELECT id FROM purchase_requests WHERE id=? AND (${scope.sql})`).bind(requestId,...scope.args).first())return Response.json({error:'درخواست در دامنهٔ ویرایش شما نیست.'},{status:403});
   }
   const ids=await purchaseSourceWarehouses(db,user,isProductionManager(user));
   const result=await readMinimumPurchases(db,ids,requestId);

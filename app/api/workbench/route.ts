@@ -3,11 +3,12 @@ import {hasRolePermission,isProductionManager,requireSessionUser} from '../../..
 import {isQaOwner} from '../../lib/qa-role.mjs';
 import {injectionExecutorUserId} from '../../lib/injection-workflow-policy.mjs';
 import {loadWorkbench} from '../../lib/workbench-data.mjs';
+import {purchaseStageScopes} from '../../lib/purchase-stage-access.mjs';
 
 export async function GET(request:Request) {
   try {
     const user=await requireSessionUser(request);
-    const views=['purchase','cleanroom-requests','work-orders','injection-plan','module','performance','nonconformities','transfer','qc-inspections','warehouse','finance'];
+    const views=['purchase',...Object.values(purchaseStageScopes),'cleanroom-requests','work-orders','injection-plan','module','performance','nonconformities','transfer','qc-inspections','warehouse','finance'];
     const permissions=new Map<string,boolean>();
     await Promise.all(views.flatMap(view=>['view','record','approve'].map(async action=>permissions.set(`${view}:${action}`,await hasRolePermission(user,view,action as 'view'|'record'|'approve')))));
     const url=new URL(request.url),offset=Number(url.searchParams.get('offset')||0);

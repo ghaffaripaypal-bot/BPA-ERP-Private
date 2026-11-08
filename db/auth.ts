@@ -2,7 +2,7 @@ import {operationRows,mergeOperationRows} from './access-operations.mjs';
 import {enforceRequestOperation} from '../app/lib/access-operations.mjs';
 import { CURRENT_PASSWORD_POLICY_VERSION, evaluateNewPassword, passwordPolicyErrorPayload } from "../app/lib/password-policy.mjs";
 import {monthlyPlanPermission} from "../app/lib/monthly-plan-policy.mjs";
-import {accessParent, flowReportScope, isUserOnlyAccessScope, permissionAllows, resolveAccess} from "../app/lib/access-policy.mjs";
+import {accessParent, flowReportScope, isUserOnlyAccessScope, permissionAllows, resolveAccess,legacyPurchaseStages,purchaseStageScopes,purchaseStageAssigned} from "../app/lib/access-policy.mjs";
 import { getRuntimeD1 } from "./runtime-schema";
 import {sessionRequestMetadata} from './session-management.mjs';
 import { writeAudit } from "./audit";
@@ -102,6 +102,9 @@ export async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'
   // Invalid audit-role assignments remain closed, including personal overrides.
   if(user.roleTitle===QA_ROLE_TITLE && !isQaOwner(user))return resolveAccess(user.roleTitle,base);
   const overrides=includeOverrides?(await getRuntimeD1().prepare(`SELECT view_id as viewId,can_view as canView,can_record as canRecord,can_edit as canEdit,can_approve as canApprove FROM user_permission_overrides WHERE user_id=?`).bind(user.id).all<RolePermission>()).results:[];
+  const purchaseOverride=overrides.find(row=>row.viewId==='purchase');
+  const legacyStages=legacyPurchaseStages(user);
+  for(const [stage,scope] of Object.entries(purchaseStageScopes))if(legacyStages.includes(stage))base.push({roleTitle:user.roleTitle,viewId:scope,canView:stage==='decision'?(purchaseOverride?.canApprove??1):1,canRecord:0,canEdit:0,canApprove:0});
   const result=resolveAccess(user.roleTitle,base,mergeOperationRows(overrides,includeOverrides?await operationRows(getRuntimeD1(),'user',user.id):[],base)) as RolePermission[];
   // Configurable permissions never reassign the approved purchase workflow.
   const protectedPermissions=result.map(row=>accessParent(row.viewId)==='plan'?{...row,canView:monthlyPlanPermission(user)?row.canView:0,canRecord:monthlyPlanPermission(user,'record')?row.canRecord:0,canEdit:monthlyPlanPermission(user,'edit')?row.canEdit:0,canApprove:monthlyPlanPermission(user,'approve')?row.canApprove:0}:row.viewId==='purchase' && user.id!=='usr-milad-zamani'?{...row,canApprove:0}:row.viewId==='injection-plan'&&user.id==='usr-vahedi'?{...row,canEdit:0}:row);
@@ -276,11 +279,11 @@ export function canCreatePurchaseRequest(user: AuthUser) {
 }
 
 export function isPurchaser(user: AuthUser) {
-  return user.id === "usr-saghian";
+  return purchaseStageAssigned(user,'buy');
 }
 
 export function isPurchaseWarehouseReceiver(user: AuthUser) {
-  return user.id === "usr-ghavamzadeh";
+  return purchaseStageAssigned(user,'receive');
 }
 
 export function isProductionManager(user: AuthUser) {

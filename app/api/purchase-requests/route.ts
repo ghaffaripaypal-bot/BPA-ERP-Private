@@ -20,7 +20,8 @@ import {inspectSmsRelay} from "../../lib/sms-diagnostics.mjs";
 import {env} from "cloudflare:workers";
 import {beginOperation,operationErrorResponse} from "../../lib/operation-guard.mjs";
 import {purchaseReadScope} from '../../../db/purchase-access';
-import { canCreatePurchaseRequest, isProductionManager, hasRolePermission, isPurchaseWarehouseReceiver, isPurchaser, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { canCreatePurchaseRequest, isProductionManager, hasRolePermission, requireRolePermission, requireSessionUser, type AuthUser } from "../../../db/auth";
+import {purchaseActionStage,purchaseStageAssigned,purchaseStageAllowsAsync,purchaseStageScopes} from '../../lib/purchase-stage-access.mjs';
 import { storePrivateAttachment } from "../../../db/files";
 import { sendWorkflowSms, workflowSmsDateTime } from "../../../db/sms";
 
@@ -72,6 +73,8 @@ async function addHistory(d1: D1Database, requestId: string, requestNo: string, 
 }
 
 const text = (payload: Record<string, unknown>, key: string) => String(payload[key] ?? "").trim();
+const canRunPurchaseStage=(user:AuthUser,stage:keyof typeof purchaseStageScopes)=>purchaseStageAllowsAsync(user,stage,(scope:string,action:'view'|'record'|'approve')=>hasRolePermission(user,scope,action));
+const hasBuyerOrReceiver=(user:AuthUser)=>purchaseStageAssigned(user,'buy')||purchaseStageAssigned(user,'receive');
 
 type PurchaseItem = { freeTextVersion?:number; minimumSource?:{warehouseId:string;basis:string}; sourceType?:string; orderQuantities?:{orderId:string;quantity:number}[]; workOrderIds?:string[]; expectedShortage?:number; readRevision?:number; orderReferences?:{id:string;orderCode:string}[]; catalogItemId?: string; itemCode?: string; lineId?: string; snapshotVersion?: number; itemName: string; quantity: number; unit: string; description: string; warehouseId: string; supplierName: string; attachmentUrl: string; attachmentName: string; attachmentType: string; attachmentData: string };
 
@@ -130,10 +133,10 @@ export async function GET(request: Request) {
       if(!requestId)return Response.json({error:'برای تازه‌سازی مبنای کسری، درخواست مشخص را باز کنید.'},{status:400});
       await requireRolePermission(user,'purchase','edit');
       await requireRolePermission(user,'material-needs','view');
-      if(['usr-saghian','usr-ghavamzadeh'].includes(user.id))return Response.json({error:'ویرایش این درخواست برای حساب شما مجاز نیست.'},{status:403});
+      if(hasBuyerOrReceiver(user))return Response.json({error:'ویرایش این درخواست برای حساب شما مجاز نیست.'},{status:403});
       const editScope=await purchaseReadScope(user),current=await d1.prepare(`${selectFields} WHERE id=? AND (${editScope.sql})`).bind(requestId,...editScope.args).first<Record<string,any>>();
       if(!current)return Response.json({error:'درخواست خرید در دامنهٔ مجاز شما پیدا نشد.'},{status:404});
-      if(current.status==='under_review'&&user.id!=='usr-milad-zamani')return Response.json({error:'ویرایش درخواست در حال بررسی فقط برای مدیر مجاز است.'},{status:403});
+      if(current.status==='under_review'&&!await canRunPurchaseStage(user,'decision'))return Response.json({error:'ویرایش درخواست در حال بررسی به مجوز تصمیم خرید نیاز دارد.'},{status:403});
       if(!['pending','under_review'].includes(current.status))return Response.json({error:'این درخواست در مرحلهٔ قابل ویرایش نیست.'},{status:409});
       let sourceLineIds:string[]|null=null;
       if(new URL(request.url).searchParams.has('lineIds')){try{sourceLineIds=JSON.parse(new URL(request.url).searchParams.get('lineIds')||'');if(!Array.isArray(sourceLineIds))throw Error('INVALID_LINES');}catch{return Response.json({error:'شناسهٔ ردیف‌های باقی‌مانده معتبر نیست.'},{status:400});}}
@@ -170,7 +173,7 @@ export async function GET(request: Request) {
     await purchaseReceiptReadback(d1,requests.results);
     await purchaseDelayReadback(d1,requests.results);
     await purchaseReceiptCustodyReadback(d1,requests.results);
-    await purchaseSourceReadback(d1,requests.results,canReadSupply,['usr-saghian','usr-ghavamzadeh'].includes(user.id)&&await hasRolePermission(user,'purchase','record'));
+    await purchaseSourceReadback(d1,requests.results,canReadSupply,hasBuyerOrReceiver(user)&&await hasRolePermission(user,'purchase','record'));
     const sourceWarehouses=canReadSupply?await purchaseSourceWarehouses(d1,user,isProductionManager(user)):[];
     return Response.json({ ...(page?{pagination:{...page,hasMore:pageResult.hasMore}}:{}),requests: requests.results, history:canReadSupply?history.results:redactPurchaseSourceHistory(history.results), destinations:destinations.results.map((warehouse:any)=>({...warehouse,shortageAuthorized:canReadSupply&&(!sourceWarehouses||sourceWarehouses.includes(warehouse.id))})) });
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
@@ -204,14 +207,15 @@ export async function POST(request: Request) {
       return Response.json({ sent: sms.sent, reason: sms.reason || "", provider: "provider" in sms ? sms.provider : "", patternCode: "patternCode" in sms ? sms.patternCode : "", messageId: "messageId" in sms ? sms.messageId : "", relayRequest, message, recipient: isBuyerTest ? "خانم سقاییان" : "مدیر", mobile: recipient?.mobile ? `${recipient.mobile.slice(0, 4)}***${recipient.mobile.slice(-3)}` : "" }, { status: sms.sent || relayRequest ? 200 : 502 });
     }
     if(!['create','edit-request','under-review','approve','reject','start-purchase','await-confirmation','mark-purchased','mark-received'].includes(action))return Response.json({error:'عملیات خرید شناخته نشد.'},{status:400});
-    if ((['under-review','approve','reject'].includes(action) && user.id !== 'usr-milad-zamani') || (action === 'edit-request' && ['usr-saghian','usr-ghavamzadeh'].includes(user.id)) || (['start-purchase','await-confirmation','mark-purchased'].includes(action) && user.id !== 'usr-saghian') || (action === 'mark-received' && user.id !== 'usr-ghavamzadeh')) return Response.json({error:'این مرحله خرید برای حساب شما مجاز نیست.'},{status:403});
-    await requireRolePermission(user,'purchase',['under-review','approve','reject'].includes(action)?'approve':action==='edit-request'?'edit':'record');
+    const stage=purchaseActionStage(action);
+    if(stage?!await canRunPurchaseStage(user,stage):action==='edit-request'&&hasBuyerOrReceiver(user))return Response.json({error:'مجوز این مرحلهٔ خرید فعال نیست.'},{status:403});
+    if(!stage)await requireRolePermission(user,'purchase',action==='edit-request'?'edit':'record');
     const d1=getRuntimeD1();
-    if(action==='create'&&!canCreatePurchaseRequest(user) || ['start-purchase','await-confirmation','mark-purchased'].includes(action)&&!isPurchaser(user) || action==='mark-received'&&!isPurchaseWarehouseReceiver(user))return Response.json({error:'مجوز این عملیات خرید برای حساب شما فعال نیست.'},{status:403});
+    if(action==='create'&&!canCreatePurchaseRequest(user))return Response.json({error:'مجوز ثبت درخواست خرید فعال نیست.'},{status:403});
     const id=action==='create'?`PR-${crypto.randomUUID().slice(0,8).toUpperCase()}`:text(payload,'id');
     const current=action==='create'?null:await d1.prepare(`${selectFields} WHERE id=?`).bind(id).first<Record<string,any>>();
     if(action!=='create'&&!current)return Response.json({error:'درخواست خرید پیدا نشد.'},{status:404});
-    if(action==='edit-request'&&current?.status==='under_review'&&user.id!=='usr-milad-zamani')return Response.json({error:'ویرایش درخواست در حال بررسی فقط برای مدیر مجاز است.'},{status:403});
+    if(action==='edit-request'&&current?.status==='under_review'&&!await canRunPurchaseStage(user,'decision'))return Response.json({error:'ویرایش درخواست در حال بررسی به مجوز تصمیم خرید نیاز دارد.'},{status:403});
     const scope=await purchaseReadScope(user);
     if(action!=='create'&&!await d1.prepare(`SELECT id FROM purchase_requests WHERE id=? AND (${scope.sql})`).bind(id,...scope.args).first())return Response.json({error:'به این درخواست خرید دسترسی ندارید.'},{status:403});
     const operation=await beginOperation(d1,request,user.id,`purchase:${action}`,payload);
@@ -220,7 +224,7 @@ export async function POST(request: Request) {
       await purchaseReceiptReadback(d1,[row]);
       await purchaseDelayReadback(d1,[row]);
       await purchaseReceiptCustodyReadback(d1,[row]);
-      const [purchaseRequest]=await purchaseSourceReadback(d1,[row],await hasRolePermission(user,'material-needs','view'),['usr-saghian','usr-ghavamzadeh'].includes(user.id)&&await hasRolePermission(user,'purchase','record'));
+      const [purchaseRequest]=await purchaseSourceReadback(d1,[row],await hasRolePermission(user,'material-needs','view'),hasBuyerOrReceiver(user)&&await hasRolePermission(user,'purchase','record'));
       const receipt=action==='mark-received'?purchaseRequest.receiptState.receipts.find((receipt:any)=>receipt.receivedByUserId===user.id&&receipt.operationKey===request.headers.get('Idempotency-Key')):undefined;
       return Response.json({documentId,smsStatus,purchaseRequest,relayRequest,...(receipt?{receipt,receiptId:receipt.id}:{})},{status:action==='create'?201:200});
     };

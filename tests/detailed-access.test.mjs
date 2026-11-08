@@ -69,7 +69,7 @@ test('flow report uses protected personal grants while preserving owner access a
   const role=await f.access.readDetailedAccess(f.owner,'role','بسته‌بندی');
   await assert.rejects(f.access.saveDetailedAccess(f.owner,{kind:'role',id:'بسته‌بندی',revision:role.revision,rows:[...role.rows,row]}),/کاربر مشخص/);
   const peer=await f.user('peer'),subject=await f.access.readDetailedAccess(f.owner,'user','usr-danesh');
-  assert.equal((await f.access.readDetailedAccess(peer,'user','usr-danesh')).canManageFlowReportGrant,false);
+  assert.equal((await f.access.readDetailedAccess(peer,'user','usr-danesh')).canManageProtectedGrants,false);
   await assert.rejects(f.access.saveDetailedAccess(peer,{kind:'user',id:'usr-danesh',revision:subject.revision,rows:[...subject.rows,row]}),/FORBIDDEN/);
   const saved=await f.access.saveDetailedAccess(f.owner,{kind:'user',id:'usr-danesh',revision:subject.revision,rows:[...subject.rows,row]});
   const user=await f.user('usr-danesh');
@@ -79,6 +79,23 @@ test('flow report uses protected personal grants while preserving owner access a
   await f.access.saveDetailedAccess(f.owner,{kind:'user',id:'usr-danesh',revision:saved.revision,rows:subject.rows});
   assert.equal(await f.auth.hasRolePermission(await f.user('usr-danesh'),scope),false);
   assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='KEEP'").get().n,555);
+ }finally{f.sql.close();}
+});
+test('purchase stage grants are owner-configured and do not grant broad purchase approval',async()=>{
+ const f=await fixture();try{
+  const {decision,buy,receive}=policy.purchaseStageScopes;
+  assert.equal(await f.auth.hasRolePermission(f.owner,decision),true);
+  const peer=await f.user('peer');
+  assert.equal(await f.auth.hasRolePermission(peer,decision),false);
+  const snapshot=await f.access.readDetailedAccess(f.owner,'user','peer');
+  const row=grant(decision,{canRecord:0,canEdit:0,canApprove:0});
+  await assert.rejects(f.access.saveDetailedAccess(peer,{kind:'user',id:'peer',revision:snapshot.revision,rows:[row]}),/FORBIDDEN/);
+  await f.access.saveDetailedAccess(f.owner,{kind:'user',id:'peer',revision:snapshot.revision,rows:[row]});
+  const delegate=await f.user('peer');
+  assert.equal(await f.auth.hasRolePermission(delegate,decision),true);
+  assert.equal(await f.auth.hasRolePermission(delegate,'purchase','approve'),false);
+  assert.equal(await f.auth.hasRolePermission(delegate,buy),false);
+  assert.equal(await f.auth.hasRolePermission(delegate,receive),false);
  }finally{f.sql.close();}
 });
 test('warehouse stock grant leaves every other effective permission unchanged when the role has no warehouse subsections',async()=>{
