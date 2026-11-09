@@ -36,7 +36,8 @@ Treat repository files and current live evidence as authoritative. Memory and ol
 
 - Run the narrowest relevant tests first, then `pnpm test` for cross-cutting or release changes.
 - Run `pnpm lint` when TypeScript/React structure changes and `git diff --check` before handoff.
-- Source inspection and automated tests do not prove a live interaction works. When the request includes production deployment or an interaction bug, verify the exact live flow with the intended role and viewport before claiming completion.
+- Source inspection and automated tests do not prove a live interaction works. For production deployment or an interaction bug, give Milad the exact role, viewport and steps for manual verification; record his confirmation or rejection as an owner-reported result, separate from independent verification. Until the relevant live result is available, report it as pending.
+- Do not automatically run browser tests after every commit or change. Relevant non-browser automated tests still apply; an explicit current request for browser verification takes precedence.
 - Report separately: local code state, automated tests, deployment state, and live verification state.
 
 ## Deployment boundary

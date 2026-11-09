@@ -85,6 +85,11 @@ _Add your project-specific conventions here_
 - هر ساب‌ایجنت پس از تغییر پایدار، سند تخصصی مربوط را به‌روزرسانی و شواهد Source، Automated، Commit، Deployment و Live متناسب با کار را جداگانه گزارش می‌کند.
 - واگذاری مجوز جدیدی برای انتشار یا تغییر داده ایجاد نمی‌کند؛ مجوزهای مستقل و مرزهای داده، انتشار و شواهد طبق درخواست جاری و قواعد پروژه حفظ می‌شوند.
 
+## Completion evidence
+
+- Source inspection and automated tests do not prove a live interaction works. For production deployment or an interaction bug, give Milad the exact role, viewport and steps for manual verification; record his confirmation or rejection as an owner-reported result, separate from independent verification. Until the relevant live result is available, report it as pending.
+- Do not automatically run browser tests after every commit or change. Relevant non-browser automated tests still apply; an explicit current request for browser verification takes precedence.
+
 ## پیش از شروع هر کار
 
 - `bd ready` و `bd show <id>` را اجرا و وضعیت، وابستگی‌ها و شواهد کارت را بررسی کن.
