@@ -629,7 +629,10 @@ test("LOT traces over 100 linked module records without exceeding D1 bind limits
 test('LOT follows persisted WIP predecessors, keeps their own Lot and deduplicates cycles',async()=>{
   await setup();
   try{
-    await post(await route('module-records'),payload());
+    // This read-trace fixture intentionally does not exercise module-record creation.
+    const fixture=payload();
+    database.prepare('INSERT INTO module_records(id,work_date,operator_name,module_name,product_name,work_order,total_count,healthy_count,start_time,end_time,actual_minutes) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
+      .run('TEST-LOT-SEED','1405/06/15',fixture.operatorName,fixture.moduleName,fixture.productName,'',fixture.totalCount,fixture.healthyCount,fixture.startTime,fixture.endTime,60);
     const sourceId=database.prepare('SELECT id FROM module_records').get().id;
     const columns=database.prepare('PRAGMA table_info(module_records)').all().map(row=>row.name);
     const clone=database.prepare(`INSERT INTO module_records (${columns.join(',')}) SELECT ${columns.map(name=>name==='id'?'?':name).join(',')} FROM module_records WHERE id=?`);
