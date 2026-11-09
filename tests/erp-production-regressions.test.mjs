@@ -1314,13 +1314,19 @@ test('legacy module correction notes retain the original actor check without a m
 
 test('component leak totals, needle QC scrap, jaw condition and disassembly persist through the API',async()=>{
  await setup();try{
+  database.exec("INSERT INTO products(id,code,name,family,variant) VALUES('TR','TR-TEST','تروکار 10 سینگل','تروکار','10'),('STP-P','STP-TEST','استپلر 60P','استپلر','60P');");
+  const snapshot=()=>Object.fromEntries(['module_records','record_operation_details','inventory_items','inventory_movements'].map(table=>[table,database.prepare(`SELECT * FROM ${table} ORDER BY ${table==='record_operation_details'?'record_id':'id'}`).all()]));
   const api=await route('module-records'),base={operatorName:'Test only',workDate:'1405/07/01',productName:'تروکار 10',moduleName:'تست نشتی',totalCount:12,healthyCount:9,repairPendingCount:3,startTime:'08:00',endTime:'09:00',leakTests:[{part:'canula',totalCount:10,leakCount:2},{part:'ultrasonic',totalCount:2,leakCount:1}],defectRows:[{reason:'نشتی کانولا',count:2},{reason:'نشتی اولتراسونیک',count:1}]};
   const r=await post(api,base);assert.equal(r.status,201,await r.clone().text());assert.deepEqual(JSON.parse(database.prepare('SELECT details_json FROM record_operation_details').get().details_json).leakTests,base.leakTests);
+  const beforeBad=snapshot();
   const bad=await post(api,{...base,leakTests:[base.leakTests[0],{part:'ultrasonic',totalCount:2,leakCount:3}]});assert.equal(bad.status,400);assert.match((await bad.json()).error,/اولتراسونیک/);
+  assert.deepEqual(snapshot(),beforeBad);
   database.exec("INSERT INTO warehouses(id,code,name) VALUES('AS','WH-ASSEMBLY','TEST');INSERT INTO inventory_catalog(id,code,name) VALUES('N','ES005','منگنه استپلر C سایز 3');INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,current_qty) VALUES('NI','AS','N','منگنه استپلر C سایز 3',100);");
   const needle=await post(api,{...base,productName:'استپلر 60P',moduleName:'QC سوزن',needleType:'final',leakTests:undefined,defectRows:[],wasteRows:[{part:'منگنه استپلر سایز 3',count:2,reason:'کج شدن',detail:''}]});assert.equal(needle.status,201,await needle.clone().text());assert.equal(database.prepare("SELECT current_qty n FROM inventory_items WHERE id='NI'").get().n,98);assert.equal(database.prepare("SELECT COUNT(*) n FROM inventory_movements WHERE movement_type='production_output'").get().n,0);
   const final=await post(api,{...base,productName:'استپلر 60P',moduleName:'QC مرحلهٔ نهایی',leakTests:undefined,defectRows:[],jawCondition:'disassembled'});assert.equal(final.status,201,await final.clone().text());const fid=(await final.json()).record.id;assert.equal(JSON.parse(database.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').get(fid).details_json).jawCondition,'disassembled');
+  const beforeInvalidFinal=snapshot();
   assert.equal((await post(api,{...base,productName:'استپلر 60P',moduleName:'QC مرحلهٔ نهایی',leakTests:undefined,defectRows:[]})).status,400);
+  assert.deepEqual(snapshot(),beforeInvalidFinal);
   const support=await post(api,{...base,activityType:'support',activityName:'دمونتاژ ماندرن',moduleName:'',defectRows:[],leakTests:undefined,disassemblySize:'12'});assert.equal(support.status,201,await support.clone().text());const sid=(await support.json()).record.id;assert.equal(JSON.parse(database.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').get(sid).details_json).disassemblySize,'12');assert.equal(database.prepare('SELECT total_count n FROM module_records WHERE id=?').get(sid).n,0);
  }finally{database.close();}
 });
