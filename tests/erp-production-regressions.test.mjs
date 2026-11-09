@@ -1046,8 +1046,11 @@ test("cleanroom action notifications recover pending work read-only and retain r
 test("new Stapler QC operation persists counts without manufacturing inventory", async () => {
   await setup();
   try {
+    database.exec("INSERT INTO warehouses(id,code,name) VALUES('STP-W','WH-ASSEMBLY','آزمون مونتاژ');INSERT INTO products(id,code,name,family,variant) VALUES('STP-P','STP-TEST','استپلر 60P','استپلر','60P');");
     const handler = await route("module-records");
     const body = {...payload(), requestKey:"qc-fire-record-01957", productName:"استپلر 60P",moduleName:"QC فایر", returnedCount:0,previousModuleReturnDetails:[],wasteRows:[]};
+    const options = await handler.GET(new Request(`http://test.invalid?optionsFor=${encodeURIComponent(body.productName)}&recordMode=operational`));
+    assert.equal(options.status,200);assert.ok((await options.json()).routes.some(row=>row.label===body.moduleName));
     const response = await post(handler,body);
     assert.equal(response.status,201,await response.clone().text());
     const row=database.prepare("SELECT module_name,total_count FROM module_records").get();
