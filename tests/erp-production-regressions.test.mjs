@@ -128,7 +128,11 @@ test('clip module API supports independent preproduction and compensates extra p
    assert.equal(updated.status,200,await updated.clone().text());assert.equal(quantity('GR'),prior+initial-2);
    assert.equal(database.prepare("SELECT COUNT(*) n FROM inventory_items WHERE id='ASMOUT-'||?").get(qid).n,0);
   }
-  assert.equal((await post(api,{...base,moduleName:'چاپ قطعات',wasteRows:[]})).status,400);
+  const invalidRouteState=()=>Object.fromEntries(['module_records','inventory_items','inventory_movements','production_record_revisions'].map(table=>[table,database.prepare(`SELECT * FROM ${table} ORDER BY id`).all()]));
+  const beforeInvalidRoute=invalidRouteState();
+  const invalidRoute=await post(api,{...base,moduleName:'چاپ قطعات',wasteRows:[]});
+  assert.equal(invalidRoute.status,422);assert.equal((await invalidRoute.json()).code,'MODULE_OPERATIONAL_ROUTE_REQUIRED');
+  assert.deepEqual(invalidRouteState(),beforeInvalidRoute);
   const legacy=await post(api,{...base,moduleName:'QC کلیپس',wasteRows:[]});assert.equal(legacy.status,201);const legacyId=(await legacy.json()).record.id;
   database.prepare("UPDATE record_operation_details SET details_json=json_remove(details_json,'$.assemblyFlowWasteVersion') WHERE record_id=?").run(legacyId);
   const prior=quantity('GR'),legacyChange=await post(api,{...edit,id:legacyId,moduleName:'QC کلیپس',wasteRows:waste(1)});
