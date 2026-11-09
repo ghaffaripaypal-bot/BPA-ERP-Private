@@ -6,6 +6,7 @@ import ts from "typescript";
 import test from "node:test";
 import { STAPLER_STAGES, STAPLER_WIP_ITEMS } from '../app/lib/stapler-pilot.mjs';
 import {importAssemblyFlow} from '../app/lib/assembly-flow.mjs';
+import {applyLegacyModuleColumns} from './helpers/module-runtime-columns.mjs';
 
 const root = new URL("../", import.meta.url);
 const url = source => "data:text/javascript;base64," + Buffer.from(source).toString("base64");
@@ -472,7 +473,11 @@ test("module history pagination returns all records without duplication across e
   await setup();
   try {
     const handler = await route("module-records");
-    await post(handler, payload());
+    // This history-read fixture intentionally does not exercise module-record creation.
+    applyLegacyModuleColumns(database);
+    const fixture = payload();
+    database.prepare("INSERT INTO module_records(id,work_date,operator_name,module_name,product_name,work_order,total_count,healthy_count,start_time,end_time,actual_minutes) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+      .run("TEST-PAGE-SEED", "1405/06/15", fixture.operatorName, fixture.moduleName, fixture.productName, "", fixture.totalCount, fixture.healthyCount, fixture.startTime, fixture.endTime, 60);
     const sourceId = database.prepare("SELECT id FROM module_records").get().id;
     const columns = database.prepare("PRAGMA table_info(module_records)").all().map(row => row.name);
     const insert = database.prepare(`INSERT INTO module_records (${columns.join(",")}) SELECT ${columns.map(name => name === "id" ? "?" : name).join(",")} FROM module_records WHERE id = ?`);
