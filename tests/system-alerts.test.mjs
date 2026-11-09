@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {loadSystemAlerts} from './helpers/system-alerts-component.mjs';
-import fs from 'node:fs';import ts from 'typescript';
+import ts from 'typescript';
 const SystemAlertsView=loadSystemAlerts();
 const empty={items:[],products:[],revisions:[],lines:[],purchases:[],releases:[],orders:[],onNavigate:()=>{}};
 const fixture=()=>({...empty,

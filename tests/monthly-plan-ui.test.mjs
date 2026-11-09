@@ -1,5 +1,5 @@
 import {readAppPageSource} from './helpers/app-page-source.mjs';
-import test from 'node:test';import assert from'node:assert/strict';import{readFileSync}from'node:fs';import ts from'typescript';import{renderToStaticMarkup}from'react-dom/server';import React from'react';
+import test from 'node:test';import assert from'node:assert/strict';import ts from'typescript';import{renderToStaticMarkup}from'react-dom/server';import React from'react';
 const root=new URL('../',import.meta.url),toUrl=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
 function sourceFunctions(names){const s=readAppPageSource(),file=ts.createSourceFile('page.tsx',s,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);return names.map(name=>{const n=file.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text===name);assert.ok(n,name);return n.getText(file);}).join('\n');}
 // Keep the real calculator's array + issues contract, including missing-BOM evidence.

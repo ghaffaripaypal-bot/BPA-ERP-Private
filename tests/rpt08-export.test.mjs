@@ -1,5 +1,5 @@
 import {readAppPageSource} from './helpers/app-page-source.mjs';
-import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import vm from 'node:vm';import ts from 'typescript';import XLSX from 'xlsx-js-style';
+import test from 'node:test';import assert from 'node:assert/strict';import vm from 'node:vm';import ts from 'typescript';import XLSX from 'xlsx-js-style';
 import {chartNumber} from '../app/lib/report-chart.mjs';import {cleanroomProductionReport,cleanroomReportSheets} from '../app/lib/cleanroom-production-report.mjs';
 test('real top-level report workbook preserves explicit unknown labor and cleanroom quantities',async()=>{
  const page=readAppPageSource(),start=page.indexOf('  const exportRows = async () => {',page.indexOf('export function ManagementReportsView')),end=page.indexOf('  const card = ',start),code=ts.transpileModule(page.slice(start,end)+'\nglobalThis.runExport=exportRows;', {compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;

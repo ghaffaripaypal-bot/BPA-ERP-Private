@@ -1,7 +1,7 @@
 import {readAppPageSource} from './helpers/app-page-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+
 import {spawnSync} from 'node:child_process';
 import ts from 'typescript';
 
