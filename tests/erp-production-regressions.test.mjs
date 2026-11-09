@@ -1265,9 +1265,13 @@ test('stapler module edits compensate real inputs and WIP without duplicate net 
 
 test('needle robot resolves approved missing WIP identity without inventing a stock balance',async()=>{
  await setup();try{
+  database.exec("INSERT INTO products(id,code,name,family,variant) VALUES('STP-P','STP-TEST','استپلر 60P','استپلر','60P')");
   database.exec("INSERT INTO warehouses(id,code,name) VALUES('STP-W','WH-ASSEMBLY','آزمون مونتاژ');");
   const stage=STAPLER_STAGES.find(s=>s.id==='needle-robot');for(const [i,input] of stage.inputs.filter(i=>i.kind==='consume').entries()){database.prepare('INSERT INTO inventory_catalog(id,code,name) VALUES(?,?,?)').run('C'+i,'C'+i,input.name);}
+  const snapshot=()=>Object.fromEntries(['inventory_catalog','inventory_items','inventory_movements'].map(table=>[table,database.prepare(`SELECT * FROM ${table} ORDER BY id`).all()]));
+  const beforePreview=snapshot();
   const response=await post(await route('module-records'),{action:'preview-inventory',productName:'استپلر 60P',moduleName:stage.name,totalCount:1,healthyCount:1,wasteRows:[]});const body=await response.json();assert.equal(response.status,200);assert.ok(body.preview.inputs.some(i=>i.name==='ربات پوشر'&&i.availableQty===0));assert.ok(!body.preview.issues.some(s=>s.includes('نگاشت کالای')));assert.equal(database.prepare("SELECT COUNT(*) n FROM inventory_catalog WHERE code='WIP-STP-PUSHER'").get().n,0);
+  assert.deepEqual(snapshot(),beforePreview);
  }finally{database.close();}
 });
 
