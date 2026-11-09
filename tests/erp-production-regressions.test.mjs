@@ -1211,7 +1211,10 @@ test('product QC reports page older forms within the selected product and retain
 
 test('supervisor module edits preserve the record and append before/after with optimistic conflict protection',async()=>{
  await setup();try{
-  const api=await route('module-records');const created=await post(api,payload());assert.equal(created.status,201);const id=database.prepare('SELECT id FROM module_records').get().id;
+  database.exec("INSERT INTO warehouses(id,code,name) VALUES('STP-W','WH-ASSEMBLY','آزمون مونتاژ');INSERT INTO products(id,code,name,family,variant) VALUES('STP-P','STP-TEST','استپلر 60P','استپلر','60P');");
+  const stage=STAPLER_STAGES[0];for(const [i,input] of stage.inputs.entries()){database.prepare("INSERT INTO inventory_catalog(id,code,name) VALUES(?,?,?)").run('C'+i,'C'+i,input.name);database.prepare("INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,current_qty) VALUES(?,'STP-W',?,?,1000)").run('I'+i,'C'+i,input.name);}
+  applyLegacyModuleColumns(database);
+  const api=await route('module-records');const created=await post(api,{operatorName:'Test only',productName:'استپلر 60P',moduleName:stage.name,workDate:'1405/06/20',totalCount:10,healthyCount:9,repairPendingCount:1,startTime:'08:00',endTime:'09:00'});assert.equal(created.status,201);const id=database.prepare('SELECT id FROM module_records').get().id;
   const edit={action:'update',id,expectedRevision:0,reason:'اصلاح واقعی آزمون محلی',workDate:'1405/06/20',totalCount:20,healthyCount:18,repairPendingCount:2,repairedCount:1,washingCount:0,downtimeMinutes:5,startTime:'08:00',endTime:'09:00',notes:'اصلاح آمار'};
   const saved=await post(api,edit);assert.equal(saved.status,200,await saved.clone().text());assert.equal(database.prepare('SELECT total_count FROM module_records').get().total_count,20);
   const revision=database.prepare('SELECT * FROM production_record_revisions').get();assert.equal(JSON.parse(revision.before_data).total_count,10);assert.equal(JSON.parse(revision.after_data).total_count,20);assert.equal(revision.created_by_user_id,user.id);
