@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     ".site-package-*/**",
+    ".wrangler/tmp/**",
+    ".wrangler-upload-fixed/**",
     "next-env.d.ts",
   ]),
   eslint.configs.recommended,
