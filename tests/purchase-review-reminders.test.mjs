@@ -9,6 +9,7 @@ import * as targets from '../app/lib/notification-target.mjs';
 import * as monthly from '../app/lib/monthly-plan-policy.mjs';
 import * as time from '../app/lib/notification-time.mjs';
 import * as stageTargets from '../db/purchase-stage-reminders.mjs';
+import * as dailyWorkReport from '../app/lib/daily-work-report.mjs';
 import {productionJobHandlers} from '../deployment/node-host/jobs.mjs';
 import {routePushNotice} from '../db/push-routing.mjs';
 
@@ -88,6 +89,7 @@ test('the production host job creates reminders through the active manager and e
 function api(f){
  // These review-only fixtures have no staged reminders; current-stage notices stay excluded.
  const mocks={'../../../db/purchase-stage-reminders.mjs':stageTargets,'../../../db/purchase-stage-reminders':{currentPurchaseStageReminderForUser:async()=>false},'../../../db/purchase-review-reminders.mjs':reminders,'../../lib/notification-time.mjs':time,'../../lib/monthly-plan-policy.mjs':monthly,'../../lib/cleanroom-custody.mjs':{activeCleanroomCustody:async()=>null},'../../../db':{getD1:()=>f.db},'../../../db/runtime-schema':{getRuntimeD1:()=>f.db},'../../../db/auth':{requireSessionUser:async()=>f.user,hasRolePermission:async(_user,view,action)=>f.can(view,action),isProductionManager:()=>true},'../../lib/notification-target.mjs':targets,'../../lib/assigned-notifications.mjs':{pendingAssignments:async()=>[]},'../../lib/injection-workflow-policy.mjs':{injectionExecutorUserId:async()=>''}};
+ mocks['../../lib/daily-work-report.mjs']=dailyWorkReport;
  const module={exports:{}};vm.runInNewContext(ts.transpileModule(readFileSync(new URL('app/api/notifications/route.ts',root),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{module,exports:module.exports,require:id=>{if(!(id in mocks))throw Error(id);return mocks[id];},Request,Response,Date,Intl,console});return module.exports;
 }
 

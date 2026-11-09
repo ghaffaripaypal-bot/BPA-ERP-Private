@@ -3,8 +3,11 @@ import {factoryWorkday,calendarStart} from './factory-work-calendar.mjs';
 export {factoryWorkday,calendarStart};
 export const DAILY_REPORT_RECIPIENT = 'usr-milad-zamani';
 export const DAILY_REPORT_COPY_RECIPIENT = 'usr-abdoli';
+// Owner decision 2026-11-09. Account/personnel links verified in that day's
+// restored source: Karimi PER-HR-007 and Mansouri PER-HR-011. Names/roles do not grant access.
+export const dailyReportCopyAuthorScope = "user_id IN ('usr-karimi','usr-efa5be24-6')";
 // The submission's private notification doubles as its durable copy receipt.
-export const dailyReportCopyReceipt = `EXISTS(SELECT 1 FROM user_notifications n
+export const dailyReportCopyReceipt = `${dailyReportCopyAuthorScope} AND recipient_user_id='${DAILY_REPORT_RECIPIENT}' AND EXISTS(SELECT 1 FROM user_notifications n
   WHERE n.user_id=? AND n.target_view='daily-reports'
   AND n.dedupe_key='daily-report:'||daily_work_reports.id||':'||n.user_id)`;
 export function tehranDay(now = new Date()) {

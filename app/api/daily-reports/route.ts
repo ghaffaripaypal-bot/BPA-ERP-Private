@@ -4,7 +4,7 @@ import {env} from 'cloudflare:workers';
 import {getD1} from '../../../db';
 import {requireSessionUser,requireRolePermission,hasRolePermission} from '../../../db/auth';
 import {ensureDailyReportSchema,runDailyReportDeadlines} from '../../../db/daily-work-reports';
-import {DAILY_REPORT_RECIPIENT,DAILY_REPORT_COPY_RECIPIENT,dailyReportCopyReceipt,normalizeDailyReport,tehranDay,validReportDate,reportDeadline,reportDutyStatus,effectiveReportDuty,factoryWorkday,calendarStart} from '../../lib/daily-work-report.mjs';
+import {DAILY_REPORT_RECIPIENT,DAILY_REPORT_COPY_RECIPIENT,dailyReportCopyAuthorScope,dailyReportCopyReceipt,normalizeDailyReport,tehranDay,validReportDate,reportDeadline,reportDutyStatus,effectiveReportDuty,factoryWorkday,calendarStart} from '../../lib/daily-work-report.mjs';
 import {payloadHash} from '../../lib/operation-payload.mjs';
 import {buildReportPerformance,performanceDateRange} from '../../lib/report-performance.mjs';
 
@@ -214,7 +214,7 @@ export async function POST(request:Request) {
       statements.push(db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view,created_at)
         SELECT ?,'daily-report:'||r.id||':'||u.id,u.id,'گزارش کار روزانهٔ جدید',r.author_name||' — '||r.report_date||' — '||r.title,'daily-reports',?
         FROM daily_work_reports r JOIN factory_users u ON u.id=? AND u.is_active=1 AND u.id<>r.user_id
-        WHERE r.id=? AND r.last_request_id=? AND r.request_hash=? AND r.status='submitted'`)
+        WHERE r.id=? AND r.last_request_id=? AND r.request_hash=? AND r.status='submitted' AND r.${dailyReportCopyAuthorScope}`)
         .bind(crypto.randomUUID(),stamp,DAILY_REPORT_COPY_RECIPIENT,id,requestId,hash));
     }
     await db.batch(statements);

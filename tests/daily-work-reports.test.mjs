@@ -73,17 +73,19 @@ test('drafts are private and do not notify or satisfy a daily requirement',async
 });
 test('Abdoli receives only copied submissions with read-only report and attachment access',async()=>{
  const f=fixture();try{
+  f.db.prepare('INSERT INTO factory_users VALUES(?,?,?,?,?)').run('usr-karimi','کریمی','QC',1,'');
+  f.setUser({id:'usr-karimi',displayName:'کریمی',roleTitle:'QC'});
   const abdoli={id:'usr-abdoli',displayName:'عبدلی',roleTitle:'برنامه‌ریزی'};
   const file={name:'نمونه.pdf',type:'application/pdf',size:100,data:'r2:attachments/daily-report/test/copy.pdf'};
   const key=file.data.slice(3);
-  f.files.set(key,{size:100,customMetadata:{kind:'daily-report',ownerUserId:'usr-a',originalName:file.name}});
+  f.files.set(key,{size:100,customMetadata:{kind:'daily-report',ownerUserId:'usr-karimi',originalName:file.name}});
   const historicalDate=new Date(Date.parse(f.today)-86400000).toISOString().slice(0,10);
   const historical=(await (await f.post({reportDate:historicalDate,requestId:'historical-00001'})).json()).report;
   f.db.prepare('INSERT INTO factory_users VALUES(?,?,?,?,?)').run(abdoli.id,abdoli.displayName,abdoli.roleTitle,1,'');
   await f.post({action:'draft',attachments:[file]});
   f.setUser(abdoli);
   assert.equal((await f.fileApi.GET(new Request('http://test/api/files?key='+encodeURIComponent(key)))).status,403);
-  f.setUser({id:'usr-a',displayName:'الف',roleTitle:'QC'});
+  f.setUser({id:'usr-karimi',displayName:'کریمی',roleTitle:'QC'});
   const payload={requestId:'copied-report-00001',revision:1,attachments:[file]};
   const submitted=await f.post(payload);assert.equal(submitted.status,200,await submitted.clone().text());
   const report=(await submitted.json()).report;
@@ -115,10 +117,44 @@ test('Abdoli receives only copied submissions with read-only report and attachme
   assert.equal((await (await f.get('?reportId='+report.id)).json()).focused,null);
  }finally{f.db.close();}
 });
+test('both verified author identities can be copied while a matching display name cannot grant access',async()=>{
+ const f=fixture();try{
+  f.db.prepare('INSERT INTO factory_users VALUES(?,?,?,?,?)').run('usr-abdoli','عبدلی','برنامه‌ریزی',1,'');
+  for(const [id,name] of [['usr-karimi','نام تغییرکرده کریمی'],['usr-efa5be24-6','نام تغییرکرده منصوری'],['spoof-third','خانم منصوری']]){
+   f.db.prepare('INSERT INTO factory_users VALUES(?,?,?,?,?)').run(id,name,'QC',1,'');
+   f.setUser({id,displayName:name,roleTitle:'QC'});
+   const response=await f.post({requestId:'identity-copy-'+id});assert.equal(response.status,200);
+  }
+  f.setUser({id:'usr-abdoli',displayName:'عبدلی',roleTitle:'برنامه‌ریزی'});
+  const dto=await(await f.get('?mode=inbox')).json();
+  assert.deepEqual(dto.reports.map(row=>row.userId).sort(),['usr-efa5be24-6','usr-karimi']);
+  assert.equal(f.db.prepare("SELECT COUNT(*) n FROM user_notifications WHERE user_id='usr-abdoli'").get().n,2);
+  f.deny();assert.equal((await f.get('?mode=inbox')).status,403);
+ }finally{f.db.close();}
+});
 test('revision conflicts cannot overwrite a concurrent draft or append a false audit',async()=>{
  const f=fixture();await f.post({action:'draft'});f.race(()=>f.db.exec("UPDATE daily_work_reports SET revision=2,title='دستگاه دوم',last_request_id='concurrent'"));
  assert.equal((await f.post({action:'draft',requestId:'changed-000002',revision:1,title:'دستگاه اول'})).status,409);
  assert.equal(f.db.prepare('SELECT title FROM daily_work_reports').get().title,'دستگاه دوم');assert.equal(f.db.prepare('SELECT count(*) n FROM audit_events').get().n,1);
+});
+test('Abdoli cannot read a third author through stale copy receipts, search, direct IDs or attachments',async()=>{
+ const f=fixture();try{
+  f.db.prepare('INSERT INTO factory_users VALUES(?,?,?,?,?)').run('usr-abdoli','عبدلی','برنامه‌ریزی',1,'');
+  const file={name:'private-third.pdf',type:'application/pdf',size:100,data:'r2:attachments/daily-report/third/private.pdf'};
+  f.files.set(file.data.slice(3),{size:100,customMetadata:{kind:'daily-report',ownerUserId:'usr-a',originalName:file.name}});
+  const report=(await(await f.post({attachments:[file],body:'private-third-body'})).json()).report;
+  assert.equal(f.db.prepare("SELECT COUNT(*) n FROM user_notifications WHERE user_id='usr-abdoli'").get().n,0,'new third-author submissions must not create a copy');
+  f.db.prepare(`INSERT INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view,created_at) VALUES(?,?,'usr-abdoli','legacy-copy','private-third-body','daily-reports',?)`).run('legacy-third','daily-report:'+report.id+':usr-abdoli',new Date().toISOString());
+  f.setUser({id:'usr-abdoli',displayName:'عبدلی',roleTitle:'برنامه‌ریزی'});
+  for(const query of ['?mode=inbox','?mode=inbox&search=private-third','?reportId='+report.id,'?mode=inbox&reportId='+report.id+'&period=all']){
+   const response=await f.get(query);assert.equal(response.status,200);
+   const dto=await response.json();assert.deepEqual(dto.reports,[]);assert.equal(dto.focused,null);assert.equal(dto.nextOffset,null);
+   assert.equal(JSON.stringify(dto).includes('private-third'),false);
+  }
+  assert.equal((await f.fileApi.GET(new Request('http://test/api/files?key='+encodeURIComponent(file.data.slice(3))))).status,403);
+  assert.equal(f.db.prepare('SELECT COUNT(*) n FROM daily_work_reports').get().n,1);
+  assert.equal(f.db.prepare("SELECT COUNT(*) n FROM user_notifications WHERE id='legacy-third'").get().n,1);
+ }finally{f.db.close();}
 });
 test('notification failure rolls back report and audit rather than falsely succeeding',async()=>{
  const f=fixture();await f.daily.ensureDailyReportSchema(f.adapter);f.db.exec("CREATE TRIGGER fail_notification BEFORE INSERT ON user_notifications BEGIN SELECT RAISE(ABORT,'test failure'); END");

@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import ts from 'typescript';
+import {permissionAllows,resolveAccess} from '../app/lib/access-policy.mjs';
 const root=new URL('../',import.meta.url),data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
 let db,actor,writes=0,denied="",beforeBatch;
 const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)??null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){writes++;return db.prepare(sql).run(...args);}};},async batch(items){if(beforeBatch){const hook=beforeBatch;beforeBatch=null;hook();}db.exec('BEGIN');try{for(const s of items)await (/^\s*(SELECT|PRAGMA)/.test(s.sql)?s.all():s.run());db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}}};
-globalThis.__crCustody={audit:0,adapter,get user(){return actor;},allow(v,a){return `${v}:${a}`!==denied;}};
+globalThis.__crCustody={audit:0,adapter,get user(){return actor;},allow(v,a='view'){return `${v}:${a}`!==denied&&(!actor?.accessResolved||permissionAllows(actor,v,a));}};
 
 const auth=data('export const requireSessionUser=async()=>globalThis.__crCustody.user;export const requireRolePermission=async(u,v,a)=>{if(!globalThis.__crCustody.allow(v,a))throw new Error("ROLE_PERMISSION_DENIED")};export const hasRolePermission=async(u,v,a)=>globalThis.__crCustody.allow(v,a);export const isProductionManager=u=>u.id==="manager";');
 let scopeSource=readFileSync(new URL('db/warehouse-access.ts',root),'utf8').replace('"./auth"',JSON.stringify(auth)).replace('"../app/lib/cleanroom-custody.mjs"',JSON.stringify(new URL('app/lib/cleanroom-custody.mjs',root).href));
@@ -38,3 +39,25 @@ test('actual GET unknown invalid physical and allocation unit, report includes p
 
 test('actual atomic guard catches reservation inserted after preflight and rolls back movement/audit',async()=>{await netFixture();db.exec("UPDATE stock_reservations SET quantity=0 WHERE id='r'");let before;beforeBatch=()=>{db.exec("UPDATE stock_reservations SET quantity=9 WHERE id='r'");before=snapshot();};const response=await post(api,{...movement(),movementType:'out',quantity:2});assert.equal(response.status,409,await response.text());assert.ok(before);assert.deepEqual(snapshot(),before);});
 test('actual GET query filters never redefine reservation pool',async()=>{await netFixture();const response=await api.GET(new Request('http://localhost/api?warehouseId=clean&q=L1'));assert.equal(response.status,200);assert.equal((await response.json()).items.find(x=>x.id==='stock').outboundAvailability.pooledAvailableQty,2);});
+
+test('read-only per-warehouse grants expose all configured stock without granting any movement or management',async()=>{
+ await netFixture();
+ const role='برنامه‌ریزی',view={viewId:'warehouse',canView:1,canRecord:0,canEdit:0,canApprove:0};
+ actor={id:'usr-abdoli',displayName:'آزمون عبدلی',roleTitle:role,accessResolved:true,permissions:resolveAccess(role,[view])};
+ const warehouseIds=db.prepare('SELECT id FROM warehouses ORDER BY id').all().map(row=>row.id);
+ for(const id of warehouseIds)db.prepare('INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view,can_record,can_edit,can_approve) VALUES(?,?,?,1,0,0,0)').run('read-'+id,id,actor.id);
+ const before=snapshot(),writeCount=writes;
+ const response=await api.GET(new Request('http://localhost/api?section=stock'));assert.equal(response.status,200);
+ const dto=await response.json();assert.deepEqual(dto.warehouses.map(row=>row.id).sort(),warehouseIds);
+ assert.ok(dto.items.some(row=>row.warehouseId==='clean'));assert.ok(dto.items.some(row=>row.warehouseId==='assembly'));
+ for(const field of ['canManage','canCreate','canImport','canMove'])assert.equal(dto.permissions[field],false,field);
+ assert.deepEqual(dto.permissions.recordWarehouseIds,[]);
+ for(const action of ['record-movement','set-reorder','set-access','create-warehouse','import-initial','record-ledger-baseline'])assert.equal((await post(api,{action,warehouseId:'clean',quantity:1})).status,403,action);
+ assert.deepEqual(snapshot(),before);assert.equal(writes,writeCount);
+ // A missing scope or an explicit personal denial stays closed even with warehouse rows.
+ actor.permissions=resolveAccess(role,[view],[{...view,canView:0}]);assert.equal((await get(api)).status,403);
+ actor.permissions=resolveAccess(role,[view],[{...view,viewId:'warehouse:stock',canView:0}]);assert.equal((await api.GET(new Request('http://localhost/api?section=stock'))).status,403);
+ actor.permissions=resolveAccess(role,[]);assert.equal((await get(api)).status,403);
+ actor.permissions=resolveAccess(role,[view]);db.prepare('DELETE FROM warehouse_user_access WHERE user_id=?').run(actor.id);
+ const empty=await(await get(api)).json();assert.deepEqual(empty.warehouses,[]);assert.deepEqual(empty.items,[]);
+});

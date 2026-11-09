@@ -1,4 +1,5 @@
 import * as purchaseStageReminders from '../db/purchase-stage-reminders.mjs';
+import * as dailyWorkReport from '../app/lib/daily-work-report.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
@@ -15,6 +16,7 @@ function fixture(){const sql=new DatabaseSync(':memory:');for(const f of readdir
 let user={id:'usr-abdoli',roleTitle:'برنامه‌ریز'},writes=0;const db={prepare(q){let args=[];return{bind(...a){args=a;return this},async all(){return{results:sql.prepare(q).all(...args)}},async first(){return sql.prepare(q).get(...args)||null},async run(){writes++;return{meta:{changes:sql.prepare(q).run(...args).changes}}}}},async batch(st){sql.exec('BEGIN');try{for(const s of st)await s.run();sql.exec('COMMIT')}catch(e){sql.exec('ROLLBACK');throw e}}};
 const mocks={'../../lib/notification-time.mjs':time,'../../lib/monthly-plan-policy.mjs':monthly,'../../lib/cleanroom-custody.mjs':custody,'../../../db':{getD1:()=>db},'../../../db/runtime-schema':{getRuntimeD1:()=>db},'../../../db/auth':{requireSessionUser:async()=>user,hasRolePermission:async()=>true,isProductionManager:()=>true},'../../lib/notification-target.mjs':targets,'../../lib/assigned-notifications.mjs':{pendingAssignments:async()=>[]},'../../lib/injection-workflow-policy.mjs':{injectionExecutorUserId:async()=>''}};
 mocks['../../../db/purchase-review-reminders.mjs']=purchaseReviewReminders;
+mocks['../../lib/daily-work-report.mjs']=dailyWorkReport;
  mocks['../../../db/purchase-stage-reminders.mjs']=purchaseStageReminders;
  mocks['../../../db/purchase-stage-reminders']={currentPurchaseStageReminderForUser:async()=>false};
 const m={exports:{}};vm.runInNewContext(ts.transpileModule(readFileSync(new URL('app/api/notifications/route.ts',root),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{module:m,exports:m.exports,require:id=>{if(!(id in mocks))throw Error(id);return mocks[id]},URL,Request,Response,Date,Intl,console});

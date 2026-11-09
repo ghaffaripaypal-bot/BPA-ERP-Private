@@ -1,4 +1,5 @@
 import {canReadMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
+import {DAILY_REPORT_COPY_RECIPIENT,dailyReportCopyReceipt} from '../../lib/daily-work-report.mjs';
 import {activeCleanroomCustody} from "../../lib/cleanroom-custody.mjs";
 import {notificationTimestamp,sortNotificationsNewestFirst} from "../../lib/notification-time.mjs";
 import { getD1 } from "../../../db";
@@ -111,19 +112,23 @@ export async function notificationList(d1: D1Database, user: Awaited<ReturnType<
   const access=new Map<string,Promise<boolean>>();
   const canView=(view:string,action='view')=>{const key=view+':'+action;if(!access.has(key))access.set(key,hasRolePermission(user,view,action as 'view'|'approve'));return access.get(key)!;};
   const pending = [...await pendingMonthlyPlans(d1,user),...await pendingCleanroom(d1,user), ...await pendingPurchases(d1,user),...await pendingAssignments(d1,user,canView,await injectionExecutorUserId(d1),isProductionManager(user)||user.roleTitle.includes('سرپرست انبارها'))];
-  const reportId=(row:Record<string,unknown>)=>row.targetView==='daily-reports'&&/^daily-report-(review|message):/.test(String(row.dedupeKey))?String(row.dedupeKey).split(':')[1]||'':'';
+  const submission=(row:Record<string,unknown>)=>row.targetView==='daily-reports'&&String(row.dedupeKey).startsWith('daily-report:');
+  const reportId=(row:Record<string,unknown>)=>submission(row)?assignmentRecordIdFromNotificationKey(row.dedupeKey,user.id):row.targetView==='daily-reports'&&/^daily-report-(review|message):/.test(String(row.dedupeKey))?String(row.dedupeKey).split(':')[1]||'':'';
   const reportIds=await canView('daily-reports')?[...new Set(stored.results.map(reportId).filter(Boolean))]:[];
   const reports=new Map<string,{id:string;userId:string;recipientUserId:string;authorName:string;reportDate:string}>();
   // Bound parameters and enforce participant scope even for legacy or stale stored notices.
   for(let offset=0;offset<reportIds.length;offset+=80){
     const ids=reportIds.slice(offset,offset+80);
-    const rows=await d1.prepare(`SELECT id,user_id as userId,recipient_user_id as recipientUserId,author_name as authorName,report_date as reportDate FROM daily_work_reports WHERE id IN (${ids.map(()=>'?').join(',')}) AND status='submitted' AND (user_id=? OR recipient_user_id=?)`).bind(...ids,user.id,user.id).all<{id:string;userId:string;recipientUserId:string;authorName:string;reportDate:string}>();
+    const copyRecipient=user.id===DAILY_REPORT_COPY_RECIPIENT;
+    const rows=await d1.prepare(`SELECT id,user_id as userId,recipient_user_id as recipientUserId,author_name as authorName,report_date as reportDate FROM daily_work_reports WHERE id IN (${ids.map(()=>'?').join(',')}) AND status='submitted' AND (user_id=? OR recipient_user_id=?${copyRecipient?` OR (${dailyReportCopyReceipt})`:''})`).bind(...ids,user.id,copyRecipient?'':user.id,...(copyRecipient?[user.id]:[])).all<{id:string;userId:string;recipientUserId:string;authorName:string;reportDate:string}>();
     for(const report of rows.results)reports.set(report.id,report);
   }
   const cleanroomActions=stored.results.filter(row=>row.targetView==='cleanroom-requests'&&/^(?:cleanroom-request:|CR-ACTION:)/.test(String(row.dedupeKey)));
   const cleanroomCustody=cleanroomActions.length?await activeCleanroomCustody(d1):null;
   const visible=[];
   for(const row of stored.results){
+    if(submission(row)&&(!reportId(row)||!reports.has(reportId(row))))continue;
+    if(user.id===DAILY_REPORT_COPY_RECIPIENT&&reportId(row)&&!submission(row)&&reports.get(reportId(row))?.userId!==user.id)continue;
     if(String(row.dedupeKey).startsWith('purchase-stage:')&&(row.targetView!=='purchase'||!await currentPurchaseStageReminderForUser(d1,user,String(row.dedupeKey))))continue;
     if(String(row.dedupeKey).startsWith('purchase-review:')&&(row.targetView!=='purchase'||!await currentPurchaseReviewReminder(d1,user,row.dedupeKey,canView)))continue;
     if(row.targetView==='plan'&&!canReadMonthlyPlan(user))continue;
@@ -138,6 +143,7 @@ export async function notificationList(d1: D1Database, user: Awaited<ReturnType<
   }
   const reportIdentity=(row:Record<string,unknown>)=>{
     const report=reports.get(reportId(row));if(!report)return {};
+    if(submission(row))return {};
     const peer=user.id===report.recipientUserId?report.authorName:'مدیر';
     const date=/^\d{4}-\d{2}-\d{2}$/.test(report.reportDate)?new Intl.DateTimeFormat('fa-IR',{timeZone:'Asia/Tehran'}).format(new Date(report.reportDate+'T12:00:00Z')):report.reportDate;
     return {title:String(row.dedupeKey).startsWith('daily-report-message:')?`پاسخ ${peer} به گزارش روزانه`:'نتیجهٔ بررسی مدیر',detail:`${peer} · گزارش ${date}`};

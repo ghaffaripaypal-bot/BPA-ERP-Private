@@ -1,5 +1,6 @@
 export const DAILY_REPORT_RECIPIENT:string;
 export const DAILY_REPORT_COPY_RECIPIENT:string;
+export const dailyReportCopyAuthorScope:string;
 export const dailyReportCopyReceipt:string;
 export type DailyAttachment={name:string;type:string;data:string;size:number};
 export function tehranDay(now?:Date):string;
