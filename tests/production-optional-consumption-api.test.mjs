@@ -9,6 +9,7 @@ import {createHash} from 'node:crypto';
 import ts from 'typescript';
 
 import {importAssemblyFlow} from '../app/lib/assembly-flow.mjs';
+import {supportActivities,supportWorkRequired,disassemblyActivity} from '../app/lib/production-activity.mjs';
 
 import {seedLegacyModule} from './fixtures/assembly-module-legacy-record.mjs';
 
@@ -50,6 +51,27 @@ async function fixture(t){
 const daily=p=>({recordMode:'statistics_only',formType:'production',productId:p.id,workDate:'1405/08/04',totalCount:2,acceptedCount:2,repairedCount:0,scrapCount:0,rejectedCount:0,outputLotNumber:'LOCAL-ONLY-STAT',counter:'12',productionConditions:'آزمون محلی'});
 
 const modulePayload=()=>({recordMode:'statistics_only',inventoryPolicy:'if_available',activityType:'production',productName:'استپلر 60P',moduleName:'ربات سوزن',needleType:'final',operatorPersonnelId:'PERSON-STAT-CI',operatorName:'آزمون محلی',workDate:'1405/08/04',shift:'1',totalCount:2,healthyCount:2,repairedCount:0,repairPendingCount:0,washingCount:0,returnedCount:0,downtimeMinutes:0,startTime:'08:00',endTime:'09:00',wasteRows:[],previousModuleReturnDetails:[],helpers:[],workOrder:''});
+test('stapler dismantling is a support activity without inventory effects or mandatory size',async t=>{
+ const f=await fixture(t);
+ f.state.user={...f.state.user,id:'usr-yazdan'};
+ const before=f.snapshot(),activityName='دمونتاژ استپلر';
+ const payload={recordMode:'statistics_only',inventoryPolicy:'if_available',activityType:'support',activityName,operatorPersonnelId:'PERSON-STAT-CI',operatorName:'آزمون محلی',workDate:'1405/08/04',shift:'1',startTime:'08:00',endTime:'09:00'};
+ const key=crypto.randomUUID(),response=await f.post('module',payload,key);
+ assert.equal(response.status,201,await response.clone().text());
+ const {record}=await response.json();
+ assert.equal(record.consumption.status,'not_required');
+ assert.deepEqual(f.snapshot(),before);
+ const saved=f.sql.prepare('SELECT activity_type,activity_name,product_name,total_count FROM module_records WHERE id=?').get(record.id);
+ assert.deepEqual({...saved},{activity_type:'support',activity_name:activityName,product_name:'',total_count:0});
+ const replay=await f.post('module',payload,key);
+ assert.equal(replay.status,200,await replay.clone().text());
+ assert.equal((await replay.json()).record.id,record.id);
+ assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM module_records WHERE activity_name=?').get(activityName).n,1);
+ assert.deepEqual(f.snapshot(),before);
+ assert.ok(supportActivities.includes(activityName));
+ assert.equal(supportWorkRequired(activityName),false);
+ assert.equal(disassemblyActivity(activityName),false);
+});
 test('workflow API opt-in and explicit historical module fixture preserve optional receipts; pure workflow remains null',async t=>{const f=await fixture(t);const product=f.products.find(p=>p.code==='STP-60P');assert.ok(product);let r=await f.post('workflow',{...daily(product),inventoryPolicy:'if_available'});assert.equal(r.status,201,await r.clone().text());assert.equal((await r.json()).record.consumption?.reason,'source_not_selected');r=await f.seedLegacy(modulePayload());assert.equal(r.status,201,await r.clone().text());assert.ok(['applied','skipped'].includes((await r.json()).record.consumption?.status));r=await f.post('workflow',daily(product));assert.equal((await r.json()).record.consumption,null);});
 test('API rejects policy on operational payload and unknown policy',async t=>{const f=await fixture(t);for(const patch of [{inventoryPolicy:'always'},{recordMode:'operational',inventoryPolicy:'if_available'}]){const r=await f.post('workflow',{...daily(f.products[0]),...patch});assert.equal(r.status,400,await r.clone().text());}});
 
