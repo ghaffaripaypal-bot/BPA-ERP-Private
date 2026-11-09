@@ -27,7 +27,7 @@ test("UX-010 multi-product, multi-plan, and multi-order mutations do not invent 
   const products=[{id:'fixture-product',name:'محصول آزمون'}];
   // Exercise a fresh, fully hydrated form with no restored draft. Restoration
   // itself is covered by the real component browser tests.
-  const cleanModule={moduleDraft:{hydrating:false,hasDraft:false},autoRestoredContext:{current:null},productName:'',module:''};
+  const cleanModule={moduleDraft:{hydrating:false,hasDraft:false},autoRestoredContext:{current:null},pendingDraftFields:{current:null},productFlowOptions:null,productName:'',module:''};
   const cleanWorkflow={draftHydrating:false,workflowDraft:{hydrating:false,hasDraft:false}};
   assert.equal(workspaceState('ModuleForm','productName',{moduleProducts:products}),'');
   assert.equal(workspaceSelectionAfterEffects('ModuleForm','productName',{...cleanModule,moduleProducts:products}),'');
