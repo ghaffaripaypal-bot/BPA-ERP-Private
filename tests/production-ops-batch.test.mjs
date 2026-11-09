@@ -9,6 +9,19 @@ import {resolveApprovedAssemblyIdentity} from '../app/lib/assembly-source-approv
 import {assemblyConversionStatements} from '../app/lib/assembly-flow.mjs';
 const privateCopy={skip:!existsSync(source)&&'Private restored source is local-only.'};
 const jawActivities=['دمونتاژ فک فلزی','جا انداختن کارتریج فک دمونتاژی'];
+test('owner approved mandrel springs use exact catalog identities only in approved new operations',()=>{
+ const key={entity_key:'trocar:فنر کلید',family:'trocar',kind:'raw',name:'فنر کلید',catalog_id:'OLD',catalog_code:'ITM-55B210CF',unit:'عدد',stock_status:'linked'};
+ const bottom={...key,entity_key:'trocar:فنر کف بلند',name:'فنر کف بلند',catalog_id:'',catalog_code:'',unit:'',stock_status:'unit_or_code_missing'};
+ const cat=[{id:'KEY',code:'ET022',base_unit:'عدد',is_active:1},{id:'BOTTOM',code:'ET020',base_unit:'عدد',is_active:1}];
+ for(const parentKey of ['trocar:ماندرن پلی کربنات سایز 5','trocar:ماندرن استیل سایز 5','trocar:ماندرن سایز 10','trocar:ماندرن استیل سایز 10','trocar:ماندرن سایز 12','trocar:ماندرن استیل سایز 12']){assert.equal(resolveApprovedAssemblyIdentity(key,cat,{parentKey}).catalog_id,'KEY');assert.equal(resolveApprovedAssemblyIdentity({...key,unit:'رول'},cat,{parentKey}).stock_status,'unit_or_code_missing');}
+ assert.equal(resolveApprovedAssemblyIdentity(bottom,cat,{parentKey:'trocar:ماندرن پلی کربنات سایز 5'}).catalog_id,'BOTTOM');
+ assert.equal(resolveApprovedAssemblyIdentity({...bottom,unit:'رول'},cat,{parentKey:'trocar:ماندرن پلی کربنات سایز 5'}).stock_status,'unit_or_code_missing');
+ assert.equal(resolveApprovedAssemblyIdentity(bottom,cat,{parentKey:'trocar:ماندرن استیل سایز 5'}).stock_status,'unit_or_code_missing');
+ assert.equal(resolveApprovedAssemblyIdentity(key,cat,{parentKey:'trocar:مسیر دیگر'}).catalog_id,'OLD');
+ assert.equal(resolveApprovedAssemblyIdentity(key,cat,{parentKey:'trocar:ماندرن سایز 10',legacyRevision:true}).catalog_id,'OLD');
+ assert.equal(resolveApprovedAssemblyIdentity({...key,catalog_id:'FUTURE',catalog_code:'ET999'},cat,{parentKey:'trocar:ماندرن سایز 10'}).catalog_id,'FUTURE');
+ for(const missing of [[],[cat[1]],[{...cat[0],is_active:0}],[cat[0],{...cat[0],id:'DUP',code:'et022'}]])assert.notEqual(resolveApprovedAssemblyIdentity(key,missing,{parentKey:'trocar:ماندرن سایز 10'}).stock_status,'linked');
+});
 test('owner approved count identities resolve only their exact source operation context',()=>{
  for(const [name,code,parentKey]of [['سیلیکون کانولا','ET034','trocar:پرس کانولا سایز 10'],['فنر کف کوتاه','ET020','trocar:ماندرن سایز 10']]){
   const e={entity_key:'trocar:'+name,family:'trocar',kind:'raw',name,catalog_id:'',catalog_code:'',unit:'',stock_status:'unit_or_code_missing',quantity:1},c={id:'APPROVED',code,base_unit:'عدد',is_active:1},frozen=JSON.stringify(e);

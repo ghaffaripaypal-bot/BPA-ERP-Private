@@ -111,6 +111,6 @@ export async function reviseConsumptionStatements(db,user,p,{cancel=false}={}){
   ss.push(db.prepare("INSERT INTO assembly_consumptions(id,workflow_record_id,production_order_id,cleanroom_request_id,request_line_id,item_name,unit,quantity,created_by_user_id,created_by_name) SELECT ?,workflow_record_id,production_order_id,cleanroom_request_id,request_line_id,item_name,unit,-quantity,?,? FROM assembly_consumptions WHERE id=?").bind('PCASC-'+crypto.randomUUID(),user.id,user.displayName,l.assembly_consumption_id));
  }
  ss.push(db.prepare("INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,after_data,created_by_user_id,created_by_name) VALUES(?,'production','reverse_optional_consumption',?,?,'برگشت دقیق مصرف پیشین',?,?,?)").bind(crypto.randomUUID(),p.sourceType,p.recordId,JSON.stringify({receiptId:reverseId,reverses:previous.receiptId}),user.id,user.displayName));
- if(!cancel)ss.push(...await optionalConsumptionStatements(db,user,{...p,actualConsumptionSource:p.sourceType==='workflow'?previous.sourceId:undefined,restored,reversalUpdates:lines.length,revision:previous.revision+1}));
+ if(!cancel)ss.push(...await optionalConsumptionStatements(db,user,{...p,actualConsumptionSource:p.sourceType==='workflow'?previous.sourceId:undefined,restored,priorSpringCatalogIds:lines.map(l=>l.catalog_item_id),reversalUpdates:lines.length,revision:previous.revision+1}));
  return ss;
 }

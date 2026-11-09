@@ -29,6 +29,41 @@ function catalogStock(code,name,stockName,quantity){
  sql.prepare('UPDATE inventory_items SET catalog_item_id=? WHERE id=?').run(id,itemId);
  return {id,itemId};
 }
+test('mandrel direct plans use the approved spring identity and do not consume same-name legacy stock',async()=>{
+ fixture();const approved=catalogStock('ET022','فنر کلید سایز 5-10-12','فنر کلید',9),wrong=catalogStock('ITM-55B210CF','فنر کلید','فنر کلید',9),bottom=catalogStock('ET020','فنر وسط سایز 5-10-12','فنر وسط',5);
+ const state=await readModuleDefinitions(db),modules=structuredClone(state.modules);
+ for(const name of ['ماندرن پلی کربنات سایز 5','ماندرن استیل سایز 5','ماندرن سایز 10','ماندرن استیل سایز 10','ماندرن سایز 12','ماندرن استیل سایز 12'])modules.find(m=>m.name===name).inputs=[{name:'فنر کلید',quantity:1,unit:'عدد',source:'manual'},...(name==='ماندرن پلی کربنات سایز 5'?[{name:'فنر کف بلند',quantity:1,unit:'عدد',source:'manual'}]:[])];
+ sql.prepare('INSERT INTO assembly_module_revisions(id,parent_revision_id,definitions_json,reason,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?)').run('MANDREL-FIXTURE',state.revisionId,JSON.stringify(modules),'آزمون هویت فنر مصوب',user.id,user.displayName);
+ sql.exec("INSERT INTO assembly_module_head(singleton,revision_id) VALUES(1,'MANDREL-FIXTURE')");
+ for(const [size,name] of [[5,'ماندرن پلی کربنات سایز 5'],[5,'ماندرن استیل سایز 5'],[10,'ماندرن سایز 10'],[10,'ماندرن استیل سایز 10'],[12,'ماندرن سایز 12'],[12,'ماندرن استیل سایز 12']]){
+  const p=await params(name,1,{productName:'تروکار '+size+' دوقلو'+(name.includes('استیل')?' استیل':'')}),plan=await planModuleExecution(db,user,p);assert.equal(plan.receipt.allocations.find(a=>a.name==='فنر کلید').itemId,approved.itemId);
+  if(name==='ماندرن پلی کربنات سایز 5')assert.equal(plan.receipt.allocations.find(a=>a.name==='فنر کف بلند').itemId,bottom.itemId);
+  await db.batch(plan.statements);
+ }
+ assert.equal(sql.prepare('SELECT current_qty n FROM inventory_items WHERE id=?').get(wrong.itemId).n,9);
+});
+test('mandrel explicit catalog identity remains authoritative',async()=>{
+ fixture();const approved=catalogStock('ET022','فنر کلید سایز 5-10-12','فنر کلید واقعی',3),explicit=catalogStock('ITM-55B210CF','فنر کلید','فنر کلید',2);
+ const state=await readModuleDefinitions(db),modules=structuredClone(state.modules);modules.find(m=>m.name==='ماندرن سایز 10').inputs=[{name:'فنر کلید',catalogItemId:explicit.id,quantity:1,unit:'عدد',source:'manual'}];
+ sql.prepare('INSERT INTO assembly_module_revisions(id,parent_revision_id,definitions_json,reason,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?)').run('EXPLICIT-MANDREL',state.revisionId,JSON.stringify(modules),'آزمون انتخاب صریح',user.id,user.displayName);sql.exec("INSERT INTO assembly_module_head(singleton,revision_id) VALUES(1,'EXPLICIT-MANDREL')");
+ const p=await params('ماندرن سایز 10',1,{productName:'تروکار 10 دوقلو'}),plan=await planModuleExecution(db,user,p);assert.equal(plan.receipt.allocations[0].itemId,explicit.itemId);await db.batch(plan.statements);assert.equal(sql.prepare('SELECT current_qty n FROM inventory_items WHERE id=?').get(approved.itemId).n,3);
+});
+test('mandrel missing or duplicate approved spring master fails closed without using namesake stock',async()=>{
+ for(const duplicate of [false,true]){fixture();const legacy=catalogStock('ITM-55B210CF','فنر کلید','فنر کلید',9);if(duplicate){catalogStock('ET022','فنر کلید واقعی','فنر کلید واقعی',3);catalogStock('et022','فنر دوم','فنر دوم',3);}
+  const state=await readModuleDefinitions(db),modules=structuredClone(state.modules);modules.find(m=>m.name==='ماندرن سایز 10').inputs=[{name:'فنر کلید',quantity:1,unit:'عدد',source:'manual'}];
+  sql.prepare('INSERT INTO assembly_module_revisions(id,parent_revision_id,definitions_json,reason,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?)').run('MISSING-SPRING',state.revisionId,JSON.stringify(modules),'آزمون نبود کد مصوب',user.id,user.displayName);sql.exec("INSERT INTO assembly_module_head(singleton,revision_id) VALUES(1,'MISSING-SPRING')");
+  await assert.rejects(()=>params('ماندرن سایز 10',1,{productName:'تروکار 10 دوقلو'}).then(p=>planModuleExecution(db,user,p)),e=>e.status===409);assert.equal(sql.prepare('SELECT current_qty n FROM inventory_items WHERE id=?').get(legacy.itemId).n,9);
+ }
+});
+test('mandrel approved springs reject incompatible units before matching namesakes',async()=>{
+ fixture();catalogStock('ET022','فنر کلید سایز 5-10-12','فنر کلید',9);catalogStock('ET020','فنر وسط سایز 5-10-12','فنر وسط',9);
+ const state=await readModuleDefinitions(db),modules=structuredClone(state.modules),names=['ماندرن پلی کربنات سایز 5','ماندرن استیل سایز 5','ماندرن سایز 10','ماندرن استیل سایز 10','ماندرن سایز 12','ماندرن استیل سایز 12'];
+ for(const name of names)modules.find(m=>m.name===name).inputs=[{name:'فنر کلید',quantity:1,unit:'رول',source:'manual'}];
+ sql.prepare('INSERT INTO assembly_module_revisions(id,parent_revision_id,definitions_json,reason,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?)').run('BAD-SPRING-UNIT',state.revisionId,JSON.stringify(modules),'آزمون واحد نامعتبر',user.id,user.displayName);sql.exec("INSERT INTO assembly_module_head(singleton,revision_id) VALUES(1,'BAD-SPRING-UNIT')");
+ for(const name of names){const size=/سایز (5|10|12)/.exec(name)[1];await assert.rejects(()=>params(name,1,{productName:'تروکار '+size+' دوقلو'+(name.includes('استیل')?' استیل':'')}).then(p=>planModuleExecution(db,user,p)),/واحد|هویت/);}
+ modules.find(m=>m.name==='ماندرن پلی کربنات سایز 5').inputs=[{name:'فنر کف بلند',quantity:1,unit:'رول',source:'manual'}];sql.prepare('INSERT INTO assembly_module_revisions(id,parent_revision_id,definitions_json,reason,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?)').run('BAD-BOTTOM-UNIT','BAD-SPRING-UNIT',JSON.stringify(modules),'آزمون واحد نامعتبر',user.id,user.displayName);sql.exec("UPDATE assembly_module_head SET revision_id='BAD-BOTTOM-UNIT'");
+ await assert.rejects(()=>params('ماندرن پلی کربنات سایز 5',1,{productName:'تروکار 5 دوقلو'}).then(p=>planModuleExecution(db,user,p)),/واحد|هویت/);
+});
 test('approved ES018 supplies the final rivet pin without substituting for the side-riveted WIP',async()=>{
  fixture();
  const raw=catalogStock('ES018','پرچ بغل','پین بغل',1180);

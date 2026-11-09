@@ -86,6 +86,7 @@ export async function planModuleExecution(db,user,p,internal={}){
       entity_key:definition.family+':'+line.name,family:definition.family,name:line.name,
       kind:'raw',unit:line.unit,stock_status:'unit_or_code_missing',catalog_id:'',catalog_code:'',
      },catalog,{parentKey:definition.id});
+     if(approved.ownerSpringRequired&&approved.stock_status!=='linked')fail('هویت مصوب فنر در کاتالوگ فعال و یکتا نیست؛ تعریف و موجودی را بازبینی کنید.',409);
      if(approved.identityApproval&&approved.stock_status==='linked'&&approved.unit===line.unit&&!approved.unitApproval){
       identity={name:line.name,catalogId:approved.catalog_id,code:approved.catalog_code,unit:line.unit};
      }

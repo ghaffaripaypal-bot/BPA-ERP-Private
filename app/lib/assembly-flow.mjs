@@ -117,7 +117,19 @@ export async function assemblyConversionStatements(db,p){
  if(!route)error('مسیر مصرف ماژول در نسخهٔ مرجع یافت نشد.');
  const assembly=await db.prepare("SELECT id FROM warehouses WHERE code='WH-ASSEMBLY' AND is_active=1").first();if(!assembly)error('انبار مونتاژ فعال نیست.');
  const catalog=(await db.prepare('SELECT id,code,base_unit,is_active FROM inventory_catalog').all()).results;
- let inputs=selected?(await db.prepare('SELECT e.*,i.quantity FROM assembly_flow_inputs i JOIN assembly_flow_entities e ON e.version_id=i.version_id AND e.entity_key=i.component_key WHERE i.version_id=? AND i.parent_key=? ORDER BY i.component_key').bind(options.versionId,route.entity_key).all()).results.map(e=>resolveApprovedAssemblyIdentity(e,catalog,{parentKey:route.entity_key})):[];
+ let inputs=selected?(await db.prepare('SELECT e.*,i.quantity FROM assembly_flow_inputs i JOIN assembly_flow_entities e ON e.version_id=i.version_id AND e.entity_key=i.component_key WHERE i.version_id=? AND i.parent_key=? ORDER BY i.component_key').bind(options.versionId,route.entity_key).all()).results.map(e=>{
+  const springCode=e.entity_key==='trocar:فنر کلید'?'ET022':e.entity_key==='trocar:فنر کف بلند'?'ET020':'';
+  const springCatalog=springCode?catalog.filter(c=>c.is_active&&String(c.code).toUpperCase()===springCode):[];
+  const priorSpring=springCode&&p.captureInputs&&p.restored?catalog.filter(c=>p.priorSpringCatalogIds?.includes(c.id)&&String(c.code).toUpperCase()===springCode):[];
+  if(priorSpring.length&&(springCatalog.length!==1||springCatalog[0].id!==priorSpring[0].id))throw Object.assign(Error('هویت فنر در رسید قبلی با کاتالوگ فعال تطابق ندارد؛ اصلاح خودکار متوقف شد.'),{status:409});
+  const frozenSpring=p.restored&&priorDetails.mandrelSpringApproval?.[e.entity_key];
+  if(frozenSpring&&(springCatalog.length!==1||springCatalog[0].id!==frozenSpring))throw Object.assign(Error('هویت فنر ثبت قبلی با کاتالوگ فعال تطابق ندارد؛ اصلاح خودکار متوقف شد.'),{status:409});
+  const priorIdentity=springCatalog.length===1&&p.captureInputs&&p.priorSpringCatalogIds?.includes(springCatalog[0].id);
+  const mandrelParents=['trocar:ماندرن پلی کربنات سایز 5','trocar:ماندرن استیل سایز 5','trocar:ماندرن سایز 10','trocar:ماندرن استیل سایز 10','trocar:ماندرن سایز 12','trocar:ماندرن استیل سایز 12'];
+  const targetSpring=(e.entity_key==='trocar:فنر کلید'&&mandrelParents.includes(route.entity_key)&&((!e.catalog_id&&!e.catalog_code)||e.catalog_code==='ITM-55B210CF'))||(e.entity_key==='trocar:فنر کف بلند'&&route.entity_key==='trocar:ماندرن پلی کربنات سایز 5'&&!e.catalog_id&&!e.catalog_code);
+  if(p.restored&&p.captureInputs&&targetSpring&&!priorIdentity)throw Object.assign(Error('هویت فنر در رسید قبلی با مرجع مصوب قابل تطبیق نیست؛ اصلاح خودکار متوقف شد.'),{status:409});
+  return resolveApprovedAssemblyIdentity(e,catalog,{parentKey:route.entity_key,legacyRevision:Boolean(p.restored&&!frozenSpring&&!priorIdentity)});
+ }):[];
  if(useNail)inputs=nailInputs(nailContext,route,inputs);
  const labelHandoff=route.kind==='ready'&&(!p.restored||Boolean(readLabelHandoff(priorDetails)));
  const deferred=labelHandoff?moduleDeferredInputs(inputs):null;
@@ -186,6 +198,7 @@ export async function assemblyConversionStatements(db,p){
  }
  if(p.captureInputs)return {versionId:options.versionId,entityKey:route.entity_key||'',allocations:captured};
  if(p.preview)return [];
+ if(!p.restored&&inputs.some(e=>e.ownerSpringApproval)){const identities=Object.fromEntries(inputs.filter(e=>e.ownerSpringApproval).map(e=>[e.entity_key,e.catalog_id]));statements.push(db.prepare("UPDATE record_operation_details SET details_json=json_set(details_json,'$.mandrelSpringApproval',json(?)) WHERE record_id=? AND record_type='module'").bind(JSON.stringify(identities),p.recordId));}
  if(labelHandoff){const marker={rule:DANESH_LABEL_HANDOFF_RULE,source:DANESH_LABEL_HANDOFF_SOURCE,sourceModuleId:p.recordId,deferredInputs:deferred.deferred.map(e=>({entityKey:e.entity_key,name:e.name,catalogCode:e.catalog_code,quantityPerUnit:e.quantity,unit:e.unit}))};
   statements.push(db.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES(?,'module',?) ON CONFLICT(record_id) DO UPDATE SET details_json=json_set(details_json,'$.labelsDeferred',json(?))").bind(p.recordId,JSON.stringify({labelsDeferred:marker}),JSON.stringify(marker)));
  }
