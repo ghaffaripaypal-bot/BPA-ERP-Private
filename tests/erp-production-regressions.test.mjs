@@ -17,6 +17,7 @@ let beforeCleanroomBatch = null;
 let beforeDefinitionBatch = null;
 let executedSql = [];
 let denyApprove = false;
+let denyInjectionEdit = false;
 const user = { id: "TEST-USER", displayName: "Test only", roleTitle: "سرپرست تولید QC" };
 function d1() {
   return {
@@ -45,7 +46,7 @@ function d1() {
   };
 }
 // Test-only DI for transpiled route modules. No production URLs or credentials.
-globalThis.__erpRegression = { d1, user, permission(action) { if (!allowed || (denyApprove && action === "approve")) throw new Error("ROLE_PERMISSION_DENIED"); } };
+globalThis.__erpRegression = { d1, user, permission(action) { if (!allowed || (denyApprove && action === "approve") || (denyInjectionEdit && action === "edit")) throw new Error("ROLE_PERMISSION_DENIED"); } };
 const authUrl = url(`export const requireSessionUser = async () => globalThis.__erpRegression.user;
 export const requireRolePermission = async (_user, _view, action) => globalThis.__erpRegression.permission(action);
 export const hasRolePermission = async () => { try { globalThis.__erpRegression.permission(); return true; } catch { return false; } };
@@ -148,7 +149,7 @@ test('injection approval is account-scoped, ordered, audited and hidden from exe
     database.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-arefnia','arefnia','آقای عارف‌نیا','اپراتور تزریق'),('OTHER','test-other','امیرمهدی عارف نیا','اپراتور تزریق')");
     const api=await route('injection-weekly-plans');
     const input={weekLabel:'1405/06/20',productName:'Test part',partName:'Test part',machineCode:'M',moldCode:'D',startDate:'1405/06/20',endDate:'1405/06/21',targetCount:100};
-    Object.assign(user,{id:'usr-vahedi',displayName:'واحدی',roleTitle:'انبار کلین‌روم'});
+    Object.assign(user,{id:'usr-vahedi',displayName:'واحدی',roleTitle:'انبار کلین‌روم'});const savedVahedi={...user};
     for(const targetCount of [1.5,-1,0,'abc',null])assert.equal((await post(api,{...input,targetCount})).status,400);
     const created=await post(api,input);assert.equal(created.status,201,await created.clone().text());
     const id=(await created.json()).plans[0].id;
@@ -163,8 +164,11 @@ test('injection approval is account-scoped, ordered, audited and hidden from exe
     assert.equal((await post(api,{id,action:'approve'})).status,200);
     assert.deepEqual(database.prepare("SELECT user_id FROM user_notifications WHERE dedupe_key LIKE 'injection:approve:%' ORDER BY user_id").all().map(r=>r.user_id),['usr-arefnia','usr-vahedi']);
     assert.equal((await post(api,{id,action:'approve'})).status,409);
-    Object.assign(user,{id:'usr-vahedi'});
-    assert.equal((await post(api,{...input,id,action:'update',editComment:'test'})).status,403);
+    Object.assign(user,savedVahedi);
+    const snapshot=()=>Object.fromEntries(['injection_weekly_plans','user_notifications','audit_events'].map(table=>[table,database.prepare(`SELECT * FROM ${table} ORDER BY id`).all()]));
+    const beforeDenied=snapshot();denyInjectionEdit=true;let denied;
+    try{denied=await post(api,{...input,id,action:'update',editComment:'test'});}finally{denyInjectionEdit=false;}
+    assert.equal(denied.status,403);assert.deepEqual(snapshot(),beforeDenied);
     Object.assign(user,{id:'OTHER',displayName:'امیرمهدی عارف نیا',roleTitle:'اپراتور تزریق'});
     assert.equal((await post(api,{id,action:'start'})).status,403);
     Object.assign(user,{id:'usr-arefnia',displayName:'محمد عارف نیا'});
@@ -175,7 +179,7 @@ test('injection approval is account-scoped, ordered, audited and hidden from exe
     assert.equal(database.prepare('SELECT status FROM injection_weekly_plans').get().status,'completed');
     assert.deepEqual(database.prepare("SELECT action FROM audit_events WHERE entity_id=?").all(id).map(r=>r.action).sort(),["create","approve","start","complete"].sort());
     allowed=false;assert.equal((await api.GET(new Request('http://test.invalid'))).status,403);
-  } finally {Object.assign(user,savedUser);allowed=true;database.close();}
+  } finally {Object.assign(user,savedUser);allowed=true;denyInjectionEdit=false;database.close();}
 });
 
 test('injection plan pages include older rows without duplicates and apply status scope before pagination',async()=>{
