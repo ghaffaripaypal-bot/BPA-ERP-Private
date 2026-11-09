@@ -1,4 +1,5 @@
 import {inputNumber} from '../../lib/locale-format.mjs';
+import {forcepsDefectiveSources,forcepsDefectivePlan} from '../../lib/forceps-defective-stock.mjs';
 import {assemblyModuleFamily,eligibleAssemblyModules} from '../../lib/assembly-module-eligibility.mjs';
 import {readModuleDefinitions,AssemblyModuleError} from '../../lib/assembly-module-store.mjs';
 import {planModuleExecution,readModuleReceipt,moduleReferenceOptions,reusableModuleSources} from '../../lib/assembly-module-execution.mjs';
@@ -28,6 +29,9 @@ import { modulesForProduct } from "../../data/factory-source-data";
 import type {ModuleLine,ModuleOption} from '../../lib/module-context.mjs';
 
 async function readConsumption(d1:D1Database,id:string){
+ const detail=await d1.prepare("SELECT details_json FROM record_operation_details WHERE record_id=? AND record_type='module'").bind(id).first<{details_json:string}>();
+ let defect=null;try{defect=detail?.details_json?JSON.parse(detail.details_json).forcepsDefect:null;}catch{defect=null;}
+ if(defect){const movement=await d1.prepare("SELECT id FROM inventory_movements WHERE id=? AND reference_no=? AND item_id=? AND warehouse_id=? AND quantity=? AND lot_number=?").bind(defect.movementId,id,defect.itemId,defect.warehouseId,-defect.count,defect.lot).first();return {status:movement?'applied':'skipped',sourceKind:'forceps_defective',message:movement?'فورسپس معیوب از انبار مونتاژ کسر شد':'رسید ضایعات نیاز به بررسی دارد',allocations:[],history:[]};}
  const direct=await readModuleReceipt(d1,id);if(!direct)return readLegacyConsumption(d1,id);
  return {receiptId:direct.id,revision:direct.revision_no,status:direct.receipt.status==='cancelled'?'reversed':direct.definition.kind==='qc'?'not_required':'applied',sourceKind:'assembly_direct',sourceId:direct.record_id,authorityVersion:direct.definition_revision_id,message:direct.definition.kind==='qc'?'آزمون بدون گردش موجودی':'مصرف مستقیم و خروجی نیمه‌ساخته ثبت شد',allocations:direct.receipt.allocations,outputs:direct.receipt.outputs,history:[],at:direct.created_at};
 }
@@ -355,6 +359,11 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     await requireRolePermission(user, "module", "view");
     const d1 = getRuntimeD1();
+    const defectiveSourcesFor=new URL(request.url).searchParams.get('forcepsDefectiveSources');
+    if(defectiveSourcesFor){
+      await requireRolePermission(user,'warehouse','view');await requireRolePermission(user,'warehouse','record');await requireRolePermission(user,'warehouse:out','record');
+      return Response.json({sources:await forcepsDefectiveSources(d1,user,defectiveSourcesFor)});
+    }
     const optionsFor=new URL(request.url).searchParams.get('optionsFor');
     if(optionsFor){
       const mode=new URL(request.url).searchParams.get('recordMode')===RECORD_MODE_STATISTICS?RECORD_MODE_STATISTICS:'operational';
@@ -396,11 +405,13 @@ export async function GET(request: Request) {
       .bind(JSON.stringify(records.results.map(record => record.id))).all() : { results: [] };
     const visibleRecords = await Promise.all(records.results.map(async record => {
       const details = decodeModuleDetails(record.previousModuleReturnDetails);
-      return { ...record, consumption:await readConsumption(d1,String(record.id)), helpers: helpers.results.filter(helper => helper.recordId === record.id), previousModuleReturnDetails: JSON.stringify(details.returns), wasteRows: details.waste };
+      let operationDetails=String(record.operationDetails||'{}');try{const operation=JSON.parse(operationDetails);if(operation.forcepsDefect)operation.forcepsDefect={count:operation.forcepsDefect.count};operationDetails=JSON.stringify(operation);}catch{operationDetails='{}';}
+      return { ...record, operationDetails, consumption:await readConsumption(d1,String(record.id)), helpers: helpers.results.filter(helper => helper.recordId === record.id), previousModuleReturnDetails: JSON.stringify(details.returns), wasteRows: details.waste };
     }));
     const reportOnly=new URL(request.url).searchParams.get('report')==='1';
     return Response.json({nextCursor,records:reportOnly?reportWireRows(visibleRecords,['createdAt','supervisorReviewAt']).map(record=>({...record,consumption:record.consumption?{...record.consumption,at:reportInstantIso(record.consumption.at),history:reportWireRows(record.consumption.history||[],['at'])}:record.consumption})):visibleRecords});
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
+    if(error instanceof Error&&'status' in error&&typeof error.status==='number')return Response.json({error:error.message},{status:error.status});
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز این عملیات را ندارید." }, { status: 403 });
     const schemaMessage = runtimeSchemaErrorMessage(error, "خطا در دریافت ثبت‌ها");
@@ -520,6 +531,11 @@ export async function POST(request: Request) {
     const returnedCount = number("returnedCount");
     const previousModuleReturnDetails = payload.previousModuleReturnDetails ?? [];
     const wasteRows = payload.wasteRows ?? [];
+    const rawDefective=payload.defectiveCount??0,defectiveCount=inputNumber(rawDefective);
+    if(!Number.isSafeInteger(defectiveCount)||defectiveCount<0)return Response.json({error:'تعداد معیوب باید عدد صحیح نامنفی باشد.'},{status:400});
+    const forcepsQC=activityType==='production'&&text('moduleName')==='کنترل کیفیت'&&Boolean(await getRuntimeD1().prepare("SELECT id FROM products WHERE name=? AND is_active=1 AND code IN ('PA-BF-18','PA-BF-23')").bind(text('productName')).first());
+    if((defectiveCount||text('defectiveSourceId'))&&!forcepsQC)return Response.json({error:'ضایعات محصول فقط در کنترل کیفیت فورسپس قابل ثبت است.'},{status:400});
+    if((defectiveCount>0)!==Boolean(text('defectiveSourceId')))return Response.json({error:'برای تعداد معیوب، ردیف موجودی انبار مونتاژ را انتخاب کنید.'},{status:400});
     if (!validateDetailRows(previousModuleReturnDetails) || !validateDetailRows(wasteRows)) {
       return Response.json({ error: "هر ردیف مرجوعی یا ضایعات باید نام قطعه و تعداد صحیح مثبت داشته باشد." }, { status: 400 });
     }
@@ -547,8 +563,8 @@ export async function POST(request: Request) {
     if (!isSupportActivity && (!text("productName") || !text("moduleName") || totalCount <= 0)) {
       return Response.json({ error: "محصول، نام ماژول و تعداد کل برای تولید الزامی است." }, { status: 400 });
     }
-    if (!isSupportActivity && healthyCount + repairPendingCount !== totalCount) {
-      return Response.json({ error: "تعداد کل باید برابر مجموع تعداد سالم و تعداد تعمیری باشد." }, { status: 400 });
+    if (!isSupportActivity && healthyCount + repairPendingCount + (forcepsQC?defectiveCount:0) !== totalCount) {
+      return Response.json({ error: forcepsQC?'تعداد کل باید برابر مجموع سالم، تعمیری و معیوب باشد.':"تعداد کل باید برابر مجموع تعداد سالم و تعداد تعمیری باشد." }, { status: 400 });
     }
     if (!isSupportActivity && repairedCount > healthyCount) {
       return Response.json({ error: "تعداد تعمیری اصلاح‌شده زیرمجموعه تعداد سالم است و نمی‌تواند از سالم بیشتر باشد." }, { status: 400 });
@@ -643,6 +659,12 @@ export async function POST(request: Request) {
       if(operationalObservation)Object.assign(operationDetails,{operationalObservation:true});
     }
     catch(error){return Response.json({error:error instanceof Error?error.message:'اطلاعات عملیات معتبر نیست.'},{status:400});}
+    let defectiveStatements:D1PreparedStatement[]=[];
+    if(defectiveCount>0){
+      const plan=await forcepsDefectivePlan(d1,user,{recordId:id,productName:text('productName'),sourceId:text('defectiveSourceId'),count:defectiveCount,workDate:text('workDate')});
+      await requireRolePermission(user,'warehouse','view');await requireRolePermission(user,'warehouse','record');await requireRolePermission(user,'warehouse:out','record');
+      operationDetails.forcepsDefect=plan.receipt;defectiveStatements=plan.statements;
+    }
     const moduleInsert = d1.prepare(`INSERT INTO module_records (
       id, work_date, operator_user_id, operator_name, shift, module_name, product_name, activity_type, activity_name, work_order,
       total_count, healthy_count, repaired_count, repair_pending_count, washing_count, returned_count, scrap_count, start_time, end_time,
@@ -694,8 +716,8 @@ export async function POST(request: Request) {
       else if(payload.inventoryPolicy==='if_available'&&!/QC|کنترل|تست|لیزر/.test(text('moduleName')))inventoryStatements=await optionalConsumptionStatements(d1,user,{recordId:id,sourceType:'module',productName:text('productName'),moduleName:text('moduleName'),activityType,totalCount,healthyCount,workDate:text('workDate'),wasteRows});
       inventoryStatements.push(...await planAssemblyMarking(d1,user,{...payload,recordId:id,productName:text('productName'),moduleName:text('moduleName'),totalCount}));
       // QC/laser have no material effect. Existing non-QC ancillary statistics keep their prior policy.
-    }else if(statistics&&payload.inventoryPolicy==='if_available')inventoryStatements=await optionalConsumptionStatements(d1,user,{recordId:id,sourceType:'module',productName:text('productName'),moduleName:text('moduleName'),activityType,totalCount,healthyCount,workDate:text('workDate'),wasteRows});
-    await operation.commit([...(requestKey ? [d1.prepare("INSERT INTO module_request_keys (request_key,payload_hash,user_id,record_id) VALUES (?,?,?,?)").bind(requestKey,payloadHash,user.id,id)] : []), moduleInsert, d1.prepare("INSERT INTO record_operation_details (record_id,record_type,details_json) VALUES (?,'module',?)").bind(id, JSON.stringify(operationDetails)), ...helperRows.map(row => d1.prepare(`INSERT INTO module_record_helpers
+    }else if(statistics&&payload.inventoryPolicy==='if_available'&&!defectiveCount)inventoryStatements=await optionalConsumptionStatements(d1,user,{recordId:id,sourceType:'module',productName:text('productName'),moduleName:text('moduleName'),activityType,totalCount,healthyCount,workDate:text('workDate'),wasteRows});
+    await operation.commit([...(requestKey ? [d1.prepare("INSERT INTO module_request_keys (request_key,payload_hash,user_id,record_id) VALUES (?,?,?,?)").bind(requestKey,payloadHash,user.id,id)] : []), ...defectiveStatements.slice(0,2), moduleInsert, d1.prepare("INSERT INTO record_operation_details (record_id,record_type,details_json) VALUES (?,'module',?)").bind(id, JSON.stringify(operationDetails)), ...defectiveStatements.slice(2), ...helperRows.map(row => d1.prepare(`INSERT INTO module_record_helpers
       (id, module_record_id, personnel_id, name_snapshot, start_time, end_time, downtime_minutes, actual_minutes, created_by_user_id)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(crypto.randomUUID(), id, row.personnelId, row.name, row.startTime, row.endTime, row.downtimeMinutes, row.actualMinutes, user.id)), ...inventoryStatements, ...(statistics ? [d1.prepare("INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,after_data,created_by_user_id,created_by_name) VALUES(?,'production','create_statistics','module',?,'ثبت آمار مستقل ماژول',?,?,?)").bind(crypto.randomUUID(),id,JSON.stringify({productName:text('productName'),moduleName:text('moduleName'),activityType,totalCount,healthyCount,workDate:text('workDate'),recordMode:RECORD_MODE_STATISTICS}),user.id,user.displayName)] : operationalObservation ? [] : [d1.prepare("DELETE FROM module_inventory_guards")])], { id });
 

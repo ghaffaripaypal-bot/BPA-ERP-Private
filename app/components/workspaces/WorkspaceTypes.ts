@@ -1056,6 +1056,7 @@ export type MonthlyReportRow = {
   target: number;
   production: number;
   productionScrap: number;
+  forcepsProductDefects?: number;
   injectionAccepted: number;
   injectionScrap: number;
   packed: number;
@@ -1085,7 +1086,7 @@ export type MonthlyReport = {
     scrap: number;
   };
   blockers: { pendingReceipt?: number; pendingQc: number; openNcr: number; openCleanroom: number; openInjection?: number; unresolvedSources?: number; pendingOutput?: number };
-  warnings: { lowStock: number; openPurchases: number };
+  warnings: { lowStock: number; openPurchases: number; invalidForcepsDefectReceipts?: number };
   readyToClose: boolean;
 };
 

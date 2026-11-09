@@ -44,6 +44,8 @@ export function stockAdjustment(d1,user,item,delta,date,reference,notes,movement
 }
 export async function editModuleRecord(d1,user,input,rebuild,commit,resolveContext) {
  const before=await d1.prepare('SELECT * FROM module_records WHERE id=?').bind(String(input.id||'')).first();if(!before)fail('آمار ماژول پیدا نشد.',404);
+ const storedDefective=await d1.prepare("SELECT details_json FROM record_operation_details WHERE record_type='module' AND record_id=?").bind(before.id).first();
+ if(storedDefective?.details_json&&JSON.parse(storedDefective.details_json).forcepsDefect)fail('اصلاح ثبت دارای ضایعات فورسپس تا آماده‌شدن برگشت مستند موجودی مجاز نیست.',409);
  preserveMode(before,input);await preserveConsumption(d1,before,input);
  const context=resolveContext?await resolveContext(before,input):{};
  const after={...before,...(context.fields||{})};

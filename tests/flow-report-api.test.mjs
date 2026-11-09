@@ -6,14 +6,14 @@ ensureBomRuntimeColumns(d);
 const consumptionMetadataSql="SELECT 1 FROM sqlite_master WHERE type='table' AND name='production_consumption_receipts'";
 let businessReads=0,metadataReads=0;
 const adapter={prepare(sql){
- if(sql===consumptionMetadataSql)metadataReads++;else{assert.match(sql,/^WITH /);businessReads++;}
+ if(sql===consumptionMetadataSql||sql==="SELECT 1 FROM sqlite_master WHERE type='table' AND name='record_operation_details'")metadataReads++;else{assert.match(sql,/^WITH /);businessReads++;}
  assert.doesNotMatch(sql,/\b(?:INSERT|UPDATE|DELETE|ALTER|CREATE)\b/i);
  return{first:async()=>d.prepare(sql).get(),bind(...args){return{first:async()=>d.prepare(sql).get(...args)}}};
 }};
 test('atomic source read retains over200 scoped orders and orphan source IDs without DDL, finance or mutation',async()=>{
  for(let i=0;i<205;i++)d.prepare("INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,status,notes,created_by_user_id,created_by_name) VALUES(?,?,'','','محصول','','1','1405/08/01',10,'','released','','','')").run('O'+i,'WO'+i);
  d.exec("INSERT INTO packaging_batches(id,batch_no,source_release_id,source_workflow_record_id,source_inventory_item_id,product_name,bom_revision_id,bom_revision_no,source_lot,final_lot,packed_qty,packaging_date,created_by_user_id,created_by_name) VALUES('B','PB','missing','missing','','محصول','',1,'','',4,'1405/08/01','','')");
- const before=JSON.stringify(d.prepare('SELECT * FROM production_orders').all());businessReads=0;metadataReads=0;const snapshot=await readFlowSnapshot(adapter,{from:'1405/08/01',to:'1405/08/02',product:'محصول'});assert.equal(businessReads,1);assert.equal(metadataReads,1);assert.equal(snapshot.orders.length,205);assert.equal(snapshot.batches[0].source_release_id,'missing');assert.equal(JSON.stringify(d.prepare('SELECT * FROM production_orders').all()),before);assert.equal(JSON.stringify(snapshot).includes('created_by_name'),false);const r=buildFlowReport(snapshot,{from:'1405/08/01',to:'1405/08/02',product:'محصول'});assert.equal(r.orders.length,205);assert.equal(r.issues.some(i=>i.sourceId==='B'),true);
+ const before=JSON.stringify(d.prepare('SELECT * FROM production_orders').all());businessReads=0;metadataReads=0;const snapshot=await readFlowSnapshot(adapter,{from:'1405/08/01',to:'1405/08/02',product:'محصول'});assert.equal(businessReads,1);assert.equal(metadataReads,2);assert.equal(snapshot.orders.length,205);assert.equal(snapshot.batches[0].source_release_id,'missing');assert.equal(JSON.stringify(d.prepare('SELECT * FROM production_orders').all()),before);assert.equal(JSON.stringify(snapshot).includes('created_by_name'),false);const r=buildFlowReport(snapshot,{from:'1405/08/01',to:'1405/08/02',product:'محصول'});assert.equal(r.orders.length,205);assert.equal(r.issues.some(i=>i.sourceId==='B'),true);
  const other=await readFlowSnapshot(adapter,{from:'1405/08/01',to:'1405/08/02',product:'بیگانه'});assert.equal(other.orders.length,0);assert.equal(other.batches.length,0);
 });
 test('reader applies operational and Tehran timestamp boundaries without losing prior lifetime context',async()=>{

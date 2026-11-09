@@ -8,6 +8,12 @@ type TraceEvent = { id: string; stage: string; title: string; date: string; deta
 
 // D1 supports at most 100 bound parameters; expand one JSON array in SQL.
 const idList = "SELECT value FROM json_each(?)";
+// A recorded defective product is not a consumed component. Match the exact
+// receipt and movement, including Lot and quantity, before excluding it.
+const forcepsDefectMovement = `EXISTS(SELECT 1 FROM record_operation_details d WHERE d.record_id=v.reference_no AND d.record_type='module'
+ AND json_extract(CASE WHEN json_valid(d.details_json) THEN d.details_json ELSE '{}' END,'$.forcepsDefect.movementId')=v.id
+ AND json_extract(CASE WHEN json_valid(d.details_json) THEN d.details_json ELSE '{}' END,'$.forcepsDefect.itemId')=v.item_id AND json_extract(CASE WHEN json_valid(d.details_json) THEN d.details_json ELSE '{}' END,'$.forcepsDefect.warehouseId')=v.warehouse_id
+ AND json_extract(CASE WHEN json_valid(d.details_json) THEN d.details_json ELSE '{}' END,'$.forcepsDefect.lot')=v.lot_number AND -json_extract(CASE WHEN json_valid(d.details_json) THEN d.details_json ELSE '{}' END,'$.forcepsDefect.count')=v.quantity)`;
 
 export async function GET(request: Request) {
   try {
@@ -93,10 +99,18 @@ export async function GET(request: Request) {
       FROM module_records WHERE id IN (${idList}) ORDER BY created_at`)
       .bind(JSON.stringify(moduleRefs)).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };
     const moduleIds = modules.results.map(row => String(row.id));
-    const moduleConsumptions = moduleIds.length ? await d1.prepare(`SELECT reference_no as moduleRecordId,
-      item_name as itemName, lot_number as lotNumber, unit, -SUM(quantity) as quantity
-      FROM inventory_movements WHERE reference_no IN (${idList})
-      AND movement_type = 'production_consume' GROUP BY reference_no,item_id,item_name,lot_number,unit HAVING SUM(quantity)<0 ORDER BY MIN(created_at),MIN(id)`)
+    const validateDefectiveReceipts=async(ids:string[])=>{
+      if(!ids.length)return;
+      const missing=await d1.prepare(`SELECT d.record_id FROM record_operation_details d WHERE d.record_type='module' AND d.record_id IN (${idList})
+        AND json_type(CASE WHEN json_valid(d.details_json) THEN d.details_json ELSE '{}' END,'$.forcepsDefect')='object'
+        AND NOT EXISTS(SELECT 1 FROM inventory_movements v WHERE v.reference_no=d.record_id AND v.movement_type='production_consume' AND ${forcepsDefectMovement}) LIMIT 1`).bind(JSON.stringify(ids)).first();
+      if(missing)throw new Error('FORCEPS_TRACE_RECEIPT_MISMATCH');
+    };
+    await validateDefectiveReceipts(moduleIds);
+    const moduleConsumptions = moduleIds.length ? await d1.prepare(`SELECT v.reference_no as moduleRecordId,
+      v.item_name as itemName, v.lot_number as lotNumber, v.unit, -SUM(v.quantity) as quantity
+      FROM inventory_movements v WHERE v.reference_no IN (${idList})
+      AND v.movement_type = 'production_consume' AND NOT ${forcepsDefectMovement} GROUP BY v.reference_no,v.item_id,v.item_name,v.lot_number,v.unit HAVING SUM(v.quantity)<0 ORDER BY MIN(v.created_at),MIN(v.id)`)
       .bind(JSON.stringify(moduleIds)).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };
 
     // Follow persisted WIP debits back to their producing module. Never infer a
@@ -116,8 +130,9 @@ export async function GET(request: Request) {
       const fresh=parents.results.filter(row=>!visitedModules.has(String(row.id)));
       if(!fresh.length)break;
       const ids=fresh.map(row=>String(row.id));ids.forEach(id=>visitedModules.add(id));moduleIds.push(...ids);modules.results.push(...fresh);
-      const inputs=await d1.prepare(`SELECT reference_no as moduleRecordId,item_name as itemName,lot_number as lotNumber,unit,-SUM(quantity) as quantity
-        FROM inventory_movements WHERE reference_no IN (${idList}) AND movement_type='production_consume' GROUP BY reference_no,item_id,item_name,lot_number,unit HAVING SUM(quantity)<0 ORDER BY MIN(created_at),MIN(id)`)
+      await validateDefectiveReceipts(ids);
+      const inputs=await d1.prepare(`SELECT v.reference_no as moduleRecordId,v.item_name as itemName,v.lot_number as lotNumber,v.unit,-SUM(v.quantity) as quantity
+        FROM inventory_movements v WHERE v.reference_no IN (${idList}) AND v.movement_type='production_consume' AND NOT ${forcepsDefectMovement} GROUP BY v.reference_no,v.item_id,v.item_name,v.lot_number,v.unit HAVING SUM(v.quantity)<0 ORDER BY MIN(v.created_at),MIN(v.id)`)
         .bind(JSON.stringify(ids)).all<Record<string,unknown>>();
       moduleConsumptions.results.push(...inputs.results);frontier=inputs.results;
       if(depth===99 && frontier.length)throw new Error('TRACE_DEPTH_LIMIT: زنجیره بیش از حد طولانی است؛ گزارش ناقص نمایش داده نشد.');
@@ -183,10 +198,11 @@ export async function GET(request: Request) {
     const allWorkflows = [...injectionWorkflows.results, ...workflows.results].filter((row, index, rows) => rows.findIndex((item) => item.id === row.id) === index);
     const allReleases = [...componentReleases.results, ...releases.results].filter((row, index, rows) => rows.findIndex((item) => item.id === row.id) === index);
 
+    const defectMovementIds=moduleIds.length?new Set((await d1.prepare(`SELECT v.id FROM inventory_movements v WHERE v.reference_no IN (${idList}) AND ${forcepsDefectMovement}`).bind(JSON.stringify(moduleIds)).all<{id:string}>()).results.map(row=>row.id)):new Set<string>();
     const events: TraceEvent[] = [];
     for (const row of modules.results) events.push({ id: `module-${row.id}`, stage: "ثبت آمار ماژول", title: `${row.productName} · ${row.moduleName}`, date: String(row.workDate), detail: `کل ${row.totalCount} · سالم ${row.healthyCount} · تعمیری ${row.repairPendingCount}`, user: String(row.operatorName), quantity: Number(row.healthyCount), unit: "عدد", lot: outputLots.get(String(row.id))?.size===1 ? [...outputLots.get(String(row.id))!][0] : '', rank: 40 });
     for (const row of orders.results) events.push({ id: `order-${row.id}`, stage: "برنامه اجرایی", title: `${row.orderCode} · ${row.productName}`, date: String(row.workDate), detail: `وضعیت ${row.status}`, user: String(row.createdByName), quantity: Number(row.targetCount), unit: "عدد", lot: String(row.lotNumber), rank: 15 });
-    for (const row of movements.results) events.push({ id: `movement-${row.id}`, stage: "گردش انبار", title: `${row.itemName} · ${row.movementType}`, date: String(row.movementDate), detail: String(row.referenceNo || row.notes || ""), user: String(row.createdByName), quantity: Number(row.quantity), unit: String(row.unit), lot: String(row.lotNumber), rank: 55 });
+    for (const row of movements.results) events.push({ id: `movement-${row.id}`, stage: "گردش انبار", title: `${row.itemName} · ${defectMovementIds.has(String(row.id))?'فورسپس معیوب':row.movementType}`, date: String(row.movementDate), detail: String(row.referenceNo || row.notes || ""), user: String(row.createdByName), quantity: Number(row.quantity), unit: String(row.unit), lot: String(row.lotNumber), rank: 55 });
     for (const row of plans.results) events.push({ id: `plan-${row.id}`, stage: "برنامه", title: `${row.planCode} · ${row.productName}`, date: String(row.startDate), detail: `هدف ${row.targetCount} عدد · BOM ${row.bomRevisionNo} · وضعیت ${row.status}`, user: String(row.createdByName), quantity: Number(row.targetCount), unit: "عدد", lot: String(row.lotNumber), rank: 10 });
     for (const row of allWorkflows) events.push({ id: `workflow-${row.id}`, stage: String(row.formType) === "injection" ? "تزریق" : "مونتاژ", title: `${row.workOrderCode || row.planCode} · ${row.productName}`, date: String(row.workDate), detail: `${row.moduleName || row.moldCode || "ثبت تولید"} · سالم ${row.acceptedCount} · تعمیری ${row.repairedCount} · ضایعات ${row.scrapCount}${row.materialLot ? ` · Lot ماده ${row.materialLot}` : ""}`, user: String(row.createdByName), quantity: Number(row.acceptedCount) + Number(row.repairedCount), unit: "عدد", lot: String(row.materialLot || requestedLot), rank: String(row.formType) === "injection" ? 20 : 40 });
     for (const row of allReleases) events.push({ id: `qc-${row.id}`, stage: "QC و تحویل انبار", title: `${row.releaseNo} · ${row.itemName}`, date: String(row.qcAt || row.receivedAt || row.createdAt), detail: `وضعیت ${row.status}${row.qcByName ? ` · QC: ${row.qcByName}` : ""}${row.receivedByName ? ` · دریافت: ${row.receivedByName}` : ""}${row.qcComment ? ` · ${row.qcComment}` : ""}`, user: String(row.createdByName), quantity: Number(row.quantity), unit: String(row.unit), lot: String(row.lotNumber), rank: String(row.sourceType).startsWith("injection") ? 30 : String(row.sourceType).startsWith("packaging") ? 70 : 50 });

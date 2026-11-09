@@ -497,6 +497,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
               <b>{formatNumber(report.warnings.openPurchases)}</b>
               <span>خرید در گردش تا تحویل انبار (همهٔ دوره‌ها)</span>
             </article>
+            {!!report.warnings.invalidForcepsDefectReceipts && <article className="panel warning"><b>{formatNumber(report.warnings.invalidForcepsDefectReceipts)}</b><span>رسید فورسپس معیوب نیازمند بررسی</span></article>}
           </div>
           <article className="panel table-panel">
             <div className="panel-head">
@@ -539,6 +540,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
                         <small className="table-subline">
                           ضایعات <MonthlyRecordValue value={row.productionScrap} records={row.recordCounts?.production}/>
                         </small>
+                        {Number(row.forcepsProductDefects)>0 && <small className="table-subline">فورسپس معیوب در کنترل کیفیت: {formatNumber(row.forcepsProductDefects ?? 0)}</small>}
                       </td>
                       <td>
                         <MonthlyRecordValue value={row.injectionAccepted} records={row.recordCounts?.injection}/> /{" "}

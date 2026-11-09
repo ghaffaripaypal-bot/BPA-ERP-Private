@@ -7,6 +7,7 @@ import {prepareHrFinanceBackup,manualAttendanceBackupTables} from './hr-finance-
 import {purchaseCustodyTables,purchaseCustodyGroup,validatePurchaseCustodySnapshot} from './purchase-cleanroom-backup.mjs';
 import {purchaseReceiptState,purchaseReceiptOriginalLines} from './purchase-receipts.mjs';
 import {prepareInjectionOutputBackup,injectionOutputRestoreKeys,injectionOutputRestoreStaging} from './injection-output-backup.mjs';
+import {prepareForcepsDefectBackup} from './forceps-defect-backup.mjs';
 export class BackupValidationError extends Error {}
 const invalid = message => { throw new BackupValidationError(message); };
 const quote = name => { if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) invalid('نام جدول یا ستون معتبر نیست.'); return `"${name}"`; };
@@ -79,6 +80,7 @@ function validateReceiptSnapshot(data){
 
 /** Produce a single transaction plan. The caller adds token consumption and audit in the same batch. */
 export async function prepareBackupRestore(d1, target, current, allowed) {
+  target=await prepareForcepsDefectBackup(d1,target,current,allowed,invalid);
   target=await prepareAssemblyModuleBackup(d1,target,current,allowed,invalid);
   target=await prepareFinanceCounterpartyBackup(d1,target,allowed,invalid);
   target=await prepareBankReconciliationBackup(d1,target,allowed,invalid);

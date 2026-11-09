@@ -638,6 +638,19 @@ test("LOT traces over 100 linked module records without exceeding D1 bind limits
   } finally { database.close(); }
 });
 
+test('LOT reports defective forceps separately without treating it as input material',async()=>{
+ await setup();try{
+  database.prepare("INSERT INTO module_records(id,work_date,operator_name,module_name,product_name,work_order,total_count,healthy_count,start_time,end_time,actual_minutes) VALUES('FQC','1405/06/15','LOCAL','کنترل کیفیت','فورسپس سایز 18','',10,8,'08:00','09:00',60)").run();
+  database.prepare("INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,created_by_user_id,created_by_name) VALUES('FMOV','production_consume','W','I','فورسپس سایز 18','عدد',-2,'LOT-FORCEPS','1405/06/15','FQC','LOCAL','LOCAL')").run();
+  database.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES('FQC','module',?)").run(JSON.stringify({forcepsDefect:{count:2,itemId:'I',warehouseId:'W',catalogId:'C',productCode:'PA-BF-18',lot:'LOT-FORCEPS',movementId:'FMOV'}}));
+  const response=await(await route('lot-traceability')).GET(new Request('http://test.invalid?lot=LOT-FORCEPS'));assert.equal(response.status,200,await response.clone().text());const {trace}=await response.json();
+  assert.equal(trace.inputs.assemblyParts.some(row=>row.itemName==='فورسپس سایز 18'),false);
+  const movement=trace.events.find(row=>row.id==='movement-FMOV');assert.ok(movement);assert.match(movement.title,/معیوب/);assert.equal(movement.lot,'LOT-FORCEPS');assert.equal(movement.quantity,-2);
+  database.prepare("UPDATE inventory_movements SET quantity=-3 WHERE id='FMOV'").run();
+  const inconsistent=await(await route('lot-traceability')).GET(new Request('http://test.invalid?lot=LOT-FORCEPS'));assert.ok(!inconsistent.ok);
+ }finally{database.close();}
+});
+
 test('LOT follows persisted WIP predecessors, keeps their own Lot and deduplicates cycles',async()=>{
   await setup();
   try{

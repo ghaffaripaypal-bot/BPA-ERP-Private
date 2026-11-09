@@ -16,6 +16,7 @@ export type ProductionConsumption = {status:'applied'|'skipped'|'not_required'|'
 export function productionConsumptionText(record:{consumption?:ProductionConsumption|null}){
  const consumption=record.consumption;
  if(!consumption)return 'آمار · بدون اثر روی موجودی انبار';
+ if(consumption.sourceKind==='forceps_defective')return consumption.message||'رسید ضایعات فورسپس نیاز به بررسی دارد';
  if(consumption.status==='applied')return 'مصرف مواد ثبت شد';
  if(consumption.status==='not_required')return 'این فعالیت مصرف مواد ندارد';
  if(consumption.status==='reversed')return 'مصرف مواد برگشت داده شد';

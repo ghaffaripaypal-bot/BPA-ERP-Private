@@ -4,6 +4,14 @@ import {canReadFlowReport} from '../app/lib/flow-report-policy.mjs';
 import {permissionAllows,resolveAccess} from '../app/lib/access-policy.mjs';
 import {flowFixture} from './fixtures/flow-report-data.mjs';
 const scope={from:'1405/08/01',to:'1405/08/02',product:''};
+test('forceps QC product defects require a matching movement and are distinct from component scrap',()=>{
+ const d=flowFixture(),r={count:2,itemId:'FS',warehouseId:'ASM',catalogId:'FC',productCode:'PA-BF-18',lot:'L1',movementId:'FM'};
+ d.modules.push({id:'FQC',record_mode:'statistics_only',module_name:'کنترل کیفیت',product_name:'فورسپس سایز 18',work_order:'',work_date:'1405/08/01',healthy_count:8,scrap_count:0});
+ d.operationDetails=[{record_id:'FQC',details_json:JSON.stringify({forcepsDefect:r})}];
+ d.movements.push({id:'FM',reference_no:'FQC',movement_type:'production_consume',item_id:'FS',warehouse_id:'ASM',unit:'عدد',quantity:-2,lot_number:'L1',movement_date:'1405/08/01'});
+ let report=buildFlowReport(d,scope);assert.equal(report.evidence.filter(e=>e.sourceId==='FQC:forceps-defect').length,1);assert.equal(report.evidence.find(e=>e.sourceId==='FQC:forceps-defect').quantity,2);assert.match(report.evidence.find(e=>e.sourceId==='FQC').status,/کسر محصول معیوب/);
+ d.movements.at(-1).quantity=-1;report=buildFlowReport(d,scope);assert.equal(report.evidence.some(e=>e.sourceId==='FQC:forceps-defect'),false);assert.equal(report.issues.some(i=>i.sourceId==='FQC'&&i.stage==='scrap'),true);assert.doesNotMatch(report.evidence.find(e=>e.sourceId==='FQC').status,/بدون اثر انبار/);
+});
 test('flow distinguishes lifetime30/remaining70 from period10 and real receipts9 packing8 FG8 without join multiplication',()=>{
  const d=flowFixture();d.consumptions=[{id:'C1',packaging_batch_id:'BATCH',quantity:2,unit:'رول'},{id:'C2',packaging_batch_id:'BATCH',quantity:3,unit:'عدد'}];
  const r=buildFlowReport(d,scope),o=r.orders[0];assert.equal(o.lifetimeProduced.value,30);assert.equal(o.remaining.value,70);assert.equal(o.stages.declaration.value,10);assert.equal(o.stages.receipt.value,9);assert.equal(o.stages.packing.value,8);assert.equal(o.stages.fg.value,8);assert.equal(o.stages.sterile.value,null);assert.equal(r.totals.sterile.value,5);assert.equal(r.independent.some(x=>x.id==='U'),true);assert.equal(r.stock.find(x=>x.id==='RAW').reserved,3);assert.equal(r.stock.find(x=>x.id==='RAW').free,17);

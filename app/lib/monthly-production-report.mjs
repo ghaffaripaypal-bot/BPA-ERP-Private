@@ -1,11 +1,15 @@
 import {releaseCanReceive} from './qc-receipt-policy.mjs';
 import { productionPeriod, inPeriodSql, periodArgs, normalizeTextSql, latinDigits } from './production-period.mjs';
 import {openStateSql} from './factory-integrity.mjs';
+import {forcepsDefect} from './forceps-defect-report.mjs';
 
 export async function buildMonthlyProductionReport(d1, planMonth) {
   const period=productionPeriod(planMonth),args=periodArgs(period);
   const query=async(sql,bind=[]) => (await d1.prepare(sql).bind(...bind).all()).results;
   const directReceipts=(await query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assembly_module_receipts'")).length>0;
+  const operationDetails=(await query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='record_operation_details'")).length>0;
+  const detailsField=operationDetails?"(SELECT details_json FROM record_operation_details d WHERE d.record_id=module_records.id)":"NULL";
+  const defectMovementFilter=operationDetails?"AND NOT EXISTS(SELECT 1 FROM record_operation_details d WHERE d.record_id=m.id AND json_valid(d.details_json) AND json_extract(d.details_json,'$.forcepsDefect.movementId')=v.id)":"";
   // New immutable receipts own their exact corrected net consumption. Reusable
   // holder custody is a transfer of an existing part, not fresh material use.
   const historicalModuleFilter=directReceipts?"AND NOT EXISTS(SELECT 1 FROM assembly_module_receipts ar WHERE ar.record_id=m.id)":"";
@@ -13,17 +17,17 @@ export async function buildMonthlyProductionReport(d1, planMonth) {
     FROM assembly_module_receipts r JOIN module_records m ON m.id=r.record_id,json_each(r.receipt_json,'$.allocations') a
     WHERE r.revision_no=(SELECT MAX(latest.revision_no) FROM assembly_module_receipts latest WHERE latest.record_id=r.record_id)
       AND COALESCE(json_extract(r.receipt_json,'$.status'),'')<>'cancelled' AND json_extract(a.value,'$.kind')='direct'`:"";
-  const [plans,workflows,modules,packaging,quality,assembly,packMaterials,unresolved,openCleanroom,openInjection,lowStock,openPurchases,pendingOutput]=await Promise.all([
+  const [plans,workflows,modules,packaging,quality,assembly,packMaterials,unresolved,openCleanroom,openInjection,lowStock,openPurchases,pendingOutput,defectMovements]=await Promise.all([
     query(`SELECT id,product_name AS productName,target_count AS targetCount,status FROM production_plans WHERE ${normalizeTextSql('plan_month')}=?`,[latinDigits(planMonth).trim()]),
     query(`SELECT id,product_name AS productName,form_type AS formType,accepted_count AS acceptedCount,repaired_count AS repairedCount,scrap_count AS scrapCount,material_kg AS materialKg,material_name AS materialName FROM workflow_records WHERE ${inPeriodSql('work_date')}`,args),
-    query(`SELECT id,product_name AS productName,module_name AS moduleName,healthy_count AS healthyCount,scrap_count AS scrapCount FROM module_records WHERE ${inPeriodSql('work_date')}`,args),
+    query(`SELECT id,product_name AS productName,module_name AS moduleName,healthy_count AS healthyCount,scrap_count AS scrapCount,${detailsField} AS operationDetails FROM module_records WHERE ${inPeriodSql('work_date')}`,args),
     query(`SELECT id,product_name AS productName,packed_qty AS packedQty,scrap_qty AS scrapQty FROM packaging_batches WHERE ${inPeriodSql('packaging_date')}`,args),
     query(`SELECT q.id,q.source_type AS sourceType,q.source_record_id AS sourceRecordId,q.item_name AS productName,q.quantity,q.status,
       (SELECT COUNT(*) FROM quality_nonconformities n WHERE n.source_release_id=q.id AND n.status NOT LIKE 'closed_%') AS openNcr
       FROM quality_releases q JOIN quality_source_dates s ON s.id=q.id WHERE ${inPeriodSql('s.work_date')}`,args),
     query(`SELECT product_name AS productName,item_name AS itemName,unit,SUM(quantity) AS quantity FROM (
       SELECT m.product_name,v.item_name,v.unit,-v.quantity AS quantity,m.work_date FROM inventory_movements v
-      JOIN module_records m ON m.id=v.reference_no WHERE v.movement_type='production_consume' ${historicalModuleFilter}
+      JOIN module_records m ON m.id=v.reference_no WHERE v.movement_type='production_consume' ${historicalModuleFilter} ${defectMovementFilter}
       ${directModuleMaterials}
       UNION ALL SELECT s.product_name,s.item_name,s.unit,s.quantity,s.work_date FROM assembly_consumption_sources s
       WHERE s.source_type='workflow' OR NOT EXISTS(SELECT 1 FROM inventory_movements v WHERE v.reference_no=s.source_id
@@ -35,10 +39,12 @@ export async function buildMonthlyProductionReport(d1, planMonth) {
     query(`SELECT COUNT(*) AS total FROM injection_material_requests WHERE status NOT IN ('consumed','returned','cancelled','rejected') AND ${inPeriodSql('request_date')}`,args),
     query('SELECT COUNT(*) AS total FROM inventory_items WHERE min_qty>0 AND current_qty<=min_qty'),
     query(`SELECT COUNT(*) AS total FROM purchase_requests WHERE ${openStateSql('purchase')}`),
-    query(`SELECT COUNT(*) AS total FROM stapler_output_sources WHERE remaining_quantity>0 AND ${inPeriodSql('work_date')}`,args)
+    query(`SELECT COUNT(*) AS total FROM stapler_output_sources WHERE remaining_quantity>0 AND ${inPeriodSql('work_date')}`,args),
+    operationDetails?query(`SELECT v.id,v.reference_no,v.movement_type,v.item_id,v.warehouse_id,v.unit,v.quantity,v.lot_number FROM inventory_movements v JOIN module_records m ON m.id=v.reference_no WHERE ${inPeriodSql('m.work_date')}`,args):Promise.resolve([])
   ]);
   const sum=(rows,key)=>rows.reduce((n,row)=>n+Number(row[key]||0),0);
   const names=[...new Set([...plans,...workflows,...modules,...packaging,...quality].map(r=>r.productName).filter(Boolean))];
+  const defects=modules.map(m=>({module:m,...forcepsDefect(m.operationDetails,m.id,defectMovements)})).filter(d=>d.present);
   const rows=names.map(productName=>{
     const productionRecords=workflows.filter(r=>r.productName===productName && r.formType==='production');
     const injections=workflows.filter(r=>r.productName===productName && r.formType==='injection');
@@ -51,7 +57,7 @@ export async function buildMonthlyProductionReport(d1, planMonth) {
     const recordCounts={plans:plans.filter(r=>r.productName===productName).length,production:productionRecords.length,injection:injections.length,
       packaging:batches.length+modulePackaging.length,packagingScrap:batches.length,finalReceived:finalReceipts.length,
       materialEntries:assembly.filter(r=>r.productName===productName).length+packMaterials.filter(r=>r.productName===productName).length+injections.filter(r=>Number(r.materialKg)>0).length};
-    return {productName,target,production,productionScrap:sum(productionRecords,'scrapCount'),modulePartScrap:sum(modules.filter(r=>r.productName===productName),'scrapCount'),
+    return {productName,target,production,productionScrap:sum(productionRecords,'scrapCount'),modulePartScrap:sum(modules.filter(r=>r.productName===productName),'scrapCount'),forcepsProductDefects:sum(defects.filter(d=>d.valid&&d.module.productName===productName).map(d=>({count:d.receipt.count})),'count'),
       injectionAccepted:sum(injections,'acceptedCount'),injectionScrap:sum(injections,'scrapCount'),
       packed:sum(batches,'packedQty')+sum(releases.filter(r=>r.sourceType==='module_stapler_packaging'||r.sourceType==='packaging_stapler'),'quantity'),
       packagingScrap:sum(batches,'scrapQty'),finalReceived:sum(releases.filter(r=>['packaging','module_stapler_packaging','packaging_stapler'].includes(r.sourceType)&&r.status==='received'),'quantity'),
@@ -66,6 +72,6 @@ export async function buildMonthlyProductionReport(d1, planMonth) {
   return {planMonth,period,evidenceVersion:1,recordCounts:{production:workflows.filter(r=>r.formType==='production').length,injection:workflows.filter(r=>r.formType==='injection').length,
     packaging:packaging.length+quality.filter(r=>['module_stapler_packaging','packaging_stapler'].includes(r.sourceType)).length,
     finalReceived:quality.filter(r=>['packaging','module_stapler_packaging','packaging_stapler'].includes(r.sourceType)&&r.status==='received').length},planStates:plans.map(p=>({id:p.id,status:p.status})),rows,materials,
-    totals:{target:sum(rows,'target'),production:sum(rows,'production'),packed:sum(rows,'packed'),finalReceived:sum(rows,'finalReceived'),scrap:sum(rows,'productionScrap')+sum(rows,'injectionScrap')+sum(rows,'packagingScrap'),modulePartScrap:sum(rows,'modulePartScrap')},
-    blockers,warnings:{lowStock:Number(lowStock[0]?.total||0),openPurchases:Number(openPurchases[0]?.total||0)},readyToClose:rows.length>0&&![blockers.pendingReceipt,blockers.openCleanroom,blockers.openInjection,blockers.unresolvedSources,blockers.pendingOutput].some(Boolean)};
+    totals:{target:sum(rows,'target'),production:sum(rows,'production'),packed:sum(rows,'packed'),finalReceived:sum(rows,'finalReceived'),scrap:sum(rows,'productionScrap')+sum(rows,'injectionScrap')+sum(rows,'packagingScrap'),modulePartScrap:sum(rows,'modulePartScrap'),forcepsProductDefects:sum(rows,'forcepsProductDefects')},
+    blockers,warnings:{lowStock:Number(lowStock[0]?.total||0),openPurchases:Number(openPurchases[0]?.total||0),invalidForcepsDefectReceipts:defects.filter(d=>!d.valid).length},readyToClose:rows.length>0&&![blockers.pendingReceipt,blockers.openCleanroom,blockers.openInjection,blockers.unresolvedSources,blockers.pendingOutput].some(Boolean)};
 }

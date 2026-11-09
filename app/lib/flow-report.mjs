@@ -5,6 +5,7 @@ import {approvedBomSource} from './bom-source-approvals.mjs';
 import {safeBomAmount} from './bom-amount.mjs';
 import {decodeModuleDetails} from './module-context.mjs';
 import {isStatisticsRecord} from './production-record-mode.mjs';
+import {forcepsDefect} from './forceps-defect-report.mjs';
 const number=v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))?Number(v):null;
 const unique=(rows,key='id')=>[...new Map((rows||[]).map(r=>[r[key],r])).values()];
 const sum=(rows,key)=>rows.some(r=>number(r[key])===null)?null:rows.reduce((n,r)=>n+Number(r[key]),0);
@@ -39,7 +40,10 @@ export function buildFlowReport(input,scope={}){
  }
  const declarationMap=new Map(validDeclarations.filter(w=>!isStatisticsRecord(w)).map(w=>[w.id,w]));
  for(const m of unique(d.modules).filter(m=>matches(m.product_name)||findOrder(m.work_order))){
-  if(isStatisticsRecord(m)){const applied=consumptionFor(m.id)?.status==='applied';const row=add('module',m,m.healthy_count,'عدد فعالیت '+(m.module_name||'ماژول'),'',applied?'آمار مستقل ماژول همراه مصرف مستند ورودی؛ خروجی فیزیکی ایجاد نمی‌کند.':'ثبت مستقل آمار ماژول؛ موجودی یا خروجی فیزیکی ایجاد نمی‌کند.',applied?'آمار مستقل ماژول؛ مصرف واقعی ورودی ثبت شد':'آمار مستقل ماژول؛ بدون اثر انبار');if(inPeriod(m.work_date))independent.push({...row,id:m.id});continue;}
+  const defect=forcepsDefect(d.operationDetails.find(x=>x.record_id===m.id)?.details_json,m.id,d.movements);
+  if(defect.present&&!defect.valid)issue(m.id,'رسید محصول معیوب با گردش انبار تطابق ندارد.','scrap');
+  if(defect.valid)add('scrap',m,defect.receipt.count,'عدد محصول','', 'کسر مستند محصول معیوب از انبار مونتاژ','ضایعات محصول فورسپس',m.work_date,m.id+':forceps-defect');
+  if(isStatisticsRecord(m)){const applied=consumptionFor(m.id)?.status==='applied';const row=add('module',m,m.healthy_count,'عدد فعالیت '+(m.module_name||'ماژول'),'',defect.valid?'آمار کنترل کیفیت؛ کسر محصول معیوب با رسید جداگانه ثبت شد.':applied?'آمار مستقل ماژول همراه مصرف مستند ورودی؛ خروجی فیزیکی ایجاد نمی‌کند.':'ثبت مستقل آمار ماژول؛ موجودی یا خروجی فیزیکی ایجاد نمی‌کند.',defect.valid?'آمار کنترل کیفیت؛ کسر محصول معیوب مستند':defect.present?'آمار کنترل کیفیت؛ رسید معیوب نیازمند بررسی':applied?'آمار مستقل ماژول؛ مصرف واقعی ورودی ثبت شد':'آمار مستقل ماژول؛ بدون اثر انبار');if(inPeriod(m.work_date))independent.push({...row,id:m.id});continue;}
   const o=findOrder(m.work_order),oid=o&&o.product_name===m.product_name?o.id:'';if(o&&!oid)brokenOrderIds.add(o.id);
   const route=d.routes.find(r=>r.record_id===m.id),entity=route&&d.entities.find(e=>e.version_id===route.version_id&&e.entity_key===route.entity_key);
   const output=d.movements.find(v=>v.reference_no===m.id&&v.movement_type==='production_output'&&v.item_id==='ASMOUT-'+m.id&&number(v.quantity)!==null);
