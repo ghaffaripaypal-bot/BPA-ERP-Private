@@ -23,6 +23,39 @@ const payload={action:'deliver',id:'req',deliveredKg:2,deliveredColorGrams:250,c
 const post=(api,p=payload,key='test-key')=>api.POST(new Request('http://test/api',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(p)}));
 const qty=id=>db.prepare('SELECT current_qty n FROM inventory_items WHERE id=?').get(id).n;
 test('actual material kg and color grams persist separately and convert to actual stock units',async()=>{const api=await setup();const res=await post(api);assert.equal(res.status,201,await res.clone().text());assert.equal(qty('mat'),8000);assert.equal(qty('color'),1.75);const r=(await res.json()).requests[0];assert.equal(r.deliveredColorGrams,250);assert.equal(r.colorWeightKg,0.8);assert.equal(r.deliveredColorItemId,'color');assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,2);});
+test('requested and approved 25 kg allow actual 22 kg with one audited movement under concurrent delivery',async()=>{
+ const api=await setup();
+ db.exec("UPDATE inventory_items SET current_qty=100000,lot_number='LOT-TEST-MATERIAL' WHERE id='mat'; UPDATE injection_material_requests SET requested_kg=25,approved_kg=0,status='requested',material_lot='LOT-TEST-MATERIAL' WHERE id='req'");
+ assert.equal((await post(api,{action:'approve',id:'req',approvedKg:25})).status,201);
+ const actual={action:'deliver',id:'req',deliveredKg:'۲۲',deliveredColorGrams:'۰',colorItemId:''};
+ const results=await Promise.all([post(api,actual,'actual-25-22'),post(api,actual,'actual-25-22')]);
+ assert.equal(results.filter(r=>r.status===201).length,1);
+ assert.ok(results.every(r=>[200,201,409].includes(r.status)),results.map(r=>r.status).join(','));
+ const replay=await post(api,actual,'actual-25-22');
+ assert.equal(replay.status,200);assert.equal(replay.headers.get('Idempotency-Status'),'replayed');
+ const row=(await replay.json()).requests.find(r=>r.id==='req');
+ assert.equal(row.requestedKg,25);assert.equal(row.approvedKg,25);assert.equal(row.deliveredKg,22);assert.equal(row.deliveryOriginalKg,22);assert.equal(row.consumedKg,0);assert.equal(row.status,'delivered');
+ assert.equal(row.deliveryUserId,warehouseUser.id);assert.equal(row.deliveredByName,warehouseUser.displayName);assert.ok(row.approvedAt);assert.ok(row.deliveredAt);
+ assert.equal(qty('mat'),78000);assert.equal(qty('color'),2);
+ const movements=db.prepare('SELECT movement_type,warehouse_id,item_id,unit,quantity,lot_number,reference_no,created_by_user_id,created_by_name,created_at FROM inventory_movements').all();
+ assert.equal(movements.length,1);const movement=movements[0];
+ assert.equal(movement.movement_type,'out');assert.equal(movement.warehouse_id,'raw');assert.equal(movement.item_id,'mat');assert.equal(movement.unit,'گرم');assert.equal(movement.quantity,22000);assert.equal(movement.lot_number,'LOT-TEST-MATERIAL');assert.equal(movement.reference_no,'REQ');assert.equal(movement.created_by_user_id,warehouseUser.id);assert.equal(movement.created_by_name,warehouseUser.displayName);assert.ok(movement.created_at);
+});
+test('actual 22 kg rejects insufficient stock, approval excess and identity races without partial delivery',async()=>{
+ const actual={action:'deliver',id:'req',deliveredKg:22,deliveredColorGrams:0,colorItemId:''};
+ for(const scenario of ['shortage','approval','lot-race','unit-race','warehouse-race']){
+  const api=await setup();db.exec("UPDATE inventory_items SET current_qty=100000 WHERE id='mat'; UPDATE injection_material_requests SET requested_kg=25,approved_kg=25 WHERE id='req'");
+  if(scenario==='shortage')db.exec("UPDATE inventory_items SET current_qty=21000 WHERE id='mat'");
+  if(scenario==='approval')db.exec("UPDATE injection_material_requests SET approved_kg=21 WHERE id='req'");
+  if(scenario==='lot-race')beforeBatch=()=>db.exec("UPDATE inventory_items SET lot_number='LOT-CHANGED' WHERE id='mat'");
+  if(scenario==='unit-race')beforeBatch=()=>db.exec("UPDATE inventory_items SET unit='کیلوگرم' WHERE id='mat'");
+  if(scenario==='warehouse-race')beforeBatch=()=>db.exec("UPDATE warehouses SET is_active=0 WHERE id='raw'");
+  const response=await post(api,actual);assert.equal(response.status,scenario.endsWith('race')?409:400,scenario);
+  assert.equal(qty('mat'),scenario==='shortage'?21000:100000,scenario);assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0,scenario);
+  const row=db.prepare("SELECT requested_kg,delivered_kg,delivery_original_kg,status FROM injection_material_requests WHERE id='req'").get();
+  assert.equal(row.requested_kg,25);assert.equal(row.delivered_kg,0);assert.equal(row.delivery_original_kg,null);assert.equal(row.status,'approved');
+ }
+});
 test('invalid quantities and unresolved or unsupported color stock reject with zero writes',async()=>{for(const p of [{deliveredKg:0},{deliveredKg:'x'},{deliveredColorGrams:-1},{deliveredColorGrams:undefined},{colorItemId:''},{colorItemId:'missing'},{colorItemId:'mat'}]){const api=await setup();assert.equal((await post(api,{...payload,...p})).status,400,JSON.stringify(p));assert.equal(qty('mat'),10000);assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);}const api=await setup();db.exec("UPDATE inventory_items SET unit='عدد' WHERE id='color'");assert.equal((await post(api)).status,400);});
 test('exact retry replays, changed payload conflicts, existing legacy delivery is preserved',async()=>{const api=await setup();assert.equal((await post(api)).status,201);assert.equal((await post(api)).status,200);assert.equal((await post(api,{...payload,deliveredColorGrams:251})).status,409);assert.equal(qty('color'),1.75);assert.equal((await post(api,payload,'other')).status,409);});
 test('zero actual color is explicit and does not invent a stock movement',async()=>{const api=await setup();assert.equal((await post(api,{...payload,deliveredColorGrams:0,colorItemId:''})).status,201);assert.equal(qty('color'),2);assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,1);});
