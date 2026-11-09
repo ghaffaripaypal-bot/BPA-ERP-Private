@@ -1064,6 +1064,8 @@ test("new Stapler QC operation persists counts without manufacturing inventory",
 test("needle operation requires a valid type and saves it with the same atomic inventory transaction", async () => {
   await setup();
   try {
+    database.exec("INSERT INTO products(id,code,name,family,variant) VALUES('STP-P','STP-TEST','استپلر 60P','استپلر','60P')");
+    applyLegacyModuleColumns(database);
     database.exec("INSERT INTO warehouses (id,code,name,warehouse_type) VALUES ('WA','WH-ASSEMBLY','Assembly','assembly')");
     for (const [code,name] of [["WIP-STP-PUSHER","ربات پوشر"],["N4","منگنه استپلر سایز 4"],["N35","منگنه استپلر سایز 3.5"],["N3","منگنه استپلر سایز 3"]]) {
       database.prepare("INSERT INTO inventory_catalog (id,code,name,base_unit) VALUES (?,?,?,'عدد')").run(code,code,name);
@@ -1071,11 +1073,23 @@ test("needle operation requires a valid type and saves it with the same atomic i
     }
     const handler=await route('module-records');
     const body={...payload(),productName:'استپلر 60P',moduleName:'ربات سوزن',totalCount:1,healthyCount:1,repairPendingCount:0,repairedCount:0,returnedCount:0,previousModuleReturnDetails:[],wasteRows:[]};
+    const snapshot=()=>Object.fromEntries(['inventory_items','inventory_movements','module_records'].map(table=>[table,database.prepare(`SELECT * FROM ${table} ORDER BY id`).all()]));
+    const beforeInvalid=snapshot();
     assert.equal((await post(handler,{...body,requestKey:'needle-missing-type'})).status,400);
+    assert.deepEqual(snapshot(),beforeInvalid);
     assert.equal((await post(handler,{...body,requestKey:'test-needle-invalid-01958',needleType:'other'})).status,400);
+    assert.deepEqual(snapshot(),beforeInvalid);
     for(const needleType of ['fire','final']) {
       const response=await post(handler,{...body,needleType,requestKey:'test-needle-type-01958-'+needleType});
       assert.equal(response.status,201,await response.clone().text());
+      const id=(await response.json()).record.id;
+      const stage=STAPLER_STAGES.find(item=>item.id==='needle-robot');assert.ok(stage);
+      const actual=database.prepare("SELECT item_name,quantity FROM inventory_movements WHERE reference_no=? AND movement_type='production_consume' ORDER BY item_name").all(id).map(row=>({name:row.item_name,quantity:row.quantity}));
+      const expected=stage.inputs.map(input=>({name:input.name,quantity:-input.quantity})).sort((a,b)=>a.name.localeCompare(b.name));
+      assert.deepEqual(actual.sort((a,b)=>a.name.localeCompare(b.name)),expected);
+      const beforeReplay=snapshot();
+      const replay=await post(handler,{...body,needleType,requestKey:'test-needle-type-01958-'+needleType});
+      assert.equal(replay.status,200);assert.deepEqual(snapshot(),beforeReplay);
     }
     const data=await (await handler.GET(new Request('http://test.invalid'))).json();
     assert.deepEqual(data.records.map(row=>JSON.parse(row.operationDetails).needleType).sort(),['final','fire']);
