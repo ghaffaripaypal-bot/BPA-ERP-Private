@@ -11,7 +11,7 @@ test('release intent helper exists before deployment integration',async()=>{
 test('stage hashes reject offline copy divergence and any later reviewed-file mutation',async()=>{
  const {snapshotStage,assertStageFrozen,releasePaths}=await load(),stage=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-intent-'));
  try{
-  for(const name of releasePaths){await fs.mkdir(path.dirname(path.join(stage,name)),{recursive:true});await fs.writeFile(path.join(stage,name),'reviewed:'+name);}
+  for(const name of releasePaths){await fs.mkdir(path.dirname(path.join(stage,name)),{recursive:true});await fs.writeFile(path.join(stage,name),name==='private-config.json'?JSON.stringify({version:'0.22.89'}):'reviewed:'+name);}
   for(const name of releasePaths){await fs.mkdir(path.dirname(path.join(stage,'app-code',name)),{recursive:true});await fs.copyFile(path.join(stage,name),path.join(stage,'app-code',name));}
   const snapshot=await snapshotStage(stage);
   await assertStageFrozen(stage,snapshot);
