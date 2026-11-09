@@ -1,4 +1,4 @@
 import {readAppPageSource} from './helpers/app-page-source.mjs';
-import test from'node:test';import assert from'node:assert/strict';import fs from'node:fs';import ts from'typescript';
+import test from'node:test';import assert from'node:assert/strict';import ts from'typescript';
 const source=readAppPageSource();
 test('actual Home boot on alerts starts only isolated alert projection plus notifications, never broad warehouse/plans',()=>{const start=source.indexOf('  useEffect(() => {',source.indexOf('const isReportView=')),end=source.indexOf('  useEffect(() => {',source.indexOf('  ]);',start));const code=ts.transpileModule(source.slice(start,end),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;const calls=[];const deps={useEffect:f=>f(),loggedIn:true,currentUser:{id:'fixture'},isReportView:false,isMaterialNeedsView:false,isAlertsView:true,...Object.fromEntries(['refreshPlans','refreshWarehouses','refreshNotifications','refreshAlerts'].map(k=>[k,()=>calls.push(k)]))};new Function(...Object.keys(deps),code)(...Object.values(deps));assert.deepEqual(calls,['refreshAlerts','refreshNotifications']);});

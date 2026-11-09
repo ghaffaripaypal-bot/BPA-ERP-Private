@@ -1,5 +1,5 @@
 import {readAppPageSource} from './helpers/app-page-source.mjs';
-import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import vm from 'node:vm';import ts from 'typescript';
+import test from 'node:test';import assert from 'node:assert/strict';import vm from 'node:vm';import ts from 'typescript';
 import {deadlineFetch as realDeadlineFetch} from '../app/lib/injection-plan-client.mjs';
 const source=readAppPageSource();
 const view=source.indexOf('function BackupRestoreView('),start=source.indexOf('  const load = useCallback(',view),end=source.indexOf('  const loadCleanupCounts',start);assert.ok(view>0&&end>start);
