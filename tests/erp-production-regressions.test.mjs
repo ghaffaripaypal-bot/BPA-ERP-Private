@@ -777,8 +777,10 @@ test("LOT API includes inventory-only LOT evidence and follows existing role per
 test("QC API needs exact product identity and persists a verified module-record reference", async () => {
   await setup();
   try {
-    const moduleHandler = await route("module-records");
-    await post(moduleHandler, payload());
+    // This QC fixture intentionally does not exercise module-record creation.
+    const fixture = payload();
+    database.prepare("INSERT INTO module_records(id,work_date,operator_name,module_name,product_name,work_order,total_count,healthy_count,start_time,end_time,actual_minutes) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+      .run("TEST-QC-SEED", "1405/06/15", fixture.operatorName, fixture.moduleName, fixture.productName, "", fixture.totalCount, fixture.healthyCount, fixture.startTime, fixture.endTime, 60);
     const sourceId = database.prepare("SELECT id FROM module_records").get().id;
     const handler = await route("qc-inspections");
     const initialized = await handler.GET(new Request("http://test.invalid"));
