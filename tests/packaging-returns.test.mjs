@@ -23,7 +23,7 @@ async function fixture(beforeSource=()=>{}){
  INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES('BR','PR',1,'active');
  INSERT INTO bom_lines(id,bom_revision_id,section,item_name,quantity,unit) VALUES('B','BR','بسته‌بندی','جعبه','1/5','عدد'),('C','BR','بسته‌بندی','کارتن','1/20','عدد');
 `);
- db.exec("UPDATE warehouses SET keeper_user_id='usr-danesh' WHERE id='P';UPDATE inventory_items SET catalog_item_id='CAT-P' WHERE id='SRC'");
+ db.exec("INSERT INTO factory_users(id,username,display_name,role_title,is_active) VALUES('usr-danesh','fixture-danesh','local test','fixture',1);UPDATE warehouses SET keeper_user_id='usr-danesh' WHERE id='P';UPDATE inventory_items SET catalog_item_id='CAT-P' WHERE id='SRC'");
  // Master fixture changes precede operational references; used BOMs remain immutable.
  beforeSource();
  db.exec(`INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,product_name,work_date,created_by_user_id,created_by_name,bom_revision_id,bom_revision_no) VALUES('WF','production','','','','محصول','1405/07/30','PK-TEST','تست','BR',1);
@@ -36,6 +36,15 @@ async function fixture(beforeSource=()=>{}){
 }
 const payload=(extra={})=>({flowVersion:PHYSICAL_PACKAGING_VERSION,sourceReleaseId:'Q',packagingDate:'1405/07/30',finalLot:'SOURCE-LOT',packedQty:11,returnedToAssemblyQty:3,deliveredQty:14,consumptions:[{bomLineId:'B',inventoryItemId:'BOX',quantity:999}],...extra});
 const post=(api,p=payload(),key=crypto.randomUUID())=>api.POST(new Request('http://test.invalid/api',{method:'POST',headers:{'content-type':'application/json','Idempotency-Key':key},body:JSON.stringify(p)}));
+
+test('inactive packaging warehouse keeper is denied before business writes',async()=>{
+ const api=await fixture();
+ db.exec("UPDATE factory_users SET is_active=0 WHERE id='usr-danesh'");
+ const snapshot=()=>JSON.stringify(['inventory_items','inventory_movements','packaging_batches','packaging_receipts','operation_requests'].map(table=>db.prepare('SELECT * FROM '+table+' ORDER BY rowid').all()));
+ const before=snapshot(),r=await post(api);
+ assert.equal(r.status,403,await r.clone().text());
+ assert.equal(snapshot(),before);
+});
 
 test('AUD04 packaging receipt rejects nonpositive or malformed primary count without a Lot or business write',async()=>{
  const api=await fixture();db.exec("UPDATE quality_releases SET status='pending_qc' WHERE id='Q';DELETE FROM packaging_receipts;DELETE FROM inventory_items WHERE id='SRC'");
