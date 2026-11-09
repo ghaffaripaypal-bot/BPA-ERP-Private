@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync,readdirSync} from 'node:fs';
-import vm from 'node:vm';
-import ts from 'typescript';
-import {spawnSync} from 'node:child_process';
-import {routePushNotice} from '../db/push-routing.mjs';
+import 'node:vm';
+import 'typescript';
+import 'node:child_process';
+import '../db/push-routing.mjs';
 
 const reminders=await import('../db/purchase-stage-reminders.mjs').catch(()=>({}));
 test('stage clock counts complete Tehran working days and refuses unknown calendar years',()=>{
