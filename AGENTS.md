@@ -21,8 +21,10 @@ Treat repository files and current live evidence as authoritative. Memory and ol
 
 ## Working method
 
-- The Master Plan/main agent owns the roadmap, requirements, product decisions, acceptance criteria, coordination, and review of evidence. It must delegate implementation, data mutation, domain work, tests, commits, and deployment to the owning worker named in `docs/chat-routing.md`.
-- If a worker returns no result, fails, or is blocked, retry it, reassign the work, or report the blocker. The Master Plan/main agent must not silently take over execution. Direct execution is allowed only when the user explicitly says to do the work yourself.
+- Dev/عامل اصلی سرپرست پروژه و مالک Roadmap، نیازمندی، تصمیم محصول، معیار پذیرش، تقسیم دامنه، هماهنگی، بازبینی شواهد و پذیرش نهایی است. اجرای اصلی، اصلاح کد، تغییر داده، کار دامنه‌ای، تست، Commit و Deploy مجاز را به ساب‌ایجنت‌های داخلی خودش با دامنه و فایل‌های مشخص، مطابق `docs/chat-routing.md`، واگذار می‌کند.
+- ارجاع جدید به MausBot یا بات همکار بیرونی فقط با درخواست صریح میلاد برای همان همکاری مجاز است. مأموریت MausBot که پیش از تصمیم ۱۸ آبان ۱۴۰۵ در حال اجرا بوده نباید قطع یا تکرار شود؛ پس از دریافت نتیجه، ادامهٔ کار فقط با Dev و ساب‌ایجنت‌های داخلی اوست.
+- اگر ساب‌ایجنت خروجی خالی یا ناقص داد، خطا کرد یا مسدود شد، Dev باید پیگیری، اصلاح یا واگذاری مجدد داخلی را مدیریت کند و مانع باقی‌مانده را شفاف گزارش کند؛ گزارش وضعیت جای تکمیل کار را نمی‌گیرد. Dev نباید بی‌صدا اجرای اصلی را بر عهده بگیرد؛ اجرای مستقیم فقط با دستور صریح کاربر برای «خودت انجام بده» و در همان محدوده مجاز است.
+- واگذاری مجوز جدیدی برای انتشار یا تغییر داده ایجاد نمی‌کند؛ مجوزهای مستقل و مرزهای داده، انتشار و شواهد طبق درخواست جاری و قواعد پروژه حفظ می‌شوند.
 - Each worker must update the applicable durable domain document after a lasting change and report Source, Automated, Commit, Deployment, and Live evidence as applicable. Memory is only for stable user preferences and routing; do not store release numbers, current bug status, secrets, credentials, or production data in memory.
 - Keep one concrete outcome per task. If a request crosses domain boundaries, record dependencies in `docs/plans/master-roadmap.md` and change only the authorized scope.
 - For a UI bug, identify the exact page, row, field, role, device width, and reproduction steps before editing. Similar labels in other screens are not the same control.
