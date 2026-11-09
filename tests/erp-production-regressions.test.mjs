@@ -1295,7 +1295,20 @@ test('optical output may precede its scheduled date, derives product details, an
 });
 
 test('legacy module correction notes retain the original actor check without a missing creator column',async()=>{
- await setup();const originalId=user.id;try{assert.equal((await post(await route('module-records'),payload())).status,201);const id=database.prepare('SELECT id FROM module_records').get().id,api=await route('form-corrections');assert.equal((await post(api,{sourceType:'module',sourceId:id,reason:'یادداشت اصلاحی آزمون محلی'})).status,201);user.id='OTHER';assert.equal((await post(api,{sourceType:'module',sourceId:id,reason:'تلاش کاربر دیگر'})).status,403);assert.equal(database.prepare('SELECT COUNT(*) n FROM form_corrections').get().n,1);}finally{user.id=originalId;database.close();}
+ await setup();const originalId=user.id;try{
+  database.exec("INSERT INTO warehouses(id,code,name) VALUES('STP-W','WH-ASSEMBLY','آزمون مونتاژ');INSERT INTO products(id,code,name,family,variant) VALUES('STP-P','STP-TEST','استپلر 60P','استپلر','60P');");
+  const stage=STAPLER_STAGES[0];for(const [i,input] of stage.inputs.entries()){database.prepare("INSERT INTO inventory_catalog(id,code,name) VALUES(?,?,?)").run('C'+i,'C'+i,input.name);database.prepare("INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,current_qty) VALUES(?,'STP-W',?,?,1000)").run('I'+i,'C'+i,input.name);}
+  assert.equal((await post(await route('module-records'),{operatorName:'Test only',productName:'استپلر 60P',moduleName:stage.name,workDate:'1405/06/20',totalCount:10,healthyCount:9,repairPendingCount:1,startTime:'08:00',endTime:'09:00'})).status,201);
+  const id=database.prepare('SELECT id FROM module_records').get().id,api=await route('form-corrections');
+  const columns=database.prepare('PRAGMA table_info(module_records)').all().map(row=>row.name);
+  assert.ok(columns.includes('operator_user_id'));assert.ok(!columns.includes('created_by_user_id'));
+  assert.equal(database.prepare('SELECT operator_user_id id FROM module_records WHERE id=?').get(id).id,originalId);
+  assert.equal((await post(api,{sourceType:'module',sourceId:id,reason:'یادداشت اصلاحی آزمون محلی'})).status,201);
+  const beforeDenied=database.prepare('SELECT * FROM form_corrections ORDER BY id').all();user.id='OTHER';
+  assert.equal((await post(api,{sourceType:'module',sourceId:id,reason:'تلاش کاربر دیگر'})).status,403);
+  assert.equal(database.prepare('SELECT COUNT(*) n FROM form_corrections').get().n,1);
+  assert.deepEqual(database.prepare('SELECT * FROM form_corrections ORDER BY id').all(),beforeDenied);
+ }finally{user.id=originalId;database.close();}
 });
 
 
