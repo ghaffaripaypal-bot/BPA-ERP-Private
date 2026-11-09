@@ -435,10 +435,13 @@ test('stapler packaging records consume parts once and wait for a production dec
 test("module helpers use active Personnel Master snapshots, validate intervals and persist atomically", async () => {
   await setup();
   try {
+    database.exec("INSERT INTO warehouses(id,code,name) VALUES('STP-W','WH-ASSEMBLY','آزمون مونتاژ');INSERT INTO products(id,code,name,family,variant) VALUES('STP-P','STP-TEST','استپلر 60P','استپلر','60P');");
+    const stage=STAPLER_STAGES[0];for(const [i,input] of stage.inputs.entries()){database.prepare("INSERT INTO inventory_catalog(id,code,name) VALUES(?,?,?)").run('C'+i,'C'+i,input.name);database.prepare("INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,current_qty) VALUES(?,'STP-W',?,?,1000)").run('I'+i,'C'+i,input.name);}
+    applyLegacyModuleColumns(database);
     database.exec("INSERT INTO personnel (id,personnel_no,full_name,is_active) VALUES ('TEST-PRIMARY','T1','Primary',1),('TEST-HELPER','T2','Helper',1),('TEST-INACTIVE','T3','Inactive',0)");
     const handler = await route("module-records");
     const helper = { personnelId: "TEST-HELPER", name: "Forged", startTime: "08:30", endTime: "09:00", actualMinutes: 999, downtimeMinutes: 0 };
-    const body = { ...payload(), operatorPersonnelId: "TEST-PRIMARY", operatorName: "Forged", requestKey: "test-module-helper-request-0001", helpers: [helper], performanceMinPerHour: 10, performanceMaxPerHour: 20 };
+    const body = { productName:'استپلر 60P',moduleName:stage.name,workDate:'1405/06/20',totalCount:10,healthyCount:9,repairPendingCount:1,startTime:'08:00',endTime:'09:00', operatorPersonnelId: "TEST-PRIMARY", operatorName: "Forged", requestKey: "test-module-helper-request-0001", helpers: [helper], performanceMinPerHour: 10, performanceMaxPerHour: 20 };
     for (const helpers of [[{ ...helper, personnelId: "TEST-PRIMARY" }], [helper, helper], [{ ...helper, personnelId: "TEST-INACTIVE" }], [{ ...helper, startTime: "07:00" }]]) {
       const rejected = await post(handler, { ...body, helpers });
       assert.equal(rejected.status, 400, await rejected.clone().text());
