@@ -760,7 +760,9 @@ test("records module repair statistics and attributes previous-stage returns cor
   assert.match(page, /تعمیری اصلاح‌شده داخل تعداد سالم است/);
   assert.match(page, /previousModuleReturnDetails/);
   assert.match(page, /جمع جزئیات مرجوعی ماژول قبل/);
-  assert.match(moduleRoute, /healthyCount \+ repairPendingCount !== totalCount/);
+  assert.match(moduleRoute, /healthyCount \+ repairPendingCount \+ \(forcepsQC\?defectiveCount:0\) !== totalCount/);
+  assert.match(moduleRoute, /تعداد کل باید برابر مجموع سالم، تعمیری و معیوب باشد/);
+  assert.match(moduleRoute, /تعداد کل باید برابر مجموع تعداد سالم و تعداد تعمیری باشد/);
   assert.match(moduleRoute, /repairedCount > healthyCount/);
   assert.match(moduleRoute, /returnedCount !== previousModuleReturnDetailTotal/);
   assert.match(moduleRoute, /encodeModuleDetails\(previousModuleReturnDetails, wasteRows\)/);
