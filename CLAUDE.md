@@ -89,6 +89,7 @@ _Add your project-specific conventions here_
 
 - Source inspection and automated tests do not prove a live interaction works. For production deployment or an interaction bug, give Milad the exact role, viewport and steps for manual verification; record his confirmation or rejection as an owner-reported result, separate from independent verification. Until the relevant live result is available, report it as pending.
 - Do not automatically run browser tests after every commit or change. Relevant non-browser automated tests still apply; an explicit current request for browser verification takes precedence.
+- For every commit, include its actual short hash in the report to Milad and record the full commit hash and evidence in the related Beads issue.
 
 ## پیش از شروع هر کار
 
