@@ -21,7 +21,7 @@ async function openLineEditor(page){
 for(const width of [1440,390])test(`dialog autofocus cannot steal a selected BOM quantity before Delete at ${width}`,{timeout:90000},async t=>{
  const server=await startPushFixtureServer({stableRun:true,dependencyEntries:['react','react-dom/client','react/jsx-dev-runtime','xlsx-js-style','qrcode']});t.after(()=>server.close());
  const browser=await chromium.launch({headless:true,channel:process.env.BPA_BROWSER_CHANNEL||'msedge'});t.after(()=>browser.close());const page=await browser.newPage({viewport:{width,height:1000}});
- const instant=new Date('2026-10-31T00:00:00Z');await page.clock.install({time:instant});await page.clock.pauseAt(instant);
+ const instant=new Date('2026-10-31T00:00:00Z');await page.clock.install({time:new Date(instant.getTime()-3_600_000)});await page.clock.pauseAt(instant);
  await page.addInitScript(data=>{
   window.__bomQuantityData=data;window.__catalogPostAttempts=[];const original=window.fetch.bind(window);
   window.fetch=(input,init)=>{if(new URL(String(input),location.href).pathname==='/api/catalog'&&init?.method==='POST')window.__catalogPostAttempts.push(JSON.parse(init.body));return original(input,init);};
@@ -44,7 +44,7 @@ for(const width of [1440,390])test(`dialog autofocus cannot steal a selected BOM
 for(const width of [1440,390])test(`dialog retains its existing default focus when no field was chosen at ${width}`,{timeout:90000},async t=>{
  const server=await startPushFixtureServer({stableRun:true,dependencyEntries:['react','react-dom/client','react/jsx-dev-runtime','xlsx-js-style','qrcode']});t.after(()=>server.close());
  const browser=await chromium.launch({headless:true,channel:process.env.BPA_BROWSER_CHANNEL||'msedge'});t.after(()=>browser.close());const page=await browser.newPage({viewport:{width,height:1000}});
- const instant=new Date('2026-10-31T00:00:00Z');await page.clock.install({time:instant});await page.clock.pauseAt(instant);
+ const instant=new Date('2026-10-31T00:00:00Z');await page.clock.install({time:new Date(instant.getTime()-3_600_000)});await page.clock.pauseAt(instant);
  await page.addInitScript(data=>window.__bomQuantityData=data,data);await page.route('**/api/master-definitions**',r=>r.fulfill({json:{definitions:[]}}));
  await page.goto(server.url+'/tests/fixtures/bom-quantity-editor.html',{waitUntil:'networkidle'});await openLineEditor(page);const dialog=page.getByRole('dialog');await dialog.waitFor();
  await page.evaluate(()=>document.activeElement?.blur());await page.clock.runFor(40);
