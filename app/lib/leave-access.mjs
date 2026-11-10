@@ -12,7 +12,7 @@ const directTeams = {
 // Master classifications verified against the .66 restored copy. Clean-room
 // supervisors, QC and services are not assembly/injection workforce.
 const assemblyInjectionWorkforce = "is_active=1 AND (department IN ('مونتاژ','تزریق') OR (department='کلین روم' AND job_title IN ('مونتاژکار','تزریق کار')))";
-const hasWorkforceScope = (user, purpose) => user?.id === 'usr-azizi' && ['leave','overtime'].includes(purpose);
+const hasWorkforceScope = (user, purpose) => user?.id === 'usr-azizi' && ['leave','overtime','mission'].includes(purpose);
 const hasLeaveRegistrationWorkforceScope = (user,purpose) => ['usr-azizi','usr-yazdan'].includes(user?.id) && purpose==='leave-registration';
 
 export async function resolveLeaveAccess(db, user, canEdit, purpose = 'leave') {
