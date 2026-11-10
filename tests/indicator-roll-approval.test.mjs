@@ -13,10 +13,11 @@ test('both exact indicator codes use owner-approved thousand-piece rolls without
  }
 });
 
-test('a roll approval never guesses package contents or divides already individual stock',()=>{
- assert.equal(approvedBomUnitConversion('EO864','عدد','بسته'),null);
+test('owner confirmed EO864 package contains one thousand pieces and other packages remain unapproved',()=>{
+ assert.equal(approvedBomUnitConversion('EO864','عدد','بسته')?.factor,0.001);
  const line={catalogItemId:'C',quantity:'1000 عدد',unit:'عدد'};
- assert.equal(safeBomAmount(line,[{id:'C',code:'EO864',baseUnit:'بسته'}]).valid,false);
+ assert.equal(safeBomAmount(line,[{id:'C',code:'EO864',baseUnit:'بسته'}]).amount,1);
+ assert.equal(approvedBomUnitConversion('EO863','عدد','بسته'),null);
  assert.equal(safeBomAmount(line,[{id:'C',code:'EO863',baseUnit:'عدد'}]).amount,1000);
  for(const code of ['EL023','UNKNOWN'])assert.equal(approvedBomUnitConversion(code,'عدد','رول'),null);
 });

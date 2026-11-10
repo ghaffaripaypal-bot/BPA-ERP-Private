@@ -22,7 +22,8 @@ test('approved label and adhesive count-to-roll factors preserve source quantity
   const row={catalogItemId:'C',quantity:'۱٫۱ عدد',unit:'رول'},before=JSON.stringify(row);
   const r=safeBomAmount(row,[{id:'C',code,baseUnit:'رول'}]);assert.equal(r.valid,true);near(r.amount,1.1/perRoll);near(r.conversion.factor,1/perRoll);assert.equal(JSON.stringify(row),before);
  }
- for(const code of ['EO864','EL023','unknown'])assert.equal(safeBomAmount({catalogItemId:'C',quantity:'1 عدد',unit:''},[{id:'C',code,baseUnit:code==='EO864'?'بسته':'رول'}]).valid,false,code);
+ for(const code of ['EL023','unknown'])assert.equal(safeBomAmount({catalogItemId:'C',quantity:'1 عدد',unit:''},[{id:'C',code,baseUnit:'رول'}]).valid,false,code);
+ near(safeBomAmount({catalogItemId:'C',quantity:'1 عدد',unit:''},[{id:'C',code:'EO864',baseUnit:'بسته'}]).amount,0.001);
 });
 test('roll-based planning and completed-module offsets use the same approved factor',async()=>{
  for(const [code,perRoll]of [['EL022',5000],['ec013',10000]]){
@@ -41,6 +42,19 @@ test('historical assembly converts standard consumption and individual waste onc
   const movement=sql.prepare("SELECT quantity,notes FROM inventory_movements WHERE item_id='S' AND movement_type='production_consume'").get();near(movement.quantity,-13/perRoll);assert.match(movement.notes,/۱۴۰۵\/۰۸\/۰۱/);
   await assert.rejects(async()=>db.batch(await assemblyConversionStatements(db,p)));near(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='S'").get().current_qty,1-13/perRoll);assert.equal(JSON.stringify(sql.prepare('SELECT * FROM assembly_flow_inputs').all()),frozen);sql.close();
  }
+});
+test('EO864 packages use thousand pieces in the existing assembly stock only',async()=>{
+ const {sql,db}=fixture('EO864');
+ sql.exec("UPDATE inventory_catalog SET base_unit='بسته' WHERE id='C'; UPDATE inventory_items SET unit='بسته',current_qty=1 WHERE id='S';");
+ const frozen=JSON.stringify(sql.prepare('SELECT * FROM assembly_flow_inputs').all());
+ const p={recordId:'PACK-APPROVAL',productName:'هموکلیپس XLarge',moduleName:'بسته بندی ایکس لارج',workOrder:'',workDate:'1405/08/19',totalCount:10,healthyCount:10,userId:'usr-azizi',userName:'عزیزی',restored:new Map(),wasteRows:[]};
+ await db.batch(await assemblyConversionStatements(db,p));
+ near(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='S'").get().current_qty,0.989);
+ const movement=sql.prepare("SELECT quantity,unit,notes FROM inventory_movements WHERE item_id='S' AND movement_type='production_consume'").get();
+ near(movement.quantity,-0.011);assert.equal(movement.unit,'بسته');assert.match(movement.notes,/۱۴۰۵\/۰۸\/۱۹/);
+ await assert.rejects(async()=>db.batch(await assemblyConversionStatements(db,p)));
+ near(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='S'").get().current_qty,0.989);
+ assert.equal(JSON.stringify(sql.prepare('SELECT * FROM assembly_flow_inputs').all()),frozen);sql.close();
 });
 test('a changed catalog unit rejects prepared roll consumption without output or deduction',async()=>{
  const {sql,db}=fixture('EL022'),p={recordId:'RACE',productName:'هموکلیپس XLarge',moduleName:'بسته بندی ایکس لارج',workOrder:'',workDate:'1405/08/01',totalCount:10,healthyCount:10,userId:'usr-azizi',userName:'عزیزی',restored:new Map(),wasteRows:[]};
