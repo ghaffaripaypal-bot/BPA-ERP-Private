@@ -20,6 +20,18 @@ async function api(){let s=readFileSync(new URL('app/api/finance/route.ts',root)
 const get=async h=>(await h.GET(new Request('http://test.invalid/api/finance?accountId=A'))).json();
 const post=(h,p)=>h.POST(new Request('http://test.invalid/api/finance',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...p,ledgerAccountId:'A'})}));
 
+test('Tehran free text can create and edit a linked historical payment without changing master or other payment fields',async()=>{
+ setup();db.exec("INSERT INTO finance_counterparties(id,name,name_key,kind,canonical_id,created_by_user_id,created_by_name) VALUES('P','مرجع','مرجع','other','P','TEST','TEST');INSERT INTO finance_transactions(id,account_id,entry_source,transaction_date,transaction_type,counterparty,counterparty_id,description,credit,reference_no,created_by_user_id,created_by_name) VALUES('TEHRAN','','tehran','1405/07/21','payment','متن قدیم','P','پرداخت قدیمی',1200,'OLD-DOC','TEST','TEST')");
+ const h=await api();const prior=db.prepare("SELECT * FROM finance_transactions WHERE id='TEHRAN'").get();const masters=JSON.stringify(db.prepare('SELECT * FROM finance_counterparties').all());
+ let res=await post(h,{action:'save-tehran-payment',transactionDate:'1405/07/21',description:'پرداخت تازه',counterparty:'نام آزاد جدید',counterpartyId:'MISSING',credit:99,direction:'credit'});
+ assert.equal(res.status,200,await res.clone().text());const created=db.prepare("SELECT * FROM finance_transactions WHERE description='پرداخت تازه'").get();assert.equal(created.counterparty,'نام آزاد جدید');assert.equal(created.counterparty_id,null);
+ const old=(await get(h)).tehranPayments.find(r=>r.id==='TEHRAN');res=await post(h,{action:'update-tehran-payment',id:'TEHRAN',expectedRevision:old.revision,transactionDate:old.transactionDate,description:old.description,counterparty:'نام اصلاحی آزاد',credit:1200,direction:'credit',referenceNo:old.referenceNo});
+ assert.equal(res.status,200,await res.clone().text());const saved=db.prepare("SELECT * FROM finance_transactions WHERE id='TEHRAN'").get();assert.equal(saved.counterparty,'نام اصلاحی آزاد');assert.equal(saved.counterparty_id,null);for(const key of ['id','credit','reference_no','transaction_date','description','created_by_user_id','created_by_name'])assert.equal(saved[key],prior[key]);
+ assert.equal(JSON.stringify(db.prepare('SELECT * FROM finance_counterparties').all()),masters);const audit=db.prepare("SELECT * FROM audit_events WHERE action='update_transaction' AND entity_id='TEHRAN'").get();assert.equal(JSON.parse(audit.before_data).counterparty_id,'P');assert.equal(JSON.parse(audit.after_data).counterparty_id,null);
+ assert.equal((await post(h,{action:'update-tehran-payment',id:'TEHRAN',expectedRevision:old.revision,transactionDate:old.transactionDate,description:old.description,counterparty:'کهنه',credit:1200,direction:'credit'})).status,409);
+ assert.equal((await post(h,{action:'save-tehran-payment',transactionDate:'1405/07/21',description:'بدون نام',counterpartyId:'P',credit:100,direction:'credit'})).status,400);
+});
+
 test('eix petty receipts and payments keep arbitrary text and ignore reference IDs without master writes',async()=>{
  setup();const h=await api();const masters=JSON.stringify(db.prepare('SELECT * FROM finance_counterparties').all());
  for(const [direction,name,id] of [['debit','نام کاملاً جدید بدون مرجع','MISSING'],['credit','علي شرکت ۱۲۳','']]){
