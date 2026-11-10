@@ -59,6 +59,46 @@ test('unlinked TM15 on 120-2 resolves the reviewed ET023 identity and preserves 
  assert.equal(f.sql.prepare('SELECT quantity FROM injection_output_receipts WHERE workflow_record_id=?').get(first.id).quantity,9);
 });
 
+test('reviewed one-to-one mold identities resolve legacy names across parts',async()=>{
+ for(const [mold,label,code,official] of [['TM18','شیر','ET026','شیر تروکار'],['TM16','کانولا ۱۰','ET024','کانولا سایز ۱۰'],['CM02','کارتریج M','EC004','کارتریج مدیوم']]){
+  const f=await fixture(code);f.sql.prepare('UPDATE inventory_catalog SET name=? WHERE id=?').run(official,'PART');f.sql.prepare('UPDATE injection_material_requests SET mold_code=?,part_name=? WHERE id=?').run(mold,label,'REQ');f.sql.prepare("INSERT INTO master_definitions(id,category,code,name,is_active) VALUES('MOLD','mold',?,?,1)").run(mold,label);
+  const record=await create(f,{...payload(),moldCode:mold,outputItemName:label});assert.equal(f.sql.prepare('SELECT catalog_item_id FROM injection_output_receipts WHERE workflow_record_id=?').get(record.id).catalog_item_id,'PART');
+ }
+});
+
+test('multi-output mold uses explicitly selected catalog identity, and refuses mismatches',async()=>{
+ for(const scenario of ['valid','wrong-mold','inactive','duplicate-name','duplicate-code','mold-race','catalog-race','link-race']){
+  const f=await fixture('ET014');
+  f.sql.exec("UPDATE inventory_catalog SET name='آپرکپ ۵' WHERE id='PART'; UPDATE injection_material_requests SET mold_code='TM01',part_name='آپرکپ' WHERE id='REQ'; INSERT INTO master_definitions(id,category,code,name,is_active) VALUES('MOLD01','mold','TM01','آپرکپ',1)");
+  if(scenario==='inactive')f.sql.exec("UPDATE inventory_catalog SET is_active=0 WHERE id='PART'");
+  if(scenario==='wrong-mold')f.sql.exec("UPDATE inventory_catalog SET code='ET026' WHERE id='PART'");
+  if(scenario==='duplicate-name')f.sql.exec("DROP INDEX inventory_catalog_name_unique; INSERT INTO inventory_catalog(id,code,name,base_unit,created_by_user_id,created_by_name) VALUES('OTHER','ET015','آپرکپ ۵','عدد','test','test')");
+  if(scenario==='duplicate-code')f.sql.exec("DROP INDEX idx_inventory_catalog_code; INSERT INTO inventory_catalog(id,code,name,base_unit,created_by_user_id,created_by_name) VALUES('OTHER','ET014','دیگر','عدد','test','test')");
+  if(scenario==='mold-race')f.hook(()=>f.sql.exec("UPDATE master_definitions SET is_active=0 WHERE id='MOLD01'"));
+  if(scenario==='catalog-race')f.hook(()=>f.sql.exec("UPDATE inventory_catalog SET code='ET026' WHERE id='PART'"));
+  if(scenario==='link-race'){
+   f.sql.exec("INSERT INTO injection_weekly_plans(id,week_label,product_name,target_count,announced_by_user_id,announced_by_name) VALUES('PLAN','week','محصول',1,'x','x')");
+   f.hook(()=>f.sql.exec("INSERT INTO injection_material_program_links(request_id,program_row_id,created_by_user_id,created_by_name) VALUES('REQ','PLAN','x','x')"));
+  }
+  const response=await post(f.workflow,{...payload(),moldCode:'TM01',outputItemName:'آپرکپ ۵',outputCatalogId:'PART'});
+  if(['valid','duplicate-name'].includes(scenario)){
+   assert.equal(response.status,201,scenario+': '+await response.clone().text());
+   assert.equal(f.sql.prepare('SELECT catalog_item_id FROM injection_output_receipts').get().catalog_item_id,'PART');
+  }else{
+   assert.equal(response.status,409,scenario+': '+await response.clone().text());
+   assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM workflow_records').get().n,0);
+  }
+ }
+});
+
+test('a different explicitly selected mold resolves its reviewed single output from the chosen material',async()=>{
+ const f=await fixture('ET026');
+ f.sql.exec("UPDATE inventory_catalog SET name='شیر تروکار' WHERE id='PART'; UPDATE injection_material_requests SET mold_code='TM15',part_name='کانولا ۵' WHERE id='REQ'; INSERT INTO master_definitions(id,category,code,name,is_active) VALUES('MOLD18','mold','TM18','شیر',1)");
+ const response=await post(f.workflow,{...payload(),moldCode:'TM18',outputItemName:'شیر تروکار',outputCatalogId:'PART'});
+ assert.equal(response.status,201,await response.clone().text());
+ assert.equal(f.sql.prepare('SELECT catalog_item_id FROM injection_output_receipts').get().catalog_item_id,'PART');
+});
+
 test('TM15 fallback refuses inactive, ambiguous or changed mold and does not guess another mold',async()=>{
  for(const scenario of ['inactive','noncount','duplicate','different','mismatch','race','link-race']){const f=await fixture('ET023');f.sql.exec("UPDATE inventory_catalog SET name='کانولا سایز 5' WHERE id='PART'; UPDATE injection_material_requests SET mold_code='TM15',part_name='کانولا ۵',machine_code='120-2' WHERE id='REQ'; INSERT INTO master_definitions(id,category,code,name,is_active) VALUES('MOLD15','mold','TM15','کانولا ۵',1)");
  if(scenario==='inactive')f.sql.exec("UPDATE inventory_catalog SET is_active=0 WHERE id='PART'");

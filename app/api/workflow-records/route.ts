@@ -612,6 +612,7 @@ export async function POST(request: Request) {
     let injectionMaterial: InjectionMaterial | null = null;
     let injectionMaterialRequestId = "";
     let injectionOutputName=text('outputItemName');
+    let injectionOutputCatalogId='';
     let injectionOutputGuards: D1PreparedStatement[]=[];
     let outputWarehouse: OutputWarehouse | null = null;
     let outputLotNumber = "";
@@ -634,8 +635,9 @@ export async function POST(request: Request) {
       if (!injectionMaterial) {
         return Response.json({ error: "مانده ماده تحویل‌شده در درخواست تزریق کافی نیست." }, { status: 400 });
       }
-      const resolved=await resolveInjectionLegacyOutput(d1,{requestId:injectionMaterialRequestId,moldCode:text('moldCode'),itemName:injectionOutputName});
+      const resolved=await resolveInjectionLegacyOutput(d1,{requestId:injectionMaterialRequestId,moldCode:text('moldCode'),itemName:injectionOutputName,catalogId:text('outputCatalogId')});
       injectionOutputName=resolved.itemName;injectionOutputGuards=resolved.guards;
+      injectionOutputCatalogId=resolved.catalogId||'';
       outputWarehouse = await d1.prepare("SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE code = 'WH-CLEAN' AND is_active = 1").first<OutputWarehouse>();
       if (!outputWarehouse) return Response.json({ error: "انبار کلین‌روم فعال برای تحویل قطعات تزریق پیدا نشد." }, { status: 400 });
     }
@@ -736,7 +738,7 @@ export async function POST(request: Request) {
           WHERE form_type = 'production' AND work_order_code = ?
         )`).bind(productionOrderId, actualWorkOrderCode));
     }
-    if(formType==='injection')statements.push(...await injectionOutputCreateStatements(d1,user,{workflowId:id,requestId:injectionMaterialRequestId,itemName:injectionOutputName,lot:outputLotNumber,quantity:acceptedCount,date:text('workDate')}));
+    if(formType==='injection')statements.push(...await injectionOutputCreateStatements(d1,user,{workflowId:id,requestId:injectionMaterialRequestId,itemName:injectionOutputName,catalogId:injectionOutputCatalogId,lot:outputLotNumber,quantity:acceptedCount,date:text('workDate')}));
     await operation.commit(statements, { id });
     const created = await readCreatedWorkflow(d1, id);
     return Response.json({ record: created }, { status: 201 });
