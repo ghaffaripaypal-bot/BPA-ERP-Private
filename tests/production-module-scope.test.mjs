@@ -130,3 +130,22 @@ test('nail assembly is offered for sizes ten and twelve but requires a physical 
   assert.equal(context.buildModuleContext(source)[0].entityKey, 'approved-nail-route');
   assert.deepEqual(source[0].parts, ['قطعهٔ مصوب']);
 });
+test('trocar module 1 dismantling is available in each size as a record-only operation', () => {
+  for (const [family, product] of [['trocar5','تروکار 5'],['trocar1012','تروکار 10'],['trocar1012','تروکار 12']]) {
+    const rows = context.buildModuleContext([{ family, label: 'ماژول ۱', parts: [] }], [{section:'ماژول 1',itemName:'قطعهٔ مصرفی نمونه'}]);
+    const entry = rows.find(row => row.label === 'دمونتاژ پیش تولید ماژول 1');
+    assert.ok(entry);
+    assert.deepEqual(entry.parts, []);
+    assert.equal(context.isRecordOnlyModule(product, entry.label), true);
+  }
+  assert.equal(context.isRecordOnlyModule('استپلر 60P', 'دمونتاژ پیش تولید ماژول 1'), false);
+});
+
+test('stapler QC performance has one historical identity and a clear label', () => {
+  const rows = context.displayModuleOperations('استپلر 60P', [{label:'تست عملکرد 1',title:'تست عملکرد 1'}]);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].label, 'تست عملکرد 1');
+  assert.equal(rows[0].title, 'QC تست عملکرد ۱');
+  assert.equal(context.isRecordOnlyModule('استپلر 60P', rows[0].label), true);
+  assert.equal(context.displayModuleOperations('تروکار 5', [{label:'تست عملکرد 1',title:'تست عملکرد 1'}])[0].title,'تست عملکرد 1');
+});

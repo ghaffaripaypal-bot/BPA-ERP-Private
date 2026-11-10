@@ -5,6 +5,7 @@ export function normalizeModuleText(value?: string): string;
 export function approvedModulePrintContext(productName:string,modules:ModuleOption[],catalog:Array<{code:string;name:string}>,options?:{recordMode?:string;productCode?:string}):ModuleOption[];
 export function moduleContextWithPrintParts(modules:ModuleOption[],approvedModules?:ModuleOption[]):ModuleOption[];
 export function moduleOperationTitle(value:string):string;
+export function displayModuleOperations(productName:string,modules:ModuleOption[]):ModuleOption[];
 export function resolveModuleOperation(value:string,modules:ModuleOption[]):ModuleOption|null;
 export function isRecordOnlyModule(productName:string,moduleName:string):boolean;
 export function belongsToModule(section: string, moduleName: string): boolean;

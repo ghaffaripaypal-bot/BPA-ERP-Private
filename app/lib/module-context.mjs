@@ -48,6 +48,12 @@ export function moduleOperationTitle(moduleName) {
   return key === 'پیش تولید ولو یک تکه' ? 'پیش‌تولید ولو یک‌تکه' : key === 'پیش تولید ولو 4 تکه' ? 'پیش‌تولید ولو چهارتکه' : moduleName;
 }
 
+// Keep the stored stage identity; clarify its QC nature only in the selector.
+export function displayModuleOperations(productName, modules) {
+  if (!/استپلر/.test(normalizeModuleText(productName))) return modules;
+  return modules.map(row => normalizeModuleText(row.label) === 'تست عملکرد 1' ? {...row, title:'QC تست عملکرد ۱'} : row);
+}
+
 export function resolveModuleOperation(moduleName, modules = []) {
   const name = normalizeModuleText(moduleName);
   if (!name) return null;
@@ -60,7 +66,7 @@ export function resolveModuleOperation(moduleName, modules = []) {
 export function isRecordOnlyModule(productName, moduleName) {
   const product = normalizeModuleText(productName), name = normalizeModuleText(moduleName);
   if (/استپلر/.test(product)) return STAPLER_STAGES.some(stage => stage.qualityOnly && normalizeModuleText(stage.name) === name);
-  if (/تروکار/.test(product)) return ['چاپ قطعات', 'تمیزکاری', 'نصب لیبل محصول', 'تیغ و روغن', 'تست نشتی', 'تست عملکرد 1'].includes(name);
+  if (/تروکار/.test(product)) return ['چاپ قطعات', 'تمیزکاری', 'نصب لیبل محصول', 'تیغ و روغن', 'تست نشتی', 'تست عملکرد 1', 'دمونتاژ پیش تولید ماژول 1'].includes(name);
   if (/کلیپس/.test(product)) return ['تمیزکاری', 'نصب لیبل محصول', 'QC کلیپس'].includes(name);
   return false;
 }
@@ -86,9 +92,9 @@ export function buildModuleContext(sourceModules = [], productLines = []) {
   const modules = [...unique.values()];
   const largeTrocar = family.startsWith('trocar') && (family === 'trocar1012' || sourceModules.some(row => /سایز\s*(10|12)(?:\D|$)/.test(normalizeModuleText(row.label))));
   const additional = family ? [...(family==='clip'?[]:["چاپ قطعات"]), "تمیزکاری", ...(family === "clip" ? ["QC کلیپس", "پرس کلیپس", "نصب لیبل محصول"]
-    : family.startsWith("trocar") ? [...(sourceModules.some(row => /سایز 10(?:$|\s)/.test(normalizeModuleText(row.label))) ? ["ولو یک‌تکه"] : []), ...(largeTrocar ? ['مونتاژ ناخنی'] : []), "نصب لیبل محصول", "تیغ و روغن", "تست نشتی", "تست عملکرد 1"] : [])] : [];
+    : family.startsWith("trocar") ? [...(sourceModules.some(row => /سایز 10(?:$|\s)/.test(normalizeModuleText(row.label))) ? ["ولو یک‌تکه"] : []), ...(largeTrocar ? ['مونتاژ ناخنی'] : []), "نصب لیبل محصول", "تیغ و روغن", "تست نشتی", "تست عملکرد 1", "دمونتاژ پیش تولید ماژول 1"] : [])] : [];
   for (const label of additional) if (!modules.some(row => (operationKey(row.label) === operationKey(label) || operationKey(row.title) === operationKey(label)))) {
-    modules.push({ family, label, title: label, parts: [], ...(label === 'مونتاژ ناخنی' ? { needsBomRoute: true } : {}) });
+    modules.push({ family, label, title: label, parts: [], ...(label === 'مونتاژ ناخنی' ? { needsBomRoute: true } : {}), ...(label === 'دمونتاژ پیش تولید ماژول 1' ? { observationOnly: true } : {}) });
   }
   for (const section of new Set(productLines.map(row => row.section).filter(Boolean))) {
     if (family === 'clip' && normalizeModuleText(section) === 'چاپ قطعات') continue;
@@ -96,7 +102,7 @@ export function buildModuleContext(sourceModules = [], productLines = []) {
     if (!modules.some(row => belongsToModule(section, row.label))) modules.push({ label: section, title: section, parts: [] });
   }
   return modules.map(row => {
-    const matches = productLines.filter(line => belongsToModule(line.section, row.label));
+    const matches = row.label === 'دمونتاژ پیش تولید ماژول 1' ? [] : productLines.filter(line => belongsToModule(line.section, row.label));
     const parts = (matches.length ? matches.map(line => line.itemName) : row.parts).filter(Boolean);
     if(family.startsWith('trocar')&&row.label==='چاپ قطعات')parts.push('آپرکپ','التراسونیک بالا','درب کانولا سایز 5');
     if (family.startsWith('trocar') && /بسته.?بندی/.test(normalizeModuleText(row.label))) parts.push('هولدر نگهدارنده');

@@ -227,7 +227,7 @@ export async function allocateAssemblyReady(db,p){
 
 export function mergeAssemblyContext(flow,legacy){
  if(!flow.active)return legacy;
- const recordOnly=new Set([...STAPLER_RECORD_ONLY_OPERATIONS,'QC کلیپس','تست نشتی','تیغ و روغن','تست عملکرد 1']);
+ const recordOnly=new Set([...STAPLER_RECORD_ONLY_OPERATIONS,'QC کلیپس','تست نشتی','تیغ و روغن','تست عملکرد 1','دمونتاژ پیش تولید ماژول 1']);
  const clips=[...flow.routes,...legacy].some(r=>['clip','clips'].includes(r.family));
  return [...flow.routes,...legacy.filter(r=>(recordOnly.has(r.label)||r.needsBomRoute)&&!flow.routes.some(a=>a.label===r.label))].filter(r=>!clips||normalizeModuleText(r.label)!=='چاپ قطعات').map(r=>({...r,title:moduleOperationTitle(r.label)}));
 }

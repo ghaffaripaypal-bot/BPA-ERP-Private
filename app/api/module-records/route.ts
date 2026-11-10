@@ -23,7 +23,7 @@ import { ModuleInventoryShortageError } from "../../lib/module-inventory-error.m
 import { getD1 } from "../../../db";
 import { env } from "cloudflare:workers";
 import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
-import { approvedModulePrintContext, buildModuleContext, isRecordOnlyModule, moduleReturnParts, moduleWasteParts, previousModuleSources, decodeModuleDetails, encodeModuleDetails, validateDetailRows } from "../../lib/module-context.mjs";
+import { approvedModulePrintContext, buildModuleContext, displayModuleOperations, isRecordOnlyModule, moduleReturnParts, moduleWasteParts, previousModuleSources, decodeModuleDetails, encodeModuleDetails, validateDetailRows } from "../../lib/module-context.mjs";
 import { STAPLER_PRODUCT, STAPLER_STAGES, STAPLER_WIP_ITEMS, stageOutputCode } from "../../lib/stapler-pilot.mjs";
 import { modulesForProduct } from "../../data/factory-source-data";
 import type {ModuleLine,ModuleOption} from '../../lib/module-context.mjs';
@@ -236,7 +236,7 @@ async function moduleFlowOptions(d1:D1Database,productName:string,recordMode='op
 }
 async function approvedModuleContext(d1:D1Database,productName:string,flow:{active:boolean;routes:ModuleOption[]},lines:ModuleLine[],recordMode='operational'){
  if(recordMode===RECORD_MODE_STATISTICS){const ready=await readyModuleStatisticsContext(d1,productName);if(ready)return ready.routes;}
- const modules=(flow as {strictModules?:boolean}).strictModules?flow.routes:mergeAssemblyContext(flow,buildModuleContext(modulesForProduct(productName),lines));
+ const modules=displayModuleOperations(productName,(flow as {strictModules?:boolean}).strictModules?flow.routes:mergeAssemblyContext(flow,buildModuleContext(modulesForProduct(productName),lines)));
  if(!modules.some((row:ModuleOption)=>row.label==='چاپ قطعات'))return modules;
  const [catalog,product]=await Promise.all([
   d1.prepare('SELECT code,name FROM inventory_catalog WHERE is_active=1 ORDER BY code').all<{code:string;name:string}>(),
@@ -276,7 +276,7 @@ async function operationalModuleOptions(d1:D1Database,productName:string){
  if(!assemblyModuleFamily(productName)||!activityProducts(products,{recordMode:'operational'}).some(product=>product.name===productName))return {active:false,routes:[]};
  const flow=await assemblyRouteOptions(d1,productName);
  const options=await approvedModuleContext(d1,productName,flow,[]);
- const routes:ModuleOption[]=options.flatMap((route:ModuleOption)=>{
+ const routes:ModuleOption[]=options.flatMap<ModuleOption>((route:ModuleOption)=>{
   const physical=flow.routes.some((item:ModuleOption)=>item.label===route.label)||(!flow.active&&normalizeFa(productName)===normalizeFa(STAPLER_PRODUCT.name)&&STAPLER_STAGES.some(stage=>!stage.qualityOnly&&stage.name===route.label));
   if(isSharedTrocar(productName)&&/بسته.?بندی/.test(route.label))return [];
   if(physical)return [{...route,operationalInformationOnly:false}];
@@ -713,7 +713,7 @@ export async function POST(request: Request) {
     if(statistics&&!isSupportActivity&&assemblyModuleFamily(text('productName'))){
       const state=await readModuleDefinitions(d1),definition=eligibleAssemblyModules(state.modules,text('productName')).find(m=>(m.displayName||m.name)===text('moduleName'));
       if(definition)inventoryStatements=(await planModuleExecution(d1,user,{recordId:id,productName:text('productName'),moduleName:text('moduleName'),totalCount,healthyCount,repairPendingCount,workDate:text('workDate'),definitionRevisionId:text('definitionRevisionId'),referenceSources:payload.referenceSources,reusableHolderItemId:text('reusableHolderItemId'),tracePairIds:payload.tracePairIds,traceRepairPairIds:payload.traceRepairPairIds,wasteRows})).statements;
-      else if(payload.inventoryPolicy==='if_available'&&!/QC|کنترل|تست|لیزر/.test(text('moduleName')))inventoryStatements=await optionalConsumptionStatements(d1,user,{recordId:id,sourceType:'module',productName:text('productName'),moduleName:text('moduleName'),activityType,totalCount,healthyCount,workDate:text('workDate'),wasteRows});
+      else if(payload.inventoryPolicy==='if_available'&&text('moduleName')!=='دمونتاژ پیش تولید ماژول 1'&&!/QC|کنترل|تست|لیزر/.test(text('moduleName')))inventoryStatements=await optionalConsumptionStatements(d1,user,{recordId:id,sourceType:'module',productName:text('productName'),moduleName:text('moduleName'),activityType,totalCount,healthyCount,workDate:text('workDate'),wasteRows});
       inventoryStatements.push(...await planAssemblyMarking(d1,user,{...payload,recordId:id,productName:text('productName'),moduleName:text('moduleName'),totalCount}));
       // QC/laser have no material effect. Existing non-QC ancillary statistics keep their prior policy.
     }else if(statistics&&payload.inventoryPolicy==='if_available'&&!defectiveCount)inventoryStatements=await optionalConsumptionStatements(d1,user,{recordId:id,sourceType:'module',productName:text('productName'),moduleName:text('moduleName'),activityType,totalCount,healthyCount,workDate:text('workDate'),wasteRows});
