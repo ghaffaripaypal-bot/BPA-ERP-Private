@@ -288,6 +288,7 @@ export function FormsViewContent({
   const [selectedBomRevisionId, setSelectedBomRevisionId] = useDraftState(`production-workflow:${formType}`, "selectedBomRevisionId", "");
   const [injectionMaterialRequestId, setInjectionMaterialRequestId] =
     useDraftState(`production-workflow:${formType}`, "injectionMaterialRequestId", "");
+  const [injectionMaterialPool, setInjectionMaterialPool] = useState("");
   const [injectionMaterialRequests, setInjectionMaterialRequests] = useState<
     InjectionMaterialRequest[]
   >([]);
@@ -431,13 +432,20 @@ export function FormsViewContent({
   const usableInjectionRequests = injectionMaterialRequests.filter(
     (row) =>
       ["delivered", "in_use"].includes(row.status) &&
+      row.materialWarehouseValid===1 &&
       Number(row.deliveredKg) > Number(row.consumedKg),
   );
-  const injectionRequestNeedle=normalizeSelectSearch(injectionRequestSearch);
-  const searchedInjectionRequests=usableInjectionRequests.filter(row=>row.id===injectionMaterialRequestId || !injectionRequestNeedle || normalizeSelectSearch([row.requestNo,row.materialName,row.materialLot,row.machineCode,row.moldCode,row.partName].join(' ')).includes(injectionRequestNeedle));
-  const selectedInjectionRequest = usableInjectionRequests.find(
+  const materialPoolKey=(row:InjectionMaterialRequest)=>row.materialCatalogItemId?`catalog:${row.materialCatalogItemId}`:`request:${row.id}`;
+  const selectedInjectionRequest = injectionMaterialRequests.find(
     (row) => row.id === injectionMaterialRequestId,
   );
+  const selectedPoolKey=injectionMaterialPool||(selectedInjectionRequest?materialPoolKey(selectedInjectionRequest):'');
+  const injectionPools=new Map<string,InjectionMaterialRequest[]>();
+  for(const row of usableInjectionRequests){const key=materialPoolKey(row);injectionPools.set(key,[...(injectionPools.get(key)||[]),row]);}
+  const injectionRequestNeedle=normalizeSelectSearch(injectionRequestSearch);
+  const searchedInjectionPools=[...injectionPools].filter(([key,rows])=>key===selectedPoolKey||!injectionRequestNeedle||rows.some(row=>normalizeSelectSearch([row.requestNo,row.materialName,row.materialLot,row.machineCode,row.moldCode,row.partName].join(' ')).includes(injectionRequestNeedle)));
+  const injectionProgramChoices=injectionMaterialRequests.filter(row=>row.materialWarehouseValid===1&&['delivered','in_use','consumed'].includes(row.status)&&materialPoolKey(row)===selectedPoolKey);
+  const selectedPoolBalance=(injectionPools.get(selectedPoolKey)||[]).reduce((sum,row)=>sum+Number(row.deliveredKg)-Number(row.consumedKg),0);
   const selectedInjectionMold=injectionMoldChoice.requestId===injectionMaterialRequestId?injectionMoldChoice.value:selectedInjectionRequest?.moldCode||'';
   const injectionContext=JSON.stringify([injectionMaterialRequestId,selectedInjectionRequest?.partName||'',selectedInjectionMold]);
   const injectionDefaults=injectionEntryDefaults(records,{partName:selectedInjectionRequest?.partName||'',moldCode:selectedInjectionMold});
@@ -643,12 +651,12 @@ export function FormsViewContent({
     if(workflowDraft.hasDraft&&injectionMaterialRequestId)return;
     if (
       injectionMaterialRequestId &&
-      !usableInjectionRequests.some(
+      !injectionProgramChoices.some(
         (row) => row.id === injectionMaterialRequestId,
       )
     )
       setInjectionMaterialRequestId("");
-  }, [injectionMaterialRequestId, usableInjectionRequests,draftHydrating]);
+  }, [injectionMaterialRequestId, injectionProgramChoices,draftHydrating]);
 
   // Product output is linked to the selected order, not to a material request.
   const balanced =
@@ -1086,44 +1094,50 @@ export function FormsViewContent({
           {formType === "injection" && (
             <>
               <section className="notice" aria-label="راهنمای فرم تزریق"><h3>راهنمای ثبت فرم تزریق</h3><ol><li>سند مواد تحویل‌گرفته‌شده از انبار را با شماره، نام ماده یا Lot پیدا و انتخاب کنید.</li><li>دستگاه و قالب را بررسی کنید؛ برای پیدا کردن قالب، نام یا کد آن را جست‌وجو کنید.</li><li>وزن یک قطعه، کویتهٔ فعال و تعداد ضرب را وارد کنید تا مصرف مواد محاسبه شود؛ وزن راهگاه و دورریز اضافه را جدا بنویسید.</li><li>تعداد سالم و ضایعات، شیفت و در صورت وجود توقف‌ها را کامل و فرم را ثبت کنید.</li></ol></section>
-              <p className="form-hint">«حوالهٔ تحویل‌شده» یعنی سند درخواست مواد تزریق که انبار، تحویل واقعی مواد آن را ثبت کرده است. این فهرست فقط تحویل‌های دارای ماندهٔ قابل مصرف را نشان می‌دهد؛ اگر فقط یک سند دارید، همان یک گزینه نمایش داده می‌شود. اگر فهرست خالی است، وضعیت تحویل مواد را با مسئول انبار بررسی کنید.</p>
+              <p className="form-hint">ماندهٔ تحویل‌های یک ماده یکجا نمایش داده می‌شود و مصرف از قدیمی‌ترین تحویل شروع می‌شود. برنامه و سند مربوط به قطعه را جداگانه انتخاب کنید؛ سابقهٔ هر تحویل حفظ می‌شود.</p>
               <label>جست‌وجوی مواد تحویل‌گرفته‌شده<input type="search" aria-label="جست‌وجوی مواد تحویل‌گرفته‌شده" value={injectionRequestSearch} onChange={event=>setInjectionRequestSearch(event.target.value)} placeholder="نام ماده، Lot، شماره حواله، دستگاه یا قالب"/></label>
               <div className="fields three">
                 <label>
                   مواد تحویل‌گرفته‌شده از انبار
                   <select aria-label="مواد تحویل‌گرفته‌شده از انبار"
-                    value={injectionMaterialRequestId}
+                    value={selectedPoolKey}
                     onChange={(event) => {
-                      const id = event.target.value;
-                      setInjectionMaterialRequestId(id);
-                      const row = usableInjectionRequests.find(
-                        (item) => item.id === id,
-                      );
-                      setInjectionMoldChoice({requestId:id,value:row?.moldCode||''});
+                      const pool=event.target.value;
+                      setInjectionMaterialPool(pool);
+                      setInjectionMaterialRequestId('');
+                      setInjectionMoldChoice({requestId:'',value:''});
                       setInjectionCycleDraft(null);
-                      if (row) setInjectionOutputItemName(row.expectedOutputName || row.partName);
+                      setInjectionOutputItemName('');
                     }}
                     required
                   >
-                    <option value="">انتخاب سند تحویل مواد از انبار</option>
-                    {searchedInjectionRequests.map((row) => (
-                      <option key={row.id} value={row.id}>
-                        {row.requestNo} · {row.materialName} · Lot{" "}
-                        {row.materialLot || "—"} · مانده{" "}
-                        {formatNumber(row.deliveredKg - row.consumedKg)} کیلوگرم
+                    <option value="">انتخاب ماده تحویل‌شده</option>
+                    {searchedInjectionPools.map(([key,rows]) => (
+                      <option key={key} value={key}>
+                        {rows[0].materialName} · مانده {formatNumber(rows.reduce((sum,row)=>sum+Number(row.deliveredKg)-Number(row.consumedKg),0))} کیلوگرم
                       </option>
                     ))}
+                  </select>
+                </label>
+                <label>برنامه و سند مرتبط
+                  <select aria-label="برنامه و سند مرتبط" value={injectionMaterialRequestId} required onChange={event=>{
+                    const id=event.target.value;const row=injectionProgramChoices.find(item=>item.id===id);
+                    setInjectionMaterialRequestId(id);setInjectionMoldChoice({requestId:id,value:row?.moldCode||''});setInjectionCycleDraft(null);
+                    setInjectionOutputItemName(row?.expectedOutputName||row?.partName||'');
+                  }}>
+                    <option value="">انتخاب برنامه و سند</option>
+                    {injectionProgramChoices.map(row=><option key={row.id} value={row.id}>{row.requestNo} · {row.machineCode} · {row.moldCode} · {row.partName}</option>)}
                   </select>
                 </label>
                 <InjectionMachineMoldFields key={injectionMaterialRequestId} requestId={injectionMaterialRequestId} machineCode={selectedInjectionRequest?.machineCode || ""} moldCode={selectedInjectionRequest?.moldCode || ""} onMoldChange={value=>{setInjectionMoldChoice({requestId:injectionMaterialRequestId,value});setInjectionCycleDraft(null);}}/>
               </div>
               <div className="fields four">
                 <label>
-                  ماده / Lot
+                  ماده مصرفی
                   <input
                     value={
                       selectedInjectionRequest
-                        ? `${selectedInjectionRequest.materialName} · ${selectedInjectionRequest.materialLot || "بدون Lot"}`
+                        ? selectedInjectionRequest.materialName
                         : "ابتدا سند تحویل مواد از انبار را در فهرست بالا انتخاب کنید."
                     }
                     readOnly
@@ -1134,7 +1148,7 @@ export function FormsViewContent({
                   <NumericInput name="cycleSeconds" type="number" min="0" step="0.1" value={injectionCycleValue} onChange={event=>setInjectionCycleDraft({context:injectionContext,value:event.target.value})}/>
                 </label>
               </div>
-              <InjectionConsumptionFields draftScope={injectionContext} key={`material-${injectionContext}-${injectionWeightReset}`} totalCount={total} acceptedCount={accepted} scrapCount={scrap} onTotal={setTotal} initial={{version:1,pieceWeightGrams:injectionDefaults.pieceWeightGrams??'',cavities:'',shots:'',runnerScrapKg:injectionDefaults.runnerScrapKg??0,clumpKg:0}} syncUntouchedInitial maxKg={selectedInjectionRequest ? selectedInjectionRequest.deliveredKg-selectedInjectionRequest.consumedKg : undefined}/>
+              <InjectionConsumptionFields draftScope={injectionContext} key={`material-${injectionContext}-${injectionWeightReset}`} totalCount={total} acceptedCount={accepted} scrapCount={scrap} onTotal={setTotal} initial={{version:1,pieceWeightGrams:injectionDefaults.pieceWeightGrams??'',cavities:'',shots:'',runnerScrapKg:injectionDefaults.runnerScrapKg??0,clumpKg:0}} syncUntouchedInitial maxKg={selectedInjectionRequest ? selectedPoolBalance : undefined}/>
               <InjectionColorDescriptions key={`descriptions-${injectionMaterialRequestId}-${injectionWeightReset}`} colorName={selectedInjectionRequest?.colorName||''} masterbatchName={selectedInjectionRequest?.deliveredColorName||''}/>
               <InjectionStopsEditor key={`stops-${injectionWeightReset}`}/>
               <div className="fields three">

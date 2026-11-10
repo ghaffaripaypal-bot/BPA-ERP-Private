@@ -1,7 +1,7 @@
 import {exactQuantityDifference,exactQuantitySum,compareExactQuantity} from './purchase-receipts.mjs';
 import {requiredProcessing} from './component-processing.mjs';
 export const injectionOutputBackupTables=['injection_output_receipts','injection_output_handoffs'];
-export const injectionOutputRestoreKeys={injection_output_receipts:'workflow_record_id',injection_output_handoffs:'workflow_record_id',component_processing_batches:'release_id',component_processing_events:'id'};
+export const injectionOutputRestoreKeys={injection_output_receipts:'workflow_record_id',injection_output_handoffs:'workflow_record_id',component_processing_batches:'release_id',component_processing_events:'id',injection_material_allocations:'id'};
 export const injectionOutputBackupGroup=[...injectionOutputBackupTables,'workflow_records','quality_releases','warehouses','inventory_catalog','inventory_items','inventory_movements','warehouse_transfers','component_processing_receipts','component_processing_batches','component_processing_events'];
 const records=(rows=[])=>rows.map(r=>JSON.stringify(Object.keys(r).sort().map(k=>[k,r[k]]))).sort();
 const same=(a,b)=>JSON.stringify(records(a))===JSON.stringify(records(b));

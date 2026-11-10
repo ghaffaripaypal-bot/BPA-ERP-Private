@@ -134,7 +134,13 @@ export function buildFlowReport(input,scope={}){
  for(const w of unique(d.injections).filter(w=>w.result!=='cancelled')){
   const oid=requestOrder(w.injection_material_request_id);if(product&&!oid&&!matches(w.product_name))continue;
   injectionOrders.set(w.id,oid);add('injectionActual',w,number(w.accepted_count)!==null?Number(w.accepted_count)+(number(w.repaired_count)??0):null,'عدد '+w.product_name,oid,oid?'':'ارتباط یکتای برنامه/درخواست مواد با دستور اثبات نشده است.','آمار واقعی تزریق');
-  add('rawConsumption',w,w.material_kg,'کیلوگرم',oid,'مصرف همان آمار جاری و غیرابطالی تزریق؛ مقدار تجمعی درخواست در بازه تکرار نشده است.','مصرف واقعی ماده',w.work_date,w.id+':material');
+  const sourceEvents=d.injectionAllocations.filter(a=>a.workflow_record_id===w.id);
+  const shares=new Map();
+  for(const event of sourceEvents){const old=shares.get(event.request_id)||{quantity:0,requestNo:event.request_no||event.request_id,lot:event.material_lot};old.quantity+=Number(event.quantity_delta_kg);shares.set(event.request_id,old);}
+  const detail=[...shares.values()].filter(a=>a.quantity>1e-9).map(a=>`${a.requestNo}، Lot ${a.lot||'نامشخص'}: ${Math.round(a.quantity*1e9)/1e9} کیلوگرم`).join('؛ ');
+  const total=[...shares.values()].reduce((sum,a)=>sum+a.quantity,0);
+  if(sourceEvents.length&&Math.abs(total-Number(w.material_kg))>1e-8)issue(w.id,'جمع سهم تحویل‌های ماده با مصرف ثبت‌شده یکسان نیست.','rawConsumption');
+  add('rawConsumption',w,w.material_kg,'کیلوگرم',oid,sourceEvents.length?`سهم تحویل‌ها: ${detail}`:'مصرف همان آمار جاری؛ جزئیات تخصیص تاریخی ثبت نشده است.','مصرف واقعی ماده',w.work_date,w.id+':material');
   if(number(w.scrap_count)>0)add('scrap',w,w.scrap_count,'عدد '+w.product_name,oid,'علت تزریق در این آمار تفکیک نشده است.','ضایعات تزریق',w.work_date,w.id+':scrap');
  }
  for(const r of unique(d.materialRequests)){

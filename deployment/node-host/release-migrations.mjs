@@ -42,6 +42,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0122-access-operations',file:'0122_access_operations.sql',mode:'publisher'},
  {id:'0123-assembly-module-definitions',file:'0123_assembly_module_definitions.sql',mode:'publisher'},
  {id:'0124-injection-request-softener',file:'0124_injection_request_softener.sql',mode:'publisher'},
+ {id:'0125-injection-material-allocations',file:'0125_injection_material_allocations.sql',mode:'publisher'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 async function apply(database,migrations,sqlDirectory=defaultDirectory){

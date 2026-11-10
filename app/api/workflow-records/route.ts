@@ -8,6 +8,7 @@ import {assemblyReadySources,allocateAssemblyReady} from '../../lib/assembly-flo
 import {editInjectionStats} from '../../lib/injection-stats-revisions.mjs';
 import {injectionOutputCreateStatements,InjectionOutputError} from '../../lib/injection-output-stock.mjs';
 import {injectionExecutionGuardStatements,InjectionSupplyError} from '../../lib/injection-supply.mjs';
+import {injectionMaterialAllocationStatements} from '../../lib/injection-material-fifo.mjs';
 import {injectionOperationDetails} from '../../lib/injection-daily-details.mjs';
 import {ensureProductionRevisions,revisionFields,editProductionOutput,cancelDuplicateProduction,ProductionRevisionError} from '../../lib/production-revisions.mjs';
 import {actualDateError} from '../../lib/factory-integrity.mjs';
@@ -627,8 +628,8 @@ export async function POST(request: Request) {
         w.keeper_user_id as keeperUserId, w.keeper_name as keeperName
         FROM injection_material_requests r JOIN inventory_items i ON i.id = r.material_item_id
         JOIN warehouses w ON w.id = i.warehouse_id
-        WHERE r.id = ? AND r.status IN ('delivered', 'in_use') AND w.code = 'WH-RAW'`).bind(injectionMaterialRequestId).first<InjectionMaterial>();
-      if (!injectionMaterial || Number(injectionMaterial.currentQty) < materialKg) {
+        WHERE r.id = ? AND r.status IN ('delivered', 'in_use', 'consumed') AND w.code = 'WH-RAW'`).bind(injectionMaterialRequestId).first<InjectionMaterial>();
+      if (!injectionMaterial) {
         return Response.json({ error: "مانده ماده تحویل‌شده در درخواست تزریق کافی نیست." }, { status: 400 });
       }
       outputWarehouse = await d1.prepare("SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE code = 'WH-CLEAN' AND is_active = 1").first<OutputWarehouse>();
@@ -651,8 +652,9 @@ export async function POST(request: Request) {
     const productionDetails = { counter: text("counter"), productSize: productMaster?.variant||'', productionConditions: text("productionConditions"), exitDate: '', lotNumber: outputLotNumber,...(sourceHandoff?{labelsDeferred:sourceHandoff}:{}) };
     if (formType === "production" && (productionDetails.counter.length > 120 || productionDetails.productSize.length > 120 || productionDetails.productionConditions.length > 500 || (productionDetails.exitDate && !/^1[34]\d{2}\/(0[1-9]|1[0-2])\/(0[1-9]|[12]\d|3[01])$/.test(productionDetails.exitDate)))) return Response.json({error:"سایز، شرایط تولید یا تاریخ خروج معتبر نیست."},{status:400});
     const id = `WF-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
+    const materialAllocation=formType==='injection'?await injectionMaterialAllocationStatements(d1,injectionMaterialRequestId,actualMaterialKg,id,user):null;
     const actualMaterialName = injectionMaterial?.itemName || text("materialName");
-    const actualMaterialLot = injectionMaterial?.lotNumber || text("materialLot");
+    const actualMaterialLot = materialAllocation ? (materialAllocation.allocations.length===1 ? materialAllocation.pool.find((row:{id:string})=>row.id===materialAllocation.allocations[0].requestId)?.materialLot||'' : '') : injectionMaterial?.lotNumber || text("materialLot");
     const injectionDetails = formType === 'injection' ? {...injectionOperation,
       materialRequestId:injectionMaterialRequestId,outputItemName:text('outputItemName'),outputLotNumber} : null;
     const statements: D1PreparedStatement[] = [d1.prepare(`INSERT INTO workflow_records (
@@ -700,12 +702,7 @@ export async function POST(request: Request) {
       // JSON.injection namespace carries the injection-specific evidence.
       statements.push(d1.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES(?,'production',?)").bind(id,JSON.stringify(injectionDetails)));
       statements.unshift(...await injectionExecutionGuardStatements(d1,injectionMaterialRequestId,text('outputItemName')));
-      statements.push(d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_material_requests WHERE id=? AND status IN ('delivered','in_use') AND delivered_kg-consumed_kg>=?) THEN 1 ELSE json('INJECTION_MATERIAL_CONFLICT') END").bind(injectionMaterialRequestId,actualMaterialKg));
-      statements.push(
-        d1.prepare(`UPDATE injection_material_requests SET consumed_kg = consumed_kg + ?,
-          status = CASE WHEN consumed_kg + ? >= delivered_kg THEN 'consumed' ELSE 'in_use' END WHERE id = ?`)
-          .bind(actualMaterialKg, actualMaterialKg, injectionMaterialRequestId),
-      );
+      statements.push(...materialAllocation!.statements);
     }
     if ((formType === "injection" || formType === "production") && outputWarehouse) {
       const outputItemName = formType==="production"?text("productName"):text("outputItemName");
@@ -741,6 +738,9 @@ export async function POST(request: Request) {
     return Response.json({ record: created }, { status: 201 });
     }, async result => Response.json({record:await readCreatedWorkflow(d1,result.id),replayed:true},{status:201}));
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
+    if(error instanceof Error&&error.message==='INJECTION_MATERIAL_INSUFFICIENT')return Response.json({error:'مانده ماده تحویل‌شده کافی نیست.'},{status:400});
+    if(error instanceof Error&&error.message==='INJECTION_MATERIAL_DELIVERY_DATE')return Response.json({error:'تاریخ یکی از تحویل‌های این ماده مشخص نیست؛ ابتدا سند تحویل تطبیق داده شود.'},{status:409});
+    if(error instanceof Error&&/^INJECTION_MATERIAL_(ALLOCATION|BALANCE|NOT_FOUND|QUANTITY)/.test(error.message))return Response.json({error:'اطلاعات تحویل یا تخصیص ماده نیاز به تطبیق دارد.'},{status:409});
     if(error instanceof ProductionRevisionError||error instanceof InjectionSupplyError||error instanceof InjectionOutputError)return Response.json({error:error.message},{status:error.status});
     if(error instanceof Error&&error.message.includes('INJECTION_MATERIAL_CONFLICT'))return Response.json({error:'ماندهٔ مواد هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.'},{status:409});
     if(error instanceof Error&&/PRODUCTION_REVISION_CONFLICT|malformed JSON/.test(error.message))return Response.json({error:'سابقه، بچ یا موجودی هم‌زمان تغییر کرده است؛ فهرست را تازه کنید. ویرایش ذخیره نشد.'},{status:409});

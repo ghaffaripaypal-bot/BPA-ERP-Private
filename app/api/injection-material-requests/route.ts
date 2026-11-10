@@ -13,6 +13,8 @@ const fields = `SELECT id, request_no as requestNo, request_date as requestDate,
   color_weight_kg as colorWeightKg, color_percent as colorPercent, softener_weight_grams as softenerWeightGrams, drying_temperature as dryingTemperature, drying_duration_minutes as dryingDurationMinutes,
   status, notes, requested_by_name as requestedByName, approved_by_name as approvedByName, approved_at as approvedAt,
   delivered_by_name as deliveredByName, delivered_at as deliveredAt, created_at as createdAt,
+  (SELECT CASE WHEN c.is_active=1 THEN i.catalog_item_id ELSE '' END FROM inventory_items i LEFT JOIN inventory_catalog c ON c.id=i.catalog_item_id WHERE i.id=injection_material_requests.material_item_id) AS materialCatalogItemId,
+  (SELECT CASE WHEN w.code='WH-RAW' AND w.is_active=1 THEN 1 ELSE 0 END FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id WHERE i.id=injection_material_requests.material_item_id) AS materialWarehouseValid,
   (SELECT program_row_id FROM injection_material_program_links WHERE request_id=injection_material_requests.id) as programRowId,
   (SELECT c.name FROM injection_material_program_links m JOIN injection_supply_links s ON s.program_row_id=m.program_row_id JOIN inventory_catalog c ON c.id=s.catalog_item_id WHERE m.request_id=injection_material_requests.id) as expectedOutputName FROM injection_material_requests`;
 
@@ -37,7 +39,7 @@ async function rawCustody(d1: D1Database,user: SessionUser,action: "approve" | "
 
 async function data(d1: D1Database,user: SessionUser) {
   const [requests, materials] = await Promise.all([
-    d1.prepare(`${fields} ORDER BY created_at DESC LIMIT 250`).all(),
+    d1.prepare(`${fields} WHERE id IN (SELECT id FROM injection_material_requests ORDER BY created_at DESC LIMIT 250) OR status IN ('delivered','in_use') OR id IN (SELECT m.request_id FROM injection_material_program_links m JOIN injection_weekly_plans p ON p.id=m.program_row_id WHERE p.status IN ('approved','in_progress')) ORDER BY created_at DESC`).all(),
     d1.prepare(`SELECT i.id, i.item_name as itemName, i.lot_number as lotNumber, i.current_qty as currentQty,
       i.unit, i.supplier FROM inventory_items i JOIN warehouses w ON w.id = i.warehouse_id
       WHERE w.code = 'WH-RAW' AND w.is_active = 1 ORDER BY i.item_name, i.lot_number`).all(),

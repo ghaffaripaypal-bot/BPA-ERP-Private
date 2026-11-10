@@ -1176,6 +1176,8 @@ export type InjectionMaterialRequest = {
   moldCode: string;
   partName: string;
   materialItemId: string;
+  materialCatalogItemId?: string;
+  materialWarehouseValid?: number;
   materialName: string;
   materialLot: string;
   requestedKg: number;

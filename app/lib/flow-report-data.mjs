@@ -29,6 +29,7 @@ export async function readFlowSnapshot(db,rawScope){
  const scope=flowFilter(new URLSearchParams(rawScope));
  const hasConsumption=await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='production_consumption_receipts'").first();
  const hasOperationDetails=await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='record_operation_details'").first();
+ const hasInjectionAllocations=await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='injection_material_allocations'").first();
  const gregorian=v=>v?parseReportDate(v).replaceAll('-','/'):'';
  const range=(x,stamp=false)=>{
   if(stamp)return `((s.fu='' AND s.tu='') OR ((s.fu='' OR datetime(${x})>=s.fu) AND (s.tu='' OR datetime(${x})<s.tu)))`;
@@ -64,7 +65,7 @@ export async function readFlowSnapshot(db,rawScope){
   "'optionalReceipts',(SELECT json_group_array(json_object('id',r.id,'record_id',r.record_id,'source_type',r.source_type,'revision',r.revision,'status',r.status,'reason',r.reason,'message',r.message)) FROM production_consumption_receipts r WHERE r.record_id IN(SELECT id FROM scoped_declarations UNION SELECT id FROM scoped_modules))",
   "'optionalLines',(SELECT json_group_array(json_object('id',l.id,'receipt_id',l.receipt_id,'movement_id',l.movement_id,'item_id',l.item_id,'warehouse_id',l.warehouse_id,'item_name',l.item_name,'unit',l.unit,'quantity',l.quantity)) FROM production_consumption_lines l JOIN production_consumption_receipts r ON r.id=l.receipt_id WHERE r.record_id IN(SELECT id FROM scoped_declarations UNION SELECT id FROM scoped_modules))"
  ]:[];
- const arrays=[...optionalArrays,...(hasOperationDetails?["'operationDetails',(SELECT json_group_array(json_object('record_id',t.record_id,'details_json',json_object('forcepsDefect',json_extract(t.details_json,'$.forcepsDefect')))) FROM record_operation_details t WHERE CASE WHEN json_valid(t.details_json) THEN json_type(t.details_json,'$.forcepsDefect')='object' ELSE 0 END)"]:[]),
+ const arrays=[...optionalArrays,...(hasInjectionAllocations?["'injectionAllocations',(SELECT json_group_array(json_object('id',a.id,'workflow_record_id',a.workflow_record_id,'request_id',a.request_id,'request_no',r.request_no,'material_lot',a.material_lot,'quantity_delta_kg',a.quantity_delta_kg,'revision_no',a.revision_no)) FROM injection_material_allocations a JOIN injection_material_requests r ON r.id=a.request_id WHERE a.workflow_record_id IN(SELECT id FROM scoped_injections))"]:[]),...(hasOperationDetails?["'operationDetails',(SELECT json_group_array(json_object('record_id',t.record_id,'details_json',json_object('forcepsDefect',json_extract(t.details_json,'$.forcepsDefect')))) FROM record_operation_details t WHERE CASE WHEN json_valid(t.details_json) THEN json_type(t.details_json,'$.forcepsDefect')='object' ELSE 0 END)"]:[]),
   jsonRows('products','products'),jsonRows('orders','scoped_orders'),jsonRows('plans','production_plans','t.id IN(SELECT plan_id FROM scoped_orders)'),
   jsonRows('declarations','scoped_declarations'),jsonRows('modules','scoped_modules'),jsonRows('injections','scoped_injections'),jsonRows('releases','all_releases'),
   jsonRows('receipts','scoped_receipts'),jsonRows('batches','scoped_batches'),

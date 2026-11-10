@@ -1353,6 +1353,21 @@ export const injectionMaterialRequests = sqliteTable("injection_material_request
 ]);
 
 
+export const injectionMaterialAllocations = sqliteTable('injection_material_allocations',{
+ id:text('id').primaryKey().notNull(),
+ workflowRecordId:text('workflow_record_id').notNull().references(()=>workflowRecords.id),
+ requestId:text('request_id').notNull().references(()=>injectionMaterialRequests.id),
+ revisionNo:integer('revision_no').notNull(),quantityDeltaKg:real('quantity_delta_kg').notNull(),
+ materialItemId:text('material_item_id').notNull(),materialLot:text('material_lot').notNull().default(''),
+ createdByUserId:text('created_by_user_id').notNull(),createdByName:text('created_by_name').notNull(),
+ createdAt:text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+},table=>[
+ uniqueIndex('idx_injection_material_allocation_revision').on(table.workflowRecordId,table.requestId,table.revisionNo),
+ index('idx_injection_material_allocations_request').on(table.requestId,table.workflowRecordId),
+ check('injection_material_allocation_revision_nonnegative',sql`${table.revisionNo}>=0`),
+ check('injection_material_allocation_delta_nonzero',sql`${table.quantityDeltaKg}<>0`),
+]);
+
 export const purchaseCleanroomCustody=sqliteTable('purchase_cleanroom_custody',{
  receiptLineId:text('receipt_line_id').primaryKey().notNull().references(()=>purchaseReceiptLines.id),
  sourceWarehouseId:text('source_warehouse_id').notNull().references(()=>warehouses.id),

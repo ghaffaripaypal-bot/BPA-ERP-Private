@@ -7,6 +7,7 @@ import {injectionPlanDate} from './injection-plan-input.mjs';
 import {latinDigits} from './production-period.mjs';
 import {injectionOperationDetails} from './injection-daily-details.mjs';
 import {injectionOutputRevisionStatements} from './injection-output-stock.mjs';
+import {injectionMaterialRevisionStatements} from './injection-material-fifo.mjs';
 
 const fail=(message,status=400)=>{throw new ProductionRevisionError(message,status);};
 
@@ -35,16 +36,20 @@ export async function editInjectionStats(d1,user,input,commit) {
  const releases=(await d1.prepare("SELECT * FROM quality_releases WHERE source_record_id=? AND source_type IN ('injection','injection_scrap') ORDER BY id").bind(before.id).all()).results;
  const structural=after.accepted_count!==before.accepted_count||after.scrap_count!==before.scrap_count;
  const invalidatedInspectionIds=structural?(await d1.prepare("SELECT id FROM qc_inspections WHERE source_release_id IN (SELECT id FROM quality_releases WHERE source_record_id=? AND source_type IN ('injection','injection_scrap'))").bind(before.id).all()).results.map(r=>r.id):[];
+ const delta=after.material_kg-Number(before.material_kg);
+ const allocation=Math.abs(delta)>1e-9?await injectionMaterialRevisionStatements(d1,before.injection_material_request_id,Number(before.material_kg),after.material_kg,before.id,Number(input.expectedRevision)+1,user):null;
+ if(allocation)after.material_lot=allocation.allocations.length===1?allocation.pool.find(row=>row.id===allocation.allocations[0].requestId)?.materialLot||'':'';
  const statements=revisionStatements(d1,user,'workflow',{...before,invalidatedInspectionIds,releases,operationDetails:storedDetails?.details_json||'{}'},{...after,operationDetails:JSON.stringify(nextDetails)},input);
  statements.push(...await injectionOutputRevisionStatements(d1,user,before,after));
  statements.push(d1.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES(?,'production',?) ON CONFLICT(record_id) DO UPDATE SET details_json=excluded.details_json").bind(before.id,JSON.stringify(nextDetails)));
  statements.push(fence(d1,"EXISTS(SELECT 1 FROM workflow_records WHERE id=? AND form_type='injection' AND created_by_user_id=? AND created_at=? AND julianday('now')>=julianday(created_at) AND julianday('now')<julianday(created_at)+1)",[before.id,user.id,before.created_at]));
- const delta=after.material_kg-Number(before.material_kg);
  if(Math.abs(delta)>1e-9){
+  if(allocation){statements.push(...allocation.statements);}else{
   const material=await d1.prepare('SELECT * FROM injection_material_requests WHERE id=?').bind(before.injection_material_request_id).first();
   if(!material||!['delivered','in_use','consumed'].includes(material.status))fail('درخواست مواد مرتبط قابل اصلاح نیست؛ ابتدا سند تحویل بررسی شود.',409);
   const consumed=Number(material.consumed_kg)+delta;if(consumed< -1e-8||consumed>Number(material.delivered_kg)+1e-8)fail('مصرف اصلاح‌شده از ماندهٔ مواد تحویل‌شده بیشتر است.',409);
   statements.push(fence(d1,'EXISTS(SELECT 1 FROM injection_material_requests WHERE id=? AND consumed_kg=? AND delivered_kg=? AND status=?)',[material.id,material.consumed_kg,material.delivered_kg,material.status]),d1.prepare("UPDATE injection_material_requests SET consumed_kg=ROUND(MAX(0,consumed_kg+?),9),status=CASE WHEN consumed_kg+?>=delivered_kg THEN 'consumed' WHEN consumed_kg+?>0 THEN 'in_use' ELSE 'delivered' END WHERE id=?").bind(delta,delta,delta,material.id));
+  }
  }
  statements.push(fence(d1,"(SELECT COUNT(*) FROM quality_releases WHERE source_record_id=? AND source_type IN ('injection','injection_scrap'))=?",[before.id,releases.length]));
  for(const release of releases){
@@ -71,6 +76,6 @@ export async function editInjectionStats(d1,user,input,commit) {
    statements.push(d1.prepare("INSERT INTO quality_releases(id,release_no,source_type,source_record_id,target_warehouse_id,item_name,unit,quantity,lot_number,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,'عدد',?,?,?,?)").bind('QRL-'+crypto.randomUUID(),'QC-'+crypto.randomUUID(),type,before.id,warehouse.id,type==='injection'?itemName:itemName+' - ضایعات',quantity,lot,user.id,user.displayName));
   }
  }
- statements.push(d1.prepare('UPDATE workflow_records SET total_count=?,accepted_count=?,scrap_count=?,material_kg=?,cycle_seconds=?,work_date=?,start_time=?,end_time=?,notes=?,color_name=? WHERE id=?').bind(after.total_count,after.accepted_count,after.scrap_count,after.material_kg,after.cycle_seconds,after.work_date,after.start_time,after.end_time,after.notes,after.color_name,before.id));
+ statements.push(d1.prepare('UPDATE workflow_records SET total_count=?,accepted_count=?,scrap_count=?,material_kg=?,material_lot=?,cycle_seconds=?,work_date=?,start_time=?,end_time=?,notes=?,color_name=? WHERE id=?').bind(after.total_count,after.accepted_count,after.scrap_count,after.material_kg,after.material_lot,after.cycle_seconds,after.work_date,after.start_time,after.end_time,after.notes,after.color_name,before.id));
  await commit(statements,{id:before.id});return before.id;
 }

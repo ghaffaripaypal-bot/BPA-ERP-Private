@@ -8,6 +8,7 @@ import {purchaseCustodyTables,purchaseCustodyGroup,validatePurchaseCustodySnapsh
 import {purchaseReceiptState,purchaseReceiptOriginalLines} from './purchase-receipts.mjs';
 import {prepareInjectionOutputBackup,injectionOutputRestoreKeys,injectionOutputRestoreStaging} from './injection-output-backup.mjs';
 import {prepareForcepsDefectBackup} from './forceps-defect-backup.mjs';
+import {prepareInjectionMaterialBackup} from './injection-material-fifo-backup.mjs';
 export class BackupValidationError extends Error {}
 const invalid = message => { throw new BackupValidationError(message); };
 const quote = name => { if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) invalid('نام جدول یا ستون معتبر نیست.'); return `"${name}"`; };
@@ -80,6 +81,7 @@ function validateReceiptSnapshot(data){
 
 /** Produce a single transaction plan. The caller adds token consumption and audit in the same batch. */
 export async function prepareBackupRestore(d1, target, current, allowed) {
+  target=await prepareInjectionMaterialBackup(d1,target,current,allowed,invalid);
   // Older snapshots predate the optional softener field. Preserve the
   // unknown state without silently erasing any value recorded since then.
   if(allowed.includes('injection_material_requests')&&Array.isArray(target?.data?.injection_material_requests)&&Array.isArray(current?.data?.injection_material_requests)){
