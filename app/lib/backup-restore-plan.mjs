@@ -80,6 +80,16 @@ function validateReceiptSnapshot(data){
 
 /** Produce a single transaction plan. The caller adds token consumption and audit in the same batch. */
 export async function prepareBackupRestore(d1, target, current, allowed) {
+  // Older snapshots predate the optional softener field. Preserve the
+  // unknown state without silently erasing any value recorded since then.
+  if(allowed.includes('injection_material_requests')&&Array.isArray(target?.data?.injection_material_requests)&&Array.isArray(current?.data?.injection_material_requests)){
+    const rows=target.data.injection_material_requests,missing=rows.filter(row=>row&&typeof row==='object'&&!Object.hasOwn(row,'softener_weight_grams'));
+    if(!rows.length&&current.data.injection_material_requests.some(row=>row?.softener_weight_grams!=null))invalid('بازیابی خالی، مقادیر ثبت‌شدهٔ نرم‌کننده را پوشش نمی‌دهد؛ تطبیق پشتیبان لازم است.');
+    if(missing.length){
+      if(missing.length!==rows.length||current.data.injection_material_requests.some(row=>row?.softener_weight_grams!=null))invalid('بازیابی نسخهٔ قدیمی، مقادیر ثبت‌شدهٔ نرم‌کننده را پوشش نمی‌دهد؛ تطبیق پشتیبان لازم است.');
+      target={...target,data:{...target.data,injection_material_requests:rows.map(row=>({...row,softener_weight_grams:null}))}};
+    }
+  }
   target=await prepareForcepsDefectBackup(d1,target,current,allowed,invalid);
   target=await prepareAssemblyModuleBackup(d1,target,current,allowed,invalid);
   target=await prepareFinanceCounterpartyBackup(d1,target,allowed,invalid);

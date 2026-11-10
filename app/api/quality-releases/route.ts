@@ -162,7 +162,8 @@ export async function POST(request: Request) {
       const catalogs = injectionPin ? {results:[{id:injectionPin.catalogId}]} : readyPin ? {results:[{id:readyPin.catalog.id}]} : await d1.prepare("SELECT id FROM inventory_catalog WHERE name = ? AND base_unit = ? AND is_active = 1 LIMIT 2").bind(current.itemName, current.unit).all<{ id: string }>();
       if (catalogs.results.length > 1) return Response.json({ error: "نگاشت کالای این بچ چندمعناست؛ ابتدا شناسنامه کالای مرجع را مشخص کنید." }, { status: 409 });
       const catalogId = catalogs.results[0]?.id || "";
-      const existing = await d1.prepare("SELECT id FROM inventory_items WHERE warehouse_id = ? AND item_name = ? AND lot_number = ? AND unit = ? AND COALESCE(catalog_item_id, '') = ? LIMIT 1").bind(current.targetWarehouseId, current.itemName, current.lotNumber, current.unit, catalogId || "").first<{ id: string }>();
+      const separateUnlottedInjection=injectionPin?.separateUnlottedBatch||(current.rawSourceType==='injection_scrap'&&current.lotNumber==='');
+      const existing = separateUnlottedInjection ? null : await d1.prepare("SELECT id FROM inventory_items WHERE warehouse_id = ? AND item_name = ? AND lot_number = ? AND unit = ? AND COALESCE(catalog_item_id, '') = ? LIMIT 1").bind(current.targetWarehouseId, current.itemName, current.lotNumber, current.unit, catalogId || "").first<{ id: string }>();
       const itemId = existing?.id || `ITEM-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
       const date = String(payload.receiptDate||jalaliToday()).trim();
       const dateError=actualDateError(date);if(dateError)return Response.json({error:dateError},{status:400});

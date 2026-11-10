@@ -255,6 +255,7 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
           colorName: form.get("colorName"),
           colorCode: form.get("colorCode"),
           colorWeightGrams: form.get("colorWeightGrams"),
+          softenerWeightGrams: form.get("softenerWeightGrams"),
           dryingTemperature: form.get("dryingTemperature"),
           dryingDurationHours: form.get("dryingDurationHours"),
           notes: form.get("notes"),
@@ -451,6 +452,10 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
               وزن رنگ (گرم)
               <NumericInput name="colorWeightGrams" type="number" min="0" step="any" />
             </label>
+            <label htmlFor="injection-request-softener-grams">
+              وزن نرم‌کننده (گرم)
+              <NumericInput id="injection-request-softener-grams" name="softenerWeightGrams" type="number" min="0" step="any" />
+            </label>
             <label>
               درصد نسبت به وزن مادهٔ درخواستی
               <output aria-label="درصد نسبت به وزن مادهٔ درخواستی">{colorPercent===undefined?'—':`${formatLocalNumber(colorPercent)}٪`}</output>
@@ -515,6 +520,7 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
                   </td>
                   <td>
                     {row.colorType || "—"} {row.colorName || ""}
+                    {row.softenerWeightGrams!=null&&<small className="table-subline">نرم‌کننده درخواستی: {formatNumber(row.softenerWeightGrams)} گرم</small>}
                     <small className="table-subline">رنگ تحویلی: {row.deliveredColorGrams==null?"نامشخص":`${formatNumber(row.deliveredColorGrams)} گرم`}</small>
                     {row.deliveredColorItemId&&<small className="table-subline">{row.deliveredColorName} · Lot {row.deliveredColorLot||"—"}</small>}
                     <small className="table-subline">

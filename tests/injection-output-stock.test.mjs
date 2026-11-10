@@ -50,6 +50,41 @@ async function create(f,p=payload(),key=crypto.randomUUID()){const r=await post(
 const good=id=>ctx.sql.prepare("SELECT * FROM quality_releases WHERE source_record_id=? AND source_type='injection'").get(id);
 const receive=(f,id)=>{ctx.user=keeper;return post(f.quality,{action:'receive',id,receiptDate:todayInTehran()});};
 
+test('injection records without a physical output lot retain separate batch identities and idempotent handoff',async()=>{
+ const f=await fixture(),key=crypto.randomUUID(),input={...payload(),outputLotNumber:''};
+ const first=await create(f,input,key),replay=await create(f,input,key);assert.equal(first.id,replay.id);
+ const second=await create(f,input);assert.notEqual(first.id,second.id);
+ const sources=f.sql.prepare("SELECT id,lot_number FROM inventory_items WHERE warehouse_id='INJ' ORDER BY id").all();
+ assert.equal(sources.length,2);assert.ok(sources.every(s=>s.lot_number===''));
+ assert.ok(f.sql.prepare("SELECT lot_number FROM quality_releases WHERE source_type='injection_scrap'").all().every(x=>x.lot_number===''));
+ for(const id of [first.id,second.id]){const q=good(id);assert.equal(q.lot_number,'');assert.equal((await receive(f,q.id)).status,200);ctx.user=injector;}
+ const destinations=f.sql.prepare("SELECT id,lot_number,current_qty FROM inventory_items WHERE warehouse_id='CLEAN' ORDER BY id").all();
+ assert.equal(destinations.length,2);assert.ok(destinations.every(x=>x.lot_number===''&&x.current_qty===8));
+ const handoffs=f.sql.prepare('SELECT workflow_record_id FROM injection_output_handoffs ORDER BY workflow_record_id').all();assert.equal(handoffs.length,2);
+ f.sql.exec("UPDATE warehouses SET keeper_user_id='usr-vahedi' WHERE id='MILL'");
+ for(const id of [first.id,second.id]){const scrap=f.sql.prepare("SELECT id FROM quality_releases WHERE source_record_id=? AND source_type='injection_scrap'").get(id);const response=await receive(f,scrap.id);assert.equal(response.status,200,await response.clone().text());}
+ const scrapStocks=f.sql.prepare("SELECT id,lot_number,current_qty FROM inventory_items WHERE warehouse_id='MILL'").all();assert.equal(scrapStocks.length,2);assert.ok(scrapStocks.every(s=>s.lot_number===''&&s.current_qty===2));
+ const snapshot=await (await backupEngine()).createBackupSnapshot(f.db,'آزمون');const plan=await prepareBackupRestore(f.db,snapshot,snapshot,snapshot.tables);assert.ok(plan.statements.length>0);
+});
+
+test('unlotted new batch can gain scrap through revision while preserving source identity and existing lots',async()=>{
+ const f=await fixture(),initial={...payload(),outputLotNumber:'',acceptedCount:10,scrapCount:0};
+ const r=await create(f,initial),key=crypto.randomUUID(),input={action:'update',id:r.id,expectedRevision:0,reason:'اصلاح شمارش',acceptedCount:8,scrapCount:2};
+ let response=await post(f.workflow,input,key);assert.equal(response.status,200,await response.clone().text());
+ const scrap=f.sql.prepare("SELECT lot_number,quantity FROM quality_releases WHERE source_record_id=? AND source_type='injection_scrap'").get(r.id);
+ assert.deepEqual({...scrap},{lot_number:'',quantity:2});assert.equal(balance('WH-INJECTION'),8);
+ response=await post(f.workflow,input,key);assert.equal(response.status,200);assert.equal(balance('WH-INJECTION'),8);
+ const old=await create(f,{...payload(),outputLotNumber:'OWNER-LOT'});assert.equal(good(old.id).lot_number,'OWNER-LOT');
+});
+
+test('concurrent receipt of one unlotted batch cannot credit twice',async()=>{
+ const f=await fixture(),r=await create(f,{...payload(),outputLotNumber:''}),q=good(r.id);
+ const responses=await Promise.all([receive(f,q.id),receive(f,q.id)]);
+ assert.ok(responses.some(x=>x.status===200));assert.ok(responses.every(x=>[200,409].includes(x.status)));
+ assert.equal(balance('WH-CLEAN'),8);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM injection_output_handoffs').get().n,1);
+ assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM inventory_movements WHERE reference_no=? AND warehouse_id='CLEAN'").get(q.release_no).n,1);
+});
+
 test('new daily report credits canonical injection stock once, leaves cleanroom pending and raw consumption unchanged',async()=>{
  const f=await fixture(),key=crypto.randomUUID(),record=await create(f,payload(),key);
  assert.equal(balance('WH-INJECTION'),8);assert.equal(balance('WH-CLEAN'),0);assert.equal(balance('WH-RAW'),100);

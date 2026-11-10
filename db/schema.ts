@@ -1327,6 +1327,7 @@ export const injectionMaterialRequests = sqliteTable("injection_material_request
   colorCode: text("color_code").notNull().default(""),
   colorWeightKg: real("color_weight_kg").notNull().default(0),
   colorPercent: real("color_percent").notNull().default(0),
+  softenerWeightGrams: real("softener_weight_grams"),
   dryingTemperature: real("drying_temperature").notNull().default(0),
   dryingDurationMinutes: integer("drying_duration_minutes").notNull().default(0),
   deliveredColorGrams: real("delivered_color_grams"),
@@ -1348,6 +1349,7 @@ export const injectionMaterialRequests = sqliteTable("injection_material_request
 }, (table) => [
   index("idx_injection_material_requests_status_date").on(table.status, table.requestDate),
   index("idx_injection_material_requests_material").on(table.materialItemId, table.materialLot),
+  check('injection_softener_nonnegative',sql`${table.softenerWeightGrams} IS NULL OR ${table.softenerWeightGrams} >= 0`),
 ]);
 
 

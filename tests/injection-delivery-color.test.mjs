@@ -97,6 +97,17 @@ test('new material request derives color percent from Persian gram input and pre
   assert.equal(qty('color'), 2);
 });
 
+test('softener grams are independent of color and legacy requests remain unspecified', async () => {
+  const api=await setup();
+  db.exec("INSERT INTO master_definitions(id,category,code,name,is_active) VALUES('mold-test','mold','M1','قالب آزمون',1)");
+  const create={action:'create',machineCode:'M',moldCode:'M1',materialItemId:'mat',requestedKg:'۵',colorType:'پیگمنت',colorWeightGrams:'۲۵',softenerWeightGrams:'۱۲۵٫۵'};
+  const response=await post(api,create);assert.equal(response.status,201,await response.clone().text());
+  const rows=(await response.json()).requests,saved=rows.find(x=>x.id!=='req'),legacy=rows.find(x=>x.id==='req');
+  assert.equal(saved.colorType,'پیگمنت');assert.equal(saved.colorWeightKg,0.025);assert.equal(saved.softenerWeightGrams,125.5);assert.equal(legacy.softenerWeightGrams,null);
+  assert.equal(qty('mat'),10000);assert.equal(qty('color'),2);assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+  for(const invalid of ['-1','abc',true,null,'1e400'])assert.equal((await post(api,{...create,softenerWeightGrams:invalid})).status,400,String(invalid));
+});
+
 test('new gram input rejects invalid values before writes and accepts an optional blank', async () => {
   const api = await setup();
   db.exec("INSERT INTO master_definitions(id,category,code,name,is_active) VALUES('mold-test','mold','M1','قالب آزمون',1)");

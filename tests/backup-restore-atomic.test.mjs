@@ -35,6 +35,16 @@ test('backup snapshot reads every operational table within one transaction and e
   const d1=setup();const snapshot=await engine.createBackupSnapshot(d1,'test');
   assert.equal(batches,1);assert.deepEqual(snapshot.tables,['child','parent']);assert.equal(snapshot.schemaVersion,57);assert.ok(!JSON.stringify(snapshot).includes('test-only-secret'));
 });
+test('legacy injection request snapshots retain unknown softener and cannot erase newer values',async()=>{
+ const d1=setup(true);database.exec("INSERT INTO injection_material_requests(id,request_no,request_date,machine_code,material_item_id,material_name,requested_kg,requested_by_user_id,requested_by_name) VALUES('REQ-OLD','R1','1405/08/19','M','MAT','مواد',1,'U','نام')");
+ let current=await engine.createBackupSnapshot(d1,'test'),target=structuredClone(current);delete target.data.injection_material_requests[0].softener_weight_grams;
+ const plan=await prepareBackupRestore(d1,target,current,current.tables);await d1.batch(plan.statements);
+ assert.equal(database.prepare('SELECT softener_weight_grams AS n FROM injection_material_requests').get().n,null);
+ database.prepare('UPDATE injection_material_requests SET softener_weight_grams=25 WHERE id=?').run('REQ-OLD');current=await engine.createBackupSnapshot(d1,'test');
+ await assert.rejects(prepareBackupRestore(d1,target,current,current.tables),/نرم‌کننده/);assert.equal(database.prepare('SELECT softener_weight_grams AS n FROM injection_material_requests').get().n,25);
+ const emptyTarget=structuredClone(target);emptyTarget.data.injection_material_requests=[];
+ await assert.rejects(prepareBackupRestore(d1,emptyTarget,current,current.tables),/نرم‌کننده/);assert.equal(database.prepare('SELECT softener_weight_grams AS n FROM injection_material_requests').get().n,25);
+});
 test('valid parent and child restore is one transaction and preserves protected users',async()=>{
   const d1=setup();const current=await engine.createBackupSnapshot(d1,'test');const target=structuredClone(current);
   target.data.parent[0].value='old';target.data.child[0].value='old-child';

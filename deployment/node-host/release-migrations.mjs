@@ -41,6 +41,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0121-api-v1-scopes',file:'0121_api_v1_scopes.sql',source:'0046_api_v1_scopes.sql',mode:'publisher'},
  {id:'0122-access-operations',file:'0122_access_operations.sql',mode:'publisher'},
  {id:'0123-assembly-module-definitions',file:'0123_assembly_module_definitions.sql',mode:'publisher'},
+ {id:'0124-injection-request-softener',file:'0124_injection_request_softener.sql',mode:'publisher'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 async function apply(database,migrations,sqlDirectory=defaultDirectory){
@@ -62,6 +63,15 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
     if(migration.id==='0097-production-record-modes')for(const table of ['module_records','workflow_records']){
      if(database.prepare(`PRAGMA table_info(${table})`).all().some(column=>column.name==='record_mode'))
       executable=executable.replace(new RegExp(`ALTER TABLE ${table} ADD COLUMN record_mode[^;]+;`),'');
+    }
+    if(migration.id==='0124-injection-request-softener'){
+     const column=database.prepare('PRAGMA table_info(injection_material_requests)').all().find(c=>c.name==='softener_weight_grams');
+     if(column){
+      const definition=database.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='injection_material_requests'").get()?.sql||'';
+      const normalized=definition.replace(/["\s]/g,'').replace(/injection_material_requests\./gi,'').toLowerCase();
+      if(column.type!=='REAL'||column.notnull!==0||column.dflt_value!==null||column.pk!==0||!normalized.includes('softener_weight_gramsisnullorsoftener_weight_grams>=0'))throw Error('INJECTION_SOFTENER_SCHEMA_MISMATCH');
+      executable=executable.replace(/ALTER TABLE injection_material_requests ADD COLUMN softener_weight_grams[^;]+;/,'');
+     }
     }
     if(migration.id==='0107-password-policy-rollout')for(const table of ['factory_users','app_sessions']){
      const column=database.prepare(`PRAGMA table_info(${table})`).all().find(c=>c.name==='password_policy_version');

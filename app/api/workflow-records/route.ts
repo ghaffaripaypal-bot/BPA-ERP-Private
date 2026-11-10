@@ -619,8 +619,8 @@ export async function POST(request: Request) {
       const outputItemName = text("outputItemName");
       outputLotNumber = text("outputLotNumber");
       injectionMaterialRequestId = text("injectionMaterialRequestId");
-      if (!injectionMaterialRequestId || materialKg <= 0 || !outputItemName || !outputLotNumber) {
-        return Response.json({ error: "برای ثبت تزریق، درخواست مواد تحویل‌شده، مقدار مصرف، قطعه سالم و Lot خروجی الزامی است." }, { status: 400 });
+      if (!injectionMaterialRequestId || materialKg <= 0 || !outputItemName) {
+        return Response.json({ error: "برای ثبت تزریق، درخواست مواد تحویل‌شده، مقدار مصرف و قطعه سالم الزامی است." }, { status: 400 });
       }
       injectionMaterial = await d1.prepare(`SELECT i.id, i.warehouse_id as warehouseId, i.item_name as itemName, i.unit, i.supplier,
         i.lot_number as lotNumber, (r.delivered_kg - r.consumed_kg) as currentQty,
@@ -725,7 +725,7 @@ export async function POST(request: Request) {
         VALUES (?, ?, ?, ?, ?, ?, 'عدد', ?, ?, ?, ?)`).bind(
         `QRL-${crypto.randomUUID().slice(0, 10).toUpperCase()}`, `QC-${String(Date.now()).slice(-8)}-${crypto.randomUUID().slice(0, 3).toUpperCase()}`,
         formType === "injection" ? "injection_scrap" : "production_scrap", id, scrapWarehouse.id,
-        `${text("outputItemName") || text("productName")} - ضایعات`, scrapCount, outputLotNumber || actualMaterialLot, user.id, user.displayName,
+        `${text("outputItemName") || text("productName")} - ضایعات`, scrapCount, outputLotNumber, user.id, user.displayName,
       ));
     }
     if (formType === "production") {

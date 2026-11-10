@@ -32,7 +32,7 @@ function movement(db,user,{id,warehouseId,itemId,itemName,quantity,lot,date,refe
 /** New reports fail closed until the additive receipt schema and exact master are installed. */
 export async function injectionOutputCreateStatements(db,user,{workflowId,requestId,itemName,lot,quantity,date}){
  if(!await installed(db))fail('ساختار رسید تولید تزریق آماده نیست؛ ثبت انجام نشد.');
- if(!count(quantity)||quantity<=0||!lot)fail('تعداد سالم خروج تزریق باید عدد صحیح بیشتر از صفر و Lot معتبر باشد.');
+ if(!count(quantity)||quantity<=0||typeof lot!=='string')fail('تعداد سالم خروج تزریق باید عدد صحیح بیشتر از صفر باشد.');
  const warehouse=await custody(db);
  const linked=await db.prepare(`SELECT s.catalog_item_id FROM injection_material_program_links m JOIN injection_supply_links s ON s.program_row_id=m.program_row_id WHERE m.request_id=?`).bind(requestId).first();
  const candidates=(await db.prepare(`SELECT id,name,base_unit FROM inventory_catalog WHERE is_active=1 AND base_unit='عدد' AND ${linked?'id=?':'name=?'} LIMIT 2`).bind(linked?.catalog_item_id||itemName).all()).results;
@@ -91,7 +91,7 @@ export async function injectionOutputReceiptPin(db,current){
  const r=await receipt(db,current.sourceRecordId);if(!r)return null;validReceipt(r);
  if(r.current_qty!==Number(r.quantity))fail('ماندهٔ همین رسید تزریق با تولید ثبت‌شده برابر نیست؛ پیش از انتقال، سند اصلاحی مرتبط را بررسی کنید.');
  if(r.item_name!==current.itemName||r.lot_number!==current.lotNumber||current.unit!=='عدد'||Number(r.quantity)!==Number(current.quantity))fail('بچ دریافت با رسید انبار تزریق تطابق ندارد.');
- return {catalogId:r.catalog_item_id,destinationFence(itemId){return fence(db,`(SELECT COUNT(*) FROM inventory_items WHERE warehouse_id=? AND catalog_item_id=? AND item_name=? AND unit='عدد' AND lot_number=?)=?
+ return {catalogId:r.catalog_item_id,separateUnlottedBatch:r.lot_number==='',destinationFence(itemId){if(r.lot_number==='')return db.prepare('SELECT 1 AS separate_unlotted_batch');return fence(db,`(SELECT COUNT(*) FROM inventory_items WHERE warehouse_id=? AND catalog_item_id=? AND item_name=? AND unit='عدد' AND lot_number=?)=?
  AND NOT EXISTS(SELECT 1 FROM inventory_items WHERE warehouse_id=? AND catalog_item_id=? AND item_name=? AND unit='عدد' AND lot_number=? AND id<>?)`,
  [current.targetWarehouseId,r.catalog_item_id,r.item_name,r.lot_number,itemId?1:0,current.targetWarehouseId,r.catalog_item_id,r.item_name,r.lot_number,itemId]);},async statements(user,{quantity,scrap,date}){
   if(user.id!=='usr-vahedi')throw new InjectionOutputError('انتقال این تولید فقط برای واحدی فعال است.',403);

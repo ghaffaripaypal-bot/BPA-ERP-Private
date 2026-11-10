@@ -10,7 +10,7 @@ const fields = `SELECT id, request_no as requestNo, request_date as requestDate,
   mold_code as moldCode, part_name as partName, material_item_id as materialItemId, material_name as materialName,
   material_lot as materialLot, requested_kg as requestedKg, approved_kg as approvedKg, delivered_kg as deliveredKg,
   consumed_kg as consumedKg, delivered_color_grams as deliveredColorGrams, delivered_color_item_id as deliveredColorItemId, delivered_color_name as deliveredColorName, delivered_color_lot as deliveredColorLot, delivery_request_key as deliveryRequestKey, delivery_user_id as deliveryUserId, delivery_original_kg as deliveryOriginalKg, color_type as colorType, color_name as colorName, color_code as colorCode,
-  color_weight_kg as colorWeightKg, color_percent as colorPercent, drying_temperature as dryingTemperature, drying_duration_minutes as dryingDurationMinutes,
+  color_weight_kg as colorWeightKg, color_percent as colorPercent, softener_weight_grams as softenerWeightGrams, drying_temperature as dryingTemperature, drying_duration_minutes as dryingDurationMinutes,
   status, notes, requested_by_name as requestedByName, approved_by_name as approvedByName, approved_at as approvedAt,
   delivered_by_name as deliveredByName, delivered_at as deliveredAt, created_at as createdAt,
   (SELECT program_row_id FROM injection_material_program_links WHERE request_id=injection_material_requests.id) as programRowId,
@@ -95,14 +95,18 @@ export async function POST(request: Request) {
         ? injectionRequestColor(requestedKg, payload.colorWeightGrams)
         : {colorWeightKg: amount(payload, "colorWeightKg"), colorPercent: amount(payload, "colorPercent")};
       if (!color) return Response.json({error: "وزن رنگ به گرم باید عدد معتبر و نامنفی باشد."}, {status:400});
+      const rawSoftener=payload.softenerWeightGrams;
+      const hasSoftener=rawSoftener!==undefined&&rawSoftener!=='';
+      if(hasSoftener&&(!['number','string'].includes(typeof rawSoftener)||!String(rawSoftener).trim()||!Number.isFinite(inputNumber(rawSoftener))||inputNumber(rawSoftener)<0))return Response.json({error:'وزن نرم‌کننده به گرم باید عدد معتبر و نامنفی باشد.'},{status:400});
+      const softenerWeightGrams=hasSoftener?inputNumber(rawSoftener):null;
       const id = `IMR-${crypto.randomUUID().slice(0, 10).toUpperCase()}`; const requestNo = `MR-${String(Date.now()).slice(-9)}`;
       const insert=d1.prepare(`INSERT INTO injection_material_requests (id, request_no, request_date, machine_code, mold_code,
         part_name, material_item_id, material_name, material_lot, requested_kg, color_type, color_name, color_code,
-        color_weight_kg, color_percent, drying_temperature, drying_duration_minutes, notes, requested_by_user_id, requested_by_name)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, requestNo,
+        color_weight_kg, color_percent, softener_weight_grams, drying_temperature, drying_duration_minutes, notes, requested_by_user_id, requested_by_name)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, requestNo,
         value(payload, "requestDate"), value(payload, "machineCode"), mold.code, mold.name,
         materialItemId, material.itemName, material.lotNumber, requestedKg, value(payload, "colorType"), value(payload, "colorName"),
-        value(payload, "colorCode"), color.colorWeightKg, color.colorPercent,
+        value(payload, "colorCode"), color.colorWeightKg, color.colorPercent, softenerWeightGrams,
         amount(payload, "dryingTemperature"), dryingMinutes, value(payload, "notes"), user.id, user.displayName);
       await d1.batch([...(program?[...injectionSourceOrderGuards(d1,[program.id]),d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_weekly_plans WHERE id=? AND status IN ('approved','in_progress') AND machine_code=? AND mold_code=?) THEN 1 ELSE json('INJECTION_SUPPLY_CONFLICT') END").bind(program.id,program.machine_code,program.mold_code)]:[]),insert,...(program?[d1.prepare('INSERT INTO injection_material_program_links(request_id,program_row_id,created_by_user_id,created_by_name) VALUES(?,?,?,?)').bind(id,program.id,user.id,user.displayName)]:[])]);
     } else {

@@ -63,10 +63,10 @@ export async function editInjectionStats(d1,user,input,commit) {
   let identity={};try{identity=JSON.parse((await d1.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').bind(before.id).first())?.details_json||'{}');}catch{}
   const good=releases.find(r=>r.source_type==='injection'),scrap=releases.find(r=>r.source_type==='injection_scrap');
   const itemName=identity.outputItemName||good?.item_name||(scrap?.item_name.endsWith(' - ضایعات')?scrap.item_name.slice(0,-' - ضایعات'.length):'');
-  const lot=identity.outputLotNumber||good?.lot_number||scrap?.lot_number;
+  const lot=identity.outputLotNumber??good?.lot_number??scrap?.lot_number;
   for(const [type,quantity,code] of [['injection',after.accepted_count,'WH-CLEAN'],['injection_scrap',after.scrap_count,'WH-MILL']]){
    if(quantity<=0||releases.some(r=>r.source_type===type))continue;
-   if(!itemName||!lot)fail('هویت قطعه یا لات خروج قبلی روشن نیست؛ برای اصلاح تعداد، تطبیق سند لازم است.',409);
+   if(!itemName||typeof lot!=='string'||(!lot&&!Object.hasOwn(identity,'outputLotNumber')))fail('هویت قطعه یا لات خروج قبلی روشن نیست؛ برای اصلاح تعداد، تطبیق سند لازم است.',409);
    const warehouse=await d1.prepare('SELECT id FROM warehouses WHERE code=? AND is_active=1').bind(code).first();if(!warehouse)fail('انبار مقصد فعال برای بچ اصلاح‌شده پیدا نشد.',409);
    statements.push(d1.prepare("INSERT INTO quality_releases(id,release_no,source_type,source_record_id,target_warehouse_id,item_name,unit,quantity,lot_number,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,'عدد',?,?,?,?)").bind('QRL-'+crypto.randomUUID(),'QC-'+crypto.randomUUID(),type,before.id,warehouse.id,type==='injection'?itemName:itemName+' - ضایعات',quantity,lot,user.id,user.displayName));
   }

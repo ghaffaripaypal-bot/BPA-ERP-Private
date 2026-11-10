@@ -1190,6 +1190,7 @@ export type InjectionMaterialRequest = {
   colorName: string;
   colorCode: string;
   colorWeightKg: number;
+  softenerWeightGrams: number | null;
   colorPercent: number;
   dryingTemperature: number;
   dryingDurationMinutes: number;

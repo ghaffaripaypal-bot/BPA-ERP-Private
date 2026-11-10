@@ -680,11 +680,10 @@ export function FormsViewContent({
     if (
       formType === "injection" &&
       (!injectionMaterialRequestId ||
-        !injectionOutputItemName.trim() ||
-        !String(form.get("outputLotNumber") ?? "").trim())
+        !injectionOutputItemName.trim())
     ) {
       setError(
-        "ابتدا سند تحویل مواد از انبار را از فهرست انتخاب کنید؛ سپس نام قطعه و Lot خروجی را کامل کنید.",
+        "ابتدا سند تحویل مواد از انبار را از فهرست انتخاب کنید؛ سپس نام قطعه خروجی را کامل کنید.",
       );
       return;
     }
@@ -1086,7 +1085,7 @@ export function FormsViewContent({
           )}
           {formType === "injection" && (
             <>
-              <section className="notice" aria-label="راهنمای فرم تزریق"><h3>راهنمای ثبت فرم تزریق</h3><ol><li>سند مواد تحویل‌گرفته‌شده از انبار را با شماره، نام ماده یا Lot پیدا و انتخاب کنید.</li><li>دستگاه و قالب را بررسی کنید؛ برای پیدا کردن قالب، نام یا کد آن را جست‌وجو کنید.</li><li>وزن یک قطعه، کویتهٔ فعال و تعداد ضرب را وارد کنید تا مصرف مواد محاسبه شود؛ وزن راهگاه و دورریز اضافه را جدا بنویسید.</li><li>تعداد سالم و ضایعات، شیفت، Lot خروجی و در صورت وجود توقف‌ها را کامل و فرم را ثبت کنید.</li></ol></section>
+              <section className="notice" aria-label="راهنمای فرم تزریق"><h3>راهنمای ثبت فرم تزریق</h3><ol><li>سند مواد تحویل‌گرفته‌شده از انبار را با شماره، نام ماده یا Lot پیدا و انتخاب کنید.</li><li>دستگاه و قالب را بررسی کنید؛ برای پیدا کردن قالب، نام یا کد آن را جست‌وجو کنید.</li><li>وزن یک قطعه، کویتهٔ فعال و تعداد ضرب را وارد کنید تا مصرف مواد محاسبه شود؛ وزن راهگاه و دورریز اضافه را جدا بنویسید.</li><li>تعداد سالم و ضایعات، شیفت و در صورت وجود توقف‌ها را کامل و فرم را ثبت کنید.</li></ol></section>
               <p className="form-hint">«حوالهٔ تحویل‌شده» یعنی سند درخواست مواد تزریق که انبار، تحویل واقعی مواد آن را ثبت کرده است. این فهرست فقط تحویل‌های دارای ماندهٔ قابل مصرف را نشان می‌دهد؛ اگر فقط یک سند دارید، همان یک گزینه نمایش داده می‌شود. اگر فهرست خالی است، وضعیت تحویل مواد را با مسئول انبار بررسی کنید.</p>
               <label>جست‌وجوی مواد تحویل‌گرفته‌شده<input type="search" aria-label="جست‌وجوی مواد تحویل‌گرفته‌شده" value={injectionRequestSearch} onChange={event=>setInjectionRequestSearch(event.target.value)} placeholder="نام ماده، Lot، شماره حواله، دستگاه یا قالب"/></label>
               <div className="fields three">
@@ -1161,14 +1160,6 @@ export function FormsViewContent({
                       setInjectionOutputItemName(event.target.value)
                     }
                     placeholder="مثلاً کانولای 10D"
-                    required
-                  />
-                </label>
-                <label>
-                  Lot قطعه خروجی
-                  <input
-                    name="outputLotNumber"
-                    defaultValue={selectedPlan?.lotNumber || ""}
                     required
                   />
                 </label>
