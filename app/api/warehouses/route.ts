@@ -33,6 +33,22 @@ const selectMovements = `SELECT m.id, m.movement_type as movementType, m.warehou
   m.created_by_name as createdByName, m.created_at as createdAt FROM inventory_movements m
   JOIN warehouses w ON w.id = m.warehouse_id`;
 
+// A module can consume one item from several physical stock rows. Present its
+// single source document once, keeping every underlying movement available.
+// Unlinked records, reversals, different warehouses, dates, units and Lots do
+// not become one document merely because their names resemble one another.
+const moduleDocumentKey = `CASE WHEN m.movement_type='production_consume' AND m.quantity<0 AND m.reference_no<>''
+ AND EXISTS(SELECT 1 FROM module_records src WHERE src.id=m.reference_no)
+ AND EXISTS(SELECT 1 FROM inventory_items source JOIN inventory_catalog catalog ON catalog.id=source.catalog_item_id WHERE source.id=m.item_id AND source.catalog_item_id<>'')
+ THEN json_array('module',m.reference_no,m.warehouse_id,(SELECT source.catalog_item_id FROM inventory_items source WHERE source.id=m.item_id),m.item_name,m.unit,m.lot_number,m.movement_date,m.created_at,m.notes,m.created_by_user_id)
+ ELSE json_array('movement',m.id) END`;
+const groupedMovements = selectMovements
+ .replace('SELECT m.id,',`SELECT MIN(m.id) as id, COUNT(*) as movementCount,
+ json_group_array(json_object('id',m.id,'itemId',m.item_id,'quantity',m.quantity,'lotNumber',m.lot_number,'notes',m.notes)) as movementPartsJson,`)
+ .replace('m.item_id as itemId, m.item_name as itemName, m.unit, m.quantity,','MIN(m.item_id) as itemId, m.item_name as itemName, m.unit, SUM(m.quantity) as quantity,')
+ .replace('m.created_by_name as createdByName, m.created_at as createdAt','m.created_by_name as createdByName, MIN(m.created_at) as createdAt');
+const movementParts = (row: Record<string,unknown>) => {const {movementPartsJson,...rest}=row;return {...rest,movementParts:JSON.parse(String(movementPartsJson||'[]'))};};
+
 const historySortColumns = {
   type: "m.movement_type", date: "m.movement_date", warehouse: "w.name",
   item: "m.item_name", quantity: "m.quantity", lot: "m.lot_number",
@@ -53,13 +69,13 @@ async function readMovementHistory(d1: D1Database, user: AuthUser, url: URL) {
       AND a.user_id = ? AND a.can_view = 1))`;
   const scopeArgs = manager ? [] : [user.id, user.id];
   const {where,args} = warehouseLedgerPredicate(filters,scope,scopeArgs);
-  const total = await d1.prepare(`SELECT COUNT(*) as total FROM inventory_movements m JOIN warehouses w ON w.id = m.warehouse_id ${where}`)
+  const total = await d1.prepare(`SELECT COUNT(*) as total FROM (SELECT 1 FROM inventory_movements m JOIN warehouses w ON w.id = m.warehouse_id ${where} GROUP BY ${moduleDocumentKey})`)
     .bind(...args).first<{ total: number }>();
-  const rows = await d1.prepare(`${selectMovements.replace('SELECT m.id,', `SELECT ${warehouseLedgerTypeSql} as ledgerType, m.id,`)} ${where} ORDER BY ${sort === 'date' ? warehouseLedgerSortDateSql : sort === 'type' ? warehouseLedgerTypeSql : sortColumn} ${direction}, m.created_at ${direction}, m.id ${direction} LIMIT ? OFFSET ?`)
+  const rows = await d1.prepare(`${groupedMovements.replace('SELECT MIN(m.id)', `SELECT ${warehouseLedgerTypeSql} as ledgerType, MIN(m.id)`)} ${where} GROUP BY ${moduleDocumentKey} ORDER BY ${sort === 'date' ? warehouseLedgerSortDateSql : sort === 'type' ? warehouseLedgerTypeSql : sort === 'quantity' ? 'SUM(m.quantity)' : sortColumn} ${direction}, MIN(m.created_at) ${direction}, MIN(m.id) ${direction} LIMIT ? OFFSET ?`)
     .bind(...args, pageSize, page * pageSize).all();
   const revisionAfter=await d1.prepare('SELECT revision FROM operation_revision WHERE id=1').first<{revision:number}>();
   if(!revisionBefore||!revisionAfter||revisionBefore.revision!==revisionAfter.revision)throw Error('گردش انبار هم‌زمان تغییر کرد؛ دوباره تلاش کنید.');
-  return { movements: rows.results, total: Number(total?.total || 0), page, pageSize, snapshotRevision:Number(revisionAfter.revision) };
+  return { movements: rows.results.map(row=>movementParts(row as Record<string,unknown>)), total: Number(total?.total || 0), page, pageSize, snapshotRevision:Number(revisionAfter.revision) };
 }
 
 const defaultWarehouses = [
@@ -292,15 +308,15 @@ export async function GET(request: Request) {
       if (!permitted) return Response.json({ error: "برای مشاهده کاردکس این انبار دسترسی ندارید." }, { status: 403 });
       const catalogItem = await d1.prepare("SELECT id, code, name, base_unit as baseUnit FROM inventory_catalog WHERE id = ?").bind(catalogItemId).first();
       if (!catalogItem) return Response.json({ error: "کالای مرکزی پیدا نشد." }, { status: 404 });
-      const rows = await d1.prepare(`${selectMovements} JOIN inventory_items i ON i.id = m.item_id
+      const rows = await d1.prepare(`${groupedMovements} JOIN inventory_items i ON i.id = m.item_id
         WHERE i.catalog_item_id = ? AND (? = '' OR m.warehouse_id = ?)
-        ORDER BY m.created_at ASC, m.id ASC`).bind(catalogItemId, warehouseId, warehouseId).all<Record<string, unknown>>();
+        GROUP BY ${moduleDocumentKey} ORDER BY ${warehouseLedgerSortDateSql} ASC, MIN(m.created_at) ASC, MIN(m.id) ASC`).bind(catalogItemId, warehouseId, warehouseId).all<Record<string, unknown>>();
       let runningBalance = 0; let totalIn = 0; let totalOut = 0;
       const entries = rows.results.map((row) => {
         const outgoing = Number(row.quantity) < 0 || row.movementType === "out" || row.movementType === "count_adjustment_out" || row.movementType === "production_consume";
         const quantity = Math.abs(Number(row.quantity || 0)); if (outgoing) totalOut += quantity; else totalIn += quantity;
         runningBalance += outgoing ? -quantity : quantity;
-        return { ...row, incomingQty: outgoing ? 0 : quantity, outgoingQty: outgoing ? quantity : 0, runningBalance };
+        return { ...movementParts(row), incomingQty: outgoing ? 0 : quantity, outgoingQty: outgoing ? quantity : 0, runningBalance };
       }).reverse();
       const balance = await d1.prepare("SELECT COALESCE(SUM(current_qty), 0) as balance FROM inventory_items WHERE catalog_item_id = ? AND (? = '' OR warehouse_id = ?)").bind(catalogItemId, warehouseId, warehouseId).first<{ balance: number }>();
       const reconciliation=await d1.prepare(`SELECT i.id,i.item_name AS itemName,i.lot_number AS lotNumber,i.unit,i.current_qty AS currentQty,

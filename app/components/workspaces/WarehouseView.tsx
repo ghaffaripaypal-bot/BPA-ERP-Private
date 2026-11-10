@@ -2686,7 +2686,7 @@ export function WarehouseView({
                         </small>
                       </td>
                       <td>{row.createdByName}</td>
-                      <td>{row.notes || "—"}</td>
+                      <td>{row.notes || "—"}{(row.movementParts?.length||0)>1&&<details><summary>جزئیات {formatNumber(row.movementParts!.length)} گردش منبع</summary><ul>{row.movementParts!.map(part=><li key={part.id}><bdi dir="ltr">{part.id}</bdi> · {formatNumber(part.quantity)} {row.unit} · Lot {part.lotNumber||'ثبت نشده'}</li>)}</ul></details>}</td>
                     </tr>
                   ))
                 ) : (
@@ -2809,6 +2809,7 @@ export function WarehouseView({
         {historyDetail&&<section className="panel" aria-label="جزئیات گردش">
           <h3>جزئیات سند {historyDetail.referenceNo||historyDetail.id}</h3>
           <dl>{[['شناسه گردش',historyDetail.id],['انبار',historyDetail.warehouseName],['کالا',historyDetail.itemName],['مقدار',`${formatNumber(historyDetail.quantity)} ${historyDetail.unit}`],['تاریخ',historyDetail.movementDate],['Lot',historyDetail.lotNumber||'ثبت نشده'],['ثبت‌کننده',historyDetail.createdByName],['توضیحات',historyDetail.notes||'—']].map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
+          {(historyDetail.movementParts?.length||0)>1&&<details open><summary>گردش‌های منبع این سند</summary><ul>{historyDetail.movementParts!.map(part=><li key={part.id}><bdi dir="ltr">{part.id}</bdi> · {formatNumber(part.quantity)} {historyDetail.unit} · Lot {part.lotNumber||'ثبت نشده'}</li>)}</ul></details>}
           <button type="button" onClick={()=>{setHistoryDetail(null);historyDetailButton.current?.focus();}}>بستن جزئیات سند</button>
         </section>}
       </article>}

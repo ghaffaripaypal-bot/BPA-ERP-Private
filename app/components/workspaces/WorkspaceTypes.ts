@@ -592,6 +592,7 @@ export type InventoryCatalogItem = {
 
 export type InventoryMovement = {
   ledgerType?: "in"|"out"|"transfer"|"other";
+  movementParts?: {id:string;itemId:string;quantity:number;lotNumber:string;notes:string}[];
   id: string;
   movementType:
     | "in"
