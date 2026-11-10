@@ -294,6 +294,9 @@ export function FormsViewContent({
   >([]);
   const [injectionRequestSearch,setInjectionRequestSearch]=useState("");
   const [injectionOutputItemName, setInjectionOutputItemName] = useDraftState(`production-workflow:${formType}`, "injectionOutputItemName", "");
+  const [injectionOutputChoice,setInjectionOutputChoice]=useDraftState(`production-workflow:${formType}`, "injectionOutputChoice", {requestId:'',moldCode:'',id:''});
+  const [injectionOutputOptions,setInjectionOutputOptions]=useState<Record<string,{id:string;code:string;name:string}[]>>({});
+  const [injectionMultiMolds,setInjectionMultiMolds]=useState<string[]>([]);
   const [injectionWeightReset, setInjectionWeightReset] = useState(0);
   const [injectionMoldChoice,setInjectionMoldChoice]=useDraftState(`production-workflow:${formType}`, "injectionMoldChoice", {requestId:'',value:''});
   const [injectionCycleDraft,setInjectionCycleDraft]=useDraftState<{context:string;value:string}|null>(`production-workflow:${formType}`, "injectionCycleDraft", null);
@@ -447,6 +450,11 @@ export function FormsViewContent({
   const injectionProgramChoices=injectionMaterialRequests.filter(row=>row.materialWarehouseValid===1&&['delivered','in_use','consumed'].includes(row.status)&&materialPoolKey(row)===selectedPoolKey);
   const selectedPoolBalance=(injectionPools.get(selectedPoolKey)||[]).reduce((sum,row)=>sum+Number(row.deliveredKg)-Number(row.consumedKg),0);
   const selectedInjectionMold=injectionMoldChoice.requestId===injectionMaterialRequestId?injectionMoldChoice.value:selectedInjectionRequest?.moldCode||'';
+  const needsOutputChoice=Boolean(selectedInjectionRequest&&!selectedInjectionRequest.programRowId&&injectionMultiMolds.includes(selectedInjectionMold));
+  const currentOutputChoice=injectionOutputChoice.requestId===injectionMaterialRequestId&&injectionOutputChoice.moldCode===selectedInjectionMold?injectionOutputChoice.id:'';
+  const outputChoices=injectionOutputOptions[selectedInjectionMold]||[];
+  const singleOutput=selectedInjectionRequest&&!selectedInjectionRequest.programRowId&&!injectionMultiMolds.includes(selectedInjectionMold)&&outputChoices.length===1?outputChoices[0]:null;
+  const effectiveInjectionOutputName=singleOutput?.name||injectionOutputItemName;
   const injectionContext=JSON.stringify([injectionMaterialRequestId,selectedInjectionRequest?.partName||'',selectedInjectionMold]);
   const injectionDefaults=injectionEntryDefaults(records,{partName:selectedInjectionRequest?.partName||'',moldCode:selectedInjectionMold});
   const injectionCycleValue=injectionCycleDraft?.context===injectionContext?injectionCycleDraft.value:String(injectionDefaults.cycleSeconds??'');
@@ -495,7 +503,7 @@ export function FormsViewContent({
       record.machineCode, record.createdByName, record.planCode, record.materialLot,record.notes,record.operationDetails,String(record.totalCount),String(record.acceptedCount),record.id]
       .some(value => normalizeSelectSearch(String(value || "")).includes(normalizedHistoryQuery))) : productHistory;
   const shownHistoryRecords = filteredHistoryRecords;
-  useEffect(()=>{let gone=false;if(formType==='injection'&&permissionAllows(currentUser,'warehouse:injection'))void fetch('/api/injection-material-requests',{cache:'no-store'}).then(async r=>{if(!r.ok)throw Error('دریافت درخواست‌های تحویل‌شده انجام نشد.');const d=await r.json();if(!gone)setInjectionMaterialRequests(d.requests||[]);}).catch(e=>{if(!gone)setError(e.message);});return()=>{gone=true;};},[formType,currentUser.id]);
+  useEffect(()=>{let gone=false;if(formType==='injection'&&permissionAllows(currentUser,'warehouse:injection'))void fetch('/api/injection-material-requests',{cache:'no-store'}).then(async r=>{if(!r.ok)throw Error('دریافت درخواست‌های تحویل‌شده انجام نشد.');const d=await r.json();if(!gone){setInjectionMaterialRequests(d.requests||[]);setInjectionOutputOptions(d.outputCatalogByMold||{});setInjectionMultiMolds(d.outputMoldsRequiringChoice||[]);}}).catch(e=>{if(!gone)setError(e.message);});return()=>{gone=true;};},[formType,currentUser.id]);
   const requestCorrection = async (record: WorkflowRecord) => {
     const values = await openDialog({
       draftId:`production-correction:workflow:${record.id}`,
@@ -688,7 +696,7 @@ export function FormsViewContent({
     if (
       formType === "injection" &&
       (!injectionMaterialRequestId ||
-        !injectionOutputItemName.trim())
+        !effectiveInjectionOutputName.trim() || (needsOutputChoice&&!outputChoices.some(item=>item.id===currentOutputChoice&&item.name===injectionOutputItemName)))
     ) {
       setError(
         "ابتدا سند تحویل مواد از انبار را از فهرست انتخاب کنید؛ سپس نام قطعه خروجی را کامل کنید.",
@@ -722,7 +730,7 @@ export function FormsViewContent({
           workOrderCode,
           productName:
             formType === "injection"
-              ? selectedInjectionRequest?.partName || injectionOutputItemName
+              ? selectedInjectionRequest?.partName || effectiveInjectionOutputName
               : selectedPlan?.productName || "",
           bomRevisionId:
             formType === "production" ? selectedBomRevision?.id : "",
@@ -774,6 +782,7 @@ export function FormsViewContent({
             formType === "production"
               ? selectedOrder?.productName
               : form.get("outputItemName"),
+          outputCatalogId:formType==='injection'?(needsOutputChoice?currentOutputChoice:singleOutput?.id||''):'',
           outputLotNumber: form.get("outputLotNumber"),
           startTime: form.get("startTime"),
           endTime: form.get("endTime"),
@@ -1167,15 +1176,16 @@ export function FormsViewContent({
               <div className="fields two">
                 <label>
                   قطعه خروجی
-                  <input
+                  {needsOutputChoice ? <><select aria-label="قطعه خروجی" required value={currentOutputChoice} onChange={event=>{const item=outputChoices.find(row=>row.id===event.target.value);setInjectionOutputChoice({requestId:injectionMaterialRequestId,moldCode:selectedInjectionMold,id:item?.id||''});setInjectionOutputItemName(item?.name||'');}}><option value="">قطعهٔ واقعی خروجی را انتخاب کنید</option>{outputChoices.map(item=><option key={item.id} value={item.id}>{item.name} · {item.code}</option>)}</select><input type="hidden" name="outputItemName" value={injectionOutputItemName}/>{!outputChoices.length&&<small className="form-hint">برای این قالب شناسنامهٔ شمارشی فعال پیدا نشد.</small>}</> : <input
                     name="outputItemName"
-                    value={injectionOutputItemName}
+                    value={effectiveInjectionOutputName}
+                    readOnly={Boolean(singleOutput)}
                     onChange={(event) =>
                       setInjectionOutputItemName(event.target.value)
                     }
                     placeholder="مثلاً کانولای 10D"
                     required
-                  />
+                  />}
                 </label>
               </div>
               <p className="form-hint">
