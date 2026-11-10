@@ -6,7 +6,7 @@ import {optionalConsumptionStatements,readConsumption,attachConsumption,statisti
 import {readLabelHandoff} from '../../lib/assembly-label-handoff.mjs';
 import {assemblyReadySources,allocateAssemblyReady} from '../../lib/assembly-flow.mjs';
 import {editInjectionStats} from '../../lib/injection-stats-revisions.mjs';
-import {injectionOutputCreateStatements,InjectionOutputError} from '../../lib/injection-output-stock.mjs';
+import {injectionOutputCreateStatements,InjectionOutputError,resolveInjectionLegacyOutput} from '../../lib/injection-output-stock.mjs';
 import {injectionExecutionGuardStatements,InjectionSupplyError} from '../../lib/injection-supply.mjs';
 import {injectionMaterialAllocationStatements} from '../../lib/injection-material-fifo.mjs';
 import {injectionOperationDetails} from '../../lib/injection-daily-details.mjs';
@@ -611,6 +611,8 @@ export async function POST(request: Request) {
     type OutputWarehouse = { id: string; keeperUserId: string; keeperName: string };
     let injectionMaterial: InjectionMaterial | null = null;
     let injectionMaterialRequestId = "";
+    let injectionOutputName=text('outputItemName');
+    let injectionOutputGuards: D1PreparedStatement[]=[];
     let outputWarehouse: OutputWarehouse | null = null;
     let outputLotNumber = "";
     const injectionOperation = formType === 'injection' ? injectionOperationDetails(payload,{}, {counts:{totalCount,acceptedCount,scrapCount}}) : null;
@@ -632,6 +634,8 @@ export async function POST(request: Request) {
       if (!injectionMaterial) {
         return Response.json({ error: "مانده ماده تحویل‌شده در درخواست تزریق کافی نیست." }, { status: 400 });
       }
+      const resolved=await resolveInjectionLegacyOutput(d1,{requestId:injectionMaterialRequestId,moldCode:text('moldCode'),itemName:injectionOutputName});
+      injectionOutputName=resolved.itemName;injectionOutputGuards=resolved.guards;
       outputWarehouse = await d1.prepare("SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE code = 'WH-CLEAN' AND is_active = 1").first<OutputWarehouse>();
       if (!outputWarehouse) return Response.json({ error: "انبار کلین‌روم فعال برای تحویل قطعات تزریق پیدا نشد." }, { status: 400 });
     }
@@ -656,7 +660,7 @@ export async function POST(request: Request) {
     const actualMaterialName = injectionMaterial?.itemName || text("materialName");
     const actualMaterialLot = materialAllocation ? (materialAllocation.allocations.length===1 ? materialAllocation.pool.find((row:{id:string})=>row.id===materialAllocation.allocations[0].requestId)?.materialLot||'' : '') : injectionMaterial?.lotNumber || text("materialLot");
     const injectionDetails = formType === 'injection' ? {...injectionOperation,
-      materialRequestId:injectionMaterialRequestId,outputItemName:text('outputItemName'),outputLotNumber} : null;
+      materialRequestId:injectionMaterialRequestId,outputItemName:injectionOutputName,outputLotNumber} : null;
     const statements: D1PreparedStatement[] = [d1.prepare(`INSERT INTO workflow_records (
       id, form_type, plan_id, plan_code, work_order_code, cleanroom_request_id, injection_material_request_id, product_name, bom_revision_id, bom_revision_no, work_date, shift,
       module_name, machine_code, mold_code, material_name, color_name, material_lot, qc_stage,
@@ -701,11 +705,11 @@ export async function POST(request: Request) {
       // The existing discriminator accepts workflow production records; the
       // JSON.injection namespace carries the injection-specific evidence.
       statements.push(d1.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES(?,'production',?)").bind(id,JSON.stringify(injectionDetails)));
-      statements.unshift(...await injectionExecutionGuardStatements(d1,injectionMaterialRequestId,text('outputItemName')));
+      statements.unshift(...await injectionExecutionGuardStatements(d1,injectionMaterialRequestId,injectionOutputName),...injectionOutputGuards);
       statements.push(...materialAllocation!.statements);
     }
     if ((formType === "injection" || formType === "production") && outputWarehouse) {
-      const outputItemName = formType==="production"?text("productName"):text("outputItemName");
+      const outputItemName = formType==="production"?text("productName"):injectionOutputName;
       const outputQuantity = formType === "injection" ? acceptedCount : acceptedCount + repairedCount;
       if (outputQuantity > 0) {
         statements.push(d1.prepare(`INSERT INTO quality_releases (id, release_no, source_type, source_record_id, target_warehouse_id, item_name, unit, quantity, lot_number, created_by_user_id, created_by_name)
@@ -722,7 +726,7 @@ export async function POST(request: Request) {
         VALUES (?, ?, ?, ?, ?, ?, 'عدد', ?, ?, ?, ?)`).bind(
         `QRL-${crypto.randomUUID().slice(0, 10).toUpperCase()}`, `QC-${String(Date.now()).slice(-8)}-${crypto.randomUUID().slice(0, 3).toUpperCase()}`,
         formType === "injection" ? "injection_scrap" : "production_scrap", id, scrapWarehouse.id,
-        `${text("outputItemName") || text("productName")} - ضایعات`, scrapCount, outputLotNumber, user.id, user.displayName,
+        `${formType==='injection'?injectionOutputName:text("outputItemName") || text("productName")} - ضایعات`, scrapCount, outputLotNumber, user.id, user.displayName,
       ));
     }
     if (formType === "production") {
@@ -732,7 +736,7 @@ export async function POST(request: Request) {
           WHERE form_type = 'production' AND work_order_code = ?
         )`).bind(productionOrderId, actualWorkOrderCode));
     }
-    if(formType==='injection')statements.push(...await injectionOutputCreateStatements(d1,user,{workflowId:id,requestId:injectionMaterialRequestId,itemName:text('outputItemName'),lot:outputLotNumber,quantity:acceptedCount,date:text('workDate')}));
+    if(formType==='injection')statements.push(...await injectionOutputCreateStatements(d1,user,{workflowId:id,requestId:injectionMaterialRequestId,itemName:injectionOutputName,lot:outputLotNumber,quantity:acceptedCount,date:text('workDate')}));
     await operation.commit(statements, { id });
     const created = await readCreatedWorkflow(d1, id);
     return Response.json({ record: created }, { status: 201 });

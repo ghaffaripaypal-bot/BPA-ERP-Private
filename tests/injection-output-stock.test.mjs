@@ -50,6 +50,31 @@ async function create(f,p=payload(),key=crypto.randomUUID()){const r=await post(
 const good=id=>ctx.sql.prepare("SELECT * FROM quality_releases WHERE source_record_id=? AND source_type='injection'").get(id);
 const receive=(f,id)=>{ctx.user=keeper;return post(f.quality,{action:'receive',id,receiptDate:todayInTehran()});};
 
+test('unlinked TM15 on 120-2 resolves the reviewed ET023 identity and preserves replay and revision',async()=>{
+ const f=await fixture('ET023');f.sql.exec("UPDATE inventory_catalog SET name='کانولا سایز 5' WHERE id='PART'; UPDATE injection_material_requests SET mold_code='TM15',part_name='کانولا ۵',machine_code='120-2' WHERE id='REQ'; INSERT INTO master_definitions(id,category,code,name,is_active) VALUES('MOLD15','mold','TM15','کانولا ۵',1)");
+ const input={...payload(),machineCode:'120-2',moldCode:'TM15',outputItemName:'کانولا ۵'},key=crypto.randomUUID();
+ const first=await create(f,input,key),second=await create(f,input,key);assert.equal(first.id,second.id);
+ assert.deepEqual({...f.sql.prepare('SELECT i.item_name,i.catalog_item_id FROM injection_output_receipts r JOIN inventory_items i ON i.id=r.inventory_item_id WHERE r.workflow_record_id=?').get(first.id)},{item_name:'کانولا سایز 5',catalog_item_id:'PART'});
+ const revised=await post(f.workflow,{action:'update',id:first.id,expectedRevision:0,reason:'اصلاح تعداد آزمون',acceptedCount:9,scrapCount:1});assert.equal(revised.status,200,await revised.clone().text());
+ assert.equal(f.sql.prepare('SELECT quantity FROM injection_output_receipts WHERE workflow_record_id=?').get(first.id).quantity,9);
+});
+
+test('TM15 fallback refuses inactive, ambiguous or changed mold and does not guess another mold',async()=>{
+ for(const scenario of ['inactive','noncount','duplicate','different','mismatch','race','link-race']){const f=await fixture('ET023');f.sql.exec("UPDATE inventory_catalog SET name='کانولا سایز 5' WHERE id='PART'; UPDATE injection_material_requests SET mold_code='TM15',part_name='کانولا ۵',machine_code='120-2' WHERE id='REQ'; INSERT INTO master_definitions(id,category,code,name,is_active) VALUES('MOLD15','mold','TM15','کانولا ۵',1)");
+ if(scenario==='inactive')f.sql.exec("UPDATE inventory_catalog SET is_active=0 WHERE id='PART'");
+ if(scenario==='noncount')f.sql.exec("UPDATE inventory_catalog SET base_unit='کیلوگرم' WHERE id='PART'");
+ if(scenario==='duplicate')f.sql.exec("DROP INDEX idx_inventory_catalog_code; INSERT INTO inventory_catalog(id,code,name,base_unit,is_active,created_by_user_id,created_by_name) VALUES('OTHER','ET023','دیگر','عدد',1,'x','x')");
+ if(scenario==='mismatch')f.sql.exec("UPDATE master_definitions SET name='قالب دیگر' WHERE id='MOLD15'");
+ if(scenario==='race')f.hook(()=>f.sql.exec("UPDATE master_definitions SET is_active=0 WHERE id='MOLD15'"));
+ if(scenario==='link-race'){
+  f.sql.exec("INSERT INTO injection_weekly_plans(id,week_label,product_name,target_count,announced_by_user_id,announced_by_name) VALUES('PLAN','week','محصول',1,'x','x')");
+  f.hook(()=>f.sql.exec("INSERT INTO injection_material_program_links(request_id,program_row_id,created_by_user_id,created_by_name) VALUES('REQ','PLAN','x','x')"));
+ }
+ const response=await post(f.workflow,{...payload(),machineCode:'120-2',moldCode:scenario==='different'?'TM16':'TM15',outputItemName:'کانولا ۵'});
+ assert.ok([400,409].includes(response.status),scenario+': '+await response.clone().text());assert.ok((await response.json()).error);assert.equal(f.sql.prepare('SELECT count(*) n FROM workflow_records').get().n,0);
+ }
+});
+
 test('injection consumes same material FIFO, records lots, replays and revises atomically',async()=>{
  const f=await fixture();f.sql.exec(`INSERT INTO inventory_catalog(id,code,name,base_unit,created_by_user_id,created_by_name) VALUES('RAW-CATALOG','RAW-CODE','مواد آزمون','کیلوگرم','test','test');
  UPDATE inventory_items SET catalog_item_id='RAW-CATALOG' WHERE id='MAT';

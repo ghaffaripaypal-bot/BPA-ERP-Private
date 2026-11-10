@@ -1,5 +1,6 @@
 import {stockResultGuard} from './stock-transaction-guard.mjs';
 import {exactTransferAvailability} from './warehouse-transfer-exact.mjs';
+import {injectionMoldCatalog} from './injection-mold-catalog.mjs';
 export class InjectionOutputError extends Error {constructor(message,status=409){super(message);this.status=status;}}
 const fail=message=>{throw new InjectionOutputError(message);};
 const fence=(db,condition,args=[])=>db.prepare(`SELECT CASE WHEN ${condition} THEN 1 ELSE json('INJECTION_OUTPUT_CONFLICT') END`).bind(...args);
@@ -28,6 +29,23 @@ const custodyFence=(db,id)=>fence(db,`EXISTS(SELECT 1 FROM warehouses i JOIN war
 function movement(db,user,{id,warehouseId,itemId,itemName,quantity,lot,date,reference,type,notes}){
  return db.prepare(`INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,notes,keeper_user_id,keeper_name,created_by_user_id,created_by_name)
  VALUES(?,?,?,?,?,'عدد',?,?,?,?,?,'usr-vahedi',(SELECT display_name FROM factory_users WHERE id='usr-vahedi'),?,?)`).bind(id,type,warehouseId,itemId,itemName,quantity,lot,date,reference,notes,user.id,user.displayName);
+}
+/** Reviewed TM15 legacy requests may carry the mold label instead of the
+ * canonical output label. Only this proven one-to-one mapping is accepted. */
+export async function resolveInjectionLegacyOutput(db,{requestId,moldCode,itemName}){
+ const ref=injectionMoldCatalog.find(row=>row.code==='TM15');
+ if(moldCode!=='TM15'||!ref||ref.catalogCodes.length!==1||ref.catalogCodes[0]!=='ET023'||itemName!==ref.name)return {itemName,guards:[]};
+ const source=await db.prepare("SELECT r.id FROM injection_material_requests r WHERE r.id=? AND r.mold_code=? AND r.part_name=? AND NOT EXISTS(SELECT 1 FROM injection_material_program_links m WHERE m.request_id=r.id)").bind(requestId,ref.code,ref.name).first();
+ if(!source)return {itemName,guards:[]};
+ const molds=(await db.prepare("SELECT id FROM master_definitions WHERE category='mold' AND code=? AND name=? AND is_active=1 LIMIT 2").bind(ref.code,ref.name).all()).results;
+ const catalog=(await db.prepare("SELECT id,name FROM inventory_catalog WHERE code=? AND is_active=1 AND base_unit='عدد' LIMIT 2").bind(ref.catalogCodes[0]).all()).results;
+ if(molds.length!==1||catalog.length!==1)return {itemName,guards:[]};
+ const entry=catalog[0];
+ return {itemName:entry.name,guards:[
+  fence(db,"EXISTS(SELECT 1 FROM injection_material_requests r WHERE r.id=? AND r.mold_code=? AND r.part_name=? AND NOT EXISTS(SELECT 1 FROM injection_material_program_links m WHERE m.request_id=r.id))",[requestId,ref.code,ref.name]),
+  fence(db,"(SELECT COUNT(*) FROM master_definitions WHERE category='mold' AND code=? AND name=? AND is_active=1)=1 AND EXISTS(SELECT 1 FROM master_definitions WHERE id=? AND is_active=1)",[ref.code,ref.name,molds[0].id]),
+  fence(db,"(SELECT COUNT(*) FROM inventory_catalog WHERE code=? AND is_active=1 AND base_unit='عدد')=1 AND EXISTS(SELECT 1 FROM inventory_catalog WHERE id=? AND code=? AND name=? AND is_active=1 AND base_unit='عدد')",[ref.catalogCodes[0],entry.id,ref.catalogCodes[0],entry.name]),
+ ]};
 }
 /** New reports fail closed until the additive receipt schema and exact master are installed. */
 export async function injectionOutputCreateStatements(db,user,{workflowId,requestId,itemName,lot,quantity,date}){
