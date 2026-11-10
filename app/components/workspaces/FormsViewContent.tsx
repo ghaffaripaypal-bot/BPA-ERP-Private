@@ -429,7 +429,7 @@ export function FormsViewContent({
     ],
   );
   const packingWarehouse = outputWarehouses.find(
-    (warehouse) => warehouse.code === (isStaplerPilotProduct(selectedOrder?.productName||"")&&!readLabelHandoff(selectedOutputSource?.labelHandoff) ? "WH-FP" : "WH-PACK"),
+    (warehouse) => warehouse.code === (isStaplerPilotProduct(selectedOrder?.productName||"")&&!readLabelHandoff(selectedOutputSource?.labelHandoff) ? "WH-FP" : currentUser.id==='usr-azizi' ? "PACKING" : "WH-PACK"),
   );
   const deliveryPresentation=productionDeliveryPresentation({stapler:isStaplerPilotProduct(selectedOrder?.productName||''),requiresSource:staplerOutput,source:selectedOutputSource,warehouseName:packingWarehouse?.name});
   const usableInjectionRequests = injectionMaterialRequests.filter(

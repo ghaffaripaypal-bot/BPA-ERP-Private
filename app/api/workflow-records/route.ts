@@ -272,7 +272,7 @@ export async function GET(request: Request) {
     if(url.searchParams.has('statisticsConsumptionProductId')){if(!canRecordIndependentStatistics(user)||!roleAllowsWorkflow(user,'production'))return Response.json({error:'مجوز منبع مصرف آماری ندارید.'},{status:403});await requireRolePermission(user,'forms','record');return Response.json({consumptionSources:await statisticsConsumptionSources(d1,url.searchParams.get('statisticsConsumptionProductId')||'')});}
     if (url.searchParams.get("action") === "output-warehouses") {
       const codes = [
-        ...(roleAllowsWorkflow(user, "production") ? ["WH-PACK", "WH-FP"] : []),
+        ...(roleAllowsWorkflow(user, "production") ? ["WH-PACK", "PACKING", "WH-FP"] : []),
         ...(roleAllowsWorkflow(user, "injection") ? ["WH-CLEAN"] : []),
       ];
       if (!codes.length) return Response.json({ warehouses: [] });
@@ -650,7 +650,7 @@ export async function POST(request: Request) {
       if (!outputWarehouseId || !outputItemName || !outputLotNumber) {
         return Response.json({ error: "برای ثبت تولید، محصول تحویلی، Lot و انبار بسته‌بندی الزامی است." }, { status: 400 });
       }
-      outputWarehouse = await d1.prepare("SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE id = ? AND code = ? AND is_active = 1").bind(outputWarehouseId, staplerOutput&&!sourceHandoff ? 'WH-FP' : 'WH-PACK').first<OutputWarehouse>();
+      outputWarehouse = await d1.prepare("SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE id = ? AND code = ? AND is_active = 1").bind(outputWarehouseId, staplerOutput&&!sourceHandoff ? 'WH-FP' : user.id==='usr-azizi' ? 'PACKING' : 'WH-PACK').first<OutputWarehouse>();
       if (!outputWarehouse) return Response.json({ error: "انبار بسته‌بندی فعال برای تحویل خروجی تولید پیدا نشد." }, { status: 400 });
     }
 
@@ -714,6 +714,7 @@ export async function POST(request: Request) {
       const outputItemName = formType==="production"?text("productName"):injectionOutputName;
       const outputQuantity = formType === "injection" ? acceptedCount : acceptedCount + repairedCount;
       if (outputQuantity > 0) {
+        if(formType==='production' && user.id==='usr-azizi' && !(staplerOutput&&!sourceHandoff)) statements.push(d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM warehouses WHERE id=? AND code='PACKING' AND is_active=1) AND (SELECT COUNT(*) FROM warehouses WHERE code='PACKING' AND is_active=1)=1 THEN 1 ELSE json('PRODUCTION_REVISION_CONFLICT') END").bind(outputWarehouse.id));
         statements.push(d1.prepare(`INSERT INTO quality_releases (id, release_no, source_type, source_record_id, target_warehouse_id, item_name, unit, quantity, lot_number, created_by_user_id, created_by_name)
           VALUES (?, ?, ?, ?, ?, ?, 'عدد', ?, ?, ?, ?)`).bind(
           `QRL-${crypto.randomUUID().slice(0, 10).toUpperCase()}`, `QC-${String(Date.now()).slice(-8)}-${crypto.randomUUID().slice(0, 3).toUpperCase()}`,

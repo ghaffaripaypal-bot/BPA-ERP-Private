@@ -43,6 +43,7 @@ test('synthetic Azizi production follows the signed counted handoff to final sto
    ('usr-ghavamzadeh','packaging:batches',1,1,0,0,'fixture');
   INSERT INTO warehouses(id,code,name,warehouse_type,keeper_user_id,keeper_name) VALUES
    ('P','WH-PACK','بسته‌بندی آزمون','packaging','usr-danesh','دانش آزمون'),
+   ('G','PACKING','انبار بسته بندی','packaging','usr-danesh','دانش آزمون'),
    ('R','WH-RAW','مواد آزمون','raw','usr-ghavamzadeh','قوام‌زاده آزمون'),
    ('F','WH-FP','محصول نهایی آزمون','finished','usr-ghavamzadeh','قوام‌زاده آزمون');
   INSERT INTO products(id,code,name) VALUES('SYN-PRODUCT','SYN-FIN','محصول آزمون');
@@ -95,25 +96,32 @@ test('synthetic Azizi production follows the signed counted handoff to final sto
  }
  const lot='SYN-HANDOFF-LOT',date='1405/08/01',flowVersion=PHYSICAL_PACKAGING_VERSION;
  const stock=(warehouse,id)=>sql.prepare('SELECT COALESCE(SUM(current_qty),0) n FROM inventory_items WHERE warehouse_id=? AND catalog_item_id=?').get(warehouse,id).n;
- const produce={formType:'production',recordMode:'operational',planId:'PLAN',productionOrderId:'ORDER',bomRevisionId:'SYN-BOM',bomRevisionNo:1,productName:'محصول آزمون',workDate:date,totalCount:2,acceptedCount:2,repairedCount:0,scrapCount:0,rejectedCount:0,outputWarehouseId:'P',outputLotNumber:lot};
+ const options=await routes['workflow-records'].GET(new Request('https://fixture.invalid/api/workflow-records?action=output-warehouses',{headers:{cookie:'bpa_session='+sessions[actor.assembly]}}));
+ assert.equal(options.status,200);assert.ok((await options.json()).warehouses.some(w=>w.code==='PACKING'&&w.id==='G'));
+ const produce={formType:'production',recordMode:'operational',planId:'PLAN',productionOrderId:'ORDER',bomRevisionId:'SYN-BOM',bomRevisionNo:1,productName:'محصول آزمون',workDate:date,totalCount:2,acceptedCount:2,repairedCount:0,scrapCount:0,rejectedCount:0,outputWarehouseId:'G',outputLotNumber:lot};
  const postKey=randomUUID();
+ await call(actor.assembly,'workflow-records',400,{...produce,outputWarehouseId:'P'});
  const created=await call(actor.assembly,'workflow-records',201,produce,postKey);
  await call(actor.assembly,'workflow-records',201,produce,postKey);
  const release=sql.prepare("SELECT id,lot_number,target_warehouse_id FROM quality_releases WHERE source_type='production' AND source_record_id=?").get(created.record.id);
- assert.equal(release.lot_number,lot);assert.equal(release.target_warehouse_id,'P');
- assert.equal(stock('P','C-F'),0);
+ assert.equal(release.lot_number,lot);assert.equal(release.target_warehouse_id,'G');
+ assert.equal(stock('G','C-F'),0);
  const incoming=await call(actor.packing,'packaging-batches',200);
  assert.ok(incoming.pendingReceipts.some(q=>q.id===release.id&&q.canReceive));
  const receive={action:'receive',sourceReleaseId:release.id,receivedQty:2},receiveKey=randomUUID();
  await call(actor.final,'packaging-batches',403,receive);
  await call(actor.packing,'packaging-batches',201,receive,receiveKey);
  await call(actor.packing,'packaging-batches',201,receive,receiveKey);
- assert.equal(stock('P','C-F'),2);
+ assert.equal(stock('G','C-F'),2);
  assert.equal(sql.prepare('SELECT qc_status FROM quality_releases WHERE id=?').get(release.id).qc_status,'pending_qc');
  const pack={flowVersion,sourceReleaseId:release.id,finalLot:lot,packagingDate:date,packedQty:2,consumptions:[{bomLineId:'BOX',inventoryItemId:'I-B'}]},packKey=randomUUID();
+ sql.exec("UPDATE warehouses SET keeper_user_id='usr-ghavamzadeh' WHERE id='P'");
+ await call(actor.packing,'packaging-batches',403,pack);
+ assert.equal(stock('G','C-F'),2);assert.equal(stock('P','C-B'),3);
+ sql.exec("UPDATE warehouses SET keeper_user_id='usr-danesh' WHERE id='P'");
  await call(actor.packing,'packaging-batches',201,pack,packKey);
  await call(actor.packing,'packaging-batches',201,pack,packKey);
- assert.equal(stock('P','C-F'),0);assert.equal(stock('P','C-B'),2);assert.equal(stock('F','C-F'),0);
+ assert.equal(stock('G','C-F'),0);assert.equal(stock('P','C-B'),2);assert.equal(stock('F','C-F'),0);
  const queue=await call(actor.final,'physical-packaging',200);
  assert.equal(queue.canRecord,true);
  const batch=queue.batches.find(b=>b.finalLot===lot);

@@ -1,4 +1,4 @@
-const custody = `w.code='WH-PACK' AND w.is_active=1
+const custody = `w.code IN ('WH-PACK','PACKING') AND w.is_active=1
  AND EXISTS(SELECT 1 FROM factory_users keeper WHERE keeper.id=w.keeper_user_id AND keeper.is_active=1)
  AND COALESCE((SELECT CASE WHEN o.can_view=1 AND o.can_record=1 THEN 1 ELSE 0 END
    FROM user_permission_overrides o WHERE o.user_id=? AND o.view_id='packaging:physical-custody'),
@@ -9,7 +9,7 @@ const custody = `w.code='WH-PACK' AND w.is_active=1
 export async function physicalPackagingCustody(db,userId,warehouseId=null) {
   if (!userId) return null;
   return await db.prepare(`SELECT w.id,w.keeper_user_id AS keeperUserId,w.keeper_name AS keeperName
-    FROM warehouses w WHERE ${custody} AND (? IS NULL OR w.id=?)`)
+    FROM warehouses w WHERE ${custody} AND ((? IS NULL AND w.code='WH-PACK') OR w.id=?)`)
     .bind(userId,userId,userId,userId,warehouseId,warehouseId).first() || null;
 }
 
