@@ -57,8 +57,13 @@ export async function GET(request: Request) {
     const plans = await d1.prepare(`${selectFields}${where} ORDER BY created_at DESC, id DESC LIMIT ?`).bind(...values,pageSize+1).all<{id:string;createdAt:string}>();
     const visible = plans.results.slice(0,pageSize);
     const hasSuccessions=await d1.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='injection_plan_successions'").first();
-    const versionLinks=hasSuccessions&&visible.length?await d1.prepare(`SELECT old_program_id as oldId,new_program_id as newId FROM injection_plan_successions WHERE old_program_id IN (${visible.map(()=>'?').join(',')}) OR new_program_id IN (${visible.map(()=>'?').join(',')})`).bind(...visible.map(p=>p.id),...visible.map(p=>p.id)).all<{oldId:string;newId:string}>():{results:[]};
-    const versions=visible.map(plan=>({...plan,previousProgramId:versionLinks.results.find(link=>link.newId===plan.id)?.oldId||'',nextProgramId:versionLinks.results.find(link=>link.oldId===plan.id)?.newId||''}));
+    const versionLinks:{oldId:string;newId:string}[]=[];
+    if(hasSuccessions)for(let offset=0;offset<visible.length;offset+=50){
+      const ids=visible.slice(offset,offset+50).map(plan=>plan.id),slots=ids.map(()=>'?').join(',');
+      const links=await d1.prepare(`SELECT old_program_id as oldId,new_program_id as newId FROM injection_plan_successions WHERE old_program_id IN (${slots}) OR new_program_id IN (${slots})`).bind(...ids,...ids).all<{oldId:string;newId:string}>();
+      versionLinks.push(...links.results);
+    }
+    const versions=visible.map(plan=>({...plan,previousProgramId:versionLinks.find(link=>link.newId===plan.id)?.oldId||'',nextProgramId:versionLinks.find(link=>link.oldId===plan.id)?.newId||''}));
     const last = visible.at(-1);
     const nextCursor = plans.results.length > pageSize && last ? JSON.stringify([last.createdAt,last.id]) : null;
     return Response.json({plans:versions,nextCursor,capabilities},{headers:{'Cache-Control':'private, no-store'}});

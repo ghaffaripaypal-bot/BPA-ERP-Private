@@ -190,6 +190,8 @@ test('injection plan pages include older rows without duplicates and apply statu
       (id,week_label,product_name,target_count,status,announced_by_user_id,announced_by_name,created_at)
       VALUES (?,'1405/07/03','قطعه آزمایشی',1,?,'TEST','Test',?)`);
     for(let i=0;i<260;i++) insert.run(`IWP-${String(i).padStart(3,'0')}`,i%3===0?'pending_approval':'approved',i<210?'2026-09-25 10:00:00':'2026-09-24 10:00:00');
+    database.prepare("INSERT INTO injection_plan_successions(old_program_id,new_program_id,created_by_user_id,created_by_name) VALUES('IWP-001','IWP-220','TEST','Test')").run();
+    database.prepare("INSERT INTO injection_plan_successions(old_program_id,new_program_id,created_by_user_id,created_by_name) VALUES('IWP-160','IWP-159','TEST','Test')").run();
     const api=await route('injection-weekly-plans');
     Object.assign(user,{id:'usr-yazdan',roleTitle:'سرپرست تولید'});
     const all=[];let cursor=null;
@@ -201,6 +203,12 @@ test('injection plan pages include older rows without duplicates and apply statu
     }while(cursor);
     assert.equal(all.length,260);assert.equal(new Set(all.map(row=>row.id)).size,260);
     assert.equal(all.at(-1).id,'IWP-210');
+    assert.equal(all.find(row=>row.id==='IWP-001').nextProgramId,'IWP-220');
+    assert.equal(all.find(row=>row.id==='IWP-220').previousProgramId,'IWP-001');
+    assert.equal(all.find(row=>row.id==='IWP-160').nextProgramId,'IWP-159');
+    assert.equal(all.find(row=>row.id==='IWP-159').previousProgramId,'IWP-160');
+    const wide=await api.GET(new Request('http://test.invalid/api/injection-weekly-plans?pageSize=200'));
+    assert.equal(wide.status,200,await wide.clone().text());assert.equal((await wide.json()).plans.length,200);
     assert.equal((await api.GET(new Request('http://test.invalid/api/injection-weekly-plans?cursor=bad'))).status,400);
     database.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-arefnia','arefnia','آقای عارف‌نیا','اپراتور تزریق')");
     Object.assign(user,{id:'usr-arefnia',displayName:'محمد عارف نیا',roleTitle:'اپراتور تزریق'});
