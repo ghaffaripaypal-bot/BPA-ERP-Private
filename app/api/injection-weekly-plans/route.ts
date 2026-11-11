@@ -3,7 +3,7 @@ import { hasRolePermission, isProductionManager, requireRolePermission, requireS
 import { isQaOwner } from "../../lib/qa-role.mjs";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
 import {beginOperation,operationErrorResponse} from '../../lib/operation-guard.mjs';
-import {normalizeInjectionInput,injectionCapacity} from '../../lib/injection-plan-input.mjs';
+import {normalizeInjectionInput,injectionCapacity,injectionPlanDate} from '../../lib/injection-plan-input.mjs';
 import {canSeeInjectionPlanningQueue,injectionExecutorUserId,injectionWorkflowCapabilities,legacyInjectionWorkflowStages} from "../../lib/injection-workflow-policy.mjs";
 import {assignmentStatements,injectionStageNotices} from "../../lib/assigned-notifications.mjs";
 import {injectionSupplyStatements,injectionSourceOrderGuards,InjectionSupplyError} from '../../lib/injection-supply.mjs';
@@ -73,17 +73,17 @@ export async function POST(request: Request) {
     const text=(key:string)=>String(payload[key]??'').trim();action=text('action')||'create';
     const creation=['create','create-batch'].includes(action),batchAction=['submit-batch','approve-batch'].includes(action);
     const transition=['submit','approve','start','complete'].includes(action)||batchAction;
-    if(!creation&&!transition&&action!=='update'&&action!=='cancel-draft')return Response.json({error:'عملیات نامعتبر است.'},{status:400});
-    await requireRolePermission(user,'injection-plan',action.startsWith('approve')?'approve':action==='update'?'edit':'record');
+    if(!creation&&!transition&&action!=='update'&&action!=='update-dates'&&action!=='cancel-draft')return Response.json({error:'عملیات نامعتبر است.'},{status:400});
+    await requireRolePermission(user,'injection-plan',action.startsWith('approve')?'approve':['update','update-dates'].includes(action)?'edit':'record');
     const d1=await ensureSchema(),capabilities=await workflowCapabilities(d1,user);
     const canSubmit=(linked:boolean)=>linked?capabilities.canShortage:capabilities.canManual;
     const canEdit=(linked:boolean)=>linked?capabilities.canEditShortage:capabilities.canEditManual;
     const canReview=(linked:boolean)=>linked?capabilities.canReviewShortage:capabilities.canReview;
     if(creation&&!capabilities.canManual&&!capabilities.canShortage)return noStageAccess();
     if((action==='start'||action==='complete')&&!capabilities.canExecute)return noStageAccess();
-    if(action==='update'||action==='cancel-draft'||action.startsWith('submit')||action.startsWith('approve')){
+    if(action==='update'||action==='update-dates'||action==='cancel-draft'||action.startsWith('submit')||action.startsWith('approve')){
       const linked=Boolean(await d1.prepare('SELECT 1 FROM injection_supply_links WHERE program_row_id=?').bind(text('id')).first());
-      if(!(action==='update'?canEdit(linked):action.startsWith('approve')?canReview(linked):canSubmit(linked)))return noStageAccess();
+      if(!(['update','update-dates'].includes(action)?canEdit(linked):action.startsWith('approve')?canReview(linked):canSubmit(linked)))return noStageAccess();
     }
     const executor=action==='start'||action==='complete'||action.startsWith('approve')?await injectionExecutorUserId(d1):null;
     const operation=await beginOperation(d1,request,user.id,`injection-plan:${action}`,payload);
@@ -98,6 +98,19 @@ export async function POST(request: Request) {
       try {
       const audit=(id:string,before:unknown,after:unknown,summary:string)=>d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)
         VALUES(?,'injection',?,'injection_weekly_plan',?,?,?,?,?,?)`).bind(`AUD-${crypto.randomUUID()}`,action,id,summary,JSON.stringify(before),JSON.stringify(after),user.id,user.displayName);
+      if(action==='update-dates'){
+        const id=text('id'),before=await d1.prepare(`${selectFields} WHERE id=?`).bind(id).first<Record<string,unknown>>();
+        if(!before)return Response.json({error:'ردیف برنامه پیدا نشد.'},{status:404});
+        if(!['approved','in_progress'].includes(String(before.status)))return Response.json({error:'فقط تاریخ برنامهٔ تأییدشده یا در حال اجرا قابل تغییر است.'},{status:409});
+        if(!canEdit(Boolean(before.sourceOrderId))||(!capabilities.canManageOthers&&before.announcedByUserId!==user.id))return noStageAccess();
+        const startDate=injectionPlanDate(payload.startDate),endDate=injectionPlanDate(payload.endDate);
+        if(!startDate||!endDate||endDate<startDate)return Response.json({error:'بازهٔ تاریخ معتبر نیست؛ پایان باید برابر یا پس از شروع باشد.'},{status:400});
+        if(!text('editComment'))return Response.json({error:'علت ویرایش الزامی است.'},{status:400});
+        const statements=[d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_weekly_plans WHERE id=? AND status=? AND updated_at=? AND start_date=? AND end_date=?) THEN 1 ELSE json('INJECTION_PLAN_CONFLICT') END").bind(id,before.status,before.updatedAt,before.startDate,before.endDate),
+          d1.prepare('UPDATE injection_weekly_plans SET start_date=?,end_date=?,updated_by_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(startDate,endDate,user.displayName,id),
+          audit(id,{startDate:before.startDate,endDate:before.endDate,status:before.status},{startDate,endDate,status:before.status},`اصلاح تاریخ برنامه: ${text('editComment')}`)];
+        phase='commit-update-dates';await operation.commit(statements,{id});return reply(id);
+      }
       if(action==='cancel-draft'){
         const before=await d1.prepare(`${selectFields} WHERE id=?`).bind(text('id')).first<Record<string,unknown>>();
         if(!before||before.status!=='draft'||before.announcedByUserId!==user.id||text('editComment').length<5)return Response.json({error:'فقط پیش‌نویس خودتان با علت قابل لغو است.'},{status:409});
@@ -195,7 +208,7 @@ export async function POST(request: Request) {
       const response=await reply(ids[0],201),data=await response.json();return Response.json({...data,capacity},{status:201});
       } catch(e) {if(e instanceof InjectionSupplyError)return Response.json({error:e.message},{status:e.status});if(e instanceof Error&&/INJECTION_PLAN_CONFLICT|INJECTION_SUPPLY_CONFLICT|PRODUCTION_RESERVATION|malformed JSON/.test(e.message))return Response.json({error:'برنامه یا دریافت‌کننده هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.'},{status:409});throw e;}
     },async result=>{
-      if(creation||action==='update'||action==='cancel-draft'||action.startsWith('submit')||action.startsWith('approve')){
+      if(creation||action==='update'||action==='update-dates'||action==='cancel-draft'||action.startsWith('submit')||action.startsWith('approve')){
         const first=await d1.prepare(`${selectFields} WHERE id=?`).bind(result.id).first<Record<string,unknown>>();
         const includeBatch=action==='create-batch'||batchAction||action==='cancel-draft';
         const rows=includeBatch&&first?.batchId?(await d1.prepare(`${selectFields} WHERE batch_id=?`).bind(first.batchId).all<Record<string,unknown>>()).results:first?[first]:[];
@@ -204,7 +217,7 @@ export async function POST(request: Request) {
           if(creation)return canSubmit(linked);
           if(action.startsWith('approve'))return canReview(linked);
           if(action==='cancel-draft')return canSubmit(linked)&&owner;
-          return (action==='update'?canEdit(linked):canSubmit(linked))&&(owner||capabilities.canManageOthers);
+          return (['update','update-dates'].includes(action)?canEdit(linked):canSubmit(linked))&&(owner||capabilities.canManageOthers);
         };
         if(!rows.length||rows.some(row=>!allowed(row)))return noStageAccess();
       }

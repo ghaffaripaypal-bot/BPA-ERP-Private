@@ -23,6 +23,25 @@ async function api(){let s=readFileSync(new URL('app/api/injection-weekly-plans/
 const body=()=>({action:'create-batch',weekLabel:'هفته آزمون',machineCode:'TEST-M',startDate:'۱۴۰۵/۰۷/۲۱',endDate:'۱۴۰۵/۰۷/۲۷',availableHours:'۸',lines:[{startDate:'۱۴۰۵/۰۷/۲۱',endDate:'۱۴۰۵/۰۷/۲۷',moldCode:'TEST-A',targetCount:'۱۰۰',materialName:'ABS',colorName:'آبی',estimatedHours:'۵'},{startDate:'۱۴۰۵/۰۷/۲۱',endDate:'۱۴۰۵/۰۷/۲۷',moldCode:'TEST-B',targetCount:'۲۰۰',materialName:'ABS',estimatedHours:'۴'}]});
 const post=(api,payload,key=crypto.randomUUID())=>api.POST(new Request('http://test.invalid/api/injection-weekly-plans',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(payload)}));
 
+test('approved and started injection dates can be changed with audit while preserving sibling, stock and all other fields',async()=>{
+ setup();const handler=await api();user={id:'usr-milad-zamani',displayName:'مدیر',roleTitle:'مدیر'};
+ const created=await post(handler,body());assert.equal(created.status,201,await created.clone().text());const [a,b]=(await created.json()).plans;
+ user={id:'usr-yazdan',displayName:'یزدان',roleTitle:'سرپرست تولید'};assert.equal((await post(handler,{id:a.id,action:'approve'})).status,200);assert.equal((await post(handler,{id:b.id,action:'approve'})).status,200);
+ user={id:'usr-arefnia',displayName:'عارف',roleTitle:'اپراتور تزریق'};assert.equal((await post(handler,{id:b.id,action:'start'})).status,200);
+ user={id:'usr-milad-zamani',displayName:'مدیر',roleTitle:'مدیر'};const sibling=db.prepare('SELECT * FROM injection_weekly_plans WHERE id=?').get(a.id),before=db.prepare('SELECT * FROM injection_weekly_plans WHERE id=?').get(b.id),moves=db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n;
+ const payload={action:'update-dates',id:b.id,startDate:'۱۴۰۵/۰۷/۲۵',endDate:'۱۴۰۵/۰۷/۳۰',editComment:'تغییر زمان اجرا',targetCount:999},key=crypto.randomUUID();
+ const response=await post(handler,payload,key);assert.equal(response.status,200,await response.clone().text());const after=db.prepare('SELECT * FROM injection_weekly_plans WHERE id=?').get(b.id);
+ assert.equal(after.start_date,injectionPlanDate(payload.startDate));assert.equal(after.end_date,injectionPlanDate(payload.endDate));assert.equal(after.target_count,before.target_count);assert.equal(after.status,'in_progress');assert.deepEqual(db.prepare('SELECT * FROM injection_weekly_plans WHERE id=?').get(a.id),sibling);assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,moves);
+ const audit=db.prepare("SELECT before_data,after_data FROM audit_events WHERE entity_id=? AND action='update-dates'").all(b.id);assert.equal(audit.length,1);assert.equal(JSON.parse(audit[0].before_data).startDate,before.start_date);assert.equal(JSON.parse(audit[0].after_data).startDate,after.start_date);assert.equal((await post(handler,payload,key)).headers.get('Idempotency-Status'),'replayed');
+ assert.equal((await post(handler,{...payload,endDate:'۱۴۰۵/۰۷/۲۰'})).status,400);assert.equal((await post(handler,{...payload,editComment:''})).status,400);
+ const approved=await post(handler,{...payload,id:a.id});assert.equal(approved.status,200,await approved.clone().text());
+ const priorAudit=db.prepare("SELECT COUNT(*) n FROM audit_events WHERE entity_id=? AND action='update-dates'").get(b.id).n;
+ beforeBatch=()=>db.prepare("UPDATE injection_weekly_plans SET start_date='2026-10-10' WHERE id=?").run(b.id);
+ assert.equal((await post(handler,{...payload,startDate:'۱۴۰۵/۰۸/۰۱',endDate:'۱۴۰۵/۰۸/۰۲'})).status,409);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE entity_id=? AND action='update-dates'").get(b.id).n,priorAudit);
+ user={id:'usr-vahedi',displayName:'واحدی',roleTitle:'انبار کلین‌روم'};assert.equal((await post(handler,payload)).status,403);
+});
+
 test('equal explicit injection stage grants work for any account and a general plan grant cannot execute stages',async()=>{
  setup();const handler=await api();
  const select=()=>handler.GET(new Request('http://test.invalid/api/injection-weekly-plans'));

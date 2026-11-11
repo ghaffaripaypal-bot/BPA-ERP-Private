@@ -218,6 +218,7 @@ export function InjectionWeeklyView({
   const [programOrder,setProgramOrder]=useState("date-desc");
   useEffect(() => setVisibleCount(20), [injectionTab, search,programOrder]);
   const [editing, setEditing] = useState<InjectionWeeklyPlan | null>(null);
+  const [dateEditing, setDateEditing] = useState<InjectionWeeklyPlan | null>(null);
   const [machineCode, setMachineCode] = useDraftState(`injection-weekly:${editing?.id||"new"}`, "machineCode", editing?.machineCode||"120-1");
   const [moldCode, setMoldCode] = useDraftState(`injection-weekly:${editing?.id||"new"}`, "moldCode", editing?.moldCode||"");
 
@@ -234,6 +235,17 @@ export function InjectionWeeklyView({
   const canEditNotice=(notice:InjectionWeeklyPlan)=>
     ownOrManaged(notice)&&['draft','pending_approval','announced'].includes(notice.status)&&
     (linked(notice)?canEditShortage&&(canEditManual||notice.status==='draft'):canEditManual);
+  const canEditDates=(notice:InjectionWeeklyPlan)=>ownOrManaged(notice)&&['approved','in_progress'].includes(notice.status)&&(linked(notice)?canEditShortage:canEditManual);
+  const submitDates=async(event:FormEvent<HTMLFormElement>)=>{
+    event.preventDefault();if(!dateEditing||saving)return;
+    const formElement=event.currentTarget,form=new FormData(formElement);setSaving(true);setError('');
+    try{
+      const response=await injectionOperationFetch('/api/injection-weekly-plans',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'update-dates',id:dateEditing.id,startDate:form.get('startDate'),endDate:form.get('endDate'),editComment:form.get('editComment')})},currentUser.id);
+      const data=await response.json() as {error?:string;plans?:InjectionWeeklyPlan[]};if(!response.ok)throw Error(data.error||'تغییر تاریخ انجام نشد.');
+      if(Array.isArray(data.plans))setCommittedPlans(rows=>[...new Map([...rows,...data.plans!].map(r=>[r.id,r])).values()]);
+      markFormCommitted(formElement);markFormSaved(formElement);setDateEditing(null);setSuccess('تاریخ برنامه با سابقه ثبت شد.');void onChanged().catch(()=>setError('تاریخ ثبت شد؛ دریافت دوبارهٔ فهرست انجام نشد.'));
+    }catch(e){setError(e instanceof Error?e.message:'تغییر تاریخ انجام نشد.');}finally{setSaving(false);}
+  };
   const transition = async (id:string,action:string) => {
     if(saving)return;setSaving(true);setError('');
     try { const response=await injectionOperationFetch('/api/injection-weekly-plans',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,action})},currentUser.id);
@@ -318,6 +330,7 @@ export function InjectionWeeklyView({
     activeMolds.find(([code]) => code === moldCode)?.[1] || "";
 
   const startEdit = (notice: InjectionWeeklyPlan) => {
+    setDateEditing(null);
     setEditing(notice);
     onTabChange("schedule");
     setError("");
@@ -326,6 +339,10 @@ export function InjectionWeeklyView({
         .querySelector(".injection-plan-form")
         ?.scrollIntoView({ behavior: "smooth", block: "start" }),
     );
+  };
+  const startDateEdit=(notice:InjectionWeeklyPlan)=>{
+    setEditing(null);setDateEditing(notice);setError('');onTabChange('schedule');
+    window.requestAnimationFrame(()=>document.querySelector('#injection-date-edit')?.scrollIntoView({behavior:'smooth',block:'start'}));
   };
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -454,14 +471,14 @@ export function InjectionWeeklyView({
     {canExecute && notice.status==='approved' && <ActionButton busy={saving} onClick={()=>void transition(notice.id,'start')}>شروع اجرا</ActionButton>}
     {canExecute && notice.status==='in_progress' && <ActionButton busy={saving} onClick={()=>void transition(notice.id,'complete')}>اتمام اجرا</ActionButton>}
   </div>;
-  const programEdit=(notice:InjectionWeeklyPlan)=>canEditNotice(notice)?<ActionButton tone="secondary" disabled={saving} onClick={()=>startEdit(notice)}>ویرایش با سابقه</ActionButton>:null;
+  const programEdit=(notice:InjectionWeeklyPlan)=>canEditNotice(notice)?<ActionButton tone="secondary" disabled={saving} onClick={()=>startEdit(notice)}>ویرایش با سابقه</ActionButton>:canEditDates(notice)?<ActionButton tone="secondary" disabled={saving} onClick={()=>startDateEdit(notice)}>ویرایش تاریخ</ActionButton>:null;
   return (
     <section className="injection-plan-page">
       <WorkspaceHeading title="برنامه تزریق" description="هر قالب تاریخ، هدف و تأیید مستقل دارد؛ تأیید یک قالب، وضعیت قالب‌های دیگر را تغییر نمی‌دهد." meta={canAnnounce?'ثبت برنامه':canApprove?'تأیید برنامه‌ها':canExecute?'اجرای برنامه‌های تأییدشده':'فقط مشاهده'}>
         <ActionButton tone="secondary" onClick={exportInjection} disabled={!notices.length}>خروجی Excel</ActionButton>
         <ActionButton tone="secondary" onClick={()=>void authorizedPrint()} disabled={!notices.length}>چاپ / ذخیره PDF</ActionButton>
       </WorkspaceHeading>
-      {['update','submit','submit-batch','approve','approve-batch','start','complete'].map(action=><OperationRecovery key={action} client={injectionOperationFetch} endpoint="/api/injection-weekly-plans" userId={currentUser.id} action={action} title="نتیجهٔ اقدام قبلی برنامهٔ تزریق" onResolved={()=>{void onChanged().catch(()=>setError('نتیجهٔ اقدام مشخص شد؛ فهرست دوباره دریافت نشد.'));}}/>)}
+      {['update','update-dates','submit','submit-batch','approve','approve-batch','start','complete'].map(action=><OperationRecovery key={action} client={injectionOperationFetch} endpoint="/api/injection-weekly-plans" userId={currentUser.id} action={action} title="نتیجهٔ اقدام قبلی برنامهٔ تزریق" onResolved={()=>{void onChanged().catch(()=>setError('نتیجهٔ اقدام مشخص شد؛ فهرست دوباره دریافت نشد.'));}}/>)}
       <WorkspaceSubnav
         label="کارپوشه تزریق"
         items={injectionTabs}
@@ -476,7 +493,11 @@ export function InjectionWeeklyView({
       {canApprove&&pendingCount>0&&injectionTab!=='approval'&&<div className="notice approval-cta"><b>{formatNumber(pendingCount)} برنامه منتظر تأیید شماست؛ برنامه‌های با تاریخ گذشته هم نیازمند تصمیم‌اند.</b><button className="primary" type="button" onClick={()=>onTabChange('approval')}>بررسی و تأیید برنامه‌های تزریق</button></div>}
       {success&&<p className="notice" role="status">{success}</p>}
       {error&&!editing&&<div className="form-error" role="alert">{readableError(error)}</div>}
-      {canManual && injectionTab==='schedule' && !editing && <InjectionBatchForm userId={currentUser.id} machines={machines} molds={activeMolds} materials={activeMaterials} colors={activeColors} busy={saving} setBusy={setSaving} onChanged={onChanged} onSaved={plans=>setCommittedPlans(rows=>[...rows,...plans as InjectionWeeklyPlan[]])} DatePicker={JalaliDatePicker} defaultDate={today}/>}
+      {injectionTab==='schedule'&&dateEditing&&canEditDates(dateEditing)&&<section id="injection-date-edit" className="injection-create panel"><h3>ویرایش تاریخ {dateEditing.partName||dateEditing.productName}</h3><DraftForm key={dateEditing.id} draftId={`injection-plan-dates:${dateEditing.id}`} onSubmit={submitDates}>
+        <div className="fields two"><JalaliDatePicker label="تاریخ شروع" name="startDate" defaultValue={dateEditing.startDate}/><JalaliDatePicker label="تاریخ پایان" name="endDate" defaultValue={dateEditing.endDate}/></div>
+        <label>علت تغییر تاریخ<textarea name="editComment" required /></label><div className="form-actions"><button className="primary" disabled={saving}>ذخیره تاریخ</button><button type="button" disabled={saving} onClick={()=>setDateEditing(null)}>انصراف</button></div>
+      </DraftForm></section>}
+      {canManual && injectionTab==='schedule' && !editing && !dateEditing && <InjectionBatchForm userId={currentUser.id} machines={machines} molds={activeMolds} materials={activeMaterials} colors={activeColors} busy={saving} setBusy={setSaving} onChanged={onChanged} onSaved={plans=>setCommittedPlans(rows=>[...rows,...plans as InjectionWeeklyPlan[]])} DatePicker={JalaliDatePicker} defaultDate={today}/>}
       {canShortage && !canManual && injectionTab==='schedule' && !editing && <p className="info-note">پیش‌نویس جدید را از <a href="/?view=material-needs">کسری واقعی مواد</a> بسازید؛ سپس آن را اینجا بررسی و برای تأیید ارسال کنید.</p>}
       {injectionTab === "schedule" && editing && canEditNotice(editing) && (
         <details className="injection-create panel" open={Boolean(editing)}><summary>{editing ? "ویرایش برنامهٔ تزریق" : "＋ برنامهٔ جدید تزریق"}</summary><DraftForm draftId={`injection-weekly:${editing?.id||"new"}`}
@@ -905,6 +926,7 @@ export function InjectionWeeklyView({
                                 ویرایش با سابقه
                               </button>
                             )}
+                          {canEditDates(notice) && <button type="button" className="row-edit no-print" disabled={saving} onClick={()=>startDateEdit(notice)}>ویرایش تاریخ</button>}
                         </td>
                         <td>{notice.batchId&&<small className="table-subline">برنامهٔ {formatNumber(notices.filter(n=>n.batchId===notice.batchId).length)} قطعه‌ای · ردیف {formatNumber(notice.batchRowNo||0)}</small>}{injectionStatusLabels[notice.status as keyof typeof injectionStatusLabels] || notice.status}
                           {programActions(notice)}
