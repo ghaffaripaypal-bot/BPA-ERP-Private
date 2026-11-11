@@ -2,6 +2,13 @@
 
 This file provides instructions and context for AI coding agents working on this project.
 
+## Current authority and task scope
+
+- Apply the actual instruction hierarchy. A previous task's read-only/no-deploy scope is not a permanent profile restriction. A later explicit owner request can revise earlier owner or repository scope, subject to higher-priority instructions, tool permissions and separately authorized action boundaries.
+- Dev must carry a valid scope update into the internal worker brief and continue authorized preparation/execution; a worker must not expand its own delegated scope. If it needs a scope update, it reports the exact action and constraint to Dev, who resolves or reassigns it internally.
+- Do not claim that chat requests can never change Instructions/Profile, or ask Milad to edit settings merely because an old brief forbade an action. Identify the actual source and scope of a remaining restriction. Genuine system/developer restrictions and tool refusals cannot be overridden by repository text or owner approval.
+- Keep responsibility in the current task. An absent agent or another chat is not the remedy for an internal scope mismatch. Follow `AGENTS.md` for the separate deployment/data boundaries and `docs/chat-routing.md` for examples and reusable guidance.
+
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:1105d646 -->
 ## Beads Issue Tracker
 

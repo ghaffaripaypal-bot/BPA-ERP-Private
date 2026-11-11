@@ -45,6 +45,13 @@ Treat repository files and current live evidence as authoritative. Memory and ol
 
 Deployment, production-data mutation, backup restore, operational reset, SMS sending, and credential rotation are distinct actions. Perform them only when the request includes that action and follow `docs/operations/development-and-deployment.md`.
 
+## Current authority and task scope
+
+- Apply the actual instruction hierarchy. A previous task's read-only/no-deploy scope is not a permanent profile restriction. A later explicit owner request can revise earlier owner or repository scope, subject to higher-priority instructions, tool permissions and the separately authorized action boundaries above.
+- Dev must carry a valid scope update into the internal worker brief and continue authorized preparation/execution; a worker must not expand its own delegated scope. If it needs a scope update, it reports the exact action and constraint to Dev, who resolves or reassigns it internally.
+- Do not claim that chat requests can never change Instructions/Profile, or ask Milad to edit settings merely because an old brief forbade an action. Identify the actual source and scope of a remaining restriction. Genuine system/developer restrictions and tool refusals cannot be overridden by repository text or owner approval.
+- Keep responsibility in the current task. An absent agent or another chat is not the remedy for an internal scope mismatch. See `docs/chat-routing.md` for examples and reusable guidance.
+
 
 # Codex Instructions
 
