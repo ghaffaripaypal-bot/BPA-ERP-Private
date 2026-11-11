@@ -27,3 +27,8 @@
 آزمون محلی مسیر برنامه با Node 26 شامل ۳۴ مورد موفق و بدون شکست بود؛ یک مورد با آداپتر واقعی SQLite میزبان، برگشت اتمی ثبت متعارض و رسید عملیات را بررسی کرد. آزمون مرورگری ساختگی ویرایش در عرض‌های ۱۴۴۰ و ۳۹۰ دو مورد موفق داشت و فقط ارسال دادهٔ رابط را می‌سنجد. TypeScript موفق بود. lint محدود همان خطای قبلی `getD1` استفاده‌نشده را دارد؛ آزمون کامل واحد و پذیرش واقعی برای این تغییر انجام نشده‌اند.
 
 در بررسی شکست آزمون صفحه‌بندی با Node 24، مبنای `072586e6` موفق و نسخهٔ دارای پیوند ادامه در `56cb9709` ناموفق بود: خواندن ۱۰۰ ردیف ۲۰۰ پارامتر برای پیوندها تولید می‌کرد. اصلاح محلی پیوندها را در دسته‌های حداکثر ۵۰ ردیفی می‌خواند؛ آزمون مستقل صفحه‌های ۱۰۰ و ۲۰۰ ردیفی و پیوند نسخه‌ها در صفحات جدا موفق شد. نتیجهٔ مجموعهٔ کامل همچنان نامعلوم است؛ این اصلاح هنوز منتشر نشده است.
+
+
+### Local unit fixture compatibility (2026-11-11)
+
+The incomplete Node 24 full-unit run had no final summary or recoverable exit; 2,811 passing, 72 failing and 27 skipped lines were observed, not a final suite result. Six failure names were absent from the 0.41.1 baseline log. Five finance restore fixtures lacked D1 `first()` after the new injection backup dependency; one migration test omitted 0126 and 0127 from its explicit expected publisher list. Local fixture/expectation fixes preserve the restore assertions. Node 24 targeted three-file run: 19 passed, 0 failed, exit 0. No production data or migration was changed; full-suite result and live acceptance remain pending.

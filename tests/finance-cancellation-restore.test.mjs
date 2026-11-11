@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {prepareBackupRestore} from '../app/lib/backup-restore-plan.mjs';
-function fixture(){const db=new DatabaseSync(':memory:');db.exec("CREATE TABLE finance_transactions(id TEXT PRIMARY KEY,credit REAL);CREATE TABLE finance_transaction_cancellations(transaction_id TEXT PRIMARY KEY,reason TEXT);CREATE TABLE unrelated(id TEXT);INSERT INTO finance_transactions VALUES('T',10);INSERT INTO finance_transaction_cancellations VALUES('T','old');INSERT INTO unrelated VALUES('before')");const d1={prepare(sql){let args=[];return{bind(...a){args=a;return this;},async all(){return{results:db.prepare(sql).all(...args)};},run(){return db.prepare(sql).all(...args);},sql};}};return {db,d1};}
+function fixture(){const db=new DatabaseSync(':memory:');db.exec("CREATE TABLE finance_transactions(id TEXT PRIMARY KEY,credit REAL);CREATE TABLE finance_transaction_cancellations(transaction_id TEXT PRIMARY KEY,reason TEXT);CREATE TABLE unrelated(id TEXT);INSERT INTO finance_transactions VALUES('T',10);INSERT INTO finance_transaction_cancellations VALUES('T','old');INSERT INTO unrelated VALUES('before')");const d1={prepare(sql){let args=[];return{bind(...a){args=a;return this;},async first(){return db.prepare(sql).get(...args)??null;},async all(){return{results:db.prepare(sql).all(...args)};},run(){return db.prepare(sql).all(...args);},sql};}};return {db,d1};}
 const snapshot=data=>({system:'BPA ERP',format:'bpa-backup-v1',tables:Object.keys(data),data});
 test('legacy finance snapshot clears sidecar atomically while preserving restored original',async()=>{
  const {db,d1}=fixture(),allowed=['finance_transactions','finance_transaction_cancellations'];
