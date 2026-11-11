@@ -1,5 +1,6 @@
 "use client";
 import {markFormCommitted} from '../../lib/form-draft-events.mjs';
+import {OrderPlanShortage,useProductionPlanShortages} from '../ProductionPlanShortage';
 import {DraftForm,useDraftState} from "../FormDraft";
 import {formatLocalNumber} from '../../lib/locale-format.mjs';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
@@ -229,6 +230,8 @@ export function ProductionOrdersView({
   const canCreate =
     (/مدیر تولید|برنامه.?ریزی/.test(currentUser.roleTitle) || isQaOwner(currentUser)) &&
     userCan(currentUser, "work-orders", "record");
+  const shortageRevision=useMemo(()=>({selectedPlanId,plans,orders}),[selectedPlanId,plans,orders]);
+  const shortages=useProductionPlanShortages(shortageRevision,canCreate&&Boolean(selectedPlan));
   const canClose = userCan(currentUser, "work-orders", "record") &&
     (/مدیر تولید|برنامه.?ریزی|سرپرست تولید|کمک.?سرپرست تولید/.test(
       currentUser.roleTitle,
@@ -418,6 +421,7 @@ export function ProductionOrdersView({
             />
             <p className="form-hint">این تاریخ برنامه است؛ تولید زودتر مجاز است و تاریخ واقعی در آمار تولید ثبت می‌شود.</p>
           </div>
+          {selectedPlan && <OrderPlanShortage dueDate={selectedPlan.dueDate} today={shortages.today} summary={shortages.plans.get(selectedPlan.id)} loading={shortages.loading} error={shortages.error} onRefresh={shortages.retry} bomChanged={Boolean(selectedBomRevisionId&&selectedBomRevisionId!==selectedPlan.bomRevisionId)}/>}
           {selectedBomRevision && (
             <section className="panel" data-selected-bom-preview aria-label="شرح BOM مصرفی انتخاب‌شده" aria-live="polite">
               <p><b>BOM مصرفی این ابلاغ: {selectedBomRevision.bomName || "بدون نام"}</b> · نسخه {formatNumber(selectedBomRevision.revisionNo)} · {selectedBomRevision.status === "active" ? "فعال" : "قابل انتخاب"}</p>

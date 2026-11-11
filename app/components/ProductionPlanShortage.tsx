@@ -8,16 +8,24 @@ import {formatStockQuantity} from '../lib/stock-quantity.mjs';
 type ShortageLine={catalogItemId:string;itemName:string;unit:string;shortage:number};
 export type PlanShortage={planId:string;complete:boolean;issues?:Array<{reason:string}>;lines:ShortageLine[]};
 type Snapshot={revision:unknown;attempt:number;plans:Map<string,PlanShortage>;today:string;error:string};
-export function useProductionPlanShortages(revision:unknown){
+export function useProductionPlanShortages(revision:unknown,enabled=true){
  const [snapshot,setSnapshot]=useState<Snapshot|null>(null),[attempt,setAttempt]=useState(0);
- useEffect(()=>{const controller=new AbortController();void(async()=>{try{
+ useEffect(()=>{if(!enabled)return;const controller=new AbortController();void(async()=>{try{
   const response=await deadlineFetch(fetch,20000,'دریافت کسری قطعات در مهلت مقرر کامل نشد؛ دوباره تلاش کنید.')('/api/production-plan-shortages',{cache:'no-store',signal:controller.signal}),data=await response.json();
   if(!response.ok)throw Error(data.error||'دریافت کسری قطعات انجام نشد.');
   if(!Array.isArray(data.plans)||typeof data.today!=='string'||data.plans.some((p:PlanShortage)=>typeof p.planId!=='string'||typeof p.complete!=='boolean'||!Array.isArray(p.lines))||new Set(data.plans.map((p:PlanShortage)=>p.planId)).size!==data.plans.length)throw Error('پاسخ کسری قطعات کامل نیست.');
   if(!controller.signal.aborted)setSnapshot({revision,attempt,plans:new Map(data.plans.map((p:PlanShortage)=>[p.planId,p])),today:data.today,error:''});
- }catch(error){if(!controller.signal.aborted)setSnapshot({revision,attempt,plans:new Map(),today:todayInTehran(),error:error instanceof Error?error.message:'دریافت کسری قطعات انجام نشد.'});}})();return()=>controller.abort();},[revision,attempt]);
+ }catch(error){if(!controller.signal.aborted)setSnapshot({revision,attempt,plans:new Map(),today:todayInTehran(),error:error instanceof Error?error.message:'دریافت کسری قطعات انجام نشد.'});}})();return()=>controller.abort();},[revision,attempt,enabled]);
  const current=snapshot&&snapshot.revision===revision&&snapshot.attempt===attempt?snapshot:null;
- return {plans:current?.plans||new Map<string,PlanShortage>(),today:current?.today||todayInTehran(),loading:!current,error:current?.error||'',retry:()=>setAttempt(v=>v+1)};
+ return {plans:current?.plans||new Map<string,PlanShortage>(),today:current?.today||todayInTehran(),loading:enabled&&!current,error:current?.error||'',retry:()=>setAttempt(v=>v+1)};
+}
+export function OrderPlanShortage({dueDate,today,summary,loading,error,onRefresh,bomChanged=false}:{dueDate:string;today:string;summary?:PlanShortage;loading:boolean;error:string;onRefresh:()=>void;bomChanged?:boolean}){
+ return <section className="panel" aria-label="کسری قطعات برنامه ماهانه" aria-live="polite">
+  <div className="panel-head"><h3>کسری قطعات برنامه ماهانه</h3><button type="button" className="secondary" onClick={onRefresh} disabled={loading}>تازه‌سازی کسری قطعات</button></div>
+  <p className="form-hint">این فهرست برای کل ماندهٔ برنامه، با BOM ثبت‌شدهٔ برنامه و موجودی و تعهدات قابل محاسبه تهیه می‌شود؛ مقدار آن مختص تعداد این ابلاغ نیست.</p>
+  {bomChanged&&<p className="notice">BOM انتخاب‌شده برای ابلاغ با BOM برنامه متفاوت است؛ این کسری برای BOM برنامه است و کسری BOM انتخابی را نشان نمی‌دهد.</p>}
+  <ProductionPlanShortage dueDate={dueDate} today={today} summary={summary} loading={loading} error={error}/>
+ </section>;
 }
 export function ProductionPlanShortage({dueDate,today,summary,loading=false,error=''}:{dueDate:string;today:string;summary?:PlanShortage;loading?:boolean;error?:string}){
  const deadline=planDeadline(dueDate,today);
