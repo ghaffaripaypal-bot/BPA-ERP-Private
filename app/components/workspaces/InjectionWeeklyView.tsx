@@ -233,8 +233,8 @@ export function InjectionWeeklyView({
   const canSubmitNotice=(notice:InjectionWeeklyPlan)=>(linked(notice)?canShortage:canManual)&&ownOrManaged(notice);
   const canReviewNotice=(notice:InjectionWeeklyPlan)=>linked(notice)?canReviewShortage:canReview;
   const canEditNotice=(notice:InjectionWeeklyPlan)=>
-    ownOrManaged(notice)&&['draft','pending_approval','announced'].includes(notice.status)&&
-    (linked(notice)?canEditShortage&&(canEditManual||notice.status==='draft'):canEditManual);
+    ownOrManaged(notice)&&['draft','pending_approval','announced','approved','in_progress'].includes(notice.status)&&
+    (linked(notice)?canEditShortage&&(canEditManual||['draft','approved','in_progress'].includes(notice.status)):canEditManual);
   const canEditDates=(notice:InjectionWeeklyPlan)=>ownOrManaged(notice)&&['approved','in_progress'].includes(notice.status)&&(linked(notice)?canEditShortage:canEditManual);
   const submitDates=async(event:FormEvent<HTMLFormElement>)=>{
     event.preventDefault();if(!dateEditing||saving)return;

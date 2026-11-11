@@ -202,7 +202,7 @@ test('invalid second part range rejects every row without falling back to common
  for(const table of ['injection_weekly_plans','user_notifications','audit_events'])assert.equal(db.prepare(`SELECT COUNT(*) n FROM ${table}`).get().n,0);
 });
 
-test('part date edits preserve siblings and history; batch machine and approved rows remain protected',async()=>{
+test('part date edits preserve siblings and history; batch machine remains protected after approval',async()=>{
  setup();const handler=await api(),data=await(await post(handler,body())).json(),before=data.plans[1];
  user={id:'usr-milad-zamani',displayName:'زمانی',roleTitle:'مدیر تولید'};
  const change={...before,action:'update',startDate:'۱۴۰۵/۰۷/۲۵',endDate:'۱۴۰۵/۰۷/۲۶',editComment:'اصلاح زمان قطعه دوم'};
@@ -212,7 +212,22 @@ test('part date edits preserve siblings and history; batch machine and approved 
  assert.equal(JSON.parse(event.before_data).startDate,before.startDate);assert.equal(JSON.parse(event.after_data).startDate,'1405/07/25');
  assert.equal((await post(handler,{...change,machineCode:'OTHER'})).status,409);
  user={id:'usr-yazdan',displayName:'یزدان',roleTitle:'سرپرست تولید'};assert.equal((await post(handler,{id:rows[1].id,action:'approve'})).status,200);
- user={id:'usr-milad-zamani',displayName:'زمانی',roleTitle:'مدیر تولید'};assert.equal((await post(handler,change)).status,409);
+ user={id:'usr-milad-zamani',displayName:'زمانی',roleTitle:'مدیر تولید'};assert.equal((await post(handler,change)).status,200);
+});
+
+test('approved and running plans accept audited nonidentity edits without modifying linked records',async()=>{
+ setup();const handler=await api(),data=await(await post(handler,body())).json(),id=data.plans[0].id;
+ user={id:'usr-yazdan',displayName:'یزدان',roleTitle:'سرپرست تولید'};assert.equal((await post(handler,{id,action:'approve'})).status,200);user={id:'usr-arefnia',displayName:'عارف نیا',roleTitle:'اپراتور تزریق'};assert.equal((await post(handler,{id,action:'start'})).status,200);
+ user={id:'usr-milad-zamani',displayName:'زمانی',roleTitle:'مدیر تولید'};const row=(await(await handler.GET(new Request('http://test.invalid/api/injection-weekly-plans'))).json()).plans.find(r=>r.id===id);
+ const response=await post(handler,{...row,action:'update',targetCount:row.targetCount+10,notes:'برنامه جدید',editComment:'تغییر ظرفیت'});assert.equal(response.status,200,await response.clone().text());
+ const saved=(await response.json()).plans.find(r=>r.id===id);assert.equal(saved.targetCount,row.targetCount+10);assert.equal(saved.status,'in_progress');assert.equal(saved.notes,'برنامه جدید');
+ const event=db.prepare("SELECT before_data,after_data FROM audit_events WHERE action='update' ORDER BY rowid DESC").get();assert.equal(JSON.parse(event.before_data).targetCount,row.targetCount);assert.equal(JSON.parse(event.after_data).targetCount,row.targetCount+10);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+ assert.equal((await post(handler,{...saved,action:'update',materialName:'ماده متفاوت',editComment:'تغییر ماده'})).status,409);
+ assert.equal(db.prepare('SELECT material_name FROM injection_weekly_plans WHERE id=?').get(id).material_name,row.materialName);
+ beforeBatch=()=>db.prepare("UPDATE injection_weekly_plans SET notes='ویرایش همزمان' WHERE id=?").run(id);
+ assert.equal((await post(handler,{...saved,action:'update',targetCount:saved.targetCount+1,editComment:'تغییر دیگر'})).status,409);
+ assert.equal(db.prepare('SELECT notes FROM injection_weekly_plans WHERE id=?').get(id).notes,'ویرایش همزمان');
 });
 
 test('capacity includes existing overlapping dates of the whole multi-part interval only once',async()=>{
