@@ -54,7 +54,8 @@ test('equal explicit injection stage grants work for any account and a general p
  const id=(await first.json()).documentId,flags=(await (await select()).json()).capabilities;
  configure('second-new','کارمند اداری',['manual']);
  assert.deepEqual((await (await select()).json()).capabilities,flags);
- assert.equal((await post(handler,body())).status,201);
+ const later={...body(),lines:body().lines.map(line=>({...line,startDate:'1405/08/01',endDate:'1405/08/07'}))};
+ {const r=await post(handler,later);assert.equal(r.status,201,await r.text());}
  assert.equal((await post(handler,{id,action:'approve'})).status,403);
  configure('second-new','کارمند اداری',['review']);
  assert.equal((await post(handler,{id,action:'approve'})).status,200);
@@ -237,11 +238,11 @@ test('changing a running plan creates one audited continuation with remaining ta
  user={id:'usr-milad-zamani',displayName:'زمانی',roleTitle:'مدیر تولید'};const row=(await(await handler.GET(new Request('http://test.invalid/api/injection-weekly-plans'))).json()).plans.find(r=>r.id===id),old=db.prepare('SELECT * FROM injection_weekly_plans WHERE id=?').get(id),other=db.prepare('SELECT * FROM injection_weekly_plans WHERE id=?').get(sibling);
  db.prepare("INSERT INTO injection_material_requests(id,request_no,request_date,machine_code,mold_code,part_name,material_item_id,material_name,requested_kg,delivered_kg,requested_by_user_id,requested_by_name,status) VALUES('MR1','TEST-MR1','1405/07/21','TEST-M','TEST-A','قطعه آزمون الف','TEST-STOCK','ABS',10,10,'usr-vahedi','واحدی','delivered')").run();
  db.prepare("INSERT INTO injection_material_program_links(request_id,program_row_id,created_by_user_id,created_by_name) VALUES('MR1',?,'usr-vahedi','واحدی')").run(id);const originalRequest={...db.prepare("SELECT * FROM injection_material_requests WHERE id='MR1'").get()};
- const p={...row,action:'update',moldCode:'TEST-B',partName:'قطعه آزمون ب',productName:'قطعه آزمون ب',targetCount:60,estimatedHours:'4',availableHours:'2',confirmRemaining:true,editComment:'تغییر قالب'};
+ const p={...row,action:'update',moldCode:'TEST-B',partName:'قطعه آزمون ب',productName:'قطعه آزمون ب',targetCount:60,startDate:'1405/08/01',endDate:'1405/08/07',estimatedHours:'4',availableHours:'2',confirmRemaining:true,editComment:'تغییر قالب'};
  user={id:'usr-vahedi',displayName:'واحدی',roleTitle:'انبار کلین‌روم'};assert.equal((await post(handler,p)).status,403);user={id:'usr-milad-zamani',displayName:'زمانی',roleTitle:'مدیر تولید'};
  assert.equal((await post(handler,{...p,confirmRemaining:false})).status,409);
  const key=crypto.randomUUID(),res=await post(handler,p,key);assert.equal(res.status,200,await res.clone().text());const result=await res.json(),next=result.plans[0];
- assert.notEqual(next.id,id);assert.equal(next.status,'in_progress');assert.equal(next.targetCount,60);assert.equal(next.batchId,'');assert.equal(next.partName,'قطعه آزمون ب');assert.equal(result.capacity.exceeded,true);assert.equal(result.capacity.plannedMinutes,480);assert.equal(next.estimatedMinutes,240);
+ assert.notEqual(next.id,id);assert.equal(next.status,'in_progress');assert.equal(next.targetCount,60);assert.equal(next.batchId,'');assert.equal(next.partName,'قطعه آزمون ب');assert.equal(result.capacity.exceeded,true);assert.equal(result.capacity.plannedMinutes,240);assert.equal(next.estimatedMinutes,240);
  const prior=db.prepare('SELECT * FROM injection_weekly_plans WHERE id=?').get(id);assert.deepEqual({...prior,status:old.status,updated_by_name:old.updated_by_name,updated_at:old.updated_at},{...old});assert.equal(prior.status,'superseded');assert.deepEqual(db.prepare('SELECT * FROM injection_weekly_plans WHERE id=?').get(sibling),other);
  assert.equal(db.prepare('SELECT new_program_id FROM injection_plan_successions WHERE old_program_id=?').get(id).new_program_id,next.id);assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
  const listed=(await(await handler.GET(new Request('http://test.invalid/api/injection-weekly-plans'))).json()).plans;assert.equal(listed.find(r=>r.id===id).nextProgramId,next.id);assert.equal(listed.find(r=>r.id===next.id).previousProgramId,id);assert.equal(listed.find(r=>r.id===sibling).previousProgramId,'');
@@ -257,7 +258,7 @@ test('continuation rejects concurrent edits and master changes without creating 
  setup();const handler=await api(),data=await(await post(handler,body())).json(),id=data.plans[0].id;
  user={id:'usr-yazdan',displayName:'یزدان',roleTitle:'سرپرست تولید'};assert.equal((await post(handler,{id,action:'approve'})).status,200);
  user={id:'usr-milad-zamani',displayName:'زمانی',roleTitle:'مدیر تولید'};const row=(await(await handler.GET(new Request('http://test.invalid/api/injection-weekly-plans'))).json()).plans.find(r=>r.id===id);
- const p={...row,action:'update',moldCode:'TEST-B',partName:'قطعه آزمون ب',productName:'قطعه آزمون ب',targetCount:60,confirmRemaining:true,editComment:'تغییر قالب'};
+ const p={...row,action:'update',moldCode:'TEST-B',partName:'قطعه آزمون ب',productName:'قطعه آزمون ب',targetCount:60,startDate:'1405/08/01',endDate:'1405/08/07',confirmRemaining:true,editComment:'تغییر قالب'};
  beforeBatch=()=>db.prepare("UPDATE injection_weekly_plans SET notes='همزمان' WHERE id=?").run(id);assert.equal((await post(handler,p)).status,409);assert.equal(db.prepare('SELECT COUNT(*) n FROM injection_plan_successions').get().n,0);
  beforeBatch=()=>db.prepare("UPDATE master_definitions SET is_active=0 WHERE id='TEST-MOLD-B'").run();assert.equal((await post(handler,{...p,notes:'همزمان'})).status,409);assert.equal(db.prepare('SELECT COUNT(*) n FROM injection_plan_successions').get().n,0);assert.equal(db.prepare('SELECT status FROM injection_weekly_plans WHERE id=?').get(id).status,'approved');
  db.prepare("UPDATE master_definitions SET is_active=1 WHERE id='TEST-MOLD-B'").run();beforeBatch=()=>db.prepare("UPDATE injection_weekly_plans SET target_count=target_count+1 WHERE id=?").run(data.plans[1].id);assert.equal((await post(handler,{...p,notes:'همزمان'})).status,409);assert.equal(db.prepare('SELECT COUNT(*) n FROM injection_plan_successions').get().n,0);
@@ -310,4 +311,72 @@ test('Abdoli reads plans but cannot create an unlinked plan, approve or execute'
  assert.equal((await post(handler,body())).status,403);
  for(const action of ['approve-batch','start'])assert.equal((await post(handler,{id:plans[0].id,action})).status,403);
  assert.equal(db.prepare("SELECT count(*) AS n FROM injection_weekly_plans WHERE status='pending_approval'").get().n,2);
+});
+
+test('same mold cannot be allocated to two programs on overlapping days across machines',async()=>{
+ setup();db.exec("INSERT INTO master_definitions(id,category,code,name) VALUES('TEST-MACHINE-2','machine','TEST-M2','TEST-M2')");const handler=await api();
+ const first={...body(),lines:[body().lines[0]]};assert.equal((await post(handler,first)).status,201);
+ const second={...first,machineCode:'TEST-M2'};const result=await post(handler,second);assert.equal(result.status,409,await result.clone().text());
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM injection_weekly_plans').get().n,1);
+});
+
+
+test('machine allocation and replacement molds conflict across programs but not adjacent dates',async()=>{
+ setup();db.exec("INSERT INTO master_definitions(id,category,code,name) VALUES('TEST-MACHINE-2','machine','TEST-M2','TEST-M2')");const handler=await api();
+ const one={...body(),lines:[body().lines[0]]};assert.equal((await post(handler,one)).status,201);
+ const different={...one,lines:[body().lines[1]]};assert.equal((await post(handler,different)).status,409);
+ const replacement={...different,machineCode:'TEST-M2',lines:[{...different.lines[0],replacementMoldCode:'TEST-A',replacementTargetCount:1,replacementMaterialName:'ABS'}]};assert.equal((await post(handler,replacement)).status,409);
+ const later={...one,lines:[{...one.lines[0],startDate:'1405/07/28',endDate:'1405/07/30'}]};{const r=await post(handler,later);assert.equal(r.status,201,await r.text());}
+});
+
+test('atomic allocation guard rejects a concurrent new program without partial writes',async()=>{
+ setup();const handler=await api(),one={...body(),lines:[body().lines[0]]};
+ beforeBatch=()=>db.prepare("INSERT INTO injection_weekly_plans(id,week_label,product_name,target_count,machine_code,mold_code,part_name,start_date,end_date,status,announced_by_user_id,announced_by_name) VALUES('racing','race','race',1,'TEST-M','TEST-A','race','1405/07/21','1405/07/27','pending_approval','usr-vahedi','test')").run();
+ assert.equal((await post(handler,one)).status,409);assert.equal(db.prepare('SELECT COUNT(*) n FROM injection_weekly_plans').get().n,1);assert.equal(db.prepare('SELECT COUNT(*) n FROM audit_events').get().n,0);
+});
+
+test('submitting a draft and rescheduling an approved plan both reject new allocation conflicts',async()=>{
+ setup();db.exec("INSERT INTO master_definitions(id,category,code,name) VALUES('TEST-MACHINE-2','machine','TEST-M2','TEST-M2')");const handler=await api();
+ const one={...body(),lines:[body().lines[0]]};assert.equal((await post(handler,one)).status,201);
+ const draft={...one,machineCode:'TEST-M2',saveDraft:true};const response=await post(handler,draft);assert.equal(response.status,201);const draftId=(await response.json()).documentId;
+ assert.equal((await post(handler,{id:draftId,action:'submit-batch'})).status,409);assert.equal(db.prepare('SELECT status FROM injection_weekly_plans WHERE id=?').get(draftId).status,'draft');
+ const later={...one,machineCode:'TEST-M2',lines:[{...one.lines[0],startDate:'1405/08/01',endDate:'1405/08/07'}]};const created=await post(handler,later);assert.equal(created.status,201,await created.clone().text());const id=(await created.json()).documentId;
+ user={id:'usr-yazdan',displayName:'test',roleTitle:'test'};assert.equal((await post(handler,{id,action:'approve'})).status,200);
+ user={id:'usr-milad-zamani',displayName:'manager',roleTitle:'manager'};const edit=await post(handler,{id,action:'update-dates',startDate:'1405/07/25',endDate:'1405/07/30',editComment:'test'});assert.equal(edit.status,409);assert.equal(db.prepare('SELECT start_date FROM injection_weekly_plans WHERE id=?').get(id).start_date,'1405/08/01');
+});
+
+test('legacy conflicts cannot be approved or started until resolved',async()=>{
+ setup();const handler=await api(),one={...body(),lines:[body().lines[0]]};const response=await post(handler,one);assert.equal(response.status,201);const id=(await response.json()).documentId;
+ const insert=()=>db.prepare("INSERT INTO injection_weekly_plans(id,week_label,product_name,target_count,machine_code,mold_code,part_name,start_date,end_date,status,announced_by_user_id,announced_by_name) VALUES('legacy','legacy','legacy',1,'TEST-M','TEST-B','legacy','1405/07/21','1405/07/27','pending_approval','usr-vahedi','test')").run();insert();
+ user={id:'usr-yazdan',displayName:'test',roleTitle:'test'};assert.equal((await post(handler,{id,action:'approve'})).status,409);assert.equal(db.prepare('SELECT status FROM injection_weekly_plans WHERE id=?').get(id).status,'pending_approval');
+ db.prepare("UPDATE injection_weekly_plans SET status='approved' WHERE id=?").run(id);user={id:'usr-arefnia',displayName:'test',roleTitle:'test'};assert.equal((await post(handler,{id,action:'start'})).status,409);assert.equal(db.prepare('SELECT status FROM injection_weekly_plans WHERE id=?').get(id).status,'approved');
+});
+
+test('legacy Gregorian dates conflict with the matching Jalali day',async()=>{
+ setup();const handler=await api(),one={...body(),lines:[body().lines[0]]};const created=await post(handler,one);assert.equal(created.status,201);const id=(await created.json()).documentId;
+ const {parseReportDate}=await import('../app/lib/daily-work-report.mjs');db.prepare('UPDATE injection_weekly_plans SET start_date=?,end_date=? WHERE id=?').run(parseReportDate('1405/07/21'),parseReportDate('1405/07/27'),id);
+ const again=await post(handler,one);assert.equal(again.status,409);
+});
+
+test('a detached continuation is independent of siblings and other continuations',async()=>{
+ setup();const handler=await api();const initial=await post(handler,body());assert.equal(initial.status,201);const rows=(await initial.json()).plans;
+ user={id:'usr-yazdan',displayName:'test',roleTitle:'test'};for(const row of rows)assert.equal((await post(handler,{id:row.id,action:'approve'})).status,200);
+ user={id:'usr-milad-zamani',displayName:'manager',roleTitle:'manager'};
+ const make=(row,index,startDate,endDate)=>({...row,action:'update',moldCode:index===0?'TEST-B':'TEST-A',partName:index===0?'\u0642\u0637\u0639\u0647 \u0622\u0632\u0645\u0648\u0646 \u0628':'\u0642\u0637\u0639\u0647 \u0622\u0632\u0645\u0648\u0646 \u0627\u0644\u0641',productName:index===0?'\u0642\u0637\u0639\u0647 \u0622\u0632\u0645\u0648\u0646 \u0628':'\u0642\u0637\u0639\u0647 \u0622\u0632\u0645\u0648\u0646 \u0627\u0644\u0641',targetCount:50,startDate,endDate,confirmRemaining:true,editComment:'test'});
+ assert.equal((await post(handler,make(rows[0],0,'1405/07/21','1405/07/27'))).status,409);
+ const first=await post(handler,make(rows[0],0,'1405/08/01','1405/08/07'));assert.equal(first.status,200,await first.clone().text());
+ assert.equal((await post(handler,make(rows[1],1,'1405/08/01','1405/08/07'))).status,409);
+ const second=await post(handler,make(rows[1],1,'1405/08/08','1405/08/15'));assert.equal(second.status,200,await second.clone().text());
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM injection_plan_successions').get().n,2);
+});
+
+test('host SqliteBinding atomically rolls back conflicting allocation and operation receipt',async()=>{
+ setup();const {SqliteBinding}=await import('../deployment/node-host/sqlite.mjs');const host=new SqliteBinding(':memory:');
+ try{
+  for(const f of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.+\.sql$/.test(f)).sort())host.database.exec(readFileSync(new URL('drizzle/'+f,root),'utf8'));
+  host.database.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-vahedi','test-vahedi','test','test'),('usr-yazdan','test-yazdan','test','test'); INSERT INTO master_definitions(id,category,code,name) VALUES('TEST-MACHINE','machine','TEST-M','TEST-M'),('TEST-MOLD-A','mold','TEST-A','test mold'),('TEST-MATERIAL','material','TEST-ABS','ABS'),('TEST-COLOR','color','TEST-BLUE','blue')");
+  globalThis.__inj.adapter=host;const handler=await api(),one={...body(),lines:[{...body().lines[0],colorName:'blue'}]};
+  assert.equal((await post(handler,one)).status,201);const before=host.database.prepare('SELECT COUNT(*) n FROM operation_requests').get().n;
+  assert.equal((await post(handler,one)).status,409);assert.equal(host.database.prepare('SELECT COUNT(*) n FROM injection_weekly_plans').get().n,1);assert.equal(host.database.prepare('SELECT COUNT(*) n FROM operation_requests').get().n,before);assert.equal(host.database.prepare('SELECT COUNT(*) n FROM audit_events').get().n,1);
+ }finally{globalThis.__inj.adapter=adapter;host.close();}
 });

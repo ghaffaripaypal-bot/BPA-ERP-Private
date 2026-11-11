@@ -4,6 +4,7 @@ import { isQaOwner } from "../../lib/qa-role.mjs";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
 import {beginOperation,operationErrorResponse} from '../../lib/operation-guard.mjs';
 import {normalizeInjectionInput,injectionCapacity,injectionPlanDate} from '../../lib/injection-plan-input.mjs';
+import {parseReportDate} from '../../lib/daily-work-report.mjs';
 import {canSeeInjectionPlanningQueue,injectionExecutorUserId,injectionWorkflowCapabilities,legacyInjectionWorkflowStages} from "../../lib/injection-workflow-policy.mjs";
 import {assignmentStatements,injectionStageNotices} from "../../lib/assigned-notifications.mjs";
 import {injectionSupplyStatements,injectionSourceOrderGuards,InjectionSupplyError} from '../../lib/injection-supply.mjs';
@@ -106,6 +107,24 @@ export async function POST(request: Request) {
       try {
       const audit=(id:string,before:unknown,after:unknown,summary:string)=>d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)
         VALUES(?,'injection',?,'injection_weekly_plan',?,?,?,?,?,?)`).bind(`AUD-${crypto.randomUUID()}`,action,id,summary,JSON.stringify(before),JSON.stringify(after),user.id,user.displayName);
+      // A successor is independent of its former batch; only its own ancestry is excluded.
+      // Check within the same transaction that performs the write.
+      const allocationGuard=(row:Record<string,unknown>,id='',separate=false)=>{
+        const start=injectionPlanDate(row.startDate),end=injectionPlanDate(row.endDate);
+        if(!start||!end||end<start)throw new InjectionSupplyError('تاریخ برنامه نامعتبر است؛ پیش از ادامه آن را اصلاح کنید.',409);
+        return d1.prepare(`WITH RECURSIVE ancestors(id) AS (
+        SELECT id FROM injection_weekly_plans WHERE id=?
+        UNION SELECT s.old_program_id FROM injection_plan_successions s JOIN ancestors a ON s.new_program_id=a.id
+      ), family(id) AS (
+        SELECT id FROM ancestors
+        UNION SELECT p.id FROM injection_weekly_plans p WHERE ?=0 AND p.batch_id<>'' AND p.batch_id=(SELECT batch_id FROM injection_weekly_plans WHERE id=?)
+      ) SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM injection_weekly_plans p
+        WHERE p.id NOT IN (SELECT id FROM family) AND p.status NOT IN ('draft','cancelled','superseded')
+          AND replace(p.start_date,'-','/')<=CASE WHEN CAST(substr(p.start_date,1,4) AS INTEGER)>=1700 THEN ? ELSE ? END
+          AND replace(p.end_date,'-','/')>=CASE WHEN CAST(substr(p.end_date,1,4) AS INTEGER)>=1700 THEN ? ELSE ? END
+          AND (p.machine_code=? OR (p.mold_code<>'' AND p.mold_code IN (?,?)) OR (p.replacement_mold_code<>'' AND p.replacement_mold_code IN (?,?)))
+      ) THEN 1 ELSE json('INJECTION_PLAN_CONFLICT') END`).bind(id,separate?1:0,id,parseReportDate(end).replaceAll('-','/'),end,parseReportDate(start).replaceAll('-','/'),start,row.machineCode,row.moldCode,row.replacementMoldCode||'',row.moldCode,row.replacementMoldCode||'');
+      };
       if(action==='update-dates'){
         const id=text('id'),before=await d1.prepare(`${selectFields} WHERE id=?`).bind(id).first<Record<string,unknown>>();
         if(!before)return Response.json({error:'ردیف برنامه پیدا نشد.'},{status:404});
@@ -114,7 +133,7 @@ export async function POST(request: Request) {
         const startDate=injectionPlanDate(payload.startDate),endDate=injectionPlanDate(payload.endDate);
         if(!startDate||!endDate||endDate<startDate)return Response.json({error:'بازهٔ تاریخ معتبر نیست؛ پایان باید برابر یا پس از شروع باشد.'},{status:400});
         if(!text('editComment'))return Response.json({error:'علت ویرایش الزامی است.'},{status:400});
-        const statements=[d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_weekly_plans WHERE id=? AND status=? AND updated_at=? AND start_date=? AND end_date=?) THEN 1 ELSE json('INJECTION_PLAN_CONFLICT') END").bind(id,before.status,before.updatedAt,before.startDate,before.endDate),
+        const statements=[allocationGuard({...before,startDate,endDate},id),d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_weekly_plans WHERE id=? AND status=? AND updated_at=? AND start_date=? AND end_date=?) THEN 1 ELSE json('INJECTION_PLAN_CONFLICT') END").bind(id,before.status,before.updatedAt,before.startDate,before.endDate),
           d1.prepare('UPDATE injection_weekly_plans SET start_date=?,end_date=?,updated_by_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(startDate,endDate,user.displayName,id),
           audit(id,{startDate:before.startDate,endDate:before.endDate,status:before.status},{startDate,endDate,status:before.status},`اصلاح تاریخ برنامه: ${text('editComment')}`)];
         phase='commit-update-dates';await operation.commit(statements,{id});return reply(id);
@@ -146,6 +165,7 @@ export async function POST(request: Request) {
           d1.prepare('UPDATE injection_weekly_plans SET status=?,updated_by_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(step.to,user.displayName,r.id),
           audit(String(r.id),{status:r.status},{status:step.to,batchId:r.batchId},`وضعیت برنامه: ${r.status} → ${step.to}`),
         ]);
+        if(['submit','approve','start'].includes(baseAction))statements.unshift(...rows.map(r=>allocationGuard(r,String(r.id))));
         const linked=rows.filter(r=>r.sourceOrderId);
         statements.unshift(...injectionSourceOrderGuards(d1,linked.map(r=>String(r.id))));
         if(baseAction==='approve'&&!canReview(Boolean(linked.length)))return noStageAccess();
@@ -202,6 +222,7 @@ export async function POST(request: Request) {
           const overlapping=(await d1.prepare(`${selectFields} WHERE id<>? AND machine_code=? AND start_date<=? AND end_date>=? AND status NOT IN ('draft','cancelled','superseded')`).bind(id,p.machineCode,p.endDate,p.startDate).all<Record<string,unknown>>()).results;
           const capacity=injectionCapacity([p],overlapping,Number(p.availableMinutes));
           const statements:D1PreparedStatement[]=[
+            allocationGuard(p,id,true),
             d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM production_supply_revision WHERE id=1 AND revision=?) THEN 1 ELSE json('INJECTION_PLAN_CONFLICT') END").bind(revision.revision),
             d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_weekly_plans WHERE id=? AND status=? AND updated_at=? AND week_label=? AND product_name=? AND target_count=? AND machine_code=? AND replacement_mold_code=? AND replacement_target_count=? AND replacement_material_name=? AND replacement_color_name=? AND mold_code=? AND part_name=? AND start_date=? AND end_date=? AND material_name=? AND color_name=? AND protocol_notes=? AND notes=? AND plan_id=? AND batch_id=? AND batch_row_no=? AND estimated_minutes=? AND available_minutes=? AND announced_by_user_id=? AND announced_by_name=?) AND NOT EXISTS(SELECT 1 FROM injection_plan_successions WHERE old_program_id=?) THEN 1 ELSE json('INJECTION_PLAN_CONFLICT') END").bind(id,before.status,before.updatedAt,before.weekLabel,before.productName,before.targetCount,before.machineCode,before.replacementMoldCode,before.replacementTargetCount,before.replacementMaterialName,before.replacementColorName,before.moldCode,before.partName,before.startDate,before.endDate,before.materialName,before.colorName,before.protocolNotes,before.notes,before.planId,before.batchId,before.batchRowNo,before.estimatedMinutes,before.availableMinutes,before.announcedByUserId,before.announcedByName,id),
             ...[machine,mold,material,color,replacement,replacementMaterial,replacementColor].filter(Boolean).map(m=>d1.prepare('SELECT CASE WHEN EXISTS(SELECT 1 FROM master_definitions WHERE id=? AND category=? AND code=? AND name=? AND is_active=1) AND (SELECT COUNT(*) FROM master_definitions WHERE category=? AND (CASE WHEN category=\'mold\' THEN code ELSE name END)=? AND is_active=1)=1 THEN 1 ELSE json(\'INJECTION_PLAN_CONFLICT\') END').bind(m!.id,m!.category,m!.code,m!.name,m!.category,m!.category==='mold'?m!.code:m!.name)),
@@ -225,7 +246,7 @@ export async function POST(request: Request) {
           phase='commit-continue';await operation.commit(statements,{id:newId});const response=await reply(newId),result=await response.json();return Response.json({...result,capacity});
         }
         if(before.batchId&&p.machineCode!==before.machineCode)return Response.json({error:'دستگاه مشترک برنامه از ویرایش یک ردیف تغییر نمی‌کند؛ برنامهٔ جدید ثبت کنید.'},{status:409});
-        const statements=[d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_weekly_plans WHERE id=? AND status=? AND updated_at=? AND week_label=? AND product_name=? AND target_count=? AND machine_code=? AND replacement_mold_code=? AND replacement_target_count=? AND replacement_material_name=? AND replacement_color_name=? AND mold_code=? AND part_name=? AND start_date=? AND end_date=? AND material_name=? AND color_name=? AND protocol_notes=? AND notes=?) THEN 1 ELSE json('INJECTION_PLAN_CONFLICT') END").bind(id,before.status,before.updatedAt,before.weekLabel,before.productName,before.targetCount,before.machineCode,before.replacementMoldCode,before.replacementTargetCount,before.replacementMaterialName,before.replacementColorName,before.moldCode,before.partName,before.startDate,before.endDate,before.materialName,before.colorName,before.protocolNotes,before.notes),
+        const statements=[...(before.status==='draft'?[]:[allocationGuard(p,id)]),d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_weekly_plans WHERE id=? AND status=? AND updated_at=? AND week_label=? AND product_name=? AND target_count=? AND machine_code=? AND replacement_mold_code=? AND replacement_target_count=? AND replacement_material_name=? AND replacement_color_name=? AND mold_code=? AND part_name=? AND start_date=? AND end_date=? AND material_name=? AND color_name=? AND protocol_notes=? AND notes=?) THEN 1 ELSE json('INJECTION_PLAN_CONFLICT') END").bind(id,before.status,before.updatedAt,before.weekLabel,before.productName,before.targetCount,before.machineCode,before.replacementMoldCode,before.replacementTargetCount,before.replacementMaterialName,before.replacementColorName,before.moldCode,before.partName,before.startDate,before.endDate,before.materialName,before.colorName,before.protocolNotes,before.notes),
           d1.prepare(`UPDATE injection_weekly_plans SET week_label=?,product_name=?,target_count=?,machine_code=?,replacement_mold_code=?,replacement_target_count=?,replacement_material_name=?,replacement_color_name=?,mold_code=?,part_name=?,start_date=?,end_date=?,material_name=?,color_name=?,protocol_notes=?,notes=?,updated_by_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`)
             .bind(p.weekLabel,p.productName,p.targetCount,p.machineCode,p.replacementMoldCode||'',p.replacementTargetCount||0,p.replacementMaterialName||'',p.replacementColorName||'',p.moldCode,p.partName,p.startDate,p.endDate,p.materialName||'',p.colorName||'',p.protocolNotes||'',p.notes||'',user.displayName,id),
           audit(id,before,p,`اصلاح برنامه: ${text('editComment')}`)];
@@ -244,6 +265,7 @@ export async function POST(request: Request) {
       const capacity=injectionCapacity(input,existing,Number(input[0].availableMinutes));
       const statements=input.map((p,i)=>d1.prepare(`INSERT INTO injection_weekly_plans (id,week_label,plan_id,product_name,target_count,machine_code,replacement_mold_code,replacement_target_count,replacement_material_name,replacement_color_name,mold_code,part_name,start_date,end_date,material_name,color_name,protocol_notes,status,notes,announced_by_user_id,announced_by_name,batch_id,batch_row_no,estimated_minutes,available_minutes)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(ids[i],p.weekLabel,p.planId||'',p.productName,p.targetCount,p.machineCode,p.replacementMoldCode||'',p.replacementTargetCount||0,p.replacementMaterialName||'',p.replacementColorName||'',p.moldCode,p.partName,p.startDate,p.endDate,p.materialName||'',p.colorName||'',p.protocolNotes||'',saveDraft?'draft':'pending_approval',p.notes||'',user.id,user.displayName,batchId,i+1,p.estimatedMinutes||0,p.availableMinutes||0));
+      if(!saveDraft)statements.unshift(...input.map(p=>allocationGuard(p)));
       if(input.some(p=>p.sourceOrderId)){if(input.some(p=>!p.sourceOrderId||!p.sourceCatalogItemId))return Response.json({error:'همه ردیف‌های این پیش‌نویس باید مرجع کسری داشته باشند.'},{status:400});const sourceStatements=await injectionSupplyStatements(d1,input,user,{programIds:ids});
         // Guards precede all program writes. Link INSERTs reference the program rows.
         // D1 statements do not expose SQL, so split by the helper's fixed pairs.
@@ -254,7 +276,7 @@ export async function POST(request: Request) {
       phase='commit-program-and-notification';await operation.commit(statements,{id:ids[0]});
       console.info('INJECTION_PLAN_SAVED',{traceId,action,rows:input.length,elapsedMs:Date.now()-started});
       const response=await reply(ids[0],201),data=await response.json();return Response.json({...data,capacity},{status:201});
-      } catch(e) {if(e instanceof InjectionSupplyError)return Response.json({error:e.message},{status:e.status});if(e instanceof Error&&/INJECTION_PLAN_CONFLICT|INJECTION_SUPPLY_CONFLICT|PRODUCTION_RESERVATION|malformed JSON/.test(e.message))return Response.json({error:'برنامه یا دریافت‌کننده هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.'},{status:409});throw e;}
+      } catch(e) {if(e instanceof InjectionSupplyError)return Response.json({error:e.message},{status:e.status});if(e instanceof Error&&/INJECTION_PLAN_CONFLICT|INJECTION_SUPPLY_CONFLICT|PRODUCTION_RESERVATION|malformed JSON/.test(e.message))return Response.json({error:'ممکن است دستگاه یا قالب در این بازه در برنامهٔ دیگری باشد یا اطلاعات هم‌زمان تغییر کرده باشد؛ برنامه‌ها را بررسی و فهرست را تازه کنید.'},{status:409});throw e;}
     },async result=>{
       if(creation||action==='update'||action==='update-dates'||action==='cancel-draft'||action.startsWith('submit')||action.startsWith('approve')){
         const first=await d1.prepare(`${selectFields} WHERE id=?`).bind(result.id).first<Record<string,unknown>>();
