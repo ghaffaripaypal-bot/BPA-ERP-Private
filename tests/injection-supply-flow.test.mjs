@@ -34,6 +34,72 @@ test('completed injection held in its own warehouse stays cleanroom-transit cove
  assert.equal(ctx.sql.prepare("SELECT quantity,status,target_warehouse_id FROM quality_releases WHERE id='TRANSIT-Q'").get().status,'pending_qc');
 });
 
+test('superseded injection keeps old in-transit output without counting its old target twice',async()=>{
+ fixture();const handler=await api(),oldId=(await(await post(handler,body())).json()).documentId;
+ ctx.sql.prepare("UPDATE injection_weekly_plans SET status='in_progress' WHERE id=?").run(oldId);
+ ctx.sql.exec(`INSERT INTO injection_material_requests(id,request_no,request_date,machine_code,material_item_id,material_name,requested_kg,requested_by_user_id,requested_by_name) VALUES('OLD-REQ','OLD-REQ','1405/08/01','M','MAT','ABS',1,'usr-arefnia','عارف‌نیا');
+ INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,work_date,product_name,injection_material_request_id,total_count,accepted_count,created_by_user_id,created_by_name) VALUES('OLD-WF','injection','','','','1405/08/01','قطعه واقعی','OLD-REQ',30,30,'usr-arefnia','عارف‌نیا');
+ INSERT INTO quality_releases(id,release_no,source_type,source_record_id,target_warehouse_id,item_name,quantity,lot_number,created_by_user_id,created_by_name) VALUES('OLD-Q','OLD-Q','injection','OLD-WF','clean','قطعه واقعی',30,'','usr-arefnia','عارف‌نیا');`);
+ ctx.sql.prepare('INSERT INTO injection_material_program_links(request_id,program_row_id,created_by_user_id,created_by_name) VALUES(?,?,?,?)').run('OLD-REQ',oldId,'usr-arefnia','عارف‌نیا');
+ const line={...body().lines[0],targetCount:50};
+ await assert.rejects(()=>injectionSupplyStatements(ctx.db,[line],ctx.user),/هدف تزریق/);
+ const guards=await injectionSupplyStatements(ctx.db,[line],ctx.user,{supersedingProgramIds:[oldId]});
+ await ctx.db.batch(guards);
+ await assert.rejects(()=>injectionSupplyStatements(ctx.db,[line],ctx.user,{excludeProgramIds:[oldId],supersedingProgramIds:[oldId]}),/موجودی در راه/);
+ const old=ctx.sql.prepare('SELECT * FROM injection_weekly_plans WHERE id=?').get(oldId);
+ ctx.sql.prepare(`INSERT INTO injection_weekly_plans(id,week_label,plan_id,product_name,target_count,announced_by_user_id,announced_by_name,status) VALUES('NEXT',?,?,?,?,?,?,'in_progress')`).run(old.week_label,old.plan_id,old.product_name,50,old.announced_by_user_id,old.announced_by_name);
+ ctx.sql.prepare(`INSERT INTO injection_supply_links(program_row_id,order_id,bom_revision_id,catalog_item_id,source_shortage,source_lines,source_snapshot,created_by_user_id,created_by_name) SELECT 'NEXT',order_id,bom_revision_id,catalog_item_id,source_shortage,source_lines,source_snapshot,created_by_user_id,created_by_name FROM injection_supply_links WHERE program_row_id=?`).run(oldId);
+ ctx.sql.prepare("UPDATE injection_weekly_plans SET status='superseded' WHERE id=?").run(oldId);
+ ctx.sql.prepare("INSERT INTO injection_plan_successions(old_program_id,new_program_id,created_by_user_id,created_by_name) VALUES(?,'NEXT','usr-abdoli','عبدلی')").run(oldId);
+ await assert.rejects(()=>injectionSupplyStatements(ctx.db,[{...line,targetCount:1}],ctx.user),/هدف تزریق/);
+ ctx.sql.exec(`INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,work_date,product_name,injection_material_request_id,total_count,accepted_count,created_by_user_id,created_by_name) VALUES('NEXT-WF','injection','','','','1405/08/02','قطعه واقعی','OLD-REQ',20,20,'usr-arefnia','عارف‌نیا');
+ INSERT INTO quality_releases(id,release_no,source_type,source_record_id,target_warehouse_id,item_name,quantity,lot_number,status,created_by_user_id,created_by_name) VALUES('NEXT-Q','NEXT-Q','injection','NEXT-WF','clean','قطعه واقعی',20,'','received','usr-arefnia','عارف‌نیا');
+ INSERT INTO injection_workflow_program_links(workflow_record_id,program_row_id,created_by_user_id,created_by_name) VALUES('NEXT-WF','NEXT','usr-arefnia','عارف‌نیا');`);
+ const later=await injectionSupplyStatements(ctx.db,[{...line,targetCount:20}],ctx.user);await ctx.db.batch(later);
+ assert.throws(()=>ctx.sql.exec("DELETE FROM injection_workflow_program_links WHERE workflow_record_id='NEXT-WF'"),/IMMUTABLE/);
+ assert.throws(()=>ctx.sql.prepare("UPDATE injection_plan_successions SET new_program_id='x' WHERE old_program_id=?").run(oldId),/IMMUTABLE/);
+ assert.throws(()=>ctx.sql.prepare("DELETE FROM injection_plan_successions WHERE old_program_id=?").run(oldId),/IMMUTABLE/);
+ assert.equal(ctx.sql.prepare("SELECT program_row_id FROM injection_material_program_links WHERE request_id='OLD-REQ'").get().program_row_id,oldId);
+});
+
+test('linked started program creates one remaining continuation and preserves prior request and transit',async()=>{
+ fixture();const handler=await api(),oldId=(await(await post(handler,body())).json()).documentId;
+ ctx.sql.prepare("UPDATE injection_weekly_plans SET status='in_progress' WHERE id=?").run(oldId);
+ ctx.sql.exec(`INSERT INTO master_definitions(id,category,code,name) VALUES('MAT2','material','MAT2','PC');
+ INSERT INTO injection_material_requests(id,request_no,request_date,machine_code,material_item_id,material_name,requested_kg,requested_by_user_id,requested_by_name) VALUES('HIST-REQ','HIST-REQ','1405/08/01','M','MAT','ABS',1,'usr-arefnia','عارف‌نیا');
+ INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,work_date,product_name,injection_material_request_id,total_count,accepted_count,created_by_user_id,created_by_name) VALUES('HIST-WF','injection','','','','1405/08/01','قطعه واقعی','HIST-REQ',30,30,'usr-arefnia','عارف‌نیا');
+ INSERT INTO quality_releases(id,release_no,source_type,source_record_id,target_warehouse_id,item_name,quantity,lot_number,created_by_user_id,created_by_name) VALUES('HIST-Q','HIST-Q','injection','HIST-WF','clean','قطعه واقعی',30,'','usr-arefnia','عارف‌نیا');`);
+ ctx.sql.prepare('INSERT INTO injection_material_program_links(request_id,program_row_id,created_by_user_id,created_by_name) VALUES(?,?,?,?)').run('HIST-REQ',oldId,'usr-arefnia','عارف‌نیا');
+ const payload={...body(),...body().lines[0],action:'update',id:oldId,productName:'آپرکپ',partName:'آپرکپ',materialName:'PC',targetCount:50,confirmRemaining:true,editComment:'تغییر ماده و ادامه باقیمانده'};
+ const key=crypto.randomUUID(),saved=await post(handler,payload,key);assert.equal(saved.status,200,await saved.clone().text());const data=await saved.json(),newId=data.documentId;
+ assert.notEqual(newId,oldId);assert.equal(ctx.sql.prepare('SELECT status FROM injection_weekly_plans WHERE id=?').get(oldId).status,'superseded');
+ assert.deepEqual({...ctx.sql.prepare('SELECT material_name,target_count,status FROM injection_weekly_plans WHERE id=?').get(newId)},{material_name:'PC',target_count:50,status:'in_progress'});
+ assert.equal(ctx.sql.prepare('SELECT program_row_id FROM injection_material_program_links WHERE request_id=?').get('HIST-REQ').program_row_id,oldId);
+ assert.equal(ctx.sql.prepare('SELECT quantity FROM quality_releases WHERE id=?').get('HIST-Q').quantity,30);
+ assert.equal(ctx.sql.prepare('SELECT new_program_id FROM injection_plan_successions WHERE old_program_id=?').get(oldId).new_program_id,newId);
+ assert.equal(ctx.sql.prepare('SELECT catalog_item_id FROM injection_supply_links WHERE program_row_id=?').get(newId).catalog_item_id,'C');
+ const replay=await post(handler,payload,key);assert.equal(replay.status,200);assert.equal(replay.headers.get('Idempotency-Status'),'replayed');
+ assert.equal((await post(handler,payload)).status,409);assert.equal(ctx.sql.prepare('SELECT COUNT(*) n FROM injection_plan_successions').get().n,1);
+});
+
+test('linked continuation with multi-output mold requires an explicit matching BOM catalog choice',async()=>{
+ fixture();const handler=await api();
+ ctx.sql.exec(`INSERT INTO master_definitions(id,category,code,name) VALUES('M21','mold','TM21','پین و شفت');
+ INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('C51','ET051','شفت ۱۰','عدد'),('C52','ET052','شفت ۵','عدد');
+ INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES('S51','clean','C51','شفت ۱۰','عدد',0),('S52','clean','C52','شفت ۵','عدد',0);
+ INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES('R3','P',3,'archived');
+ INSERT INTO bom_lines(id,bom_revision_id,section,item_name,item_code,catalog_item_id,unit,quantity) VALUES('L30','R3','قطعات','قطعه واقعی','ET014','C','عدد','1'),('L51','R3','قطعات','شفت ۱۰','ET051','C51','عدد','1'),('L52','R3','قطعات','شفت ۵','ET052','C52','عدد','1');
+ UPDATE production_orders SET bom_revision_id='R3',bom_revision_no=3 WHERE id='O1';`);
+ const initial=body();initial.lines[0].expectedBomRevisionId='R3';const created=await post(handler,initial);assert.equal(created.status,201,await created.clone().text());const oldId=(await created.json()).documentId;
+ ctx.sql.prepare("UPDATE injection_weekly_plans SET status='in_progress' WHERE id=?").run(oldId);
+ const p={...initial,...initial.lines[0],action:'update',id:oldId,moldCode:'TM21',partName:'پین و شفت',productName:'پین و شفت',targetCount:20,confirmRemaining:true,editComment:'تغییر قطعه',sourceCatalogItemId:''};
+ const ambiguous=await post(handler,p);assert.equal(ambiguous.status,409,await ambiguous.clone().text());const data=await ambiguous.json();assert.deepEqual(new Set(data.sourceChoices.map(x=>x.id)),new Set(['C51','C52']));
+ const wrong=await post(handler,{...p,sourceCatalogItemId:'C'});assert.equal(wrong.status,409);assert.equal(ctx.sql.prepare('SELECT COUNT(*) n FROM injection_plan_successions').get().n,0);
+ const saved=await post(handler,{...p,sourceCatalogItemId:'C52'});assert.equal(saved.status,200,await saved.clone().text());const newId=(await saved.json()).documentId;
+ assert.equal(ctx.sql.prepare('SELECT catalog_item_id FROM injection_supply_links WHERE program_row_id=?').get(newId).catalog_item_id,'C52');
+ assert.equal(ctx.sql.prepare('SELECT catalog_item_id FROM injection_supply_links WHERE program_row_id=?').get(oldId).catalog_item_id,'C');
+});
+
 test('a packaging shortage cannot become injection merely by selecting an active mold',async()=>{
  fixture('EP023');
  const r=await post(await api(),body());assert.equal(r.status,409,await r.clone().text());assert.match((await r.json()).error,/قالب/);

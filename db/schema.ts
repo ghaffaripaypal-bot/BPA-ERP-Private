@@ -1308,6 +1308,22 @@ export const injectionWeeklyPlans = sqliteTable("injection_weekly_plans", {
   index("idx_injection_weekly_plans_week").on(table.weekLabel, table.createdAt),
 ]);
 
+export const injectionPlanSuccessions = sqliteTable("injection_plan_successions", {
+  oldProgramId: text("old_program_id").primaryKey().references(() => injectionWeeklyPlans.id),
+  newProgramId: text("new_program_id").notNull().unique().references(() => injectionWeeklyPlans.id),
+  createdByUserId: text("created_by_user_id").notNull(),
+  createdByName: text("created_by_name").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const injectionWorkflowProgramLinks = sqliteTable("injection_workflow_program_links", {
+  workflowRecordId: text("workflow_record_id").primaryKey().references(() => workflowRecords.id),
+  programRowId: text("program_row_id").notNull().references(() => injectionWeeklyPlans.id),
+  createdByUserId: text("created_by_user_id").notNull(),
+  createdByName: text("created_by_name").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, table => [index('injection_workflow_program_by_program').on(table.programRowId,table.workflowRecordId)]);
+
 export const injectionMaterialRequests = sqliteTable("injection_material_requests", {
   id: text("id").primaryKey(),
   requestNo: text("request_no").notNull().unique(),

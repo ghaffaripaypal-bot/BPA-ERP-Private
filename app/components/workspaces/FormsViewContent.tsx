@@ -288,6 +288,8 @@ export function FormsViewContent({
   const [selectedBomRevisionId, setSelectedBomRevisionId] = useDraftState(`production-workflow:${formType}`, "selectedBomRevisionId", "");
   const [injectionMaterialRequestId, setInjectionMaterialRequestId] =
     useDraftState(`production-workflow:${formType}`, "injectionMaterialRequestId", "");
+  const [injectionProgramId,setInjectionProgramId]=useDraftState(`production-workflow:${formType}`,"injectionProgramId","");
+  const [injectionPrograms,setInjectionPrograms]=useState<{id:string;machineCode:string;moldCode:string;partName:string;materialCatalogId?:string;outputCatalogId?:string;outputName?:string}[]>([]);
   const [injectionMaterialPool, setInjectionMaterialPool] = useState("");
   const [injectionMaterialRequests, setInjectionMaterialRequests] = useState<
     InjectionMaterialRequest[]
@@ -449,14 +451,17 @@ export function FormsViewContent({
   const searchedInjectionPools=[...injectionPools].filter(([key,rows])=>key===selectedPoolKey||!injectionRequestNeedle||rows.some(row=>normalizeSelectSearch([row.requestNo,row.materialName,row.materialLot,row.machineCode,row.moldCode,row.partName].join(' ')).includes(injectionRequestNeedle)));
   const injectionProgramChoices=injectionMaterialRequests.filter(row=>row.materialWarehouseValid===1&&['delivered','in_use','consumed'].includes(row.status)&&materialPoolKey(row)===selectedPoolKey);
   const selectedPoolBalance=(injectionPools.get(selectedPoolKey)||[]).reduce((sum,row)=>sum+Number(row.deliveredKg)-Number(row.consumedKg),0);
-  const selectedInjectionMold=injectionMoldChoice.requestId===injectionMaterialRequestId?injectionMoldChoice.value:selectedInjectionRequest?.moldCode||'';
-  const needsOutputChoice=Boolean(selectedInjectionRequest&&!selectedInjectionRequest.programRowId&&injectionMultiMolds.includes(selectedInjectionMold));
+  const matchingPrograms=injectionPrograms.filter(p=>Boolean(selectedInjectionRequest?.materialCatalogItemId)&&p.materialCatalogId===selectedInjectionRequest?.materialCatalogItemId);
+  const selectedInjectionProgram=matchingPrograms.find(p=>p.id===injectionProgramId);
+  const needsContinuation=selectedInjectionRequest?.programStatus==='superseded';
+  const selectedInjectionMold=selectedInjectionProgram?.moldCode||(injectionMoldChoice.requestId===injectionMaterialRequestId?injectionMoldChoice.value:selectedInjectionRequest?.moldCode||'');
+  const needsOutputChoice=Boolean(selectedInjectionRequest&&(selectedInjectionProgram?!selectedInjectionProgram.outputCatalogId:!selectedInjectionRequest.programRowId)&&injectionMultiMolds.includes(selectedInjectionMold));
   const currentOutputChoice=injectionOutputChoice.requestId===injectionMaterialRequestId&&injectionOutputChoice.moldCode===selectedInjectionMold?injectionOutputChoice.id:'';
   const outputChoices=injectionOutputOptions[selectedInjectionMold]||[];
-  const singleOutput=selectedInjectionRequest&&!selectedInjectionRequest.programRowId&&!injectionMultiMolds.includes(selectedInjectionMold)&&outputChoices.length===1?outputChoices[0]:null;
-  const effectiveInjectionOutputName=singleOutput?.name||injectionOutputItemName;
-  const injectionContext=JSON.stringify([injectionMaterialRequestId,selectedInjectionRequest?.partName||'',selectedInjectionMold]);
-  const injectionDefaults=injectionEntryDefaults(records,{partName:selectedInjectionRequest?.partName||'',moldCode:selectedInjectionMold});
+  const singleOutput=selectedInjectionRequest&&(selectedInjectionProgram?!selectedInjectionProgram.outputCatalogId:!selectedInjectionRequest.programRowId)&&!injectionMultiMolds.includes(selectedInjectionMold)&&outputChoices.length===1?outputChoices[0]:null;
+  const effectiveInjectionOutputName=selectedInjectionProgram?.outputName||singleOutput?.name||injectionOutputItemName;
+  const injectionContext=JSON.stringify([injectionMaterialRequestId,selectedInjectionProgram?.id||'',selectedInjectionProgram?.partName||selectedInjectionRequest?.partName||'',selectedInjectionMold]);
+  const injectionDefaults=injectionEntryDefaults(records,{partName:selectedInjectionProgram?.partName||selectedInjectionRequest?.partName||'',moldCode:selectedInjectionMold});
   const injectionCycleValue=injectionCycleDraft?.context===injectionContext?injectionCycleDraft.value:String(injectionDefaults.cycleSeconds??'');
   const workOrderCode =
     formType === "production"
@@ -503,7 +508,7 @@ export function FormsViewContent({
       record.machineCode, record.createdByName, record.planCode, record.materialLot,record.notes,record.operationDetails,String(record.totalCount),String(record.acceptedCount),record.id]
       .some(value => normalizeSelectSearch(String(value || "")).includes(normalizedHistoryQuery))) : productHistory;
   const shownHistoryRecords = filteredHistoryRecords;
-  useEffect(()=>{let gone=false;if(formType==='injection'&&permissionAllows(currentUser,'warehouse:injection'))void fetch('/api/injection-material-requests',{cache:'no-store'}).then(async r=>{if(!r.ok)throw Error('دریافت درخواست‌های تحویل‌شده انجام نشد.');const d=await r.json();if(!gone){setInjectionMaterialRequests(d.requests||[]);setInjectionOutputOptions(d.outputCatalogByMold||{});setInjectionMultiMolds(d.outputMoldsRequiringChoice||[]);}}).catch(e=>{if(!gone)setError(e.message);});return()=>{gone=true;};},[formType,currentUser.id]);
+  useEffect(()=>{let gone=false;if(formType==='injection'&&permissionAllows(currentUser,'warehouse:injection'))void fetch('/api/injection-material-requests',{cache:'no-store'}).then(async r=>{if(!r.ok)throw Error('دریافت درخواست‌های تحویل‌شده انجام نشد.');const d=await r.json();if(!gone){setInjectionMaterialRequests(d.requests||[]);setInjectionPrograms(d.programOptions||[]);setInjectionOutputOptions(d.outputCatalogByMold||{});setInjectionMultiMolds(d.outputMoldsRequiringChoice||[]);}}).catch(e=>{if(!gone)setError(e.message);});return()=>{gone=true;};},[formType,currentUser.id]);
   const requestCorrection = async (record: WorkflowRecord) => {
     const values = await openDialog({
       draftId:`production-correction:workflow:${record.id}`,
@@ -695,7 +700,7 @@ export function FormsViewContent({
     if(!event.currentTarget.reportValidity() || !Number.isSafeInteger(total) || total<=0){setError('تعداد خروج باید عدد صحیح مثبت باشد.');return;}
     if (
       formType === "injection" &&
-      (!injectionMaterialRequestId ||
+      (!injectionMaterialRequestId || (needsContinuation&&!selectedInjectionProgram) || (injectionProgramId&&!selectedInjectionProgram) ||
         !effectiveInjectionOutputName.trim() || (needsOutputChoice&&!outputChoices.some(item=>item.id===currentOutputChoice&&item.name===injectionOutputItemName)))
     ) {
       setError(
@@ -730,7 +735,7 @@ export function FormsViewContent({
           workOrderCode,
           productName:
             formType === "injection"
-              ? selectedInjectionRequest?.partName || effectiveInjectionOutputName
+              ? selectedInjectionProgram?.partName || selectedInjectionRequest?.partName || effectiveInjectionOutputName
               : selectedPlan?.productName || "",
           bomRevisionId:
             formType === "production" ? selectedBomRevision?.id : "",
@@ -751,6 +756,7 @@ export function FormsViewContent({
           machineCode: form.get("machineCode"),
           moldCode: form.get("moldCode"),
           injectionMaterialRequestId,
+          injectionProgramId:selectedInjectionProgram?.id||'',
           materialName:
             selectedInjectionRequest?.materialName || form.get("materialName"),
           colorName:form.get("colorName"),
@@ -782,7 +788,7 @@ export function FormsViewContent({
             formType === "production"
               ? selectedOrder?.productName
               : form.get("outputItemName"),
-          outputCatalogId:formType==='injection'?(needsOutputChoice?currentOutputChoice:singleOutput?.id||''):'',
+          outputCatalogId:formType==='injection'?(selectedInjectionProgram?.outputCatalogId|| (needsOutputChoice?currentOutputChoice:singleOutput?.id||'')):'',
           outputLotNumber: form.get("outputLotNumber"),
           startTime: form.get("startTime"),
           endTime: form.get("endTime"),
@@ -938,7 +944,7 @@ export function FormsViewContent({
               <span>{formType === "injection" ? "قطعه تزریقی" : "محصول"}</span>
               <b>
                 {formType === "injection"
-                  ? selectedInjectionRequest?.partName || "—"
+                  ? selectedInjectionProgram?.partName || selectedInjectionRequest?.partName || "—"
                   : selectedPlan?.productName}
               </b>
             </div>
@@ -1131,14 +1137,15 @@ export function FormsViewContent({
                 <label>برنامه و سند مرتبط
                   <select aria-label="برنامه و سند مرتبط" value={injectionMaterialRequestId} required onChange={event=>{
                     const id=event.target.value;const row=injectionProgramChoices.find(item=>item.id===id);
-                    setInjectionMaterialRequestId(id);setInjectionMoldChoice({requestId:id,value:row?.moldCode||''});setInjectionCycleDraft(null);
+                    setInjectionMaterialRequestId(id);setInjectionProgramId('');setInjectionMoldChoice({requestId:id,value:row?.moldCode||''});setInjectionCycleDraft(null);
                     setInjectionOutputItemName(row?.expectedOutputName||row?.partName||'');
                   }}>
                     <option value="">انتخاب برنامه و سند</option>
                     {injectionProgramChoices.map(row=><option key={row.id} value={row.id}>{row.requestNo} · {row.machineCode} · {row.moldCode} · {row.partName}</option>)}
                   </select>
                 </label>
-                <InjectionMachineMoldFields key={injectionMaterialRequestId} requestId={injectionMaterialRequestId} machineCode={selectedInjectionRequest?.machineCode || ""} moldCode={selectedInjectionRequest?.moldCode || ""} onMoldChange={value=>{setInjectionMoldChoice({requestId:injectionMaterialRequestId,value});setInjectionCycleDraft(null);}}/>
+                {(needsContinuation||matchingPrograms.length>0)&&<label>برنامهٔ تزریق <select aria-label="برنامهٔ تزریق" required={needsContinuation} value={selectedInjectionProgram?.id||''} onChange={event=>{setInjectionProgramId(event.target.value);setInjectionOutputChoice({requestId:'',moldCode:'',id:''});setInjectionCycleDraft(null);}}><option value="">{needsContinuation?'انتخاب برنامه با مادهٔ یکسان':'برنامهٔ سند مواد'}</option>{matchingPrograms.map(p=><option key={p.id} value={p.id}>{p.machineCode} · {p.moldCode} · {p.partName}</option>)}</select>{needsContinuation&&!matchingPrograms.length&&<small className="form-hint">برنامهٔ فعال با شناسنامهٔ یکتای همین ماده پیدا نشد.</small>}</label>}
+                <InjectionMachineMoldFields key={`${injectionMaterialRequestId}-${selectedInjectionProgram?.id||''}`} requestId={`${injectionMaterialRequestId}-${selectedInjectionProgram?.id||''}`} machineCode={selectedInjectionProgram?.machineCode||selectedInjectionRequest?.machineCode || ""} moldCode={selectedInjectionProgram?.moldCode||selectedInjectionRequest?.moldCode || ""} onMoldChange={value=>{setInjectionMoldChoice({requestId:injectionMaterialRequestId,value});setInjectionCycleDraft(null);}}/>
               </div>
               <div className="fields four">
                 <label>

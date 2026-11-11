@@ -4,15 +4,22 @@ export class InjectionSupplyError extends Error{constructor(message,status=409){
 export function injectionSourceOrderGuards(db,programIds){
  return programIds.map(id=>db.prepare("SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM injection_supply_links s LEFT JOIN production_orders o ON o.id=s.order_id WHERE s.program_row_id=? AND (o.id IS NULL OR o.status<>'released' OR o.bom_revision_id<>s.bom_revision_id)) THEN 1 ELSE json('INJECTION_SUPPLY_CONFLICT') END").bind(id));
 }
-export async function injectionExecutionGuardStatements(db,requestId,itemName){
+export async function injectionExecutionGuardStatements(db,requestId,itemName,programId=''){
+ if(programId){
+  const source=await db.prepare(`SELECT p.id,p.status,s.catalog_item_id,c.name FROM injection_weekly_plans p LEFT JOIN injection_supply_links s ON s.program_row_id=p.id LEFT JOIN inventory_catalog c ON c.id=s.catalog_item_id WHERE p.id=?`).bind(programId).first();
+  if(!source||!['approved','in_progress'].includes(source.status)||(source.catalog_item_id&&source.name!==itemName))throw new InjectionSupplyError('برنامهٔ فعال و کالای خروج تزریق با هم سازگار نیستند.');
+  const guard=source.catalog_item_id?db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_weekly_plans p JOIN injection_supply_links s ON s.program_row_id=p.id JOIN inventory_catalog c ON c.id=s.catalog_item_id WHERE p.id=? AND p.status IN ('approved','in_progress') AND c.id=? AND c.name=?) THEN 1 ELSE json('INJECTION_SUPPLY_CONFLICT') END").bind(programId,source.catalog_item_id,itemName):db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_weekly_plans p WHERE p.id=? AND p.status IN ('approved','in_progress') AND NOT EXISTS(SELECT 1 FROM injection_supply_links s WHERE s.program_row_id=p.id)) THEN 1 ELSE json('INJECTION_SUPPLY_CONFLICT') END").bind(programId);
+  return [...(source.catalog_item_id?injectionSourceOrderGuards(db,[programId]):[]),guard];
+ }
  const source=await db.prepare(`SELECT p.id,p.status,s.catalog_item_id,c.name FROM injection_material_program_links m JOIN injection_weekly_plans p ON p.id=m.program_row_id JOIN injection_supply_links s ON s.program_row_id=p.id JOIN inventory_catalog c ON c.id=s.catalog_item_id WHERE m.request_id=?`).bind(requestId).first();
  if(!source)return[];
  if(!['approved','in_progress','completed'].includes(source.status)||source.name!==itemName)throw new InjectionSupplyError('قطعهٔ خروج باید همان کالای کسریِ برنامهٔ تأییدشده باشد.');
  return[...injectionSourceOrderGuards(db,[source.id]),db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_material_program_links m JOIN injection_weekly_plans p ON p.id=m.program_row_id JOIN injection_supply_links s ON s.program_row_id=p.id JOIN inventory_catalog c ON c.id=s.catalog_item_id WHERE m.request_id=? AND p.id=? AND p.status IN ('approved','in_progress','completed') AND c.id=? AND c.name=?) THEN 1 ELSE json('INJECTION_SUPPLY_CONFLICT') END").bind(requestId,source.id,source.catalog_item_id,itemName)];
 }
-/** @param {{excludeProgramIds?:string[],programIds?:string[]}} options */
+/** @param {{excludeProgramIds?:string[],programIds?:string[],supersedingProgramIds?:string[]}} options */
 export async function injectionSupplyStatements(db,lines,user,options={}){
- const {excludeProgramIds=[],programIds=[]}=options;
+ const {excludeProgramIds=[],programIds=[],supersedingProgramIds=[]}=options;
+ if(supersedingProgramIds.some(id=>excludeProgramIds.includes(id)))throw new InjectionSupplyError('نسخهٔ قبلی باید در محاسبهٔ موجودی در راه حفظ شود.');
  const projection=await productionSupplyProjection(db),eligibility=await readInjectionEligibility(db),ss=[],used=new Map();
  for(let index=0;index<lines.length;index++){
   const input=lines[index],order=projection.orders.find(o=>o.id===input.sourceOrderId),line=order?.lines.find(r=>r.catalogItemId===input.sourceCatalogItemId);
@@ -20,13 +27,14 @@ export async function injectionSupplyStatements(db,lines,user,options={}){
   const eligible=eligibility.get(line.catalogItemId),mold=eligible?.molds.find(m=>m.code===input.moldCode);
   if(!mold)throw new InjectionSupplyError('قالب انتخاب‌شده به کد این قطعه متصل نیست یا فعال نیست؛ فهرست کسری و قالب‌ها را تازه کنید.');
   if(input.replacementMoldCode||Number(input.replacementTargetCount)>0)throw new InjectionSupplyError('برای کسری هر قطعه فقط قالب متناظر همان ردیف مجاز است؛ قالب جایگزین را در این پیش‌نویس وارد نکنید.');
-  const prior=(await db.prepare(`SELECT p.id,p.target_count,p.status FROM injection_supply_links s JOIN injection_weekly_plans p ON p.id=s.program_row_id WHERE s.order_id=? AND s.catalog_item_id=? AND p.status<>'cancelled'`).bind(order.id,line.catalogItemId).all()).results.filter(p=>!excludeProgramIds.includes(p.id));
+  const prior=(await db.prepare(`SELECT p.id,p.target_count,p.status,EXISTS(SELECT 1 FROM injection_plan_successions ps WHERE ps.old_program_id=p.id) has_successor FROM injection_supply_links s JOIN injection_weekly_plans p ON p.id=s.program_row_id WHERE s.order_id=? AND s.catalog_item_id=? AND p.status<>'cancelled'`).bind(order.id,line.catalogItemId).all()).results.filter(p=>!excludeProgramIds.includes(p.id));
+  if(prior.some(p=>p.status==='superseded'&&!p.has_successor))throw new InjectionSupplyError('سابقهٔ جایگزینی برنامهٔ تزریق کامل نیست؛ نیاز به بررسی دارد.');
   let planned=0;for(const p of prior){
    // A new output receipt in WH-INJECTION is still in transit to WH-CLEAN.
    // Its original cleanroom QRL remains open until the counted handoff commits;
    // only that physical destination receipt can reduce this program coverage.
-   const actual=await db.prepare(`SELECT COALESCE(SUM(CASE WHEN q.status='received' THEN COALESCE(c.received_quantity,q.quantity) ELSE 0 END),0) received,COALESCE(SUM(CASE WHEN q.status NOT IN ('received','cancelled','voided') THEN q.quantity ELSE 0 END),0) transit FROM injection_material_program_links ml JOIN workflow_records w ON w.injection_material_request_id=ml.request_id AND w.form_type='injection' AND w.result<>'cancelled' JOIN quality_releases q ON q.source_record_id=w.id AND q.source_type='injection' LEFT JOIN component_processing_receipts c ON c.release_id=q.id WHERE ml.program_row_id=?`).bind(p.id).first();
-   planned+=p.status==='completed'?Number(actual?.transit||0):Math.max(0,Number(p.target_count)-Number(actual?.received||0));
+   const actual=await db.prepare(`SELECT COALESCE(SUM(CASE WHEN q.status='received' THEN COALESCE(c.received_quantity,q.quantity) ELSE 0 END),0) received,COALESCE(SUM(CASE WHEN q.status NOT IN ('received','cancelled','voided') THEN q.quantity ELSE 0 END),0) transit FROM workflow_records w LEFT JOIN injection_material_program_links ml ON ml.request_id=w.injection_material_request_id LEFT JOIN injection_workflow_program_links wl ON wl.workflow_record_id=w.id JOIN quality_releases q ON q.source_record_id=w.id AND q.source_type='injection' LEFT JOIN component_processing_receipts c ON c.release_id=q.id WHERE w.form_type='injection' AND w.result<>'cancelled' AND COALESCE(wl.program_row_id,ml.program_row_id)=?`).bind(p.id).first();
+   planned+=p.status==='completed'||p.status==='superseded'||supersedingProgramIds.includes(p.id)?Number(actual?.transit||0):Math.max(0,Number(p.target_count)-Number(actual?.received||0));
   }
   const key=order.id+'|'+line.catalogItemId,available=Math.max(0,Math.ceil(line.shortage)-planned-(used.get(key)||0)),target=Number(input.targetCount);
   if(!Number.isSafeInteger(target)||target<=0||target>available)throw new InjectionSupplyError('هدف تزریق از کسریِ بدون برنامه بیشتر است؛ برنامهٔ قبلی یا موجودی در راه را بررسی کنید.');used.set(key,(used.get(key)||0)+target);

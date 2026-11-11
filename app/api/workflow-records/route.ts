@@ -611,6 +611,9 @@ export async function POST(request: Request) {
     type OutputWarehouse = { id: string; keeperUserId: string; keeperName: string };
     let injectionMaterial: InjectionMaterial | null = null;
     let injectionMaterialRequestId = "";
+    let injectionProgramId = '';
+    let injectionProgramGuard: D1PreparedStatement | null = null;
+    let injectionProgramPartName = '';
     let injectionOutputName=text('outputItemName');
     let injectionOutputCatalogId='';
     let injectionOutputGuards: D1PreparedStatement[]=[];
@@ -623,6 +626,7 @@ export async function POST(request: Request) {
       const outputItemName = text("outputItemName");
       outputLotNumber = text("outputLotNumber");
       injectionMaterialRequestId = text("injectionMaterialRequestId");
+      injectionProgramId = text('injectionProgramId');
       if (!injectionMaterialRequestId || materialKg <= 0 || !outputItemName) {
         return Response.json({ error: "برای ثبت تزریق، درخواست مواد تحویل‌شده، مقدار مصرف و قطعه سالم الزامی است." }, { status: 400 });
       }
@@ -635,7 +639,24 @@ export async function POST(request: Request) {
       if (!injectionMaterial) {
         return Response.json({ error: "مانده ماده تحویل‌شده در درخواست تزریق کافی نیست." }, { status: 400 });
       }
-      const resolved=await resolveInjectionLegacyOutput(d1,{requestId:injectionMaterialRequestId,moldCode:text('moldCode'),itemName:injectionOutputName,catalogId:text('outputCatalogId')});
+      if(!injectionProgramId){
+        const currentProgram=await d1.prepare("SELECT p.status FROM injection_material_program_links l JOIN injection_weekly_plans p ON p.id=l.program_row_id WHERE l.request_id=?").bind(injectionMaterialRequestId).first<{status:string}>();
+        if(currentProgram?.status==='superseded')return Response.json({error:'برای سند متعلق به برنامهٔ جایگزین‌شده، برنامهٔ ادامهٔ فعال با همان ماده را انتخاب کنید.'},{status:409});
+        injectionProgramGuard=d1.prepare("SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM injection_material_program_links l JOIN injection_weekly_plans p ON p.id=l.program_row_id WHERE l.request_id=? AND p.status='superseded') THEN 1 ELSE json('INJECTION_SUPPLY_CONFLICT') END").bind(injectionMaterialRequestId);
+      }
+      if(injectionProgramId){
+        if(!await d1.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='injection_workflow_program_links'").first())return Response.json({error:'ساختار ثبت برنامهٔ تزریق آماده نیست.'},{status:503});
+        const sameMaterial=`EXISTS(SELECT 1 FROM injection_weekly_plans p JOIN master_definitions m ON m.category='material' AND m.is_active=1 AND m.name=p.material_name JOIN inventory_catalog c ON c.name=m.name AND c.is_active=1 JOIN injection_material_requests r ON r.id=? JOIN inventory_items i ON i.id=r.material_item_id AND i.catalog_item_id=c.id JOIN warehouses w ON w.id=i.warehouse_id AND w.code='WH-RAW' AND w.is_active=1 WHERE p.id=? AND p.status IN ('approved','in_progress') AND p.machine_code=? AND p.mold_code=? AND r.status IN ('delivered','in_use','consumed') AND (SELECT COUNT(*) FROM master_definitions WHERE category='material' AND name=p.material_name AND is_active=1)=1 AND (SELECT COUNT(*) FROM inventory_catalog WHERE name=p.material_name AND is_active=1)=1)`;
+        const args=[injectionMaterialRequestId,injectionProgramId,text('machineCode'),text('moldCode')];
+        const matched=await d1.prepare(`SELECT CASE WHEN ${sameMaterial} THEN 1 ELSE 0 END AS ok`).bind(...args).first<{ok:number}>();
+        if(!matched?.ok)return Response.json({error:'مادهٔ انتخاب‌شده با شناسنامهٔ یکتای مادهٔ برنامه، دستگاه یا قالب مطابقت ندارد.'},{status:409});
+        const program=await d1.prepare('SELECT part_name AS partName FROM injection_weekly_plans WHERE id=?').bind(injectionProgramId).first<{partName:string}>();
+        if(!program?.partName?.trim())return Response.json({error:'نام قطعهٔ برنامه مشخص نیست.'},{status:409});
+        injectionProgramPartName=program.partName;
+        if(!text('outputCatalogId'))return Response.json({error:'قطعهٔ خروجی شمارشی برنامه را انتخاب کنید.'},{status:400});
+        injectionProgramGuard=d1.prepare(`SELECT CASE WHEN ${sameMaterial} AND EXISTS(SELECT 1 FROM injection_weekly_plans WHERE id=? AND part_name=?) THEN 1 ELSE json('INJECTION_SUPPLY_CONFLICT') END`).bind(...args,injectionProgramId,injectionProgramPartName);
+      }
+      const resolved=await resolveInjectionLegacyOutput(d1,{requestId:injectionMaterialRequestId,programId:injectionProgramId,moldCode:text('moldCode'),itemName:injectionOutputName,catalogId:text('outputCatalogId')});
       injectionOutputName=resolved.itemName;injectionOutputGuards=resolved.guards;
       injectionOutputCatalogId=resolved.catalogId||'';
       outputWarehouse = await d1.prepare("SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE code = 'WH-CLEAN' AND is_active = 1").first<OutputWarehouse>();
@@ -670,7 +691,7 @@ export async function POST(request: Request) {
       cycle_seconds, material_kg, start_time, end_time, result, inspection_details,
       operator_personnel_id, operator_name_snapshot, notes, created_by_user_id, created_by_name
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
-      id, formType, text("planId"), text("planCode"), actualWorkOrderCode, cleanroomRequestId, injectionMaterialRequestId, text("productName") || "تروکار 10D", bomRevisionId, bomRevisionNo,
+      id, formType, text("planId"), text("planCode"), actualWorkOrderCode, cleanroomRequestId, injectionMaterialRequestId, injectionProgramPartName || text("productName") || "تروکار 10D", bomRevisionId, bomRevisionNo,
       text("workDate"), shiftCode, text("moduleName"), text("machineCode"), text("moldCode"),
       actualMaterialName, injectionDetails?.injection.colorName ?? text("colorName"), actualMaterialLot, text("qcStage"), integer("plannedCount"), totalCount,
       acceptedCount, repairedCount, scrapCount, rejectedCount, number("cycleSeconds"), actualMaterialKg,
@@ -707,7 +728,7 @@ export async function POST(request: Request) {
       // The existing discriminator accepts workflow production records; the
       // JSON.injection namespace carries the injection-specific evidence.
       statements.push(d1.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES(?,'production',?)").bind(id,JSON.stringify(injectionDetails)));
-      statements.unshift(...await injectionExecutionGuardStatements(d1,injectionMaterialRequestId,injectionOutputName),...injectionOutputGuards);
+      statements.unshift(...await injectionExecutionGuardStatements(d1,injectionMaterialRequestId,injectionOutputName,injectionProgramId),...injectionOutputGuards,...(injectionProgramGuard?[injectionProgramGuard]:[]));
       statements.push(...materialAllocation!.statements);
     }
     if ((formType === "injection" || formType === "production") && outputWarehouse) {
@@ -739,7 +760,10 @@ export async function POST(request: Request) {
           WHERE form_type = 'production' AND work_order_code = ?
         )`).bind(productionOrderId, actualWorkOrderCode));
     }
-    if(formType==='injection')statements.push(...await injectionOutputCreateStatements(d1,user,{workflowId:id,requestId:injectionMaterialRequestId,itemName:injectionOutputName,catalogId:injectionOutputCatalogId,lot:outputLotNumber,quantity:acceptedCount,date:text('workDate')}));
+    if(formType==='injection'){
+      statements.push(...await injectionOutputCreateStatements(d1,user,{workflowId:id,requestId:injectionMaterialRequestId,programId:injectionProgramId,itemName:injectionOutputName,catalogId:injectionOutputCatalogId,lot:outputLotNumber,quantity:acceptedCount,date:text('workDate')}));
+      if(injectionProgramId)statements.push(d1.prepare('INSERT INTO injection_workflow_program_links(workflow_record_id,program_row_id,created_by_user_id,created_by_name) VALUES(?,?,?,?)').bind(id,injectionProgramId,user.id,user.displayName));
+    }
     await operation.commit(statements, { id });
     const created = await readCreatedWorkflow(d1, id);
     return Response.json({ record: created }, { status: 201 });

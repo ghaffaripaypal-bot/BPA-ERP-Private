@@ -31,21 +31,21 @@ function movement(db,user,{id,warehouseId,itemId,itemName,quantity,lot,date,refe
  VALUES(?,?,?,?,?,'عدد',?,?,?,?,?,'usr-vahedi',(SELECT display_name FROM factory_users WHERE id='usr-vahedi'),?,?)`).bind(id,type,warehouseId,itemId,itemName,quantity,lot,date,reference,notes,user.id,user.displayName);
 }
 /** Resolve legacy mold labels only through reviewed one-to-one catalog mappings. */
-export async function resolveInjectionLegacyOutput(db,{requestId,moldCode,itemName,catalogId=''}){
+export async function resolveInjectionLegacyOutput(db,{requestId,programId='',moldCode,itemName,catalogId=''}){
  const matches=injectionMoldCatalog.filter(row=>row.code===moldCode);
  const ref=matches.length===1?matches[0]:null;
  if(catalogId){
   if(!ref)fail('قالب انتخاب‌شده به قطعهٔ خروجی متصل نیست.');
   const rows=(await db.prepare("SELECT id,code,name FROM inventory_catalog WHERE id=? AND is_active=1 AND base_unit='عدد' LIMIT 2").bind(catalogId).all()).results;
   const molds=(await db.prepare("SELECT id FROM master_definitions WHERE category='mold' AND code=? AND name=? AND is_active=1 LIMIT 2").bind(ref.code,ref.name).all()).results;
-  const row=rows[0],link=await db.prepare('SELECT s.catalog_item_id FROM injection_material_program_links m JOIN injection_supply_links s ON s.program_row_id=m.program_row_id WHERE m.request_id=?').bind(requestId).first();
+  const row=rows[0],link=programId?await db.prepare('SELECT catalog_item_id FROM injection_supply_links WHERE program_row_id=?').bind(programId).first():await db.prepare('SELECT s.catalog_item_id FROM injection_material_program_links m JOIN injection_supply_links s ON s.program_row_id=m.program_row_id WHERE m.request_id=?').bind(requestId).first();
   if(rows.length!==1||molds.length!==1||!ref.catalogCodes.includes(row.code)||row.name!==itemName||(link&&link.catalog_item_id!==catalogId))fail('قطعهٔ انتخاب‌شده با قالب یا برنامهٔ تزریق مطابقت ندارد.');
   const countByCode=await db.prepare("SELECT COUNT(*) AS n FROM inventory_catalog WHERE code=? AND is_active=1 AND base_unit='عدد'").bind(row.code).first();
   if(Number(countByCode?.n)!==1)fail('کد قطعهٔ انتخاب‌شده یکتا نیست؛ کاتالوگ را بررسی کنید.');
   return {itemName:row.name,catalogId,guards:[
    fence(db,"(SELECT COUNT(*) FROM master_definitions WHERE category='mold' AND code=? AND name=? AND is_active=1)=1 AND EXISTS(SELECT 1 FROM master_definitions WHERE id=? AND is_active=1)",[ref.code,ref.name,molds[0].id]),
    fence(db,"(SELECT COUNT(*) FROM inventory_catalog WHERE code=? AND is_active=1 AND base_unit='عدد')=1 AND EXISTS(SELECT 1 FROM inventory_catalog WHERE id=? AND code=? AND name=? AND base_unit='عدد' AND is_active=1)",[row.code,row.id,row.code,row.name]),
-   link?fence(db,"EXISTS(SELECT 1 FROM injection_material_program_links m JOIN injection_supply_links s ON s.program_row_id=m.program_row_id WHERE m.request_id=? AND s.catalog_item_id=?)",[requestId,catalogId]):fence(db,"NOT EXISTS(SELECT 1 FROM injection_material_program_links WHERE request_id=?)",[requestId])
+   programId?(link?fence(db,"EXISTS(SELECT 1 FROM injection_supply_links WHERE program_row_id=? AND catalog_item_id=?)",[programId,catalogId]):fence(db,"NOT EXISTS(SELECT 1 FROM injection_supply_links WHERE program_row_id=?)",[programId])):link?fence(db,"EXISTS(SELECT 1 FROM injection_material_program_links m JOIN injection_supply_links s ON s.program_row_id=m.program_row_id WHERE m.request_id=? AND s.catalog_item_id=?)",[requestId,catalogId]):fence(db,"NOT EXISTS(SELECT 1 FROM injection_material_program_links WHERE request_id=?)",[requestId])
   ]};
  }
  if(!ref||ref.catalogCodes.length!==1||itemName!==ref.name)return {itemName,guards:[]};
@@ -62,11 +62,11 @@ export async function resolveInjectionLegacyOutput(db,{requestId,moldCode,itemNa
  ]};
 }
 /** New reports fail closed until the additive receipt schema and exact master are installed. */
-export async function injectionOutputCreateStatements(db,user,{workflowId,requestId,itemName,catalogId='',lot,quantity,date}){
+export async function injectionOutputCreateStatements(db,user,{workflowId,requestId,programId='',itemName,catalogId='',lot,quantity,date}){
  if(!await installed(db))fail('ساختار رسید تولید تزریق آماده نیست؛ ثبت انجام نشد.');
  if(!count(quantity)||quantity<=0||typeof lot!=='string')fail('تعداد سالم خروج تزریق باید عدد صحیح بیشتر از صفر باشد.');
  const warehouse=await custody(db);
- const linked=await db.prepare(`SELECT s.catalog_item_id FROM injection_material_program_links m JOIN injection_supply_links s ON s.program_row_id=m.program_row_id WHERE m.request_id=?`).bind(requestId).first();
+ const linked=programId?await db.prepare('SELECT catalog_item_id FROM injection_supply_links WHERE program_row_id=?').bind(programId).first():await db.prepare(`SELECT s.catalog_item_id FROM injection_material_program_links m JOIN injection_supply_links s ON s.program_row_id=m.program_row_id WHERE m.request_id=?`).bind(requestId).first();
  const candidates=(await db.prepare(`SELECT id,name,base_unit FROM inventory_catalog WHERE is_active=1 AND base_unit='عدد' AND ${linked||catalogId?'id=?':'name=?'} LIMIT 2`).bind(linked?.catalog_item_id||catalogId||itemName).all()).results;
  if(candidates.length!==1||candidates[0].name!==itemName)fail('کالای خروجی تزریق باید به یک شناسنامهٔ فعال و یکتای شمارشی متصل باشد.');
  const catalog=candidates[0],itemId='INJOUT-'+workflowId,movementId=quantity>0?'MOV-'+crypto.randomUUID():null;

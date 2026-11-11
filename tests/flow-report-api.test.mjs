@@ -6,14 +6,14 @@ ensureBomRuntimeColumns(d);
 const consumptionMetadataSql="SELECT 1 FROM sqlite_master WHERE type='table' AND name='production_consumption_receipts'";
 let businessReads=0,metadataReads=0;
 const adapter={prepare(sql){
- if(sql===consumptionMetadataSql||sql==="SELECT 1 FROM sqlite_master WHERE type='table' AND name='record_operation_details'"||sql==="SELECT 1 FROM sqlite_master WHERE type='table' AND name='injection_material_allocations'")metadataReads++;else{assert.match(sql,/^WITH /);businessReads++;}
+ if(sql===consumptionMetadataSql||sql==="SELECT 1 FROM sqlite_master WHERE type='table' AND name='record_operation_details'"||sql==="SELECT 1 FROM sqlite_master WHERE type='table' AND name='injection_material_allocations'"||sql==="SELECT 1 FROM sqlite_master WHERE type='table' AND name='injection_plan_successions'"||sql==="SELECT 1 FROM sqlite_master WHERE type='table' AND name='injection_workflow_program_links'")metadataReads++;else{assert.match(sql,/^WITH /);businessReads++;}
  assert.doesNotMatch(sql,/\b(?:INSERT|UPDATE|DELETE|ALTER|CREATE)\b/i);
  return{first:async()=>d.prepare(sql).get(),bind(...args){return{first:async()=>d.prepare(sql).get(...args)}}};
 }};
 test('atomic source read retains over200 scoped orders and orphan source IDs without DDL, finance or mutation',async()=>{
  for(let i=0;i<205;i++)d.prepare("INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,status,notes,created_by_user_id,created_by_name) VALUES(?,?,'','','محصول','','1','1405/08/01',10,'','released','','','')").run('O'+i,'WO'+i);
  d.exec("INSERT INTO packaging_batches(id,batch_no,source_release_id,source_workflow_record_id,source_inventory_item_id,product_name,bom_revision_id,bom_revision_no,source_lot,final_lot,packed_qty,packaging_date,created_by_user_id,created_by_name) VALUES('B','PB','missing','missing','','محصول','',1,'','',4,'1405/08/01','','')");
- const before=JSON.stringify(d.prepare('SELECT * FROM production_orders').all());businessReads=0;metadataReads=0;const snapshot=await readFlowSnapshot(adapter,{from:'1405/08/01',to:'1405/08/02',product:'محصول'});assert.equal(businessReads,1);assert.equal(metadataReads,3);assert.equal(snapshot.orders.length,205);assert.equal(snapshot.batches[0].source_release_id,'missing');assert.equal(JSON.stringify(d.prepare('SELECT * FROM production_orders').all()),before);assert.equal(JSON.stringify(snapshot).includes('created_by_name'),false);const r=buildFlowReport(snapshot,{from:'1405/08/01',to:'1405/08/02',product:'محصول'});assert.equal(r.orders.length,205);assert.equal(r.issues.some(i=>i.sourceId==='B'),true);
+ const before=JSON.stringify(d.prepare('SELECT * FROM production_orders').all());businessReads=0;metadataReads=0;const snapshot=await readFlowSnapshot(adapter,{from:'1405/08/01',to:'1405/08/02',product:'محصول'});assert.equal(businessReads,1);assert.equal(metadataReads,5);assert.equal(snapshot.orders.length,205);assert.equal(snapshot.batches[0].source_release_id,'missing');assert.equal(JSON.stringify(d.prepare('SELECT * FROM production_orders').all()),before);assert.equal(JSON.stringify(snapshot).includes('created_by_name'),false);const r=buildFlowReport(snapshot,{from:'1405/08/01',to:'1405/08/02',product:'محصول'});assert.equal(r.orders.length,205);assert.equal(r.issues.some(i=>i.sourceId==='B'),true);
  const other=await readFlowSnapshot(adapter,{from:'1405/08/01',to:'1405/08/02',product:'بیگانه'});assert.equal(other.orders.length,0);assert.equal(other.batches.length,0);
 });
 test('reader applies operational and Tehran timestamp boundaries without losing prior lifetime context',async()=>{
@@ -28,6 +28,20 @@ test('route denies anonymous, Abdoli and broad roles before business reads, mana
  user={id:'usr-milad-zamani'};assert.equal((await mod.exports.GET(new Request('https://local/api/flow-report?from=wrong'))).status,400);assert.equal(businessReads,0);assert.equal(metadataReads,0);response=await mod.exports.GET(new Request('https://local/api/flow-report'));assert.equal(response.status,200);assert.equal(businessReads,1);assert.equal(metadataReads,3);assert.match(response.headers.get('cache-control'),/private.*no-store/);
 });
 const insert=(table,row)=>{for(const c of d.prepare('PRAGMA table_info('+table+')').all())if(c.notnull&&c.dflt_value===null&&!(c.name in row))row[c.name]=/INT|REAL/.test(c.type)?0:'';const keys=Object.keys(row);d.prepare('INSERT INTO '+table+'('+keys.join(',')+') VALUES('+keys.map(()=>'?').join(',')+')').run(...Object.values(row));};
+test('shared material request attributes historical and successor workflows to their own programs in SQLite',async()=>{
+ insert('production_orders',{id:'ANCH-O1',order_code:'ANCH-WO1',product_name:'Anchor Product',target_count:80,work_date:'1405/07/01'});
+ insert('production_orders',{id:'ANCH-O2',order_code:'ANCH-WO2',product_name:'Anchor Product',target_count:50,work_date:'1405/07/01'});
+ insert('inventory_catalog',{id:'ANCH-C',code:'ANCH-C',name:'Anchor Part',base_unit:'???'});
+ insert('injection_weekly_plans',{id:'ANCH-P1',product_name:'Anchor Product',target_count:80,status:'superseded',start_date:'1405/07/01'});
+ insert('injection_weekly_plans',{id:'ANCH-P2',product_name:'Anchor Product',target_count:50,status:'in_progress',start_date:'1405/07/01'});
+ insert('injection_plan_successions',{old_program_id:'ANCH-P1',new_program_id:'ANCH-P2',created_by_user_id:'u',created_by_name:'u'});
+ for(const [p,o] of [['ANCH-P1','ANCH-O1'],['ANCH-P2','ANCH-O2']])insert('injection_supply_links',{program_row_id:p,order_id:o,catalog_item_id:'ANCH-C',source_shortage:80});
+ insert('injection_material_requests',{id:'ANCH-R',request_no:'ANCH-MR',request_date:'1405/07/01',delivered_at:'2026-10-01 08:00:00',delivered_kg:5});insert('injection_material_program_links',{request_id:'ANCH-R',program_row_id:'ANCH-P1'});
+ for(const [id,n] of [['ANCH-W1',4],['ANCH-W2',5]])insert('workflow_records',{id,form_type:'injection',injection_material_request_id:'ANCH-R',product_name:'Anchor Product',work_date:'1405/08/01',accepted_count:n,result:'ok'});
+ insert('injection_workflow_program_links',{workflow_record_id:'ANCH-W2',program_row_id:'ANCH-P2',created_by_user_id:'u',created_by_name:'u'});
+ const q={from:'1405/08/01',to:'1405/08/02',product:'Anchor Product'},s=await readFlowSnapshot(adapter,q),r=buildFlowReport(s,q);
+ assert.equal(r.evidence.find(x=>x.sourceId==='ANCH-W1'&&x.stage==='injectionActual').orderId,'ANCH-O1');assert.equal(r.evidence.find(x=>x.sourceId==='ANCH-W2'&&x.stage==='injectionActual').orderId,'ANCH-O2');
+});
 test('late FG receipt retains old declaration, old packing batch and old scheduled order by explicit ancestor closure',async()=>{
  insert('warehouses',{id:'FG',code:'WH-FIN',name:'محصول نهایی',warehouse_type:'finished',is_active:1});
  insert('production_orders',{id:'OL',order_code:'LATE',product_name:'دیررس',target_count:10,work_date:'1405/07/01'});insert('workflow_records',{id:'WL',form_type:'production',work_order_code:'LATE',product_name:'دیررس',work_date:'1405/07/01',result:'pending_qc',accepted_count:4,repaired_count:0});

@@ -121,18 +121,25 @@ export function buildFlowReport(input,scope={}){
  }
  for(const p of unique(d.programs)){
   const links=unique(d.injectionLinks.filter(l=>l.program_row_id===p.id),'order_id'),valid=links.filter(l=>orderMap.has(l.order_id));if(!valid.length&&!matches(p.product_name)&&product)continue;
+  if(p.status==='superseded'){
+   const oid=links.length===1&&valid.length===1?valid[0].order_id:'';
+   if(!p.superseded_by)issue(p.id,'پیوند نسخهٔ بعدی برنامه موجود نیست؛ وضعیت برنامه نیازمند بررسی است.','injectionPlan');
+   add('injectionPlanHistory',p,p.target_count,'عدد قطعه؛ هدف تاریخی برنامه',oid,p.superseded_by?'این نسخه جایگزین شده؛ هدف آن در برنامهٔ فعال شمارش نمی‌شود و آمار و درخواست‌های تاریخی حفظ شده‌اند.':'پیوند نسخهٔ بعدی نامشخص است؛ این ردیف نیازمند بررسی است.',p.superseded_by?'نسخهٔ جایگزین‌شدهٔ برنامه':'نسخهٔ نامشخص برنامه',p.start_date||p.created_at);
+   continue;
+  }
   if(links.length!==1&&inPeriod(p.start_date||p.created_at))shared.push({id:p.id,productName:p.part_name||p.product_name,quantity:number(p.target_count),unit:'عدد قطعه؛ هدف برنامه',reason:links.length?'برنامهٔ مشترک؛ مقدار هر دستور تفکیک نشده است.':'ارتباط دستور ثبت نشده است.'});
   const oid=links.length===1&&valid.length===1?valid[0].order_id:'';
   add('injectionPlan',p,p.target_count,'عدد قطعه؛ هدف برنامه',oid,'هدف برنامه، آمار واقعی تزریق نیست.','برنامهٔ تزریق',p.start_date||p.created_at);
  }
  const injectionOrders=new Map();
+ const programOrder=programIds=>{const links=d.injectionLinks.filter(l=>programIds.includes(l.program_row_id)),ids=[...new Set(links.map(l=>l.order_id))];return programIds.length&&ids.length===1&&orderMap.has(ids[0])&&!links.some(l=>l.bom_revision_id&&l.bom_revision_id!==orderMap.get(ids[0]).bom_revision_id)?ids[0]:'';};
  const requestOrder=id=>{
   const programIds=[...new Set(d.materialLinks.filter(l=>l.request_id===id).map(l=>l.program_row_id))];
-  const links=d.injectionLinks.filter(l=>programIds.includes(l.program_row_id)),ids=[...new Set(links.map(l=>l.order_id))];
-  return programIds.length&&ids.length===1&&orderMap.has(ids[0])&&!links.some(l=>l.bom_revision_id&&l.bom_revision_id!==orderMap.get(ids[0]).bom_revision_id)?ids[0]:'';
+  return programOrder(programIds);
  };
  for(const w of unique(d.injections).filter(w=>w.result!=='cancelled')){
-  const oid=requestOrder(w.injection_material_request_id);if(product&&!oid&&!matches(w.product_name))continue;
+  const explicit=d.injectionWorkflowPrograms.filter(a=>a.workflow_record_id===w.id),oid=explicit.length===1?programOrder([explicit[0].program_row_id]):explicit.length?'':requestOrder(w.injection_material_request_id);if(product&&!oid&&!matches(w.product_name))continue;
+  if(explicit.length&&!oid)issue(w.id,'ارتباط صریح آمار با نسخهٔ برنامه یا دستور قابل اثبات نیست.','injectionActual');
   injectionOrders.set(w.id,oid);add('injectionActual',w,number(w.accepted_count)!==null?Number(w.accepted_count)+(number(w.repaired_count)??0):null,'عدد '+w.product_name,oid,oid?'':'ارتباط یکتای برنامه/درخواست مواد با دستور اثبات نشده است.','آمار واقعی تزریق');
   const sourceEvents=d.injectionAllocations.filter(a=>a.workflow_record_id===w.id);
   const shares=new Map();

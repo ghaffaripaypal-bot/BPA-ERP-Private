@@ -218,6 +218,7 @@ export function InjectionWeeklyView({
   const [programOrder,setProgramOrder]=useState("date-desc");
   useEffect(() => setVisibleCount(20), [injectionTab, search,programOrder]);
   const [editing, setEditing] = useState<InjectionWeeklyPlan | null>(null);
+  const [sourceChoices,setSourceChoices]=useState<{moldCode:string;items:{id:string;name:string;code:string}[]}|null>(null);
   const [dateEditing, setDateEditing] = useState<InjectionWeeklyPlan | null>(null);
   const [machineCode, setMachineCode] = useDraftState(`injection-weekly:${editing?.id||"new"}`, "machineCode", editing?.machineCode||"120-1");
   const [moldCode, setMoldCode] = useDraftState(`injection-weekly:${editing?.id||"new"}`, "moldCode", editing?.moldCode||"");
@@ -331,6 +332,7 @@ export function InjectionWeeklyView({
 
   const startEdit = (notice: InjectionWeeklyPlan) => {
     setDateEditing(null);
+    setSourceChoices(null);
     setEditing(notice);
     onTabChange("schedule");
     setError("");
@@ -376,16 +378,21 @@ export function InjectionWeeklyView({
           protocolNotes: form.get("protocolNotes"),
           notes: form.get("notes"),
           editComment: form.get("editComment"),
+          confirmRemaining: form.get("confirmRemaining") === "on",
+          sourceCatalogItemId: sourceChoices?.moldCode===moldCode?form.get('sourceCatalogItemId')||'':'',
+          estimatedHours:form.get('estimatedHours')||'',availableHours:form.get('availableHours')||'',
         }),
       },currentUser.id);
-      const data = (await response.json()) as { error?: string;plans?:InjectionWeeklyPlan[] };
-      if (!response.ok)
+      const data = (await response.json()) as { error?: string;plans?:InjectionWeeklyPlan[];sourceChoices?:{id:string;name:string;code:string}[];choiceMoldCode?:string;capacity?:{exceeded:boolean;complete:boolean} };
+      if (!response.ok) {
+        if(data.sourceChoices?.length&&data.choiceMoldCode)setSourceChoices({moldCode:data.choiceMoldCode,items:data.sourceChoices});
         throw new Error(data.error || "ثبت برنامه تزریق انجام نشد.");
-      if(data.plans)setCommittedPlans(rows=>[...new Map([...rows,...data.plans!].map(r=>[r.id,r])).values()]);
-      markFormCommitted(formElement);markFormSaved(formElement);setSuccess('ویرایش برنامه با سابقه ثبت شد.');
+      }
+      if(data.plans)setCommittedPlans(rows=>{const next=data.plans![0],successor=editing&&next&&next.id!==editing.id;return [...new Map([...rows,...(successor?[{...editing,status:'superseded',nextProgramId:next.id}]:[]),...data.plans!.map(p=>successor?{...p,previousProgramId:editing.id}:p)].map(r=>[r.id,r])).values()];});
+      markFormCommitted(formElement);markFormSaved(formElement);setSuccess(data.capacity?.exceeded?'ویرایش ثبت شد؛ زمان برنامه از ظرفیت دستگاه بیشتر است.':data.capacity&&!data.capacity.complete?'ویرایش ثبت شد؛ ظرفیت دستگاه به‌دلیل نامشخص‌بودن زمان کامل نیست.':'ویرایش برنامه با سابقه ثبت شد.');
       void onChanged().catch(()=>setError('ویرایش ثبت شده است؛ دریافت دوبارهٔ فهرست انجام نشد.'));
       formElement.reset();
-      setEditing(null);
+      setEditing(null);setSourceChoices(null);
       setMoldCode("");
       setMachineCode("120-1");
     } catch (submitError) {
@@ -516,6 +523,7 @@ export function InjectionWeeklyView({
                 برای هر قطعه و دستگاه یک ردیف ثبت کنید؛ نام قطعه از قالب
                 انتخاب‌شده خوانده می‌شود.
               </p>
+              {editing && ['approved','in_progress'].includes(editing.status) && <p>اگر مشخصات تولید تغییر کند، نسخهٔ قبلی با سوابق حفظ می‌شود و تعداد هدف واردشده برای نسخهٔ جدید، تعداد باقی‌مانده برای اجراست. ردیف جدید از برنامهٔ چندقطعه‌ای جدا می‌شود و می‌توانید زمان تخمینی آن را جداگانه وارد کنید.</p>}
             </div>
             {editing && (
               <button
@@ -657,6 +665,8 @@ export function InjectionWeeklyView({
               <span>کد قالب: {moldCode}</span>
             </div>
           )}
+          {sourceChoices?.moldCode===moldCode&&sourceChoices.items.length>0&&<label>کالای متناظر در دستور تولید<select name="sourceCatalogItemId" defaultValue="" required><option value="">کالا را انتخاب کنید</option>{sourceChoices.items.map(item=><option key={item.id} value={item.id}>{item.code} — {item.name}</option>)}</select></label>}
+          {editing && ['approved','in_progress'].includes(editing.status) && <div className="fields two"><label>زمان تخمینی نسخهٔ جدید (ساعت، اختیاری)<input name="estimatedHours" inputMode="decimal" /></label><label>زمان در دسترس دستگاه (ساعت، اختیاری)<input name="availableHours" inputMode="decimal" /></label></div>}
           <div className="fields two">
             <JalaliDatePicker
               label="تاریخ شروع"
@@ -697,6 +707,7 @@ export function InjectionWeeklyView({
               />
             </label>
           )}
+          {editing && ['approved','in_progress'].includes(editing.status) && <label><input type="checkbox" name="confirmRemaining" /> در صورت تغییر مشخصات تولید، تعداد واردشده تعداد باقی‌مانده برای اجرای نسخهٔ جدید است.</label>}
           {error && <div className="form-error">{readableError(error)}</div>}
           <div className="form-actions">
             <button className="primary" disabled={saving || !moldCode}>
@@ -928,7 +939,7 @@ export function InjectionWeeklyView({
                             )}
                           {canEditDates(notice) && <button type="button" className="row-edit no-print" disabled={saving} onClick={()=>startDateEdit(notice)}>ویرایش تاریخ</button>}
                         </td>
-                        <td>{notice.batchId&&<small className="table-subline">برنامهٔ {formatNumber(notices.filter(n=>n.batchId===notice.batchId).length)} قطعه‌ای · ردیف {formatNumber(notice.batchRowNo||0)}</small>}{injectionStatusLabels[notice.status as keyof typeof injectionStatusLabels] || notice.status}
+                        <td>{notice.batchId&&<small className="table-subline">برنامهٔ {formatNumber(notices.filter(n=>n.batchId===notice.batchId).length)} قطعه‌ای · ردیف {formatNumber(notice.batchRowNo||0)}</small>}{injectionStatusLabels[notice.status as keyof typeof injectionStatusLabels] || notice.status}{(notice.previousProgramId||notice.nextProgramId)&&<small className="table-subline">شناسه: <bdi>{notice.id}</bdi>{notice.previousProgramId&&<> · نسخهٔ قبل: <bdi>{notice.previousProgramId}</bdi></>}{notice.nextProgramId&&<> · نسخهٔ بعد: <bdi>{notice.nextProgramId}</bdi></>}</small>}
                           {programActions(notice)}
                         </td>
                       </tr>

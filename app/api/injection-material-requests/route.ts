@@ -17,6 +17,7 @@ const fields = `SELECT id, request_no as requestNo, request_date as requestDate,
   (SELECT CASE WHEN c.is_active=1 THEN i.catalog_item_id ELSE '' END FROM inventory_items i LEFT JOIN inventory_catalog c ON c.id=i.catalog_item_id WHERE i.id=injection_material_requests.material_item_id) AS materialCatalogItemId,
   (SELECT CASE WHEN w.code='WH-RAW' AND w.is_active=1 THEN 1 ELSE 0 END FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id WHERE i.id=injection_material_requests.material_item_id) AS materialWarehouseValid,
   (SELECT program_row_id FROM injection_material_program_links WHERE request_id=injection_material_requests.id) as programRowId,
+  (SELECT p.status FROM injection_material_program_links m JOIN injection_weekly_plans p ON p.id=m.program_row_id WHERE m.request_id=injection_material_requests.id) as programStatus,
   (SELECT c.name FROM injection_material_program_links m JOIN injection_supply_links s ON s.program_row_id=m.program_row_id JOIN inventory_catalog c ON c.id=s.catalog_item_id WHERE m.request_id=injection_material_requests.id) as expectedOutputName FROM injection_material_requests`;
 
 async function ensureSchema() { return getD1(); }
@@ -45,7 +46,11 @@ async function data(d1: D1Database,user: SessionUser) {
       i.unit, i.supplier FROM inventory_items i JOIN warehouses w ON w.id = i.warehouse_id
       WHERE w.code = 'WH-RAW' AND w.is_active = 1 ORDER BY i.item_name, i.lot_number`).all(),
   ]);
-  const programs=await d1.prepare("SELECT p.id,p.machine_code AS machineCode,p.mold_code AS moldCode,p.part_name AS partName,p.start_date AS startDate,p.end_date AS endDate FROM injection_weekly_plans p WHERE p.status IN ('approved','in_progress') ORDER BY p.start_date,p.id").all();
+  const programs=await d1.prepare(`SELECT p.id,p.machine_code AS machineCode,p.mold_code AS moldCode,p.part_name AS partName,p.material_name AS materialName,p.start_date AS startDate,p.end_date AS endDate,
+    (SELECT CASE WHEN COUNT(*)=1 THEN MIN(c.id) ELSE '' END FROM inventory_catalog c WHERE c.name=p.material_name AND c.is_active=1) AS materialCatalogId,
+    (SELECT s.catalog_item_id FROM injection_supply_links s WHERE s.program_row_id=p.id) AS outputCatalogId,
+    (SELECT c.name FROM injection_supply_links s JOIN inventory_catalog c ON c.id=s.catalog_item_id WHERE s.program_row_id=p.id AND c.is_active=1) AS outputName
+    FROM injection_weekly_plans p WHERE p.status IN ('approved','in_progress') ORDER BY p.start_date,p.id`).all();
   const [canCreate,canApprove,canReturn]=await Promise.all([
     (async()=>await hasRolePermission(user,'forms','record')&&await hasRolePermission(user,'warehouse:injection','record')&&await explicitRequestAuthority(d1,user))(),
     (async()=>await hasRolePermission(user,'warehouse','approve')&&await hasRolePermission(user,'warehouse:injection','approve')&&await rawCustody(d1,user,'approve'))(),

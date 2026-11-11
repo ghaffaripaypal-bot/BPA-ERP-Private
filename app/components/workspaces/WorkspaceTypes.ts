@@ -1132,6 +1132,7 @@ export type UserNotification = {
 
 export type InjectionWeeklyPlan = {
   id: string;
+  previousProgramId?:string;nextProgramId?:string;
   batchId?:string;batchRowNo?:number;estimatedMinutes?:number;availableMinutes?:number;
   weekLabel: string;
   planId: string;
@@ -1169,6 +1170,7 @@ export type InjectionMaterial = {
 
 export type InjectionMaterialRequest = {
   programRowId?:string;
+  programStatus?:string;
   expectedOutputName?:string;
   id: string;
   requestNo: string;

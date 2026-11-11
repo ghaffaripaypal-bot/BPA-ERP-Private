@@ -50,6 +50,43 @@ async function create(f,p=payload(),key=crypto.randomUUID()){const r=await post(
 const good=id=>ctx.sql.prepare("SELECT * FROM quality_releases WHERE source_record_id=? AND source_type='injection'").get(id);
 const receive=(f,id)=>{ctx.user=keeper;return post(f.quality,{action:'receive',id,receiptDate:todayInTehran()});};
 
+test('successor explicitly anchors production while consuming the same canonical delivered material from the old request',async()=>{
+ const f=await fixture('ET053');
+ f.sql.exec(`INSERT INTO master_definitions(id,category,code,name) VALUES('MAT-PC','material','PC','PC'),('MOLD-TM21','mold','TM21','پین و شفت');
+ INSERT INTO inventory_catalog(id,code,name,base_unit,created_by_user_id,created_by_name) VALUES('RAW-PC','PC','PC','کیلوگرم','test','آزمون');
+ UPDATE inventory_items SET catalog_item_id='RAW-PC',item_name='PC' WHERE id='MAT'; UPDATE injection_material_requests SET material_name='PC',mold_code='TM15',part_name='کانولا ۵' WHERE id='REQ';
+ INSERT INTO injection_weekly_plans(id,week_label,product_name,target_count,status,announced_by_user_id,announced_by_name,machine_code,mold_code,part_name,material_name) VALUES('OLD','week','کانولا ۵',10,'superseded','usr-arefnia','عارف‌نیا','M','TM15','کانولا ۵','PC'),('NEXT','week','پین و شفت',8,'in_progress','usr-arefnia','عارف‌نیا','M','TM21','پین و شفت','PC');
+ INSERT INTO injection_material_program_links(request_id,program_row_id,created_by_user_id,created_by_name) VALUES('REQ','OLD','usr-arefnia','عارف‌نیا');
+ INSERT INTO injection_plan_successions(old_program_id,new_program_id,created_by_user_id,created_by_name) VALUES('OLD','NEXT','usr-arefnia','عارف‌نیا');`);
+ const p={...payload(),injectionProgramId:'NEXT',machineCode:'M',moldCode:'TM21',outputCatalogId:'PART'};
+ const unanchored=await post(f.workflow,{...p,injectionProgramId:''});assert.equal(unanchored.status,409);
+ const mismatch=await post(f.workflow,{...p,moldCode:'TM15'});assert.equal(mismatch.status,409);
+ f.hook(()=>f.sql.prepare("UPDATE injection_weekly_plans SET material_name='ABS' WHERE id='NEXT'").run());
+ const raced=await post(f.workflow,p);assert.equal(raced.status,409,await raced.clone().text());
+ assert.equal(f.sql.prepare('SELECT count(*) n FROM workflow_records').get().n,0);
+ f.sql.prepare("UPDATE injection_weekly_plans SET material_name='PC' WHERE id='NEXT'").run();
+ const originalBatch=f.db.batch;f.db.batch=async statements=>{if(statements.some(s=>s.sql.includes('AND part_name=?'))){f.db.batch=originalBatch;f.sql.prepare("UPDATE injection_weekly_plans SET part_name='changed' WHERE id='NEXT'").run();}return originalBatch(statements);};
+ assert.equal((await post(f.workflow,p)).status,409);
+ assert.equal(f.sql.prepare('SELECT count(*) n FROM workflow_records').get().n,0);
+ f.sql.prepare("UPDATE injection_weekly_plans SET part_name='پین و شفت' WHERE id='NEXT'").run();
+ const key=crypto.randomUUID(),first=await post(f.workflow,p,key);assert.equal(first.status,201,await first.clone().text());const record=(await first.json()).record;
+ assert.equal(f.sql.prepare('SELECT product_name FROM workflow_records WHERE id=?').get(record.id).product_name,'پین و شفت');
+ assert.equal(f.sql.prepare('SELECT program_row_id FROM injection_workflow_program_links WHERE workflow_record_id=?').get(record.id).program_row_id,'NEXT');
+ assert.equal(f.sql.prepare('SELECT program_row_id FROM injection_material_program_links WHERE request_id=?').get('REQ').program_row_id,'OLD');
+ assert.equal(f.sql.prepare('SELECT catalog_item_id FROM injection_output_receipts WHERE workflow_record_id=?').get(record.id).catalog_item_id,'PART');
+ assert.equal(f.sql.prepare('SELECT consumed_kg FROM injection_material_requests WHERE id=?').get('REQ').consumed_kg,2);
+ assert.equal((await post(f.workflow,p,key)).headers.get('Idempotency-Status'),'replayed');
+ const revised=await post(f.workflow,{action:'update',id:record.id,expectedRevision:0,reason:'اصلاح آزمون',acceptedCount:9,scrapCount:1,materialKg:3});assert.equal(revised.status,200,await revised.clone().text());
+ assert.equal(f.sql.prepare('SELECT program_row_id FROM injection_workflow_program_links WHERE workflow_record_id=?').get(record.id).program_row_id,'NEXT');
+ assert.equal(f.sql.prepare('SELECT quantity FROM injection_output_receipts WHERE workflow_record_id=?').get(record.id).quantity,9);
+ assert.equal(f.sql.prepare('SELECT consumed_kg FROM injection_material_requests WHERE id=?').get('REQ').consumed_kg,3);
+ f.sql.prepare("UPDATE injection_weekly_plans SET status='approved' WHERE id='OLD'").run();
+ const activeSource=await post(f.workflow,p);assert.equal(activeSource.status,201,await activeSource.clone().text());
+ assert.equal(f.sql.prepare('SELECT product_name FROM workflow_records WHERE id=?').get((await activeSource.json()).record.id).product_name,'پین و شفت');
+ f.sql.prepare("UPDATE injection_weekly_plans SET material_name='ABS' WHERE id='NEXT'").run();assert.equal((await post(f.workflow,p)).status,409);
+ assert.equal(f.sql.prepare('SELECT consumed_kg FROM injection_material_requests WHERE id=?').get('REQ').consumed_kg,5);
+});
+
 test('unlinked TM15 on 120-2 resolves the reviewed ET023 identity and preserves replay and revision',async()=>{
  const f=await fixture('ET023');f.sql.exec("UPDATE inventory_catalog SET name='کانولا سایز 5' WHERE id='PART'; UPDATE injection_material_requests SET mold_code='TM15',part_name='کانولا ۵',machine_code='120-2' WHERE id='REQ'; INSERT INTO master_definitions(id,category,code,name,is_active) VALUES('MOLD15','mold','TM15','کانولا ۵',1)");
  const input={...payload(),machineCode:'120-2',moldCode:'TM15',outputItemName:'کانولا ۵'},key=crypto.randomUUID();

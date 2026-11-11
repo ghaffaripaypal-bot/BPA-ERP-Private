@@ -4,6 +4,26 @@ import {canReadFlowReport} from '../app/lib/flow-report-policy.mjs';
 import {permissionAllows,resolveAccess} from '../app/lib/access-policy.mjs';
 import {flowFixture} from './fixtures/flow-report-data.mjs';
 const scope={from:'1405/08/01',to:'1405/08/02',product:''};
+test('superseded injection target remains historical and is not counted as an active target',()=>{
+ const d=flowFixture();
+ d.programs=[{id:'old',product_name:'تروکار تست',part_name:'قطعه',target_count:80,status:'superseded',superseded_by:'new',start_date:'1405/08/01'}, {id:'new',product_name:'تروکار تست',part_name:'قطعه',target_count:50,status:'in_progress',start_date:'1405/08/01'}];
+ d.injectionLinks=[{program_row_id:'old',order_id:'O',bom_revision_id:'B'},{program_row_id:'new',order_id:'O',bom_revision_id:'B'}];
+ const r=buildFlowReport(d,scope),active=r.evidence.filter(e=>e.stage==='injectionPlan'),history=r.evidence.filter(e=>e.stage==='injectionPlanHistory');
+ assert.deepEqual(active.map(e=>[e.sourceId,e.quantity]),[['new',50]]);
+ assert.deepEqual(history.map(e=>[e.sourceId,e.quantity]),[['old',80]]);
+ assert.match(history[0].status,/جایگزین/);
+ assert.match(history[0].reason,/آمار و درخواست/);
+ delete d.programs[0].superseded_by;assert.equal(buildFlowReport(d,scope).issues.some(i=>i.sourceId==='old'&&i.stage==='injectionPlan'),true);
+});
+test('explicit workflow program attribution wins over the older material request without rewriting it',()=>{
+ const d=flowFixture();d.orders.push({...d.orders[0],id:'O2',order_code:'WO2'});
+ d.programs=[{id:'old',product_name:'تروکار تست',target_count:80,status:'superseded',superseded_by:'new',start_date:'1405/08/01'},{id:'new',product_name:'تروکار تست',target_count:50,status:'in_progress',start_date:'1405/08/01'}];
+ d.injectionLinks=[{program_row_id:'old',order_id:'O',bom_revision_id:'B'},{program_row_id:'new',order_id:'O2',bom_revision_id:'B'}];d.materialLinks=[{request_id:'r',program_row_id:'old'}];
+ d.injections=[{id:'w-old',injection_material_request_id:'r',product_name:'تروکار تست',work_date:'1405/08/01',accepted_count:4,repaired_count:0,material_kg:1,result:'ok'},{id:'w-new',injection_material_request_id:'r',product_name:'تروکار تست',work_date:'1405/08/01',accepted_count:5,repaired_count:0,material_kg:1,result:'ok'}];
+ d.injectionWorkflowPrograms=[{workflow_record_id:'w-new',program_row_id:'new'}];
+ let r=buildFlowReport(d,scope);assert.equal(r.evidence.find(x=>x.sourceId==='w-old'&&x.stage==='injectionActual').orderId,'O');assert.equal(r.evidence.find(x=>x.sourceId==='w-new'&&x.stage==='injectionActual').orderId,'O2');
+ d.injectionWorkflowPrograms[0].program_row_id='missing';r=buildFlowReport(d,scope);assert.equal(r.evidence.find(x=>x.sourceId==='w-new'&&x.stage==='injectionActual').orderId,'');assert.equal(r.issues.some(x=>x.sourceId==='w-new'&&x.stage==='injectionActual'),true);
+});
 test('forceps QC product defects require a matching movement and are distinct from component scrap',()=>{
  const d=flowFixture(),r={count:2,itemId:'FS',warehouseId:'ASM',catalogId:'FC',productCode:'PA-BF-18',lot:'L1',movementId:'FM'};
  d.modules.push({id:'FQC',record_mode:'statistics_only',module_name:'کنترل کیفیت',product_name:'فورسپس سایز 18',work_order:'',work_date:'1405/08/01',healthy_count:8,scrap_count:0});

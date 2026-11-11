@@ -1,7 +1,7 @@
 import {exactQuantityDifference,exactQuantitySum,compareExactQuantity} from './purchase-receipts.mjs';
 import {requiredProcessing} from './component-processing.mjs';
 export const injectionOutputBackupTables=['injection_output_receipts','injection_output_handoffs'];
-export const injectionOutputRestoreKeys={injection_output_receipts:'workflow_record_id',injection_output_handoffs:'workflow_record_id',component_processing_batches:'release_id',component_processing_events:'id',injection_material_allocations:'id'};
+export const injectionOutputRestoreKeys={injection_output_receipts:'workflow_record_id',injection_output_handoffs:'workflow_record_id',component_processing_batches:'release_id',component_processing_events:'id',injection_material_allocations:'id',injection_plan_successions:'old_program_id',injection_workflow_program_links:'workflow_record_id'};
 export const injectionOutputBackupGroup=[...injectionOutputBackupTables,'workflow_records','quality_releases','warehouses','inventory_catalog','inventory_items','inventory_movements','warehouse_transfers','component_processing_receipts','component_processing_batches','component_processing_events'];
 const records=(rows=[])=>rows.map(r=>JSON.stringify(Object.keys(r).sort().map(k=>[k,r[k]]))).sort();
 const same=(a,b)=>JSON.stringify(records(a))===JSON.stringify(records(b));
@@ -79,6 +79,31 @@ export function validateInjectionOutputSnapshot(data,invalid,baselineData={}){
 /** The JSON route retains immutable production evidence. Historical rewind uses
  * the independently verified whole-database backup, never a partial JSON reset. */
 export async function prepareInjectionOutputBackup(db,target,current,allowed,invalid){
+ const successionsInstalled=await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='injection_plan_successions'").first();
+ if(successionsInstalled&&(allowed.includes('injection_plan_successions')||allowed.includes('injection_weekly_plans'))){
+  const live=(await db.prepare('SELECT * FROM injection_plan_successions').all()).results;
+  if(allowed.includes('injection_plan_successions')){
+   const rows=target?.data?.injection_plan_successions;
+   if(!Array.isArray(rows)||live.some(row=>!same([row],rows.filter(r=>r.old_program_id===row.old_program_id))))invalid('سابقهٔ نسخه‌های برنامهٔ تزریق قابل حذف یا بازنویسی در بازیابی JSON نیست.');
+  }
+  if(live.length&&allowed.includes('injection_weekly_plans')){
+   const ids=new Set(live.flatMap(row=>[row.old_program_id,row.new_program_id]));
+   const rows=target?.data?.injection_weekly_plans,old=current?.data?.injection_weekly_plans;
+   if(!Array.isArray(rows)||!Array.isArray(old)||!same(rows.filter(r=>ids.has(r.id)),old.filter(r=>ids.has(r.id))))invalid('برنامه‌های دارای سابقهٔ نسخه بدون حفظ همان ردیف‌ها قابل بازیابی JSON نیستند.');
+  }
+ }
+ const workflowLinksInstalled=await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='injection_workflow_program_links'").first();
+ if(workflowLinksInstalled&&(allowed.includes('injection_workflow_program_links')||allowed.includes('injection_weekly_plans')||allowed.includes('workflow_records'))){
+  const live=(await db.prepare('SELECT * FROM injection_workflow_program_links').all()).results;
+  if(allowed.includes('injection_workflow_program_links')){
+   const rows=target?.data?.injection_workflow_program_links;
+   if(!Array.isArray(rows)||live.some(row=>!same([row],rows.filter(r=>r.workflow_record_id===row.workflow_record_id))))invalid('ارتباط آمار تزریق و نسخهٔ برنامه قابل حذف یا بازنویسی در بازیابی JSON نیست.');
+  }
+  for(const [name,key] of [['injection_weekly_plans','program_row_id'],['workflow_records','workflow_record_id']])if(live.length&&allowed.includes(name)){
+   const ids=new Set(live.map(row=>row[key])),rows=target?.data?.[name],old=current?.data?.[name];
+   if(!Array.isArray(rows)||!Array.isArray(old)||!same(rows.filter(r=>ids.has(r.id)),old.filter(r=>ids.has(r.id))))invalid('آمار و برنامه‌های دارای پیوند نسخه بدون حفظ همان ردیف‌ها قابل بازیابی JSON نیستند.');
+  }
+ }
  for(const [name,key] of Object.entries(injectionOutputRestoreKeys).filter(([n])=>n.startsWith('component_processing_')))if(allowed.includes(name)&&Array.isArray(current?.data?.[name])){
   if(!Array.isArray(target?.data?.[name]))invalid('سوابق تغییرناپذیر عملیات قطعات در پشتیبان موجود نیست.');
   for(const row of current.data[name])if(!same([row],target.data[name].filter(r=>r[key]===row[key])))invalid('سابقهٔ عملیات شست‌وشو، چاپ و لیزر قابل حذف یا بازنویسی در بازیابی JSON نیست.');
