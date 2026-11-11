@@ -5,7 +5,7 @@ import {planDeadline} from '../lib/production-plan-deadline.mjs';
 import {todayInTehran} from '../lib/factory-integrity.mjs';
 import {displayDigits} from '../lib/display-format.mjs';
 import {formatStockQuantity} from '../lib/stock-quantity.mjs';
-type ShortageLine={catalogItemId:string;itemName:string;unit:string;shortage:number};
+type ShortageLine={catalogItemId:string;itemName:string;unit:string;shortage:number;stock?:number;required?:number};
 export type PlanShortage={planId:string;complete:boolean;issues?:Array<{reason:string}>;lines:ShortageLine[]};
 type Snapshot={revision:unknown;attempt:number;plans:Map<string,PlanShortage>;today:string;error:string};
 export function useProductionPlanShortages(revision:unknown,enabled=true){
@@ -19,12 +19,18 @@ export function useProductionPlanShortages(revision:unknown,enabled=true){
  const current=snapshot&&snapshot.revision===revision&&snapshot.attempt===attempt?snapshot:null;
  return {plans:current?.plans||new Map<string,PlanShortage>(),today:current?.today||todayInTehran(),loading:enabled&&!current,error:current?.error||'',retry:()=>setAttempt(v=>v+1)};
 }
+function onHandLine(line:ShortageLine){
+ return typeof line.itemName==='string'&&!!line.itemName&&typeof line.unit==='string'&&!!line.unit&&Number.isFinite(line.stock)&&line.stock!>=0;
+}
 export function OrderPlanShortage({dueDate,today,summary,loading,error,onRefresh,bomChanged=false}:{dueDate:string;today:string;summary?:PlanShortage;loading:boolean;error:string;onRefresh:()=>void;bomChanged?:boolean}){
+ const lines=Array.isArray(summary?.lines)?summary.lines.filter(onHandLine):[];
+ const shortageKnown=!loading&&!error&&summary?.complete===true;
  return <section className="panel" aria-label="کسری قطعات برنامه ماهانه" aria-live="polite">
   <div className="panel-head"><h3>کسری قطعات برنامه ماهانه</h3><button type="button" className="secondary" onClick={onRefresh} disabled={loading}>تازه‌سازی کسری قطعات</button></div>
-  <p className="form-hint">این فهرست برای کل ماندهٔ برنامه، با BOM ثبت‌شدهٔ برنامه و موجودی و تعهدات قابل محاسبه تهیه می‌شود؛ مقدار آن مختص تعداد این ابلاغ نیست.</p>
-  {bomChanged&&<p className="notice">BOM انتخاب‌شده برای ابلاغ با BOM برنامه متفاوت است؛ این کسری برای BOM برنامه است و کسری BOM انتخابی را نشان نمی‌دهد.</p>}
+  <p className="form-hint">پیش از خردکردن، موجودی فعلی قطعات همین برنامه نشان داده می‌شود. این نمایش موجودی را کم یا رزرو نمی‌کند و مختص تعداد این ابلاغ نیست.</p>
+  {bomChanged&&<p className="notice">BOM انتخاب‌شده برای ابلاغ با BOM برنامه متفاوت است؛ این موجودی و کسری برای BOM برنامه است و کسری BOM انتخابی را نشان نمی‌دهد.</p>}
   <ProductionPlanShortage dueDate={dueDate} today={today} summary={summary} loading={loading} error={error}/>
+  {!!lines.length&&<ul className="bom-preview" aria-label="موجودی قطعات برنامه ماهانه">{lines.map((line,index)=><li key={line.catalogItemId+'|'+line.unit+'|'+index}>{line.itemName}: موجودی {formatStockQuantity(line.stock!)} {line.unit}{Number.isFinite(line.required)&&line.required!>=0?<> · نیاز {formatStockQuantity(line.required!)} {line.unit}</>:null}{shortageKnown&&Number.isFinite(line.shortage)&&line.shortage>=0?line.shortage>0?<> · کسری {formatStockQuantity(line.shortage)} {line.unit}</>:<> · کسری ندارد</>:<> · کسری نامشخص</>}</li>)}</ul>}
  </section>;
 }
 export function ProductionPlanShortage({dueDate,today,summary,loading=false,error=''}:{dueDate:string;today:string;summary?:PlanShortage;loading?:boolean;error?:string}){
