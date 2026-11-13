@@ -86,7 +86,8 @@ test('unsafe fractional strings never enter the safe-whole fast path or mutate s
  let before=snapshot();let response=await post(api,{...movement(),itemId:'',catalogItemId:'KNOWN',quantity});assert.equal(response.status,422);assert.deepEqual(snapshot(),before);
  before=snapshot();response=await post(transfers,{action:'create',sourceWarehouseId:'clean',targetWarehouseId:'assembly',itemId:'stock',quantity,movementDate:'1405/08/01'});assert.equal(response.status,422);assert.deepEqual(snapshot(),before);
  actor={id:'manager',roleTitle:'مدیر تولید',displayName:'مدیر'};before=snapshot();response=await post(api,{action:'set-reorder',itemId:'stock',minQty:quantity});assert.equal(response.status,422);assert.deepEqual(snapshot(),before);
- for(const minQty of ['9007199254740991.000','9007199254740991000e-3',String(Number.MAX_SAFE_INTEGER),Number.MAX_SAFE_INTEGER,'1.2345']){response=await post(api,{action:'set-reorder',itemId:'stock',minQty});assert.equal(response.status,200,await response.text());assert.equal(db.prepare("SELECT min_qty q FROM inventory_items WHERE id='stock'").get().q,minQty==='1.2345'?1.235:Number.MAX_SAFE_INTEGER);}
+ for(const minQty of ['9007199254740991.000','9007199254740991000e-3',String(Number.MAX_SAFE_INTEGER),Number.MAX_SAFE_INTEGER]){response=await post(api,{action:'set-reorder',itemId:'stock',minQty});assert.equal(response.status,200,await response.text());assert.equal(db.prepare("SELECT min_qty q FROM inventory_items WHERE id='stock'").get().q,Number.MAX_SAFE_INTEGER);}
+ before=snapshot();response=await post(api,{action:'set-reorder',itemId:'stock',minQty:'1.2345'});assert.equal(response.status,422,await response.clone().text());assert.match((await response.json()).error,/مقدار|دقت قابل ثبت/);assert.deepEqual(snapshot(),before);
 });
 
 test('safe incoming operands cannot create an unsafe balance, with no document or audit write',async()=>{

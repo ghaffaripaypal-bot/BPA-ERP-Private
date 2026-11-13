@@ -231,7 +231,7 @@ for (const type of ['raw','cleanroom','assembly','injection','packaging','finish
   }
 }
 
-for(const quantity of ['2.2504','2.2504e0','2.2500000000000000001'])test('unrounded string overstock is rejected: '+quantity,()=>exercise('unrounded-'+quantity,[stock('A',{qty:2.25})],payload({itemId:'A',quantity}),422,undefined,{rejectMessage:/کافی نیست/}));
+for(const quantity of ['2.2504','2.2504e0','2.2500000000000000001'])test('unrounded string overstock is rejected: '+quantity,()=>exercise('unrounded-'+quantity,[stock('A',{qty:2.25})],payload({itemId:'A',quantity}),422,undefined,{rejectMessage:quantity==='2.2500000000000000001'?/کافی نیست/:/مقدار.*معتبر|دقت قابل ثبت/}));
 test('decimal text beyond double precision cannot bypass the atomic guard',()=>exercise('text-exact-race',[stock('A',{qty:3})],payload({itemId:'A',quantity:'2.2500000000000000001'}),409,undefined,{
  race:db=>db.prepare("UPDATE inventory_items SET current_qty=2.25 WHERE id='A'").run(),
 }));
