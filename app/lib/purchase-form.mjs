@@ -1,4 +1,5 @@
 import {purchasedQuantity as actualPurchasedQuantity} from './purchase-actual-quantities.mjs';
+import {isPurchaseCountUnit} from './purchase-shortage-presentation.mjs';
 import {compareExactQuantity,exactQuantitySum} from './purchase-receipts.mjs';
 import {purchaseIdentityIssues} from './purchase-identity.mjs';
 export function purchaseQuantity(value){
@@ -18,7 +19,6 @@ export function purchaseCreateQuantity(value){
  return typeof value==='string'?purchaseQuantity(value):NaN;
 }
 
-const purchaseExplicitCountUnits=new Set(['عدد','کارتن','بسته','ست']);
 /** CREATE-only policy. Call with the canonical unit on the server.
  * @param {{unit:string,quantity:unknown}[]} rows
  * @returns {{path:string,target:string,message:string}[]}
@@ -26,7 +26,7 @@ const purchaseExplicitCountUnits=new Set(['عدد','کارتن','بسته','ست
 export function purchaseCreateQuantityIssues(rows){
  return rows.flatMap((row,index)=>{
   const quantity=typeof row.quantity==='number'?row.quantity:purchaseQuantity(row.quantity);
-  return purchaseExplicitCountUnits.has(row.unit)&&Number.isFinite(quantity)&&quantity>0&&!Number.isInteger(quantity)
+  return isPurchaseCountUnit(row.unit)&&Number.isFinite(quantity)&&quantity>0&&!Number.isInteger(quantity)
    ?[{path:`items[${index}].quantity`,target:`purchase-quantity-${index}`,message:`مقدار برای واحد «${row.unit}» باید عدد صحیح باشد.`}]:[];
  });
 }
