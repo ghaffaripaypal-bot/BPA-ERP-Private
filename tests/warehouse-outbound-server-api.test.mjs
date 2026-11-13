@@ -174,6 +174,14 @@ test('actual authenticated API rejects zero, negative and nonnumeric outbound wi
   for (const quantity of ['not-a-number', '۲٫۲۵۰۴']) await reject('invalid-text-' + quantity, movement({quantity}), 422, /مقدار.*معتبر/);
 }));
 
+test('actual authenticated API normalizes Persian digits and accepts an exact 3-decimal outbound', () => fixture('persian-outbound-exact', async () => {
+  stock('A', 'LOT-1', 10);
+  const response = await post(movement({quantity: '۲٫۲۵'}));
+  assert.equal(response.status, 201, await response.clone().text());
+  assert.equal(binding.database.prepare("SELECT current_qty q FROM inventory_items WHERE id='A'").get().q, 7.75);
+  assert.equal(binding.database.prepare("SELECT quantity q FROM inventory_movements WHERE item_id='A'").get().q, 2.25);
+}));
+
 test('actual session and role/warehouse section permissions reject direct requests before stock writes', () => fixture('authorization', async () => {
   stock('A');
   await reject('no-session', movement(), 401, /وارد سامانه/, '');

@@ -221,7 +221,12 @@ function amount(payload: Record<string, unknown>, key: string) {
   if (Number.isSafeInteger(value) && (typeof raw === "number" || integerLexeme)) return value;
   const scaled = Math.round(value * 1000);
   if (!Number.isFinite(value) || !Number.isSafeInteger(scaled)) throw new Error("INVALID_WAREHOUSE_QUANTITY");
-  return scaled / 1000;
+  const ledger = scaled / 1000;
+  // Canonical Persian/Arabic/Latin text is already normalized. If the exact
+  // requested amount is not the 3-decimal ledger quantity (e.g. 2.2504 or
+  // '۲٫۲۵۰۴'), do not silently write 2.25.
+  if (typeof source === "string" && value !== ledger) throw new Error("INVALID_WAREHOUSE_QUANTITY");
+  return ledger;
 }
 
 async function person(d1: D1Database, id: string) {
