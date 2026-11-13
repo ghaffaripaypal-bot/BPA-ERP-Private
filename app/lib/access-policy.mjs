@@ -1,16 +1,22 @@
 import {operationFields,supportedOperation} from './access-operations.mjs';
 import {roleAllowsView} from './role-policy.mjs';
+import {systemOwnerScope,factoryManagerScope,cleanroomCustodyScope,materialsCustodyScope,assemblyCustodyScope,dailyReportCopyAuthorScope,dailyReportCopyRecipientScope,leaveManageAllScope,leaveWorkforceScope,leaveRegistrationWorkforceScope,leaveDirectTeamScope,assemblyWashScope,bomOwnerScope,systemOwnerLabel,factoryManagerLabel,cleanroomCustodyLabel,materialsCustodyLabel,assemblyCustodyLabel,dailyReportCopyAuthorLabel,dailyReportCopyRecipientLabel,leaveManageAllLabel,leaveWorkforceLabel,leaveRegistrationWorkforceLabel,leaveDirectTeamLabel,assemblyWashLabel,bomOwnerLabel} from './jk4-access-names.mjs';
 
 export const accessFields = ['canView','canRecord','canEdit','canApprove','canDelete','canExport','canPrint'];
 export const mainAccessViews = ['dashboard','daily-reports','chat','ppc','module','plan','work-orders','production-dossier','progress','injection-plan','qc-inspections','nonconformities','bom','master-definitions','material-needs','warehouse','inventory-counts','cleanroom-requests','packaging','sterile-dispatch','transfer','purchase','finance','forms','reports','monthly-closing','consumption-variance','lot-traceability','performance','payroll','leave','shift-definitions','system-alerts','admin','backup'];
+export const extraAccessViews = [factoryManagerScope];
 export const accessSections = {
- warehouse: [['stock','موجودی انبار'],['in','ورود به انبار'],['out','خروج و تحویل'],['return','برگشت به انبار'],['injection','درخواست مواد تزریق'],['history','گردش و سوابق'],['suggestions','پیشنهادهای تولید و QC'],['catalog','کالاها و لیبل‌ها'],['define','تعریف انبارها'],['import','ورود اولیه اکسل'],['access','دسترسی انبارها']],
+ warehouse: [['stock','موجودی انبار'],['in','ورود به انبار'],['out','خروج و تحویل'],['return','برگشت به انبار'],['injection','درخواست مواد تزریق'],['history','گردش و سوابق'],['suggestions','پیشنهادهای تولید و QC'],['catalog','کالاها و لیبل‌ها'],['define','تعریف انبارها'],['import','ورود اولیه اکسل'],['access','دسترسی انبارها'],['custody-cleanroom',cleanroomCustodyLabel],['custody-materials',materialsCustodyLabel],['custody-assembly',assemblyCustodyLabel]],
  packaging: [['batches','ثبت بسته‌بندی محصول نهایی'],['authenticity','درخواست و چاپ برچسب اصالت'],['physical-custody','مسئولیت دریافت بسته‌بندی']],
  purchase: [['decision','تصمیم درخواست خرید'],['buy','انجام خرید'],['receive','دریافت خرید']],
  plan: [['monthly','برنامهٔ ماهانه مادر']],
  'injection-plan': [['manual','ثبت برنامهٔ تزریق'],['shortage','پیش‌نویس کسری تزریق'],['review','تأیید برنامهٔ تزریق'],['review-shortage','تأیید برنامهٔ متصل به کسری'],['manage-others','مدیریت برنامهٔ دیگران'],['execute','اجرای برنامهٔ تزریق']],
  reports: [['flow','تطبیق کل جریان']],
- admin: [['roles','نقش‌ها و مجوزها'],['users','کاربران و استثنای دسترسی'],['daily-log','سوابق روزانهٔ مدیر']]
+ admin: [['roles','نقش‌ها و مجوزها'],['users','کاربران و استثنای دسترسی'],['daily-log','سوابق روزانهٔ مدیر'],['system-owner',systemOwnerLabel]],
+ 'daily-reports': [['copy-author',dailyReportCopyAuthorLabel],['copy-recipient',dailyReportCopyRecipientLabel]],
+ leave: [['manage-all',leaveManageAllLabel],['workforce',leaveWorkforceLabel],['registration-workforce',leaveRegistrationWorkforceLabel],['direct-team',leaveDirectTeamLabel]],
+ module: [['assembly-wash',assemblyWashLabel]],
+ bom: [['owner',bomOwnerLabel]]
 };
 export const flowReportScope='reports:flow';
 export const monthlyPlanScope='plan:monthly';
@@ -24,8 +30,9 @@ export function purchaseStageAssigned(user,stage){
  return row?Boolean(row.canView):!user?.accessResolved&&legacyPurchaseStages(user).includes(stage);
 }
 const injectionWorkflowScopes=new Set(accessSections['injection-plan'].map(([section])=>'injection-plan:'+section));
-export const isUserOnlyAccessScope=id=>id===flowReportScope||id===managerDailyLogScope||id===monthlyPlanScope||purchaseWorkflowScopes.has(id)||injectionWorkflowScopes.has(id)||id==='packaging:physical-custody';
-export const accessScopeIds = [...mainAccessViews,...Object.entries(accessSections).flatMap(([parent,rows])=>rows.map(([id])=>parent+':'+id))];
+const jk4ExplicitScopes=new Set([systemOwnerScope,factoryManagerScope,cleanroomCustodyScope,materialsCustodyScope,assemblyCustodyScope,dailyReportCopyAuthorScope,dailyReportCopyRecipientScope,leaveManageAllScope,leaveWorkforceScope,leaveRegistrationWorkforceScope,leaveDirectTeamScope,assemblyWashScope,bomOwnerScope,'packaging:physical-custody']);
+export const isUserOnlyAccessScope=id=>id===flowReportScope||id===managerDailyLogScope||id===monthlyPlanScope||purchaseWorkflowScopes.has(id)||injectionWorkflowScopes.has(id)||jk4ExplicitScopes.has(id);
+export const accessScopeIds = [...mainAccessViews,...extraAccessViews,...Object.entries(accessSections).flatMap(([parent,rows])=>rows.map(([id])=>parent+':'+id))];
 export const emptyAccess = {canView:0,canRecord:0,canEdit:0,canApprove:0,canDelete:0,canExport:0,canPrint:0};
 export function accessParent(id) {return String(id).split(':')[0];}
 // Material requests are also used by the injection daily form. Preserve that
@@ -39,7 +46,7 @@ function scopeBase(rows,id) {
 }
 export function scopeFields(id) {
  if(id===monthlyPlanScope)return ['canView','canRecord','canEdit','canApprove'];
- if(id===managerDailyLogScope||purchaseWorkflowScopes.has(id)||injectionWorkflowScopes.has(id))return ['canView'];
+ if(id===managerDailyLogScope||purchaseWorkflowScopes.has(id)||injectionWorkflowScopes.has(id)||jk4ExplicitScopes.has(id))return id===cleanroomCustodyScope||id===materialsCustodyScope||id===assemblyCustodyScope||id==='packaging:physical-custody'||id===assemblyWashScope?['canView','canRecord']:['canView'];
  const supported={
  'dashboard':['canView'],'chat':['canView','canRecord','canEdit'],'daily-reports':['canView','canRecord','canApprove'],
  'leave':['canView','canRecord','canEdit'],'shift-definitions':['canView','canRecord','canEdit'],
@@ -69,7 +76,7 @@ export function permissionAllows(user,id,action='view') {
 export function resolveAccess(roleTitle,base,overrides=[]) {
  const source=new Map(base.map(r=>[r.viewId,r]));
  for(const row of overrides)source.set(row.viewId,row);
- const roots=mainAccessViews.map(viewId=>({roleTitle,viewId,...emptyAccess,...source.get(viewId)}));
+ const roots=[...mainAccessViews,...extraAccessViews].map(viewId=>({roleTitle,viewId,...emptyAccess,...source.get(viewId)}));
  return [...roots,...accessScopeIds.filter(id=>id.includes(':')).map(viewId=>{
    const root=scopeBase(roots,viewId);
    const explicitOnly=isUserOnlyAccessScope(viewId);

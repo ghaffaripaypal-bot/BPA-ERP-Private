@@ -8,7 +8,8 @@ import {sessionRequestMetadata} from './session-management.mjs';
 import { writeAudit } from "./audit";
 import { roleAllowsView } from "../app/lib/role-policy.mjs";
 import { isQaOwner, QA_ROLE_TITLE } from "../app/lib/qa-role.mjs";
-import { injectionAccountPermissions, injectionExecutorUserId, injectionWorkflowScopes, isInjectionExecutor, legacyInjectionWorkflowStages } from "../app/lib/injection-workflow-policy.mjs";
+import { isSystemOwner, isProductionManager, isProductionPlanner } from "../app/lib/system-access.mjs";
+import { systemOwnerScope, factoryManagerScope } from "../app/lib/jk4-access-names.mjs";
 import { apiReadScopeViews, isApiReadScope } from "./api-v1-auth";
 
 export type AuthUser = {
@@ -36,7 +37,7 @@ export type RolePermission = {
 
 export type PermissionAction = "view" | "record" | "edit" | "approve" | "delete" | "export" | "print";
 
-const permissionViews = ["dashboard", "daily-reports", "chat", "ppc", "module", "plan", "work-orders", "production-dossier", "progress", "injection-plan", "qc-inspections", "nonconformities", "bom", "master-definitions", "material-needs", "warehouse", "inventory-counts", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "purchase", "finance", "forms", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance", "payroll", "leave", "shift-definitions", "system-alerts", "admin", "backup"] as const;
+const permissionViews = ["dashboard", "daily-reports", "chat", "ppc", "module", "plan", "work-orders", "production-dossier", "progress", "injection-plan", "qc-inspections", "nonconformities", "bom", "master-definitions", "material-needs", "warehouse", "inventory-counts", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "purchase", "finance", "forms", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance", "payroll", "leave", "shift-definitions", "system-alerts", "admin", "backup", "factory-manager"] as const;
 
 const userFields = `id, username, display_name as displayName, role_title as roleTitle, email, mobile, avatar_key as avatarKey, 0 as mustChangePin`;
 
@@ -80,19 +81,15 @@ export async function hasRolePermission(user: AuthUser, viewId: string, action: 
 
 export async function assignedPermissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'roleTitle'>, existing?:RolePermission[]):Promise<RolePermission[]> {
   const granted = existing || await permissionsForRole(user.roleTitle);
-  if (user.roleTitle === QA_ROLE_TITLE && !isQaOwner(user))
-    return granted.map(row => ({ ...row, canView: 0, canRecord: 0, canEdit: 0, canApprove: 0 }));
-  const executorId=isInjectionExecutor(user)?await injectionExecutorUserId(getRuntimeD1()):null;
-  const routed=injectionAccountPermissions(user,granted,executorId);
-  const injectionForms=isInjectionExecutor(user)&&executorId?routed.map((row:RolePermission)=>row.viewId==='forms'?{...row,canEdit:1}:row):routed;
-  const effective=['usr-azizi','usr-yazdan'].includes(user.id)?injectionForms.map((row:RolePermission)=>['module','forms'].includes(row.viewId)?{...row,canView:1,canRecord:1,canEdit:1}:row):injectionForms;
+  // jk4: system-owner is a role grant; a second auditor role holder is no longer all-zeroed.
+  const effective=granted;
   // Every authenticated account can request a purchase. Workflow decisions remain account-bound.
   const purchase=effective.find((row:RolePermission)=>row.viewId==="purchase") || {roleTitle:user.roleTitle,viewId:"purchase",canView:0,canRecord:0,canEdit:0,canApprove:0};
   const requestPermission={...purchase,canView:1,canRecord:1};
   // The fixed report recipient retains legacy review when no role grant exists.
   // Explicit role denials stay zero; personal overrides are resolved below.
   const withPurchase=[...effective.filter((row:RolePermission)=>!['purchase','daily-reports'].includes(row.viewId)),requestPermission,
-    {roleTitle:user.roleTitle,viewId:'daily-reports',canView:1,canRecord:1,canEdit:0,canApprove:user.id==='usr-milad-zamani'?(effective.find((row:RolePermission)=>row.viewId==='daily-reports')?.canApprove??1):0}];
+    {roleTitle:user.roleTitle,viewId:'daily-reports',canView:1,canRecord:1,canEdit:0,canApprove:Number(Boolean(effective.find((row:RolePermission)=>row.viewId==='daily-reports')?.canApprove))}];
   // This grants the personal entry point only; the API limits every row to
   // the uniquely linked employee or the owner's explicitly assigned team.
   if(!user.id)return withPurchase.filter(row=>row.viewId!=="leave");
@@ -103,17 +100,10 @@ export async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'
   // Bearer reads retain their explicit role baseline; session-only entry-point
   // defaults must not widen an existing API key. Both use the same overrides.
   const assigned = useAccountDefaults ? await assignedPermissionsForUser(user,existing) : existing || await permissionsForRole(user.roleTitle);
-  const base = mergeOperationRows(assigned,await operationRows(getRuntimeD1(),'role',user.roleTitle));
-  // Preserve the existing owner report while allowing a configured personal grant or denial to take precedence.
-  if(isSystemOwner(user))base.push({roleTitle:user.roleTitle,viewId:flowReportScope,canView:1,canRecord:0,canEdit:0,canApprove:0,canExport:1});
-  if(isSystemOwner(user))base.push({roleTitle:user.roleTitle,viewId:managerDailyLogScope,canView:1,canRecord:0,canEdit:0,canApprove:0});
-  const executorId=isInjectionExecutor(user)?await injectionExecutorUserId(getRuntimeD1()):null;
-  for(const stage of legacyInjectionWorkflowStages(user,{manager:isProductionManager(user),qa:isQaOwner(user),executorId})){
-    base.push({roleTitle:user.roleTitle,viewId:injectionWorkflowScopes[stage as keyof typeof injectionWorkflowScopes],canView:1,canRecord:0,canEdit:0,canApprove:0});
-  }
-  // Invalid audit-role assignments remain closed, including personal overrides.
-  if(user.roleTitle===QA_ROLE_TITLE && !isQaOwner(user))return resolveAccess(user.roleTitle,base.map(row=>({...row,canView:0,canRecord:0,canEdit:0,canApprove:0})));
-  const overrides=includeOverrides?(await getRuntimeD1().prepare(`SELECT view_id as viewId,can_view as canView,can_record as canRecord,can_edit as canEdit,can_approve as canApprove FROM user_permission_overrides WHERE user_id=?`).bind(user.id).all<RolePermission>()).results:[];
+  const assignedWithExport=assigned.map((row:RolePermission)=>row.viewId===flowReportScope?{...row,canExport:Number(row.canExport??row.canView)}:row);
+  const base = mergeOperationRows(assignedWithExport,await operationRows(getRuntimeD1(),'role',user.roleTitle));
+  // Owner report, daily-log, and injection stages come from role_permissions (0129), not an account id.
+    const overrides=includeOverrides?(await getRuntimeD1().prepare(`SELECT view_id as viewId,can_view as canView,can_record as canRecord,can_edit as canEdit,can_approve as canApprove FROM user_permission_overrides WHERE user_id=?`).bind(user.id).all<RolePermission>()).results:[];
   const result=resolveAccess(user.roleTitle,base,mergeOperationRows(overrides,includeOverrides?await operationRows(getRuntimeD1(),'user',user.id):[],base)) as RolePermission[];
   // Parent monthly-plan flags follow the explicit plan:monthly grant, never an account id.
   const monthly=result.find(row=>row.viewId==='plan:monthly');
@@ -292,7 +282,7 @@ export function roleAllowsWorkflow(user: AuthUser, formType: string) {
 }
 
 export function canCreatePurchaseRequest(user: AuthUser) {
-  return Boolean(user.id) && (user.roleTitle !== QA_ROLE_TITLE || isQaOwner(user));
+  return Boolean(user.id);
 }
 
 export function isPurchaser(user: AuthUser) {
@@ -303,17 +293,7 @@ export function isPurchaseWarehouseReceiver(user: AuthUser) {
   return purchaseStageAssigned(user,'receive');
 }
 
-export function isProductionManager(user: Pick<AuthUser,"id"|"roleTitle">) {
-  return isSystemOwner(user) || Boolean(user.roleTitle && ["مدیر تولید","مدیر کل","ادمین سیستم"].some(title=>user.roleTitle.includes(title)));
-}
-
-export function isSystemOwner(user: Pick<AuthUser, "id">) {
-  return user.id === "usr-milad-zamani";
-}
-
-export function isProductionPlanner(user: AuthUser) {
-  return isProductionManager(user) || /برنامه.?ریزی/.test(user.roleTitle);
-}
+export { isSystemOwner, isProductionManager, isProductionPlanner };
 
 export function canViewProductionData(user: AuthUser) {
   return isProductionPlanner(user) || /سرپرست تولید|کمک.?سرپرست تولید|تزریق|QC|بسته.?بندی/.test(user.roleTitle);

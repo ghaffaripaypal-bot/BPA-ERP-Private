@@ -10,6 +10,8 @@ import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 import ts from 'typescript';
 import * as policy from '../app/lib/access-policy.mjs';
+import * as systemAccess from '../app/lib/system-access.mjs';
+import * as jk4AccessNames from '../app/lib/jk4-access-names.mjs';
 import * as role from '../app/lib/role-policy.mjs';
 import * as qa from '../app/lib/qa-role.mjs';
 import * as injection from '../app/lib/injection-workflow-policy.mjs';
@@ -20,7 +22,7 @@ async function load(file,mocks){
  const module={exports:{}};
  const source=await readFile(new URL('../'+file,import.meta.url),'utf8');
  const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
- vm.runInNewContext(code,{module,exports:module.exports,require:key=>{if(key==='./access-operations.mjs')return base14OperationStore;if(key==='../app/lib/access-operations.mjs')return base14OperationHttp;if(key==='./api-v1-auth')return loadApiV1Auth(mocks['./runtime-schema']);if(key==='../app/lib/password-policy.mjs')return passwordPolicy;if(key==='../app/lib/monthly-plan-policy.mjs')return monthlyPlanPolicy;if(!(key in mocks))throw Error('Unexpected import '+key);return mocks[key];},crypto,TextEncoder,Uint8Array,Request,Response,Headers,URL,Date,Error,console});return module.exports;
+ vm.runInNewContext(code,{module,exports:module.exports,require:key=>{if(key==='./access-operations.mjs')return base14OperationStore;if(key==='../app/lib/access-operations.mjs')return base14OperationHttp;if(key==='./api-v1-auth')return loadApiV1Auth(mocks['./runtime-schema']);if(key==='../app/lib/password-policy.mjs')return passwordPolicy;if(key==='../app/lib/monthly-plan-policy.mjs')return monthlyPlanPolicy;if(key==='../app/lib/system-access.mjs')return systemAccess;if(key==='../app/lib/jk4-access-names.mjs')return jk4AccessNames;if(!(key in mocks))throw Error('Unexpected import '+key);return mocks[key];},crypto,TextEncoder,Uint8Array,Request,Response,Headers,URL,Date,Error,console});return module.exports;
 }
 async function fixture(){
  const sql=new DatabaseSync(':memory:');
@@ -32,6 +34,9 @@ async function fixture(){
  for(const title of ['مدیر تولید','بسته‌بندی'])for(const view of policy.mainAccessViews)sql.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES(?,?,?,1,1,1,1)').run(title+'-'+view,title,view);
  sql.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES(?,?,?,1,1,1,1)').run('مدیر-plan-monthly','مدیر تولید','plan:monthly');
  sql.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES(?,?,?,1,0,0,0)').run('مدیر-purchase-decision','مدیر تولید','purchase:decision');
+ sql.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES(?,?,?,1,0,0,0)').run('مدیر-system-owner','مدیر تولید','admin:system-owner');
+ sql.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES(?,?,?,1,0,0,0)').run('مدیر-flow','مدیر تولید','reports:flow');
+ sql.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES(?,?,?,1,0,0,0)').run('مدیر-daily-log','مدیر تولید','admin:daily-log');
  sql.prepare("UPDATE role_permissions SET can_approve=0 WHERE role_title='بسته‌بندی' AND view_id='purchase'").run();
  const migration=await readFile(new URL('../drizzle/0072_detailed_access.sql',import.meta.url),'utf8');sql.exec(migration);sql.exec(await readFile(new URL('../drizzle/0122_access_operations.sql',import.meta.url),'utf8'));
  const calls=[];let beforeBatch;
@@ -68,14 +73,14 @@ test('injection stage grants preserve the legacy defaults but explicit personal 
   f.sql.prepare('INSERT INTO factory_users(id,username,display_name,role_title) VALUES(?,?,?,?)').run('usr-vahedi','fixture-vahedi','واحدی آزمون','بسته‌بندی');
   const scopes=injection.injectionWorkflowScopes;
   const caps=async id=>{const user=await f.user(id);return injection.injectionWorkflowCapabilities(user,(scope,action)=>f.auth.hasRolePermission(user,scope,action));};
-  assert.equal((await caps('usr-vahedi')).canManual,true);assert.equal((await caps('usr-vahedi')).canEditManual,false);
+  assert.equal((await caps('usr-vahedi')).canManual,false);assert.equal((await caps('usr-vahedi')).canEditManual,false);
   assert.equal((await caps('peer')).canManual,false);
   const row=(scope,canView)=>grant(scope,{canView,canRecord:0,canEdit:0,canApprove:0,canExport:0,canDelete:0,canPrint:0});
   const peer=await f.access.readDetailedAccess(f.owner,'user','peer');
   await f.access.saveDetailedAccess(f.owner,{kind:'user',id:'peer',revision:peer.revision,rows:[...peer.rows,row(scopes.manual,1)]});
   assert.equal((await caps('peer')).canManual,true);assert.equal((await caps('peer')).canExecute,false);
   const original=await f.access.readDetailedAccess(f.owner,'user','usr-vahedi');
-  await f.access.saveDetailedAccess(f.owner,{kind:'user',id:'usr-vahedi',revision:original.revision,rows:[...original.rows,row(scopes.manual,0)]});
+  await f.access.saveDetailedAccess(f.owner,{kind:'user',id:'usr-vahedi',revision:original.revision,rows:[...original.rows,row(scopes.manual,0),row(scopes.shortage,1)]});
   assert.equal((await caps('usr-vahedi')).canManual,false);assert.equal((await caps('usr-vahedi')).canShortage,true);
  }finally{f.sql.close();}
 });
