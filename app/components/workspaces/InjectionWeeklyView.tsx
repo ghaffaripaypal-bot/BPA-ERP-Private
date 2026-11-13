@@ -383,13 +383,13 @@ export function InjectionWeeklyView({
           estimatedHours:form.get('estimatedHours')||'',availableHours:form.get('availableHours')||'',
         }),
       },currentUser.id);
-      const data = (await response.json()) as { error?: string;plans?:InjectionWeeklyPlan[];sourceChoices?:{id:string;name:string;code:string}[];choiceMoldCode?:string;capacity?:{exceeded:boolean;complete:boolean} };
+      const data = (await response.json()) as { error?: string;plans?:InjectionWeeklyPlan[];sourceChoices?:{id:string;name:string;code:string}[];choiceMoldCode?:string;capacity?:{exceeded:boolean;complete:boolean};remainingCancelled?:boolean };
       if (!response.ok) {
         if(data.sourceChoices?.length&&data.choiceMoldCode)setSourceChoices({moldCode:data.choiceMoldCode,items:data.sourceChoices});
         throw new Error(data.error || "ثبت برنامه تزریق انجام نشد.");
       }
       if(data.plans)setCommittedPlans(rows=>{const next=data.plans![0],successor=editing&&next&&next.id!==editing.id;return [...new Map([...rows,...(successor?[{...editing,status:'superseded',nextProgramId:next.id}]:[]),...data.plans!.map(p=>successor?{...p,previousProgramId:editing.id}:p)].map(r=>[r.id,r])).values()];});
-      markFormCommitted(formElement);markFormSaved(formElement);setSuccess(data.capacity?.exceeded?'ویرایش ثبت شد؛ زمان برنامه از ظرفیت دستگاه بیشتر است.':data.capacity&&!data.capacity.complete?'ویرایش ثبت شد؛ ظرفیت دستگاه به‌دلیل نامشخص‌بودن زمان کامل نیست.':'ویرایش برنامه با سابقه ثبت شد.');
+      markFormCommitted(formElement);markFormSaved(formElement);setSuccess(data.remainingCancelled?'برنامه با تعداد تزریق‌شده بسته شد و تعداد باقی‌مانده لغو گردید. در صورت نیاز برنامهٔ جدید را جداگانه ثبت کنید.':data.capacity?.exceeded?'ویرایش ثبت شد؛ زمان برنامه از ظرفیت دستگاه بیشتر است.':data.capacity&&!data.capacity.complete?'ویرایش ثبت شد؛ ظرفیت دستگاه به‌دلیل نامشخص‌بودن زمان کامل نیست.':'ویرایش برنامه با سابقه ثبت شد.');
       void onChanged().catch(()=>setError('ویرایش ثبت شده است؛ دریافت دوبارهٔ فهرست انجام نشد.'));
       formElement.reset();
       setEditing(null);setSourceChoices(null);
@@ -523,7 +523,7 @@ export function InjectionWeeklyView({
                 برای هر قطعه و دستگاه یک ردیف ثبت کنید؛ نام قطعه از قالب
                 انتخاب‌شده خوانده می‌شود.
               </p>
-              {editing && ['approved','in_progress'].includes(editing.status) && <p>اگر مشخصات تولید تغییر کند، نسخهٔ قبلی با سوابق حفظ می‌شود و تعداد هدف واردشده برای نسخهٔ جدید، تعداد باقی‌مانده برای اجراست. ردیف جدید از برنامهٔ چندقطعه‌ای جدا می‌شود و می‌توانید زمان تخمینی آن را جداگانه وارد کنید.</p>}
+              {editing && ['approved','in_progress'].includes(editing.status) && <p>اگر مشخصات تولید تغییر کند، برنامهٔ فعلی با تعداد قبلاً تزریق‌شده بسته می‌شود و تعداد باقی‌مانده لغو می‌گردد؛ برای ادامه، برنامه‌ریز در صورت نیاز برنامهٔ جدید را جداگانه ثبت می‌کند. سوابق برنامهٔ قبلی حفظ می‌شود.</p>}
             </div>
             {editing && (
               <button
@@ -707,7 +707,7 @@ export function InjectionWeeklyView({
               />
             </label>
           )}
-          {editing && ['approved','in_progress'].includes(editing.status) && <label><input type="checkbox" name="confirmRemaining" /> در صورت تغییر مشخصات تولید، تعداد واردشده تعداد باقی‌مانده برای اجرای نسخهٔ جدید است.</label>}
+          {editing && ['approved','in_progress'].includes(editing.status) && <label><input type="checkbox" name="confirmRemaining" /> در صورت تغییر مشخصات تولید، برنامه با تعداد تزریق‌شده بسته می‌شود و تعداد باقی‌مانده لغو می‌گردد.</label>}
           {error && <div className="form-error">{readableError(error)}</div>}
           <div className="form-actions">
             <button className="primary" disabled={saving || !moldCode}>

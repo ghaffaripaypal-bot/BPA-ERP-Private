@@ -62,7 +62,7 @@ test('superseded injection keeps old in-transit output without counting its old 
  assert.equal(ctx.sql.prepare("SELECT program_row_id FROM injection_material_program_links WHERE request_id='OLD-REQ'").get().program_row_id,oldId);
 });
 
-test('linked started program creates one remaining continuation and preserves prior request and transit',async()=>{
+test('linked started program closes with injected quantity, cancels remaining, and keeps prior request and transit',async()=>{
  fixture();const handler=await api(),oldId=(await(await post(handler,body())).json()).documentId;
  ctx.sql.prepare("UPDATE injection_weekly_plans SET status='in_progress' WHERE id=?").run(oldId);
  ctx.sql.exec(`INSERT INTO master_definitions(id,category,code,name) VALUES('MAT2','material','MAT2','PC');
@@ -70,19 +70,27 @@ test('linked started program creates one remaining continuation and preserves pr
  INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,work_date,product_name,injection_material_request_id,total_count,accepted_count,created_by_user_id,created_by_name) VALUES('HIST-WF','injection','','','','1405/08/01','قطعه واقعی','HIST-REQ',30,30,'usr-arefnia','عارف‌نیا');
  INSERT INTO quality_releases(id,release_no,source_type,source_record_id,target_warehouse_id,item_name,quantity,lot_number,created_by_user_id,created_by_name) VALUES('HIST-Q','HIST-Q','injection','HIST-WF','clean','قطعه واقعی',30,'','usr-arefnia','عارف‌نیا');`);
  ctx.sql.prepare('INSERT INTO injection_material_program_links(request_id,program_row_id,created_by_user_id,created_by_name) VALUES(?,?,?,?)').run('HIST-REQ',oldId,'usr-arefnia','عارف‌نیا');
- const payload={...body(),...body().lines[0],action:'update',id:oldId,productName:'آپرکپ',partName:'آپرکپ',materialName:'PC',targetCount:50,confirmRemaining:true,editComment:'تغییر ماده و ادامه باقیمانده'};
- const key=crypto.randomUUID(),saved=await post(handler,payload,key);assert.equal(saved.status,200,await saved.clone().text());const data=await saved.json(),newId=data.documentId;
- assert.notEqual(newId,oldId);assert.equal(ctx.sql.prepare('SELECT status FROM injection_weekly_plans WHERE id=?').get(oldId).status,'superseded');
- assert.deepEqual({...ctx.sql.prepare('SELECT material_name,target_count,status FROM injection_weekly_plans WHERE id=?').get(newId)},{material_name:'PC',target_count:50,status:'in_progress'});
+ const payload={...body(),...body().lines[0],action:'update',id:oldId,productName:'آپرکپ',partName:'آپرکپ',materialName:'PC',targetCount:50,confirmRemaining:true,editComment:'تغییر ماده و لغو باقیمانده'};
+ const key=crypto.randomUUID(),saved=await post(handler,payload,key);assert.equal(saved.status,200,await saved.clone().text());const data=await saved.json();
+ assert.equal(data.documentId,oldId);assert.equal(data.remainingCancelled,true);assert.equal(data.injectedQuantity,30);assert.equal(data.cancelledRemaining,50);
+ assert.equal(ctx.sql.prepare('SELECT status FROM injection_weekly_plans WHERE id=?').get(oldId).status,'completed');
+ assert.deepEqual({...ctx.sql.prepare('SELECT material_name,target_count,status FROM injection_weekly_plans WHERE id=?').get(oldId)},{material_name:'ABS',target_count:80,status:'completed'});
  assert.equal(ctx.sql.prepare('SELECT program_row_id FROM injection_material_program_links WHERE request_id=?').get('HIST-REQ').program_row_id,oldId);
  assert.equal(ctx.sql.prepare('SELECT quantity FROM quality_releases WHERE id=?').get('HIST-Q').quantity,30);
- assert.equal(ctx.sql.prepare('SELECT new_program_id FROM injection_plan_successions WHERE old_program_id=?').get(oldId).new_program_id,newId);
- assert.equal(ctx.sql.prepare('SELECT catalog_item_id FROM injection_supply_links WHERE program_row_id=?').get(newId).catalog_item_id,'C');
- const replay=await post(handler,payload,key);assert.equal(replay.status,200);assert.equal(replay.headers.get('Idempotency-Status'),'replayed');
- assert.equal((await post(handler,payload)).status,409);assert.equal(ctx.sql.prepare('SELECT COUNT(*) n FROM injection_plan_successions').get().n,1);
-});
+ assert.equal(ctx.sql.prepare('SELECT COUNT(*) n FROM injection_plan_successions').get().n,0);
+ assert.equal(ctx.sql.prepare('SELECT COUNT(*) n FROM injection_weekly_plans').get().n,1);
+ assert.equal(ctx.sql.prepare('SELECT catalog_item_id FROM injection_supply_links WHERE program_row_id=?').get(oldId).catalog_item_id,'C');
+ const event=ctx.sql.prepare("SELECT summary,after_data,created_by_user_id FROM audit_events WHERE entity_id=? AND action='update' ORDER BY rowid DESC").get(oldId);
+ assert.match(event.summary,/لغو باقی‌مانده/);assert.equal(event.created_by_user_id,'usr-abdoli');
+ const after=JSON.parse(event.after_data);assert.equal(after.injectedQuantity,30);assert.equal(after.cancelledRemaining,50);assert.equal(after.closedWithoutSuccessor,true);
+ const replay=await post(handler,payload,key);assert.equal(replay.status,200);assert.equal(replay.headers.get('Idempotency-Status'),'replayed');assert.equal((await replay.json()).status,'completed');
+ assert.equal((await post(handler,payload)).status,409);assert.equal(ctx.sql.prepare('SELECT COUNT(*) n FROM injection_plan_successions').get().n,0);assert.equal(ctx.sql.prepare('SELECT COUNT(*) n FROM injection_weekly_plans').get().n,1);
+ // Remaining coverage is cancelled, so the planner can register a new plan for the un-injected quantity.
+ const next=body();next.lines[0].targetCount=50;next.lines[0].startDate='1405/08/10';next.lines[0].endDate='1405/08/12';const created=await post(handler,next);assert.equal(created.status,201,await created.clone().text());
+ const tooMuch=body();tooMuch.lines[0].targetCount=51;tooMuch.lines[0].startDate='1405/08/13';tooMuch.lines[0].endDate='1405/08/15';assert.equal((await post(handler,tooMuch)).status,409);
+})
 
-test('linked continuation with multi-output mold requires an explicit matching BOM catalog choice',async()=>{
+test('linked identity change closes the old plan without requiring a new BOM catalog choice or successor',async()=>{
  fixture();const handler=await api();
  ctx.sql.exec(`INSERT INTO master_definitions(id,category,code,name) VALUES('M21','mold','TM21','پین و شفت');
  INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('C51','ET051','شفت ۱۰','عدد'),('C52','ET052','شفت ۵','عدد');
@@ -93,12 +101,13 @@ test('linked continuation with multi-output mold requires an explicit matching B
  const initial=body();initial.lines[0].expectedBomRevisionId='R3';const created=await post(handler,initial);assert.equal(created.status,201,await created.clone().text());const oldId=(await created.json()).documentId;
  ctx.sql.prepare("UPDATE injection_weekly_plans SET status='in_progress' WHERE id=?").run(oldId);
  const p={...initial,...initial.lines[0],action:'update',id:oldId,moldCode:'TM21',partName:'پین و شفت',productName:'پین و شفت',targetCount:20,confirmRemaining:true,editComment:'تغییر قطعه',sourceCatalogItemId:''};
- const ambiguous=await post(handler,p);assert.equal(ambiguous.status,409,await ambiguous.clone().text());const data=await ambiguous.json();assert.deepEqual(new Set(data.sourceChoices.map(x=>x.id)),new Set(['C51','C52']));
- const wrong=await post(handler,{...p,sourceCatalogItemId:'C'});assert.equal(wrong.status,409);assert.equal(ctx.sql.prepare('SELECT COUNT(*) n FROM injection_plan_successions').get().n,0);
- const saved=await post(handler,{...p,sourceCatalogItemId:'C52'});assert.equal(saved.status,200,await saved.clone().text());const newId=(await saved.json()).documentId;
- assert.equal(ctx.sql.prepare('SELECT catalog_item_id FROM injection_supply_links WHERE program_row_id=?').get(newId).catalog_item_id,'C52');
+ const saved=await post(handler,p);assert.equal(saved.status,200,await saved.clone().text());const data=await saved.json();
+ assert.equal(data.documentId,oldId);assert.equal(data.remainingCancelled,true);assert.equal(data.sourceChoices,undefined);
+ assert.equal(ctx.sql.prepare('SELECT status FROM injection_weekly_plans WHERE id=?').get(oldId).status,'completed');
+ assert.equal(ctx.sql.prepare('SELECT mold_code,part_name FROM injection_weekly_plans WHERE id=?').get(oldId).mold_code,'TM01');
  assert.equal(ctx.sql.prepare('SELECT catalog_item_id FROM injection_supply_links WHERE program_row_id=?').get(oldId).catalog_item_id,'C');
-});
+ assert.equal(ctx.sql.prepare('SELECT COUNT(*) n FROM injection_plan_successions').get().n,0);assert.equal(ctx.sql.prepare('SELECT COUNT(*) n FROM injection_weekly_plans').get().n,1);
+})
 
 test('a packaging shortage cannot become injection merely by selecting an active mold',async()=>{
  fixture('EP023');
