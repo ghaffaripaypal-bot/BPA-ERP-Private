@@ -24,7 +24,7 @@ pnpm test
 
 ## وضعیت مرجع
 
-نسخه و Commit ممکن است تغییر کند؛ همیشه `docs/project-state.md` و `package.json` را بررسی کنید. سایت عملیاتی فعلی `https://kavkanabadi.site/` است، اما آنلاین‌بودن یا نسخه آن باید در همان نوبت Verify شود.
+نسخه و Commit ممکن است تغییر کند؛ همیشه `docs/project-state.md` و `package.json` را بررسی کنید. سایت عملیاتی فعلی `https://erp.evotecmed.com` است، اما آنلاین‌بودن یا نسخه آن باید در همان نوبت Verify شود.
 
 ## حفاظت اطلاعات
 
