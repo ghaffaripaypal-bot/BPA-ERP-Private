@@ -716,7 +716,7 @@ export function ProductionPlan({
                         </small>
                       </td>
                       <td>{formatNumber(plan.targetCount)}</td>
-                      <td data-sort-value={planDeadline(plan.dueDate,materialShortages.today).date}><ProductionPlanShortage dueDate={plan.dueDate} today={materialShortages.today} summary={materialShortages.plans.get(plan.id)} loading={materialShortages.loading} error={materialShortages.error}/></td>
+                      <td data-sort-value={planDeadline(plan.dueDate,materialShortages.today).date}><ProductionPlanShortage dueDate={plan.dueDate} today={materialShortages.today} summary={materialShortages.plans.get(plan.id)} loading={materialShortages.loading} loadingMessage={materialShortages.loadingMessage} error={materialShortages.error}/></td>
                       <td>
                         {displayDigits(normalizeJalaliDate(plan.startDate))}
                         <small className="table-subline">

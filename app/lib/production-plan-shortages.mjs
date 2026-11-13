@@ -1,4 +1,4 @@
-import {supplyForOrder,reservationStock} from './production-supply.mjs';
+import {supplyForOrder,createSupplyReadCache} from './production-supply.mjs';
 import {summarizeSupply} from './production-supply-summary.mjs';
 export {planDeadline} from './production-plan-deadline.mjs';
 const all=async(db,sql,...args)=>(await db.prepare(sql).bind(...args).all()).results;
@@ -7,17 +7,18 @@ const schemaFailure=error=>error instanceof Error&&/no such table|no such column
 // Separate, read-only all-active-warehouse projection. The operational reservation
 // and consumption defaults remain unchanged in production-supply.
 export async function readProductionPlanShortages(db){
+ const cache=createSupplyReadCache();
  const plans=await all(db,`SELECT id,plan_code planCode,product_id productId,product_name productName,bom_revision_id bomRevisionId,bom_revision_no bomRevisionNo,target_count targetCount,due_date dueDate FROM production_plans WHERE status='active' ORDER BY created_at,id`);
  const orders=await all(db,`SELECT o.id,o.order_code orderCode,o.plan_id planId,o.target_count targetCount,o.status,
   COALESCE((SELECT SUM(w.total_count) FROM workflow_records w WHERE w.form_type='production' AND w.result<>'cancelled' AND w.work_order_code IN (o.id,o.order_code)),0) produced
   FROM production_orders o WHERE o.status<>'cancelled' ORDER BY o.created_at,o.id`);
  const byPlan=new Map(plans.map(p=>[p.id,{plan:p,parts:[],issues:[]}])),virtualUsed=new Map();let sharedUnsafe=false;
  async function append(value,monthlyDemand=false){
-  const p=await supplyForOrder(db,value,{stockScope:'all-active',virtualUsed,monthlyDemand});
-  const stocks=await reservationStock(db,{excludeOrderId:monthlyDemand?'':p.id,stockScope:'all-active'});
+  const p=await supplyForOrder(db,value,{stockScope:'all-active',virtualUsed,monthlyDemand,cache});
   // Identical netting to the issued-order projection: own reservations are already
   // excluded from everyone else's free balance; free stock is assigned only once.
-  for(const a of p.allocations){const own=Number(stocks.find(s=>s.id===a.itemId)?.ownReserved||0);virtualUsed.set(a.itemId,(virtualUsed.get(a.itemId)||0)+Math.max(0,a.quantity-own));}
+  // ownReserved comes from the same stock snapshot already loaded inside supplyForOrder.
+  for(const a of p.allocations){const own=Number(p.ownReservedByItemId?.get(a.itemId)||0);virtualUsed.set(a.itemId,(virtualUsed.get(a.itemId)||0)+Math.max(0,a.quantity-own));}
   const selected=byPlan.get(p.planId);if(selected){selected.parts.push(p);selected.issues.push(...p.issues);}return p;
  }
  for(const order of orders.filter(o=>o.status==='released')){
