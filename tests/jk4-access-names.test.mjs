@@ -26,6 +26,7 @@ test('provisional names are centralized and marked pending owner approval',()=>{
   assert.equal(systemOwnerLabel,'صاحب سیستم');
   assert.equal(factoryManagerRole,'مدیر کارخانه');
   assert.deepEqual(provisionalAccessNames.roles.map(r=>r.title),[factoryManagerRole,cleanroomKeeperRole,materialsKeeperRole,packagingKeeperRole]);
+  assert.ok(provisionalAccessNames.permissions.find(p=>p.scope===factoryManagerScope).roles.includes(momayez));
   assert.equal(custodyScopeForWarehouse('WH-CLEAN'),cleanroomCustodyScope);
   assert.equal(custodyScopeForWarehouse('WH-INJECTION'),cleanroomCustodyScope);
   assert.equal(custodyScopeForWarehouse('WH-FP'),materialsCustodyScope);
@@ -55,18 +56,23 @@ test('صاحب سیستم is a role permission, not a user id',()=>{
   assert.equal(isSystemOwner({id:'usr-milad-zamani'}),false);
 });
 
-test('production-manager powers are the factory-manager permission on مدیر کارخانه, not a title regex',()=>{
+test('production-manager powers are the factory-manager permission (on ممیز and مدیر کارخانه), not a title regex or account id',()=>{
   const vacant=actor('usr-nobody',factoryManagerRole,managerPerms);
-  const milad=actor('usr-milad-zamani',momayez,ownerPerms);
+  const miladWithout=actor('usr-milad-zamani',momayez,ownerPerms);
+  const milad=actor('usr-milad-zamani',momayez,[...ownerPerms,...managerPerms]);
+  const otherMomayez=actor('usr-someone-else',momayez,[...ownerPerms,...managerPerms]);
   const unusedTitle=actor('usr-x','مدیر تولید',[flags('admin',1,1,1,1)]);
   const adminTitle=actor('usr-y','ادمین سیستم',[flags('admin',1,1,1,1)]);
   assert.equal(isProductionManager(vacant),true);
-  assert.equal(isProductionManager(milad),false);
+  assert.equal(isProductionManager(miladWithout),false);
+  assert.equal(isProductionManager(milad),true);
+  assert.equal(isProductionManager(otherMomayez),true);
   assert.equal(isProductionManager(unusedTitle),false);
   assert.equal(isProductionManager(adminTitle),false);
   assert.equal(isProductionPlanner(vacant),true);
   assert.equal(isProductionPlanner(actor('usr-abdoli','مسئول برنامه‌ریزی',plannerPerms)),true);
   assert.equal(isProductionPlanner(milad),true);
+  assert.equal(isProductionPlanner(miladWithout),true);
   assert.equal(isProductionPlanner(unusedTitle),false);
 });
 

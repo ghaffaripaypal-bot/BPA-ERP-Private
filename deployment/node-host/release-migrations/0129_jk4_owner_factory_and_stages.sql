@@ -12,6 +12,8 @@
 --   permission  factory-manager             label «مدیریت کارخانه»
 --               grant: former isProductionManager powers
 --               NEW role: «مدیر کارخانه»  (no users assigned)
+--               ALSO granted to the auditor role so milad keeps today's
+--               isProductionManager powers (role-based, not a user id).
 --               purchase.canApprove = 0 for this role
 --
 --   NEW role    «انباردار کلین‌روم و تزریق»   (not assigned in this file; later slice)
@@ -53,6 +55,25 @@ UPDATE role_permissions
 UPDATE role_permissions
    SET can_approve=0, updated_by_user_id='system-jk4', updated_at=CURRENT_TIMESTAMP
  WHERE role_title='تاسیسات' AND view_id='daily-reports' AND can_approve=1;
+
+
+-- factory-manager on the auditor role preserves today's isProductionManager access
+INSERT INTO role_permissions
+ (id, role_title, view_id, can_view, can_record, can_edit, can_approve, updated_by_user_id, updated_at)
+SELECT 'RPERM-jk4-factory-manager-auditor', 'ممیز جامع سامانه', 'factory-manager', 1, 0, 0, 0, 'system-jk4', CURRENT_TIMESTAMP
+WHERE NOT EXISTS (SELECT 1 FROM role_permissions WHERE role_title='ممیز جامع سامانه' AND view_id='factory-manager');
+
+-- Former manager-only injection stages also on the auditor role so access is unchanged
+INSERT INTO role_permissions
+ (id, role_title, view_id, can_view, can_record, can_edit, can_approve, updated_by_user_id, updated_at)
+SELECT 'RPERM-jk4-inj-manual-auditor', 'ممیز جامع سامانه', 'injection-plan:manual', 1, 0, 0, 0, 'system-jk4', CURRENT_TIMESTAMP
+WHERE NOT EXISTS (SELECT 1 FROM role_permissions WHERE role_title='ممیز جامع سامانه' AND view_id='injection-plan:manual');
+
+INSERT INTO role_permissions
+ (id, role_title, view_id, can_view, can_record, can_edit, can_approve, updated_by_user_id, updated_at)
+SELECT 'RPERM-jk4-inj-manage-auditor', 'ممیز جامع سامانه', 'injection-plan:manage-others', 1, 0, 0, 0, 'system-jk4', CURRENT_TIMESTAMP
+WHERE NOT EXISTS (SELECT 1 FROM role_permissions WHERE role_title='ممیز جامع سامانه' AND view_id='injection-plan:manage-others');
+
 
 -- NEW role «مدیر کارخانه»: production-manager permission, no purchase approval, no users
 INSERT INTO role_permissions

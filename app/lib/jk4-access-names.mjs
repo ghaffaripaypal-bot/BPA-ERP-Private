@@ -80,7 +80,7 @@ export function custodyScopeForWarehouse(code) {
 export const provisionalAccessNames = {
   permissions: [
     {scope: systemOwnerScope, label: systemOwnerLabel, grant: 'قدرت صاحب سیستم و ممیز QA', roles: ['ممیز جامع سامانه'], holders: 'usr-milad-zamani (میلاد زمانی)'},
-    {scope: factoryManagerScope, label: factoryManagerLabel, grant: 'قدرت‌های سابق isProductionManager', roles: [factoryManagerRole], holders: 'هیچ کاربر (نقش جدید بدون تخصیص)'},
+    {scope: factoryManagerScope, label: factoryManagerLabel, grant: 'قدرت‌های سابق isProductionManager', roles: [factoryManagerRole, 'ممیز جامع سامانه'], holders: 'usr-milad-zamani via auditor role; factory-manager role has no user'},
     {scope: cleanroomCustodyScope, label: cleanroomCustodyLabel, grant: 'مسئولیت WH-CLEAN و WH-INJECTION', roles: [cleanroomKeeperRole], holders: 'usr-vahedi پس از انتقال نقش'},
     {scope: materialsCustodyScope, label: materialsCustodyLabel, grant: 'مسئولیت WH-RAW/CONS/LABEL/MILL/SCRAP/FP', roles: [materialsKeeperRole], holders: 'usr-ghavamzadeh پس از انتقال نقش'},
     {scope: packagingCustodyScope, label: 'مسئولیت دریافت بسته‌بندی', grant: 'مسئولیت WH-PACK و PACKING', roles: [packagingKeeperRole], holders: 'usr-danesh پس از انتقال نقش'},
