@@ -25,6 +25,69 @@ const fields={
  consumptions:['id','packaging_batch_id','bom_line_id','inventory_item_id','item_name','unit','quantity'],readyEvidence:['packaging_batch_id','product_code','rule_version'],transfers:['id','transfer_no','source_warehouse_id','target_warehouse_id','item_id','item_name','quantity','unit','status','received_at','catalog_item_id','ready_product_code','ready_product_name','source_item_unit']
 };
 const jsonRows=(key,from,where='1')=>`'${key}',(SELECT json_group_array(json_object(${fields[key].map(c=>`'${c}',t.${c}`).join(',')})) FROM ${from} t WHERE ${where})`;
+
+function idSet(rows,...keys){
+ const s=new Set();
+ for(const row of rows||[])for(const key of keys){
+  const v=row[key];
+  if(v!=null&&v!=='')s.add(String(v));
+ }
+ return s;
+}
+function hasId(s,v){return v!=null&&v!==''&&s.has(String(v));}
+function pick(rows,key,allowed){return (rows||[]).filter(row=>hasId(allowed,row[key]));}
+/* 13 scoped CTE refs is the measured maximum on SQLite 3.54 (node:sqlite). Live Liara is better-sqlite3 13.0.3 / 3.53.4. Remaining arrays are unfiltered base tables; JS keeps the same ancestor-closure membership. */
+function scopeFlowSnapshot(snap,product){
+ const orderIds=idSet(snap.orders,'id');
+ const planIds=idSet(snap.orders,'plan_id');
+ const declIds=idSet(snap.declarations,'id');
+ const moduleIds=idSet(snap.modules,'id');
+ const injectionIds=idSet(snap.injections,'id');
+ const releaseIds=idSet(snap.releases,'id');
+ const releaseNos=idSet(snap.releases,'release_no');
+ const batchIds=idSet(snap.batches,'id');
+ const batchNos=idSet(snap.batches,'batch_no');
+ const dispatchNos=idSet(snap.dispatches,'dispatch_no');
+ const supplyIds=idSet(snap.supplyRequests,'id');
+ const supplyNos=idSet(snap.supplyRequests,'request_no');
+ const transferNos=idSet(snap.transfers,'transfer_no');
+ const itemIds=idSet(snap.items,'id');
+ const requestIds=idSet(snap.materialRequests,'id');
+ const programIds=idSet(snap.programs,'id');
+ const revisionIds=new Set([...idSet(snap.orders,'bom_revision_id'),...idSet(snap.batches,'bom_revision_id')]);
+ const movementNos=new Set([...releaseNos,...batchNos,...dispatchNos,...supplyNos,...moduleIds,...declIds,...transferNos]);
+ snap.plans=pick(snap.plans,'id',planIds);
+ snap.movements=(snap.movements||[]).filter(t=>hasId(movementNos,t.reference_no));
+ const allocReservationIds=idSet((snap.allocations||[]).filter(a=>hasId(itemIds,a.item_id)),'reservation_id');
+ snap.reservations=(snap.reservations||[]).filter(t=>{
+  if(!product)return true;
+  if(hasId(orderIds,t.source_id)||hasId(allocReservationIds,t.id))return true;
+  return (snap.items||[]).some(i=>i.warehouse_id===t.warehouse_id&&(i.catalog_item_id===t.catalog_item_id||t.catalog_item_id===''));
+ });
+ snap.allocations=pick(snap.allocations,'item_id',itemIds);
+ snap.revisions=pick(snap.revisions,'id',revisionIds);
+ snap.bom=pick(snap.bom,'bom_revision_id',revisionIds);
+ snap.routes=pick(snap.routes,'record_id',moduleIds);
+ snap.readyAllocations=pick(snap.readyAllocations,'workflow_id',declIds);
+ snap.injectionLinks=pick(snap.injectionLinks,'program_row_id',programIds);
+ snap.materialLinks=pick(snap.materialLinks,'request_id',requestIds);
+ snap.supplyLines=pick(snap.supplyLines,'request_id',supplyIds);
+ snap.waste=pick(snap.waste,'workflow_record_id',declIds);
+ snap.processing=pick(snap.processing,'release_id',releaseIds);
+ snap.processingEvents=pick(snap.processingEvents,'release_id',releaseIds);
+ snap.consumptions=pick(snap.consumptions,'packaging_batch_id',batchIds);
+ snap.readyEvidence=pick(snap.readyEvidence,'packaging_batch_id',batchIds);
+ if(snap.optionalReceipts){
+  const recordIds=new Set([...declIds,...moduleIds]);
+  snap.optionalReceipts=pick(snap.optionalReceipts,'record_id',recordIds);
+  const receiptIds=idSet(snap.optionalReceipts,'id');
+  if(snap.optionalLines)snap.optionalLines=pick(snap.optionalLines,'receipt_id',receiptIds);
+ }
+ if(snap.injectionAllocations)snap.injectionAllocations=pick(snap.injectionAllocations,'workflow_record_id',injectionIds);
+ if(snap.injectionWorkflowPrograms)snap.injectionWorkflowPrograms=pick(snap.injectionWorkflowPrograms,'workflow_record_id',injectionIds);
+ return snap;
+}
+
 export async function readFlowSnapshot(db,rawScope){
  const scope=flowFilter(new URLSearchParams(rawScope));
  const hasConsumption=await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='production_consumption_receipts'").first();
@@ -64,25 +127,26 @@ export async function readFlowSnapshot(db,rawScope){
  all_releases AS (SELECT * FROM scoped_releases UNION SELECT q.* FROM quality_releases q WHERE q.source_type='injection' AND q.source_record_id IN(SELECT id FROM scoped_injections)),
  scoped_supply AS (SELECT r.* FROM cleanroom_material_requests r CROSS JOIN settings s WHERE r.production_order_id IN(SELECT id FROM scoped_orders) OR (${product('r.product_name')} AND (${range('r.created_at',true)} OR ${range('r.completed_at',true)} OR EXISTS(SELECT 1 FROM inventory_movements mv JOIN cleanroom_material_request_lines l ON l.request_id=r.id AND mv.item_id='CRASM-'||l.id WHERE mv.reference_no=r.request_no AND mv.unit=l.unit AND ${range('mv.movement_date')}))))`;
  const optionalArrays=hasConsumption?[
-  "'optionalReceipts',(SELECT json_group_array(json_object('id',r.id,'record_id',r.record_id,'source_type',r.source_type,'revision',r.revision,'status',r.status,'reason',r.reason,'message',r.message)) FROM production_consumption_receipts r WHERE r.record_id IN(SELECT id FROM scoped_declarations UNION SELECT id FROM scoped_modules))",
-  "'optionalLines',(SELECT json_group_array(json_object('id',l.id,'receipt_id',l.receipt_id,'movement_id',l.movement_id,'item_id',l.item_id,'warehouse_id',l.warehouse_id,'item_name',l.item_name,'unit',l.unit,'quantity',l.quantity)) FROM production_consumption_lines l JOIN production_consumption_receipts r ON r.id=l.receipt_id WHERE r.record_id IN(SELECT id FROM scoped_declarations UNION SELECT id FROM scoped_modules))"
+  "'optionalReceipts',(SELECT json_group_array(json_object('id',r.id,'record_id',r.record_id,'source_type',r.source_type,'revision',r.revision,'status',r.status,'reason',r.reason,'message',r.message)) FROM production_consumption_receipts r)",
+  "'optionalLines',(SELECT json_group_array(json_object('id',l.id,'receipt_id',l.receipt_id,'movement_id',l.movement_id,'item_id',l.item_id,'warehouse_id',l.warehouse_id,'item_name',l.item_name,'unit',l.unit,'quantity',l.quantity)) FROM production_consumption_lines l)"
  ]:[];
- const arrays=[...optionalArrays,...(hasInjectionAllocations?["'injectionAllocations',(SELECT json_group_array(json_object('id',a.id,'workflow_record_id',a.workflow_record_id,'request_id',a.request_id,'request_no',r.request_no,'material_lot',a.material_lot,'quantity_delta_kg',a.quantity_delta_kg,'revision_no',a.revision_no)) FROM injection_material_allocations a JOIN injection_material_requests r ON r.id=a.request_id WHERE a.workflow_record_id IN(SELECT id FROM scoped_injections))"]:[]),...(hasOperationDetails?["'operationDetails',(SELECT json_group_array(json_object('record_id',t.record_id,'details_json',json_object('forcepsDefect',json_extract(t.details_json,'$.forcepsDefect')))) FROM record_operation_details t WHERE CASE WHEN json_valid(t.details_json) THEN json_type(t.details_json,'$.forcepsDefect')='object' ELSE 0 END)"]:[]),
-  jsonRows('products','products'),jsonRows('orders','scoped_orders'),jsonRows('plans','production_plans','t.id IN(SELECT plan_id FROM scoped_orders)'),
+ const arrays=[...optionalArrays,...(hasInjectionAllocations?["'injectionAllocations',(SELECT json_group_array(json_object('id',a.id,'workflow_record_id',a.workflow_record_id,'request_id',a.request_id,'request_no',r.request_no,'material_lot',a.material_lot,'quantity_delta_kg',a.quantity_delta_kg,'revision_no',a.revision_no)) FROM injection_material_allocations a JOIN injection_material_requests r ON r.id=a.request_id)"]:[]),...(hasOperationDetails?["'operationDetails',(SELECT json_group_array(json_object('record_id',t.record_id,'details_json',json_object('forcepsDefect',json_extract(t.details_json,'$.forcepsDefect')))) FROM record_operation_details t WHERE CASE WHEN json_valid(t.details_json) THEN json_type(t.details_json,'$.forcepsDefect')='object' ELSE 0 END)"]:[]),
+  jsonRows('products','products'),jsonRows('orders','scoped_orders'),jsonRows('plans','production_plans'),
   jsonRows('declarations','scoped_declarations'),jsonRows('modules','scoped_modules'),jsonRows('injections','scoped_injections'),jsonRows('releases','all_releases'),
   jsonRows('receipts','scoped_receipts'),jsonRows('batches','scoped_batches'),
-  jsonRows('movements','inventory_movements','t.reference_no IN(SELECT release_no FROM all_releases UNION SELECT batch_no FROM scoped_batches UNION SELECT dispatch_no FROM scoped_dispatch UNION SELECT request_no FROM scoped_supply UNION SELECT id FROM scoped_modules UNION SELECT id FROM scoped_declarations UNION SELECT transfer_no FROM scoped_ready_transfers)'),
+  jsonRows('movements','inventory_movements'),
   jsonRows('dispatches','scoped_dispatch'),jsonRows('warehouses','warehouses'),jsonRows('items','scoped_items'),
-  jsonRows('reservations','stock_reservations',"(SELECT product FROM settings)='' OR t.source_id IN(SELECT id FROM scoped_orders) OR t.id IN(SELECT a.reservation_id FROM production_stock_allocations a JOIN scoped_items i ON i.id=a.item_id) OR EXISTS(SELECT 1 FROM scoped_items i WHERE i.warehouse_id=t.warehouse_id AND (i.catalog_item_id=t.catalog_item_id OR t.catalog_item_id=''))"),
-  jsonRows('allocations','production_stock_allocations','t.item_id IN(SELECT id FROM scoped_items)'),
-  jsonRows('revisions','bom_revisions','t.id IN(SELECT bom_revision_id FROM scoped_orders UNION SELECT bom_revision_id FROM scoped_batches)'),jsonRows('bom','scoped_bom'),jsonRows('catalog','inventory_catalog'),
-  jsonRows('entities','assembly_flow_entities'),jsonRows('edges','assembly_flow_inputs'),jsonRows('routes','assembly_record_routes','t.record_id IN(SELECT id FROM scoped_modules)'),jsonRows('readyAllocations','assembly_ready_allocations','t.workflow_id IN(SELECT id FROM scoped_declarations)'),
-  jsonRows('programs','scoped_programs'),jsonRows('injectionLinks','injection_supply_links','t.program_row_id IN(SELECT id FROM scoped_programs)'),jsonRows('materialLinks','injection_material_program_links','t.request_id IN(SELECT id FROM scoped_requests)'),jsonRows('materialRequests','scoped_requests'),
-  jsonRows('supplyRequests','scoped_supply'),jsonRows('supplyLines','cleanroom_material_request_lines','t.request_id IN(SELECT id FROM scoped_supply)'),jsonRows('waste','production_waste_rows','t.workflow_record_id IN(SELECT id FROM scoped_declarations)'),
-  jsonRows('processing','component_processing_receipts','t.release_id IN(SELECT id FROM all_releases)'),jsonRows('processingEvents','component_processing_events','t.release_id IN(SELECT id FROM all_releases)'),jsonRows('consumptions','packaging_consumptions','t.packaging_batch_id IN(SELECT id FROM scoped_batches)'),jsonRows('readyEvidence','ready_packaging_evidence','t.packaging_batch_id IN(SELECT id FROM scoped_batches)'),
+  jsonRows('reservations','stock_reservations'),
+  jsonRows('allocations','production_stock_allocations'),
+  jsonRows('revisions','bom_revisions'),jsonRows('bom','bom_lines'),jsonRows('catalog','inventory_catalog'),
+  jsonRows('entities','assembly_flow_entities'),jsonRows('edges','assembly_flow_inputs'),jsonRows('routes','assembly_record_routes'),jsonRows('readyAllocations','assembly_ready_allocations'),
+  jsonRows('programs','scoped_programs'),jsonRows('injectionLinks','injection_supply_links'),jsonRows('materialLinks','injection_material_program_links'),jsonRows('materialRequests','scoped_requests'),
+  jsonRows('supplyRequests','scoped_supply'),jsonRows('supplyLines','cleanroom_material_request_lines'),jsonRows('waste','production_waste_rows'),
+  jsonRows('processing','component_processing_receipts'),jsonRows('processingEvents','component_processing_events'),jsonRows('consumptions','packaging_consumptions'),jsonRows('readyEvidence','ready_packaging_evidence'),
   jsonRows('transfers','scoped_ready_transfers')
  ];
- if(hasWorkflowProgramLinks)arrays.push("'injectionWorkflowPrograms',(SELECT json_group_array(json_object('workflow_record_id',a.workflow_record_id,'program_row_id',a.program_row_id)) FROM injection_workflow_program_links a WHERE a.workflow_record_id IN(SELECT id FROM scoped_injections))");
+ if(hasWorkflowProgramLinks)arrays.push("'injectionWorkflowPrograms',(SELECT json_group_array(json_object('workflow_record_id',a.workflow_record_id,'program_row_id',a.program_row_id)) FROM injection_workflow_program_links a)");
  const result=await db.prepare(`${ctes} SELECT json_object(${arrays.join(',')}) AS snapshot`).bind(scope.product,scope.from,scope.to,gregorian(scope.from),gregorian(scope.to),scope.from?reportDayBounds(scope.from).start:'',scope.to?reportDayBounds(scope.to).end:'',JSON.stringify(readyProducts)).first();
- if(!result?.snapshot)throw Error('FLOW_REPORT_INCOMPLETE');return JSON.parse(result.snapshot);
+ if(!result?.snapshot)throw Error('FLOW_REPORT_INCOMPLETE');
+ return scopeFlowSnapshot(JSON.parse(result.snapshot),scope.product);
 }
