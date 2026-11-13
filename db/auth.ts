@@ -2,7 +2,7 @@ import {operationRows,mergeOperationRows} from './access-operations.mjs';
 import {enforceRequestOperation} from '../app/lib/access-operations.mjs';
 import { CURRENT_PASSWORD_POLICY_VERSION, evaluateNewPassword, passwordPolicyErrorPayload } from "../app/lib/password-policy.mjs";
 import {monthlyPlanPermission} from "../app/lib/monthly-plan-policy.mjs";
-import {accessParent, flowReportScope, managerDailyLogScope, isUserOnlyAccessScope, permissionAllows, resolveAccess,legacyPurchaseStages,purchaseStageScopes,purchaseStageAssigned} from "../app/lib/access-policy.mjs";
+import {accessParent, flowReportScope, managerDailyLogScope, permissionAllows, resolveAccess,purchaseStageAssigned} from "../app/lib/access-policy.mjs";
 import { getRuntimeD1 } from "./runtime-schema";
 import {sessionRequestMetadata} from './session-management.mjs';
 import { writeAudit } from "./audit";
@@ -68,10 +68,14 @@ export async function permissionsForRole(roleTitle: string) {
 }
 
 export async function hasRolePermission(user: AuthUser, viewId: string, action: PermissionAction = "view") {
-  if (accessParent(viewId) === "plan" && !monthlyPlanPermission(user,action)) return false;
-  if (user.accessResolved) return permissionAllows(user,viewId,action);
+  if (user.accessResolved) {
+    if (accessParent(viewId) === "plan" && !monthlyPlanPermission(user,action)) return false;
+    return permissionAllows(user,viewId,action);
+  }
   const permissions = await permissionsForUser(user,user.permissions?.length ? user.permissions : undefined);
-  return permissionAllows({...user,permissions},viewId,action);
+  const resolved={...user,permissions,accessResolved:true};
+  if (accessParent(viewId) === "plan" && !monthlyPlanPermission(resolved,action)) return false;
+  return permissionAllows(resolved,viewId,action);
 }
 
 export async function assignedPermissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'roleTitle'>, existing?:RolePermission[]):Promise<RolePermission[]> {
@@ -84,7 +88,7 @@ export async function assignedPermissionsForUser(user:Pick<AuthUser,'id'|'displa
   const effective=['usr-azizi','usr-yazdan'].includes(user.id)?injectionForms.map((row:RolePermission)=>['module','forms'].includes(row.viewId)?{...row,canView:1,canRecord:1,canEdit:1}:row):injectionForms;
   // Every authenticated account can request a purchase. Workflow decisions remain account-bound.
   const purchase=effective.find((row:RolePermission)=>row.viewId==="purchase") || {roleTitle:user.roleTitle,viewId:"purchase",canView:0,canRecord:0,canEdit:0,canApprove:0};
-  const requestPermission={...purchase,canView:1,canRecord:1,canApprove:user.id==="usr-milad-zamani"?1:0,canEdit:["usr-saghian","usr-ghavamzadeh"].includes(user.id)?0:purchase.canEdit};
+  const requestPermission={...purchase,canView:1,canRecord:1};
   // The fixed report recipient retains legacy review when no role grant exists.
   // Explicit role denials stay zero; personal overrides are resolved below.
   const withPurchase=[...effective.filter((row:RolePermission)=>!['purchase','daily-reports'].includes(row.viewId)),requestPermission,
@@ -99,7 +103,7 @@ export async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'
   // Bearer reads retain their explicit role baseline; session-only entry-point
   // defaults must not widen an existing API key. Both use the same overrides.
   const assigned = useAccountDefaults ? await assignedPermissionsForUser(user,existing) : existing || await permissionsForRole(user.roleTitle);
-  const base = mergeOperationRows(assigned,await operationRows(getRuntimeD1(),'role',user.roleTitle)).filter((row:RolePermission)=>!isUserOnlyAccessScope(row.viewId));
+  const base = mergeOperationRows(assigned,await operationRows(getRuntimeD1(),'role',user.roleTitle));
   // Preserve the existing owner report while allowing a configured personal grant or denial to take precedence.
   if(isSystemOwner(user))base.push({roleTitle:user.roleTitle,viewId:flowReportScope,canView:1,canRecord:0,canEdit:0,canApprove:0,canExport:1});
   if(isSystemOwner(user))base.push({roleTitle:user.roleTitle,viewId:managerDailyLogScope,canView:1,canRecord:0,canEdit:0,canApprove:0});
@@ -110,12 +114,17 @@ export async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'
   // Invalid audit-role assignments remain closed, including personal overrides.
   if(user.roleTitle===QA_ROLE_TITLE && !isQaOwner(user))return resolveAccess(user.roleTitle,base.map(row=>({...row,canView:0,canRecord:0,canEdit:0,canApprove:0})));
   const overrides=includeOverrides?(await getRuntimeD1().prepare(`SELECT view_id as viewId,can_view as canView,can_record as canRecord,can_edit as canEdit,can_approve as canApprove FROM user_permission_overrides WHERE user_id=?`).bind(user.id).all<RolePermission>()).results:[];
-  const purchaseOverride=overrides.find(row=>row.viewId==='purchase');
-  const legacyStages=legacyPurchaseStages(user);
-  for(const [stage,scope] of Object.entries(purchaseStageScopes))if(legacyStages.includes(stage))base.push({roleTitle:user.roleTitle,viewId:scope,canView:stage==='decision'?(purchaseOverride?.canApprove??1):1,canRecord:0,canEdit:0,canApprove:0});
   const result=resolveAccess(user.roleTitle,base,mergeOperationRows(overrides,includeOverrides?await operationRows(getRuntimeD1(),'user',user.id):[],base)) as RolePermission[];
-  // Configurable permissions never reassign the approved purchase workflow.
-  const protectedPermissions=result.map(row=>accessParent(row.viewId)==='plan'?{...row,canView:monthlyPlanPermission(user)?row.canView:0,canRecord:monthlyPlanPermission(user,'record')?row.canRecord:0,canEdit:monthlyPlanPermission(user,'edit')?row.canEdit:0,canApprove:monthlyPlanPermission(user,'approve')?row.canApprove:0}:row.viewId==='purchase' && user.id!=='usr-milad-zamani'?{...row,canApprove:0}:row);
+  // Parent monthly-plan flags follow the explicit plan:monthly grant, never an account id.
+  const monthly=result.find(row=>row.viewId==='plan:monthly');
+  const protectedPermissions=result.map(row=>{
+    if(accessParent(row.viewId)==='plan' && row.viewId!=='plan:monthly')return {...row,
+      canView:Number(Boolean(monthly?.canView && row.canView)),
+      canRecord:Number(Boolean(monthly?.canRecord && row.canRecord)),
+      canEdit:Number(Boolean(monthly?.canEdit && row.canEdit)),
+      canApprove:Number(Boolean(monthly?.canApprove && row.canApprove))};
+    return row;
+  });
   return protectedPermissions;
 }
 

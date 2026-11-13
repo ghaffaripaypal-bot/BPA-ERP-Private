@@ -7,22 +7,24 @@ export const accessSections = {
  warehouse: [['stock','موجودی انبار'],['in','ورود به انبار'],['out','خروج و تحویل'],['return','برگشت به انبار'],['injection','درخواست مواد تزریق'],['history','گردش و سوابق'],['suggestions','پیشنهادهای تولید و QC'],['catalog','کالاها و لیبل‌ها'],['define','تعریف انبارها'],['import','ورود اولیه اکسل'],['access','دسترسی انبارها']],
  packaging: [['batches','ثبت بسته‌بندی محصول نهایی'],['authenticity','درخواست و چاپ برچسب اصالت'],['physical-custody','مسئولیت دریافت بسته‌بندی']],
  purchase: [['decision','تصمیم درخواست خرید'],['buy','انجام خرید'],['receive','دریافت خرید']],
+ plan: [['monthly','برنامهٔ ماهانه مادر']],
  'injection-plan': [['manual','ثبت برنامهٔ تزریق'],['shortage','پیش‌نویس کسری تزریق'],['review','تأیید برنامهٔ تزریق'],['review-shortage','تأیید برنامهٔ متصل به کسری'],['manage-others','مدیریت برنامهٔ دیگران'],['execute','اجرای برنامهٔ تزریق']],
  reports: [['flow','تطبیق کل جریان']],
  admin: [['roles','نقش‌ها و مجوزها'],['users','کاربران و استثنای دسترسی'],['daily-log','سوابق روزانهٔ مدیر']]
 };
 export const flowReportScope='reports:flow';
+export const monthlyPlanScope='plan:monthly';
 export const managerDailyLogScope='admin:daily-log';
 export const purchaseStageScopes={decision:'purchase:decision',buy:'purchase:buy',receive:'purchase:receive'};
 const purchaseWorkflowScopes=new Set(Object.values(purchaseStageScopes));
-const purchaseStageBaseline={decision:'usr-milad-zamani',buy:'usr-saghian',receive:'usr-ghavamzadeh'};
-export const legacyPurchaseStages=user=>Object.keys(purchaseStageBaseline).filter(stage=>purchaseStageBaseline[stage]===user?.id);
+/* Retired hardcoded account map. Purchase stages come only from role or user grants. */
+export const legacyPurchaseStages=_user=>[];
 export function purchaseStageAssigned(user,stage){
  const row=user?.permissions?.find(row=>row.viewId===purchaseStageScopes[stage]);
  return row?Boolean(row.canView):!user?.accessResolved&&legacyPurchaseStages(user).includes(stage);
 }
 const injectionWorkflowScopes=new Set(accessSections['injection-plan'].map(([section])=>'injection-plan:'+section));
-export const isUserOnlyAccessScope=id=>id===flowReportScope||id===managerDailyLogScope||purchaseWorkflowScopes.has(id)||injectionWorkflowScopes.has(id)||id==='packaging:physical-custody';
+export const isUserOnlyAccessScope=id=>id===flowReportScope||id===managerDailyLogScope||id===monthlyPlanScope||purchaseWorkflowScopes.has(id)||injectionWorkflowScopes.has(id)||id==='packaging:physical-custody';
 export const accessScopeIds = [...mainAccessViews,...Object.entries(accessSections).flatMap(([parent,rows])=>rows.map(([id])=>parent+':'+id))];
 export const emptyAccess = {canView:0,canRecord:0,canEdit:0,canApprove:0,canDelete:0,canExport:0,canPrint:0};
 export function accessParent(id) {return String(id).split(':')[0];}
@@ -36,6 +38,7 @@ function scopeBase(rows,id) {
  return {...root,canView:Number(Boolean(root?.canView||forms?.canView)),canRecord:Number(Boolean((root?.canView&&root?.canRecord)||(forms?.canView&&forms?.canRecord)))};
 }
 export function scopeFields(id) {
+ if(id===monthlyPlanScope)return ['canView','canRecord','canEdit','canApprove'];
  if(id===managerDailyLogScope||purchaseWorkflowScopes.has(id)||injectionWorkflowScopes.has(id))return ['canView'];
  const supported={
  'dashboard':['canView'],'chat':['canView','canRecord','canEdit'],'daily-reports':['canView','canRecord','canApprove'],

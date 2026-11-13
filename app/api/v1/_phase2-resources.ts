@@ -1,5 +1,5 @@
 import { canReadMonthlyPlan } from "../../lib/monthly-plan-policy.mjs";
-import { legacyPurchaseStages, purchaseStageScopes } from "../../lib/access-policy.mjs";
+import { purchaseStageScopes } from "../../lib/access-policy.mjs";
 import type { ApiPrincipal } from "../../../db/api-v1-auth";
 import type { Resource } from "./_phase1";
 
@@ -8,13 +8,12 @@ const planner = (user: ApiPrincipal) => manager(user) || /برنامه.?ریزی
 
 /** Keep the bearer API's own lifecycle projection and apply explicit stage grants. */
 function purchaseScope(user: ApiPrincipal, values: unknown[], alias = "r") {
-  const currentStages=legacyPurchaseStages({id:user.userId});
   values.push(user.userId,user.roleTitle);
   const manages = `EXISTS (SELECT 1 FROM role_permissions pm WHERE pm.role_title = ? AND pm.view_id = 'purchase'
     AND pm.can_view = 1 AND (pm.can_edit = 1 OR pm.can_approve = 1))`;
   const stage=(name:keyof typeof purchaseStageScopes)=>{
-    values.push(user.userId,purchaseStageScopes[name],Number(name!=='decision'&&currentStages.includes(name)));
-    return `COALESCE((SELECT p.can_view FROM user_permission_overrides p WHERE p.user_id=? AND p.view_id=?),?)=1`;
+    values.push(user.userId,purchaseStageScopes[name],user.roleTitle,purchaseStageScopes[name]);
+    return `COALESCE((SELECT p.can_view FROM user_permission_overrides p WHERE p.user_id=? AND p.view_id=?),(SELECT r.can_view FROM role_permissions r WHERE r.role_title=? AND r.view_id=?),0)=1`;
   };
   const decision=stage('decision'),buy=stage('buy'),receive=stage('receive');
   values.push(user.userId);
@@ -52,7 +51,7 @@ export const phase2Resources: Record<string, Resource> = {
   "purchase-receipts": { ...purchase, date: "received_at", rowScope: (user, values) => `r.status = 'received' AND r.received_at <> '' AND ${purchaseScope(user, values)}` },
   "production-plans": {
     table: "production_plans", fields: ["id", "plan_code", "plan_batch_code", "plan_month", "product_name", "bom_revision_id", "bom_revision_no", "target_count", "start_date", "due_date", "lot_number", "priority", "status", "created_at"],
-    scope: "production:read", views: ["plan"], allow: (user) => canReadMonthlyPlan({ id: user.userId }),
+    scope: "production:read", views: ["plan"], allow: (_user, access) => canReadMonthlyPlan(access),
     filters: { status: "status", productName: "product_name", planCode: "plan_code", planMonth: "plan_month" }, date: "start_date",
   },
   "production-orders": {

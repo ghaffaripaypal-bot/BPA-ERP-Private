@@ -10,7 +10,18 @@ import ts from 'typescript';
 import {minimumCommitmentSnapshotSql} from '../app/lib/purchase-minimum.mjs';
 const root=new URL('../',import.meta.url);
 const data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
-globalThis.__monthlyPrivacy={user:{id:'usr-ghavamzadeh',roleTitle:'مدیر تولید'},queries:[],minimumCommitmentSnapshotSql};
+const monthlyFlags=(canView,canRecord=0,canEdit=0,canApprove=0)=>({canView,canRecord,canEdit,canApprove});
+function monthlyActor(id){
+  if(id==='usr-milad-zamani')return {id,roleTitle:'ممیز جامع سامانه',accessResolved:true,permissions:[
+    {viewId:'plan',...monthlyFlags(1,1,1,1)},{viewId:'plan:monthly',...monthlyFlags(1,1,1,1)},
+    {viewId:'reports',...monthlyFlags(1)},{viewId:'backup',...monthlyFlags(1,1,0,1)},{viewId:'material-needs',...monthlyFlags(1,1,1,1)},{viewId:'monthly-closing',...monthlyFlags(1,1,1,1)}]};
+  if(id==='usr-abdoli')return {id,roleTitle:'مسئول برنامه‌ریزی',accessResolved:true,permissions:[
+    {viewId:'plan',...monthlyFlags(1)},{viewId:'plan:monthly',...monthlyFlags(1)},
+    {viewId:'reports',...monthlyFlags(1)},{viewId:'material-needs',...monthlyFlags(1,1,1,1)},{viewId:'monthly-closing',...monthlyFlags(1)}]};
+  return {id,roleTitle:'مدیر تولید',accessResolved:true,permissions:[
+    {viewId:'plan',...monthlyFlags(1,1,1,1)},{viewId:'reports',...monthlyFlags(1)},{viewId:'backup',...monthlyFlags(1,1,1,1)},{viewId:'material-needs',...monthlyFlags(1)},{viewId:'monthly-closing',...monthlyFlags(1,1,1,1)}]};
+}
+globalThis.__monthlyPrivacy={user:monthlyActor('usr-ghavamzadeh'),queries:[],minimumCommitmentSnapshotSql};
 async function load(name){
  let source=await readFile(new URL(`app/api/${name}/route.ts`,root),'utf8');
  source=source.replace("'../../../db/purchase-access'",JSON.stringify(data('export const purchaseReadScope=async()=>({sql:"0",args:[]});')));
@@ -24,20 +35,20 @@ async function load(name){
 }
 test('monthly parent reads deny other accounts even with manager title and grants',async()=>{
  const route=await load('production-plans');
- for(const id of ['usr-ghavamzadeh','usr-danesh','unknown']) {globalThis.__monthlyPrivacy.user.id=id;assert.equal((await route.GET(new Request('http://test/api'))).status,403);}
- for(const id of ['usr-milad-zamani','usr-abdoli']) {globalThis.__monthlyPrivacy.user.id=id;assert.equal((await route.GET(new Request('http://test/api'))).status,200);}
+ for(const id of ['usr-ghavamzadeh','usr-danesh','unknown']) {globalThis.__monthlyPrivacy.user=monthlyActor(id);assert.equal((await route.GET(new Request('http://test/api'))).status,403);}
+ for(const id of ['usr-milad-zamani','usr-abdoli']) {globalThis.__monthlyPrivacy.user=monthlyActor(id);assert.equal((await route.GET(new Request('http://test/api'))).status,200);}
 });
 test('Abdoli cannot create or modify parent monthly plan despite grants',async()=>{
- const route=await load('production-plans');globalThis.__monthlyPrivacy.user.id='usr-abdoli';
+ const route=await load('production-plans');globalThis.__monthlyPrivacy.user=monthlyActor('usr-abdoli')
  for(const action of ['create-batch','update','close','correct-batch-month']) assert.equal((await route.POST(new Request('http://test/api',{method:'POST',body:JSON.stringify({action})}))).status,403);
 });
 test('ordinary progress parent summary denied before query',async()=>{
- const route=await load('production-progress');globalThis.__monthlyPrivacy.user.id='usr-ghavamzadeh';globalThis.__monthlyPrivacy.queries=[];
+ const route=await load('production-progress');globalThis.__monthlyPrivacy.user=monthlyActor('usr-ghavamzadeh');globalThis.__monthlyPrivacy.queries=[];
  assert.equal((await route.GET(new Request('http://test/api?summary=plans'))).status,403);assert.equal(globalThis.__monthlyPrivacy.queries.length,0);
 });
 
 test('material needs reveals issued orders and stock only without querying monthly parents',async()=>{
- const route=await load('material-needs');globalThis.__monthlyPrivacy.user.id='usr-ghavamzadeh';globalThis.__monthlyPrivacy.queries=[];
+ const route=await load('material-needs');globalThis.__monthlyPrivacy.user=monthlyActor('usr-ghavamzadeh');globalThis.__monthlyPrivacy.queries=[];
  globalThis.__monthlyPrivacy.rows=sql=>sql.includes('FROM production_orders')?[{id:'ORDER-issued',productName:'device',bomRevisionId:'R',bomRevisionNo:1,targetCount:40,status:'released'}]:[];
  globalThis.__monthlyPrivacy.first=sql=>sql.includes('FROM production_orders')?{id:'ORDER-issued',productName:'device',bomRevisionId:'R',bomRevisionNo:1,targetCount:40,status:'released'}:sql.includes('FROM bom_revisions')?{revision_no:1}:null;
  const response=await route.GET(new Request('http://test/api'));assert.equal(response.status,200);const body=await response.json();
@@ -47,7 +58,7 @@ test('material needs reveals issued orders and stock only without querying month
  delete globalThis.__monthlyPrivacy.first;
 });
 test('monthly closing cannot expose saved snapshots to other granted accounts',async()=>{
- const route=await load('monthly-closing');globalThis.__monthlyPrivacy.user.id='usr-ghavamzadeh';globalThis.__monthlyPrivacy.queries=[];
+ const route=await load('monthly-closing');globalThis.__monthlyPrivacy.user=monthlyActor('usr-ghavamzadeh');globalThis.__monthlyPrivacy.queries=[];
  assert.equal((await route.GET(new Request('http://test/api'))).status,403);assert.equal(globalThis.__monthlyPrivacy.queries.length,0);
  assert.equal((await route.POST(new Request('http://test/api',{method:'POST',body:'{}'}))).status,403);
 });
@@ -56,43 +67,44 @@ test('token API uses account scope even when token itself is valid',async(t)=>{
  const directory=await mkdtemp(join(tmpdir(),'bpa-monthly-api-'));
  t.after(()=>rm(directory,{recursive:true,force:true}));
  const queries=[];
- const runtime={getRuntimeD1:()=>({prepare(sql){assert.match(sql,/^\s*SELECT\b/i,'token privacy GET must only read');queries.push(sql);return {bind(){return this;},async first(){return {tokenId:'synthetic-key',userId:globalThis.__monthlyPrivacy.user.id,username:'synthetic',displayName:'Synthetic',roleTitle:'مدیر تولید',scopes:JSON.stringify(['production:read']),expiresAt:'2099-01-01T00:00:00.000Z'};},async all(){return {results:sql.includes('FROM role_permissions')?[{viewId:'plan',canView:1}]:[]};}};}})};
+ const runtime={getRuntimeD1:()=>({prepare(sql){assert.match(sql,/^\s*SELECT\b/i,'token privacy GET must only read');queries.push(sql);return {bind(){return this;},async first(){return {tokenId:'synthetic-key',userId:globalThis.__monthlyPrivacy.user.id,username:'synthetic',displayName:'Synthetic',roleTitle:'مدیر تولید',scopes:JSON.stringify(['production:read']),expiresAt:'2099-01-01T00:00:00.000Z'};},async all(){return {results:sql.includes('FROM role_permissions')?(globalThis.__monthlyPrivacy.user.id==='usr-abdoli'?[{viewId:'plan',canView:1},{viewId:'plan:monthly',canView:1,canRecord:0,canEdit:0,canApprove:0}]:[{viewId:'plan',canView:1}]):[]};}};}})};
  const route=loadReadApiForTest({runtime,storage:new FileBucket(directory)});
  const request=()=>new Request('http://test/api/v1/production-plans',{headers:{authorization:'Bearer bpa_live_'+ 'a'.repeat(48)}});
- globalThis.__monthlyPrivacy.user.id='usr-ghavamzadeh';
+ globalThis.__monthlyPrivacy.user=monthlyActor('usr-ghavamzadeh')
  assert.equal((await route.GET(request())).status,403);
- assert.equal(queries.filter(sql=>!sql.includes('FROM api_access_tokens')).length,0,'denied account cannot query permissions or monthly parent rows');
- globalThis.__monthlyPrivacy.user.id='usr-abdoli';assert.equal((await route.GET(request())).status,200);
+ assert.equal(queries.filter(sql=>/FROM production_plans\b/i.test(sql)).length,0,'denied account cannot query monthly parent rows');
+ assert.ok(queries.every(sql=>/^\s*SELECT\b/i.test(sql)),'denied account stays read-only');
+ globalThis.__monthlyPrivacy.user=monthlyActor('usr-abdoli');assert.equal((await route.GET(request())).status,200);
 });
 
 test('authorized planning account retains active monthly material projection',async()=>{
- const route=await load('material-needs');globalThis.__monthlyPrivacy.user.id='usr-abdoli';
+ const route=await load('material-needs');globalThis.__monthlyPrivacy.user=monthlyActor('usr-abdoli')
  globalThis.__monthlyPrivacy.rows=sql=>sql.includes('FROM production_plans')?[{id:'PLAN-private',planCode:'AP-private',targetCount:900,status:'active'}]:[];
  const body=await (await route.GET(new Request('http://test/api'))).json();assert.equal(body.parentPlanVisible,true);assert.equal(body.plans[0].targetCount,900);assert.deepEqual(body.issuedOrders,[]);delete globalThis.__monthlyPrivacy.rows;
 });
 
 test('full backup export/download and restore are account-bound despite backup grants',async()=>{
  const backups=await load('admin/backups'),maintenance=await load('admin/system-maintenance');
- for(const id of ['usr-ghavamzadeh','usr-danesh']){globalThis.__monthlyPrivacy.user.id=id;globalThis.__monthlyPrivacy.queries=[];
+ for(const id of ['usr-ghavamzadeh','usr-danesh']){globalThis.__monthlyPrivacy.user=monthlyActor(id);globalThis.__monthlyPrivacy.queries=[];
   assert.equal((await maintenance.GET(new Request('http://test/api?action=backup'))).status,403);
   for(const action of ['stored','export','restore'])assert.equal((await backups.POST(new Request('http://test/api',{method:'POST',body:JSON.stringify({action})}))).status,403);
   assert.equal(globalThis.__monthlyPrivacy.queries.length,0);
  }
 });
 test('Abdoli read scope does not authorize snapshot close/reopen or backup restore',async()=>{
- globalThis.__monthlyPrivacy.user.id='usr-abdoli';const closing=await load('monthly-closing'),backups=await load('admin/backups');
+ globalThis.__monthlyPrivacy.user=monthlyActor('usr-abdoli');const closing=await load('monthly-closing'),backups=await load('admin/backups');
  for(const action of ['close','reopen'])assert.equal((await closing.POST(new Request('http://test/api',{method:'POST',body:JSON.stringify({action})}))).status,403);
  assert.equal((await backups.POST(new Request('http://test/api',{method:'POST',body:'{"action":"restore"}'}))).status,403);
 });
 
 test('backup grants retain metadata listing without confidential snapshot payload',async()=>{
- globalThis.__monthlyPrivacy.user.id='usr-ghavamzadeh';const backups=await load('admin/backups'),maintenance=await load('admin/system-maintenance');
+ globalThis.__monthlyPrivacy.user=monthlyActor('usr-ghavamzadeh');const backups=await load('admin/backups'),maintenance=await load('admin/system-maintenance');
  for(const response of [await backups.GET(new Request('http://test/api')),await maintenance.GET(new Request('http://test/api'))]){assert.equal(response.status,200);const body=await response.json();assert.equal(body.backup,undefined);}
 });
 
 // FIN-07: planning read is not authority to retrieve payroll/family backup rows.
 test('FIN-07 every complete backup transport denies the planning reader before database access',async()=>{
- globalThis.__monthlyPrivacy.user.id='usr-abdoli';
+ globalThis.__monthlyPrivacy.user=monthlyActor('usr-abdoli')
  const backups=await load('admin/backups'),maintenance=await load('admin/system-maintenance');
  for(const [name,run] of [
  ['legacy backup',()=>maintenance.GET(new Request('http://test/api?action=backup'))],

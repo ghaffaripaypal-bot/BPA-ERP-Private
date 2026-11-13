@@ -125,20 +125,30 @@ test("a user can safely change only their own unique username from profile", asy
   await assert.rejects(() => auth.updateUserProfile(user, { username: "نادرست" }), /USERNAME_INVALID/);
 });
 
-test("renaming a login cannot change fixed purchase assignments", async () => {
+test("renaming a login cannot change purchase stage grants; a second account with the same grant matches", async () => {
   const auth = await loadTypeScriptModule("../db/auth.ts", {
     "./runtime-schema": { getRuntimeD1: () => { return overrideOnlyD1; } },
     "../app/lib/role-policy.mjs": { roleAllowsView }, "../app/lib/qa-role.mjs": qaRole,
     "../app/lib/injection-workflow-policy.mjs": injectionPolicy,
     "./audit": { writeAudit: async () => undefined },
   });
-  assert.equal(auth.isPurchaser({ id: "usr-saghian", username: "buyer.renamed" }), true);
-  assert.equal(auth.isPurchaser({ id: "other-user", username: "saghian" }), false);
-  assert.equal(auth.isPurchaseWarehouseReceiver({ id: "usr-ghavamzadeh", username: "warehouse.renamed" }), true);
-  assert.equal(auth.isPurchaseWarehouseReceiver({ id: "other-user", username: "ghavamzadeh" }), false);
-  assert.equal(auth.isPurchaser({ id: "usr-milad-zamani", roleTitle: qaRole.QA_ROLE_TITLE }), false);
-  assert.equal(auth.isPurchaseWarehouseReceiver({ id: "usr-milad-zamani", roleTitle: qaRole.QA_ROLE_TITLE }), false);
-  assert.equal(auth.isPurchaser({ id: "other-user", roleTitle: qaRole.QA_ROLE_TITLE }), false);
+  const flags=(v,r=0,e=0,a=0)=>({canView:v,canRecord:r,canEdit:e,canApprove:a});
+  const buyerPerms=[{viewId:"purchase",...flags(1,1)},{viewId:"purchase:buy",...flags(1)}];
+  const receivePerms=[{viewId:"purchase",...flags(1,1)},{viewId:"purchase:receive",...flags(1)}];
+  const parentOnly=[{viewId:"purchase",...flags(1,1)}];
+  const buyer={id:"usr-saghian",username:"buyer.renamed",roleTitle:"کارمند اداری",accessResolved:true,permissions:buyerPerms};
+  const otherBuyer={id:"other-user",username:"saghian",roleTitle:"کارمند اداری",accessResolved:true,permissions:buyerPerms};
+  const namedOnly={id:"other-user",username:"saghian",roleTitle:"کارمند اداری",accessResolved:true,permissions:parentOnly};
+  const receiver={id:"usr-ghavamzadeh",username:"warehouse.renamed",roleTitle:"سرپرست انبارها",accessResolved:true,permissions:receivePerms};
+  const otherReceiver={id:"other-user",username:"ghavamzadeh",roleTitle:"سرپرست انبارها",accessResolved:true,permissions:receivePerms};
+  assert.equal(auth.isPurchaser(buyer), true);
+  assert.equal(auth.isPurchaser(otherBuyer), true);
+  assert.equal(auth.isPurchaser(namedOnly), false);
+  assert.equal(auth.isPurchaseWarehouseReceiver(receiver), true);
+  assert.equal(auth.isPurchaseWarehouseReceiver(otherReceiver), true);
+  assert.equal(auth.isPurchaser({ id: "usr-milad-zamani", roleTitle: qaRole.QA_ROLE_TITLE, accessResolved:true, permissions:parentOnly }), false);
+  assert.equal(auth.isPurchaseWarehouseReceiver({ id: "usr-milad-zamani", roleTitle: qaRole.QA_ROLE_TITLE, accessResolved:true, permissions:parentOnly }), false);
+  assert.equal(auth.isPurchaser({ id: "other-user", roleTitle: qaRole.QA_ROLE_TITLE, accessResolved:true, permissions:parentOnly }), false);
 });
 
 test("the audit role fails closed when assigned to a non-owner", async () => {
@@ -292,18 +302,22 @@ test("new roles persist without users and duplicate creation preserves grants, i
 });
 
 
-test("purchase approval grants cannot override the fixed account policy", async () => {
+test("purchase approval and edit follow granted flags for any account with the same permissions", async () => {
  const auth = await loadTypeScriptModule("../db/auth.ts", {
   "./runtime-schema": { getRuntimeD1: () => { return overrideOnlyD1; } },
   "../app/lib/role-policy.mjs": { roleAllowsView }, "../app/lib/qa-role.mjs": qaRole,
   "../app/lib/injection-workflow-policy.mjs": injectionPolicy, "./audit": { writeAudit: async () => undefined },
  });
- const permissions = [{viewId:"purchase",canView:1,canRecord:1,canEdit:1,canApprove:1}];
- for(const id of ["usr-abdoli","usr-saghian","usr-ghavamzadeh","usr-milad-zamani"]){
-  const user={id,displayName:"Test",roleTitle:"مدیر تولید",permissions};
-  assert.equal(await auth.hasRolePermission(user,"purchase","approve"),id==="usr-milad-zamani");
-  assert.equal(await auth.hasRolePermission(user,"purchase","edit"),!["usr-saghian","usr-ghavamzadeh"].includes(id));
-  assert.equal(auth.canCreatePurchaseRequest(user),true);
+ const withAll = [{viewId:"purchase",canView:1,canRecord:1,canEdit:1,canApprove:1}];
+ const viewRecord = [{viewId:"purchase",canView:1,canRecord:1,canEdit:0,canApprove:0}];
+ for(const id of ["usr-abdoli","usr-saghian","usr-ghavamzadeh","usr-milad-zamani","usr-other"]){
+  const approved={id,displayName:"Test",roleTitle:"مدیر تولید",accessResolved:true,permissions:withAll};
+  const limited={id,displayName:"Test",roleTitle:"مدیر تولید",accessResolved:true,permissions:viewRecord};
+  assert.equal(await auth.hasRolePermission(approved,"purchase","approve"),true,id+" approve");
+  assert.equal(await auth.hasRolePermission(approved,"purchase","edit"),true,id+" edit");
+  assert.equal(await auth.hasRolePermission(limited,"purchase","approve"),false,id+" no approve");
+  assert.equal(await auth.hasRolePermission(limited,"purchase","edit"),false,id+" no edit");
+  assert.equal(auth.canCreatePurchaseRequest(approved),true);
  }
 });
 
@@ -320,7 +334,7 @@ test("all accounts can request purchases even without a stored purchase grant, w
    assert.equal(auth.canCreatePurchaseRequest(user),true);
    assert.equal(await auth.hasRolePermission(user,"purchase","view"),true);
    assert.equal(await auth.hasRolePermission(user,"purchase","record"),true);
-   assert.equal(await auth.hasRolePermission(user,"purchase","approve"),id==="usr-milad-zamani");
+   assert.equal(await auth.hasRolePermission(user,"purchase","approve"),false);
    assert.equal(await auth.hasRolePermission(user,"purchase","edit"),false);
    assert.equal(await auth.hasRolePermission(user,"warehouse","record"),false);
   }

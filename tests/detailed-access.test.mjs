@@ -30,6 +30,9 @@ async function fixture(){
  sql.exec(await readFile(new URL('../drizzle/0030_curvy_jack_flag.sql',import.meta.url),'utf8'));
  for(const [id,name,roleTitle] of [['usr-milad-zamani','مالک','مدیر تولید'],['usr-danesh','خانم دانش','بسته‌بندی'],['peer','همکار','بسته‌بندی'],['limited','محدود','محدود']])sql.prepare('INSERT INTO factory_users(id,username,display_name,role_title) VALUES(?,?,?,?)').run(id,id,name,roleTitle);
  for(const title of ['مدیر تولید','بسته‌بندی'])for(const view of policy.mainAccessViews)sql.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES(?,?,?,1,1,1,1)').run(title+'-'+view,title,view);
+ sql.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES(?,?,?,1,1,1,1)').run('مدیر-plan-monthly','مدیر تولید','plan:monthly');
+ sql.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES(?,?,?,1,0,0,0)').run('مدیر-purchase-decision','مدیر تولید','purchase:decision');
+ sql.prepare("UPDATE role_permissions SET can_approve=0 WHERE role_title='بسته‌بندی' AND view_id='purchase'").run();
  const migration=await readFile(new URL('../drizzle/0072_detailed_access.sql',import.meta.url),'utf8');sql.exec(migration);sql.exec(await readFile(new URL('../drizzle/0122_access_operations.sql',import.meta.url),'utf8'));
  const calls=[];let beforeBatch;
  const d1={prepare(text){let args=[];const query={sql:text,bind(...values){args=values;return query;},execute(){calls.push(text);const st=sql.prepare(text);return st.columns().length?{results:st.all(...args)}:{results:[],meta:{changes:Number(st.run(...args).changes)}};},async first(){return query.execute().results[0]||null;},async all(){return query.execute();},async run(){return query.execute();}};return query;},async batch(queries){if(beforeBatch?.(queries)!==false)beforeBatch=null;sql.exec('BEGIN IMMEDIATE');try{const result=queries.map(q=>q.execute());sql.exec('COMMIT');return result;}catch(e){sql.exec('ROLLBACK');throw e;}}};
@@ -200,10 +203,12 @@ test('restart never re-creates an owner-edited Danesh override',async()=>{
  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM audit_events WHERE id='AUD-access-danesh-0072'").get().n,1);
  }finally{f.sql.close();}
 });
-test('role and personal changes retain account-bound purchase approval',async()=>{
+test('role and personal changes honor an explicit purchase approve grant for any account',async()=>{
  const f=await fixture();try{
- await f.access.saveDetailedAccess(f.owner,{kind:'user',id:'peer',revision:0,rows:[grant('purchase')]});
+ await f.access.saveDetailedAccess(f.owner,{kind:'user',id:'peer',revision:0,rows:[grant('purchase',{canApprove:0})]});
  assert.equal(await f.auth.hasRolePermission(await f.user('peer'),'purchase','approve'),false);
+ await f.access.saveDetailedAccess(f.owner,{kind:'user',id:'peer',revision:1,rows:[grant('purchase')]});
+ assert.equal(await f.auth.hasRolePermission(await f.user('peer'),'purchase','approve'),true);
  assert.equal(await f.auth.hasRolePermission(f.owner,'purchase','approve'),true);
  const old=await f.access.readDetailedAccess(f.owner,'role','بسته‌بندی');
  const next=old.rows.map(r=>r.viewId==='warehouse'?{...r,canEdit:0}:r);

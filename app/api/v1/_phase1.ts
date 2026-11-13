@@ -10,7 +10,7 @@ import { resourcePredicate } from "./_source-policy";
 export type Resource = {
   table: string | ((principal: ApiPrincipal, values: unknown[], url: URL) => string); fields: string[]; scope: ApiReadScope; views: string[];
   warehouses?: string[]; filters?: Record<string, string>; date?: string; catalog?: boolean;
-  allow?: (principal: ApiPrincipal) => boolean;
+  allow?: (principal: ApiPrincipal, access?: {id:string,roleTitle:string,permissions:unknown[],accessResolved?:boolean}) => boolean;
   rowScope?: (principal: ApiPrincipal, values: unknown[]) => string;
   project?: (row: Record<string, unknown>) => Record<string, unknown>;
   parentColumn?: string;
@@ -41,14 +41,17 @@ async function permit(principal: ApiPrincipal, resource: Resource) {
   const required = [resource, ...(resource.sources ?? [])];
   for (const source of required) {
     if (!principal.scopes.includes(source.scope)) throw new ApiError(403, "SCOPE_DENIED");
-    if (source.allow && !source.allow(principal)) throw new ApiError(403, "ROLE_PERMISSION_DENIED");
   }
   const views = [...new Set(required.flatMap((source) => source.views))];
   // Resolve once per request, using the same current grants and account policy
   // as session reads. A previously issued key loses access after a personal denial.
   const user = { id: principal.userId, displayName: principal.displayName, roleTitle: principal.roleTitle };
   const permissions = await permissionsForUser(user, undefined, true, false);
-  if (views.some((view) => !permissionAllows({ ...user, permissions }, view, "view"))) throw new ApiError(403, "ROLE_PERMISSION_DENIED");
+  const access = { ...user, permissions, accessResolved: true as const };
+  if (views.some((view) => !permissionAllows(access, view, "view"))) throw new ApiError(403, "ROLE_PERMISSION_DENIED");
+  for (const source of required) {
+    if (source.allow && !source.allow(principal, access)) throw new ApiError(403, "ROLE_PERMISSION_DENIED");
+  }
 }
 
 function queryOptions(url: URL, resource: Resource, extra: string[] = []) {

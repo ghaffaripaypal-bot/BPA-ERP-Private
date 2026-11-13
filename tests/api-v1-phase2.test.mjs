@@ -68,7 +68,7 @@ function sourceSql() {
   return statements;
 }
 
-async function fixture({ scopes = ["purchase:read", "production:read"], userId = "usr-milad-zamani", username = "milad", roleTitle = "مدیر تولید", displayName = "Owner", managePurchase = true, deniedView, revoked = "", expires = "2099-01-01T00:00:00.000Z", store = new Store() } = {}) {
+async function fixture({ scopes = ["purchase:read", "production:read"], userId = "usr-milad-zamani", username = "milad", roleTitle = "مدیر تولید", displayName = "Owner", managePurchase = true, purchaseStages = [], monthlyPlan, deniedView, revoked = "", expires = "2099-01-01T00:00:00.000Z", store = new Store() } = {}) {
   const db = new DatabaseSync(":memory:");
   // These read-model fixtures intentionally include orphan historical rows.
   db.exec("PRAGMA foreign_keys=OFF");
@@ -102,6 +102,10 @@ async function fixture({ scopes = ["purchase:read", "production:read"], userId =
   const hash = Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token))).toString("hex");
   insert("api_access_tokens", { id: "phase2-key", user_id: userId, token_hash: hash, scopes: JSON.stringify(scopes), revoked_at: revoked, expires_at: expires });
   for (const view of new Set([...Object.values(viewFor), "warehouse", "bom"])) insert("role_permissions", { role_title: roleTitle, view_id: view, can_view: view === deniedView ? 0 : 1, can_record: 0, can_edit: view === "purchase" && managePurchase ? 1 : 0, can_approve: 0 });
+  const grantMonthly = monthlyPlan ?? (userId === "usr-milad-zamani" || userId === "usr-abdoli");
+  insert("role_permissions", { role_title: roleTitle, view_id: "plan:monthly", can_view: grantMonthly && deniedView !== "plan" ? 1 : 0, can_record: 0, can_edit: 0, can_approve: 0 });
+  if (managePurchase) insert("role_permissions", { role_title: roleTitle, view_id: "purchase:decision", can_view: 1, can_record: 0, can_edit: 0, can_approve: 0 });
+  for (const stage of purchaseStages) insert("role_permissions", { role_title: roleTitle, view_id: "purchase:"+stage, can_view: 1, can_record: 0, can_edit: 0, can_approve: 0 });
   insert("warehouses", { id: "w1", code: "WH-FIN", name: "Final", warehouse_type: "finished", keeper_user_id: "keeper", is_active: 1 });
   insert("warehouses", { id: "w2", code: "OTHER", name: "Other", warehouse_type: "raw", keeper_user_id: "other", is_active: 1 });
   const items = JSON.stringify([{ itemName: "Part", quantity: 4, unit: "عدد", warehouseId: "w1", supplierName: "Supplier", description: privateValue, salary: privateValue, iban: privateValue, family: { name: privateValue }, attachmentData: privateValue }]);
@@ -195,9 +199,9 @@ test("requester visibility is preserved on purchase lists, details, history and 
   assert.equal((await f.request("purchase-receipts/pr4")).status, 404);
 });
 
-for (const [userId, username, ids] of [["usr-saghian", "saghian", ["pr1", "pr3", "pr4"]], ["usr-ghavamzadeh", "ghavamzadeh", ["pr1", "pr4"]], ["alias", "saghian", ["pr1"]]]) {
+for (const [userId, username, ids, purchaseStages] of [["usr-saghian", "saghian", ["pr1", "pr3", "pr4"], ["buy"]], ["usr-ghavamzadeh", "ghavamzadeh", ["pr1", "pr4"], ["receive"]], ["alias", "saghian", ["pr1"], []]]) {
   test(`purchase operational account ${userId}/${username} only sees existing allowed statuses`, async () => {
-    const f = await fixture({ userId, username, roleTitle: "خرید", managePurchase: false });
+    const f = await fixture({ userId, username, roleTitle: "خرید", managePurchase: false, purchaseStages });
     assert.deepEqual((await (await f.request("purchase-requests")).json()).data.map((row) => row.id), ids);
     assert.equal((await f.request("purchase-requests/pr2/history")).status, 404);
   });
