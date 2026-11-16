@@ -341,7 +341,7 @@ export async function POST(request: Request) {
       }else{
         await purchaseReceiptReadback(d1,[current]);
         const state=current!.receiptState;
-        const {planned:receiptItems,completed,discrepancies}=purchaseReceiptInput(current,payload,state);
+        const {planned:receiptItems,completed,discrepancyDetail}=purchaseReceiptInput(current,payload,state);
         const date=todayJalali(),receiptId=`PRR-${crypto.randomUUID()}`,receiptNo=`RCV-${crypto.randomUUID().toUpperCase()}`;
         statements.push(purchaseReceiptSnapshotGuard(d1,id,state.receipts));
         statements.push(d1.prepare(`INSERT INTO purchase_receipts(id,request_id,receipt_no,operation_key,received_by_user_id,received_by_name,movement_date) VALUES(?,?,?,?,?,?,?)`).bind(receiptId,id,receiptNo,request.headers.get('Idempotency-Key'),user.id,user.displayName,date));
@@ -407,10 +407,6 @@ export async function POST(request: Request) {
         statements.splice(receiptStart,0,...receiptGuards);
         statements.push(d1.prepare("UPDATE purchase_requests SET status=?,received_at=CASE WHEN ? THEN CURRENT_TIMESTAMP ELSE '' END,receipt_tracking_version=1 WHERE id=?").bind(completed?'received':'partially_received',completed?1:0,id));
         if(completed&&await purchaseSourceInstalled(d1))statements.push(d1.prepare('UPDATE purchase_shortage_claims SET active=0 WHERE request_id=?').bind(id));
-        const discrepancyDetail=discrepancies.map(({itemName,unit,remaining,overage}:{itemName:string;unit:string;remaining:string;overage:string})=>`${itemName}: ${[
-          remaining!=='0'?`تحویل‌نشده ${remaining} ${unit}`:'',
-          overage!=='0'?`مازاد ${overage} ${unit}`:'',
-        ].filter(Boolean).join('، ')}`).join(' · ');
         if(discrepancyDetail&&current!.buyerUserId==='usr-saghian')discrepancyNotice(receiptId,discrepancyDetail);
         history(action,`رسید ${receiptNo} · ${completed?'تکمیل دریافت اقلام خرید':'دریافت بخشی از اقلام خرید'}${discrepancyDetail?' · '+discrepancyDetail:''}`);
       }

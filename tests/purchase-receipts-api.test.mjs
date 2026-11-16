@@ -98,6 +98,69 @@ test('an authorized receiver can book two against one and the active buyer gets 
  assert.equal(notified().length,1);
 });
 
+test('completed physical receipts notify Saghian about original shortages and bought-zero omitted lines once',async()=>{
+ const doc=await purchased([{...line,quantity:3},{...line,catalogItemId:'D',itemName:'دیگر',quantity:2}]);
+ db.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-saghian','buyer','buyer','buyer')");
+ const items=stored(doc.id);
+ db.prepare("UPDATE purchase_requests SET status='purchasing' WHERE id=?").run(doc.id);
+ actor.id='usr-saghian';
+ const actual=await post({action:'mark-purchased',id:doc.id,purchasedItems:items.map((item,index)=>({lineId:item.lineId,quantity:index===0?1:0}))});
+ assert.equal(actual.status,200,await actual.clone().text());
+ const notices=()=>db.prepare("SELECT user_id,detail FROM user_notifications WHERE dedupe_key LIKE 'purchase-receipt-discrepancy:%'").all();
+ assert.deepEqual(notices(),[]);
+ actor.id='usr-ghavamzadeh';
+ const key=crypto.randomUUID(),payload={action:'mark-received',id:doc.id,receiptLines:[{lineId:items[0].lineId,quantity:1,lotNumber:'LOT'}]};
+ const response=await post(payload,key),body=await response.json();
+ assert.equal(response.status,200,JSON.stringify(body));
+ assert.equal(body.purchaseRequest.status,'received');
+ assert.equal(body.purchaseRequest.receiptState.lines[0].remainingQuantity,0);
+ assert.equal(db.prepare('SELECT quantity FROM inventory_movements').get().quantity,1);
+ assert.deepEqual(stored(doc.id).map(item=>item.quantity),[3,2]);
+ assert.deepEqual(notices().map(row=>row.user_id),['usr-saghian']);
+ assert.match(notices()[0].detail,/قطعه.*کمبود نسبت به درخواست 2 عدد.*درخواست 3.*خرید 1.*تحویل 1/);
+ assert.match(notices()[0].detail,/دیگر.*کمبود نسبت به درخواست 2 عدد.*درخواست 2.*خرید 0.*تحویل 0/);
+ assert.equal((await post(payload,key)).headers.get('Idempotency-Status'),'replayed');
+ assert.equal(notices().length,1);
+});
+
+test('quantity above the original request is reported even if the physical receipt perfectly matches the actual buy',async()=>{
+ const doc=await purchased([{...line,quantity:1}]),item=stored(doc.id)[0];
+ db.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-saghian','buyer','buyer','buyer')");
+ db.prepare("UPDATE purchase_requests SET status='purchasing' WHERE id=?").run(doc.id);
+ actor.id='usr-saghian';
+ const actual=await post({action:'mark-purchased',id:doc.id,purchasedItems:[{lineId:item.lineId,quantity:2}]});
+ assert.equal(actual.status,200,await actual.clone().text());
+ actor.id='usr-ghavamzadeh';
+ const response=await receive(doc,[2]),body=await response.json();
+ assert.equal(response.status,200,JSON.stringify(body));
+ assert.equal(body.receipt.lines[0].overageQuantityText,'0','no extra against actual purchased commitment');
+ assert.equal(db.prepare('SELECT current_qty FROM inventory_items').get().current_qty,2);
+ const notification=db.prepare("SELECT detail FROM user_notifications WHERE dedupe_key LIKE 'purchase-receipt-discrepancy:%'").get();
+ assert.match(notification?.detail??'',/مازاد نسبت به درخواست 1 عدد.*درخواست 1.*خرید 2.*تحویل 2/);
+});
+
+test('an already reported original shortage is not repeated on a later exact receipt for another line',async()=>{
+ const doc=await purchased([{...line,quantity:3},{...line,catalogItemId:'D',itemName:'دیگر',quantity:2}]);
+ db.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-saghian','buyer','buyer','buyer')");
+ const items=stored(doc.id);
+ db.prepare("UPDATE purchase_requests SET status='purchasing' WHERE id=?").run(doc.id);
+ actor.id='usr-saghian';
+ const actual=await post({action:'mark-purchased',id:doc.id,purchasedItems:items.map((item,index)=>({lineId:item.lineId,quantity:index===0?1:2}))});
+ assert.equal(actual.status,200,await actual.clone().text());
+ actor.id='usr-ghavamzadeh';
+ const notices=()=>db.prepare("SELECT detail FROM user_notifications WHERE dedupe_key LIKE 'purchase-receipt-discrepancy:%'").all();
+ const first=await receive(doc,[1,1]);
+ assert.equal(first.status,200,await first.clone().text());
+ assert.equal((await first.json()).purchaseRequest.status,'partially_received');
+ assert.equal(notices().length,1);
+ assert.match(notices()[0].detail,/قطعه.*کمبود نسبت به درخواست 2 عدد/);
+ assert.match(notices()[0].detail,/دیگر.*تحویل‌نشده 1 عدد/);
+ const final=await receive(doc,[0,1]);
+ assert.equal(final.status,200,await final.clone().text());
+ assert.equal((await final.json()).purchaseRequest.status,'received');
+ assert.equal(notices().length,1);
+});
+
 test('receiver can report already outstanding lines without book entries; repeated reports need no second notice',async()=>{
  const doc=await purchased([{...line,quantity:1},{...line,catalogItemId:'D',itemName:'تحویل‌نشده',quantity:1}]);
  const actual=await receive(doc,[1,0]);

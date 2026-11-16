@@ -90,14 +90,31 @@ export function purchaseReceiptInput(request,payload,state){
   }
  }
  if(!planned.length)invalid('جمع مقدار دریافت باید مثبت باشد.',400);
- const discrepancies=state.lines.flatMap(line=>{
-  const row=planned.find(p=>p.item.lineId===line.lineId),received=row?.quantity??0;
-  const remaining=positiveQuantityDifference(line.remainingQuantityText,received),overage=row?.overageQuantityText??'0';
-  if(remaining==='0'&&overage==='0')return [];
-  const item=originals.find(item=>item.lineId===line.lineId);
-  return [{itemName:item.itemName,unit:item.unit,remaining,overage}];
- });
- return {planned,completed:discrepancies.every(line=>line.remaining==='0'),discrepancies};
+ let completed=true;
+ const discrepancyDetails=[];
+ for(const line of state.lines){
+  const row=planned.find(candidate=>candidate.item.lineId===line.lineId);
+  const receivedNow=row?.quantityText??'0';
+  const receivedTotal=exactQuantitySum([line.receivedQuantityText,receivedNow]);
+  const remaining=positiveQuantityDifference(line.remainingQuantityText,receivedNow);
+  if(remaining!=='0')completed=false;
+
+  // Count the original-order variance when an item reaches the end of its
+  // planned delivery. A zero-bought item reaches that point on the first receipt.
+  const settlesNow=remaining==='0'&&(line.remainingQuantityText!=='0'||!state.receipts.length);
+  const orderedShortage=settlesNow?positiveQuantityDifference(line.orderedQuantityText,receivedTotal):'0';
+  const orderedOverage=settlesNow?positiveQuantityDifference(receivedTotal,line.orderedQuantityText):'0';
+  const overage=row?.overageQuantityText??'0';
+  const item=originals.find(candidate=>candidate.lineId===line.lineId);
+  const details=[
+   remaining!=='0'?`تحویل‌نشده ${remaining} ${item.unit}`:'',
+   orderedShortage!=='0'?`کمبود نسبت به درخواست ${orderedShortage} ${item.unit}`:'',
+   orderedOverage!=='0'?`مازاد نسبت به درخواست ${orderedOverage} ${item.unit}`:'',
+   overage!=='0'&&overage!==orderedOverage?`مازاد نسبت به خرید ${overage} ${item.unit}`:'',
+  ].filter(Boolean);
+  if(details.length)discrepancyDetails.push(`${item.itemName}: ${details.join('، ')} (درخواست ${line.orderedQuantityText} · خرید ${line.purchasedQuantityText} · تحویل ${receivedTotal})`);
+ }
+ return {planned,completed,discrepancyDetail:discrepancyDetails.join(' · ')};
 }
 
 /** Same immutable ledger snapshot must still exist under the transaction lock. */
