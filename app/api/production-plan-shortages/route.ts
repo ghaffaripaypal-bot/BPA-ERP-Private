@@ -3,6 +3,7 @@ import {requireSessionUser,requireRolePermission,isProductionManager,isProductio
 import {canReadMonthlyPlan} from '../../lib/monthly-plan-policy.mjs';
 import {todayInTehran} from '../../lib/factory-integrity.mjs';
 import {readProductionOrderShortagePreview,readProductionPlanShortages} from '../../lib/production-plan-shortages.mjs';
+import {warehouseStockViewScope} from '../../lib/warehouse-settings.mjs';
 
 // Read-only: no schema ensure, reservation, audit, session activity or mutation.
 export async function GET(request:Request){
@@ -26,7 +27,8 @@ export async function GET(request:Request){
   // Match the existing MRP warehouse policy; a partial view can never establish
   // the owner's requested ALL-warehouse coverage. No private stock is fetched.
   const manager=isProductionManager(user)||user.roleTitle.includes('سرپرست انبارها');
-  const missing=async()=>manager?null:db.prepare(`SELECT 1 FROM warehouses w WHERE w.is_active=1 AND NOT (w.keeper_user_id=? OR EXISTS(SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id=w.id AND a.user_id=? AND a.can_view=1)) LIMIT 1`).bind(user.id,user.id).first();
+  const stockScope=warehouseStockViewScope(user);
+  const missing=async()=>manager?null:db.prepare(`SELECT 1 FROM warehouses w WHERE w.is_active=1 AND NOT ${stockScope.sql} LIMIT 1`).bind(...stockScope.args).first();
   if(await missing()){
    if(preview)return Response.json({error:'دسترسی لازم برای محاسبهٔ موجودی همهٔ انبارهای فعال کامل نیست.'},{status:403});
    const plans=await db.prepare("SELECT id FROM production_plans WHERE status='active' ORDER BY created_at,id").all<{id:string}>();

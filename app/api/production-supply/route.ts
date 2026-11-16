@@ -5,12 +5,14 @@ import {hasRolePermission,isProductionPlanner,requireRolePermission,requireSessi
 import {canReadMonthlyPlan} from '../../lib/monthly-plan-policy.mjs';
 import {setProductionSupplyPriority} from '../../lib/production-supply-priority.mjs';
 import {releaseOrderStatements,productionSupplyProjection} from '../../lib/production-supply.mjs';
+import {warehouseStockViewScope} from '../../lib/warehouse-settings.mjs';
 const message=(e:unknown)=>e instanceof Error?e.message:'دریافت تأمین دستور انجام نشد.';
 export async function GET(request:Request){
  try{const user=await requireSessionUser(request);await requireRolePermission(user,'material-needs','view');const db=getRuntimeD1();
   const url=new URL(request.url),id=url.searchParams.get('orderId');
   const planner=isProductionPlanner(user)&&canReadMonthlyPlan(user);
-  const warehouseIds=planner||user.roleTitle.includes('سرپرست انبارها')?null:(await db.prepare('SELECT id FROM warehouses w WHERE w.is_active=1 AND (w.keeper_user_id=? OR EXISTS(SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id=w.id AND a.user_id=? AND a.can_view=1))').bind(user.id,user.id).all<{id:string}>()).results.map(r=>r.id);
+  const stockScope=warehouseStockViewScope(user);
+  const warehouseIds=planner||user.roleTitle.includes('سرپرست انبارها')?null:(await db.prepare(`SELECT w.id FROM warehouses w WHERE w.is_active=1 AND ${stockScope.sql}`).bind(...stockScope.args).all<{id:string}>()).results.map(r=>r.id);
   const projection=await productionSupplyProjection(db,{orderId:id||'',warehouseIds});
   return Response.json({...projection,orders:(await decoratePurchaseSupply(db,projection.orders,await purchaseReadScope(user,'p'))).map(({allocations,dueDate,manualPriority,priorityRevision,...row}:any)=>canReadMonthlyPlan(user)?{...row,dueDate,manualPriority,priorityRevision}:row),canReserve:false,canCancelOrder:planner&&await hasRolePermission(user,'work-orders','record')&&await hasRolePermission(user,'work-orders','delete'),canEditPriority:planner&&await hasRolePermission(user,'work-orders','edit'),basis:'issued-bom-free-stock-and-completed-modules'}, {headers:{'Cache-Control':'private, no-store'}});
  }catch(e){if((e as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});const m=message(e);if(m==='PRODUCTION_RESERVATION_CONFLICT')return Response.json({error:'موجودی یا اولویت‌ها تغییر کرده‌اند. کسری مواد را تازه کنید.'},{status:409});return Response.json({error:m},{status:m==='AUTH_REQUIRED'?401:m==='ROLE_PERMISSION_DENIED'?403:500});}

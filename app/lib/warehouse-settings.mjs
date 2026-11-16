@@ -1,12 +1,28 @@
 import { permissionAllows } from './access-policy.mjs';
-import { warehouseExistingNetworkReadIds, warehouseExistingNetworkReadScope, warehouseManageSettingsScope, warehousePackingAccessAdminScope, warehousePackingLegacyMovementId, warehousePackingLegacyMovementScope } from './jk4-access-names.mjs';
+import { warehouseExistingNetworkReadIds, warehouseExistingNetworkReadScope, warehouseManageSettingsScope, warehousePackingAccessAdminScope, warehousePackingLegacyMovementId, warehousePackingLegacyMovementScope, warehousePackingPrimaryId } from './jk4-access-names.mjs';
+
+const packingAccessCodes = new Map([
+  [warehousePackingLegacyMovementId, 'PACKING'],
+  [warehousePackingPrimaryId, 'WH-PACK'],
+]);
 
 export function existingWarehouseReadIds(user) {
   return permissionAllows(user, warehouseExistingNetworkReadScope) ? warehouseExistingNetworkReadIds : [];
 }
 
+export function warehouseStockViewScope(user, allWarehouses = false) {
+  const historicalIds = existingWarehouseReadIds(user);
+  const historicalScope = historicalIds.length ? `OR w.id IN (${historicalIds.map(() => '?').join(', ')})` : '';
+  return {
+    sql: `(? = 1 OR w.keeper_user_id = ? OR EXISTS (
+      SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id = w.id AND a.user_id = ? AND a.can_view = 1
+    ) ${historicalScope})`,
+    args: [Number(allWarehouses), user.id, user.id, ...historicalIds],
+  };
+}
+
 export function existingPackingMovementAllowed(user, warehouse, action) {
-  return (action==='in'||action==='out') && warehouse.id===warehousePackingLegacyMovementId &&
+  return (action==='in'||action==='out'||action==='return') && warehouse.id===warehousePackingLegacyMovementId &&
     warehouse.code==='PACKING' && permissionAllows(user, warehousePackingLegacyMovementScope, 'record');
 }
 
@@ -19,7 +35,8 @@ export function existingPackingMovementFence(db, user, id) {
 }
 
 export function packingAccessAdministrationAllowed(user, warehouse) {
-  return warehouse.id===warehousePackingLegacyMovementId && warehouse.code==='PACKING' &&
+  const expectedCode = packingAccessCodes.get(warehouse.id);
+  return Boolean(expectedCode && expectedCode===warehouse.code) &&
     Boolean(warehouse.isActive) && permissionAllows(user,warehousePackingAccessAdminScope,'edit');
 }
 
@@ -31,11 +48,11 @@ export function scopedWarehousePeerAccess(user, warehouse, peerId) {
 }
 
 export function warehouseAccessAdministrationFence(db, user, id, peerId, packingAdmin) {
-  const authorization = packingAdmin ? `w.id=? AND w.code='PACKING' AND w.is_active=1 AND EXISTS (
+  const authorization = packingAdmin ? `w.code=? AND w.is_active=1 AND EXISTS (
     SELECT 1 FROM factory_users u JOIN role_permissions p ON p.role_title=u.role_title
     WHERE u.id=? AND u.is_active=1 AND p.view_id=? AND p.can_view=1 AND p.can_edit=1
   )` : 'w.keeper_user_id=?';
-  const scope = packingAdmin ? [warehousePackingLegacyMovementId,user.id,warehousePackingAccessAdminScope] : [user.id];
+  const scope = packingAdmin ? [packingAccessCodes.get(id)??'',user.id,warehousePackingAccessAdminScope] : [user.id];
   return db.prepare(`SELECT CASE WHEN EXISTS (
     SELECT 1 FROM warehouses w WHERE w.id=? AND w.keeper_user_id<>? AND ?<>? AND ${authorization}
   ) THEN 1 ELSE json('WAREHOUSE_SETTINGS_CONFLICT') END`).bind(id,peerId,peerId,user.id,...scope);

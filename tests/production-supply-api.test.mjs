@@ -1,11 +1,45 @@
 import test from 'node:test';import assert from 'node:assert/strict';import ts from'typescript';import{readFileSync}from'node:fs';
 import{setup}from'./helpers/production-supply-db.mjs';
+import{materialsKeeperRole,warehouseExistingNetworkReadScope}from'../app/lib/jk4-access-names.mjs';
 const root=new URL('../',import.meta.url),moduleUrl=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');let ctx;
 const runtimeSchemaExport='export {runtimeSchemaErrorMessage} from '+JSON.stringify(new URL('tests/helpers/runtime-schema-errors.mjs',root).href)+';';
 globalThis.__supplyApi={get db(){return ctx.db;},get user(){return ctx.user;},permission(u,view,action){if(ctx.denied||(!['usr-abdoli','usr-milad-zamani'].includes(u.id)&&action!=='view'))throw Error('ROLE_PERMISSION_DENIED');}};
 async function load(path){let s=readFileSync(new URL(path,root),'utf8');s=s.replace("'../../../db/purchase-access'",JSON.stringify(moduleUrl('export const purchaseReadScope=async()=>({sql:"0",args:[]});')));s=s.replaceAll('"../../../db"',JSON.stringify(moduleUrl('export const getD1=()=>globalThis.__supplyApi.db;'))).replaceAll('"../../../db/runtime-schema"',JSON.stringify(moduleUrl(runtimeSchemaExport+'export const getRuntimeD1=()=>globalThis.__supplyApi.db;'))).replaceAll('"../../../db/auth"',JSON.stringify(moduleUrl(`export const requireSessionUser=async()=>{const u=globalThis.__supplyApi.user;if(!u)throw Error('AUTH_REQUIRED');return u;};export const requireRolePermission=async(u,v,a)=>globalThis.__supplyApi.permission(u,v,a);export const hasRolePermission=async()=>false;export const isProductionPlanner=u=>['usr-abdoli','usr-milad-zamani'].includes(u.id);export const isProductionManager=u=>u.id==='usr-milad-zamani';`)));s=s.replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,r)=>JSON.stringify(new URL(r,new URL(path,root)).href));return import(moduleUrl(ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));}
 function fixture(itemCode='ET-REAL'){ctx?.sql.close();ctx={...setup({itemCode}),user:{id:'usr-abdoli',displayName:'عبدلی',roleTitle:'برنامه‌ریزی PPC',permissions:[{viewId:'plan',canView:1},{viewId:'plan:monthly',canView:1}]},denied:false};ctx.sql.exec(`INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-yazdan','supply-yazdan','یزدان','سرپرست تولید');INSERT INTO production_plans(id,plan_code,plan_month,product_name,target_count,start_date,due_date,created_by_user_id,created_by_name) VALUES('PLAN','PLAN','1405/08','تروکار 10 دوقلو',1000,'1405/08/01','1405/08/30','usr-milad-zamani','مدیر');`);}
 const post=(api,body,key=crypto.randomUUID())=>api.POST(new Request('http://test/api/production-supply',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(body)}));
+
+test('renamed warehouse role reads active historical stock without exposing other warehouses or enabling actions',async()=>{
+ fixture();
+ ctx.sql.exec(`UPDATE warehouses SET code='WH-OLD-TEST' WHERE id='assembly';
+  INSERT INTO warehouses(id,code,name,is_active) VALUES
+  ('WHS-WH-ASSEMBLY','WH-ASSEMBLY','مونتاژ',1),
+  ('WHS-CDF2A3F3','WH01','قدیمی',0),
+  ('unexpected','OTHER','خارج از مجوز',1);
+  UPDATE inventory_items SET warehouse_id='WHS-WH-ASSEMBLY' WHERE id='S';
+  INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number) VALUES
+  ('ARCHIVED','WHS-CDF2A3F3','C','قطعه واقعی','عدد',200,'ARCHIVED'),
+  ('OTHER','unexpected','C','قطعه واقعی','عدد',300,'OTHER');`);
+ ctx.user={id:'synthetic-warehouse',roleTitle:materialsKeeperRole,permissions:[
+  {viewId:'warehouse',canView:1},{viewId:'material-needs',canView:1},
+  {viewId:warehouseExistingNetworkReadScope,canView:1}]};
+ const material=await load('app/api/material-needs/route.ts'),supply=await load('app/api/production-supply/route.ts');
+ const read=async(api,path)=>{
+  const response=await api.GET(new Request('http://test/api/'+path));
+  assert.equal(response.status,200);
+  return response.json();
+ };
+ let result=await read(material,'material-needs');
+ assert.deepEqual(result.items.map(({id})=>id),['S']);
+ assert.equal(result.catalogItems.find(({id})=>id==='C').onHandQty,100);
+ const projected=await read(supply,'production-supply?orderId=O1');
+ assert.equal(projected.orders[0].lines[0].stock,100);
+ assert.equal(projected.canEditPriority,false);
+ assert.equal(projected.canCancelOrder,false);
+ ctx.user.permissions.pop();
+ result=await read(material,'material-needs');
+ assert.deepEqual(result.items,[]);
+ assert.equal((await read(supply,'production-supply?orderId=O1')).orders[0].lines[0].stock,0);
+});
 
 test('MRP supplies exact mold choices without dropping other needs or writing data',async()=>{
  fixture('ET014');ctx.sql.exec("INSERT INTO master_definitions(id,category,code,name) VALUES('TM01','mold','TM01','آپرکپ')");

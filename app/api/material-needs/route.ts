@@ -7,6 +7,7 @@ import {productionSupplyProjection} from '../../lib/production-supply.mjs';
 import {readInjectionEligibility} from '../../lib/injection-mold-catalog.mjs';
 import {permissionAllows} from '../../lib/access-policy.mjs';
 import {injectionWorkflowScopes} from '../../lib/injection-workflow-policy.mjs';
+import {warehouseStockViewScope} from '../../lib/warehouse-settings.mjs';
 
 // A read projection for MRP. This does not grant access to production planning,
 // warehouse movements, personnel, suppliers, notes, or document editing.
@@ -20,8 +21,7 @@ export async function GET(request: Request) {
     const bomColumns = await d1.prepare("PRAGMA table_info(bom_lines)").all<{name:string}>();
     const catalogColumn = bomColumns.results.some(column=>column.name==='catalog_item_id') ? 'catalog_item_id' : "''";
     const manager = isProductionManager(user) || user.roleTitle.includes("سرپرست انبارها");
-    const stockScope = `w.is_active=1 AND (?=1 OR w.keeper_user_id=? OR EXISTS (
-      SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id=w.id AND a.user_id=? AND a.can_view=1))`;
+    const stockScope = warehouseStockViewScope(user, manager);
     const [plans, products, revisions, lines, items, catalog] = await Promise.all([
       parentPlanVisible ? d1.prepare(`SELECT id,plan_code AS planCode,product_name AS productName,target_count AS targetCount,status
         FROM production_plans WHERE status='active' ORDER BY plan_code,id`).all() : Promise.resolve({results:[]}),
@@ -33,14 +33,14 @@ export async function GET(request: Request) {
         item_code AS itemCode,${catalogColumn} AS catalogItemId,quantity,unit FROM bom_lines ORDER BY id`).all(),
       d1.prepare(`SELECT i.id,i.warehouse_id AS warehouseId,i.catalog_item_id AS catalogItemId,
         i.item_name AS itemName,i.unit,i.lot_number AS lotNumber,i.current_qty AS currentQty
-        FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id WHERE ${stockScope}
-        ORDER BY i.id`).bind(Number(manager), user.id, user.id).all<{id:string;warehouseId:string;catalogItemId:string;itemName:string;unit:string;lotNumber:string;currentQty:number}>(),
+        FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id WHERE w.is_active=1 AND ${stockScope.sql}
+        ORDER BY i.id`).bind(...stockScope.args).all<{id:string;warehouseId:string;catalogItemId:string;itemName:string;unit:string;lotNumber:string;currentQty:number}>(),
       d1.prepare(`SELECT id,code,name,category,base_unit AS baseUnit,is_active AS isActive
         FROM inventory_catalog ORDER BY code,id`).all<{id:string;code:string;name:string;category:string;baseUnit:string;isActive:number}>(),
     ]);
     const issuedOrders = parentPlanVisible ? [] : (await d1.prepare(`SELECT id,order_code AS orderCode,product_name AS productName,bom_revision_id AS bomRevisionId,bom_revision_no AS bomRevisionNo,target_count AS targetCount,status
       FROM production_orders WHERE status='released' ORDER BY created_at DESC,id`).all()).results;
-    const permitted=manager||user.id==='usr-abdoli'?null:(await d1.prepare(`SELECT w.id FROM warehouses w WHERE ${stockScope}`).bind(Number(manager),user.id,user.id).all<{id:string}>()).results.map(r=>r.id);
+    const permitted=manager||user.id==='usr-abdoli'?null:(await d1.prepare(`SELECT w.id FROM warehouses w WHERE w.is_active=1 AND ${stockScope.sql}`).bind(...stockScope.args).all<{id:string}>()).results.map(r=>r.id);
     const canDraftInjection=permissionAllows(user,'injection-plan','record')&&permissionAllows(user,injectionWorkflowScopes.shortage)&&
       (permitted===null||permitted.length===Number((await d1.prepare('SELECT COUNT(*) AS n FROM warehouses WHERE is_active=1').first<{n:number}>())?.n));
     const supplyProjection=await productionSupplyProjection(d1,{warehouseIds:permitted});

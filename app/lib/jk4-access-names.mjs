@@ -29,10 +29,11 @@ export const warehouseManageSettingsLabel = 'مدیریت انبارهای مج�
 export const warehouseExistingNetworkReadScope = 'warehouse:existing-network-read';
 export const warehouseExistingNetworkReadLabel = 'مشاهدهٔ انبارهای شبکهٔ موجود';
 export const warehousePackingLegacyMovementScope = 'warehouse:packing-legacy-movement';
-export const warehousePackingLegacyMovementLabel = 'ورود و خروج دستی انبار قدیمی بسته‌بندی';
+export const warehousePackingLegacyMovementLabel = 'گردش دستی انبار قدیمی بسته‌بندی';
 export const warehousePackingAccessAdminScope = 'warehouse:packing-access-admin';
-export const warehousePackingAccessAdminLabel = 'مدیریت دسترسی انبار قدیمی بسته‌بندی';
+export const warehousePackingAccessAdminLabel = 'مدیریت دسترسی انبارهای ثبت‌شدهٔ بسته‌بندی';
 export const warehousePackingLegacyMovementId = 'WHS-AD3F0D38';
+export const warehousePackingPrimaryId = 'WHS-WH-PACK';
 export const warehouseExistingNetworkReadIds = Object.freeze([
   warehousePackingLegacyMovementId, // PACKING
   'WHS-WH-ASSEMBLY',               // WH-ASSEMBLY
@@ -101,8 +102,8 @@ export const provisionalAccessNames = {
     {scope: materialsCustodyScope, label: materialsCustodyLabel, grant: 'مسئولیت WH-RAW/CONS/LABEL/MILL/SCRAP/FP', roles: [materialsKeeperRole], holders: 'usr-ghavamzadeh پس از انتقال نقش'},
     {scope: warehouseManageSettingsScope, label: warehouseManageSettingsLabel, grant: 'مدیریت انبار در محدودهٔ دسترسی ثبت‌شده', roles: [materialsKeeperRole], holders: 'usr-ghavamzadeh پس از انتقال نقش'},
     {scope: warehouseExistingNetworkReadScope, label: warehouseExistingNetworkReadLabel, grant: 'مشاهدهٔ انبارهای پیشین بدون اختیار گردش', roles: [materialsKeeperRole], holders: 'usr-ghavamzadeh پس از انتقال نقش'},
-    {scope: warehousePackingLegacyMovementScope, label: warehousePackingLegacyMovementLabel, grant: 'ثبت ورود و خروج دستی PACKING', roles: [materialsKeeperRole], holders: 'usr-ghavamzadeh پس از انتقال نقش'},
-    {scope: warehousePackingAccessAdminScope, label: warehousePackingAccessAdminLabel, grant: 'تنظیم دسترسی کاربران دیگر در PACKING', roles: [materialsKeeperRole], holders: 'usr-ghavamzadeh پس از انتقال نقش'},
+    {scope: warehousePackingLegacyMovementScope, label: warehousePackingLegacyMovementLabel, grant: 'ثبت ورود، خروج و برگشت دستی PACKING', roles: [materialsKeeperRole], holders: 'usr-ghavamzadeh پس از انتقال نقش'},
+    {scope: warehousePackingAccessAdminScope, label: warehousePackingAccessAdminLabel, grant: 'تنظیم دسترسی کاربران دیگر در PACKING و WH-PACK', roles: [materialsKeeperRole], holders: 'usr-ghavamzadeh پس از انتقال نقش'},
     {scope: packagingCustodyScope, label: 'مسئولیت دریافت بسته‌بندی', grant: 'مسئولیت WH-PACK و PACKING', roles: [packagingKeeperRole], holders: 'usr-danesh پس از انتقال نقش'},
     {scope: assemblyCustodyScope, label: assemblyCustodyLabel, grant: 'مسئولیت WH-ASSEMBLY', roles: [assemblyCustodyRole], holders: 'usr-yazdan (عنوان نقش عوض نمی‌شود)'},
   ],

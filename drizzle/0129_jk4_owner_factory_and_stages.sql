@@ -192,14 +192,13 @@ INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,
 SELECT 'RPERM-jk4-warehouse-network-read',new_role,'warehouse:existing-network-read',1,0,0,0,'system-jk4'
 FROM jk4_warehouse_role_changes WHERE custody_scope='warehouse:custody-materials';
 
--- Two actor-authored manual movements in the active legacy PACKING warehouse
--- predate this change. Retain the exact in/out path without changing custody.
+-- Preserve the verified prior manual in/out/return path for active PACKING.
 INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id)
 SELECT 'RPERM-jk4-packing-legacy-movement',new_role,'warehouse:packing-legacy-movement',1,1,0,0,'system-jk4'
 FROM jk4_warehouse_role_changes WHERE custody_scope='warehouse:custody-materials';
 
--- The owner confirmed access administration for other users of this exact
--- legacy warehouse. Role, active warehouse and protected targets are fenced.
+-- Preserve the verified peer-grant path in active PACKING and WH-PACK.
+-- Role, exact active warehouses and protected targets are fenced in the route.
 INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id)
 SELECT 'RPERM-jk4-packing-access-admin',new_role,'warehouse:packing-access-admin',1,0,1,0,'system-jk4'
 FROM jk4_warehouse_role_changes WHERE custody_scope='warehouse:custody-materials';

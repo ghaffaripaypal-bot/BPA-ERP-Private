@@ -391,7 +391,7 @@ export function WarehouseView({
     Boolean(warehouse.isActive),
   );
   const recordWarehouses = activeWarehouses.filter(w => permissions.recordWarehouseIds?.includes(w.id)
-    || ((movementType==='in'||movementType==='out') && permissions.packingMovementWarehouseIds?.includes(w.id)));
+    || ((movementType==='in'||movementType==='out'||movementType==='return') && permissions.packingMovementWarehouseIds?.includes(w.id)));
   const canManageWarehouse = (id: string) => permissions.canManage && (permissions.settingsIds?.includes(id) ?? true);
   const canManageCatalog = (id: string) => permissions.canManage && (permissions.catalogIds?.includes(id) ?? true);
   const accessWarehouses = permissions.canReadAccess ? activeWarehouses : activeWarehouses.filter(w => canManageWarehouse(w.id) && (!permissions.settingsIds || w.keeperUserId===currentUser.id));

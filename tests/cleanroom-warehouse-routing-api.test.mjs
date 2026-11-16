@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import ts from 'typescript';
-import {cleanroomKeeperRole,materialsKeeperRole,packagingKeeperRole,warehouseExistingNetworkReadScope,warehouseManageSettingsScope,warehousePackingAccessAdminScope,warehousePackingLegacyMovementId,warehousePackingLegacyMovementScope} from '../app/lib/jk4-access-names.mjs';
+import {cleanroomKeeperRole,materialsKeeperRole,packagingKeeperRole,warehouseExistingNetworkReadScope,warehouseManageSettingsScope,warehousePackingAccessAdminScope,warehousePackingLegacyMovementId,warehousePackingLegacyMovementScope,warehousePackingPrimaryId} from '../app/lib/jk4-access-names.mjs';
 import {enforceRequestOperation} from '../app/lib/access-operations.mjs';
 import {permissionAllows} from '../app/lib/access-policy.mjs';
 const root=new URL('../',import.meta.url),data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
@@ -141,7 +141,7 @@ test('settings grants restore scoped warehouse and catalog management without ou
   assert.deepEqual(outside.warehouses,[]);
 });
 
-test('historic PACKING covers exact manual in/out only and does not grant management or transfers',async()=>{
+test('historic PACKING allows manual in/out/return without granting management or transfers',async()=>{
   fixture();
   actor={id:'usr-ghavamzadeh',roleTitle:materialsKeeperRole,displayName:'قوام',permissions:[
     {viewId:'warehouse',canView:1,canRecord:1,canEdit:1},
@@ -159,10 +159,10 @@ test('historic PACKING covers exact manual in/out only and does not grant manage
   assert.ok(!flags.recordWarehouseIds.includes(warehousePackingLegacyMovementId));
   assert.ok(!(await (await get(transfers)).json()).permissions.recordWarehouseIds.includes(warehousePackingLegacyMovementId));
   const movement={action:'record-movement',warehouseId:warehousePackingLegacyMovementId,itemId:'legacy-packing-stock',quantity:2,movementDate:'1405/08/01',lotNumber:'P1'};
-  assert.equal((await post(api,{...movement,movementType:'return'})).status,403);
+  assert.equal((await post(api,{...movement,movementType:'return'})).status,201);
   assert.equal((await post(api,{...movement,movementType:'in'})).status,201);
   assert.equal((await post(api,{...movement,movementType:'out'})).status,201);
-  assert.equal(db.prepare("SELECT current_qty FROM inventory_items WHERE id='legacy-packing-stock'").get().current_qty,10);
+  assert.equal(db.prepare("SELECT current_qty FROM inventory_items WHERE id='legacy-packing-stock'").get().current_qty,12);
   assert.equal((await post(api,{action:'archive-warehouse',id:warehousePackingLegacyMovementId})).status,403);
 });
 
@@ -193,7 +193,7 @@ test('warehouse action continues when optional catalog auto-link would change re
   assert.ok(db.prepare("SELECT catalog_item_id FROM inventory_items WHERE id='other-legacy'").get().catalog_item_id);
 });
 
-test('PACKING access administration permits other users only on the exact active warehouse',async()=>{
+test('packing access administration permits other users only in the registered active packing warehouses',async()=>{
   fixture();
   strictOperations=true;
   try{
@@ -208,9 +208,12 @@ test('PACKING access administration permits other users only on the exact active
         ('legacy-packing-access','${materialsKeeperRole}','${warehousePackingAccessAdminScope}',1,1);
     INSERT INTO warehouses(id,code,name,keeper_user_id) VALUES
         ('${warehousePackingLegacyMovementId}','PACKING','بسته‌بندی قدیمی','usr-danesh'),
-        ('other-packing','WH-PACK','بسته‌بندی','usr-danesh');`);
+        ('${warehousePackingPrimaryId}','WH-PACK','بسته‌بندی','usr-danesh'),
+        ('other-packing','OTHER-PACK','بسته‌بندی دیگر','usr-danesh');
+    INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view)
+      VALUES('primary-view','${warehousePackingPrimaryId}','usr-ghavamzadeh',1);`);
   const flags=(await (await get(api)).json()).permissions;
-  assert.deepEqual(flags.accessManageIds,[warehousePackingLegacyMovementId]);
+  assert.deepEqual([...flags.accessManageIds].sort(),[warehousePackingLegacyMovementId,warehousePackingPrimaryId].sort());
   assert.deepEqual(flags.settingsIds,[]);
   const grant={action:'set-access',warehouseId:warehousePackingLegacyMovementId,userId:'usr-vahedi',canView:true,canRecord:true};
   for(const userId of [actor.id,'usr-danesh']){
@@ -218,6 +221,8 @@ test('PACKING access administration permits other users only on the exact active
     assert.equal((await post(api,{...grant,userId,action:'remove-access'})).status,403);
   }
   assert.equal((await post(api,{...grant,warehouseId:'other-packing'})).status,403);
+  assert.equal((await post(api,{...grant,warehouseId:warehousePackingPrimaryId})).status,200);
+  assert.equal((await post(api,{...grant,warehouseId:warehousePackingPrimaryId,action:'remove-access'})).status,403);
   const saved=await post(api,grant);
   assert.equal(saved.status,200,await saved.text());
   const read=()=>db.prepare("SELECT can_record n FROM warehouse_user_access WHERE warehouse_id=? AND user_id=?").get(grant.warehouseId,grant.userId)?.n;
