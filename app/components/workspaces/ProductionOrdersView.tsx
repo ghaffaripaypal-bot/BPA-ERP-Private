@@ -239,7 +239,7 @@ export function ProductionOrdersView({
     (/مدیر تولید|برنامه.?ریزی|سرپرست تولید|کمک.?سرپرست تولید/.test(
       currentUser.roleTitle,
     ) || isQaOwner(currentUser));
-  const canViewAll = canCreate || (isFactoryManager(currentUser) && userCan(currentUser, "work-orders", "view"));
+  const canViewAll = canCreate || (isFactoryManager(currentUser) && permissionAllows(currentUser, "work-orders", "view"));
   const visibleOrders = canViewAll
     ? orders
     : orders.filter(
