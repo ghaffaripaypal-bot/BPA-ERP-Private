@@ -92,9 +92,54 @@ test('group overtime recovery verifies the committed receipt without a second PO
  await page.getByText('پاسخ آزمایشی پس از ثبت قطع شد').waitFor();
  await page.reload({waitUntil:'commit'});
  const recovery=page.getByRole('button',{name:'بررسی نتیجهٔ ثبت گروهی قبلی'});
+ await recovery.waitFor();
+ await page.getByRole('button',{name:'پاک کردن پیش‌نویس'}).click();
+ assert.ok(await recovery.isVisible(),'clearing input cannot discard the unresolved shared attempt');
  await recovery.click();
  await page.getByText('اضافه‌کاری ۱ نفر ثبت شد.').waitFor();
  await recovery.waitFor({state:'detached'});
  assert.equal(await page.evaluate(()=>window.__workWrites.length),0);
  assert.equal(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('fixture-committed-work')).length),1);
+});
+for(const firstRejected of [false,true])test(`two open tabs share an outstanding group draft key${firstRejected?' even when the first POST rejects':''}`,{timeout:90000},async t=>{
+ const server=await startPushFixtureServer(),browser=await chromium.launch({channel:'msedge',headless:true});
+ t.after(async()=>{await browser.close();await server.close();});
+ const context=await browser.newContext(),pages=await Promise.all([context.newPage(),context.newPage()]);
+ const url=server.url+'/tests/fixtures/personnel-work-edit.html?rostami&retry';
+ await pages[0].goto(url,{waitUntil:'commit'});
+ for(const page of pages.slice(0,1)){
+  await page.getByRole('checkbox',{name:'ثبت اضافه‌کاری گروهی'}).check();
+  await page.getByRole('checkbox',{name:/پرسنل مجاز تیم/}).check();
+  await page.getByLabel('تاریخ کارکرد').fill('1405/08/03');
+  await page.getByLabel('ساعت شروع کارکرد').selectOption('16');
+  await page.getByLabel('دقیقه شروع کارکرد').selectOption('30');
+  await page.getByLabel('ساعت پایان کارکرد').selectOption('18');
+  await page.getByLabel('دقیقه پایان کارکرد').selectOption('00');
+  await page.getByLabel('شرح کار',{exact:true}).fill('شرح اضافه‌کاری گروهی');
+ }
+ await pages[0].waitForFunction(()=>JSON.parse(localStorage.getItem('bpa-form-draft-v1:fixture-rostami:personnel-work-new')||'{}').native?.notes?.value==='شرح اضافه‌کاری گروهی');
+ await pages[1].goto(url,{waitUntil:'commit'});
+ await pages[1].waitForFunction(()=>document.querySelector('textarea[name="notes"]')?.value==='شرح اضافه‌کاری گروهی');
+ assert.ok(await pages[1].getByRole('checkbox',{name:/پرسنل مجاز تیم/}).isChecked());
+ if(firstRejected)await pages[0].evaluate(()=>{window.__holdGroup400=true;});
+ await pages[0].getByRole('button',{name:'ثبت کارکرد'}).click();
+ if(firstRejected)await pages[0].waitForFunction(()=>typeof window.__releaseGroup400==='function');
+ await pages[1].getByRole('button',{name:'ثبت کارکرد'}).click();
+ await pages[1].getByText('پاسخ آزمایشی پس از ثبت قطع شد').waitFor();
+ const payloads=await Promise.all(pages.map(page=>page.evaluate(()=>window.__workWrites[0])));
+ assert.deepEqual(payloads[0],payloads[1]);
+ if(firstRejected){
+  await pages[0].evaluate(()=>window.__releaseGroup400());
+  await pages[0].getByText('رد آزمایشی نخستین درخواست').waitFor();
+  assert.ok(await pages[0].getByRole('button',{name:'بررسی نتیجهٔ ثبت گروهی قبلی'}).isVisible());
+  await pages[1].getByRole('button',{name:'بررسی نتیجهٔ ثبت گروهی قبلی'}).click();
+  await pages[1].getByText('اضافه‌کاری ۱ نفر ثبت شد.').waitFor();
+ }else{
+  await pages[0].getByText('پاسخ آزمایشی پس از ثبت قطع شد').waitFor();
+  await pages[0].getByRole('button',{name:'بررسی نتیجهٔ ثبت گروهی قبلی'}).click();
+  await pages[0].getByText('اضافه‌کاری ۱ نفر ثبت شد.').waitFor();
+  await pages[1].getByRole('button',{name:'ثبت کارکرد'}).click();
+  await pages[1].getByText(/این پیش‌نویس در تب دیگری/).waitFor();
+  assert.equal(await pages[1].evaluate(()=>window.__workWrites.length),1);
+ }
 });

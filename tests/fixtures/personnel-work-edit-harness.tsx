@@ -7,6 +7,10 @@ const data={personnel:[{id:'SELF',personnelNo:'39',fullName:'پرسنل خود'}
 window.__workWrites=[];window.__rejectEdit=false;
 const retry=new URLSearchParams(location.search).has('retry');
 window.fetch=async(input,init)=>{if(init?.method==='POST'){const p=JSON.parse(String(init.body));window.__workWrites.push(p);if(p.action==='update-work'){if(window.__rejectEdit)return Response.json({error:'خطای آزمایشی اصلاح'},{status:409});data.rows[0]={...data.rows[0],notes:p.notes,revision:'revision-2'};}if(retry&&p.action==='save-work-group'){
+ if(window.__holdGroup400){
+  await new Promise(resolve=>{window.__releaseGroup400=resolve;});
+  return Response.json({error:'رد آزمایشی نخستین درخواست'},{status:400});
+ }
  const keys=JSON.parse(sessionStorage.getItem('fixture-committed-work')||'[]');
  if(!keys.includes(p.requestKey))sessionStorage.setItem('fixture-committed-work',JSON.stringify([...keys,p.requestKey]));
  if(!sessionStorage.getItem('fixture-lost-response')){sessionStorage.setItem('fixture-lost-response','yes');throw Error('پاسخ آزمایشی پس از ثبت قطع شد');}
@@ -18,4 +22,4 @@ window.fetch=async(input,init)=>{if(init?.method==='POST'){const p=JSON.parse(St
  }return Response.json(data);};
 const DatePicker=({label,...props})=><label>{label}<input {...props}/></label>;
 const form=<main dir="rtl" className="content"><PersonnelWorkRecords DatePicker={DatePicker}/></main>;
-createRoot(document.getElementById('root')!).render(retry?<FormDraftProvider userId="fixture-rostami">{form}</FormDraftProvider>:form);
+createRoot(document.getElementById('root')!).render(<FormDraftProvider userId="fixture-rostami">{form}</FormDraftProvider>);
