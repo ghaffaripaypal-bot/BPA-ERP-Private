@@ -74,6 +74,23 @@ export async function purchaseReceiptReadback(d1,requests){
  return requests;
 }
 
+function discrepancyLine(item,line,received,detail,priorReceipts){
+ // A grouped notice from before per-line tracking still proves an unchanged
+ // pending line if its episode occurred after the line's last receipt.
+ const lastChange=priorReceipts?.findLastIndex(receipt=>receipt.lines.some(row=>row.requestLineId===item.lineId));
+ const legacyEpisodes=lastChange===undefined?[]:priorReceipts.slice(Math.max(0,lastChange)).map(receipt=>receipt.id);
+ if(lastChange===-1)legacyEpisodes.unshift('before-first-receipt');
+ return {lineId:item.lineId,state:JSON.stringify([line.orderedQuantityText,line.purchasedQuantityText,received]),detail,legacyEpisodes};
+}
+
+export function pendingPurchaseReceiptDiscrepancies(request,state){
+ const originals=purchaseReceiptOriginalLines(request.items);
+ return state.lines.filter(line=>line.remainingQuantityText!=='0').map(line=>{
+  const item=originals.find(candidate=>candidate.lineId===line.lineId);
+  return discrepancyLine(item,line,line.receivedQuantityText,`${item.itemName}: تحویل‌نشده ${line.remainingQuantityText} ${item.unit}`,state.receipts);
+ });
+}
+
 export function purchaseReceiptInput(request,payload,state){
  const originals=purchaseReceiptOriginalLines(request.items);let rows=payload.receiptLines;
  if(rows===undefined){const lots=payload.lots&&typeof payload.lots==='object'?payload.lots:{};rows=originals.map((item,index)=>({lineId:item.lineId,quantity:state.lines[index].remainingQuantity,lotNumber:String(lots[index]??'').trim()}))}
@@ -112,9 +129,12 @@ export function purchaseReceiptInput(request,payload,state){
    orderedOverage!=='0'?`مازاد نسبت به درخواست ${orderedOverage} ${item.unit}`:'',
    overage!=='0'&&overage!==orderedOverage?`مازاد نسبت به خرید ${overage} ${item.unit}`:'',
   ].filter(Boolean);
-  if(details.length)discrepancyDetails.push(`${item.itemName}: ${details.join('، ')} (درخواست ${line.orderedQuantityText} · خرید ${line.purchasedQuantityText} · تحویل ${receivedTotal})`);
+  if(details.length){
+   const detail=`${item.itemName}: ${details.join('، ')} (درخواست ${line.orderedQuantityText} · خرید ${line.purchasedQuantityText} · تحویل ${receivedTotal})`;
+   discrepancyDetails.push(discrepancyLine(item,line,receivedTotal,detail,remaining!=='0'&&receivedNow==='0'?state.receipts:undefined));
+  }
  }
- return {planned,completed,discrepancyDetail:discrepancyDetails.join(' · ')};
+ return {planned,completed,discrepancyDetails};
 }
 
 /** Same immutable ledger snapshot must still exist under the transaction lock. */

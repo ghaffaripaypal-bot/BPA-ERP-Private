@@ -161,6 +161,50 @@ test('an already reported original shortage is not repeated on a later exact rec
  assert.equal(notices().length,1);
 });
 
+for(const legacy of [false,true])test(`receipt notices announce only new line discrepancies and keep ${legacy?'legacy':'per-line'} evidence`,async()=>{
+ fixture();
+ db.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('E','EC3','قلم ج','عدد');INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-saghian','buyer','buyer','buyer')");
+ const doc=await create([{...line,quantity:10},{...line,catalogItemId:'D',itemName:'دیگر',quantity:10},{...line,catalogItemId:'E',itemName:'قلم ج',quantity:10}]);
+ const items=stored(doc.id);
+ db.prepare("UPDATE purchase_requests SET status='purchased',buyer_user_id='usr-saghian' WHERE id=?").run(doc.id);
+ const notices=()=>db.prepare("SELECT detail,user_id FROM user_notifications WHERE dedupe_key LIKE 'purchase-receipt-discrepancy:%' ORDER BY rowid").all();
+ const report=()=>post({action:'report-receipt-discrepancy',id:doc.id});
+ actor.id='usr-saghian';assert.equal((await report()).status,403);assert.equal(notices().length,0);
+ actor.id='usr-ghavamzadeh';
+ const first=await receive(doc,[10,0,0]);assert.equal(first.status,200,await first.clone().text());
+ assert.equal(notices().length,1);
+ assert.match(notices()[0].detail,/دیگر.*قلم ج/);
+ if(legacy)db.exec("UPDATE purchase_request_history SET after_data=json_remove(after_data,'$.receiptDiscrepancyKey','$.receiptDiscrepancies') WHERE action='mark-received'");
+ assert.equal((await report()).status,200);
+ assert.equal(notices().length,1);
+ const second=await receive(doc,[0,10,0]);assert.equal(second.status,200,await second.clone().text());
+ assert.equal(notices().length,1,'the untouched third line was already announced');
+ assert.equal((await report()).status,200);
+ assert.equal(notices().length,1);
+ const key=crypto.randomUUID(),third=await receive(doc,[0,0,4],key);
+ assert.equal(third.status,200,await third.clone().text());
+ assert.equal(notices().length,2);
+ assert.match(notices()[1].detail,/قلم ج: تحویل‌نشده 6 عدد/);
+ assert.equal((await receive(doc,[0,0,4],key)).headers.get('Idempotency-Status'),'replayed');
+ assert.equal((await report()).status,200);
+ assert.equal(notices().length,2);
+ assert.ok(notices().every(row=>row.user_id==='usr-saghian'));
+ assert.deepEqual(stored(doc.id),items);
+ assert.equal(n('purchase_receipts'),3);
+ assert.equal(n('inventory_movements'),3);
+ assert.equal(db.prepare('SELECT SUM(quantity) s FROM inventory_movements').get().s,24);
+});
+
+test('a failed discrepancy notice rolls the receipt, audit and stock back as one transaction',async()=>{
+ const doc=await purchased([{...line,quantity:10}]);
+ db.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-saghian','buyer','buyer','buyer');CREATE TRIGGER fail_notice BEFORE INSERT ON user_notifications WHEN NEW.dedupe_key LIKE 'purchase-receipt-discrepancy:%' BEGIN SELECT RAISE(ABORT,'STOCK_TRANSACTION_CONFLICT'); END");
+ const count=()=>['purchase_receipts','purchase_receipt_lines','purchase_request_history','inventory_items','inventory_movements','user_notifications'].map(n);
+ const before=count(),response=await receive(doc,[4]);
+ assert.equal(response.status,409,await response.clone().text());
+ assert.deepEqual(count(),before);
+ assert.equal(db.prepare('SELECT status FROM purchase_requests WHERE id=?').get(doc.id).status,'purchased');
+});
+
 test('receiver can report already outstanding lines without book entries; repeated reports need no second notice',async()=>{
  const doc=await purchased([{...line,quantity:1},{...line,catalogItemId:'D',itemName:'تحویل‌نشده',quantity:1}]);
  const actual=await receive(doc,[1,0]);
@@ -170,8 +214,9 @@ test('receiver can report already outstanding lines without book entries; repeat
  const before=physical(),payload={action:'report-receipt-discrepancy',id:doc.id},key=crypto.randomUUID();
  actor.id='usr-saghian';assert.equal((await post(payload,key)).status,403);
  actor.id='usr-ghavamzadeh';
- const result=await post(payload,key);
+ const [result,concurrent]=await Promise.all([post(payload,key),post(payload)]);
  assert.equal(result.status,200,await result.clone().text());
+ assert.equal(concurrent.status,200,await concurrent.clone().text());
  assert.equal((await result.json()).purchaseRequest.status,'partially_received');
  assert.equal((await post(payload,key)).headers.get('Idempotency-Status'),'replayed');
  assert.equal((await post(payload)).status,200);
