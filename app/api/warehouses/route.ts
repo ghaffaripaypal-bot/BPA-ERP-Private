@@ -4,7 +4,7 @@ import {requiredOutboundStock} from '../../lib/outbound-stock-quantity.mjs';
 import {reportWireRows} from '../../lib/report-time.mjs';
 import {readWarehouseLedgerFilters,warehouseLedgerPredicate,warehouseLedgerTypeSql,warehouseLedgerDateSql,warehouseLedgerSortDateSql} from '../../lib/warehouse-ledger-filters.mjs';
 import {warehouseOutboundAvailability} from '../../lib/warehouse-outbound-availability.mjs';
-import {existingPackingMovementAllowed, existingPackingMovementFence, existingWarehouseReadIds, managedWarehouseIds, scopedCatalogFence, scopedCatalogIds, warehouseSettingFence, warehouseSettingTarget, warehouseSettingsAllowed} from '../../lib/warehouse-settings.mjs';
+import {existingPackingMovementAllowed, existingPackingMovementFence, existingWarehouseReadIds, managedWarehouseIds, packingAccessAdministrationAllowed, scopedCatalogFence, scopedCatalogIds, scopedWarehousePeerAccess, warehouseAccessAdministrationFence, warehouseSettingFence, warehouseSettingTarget, warehouseSettingsAllowed} from '../../lib/warehouse-settings.mjs';
 import { activeCleanroomCustody, canManageCleanroomCustody } from "../../lib/cleanroom-custody.mjs";
 import {canManageInjectionOutputCustody,injectionOutputGenericStockGuard,InjectionOutputError} from '../../lib/injection-output-stock.mjs';
 import {ledgerSignedSql,todayInTehran} from '../../lib/factory-integrity.mjs';
@@ -359,12 +359,15 @@ export async function GET(request: Request) {
     const global = isWarehouseManager(user);
     const settingsIds = global ? undefined : await managedWarehouseIds(d1,user);
     const catalogIds = global ? undefined : await scopedCatalogIds(d1,user);
+    const accessManageIds = global ? undefined : data.warehouses
+      .filter(w=>packingAccessAdministrationAllowed(user,w)||(settingsIds?.includes(w.id)&&w.keeperUserId===user.id))
+      .map(w=>w.id);
     const canManage = (global || warehouseSettingsAllowed(user,'edit')) && await hasRolePermission(user, "warehouse", "edit");
-    const canReadAccess = (global || existingWarehouseReadIds(user).length>0 || !!settingsIds?.length) && await hasRolePermission(user,'warehouse:access','view');
+    const canReadAccess = (global || existingWarehouseReadIds(user).length>0 || !!settingsIds?.length || !!accessManageIds?.length) && await hasRolePermission(user,'warehouse:access','view');
     const canCreate = (global || warehouseSettingsAllowed(user,'record')) && roleRecord;
     const importWarehouseIds = global ? undefined : recordWarehouseIds.filter(id => custody?.keeperUserId === user.id && custody.id === id || warehouseSettingsAllowed(user,'record'));
     return Response.json({ ...data, permissions: { canManage, canCreate, canImport: global ? canCreate || Boolean(roleRecord && custody?.keeperUserId === user.id) : !!importWarehouseIds?.length,
-      canMove: canMove || packingMovementWarehouseIds.length>0, canReadAccess, recordWarehouseIds, packingMovementWarehouseIds, settingsIds, catalogIds, importWarehouseIds, access: ownAccess } });
+      canMove: canMove || packingMovementWarehouseIds.length>0, canReadAccess, accessManageIds, recordWarehouseIds, packingMovementWarehouseIds, settingsIds, catalogIds, importWarehouseIds, access: ownAccess } });
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if(error instanceof Error && error.message==='ROLE_PERMISSION_DENIED')return Response.json({error:'دسترسی این بخش انبار برای شما فعال نیست.'},{status:403});
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
@@ -502,9 +505,10 @@ export async function POST(request: Request) {
 
     if (action === "set-access") {
       const warehouseId = text(payload, "warehouseId"); const userId = text(payload, "userId");
-      if (!global && ((await warehouseSettingTarget(d1,user,warehouseId))?.keeperUserId!==user.id||userId===user.id)) return Response.json({ error: "مدیریت دسترسی فقط در انبار تحت مسئولیت شما مجاز است." }, { status: 403 });
       if (!warehouseId || !userId) return Response.json({ error: "انبار و کاربر را انتخاب کنید." }, { status: 400 });
-      const warehouse = await d1.prepare("SELECT id FROM warehouses WHERE id = ? AND is_active = 1").bind(warehouseId).first<{ id: string }>();
+      const warehouse = await d1.prepare("SELECT id,code,keeper_user_id AS keeperUserId,is_active AS isActive FROM warehouses WHERE id = ? AND is_active = 1").bind(warehouseId).first<{id:string;code:string;keeperUserId:string;isActive:number}>();
+      const {allowed,packingAdmin}=scopedWarehousePeerAccess(user,warehouse,userId);
+      if (!global && !allowed) return Response.json({ error: "مجوز تغییر دسترسی این کاربر در انبار فعال نیست." }, { status: 403 });
       const selectedUser = await person(d1, userId);
       if (!warehouse || !selectedUser.id) return Response.json({ error: "انبار فعال یا کاربر انتخاب‌شده پیدا نشد." }, { status: 404 });
       const canView = payload.canView === false ? 0 : 1;
@@ -512,21 +516,22 @@ export async function POST(request: Request) {
       const grant=existing
         ? d1.prepare("UPDATE warehouse_user_access SET can_view = ?, can_record = ?, can_edit = ?, can_approve = ?, updated_by_user_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(canView, payload.canRecord ? 1 : 0, payload.canEdit ? 1 : 0, payload.canApprove ? 1 : 0, user.id, existing.id)
         : d1.prepare("INSERT INTO warehouse_user_access (id, warehouse_id, user_id, can_view, can_record, can_edit, can_approve, updated_by_user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(`ACCESS-${crypto.randomUUID().slice(0, 10)}`, warehouseId, userId, canView, payload.canRecord ? 1 : 0, payload.canEdit ? 1 : 0, payload.canApprove ? 1 : 0, user.id);
-      await d1.batch([...(!global?[warehouseSettingFence(d1,user,warehouseId,{keeperOnly:true})]:[]),grant]);
+      await d1.batch([...(!global?[warehouseAccessAdministrationFence(d1,user,warehouseId,userId,packingAdmin)]:[]),grant]);
       await writeAudit(user, { area: "access", action, entityType: "warehouse_access", entityId: `${warehouseId}:${userId}`, summary: "سطح دسترسی اختصاصی انبار تغییر کرد", after: payload });
       return Response.json(await readData(d1, user));
     }
 
     if (action === "remove-access") {
       const warehouseId = text(payload, "warehouseId"); const userId = text(payload, "userId");
-      if (!global && ((await warehouseSettingTarget(d1,user,warehouseId))?.keeperUserId!==user.id||userId===user.id)) return Response.json({ error: "مدیریت دسترسی فقط در انبار تحت مسئولیت شما مجاز است." }, { status: 403 });
       if (!warehouseId || !userId) return Response.json({ error: "انبار و کاربر را انتخاب کنید." }, { status: 400 });
-      const warehouse = await d1.prepare("SELECT id, keeper_user_id as keeperUserId FROM warehouses WHERE id = ?").bind(warehouseId).first<{ id: string; keeperUserId: string }>();
+      const warehouse = await d1.prepare("SELECT id,code,keeper_user_id AS keeperUserId,is_active AS isActive FROM warehouses WHERE id = ?").bind(warehouseId).first<{id:string;code:string;keeperUserId:string;isActive:number}>();
+      const {allowed,packingAdmin}=scopedWarehousePeerAccess(user,warehouse,userId);
+      if (!global && !allowed) return Response.json({ error: "مجوز تغییر دسترسی این کاربر در انبار فعال نیست." }, { status: 403 });
       if (!warehouse) return Response.json({ error: "انبار پیدا نشد." }, { status: 404 });
       if (warehouse.keeperUserId === userId) return Response.json({ error: "برای تغییر مسئول اصلی، ابتدا انبار را ویرایش کنید؛ دسترسی مسئول اصلی از این بخش حذف نمی‌شود." }, { status: 400 });
       const before = await d1.prepare("SELECT * FROM warehouse_user_access WHERE warehouse_id = ? AND user_id = ? LIMIT 1").bind(warehouseId, userId).first<Record<string, unknown>>();
       if (!before) return Response.json({ error: "دسترسی اختصاصی این کاربر پیدا نشد." }, { status: 404 });
-      await d1.batch([...(!global?[warehouseSettingFence(d1,user,warehouseId,{keeperOnly:true})]:[]),
+      await d1.batch([...(!global?[warehouseAccessAdministrationFence(d1,user,warehouseId,userId,packingAdmin)]:[]),
         d1.prepare("DELETE FROM warehouse_user_access WHERE warehouse_id = ? AND user_id = ?").bind(warehouseId, userId)]);
       await writeAudit(user, { area: "access", action, entityType: "warehouse_access", entityId: `${warehouseId}:${userId}`, summary: "دسترسی اختصاصی کاربر از انبار لغو شد", before });
       return Response.json(await readData(d1, user));

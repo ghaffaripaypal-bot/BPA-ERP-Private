@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import ts from 'typescript';
-import {cleanroomKeeperRole,materialsKeeperRole,packagingKeeperRole,warehouseExistingNetworkReadScope,warehouseManageSettingsScope,warehousePackingLegacyMovementId,warehousePackingLegacyMovementScope} from '../app/lib/jk4-access-names.mjs';
+import {cleanroomKeeperRole,materialsKeeperRole,packagingKeeperRole,warehouseExistingNetworkReadScope,warehouseManageSettingsScope,warehousePackingAccessAdminScope,warehousePackingLegacyMovementId,warehousePackingLegacyMovementScope} from '../app/lib/jk4-access-names.mjs';
 const root=new URL('../',import.meta.url),data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
 let db,actor,writes=0,denied="";
 const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)??null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){writes++;return db.prepare(sql).run(...args);}};},async batch(items){db.exec('BEGIN');try{for(const s of items)await (/^\s*(SELECT|PRAGMA)/.test(s.sql)?s.all():s.run());db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}}};
@@ -170,4 +170,39 @@ test('warehouse action continues when optional catalog auto-link would change re
   assert.equal((await post(api,{action:'create-warehouse',code:'NEW-NEXT',name:'آزمون بعدی'})).status,200);
   assert.equal(db.prepare("SELECT catalog_item_id FROM inventory_items WHERE id='stock'").get().catalog_item_id,'known-identity');
   assert.ok(db.prepare("SELECT catalog_item_id FROM inventory_items WHERE id='other-legacy'").get().catalog_item_id);
+});
+
+test('PACKING access administration permits other users only on the exact active warehouse',async()=>{
+  fixture();
+  actor={id:'usr-ghavamzadeh',roleTitle:materialsKeeperRole,displayName:'قوام',permissions:[
+    {viewId:'warehouse',canView:1,canEdit:1},
+    {viewId:warehouseExistingNetworkReadScope,canView:1},
+    {viewId:warehousePackingAccessAdminScope,canView:1,canEdit:1},
+  ]};
+  db.exec(`UPDATE factory_users SET role_title='${materialsKeeperRole}' WHERE id='usr-ghavamzadeh';
+    INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-danesh','danesh','دانش','${packagingKeeperRole}');
+    INSERT INTO role_permissions(id,role_title,view_id,can_view,can_edit) VALUES
+        ('legacy-packing-access','${materialsKeeperRole}','${warehousePackingAccessAdminScope}',1,1);
+    INSERT INTO warehouses(id,code,name,keeper_user_id) VALUES
+        ('${warehousePackingLegacyMovementId}','PACKING','بسته‌بندی قدیمی','usr-danesh'),
+        ('other-packing','WH-PACK','بسته‌بندی','usr-danesh');`);
+  const flags=(await (await get(api)).json()).permissions;
+  assert.deepEqual(flags.accessManageIds,[warehousePackingLegacyMovementId]);
+  assert.deepEqual(flags.settingsIds,[]);
+  const grant={action:'set-access',warehouseId:warehousePackingLegacyMovementId,userId:'usr-vahedi',canView:true,canRecord:true};
+  for(const userId of [actor.id,'usr-danesh']){
+    assert.equal((await post(api,{...grant,userId})).status,403);
+    assert.equal((await post(api,{...grant,userId,action:'remove-access'})).status,403);
+  }
+  assert.equal((await post(api,{...grant,warehouseId:'other-packing'})).status,403);
+  const saved=await post(api,grant);
+  assert.equal(saved.status,200,await saved.text());
+  const read=()=>db.prepare("SELECT can_record n FROM warehouse_user_access WHERE warehouse_id=? AND user_id=?").get(grant.warehouseId,grant.userId)?.n;
+  assert.equal(read(),1);
+  assert.equal((await post(api,{...grant,action:'remove-access'})).status,200);
+  assert.equal(read(),undefined);
+  db.prepare("UPDATE role_permissions SET can_edit=0 WHERE id='legacy-packing-access'").run();
+  assert.equal((await post(api,grant)).status,409);
+  assert.equal(read(),undefined);
+  assert.equal(db.prepare("SELECT keeper_user_id FROM warehouses WHERE code='PACKING'").get().keeper_user_id,'usr-danesh');
 });

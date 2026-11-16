@@ -644,6 +644,7 @@ export type WarehousePermissions = {
   canCreate?: boolean;
   canImport?: boolean;
   canReadAccess?: boolean;
+  accessManageIds?: string[];
   settingsIds?: string[];
   catalogIds?: string[];
   importWarehouseIds?: string[];

@@ -1,5 +1,5 @@
 import { permissionAllows } from './access-policy.mjs';
-import { warehouseExistingNetworkReadIds, warehouseExistingNetworkReadScope, warehouseManageSettingsScope, warehousePackingLegacyMovementId, warehousePackingLegacyMovementScope } from './jk4-access-names.mjs';
+import { warehouseExistingNetworkReadIds, warehouseExistingNetworkReadScope, warehouseManageSettingsScope, warehousePackingAccessAdminScope, warehousePackingLegacyMovementId, warehousePackingLegacyMovementScope } from './jk4-access-names.mjs';
 
 export function existingWarehouseReadIds(user) {
   return permissionAllows(user, warehouseExistingNetworkReadScope) ? warehouseExistingNetworkReadIds : [];
@@ -16,6 +16,29 @@ export function existingPackingMovementFence(db, user, id) {
     JOIN role_permissions p ON p.role_title=u.role_title AND p.view_id=?
     WHERE w.id=? AND w.code='PACKING' AND w.is_active=1 AND p.can_view=1 AND p.can_record=1
   ) THEN 1 ELSE json('WAREHOUSE_SETTINGS_CONFLICT') END`).bind(user.id,warehousePackingLegacyMovementScope,id);
+}
+
+export function packingAccessAdministrationAllowed(user, warehouse) {
+  return warehouse.id===warehousePackingLegacyMovementId && warehouse.code==='PACKING' &&
+    Boolean(warehouse.isActive) && permissionAllows(user,warehousePackingAccessAdminScope,'edit');
+}
+
+export function scopedWarehousePeerAccess(user, warehouse, peerId) {
+  if(!warehouse||peerId===user.id||peerId===warehouse.keeperUserId)return {allowed:false,packingAdmin:false};
+  const packingAdmin=packingAccessAdministrationAllowed(user,warehouse);
+  const isKeeper=warehouse.keeperUserId===user.id && warehouseSettingsAllowed(user,'edit');
+  return {allowed:packingAdmin||isKeeper,packingAdmin};
+}
+
+export function warehouseAccessAdministrationFence(db, user, id, peerId, packingAdmin) {
+  const authorization = packingAdmin ? `w.id=? AND w.code='PACKING' AND w.is_active=1 AND EXISTS (
+    SELECT 1 FROM factory_users u JOIN role_permissions p ON p.role_title=u.role_title
+    WHERE u.id=? AND u.is_active=1 AND p.view_id=? AND p.can_view=1 AND p.can_edit=1
+  )` : 'w.keeper_user_id=?';
+  const scope = packingAdmin ? [warehousePackingLegacyMovementId,user.id,warehousePackingAccessAdminScope] : [user.id];
+  return db.prepare(`SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM warehouses w WHERE w.id=? AND w.keeper_user_id<>? AND ?<>? AND ${authorization}
+  ) THEN 1 ELSE json('WAREHOUSE_SETTINGS_CONFLICT') END`).bind(id,peerId,peerId,user.id,...scope);
 }
 
 export function warehouseSettingsAllowed(user, action = 'view') {

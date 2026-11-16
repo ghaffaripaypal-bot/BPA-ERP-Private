@@ -490,8 +490,9 @@ export function WarehouseView({
     count_adjustment_out: "اصلاح کاهشی انبارگردانی",
   };
   const [accessWarehouseId, setAccessWarehouseId] = useDraftState("warehouse:access","warehouseId","");
-  const canManageAccess = canManageWarehouse(accessWarehouseId) &&
-    (!permissions.settingsIds || accessWarehouses.find(w=>w.id===accessWarehouseId)?.keeperUserId===currentUser.id);
+  const canManageAccess = permissionAllows(currentUser,'warehouse:access','edit') &&
+    (permissions.accessManageIds?.includes(accessWarehouseId) ??
+      (canManageWarehouse(accessWarehouseId) && (!permissions.settingsIds || accessWarehouses.find(w=>w.id===accessWarehouseId)?.keeperUserId===currentUser.id)));
   const [accessUserId, setAccessUserId] = useDraftState("warehouse:access","userId","");
   const [accessLevel, setAccessLevel] = useDraftState("warehouse:access","level","view");
 
@@ -532,6 +533,7 @@ export function WarehouseView({
   const selectableAccessUsers = users.filter(
     (person) =>
       Boolean(person.isActive) &&
+      (!permissions.accessManageIds || (person.id!==currentUser.id && person.id!==selectedAccessWarehouse?.keeperUserId)) &&
       (person.id === accessUserId || !accessUserIds.has(person.id)),
   );
   const accessLevelLabel = (access: WarehouseAccess) =>
@@ -1872,7 +1874,7 @@ export function WarehouseView({
                         </td>
                         <td>{displayDigits(formatJalaliDateTime(access.updatedAt || ""))}</td>
                         <td>
-                          {canManageAccess ? <div className="row-actions">
+                          {canManageAccess && (!permissions.accessManageIds || access.userId!==currentUser.id) ? <div className="row-actions">
                             <button
                               type="button"
                               className="row-edit"

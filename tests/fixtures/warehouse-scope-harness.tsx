@@ -13,7 +13,7 @@ function Harness(){
   const scoped=new URLSearchParams(location.search).has('scoped');
   const actor=scoped?{...user,roleTitle:materialsKeeperRole}:user;
   const actorWarehouses=scoped?[...warehouses,{id:'P',code:'PACKING',name:'بسته‌بندی قدیمی',keeperUserId:'other',warehouseType:'packaging',isActive:1}]:warehouses;
-  const flags=scoped?{canReadAccess:true,recordWarehouseIds:['A'],settingsIds:['A'],catalogIds:['C0'],importWarehouseIds:['A'],packingMovementWarehouseIds:['P']}:{recordWarehouseIds:['A','B']};
+  const flags=scoped?{canReadAccess:true,accessManageIds:['A','P'],recordWarehouseIds:['A'],settingsIds:['A'],catalogIds:['C0'],importWarehouseIds:['A'],packingMovementWarehouseIds:['P']}:{recordWarehouseIds:['A','B']};
   return <main style={{padding:16}}><nav>{['stock','catalog','in','out','return','define','access','import'].map(s=><button data-section={s} onClick={()=>setSection(s)} key={s}>{s}</button>)}</nav><WarehouseView key={section} initialMovementType={section==='out'||section==='return'?section:'in'} currentUser={actor} users={[actor]} warehouses={actorWarehouses} items={items} catalogItems={catalogItems} movements={[]} workflowRecords={[]} accesses={[]} permissions={{canManage:true,canCreate:true,canImport:true,canMove:true,...flags}} activeSection={section} onSectionChange={setSection} onChanged={()=>{}}/></main>;
 }
 createRoot(document.getElementById('root')!).render(<Harness/>);

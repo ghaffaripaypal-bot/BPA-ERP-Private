@@ -42,5 +42,7 @@ test('warehouse settings and the historic PACKING movement only surface their au
   await access.selectOption('A');
   await addGrant.waitFor();
   await access.selectOption('P');
+  await addGrant.waitFor();
+  await access.selectOption('B');
   await addGrant.waitFor({state:'detached'});
 });
