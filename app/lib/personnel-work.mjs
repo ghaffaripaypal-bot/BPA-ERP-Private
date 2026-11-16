@@ -76,18 +76,32 @@ export async function saveWorkRecord(d1,user,input) {
   }
 }
 
-export async function saveGroupOvertime(d1,user,input) {
-  const ids=input.personnelIds,key=input.requestKey;
-  if(input.workType!=='overtime'||!Array.isArray(ids)||!ids.length||ids.some(id=>typeof id!=='string'||!id.trim())||new Set(ids).size!==ids.length)fail('ثبت گروهی فقط برای اضافه‌کاری و پرسنل یکتا مجاز است.');
+function groupRequestPrefixes(user,key){
   if(typeof key!=='string'||!/^[a-zA-Z0-9-]{16,80}$/.test(key))fail('شناسه ثبت معتبر نیست.');
+  return [`group-v2:${encodeURIComponent(user.id)}:${key}:`,`group:${key}:`];
+}
+
+async function groupRequestRows(d1,user,[prefix,legacy]){
+  return (await d1.prepare(`SELECT * FROM personnel_work_records WHERE created_by_user_id=?
+    AND ((request_key>=? AND request_key<?) OR (request_key>=? AND request_key<?)) ORDER BY personnel_id`)
+    .bind(user.id,prefix,prefix.slice(0,-1)+';',legacy,legacy.slice(0,-1)+';').all()).results;
+}
+
+export async function readGroupOvertimeReceipt(d1,user,key){
+  const rows=await groupRequestRows(d1,user,groupRequestPrefixes(user,key));
+  return rows.length?{status:'committed',count:rows.length}:null;
+}
+
+export async function saveGroupOvertime(d1,user,input) {
+  const ids=input.personnelIds,prefixes=groupRequestPrefixes(user,input.requestKey);
+  if(input.workType!=='overtime'||!Array.isArray(ids)||!ids.length||ids.some(id=>typeof id!=='string'||!id.trim())||new Set(ids).size!==ids.length)fail('ثبت گروهی فقط برای اضافه‌کاری و پرسنل یکتا مجاز است.');
   const values=workValues(input),orderedIds=[...ids].sort(),people=[];
   for(const personnelId of orderedIds)people.push(await scopedPerson(d1,user,{...input,personnelId}));
-  const prefix='group:'+key+':';
-  const read=async()=> (await d1.prepare('SELECT * FROM personnel_work_records WHERE instr(request_key,?)=1 ORDER BY personnel_id').bind(prefix).all()).results;
+  const [prefix]=prefixes,read=()=>groupRequestRows(d1,user,prefixes),receipt={status:'committed',count:orderedIds.length};
   const checkReplay=rows=>{
     if(rows.length!==orderedIds.length||!rows.every((row,index)=>matchesWork(row,user,orderedIds[index],values)))fail('شناسه ثبت گروهی با اطلاعات متفاوت تکرار شده است.',409);
   };
-  const prior=await read();if(prior.length){checkReplay(prior);return;}
+  const prior=await read();if(prior.length){checkReplay(prior);return receipt;}
   try {
     await d1.batch(people.flatMap((person,index)=>workInsertStatements(d1,user,person,prefix+index,values)));
   } catch(error) {
@@ -95,6 +109,7 @@ export async function saveGroupOvertime(d1,user,input) {
     if(!String(error).includes('UNIQUE constraint failed: personnel_work_records.request_key'))throw error;
     checkReplay(await read());
   }
+  return receipt;
 }
 
 export async function updateWorkRecord(d1,user,input) {

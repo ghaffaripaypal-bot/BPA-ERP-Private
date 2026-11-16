@@ -4,7 +4,7 @@ import {operationalPage,operationalLimit,pageRows} from "../../lib/operational-p
 import {mergePayrollImport} from "../../lib/payroll-input-template.mjs";
 import {maskPersonnelIban,isMaskedPersonnelBank} from "../../lib/personnel-bank.mjs";
 import {ensureReportPenaltySchema,reportPenaltyAmount,reportPenaltyFence,reportPenaltyData} from '../../lib/daily-report-penalties.mjs';
-import {canRecordPersonnelWork,workRecordData,saveWorkRecord,saveGroupOvertime,updateWorkRecord,PersonnelWorkError} from '../../lib/personnel-work.mjs';
+import {canRecordPersonnelWork,workRecordData,saveWorkRecord,saveGroupOvertime,readGroupOvertimeReceipt,updateWorkRecord,PersonnelWorkError} from '../../lib/personnel-work.mjs';
 import { getD1 } from "../../../db";
 import { hasRolePermission, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { writeAudit } from "../../../db/audit";
@@ -330,8 +330,18 @@ async function responseLeaveData(d1: D1Database, access: Awaited<ReturnType<type
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    if(new URL(request.url).searchParams.get('scope')==='work'){
+    const searchParams=new URL(request.url).searchParams;
+    if(searchParams.get('scope')==='work'){
       if(!await hasRolePermission(user,"leave","view"))return Response.json({error:'دسترسی مشاهده کارکرد فعال نیست.'},{status:403});
+      if(searchParams.has('groupRequestKey')){
+        const d1=getD1();
+        if(!await hasRolePermission(user,"leave","record")||!await canRecordPersonnelWork(d1,user))return Response.json({error:'دسترسی بررسی ثبت گروهی فعال نیست.'},{status:403});
+        const headers={'Cache-Control':'no-store'};
+        try{
+          const groupReceipt=await readGroupOvertimeReceipt(d1,user,searchParams.get('groupRequestKey'));
+          return groupReceipt?Response.json({groupReceipt},{headers}):Response.json({error:'رسید ثبت گروهی هنوز پیدا نشد.'},{status:404,headers});
+        }catch(error){if(error instanceof PersonnelWorkError)return Response.json({error:error.message},{status:error.status,headers});throw error;}
+      }
       return Response.json(await workRecordData(await ensureSchema(),user));
     }
     if(new URL(request.url).searchParams.get("scope")==="leaves"){
@@ -364,9 +374,10 @@ export async function POST(request: Request) {
     if(action==='save-work'||action==='save-work-group'||action==='update-work'){
       await requireRolePermission(user,"leave",action==='update-work'?"edit":"record");
       const d1=await ensureSchema();
-      try{if(action==='update-work')await updateWorkRecord(d1,user,payload);else if(action==='save-work-group')await saveGroupOvertime(d1,user,payload);else await saveWorkRecord(d1,user,payload);}
+      let groupReceipt;
+      try{if(action==='update-work')await updateWorkRecord(d1,user,payload);else if(action==='save-work-group')groupReceipt=await saveGroupOvertime(d1,user,payload);else await saveWorkRecord(d1,user,payload);}
       catch(error){if(error instanceof PersonnelWorkError)return Response.json({error:error.message},{status:error.status});throw error;}
-      return Response.json(await workRecordData(d1,user));
+      return Response.json({...await workRecordData(d1,user),...(groupReceipt?{groupReceipt}:{})});
     }
     if(action==='reveal-personnel-iban'){
       await requireRolePermission(user,"payroll","view");
