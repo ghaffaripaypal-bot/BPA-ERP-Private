@@ -171,3 +171,45 @@ test('WH01 every warehouse type displays small stock accurately and blocks overd
  }
  await writeFile(directory+'/warehouse-ui-matrix.json',JSON.stringify({types,widths:[1440,390],cases:20,synthetic:true,liveWrites:false},null,2));
 });
+
+test('outbound stock conflict reloads the balance without replaying the submitted movement',{timeout:90000},async t=>{
+ const directory='output/vahedi-stock';
+ await mkdir(directory,{recursive:true});
+ const vite=await createServer({root:fileURLToPath(new URL('../',import.meta.url)),cacheDir:directory+'/out-conflict-vite-'+process.pid,
+  configFile:false,appType:'spa',logLevel:'error',optimizeDeps:{entries:['tests/fixtures/warehouse-quantity.html']},server:{host:'127.0.0.1',port:0,watch:null}});
+ await vite.listen();t.after(()=>vite.close());
+ const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});t.after(()=>browser.close());
+ for(const width of [1440,390]){
+  const page=await browser.newPage({viewport:{width,height:850}});
+  await page.goto('http://127.0.0.1:'+vite.httpServer.address().port+'/tests/fixtures/warehouse-quantity.html');
+  await page.locator('select[name="warehouseId"]').selectOption('A');
+  await page.locator('select[name="itemId"]').selectOption('I1');
+  const quantity=page.locator('input[name="quantity"]');
+  await quantity.fill('5');
+  await page.evaluate(()=>{
+   const fallback=window.fetch;
+   window.__warehouseConflictCalls=[];
+   window.fetch=async(input,init)=>{
+    if(String(input)==='/api/warehouses'&&init?.method==='POST'){
+     window.__warehouseConflictCalls.push('post');
+     return Response.json({error:'موجودی آزاد یا رزرو انبار هم‌زمان تغییر کرده است.',code:'STOCK_TRANSACTION_CONFLICT'},{status:409});
+    }
+    if(String(input)==='/api/warehouses?section=out'){
+     window.__warehouseConflictCalls.push('refresh');
+     if(window.__warehouseConflictEmpty)return Response.json({items:[]});
+     return Response.json({items:[{id:'I1',lotNumber:'LOT-A',currentQty:2,warehouseId:'A',catalogItemId:'C',itemName:'ماده آزمایشی',unit:'کیلوگرم'}]});
+    }
+    return fallback(input,init);
+   };
+  });
+  const submit=quantity.locator('xpath=ancestor::form').locator('button[type="submit"]');
+  await submit.click();
+  await page.getByRole('alert').filter({hasText:'موجودی انبار تازه شد'}).waitFor({timeout:5000});
+  assert.equal(await quantity.inputValue(),'5');
+  assert.equal(await quantity.getAttribute('max'),'2');
+  assert.equal(await submit.isDisabled(),true);
+  assert.deepEqual(await page.evaluate(()=>window.__warehouseConflictCalls),['post','refresh']);
+  await page.screenshot({path:`${directory}/out-conflict-${width}.png`});
+  await page.close();
+ }
+});

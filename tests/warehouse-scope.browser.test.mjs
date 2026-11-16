@@ -5,7 +5,20 @@ test('warehouse views and inbound choices keep own zero-stock rows without shari
  for(const width of[1440,390]){const p=await b.newPage({viewport:{width,height:1000}}),errors=[];p.on('pageerror',e=>errors.push(e.message));await p.goto(server.url+'/tests/fixtures/warehouse-scope.html',{waitUntil:'commit'});
   await p.locator('[data-section="catalog"]').first().click();await p.getByLabel('انبار فهرست کالا',{exact:true}).waitFor();await p.getByLabel('انبار فهرست کالا',{exact:true}).selectOption('A');
   const rows=p.locator('.warehouse-catalog-panel tbody');await p.getByText('هولدر صفر',{exact:true}).waitFor();assert.ok((await rows.innerText()).includes('ولو آزمایشی'));assert.ok(!(await rows.innerText()).includes('قطعه فقط کلین‌روم'));assert.ok(!(await rows.innerText()).includes('۹۹۹'));
-  await p.locator('[data-section="in"]').first().click();await p.locator('select[name="warehouseId"]').selectOption('A');await p.getByRole('button',{name:'انتخاب کالای مرکزی انبار',exact:true}).click();const list=p.getByRole('listbox');assert.ok((await list.innerText()).includes('هولدر صفر'));assert.ok(!(await list.innerText()).includes('قطعه فقط کلین‌روم'));assert.ok(!(await list.innerText()).includes('کالای جدید'));
+  await p.locator('[data-section="in"]').first().click();
+  const warehouse=p.locator('select[name="warehouseId"]');
+  const lot=p.locator('input[name="lotNumber"]');
+  await warehouse.selectOption('A');
+  await lot.waitFor();
+  await warehouse.selectOption('C');
+  assert.equal(await lot.count(),0,'the consumable warehouse receipt has no Lot field');
+  await warehouse.selectOption('D');
+  await lot.waitFor();
+  await p.locator('[data-section="return"]').first().click();
+  await warehouse.selectOption('C');
+  await lot.waitFor();
+  await p.locator('[data-section="in"]').first().click();await warehouse.selectOption('A');
+  await p.getByRole('button',{name:'انتخاب کالای مرکزی انبار',exact:true}).click();const list=p.getByRole('listbox');assert.ok((await list.innerText()).includes('هولدر صفر'));assert.ok(!(await list.innerText()).includes('قطعه فقط کلین‌روم'));assert.ok(!(await list.innerText()).includes('کالای جدید'));
   await p.getByRole('button',{name:'افزودن کالای جدید از کاتالوگ مرکزی',exact:true}).click();await p.getByRole('button',{name:'انتخاب کالای مرکزی انبار',exact:true}).click();await p.getByRole('listbox').getByText('کالای جدید',{exact:false}).waitFor();assert.deepEqual(errors,[]);assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);await p.screenshot({path:`output/assembly49-preview/warehouse-${width}.png`});await p.close();
  }
 });

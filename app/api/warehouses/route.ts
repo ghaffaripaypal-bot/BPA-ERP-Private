@@ -759,7 +759,7 @@ export async function POST(request: Request) {
     if(error instanceof Error&&/WAREHOUSE_SETTINGS_CONFLICT|LEDGER_BASELINE_CONFLICT|malformed JSON/.test(error.message))return Response.json({error:"وضعیت انبار یا مجوز عملیات هم‌زمان تغییر کرده است؛ دوباره بررسی کنید."},{status:409});
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز این عملیات انبار برای نقش شما فعال نیست." }, { status: 403 });
-    if (isStockTransactionConflict(error)) return Response.json({ error: "موجودی آزاد یا رزرو انبار هم‌زمان تغییر کرده است؛ اطلاعات را تازه کنید." }, { status: 409 });
+    if (isStockTransactionConflict(error)) return Response.json({ error: "موجودی آزاد یا رزرو انبار هم‌زمان تغییر کرده است؛ اطلاعات را تازه کنید.", code: "STOCK_TRANSACTION_CONFLICT" }, { status: 409 });
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json({ error: runtimeSchemaErrorMessage(error, "ثبت عملیات انبار انجام نشد.") }, { status: 500 });
   }

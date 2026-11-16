@@ -1,5 +1,5 @@
 // @ts-nocheck -- synthetic localhost fixture, no business writes.
-import{createRoot}from'react-dom/client';import {WarehouseView} from '../../app/components/workspaces/WarehouseView';
+import{useState}from'react';import{createRoot}from'react-dom/client';import {WarehouseView} from '../../app/components/workspaces/WarehouseView';
 import'../../app/globals.css';import'../../app/release-theme.css';import'../../app/appearance.css';
 if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');
 const roleTitle='ممیز جامع سامانه',user={id:'test-user',displayName:'آزمون',roleTitle,isActive:1,permissions:['warehouse','warehouse:out'].map(viewId=>({viewId,roleTitle,canView:1,canRecord:1,canEdit:1,canApprove:1}))};
@@ -28,4 +28,5 @@ window.fetch=async(input,init)=>{if(init?.method&&init.method!=='GET')throw Erro
 const enhancerUrl='/__wh03-select-search.tsx';
 const enhancer=fixtureParams.has('enhanced')?await import(/* @vite-ignore */enhancerUrl):null;
 const SearchEnhancer=enhancer?.GlobalSelectSearch;
-createRoot(document.getElementById('root')!).render(<>{SearchEnhancer&&<SearchEnhancer/>}<main style={{padding:16}}><WarehouseView currentUser={user} users={[user]} warehouses={warehouses} items={items} catalogItems={catalogItems} movements={[]} workflowRecords={[]} accesses={[]} permissions={{canManage:true,canCreate:true,canImport:true,canMove:true,recordWarehouseIds:['A']}} initialMovementType="out" activeSection="out" onSectionChange={()=>{}} onChanged={()=>{}}/></main></>);
+function Harness(){const [visibleItems,setVisibleItems]=useState(items);return <>{SearchEnhancer&&<SearchEnhancer/>}<main style={{padding:16}}><WarehouseView currentUser={user} users={[user]} warehouses={warehouses} items={visibleItems} catalogItems={catalogItems} movements={[]} workflowRecords={[]} accesses={[]} permissions={{canManage:true,canCreate:true,canImport:true,canMove:true,recordWarehouseIds:['A']}} initialMovementType="out" activeSection="out" onSectionChange={()=>{}} onChanged={next=>{if(next.items)setVisibleItems(next.items);}}/></main></>;}
+createRoot(document.getElementById('root')!).render(<Harness/>);

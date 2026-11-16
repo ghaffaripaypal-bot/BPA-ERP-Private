@@ -885,6 +885,7 @@ export function WarehouseView({
     setMessage("حداقل موجودی و سفارش پیشنهادی ذخیره شد.");
   };
 
+  const hideInboundLot = movementType === "in" && recordWarehouses.some(warehouse=>warehouse.id===selectedWarehouseId&&warehouse.code==="WH-CONS");
   const selectedMovementItem=stockForMovement.find(item=>item.id===movementItemId);
   const outboundLotItems=sortOutboundLots(stockForMovement.filter(item=>selectedMovementItem
     && (selectedMovementItem.catalogItemId ? item.catalogItemId===selectedMovementItem.catalogItemId : item.id===selectedMovementItem.id)
@@ -931,10 +932,29 @@ export function WarehouseView({
       });
       const data = (await response.json()) as {
         error?: string;
+        code?: string;
         warehouses?: Warehouse[];
         items?: InventoryItem[];
         movements?: InventoryMovement[];
       };
+      if (movementType === "out" && response.status === 409 && data.code === "STOCK_TRANSACTION_CONFLICT") {
+        try {
+          const fresh = await fetch("/api/warehouses?section=out", { cache: "no-store" });
+          const stock: Parameters<typeof applyResponse>[0] = await fresh.json();
+          if (!fresh.ok || !Array.isArray(stock.items)) throw new Error("OUTBOUND_REFRESH_FAILED");
+          const currentItem = stock.items.find(item => item.id === selectedMovementItem?.id && Number(item.currentQty) > 0);
+          applyResponse(stock);
+          if (!currentItem) {
+            setMovementItemId(current => current === selectedMovementItem?.id ? "" : current);
+          }
+          setMovementError(currentItem
+            ? "موجودی انبار تازه شد. مانده و سقف خروج همین ردیف را بررسی کنید، سپس مقدار را تأیید و دوباره ثبت کنید."
+            : "موجودی انبار تازه شد. ردیف قبلی دیگر برای خروج در دسترس نیست. ردیف دیگری را انتخاب کنید.");
+        } catch {
+          setMovementError("دریافت ماندهٔ تازه انجام نشد. صفحه را تازه کنید و ماندهٔ ردیف را پیش از ثبت دوباره بررسی کنید.");
+        }
+        return;
+      }
       if (!response.ok) throw new Error(data.error || "ثبت گردش انجام نشد.");
       markFormCommitted(formElement);formElement.reset();clearMovement();markFormSaved(formElement);
       setMessage(
@@ -2219,7 +2239,7 @@ export function WarehouseView({
             </label>
           </div>
           <div className="fields four">
-            <label>
+            {!hideInboundLot && <label>
               Lot
               {movementType === "out" ? <>
                 <select name="outboundLotItemId" data-searchable-select="true" required
@@ -2234,7 +2254,7 @@ export function WarehouseView({
                 <input type="hidden" name="lotNumber" value={selectedMovementItem?.lotNumber || ""} />
                 <small id="outbound-lot-status" role={selectedMovementItem?.outboundLot?.blocked?'alert':undefined} style={{display:'block'}}>{outboundLotSummary(selectedMovementItem?.outboundLot)} {selectedMovementItem?.outboundLot?.reason}</small>
               </> : <input name="lotNumber" key={movementType} placeholder="Lot (در صورت وجود)" />}
-            </label>
+            </label>}
             {movementType !== "out" && (
               <label>
                 تأمین‌کننده
