@@ -11,7 +11,7 @@ test('warehouse views and inbound choices keep own zero-stock rows without shari
 });
 
 test('warehouse settings and the historic PACKING movement only surface their authorized form controls',{timeout:150000},async t=>{
-  const vite=await createServer({root:fileURLToPath(new URL('../',import.meta.url)),configFile:false,appType:'spa',logLevel:'error',optimizeDeps:{entries:['tests/fixtures/warehouse-scope.html']},server:{host:'127.0.0.1',port:0,ws:false}});
+  const vite=await createServer({root:fileURLToPath(new URL('../',import.meta.url)),configFile:false,appType:'spa',logLevel:'error',optimizeDeps:{entries:['tests/fixtures/warehouse-scope.html']},server:{host:'127.0.0.1',port:0,hmr:false,ws:false,watch:{ignored:['**/output/**','**/docs/**','**/.git/**']}}});
   await vite.listen();
   t.after(()=>vite.close());
   const browser=await chromium.launch({channel:'msedge',headless:true});
