@@ -328,7 +328,7 @@ export async function POST(request: Request) {
           return Response.json({error:'خریدار فعال این درخواست برای دریافت اعلان مشخص نیست.'},{status:409});
         await purchaseReceiptReadback(d1,[current]);
         const {lines,receipts}=current!.receiptState;
-        const detail=purchaseReceiptOriginalLines(current!.items).flatMap(item=>{
+        const detail=purchaseReceiptOriginalLines(current!.items).flatMap((item:{lineId:string;itemName:string;unit:string})=>{
           const line=lines.find((candidate:{lineId:string})=>candidate.lineId===item.lineId);
           return line&&line.remainingQuantityText!=='0'?[`${item.itemName}: تحویل‌نشده ${line.remainingQuantityText} ${item.unit}`]:[];
         }).join(' · ');
