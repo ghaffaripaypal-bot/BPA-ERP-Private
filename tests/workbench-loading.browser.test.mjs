@@ -20,3 +20,22 @@ test('long queue stays collapsed and an unknown metric is named above the cards'
  await page.getByRole('button',{name:'تلاش دوبارهٔ خلاصه',exact:true}).click();await page.getByText('برخی عددها نامشخص‌اند').waitFor();
  assert.match(await page.locator('.role-home-metrics article').filter({hasText:'شاخص ناقص'}).locator('strong').innerText(),/نامشخص/);
 }finally{await page.close();}});
+
+for(const width of [1440,390])test('real deadline fields render overdue red and due-today orange at '+width,{timeout:30000},async()=>{
+ const page=await browser.newPage({viewport:{width,height:900}});
+ try{
+  await page.goto(server.url+'/tests/fixtures/workbench-loading.html?case=palette');
+  const focus=page.locator('.role-home-focus-list > button');
+  await focus.nth(2).waitFor();
+  assert.deepEqual(await focus.locator('b').allTextContents(),['DEADLINE','DUE TODAY','OLD']);
+  assert.deepEqual(await focus.evaluateAll(buttons=>buttons.map(button=>{
+   const style=getComputedStyle(button);
+   return [style.backgroundColor,style.borderInlineStartColor];
+  })),[
+   ['rgb(255, 241, 240)','rgb(217, 45, 32)'],
+   ['rgb(255, 246, 232)','rgb(220, 104, 3)'],
+   ['rgb(243, 248, 255)','rgb(21, 112, 239)'],
+  ]);
+  assert.deepEqual(await page.locator('.role-home-ordered > li').evaluateAll(rows=>rows.map(row=>row.className)),['tone-hot','tone-warm','tone-cool']);
+ }finally{await page.close();}
+});
