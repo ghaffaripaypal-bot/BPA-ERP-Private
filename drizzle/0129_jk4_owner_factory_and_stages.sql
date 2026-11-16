@@ -180,6 +180,24 @@ INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,
 SELECT 'RPERM-jk4-custody-'||user_id,new_role,custody_scope,1,1,0,0,'system-jk4'
 FROM jk4_warehouse_role_changes;
 
+-- Preserve the former general keeper's settings authority; route checks still
+-- require the parent operation and the specific warehouse's grants.
+INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id)
+SELECT 'RPERM-jk4-warehouse-settings',new_role,'warehouse:manage-settings',1,1,1,0,'system-jk4'
+FROM jk4_warehouse_role_changes WHERE custody_scope='warehouse:custody-materials';
+
+-- Restore visibility of the five previously visible warehouses outside the nine
+-- stored grants. This scope does not authorize inventory or settings writes.
+INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id)
+SELECT 'RPERM-jk4-warehouse-network-read',new_role,'warehouse:existing-network-read',1,0,0,0,'system-jk4'
+FROM jk4_warehouse_role_changes WHERE custody_scope='warehouse:custody-materials';
+
+-- Two actor-authored manual movements in the active legacy PACKING warehouse
+-- predate this change. Retain the exact in/out path without changing custody.
+INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id)
+SELECT 'RPERM-jk4-packing-legacy-movement',new_role,'warehouse:packing-legacy-movement',1,1,0,0,'system-jk4'
+FROM jk4_warehouse_role_changes WHERE custody_scope='warehouse:custody-materials';
+
 UPDATE factory_users
  SET role_title=(SELECT new_role FROM jk4_warehouse_role_changes WHERE user_id=factory_users.id)
  WHERE id IN (SELECT user_id FROM jk4_warehouse_role_changes);

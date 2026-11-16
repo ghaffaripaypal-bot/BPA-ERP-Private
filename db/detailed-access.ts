@@ -2,7 +2,7 @@ import {operationRows,mergeOperationRows} from './access-operations.mjs';
 import {operationFields,supportedOperation} from '../app/lib/access-operations.mjs';
 import {AuthUser,hasRolePermission,assignedPermissionsForUser,permissionsForUser,isSystemOwner} from './auth';
 import {getRuntimeD1} from './runtime-schema';
-import {accessScopeIds,flowReportScope,isProtectedAccessScope,scopeFields,validateAccessRows,resolveAccess,permissionAllows} from '../app/lib/access-policy.mjs';
+import {accessScopeIds,flowReportScope,isProtectedAccessScope,isRoleOnlyAccessScope,scopeFields,validateAccessRows,resolveAccess,permissionAllows} from '../app/lib/access-policy.mjs';
 import {systemOwnerScope} from '../app/lib/jk4-access-names.mjs';
 type AccessRow={viewId:string;canView:number;canRecord:number;canEdit:number;canApprove:number;canDelete?:number;canExport?:number;canPrint?:number};
 type Subject={kind:'role'|'user';id:string};
@@ -30,7 +30,7 @@ export async function readDetailedAccess(manager:AuthUser,kind:string,id:string)
   d1.prepare('SELECT revision FROM access_subject_versions WHERE subject_type=? AND subject_id=?').bind(kind,id)
  ]);
  const baseline=kind==='role'?[]:await permissionsForUser(user!,undefined,false);
- const storedRows=batch[0].results as unknown as AccessRow[];
+ const storedRows=(batch[0].results as unknown as AccessRow[]).filter(row=>kind==='role'||!isRoleOnlyAccessScope(row.viewId)||!row.canView);
  const roleDefaults=kind==='role'?storedRows.map(row=>row.viewId===flowReportScope?{...row,canExport:row.canView}:row):storedRows;
  const rows=mergeOperationRows(roleDefaults,await operationRows(d1,kind,id),baseline) as AccessRow[];
  const revision=Number((batch[1].results[0] as {revision?:number}|undefined)?.revision||0);
@@ -44,6 +44,7 @@ export async function saveDetailedAccess(manager:AuthUser,payload:{kind?:unknown
  const {user}=await target(manager,kind,id,'edit');
  if(!Number.isSafeInteger(payload.revision)||Number(payload.revision)<0)throw new Error('نسخهٔ دسترسی ارسال نشده است؛ دوباره بارگذاری کنید.');
  const rows=validateAccessRows(payload.rows) as AccessRow[];
+ if(kind==='user'&&rows.some(row=>isRoleOnlyAccessScope(row.viewId)&&row.canView))throw new Error('این مجوز فقط از طریق نقش قابل تنظیم است.');
  const before=await readDetailedAccess(manager,kind,id);
  if(before.revision!==payload.revision)throw new Error('ACCESS_CHANGED');
  const protectedGrants=(entries:AccessRow[])=>JSON.stringify(entries.filter(row=>isProtectedAccessScope(row.viewId)).map(row=>[row.viewId,...scopeFields(row.viewId).map(field=>Number(Boolean(row[field as keyof AccessRow])))]).sort());

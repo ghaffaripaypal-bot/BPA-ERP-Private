@@ -26,6 +26,9 @@ test('JK4 publisher stages both markers atomically and preserves physical wareho
   const role='مسئول انبار کلین‌روم';
   db.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES(?,?,?,?,?,?,?)').run('JK4-WAREHOUSE',role,'warehouse',1,1,0,1);
   db.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES(?,?,?,?,?,?,?)').run('JK4-INJECTION',role,'injection-plan',0,0,0,0);
+  const materialsRole='سرپرست انبارها';
+  db.prepare('INSERT INTO factory_users(id,username,display_name,role_title) VALUES(?,?,?,?)').run('usr-ghavamzadeh','ghavamzadeh','قوام‌زاده',materialsRole);
+  db.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES(?,?,?,?,?,?,?)').run('JK4-MATERIALS',materialsRole,'warehouse',1,1,1,1);
   const options={sqlDirectory,...maintenance};
   await applyAdditiveReleaseMigrations(db,{sqlDirectory});
   const countMarkers=()=>db.prepare("SELECT COUNT(*) n FROM host_schema_updates WHERE id IN (?,?)").get(...jk4Markers).n;
@@ -40,6 +43,10 @@ test('JK4 publisher stages both markers atomically and preserves physical wareho
   assert.equal(countMarkers(),2);
   assert.equal(db.prepare("SELECT role_title FROM factory_users WHERE id='usr-vahedi'").get().role_title,'انباردار کلین‌روم');
   assert.equal(db.prepare("SELECT COUNT(*) n FROM factory_users WHERE role_title='مدیر کارخانه'").get().n,0);
+  const readScope=db.prepare("SELECT role_title,can_view,can_record,can_edit,can_approve FROM role_permissions WHERE view_id=?");
+  assert.deepEqual(readScope.all('warehouse:manage-settings').map(row=>Object.values(row)),[['انباردار کل',1,1,1,0]]);
+  assert.deepEqual(readScope.all('warehouse:existing-network-read').map(row=>Object.values(row)),[['انباردار کل',1,0,0,0]]);
+  assert.deepEqual(readScope.all('warehouse:packing-legacy-movement').map(row=>Object.values(row)),[['انباردار کل',1,1,0,0]]);
   assert.deepEqual(db.prepare('SELECT * FROM warehouses ORDER BY id').all(),warehouses);
   assert.deepEqual(db.prepare('SELECT * FROM warehouse_user_access ORDER BY id').all(),links);
   assert.deepEqual((await applyPublisherReleaseMigrations(db,options)).applied,[]);

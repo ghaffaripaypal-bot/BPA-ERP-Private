@@ -160,6 +160,36 @@ test('protected workflow scopes reject forged hidden actions and resolve them to
   assert.equal(policy.permissionAllows({roleTitle:'مدیر',permissions:[grant(parent),row]},scope,'edit'),false);
  }
 });
+test('scoped warehouse settings require an explicit role grant and current parent rights',async()=>{
+ const f=await fixture();try{
+  const scope=jk4AccessNames.warehouseManageSettingsScope,peer=await f.user('peer');
+  const row=grant(scope,{canApprove:0});
+  const networkScope=jk4AccessNames.warehouseExistingNetworkReadScope,networkRow=grant(networkScope,{canRecord:0,canEdit:0,canApprove:0});
+  assert.equal(policy.isProtectedAccessScope(scope),true);
+  assert.equal(policy.isProtectedAccessScope(networkScope),true);
+  assert.deepEqual(policy.scopeFields(networkScope),['canView']);
+  const packingScope=jk4AccessNames.warehousePackingLegacyMovementScope,packingRow=grant(packingScope,{canEdit:0,canApprove:0});
+  assert.deepEqual(policy.scopeFields(packingScope),['canView','canRecord']);
+  assert.deepEqual(policy.scopeFields(scope),['canView','canRecord','canEdit']);
+  assert.equal(policy.permissionAllows({roleTitle:peer.roleTitle,permissions:policy.resolveAccess(peer.roleTitle,[grant('warehouse')],[row])},scope,'edit'),false);
+  const snapshot=await f.access.readDetailedAccess(f.owner,'user',peer.id);
+  await assert.rejects(f.access.saveDetailedAccess(f.owner,{kind:'user',id:peer.id,revision:snapshot.revision,rows:[row]}),/فقط از طریق نقش/);
+  const role=await f.access.readDetailedAccess(f.owner,'role',peer.roleTitle);
+  const rows=[...role.rows.filter(r=>r.viewId!=='warehouse'),grant('warehouse'),row,networkRow,packingRow];
+  await f.access.saveDetailedAccess(f.owner,{kind:'role',id:peer.roleTitle,revision:role.revision,rows});
+  const granted=await f.user(peer.id);
+  assert.equal(await f.auth.hasRolePermission(granted,networkScope,'view'),true);
+  assert.equal(await f.auth.hasRolePermission(granted,packingScope,'record'),true);
+  assert.equal(await f.auth.hasRolePermission(granted,packingScope,'edit'),false);
+  for(const op of ['record','edit','approve','delete','export','print'])assert.equal(await f.auth.hasRolePermission(granted,networkScope,op),false,op);
+  for(const op of ['view','record','edit'])assert.equal(await f.auth.hasRolePermission(granted,scope,op),true,op);
+  for(const op of ['approve','delete','export','print'])assert.equal(await f.auth.hasRolePermission(granted,scope,op),false,op);
+  const noEdit=policy.resolveAccess(peer.roleTitle,[grant('warehouse',{canEdit:0}),row]);
+  assert.equal(policy.permissionAllows({roleTitle:peer.roleTitle,permissions:noEdit},scope,'edit'),false);
+  await f.access.saveDetailedAccess(f.owner,{kind:'user',id:peer.id,revision:snapshot.revision,rows:[{...row,canView:0}]});
+  assert.equal(await f.auth.hasRolePermission(await f.user(peer.id),scope,'view'),false);
+ }finally{f.sql.close();}
+});
 test('manager daily log is an independent owner-delegated read-only capability',async()=>{
  const f=await fixture();try{
   const scope=policy.managerDailyLogScope,peer=await f.user('peer');

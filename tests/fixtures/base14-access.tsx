@@ -9,7 +9,10 @@ const protectedMode=new URLSearchParams(location.search).has('protected');
 const roleTitle=userMode?'کمک‌سرپرست تولید':'نقش آزمون';
 const baseline=userMode?resolveAccess(roleTitle,[{viewId:'forms',canView:1,canRecord:1,canEdit:1,canApprove:0}]):[];
 if(userMode)rows=[];
-if(protectedMode)rows.push({viewId:'factory-manager',canView:1,canRecord:0,canEdit:0,canApprove:0,canDelete:0,canExport:0,canPrint:0});
+if(protectedMode&&!userMode)rows.push(
+ {viewId:'factory-manager',canView:1,canRecord:0,canEdit:0,canApprove:0,canDelete:0,canExport:0,canPrint:0},
+ {viewId:'warehouse',canView:1,canRecord:1,canEdit:1,canApprove:0,canDelete:0,canExport:0,canPrint:0},
+ {viewId:'warehouse:manage-settings',canView:1,canRecord:1,canEdit:1,canApprove:0,canDelete:0,canExport:0,canPrint:0});
 (window as any).base14Saves=[];
 window.fetch=async(_url,init)=>{
  if(init?.method==='POST'){const body=JSON.parse(String(init.body));(window as any).base14Saves.push(body);rows=body.rows;revision++;}

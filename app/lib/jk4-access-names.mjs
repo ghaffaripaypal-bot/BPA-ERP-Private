@@ -24,6 +24,20 @@ export const materialsCustodyScope = 'warehouse:custody-materials';
 export const materialsCustodyLabel = 'مسئولیت انبار مواد و محصول';
 export const materialsCustodyWarehouses = Object.freeze(['WH-RAW', 'WH-CONS', 'WH-LABEL', 'WH-MILL', 'WH-SCRAP', 'WH-FP', 'WH-FIN']);
 export const materialsKeeperSourceRole = 'سرپرست انبارها';
+export const warehouseManageSettingsScope = 'warehouse:manage-settings';
+export const warehouseManageSettingsLabel = 'مدیریت انبارهای مجاز';
+export const warehouseExistingNetworkReadScope = 'warehouse:existing-network-read';
+export const warehouseExistingNetworkReadLabel = 'مشاهدهٔ انبارهای شبکهٔ موجود';
+export const warehousePackingLegacyMovementScope = 'warehouse:packing-legacy-movement';
+export const warehousePackingLegacyMovementLabel = 'ورود و خروج دستی انبار قدیمی بسته‌بندی';
+export const warehousePackingLegacyMovementId = 'WHS-AD3F0D38';
+export const warehouseExistingNetworkReadIds = Object.freeze([
+  warehousePackingLegacyMovementId, // PACKING
+  'WHS-WH-ASSEMBLY',               // WH-ASSEMBLY
+  'WHS-WH-INJECTION',               // WH-INJECTION
+  'WHS-CDF2A3F3',                  // WH01
+  'WHS-C4C696AA',                  // WHCNS
+]);
 
 /** Physical packaging masters (WH-PACK, PACKING). Current keeper is «مسئول واحد بسته‌بندی». */
 export const packagingKeeperRole = 'انباردار بسته‌بندی';
@@ -83,6 +97,9 @@ export const provisionalAccessNames = {
     {scope: factoryManagerScope, label: factoryManagerLabel, grant: 'قدرت‌های سابق isProductionManager', roles: [factoryManagerRole, 'ممیز جامع سامانه'], holders: 'usr-milad-zamani via auditor role; factory-manager role has no user'},
     {scope: cleanroomCustodyScope, label: cleanroomCustodyLabel, grant: 'مسئولیت WH-CLEAN', roles: [cleanroomKeeperRole], holders: 'usr-vahedi پس از انتقال نقش'},
     {scope: materialsCustodyScope, label: materialsCustodyLabel, grant: 'مسئولیت WH-RAW/CONS/LABEL/MILL/SCRAP/FP', roles: [materialsKeeperRole], holders: 'usr-ghavamzadeh پس از انتقال نقش'},
+    {scope: warehouseManageSettingsScope, label: warehouseManageSettingsLabel, grant: 'مدیریت انبار در محدودهٔ دسترسی ثبت‌شده', roles: [materialsKeeperRole], holders: 'usr-ghavamzadeh پس از انتقال نقش'},
+    {scope: warehouseExistingNetworkReadScope, label: warehouseExistingNetworkReadLabel, grant: 'مشاهدهٔ انبارهای پیشین بدون اختیار گردش', roles: [materialsKeeperRole], holders: 'usr-ghavamzadeh پس از انتقال نقش'},
+    {scope: warehousePackingLegacyMovementScope, label: warehousePackingLegacyMovementLabel, grant: 'ثبت ورود و خروج دستی PACKING', roles: [materialsKeeperRole], holders: 'usr-ghavamzadeh پس از انتقال نقش'},
     {scope: packagingCustodyScope, label: 'مسئولیت دریافت بسته‌بندی', grant: 'مسئولیت WH-PACK و PACKING', roles: [packagingKeeperRole], holders: 'usr-danesh پس از انتقال نقش'},
     {scope: assemblyCustodyScope, label: assemblyCustodyLabel, grant: 'مسئولیت WH-ASSEMBLY', roles: [assemblyCustodyRole], holders: 'usr-yazdan (عنوان نقش عوض نمی‌شود)'},
   ],
