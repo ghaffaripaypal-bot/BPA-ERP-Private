@@ -493,6 +493,7 @@ export function WarehouseView({
   const canManageAccess = permissionAllows(currentUser,'warehouse:access','edit') &&
     (permissions.accessManageIds?.includes(accessWarehouseId) ??
       (canManageWarehouse(accessWarehouseId) && (!permissions.settingsIds || accessWarehouses.find(w=>w.id===accessWarehouseId)?.keeperUserId===currentUser.id)));
+  const canRevokeAccess = permissionAllows(currentUser,'warehouse:access','delete');
   const [accessUserId, setAccessUserId] = useDraftState("warehouse:access","userId","");
   const [accessLevel, setAccessLevel] = useDraftState("warehouse:access","level","view");
 
@@ -1491,7 +1492,8 @@ export function WarehouseView({
                             >
                               انتخاب / ویرایش
                             </button>
-                            {canManageWarehouse(warehouse.id) && (!permissions.settingsIds || warehouse.keeperUserId===currentUser.id) && Boolean(warehouse.isActive) && (
+                            {canManageWarehouse(warehouse.id) && permissionAllows(currentUser,'warehouse:define','delete') &&
+                              (!permissions.settingsIds || warehouse.keeperUserId===currentUser.id) && Boolean(warehouse.isActive) && (
                               <button
                                 type="button"
                                 className="row-delete"
@@ -1882,13 +1884,13 @@ export function WarehouseView({
                             >
                               ویرایش
                             </button>
-                            <button
+                            {canRevokeAccess && <button
                               type="button"
                               className="row-delete"
                               onClick={() => void removeAccess(access)}
                             >
                               لغو دسترسی
-                            </button>
+                            </button>}
                           </div> : 'فقط مشاهده'}
                         </td>
                       </tr>
@@ -2027,7 +2029,7 @@ export function WarehouseView({
                                 ? "row-delete"
                                 : "secondary small-action"
                             }
-                            disabled={!canManageCatalog(item.id)}
+                            disabled={!canManageCatalog(item.id) || (Boolean(item.isActive)&&!permissionAllows(currentUser,'warehouse:catalog','delete'))}
                             onClick={() => void toggleCatalogItem(item)}
                           >
                             {item.isActive ? "غیرفعال" : "فعال"}

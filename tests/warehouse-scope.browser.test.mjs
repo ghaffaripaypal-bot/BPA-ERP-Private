@@ -30,6 +30,7 @@ test('warehouse settings and the historic PACKING movement only surface their au
   const outside=p.getByRole('row').filter({hasText:'کلین‌روم آزمایشی'});
   assert.equal(await mine.getByRole('button',{name:'انتخاب / ویرایش'}).isEnabled(),true);
   assert.equal(await outside.getByRole('button',{name:'انتخاب / ویرایش'}).isEnabled(),false);
+  assert.equal(await mine.getByRole('button',{name:'بایگانی'}).count(),0);
   await section('in');
   const ware=p.locator('select[name="warehouseId"]');
   await ware.locator('option[value="P"]').waitFor({state:'attached'});
@@ -43,6 +44,9 @@ test('warehouse settings and the historic PACKING movement only surface their au
   await addGrant.waitFor();
   await access.selectOption('P');
   await addGrant.waitFor();
+  const peer=p.getByRole('row').filter({hasText:'همکار آزمایشی'});
+  await peer.getByRole('button',{name:'ویرایش',exact:true}).waitFor();
+  assert.equal(await peer.getByRole('button',{name:'لغو دسترسی'}).count(),0);
   await access.selectOption('B');
   await addGrant.waitFor({state:'detached'});
 });
