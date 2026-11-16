@@ -31,6 +31,7 @@ export function FormDraftProvider({userId,children}:{userId:string;children:Reac
 function useStore(id:string){const registry=useContext(UserDrafts),inherited=useContext(FormScope);const resolved=id||inherited;return registry&&resolved?registry.store(resolved):null;}
 export function useDraftCommitter(){const registry=useContext(UserDrafts);return useCallback((id:string)=>registry?.store(id).commit(),[registry]);}
 export function useFormDraftId(){return useContext(FormScope);}
+export function useFormDraftOwner(){return useContext(UserDrafts)?.userId||'';}
 export function useDraftState<T>(draftId:string,field:string,initial:T|(()=>T)):[T,Dispatch<SetStateAction<T>>] {
  const store=useStore(draftId),base=useMemo(()=>{store?.beginField(field);return typeof initial==='function'?(initial as ()=>T)():initial;},[store,field]),[local,setFallback]=useState(base),fallback=store?base:local;
  useSyncExternalStore(store?.subscribe||emptySubscribe,store?.version||zero,zero);

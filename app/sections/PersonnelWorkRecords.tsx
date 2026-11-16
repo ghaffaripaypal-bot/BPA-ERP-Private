@@ -1,6 +1,6 @@
 'use client';
 import {markFormCommitted} from '../lib/form-draft-events.mjs';
-import {DraftForm,useDraftActions,useDraftState} from "../components/FormDraft";
+import {DraftForm,useDraftActions,useDraftState,useFormDraftOwner} from "../components/FormDraft";
 import {createPortal} from 'react-dom';
 import {useEffect,useRef,useState,type ComponentType,type FormEvent} from 'react';
 import {Time24Picker} from '../components/Time24Picker';
@@ -8,8 +8,10 @@ import {SortableTable} from '../components/SortableTable';
 import {deadlineFetch} from '../lib/injection-plan-client.mjs';
 import {displayDigits} from '../lib/display-format.mjs';
 import {payloadHash} from '../lib/operation-payload.mjs';
+import {claimPersonnelGroupDraft,finishPersonnelGroupDraft,getPersonnelGroupDraft} from '../lib/personnel-group-draft.mjs';
 type WorkRow={id:string;personnelId:string;personnelName:string;workType:string;workDate:string;startTime:string;endTime:string;minutes:number;notes:string;createdByName:string;revision:string};
 type Data={missionPersonnel?:{id:string;personnelNo:string;fullName:string}[];personnel:{id:string;personnelNo:string;fullName:string}[];rows:WorkRow[];permissions:{canRecord:boolean;canEdit:boolean;canRecordMission:boolean}};
+type GroupDraft={id:string;attempt:{key:string;hash:string}|null};
 const empty:Data={personnel:[],rows:[],permissions:{canRecord:false,canEdit:false,canRecordMission:false}};
 const newWorkDraft='personnel-work-new';
 const timed=(input:RequestInfo|URL,init?:RequestInit)=>deadlineFetch(fetch,20000,'پاسخ ثبت کارکرد در ۲۰ ثانیه دریافت نشد؛ سوابق را بررسی و سپس دوباره تلاش کنید.')(input,init);
@@ -19,18 +21,31 @@ export function PersonnelWorkRecords({DatePicker}:{DatePicker:ComponentType<any>
  const [newWorkType,setNewWorkType]=useDraftState(newWorkDraft, "newWorkType", 'overtime'),[editWorkType,setEditWorkType]=useDraftState(`personnel-work-edit:${selected?.id||"new"}`, "editWorkType", selected?.workType||'overtime');
  const [groupMode,setGroupMode]=useDraftState(newWorkDraft,'groupMode',false);
  const [groupPeople,setGroupPeople]=useDraftState<string[]>(newWorkDraft,'groupPeople',[]);
- const [groupAttempt,setGroupAttempt]=useDraftState<{key:string;hash:string}|null>(newWorkDraft,'groupAttempt',null);
+ const [groupDraftId,setGroupDraftId]=useDraftState(newWorkDraft,'groupDraftId','');
+ const [sharedGroup,setSharedGroup]=useState<GroupDraft|null>(null),[groupStorageError,setGroupStorageError]=useState(false);
+ const groupOwner=useFormDraftOwner();
+ const groupAttempt=sharedGroup&&(!groupDraftId||groupDraftId===sharedGroup.id)?sharedGroup.attempt:null;
  const {hydrating:restoringDraft}=useDraftActions(newWorkDraft);
  const groupAvailable=newWorkType==='overtime'&&data.personnel.length>1;
  const group=groupAvailable&&groupMode;
  const key=useRef(crypto.randomUUID()),submittingWork=useRef(false),newWorkForm=useRef<HTMLFormElement>(null),editForm=useRef<HTMLFormElement>(null),busy=useRef(false);busy.current=saving;
  const load=async()=>{setLoading(true);try{const r=await timed('/api/payroll?scope=work',{cache:'no-store'}),d=await r.json();if(!r.ok)throw Error(d.error||'دریافت کارکرد انجام نشد.');setData(d);}catch(e){setError(e instanceof Error?e.message:'دریافت کارکرد انجام نشد.');}finally{setLoading(false);}};
  useEffect(()=>{void load();},[]);
+ useEffect(()=>{
+  if(!groupOwner||!data.permissions.canRecord)return;
+  const form=newWorkForm.current;let active=true;
+  const refresh=()=>{void getPersonnelGroupDraft(groupOwner).then(draft=>{if(active)setSharedGroup(draft);}).catch(()=>{if(active)setGroupStorageError(true);});};
+  refresh();form?.addEventListener('bpa:form-draft-cleared',refresh);
+  return()=>{active=false;form?.removeEventListener('bpa:form-draft-cleared',refresh);};
+ },[groupOwner,data.permissions.canRecord]);
+ useEffect(()=>{
+  if(groupMode&&sharedGroup&&!groupDraftId&&!restoringDraft)setGroupDraftId(sharedGroup.id);
+ },[groupMode,groupDraftId,sharedGroup,restoringDraft,setGroupDraftId]);
  useEffect(()=>{if(!selected)return;const previous=document.activeElement as HTMLElement|null,overflow=document.body.style.overflow;document.body.style.overflow='hidden';editForm.current?.querySelector<HTMLElement>('h2')?.focus();
   const handler=(e:KeyboardEvent)=>{if(e.key==='Escape'&&!busy.current)setSelected(null);if(e.key==='Tab'){const fields=Array.from(editForm.current?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled)')||[]).filter(el=>el.getClientRects().length),first=fields[0],last=fields.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}};document.addEventListener('keydown',handler);return()=>{document.removeEventListener('keydown',handler);document.body.style.overflow=overflow;if(previous?.isConnected)previous.focus();};
  },[selected]);
  const finishWork=(form:HTMLFormElement,count?:number)=>{
-  key.current=crypto.randomUUID();markFormCommitted(form);setGroupAttempt(null);form.reset();setNewWorkType('overtime');setGroupPeople([]);setGroupMode(false);
+  key.current=crypto.randomUUID();markFormCommitted(form);setGroupDraftId('');form.reset();setNewWorkType('overtime');setGroupPeople([]);setGroupMode(false);
   form.dispatchEvent(new Event('bpa:form-saved',{bubbles:true}));
   setMessage(count===undefined?'کارکرد با نام ثبت‌کننده ذخیره شد.':`اضافه‌کاری ${displayDigits(String(count))} نفر ثبت شد.`);
  };
@@ -42,26 +57,30 @@ export function PersonnelWorkRecords({DatePicker}:{DatePicker:ComponentType<any>
   const form=e.currentTarget,fields=Object.fromEntries(new FormData(form));
   try{
    const payload={...fields,...(group?{action:'save-work-group',personnelIds:[...groupPeople].sort()}:{action:'save-work'})};
-   let requestKey=key.current;
+   let requestKey=key.current,issuedDraftId='',firstAttempt=false;
    if(group){
+    if(!sharedGroup)throw Error('ذخیرهٔ ایمن پیش‌نویس گروهی در مرورگر در دسترس نیست.');
+    issuedDraftId=groupDraftId||sharedGroup.id;
     const hash=await payloadHash(payload);
-    if(groupAttempt&&groupAttempt.hash!==hash)throw Error('افراد، ساعت یا شرح نسبت به ثبت قبلی تغییر کرده است. ابتدا نتیجهٔ ثبت گروهی قبلی را بررسی کنید.');
-    requestKey=groupAttempt?.key||crypto.randomUUID();
-    if(!groupAttempt)setGroupAttempt({key:requestKey,hash});
+    const claim=await claimPersonnelGroupDraft(groupOwner,issuedDraftId,hash);
+    setSharedGroup(claim.draft);setGroupDraftId(issuedDraftId);
+    if(claim.error)throw Error(claim.error);
+    requestKey=claim.draft.attempt.key;firstAttempt=Boolean(claim.created);
    }
    const r=await timed('/api/payroll?scope=work',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,requestKey})}),d=await r.json();
    if(!r.ok){
-    if(group&&!groupAttempt&&r.status===400)setGroupAttempt(null);
+    if(group&&firstAttempt&&r.status===400)setSharedGroup(await finishPersonnelGroupDraft(groupOwner,issuedDraftId,requestKey,false));
     throw Error(d.error||'کارکرد ثبت نشد.');
    }
    if(group&&(!Array.isArray(d?.rows)||d.groupReceipt?.status!=='committed'||d.groupReceipt.count!==groupPeople.length))throw Error('پاسخ کامل ثبت گروهی دریافت نشد؛ نتیجهٔ ثبت قبلی را بررسی کنید.');
+   if(group)setSharedGroup(await finishPersonnelGroupDraft(groupOwner,issuedDraftId,requestKey,true));
    setData(d);finishWork(form,group?groupPeople.length:undefined);
   }catch(e){setError(e instanceof Error?e.message:'کارکرد ثبت نشد.');}
   finally{submittingWork.current=false;setSaving(false);}
  };
  const recoverGroup=async()=>{
   const form=newWorkForm.current;
-  if(!groupAttempt||!form||saving||submittingWork.current)return;
+  if(!groupAttempt||!sharedGroup||!form||saving||submittingWork.current)return;
   submittingWork.current=true;setSaving(true);setError('');
   try{
    const response=await timed('/api/payroll?scope=work&groupRequestKey='+encodeURIComponent(groupAttempt.key),{cache:'no-store'});
@@ -70,6 +89,7 @@ export function PersonnelWorkRecords({DatePicker}:{DatePicker:ComponentType<any>
    if(!response.ok)throw Error(body.error||'بررسی رسید ثبت گروهی انجام نشد.');
    const receipt=body?.groupReceipt;
    if(receipt?.status!=='committed'||!Number.isInteger(receipt.count)||receipt.count<=0)throw Error('رسید ثبت گروهی کامل نیست.');
+   setSharedGroup(await finishPersonnelGroupDraft(groupOwner,sharedGroup.id,groupAttempt.key,true));
    finishWork(form,receipt.count);
    await load();
   }catch(e){setError(e instanceof Error?e.message:'بررسی رسید ثبت گروهی انجام نشد.');}
@@ -82,7 +102,7 @@ export function PersonnelWorkRecords({DatePicker}:{DatePicker:ComponentType<any>
  const rows=data.rows.filter(row=>`${row.personnelName} ${row.workDate} ${row.notes} ${row.createdByName}`.includes(query));
  return <section className="panel"><h2>{data.permissions.canRecordMission?'اضافه‌کاری و مأموریت کاری':'اضافه‌کاری'}</h2><p className="form-hint">ثبت مستقیم ساعت و شرح کار برای خودتان و نیروهای مجاز؛ ثبت‌ها برای رستمی قابل مشاهده‌اند.</p>
  {loading&&<p role="status">در حال دریافت کارکرد…</p>}{!loading&&!data.permissions.canRecord&&<p>برای ثبت شخصی، حساب باید به پروندهٔ پرسنلی شما متصل باشد.</p>}
- {data.permissions.canRecord&&<DraftForm draftId={newWorkDraft} ref={newWorkForm} onSubmit={save}><fieldset disabled={saving||restoringDraft}>{groupAvailable&&<label><input type="checkbox" checked={groupMode} onChange={e=>setGroupMode(e.target.checked)}/> ثبت اضافه‌کاری گروهی</label>}{fields()}<button type="submit" className="primary" disabled={saving||restoringDraft||(group&&!groupPeople.length)}>{saving?'در حال ثبت…':'ثبت کارکرد'}</button>{groupAttempt&&<div><button type="button" className="secondary" onClick={()=>void recoverGroup()}>بررسی نتیجهٔ ثبت گروهی قبلی</button><p className="form-hint">پیش از پاک کردن پیش‌نویس، رسید را بررسی کنید. پاک کردن پیش‌نویس عملیات ثبت‌شده را لغو نمی‌کند.</p></div>}</fieldset></DraftForm>}
+ {data.permissions.canRecord&&<DraftForm draftId={newWorkDraft} ref={newWorkForm} onSubmit={save}><fieldset disabled={saving||restoringDraft}>{groupAvailable&&<label><input type="checkbox" checked={groupMode} disabled={!sharedGroup} onChange={e=>{setGroupMode(e.target.checked);if(e.target.checked&&!groupDraftId&&sharedGroup)setGroupDraftId(sharedGroup.id);}}/> ثبت اضافه‌کاری گروهی</label>}{groupAvailable&&groupStorageError&&<p className="form-hint">ذخیرهٔ ایمن پیش‌نویس گروهی در این مرورگر در دسترس نیست.</p>}{fields()}<button type="submit" className="primary" disabled={saving||restoringDraft||(group&&(!sharedGroup||!groupPeople.length))}>{saving?'در حال ثبت…':'ثبت کارکرد'}</button>{groupAttempt&&<div><button type="button" className="secondary" onClick={()=>void recoverGroup()}>بررسی نتیجهٔ ثبت گروهی قبلی</button><p className="form-hint">پیش از پاک کردن پیش‌نویس، رسید را بررسی کنید. پاک کردن پیش‌نویس عملیات ثبت‌شده را لغو نمی‌کند.</p></div>}</fieldset></DraftForm>}
  {error&&<p role="alert" className="form-error">{error}<button type="button" onClick={()=>void load()}>دریافت دوباره</button></p>}{message&&<p role="status">{message}</p>}
  <label>جست‌وجوی کارکرد<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label><div className="table-wrap"><SortableTable className="mobile-card-table"><thead><tr><th>ردیف</th><th>پرسنل</th><th>تاریخ</th><th>نوع</th><th>ساعت</th><th>مدت</th><th>شرح</th><th>ثبت‌کننده</th>{data.permissions.canEdit&&<th>اصلاح</th>}</tr></thead><tbody>{rows.map((r,i)=><tr key={r.id}><td data-label="ردیف">{(i+1).toLocaleString('fa-IR')}</td><td data-label="پرسنل">{r.personnelName}</td><td data-label="تاریخ">{displayDigits(r.workDate)}</td><td data-label="نوع">{r.workType==='mission'?'مأموریت':'اضافه‌کاری'}</td><td data-label="ساعت">{displayDigits(r.startTime)} تا {displayDigits(r.endTime)}</td><td data-label="مدت">{r.minutes.toLocaleString('fa-IR')} دقیقه</td><td data-label="شرح">{r.notes}</td><td data-label="ثبت‌کننده">{r.createdByName}</td>{data.permissions.canEdit&&<td data-label="اصلاح"><button type="button" className="row-edit" disabled={!r.revision||saving} onClick={()=>{setEditError('');setSelected(r);}}>ویرایش کارکرد</button></td>}</tr>)}</tbody></SortableTable></div>
  {selected&&createPortal(<div className="production-edit-overlay" role="dialog" aria-modal="true" aria-label="ویرایش کارکرد"><DraftForm draftId={`personnel-work-edit:${selected.id}`} key={selected.id+selected.revision} ref={editForm} className="panel production-edit-dialog" onSubmit={update}><h2 tabIndex={-1}>ویرایش کارکرد</h2><p className="form-hint">علت اصلاح همراه با مقادیر قبل و بعد، نام و زمان ویرایش‌کننده در سابقه ثبت می‌شود.</p><fieldset disabled={saving||!data.permissions.canEdit}>{fields(selected)}<label>علت اصلاح<textarea aria-label="علت اصلاح" name="reason" required minLength={5} maxLength={1000}/></label></fieldset>{editError&&<p role="alert" className="form-error">{editError}</p>}<div className="form-actions"><button className="primary" type="submit" disabled={saving||!data.permissions.canEdit}>{saving?'در حال ذخیره…':'ذخیره با سابقه'}</button><button className="secondary" type="button" disabled={saving} onClick={()=>setSelected(null)}>انصراف</button></div></DraftForm></div>,document.body)}
