@@ -206,6 +206,7 @@ export function ProductionOrdersView({
   onOpenProduction?: (orderId: string) => void;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
+  const orderFormRef=useRef<HTMLFormElement>(null);
   const activePlans = plans.filter((plan) => plan.status === "active");
   const [selectedPlanId, setSelectedPlanId] = useDraftState('production-order', "selectedPlanId", "");
   const [selectedBomRevisionId, setSelectedBomRevisionId] = useDraftState('production-order', "selectedBomRevisionId", "");
@@ -259,7 +260,7 @@ export function ProductionOrdersView({
           : "";
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (loading || loadError) return;
+    if (loading || loadError || saving) return;
     if (!selectedPlan) { setError("ابتدا برنامه ماهانه را انتخاب کنید."); return; }
     if (!selectedBomRevision) { setError("BOM مصرفی معتبر را از فهرست فعلی انتخاب کنید."); return; }
     setSaving(true);
@@ -268,8 +269,9 @@ export function ProductionOrdersView({
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     try {
-      const response = await fetch("/api/production-orders", {
+      const response = await operationFetch("/api/production-orders", {
         method: "POST",
+        signal: AbortSignal.timeout(20000),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           planId: selectedPlan?.id,
@@ -280,7 +282,7 @@ export function ProductionOrdersView({
           responsibleName: form.get("responsibleName"),
           notes: form.get("notes"),
         }),
-      });
+      },currentUser.id);
       const data = (await response.json()) as {
         order?: ProductionOrder;
         error?: string;
@@ -367,8 +369,15 @@ export function ProductionOrdersView({
           {canCreate ? "کارپوشه PPC" : "کارپوشه مجری"}
         </span>
       </div>
+      {canCreate && <OperationRecovery endpoint="/api/production-orders" userId={currentUser.id} title="نتیجهٔ ابلاغ قبلی" onResolved={async (result)=>{
+        if(result.status!=='committed')return;
+        const form=orderFormRef.current;
+        if(form){markFormCommitted(form);form.reset();}
+        setSelectedBomRevisionId('');setError('');
+        await onChanged();
+      }}/>}
       {canCreate && (
-        <DraftForm draftId={'production-order'} className="panel production-plan-form" onSubmit={submit}>
+        <DraftForm ref={orderFormRef} draftId={'production-order'} className="panel production-plan-form" onSubmit={submit}>
           <div className="panel-head">
             <div>
               <h3>خردکردن و ابلاغ برنامه</h3>

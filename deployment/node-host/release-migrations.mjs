@@ -45,6 +45,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0125-injection-material-allocations',file:'0125_injection_material_allocations.sql',mode:'publisher'},
  {id:'0126-injection-plan-successions',file:'0126_injection_plan_successions.sql',mode:'publisher'},
  {id:'0127-injection-workflow-program-links',file:'0127_injection_workflow_program_links.sql',mode:'publisher'},
+ {id:'0130-production-shared-pool',file:'0130_production_shared_pool.sql',mode:'publisher'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 async function apply(database,migrations,sqlDirectory=defaultDirectory){

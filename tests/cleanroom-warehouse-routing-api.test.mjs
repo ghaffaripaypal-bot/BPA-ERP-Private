@@ -4,8 +4,8 @@ import {readFileSync,readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import ts from 'typescript';
 const root=new URL('../',import.meta.url),data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
-let db,actor,writes=0,denied="";
-const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)??null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){writes++;return db.prepare(sql).run(...args);}};},async batch(items){db.exec('BEGIN');try{for(const s of items)await (/^\s*(SELECT|PRAGMA)/.test(s.sql)?s.all():s.run());db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}}};
+let db,actor,beforeDispatchCommit,writes=0,denied="";
+const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)??null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){writes++;return db.prepare(sql).run(...args);}};},async batch(items){if(beforeDispatchCommit&&items.some(item=>item.sql.includes('TRANSFER_DISPATCH_CONFLICT'))){const hook=beforeDispatchCommit;beforeDispatchCommit=null;await hook();}db.exec('BEGIN');try{for(const s of items)await (/^\s*(SELECT|PRAGMA)/.test(s.sql)?s.all():s.run());db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}}};
 globalThis.__crCustody={adapter,get user(){return actor;},allow(v,a){return `${v}:${a}`!==denied;}};
 
 const auth=data('export const requireSessionUser=async()=>globalThis.__crCustody.user;export const requireRolePermission=async(u,v,a)=>{if(!globalThis.__crCustody.allow(v,a))throw new Error("ROLE_PERMISSION_DENIED")};export const hasRolePermission=async(u,v,a)=>globalThis.__crCustody.allow(v,a);export const isProductionManager=u=>u.id==="manager";');
@@ -28,3 +28,21 @@ test('rejected QC transfer remains receivable by authorized Vahedi',async()=>{fi
 test('warehouse bootstrap creates a missing cleanroom master only for active Vahedi',async()=>{fixture();db.exec("DELETE FROM inventory_items WHERE warehouse_id='clean';DELETE FROM warehouses WHERE code='WH-CLEAN'");actor={id:'manager',roleTitle:'مدیر تولید',displayName:'مدیر'};await post(api,{action:'set-reorder'});assert.equal(db.prepare("SELECT keeper_user_id id FROM warehouses WHERE code='WH-CLEAN'").get()?.id,'usr-vahedi');db.exec("DELETE FROM warehouses WHERE code='WH-CLEAN';UPDATE factory_users SET is_active=0 WHERE id='usr-vahedi'");await post(api,{action:'set-reorder'});assert.equal(db.prepare("SELECT id FROM warehouses WHERE code='WH-CLEAN'").get(),undefined);});
 
 test('approved quality receipt into cleanroom denies Ghavam and admits active Vahedi without changing QC',async()=>{fixture();db.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('CAT-PART','TEST-PART','قطعه','عدد')");db.exec(`INSERT INTO quality_releases(id,release_no,source_type,source_record_id,item_name,unit,quantity,lot_number,target_warehouse_id,status,created_by_user_id,created_by_name) VALUES('quality','QR-1','production','source','قطعه','عدد',6,'L2','clean','qc_approved','qc','کیفیت')`);actor={id:'usr-ghavamzadeh',roleTitle:'سرپرست انبارها',displayName:'قوام'};assert.equal((await post(quality,{action:'receive',id:'quality'})).status,403);actor={id:'usr-vahedi',roleTitle:'برنامه‌ریزی',displayName:'واحدی'};const response=await post(quality,{action:'receive',id:'quality'});assert.equal(response.status,200,await response.text());assert.equal(db.prepare("SELECT status FROM quality_releases WHERE id='quality'").get().status,'received');assert.equal(db.prepare("SELECT current_qty n FROM inventory_items WHERE warehouse_id='clean' AND lot_number='L2'").get().n,6);});
+
+test('independent warehouse dispatches cannot spend the same Lot twice',async()=>{
+ fixture();
+ const create={action:'create',sourceWarehouseId:'clean',targetWarehouseId:'assembly',itemId:'stock',quantity:70,movementDate:'1405/08/01'};
+ const first=await post(transfers,create),second=await post(transfers,create);
+ assert.equal(first.status,200,await first.clone().text());assert.equal(second.status,200,await second.clone().text());
+ const id1=(await first.json()).documentId,id2=(await second.json()).documentId;
+ const dispatch=id=>post(transfers,{action:'dispatch',id,movementDate:'1405/08/01'});
+ let winner;
+ beforeDispatchCommit=async()=>{winner=await dispatch(id2);};
+ const loser=await dispatch(id1);
+ assert.equal(winner?.status,200,winner&&await winner.text());
+ assert.equal(loser.status,409,await loser.text());
+ assert.equal((await dispatch(id2)).status,400);
+ assert.equal(db.prepare("SELECT current_qty n FROM inventory_items WHERE id='stock'").get().n,30);
+ assert.deepEqual(db.prepare("SELECT movement_type,quantity,lot_number FROM inventory_movements").all().map(r=>[r.movement_type,r.quantity,r.lot_number]),[['out',70,'L1']]);
+ assert.equal(db.prepare("SELECT status FROM warehouse_transfers WHERE id=?").get(id1).status,'requested');
+});

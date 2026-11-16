@@ -1,7 +1,8 @@
 import {cartonWarehouseCustody,physicalPackagingCustody} from '../../lib/packaging-custody.mjs';
 import {getD1} from "../../../db";
-import {requireSessionUser, requireRolePermission,hasRolePermission} from "../../../db/auth";
+import {requireSessionUser, requireRolePermission,hasRolePermission,isProductionPlanner} from "../../../db/auth";
 import {purchaseActionStage,purchaseStageAssigned,purchaseStageAllowsAsync} from '../../lib/purchase-stage-access.mjs';
+import {canReadMonthlyPlan} from '../../lib/monthly-plan-policy.mjs';
 import {operationScopeDefinition} from "../../lib/operation-scopes.mjs";
 import {canManageCleanroomCustody} from '../../lib/cleanroom-custody.mjs';
 import {cancelOperation, readOperation, operationErrorResponse} from "../../lib/operation-state.mjs";
@@ -14,6 +15,7 @@ async function handle(request: Request, cancel: boolean) {
     const definition = operationScopeDefinition(scope);
     if (!definition || !/^[a-zA-Z0-9-]{16,80}$/.test(key) || !/^[a-f0-9]{64}$/.test(hash)) return Response.json({error:'شناسه درخواست معتبر نیست.'},{status:400});
     await requireRolePermission(user, definition.view, 'view');
+    if(scope==='production-order:create'&&(!isProductionPlanner(user)||!canReadMonthlyPlan(user)))throw Error('ROLE_PERMISSION_DENIED');
     if(scope==='cleanroom:return'){
       await requireRolePermission(user,'cleanroom-requests','approve');
       if(!await canManageCleanroomCustody(getD1(),user))throw Error('ROLE_PERMISSION_DENIED');

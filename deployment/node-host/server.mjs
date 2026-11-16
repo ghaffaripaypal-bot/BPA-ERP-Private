@@ -97,6 +97,8 @@ DB.database.transaction(()=>{
 // Historical BOM locks are additive; custody is deliberately publisher-only,
 // after a verified backup and a drained production maintenance interval.
 await applyAdditiveReleaseMigrations(DB.database);
+if(activated&&!DB.database.prepare("SELECT 1 FROM host_schema_updates WHERE id='0130-production-shared-pool'").get())
+ throw Error('PRODUCTION_SHARED_POOL_CUTOVER_REQUIRED');
 // Additive factory changes; no historical production or warehouse rows are rewritten.
 DB.database.transaction(()=>{
  const add=(table,name,definition)=>{if(!DB.database.prepare(`PRAGMA table_info(${table})`).all().some(c=>c.name===name))DB.database.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`);};

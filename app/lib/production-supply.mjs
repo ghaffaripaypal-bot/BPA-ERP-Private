@@ -1,3 +1,4 @@
+import {productionSupplyQueue} from './production-supply-priority.mjs';
 import {safeBomAmount} from './bom-amount.mjs';
 import {assemblyRouteOptions} from './assembly-flow.mjs';
 import {summarizeSupply} from './production-supply-summary.mjs';
@@ -108,10 +109,12 @@ export async function supplyForOrder(db,value,supplyOptions={}){
 /** @param {{orderId?:string,planId?:string,warehouseIds?:string[]|null,stockScope?:'operational'|'all-active'}} options */
 export async function productionSupplyProjection(db,options={}){
  const {orderId='',planId='',warehouseIds=null,stockScope='operational',cache=createSupplyReadCache()}=options;
- const ids=await all(db,"SELECT id FROM production_orders WHERE status='released' ORDER BY created_at,id"),virtualUsed=new Map(),result=[];
- for(const row of ids){const p=await supplyForOrder(db,row.id,{virtualUsed,warehouseIds,stockScope,cache});
-  for(const a of p.allocations){const own=Number(p.ownReservedByItemId?.get(a.itemId)||0),free=Math.max(0,a.quantity-own);virtualUsed.set(a.itemId,(virtualUsed.get(a.itemId)||0)+free);}result.push(p);
+ const revision=await cachedInstalled(db,cache)?await db.prepare('SELECT revision FROM production_supply_revision WHERE id=1').first():null;
+ const queue=await productionSupplyQueue(db),virtualUsed=new Map(),result=[];
+ for(const row of queue){const p=await supplyForOrder(db,row.id,{virtualUsed,warehouseIds,stockScope,cache});
+  for(const a of p.allocations){const own=Number(p.ownReservedByItemId?.get(a.itemId)||0),free=Math.max(0,a.quantity-own);virtualUsed.set(a.itemId,(virtualUsed.get(a.itemId)||0)+free);}result.push({...p,dueDate:row.dueDate,manualPriority:row.manualPriority,priorityRevision:row.priorityRevision});
  }
+ if(revision&&(await db.prepare('SELECT revision FROM production_supply_revision WHERE id=1').first()).revision!==revision.revision)throw Error('PRODUCTION_RESERVATION_CONFLICT');
  const selected=result.filter(p=>(!orderId||p.id===orderId)&&(!planId||p.planId===planId)),rows=summarizeSupply(selected);
  return{orders:selected,rows,issues:rows.issues,complete:rows.issues.length===0};
 }

@@ -6,7 +6,6 @@ import { AuthUser, isProductionManager, requireRolePermission, requireSessionUse
 import { isQaOwner } from "../../lib/qa-role.mjs";
 import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
 import {cancelCleanroomRemainder,CleanroomResolutionError} from '../../lib/cleanroom-resolution.mjs';
-import {transferReservedStockStatements} from '../../lib/production-supply.mjs';
 import {editCleanroomRequest,CleanroomEditError} from '../../lib/cleanroom-request-edit.mjs';
 import {assemblyPartReturnData,returnAssemblyPart,AssemblyPartReturnError,attachAssemblyPartReturns} from '../../lib/assembly-part-return.mjs';
 
@@ -378,7 +377,9 @@ export async function POST(request: Request) {
           JOIN inventory_items i ON i.id = ? WHERE l.id = ? AND l.delivered_qty = ?
           AND l.request_id = ? AND NOT EXISTS(SELECT 1 FROM cleanroom_material_request_omissions o WHERE o.line_id=l.id)
           AND r.status IN ('requested','partially_delivered') AND i.current_qty >= ?
-        ) THEN 1 ELSE json('CLEANROOM_DELIVERY_CONFLICT') END`).bind(item.id, line.id, line.deliveredQty, requestId, quantity));
+          AND i.warehouse_id=? AND i.catalog_item_id=? AND i.item_name=? AND i.unit=? AND i.lot_number=?
+        ) THEN 1 ELSE json('CLEANROOM_DELIVERY_CONFLICT') END`).bind(item.id, line.id, line.deliveredQty, requestId, quantity,
+          cleanroom.id,item.catalogItemId,item.itemName,item.unit,item.lotNumber));
         const assemblyItemId = `CRASM-${line.id}`;
         statements.push(
           d1.prepare(`INSERT INTO inventory_items (id, warehouse_id, catalog_item_id, item_name, item_category, unit, supplier, lot_number, current_qty, last_movement_at)
@@ -391,7 +392,6 @@ export async function POST(request: Request) {
               String(payload.deliveryDate || ""), current.requestNo, `ورود قطعات از کلین‌روم؛ ردیف ${line.id}`, user.id, user.displayName),
         );
         deliveredAny = true;
-        statements.push(...await transferReservedStockStatements(d1,{orderId:current.productionOrderId,itemId:item.id,destinationId:assemblyItemId,quantity,recordId:`CRDEL-${line.id}`,user,warehouseId:assembly.id,itemName:item.itemName,catalogItemId:item.catalogItemId,unit:item.unit}));
         statements.push(
           d1.prepare("UPDATE inventory_items SET current_qty = current_qty - ?, last_movement_at = ? WHERE id = ?").bind(quantity, String(payload.deliveryDate || ""), item.id),
           d1.prepare("UPDATE cleanroom_material_request_lines SET delivered_qty = delivered_qty + ?, inventory_item_id = ?, lot_number = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(quantity, item.id, item.lotNumber, line.id),

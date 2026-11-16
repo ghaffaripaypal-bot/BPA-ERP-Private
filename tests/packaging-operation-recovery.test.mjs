@@ -23,7 +23,7 @@ for(const [scope,warehouseId] of [['packaging:receive','WH-PACK'],['packaging:ca
    physicalPackagingCustody:async(_db,id)=>assigned&&id===actor.id?{id:'WH-PACK'}:null,
    cartonWarehouseCustody:async(_db,id)=>assigned&&id===actor.id?{id:'WH-FP'}:null,
   },
-  '../../lib/operation-scopes.mjs':{operationScopeDefinition},
+  '../../lib/monthly-plan-policy.mjs':{}, '../../lib/operation-scopes.mjs':{operationScopeDefinition},
   '../../lib/operation-state.mjs':{
    operationErrorResponse:()=>null,
    readOperation:async(_db,id)=>{operations.push(['read',id]);return {status:'committed'};},
