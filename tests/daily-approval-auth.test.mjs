@@ -4,6 +4,22 @@ import {dailyApprovalFixture} from './fixtures/daily-approval-auth-api.mjs';
 
 const approval={action:'approve',id:'DAILY-REPORT',requestId:'daily-real-auth-approval-0001'};
 
+test('two factory report recipients read submitted reports without taking over the owner workflow',async t=>{
+ const f=await dailyApprovalFixture({approval:1});t.after(()=>f.close());
+ const sql=f.db.database;
+ sql.exec("UPDATE factory_users SET role_title='مدیر کارخانه' WHERE id='DAILY-FOREIGN'; INSERT OR IGNORE INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES('ROLE-FACTORY-REPORT','مدیر کارخانه','daily-reports',1,1,0,0),('ROLE-FACTORY-COPY','مدیر کارخانه','daily-reports:receive-all',1,0,0,0); INSERT INTO factory_users(id,username,display_name,role_title,is_active) VALUES('DAILY-OTHER-MANAGER','daily-other-manager','Another manager','مدیر کارخانه',1); INSERT INTO app_sessions(id,user_id,expires_at) VALUES('DAILY-SESSION-manager2','DAILY-OTHER-MANAGER','2999-01-01 00:00:00')");
+ for(const actor of ['foreign','manager2']){
+  const response=await f.get(actor,'?mode=inbox&authorId=DAILY-STAFF');
+  assert.equal(response.status,200,await response.clone().text());
+  const data=await response.json();
+  assert.equal(data.canApprove,false);assert.equal(data.isManager,false);assert.deepEqual(data.roster,[]);
+  assert.equal(data.reports[0].id,'DAILY-REPORT');
+  assert.equal((await f.post(actor,approval)).status,403);
+  assert.equal((await f.post(actor,{action:'mark-seen',id:'DAILY-REPORT'})).status,403);
+ }
+ assert.equal((await f.get('staff','?mode=inbox')).status,403);
+});
+
 test('legacy recipient without stored grants can review without creating access grants',async t=>{
  const f=await dailyApprovalFixture({approval:null});t.after(()=>f.close());
  const grantRows=()=>JSON.stringify(['role_permissions','user_permission_overrides','access_operation_grants'].map(table=>[table,f.db.database.prepare('SELECT * FROM '+table+' ORDER BY rowid').all()]));

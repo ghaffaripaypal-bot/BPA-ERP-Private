@@ -1,13 +1,13 @@
 import {actualDateError} from './factory-integrity.mjs';
-import {canManageAllLeaves,resolveLeaveAccess,canAccessLeavePerson,leaveScopeFence,newHrRecordNotification} from './leave-access.mjs';
+import {canManageAllLeaves,canRegisterAllPersonnelHr,resolveLeaveAccess,canAccessLeavePerson,leaveScopeFence,newHrRecordNotification} from './leave-access.mjs';
 
 export class PersonnelWorkError extends Error {
   constructor(message,status=400) { super(message);this.status=status; }
 }
 const fail=(message,status=400)=>{throw new PersonnelWorkError(message,status);};
-export const canRecordMission = user => ['usr-azizi','usr-yazdan','usr-milad-zamani','usr-0a582200-0'].includes(user?.id);
+export const canRecordMission = user => ['usr-azizi','usr-yazdan','usr-milad-zamani','usr-0a582200-0'].includes(user?.id) || canRegisterAllPersonnelHr(user);
 export async function canRecordPersonnelWork(d1,user) {
-  return (await resolveLeaveAccess(d1,user,true)).canEdit;
+  return (await resolveLeaveAccess(d1,user,true,'overtime')).canEdit;
 }
 const revisionColumns=['id','personnel_id','personnel_name','work_type','work_date','start_time','end_time','minutes','notes','request_key','created_by_user_id','created_by_name','created_at'];
 const revisionCount="(SELECT COUNT(*) FROM audit_events a WHERE a.entity_type='personnel_work' AND a.action='update_work' AND a.entity_id=personnel_work_records.id)";
@@ -15,7 +15,7 @@ const workRevision = row => JSON.stringify([...revisionColumns.filter(key=>key!=
 const workResponse = row => ({id:row.id,personnelId:row.personnel_id,personnelName:row.personnel_name,workType:row.work_type,workDate:row.work_date,startTime:row.start_time,endTime:row.end_time,minutes:row.minutes,notes:row.notes,createdByName:row.created_by_name,createdAt:row.created_at,revision:workRevision(row)});
 
 export async function workRecordData(d1,user) {
-  const scope=await resolveLeaveAccess(d1,user,true);
+  const scope=await resolveLeaveAccess(d1,user,true,'overtime');
   const missionScope=await resolveLeaveAccess(d1,user,true,'mission');
   const personnel=(await d1.prepare('SELECT id,full_name AS fullName,personnel_no AS personnelNo FROM personnel WHERE is_active=1 ORDER BY CAST(personnel_no AS INTEGER),full_name').all()).results.filter(row=>canAccessLeavePerson(scope,row.id));
   const missionPersonnel=personnel.filter(row=>canAccessLeavePerson(missionScope,row.id));
