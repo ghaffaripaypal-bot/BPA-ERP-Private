@@ -47,6 +47,7 @@ test('JK4 publisher stages both markers atomically and preserves physical wareho
   assert.deepEqual(readScope.all('warehouse:manage-settings').map(row=>Object.values(row)),[['انباردار کل',1,1,1,0]]);
   assert.deepEqual(readScope.all('warehouse:existing-network-read').map(row=>Object.values(row)),[['انباردار کل',1,0,0,0]]);
   assert.deepEqual(readScope.all('warehouse:packing-legacy-movement').map(row=>Object.values(row)),[['انباردار کل',1,1,0,0]]);
+  assert.deepEqual(readScope.all('warehouse:packing-access-admin').map(row=>Object.values(row)),[['انباردار کل',1,0,1,0]]);
   assert.deepEqual(db.prepare('SELECT * FROM warehouses ORDER BY id').all(),warehouses);
   assert.deepEqual(db.prepare('SELECT * FROM warehouse_user_access ORDER BY id').all(),links);
   assert.deepEqual((await applyPublisherReleaseMigrations(db,options)).applied,[]);
