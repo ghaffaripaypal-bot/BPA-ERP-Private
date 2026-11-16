@@ -136,3 +136,30 @@ test('historic PACKING covers exact manual in/out only and does not grant manage
   assert.equal(db.prepare("SELECT current_qty FROM inventory_items WHERE id='legacy-packing-stock'").get().current_qty,10);
   assert.equal((await post(api,{action:'archive-warehouse',id:warehousePackingLegacyMovementId})).status,403);
 });
+
+test('warehouse action continues when optional catalog auto-link would change reserved identity',async()=>{
+  fixture();
+  actor={id:'manager',roleTitle:'مدیر تولید',displayName:'مدیر'};
+  db.exec(`INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('known-identity','KNOWN','قطعه','عدد');
+    INSERT INTO inventory_items(id,warehouse_id,item_name,unit,current_qty) VALUES('other-legacy','assembly','قلم قدیمی','عدد',9);
+    INSERT INTO stock_reservations(id,warehouse_id,item_name,source_type,source_id,source_line_id,quantity,created_by_user_id,created_by_name)
+    VALUES('active-res','clean','قطعه','fixture','fixture','fixture-line',2,'actor','آزمون');
+    INSERT INTO production_stock_allocations(reservation_id,item_id,bom_revision_id,kind,unit)
+    VALUES('active-res','stock','fixture-bom','raw','عدد');`);
+  const snapshot=()=>{
+    const items=db.prepare("SELECT id,catalog_item_id,current_qty FROM inventory_items WHERE id IN ('stock','other-legacy') ORDER BY id").all();
+    const catalog=db.prepare('SELECT id,name FROM inventory_catalog ORDER BY id').all();
+    const reservations=db.prepare("SELECT * FROM stock_reservations WHERE id='active-res'").get();
+    const allocations=db.prepare("SELECT * FROM production_stock_allocations WHERE reservation_id='active-res'").get();
+    return {items,catalog,reservations,allocations};
+  };
+  const before=snapshot();
+  const response=await post(api,{action:'create-warehouse',code:'NEW-SAFE',name:'مجاز'});
+  assert.equal(response.status,200,await response.text());
+  assert.ok(db.prepare("SELECT 1 FROM warehouses WHERE code='NEW-SAFE'").get());
+  assert.deepEqual(snapshot(),before);
+  db.exec("UPDATE stock_reservations SET status='released' WHERE id='active-res'");
+  assert.equal((await post(api,{action:'create-warehouse',code:'NEW-NEXT',name:'آزمون بعدی'})).status,200);
+  assert.equal(db.prepare("SELECT catalog_item_id FROM inventory_items WHERE id='stock'").get().catalog_item_id,'known-identity');
+  assert.ok(db.prepare("SELECT catalog_item_id FROM inventory_items WHERE id='other-legacy'").get().catalog_item_id);
+});

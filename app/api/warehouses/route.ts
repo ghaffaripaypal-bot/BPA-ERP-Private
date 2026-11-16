@@ -187,10 +187,17 @@ async function ensureSchema() {
     FROM warehouses w WHERE w.keeper_user_id <> ''`).run();
   const unmappedNames = await d1.prepare("SELECT DISTINCT item_name as name, unit, barcode, item_category as category FROM inventory_items WHERE catalog_item_id = '' AND item_name <> ''").all<{ name: string; unit: string; barcode: string; category: string }>();
   if (unmappedNames.results.length) {
-    await d1.batch(unmappedNames.results.map((row) => d1.prepare(`INSERT OR IGNORE INTO inventory_catalog
+    const catalogCandidates = unmappedNames.results.map((row) => d1.prepare(`INSERT OR IGNORE INTO inventory_catalog
       (id, code, name, category, base_unit, barcode) VALUES (?, ?, ?, ?, ?, ?)`)
-      .bind(`CAT-${crypto.randomUUID().slice(0, 10)}`, `ITM-${crypto.randomUUID().slice(0, 8).toUpperCase()}`, row.name, row.category, row.unit || "عدد", row.barcode || "")));
-    await d1.prepare(`UPDATE inventory_items SET catalog_item_id = COALESCE((SELECT c.id FROM inventory_catalog c WHERE c.name = inventory_items.item_name LIMIT 1), '') WHERE catalog_item_id = ''`).run();
+      .bind(`CAT-${crypto.randomUUID().slice(0, 10)}`, `ITM-${crypto.randomUUID().slice(0, 8).toUpperCase()}`, row.name, row.category, row.unit || "عدد", row.barcode || ""));
+    try {
+      await d1.batch([...catalogCandidates,
+        d1.prepare(`UPDATE inventory_items SET catalog_item_id = COALESCE((SELECT c.id FROM inventory_catalog c WHERE c.name = inventory_items.item_name LIMIT 1), '') WHERE catalog_item_id = ''`)]);
+    } catch (error) {
+      // The active reservation owns the stock identity. The database aborts
+      // the whole optional legacy batch and the requested warehouse action can continue.
+      if (!(error instanceof Error) || !/PRODUCTION_RESERVATION_IDENTITY_CONFLICT|STOCK_TRANSACTION_CONFLICT: purchase cleanroom custody identity/.test(error.message)) throw error;
+    }
   }
   // Older Excel imports stored the real AnbarOnline item code in `barcode` and
   // temporarily generated an ITM code for the central catalog.  The imported
