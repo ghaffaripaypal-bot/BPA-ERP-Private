@@ -61,6 +61,7 @@ await binding.exec(`INSERT INTO factory_users(id,username,display_name,role_titl
  ('wh01-viewer','Synthetic warehouse viewer','warehouse',1,0,0,0);
  INSERT INTO warehouses(id,code,name,warehouse_type) VALUES
  ('W','WH01-SERVER-W','Synthetic warehouse','general'),('Z','WH01-SERVER-Z','Synthetic other warehouse','general');
+ UPDATE warehouses SET keeper_user_id='synthetic-manager' WHERE id='W';
  INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('C','WH01-SERVER-C','Synthetic Part','عدد');`);
 assert.equal((await post({action: '__server_test_bootstrap__'})).status, 400);
 // Audit schema/index setup is an ordinary bootstrap; finish it before measuring
@@ -240,7 +241,9 @@ for (const differentLots of [false, true]) {
     ]);
     assert.equal(reached, 2, 'two authorized requests actually reached the stock transaction');
     assert.deepEqual(responses.map(response => response.status).sort(), [201, 409]);
-    assert.match((await responses.find(response => response.status === 409).json()).error, /موجودی.*هم‌زمان/);
+    const conflict = await responses.find(response => response.status === 409).json();
+    assert.match(conflict.error, /موجودی.*هم‌زمان/);
+    assert.equal(conflict.code, 'STOCK_TRANSACTION_CONFLICT');
     assert.ok(loserBefore && loserAfter, 'real losing transaction must have been observed');
     assert.deepEqual(loserAfter, loserBefore, 'losing transaction must roll back all tables, schema, audit and revisions');
     const db = binding.database;
@@ -253,6 +256,22 @@ for (const differentLots of [false, true]) {
       beforeSha256: digest(loserBefore), afterSha256: digest(loserAfter), unchanged: digest(loserBefore) === digest(loserAfter)});
   }));
 }
+
+test('an unclassified SQLite JSON error keeps the generic response and does not refresh as a stock fence', () => fixture('unclassified-json', async () => {
+  stock('A');
+  const originalBatch = binding.batch.bind(binding);
+  binding.batch = statements => {
+    if (!statements.some(statement => /^UPDATE inventory_items SET current_qty =/.test(statement.sql))) return originalBatch(statements);
+    return originalBatch([binding.prepare("SELECT json('malformed fixture value')"), ...statements]);
+  };
+  const before = snapshot();
+  const response = await post(movement());
+  const body = await response.json();
+  assert.equal(response.status, 409);
+  assert.equal(body.code, undefined);
+  assert.match(body.error, /وضعیت سند یا موجودی/);
+  assert.deepEqual(snapshot(), before);
+}));
 
 test('WH03 actual authenticated API rejects unknown or unrelated Lot references without writes', () => fixture('wh03-unrelated-lots', async () => {
   stock('A'); stock('Z', 'LOT-1', 100, 'Z');

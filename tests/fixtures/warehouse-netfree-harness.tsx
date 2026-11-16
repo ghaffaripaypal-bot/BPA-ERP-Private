@@ -8,6 +8,18 @@ const catalogItems=[{id:'C',code:'TEST',name:'ماده آزمایشی',baseUnit:
 const items=[['I1','LOT-A',5.5],['I2','LOT-B',2.25]].map(([id,lotNumber,currentQty])=>({id,lotNumber,currentQty,warehouseId:'A',catalogItemId:'C',itemName:'ماده آزمایشی',unit:'کیلوگرم',minQty:0,reorderQty:0}));
 window.fetch=async(input,init)=>{if(init?.method&&init.method!=='GET')throw Error('Fixture forbids business writes');return Response.json(String(input).startsWith('/api/catalog-identities')?{catalog:catalogItems,products:[],links:[],canEdit:false}:{definitions:[],movements:[],total:0});};
 const project=(free=2,unknown=false)=>[...items.map((i,n)=>({...i,currentQty:n?7:3,outboundAvailability:{status:unknown?'unknown':'known',reason:unknown?'واحد مرجع نامشخص است.':'',physicalQty:n?7:3,pooledOnHandQty:10,pooledReservedQty:10-free,pooledAvailableQty:free,maxOutboundQty:Math.min(n?7:3,free)}})),{...items[0],id:'I3',warehouseId:'B',lotNumber:'LOT-C',currentQty:9,outboundAvailability:{status:'known',reason:'',physicalQty:9,pooledOnHandQty:9,pooledReservedQty:0,pooledAvailableQty:9,maxOutboundQty:9}}];
-let postCount=0;const originalFetch=window.fetch;window.fetch=async(input,init)=>{if(init?.method==='POST'){postCount++;window.__posts=postCount;return Response.json({error:'رزرو تازه؛ موجودی آزاد کافی نیست.'},{status:409});}return originalFetch(input,init);};
+let postCount=0;
+const originalFetch=window.fetch;
+window.fetch=async(input,init)=>{
+ if(init?.method==='POST'){
+  window.__posts=++postCount;
+  return Response.json(window.__movementConflict||{error:'رزرو تازه؛ موجودی آزاد کافی نیست.'},{status:409});
+ }
+ if(window.__movementConflict&&String(input)==='/api/warehouses?section=out'){
+  window.__stockReads=(window.__stockReads||0)+1;
+  return Response.json({items:project(0.25)});
+ }
+ return originalFetch(input,init);
+};
 function Harness(){const [rows,setRows]=useState(project());return <><button id="refresh-fixture" onClick={()=>setRows(project(1))}>دریافت دوباره داده</button><button id="unknown-fixture" onClick={()=>setRows(project(2,true))}>واحد نامشخص</button><main style={{padding:16}}><WarehouseView currentUser={user} users={[user]} warehouses={warehouses} items={rows} catalogItems={catalogItems} movements={[]} workflowRecords={[]} accesses={[]} permissions={{canManage:true,canCreate:true,canImport:true,canMove:true,recordWarehouseIds:['A','B']}} initialMovementType="out" activeSection="out" onSectionChange={()=>{}} onChanged={data=>{if(data.items)setRows(data.items);}}/></main></>}
 createRoot(document.getElementById('root')!).render(<Harness/>);

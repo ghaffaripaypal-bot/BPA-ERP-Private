@@ -9,7 +9,7 @@ import { activeCleanroomCustody, canManageCleanroomCustody } from "../../lib/cle
 import {canManageInjectionOutputCustody,injectionOutputGenericStockGuard,InjectionOutputError} from '../../lib/injection-output-stock.mjs';
 import {ledgerSignedSql,todayInTehran} from '../../lib/factory-integrity.mjs';
 import { getD1 } from "../../../db";
-import { stockResultGuard, stockTransactionGuard, isStockTransactionConflict } from "../../lib/stock-transaction-guard.mjs";
+import { stockResultGuard, stockTransactionGuard, isStockTransactionConflict, isOutboundStockConflict, outboundStockConflictSql } from "../../lib/stock-transaction-guard.mjs";
 import {exactTransferBalance} from '../../lib/warehouse-transfer-exact.mjs';
 import {readOutboundLotState,prepareOutboundLotGuard,OutboundLotError} from '../../lib/outbound-lot-metadata.mjs';
 import {qcStockMovementGuard,qcMovementErrorResponse} from '../../lib/qc-receipt-policy.mjs';
@@ -605,6 +605,7 @@ export async function POST(request: Request) {
       const requestedCatalog = requestedCatalogItemId ? await d1.prepare("SELECT id, name, category, base_unit as baseUnit FROM inventory_catalog WHERE id = ? AND is_active = 1").bind(requestedCatalogItemId).first<{ id: string; name: string; category: string; baseUnit: string }>() : null;
       if (requestedCatalog) { itemName = requestedCatalog.name; unit = requestedCatalog.baseUnit; }
       type MovementItem = { id: string; catalogItemId: string; itemName: string; lotNumber: string; currentQty: number; unit: string };
+      const conflictSql = movementType === 'out' ? outboundStockConflictSql : undefined;
       const fallbackWhere = `warehouse_id = ? AND ${requestedCatalogItemId ? "catalog_item_id" : "item_name"} = ? AND lot_number = ? AND supplier = ?`;
       const fallbackValues = [warehouseId, requestedCatalogItemId || itemName, lot, text(payload, "supplier")];
       let fallbackIdentityGuard: D1PreparedStatement | null = null;
@@ -622,7 +623,7 @@ export async function POST(request: Request) {
           fallbackIdentityGuard = d1.prepare(`SELECT CASE WHEN (
             SELECT COUNT(*) = 1 AND COUNT(CASE WHEN id = ? THEN 1 END) = 1
             FROM (SELECT id FROM inventory_items WHERE ${fallbackWhere} LIMIT 2)
-          ) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(item.id, ...fallbackValues);
+          ) THEN 1 ELSE ${outboundStockConflictSql} END`).bind(item.id, ...fallbackValues);
         }
       } else {
         item = await d1.prepare(`${selectItems} WHERE ${fallbackWhere} LIMIT 1`).bind(...fallbackValues).first<MovementItem>();
@@ -653,7 +654,7 @@ export async function POST(request: Request) {
       const requesterName = text(payload, "requesterName") || requester.name;
       const delivererName = text(payload, "delivererName") || deliverer.name;
       const delta = movementType === "out" ? -qty : qty;
-      const balance=exactTransferBalance(d1,item.id,warehouseId,item.currentQty,delta,true);
+      const balance=exactTransferBalance(d1,item.id,warehouseId,item.currentQty,delta,true,conflictSql);
       const outboundLot=movementType==='out'?await prepareOutboundLotGuard(d1,item.id):null;
       const movementId = `MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
       await d1.batch([
@@ -667,17 +668,17 @@ export async function POST(request: Request) {
         ...(movementType === 'out' ? [d1.prepare(`SELECT CASE WHEN EXISTS (
           SELECT 1 FROM inventory_items WHERE id = ? AND warehouse_id = ?
             AND catalog_item_id = ? AND item_name = ? AND lot_number = ? AND unit = ?
-        ) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`)
+        ) THEN 1 ELSE ${outboundStockConflictSql} END`)
           .bind(item.id, warehouseId, item.catalogItemId, item.itemName, item.lotNumber, item.unit)] : []),
         ...(movementType === 'out' ? [await qcStockMovementGuard(d1,itemName,lot)] : []),
         ...(outboundLot?[outboundLot.guard]:[]),
-        stockResultGuard(d1, item.id, warehouseId, delta),
+        stockResultGuard(d1, item.id, warehouseId, delta, conflictSql),
         balance.guard,
-        stockTransactionGuard(d1, item.id, warehouseId, requiredOutboundQty),
+        stockTransactionGuard(d1, item.id, warehouseId, requiredOutboundQty, conflictSql),
         ...(movementType === "out" ? [d1.prepare(`SELECT CASE WHEN
           (SELECT COALESCE(SUM(current_qty), 0) FROM inventory_items WHERE warehouse_id = ? AND item_name = ?) -
           (SELECT COALESCE(SUM(MAX(quantity - fulfilled_qty, 0)), 0) FROM stock_reservations WHERE warehouse_id = ? AND item_name = ? AND status = 'active') >= ?
-          THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(warehouseId, itemName, warehouseId, itemName, requiredOutboundQty)] : []),
+          THEN 1 ELSE ${outboundStockConflictSql} END`).bind(warehouseId, itemName, warehouseId, itemName, requiredOutboundQty)] : []),
         d1.prepare("UPDATE inventory_items SET current_qty = ?, unit = ?, supplier = CASE WHEN ? <> '' THEN ? ELSE supplier END, last_movement_at = ? WHERE id = ?")
           .bind(balance.nextQuantity, unit, text(payload, "supplier"), text(payload, "supplier"), date, item.id),
         d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, supplier, lot_number, movement_date,
@@ -755,6 +756,7 @@ export async function POST(request: Request) {
     if(error instanceof Error&&error.message.includes('INJECTION_OUTPUT_CONFLICT'))return Response.json({error:'موجودی به رسید تولید تزریق متصل شده است؛ گردش عمومی ثبت نشد. از سند مرتبط استفاده کنید.'},{status:409});
     if (error instanceof Error && error.message === "INVALID_WAREHOUSE_QUANTITY") return Response.json({ error: "مقدار باید عدد معتبر و متناهی با دقت قابل ثبت باشد." }, { status: 422 });
     if(error instanceof Error&&error.message==='STOCK_TRANSACTION_CONFLICT: unrepresentable exact transfer balance')return Response.json({error:'این مقدار در ماندهٔ فعلی با دقت موجودی قابل ثبت نیست؛ گردشی ثبت نشد.',code:'STOCK_PRECISION_CONFLICT'},{status:409});
+    if (isOutboundStockConflict(error)) return Response.json({ error: 'موجودی آزاد یا رزرو انبار هم‌زمان تغییر کرده است؛ ماندهٔ فعلی را بررسی کنید.', code: 'STOCK_TRANSACTION_CONFLICT' }, { status: 409 });
     const qcError=qcMovementErrorResponse(error);if(qcError)return qcError;
     if(error instanceof Error&&/WAREHOUSE_SETTINGS_CONFLICT|LEDGER_BASELINE_CONFLICT|malformed JSON/.test(error.message))return Response.json({error:"وضعیت انبار یا مجوز عملیات هم‌زمان تغییر کرده است؛ دوباره بررسی کنید."},{status:409});
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
