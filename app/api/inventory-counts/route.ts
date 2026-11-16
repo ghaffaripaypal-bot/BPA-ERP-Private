@@ -1,6 +1,7 @@
 import {beginOperation,operationErrorResponse} from "../../lib/operation-guard.mjs";
 import { getD1 } from "../../../db";
 import { AuthUser, isProductionManager, requireSessionUser, hasRolePermission, requireRolePermission } from "../../../db/auth";
+import {isFactoryManager} from '../../lib/system-access.mjs';
 import { isStockTransactionConflict } from "../../lib/stock-transaction-guard.mjs";
 import {injectionOutputGenericStockGuard,InjectionOutputError} from '../../lib/injection-output-stock.mjs';
 import {inventoryCountLineSelect} from '../../lib/inventory-count-groups.mjs';
@@ -74,7 +75,7 @@ async function warehouseAccess(d1: D1Database, user: AuthUser, warehouseId: stri
 }
 
 async function allowedWarehouseIds(d1: D1Database, user: AuthUser) {
-  if (isWarehouseManager(user)) {
+  if (isWarehouseManager(user) || isFactoryManager(user)) {
     const rows = await d1.prepare("SELECT id FROM warehouses WHERE is_active = 1").all<{ id: string }>();
     return rows.results.map((row) => row.id);
   }
@@ -129,7 +130,7 @@ export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     if (!await hasRolePermission(user, "inventory-counts", "view")) return Response.json({ error: "مجوز مشاهده انبارگردانی برای نقش شما فعال نیست." }, { status: 403 });
-    const d1 = await ensureSchema();
+    const d1 = isFactoryManager(user) ? getD1() : await ensureSchema();
     return Response.json(await readData(d1, user));
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const unauthorized = error instanceof Error && error.message === "AUTH_REQUIRED";

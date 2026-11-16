@@ -13,6 +13,13 @@ INSERT INTO role_permissions
 SELECT 'RPERM-jk4-flow-report-auditor', 'ممیز جامع سامانه', 'reports:flow', 1, 0, 0, 0, 'system-jk4', CURRENT_TIMESTAMP
 WHERE NOT EXISTS (SELECT 1 FROM role_permissions WHERE role_title='ممیز جامع سامانه' AND view_id='reports:flow');
 
+-- The factory manager can see the flow overview through reports:view.
+-- Export and reservation details remain separately authorized.
+INSERT INTO role_permissions
+ (id, role_title, view_id, can_view, can_record, can_edit, can_approve, updated_by_user_id, updated_at)
+SELECT 'RPERM-jk4-flow-report-factory-manager', 'مدیر کارخانه', 'reports:flow', 1, 0, 0, 0, 'system-jk4', CURRENT_TIMESTAMP
+WHERE NOT EXISTS (SELECT 1 FROM role_permissions WHERE role_title='مدیر کارخانه' AND view_id='reports:flow');
+
 INSERT INTO role_permissions
  (id, role_title, view_id, can_view, can_record, can_edit, can_approve, updated_by_user_id, updated_at)
 SELECT 'RPERM-jk4-daily-log-auditor', 'ممیز جامع سامانه', 'admin:daily-log', 1, 0, 0, 0, 'system-jk4', CURRENT_TIMESTAMP

@@ -5,6 +5,7 @@ import { getD1 } from "../../../db";
 import { AuthUser, isProductionManager, requireRolePermission, requireSessionUser, hasRolePermission } from "../../../db/auth";
 import { stockTransactionGuard, isStockTransactionConflict } from "../../lib/stock-transaction-guard.mjs";
 import {requiredOutboundStock} from '../../lib/outbound-stock-quantity.mjs';
+import {isFactoryManager} from '../../lib/system-access.mjs';
 import { env } from "cloudflare:workers";
 import { ensureSterileCaseSchema, resolveSterileWarehouseAccess, sterileWarehouseMutationGuard, loadSterileCase, sterileCaseWriteGuard, sterileCaseEvent, sterileDocumentTypes, requiredSterileDocuments } from "../../lib/sterile-case.mjs";
 
@@ -33,10 +34,10 @@ async function ensureSchema() {
   return d1;
 }
 
-async function finalWarehouseAccess(d1: D1Database, user: AuthUser, isManager = isWarehouseManager(user)) {
+async function finalWarehouseAccess(d1: D1Database, user: AuthUser, isManager = isWarehouseManager(user), readOnly = false) {
   return resolveSterileWarehouseAccess(d1,user,{
     canView:await hasRolePermission(user,'sterile-dispatch','view'),
-    canRecord:await hasRolePermission(user,'sterile-dispatch','record'),
+    canRecord:!readOnly && await hasRolePermission(user,'sterile-dispatch','record'),
     isManager,
   });
 }
@@ -60,8 +61,9 @@ async function loadData(d1: D1Database, warehouseId: string) {
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    const d1 = await ensureSchema();
-    const access = await finalWarehouseAccess(d1, user);
+    const managerRead = isFactoryManager(user);
+    const d1 = managerRead ? getD1() : await ensureSchema();
+    const access = await finalWarehouseAccess(d1, user, managerRead || isWarehouseManager(user), managerRead);
     if(access.configurationError)return Response.json({error:access.configurationError,code:"FINAL_WAREHOUSE_CONFIGURATION"},{status:409});
     if (!access.warehouse || !access.canView) return Response.json({ error: "دسترسی مشاهده خروج محصول نهایی برای شما فعال نیست." }, { status: 403 });
     const dispatchId=new URL(request.url).searchParams.get('dispatchId');

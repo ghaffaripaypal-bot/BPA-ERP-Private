@@ -30,6 +30,7 @@ import {summarizeSupply} from '../../lib/production-supply-summary.mjs';
 import {formatStockQuantity} from '../../lib/stock-quantity.mjs';
 import {productionEntryAvailability} from "../../lib/production-entry-availability.mjs";
 import {canReadMonthlyPlan} from '../../lib/monthly-plan-policy.mjs';
+import {isFactoryManager} from '../../lib/system-access.mjs';
 import {canReadFlowReport} from '../../lib/flow-report-policy.mjs';
 import {PackagingReceiptPanel, type PackagingPendingReceipt} from '../../components/PackagingReceiptPanel';
 import {InjectionMaterialDeliveryDialog} from "../../components/InjectionMaterialDeliveryDialog";
@@ -238,7 +239,8 @@ export function ProductionOrdersView({
     (/مدیر تولید|برنامه.?ریزی|سرپرست تولید|کمک.?سرپرست تولید/.test(
       currentUser.roleTitle,
     ) || isQaOwner(currentUser));
-  const visibleOrders = canCreate
+  const canViewAll = canCreate || (isFactoryManager(currentUser) && userCan(currentUser, "work-orders", "view"));
+  const visibleOrders = canViewAll
     ? orders
     : orders.filter(
         (order) =>
@@ -525,9 +527,9 @@ export function ProductionOrdersView({
       <article className="panel table-panel">
         <div className="panel-head">
           <div>
-            <h3>{canCreate ? "ابلاغ‌های ثبت‌شده" : "ابلاغ‌های اجرایی من"}</h3>
+            <h3>{canViewAll ? "ابلاغ‌های ثبت‌شده" : "ابلاغ‌های اجرایی من"}</h3>
             <p>
-              {canCreate
+              {canViewAll
                 ? "هر ابلاغ تا ثبت انجام واقعی باز می‌ماند؛ ابلاغ‌های بسته در آرشیو پرونده تولید هستند."
                 : "فقط ابلاغ‌های بازِ خودتان دیده می‌شود؛ ریز BOM فقط برای مشاهده است."}
             </p>

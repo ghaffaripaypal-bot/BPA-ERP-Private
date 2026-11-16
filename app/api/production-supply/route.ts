@@ -6,12 +6,13 @@ import {canReadMonthlyPlan} from '../../lib/monthly-plan-policy.mjs';
 import {setProductionSupplyPriority} from '../../lib/production-supply-priority.mjs';
 import {releaseOrderStatements,productionSupplyProjection} from '../../lib/production-supply.mjs';
 import {warehouseStockViewScope} from '../../lib/warehouse-settings.mjs';
+import {isFactoryManager} from '../../lib/system-access.mjs';
 const message=(e:unknown)=>e instanceof Error?e.message:'دریافت تأمین دستور انجام نشد.';
 export async function GET(request:Request){
  try{const user=await requireSessionUser(request);await requireRolePermission(user,'material-needs','view');const db=getRuntimeD1();
   const url=new URL(request.url),id=url.searchParams.get('orderId');
   const planner=isProductionPlanner(user)&&canReadMonthlyPlan(user);
-  const stockScope=warehouseStockViewScope(user);
+  const stockScope=warehouseStockViewScope(user,isFactoryManager(user));
   const warehouseIds=planner||user.roleTitle.includes('سرپرست انبارها')?null:(await db.prepare(`SELECT w.id FROM warehouses w WHERE w.is_active=1 AND ${stockScope.sql}`).bind(...stockScope.args).all<{id:string}>()).results.map(r=>r.id);
   const projection=await productionSupplyProjection(db,{orderId:id||'',warehouseIds});
   return Response.json({...projection,orders:(await decoratePurchaseSupply(db,projection.orders,await purchaseReadScope(user,'p'))).map(({allocations,dueDate,manualPriority,priorityRevision,...row}:any)=>canReadMonthlyPlan(user)?{...row,dueDate,manualPriority,priorityRevision}:row),canReserve:false,canCancelOrder:planner&&await hasRolePermission(user,'work-orders','record')&&await hasRolePermission(user,'work-orders','delete'),canEditPriority:planner&&await hasRolePermission(user,'work-orders','edit'),basis:'issued-bom-free-stock-and-completed-modules'}, {headers:{'Cache-Control':'private, no-store'}});

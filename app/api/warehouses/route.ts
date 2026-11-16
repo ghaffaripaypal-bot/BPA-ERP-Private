@@ -16,6 +16,7 @@ import {qcStockMovementGuard,qcMovementErrorResponse} from '../../lib/qc-receipt
 import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import { writeAudit } from "../../../db/audit";
 import { AuthUser, hasRolePermission, requireRolePermission, isProductionManager, requireSessionUser } from "../../../db/auth";
+import {isFactoryManager} from '../../lib/system-access.mjs';
 
 const selectWarehouses = `SELECT id, code, name, warehouse_type as warehouseType,
   keeper_user_id as keeperUserId, keeper_name as keeperName, is_active as isActive,
@@ -64,7 +65,7 @@ async function readMovementHistory(d1: D1Database, user: AuthUser, url: URL) {
   const sortColumn = historySortColumns[sort as keyof typeof historySortColumns] || historySortColumns.date;
   const direction = url.searchParams.get("direction") === "asc" ? "ASC" : "DESC";
   const {filters} = readWarehouseLedgerFilters(url.searchParams);
-  const manager = isWarehouseManager(user);
+  const manager = isWarehouseManager(user) || isFactoryManager(user);
   const historical = existingWarehouseReadIds(user);
   const scope = manager ? "1=1" : `(w.keeper_user_id = ? OR EXISTS (
     SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id = m.warehouse_id
@@ -284,6 +285,7 @@ async function readData(d1: D1Database, user?: AuthUser) {
   });
   if (!user || isWarehouseManager(user)) return { warehouses: warehouses.results, items: projectedItems, movements: movements.results, accesses: allAccesses.results, catalogItems: decorateCatalog(projectedItems) };
   const own = (allAccesses.results as Array<{ warehouseId: string; userId: string; canView: number }>).filter((access) => access.userId === user.id && Number(access.canView));
+  if (isFactoryManager(user)) return { warehouses: warehouses.results, items: projectedItems, movements: movements.results, accesses: own, catalogItems: decorateCatalog(projectedItems) };
   const allowedIds = new Set(own.map((access) => access.warehouseId));
   const historical = new Set(existingWarehouseReadIds(user));
   for (const warehouse of warehouses.results as Array<{ id: string; code: string; keeperUserId: string }>) {
@@ -311,7 +313,7 @@ export async function GET(request: Request) {
     const url = new URL(request.url);
     const section=url.searchParams.get('section');
     if(section)await requireRolePermission(user,'warehouse:'+section,'view');
-    if(url.searchParams.get('alerts')==='1')return Response.json(await readWarehouseAlerts(d1,{manager:isWarehouseManager(user),userId:user.id,existingWarehouseIds:existingWarehouseReadIds(user)}),{headers:{'Cache-Control':'private, no-store'}});
+    if(url.searchParams.get('alerts')==='1')return Response.json(await readWarehouseAlerts(d1,{manager:isWarehouseManager(user)||isFactoryManager(user),userId:user.id,existingWarehouseIds:existingWarehouseReadIds(user)}),{headers:{'Cache-Control':'private, no-store'}});
     if (url.searchParams.get("action") === "movement-history") {
       await requireRolePermission(user,'warehouse:history','view');
       const {error} = readWarehouseLedgerFilters(url.searchParams);
@@ -325,7 +327,7 @@ export async function GET(request: Request) {
       await requireRolePermission(user,'warehouse:history','view');
       const ownAccess = await accessFor(d1, user);
       const warehouse = warehouseId ? await d1.prepare("SELECT id, code, keeper_user_id as keeperUserId FROM warehouses WHERE id = ?").bind(warehouseId).first<{ id: string; code:string; keeperUserId: string }>() : null;
-      const permitted = isWarehouseManager(user) || Boolean(warehouse && (warehouse.keeperUserId === user.id || existingWarehouseReadIds(user).includes(warehouse.id) || ownAccess.some((row) => row.warehouseId === warehouseId && Number(row.canView))));
+      const permitted = isWarehouseManager(user) || isFactoryManager(user) || Boolean(warehouse && (warehouse.keeperUserId === user.id || existingWarehouseReadIds(user).includes(warehouse.id) || ownAccess.some((row) => row.warehouseId === warehouseId && Number(row.canView))));
       if (!permitted) return Response.json({ error: "برای مشاهده کاردکس این انبار دسترسی ندارید." }, { status: 403 });
       const catalogItem = await d1.prepare("SELECT id, code, name, base_unit as baseUnit FROM inventory_catalog WHERE id = ?").bind(catalogItemId).first();
       if (!catalogItem) return Response.json({ error: "کالای مرکزی پیدا نشد." }, { status: 404 });

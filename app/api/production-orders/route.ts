@@ -8,6 +8,7 @@ import {releaseOrderStatements} from '../../lib/production-supply.mjs';
 import { getD1 } from "../../../db";
 import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import { hasRolePermission, isProductionPlanner, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import {isFactoryManager} from '../../lib/system-access.mjs';
 
 const fields = `SELECT id, order_code as orderCode, plan_id as planId, plan_code as planCode,
   product_name as productName, bom_revision_id as bomRevisionId, bom_revision_no as bomRevisionNo,
@@ -31,14 +32,16 @@ function sameProduct(planName: string, product: { name: string; code: string }) 
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    if (!isProductionPlanner(user) && !canExecuteOrders(user.roleTitle)) return Response.json({ error: "مشاهده دستورهای تولید برای نقش شما فعال نیست." }, { status: 403 });
+    const planner = isProductionPlanner(user);
+    const managerRead = isFactoryManager(user) && await hasRolePermission(user,'work-orders','view');
+    if (!planner && !managerRead && !canExecuteOrders(user.roleTitle)) return Response.json({ error: "مشاهده دستورهای تولید برای نقش شما فعال نیست." }, { status: 403 });
     const d1 = getRuntimeD1();
     const focusId = (new URL(request.url).searchParams.get("focus") || "").slice(0,120);
-    if(new URL(request.url).searchParams.get('alerts')==='1')return Response.json(await readOrderAlerts(d1,{planner:isProductionPlanner(user),userId:user.id,displayName:user.displayName,focusId}),{headers:{'Cache-Control':'private, no-store'}});
-    const orders = isProductionPlanner(user)
+    if(new URL(request.url).searchParams.get('alerts')==='1')return Response.json(await readOrderAlerts(d1,{planner:planner||managerRead,userId:user.id,displayName:user.displayName,focusId}),{headers:{'Cache-Control':'private, no-store'}});
+    const orders = planner || managerRead
       ? await d1.prepare(`${fields} ORDER BY CASE WHEN id=? THEN 0 ELSE 1 END, work_date DESC, created_at DESC LIMIT 300`).bind(focusId).all()
       : await d1.prepare(`${fields} WHERE (responsible_name = ? OR (?='usr-azizi' AND responsible_name=(SELECT display_name FROM factory_users WHERE id='usr-yazdan' AND is_active=1))) AND status = 'released' ORDER BY CASE WHEN id=? THEN 0 ELSE 1 END, work_date DESC, created_at DESC LIMIT 300`).bind(user.displayName,user.id,focusId).all();
-    const executors = isProductionPlanner(user)
+    const executors = planner
       ? await d1.prepare(`SELECT id, display_name as displayName, role_title as roleTitle, is_active as isActive
           FROM factory_users
           WHERE is_active = 1 AND (role_title LIKE '%سرپرست تولید%' OR role_title LIKE '%کمک%سرپرست تولید%')

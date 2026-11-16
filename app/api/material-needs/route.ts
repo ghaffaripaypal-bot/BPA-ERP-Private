@@ -8,6 +8,7 @@ import {readInjectionEligibility} from '../../lib/injection-mold-catalog.mjs';
 import {permissionAllows} from '../../lib/access-policy.mjs';
 import {injectionWorkflowScopes} from '../../lib/injection-workflow-policy.mjs';
 import {warehouseStockViewScope} from '../../lib/warehouse-settings.mjs';
+import {isFactoryManager} from '../../lib/system-access.mjs';
 
 // A read projection for MRP. This does not grant access to production planning,
 // warehouse movements, personnel, suppliers, notes, or document editing.
@@ -21,7 +22,7 @@ export async function GET(request: Request) {
     const bomColumns = await d1.prepare("PRAGMA table_info(bom_lines)").all<{name:string}>();
     const catalogColumn = bomColumns.results.some(column=>column.name==='catalog_item_id') ? 'catalog_item_id' : "''";
     const manager = isProductionManager(user) || user.roleTitle.includes("سرپرست انبارها");
-    const stockScope = warehouseStockViewScope(user, manager);
+    const stockScope = warehouseStockViewScope(user, manager || isFactoryManager(user));
     const [plans, products, revisions, lines, items, catalog] = await Promise.all([
       parentPlanVisible ? d1.prepare(`SELECT id,plan_code AS planCode,product_name AS productName,target_count AS targetCount,status
         FROM production_plans WHERE status='active' ORDER BY plan_code,id`).all() : Promise.resolve({results:[]}),

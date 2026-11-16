@@ -36,7 +36,8 @@ test('warehouse settings and the historic PACKING movement only surface their au
   await ware.locator('option[value="P"]').waitFor({state:'attached'});
   assert.equal(await ware.locator('option[value="B"]').count(),0);
   await section('return');
-  await ware.locator('option[value="P"]').waitFor({state:'detached'});
+  await ware.locator('option[value="P"]').waitFor({state:'attached'});
+  assert.equal(await ware.locator('option[value="B"]').count(),0);
   await section('access');
   const access=p.locator('.warehouse-access-picker select');
   const addGrant=p.getByRole('button',{name:'افزودن دسترسی'});

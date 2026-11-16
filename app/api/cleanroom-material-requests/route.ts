@@ -10,6 +10,7 @@ import {cancelCleanroomRemainder,CleanroomResolutionError} from '../../lib/clean
 import {editCleanroomRequest,CleanroomEditError} from '../../lib/cleanroom-request-edit.mjs';
 import {assemblyPartReturnData,returnAssemblyPart,AssemblyPartReturnError,attachAssemblyPartReturns} from '../../lib/assembly-part-return.mjs';
 import { materialsKeeperRole } from "../../lib/jk4-access-names.mjs";
+import {isFactoryManager} from '../../lib/system-access.mjs';
 
 type RequestLineInput = { bomLineId?: unknown; inventoryItemId?: unknown; requestedQty?: unknown };
 type FulfillmentInput = { lineId?: unknown; inventoryItemId?: unknown; quantity?: unknown };
@@ -194,7 +195,7 @@ export async function GET(request: Request) {
     const cleanroom = await activeCleanroomCustody(d1);
     const hasScopedView = user.roleTitle === materialsKeeperRole && cleanroom &&
       await warehouseActionScope(d1, user, cleanroom.id, "view");
-    if (!canView(user) && cleanroom?.keeperUserId !== user.id && !hasScopedView) return Response.json({ error: "مشاهده درخواست‌های کلین‌روم برای نقش شما فعال نیست." }, { status: 403 });
+    if (!canView(user) && !isFactoryManager(user) && cleanroom?.keeperUserId !== user.id && !hasScopedView) return Response.json({ error: "مشاهده درخواست‌های کلین‌روم برای نقش شما فعال نیست." }, { status: 403 });
     const url = new URL(request.url);
     if(url.searchParams.get('returnSources')==='1'){
       await requireRolePermission(user,'cleanroom-requests','approve');

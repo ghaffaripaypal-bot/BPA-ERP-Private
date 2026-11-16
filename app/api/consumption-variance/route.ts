@@ -4,9 +4,10 @@ import { AuthUser, isProductionManager, requireSessionUser } from "../../../db/a
 import { parseBomQuantity } from "../../lib/bom-quantity.mjs";
 import { isFactoryManager } from "../../lib/system-access.mjs";
 import { permissionAllows } from "../../lib/access-policy.mjs";
+import { existingWarehouseReadIds } from '../../lib/warehouse-settings.mjs';
 
 function canView(user: AuthUser) {
-  return isProductionManager(user) || (isFactoryManager(user)&&permissionAllows(user,'consumption-variance','view')) || /سرپرست تولید|کمک.?سرپرست تولید|سرپرست انبارها/.test(user.roleTitle);
+  return isProductionManager(user) || ((isFactoryManager(user)||existingWarehouseReadIds(user).length>0)&&permissionAllows(user,'consumption-variance','view')) || /سرپرست تولید|کمک.?سرپرست تولید|سرپرست انبارها/.test(user.roleTitle);
 }
 
 function stageFor(line: { section: string; itemName: string }) {
