@@ -4,6 +4,7 @@ import { AuthUser, isProductionManager, requireSessionUser, hasRolePermission, r
 import { isStockTransactionConflict } from "../../lib/stock-transaction-guard.mjs";
 import {injectionOutputGenericStockGuard,InjectionOutputError} from '../../lib/injection-output-stock.mjs';
 import {inventoryCountLineSelect} from '../../lib/inventory-count-groups.mjs';
+import {existingWarehouseReadIds} from '../../lib/warehouse-settings.mjs';
 
 const countFields = `SELECT c.id, c.count_no as countNo, c.warehouse_id as warehouseId,
   c.warehouse_name as warehouseName, c.count_date as countDate, c.status, c.notes,
@@ -66,7 +67,7 @@ async function warehouseAccess(d1: D1Database, user: AuthUser, warehouseId: stri
     .first<{ canView: number; canRecord: number; canEdit: number; canApprove: number }>();
   return {
     warehouse,
-    canView: await hasRolePermission(user, "inventory-counts", "view") && (isWarehouseManager(user) || warehouse.keeperUserId === user.id || Boolean(access?.canView)),
+    canView: await hasRolePermission(user, "inventory-counts", "view") && (isWarehouseManager(user) || warehouse.keeperUserId === user.id || Boolean(access?.canView) || existingWarehouseReadIds(user).includes(warehouseId)),
     canRecord: await hasRolePermission(user, "inventory-counts", "record") && (isWarehouseManager(user) || warehouse.keeperUserId === user.id || Boolean(access?.canView && access?.canRecord)),
     canApprove: await hasRolePermission(user, "inventory-counts", "approve") && (isWarehouseManager(user) || Boolean(access?.canView && access?.canApprove)),
   };
@@ -77,9 +78,10 @@ async function allowedWarehouseIds(d1: D1Database, user: AuthUser) {
     const rows = await d1.prepare("SELECT id FROM warehouses WHERE is_active = 1").all<{ id: string }>();
     return rows.results.map((row) => row.id);
   }
+  const historical=existingWarehouseReadIds(user);
   const rows = await d1.prepare(`SELECT DISTINCT w.id FROM warehouses w LEFT JOIN warehouse_user_access a
     ON a.warehouse_id = w.id AND a.user_id = ? WHERE w.is_active = 1
-    AND (w.keeper_user_id = ? OR a.can_view = 1)`).bind(user.id, user.id).all<{ id: string }>();
+    AND (w.keeper_user_id = ? OR a.can_view = 1${historical.length?` OR w.id IN (${historical.map(()=>'?').join(',')})`:''})`).bind(user.id, user.id,...historical).all<{ id: string }>();
   return rows.results.map((row) => row.id);
 }
 

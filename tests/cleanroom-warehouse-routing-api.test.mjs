@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import ts from 'typescript';
-import {cleanroomKeeperRole,materialsKeeperRole,packagingKeeperRole} from '../app/lib/jk4-access-names.mjs';
+import {cleanroomKeeperRole,materialsKeeperRole,packagingKeeperRole,warehouseExistingNetworkReadScope,warehouseManageSettingsScope,warehousePackingLegacyMovementId,warehousePackingLegacyMovementScope} from '../app/lib/jk4-access-names.mjs';
 const root=new URL('../',import.meta.url),data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
 let db,actor,writes=0,denied="";
 const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)??null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){writes++;return db.prepare(sql).run(...args);}};},async batch(items){db.exec('BEGIN');try{for(const s of items)await (/^\s*(SELECT|PRAGMA)/.test(s.sql)?s.all():s.run());db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}}};
@@ -64,4 +64,75 @@ test('renamed warehouse roles retain scoped transfer, cleanroom and injection ac
   actor={id:'usr-danesh',roleTitle:packagingKeeperRole,displayName:'دانش'};
   assert.deepEqual((await (await get(transfers)).json()).permissions.approveWarehouseIds,['packing']);
   assert.equal(writes,0);
+});
+
+test('settings grants restore scoped warehouse and catalog management without outside access',async()=>{
+  fixture();
+  actor={id:'usr-ghavamzadeh',roleTitle:materialsKeeperRole,displayName:'قوام',permissions:[
+    {viewId:'warehouse',canView:1,canRecord:1,canEdit:1},
+    {viewId:warehouseManageSettingsScope,canView:1,canRecord:1,canEdit:1},
+    {viewId:warehouseExistingNetworkReadScope,canView:1},
+  ]};
+  db.exec(`INSERT INTO warehouses(id,code,name,keeper_user_id) VALUES
+    ('Owned','OWNED','تحت مسئولیت','usr-ghavamzadeh'),
+    ('New','NEW','قابل بایگانی','usr-ghavamzadeh'),
+    ('Outside','OUTSIDE','بیرونی','usr-danesh'),
+    ('${warehousePackingLegacyMovementId}','PACKING','بسته‌بندی','usr-danesh');
+    INSERT INTO inventory_catalog(id,code,name,base_unit,created_by_user_id) VALUES
+      ('OWN-CAT','OC','قلم اختصاصی','عدد','usr-ghavamzadeh'),
+      ('CROSS-CAT','XC','قلم مشترک','عدد','usr-ghavamzadeh');
+    INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES
+      ('cross-owned','Owned','CROSS-CAT','قلم مشترک','عدد',1),
+      ('cross-outside','Outside','CROSS-CAT','قلم مشترک','عدد',1),
+      ('own-stock','Owned','OWN-CAT','قلم اختصاصی','عدد',1);`);
+  const result=await (await get(api)).json();
+  assert.equal(result.permissions.canManage,true);
+  assert.equal(result.permissions.canCreate,true);
+  assert.deepEqual(new Set(result.permissions.settingsIds),new Set(['Owned','New']));
+  assert.ok(result.warehouses.some(w=>w.id===warehousePackingLegacyMovementId));
+  assert.ok(!result.warehouses.some(w=>w.id==='Outside'));
+  assert.equal((await post(api,{action:'create-warehouse',code:'SCOPED',name:'انبار نمونه',keeperUserId:actor.id})).status,200);
+  const update={action:'update-warehouse',code:'OWNED',name:'عنوان جدید',keeperUserId:actor.id};
+  assert.equal((await post(api,{...update,id:'Owned'})).status,200);
+  assert.equal((await post(api,{...update,id:'Outside'})).status,403);
+  assert.equal((await post(api,{action:'set-access',warehouseId:'Owned',userId:'usr-vahedi',canView:true})).status,200);
+  assert.equal((await post(api,{action:'set-access',warehouseId:'Outside',userId:'usr-vahedi',canView:true})).status,403);
+  assert.equal((await post(api,{action:'remove-access',warehouseId:'Owned',userId:'usr-vahedi'})).status,200);
+  assert.equal((await post(api,{action:'archive-warehouse',id:'New'})).status,200);
+  assert.equal((await post(api,{action:'archive-warehouse',id:'Outside'})).status,403);
+  const visible={action:'update-catalog-item',id:'OWN-CAT',code:'OC',name:'قلم تازه',baseUnit:'عدد'};
+  assert.equal((await post(api,visible)).status,200);
+  assert.equal((await post(api,{...visible,id:'CROSS-CAT',code:'XC'})).status,403);
+  assert.equal((await post(api,{action:'set-reorder',itemId:'own-stock',minQty:1,reorderQty:2})).status,200);
+  assert.equal((await post(api,{action:'set-reorder',itemId:'cross-outside',minQty:1,reorderQty:2})).status,403);
+  actor={id:'outside-actor',roleTitle:materialsKeeperRole,displayName:'حساب بیرونی',permissions:[{viewId:'warehouse',canView:1,canRecord:1,canEdit:1}]};
+  const outside=await (await get(api)).json();
+  assert.equal(outside.permissions.canCreate,false);
+  assert.equal(outside.permissions.canManage,false);
+  assert.deepEqual(outside.warehouses,[]);
+});
+
+test('historic PACKING covers exact manual in/out only and does not grant management or transfers',async()=>{
+  fixture();
+  actor={id:'usr-ghavamzadeh',roleTitle:materialsKeeperRole,displayName:'قوام',permissions:[
+    {viewId:'warehouse',canView:1,canRecord:1,canEdit:1},
+    {viewId:warehouseExistingNetworkReadScope,canView:1},
+    {viewId:warehousePackingLegacyMovementScope,canView:1,canRecord:1},
+  ]};
+  db.exec(`UPDATE factory_users SET role_title='${materialsKeeperRole}' WHERE id='usr-ghavamzadeh';
+    INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record) VALUES
+       ('legacy-packing','${materialsKeeperRole}','${warehousePackingLegacyMovementScope}',1,1);
+    INSERT INTO warehouses(id,code,name,keeper_user_id) VALUES ('${warehousePackingLegacyMovementId}','PACKING','بسته‌بندی','usr-danesh');
+    INSERT INTO inventory_items(id,warehouse_id,item_name,unit,lot_number,current_qty) VALUES
+       ('legacy-packing-stock','${warehousePackingLegacyMovementId}','قطعهٔ بسته‌بندی','عدد','P1',10);`);
+  const flags=(await (await get(api)).json()).permissions;
+  assert.deepEqual(flags.packingMovementWarehouseIds,[warehousePackingLegacyMovementId]);
+  assert.ok(!flags.recordWarehouseIds.includes(warehousePackingLegacyMovementId));
+  assert.ok(!(await (await get(transfers)).json()).permissions.recordWarehouseIds.includes(warehousePackingLegacyMovementId));
+  const movement={action:'record-movement',warehouseId:warehousePackingLegacyMovementId,itemId:'legacy-packing-stock',quantity:2,movementDate:'1405/08/01',lotNumber:'P1'};
+  assert.equal((await post(api,{...movement,movementType:'return'})).status,403);
+  assert.equal((await post(api,{...movement,movementType:'in'})).status,201);
+  assert.equal((await post(api,{...movement,movementType:'out'})).status,201);
+  assert.equal(db.prepare("SELECT current_qty FROM inventory_items WHERE id='legacy-packing-stock'").get().current_qty,10);
+  assert.equal((await post(api,{action:'archive-warehouse',id:warehousePackingLegacyMovementId})).status,403);
 });

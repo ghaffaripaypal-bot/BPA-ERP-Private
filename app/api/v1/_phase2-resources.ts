@@ -91,9 +91,12 @@ export const phase2Resources: Record<string, Resource> = {
     rowScope: (user, values) => {
       if (manager(user) || user.roleTitle !== materialsKeeperRole) return "1 = 1";
       values.push(user.userId, user.userId);
+      const historical = user.existingWarehouseReadIds ?? [];
+      values.push(...historical);
       return `EXISTS (SELECT 1 FROM warehouses pw WHERE pw.is_active = 1 AND pw.code IN ('WH-PACK','PACKING')
         AND (pw.keeper_user_id = ? OR EXISTS (SELECT 1 FROM warehouse_user_access a
-          WHERE a.warehouse_id = pw.id AND a.user_id = ? AND a.can_view = 1))
+          WHERE a.warehouse_id = pw.id AND a.user_id = ? AND a.can_view = 1)
+          ${historical.length ? `OR pw.id IN (${historical.map(()=>'?').join(',')})` : ''})
         AND (CASE WHEN r.source_release_id LIKE 'ready-stock:%'
           THEN EXISTS (SELECT 1 FROM inventory_items i WHERE i.id = r.source_inventory_item_id AND i.warehouse_id = pw.id)
           ELSE EXISTS (SELECT 1 FROM quality_releases q WHERE q.id = r.source_release_id AND q.target_warehouse_id = pw.id)
@@ -128,9 +131,12 @@ export const phase2Resources: Record<string, Resource> = {
         return "(r.created_by_user_id = ? OR EXISTS (SELECT 1 FROM warehouses qw WHERE qw.id = r.target_warehouse_id AND qw.keeper_user_id = ?))";
       }
       values.push(user.userId);
+      const historical = user.existingWarehouseReadIds ?? [];
+      values.push(...historical);
       return `(r.created_by_user_id = ? OR EXISTS (SELECT 1 FROM warehouses qw WHERE qw.id = r.target_warehouse_id AND qw.is_active = 1
         AND (qw.keeper_user_id = ? OR EXISTS (SELECT 1 FROM warehouse_user_access a
-          WHERE a.warehouse_id = qw.id AND a.user_id = ? AND a.can_view = 1))))`;
+          WHERE a.warehouse_id = qw.id AND a.user_id = ? AND a.can_view = 1)
+          ${historical.length ? `OR qw.id IN (${historical.map(()=>'?').join(',')})` : ''})))`;
     },
     filters: { status: "status", sourceType: "source_type", lotNumber: "lot_number", targetWarehouseId: "target_warehouse_id" }, date: "created_at",
   },

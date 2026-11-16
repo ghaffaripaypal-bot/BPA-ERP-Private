@@ -1,0 +1,66 @@
+import { permissionAllows } from './access-policy.mjs';
+import { warehouseExistingNetworkReadIds, warehouseExistingNetworkReadScope, warehouseManageSettingsScope, warehousePackingLegacyMovementId, warehousePackingLegacyMovementScope } from './jk4-access-names.mjs';
+
+export function existingWarehouseReadIds(user) {
+  return permissionAllows(user, warehouseExistingNetworkReadScope) ? warehouseExistingNetworkReadIds : [];
+}
+
+export function existingPackingMovementAllowed(user, warehouse, action) {
+  return (action==='in'||action==='out') && warehouse.id===warehousePackingLegacyMovementId &&
+    warehouse.code==='PACKING' && permissionAllows(user, warehousePackingLegacyMovementScope, 'record');
+}
+
+export function existingPackingMovementFence(db, user, id) {
+  return db.prepare(`SELECT CASE WHEN EXISTS(
+    SELECT 1 FROM warehouses w JOIN factory_users u ON u.id=? AND u.is_active=1
+    JOIN role_permissions p ON p.role_title=u.role_title AND p.view_id=?
+    WHERE w.id=? AND w.code='PACKING' AND w.is_active=1 AND p.can_view=1 AND p.can_record=1
+  ) THEN 1 ELSE json('WAREHOUSE_SETTINGS_CONFLICT') END`).bind(user.id,warehousePackingLegacyMovementScope,id);
+}
+
+export function warehouseSettingsAllowed(user, action = 'view') {
+  return permissionAllows(user, warehouseManageSettingsScope, action);
+}
+
+const covers = (warehouse, action = 'edit') => `(${warehouse}.keeper_user_id = ? OR EXISTS (
+  SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id = ${warehouse}.id
+  AND a.user_id = ? AND a.can_view = 1 AND a.can_${action} = 1))`;
+
+export async function managedWarehouseIds(db, user) {
+  if (!warehouseSettingsAllowed(user, 'edit')) return [];
+  const rows = await db.prepare(`SELECT w.id FROM warehouses w WHERE ${covers('w')}`).bind(user.id, user.id).all();
+  return rows.results.map(row => row.id);
+}
+
+export async function warehouseSettingTarget(db, user, id, action = 'edit') {
+  if (!warehouseSettingsAllowed(user, action)) return null;
+  return db.prepare(`SELECT w.id,w.code,w.name,w.keeper_user_id AS keeperUserId,w.warehouse_type AS warehouseType,w.is_active AS isActive
+    FROM warehouses w WHERE w.id = ? AND ${covers('w', action)}`).bind(id, user.id, user.id).first();
+}
+
+export function warehouseSettingFence(db, user, id, { action = 'edit', keeperOnly = false, requireEmpty = false } = {}) {
+  const scope = keeperOnly ? 'w.keeper_user_id = ?' : covers('w', action);
+  const empty = requireEmpty ? 'AND NOT EXISTS (SELECT 1 FROM inventory_items i WHERE i.warehouse_id=w.id AND i.current_qty<>0)' : '';
+  return db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM warehouses w WHERE w.id=? AND ${scope} ${empty})
+    THEN 1 ELSE json('WAREHOUSE_SETTINGS_CONFLICT') END`).bind(id, user.id, ...(keeperOnly ? [] : [user.id]));
+}
+
+const catalogScope = `(c.created_by_user_id = ? OR EXISTS (
+  SELECT 1 FROM inventory_items i JOIN warehouses w ON w.id = i.warehouse_id
+  WHERE i.catalog_item_id = c.id AND ${covers('w')}
+)) AND NOT EXISTS (
+  SELECT 1 FROM inventory_items i WHERE i.catalog_item_id = c.id AND NOT EXISTS (
+    SELECT 1 FROM warehouses w WHERE w.id = i.warehouse_id AND ${covers('w')}
+  )
+)`;
+
+export async function scopedCatalogIds(db, user) {
+  if (!warehouseSettingsAllowed(user, 'edit')) return [];
+  const rows = await db.prepare(`SELECT c.id FROM inventory_catalog c WHERE ${catalogScope}`).bind(user.id,user.id,user.id,user.id,user.id).all();
+  return rows.results.map(row => row.id);
+}
+
+export function scopedCatalogFence(db, user, id) {
+  return db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_catalog c WHERE c.id=? AND ${catalogScope})
+    THEN 1 ELSE json('WAREHOUSE_SETTINGS_CONFLICT') END`).bind(id,user.id,user.id,user.id,user.id,user.id);
+}

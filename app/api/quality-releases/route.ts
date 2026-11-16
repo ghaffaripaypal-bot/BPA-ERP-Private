@@ -1,4 +1,5 @@
 import {readQualityAlerts} from '../../lib/system-alerts-read.mjs';
+import {existingWarehouseReadIds} from '../../lib/warehouse-settings.mjs';
 import {productionDateKey,actualDateError} from '../../lib/factory-integrity.mjs';
 import {ensureQcReceiptSchema,readQcGracePolicy,effectiveQcStatusSql,qcReceiptAllowedSql,hasQcStatusColumn,physicalReceiptLineageAvailableSql} from '../../lib/qc-receipt-policy.mjs';
 import { warehouseActionScope } from "../../../db/warehouse-access";
@@ -86,12 +87,14 @@ export async function GET(request: Request) {
     const alerts=url.searchParams.get('alerts')==='1';
     const readFields=alerts?'':releaseFields(await hasQcStatusColumn(d1));
     const canSeeAll = isProductionManager(user) || await hasRolePermission(user, "qc-inspections", "view") || user.roleTitle.includes("سرپرست انبارها");
+    const historical=existingWarehouseReadIds(user);
     const scope = `(? = 1 OR q.created_by_user_id = ? OR w.keeper_user_id = ? OR q.target_warehouse_id IN
-      (SELECT warehouse_id FROM warehouse_user_access WHERE user_id = ? AND can_view = 1))`;
+      (SELECT warehouse_id FROM warehouse_user_access WHERE user_id = ? AND can_view = 1)
+      ${historical.length?` OR q.target_warehouse_id IN (${historical.map(()=>'?').join(',')})`:''})`;
     const filter = cursor ? " AND (q.created_at < ? OR (q.created_at = ? AND q.id < ?))" : "";
-    const values: (string|number)[] = [Number(canSeeAll),user.id,user.id,user.id];
+    const values: (string|number)[] = [Number(canSeeAll),user.id,user.id,user.id,...historical];
     if (cursor) values.push(cursor[0],cursor[0],cursor[1]);
-    if(alerts)return Response.json(await readQualityAlerts(d1,{canSeeAll,userId:user.id,cursor,pageSize}),{headers:{'Cache-Control':'private, no-store'}});
+    if(alerts)return Response.json(await readQualityAlerts(d1,{canSeeAll,userId:user.id,cursor,pageSize,existingWarehouseIds:historical}),{headers:{'Cache-Control':'private, no-store'}});
     const result = await d1.prepare(`${readFields} WHERE ${scope}${filter} ORDER BY q.created_at DESC, q.id DESC LIMIT ?`)
       .bind(...values,pageSize+1).all<{id:string;createdAt:string;rawSourceType:string;sourceRecordId:string;canReceive:number}>();
     const releases = result.results.slice(0,pageSize);

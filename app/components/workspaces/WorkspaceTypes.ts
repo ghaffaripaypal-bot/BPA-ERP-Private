@@ -643,7 +643,11 @@ export type TransferPermissions = { recordWarehouseIds: string[]; approveWarehou
 export type WarehousePermissions = {
   canCreate?: boolean;
   canImport?: boolean;
+  settingsIds?: string[];
+  catalogIds?: string[];
+  importWarehouseIds?: string[];
   recordWarehouseIds?: string[];
+  packingMovementWarehouseIds?: string[];
   canManage: boolean;
   canMove: boolean;
   access?: WarehouseAccess[];

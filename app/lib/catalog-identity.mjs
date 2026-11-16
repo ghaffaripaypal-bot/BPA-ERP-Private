@@ -10,7 +10,7 @@ export function resolveTraceIdentity(documentNames,catalogIds,links){
 }
 export async function readCatalogIdentities(d1){return (await d1.prepare(`SELECT e.id,e.catalog_item_id as catalogItemId,e.revision,e.product_id as productId,e.product_code as productCode,e.product_name as productName,e.category,e.reason,e.source_reference as sourceReference,e.created_by_name as createdByName,e.created_at as createdAt
  FROM catalog_identity_events e WHERE e.revision=(SELECT MAX(p.revision) FROM catalog_identity_events p WHERE p.catalog_item_id=e.catalog_item_id)`).all()).results;}
-export async function saveCatalogIdentity(d1,user,input){
+export async function saveCatalogIdentity(d1,user,input,scopeFence=undefined){
  const id=String(input.catalogItemId||''),productId=String(input.productId||''),category=String(input.category||'').trim(),reason=String(input.reason||'').trim(),sourceReference=String(input.sourceReference||'').trim();
  if(category.length>100||reason.length<5||reason.length>1000||sourceReference.length<3||sourceReference.length>500||!Number.isSafeInteger(input.expectedRevision)||input.expectedRevision<0)throw new CatalogIdentityError('دسته‌بندی، مرجع تصمیم، دلیل و نسخه جاری را بررسی کنید.');
  const item=await d1.prepare('SELECT id,code,name,category FROM inventory_catalog WHERE id=? AND is_active=1').bind(id).first();
@@ -21,6 +21,7 @@ export async function saveCatalogIdentity(d1,user,input){
  if(Number(previous?.revision||0)!==input.expectedRevision||item.category!==input.expectedCategory)throw new CatalogIdentityError('دسته‌بندی یا نگاشت هم‌زمان تغییر کرده است؛ اطلاعات را تازه کنید.',409);
  const revision=input.expectedRevision+1;
  try{await d1.batch([
+  ...(scopeFence?[scopeFence]:[]),
   d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_catalog WHERE id=? AND is_active=1 AND category=?) THEN 1 ELSE json('CATALOG_IDENTITY_CONFLICT') END`).bind(id,input.expectedCategory),
   d1.prepare(`SELECT CASE WHEN ?='' OR EXISTS(SELECT 1 FROM products WHERE id=? AND is_active=1 AND code=? AND name=?) THEN 1 ELSE json('CATALOG_IDENTITY_CONFLICT') END`).bind(productId,productId,product?.code||'',product?.name||''),
   d1.prepare(`INSERT INTO catalog_identity_events(id,catalog_item_id,revision,product_id,product_code,product_name,category,reason,source_reference,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),id,revision,productId,product?.code||'',product?.name||'',category,reason,sourceReference,user.id,user.displayName),
