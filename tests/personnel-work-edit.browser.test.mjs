@@ -101,7 +101,7 @@ test('group overtime recovery verifies the committed receipt without a second PO
  assert.equal(await page.evaluate(()=>window.__workWrites.length),0);
  assert.equal(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('fixture-committed-work')).length),1);
 });
-for(const firstRejected of [false,true])test(`two open tabs share an outstanding group draft key${firstRejected?' even when the first POST rejects':''}`,{timeout:90000},async t=>{
+for(const rejectMode of ['none','first','both'])test(`two open tabs share an outstanding group draft key (${rejectMode} rejected)`,{timeout:90000},async t=>{
  const server=await startPushFixtureServer(),browser=await chromium.launch({channel:'msedge',headless:true});
  t.after(async()=>{await browser.close();await server.close();});
  const context=await browser.newContext(),pages=await Promise.all([context.newPage(),context.newPage()]);
@@ -121,19 +121,35 @@ for(const firstRejected of [false,true])test(`two open tabs share an outstanding
  await pages[1].goto(url,{waitUntil:'commit'});
  await pages[1].waitForFunction(()=>document.querySelector('textarea[name="notes"]')?.value==='شرح اضافه‌کاری گروهی');
  assert.ok(await pages[1].getByRole('checkbox',{name:/پرسنل مجاز تیم/}).isChecked());
- if(firstRejected)await pages[0].evaluate(()=>{window.__holdGroup400=true;});
+ if(rejectMode!=='none')await pages[0].evaluate(()=>{window.__holdGroup400=true;});
+ if(rejectMode==='both')await pages[1].evaluate(()=>{window.__holdGroup400=true;});
  await pages[0].getByRole('button',{name:'ثبت کارکرد'}).click();
- if(firstRejected)await pages[0].waitForFunction(()=>typeof window.__releaseGroup400==='function');
+ if(rejectMode!=='none')await pages[0].waitForFunction(()=>typeof window.__releaseGroup400==='function');
  await pages[1].getByRole('button',{name:'ثبت کارکرد'}).click();
- await pages[1].getByText('پاسخ آزمایشی پس از ثبت قطع شد').waitFor();
+ if(rejectMode==='both')await pages[1].waitForFunction(()=>typeof window.__releaseGroup400==='function');
+ else await pages[1].getByText('پاسخ آزمایشی پس از ثبت قطع شد').waitFor();
  const payloads=await Promise.all(pages.map(page=>page.evaluate(()=>window.__workWrites[0])));
  assert.deepEqual(payloads[0],payloads[1]);
- if(firstRejected){
+ if(rejectMode!=='none'){
   await pages[0].evaluate(()=>window.__releaseGroup400());
   await pages[0].getByText('رد آزمایشی نخستین درخواست').waitFor();
   assert.ok(await pages[0].getByRole('button',{name:'بررسی نتیجهٔ ثبت گروهی قبلی'}).isVisible());
-  await pages[1].getByRole('button',{name:'بررسی نتیجهٔ ثبت گروهی قبلی'}).click();
-  await pages[1].getByText('اضافه‌کاری ۱ نفر ثبت شد.').waitFor();
+  if(rejectMode==='both'){
+   await pages[1].evaluate(()=>{window.__holdGroup400=false;window.__releaseGroup400();});
+   await pages[1].getByText('رد آزمایشی نخستین درخواست').waitFor();
+   const check=pages[1].getByRole('button',{name:'بررسی نتیجهٔ ثبت گروهی قبلی'});
+   assert.equal(await check.count(),0,'all claims have been definitively rejected');
+   await pages[1].getByLabel('شرح کار',{exact:true}).fill('شرح کارکرد اصلاح شده');
+   await pages[1].getByRole('button',{name:'ثبت کارکرد'}).click();
+   await pages[1].getByText('پاسخ آزمایشی پس از ثبت قطع شد').waitFor();
+   const retry=await pages[1].evaluate(()=>window.__workWrites[1]);
+   assert.notEqual(retry.requestKey,payloads[1].requestKey);
+   await check.click();
+   await pages[1].getByText('اضافه‌کاری ۱ نفر ثبت شد.').waitFor();
+  }else{
+   await pages[1].getByRole('button',{name:'بررسی نتیجهٔ ثبت گروهی قبلی'}).click();
+   await pages[1].getByText('اضافه‌کاری ۱ نفر ثبت شد.').waitFor();
+  }
  }else{
   await pages[0].getByText('پاسخ آزمایشی پس از ثبت قطع شد').waitFor();
   await pages[0].getByRole('button',{name:'بررسی نتیجهٔ ثبت گروهی قبلی'}).click();

@@ -32,14 +32,19 @@ export async function getPersonnelGroupDraft(owner){
 export function claimPersonnelGroupDraft(owner,id,hash){
  return editGroupDraft(owner,draft=>{
   if(draft.id!==id)return {draft,error:'این پیش‌نویس در تب دیگری ثبت شده است. برای کارکرد جدید پیش‌نویس را پاک کنید.'};
-  if(!draft.attempt)return {draft:{id,attempt:{key:crypto.randomUUID(),hash,claims:1}},created:true};
-  if(draft.attempt.hash!==hash)return {draft,error:'افراد، ساعت یا شرح نسبت به ثبت قبلی تغییر کرده است. ابتدا نتیجهٔ ثبت گروهی قبلی را بررسی کنید.'};
-  return {draft:{id,attempt:{...draft.attempt,claims:2}}};
+  if(draft.attempt&&draft.attempt.hash!==hash)return {draft,error:'افراد، ساعت یا شرح نسبت به ثبت قبلی تغییر کرده است. ابتدا نتیجهٔ ثبت گروهی قبلی را بررسی کنید.'};
+  const claimId=crypto.randomUUID(),attempt=draft.attempt??{key:crypto.randomUUID(),hash,claims:[]};
+  return {draft:{id,attempt:{...attempt,claims:[...attempt.claims,claimId]}},claimId};
  });
 }
 
-export async function finishPersonnelGroupDraft(owner,id,key,committed){
- const result=await editGroupDraft(owner,draft=>({draft:draft.id===id&&draft.attempt?.key===key&&(committed||draft.attempt.claims===1)
-  ?{id:committed?crypto.randomUUID():id,attempt:null}:draft}));
+export async function finishPersonnelGroupDraft(owner,id,key,rejectedClaimId){
+ const result=await editGroupDraft(owner,draft=>{
+  if(draft.id!==id||draft.attempt?.key!==key)return {draft};
+  if(!rejectedClaimId)return {draft:{id:crypto.randomUUID(),attempt:null}};
+  if(!draft.attempt.claims.includes(rejectedClaimId))return {draft};
+  const claims=draft.attempt.claims.filter(claim=>claim!==rejectedClaimId);
+  return {draft:{id,attempt:claims.length?{...draft.attempt,claims}:null}};
+ });
  return result.draft;
 }
