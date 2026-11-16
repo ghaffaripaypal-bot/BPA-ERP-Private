@@ -14,7 +14,7 @@ const adapter={prepare(sql){let args=[];return {sql,bind(...values){args=values;
 globalThis.__hrHierarchy={adapter,get user(){return actor;},can:(v,a)=>v==='leave'?leaveGrant:financialGrant};
 let source=readFileSync(new URL('app/api/payroll/route.ts',root),'utf8')
  .replace('"../../../db"',JSON.stringify(data('export const getD1=()=>globalThis.__hrHierarchy.adapter;')))
- .replace('"../../../db/auth"',JSON.stringify(data(`export const requireSessionUser=async()=>globalThis.__hrHierarchy.user;export const hasRolePermission=async(u,v,a='view')=>globalThis.__hrHierarchy.can(v,a);export const requireRolePermission=async(u,v,a)=>{if(!await hasRolePermission(u,v,a))throw Error('ROLE_PERMISSION_DENIED');};`)))
+ .replace('"../../../db/auth"',JSON.stringify(data(`export const requireSessionUser=async(request)=>{const id=request.headers.get('x-fixture-worker');return id?{...globalThis.__hrHierarchy.user,id}:globalThis.__hrHierarchy.user;};export const hasRolePermission=async(u,v,a='view')=>globalThis.__hrHierarchy.can(v,a);export const requireRolePermission=async(u,v,a)=>{if(!await hasRolePermission(u,v,a))throw Error('ROLE_PERMISSION_DENIED');};`)))
  .replace('"../../../db/audit"',JSON.stringify(data('export const writeAudit=async()=>{};')))
  .replace('"../../../db/personnel-source.mjs"',JSON.stringify(data('export const authoritativePersonnel=[];export const personnelAssemblyEligible=()=>false;')))
  .replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,p)=>JSON.stringify(new URL(p,new URL('app/api/payroll/route.ts',root)).href));
@@ -162,6 +162,47 @@ test('group overtime commits the selected team atomically and replays only the s
  assert.equal((await post({...payload,personnelIds:['PER-HR-002']})).status,409);
  assert.equal((await post({...payload,notes:'شرح کارکرد متفاوت'})).status,409);
  assert.equal(snapshot(),committed);
+});
+
+test('group receipt is actor scoped and independent users may reuse the same opaque client key',async()=>{
+ await fixture();setActor('usr-abdoli');
+ const first={...work(''),action:'save-work-group',personnelIds:['PER-HR-007','PER-HR-002']};
+ const read=()=>api.GET(new Request('http://localhost/api/payroll?scope=work&groupRequestKey='+first.requestKey));
+ assert.equal((await read()).status,404);
+ const result=await post(first);assert.equal(result.status,200);
+ assert.deepEqual((await result.json()).groupReceipt,{status:'committed',count:2});
+ db.prepare("UPDATE personnel_work_records SET request_key=replace(request_key,'group-v2:usr-abdoli:','group:')").run();
+ const captured=snapshot();
+ assert.deepEqual((await (await read()).json()).groupReceipt,{status:'committed',count:2});
+ assert.equal((await post(first)).status,200,'replay the existing pre-upgrade key');
+ assert.equal(snapshot(),captured);
+ setActor('usr-karimi');
+ assert.equal((await read()).status,404);
+ const second={...first,personnelIds:['PER-HR-008']};
+ assert.equal((await post(second)).status,200);
+ assert.deepEqual((await (await read()).json()).groupReceipt,{status:'committed',count:1});
+ setActor('usr-abdoli');
+ assert.deepEqual((await (await read()).json()).groupReceipt,{status:'committed',count:2});
+ const committed=snapshot();
+ for(const change of [{startTime:'17:00'},{notes:'شرح متفاوت دریافت'},{personnelIds:['PER-HR-007']}])
+  assert.equal((await post({...first,...change})).status,409);
+ leaveGrant=false;assert.equal((await read()).status,403);
+ assert.equal(snapshot(),committed);
+});
+
+test('group writes arriving concurrently with the same opaque key remain independent by actor',async()=>{
+ await fixture();setActor('usr-abdoli');
+ const first={...work(''),action:'save-work-group',personnelIds:['PER-HR-007','PER-HR-002']};
+ const originalBatch=adapter.batch;let queue=Promise.resolve();
+ adapter.batch=statements=>{const result=queue.then(()=>originalBatch.call(adapter,statements));queue=result.catch(()=>{});return result;};
+ const send=(id,payload)=>api.POST(new Request('http://localhost/api/payroll?scope=work',{method:'POST',headers:{'x-fixture-worker':id},body:JSON.stringify(payload)}));
+ try{
+  const [a,b]=await Promise.all([send('usr-abdoli',first),send('usr-karimi',{...first,personnelIds:['PER-HR-008']})]);
+  assert.equal(a.status,200,await a.clone().text());assert.equal(b.status,200,await b.clone().text());
+  assert.deepEqual((await a.json()).groupReceipt,{status:'committed',count:2});
+  assert.deepEqual((await b.json()).groupReceipt,{status:'committed',count:1});
+  assert.deepEqual(db.prepare("SELECT created_by_user_id AS actor,count(*) n FROM personnel_work_records GROUP BY actor ORDER BY actor").all().map(row=>[row.actor,row.n]),[['usr-abdoli',2],['usr-karimi',1]]);
+ }finally{adapter.batch=originalBatch;}
 });
 
 test('group overtime rolls back every row when workforce scope changes during the batch',async()=>{
