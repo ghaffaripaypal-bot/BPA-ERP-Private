@@ -8273,3 +8273,88 @@ tbody tr:hover { background: #f1f8fb; }
 @media(max-width:760px){.management-reports[data-report=audit] .audit-report tr:not(.report-expanded)>td[data-label='شناسه رویداد']{display:flex}}
 @media print{.audit-full-print tr{display:table-row!important}.audit-full-print th,.audit-full-print td{display:table-cell!important}}
 .audit-report .mobile-card-table tbody tr{content-visibility:visible;contain-intrinsic-size:none}
+
+/* Monthly-plan and draft-order material previews. */
+.production-preview {
+  min-width: 0;
+}
+.production-preview > .form-hint {
+  margin-block: 0 10px;
+}
+.production-preview-table-wrap {
+  max-width: 100%;
+  margin-block-start: 10px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.production-preview .production-preview-table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+  border-collapse: collapse;
+  direction: rtl;
+}
+.production-preview-table :is(th, td) {
+  padding: 9px 12px;
+  text-align: right;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  border-block-end: 1px solid var(--line);
+}
+.production-preview-table thead th {
+  background: var(--canvas);
+  color: var(--ink);
+  border-block-start: 0;
+}
+.production-preview-table tr > :first-child {
+  width: 35%;
+}
+.production-preview-table tbody th {
+  background: transparent;
+  color: var(--ink);
+  border-block-start: 0;
+  font-weight: 600;
+}
+.production-preview-table tbody tr:last-child > * {
+  border-block-end: 0;
+}
+.production-preview-warning {
+  color: var(--amber);
+  font-weight: 700;
+}
+.production-preview-range {
+  display: inline-flex;
+  align-items: baseline;
+  gap: .18em;
+  white-space: nowrap;
+}
+.production-plan-form.production-order-form > .form-actions {
+  position: static;
+  z-index: auto;
+}
+.production-preview-unknown {
+  color: var(--muted);
+}
+.production-preview-reasons {
+  margin: 0;
+  padding-inline-start: 1.2rem;
+  list-style: disc;
+}
+@media (max-width: 540px) {
+  .production-preview-table :is(th, td) {
+    padding: 6px 4px;
+    font-size: 12px;
+    line-height: 1.55;
+  }
+  .production-preview-table tr > :first-child {
+    width: 32%;
+  }
+  .production-material-table tr > :first-child { width: 30%; }
+  .production-material-table thead th:nth-child(2) { width: 11%; }
+  .production-material-table thead th:nth-child(3) { width: 17%; }
+  .production-material-table thead th:nth-child(4) { width: 21%; }
+  .production-material-table thead th:nth-child(5) { width: 21%; }
+  .production-preview-range { font-size: 11px; }
+}

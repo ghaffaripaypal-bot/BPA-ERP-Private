@@ -11,3 +11,109 @@ test('deadline accepts only complete business date values, never suffix junk or 
 test('an invalid competing instruction outside active plans makes shared stock coverage unknown',async()=>{const {sql,db}=setup();try{plan(sql,"UPDATE production_orders SET plan_id='OUTSIDE-ACTIVE',bom_revision_id='MISSING' WHERE id='O2'");const p=(await projection.readProductionPlanShortages(db)).plans[0];assert.equal(p.complete,false);assert.ok(p.issues.some(i=>/تقاضای رقیب|پوشش مشترک/.test(i.reason)));assert.doesNotMatch(JSON.stringify(p.issues),/OUTSIDE-ACTIVE|MISSING/);}finally{sql.close();}});
 test('legacy issued targets exceeding monthly target are unknown, never silently treated as zero remainder',async()=>{const {sql,db}=setup();try{plan(sql);const p=(await projection.readProductionPlanShortages(db)).plans[0];assert.equal(p.complete,false);assert.ok(p.issues.some(i=>/هدف برنامه/.test(i.reason)));}finally{sql.close();}});
 test('unknown monthly competitor prevents a later exact plan claiming known-zero shared shortage',async()=>{const {sql,db}=setup();try{plan(sql,`DELETE FROM production_orders;INSERT INTO production_plans(id,plan_code,plan_month,product_name,product_id,bom_revision_id,bom_revision_no,target_count,start_date,due_date,created_by_user_id,created_by_name) SELECT 'PLAN2','AP-TEST2',plan_month,product_name,product_id,bom_revision_id,bom_revision_no,target_count,start_date,due_date,created_by_user_id,created_by_name FROM production_plans WHERE id='PLAN';UPDATE production_plans SET bom_revision_id='',bom_revision_no=0 WHERE id='PLAN';`);const second=(await projection.readProductionPlanShortages(db)).plans.find(p=>p.planId==='PLAN2');assert.equal(second.complete,false);assert.ok(second.issues.some(i=>/پوشش مشترک/.test(i.reason)));}finally{sql.close();}});
+
+test('unknown competitor produces documented bounds without presenting optimistic allocation as exact',async()=>{
+ const {sql,db}=setup();
+ try{
+  plan(sql,"UPDATE production_orders SET plan_id='OTHER',bom_revision_id='INVALID' WHERE id='O2';UPDATE inventory_items SET current_qty=61 WHERE id='S'");
+  const p=(await projection.readProductionPlanShortages(db)).plans[0];
+  assert.equal(p.complete,false);
+  assert.equal(p.documentedOnly,false);
+  assert.deepEqual([p.lines[0].required,p.lines[0].stock,p.lines[0].shortage,p.lines[0].shortageMin,p.lines[0].shortageMax],[80,61,null,19,80]);
+  sql.exec("UPDATE inventory_items SET current_qty=0 WHERE id='S'");
+  const exact=(await projection.readProductionPlanShortages(db)).plans[0];
+  assert.deepEqual([exact.lines[0].shortage,exact.lines[0].shortageMin,exact.lines[0].shortageMax],[80,80,80]);
+ }finally{sql.close();}
+});
+
+test('an exact selected revision calculates only the new quantity and cannot exceed the unissued remainder',async()=>{
+ const {sql,db}=setup();
+ try{
+  plan(sql,"DELETE FROM production_orders WHERE id='O2';UPDATE production_plans SET target_count=90,bom_revision_id='',bom_revision_no=0 WHERE id='PLAN';UPDATE inventory_items SET current_qty=12 WHERE id='S'");
+  const read=()=>sql.prepare('SELECT total_changes() changes').get().changes;
+  const before=read();
+  const result=await projection.readProductionOrderShortagePreview(db,{planId:'PLAN',bomRevisionId:'R2',targetCount:10});
+  assert.deepEqual([result.bomRevisionId,result.bomRevisionNo,result.targetCount],['R2',2,10]);
+  assert.deepEqual([result.lines[0].required,result.lines[0].shortage,result.lines[0].shortageMin,result.lines[0].shortageMax],[20,null,8,20]);
+  assert.equal(read(),before);
+  await assert.rejects(projection.readProductionOrderShortagePreview(db,{planId:'PLAN',bomRevisionId:'R2',targetCount:11}),e=>e.status===409);
+  await assert.rejects(projection.readProductionOrderShortagePreview(db,{planId:'PLAN',bomRevisionId:'R1',targetCount:1}),e=>e.status===400);
+ }finally{sql.close();}
+});
+
+test('concurrent stock or selected BOM change rejects an inconsistent preview',async()=>{
+ for(const change of ["UPDATE inventory_items SET current_qty=1 WHERE id='S'","UPDATE bom_lines SET quantity='5' WHERE id='L2'"]){
+  const {sql,db}=setup();
+  try{
+   plan(sql,"DELETE FROM production_orders;UPDATE production_plans SET bom_revision_id='',bom_revision_no=0 WHERE id='PLAN'");
+   const prepare=db.prepare.bind(db);
+   db.prepare=query=>{
+    const statement=prepare(query);
+    if(query.includes('SELECT i.*,w.code warehouse_code')){
+     const all=statement.all.bind(statement);
+     statement.all=async()=>{const result=await all();sql.exec(change);return result;};
+    }
+    return statement;
+   };
+   await assert.rejects(projection.readProductionOrderShortagePreview(db,{planId:'PLAN',bomRevisionId:'R2',targetCount:10}),e=>e.status===409);
+  }finally{sql.close();}
+ }
+});
+
+test('unresolved stock identity, unit, warehouse or Lot suppresses the affected line only',async()=>{
+ const stockCases=[
+  "UPDATE inventory_items SET unit='wrong-unit' WHERE id='S'",
+  "UPDATE inventory_items SET catalog_item_id='' WHERE id='S'",
+  "PRAGMA foreign_keys=OFF;UPDATE inventory_items SET warehouse_id='MISSING' WHERE id='S'",
+  "UPDATE inventory_items SET lot_number='نامشخص' WHERE id='S'",
+  "UPDATE inventory_items SET lot_number='L1' WHERE id='S';INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number) SELECT 'COPY',warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number FROM inventory_items WHERE id='S'",
+ ];
+ for(const variant of stockCases){
+  const {sql,db}=setup();
+  try{
+   plan(sql,`DELETE FROM production_orders;
+    INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('SAFE','E-SAFE','قطعه بدون ابهام','عدد');
+    INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,unit,quantity) VALUES('SAFE','R2','قطعه بدون ابهام','E-SAFE','عدد','2');
+    ${variant}`);
+   const preview=await projection.readProductionOrderShortagePreview(db,{planId:'PLAN',bomRevisionId:'R2',targetCount:10});
+   assert.equal(preview.complete,false,variant);
+   const bounds=code=>{const line=preview.lines.find(l=>l.catalogItemId===code);return [line.shortage,line.shortageMin,line.shortageMax];};
+   assert.deepEqual(bounds('C'),[null,null,null],variant);
+   assert.equal(preview.lines.find(l=>l.catalogItemId==='C').stock,null,variant);
+   assert.deepEqual(bounds('SAFE'),[20,20,20],variant);
+  }finally{sql.close();}
+ }
+});
+
+test('monthly exact shortages use the issued queue deadline and manual priority, without adding issued demand twice',async()=>{
+ const {sql,db}=setup();
+ try{
+  plan(sql,`UPDATE production_plans SET due_date='1405/08/28' WHERE id='PLAN';
+   INSERT INTO production_plans(id,plan_code,plan_month,product_name,product_id,bom_revision_id,bom_revision_no,target_count,start_date,due_date,created_by_user_id,created_by_name)
+   VALUES('EARLY','AP-EARLY','آبان 1405','تروکار 10 دوقلو','P','R1',1,50,'1405/08/01','1405/08/02','test','test');
+   UPDATE production_orders SET plan_id='EARLY' WHERE id='O2';`);
+  const {setProductionSupplyPriority}=await import('../app/lib/production-supply-priority.mjs');
+  const {productionSupplyProjection}=await import('../app/lib/production-supply.mjs');
+  const assertShortage=async(late,early)=>{
+   const p=(await projection.readProductionPlanShortages(db)).plans;
+   assert.deepEqual(p.map(row=>[row.planId,row.lines[0].required,row.lines[0].shortage]).sort(),[['EARLY',50,early],['PLAN',80,late]]);
+   const onlyEarly=await productionSupplyProjection(db,{planId:'EARLY',stockScope:'all-active'});
+   assert.deepEqual(onlyEarly.orders.map(order=>order.lines[0].shortage),[early]);
+  };
+  await assertShortage(30,0);
+  await setProductionSupplyPriority(db,{id:'u',displayName:'test'},{orderId:'O1',priority:1,expectedRevision:0});
+  await assertShortage(0,30);
+ }finally{sql.close();}
+});
+
+test('a shared named Lot in physically distinct active warehouses retains both exact quantities',async()=>{
+ const {sql,db}=setup();
+ try{
+  plan(sql,`DELETE FROM production_orders;UPDATE inventory_items SET lot_number='L1' WHERE id='S';
+   INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number)
+   VALUES('SECOND','assembly','C','قطعه واقعی','عدد',50,'L1');`);
+  const p=await projection.readProductionOrderShortagePreview(db,{planId:'PLAN',bomRevisionId:'R2',targetCount:80});
+  assert.deepEqual([p.lines[0].stock,p.lines[0].shortageMin,p.lines[0].shortageMax],[150,10,160]);
+  assert.deepEqual(p.issues,[]);
+ }finally{sql.close();}
+});

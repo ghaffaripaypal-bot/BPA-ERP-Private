@@ -1,12 +1,91 @@
 import {supplyForOrder,createSupplyReadCache} from './production-supply.mjs';
 import {summarizeSupply} from './production-supply-summary.mjs';
+import {productionSupplyQueue} from './production-supply-priority.mjs';
 export {planDeadline} from './production-plan-deadline.mjs';
 const all=async(db,sql,...args)=>(await db.prepare(sql).bind(...args).all()).results;
 const schemaFailure=error=>error instanceof Error&&/no such table|no such column/i.test(error.message);
 
+const problem=(status,message)=>Object.assign(Error(message),{status});
+const changed=()=>problem(409,'مبنای محاسبه هم‌زمان تغییر کرد؛ پیش‌نمایش را تازه کنید.');
+const conflict=error=>error instanceof Error&&error.message==='PRODUCTION_RESERVATION_CONFLICT';
+
+// Inventory, orders, actuals, catalog and reservations already have revision triggers.
+// Include independent plan, warehouse and BOM inputs which can change without those triggers.
+const projectionState=db=>db.prepare(`SELECT
+ (SELECT revision FROM production_supply_revision WHERE id=1) revision,
+ (SELECT json_group_array(json_array(id,status,product_id,product_name,bom_revision_id,bom_revision_no,target_count)) FROM (SELECT * FROM production_plans ORDER BY created_at,id)) plans,
+ (SELECT json_group_array(json_array(id,code,is_active)) FROM (SELECT * FROM warehouses ORDER BY id)) warehouses,
+ (SELECT json_group_array(json_array(id,name,code,is_active)) FROM (SELECT * FROM products ORDER BY id)) products,
+ (SELECT json_group_array(json_array(id,product_id,revision_no,status)) FROM (SELECT * FROM bom_revisions ORDER BY id)) revisions,
+ (SELECT json_group_array(json_array(id,bom_revision_id,section,item_name,item_code,unit,quantity,catalog_item_id)) FROM (SELECT * FROM bom_lines ORDER BY id)) bom,
+ (SELECT json_group_array(id) FROM (SELECT id FROM assembly_flow_versions ORDER BY id)) flowVersions,
+ (SELECT json_group_array(json_array(version_id,entity_key,name,family,kind,catalog_id,catalog_code,unit,stock_status)) FROM (SELECT * FROM assembly_flow_entities ORDER BY version_id,entity_key)) flowEntities,
+ (SELECT json_group_array(json_array(version_id,parent_key,component_key,quantity)) FROM (SELECT * FROM assembly_flow_inputs ORDER BY version_id,parent_key,component_key)) flowInputs,
+ (SELECT json_group_array(json_array(item_id,version_id,entity_key)) FROM (SELECT * FROM assembly_flow_stock_entities ORDER BY item_id)) flowStock,
+ (SELECT json_group_array(json_array(id,work_order,product_name,record_mode)) FROM (SELECT m.id,m.work_order,m.product_name,m.record_mode FROM module_records m JOIN inventory_items i ON i.id='ASMOUT-'||m.id ORDER BY m.id)) moduleOrigins
+ `).first();
+async function assertProjectionState(db,before){
+ if(JSON.stringify(await projectionState(db))!==JSON.stringify(before))throw changed();
+}
+
+function documentedLines(parts,exact){
+ const basis=new Map();
+ for(const part of parts)for(const line of part.lines){
+  const key=line.catalogItemId+'|'+line.unit;
+  const row=basis.get(key)||{raw:0,preproduction:new Map(),unresolved:false,stockUncertain:false};
+  row.unresolved ||= part.unresolvedPreproduction;
+  row.stockUncertain ||= line.stockUncertain;
+  row.raw=Math.max(row.raw,line.physicalStockCeiling);
+  for(const [itemId,quantity] of line.preproductionCeiling||[]){
+   row.preproduction.set(itemId,Math.max(quantity,row.preproduction.get(itemId)||0));
+  }
+  basis.set(key,row);
+ }
+ return summarizeSupply(parts).map(line=>{
+  const {raw,preproduction,unresolved,stockUncertain}=basis.get(line.catalogItemId+'|'+line.unit);
+  const capacity=[...preproduction.values()].reduce((total,quantity)=>total+quantity,raw);
+  const upper=stockUncertain?null:exact?line.shortage:line.required;
+  // A competing demand can reduce raw coverage but cannot increase it above
+  // the matching physical stock plus documented substitution. The optimistic
+  // bound assumes other demand leaves all of this capacity to this SKU.
+  const lower=stockUncertain?null:exact?line.shortage:unresolved||!Number.isFinite(capacity)?0:Math.max(0,line.required-capacity);
+  return {catalogItemId:line.catalogItemId,itemCode:line.itemCode,itemName:line.itemName,unit:line.unit,
+   required:line.required,stock:stockUncertain?null:line.stock,reserved:stockUncertain?null:line.reserved,moduleOffset:exact?line.moduleOffset:null,allocated:exact?line.allocated:null,
+   shortage:lower===upper?lower:null,shortageMin:lower,shortageMax:upper};
+ });
+}
+
+export async function readProductionOrderShortagePreview(db,{planId,bomRevisionId,targetCount}){
+ const before=await projectionState(db);
+ if(!Number.isSafeInteger(targetCount)||targetCount<=0)throw problem(400,'تعداد پیش‌نمایش باید عدد صحیح مثبت باشد.');
+ const plan=await db.prepare(`SELECT id,plan_code planCode,product_id productId,product_name productName,target_count targetCount
+   FROM production_plans WHERE id=? AND status='active'`).bind(planId).first();
+ if(!plan)throw problem(400,'برنامهٔ فعال پیدا نشد.');
+ const revision=await db.prepare(`SELECT r.id,r.revision_no revisionNo,r.product_id productId,p.name productName FROM bom_revisions r
+   JOIN products p ON p.id=r.product_id
+   WHERE r.id=? AND r.status IN ('active','available') AND p.is_active=1
+   AND EXISTS(SELECT 1 FROM bom_lines l WHERE l.bom_revision_id=r.id)`).bind(bomRevisionId).first();
+ if(!revision||(plan.productId?revision.productId!==plan.productId:revision.productName!==plan.productName))throw problem(400,'BOM انتخابی باید دارای ردیف و متعلق به محصول برنامه باشد.');
+ const issued=await db.prepare("SELECT COALESCE(SUM(target_count),0) total FROM production_orders WHERE plan_id=? AND status<>'cancelled'").bind(planId).first();
+ if(!Number.isSafeInteger(plan.targetCount)||!Number.isSafeInteger(issued.total)||issued.total<0||targetCount>plan.targetCount-issued.total){
+  throw problem(409,'تعداد پیش‌نمایش از ماندهٔ قابل ابلاغ برنامه بیشتر است؛ برنامه را تازه کنید.');
+ }
+ let part;
+ try{
+  part=await supplyForOrder(db,{...plan,orderCode:plan.planCode,planId,bomRevisionId,bomRevisionNo:revision.revisionNo,targetCount,status:'active'},
+   {stockScope:'all-active',monthlyDemand:true,cache:createSupplyReadCache()});
+ }catch(error){if(conflict(error))throw changed();throw error;}
+ await assertProjectionState(db,before);
+ const lines=documentedLines([part],false);
+ return {planId,bomRevisionId,bomRevisionNo:revision.revisionNo,targetCount,complete:part.complete&&lines.every(l=>l.shortage!==null),
+  documentedOnly:!part.complete,issues:part.issues,lines};
+}
+
+
 // Separate, read-only all-active-warehouse projection. The operational reservation
 // and consumption defaults remain unchanged in production-supply.
 export async function readProductionPlanShortages(db){
+ const before=await projectionState(db);
  const cache=createSupplyReadCache();
  const plans=await all(db,`SELECT id,plan_code planCode,product_id productId,product_name productName,bom_revision_id bomRevisionId,bom_revision_no bomRevisionNo,target_count targetCount,due_date dueDate FROM production_plans WHERE status='active' ORDER BY created_at,id`);
  const orders=await all(db,`SELECT o.id,o.order_code orderCode,o.plan_id planId,o.target_count targetCount,o.status,
@@ -21,8 +100,11 @@ export async function readProductionPlanShortages(db){
   for(const a of p.allocations){const own=Number(p.ownReservedByItemId?.get(a.itemId)||0);virtualUsed.set(a.itemId,(virtualUsed.get(a.itemId)||0)+Math.max(0,a.quantity-own));}
   const selected=byPlan.get(p.planId);if(selected){selected.parts.push(p);selected.issues.push(...p.issues);}return p;
  }
- for(const order of orders.filter(o=>o.status==='released')){
-  try{const p=await append(order.id);if(!p.complete)sharedUnsafe=true;}catch(error){if(schemaFailure(error))throw error;sharedUnsafe=true;byPlan.get(order.planId)?.issues.push({reason:'مرجع دقیق BOM یا محاسبهٔ نیاز یکی از دستورهای برنامه معتبر نیست.'});}
+ const ordersById=new Map(orders.map(order=>[order.id,order]));
+ for(const queued of await productionSupplyQueue(db)){
+  const order=ordersById.get(queued.id);
+  if(!order||order.status!=='released')throw changed();
+  try{const p=await append(order.id);if(!p.complete)sharedUnsafe=true;}catch(error){if(conflict(error))throw changed();if(schemaFailure(error))throw error;sharedUnsafe=true;byPlan.get(order.planId)?.issues.push({reason:'مرجع دقیق BOM یا محاسبهٔ نیاز یکی از دستورهای برنامه معتبر نیست.'});}
  }
  for(const {plan,issues} of byPlan.values()){
   const own=orders.filter(o=>o.planId===plan.id),target=Number(plan.targetCount);
@@ -37,11 +119,16 @@ export async function readProductionPlanShortages(db){
   if(orphan)continue;
   // This is the existing monthly-plan identity, never a new production order.
   // Only independent, documented pre-production is eligible for unissued demand.
-  try{await append({...plan,targetCount:unissued,orderCode:plan.planCode,planId:plan.id,status:'active'},true);}catch(error){if(schemaFailure(error))throw error;issues.push({reason:'محاسبهٔ نیاز بخش ابلاغ‌نشده با مرجع BOM برنامه کامل نشد.'});}
+  try{await append({...plan,targetCount:unissued,orderCode:plan.planCode,planId:plan.id,status:'active'},true);}catch(error){if(conflict(error))throw changed();if(schemaFailure(error))throw error;issues.push({reason:'محاسبهٔ نیاز بخش ابلاغ‌نشده با مرجع BOM برنامه کامل نشد.'});}
  }
  if([...byPlan.values()].some(value=>value.issues.length))sharedUnsafe=true;
- if(sharedUnsafe)for(const value of byPlan.values())value.issues.push({reason:'منبع بخشی از تقاضای رقیب قطعی نیست؛ پوشش مشترک موجودی نامشخص است.'});
- return {plans:[...byPlan.values()].map(({plan,parts,issues})=>({planId:plan.id,complete:issues.length===0,issues,
-  sources:parts.map(p=>({id:p.id,bomRevisionId:p.bomRevisionId,bomRevisionNo:p.bomRevisionNo})),
-  lines:summarizeSupply(parts).map(l=>({catalogItemId:l.catalogItemId,itemCode:l.itemCode,itemName:l.itemName,unit:l.unit,required:l.required,moduleOffset:l.moduleOffset,stock:l.stock,reserved:l.reserved,allocated:l.allocated,shortage:l.shortage}))})),basis:'exact-bom-all-active-warehouses-and-documentary-preproduction'};
+ await assertProjectionState(db,before);
+ return {plans:[...byPlan.values()].map(({plan,parts,issues})=>{
+  const documentedOnly=issues.length>0;
+  const complete=!sharedUnsafe&&!documentedOnly;
+  return {planId:plan.id,complete,documentedOnly,
+   issues:sharedUnsafe?[...issues,{reason:'منبع بخشی از تقاضای رقیب قطعی نیست؛ پوشش مشترک موجودی نامشخص است.'}]:issues,
+   sources:parts.map(p=>({id:p.id,bomRevisionId:p.bomRevisionId,bomRevisionNo:p.bomRevisionNo})),
+   lines:documentedLines(parts,complete)};
+ }),basis:'exact-bom-all-active-warehouses-and-documentary-preproduction'};
 }

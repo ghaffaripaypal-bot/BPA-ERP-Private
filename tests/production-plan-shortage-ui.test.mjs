@@ -11,3 +11,30 @@ test('executive order view explains basis, shows selected plan shortage and warn
 test('executive order view does not report zero when shortage unavailable',()=>{const h=render({...base,summary:undefined,loading:false,error:'مجوز مشاهده فعال نیست',onRefresh(){}},'OrderPlanShortage');assert.match(h,/نامشخص/);assert.match(h,/مجوز مشاهده فعال نیست/);assert.doesNotMatch(h,/کسری قطعات ندارد/);});
 test('executive order view shows on-hand stock before splitting and does not treat an incomplete shortage as zero',()=>{const h=render({...base,loading:false,error:'',onRefresh(){},summary:{complete:false,issues:[{reason:'پوشش مشترک موجودی نامشخص است.'}],lines:[{catalogItemId:'C',itemName:'جعبه آزمایشی',unit:'عدد',shortage:0,stock:1906,required:71.5}]}},'OrderPlanShortage');assert.match(h,/جعبه آزمایشی/);assert.match(h,new RegExp(formatStockQuantity(1906)));assert.match(h,new RegExp(formatStockQuantity(71.5)));assert.match(h,/موجودی/);assert.match(h,/کسری نامشخص/);assert.doesNotMatch(h,/کسری قطعات ندارد/);assert.doesNotMatch(h,/کسری ۰|کسری 0/);});
 test('actual monthly workbook status uses the same normalized business deadline as the table',async()=>{const s=ts.createSourceFile('ProductionPlan.tsx',readFileSync(new URL('../app/components/workspaces/ProductionPlan.tsx',import.meta.url),'utf8'),ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX),f=s.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='ProductionPlan'),d=f.body.statements.filter(ts.isVariableStatement).flatMap(v=>[...v.declarationList.declarations]).find(v=>v.name.getText(s)==='exportPlans');assert.ok(d);const code=ts.transpileModule('const extracted='+d.initializer.getText(s),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;let rows;const loadXlsx=async()=>({utils:{book_new:()=>({}),json_to_sheet:r=>{rows=r;return r;},book_append_sheet(){}}});const run=new Function('plans','materialShortages','loadXlsx','normalizeJalaliDate','toJalaliString','writeRtlWorkbook','planDeadline',code+';return extracted;')([{status:'active',dueDate:'2026-10-24'},{status:'active',dueDate:'۱۴۰۵/۰۸/۱۲'},{status:'closed',dueDate:'1405/08/01'}],{today:'1405/08/12'},loadXlsx,String,()=> '1405/08/12',async()=>{},planDeadline);await run();assert.deepEqual(rows.map(r=>r['وضعیت']),['سررسید گذشته','فعال','بسته']);});
+
+test('order preview has one RTL table with stock, need and shortage in distinct columns', () => {
+  const html = render({...base, loading: false, error: '', onRefresh() {}, summary: {
+    complete: true, lines: [
+      {catalogItemId: 'OUT', itemName: 'قطعه با کسری', unit: 'عدد', stock: 3, required: 12, shortage: 9},
+      {catalogItemId: 'OK', itemName: 'ماده کافی', unit: 'گرم', stock: 20, required: 10, shortage: 0},
+    ],
+  }}, 'OrderPlanShortage');
+  assert.equal((html.match(/<table\b/g) || []).length, 1);
+  assert.match(html, /dir="rtl"/);
+  for (const label of ['قطعه', 'واحد', 'موجودی فعلی', 'نیاز مانده', 'کسری']) {
+    assert.match(html, new RegExp('<th scope="col">' + label + '</th>'));
+  }
+  assert.match(html, /<tbody>[\s\S]*قطعه با کسری[\s\S]*ماده کافی[\s\S]*<\/tbody>/);
+  assert.equal((html.match(/قطعه با کسری/g) || []).length, 1);
+});
+
+test('missing on-hand evidence does not hide material or claim its stock is zero', () => {
+  const html = render({...base, loading: false, error: '', onRefresh() {}, summary: {
+    complete: false, issues: [{reason: 'نسخهٔ مصرف بخش ابلاغ‌نشده ثبت نشده است.'}], lines: [
+      {catalogItemId: 'X', itemName: 'ماده با اطلاعات ناقص', unit: 'گرم', required: 10, shortage: 0},
+    ],
+  }}, 'OrderPlanShortage');
+  assert.match(html, /نسخهٔ مصرف بخش ابلاغ‌نشده ثبت نشده است/);
+  const row = html.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1];
+  assert.match(row || '', /ماده با اطلاعات ناقص[\s\S]*نامشخص[\s\S]*نامشخص/);
+});

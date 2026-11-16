@@ -1,5 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {setup} from './helpers/production-supply-db.mjs';
+import {readProductionPlanShortages} from '../app/lib/production-plan-shortages.mjs';
 import {supplyForOrder,productionSupplyProjection,reserveOrderStatements} from '../app/lib/production-supply.mjs';
 function extraStock(sql){sql.exec(`UPDATE inventory_items SET current_qty=0 WHERE id='S';INSERT INTO warehouses(id,code,name) VALUES('raw','WH-RAW','مواد آزمایشی'),('injection','WH-INJECTION','تزریق آزمایشی');INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES('RAW','raw','C','قطعه واقعی','عدد',30),('INJ','injection','C','قطعه واقعی','عدد',20);`);}
 function moduleStock(sql,{rawStatus='linked'}={}){sql.exec(`INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name) VALUES('V','H','1405/07/29','مرجع آزمون','manager','مدیر');INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,catalog_id,catalog_code,unit,stock_status) VALUES('V','raw','trocar','قطعه واقعی','raw','C','ET-REAL','عدد','${rawStatus}'),('V','mod','trocar','ماژول سایز 10','module','','','عدد','linked');INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row) VALUES('V','mod','raw',1,1);INSERT INTO inventory_items(id,warehouse_id,item_name,item_category,unit,current_qty) VALUES('MOD','assembly','ماژول سایز 10','assembly_module','عدد',30);INSERT INTO assembly_flow_stock_entities(item_id,version_id,entity_key) VALUES('MOD','V','mod');`);}
@@ -10,3 +11,20 @@ test('all-active read counts exact parts across warehouses and documentary pre-p
 test('all-stock projection does not reallocate the same physical stock to two plans',async()=>{const {sql,db}=setup();try{extraStock(sql);sql.exec("UPDATE inventory_items SET current_qty=100 WHERE id='RAW';UPDATE inventory_items SET current_qty=0 WHERE id='INJ';UPDATE production_orders SET plan_id='PLAN2' WHERE id='O2'");const p=await productionSupplyProjection(db,{stockScope:'all-active'});assert.equal(p.orders[0].lines[0].shortage,0);assert.equal(p.orders[1].lines[0].shortage,30);}finally{sql.close();}});
 test('same name, Lot or a mismatched stock unit cannot satisfy an exact part requirement',async()=>{const {sql,db}=setup();try{extraStock(sql);sql.exec("UPDATE inventory_items SET unit='کیلوگرم',current_qty=999 WHERE id='RAW';UPDATE inventory_items SET catalog_item_id='',current_qty=999 WHERE id='INJ'");const r=await supplyForOrder(db,'O1',{stockScope:'all-active'});assert.equal(r.complete,false);assert.equal(r.lines[0].allocated,0);assert.ok(r.issues.some(i=>/واحد/.test(i.reason)));}finally{sql.close();}});
 test('documentary pre-production with unresolved contents is unknown rather than an asserted exact shortage',async()=>{const {sql,db}=setup();try{extraStock(sql);moduleStock(sql,{rawStatus:'unmapped'});const r=await supplyForOrder(db,'O1',{stockScope:'all-active'});assert.equal(r.complete,false);assert.ok(r.issues.some(i=>/پیش‌تولید/.test(i.reason)));}finally{sql.close();}});
+
+test('documented pre-production can lower shortage bounds but unresolved contents never prove an exact shortage',async()=>{
+ for(const [rawStatus,lower] of [['linked',20],['unmapped',0]]){
+  const {sql,db}=setup();
+  try{
+   extraStock(sql);
+   moduleStock(sql,{rawStatus});
+   sql.exec(`UPDATE production_orders SET target_count=100 WHERE id='O1';
+    UPDATE production_orders SET plan_id='OUTSIDE',bom_revision_id='MISSING' WHERE id='O2';
+    INSERT INTO production_plans(id,plan_code,plan_month,product_name,product_id,bom_revision_id,bom_revision_no,target_count,start_date,due_date,created_by_user_id,created_by_name)
+    VALUES('PLAN','PLAN','آبان 1405','تروکار 10 دوقلو','P','R1',1,100,'1405/08/01','1405/08/02','test','test');`);
+   const plan=(await readProductionPlanShortages(db)).plans[0];
+   assert.equal(plan.complete,false);
+   assert.deepEqual([plan.lines[0].shortage,plan.lines[0].shortageMin,plan.lines[0].shortageMax],[null,lower,100]);
+  }finally{sql.close();}
+ }
+});

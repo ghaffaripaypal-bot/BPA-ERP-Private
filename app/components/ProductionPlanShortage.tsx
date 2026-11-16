@@ -5,8 +5,10 @@ import {planDeadline} from '../lib/production-plan-deadline.mjs';
 import {todayInTehran} from '../lib/factory-integrity.mjs';
 import {displayDigits} from '../lib/display-format.mjs';
 import {formatStockQuantity} from '../lib/stock-quantity.mjs';
-type ShortageLine={catalogItemId:string;itemName:string;unit:string;shortage:number;stock?:number;required?:number};
-export type PlanShortage={planId:string;complete:boolean;issues?:Array<{reason:string}>;lines:ShortageLine[]};
+type ShortageLine={catalogItemId:string;itemName:string;unit:string;shortage:number|null;stock?:number|null;required?:number;shortageMin?:number|null;shortageMax?:number|null};
+export type PlanShortage={planId:string;complete:boolean;documentedOnly?:boolean;issues?:Array<{reason:string}>;lines:ShortageLine[]};
+type ScenarioInput={planId:string;bomRevisionId:string;targetCount:number};
+type ScenarioSnapshot={key:string;revision:unknown;summary?:PlanShortage;error:string};
 type Snapshot={revision:unknown;attempt:number;plans:Map<string,PlanShortage>;today:string;error:string};
 export function useProductionPlanShortages(revision:unknown,enabled=true){
  const [snapshot,setSnapshot]=useState<Snapshot|null>(null),[attempt,setAttempt]=useState(0),[progress,setProgress]=useState('');
@@ -29,26 +31,108 @@ export function useProductionPlanShortages(revision:unknown,enabled=true){
  const current=snapshot&&snapshot.revision===revision&&snapshot.attempt===attempt?snapshot:null;
  return {plans:current?.plans||new Map<string,PlanShortage>(),today:current?.today||todayInTehran(),loading:enabled&&!current,loadingMessage:enabled&&!current?(progress||'در حال محاسبهٔ کسری همهٔ برنامه‌های فعال…'):'',error:current?.error||'',retry:()=>setAttempt(v=>v+1)};
 }
-function onHandLine(line:ShortageLine){
- return typeof line.itemName==='string'&&!!line.itemName&&typeof line.unit==='string'&&!!line.unit&&Number.isFinite(line.stock)&&line.stock!>=0;
+function hasQuantity(quantity:unknown):quantity is number {
+  return typeof quantity==='number' && Number.isFinite(quantity) && quantity>=0;
 }
+function quantityLabel(quantity:number|null|undefined) {
+  return hasQuantity(quantity) ? <bdi>{formatStockQuantity(quantity)}</bdi> : <span className="production-preview-unknown">نامشخص</span>;
+}
+function MaterialPreviewTable({summary,label,needLabel}:{summary:PlanShortage;label:string;needLabel:string}) {
+  const lines=summary.lines.filter(line=>line?.itemName && line.unit);
+  if(!lines.length)return null;
+  return <div className="production-preview-table-wrap">
+    <table className="production-preview-table production-material-table" dir="rtl" aria-label={label}>
+      <thead><tr>
+        <th scope="col">قطعه</th><th scope="col">واحد</th><th scope="col">موجودی فعلی</th><th scope="col">{needLabel}</th><th scope="col">کسری</th>
+      </tr></thead>
+      <tbody>{lines.map((line,index)=>{
+        const {shortageMin:min,shortageMax:max}=line;
+        const hasRange=hasQuantity(min) && hasQuantity(max) && min<=max;
+        const exact=hasRange && min===max ? min : summary.complete ? line.shortage : null;
+        return <tr key={line.catalogItemId+'|'+line.unit+'|'+index}>
+          <th scope="row">{line.itemName}</th><td>{line.unit}</td>
+          <td>{quantityLabel(line.stock)}</td><td>{quantityLabel(line.required)}</td>
+          <td>{hasRange && min!==max
+            ? <span className="production-preview-warning production-preview-range" dir="rtl"><span>از</span>{" "}<bdi dir="ltr">{formatStockQuantity(min)}</bdi>{" "}<span>تا</span>{" "}<bdi dir="ltr">{formatStockQuantity(max)}</bdi></span>
+            : hasQuantity(exact)
+              ? <span className={exact>0?'production-preview-warning':undefined}>{quantityLabel(exact)}</span>
+              : <span className="production-preview-unknown" aria-label="کسری نامشخص">نامشخص</span>}</td>
+        </tr>;
+      })}</tbody>
+    </table>
+  </div>;
+}
+
+function PreviewStatus({summary,loading,error,loadingMessage}:{summary?:PlanShortage;loading:boolean;error:string;loadingMessage?:string}) {
+  const known=summary?.complete===true && summary.lines.every(line=>hasQuantity(line?.shortage));
+  if(loading)return <p className="muted" role="status">{loadingMessage||'در حال محاسبهٔ کسری قطعات…'}</p>;
+  if(!error && known)return <p><span className={summary!.lines.some(line=>Number(line.shortage)>0)?'status pending':'status active'}>
+    {summary!.lines.some(line=>Number(line.shortage)>0)?'کسری قطعات دارد':'کسری قطعات ندارد'}
+  </span></p>;
+  const reasons=error ? [error] : [...new Set(summary?.issues?.map(issue=>issue.reason).filter(Boolean))];
+  const hasRange=!error && summary?.lines.some(line=>hasQuantity(line?.shortageMin) && hasQuantity(line?.shortageMax) && line.shortageMin<line.shortageMax);
+  return <>
+    <p><span className="status pending">{hasRange?'کسری برخی قطعات به‌صورت بازه است':'کسری قطعات: نامشخص'}</span></p>
+    {reasons.length>0
+      ? <ul className="production-preview-reasons">{reasons.map(reason=><li key={reason}>{reason}</li>)}</ul>
+      : <p className="form-hint">{hasRange?'از موجودی مشترک ممکن است بخشی به نیازهای دیگر برسد.':'اطلاعات کافی برای تعیین کسری قطعات در دسترس نیست.'}</p>}
+  </>;
+}
+
 export function OrderPlanShortage({dueDate,today,summary,loading,error,onRefresh,bomChanged=false,loadingMessage}:{dueDate:string;today:string;summary?:PlanShortage;loading:boolean;error:string;onRefresh:()=>void;bomChanged?:boolean;loadingMessage?:string}){
- const lines=Array.isArray(summary?.lines)?summary.lines.filter(onHandLine):[];
- const shortageKnown=!loading&&!error&&summary?.complete===true;
- return <section className="panel" aria-label="کسری قطعات برنامه ماهانه" aria-live="polite">
-  <div className="panel-head"><h3>کسری قطعات برنامه ماهانه</h3><button type="button" className="secondary" onClick={onRefresh} disabled={loading}>تازه‌سازی کسری قطعات</button></div>
-  <p className="form-hint">پیش از خردکردن، موجودی فعلی قطعات همین برنامه نشان داده می‌شود. این نمایش موجودی را کم یا رزرو نمی‌کند و مختص تعداد این ابلاغ نیست.</p>
-  {bomChanged&&<p className="notice">BOM انتخاب‌شده برای ابلاغ با BOM برنامه متفاوت است؛ این موجودی و کسری برای BOM برنامه است و کسری BOM انتخابی را نشان نمی‌دهد.</p>}
-  <ProductionPlanShortage dueDate={dueDate} today={today} summary={summary} loading={loading} error={error} loadingMessage={loadingMessage}/>
-  {!!lines.length&&<ul className="bom-preview" aria-label="موجودی قطعات برنامه ماهانه">{lines.map((line,index)=><li key={line.catalogItemId+'|'+line.unit+'|'+index}>{line.itemName}: موجودی {formatStockQuantity(line.stock!)} {line.unit}{Number.isFinite(line.required)&&line.required!>=0?<> · نیاز {formatStockQuantity(line.required!)} {line.unit}</>:null}{shortageKnown&&Number.isFinite(line.shortage)&&line.shortage>=0?line.shortage>0?<> · کسری {formatStockQuantity(line.shortage)} {line.unit}</>:<> · کسری ندارد</>:<> · کسری نامشخص</>}</li>)}</ul>}
- </section>;
+  const deadline=planDeadline(dueDate,today);
+  return <section className="panel production-preview" dir="rtl" aria-label="کسری قطعات برنامه ماهانه">
+    <div className="panel-head"><h3>کسری قطعات برنامه ماهانه</h3><button type="button" className="secondary" onClick={onRefresh} disabled={loading}>تازه‌سازی کسری قطعات</button></div>
+    <p className="form-hint">موجودی امروز و نیازِ باقیماندهٔ کل برنامه برای تصمیم قبل از خردکردن است. موجودی فعلی از موجودی ثبت‌شدهٔ انبارها می‌آید. این پیش‌نمایش مختص تعداد این ابلاغ نیست.</p>
+    {bomChanged&&<p className="notice">نسخهٔ مصرفی انتخاب‌شده با نسخهٔ برنامه فرق دارد. جدول برنامه کسری BOM انتخابی را نشان نمی‌دهد.</p>}
+    <small className="table-subline">مهلت پایان: <bdi dir="ltr">{deadline.date?displayDigits(deadline.date):'نامشخص'}</bdi>{deadline.overdue&&' · موعد گذشته'}</small>
+    <div aria-live="polite"><PreviewStatus summary={summary} loading={loading} error={error} loadingMessage={loadingMessage}/></div>
+    {!loading && !error && summary?.documentedOnly && <p className="form-hint">جدول فقط اقلام و نیازِ بخش محاسبه‌شده را نشان می‌دهد.</p>}
+    {!loading && !error && summary && <MaterialPreviewTable summary={summary} label="موجودی و کسری قطعات برنامه ماهانه" needLabel="نیاز مانده"/>}
+  </section>;
+}
+
+export function OrderPlanScenario({planId,bomRevisionId,targetCount,revision}:{revision:unknown}&ScenarioInput) {
+  const [snapshot,setSnapshot]=useState<ScenarioSnapshot>();
+  const [attempt,setAttempt]=useState(0);
+  const key=JSON.stringify([planId,bomRevisionId,targetCount,attempt]);
+  useEffect(()=>{
+    const controller=new AbortController();
+    const timer=setTimeout(async()=>{
+      const query=new URLSearchParams({previewPlanId:planId,previewBomRevisionId:bomRevisionId,previewTargetCount:String(targetCount)});
+      try{
+        const load=deadlineFetch(fetch,20000,'دریافت کسری این ابلاغ در مهلت مقرر کامل نشد.');
+        const response=await load('/api/production-plan-shortages?'+query,{cache:'no-store',signal:controller.signal});
+        const data=await response.json();
+        if(!response.ok)throw Error(data.error||'پیش‌نمایش کسری این ابلاغ دریافت نشد.');
+        const scenario=data.scenario;
+        if(scenario?.planId!==planId || scenario.bomRevisionId!==bomRevisionId || scenario.targetCount!==targetCount || typeof scenario.complete!=='boolean' || !Array.isArray(scenario.lines))
+          throw Error('پیش‌نمایش معتبر برای این ترکیب دریافت نشد.');
+        if(!controller.signal.aborted)setSnapshot({key,revision,summary:scenario,error:''});
+      }catch(error){
+        if(!controller.signal.aborted)setSnapshot({key,revision,error:error instanceof Error?error.message:'پیش‌نمایش کسری این ابلاغ دریافت نشد.'});
+      }
+    },300);
+    return ()=>{clearTimeout(timer);controller.abort();};
+  },[key,planId,bomRevisionId,targetCount,revision]);
+  const current=snapshot?.key===key&&snapshot.revision===revision?snapshot:undefined;
+  return <section className="panel production-preview" dir="rtl" aria-label="پیش‌نمایش کسری این ابلاغ">
+    <div className="panel-head">
+      <h3>پیش‌نمایش کسری این ابلاغ</h3>
+      <button type="button" className="secondary" onClick={()=>setAttempt(value=>value+1)} disabled={!current}>تازه‌سازی پیش‌نمایش ابلاغ</button>
+    </div>
+    <p className="form-hint">برآورد برای {formatStockQuantity(targetCount)} عدد، با نسخهٔ مصرفی انتخاب‌شده و در کنار سایر نیازهای تولید.</p>
+    <div aria-live="polite"><PreviewStatus summary={current?.summary} loading={!current} error={current?.error||''}/></div>
+    {current?.summary?.documentedOnly && <p className="form-hint">جدول فقط اقلام و نیازِ بخش محاسبه‌شده را نشان می‌دهد.</p>}
+    {current?.summary && <MaterialPreviewTable summary={current.summary} label="موجودی و کسری قطعات این ابلاغ" needLabel="نیاز این ابلاغ"/>}
+  </section>;
 }
 export function ProductionPlanShortage({dueDate,today,summary,loading=false,error='',loadingMessage}:{dueDate:string;today:string;summary?:PlanShortage;loading?:boolean;error?:string;loadingMessage?:string}){
  const deadline=planDeadline(dueDate,today);
- const known=!loading&&!error&&summary?.complete===true&&Array.isArray(summary.lines)&&summary.lines.every(line=>Number.isFinite(line.shortage)&&line.shortage>=0&&typeof line.itemName==='string'&&typeof line.unit==='string'&&!!line.unit);
- const shortages=known?summary!.lines.filter(line=>line.shortage>0):[];
+ const known=!loading&&!error&&summary?.complete===true&&Array.isArray(summary.lines)&&summary.lines.every(line=>hasQuantity(line.shortage)&&typeof line.itemName==='string'&&typeof line.unit==='string'&&!!line.unit);
+ const shortages=known?summary!.lines.filter(line=>Number(line.shortage)>0):[];
  return <div data-plan-material-shortage>
   <small className="table-subline">مهلت پایان: <bdi dir="ltr">{deadline.date?displayDigits(deadline.date):'نامشخص'}</bdi>{deadline.overdue&&' · موعد گذشته'}</small>
-  {loading?<span className="muted" role="status">{loadingMessage||'در حال محاسبهٔ کسری همهٔ برنامه‌های فعال…'}</span>:!known?<><span className="status pending">کسری قطعات: نامشخص</span><small className="table-subline">{error||summary?.issues?.[0]?.reason||'منبع کامل و معتبر کسری قطعات دریافت نشده است.'}</small></>:shortages.length?<><span className="status pending">کسری قطعات</span><ul className="bom-preview">{shortages.map((line,index)=><li key={line.catalogItemId+'|'+line.unit+'|'+index}>{line.itemName}: {formatStockQuantity(line.shortage)} {line.unit}</li>)}</ul></>:<span className="status active">کسری قطعات ندارد</span>}
+  {loading?<span className="muted" role="status">{loadingMessage||'در حال محاسبهٔ کسری همهٔ برنامه‌های فعال…'}</span>:!known?<><span className="status pending">کسری قطعات: نامشخص</span><small className="table-subline">{error||summary?.issues?.[0]?.reason||'منبع کامل و معتبر کسری قطعات دریافت نشده است.'}</small></>:shortages.length?<><span className="status pending">کسری قطعات</span><ul className="bom-preview">{shortages.map((line,index)=><li key={line.catalogItemId+'|'+line.unit+'|'+index}>{line.itemName}: {formatStockQuantity(line.shortage!)} {line.unit}</li>)}</ul></>:<span className="status active">کسری قطعات ندارد</span>}
  </div>;
 }

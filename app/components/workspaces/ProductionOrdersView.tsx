@@ -1,6 +1,6 @@
 "use client";
 import {markFormCommitted} from '../../lib/form-draft-events.mjs';
-import {OrderPlanShortage,useProductionPlanShortages} from '../ProductionPlanShortage';
+import {OrderPlanScenario,OrderPlanShortage,useProductionPlanShortages} from '../ProductionPlanShortage';
 import {DraftForm,useDraftState} from "../FormDraft";
 import {formatLocalNumber} from '../../lib/locale-format.mjs';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
@@ -211,6 +211,7 @@ export function ProductionOrdersView({
   const [selectedPlanId, setSelectedPlanId] = useDraftState('production-order', "selectedPlanId", "");
   const [selectedBomRevisionId, setSelectedBomRevisionId] = useDraftState('production-order', "selectedBomRevisionId", "");
   const [saving, setSaving] = useState(false);
+  const [previewTargetCount, setPreviewTargetCount] = useState<number|null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const selectedPlan =
@@ -226,7 +227,7 @@ export function ProductionOrdersView({
   useEffect(() => {
     if (selectedBomRevisionId && !selectedBomRevision) setSelectedBomRevisionId("");
   }, [selectedBomRevisionId, selectedBomRevision]);
-  const allocatedCount = orders.filter(order => order.planId === selectedPlan?.id).reduce((sum, order) => sum + Number(order.targetCount || 0), 0);
+  const allocatedCount = orders.filter(order => order.planId === selectedPlan?.id && order.status !== "cancelled").reduce((sum, order) => sum + Number(order.targetCount || 0), 0);
   const remainingCount = Math.max(0, Number(selectedPlan?.targetCount || 0) - allocatedCount);
   const canCreate =
     (/مدیر تولید|برنامه.?ریزی/.test(currentUser.roleTitle) || isQaOwner(currentUser)) &&
@@ -377,7 +378,7 @@ export function ProductionOrdersView({
         await onChanged();
       }}/>}
       {canCreate && (
-        <DraftForm ref={orderFormRef} draftId={'production-order'} className="panel production-plan-form" onSubmit={submit}>
+        <DraftForm ref={orderFormRef} draftId={'production-order'} className="panel production-plan-form production-order-form" onSubmit={submit}>
           <div className="panel-head">
             <div>
               <h3>خردکردن و ابلاغ برنامه</h3>
@@ -430,19 +431,6 @@ export function ProductionOrdersView({
             />
             <p className="form-hint">این تاریخ برنامه است؛ تولید زودتر مجاز است و تاریخ واقعی در آمار تولید ثبت می‌شود.</p>
           </div>
-          {selectedPlan && <OrderPlanShortage dueDate={selectedPlan.dueDate} today={shortages.today} summary={shortages.plans.get(selectedPlan.id)} loading={shortages.loading} loadingMessage={shortages.loadingMessage} error={shortages.error} onRefresh={shortages.retry} bomChanged={Boolean(selectedBomRevisionId&&selectedBomRevisionId!==selectedPlan.bomRevisionId)}/>}
-          {selectedBomRevision && (
-            <section className="panel" data-selected-bom-preview aria-label="شرح BOM مصرفی انتخاب‌شده" aria-live="polite">
-              <p><b>BOM مصرفی این ابلاغ: {selectedBomRevision.bomName || "بدون نام"}</b> · نسخه {formatNumber(selectedBomRevision.revisionNo)} · {selectedBomRevision.status === "active" ? "فعال" : "قابل انتخاب"}</p>
-              <p>شناسه مرجع: <bdi dir="ltr">{selectedBomRevision.id}</bdi> · منبع: {selectedBomRevision.sourceName || "در تعریف BOM ثبت نشده"}</p>
-              <p className="form-hint">مقادیر زیر عین ردیف‌های این نسخه و به‌ازای مبنای تعریف‌شده در BOM هستند؛ مقدار کل ابلاغ نیستند. همین نسخه با ثبت ابلاغ ثابت می‌شود.</p>
-              <ul className="bom-preview">
-                {lines.filter(line => line.bomRevisionId === selectedBomRevision.id).map(line => (
-                  <li key={line.id}>{line.section ? `${line.section} · ` : ""}{line.itemName}{line.itemCode ? <> · <bdi dir="ltr">{line.itemCode}</bdi></> : null} · {displayDigits(line.quantity)}{line.unit ? ` ${line.unit}` : ""}</li>
-                ))}
-              </ul>
-            </section>
-          )}
           <div className="fields two">
             <label htmlFor="production-order-target-count">
               تعداد این ابلاغ
@@ -450,6 +438,7 @@ export function ProductionOrdersView({
                 id="production-order-target-count"
                 max={remainingCount}
                 name="targetCount"
+                onParsedValueChange={setPreviewTargetCount}
                 min={1}
                 placeholder="مثلاً ۲٬۵۰۰"
                 required
@@ -473,6 +462,35 @@ export function ProductionOrdersView({
               </select>
             </label>
           </div>
+          {selectedPlan && selectedBomRevision && previewTargetCount !== null && previewTargetCount <= remainingCount &&
+            <OrderPlanScenario key={JSON.stringify([selectedPlan.id,selectedBomRevision.id,previewTargetCount])} planId={selectedPlan.id} bomRevisionId={selectedBomRevision.id} targetCount={previewTargetCount} revision={shortageRevision}/>}
+          {selectedPlan && selectedBomRevision && previewTargetCount !== null && previewTargetCount > remainingCount &&
+            <p className="form-hint">تعداد واردشده بیشتر از ماندهٔ قابل ابلاغ است.</p>}
+          {selectedPlan && selectedBomRevision && previewTargetCount === null && remainingCount > 0 &&
+            <p className="form-hint">برای دیدن کسری همین ابلاغ، تعداد آن را وارد کنید.</p>}
+          {selectedPlan && <OrderPlanShortage dueDate={selectedPlan.dueDate} today={shortages.today} summary={shortages.plans.get(selectedPlan.id)} loading={shortages.loading} loadingMessage={shortages.loadingMessage} error={shortages.error} onRefresh={shortages.retry} bomChanged={Boolean(selectedBomRevisionId&&selectedBomRevisionId!==selectedPlan.bomRevisionId)}/>}
+          {selectedBomRevision && (
+            <section className="panel production-preview" dir="rtl" data-selected-bom-preview aria-label="شرح BOM مصرفی انتخاب‌شده" aria-live="polite">
+              <div className="panel-head">
+                <h3>ترکیب مصرفی این ابلاغ</h3>
+                <span className="revision-chip">نسخه {formatNumber(selectedBomRevision.revisionNo)} · {selectedBomRevision.status === "active" ? "فعال" : "قابل انتخاب"}</span>
+              </div>
+              <p><b>{selectedBomRevision.bomName || "بدون نام"}</b></p>
+              <p className="form-hint">منبع: {selectedBomRevision.sourceName || "در تعریف BOM ثبت نشده"}</p>
+              <p className="form-hint">مقادیر زیر عین ردیف‌های این نسخه و به‌ازای مبنای تعریف‌شده در BOM هستند؛ مقدار کل ابلاغ نیستند. همین نسخه با ثبت ابلاغ ثابت می‌شود.</p>
+              <div className="production-preview-table-wrap">
+                <table className="production-preview-table" aria-label="اقلام ترکیب مصرفی">
+                  <thead><tr><th scope="col">قطعه</th><th scope="col">بخش</th><th scope="col">مقدار پایه</th><th scope="col">واحد</th></tr></thead>
+                  <tbody>{lines.filter(line => line.bomRevisionId === selectedBomRevision.id).map(line => (
+                    <tr key={line.id}>
+                      <th scope="row">{line.itemName}{line.itemCode && <small className="table-subline"><bdi dir="ltr">{line.itemCode}</bdi></small>}</th>
+                      <td>{line.section || '—'}</td><td><bdi>{displayDigits(line.quantity)}</bdi></td><td>{line.unit || '—'}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            </section>
+          )}
           <label className="full-field note-field">
             توضیحات ابلاغ
             <textarea
@@ -554,10 +572,9 @@ export function ProductionOrdersView({
                       <td>{order.productName}</td>
                       <td>
                         <b>{orderRevision?.bomName || "مرجع BOM در فهرست فعلی یافت نشد"}</b>
-                        <small className="table-subline">شناسه مرجع: <bdi dir="ltr">{order.bomRevisionId || "نامشخص"}</bdi></small>
                         {orderRevision && <small className="table-subline">منبع: {orderRevision.sourceName || "در تعریف BOM ثبت نشده"}</small>}
                         <details>
-                          <summary>BOM {order.bomRevisionNo}</summary>
+                          <summary>اقلام مصرفی · نسخه {formatNumber(order.bomRevisionNo)}</summary>
                           <ul className="bom-preview">
                             {lines
                               .filter(

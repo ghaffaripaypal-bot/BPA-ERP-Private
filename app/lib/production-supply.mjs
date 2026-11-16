@@ -1,5 +1,6 @@
 import {productionSupplyQueue} from './production-supply-priority.mjs';
 import {safeBomAmount} from './bom-amount.mjs';
+import {traceableLot} from './factory-integrity.mjs';
 import {assemblyRouteOptions} from './assembly-flow.mjs';
 import {summarizeSupply} from './production-supply-summary.mjs';
 import {resolveApprovedAssemblyIdentity} from './assembly-source-approvals.mjs';
@@ -14,7 +15,7 @@ export async function supplyOrder(db,value){
  return{id:o.id,orderCode:o.orderCode??o.order_code,productName:o.productName??o.product_name,bomRevisionId:o.bomRevisionId??o.bom_revision_id,bomRevisionNo:o.bomRevisionNo??o.bom_revision_no,targetCount:Number(o.targetCount??o.target_count),workDate:o.workDate??o.work_date,status:o.status||'released',planId:o.planId??o.plan_id};
 }
 export function createSupplyReadCache(){
- return {rawStock:new Map(),installed:undefined,catalog:undefined,allCatalog:undefined,bomLinked:undefined,washes:undefined,
+ return {rawStock:new Map(),orphanedStock:undefined,installed:undefined,catalog:undefined,allCatalog:undefined,bomLinked:undefined,washes:undefined,
   assemblyOptions:new Map(),assemblyEntities:new Map(),assemblyEdges:new Map(),bomLines:new Map(),bomRevisionNo:new Map()};
 }
 async function cachedInstalled(db,cache){
@@ -76,9 +77,64 @@ export async function supplyForOrder(db,value,supplyOptions={}){
  for(const id of ambiguous)grouped.delete(id);
  if(!source.length)issues.push({lineId:'',itemName:order.productName,reason:'BOM ابلاغ‌شده ردیف مصرف ندارد.'});
  const stocks=(await reservationStock(db,{excludeOrderId:monthlyDemand?'':order.id,stockScope,cache})).filter(s=>!warehouseIds||warehouseIds.includes(s.warehouse_id)).map(s=>({...s,available:Math.max(0,s.available-(virtualUsed.get(s.id)||0))})),allocations=[];
- if(stockScope==='all-active')for(const s of stocks){const line=grouped.get(s.catalog_item_id);if(line&&(!s.flow_kind||s.flow_kind==='raw')&&(!Number.isFinite(Number(s.current_qty))||s.unit!==line.unit))issues.push({lineId:line.lineIds[0]||'',itemName:line.itemName,reason:'مقدار یا واحد موجودی قطعه با واحد پایهٔ BOM تطبیق ندارد؛ پوشش کامل نامشخص است.'});}
- let readyCount=0;
- for(const s of stocks.filter(s=>!monthlyDemand&&s.flow_kind==='ready'&&[order.id,order.orderCode].includes(s.source_work_order)&&s.source_product===order.productName)){
+ if(stockScope==='all-active'){
+  const names=new Map(),lotRows=new Set(),stockIssueKeys=new Set();
+  const nameKey=value=>String(value||'').normalize('NFKC').replace(/[يى]/g,'ی').replace(/ك/g,'ک').trim().replace(/\s+/g,' ');
+  for(const line of grouped.values()){
+   const key=nameKey(line.itemName);
+   const matching=names.get(key)||[];
+   matching.push(line);names.set(key,matching);
+  }
+  const uncertain=(line,reason)=>{
+   const key=JSON.stringify([line.catalogItemId,reason]);
+   if(stockIssueKeys.has(key))return;
+   line.stockUncertain=true;
+   stockIssueKeys.add(key);
+   issues.push({lineId:line.lineIds[0]||'',itemName:line.itemName,reason});
+  };
+  for(const s of stocks){
+   if((s.flow_kind&&s.flow_kind!=='raw')||Number(s.current_qty)===0)continue;
+   if(!String(s.catalog_item_id||'').trim())for(const line of names.get(nameKey(s.item_name))||[]){
+    uncertain(line,'یک ردیف موجودی هم‌نام، شناسهٔ کالای قطعی ندارد؛ کسری این قطعه نامشخص است.');
+   }
+   const line=grouped.get(s.catalog_item_id);
+   if(!line)continue;
+   if(!Number.isFinite(Number(s.current_qty))||s.unit!==line.unit){
+    uncertain(line,'مقدار یا واحد موجودی قطعه با واحد پایهٔ BOM تطبیق ندارد؛ کسری این قطعه نامشخص است.');
+    continue;
+   }
+   const lot=String(s.lot_number||'').trim();
+   // Blank Lots are allowed for historical quantity-only stock. An explicit
+   // but unresolved Lot or duplicate named Lot in the same physical scope is ambiguous.
+   if(lot){
+    const key=JSON.stringify([s.warehouse_id,line.catalogItemId,s.unit,lot,s.supplier||'']);
+    if(!traceableLot(lot)||lotRows.has(key))uncertain(line,'ردیابی Lot موجودی این قطعه در انبار قطعی نیست؛ کسری این قطعه نامشخص است.');
+    lotRows.add(key);
+   }
+  }
+  if(!warehouseIds){
+   const query=`SELECT i.catalog_item_id,i.item_name FROM inventory_items i
+    LEFT JOIN warehouses w ON w.id=i.warehouse_id WHERE w.id IS NULL AND i.current_qty<>0`;
+   const orphaned=cache?(cache.orphanedStock??=await all(db,query)):await all(db,query);
+   for(const s of orphaned){
+    const line=grouped.get(s.catalog_item_id);
+    const matches=line?[line]:!String(s.catalog_item_id||'').trim()?names.get(nameKey(s.item_name))||[]:[];
+    for(const match of matches)uncertain(match,'مرجع انبار یکی از ردیف‌های موجودی این قطعه معتبر نیست؛ کسری این قطعه نامشخص است.');
+   }
+  }
+ }
+ const preproductionCeilings=new Map();
+ function recordPreproduction(catalogItemId,itemId,quantity){
+  if(stockScope!=='all-active'||quantity<=0)return;
+  const ceiling=preproductionCeilings.get(catalogItemId)||new Map();
+  ceiling.set(itemId,quantity);preproductionCeilings.set(catalogItemId,ceiling);
+ }
+ let readyCount=0,unresolvedPreproduction=false;
+ const readyStocks=stocks.filter(s=>!monthlyDemand&&s.flow_kind==='ready'&&[order.id,order.orderCode].includes(s.source_work_order)&&s.source_product===order.productName);
+ for(const s of readyStocks){
+  if(remainingTarget>0&&Number(s.current_qty)>0)for(const line of grouped.values()){
+   recordPreproduction(line.catalogItemId,s.id,line.required*Math.min(1,Math.floor(Number(s.current_qty))/remainingTarget));
+  }
   const q=Math.min(Math.floor(s.available),remainingTarget-readyCount);if(q<=0)continue;readyCount+=q;allocations.push({itemId:s.id,warehouseId:s.warehouse_id,catalogItemId:s.catalog_item_id||'',itemName:s.item_name,unit:s.unit,quantity:q,kind:'ready',entityKey:s.entity_key,available:s.available});
  }
  if(readyCount)for(const line of grouped.values())line.moduleOffset=line.required*readyCount/remainingTarget;
@@ -87,8 +143,19 @@ export async function supplyForOrder(db,value,supplyOptions={}){
   const byKey=new Map(entities.map(e=>[e.entity_key,e]));
   function contents(key,seen=new Set()){if(seen.has(key))return null;const e=byKey.get(key);if(!e||e.stock_status!=='linked')return null;if(e.kind==='qc')return new Map();if(e.kind==='raw')return (e.unit==='عدد'||e.unitApproval)&&e.catalog_id?new Map([[e.catalog_id,e.unitApproval?.factor||1]]):null;const children=edges.filter(r=>r.parent_key===key);if(!children.length)return null;const out=new Map();for(const r of children){const sub=contents(r.component_key,new Set([...seen,key]));if(!sub)return null;for(const[c,q]of sub)out.set(c,(out.get(c)||0)+q*Number(r.quantity));}return out;}
   const washed=new Set((cache?(cache.washes??=await all(db,'SELECT item_id FROM assembly_module_washes')):await all(db,'SELECT item_id FROM assembly_module_washes')).map(r=>r.item_id));
-  const moduleCandidates=stocks.filter(s=>(stockScope==='all-active'||s.warehouse_code==='WH-ASSEMBLY')&&allowed.has(s.entity_key)&&s.available>0&&byKey.get(s.entity_key)?.kind==='module'&&(!s.source_work_order||(!monthlyDemand&&[order.id,order.orderCode].includes(s.source_work_order)))&&(!(byKey.get(s.entity_key)?.family==='clips'&&/^ماژول مونتاژ/.test(s.item_name)&&s.id.startsWith('ASMOUT-'))||washed.has(s.id))).map(s=>({...s,contents:contents(s.entity_key)}));
-  if(stockScope==='all-active')for(const s of moduleCandidates)if(!s.contents?.size)issues.push({lineId:'',itemName:s.item_name,reason:'محتوای قطعات موجودی پیش‌تولید از مرجع ساخت قطعی نیست؛ پوشش کامل نامشخص است.'});
+  const eligibleModules=stocks.filter(s=>(stockScope==='all-active'||s.warehouse_code==='WH-ASSEMBLY')&&allowed.has(s.entity_key)&&byKey.get(s.entity_key)?.kind==='module'&&(!s.source_work_order||(!monthlyDemand&&[order.id,order.orderCode].includes(s.source_work_order)))&&(!(byKey.get(s.entity_key)?.family==='clips'&&/^ماژول مونتاژ/.test(s.item_name)&&s.id.startsWith('ASMOUT-'))||washed.has(s.id)));
+  const documentedModules=eligibleModules.filter(s=>s.available>0||(stockScope==='all-active'&&Number(s.current_qty)>0))
+   .map(s=>({...s,contents:contents(s.entity_key)}));
+  const moduleCandidates=documentedModules.filter(s=>s.available>0);
+  if(stockScope==='all-active')for(const s of documentedModules){
+   if(s.contents?.size&&[...s.contents].every(([c])=>grouped.has(c))&&s.unit===byKey.get(s.entity_key)?.unit){
+    for(const [c,quantity] of s.contents)recordPreproduction(c,s.id,Math.floor(Number(s.current_qty)+tolerance)*quantity);
+   }
+  }
+  if(stockScope==='all-active')for(const s of moduleCandidates)if(!s.contents?.size){
+   unresolvedPreproduction=true;
+   issues.push({lineId:'',itemName:s.item_name,reason:'محتوای قطعات موجودی پیش‌تولید از مرجع ساخت قطعی نیست؛ پوشش کامل نامشخص است.'});
+  }
   const modules=moduleCandidates.filter(s=>s.contents?.size&&[...s.contents].every(([c])=>grouped.has(c))).sort((a,b)=>[...b.contents.values()].reduce((n,q)=>n+q,0)-[...a.contents.values()].reduce((n,q)=>n+q,0)||a.id.localeCompare(b.id));
   for(const s of modules){const capacity=Math.min(...[...s.contents].map(([c,q])=>(grouped.get(c).required-grouped.get(c).moduleOffset)/q)),qty=Math.min(Math.floor(s.available+tolerance),Math.max(0,Math.floor(capacity+tolerance)));if(!qty)continue;
    if(stockScope==='all-active'&&s.unit!==byKey.get(s.entity_key)?.unit){issues.push({lineId:'',itemName:s.item_name,reason:'واحد موجودی پیش‌تولید با مرجع ساخت تطبیق ندارد؛ پوشش کامل نامشخص است.'});continue;}
@@ -96,15 +163,20 @@ export async function supplyForOrder(db,value,supplyOptions={}){
   }
  }
  for(const line of grouped.values()){
-  line.rawRequired=Math.max(0,line.required-line.moduleOffset);let left=line.rawRequired;
+  line.rawRequired=Math.max(0,line.required-line.moduleOffset);
+  let left=line.rawRequired,physicalStockCeiling=0;
   for(const s of stocks.filter(s=>s.catalog_item_id===line.catalogItemId&&s.unit===line.unit&&(!s.flow_kind||s.flow_kind==='raw'))){
-   line.stock+=Number(s.current_qty);line.reserved+=s.reserved;const q=Math.min(left,s.available);if(q>tolerance){allocations.push({itemId:s.id,warehouseId:s.warehouse_id,catalogItemId:line.catalogItemId,itemName:s.item_name,unit:s.unit,quantity:q,kind:'raw',entityKey:'',available:s.available});line.allocated+=q;left-=q;}
+   line.stock+=Number(s.current_qty);physicalStockCeiling+=Math.max(0,Number(s.current_qty));line.reserved+=s.reserved;const q=Math.min(left,s.available);if(q>tolerance){allocations.push({itemId:s.id,warehouseId:s.warehouse_id,catalogItemId:line.catalogItemId,itemName:s.item_name,unit:s.unit,quantity:q,kind:'raw',entityKey:'',available:s.available});line.allocated+=q;left-=q;}
   }
   line.shortage=Math.max(0,left);
+  if(stockScope==='all-active'){
+   line.physicalStockCeiling=physicalStockCeiling;
+   line.preproductionCeiling=preproductionCeilings.get(line.catalogItemId);
+  }
  }
  if(revisionRow&&(await db.prepare('SELECT revision FROM production_supply_revision WHERE id=1').first()).revision!==readRevision)throw Error('PRODUCTION_RESERVATION_CONFLICT');
  const ownReservedByItemId=new Map(stocks.map(s=>[s.id,s.ownReserved]));
- return{...order,readRevision,remainingTarget,produced:Number(produced?.qty||0),lines:[...grouped.values()],allocations,issues,moduleReferences:approved.references,sourceApprovals:approved.approvals,complete:issues.length===0,ownReservedByItemId};
+ return{...order,readRevision,remainingTarget,produced:Number(produced?.qty||0),lines:[...grouped.values()],allocations,issues,moduleReferences:approved.references,sourceApprovals:approved.approvals,...(stockScope==='all-active'?{unresolvedPreproduction}:{}),complete:issues.length===0,ownReservedByItemId};
 }
 /** @param {{orderId?:string,planId?:string,warehouseIds?:string[]|null,stockScope?:'operational'|'all-active'}} options */
 export async function productionSupplyProjection(db,options={}){

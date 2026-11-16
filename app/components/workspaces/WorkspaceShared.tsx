@@ -758,6 +758,7 @@ export function IntegerInput({
   placeholder,
   className,
   onValueChange,
+  onParsedValueChange,
   ...rest
 }: IntegerInputProps) {
   const controlled = value !== undefined;
@@ -767,6 +768,8 @@ export function IntegerInput({
   const [focused, setFocused] = useState(false);
   const raw = editing ?? (controlled ? String(value ?? "") : internal);
   const parsed = parseIntegerInput(raw, min);
+  const validValue = parsed.valid && !parsed.empty ? parsed.value : null;
+  useEffect(() => { onParsedValueChange?.(validValue); }, [onParsedValueChange, validValue]);
   const invalid = !parsed.valid;
   const display = focused || invalid ? raw : parsed.empty ? "" : formatLocalNumber(Number(parsed.value));
   return (

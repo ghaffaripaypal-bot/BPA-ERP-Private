@@ -1513,6 +1513,7 @@ export type IntegerInputProps = Omit<
   defaultValue?: number | string;
   min?: number;
   onValueChange?: (value: number) => void;
+  onParsedValueChange?: (value: number | null) => void;
 };
 
 export type PerformanceStandard = {
