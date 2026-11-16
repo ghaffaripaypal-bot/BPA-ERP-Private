@@ -145,6 +145,32 @@ test('team work registration remains private in GET and save responses and never
  setActor('usr-abdoli');const response=await post(work('PER-HR-007'));assert.equal(response.status,200);const body=await response.json();assert.deepEqual(new Set(body.rows.map(r=>r.personnelId)),new Set(['PER-HR-002','PER-HR-007','PER-HR-011','PER-HR-015']));assert.ok(body.rows.every(r=>typeof r.revision==='string'&&r.revision));assert.equal(body.permissions.canEdit,false);assert.equal(body.permissions.canRecordMission,false);assert.doesNotMatch(JSON.stringify(body),/PRIVATE-|Salary|netPay/);
  assert.equal(db.prepare('SELECT count(*) n FROM payroll_entries').get().n,0);assert.equal(db.prepare('SELECT agreed_salary FROM personnel LIMIT 1').get().agreed_salary,999999);
 });
+test('group overtime commits the selected team atomically and replays only the same membership and details',async()=>{
+ await fixture();setActor('usr-abdoli');
+ const payload={...work(''),action:'save-work-group',personnelIds:['PER-HR-007','PER-HR-002']};
+ const before=snapshot();
+ assert.equal((await post({...payload,personnelIds:['PER-HR-007','FOREIGN']})).status,403);
+ assert.equal((await post({...payload,personnelIds:['PER-HR-007','PER-HR-007']})).status,400);
+ assert.equal((await post({...payload,workType:'mission'})).status,400);
+ assert.equal(snapshot(),before);
+ assert.equal((await post(payload)).status,200);
+ const committed=snapshot();
+ assert.deepEqual(db.prepare('SELECT personnel_id FROM personnel_work_records ORDER BY personnel_id').all().map(r=>r.personnel_id),['PER-HR-002','PER-HR-007']);
+ assert.equal(db.prepare('SELECT count(*) n FROM audit_events').get().n,2);
+ assert.equal(db.prepare("SELECT count(*) n FROM user_notifications WHERE user_id=?").get(rostami).n,2);
+ assert.equal((await post({...payload,personnelIds:[...payload.personnelIds].reverse()})).status,200);
+ assert.equal((await post({...payload,personnelIds:['PER-HR-002']})).status,409);
+ assert.equal((await post({...payload,notes:'شرح کارکرد متفاوت'})).status,409);
+ assert.equal(snapshot(),committed);
+});
+
+test('group overtime rolls back every row when workforce scope changes during the batch',async()=>{
+ await aziziFixture();setActor('usr-azizi');
+ const payload={...work(''),action:'save-work-group',personnelIds:['ASSEMBLY','INJECTION']},before=snapshot();
+ beforeBatch=()=>db.exec("UPDATE personnel SET department='اداری' WHERE id='INJECTION'");
+ assert.equal((await post(payload)).status,409);
+ assert.equal(snapshot(),before);
+});
 test('unlinked, ambiguous and shared own links fail closed for overtime and cannot use forged names or legacy Rostami alias',async()=>{
  await fixture();for(const id of ['unlinked','usr-rostami']){setActor(id);const body=await (await get()).json();assert.deepEqual(body.personnel,[]);assert.deepEqual(body.rows,[]);assert.equal(body.permissions.canRecord,false);assert.equal((await post(work('FOREIGN'))).status,403);}
  db.exec(`DROP TABLE daily_report_penalty_links;CREATE TABLE daily_report_penalty_links(user_id TEXT,personnel_id TEXT,source TEXT);INSERT INTO daily_report_penalty_links VALUES('usr-abdoli','PER-HR-002','approved'),('usr-abdoli','PER-HR-007','approved'),('employee','PER-HR-008','approved'),('duplicate','PER-HR-008','approved');`);

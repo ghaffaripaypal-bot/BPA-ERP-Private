@@ -45,28 +45,55 @@ function workScopeFence(d1,user,person,before=null) {
   return d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM personnel WHERE id=? AND full_name=? AND (is_active=1 OR id=?))
     THEN 1 ELSE json('PERSONNEL_WORK_CONFLICT') END`).bind(...args);
 }
+function workInsertStatements(d1,user,person,key,{date,type,start,end,minutes,notes}) {
+  const id='PWORK-'+crypto.randomUUID();
+  return [
+    leaveScopeFence(d1,user,person.scope,person.id,type),
+    workScopeFence(d1,user,person),
+    d1.prepare('INSERT INTO personnel_work_records(id,personnel_id,personnel_name,work_type,work_date,start_time,end_time,minutes,notes,request_key,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').bind(id,person.id,person.name,type,date,start,end,minutes,notes,key,user.id,user.displayName),
+    d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,after_data,created_by_user_id,created_by_name) VALUES(?,'personnel','record_work','personnel_work',?,'ثبت کارکرد؛ بدون محاسبه خودکار حقوق',?,?,?)`).bind(crypto.randomUUID(),id,JSON.stringify({personnelId:person.id,type,date,start,end,minutes,notes}),user.id,user.displayName),
+    ...(type==='overtime'?newHrRecordNotification(d1,user,'overtime',id):[]),
+  ];
+}
+function matchesWork(row,user,personId,{date,type,start,end,notes}) {
+  return row?.created_by_user_id===user.id&&row.personnel_id===personId&&row.work_type===type&&row.work_date===date&&row.start_time===start&&row.end_time===end&&row.notes===notes;
+}
 export async function saveWorkRecord(d1,user,input) {
-  const {date,type,start,end,minutes,notes}=workValues(input),person=await scopedPerson(d1,user,input);
+  const values=workValues(input),person=await scopedPerson(d1,user,input);
   const key=String(input.requestKey||'');if(!/^[a-zA-Z0-9-]{16,80}$/.test(key))fail('شناسه ثبت معتبر نیست.');
   const prior=await d1.prepare('SELECT * FROM personnel_work_records WHERE request_key=?').bind(key).first();
-  if(prior){if(prior.created_by_user_id!==user.id||prior.personnel_id!==person.id||prior.work_type!==type||prior.work_date!==date||prior.start_time!==start||prior.end_time!==end||prior.notes!==notes)fail('شناسه ثبت با اطلاعات متفاوت تکرار شده است.',409);return;}
-  const id='PWORK-'+crypto.randomUUID();
+  if(prior){if(!matchesWork(prior,user,person.id,values))fail('شناسه ثبت با اطلاعات متفاوت تکرار شده است.',409);return;}
   try {
-    await d1.batch([
-      leaveScopeFence(d1,user,person.scope,person.id,type),
-      workScopeFence(d1,user,person),
-      d1.prepare('INSERT INTO personnel_work_records(id,personnel_id,personnel_name,work_type,work_date,start_time,end_time,minutes,notes,request_key,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').bind(id,person.id,person.name,type,date,start,end,minutes,notes,key,user.id,user.displayName),
-      d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,after_data,created_by_user_id,created_by_name) VALUES(?,'personnel','record_work','personnel_work',?,'ثبت کارکرد؛ بدون محاسبه خودکار حقوق',?,?,?)`).bind(crypto.randomUUID(),id,JSON.stringify({personnelId:person.id,type,date,start,end,minutes,notes}),user.id,user.displayName),
-      ...(type==='overtime'?newHrRecordNotification(d1,user,'overtime',id):[]),
-    ]);
+    await d1.batch(workInsertStatements(d1,user,person,key,values));
   } catch(error) {
     if(String(error).includes('malformed JSON'))fail('دسترسی یا سابقه کارکرد هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.',409);
     // Concurrent retries can both pass preflight. The unique key rolls the losing
     // batch back; only an identical actor and payload may reuse the result.
     if(!String(error).includes('UNIQUE constraint failed: personnel_work_records.request_key'))throw error;
     const current=await d1.prepare('SELECT * FROM personnel_work_records WHERE request_key=?').bind(key).first();
-    if(current&&current.created_by_user_id===user.id&&current.personnel_id===person.id&&current.work_type===type&&current.work_date===date&&current.start_time===start&&current.end_time===end&&current.notes===notes)return;
+    if(matchesWork(current,user,person.id,values))return;
     fail('شناسه ثبت با اطلاعات متفاوت تکرار شده است.',409);
+  }
+}
+
+export async function saveGroupOvertime(d1,user,input) {
+  const ids=input.personnelIds,key=input.requestKey;
+  if(input.workType!=='overtime'||!Array.isArray(ids)||!ids.length||ids.some(id=>typeof id!=='string'||!id.trim())||new Set(ids).size!==ids.length)fail('ثبت گروهی فقط برای اضافه‌کاری و پرسنل یکتا مجاز است.');
+  if(typeof key!=='string'||!/^[a-zA-Z0-9-]{16,80}$/.test(key))fail('شناسه ثبت معتبر نیست.');
+  const values=workValues(input),orderedIds=[...ids].sort(),people=[];
+  for(const personnelId of orderedIds)people.push(await scopedPerson(d1,user,{...input,personnelId}));
+  const prefix='group:'+key+':';
+  const read=async()=> (await d1.prepare('SELECT * FROM personnel_work_records WHERE instr(request_key,?)=1 ORDER BY personnel_id').bind(prefix).all()).results;
+  const checkReplay=rows=>{
+    if(rows.length!==orderedIds.length||!rows.every((row,index)=>matchesWork(row,user,orderedIds[index],values)))fail('شناسه ثبت گروهی با اطلاعات متفاوت تکرار شده است.',409);
+  };
+  const prior=await read();if(prior.length){checkReplay(prior);return;}
+  try {
+    await d1.batch(people.flatMap((person,index)=>workInsertStatements(d1,user,person,prefix+index,values)));
+  } catch(error) {
+    if(String(error).includes('malformed JSON'))fail('دسترسی یا سابقه کارکرد هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.',409);
+    if(!String(error).includes('UNIQUE constraint failed: personnel_work_records.request_key'))throw error;
+    checkReplay(await read());
   }
 }
 

@@ -4,7 +4,7 @@ import {operationalPage,operationalLimit,pageRows} from "../../lib/operational-p
 import {mergePayrollImport} from "../../lib/payroll-input-template.mjs";
 import {maskPersonnelIban,isMaskedPersonnelBank} from "../../lib/personnel-bank.mjs";
 import {ensureReportPenaltySchema,reportPenaltyAmount,reportPenaltyFence,reportPenaltyData} from '../../lib/daily-report-penalties.mjs';
-import {canRecordPersonnelWork,workRecordData,saveWorkRecord,updateWorkRecord,PersonnelWorkError} from '../../lib/personnel-work.mjs';
+import {canRecordPersonnelWork,workRecordData,saveWorkRecord,saveGroupOvertime,updateWorkRecord,PersonnelWorkError} from '../../lib/personnel-work.mjs';
 import { getD1 } from "../../../db";
 import { hasRolePermission, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { writeAudit } from "../../../db/audit";
@@ -361,10 +361,10 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const action = text(payload, "action");
-    if(action==='save-work'||action==='update-work'){
+    if(action==='save-work'||action==='save-work-group'||action==='update-work'){
       await requireRolePermission(user,"leave",action==='update-work'?"edit":"record");
       const d1=await ensureSchema();
-      try{if(action==='update-work')await updateWorkRecord(d1,user,payload);else await saveWorkRecord(d1,user,payload);}
+      try{if(action==='update-work')await updateWorkRecord(d1,user,payload);else if(action==='save-work-group')await saveGroupOvertime(d1,user,payload);else await saveWorkRecord(d1,user,payload);}
       catch(error){if(error instanceof PersonnelWorkError)return Response.json({error:error.message},{status:error.status});throw error;}
       return Response.json(await workRecordData(d1,user));
     }
