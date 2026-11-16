@@ -646,10 +646,13 @@ export type WarehousePermissions = {
   canReadAccess?: boolean;
   accessManageIds?: string[];
   settingsIds?: string[];
+  displayNameIds?: string[];
+  reorderIds?: string[];
   catalogIds?: string[];
   importWarehouseIds?: string[];
   recordWarehouseIds?: string[];
   packingMovementWarehouseIds?: string[];
+  assemblyMovementWarehouseIds?: string[];
   canManage: boolean;
   canMove: boolean;
   access?: WarehouseAccess[];

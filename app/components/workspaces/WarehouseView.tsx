@@ -391,13 +391,16 @@ export function WarehouseView({
     Boolean(warehouse.isActive),
   );
   const recordWarehouses = activeWarehouses.filter(w => permissions.recordWarehouseIds?.includes(w.id)
-    || ((movementType==='in'||movementType==='out'||movementType==='return') && permissions.packingMovementWarehouseIds?.includes(w.id)));
+    || ((movementType==='in'||movementType==='out'||movementType==='return') &&
+      (permissions.packingMovementWarehouseIds?.includes(w.id)||permissions.assemblyMovementWarehouseIds?.includes(w.id))));
   const canManageWarehouse = (id: string) => permissions.canManage && (permissions.settingsIds?.includes(id) ?? true);
   const canManageCatalog = (id: string) => permissions.canManage && (permissions.catalogIds?.includes(id) ?? true);
   const accessWarehouses = permissions.canReadAccess ? activeWarehouses : activeWarehouses.filter(w => canManageWarehouse(w.id) && (!permissions.settingsIds || w.keeperUserId===currentUser.id));
   useEffect(()=>{setIncludeNewWarehouseItem(false);},[selectedWarehouseId]);
   const editingWarehouse =
     warehouses.find((warehouse) => warehouse.id === editingWarehouseId) || null;
+  const editingDisplayNameOnly=Boolean(editingWarehouse && !canManageWarehouse(editingWarehouse.id) &&
+    permissions.displayNameIds?.includes(editingWarehouse.id));
   const warehouseSuggestions = (activeSection === "suggestions" ? workflowRecords : [])
     .filter(
       (record) =>
@@ -688,8 +691,8 @@ export function WarehouseView({
         id: editingWarehouse?.id || "",
         code: form.get("code"),
         name: form.get("name"),
-        warehouseType: form.get("warehouseType"),
-        keeperUserId: form.get("keeperUserId"),
+        warehouseType: editingDisplayNameOnly?editingWarehouse?.warehouseType:form.get("warehouseType"),
+        keeperUserId: editingDisplayNameOnly?editingWarehouse?.keeperUserId:form.get("keeperUserId"),
       }),
     });
     const data = (await response.json()) as {
@@ -1485,7 +1488,7 @@ export function WarehouseView({
                             <button
                               type="button"
                               className="row-edit"
-                              disabled={!canManageWarehouse(warehouse.id)}
+                              disabled={!canManageWarehouse(warehouse.id)&&!permissions.displayNameIds?.includes(warehouse.id)}
                               onClick={() =>
                                 setEditingWarehouseId(warehouse.id)
                               }
@@ -1517,7 +1520,7 @@ export function WarehouseView({
               </SortableTable>
             </div>
           </article>}
-          {activeSection === "define" && (editingWarehouse ? permissions.canManage : permissions.canCreate) && <DraftForm draftId={`warehouse:definition:${editingWarehouse?.id || "new"}`}
+          {activeSection === "define" && (editingWarehouse ? canManageWarehouse(editingWarehouse.id)||editingDisplayNameOnly : permissions.canCreate) && <DraftForm draftId={`warehouse:definition:${editingWarehouse?.id || "new"}`}
             key={editingWarehouse?.id || "new-warehouse"}
             className="panel warehouse-form"
             onSubmit={submitWarehouse}
@@ -1531,7 +1534,7 @@ export function WarehouseView({
                 </h3>
                 <p>
                   {editingWarehouse
-                    ? "کد، نام، نوع و انباردار مسئول را ویرایش کنید."
+                    ? editingDisplayNameOnly?"فقط نام نمایشی این انبار قابل ویرایش است.":"کد، نام، نوع و انباردار مسئول را ویرایش کنید."
                     : "این بخش برای خانم قوام‌زاده و مدیر تولید فعال است."}
                 </p>
               </div>
@@ -1550,6 +1553,7 @@ export function WarehouseView({
                 کد انبار
                 <input
                   name="code"
+                  readOnly={editingDisplayNameOnly}
                   defaultValue={editingWarehouse?.code || ""}
                   placeholder="مثلاً WH-QC"
                   required
@@ -1568,6 +1572,7 @@ export function WarehouseView({
                 نوع انبار
                 <select
                   name="warehouseType"
+                  disabled={editingDisplayNameOnly}
                   defaultValue={editingWarehouse?.warehouseType || "general"}
                 >
                   <option value="general">عمومی</option>
@@ -1585,6 +1590,7 @@ export function WarehouseView({
                 انباردار مسئول
                 <select
                   name="keeperUserId"
+                  disabled={editingDisplayNameOnly}
                   defaultValue={editingWarehouse?.keeperUserId || ""}
                 >
                   <option value="">انتخاب بعداً</option>
@@ -2562,7 +2568,7 @@ export function WarehouseView({
                           <button
                             type="button"
                             className="row-edit"
-                            disabled={!canManageWarehouse(item.warehouseId)}
+                            disabled={!canManageWarehouse(item.warehouseId)&&!permissions.reorderIds?.includes(item.warehouseId)}
                             onClick={() => void setReorder(item)}
                           >
                             تنظیم

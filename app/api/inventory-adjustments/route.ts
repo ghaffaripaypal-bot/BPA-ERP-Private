@@ -4,10 +4,12 @@ import {warehouseActionScope} from '../../../db/warehouse-access';
 import {beginOperation,operationErrorResponse} from '../../lib/operation-guard.mjs';
 import {previewInventoryAdjustment,prepareInventoryAdjustment,readInventoryAdjustment,InventoryAdjustmentError} from '../../lib/manual-inventory-adjustment.mjs';
 import {isStockTransactionConflict} from '../../lib/stock-transaction-guard.mjs';
-import {existingWarehouseReadIds} from '../../lib/warehouse-settings.mjs';
+import {existingWarehouseReadIds,historicalAssemblyActionAllowed,historicalWarehouseActionFence} from '../../lib/warehouse-settings.mjs';
 
 async function canAdjust(db:D1Database,user:AuthUser,warehouseId:string){
- if(!await hasRolePermission(user,'inventory-counts','approve')||!await warehouseActionScope(db,user,warehouseId,'approve'))return false;
+ if(!await hasRolePermission(user,'inventory-counts','approve'))return false;
+ if(await historicalAssemblyActionAllowed(db,user,warehouseId,'approve'))return true;
+ if(!await warehouseActionScope(db,user,warehouseId,'approve'))return false;
  if(isProductionManager(user)||user.roleTitle.includes('سرپرست انبارها'))return true;
  const access=await db.prepare('SELECT can_view,can_approve FROM warehouse_user_access WHERE warehouse_id=? AND user_id=?').bind(warehouseId,user.id).first<{can_view:number;can_approve:number}>();
  return Boolean(access?.can_view&&access?.can_approve);
@@ -41,11 +43,17 @@ export async function POST(request:Request){
   const user=await requireSessionUser(request);await requireRolePermission(user,'inventory-counts','view');await requireRolePermission(user,'inventory-counts','approve');
   const payload=await request.json() as Record<string,unknown>,db=getRuntimeD1();
   if(!payload||!['preview','apply'].includes(String(payload.action)))return Response.json({error:'عملیات اصلاح معتبر نیست.'},{status:400});
-  if(!await canAdjust(db,user,String(payload.warehouseId||'')))return Response.json({error:'مجوز تأیید اصلاح در این انبار فعال نیست.'},{status:403});
+  const warehouseId=String(payload.warehouseId||'');
+  const legacy=await historicalAssemblyActionAllowed(db,user,warehouseId,'approve');
+  if(!await canAdjust(db,user,warehouseId))return Response.json({error:'مجوز تأیید اصلاح در این انبار فعال نیست.'},{status:403});
   if(payload.action==='preview')return Response.json({preview:await previewInventoryAdjustment(db,user,payload)});
   const operation=await beginOperation(db,request,user.id,'inventory:manual-adjustment',payload);
   return await operation.run(async()=>{
-   try{const plan=await prepareInventoryAdjustment(db,user,payload);await operation.commit(plan.statements,{id:plan.id});return Response.json({receipt:plan.receipt},{status:201});}catch(error){return failure(error)}
+   try{
+    const plan=await prepareInventoryAdjustment(db,user,payload);
+    await operation.commit(legacy?[historicalWarehouseActionFence(db,user,warehouseId,'approve','COUNT_TRANSACTION_CONFLICT'),...plan.statements]:plan.statements,{id:plan.id});
+    return Response.json({receipt:plan.receipt},{status:201});
+   }catch(error){return failure(error)}
   },async({id})=>Response.json({receipt:await readInventoryAdjustment(db,id)}));
  }catch(error){return failure(error)}
 }

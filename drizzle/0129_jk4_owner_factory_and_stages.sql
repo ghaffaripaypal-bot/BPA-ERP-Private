@@ -221,6 +221,10 @@ INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,
 SELECT 'RPERM-jk4-catalog-identity-edit',new_role,'warehouse:catalog-identity-legacy-edit',1,0,1,0,'system-jk4'
 FROM jk4_warehouse_role_changes WHERE custody_scope='warehouse:custody-materials';
 
+INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id)
+SELECT 'RPERM-jk4-warehouse-historical-operations',new_role,'warehouse:historical-operations',1,1,1,1,'system-jk4'
+FROM jk4_warehouse_role_changes WHERE custody_scope='warehouse:custody-materials';
+
 UPDATE factory_users
  SET role_title=(SELECT new_role FROM jk4_warehouse_role_changes WHERE user_id=factory_users.id)
  WHERE id IN (SELECT user_id FROM jk4_warehouse_role_changes);

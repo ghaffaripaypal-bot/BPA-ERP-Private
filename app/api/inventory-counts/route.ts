@@ -5,7 +5,7 @@ import {isFactoryManager} from '../../lib/system-access.mjs';
 import { isStockTransactionConflict } from "../../lib/stock-transaction-guard.mjs";
 import {injectionOutputGenericStockGuard,InjectionOutputError} from '../../lib/injection-output-stock.mjs';
 import {inventoryCountLineSelect} from '../../lib/inventory-count-groups.mjs';
-import {existingWarehouseReadIds} from '../../lib/warehouse-settings.mjs';
+import {existingWarehouseReadIds,historicalWarehouseActionAllowed,historicalWarehouseActionFence} from '../../lib/warehouse-settings.mjs';
 
 const countFields = `SELECT c.id, c.count_no as countNo, c.warehouse_id as warehouseId,
   c.warehouse_name as warehouseName, c.count_date as countDate, c.status, c.notes,
@@ -59,18 +59,21 @@ async function ensureSchema() {
 }
 
 async function warehouseAccess(d1: D1Database, user: AuthUser, warehouseId: string) {
-  const warehouse = await d1.prepare(`SELECT id, name, keeper_user_id as keeperUserId FROM warehouses
-    WHERE id = ? AND is_active = 1`).bind(warehouseId).first<{ id: string; name: string; keeperUserId: string }>();
+  const warehouse = await d1.prepare(`SELECT id, code, name, keeper_user_id as keeperUserId, is_active AS isActive FROM warehouses
+    WHERE id = ? AND is_active = 1`).bind(warehouseId).first<{ id: string; code: string; name: string; keeperUserId: string; isActive: number }>();
   if (!warehouse) return null;
   const access = await d1.prepare(`SELECT can_view as canView, can_record as canRecord,
     can_edit as canEdit, can_approve as canApprove FROM warehouse_user_access
     WHERE warehouse_id = ? AND user_id = ? LIMIT 1`).bind(warehouseId, user.id)
     .first<{ canView: number; canRecord: number; canEdit: number; canApprove: number }>();
+  const legacyRecord=historicalWarehouseActionAllowed(user,warehouse,'record');
+  const legacyApprove=historicalWarehouseActionAllowed(user,warehouse,'approve');
   return {
     warehouse,
+    legacyRecord,legacyApprove,
     canView: await hasRolePermission(user, "inventory-counts", "view") && (isWarehouseManager(user) || warehouse.keeperUserId === user.id || Boolean(access?.canView) || existingWarehouseReadIds(user).includes(warehouseId)),
-    canRecord: await hasRolePermission(user, "inventory-counts", "record") && (isWarehouseManager(user) || warehouse.keeperUserId === user.id || Boolean(access?.canView && access?.canRecord)),
-    canApprove: await hasRolePermission(user, "inventory-counts", "approve") && (isWarehouseManager(user) || Boolean(access?.canView && access?.canApprove)),
+    canRecord: await hasRolePermission(user, "inventory-counts", "record") && (isWarehouseManager(user) || legacyRecord || warehouse.keeperUserId === user.id || Boolean(access?.canView && access?.canRecord)),
+    canApprove: await hasRolePermission(user, "inventory-counts", "approve") && (isWarehouseManager(user) || legacyApprove || Boolean(access?.canView && access?.canApprove)),
   };
 }
 
@@ -143,15 +146,21 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const action = text(payload, "action");
-    await requireRolePermission(user, "inventory-counts", ["approve", "return"].includes(action) ? "approve" : "record");
+    const permission = ["approve", "return"].includes(action) ? "approve" : "record";
+    await requireRolePermission(user, "inventory-counts", permission);
     const d1 = await ensureSchema();
 
     if(!['create','save','submit','refresh','approve','return'].includes(action))return Response.json({error:'عملیات انبارگردانی شناخته نشد.'},{status:400});
     const existing=action==='create'?null:await d1.prepare('SELECT warehouse_id as warehouseId FROM inventory_counts WHERE id=?').bind(text(payload,'countId')).first<{warehouseId:string}>();
     if(action!=='create'&&!existing)return Response.json({error:'سند انبارگردانی پیدا نشد.'},{status:404});
     const scopeAccess=await warehouseAccess(d1,user,action==='create'?text(payload,'warehouseId'):existing!.warehouseId);
-    if(!scopeAccess || !(['approve','return'].includes(action)?scopeAccess.canApprove:scopeAccess.canRecord))return Response.json({error:'مجوز عملیات در این انبار فعال نیست.'},{status:403});
+    if(!scopeAccess || !(permission==='approve'?scopeAccess.canApprove:scopeAccess.canRecord))return Response.json({error:'مجوز عملیات در این انبار فعال نیست.'},{status:403});
     const operation=await beginOperation(d1,request,user.id,`count:${action}`,payload);
+    const legacy=permission==='approve'?scopeAccess.legacyApprove:scopeAccess.legacyRecord;
+    const commit=(statements:D1PreparedStatement[], result:{id:string})=>operation.commit(
+      legacy?[historicalWarehouseActionFence(d1,user,scopeAccess.warehouse.id,permission,'COUNT_TRANSACTION_CONFLICT'),...statements]:statements,
+      result,
+    );
     const respond=async(id:string)=>Response.json({...await readData(d1,user),documentId:id},{status:201});
     return await operation.run(async()=>{
     let documentId=text(payload,'countId');
@@ -181,7 +190,7 @@ export async function POST(request: Request) {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(`ICL-${crypto.randomUUID().slice(0, 10).toUpperCase()}`, id,
         item.id, item.itemName, item.barcode, item.lotNumber, item.unit, Number(item.currentQty)));
       statements.push(await historyStatement(d1, id, "created", `انبارگردانی با ${items.results.length} ردیف ایجاد شد.`, user));
-      await operation.commit(statements,{id});
+      await commit(statements,{id});
       documentId=id;
     } else {
       const countId = text(payload, "countId");
@@ -193,7 +202,7 @@ export async function POST(request: Request) {
       if (action === "refresh") {
         if (!access?.canRecord) return Response.json({ error: "برای به‌روزرسانی مبنای شمارش دسترسی ندارید." }, { status: 403 });
         if (!["draft", "returned"].includes(current.status)) return Response.json({ error: "مبنای سند ارسال‌شده یا تأییدشده قابل تغییر نیست." }, { status: 400 });
-        await operation.commit([
+        await commit([
           d1.prepare("SELECT CASE WHEN EXISTS (SELECT 1 FROM inventory_counts WHERE id = ? AND status IN ('draft','returned')) THEN 1 ELSE json('COUNT_TRANSACTION_CONFLICT') END").bind(countId),
           d1.prepare(`UPDATE inventory_count_lines SET
             system_qty = (SELECT current_qty FROM inventory_items WHERE id = inventory_count_lines.inventory_item_id),
@@ -233,13 +242,13 @@ export async function POST(request: Request) {
           statements.push(await historyStatement(d1, countId, "submitted", "شمارش برای تأیید نهایی ارسال شد.", user));
         } else statements.push(await historyStatement(d1, countId, "saved", "مقادیر شمارش به‌صورت پیش‌نویس ذخیره شد.", user));
         if (action === "submit") statements.push(...await notificationStatements(d1,countId,current.countNo,current.warehouseName));
-        await operation.commit(statements,{id:countId});
+        await commit(statements,{id:countId});
       } else if (action === "return") {
         if (!access?.canApprove) return Response.json({ error: "دسترسی بررسی انبارگردانی را ندارید." }, { status: 403 });
         if (current.status !== "submitted") return Response.json({ error: "فقط سند ارسال‌شده قابل برگشت است." }, { status: 400 });
         const comment = text(payload, "comment");
         if (!comment) return Response.json({ error: "علت برگشت الزامی است." }, { status: 400 });
-        await operation.commit([
+        await commit([
           d1.prepare("SELECT CASE WHEN EXISTS (SELECT 1 FROM inventory_counts WHERE id = ? AND status = 'submitted') THEN 1 ELSE json('COUNT_TRANSACTION_CONFLICT') END").bind(countId),
           d1.prepare(`UPDATE inventory_counts SET status = 'returned', approval_comment = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(comment, countId),
           await historyStatement(d1, countId, "returned", comment, user),
@@ -298,7 +307,7 @@ export async function POST(request: Request) {
             VALUES (?, ?, ?, ?, ?, 'inventory-counts')`).bind(`NTF-${crypto.randomUUID().slice(0, 12)}`,
             `inventory-count-approved-${countId}`, current.createdByUserId, "انبارگردانی تأیید شد", `${current.countNo} · ${current.warehouseName}`),
         );
-        await operation.commit(statements,{id:countId});
+        await commit(statements,{id:countId});
       } else return Response.json({ error: "عملیات انبارگردانی شناخته نشد." }, { status: 400 });
     }
     return respond(documentId);

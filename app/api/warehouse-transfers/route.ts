@@ -8,7 +8,7 @@ import { AuthUser, isProductionManager, requireRolePermission, requireSessionUse
 import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
 import {qcStockMovementGuard,qcMovementErrorResponse} from '../../lib/qc-receipt-policy.mjs';
 import {injectionOutputGenericStockGuard,InjectionOutputError} from '../../lib/injection-output-stock.mjs';
-import {existingWarehouseReadIds} from '../../lib/warehouse-settings.mjs';
+import {existingWarehouseReadIds,historicalAssemblyActionAllowed,historicalWarehouseActionFence} from '../../lib/warehouse-settings.mjs';
 
 const transferFields = `SELECT t.id, t.transfer_no as transferNo, t.status, t.source_warehouse_id as sourceWarehouseId,
   t.target_warehouse_id as targetWarehouseId, t.item_id as itemId, t.item_name as itemName, t.unit, t.quantity,
@@ -75,7 +75,17 @@ async function warehouse(d1: D1Database, id: string) {
   return d1.prepare("SELECT id, code, name, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE id = ? AND is_active = 1").bind(id).first<{ id: string; code: string; name: string; keeperUserId: string; keeperName: string }>();
 }
 
-const hasWarehouseAccess = (d1: D1Database, user: AuthUser, id: string, approval = false) => warehouseActionScope(d1, user, id, approval ? "approve" : "record");
+const assemblyId='WHS-WH-ASSEMBLY';
+const hasWarehouseAccess = async (d1: D1Database, user: AuthUser, id: string, approval = false) => {
+  const action=approval?'approve':'record';
+  return await warehouseActionScope(d1,user,id,action)||await historicalAssemblyActionAllowed(d1,user,id,action);
+};
+const warehouseCapabilities=async(d1:D1Database,user:AuthUser)=>{
+  const result=await transferCapabilities(d1,user);
+  if(!result.recordWarehouseIds.includes(assemblyId)&&await hasRolePermission(user,'transfer','record')&&await historicalAssemblyActionAllowed(d1,user,assemblyId,'record'))result.recordWarehouseIds.push(assemblyId);
+  if(!result.approveWarehouseIds.includes(assemblyId)&&await hasRolePermission(user,'transfer','approve')&&await historicalAssemblyActionAllowed(d1,user,assemblyId,'approve'))result.approveWarehouseIds.push(assemblyId);
+  return result;
+};
 
 async function markPurchaseCustody(d1:D1Database,rows:Record<string,unknown>[]){
   if(!rows.length||!await d1.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='purchase_cleanroom_handoffs'").first())return rows;
@@ -124,7 +134,7 @@ export async function GET(request: Request) {
     const requestedSize = Number(url.searchParams.get("pageSize") || 100);
     const pageSize = Number.isInteger(requestedSize) ? Math.max(20,Math.min(requestedSize,200)) : 100;
     const d1 = getD1();
-    return Response.json({...await pagedVisibleTransfers(d1,user,cursor,pageSize), permissions: await transferCapabilities(d1, user) });
+    return Response.json({...await pagedVisibleTransfers(d1,user,cursor,pageSize), permissions: await warehouseCapabilities(d1,user) });
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json({ error: "دریافت حواله های انتقال انجام نشد." }, { status: 500 });
@@ -144,10 +154,17 @@ export async function POST(request: Request) {
     const existingTransfer = action === "create" ? null : await d1.prepare(`${transferFields} WHERE t.id = ?`).bind(text(payload,"id")).first<{ status: string; qcStatus: string; sourceWarehouseId: string; targetWarehouseId: string; itemId: string; itemName: string; unit: string; quantity: number; lotNumber: string; supplier: string; transferNo: string; requestedByName: string; dispatchedByName: string; notes: string }>();
     if(action!=="create" && !existingTransfer)return Response.json({error:"حواله انتقال پیدا نشد."},{status:404});
     // Replays must pass today's role and warehouse scope before reading the receipt.
-    if(!await hasWarehouseAccess(d1,user,action==="create"?text(payload,"sourceWarehouseId"):action==="receive"?existingTransfer!.targetWarehouseId:existingTransfer!.sourceWarehouseId,action==="receive"))return Response.json({error:"مجوز عملیات در این انبار فعال نیست."},{status:403});
+    const warehouseId=action==="create"?text(payload,"sourceWarehouseId"):action==="receive"?existingTransfer!.targetWarehouseId:existingTransfer!.sourceWarehouseId;
+    const grant=action==='receive'?'approve':'record';
+    const legacy=await historicalAssemblyActionAllowed(d1,user,warehouseId,grant);
+    if(!await hasWarehouseAccess(d1,user,warehouseId,action==="receive"))return Response.json({error:"مجوز عملیات در این انبار فعال نیست."},{status:403});
     const injectionStockGuard=await injectionOutputGenericStockGuard(d1,action==='create'?text(payload,'itemId'):existingTransfer!.itemId);
     const operation=await beginOperation(d1,request,user.id,`transfer:${action}`,payload);
-    const respond=async(id:string)=>Response.json({documentId:id,transfers:await visibleTransfers(d1,user),permissions:await transferCapabilities(d1,user)});
+    const commit=(statements:D1PreparedStatement[],result:{id:string})=>operation.commit(
+      legacy?[historicalWarehouseActionFence(d1,user,warehouseId,grant,'TRANSFER_SCOPE_CONFLICT'),...statements]:statements,
+      result,
+    );
+    const respond=async(id:string)=>Response.json({documentId:id,transfers:await visibleTransfers(d1,user),permissions:await warehouseCapabilities(d1,user)});
     return await operation.run(async()=>{
     if(existingTransfer && await d1.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='purchase_cleanroom_handoffs'").first() && await d1.prepare('SELECT transfer_id FROM purchase_cleanroom_handoffs WHERE transfer_id=?').bind(text(payload,'id')).first())return Response.json({error:'حوالهٔ خرید کلین‌روم فقط از بخش تحویل خرید و دریافت شمارش‌شده قابل ثبت است.'},{status:409});
     let documentId=text(payload,"id");
@@ -168,7 +185,7 @@ export async function POST(request: Request) {
       const qcStatus = ["WH-CLEAN", "WH-PACK", "WH-FIN"].includes(target.code) ? "pending" : "not_required";
       const id = `TR-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
       const transferNo = `HVL-${String(Date.now()).slice(-8)}-${id.slice(-6)}`;
-      await operation.commit([injectionStockGuard,...availability.guards,d1.prepare(`INSERT INTO warehouse_transfers (id, transfer_no, source_warehouse_id, target_warehouse_id, item_id, item_name, unit, quantity, lot_number, supplier, notes, requested_by_user_id, requested_by_name, requested_at, qc_status)
+      await commit([injectionStockGuard,...availability.guards,d1.prepare(`INSERT INTO warehouse_transfers (id, transfer_no, source_warehouse_id, target_warehouse_id, item_id, item_name, unit, quantity, lot_number, supplier, notes, requested_by_user_id, requested_by_name, requested_at, qc_status)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, transferNo, sourceWarehouseId, targetWarehouseId, item.id, item.itemName, item.unit, quantity, item.lotNumber, item.supplier, text(payload, "notes"), user.id, user.displayName, movementDate, qcStatus)],{id});
       documentId=id;
     } else {
@@ -184,7 +201,7 @@ export async function POST(request: Request) {
         if (!item || Number(item.currentQty) < Number(current.quantity)) return Response.json({ error: "موجودی مبدا برای ارسال این حواله کافی نیست." }, { status: 400 });
         const availability=await exactTransferAvailability(d1,item.id,current.sourceWarehouseId,Number(current.quantity));
         const balance=exactTransferBalance(d1,item.id,current.sourceWarehouseId,availability.currentQuantity,-Number(current.quantity));
-        await operation.commit([
+        await commit([
           injectionStockGuard,
           ...availability.guards,balance.guard,
           await qcStockMovementGuard(d1,current.itemName,current.lotNumber),
@@ -221,7 +238,7 @@ export async function POST(request: Request) {
             VALUES (?, 'in', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(`MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`, current.targetWarehouseId, itemId, current.itemName, current.unit, current.quantity, current.supplier, current.lotNumber, movementDate, current.requestedByName, current.dispatchedByName || "انبار مبدا", target?.keeperUserId || user.id, target?.keeperName || user.displayName, current.transferNo, current.notes || "دریافت انتقال بین انبارها", user.id, user.displayName),
           d1.prepare("UPDATE warehouse_transfers SET status = 'received', received_by_user_id = ?, received_by_name = ?, received_at = ? WHERE id = ?").bind(user.id, user.displayName, movementDate, id),
         );
-        await operation.commit(statements,{id});
+        await commit(statements,{id});
       } else return Response.json({ error: "عملیات حواله شناخته نشد." }, { status: 400 });
     }
     return respond(documentId);

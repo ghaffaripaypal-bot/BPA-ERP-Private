@@ -1,10 +1,41 @@
 import { permissionAllows } from './access-policy.mjs';
-import { warehouseCatalogIdentityEditScope, warehouseExistingNetworkReadIds, warehouseExistingNetworkReadScope, warehouseManageSettingsScope, warehousePackingAccessAdminScope, warehousePackingLegacyMovementId, warehousePackingLegacyMovementScope, warehousePackingPrimaryId } from './jk4-access-names.mjs';
+import { warehouseCatalogIdentityEditScope, warehouseHistoricalOperationsScope, warehouseExistingNetworkReadIds, warehouseExistingNetworkReadScope, warehouseManageSettingsScope, warehousePackingAccessAdminScope, warehousePackingLegacyMovementId, warehousePackingLegacyMovementScope, warehousePackingPrimaryId } from './jk4-access-names.mjs';
 
 const packingAccessCodes = new Map([
   [warehousePackingLegacyMovementId, 'PACKING'],
   [warehousePackingPrimaryId, 'WH-PACK'],
 ]);
+const historicalOperationCodes = new Map([
+  [warehousePackingLegacyMovementId, 'PACKING'],
+  ['WHS-WH-ASSEMBLY', 'WH-ASSEMBLY'],
+  ['WHS-WH-INJECTION', 'WH-INJECTION'],
+]);
+
+export function historicalWarehouseActionAllowed(user, warehouse, action) {
+  const expectedCode=historicalOperationCodes.get(warehouse.id);
+  return Boolean(warehouse.isActive&&expectedCode&&warehouse.code===expectedCode&&
+    permissionAllows(user,warehouseHistoricalOperationsScope,action));
+}
+
+export async function historicalAssemblyActionAllowed(db, user, id, action) {
+  if(id!=='WHS-WH-ASSEMBLY')return false;
+  const warehouse=await db.prepare("SELECT id,code,is_active AS isActive FROM warehouses WHERE id=?").bind(id).first();
+  return Boolean(warehouse&&historicalWarehouseActionAllowed(user,warehouse,action));
+}
+
+export function historicalWarehouseActionFence(db, user, id, action, conflict) {
+  const column={record:'can_record',edit:'can_edit',approve:'can_approve'}[action];
+  if(!column)throw Error('WAREHOUSE_HISTORICAL_ACTION_INVALID');
+  return db.prepare(`SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM warehouses w JOIN factory_users u ON u.id=? AND u.is_active=1
+    JOIN role_permissions p ON p.role_title=u.role_title
+    WHERE w.id=? AND w.code=? AND w.is_active=1 AND p.view_id=? AND p.can_view=1 AND p.${column}=1
+    AND NOT EXISTS (
+      SELECT 1 FROM user_permission_overrides o
+      WHERE o.user_id=u.id AND o.view_id=p.view_id AND (o.can_view=0 OR o.${column}=0)
+    )
+  ) THEN 1 ELSE json(?) END`).bind(user.id,id,historicalOperationCodes.get(id)??'',warehouseHistoricalOperationsScope,conflict);
+}
 
 export function existingWarehouseReadIds(user) {
   return permissionAllows(user, warehouseExistingNetworkReadScope) ? warehouseExistingNetworkReadIds : [];
