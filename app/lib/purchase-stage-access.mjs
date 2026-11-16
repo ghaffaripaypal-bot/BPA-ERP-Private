@@ -18,7 +18,7 @@ export async function purchaseStageAllowsAsync(user,stage,can){
 export const purchaseActionStage=action=>{
  if(['under-review','approve','reject'].includes(action))return 'decision';
  if(['start-purchase','await-confirmation','mark-purchased'].includes(action))return 'buy';
- if(action==='mark-received')return 'receive';
+ if(action==='mark-received'||action==='report-receipt-discrepancy')return 'receive';
 };
 export function purchaseCanEditRequest(user,can=(scope,action)=>permissionAllows(user,scope,action)){
  return can('purchase','edit')&&!purchaseStageAssigned(user,'buy')&&!purchaseStageAssigned(user,'receive');

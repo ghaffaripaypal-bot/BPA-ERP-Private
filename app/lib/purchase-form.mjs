@@ -1,6 +1,6 @@
 import {purchasedQuantity as actualPurchasedQuantity} from './purchase-actual-quantities.mjs';
 import {isPurchaseCountUnit} from './purchase-shortage-presentation.mjs';
-import {compareExactQuantity,exactQuantitySum} from './purchase-receipts.mjs';
+import {compareExactQuantity,exactQuantitySum,positiveQuantityDifference} from './purchase-receipts.mjs';
 import {purchaseIdentityIssues} from './purchase-identity.mjs';
 export function purchaseQuantity(value){
   let raw=String(value??'').trim().replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776)).replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/٫/g,'.');
@@ -97,8 +97,16 @@ export function purchaseReceiptQuantity(value){
   return purchaseQuantity(value);
 }
 export function purchaseReceiptAllocations(row){
- if(row.receiptAllocationSlots?.length===1&&!(row.receiptUnallocatedRemainingQuantity>0))return [{orderId:row.receiptAllocationSlots[0].orderId,quantity:purchaseReceiptQuantity(row.quantity)}];
+ if(row.receiptAllocationSlots?.length===1&&!(row.receiptUnallocatedRemainingQuantity>0))return [{orderId:row.receiptAllocationSlots[0].orderId,quantity:Number(plannedReceiptQuantity(row))}];
  return row.receiptOrderQuantities?.map(a=>({orderId:a.orderId,quantity:purchaseReceiptQuantity(a.quantity)}));
+}
+export function purchaseReceiptOverage(row){
+ const quantity=purchaseReceiptQuantity(row.quantity);
+ return Number.isFinite(quantity)?positiveQuantityDifference(quantity,row.remainingQuantityText??row.remainingQuantity):'0';
+}
+function plannedReceiptQuantity(row){
+ const quantity=purchaseReceiptQuantity(row.quantity),remaining=row.remainingQuantityText??row.remainingQuantity;
+ return Number.isFinite(quantity)&&compareExactQuantity(quantity,remaining)>0?remaining:quantity;
 }
 export function purchaseReceiptReview(rows){
   const issues=[],seen=new Set();let positive=false;
@@ -106,15 +114,16 @@ export function purchaseReceiptReview(rows){
     const quantity=purchaseReceiptQuantity(row.quantity),target=`purchase-receipt-${index}`;
     const add=message=>issues.push({target,message:`${row.itemName}: ${message}`});
     if(!row.lineId||seen.has(row.lineId))add('شناسهٔ ردیف معتبر نیست.');seen.add(row.lineId);
-    if(!Number.isFinite(quantity)||quantity<0||!Number.isFinite(row.remainingQuantity)||compareExactQuantity(quantity,row.remainingQuantityText??row.remainingQuantity)>0)add('مقدار باید عدد متناهی بین صفر و مانده باشد.');
-    if(quantity>0&&Array.isArray(row.receiptAllocationSlots)&&row.receiptAllocationSlots.length){
+    const valid=Number.isFinite(quantity)&&quantity>=0&&Number.isFinite(row.remainingQuantity);
+    if(!valid||quantity>0&&compareExactQuantity(row.remainingQuantityText??row.remainingQuantity,0)===0)add('مقدار باید عدد متناهی و نامنفی باشد؛ برای قلم بسته دریافت جدید ثبت نمی‌شود.');
+    if(valid&&quantity>0&&Array.isArray(row.receiptAllocationSlots)&&row.receiptAllocationSlots.length){
       const allocations=purchaseReceiptAllocations(row)||[];const values=allocations.map(a=>a.quantity);
       const extra=purchaseReceiptQuantity(row.receiptUnallocatedQuantity??0);
       if(values.length!==row.receiptAllocationSlots.length||values.some(n=>!Number.isFinite(n)||n<0)||!Number.isFinite(extra)||extra<0)add('تفکیک مقدار دستورها یا مقدار بدون تخصیص معتبر نیست.');
       else{
         if(compareExactQuantity(extra,row.receiptUnallocatedRemainingQuantity??0)>0)add('مقدار بدون تخصیص از ماندهٔ مجاز بیشتر است.');
         if(row.receiptAllocationSlots.some(slot=>{const a=allocations.find(x=>x.orderId===slot.orderId);return !a||compareExactQuantity(purchaseReceiptQuantity(a.quantity),slot.remainingQuantity)>0;}))add('تفکیک دستور از ماندهٔ مجاز بیشتر است.');
-        if(compareExactQuantity(exactQuantitySum([...values,extra]),quantity)!==0)add('جمع تفکیک دستورها و مقدار بدون تخصیص باید برابر مقدار این دریافت باشد.');
+        if(compareExactQuantity(exactQuantitySum([...values,extra]),plannedReceiptQuantity(row))!==0)add('جمع تفکیک دستورها و مقدار بدون تخصیص باید برابر بخش برنامه‌ریزی‌شدهٔ این دریافت باشد.');
       }
     }
     if(quantity>0){positive=true;if(!String(row.lotNumber||'').trim())add('Lot / پارت برای مقدار دریافتی الزامی است.');}

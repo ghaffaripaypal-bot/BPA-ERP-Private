@@ -72,6 +72,21 @@ test('exact decimal cumulative receipts restore full received status without eps
  target.data.purchase_receipts.push({...target.data.purchase_receipts[0],id:'H2',receipt_no:'RCPT-2',operation_key:'KEY2'});target.data.purchase_receipt_lines.push({...target.data.purchase_receipt_lines[0],id:'RL2',receipt_id:'H2',movement_id:'M2',quantity:0.2,quantity_text:'0.2'});target.data.inventory_movements.push({...target.data.inventory_movements[0],id:'M2',quantity:0.2});
  await d1.batch((await prepareBackupRestore(d1,target,snap(),all)).statements);const excess=snap();excess.data.purchase_receipt_lines[1].quantity=0.20000000000000004;excess.data.purchase_receipt_lines[1].quantity_text='0.20000000000000004';excess.data.inventory_movements[1].quantity=0.20000000000000004;await assert.rejects(()=>prepareBackupRestore(d1,excess,snap(),all),BackupValidationError);
 });
+test('pre-overage restore adds zero evidence and rejects an excess receipt without frozen quantity',async()=>{
+ const {db,d1,snap}=fixture(),old=snap();
+ db.exec(readFileSync(new URL('../drizzle/0131_purchase_receipt_overage.sql',import.meta.url),'utf8'));
+ const migrated=snap();
+ await d1.batch((await prepareBackupRestore(d1,old,migrated,all)).statements);
+ assert.deepEqual(snap(),migrated);
+ const withOverage=snap(),request=withOverage.data.purchase_requests[0];
+ request.status='received';request.received_at='2026-10-27 11:00';
+ Object.assign(withOverage.data.purchase_receipt_lines[0],{quantity:11,quantity_text:'11',overage_quantity_text:'1'});
+ withOverage.data.inventory_movements[0].quantity=11;
+ await d1.batch((await prepareBackupRestore(d1,withOverage,snap(),all)).statements);
+ assert.deepEqual(snap(),withOverage);
+ const stripped=snap();delete stripped.data.purchase_receipt_lines[0].overage_quantity_text;
+ await assert.rejects(()=>prepareBackupRestore(d1,stripped,snap(),all),BackupValidationError);
+});
 test('pre102 plus pre101 and pre100 additive differences compose only with a genuine physical snapshot',async()=>{
  const {db,d1,snap}=fixture();db.exec("CREATE TABLE finance_transactions(id TEXT PRIMARY KEY);CREATE TABLE finance_transaction_cancellations(transaction_id TEXT PRIMARY KEY);INSERT INTO finance_transactions VALUES('F');INSERT INTO finance_transaction_cancellations VALUES('F')");const names=[...all,'finance_transactions','finance_transaction_cancellations'],current=snap(names),target=older(current);delete target.data.purchase_requests[0].receipt_tracking_version;target.data.purchase_requests[0].items='[]';target.data.purchase_requests[0].status='received';
  for(const n of [...purchase.slice(1),'finance_transaction_cancellations']){delete target.data[n];target.tables=target.tables.filter(x=>x!==n);}target.data.inventory_movements=[];target.data.inventory_items[0].current_qty=5;

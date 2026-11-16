@@ -82,7 +82,7 @@ const columns={
  production_stock_allocations:['reservation_id','item_id','unit'],
  purchase_requests:['id','status','warehouse_id','items','receipt_tracking_version'],
  purchase_receipts:['id','request_id','receipt_no','operation_key','received_by_user_id','received_by_name','received_at','movement_date'],
- purchase_receipt_lines:['id','receipt_id','request_id','request_line_id','catalog_item_id','item_code','item_name','unit','warehouse_id','supplier_name','lot_number','quantity','quantity_text','inventory_item_id','movement_id'],
+ purchase_receipt_lines:['id','receipt_id','request_id','request_line_id','catalog_item_id','item_code','item_name','unit','warehouse_id','supplier_name','lot_number','quantity','quantity_text','overage_quantity_text','inventory_item_id','movement_id'],
  warehouse_user_access:['warehouse_id','user_id','can_view'],
  purchase_cleanroom_custody:['receipt_line_id','source_warehouse_id','target_warehouse_id'],
  purchase_cleanroom_handoffs:['transfer_id','receipt_line_id'],

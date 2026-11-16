@@ -27,11 +27,13 @@ test('receipt drafts prefill exact remaining and preserve stable legacy identiti
  assert.throws(()=>form.purchaseReceiptDraft({...request,status:'partially_received'}));
  assert.throws(()=>form.purchaseReceiptDraft({...request,items:JSON.stringify([originals[0],originals[0]])}));
 });
-test('receipt review requires finite nonnegative quantity, exact remaining, positive total and positive-line Lot only',()=>{
+test('receipt review accepts exact overage and keeps quantity, positive total and Lot validation',()=>{
  assert.equal(typeof form.purchaseReceiptReview,'function');
  const row={lineId:'A',itemName:'قطعه',quantity:'۰٫۲',remainingQuantity:.2,lotNumber:'LOT-A'};
  assert.deepEqual(form.purchaseReceiptReview([row,{...row,lineId:'B',quantity:'0',lotNumber:''}]),[]);
- for(const patch of [{quantity:'-1'},{quantity:'Infinity'},{quantity:'NaN'},{quantity:'.20000000000000004'},{lotNumber:' '}])assert.ok(form.purchaseReceiptReview([{...row,...patch}]).length);
+ for(const patch of [{quantity:'-1'},{quantity:'Infinity'},{quantity:'NaN'},{remainingQuantity:0},{lotNumber:' '}])assert.ok(form.purchaseReceiptReview([{...row,...patch}]).length);
+ assert.deepEqual(form.purchaseReceiptReview([{...row,quantity:'.20000000000000004'}]),[]);
+ assert.equal(form.purchaseReceiptOverage({...row,quantity:'.20000000000000004'}),'0.00000000000000004');
  assert.ok(form.purchaseReceiptReview([{...row,quantity:'0',lotNumber:''}]).length);
  assert.deepEqual(form.purchaseReceiptReview([{...row,quantity:'0.0000000000000000001',remainingQuantity:1}]),[]);
  assert.deepEqual(form.purchaseReceiptReview([{...row,quantity:'1e-19',remainingQuantity:1}]),[]);
@@ -47,10 +49,11 @@ test('partial receipt progress keeps Ghavam responsible without declaring comple
  assert.equal(form.purchaseProgress('partially_received').index,3);
  assert.match(form.purchaseProgress('partially_received').next,/قوام|مانده/);
 });
-test('rounded numeric remaining never allows receipt above exact text headroom',()=>{
+test('a received quantity above the exact unrounded remaining is shown as overage',()=>{
  const request={status:'partially_received',items:JSON.stringify([{lineId:'L',itemName:'قطعه',quantity:1,unit:'عدد'}]),receiptState:{tracking:'tracked',receipts:[{id:'R'}],lines:[{lineId:'L',orderedQuantity:1,receivedQuantity:1e-20,remainingQuantity:1,orderedQuantityText:'1',receivedQuantityText:'0.00000000000000000001',remainingQuantityText:'0.99999999999999999999'}]}};
  const [row]=form.purchaseReceiptDraft(request);assert.equal(row.quantity,'0.99999999999999999999');
- assert.ok(form.purchaseReceiptReview([{...row,quantity:'1',lotNumber:'L'}]).length);
+ assert.deepEqual(form.purchaseReceiptReview([{...row,quantity:'1',lotNumber:'L'}]),[]);
+ assert.equal(form.purchaseReceiptOverage({...row,quantity:'1'}),'0.00000000000000000001');
  assert.deepEqual(form.purchaseReceiptReview([{...row,quantity:'0.9999999999999999',lotNumber:'L'}]),[]);
 });
 test('tracked received without ledger is corruption and never presented as a legacy receipt',()=>{

@@ -1,10 +1,10 @@
 "use client";
 import {DraftForm,useDraftState} from "./FormDraft";
 import {useState} from 'react';
-import {purchaseReceiptDraft,purchaseReceiptAllocations,purchaseReceiptQuantity,purchaseReceiptReview,purchaseDelayLabel} from '../lib/purchase-form.mjs';
+import {purchaseReceiptDraft,purchaseReceiptAllocations,purchaseReceiptQuantity,purchaseReceiptOverage,purchaseReceiptReview,purchaseDelayLabel} from '../lib/purchase-form.mjs';
 
-export type PurchaseReceipt = {id:string;requestId:string;receiptNo:string;operationKey:string;receivedByUserId:string;receivedByName:string;receivedAt:string;movementDate:string;lines:{id:string;requestLineId:string;catalogItemId:string;itemCode:string;itemName:string;unit:string;warehouseId:string;supplierName:string;lotNumber:string;quantity:number;quantityText:string;inventoryItemId:string;movementId:string;custody?:{sourceWarehouseId:string;targetWarehouseId:string}}[]};
-export type PurchaseReceiptState = {tracking:'tracked'|'legacy_unlinked';lines:{lineId:string;orderedQuantity:number;purchasedQuantity?:number;purchasedQuantityText?:string;receivedQuantity:number;remainingQuantity:number;orderedQuantityText?:string;receivedQuantityText?:string;remainingQuantityText?:string}[];receipts:PurchaseReceipt[]};
+export type PurchaseReceipt = {id:string;requestId:string;receiptNo:string;operationKey:string;receivedByUserId:string;receivedByName:string;receivedAt:string;movementDate:string;lines:{id:string;requestLineId:string;catalogItemId:string;itemCode:string;itemName:string;unit:string;warehouseId:string;supplierName:string;lotNumber:string;quantity:number;quantityText:string;overageQuantityText?:string;inventoryItemId:string;movementId:string;custody?:{sourceWarehouseId:string;targetWarehouseId:string}}[]};
+export type PurchaseReceiptState = {tracking:'tracked'|'legacy_unlinked';lines:{lineId:string;orderedQuantity:number;purchasedQuantity?:number;purchasedQuantityText?:string;receivedQuantity:number;remainingQuantity:number;orderedQuantityText?:string;receivedQuantityText?:string;remainingQuantityText?:string;overageQuantityText?:string}[];receipts:PurchaseReceipt[]};
 export type PurchaseReceiptInput = {lineId:string;quantity:number;lotNumber:string;unallocatedQuantity?:number;orderQuantities?:{orderId:string;quantity:number}[]};
 export type PurchaseDelay = {known:boolean;statusAge?:{known:boolean;calendarDays?:number;changedAt?:string;asOf?:string};stage?:string;workingDays?:number;thresholdDays?:number;overdue?:boolean;overdueDays?:number;reason?:string;asOf?:string};
 type Request = {id:string;items:string;status:string;receiptTrackingVersion?:number;receiptState?:PurchaseReceiptState;delay?:PurchaseDelay};
@@ -27,9 +27,9 @@ export function PurchaseReceiptEditor({request,warehouses,busy,onSubmit,onCancel
     setError('');await onSubmit(rows.map(row=>({lineId:row.lineId,quantity:purchaseReceiptQuantity(row.quantity),lotNumber:purchaseReceiptQuantity(row.quantity)>0?row.lotNumber.trim():'',orderQuantities:purchaseReceiptAllocations(row),...(row.receiptAllocationSlots?.length?{unallocatedQuantity:purchaseReceiptQuantity(row.receiptUnallocatedQuantity??0)}:{})})),submittedForm,needsStaging?stagingWarehouseId:undefined);
   }}>
     <h4>ثبت دریافت خرید به انبار</h4>
-    <p>ماندهٔ هر قلم از قبل درج شده و قابل تغییر است. برای قلمی که هنوز نرسیده مقدار صفر بگذارید؛ Lot / پارت هر مقدار مثبت الزامی است. اصل درخواست تغییر نمی‌کند.</p>
+    <p>مقدار واقعی تحویل را وارد کنید. برای قلم تحویل‌نشده صفر بگذارید. مقدار بیشتر از مانده به‌عنوان مازاد رسید ثبت می‌شود و اصل درخواست حفظ می‌شود. برای هر مقدار مثبت Lot / پارت لازم است.</p>
     {needsStaging&&<label>انبار دریافت اولیه نزد قوام‌زاده<select name="stagingWarehouseId" required disabled={busy} value={stagingWarehouseId} onChange={event=>setStagingWarehouseId(event.target.value)}><option value="">انتخاب انبار دریافت اولیه</option>{warehouses.filter(w=>w.keeperUserId==='usr-ghavamzadeh'&&w.code!=='WH-CLEAN').map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select><small>ورود کلین‌روم پس از تحویل قوام‌زاده و شمارش واحدی ثبت می‌شود.</small></label>}
-    {rows.map((row,index)=><fieldset id={`purchase-receipt-${index}`} key={row.lineId} disabled={busy||row.remainingQuantity===0}>
+    {rows.map((row,index)=>{const overage=purchaseReceiptOverage(row);return <fieldset id={`purchase-receipt-${index}`} key={row.lineId} disabled={busy||row.remainingQuantity===0}>
       <legend>{row.itemName} · {row.unit}</legend>
       <p>درخواست: {number(row.orderedQuantityText)}{row.purchasedQuantity!==undefined&&<> · خرید واقعی: <b>{number(row.purchasedQuantity)}</b></>} · دریافت‌شده: {number(row.receivedQuantityText)} · مانده: <b>{number(row.remainingQuantityText)}</b></p>
       <small>شناسهٔ ردیف: <bdi dir="ltr">{row.lineId}</bdi> · {warehouses.find(w=>w.id===row.warehouseId)?.name||'انبار مقصد درخواست'}</small>
@@ -39,7 +39,8 @@ export function PurchaseReceiptEditor({request,warehouses,busy,onSubmit,onCancel
         <label>مقدار این دریافت<input name={`receiptQuantity_${index}`} inputMode="decimal" autoComplete="off" value={row.quantity} onChange={event=>{const value=event.currentTarget.value;setRows(all=>all.map((r,i)=>i===index?{...r,quantity:value}:r));}}/></label>
         <label>Lot / پارت دریافتی<input name={`receiptLot_${index}`} autoComplete="off" value={row.lotNumber} disabled={busy||purchaseReceiptQuantity(row.quantity)===0||row.remainingQuantity===0} onChange={event=>{const value=event.currentTarget.value;setRows(all=>all.map((r,i)=>i===index?{...r,lotNumber:value}:r));}}/></label>
       </div>
-    </fieldset>)}
+      {overage!=='0'&&row.remainingQuantity>0&&<p className="notice">مازاد این دریافت: <b>{number(overage)} {row.unit}</b></p>}
+    </fieldset>})}
     {error&&<p role="alert" className="form-error">{error}</p>}
     <div className="row-actions"><button type="submit" className="primary" disabled={busy}>{busy?'در حال ثبت…':'ثبت این دریافت'}</button><button type="button" className="secondary" disabled={busy} onClick={onCancel}>انصراف از دریافت</button></div>
   </DraftForm>;
@@ -55,7 +56,7 @@ export function PurchaseReceiptReadback({request,warehouses,selectedReceiptId=''
     <div className="purchase-receipt-balances">{originals.map(row=>{
       const line=state?.lines.find(line=>line.lineId===row.lineId);
       const receivedKnown=!legacy&&Boolean(line),complete=receivedKnown&&line?.remainingQuantity===0;
-      return <article key={row.lineId}><b>{row.itemName}</b><p>{!receivedKnown?'وضعیت دریافت: نامشخص':complete?'دریافت کامل':line!.receivedQuantity>0?'دریافت بخشی':'هنوز دریافت نشده'}</p>{!complete&&<small>{purchaseDelayLabel(request.delay)}</small>}<small>شناسهٔ ردیف: <bdi dir="ltr">{row.lineId}</bdi></small><dl><div><dt>اصل درخواست</dt><dd>{Number.isFinite(Number(row.quantity))?number(line?.orderedQuantityText??row.quantity):'نامشخص'} {row.unit}</dd></div><div><dt>دریافت‌شده</dt><dd>{legacy||!line?'نامشخص':number(line.receivedQuantityText??line.receivedQuantity)}</dd></div><div><dt>مانده</dt><dd>{legacy||!line?'نامشخص':number(line.remainingQuantityText??line.remainingQuantity)}</dd></div></dl></article>;
+      return <article key={row.lineId}><b>{row.itemName}</b><p>{!receivedKnown?'وضعیت دریافت: نامشخص':complete?'دریافت کامل':line!.receivedQuantity>0?'دریافت بخشی':'هنوز دریافت نشده'}</p>{!complete&&<small>{purchaseDelayLabel(request.delay)}</small>}<small>شناسهٔ ردیف: <bdi dir="ltr">{row.lineId}</bdi></small><dl><div><dt>اصل درخواست</dt><dd>{Number.isFinite(Number(row.quantity))?number(line?.orderedQuantityText??row.quantity):'نامشخص'} {row.unit}</dd></div><div><dt>دریافت‌شده</dt><dd>{legacy||!line?'نامشخص':number(line.receivedQuantityText??line.receivedQuantity)}</dd></div><div><dt>مانده</dt><dd>{legacy||!line?'نامشخص':number(line.remainingQuantityText??line.remainingQuantity)}</dd></div>{receivedKnown&&line?.overageQuantityText&&line.overageQuantityText!=='0'&&<div><dt>مازاد نسبت به خرید</dt><dd>{number(line.overageQuantityText)} {row.unit}</dd></div>}</dl></article>;
     })}</div>
     <div className="purchase-receipt-trace">{state?.receipts.map(receipt=><article key={receipt.id} data-receipt-id={receipt.id} data-selected={selectedReceiptId===receipt.id?'true':'false'}>
       <header><h5>رسید <bdi dir="ltr">{receipt.receiptNo}</bdi></h5>{onSelect&&<button type="button" className="secondary no-print" onClick={()=>onSelect(receipt.id)}>{selectedReceiptId===receipt.id?'رسید انتخاب‌شده':'انتخاب این رسید'}</button>}</header>

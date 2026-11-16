@@ -7,9 +7,9 @@ import {operationFetch} from '../../app/lib/operation-request.mjs';
 import '../../app/globals.css';import '../../app/release-theme.css';
 if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');
 const mode=new URLSearchParams(location.search).get('mode')||'receive';
-const user={id:'usr-ghavamzadeh',displayName:'قوام‌زاده آزمایشی',roleTitle:'انباردار',permissions:[{viewId:'purchase',canView:1,canRecord:1,canEdit:1,canApprove:1}]};
+const user={id:'usr-ghavamzadeh',displayName:'قوام‌زاده آزمایشی',roleTitle:'انباردار',accessResolved:true,permissions:[{viewId:'purchase',canView:1,canRecord:1,canEdit:1,canApprove:1},{viewId:'purchase:receive',canView:1}]};
 const items=[{lineId:'LINE-A',itemName:'قطعه الف',quantity:.3,unit:'عدد',warehouseId:'W',supplierName:'تأمین‌کننده آزمایشی'},{itemName:'قطعه ب',quantity:2,unit:'عدد',warehouseId:'W'}];
-const original={id:'LOCAL-P',requestNo:'DRK-LOCAL-PUR05',status:'purchased',subject:'دو قلم آزمایشی',items:JSON.stringify(items),receiptTrackingVersion:1,priority:'normal',notes:'اصل درخواست محفوظ',requestedByName:'درخواست‌کننده آزمایشی',requestedByUserId:'OTHER',createdAt:'2026-10-27'};
+const original={id:'LOCAL-P',requestNo:'DRK-LOCAL-PUR05',status:'purchased',subject:'دو قلم آزمایشی',items:JSON.stringify(items),receiptTrackingVersion:1,priority:'normal',notes:'اصل درخواست محفوظ',requestedByName:'درخواست‌کننده آزمایشی',requestedByUserId:'OTHER',buyerUserId:'usr-saghian',createdAt:'2026-10-27'};
 const makeReceipt=(n,key,lines)=>({id:`R${n}`,requestId:original.id,receiptNo:`RCPT-LOCAL-${n}`,operationKey:key,receivedByUserId:user.id,receivedByName:user.displayName,receivedAt:'2026-10-27 08:00:00',movementDate:'1405/08/05',lines:lines.filter(l=>l.quantity>0).map((l,i)=>({id:`RL-${n}-${i}`,requestLineId:l.lineId,catalogItemId:'',itemCode:'',itemName:l.lineId==='LINE-A'?'قطعه الف':'قطعه ب',unit:'عدد',warehouseId:'W',supplierName:'',lotNumber:l.lotNumber,quantity:l.quantity,quantityText:String(l.quantity),inventoryItemId:`PHYS-${n}-${i}`,movementId:`MOV-${n}-${i}`}))});
 const r1=makeReceipt(1,'recovery-key',[{lineId:'LINE-A',quantity:.1,lotNumber:'LOT-FIRST'}]);
 const r2=makeReceipt(2,'later-key',[{lineId:'LINE-A',quantity:.2,lotNumber:'LOT-SECOND'},{lineId:'legacy:1',quantity:2,lotNumber:'LOT-B'}]);
@@ -22,6 +22,10 @@ window.fetch=async(input,init={})=>{
  if(url.startsWith('/api/operation-requests')){const q=new URL(url,location.origin).searchParams;return Response.json({operation:{status:'committed',scope:q.get('scope'),requestKey:q.get('requestKey'),payloadHash:q.get('payloadHash'),documentId:original.id}});}
  if(url.startsWith('/api/purchase-requests')&&init.method==='POST'){
   const payload=JSON.parse(init.body),key=new Headers(init.headers).get('Idempotency-Key');
+  if(payload.action==='report-receipt-discrepancy'){
+   window.__lastReported=payload;
+   return Response.json({documentId:original.id},{headers:{'Idempotency-Key':key,'Idempotency-Status':'committed'}});
+  }
   if(mode==='recovery'){r1.operationKey=key;throw Error('پاسخ محلی قطع شد');}
   if(!payload.receiptLines)throw Error('Expected exact receiptLines DTO');
   posts++;document.body.dataset.posts=String(posts);window.__payloads.push(payload);

@@ -584,6 +584,17 @@ export function PurchaseView({
     if(!request||!receipt)throw Error("رسید دقیق این عملیات در دسترس نیست؛ دوباره ثبت نکنید و مرجع عملیات را بررسی کنید.");
     commitDraft(`purchase:receipt:${request.id}`);acceptCommitted(request);setDetailRequest(request);setReceiptEditing(false);setSelectedReceiptId(receipt.id);
   };
+  const reportUndelivered = async (request:PurchaseRequest) => {
+    if(saving||decisionLock.current)return;
+    decisionLock.current=true;setSaving(true);setError("");setMessage("");
+    try{
+      const response=await operationFetch("/api/purchase-requests",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"report-receipt-discrepancy",id:request.id})},currentUser.id);
+      const data=await response.json() as {error?:string;documentId?:string};
+      if(!response.ok||data.documentId!==request.id)throw Error(data.error||"اعلام قلم تحویل‌نشده انجام نشد.");
+      setMessage("ماندهٔ تحویل‌نشده در اعلان‌های سقاییان ثبت شد.");
+    }catch(cause){setError(cause instanceof Error?cause.message:"اعلام قلم تحویل‌نشده انجام نشد.");}
+    finally{decisionLock.current=false;setSaving(false);}
+  };
   const refreshMinimumEdit=async()=>{
     if(!editingRequest||sourceRefreshing)return;
     const requestId=editingRequest.id;
@@ -1322,6 +1333,7 @@ export function PurchaseView({
           <OperationFeedback error={error} message={message}/>
           <PurchaseProgress status={detailRequest.status}/>
           {isWarehouseReceiver&&canRecordPurchase&&["purchased","partially_received"].includes(detailRequest.status)&&!receiptEditing&&<button type="button" className="primary no-print" disabled={saving||uploading>0} onClick={()=>void changeStatus(detailRequest,"mark-received")}>{detailRequest.status==="partially_received"?"دریافت مانده":"تحویل انبار"}</button>}
+          {isWarehouseReceiver&&canRecordPurchase&&detailRequest.buyerUserId==='usr-saghian'&&["purchased","partially_received"].includes(detailRequest.status)&&!receiptEditing&&detailRequest.receiptState?.lines.some(line=>line.remainingQuantity>0)&&<button type="button" className="secondary no-print" disabled={saving||uploading>0} onClick={()=>void reportUndelivered(detailRequest)}>اعلام تحویل‌نشدن مانده</button>}
           {receiptEditing&&["purchased","partially_received"].includes(detailRequest.status)&&<PurchaseReceiptEditor key={`${detailRequest.id}:${detailRequest.receiptState?.receipts.map(row=>row.id).join(",")||"new"}`} request={detailRequest} warehouses={warehouses} busy={saving} onSubmit={(lines,form,stagingWarehouseId)=>submitReceipt(detailRequest,lines,form,stagingWarehouseId)} onCancel={()=>closeReceiptContext(false)}/>}
           <PurchaseReceiptReadback request={detailRequest} warehouses={warehouses} selectedReceiptId={selectedReceiptId} onSelect={setSelectedReceiptId} formatReceivedAt={value=>displayDigits(formatJalaliDateTime(value))}/>
 
@@ -1440,8 +1452,8 @@ export function PurchaseView({
         </article>{dialogNode}</DetailDrawer>
       )}
       {(!loading || allRequests.length>0) && (!loadError || allRequests.length>0) && section === "history" && historyPanel}
-      {['create','edit-request','under-review','approve','reject','start-purchase','await-confirmation','mark-purchased','mark-received'].map(action=><OperationRecovery key={action} endpoint="/api/purchase-requests" userId={currentUser.id} action={action}
-        title={{create:'نتیجه ثبت قبلی خرید','edit-request':'نتیجه ویرایش قبلی خرید','under-review':'نتیجه بررسی قبلی خرید',approve:'نتیجه تأیید قبلی خرید',reject:'نتیجه رد قبلی خرید','start-purchase':'نتیجه شروع خرید','await-confirmation':'نتیجه وضعیت منتظر تأیید','mark-purchased':'نتیجه ثبت انجام خرید','mark-received':'نتیجه تحویل قبلی خرید'}[action]}
+      {['create','edit-request','under-review','approve','reject','start-purchase','await-confirmation','mark-purchased','mark-received','report-receipt-discrepancy'].map(action=><OperationRecovery key={action} endpoint="/api/purchase-requests" userId={currentUser.id} action={action}
+        title={{create:'نتیجه ثبت قبلی خرید','edit-request':'نتیجه ویرایش قبلی خرید','under-review':'نتیجه بررسی قبلی خرید',approve:'نتیجه تأیید قبلی خرید',reject:'نتیجه رد قبلی خرید','start-purchase':'نتیجه شروع خرید','await-confirmation':'نتیجه وضعیت منتظر تأیید','mark-purchased':'نتیجه ثبت انجام خرید','mark-received':'نتیجه تحویل قبلی خرید','report-receipt-discrepancy':'نتیجه اعلام قلم تحویل‌نشده'}[action]}
         canCancel={purchaseActionStage(action)?purchaseStageAllows(currentUser,purchaseActionStage(action)):action==='edit-request'?canEditPurchase:canRecordPurchase}
         onResolved={async(result)=>{
           setError('');if(result.status!=='committed')return;
@@ -1461,7 +1473,7 @@ export function PurchaseView({
             if(editingRequest?.id===result.documentId){markFormSaved(editFormRef.current);setEditingRequest(null);}
           }
           if(['under-review','approve','reject'].includes(action))commitDraft(`purchase:decision:${action}:${result.documentId}`);
-          setMessage('رسید عملیات خرید تأیید شد؛ دوباره ثبت نکنید.');
+          setMessage(action==='report-receipt-discrepancy'?'ماندهٔ تحویل‌نشده در اعلان‌های سقاییان ثبت شد.':'رسید عملیات خرید تأیید شد؛ دوباره ثبت نکنید.');
           const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>previous+' '+warning);
         }}/>) }
       {purchaseCompletion&&<PurchaseCompletionEditor key={purchaseCompletion.id} request={purchaseCompletion} busy={saving} onCancel={()=>setPurchaseCompletion(null)} onSubmit={items=>changeStatus(purchaseCompletion,'mark-purchased',items)}/>}

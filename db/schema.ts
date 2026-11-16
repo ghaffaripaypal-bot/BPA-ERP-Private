@@ -765,7 +765,7 @@ export const purchaseReceiptLines=sqliteTable('purchase_receipt_lines',{
   id:text('id').primaryKey().notNull(),receiptId:text('receipt_id').notNull().references(()=>purchaseReceipts.id),requestId:text('request_id').notNull().references(()=>purchaseRequests.id),
   requestLineId:text('request_line_id').notNull(),catalogItemId:text('catalog_item_id').notNull().default(''),itemCode:text('item_code').notNull().default(''),itemName:text('item_name').notNull(),
   unit:text('unit').notNull(),warehouseId:text('warehouse_id').notNull(),supplierName:text('supplier_name').notNull().default(''),lotNumber:text('lot_number').notNull().default(''),
-  quantity:real('quantity').notNull(),quantityText:text('quantity_text').notNull(),inventoryItemId:text('inventory_item_id').notNull().references(()=>inventoryItems.id),movementId:text('movement_id').notNull().unique().references(()=>inventoryMovements.id),
+  quantity:real('quantity').notNull(),quantityText:text('quantity_text').notNull(),overageQuantityText:text('overage_quantity_text').notNull().default('0'),inventoryItemId:text('inventory_item_id').notNull().references(()=>inventoryItems.id),movementId:text('movement_id').notNull().unique().references(()=>inventoryMovements.id),
 },table=>[uniqueIndex('purchase_receipt_lines_original').on(table.receiptId,table.requestLineId),index('purchase_receipt_lines_request').on(table.requestId,table.requestLineId),check('purchase_receipt_quantity',sql`${table.quantity}>0 AND ${table.quantity}<=9007199254740991`)]);
 
 export const purchaseRequestHistory = sqliteTable("purchase_request_history", {

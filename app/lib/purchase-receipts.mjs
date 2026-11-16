@@ -18,6 +18,8 @@ function spelling({integer,scale}){const sign=integer<0n?'-':'',digits=(integer<
 export function exactQuantitySum(values){let total={integer:0n,scale:0};for(const value of values){const [a,b,scale]=aligned(total,decimal(value));total={integer:a+b,scale}}return spelling(total)}
 export function exactQuantityDifference(a,b){const [left,right,scale]=aligned(decimal(a),decimal(b));return spelling({integer:left-right,scale})}
 export function compareExactQuantity(a,b){const [left,right]=aligned(decimal(a),decimal(b));return left<right?-1:left>right?1:0}
+export function positiveQuantityDifference(a,b){return compareExactQuantity(a,b)>0?exactQuantityDifference(a,b):'0'}
+export function fundedReceiptQuantity(row){return exactQuantityDifference(row.quantity_text,row.overage_quantity_text??'0')}
 export function purchaseReceiptOriginalLines(value){
  let items;try{items=typeof value==='string'?JSON.parse(value):value}catch{corrupt()}
  if(!Array.isArray(items)||!items.length)corrupt();const ids=new Set();
@@ -27,7 +29,7 @@ export function purchaseReceiptOriginalLines(value){
  });
 }
 const headerDto=row=>({id:row.id,requestId:row.request_id,receiptNo:row.receipt_no,operationKey:row.operation_key,receivedByUserId:row.received_by_user_id,receivedByName:row.received_by_name,receivedAt:row.received_at,movementDate:row.movement_date,lines:[]});
-const lineDto=row=>({id:row.id,requestLineId:row.request_line_id,catalogItemId:row.catalog_item_id,itemCode:row.item_code,itemName:row.item_name,unit:row.unit,warehouseId:row.warehouse_id,supplierName:row.supplier_name,lotNumber:row.lot_number,quantity:row.quantity,quantityText:row.quantity_text,inventoryItemId:row.inventory_item_id,movementId:row.movement_id});
+const lineDto=row=>({id:row.id,requestLineId:row.request_line_id,catalogItemId:row.catalog_item_id,itemCode:row.item_code,itemName:row.item_name,unit:row.unit,warehouseId:row.warehouse_id,supplierName:row.supplier_name,lotNumber:row.lot_number,quantity:row.quantity,quantityText:row.quantity_text,overageQuantityText:row.overage_quantity_text??'0',inventoryItemId:row.inventory_item_id,movementId:row.movement_id});
 
 export function purchaseReceiptState(request,headers,rows){
  const version=Number(request.receiptTrackingVersion??request.receipt_tracking_version??0),id=request.id;
@@ -47,10 +49,19 @@ export function purchaseReceiptState(request,headers,rows){
  for(const row of rows){
   const receipt=byId.get(row.receipt_id),item=originals.find(l=>l.lineId===row.request_line_id),key=JSON.stringify([row.receipt_id,row.request_line_id]);
   if(!receipt||!item||row.request_id!==id||lineIds.has(row.id)||movements.has(row.movement_id)||receiptOriginal.has(key)||typeof row.quantity!=='number'||!Number.isFinite(row.quantity)||row.quantity<=0||typeof row.quantity_text!=='string'||compareExactQuantity(row.quantity_text,row.quantity)!==0||row.unit!==item.unit||row.catalog_item_id!==(item.catalogItemId||'')||row.item_code!==(item.itemCode||'')||row.item_name!==item.itemName||row.warehouse_id!==(item.warehouseId||request.warehouseId||request.warehouse_id||'')||!row.inventory_item_id||!row.movement_id)corrupt();
-  lineIds.add(row.id);movements.add(row.movement_id);receiptOriginal.add(key);totals.get(item.lineId).push(row.quantity_text);receipt.lines.push(lineDto(row));
+  const overage=row.overage_quantity_text??'0';
+  if(typeof overage!=='string'||compareExactQuantity(overage,0)<0||compareExactQuantity(overage,row.quantity_text)>=0)corrupt();
+  lineIds.add(row.id);movements.add(row.movement_id);receiptOriginal.add(key);totals.get(item.lineId).push(row);receipt.lines.push(lineDto(row));
  }
  if(receipts.some(receipt=>!receipt.lines.length))corrupt();
- const lines=originals.map(item=>{const actual=purchasedQuantity(item),received=exactQuantitySum(totals.get(item.lineId));if(compareExactQuantity(received,actual)>0)corrupt();const remaining=exactQuantityDifference(actual,received);return {lineId:item.lineId,orderedQuantity:item.quantity,purchasedQuantity:actual,receivedQuantity:Number(received),remainingQuantity:Number(remaining),orderedQuantityText:String(item.quantity),purchasedQuantityText:String(actual),receivedQuantityText:received,remainingQuantityText:remaining}});
+ const lines=originals.map(item=>{
+  const actual=purchasedQuantity(item),rows=totals.get(item.lineId);
+  const received=exactQuantitySum(rows.map(row=>row.quantity_text));
+  const overage=positiveQuantityDifference(received,actual);
+  if(compareExactQuantity(exactQuantitySum(rows.map(row=>row.overage_quantity_text??'0')),overage)!==0||rows.filter(row=>compareExactQuantity(row.overage_quantity_text??'0',0)>0).length>1)corrupt();
+  const remaining=positiveQuantityDifference(actual,received);
+  return {lineId:item.lineId,orderedQuantity:item.quantity,purchasedQuantity:actual,receivedQuantity:Number(received),remainingQuantity:Number(remaining),orderedQuantityText:String(item.quantity),purchasedQuantityText:String(actual),receivedQuantityText:received,remainingQuantityText:remaining,overageQuantityText:overage};
+ });
  const full=lines.every(l=>compareExactQuantity(l.remainingQuantityText,0)===0);
  if(version===1&&((request.status==='received'&&(!receipts.length||!full))||(request.status==='partially_received'&&(!receipts.length||full))||(receipts.length&&!['partially_received','received'].includes(request.status))))corrupt();
  return {tracking:version===1?'tracked':'legacy_unlinked',lines,receipts};
@@ -71,23 +82,32 @@ export function purchaseReceiptInput(request,payload,state){
  const seen=new Set(),planned=[];
  for(const row of rows){
   const item=originals.find(l=>l.lineId===row?.lineId),line=state.lines.find(l=>l.lineId===row?.lineId);
-  if(!item||seen.has(row.lineId)||typeof row.quantity!=='number'||!Number.isFinite(row.quantity)||row.quantity<0||compareExactQuantity(row.quantity,line.remainingQuantityText)>0)invalid('شناسهٔ ردیف یا مقدار دریافت معتبر نیست؛ مقدار باید بین صفر و مانده باشد.',400);
+  if(!item||seen.has(row.lineId)||typeof row.quantity!=='number'||!Number.isFinite(row.quantity)||row.quantity<0||row.quantity>0&&compareExactQuantity(line.remainingQuantityText,0)===0)invalid('شناسهٔ ردیف یا مقدار دریافت معتبر نیست؛ برای قلم بسته، دریافت جدید ثبت نمی‌شود.',400);
   if(row.quantity>0&&(typeof row.lotNumber!=='string'||!row.lotNumber.trim()))invalid(`Lot دریافتی «${item.itemName}» الزامی است.`,400);
-  seen.add(row.lineId);if(row.quantity>0)planned.push({item,quantity:row.quantity,quantityText:String(row.quantity),lot:row.lotNumber.trim()});
+  seen.add(row.lineId);if(row.quantity>0){
+   const overageQuantityText=positiveQuantityDifference(row.quantity,line.remainingQuantityText);
+   planned.push({item,quantity:row.quantity,quantityText:String(row.quantity),overageQuantityText,lot:row.lotNumber.trim()});
+  }
  }
  if(!planned.length)invalid('جمع مقدار دریافت باید مثبت باشد.',400);
- const completed=state.lines.every(line=>{const row=planned.find(p=>p.item.lineId===line.lineId);return compareExactQuantity(row?.quantity??0,line.remainingQuantityText)===0});
- return {planned,completed};
+ const discrepancies=state.lines.flatMap(line=>{
+  const row=planned.find(p=>p.item.lineId===line.lineId),received=row?.quantity??0;
+  const remaining=positiveQuantityDifference(line.remainingQuantityText,received),overage=row?.overageQuantityText??'0';
+  if(remaining==='0'&&overage==='0')return [];
+  const item=originals.find(item=>item.lineId===line.lineId);
+  return [{itemName:item.itemName,unit:item.unit,remaining,overage}];
+ });
+ return {planned,completed:discrepancies.every(line=>line.remaining==='0'),discrepancies};
 }
 
 /** Same immutable ledger snapshot must still exist under the transaction lock. */
 export function purchaseReceiptSnapshotGuard(d1,requestId,receipts){
  const headers=receipts.map(r=>({id:r.id,request_id:requestId,receipt_no:r.receiptNo,operation_key:r.operationKey,received_by_user_id:r.receivedByUserId,received_by_name:r.receivedByName,received_at:r.receivedAt,movement_date:r.movementDate}));
- const lines=receipts.flatMap(r=>r.lines.map(l=>({id:l.id,receipt_id:r.id,request_id:requestId,request_line_id:l.requestLineId,catalog_item_id:l.catalogItemId,item_code:l.itemCode,item_name:l.itemName,unit:l.unit,warehouse_id:l.warehouseId,supplier_name:l.supplierName,lot_number:l.lotNumber,quantity:l.quantity,quantity_text:l.quantityText,inventory_item_id:l.inventoryItemId,movement_id:l.movementId})));
+ const lines=receipts.flatMap(r=>r.lines.map(l=>({id:l.id,receipt_id:r.id,request_id:requestId,request_line_id:l.requestLineId,catalog_item_id:l.catalogItemId,item_code:l.itemCode,item_name:l.itemName,unit:l.unit,warehouse_id:l.warehouseId,supplier_name:l.supplierName,lot_number:l.lotNumber,quantity:l.quantity,quantity_text:l.quantityText,overage_quantity_text:l.overageQuantityText,inventory_item_id:l.inventoryItemId,movement_id:l.movementId})));
  const args=[],checks=[];
  for(const [table,rows,fields] of [
   ['purchase_receipts',headers,['id','request_id','receipt_no','operation_key','received_by_user_id','received_by_name','received_at','movement_date']],
-  ['purchase_receipt_lines',lines,['id','receipt_id','request_id','request_line_id','catalog_item_id','item_code','item_name','unit','warehouse_id','supplier_name','lot_number','quantity','quantity_text','inventory_item_id','movement_id']],
+  ['purchase_receipt_lines',lines,['id','receipt_id','request_id','request_line_id','catalog_item_id','item_code','item_name','unit','warehouse_id','supplier_name','lot_number','quantity','quantity_text','overage_quantity_text','inventory_item_id','movement_id']],
  ]){
   const evidence=JSON.stringify(rows);
   checks.push(`(SELECT COUNT(*) FROM ${table} WHERE request_id=?)=json_array_length(?) AND NOT EXISTS(SELECT ${fields.join(',')} FROM ${table} WHERE request_id=? EXCEPT SELECT ${fields.map(field=>`json_extract(value,'$.${field}')`).join(',')} FROM json_each(?))`);

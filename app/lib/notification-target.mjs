@@ -7,6 +7,11 @@ const purchasePrefixes = [
 
 export function purchaseRecordIdFromNotificationKey(dedupeKey, userId) {
   const key = String(dedupeKey ?? "");
+  if (key.startsWith("purchase-receipt-discrepancy:")) {
+    const parts = key.split(":");
+    const [, requestId, receiptId, recipient] = parts;
+    return parts.length === 4 && requestId && receiptId && userId && recipient === userId ? requestId : "";
+  }
   const suffix = `-${String(userId ?? "")}`;
   if (!userId || !key.endsWith(suffix)) return "";
   const prefix = purchasePrefixes.find(candidate => key.startsWith(candidate));

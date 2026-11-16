@@ -48,6 +48,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0128-jk4-role-permissions',file:'0128_jk4_role_permissions.sql',mode:'publisher',atomicGroup:'jk4'},
  {id:'0129-jk4-owner-factory-and-stages',file:'0129_jk4_owner_factory_and_stages.sql',mode:'publisher',atomicGroup:'jk4'},
  {id:'0130-production-shared-pool',file:'0130_production_shared_pool.sql',mode:'publisher'},
+ {id:'0131-purchase-receipt-overage',file:'0131_purchase_receipt_overage.sql',mode:'publisher'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 async function apply(database,migrations,sqlDirectory=defaultDirectory){
@@ -125,6 +126,13 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
       const foreign=database.prepare('PRAGMA foreign_key_list(production_plans)').all().find(f=>f.from==='product_id');
       if(column.type!=='TEXT'||column.notnull!==0||column.dflt_value!==null||column.pk!==0||foreign?.table!=='products'||foreign?.to!=='id'||foreign?.on_delete!=='RESTRICT')throw Error('MONTHLY_PLAN_PRODUCT_SCHEMA_MISMATCH');
       executable=executable.replace(/ALTER TABLE production_plans ADD COLUMN product_id[^;]+;/,'');
+     }
+    }
+    if(migration.id==='0131-purchase-receipt-overage'){
+     const column=database.prepare('PRAGMA table_xinfo(purchase_receipt_lines)').all().find(c=>c.name==='overage_quantity_text');
+     if(column){
+      if(column.type!=='TEXT'||column.notnull!==1||column.dflt_value!=="'0'"||column.pk!==0||column.hidden!==0)throw Error('PURCHASE_RECEIPT_OVERAGE_SCHEMA_MISMATCH');
+      executable=executable.replace(/ALTER TABLE purchase_receipt_lines ADD COLUMN overage_quantity_text[^;]+;/,'');
      }
     }
     if(migration.id==='0118-bom-revision-source-columns')for(const [table,name] of [['bom_revisions','bom_name'],['bom_lines','catalog_item_id']]){

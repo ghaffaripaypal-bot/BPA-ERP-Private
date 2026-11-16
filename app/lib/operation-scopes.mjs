@@ -44,6 +44,7 @@ const operationActions = {
     'start-purchase':{scope:'purchase:start-purchase',view:'purchase'},
     'mark-purchased':{scope:'purchase:mark-purchased',view:'purchase'},
     'mark-received':{scope:'purchase:mark-received',view:'purchase'},
+    'report-receipt-discrepancy':{scope:'purchase:report-receipt-discrepancy',view:'purchase'},
   },
   '/api/inventory-counts': {
     save:{scope:'count:save',view:'inventory-counts'},
