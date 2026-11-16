@@ -1,5 +1,6 @@
 import { canReadMonthlyPlan } from "../../lib/monthly-plan-policy.mjs";
 import { purchaseStageScopes } from "../../lib/access-policy.mjs";
+import { materialsKeeperRole } from "../../lib/jk4-access-names.mjs";
 import type { ApiPrincipal } from "../../../db/api-v1-auth";
 import type { Resource } from "./_phase1";
 
@@ -86,7 +87,18 @@ export const phase2Resources: Record<string, Resource> = {
   },
   "packaging-batches": {
     table: "packaging_batches", fields: ["id", "batch_no", "source_release_id", "source_workflow_record_id", "source_inventory_item_id", "product_name", "bom_revision_id", "bom_revision_no", "source_lot", "final_lot", "packed_qty", "scrap_qty", "packaging_counter", "delivered_qty", "box_consumed_qty", "box_scrap_qty", "carton_consumed_qty", "carton_scrap_qty", "discrepancy_qty", "packaging_date", "status", "created_at"],
-    scope: "production:read", views: ["packaging"], allow: (user) => manager(user) || /بسته‌بندی|QC|سرپرست انبارها/.test(user.roleTitle),
+    scope: "production:read", views: ["packaging"], allow: (user) => manager(user) || user.roleTitle === materialsKeeperRole || /بسته‌بندی|QC|سرپرست انبارها/.test(user.roleTitle),
+    rowScope: (user, values) => {
+      if (manager(user) || user.roleTitle !== materialsKeeperRole) return "1 = 1";
+      values.push(user.userId, user.userId);
+      return `EXISTS (SELECT 1 FROM warehouses pw WHERE pw.is_active = 1 AND pw.code IN ('WH-PACK','PACKING')
+        AND (pw.keeper_user_id = ? OR EXISTS (SELECT 1 FROM warehouse_user_access a
+          WHERE a.warehouse_id = pw.id AND a.user_id = ? AND a.can_view = 1))
+        AND (CASE WHEN r.source_release_id LIKE 'ready-stock:%'
+          THEN EXISTS (SELECT 1 FROM inventory_items i WHERE i.id = r.source_inventory_item_id AND i.warehouse_id = pw.id)
+          ELSE EXISTS (SELECT 1 FROM quality_releases q WHERE q.id = r.source_release_id AND q.target_warehouse_id = pw.id)
+        END))`;
+    },
     expressions: { status: "COALESCE((SELECT q.status FROM quality_releases q WHERE q.source_type = 'packaging' AND q.source_record_id = r.id LIMIT 1), r.status)" },
     filters: { status: "status", productName: "product_name", finalLot: "final_lot" }, date: "packaging_date",
   },
@@ -109,7 +121,17 @@ export const phase2Resources: Record<string, Resource> = {
   "quality-releases": {
     table: "quality_releases", fields: ["id", "release_no", "source_type", "source_record_id", "target_warehouse_id", "item_name", "unit", "quantity", "lot_number", "status", "qc_at", "received_at", "created_at"],
     scope: "production:read", views: ["qc-inspections"],
-    rowScope: (user, values) => { if (manager(user) || /QC|سرپرست انبارها/.test(user.roleTitle)) return "1 = 1"; values.push(user.userId, user.userId); return "(r.created_by_user_id = ? OR EXISTS (SELECT 1 FROM warehouses qw WHERE qw.id = r.target_warehouse_id AND qw.keeper_user_id = ?))"; },
+    rowScope: (user, values) => {
+      if (manager(user) || /QC|سرپرست انبارها/.test(user.roleTitle)) return "1 = 1";
+      values.push(user.userId, user.userId);
+      if (user.roleTitle !== materialsKeeperRole) {
+        return "(r.created_by_user_id = ? OR EXISTS (SELECT 1 FROM warehouses qw WHERE qw.id = r.target_warehouse_id AND qw.keeper_user_id = ?))";
+      }
+      values.push(user.userId);
+      return `(r.created_by_user_id = ? OR EXISTS (SELECT 1 FROM warehouses qw WHERE qw.id = r.target_warehouse_id AND qw.is_active = 1
+        AND (qw.keeper_user_id = ? OR EXISTS (SELECT 1 FROM warehouse_user_access a
+          WHERE a.warehouse_id = qw.id AND a.user_id = ? AND a.can_view = 1))))`;
+    },
     filters: { status: "status", sourceType: "source_type", lotNumber: "lot_number", targetWarehouseId: "target_warehouse_id" }, date: "created_at",
   },
 };

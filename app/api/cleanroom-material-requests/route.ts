@@ -2,6 +2,7 @@ import {safeBomAmount} from '../../lib/bom-amount.mjs';
 import { activeCleanroomCustody } from "../../lib/cleanroom-custody.mjs";
 import { cleanroomMatches } from "../../lib/cleanroom-matching.mjs";
 import { getD1 } from "../../../db";
+import { warehouseActionScope } from "../../../db/warehouse-access";
 import { AuthUser, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { isQaOwner } from "../../lib/qa-role.mjs";
 import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
@@ -9,6 +10,7 @@ import {cancelCleanroomRemainder,CleanroomResolutionError} from '../../lib/clean
 import {transferReservedStockStatements} from '../../lib/production-supply.mjs';
 import {editCleanroomRequest,CleanroomEditError} from '../../lib/cleanroom-request-edit.mjs';
 import {assemblyPartReturnData,returnAssemblyPart,AssemblyPartReturnError,attachAssemblyPartReturns} from '../../lib/assembly-part-return.mjs';
+import { materialsKeeperRole } from "../../lib/jk4-access-names.mjs";
 
 type RequestLineInput = { bomLineId?: unknown; inventoryItemId?: unknown; requestedQty?: unknown };
 type FulfillmentInput = { lineId?: unknown; inventoryItemId?: unknown; quantity?: unknown };
@@ -191,7 +193,9 @@ export async function GET(request: Request) {
     await requireRolePermission(user,"cleanroom-requests","view");
     const d1 = getD1();
     const cleanroom = await activeCleanroomCustody(d1);
-    if (!canView(user) && cleanroom?.keeperUserId !== user.id) return Response.json({ error: "مشاهده درخواست‌های کلین‌روم برای نقش شما فعال نیست." }, { status: 403 });
+    const hasScopedView = user.roleTitle === materialsKeeperRole && cleanroom &&
+      await warehouseActionScope(d1, user, cleanroom.id, "view");
+    if (!canView(user) && cleanroom?.keeperUserId !== user.id && !hasScopedView) return Response.json({ error: "مشاهده درخواست‌های کلین‌روم برای نقش شما فعال نیست." }, { status: 403 });
     const url = new URL(request.url);
     if(url.searchParams.get('returnSources')==='1'){
       await requireRolePermission(user,'cleanroom-requests','approve');

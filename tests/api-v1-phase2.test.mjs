@@ -1,4 +1,5 @@
 import {applyLegacyModuleColumns} from './helpers/module-runtime-columns.mjs';
+import {materialsKeeperRole} from '../app/lib/jk4-access-names.mjs';
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -16,6 +17,7 @@ const productionPaths = ["production-plans", "production-orders", "workflow-reco
 const viewFor = { "purchase-requests": "purchase", "purchase-receipts": "purchase", "production-plans": "plan", "production-orders": "work-orders", "workflow-records": "forms", "module-records": "module", "injection-weekly-plans": "injection-plan", "injection-material-requests": "forms", "packaging-batches": "packaging", "sterile-dispatches": "sterile-dispatch", "qc-inspections": "qc-inspections", nonconformities: "nonconformities", "quality-releases": "qc-inspections" };
 const sqlCache = new Map();
 const compiledCache = new Map();
+const seed=(db,update)=>{db.exec('PRAGMA query_only=OFF');try{update();}finally{db.exec('PRAGMA query_only=ON');}};
 
 class Store {
   objects = new Map();
@@ -68,7 +70,7 @@ function sourceSql() {
   return statements;
 }
 
-async function fixture({ scopes = ["purchase:read", "production:read"], userId = "usr-milad-zamani", username = "milad", roleTitle = "مدیر تولید", displayName = "Owner", managePurchase = true, purchaseStages = [], monthlyPlan, deniedView, revoked = "", expires = "2099-01-01T00:00:00.000Z", store = new Store() } = {}) {
+async function fixture({ scopes = ["purchase:read", "production:read"], userId = "usr-milad-zamani", username = "milad", roleTitle = "مدیر تولید", displayName = "Owner", managePurchase = true, purchaseStages = [], monthlyPlan, deniedView, revoked = "", expires = "2099-01-01T00:00:00.000Z", store = new Store(), warehouseGrants = [] } = {}) {
   const db = new DatabaseSync(":memory:");
   // These read-model fixtures intentionally include orphan historical rows.
   db.exec("PRAGMA foreign_keys=OFF");
@@ -78,7 +80,7 @@ async function fixture({ scopes = ["purchase:read", "production:read"], userId =
     CREATE TABLE role_permissions (role_title TEXT,view_id TEXT,can_view INTEGER,can_record INTEGER,can_edit INTEGER,can_approve INTEGER);
     CREATE TABLE warehouse_user_access (warehouse_id TEXT,user_id TEXT,can_view INTEGER);`);
   db.exec(readFileSync(resolve(root, "drizzle/0046_api_v1_scopes.sql"), "utf8"));
-  const ownership = { purchase_requests: "purchase-requests", purchase_request_history: "purchase-requests", warehouses: "purchase-requests", production_plans: "production-plans", production_orders: "production-orders", workflow_records: "workflow-records", module_records: "module-records", injection_weekly_plans: "injection-weekly-plans", injection_material_requests: "injection-material-requests", packaging_batches: "packaging-batches", sterile_dispatches: "sterile-dispatches", qc_inspections: "qc-inspections", quality_nonconformities: "nonconformities", quality_releases: "quality-releases" };
+  const ownership = { purchase_requests: "purchase-requests", purchase_request_history: "purchase-requests", warehouses: "purchase-requests", inventory_items: "warehouses", production_plans: "production-plans", production_orders: "production-orders", workflow_records: "workflow-records", module_records: "module-records", injection_weekly_plans: "injection-weekly-plans", injection_material_requests: "injection-material-requests", packaging_batches: "packaging-batches", sterile_dispatches: "sterile-dispatches", qc_inspections: "qc-inspections", quality_nonconformities: "nonconformities", quality_releases: "quality-releases" };
   for (const [table, owner] of Object.entries(ownership)) {
     const sql = sourceSql(owner);
     const create = sql.find((statement) => new RegExp(`EXISTS ${table}\\s*\\(`).test(statement));
@@ -108,6 +110,7 @@ async function fixture({ scopes = ["purchase:read", "production:read"], userId =
   for (const stage of purchaseStages) insert("role_permissions", { role_title: roleTitle, view_id: "purchase:"+stage, can_view: 1, can_record: 0, can_edit: 0, can_approve: 0 });
   insert("warehouses", { id: "w1", code: "WH-FIN", name: "Final", warehouse_type: "finished", keeper_user_id: "keeper", is_active: 1 });
   insert("warehouses", { id: "w2", code: "OTHER", name: "Other", warehouse_type: "raw", keeper_user_id: "other", is_active: 1 });
+  for (const warehouseId of warehouseGrants) insert("warehouse_user_access", { warehouse_id: warehouseId, user_id: userId, can_view: 1 });
   const items = JSON.stringify([{ itemName: "Part", quantity: 4, unit: "عدد", warehouseId: "w1", supplierName: "Supplier", description: privateValue, salary: privateValue, iban: privateValue, family: { name: privateValue }, attachmentData: privateValue }]);
   for (const [id, status, actor] of [["pr1", "received", userId], ["pr2", "pending", "other"], ["pr3", "approved", "other"], ["pr4", "purchased", "other"]]) {
     insert("purchase_requests", { id, request_no: id, status, requested_by_user_id: actor, subject: privateValue, warehouse_id: "w1", supplier_name: "Supplier", items, notes: privateValue, approval_comment: privateValue, attachment_url: privateValue, received_at: status === "received" ? "2026-11-02T23:59:00.000Z" : "", created_at: "2026-11-02T12:00:00.000Z" });
@@ -209,7 +212,6 @@ for (const [userId, username, ids, purchaseStages] of [["usr-saghian", "saghian"
 
 test("bearer purchase stage grants retain lifecycle scope and require an authorized token and section", async()=>{
   const f=await fixture({userId:'delegated',username:'delegated',roleTitle:'خرید',managePurchase:false});
-  const seed=(db,update)=>{db.exec('PRAGMA query_only=OFF');try{update();}finally{db.exec('PRAGMA query_only=ON');}};
   const put=f.db.prepare('INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve) VALUES(?,?,?,0,0,0)');
   seed(f.db,()=>put.run('delegated','purchase:buy',1));
   const ids=async()=>((await (await f.request('purchase-requests')).json()).data.map(row=>row.id));
@@ -235,6 +237,30 @@ test("production executors see only their released orders; quality releases and 
   assert.deepEqual((await (await f.request("sterile-dispatches")).json()).data, []);
   const blocked = await fixture({ userId: "usr-yazdan", username: "yazdan" });
   assert.equal((await blocked.request("sterile-dispatches")).status, 403);
+});
+
+test("renamed materials keeper reads a quality release only within its documented warehouse scope", async () => {
+  const f = await fixture({userId:"materials",roleTitle:materialsKeeperRole,managePurchase:false,warehouseGrants:["w2"]});
+  assert.equal((await f.request("quality-releases/release2")).status,200);
+  seed(f.db,()=>f.db.exec("UPDATE warehouse_user_access SET can_view=0 WHERE warehouse_id='w2'"));
+  assert.equal((await f.request("quality-releases/release2")).status,404);
+  assert.equal((await f.request("quality-releases/release1")).status,200);
+  const denied = await fixture({userId:"materials",roleTitle:materialsKeeperRole,managePurchase:false,warehouseGrants:["w2"],deniedView:"qc-inspections"});
+  assert.equal((await denied.request("quality-releases/release2")).status,403);
+});
+
+test("renamed materials keeper packaging read requires an active granted packaging source", async () => {
+  const f = await fixture({userId:"materials",roleTitle:materialsKeeperRole,managePurchase:false,warehouseGrants:["w2"]});
+  const endpoint = "packaging-batches/pack1";
+  seed(f.db,()=>f.db.exec("UPDATE packaging_batches SET source_release_id='release2' WHERE id='pack1'"));
+  assert.equal((await f.request(endpoint)).status,404);
+  seed(f.db,()=>f.db.exec("UPDATE warehouses SET code='WH-PACK' WHERE id='w2'"));
+  assert.equal((await f.request(endpoint)).status,200);
+  seed(f.db,()=>f.db.exec(`INSERT INTO inventory_items(id,warehouse_id,item_name,unit) VALUES('ready','w2','Product','عدد');
+    UPDATE packaging_batches SET source_release_id='ready-stock:ready',source_inventory_item_id='ready' WHERE id='pack1'`));
+  assert.equal((await f.request(endpoint)).status,200);
+  seed(f.db,()=>f.db.exec("UPDATE warehouses SET is_active=0 WHERE id='w2'"));
+  assert.equal((await f.request(endpoint)).status,404);
 });
 
 test("view permission cannot bypass operational role gates for plans, orders, packaging or QC", async () => {

@@ -4,6 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync,readdirSync} from 'node:fs';
 import ts from 'typescript';
 import {loadWorkbench,workbenchPeriod} from '../app/lib/workbench-data.mjs';
+import {materialsKeeperRole} from '../app/lib/jk4-access-names.mjs';
 import {workbenchTarget,workbenchShortcuts,workbenchDisplayDate} from '../app/lib/workbench-navigation.mjs';
 
 const root=new URL('../',import.meta.url),now=new Date('2026-10-02T09:00:00Z');
@@ -72,16 +73,17 @@ test('equivalent purchase buyer grants show unassigned work and only their own e
  }finally{s.db.close();}
 });
 
-test('warehouse work is scoped to active warehouses with action and view grants',async()=>{
+test('warehouse work for the renamed materials keeper follows active warehouse action and view grants',async()=>{
   const state=setup();state.db.exec("INSERT INTO warehouses(id,code,name,keeper_user_id) VALUES('W1','W1','انبار یک','SELF'),('W2','W2','انبار دو','OTHER'),('W3','W3','انبار سه','OTHER')");
   const insert=state.db.prepare("INSERT INTO warehouse_transfers(id,transfer_no,source_warehouse_id,target_warehouse_id,item_id,item_name,unit,quantity,requested_by_user_id,requested_by_name,status,qc_status) VALUES(?,?,?,'W2','I','قطعه','عدد',1,'LOCAL','همکار',?,?)");
   insert.run('OWN','OWN','W1','requested','pending');insert.run('OTHER','OTHER','W2','requested','pending');insert.run('ACCESS','ACCESS','W3','requested','pending');
   state.db.exec("INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view,can_approve) VALUES('A','W3','SELF',1,1)");
-  let result=await loadWorkbench(state.adapter,user('SELF'),can('transfer:view'),{now});assert.equal(result.totalTasks,0);
-  result=await loadWorkbench(state.adapter,user('SELF'),can('transfer:view','transfer:approve'),{now});assert.equal(result.totalTasks,2);
+  const actor=user('SELF',materialsKeeperRole);
+  let result=await loadWorkbench(state.adapter,actor,can('transfer:view'),{now});assert.equal(result.totalTasks,0);
+  result=await loadWorkbench(state.adapter,actor,can('transfer:view','transfer:approve'),{now});assert.equal(result.totalTasks,2);
   assert.deepEqual(result.groups.find(group=>group.id==='transfer-dispatch').tasks.map(task=>task.id).sort(),['ACCESS','OWN']);
   state.db.exec("UPDATE warehouse_user_access SET can_view=0 WHERE id='A'");
-  assert.equal((await loadWorkbench(state.adapter,user('SELF'),can('transfer:view','transfer:approve'),{now})).totalTasks,1);
+  assert.equal((await loadWorkbench(state.adapter,actor,can('transfer:view','transfer:approve'),{now})).totalTasks,1);
   assert.equal(state.writes,0);state.db.close();
 });
 
