@@ -63,6 +63,7 @@ test('two planned deliveries competing for one Lot cannot both spend the same st
  const loser=await post(first);
  assert.equal(winner?.status,200,winner&&await winner.text());
  assert.equal(loser.status,409,await loser.text());
+ assert.match(loser.headers.get('X-BPA-Diagnostic-Id')||'',/^[0-9a-f-]{36}$/);
  assert.equal(db.prepare("SELECT current_qty qty FROM inventory_items WHERE id='stock'").get().qty,30);
  assert.deepEqual(db.prepare("SELECT movement_type,quantity,lot_number lot FROM inventory_movements ORDER BY movement_type").all().map(row=>[row.movement_type,row.quantity,row.lot]),[['in',70,'L1'],['out',70,'L1']]);
  assert.equal(db.prepare("SELECT delivered_qty qty FROM cleanroom_material_request_lines WHERE id='pending'").get().qty,0);

@@ -15,7 +15,7 @@ test('coded outbound conflict reloads the same stock once and keeps the entered 
  t.after(()=>browser.close());
  for(const width of [1440,390]){
   const page=await browser.newPage({viewport:{width,height:1000}});
-  await page.addInitScript(()=>{window.__movementConflict={code:'STOCK_TRANSACTION_CONFLICT',error:'موجودی آزاد یا رزرو انبار هم‌زمان تغییر کرده است؛ ماندهٔ فعلی را بررسی کنید.'};});
+  await page.addInitScript(()=>{Object.defineProperty(navigator,'clipboard',{value:{writeText:async value=>{window.__copiedDiagnostic=value;}}});window.__movementConflict={code:'STOCK_TRANSACTION_CONFLICT',error:'موجودی آزاد یا رزرو انبار هم‌زمان تغییر کرده است؛ ماندهٔ فعلی را بررسی کنید.'};});
   await page.goto('http://127.0.0.1:'+vite.httpServer.address().port+'/tests/fixtures/warehouse-netfree.html');
   await page.locator('select[name="warehouseId"]').selectOption('A');
   await page.locator('select[name="itemId"]').selectOption('I1');
@@ -24,6 +24,10 @@ test('coded outbound conflict reloads the same stock once and keeps the entered 
   await quantity.fill('۰٫۵');
   await submit.click();
   await page.getByText(/موجودی انبار تازه شد/).waitFor();
+  await page.getByText('bf73771f-1799-4e4e-ac69-88179ca92db0',{exact:true}).waitFor({timeout:2000});
+  await page.getByRole('button',{name:'کپی شناسه',exact:true}).click();
+  await page.getByRole('button',{name:'کپی شد',exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>window.__copiedDiagnostic),'bf73771f-1799-4e4e-ac69-88179ca92db0');
   assert.equal(await quantity.getAttribute('max'),'0.25');
   assert.equal(await quantity.inputValue(),'۰٫۵');
   assert.ok(await submit.isDisabled(),'stale quantity must be compared with the fresh cap');

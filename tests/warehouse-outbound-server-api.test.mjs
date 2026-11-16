@@ -241,7 +241,9 @@ for (const differentLots of [false, true]) {
     ]);
     assert.equal(reached, 2, 'two authorized requests actually reached the stock transaction');
     assert.deepEqual(responses.map(response => response.status).sort(), [201, 409]);
-    const conflict = await responses.find(response => response.status === 409).json();
+    const conflictResponse = responses.find(response => response.status === 409);
+    assert.match(conflictResponse.headers.get('X-BPA-Diagnostic-Id')||'', /^[0-9a-f-]{36}$/);
+    const conflict = await conflictResponse.json();
     assert.match(conflict.error, /موجودی.*هم‌زمان/);
     assert.equal(conflict.code, 'STOCK_TRANSACTION_CONFLICT');
     assert.ok(loserBefore && loserAfter, 'real losing transaction must have been observed');
@@ -269,6 +271,7 @@ test('an unclassified SQLite JSON error keeps the generic response and does not 
   const body = await response.json();
   assert.equal(response.status, 409);
   assert.equal(body.code, undefined);
+  assert.equal(response.headers.has('X-BPA-Diagnostic-Id'), false);
   assert.match(body.error, /وضعیت سند یا موجودی/);
   assert.deepEqual(snapshot(), before);
 }));

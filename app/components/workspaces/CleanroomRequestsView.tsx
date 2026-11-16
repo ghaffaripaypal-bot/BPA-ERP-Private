@@ -1,4 +1,6 @@
 "use client";
+
+import { DiagnosticReference, useDiagnosticError } from '../DiagnosticReference';
 import {DraftForm,useDraftState,useDraftActions} from "../FormDraft";
 import {markFormCommitted} from "../../lib/form-draft-events.mjs";
 import {formatEventTime} from '../../lib/locale-format.mjs';
@@ -284,7 +286,7 @@ export function CleanroomRequestsView({
   const deliveryForms=useRef<Record<string,HTMLFormElement|null>>({});
   const operationBusy=useRef(false);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError, diagnosticReference] = useDiagnosticError();
   const [message, setMessage] = useState("");
   const [productId, setProductId] = useDraftState("cleanroom:request:new","productId","");
   const [selectedModule, setSelectedModule] = useDraftState("cleanroom:request:new","module","");
@@ -400,7 +402,7 @@ export function CleanroomRequestsView({
         }),
       }, currentUser.id);
       const data = (await response.json()) as { error?: string };
-      if (!response.ok) throw new Error(data.error || "ثبت تحویل انجام نشد.");
+      if (!response.ok) { setError(data.error || "ثبت تحویل انجام نشد.", response); return; }
       setMessage(fulfillments.some(row=>row.quantity !== "") ? "تحویل ثبت شد؛ از کلین‌روم کسر و به موجودی مونتاژ اضافه شد." : "کنارگذاشتن اقلام پیش از تحویل ثبت شد.");
       setDeliveryDraft(all=>clearDeliveredDraft(all,request.lines) as typeof all);
       markFormCommitted(deliveryForms.current[request.id]);markFormSaved(deliveryForms.current[request.id]);
@@ -547,7 +549,7 @@ export function CleanroomRequestsView({
           </fieldset>
         </DraftForm>
       )}
-      {error && <div role="alert" className="form-error">{readableError(error)}</div>}
+      {error && <div role="alert" className="form-error">{readableError(error)}<DiagnosticReference key={diagnosticReference} reference={diagnosticReference} /></div>}
       {message && <div role="status" className="profile-success">{message}</div>}
       {canDeliver&&<AssemblyPartReturn userId={currentUser.id} onSaved={onChanged} DatePicker={JalaliDatePicker}/>}
       {printRequest && <section className="panel cleanroom-request-print" dir="rtl">

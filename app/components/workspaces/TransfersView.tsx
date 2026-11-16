@@ -1,4 +1,6 @@
 "use client";
+
+import { DiagnosticReference, useDiagnosticError } from '../DiagnosticReference';
 import {DraftForm,useDraftState} from "../FormDraft";
 import {markFormCommitted} from "../../lib/form-draft-events.mjs";
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
@@ -231,7 +233,7 @@ export function TransfersView({
   const [quantity,setQuantity]=useDraftState("warehouse:transfer:new","quantity","");
   const [sourceWarehouseId, setSourceWarehouseId] = useDraftState("warehouse:transfer:new","sourceWarehouseId","");
   const [targetWarehouseId, setTargetWarehouseId] = useDraftState("warehouse:transfer:new","targetWarehouseId","");
-  const [error, setError] = useState("");
+  const [error, setError, diagnosticReference] = useDiagnosticError();
   const [saving, setSaving] = useState(false);
   const [transferQuery, setTransferQuery] = useState("");
   const [focusedOnlyId, setFocusedOnlyId] = useState("");
@@ -349,7 +351,7 @@ export function TransfersView({
     }, currentUser.id);
     const data = (await response.json()) as { error?: string };
     if (!response.ok) {
-      setError(data.error || "عملیات حواله انجام نشد.");
+      setError(data.error || "عملیات حواله انجام نشد.", response);
       return;
     }
     setMessage(action==="dispatch"?"ارسال حواله ثبت شد؛ مرحلهٔ دریافت مقصد باقی است.":action==="receive"?"دریافت حواله و ورود مقصد ثبت شد.":"نتیجهٔ بررسی QC حواله ثبت شد.");
@@ -408,7 +410,7 @@ export function TransfersView({
         </div>
         <span className="revision-chip">چرخه کنترل‌شده</span>
       </div>
-      {error && <div role="alert" className="form-error">{readableError(error)}</div>}
+      {error && <div role="alert" className="form-error">{readableError(error)}<DiagnosticReference key={diagnosticReference} reference={diagnosticReference} /></div>}
       {message && <div role="status" className="profile-success">{message}</div>}
       {([
         ["create","نتیجه ایجاد حواله قبلی",recordWarehouses.length>0],

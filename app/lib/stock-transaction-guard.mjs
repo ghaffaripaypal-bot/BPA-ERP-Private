@@ -1,7 +1,3 @@
-// SQLite's JSON-path error includes the path. An invalid JSON document loses the guard's name.
-const outboundStockConflictPath = 'WAREHOUSE_OUTBOUND_STOCK_CONFLICT';
-export const outboundStockConflictSql = `json_extract('[]', '${outboundStockConflictPath}')`;
-export const isOutboundStockConflict = error => error instanceof Error && error.message.includes(`bad JSON path: '${outboundStockConflictPath}'`);
 const stockConflictSql = "json('STOCK_TRANSACTION_CONFLICT')";
 
 /** Keep this statement before mutations in the same D1 batch as the ledger entry. */

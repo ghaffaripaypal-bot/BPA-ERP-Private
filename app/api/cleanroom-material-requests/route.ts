@@ -1,3 +1,4 @@
+import {warehouseGuardSql, withWarehouseDiagnostic} from '../../lib/warehouse-diagnostics.mjs';
 import {safeBomAmount} from '../../lib/bom-amount.mjs';
 import { activeCleanroomCustody } from "../../lib/cleanroom-custody.mjs";
 import { cleanroomMatches } from "../../lib/cleanroom-matching.mjs";
@@ -355,7 +356,7 @@ export async function POST(request: Request) {
           SELECT 1 FROM cleanroom_material_request_lines l JOIN cleanroom_material_requests r ON r.id=l.request_id
           WHERE l.id=? AND l.request_id=? AND l.delivered_qty=0 AND r.status IN ('requested','partially_delivered')
           AND NOT EXISTS(SELECT 1 FROM cleanroom_material_request_omissions o WHERE o.line_id=l.id)
-        ) THEN 1 ELSE json('CLEANROOM_DELIVERY_CONFLICT') END`).bind(id,requestId));
+        ) THEN 1 ELSE ${warehouseGuardSql('request-state')} END`).bind(id,requestId));
         statements.push(d1.prepare(`INSERT INTO cleanroom_material_request_omissions(line_id,request_id,created_by_user_id,created_by_name) VALUES(?,?,?,?)`).bind(id,requestId,user.id,user.displayName));
         statements.push(d1.prepare(`UPDATE stock_reservations SET status='cancelled',updated_at=CURRENT_TIMESTAMP WHERE source_type='cleanroom_request' AND source_line_id=? AND status='active'`).bind(id));
         statements.push(d1.prepare(`INSERT INTO cleanroom_material_request_history(id,request_id,action,detail,created_by_user_id,created_by_name) VALUES(?,?,'line_omitted',?,?,?)`).bind(`CRH-${crypto.randomUUID()}`,requestId,`کنارگذاشتن پیش از تحویل: ${line.itemName} · ردیف ${id}`,user.id,user.displayName));
@@ -383,7 +384,7 @@ export async function POST(request: Request) {
           AND l.request_id = ? AND NOT EXISTS(SELECT 1 FROM cleanroom_material_request_omissions o WHERE o.line_id=l.id)
           AND r.status IN ('requested','partially_delivered') AND i.current_qty >= ?
           AND i.warehouse_id=? AND i.catalog_item_id=? AND i.item_name=? AND i.unit=? AND i.lot_number=?
-        ) THEN 1 ELSE json('CLEANROOM_DELIVERY_CONFLICT') END`).bind(item.id, line.id, line.deliveredQty, requestId, quantity,
+        ) THEN 1 ELSE ${warehouseGuardSql('delivery-line-or-stock')} END`).bind(item.id, line.id, line.deliveredQty, requestId, quantity,
           cleanroom.id,item.catalogItemId,item.itemName,item.unit,item.lotNumber));
         const assemblyItemId = `CRASM-${line.id}`;
         statements.push(
@@ -433,7 +434,8 @@ export async function POST(request: Request) {
       return Response.json({ error: "عملیات شناخته نشد." }, { status: 400 });
     }
     return respond(documentId);
-    },async({id}: {id:string})=>respond(id),action==='update'?'درخواست یا تحویل هم‌زمان تغییر کرده است؛ ویرایش انجام نشد. فهرست را تازه کنید.':action==='return'?'هویت قطعه، موجودی آزاد یا رسید برگشت هم‌زمان تغییر کرده است؛ برگشت ثبت نشد. فهرست را تازه کنید.':undefined);
+    },async({id}: {id:string})=>respond(id),action==='update'?'درخواست یا تحویل هم‌زمان تغییر کرده است؛ ویرایش انجام نشد. فهرست را تازه کنید.':action==='return'?'هویت قطعه، موجودی آزاد یا رسید برگشت هم‌زمان تغییر کرده است؛ برگشت ثبت نشد. فهرست را تازه کنید.':undefined,
+      action==='deliver'?(response,reason)=>withWarehouseDiagnostic(response,'cleanroom:deliver',reason):undefined);
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if(error instanceof AssemblyPartReturnError)return Response.json({error:error.message},{status:error.status});
     if(error instanceof CleanroomEditError)return Response.json({error:error.message},{status:error.status});

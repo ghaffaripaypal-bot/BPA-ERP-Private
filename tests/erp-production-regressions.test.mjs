@@ -39,7 +39,7 @@ function d1() {
     async batch(statements) {
       if (beforeModuleBatch && statements.some(statement => statement.sql.includes("INSERT INTO module_records"))) { const hook = beforeModuleBatch; beforeModuleBatch = null; hook(); }
       if (beforeDefinitionBatch && statements.some(statement => statement.sql.includes("INSERT INTO qc_definition_requests"))) { const hook = beforeDefinitionBatch; beforeDefinitionBatch = null; await hook(); }
-      if (beforeCleanroomBatch && statements.some(statement => statement.sql.includes("CLEANROOM_DELIVERY_CONFLICT"))) { const hook = beforeCleanroomBatch; beforeCleanroomBatch = null; hook(); }
+      if (beforeCleanroomBatch && statements.some(statement => /CLEANROOM_DELIVERY_CONFLICT|BPA_CLEANROOM_DELIVERY_STATE|BPA_CLEANROOM_REQUEST_STATE/.test(statement.sql))) { const hook = beforeCleanroomBatch; beforeCleanroomBatch = null; hook(); }
       database.exec("BEGIN");
       try { const results = []; for (const statement of statements) results.push(await statement.run()); database.exec("COMMIT"); return results; }
       catch (error) { database.exec("ROLLBACK"); throw error; }

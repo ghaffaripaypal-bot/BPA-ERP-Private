@@ -1,4 +1,6 @@
 "use client";
+
+import { DiagnosticReference, useDiagnosticError } from '../DiagnosticReference';
 import {DraftForm,useDraftState,useDraftActions} from "../FormDraft";
 import {markFormCommitted} from "../../lib/form-draft-events.mjs";
 import {authorizedPrint,authorizeOutput} from '../../lib/access-output-client.mjs';
@@ -234,7 +236,7 @@ export function WarehouseView({
   const [selectedCentralItemId, setSelectedCentralItemId] = useDraftState("warehouse:movement","centralItemId","");
   const [includeNewWarehouseItem,setIncludeNewWarehouseItem]=useDraftState("warehouse:movement","includeNew",false);
   const [warehouseIdForImport, setWarehouseIdForImport] = useDraftState("warehouse:import","warehouseId","");
-  const [movementError, setMovementError] = useState("");
+  const [movementError, setMovementError, movementReference] = useDiagnosticError();
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
   const [fileHeaders, setFileHeaders] = useDraftState<string[]>("warehouse:import","headers",[]);
@@ -949,13 +951,13 @@ export function WarehouseView({
           }
           setMovementError(currentItem
             ? "موجودی انبار تازه شد. مانده و سقف خروج همین ردیف را بررسی کنید، سپس مقدار را تأیید و دوباره ثبت کنید."
-            : "موجودی انبار تازه شد. ردیف قبلی دیگر برای خروج در دسترس نیست. ردیف دیگری را انتخاب کنید.");
+            : "موجودی انبار تازه شد. ردیف قبلی دیگر برای خروج در دسترس نیست. ردیف دیگری را انتخاب کنید.", response);
         } catch {
-          setMovementError("دریافت ماندهٔ تازه انجام نشد. صفحه را تازه کنید و ماندهٔ ردیف را پیش از ثبت دوباره بررسی کنید.");
+          setMovementError("دریافت ماندهٔ تازه انجام نشد. صفحه را تازه کنید و ماندهٔ ردیف را پیش از ثبت دوباره بررسی کنید.", response);
         }
         return;
       }
-      if (!response.ok) throw new Error(data.error || "ثبت گردش انجام نشد.");
+      if (!response.ok) { setMovementError(data.error || "ثبت گردش انجام نشد.", response); return; }
       markFormCommitted(formElement);formElement.reset();clearMovement();markFormSaved(formElement);
       setMessage(
         `${movementLabel} با نام درخواست‌کننده، تحویل‌دهنده و انباردار ثبت شد.`,
@@ -2330,6 +2332,7 @@ export function WarehouseView({
       {(movementError || message) && (
         <div role={movementError ? "alert" : "status"} className={movementError ? "form-error" : "profile-success"}>
           {movementError ? readableError(movementError) : message}
+          {movementError && <DiagnosticReference key={movementReference} reference={movementReference} />}
         </div>
       )}
       {activeSection === "stock" && reorderAlerts.length > 0 && (

@@ -13,7 +13,7 @@ const originalFetch=window.fetch;
 window.fetch=async(input,init)=>{
  if(init?.method==='POST'){
   window.__posts=++postCount;
-  return Response.json(window.__movementConflict||{error:'رزرو تازه؛ موجودی آزاد کافی نیست.'},{status:409});
+  return Response.json(window.__movementConflict||{error:'رزرو تازه؛ موجودی آزاد کافی نیست.'},{status:409,headers:window.__movementConflict?{'X-BPA-Diagnostic-Id':'bf73771f-1799-4e4e-ac69-88179ca92db0'}:undefined});
  }
  if(window.__movementConflict&&String(input)==='/api/warehouses?section=out'){
   window.__stockReads=(window.__stockReads||0)+1;

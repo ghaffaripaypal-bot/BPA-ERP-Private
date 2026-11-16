@@ -1,3 +1,4 @@
+import {warehouseGuardSql, withWarehouseDiagnostic} from '../../lib/warehouse-diagnostics.mjs';
 import {inputNumber,canonicalNumericText} from '../../lib/locale-format.mjs';
 import {exactTransferAvailability,exactTransferBalance} from '../../lib/warehouse-transfer-exact.mjs';
 import {requiredOutboundStock} from '../../lib/outbound-stock-quantity.mjs';
@@ -199,15 +200,15 @@ export async function POST(request: Request) {
         if (current.status !== "requested") return Response.json({ error: "این حواله قبلا ارسال یا تعیین تکلیف شده است." }, { status: 400 });
         const item = await d1.prepare("SELECT id, current_qty as currentQty FROM inventory_items WHERE id = ? AND warehouse_id = ?").bind(current.itemId, current.sourceWarehouseId).first<{ id: string; currentQty: number }>();
         if (!item || Number(item.currentQty) < Number(current.quantity)) return Response.json({ error: "موجودی مبدا برای ارسال این حواله کافی نیست." }, { status: 400 });
-        const availability=await exactTransferAvailability(d1,item.id,current.sourceWarehouseId,Number(current.quantity));
-        const balance=exactTransferBalance(d1,item.id,current.sourceWarehouseId,availability.currentQuantity,-Number(current.quantity));
+        const availability=await exactTransferAvailability(d1,item.id,current.sourceWarehouseId,Number(current.quantity),warehouseGuardSql('stock-balance'));
+        const balance=exactTransferBalance(d1,item.id,current.sourceWarehouseId,availability.currentQuantity,-Number(current.quantity),false,warehouseGuardSql('stock-balance'));
         await commit([
           injectionStockGuard,
           ...availability.guards,balance.guard,
           await qcStockMovementGuard(d1,current.itemName,current.lotNumber),
           d1.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM warehouse_transfers t JOIN inventory_items i ON i.id = t.item_id
             WHERE t.id = ? AND t.status = 'requested' AND i.warehouse_id = t.source_warehouse_id AND i.current_qty >= t.quantity)
-            THEN 1 ELSE json('TRANSFER_DISPATCH_CONFLICT') END`).bind(id),
+            THEN 1 ELSE ${warehouseGuardSql('transfer-state')} END`).bind(id),
           d1.prepare("UPDATE inventory_items SET current_qty = ?, last_movement_at = ? WHERE id = ?").bind(balance.nextQuantity, movementDate, item.id),
           d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, supplier, lot_number, movement_date, requester_name, deliverer_user_id, deliverer_name, keeper_user_id, keeper_name, reference_no, notes, created_by_user_id, created_by_name)
             VALUES (?, 'out', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(`MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`, current.sourceWarehouseId, item.id, current.itemName, current.unit, current.quantity, current.supplier, current.lotNumber, movementDate, current.requestedByName, user.id, user.displayName, source?.keeperUserId || user.id, source?.keeperName || user.displayName, current.transferNo, current.notes || "ارسال انتقال بین انبارها", user.id, user.displayName),
@@ -242,7 +243,8 @@ export async function POST(request: Request) {
       } else return Response.json({ error: "عملیات حواله شناخته نشد." }, { status: 400 });
     }
     return respond(documentId);
-    },async({id}: {id:string})=>respond(id));
+    },async({id}: {id:string})=>respond(id),undefined,
+      action==='dispatch'?(response,reason)=>withWarehouseDiagnostic(response,'transfer:dispatch',reason):undefined);
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if(error instanceof InjectionOutputError)return Response.json({error:error.message},{status:error.status});
     if(error instanceof Error&&error.message.includes('INJECTION_OUTPUT_CONFLICT'))return Response.json({error:'این موجودی به رسید تولید تزریق متصل شده است؛ انتقال را از دریافت بچ کلین‌روم انجام دهید.'},{status:409});

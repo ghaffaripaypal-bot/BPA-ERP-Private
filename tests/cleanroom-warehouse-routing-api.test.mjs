@@ -8,7 +8,7 @@ import {enforceRequestOperation} from '../app/lib/access-operations.mjs';
 import {permissionAllows} from '../app/lib/access-policy.mjs';
 const root=new URL('../',import.meta.url),data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
 let db,actor,beforeDispatchCommit,writes=0,denied="",strictOperations=false;
-const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)??null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){writes++;return db.prepare(sql).run(...args);}};},async batch(items){if(beforeDispatchCommit&&items.some(item=>item.sql.includes('TRANSFER_DISPATCH_CONFLICT'))){const hook=beforeDispatchCommit;beforeDispatchCommit=null;await hook();}db.exec('BEGIN');try{for(const s of items)await (/^\s*(SELECT|PRAGMA)/.test(s.sql)?s.all():s.run());db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}}};
+const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)??null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){writes++;return db.prepare(sql).run(...args);}};},async batch(items){if(beforeDispatchCommit&&items.some(item=>item.sql.includes('BPA_TRANSFER_DISPATCH_STATE'))){const hook=beforeDispatchCommit;beforeDispatchCommit=null;await hook();}db.exec('BEGIN');try{for(const s of items)await (/^\s*(SELECT|PRAGMA)/.test(s.sql)?s.all():s.run());db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}}};
 globalThis.__crCustody={adapter,get user(){return actor;},allow(v,a){return `${v}:${a}`!==denied;},
   authorize(request){return strictOperations?enforceRequestOperation(actor,request,permissionAllows):undefined;}};
 
@@ -46,6 +46,7 @@ test('independent warehouse dispatches cannot spend the same Lot twice',async()=
  const loser=await dispatch(id1);
  assert.equal(winner?.status,200,winner&&await winner.text());
  assert.equal(loser.status,409,await loser.text());
+ assert.match(loser.headers.get('X-BPA-Diagnostic-Id')||'',/^[0-9a-f-]{36}$/);
  assert.equal((await dispatch(id2)).status,400);
  assert.equal(db.prepare("SELECT current_qty n FROM inventory_items WHERE id='stock'").get().n,30);
  assert.deepEqual(db.prepare("SELECT movement_type,quantity,lot_number FROM inventory_movements").all().map(r=>[r.movement_type,r.quantity,r.lot_number]),[['out',70,'L1']]);

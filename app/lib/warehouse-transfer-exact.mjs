@@ -7,8 +7,9 @@ const safe=value=>typeof value==='number'&&Number.isFinite(value)&&Math.abs(valu
  * @param {string} itemId
  * @param {string} warehouseId
  * @param {number} quantity
+ * @param {string} [stockConflictSql] Static internal SQL for a tagged balance conflict.
  */
-export async function exactTransferAvailability(db,itemId,warehouseId,quantity){
+export async function exactTransferAvailability(db,itemId,warehouseId,quantity,stockConflictSql="json('STOCK_TRANSACTION_CONFLICT')"){
  const stock=await db.prepare('SELECT current_qty FROM inventory_items WHERE id=? AND warehouse_id=?').bind(itemId,warehouseId).first();
  if(!stock||!safe(stock.current_qty)||!safe(quantity)||quantity<=0)conflict('invalid transfer stock');
  const installed=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='stock_reservations'").first();
@@ -17,7 +18,7 @@ export async function exactTransferAvailability(db,itemId,warehouseId,quantity){
  if(hold&&(!safe(hold.quantity)||hold.quantity<0||hold.fulfilled_qty!==0||hold.source_id!==itemId||hold.warehouse_id!==warehouseId||hold.status!==(hold.quantity>0?'active':'fulfilled')))conflict('purchase cleanroom custody hold');
  const held=hold?.quantity||0,freeText=exactQuantityDifference(stock.current_qty,held);
  if(compareExactQuantity(quantity,freeText)>0)conflict('purchase cleanroom custody reserved');
- const stockGuard=db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_items WHERE id=? AND warehouse_id=? AND current_qty=?) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END").bind(itemId,warehouseId,stock.current_qty);
+ const stockGuard=db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_items WHERE id=? AND warehouse_id=? AND current_qty=?) THEN 1 ELSE ${stockConflictSql} END`).bind(itemId,warehouseId,stock.current_qty);
  const fields=['id','source_id','source_line_id','warehouse_id','catalog_item_id','quantity','fulfilled_qty','status'];
  const holdGuard=installed?db.prepare(`SELECT CASE WHEN (SELECT count(*) FROM stock_reservations WHERE source_type='purchase_cleanroom' AND source_line_id=?)=json_array_length(?) AND NOT EXISTS(SELECT ${fields.join(',')} FROM stock_reservations WHERE source_type='purchase_cleanroom' AND source_line_id=? EXCEPT SELECT ${fields.map(f=>`json_extract(value,'$.${f}')`).join(',')} FROM json_each(?)) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(itemId,JSON.stringify(rows),itemId,JSON.stringify(rows)):
  db.prepare("SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='stock_reservations') THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END");
