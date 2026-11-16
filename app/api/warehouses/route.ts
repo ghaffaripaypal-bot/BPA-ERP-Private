@@ -291,12 +291,14 @@ async function readData(d1: D1Database, user?: AuthUser) {
   }
   const visibleItems = (projectedItems as Array<Record<string, unknown> & { warehouseId: string }>).filter((item) => allowedIds.has(item.warehouseId));
   const managed = new Set(await managedWarehouseIds(d1,user));
+  const peerAccessWarehouseIds=await hasRolePermission(user,'warehouse:access','view') ?
+    (historical.size ? allowedIds : managed) : new Set<string>();
   return {
     warehouses: (warehouses.results as Array<{ id: string }>).filter((warehouse) => allowedIds.has(warehouse.id)),
     items: visibleItems,
     movements: (movements.results as Array<{ warehouseId: string }>).filter((movement) => allowedIds.has(movement.warehouseId)),
     accesses: (allAccesses.results as Array<{warehouseId:string;userId:string;canView:number}>)
-      .filter(access => managed.has(access.warehouseId) || (access.userId === user.id && Number(access.canView))),
+      .filter(access => peerAccessWarehouseIds.has(access.warehouseId) || (access.userId === user.id && Number(access.canView))),
     catalogItems: decorateCatalog(visibleItems, allowedIds),
   };
 }
@@ -358,10 +360,11 @@ export async function GET(request: Request) {
     const settingsIds = global ? undefined : await managedWarehouseIds(d1,user);
     const catalogIds = global ? undefined : await scopedCatalogIds(d1,user);
     const canManage = (global || warehouseSettingsAllowed(user,'edit')) && await hasRolePermission(user, "warehouse", "edit");
+    const canReadAccess = (global || existingWarehouseReadIds(user).length>0 || !!settingsIds?.length) && await hasRolePermission(user,'warehouse:access','view');
     const canCreate = (global || warehouseSettingsAllowed(user,'record')) && roleRecord;
     const importWarehouseIds = global ? undefined : recordWarehouseIds.filter(id => custody?.keeperUserId === user.id && custody.id === id || warehouseSettingsAllowed(user,'record'));
     return Response.json({ ...data, permissions: { canManage, canCreate, canImport: global ? canCreate || Boolean(roleRecord && custody?.keeperUserId === user.id) : !!importWarehouseIds?.length,
-      canMove: canMove || packingMovementWarehouseIds.length>0, recordWarehouseIds, packingMovementWarehouseIds, settingsIds, catalogIds, importWarehouseIds, access: ownAccess } });
+      canMove: canMove || packingMovementWarehouseIds.length>0, canReadAccess, recordWarehouseIds, packingMovementWarehouseIds, settingsIds, catalogIds, importWarehouseIds, access: ownAccess } });
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if(error instanceof Error && error.message==='ROLE_PERMISSION_DENIED')return Response.json({error:'دسترسی این بخش انبار برای شما فعال نیست.'},{status:403});
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });

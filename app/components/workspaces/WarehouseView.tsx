@@ -394,7 +394,7 @@ export function WarehouseView({
     || ((movementType==='in'||movementType==='out') && permissions.packingMovementWarehouseIds?.includes(w.id)));
   const canManageWarehouse = (id: string) => permissions.canManage && (permissions.settingsIds?.includes(id) ?? true);
   const canManageCatalog = (id: string) => permissions.canManage && (permissions.catalogIds?.includes(id) ?? true);
-  const accessWarehouses = activeWarehouses.filter(w => canManageWarehouse(w.id) && (!permissions.settingsIds || w.keeperUserId===currentUser.id));
+  const accessWarehouses = permissions.canReadAccess ? activeWarehouses : activeWarehouses.filter(w => canManageWarehouse(w.id) && (!permissions.settingsIds || w.keeperUserId===currentUser.id));
   useEffect(()=>{setIncludeNewWarehouseItem(false);},[selectedWarehouseId]);
   const editingWarehouse =
     warehouses.find((warehouse) => warehouse.id === editingWarehouseId) || null;
@@ -490,6 +490,8 @@ export function WarehouseView({
     count_adjustment_out: "اصلاح کاهشی انبارگردانی",
   };
   const [accessWarehouseId, setAccessWarehouseId] = useDraftState("warehouse:access","warehouseId","");
+  const canManageAccess = canManageWarehouse(accessWarehouseId) &&
+    (!permissions.settingsIds || accessWarehouses.find(w=>w.id===accessWarehouseId)?.keeperUserId===currentUser.id);
   const [accessUserId, setAccessUserId] = useDraftState("warehouse:access","userId","");
   const [accessLevel, setAccessLevel] = useDraftState("warehouse:access","level","view");
 
@@ -1734,7 +1736,7 @@ export function WarehouseView({
           </DraftForm>}
         </div>
       )}
-      {activeSection === "access" && permissions.canManage && (
+      {activeSection === "access" && (permissions.canReadAccess || permissions.canManage) && (
         <article className="panel warehouse-form warehouse-history warehouse-access-card">
           <div className="panel-head">
             <div>
@@ -1778,7 +1780,7 @@ export function WarehouseView({
               </small>
             </div>
           </div>
-          <DraftForm draftId="warehouse:access" className="fields four" onSubmit={saveAccess}>
+          {canManageAccess && <DraftForm draftId="warehouse:access" className="fields four" onSubmit={saveAccess}>
             <label>
               افزودن کاربر
               <select
@@ -1819,7 +1821,7 @@ export function WarehouseView({
                 {accessUserId ? "ذخیره تغییر سطح" : "افزودن دسترسی"}
               </button>
             </div>
-          </DraftForm>
+          </DraftForm>}
           <div className="responsive-table">
             <SortableTable>
               <thead>
@@ -1843,7 +1845,7 @@ export function WarehouseView({
                       <span className="badge green">دامنه انبار؛ تابع مجوز نقش</span>
                     </td>
                     <td>از فرم مدیریت انبار</td>
-                    <td>برای تغییر، انبار را ویرایش کنید</td>
+                    <td>{canManageAccess?'برای تغییر، انبار را ویرایش کنید':'فقط مشاهده'}</td>
                   </tr>
                 )}
                 {accessRowsForWarehouse
@@ -1870,7 +1872,7 @@ export function WarehouseView({
                         </td>
                         <td>{displayDigits(formatJalaliDateTime(access.updatedAt || ""))}</td>
                         <td>
-                          <div className="row-actions">
+                          {canManageAccess ? <div className="row-actions">
                             <button
                               type="button"
                               className="row-edit"
@@ -1885,7 +1887,7 @@ export function WarehouseView({
                             >
                               لغو دسترسی
                             </button>
-                          </div>
+                          </div> : 'فقط مشاهده'}
                         </td>
                       </tr>
                     );

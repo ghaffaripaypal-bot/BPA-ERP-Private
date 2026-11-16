@@ -81,6 +81,9 @@ test('settings grants restore scoped warehouse and catalog management without ou
     INSERT INTO inventory_catalog(id,code,name,base_unit,created_by_user_id) VALUES
       ('OWN-CAT','OC','قلم اختصاصی','عدد','usr-ghavamzadeh'),
       ('CROSS-CAT','XC','قلم مشترک','عدد','usr-ghavamzadeh');
+    INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view) VALUES
+      ('known-peer','${warehousePackingLegacyMovementId}','usr-danesh',1),
+      ('outside-peer','Outside','usr-danesh',1);
     INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES
       ('cross-owned','Owned','CROSS-CAT','قلم مشترک','عدد',1),
       ('cross-outside','Outside','CROSS-CAT','قلم مشترک','عدد',1),
@@ -91,6 +94,11 @@ test('settings grants restore scoped warehouse and catalog management without ou
   assert.deepEqual(new Set(result.permissions.settingsIds),new Set(['Owned','New']));
   assert.ok(result.warehouses.some(w=>w.id===warehousePackingLegacyMovementId));
   assert.ok(!result.warehouses.some(w=>w.id==='Outside'));
+  assert.ok(result.accesses.some(row=>row.userId==='usr-danesh'&&row.warehouseId===warehousePackingLegacyMovementId));
+  assert.ok(!result.accesses.some(row=>row.warehouseId==='Outside'));
+  denied='warehouse:access:view';
+  assert.ok(!(await (await get(api)).json()).accesses.some(row=>row.userId==='usr-danesh'));
+  denied='';
   assert.equal((await post(api,{action:'create-warehouse',code:'SCOPED',name:'انبار نمونه',keeperUserId:actor.id})).status,200);
   const update={action:'update-warehouse',code:'OWNED',name:'عنوان جدید',keeperUserId:actor.id};
   assert.equal((await post(api,{...update,id:'Owned'})).status,200);
