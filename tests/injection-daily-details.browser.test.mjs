@@ -38,3 +38,22 @@ for(const width of [1440,390])test('daily work clock and 25+25 kg delivery pool 
   assert.deepEqual(errors,[]);
  }finally{await browser.close();}
 });
+
+test('uncaptured injection hours do not block an otherwise valid audited edit',async()=>{
+ const browser=await chromium.launch({headless:true,channel:'msedge'});
+ try{
+  for(const width of [1440,390]){
+   const page=await browser.newPage({viewport:{width,height:900}});
+   await page.goto(base+'/tests/fixtures/injection-details-edit.html?no-time');
+   await page.getByRole('button',{name:'ویرایش آمار تزریق',exact:true}).click();
+   const dialog=page.getByRole('dialog');
+   await dialog.getByLabel('علت اصلاح',{exact:true}).fill('اصلاح شرح بدون عدد سازی ساعت');
+   assert.equal(await dialog.locator('.time-24-input select:invalid').count(),0);
+   await dialog.getByRole('button',{name:'ذخیره با تاریخچه',exact:true}).click();
+   await page.waitForFunction(()=>Boolean(window.__editPayload));
+   const payload=await page.evaluate(()=>window.__editPayload);
+   assert.deepEqual([payload.startTime,payload.endTime],['','']);
+   await page.close();
+  }
+ }finally{await browser.close();}
+});
