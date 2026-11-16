@@ -6,6 +6,15 @@ const fail=message=>{throw new ProductionRevisionError(message,400);};
 const object=value=>value&&typeof value==='object'&&!Array.isArray(value);
 function details(value){if(value===undefined||value===null||value==='')return {};let parsed=value;if(typeof value==='string'){try{parsed=JSON.parse(value);}catch{fail('جزئیات تزریق باید JSON معتبر باشد.');}}if(!object(parsed))fail('ساختار جزئیات تزریق معتبر نیست.');return parsed;}
 function text(value,label,max=240){if(value!==undefined&&value!==null&&!['string','number'].includes(typeof value))fail(`${label} معتبر نیست.`);const result=String(value??'').trim();if(result.length>max)fail(`${label} بیشتر از حد مجاز است.`);return result;}
+export function injectionWorkTime(startValue,endValue){
+ const startTime=latinDigits(String(startValue??'')).trim(),endTime=latinDigits(String(endValue??'')).trim();
+ if(!startTime&&!endTime)return {startTime,endTime,durationMinutes:null};
+ if(![startTime,endTime].every(t=>/^([01]\d|2[0-3]):[0-5]\d$/.test(t))||startTime===endTime){
+  fail('ساعت شروع و پایان را هر دو، معتبر و متفاوت ثبت کنید.');
+ }
+ const minutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3));
+ return {startTime,endTime,durationMinutes:(minutes(endTime)-minutes(startTime)+1440)%1440};
+}
 export function injectionOperationDetails(input,stored={},context={}){
  const previous=details(stored),supplied=details(input.operationDetails);
  const previousInjection=object(previous.injection)?previous.injection:{};
@@ -37,10 +46,8 @@ export function injectionOperationDetails(input,stored={},context={}){
  if(!Number.isSafeInteger(next.totalDowntimeMinutes))fail('جمع مدت توقف معتبر نیست.');
  const start=latinDigits(String(context.startTime??input.startTime??'')).trim(),end=latinDigits(String(context.endTime??input.endTime??'')).trim();
  if(start&&end){
-  if(![start,end].every(t=>/^([01]\d|2[0-3]):[0-5]\d$/.test(t))||start===end)fail('ساعت شروع و پایان برای بررسی توقف باید معتبر و متفاوت باشد.');
-  const minutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3));
-  const duration=(minutes(end)-minutes(start)+1440)%1440;
-  if(next.totalDowntimeMinutes>duration)fail('جمع توقف‌ها از مدت کار ثبت‌شده بیشتر است.');
+  const {durationMinutes}=injectionWorkTime(start,end);
+  if(next.totalDowntimeMinutes>durationMinutes)fail('جمع توقف‌ها از مدت کار ثبت‌شده بیشتر است.');
  }
  return {...previous,injection:next};
 }

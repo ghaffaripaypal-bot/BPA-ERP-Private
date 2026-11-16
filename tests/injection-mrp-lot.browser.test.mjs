@@ -88,3 +88,22 @@ for (const width of [1440, 390]) test('injection request restores kg drafts in g
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth<=innerWidth), true);
   } finally { await browser.close(); }
 });
+
+test('warehouse approval-only UI selects the exact return delivery and confirms independently',async()=>{
+ const browser=await chromium.launch({headless:true,channel:'msedge'});
+ try{
+  const page=await browser.newPage({viewport:{width:390,height:900}});
+  await page.goto(base+'/tests/fixtures/injection-mrp-lot.html?mode=return');
+  const queue=page.getByRole('region',{name:'اعلام‌های برگشت مواد'});
+  await queue.waitFor();
+  await queue.getByLabel('اصل سند تحویل و Lot').selectOption('old');
+  await queue.getByLabel('وزن برگشتی و سند تحویل را بررسی کردم.').check();
+  await queue.getByRole('button',{name:'تأیید برگشت به مواد اولیه'}).click();
+  await page.getByText('برگشت تأیید شد و به انبار مواد اولیه ثبت شد.',{exact:true}).waitFor();
+  const posts=await page.evaluate(()=>window.__warehouseCalls.filter(call=>call.method==='POST'));
+  assert.equal(posts.length,1);
+  assert.ok(posts[0].key);
+  assert.deepEqual(posts[0].payload,{action:'confirm-report-return',reportId:'SYN-REPORT',materialRequestId:'old',returnedKg:.25});
+  await queue.waitFor({state:'hidden'});
+ }finally{await browser.close();}
+});

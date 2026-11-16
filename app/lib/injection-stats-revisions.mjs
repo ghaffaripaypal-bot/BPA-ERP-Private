@@ -31,6 +31,10 @@ export async function editInjectionStats(d1,user,input,commit) {
  for(const [key,field] of [['productName','product_name'],['machineCode','machine_code'],['moldCode','mold_code'],['injectionMaterialRequestId','injection_material_request_id']])if(input[key]!==undefined&&String(input[key])!==String(before[field]))fail('قطعه، دستگاه، قالب و درخواست مواد در اصلاح آمار تغییر نمی‌کنند.');
  const storedDetails=await d1.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').bind(before.id).first();
  const nextDetails=injectionOperationDetails(input,storedDetails?.details_json,{colorName:before.color_name,startTime:after.start_time,endTime:after.end_time,counts:{totalCount:after.total_count,acceptedCount:after.accepted_count,scrapCount:after.scrap_count}});
+ const previousInjection=JSON.parse(storedDetails?.details_json||'{}').injection;
+ if(previousInjection?.returnDeclarationVersion===1&&String(previousInjection.returnedMaterialKg)!==String(nextDetails.injection.returnedMaterialKg)){
+  fail('مقدار اعلام برگشت به سند انبار متصل است و در ویرایش آمار تغییر نمی‌کند.',409);
+ }
  after.material_kg=nextDetails.injection.consumption?nextDetails.injection.consumption.materialKg:decimal(input.materialKg??before.material_kg,'مصرف ماده');if(after.material_kg<=0)fail('مصرف ماده باید بیشتر از صفر باشد.');
  after.color_name=nextDetails.injection.colorName;
  const releases=(await d1.prepare("SELECT * FROM quality_releases WHERE source_record_id=? AND source_type IN ('injection','injection_scrap') ORDER BY id").bind(before.id).all()).results;

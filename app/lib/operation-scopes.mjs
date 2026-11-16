@@ -13,6 +13,7 @@ export const operationScopes = Object.freeze({
 });
 
 const operationActions = {
+  '/api/injection-material-requests':{'confirm-report-return':{scope:'injection-material:confirm-report-return',view:'warehouse:injection',permission:'approve'}},
   '/api/purchase-cleanroom-custody':{dispatch:{scope:'purchase-cleanroom:dispatch',view:'transfer',permission:'record'},receive:{scope:'purchase-cleanroom:receive',view:'transfer',permission:'approve'}},
   '/api/sterile-dispatches':{
     'add-document':{scope:'sterile:add-document',view:'sterile-dispatch',permission:'record'},
@@ -29,6 +30,7 @@ const operationActions = {
   '/api/injection-weekly-plans': {
     'create-batch':{scope:'injection-plan:create-batch',view:'injection-plan'},
     update:{scope:'injection-plan:update',view:'injection-plan',permission:'edit'},
+    'update-dates':{scope:'injection-plan:update-dates',view:'injection-plan',permission:'edit'},
     submit:{scope:'injection-plan:submit',view:'injection-plan'},
     'submit-batch':{scope:'injection-plan:submit-batch',view:'injection-plan'},
     approve:{scope:'injection-plan:approve',view:'injection-plan',permission:'approve'},

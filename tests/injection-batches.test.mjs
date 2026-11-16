@@ -391,3 +391,17 @@ test('host SqliteBinding atomically rolls back conflicting allocation and operat
   assert.equal((await post(handler,one)).status,409);assert.equal(host.database.prepare('SELECT COUNT(*) n FROM injection_weekly_plans').get().n,1);assert.equal(host.database.prepare('SELECT COUNT(*) n FROM operation_requests').get().n,before);assert.equal(host.database.prepare('SELECT COUNT(*) n FROM audit_events').get().n,1);
  }finally{globalThis.__inj.adapter=adapter;host.close();}
 });
+
+test('a lost response from date edit can recover the exact committed operation',async()=>{
+ const client=createOperationClient(),url='/api/injection-weekly-plans',actor='fallback-test',storage={getItem:()=>null,setItem:()=>{},removeItem:()=>{}};
+ const payload={action:'update-dates',id:'existing',startDate:'1405/08/20',endDate:'1405/08/21',editComment:'تغییر زمان'};
+ let key='';
+ await assert.rejects(client(url,{body:JSON.stringify(payload)},actor,async(_url,init)=>{key=new Headers(init.headers).get('Idempotency-Key');throw Error('response lost');},storage),/response lost/);
+ const result=await client.resolvePending(url,actor,false,async target=>{
+  const query=new URL(target,'http://local.test').searchParams,entries=Object.fromEntries(query);
+  assert.equal(entries.scope,'injection-plan:update-dates');assert.equal(entries.requestKey,key);
+  return Response.json({operation:{...entries,status:'committed',documentId:'existing'}});
+ },storage,'update-dates');
+ assert.equal(result.documentId,'existing');
+ assert.equal(await client.getPending(url,actor,storage,'update-dates'),null);
+});

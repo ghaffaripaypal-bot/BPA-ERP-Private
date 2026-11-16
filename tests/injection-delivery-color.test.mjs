@@ -123,3 +123,34 @@ test('new gram input rejects invalid values before writes and accepts an optiona
   assert.equal(saved.kg, 0);
   assert.equal(saved.percent, 0);
 });
+
+test('warehouse confirmation of report return preserves the source and Lot and moves its real mass once',async()=>{
+ const api=await setup();
+ db.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('C','EA','مواد','گرم')");
+ db.exec("UPDATE inventory_items SET catalog_item_id='C',lot_number='LOT1' WHERE id='mat';UPDATE injection_material_requests SET material_lot='LOT1' WHERE id='req'");
+ assert.equal((await post(api,{...payload,deliveredColorGrams:0,colorItemId:''})).status,201);
+ db.exec(`INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,product_name,work_date,material_name,injection_material_request_id,created_by_user_id,created_by_name) VALUES('REPORT','injection','','','','قطعه','1405/08/17','مواد','req','operator','اپراتور');
+ INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES('REPORT','production','{"injection":{"returnedMaterialKg":0.25,"returnDeclarationVersion":1,"returnMaterialCatalogId":"C"}}');`);
+ const command={action:'confirm-report-return',reportId:'REPORT',materialRequestId:'req',returnedKg:'۰٫۲۵'};
+ const key=crypto.randomUUID();
+ globalThis.__delivery.custody=false;
+ assert.equal((await post(api,command,key)).status,403);
+ globalThis.__delivery.custody=true;
+ globalThis.__delivery.deniedGrants.add('warehouse:injection:edit');
+ assert.equal((await post(api,{...command,returnedKg:'0.3'},key)).status,409);
+ beforeBatch=()=>db.exec("UPDATE injection_material_requests SET consumed_kg=2 WHERE id='req'");
+ assert.equal((await post(api,command,key)).status,409);
+ assert.equal(qty('mat'),8000);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM inventory_movements WHERE movement_type='return'").get().n,0);
+ db.exec("UPDATE injection_material_requests SET consumed_kg=0 WHERE id='req'");
+ const first=await post(api,command,key);
+ assert.equal(first.status,201,await first.clone().text());
+ assert.deepEqual({...db.prepare("SELECT delivered_kg,consumed_kg,delivery_original_kg,status FROM injection_material_requests WHERE id='req'").get()},{delivered_kg:1.75,consumed_kg:0,delivery_original_kg:2,status:'delivered'});
+ assert.equal(qty('mat'),8250);
+ const move=()=>db.prepare("SELECT quantity,lot_number,reference_no FROM inventory_movements WHERE movement_type='return'").all();
+ assert.deepEqual(move().map(x=>({...x})),[{quantity:250,lot_number:'LOT1',reference_no:'REQ'}]);
+ assert.equal((await post(api,command,key)).status,200);
+ assert.equal((await post(api,command,crypto.randomUUID())).status,409);
+ assert.equal(qty('mat'),8250);assert.equal(move().length,1);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='confirm_report_return' AND entity_id='REPORT'").get().n,1);
+});

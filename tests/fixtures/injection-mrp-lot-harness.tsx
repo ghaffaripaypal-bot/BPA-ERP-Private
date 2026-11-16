@@ -8,17 +8,24 @@ import '../../app/globals.css';
 import '../../app/release-theme.css';
 if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');
 const mode=new URL(location.href).searchParams.get('mode')||'injection';
-const capabilities={canCreate:mode==='request',canApprove:mode==='injection',canReturn:false};
+const capabilities={canCreate:mode==='request',canApprove:['injection','return'].includes(mode),canReturn:false};
 const user={id:'usr-ghavamzadeh',username:'local',displayName:'قوام‌زاده آزمایشی',roleTitle:'انبار مواد اولیه',isActive:1,permissions:['warehouse','warehouse:injection','warehouse:out','material-needs'].map(viewId=>({viewId,canView:1,canRecord:1,canEdit:0,canApprove:1}))};
 const warehouses=[{id:'raw',code:'WH-RAW',name:'انبار آزمون',warehouseType:'raw',isActive:1,keeperUserId:user.id,keeperName:user.displayName}];
 const items=[{id:'stock-a',warehouseId:'raw',catalogItemId:'cat',itemName:'قطعه آزمون',unit:'عدد',lotNumber:'LOT-A',currentQty:10,minQty:0,reorderQty:0},{id:'stock-b',warehouseId:'raw',catalogItemId:'cat',itemName:'قطعه آزمون',unit:'عدد',lotNumber:'LOT-B',currentQty:25,minQty:0,reorderQty:0}];
 const catalogItems=[{id:'cat',code:'REAL-CODE',name:'قطعه آزمون',baseUnit:'عدد',isActive:1,onHandQty:35,reservedQty:0,availableQty:35}];
 const request={id:'req',requestNo:'MR-TEST',requestDate:'1405/07/30',machineCode:'M',moldCode:'MOLD',partName:'قطعه',materialItemId:'material',materialName:'مواد آزمون',materialLot:'MAT-LOT',requestedKg:5,approvedKg:5,deliveredKg:0,consumedKg:0,colorName:'رنگ درخواستی',colorWeightKg:0.8,colorPercent:0,dryingTemperature:0,dryingDurationMinutes:0,status:'approved'};
 const history={...request,id:'old',requestNo:'MR-OLD',status:'delivered',deliveredKg:3,deliveredColorGrams:null};
+const returnSource={...history,deliveryOriginalKg:3,materialCatalogItemId:'SYN-CAT',materialWarehouseValid:1};
+let returnDeclarations=[{id:'SYN-REPORT',workDate:'1405/08/17',materialName:'مواد آزمون',reportedBy:'اپراتور آزمون',catalogItemId:'SYN-CAT',kg:.25}];
 const materials=[{id:'material',itemName:'مواد آزمون',lotNumber:'MAT-LOT',unit:'کیلوگرم',currentQty:50},{id:'color',itemName:'رنگ واقعی',lotNumber:'COLOR-LOT',unit:'گرم',currentQty:500}];
 const calls:{url:string;method:string;payload?:any;key?:string}[]=[];(window as any).__warehouseCalls=calls;
 let deliveryCount=0,mrpCount=0;
 window.fetch=async(input,init)=>{const url=String(input),method=init?.method||'GET',payload=init?.body?JSON.parse(String(init.body)):undefined,key=new Headers(init?.headers).get('Idempotency-Key')||'';calls.push({url,method,payload,key});
+ if(url==='/api/injection-material-requests'&&method==='POST'&&payload.action==='confirm-report-return'){
+  returnDeclarations=[];
+  return Response.json({returnDeclarations},{status:201,headers:{'Idempotency-Key':key,'Idempotency-Status':'committed'}});
+ }
+ if(url==='/api/injection-material-requests'&&mode==='return')return Response.json({requests:[returnSource],materials,capabilities,returnDeclarations});
  if(url.includes('master-definitions'))return Response.json({definitions:[]});
  if(url==='/api/injection-material-requests'&&method==='POST'&&payload.action==='create')return Response.json({requests:[request,history],materials},{status:201});
  if(url==='/api/injection-material-requests'&&method==='POST'){deliveryCount++;Object.assign(request,{status:'delivered',deliveredKg:Number(payload.deliveredKg),deliveredColorGrams:Number(payload.deliveredColorGrams),deliveredColorItemId:payload.colorItemId,deliveredColorName:'رنگ واقعی',deliveredColorLot:'COLOR-LOT'});if(deliveryCount===1)throw Error('قطع ارتباط آزمایشی پس از ثبت؛ دوباره تلاش کنید.');return Response.json({requests:[request,history],materials},{status:200,headers:{'Idempotency-Key':key,'Idempotency-Status':'replayed'}});}
@@ -28,4 +35,4 @@ window.fetch=async(input,init)=>{const url=String(input),method=init?.method||'G
  return Response.json({error:'مسیر خارج از دامنهٔ آزمون: '+url},{status:403});
 };
 const operator={...user,id:'injection-operator-fixture',roleTitle:'اپراتور تزریق',permissions:[...user.permissions,{viewId:'forms',canView:1,canRecord:1,canEdit:0,canApprove:0}]};
-createRoot(document.getElementById('root')!).render(<main dir="rtl" className="content">{mode==='request'?<FormDraftProvider userId={operator.id}><InjectionMaterialRequestsPanel {...{currentUser:operator} as any}/></FormDraftProvider>:mode==='injection'?<InjectionMaterialRequestsPanel {...{currentUser:user} as any}/>:mode==='mrp'?<MaterialNeedsWorkspace canCreatePurchase={false} onOpenPurchase={()=>{}}/>:<WarehouseView {...{currentUser:user,users:[user],warehouses,items,catalogItems,movements:[],workflowRecords:[],accesses:[],permissions:{canManage:false,canMove:true,recordWarehouseIds:['raw']},initialMovementType:'out',activeSection:'out',onChanged:()=>{}} as any}/>}</main>);
+createRoot(document.getElementById('root')!).render(<main dir="rtl" className="content">{mode==='request'?<FormDraftProvider userId={operator.id}><InjectionMaterialRequestsPanel {...{currentUser:operator} as any}/></FormDraftProvider>:['injection','return'].includes(mode)?<InjectionMaterialRequestsPanel {...{currentUser:user} as any}/>:mode==='mrp'?<MaterialNeedsWorkspace canCreatePurchase={false} onOpenPurchase={()=>{}}/>:<WarehouseView {...{currentUser:user,users:[user],warehouses,items,catalogItems,movements:[],workflowRecords:[],accesses:[],permissions:{canManage:false,canMove:true,recordWarehouseIds:['raw']},initialMovementType:'out',activeSection:'out',onChanged:()=>{}} as any}/>}</main>);

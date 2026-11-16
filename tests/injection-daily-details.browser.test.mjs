@@ -5,3 +5,36 @@ for(const width of[1440,390])test('daily injection searches real delivered stock
 for(const width of[1440,390])test('own injection edit preserves and submits typed descriptors and stop arrays '+width,{timeout:150000},async()=>{const b=await chromium.launch({headless:true,channel:'msedge'});try{const p=await b.newPage({viewport:{width,height:1000}});await p.goto(base+'/tests/fixtures/injection-details-edit.html');await p.getByRole('button',{name:'ویرایش آمار تزریق',exact:true}).click();const d=p.getByRole('dialog',{name:'ویرایش آمار تزریق'});assert.equal(await d.getByLabel('مدت توقف ۱ (دقیقه)',{exact:true}).inputValue(),'5');await d.getByLabel('رنگ تولیدشده',{exact:true}).fill('رنگ اصلاحی');await d.getByLabel('نام یا شرح مستربچ',{exact:true}).fill('مستربچ اصلاحی');await d.getByLabel('مدت توقف ۱ (دقیقه)',{exact:true}).fill('12');await d.getByLabel('علت اصلاح',{exact:true}).fill('اصلاح شرح و مدت توقف دستگاه');await d.getByRole('button',{name:'ذخیره با تاریخچه',exact:true}).click();await p.waitForFunction(()=>window.__editPayload);const v=await p.evaluate(()=>window.__editPayload);assert.equal(v.colorName,'رنگ اصلاحی');assert.equal(v.masterbatchName,'مستربچ اصلاحی');assert.deepEqual(v.machineStops,[{minutes:12,reason:'quality_stop',notes:'کنترل اولیه'}]);assert.equal(v.action,'update');}finally{await b.close()}});
 
 for(const width of [1440,390])test('formula edit accepts Persian piece counts and keeps server calculation basis '+width,{timeout:150000},async()=>{const b=await chromium.launch({headless:true,channel:'msedge'});try{const p=await b.newPage({viewport:{width,height:900}});await p.goto(base+'/tests/fixtures/injection-details-edit.html?formula');await p.getByRole('button',{name:'ویرایش آمار تزریق',exact:true}).click();const dialog=p.getByRole('dialog');await dialog.getByLabel('تعداد سالم',{exact:true}).fill('۹');await dialog.getByLabel('تعداد ضایعات',{exact:true}).fill('۱');assert.equal(await dialog.locator('input[name="materialKg"]').inputValue(),'1.3');await dialog.getByLabel('علت اصلاح',{exact:true}).fill('اصلاح تعداد سالم و معیوب');assert.deepEqual(await dialog.locator('input:invalid,textarea:invalid').evaluateAll(els=>els.map(e=>({name:e.name,value:e.value,error:e.validationMessage}))),[]);await dialog.getByRole('button',{name:'ذخیره با تاریخچه',exact:true}).click();await dialog.waitFor({state:'detached',timeout:5000});const payload=await p.evaluate(()=>window.__editPayload);assert.equal(payload.acceptedCount,9);assert.equal(payload.scrapCount,1);assert.equal(payload.injectionConsumption.pieceWeightGrams,'100');assert.equal(payload.materialKg,'1.3');}finally{await b.close();}});
+
+for(const width of [1440,390])test('daily work clock and 25+25 kg delivery pool preserve selected source '+width,{timeout:90000},async()=>{
+ const browser=await chromium.launch({headless:true,channel:'msedge'});
+ try{
+  const p=await browser.newPage({viewport:{width,height:960}});
+  const errors=[];p.on('pageerror',e=>errors.push(e.message));
+  await p.goto(base+'/tests/fixtures/injection-daily-details.html?pooled-hours');
+  const pool=p.getByLabel('مواد تحویل‌گرفته‌شده از انبار',{exact:true});
+  await pool.locator('option[value="catalog:PC-CATALOG"]').waitFor({state:'attached'});
+  assert.equal(await pool.locator('option').count(),2);
+  assert.match(await pool.locator('option').last().textContent(),/مجموع تحویل ۵۰.*مانده ۵۰/);
+  await pool.selectOption('catalog:PC-CATALOG');
+  assert.match(await p.getByLabel('مجموع و مانده تحویل ماده').textContent(),/مجموع تحویل ۵۰.*مانده ۵۰/);
+  const source=p.getByLabel('برنامه و سند مرتبط',{exact:true});
+  assert.equal(await source.locator('option').count(),3);
+  await source.selectOption('MAT-2');
+  await p.getByLabel('ساعت شروع تولید',{exact:true}).selectOption('23');
+  await p.getByLabel('دقیقه شروع تولید',{exact:true}).selectOption('15');
+  await p.getByLabel('ساعت پایان تولید',{exact:true}).selectOption('06');
+  await p.getByLabel('دقیقه پایان تولید',{exact:true}).selectOption('45');
+  await p.getByLabel('وزن یک قطعه (گرم)',{exact:true}).fill('100');
+  await p.getByLabel('کویتهٔ فعال',{exact:true}).fill('1');
+  await p.getByLabel('تعداد ضرب',{exact:true}).fill('10');
+  await p.getByLabel('تعداد سالم',{exact:true}).fill('10');
+  await p.locator('select[name="shift"]').selectOption('1');
+  await p.getByRole('button',{name:'ثبت نهایی فرم تزریق',exact:true}).click();
+  await p.waitForFunction(()=>window.__injectionPayloads.length===1);
+  const payload=await p.evaluate(()=>window.__injectionPayloads[0]);
+  assert.deepEqual([payload.injectionMaterialRequestId,payload.startTime,payload.endTime],['MAT-2','23:15','06:45']);
+  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+  assert.deepEqual(errors,[]);
+ }finally{await browser.close();}
+});

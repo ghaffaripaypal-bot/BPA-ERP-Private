@@ -291,6 +291,7 @@ export function FormsViewContent({
   const [injectionProgramId,setInjectionProgramId]=useDraftState(`production-workflow:${formType}`,"injectionProgramId","");
   const [injectionPrograms,setInjectionPrograms]=useState<{id:string;machineCode:string;moldCode:string;partName:string;materialCatalogId?:string;outputCatalogId?:string;outputName?:string}[]>([]);
   const [injectionMaterialPool, setInjectionMaterialPool] = useState("");
+  const [injectionMaterialRefresh,setInjectionMaterialRefresh]=useState(0);
   const [injectionMaterialRequests, setInjectionMaterialRequests] = useState<
     InjectionMaterialRequest[]
   >([]);
@@ -450,7 +451,12 @@ export function FormsViewContent({
   const injectionRequestNeedle=normalizeSelectSearch(injectionRequestSearch);
   const searchedInjectionPools=[...injectionPools].filter(([key,rows])=>key===selectedPoolKey||!injectionRequestNeedle||rows.some(row=>normalizeSelectSearch([row.requestNo,row.materialName,row.materialLot,row.machineCode,row.moldCode,row.partName].join(' ')).includes(injectionRequestNeedle)));
   const injectionProgramChoices=injectionMaterialRequests.filter(row=>row.materialWarehouseValid===1&&['delivered','in_use','consumed'].includes(row.status)&&materialPoolKey(row)===selectedPoolKey);
-  const selectedPoolBalance=(injectionPools.get(selectedPoolKey)||[]).reduce((sum,row)=>sum+Number(row.deliveredKg)-Number(row.consumedKg),0);
+  const materialDeliverySummary=(rows:InjectionMaterialRequest[])=>rows.reduce((sum,row)=>({
+    delivered:sum.delivered+Number(row.deliveryOriginalKg??row.deliveredKg),
+    remaining:sum.remaining+Number(row.deliveredKg)-Number(row.consumedKg),
+  }),{delivered:0,remaining:0});
+  const selectedPool=materialDeliverySummary(injectionPools.get(selectedPoolKey)||[]);
+  const selectedPoolBalance=selectedPool.remaining;
   const matchingPrograms=injectionPrograms.filter(p=>Boolean(selectedInjectionRequest?.materialCatalogItemId)&&p.materialCatalogId===selectedInjectionRequest?.materialCatalogItemId);
   const selectedInjectionProgram=matchingPrograms.find(p=>p.id===injectionProgramId);
   const needsContinuation=selectedInjectionRequest?.programStatus==='superseded';
@@ -508,7 +514,7 @@ export function FormsViewContent({
       record.machineCode, record.createdByName, record.planCode, record.materialLot,record.notes,record.operationDetails,String(record.totalCount),String(record.acceptedCount),record.id]
       .some(value => normalizeSelectSearch(String(value || "")).includes(normalizedHistoryQuery))) : productHistory;
   const shownHistoryRecords = filteredHistoryRecords;
-  useEffect(()=>{let gone=false;if(formType==='injection'&&permissionAllows(currentUser,'warehouse:injection'))void fetch('/api/injection-material-requests',{cache:'no-store'}).then(async r=>{if(!r.ok)throw Error('دریافت درخواست‌های تحویل‌شده انجام نشد.');const d=await r.json();if(!gone){setInjectionMaterialRequests(d.requests||[]);setInjectionPrograms(d.programOptions||[]);setInjectionOutputOptions(d.outputCatalogByMold||{});setInjectionMultiMolds(d.outputMoldsRequiringChoice||[]);}}).catch(e=>{if(!gone)setError(e.message);});return()=>{gone=true;};},[formType,currentUser.id]);
+  useEffect(()=>{let gone=false;if(formType==='injection'&&permissionAllows(currentUser,'warehouse:injection'))void fetch('/api/injection-material-requests',{cache:'no-store'}).then(async r=>{if(!r.ok)throw Error('دریافت درخواست‌های تحویل‌شده انجام نشد.');const d=await r.json();if(!gone){setInjectionMaterialRequests(d.requests||[]);setInjectionPrograms(d.programOptions||[]);setInjectionOutputOptions(d.outputCatalogByMold||{});setInjectionMultiMolds(d.outputMoldsRequiringChoice||[]);}}).catch(e=>{if(!gone)setError(e.message);});return()=>{gone=true;};},[formType,currentUser.id,injectionMaterialRefresh]);
   const requestCorrection = async (record: WorkflowRecord) => {
     const values = await openDialog({
       draftId:`production-correction:workflow:${record.id}`,
@@ -826,7 +832,7 @@ export function FormsViewContent({
       };
       if (!response.ok) throw new Error(data.error || "ثبت فرم انجام نشد.");
       setSavedId(data.record?.id || "ثبت جدید");
-      if(formType === "injection") {setInjectionWeightReset(value=>value+1);setInjectionCycleDraft(null);}
+      if(formType === "injection") {setInjectionWeightReset(value=>value+1);setInjectionCycleDraft(null);setInjectionMaterialRefresh(value=>value+1);}
       if (staplerOutput) setSourceRefresh(v=>v+1);
       setTotal(0);
       setAccepted(0);
@@ -1127,11 +1133,12 @@ export function FormsViewContent({
                     required
                   >
                     <option value="">انتخاب ماده تحویل‌شده</option>
-                    {searchedInjectionPools.map(([key,rows]) => (
-                      <option key={key} value={key}>
-                        {rows[0].materialName} · مانده {formatNumber(rows.reduce((sum,row)=>sum+Number(row.deliveredKg)-Number(row.consumedKg),0))} کیلوگرم
-                      </option>
-                    ))}
+                    {searchedInjectionPools.map(([key,rows]) => {
+                      const {delivered,remaining}=materialDeliverySummary(rows);
+                      return <option key={key} value={key}>
+                        {rows[0].materialName} · مجموع تحویل {formatNumber(delivered)} · مانده {formatNumber(remaining)} کیلوگرم
+                      </option>;
+                    })}
                   </select>
                 </label>
                 <label>برنامه و سند مرتبط
@@ -1141,11 +1148,21 @@ export function FormsViewContent({
                     setInjectionOutputItemName(row?.expectedOutputName||row?.partName||'');
                   }}>
                     <option value="">انتخاب برنامه و سند</option>
-                    {injectionProgramChoices.map(row=><option key={row.id} value={row.id}>{row.requestNo} · {row.machineCode} · {row.moldCode} · {row.partName}</option>)}
+                    {injectionProgramChoices.map(row=><option key={row.id} value={row.id}>{row.requestNo} · {row.machineCode} · {row.moldCode} · {row.partName} · تحویل {formatNumber(Number(row.deliveryOriginalKg??row.deliveredKg))} کیلوگرم</option>)}
                   </select>
                 </label>
                 {(needsContinuation||matchingPrograms.length>0)&&<label>برنامهٔ تزریق <select aria-label="برنامهٔ تزریق" required={needsContinuation} value={selectedInjectionProgram?.id||''} onChange={event=>{setInjectionProgramId(event.target.value);setInjectionOutputChoice({requestId:'',moldCode:'',id:''});setInjectionCycleDraft(null);}}><option value="">{needsContinuation?'انتخاب برنامه با مادهٔ یکسان':'برنامهٔ سند مواد'}</option>{matchingPrograms.map(p=><option key={p.id} value={p.id}>{p.machineCode} · {p.moldCode} · {p.partName}</option>)}</select>{needsContinuation&&!matchingPrograms.length&&<small className="form-hint">برنامهٔ فعال با شناسنامهٔ یکتای همین ماده پیدا نشد.</small>}</label>}
                 <InjectionMachineMoldFields key={`${injectionMaterialRequestId}-${selectedInjectionProgram?.id||''}`} requestId={`${injectionMaterialRequestId}-${selectedInjectionProgram?.id||''}`} machineCode={selectedInjectionProgram?.machineCode||selectedInjectionRequest?.machineCode || ""} moldCode={selectedInjectionProgram?.moldCode||selectedInjectionRequest?.moldCode || ""} onMoldChange={value=>{setInjectionMoldChoice({requestId:injectionMaterialRequestId,value});setInjectionCycleDraft(null);}}/>
+              </div>
+              <div className="form-actions">
+                {selectedPoolKey&&injectionPools.has(selectedPoolKey)&&<output aria-label="مجموع و مانده تحویل ماده">
+                  مجموع تحویل {formatNumber(selectedPool.delivered)} کیلوگرم · مانده {formatNumber(selectedPool.remaining)} کیلوگرم
+                </output>}
+                <button type="button" className="secondary" onClick={()=>setInjectionMaterialRefresh(value=>value+1)} disabled={saving}>تازه‌سازی مانده مواد</button>
+              </div>
+              <div className="fields two" key={`injection-work-time-${injectionWeightReset}`}>
+                <div className="time-field">شروع تولید <Time24Picker name="startTime" label="شروع تولید"/></div>
+                <div className="time-field">پایان تولید <Time24Picker name="endTime" label="پایان تولید"/></div>
               </div>
               <div className="fields four">
                 <label>
@@ -1168,7 +1185,7 @@ export function FormsViewContent({
               <InjectionColorDescriptions key={`descriptions-${injectionMaterialRequestId}-${injectionWeightReset}`} colorName={selectedInjectionRequest?.colorName||''} masterbatchName={selectedInjectionRequest?.deliveredColorName||''}/>
               <InjectionStopsEditor key={`stops-${injectionWeightReset}`}/>
               <div className="fields three">
-                <GramWeightField key={`returned-${injectionWeightReset}`} name="returnedMaterialKg" label="مواد برگشتی"/>
+                <div><GramWeightField key={`returned-${injectionWeightReset}`} name="returnedMaterialKg" label="مواد برگشتی"/><small className="form-hint">اعلام برگشت پس از تأیید انباردار از ماندهٔ تزریق کم می‌شود.</small></div>
                 <GramWeightField key={`ps-${injectionWeightReset}`} name="polystyreneKg" label="پلی‌استایرن"/>
                 <label>
                   هدف تزریق
@@ -1197,8 +1214,7 @@ export function FormsViewContent({
               </div>
               <p className="form-hint">
                 ماده هنگام تحویل انبار از موجودی کم شده است؛ این فرم فقط مصرف
-                واقعی را روی همان درخواست جمع می‌کند. باقی‌مانده نو در پایان
-                برنامه توسط انبار به انبار مواد اولیه برگشت می‌خورد.
+                واقعی را از ماندهٔ تحویل‌های همان ماده کم می‌کند. برگشت پس از تأیید انباردار به انبار مواد اولیه ثبت می‌شود.
               </p>
             </>
           )}

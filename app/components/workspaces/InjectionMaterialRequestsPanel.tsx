@@ -191,6 +191,8 @@ export function InjectionMaterialRequestsPanel(props: InjectionMaterialRequestsP
   return <InjectionMaterialRequestsForUser key={props.currentUser.id} {...props} />;
 }
 
+type InjectionReturnDeclaration={id:string;workDate:string;materialName:string;reportedBy:string;catalogItemId:string|null;kg:number};
+
 function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}: InjectionMaterialRequestsProps) {
   const { openDialog, dialogNode } = useActionDialog();
   const { active: activeDefinitions } = useMasterDefinitions();
@@ -198,6 +200,8 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
   const moldDefinitions = activeDefinitions("mold");
   const colorDefinitions = activeDefinitions("color");
   const [requests, setRequests] = useState<InjectionMaterialRequest[]>([]);
+  const [returnDeclarations,setReturnDeclarations]=useState<InjectionReturnDeclaration[]>([]);
+  const [returnNotice,setReturnNotice]=useState('');
   const [materials, setMaterials] = useState<InjectionMaterial[]>([]);
   const [programOptions,setProgramOptions]=useState<any[]>([]);
   const [authority,setAuthority]=useState<{userId:string;canCreate:boolean;canApprove:boolean;canReturn:boolean}|null>(null);
@@ -218,6 +222,7 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
       capabilities?: {canCreate:boolean;canApprove:boolean;canReturn:boolean};
       programOptions?:any[];
       materials?: InjectionMaterial[];
+      returnDeclarations?:InjectionReturnDeclaration[];
       error?: string;
     };
     if (!response.ok) {
@@ -225,6 +230,7 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
       return;
     }
     setRequests(data.requests || []);
+    setReturnDeclarations(data.returnDeclarations||[]);
     setAuthority(data.capabilities?{...data.capabilities,userId:currentUser.id}:null);
     setMaterials(data.materials || []);
     setProgramOptions(data.programOptions||[]);
@@ -327,6 +333,26 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
     }
     markFormCommitted(dialogValues);await load();
   };
+  const confirmReturn=async(event:FormEvent<HTMLFormElement>,row:InjectionReturnDeclaration)=>{
+    event.preventDefault();
+    if(saving||!canWarehouse)return;
+    const form=new FormData(event.currentTarget);
+    const materialRequestId=String(form.get('materialRequestId')||'');
+    if(!materialRequestId)return;
+    setSaving(true);setError('');setReturnNotice('');
+    try{
+      const response=await operationFetch('/api/injection-material-requests',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({action:'confirm-report-return',reportId:row.id,materialRequestId,returnedKg:row.kg}),
+      },currentUser.id);
+      const data=await response.json();
+      if(!response.ok)throw Error(data.error||'ثبت برگشت انجام نشد.');
+      setReturnNotice('برگشت تأیید شد و به انبار مواد اولیه ثبت شد.');
+      setReturnDeclarations(list=>list.filter(item=>item.id!==row.id));
+      try{await load();}catch{setError('برگشت ثبت شد؛ فهرست را تازه کنید.');}
+    }catch(error){setError(error instanceof Error?error.message:'ثبت برگشت انجام نشد.');}
+    finally{setSaving(false);}
+  };
   const statusLabel: Record<string, string> = {
     requested: "در انتظار تأیید انبار",
     approved: "تأییدشده",
@@ -352,6 +378,26 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
         </span>
       </div>
       {deliveryRow&&<InjectionMaterialDeliveryDialog key={deliveryRow.id} row={deliveryRow} materials={materials} userId={currentUser.id} onClose={()=>setDeliveryRow(null)} onCommitted={load}/>}
+      {canWarehouse&&<OperationRecovery endpoint="/api/injection-material-requests" action="confirm-report-return" userId={currentUser.id}
+        title="نتیجهٔ تأیید قبلی برگشت مواد" onResolved={async result=>{if(result.status==='committed')setReturnNotice('برگشت قبلی ثبت شده است.');await load();}}/>}
+      {returnNotice&&<p role="status" className="notice">{returnNotice}</p>}
+      {canWarehouse&&returnDeclarations.length>0&&<section className="panel" aria-label="اعلام‌های برگشت مواد">
+        <h4>اعلام‌های برگشت مواد منتظر تأیید انباردار</h4>
+        {returnDeclarations.map(row=>{
+          const candidates=requests.filter(source=>Boolean(row.catalogItemId)&&source.materialCatalogItemId===row.catalogItemId&&source.materialWarehouseValid===1&&
+            source.deliveryOriginalKg!=null&&['delivered','in_use'].includes(source.status)&&source.deliveredKg-source.consumedKg+1e-9>=row.kg);
+          return <form key={row.id} className="warehouse-form" onSubmit={event=>void confirmReturn(event,row)}>
+            <p>{row.materialName} · {formatNumber(row.kg)} کیلوگرم · گزارش {normalizeJalaliDate(row.workDate)} · {row.reportedBy}</p>
+            {candidates.length?<fieldset disabled={saving}>
+              <label>اصل سند تحویل و Lot<select name="materialRequestId" required defaultValue=""><option value="">سند و Lot واقعی را انتخاب کنید</option>
+                {candidates.map(source=><option key={source.id} value={source.id}>{source.requestNo} · {source.materialLot||'Lot ثبت نشده'} · مانده {formatNumber(source.deliveredKg-source.consumedKg)} کیلوگرم</option>)}
+              </select></label>
+              <label><input type="checkbox" name="verified" required/> وزن برگشتی و سند تحویل را بررسی کردم.</label>
+              <button className="primary" type="submit">تأیید برگشت به مواد اولیه</button>
+            </fieldset>:<p className="form-hint">سند تحویل دارای مانده و هویت معتبر برای این اعلام پیدا نشد.</p>}
+          </form>;
+        })}
+      </section>}
       {canCreate && (
         <DraftForm draftId="injection:material-request:new" migrateNativeDraft={migrateInjectionColorDraft} className="warehouse-form" onSubmit={submit}
           onReset={()=>setColorWeights({requestedKg:'', colorWeightGrams:''})}

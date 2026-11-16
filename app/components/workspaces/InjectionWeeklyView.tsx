@@ -362,7 +362,7 @@ export function InjectionWeeklyView({
           id: editing?.id,
           weekLabel: form.get("weekLabel"),
           planId: "",
-          productName: selectedMoldName,
+          productName: editing?.moldCode===moldCode?editing.productName:selectedMoldName,
           targetCount: form.get("targetCount"),
           machineCode,
           replacementMoldCode: form.get("replacementMoldCode"),
@@ -370,7 +370,7 @@ export function InjectionWeeklyView({
           replacementMaterialName: form.get("replacementMaterialName"),
           replacementColorName: form.get("replacementColorName"),
           moldCode,
-          partName: selectedMoldName,
+          partName: editing?.moldCode===moldCode?editing.partName:selectedMoldName,
           startDate: form.get("startDate"),
           endDate: form.get("endDate"),
           materialName: form.get("materialName"),
@@ -478,7 +478,10 @@ export function InjectionWeeklyView({
     {canExecute && notice.status==='approved' && <ActionButton busy={saving} onClick={()=>void transition(notice.id,'start')}>شروع اجرا</ActionButton>}
     {canExecute && notice.status==='in_progress' && <ActionButton busy={saving} onClick={()=>void transition(notice.id,'complete')}>اتمام اجرا</ActionButton>}
   </div>;
-  const programEdit=(notice:InjectionWeeklyPlan)=>canEditNotice(notice)?<ActionButton tone="secondary" disabled={saving} onClick={()=>startEdit(notice)}>ویرایش با سابقه</ActionButton>:canEditDates(notice)?<ActionButton tone="secondary" disabled={saving} onClick={()=>startDateEdit(notice)}>ویرایش تاریخ</ActionButton>:null;
+  const programEdit=(notice:InjectionWeeklyPlan)=><>
+    {canEditNotice(notice)&&<ActionButton tone="secondary" disabled={saving} onClick={()=>startEdit(notice)}>ویرایش با سابقه</ActionButton>}
+    {canEditDates(notice)&&<ActionButton tone="secondary" disabled={saving} onClick={()=>startDateEdit(notice)}>ویرایش تاریخ</ActionButton>}
+  </>;
   return (
     <section className="injection-plan-page">
       <WorkspaceHeading title="برنامه تزریق" description="هر قالب تاریخ، هدف و تأیید مستقل دارد؛ تأیید یک قالب، وضعیت قالب‌های دیگر را تغییر نمی‌دهد." meta={canAnnounce?'ثبت برنامه':canApprove?'تأیید برنامه‌ها':canExecute?'اجرای برنامه‌های تأییدشده':'فقط مشاهده'}>

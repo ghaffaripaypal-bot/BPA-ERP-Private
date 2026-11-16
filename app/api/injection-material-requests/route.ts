@@ -1,3 +1,5 @@
+import {beginOperation,operationErrorResponse} from '../../lib/operation-guard.mjs';
+import {confirmInjectionReportReturn,injectionReturnDeclarations} from '../../lib/injection-report-return.mjs';
 import {inputNumber} from '../../lib/locale-format.mjs';
 import { deliverInjectionMaterial, stockQuantity, shiftMass } from "../../lib/injection-material-delivery.mjs";
 import {injectionSourceOrderGuards} from '../../lib/injection-supply.mjs';
@@ -56,7 +58,7 @@ async function data(d1: D1Database,user: SessionUser) {
     (async()=>await hasRolePermission(user,'warehouse','approve')&&await hasRolePermission(user,'warehouse:injection','approve')&&await rawCustody(d1,user,'approve'))(),
     (async()=>await hasRolePermission(user,'warehouse','edit')&&await hasRolePermission(user,'warehouse:injection','edit')&&await rawCustody(d1,user,'edit'))(),
   ]);
-  return { requests: requests.results, materials: materials.results,programOptions:programs.results,...await injectionOutputOptions(d1),capabilities:{canCreate,canApprove,canReturn} };
+  return { requests: requests.results, materials: materials.results,programOptions:programs.results,...await injectionOutputOptions(d1),returnDeclarations:canApprove?await injectionReturnDeclarations(d1):[],capabilities:{canCreate,canApprove,canReturn} };
 }
 
 function value(payload: Record<string, unknown>, key: string) { return String(payload[key] ?? "").trim(); }
@@ -79,7 +81,7 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const action = value(payload, "action") || "create";
-    await requireRolePermission(user,'warehouse:injection',action==='create'?'record':['approve','deliver'].includes(action)?'approve':'edit');
+    await requireRolePermission(user,'warehouse:injection',action==='create'?'record':['approve','deliver','confirm-report-return'].includes(action)?'approve':'edit');
     const d1 = await ensureSchema();
     if (action === "create") {
       await requireRolePermission(user, "forms", "record");
@@ -118,8 +120,23 @@ export async function POST(request: Request) {
         amount(payload, "dryingTemperature"), dryingMinutes, value(payload, "notes"), user.id, user.displayName);
       await d1.batch([...(program?[...injectionSourceOrderGuards(d1,[program.id]),d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_weekly_plans WHERE id=? AND status IN ('approved','in_progress') AND machine_code=? AND mold_code=?) THEN 1 ELSE json('INJECTION_SUPPLY_CONFLICT') END").bind(program.id,program.machine_code,program.mold_code)]:[]),insert,...(program?[d1.prepare('INSERT INTO injection_material_program_links(request_id,program_row_id,created_by_user_id,created_by_name) VALUES(?,?,?,?)').bind(id,program.id,user.id,user.displayName)]:[])]);
     } else {
-      await requireRolePermission(user, "warehouse", action === "approve" || action === "deliver" ? "approve" : "edit");
-      if(!await rawCustody(d1,user,action==='approve'||action==='deliver'?'approve':'edit'))return Response.json({error:'مجوز این عملیات در انبار مواد اولیه فعال نیست.'},{status:403});
+      const warehouseAction=['approve','deliver','confirm-report-return'].includes(action)?'approve':'edit';
+      await requireRolePermission(user,"warehouse",warehouseAction);
+      if(!await rawCustody(d1,user,warehouseAction))return Response.json({error:'مجوز این عملیات در انبار مواد اولیه فعال نیست.'},{status:403});
+      if(action==='confirm-report-return'){
+        const operation=await beginOperation(d1,request,user.id,'injection-material:confirm-report-return',payload);
+        return await operation.run(async()=>{
+          try{
+            const result=await confirmInjectionReportReturn(d1,user,payload);
+            if('response' in result)return result.response;
+            await operation.commit(result.statements,{id:value(payload,'reportId')});
+            return Response.json(await data(d1,user),{status:201});
+          }catch(error){
+            if(error instanceof Error&&error.message.startsWith('INJECTION_INPUT:'))return Response.json({error:error.message.slice('INJECTION_INPUT:'.length)},{status:400});
+            throw error;
+          }
+        },async()=>Response.json(await data(d1,user)));
+      }
       const id = value(payload, "id");
       const current = await d1.prepare(`${fields} WHERE id = ?`).bind(id).first<Record<string, unknown>>();
       if (!current) return Response.json({ error: "درخواست مواد پیدا نشد." }, { status: 404 });
@@ -155,10 +172,11 @@ export async function POST(request: Request) {
     }
     return Response.json(await data(d1,user), { status: 201 });
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
+    const operational=operationErrorResponse(error);if(operational)return operational;
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     const message = error instanceof Error ? error.message : "ثبت درخواست مواد انجام نشد.";
     if (message.startsWith("INJECTION_INPUT:")) return Response.json({error:message.slice("INJECTION_INPUT:".length)},{status:400});
     if (/malformed JSON|INJECTION_.*CONFLICT/i.test(message)) return Response.json({ error: "وضعیت درخواست یا موجودی تغییر کرده است؛ اطلاعات را تازه‌سازی کنید. هیچ تغییر ناقصی ثبت نشد." }, { status: 409 });
-    return Response.json({ error: message }, { status: message === "ROLE_PERMISSION_DENIED" ? 403 : 500 });
+    return Response.json({ error: message }, { status: message === "AUTH_REQUIRED" ? 401 : message === "ROLE_PERMISSION_DENIED" ? 403 : 500 });
   }
 }

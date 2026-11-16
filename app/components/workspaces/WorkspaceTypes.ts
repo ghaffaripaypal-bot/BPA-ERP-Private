@@ -1195,6 +1195,7 @@ export type InjectionMaterialRequest = {
   requestedKg: number;
   approvedKg: number;
   deliveredKg: number;
+  deliveryOriginalKg?: number | null;
   deliveredColorGrams?: number | null;
   deliveredColorItemId?: string;
   deliveredColorName?: string;

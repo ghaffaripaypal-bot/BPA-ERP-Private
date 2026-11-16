@@ -9,7 +9,8 @@ import {editInjectionStats} from '../../lib/injection-stats-revisions.mjs';
 import {injectionOutputCreateStatements,InjectionOutputError,resolveInjectionLegacyOutput} from '../../lib/injection-output-stock.mjs';
 import {injectionExecutionGuardStatements,InjectionSupplyError} from '../../lib/injection-supply.mjs';
 import {injectionMaterialAllocationStatements} from '../../lib/injection-material-fifo.mjs';
-import {injectionOperationDetails} from '../../lib/injection-daily-details.mjs';
+import {prepareInjectionReturnDeclaration} from '../../lib/injection-report-return.mjs';
+import {injectionOperationDetails,injectionWorkTime} from '../../lib/injection-daily-details.mjs';
 import {ensureProductionRevisions,revisionFields,editProductionOutput,cancelDuplicateProduction,ProductionRevisionError} from '../../lib/production-revisions.mjs';
 import {actualDateError} from '../../lib/factory-integrity.mjs';
 import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
@@ -607,7 +608,7 @@ export async function POST(request: Request) {
       }
     }
 
-    type InjectionMaterial = { id: string; warehouseId: string; itemName: string; unit: string; supplier: string; lotNumber: string; currentQty: number; keeperUserId: string; keeperName: string };
+    type InjectionMaterial = { id: string; catalogItemId: string; warehouseId: string; itemName: string; unit: string; supplier: string; lotNumber: string; currentQty: number; keeperUserId: string; keeperName: string };
     type OutputWarehouse = { id: string; keeperUserId: string; keeperName: string };
     let injectionMaterial: InjectionMaterial | null = null;
     let injectionMaterialRequestId = "";
@@ -619,7 +620,8 @@ export async function POST(request: Request) {
     let injectionOutputGuards: D1PreparedStatement[]=[];
     let outputWarehouse: OutputWarehouse | null = null;
     let outputLotNumber = "";
-    const injectionOperation = formType === 'injection' ? injectionOperationDetails(payload,{}, {counts:{totalCount,acceptedCount,scrapCount}}) : null;
+    const injectionTimes=formType==='injection'?injectionWorkTime(text('startTime'),text('endTime')):null;
+    const injectionOperation = formType === 'injection' ? injectionOperationDetails(payload,{}, {...injectionTimes,counts:{totalCount,acceptedCount,scrapCount}}) : null;
     const actualMaterialKg = injectionOperation?.injection.consumption?.materialKg ?? number('materialKg');
     if (formType === "injection") {
       const materialKg = actualMaterialKg;
@@ -631,10 +633,10 @@ export async function POST(request: Request) {
         return Response.json({ error: "برای ثبت تزریق، درخواست مواد تحویل‌شده، مقدار مصرف و قطعه سالم الزامی است." }, { status: 400 });
       }
       injectionMaterial = await d1.prepare(`SELECT i.id, i.warehouse_id as warehouseId, i.item_name as itemName, i.unit, i.supplier,
-        i.lot_number as lotNumber, (r.delivered_kg - r.consumed_kg) as currentQty,
+        i.lot_number as lotNumber, COALESCE(c.id,'') AS catalogItemId, (r.delivered_kg - r.consumed_kg) as currentQty,
         w.keeper_user_id as keeperUserId, w.keeper_name as keeperName
         FROM injection_material_requests r JOIN inventory_items i ON i.id = r.material_item_id
-        JOIN warehouses w ON w.id = i.warehouse_id
+        JOIN warehouses w ON w.id = i.warehouse_id LEFT JOIN inventory_catalog c ON c.id=i.catalog_item_id AND c.is_active=1
         WHERE r.id = ? AND r.status IN ('delivered', 'in_use', 'consumed') AND w.code = 'WH-RAW'`).bind(injectionMaterialRequestId).first<InjectionMaterial>();
       if (!injectionMaterial) {
         return Response.json({ error: "مانده ماده تحویل‌شده در درخواست تزریق کافی نیست." }, { status: 400 });
@@ -679,6 +681,7 @@ export async function POST(request: Request) {
     const productionDetails = { counter: text("counter"), productSize: productMaster?.variant||'', productionConditions: text("productionConditions"), exitDate: '', lotNumber: outputLotNumber,...(sourceHandoff?{labelsDeferred:sourceHandoff}:{}) };
     if (formType === "production" && (productionDetails.counter.length > 120 || productionDetails.productSize.length > 120 || productionDetails.productionConditions.length > 500 || (productionDetails.exitDate && !/^1[34]\d{2}\/(0[1-9]|1[0-2])\/(0[1-9]|[12]\d|3[01])$/.test(productionDetails.exitDate)))) return Response.json({error:"سایز، شرایط تولید یا تاریخ خروج معتبر نیست."},{status:400});
     const id = `WF-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
+    if(injectionOperation)prepareInjectionReturnDeclaration(injectionOperation,injectionMaterial?.catalogItemId||'');
     const materialAllocation=formType==='injection'?await injectionMaterialAllocationStatements(d1,injectionMaterialRequestId,actualMaterialKg,id,user):null;
     const actualMaterialName = injectionMaterial?.itemName || text("materialName");
     const actualMaterialLot = materialAllocation ? (materialAllocation.allocations.length===1 ? materialAllocation.pool.find((row:{id:string})=>row.id===materialAllocation.allocations[0].requestId)?.materialLot||'' : '') : injectionMaterial?.lotNumber || text("materialLot");
@@ -695,7 +698,7 @@ export async function POST(request: Request) {
       text("workDate"), shiftCode, text("moduleName"), text("machineCode"), text("moldCode"),
       actualMaterialName, injectionDetails?.injection.colorName ?? text("colorName"), actualMaterialLot, text("qcStage"), integer("plannedCount"), totalCount,
       acceptedCount, repairedCount, scrapCount, rejectedCount, number("cycleSeconds"), actualMaterialKg,
-      text("startTime"), text("endTime"), formType === "production" ? "pending_qc" : text("result"), formType === "production" ? "[]" : text("inspectionDetails") || "[]",
+      injectionTimes?.startTime ?? text("startTime"), injectionTimes?.endTime ?? text("endTime"), formType === "production" ? "pending_qc" : text("result"), formType === "production" ? "[]" : text("inspectionDetails") || "[]",
       "", "", text("notes"), user.id, user.displayName,
     )];
     if (formType === "production") {
@@ -769,6 +772,7 @@ export async function POST(request: Request) {
     return Response.json({ record: created }, { status: 201 });
     }, async result => Response.json({record:await readCreatedWorkflow(d1,result.id),replayed:true},{status:201}));
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
+    if(error instanceof Error&&error.message.startsWith('INJECTION_INPUT:'))return Response.json({error:error.message.slice('INJECTION_INPUT:'.length)},{status:400});
     if(error instanceof Error&&error.message==='INJECTION_MATERIAL_INSUFFICIENT')return Response.json({error:'مانده ماده تحویل‌شده کافی نیست.'},{status:400});
     if(error instanceof Error&&error.message==='INJECTION_MATERIAL_DELIVERY_DATE')return Response.json({error:'تاریخ یکی از تحویل‌های این ماده مشخص نیست؛ ابتدا سند تحویل تطبیق داده شود.'},{status:409});
     if(error instanceof Error&&/^INJECTION_MATERIAL_(ALLOCATION|BALANCE|NOT_FOUND|QUANTITY)/.test(error.message))return Response.json({error:'اطلاعات تحویل یا تخصیص ماده نیاز به تطبیق دارد.'},{status:409});

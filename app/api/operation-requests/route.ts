@@ -16,6 +16,13 @@ async function handle(request: Request, cancel: boolean) {
     if (!definition || !/^[a-zA-Z0-9-]{16,80}$/.test(key) || !/^[a-f0-9]{64}$/.test(hash)) return Response.json({error:'شناسه درخواست معتبر نیست.'},{status:400});
     await requireRolePermission(user, definition.view, 'view');
     if(scope==='production-order:create'&&(!isProductionPlanner(user)||!canReadMonthlyPlan(user)))throw Error('ROLE_PERMISSION_DENIED');
+    if(scope==='injection-material:confirm-report-return'){
+      await requireRolePermission(user,'warehouse:injection','approve');
+      await requireRolePermission(user,'warehouse','approve');
+      const db=getD1(),raw=await db.prepare("SELECT id FROM warehouses WHERE code='WH-RAW' AND is_active=1").first<{id:string}>();
+      const {warehouseActionScope}=await import('../../../db/warehouse-access');
+      if(!raw||!await warehouseActionScope(db,user,raw.id,'approve'))throw Error('ROLE_PERMISSION_DENIED');
+    }
     if(scope==='cleanroom:return'){
       await requireRolePermission(user,'cleanroom-requests','approve');
       if(!await canManageCleanroomCustody(getD1(),user))throw Error('ROLE_PERMISSION_DENIED');

@@ -1,0 +1,79 @@
+import {actualDateError,todayInTehran} from './factory-integrity.mjs';
+import {deliveryAmount,shiftMass,stockQuantity} from './injection-material-delivery.mjs';
+import {exactQuantityDifference,exactQuantitySum} from './purchase-receipts.mjs';
+
+const detailsSql=`
+ SELECT r.id,r.work_date AS workDate,r.material_name AS materialName,r.created_by_name AS reportedBy,
+  r.injection_material_request_id AS reportSourceId,d.details_json AS evidence,c.id AS catalogItemId,
+  json_extract(d.details_json,'$.injection.returnedMaterialKg') AS kg
+ FROM workflow_records r JOIN record_operation_details d ON d.record_id=r.id AND json_valid(d.details_json)
+ LEFT JOIN inventory_catalog c ON c.id=json_extract(d.details_json,'$.injection.returnMaterialCatalogId') AND c.is_active=1
+ WHERE r.form_type='injection' AND r.result<>'cancelled'
+ AND json_extract(d.details_json,'$.injection.returnDeclarationVersion')=1`;
+const auditId=id=>'INJECTION-REPORT-RETURN-'+id;
+
+export function prepareInjectionReturnDeclaration(details,catalogItemId){
+ const raw=details.injection.returnedMaterialKg;
+ if(raw===undefined||raw===null||raw==='')return;
+ const kg=deliveryAmount(raw,'وزن مواد برگشتی');
+ if(kg>0){
+  details.injection.returnDeclarationVersion=1;
+  details.injection.returnMaterialCatalogId=catalogItemId;
+ }
+}
+
+export async function injectionReturnDeclarations(d1){
+ const rows=await d1.prepare(detailsSql+`
+ AND NOT EXISTS(SELECT 1 FROM audit_events a WHERE a.id='INJECTION-REPORT-RETURN-'||r.id)
+ ORDER BY r.created_at DESC,r.id LIMIT 100`).all();
+ return rows.results.map(({id,workDate,materialName,reportedBy,catalogItemId,kg})=>({
+  id,workDate,materialName,reportedBy,catalogItemId,kg:deliveryAmount(kg,'وزن مواد برگشتی'),
+ }));
+}
+
+export async function confirmInjectionReportReturn(d1,user,input){
+ const id=String(input.reportId||'').trim(),requestId=String(input.materialRequestId||'').trim();
+ const kg=deliveryAmount(input.returnedKg,'وزن برگشت شمارش‌شده');
+ const err=(msg,status=409)=>({response:Response.json({error:msg},{status})});
+ if(!id||!requestId||kg<=0)return err('گزارش، سند تحویل اصلی و وزن مثبت برگشت را وارد کنید.',400);
+ if(await d1.prepare("SELECT 1 FROM audit_events WHERE id=?").bind(auditId(id)).first())return err('برگشت این گزارش قبلاً تأیید شده است.');
+ const report=await d1.prepare(detailsSql+' AND r.id=?').bind(id).first();
+ if(!report?.catalogItemId||deliveryAmount(report.kg,'وزن مواد برگشتی')!==kg)return err('گزارش برگشتِ قابل‌تأیید یا وزن منطبق با اعلام پیدا نشد.');
+ const source=await d1.prepare(`SELECT r.id,r.request_no AS requestNo,r.status,r.delivered_kg AS deliveredKg,r.consumed_kg AS consumedKg,
+  r.delivery_original_kg AS originalKg,r.material_lot AS lot,i.id AS stockId,i.current_qty AS stockQty,i.unit,i.item_name AS itemName,
+  i.warehouse_id AS warehouseId,i.catalog_item_id AS catalogItemId
+  FROM injection_material_requests r JOIN inventory_items i ON i.id=r.material_item_id
+  JOIN warehouses w ON w.id=i.warehouse_id JOIN inventory_catalog c ON c.id=i.catalog_item_id AND c.is_active=1
+  WHERE r.id=? AND r.status IN ('delivered','in_use') AND r.delivery_original_kg IS NOT NULL AND r.delivery_original_kg>0
+  AND w.code='WH-RAW' AND w.is_active=1 AND i.lot_number=r.material_lot AND i.catalog_item_id=?`)
+  .bind(requestId,report.catalogItemId).first();
+ if(!source)return err('سند تحویل با ماده، انبار و Lot قطعی انتخاب کنید.');
+ if(![source.deliveredKg,source.consumedKg,source.originalKg].every(n=>Number.isFinite(n)&&n>=0)||!Number.isFinite(source.stockQty)){
+  return err('ماندهٔ سند تحویل یا موجودی انبار معتبر نیست.');
+ }
+ const nextDelivered=Number(exactQuantityDifference(source.deliveredKg,kg));
+ if(nextDelivered<source.consumedKg||source.deliveredKg>source.originalKg)return err('ماندهٔ همین سند تحویل برای برگشت کافی نیست.');
+ const quantity=stockQuantity(shiftMass(kg,3),source.unit),nextStock=Number(exactQuantitySum([source.stockQty,quantity]));
+ if(!Number.isFinite(nextStock)||!Number.isFinite(source.stockQty)||nextStock<=source.stockQty||nextStock>Number.MAX_SAFE_INTEGER)return err('مقدار جدید موجودی قابل ثبت نیست.');
+ const date=todayInTehran();
+ const dateError=actualDateError(date);if(dateError)return err(dateError,400);
+ const after={reportId:id,requestId,requestNo:source.requestNo,reportSourceId:report.reportSourceId,stockId:source.stockId,
+  lot:source.lot,kg,deliveredKg:nextDelivered,consumedKg:source.consumedKg,originalKg:source.originalKg,stockQty:nextStock,movementDate:date};
+ const statements=[
+  d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM (${detailsSql} AND r.id=?) AS report WHERE evidence=? AND catalogItemId=?)
+   AND NOT EXISTS(SELECT 1 FROM audit_events WHERE id=?)
+   AND EXISTS(SELECT 1 FROM injection_material_requests WHERE id=? AND status=? AND material_item_id=? AND material_lot=? AND delivered_kg=? AND consumed_kg=? AND delivery_original_kg=?)
+   AND EXISTS(SELECT 1 FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id JOIN inventory_catalog c ON c.id=i.catalog_item_id AND c.is_active=1
+    WHERE i.id=? AND i.warehouse_id=? AND i.catalog_item_id=? AND i.lot_number=? AND i.unit=? AND i.current_qty=? AND w.code='WH-RAW' AND w.is_active=1)
+   THEN 1 ELSE json('INJECTION_RETURN_CONFLICT') END`).bind(id,report.evidence,report.catalogItemId,auditId(id),requestId,source.status,source.stockId,source.lot,source.deliveredKg,source.consumedKg,source.originalKg,
+     source.stockId,source.warehouseId,source.catalogItemId,source.lot,source.unit,source.stockQty),
+  d1.prepare('UPDATE injection_material_requests SET delivered_kg=?,status=? WHERE id=?').bind(nextDelivered,nextDelivered===source.consumedKg?'closed':source.status,requestId),
+  d1.prepare('UPDATE inventory_items SET current_qty=?,last_movement_at=? WHERE id=?').bind(nextStock,date,source.stockId),
+  d1.prepare(`INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,requester_name,deliverer_name,keeper_name,reference_no,notes,created_by_user_id,created_by_name)
+    VALUES(?,'return',?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind('MOV-'+crypto.randomUUID(),source.warehouseId,source.stockId,source.itemName,source.unit,quantity,source.lot,date,report.reportedBy,user.displayName,user.displayName,source.requestNo,'برگشت تأییدشده مواد تزریق · گزارش '+id,user.id,user.displayName),
+  d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)
+    VALUES(?,'injection','confirm_report_return','workflow',?,?,?,?,?,?)`).bind(auditId(id),id,'تأیید انباردار و بازگشت وزنی به مواد اولیه',
+     JSON.stringify({requestId,deliveredKg:source.deliveredKg,consumedKg:source.consumedKg,originalKg:source.originalKg,stockQty:source.stockQty}),JSON.stringify(after),user.id,user.displayName),
+ ];
+ return {statements};
+}
