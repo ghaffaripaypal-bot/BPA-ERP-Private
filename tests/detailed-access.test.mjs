@@ -91,7 +91,10 @@ test('flow report uses protected personal grants while preserving owner access a
   assert.equal(await f.auth.hasRolePermission(f.owner,scope,'export'),true);
   assert.equal(await f.auth.hasRolePermission(await f.user('peer'),scope),false);
   const role=await f.access.readDetailedAccess(f.owner,'role','بسته‌بندی');
-  await assert.rejects(f.access.saveDetailedAccess(f.owner,{kind:'role',id:'بسته‌بندی',revision:role.revision,rows:[...role.rows,row]}),/کاربر مشخص/);
+  const roleSaved=await f.access.saveDetailedAccess(f.owner,{kind:'role',id:'بسته‌بندی',revision:role.revision,rows:[...role.rows,row]});
+  assert.equal(roleSaved.rows.some(item=>item.viewId===scope&&item.canView),true);
+  await assert.rejects(f.access.saveDetailedAccess(await f.user('peer'),{kind:'role',id:'بسته‌بندی',revision:roleSaved.revision,rows:role.rows}),/FORBIDDEN/);
+  await f.access.saveDetailedAccess(f.owner,{kind:'role',id:'بسته‌بندی',revision:roleSaved.revision,rows:role.rows});
   const peer=await f.user('peer'),subject=await f.access.readDetailedAccess(f.owner,'user','usr-danesh');
   assert.equal((await f.access.readDetailedAccess(peer,'user','usr-danesh')).canManageProtectedGrants,false);
   await assert.rejects(f.access.saveDetailedAccess(peer,{kind:'user',id:'usr-danesh',revision:subject.revision,rows:[...subject.rows,row]}),/FORBIDDEN/);
@@ -103,6 +106,32 @@ test('flow report uses protected personal grants while preserving owner access a
   await f.access.saveDetailedAccess(f.owner,{kind:'user',id:'usr-danesh',revision:saved.revision,rows:subject.rows});
   assert.equal(await f.auth.hasRolePermission(await f.user('usr-danesh'),scope),false);
   assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='KEEP'").get().n,555);
+ }finally{f.sql.close();}
+});
+test('saving a role with migrated grants preserves the grants and cannot drop its owner scope',async()=>{
+ const f=await fixture();try{
+  const id=f.owner.roleTitle,before=await f.access.readDetailedAccess(f.owner,'role',id);
+  const rows=before.rows.map(row=>row.viewId==='module'?{...row,canEdit:0}:row);
+  const saved=await f.access.saveDetailedAccess(f.owner,{kind:'role',id,revision:before.revision,rows});
+  assert.equal(await f.auth.hasRolePermission(await f.user(f.owner.id),'admin:system-owner'),true);
+  assert.equal(await f.auth.hasRolePermission(await f.user(f.owner.id),'reports:flow','export'),true);
+  await assert.rejects(f.access.saveDetailedAccess(f.owner,{kind:'role',id,revision:saved.revision,rows:saved.rows.filter(row=>row.viewId!=='admin:system-owner')}),/مالک/);
+ }finally{f.sql.close();}
+});
+test('factory manager keeps only approved write actions even with permissive account overrides',async()=>{
+ const f=await fixture();try{
+  const roleTitle='مدیر کارخانه',id='manager-prospective';
+  f.sql.prepare('INSERT INTO factory_users(id,username,display_name,role_title) VALUES(?,?,?,?)').run(id,id,'مدیر آزمون',roleTitle);
+  for(const scope of ['factory-manager','admin','admin:system-owner','purchase','purchase:decision','purchase:buy','purchase:receive','leave','leave:manage-all','daily-reports','daily-reports:receive-all','warehouse','module','plan','plan:monthly']){
+   f.sql.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES(?,?,?,1,1,1,1)').run(id+scope,roleTitle,scope);
+  }
+  f.sql.prepare('INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id) VALUES(?,?,1,1,1,1,?)').run(id,'warehouse',f.owner.id);
+  const manager=await f.user(id);
+  for(const [scope,action] of [['purchase','approve'],['purchase:decision','view'],['leave','record'],['leave','approve'],['leave:manage-all','view'],['daily-reports:receive-all','view'],['warehouse','view'],['plan','view']])assert.equal(await f.auth.hasRolePermission(manager,scope,action),true,scope+'/'+action);
+  for(const [scope,action] of [['admin','view'],['purchase','record'],['purchase','edit'],['purchase:buy','view'],['purchase:receive','view'],['daily-reports','approve'],['warehouse','record'],['module','edit'],['plan','record']])assert.equal(await f.auth.hasRolePermission(manager,scope,action),false,scope+'/'+action);
+  assert.equal(f.auth.canCreatePurchaseRequest(manager),false);
+  assert.equal(f.auth.isSystemOwner(manager),false);
+  assert.equal(f.auth.isProductionManager(manager),false);
  }finally{f.sql.close();}
 });
 test('purchase stage grants are owner-configured and do not grant broad purchase approval',async()=>{

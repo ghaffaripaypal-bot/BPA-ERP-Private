@@ -1,14 +1,18 @@
 import {permissionAllows,monthlyPlanScope} from './access-policy.mjs';
-import {systemOwnerScope,factoryManagerScope} from './jk4-access-names.mjs';
+import {systemOwnerScope,factoryManagerScope,factoryManagerRole} from './jk4-access-names.mjs';
 
 export function isSystemOwner(user) {
-  return permissionAllows(user, systemOwnerScope, 'view');
+  return user?.roleTitle!==factoryManagerRole && Boolean(user&&permissionAllows(user, systemOwnerScope, 'view'));
 }
 
 export function isProductionManager(user) {
-  return permissionAllows(user, factoryManagerScope, 'view');
+  return isSystemOwner(user) && permissionAllows(user, factoryManagerScope, 'view');
+}
+
+export function isFactoryManager(user) {
+  return Boolean(user&&permissionAllows(user, factoryManagerScope, 'view')&&!isSystemOwner(user));
 }
 
 export function isProductionPlanner(user) {
-  return isProductionManager(user) || permissionAllows(user, monthlyPlanScope, 'view');
+  return isProductionManager(user) || (!isFactoryManager(user) && permissionAllows(user, monthlyPlanScope, 'view'));
 }

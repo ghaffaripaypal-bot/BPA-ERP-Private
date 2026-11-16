@@ -2,9 +2,11 @@ import {canReadMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
 import { getD1 } from "../../../db";
 import { AuthUser, isProductionManager, requireSessionUser } from "../../../db/auth";
 import { parseBomQuantity } from "../../lib/bom-quantity.mjs";
+import { isFactoryManager } from "../../lib/system-access.mjs";
+import { permissionAllows } from "../../lib/access-policy.mjs";
 
 function canView(user: AuthUser) {
-  return isProductionManager(user) || /سرپرست تولید|کمک.?سرپرست تولید|سرپرست انبارها/.test(user.roleTitle);
+  return isProductionManager(user) || (isFactoryManager(user)&&permissionAllows(user,'consumption-variance','view')) || /سرپرست تولید|کمک.?سرپرست تولید|سرپرست انبارها/.test(user.roleTitle);
 }
 
 function stageFor(line: { section: string; itemName: string }) {

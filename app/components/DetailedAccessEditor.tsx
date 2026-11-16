@@ -2,7 +2,8 @@
 import {DraftForm,useDraftState,useDraftActions} from './FormDraft';
 import {approvalDescription} from '../lib/access-operations.mjs';
 import {useCallback,useEffect,useState,useRef} from 'react';
-import {accessSections,accessFields,emptyAccess,isUserOnlyAccessScope,resolveAccess,scopeFields} from '../lib/access-policy.mjs';
+import {accessSections,accessFields,emptyAccess,isProtectedAccessScope,resolveAccess,scopeFields} from '../lib/access-policy.mjs';
+import {factoryManagerScope,factoryManagerLabel} from '../lib/jk4-access-names.mjs';
 import {prepareWarehouseStockView,projectAccessDraft,updateAccessDraft} from '../lib/access-draft.mjs';
 
 type Row={viewId:string;canView:number;canRecord:number;canEdit:number;canApprove:number;canDelete?:number;canExport?:number;canPrint?:number};
@@ -31,8 +32,8 @@ export default function DetailedAccessEditor({kind,id,items,canEdit,onSaved}: {k
  useEffect(()=>{formRef.current?.dispatchEvent(new CustomEvent(dirty?'bpa:form-unsaved':'bpa:form-saved',{bubbles:true}));},[dirty]);
  const normalize=(s:string)=>s.replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/[\s\u200c]+/g,' ').trim();
  const effective=resolveAccess(snapshot?.roleTitle||'',kind==='role'?rows:snapshot?.baseline||[],kind==='user'?rows:[]) as Row[];
- const catalog=items.flatMap(item=>[{...item,parent:''},...((accessSections as Record<string,string[][]>)[item.id]||[]).map(([section,label])=>({id:item.id+':'+section,label,group:item.group,parent:item.id}))]);
- const visible=catalog.filter(item=>(!isUserOnlyAccessScope(item.id)||kind==='user')&&normalize(item.label+' '+item.group+' '+(item.parent?items.find(p=>p.id===item.parent)?.label:'' )).includes(normalize(query)));
+ const catalog=[...items,{id:factoryManagerScope,label:factoryManagerLabel,group:'مدیریت'}].flatMap(item=>[{...item,parent:''},...((accessSections as Record<string,string[][]>)[item.id]||[]).map(([section,label])=>({id:item.id+':'+section,label,group:item.group,parent:item.id}))]);
+ const visible=catalog.filter(item=>normalize(item.label+' '+item.group+' '+(item.parent?items.find(p=>p.id===item.parent)?.label:'' )).includes(normalize(query)));
  const groups=[...new Set(visible.map(item=>item.group))];
  const change=(viewId:string,field:string,value:boolean)=>{
   if(value&&viewId==='payroll'&&['canExport','canPrint'].includes(field)&&!window.confirm('این مجوز امکان دریافت اطلاعات حساس حقوق و پرسنل را می‌دهد. ادامه می‌دهید؟'))return;
@@ -66,9 +67,9 @@ export default function DetailedAccessEditor({kind,id,items,canEdit,onSaved}: {k
     <summary>{group} <small>{visible.filter(item=>item.group===group).length.toLocaleString('fa-IR')} بخش</small></summary>
     <div className="responsive-table"><table><thead><tr><th>بخش</th><th>مبنای دسترسی</th>{accessFields.map((field:string)=><th key={field} title={field==='canApprove'?'معنای تأیید کنار هر بخش مشخص است.':labels[field]}>{labels[field]}</th>)}</tr></thead><tbody>
     {visible.filter(item=>item.group===group).map(item=>{const explicit=rows.find(row=>row.viewId===item.id),actual=effective.find(row=>row.viewId===item.id)||{viewId:item.id,...emptyAccess};
-      const locked=!canEdit||saving||warehouseStockPrepared||(isUserOnlyAccessScope(item.id)&&!snapshot.canManageProtectedGrants);
+      const locked=!canEdit||saving||warehouseStockPrepared||(isProtectedAccessScope(item.id)&&!snapshot.canManageProtectedGrants);
       return <tr key={item.id} className={item.parent?'access-subsection':''} data-access-scope={item.id}><td>{item.parent&&<small>{items.find(p=>p.id===item.parent)?.label} / </small>}<b title={approvalDescription(item.id)}>{item.label}</b>{explicit&&actual.canView===0&&explicit.canView!==0&&<small>بسته به مجوز مادر یا مسئولیت مصوب</small>}</td>
-       <td>{explicit?<><span>اختصاصی</span>{(kind==='user'||item.parent)&&<button type="button" className="secondary" disabled={locked} onClick={()=>inherit(item.id)}>بازگشت به پیش‌فرض</button>}</>:<span>{isUserOnlyAccessScope(item.id)?'مجوز اختصاصی':kind==='user'?'پیش‌فرض نقش':'از منوی مادر'}</span>}</td>
+       <td>{explicit?<><span>اختصاصی</span>{(kind==='user'||item.parent)&&<button type="button" className="secondary" disabled={locked} onClick={()=>inherit(item.id)}>بازگشت به پیش‌فرض</button>}</>:<span>{isProtectedAccessScope(item.id)?'مجوز صریح':kind==='user'?'پیش‌فرض نقش':'از منوی مادر'}</span>}</td>
        {accessFields.map((field:string)=><td key={field}>{!scopeFields(item.id).includes(field)?<input type="checkbox" disabled checked={false} aria-label={labels[field]+' '+item.label} title="این عملیات در این بخش وجود ندارد"/>:<input type="checkbox" aria-label={labels[field]+' '+item.label} checked={Boolean((explicit||actual)[field as keyof Row])} title={field==='canApprove'?approvalDescription(item.id):labels[field]} disabled={locked||(item.id==='dashboard'&&field==='canView')} onChange={e=>change(item.id,field,e.target.checked)}/>}</td>)}</tr>;
     })}</tbody></table></div></details>)}
    {!visible.length&&<p>بخشی با این عبارت پیدا نشد.</p>}

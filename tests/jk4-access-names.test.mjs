@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {permissionAllows} from '../app/lib/access-policy.mjs';
 import {isQaOwner} from '../app/lib/qa-role.mjs';
-import {isSystemOwner,isProductionManager,isProductionPlanner} from '../app/lib/system-access.mjs';
+import {isFactoryManager,isSystemOwner,isProductionManager,isProductionPlanner} from '../app/lib/system-access.mjs';
 import {
   systemOwnerScope,systemOwnerLabel,factoryManagerRole,factoryManagerScope,
   cleanroomKeeperRole,materialsKeeperRole,packagingKeeperRole,
@@ -21,14 +21,17 @@ const ownerPerms=[flags('admin',1,1,1,1),flags(systemOwnerScope,1),flags('plan',
 const managerPerms=[flags(factoryManagerScope,1),flags('injection-plan',1,1,0,0),flags('injection-plan:manual',1),flags('injection-plan:manage-others',1)];
 const plannerPerms=[flags('plan',1,0,0,0),flags('plan:monthly',1)];
 
-test('provisional names are centralized and marked pending owner approval',()=>{
-  assert.equal(provisionalAccessNames.pendingOwnerApproval,true);
+test('confirmed warehouse titles and custody scopes are centralized',()=>{
+  assert.equal(provisionalAccessNames.pendingOwnerApproval,false);
   assert.equal(systemOwnerLabel,'صاحب سیستم');
   assert.equal(factoryManagerRole,'مدیر کارخانه');
   assert.deepEqual(provisionalAccessNames.roles.map(r=>r.title),[factoryManagerRole,cleanroomKeeperRole,materialsKeeperRole,packagingKeeperRole]);
   assert.ok(provisionalAccessNames.permissions.find(p=>p.scope===factoryManagerScope).roles.includes(momayez));
   assert.equal(custodyScopeForWarehouse('WH-CLEAN'),cleanroomCustodyScope);
-  assert.equal(custodyScopeForWarehouse('WH-INJECTION'),cleanroomCustodyScope);
+  assert.equal(cleanroomKeeperRole,'انباردار کلین‌روم');
+  assert.equal(materialsKeeperRole,'انباردار کل');
+  assert.equal(packagingKeeperRole,'انباردار بسته‌بندی');
+  assert.equal(custodyScopeForWarehouse('WH-INJECTION'),'');
   assert.equal(custodyScopeForWarehouse('WH-FP'),materialsCustodyScope);
   assert.equal(custodyScopeForWarehouse('WH-PACK'),packagingCustodyScope);
   assert.equal(custodyScopeForWarehouse('PACKING'),packagingCustodyScope);
@@ -56,20 +59,21 @@ test('صاحب سیستم is a role permission, not a user id',()=>{
   assert.equal(isSystemOwner({id:'usr-milad-zamani'}),false);
 });
 
-test('production-manager powers are the factory-manager permission (on ممیز and مدیر کارخانه), not a title regex or account id',()=>{
+test('factory manager is a separate role capability and cannot use production-manager privileges',()=>{
   const vacant=actor('usr-nobody',factoryManagerRole,managerPerms);
   const miladWithout=actor('usr-milad-zamani',momayez,ownerPerms);
   const milad=actor('usr-milad-zamani',momayez,[...ownerPerms,...managerPerms]);
   const otherMomayez=actor('usr-someone-else',momayez,[...ownerPerms,...managerPerms]);
   const unusedTitle=actor('usr-x','مدیر تولید',[flags('admin',1,1,1,1)]);
   const adminTitle=actor('usr-y','ادمین سیستم',[flags('admin',1,1,1,1)]);
-  assert.equal(isProductionManager(vacant),true);
+  assert.equal(isFactoryManager(vacant),true);
+  assert.equal(isProductionManager(vacant),false);
   assert.equal(isProductionManager(miladWithout),false);
   assert.equal(isProductionManager(milad),true);
   assert.equal(isProductionManager(otherMomayez),true);
   assert.equal(isProductionManager(unusedTitle),false);
   assert.equal(isProductionManager(adminTitle),false);
-  assert.equal(isProductionPlanner(vacant),true);
+  assert.equal(isProductionPlanner(vacant),false);
   assert.equal(isProductionPlanner(actor('usr-abdoli','مسئول برنامه‌ریزی',plannerPerms)),true);
   assert.equal(isProductionPlanner(milad),true);
   assert.equal(isProductionPlanner(miladWithout),true);

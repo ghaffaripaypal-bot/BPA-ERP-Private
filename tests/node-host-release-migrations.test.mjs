@@ -10,8 +10,41 @@ import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 const root=new URL('../',import.meta.url),modulePath=new URL('deployment/node-host/release-migrations.mjs',root);
 const runner=async()=>{assert.ok(existsSync(modulePath),'Host needs an executable release migration runner');return import(modulePath)};
-function fixture(){const db=new DatabaseSync(':memory:');for(const file of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.+\.sql$/.test(f)&&f<'0086').sort())db.exec(readFileSync(new URL('drizzle/'+file,root),'utf8'));db.exec(`INSERT INTO factory_users(id,username,display_name,role_title,is_active) VALUES('usr-vahedi','fixture-vahedi','Fixture Keeper','fixture',1);INSERT INTO warehouses(id,code,name,keeper_user_id,keeper_name,is_active,created_by_user_id) VALUES('WC','WH-CLEAN','fixture','usr-ghavamzadeh','Old Keeper',1,'test');INSERT INTO products(id,code,name) VALUES('P','TEST','Fixture');INSERT INTO bom_revisions(id,product_id,revision_no) VALUES('R','P',1);INSERT INTO bom_lines(id,bom_revision_id,item_name,quantity,unit) VALUES('L','R','Fixture Part','1','unit');INSERT INTO production_plans(id,plan_code,plan_month,product_name,bom_revision_id,target_count,start_date,due_date,created_by_user_id,created_by_name) VALUES('PLAN','PLAN','1405/07','Fixture','R',3,'1405/07/01','1405/07/30','test','test')`);for(const d of [...new Map(JSON.parse(readFileSync(new URL('docs/data/bom-pdf-20261031/definitions.json',root),'utf8')).definitions.map(d=>[d.productCode,d])).values()])db.prepare('INSERT INTO products(id,code,name) VALUES(?,?,?)').run('BASIS-'+d.productCode,d.productCode,d.productName);return db;}
+function fixture({pendingJk4=false}={}){const db=new DatabaseSync(':memory:');for(const file of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.+\.sql$/.test(f)&&f<'0086').sort())db.exec(readFileSync(new URL('drizzle/'+file,root),'utf8'));db.exec(`INSERT INTO factory_users(id,username,display_name,role_title,is_active) VALUES('usr-vahedi','fixture-vahedi','Fixture Keeper','fixture',1);INSERT INTO warehouses(id,code,name,keeper_user_id,keeper_name,is_active,created_by_user_id) VALUES('WC','WH-CLEAN','fixture','usr-ghavamzadeh','Old Keeper',1,'test');INSERT INTO products(id,code,name) VALUES('P','TEST','Fixture');INSERT INTO bom_revisions(id,product_id,revision_no) VALUES('R','P',1);INSERT INTO bom_lines(id,bom_revision_id,item_name,quantity,unit) VALUES('L','R','Fixture Part','1','unit');INSERT INTO production_plans(id,plan_code,plan_month,product_name,bom_revision_id,target_count,start_date,due_date,created_by_user_id,created_by_name) VALUES('PLAN','PLAN','1405/07','Fixture','R',3,'1405/07/01','1405/07/30','test','test')`);for(const d of [...new Map(JSON.parse(readFileSync(new URL('docs/data/bom-pdf-20261031/definitions.json',root),'utf8')).definitions.map(d=>[d.productCode,d])).values()])db.prepare('INSERT INTO products(id,code,name) VALUES(?,?,?)').run('BASIS-'+d.productCode,d.productCode,d.productName);return pendingJk4?db:keepHistoricalFixture(db);}
 const sqlDirectory=stageHostMigrationFixture(test),maintenance={environment:'liara-production',productionEnabled:'0',backupVerified:true};
+
+const jk4Markers=['0128-jk4-role-permissions','0129-jk4-owner-factory-and-stages'];
+function keepHistoricalFixture(db) {
+ db.exec('CREATE TABLE IF NOT EXISTS host_schema_updates(id TEXT PRIMARY KEY,applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
+ for(const id of jk4Markers)db.prepare('INSERT OR IGNORE INTO host_schema_updates(id) VALUES(?)').run(id);
+ return db;
+}
+test('JK4 publisher stages both markers atomically and preserves physical warehouse assignments',async()=>{
+ const {applyAdditiveReleaseMigrations,applyPublisherReleaseMigrations}=await runner();
+ const db=fixture({pendingJk4:true});
+ try{
+  const role='مسئول انبار کلین‌روم';
+  db.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES(?,?,?,?,?,?,?)').run('JK4-WAREHOUSE',role,'warehouse',1,1,0,1);
+  db.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES(?,?,?,?,?,?,?)').run('JK4-INJECTION',role,'injection-plan',0,0,0,0);
+  const options={sqlDirectory,...maintenance};
+  await applyAdditiveReleaseMigrations(db,{sqlDirectory});
+  const countMarkers=()=>db.prepare("SELECT COUNT(*) n FROM host_schema_updates WHERE id IN (?,?)").get(...jk4Markers).n;
+  assert.equal(countMarkers(),0);
+  await assert.rejects(()=>applyPublisherReleaseMigrations(db,options),/malformed JSON/);
+  assert.equal(countMarkers(),0);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM role_permissions WHERE id LIKE 'RPERM-jk4-%'").get().n,0);
+  const warehouses=db.prepare('SELECT * FROM warehouses ORDER BY id').all();
+  const links=db.prepare('SELECT * FROM warehouse_user_access ORDER BY id').all();
+  db.prepare("UPDATE factory_users SET role_title=? WHERE id='usr-vahedi'").run(role);
+  assert.deepEqual((await applyPublisherReleaseMigrations(db,options)).applied,jk4Markers);
+  assert.equal(countMarkers(),2);
+  assert.equal(db.prepare("SELECT role_title FROM factory_users WHERE id='usr-vahedi'").get().role_title,'انباردار کلین‌روم');
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM factory_users WHERE role_title='مدیر کارخانه'").get().n,0);
+  assert.deepEqual(db.prepare('SELECT * FROM warehouses ORDER BY id').all(),warehouses);
+  assert.deepEqual(db.prepare('SELECT * FROM warehouse_user_access ORDER BY id').all(),links);
+  assert.deepEqual((await applyPublisherReleaseMigrations(db,options)).applied,[]);
+ }finally{db.close();}
+});
 
 const cancellationMigration='0100-finance-transaction-cancellations';
 function seedFinance(db){

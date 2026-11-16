@@ -1,6 +1,4 @@
-// Provisional jk4 access names. Pending owner approval.
-// Keep titles, scopes, warehouse groups, and permission labels here only.
-// The unpublished migration 0129 must use the same literal strings (see its header).
+// JK4 access names confirmed by the owner.
 
 export const systemOwnerScope = 'admin:system-owner';
 export const systemOwnerLabel = 'صاحب سیستم';
@@ -9,11 +7,11 @@ export const factoryManagerRole = 'مدیر کارخانه';
 export const factoryManagerScope = 'factory-manager';
 export const factoryManagerLabel = 'مدیریت کارخانه';
 
-/** Cleanroom + injection warehouse group. Assigned in 0129 to the current WH-CLEAN / WH-INJECTION keeper. */
-export const cleanroomKeeperRole = 'انباردار کلین‌روم و تزریق';
+/** The role covers cleanroom custody. Existing injection custody is separate data. */
+export const cleanroomKeeperRole = 'انباردار کلین‌روم';
 export const cleanroomCustodyScope = 'warehouse:custody-cleanroom';
-export const cleanroomCustodyLabel = 'مسئولیت انبار کلین‌روم و تزریق';
-export const cleanroomCustodyWarehouses = Object.freeze(['WH-CLEAN', 'WH-INJECTION']);
+export const cleanroomCustodyLabel = 'مسئولیت انبار کلین‌روم';
+export const cleanroomCustodyWarehouses = Object.freeze(['WH-CLEAN']);
 export const cleanroomKeeperSourceRole = 'مسئول انبار کلین‌روم';
 
 /**
@@ -21,7 +19,7 @@ export const cleanroomKeeperSourceRole = 'مسئول انبار کلین‌رو�
  * Named from live warehouse codes whose keeper is currently «سرپرست انبارها»
  * (not the packaging masters WH-PACK / PACKING, which belong to «مسئول واحد بسته‌بندی»).
  */
-export const materialsKeeperRole = 'انباردار مواد و محصول';
+export const materialsKeeperRole = 'انباردار کل';
 export const materialsCustodyScope = 'warehouse:custody-materials';
 export const materialsCustodyLabel = 'مسئولیت انبار مواد و محصول';
 export const materialsCustodyWarehouses = Object.freeze(['WH-RAW', 'WH-CONS', 'WH-LABEL', 'WH-MILL', 'WH-SCRAP', 'WH-FP', 'WH-FIN']);
@@ -43,6 +41,8 @@ export const dailyReportCopyAuthorScope = 'daily-reports:copy-author';
 export const dailyReportCopyAuthorLabel = 'گزارش کار قابل رونوشت';
 export const dailyReportCopyRecipientScope = 'daily-reports:copy-recipient';
 export const dailyReportCopyRecipientLabel = 'رونوشت گزارش کار';
+export const dailyReportReceiveAllScope = 'daily-reports:receive-all';
+export const dailyReportReceiveAllLabel = 'دریافت همهٔ گزارش‌های روزانه';
 export const qcRoleTitle = 'مسئول QC';
 
 export const leaveManageAllScope = 'leave:manage-all';
@@ -81,16 +81,16 @@ export const provisionalAccessNames = {
   permissions: [
     {scope: systemOwnerScope, label: systemOwnerLabel, grant: 'قدرت صاحب سیستم و ممیز QA', roles: ['ممیز جامع سامانه'], holders: 'usr-milad-zamani (میلاد زمانی)'},
     {scope: factoryManagerScope, label: factoryManagerLabel, grant: 'قدرت‌های سابق isProductionManager', roles: [factoryManagerRole, 'ممیز جامع سامانه'], holders: 'usr-milad-zamani via auditor role; factory-manager role has no user'},
-    {scope: cleanroomCustodyScope, label: cleanroomCustodyLabel, grant: 'مسئولیت WH-CLEAN و WH-INJECTION', roles: [cleanroomKeeperRole], holders: 'usr-vahedi پس از انتقال نقش'},
+    {scope: cleanroomCustodyScope, label: cleanroomCustodyLabel, grant: 'مسئولیت WH-CLEAN', roles: [cleanroomKeeperRole], holders: 'usr-vahedi پس از انتقال نقش'},
     {scope: materialsCustodyScope, label: materialsCustodyLabel, grant: 'مسئولیت WH-RAW/CONS/LABEL/MILL/SCRAP/FP', roles: [materialsKeeperRole], holders: 'usr-ghavamzadeh پس از انتقال نقش'},
     {scope: packagingCustodyScope, label: 'مسئولیت دریافت بسته‌بندی', grant: 'مسئولیت WH-PACK و PACKING', roles: [packagingKeeperRole], holders: 'usr-danesh پس از انتقال نقش'},
     {scope: assemblyCustodyScope, label: assemblyCustodyLabel, grant: 'مسئولیت WH-ASSEMBLY', roles: [assemblyCustodyRole], holders: 'usr-yazdan (عنوان نقش عوض نمی‌شود)'},
   ],
   roles: [
-    {title: factoryManagerRole, grants: 'factory-manager؛ injection-plan:manual و manage-others؛ بدون تأیید خرید', holders: 'هیچ'},
-    {title: cleanroomKeeperRole, grants: 'کپی مجوزهای «مسئول انبار کلین‌روم» + custody کلین‌روم/تزریق', holders: 'usr-vahedi'},
+    {title: factoryManagerRole, grants: 'مشاهدهٔ بخش‌های عملیاتی، تصمیم خرید، مدیریت کارکرد و دریافت گزارش روزانه', holders: 'هیچ'},
+    {title: cleanroomKeeperRole, grants: 'کپی مجوزهای فعلی و مسئولیت کلین‌روم', holders: 'usr-vahedi'},
     {title: materialsKeeperRole, grants: 'کپی مجوزهای «سرپرست انبارها» (از جمله purchase:receive پس از ۰۱۲۸) + custody مواد/محصول', holders: 'usr-ghavamzadeh'},
     {title: packagingKeeperRole, grants: 'کپی مجوزهای «مسئول واحد بسته‌بندی» + packaging:physical-custody', holders: 'usr-danesh'},
   ],
-  pendingOwnerApproval: true,
+  pendingOwnerApproval: false,
 };
