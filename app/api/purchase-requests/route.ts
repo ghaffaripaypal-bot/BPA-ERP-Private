@@ -10,7 +10,7 @@ import {canonicalPurchaseItems,purchaseStockIdentity,purchaseReceiptCatalog} fro
 import {purchaseCreateQuantityIssues,purchaseCreateQuantity} from '../../lib/purchase-form.mjs';
 import {minimumPurchaseStatements} from '../../lib/purchase-minimum.mjs';
 import {purchaseDelayReadback} from '../../lib/purchase-delay.mjs';
-import {purchaseReceiptReadback,purchaseReceiptInput,purchaseReceiptSnapshotGuard,exactQuantitySum,compareExactQuantity} from '../../lib/purchase-receipts.mjs';
+import {purchaseReceiptReadback,purchaseReceiptInput,purchaseReceiptOriginalLines,purchaseReceiptSnapshotGuard,exactQuantitySum,exactQuantityDifference,compareExactQuantity} from '../../lib/purchase-receipts.mjs';
 import {purchaseActualItems} from '../../lib/purchase-actual-quantities.mjs';
 import {stockResultGuard} from '../../lib/stock-transaction-guard.mjs';
 import {injectionOutputGenericStockGuard,InjectionOutputError} from '../../lib/injection-output-stock.mjs';
@@ -206,7 +206,9 @@ export async function POST(request: Request) {
       const relayRequest = "relayRequest" in sms ? sms.relayRequest : null;
       return Response.json({ sent: sms.sent, reason: sms.reason || "", provider: "provider" in sms ? sms.provider : "", patternCode: "patternCode" in sms ? sms.patternCode : "", messageId: "messageId" in sms ? sms.messageId : "", relayRequest, message, recipient: isBuyerTest ? "خانم سقاییان" : "مدیر", mobile: recipient?.mobile ? `${recipient.mobile.slice(0, 4)}***${recipient.mobile.slice(-3)}` : "" }, { status: sms.sent || relayRequest ? 200 : 502 });
     }
-    if(!['create','edit-request','under-review','approve','reject','start-purchase','await-confirmation','mark-purchased','mark-received'].includes(action))return Response.json({error:'عملیات خرید شناخته نشد.'},{status:400});
+    const reportDiscrepancy=action==='report-receipt-discrepancy';
+    const receiptAction=action==='mark-received'||reportDiscrepancy;
+    if(!receiptAction&&!['create','edit-request','under-review','approve','reject','start-purchase','await-confirmation','mark-purchased'].includes(action))return Response.json({error:'عملیات خرید شناخته نشد.'},{status:400});
     const stage=purchaseActionStage(action);
     if(stage?!await canRunPurchaseStage(user,stage):action==='edit-request'&&hasBuyerOrReceiver(user))return Response.json({error:'مجوز این مرحلهٔ خرید فعال نیست.'},{status:403});
     if(!stage)await requireRolePermission(user,'purchase',action==='edit-request'?'edit':'record');
@@ -219,7 +221,7 @@ export async function POST(request: Request) {
     const scope=await purchaseReadScope(user);
     if(action!=='create'&&!await d1.prepare(`SELECT id FROM purchase_requests WHERE id=? AND (${scope.sql})`).bind(id,...scope.args).first())return Response.json({error:'به این درخواست خرید دسترسی ندارید.'},{status:403});
     const operation=await beginOperation(d1,request,user.id,`purchase:${action}`,payload);
-    const respond=async(documentId:string,relayRequest:unknown=null,smsStatus=['under-review','mark-received'].includes(action)?"not_requested":"unknown")=>{
+    const respond=async(documentId:string,relayRequest:unknown=null,smsStatus=receiptAction||action==='under-review'?"not_requested":"unknown")=>{
       const row=await d1.prepare(`${selectFields} WHERE id=?`).bind(documentId).first();
       await purchaseReceiptReadback(d1,[row]);
       await purchaseDelayReadback(d1,[row]);
@@ -237,10 +239,15 @@ export async function POST(request: Request) {
       let requestNo=String(current?.requestNo||''),subject=String(current?.subject||'');
       let smsTarget:{id:string;mobile:string}|null=null;
       const notification=(recipient:string,key:string,title:string,detail:string)=>{if(recipient)statements.push(d1.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view) VALUES(?,?,?,?,?,'purchase')`).bind(`NTF-${crypto.randomUUID()}`,key,recipient,title,detail));};
-      const history=(name:string,comment:string)=>statements.push(d1.prepare(`INSERT INTO purchase_request_history(id,purchase_request_id,request_no,action,comment,before_data,after_data,created_by_user_id,created_by_name)
-        SELECT ?,id,request_no,?,?,?,json_object('status',status,'subject',subject,'items',items,'notes',notes,'approvalComment',approval_comment,'warehouseId',warehouse_id),?,? FROM purchase_requests WHERE id=?`).bind(`PRH-${crypto.randomUUID()}`,name,comment,JSON.stringify(current||{}),user.id,user.displayName,id));
+      const history=(name:string,comment:string,onlyAfterInsert=false)=>statements.push(d1.prepare(`INSERT INTO purchase_request_history(id,purchase_request_id,request_no,action,comment,before_data,after_data,created_by_user_id,created_by_name)
+        SELECT ?,id,request_no,?,?,?,json_object('status',status,'subject',subject,'items',items,'notes',notes,'approvalComment',approval_comment,'warehouseId',warehouse_id),?,? FROM purchase_requests WHERE id=? AND (?=0 OR changes()=1)`).bind(`PRH-${crypto.randomUUID()}`,name,comment,JSON.stringify(current||{}),user.id,user.displayName,id,onlyAfterInsert?1:0));
+      const discrepancyNotice=(episode:string,detail:string)=>statements.push(d1.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view)
+        SELECT ?,?,u.id,?,?,'purchase' FROM factory_users u JOIN purchase_requests p ON p.buyer_user_id=u.id
+        WHERE p.id=? AND u.id='usr-saghian' AND u.is_active=1`).bind(
+          `NTF-${crypto.randomUUID()}`,`purchase-receipt-discrepancy:${id}:${episode}:usr-saghian`,'مغایرت در تحویل خرید',`${requestNo} · ${detail}`,id,
+        ));
       const buyerAction=['start-purchase','await-confirmation','mark-purchased'].includes(action);
-      const requiredStatus=action==='create'?'':action==='mark-received'&&current?.status==='partially_received'?'partially_received':action==='mark-received'?'purchased':action==='await-confirmation'&&['approved','purchasing'].includes(current?.status)?current!.status:buyerAction&&current?.status==='awaiting_confirmation'&&action!=='await-confirmation'?'awaiting_confirmation':action==='mark-purchased'?'purchasing':action==='start-purchase'?'approved':['edit-request','approve','reject'].includes(action)&&current?.status==='under_review'?'under_review':'pending';
+      const requiredStatus=action==='create'?'':receiptAction?(current?.status==='partially_received'?'partially_received':'purchased'):action==='await-confirmation'&&['approved','purchasing'].includes(current?.status)?current!.status:buyerAction&&current?.status==='awaiting_confirmation'&&action!=='await-confirmation'?'awaiting_confirmation':action==='mark-purchased'?'purchasing':action==='start-purchase'?'approved':['edit-request','approve','reject'].includes(action)&&current?.status==='under_review'?'under_review':'pending';
       if(current&&current.status!==requiredStatus)return Response.json({error:'وضعیت درخواست تغییر کرده یا این عملیات قبلاً انجام شده است؛ فهرست را تازه کنید.'},{status:409});
       if(buyerAction&&(!['approved','purchasing','awaiting_confirmation'].includes(current!.status)||current!.status!=='approved'&&current!.buyerUserId!==user.id||current!.buyerUserId&&current!.buyerUserId!==user.id))return Response.json({error:'این خرید در مرحله یا مالکیت مجاز شما نیست.'},{status:409});
       if(current)statements.push(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM purchase_requests WHERE id=? AND status=? AND items=? AND notes=?) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(id,requiredStatus,current.items,current.notes));
@@ -316,10 +323,25 @@ export async function POST(request: Request) {
         if(payload.purchasedItems!==undefined)for(const item of actualItems){if(!item.catalogItemId)continue;const master=await d1.prepare('SELECT id,base_unit AS unit FROM inventory_catalog WHERE id=? AND is_active=1').bind(item.catalogItemId).first<{id:string;unit:string}>();if(!master||master.unit!==item.unit)return Response.json({error:'واحد یا شناسهٔ مرجع قلم خرید تغییر کرده است؛ ابتدا مرجع را بررسی کنید.'},{status:409});statements.push(d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_catalog WHERE id=? AND base_unit=? AND is_active=1) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END").bind(item.catalogItemId,item.unit));}
         statements.push(d1.prepare("UPDATE purchase_requests SET status='purchased',items=?,buyer_user_id=?,buyer_name=?,purchased_at=CURRENT_TIMESTAMP WHERE id=?").bind(payload.purchasedItems===undefined?current!.items:JSON.stringify(actualItems),user.id,user.displayName,id));
         history(action,'ثبت انجام خرید');notification(current!.requestedByUserId,`purchase-receive-${id}-${current!.requestedByUserId}`,'خرید آماده تحویل به انبار',`${requestNo} · ${subject}`);
+      }else if(reportDiscrepancy){
+        if(current!.buyerUserId!=='usr-saghian'||!await d1.prepare("SELECT id FROM factory_users WHERE id='usr-saghian' AND is_active=1").first())
+          return Response.json({error:'خریدار فعال این درخواست برای دریافت اعلان مشخص نیست.'},{status:409});
+        await purchaseReceiptReadback(d1,[current]);
+        const {lines,receipts}=current!.receiptState;
+        const detail=purchaseReceiptOriginalLines(current!.items).flatMap(item=>{
+          const line=lines.find((candidate:{lineId:string})=>candidate.lineId===item.lineId);
+          return line&&line.remainingQuantityText!=='0'?[`${item.itemName}: تحویل‌نشده ${line.remainingQuantityText} ${item.unit}`]:[];
+        }).join(' · ');
+        if(!detail)return Response.json({error:'قلم تحویل‌نشده‌ای برای اعلام وجود ندارد.'},{status:409});
+        statements.push(purchaseReceiptSnapshotGuard(d1,id,receipts));
+        statements.push(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM purchase_requests p JOIN factory_users u ON u.id=p.buyer_user_id WHERE p.id=? AND u.id='usr-saghian' AND u.is_active=1)
+          THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(id));
+        discrepancyNotice(receipts.at(-1)?.id??'before-first-receipt',detail);
+        history(action,detail,true);
       }else{
         await purchaseReceiptReadback(d1,[current]);
         const state=current!.receiptState;
-        const {planned:receiptItems,completed}=purchaseReceiptInput(current,payload,state);
+        const {planned:receiptItems,completed,discrepancies}=purchaseReceiptInput(current,payload,state);
         const date=todayJalali(),receiptId=`PRR-${crypto.randomUUID()}`,receiptNo=`RCV-${crypto.randomUUID().toUpperCase()}`;
         statements.push(purchaseReceiptSnapshotGuard(d1,id,state.receipts));
         statements.push(d1.prepare(`INSERT INTO purchase_receipts(id,request_id,receipt_no,operation_key,received_by_user_id,received_by_name,movement_date) VALUES(?,?,?,?,?,?,?)`).bind(receiptId,id,receiptNo,request.headers.get('Idempotency-Key'),user.id,user.displayName,date));
@@ -331,7 +353,7 @@ export async function POST(request: Request) {
         const receiptGuards:D1PreparedStatement[]=[];
         const receiptStart=statements.length;
         for(const receiptItem of receiptItems){
-          const {item,quantity,quantityText,lot}=receiptItem;
+          const {item,quantity,quantityText,overageQuantityText,lot}=receiptItem;
           const destinationId=item.warehouseId||current!.warehouseId;
           const warehouse=await purchaseReceiptPhysicalWarehouse(d1,user,destinationId,payload.stagingWarehouseId,statements);
           if(!warehouse)return Response.json({error:'انبار مقصد فعال نیست.'},{status:400});
@@ -377,14 +399,20 @@ export async function POST(request: Request) {
           statements.push(d1.prepare('UPDATE inventory_items SET current_qty=?,last_movement_at=? WHERE id=?').bind(nextQuantity,date,itemId));
           const movementId=`MOV-${crypto.randomUUID()}`,receiptLineId=`PRRL-${crypto.randomUUID()}`;
           statements.push(d1.prepare(`INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,supplier,lot_number,movement_date,requester_user_id,requester_name,deliverer_user_id,deliverer_name,keeper_user_id,keeper_name,reference_no,notes,created_by_user_id,created_by_name) VALUES(?,'in',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(movementId,warehouse.id,itemId,item.itemName,item.unit,quantity,supplier,lot,date,current!.requestedByUserId,current!.requestedByName,current!.buyerUserId,current!.buyerName,warehouse.keeperUserId||user.id,warehouse.keeperName||user.displayName,requestNo,item.description||current!.notes||'رسید خرید',user.id,user.displayName));
-          statements.push(d1.prepare(`INSERT INTO purchase_receipt_lines(id,receipt_id,request_id,request_line_id,catalog_item_id,item_code,item_name,unit,warehouse_id,supplier_name,lot_number,quantity,quantity_text,inventory_item_id,movement_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(receiptLineId,receiptId,id,item.lineId,item.catalogItemId||'',item.itemCode||'',item.itemName,item.unit,destinationId,supplier,lot,quantity,quantityText,itemId,movementId));
-          statements.push(...await purchaseCoverageReceiptLineStatements(d1,id,receiptItem,(payload.receiptLines as any[]|undefined)?.find(row=>row.lineId===item.lineId),receiptLineId));
+          statements.push(d1.prepare(`INSERT INTO purchase_receipt_lines(id,receipt_id,request_id,request_line_id,catalog_item_id,item_code,item_name,unit,warehouse_id,supplier_name,lot_number,quantity,quantity_text,overage_quantity_text,inventory_item_id,movement_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(receiptLineId,receiptId,id,item.lineId,item.catalogItemId||'',item.itemCode||'',item.itemName,item.unit,destinationId,supplier,lot,quantity,quantityText,overageQuantityText,itemId,movementId));
+          const funded=exactQuantityDifference(quantityText,overageQuantityText);
+          statements.push(...await purchaseCoverageReceiptLineStatements(d1,id,{item,quantity:Number(funded),quantityText:funded},(payload.receiptLines as any[]|undefined)?.find(row=>row.lineId===item.lineId),receiptLineId));
           statements.push(...await purchaseReceiptCustodyStatements(d1,receiptLineId,warehouse.id,destinationId,itemId,stockItem,quantityText,user,date,plannedHolds));
         }
         statements.splice(receiptStart,0,...receiptGuards);
         statements.push(d1.prepare("UPDATE purchase_requests SET status=?,received_at=CASE WHEN ? THEN CURRENT_TIMESTAMP ELSE '' END,receipt_tracking_version=1 WHERE id=?").bind(completed?'received':'partially_received',completed?1:0,id));
         if(completed&&await purchaseSourceInstalled(d1))statements.push(d1.prepare('UPDATE purchase_shortage_claims SET active=0 WHERE request_id=?').bind(id));
-        history(action,`رسید ${receiptNo} · ${completed?'تکمیل دریافت اقلام خرید':'دریافت بخشی از اقلام خرید'}`);
+        const discrepancyDetail=discrepancies.map(({itemName,unit,remaining,overage}:{itemName:string;unit:string;remaining:string;overage:string})=>`${itemName}: ${[
+          remaining!=='0'?`تحویل‌نشده ${remaining} ${unit}`:'',
+          overage!=='0'?`مازاد ${overage} ${unit}`:'',
+        ].filter(Boolean).join('، ')}`).join(' · ');
+        if(discrepancyDetail&&current!.buyerUserId==='usr-saghian')discrepancyNotice(receiptId,discrepancyDetail);
+        history(action,`رسید ${receiptNo} · ${completed?'تکمیل دریافت اقلام خرید':'دریافت بخشی از اقلام خرید'}${discrepancyDetail?' · '+discrepancyDetail:''}`);
       }
       await operation.commit(statements,{id});
       // External SMS is attempted only by the winning commit, never by a replay.

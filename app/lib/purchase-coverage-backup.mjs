@@ -1,5 +1,5 @@
 import {OperationError} from './operation-state.mjs';
-import {compareExactQuantity,exactQuantitySum} from './purchase-receipts.mjs';
+import {compareExactQuantity,exactQuantitySum,fundedReceiptQuantity} from './purchase-receipts.mjs';
 import {purchasedQuantity,purchasedOrderQuantity} from './purchase-actual-quantities.mjs';
 const fail=()=>{throw new OperationError('پوشش مقداری خرید و دفتر رسید همان پشتیبان سازگار نیست.',409)};
 const key=row=>JSON.stringify([row.request_id,row.line_id,row.order_id]);
@@ -12,7 +12,7 @@ export function legacyActualCoverageScopes(data){
    purchasedQuantity(item);const matches=claims.filter(c=>c.request_id===request.id&&c.line_id===item.lineId),orderId=item.workOrderIds[0];
    if(matches.length!==1||matches[0].order_id!==orderId||!item.catalogItemId||matches[0].catalog_item_id!==item.catalogItemId||matches[0].unit!==item.unit)fail();
    const received=receipts.filter(r=>r.request_id===request.id&&r.request_line_id===item.lineId),entries=evidence.filter(e=>received.some(r=>r.id===e.receipt_line_id));
-   for(const receipt of received){if(receipt.catalog_item_id!==item.catalogItemId||receipt.unit!==item.unit||compareExactQuantity(exactQuantitySum(entries.filter(e=>e.receipt_line_id===receipt.id).map(e=>e.quantity_text)),receipt.quantity_text)!==0)fail();}
+   for(const receipt of received){if(receipt.catalog_item_id!==item.catalogItemId||receipt.unit!==item.unit||compareExactQuantity(exactQuantitySum(entries.filter(e=>e.receipt_line_id===receipt.id).map(e=>e.quantity_text)),fundedReceiptQuantity(receipt))!==0)fail();}
    for(const entry of entries)if(typeof entry.quantity_text!=='string'||compareExactQuantity(entry.quantity_text,0)<0||![orderId,''].includes(entry.order_id)||entry.order_id===''&&!(item.purchasedUnallocatedQuantity>0))fail();
    const receivedQuantityText=exactQuantitySum(entries.filter(e=>e.order_id===orderId).map(e=>e.quantity_text)),unallocatedQuantityText=exactQuantitySum(entries.filter(e=>e.order_id==='').map(e=>e.quantity_text));
    if(compareExactQuantity(receivedQuantityText,purchasedOrderQuantity(item,orderId,item.quantity))>0||compareExactQuantity(unallocatedQuantityText,item.purchasedUnallocatedQuantity)>0)fail();
@@ -37,7 +37,7 @@ export function validatePurchaseCoverageBackup(data){
   }
   evidenceKeys.add(k);
  }
- for(const receipt of receipts){if(rows.some(r=>r.request_id===receipt.request_id&&r.line_id===receipt.request_line_id)&&compareExactQuantity(exactQuantitySum(evidence.filter(e=>e.receipt_line_id===receipt.id).map(e=>e.quantity_text)),receipt.quantity_text)!==0)fail();}
+ for(const receipt of receipts){if(rows.some(r=>r.request_id===receipt.request_id&&r.line_id===receipt.request_line_id)&&compareExactQuantity(exactQuantitySum(evidence.filter(e=>e.receipt_line_id===receipt.id).map(e=>e.quantity_text)),fundedReceiptQuantity(receipt))!==0)fail();}
  for(const row of rows){
   if(seen.has(key(row))||!claims.some(c=>key(c)===key(row)))fail();seen.add(key(row));
   for(const value of [row.quantity_text,row.received_quantity_text])if(typeof value!=='string'||!Number.isFinite(Number(value))||compareExactQuantity(value,0)<0)fail();
@@ -57,7 +57,7 @@ export function validatePurchaseCoverageBackup(data){
    purchasedQuantity(item);
    for(const row of covered)if(compareExactQuantity(row.received_quantity_text,purchasedOrderQuantity(item,row.order_id,row.quantity_text))>0)fail();
    const extras=evidence.filter(e=>e.order_id===''&&received.some(r=>r.id===e.receipt_line_id));
-   if(compareExactQuantity(exactQuantitySum([...covered.map(r=>r.received_quantity_text),...extras.map(e=>e.quantity_text)]),exactQuantitySum(received.map(r=>r.quantity_text)))!==0)fail();
+   if(compareExactQuantity(exactQuantitySum([...covered.map(r=>r.received_quantity_text),...extras.map(e=>e.quantity_text)]),exactQuantitySum(received.map(fundedReceiptQuantity)))!==0)fail();
   }
  }
  for(const row of rows){const request=requests.find(r=>r.id===row.request_id);if(!request)fail();let items;try{items=JSON.parse(request.items)}catch{fail()}if(!Array.isArray(items)||!items.some(i=>i.lineId===row.line_id))fail();}

@@ -65,8 +65,61 @@ test('two partial receipts and completion keep original quantities and replay th
  const read=await api.GET(new Request('http://localhost/api/purchase-requests?requestId='+doc.id)),data=await read.json();assert.equal(data.requests[0].receiptState.receipts.length,3);assert.equal(data.requests[0].receiptTrackingVersion,1);
 });
 
-test('invalid negative nonfinite nonnumeric excess duplicate and unknown quantities leave every physical and ledger table untouched',async()=>{
- for(const mutate of [rows=>rows.map((r,i)=>({...r,quantity:i===0?-.1:0})),rows=>rows.map(r=>({...r,quantity:0})),rows=>rows.map((r,i)=>({...r,quantity:i===0?.30000000000000004:0})),rows=>rows.map((r,i)=>({...r,quantity:i===0?'0.1':0})),rows=>rows.map((r,i)=>({...r,quantity:i===0?null:0})),rows=>[rows[0],rows[0]],rows=>[{...rows[0],lineId:'unknown'}]]){
+test('an authorized receiver can book two against one and the active buyer gets one discrepancy notification',async()=>{
+ const doc=await purchased([{...line,quantity:1},{...line,catalogItemId:'D',itemName:'دیگر',quantity:1}]);
+ db.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-saghian','buyer','buyer','buyer')");
+ const original=stored(doc.id),key=crypto.randomUUID();
+ const response=await receive(doc,[2,0],key);
+ assert.equal(response.status,200,await response.clone().text());
+ const {purchaseRequest,receipt}=await response.json();
+ assert.equal(purchaseRequest.status,'partially_received');
+ assert.equal(receipt.lines[0].quantity,2);
+ assert.equal(receipt.lines[0].overageQuantityText,'1');
+ assert.equal(purchaseRequest.receiptState.lines[0].remainingQuantity,0);
+ assert.equal(purchaseRequest.receiptState.lines[1].remainingQuantity,1);
+ assert.deepEqual(stored(doc.id),original);
+ assert.equal(db.prepare('SELECT current_qty FROM inventory_items').get().current_qty,2);
+ assert.equal(db.prepare('SELECT quantity FROM inventory_movements').get().quantity,2);
+ const notified=()=>db.prepare("SELECT user_id,detail,dedupe_key FROM user_notifications WHERE dedupe_key LIKE 'purchase-receipt-discrepancy:%'").all();
+ assert.deepEqual(notified().map(n=>n.user_id),['usr-saghian']);
+ assert.match(notified()[0].detail,/قطعه/);
+ assert.match(notified()[0].detail,/دیگر/);
+ const {purchaseRecordIdFromNotificationKey}=await import('../app/lib/notification-target.mjs');
+ assert.equal(purchaseRecordIdFromNotificationKey(notified()[0].dedupe_key,'usr-saghian'),doc.id);
+ assert.equal(purchaseRecordIdFromNotificationKey(notified()[0].dedupe_key,'other'),'');
+ const replay=await receive(doc,[2,0],key);
+ assert.equal(replay.status,200);
+ assert.equal(replay.headers.get('Idempotency-Status'),'replayed');
+ assert.equal(notified().length,1);
+ assert.equal(n('inventory_movements'),1);
+ const exact=await receive(doc,[0,1]);
+ assert.equal(exact.status,200,await exact.clone().text());
+ assert.equal((await exact.json()).purchaseRequest.status,'received');
+ assert.equal(notified().length,1);
+});
+
+test('receiver can report already outstanding lines without book entries; repeated reports need no second notice',async()=>{
+ const doc=await purchased([{...line,quantity:1},{...line,catalogItemId:'D',itemName:'تحویل‌نشده',quantity:1}]);
+ const actual=await receive(doc,[1,0]);
+ assert.equal(actual.status,200,await actual.clone().text());
+ db.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-saghian','buyer','buyer','buyer')");
+ const physical=()=>['purchase_receipts','inventory_movements','inventory_items'].map(n);
+ const before=physical(),payload={action:'report-receipt-discrepancy',id:doc.id},key=crypto.randomUUID();
+ actor.id='usr-saghian';assert.equal((await post(payload,key)).status,403);
+ actor.id='usr-ghavamzadeh';
+ const result=await post(payload,key);
+ assert.equal(result.status,200,await result.clone().text());
+ assert.equal((await result.json()).purchaseRequest.status,'partially_received');
+ assert.equal((await post(payload,key)).headers.get('Idempotency-Status'),'replayed');
+ assert.equal((await post(payload)).status,200);
+ assert.deepEqual(physical(),before);
+ assert.equal(db.prepare("SELECT count(*) total FROM purchase_request_history WHERE action=?").get(payload.action).total,1);
+ assert.match(db.prepare("SELECT detail FROM user_notifications WHERE dedupe_key LIKE 'purchase-receipt-discrepancy:%'").get().detail,/تحویل‌نشده/);
+ assert.equal(db.prepare("SELECT count(*) total FROM user_notifications WHERE dedupe_key LIKE 'purchase-receipt-discrepancy:%'").get().total,1);
+});
+
+test('invalid negative nonfinite nonnumeric duplicate and unknown quantities leave every physical and ledger table untouched',async()=>{
+ for(const mutate of [rows=>rows.map((r,i)=>({...r,quantity:i===0?-.1:0})),rows=>rows.map(r=>({...r,quantity:0})),rows=>rows.map((r,i)=>({...r,quantity:i===0?'0.1':0})),rows=>rows.map((r,i)=>({...r,quantity:i===0?null:0})),rows=>[rows[0],rows[0]],rows=>[{...rows[0],lineId:'unknown'}]]){
   const doc=await purchased(),before=stored(doc.id),receiptLines=stored(doc.id).map((item,i)=>({lineId:item.lineId,quantity:i===0?.1:0,lotNumber:'LOT'}));const r=await post({action:'mark-received',id:doc.id,receiptLines:mutate(receiptLines)});assert.equal(r.status,400,await r.clone().text());assert.deepEqual(stored(doc.id),before);for(const t of ['purchase_receipts','purchase_receipt_lines','inventory_movements','inventory_items'])assert.equal(n(t),0,t);assert.equal(db.prepare('SELECT status FROM purchase_requests WHERE id=?').get(doc.id).status,'purchased');
  }
 });
@@ -108,7 +161,7 @@ test('separate Lots on successive receipts preserve exact line ID while stock an
 
 import {productionSupplyProjection} from '../app/lib/production-supply.mjs';
 test('PUR04 exact source claims remain active after partial receipt and release only when entire request completes',async()=>{
- fixture();db.exec("INSERT INTO products(id,code,name) VALUES('P','BPD-10','تروکار 10 دوقلو');INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES('R1','P',1,'active');INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,unit,quantity) VALUES('L1','R1','قطعه','EC1','عدد','1');INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,created_by_user_id,created_by_name) VALUES('O1','DT1','P','P','تروکار 10 دوقلو','R1',1,'1405/08/01',4,'local','local','local')");const p=await productionSupplyProjection(adapter),source={...line,sourceType:'production_shortage',workOrderIds:['O1'],expectedShortage:4,readRevision:p.orders[0].readRevision},response=await post({action:'create',sourceType:'production_shortage',items:[source]});assert.equal(response.status,201,await response.clone().text());const doc=(await response.json()).purchaseRequest,original=stored(doc.id),claims=db.prepare('SELECT * FROM purchase_shortage_claims').all();db.prepare("UPDATE purchase_requests SET status='purchased' WHERE id=?").run(doc.id);actor.id='usr-ghavamzadeh';let r=await receive(doc,[.5]);assert.equal(r.status,200,await r.clone().text());assert.equal((await r.json()).purchaseRequest.status,'partially_received');assert.deepEqual(db.prepare('SELECT * FROM purchase_shortage_claims').all(),claims);r=await receive(doc,[1.5]);assert.equal(r.status,200,await r.clone().text());assert.equal((await r.json()).purchaseRequest.status,'received');const final=db.prepare('SELECT * FROM purchase_shortage_claims').all();assert.deepEqual(final.map(c=>({...c})),claims.map(c=>({...c,active:0})));assert.deepEqual(stored(doc.id),original);
+ fixture();db.exec("INSERT INTO products(id,code,name) VALUES('P','BPD-10','تروکار 10 دوقلو');INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES('R1','P',1,'active');INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,unit,quantity) VALUES('L1','R1','قطعه','EC1','عدد','1');INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,created_by_user_id,created_by_name) VALUES('O1','DT1','P','P','تروکار 10 دوقلو','R1',1,'1405/08/01',4,'local','local','local')");const p=await productionSupplyProjection(adapter),source={...line,sourceType:'production_shortage',workOrderIds:['O1'],expectedShortage:4,readRevision:p.orders[0].readRevision},response=await post({action:'create',sourceType:'production_shortage',items:[source]});assert.equal(response.status,201,await response.clone().text());const doc=(await response.json()).purchaseRequest,original=stored(doc.id),claims=db.prepare('SELECT * FROM purchase_shortage_claims').all();db.prepare("UPDATE purchase_requests SET status='purchased' WHERE id=?").run(doc.id);actor.id='usr-ghavamzadeh';let r=await receive(doc,[.5]);assert.equal(r.status,200,await r.clone().text());assert.equal((await r.json()).purchaseRequest.status,'partially_received');assert.deepEqual(db.prepare('SELECT * FROM purchase_shortage_claims').all(),claims);r=await receive(doc,[2.5]);assert.equal(r.status,200,await r.clone().text());const completed=await r.json();assert.equal(completed.purchaseRequest.status,'received');assert.equal(completed.receipt.lines[0].overageQuantityText,'1');assert.deepEqual(db.prepare('SELECT quantity_text FROM purchase_shortage_receipt_coverage ORDER BY rowid').all().map(row=>row.quantity_text),['0.5','1.5']);assert.equal(db.prepare('SELECT current_qty FROM inventory_items').get().current_qty,3);const final=db.prepare('SELECT * FROM purchase_shortage_claims').all();assert.deepEqual(final.map(c=>({...c})),claims.map(c=>({...c,active:0})));assert.deepEqual(stored(doc.id),original);
 });
 
 test('legacy open original upgrades marker only on successful real receipt without rewriting quantities or line evidence',async()=>{const doc=await purchased([{itemName:'legacy service',unit:'عدد',quantity:2,warehouseId:'W'}]);const items=stored(doc.id).map(({lineId,...item})=>item),serialized=JSON.stringify(items);db.prepare('UPDATE purchase_requests SET items=?,receipt_tracking_version=0 WHERE id=?').run(serialized,doc.id);let r=await post({action:'mark-received',id:doc.id,receiptLines:[{lineId:'legacy:0',quantity:.5,lotNumber:'L'}]});assert.equal(r.status,200,await r.clone().text());let data=await r.json();assert.equal(data.purchaseRequest.receiptTrackingVersion,1);assert.equal(data.receipt.lines[0].requestLineId,'legacy:0');assert.equal(db.prepare('SELECT items FROM purchase_requests WHERE id=?').get(doc.id).items,serialized);r=await post({action:'mark-received',id:doc.id,receiptLines:[{lineId:'legacy:0',quantity:1.5,lotNumber:'L'}]});assert.equal(r.status,200,await r.clone().text());data=await r.json();assert.equal(data.purchaseRequest.status,'received');assert.equal(db.prepare('SELECT items FROM purchase_requests WHERE id=?').get(doc.id).items,serialized)});
@@ -118,7 +171,7 @@ test('changed immutable ledger evidence between quantity preflight and commit re
 
 test('legacy malformed or empty original items remain readable without fabricated receipt lines, but cannot receive stock',async()=>{const doc=await purchased([{...line,quantity:1}]);for(const items of ['[]','malformed']){db.prepare("UPDATE purchase_requests SET items=?,receipt_tracking_version=0 WHERE id=?").run(items,doc.id);const r=await api.GET(new Request('http://localhost/api/purchase-requests?requestId='+doc.id));assert.equal(r.status,200,await r.clone().text());const {requests}=await r.json();assert.equal(requests[0].items,items);assert.deepEqual(requests[0].receiptState,{tracking:'legacy_unlinked',lines:[],receipts:[]});assert.equal((await post({action:'mark-received',id:doc.id,lots:{0:'L'}})).status,409);assert.equal(n('purchase_receipts'),0);assert.equal(n('inventory_movements'),0)}});
 
-test('unequal decimal scales compare receipt against exact remaining text before Number conversion can round headroom up',async()=>{const doc=await purchased([{...line,quantity:1}]),item=stored(doc.id)[0],rcv=(quantity,lotNumber)=>post({action:'mark-received',id:doc.id,receiptLines:[{lineId:item.lineId,quantity,lotNumber}]});let r=await rcv(1e-20,'TINY');assert.equal(r.status,200,await r.clone().text());const before=[n('purchase_receipts'),n('inventory_movements'),n('operation_requests')];r=await rcv(1,'BIG');assert.equal(r.status,400,await r.clone().text());assert.deepEqual([n('purchase_receipts'),n('inventory_movements'),n('operation_requests')],before);r=await rcv(.9999999999999999,'TINY');assert.equal(r.status,409,'same physical target sum cannot silently lose tiny quantity');assert.deepEqual([n('purchase_receipts'),n('inventory_movements'),n('operation_requests')],before);r=await rcv(.9999999999999999,'BIG');assert.equal(r.status,200,await r.clone().text());let data=await r.json();assert.equal(data.purchaseRequest.status,'partially_received');assert.equal(data.purchaseRequest.receiptState.lines[0].remainingQuantityText,'0.00000000000000009999');r=await rcv(9.999e-17,'TAIL');assert.equal(r.status,200,await r.clone().text());data=await r.json();assert.equal(data.purchaseRequest.status,'received');assert.equal(data.purchaseRequest.receiptState.lines[0].remainingQuantityText,'0')});
+test('unequal decimal scales preserve exact remaining and never silently round physical stock',async()=>{const doc=await purchased([{...line,quantity:1}]),item=stored(doc.id)[0],rcv=(quantity,lotNumber)=>post({action:'mark-received',id:doc.id,receiptLines:[{lineId:item.lineId,quantity,lotNumber}]});let r=await rcv(1e-20,'TINY');assert.equal(r.status,200,await r.clone().text());const before=[n('purchase_receipts'),n('inventory_movements'),n('operation_requests')];r=await rcv(.9999999999999999,'TINY');assert.equal(r.status,409,'same physical target sum cannot silently lose tiny quantity');assert.deepEqual([n('purchase_receipts'),n('inventory_movements'),n('operation_requests')],before);r=await rcv(.9999999999999999,'BIG');assert.equal(r.status,200,await r.clone().text());let data=await r.json();assert.equal(data.purchaseRequest.status,'partially_received');assert.equal(data.purchaseRequest.receiptState.lines[0].remainingQuantityText,'0.00000000000000009999');r=await rcv(9.999e-17,'TAIL');assert.equal(r.status,200,await r.clone().text());data=await r.json();assert.equal(data.purchaseRequest.status,'received');assert.equal(data.purchaseRequest.receiptState.lines[0].remainingQuantityText,'0')});
 
 test('receipt refuses unrepresentable physical fractional result below safe ceiling rather than rounding stock up or back',async()=>{for(const delta of [.5,.6]){const doc=await purchased([{...line,quantity:delta}]),qty=Number.MAX_SAFE_INTEGER-1;db.prepare("INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty) VALUES('EXACT','W','C','قطعه','عدد','LOT-0',?)").run(qty);const operations=n('operation_requests'),r=await receive(doc,[delta]);assert.equal(r.status,409,await r.clone().text());assert.match((await r.json()).error,/دقت|موجودی|مقدار/);assert.equal(db.prepare("SELECT current_qty FROM inventory_items WHERE id='EXACT'").get().current_qty,qty);assert.equal(n('purchase_receipts'),0);assert.equal(n('inventory_movements'),0);assert.equal(n('operation_requests'),operations)}});
 
