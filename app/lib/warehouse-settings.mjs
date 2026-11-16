@@ -1,5 +1,5 @@
 import { permissionAllows } from './access-policy.mjs';
-import { warehouseExistingNetworkReadIds, warehouseExistingNetworkReadScope, warehouseManageSettingsScope, warehousePackingAccessAdminScope, warehousePackingLegacyMovementId, warehousePackingLegacyMovementScope, warehousePackingPrimaryId } from './jk4-access-names.mjs';
+import { warehouseCatalogIdentityEditScope, warehouseExistingNetworkReadIds, warehouseExistingNetworkReadScope, warehouseManageSettingsScope, warehousePackingAccessAdminScope, warehousePackingLegacyMovementId, warehousePackingLegacyMovementScope, warehousePackingPrimaryId } from './jk4-access-names.mjs';
 
 const packingAccessCodes = new Map([
   [warehousePackingLegacyMovementId, 'PACKING'],
@@ -38,6 +38,21 @@ export function packingAccessAdministrationAllowed(user, warehouse) {
   const expectedCode = packingAccessCodes.get(warehouse.id);
   return Boolean(expectedCode && expectedCode===warehouse.code) &&
     Boolean(warehouse.isActive) && permissionAllows(user,warehousePackingAccessAdminScope,'edit');
+}
+
+export function catalogIdentityEditAllowed(user) {
+  return permissionAllows(user,warehouseCatalogIdentityEditScope,'edit');
+}
+
+export function catalogIdentityEditFence(db, user) {
+  return db.prepare(`SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM factory_users u JOIN role_permissions p ON p.role_title=u.role_title
+    WHERE u.id=? AND u.is_active=1 AND p.view_id=? AND p.can_view=1 AND p.can_edit=1
+    AND NOT EXISTS (
+      SELECT 1 FROM user_permission_overrides o
+      WHERE o.user_id=u.id AND o.view_id=p.view_id AND (o.can_view=0 OR o.can_edit=0)
+    )
+  ) THEN 1 ELSE json('CATALOG_IDENTITY_CONFLICT') END`).bind(user.id,warehouseCatalogIdentityEditScope);
 }
 
 export function scopedWarehousePeerAccess(user, warehouse, peerId) {

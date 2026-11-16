@@ -32,6 +32,8 @@ export const warehousePackingLegacyMovementScope = 'warehouse:packing-legacy-mov
 export const warehousePackingLegacyMovementLabel = 'گردش دستی انبار قدیمی بسته‌بندی';
 export const warehousePackingAccessAdminScope = 'warehouse:packing-access-admin';
 export const warehousePackingAccessAdminLabel = 'مدیریت دسترسی انبارهای ثبت‌شدهٔ بسته‌بندی';
+export const warehouseCatalogIdentityEditScope = 'warehouse:catalog-identity-legacy-edit';
+export const warehouseCatalogIdentityEditLabel = 'ثبت نگاشت مصوب شناسنامهٔ کالا';
 export const warehousePackingLegacyMovementId = 'WHS-AD3F0D38';
 export const warehousePackingPrimaryId = 'WHS-WH-PACK';
 export const warehouseExistingNetworkReadIds = Object.freeze([
@@ -104,6 +106,7 @@ export const provisionalAccessNames = {
     {scope: warehouseExistingNetworkReadScope, label: warehouseExistingNetworkReadLabel, grant: 'مشاهدهٔ انبارهای پیشین بدون اختیار گردش', roles: [materialsKeeperRole], holders: 'usr-ghavamzadeh پس از انتقال نقش'},
     {scope: warehousePackingLegacyMovementScope, label: warehousePackingLegacyMovementLabel, grant: 'ثبت ورود، خروج و برگشت دستی PACKING', roles: [materialsKeeperRole], holders: 'usr-ghavamzadeh پس از انتقال نقش'},
     {scope: warehousePackingAccessAdminScope, label: warehousePackingAccessAdminLabel, grant: 'تنظیم دسترسی کاربران دیگر در PACKING و WH-PACK', roles: [materialsKeeperRole], holders: 'usr-ghavamzadeh پس از انتقال نقش'},
+    {scope: warehouseCatalogIdentityEditScope, label: warehouseCatalogIdentityEditLabel, grant: 'ثبت نگاشت و دسته‌بندی مصوب شناسنامهٔ فعال در همان فرم ثبت نگاشت', roles: [materialsKeeperRole], holders: 'usr-ghavamzadeh پس از انتقال نقش'},
     {scope: packagingCustodyScope, label: 'مسئولیت دریافت بسته‌بندی', grant: 'مسئولیت WH-PACK و PACKING', roles: [packagingKeeperRole], holders: 'usr-danesh پس از انتقال نقش'},
     {scope: assemblyCustodyScope, label: assemblyCustodyLabel, grant: 'مسئولیت WH-ASSEMBLY', roles: [assemblyCustodyRole], holders: 'usr-yazdan (عنوان نقش عوض نمی‌شود)'},
   ],
