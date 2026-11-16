@@ -4,6 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync,readdirSync} from 'node:fs';
 import ts from 'typescript';
 import {loadWorkbench,workbenchPeriod} from '../app/lib/workbench-data.mjs';
+import {materialsKeeperRole} from '../app/lib/jk4-access-names.mjs';
 import {workbenchTarget,workbenchShortcuts,workbenchDisplayDate} from '../app/lib/workbench-navigation.mjs';
 
 const root=new URL('../',import.meta.url),now=new Date('2026-10-02T09:00:00Z');
@@ -16,7 +17,7 @@ function setup(){
   return {db,adapter,get writes(){return writes;},get queries(){return queries;}};
 }
 const can=(...permissions)=>(view,action='view')=>permissions.includes(view+':'+action);
-const user=(id,roleTitle='نقش محلی',displayName='همکار محلی')=>({id,roleTitle,displayName});
+const user=(id,roleTitle='نقش محلی',displayName='همکار محلی',stages=[])=>({id,roleTitle,displayName,permissions:stages.map(stage=>({viewId:'purchase:'+stage,canView:1,canRecord:0,canEdit:0,canApprove:0}))});
 const addPurchase=(db,id,status='pending',buyerId=['purchasing','awaiting_confirmation'].includes(status)?'usr-saghian':'')=>db.prepare("INSERT INTO purchase_requests(id,request_no,subject,status,requested_by_user_id,requested_by_name,buyer_user_id,created_at) VALUES(?,?,'قطعه',?,'LOCAL','همکار',?,'2026-10-01 10:00:00')").run(id,id,status,buyerId);
 
 test('workbench finance sums exclude cancellations while retaining original rows',async()=>{
@@ -28,7 +29,7 @@ test('workbench finance sums exclude cancellations while retaining original rows
 
 test('workbench counts all 105 pending purchases, paginates the preview and is independent of notification read state',async()=>{
   const state=setup();for(let i=0;i<105;i++)addPurchase(state.db,'P-'+String(i).padStart(3,'0'));
-  const actor=user('usr-milad-zamani'),permission=can('purchase:view','purchase:approve');
+  const actor=user('usr-milad-zamani','نقش محلی','همکار محلی',['decision']),permission=can('purchase:view','purchase:approve','purchase:decision:view');
   const first=await loadWorkbench(state.adapter,actor,permission,{now});
   assert.equal(first.totalTasks,105);assert.equal(first.groups[0].tasks.length,4);assert.equal(first.groups[0].tasks[0].id,'P-000');
   state.db.exec("INSERT INTO user_notifications(id,dedupe_key,user_id,title,target_view,is_read) VALUES('READ','purchase-approve-P-000-usr-milad-zamani','usr-milad-zamani','خرید','purchase',1)");
@@ -43,8 +44,9 @@ test('workbench counts all 105 pending purchases, paginates the preview and is i
 
 test('purchase responsibility follows the fixed accounts and action grants, not manager titles',async()=>{
   const state=setup();for(const status of ['pending','approved','purchasing','purchased','received','rejected'])addPurchase(state.db,status,status);
-  const permission=can('purchase:view','purchase:record','purchase:approve');
-  const inspect=async(id,perm=permission)=>loadWorkbench(state.adapter,user(id,'مدیر تولید'),perm,{now});
+  const permission=can('purchase:view','purchase:record','purchase:approve','purchase:decision:view','purchase:buy:view','purchase:receive:view');
+  const stages={ 'usr-saghian':['buy'],'usr-ghavamzadeh':['receive'],'usr-milad-zamani':['decision']};
+  const inspect=async(id,perm=permission)=>loadWorkbench(state.adapter,user(id,'مدیر تولید','همکار محلی',stages[id]||[]),perm,{now});
   assert.equal((await inspect('usr-abdoli')).totalTasks,0);
   assert.equal((await inspect('usr-saghian')).totalTasks,2);
   assert.deepEqual((await inspect('usr-saghian')).groups[0].tasks.map(task=>task.status).sort(),['approved','purchasing']);
@@ -54,9 +56,9 @@ test('purchase responsibility follows the fixed accounts and action grants, not 
   state.db.close();
 });
 test('purchase under review remains manager actionable with its own status and never enters buyer or receiver queues',async()=>{
- const state=setup();addPurchase(state.db,'REVIEW','under_review');const permission=can('purchase:view','purchase:record','purchase:approve');
- try{const result=await loadWorkbench(state.adapter,user('usr-milad-zamani'),permission,{now});assert.equal(result.totalTasks,1);assert.equal(result.groups[0].tasks[0].status,'under_review');
- for(const actor of ['usr-saghian','usr-ghavamzadeh','OTHER'])assert.equal((await loadWorkbench(state.adapter,user(actor),permission,{now})).totalTasks,0);
+ const state=setup();addPurchase(state.db,'REVIEW','under_review');const permission=can('purchase:view','purchase:record','purchase:approve','purchase:decision:view','purchase:buy:view','purchase:receive:view');
+ try{const result=await loadWorkbench(state.adapter,user('usr-milad-zamani','نقش محلی','همکار محلی',['decision']),permission,{now});assert.equal(result.totalTasks,1);assert.equal(result.groups[0].tasks[0].status,'under_review');
+ for(const actor of ['usr-saghian','usr-ghavamzadeh','OTHER'])assert.equal((await loadWorkbench(state.adapter,user(actor,'نقش محلی','همکار محلی',{'usr-saghian':['buy'],'usr-ghavamzadeh':['receive']}[actor]||[]),permission,{now})).totalTasks,0);
  }finally{state.db.close();}
 });
 test('equivalent purchase buyer grants show unassigned work and only their own existing assignment',async()=>{
@@ -71,16 +73,17 @@ test('equivalent purchase buyer grants show unassigned work and only their own e
  }finally{s.db.close();}
 });
 
-test('warehouse work is scoped to active warehouses with action and view grants',async()=>{
+test('warehouse work for the renamed materials keeper follows active warehouse action and view grants',async()=>{
   const state=setup();state.db.exec("INSERT INTO warehouses(id,code,name,keeper_user_id) VALUES('W1','W1','انبار یک','SELF'),('W2','W2','انبار دو','OTHER'),('W3','W3','انبار سه','OTHER')");
   const insert=state.db.prepare("INSERT INTO warehouse_transfers(id,transfer_no,source_warehouse_id,target_warehouse_id,item_id,item_name,unit,quantity,requested_by_user_id,requested_by_name,status,qc_status) VALUES(?,?,?,'W2','I','قطعه','عدد',1,'LOCAL','همکار',?,?)");
   insert.run('OWN','OWN','W1','requested','pending');insert.run('OTHER','OTHER','W2','requested','pending');insert.run('ACCESS','ACCESS','W3','requested','pending');
   state.db.exec("INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view,can_approve) VALUES('A','W3','SELF',1,1)");
-  let result=await loadWorkbench(state.adapter,user('SELF'),can('transfer:view'),{now});assert.equal(result.totalTasks,0);
-  result=await loadWorkbench(state.adapter,user('SELF'),can('transfer:view','transfer:approve'),{now});assert.equal(result.totalTasks,2);
+  const actor=user('SELF',materialsKeeperRole);
+  let result=await loadWorkbench(state.adapter,actor,can('transfer:view'),{now});assert.equal(result.totalTasks,0);
+  result=await loadWorkbench(state.adapter,actor,can('transfer:view','transfer:approve'),{now});assert.equal(result.totalTasks,2);
   assert.deepEqual(result.groups.find(group=>group.id==='transfer-dispatch').tasks.map(task=>task.id).sort(),['ACCESS','OWN']);
   state.db.exec("UPDATE warehouse_user_access SET can_view=0 WHERE id='A'");
-  assert.equal((await loadWorkbench(state.adapter,user('SELF'),can('transfer:view','transfer:approve'),{now})).totalTasks,1);
+  assert.equal((await loadWorkbench(state.adapter,actor,can('transfer:view','transfer:approve'),{now})).totalTasks,1);
   assert.equal(state.writes,0);state.db.close();
 });
 
@@ -217,12 +220,12 @@ test('cleanroom warehouse workbench receipt and dispatch reject global keeper by
  }finally{state.db.close();}
 });
 
-test('manual buyer confirmation-wait remains in buyer follow-up without entering manager approvals',async()=>{const s=setup();try{addPurchase(s.db,'WAIT','awaiting_confirmation');addPurchase(s.db,'BUY','purchasing');const buyer=await loadWorkbench(s.adapter,user('usr-saghian'),can('purchase:view','purchase:record'),{now});assert.deepEqual(buyer.groups.flatMap(g=>g.tasks.map(t=>t.id)).sort(),['BUY','WAIT']);const manager=await loadWorkbench(s.adapter,user('usr-milad-zamani'),can('purchase:view','purchase:approve'),{now});assert.equal(manager.totalTasks,0);assert.equal(s.writes,0);}finally{s.db.close();}});
+test('manual buyer confirmation-wait remains in buyer follow-up without entering manager approvals',async()=>{const s=setup();try{addPurchase(s.db,'WAIT','awaiting_confirmation');addPurchase(s.db,'BUY','purchasing');const buyer=await loadWorkbench(s.adapter,user('usr-saghian','نقش محلی','همکار محلی',['buy']),can('purchase:view','purchase:record','purchase:buy:view'),{now});assert.deepEqual(buyer.groups.flatMap(g=>g.tasks.map(t=>t.id)).sort(),['BUY','WAIT']);const manager=await loadWorkbench(s.adapter,user('usr-milad-zamani','نقش محلی','همکار محلی',['decision']),can('purchase:view','purchase:approve','purchase:decision:view'),{now});assert.equal(manager.totalTasks,0);assert.equal(s.writes,0);}finally{s.db.close();}});
 
 
 test('dashboard task and metric sources fail independently without cross-part reads',async()=>{
  const state=setup();addPurchase(state.db,'P');
- const actor=user('usr-milad-zamani'),permission=can('purchase:view','purchase:approve','finance:view');
+ const actor=user('usr-milad-zamani','نقش محلی','همکار محلی',['decision']),permission=can('purchase:view','purchase:approve','purchase:decision:view','finance:view');
  const original=state.adapter.prepare;
  state.adapter.prepare=function(sql){if(sql.includes('FROM finance_transactions f'))throw new Error('metric source offline');return original(sql);};
  try{

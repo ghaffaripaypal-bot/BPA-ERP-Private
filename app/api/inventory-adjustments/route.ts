@@ -4,6 +4,7 @@ import {warehouseActionScope} from '../../../db/warehouse-access';
 import {beginOperation,operationErrorResponse} from '../../lib/operation-guard.mjs';
 import {previewInventoryAdjustment,prepareInventoryAdjustment,readInventoryAdjustment,InventoryAdjustmentError} from '../../lib/manual-inventory-adjustment.mjs';
 import {isStockTransactionConflict} from '../../lib/stock-transaction-guard.mjs';
+import {existingWarehouseReadIds} from '../../lib/warehouse-settings.mjs';
 
 async function canAdjust(db:D1Database,user:AuthUser,warehouseId:string){
  if(!await hasRolePermission(user,'inventory-counts','approve')||!await warehouseActionScope(db,user,warehouseId,'approve'))return false;
@@ -27,7 +28,8 @@ export async function GET(request:Request){
   const user=await requireSessionUser(request);await requireRolePermission(user,'inventory-counts','view');const db=getRuntimeD1();
   const rows=await db.prepare('SELECT id,name FROM warehouses WHERE is_active=1 ORDER BY name').all<{id:string;name:string}>();
   const warehouses=[];
-  for(const row of rows.results)if(await warehouseActionScope(db,user,row.id,'view'))warehouses.push({...row,canAdjust:await canAdjust(db,user,row.id)});
+  const historical=existingWarehouseReadIds(user);
+  for(const row of rows.results)if(historical.includes(row.id)||await warehouseActionScope(db,user,row.id,'view'))warehouses.push({...row,canAdjust:await canAdjust(db,user,row.id)});
   if(!warehouses.length)return Response.json({warehouses:[],items:[]});
   const items=await db.prepare(`SELECT i.id,i.warehouse_id warehouseId,i.catalog_item_id catalogItemId,c.code,c.name itemName,i.unit,i.current_qty currentQuantity,i.lot_number lotNumber,i.supplier
    FROM inventory_items i JOIN inventory_catalog c ON c.id=i.catalog_item_id WHERE c.is_active=1 AND trim(c.code)<>'' AND i.unit=c.base_unit AND i.warehouse_id IN (${warehouses.map(()=>'?').join(',')}) ORDER BY c.code,i.lot_number,i.id`).bind(...warehouses.map(w=>w.id)).all();

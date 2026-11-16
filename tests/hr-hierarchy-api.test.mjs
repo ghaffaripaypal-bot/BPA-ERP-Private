@@ -25,6 +25,28 @@ const work=(personnelId,extra={})=>({action:'save-work',personnelId,workType:'ov
 const leave=personnelId=>({action:'save-leave',personnelId,leaveType:'daily',leaveCategory:'annual',leaveDate:'1405/07/20'});
 const setActor=id=>{actor={id,displayName:'نام جعلی رستمی',roleTitle:'مدیر'};};
 const snapshot=()=>JSON.stringify([db.prepare('SELECT * FROM personnel_work_records ORDER BY id').all(),db.prepare('SELECT * FROM audit_events ORDER BY id').all(),db.prepare('SELECT * FROM user_notifications ORDER BY id').all()]);
+test('same factory HR grants allow direct final registration outside a personal team',async()=>{
+ await fixture();
+ for(const [index,id] of ['FACTORY-1','FACTORY-2'].entries()){
+  setActor(id);
+  actor.permissions=[{viewId:'leave',canView:1,canRecord:1,canApprove:1},{viewId:'leave:manage-all',canView:1}];
+  const leaves=await(await get('leaves')).json();
+  assert.equal(leaves.leaveWriteScope.all,true);
+  assert.equal(leaves.canManageLeaveEntitlements,false);
+  assert.equal(leaves.permissions.canEditLeaves,false);
+  assert.equal((await post({...leave('FOREIGN'),leaveDate:index?'1405/07/21':'1405/07/20'})).status,200);
+  for(const workType of ['overtime','mission'])assert.equal((await post(work('FOREIGN',{workType}))).status,200);
+ }
+ assert.equal(db.prepare("SELECT count(*) n FROM personnel_work_records WHERE personnel_id='FOREIGN'").get().n,4);
+ actor.permissions.find(row=>row.viewId==='leave').canApprove=0;
+ const readOnly=await(await get('work')).json();assert.equal(readOnly.permissions.canRecord,false);
+ assert.equal(readOnly.personnel.some(person=>person.id==='FOREIGN'),true);
+ assert.equal((await post(work('FOREIGN',{workType:'mission'}))).status,403);
+ setActor('unrelated');
+ const before=snapshot();
+ assert.equal((await post(work('FOREIGN'))).status,403);
+ assert.equal(snapshot(),before);
+});
 async function fixture(){
  db?.close();db=new DatabaseSync(':memory:');beforeBatch=null;financialGrant=false;leaveGrant=true;setActor(manager);
  for(const file of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.+\.sql$/.test(f)).sort())db.exec(readFileSync(new URL('drizzle/'+file,root),'utf8'));

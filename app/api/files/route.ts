@@ -4,6 +4,7 @@ import { purchaseReadScope } from "../../../db/purchase-access";
 import { getD1 } from "../../../db";
 import {ownsBackground} from "../../lib/appearance.mjs";
 import {DAILY_REPORT_RECIPIENT,DAILY_REPORT_COPY_RECIPIENT,dailyReportCopyReceipt} from '../../lib/daily-work-report.mjs';
+import {canReceiveAllDailyReports} from '../../lib/daily-report-recipient.mjs';
 import {ensureDailyReportSchema} from '../../../db/daily-work-reports';
 import {resolveSterileWarehouseAccess} from '../../lib/sterile-case.mjs';
 
@@ -91,11 +92,12 @@ export async function GET(request: Request) {
     } else if(metadata.kind==='daily-report'&&key.startsWith('attachments/daily-report/')) {
       await requireRolePermission(user,'daily-reports','view');
       if(metadata.ownerUserId!==user.id){
-        if(user.id!==DAILY_REPORT_RECIPIENT&&user.id!==DAILY_REPORT_COPY_RECIPIENT)return Response.json({error:'به این گزارش دسترسی ندارید.'},{status:403});
+        const receiveAll=canReceiveAllDailyReports(user);
+        if(user.id!==DAILY_REPORT_RECIPIENT&&user.id!==DAILY_REPORT_COPY_RECIPIENT&&!receiveAll)return Response.json({error:'به این گزارش دسترسی ندارید.'},{status:403});
         const db=getD1();await ensureDailyReportSchema(db);
-        const scope=user.id===DAILY_REPORT_COPY_RECIPIENT?dailyReportCopyReceipt:'recipient_user_id=?';
+        const scope=user.id===DAILY_REPORT_COPY_RECIPIENT&&!receiveAll?dailyReportCopyReceipt:'recipient_user_id=?';
         const linked=await db.prepare(`SELECT id FROM daily_work_reports WHERE ${scope} AND status='submitted'
-          AND EXISTS(SELECT 1 FROM json_each(attachments) f WHERE json_extract(f.value,'$.data')=?) LIMIT 1`).bind(user.id,`r2:${key}`).first();
+          AND EXISTS(SELECT 1 FROM json_each(attachments) f WHERE json_extract(f.value,'$.data')=?) LIMIT 1`).bind(receiveAll?DAILY_REPORT_RECIPIENT:user.id,`r2:${key}`).first();
         if(!linked)return Response.json({error:'این پیوست هنوز در گزارش ارسالی قرار ندارد.'},{status:403});
       }
     } else if (metadata.kind === "purchase" && key.startsWith('attachments/purchase/')) {

@@ -1,6 +1,8 @@
 import { getRuntimeD1, RUNTIME_SCHEMA_MISSING, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import { AuthUser, isProductionManager, requireSessionUser } from "../../../db/auth";
 import { isQaOwner } from "../../lib/qa-role.mjs";
+import { isFactoryManager } from "../../lib/system-access.mjs";
+import { permissionAllows } from "../../lib/access-policy.mjs";
 
 const ncrFields = `SELECT n.id, n.ncr_no as ncrNo, n.inspection_id as inspectionId,
   n.source_release_id as sourceReleaseId, n.product_name as productName, n.lot_number as lotNumber,
@@ -11,7 +13,7 @@ const ncrFields = `SELECT n.id, n.ncr_no as ncrNo, n.inspection_id as inspection
   n.closed_by_name as closedByName, n.closed_at as closedAt FROM quality_nonconformities n`;
 
 function canView(user: AuthUser) {
-  return isProductionManager(user) || /QC|سرپرست تولید|کمک.?سرپرست تولید|تزریق|انبار/.test(user.roleTitle);
+  return isProductionManager(user) || (isFactoryManager(user)&&permissionAllows(user,'nonconformities','view')) || /QC|سرپرست تولید|کمک.?سرپرست تولید|تزریق|انبار/.test(user.roleTitle);
 }
 function canDisposition(user: AuthUser) { return user.roleTitle.includes("سرپرست QC") || isQaOwner(user); }
 function canCompleteRework(user: AuthUser, assignedToUserId: string) {

@@ -2,6 +2,7 @@ import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { scopedApiPrincipal, type ApiPrincipal, type ApiReadScope } from "../../../db/api-v1-auth";
 import { permissionsForUser } from "../../../db/auth";
 import { permissionAllows } from "../../lib/access-policy.mjs";
+import { existingWarehouseReadIds } from "../../lib/warehouse-settings.mjs";
 import { apiStorage, recordApiRequest, takeApiLease, type ApiRequestEvent } from "./_phase1-policy";
 import { phase2Resources, purchaseHistory } from "./_phase2-resources";
 import { phase3Resources } from "./_phase3-resources";
@@ -10,7 +11,7 @@ import { resourcePredicate } from "./_source-policy";
 export type Resource = {
   table: string | ((principal: ApiPrincipal, values: unknown[], url: URL) => string); fields: string[]; scope: ApiReadScope; views: string[];
   warehouses?: string[]; filters?: Record<string, string>; date?: string; catalog?: boolean;
-  allow?: (principal: ApiPrincipal) => boolean;
+  allow?: (principal: ApiPrincipal, access?: {id:string,roleTitle:string,permissions:unknown[],accessResolved?:boolean}) => boolean;
   rowScope?: (principal: ApiPrincipal, values: unknown[]) => string;
   project?: (row: Record<string, unknown>) => Record<string, unknown>;
   parentColumn?: string;
@@ -41,14 +42,18 @@ async function permit(principal: ApiPrincipal, resource: Resource) {
   const required = [resource, ...(resource.sources ?? [])];
   for (const source of required) {
     if (!principal.scopes.includes(source.scope)) throw new ApiError(403, "SCOPE_DENIED");
-    if (source.allow && !source.allow(principal)) throw new ApiError(403, "ROLE_PERMISSION_DENIED");
   }
   const views = [...new Set(required.flatMap((source) => source.views))];
   // Resolve once per request, using the same current grants and account policy
   // as session reads. A previously issued key loses access after a personal denial.
   const user = { id: principal.userId, displayName: principal.displayName, roleTitle: principal.roleTitle };
   const permissions = await permissionsForUser(user, undefined, true, false);
-  if (views.some((view) => !permissionAllows({ ...user, permissions }, view, "view"))) throw new ApiError(403, "ROLE_PERMISSION_DENIED");
+  const access = { ...user, permissions, accessResolved: true as const };
+  if (views.some((view) => !permissionAllows(access, view, "view"))) throw new ApiError(403, "ROLE_PERMISSION_DENIED");
+  for (const source of required) {
+    if (source.allow && !source.allow(principal, access)) throw new ApiError(403, "ROLE_PERMISSION_DENIED");
+  }
+  return { ...principal, existingWarehouseReadIds: existingWarehouseReadIds(access) };
 }
 
 function queryOptions(url: URL, resource: Resource, extra: string[] = []) {
@@ -143,7 +148,7 @@ export async function phase1Request(request: Request): Promise<Response> {
     } else {
       if (request.method !== "GET") throw new ApiError(405, "METHOD_NOT_ALLOWED");
       if (!resource) throw new ApiError(404, "NOT_FOUND");
-      await permit(principal, isNeeds ? { ...resource, views: ["bom", "material-needs"] } : resource);
+      const reader = await permit(principal, isNeeds ? { ...resource, views: ["bom", "material-needs"] } : resource);
       let body;
       if (isNeeds) {
         queryOptions(url, bomLines, ["bomRevisionId", "targetCount"]);
@@ -151,7 +156,7 @@ export async function phase1Request(request: Request): Promise<Response> {
         const targetCount = Number(url.searchParams.get("targetCount"));
         if (!revisionId || !Number.isSafeInteger(targetCount) || targetCount <= 0 || targetCount > 1_000_000_000) throw new ApiError(400, "REVISION_AND_TARGET_REQUIRED");
         await requireRevision(revisionId);
-        body = await readRows(url, principal, bomLines, undefined, revisionId, ["bomRevisionId", "targetCount"]);
+        body = await readRows(url, reader, bomLines, undefined, revisionId, ["bomRevisionId", "targetCount"]);
         body = { ...body, data: (body.data as Record<string, unknown>[]).map((line) => {
           const perUnitQty = bomQuantity(line.quantity, line.unit);
           const reason = perUnitQty === null ? "INVALID_BOM_QUANTITY" : !String(line.unit ?? "").trim() ? "MISSING_UNIT" : null;
@@ -162,11 +167,11 @@ export async function phase1Request(request: Request): Promise<Response> {
           queryOptions(url, resource);
           const parentUrl = new URL(url);
           parentUrl.search = "";
-          await readRows(parentUrl, principal, phase2Resources["purchase-requests"], parts[1]);
+          await readRows(parentUrl, reader, phase2Resources["purchase-requests"], parts[1]);
         }
         if (isLines) await requireRevision(parts[1]);
         const id = section ? (isSettingsDetail ? parts[2] : undefined) : !isLines && parts.length === 2 ? parts[1] : undefined;
-        body = await readRows(url, principal, resource, id, isLines || isHistory ? parts[1] : undefined);
+        body = await readRows(url, reader, resource, id, isLines || isHistory ? parts[1] : undefined);
       }
       response = Response.json(body);
     }

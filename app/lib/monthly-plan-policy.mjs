@@ -1,10 +1,15 @@
-// Parent monthly plans are confidential regardless of configurable role grants.
+import {monthlyPlanScope,permissionAllows} from './access-policy.mjs';
+
+export {monthlyPlanScope};
+
 export function canReadMonthlyPlan(user) {
-  return ['usr-milad-zamani', 'usr-abdoli'].includes(user?.id);
+  return permissionAllows(user, monthlyPlanScope, 'view');
 }
+
 export function canManageMonthlyPlan(user) {
-  return user?.id === 'usr-milad-zamani';
+  return permissionAllows(user, monthlyPlanScope, 'record');
 }
+
 export function monthlyPlanPermission(user, action = 'view') {
   return action === 'view' ? canReadMonthlyPlan(user) : canManageMonthlyPlan(user);
 }

@@ -390,7 +390,11 @@ export function WarehouseView({
   const activeWarehouses = warehouses.filter((warehouse) =>
     Boolean(warehouse.isActive),
   );
-  const recordWarehouses = activeWarehouses.filter(w => permissions.recordWarehouseIds?.includes(w.id));
+  const recordWarehouses = activeWarehouses.filter(w => permissions.recordWarehouseIds?.includes(w.id)
+    || ((movementType==='in'||movementType==='out') && permissions.packingMovementWarehouseIds?.includes(w.id)));
+  const canManageWarehouse = (id: string) => permissions.canManage && (permissions.settingsIds?.includes(id) ?? true);
+  const canManageCatalog = (id: string) => permissions.canManage && (permissions.catalogIds?.includes(id) ?? true);
+  const accessWarehouses = permissions.canReadAccess ? activeWarehouses : activeWarehouses.filter(w => canManageWarehouse(w.id) && (!permissions.settingsIds || w.keeperUserId===currentUser.id));
   useEffect(()=>{setIncludeNewWarehouseItem(false);},[selectedWarehouseId]);
   const editingWarehouse =
     warehouses.find((warehouse) => warehouse.id === editingWarehouseId) || null;
@@ -486,6 +490,10 @@ export function WarehouseView({
     count_adjustment_out: "اصلاح کاهشی انبارگردانی",
   };
   const [accessWarehouseId, setAccessWarehouseId] = useDraftState("warehouse:access","warehouseId","");
+  const canManageAccess = permissionAllows(currentUser,'warehouse:access','edit') &&
+    (permissions.accessManageIds?.includes(accessWarehouseId) ??
+      (canManageWarehouse(accessWarehouseId) && (!permissions.settingsIds || accessWarehouses.find(w=>w.id===accessWarehouseId)?.keeperUserId===currentUser.id)));
+  const canRevokeAccess = permissionAllows(currentUser,'warehouse:access','delete');
   const [accessUserId, setAccessUserId] = useDraftState("warehouse:access","userId","");
   const [accessLevel, setAccessLevel] = useDraftState("warehouse:access","level","view");
 
@@ -526,6 +534,7 @@ export function WarehouseView({
   const selectableAccessUsers = users.filter(
     (person) =>
       Boolean(person.isActive) &&
+      (!permissions.accessManageIds || (person.id!==currentUser.id && person.id!==selectedAccessWarehouse?.keeperUserId)) &&
       (person.id === accessUserId || !accessUserIds.has(person.id)),
   );
   const accessLevelLabel = (access: WarehouseAccess) =>
@@ -1476,14 +1485,15 @@ export function WarehouseView({
                             <button
                               type="button"
                               className="row-edit"
-                              disabled={!permissions.canManage}
+                              disabled={!canManageWarehouse(warehouse.id)}
                               onClick={() =>
                                 setEditingWarehouseId(warehouse.id)
                               }
                             >
                               انتخاب / ویرایش
                             </button>
-                            {permissions.canManage && Boolean(warehouse.isActive) && (
+                            {canManageWarehouse(warehouse.id) && permissionAllows(currentUser,'warehouse:define','delete') &&
+                              (!permissions.settingsIds || warehouse.keeperUserId===currentUser.id) && Boolean(warehouse.isActive) && (
                               <button
                                 type="button"
                                 className="row-delete"
@@ -1613,7 +1623,7 @@ export function WarehouseView({
                   }
                 >
                   <option value="">انتخاب انبار</option>
-                {activeWarehouses.map((warehouse) => (
+                {activeWarehouses.filter(w => permissions.importWarehouseIds?.includes(w.id) ?? true).map((warehouse) => (
                     <option key={warehouse.id} value={warehouse.id}>
                       {warehouse.name}
                     </option>
@@ -1730,7 +1740,7 @@ export function WarehouseView({
           </DraftForm>}
         </div>
       )}
-      {activeSection === "access" && permissions.canManage && (
+      {activeSection === "access" && (permissions.canReadAccess || permissions.canManage) && (
         <article className="panel warehouse-form warehouse-history warehouse-access-card">
           <div className="panel-head">
             <div>
@@ -1756,7 +1766,7 @@ export function WarehouseView({
                 }}
               >
                 <option value="">انتخاب انبار</option>
-                {activeWarehouses.map((warehouse) => (
+                {accessWarehouses.map((warehouse) => (
                   <option key={warehouse.id} value={warehouse.id}>
                     {warehouse.name} · {warehouse.code}
                   </option>
@@ -1774,7 +1784,7 @@ export function WarehouseView({
               </small>
             </div>
           </div>
-          <DraftForm draftId="warehouse:access" className="fields four" onSubmit={saveAccess}>
+          {canManageAccess && <DraftForm draftId="warehouse:access" className="fields four" onSubmit={saveAccess}>
             <label>
               افزودن کاربر
               <select
@@ -1815,7 +1825,7 @@ export function WarehouseView({
                 {accessUserId ? "ذخیره تغییر سطح" : "افزودن دسترسی"}
               </button>
             </div>
-          </DraftForm>
+          </DraftForm>}
           <div className="responsive-table">
             <SortableTable>
               <thead>
@@ -1839,7 +1849,7 @@ export function WarehouseView({
                       <span className="badge green">دامنه انبار؛ تابع مجوز نقش</span>
                     </td>
                     <td>از فرم مدیریت انبار</td>
-                    <td>برای تغییر، انبار را ویرایش کنید</td>
+                    <td>{canManageAccess?'برای تغییر، انبار را ویرایش کنید':'فقط مشاهده'}</td>
                   </tr>
                 )}
                 {accessRowsForWarehouse
@@ -1866,7 +1876,7 @@ export function WarehouseView({
                         </td>
                         <td>{displayDigits(formatJalaliDateTime(access.updatedAt || ""))}</td>
                         <td>
-                          <div className="row-actions">
+                          {canManageAccess && (!permissions.accessManageIds || access.userId!==currentUser.id) ? <div className="row-actions">
                             <button
                               type="button"
                               className="row-edit"
@@ -1874,14 +1884,14 @@ export function WarehouseView({
                             >
                               ویرایش
                             </button>
-                            <button
+                            {canRevokeAccess && <button
                               type="button"
                               className="row-delete"
                               onClick={() => void removeAccess(access)}
                             >
                               لغو دسترسی
-                            </button>
-                          </div>
+                            </button>}
+                          </div> : 'فقط مشاهده'}
                         </td>
                       </tr>
                     );
@@ -1901,7 +1911,7 @@ export function WarehouseView({
       )}
       {activeSection === "catalog" && (permissions.canManage || permissions.canCreate) && (
         <>
-        {permissionAllows(currentUser,'warehouse:catalog','view')&&(currentUser.id==='usr-milad-zamani'||/مدیر تولید|مدیر کل|ادمین سیستم|سرپرست انبارها/.test(currentUser.roleTitle))&&<CatalogIdentityPanel onClassified={(id,category)=>onChanged({catalogItems:catalogItems.map(item=>item.id===id?{...item,category}:item),items:items.map(item=>item.catalogItemId===id?{...item,itemCategory:category}:item)})}/>}
+        {permissionAllows(currentUser,'warehouse:catalog','view')&&(permissions.canManage||currentUser.id==='usr-milad-zamani'||/مدیر تولید|مدیر کل|ادمین سیستم|سرپرست انبارها/.test(currentUser.roleTitle))&&<CatalogIdentityPanel onClassified={(id,category)=>onChanged({catalogItems:catalogItems.map(item=>item.id===id?{...item,category}:item),items:items.map(item=>item.catalogItemId===id?{...item,itemCategory:category}:item)})}/>}
         <article className="panel warehouse-catalog-panel">
           <div className="panel-head">
             <div>
@@ -2007,7 +2017,7 @@ export function WarehouseView({
                           <button
                             type="button"
                             className="row-edit"
-                            disabled={!permissions.canManage}
+                            disabled={!canManageCatalog(item.id)}
                             onClick={() => void editCatalogItem(item)}
                           >
                             ویرایش
@@ -2019,7 +2029,7 @@ export function WarehouseView({
                                 ? "row-delete"
                                 : "secondary small-action"
                             }
-                            disabled={!permissions.canManage}
+                            disabled={!canManageCatalog(item.id) || (Boolean(item.isActive)&&!permissionAllows(currentUser,'warehouse:catalog','delete'))}
                             onClick={() => void toggleCatalogItem(item)}
                           >
                             {item.isActive ? "غیرفعال" : "فعال"}
@@ -2552,6 +2562,7 @@ export function WarehouseView({
                           <button
                             type="button"
                             className="row-edit"
+                            disabled={!canManageWarehouse(item.warehouseId)}
                             onClick={() => void setReorder(item)}
                           >
                             تنظیم

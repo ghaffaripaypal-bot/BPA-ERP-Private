@@ -8,6 +8,7 @@ import { AuthUser, isProductionManager, requireRolePermission, requireSessionUse
 import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
 import {qcStockMovementGuard,qcMovementErrorResponse} from '../../lib/qc-receipt-policy.mjs';
 import {injectionOutputGenericStockGuard,InjectionOutputError} from '../../lib/injection-output-stock.mjs';
+import {existingWarehouseReadIds} from '../../lib/warehouse-settings.mjs';
 
 const transferFields = `SELECT t.id, t.transfer_no as transferNo, t.status, t.source_warehouse_id as sourceWarehouseId,
   t.target_warehouse_id as targetWarehouseId, t.item_id as itemId, t.item_name as itemName, t.unit, t.quantity,
@@ -84,17 +85,19 @@ async function markPurchaseCustody(d1:D1Database,rows:Record<string,unknown>[]){
 }
 
 async function visibleTransfers(d1: D1Database, user: AuthUser) {
-  const allowed = `SELECT w.id FROM warehouses w LEFT JOIN warehouse_user_access a ON a.warehouse_id = w.id AND a.user_id = ? WHERE w.keeper_user_id = ? OR a.can_view = 1`;
+  const historical = existingWarehouseReadIds(user);
+  const allowed = `SELECT w.id FROM warehouses w LEFT JOIN warehouse_user_access a ON a.warehouse_id = w.id AND a.user_id = ? WHERE w.keeper_user_id = ? OR a.can_view = 1${historical.length ? ` OR w.id IN (${historical.map(()=>'?').join(',')})` : ''}`;
   const result = await d1.prepare(`${transferFields} WHERE ? = 1 OR t.source_warehouse_id IN (${allowed}) OR t.target_warehouse_id IN (${allowed}) ORDER BY t.requested_at DESC LIMIT 200`)
-    .bind(Number(isManager(user) || await hasRolePermission(user, "qc-inspections", "view")), user.id, user.id, user.id, user.id).all();
+    .bind(Number(isManager(user) || await hasRolePermission(user, "qc-inspections", "view")), user.id, user.id, ...historical, user.id, user.id, ...historical).all();
   return markPurchaseCustody(d1,result.results);
 }
 
 async function pagedVisibleTransfers(d1: D1Database, user: AuthUser, cursor: [string,string] | null, pageSize: number) {
-  const allowed = `SELECT w.id FROM warehouses w LEFT JOIN warehouse_user_access a ON a.warehouse_id = w.id AND a.user_id = ? WHERE w.keeper_user_id = ? OR a.can_view = 1`;
+  const historical = existingWarehouseReadIds(user);
+  const allowed = `SELECT w.id FROM warehouses w LEFT JOIN warehouse_user_access a ON a.warehouse_id = w.id AND a.user_id = ? WHERE w.keeper_user_id = ? OR a.can_view = 1${historical.length ? ` OR w.id IN (${historical.map(()=>'?').join(',')})` : ''}`;
   // Keep the entire access expression grouped before adding the cursor predicate.
   const scope = `(? = 1 OR t.source_warehouse_id IN (${allowed}) OR t.target_warehouse_id IN (${allowed}))`;
-  const values: (string | number)[] = [Number(isManager(user) || await hasRolePermission(user,"qc-inspections","view")),user.id,user.id,user.id,user.id];
+  const values: (string | number)[] = [Number(isManager(user) || await hasRolePermission(user,"qc-inspections","view")),user.id,user.id,...historical,user.id,user.id,...historical];
   const cursorFilter = cursor ? " AND (t.requested_at < ? OR (t.requested_at = ? AND t.id < ?))" : "";
   if (cursor) values.push(cursor[0],cursor[0],cursor[1]);
   const result = await d1.prepare(`${transferFields} WHERE ${scope}${cursorFilter} ORDER BY t.requested_at DESC, t.id DESC LIMIT ?`)

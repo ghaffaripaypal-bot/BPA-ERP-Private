@@ -9,6 +9,7 @@ import {DatabaseSync} from 'node:sqlite';
 import vm from 'node:vm';
 import ts from 'typescript';
 import * as helpers from '../app/lib/daily-work-report.mjs';
+import * as recipients from '../app/lib/daily-report-recipient.mjs';
 import * as hashes from '../app/lib/operation-payload.mjs';
 import {assignmentRecordIdFromNotificationKey} from '../app/lib/notification-target.mjs';
 import * as sterileCase from '../app/lib/sterile-case.mjs';
@@ -19,12 +20,13 @@ const root=new URL('../',import.meta.url);
 function module(path,mocks){const source=ts.transpileModule(readFileSync(new URL(path,root),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;const m={exports:{}};vm.runInNewContext(source,{module:m,exports:m.exports,require:id=>{if(!(id in mocks))throw Error('Unexpected import '+id);return mocks[id];},crypto,Request,Response,Headers,Date:FixtureDate,URL,Error,console,TextEncoder,Uint8Array});return m.exports;}
 function fixture(){
  const db=new DatabaseSync(':memory:');db.exec(`CREATE TABLE factory_users(id TEXT PRIMARY KEY,display_name TEXT,role_title TEXT,is_active INTEGER,mobile TEXT);INSERT INTO factory_users VALUES('usr-a','کاربر الف','QC',1,'09120000001'),('usr-b','کاربر ب','انبار',1,'09120000002'),('usr-milad-zamani','زمانی','مدیر',1,'09120000003'),('inactive','غیرفعال','',0,'09120000004')`);
+ db.exec('CREATE TABLE role_permissions(role_title TEXT,view_id TEXT,can_view INTEGER); CREATE TABLE user_permission_overrides(user_id TEXT,view_id TEXT,can_view INTEGER)');
  let hook=null,deny=false,approveDenied=false,user={id:'usr-a',displayName:'کاربر الف',roleTitle:'QC'};
  const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)||null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){return {meta:{changes:db.prepare(sql).run(...args).changes}};},execute(){return {meta:{changes:db.prepare(sql).run(...args).changes}};}};},async batch(stmts){if(hook&&stmts.some(s=>/^INSERT(?: OR IGNORE)? INTO (daily_work_reports|daily_report_reviews|daily_report_review_receipts)/.test(s.sql))){const run=hook;hook=null;run();}db.exec('BEGIN');try{const out=stmts.map(s=>s.execute());db.exec('COMMIT');return out;}catch(e){db.exec('ROLLBACK');throw e;}}};
  const files=new Map();const bucket={async head(key){return files.get(key)||null;},async get(key){const f=files.get(key);return f?{...f,body:'FILE',writeHttpMetadata(h){h.set('Content-Type','application/pdf');}}:null;},async put(key,_body,options){files.set(key,{size:100,...options});}};
  const auth={requireSessionUser:async()=>{if(!user)throw Error('AUTH_REQUIRED');return user;},requireRolePermission:async()=>{if(deny)throw Error('ROLE_PERMISSION_DENIED');},hasRolePermission:async(_u,_v,action)=>!deny&&!(action==='approve'&&approveDenied),canCreatePurchaseRequest:()=>true};
  const daily=module('db/daily-work-reports.ts',{'../app/lib/daily-work-report.mjs':fixtureHelpers,'../app/lib/daily-report-penalties.mjs':penalties});
- const mocks={'../../lib/locale-format.mjs':localeFormat,'../../lib/report-time.mjs':reportTime,'../../lib/sterile-case.mjs':sterileCase,'../../lib/report-performance.mjs':performance,'cloudflare:workers':{env:{BPA_FILES:bucket}},'../../../db':{getD1:()=>adapter},'../../../db/auth':auth,'../../../db/daily-work-reports':daily,'../../lib/daily-work-report.mjs':fixtureHelpers,'../../lib/operation-payload.mjs':hashes};
+ const mocks={'../../lib/locale-format.mjs':localeFormat,'../../lib/report-time.mjs':reportTime,'../../lib/sterile-case.mjs':sterileCase,'../../lib/report-performance.mjs':performance,'cloudflare:workers':{env:{BPA_FILES:bucket}},'../../../db':{getD1:()=>adapter},'../../../db/auth':auth,'../../../db/daily-work-reports':daily,'../../lib/daily-work-report.mjs':fixtureHelpers,'../../lib/daily-report-recipient.mjs':recipients,'../../lib/operation-payload.mjs':hashes};
  let smsCalls=[],smsResult={sent:true,provider:'test'};const reminders=module('db/daily-report-reminders.ts',{'./sms':{sendWorkflowSms:async(...args)=>{smsCalls.push(args);return smsResult;}},'./daily-work-reports':daily,'../app/lib/daily-work-report.mjs':fixtureHelpers});
  const api=module('app/api/daily-reports/route.ts',mocks);
  const fileApi=module('app/api/files/route.ts',{...mocks,'../../../db/purchase-access':{purchaseReadScope:async()=>({sql:'1',args:[]})},'../../lib/appearance.mjs':{ownsBackground:()=>false}});
@@ -32,6 +34,27 @@ function fixture(){
  const request=(body)=>new Request('http://test/api/daily-reports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  return {db,adapter,daily,reminders,smsCalls,setSmsResult:r=>{smsResult=r;},api,fileApi,files,today,base,post:body=>api.POST(request({...base,...body})),get:query=>api.GET(new Request('http://test/api/daily-reports'+(query||''))),setUser:value=>{user=value;},deny:()=>{deny=true;},denyApproval:()=>{approveDenied=true;},race:run=>{hook=run;}};
 }
+test('submitted daily reports go once to both currently granted factory recipients and retain primary ownership',async()=>{
+ const f=fixture();
+ try{
+  f.db.exec(`INSERT INTO factory_users VALUES('manager-a','مدیر الف','مدیر کارخانه',1,''),('manager-b','مدیر ب','مدیر کارخانه',1,''),('manager-denied','مدیر بدون دسترسی','مدیر کارخانه',1,''),('manager-inactive','مدیر غیرفعال','مدیر کارخانه',0,'');
+    INSERT INTO role_permissions VALUES('مدیر کارخانه','daily-reports:receive-all',1);
+    INSERT INTO user_permission_overrides VALUES('manager-denied','daily-reports',0)`);
+  const key='attachments/daily-report/factory-scope-test.pdf';
+  f.files.set(key,{size:100,customMetadata:{kind:'daily-report',ownerUserId:'usr-a'}});
+  const attachments=[{name:'scope.pdf',type:'application/pdf',size:100,data:'r2:'+key}];
+  const response=await f.post({attachments});assert.equal(response.status,200,await response.clone().text());
+  const report=(await response.json()).report;
+  assert.equal(report.recipientUserId,helpers.DAILY_REPORT_RECIPIENT);
+  assert.equal((await(await f.post({attachments})).json()).replayed,true);
+  assert.deepEqual(f.db.prepare("SELECT user_id FROM user_notifications WHERE dedupe_key LIKE 'daily-report:%' ORDER BY user_id").all().map(row=>row.user_id),['manager-a','manager-b',helpers.DAILY_REPORT_RECIPIENT]);
+  f.setUser({id:'manager-a',roleTitle:'مدیر کارخانه',permissions:[{viewId:'daily-reports',canView:1},{viewId:'daily-reports:receive-all',canView:1}]});
+  const request=new Request('http://test/api/files?key='+encodeURIComponent(key));
+  assert.equal((await f.fileApi.GET(request)).status,200);
+  f.setUser({id:'usr-b',roleTitle:'انبار'});
+  assert.equal((await f.fileApi.GET(request)).status,403);
+ }finally{f.db.close();}
+});
 test('manager approves a report and replies without creating any score, replay is safe and discussion is private',async()=>{
  const f=fixture();try{const report=(await(await f.post({})).json()).report;
  assert.equal((await f.post({action:'approve',id:report.id,requestId:'approval-no-score-0001'})).status,403);

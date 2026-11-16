@@ -1,5 +1,6 @@
 import { canReadMonthlyPlan } from "../../lib/monthly-plan-policy.mjs";
-import { legacyPurchaseStages, purchaseStageScopes } from "../../lib/access-policy.mjs";
+import { purchaseStageScopes } from "../../lib/access-policy.mjs";
+import { materialsKeeperRole } from "../../lib/jk4-access-names.mjs";
 import type { ApiPrincipal } from "../../../db/api-v1-auth";
 import type { Resource } from "./_phase1";
 
@@ -8,13 +9,12 @@ const planner = (user: ApiPrincipal) => manager(user) || /برنامه.?ریزی
 
 /** Keep the bearer API's own lifecycle projection and apply explicit stage grants. */
 function purchaseScope(user: ApiPrincipal, values: unknown[], alias = "r") {
-  const currentStages=legacyPurchaseStages({id:user.userId});
   values.push(user.userId,user.roleTitle);
   const manages = `EXISTS (SELECT 1 FROM role_permissions pm WHERE pm.role_title = ? AND pm.view_id = 'purchase'
     AND pm.can_view = 1 AND (pm.can_edit = 1 OR pm.can_approve = 1))`;
   const stage=(name:keyof typeof purchaseStageScopes)=>{
-    values.push(user.userId,purchaseStageScopes[name],Number(name!=='decision'&&currentStages.includes(name)));
-    return `COALESCE((SELECT p.can_view FROM user_permission_overrides p WHERE p.user_id=? AND p.view_id=?),?)=1`;
+    values.push(user.userId,purchaseStageScopes[name],user.roleTitle,purchaseStageScopes[name]);
+    return `COALESCE((SELECT p.can_view FROM user_permission_overrides p WHERE p.user_id=? AND p.view_id=?),(SELECT r.can_view FROM role_permissions r WHERE r.role_title=? AND r.view_id=?),0)=1`;
   };
   const decision=stage('decision'),buy=stage('buy'),receive=stage('receive');
   values.push(user.userId);
@@ -52,7 +52,7 @@ export const phase2Resources: Record<string, Resource> = {
   "purchase-receipts": { ...purchase, date: "received_at", rowScope: (user, values) => `r.status = 'received' AND r.received_at <> '' AND ${purchaseScope(user, values)}` },
   "production-plans": {
     table: "production_plans", fields: ["id", "plan_code", "plan_batch_code", "plan_month", "product_name", "bom_revision_id", "bom_revision_no", "target_count", "start_date", "due_date", "lot_number", "priority", "status", "created_at"],
-    scope: "production:read", views: ["plan"], allow: (user) => canReadMonthlyPlan({ id: user.userId }),
+    scope: "production:read", views: ["plan"], allow: (_user, access) => canReadMonthlyPlan(access),
     filters: { status: "status", productName: "product_name", planCode: "plan_code", planMonth: "plan_month" }, date: "start_date",
   },
   "production-orders": {
@@ -87,7 +87,21 @@ export const phase2Resources: Record<string, Resource> = {
   },
   "packaging-batches": {
     table: "packaging_batches", fields: ["id", "batch_no", "source_release_id", "source_workflow_record_id", "source_inventory_item_id", "product_name", "bom_revision_id", "bom_revision_no", "source_lot", "final_lot", "packed_qty", "scrap_qty", "packaging_counter", "delivered_qty", "box_consumed_qty", "box_scrap_qty", "carton_consumed_qty", "carton_scrap_qty", "discrepancy_qty", "packaging_date", "status", "created_at"],
-    scope: "production:read", views: ["packaging"], allow: (user) => manager(user) || /بسته‌بندی|QC|سرپرست انبارها/.test(user.roleTitle),
+    scope: "production:read", views: ["packaging"], allow: (user) => manager(user) || user.roleTitle === materialsKeeperRole || /بسته‌بندی|QC|سرپرست انبارها/.test(user.roleTitle),
+    rowScope: (user, values) => {
+      if (manager(user) || user.roleTitle !== materialsKeeperRole) return "1 = 1";
+      values.push(user.userId, user.userId);
+      const historical = user.existingWarehouseReadIds ?? [];
+      values.push(...historical);
+      return `EXISTS (SELECT 1 FROM warehouses pw WHERE pw.is_active = 1 AND pw.code IN ('WH-PACK','PACKING')
+        AND (pw.keeper_user_id = ? OR EXISTS (SELECT 1 FROM warehouse_user_access a
+          WHERE a.warehouse_id = pw.id AND a.user_id = ? AND a.can_view = 1)
+          ${historical.length ? `OR pw.id IN (${historical.map(()=>'?').join(',')})` : ''})
+        AND (CASE WHEN r.source_release_id LIKE 'ready-stock:%'
+          THEN EXISTS (SELECT 1 FROM inventory_items i WHERE i.id = r.source_inventory_item_id AND i.warehouse_id = pw.id)
+          ELSE EXISTS (SELECT 1 FROM quality_releases q WHERE q.id = r.source_release_id AND q.target_warehouse_id = pw.id)
+        END))`;
+    },
     expressions: { status: "COALESCE((SELECT q.status FROM quality_releases q WHERE q.source_type = 'packaging' AND q.source_record_id = r.id LIMIT 1), r.status)" },
     filters: { status: "status", productName: "product_name", finalLot: "final_lot" }, date: "packaging_date",
   },
@@ -110,7 +124,20 @@ export const phase2Resources: Record<string, Resource> = {
   "quality-releases": {
     table: "quality_releases", fields: ["id", "release_no", "source_type", "source_record_id", "target_warehouse_id", "item_name", "unit", "quantity", "lot_number", "status", "qc_at", "received_at", "created_at"],
     scope: "production:read", views: ["qc-inspections"],
-    rowScope: (user, values) => { if (manager(user) || /QC|سرپرست انبارها/.test(user.roleTitle)) return "1 = 1"; values.push(user.userId, user.userId); return "(r.created_by_user_id = ? OR EXISTS (SELECT 1 FROM warehouses qw WHERE qw.id = r.target_warehouse_id AND qw.keeper_user_id = ?))"; },
+    rowScope: (user, values) => {
+      if (manager(user) || /QC|سرپرست انبارها/.test(user.roleTitle)) return "1 = 1";
+      values.push(user.userId, user.userId);
+      if (user.roleTitle !== materialsKeeperRole) {
+        return "(r.created_by_user_id = ? OR EXISTS (SELECT 1 FROM warehouses qw WHERE qw.id = r.target_warehouse_id AND qw.keeper_user_id = ?))";
+      }
+      values.push(user.userId);
+      const historical = user.existingWarehouseReadIds ?? [];
+      values.push(...historical);
+      return `(r.created_by_user_id = ? OR EXISTS (SELECT 1 FROM warehouses qw WHERE qw.id = r.target_warehouse_id AND qw.is_active = 1
+        AND (qw.keeper_user_id = ? OR EXISTS (SELECT 1 FROM warehouse_user_access a
+          WHERE a.warehouse_id = qw.id AND a.user_id = ? AND a.can_view = 1)
+          ${historical.length ? `OR qw.id IN (${historical.map(()=>'?').join(',')})` : ''})))`;
+    },
     filters: { status: "status", sourceType: "source_type", lotNumber: "lot_number", targetWarehouseId: "target_warehouse_id" }, date: "created_at",
   },
 };

@@ -1,7 +1,13 @@
-// Fixed account identities; role titles and display names never grant access.
+import {permissionAllows} from './access-policy.mjs';
+import {leaveManageAllScope} from './jk4-access-names.mjs';
+
+// Existing account-scoped entitlement settings and correction authority.
 // Rostami's actual account ID was verified read-only against factory_users on
 // 2026-10-22; usr-rostami is a legacy alias, not an authorized account identity.
 export const canManageAllLeaves = user => ['usr-milad-zamani', 'usr-0a582200-0'].includes(user?.id);
+export const hasAllPersonnelHrScope = user => Boolean(user && permissionAllows(user,leaveManageAllScope,'view'));
+export const canRegisterAllPersonnelHr = user => hasAllPersonnelHrScope(user)
+  && permissionAllows(user,'leave','record') && permissionAllows(user,'leave','approve');
 
 // Approved direct teams, matched only by verified account and master personnel IDs.
 const directTeams = {
@@ -17,6 +23,9 @@ const hasLeaveRegistrationWorkforceScope = (user,purpose) => ['usr-azizi','usr-y
 
 export async function resolveLeaveAccess(db, user, canEdit, purpose = 'leave') {
   if (canManageAllLeaves(user)) return { all: true, personnelId: '', personnelIds: [], canEdit: Boolean(canEdit) };
+  if (['managed-leave','leave-registration','overtime','mission'].includes(purpose) && hasAllPersonnelHrScope(user)) {
+    return { all: true, personnelId: '', personnelIds: [], canEdit: Boolean(canEdit && canRegisterAllPersonnelHr(user)) };
+  }
   if (!user?.id) return { all: false, personnelId: '', personnelIds: [], canEdit: false };
   const rows = (await db.prepare(`SELECT p.id AS personnelId FROM daily_report_penalty_links l
     LEFT JOIN personnel p ON p.id=l.personnel_id WHERE l.user_id=?`).bind(user.id).all()).results;

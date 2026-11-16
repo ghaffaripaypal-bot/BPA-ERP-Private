@@ -7,9 +7,12 @@ export function managesWarehouses(principal: ApiPrincipal) {
 
 function warehouseClause(column: string, principal: ApiPrincipal, values: unknown[]) {
   values.push(principal.userId, principal.userId);
+  const historical = principal.existingWarehouseReadIds ?? [];
+  values.push(...historical);
   return `EXISTS (SELECT 1 FROM warehouses aw WHERE aw.id = ${column} AND
     (aw.keeper_user_id = ? OR EXISTS (SELECT 1 FROM warehouse_user_access aa
-      WHERE aa.warehouse_id = aw.id AND aa.user_id = ? AND aa.can_view = 1)))`;
+      WHERE aa.warehouse_id = aw.id AND aa.user_id = ? AND aa.can_view = 1)
+      ${historical.length ? `OR aw.id IN (${historical.map(()=>'?').join(',')})` : ''}))`;
 }
 
 /** The same predicate is used by entity reads and all report source cohorts. */

@@ -45,22 +45,33 @@ export const releaseMigrations=Object.freeze([
  {id:'0125-injection-material-allocations',file:'0125_injection_material_allocations.sql',mode:'publisher'},
  {id:'0126-injection-plan-successions',file:'0126_injection_plan_successions.sql',mode:'publisher'},
  {id:'0127-injection-workflow-program-links',file:'0127_injection_workflow_program_links.sql',mode:'publisher'},
+ {id:'0128-jk4-role-permissions',file:'0128_jk4_role_permissions.sql',mode:'publisher',atomicGroup:'jk4'},
+ {id:'0129-jk4-owner-factory-and-stages',file:'0129_jk4_owner_factory_and_stages.sql',mode:'publisher',atomicGroup:'jk4'},
  {id:'0130-production-shared-pool',file:'0130_production_shared_pool.sql',mode:'publisher'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 async function apply(database,migrations,sqlDirectory=defaultDirectory){
  database.exec('CREATE TABLE IF NOT EXISTS host_schema_updates(id TEXT PRIMARY KEY,applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
  const applied=[];
+ const groups=[];
  for(const migration of migrations){
-  const file=sqlDirectory instanceof URL?new URL(migration.file,sqlDirectory):resolve(sqlDirectory,migration.file);
-  // Read before acquiring the writer lock; all SQL below runs synchronously.
-  const sql=await readFile(file,'utf8');
+  const previous=groups.at(-1);
+  if(migration.atomicGroup&&previous?.[0]?.atomicGroup===migration.atomicGroup)previous.push(migration);
+  else groups.push([migration]);
+ }
+ for(const group of groups){
+  const contents=await Promise.all(group.map(migration=>readFile(sqlDirectory instanceof URL?new URL(migration.file,sqlDirectory):resolve(sqlDirectory,migration.file),'utf8')));
+  const completed=[];
   database.exec('BEGIN IMMEDIATE');
   try{
-   if(!database.prepare('SELECT 1 FROM host_schema_updates WHERE id=?').get(migration.id)){
+   const hasMarker=database.prepare('SELECT 1 FROM host_schema_updates WHERE id=?');
+   const installed=group.map(migration=>Boolean(hasMarker.get(migration.id)));
+   if(group.length>1&&installed.some(Boolean)&&!installed.every(Boolean))throw Error('PARTIAL_RELEASE_MIGRATION_GROUP');
+   for(const [index,migration] of group.entries()){
+    if(installed[index])continue;
     // Execute the entire migration without intervening SQL. In particular,
     // 0087's audit consumes changes() from the immediately preceding UPDATE.
-    let executable=sql;
+    let executable=contents[index];
     // A database initialized with the complete Drizzle schema may already have
     // these additive columns but no host migration marker. Still install all
     // source/immutability guards atomically, without issuing a second ALTER.
@@ -147,9 +158,10 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
         EXISTS(SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id=i.id AND a.user_id='usr-arefnia' AND a.can_view=1)
         AND EXISTS(SELECT 1 FROM user_permission_overrides o WHERE o.user_id='usr-arefnia' AND o.view_id='warehouse' AND o.can_view=1 AND o.can_record=0 AND o.can_edit=0 AND o.can_approve=0)))`).get())throw Error('INJECTION_OUTPUT_CUSTODY_POSTCONDITION_FAILED');
     database.prepare('INSERT INTO host_schema_updates(id) VALUES(?)').run(migration.id);
-    applied.push(migration.id);
+    completed.push(migration.id);
    }
    database.exec('COMMIT');
+   applied.push(...completed);
   }catch(error){database.exec('ROLLBACK');throw error;}
  }
  return {applied};

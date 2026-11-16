@@ -101,6 +101,8 @@ async function fixture({ scopes = ["reports:read", "settings:read", "purchase:re
   const hash = Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token))).toString("hex");
   insert("api_access_tokens", { id: "phase2-key", user_id: userId, token_hash: hash, scopes: JSON.stringify(scopes), revoked_at: revoked, expires_at: expires });
   for (const view of new Set([...Object.values(viewFor), "warehouse", "bom", "reports", "admin", "master-definitions", "shift-definitions", "consumption-variance", "lot-traceability"])) insert("role_permissions", { id: `role-${view}`, role_title: roleTitle, view_id: view, can_view: view === deniedView ? 0 : 1, can_record: 0, can_edit: view === "purchase" && managePurchase ? 1 : 0, can_approve: 0 });
+  const grantMonthly = userId === "usr-milad-zamani" || userId === "usr-abdoli";
+  insert("role_permissions", { id: "role-plan-monthly", role_title: roleTitle, view_id: "plan:monthly", can_view: grantMonthly && deniedView !== "plan" ? 1 : 0, can_record: 0, can_edit: 0, can_approve: 0 });
   insert("warehouses", { id: "w1", code: "WH-FIN", name: "Final", warehouse_type: "finished", keeper_user_id: "keeper", is_active: 1 });
   insert("warehouses", { id: "w2", code: "OTHER", name: "Other", warehouse_type: "raw", keeper_user_id: "other", is_active: 1 });
   const items = JSON.stringify([{ itemName: "Part", quantity: 4, unit: "عدد", warehouseId: "w1", supplierName: "Supplier", description: privateValue, salary: privateValue, iban: privateValue, family: { name: privateValue }, attachmentData: privateValue }]);

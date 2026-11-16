@@ -5,7 +5,7 @@ export type ApiReadScope = keyof typeof apiReadScopeViews;
 export function isApiReadScope(scope: unknown): scope is ApiReadScope {
   return typeof scope === "string" && Object.hasOwn(apiReadScopeViews, scope);
 }
-export type ApiPrincipal = { tokenId: string; userId: string; username: string; displayName: string; roleTitle: string; scopes: ApiReadScope[] };
+export type ApiPrincipal = { tokenId: string; userId: string; username: string; displayName: string; roleTitle: string; scopes: ApiReadScope[]; existingWarehouseReadIds?: readonly string[] };
 
 export async function scopedApiPrincipal(request: Request): Promise<ApiPrincipal | null> {
   const match = /^Bearer (bpa_live_[a-f0-9]{48})$/i.exec(request.headers.get("authorization") ?? "");

@@ -7,6 +7,7 @@ import {ensureDailyReportSchema,runDailyReportDeadlines} from '../../../db/daily
 import {DAILY_REPORT_RECIPIENT,DAILY_REPORT_COPY_RECIPIENT,dailyReportCopyAuthorScope,dailyReportCopyReceipt,normalizeDailyReport,tehranDay,validReportDate,reportDeadline,reportDutyStatus,effectiveReportDuty,factoryWorkday,calendarStart} from '../../lib/daily-work-report.mjs';
 import {payloadHash} from '../../lib/operation-payload.mjs';
 import {buildReportPerformance,performanceDateRange} from '../../lib/report-performance.mjs';
+import {canReceiveAllDailyReports,receivingDailyReportsSql} from '../../lib/daily-report-recipient.mjs';
 
 const fields=`id,user_id as userId,report_date as reportDate,author_name as authorName,author_role as authorRole,recipient_user_id as recipientUserId,title,body,attachments,status,submitted_at as submittedAt,seen_at as seenAt,revision,created_at as createdAt,updated_at as updatedAt,
  (SELECT score FROM daily_report_reviews WHERE report_id=daily_work_reports.id) AS reviewScore,
@@ -48,14 +49,16 @@ export async function GET(request:Request) {
     if(!validReportDate(date))return Response.json({error:'تاریخ معتبر نیست.'},{status:400});
     const manager=user.id===DAILY_REPORT_RECIPIENT;
     const copyRecipient=user.id===DAILY_REPORT_COPY_RECIPIENT;
+    const receiveAll=!manager&&canReceiveAllDailyReports(user);
     const mode=query.get('mode')||'mine',offset=Number(query.get('offset')||0);
     const performanceOnly=query.get('performance')==='1';
-    if(!['mine','inbox'].includes(mode)||(mode==='inbox'&&!manager&&(!copyRecipient||performanceOnly)))return Response.json({error:'به گزارش‌های دیگران دسترسی ندارید.'},{status:403});
+    if(!['mine','inbox'].includes(mode)||(mode==='inbox'&&!manager&&(!(copyRecipient||receiveAll)||performanceOnly)))return Response.json({error:'به گزارش‌های دیگران دسترسی ندارید.'},{status:403});
     if(!Number.isInteger(offset)||offset<0||offset>10000)return Response.json({error:'صفحه معتبر نیست.'},{status:400});
     const targetId=query.get('reportId')||'';
-    const inboxScope=`status='submitted' AND ${copyRecipient?dailyReportCopyReceipt:'recipient_user_id=?'}`;
-    const canReadInbox=manager||copyRecipient;
-    const focused=targetId?await db.prepare(`SELECT ${fields} FROM daily_work_reports WHERE id=? AND (user_id=?${canReadInbox?` OR (${inboxScope})`:''})`).bind(targetId,user.id,...(canReadInbox?[user.id]:[])).first<Report>():null;
+    const inboxScope=`status='submitted' AND ${receiveAll?'recipient_user_id=? AND user_id<>?':copyRecipient?dailyReportCopyReceipt:'recipient_user_id=?'}`;
+    const inboxArgs=receiveAll?[DAILY_REPORT_RECIPIENT,user.id]:[user.id];
+    const canReadInbox=manager||copyRecipient||receiveAll;
+    const focused=targetId?await db.prepare(`SELECT ${fields} FROM daily_work_reports WHERE id=? AND (user_id=?${canReadInbox?` OR (${inboxScope})`:''})`).bind(targetId,user.id,...(canReadInbox?inboxArgs:[])).first<Report>():null;
     const mine=await db.prepare(`SELECT ${fields} FROM daily_work_reports WHERE user_id=? AND report_date=?`).bind(user.id,date).first<Report>();
     const explicitDuty=await db.prepare(`SELECT is_required as isRequired,deadline_at as deadlineAt FROM daily_report_workdays WHERE user_id=? AND report_date=?`).bind(user.id,date).first<{isRequired:number;deadlineAt:string}>();
     const duty=effectiveReportDuty(user.id,date,explicitDuty);
@@ -63,8 +66,8 @@ export async function GET(request:Request) {
     const presetRange=performanceDateRange(period,new Date()),from=presetRange.from||requestedFrom,to=presetRange.to||requestedTo;
     if(!['day','all','range','this_month','last_month','last3months'].includes(period)||search.length>200||authorId.length>150)return Response.json({error:'فیلتر گزارش معتبر نیست.'},{status:400});
     if((from&&!validReportDate(from))||(to&&!validReportDate(to))||(period==='range'&&((!from&&!to)||(from&&to&&from>to))))return Response.json({error:'بازهٔ تاریخ معتبر نیست؛ تاریخ پایان نباید پیش از شروع باشد.'},{status:400});
-    if(!manager&&authorId&&authorId!==user.id)return Response.json({error:'به گزارش‌های دیگران دسترسی ندارید.'},{status:403});
-    const where=[mode==='inbox'?inboxScope:"user_id=?"],args:(string|number)[]=[user.id];
+    if(!manager&&!(receiveAll&&mode==='inbox')&&authorId&&authorId!==user.id)return Response.json({error:'به گزارش‌های دیگران دسترسی ندارید.'},{status:403});
+    const where=[mode==='inbox'?inboxScope:"user_id=?"],args:(string|number)[]=mode==='inbox'?[...inboxArgs]:[user.id];
     if(period==='day'){where.push('report_date=?');args.push(date);}
     if(period==='range'||presetRange.from){if(from){where.push('report_date>=?');args.push(from);}if(to){where.push('report_date<=?');args.push(to);}}
     if(authorId){where.push('user_id=?');args.push(authorId);}
@@ -74,7 +77,8 @@ export async function GET(request:Request) {
       (SELECT band FROM daily_report_review_bands WHERE report_id=daily_work_reports.id) AS scoreBand FROM daily_work_reports
       WHERE ${where.join(' AND ')} AND status='submitted' ORDER BY report_date,id`).bind(...args).all<{userId:string;authorName:string;reportDate:string;score:number|null;scoreBand:number|null}>()).results):null;
     const rows=performanceOnly?{results:[]}:await db.prepare(`SELECT ${fields} FROM daily_work_reports WHERE ${where.join(' AND ')} ORDER BY report_date DESC,submitted_at DESC,id DESC LIMIT 51 OFFSET ?`).bind(...args,offset).all<Report>();
-    const authors=manager?(await db.prepare(`SELECT id,display_name AS displayName FROM factory_users WHERE id<>? AND (is_active=1 OR EXISTS(SELECT 1 FROM daily_work_reports r WHERE r.user_id=factory_users.id AND r.recipient_user_id=? AND r.status='submitted')) ORDER BY display_name`).bind(DAILY_REPORT_RECIPIENT,user.id).all()).results:[];
+    const authors=manager?(await db.prepare(`SELECT id,display_name AS displayName FROM factory_users WHERE id<>? AND (is_active=1 OR EXISTS(SELECT 1 FROM daily_work_reports r WHERE r.user_id=factory_users.id AND r.recipient_user_id=? AND r.status='submitted')) ORDER BY display_name`).bind(DAILY_REPORT_RECIPIENT,user.id).all()).results
+      :receiveAll&&mode==='inbox'?(await db.prepare(`SELECT user_id AS id,MAX(author_name) AS displayName FROM daily_work_reports WHERE ${inboxScope} GROUP BY user_id ORDER BY displayName`).bind(...inboxArgs).all()).results:[];
     let roster:unknown[]=[],users:unknown[]=[];
     if(manager){
       const all=await db.prepare(`SELECT u.id,u.display_name as displayName,u.role_title as roleTitle,w.is_required as isRequired,w.deadline_at as deadlineAt,r.status,r.submitted_at as submittedAt,b.status as breachStatus
@@ -90,7 +94,7 @@ export async function GET(request:Request) {
       AND NOT EXISTS(SELECT 1 FROM daily_report_message_reads x WHERE x.user_id=? AND x.message_id=m.id) GROUP BY m.report_id`).bind(...reportIds,user.id,user.id).all<{reportId:string;count:number}>()).results:[];
     const unpackUnread=(row:Report)=>{
       const dto={...unpack(row),discussionUnreadCount:unread.find(r=>r.reportId===row.id)?.count||0};
-      if(copyRecipient&&row.userId!==user.id)return {...dto,seenAt:'',reviewScore:null,reviewScoreBand:null,reviewApproved:false,reviewRevision:0,reviewedByName:'',reviewedAt:'',discussionUnreadCount:0};
+      if((copyRecipient||receiveAll)&&row.userId!==user.id)return {...dto,seenAt:'',reviewScore:null,reviewScoreBand:null,reviewApproved:false,reviewRevision:0,reviewedByName:'',reviewedAt:'',discussionUnreadCount:0};
       return performanceOnly?reportWireRows([dto],['createdAt','updatedAt','submittedAt','seenAt','reviewedAt'])[0]:dto;
     };
     return Response.json({userId:user.id,isManager:manager,canApprove:manager&&await hasRolePermission(user,'daily-reports','record')&&await hasRolePermission(user,'daily-reports','approve'),date,today:tehranDay(),deadlineAt:reportDeadline(date),mine:mine?unpackUnread(mine):null,focused:focused?unpackUnread(focused):null,duty:performanceOnly?reportWireRows([duty],['deadlineAt'])[0]:duty,dutyStatus:reportDutyStatus(duty,mine),reports:rows.results.slice(0,50).map(unpackUnread),nextOffset:rows.results.length>50?offset+50:null,roster:performanceOnly?reportWireRows(roster as Record<string,unknown>[],['submittedAt','deadlineAt']):roster,users:performanceOnly?reportWireRows(users as Record<string,unknown>[],['submittedAt','deadlineAt']):users,authors,performance,effectiveFilters:{period,from:period==='day'?date:period==='all'?'':from,to:period==='day'?date:period==='all'?'':to},penaltyRule:'monthly_incremental_200k_100k_toman',timezone:'Asia/Tehran'});
@@ -216,6 +220,11 @@ export async function POST(request:Request) {
         FROM daily_work_reports r JOIN factory_users u ON u.id=? AND u.is_active=1 AND u.id<>r.user_id
         WHERE r.id=? AND r.last_request_id=? AND r.request_hash=? AND r.status='submitted' AND r.${dailyReportCopyAuthorScope}`)
         .bind(crypto.randomUUID(),stamp,DAILY_REPORT_COPY_RECIPIENT,id,requestId,hash));
+      statements.push(db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view,created_at)
+        SELECT 'NTF-'||lower(hex(randomblob(16))),'daily-report:'||r.id||':'||u.id,u.id,'گزارش کار روزانهٔ جدید',r.author_name||' — '||r.report_date||' — '||r.title,'daily-reports',?
+        FROM daily_work_reports r JOIN factory_users u ON u.is_active=1 AND u.id<>r.user_id AND u.id<>r.recipient_user_id
+        WHERE r.id=? AND r.last_request_id=? AND r.request_hash=? AND r.status='submitted' AND ${receivingDailyReportsSql}`)
+        .bind(stamp,id,requestId,hash));
     }
     await db.batch(statements);
     const saved=await db.prepare(`SELECT ${fields},last_request_id as lastRequestId FROM daily_work_reports WHERE user_id=? AND report_date=?`).bind(user.id,date).first<Report & {lastRequestId:string}>();

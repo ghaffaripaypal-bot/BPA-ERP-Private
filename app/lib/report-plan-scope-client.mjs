@@ -1,8 +1,9 @@
 import {parsePlanScope} from './report-plan-scope.mjs';
 import {canReadMonthlyPlan} from './monthly-plan-policy.mjs';
 import {roleAllowsView} from './role-policy.mjs';
+import {isFactoryManager} from './system-access.mjs';
 
-export function canReadScopedKpis(user){return canReadMonthlyPlan(user)&&roleAllowsView(user?.roleTitle,'plan')&&(user?.id==='usr-milad-zamani'||/برنامه.?ریزی|سرپرست تولید|کمک.?سرپرست تولید|تزریق|QC|بسته.?بندی/.test(user?.roleTitle||''));}
+export function canReadScopedKpis(user){return canReadMonthlyPlan(user)&&roleAllowsView(user?.roleTitle,'plan')&&(isFactoryManager(user)||user?.id==='usr-milad-zamani'||/برنامه.?ریزی|سرپرست تولید|کمک.?سرپرست تولید|تزریق|QC|بسته.?بندی/.test(user?.roleTitle||''));}
 export function scopeFromLocation(search){const all=new URLSearchParams(search),params=new URLSearchParams();for(const key of ['period','include_overdue','product_id'])for(const value of all.getAll(key))params.append(key,value);return parsePlanScope(params);}
 export const scopeQuery=scope=>new URLSearchParams({period:scope.period,include_overdue:String(scope.include_overdue),product_id:scope.product_id||''}).toString();
 export const scopeMatches=(a,b)=>!!a&&!!b&&a.period===b.period&&a.include_overdue===b.include_overdue&&a.product_id===b.product_id;

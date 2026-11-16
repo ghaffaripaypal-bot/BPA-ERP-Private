@@ -3,6 +3,7 @@ import {markFormCommitted} from '../lib/form-draft-events.mjs';
 import {DraftForm,useDraftState,useDraftActions} from "../components/FormDraft";
 import {useCallback,useEffect,useMemo,useRef,useState,type ComponentType} from 'react';
 import {DAILY_REPORT_RECIPIENT,DAILY_REPORT_COPY_RECIPIENT,tehranDay,displayReportDate,parseReportDate,reportDutyLabels,type DailyAttachment} from '../lib/daily-work-report.mjs';
+import {canReceiveAllDailyReports} from '../lib/daily-report-recipient.mjs';
 import {requestFormContextChange,markFormSaved} from '../lib/form-context.mjs';
 import '../daily-work-reports.css';
 import {DailyReportScore,reportScoreLabel,type ReportReview} from './DailyReportScore';
@@ -15,7 +16,7 @@ import {requestJson} from '../lib/bounded-json-request.mjs';
 import {createReportTabLoader} from '../lib/report-tab-loading.mjs';
 import {pushAppLocation,observeAppLocation} from '../lib/app-history.mjs';
 
-type User={id:string;displayName:string;roleTitle:string};
+type User={id:string;displayName:string;roleTitle:string;permissions?:Array<{viewId:string;canView:number|boolean}>};
 type Report=ReportReview&{id:string;userId:string;reportDate:string;authorName:string;authorRole:string;title:string;body:string;attachments:DailyAttachment[];status:string;submittedAt:string;seenAt:string;revision:number;discussionUnreadCount?:number};
 type Roster=User&{isRequired:number;dutyStatus:string;submittedAt:string;breachStatus?:string};
 export type Data={effectiveFilters?:{period:string;from:string;to:string};performance?:ReportPerformanceData|null;userId:string;isManager:boolean;canApprove?:boolean;date:string;today:string;mine:Report|null;focused?:Report|null;dutyStatus:string;reports:Report[];nextOffset:number|null;users:Roster[];roster:Roster[];authors?:{id:string;displayName:string}[]};
@@ -32,7 +33,8 @@ export function DailyWorkReports({user,focus,DatePicker,performanceOnly=false}:{
   const draftStatus=useRef({report:reportDraft.hasDraft,calendar:calendarDraft.hasDraft});
   useEffect(()=>{draftStatus.current={report:reportDraft.hasDraft,calendar:calendarDraft.hasDraft};},[reportDraft.hasDraft,calendarDraft.hasDraft]);
   const manager=user.id===DAILY_REPORT_RECIPIENT;
-  const copyRecipient=user.id===DAILY_REPORT_COPY_RECIPIENT;
+  const receiveAll=canReceiveAllDailyReports(user);
+  const copyRecipient=user.id===DAILY_REPORT_COPY_RECIPIENT||receiveAll;
   const allowedTabs=useMemo(()=>performanceOnly?['performance']:manager?['inbox','performance','missing','calendar']:['today','history',...(copyRecipient?['inbox']:[]),'performance'],[performanceOnly,manager,copyRecipient]);
   const readTab=useCallback(()=>{const value=typeof window==='undefined'?'':new URLSearchParams(window.location.search).get('dailyReportTab')||'';return allowedTabs.includes(value)?value:allowedTabs[0];},[allowedTabs]);
   const [storedTab,setTab]=useState(readTab),tab=allowedTabs.includes(storedTab)?storedTab:allowedTabs[0];
@@ -63,7 +65,7 @@ export function DailyWorkReports({user,focus,DatePicker,performanceOnly=false}:{
   const hydrate=(mine:Report|null,force=false)=>{const t=mine?.title||'',b=mine?.body||'',f=mine?.attachments||[];if(force||!draftStatus.current.report||mine?.status==='submitted'){setTitle(t);setBody(b);setFiles(f);}setRevision(mine?.revision||0);setSavedFingerprint(JSON.stringify({title:t,body:b,files:f}));};
   const load=useCallback(async(offset=0,hydrateForm=true)=>{
     const token=++generation.current;requestController.current?.abort();const controller=new AbortController();requestController.current=controller;if(offset)setLoadingMore(true);else{setLoading(true);setLoadingMore(false);setData(null);}setError('');
-    try{const url=`/api/daily-reports?${new URLSearchParams({date,mode,offset:String(offset),reportId:focus?.id||'',performance:tab==='performance'?'1':'',...(listMode?filters:{})})}`;
+    try{const url=`/api/daily-reports?${new URLSearchParams({date,mode,offset:String(offset),reportId:focus?.id||'',performance:tab==='performance'?'1':'',...(listMode?{...filters,authorId:mode==='inbox'?filters.authorId:''}:{})})}`;
       const request=()=>requestJson<Data>(url,{cache:'no-store',signal:controller.signal});
       const result=offset?await request():await tabLoader.current.load(owner,url,request);
       if(result.userId!==user.id||result.isManager!==manager)throw Error('نشست تغییر کرده است؛ دوباره وارد شوید.');
@@ -82,7 +84,7 @@ export function DailyWorkReports({user,focus,DatePicker,performanceOnly=false}:{
     if(loading||!data||dataOwner!==owner||data.userId!==user.id||performanceOnly||focus?.id)return;
     const index=allowedTabs.indexOf(tab),adjacent=allowedTabs.filter((_,i)=>Math.abs(i-index)===1);
     for(const next of adjacent){const isList=['inbox','history','performance'].includes(next),nextMode=next==='inbox'||(next==='performance'&&manager)?'inbox':'mine';
-      const url=`/api/daily-reports?${new URLSearchParams({date,mode:nextMode,offset:'0',reportId:'',performance:next==='performance'?'1':'',...(isList?filters:{})})}`;
+      const url=`/api/daily-reports?${new URLSearchParams({date,mode:nextMode,offset:'0',reportId:'',performance:next==='performance'?'1':'',...(isList?{...filters,authorId:nextMode==='inbox'?filters.authorId:''}:{})})}`;
       void tabLoader.current.prefetch(owner,url,async signal=>{const result=await requestJson<Data>(url,{cache:'no-store',signal});if(result.userId!==user.id||result.isManager!==manager)throw Error('SESSION_CHANGED');return result;});
     }
   },[loading,data,dataOwner,user.id,performanceOnly,focus?.id,tab,date,filters,manager,owner,allowedTabs]);
@@ -155,7 +157,7 @@ export function DailyWorkReports({user,focus,DatePicker,performanceOnly=false}:{
       </DraftForm><aside className="dr-aside"><div className={`dr-card dr-status ${['missing','late'].includes(data.dutyStatus)?'is-late':''}`}><h3>{reportDutyLabels[data.dutyStatus]}</h3><p>{data.dutyStatus==='not-required'?'روزهای حضور در کار توسط مدیر تعیین می‌شوند. امکان ثبت گزارش برای این روز هم وجود دارد.':'گزارش روز کاری باید تا ساعت ۲۰ به وقت تهران ارسال شود. پیش‌نویس، ارسال نهایی محسوب نمی‌شود.'}</p>{['missing','late'].includes(data.dutyStatus)&&<small>عدم ارسال در مهلت مشمول جریمهٔ انضباطی همان ماه است؛ مبلغ در دفتر جرایم حقوق دیده می‌شود.</small>}</div><div className="dr-card"><h3>گیرندهٔ گزارش</h3><b>مدیر</b><p>مدیر گزارش را دریافت می‌کند. پس از ارسال، یک نسخهٔ فقط‌خواندنی برای عبدلی نیز فرستاده می‌شود.</p></div></aside>{data.mine?.status==='submitted'&&<DailyReportDiscussion key={"thread-"+data.mine.id} reportId={data.mine.id} approved={!!data.mine.reviewApproved} userId={user.id} formRef={discussionForm} onBusy={setReviewBusy}/>}</div>}
       {listMode&&<><div className="dr-list-top"><h2>{tab==='performance'?'گزارش عملکرد و روند امتیاز':tab==='inbox'?'گزارش‌های دریافتی':'سوابق گزارش‌های من'}</h2><span className="dr-hint">{filters.period==='all'?'همهٔ تاریخ‌ها؛ محدود به امروز نیست':filters.period==='day'?displayReportDate(date):'بازهٔ تاریخ انتخاب‌شده'}</span></div>
       <DraftForm draftId={'daily-report-filters'} data-no-unsaved-guard="true" className={`dr-card dr-report-filters ${filterDraft.period==='range'?'has-range':''}`} aria-label="فیلتر گزارش‌ها" onSubmit={e=>{e.preventDefault();applyFilters();}}>
-       {manager&&<label>گزارش‌دهنده<select aria-label="گزارش‌دهنده" value={filterDraft.authorId} onChange={e=>setFilterDraft(f=>({...f,authorId:e.target.value}))}><option value="">همهٔ افراد</option>{data.authors?.map(u=><option key={u.id} value={u.id}>{u.displayName}</option>)}</select></label>}
+       {(manager||(receiveAll&&tab==='inbox'))&&<label>گزارش‌دهنده<select aria-label="گزارش‌دهنده" value={filterDraft.authorId} onChange={e=>setFilterDraft(f=>({...f,authorId:e.target.value}))}><option value="">همهٔ افراد</option>{data.authors?.map(u=><option key={u.id} value={u.id}>{u.displayName}</option>)}</select></label>}
        <label>محدودهٔ تاریخ<select aria-label="محدودهٔ تاریخ" value={filterDraft.period} onChange={e=>setFilterDraft(f=>({...f,period:e.target.value}))}>{tab==='performance'&&<><option value="this_month">این ماه</option><option value="last_month">ماه قبل</option><option value="last3months">۳ ماه اخیر</option></>}<option value="all">همهٔ تاریخ‌ها</option><option value="day">یک روز مشخص</option><option value="range">بازهٔ تاریخ</option></select></label>
        {filterDraft.period==='range'&&<>{DatePicker?<><DatePicker allowTextInput label="گزارش‌ها از تاریخ" value={filterDraft.from} onChange={value=>setFilterDraft(f=>({...f,from:value}))}/><DatePicker allowTextInput label="گزارش‌ها تا تاریخ" value={filterDraft.to} onChange={value=>setFilterDraft(f=>({...f,to:value}))}/></>:<><label>گزارش‌ها از تاریخ<input aria-label="گزارش‌ها از تاریخ" value={filterDraft.from} placeholder="۱۴۰۵/۰۷/۰۱" onChange={e=>setFilterDraft(f=>({...f,from:e.target.value}))}/></label><label>گزارش‌ها تا تاریخ<input aria-label="گزارش‌ها تا تاریخ" value={filterDraft.to} placeholder="۱۴۰۵/۰۷/۳۰" onChange={e=>setFilterDraft(f=>({...f,to:e.target.value}))}/></label></>}</>}
        <label className="dr-filter-search">جست‌وجوی گزارش‌ها<input aria-label="جست‌وجوی گزارش‌ها" value={filterDraft.search} maxLength={200} onChange={e=>setFilterDraft(f=>({...f,search:e.target.value}))} placeholder="نام، عنوان یا متن؛ در همهٔ گزارش‌های این فیلتر"/></label><div className="dr-filter-actions"><button className="dr-primary" type="submit">اعمال فیلتر</button><button type="button" onClick={()=>applyFilters(true)}>پاک‌کردن فیلترها</button></div>

@@ -2,6 +2,8 @@ import {loadApiV1Auth} from './helpers/api-v1-modules.mjs';
 import * as passwordPolicy from '../app/lib/password-policy.mjs';
 import * as monthlyPlanPolicy from '../app/lib/monthly-plan-policy.mjs';
 import * as accessPolicy from '../app/lib/access-policy.mjs';
+import * as systemAccess from '../app/lib/system-access.mjs';
+import * as jk4AccessNames from '../app/lib/jk4-access-names.mjs';
 import { DatabaseSync } from "node:sqlite";
 import { roleAllowsView } from "../app/lib/role-policy.mjs";
 import * as qaRole from "../app/lib/qa-role.mjs";
@@ -56,6 +58,8 @@ async function loadTypeScriptModule(relativePath, mocks) {
       if(specifier==='../app/lib/password-policy.mjs')return passwordPolicy;
       if(specifier==='../app/lib/monthly-plan-policy.mjs')return monthlyPlanPolicy;
       if (specifier==='../app/lib/access-policy.mjs')return accessPolicy;
+      if (specifier==='../app/lib/system-access.mjs')return systemAccess;
+      if (specifier==='../app/lib/jk4-access-names.mjs')return jk4AccessNames;
       if (Object.hasOwn(mocks, specifier)) return mocks[specifier];
       throw new Error("Unexpected import while loading " + relativePath + ": " + specifier);
     },
@@ -125,23 +129,33 @@ test("a user can safely change only their own unique username from profile", asy
   await assert.rejects(() => auth.updateUserProfile(user, { username: "نادرست" }), /USERNAME_INVALID/);
 });
 
-test("renaming a login cannot change fixed purchase assignments", async () => {
+test("renaming a login cannot change purchase stage grants; a second account with the same grant matches", async () => {
   const auth = await loadTypeScriptModule("../db/auth.ts", {
     "./runtime-schema": { getRuntimeD1: () => { return overrideOnlyD1; } },
     "../app/lib/role-policy.mjs": { roleAllowsView }, "../app/lib/qa-role.mjs": qaRole,
     "../app/lib/injection-workflow-policy.mjs": injectionPolicy,
     "./audit": { writeAudit: async () => undefined },
   });
-  assert.equal(auth.isPurchaser({ id: "usr-saghian", username: "buyer.renamed" }), true);
-  assert.equal(auth.isPurchaser({ id: "other-user", username: "saghian" }), false);
-  assert.equal(auth.isPurchaseWarehouseReceiver({ id: "usr-ghavamzadeh", username: "warehouse.renamed" }), true);
-  assert.equal(auth.isPurchaseWarehouseReceiver({ id: "other-user", username: "ghavamzadeh" }), false);
-  assert.equal(auth.isPurchaser({ id: "usr-milad-zamani", roleTitle: qaRole.QA_ROLE_TITLE }), false);
-  assert.equal(auth.isPurchaseWarehouseReceiver({ id: "usr-milad-zamani", roleTitle: qaRole.QA_ROLE_TITLE }), false);
-  assert.equal(auth.isPurchaser({ id: "other-user", roleTitle: qaRole.QA_ROLE_TITLE }), false);
+  const flags=(v,r=0,e=0,a=0)=>({canView:v,canRecord:r,canEdit:e,canApprove:a});
+  const buyerPerms=[{viewId:"purchase",...flags(1,1)},{viewId:"purchase:buy",...flags(1)}];
+  const receivePerms=[{viewId:"purchase",...flags(1,1)},{viewId:"purchase:receive",...flags(1)}];
+  const parentOnly=[{viewId:"purchase",...flags(1,1)}];
+  const buyer={id:"usr-saghian",username:"buyer.renamed",roleTitle:"کارمند اداری",accessResolved:true,permissions:buyerPerms};
+  const otherBuyer={id:"other-user",username:"saghian",roleTitle:"کارمند اداری",accessResolved:true,permissions:buyerPerms};
+  const namedOnly={id:"other-user",username:"saghian",roleTitle:"کارمند اداری",accessResolved:true,permissions:parentOnly};
+  const receiver={id:"usr-ghavamzadeh",username:"warehouse.renamed",roleTitle:"سرپرست انبارها",accessResolved:true,permissions:receivePerms};
+  const otherReceiver={id:"other-user",username:"ghavamzadeh",roleTitle:"سرپرست انبارها",accessResolved:true,permissions:receivePerms};
+  assert.equal(auth.isPurchaser(buyer), true);
+  assert.equal(auth.isPurchaser(otherBuyer), true);
+  assert.equal(auth.isPurchaser(namedOnly), false);
+  assert.equal(auth.isPurchaseWarehouseReceiver(receiver), true);
+  assert.equal(auth.isPurchaseWarehouseReceiver(otherReceiver), true);
+  assert.equal(auth.isPurchaser({ id: "usr-milad-zamani", roleTitle: qaRole.QA_ROLE_TITLE, accessResolved:true, permissions:parentOnly }), false);
+  assert.equal(auth.isPurchaseWarehouseReceiver({ id: "usr-milad-zamani", roleTitle: qaRole.QA_ROLE_TITLE, accessResolved:true, permissions:parentOnly }), false);
+  assert.equal(auth.isPurchaser({ id: "other-user", roleTitle: qaRole.QA_ROLE_TITLE, accessResolved:true, permissions:parentOnly }), false);
 });
 
-test("the audit role fails closed when assigned to a non-owner", async () => {
+test("the audit role honors its grants for any account; صاحب سیستم is a separate permission", async () => {
   let activeId = "other-user";
   const d1 = { prepare(sql) {
     return { bind() { return this; },
@@ -151,7 +165,10 @@ test("the audit role fails closed when assigned to a non-owner", async () => {
       },
       async all() {
         if(sql.includes('FROM user_permission_overrides'))return {results:[]};
-        if (sql.includes("FROM role_permissions")) return { results: [{ roleTitle: qaRole.QA_ROLE_TITLE, viewId: "finance", canView: 1, canRecord: 1, canEdit: 1, canApprove: 1 }] };
+        if (sql.includes("FROM role_permissions")) return { results: [
+          { roleTitle: qaRole.QA_ROLE_TITLE, viewId: "finance", canView: 1, canRecord: 1, canEdit: 1, canApprove: 1 },
+          { roleTitle: qaRole.QA_ROLE_TITLE, viewId: "admin", canView: 1, canRecord: 0, canEdit: 0, canApprove: 0 },
+        ] };
         throw new Error("Unexpected query: " + sql);
       } };
   } };
@@ -163,11 +180,13 @@ test("the audit role fails closed when assigned to a non-owner", async () => {
   });
   const request = new Request("https://erp.invalid/api/auth/me", { headers: { cookie: "bpa_session=test" } });
   const outsider = await auth.getSessionUser(request);
-  assert.equal(outsider.permissions.find(p=>p.viewId==='finance').canView, 0);
-  assert.equal(await auth.hasRolePermission(outsider, "finance", "approve"), false);
+  assert.equal(outsider.permissions.find(p=>p.viewId==='finance').canView, 1);
+  assert.equal(await auth.hasRolePermission(outsider, "finance", "approve"), true);
+  assert.equal(await auth.hasRolePermission(outsider, "admin:system-owner", "view"), false);
   activeId = "usr-milad-zamani";
-  const owner = await auth.getSessionUser(request);
-  assert.equal(owner.permissions.find(p=>p.viewId==='finance').canApprove, 1);
+  const sameRole = await auth.getSessionUser(request);
+  assert.equal(sameRole.permissions.find(p=>p.viewId==='finance').canApprove, 1);
+  assert.equal(await auth.hasRolePermission(sameRole, "admin:system-owner", "view"), false);
 });
 
 test("API-token GET executes authentication with zero D1 writes or schema actions", async () => {
@@ -292,18 +311,22 @@ test("new roles persist without users and duplicate creation preserves grants, i
 });
 
 
-test("purchase approval grants cannot override the fixed account policy", async () => {
+test("purchase approval and edit follow granted flags for any account with the same permissions", async () => {
  const auth = await loadTypeScriptModule("../db/auth.ts", {
   "./runtime-schema": { getRuntimeD1: () => { return overrideOnlyD1; } },
   "../app/lib/role-policy.mjs": { roleAllowsView }, "../app/lib/qa-role.mjs": qaRole,
   "../app/lib/injection-workflow-policy.mjs": injectionPolicy, "./audit": { writeAudit: async () => undefined },
  });
- const permissions = [{viewId:"purchase",canView:1,canRecord:1,canEdit:1,canApprove:1}];
- for(const id of ["usr-abdoli","usr-saghian","usr-ghavamzadeh","usr-milad-zamani"]){
-  const user={id,displayName:"Test",roleTitle:"مدیر تولید",permissions};
-  assert.equal(await auth.hasRolePermission(user,"purchase","approve"),id==="usr-milad-zamani");
-  assert.equal(await auth.hasRolePermission(user,"purchase","edit"),!["usr-saghian","usr-ghavamzadeh"].includes(id));
-  assert.equal(auth.canCreatePurchaseRequest(user),true);
+ const withAll = [{viewId:"purchase",canView:1,canRecord:1,canEdit:1,canApprove:1}];
+ const viewRecord = [{viewId:"purchase",canView:1,canRecord:1,canEdit:0,canApprove:0}];
+ for(const id of ["usr-abdoli","usr-saghian","usr-ghavamzadeh","usr-milad-zamani","usr-other"]){
+  const approved={id,displayName:"Test",roleTitle:"مدیر تولید",accessResolved:true,permissions:withAll};
+  const limited={id,displayName:"Test",roleTitle:"مدیر تولید",accessResolved:true,permissions:viewRecord};
+  assert.equal(await auth.hasRolePermission(approved,"purchase","approve"),true,id+" approve");
+  assert.equal(await auth.hasRolePermission(approved,"purchase","edit"),true,id+" edit");
+  assert.equal(await auth.hasRolePermission(limited,"purchase","approve"),false,id+" no approve");
+  assert.equal(await auth.hasRolePermission(limited,"purchase","edit"),false,id+" no edit");
+  assert.equal(auth.canCreatePurchaseRequest(approved),true);
  }
 });
 
@@ -320,14 +343,14 @@ test("all accounts can request purchases even without a stored purchase grant, w
    assert.equal(auth.canCreatePurchaseRequest(user),true);
    assert.equal(await auth.hasRolePermission(user,"purchase","view"),true);
    assert.equal(await auth.hasRolePermission(user,"purchase","record"),true);
-   assert.equal(await auth.hasRolePermission(user,"purchase","approve"),id==="usr-milad-zamani");
+   assert.equal(await auth.hasRolePermission(user,"purchase","approve"),false);
    assert.equal(await auth.hasRolePermission(user,"purchase","edit"),false);
    assert.equal(await auth.hasRolePermission(user,"warehouse","record"),false);
   }
  }
  const impersonator={id:"other",displayName:"Local",roleTitle:qaRole.QA_ROLE_TITLE,permissions:[{viewId:"purchase",canView:1,canRecord:1,canEdit:1,canApprove:1}]};
- assert.equal(await auth.hasRolePermission(impersonator,"purchase","record"),false);
- assert.equal(auth.canCreatePurchaseRequest(impersonator),false);
+ assert.equal(await auth.hasRolePermission(impersonator,"purchase","record"),true);
+ assert.equal(auth.canCreatePurchaseRequest(impersonator),true);
  assert.equal(auth.canCreatePurchaseRequest({id:"",roleTitle:"آزمایشی"}),false);
 });
 
@@ -351,7 +374,7 @@ test("authenticated accounts receive personal leave entry without payroll expans
  for(const id of [""]){
   assert.equal(await auth.hasRolePermission({id,displayName:"خانم کریمی",roleTitle:"Approved",permissions},"leave","record"),false);
  }
- assert.equal(await auth.hasRolePermission({id:"usr-karimi",displayName:"Local",roleTitle:qaRole.QA_ROLE_TITLE,permissions},"leave","record"),false);
+ assert.equal(await auth.hasRolePermission({id:"usr-karimi",displayName:"Local",roleTitle:qaRole.QA_ROLE_TITLE,permissions},"leave","record"),true);
  const future={id:'future-leave-account',displayName:'Local',roleTitle:'Leave recorder',permissions:[{viewId:'leave',canView:1,canRecord:1,canEdit:0,canApprove:0}]};
  assert.equal(await auth.hasRolePermission(future,'leave','edit'),true);
  assert.equal(await auth.hasRolePermission(future,'payroll','edit'),false);
@@ -374,10 +397,11 @@ test('daily reporting is available to authenticated accounts without broadening 
   const user={id,displayName:'Local',roleTitle:'مسئول',permissions:[{viewId:'payroll',canView:0,canRecord:0,canEdit:0,canApprove:0}]};
   for(const action of ['view','record'])assert.equal(await auth.hasRolePermission(user,'daily-reports',action),true);
   assert.equal(await auth.hasRolePermission(user,'daily-reports','edit'),false);
-  assert.equal(await auth.hasRolePermission(user,'daily-reports','approve'),id==='usr-milad-zamani');
+  assert.equal(await auth.hasRolePermission(user,'daily-reports','approve'),false);
   assert.equal(await auth.hasRolePermission(user,'payroll','view'),false);
  }
- assert.equal(await auth.hasRolePermission({id:'imposter',displayName:'Local',roleTitle:qaRole.QA_ROLE_TITLE,permissions:[{viewId:'daily-reports',canView:1,canRecord:1}]},'daily-reports','view'),false);
+ assert.equal(await auth.hasRolePermission({id:'imposter',displayName:'Local',roleTitle:qaRole.QA_ROLE_TITLE,accessResolved:true,permissions:[{viewId:'daily-reports',canView:1,canRecord:1,canEdit:0,canApprove:0}]},'daily-reports','view'),true);
+  assert.equal(await auth.hasRolePermission({id:'usr-anyone',displayName:'Local',roleTitle:'مسئول',accessResolved:true,permissions:[{viewId:'daily-reports',canView:1,canRecord:1,canEdit:0,canApprove:1}]},'daily-reports','approve'),true);
 });
 
 // Preserve master-only regression cases during release integration.

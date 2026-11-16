@@ -7,7 +7,7 @@ test('BASE14 matrix has seven operations, unavailable actions, approval explanat
  for(const width of [1440,390]){
   const page=await browser.newPage({viewport:{width,height:950}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(server.url+'/tests/fixtures/base14-access.html',{waitUntil:'networkidle'});
-  await page.locator('summary').click();
+  await page.locator('summary').filter({hasText:'عمومی'}).click();
   for(const name of ['مشاهده','ثبت','ویرایش','تأیید','حذف','خروجی','چاپ'])assert.equal(await page.getByRole('columnheader',{name,exact:true}).count(),1);
   assert.equal(await page.getByRole('checkbox',{name:'حذف داشبورد',exact:true}).isDisabled(),true);
   assert.match(await page.locator('[data-access-scope="backup"] b').getAttribute('title'),/بازیابی/);
@@ -40,6 +40,22 @@ test('BASE14 matrix has seven operations, unavailable actions, approval explanat
   }
   assert.equal(posted.rows.find(row=>row.viewId==='warehouse:in').canView,0);
   assert.equal(posted.rows.find(row=>row.viewId==='warehouse:injection').canRecord,1);
+  await page.goto(server.url+'/tests/fixtures/base14-access.html?protected=1',{waitUntil:'networkidle'});
+  await page.locator('summary').filter({hasText:'مدیریت'}).click();
+  assert.equal(await page.getByRole('checkbox',{name:'مشاهده مدیریت کارخانه',exact:true}).isChecked(),true);
+  assert.equal(await page.getByRole('checkbox',{name:'ثبت مدیریت کارخانه',exact:true}).isDisabled(),true);
+  await page.locator('summary').filter({hasText:'عمومی'}).click();
+  const warehouseSettings=page.getByRole('checkbox',{name:'ویرایش مدیریت انبارهای مجاز',exact:true});
+  assert.equal(await warehouseSettings.isChecked(),true);
+  assert.equal(await warehouseSettings.isDisabled(),false);
+  await page.getByRole('checkbox',{name:'ویرایش حقوق',exact:true}).click();
+  await page.getByRole('button',{name:'ذخیره دسترسی نقش',exact:true}).click();
+  await page.getByText('دسترسی‌ها ذخیره شدند',{exact:false}).waitFor();
+  assert.equal(await page.evaluate(()=>window.base14Saves[0].rows.find(r=>r.viewId==='factory-manager').canView),1);
+  assert.equal(await page.evaluate(()=>window.base14Saves[0].rows.find(r=>r.viewId==='warehouse:manage-settings').canEdit),1);
+  await page.goto(server.url+'/tests/fixtures/base14-access.html?stockOnly=1&protected=1',{waitUntil:'networkidle'});
+  await page.locator('summary').filter({hasText:'عمومی'}).click();
+  assert.equal(await page.getByRole('checkbox',{name:'ویرایش مدیریت انبارهای مجاز',exact:true}).isDisabled(),true);
   assert.deepEqual(errors,[]);await page.close();
  }
 });

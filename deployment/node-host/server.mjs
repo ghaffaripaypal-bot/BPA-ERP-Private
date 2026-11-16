@@ -99,6 +99,8 @@ DB.database.transaction(()=>{
 await applyAdditiveReleaseMigrations(DB.database);
 if(activated&&!DB.database.prepare("SELECT 1 FROM host_schema_updates WHERE id='0130-production-shared-pool'").get())
  throw Error('PRODUCTION_SHARED_POOL_CUTOVER_REQUIRED');
+if(activated&&DB.database.prepare("SELECT COUNT(*) AS count FROM host_schema_updates WHERE id IN ('0128-jk4-role-permissions','0129-jk4-owner-factory-and-stages')").get().count!==2)
+ throw Error('JK4_ACCESS_CUTOVER_REQUIRED');
 // Additive factory changes; no historical production or warehouse rows are rewritten.
 DB.database.transaction(()=>{
  const add=(table,name,definition)=>{if(!DB.database.prepare(`PRAGMA table_info(${table})`).all().some(c=>c.name===name))DB.database.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`);};
