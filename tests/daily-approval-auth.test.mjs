@@ -20,15 +20,28 @@ test('two factory report recipients read submitted reports without taking over t
  assert.equal((await f.get('staff','?mode=inbox')).status,403);
 });
 
-test('legacy recipient without stored grants can review without creating access grants',async t=>{
+test('legacy recipient still reads the inbox but needs stored approval authority to review',async t=>{
  const f=await dailyApprovalFixture({approval:null});t.after(()=>f.close());
  const grantRows=()=>JSON.stringify(['role_permissions','user_permission_overrides','access_operation_grants'].map(table=>[table,f.db.database.prepare('SELECT * FROM '+table+' ORDER BY rowid').all()]));
  const beforeGrants=grantRows(),before=f.snapshot();
- const response=await f.get();assert.equal(response.status,200);assert.equal((await response.json()).canApprove,true);
+ const response=await f.get();assert.equal(response.status,200);const inbox=await response.json();
+ assert.equal(inbox.canApprove,false);assert.equal(inbox.reports[0].id,'DAILY-REPORT');
  assert.equal(f.snapshot(),before,'capability GET must not write business data');
+ assert.equal((await f.post('owner',approval)).status,403);
+ assert.equal(f.snapshot(),before,'denied approval must not write business data');
+ assert.equal(grantRows(),beforeGrants,'reading and denied approval do not create grants');
+});
+
+test('migrated auditor retains approval of reports addressed to the existing recipient',async t=>{
+ const f=await dailyApprovalFixture({approval:null});t.after(()=>f.close());
+ // Reproduce the existing production auditor parent grant. Migration 0129
+ // supplies the system-owner and daily-report grants under this role.
+ f.db.database.exec(`UPDATE factory_users SET role_title='ممیز جامع سامانه' WHERE id='usr-milad-zamani';
+  INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve)
+  VALUES('ROLE-AUDITOR-ADMIN','ممیز جامع سامانه','admin',1,1,1,1);`);
+ const response=await f.get();assert.equal(response.status,200);assert.equal((await response.json()).canApprove,true);
  assert.equal((await f.post('owner',approval)).status,200);
  for(const actor of ['owner','staff'])assert.equal((await(await f.get(actor,'?discussion=DAILY-REPORT')).json()).approved,true);
- assert.equal(grantRows(),beforeGrants,'fallback is an account policy, not a stored grant migration');
 });
 
 test('actual auth preserves the recipient role approval grant in GET and session permissions',async t=>{
