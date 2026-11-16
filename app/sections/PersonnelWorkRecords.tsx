@@ -57,7 +57,7 @@ export function PersonnelWorkRecords({DatePicker}:{DatePicker:ComponentType<any>
   const form=e.currentTarget,fields=Object.fromEntries(new FormData(form));
   try{
    const payload={...fields,...(group?{action:'save-work-group',personnelIds:[...groupPeople].sort()}:{action:'save-work'})};
-   let requestKey=key.current,issuedDraftId='',firstAttempt=false;
+   let requestKey=key.current,issuedDraftId='',claimId='';
    if(group){
     if(!sharedGroup)throw Error('ذخیرهٔ ایمن پیش‌نویس گروهی در مرورگر در دسترس نیست.');
     issuedDraftId=groupDraftId||sharedGroup.id;
@@ -65,15 +65,15 @@ export function PersonnelWorkRecords({DatePicker}:{DatePicker:ComponentType<any>
     const claim=await claimPersonnelGroupDraft(groupOwner,issuedDraftId,hash);
     setSharedGroup(claim.draft);setGroupDraftId(issuedDraftId);
     if(claim.error)throw Error(claim.error);
-    requestKey=claim.draft.attempt.key;firstAttempt=Boolean(claim.created);
+    requestKey=claim.draft.attempt.key;claimId=claim.claimId;
    }
    const r=await timed('/api/payroll?scope=work',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,requestKey})}),d=await r.json();
    if(!r.ok){
-    if(group&&firstAttempt&&r.status===400)setSharedGroup(await finishPersonnelGroupDraft(groupOwner,issuedDraftId,requestKey,false));
+    if(group&&r.status===400)setSharedGroup(await finishPersonnelGroupDraft(groupOwner,issuedDraftId,requestKey,claimId));
     throw Error(d.error||'کارکرد ثبت نشد.');
    }
    if(group&&(!Array.isArray(d?.rows)||d.groupReceipt?.status!=='committed'||d.groupReceipt.count!==groupPeople.length))throw Error('پاسخ کامل ثبت گروهی دریافت نشد؛ نتیجهٔ ثبت قبلی را بررسی کنید.');
-   if(group)setSharedGroup(await finishPersonnelGroupDraft(groupOwner,issuedDraftId,requestKey,true));
+   if(group)setSharedGroup(await finishPersonnelGroupDraft(groupOwner,issuedDraftId,requestKey));
    setData(d);finishWork(form,group?groupPeople.length:undefined);
   }catch(e){setError(e instanceof Error?e.message:'کارکرد ثبت نشد.');}
   finally{submittingWork.current=false;setSaving(false);}
@@ -89,7 +89,7 @@ export function PersonnelWorkRecords({DatePicker}:{DatePicker:ComponentType<any>
    if(!response.ok)throw Error(body.error||'بررسی رسید ثبت گروهی انجام نشد.');
    const receipt=body?.groupReceipt;
    if(receipt?.status!=='committed'||!Number.isInteger(receipt.count)||receipt.count<=0)throw Error('رسید ثبت گروهی کامل نیست.');
-   setSharedGroup(await finishPersonnelGroupDraft(groupOwner,sharedGroup.id,groupAttempt.key,true));
+   setSharedGroup(await finishPersonnelGroupDraft(groupOwner,sharedGroup.id,groupAttempt.key));
    finishWork(form,receipt.count);
    await load();
   }catch(e){setError(e instanceof Error?e.message:'بررسی رسید ثبت گروهی انجام نشد.');}
