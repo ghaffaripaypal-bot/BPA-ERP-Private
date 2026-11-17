@@ -7,7 +7,8 @@ import {WarehouseView} from '../../app/components/workspaces/WarehouseView';
 import '../../app/globals.css';
 import '../../app/release-theme.css';
 if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');
-const mode=new URL(location.href).searchParams.get('mode')||'injection';
+const query=new URL(location.href).searchParams;
+const mode=query.get('mode')||'injection';
 const capabilities={canCreate:mode==='request',canApprove:['injection','return'].includes(mode),canReturn:false};
 const user={id:'usr-ghavamzadeh',username:'local',displayName:'قوام‌زاده آزمایشی',roleTitle:'انبار مواد اولیه',isActive:1,permissions:['warehouse','warehouse:injection','warehouse:out','material-needs'].map(viewId=>({viewId,canView:1,canRecord:1,canEdit:0,canApprove:1}))};
 const warehouses=[{id:'raw',code:'WH-RAW',name:'انبار آزمون',warehouseType:'raw',isActive:1,keeperUserId:user.id,keeperName:user.displayName}];
@@ -15,7 +16,7 @@ const items=[{id:'stock-a',warehouseId:'raw',catalogItemId:'cat',itemName:'قط�
 const catalogItems=[{id:'cat',code:'REAL-CODE',name:'قطعه آزمون',baseUnit:'عدد',isActive:1,onHandQty:35,reservedQty:0,availableQty:35}];
 const request={id:'req',requestNo:'MR-TEST',requestDate:'1405/07/30',machineCode:'M',moldCode:'MOLD',partName:'قطعه',materialItemId:'material',materialName:'مواد آزمون',materialLot:'MAT-LOT',requestedKg:5,approvedKg:5,deliveredKg:0,consumedKg:0,colorName:'رنگ درخواستی',colorWeightKg:0.8,colorPercent:0,dryingTemperature:0,dryingDurationMinutes:0,status:'approved'};
 const history={...request,id:'old',requestNo:'MR-OLD',status:'delivered',deliveredKg:3,deliveredColorGrams:null};
-const returnSource={...history,deliveryOriginalKg:3,materialCatalogItemId:'SYN-CAT',materialWarehouseValid:1};
+const returnSource={...history,deliveredKg:query.has('low-stock')?.21:history.deliveredKg,deliveryOriginalKg:3,materialCatalogItemId:'SYN-CAT',materialWarehouseValid:1};
 let returnDeclarations=[{id:'SYN-REPORT',workDate:'1405/08/17',materialName:'مواد آزمون',reportedBy:'اپراتور آزمون',catalogItemId:'SYN-CAT',kg:.25}];
 const materials=[{id:'material',itemName:'مواد آزمون',lotNumber:'MAT-LOT',unit:'کیلوگرم',currentQty:50},{id:'color',itemName:'رنگ واقعی',lotNumber:'COLOR-LOT',unit:'گرم',currentQty:500}];
 const calls:{url:string;method:string;payload?:any;key?:string}[]=[];(window as any).__warehouseCalls=calls;
