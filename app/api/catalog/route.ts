@@ -308,7 +308,7 @@ export async function POST(request: Request) {
           if(line.catalogCode?.toUpperCase()!=='EL009'||!line.catalogItemId||!line.catalogActive||!line.baseUnit)return Response.json({error:'هویت و واحد لیبل ۸×۱۰ در نسخهٔ مبدأ معتبر نیست.'},{status:409});
           const checked=safeBomAmount({...line,productCode:product.code,productName:product.name},[{id:line.catalogItemId,code:line.catalogCode,baseUnit:line.baseUnit}]);
           if(!checked.valid)return Response.json({error:'منشأ یا واحد لیبل ۸×۱۰ در نسخهٔ مبدأ نیازمند بررسی است؛ نسخه ساخته نشد.'},{status:409});
-          let origin:Record<string,unknown>|null=null;try{origin=JSON.parse(line.notes||'{}');}catch{}
+          let origin:Record<string,unknown>|null=null;try{origin=JSON.parse(line.notes||'{}');}catch{origin=null;}
           const verified=verifiedEl009Source({...line,productCode:product.code,productName:product.name},origin);
           const exactPiece=verified==='pieceCount'&&line.quantity.trim()==='1'&&origin?.sourceQuantity==='1'&&origin?.sourceUnit==='عدد';
           const exactStapler=verified==='consumption'&&line.quantity.trim()==='1/1000'&&origin?.sourceQuantity==='1/1000'&&origin?.sourceUnit==='رول';

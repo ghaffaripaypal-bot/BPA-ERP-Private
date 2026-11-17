@@ -34,6 +34,7 @@ test('forged source provenance blocks cloning while an intentional new roll is c
  labelSetup({notes:{},quantity:'2',unit:'رول',id:'REAL-NEW-ROLL'});r=await cloneLabel();assert.equal(r.status,201,await r.clone().text());const line=sql.prepare('SELECT quantity,unit FROM bom_lines WHERE bom_revision_id<>?').get(labelRevision);assert.equal(line.quantity,'2');assert.equal(line.unit,'رول');
  labelSetup({notes:labelSource,quantity:'2',unit:'رول'});r=await cloneLabel();assert.equal(r.status,409);assert.equal(sql.prepare('SELECT count(*) n FROM bom_revisions').get().n,1);
  labelSetup({notes:{...labelSource,sourceQuantity:'2'},quantity:'2',unit:'رول'});r=await cloneLabel();assert.equal(r.status,409);assert.equal(sql.prepare('SELECT count(*) n FROM bom_revisions').get().n,1);
+ labelSetup();sql.prepare('UPDATE bom_lines SET notes=? WHERE id=?').run('{invalid json',labelLine);r=await cloneLabel();assert.equal(r.status,409);assert.equal(sql.prepare('SELECT count(*) n FROM bom_revisions').get().n,1);
  labelSetup();sql.exec("UPDATE products SET code='WRONG-PRODUCT' WHERE id='P'");r=await cloneLabel();assert.equal(r.status,409);assert.equal(sql.prepare('SELECT count(*) n FROM bom_revisions').get().n,1);
 });
 test('the exact approved Stapler 1/1000 source is corrected to one label on clone',async()=>{
