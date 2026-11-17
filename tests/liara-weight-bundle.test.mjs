@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import {pathToFileURL,fileURLToPath} from 'node:url';
+import * as XLSX from 'xlsx';
+import {buildLiaraApplicationBundles} from '../scripts/lib/liara-application-bundles.mjs';
+import {createHost} from '../deployment/node-host/http.mjs';
+import {SqliteBinding} from '../deployment/node-host/sqlite.mjs';
+import {weightWorkbookParts} from '../app/lib/injection-weight-workbook.mjs';
+import {injectionMoldCatalog} from '../app/lib/injection-mold-catalog.mjs';
+
+const root=fileURLToPath(new URL('../',import.meta.url));
+
+test('official host bundle imports every route and processes an authenticated workbook without mock modules',async t=>{
+ const stage=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-weight-bundle-test-'));
+ t.after(async()=>{if(path.dirname(stage)!==os.tmpdir()||!path.basename(stage).startsWith('bpa-weight-bundle-test-'))throw Error('UNSAFE_STAGE');await fs.rm(stage,{recursive:true,force:true});});
+ await fs.copyFile(path.join(root,'deployment/node-host/environment.mjs'),path.join(stage,'environment.mjs'));
+ const built=await buildLiaraApplicationBundles({root,stage});
+ const {routes}=await import(pathToFileURL(path.join(stage,'routes.mjs')).href);
+ assert.ok(built.routes>0);assert.equal(Object.keys(routes).length,built.routes);
+ assert.equal(typeof routes['/api/injection-weight-standards']?.POST,'function');
+ const {env}=await import(pathToFileURL(path.join(stage,'environment.mjs')).href),db=new SqliteBinding(':memory:');
+ t.after(()=>db.close());env.DB=db;
+ for(const f of (await fs.readdir(path.join(root,'drizzle'))).filter(f=>/^\d{4}_.+\.sql$/.test(f)).sort()) await db.exec(await fs.readFile(path.join(root,'drizzle',f),'utf8'));
+ for(const [name,type] of [['email',"TEXT NOT NULL DEFAULT ''"],['mobile',"TEXT NOT NULL DEFAULT ''"],['avatar_key',"TEXT NOT NULL DEFAULT ''"]])if(!db.database.prepare('PRAGMA table_info(factory_users)').all().some(c=>c.name===name))db.database.exec(`ALTER TABLE factory_users ADD COLUMN ${name} ${type}`);
+ await db.exec(`INSERT INTO factory_users(id,username,display_name,role_title,is_active) VALUES('OWNER-T','test-owner','مالک','ممیز جامع سامانه',1);
+ INSERT INTO app_sessions(id,user_id,expires_at) VALUES('SESSION-T','OWNER-T','2999-01-01');
+ INSERT OR REPLACE INTO role_permissions(id,role_title,view_id,can_view,can_edit) VALUES('RA','ممیز جامع سامانه','admin',1,1),('RO','ممیز جامع سامانه','admin:system-owner',1,0),('RM','ممیز جامع سامانه','master-definitions',1,1);
+ INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('MAT','MAT','ABS','کیلوگرم');`);
+ for(const [code,name] of weightWorkbookParts)await db.prepare('INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,?,?)').bind('P-'+code,code,name,'عدد').run();
+ for(const code of new Set(weightWorkbookParts.map(row=>row[2]))){const mold=injectionMoldCatalog.find(row=>row.code===code);await db.prepare("INSERT INTO master_definitions(id,category,code,name) VALUES(?,'mold',?,?)").bind('M-'+code,code,mold.name).run();}
+ const server=createHost({routes,publicDirectory:stage,origin:'http://localhost',environment:'liara-production',logger:{error(){}}});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const base='http://127.0.0.1:'+server.address().port;
+ assert.equal((await fetch(base+'/healthz')).status,200);
+ const headers={origin:'http://localhost','content-type':'application/json'};
+ const anonymous=await fetch(base+'/api/injection-weight-standards',{method:'POST',headers,body:'{}'});assert.equal(anonymous.status,401);
+ const rows=[[],[],[],[],[],['کد قطعه','نام قطعه','کد قالب','وزن یک قطعه (گرم)','نام و گرید ماده اصلی','توضیحات (اختیاری)'],...weightWorkbookParts.map(([code,name,mold])=>[code,name,mold,2,'ABS',''])],wb=XLSX.utils.book_new();
+ XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'تکمیل وزن قطعات');
+ const payload={action:'preview',sourceName:'fixture.xlsx',workbookBase64:XLSX.write(wb,{type:'base64',bookType:'xlsx',compression:true}),effectiveDate:'1405/08/01',reason:'ثبت وزن آزمایشی'};
+ headers.cookie='bpa_session=SESSION-T';
+ const previewResponse=await fetch(base+'/api/injection-weight-standards',{method:'POST',headers,body:JSON.stringify(payload)});assert.equal(previewResponse.status,200,await previewResponse.clone().text());
+ const preview=await previewResponse.json();assert.equal(preview.rows.length,17);
+ const applyResponse=await fetch(base+'/api/injection-weight-standards',{method:'POST',headers,body:JSON.stringify({...payload,action:'apply',previewHash:preview.previewHash})});assert.equal(applyResponse.status,200,await applyResponse.clone().text());
+ assert.equal((await db.prepare('SELECT COUNT(*) n FROM injection_weight_standards').first()).n,17);
+ const repeatResponse=await fetch(base+'/api/injection-weight-standards',{method:'POST',headers,body:JSON.stringify({...payload,action:'apply',previewHash:preview.previewHash})});assert.equal(repeatResponse.status,200,await repeatResponse.clone().text());
+ assert.equal((await db.prepare('SELECT COUNT(*) n FROM injection_weight_standards').first()).n,17);
+});

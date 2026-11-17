@@ -1,4 +1,6 @@
-import * as XLSX from 'xlsx';
+// Use SheetJS's ESM entry so the host's ESM route bundle does not emit an
+// unsupported dynamic require of Node built-ins during application startup.
+import * as XLSX from 'xlsx/xlsx.mjs';
 import {weightManifestFromWorkbook} from './injection-weight-workbook.mjs';
 
 const invalid=()=>{throw Error('INJECTION_WEIGHT_INVALID');};
