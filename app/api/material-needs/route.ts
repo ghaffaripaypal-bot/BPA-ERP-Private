@@ -4,6 +4,7 @@ import {canReadMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { hasRolePermission, isProductionManager, isProductionPlanner, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import {productionSupplyProjection} from '../../lib/production-supply.mjs';
+import {operationalSupplyWarehouseCodes,outsideSupplyStock} from '../../lib/production-supply-summary.mjs';
 import {readInjectionEligibility} from '../../lib/injection-mold-catalog.mjs';
 import {permissionAllows} from '../../lib/access-policy.mjs';
 import {injectionWorkflowScopes} from '../../lib/injection-workflow-policy.mjs';
@@ -35,9 +36,9 @@ export async function GET(request: Request) {
       d1.prepare(`SELECT id,bom_revision_id AS bomRevisionId,section,item_name AS itemName,
         item_code AS itemCode,${catalogColumn} AS catalogItemId,quantity,unit FROM bom_lines ORDER BY id`).all(),
       d1.prepare(`SELECT i.id,i.warehouse_id AS warehouseId,i.catalog_item_id AS catalogItemId,
-        i.item_name AS itemName,i.unit,i.lot_number AS lotNumber,i.current_qty AS currentQty
+        i.item_name AS itemName,i.unit,i.lot_number AS lotNumber,i.current_qty AS currentQty,w.code AS warehouseCode,w.name AS warehouseName
         FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id WHERE w.is_active=1 AND ${stockScope.sql}
-        ORDER BY i.id`).bind(...stockScope.args).all<{id:string;warehouseId:string;catalogItemId:string;itemName:string;unit:string;lotNumber:string;currentQty:number}>(),
+        ORDER BY i.id`).bind(...stockScope.args).all<{id:string;warehouseId:string;catalogItemId:string;itemName:string;unit:string;lotNumber:string;currentQty:number;warehouseCode:string;warehouseName:string}>(),
       d1.prepare(`SELECT id,code,name,category,base_unit AS baseUnit,is_active AS isActive
         FROM inventory_catalog ORDER BY code,id`).all<{id:string;code:string;name:string;category:string;baseUnit:string;isActive:number}>(),
     ]);
@@ -51,7 +52,9 @@ export async function GET(request: Request) {
     const purchaseOrders=await decoratePurchaseSupply(d1,supplyProjection.orders,await purchaseReadScope(user,'p'));
     const authorizedPlanMonths = new Map(plans.results.map(plan=>[plan.id,plan.planMonth]));
     return Response.json({ parentPlanVisible,actorId:user.id, issuedOrders,supplyOrders:purchaseOrders.map(({allocations,dueDate,manualPriority,priorityRevision,...row}:any)=>({...row,...(parentPlanVisible?{dueDate,manualPriority,priorityRevision,planMonth:authorizedPlanMonths.get(row.planId)}:{}),lines:row.lines.map((line:any)=>({...line,injection:injectionEligibility.get(line.catalogItemId)||{status:'unmapped',molds:[],reason:'هویت کاتالوگ قطعه پیدا نشد.'}}))})),supplyIssues:supplyProjection.issues,canReserve:false,canCancelOrder:managesOrders&&await hasRolePermission(user,'work-orders','record')&&await hasRolePermission(user,'work-orders','delete'),canEditPriority:managesOrders&&await hasRolePermission(user,'work-orders','edit'),canDraftInjection, plans: plans.results.filter(plan=>plan.status==="active"), products: products.results, revisions: revisions.results,
-      lines: lines.results, items: items.results,
+      lines: lines.results, items: items.results.map(({id,warehouseId,catalogItemId,itemName,unit,lotNumber,currentQty})=>({id,warehouseId,catalogItemId,itemName,unit,lotNumber,currentQty})),
+      supplyWarehouseCodes: operationalSupplyWarehouseCodes,
+      outsideSupplyStock: outsideSupplyStock(items.results,purchaseOrders),
       catalogItems: catalog.results.map(row => ({...row,
         onHandQty:items.results.filter(item=>item.catalogItemId===row.id).reduce((sum,item)=>sum+Number(item.currentQty||0),0),
       })), stockScope: "permitted-active-warehouses",

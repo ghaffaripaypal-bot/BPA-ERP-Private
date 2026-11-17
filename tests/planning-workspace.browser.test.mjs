@@ -71,7 +71,9 @@ for(const [width,restricted] of [[1440,false],[390,false],[390,'material-needs']
     '/api/warehouses':{warehouses:[],items:[],catalogItems:[],movements:[],accesses:[],permissions:{canManage:false,canMove:false}},
     '/api/workflow-records':{records:[],personnel:[],criteriaTemplates:[],nextCursor:null},
     '/api/cleanroom-material-requests':{requests:[],history:[],stock:[],nextCursor:null,historyNextCursor:null},
-    '/api/injection-weekly-plans':{plans:[],nextCursor:null},'/api/material-needs':{supplyOrders:restricted?shortageOrders.map(({planMonth,...order})=>order):shortageOrders,actorId:restricted?restrictedUser.id:user.id},
+    '/api/injection-weekly-plans':{plans:[],nextCursor:null},'/api/material-needs':{supplyOrders:restricted?shortageOrders.map(({planMonth,...order})=>order):shortageOrders,actorId:restricted?restrictedUser.id:user.id,
+     supplyWarehouseCodes:['WH-CLEAN','WH-ASSEMBLY'],
+     outsideSupplyStock:restricted?[]:[{catalogItemId:'PART',unit:'عدد',warehouses:[{code:'WH-LABEL',name:'انبار لیبل آزمایشی',quantity:51}]}]},
     '/api/production-plan-shortages':{plans:[],complete:true,today:'1405/08/20'},
     '/api/production-progress':{planTotals:[{planId:plans[0].id,completed:200},{planId:plans[1].id,completed:25}]},
     '/api/master-definitions':{definitions:[]},'/api/purchase-requests':{requests:[],history:[]},'/api/audit-logs':{events:[]}
@@ -94,6 +96,7 @@ for(const [width,restricted] of [[1440,false],[390,false],[390,'material-needs']
    assert.equal(await nav.getByRole('button').count(),1);
    assert.equal(await nav.getByRole('button',{name:'کسری مواد',exact:true}).getAttribute('aria-current'),'page');
    assert.equal(await shell.getByRole('button',{name:/ثبت درخواست خرید برای کسری/}).count(),0);
+   assert.equal(await shell.getByText(/انبار لیبل آزمایشی/).count(),0);
    assert.equal(await shell.getByRole('button',{name:'لغو باقی‌مانده دستور',exact:true}).count(),0);
    assert.equal(await shell.getByRole('button',{name:'ویرایش اولویت تأمین',exact:true}).count(),0);
    await scope.getByLabel('محصول',{exact:true}).selectOption(plans[0].productName);
@@ -124,7 +127,10 @@ for(const [width,restricted] of [[1440,false],[390,false],[390,'material-needs']
   await supplyTable.getByText('قطعه مشترک آزمایشی',{exact:true}).waitFor();
   assert.equal(countSupply(),prior+1);
   assert.match(await supplyTable.locator('td[data-label=کسری]').innerText(),/۲۵/);
-  assert.match(await supplyTable.locator('td[data-label="موجودی مجاز"]').innerText(),/۹۰/);
+  const supplyStock=supplyTable.locator('td[data-label="موجودی در دامنهٔ تأمین"]');
+  assert.match(await supplyStock.innerText(),/۹۰/);
+  assert.match(await supplyStock.innerText(),/خارج از تأمین.*انبار لیبل آزمایشی: ۵۱ عدد/);
+  assert.match(await shell.locator('.context-strip').innerText(),/کلین‌روم و مونتاژ/);
   await supplyTable.getByText('جزئیات محاسبه',{exact:true}).click();
   await supplyTable.getByText('DT-TEST-0',{exact:true}).last().waitFor();
   assert.equal(await supplyTable.getByText('DT-TEST-1',{exact:true}).count(),0);

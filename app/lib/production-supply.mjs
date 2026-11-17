@@ -2,10 +2,11 @@ import {productionSupplyQueue} from './production-supply-priority.mjs';
 import {safeBomAmount} from './bom-amount.mjs';
 import {traceableLot} from './factory-integrity.mjs';
 import {assemblyRouteOptions} from './assembly-flow.mjs';
-import {summarizeSupply} from './production-supply-summary.mjs';
+import {operationalSupplyWarehouseCodes,summarizeSupply} from './production-supply-summary.mjs';
 import {resolveApprovedAssemblyIdentity} from './assembly-source-approvals.mjs';
 import {approvedBomSource} from './bom-source-approvals.mjs';
 const tolerance=1e-7;
+const operationalStockFilter="AND w.code IN ("+operationalSupplyWarehouseCodes.map(code=>"'"+code+"'").join(',')+")";
 const all=async(db,q,...args)=>(await db.prepare(q).bind(...args).all()).results;
 const guard=db=>db.prepare("SELECT CASE WHEN changes()=1 THEN 1 ELSE json('PRODUCTION_RESERVATION_CONFLICT') END");
 export async function supplyInstalled(db){return Boolean(await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='production_stock_allocations'").first());}
@@ -37,7 +38,7 @@ export async function reservationStock(db,{excludeOrderId='',restoredRecordId=''
  const key=stockScope+'|'+restoredRecordId;
  let raw=cache?.rawStock.get(key);
  if(!raw){
-  const stocks=await all(db,`SELECT i.*,w.code warehouse_code,s.entity_key,s.version_id,e.kind flow_kind,m.work_order source_work_order,m.product_name source_product FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id LEFT JOIN assembly_flow_stock_entities s ON s.item_id=i.id LEFT JOIN assembly_flow_entities e ON e.version_id=s.version_id AND e.entity_key=s.entity_key LEFT JOIN module_records m ON i.id='ASMOUT-'||m.id WHERE w.is_active=1 ${stockScope==='all-active'?'':"AND w.code IN ('WH-CLEAN','WH-ASSEMBLY')"} AND (m.id IS NULL OR m.record_mode='operational') ORDER BY i.created_at,i.id`);
+  const stocks=await all(db,`SELECT i.*,w.code warehouse_code,s.entity_key,s.version_id,e.kind flow_kind,m.work_order source_work_order,m.product_name source_product FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id LEFT JOIN assembly_flow_stock_entities s ON s.item_id=i.id LEFT JOIN assembly_flow_entities e ON e.version_id=s.version_id AND e.entity_key=s.entity_key LEFT JOIN module_records m ON i.id='ASMOUT-'||m.id WHERE w.is_active=1 ${stockScope==='all-active'?'':operationalStockFilter} AND (m.id IS NULL OR m.record_mode='operational') ORDER BY i.created_at,i.id`);
   if(!await cachedInstalled(db,cache)) raw={simple:true,stocks:stocks.map(s=>({...s,available:Number(s.current_qty),reserved:0,ownReserved:0}))};
   else{
    const holds=await all(db,`SELECT r.*,a.item_id,a.unit FROM stock_reservations r JOIN production_stock_allocations a ON a.reservation_id=r.id WHERE r.status='active'`);

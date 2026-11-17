@@ -93,3 +93,30 @@ test('manager BOM exception on an unstarted order preserves the approved version
  assert.equal(ctx.sql.prepare("SELECT bom_revision_id FROM production_orders WHERE id='O1'").get().bom_revision_id,'R2');assert.equal(ctx.sql.prepare("SELECT COUNT(*) q FROM stock_reservations WHERE source_id='O1' AND status='active'").get().q,0);assert.equal(ctx.sql.prepare("SELECT COUNT(*) n FROM production_stock_allocations a JOIN stock_reservations r ON r.id=a.reservation_id WHERE r.source_id='O1' AND r.status='active' AND a.bom_revision_id='R1'").get().n,0);assert.equal(ctx.sql.prepare("SELECT current_qty FROM inventory_items WHERE id='S'").get().current_qty,100);
 });
 test('supply projection uses issued R1, retires reserve, and preserves authorized cancellation',async()=>{fixture();let api=null;try{api=await load('app/api/production-supply/route.ts');}catch{}assert.ok(api,'Supply API is required');let r=await post(api,{action:'reserve',orderId:'O1'});assert.equal(r.status,410,await r.clone().text());ctx.user={id:'warehouse',displayName:'انباردار',roleTitle:'انباردار'};ctx.sql.exec("UPDATE warehouses SET keeper_user_id='warehouse' WHERE id='clean'");assert.equal((await post(api,{action:'reserve',orderId:'O2'})).status,403);const d=await(await api.GET(new Request('http://test/api/production-supply'))).json();assert.equal(d.orders.find(o=>o.id==='O2').lines[0].shortage,30);assert.ok(!JSON.stringify(d).includes('targetCount":1000'));ctx.user={id:'usr-abdoli',displayName:'عبدلی',roleTitle:'برنامه‌ریزی PPC',permissions:[{viewId:'plan',canView:1},{viewId:'plan:monthly',canView:1}]};r=await post(api,{action:'cancel-order',orderId:'O1',reason:'لغو باقی‌مانده با حفظ سابقه'});assert.equal(r.status,200,await r.clone().text());assert.equal(ctx.sql.prepare("SELECT status FROM production_orders WHERE id='O1'").get().status,'cancelled');assert.equal(ctx.sql.prepare("SELECT COUNT(*) n FROM stock_reservations WHERE source_id='O1' AND status='active'").get().n,0);});
+
+
+test('MRP separates authorized outside-supply stock without changing shortage or disclosing other warehouses',async()=>{
+ fixture();
+ ctx.sql.exec(`UPDATE production_orders SET target_count=130 WHERE id='O1';
+ INSERT INTO warehouses(id,code,name,is_active) VALUES('LABEL','WH-LABEL','انبار لیبل',1),('ARCH-LABEL','WH-LABEL-OLD','لیبل غیرفعال',0);
+ INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number) VALUES
+ ('LABEL-A','LABEL','C','قطعه واقعی','عدد',51,'LOT-A'),
+ ('LABEL-B','LABEL','C','قطعه واقعی','عدد',4,'LOT-B'),
+ ('LABEL-OTHER-UNIT','LABEL','C','قطعه واقعی','رول',45,'LOT-C'),
+ ('INACTIVE-LABEL','ARCH-LABEL','C','قطعه واقعی','عدد',90,'LOT-D');`);
+ const api=await load('app/api/material-needs/route.ts');
+ const read=async()=>{const res=await api.GET(new Request('http://test/api/material-needs'));assert.equal(res.status,200,await res.clone().text());return res.json();};
+ const line=result=>result.supplyOrders.find(order=>order.id==='O1').lines.find(line=>line.catalogItemId==='C');
+ ctx.user={id:'usr-milad-zamani',displayName:'مدیر',roleTitle:'مدیر تولید',permissions:[{viewId:'material-needs',canView:1}]};
+ const owner=await read();
+ assert.deepEqual(owner.supplyWarehouseCodes,['WH-CLEAN','WH-ASSEMBLY']);
+ assert.deepEqual(owner.outsideSupplyStock,[{catalogItemId:'C',unit:'عدد',warehouses:[{code:'WH-LABEL',name:'انبار لیبل',quantity:55}]}]);
+ assert.equal(line(owner).stock,100);
+ assert.equal(line(owner).shortage,30);
+ ctx.user={id:'synthetic-restricted',roleTitle:'کارمند اداری',permissions:[{viewId:'material-needs',canView:1}]};
+ const restricted=await read();
+ assert.deepEqual(restricted.outsideSupplyStock,[]);
+ assert.equal(line(restricted).stock,0);
+ assert.equal(line(restricted).shortage,130);
+ assert.equal(restricted.items.some(item=>item.id==='LABEL-A'),false);
+});

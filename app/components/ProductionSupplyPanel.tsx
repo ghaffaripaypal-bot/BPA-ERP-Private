@@ -8,13 +8,17 @@ import {supplyModuleSources,UNKNOWN_SUPPLY_MODULE} from '../lib/purchase-shortag
 import {purchaseShortageDisplay} from '../lib/purchase-shortage-presentation.mjs';
 import {inputNumber} from '../lib/locale-format.mjs';
 import {formatStockQuantity as number} from '../lib/stock-quantity.mjs';
+type OutsideStock={catalogItemId:string;unit:string;warehouses:{code:string;name:string;quantity:number}[]};
 import {usePlanningWorkspace} from './PlanningWorkspace';
 import {matchesPlanningScope} from '../lib/planning-workspace.mjs';
 export function ProductionSupplyPanel({canCreatePurchase=false,onOpenPurchase,DatePicker,refreshToken}:{canCreatePurchase?:boolean;onOpenPurchase?:(items:any[])=>void;DatePicker?:ComponentType<any>;refreshToken?:unknown}){
  const planning=usePlanningWorkspace();
  const collectOrders=planning?.collectOrders;
- const[snapshot,setSnapshot]=useState<{orders:any[];bomLines:{id:string;bomRevisionId:string;section:string}[]}>({orders:[],bomLines:[]});
- const{orders,bomLines}=snapshot;
+ const[snapshot,setSnapshot]=useState<{orders:any[];bomLines:{id:string;bomRevisionId:string;section:string}[];outsideStock:OutsideStock[]}>({orders:[],bomLines:[],outsideStock:[]});
+ const{orders,bomLines,outsideStock}=snapshot;
+ const outsideByItem=new Map(outsideStock.map(row=>[JSON.stringify([row.catalogItemId,row.unit]),row.warehouses]));
+ const stockOutside=(row:{catalogItemId:string;unit:string})=>outsideByItem.get(JSON.stringify([row.catalogItemId,row.unit]));
+
  const[moduleFilter,setModuleFilter]=useState('all');
  const[canCancelOrder,setCanCancelOrder]=useState(false),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[selected,setSelected]=useState('all'),[search,setSearch]=useState(''),[shortageOnly,setShortageOnly]=useState(false),[cancelId,setCancelId]=useState(''),[reason,setReason]=useDraftState(`production-order-cancel:${cancelId}`, "reason", '');
  const[canDraftInjection,setCanDraftInjection]=useState(false);
@@ -33,7 +37,7 @@ export function ProductionSupplyPanel({canCreatePurchase=false,onOpenPurchase,Da
    if(!r.ok)throw Error(d.error||'دریافت کسری مواد انجام نشد.');
    if(!Array.isArray(d.supplyOrders))throw Error('محاسبهٔ دستورهای ابلاغ‌شده دریافت نشد؛ دوباره تلاش کنید.');
    if(generation!==refreshGeneration.current)return;
-   setSnapshot({orders:d.supplyOrders,bomLines:Array.isArray(d.lines)?d.lines:[]});setCanCancelOrder(d.canCancelOrder===true);setCanEditPriority(d.canEditPriority===true);setCanDraftInjection(d.canDraftInjection===true);setUserId(d.actorId||'');
+   setSnapshot({orders:d.supplyOrders,bomLines:Array.isArray(d.lines)?d.lines:[],outsideStock:Array.isArray(d.outsideSupplyStock)?d.outsideSupplyStock:[]});setCanCancelOrder(d.canCancelOrder===true);setCanEditPriority(d.canEditPriority===true);setCanDraftInjection(d.canDraftInjection===true);setUserId(d.actorId||'');
   }catch(e){if(generation===refreshGeneration.current)setError(e instanceof Error?e.message:'دریافت انجام نشد.');}
   finally{if(generation===refreshGeneration.current)setLoading(false);}
  },[]);
@@ -68,7 +72,7 @@ export function ProductionSupplyPanel({canCreatePurchase=false,onOpenPurchase,Da
  }
  return <section dir="rtl" aria-label="تأمین دستورهای تولید">
   <div className="welcome-row compact"><div><p className="eyebrow">نسخهٔ BOM ابلاغ‌شده · ماژول کامل · موجودی آزاد</p><h2>کسری مواد و پیشنهاد خرید</h2><p className="muted">پوشش پیشنهادی دستورها از یک موجودی مشترک محاسبه می‌شود. موجودی هنگام ثبت مصرف یا تحویل دوباره بررسی می‌شود.</p></div><button className="secondary" disabled={loading||busy} onClick={()=>void refresh()}>تازه‌سازی کسری مواد</button></div>
-  <p className="context-strip">مبنای موجودی: موجودی انبارهای مجاز و فعال شما</p>
+  <p className="context-strip">تأمین این دستورها از موجودی انبارهای فعال و مجاز کلین‌روم و مونتاژ محاسبه می‌شود. موجودی سایر انبارها، در صورت مجوز، جداگانه دیده می‌شود و در کسری منظور نمی‌شود.</p>
   {error&&<div role="alert" className="form-error">{error}<button className="secondary" onClick={()=>void refresh()}>تلاش مجدد دریافت کسری مواد</button></div>}{notice&&<p role="status" className="info-note">{notice}</p>}
   {loading&&!orders.length?<p role="status">در حال محاسبهٔ نیاز دستورها…</p>:<div inert={loading||Boolean(error)} aria-disabled={loading||Boolean(error)} onSubmitCapture={event=>{if(loading||error){event.preventDefault();event.stopPropagation();}}}>
    <article className="panel"><div className="fields two"><label>دستور تولید<select value={currentOrder} onChange={e=>setSelected(e.target.value)}><option value="all">همهٔ دستورهای باز</option>{scopedOrders.map(o=><option key={o.id} value={o.id}>{o.orderCode} · {o.productName} · BOM {o.bomRevisionNo}</option>)}</select></label><label>ماژول / مرحلهٔ BOM<select aria-label="ماژول / مرحلهٔ BOM" value={activeModule} onChange={e=>setModuleFilter(e.target.value)}><option value="all">همهٔ ماژول‌ها / مراحل</option>{moduleOptions.map(section=><option key={section} value={section}>{section}</option>)}</select></label><label>جست‌وجوی قطعه یا کد<input value={search} onChange={e=>setSearch(e.target.value)}/></label></div><label className={planning?"planning-check":undefined}><input type="checkbox" checked={shortageOnly} onChange={e=>setShortageOnly(e.target.checked)}/> فقط اقلام دارای کسری</label><details className="planning-guide"><summary>مبنای محاسبه و فیلتر ماژول</summary><p className="muted">فیلتر، سهم دستورهای دیگر را جابه‌جا نمی‌کند. محصول آمادهٔ منتظر اعلام تولید و ماژول کامل دوباره به نیاز قطعات تبدیل نمی‌شوند.</p><p className="muted">فیلتر ماژول، قطعات مرتبط را نشان می‌دهد. کسری مشترک هر قطعه یک‌بار برای همهٔ ماژول‌های آن محاسبه می‌شود؛ مقدار کسری، سهم مستقل ماژول انتخابی نیست.</p></details></article>
@@ -78,7 +82,7 @@ export function ProductionSupplyPanel({canCreatePurchase=false,onOpenPurchase,Da
    {canCreatePurchase&&<label className={planning?"planning-check":undefined}><input type="checkbox" aria-label="انتخاب همهٔ اقلام مجاز نمایان" disabled={!visibleEligible.length||loading} checked={visibleEligible.length>0&&selectedRows.length===visibleEligible.length} onChange={e=>setPurchaseSelection(all=>e.target.checked?[...new Set([...all,...visibleEligible.map(selectionKey)])]:all.filter(key=>!visibleEligible.some(r=>selectionKey(r)===key)))}/> انتخاب همهٔ اقلام مجاز نمایان · {number(selectedRows.length)} قلم انتخاب شده</label>}
    {planning ? <article hidden={issuesOnly} className="panel table-panel planning-table">
     <div className="table-wrap"><table className="mobile-card-table" aria-label="کسری قطعات ابلاغ‌شده">
-     <thead><tr><th>قطعه</th><th>موجودی مجاز</th><th>نیاز قطعه</th><th>کسری</th>{canCreatePurchase&&<th>انتخاب خرید</th>}</tr></thead>
+     <thead><tr><th>قطعه</th><th>موجودی در دامنهٔ تأمین</th><th>نیاز قطعه</th><th>کسری</th>{canCreatePurchase&&<th>انتخاب خرید</th>}</tr></thead>
      <tbody>{filtered.map(row=>{
        const key=selectionKey(row);
        return <tr key={rowKey(row)}>
@@ -94,7 +98,11 @@ export function ProductionSupplyPanel({canCreatePurchase=false,onOpenPurchase,Da
             {row.openPurchases?.map((purchase:any,index:number)=><small className="table-subline" key={purchase.requestId||index}>{purchase.requestNo||"درخواست خرید باز دارد"}</small>)}
           </details>
         </td>
-        <td data-label="موجودی مجاز">{number(row.stock)}</td>
+        <td data-label="موجودی در دامنهٔ تأمین">{number(row.stock)}
+          {stockOutside(row)?.map(warehouse=><small key={warehouse.code} className="table-subline">
+            خارج از تأمین · {warehouse.name}: {number(warehouse.quantity)} {row.unit}
+          </small>)}
+        </td>
         <td data-label="نیاز قطعه">{number(row.rawRequired)}</td>
         <td data-label="کسری">
           <strong title={`مقدار دقیق کسری: ${row.shortage} ${row.unit}`} className={row.shortage?'red-text':''}>{purchaseShortageDisplay(row.shortage,row.unit)}</strong>
