@@ -1,9 +1,53 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {shortageFixture} from './fixtures/production-plan-shortages-api.mjs';
+
+test('limited planner sees factory aggregate but no hidden warehouse identities or finished goods, in summary and preview',async()=>{
+ const f=shortageFixture();try{
+  f.sql.exec(`UPDATE production_plans SET target_count=90 WHERE id='PLAN';
+   INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES('SCENARIO','مسئول برنامه‌ریزی','work-orders',1,1,0,0) ON CONFLICT(role_title,view_id) DO UPDATE SET can_record=1;
+   INSERT INTO warehouses(id,code,name,keeper_user_id) VALUES('HIDDEN-WH','HIDDEN-CODE','انبار محرمانه نمونه','other'),('FIN-WH','WH-FP','محصول نهایی','other');
+   INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number) VALUES('HIDDEN-ITEM','HIDDEN-WH','C','نام موجودی محرمانه','عدد',7,'LOT-HIDDEN'),('FIN-ITEM','FIN-WH','C','نام موجودی نهایی','عدد',900,'LOT-FINISHED');
+   INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view,updated_by_user_id) VALUES('ONLY-FP','FIN-WH','usr-abdoli',1,'test')`);
+  const before=f.sql.prepare('SELECT total_changes() n').get().n;
+  for(const query of ['', '?previewPlanId=PLAN&previewBomRevisionId=R2&previewTargetCount=10']){
+   const response=await f.route.GET(new Request('http://synthetic.invalid/api/production-plan-shortages'+query,{headers:{Cookie:'bpa_session=SYN-planner'}}));
+   assert.equal(response.status,200,await response.clone().text());const data=await response.json(),part=query?data.scenario:data.plans[0];
+   assert.equal(data.scopeComplete,true);assert.equal(part.lines[0].stock,107);assert.doesNotMatch(JSON.stringify(data),/HIDDEN-WH|HIDDEN-CODE|انبار محرمانه نمونه|HIDDEN-ITEM|نام موجودی محرمانه|LOT-HIDDEN|FIN-WH|FIN-ITEM|LOT-FINISHED|900/);
+  }
+  assert.equal(f.sql.prepare('SELECT total_changes() n').get().n,before);
+ }finally{f.close();}
+});
+test('hidden stock unit problems are reported generically without its name, lot, or warehouse',async()=>{
+ const f=shortageFixture();try{
+  f.sql.exec("INSERT INTO warehouses(id,code,name,keeper_user_id) VALUES('SECRET-WH','SECRET-CODE','نام محرمانه انبار','other');INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number) VALUES('SECRET-ITEM','SECRET-WH','C','نام محرمانه ردیف','گرم',1,'SECRET-LOT')");
+  const response=await f.get('SYN-planner'),body=await response.json();assert.equal(response.status,200);assert.equal(body.scopeComplete,true);assert.equal(body.plans[0].lines[0].shortage,null);assert.ok(body.plans[0].issues.length);assert.doesNotMatch(JSON.stringify(body),/SECRET-|نام محرمانه/);
+ }finally{f.close();}
+});
+test('stock and authority changes during projection prevent a stale aggregate response',async()=>{
+ for(const mode of ['stock','material-needs','plan','plan:monthly','work-orders']){
+  const f=shortageFixture();try{
+   f.sql.exec("UPDATE production_plans SET target_count=90 WHERE id='PLAN';INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES('SCENARIO','مسئول برنامه‌ریزی','work-orders',1,1,0,0) ON CONFLICT(role_title,view_id) DO UPDATE SET can_record=1");
+   let injected=false;f.afterStockRead(()=>{injected=true;if(mode==='stock')f.sql.exec("UPDATE inventory_items SET current_qty=1 WHERE id='S'");else f.sql.prepare("UPDATE role_permissions SET can_view=0,can_record=0 WHERE role_title='مسئول برنامه‌ریزی' AND view_id=?").run(mode)});
+   const response=await f.route.GET(new Request('http://synthetic.invalid/api/production-plan-shortages?previewPlanId=PLAN&previewBomRevisionId=R2&previewTargetCount=10',{headers:{Cookie:'bpa_session=SYN-planner'}}));
+   assert.equal(injected,true,mode);assert.equal(response.status,mode==='stock'?409:403,`${mode}: ${await response.clone().text()}`);assert.equal((await response.json()).scenario,undefined);
+  }finally{f.close();}
+ }
+});
+test('stock or BOM changing after projection but during permission recheck rejects the response',async()=>{
+ for(const sql of ["UPDATE inventory_items SET current_qty=1 WHERE id='S'","UPDATE bom_lines SET quantity='5' WHERE id='L2'"]){
+  const f=shortageFixture();try{
+   f.sql.exec("UPDATE production_plans SET target_count=90 WHERE id='PLAN';INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES('SCENARIO','مسئول برنامه‌ریزی','work-orders',1,1,0,0) ON CONFLICT(role_title,view_id) DO UPDATE SET can_record=1");
+   let injected=false;f.beforeRecheck(()=>{injected=true;f.sql.exec(sql)});
+   const response=await f.route.GET(new Request('http://synthetic.invalid/api/production-plan-shortages?previewPlanId=PLAN&previewBomRevisionId=R2&previewTargetCount=10',{headers:{Cookie:'bpa_session=SYN-planner'}}));
+   assert.equal(injected,true);assert.equal(response.status,409,await response.clone().text());assert.equal((await response.json()).scenario,undefined);
+  }finally{f.close();}
+ }
+});
 test('actual authenticated GET reads copied SQLite without any DDL/DML or lazy bootstrap',async()=>{const f=shortageFixture();try{const before=f.sql.prepare('SELECT total_changes() n').get().n,schema=JSON.stringify(f.sql.prepare('SELECT type,name,sql FROM sqlite_master ORDER BY type,name').all());const r=await f.get();assert.equal(r.status,200);const d=await r.json();assert.equal(d.scopeComplete,true);assert.equal(d.plans[0].complete,true);assert.equal(d.plans[0].lines[0].shortage,0);assert.equal(r.headers.get('cache-control'),'private, no-store');assert.equal(f.sql.prepare('SELECT total_changes() n').get().n,before);assert.equal(JSON.stringify(f.sql.prepare('SELECT type,name,sql FROM sqlite_master ORDER BY type,name').all()),schema);assert.equal(f.route.POST,undefined);}finally{f.close();}});
 test('Abdoli reads actual plan shortages with all warehouse grants and revocation fails closed',async()=>{const f=shortageFixture();try{f.sql.exec("UPDATE warehouses SET keeper_user_id='usr-abdoli'");const before=f.sql.prepare('SELECT total_changes() n').get().n;const r=await f.get('SYN-planner'),d=await r.json();assert.equal(r.status,200);assert.equal(d.scopeComplete,true);assert.equal(d.plans[0].planId,'PLAN');assert.equal(d.plans[0].complete,true);assert.ok(d.plans[0].lines.length>0);assert.equal(f.sql.prepare('SELECT total_changes() n').get().n,before);f.sql.prepare("UPDATE role_permissions SET can_view=0 WHERE role_title='مسئول برنامه‌ریزی' AND view_id='material-needs'").run();f.queries.length=0;assert.equal((await f.get('SYN-planner')).status,403);assert.equal(f.queries.some(q=>/FROM\s+(?:production_plans|inventory_items|warehouses)/i.test(q)),false);}finally{f.close();}});
 test('missing session, disallowed monthly identity and denied plan/material permission fail before planning or stock data',async()=>{const f=shortageFixture();try{for(const [session,want] of [['',401],['SYN-other',403]]){f.queries.length=0;assert.equal((await f.get(session)).status,want);assert.equal(f.queries.some(q=>/FROM\s+(?:production_plans|inventory_items|warehouses)/i.test(q)),false);}for(const view of ['plan:monthly','plan','material-needs']){f.sql.prepare("UPDATE role_permissions SET can_view=0 WHERE view_id=? AND role_title='ممیز جامع سامانه'").run(view);f.queries.length=0;assert.equal((await f.get()).status,403);assert.equal(f.queries.some(q=>/FROM\s+(?:production_plans|inventory_items|warehouses)/i.test(q)),false);f.sql.prepare("UPDATE role_permissions SET can_view=1 WHERE view_id=? AND role_title='ممیز جامع سامانه'").run(view);}}finally{f.close();}});
-test('losing any warehouse grant returns overall unknown without exposing private warehouse identities or quantities',async()=>{const f=shortageFixture();try{f.sql.exec("UPDATE warehouses SET keeper_user_id='usr-abdoli';INSERT INTO warehouses(id,code,name,keeper_user_id) VALUES('SECRET-WH','PRIVATE-CODE','نام انبار خصوصی','other');INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES('PRIVATE-STOCK','SECRET-WH','C','نام قطعه خصوصی','عدد',987654321)");const r=await f.get('SYN-planner'),d=await r.json();assert.equal(r.status,200);assert.equal(d.scopeComplete,false);assert.equal(d.plans[0].complete,false);assert.deepEqual(d.plans[0].lines,[]);assert.doesNotMatch(JSON.stringify(d),/SECRET-WH|PRIVATE|نام انبار خصوصی|نام قطعه خصوصی|987654321/);f.sql.exec("INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view,updated_by_user_id) VALUES('SYN-GRANT','SECRET-WH','usr-abdoli',1,'test')");assert.equal((await(await f.get('SYN-planner')).json()).scopeComplete,true);f.sql.exec("DELETE FROM warehouse_user_access WHERE id='SYN-GRANT'");assert.equal((await(await f.get('SYN-planner')).json()).scopeComplete,false);}finally{f.close();}});
+test('warehouse grant changes do not alter authorized aggregate or expose private stock details',async()=>{const f=shortageFixture();try{f.sql.exec("UPDATE warehouses SET keeper_user_id='usr-abdoli';INSERT INTO warehouses(id,code,name,keeper_user_id) VALUES('SECRET-WH','PRIVATE-CODE','نام انبار خصوصی','other');INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number) VALUES('PRIVATE-STOCK','SECRET-WH','C','نام قطعه خصوصی','عدد',987654321,'PRIVATE-LOT')");const read=async()=>{const r=await f.get('SYN-planner'),d=await r.json();assert.equal(r.status,200);assert.equal(d.scopeComplete,true);assert.equal(d.plans[0].complete,true);assert.equal(d.plans[0].lines[0].stock,987654421);assert.doesNotMatch(JSON.stringify(d),/SECRET-WH|PRIVATE|نام انبار خصوصی|نام قطعه خصوصی|987654321/);return d};const initial=await read();f.sql.exec("INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view,updated_by_user_id) VALUES('SYN-GRANT','SECRET-WH','usr-abdoli',1,'test')");assert.deepEqual(await read(),initial);f.sql.exec("DELETE FROM warehouse_user_access WHERE id='SYN-GRANT'");assert.deepEqual(await read(),initial);}finally{f.close();}});
 test('missing schema fails closed with readiness error and no initialization writes',async()=>{const f=shortageFixture();try{f.sql.exec('DROP TABLE production_plans');const before=f.sql.prepare('SELECT total_changes() n').get().n,r=await f.get();assert.equal(r.status,503);assert.match((await r.json()).error,/RUNTIME_SCHEMA_MISSING/);assert.equal(f.sql.prepare('SELECT total_changes() n').get().n,before);assert.equal(f.sql.prepare("SELECT name FROM sqlite_master WHERE name='production_plans'").get(),undefined);}finally{f.close();}});
+test('absent supply revision fails closed rather than certifying a stale aggregate',async()=>{const f=shortageFixture();try{f.sql.exec('DELETE FROM production_supply_revision WHERE id=1');const r=await f.get('SYN-planner');assert.equal(r.status,409);assert.equal((await r.json()).plans,undefined);}finally{f.close();}});
 
 test('selected-BOM preview is scoped to authorized planners and rejects stale form inputs without writes',async()=>{
  const f=shortageFixture();
@@ -14,8 +58,9 @@ test('selected-BOM preview is scoped to authorized planners and rejects stale fo
    ON CONFLICT(role_title,view_id) DO UPDATE SET can_record=1;`);
   const preview='previewPlanId=PLAN&previewBomRevisionId=R2&previewTargetCount=10';
   const req=(query=preview,session='SYN-planner')=>f.route.GET(new Request('http://synthetic.invalid/api/production-plan-shortages?'+query,{headers:{Cookie:'bpa_session='+session}}));
-  assert.equal((await req()).status,403,'all active warehouses require authorization');
-  f.sql.exec("UPDATE warehouses SET keeper_user_id='usr-abdoli'");
+  f.sql.exec("UPDATE role_permissions SET can_record=0 WHERE role_title='مسئول برنامه‌ریزی' AND view_id='work-orders'");f.queries.length=0;
+  assert.equal((await req()).status,403,'preview needs separate work-order record permission');assert.equal(f.queries.some(q=>/FROM\s+(?:production_plans|inventory_items|warehouses)/i.test(q)),false);
+  f.sql.exec("UPDATE role_permissions SET can_record=1 WHERE role_title='مسئول برنامه‌ریزی' AND view_id='work-orders'");
   const before=f.sql.prepare('SELECT total_changes() n').get().n;
   const r=await req(),d=await r.json();
   assert.equal(r.status,200,JSON.stringify(d));

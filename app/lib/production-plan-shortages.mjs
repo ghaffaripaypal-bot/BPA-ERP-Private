@@ -24,6 +24,7 @@ const projectionState=db=>db.prepare(`SELECT
  (SELECT json_group_array(json_array(item_id,version_id,entity_key)) FROM (SELECT * FROM assembly_flow_stock_entities ORDER BY item_id)) flowStock,
  (SELECT json_group_array(json_array(id,work_order,product_name,record_mode)) FROM (SELECT m.id,m.work_order,m.product_name,m.record_mode FROM module_records m JOIN inventory_items i ON i.id='ASMOUT-'||m.id ORDER BY m.id)) moduleOrigins
  `).first();
+export {projectionState as captureProductionPlanShortageState};
 async function assertProjectionState(db,before){
  if(JSON.stringify(await projectionState(db))!==JSON.stringify(before))throw changed();
 }
