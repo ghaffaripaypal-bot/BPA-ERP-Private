@@ -18,3 +18,24 @@ export function summarizeSupply(orders){
   }
  }return Object.assign([...grouped.values()].map(row=>({...row,purchaseUncoveredQuantity:purchaseShortageOrderQuantity(Math.min(row.purchaseUncoveredQuantity,row.purchaseGlobalUncoveredQuantity??Infinity),row.unit),purchaseEligible:row.purchaseEligible&&row.shortage>0,workOrderIds:row.workOrderIds.sort(),orderReferences:row.orderReferences.sort((a,b)=>a.id.localeCompare(b.id))})),{issues});
 }
+
+
+export const operationalSupplyWarehouseCodes=Object.freeze(['WH-CLEAN','WH-ASSEMBLY']);
+
+// The caller provides only rows already authorized by the warehouse stock query.
+export function outsideSupplyStock(items,orders){
+ const key=(item)=>JSON.stringify([item.catalogItemId,item.unit]);
+ const needed=new Set(orders.flatMap(order=>order.lines.map(key))),results=new Map();
+ for(const item of items){
+  if(operationalSupplyWarehouseCodes.includes(item.warehouseCode)||!Number.isFinite(item.currentQty)||!needed.has(key(item)))continue;
+  const row=results.get(key(item))||{catalogItemId:item.catalogItemId,unit:item.unit,warehouses:new Map()};
+  const warehouse=row.warehouses.get(item.warehouseCode)||{code:item.warehouseCode,name:item.warehouseName,quantity:0};
+  warehouse.quantity+=item.currentQty;
+  row.warehouses.set(item.warehouseCode,warehouse);
+  results.set(key(item),row);
+ }
+ return [...results.values()].flatMap(row=>{
+  const warehouses=[...row.warehouses.values()].filter(warehouse=>warehouse.quantity>0);
+  return warehouses.length?[{...row,warehouses}]:[];
+ });
+}
