@@ -18,6 +18,10 @@ test('mixed purchase hides Lot only for the consumables line on desktop and mobi
   const page=await browser.newPage({viewport:{width,height:900}});
   await page.goto(url+'/tests/fixtures/purchase-receipt.html?mode=consumables');
   await page.locator('.purchase-table').getByRole('button',{name:'تحویل انبار',exact:true}).click();
+  const guidance=page.getByRole('region',{name:'مراحل درخواست خرید'}).locator('.form-hint');
+  const hint=await guidance.textContent();
+  assert.match(hint,/دریافت اقلام انبار مصرفی بدون Lot \/ پارت ثبت می‌شود/);
+  assert.match(hint,/برای اقلام سایر انبارها، وارد کردن Lot \/ پارت الزامی است/);
   const editor=page.locator('.purchase-receipt-editor');
   assert.equal(await editor.locator('[name=receiptLot_0]').count(),0);
   await editor.locator('[name=receiptLot_1]').waitFor();
