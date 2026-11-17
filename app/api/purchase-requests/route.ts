@@ -1,3 +1,4 @@
+import {hasInjectionReturnStockOrigins, ordinaryInventoryOriginSql} from '../../lib/injection-return-stock-origin-guards.mjs';
 import {operationalPage,operationalLimit,pageRows} from "../../lib/operational-pagination.mjs";
 import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import {readPurchaseAlerts} from '../../lib/system-alerts-read.mjs';
@@ -345,6 +346,7 @@ export async function POST(request: Request) {
         // This preserves the old unique-name target without letting our newly planned linked rows become legacy candidates.
         const receiptGuards:D1PreparedStatement[]=[];
         const receiptStart=statements.length;
+        const ordinaryOrigin=ordinaryInventoryOriginSql(await hasInjectionReturnStockOrigins(d1));
         for(const receiptItem of receiptItems){
           const {item,quantity,quantityText,overageQuantityText,lot}=receiptItem;
           const destinationId=item.warehouseId||current!.warehouseId;
@@ -363,8 +365,8 @@ export async function POST(request: Request) {
           let itemId=target?.id;
           if(!itemId){
             const candidates=stockItem.catalogItemId
-              ?await d1.prepare('SELECT id,unit,catalog_item_id AS catalogId,item_name AS name,current_qty AS quantity FROM inventory_items WHERE warehouse_id=? AND catalog_item_id=? AND lot_number=? AND supplier=? LIMIT 2').bind(warehouse.id,stockItem.catalogItemId,lot,supplier).all<{id:string;unit:string;catalogId:string;name:string;quantity:number}>()
-              :await d1.prepare('SELECT id,unit,catalog_item_id AS catalogId,item_name AS name,current_qty AS quantity FROM inventory_items WHERE warehouse_id=? AND item_name=? AND lot_number=? AND supplier=? LIMIT 2').bind(warehouse.id,item.itemName,lot,supplier).all<{id:string;unit:string;catalogId:string;name:string;quantity:number}>();
+              ?await d1.prepare(`SELECT id,unit,catalog_item_id AS catalogId,item_name AS name,current_qty AS quantity FROM inventory_items WHERE warehouse_id=? AND catalog_item_id=? AND lot_number=? AND supplier=? AND ${ordinaryOrigin} LIMIT 2`).bind(warehouse.id,stockItem.catalogItemId,lot,supplier).all<{id:string;unit:string;catalogId:string;name:string;quantity:number}>()
+              :await d1.prepare(`SELECT id,unit,catalog_item_id AS catalogId,item_name AS name,current_qty AS quantity FROM inventory_items WHERE warehouse_id=? AND item_name=? AND lot_number=? AND supplier=? AND ${ordinaryOrigin} LIMIT 2`).bind(warehouse.id,item.itemName,lot,supplier).all<{id:string;unit:string;catalogId:string;name:string;quantity:number}>();
             if(candidates.results.length>1)return Response.json({error:'چند موجودی با همین مشخصات وجود دارد؛ مقصد دقیق را بررسی کنید.'},{status:409});
             const existing=candidates.results[0];
             if(existing&&existing.unit!==item.unit)return Response.json({error:'واحد قلم خرید با موجودی همان Lot یکسان نیست؛ واحد معتبر را بررسی کنید.'},{status:409});
@@ -374,7 +376,7 @@ export async function POST(request: Request) {
             const catalogId=existing?.catalogId||stockItem.catalogItemId||'';
             const keyWhere=stockItem.catalogItemId?'warehouse_id=? AND catalog_item_id=? AND lot_number=? AND supplier=?':'warehouse_id=? AND item_name=? AND lot_number=? AND supplier=?';
             const keyArgs=[warehouse.id,stockItem.catalogItemId||item.itemName,lot,supplier];
-            receiptGuards.push(d1.prepare(`SELECT CASE WHEN (SELECT count(*) FROM inventory_items WHERE ${keyWhere})=? THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(...keyArgs,existing?1:0));
+            receiptGuards.push(d1.prepare(`SELECT CASE WHEN (SELECT count(*) FROM inventory_items WHERE ${keyWhere} AND ${ordinaryOrigin})=? THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(...keyArgs,existing?1:0));
             if(existing){
               receiptGuards.push(d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_items WHERE id=? AND warehouse_id=? AND catalog_item_id=? AND item_name=? AND unit=? AND supplier=? AND lot_number=? AND current_qty=?) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END").bind(existing.id,warehouse.id,existing.catalogId,existing.name,item.unit,supplier,lot,existing.quantity));
             }else{
@@ -384,7 +386,7 @@ export async function POST(request: Request) {
           }
           // Legacy target identity is captured from exactly one PREEXISTING old-key row, never backfilled onto the line.
           statements.push(d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_items WHERE id=? AND catalog_item_id=?) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END").bind(itemId,target!.catalogId));
-          statements.push(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_items WHERE id=? AND warehouse_id=? AND unit=? AND lot_number=?) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(itemId,warehouse.id,item.unit,lot));
+          statements.push(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_items WHERE id=? AND warehouse_id=? AND unit=? AND lot_number=? AND ${ordinaryOrigin}) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(itemId,warehouse.id,item.unit,lot));
           statements.push(stockResultGuard(d1,itemId,warehouse.id,quantity));
           const exactNext=exactQuantitySum([quantities.get(itemId)||0,quantityText]),nextQuantity=Number(exactNext);
           if(!Number.isFinite(nextQuantity)||compareExactQuantity(nextQuantity,exactNext)!==0)return Response.json({error:'مقدار این دریافت با دقت موجودی مقصد قابل ثبت نیست؛ مقدار و موجودی را بررسی کنید.'},{status:409});

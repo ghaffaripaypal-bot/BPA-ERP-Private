@@ -1,3 +1,4 @@
+import {hasInjectionReturnStockOrigins, ordinaryInventoryOriginSql, injectionReturnStockOriginGuards} from '../../lib/injection-return-stock-origin-guards.mjs';
 import {readQualityAlerts} from '../../lib/system-alerts-read.mjs';
 import {existingWarehouseReadIds} from '../../lib/warehouse-settings.mjs';
 import {productionDateKey,actualDateError} from '../../lib/factory-integrity.mjs';
@@ -125,6 +126,8 @@ export async function POST(request: Request) {
       const canReceive = await warehouseActionScope(d1, user, current.targetWarehouseId, "approve");
       if (!canReceive) return Response.json({ error: "ثبت دریافت فقط برای مسئول انبار مقصد فعال است." }, { status: 403 });
       if (current.status === 'received') return Response.json({release:current,replayed:true});
+      const originTable=await hasInjectionReturnStockOrigins(d1);
+      const ordinaryOrigin=ordinaryInventoryOriginSql(originTable);
       const receiptAllowed=await d1.prepare(`SELECT id FROM quality_releases q WHERE q.id=? AND ${qcReceiptAllowedSql('q')}`).bind(id).first();
       if (!receiptAllowed) return Response.json({ error: "این سند برای دریافت جدید باز نیست؛ وضعیت دریافت یا ابطال را بررسی کنید." }, { status: 400 });
       const followup = await d1.prepare(`SELECT n.id, n.status as ncrStatus, original.id as originalId, original.status as originalStatus,
@@ -166,7 +169,7 @@ export async function POST(request: Request) {
       if (catalogs.results.length > 1) return Response.json({ error: "نگاشت کالای این بچ چندمعناست؛ ابتدا شناسنامه کالای مرجع را مشخص کنید." }, { status: 409 });
       const catalogId = catalogs.results[0]?.id || "";
       const separateUnlottedInjection=injectionPin?.separateUnlottedBatch||(current.rawSourceType==='injection_scrap'&&current.lotNumber==='');
-      const existing = separateUnlottedInjection ? null : await d1.prepare("SELECT id FROM inventory_items WHERE warehouse_id = ? AND item_name = ? AND lot_number = ? AND unit = ? AND COALESCE(catalog_item_id, '') = ? LIMIT 1").bind(current.targetWarehouseId, current.itemName, current.lotNumber, current.unit, catalogId || "").first<{ id: string }>();
+      const existing = separateUnlottedInjection ? null : await d1.prepare(`SELECT id FROM inventory_items WHERE warehouse_id = ? AND item_name = ? AND lot_number = ? AND unit = ? AND COALESCE(catalog_item_id, '') = ? AND ${ordinaryOrigin} LIMIT 1`).bind(current.targetWarehouseId, current.itemName, current.lotNumber, current.unit, catalogId || "").first<{ id: string }>();
       const itemId = existing?.id || `ITEM-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
       const date = String(payload.receiptDate||jalaliToday()).trim();
       const dateError=actualDateError(date);if(dateError)return Response.json({error:dateError},{status:400});
@@ -179,6 +182,7 @@ export async function POST(request: Request) {
         AND ${physicalReceiptLineageAvailableSql('q')}
         AND NOT EXISTS(SELECT 1 FROM quality_nonconformities n JOIN quality_releases original ON original.id=n.source_release_id WHERE n.id=q.source_record_id AND n.followup_release_id=q.id AND original.status='received'))
         THEN 1 ELSE json('QUALITY_RECEIVE_CONFLICT') END`).bind(id,current.quantity,current.itemName,current.lotNumber,current.targetWarehouseId,current.unit)];
+      statements.push(...injectionReturnStockOriginGuards(d1,originTable,itemId));
       if(injectionPin)statements.push(injectionPin.destinationFence(existing?.id||''));
       if(followup && !followup.originalId)statements.push(d1.prepare(`SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM inventory_items WHERE item_name=? AND lot_number=? AND current_qty>0)
         AND EXISTS(SELECT 1 FROM quality_nonconformities n WHERE n.id=? AND n.followup_release_id=? AND NOT EXISTS(SELECT 1 FROM quality_releases original WHERE original.id=n.source_release_id))

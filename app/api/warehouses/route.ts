@@ -1,3 +1,4 @@
+import {hasInjectionReturnStockOrigins, ordinaryInventoryOriginSql, isUnknownInjectionReturnStock, injectionReturnStockOriginGuards} from '../../lib/injection-return-stock-origin-guards.mjs';
 import {inputNumber,canonicalNumericText} from '../../lib/locale-format.mjs';
 import {readWarehouseAlerts} from '../../lib/system-alerts-read.mjs';
 import {requiredOutboundStock} from '../../lib/outbound-stock-quantity.mjs';
@@ -607,7 +608,8 @@ export async function POST(request: Request) {
       if (requestedCatalog) { itemName = requestedCatalog.name; unit = requestedCatalog.baseUnit; }
       type MovementItem = { id: string; catalogItemId: string; itemName: string; lotNumber: string; currentQty: number; unit: string };
       const conflictSql = movementType === 'out' ? warehouseGuardSql('stock-balance') : undefined;
-      const fallbackWhere = `warehouse_id = ? AND ${requestedCatalogItemId ? "catalog_item_id" : "item_name"} = ? AND lot_number = ? AND supplier = ?`;
+      const originTable = await hasInjectionReturnStockOrigins(d1);
+      const fallbackWhere = `warehouse_id = ? AND ${requestedCatalogItemId ? "catalog_item_id" : "item_name"} = ? AND lot_number = ? AND supplier = ? AND ${ordinaryInventoryOriginSql(originTable)}`;
       const fallbackValues = [warehouseId, requestedCatalogItemId || itemName, lot, text(payload, "supplier")];
       let fallbackIdentityGuard: D1PreparedStatement | null = null;
       let newItem: D1PreparedStatement | null = null;
@@ -631,6 +633,9 @@ export async function POST(request: Request) {
       }
       if (movementType === "out" && item && lot && lot !== item.lotNumber) return Response.json({error:"Lot واردشده با موجودی انتخاب‌شده تطابق ندارد؛ ردیف موجودی همان Lot را انتخاب کنید."},{status:409});
       if (requestedItemId && item) { itemName = item.itemName; lot = item.lotNumber; unit = item.unit; }
+      const unknownOrigin = item ? await isUnknownInjectionReturnStock(d1, originTable, item.id) : false;
+      if (unknownOrigin && movementType !== 'out') return Response.json({error:'ورود و برگشت عادی به ردیف برگشت تزریق با منشأ نامعلوم مجاز نیست.'},{status:409});
+      const movementSupplier = unknownOrigin ? '' : text(payload, "supplier");
       const injectionStockGuard=item?await injectionOutputGenericStockGuard(d1,item.id):null;
       if (movementType === "out") {
         if (!item) return Response.json({ error: "کالا / Lot انتخاب‌شده در این انبار موجود نیست؛ از موجودی همین انبار انتخاب کنید." }, { status: 400 });
@@ -663,6 +668,7 @@ export async function POST(request: Request) {
         ...(assemblyMovement?[historicalWarehouseActionFence(d1,user,warehouseId,'record','WAREHOUSE_SETTINGS_CONFLICT')]:[]),
         ...(newItem?[newItem]:[]),
         ...(injectionStockGuard?[injectionStockGuard]:[]),
+        ...injectionReturnStockOriginGuards(d1, originTable, item.id, unknownOrigin),
         ...(fallbackIdentityGuard ? [fallbackIdentityGuard] : []),
         // An explicit row ID cannot authorize a different Lot/catalog/unit if
         // its identity changes between preflight and the atomic deduction.
@@ -681,11 +687,11 @@ export async function POST(request: Request) {
           (SELECT COALESCE(SUM(MAX(quantity - fulfilled_qty, 0)), 0) FROM stock_reservations WHERE warehouse_id = ? AND item_name = ? AND status = 'active') >= ?
           THEN 1 ELSE ${warehouseGuardSql('free-stock')} END`).bind(warehouseId, itemName, warehouseId, itemName, requiredOutboundQty)] : []),
         d1.prepare("UPDATE inventory_items SET current_qty = ?, unit = ?, supplier = CASE WHEN ? <> '' THEN ? ELSE supplier END, last_movement_at = ? WHERE id = ?")
-          .bind(balance.nextQuantity, unit, text(payload, "supplier"), text(payload, "supplier"), date, item.id),
+          .bind(balance.nextQuantity, unit, movementSupplier, movementSupplier, date, item.id),
         d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, supplier, lot_number, movement_date,
           requester_user_id, requester_name, deliverer_user_id, deliverer_name, keeper_user_id, keeper_name, reference_no, notes, created_by_user_id, created_by_name)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
-          movementId, movementType, warehouseId, item.id, itemName, unit, qty, text(payload, "supplier"), lot, date,
+          movementId, movementType, warehouseId, item.id, itemName, unit, qty, movementSupplier, lot, date,
           requester.id, requesterName, deliverer.id, delivererName, warehouse.keeperUserId || user.id, warehouse.keeperName || user.displayName,
           text(payload, "referenceNo"), text(payload, "notes"), user.id, user.displayName,
         ),

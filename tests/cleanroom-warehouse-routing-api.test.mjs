@@ -236,3 +236,35 @@ test('packing access administration permits other users only in the registered a
   assert.equal(db.prepare("SELECT keeper_user_id FROM warehouses WHERE code='PACKING'").get().keeper_user_id,'usr-danesh');
   }finally{strictOperations=false;}
 });
+
+function markUnknownStock(id){
+ db.exec("CREATE TABLE IF NOT EXISTS injection_return_stock_origins(item_id TEXT PRIMARY KEY,return_audit_id TEXT NOT NULL);INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,created_by_user_id,created_by_name) VALUES('synthetic-return','injection','confirm_report_return','workflow','synthetic-report','fixture','synthetic','fixture');");
+ db.prepare("INSERT INTO injection_return_stock_origins(item_id,return_audit_id) VALUES(?,'synthetic-return')").run(id);
+}
+
+test('unknown return marker prevents generic dispatch and isolates ordinary transfer and QC receipt',async()=>{
+ fixture();
+ db.exec("UPDATE inventory_items SET lot_number='' WHERE id='stock';INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('CAT-PART','TEST-PART','قطعه','عدد');UPDATE inventory_items SET catalog_item_id='CAT-PART' WHERE id='stock'");
+ markUnknownStock('stock');
+ const movementDate='1405/08/01';
+ const create={action:'create',sourceWarehouseId:'clean',targetWarehouseId:'assembly',itemId:'stock',quantity:5,movementDate};
+ const declined=await post(transfers,create);
+ assert.equal(declined.status,409,await declined.clone().text());
+ db.exec("INSERT INTO warehouse_transfers(id,transfer_no,source_warehouse_id,target_warehouse_id,item_id,item_name,unit,quantity,requested_by_user_id,requested_by_name,status) VALUES('tr-marked','TR-MARKED','clean','assembly','stock','قطعه','عدد',5,'other','دیگر','requested')");
+ assert.equal((await post(transfers,{action:'dispatch',id:'tr-marked',movementDate})).status,409);
+ db.exec("UPDATE warehouse_transfers SET source_warehouse_id='assembly',target_warehouse_id='clean',status='dispatched' WHERE id='tr-marked'");
+ assert.equal((await post(transfers,{action:'receive',id:'tr-marked',movementDate})).status,409);
+ assert.equal(db.prepare("SELECT count(*) n FROM inventory_movements WHERE reference_no='TR-MARKED'").get().n,0);
+ db.exec("INSERT INTO inventory_items(id,warehouse_id,item_name,unit,catalog_item_id,current_qty,lot_number) VALUES('source-ordinary','assembly','قطعه','عدد','CAT-PART',5,'')");
+ db.exec("INSERT INTO warehouse_transfers(id,transfer_no,source_warehouse_id,target_warehouse_id,item_id,item_name,unit,quantity,lot_number,requested_by_user_id,requested_by_name,status) VALUES('tr-ordinary','TR-ORD','assembly','clean','source-ordinary','قطعه','عدد',5,'','other','دیگر','dispatched')");
+ const transferReceipt=await post(transfers,{action:'receive',id:'tr-ordinary',movementDate});
+ assert.equal(transferReceipt.status,200,await transferReceipt.clone().text());
+ assert.equal(db.prepare("SELECT current_qty n FROM inventory_items WHERE id='stock'").get().n,100);
+ const ordinary=db.prepare("SELECT id,current_qty n FROM inventory_items WHERE warehouse_id='clean' AND catalog_item_id='CAT-PART' AND id<>'stock'").get();
+ assert.equal(ordinary.n,5);
+ db.exec("INSERT INTO quality_releases(id,release_no,source_type,source_record_id,item_name,unit,quantity,lot_number,target_warehouse_id,status,created_by_user_id,created_by_name) VALUES('quality','QR-1','production','source','قطعه','عدد',6,'','clean','qc_approved','qc','کیفیت')");
+ const qualityReceipt=await post(quality,{action:'receive',id:'quality',receiptDate:movementDate});
+ assert.equal(qualityReceipt.status,200,await qualityReceipt.clone().text());
+ assert.equal(db.prepare("SELECT current_qty n FROM inventory_items WHERE id='stock'").get().n,100);
+ assert.equal(db.prepare("SELECT current_qty n FROM inventory_items WHERE id=?").get(ordinary.id).n,11);
+});

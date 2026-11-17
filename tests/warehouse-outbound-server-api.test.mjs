@@ -476,3 +476,22 @@ after(() => {
     actualAudit: 'db/audit.ts', actualBinding: 'deployment/node-host/sqlite.mjs', synthetic: true, liveWrites: false, cases: results}, null, 2) + '\n');
   console.log('WH01 server evidence: ' + fileURLToPath(new URL('results.json', output)));
 });
+
+function markUnknownStock(db,itemId){
+ db.exec("CREATE TABLE IF NOT EXISTS injection_return_stock_origins(item_id TEXT PRIMARY KEY,return_audit_id TEXT NOT NULL);INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,created_by_user_id,created_by_name) VALUES('synthetic-return','injection','confirm_report_return','workflow','synthetic-report','fixture','synthetic','fixture');");
+ db.prepare("INSERT INTO injection_return_stock_origins(item_id,return_audit_id) VALUES(?,'synthetic-return')").run(itemId);
+}
+
+test('unknown return stock cannot absorb ordinary manual inbound, but explicit outbound preserves identity', () => fixture('unknown-raw-manual', async () => {
+ stock('A','',10);
+ markUnknownStock(binding.database,'A');
+ const rejected=await post(movement({movementType:'in',lotNumber:'',quantity:2}));
+ assert.equal(rejected.status,409,await rejected.clone().text());
+ assert.equal((await post(movement({movementType:'in',itemId:'',lotNumber:'',quantity:2}))).status,201);
+ assert.equal(binding.database.prepare("SELECT current_qty q FROM inventory_items WHERE id='A'").get().q,10);
+ assert.equal(binding.database.prepare("SELECT count(*) n FROM inventory_items WHERE warehouse_id='W' AND lot_number=''").get().n,2);
+ assert.equal((await post(movement({lotNumber:'',quantity:1,supplier:'not-a-source'}))).status,201);
+ assert.deepEqual(binding.database.prepare("SELECT current_qty q,supplier,lot_number FROM inventory_items WHERE id='A'").get(),{q:9,supplier:'',lot_number:''});
+ const movementRow=binding.database.prepare("SELECT item_id,supplier,lot_number FROM inventory_movements WHERE movement_type='out'").get();
+ assert.deepEqual(movementRow,{item_id:'A',supplier:'',lot_number:''});
+}));

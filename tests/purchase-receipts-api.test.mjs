@@ -300,3 +300,14 @@ test('PUR05 actual GET returns proven calendar status age without resetting work
  assert.equal(request.status,'partially_received');assert.equal(request.delay.statusAge.calendarDays,0);assert.equal(request.delay.thresholdDays,10);assert.equal(request.delay.workingDays,originalDays);
  const partialChanges=changes();response=await api.GET(new Request('http://localhost/api/purchase-requests?requestId='+doc.id));assert.equal(response.status,200);assert.equal((await response.json()).requests[0].delay.statusAge.calendarDays,0);assert.equal(changes(),partialChanges);
 });
+
+test('purchase receipt never merges into a provenance-marked stock row',async()=>{
+ const doc=await purchased([{...line,quantity:2}]);
+ db.exec("CREATE TABLE IF NOT EXISTS injection_return_stock_origins(item_id TEXT PRIMARY KEY,return_audit_id TEXT NOT NULL);INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty) VALUES('marked','W','C','قطعه','عدد','LOT-0',7);INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,created_by_user_id,created_by_name) VALUES('synthetic-marker','injection','confirm_report_return','workflow','synthetic-report','fixture','synthetic','fixture');INSERT INTO injection_return_stock_origins VALUES('marked','synthetic-marker')");
+ const reply=await receive(doc,[2]);
+ assert.equal(reply.status,200,await reply.clone().text());
+ const result=await reply.json();
+ assert.notEqual(result.receipt.lines[0].inventoryItemId,'marked');
+ assert.equal(db.prepare("SELECT current_qty n FROM inventory_items WHERE id='marked'").get().n,7);
+ assert.equal(db.prepare("SELECT current_qty n FROM inventory_items WHERE id=?").get(result.receipt.lines[0].inventoryItemId).n,2);
+});
