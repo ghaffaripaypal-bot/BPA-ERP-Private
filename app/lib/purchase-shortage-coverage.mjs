@@ -4,6 +4,8 @@ import {purchaseReceiptState,exactQuantitySum,exactQuantityDifference,compareExa
 import {purchasedQuantity,purchasedOrderQuantity} from './purchase-actual-quantities.mjs';
 import {legacyActualCoverageScopes,purchaseCoverageLineKey} from './purchase-coverage-backup.mjs';
 const fail=(message,status=409)=>{throw new OperationError(message,status)};
+// Must match the all-active factory shortage pool. Finished goods are excluded.
+const eligibleWarehouse=(code,isActive)=>isActive===1&&typeof code==='string'&&code!=='WH-FP';
 export function remainingPurchaseCoverage(quantity,received='0'){
  const value=exactQuantityDifference(quantity,received);if(compareExactQuantity(value,0)<0)fail('پوشش دریافت‌شده از درخواست بیشتر است.');return value;
 }
@@ -195,8 +197,8 @@ async function attachEligiblePurchaseCredits(db,claims){
  for(const claim of claims){if(claim.quantity_text==null||claim.legacySingleOrder)continue;const credits=[];
   for(const receipt of receipts.filter(r=>r.request_id===claim.request_id&&r.request_line_id===claim.line_id&&r.order_id===claim.order_id)){
    let credit='0';
-   if(receipt.staged&&receipt.is_active===1&&['WH-CLEAN','WH-ASSEMBLY'].includes(receipt.code))credit=guaranteedPurchaseCountCredit(receipt.receipt_quantity_text,receipt.quantity_text,counted.get(receipt.receipt_line_id));
-   else if(receipt.is_active===1&&['WH-CLEAN','WH-ASSEMBLY'].includes(receipt.code))credit=receipt.quantity_text;
+   if(receipt.staged&&eligibleWarehouse(receipt.code,receipt.is_active))credit=guaranteedPurchaseCountCredit(receipt.receipt_quantity_text,receipt.quantity_text,counted.get(receipt.receipt_line_id));
+   else if(eligibleWarehouse(receipt.code,receipt.is_active))credit=receipt.quantity_text;
    credits.push(credit);
   }
   claim.eligible_received_quantity_text=exactQuantitySum(credits);
@@ -210,7 +212,7 @@ export function guaranteedPurchaseCountCredit(receiptQuantity,orderShare,counted
 
 async function eligiblePhysicalReceiptQuantity(db,receipt){
  const warehouse=await db.prepare('SELECT code,is_active FROM warehouses WHERE id=?').bind(receipt.warehouse_id).first();
- if(warehouse?.is_active!==1||!['WH-CLEAN','WH-ASSEMBLY'].includes(warehouse.code))return '0';
+ if(!eligibleWarehouse(warehouse?.code,warehouse?.is_active))return '0';
  const custody=await db.prepare('SELECT * FROM purchase_cleanroom_custody WHERE receipt_line_id=?').bind(receipt.id).first();
  if(!custody)return receipt.quantity_text;
  if(custody.target_warehouse_id!==receipt.warehouse_id)fail('مبنای تحویل خرید قابل تأیید نیست.');

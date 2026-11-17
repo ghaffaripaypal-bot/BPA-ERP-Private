@@ -33,7 +33,7 @@ test('real database linkage uses output part, recorded mold, material and observ
    INSERT INTO injection_material_requests(id,request_no,request_date,machine_code,mold_code,material_item_id,material_name,requested_kg,softener_weight_grams,delivered_color_grams,requested_by_user_id,requested_by_name) VALUES('REQ','REQ','1405/08/01','M','TM01','MSTOCK','ABS',1,0,0,'T','آزمون');
    INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,work_date,product_name,mold_code,material_name,injection_material_request_id,total_count,accepted_count,created_by_user_id,created_by_name) VALUES('REC','injection','','','','1405/08/01','آپرکپ','TM01','ABS','REQ',20,20,'T','آزمون');
    INSERT INTO injection_output_receipts(workflow_record_id,warehouse_id,catalog_item_id,inventory_item_id,quantity,created_by_user_id,created_by_name) VALUES('REC','clean','C','S',20,'T','آزمون');
-   INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES('REC','production','{"injection":{"consumption":{"version":1,"pieceWeightGrams":2}}}');`);
+   INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES('REC','production','{"injection":{"colorName":"","consumption":{"version":1,"pieceWeightGrams":2}}}');`);
   const before=sql.prepare('SELECT total_changes() n').get().n,p=await productionSupplyProjection(db,{stockScope:'all-active'});
   const rows=await readInjectionMaterialEstimates(db,p,await readInjectionEligibility(db),reservationStock);
   assert.equal(rows.length,2);assert.equal(rows[0].requiredKg,.16);assert.equal(rows[0].shortageKg,0);assert.equal(rows[1].requiredKg,.1);assert.equal(rows[1].shortageKg,.06);
@@ -42,6 +42,13 @@ test('real database linkage uses output part, recorded mold, material and observ
   const raw=async()=>[{id:'MSTOCK',catalog_item_id:'MAT',item_name:'ABS',unit:'کیلوگرم',current_qty:.2,available:.1}];
   const [withReservation]=await readInjectionMaterialEstimates(db,owned,await readInjectionEligibility(db),raw);
   assert.equal(withReservation.shortageKg,.06,'already reserved allocation must not be deducted twice');
+  sql.exec("UPDATE workflow_records SET color_name='آبی' WHERE id='REC'");
+  let [actualColor]=await readInjectionMaterialEstimates(db,p,await readInjectionEligibility(db),reservationStock);assert.equal(actualColor.status,'unknown');
+  sql.exec("UPDATE workflow_records SET color_name='' WHERE id='REC';UPDATE record_operation_details SET details_json=json_set(details_json,'$.injection.colorName','آبی') WHERE record_id='REC'");
+  [actualColor]=await readInjectionMaterialEstimates(db,p,await readInjectionEligibility(db),reservationStock);assert.equal(actualColor.status,'unknown');
+  sql.exec("UPDATE record_operation_details SET details_json=json_remove(details_json,'$.injection.colorName') WHERE record_id='REC'");
+  [actualColor]=await readInjectionMaterialEstimates(db,p,await readInjectionEligibility(db),reservationStock);assert.equal(actualColor.status,'unknown');
+  sql.exec("UPDATE record_operation_details SET details_json=json_set(details_json,'$.injection.colorName','') WHERE record_id='REC'");
   for(const [column,value] of [['color_percent',3],['color_code','RED'],['delivered_color_grams',4],['delivered_color_grams',null],['delivered_color_item_id','DYE'],['delivered_color_name','قرمز'],['delivered_color_lot','LOT-DYE']]){
    sql.prepare(`UPDATE injection_material_requests SET ${column}=? WHERE id='REQ'`).run(value);
    const [changed]=await readInjectionMaterialEstimates(db,p,await readInjectionEligibility(db),reservationStock);

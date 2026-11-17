@@ -1,6 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {purchaseStageAssigned,purchaseStageScopes,legacyPurchaseStages,permissionAllows,resolveAccess} from '../app/lib/access-policy.mjs';
+import {purchaseStageAllowsAsync} from '../app/lib/purchase-stage-access.mjs';
+
+test('old identity-only purchase fixtures do not reproduce actual role stage permissions',async()=>{
+ const allow=async()=>true;
+ assert.equal(await purchaseStageAllowsAsync({id:'usr-milad-zamani',roleTitle:'ممیز جامع سامانه'},'decision',allow),false);
+ assert.equal(await purchaseStageAllowsAsync({id:'other-owner',roleTitle:'ممیز جامع سامانه',permissions:[{viewId:'purchase:decision',canView:1}]},'decision',allow),true);
+ for(const [id,stage] of [['usr-saghian','buy'],['usr-ghavamzadeh','receive']]){
+  assert.equal(purchaseStageAssigned({id},stage),false);
+  assert.equal(purchaseStageAssigned({id:'other-user',permissions:[{viewId:`purchase:${stage}`,canView:1}]},stage),true);
+ }
+});
 
 const row=(viewId,v,r=0,e=0,a=0)=>({viewId,canView:v,canRecord:r,canEdit:e,canApprove:a});
 

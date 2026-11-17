@@ -36,7 +36,7 @@ export async function readInjectionMaterialEstimates(db,projection,eligibility,r
  const demands=projection.orders.flatMap(order=>order.lines.filter(line=>eligibility.get(line.catalogItemId)?.status==='eligible'&&line.shortage>0)
   .map(line=>({orderId:order.id,orderCode:order.orderCode,partId:line.catalogItemId,partName:line.itemName,shortage:line.shortage,stockUncertain:Boolean(line.stockUncertain||order.unresolvedPreproduction)})));
  if(!demands.length)return [];
- const rows=(await db.prepare(`SELECT w.id sourceId,w.work_date date,w.mold_code moldCode,w.material_name workflowMaterial,
+ const rows=(await db.prepare(`SELECT w.id sourceId,w.work_date date,w.mold_code moldCode,w.material_name workflowMaterial,w.color_name workflowColor,
   o.catalog_item_id partId,r.material_name requestMaterial,r.color_type colorType,r.color_name colorName,r.color_code colorCode,r.color_percent colorPercent,r.color_weight_kg colorKg,r.softener_weight_grams softenerGrams,
   r.delivered_color_grams deliveredColorGrams,r.delivered_color_item_id deliveredColorItemId,r.delivered_color_name deliveredColorName,r.delivered_color_lot deliveredColorLot,
   i.catalog_item_id materialId,i.item_name materialName,i.unit,c.is_active materialActive,d.details_json details
@@ -47,11 +47,11 @@ export async function readInjectionMaterialEstimates(db,projection,eligibility,r
   LEFT JOIN record_operation_details d ON d.record_id=w.id AND d.record_type='production'
   WHERE w.form_type='injection' AND w.result<>'cancelled'`).all()).results;
  const evidence=rows.map(row=>{
-  let gramsPerPiece;try{const basis=JSON.parse(row.details||'{}')?.injection?.consumption;if(basis?.version===1)gramsPerPiece=Number(basis.pieceWeightGrams);}catch{}
+  let gramsPerPiece,detailsColor;try{const injection=JSON.parse(row.details||'{}')?.injection,basis=injection?.consumption;detailsColor=injection?.colorName;if(basis?.version===1)gramsPerPiece=Number(basis.pieceWeightGrams);}catch{}
   const compatible=eligibility.get(row.partId)?.molds?.some(m=>m.code===row.moldCode);
   const sameMaterial=row.workflowMaterial&&row.workflowMaterial===row.requestMaterial&&row.requestMaterial===row.materialName;
   const zero=value=>value!==null&&value!==undefined&&value!==''&&Number.isFinite(Number(value))&&Number(value)===0;
-  const hasAdditives=!(row.colorType===''&&row.colorName===''&&row.colorCode===''&&zero(row.colorPercent)&&zero(row.colorKg)&&zero(row.softenerGrams)&&zero(row.deliveredColorGrams)&&row.deliveredColorItemId===''&&row.deliveredColorName===''&&row.deliveredColorLot==='');
+  const hasAdditives=!(row.workflowColor===''&&detailsColor===''&&row.colorType===''&&row.colorName===''&&row.colorCode===''&&zero(row.colorPercent)&&zero(row.colorKg)&&zero(row.softenerGrams)&&zero(row.deliveredColorGrams)&&row.deliveredColorItemId===''&&row.deliveredColorName===''&&row.deliveredColorLot==='');
   return {...row,gramsPerPiece,hasAdditives:hasAdditives||!compatible||!sameMaterial||row.materialActive!==1||toKg(1,row.unit)===null};
  });
  const raw=await reservationStock(db,{stockScope:'all-active'}),used=new Map();
