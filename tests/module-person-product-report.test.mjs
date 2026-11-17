@@ -14,7 +14,7 @@ test('product filter uses recorded support product and never guesses an unknown 
 test('team labor includes helper hours without duplicating team output or evaluating individual output',()=>{
  const row={id:'R',operatorPersonnelId:'A',operatorName:'main',actualMinutes:600,healthyCount:1250,performanceMinPerHour:10,performanceMaxPerHour:20,helpers:[{verifiedPersonnelId:'B',name:'helper',actualMinutes:450}]};
  const rows=performanceParticipants([row]);
- assert.deepEqual(rows.map(r=>[r.name,r.hours,r.output,r.result]),[['main',10,1250,'گروهی؛ بدون ارزیابی فردی'],['helper',7.5,null,'گروهی؛ بدون ارزیابی فردی']]);
+ assert.deepEqual(rows.map(r=>[r.name,r.hours,r.output,r.result]),[['main · شماره پرسنلی نامشخص',10,1250,'گروهی؛ بدون ارزیابی فردی'],['helper · شماره پرسنلی نامشخص',7.5,null,'گروهی؛ بدون ارزیابی فردی']]);
  assert.equal(rows.reduce((sum,r)=>sum+(r.output??0),0),1250);
  assert.equal(performanceParticipants([row],{person:'id:B'})[0].hours,7.5);
  const solo=performanceParticipants([{...row,helpers:[],actualMinutes:60,healthyCount:15}])[0];
@@ -52,6 +52,13 @@ test('identity filters disambiguate same names, retain renamed identity and neve
  assert.equal(performanceParticipants(records,{person:'unknown'}).length,1);
  assert.equal(performanceParticipants(records,{person:'همنام'}).length,0);
  assert.equal(laborSummary(records.map(r=>({...r,productName:'P'})))[0].uniquePeople,null,'unknown identities cannot be counted as a specific person');
+});
+
+test('personnel code uniquely labels same-name people consistently across filters and output while preserving names',()=>{
+ const records=[{id:'1',operatorPersonnelId:'A',operatorPersonnelNumber:'0012',operatorName:'همنام',actualMinutes:60,helpers:[{verifiedPersonnelId:'B',verifiedPersonnelNumber:'0023',name:'همنام',actualMinutes:30}]},{id:'2',operatorPersonnelId:'A',operatorPersonnelNumber:'0012',operatorName:'نام قبلی',actualMinutes:120},{id:'3',operatorPersonnelId:'C',operatorPersonnelNumber:null,operatorName:'همنام',actualMinutes:20}];
+ const options=laborPeople(records),a=options.find(o=>o.value==='id:A'),b=options.find(o=>o.value==='id:B'),c=options.find(o=>o.value==='id:C');
+ assert.equal(a.name,'همنام · 0012');assert.equal(b.name,'همنام · 0023');assert.equal(c.name,'همنام · شماره پرسنلی نامشخص');
+ assert.deepEqual(performanceParticipants(records,{person:'id:A'}).map(r=>r.name),[a.name,a.name]);assert.equal(performanceParticipants(records,{person:'id:B'})[0].name,b.name);
 });
 
 test('minute-precision time is explicit and never rounds one minute to zero',()=>{

@@ -338,7 +338,7 @@ export function ManagementReportsView({
   const reportValue=(value:unknown,signed=false)=>(signed?signedChartNumber(value):chartNumber(value))??'نامشخص';
   const reportTotal=(values:unknown[])=>{const known=values.map(chartNumber);return known.some(n=>n===null)?null:known.reduce<number>((sum,n)=>sum+(n??0),0);};
   const materialRemaining=(row:InjectionMaterialRequest)=>{const delivered=chartNumber(row.deliveredKg),consumed=chartNumber(row.consumedKg);return delivered===null||consumed===null?null:Math.max(0,delivered-consumed);};
-  const performanceRows: Array<{row:ModuleRecord;name:string;role:string;key:string;minutes:number|null;hours:number|null;output:number|null;minimum:number|null;maximum:number|null;result:string;team:boolean;support:boolean}> = performanceParticipants(filteredModules,{person});
+  const performanceRows: Array<{row:ModuleRecord;name:string;role:string;key:string;minutes:number|null;hours:number|null;output:number|null;minimum:number|null;maximum:number|null;result:string;team:boolean;support:boolean}> = performanceParticipants(filteredModules,{person,labels:people});
   const exportRows = async () => {
     const XLSX = await loadXlsx();
     if(tab==='cleanroom'){

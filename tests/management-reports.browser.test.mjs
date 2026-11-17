@@ -8,9 +8,11 @@ test('person filter distinguishes identical names and unknown legacy records in 
  const browser=await chromium.launch({channel:'chrome',headless:true});try{
   const page=await browser.newPage();await page.goto(base+'?report=performance&identity=1');await page.locator('.report-kpis').waitFor();
   const select=page.locator('[name=reportPerson]');assert.equal(await select.locator('option').count(),4);
-  await select.selectOption('id:A');let rows=page.locator('.management-reports tbody tr');assert.equal(await rows.count(),2);assert.match((await rows.allInnerTexts()).join(' '),/نام قبلی/);
-  let dl=page.waitForEvent('download');await page.getByRole('button',{name:'اکسل کل بازه',exact:true}).click();let book=XLSX.readFile(await (await dl).path());assert.equal(XLSX.utils.sheet_to_json(book.Sheets['گزارش']).length,2);
-  await select.selectOption('id:B');assert.equal(await rows.count(),1);assert.match(await rows.innerText(),/۰:۳۰/);
+  assert.equal(await select.locator('option[value="id:A"]').innerText(),'همنام · 0012');assert.equal(await select.locator('option[value="id:B"]').innerText(),'همنام · 0023');
+  await select.selectOption('id:A');let rows=page.locator('.management-reports tbody tr');assert.equal(await rows.count(),2);assert.ok((await rows.allInnerTexts()).every(t=>t.includes('همنام · 0012')));
+  let dl=page.waitForEvent('download');await page.getByRole('button',{name:'اکسل کل بازه',exact:true}).click();let book=XLSX.readFile(await (await dl).path());let exported=XLSX.utils.sheet_to_json(book.Sheets['گزارش']);assert.equal(exported.length,2);assert.ok(exported.every(r=>r['پرسنل']==='همنام · 0012'));
+  await select.selectOption('id:B');assert.equal(await rows.count(),1);assert.match(await rows.innerText(),/۰:۳۰/);assert.match(await rows.innerText(),/همنام · 0023/);
+  dl=page.waitForEvent('download');await page.getByRole('button',{name:'اکسل کل بازه',exact:true}).click();book=XLSX.readFile(await (await dl).path());exported=XLSX.utils.sheet_to_json(book.Sheets['گزارش']);assert.equal(exported[0]['پرسنل'],'همنام · 0023');
   await select.selectOption('unknown');assert.equal(await rows.count(),1);assert.match(await rows.innerText(),/۰:۲۰/);
   await page.goto(base+'?report=performance&identity=1&person='+encodeURIComponent('همنام'));await page.locator('.report-kpis').waitFor();assert.equal(await rows.filter({hasText:'همنام'}).count(),0);assert.match(await page.locator('[name=reportPerson]').innerText(),/فیلتر نامعتبر/);
  }finally{await browser.close();}
@@ -23,10 +25,10 @@ test('person product report and Excel include helpers without repeating team out
   assert.match(await table.innerText(),/نفر اصلی/);assert.match(await table.innerText(),/نفر کمکی/);assert.doesNotMatch(await table.innerText(),/اپراتور دیگر/);
   assert.match(await table.innerText(),/گروهی؛ بدون ارزیابی فردی/);assert.match(await table.innerText(),/۰:۰۱/);
   let dl=page.waitForEvent('download');await page.getByRole('button',{name:'اکسل کل بازه',exact:true}).click();let book=XLSX.readFile(await (await dl).path());
-  let rows=XLSX.utils.sheet_to_json(book.Sheets['گزارش']);assert.equal(rows.length,3);assert.deepEqual(rows.map(r=>r['پرسنل']),['نفر اصلی','نفر کمکی','نفر اصلی']);assert.equal(rows[2]['ماژول'],'پاکسازی');assert.notEqual(rows[2]['خروجی'],1250);
+  let rows=XLSX.utils.sheet_to_json(book.Sheets['گزارش']);assert.equal(rows.length,3);assert.deepEqual(rows.map(r=>r['پرسنل']),['نفر اصلی · 0012','نفر کمکی · 0023','نفر اصلی · 0012']);assert.equal(rows[2]['ماژول'],'پاکسازی');assert.notEqual(rows[2]['خروجی'],1250);
   assert.equal(rows[0]['خروجی'],1250);assert.notEqual(rows[1]['خروجی'],1250);assert.equal(rows[1]['ساعت مفید'],7.5);
   await page.locator('[name=reportPerson]').selectOption('id:B');assert.doesNotMatch(await table.innerText(),/نفر اصلی/);assert.match(await table.innerText(),/نفر کمکی/);assert.match(await table.innerText(),/۷:۳۰/);
-  dl=page.waitForEvent('download');await page.getByRole('button',{name:'اکسل کل بازه',exact:true}).click();book=XLSX.readFile(await (await dl).path());rows=XLSX.utils.sheet_to_json(book.Sheets['گزارش']);assert.equal(rows.length,1);assert.equal(rows[0]['پرسنل'],'نفر کمکی');assert.equal(rows[0]['ساعت مفید'],7.5);assert.notEqual(rows[0]['خروجی'],1250);assert.equal(XLSX.utils.sheet_to_json(book.Sheets['دامنه گزارش']).find(r=>r['دامنه']==='پرسنل')['مقدار'],'نفر کمکی');
+  dl=page.waitForEvent('download');await page.getByRole('button',{name:'اکسل کل بازه',exact:true}).click();book=XLSX.readFile(await (await dl).path());rows=XLSX.utils.sheet_to_json(book.Sheets['گزارش']);assert.equal(rows.length,1);assert.equal(rows[0]['پرسنل'],'نفر کمکی · 0023');assert.equal(rows[0]['ساعت مفید'],7.5);assert.notEqual(rows[0]['خروجی'],1250);assert.equal(XLSX.utils.sheet_to_json(book.Sheets['دامنه گزارش']).find(r=>r['دامنه']==='پرسنل')['مقدار'],'نفر کمکی · 0023');
   await page.goto(base+'?report=labor&team=1');await page.locator('.report-kpis').waitFor();
   const supportRows=page.locator('.management-reports tbody tr').filter({hasText:'پاکسازی'});assert.equal(await supportRows.count(),3);const supportText=(await supportRows.allInnerTexts()).join('\n');assert.match(supportText,/محصول نامشخص/);assert.match(supportText,/۰:۰۱/);
   await page.locator('[name=reportProduct]').selectOption('محصول الف');
