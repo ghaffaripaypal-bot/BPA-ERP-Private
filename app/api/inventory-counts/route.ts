@@ -7,6 +7,14 @@ import {injectionOutputGenericStockGuard,InjectionOutputError} from '../../lib/i
 import {inventoryCountLineSelect} from '../../lib/inventory-count-groups.mjs';
 import {existingWarehouseReadIds,historicalWarehouseActionAllowed,historicalWarehouseActionFence} from '../../lib/warehouse-settings.mjs';
 
+
+const missingAddendumLines =`
+ SELECT i.id,i.item_name,i.barcode,i.lot_number,i.unit,i.current_qty
+ FROM inventory_items i
+ WHERE i.warehouse_id=? AND i.item_category='assembly_stock_addendum'
+ AND NOT EXISTS (SELECT 1 FROM inventory_count_lines l WHERE l.count_id=? AND l.inventory_item_id=i.id)
+`;
+
 const countFields = `SELECT c.id, c.count_no as countNo, c.warehouse_id as warehouseId,
   c.warehouse_name as warehouseName, c.count_date as countDate, c.status, c.notes,
   c.approval_comment as approvalComment, c.created_by_user_id as createdByUserId,
@@ -199,6 +207,10 @@ export async function POST(request: Request) {
       if (!current) return Response.json({ error: "سند انبارگردانی پیدا نشد." }, { status: 404 });
       const access = await warehouseAccess(d1, user, current.warehouseId);
 
+      if (["submit","approve"].includes(action) && await d1.prepare(missingAddendumLines+" LIMIT 1").bind(current.warehouseId,countId).first()) {
+        return Response.json({error:"پس از این سند ردیف افزودهٔ مونتاژ ثبت شده است. مبنای شمارش را به‌روز و ردیف‌های تازه را شمارش کنید."},{status:409});
+      }
+      const requireCurrentAddendumLines=()=>d1.prepare("SELECT CASE WHEN NOT EXISTS ("+missingAddendumLines+") THEN 1 ELSE json('COUNT_TRANSACTION_CONFLICT') END").bind(current.warehouseId,countId);
       if (action === "refresh") {
         if (!access?.canRecord) return Response.json({ error: "برای به‌روزرسانی مبنای شمارش دسترسی ندارید." }, { status: 403 });
         if (!["draft", "returned"].includes(current.status)) return Response.json({ error: "مبنای سند ارسال‌شده یا تأییدشده قابل تغییر نیست." }, { status: 400 });
@@ -209,6 +221,8 @@ export async function POST(request: Request) {
             variance_qty = CASE WHEN actual_qty IS NULL THEN 0 ELSE actual_qty - (SELECT current_qty FROM inventory_items WHERE id = inventory_count_lines.inventory_item_id) END
             WHERE count_id = ?`).bind(countId),
           d1.prepare("UPDATE inventory_counts SET updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(countId),
+          d1.prepare(`INSERT INTO inventory_count_lines(id,count_id,inventory_item_id,item_name,barcode,lot_number,unit,system_qty)
+            SELECT 'ICL-'||hex(randomblob(16)),?,id,item_name,barcode,lot_number,unit,current_qty FROM (${missingAddendumLines})`).bind(countId,current.warehouseId,countId),
           await historyStatement(d1, countId, "baseline_refreshed", "موجودی مبنای سیستم پیش از ارسال به‌روزرسانی شد.", user),
         ],{id:countId});
       } else if (action === "save" || action === "submit") {
@@ -234,6 +248,8 @@ export async function POST(request: Request) {
         statements.push(d1.prepare("UPDATE inventory_counts SET notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
           .bind(text(payload, "notes"), countId));
         if (action === "submit") {
+          statements.push(requireCurrentAddendumLines(),
+            d1.prepare("SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM inventory_count_lines WHERE count_id=? AND actual_qty IS NULL) THEN 1 ELSE json('COUNT_TRANSACTION_CONFLICT') END").bind(countId));
           const savedIds = new Set(rows.filter((row) => quantity(row.actualQty) !== null).map((row) => text(row, "id")));
           const missing = existing.results.filter((row) => !savedIds.has(row.id));
           if (missing.length) return Response.json({ error: `${missing.length} ردیف هنوز شمارش نشده است؛ حتی موجودی صفر را هم ثبت کنید.` }, { status: 400 });
@@ -276,6 +292,7 @@ export async function POST(request: Request) {
         const injectionStockGuards=[];
         for(const line of lines.results)if(Number(line.actualQty)!==Number(line.systemQty)||Number(line.varianceQty)!==0)injectionStockGuards.push(await injectionOutputGenericStockGuard(d1,line.inventoryItemId));
         const statements: D1PreparedStatement[] = [
+          requireCurrentAddendumLines(),
           ...injectionStockGuards,
           d1.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM inventory_counts WHERE id = ? AND status = 'submitted')
             AND NOT EXISTS (SELECT 1 FROM inventory_count_lines l LEFT JOIN inventory_items i ON i.id = l.inventory_item_id

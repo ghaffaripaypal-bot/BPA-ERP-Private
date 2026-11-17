@@ -155,8 +155,9 @@ export async function assemblyConversionStatements(db,p){
   FROM inventory_items i
   LEFT JOIN assembly_flow_stock_entities s ON s.item_id=i.id
   LEFT JOIN assembly_flow_entities e ON e.version_id=s.version_id AND e.entity_key=s.entity_key
-   AND e.version_id=? AND e.kind='module' AND e.stock_status='approved_count_baseline'
-   AND e.entity_key LIKE 'count-baseline:%' AND i.item_category='assembly_count_baseline'
+   AND e.version_id=? AND e.kind='module'
+   AND ((e.entity_key LIKE 'count-baseline:%' AND e.stock_status='approved_count_baseline' AND i.item_category='assembly_count_baseline')
+    OR (e.entity_key LIKE 'count-addendum:%' AND e.stock_status='approved_count_addendum' AND i.item_category='assembly_stock_addendum'))
    AND e.catalog_id=i.catalog_item_id AND e.unit=i.unit
    AND EXISTS(SELECT 1 FROM inventory_catalog c WHERE c.id=e.catalog_id
     AND c.code=e.catalog_code AND c.base_unit=e.unit AND c.is_active=1)
@@ -193,7 +194,7 @@ export async function assemblyConversionStatements(db,p){
       JOIN assembly_flow_entities e ON e.version_id=s.version_id AND e.entity_key=s.entity_key
       JOIN inventory_catalog c ON c.id=i.catalog_item_id
       WHERE i.id=? AND s.version_id=? AND s.entity_key=?
-       AND i.item_category='assembly_count_baseline' AND e.catalog_id=c.id
+       AND (i.item_category='assembly_count_baseline' OR (i.item_category='assembly_stock_addendum' AND e.entity_key LIKE 'count-addendum:%' AND e.stock_status='approved_count_addendum')) AND e.catalog_id=c.id
        AND e.catalog_code=c.code AND e.unit=c.base_unit AND c.is_active=1
      ) THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END
     `).bind(s.id,options.versionId,stockEntityKey));
