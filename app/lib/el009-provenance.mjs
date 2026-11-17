@@ -11,10 +11,13 @@ const rows=[
  ['BOM-PDF-20261031-STP-60P-1-ROW-026','BOM-PDF-20261031-STP-60P-1','STP-60P','استپلر 60P','BOM-Stapler60P.pdf','7a0288c60d3551c49f75b905dae6d6cf6220b58122cec5757abb3eb93796455f',1,'BOM1',26,'consumption'],
 ];
 const norm=x=>String(x||'').replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/\s+/g,' ').trim();
+export function isKnownEl009Source(id){return rows.some(r=>r[0]===id);}
 export function verifiedEl009Source(line,source){
  const r=rows.find(r=>r[0]===line.id);if(!r||!source)return null;
  const revision=line.bomRevisionId??line.bom_revision_id;
  if(revision!==r[1]||(!line.productCode&&!line.productName)||(line.productCode&&line.productCode!==r[2])||(line.productName&&norm(line.productName)!==norm(r[3])))return null;
  if(source.sourceFile!==r[4]||source.sourceSha256!==r[5]||Number(source.page)!==r[6]||source.sourceBom!==r[7]||Number(source.sourceRow)!==r[8]||source.quantityBasis!==r[9])return null;
+ if(r[9]==='pieceCount'&&(source.sourceQuantity!=='1'||source.sourceUnit!=='عدد'))return null;
+ if(r[9]==='consumption'&&(source.sourceQuantity!=='1/1000'||source.sourceUnit!=='رول'))return null;
  return r[9];
 }

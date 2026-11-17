@@ -16,10 +16,10 @@ function setup(used=true){sql?.close();sql=new DatabaseSync(':memory:');for(cons
 const post=body=>api.POST(new Request('http://test.invalid/api/catalog',{method:'POST',body:JSON.stringify(body),headers:{'content-type':'application/json'}}));
 const labelRevision='BOM-PDF-20261031-PA-BF-23-1',labelLine=labelRevision+'-ROW-003';
 const labelSource={sourceFile:'BOM-Forceps23.pdf',sourceSha256:'e3ee8b9739a8a09f17e60f80764990331b062f7e4afc0614baf60349a80f89fb',page:1,sourceBom:'BOM1',sourceRow:3,sourceQuantity:'1',sourceUnit:'عدد',quantityBasis:'pieceCount'};
-function labelSetup({notes=labelSource,quantity='1',unit='رول',used=false}={}){
+function labelSetup({notes=labelSource,quantity='1',unit='رول',used=false,id=labelLine}={}){
  setup(false);sql.exec("DELETE FROM bom_lines WHERE id='L';DELETE FROM bom_revisions WHERE id='R';UPDATE products SET code='PA-BF-23',name='فورسپس سایز 23' WHERE id='P';INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('C','EL009','لیبل 8*10','رول')");
  sql.prepare("INSERT INTO bom_revisions(id,product_id,revision_no,bom_name,status) VALUES(?,'P',1,'مرجع','active')").run(labelRevision);
- sql.prepare("INSERT INTO bom_lines(id,bom_revision_id,section,item_name,item_code,catalog_item_id,quantity,unit,notes) VALUES(?,?,'بسته‌بندی','لیبل 8*10','EL009','C',?,?,?)").run(labelLine,labelRevision,quantity,unit,JSON.stringify(notes));
+ sql.prepare("INSERT INTO bom_lines(id,bom_revision_id,section,item_name,item_code,catalog_item_id,quantity,unit,notes) VALUES(?,?,'بسته‌بندی','لیبل 8*10','EL009','C',?,?,?)").run(id,labelRevision,quantity,unit,JSON.stringify(notes));
  if(used)sql.prepare("INSERT INTO production_plans(id,plan_code,plan_month,product_name,bom_revision_id,target_count,start_date,due_date,created_by_user_id,created_by_name) VALUES('PLAN','PLAN','1405/07','فورسپس سایز 23',?,10,'1405/07/01','1405/07/30','test','test')").run(labelRevision);
 }
 const cloneLabel=()=>post({action:'create-revision',productId:'P',sourceRevisionId:labelRevision,changeReason:'اصلاح منبع لیبل'});
@@ -31,8 +31,9 @@ test('cloning the verified legacy EL009 source produces one piece without rewrit
 });
 test('forged source provenance blocks cloning while an intentional new roll is copied exactly',async()=>{
  labelSetup({notes:{...labelSource,sourceSha256:'forged'}});let r=await cloneLabel();assert.equal(r.status,409);assert.equal(sql.prepare('SELECT count(*) n FROM bom_revisions').get().n,1);
- labelSetup({notes:{},quantity:'2',unit:'رول'});r=await cloneLabel();assert.equal(r.status,201,await r.clone().text());const line=sql.prepare('SELECT quantity,unit FROM bom_lines WHERE bom_revision_id<>?').get(labelRevision);assert.equal(line.quantity,'2');assert.equal(line.unit,'رول');
- labelSetup({notes:labelSource,quantity:'2',unit:'رول'});r=await cloneLabel();assert.equal(r.status,201,await r.clone().text());assert.equal(sql.prepare('SELECT quantity FROM bom_lines WHERE bom_revision_id<>?').get(labelRevision).quantity,'2');
+ labelSetup({notes:{},quantity:'2',unit:'رول',id:'REAL-NEW-ROLL'});r=await cloneLabel();assert.equal(r.status,201,await r.clone().text());const line=sql.prepare('SELECT quantity,unit FROM bom_lines WHERE bom_revision_id<>?').get(labelRevision);assert.equal(line.quantity,'2');assert.equal(line.unit,'رول');
+ labelSetup({notes:labelSource,quantity:'2',unit:'رول'});r=await cloneLabel();assert.equal(r.status,409);assert.equal(sql.prepare('SELECT count(*) n FROM bom_revisions').get().n,1);
+ labelSetup({notes:{...labelSource,sourceQuantity:'2'},quantity:'2',unit:'رول'});r=await cloneLabel();assert.equal(r.status,409);assert.equal(sql.prepare('SELECT count(*) n FROM bom_revisions').get().n,1);
  labelSetup();sql.exec("UPDATE products SET code='WRONG-PRODUCT' WHERE id='P'");r=await cloneLabel();assert.equal(r.status,409);assert.equal(sql.prepare('SELECT count(*) n FROM bom_revisions').get().n,1);
 });
 test('the exact approved Stapler 1/1000 source is corrected to one label on clone',async()=>{

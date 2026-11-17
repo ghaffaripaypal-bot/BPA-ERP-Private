@@ -18,6 +18,26 @@ test('unverified metadata and a forged Stapler reference never silently change d
  const forged={...copied,quantity:'1/1000',notes:JSON.stringify({sourceFile:'BOM-Stapler60P.pdf',sourceRow:26,sourceQuantity:'1/1000',sourceUnit:'رول',sourceItem:'لیبل محصول',sourceSha256:'BAD',page:1,sourceBom:'BOM1'})};
  assert.notEqual(safeBomAmount(forged,catalog).amount,0.002);
 });
+test('known imported EL009 row rejects forged source quantity or edited imported amount',()=>{
+ const row={...verified,catalogItemId:'C',quantity:'2',unit:'رول',el009LinePolicy:'owner-500-v1'};
+ assert.equal(safeBomAmount({...row,notes:JSON.stringify({...JSON.parse(provenance),sourceQuantity:'2'})},catalog).valid,false);
+ assert.equal(safeBomAmount({...row,el009Policy:'legacy-v1',notes:JSON.stringify({...JSON.parse(provenance),sourceQuantity:'2'})},catalog).valid,false);
+ assert.equal(safeBomAmount({...row,notes:JSON.stringify({...JSON.parse(provenance),sourceQuantity:'2',sourceUnit:'رول'})},catalog).valid,false);
+ assert.equal(safeBomAmount({...row,notes:provenance},catalog).valid,false);
+ assert.equal(safeBomAmount({...row,quantity:'1',notes:JSON.stringify({...JSON.parse(provenance),sourceUnit:'رول'})},catalog).valid,false);
+ assert.equal(safeBomAmount({...row,quantity:'1',unit:'عدد',notes:provenance},catalog).valid,false);
+ const stapler={catalogItemId:'C',id:'BOM-PDF-20261031-STP-60P-1-ROW-026',bomRevisionId:'BOM-PDF-20261031-STP-60P-1',productName:'استپلر 60P',quantity:'2',unit:'رول',el009LinePolicy:'owner-500-v1',notes:JSON.stringify({sourceFile:'BOM-Stapler60P.pdf',sourceSha256:'7a0288c60d3551c49f75b905dae6d6cf6220b58122cec5757abb3eb93796455f',page:1,sourceBom:'BOM1',sourceRow:26,quantityBasis:'consumption',sourceQuantity:'2',sourceUnit:'رول'})};
+ assert.equal(safeBomAmount(stapler,catalog).valid,false);
+});
+test('supply does not allocate a known line with forged source quantity',async()=>{
+ const f=setup({itemCode:'EL009',bomQuantity:'1'});try{
+  f.sql.exec("UPDATE inventory_catalog SET base_unit='رول' WHERE id='C';UPDATE inventory_items SET unit='رول',current_qty=100 WHERE id='S'");
+  f.sql.prepare("INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES(?,'P',3,'available')").run(revision);
+  f.sql.prepare("INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,catalog_item_id,quantity,unit,notes) VALUES(?,?,'قطعه واقعی','EL009','C','2','رول',?)").run(sourceId,revision,JSON.stringify({...JSON.parse(provenance),sourceQuantity:'2'}));
+  f.sql.prepare("INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,created_by_user_id,created_by_name) SELECT 'FORGED','DT-FORGE',plan_id,plan_code,'فورسپس سایز 23',?,3,work_date,target_count,responsible_name,created_by_user_id,created_by_name FROM production_orders WHERE id='O1'").run(revision);
+  const result=await supplyForOrder(f.db,'FORGED');assert.equal(result.complete,false);assert.ok(result.issues.some(i=>i.lineId===sourceId));assert.equal(result.lines.some(l=>l.itemCode==='EL009'),false);assert.equal(result.allocations.some(a=>a.catalogItemId==='C'),false);
+ }finally{f.sql.close();}
+});
 test('editing a cleanroom request retains the verified BOM source and writes the corrected per-product quantity',async()=>{
  const f=setup({itemCode:'EL009'});
  try{
@@ -34,7 +54,7 @@ test('EL009 count converts to the owner-approved 500 per roll, without changing 
  assert.equal(safeBomAmount({catalogItemId:'C',quantity:'1/1000',unit:'رول',el009LinePolicy:'owner-500-v1'},catalog).amount,0.001);
  assert.equal(safeBomAmount({catalogItemId:'C',id:'BOM-PDF-20261031-STP-60P-1-ROW-026',bomRevisionId:'BOM-PDF-20261031-STP-60P-1',productName:'استپلر 60P',quantity:'1/1000',unit:'رول',el009LinePolicy:'legacy-v1',notes:JSON.stringify({sourceFile:'BOM-Stapler60P.pdf',sourceSha256:'7a0288c60d3551c49f75b905dae6d6cf6220b58122cec5757abb3eb93796455f',page:1,sourceBom:'BOM1',sourceRow:26,quantityBasis:'consumption',sourceQuantity:'1/1000',sourceUnit:'رول'})},catalog).amount,0.002);
  assert.equal(safeBomAmount({catalogItemId:'C',quantity:'1',unit:'رول',el009LinePolicy:'owner-500-v1'},catalog).amount,1);
- assert.equal(safeBomAmount({catalogItemId:'C',quantity:'2',unit:'رول',notes:provenance,el009LinePolicy:'owner-500-v1'},catalog).amount,2);
+ assert.equal(safeBomAmount({catalogItemId:'C',quantity:'2',unit:'رول',notes:'{}',el009LinePolicy:'owner-500-v1'},catalog).amount,2);
  assert.equal(safeBomAmount({...verified,catalogItemId:'C',quantity:'1',unit:'رول',notes:provenance},catalog).amount,0.002);
  assert.equal(safeBomAmount({catalogItemId:'C',quantity:'1.175 عدد',unit:'رول',productName:'استپلر 60P',el009LinePolicy:'legacy-v1'},catalog).amount,0.002);
  assert.equal(safeBomAmount({catalogItemId:'C',quantity:'1',unit:'عدد'},[{id:'C',code:'EL012',baseUnit:'رول'}]).amount,1);
