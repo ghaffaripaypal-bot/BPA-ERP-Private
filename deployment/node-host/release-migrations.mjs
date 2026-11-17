@@ -54,6 +54,22 @@ export const releaseMigrations=Object.freeze([
  {id:'0134-injection-weight-standards',file:'0134_injection_weight_standards.sql',mode:'publisher'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
+// Compare the complete stored DDL with the reviewed migration, not just names:
+// this includes columns, keys, references, checks, unique indexes and triggers.
+function verifyInjectionWeightSchema(database,source){
+ const ddl=source.match(/CREATE\s+TRIGGER\s+IF\s+NOT\s+EXISTS\s+\w+[\s\S]*?\bEND\s*;|CREATE\s+(?:TABLE|INDEX)\s+IF\s+NOT\s+EXISTS\s+\w+[\s\S]*?;/gi)||[];
+ const expected=['injection_weight_batches','injection_weight_standards','idx_injection_weight_part_revision','injection_weight_standards_no_update','injection_weight_standards_no_delete','injection_weight_batches_no_update','injection_weight_batches_no_delete'];
+ const canonical=s=>s.replace(/\r\n/g,'\n').replace(/^CREATE\s+(TABLE|INDEX|TRIGGER)\s+IF\s+NOT\s+EXISTS\s+/i,'CREATE $1 ').replace(/;\s*$/,'').trim();
+ if(ddl.length!==expected.length)throw Error('INJECTION_WEIGHT_SCHEMA_MISMATCH');
+ for(const statement of ddl){
+  const match=/^CREATE\s+(TABLE|INDEX|TRIGGER)\s+IF\s+NOT\s+EXISTS\s+(\w+)/i.exec(statement);
+  if(!match||!expected.includes(match[2]))throw Error('INJECTION_WEIGHT_SCHEMA_MISMATCH');
+  const existing=database.prepare('SELECT sql FROM sqlite_schema WHERE type=? AND name=?').get(match[1].toLowerCase(),match[2]);
+  if(!existing?.sql||canonical(existing.sql)!==canonical(statement))throw Error('INJECTION_WEIGHT_SCHEMA_MISMATCH');
+ }
+ const triggers=database.prepare("SELECT name FROM sqlite_schema WHERE type='trigger' AND tbl_name IN ('injection_weight_batches','injection_weight_standards')").all();
+ if(triggers.length!==4||triggers.some(row=>!expected.includes(row.name)))throw Error('INJECTION_WEIGHT_SCHEMA_MISMATCH');
+}
 async function apply(database,migrations,sqlDirectory=defaultDirectory){
  database.exec('CREATE TABLE IF NOT EXISTS host_schema_updates(id TEXT PRIMARY KEY,applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
  const applied=[];
@@ -72,7 +88,7 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
    const installed=group.map(migration=>Boolean(hasMarker.get(migration.id)));
    if(group.length>1&&installed.some(Boolean)&&!installed.every(Boolean))throw Error('PARTIAL_RELEASE_MIGRATION_GROUP');
    for(const [index,migration] of group.entries()){
-    if(installed[index])continue;
+    if(installed[index]){if(migration.id==='0134-injection-weight-standards')verifyInjectionWeightSchema(database,contents[index]);continue;}
     // Execute the entire migration without intervening SQL. In particular,
     // 0087's audit consumes changes() from the immediately preceding UPDATE.
     let executable=contents[index];
@@ -153,6 +169,7 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
      }
     }
     database.exec(executable);
+    if(migration.id==='0134-injection-weight-standards')verifyInjectionWeightSchema(database,contents[index]);
     if(migration.id==='0121-api-v1-scopes')for(const [name,defaultValue] of [['scopes',"'[]'"],['expires_at',"''"]]){
      const column=database.prepare('PRAGMA table_xinfo(api_access_tokens)').all().find(c=>c.name===name);
      if(!column||column.type!=='TEXT'||column.notnull!==1||column.dflt_value!==defaultValue||column.pk!==0||column.hidden!==0)throw Error('API_V1_SCOPE_SCHEMA_MISMATCH');

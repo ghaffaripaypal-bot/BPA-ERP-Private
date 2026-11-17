@@ -17,6 +17,24 @@ function fixture(){
  INSERT INTO master_definitions(id,category,code,name) VALUES('MOLD','mold','TM01','آپرکپ');`);
  return f;
 }
+test('effective date must be a real past Jalali date including correct leap days',async()=>{
+ const {sql,db}=fixture();try{
+  await previewWeightStandards(db,{...input,effectiveDate:'1403/12/30'},actor);
+  for(const date of ['1404/12/30','1404/07/31','2025/01/01','1499/01/01'])
+   await assert.rejects(previewWeightStandards(db,{...input,effectiveDate:date},actor),/INVALID/,date);
+ }finally{sql.close();}
+});
+test('reference commit bumps the report revision once; replay and rollback never bump',async()=>{
+ const {sql,db}=fixture();try{
+  const revision=()=>sql.prepare('SELECT revision FROM operation_revision WHERE id=1').get().revision;
+  const before=revision(),p=await previewWeightStandards(db,input,actor);
+  await applyWeightStandards(db,{...input,previewHash:p.previewHash},actor);assert.equal(revision(),before+1);
+  await applyWeightStandards(db,{...input,previewHash:p.previewHash},actor);assert.equal(revision(),before+1);
+  const next={...input,operationId:'OP-2',sourceSha256:'b'.repeat(64)},q=await previewWeightStandards(db,next,actor);
+  sql.exec("CREATE TRIGGER break_weight_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'broken'); END");
+  await assert.rejects(applyWeightStandards(db,{...next,previewHash:q.previewHash},actor),/CONFLICT/);assert.equal(revision(),before+1);
+ }finally{sql.close();}
+});
 test('owner previews and atomically records an audited reference once without production writes',async()=>{
  const {sql,db}=fixture();try{
   const preview=await previewWeightStandards(db,input,actor);assert.equal(preview.rows.length,1);assert.equal(preview.rows[0].partId,'C');
@@ -99,6 +117,15 @@ test('a valid session belonging to another account cannot be used for an owner p
  }finally{sql.close();}
 });
 
+test('a preview cannot be applied through a different valid session of the same owner',async()=>{
+ const {sql,db}=fixture();try{
+  sql.exec("INSERT INTO app_sessions(id,user_id,expires_at) VALUES('SESSION-2','OWNER-T','2999-01-01 00:00:00')");
+  const p=await previewWeightStandards(db,input,actor);
+  await assert.rejects(applyWeightStandards(db,{...input,previewHash:p.previewHash},{...actor,sessionId:'SESSION-2'}),/CONFLICT/);
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM injection_weight_standards').get().n,0);
+ }finally{sql.close();}
+});
+
 test('a confirmed revision retains its previous immutable reference and audits before and after',async()=>{
  const {sql,db}=fixture();try{
   let p=await previewWeightStandards(db,input,actor);await applyWeightStandards(db,{...input,previewHash:p.previewHash},actor);
@@ -108,6 +135,19 @@ test('a confirmed revision retains its previous immutable reference and audits b
   await applyWeightStandards(db,{...changed,previewHash:p.previewHash},actor);
   assert.deepEqual(sql.prepare('SELECT grams_per_piece,revision FROM injection_weight_standards ORDER BY revision').all().map(r=>[r.grams_per_piece,r.revision]),[[2,1],[3,2]]);
   assert.throws(()=>sql.exec('DELETE FROM injection_weight_standards'),/IMMUTABLE/);
+ }finally{sql.close();}
+});
+
+test('owner notes require explicit acknowledgement and remain attached to the immutable revision',async()=>{
+ const {sql,db}=fixture();try{
+  const noted={...input,rows:[{...input.rows[0],note:'وزن نیازمند بازبینی است'}]};const p=await previewWeightStandards(db,noted,actor);
+  assert.equal(p.rows[0].note,'وزن نیازمند بازبینی است');assert.ok(p.warnings.length);
+  await assert.rejects(applyWeightStandards(db,{...noted,previewHash:p.previewHash},actor),/ACK_REQUIRED/);
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM injection_weight_standards').get().n,0);
+  await applyWeightStandards(db,{...noted,previewHash:p.previewHash,acknowledgeNotes:true},actor);
+  assert.equal(sql.prepare('SELECT note FROM injection_weight_standards').get().note,'وزن نیازمند بازبینی است');
+  const audit=JSON.parse(sql.prepare("SELECT after_data FROM audit_events WHERE area='injection-weight-standards'").get().after_data);
+  assert.equal(audit.rows[0].note,'وزن نیازمند بازبینی است');assert.equal(audit.notesAcknowledged,true);
  }finally{sql.close();}
 });
 

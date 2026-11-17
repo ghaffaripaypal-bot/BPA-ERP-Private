@@ -56,6 +56,16 @@ test('JK4 publisher stages both markers atomically and preserves physical wareho
 });
 
 const cancellationMigration='0100-finance-transaction-cancellations';
+test('weight migration rejects a preexisting incompatible schema before recording its marker',async()=>{
+ const {applyAdditiveReleaseMigrations,applyPublisherReleaseMigrations}=await runner(),db=fixture();
+ try{
+  await applyAdditiveReleaseMigrations(db,{sqlDirectory});
+  db.exec('CREATE TABLE injection_weight_batches(id TEXT PRIMARY KEY,manifest_hash TEXT,source_sha256 TEXT,source_name TEXT,actor_id TEXT,actor_name TEXT,created_at TEXT)');
+  await assert.rejects(()=>applyPublisherReleaseMigrations(db,{sqlDirectory,...maintenance}),/INJECTION_WEIGHT_SCHEMA_MISMATCH/);
+  assert.equal(db.prepare("SELECT 1 FROM host_schema_updates WHERE id='0134-injection-weight-standards'").get(),undefined);
+  assert.equal(db.prepare("SELECT 1 FROM sqlite_schema WHERE name='injection_weight_standards'").get(),undefined);
+ }finally{db.close();}
+});
 test('weight standards migration is publisher-gated, additive, packaged and replay-safe',async()=>{
  const {releaseMigrations,applyAdditiveReleaseMigrations,applyPublisherReleaseMigrations}=await runner(),db=fixture();
  try{
@@ -72,6 +82,8 @@ test('weight standards migration is publisher-gated, additive, packaged and repl
   assert.equal(db.prepare('SELECT COUNT(*) n FROM injection_weight_standards').get().n,0);
   assert.deepEqual((await applyPublisherReleaseMigrations(db,{sqlDirectory,...maintenance})).applied,[]);
   assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
+  db.exec("DROP TRIGGER injection_weight_standards_no_update; CREATE TRIGGER injection_weight_standards_no_update BEFORE UPDATE ON injection_weight_standards BEGIN SELECT 1; END");
+  await assert.rejects(()=>applyPublisherReleaseMigrations(db,{sqlDirectory,...maintenance}),/INJECTION_WEIGHT_SCHEMA_MISMATCH/);
  }finally{db.close();}
 });
 function seedFinance(db){

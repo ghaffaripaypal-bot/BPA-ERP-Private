@@ -13,7 +13,12 @@ test('the workbook maps exactly 17 filled unique parts into a preview without in
  wb.Sheets['تکمیل وزن قطعات'].D7={t:'s',v:'۱٫۵'};assert.equal(weightManifestFromWorkbook(wb,meta).rows[0].gramsPerPiece,1.5);
 });
 test('blank, duplicate, formula, tampered code or ambiguous numeric input is rejected',()=>{
- for(const change of [s=>delete s.D7,s=>s.A8={t:'s',v:weightWorkbookPartCodes[0]},s=>s.D7={t:'n',v:2,f:'1+1'},s=>s.A7={t:'s',v:'UNKNOWN'},s=>s.B7={t:'s',v:'نام تغییرکرده'},s=>s.C7={t:'s',v:'TM99'},s=>s.D24={t:'n',v:12},s=>s.D7={t:'s',v:'1,5'},s=>s.E7={t:'s',v:''}]){
+ for(const change of [s=>delete s.D7,s=>s.A8={t:'s',v:weightWorkbookPartCodes[0]},s=>s.D7={t:'n',v:2,f:'1+1'},s=>s.F7={t:'n',v:2,f:'1+1'},s=>s.F7={t:'s',v:'=cmd'},s=>s.A7={t:'s',v:'UNKNOWN'},s=>s.B7={t:'s',v:'نام تغییرکرده'},s=>s.C7={t:'s',v:'TM99'},s=>s.D24={t:'n',v:12},s=>s.D7={t:'s',v:'1,5'},s=>s.E7={t:'s',v:''}]){
   const wb=workbook();change(wb.Sheets['تکمیل وزن قطعات']);assert.throws(()=>weightManifestFromWorkbook(wb,meta),/INJECTION_WEIGHT_WORKBOOK_INVALID/);
  }
+});
+
+test('plain owner notes are retained with their source row',()=>{
+ const wb=workbook();wb.Sheets['تکمیل وزن قطعات'].F7={t:'s',v:'پیش از تولید مجدداً بررسی شود'};
+ assert.equal(weightManifestFromWorkbook(wb,meta).rows[0].note,'پیش از تولید مجدداً بررسی شود');
 });

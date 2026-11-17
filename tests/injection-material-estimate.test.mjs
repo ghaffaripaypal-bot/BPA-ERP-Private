@@ -5,6 +5,7 @@ import {readInjectionMaterialEstimates} from '../app/lib/injection-material-esti
 import {productionSupplyProjection,reservationStock} from '../app/lib/production-supply.mjs';
 import {readInjectionEligibility} from '../app/lib/injection-mold-catalog.mjs';
 import {setup} from './helpers/production-supply-db.mjs';
+import {previewWeightStandards,applyWeightStandards} from '../app/lib/injection-weight-standards.mjs';
 import {readFileSync} from 'node:fs';
 import ts from 'typescript';
 import React from 'react';
@@ -27,6 +28,47 @@ async function loadMaterialNeedsForRole(db){
  text=text.replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,p)=>JSON.stringify(new URL(p,url).href));
  return import(data(ts.transpileModule(text,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));
 }
+test('an unlinked same-name stock makes both orders unknown even when weight comes only from an approved reference',async()=>{
+ const {sql,db}=setup({itemCode:'ET014'});try{
+  sql.exec(`UPDATE inventory_items SET current_qty=0 WHERE id='S';
+   INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('MAT','MAT','ABS','کیلوگرم');
+   INSERT INTO master_definitions(id,category,code,name) VALUES('MOLD','mold','TM01','آپرکپ');
+   INSERT INTO injection_weight_batches(id,manifest_hash,source_sha256,source_name,actor_id,actor_name) VALUES('B','m','h','test','u','test');
+   INSERT INTO injection_weight_standards(id,part_id,material_id,mold_code,grams_per_piece,effective_date,revision,batch_id,reason) VALUES('W','C','MAT','TM01',2,'1405/08/01',1,'B','test');`);
+  const projection=await productionSupplyProjection(db,{stockScope:'all-active'}),eligibility=await readInjectionEligibility(db);
+  const linked=async()=>[{id:'linked',catalog_item_id:'MAT',item_name:'ABS',unit:'کیلوگرم',current_qty:.2,available:.2}];
+  let rows=await readInjectionMaterialEstimates(db,projection,eligibility,linked);
+  assert.deepEqual(rows.map(r=>r.shortageKg),[0,.06]);
+  const mixed=async()=>[...await linked(),{id:'orphan',catalog_item_id:'',item_name:'ABS',unit:'کیلوگرم',current_qty:.1,available:.1}];
+  rows=await readInjectionMaterialEstimates(db,projection,eligibility,mixed);
+  assert.deepEqual(rows.map(r=>r.shortageKg),[null,null]);
+  for(const extra of [
+   {id:'other',catalog_item_id:'OTHER',item_name:'ABS',unit:'کیلوگرم',current_qty:.1,available:.1},
+   {id:'bad-name',catalog_item_id:'MAT',item_name:'ماده متفاوت',unit:'کیلوگرم',current_qty:.1,available:.1},
+   {id:'lot1',catalog_item_id:'MAT',item_name:'ABS',unit:'کیلوگرم',current_qty:.1,available:.1,warehouse_id:'raw',lot_number:'LOT-1'},
+  ]){
+   const extraRows=extra.id==='lot1'?[extra,{...extra,id:'lot2'}]:[extra];
+   rows=await readInjectionMaterialEstimates(db,projection,eligibility,async()=>[...await linked(),...extraRows]);
+   assert.deepEqual(rows.map(r=>r.shortageKg),[null,null],extra.id);
+  }
+  sql.exec("INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES('ORPHAN','missing-warehouse','MAT','ABS','کیلوگرم',1)");
+  rows=await readInjectionMaterialEstimates(db,projection,eligibility,linked);assert.deepEqual(rows.map(r=>r.shortageKg),[null,null]);
+ }finally{sql.close();}
+});
+test('actual material-needs GET refuses mixed snapshot when a reference is applied during the read',async()=>{
+ const {sql,db}=setup({itemCode:'ET014'});try{
+  sql.exec(`INSERT INTO factory_users(id,username,display_name,role_title,is_active) VALUES('OWNER-T','test-owner','مالک','ممیز جامع سامانه',1);
+   INSERT INTO app_sessions(id,user_id,expires_at) VALUES('SESSION-T','OWNER-T','2999-01-01');
+   INSERT OR REPLACE INTO role_permissions(id,role_title,view_id,can_view,can_edit) VALUES('R-A','ممیز جامع سامانه','admin',1,1),('R-O','ممیز جامع سامانه','admin:system-owner',1,0),('R-M','ممیز جامع سامانه','master-definitions',1,1);
+   INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('MAT','MAT','ABS','کیلوگرم');INSERT INTO master_definitions(id,category,code,name) VALUES('MOLD','mold','TM01','آپرکپ');`);
+  const actor={id:'OWNER-T',sessionId:'SESSION-T',roleTitle:'ممیز جامع سامانه',permissions:[{viewId:'admin',canView:1},{viewId:'admin:system-owner',canView:1},{viewId:'master-definitions',canView:1,canEdit:1}]};
+  const input={operationId:'OP-RACE',sourceName:'x.xlsx',sourceSha256:'a'.repeat(64),effectiveDate:'1405/08/01',reason:'ثبت وزن آزمایشی',rows:[{partCode:'ET014',moldCode:'TM01',materialName:'ABS',gramsPerPiece:2,sourceSheet:'sheet',sourceRow:7}]};
+  const preview=await previewWeightStandards(db,input,actor);let injected=false;
+  const wrapped={...db,prepare(query){const statement=db.prepare(query);if(query.includes('FROM injection_weight_standards s JOIN inventory_catalog')){const original=statement.all.bind(statement);statement.all=async()=>{if(!injected){injected=true;await applyWeightStandards(db,{...input,previewHash:preview.previewHash},actor);}return original();};}return statement;}};
+  const route=await loadMaterialNeedsForRole(wrapped),response=await route.GET(new Request('http://localhost/api/material-needs'));
+  assert.equal(injected,true);assert.equal(response.status,409,await response.clone().text());assert.equal(sql.prepare('SELECT COUNT(*) n FROM injection_weight_standards').get().n,1);
+ }finally{sql.close();}
+});
 test('observed single-material record estimates mass with exact units and shares free stock once',()=>{
  const rows=estimateInjectionMaterials({demands:[{orderId:'A',partId:'P',shortage:1000},{orderId:'B',partId:'P',shortage:1000}],evidence:[source],stocks:[{id:'a',materialId:'M',unit:'کیلوگرم',available:2},{id:'b',materialId:'M',unit:'گرم',available:1000}],used:new Map([['a',0.5]])});
  assert.equal(rows[0].requiredKg,2);assert.equal(rows[0].shortageKg,0);assert.equal(rows[1].requiredKg,2);assert.equal(rows[1].shortageKg,1.5);

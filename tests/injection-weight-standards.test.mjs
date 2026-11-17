@@ -20,6 +20,11 @@ test('a conflicting observation and standard are unknown rather than silently su
  assert.equal(rows[0].status,'unknown');assert.equal(rows[0].requiredKg,null);assert.equal(rows[0].shortageKg,null);
 });
 
+test('a reference note warns planners without disclosing private text',()=>{
+ const [row]=estimateInjectionMaterials({demands:[demand],evidence:[],standards:[{...standard,note:'SECRET-NOTE'}],stocks:[]});
+ assert.equal(row.status,'estimate');assert.match(row.referenceWarning,/توضیح/);assert.doesNotMatch(JSON.stringify(row),/SECRET-NOTE/);
+});
+
 test('a standard is read from its own table without creating a production receipt',async()=>{
  const {sql,db}=setup({itemCode:'ET014'});try{
   sql.exec(`UPDATE inventory_items SET current_qty=0 WHERE id='S';

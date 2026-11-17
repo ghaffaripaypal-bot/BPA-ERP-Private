@@ -23,11 +23,13 @@ export function weightManifestFromWorkbook(workbook,metadata){
  const seen=new Set(),rows=[];
  for(let row=7;row<=23;row++){
   const partCode=String(cell(sheet,'A'+row)||'').trim().toUpperCase(),partName=String(cell(sheet,'B'+row)||'').trim(),moldCode=String(cell(sheet,'C'+row)||'').trim().toUpperCase();
-  const raw=cell(sheet,'D'+row),materialName=String(cell(sheet,'E'+row)||'').trim(),text=raw==null?'':latin(raw).trim();
+  const raw=cell(sheet,'D'+row),materialName=String(cell(sheet,'E'+row)||'').trim(),text=raw==null?'':latin(raw).trim(),rawNote=cell(sheet,'F'+row);
+  if(rawNote!=null&&typeof rawNote!=='string')fail();
+  const note=String(rawNote||'').trim();if(note.length>500||/^[=+@-]/.test(note)||[...note].some(c=>c.charCodeAt(0)<32&&c!=='\n'))fail();
   const expected=weightWorkbookParts.find(part=>part[0]===partCode);
   if(!expected||seen.has(partCode)||partName!==expected[1]||moldCode!==expected[2]||!materialName||!/^\d+(?:\.\d+)?$/.test(text))fail();
   const gramsPerPiece=Number(text);if(!Number.isFinite(gramsPerPiece)||gramsPerPiece<=0||gramsPerPiece>1e6)fail();
-  seen.add(partCode);rows.push({partCode,moldCode,materialName,gramsPerPiece,sourceSheet:name,sourceRow:row});
+  seen.add(partCode);rows.push({partCode,moldCode,materialName,gramsPerPiece,note,sourceSheet:name,sourceRow:row});
  }
  if(seen.size!==weightWorkbookPartCodes.length)fail();
  return {...metadata,action:'preview',rows};

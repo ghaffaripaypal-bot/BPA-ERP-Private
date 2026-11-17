@@ -3,6 +3,7 @@
 import {copyFileSync,existsSync,mkdtempSync,readFileSync,rmSync,statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve,sep} from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {createHash,randomUUID} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {previewWeightStandards,applyWeightStandards} from '../app/lib/injection-weight-standards.mjs';
@@ -16,9 +17,10 @@ if(existsSync(source+'-wal')&&statSync(source+'-wal').size)throw Error('Source W
 const sha=path=>createHash('sha256').update(readFileSync(path)).digest('hex');
 const beforeSource=sha(source),parent=resolve(tmpdir()),dir=resolve(mkdtempSync(join(parent,'bpa-weight-check-')));
 if(!dir.startsWith(parent+sep))throw Error('Unsafe temp directory');
-const target=join(dir,'copy.sqlite');copyFileSync(source,target);let sql;
+const target=join(dir,'copy.sqlite');copyFileSync(source,target);let sql,host;
 try{
- sql=new DatabaseSync(target);sql.exec('PRAGMA foreign_keys=ON');
+ if(process.env.BPA_WEIGHT_SQLITE_BINDING){const {SqliteBinding}=await import(pathToFileURL(process.env.BPA_WEIGHT_SQLITE_BINDING).href);host=new SqliteBinding(target);sql=host.database;}else sql=new DatabaseSync(target);
+ sql.exec('PRAGMA foreign_keys=ON');
  const operational=['inventory_items','inventory_movements','workflow_records','injection_output_receipts','bom_lines','production_orders'];
  const fingerprint=()=>Object.fromEntries(operational.map(table=>[table,createHash('sha256').update(JSON.stringify(sql.prepare(`SELECT * FROM "${table}" ORDER BY rowid`).all())).digest('hex')]));
  const before=fingerprint();
@@ -31,17 +33,17 @@ try{
  sql.prepare('INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,?,?)').run(mat,mat,mat,'کیلوگرم');
  const actor={id:uid,sessionId:session,displayName:'کاربر آزمون',roleTitle:role,permissions:[{viewId:'admin',canView:1},{viewId:'admin:system-owner',canView:1},{viewId:'master-definitions',canView:1,canEdit:1}]};
  const input={operationId:batch,sourceName:'synthetic-test.xlsx',sourceSha256:'a'.repeat(64),effectiveDate:todayInTehran(),reason:'آزمون مرجع مصنوعی',rows:[{partCode:'ET014',moldCode:'TM01',materialName:mat,gramsPerPiece:2,sourceSheet:'آزمون',sourceRow:7}]};
- const db={prepare(q){let args=[];return{bind(...v){args=v;return this;},async first(){return sql.prepare(q).get(...args)||null;},async all(){return {results:sql.prepare(q).all(...args)};},async run(){const s=sql.prepare(q);return s.reader?{results:s.all(...args),meta:{changes:0}}:{meta:{changes:s.run(...args).changes}};}};},async batch(stmts){sql.exec('BEGIN IMMEDIATE');try{for(const s of stmts)await s.run();sql.exec('COMMIT');}catch(error){sql.exec('ROLLBACK');throw error;}}};
+ const db=host||{prepare(q){let args=[];return{bind(...v){args=v;return this;},async first(){return sql.prepare(q).get(...args)||null;},async all(){return {results:sql.prepare(q).all(...args)};},async run(){const s=sql.prepare(q);return s.reader?{results:s.all(...args),meta:{changes:0}}:{meta:{changes:s.run(...args).changes}};}};},async batch(stmts){sql.exec('BEGIN IMMEDIATE');try{for(const s of stmts)await s.run();sql.exec('COMMIT');}catch(error){sql.exec('ROLLBACK');throw error;}}};
  const preview=await previewWeightStandards(db,input,actor);await applyWeightStandards(db,{...input,previewHash:preview.previewHash},actor);
  const projection=await productionSupplyProjection(db,{stockScope:'all-active'}),estimates=await readInjectionMaterialEstimates(db,projection,await readInjectionEligibility(db),reservationStock);
  const targetRows=estimates.filter(row=>row.partId===preview.rows[0].partId);
  if(!targetRows.length||targetRows.some(row=>row.status!=='estimate'||row.sourceKind!=='approved-standard'))throw Error('Reference estimate missing or ambiguous');
  if(JSON.stringify(before)!==JSON.stringify(fingerprint()))throw Error('Operational data changed');
  if(sql.prepare('PRAGMA integrity_check').get().integrity_check!=='ok'||sql.prepare('PRAGMA foreign_key_check').all().length)throw Error('Copy integrity failed');
- sql.close();sql=null;
+ if(host)host.close();else sql.close();sql=null;host=null;
  if(sha(source)!==beforeSource)throw Error('Source changed');
- console.log(JSON.stringify({sourceUnchanged:true,operationalTablesUnchanged:operational.length,standards:1,estimatedOrders:targetRows.length,integrity:'ok'}));
+ console.log(JSON.stringify({sourceUnchanged:true,operationalTablesUnchanged:operational.length,standards:1,estimatedOrders:targetRows.length,integrity:'ok',adapter:process.env.BPA_WEIGHT_SQLITE_BINDING?'production':'node:sqlite'}));
 }finally{
- if(sql)sql.close();
+ if(host)host.close();else if(sql)sql.close();
  rmSync(dir,{recursive:true,force:true});
 }
