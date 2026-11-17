@@ -8,6 +8,8 @@ import vm from 'node:vm';
 import {safeBomAmount} from '../app/lib/bom-amount.mjs';
 import * as bomPolicy from '../app/lib/bom-revision-policy.mjs';
 import * as integrity from '../app/lib/factory-integrity.mjs';
+import * as operationGuard from '../app/lib/operation-guard.mjs';
+import * as systemAccess from '../app/lib/system-access.mjs';
 const root=new URL('../',import.meta.url);
 function fixture({status='active',withLine=true}={}){
  const sql=new DatabaseSync(':memory:');
@@ -15,7 +17,7 @@ function fixture({status='active',withLine=true}={}){
  sql.exec("INSERT INTO products(id,code,name) VALUES('SYN-P','SYN-P','Synthetic Product');INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES('SYN-R','SYN-P',1,'"+status+"');INSERT INTO production_plans(id,plan_code,plan_month,product_name,target_count,start_date,due_date,created_by_user_id,created_by_name) VALUES('SYN-PLAN','SYN-PLAN','1405/08','Synthetic Product',10,'1405/08/01','1405/08/30','SYN-OWNER','Synthetic Owner');INSERT INTO factory_users(id,username,display_name,role_title,pin_hash) VALUES('SYN-OWNER','synthetic.owner','Synthetic Owner','برنامه‌ریزی PPC','fixture'),('SYN-EXEC','synthetic.exec','Synthetic Executor','سرپرست تولید','fixture');");
  if(withLine)sql.exec("INSERT INTO bom_lines(id,bom_revision_id,item_name,quantity,unit) VALUES('SYN-L','SYN-R','Synthetic part','1','عدد')");
  const d1={prepare(q){let args=[];return{bind(...a){args=a;return this},async first(){return sql.prepare(q).get(...args)||null},async all(){return{results:sql.prepare(q).all(...args)}},async run(){return{meta:{changes:sql.prepare(q).run(...args).changes}}}}},async batch(ss){if(d1.beforeBatch){const f=d1.beforeBatch;d1.beforeBatch=null;f()}sql.exec('BEGIN');try{const out=[];for(const s of ss)out.push(await s.run());sql.exec('COMMIT');return out}catch(e){sql.exec('ROLLBACK');throw e}}};
- const compiledModule={exports:{}},imports={'../../lib/locale-format.mjs':localeFormat,
+ const compiledModule={exports:{}},imports={'../../lib/locale-format.mjs':localeFormat,'../../lib/operation-guard.mjs':operationGuard,'../../lib/system-access.mjs':systemAccess,
  '../../../db':{getD1:()=>d1},'../../../db/runtime-schema':{getRuntimeD1:()=>d1,runtimeSchemaErrorMessage:(e,f)=>e?.message||f},
  '../../../db/auth':{requireSessionUser:async()=>({id:'SYN-OWNER',displayName:'Synthetic Owner',roleTitle:'برنامه‌ریزی PPC'}),requireRolePermission:async()=>{},isProductionPlanner:()=>true,hasRolePermission:async()=>true},
  '../../lib/system-alerts-read.mjs':{},'../../lib/monthly-plan-policy.mjs':{canReadMonthlyPlan:()=>true},
@@ -23,7 +25,7 @@ function fixture({status='active',withLine=true}={}){
  '../../lib/production-supply.mjs':{supplyInstalled:async()=>false}
  };
  vm.runInNewContext(ts.transpileModule(readFileSync(new URL('app/api/production-orders/route.ts',root),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{module: compiledModule,exports:compiledModule.exports,require:n=>{assert.ok(n in imports,n);return imports[n]},Request,Response,Headers,URL,Date,crypto,console});
- return{sql,d1,post:()=>compiledModule.exports.POST(new Request('https://erp.invalid/api/production-orders',{method:'POST',body:JSON.stringify({planId:'SYN-PLAN',bomRevisionId:'SYN-R',workDate:'1405/08/01',responsibleName:'Synthetic Executor',targetCount:1})}))};
+ return{sql,d1,post:()=>compiledModule.exports.POST(new Request('https://erp.invalid/api/production-orders',{method:'POST',headers:{'Idempotency-Key':'synthetic-issue-000001'},body:JSON.stringify({planId:'SYN-PLAN',bomRevisionId:'SYN-R',workDate:'1405/08/01',responsibleName:'Synthetic Executor',targetCount:1})}))};
 }
 for(const status of ['active','available'])test('work order rejects an empty '+status+' BOM without rows or notifications',async()=>{
  const f=fixture({status,withLine:false});try{const r=await f.post();assert.equal(r.status,400,JSON.stringify(await r.json()));assert.equal(f.sql.prepare('SELECT count(*) n FROM production_orders').get().n,0);assert.equal(f.sql.prepare('SELECT count(*) n FROM user_notifications').get().n,0)}finally{f.sql.close()}

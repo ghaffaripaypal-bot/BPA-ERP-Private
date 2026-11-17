@@ -64,6 +64,10 @@ async function route(name) {
     .replaceAll('"cloudflare:workers"', JSON.stringify(url("export const env = {};")))
     .replaceAll('"../../../db/audit"', JSON.stringify(url("export const writeAudit = async () => {};")))
     .replaceAll('"../../data/factory-source-data"', JSON.stringify(url(compile(await readFile(new URL("app/data/factory-source-data.ts", root), "utf8")))));
+  const accessSource=(await readFile(new URL("db/warehouse-access.ts",root),"utf8"))
+    .replace('"../app/lib/cleanroom-custody.mjs"',JSON.stringify(new URL("app/lib/cleanroom-custody.mjs",root).href))
+    .replace('"./auth"',JSON.stringify(authUrl));
+  source=source.replaceAll('"../../../db/warehouse-access"',JSON.stringify(url(compile(accessSource))));
   source = source.replace(/["'](\.\.\/\.\.\/lib\/[^"']+\.mjs)["']/g, (_, rel) => JSON.stringify(new URL(rel, new URL(`app/api/${name}/route.ts`, root)).href));
   source = source.replaceAll('"../../../db/personnel-source.mjs"', JSON.stringify(new URL('db/personnel-source.mjs', root).href));
   source = source.replaceAll('"../../../db/purchase-review-reminders.mjs"', JSON.stringify(new URL('db/purchase-review-reminders.mjs', root).href));
