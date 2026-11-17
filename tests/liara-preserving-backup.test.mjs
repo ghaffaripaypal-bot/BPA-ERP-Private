@@ -48,10 +48,10 @@ test('existing archive or metadata and symlink are never overwritten or deleted'
  await assert.rejects(preservingUpload({archive:f.archive,directory:link,name:f.key,reserveBytes:1}),/SYMLINK/);
 });
 
-test('partial disk failure removes only the newly created target and preserves prior files',async t=>{
- const f=await fixture(t);const fake=fsWith({open:async(file,flags,...rest)=>{const h=await fs.open(file,flags,...rest);if(file!==path.join(f.dir,f.key))return h;return new Proxy(h,{get(target,prop){if(prop==='write')return async(...args)=>{await target.write(...args);const e=Error('disk full');e.code='ENOSPC';throw e;};const value=target[prop];return typeof value==='function'?value.bind(target):value;}});}});
+test('partial disk failure retains only the incomplete object and preserves prior files',async t=>{
+ const f=await fixture(t);const fake=fsWith({open:async(file,flags,...rest)=>{const h=await fs.open(file,flags,...rest);if(!path.basename(file).startsWith('.incomplete-')||path.basename(file).endsWith('.json'))return h;return new Proxy(h,{get(target,prop){if(prop==='write')return async(...args)=>{await target.write(...args);const e=Error('disk full');e.code='ENOSPC';throw e;};const value=target[prop];return typeof value==='function'?value.bind(target):value;}});}});
  await assert.rejects(preservingUpload({archive:f.archive,directory:f.dir,name:f.key,reserveBytes:1,filesystem:fake}),/disk full/);
- assert.deepEqual(await fs.readdir(f.dir),[path.basename(f.old)]);assert.equal(await fs.readFile(f.old,'utf8'),'existing');
+ const names=await fs.readdir(f.dir);assert.equal(names.filter(n=>n.startsWith('.incomplete-')).length,1);assert.ok(names.includes(path.basename(f.old)));assert.equal(await fs.readFile(f.old,'utf8'),'existing');
 });
 
 test('real encrypted full backup is downloaded and restored without deleting prior archives',async t=>{
@@ -70,8 +70,39 @@ test('real encrypted full backup is downloaded and restored without deleting pri
 test('pre-existing metadata and replay do not alter existing objects',async t=>{
  const f=await fixture(t),metadata=path.join(f.dir,f.key+'.json');await fs.writeFile(metadata,'prior metadata');
  await assert.rejects(preservingUpload({archive:f.archive,directory:f.dir,name:f.key,reserveBytes:1}),/EEXIST/);
- assert.equal(await fs.readFile(metadata,'utf8'),'prior metadata');assert.deepEqual((await fs.readdir(f.dir)).sort(),[path.basename(f.old),path.basename(metadata)].sort());
- await fs.unlink(metadata);const first=await preservingUpload({archive:f.archive,directory:f.dir,name:f.key,reserveBytes:1});
- await assert.rejects(preservingUpload({archive:f.archive,directory:f.dir,name:f.key,reserveBytes:1}),/EEXIST/);
- assert.equal(JSON.parse(await fs.readFile(metadata,'utf8')).sha256,first.sha256);assert.equal(await fs.readFile(f.old,'utf8'),'existing');
+ assert.equal(await fs.readFile(metadata,'utf8'),'prior metadata');assert.equal(await fs.readFile(f.old,'utf8'),'existing');
+ const f2=await fixture(t);const first=await preservingUpload({archive:f2.archive,directory:f2.dir,name:f2.key,reserveBytes:1});
+ await assert.rejects(preservingUpload({archive:f2.archive,directory:f2.dir,name:f2.key,reserveBytes:1}),/EEXIST/);
+ assert.equal(JSON.parse(await fs.readFile(path.join(f2.dir,f2.key+'.json'),'utf8')).sha256,first.sha256);assert.equal(await fs.readFile(f2.old,'utf8'),'existing');
+});
+
+test('concurrent destination creation fails without deleting or overwriting any object',async t=>{
+ const f=await fixture(t);let unlinkCalls=0, injected=false;
+ const fake=fsWith({unlink:async()=>{unlinkCalls++;throw Error('unexpected unlink');},link:async(from,to)=>{
+  if(!injected&&path.basename(to)===f.key){injected=true;await fs.writeFile(to,'racing backup',{flag:'wx'});}
+  return fs.link(from,to);
+ }});
+ let failure;try{await preservingUpload({archive:f.archive,directory:f.dir,name:f.key,reserveBytes:1,filesystem:fake});}catch(e){failure=e;}
+ assert.equal(failure?.code,'EEXIST');assert.equal(unlinkCalls,0);assert.equal(await fs.readFile(path.join(f.dir,f.key),'utf8'),'racing backup');assert.equal(await fs.readFile(f.old,'utf8'),'existing');assert.equal(failure.backupIncompleteNames.length,2);
+});
+
+test('scratch cannot silently proceed without a proven bound',async()=>{
+ await assert.rejects(backup.assertScratchBound(),/BACKUP_SCRATCH_BOUND_UNAVAILABLE/);
+ assert.match(selectBackupScript({version:'0.41.23',preserve:true}),/await assertScratchBound\(\)/);
+});
+
+test('free space dropping during write fails closed and retains the incomplete file',async t=>{
+ const f=await fixture(t);let depleted=false,unlinkCalls=0;
+ const fake=fsWith({statfs:async()=>({bavail:depleted?0n:100000n,bsize:1n}),unlink:async()=>{unlinkCalls++;throw Error('unexpected unlink');},open:async(file,flags,...rest)=>{
+  const h=await fs.open(file,flags,...rest);if(!path.basename(file).startsWith('.incomplete-'))return h;
+  return new Proxy(h,{get(target,prop){if(prop==='write')return async(...args)=>{const result=await target.write(...args);depleted=true;return result;};const value=target[prop];return typeof value==='function'?value.bind(target):value;}});
+ }});
+ let failure;try{await preservingUpload({archive:f.archive,directory:f.dir,name:f.key,reserveBytes:1,filesystem:fake});}catch(e){failure=e;}
+ assert.match(failure?.message||'',/BACKUP_CAPACITY/);assert.equal(unlinkCalls,0);assert.equal(failure.backupIncompleteNames.length,1);assert.equal(await fs.readFile(f.old,'utf8'),'existing');
+});
+
+test('experimental publisher is blocked before entering maintenance',async()=>{
+ const publisher=await fs.readFile(new URL('../scripts/publish-liara-release.mjs',import.meta.url),'utf8');
+ const guard=publisher.indexOf("if(preserveSetting==='1')await assertScratchBound();"),maintenance=publisher.indexOf("await setEnabled('0')");
+ assert.ok(guard>=0&&maintenance>guard);
 });

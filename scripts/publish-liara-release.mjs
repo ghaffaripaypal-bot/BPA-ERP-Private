@@ -10,7 +10,7 @@ import {createRequire} from 'node:module';
 import {liaraToken,liaraApi,liaraApp} from './lib/liara-api.mjs';
 import {validateApiV1Backup} from './lib/liara-api-v1-release.mjs';
 import {liaraMaintenanceCommand} from './lib/liara-maintenance-command.mjs';
-import {selectBackupScript} from './lib/liara-release-backup.mjs';
+import {selectBackupScript,assertScratchBound} from './lib/liara-release-backup.mjs';
 import {createReleaseRemote,verifyWithRetries,persistPreparedIntent} from './lib/liara-release-exec.mjs';
 import {reviewedReleaseVersion,snapshotStage,assertStageFrozen,createIntent,persistIntent,persistIntentScript,verifyIntentScript,finalizeIntentScript} from './lib/liara-release-intent.mjs';
 import {recoveryProofScript,recoverOldRuntime,reviewedCurrentRecoveryBaseline} from './lib/liara-release-recovery.mjs';
@@ -27,6 +27,7 @@ if(preserveSetting!==undefined&&preserveSetting!=='1')throw Error('BACKUP_PRESER
 const reserveSetting=process.env.BPA_PREDEPLOY_RESERVE_BYTES;
 if(reserveSetting!==undefined&&(!preserveSetting||!/^[1-9]\d*$/.test(reserveSetting)))throw Error('BACKUP_RESERVE_INVALID');
 const selectedBackupScript=selectBackupScript({version:artifact.version,preserve:preserveSetting==='1',...(reserveSetting!==undefined?{reserveBytes:Number(reserveSetting)}:{})});
+if(preserveSetting==='1')await assertScratchBound();
 // Validate the remote command size before touching the production environment.
 liaraMaintenanceCommand(selectedBackupScript);
 assertMaintenancePublisherAllowed(active,authorizedMaintenanceVersion?{authorizedMaintenanceVersion,artifactVersion:artifact.version}:{});
