@@ -39,7 +39,7 @@ test('HTTP host sends a real workbook through the real route and production SQLi
  globalThis.__weightHttpDb=db;
  const data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64'),url=new URL('../app/api/injection-weight-standards/route.ts',import.meta.url);
  let source=readFileSync(url,'utf8').replace("'../../../db/runtime-schema'",JSON.stringify(data('export const getRuntimeD1=()=>globalThis.__weightHttpDb'))).replace("'../../../db/auth'",JSON.stringify(data("export const requireSessionUser=async()=>({id:'OWNER-T',roleTitle:'ممیز جامع سامانه',permissions:[{viewId:'admin',canView:1},{viewId:'admin:system-owner',canView:1},{viewId:'master-definitions',canView:1,canEdit:1}]});export const requireRolePermission=async()=>{};")));
- for(const name of ['injection-weight-standards','injection-weight-file'])source=source.replace(`'../../lib/${name}.mjs'`,JSON.stringify(new URL(`../app/lib/${name}.mjs`,import.meta.url).href));
+ for(const name of ['injection-weight-standards','injection-weight-file','injection-weight-manual'])source=source.replace(`'../../lib/${name}.mjs'`,JSON.stringify(new URL(`../app/lib/${name}.mjs`,import.meta.url).href));
  const route=await import(data(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));let invoked=0;
  const server=createHost({routes:{'/api/injection-weight-standards':{POST:async request=>{invoked++;return route.POST(request);}}},publicDirectory:'.',origin:'http://localhost',environment:'liara-production',logger:{error(){}}});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));const port=server.address().port;
