@@ -5,7 +5,7 @@ import {purchaseStageTables,mergePurchaseStageReminderSnapshot} from './purchase
 import {prepareFinanceCounterpartyBackup} from './finance-counterparty-backup.mjs';
 import {prepareHrFinanceBackup,manualAttendanceBackupTables} from './hr-finance-backup.mjs';
 import {purchaseCustodyTables,purchaseCustodyGroup,validatePurchaseCustodySnapshot} from './purchase-cleanroom-backup.mjs';
-import {purchaseReceiptState,purchaseReceiptOriginalLines} from './purchase-receipts.mjs';
+import {purchaseReceiptState,purchaseReceiptOriginalLines,purchaseReceiptLotExemptionAuditId,purchaseReceiptLotExemptionEvidence} from './purchase-receipts.mjs';
 import {prepareInjectionOutputBackup,injectionOutputRestoreKeys,injectionOutputRestoreStaging} from './injection-output-backup.mjs';
 import {prepareForcepsDefectBackup} from './forceps-defect-backup.mjs';
 import {prepareInjectionMaterialBackup} from './injection-material-fifo-backup.mjs';
@@ -95,7 +95,7 @@ async function prepareReturnOrigins(d1,target,current,allowed){
   }
   return {target,retainedItems};
 }
-function validateReceiptSnapshot(data){
+function validateReceiptSnapshot(data,lotExemptions){
   const fail=()=>invalid('دفتر رسید خرید و موجودی و گردش‌های همان پشتیبان یکسان نیستند.');
   const requests=new Map(data.purchase_requests.map(row=>[row.id,row]));
   if(data.purchase_receipts.some(row=>!requests.has(row.request_id))||data.purchase_receipt_lines.some(row=>!requests.has(row.request_id)))fail();
@@ -110,10 +110,17 @@ function validateReceiptSnapshot(data){
     for(const header of headers)if(!header.id||!header.receipt_no||!header.operation_key||!header.received_by_user_id||!header.received_by_name||!header.received_at||!header.movement_date)fail();
     for(const line of lines){
       const header=headers.find(row=>row.id===line.receipt_id),original=originals.find(row=>row.lineId===line.request_line_id),movement=movements.get(line.movement_id),item=stock.get(line.inventory_item_id);
-      if(!header||!original||!movement||!item||usedMovements.has(line.movement_id)||!line.lot_number||line.quantity_text!==String(line.quantity)||line.supplier_name!==(original.supplierName||request.supplier_name||''))fail();
+      if(!header||!original||!movement||!item||usedMovements.has(line.movement_id)||line.quantity_text!==String(line.quantity)||line.supplier_name!==(original.supplierName||request.supplier_name||''))fail();
+      const custody=data.purchase_cleanroom_custody?.find(c=>c.receipt_line_id===line.id);
+      if(!line.lot_number){
+        if(line.lot_number!==''||custody||(original.warehouseId||request.warehouse_id)!==line.warehouse_id)fail();
+        const expected=purchaseReceiptLotExemptionEvidence({lineId:line.id,requestLineId:line.request_line_id,receiptId:line.receipt_id,
+          requestId:line.request_id,warehouseId:line.warehouse_id,inventoryItemId:line.inventory_item_id,movementId:line.movement_id,quantityText:line.quantity_text});
+        let saved;try{saved=JSON.parse(lotExemptions.get(line.id)?.after_data||'null');}catch{fail();}
+        if(!saved||!sameRecords([saved],[expected]))fail();
+      }
       usedMovements.add(line.movement_id);
       if(movement.item_id!==line.inventory_item_id||movement.movement_type!=='in'||movement.quantity!==line.quantity||movement.movement_date!==header.movement_date||movement.reference_no!==request.request_no)fail();
-      const custody=data.purchase_cleanroom_custody?.find(c=>c.receipt_line_id===line.id);
       for(const [field,lineField] of [['warehouse_id','warehouse_id'],['unit','unit'],['supplier','supplier_name'],['lot_number','lot_number']]){const value=field==='warehouse_id'&&custody?custody.source_warehouse_id:line[lineField];if(movement[field]!==value||item[field]!==value)fail();}
       if(movement.item_name!==line.item_name||!line.catalog_item_id&&item.item_name!==line.item_name)fail();
       // A legacy name-based original can reuse an existing canonical stock row.
@@ -273,6 +280,7 @@ export async function prepareBackupRestore(d1, target, current, allowed) {
     tables.get('purchase_request_sources').dependencies.push('purchase_requests');
     tables.get('purchase_shortage_claims').dependencies.push('purchase_request_sources');
   }
+  const lotExemptions=new Map();
   if(selectedReceipt.length===2){
     const logical=['purchase_requests',...receiptTables];
     const tracked=[...target.data.purchase_requests,...current.data.purchase_requests].some(row=>row.receipt_tracking_version===1)||target.data.purchase_receipts.length||current.data.purchase_receipts.length;
@@ -280,7 +288,16 @@ export async function prepareBackupRestore(d1, target, current, allowed) {
     const data={...target.data};
     for(const name of physicalTables)if(!allowed.includes(name))data[name]=(await d1.prepare(`SELECT * FROM ${quote(name)}`).all()).results;
     if(custodyInstalled.results.length===3){for(const name of purchaseCustodyTables)if(!allowed.includes(name))data[name]=liveCustody[name];if(!allowed.includes('warehouse_transfers'))data.warehouse_transfers=(await d1.prepare('SELECT * FROM warehouse_transfers').all()).results;if(!allowed.includes('stock_reservations'))data.stock_reservations=(await d1.prepare('SELECT * FROM stock_reservations').all()).results;}
-    validateReceiptSnapshot(data);
+    const blankLotIds=data.purchase_receipt_lines.filter(line=>line?.lot_number==='').map(line=>purchaseReceiptLotExemptionAuditId(line.id));
+    if(blankLotIds.length){
+      const installed=await d1.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='audit_events'").first();
+      if(installed){
+        const {results}=await d1.prepare(`SELECT id,entity_id,after_data FROM audit_events WHERE area='purchase' AND action='receipt_lot_exemption'
+          AND entity_type='purchase_receipt_line' AND id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(blankLotIds)).all();
+        for(const proof of results)if(proof.id===purchaseReceiptLotExemptionAuditId(proof.entity_id))lotExemptions.set(proof.entity_id,proof);
+      }
+    }
+    validateReceiptSnapshot(data,lotExemptions);
     validatePurchaseCustodySnapshot(data,invalid);
   }else if(physicalSelected&&hasReceiptSchema){
     // A partial inventory restore may change unrelated rows, but may never
@@ -326,6 +343,11 @@ export async function prepareBackupRestore(d1, target, current, allowed) {
   }
   const statements = [
     ...guards,
+    ...(lotExemptions.size?[d1.prepare(`SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM json_each(?) saved WHERE NOT EXISTS(
+      SELECT 1 FROM audit_events a WHERE a.id=json_extract(saved.value,'$.id') AND a.entity_id=json_extract(saved.value,'$.entity_id')
+      AND a.after_data=json_extract(saved.value,'$.after_data') AND a.area='purchase' AND a.action='receipt_lot_exemption'
+      AND a.entity_type='purchase_receipt_line')) THEN 1 ELSE json('BACKUP_RESTORE_CONFLICT') END`)
+      .bind(JSON.stringify([...lotExemptions.values()]))]:[]),
     d1.prepare('PRAGMA defer_foreign_keys = ON'),
     ...[...order].reverse().filter(name => changed.has(name)&&name!==returnOriginTable&&!purchaseStageTables.includes(name)&&!manualAttendanceBackupTables.includes(name)&&!Object.hasOwn(injectionOutputRestoreKeys,name)&&!Object.hasOwn(assemblyModuleImmutableKeys,name)).map(name =>
       d1.prepare(`DELETE FROM ${quote(name)}${name==='inventory_items'&&origins.retainedItems.size?` WHERE NOT EXISTS(SELECT 1 FROM ${returnOriginTable} o WHERE o.item_id=inventory_items.id)`:''}`)),

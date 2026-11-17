@@ -2,12 +2,13 @@
 import {DraftForm,useDraftState} from "./FormDraft";
 import {useState} from 'react';
 import {purchaseReceiptDraft,purchaseReceiptAllocations,purchaseReceiptQuantity,purchaseReceiptOverage,purchaseReceiptReview,purchaseDelayLabel} from '../lib/purchase-form.mjs';
+import {PURCHASE_RECEIPT_OPTIONAL_LOT_WAREHOUSE_CODE} from '../lib/purchase-receipts.mjs';
 
 export type PurchaseReceipt = {id:string;requestId:string;receiptNo:string;operationKey:string;receivedByUserId:string;receivedByName:string;receivedAt:string;movementDate:string;lines:{id:string;requestLineId:string;catalogItemId:string;itemCode:string;itemName:string;unit:string;warehouseId:string;supplierName:string;lotNumber:string;quantity:number;quantityText:string;overageQuantityText?:string;inventoryItemId:string;movementId:string;custody?:{sourceWarehouseId:string;targetWarehouseId:string}}[]};
 export type PurchaseReceiptState = {tracking:'tracked'|'legacy_unlinked';lines:{lineId:string;orderedQuantity:number;purchasedQuantity?:number;purchasedQuantityText?:string;receivedQuantity:number;remainingQuantity:number;orderedQuantityText?:string;receivedQuantityText?:string;remainingQuantityText?:string;overageQuantityText?:string}[];receipts:PurchaseReceipt[]};
 export type PurchaseReceiptInput = {lineId:string;quantity:number;lotNumber:string;unallocatedQuantity?:number;orderQuantities?:{orderId:string;quantity:number}[]};
 export type PurchaseDelay = {known:boolean;statusAge?:{known:boolean;calendarDays?:number;changedAt?:string;asOf?:string};stage?:string;workingDays?:number;thresholdDays?:number;overdue?:boolean;overdueDays?:number;reason?:string;asOf?:string};
-type Request = {id:string;items:string;status:string;receiptTrackingVersion?:number;receiptState?:PurchaseReceiptState;delay?:PurchaseDelay};
+type Request = {id:string;items:string;status:string;warehouseId?:string;receiptTrackingVersion?:number;receiptState?:PurchaseReceiptState;delay?:PurchaseDelay};
 type Warehouse = {id:string;name:string;code?:string;keeperUserId?:string};
 type ReceiptDraftLine = {purchasedQuantity?:number;receiptUnallocatedRemainingQuantity?:number;receiptUnallocatedQuantity?:string;receiptAllocationSlots?:{orderId:string;remainingQuantity:number;orderCode?:string}[];workOrderIds?:string[];orderReferences?:{id:string;orderCode:string}[];orderCoverage?:{orderId:string;remainingQuantity:number}[];receiptOrderQuantities?:{orderId:string;quantity:string}[];lineId:string;itemName:string;unit:string;warehouseId?:string;quantity:string;lotNumber:string;orderedQuantity:number;receivedQuantity:number;remainingQuantity:number;orderedQuantityText:string;receivedQuantityText:string;remainingQuantityText:string};
 const number=(value:number|string)=>String(value).replace(/\d/g,digit=>'۰۱۲۳۴۵۶۷۸۹'[Number(digit)]);
@@ -16,28 +17,33 @@ export function PurchaseReceiptEditor({request,warehouses,busy,onSubmit,onCancel
   type Edit={quantity:string;lotNumber:string;receiptUnallocatedQuantity?:string;receiptOrderQuantities?:{orderId:string;quantity:string}[]};
   const [edits,setEdits]=useDraftState<Record<string,Edit>>(`purchase:receipt:${request.id}`,"lines",{});
   const baseRows:ReceiptDraftLine[]=purchaseReceiptDraft(request).map((row:any)=>row.receiptAllocationSlots?.length?{...row,workOrderIds:row.receiptAllocationSlots.map((slot:any)=>slot.orderId),orderReferences:row.receiptAllocationSlots.map((slot:any)=>({id:slot.orderId,orderCode:slot.orderCode})),orderCoverage:row.receiptAllocationSlots}:row);
-  const rows=baseRows.map(row=>{const edit=edits[row.lineId];return {...row,quantity:edit?.quantity??row.quantity,lotNumber:edit?.lotNumber??row.lotNumber,receiptUnallocatedQuantity:edit?.receiptUnallocatedQuantity??row.receiptUnallocatedQuantity,receiptOrderQuantities:edit?.receiptOrderQuantities??row.receiptOrderQuantities};});
+  const rows=baseRows.map(row=>{
+    const edit=edits[row.lineId],destination=warehouses.find(w=>w.id===(row.warehouseId||request.warehouseId));
+    return {...row,destination,lotRequired:destination?.code!==PURCHASE_RECEIPT_OPTIONAL_LOT_WAREHOUSE_CODE,
+      quantity:edit?.quantity??row.quantity,lotNumber:edit?.lotNumber??row.lotNumber,
+      receiptUnallocatedQuantity:edit?.receiptUnallocatedQuantity??row.receiptUnallocatedQuantity,receiptOrderQuantities:edit?.receiptOrderQuantities??row.receiptOrderQuantities};
+  });
   const setRows=(update:(rows:ReceiptDraftLine[])=>ReceiptDraftLine[])=>setEdits(Object.fromEntries(update(rows).map(row=>[row.lineId,{quantity:row.quantity,lotNumber:row.lotNumber,receiptUnallocatedQuantity:row.receiptUnallocatedQuantity,receiptOrderQuantities:row.receiptOrderQuantities}])));
   const [error,setError]=useState(''),[stagingWarehouseId,setStagingWarehouseId]=useDraftState(`purchase:receipt:${request.id}`,"stagingWarehouseId",'');
-  const needsStaging=rows.some(row=>purchaseReceiptQuantity(row.quantity)>0&&warehouses.find(w=>w.id===row.warehouseId)?.code==='WH-CLEAN');
+  const needsStaging=rows.some(row=>purchaseReceiptQuantity(row.quantity)>0&&row.destination?.code==='WH-CLEAN');
   return <DraftForm draftId={`purchase:receipt:${request.id}`} className="purchase-receipt-editor no-print" noValidate onSubmit={async event=>{
     event.preventDefault();if(busy)return;const submittedForm=event.currentTarget;
     const issues=purchaseReceiptReview(rows);if(issues.length){setError(issues[0].message);document.getElementById(issues[0].target)?.querySelector('input')?.focus();return;}
     if(needsStaging&&!stagingWarehouseId){setError('انبار دریافت اولیه نزد قوام‌زاده را انتخاب کنید.');return;}
-    setError('');await onSubmit(rows.map(row=>({lineId:row.lineId,quantity:purchaseReceiptQuantity(row.quantity),lotNumber:purchaseReceiptQuantity(row.quantity)>0?row.lotNumber.trim():'',orderQuantities:purchaseReceiptAllocations(row),...(row.receiptAllocationSlots?.length?{unallocatedQuantity:purchaseReceiptQuantity(row.receiptUnallocatedQuantity??0)}:{})})),submittedForm,needsStaging?stagingWarehouseId:undefined);
+    setError('');await onSubmit(rows.map(row=>({lineId:row.lineId,quantity:purchaseReceiptQuantity(row.quantity),lotNumber:row.lotRequired&&purchaseReceiptQuantity(row.quantity)>0?row.lotNumber.trim():'',orderQuantities:purchaseReceiptAllocations(row),...(row.receiptAllocationSlots?.length?{unallocatedQuantity:purchaseReceiptQuantity(row.receiptUnallocatedQuantity??0)}:{})})),submittedForm,needsStaging?stagingWarehouseId:undefined);
   }}>
     <h4>ثبت دریافت خرید به انبار</h4>
-    <p>مقدار واقعی تحویل را وارد کنید. برای قلم تحویل‌نشده صفر بگذارید. مقدار بیشتر از مانده به‌عنوان مازاد رسید ثبت می‌شود و اصل درخواست حفظ می‌شود. برای هر مقدار مثبت Lot / پارت لازم است.</p>
+    <p>مقدار واقعی تحویل را وارد کنید. برای قلم تحویل‌نشده صفر بگذارید. مقدار بیشتر از مانده به‌عنوان مازاد رسید ثبت می‌شود و اصل درخواست حفظ می‌شود.{rows.some(row=>row.lotRequired)&&' برای قلمی که فیلد Lot / پارت دارد، مقدار مثبت به Lot نیاز دارد.'}</p>
     {needsStaging&&<label>انبار دریافت اولیه نزد قوام‌زاده<select name="stagingWarehouseId" required disabled={busy} value={stagingWarehouseId} onChange={event=>setStagingWarehouseId(event.target.value)}><option value="">انتخاب انبار دریافت اولیه</option>{warehouses.filter(w=>w.keeperUserId==='usr-ghavamzadeh'&&w.code!=='WH-CLEAN').map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select><small>ورود کلین‌روم پس از تحویل قوام‌زاده و شمارش واحدی ثبت می‌شود.</small></label>}
     {rows.map((row,index)=>{const overage=purchaseReceiptOverage(row);return <fieldset id={`purchase-receipt-${index}`} key={row.lineId} disabled={busy||row.remainingQuantity===0}>
       <legend>{row.itemName} · {row.unit}</legend>
       <p>درخواست: {number(row.orderedQuantityText)}{row.purchasedQuantity!==undefined&&<> · خرید واقعی: <b>{number(row.purchasedQuantity)}</b></>} · دریافت‌شده: {number(row.receivedQuantityText)} · مانده: <b>{number(row.remainingQuantityText)}</b></p>
-      <small>شناسهٔ ردیف: <bdi dir="ltr">{row.lineId}</bdi> · {warehouses.find(w=>w.id===row.warehouseId)?.name||'انبار مقصد درخواست'}</small>
+      <small>شناسهٔ ردیف: <bdi dir="ltr">{row.lineId}</bdi> · {row.destination?.name||'انبار مقصد درخواست'}</small>
       {((row.workOrderIds?.length||0)>1||(row.receiptUnallocatedRemainingQuantity||0)>0)&&row.workOrderIds?.map(orderId=><label key={orderId}>دریافت برای دستور {row.orderReferences?.find(r=>r.id===orderId)?.orderCode||orderId} · مانده {row.orderCoverage?.find(r=>r.orderId===orderId)?.remainingQuantity??'نامشخص'}<input inputMode="decimal" value={row.receiptOrderQuantities?.find(r=>r.orderId===orderId)?.quantity??''} onChange={event=>{const quantity=event.currentTarget.value;setRows(all=>all.map((r,i)=>i===index?{...r,receiptOrderQuantities:(r.workOrderIds||[]).map(id=>({orderId:id,quantity:id===orderId?quantity:r.receiptOrderQuantities?.find(a=>a.orderId===id)?.quantity??''}))}:r));}}/></label>)}
       {(row.receiptUnallocatedRemainingQuantity||0)>0&&<label>مقدار این دریافت برای موجودی عمومی (بدون تخصیص به دستور) · مانده {number(row.receiptUnallocatedRemainingQuantity??0)}<input inputMode="decimal" aria-label={`دریافت بدون تخصیص ${row.itemName}`} value={row.receiptUnallocatedQuantity??'0'} onChange={event=>{const value=event.currentTarget.value;setRows(all=>all.map((r,i)=>i===index?{...r,receiptUnallocatedQuantity:value}:r));}}/></label>}
       <div className="purchase-receipt-inputs">
         <label>مقدار این دریافت<input name={`receiptQuantity_${index}`} inputMode="decimal" autoComplete="off" value={row.quantity} onChange={event=>{const value=event.currentTarget.value;setRows(all=>all.map((r,i)=>i===index?{...r,quantity:value}:r));}}/></label>
-        <label>Lot / پارت دریافتی<input name={`receiptLot_${index}`} autoComplete="off" value={row.lotNumber} disabled={busy||purchaseReceiptQuantity(row.quantity)===0||row.remainingQuantity===0} onChange={event=>{const value=event.currentTarget.value;setRows(all=>all.map((r,i)=>i===index?{...r,lotNumber:value}:r));}}/></label>
+        {row.lotRequired&&<label>Lot / پارت دریافتی<input name={`receiptLot_${index}`} autoComplete="off" value={row.lotNumber} disabled={busy||purchaseReceiptQuantity(row.quantity)===0||row.remainingQuantity===0} onChange={event=>{const value=event.currentTarget.value;setRows(all=>all.map((r,i)=>i===index?{...r,lotNumber:value}:r));}}/></label>}
       </div>
       {overage!=='0'&&row.remainingQuantity>0&&<p className="notice">مازاد این دریافت: <b>{number(overage)} {row.unit}</b></p>}
     </fieldset>})}

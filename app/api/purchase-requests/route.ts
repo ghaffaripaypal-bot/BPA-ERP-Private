@@ -11,7 +11,7 @@ import {canonicalPurchaseItems,purchaseStockIdentity,purchaseReceiptCatalog} fro
 import {purchaseCreateQuantityIssues,purchaseCreateQuantity} from '../../lib/purchase-form.mjs';
 import {minimumPurchaseStatements} from '../../lib/purchase-minimum.mjs';
 import {purchaseDelayReadback} from '../../lib/purchase-delay.mjs';
-import {purchaseReceiptReadback,purchaseReceiptInput,pendingPurchaseReceiptDiscrepancies,purchaseReceiptSnapshotGuard,exactQuantitySum,exactQuantityDifference,compareExactQuantity} from '../../lib/purchase-receipts.mjs';
+import {purchaseReceiptReadback,purchaseReceiptInput,pendingPurchaseReceiptDiscrepancies,purchaseReceiptSnapshotGuard,exactQuantitySum,exactQuantityDifference,compareExactQuantity,PURCHASE_RECEIPT_OPTIONAL_LOT_WAREHOUSE_CODE,purchaseReceiptLotExemptionAuditId,purchaseReceiptLotExemptionEvidence} from '../../lib/purchase-receipts.mjs';
 import {purchaseReceiptNotificationStatements} from '../../lib/purchase-receipt-notifications.mjs';
 import {purchaseActualItems} from '../../lib/purchase-actual-quantities.mjs';
 import {stockResultGuard} from '../../lib/stock-transaction-guard.mjs';
@@ -335,7 +335,9 @@ export async function POST(request: Request) {
       }else{
         await purchaseReceiptReadback(d1,[current]);
         const state=current!.receiptState;
-        const {planned:receiptItems,completed,discrepancyDetails}=purchaseReceiptInput(current,payload,state);
+        const consumables=await d1.prepare('SELECT id FROM warehouses WHERE code=? AND is_active=1')
+          .bind(PURCHASE_RECEIPT_OPTIONAL_LOT_WAREHOUSE_CODE).first<{id:string}>();
+        const {planned:receiptItems,completed,discrepancyDetails}=purchaseReceiptInput(current,payload,state,{optionalLotWarehouseId:consumables?.id});
         const date=todayJalali(),receiptId=`PRR-${crypto.randomUUID()}`,receiptNo=`RCV-${crypto.randomUUID().toUpperCase()}`;
         statements.push(purchaseReceiptSnapshotGuard(d1,id,state.receipts));
         statements.push(d1.prepare(`INSERT INTO purchase_receipts(id,request_id,receipt_no,operation_key,received_by_user_id,received_by_name,movement_date) VALUES(?,?,?,?,?,?,?)`).bind(receiptId,id,receiptNo,request.headers.get('Idempotency-Key'),user.id,user.displayName,date));
@@ -352,6 +354,12 @@ export async function POST(request: Request) {
           const destinationId=item.warehouseId||current!.warehouseId;
           const warehouse=await purchaseReceiptPhysicalWarehouse(d1,user,destinationId,payload.stagingWarehouseId,statements);
           if(!warehouse)return Response.json({error:'انبار مقصد فعال نیست.'},{status:400});
+          if(!lot){
+            if(warehouse.id!==destinationId||warehouse.code!==PURCHASE_RECEIPT_OPTIONAL_LOT_WAREHOUSE_CODE)
+              return Response.json({error:'انبار مقصد دریافت بدون Lot تغییر کرده است؛ اطلاعات را دوباره بارگذاری کنید.'},{status:409});
+            receiptGuards.push(d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM warehouses WHERE id=? AND code=? AND is_active=1) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END")
+              .bind(destinationId,PURCHASE_RECEIPT_OPTIONAL_LOT_WAREHOUSE_CODE));
+          }
           const supplier=item.supplierName||current!.supplierName;
           if(item.catalogItemId){
             const master=await d1.prepare('SELECT id,base_unit AS baseUnit FROM inventory_catalog WHERE id=?').bind(item.catalogItemId).first<{id:string;baseUnit:string}>();
@@ -395,6 +403,12 @@ export async function POST(request: Request) {
           const movementId=`MOV-${crypto.randomUUID()}`,receiptLineId=`PRRL-${crypto.randomUUID()}`;
           statements.push(d1.prepare(`INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,supplier,lot_number,movement_date,requester_user_id,requester_name,deliverer_user_id,deliverer_name,keeper_user_id,keeper_name,reference_no,notes,created_by_user_id,created_by_name) VALUES(?,'in',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(movementId,warehouse.id,itemId,item.itemName,item.unit,quantity,supplier,lot,date,current!.requestedByUserId,current!.requestedByName,current!.buyerUserId,current!.buyerName,warehouse.keeperUserId||user.id,warehouse.keeperName||user.displayName,requestNo,item.description||current!.notes||'رسید خرید',user.id,user.displayName));
           statements.push(d1.prepare(`INSERT INTO purchase_receipt_lines(id,receipt_id,request_id,request_line_id,catalog_item_id,item_code,item_name,unit,warehouse_id,supplier_name,lot_number,quantity,quantity_text,overage_quantity_text,inventory_item_id,movement_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(receiptLineId,receiptId,id,item.lineId,item.catalogItemId||'',item.itemCode||'',item.itemName,item.unit,destinationId,supplier,lot,quantity,quantityText,overageQuantityText,itemId,movementId));
+          if(!lot){
+            const exemption=purchaseReceiptLotExemptionEvidence({lineId:receiptLineId,requestLineId:item.lineId,receiptId,requestId:id,warehouseId:destinationId,inventoryItemId:itemId,movementId,quantityText});
+            statements.push(d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,after_data,created_by_user_id,created_by_name)
+              VALUES(?,'purchase','receipt_lot_exemption','purchase_receipt_line',?,?,?,?,?)`)
+              .bind(purchaseReceiptLotExemptionAuditId(receiptLineId),receiptLineId,'دریافت خرید بدون Lot در انبار مصرفی',JSON.stringify(exemption),user.id,user.displayName));
+          }
           const funded=exactQuantityDifference(quantityText,overageQuantityText);
           statements.push(...await purchaseCoverageReceiptLineStatements(d1,id,{item,quantity:Number(funded),quantityText:funded},(payload.receiptLines as any[]|undefined)?.find(row=>row.lineId===item.lineId),receiptLineId));
           statements.push(...await purchaseReceiptCustodyStatements(d1,receiptLineId,warehouse.id,destinationId,itemId,stockItem,quantityText,user,date,plannedHolds));

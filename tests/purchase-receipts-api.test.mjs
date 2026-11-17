@@ -31,6 +31,57 @@ async function purchased(items=[{...line,quantity:.3},{...line,catalogItemId:'D'
 const receive=(doc,values,key)=>post({action:'mark-received',id:doc.id,receiptLines:stored(doc.id).map((item,i)=>({lineId:item.lineId||`legacy:${i}`,quantity:values[i]??0,lotNumber:'LOT-'+i}))},key);
 const n=t=>db.prepare(`SELECT COUNT(*) n FROM ${t}`).get().n;
 
+test('WH-CONS only: mixed purchase needs raw Lot, preserves earlier Lot and posts blank-Lot overage once',async()=>{
+ const doc=await purchased([line,{...line,catalogItemId:'D',itemName:'دیگر'}]);
+ db.exec(`INSERT INTO warehouses(id,code,name) VALUES('CONSUMABLES','WH-CONS','مصرفی');
+ INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES('PROTECTED','CONSUMABLES','C','قطعه','عدد',40);
+ INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,created_by_user_id,created_by_name)
+ VALUES('RETURN','injection','confirm_report_return','workflow','TEST-ORIGIN','دفتر منشأ','TEST','آزمون');
+ INSERT INTO injection_return_stock_origins(item_id,return_audit_id) VALUES('PROTECTED','RETURN');`);
+ const original=stored(doc.id);original[0].warehouseId='CONSUMABLES';
+ db.prepare('UPDATE purchase_requests SET items=? WHERE id=?').run(JSON.stringify(original),doc.id);
+ const prior=await post({action:'mark-received',id:doc.id,receiptLines:[{lineId:original[0].lineId,quantity:1,lotNumber:'HISTORICAL-CONS-LOT'}]});
+ assert.equal(prior.status,200,await prior.clone().text());
+ const historical=db.prepare('SELECT * FROM purchase_receipt_lines').get();
+ const payload={action:'mark-received',id:doc.id,receiptLines:[
+  {lineId:original[0].lineId,quantity:3},{lineId:original[1].lineId,quantity:2,warehouseCode:'WH-CONS'},
+ ]};
+ const missing=await post(payload);
+ assert.equal(missing.status,400);
+ assert.match((await missing.json()).error,/Lot.*دیگر/);
+ assert.equal(n('purchase_receipt_lines'),1);
+ assert.equal(n('inventory_movements'),1);
+ payload.receiptLines[1].lotNumber='RAW-LOT';
+ actor.id='usr-saghian';
+ assert.equal((await post(payload)).status,403);
+ actor.id='usr-ghavamzadeh';
+ beforeCommit=()=>db.exec("UPDATE warehouses SET code='CHANGED' WHERE id='CONSUMABLES'");
+ assert.equal((await post(payload)).status,409);
+ assert.equal(n('inventory_movements'),1);
+ db.exec("UPDATE warehouses SET code='WH-CONS' WHERE id='CONSUMABLES'");
+ const key=crypto.randomUUID(),result=await post(payload,key);
+ assert.equal(result.status,200,await result.clone().text());
+ assert.equal((await post(payload,key)).status,200);
+ assert.equal(n('purchase_receipts'),2);
+ assert.equal(n('inventory_movements'),3);
+ assert.deepEqual(db.prepare('SELECT * FROM purchase_receipt_lines WHERE id=?').get(historical.id),historical);
+ assert.deepEqual(db.prepare('SELECT warehouse_id,lot_number,quantity,overage_quantity_text FROM purchase_receipt_lines ORDER BY rowid').all().map(r=>[r.warehouse_id,r.lot_number,r.quantity,r.overage_quantity_text]),[
+  ['CONSUMABLES','HISTORICAL-CONS-LOT',1,'0'],['CONSUMABLES','',3,'2'],['W','RAW-LOT',2,'0'],
+ ]);
+ assert.deepEqual(db.prepare("SELECT lot_number,current_qty FROM inventory_items WHERE id<>'PROTECTED' ORDER BY lot_number").all().map(r=>[r.lot_number,r.current_qty]),[['',3],['HISTORICAL-CONS-LOT',1],['RAW-LOT',2]]);
+ assert.equal(db.prepare("SELECT current_qty FROM inventory_items WHERE id='PROTECTED'").get().current_qty,40);
+ assert.equal(db.prepare("SELECT return_audit_id FROM injection_return_stock_origins WHERE item_id='PROTECTED'").get().return_audit_id,'RETURN');
+ const blank=db.prepare("SELECT * FROM purchase_receipt_lines WHERE lot_number=''").get();
+ const proof=db.prepare("SELECT * FROM audit_events WHERE action='receipt_lot_exemption'").all();
+ assert.equal(proof.length,1);
+ assert.equal(proof[0].created_by_user_id,'usr-ghavamzadeh');
+ assert.deepEqual(JSON.parse(proof[0].after_data),{
+  warehouseCode:'WH-CONS',lineId:blank.id,requestLineId:blank.request_line_id,receiptId:blank.receipt_id,
+  requestId:doc.id,warehouseId:'CONSUMABLES',inventoryItemId:blank.inventory_item_id,movementId:blank.movement_id,quantityText:'3',
+ });
+ assert.deepEqual(stored(doc.id),original);
+});
+
 test('PUR08 server archive uses terminal statuses after complete receipt and never rewrites legacy purchases',async()=>{
  const doc=await purchased([{...line,quantity:2}]);
  let response=await receive(doc,[1]);assert.equal(response.status,200);assert.equal((await response.json()).purchaseRequest.status,'partially_received');

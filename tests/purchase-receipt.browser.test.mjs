@@ -8,6 +8,30 @@ import {createServer} from 'vite';
 const {chromium}=await import('file:///C:/Users/milad/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs');
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const profileParent=path.resolve(root,'output/purchase05-receipts/ui/audit-profiles');
+test('mixed purchase hides Lot only for the consumables line on desktop and mobile',{timeout:120000},async t=>{
+ const server=await createServer({root,configFile:path.join(root,'tests/fixtures/operation-vite.config.mjs'),
+  css:{postcss:{plugins:[]}},server:{host:'127.0.0.1',port:0,hmr:false},optimizeDeps:{entries:['tests/fixtures/purchase-receipt.html']}});
+ t.after(()=>server.close());await server.listen();
+ const url='http://127.0.0.1:'+server.httpServer.address().port;
+ const browser=await chromium.launch({channel:'msedge',headless:true});t.after(()=>browser.close());
+ for(const width of [1440,390]){
+  const page=await browser.newPage({viewport:{width,height:900}});
+  await page.goto(url+'/tests/fixtures/purchase-receipt.html?mode=consumables');
+  await page.locator('.purchase-table').getByRole('button',{name:'تحویل انبار',exact:true}).click();
+  const editor=page.locator('.purchase-receipt-editor');
+  assert.equal(await editor.locator('[name=receiptLot_0]').count(),0);
+  await editor.locator('[name=receiptLot_1]').waitFor();
+  await editor.getByRole('button',{name:'ثبت این دریافت',exact:true}).click();
+  await editor.getByRole('alert').getByText(/Lot/).waitFor();
+  assert.equal(await page.evaluate(()=>window.__payloads.length),0);
+  await editor.locator('[name=receiptLot_1]').fill('RAW-LOT');
+  await editor.getByRole('button',{name:'ثبت این دریافت',exact:true}).click();
+  await page.waitForFunction(()=>window.__payloads.length===1);
+  const lines=await page.evaluate(()=>window.__payloads[0].receiptLines.map(row=>[row.lineId,row.lotNumber,row.quantity]));
+  assert.deepEqual(lines,[['LINE-A','',0.3],['legacy:1','RAW-LOT',2]]);
+  await page.close();
+ }
+});
 test('actual purchase receipt editor, partial refresh, trace and recovery at 1440 and 390',{timeout:180000},async t=>{
  const out=path.join(root,'output/purchase05-receipts/ui');await mkdir(out,{recursive:true});
  const cacheDir=await mkdtemp(path.join(tmpdir(),'bpa-purchase-receipt-cache-'));

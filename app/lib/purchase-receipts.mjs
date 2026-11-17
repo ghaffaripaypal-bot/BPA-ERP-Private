@@ -2,6 +2,11 @@ import {OperationError} from './operation-state.mjs';
 import {purchasedQuantity} from './purchase-actual-quantities.mjs';
 const invalid=(message,status=409)=>{throw new OperationError(message,status)};
 const corrupt=()=>invalid('دفتر رسید خرید با اصل درخواست یکسان نیست؛ پیش از ادامه بررسی کنید.');
+export const PURCHASE_RECEIPT_OPTIONAL_LOT_WAREHOUSE_CODE='WH-CONS';
+export const purchaseReceiptLotExemptionAuditId=lineId=>`PURCHASE-RECEIPT-NO-LOT-${lineId}`;
+export function purchaseReceiptLotExemptionEvidence({lineId,requestLineId,receiptId,requestId,warehouseId,inventoryItemId,movementId,quantityText}){
+ return {warehouseCode:PURCHASE_RECEIPT_OPTIONAL_LOT_WAREHOUSE_CODE,lineId,requestLineId,receiptId,requestId,warehouseId,inventoryItemId,movementId,quantityText};
+}
 
 // Finite JS input numbers are represented by their own decimal spelling. No
 // business precision, epsilon or decimal-place rule is introduced here.
@@ -91,7 +96,7 @@ export function pendingPurchaseReceiptDiscrepancies(request,state){
  });
 }
 
-export function purchaseReceiptInput(request,payload,state){
+export function purchaseReceiptInput(request,payload,state,{optionalLotWarehouseId=''}={}){
  const originals=purchaseReceiptOriginalLines(request.items);let rows=payload.receiptLines;
  if(rows===undefined){const lots=payload.lots&&typeof payload.lots==='object'?payload.lots:{};rows=originals.map((item,index)=>({lineId:item.lineId,quantity:state.lines[index].remainingQuantity,lotNumber:String(lots[index]??'').trim()}))}
  else if(Object.hasOwn(payload,'lots'))invalid('ردیف‌های رسید و لات قدیمی را هم‌زمان ارسال نکنید.',400);
@@ -100,10 +105,13 @@ export function purchaseReceiptInput(request,payload,state){
  for(const row of rows){
   const item=originals.find(l=>l.lineId===row?.lineId),line=state.lines.find(l=>l.lineId===row?.lineId);
   if(!item||seen.has(row.lineId)||typeof row.quantity!=='number'||!Number.isFinite(row.quantity)||row.quantity<0||row.quantity>0&&compareExactQuantity(line.remainingQuantityText,0)===0)invalid('شناسهٔ ردیف یا مقدار دریافت معتبر نیست؛ برای قلم بسته، دریافت جدید ثبت نمی‌شود.',400);
-  if(row.quantity>0&&(typeof row.lotNumber!=='string'||!row.lotNumber.trim()))invalid(`Lot دریافتی «${item.itemName}» الزامی است.`,400);
   seen.add(row.lineId);if(row.quantity>0){
+   const lotRequired=!optionalLotWarehouseId||(item.warehouseId||request.warehouseId)!==optionalLotWarehouseId;
+   const lot=typeof row.lotNumber==='string'?row.lotNumber.trim():'';
+   if(lotRequired&&!lot)invalid(`Lot دریافتی «${item.itemName}» الزامی است.`,400);
+   if(row.lotNumber!==undefined&&typeof row.lotNumber!=='string')invalid(`Lot دریافتی «${item.itemName}» معتبر نیست.`,400);
    const overageQuantityText=positiveQuantityDifference(row.quantity,line.remainingQuantityText);
-   planned.push({item,quantity:row.quantity,quantityText:String(row.quantity),overageQuantityText,lot:row.lotNumber.trim()});
+   planned.push({item,quantity:row.quantity,quantityText:String(row.quantity),overageQuantityText,lot});
   }
  }
  if(!planned.length)invalid('جمع مقدار دریافت باید مثبت باشد.',400);

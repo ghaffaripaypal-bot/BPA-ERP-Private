@@ -126,7 +126,7 @@ export function purchaseReceiptReview(rows){
         if(compareExactQuantity(exactQuantitySum([...values,extra]),plannedReceiptQuantity(row))!==0)add('جمع تفکیک دستورها و مقدار بدون تخصیص باید برابر بخش برنامه‌ریزی‌شدهٔ این دریافت باشد.');
       }
     }
-    if(quantity>0){positive=true;if(!String(row.lotNumber||'').trim())add('Lot / پارت برای مقدار دریافتی الزامی است.');}
+    if(quantity>0){positive=true;if(row.lotRequired!==false&&!String(row.lotNumber||'').trim())add('Lot / پارت برای مقدار دریافتی الزامی است.');}
   });
   if(!positive)issues.push({target:'purchase-receipt-0',message:'حداقل یک قلم باید مقدار دریافتی مثبت داشته باشد.'});
   return issues;
