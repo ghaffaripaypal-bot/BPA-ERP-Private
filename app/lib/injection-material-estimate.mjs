@@ -10,11 +10,14 @@ const round=value=>Math.round(value*1e9)/1e9;
 export function estimateInjectionMaterials({demands,evidence,stocks,used=new Map(),competitorsUncertain=false}){
  const partial=demands.map(d=>{
   const records=evidence.filter(e=>e.partId===d.partId);
-  const valid=records.length>0&&records.every(e=>e.materialId&&e.sourceId&&/^\d{4}\/\d{2}\/\d{2}$/.test(String(e.date||''))&&e.hasAdditives===false&&Number.isFinite(e.gramsPerPiece)&&e.gramsPerPiece>0&&Number.isFinite(Number(d.shortage))&&Number(d.shortage)>0&&!d.stockUncertain);
+  const valid=records.length>0&&records.every(e=>e.materialId&&e.sourceId&&e.baseIdentityValid!==false&&/^\d{4}\/\d{2}\/\d{2}$/.test(String(e.date||''))&&e.unit&&toKg(1,e.unit)!==null&&Number.isFinite(e.gramsPerPiece)&&e.gramsPerPiece>0&&Number.isFinite(Number(d.shortage))&&Number(d.shortage)>0&&!d.stockUncertain);
   const pairs=new Set(records.map(e=>JSON.stringify([e.materialId,e.gramsPerPiece])));
   if(!valid||pairs.size!==1)return {...d,status:'unknown',requiredKg:null,shortageKg:null,reason:'وزن یا اتصال یکتای ماده و قطعه معتبر نیست یا سوابق تعارض دارند.'};
   const last=[...records].sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(b.sourceId).localeCompare(String(a.sourceId)))[0];
-  return {...d,status:'estimate',materialId:last.materialId,materialName:last.materialName,requiredKg:round(Number(d.shortage)*last.gramsPerPiece/1000),shortageKg:null,sourceId:last.sourceId,date:last.date};
+  const additiveObservations=records.map(e=>({date:e.date,...(e.additives||{color:{status:'unknown'},softener:{status:'unknown'}})}));
+  const colorValues=new Set(additiveObservations.map(e=>JSON.stringify([e.color?.producedName,e.color?.requestedName,e.color?.deliveredName,e.color?.percent,e.color?.requestedKg,e.color?.deliveredGrams])));
+  const additiveWarning=additiveObservations.some(e=>e.color?.status==='unknown'||e.softener?.status==='unknown')||colorValues.size>1?'اطلاعات رنگ یا افزودنی ناقص یا میان سوابق متفاوت است؛ برای تصمیم بررسی شود.':'';
+  return {...d,status:'estimate',materialId:last.materialId,materialName:last.materialName,requiredKg:round(Number(d.shortage)*last.gramsPerPiece/1000),shortageKg:null,date:last.date,additives:last.additives||{color:{status:'unknown'},softener:{status:'unknown'}},additiveObservations,additiveWarning};
  });
  const hasUnknown=competitorsUncertain||partial.some(r=>r.status==='unknown');
  const pools=new Map();
@@ -50,9 +53,15 @@ export async function readInjectionMaterialEstimates(db,projection,eligibility,r
   let gramsPerPiece,detailsColor;try{const injection=JSON.parse(row.details||'{}')?.injection,basis=injection?.consumption;detailsColor=injection?.colorName;if(basis?.version===1)gramsPerPiece=Number(basis.pieceWeightGrams);}catch{}
   const compatible=eligibility.get(row.partId)?.molds?.some(m=>m.code===row.moldCode);
   const sameMaterial=row.workflowMaterial&&row.workflowMaterial===row.requestMaterial&&row.requestMaterial===row.materialName;
-  const zero=value=>value!==null&&value!==undefined&&value!==''&&Number.isFinite(Number(value))&&Number(value)===0;
-  const hasAdditives=!(row.workflowColor===''&&detailsColor===''&&row.colorType===''&&row.colorName===''&&row.colorCode===''&&zero(row.colorPercent)&&zero(row.colorKg)&&zero(row.softenerGrams)&&zero(row.deliveredColorGrams)&&row.deliveredColorItemId===''&&row.deliveredColorName===''&&row.deliveredColorLot==='');
-  return {...row,gramsPerPiece,hasAdditives:hasAdditives||!compatible||!sameMaterial||row.materialActive!==1||toKg(1,row.unit)===null};
+  const num=value=>value!==null&&value!==undefined&&value!==''&&Number.isFinite(Number(value))&&Number(value)>=0?Number(value):null;
+  const names=[row.workflowColor,detailsColor,row.colorName],nonempty=names.filter(v=>typeof v==='string'&&v.trim()).map(v=>v.trim());
+  const delivered=typeof row.deliveredColorName==='string'?row.deliveredColorName.trim():'';
+  const colorNames=new Set([...nonempty,...(delivered?[delivered]:[])]),percent=num(row.colorPercent),requestedKg=num(row.colorKg),deliveredGrams=num(row.deliveredColorGrams),softenerGrams=num(row.softenerGrams);
+  const coreKnown=names.every(v=>typeof v==='string')&&percent!==null&&requestedKg!==null&&deliveredGrams!==null;
+  const hasColor=nonempty.length>0||Boolean(delivered||row.colorCode||row.colorType||row.deliveredColorItemId||row.deliveredColorLot)||[percent,requestedKg,deliveredGrams].some(v=>v!==null&&v>0);
+  const colorStatus=!coreKnown||colorNames.size>1||hasColor&&nonempty.length!==names.length?'unknown':hasColor?'recorded':'none';
+  const additives={color:{status:colorStatus,name:colorNames.size===1?[...colorNames][0]:null,producedName:row.workflowColor||null,detailsName:detailsColor||null,requestedName:row.colorName||null,deliveredName:delivered||null,code:row.colorCode||null,percent,requestedKg,deliveredGrams},softener:{status:softenerGrams===null?'unknown':softenerGrams===0?'none':'recorded',grams:softenerGrams}};
+  return {...row,gramsPerPiece,additives,baseIdentityValid:Boolean(compatible&&sameMaterial&&row.materialActive===1&&toKg(1,row.unit)!==null)};
  });
  const raw=await reservationStock(db,{stockScope:'all-active'}),used=new Map();
  for(const order of projection.orders)for(const allocation of order.allocations||[]){const own=Number(order.ownReservedByItemId?.get(allocation.itemId)||0);used.set(allocation.itemId,(used.get(allocation.itemId)||0)+Math.max(0,Number(allocation.quantity)-own));}
