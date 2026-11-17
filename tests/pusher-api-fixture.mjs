@@ -17,9 +17,10 @@ export async function createPusherFixture() {
   for (const [code, name] of parts) sql.prepare("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,?,'عدد')").run(code, code, name);
   await importAssemblyFlow(d1, { cutoff: '1405/07/29', reason: 'فقط fixture آزمون محلی ربات پوشر', rows: parts.map(([, name, quantity]) => ({ family: 'stapler', name, quantity })), codeMap: Object.fromEntries(parts.map(([code, name]) => ['stapler:' + name, code])), recipes: parts.map(([, component, , quantity], index) => ({ family: 'stapler', parent: 'ربات پوشر', component, quantity, sourceRow: index + 1 })) }, { id: 'usr-milad-zamani', displayName: 'مدیر' });
   globalThis.__bpaPusherFixture = { d1, user: { id: 'TEST', displayName: 'کاربر آزمایشی', roleTitle: 'سرپرست تولید' } };
-  const auth = codeUrl('export const requireSessionUser=async()=>globalThis.__bpaPusherFixture.user;export const requireRolePermission=async()=>{};export const isProductionManager=()=>false;');
+  const auth = codeUrl('export const requireSessionUser=async()=>globalThis.__bpaPusherFixture.user;export const requireRolePermission=async()=>{};export const hasRolePermission=async()=>false;export const isProductionManager=()=>false;');
   let source = await readFile(new URL('app/api/module-records/route.ts', root), 'utf8');
   source = source.replaceAll('"../../../db"', JSON.stringify(codeUrl('export const getD1=()=>globalThis.__bpaPusherFixture.d1;')))
+    .replaceAll('"../../../db/runtime-schema"', JSON.stringify(codeUrl('export const getRuntimeD1=()=>globalThis.__bpaPusherFixture.d1;export const RUNTIME_SCHEMA_MISSING="RUNTIME_SCHEMA_MISSING";export const runtimeSchemaErrorMessage=()=>null;')))
     .replaceAll('"../../../db/auth"', JSON.stringify(auth))
     .replaceAll('"cloudflare:workers"', JSON.stringify(codeUrl('export const env={};')))
     .replaceAll('"../../data/factory-source-data"', JSON.stringify(codeUrl(compile(await readFile(new URL('app/data/factory-source-data.ts', root), 'utf8')))))
