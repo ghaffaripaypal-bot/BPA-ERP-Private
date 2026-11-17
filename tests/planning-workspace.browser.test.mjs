@@ -24,10 +24,12 @@ const shortageOrders=orders.map((order,index)=>({...order,planMonth:plans[index]
   rawRequired:40,allocated:index?0:15,stock:90,purchaseEligible:true,purchaseUncoveredQuantity:index?40:25}
 ],issues:[]}));
 
+const progressOnly={id:'SYN-PROGRESS-VIEW',displayName:'ناظر آزمایشی',roleTitle:'انباردار',accessResolved:true,
+ permissions:[{viewId:'progress',canView:1}]};
 const restrictedUser={id:'SYN-MATERIAL-VIEW',displayName:'انباردار آزمایشی',roleTitle:'انباردار',accessResolved:true,
  permissions:[{viewId:'material-needs',canView:1,canRecord:0}]};
-for(const [width,restricted] of [[1440,false],[390,false],[390,true]])test(restricted
- ? 'existing material-needs bookmark allows only the original read scope on mobile'
+for(const [width,restricted] of [[1440,false],[390,false],[390,'material-needs'],[390,'progress']])test(restricted
+ ? 'existing '+restricted+' bookmark allows only the original read scope on mobile'
  : 'actual Home workspace scopes unchanged supply and opens all four views '+width,{timeout:90000},async()=>{
  const browser=await chromium.launch({headless:true});try{
   const page=await browser.newPage({viewport:{width,height:1000}}),errors=[],requests=[],writes=[];
@@ -46,8 +48,18 @@ for(const [width,restricted] of [[1440,false],[390,false],[390,true]])test(restr
       {catalogItemId:'PART',itemName:'قطعهٔ پیش‌نمایش آزمایشی',unit:'عدد',stock:90,required:20,shortage:7}
      ]}}});
    }
+   if(url.pathname==='/api/production-kpis'){
+    const month=url.searchParams.get('period')||'1405/08',productName=url.searchParams.get('product_name'),productId=url.searchParams.get('product_id')||'';
+    const members=plans.filter(plan=>(!(productName||productId)||plan.productName===productName||plan.productId===productId)&&
+      (month==='1405/08'?plan.id==='SYN-PLAN-A':plan.id==='SYN-PLAN-B'));
+    const rows=members.map(plan=>({id:plan.id,plan_code:plan.planCode,product_name:plan.productName,product_id:plan.productId,
+      period:month,target:plan.targetCount,produced:15,produced_in_period:15,scrap:0,today_produced:0}));
+    return route.fulfill({json:{scope:{period:month,product_id:productId,include_overdue:false,...(productName?{product_name:productName}:{})},
+      as_of_date:'1405/08/20',complete:true,cohort_complete:true,plan_count:rows.length,target:rows.reduce((sum,row)=>sum+row.target,0),
+      produced:rows.length*15,produced_in_period:rows.length*15,overdue:{plan_count:0},plans:rows,product_options:[],issues:[],definitions:{}}});
+   }
    const payload={
-    '/api/auth/me':{user:restricted?restrictedUser:user},'/api/notifications':{notifications:[]},'/api/admin/users':{users:[executor]},
+    '/api/auth/me':{user:restricted==='progress'?progressOnly:restricted?restrictedUser:user},'/api/notifications':{notifications:[]},'/api/admin/users':{users:[executor]},
     '/api/push':{enabled:false,publicKey:'',subscriptions:[]},'/api/appearance':{preferences:{theme:'light',backgroundKey:''}},
     '/api/production-plans':{plans},'/api/production-orders':{orders,executors:[executor]},
     '/api/catalog':{products:plans.map((plan,index)=>({id:plan.productId,code:'P'+index,name:plan.productName,isActive:1})),
@@ -59,15 +71,21 @@ for(const [width,restricted] of [[1440,false],[390,false],[390,true]])test(restr
     '/api/injection-weekly-plans':{plans:[],nextCursor:null},'/api/material-needs':{supplyOrders:restricted?shortageOrders.map(({planMonth,...order})=>order):shortageOrders,actorId:restricted?restrictedUser.id:user.id},
     '/api/production-plan-shortages':{plans:[],complete:true,today:'1405/08/20'},
     '/api/production-progress':{planTotals:[{planId:plans[0].id,completed:200},{planId:plans[1].id,completed:25}]},
-    '/api/production-kpis':{plans:[],plan_count:0,target:0,produced:0,complete:true},
     '/api/master-definitions':{definitions:[]},'/api/purchase-requests':{requests:[],history:[]},'/api/audit-logs':{events:[]}
    }[url.pathname];
    return route.fulfill({json:payload||{}});
   });
-  await page.goto(base+'/tests/fixtures/planning-manual-refresh.html?view='+(restricted?'material-needs':'plan&plan='+plans[1].id));
+  await page.goto(base+'/tests/fixtures/planning-manual-refresh.html?view='+(restricted||'plan&plan='+plans[1].id));
   const shell=page.locator('.planning-workspace'),nav=shell.getByRole('navigation',{name:'بخش‌های برنامه‌ریزی'});
   const scope=shell.locator('.planning-workspace-header');
   await shell.getByRole('heading',{name:'برنامه‌ریزی تولید',exact:true}).waitFor();
+  if(restricted==='progress'){
+   await shell.getByText(/گزارش برنامه ماهانه برای این حساب فعال نیست/).waitFor();
+   assert.equal(requests.some(path=>path.startsWith('/api/production-kpis')),false);
+   assert.equal(await shell.locator('.production-kpi-scope').count(),0);
+   assert.deepEqual(errors,[]);
+   return;
+  }
   if(restricted){
    await shell.getByRole('table',{name:'کسری قطعات ابلاغ‌شده'}).waitFor();
    assert.equal(await nav.getByRole('button').count(),1);
@@ -144,6 +162,33 @@ for(const [width,restricted] of [[1440,false],[390,false],[390,true]])test(restr
   assert.equal(await progress.locator('td[data-label=محصول]').getByText(plans[1].productName,{exact:true}).count(),0);
   assert.equal((new URL(page.url())).searchParams.get('planningMonth'),'1405/08');
   await snapshots('progress');
+  const report=shell.locator('.production-kpi-scope');
+  await shell.locator('.planning-progress-report > summary').click();
+  const reportScope=report.locator('[data-scope]');
+  const expectReport=async (period,product)=>{
+   await reportScope.waitFor();
+   await page.waitForFunction(({period,product})=>{
+    const state=document.querySelector('.production-kpi-scope [data-scope]')?.getAttribute('data-scope');
+    return state&&JSON.parse(state).period===period&&JSON.parse(state).product_name===product;
+   },{period,product});
+   assert.ok(requests.some(value=>{
+    const url=new URL(value,base);
+    return url.pathname==='/api/production-kpis'&&url.searchParams.get('period')===period&&url.searchParams.get('product_name')===product;
+   }));
+  };
+  await expectReport('1405/08',plans[0].productName);
+  assert.equal(await report.locator('.scope-controls').count(),0);
+  await report.getByText(plans[0].productName,{exact:true}).first().waitFor();
+  await scope.getByLabel('محصول',{exact:true}).selectOption(plans[1].productName);
+  await scope.getByLabel('ماه',{exact:true}).selectOption('1405/09');
+  await expectReport('1405/09',plans[1].productName);
+  assert.equal(await report.getByText(plans[0].productName,{exact:true}).count(),0);
+  assert.ok(!(new URL(page.url())).searchParams.has('product_name'));
+  await snapshots('progress-report');
+  await page.goto(base+'/tests/fixtures/planning-manual-refresh.html?view=progress&period=1405%2F08&product_id=P1');
+  await page.getByText('گزارش تحلیلی برنامه و تولید · فیلتر پیوند گزارش',{exact:true}).waitFor();
+  await page.locator('.production-kpi-scope .scope-controls').waitFor();
+  assert.ok(requests.some(value=>value.includes('period=1405%2F08')&&value.includes('product_id=P1')));
   assert.deepEqual(writes,[]);
   assert.deepEqual(errors,[]);
  }finally{await browser.close();}

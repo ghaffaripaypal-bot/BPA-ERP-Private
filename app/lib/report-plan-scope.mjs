@@ -5,7 +5,7 @@ import {parseReportDate} from './daily-work-report.mjs';
 // Monthly-plan cohort KPIs. This does not describe QC release, packaging receipts,
 // cleanroom documentary totals, or inventory. Those retain their own definitions.
 export function parsePlanScope(params,now=new Date()){
- const allowed=new Set(['period','include_overdue','product_id']);
+ const allowed=new Set(['period','include_overdue','product_id','product_name']);
  for(const key of params.keys())if(!allowed.has(key)||params.getAll(key).length!==1)throw Error('پارامتر دامنه گزارش معتبر نیست.');
  const current=productionMonthForDate(reportDate(now.toISOString()));
  const raw=latinDigits(params.has('period')?params.get('period'):productionPeriod(current).key);
@@ -15,7 +15,9 @@ export function parsePlanScope(params,now=new Date()){
  if(!['true','false','1','0'].includes(overdue))throw Error('گزینه برنامه‌های معوق معتبر نیست.');
  const product_id=params.get('product_id')??'';
  if(product_id.length>120||product_id!==product_id.trim()||[...product_id].some(c=>c.charCodeAt(0)<32||c.charCodeAt(0)===127))throw Error('شناسه محصول معتبر نیست.');
- return {period:period.key,include_overdue:overdue==='true'||overdue==='1',product_id,
+ const product_name=params.get('product_name')??'';
+ if(params.has('product_name')&&(!product_name.trim()||product_name.length>240||product_id||/[\x00-\x1f\x7f]/u.test(product_name)))throw Error('انتخاب محصول معتبر نیست.');
+ return {period:period.key,include_overdue:overdue==='true'||overdue==='1',product_id,...(product_name?{product_name}:{}),
   start:period.start,end_exclusive:period.end,plan_status:'active',
   production_basis:'plan_id_lifetime_declared_accepted_plus_repaired',
   period_production_basis:'same_plan_cohort_declarations_by_work_date',
@@ -99,6 +101,7 @@ export async function readPlanKpis(db,scope,now=new Date()){
  if(!Array.isArray(data.plans)||!Array.isArray(data.orders)||!Array.isArray(data.declarations))throw Error('منابع گزارش کامل نیست.');
  const issues=[],plans=[],productOptions=new Map();
  for(const p of data.plans){
+  if(scope.product_name&&p.product_name!==scope.product_name)continue;
   const product=planProduct(p,data.orders);
   let month;try{month=sourcePlanMonth(p.plan_month);}catch{if(!scope.product_id||!product.product_id||product.product_id===scope.product_id||product.reasons.length)issues.push({plan_id:p.id,reason:'invalid_plan_month'});continue;}
   if(month!==scope.period&&!(scope.include_overdue&&month<scope.period))continue;
@@ -120,8 +123,13 @@ export async function readPlanKpis(db,scope,now=new Date()){
  }
  const totals=rows=>({plan_count:rows.length,target:safeSum(rows,'target'),produced:safeSum(rows,'produced'),produced_in_period:safeSum(rows,'produced_in_period'),scrap:safeSum(rows,'scrap'),today_produced:safeSum(rows,'today_produced')});
  const membershipIssues=new Set(['unresolved_bom_product_id','unresolved_child_bom_product_id','conflicting_child_product_ids','conflicting_plan_order_product_id']);
- const cohort_complete=!issues.some(i=>i.reason==='invalid_plan_month'||(scope.product_id&&membershipIssues.has(i.reason)));
- return {scope,as_of_date,complete:issues.length===0,cohort_complete,totals_basis:'known_selected_plans',...totals(plans),overdue:totals(plans.filter(p=>p.overdue)),plans,product_options:[...productOptions.values()],issues,
+ const ambiguous=Boolean(scope.product_name&&productOptions.size>1);
+ if(ambiguous)issues.push({plan_id:'',reason:'ambiguous_workspace_product'});
+ const cohort_complete=!issues.some(i=>i.reason==='invalid_plan_month'||i.reason==='ambiguous_workspace_product'||((scope.product_id||scope.product_name)&&membershipIssues.has(i.reason)));
+ const reportPlans=ambiguous?[]:plans;
+ const reportTotals=totals(reportPlans);
+ if(ambiguous)Object.assign(reportTotals,{target:null,produced:null,produced_in_period:null,scrap:null,today_produced:null});
+ return {scope,as_of_date,complete:issues.length===0,cohort_complete,totals_basis:'known_selected_plans',...reportTotals,overdue:totals(reportPlans.filter(p=>p.overdue)),plans:reportPlans,product_options:[...productOptions.values()],issues,
   definitions:{target:'هدف کامل برنامه‌های فعال ماه منتخب؛ با گزینه معوقه، برنامه‌های فعال ماه‌های قبل نیز جدا مشخص می‌شوند.',
    produced:'جمع تعداد سالم و ترمیمی ثبت تولید غیرابطال‌شده متصل به شناسه همین برنامه‌ها در تمام تاریخ‌ها؛ خروج اعلامی، نه تأیید QC یا رسید انبار.',
    produced_in_period:'همان برنامه‌ها و همان تعریف تعداد، فقط ثبت‌های تاریخ تولید در ماه منتخب؛ مستقل از جمع کلین‌روم و روزهای بسته‌بندی.',

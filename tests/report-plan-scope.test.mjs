@@ -141,8 +141,36 @@ test('API uses same service; anonymous/ordinary roles denied before queries; mal
  let user=null;const require=createRequire(new URL('../app/api/production-kpis/route.ts',import.meta.url)),mod={exports:{}};
  new Function('require','module','exports',ts.transpileModule(fs.readFileSync(new URL('../app/api/production-kpis/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText)(name=>name==='../../../db'?{getD1:()=>adapter}:name==='../../../db/auth'?{canViewProductionData:u=>u.productionAllowed!==false,requireSessionUser:async()=>{if(!user)throw Error('AUTH_REQUIRED');return user;}}:require(name),mod,mod.exports);
  const get=q=>mod.exports.GET(new Request('https://local/api/production-kpis?period=1405/08'+q));const before=hash(),start=reads;
- assert.equal((await get('')).status,401);for(const id of ['usr-danesh','usr-ghavamzadeh','admin']){user={id,roleTitle:'مدیر'};assert.equal((await get('')).status,403);}assert.equal(reads,start);
- for(const id of ['usr-milad-zamani','usr-abdoli']){user={id};const r=await get('&include_overdue=true');assert.equal(r.status,200);assert.match(r.headers.get('cache-control'),/private.*no-store/);assert.deepEqual(await r.json(),await readPlanKpis(adapter,scope('include_overdue=true')));}
- const count=reads;assert.equal((await get('&include_overdue=bad')).status,400);assert.equal(reads,count);
+ assert.equal((await get('')).status,401);for(const id of ['usr-danesh','usr-ghavamzadeh','admin']){user={id,roleTitle:'مدیر'};assert.equal((await get('')).status,403);assert.equal((await get('&product_name=محصول')).status,403);}assert.equal(reads,start);
+ for(const [id,roleTitle] of [['usr-milad-zamani','مدیر تولید'],['usr-abdoli','مسئول برنامه‌ریزی']]){user={id,roleTitle,permissions:[{viewId:'plan',canView:1},{viewId:'plan:monthly',canView:1}]};const r=await get('&include_overdue=true');assert.equal(r.status,200);assert.match(r.headers.get('cache-control'),/private.*no-store/);assert.deepEqual(await r.json(),await readPlanKpis(adapter,scope('include_overdue=true')));}
+ const named=await get('&product_name='+encodeURIComponent('محصول'));
+ assert.equal(named.status,200);
+ assert.equal((await named.json()).plan_count,14);
+ const count=reads;assert.equal((await get('&include_overdue=bad')).status,400);
+ assert.equal((await get('&product_name=wrong&product_id=PRODUCT')).status,400);assert.equal(reads,count);
  for(const denied of [{id:'usr-abdoli',roleTitle:'سرپرست تولید'},{id:'usr-abdoli',productionAllowed:false}]){user=denied;assert.equal((await get('')).status,403);}assert.equal(reads,count);assert.equal(hash(),before);
+});
+
+
+test('workspace name selects the exact documented product in the selected period, fails closed on ambiguity',async()=>{
+ const selected=()=>scope('period=1405/08&product_name='+encodeURIComponent('محصول'));
+ const wrong=scope('period=1405/08&product_name='+encodeURIComponent('محصول دیگر'));
+ assert.throws(()=>scope('product_name=a&product_id=PRODUCT'));
+ assert.throws(()=>scope('product_name=a&product_name=b'));
+ assert.equal((await readPlanKpis(adapter,selected())).scope.product_name,'محصول');
+ assert.equal((await readPlanKpis(adapter,wrong)).plan_count,0);
+ assert.equal((await readPlanKpis(adapter,scope('period=1405/07&product_name='+encodeURIComponent('محصول')))).target,8000);
+ d.exec("INSERT INTO production_plans(id,plan_code,plan_month,status,target_count,bom_revision_id,product_name) VALUES('DISTINCT','D','آبان 1405','active',900,'OTHER','محصول دیگر')");
+ try{
+  assert.equal((await readPlanKpis(adapter,selected())).plan_count,14);
+  assert.equal((await readPlanKpis(adapter,wrong)).target,900);
+  d.exec("UPDATE production_plans SET product_name='محصول' WHERE id='DISTINCT'");
+  const ambiguous=await readPlanKpis(adapter,selected());
+  assert.equal(ambiguous.cohort_complete,false);
+  assert.equal(ambiguous.target,null);
+  assert.equal(ambiguous.produced,null);
+  assert.deepEqual(ambiguous.plans,[]);
+  assert.ok(ambiguous.issues.some(issue=>issue.reason==='ambiguous_workspace_product'));
+  assert.equal((await readPlanKpis(adapter,scope('product_id=OTHER-PRODUCT'))).target,900);
+ }finally{d.exec("DELETE FROM production_plans WHERE id='DISTINCT'");}
 });

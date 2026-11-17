@@ -6,7 +6,7 @@ import {ManagementReportsView} from '../../app/components/workspaces/ManagementR
 import '../../app/globals.css';import '../../app/release-theme.css';
 if(!['localhost','127.0.0.1'].includes(location.hostname))throw Error('Local fixture only');
 const params=new URLSearchParams(location.search),view=params.get('view')||'reports';
-const currentUser=params.has('ordinary')?{id:'usr-danesh',roleTitle:'بسته‌بندی'}:{id:'usr-milad-zamani',roleTitle:'مدیر کارخانه'};
+const currentUser=params.has('ordinary')?{id:'usr-danesh',roleTitle:'بسته‌بندی'}:{id:'usr-milad-zamani',roleTitle:'مدیر کارخانه',permissions:[{viewId:'plan',canView:1},{viewId:'plan:monthly',canView:1}]};
 const original=window.fetch.bind(window);window.scopeCalls=[];
 window.fetch=async(input,init={})=>{
  const url=new URL(String(input),location.origin);if(url.origin!==location.origin)throw Error('No external fixture calls');

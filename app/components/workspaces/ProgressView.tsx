@@ -191,8 +191,10 @@ export function ProgressView({currentUser,records,orders,loading,loadError,onRet
 }) {
   const planning=usePlanningWorkspace();
   const [showReport,setShowReport]=useState(()=>orders===undefined||
-    (typeof location!=="undefined"&&["period","product_id","include_overdue"].some(key=>new URLSearchParams(location.search).has(key))));
+    (typeof location!=="undefined"&&["period","product_id","product_name","include_overdue"].some(key=>new URLSearchParams(location.search).has(key))));
   if(!planning) return <section><div className="welcome-row compact"><h1>پیشرفت برنامه‌های تولید</h1></div><ProductionKpiScopePanel currentUser={currentUser} revision={records}/></section>;
+  const legacyScope=typeof location!=="undefined"&&["period","product_id","product_name","include_overdue"].some(key=>new URLSearchParams(location.search).has(key));
+  const useSharedReport=Boolean(planning.scope.product||planning.scope.month||!legacyScope);
   const openOrders=orders?.filter(order=>order.status==="released" && matchesPlanningScope(order,planning.scope,planning.months));
   return <section className="planning-progress">
     <h2>پیشرفت اجرا</h2>
@@ -212,8 +214,8 @@ export function ProgressView({currentUser,records,orders,loading,loadError,onRet
       <button type="button" className="secondary" onClick={()=>planning.navigate("work-orders")}>بازکردن بخش ابلاغ و اقدامات</button>
     </article>}
     <details className="panel planning-progress-report" open={showReport} onToggle={event=>setShowReport(event.currentTarget.open)}>
-      <summary>گزارش تحلیلی برنامه و تولید</summary>
-      {showReport&&<ProductionKpiScopePanel currentUser={currentUser} revision={records}/>}
+      <summary>{useSharedReport?"گزارش تحلیلی برنامه و تولید":"گزارش تحلیلی برنامه و تولید · فیلتر پیوند گزارش"}</summary>
+      {showReport&&<ProductionKpiScopePanel currentUser={currentUser} revision={records} planningScope={useSharedReport?planning.scope:undefined}/>}
     </details>
   </section>;
 }

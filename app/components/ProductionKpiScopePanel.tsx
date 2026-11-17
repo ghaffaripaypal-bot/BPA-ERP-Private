@@ -11,12 +11,13 @@ import {canReadScopedKpis,scopeCaption,scopeLocation,scopeSheets,scopeRemaining,
 import {jalaliMonths} from '../lib/production-period.mjs';
 import {downloadErpWorkbook} from '../lib/erp-workbook.mjs';
 import {displayDigits} from '../lib/display-format.mjs';
+import type {PlanningScope} from '../lib/planning-workspace.mjs';
 import '../production-kpi-scope.css';
 
 const number=(v:number|null)=>v===null?'نامشخص':Number(v).toLocaleString('fa-IR');
 
-export function ProductionKpiScopePanel({currentUser,revision}:{currentUser?:{id:string;roleTitle?:string};revision?:unknown}){
- const authorized=canReadScopedKpis(currentUser),state=useScopedProductionKpis(authorized,revision),[exportError,setExportError]=useState('');
+export function ProductionKpiScopePanel({currentUser,revision,planningScope}:{currentUser?:{id:string;roleTitle?:string};revision?:unknown;planningScope?:PlanningScope}){
+ const authorized=canReadScopedKpis(currentUser),state=useScopedProductionKpis(authorized,revision,planningScope),[exportError,setExportError]=useState('');
  useEffect(()=>{const saved=new Map<HTMLDetailsElement,boolean>();const before=()=>document.querySelectorAll<HTMLDetailsElement>('.production-kpi-scope .scope-definitions,.production-kpi-scope .scope-product-lineage').forEach(el=>{saved.set(el,el.open);el.open=true;});const after=()=>{saved.forEach((open,el)=>{el.open=open;});saved.clear();};window.addEventListener('beforeprint',before);window.addEventListener('afterprint',after);return()=>{window.removeEventListener('beforeprint',before);window.removeEventListener('afterprint',after);after();};},[]);
  const {data,scope,loading,error}=state;
  if(!authorized)return <p className="notice">گزارش برنامه ماهانه برای این حساب فعال نیست؛ گزارش کلین‌روم و جزئیات اجرایی دسترسی مستقل دارند.</p>;
@@ -24,13 +25,15 @@ export function ProductionKpiScopePanel({currentUser,revision}:{currentUser?:{id
  const exportWorkbook=async()=>{if(!ready||loading)return;try{setExportError('');const XLSX=await import('xlsx-js-style'),book=XLSX.utils.book_new();for(const sheet of scopeSheets(data)){const ws=XLSX.utils.aoa_to_sheet(sheet.rows);XLSX.utils.book_append_sheet(book,ws,sheet.name);}await downloadErpWorkbook(XLSX,book,`BPA-plan-scope-${scope?.period.replace('/','-')}.xlsx`);}catch{setExportError('ساخت اکسل انجام نشد؛ دوباره تلاش کنید.');}};
  const year=Number(scope?.period.slice(0,4)||1405),month=scope?.period.slice(5)||'01';
  const caption=data?scopeCaption(data):'';
+ const linkedName=scope?.product_name;
  const card=(label:string,value:number|null,definition:string)=>data?<article className="panel" title={definition}><span>{label}</span><strong>{number(value)}</strong><small>{displayDigits(caption)}</small></article>:null;
  return <section className="production-kpi-scope" aria-label="برنامه و تولید هم‌دامنه">
   <div className="panel-head"><h2>برنامه و تولید هم‌دامنه</h2><div className="row-actions no-print"><button type="button" className="secondary" disabled={!ready||loading} onClick={exportWorkbook}>اکسل همه برنامه‌های دامنه</button><button type="button" className="secondary" disabled={!ready||loading} onClick={()=>void authorizedPrint()}>چاپ / ذخیره PDF دامنه</button></div></div>
-  {scope&&<div className="scope-controls no-print">
+  {planningScope&&<p className="form-hint">محصول و ماه از انتخاب بالای برنامه‌ریزی می‌آیند.{!planningScope.month&&" تا انتخاب ماه، گزارش ماه جاری تهران را نشان می‌دهد."}</p>}
+  {scope&&!planningScope&&<div className="scope-controls no-print">
    <label>ماه برنامه<select name="kpiMonth" value={month} onChange={e=>state.select({period:`${year}/${e.target.value}`})}>{jalaliMonths.map((name,i)=><option key={name} value={String(i+1).padStart(2,'0')}>{name}</option>)}</select></label>
    <label>سال برنامه<select name="kpiYear" value={year} onChange={e=>state.select({period:`${e.target.value}/${month}`})}>{Array.from({length:401},(_,i)=>1200+i).map(y=><option key={y} value={y}>{y.toLocaleString('fa-IR',{useGrouping:false})}</option>)}</select></label>
-   <label>محصول برنامه<select name="kpiProduct" value={scope.product_id} onChange={e=>state.select({product_id:e.target.value})}><option value="">همه محصولات</option>{scope.product_id&&!data?.product_options.some((p:{id:string})=>p.id===scope.product_id)&&<option value={scope.product_id}>{scope.product_id}</option>}{data?.product_options.map((p:{id:string;name:string})=><option key={p.id} value={p.id}>{p.name} ({p.id})</option>)}</select></label>
+   <label>محصول برنامه<select name="kpiProduct" value={linkedName?'linked-product-name':scope.product_id} onChange={e=>state.select({product_id:e.target.value})}><option value="">همه محصولات</option>{linkedName&&<option value="linked-product-name" disabled>{linkedName}</option>}{scope.product_id&&!data?.product_options.some((p:{id:string})=>p.id===scope.product_id)&&<option value={scope.product_id}>{scope.product_id}</option>}{data?.product_options.map((p:{id:string;name:string})=><option key={p.id} value={p.id}>{p.name} ({p.id})</option>)}</select></label>
    <label className="scope-overdue"><input name="kpiOverdue" type="checkbox" checked={scope.include_overdue} onChange={e=>state.select({include_overdue:e.target.checked})}/>شامل برنامه‌های فعال ماه‌های قبل</label>
   </div>}
   {loading&&<p role="status" className="form-hint">{data?"در حال به‌روزرسانی همین دامنه…":"در حال دریافت دامنه برنامه‌ها…"}</p>}
