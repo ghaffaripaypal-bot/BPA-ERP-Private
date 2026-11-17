@@ -71,7 +71,7 @@ export async function GET(request: Request) {
     const query=new URL(request.url).searchParams;
     if(query.get('report')==='1'){
       const {readReportPage}=await import('../../lib/report-page.mjs');
-      const page=await readReportPage(await ensureSchema(),fields.replace('created_at as createdAt','created_at as createdAt, created_at as pageAt'),'created_at',query,['createdAt','approvedAt','deliveredAt']);
+      const page=await readReportPage(await ensureSchema(),fields().replace('created_at as createdAt','created_at as createdAt, created_at as pageAt'),'created_at',query,['createdAt','approvedAt','deliveredAt']);
       return Response.json({requests:page.rows,nextCursor:page.nextCursor});
     }
     return Response.json(await data(await ensureSchema(),user),{headers:{'Cache-Control':'private, no-store'}}); }
