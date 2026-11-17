@@ -102,7 +102,7 @@ test('the reproducible packaged migration stays publisher-only and ordinary star
  assert.equal(buildPdfBomReplacementSql(data),migration);
  assert.equal(readFileSync(new URL('deployment/node-host/release-migrations/0119_bom_pdf_replacement.sql',root),'utf8'),migration);
  assert.equal(releaseMigrations.find(m=>m.id==='0119-bom-pdf-replacement').mode,'publisher');
- const db=fixture();db.exec('CREATE TABLE host_schema_updates(id TEXT PRIMARY KEY,applied_at TEXT DEFAULT CURRENT_TIMESTAMP)');
+ const db=fixture();db.exec(readFileSync(new URL('drizzle/0134_injection_weight_standards.sql',root),'utf8'));db.exec('CREATE TABLE host_schema_updates(id TEXT PRIMARY KEY,applied_at TEXT DEFAULT CURRENT_TIMESTAMP)');
  for(const m of releaseMigrations.filter(m=>!m.id.startsWith('0118-')&&!m.id.startsWith('0119-')))db.prepare('INSERT INTO host_schema_updates(id) VALUES(?)').run(m.id);
  const before=history(db);await applyAdditiveReleaseMigrations(db,{sqlDirectory});
  assert.equal(history(db),before);assert.equal(db.prepare("SELECT status FROM bom_revisions WHERE id='OLD'").get().status,'active');
@@ -129,7 +129,7 @@ test('a missing product basis cannot create guessed masters or partially retire 
  assert.equal(db.prepare('SELECT COUNT(*) n FROM bom_pdf_replacement_runs').get().n,0);assert.equal(history(db),before);db.close();
 });
 test('a publisher cannot mark a missing product basis as an installed replacement',async()=>{
- const db=fixture();db.exec("DELETE FROM products WHERE code='BPS-5';CREATE TABLE host_schema_updates(id TEXT PRIMARY KEY,applied_at TEXT DEFAULT CURRENT_TIMESTAMP)");
+ const db=fixture();db.exec(readFileSync(new URL('drizzle/0134_injection_weight_standards.sql',root),'utf8'));db.exec("DELETE FROM products WHERE code='BPS-5';CREATE TABLE host_schema_updates(id TEXT PRIMARY KEY,applied_at TEXT DEFAULT CURRENT_TIMESTAMP)");
  for(const m of releaseMigrations.filter(m=>m.id!=='0119-bom-pdf-replacement'))db.prepare('INSERT INTO host_schema_updates(id) VALUES(?)').run(m.id);
  const before=history(db);await assert.rejects(()=>applyPublisherReleaseMigrations(db,{sqlDirectory:new URL('drizzle/',root),environment:'liara-production',productionEnabled:'0',backupVerified:true}),/BOM_PDF_PRODUCT_BASIS_REQUIRED/);
  assert.equal(db.prepare("SELECT status FROM bom_revisions WHERE id='OLD'").get().status,'active');assert.equal(history(db),before);
