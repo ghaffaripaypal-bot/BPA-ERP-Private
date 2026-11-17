@@ -18,6 +18,24 @@ const root = new URL('../', import.meta.url);
 const moduleUrl = text => 'data:text/javascript;base64,' + Buffer.from(text).toString('base64');
 let db, beforeBatch;
 const user = { id: 'RELEASE-TEST', displayName: 'آزمایش محلی', roleTitle: 'مدیر تولید' };
+// The real monthly-plan policy reads resolved role grants, not account IDs.
+function monthlyRole(mode='none') {
+  const canView=Number(mode==='reader'||mode==='owner'), canRecord=Number(mode==='owner');
+  user.permissions=[
+    {viewId:'plan',canView,canRecord,canEdit:canRecord,canApprove:canRecord},
+    {viewId:'plan:monthly',canView,canRecord,canEdit:canRecord,canApprove:canRecord},
+  ];
+}
+// Synthetic roles represent grants that production resolves from role records.
+// Actor identifiers alone do not grant buying, receiving, or decision rights.
+function purchaseRole(mode='requester') {
+  const decision=mode==='decision', buyer=mode==='buy', receiver=mode==='receive';
+  user.permissions=[
+    {viewId:'purchase',canView:1,canRecord:1,canEdit:Number(decision),canApprove:Number(decision)},
+    ...(['decision','buy','receive'].map(stage=>({viewId:`purchase:${stage}`,canView:Number(stage===mode)}))),
+  ];
+  globalThis.__releaseTest.buyer=buyer;globalThis.__releaseTest.receiver=receiver;
+}
 const adapter = {
   prepare(sql) {
     let args = [];
@@ -39,8 +57,9 @@ async function route(name) {
   let source = readFileSync(new URL(`app/api/${name}/route.ts`, root), 'utf8');
   const daily=moduleUrl(ts.transpileModule(readFileSync(new URL('db/daily-work-reports.ts',root),'utf8').replace("'../app/lib/daily-work-report.mjs'",JSON.stringify(new URL('app/lib/daily-work-report.mjs',root).href)).replace("'../app/lib/daily-report-penalties.mjs'",JSON.stringify(new URL('app/lib/daily-report-penalties.mjs',root).href)),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText);
   source=source.replaceAll("'../../../db/daily-work-reports'",JSON.stringify(daily));
-  const auth = moduleUrl(`export const requireSessionUser = async () => globalThis.__releaseTest.user;
-    export const hasRolePermission = async (user,view,action='view') => !globalThis.__releaseTest.denied.has(view+':'+action) && (view!=='leave'||(['usr-abdoli','usr-karimi','usr-azizi','usr-ghavamzadeh','usr-yazdan'].includes(user.id)&&['view','record','edit'].includes(action)));
+  const auth = moduleUrl(`import {permissionAllows} from ${JSON.stringify(new URL('app/lib/access-policy.mjs',root).href)};
+    export const requireSessionUser = async () => globalThis.__releaseTest.user;
+    export const hasRolePermission = async (user,view,action='view') => !globalThis.__releaseTest.denied.has(view+':'+action) && (view!=='leave'||(['usr-abdoli','usr-karimi','usr-azizi','usr-ghavamzadeh','usr-yazdan'].includes(user.id)&&['view','record','edit'].includes(action))) && (!(view==='purchase'||view.startsWith('purchase:'))||!user.permissions?.some(row=>row.viewId==='purchase')||permissionAllows(user,view,action));
     export const requireRolePermission = async (user,view,action='view') => {if(!await hasRolePermission(user,view,action))throw new Error('ROLE_PERMISSION_DENIED');};
     export const isProductionPlanner = () => true; export const canViewProductionData = () => true; export const roleAllowsWorkflow = (_user,type) => !globalThis.__releaseTest.allowedWorkflowTypes || globalThis.__releaseTest.allowedWorkflowTypes.includes(type);
     export const isProductionManager = () => globalThis.__releaseTest.manager;
@@ -67,7 +86,7 @@ async function route(name) {
 }
 function setup() {
   db?.close(); db = new DatabaseSync(':memory:'); beforeBatch = null; globalThis.__releaseTest.manager = true;
-  user.id = 'RELEASE-TEST'; user.roleTitle = 'مدیر تولید';
+  user.id = 'RELEASE-TEST'; user.roleTitle = 'مدیر تولید'; delete user.permissions;
   globalThis.__releaseTest.allowedWorkflowTypes=null;
   globalThis.__releaseTest.buyer=false;globalThis.__releaseTest.receiver=false;globalThis.__releaseTest.smsCalls=0;globalThis.__releaseTest.smsThrows=false;
   globalThis.__releaseTest.denied.clear();
@@ -121,7 +140,7 @@ test('a custom warehouse role can record only in the explicitly granted warehous
   assert.equal((await post(api,payload)).status,403);
 });
 
-test('custom packaging grants ignore title spelling while monthly closing remains account-bound',async()=>{
+test('custom packaging grants do not imply an independent monthly-plan grant',async()=>{
   const api=await packagingFixture();globalThis.__releaseTest.manager=false;user.id='RELEASE-TEST';user.roleTitle='نقش سفارشی آزمون';
   db.prepare("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('RELEASE-TEST','fixture.packager',?,?)").run(user.displayName,user.roleTitle);
   assert.equal((await api.GET(new Request('http://localhost/api/test'))).status,200);
@@ -132,11 +151,11 @@ test('custom packaging grants ignore title spelling while monthly closing remain
   const r=await post(api,payload);
   assert.equal(r.status,201,await r.text());
   const monthly=await route('monthly-closing');
-  assert.equal((await monthly.GET(new Request('http://localhost/api/test'))).status,403,'custom broad grants cannot bypass monthly account policy');
+  assert.equal((await monthly.GET(new Request('http://localhost/api/test'))).status,403,'packaging grants cannot bypass the separate monthly-plan scope');
   assert.equal((await post(monthly,{action:'close',planMonth:'مرداد 1405'})).status,403);
-  user.id='usr-abdoli';const readOnly=await(await monthly.GET(new Request('http://localhost/api/test'))).json();assert.equal(readOnly.permissions.canClose,false);
+  user.id='usr-abdoli';monthlyRole('reader');const readOnly=await(await monthly.GET(new Request('http://localhost/api/test'))).json();assert.equal(readOnly.permissions.canClose,false);
   assert.equal((await post(monthly,{action:'close',planMonth:'مرداد 1405'})).status,403);
-  user.id='usr-milad-zamani';const data=await(await monthly.GET(new Request('http://localhost/api/test'))).json();assert.equal(data.permissions.canClose,true);
+  user.id='usr-milad-zamani';monthlyRole('owner');const data=await(await monthly.GET(new Request('http://localhost/api/test'))).json();assert.equal(data.permissions.canClose,true);
   globalThis.__releaseTest.denied.add('monthly-closing:approve');
   assert.equal((await post(monthly,{action:'close',planMonth:'مرداد 1405'})).status,403);
 });
@@ -619,7 +638,7 @@ test('legacy final stock without Lot remains selectable with an explicit warning
 });
 
 test('correcting a plan batch month preserves identifiers and targets and commits one audit; stale requests write nothing',async()=>{
-  setup();user.id='usr-milad-zamani';
+  setup();user.id='usr-milad-zamani';monthlyRole('owner');
   db.exec(`INSERT INTO production_plans(id,plan_code,plan_batch_code,plan_month,product_name,target_count,start_date,due_date,created_by_user_id,created_by_name)
     VALUES ('MONTH-A','AP0506-3-01','AP0506-3','شهریور ۱۴۰۵','تروکار',100,'1405/07/01','1405/07/25','RELEASE-TEST','آزمایشی'),
     ('MONTH-B','AP0506-3-02','AP0506-3','شهریور ۱۴۰۵','کلیپس',50,'1405/07/01','1405/07/25','RELEASE-TEST','آزمایشی')`);
@@ -735,7 +754,7 @@ test('integer entry accepts both Persian digit sets without changing decimal mea
 });
 
 function monthlyFixture() {
-  setup();stock();user.id='usr-milad-zamani';
+  setup();stock();user.id='usr-milad-zamani';monthlyRole('owner');
   db.exec(`INSERT INTO production_plans(id,plan_code,plan_month,product_name,target_count,start_date,due_date,status,created_by_user_id,created_by_name)
     VALUES('MONTH-PLAN','MONTH-PLAN','مرداد 1405','محصول آزمون',10,'1405/05/01','1405/05/31','draft','RELEASE-TEST','آزمون'),
     ('MONTH-OLD','MONTH-OLD','مرداد 1405','محصول دیگر',0,'1405/05/01','1405/05/31','closed','RELEASE-TEST','آزمون');
@@ -745,6 +764,15 @@ function monthlyFixture() {
     VALUES('ASC-MONTH','MOD-MONTH','','','','قطعه آزمون','عدد',12,'RELEASE-TEST','آزمون');`);
   return route('monthly-closing');
 }
+test('monthly plan access follows explicit grants even when account identifiers differ',async()=>{
+ const api=await monthlyFixture();
+ user.id='usr-milad-zamani';monthlyRole('none');
+ assert.equal((await api.GET(new Request('http://localhost/api/test'))).status,403);
+ user.id='ANOTHER-PLANNING-ROLE-HOLDER';monthlyRole('reader');
+ const readable=await api.GET(new Request('http://localhost/api/test'));assert.equal(readable.status,200,await readable.clone().text());
+ assert.equal((await readable.json()).permissions.canClose,false);
+ assert.equal((await post(api,{action:'close',planMonth:'مرداد 1405'})).status,403);
+});
 
 test('month report includes module consumption once by work date even without an order',async()=>{
   const api=await monthlyFixture();const data=await(await api.GET(new Request('http://localhost/api/test?month='+encodeURIComponent('مرداد 1405')))).json();
@@ -1043,7 +1071,7 @@ test('reserved catalog rename is rejected atomically without catalogue-stock dri
  const response=await post(await route('warehouses'),{action:'update-catalog-item',id:'TEST-CAT',code:'TEST-CAT',name:'نام جدید',baseUnit:'کیلوگرم'});assert.equal(response.status,409);assert.equal(db.prepare("SELECT name FROM inventory_catalog WHERE id='TEST-CAT'").get().name,'آزمایشی');assert.notEqual(db.prepare("SELECT item_name FROM inventory_items WHERE id='TEST-STOCK'").get().item_name,'نام جدید');
 });
 test('a monthly plan cannot be reduced below its allocated production orders', async () => {
-  setup();user.id='usr-milad-zamani';
+  setup();user.id='usr-milad-zamani';monthlyRole('owner');
   db.exec(`INSERT INTO production_plans(id,plan_code,plan_month,product_name,target_count,start_date,due_date,created_by_user_id,created_by_name)
     VALUES('TEST-PLAN','TEST-PLAN','1405/06','آزمایشی',100,'1405/06/01','1405/06/31','RELEASE-TEST','آزمایشی');
     INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,created_by_user_id,created_by_name)
@@ -1160,13 +1188,23 @@ test('cancelled delivery cannot arrive late; recovery cancellation uses approve 
 
 
 async function purchaseFixture(){
- setup();stock();user.id='usr-milad-zamani';const api=await route('purchase-requests');await api.GET(new Request('http://localhost/api/test'));
+ setup();stock();user.id='usr-milad-zamani';purchaseRole('decision');const api=await route('purchase-requests');await api.GET(new Request('http://localhost/api/test'));
  // Mobile is already provided by the canonical versioned migrations.
  db.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('TEST-MANAGER','stage.manager','مدیر آزمایشی','مدیر تولید')");
  db.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('PUR-TEST-C','PUR-TEST-C','آزمایشی','کیلوگرم');UPDATE inventory_items SET catalog_item_id='PUR-TEST-C' WHERE id='TEST-STOCK'");
  const payload={action:'create',notes:'آزمایش',items:[{catalogItemId:'PUR-TEST-C',itemName:'آزمایشی',quantity:4,unit:'کیلوگرم',warehouseId:'TEST-RAW',supplierName:'',description:'',attachmentData:'r2:attachments/purchase/fixture',attachmentName:'مشخصات.txt'}]};
  return {api,payload};
 }
+test('purchase decision follows the granted role, not the account identifier',async()=>{
+ const {api,payload}=await purchaseFixture(),id=(await(await post(api,payload)).json()).documentId;
+ user.id='usr-milad-zamani';purchaseRole('requester');
+ const before=db.prepare('SELECT total_changes() n').get().n;
+ assert.equal((await post(api,{action:'approve',id})).status,403);
+ assert.equal(db.prepare('SELECT total_changes() n').get().n,before);
+ user.id='ANOTHER-ROLE-HOLDER';purchaseRole('decision');
+ const approved=await post(api,{action:'approve',id});assert.equal(approved.status,200,await approved.clone().text());
+ assert.equal(db.prepare('SELECT status FROM purchase_requests WHERE id=?').get(id).status,'approved');
+});
 test('purchase review preserves edit, later approval, history and attachments without early SMS, stock or finance',async()=>{
  const {api,payload}=await purchaseFixture();
  db.prepare("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-saghian','saghian','Buyer','خرید')").run();
@@ -1189,23 +1227,23 @@ test('purchase review preserves edit, later approval, history and attachments wi
  assert.equal(financeSnapshot(),financeBefore);
 });
 test('purchase review allows later rejection and remains visible to manager and its requester only',async()=>{
- const {api,payload}=await purchaseFixture();user.id='REQUESTER';const id=(await(await post(api,payload)).json()).documentId;user.id='usr-milad-zamani';
+ const {api,payload}=await purchaseFixture();user.id='REQUESTER';purchaseRole('requester');const id=(await(await post(api,payload)).json()).documentId;user.id='usr-milad-zamani';purchaseRole('decision');
  assert.equal((await post(api,{action:'under-review',id})).status,200);
  assert.ok((await(await api.GET(new Request('http://localhost/api/purchase-requests'))).json()).requests.some(row=>row.id===id&&row.status==='under_review'));
- globalThis.__releaseTest.denied.add('purchase:edit');globalThis.__releaseTest.denied.add('purchase:approve');user.id='REQUESTER';
+ globalThis.__releaseTest.denied.add('purchase:edit');globalThis.__releaseTest.denied.add('purchase:approve');user.id='REQUESTER';purchaseRole('requester');
  assert.ok((await(await api.GET(new Request('http://localhost/api/purchase-requests'))).json()).requests.some(row=>row.id===id&&row.status==='under_review'));
- for(const actor of ['OTHER','usr-saghian','usr-ghavamzadeh']){user.id=actor;globalThis.__releaseTest.buyer=actor==='usr-saghian';globalThis.__releaseTest.receiver=actor==='usr-ghavamzadeh';assert.equal((await(await api.GET(new Request('http://localhost/api/purchase-requests'))).json()).requests.some(row=>row.id===id),false);}
- globalThis.__releaseTest.denied.clear();user.id='usr-milad-zamani';assert.equal((await post(api,{action:'reject',id,approvalComment:'پس از بررسی رد شد'})).status,200);
+ for(const actor of ['OTHER','usr-saghian','usr-ghavamzadeh']){user.id=actor;purchaseRole(actor==='usr-saghian'?'buy':actor==='usr-ghavamzadeh'?'receive':'requester');globalThis.__releaseTest.buyer=actor==='usr-saghian';globalThis.__releaseTest.receiver=actor==='usr-ghavamzadeh';assert.equal((await(await api.GET(new Request('http://localhost/api/purchase-requests'))).json()).requests.some(row=>row.id===id),false);}
+ globalThis.__releaseTest.denied.clear();user.id='usr-milad-zamani';purchaseRole('decision');assert.equal((await post(api,{action:'reject',id,approvalComment:'پس از بررسی رد شد'})).status,200);
  assert.equal(db.prepare('SELECT status FROM purchase_requests WHERE id=?').get(id).status,'rejected');
 });
-test('purchase review is account and grant bound and never opens buyer or receiver actions before approval',async()=>{
+test('purchase review requires the decision grant and never opens buyer or receiver actions before approval',async()=>{
  const {api,payload}=await purchaseFixture(),id=(await(await post(api,payload)).json()).documentId;
- for(const actor of ['OTHER','usr-saghian','usr-ghavamzadeh']){user.id=actor;assert.equal((await post(api,{action:'under-review',id})).status,403);}
- user.id='usr-milad-zamani';globalThis.__releaseTest.denied.add('purchase:approve');assert.equal((await post(api,{action:'under-review',id})).status,403);globalThis.__releaseTest.denied.clear();
+ for(const actor of ['OTHER','usr-saghian','usr-ghavamzadeh']){user.id=actor;purchaseRole(actor==='usr-saghian'?'buy':actor==='usr-ghavamzadeh'?'receive':'requester');assert.equal((await post(api,{action:'under-review',id})).status,403);}
+ user.id='usr-milad-zamani';purchaseRole('decision');globalThis.__releaseTest.denied.add('purchase:decision:view');assert.equal((await post(api,{action:'under-review',id})).status,403);globalThis.__releaseTest.denied.clear();
  assert.equal((await post(api,{action:'under-review',id})).status,200);
- user.id='OTHER';assert.equal((await post(api,{...payload,action:'edit-request',id})).status,403);
- for(const actor of ['usr-saghian','usr-ghavamzadeh']){user.id=actor;globalThis.__releaseTest.buyer=actor==='usr-saghian';globalThis.__releaseTest.receiver=actor==='usr-ghavamzadeh';for(const action of ['edit-request','approve','reject','under-review'])assert.equal((await post(api,{...payload,action,id})).status,403);assert.equal((await post(api,{action:actor==='usr-saghian'?'start-purchase':'mark-received',id})).status,409);}
- user.id='usr-milad-zamani';for(const status of ['approved','purchasing','purchased','received','rejected']){db.prepare('UPDATE purchase_requests SET status=? WHERE id=?').run(status,id);assert.equal((await post(api,{action:'under-review',id})).status,409,status);}
+ user.id='OTHER';purchaseRole('requester');assert.equal((await post(api,{...payload,action:'edit-request',id})).status,403);
+ for(const actor of ['usr-saghian','usr-ghavamzadeh']){user.id=actor;purchaseRole(actor==='usr-saghian'?'buy':actor==='usr-ghavamzadeh'?'receive':'requester');globalThis.__releaseTest.buyer=actor==='usr-saghian';globalThis.__releaseTest.receiver=actor==='usr-ghavamzadeh';for(const action of ['edit-request','approve','reject','under-review'])assert.equal((await post(api,{...payload,action,id})).status,403);db.prepare('UPDATE purchase_requests SET requested_by_user_id=? WHERE id=?').run(actor,id);assert.equal((await post(api,{action:actor==='usr-saghian'?'start-purchase':'mark-received',id})).status,409);}
+ user.id='usr-milad-zamani';purchaseRole('decision');for(const status of ['approved','purchasing','purchased','received','rejected']){db.prepare('UPDATE purchase_requests SET status=? WHERE id=?').run(status,id);assert.equal((await post(api,{action:'under-review',id})).status,409,status);}
 });
 test('purchase review and later decisions reject stale concurrent updates with one committed winner',async()=>{
  for(const pair of [['under-review','approve'],['approve','reject']]){
@@ -1219,7 +1257,7 @@ test('purchase review and later decisions reject stale concurrent updates with o
 test('purchase review recovery is allowed only to the manager and cannot commit after cancellation',async()=>{
  const {api,payload}=await purchaseFixture(),id=(await(await post(api,payload)).json()).documentId,recovery=await route('operation-requests');
  const body={action:'under-review',id},identity={scope:'purchase:under-review',requestKey:crypto.randomUUID(),payloadHash:await payloadHash(body)};
- user.id='OTHER';assert.equal((await post(recovery,identity)).status,403);user.id='usr-milad-zamani';
+ user.id='OTHER';purchaseRole('requester');assert.equal((await post(recovery,identity)).status,403);user.id='usr-milad-zamani';purchaseRole('decision');
  assert.equal((await post(recovery,identity)).status,200);assert.equal((await post(api,body,identity.requestKey)).headers.get('Idempotency-Status'),'cancelled');
  assert.equal(db.prepare('SELECT status FROM purchase_requests WHERE id=?').get(id).status,'pending');
 });
@@ -1240,6 +1278,7 @@ test('purchase notification target loads an older authorized request without the
  const notices=(await(await notificationApi.GET(new Request('http://localhost/api/notifications'))).json()).notifications;
  assert.equal(notices.find(notice=>notice.id==='NOTICE-OLD')?.targetRecordId,oldId);
  globalThis.__releaseTest.denied.add('purchase:edit');globalThis.__releaseTest.denied.add('purchase:approve');
+ purchaseRole('requester');
  db.prepare('UPDATE purchase_requests SET requested_by_user_id=? WHERE id=?').run('OTHER-USER',oldId);
  const denied=(await(await api.GET(new Request(`http://localhost/api/purchase-requests?requestId=${encodeURIComponent(oldId)}`))).json()).requests;
  assert.equal(denied.length,0);
@@ -1302,7 +1341,7 @@ test('buyer starts purchasing once, preserves audit, then completes without rece
  const {api,payload}=await purchaseFixture(),id=(await(await post(api,payload)).json()).documentId;
  await post(api,{action:'approve',id});
  assert.equal((await post(api,{action:'start-purchase',id})).status,403);
- globalThis.__releaseTest.buyer=true;user.id='usr-saghian';
+ globalThis.__releaseTest.buyer=true;user.id='usr-saghian';purchaseRole('buy');
  assert.equal((await post(api,{action:'mark-purchased',id})).status,409);
  const key=crypto.randomUUID(),body={action:'start-purchase',id};
  assert.equal((await post(api,body,key)).status,200);
@@ -1317,8 +1356,8 @@ test('buyer starts purchasing once, preserves audit, then completes without rece
 
 test('purchase receipt applies quantities once, preserves units and Lot, and replays after status changed',async()=>{
  const {api,payload}=await purchaseFixture(),id=(await(await post(api,payload)).json()).documentId;
- assert.equal((await post(api,{action:'approve',id})).status,200);globalThis.__releaseTest.buyer=true;user.id='usr-saghian';await post(api,{action:'start-purchase',id});
- assert.equal((await post(api,{action:'mark-purchased',id})).status,200);globalThis.__releaseTest.receiver=true;user.id='usr-ghavamzadeh';
+ assert.equal((await post(api,{action:'approve',id})).status,200);globalThis.__releaseTest.buyer=true;user.id='usr-saghian';purchaseRole('buy');await post(api,{action:'start-purchase',id});
+ assert.equal((await post(api,{action:'mark-purchased',id})).status,200);globalThis.__releaseTest.receiver=true;user.id='usr-ghavamzadeh';purchaseRole('receive');
  const body={action:'mark-received',id,lots:{0:'LOT-TEST'}},key=crypto.randomUUID();
  const results=await Promise.all([post(api,body,key),post(api,body,key)]);for(const response of results)assert.equal(response.status,200,await response.clone().text());
  const item=db.prepare("SELECT current_qty q,unit,lot_number lot FROM inventory_items WHERE lot_number='LOT-TEST'").get();assert.deepEqual({...item},{q:4,unit:'کیلوگرم',lot:'LOT-TEST'});
@@ -1329,7 +1368,7 @@ test('purchase receipt applies quantities once, preserves units and Lot, and rep
 });
 test('purchase receipt rejects an incompatible unit instead of overwriting warehouse units',async()=>{
  const {api,payload}=await purchaseFixture(),id=(await(await post(api,payload)).json()).documentId;
- await post(api,{action:'approve',id});globalThis.__releaseTest.buyer=true;user.id='usr-saghian';await post(api,{action:'start-purchase',id});await post(api,{action:'mark-purchased',id});globalThis.__releaseTest.receiver=true;user.id='usr-ghavamzadeh';
+ await post(api,{action:'approve',id});globalThis.__releaseTest.buyer=true;user.id='usr-saghian';purchaseRole('buy');await post(api,{action:'start-purchase',id});await post(api,{action:'mark-purchased',id});globalThis.__releaseTest.receiver=true;user.id='usr-ghavamzadeh';purchaseRole('receive');
  db.exec("UPDATE inventory_items SET lot_number='LOT-TEST',unit='عدد' WHERE id='TEST-STOCK'");
  assert.equal((await post(api,{action:'mark-received',id,lots:{0:'LOT-TEST'}})).status,409);
  assert.deepEqual({...db.prepare("SELECT current_qty q,unit FROM inventory_items WHERE id='TEST-STOCK'").get()},{q:100,unit:'عدد'});
@@ -1360,7 +1399,7 @@ test('purchase files follow the request scope and preserve Persian download name
  globalThis.__releaseTest.files={get:async()=>({body:new TextEncoder().encode('test attachment'),customMetadata:{kind:'purchase',ownerUserId:'UPLOADER',originalName:'مشخصات خرید.txt'},writeHttpMetadata:headers=>headers.set('Content-Type','text/plain')})};
  const files=await route('files');const get=()=>files.GET(new Request('http://localhost/api/files?'+new URLSearchParams({key})));
  let response=await get();assert.equal(response.status,200);assert.equal(await response.text(),'test attachment');assert.match(response.headers.get('Content-Disposition'),/filename\*=UTF-8/);
- globalThis.__releaseTest.denied.add('purchase:edit');globalThis.__releaseTest.denied.add('purchase:approve');globalThis.__releaseTest.buyer=true;user.id='usr-saghian';
+ globalThis.__releaseTest.denied.add('purchase:edit');globalThis.__releaseTest.denied.add('purchase:approve');globalThis.__releaseTest.buyer=true;user.id='usr-saghian';purchaseRole('buy');
  assert.equal((await get()).status,403);db.prepare("UPDATE purchase_requests SET status='approved' WHERE id=?").run(id);assert.equal((await get()).status,200);
  assert.equal((await post(api,{action:'start-purchase',id})).status,200);assert.equal((await get()).status,200);
  globalThis.__releaseTest.buyer=false;db.prepare("UPDATE purchase_requests SET requested_by_user_id='SOMEONE-ELSE' WHERE id=?").run(id);assert.equal((await get()).status,403);
@@ -1604,11 +1643,11 @@ test('payroll prorates agreed monthly salary by the Jalali month and adds servic
 });
 
 
-test('purchase actions enforce fixed accounts despite broad role grants and never write on denial',async()=>{
+test('purchase stages enforce explicit role grants and never write on denial',async()=>{
  const {api,payload}=await purchaseFixture();
  const id=(await(await post(api,payload)).json()).documentId;
  for(const actor of ['usr-abdoli','usr-saghian','usr-ghavamzadeh','usr-milad-zamani']) {
-  user.id=actor;
+  user.id=actor;purchaseRole(actor==='usr-milad-zamani'?'decision':actor==='usr-saghian'?'buy':actor==='usr-ghavamzadeh'?'receive':'requester');
   const deniedActions=actor==='usr-milad-zamani'?['start-purchase','mark-purchased','mark-received']:actor==='usr-saghian'?['edit-request','approve','reject','mark-received']:actor==='usr-ghavamzadeh'?['edit-request','approve','reject','start-purchase','mark-purchased']:['approve','reject','start-purchase','mark-purchased','mark-received'];
   for(const action of deniedActions){
    const before=db.prepare('SELECT total_changes() n').get().n;
@@ -1617,7 +1656,7 @@ test('purchase actions enforce fixed accounts despite broad role grants and neve
   }
  }
  db.exec('DELETE FROM user_notifications');
- user.id='usr-abdoli';
+ user.id='usr-abdoli';purchaseRole('requester');
  const notices=await route('notifications');
  assert.equal((await(await notices.GET(new Request('http://localhost/api/notifications'))).json()).notifications.length,0);
 });
@@ -1625,7 +1664,7 @@ test('purchase actions enforce fixed accounts despite broad role grants and neve
 
 test('all requesters including buyer and warehouse keeper can create and see their own pending purchase without gaining approvals',async()=>{
  for(const actor of ['usr-ghavamzadeh','usr-saghian','usr-karimi','usr-yazdan','usr-abdoli','FUTURE-USER']){
-  const {api,payload}=await purchaseFixture();user.id=actor;
+  const {api,payload}=await purchaseFixture();user.id=actor;purchaseRole(actor==='usr-milad-zamani'?'decision':actor==='usr-saghian'?'buy':actor==='usr-ghavamzadeh'?'receive':'requester');
   globalThis.__releaseTest.buyer=actor==='usr-saghian';globalThis.__releaseTest.receiver=actor==='usr-ghavamzadeh';
   globalThis.__releaseTest.denied.add('purchase:edit');globalThis.__releaseTest.denied.add('purchase:approve');
   db.prepare("INSERT INTO purchase_requests(id,request_no,subject,status,requested_by_user_id,requested_by_name) VALUES('OTHER-PENDING','OTHER-PENDING','Other pending','pending','OTHER','Other')").run();
@@ -1647,20 +1686,20 @@ test('all requesters including buyer and warehouse keeper can create and see the
  }
 });
 
-test('self-request by purchasing and receiving accounts follows only Zamani approval, Saghian purchase and Ghavamzadeh receipt',async()=>{
+test('self-request uses decision, buyer and receiver role grants in sequence',async()=>{
  for(const requester of ['usr-ghavamzadeh','usr-saghian']){
-  const {api,payload}=await purchaseFixture();user.id=requester;
+  const {api,payload}=await purchaseFixture();user.id=requester;purchaseRole(requester==='usr-saghian'?'buy':'receive');
   globalThis.__releaseTest.buyer=requester==='usr-saghian';globalThis.__releaseTest.receiver=requester==='usr-ghavamzadeh';
   const created=await post(api,payload),id=(await created.json()).documentId;assert.equal(created.status,201);
   assert.equal((await post(api,{action:'approve',id})).status,403);
-  user.id='usr-milad-zamani';globalThis.__releaseTest.buyer=false;globalThis.__releaseTest.receiver=false;
+  user.id='usr-milad-zamani';purchaseRole('decision');globalThis.__releaseTest.buyer=false;globalThis.__releaseTest.receiver=false;
   assert.equal((await post(api,{action:'approve',id})).status,200);
   assert.equal((await post(api,{action:'start-purchase',id})).status,403);
-  user.id='usr-saghian';globalThis.__releaseTest.buyer=true;
+  user.id='usr-saghian';purchaseRole('buy');globalThis.__releaseTest.buyer=true;
   assert.equal((await post(api,{action:'start-purchase',id})).status,200);
   assert.equal((await post(api,{action:'mark-purchased',id})).status,200);
   assert.equal((await post(api,{action:'mark-received',id,lots:{0:'LOT-REQUEST'}})).status,403);
-  user.id='usr-ghavamzadeh';globalThis.__releaseTest.buyer=false;globalThis.__releaseTest.receiver=true;
+  user.id='usr-ghavamzadeh';purchaseRole('receive');globalThis.__releaseTest.buyer=false;globalThis.__releaseTest.receiver=true;
   assert.equal((await post(api,{action:'mark-received',id,lots:{0:'LOT-REQUEST'}})).status,200);
   assert.equal(db.prepare('SELECT status FROM purchase_requests WHERE id=?').get(id).status,'received');
   assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,1);
@@ -1670,7 +1709,7 @@ test('self-request by purchasing and receiving accounts follows only Zamani appr
 
 test('buyer and keeper can recover and cancel their own creation while other workflow actions stay denied',async()=>{
  for(const actor of ['usr-saghian','usr-ghavamzadeh']){
-  const {api,payload}=await purchaseFixture();user.id=actor;
+  const {api,payload}=await purchaseFixture();user.id=actor;purchaseRole(actor==='usr-milad-zamani'?'decision':actor==='usr-saghian'?'buy':actor==='usr-ghavamzadeh'?'receive':'requester');
   globalThis.__releaseTest.buyer=actor==='usr-saghian';globalThis.__releaseTest.receiver=actor==='usr-ghavamzadeh';
   const recovery=await route('operation-requests'),identity={scope:'purchase:create',requestKey:crypto.randomUUID(),payloadHash:await payloadHash(payload)};
   assert.equal((await(await checkReceipt(recovery,identity)).json()).operation.status,'unknown');
@@ -1884,7 +1923,7 @@ test('order closing requires linked real production and resolved supply, audits 
 });
 
 test('plan progress sums the full linked history beyond display limits without borrowing another plan output',async()=>{
- setup();user.id='usr-milad-zamani';db.exec(`INSERT INTO production_plans(id,plan_code,plan_month,product_name,target_count,start_date,due_date,created_by_user_id,created_by_name)
+ setup();user.id='usr-milad-zamani';monthlyRole('owner');db.exec(`INSERT INTO production_plans(id,plan_code,plan_month,product_name,target_count,start_date,due_date,created_by_user_id,created_by_name)
  VALUES('SUM-P','SUM-P','مهر 1405','آزمایشی',144,'1405/07/01','1405/07/25','RELEASE-TEST','آزمایشی')`);
  const ins=db.prepare(`INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,product_name,work_date,created_by_user_id,created_by_name,accepted_count,repaired_count,scrap_count) VALUES(?,'production',?,'','','آزمایشی','1405/07/01','RELEASE-TEST','آزمایشی',1,1,1)`);
  for(let n=0;n<320;n++)ins.run('SUM-'+n,'SUM-P');ins.run('UNLINKED','');
