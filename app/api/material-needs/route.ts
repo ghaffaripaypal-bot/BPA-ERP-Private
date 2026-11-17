@@ -19,6 +19,8 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     await requireRolePermission(user, "material-needs", "view");
     const d1 = getRuntimeD1();
+    const estimateRevision=await d1.prepare('SELECT (SELECT revision FROM production_supply_revision WHERE id=1) supply,(SELECT revision FROM operation_revision WHERE id=1) operation').first<{supply:number;operation:number}>();
+    if(!Number.isInteger(estimateRevision?.supply)||!Number.isInteger(estimateRevision?.operation))throw Error('PRODUCTION_RESERVATION_CONFLICT');
     const parentPlanVisible = canReadMonthlyPlan(user);
     const managesOrders=parentPlanVisible&&isProductionPlanner(user);
     const bomColumns = await d1.prepare("PRAGMA table_info(bom_lines)").all<{name:string}>();
@@ -50,13 +52,12 @@ export async function GET(request: Request) {
     const completeStockScope=true;
     const canDraftInjection=permissionAllows(user,'injection-plan','record')&&permissionAllows(user,injectionWorkflowScopes.shortage)&&
       completeStockScope;
-    const estimateRevision=await d1.prepare('SELECT (SELECT revision FROM production_supply_revision WHERE id=1) supply,(SELECT revision FROM operation_revision WHERE id=1) operation').first<{supply:number;operation:number}>();
     const supplyProjection=await productionSupplyProjection(d1,{stockScope:'all-active'});
     const injectionEligibility=await readInjectionEligibility(d1);
     const injectionMaterialEstimates=await readInjectionMaterialEstimates(d1,supplyProjection,injectionEligibility,reservationStock);
+    const purchaseOrders=await decoratePurchaseSupply(d1,supplyProjection.orders,await purchaseReadScope(user,'p'));
     const estimateAfter=await d1.prepare('SELECT (SELECT revision FROM production_supply_revision WHERE id=1) supply,(SELECT revision FROM operation_revision WHERE id=1) operation').first<{supply:number;operation:number}>();
     if(estimateRevision?.supply!==estimateAfter?.supply||estimateRevision?.operation!==estimateAfter?.operation)throw Error('PRODUCTION_RESERVATION_CONFLICT');
-    const purchaseOrders=await decoratePurchaseSupply(d1,supplyProjection.orders,await purchaseReadScope(user,'p'));
     const authorizedPlanMonths = new Map(plans.results.map(plan=>[plan.id,plan.planMonth]));
     return Response.json({ parentPlanVisible,actorId:user.id, issuedOrders,injectionMaterialEstimates,supplyOrders:purchaseOrders.map(({allocations,dueDate,manualPriority,priorityRevision,...row}:any)=>({...row,...(parentPlanVisible?{dueDate,manualPriority,priorityRevision,planMonth:authorizedPlanMonths.get(row.planId)}:{}),lines:row.lines.map((line:any)=>({...maskUncertainSupply(line,!completeStockScope||row.unresolvedPreproduction),injection:injectionEligibility.get(line.catalogItemId)||{status:'unmapped',molds:[],reason:'هویت کاتالوگ قطعه پیدا نشد.'}}))})),supplyIssues:supplyProjection.issues,canReserve:false,canCancelOrder:managesOrders&&await hasRolePermission(user,'work-orders','record')&&await hasRolePermission(user,'work-orders','delete'),canEditPriority:managesOrders&&await hasRolePermission(user,'work-orders','edit'),canDraftInjection, plans: plans.results.filter(plan=>plan.status==="active"), products: products.results, revisions: revisions.results,
       lines: lines.results, items: items.results.map(({id,warehouseId,catalogItemId,itemName,unit,lotNumber,currentQty})=>({id,warehouseId,catalogItemId,itemName,unit,lotNumber,currentQty})),

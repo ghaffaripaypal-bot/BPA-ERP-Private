@@ -20,7 +20,7 @@ async function minimumProductionLimits(db,excludeRequest=''){
    const shortage=exactQuantitySum(projection.orders.flatMap(order=>order.lines.filter(line=>line.catalogItemId===item.catalogItemId&&line.unit===item.unit).map(line=>line.shortage)));
    const covered=await purchaseGlobalCoverageState(db,item.catalogItemId,item.unit,excludeRequest),remaining=exactQuantityDifference(shortage,covered.covered);
    limits.set(key,compareExactQuantity(remaining,0)>0?purchaseShortageOrderQuantity(Number(remaining),item.unit):0);
-  }catch{limits.set(key,0);}
+  }catch{limits.set(key,null);}
  }
  return limits;
 }
@@ -35,11 +35,13 @@ export async function decoratePurchaseSupply(db,orders,purchaseScope={sql:'0',ar
  const installed=await purchaseSourceInstalled(db),coverageReady=installed&&await purchaseCoverageInstalled(db),claims=installed?await all(db,`SELECT c.catalog_item_id,c.unit,c.order_id,c.line_id,c.active,p.id,p.request_no,CASE WHEN (${purchaseScope.sql}) THEN 1 ELSE 0 END visible FROM purchase_shortage_claims c JOIN purchase_requests p ON p.id=c.request_id ${coverageReady?'LEFT JOIN purchase_shortage_coverage q USING(request_id,line_id,order_id)':''} WHERE ${coverageReady?"p.status<>'rejected' AND (c.active=1 OR q.quantity_text IS NOT NULL)":'c.active=1'}`, ...purchaseScope.args):[];
  const coverage=coverageReady?await purchaseCoverageRows(db):null;
  const minimumLimits=await minimumProductionLimits(db);
+ const uncertainItems=new Set((coverage||[]).filter(c=>c.relocationUncertain).map(c=>JSON.stringify([c.catalog_item_id,c.unit])));
  return orders.map(order=>({...order,lines:order.lines.map(line=>{
   const positive=Number(line.shortage)>0,known=Boolean(line.catalogItemId&&line.itemCode&&line.unit)&&!line.stockUncertain&&!order.unresolvedPreproduction,mold=isMolded(line.itemCode);
   const matches=claims.filter(c=>c.catalog_item_id===line.catalogItemId&&c.unit===line.unit&&c.order_id===order.id&&(c.active===1||coverage?.some(q=>q.request_id===c.id&&q.line_id===c.line_id&&q.order_id===c.order_id&&q.quantity_text!=null&&compareExactQuantity(remainingPurchaseCoverage(q.quantity_text,q.eligible_received_quantity_text??q.received_quantity_text),0)>0)));
   const available=coverage?uncoveredPurchaseQuantity(line.shortage,coverage.filter(c=>c.catalog_item_id===line.catalogItemId&&c.unit===line.unit&&c.order_id===order.id)):{remaining:matches.length?'0':String(line.shortage),legacyBlocked:matches.length>0};
-  return {...line,purchaseGlobalUncoveredQuantity:minimumLimits.get(JSON.stringify([line.catalogItemId,line.unit])),purchaseUncoveredQuantity:Number(available.remaining),purchaseCoverageLegacyBlocked:available.legacyBlocked,purchaseEligible:positive&&known&&!mold,purchaseReason:mold?'این قطعه مسیر قالبِ مرجع دارد؛ از پیشنهاد تزریق استفاده کنید.':!positive?'کسری مثبت ندارد.':!known?'هویت یا واحد مرجع معتبر نیست.':'',openPurchases:matches.map(c=>c.visible?{requestId:c.id,requestNo:c.request_no}:{blocked:true})};
+  const key=JSON.stringify([line.catalogItemId,line.unit]),uncertain=Boolean(available.relocationUncertain||uncertainItems.has(key)||minimumLimits.get(key)===null);
+  return {...line,purchaseGlobalUncoveredQuantity:uncertain?null:minimumLimits.get(key),purchaseUncoveredQuantity:uncertain?null:Number(available.remaining),purchaseCoverageUncertain:uncertain,purchaseCoverageLegacyBlocked:available.legacyBlocked,purchaseEligible:positive&&known&&!mold&&!uncertain,purchaseReason:uncertain?'پوشش خرید قابل تأیید نیست؛ ردیابی رسید و درخواست‌ها باید بررسی شود.':mold?'این قطعه مسیر قالبِ مرجع دارد؛ از پیشنهاد تزریق استفاده کنید.':!positive?'کسری مثبت ندارد.':!known?'هویت یا واحد مرجع معتبر نیست.':'',openPurchases:matches.map(c=>c.visible?{requestId:c.id,requestNo:c.request_no}:{blocked:true})};
  })}));
 }
 export function readPurchaseSourceType(payload,currentType=''){
@@ -75,6 +77,7 @@ export async function purchaseSourceStatements(db,{id,items,sourceType,user,mana
    shortage+=line.shortage;orderReferences.push({id:order.id,orderCode:order.orderCode});
    const relevant=coverage.filter(c=>c.catalog_item_id===item.catalogItemId&&c.unit===item.unit&&c.order_id===order.id);
    const available=uncoveredPurchaseQuantity(line.shortage,relevant);
+   if(available.relocationUncertain)failure('ردیابی انتقال رسید از انبار خارج از محدوده نامشخص است؛ پوشش خرید باید بررسی شود.');
    ss.push(purchaseCoverageSnapshotGuard(db,item.catalogItemId,item.unit,order.id,id,relevant));
    if(available.legacyBlocked)failure('پوشش درخواست قدیمی تفکیک دستور ندارد؛ ابتدا مبنای همان درخواست را تعیین تکلیف کنید.');
    slots.push({orderId:order.id,remaining:purchaseShortageOrderQuantity(available.remaining,item.unit)});
@@ -150,6 +153,7 @@ export async function refreshPurchaseSourceDraft(db,request,user,manager,lineIds
    if(!claim||!order||order.bomRevisionId!==claim.bom_revision_id||!line||line.stockUncertain||order.unresolvedPreproduction||!(line.shortage>0)||isMolded(line.itemCode))failure('دستور، نسخهٔ BOM، واحد یا کسری مثبت این ارجاع تغییر کرده است؛ ردیف نامعتبر را حذف یا درخواست را تعیین تکلیف کنید.');
 
    const available=uncoveredPurchaseQuantity(line.shortage,otherCoverage.filter(c=>c.catalog_item_id===item.catalogItemId&&c.unit===item.unit&&c.order_id===orderId));
+   if(available.relocationUncertain)failure('ردیابی انتقال رسید از انبار خارج از محدوده نامشخص است؛ پوشش خرید باید بررسی شود.');
    orderCoverage.push({orderId,remainingQuantity:purchaseShortageOrderQuantity(Number(available.remaining),item.unit)});
    shortage+=line.shortage;refs.push({id:order.id,orderCode:order.orderCode});
   }

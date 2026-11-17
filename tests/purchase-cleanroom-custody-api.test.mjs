@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync,readdirSync} from 'node:fs';
 import ts from 'typescript';
+import {productionSupplyProjection} from '../app/lib/production-supply.mjs';
+import {decoratePurchaseSupply} from '../app/lib/purchase-shortage-source.mjs';
 const root=new URL('../',import.meta.url),data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');let db,actor,denied='',beforeCommit,batchTail=Promise.resolve();
 const adapter={prepare(sql){let args=[];return{sql,bind(...v){args=v;return this},async first(){return db.prepare(sql).get(...args)||null},async all(){return{results:db.prepare(sql).all(...args)}},async run(){return db.prepare(sql).run(...args)}}},async batch(ss){const prior=batchTail;let release;batchTail=new Promise(r=>{release=r});await prior;try{if(beforeCommit&&ss.some(s=>s.sql.includes('INSERT INTO operation_requests'))){let f=beforeCommit;beforeCommit=null;f()}db.exec('BEGIN');try{let out=[];for(const s of ss)out.push(await (/^\s*(SELECT|PRAGMA)/.test(s.sql)?s.all():s.run()));db.exec('COMMIT');return out}catch(e){db.exec('ROLLBACK');throw e}}finally{release()}}};
 globalThis.__shortagePurchase={adapter,get actor(){return actor},allow:(v,a)=>`${v}:${a}`!==denied};
@@ -25,6 +27,37 @@ const stored=id=>JSON.parse(db.prepare('SELECT items FROM purchase_requests WHER
 async function purchased(items=[{...line,quantity:.3},{...line,catalogItemId:'D',itemName:'دیگر',quantity:2}]){fixture();const doc=await create(items);db.prepare("UPDATE purchase_requests SET status='purchased',buyer_user_id='usr-saghian',buyer_name='mock buyer' WHERE id=?").run(doc.id);actor.id='usr-ghavamzadeh';return doc}
 const receive=(doc,values,key)=>post({action:'mark-received',id:doc.id,receiptLines:stored(doc.id).map((item,i)=>({lineId:item.lineId||`legacy:${i}`,quantity:values[i]??0,lotNumber:'LOT-'+i}))},key);
 const n=t=>db.prepare(`SELECT COUNT(*) n FROM ${t}`).get().n;
+
+test('partial real transfer of a finished-warehouse purchase makes untraceable purchase coverage unknown',async()=>{
+ custodyFixture();db.exec(`UPDATE warehouses SET code='WH-FP',keeper_user_id='usr-ghavamzadeh' WHERE id='W';
+ INSERT INTO products(id,code,name) VALUES('P','BPD-10','تروکار 10 دوقلو');
+ INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES('R1','P',1,'active');
+ INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,unit,quantity) VALUES('L1','R1','قطعه','EC1','عدد','1');
+ INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,created_by_user_id,created_by_name) VALUES('O1','DT1','PLAN','PLAN','تروکار 10 دوقلو','R1',1,'1405/08/01',4,'آزمون','test','test')`);
+ let projection=await productionSupplyProjection(adapter,{stockScope:'all-active'});
+ const source={...line,quantity:2,warehouseId:'W',sourceType:'production_shortage',workOrderIds:['O1'],expectedShortage:4,readRevision:projection.orders[0].readRevision};
+ let response=await post({action:'create',sourceType:'production_shortage',items:[source]});assert.equal(response.status,201,await response.clone().text());const doc=(await response.json()).purchaseRequest;
+ db.prepare("UPDATE purchase_requests SET status='purchased' WHERE id=?").run(doc.id);
+ actor={id:'usr-ghavamzadeh',displayName:'آزمون',roleTitle:'انباردار کل',permissions:[{viewId:'purchase',canView:1,canRecord:1},{viewId:'purchase:receive',canView:1}]};
+ response=await post({action:'mark-received',id:doc.id,receiptLines:[{lineId:stored(doc.id)[0].lineId,quantity:2,lotNumber:'LOT-FP'}]});assert.equal(response.status,200,await response.clone().text());
+ const itemId=db.prepare("SELECT id FROM inventory_items WHERE warehouse_id='W' AND lot_number='LOT-FP'").get().id;
+ response=await genericPost({action:'create',sourceWarehouseId:'W',targetWarehouseId:'RAW',itemId,quantity:1,movementDate:'1405/08/06'});assert.equal(response.status,200,await response.clone().text());const transfer=(await response.json()).documentId;
+ response=await genericPost({action:'dispatch',id:transfer,movementDate:'1405/08/06'});assert.equal(response.status,200,await response.clone().text());
+ response=await genericPost({action:'receive',id:transfer,movementDate:'1405/08/06'});assert.equal(response.status,200,await response.clone().text());
+ db.exec("INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,created_by_user_id,created_by_name) VALUES('O2','DT2','PLAN','PLAN','تروکار 10 دوقلو','R1',1,'1405/08/02',2,'آزمون','test','test')");
+ projection=await productionSupplyProjection(adapter,{stockScope:'all-active'});const decorated=await decoratePurchaseSupply(adapter,projection.orders),order=decorated.find(o=>o.id==='O1'),other=decorated.find(o=>o.id==='O2');
+ assert.equal(order.lines[0].shortage,3);assert.equal(order.lines[0].purchaseUncoveredQuantity,null);assert.equal(order.lines[0].purchaseCoverageUncertain,true);assert.equal(order.lines[0].purchaseEligible,false);
+ assert.equal(other.lines[0].shortage,2);assert.equal(other.lines[0].purchaseUncoveredQuantity,null);assert.equal(other.lines[0].purchaseCoverageUncertain,true);assert.equal(other.lines[0].purchaseEligible,false);
+ actor={id:'usr-milad-zamani',displayName:'مدیر',roleTitle:'مدیر تولید'};
+ response=await post({action:'create',sourceType:'production_shortage',items:[{...source,quantity:1,expectedShortage:3,readRevision:projection.orders[0].readRevision}]});assert.equal(response.status,409,await response.clone().text());
+ actor={id:'usr-ghavamzadeh',displayName:'آزمون',roleTitle:'انباردار کل',permissions:[{viewId:'purchase',canView:1,canRecord:1},{viewId:'purchase:receive',canView:1}]};
+ const rawId=db.prepare("SELECT id FROM inventory_items WHERE warehouse_id='RAW' AND lot_number='LOT-FP'").get().id;
+ response=await genericPost({action:'create',sourceWarehouseId:'RAW',targetWarehouseId:'W',itemId:rawId,quantity:1,movementDate:'1405/08/07'});assert.equal(response.status,200,await response.clone().text());const reverse=(await response.json()).documentId;
+ response=await genericPost({action:'dispatch',id:reverse,movementDate:'1405/08/07'});assert.equal(response.status,200,await response.clone().text());
+ response=await genericPost({action:'receive',id:reverse,movementDate:'1405/08/07'});assert.equal(response.status,200,await response.clone().text());
+ projection=await productionSupplyProjection(adapter,{stockScope:'all-active'});const [returned]=await decoratePurchaseSupply(adapter,projection.orders);
+ assert.equal(returned.lines[0].shortage,4);assert.equal(returned.lines[0].purchaseUncoveredQuantity,null);assert.equal(returned.lines[0].purchaseEligible,false);
+});
 
 function custodyFixture(){fixture();db.exec("INSERT INTO factory_users(id,username,display_name,role_title,pin_hash) VALUES('usr-vahedi','vahedi','واحدی','مسئول انبار کلین‌روم','test');INSERT INTO warehouses(id,code,name,keeper_user_id) VALUES('RAW','WH-RAW','مواد اولیه','usr-ghavamzadeh'),('CLEAN','WH-CLEAN','کلین‌روم','usr-vahedi');");}
 async function cleanPurchased(){custodyFixture();const doc=await create([{...line,warehouseId:'CLEAN',quantity:10}]);db.prepare("UPDATE purchase_requests SET status='purchased' WHERE id=?").run(doc.id);actor.id='usr-ghavamzadeh';actor.roleTitle='انباردار کل';actor.permissions=[{viewId:'purchase',canView:1,canRecord:1},{viewId:'purchase:receive',canView:1}];return doc;}

@@ -6,6 +6,15 @@ import {legacyActualCoverageScopes,purchaseCoverageLineKey} from './purchase-cov
 const fail=(message,status=409)=>{throw new OperationError(message,status)};
 // Must match the all-active factory shortage pool. Finished goods are excluded.
 const eligibleWarehouse=(code,isActive)=>isActive===1&&typeof code==='string'&&code!=='WH-FP';
+async function relocatedOutsideReceipts(db){
+ const rows=(await db.prepare(`SELECT DISTINCT r.request_id,r.request_line_id FROM purchase_receipt_lines r
+  LEFT JOIN warehouses original ON original.id=r.warehouse_id
+  JOIN warehouse_transfers t ON t.item_id=r.inventory_item_id AND t.status='received'
+  LEFT JOIN warehouses target ON target.id=t.target_warehouse_id
+  WHERE (original.id IS NULL OR original.is_active<>1 OR original.code='WH-FP')
+   AND (target.id IS NULL OR target.code<>'WH-FP')`).all()).results;
+ return new Set(rows.map(row=>JSON.stringify([row.request_id,row.request_line_id])));
+}
 export function remainingPurchaseCoverage(quantity,received='0'){
  const value=exactQuantityDifference(quantity,received);if(compareExactQuantity(value,0)<0)fail('پوشش دریافت‌شده از درخواست بیشتر است.');return value;
 }
@@ -62,6 +71,8 @@ export async function purchaseCoverageRows(db,excludeRequest=''){
   }
  }
  await attachEligiblePurchaseCredits(db,rows);
+ const relocated=await relocatedOutsideReceipts(db);
+ for(const row of rows)row.relocationUncertain=relocated.has(JSON.stringify([row.request_id,row.line_id]));
  for(const row of rows.filter(row=>row.quantity_text!=null)){
   const request=await db.prepare('SELECT items FROM purchase_requests WHERE id=?').bind(row.request_id).first();let items;try{items=JSON.parse(request.items)}catch{fail('اقلام خرید قابل خواندن نیست.');}
   const item=items.find(i=>i.lineId===row.line_id);if(item?.actualPurchaseVersion===1)row.quantity_text=String(purchasedOrderQuantity(item,row.order_id,row.quantity_text));
@@ -70,6 +81,7 @@ export async function purchaseCoverageRows(db,excludeRequest=''){
 }
 
 export function uncoveredPurchaseQuantity(shortage,claims){
+ if(claims.some(c=>c.relocationUncertain))return {remaining:null,relocationUncertain:true};
  if(claims.some(c=>c.quantity_text==null))return {remaining:'0',legacyBlocked:true};
  const covered=exactQuantitySum(claims.map(c=>remainingPurchaseCoverage(c.quantity_text,c.eligible_received_quantity_text??c.received_quantity_text)));
  const remaining=exactQuantityDifference(shortage,covered);
@@ -163,10 +175,12 @@ export async function purchaseGlobalCoverageState(db,catalogId,unit,excludeReque
  const fields=['request_id','line_id','order_id','catalog_item_id','unit','bom_revision_id','expected_shortage','read_revision','active','quantity_text','received_quantity_text','request_items','request_status','tracking_version'];
  const query=`SELECT c.request_id,c.line_id,c.order_id,c.catalog_item_id,c.unit,c.bom_revision_id,c.expected_shortage,c.read_revision,c.active,q.quantity_text,q.received_quantity_text,p.items AS request_items,p.status AS request_status,p.receipt_tracking_version AS tracking_version FROM purchase_shortage_claims c JOIN purchase_requests p ON p.id=c.request_id LEFT JOIN purchase_shortage_coverage q USING(request_id,line_id,order_id) WHERE c.catalog_item_id=? AND c.unit=? AND c.request_id<>?`;
  const args=[catalogId,unit,excludeRequest],raw=(await db.prepare(query).bind(...args).all()).results,evidence=JSON.stringify(raw);
+ const relocated=await relocatedOutsideReceipts(db);
+ for(const row of raw)if(relocated.has(JSON.stringify([row.request_id,row.line_id])))fail('ردیابی انتقال رسید از انبار خارج از محدوده نامشخص است؛ پوشش خرید باید بررسی شود.');
  const guard=db.prepare(`SELECT CASE WHEN (SELECT COUNT(*) FROM (${query}))=json_array_length(?) AND NOT EXISTS(${query} EXCEPT SELECT ${fields.map(f=>`json_extract(value,'$.${f}')`).join(',')} FROM json_each(?)) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(...args,evidence,...args,evidence);
  const minimum=await minimumCommitmentState(db,catalogId,unit,excludeRequest);
  let covered='0',transit='0',pending=minimum.pending;
- for(const receipt of minimum.receiptLines)transit=exactQuantitySum([transit,remainingPurchaseCoverage(receipt.quantity_text,await eligiblePhysicalReceiptQuantity(db,receipt))]);
+ for(const receipt of minimum.receiptLines){if(relocated.has(JSON.stringify([receipt.request_id,receipt.request_line_id])))fail('ردیابی انتقال رسید از انبار خارج از محدوده نامشخص است؛ پوشش خرید باید بررسی شود.');transit=exactQuantitySum([transit,remainingPurchaseCoverage(receipt.quantity_text,await eligiblePhysicalReceiptQuantity(db,receipt))]);}
  for(const requestId of [...new Set(raw.map(r=>r.request_id))]){
   const request=await db.prepare('SELECT * FROM purchase_requests WHERE id=?').bind(requestId).first();if(!request||request.status==='rejected')continue;
   let items;try{items=JSON.parse(request.items)}catch{fail('پوشش خرید قابل تأیید نیست؛ مبنای درخواست را بررسی کنید.')}
