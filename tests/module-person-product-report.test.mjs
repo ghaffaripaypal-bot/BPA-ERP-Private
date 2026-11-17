@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {laborProduct, laborProductMatches, performanceParticipants, laborSummary} from '../app/lib/module-labor.mjs';
+import {laborProduct, laborProductMatches, performanceParticipants, laborSummary, laborPeople, formatLaborTime} from '../app/lib/module-labor.mjs';
 
 test('product filter uses recorded support product and never guesses an unknown association',()=>{
  const support={activityType:'support',activityName:'cleaning',productName:'',operationDetails:JSON.stringify({supportWork:{productName:'P1'}})};
@@ -12,11 +12,11 @@ test('product filter uses recorded support product and never guesses an unknown 
 });
 
 test('team labor includes helper hours without duplicating team output or evaluating individual output',()=>{
- const row={id:'R',operatorUserId:'A',operatorName:'main',actualMinutes:600,healthyCount:1250,performanceMinPerHour:10,performanceMaxPerHour:20,helpers:[{personnelId:'B',name:'helper',actualMinutes:450}]};
+ const row={id:'R',operatorPersonnelId:'A',operatorName:'main',actualMinutes:600,healthyCount:1250,performanceMinPerHour:10,performanceMaxPerHour:20,helpers:[{verifiedPersonnelId:'B',name:'helper',actualMinutes:450}]};
  const rows=performanceParticipants([row]);
  assert.deepEqual(rows.map(r=>[r.name,r.hours,r.output,r.result]),[['main',10,1250,'گروهی؛ بدون ارزیابی فردی'],['helper',7.5,null,'گروهی؛ بدون ارزیابی فردی']]);
  assert.equal(rows.reduce((sum,r)=>sum+(r.output??0),0),1250);
- assert.equal(performanceParticipants([row],{person:'helper'})[0].hours,7.5);
+ assert.equal(performanceParticipants([row],{person:'id:B'})[0].hours,7.5);
  const solo=performanceParticipants([{...row,helpers:[],actualMinutes:60,healthyCount:15}])[0];
  assert.equal(solo.result,'داخل بازه');
 });
@@ -36,4 +36,24 @@ test('support activity includes people and time without presenting its count as 
  const row={id:'S',activityType:'support',activityName:'بازکاری',operatorName:'A',actualMinutes:60,healthyCount:50,helpers:[{name:'B',actualMinutes:30}],operationDetails:'{"supportWork":{"productName":"P1"}}'};
  const rows=performanceParticipants([row]);assert.deepEqual(rows.map(r=>r.hours),[1,0.5]);
  assert.ok(rows.every(r=>r.output===null&&r.result==='فعالیت جانبی؛ بدون ارزیابی تولید'));
+});
+
+test('support grouping separates the same activity by explicit product and missing product',()=>{
+ const rows=[['P1',60],['P2',120],['',180]].map(([productName,actualMinutes])=>({activityType:'support',activityName:'تمیزکاری',operatorName:'A',actualMinutes,operationDetails:JSON.stringify({supportWork:{productName}})}));
+ const groups=laborSummary(rows);assert.equal(groups.length,3);
+ assert.deepEqual(Object.fromEntries(groups.map(g=>[g.product,g.hours])),{'P1':1,'P2':2,'محصول نامشخص':3});
+});
+
+test('identity filters disambiguate same names, retain renamed identity and never infer legacy names',()=>{
+ const records=[{id:'1',operatorPersonnelId:'A',operatorName:'همنام',actualMinutes:60,helpers:[{verifiedPersonnelId:'B',name:'همنام',actualMinutes:30}]},{id:'2',operatorPersonnelId:'A',operatorName:'نام قبلی',actualMinutes:120,helpers:[]},{id:'3',operatorUserId:'old-user-id',operatorName:'همنام',actualMinutes:20,helpers:[]}];
+ const options=laborPeople(records);assert.equal(options.length,3);assert.ok(options.find(o=>o.value==='id:A'));assert.ok(options.find(o=>o.value==='id:B'));assert.ok(options.find(o=>o.value==='unknown'));
+ assert.deepEqual(performanceParticipants(records,{person:'id:A'}).map(p=>p.hours),[1,2]);
+ assert.deepEqual(performanceParticipants(records,{person:'id:B'}).map(p=>p.hours),[.5]);
+ assert.equal(performanceParticipants(records,{person:'unknown'}).length,1);
+ assert.equal(performanceParticipants(records,{person:'همنام'}).length,0);
+ assert.equal(laborSummary(records.map(r=>({...r,productName:'P'})))[0].uniquePeople,null,'unknown identities cannot be counted as a specific person');
+});
+
+test('minute-precision time is explicit and never rounds one minute to zero',()=>{
+ assert.equal(formatLaborTime(1),'۰:۰۱');assert.equal(formatLaborTime(450),'۷:۳۰');assert.equal(formatLaborTime(600),'۱۰:۰۰');assert.equal(formatLaborTime(null),'نامشخص');
 });

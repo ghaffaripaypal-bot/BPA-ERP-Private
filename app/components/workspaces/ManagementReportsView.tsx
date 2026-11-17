@@ -114,7 +114,7 @@ import { productionPeriod, periodHasEnded, sameProductionMonth } from "../../lib
 import { containDialogFocus } from "../../lib/dialog-focus.mjs";
 import { cleanroomMatches, validDelivery, deliveryReview } from "../../lib/cleanroom-matching.mjs";
 import { PersonnelPicker } from "../../sections/PersonnelPicker";
-import { helperMinutes, moduleLaborMinutes, moduleParticipants, laborSummary, laborProduct, laborProductMatches, performanceParticipants } from "../../lib/module-labor.mjs";
+import { helperMinutes, moduleLaborMinutes, moduleParticipants, laborSummary, laborProduct, laborProductMatches, performanceParticipants, laborPeople, formatLaborTime } from "../../lib/module-labor.mjs";
 import { definitionRequest } from "../../lib/qc-definition-request.mjs";
 import { displayDigits, reportFilterSummary } from "../../lib/display-format.mjs";
 import {cleanroomProductionQuantity,cleanroomProductionReport,cleanroomReportSheets,cleanroomProductionLot} from '../../lib/cleanroom-production-report.mjs';
@@ -298,9 +298,8 @@ export function ManagementReportsView({
       ].filter(Boolean),
     ),
   ).sort((a, b) => a.localeCompare(b, "fa"));
-  const people = Array.from(
-    new Set(records.flatMap((row) => [row.operatorName,...(row.helpers||[]).map(helper=>helper.name)]).filter(Boolean)),
-  ).sort((a, b) => a.localeCompare(b, "fa"));
+  const people: Array<{value:string;name:string}> = laborPeople(records);
+  const personLabel=people.find(p=>p.value===person)?.name || (person?'فیلتر نامعتبر؛ هیچ شخصی انتخاب نشده':'همه');
   const cleanroomReport=cleanroomProductionReport(workflowRecords,{from:fromDate,to:toDate,product});
   const filteredWorkflow = workflowRecords.filter(
     (row) =>
@@ -339,7 +338,7 @@ export function ManagementReportsView({
   const reportValue=(value:unknown,signed=false)=>(signed?signedChartNumber(value):chartNumber(value))??'نامشخص';
   const reportTotal=(values:unknown[])=>{const known=values.map(chartNumber);return known.some(n=>n===null)?null:known.reduce<number>((sum,n)=>sum+(n??0),0);};
   const materialRemaining=(row:InjectionMaterialRequest)=>{const delivered=chartNumber(row.deliveredKg),consumed=chartNumber(row.consumedKg);return delivered===null||consumed===null?null:Math.max(0,delivered-consumed);};
-  const performanceRows: Array<{row:ModuleRecord;name:string;role:string;key:string;hours:number|null;output:number|null;minimum:number|null;maximum:number|null;result:string;team:boolean;support:boolean}> = performanceParticipants(filteredModules,{person});
+  const performanceRows: Array<{row:ModuleRecord;name:string;role:string;key:string;minutes:number|null;hours:number|null;output:number|null;minimum:number|null;maximum:number|null;result:string;team:boolean;support:boolean}> = performanceParticipants(filteredModules,{person});
   const exportRows = async () => {
     const XLSX = await loadXlsx();
     if(tab==='cleanroom'){
@@ -426,8 +425,8 @@ export function ManagementReportsView({
                 ]
               : tab === "labor"
                 ? [
-                    ["محصول / فعالیت", "دسته", "نفر یکتا", "نفر-ساعت", "تعداد ثبت"],
-                    ...laborRows.map((row) => [row.name, row.kind, row.uniquePeople, row.hours??"نامشخص", row.records]),
+                    ["محصول / فعالیت", "محصول مرتبط", "دسته", "نفر یکتا", "نفر-ساعت", "تعداد ثبت"],
+                    ...laborRows.map((row) => [row.name, row.product, row.kind, row.uniquePeople??"نامشخص", row.hours??"نامشخص", row.records]),
                   ]
                 : tab === "performance"
                 ? [
@@ -487,7 +486,7 @@ export function ManagementReportsView({
       XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['شماره','شرح','وضعیت','تاریخ درخواست'],...openPurchases.map(r=>[r.requestNo,r.subject,reportLabel(r.status),reportTimestamp(r.createdAt)])]),'خرید باز لحظه‌ای');
       XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['تاریخ','انبار','کالا','Lot','نوع','مقدار','واحد'],...movements.filter(r=>inRange(r.movementDate||r.createdAt)).map(r=>[r.movementDate,r.warehouseId,r.itemName,r.lotNumber,r.movementType,r.quantity,r.unit])]),'گردش بازه');
     }
-    XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['دامنه','مقدار'],['گزارش',tabs.find(t=>t.id===tab)?.label||tab],['از تاریخ',fromDate||'همه'],['تا تاریخ',toDate||'همه'],['محصول',tab==='inventory'?'شاخص‌های لحظه‌ای انبار':product||'همه'],['پرسنل',tab==='performance'?person||'همه':'—'],['قطعهٔ مواد (مستقل از محصول)',tab==='injection'?materialPart||'همه':'—'],['زمان دریافت',formatReportInstant(loadedInstant)]]),'دامنه گزارش');
+    XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['دامنه','مقدار'],['گزارش',tabs.find(t=>t.id===tab)?.label||tab],['از تاریخ',fromDate||'همه'],['تا تاریخ',toDate||'همه'],['محصول',tab==='inventory'?'شاخص‌های لحظه‌ای انبار':product||'همه'],['پرسنل',tab==='performance'?personLabel:'—'],['قطعهٔ مواد (مستقل از محصول)',tab==='injection'?materialPart||'همه':'—'],['زمان دریافت',formatReportInstant(loadedInstant)]]),'دامنه گزارش');
     await writeRtlWorkbook(
       workbook,
       `BPA-${tab}-${toJalaliString(new Date()).replaceAll("/", "-")}.xlsx`,
@@ -587,8 +586,9 @@ export function ManagementReportsView({
                 onChange={(event) => {setPerson(event.target.value);updateLocation(tab,fromDate,toDate,product,event.target.value);}}
               >
                 <option value="">همه پرسنل</option>
-                {people.map((name) => (
-                  <option key={name}>{name}</option>
+                {person&&!people.some(p=>p.value===person)&&<option value={person}>فیلتر نامعتبر؛ شخص را دوباره انتخاب کنید</option>}
+                {people.map((entry) => (
+                  <option key={entry.value} value={entry.value}>{entry.name}</option>
                 ))}
               </select>
             </label>
@@ -625,14 +625,14 @@ export function ManagementReportsView({
         <>
           <div className="report-kpis">
             {card("محصول / فعالیت", laborRows.length, "در بازه انتخابی")}
-            {card("نفر-ساعت", laborRows.some(row=>row.minutes===null)?null:Math.round(laborRows.reduce((sum, row) => sum + (row.minutes??0), 0) / 60 * 10) / 10, "جمع زمان اپراتور اصلی و نفرات کمکی")}
+            <article className="panel"><span>نفر-ساعت</span><strong><bdi dir="ltr">{formatLaborTime(laborRows.some(row=>row.minutes===null)?null:laborRows.reduce((sum,row)=>sum+(row.minutes??0),0))}</bdi></strong><small>ساعت:دقیقه؛ جمع زمان اپراتور اصلی و نفرات کمکی</small></article>
             {card("تولید مستقیم", laborRows.filter((row) => row.kind === "تولید مستقیم").length, "محصول دارای ثبت")}
             {card("فعالیت جانبی", laborRows.filter((row) => row.kind === "کار جانبی").length, "نظافت، پلیسه‌گیری و تزریق")}
           </div>
           <article className="panel table-panel">
             <div className="panel-head"><div><h2>نفر-ساعت به تفکیک محصول و فعالیت</h2><p>نفر یکتا تعداد افراد متفاوت در بازه است؛ نام هیچ فردی در این گزارش نمایش داده نمی‌شود. زمان اپراتور اصلی و نفرات کمکی با هم جمع می‌شود؛ تعداد تولید تکرار نمی‌شود. محصول فعالیت جانبی فقط در صورت ثبت صریح لحاظ می‌شود؛ محصول ثبت‌نشده نامشخص است. تزریق فقط نفر-ساعت دارد و خروجی و ضایعات آن از فرم تخصصی تزریق خوانده می‌شود.</p></div></div>
-            <div className="responsive-table"><ReportTable label="نتایج گزارش" chart={{title:"نفر-ساعت محصول و فعالیت",series:["نفر-ساعت"],rows:Object.fromEntries(laborRows.map(row=>[`${row.kind}-${row.name}`,{label:row.name,unit:"نفر-ساعت",values:[row.hours]}]))}}><thead><tr><th>محصول / فعالیت</th><th>دسته</th><th>نفر یکتا</th><th>نفر-ساعت</th><th>تعداد ثبت</th></tr></thead><tbody>
-              {laborRows.length ? laborRows.map((row) => <tr key={`${row.kind}-${row.name}`} data-chart-key={`${row.kind}-${row.name}`}><td><b>{row.name}</b></td><td>{row.kind}</td><td>{reportNumber(row.uniquePeople)}</td><td>{row.hours===null?"نامشخص":row.hours.toLocaleString("fa-IR",{maximumFractionDigits:2})}</td><td>{reportNumber(row.records)}</td></tr>) : <tr><td colSpan={5} className="empty-cell">در بازه انتخابی هنوز ثبت ماژول یا فعالیتی وجود ندارد.</td></tr>}
+            <div className="responsive-table"><ReportTable label="نتایج گزارش" chart={{title:"نفر-ساعت محصول و فعالیت",series:["نفر-ساعت"],rows:Object.fromEntries(laborRows.map(row=>[row.key,{label:`${row.name} · ${row.product}`,unit:"نفر-ساعت",values:[row.hours]}]))}}><thead><tr><th>محصول / فعالیت</th><th>محصول مرتبط</th><th>دسته</th><th>نفر یکتا</th><th>نفر-ساعت (ساعت:دقیقه)</th><th>تعداد ثبت</th></tr></thead><tbody>
+              {laborRows.length ? laborRows.map((row) => <tr key={row.key} data-chart-key={row.key}><td><b>{row.name}</b></td><td>{row.product}</td><td>{row.kind}</td><td>{reportNumber(row.uniquePeople)}</td><td><bdi dir="ltr">{formatLaborTime(row.minutes)}</bdi></td><td>{reportNumber(row.records)}</td></tr>) : <tr><td colSpan={6} className="empty-cell">در بازه انتخابی هنوز ثبت ماژول یا فعالیتی وجود ندارد.</td></tr>}
             </tbody></ReportTable></div>
           </article>
         </>
@@ -937,7 +937,7 @@ export function ManagementReportsView({
                     <th>تاریخ</th>
                     <th>پرسنل / محصول</th>
                     <th>ماژول</th>
-                    <th>ساعت مفید</th>
+                    <th>ساعت مفید (ساعت:دقیقه)</th>
                     <th>خروجی</th>
                     <th>بازهٔ استاندارد</th>
                     <th>نتیجه</th>
@@ -946,7 +946,7 @@ export function ManagementReportsView({
                 </thead>
                 <tbody>
                   {performanceRows.map(
-                    ({ row, name, role, key, hours, output, minimum, maximum, result, team, support }) => (
+                    ({ row, name, role, key, minutes, output, minimum, maximum, result, team, support }) => (
                       <tr key={key} data-chart-key={key}>
                         <td>{displayDigits(row.workDate)}</td>
                         <td>
@@ -957,9 +957,7 @@ export function ManagementReportsView({
                         </td>
                         <td>{support?row.activityName||row.moduleName:row.moduleName}</td>
                         <td>
-                          {hours===null?"نامشخص":hours.toLocaleString("fa-IR", {
-                            maximumFractionDigits: 2,
-                          })}
+                          <bdi dir="ltr">{formatLaborTime(minutes)}</bdi>
                         </td>
                         <td>{output===null&&(team||support)?"—":reportNumber(output)}{team&&output!==null&&<small className="table-subline">خروجی گروه</small>}</td>
                         <td>

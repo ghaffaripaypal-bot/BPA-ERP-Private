@@ -253,10 +253,11 @@ export type ModuleRecord = {
   recordMode?:string;
   revision?:number;editHistory?:string;startTime?:string;endTime?:string;notes?:string;
   operationDetails?: string;
-  helpers?: Array<{ personnelId: string; name: string; startTime: string; endTime: string; downtimeMinutes: number; actualMinutes: number }>;
+  helpers?: Array<{ personnelId: string; verifiedPersonnelId?: string | null; name: string; startTime: string; endTime: string; downtimeMinutes: number; actualMinutes: number }>;
   id: string;
   workDate: string;
   operatorUserId: string;
+  operatorPersonnelId?: string | null;
   operatorName: string;
   shift: string;
   moduleName: string;

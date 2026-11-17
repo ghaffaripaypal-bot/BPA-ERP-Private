@@ -14,11 +14,11 @@ test("helper attendance supports partial shifts and midnight, rejects invalid in
 });
 
 test("labor counts both people once, sums their time, and keeps one production record", () => {
-  const rows = [{ operatorUserId: "A", operatorName: "Test A", productName: "Test product", actualMinutes: 60,
-    helpers: [{ personnelId: "B", name: "Test B", actualMinutes: 30 }] }];
+  const rows = [{ operatorUserId: "A", operatorPersonnelId:"A", operatorName: "Test A", productName: "Test product", actualMinutes: 60,
+    helpers: [{ personnelId: "B", verifiedPersonnelId:"B", name: "Test B", actualMinutes: 30 }] }];
   const summary = laborSummary(rows)[0];
   assert.equal(summary.uniquePeople, 2); assert.equal(summary.hours, 1.5); assert.equal(summary.records, 1);
-  rows.push({ operatorUserId: "B", operatorName: "Test B", productName: "Test product", actualMinutes: 60 });
+  rows.push({ operatorUserId: "B", operatorPersonnelId:"B", operatorName: "Test B", productName: "Test product", actualMinutes: 60 });
   assert.equal(laborSummary(rows)[0].uniquePeople, 2);
   assert.equal(laborSummary(rows)[0].hours, 2.5);
   assert.equal(laborSummary([{ operatorName: "Legacy", productName: "Old", actualMinutes: 60 }])[0].hours, 1);

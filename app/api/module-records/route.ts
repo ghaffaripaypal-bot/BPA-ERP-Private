@@ -403,10 +403,15 @@ export async function GET(request: Request) {
       start_time as startTime, end_time as endTime, downtime_minutes as downtimeMinutes, actual_minutes as actualMinutes
       FROM module_record_helpers WHERE module_record_id IN (SELECT value FROM json_each(?)) ORDER BY created_at, id`)
       .bind(JSON.stringify(records.results.map(record => record.id))).all() : { results: [] };
+    // Old records may contain account IDs or an unlinked name in operator_user_id.
+    // Validate against IDs only: no salary, profile, or inferred name matching.
+    const candidateIds=[...new Set([...records.results.map(record=>String(record.operatorUserId||'')),...helpers.results.map(helper=>String(helper.personnelId||''))].filter(Boolean))];
+    const personnelIds=candidateIds.length?(await d1.prepare('SELECT id FROM personnel WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(candidateIds)).all()).results:[];
+    const verifiedIds=new Set(personnelIds.map(row=>String(row.id)));
     const visibleRecords = await Promise.all(records.results.map(async record => {
       const details = decodeModuleDetails(record.previousModuleReturnDetails);
       let operationDetails=String(record.operationDetails||'{}');try{const operation=JSON.parse(operationDetails);if(operation.forcepsDefect)operation.forcepsDefect={count:operation.forcepsDefect.count};operationDetails=JSON.stringify(operation);}catch{operationDetails='{}';}
-      return { ...record, operationDetails, consumption:await readConsumption(d1,String(record.id)), helpers: helpers.results.filter(helper => helper.recordId === record.id), previousModuleReturnDetails: JSON.stringify(details.returns), wasteRows: details.waste };
+      return { ...record, operatorPersonnelId:verifiedIds.has(String(record.operatorUserId||''))?record.operatorUserId:null, operationDetails, consumption:await readConsumption(d1,String(record.id)), helpers: helpers.results.filter(helper => helper.recordId === record.id).map(helper=>({...helper,verifiedPersonnelId:verifiedIds.has(String(helper.personnelId||''))?helper.personnelId:null})), previousModuleReturnDetails: JSON.stringify(details.returns), wasteRows: details.waste };
     }));
     const reportOnly=new URL(request.url).searchParams.get('report')==='1';
     return Response.json({nextCursor,records:reportOnly?reportWireRows(visibleRecords,['createdAt','supervisorReviewAt']).map(record=>({...record,consumption:record.consumption?{...record.consumption,at:reportInstantIso(record.consumption.at),history:reportWireRows(record.consumption.history||[],['at'])}:record.consumption})):visibleRecords});
