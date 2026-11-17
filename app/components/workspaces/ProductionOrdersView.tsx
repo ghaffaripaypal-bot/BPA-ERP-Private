@@ -1,6 +1,8 @@
 "use client";
 import {markFormCommitted} from '../../lib/form-draft-events.mjs';
 import {OrderPlanScenario,OrderPlanShortage,useProductionPlanShortages} from '../ProductionPlanShortage';
+import {usePlanningWorkspace} from '../PlanningWorkspace';
+import {matchesPlanningScope} from '../../lib/planning-workspace.mjs';
 import {DraftForm,useDraftState} from "../FormDraft";
 import {formatLocalNumber} from '../../lib/locale-format.mjs';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
@@ -208,6 +210,7 @@ export function ProductionOrdersView({
 }) {
   const { openDialog, dialogNode } = useActionDialog();
   const orderFormRef=useRef<HTMLFormElement>(null);
+  const planning = usePlanningWorkspace();
   const activePlans = plans.filter((plan) => plan.status === "active");
   const [selectedPlanId, setSelectedPlanId] = useDraftState('production-order', "selectedPlanId", "");
   const [selectedBomRevisionId, setSelectedBomRevisionId] = useDraftState('production-order', "selectedBomRevisionId", "");
@@ -234,19 +237,23 @@ export function ProductionOrdersView({
     (/مدیر تولید|برنامه.?ریزی/.test(currentUser.roleTitle) || isQaOwner(currentUser)) &&
     userCan(currentUser, "work-orders", "record");
   const shortageRevision=useMemo(()=>({selectedPlanId,plans,orders}),[selectedPlanId,plans,orders]);
-  const shortages=useProductionPlanShortages(shortageRevision,canCreate&&Boolean(selectedPlan));
+  const hasPlanSection = planning?.available.includes("plan");
+  const hasSupplySection = planning?.available.includes("material-needs");
+  const shortages=useProductionPlanShortages(shortageRevision,!hasPlanSection&&canCreate&&Boolean(selectedPlan));
   const canClose = userCan(currentUser, "work-orders", "record") &&
     (/مدیر تولید|برنامه.?ریزی|سرپرست تولید|کمک.?سرپرست تولید/.test(
       currentUser.roleTitle,
     ) || isQaOwner(currentUser));
   const canViewAll = canCreate || (isFactoryManager(currentUser) && permissionAllows(currentUser, "work-orders", "view"));
-  const visibleOrders = canViewAll
+  const authorizedOrders = canViewAll
     ? orders
-    : orders.filter(
-        (order) =>
-          order.responsibleName === currentUser.displayName &&
-          order.status === "released",
-      );
+    : orders.filter(order => order.responsibleName === currentUser.displayName && order.status === "released");
+  const visibleOrders = planning
+    ? authorizedOrders.filter(order => matchesPlanningScope(order,planning.scope,planning.months))
+    : authorizedOrders;
+  const planChoices = planning
+    ? activePlans.filter(plan => plan.id === selectedPlanId || matchesPlanningScope(plan,planning.scope,planning.months))
+    : activePlans;
   const executors = users.filter(
     (person) =>
       Boolean(person.isActive) &&
@@ -361,7 +368,7 @@ export function ProductionOrdersView({
           <p className="eyebrow">
             تبدیل برنامه ماهانه به ردیف‌های اجرایی توسط PPC
           </p>
-          <h1>برنامه اجرایی تولید</h1>
+          {planning ? <h2>ابلاغ برنامهٔ تولید</h2> : <h1>برنامه اجرایی تولید</h1>}
           <p className="muted">
             مدیر هدف ماهانه را ثبت می‌کند؛ PPC آن را براساس BOM، موجودی، مجری و
             موعد پایان به ردیف‌های قابل اجرا تبدیل و برای سرپرست تولید ابلاغ
@@ -399,7 +406,7 @@ export function ProductionOrdersView({
                 required
               >
                 <option value="">انتخاب برنامه</option>
-                {activePlans.map((plan) => (
+                {planChoices.map((plan) => (
                   <option value={plan.id} key={plan.id}>
                     {plan.productName} · {displayDigits(plan.planMonth)} · هدف{" "}
                     {formatNumber(plan.targetCount)}
@@ -470,7 +477,7 @@ export function ProductionOrdersView({
             <p className="form-hint">تعداد واردشده بیشتر از ماندهٔ قابل ابلاغ است.</p>}
           {selectedPlan && selectedBomRevision && previewTargetCount === null && remainingCount > 0 &&
             <p className="form-hint">برای دیدن کسری همین ابلاغ، تعداد آن را وارد کنید.</p>}
-          {selectedPlan && <OrderPlanShortage dueDate={selectedPlan.dueDate} today={shortages.today} summary={shortages.plans.get(selectedPlan.id)} loading={shortages.loading} loadingMessage={shortages.loadingMessage} error={shortages.error} onRefresh={shortages.retry} bomChanged={Boolean(selectedBomRevisionId&&selectedBomRevisionId!==selectedPlan.bomRevisionId)}/>}
+          {selectedPlan && !hasPlanSection && <OrderPlanShortage dueDate={selectedPlan.dueDate} today={shortages.today} summary={shortages.plans.get(selectedPlan.id)} loading={shortages.loading} loadingMessage={shortages.loadingMessage} error={shortages.error} onRefresh={shortages.retry} bomChanged={Boolean(selectedBomRevisionId&&selectedBomRevisionId!==selectedPlan.bomRevisionId)}/>}
           {selectedBomRevision && (
             <section className="panel production-preview" dir="rtl" data-selected-bom-preview aria-label="شرح BOM مصرفی انتخاب‌شده" aria-live="polite">
               <div className="panel-head">
@@ -523,7 +530,8 @@ export function ProductionOrdersView({
         </DraftForm>
       )}
       {!canCreate && <OperationFeedback error={error} message={message} />}
-      {canCreate && <fieldset disabled={loading || Boolean(loadError)} style={{border:0,padding:0,margin:0,minWidth:0}} onSubmitCapture={event=>{if(loading || loadError){event.preventDefault();event.stopPropagation();}}}><ProductionSupplyPanel DatePicker={JalaliDatePicker} refreshToken={orders}/></fieldset>}
+      {canCreate && hasSupplySection && <button type="button" className="secondary" onClick={()=>planning?.navigate("material-needs")}>کسری مواد ابلاغ‌ها و اولویت تأمین</button>}
+      {canCreate && !hasSupplySection && <fieldset disabled={loading || Boolean(loadError)} style={{border:0,padding:0,margin:0,minWidth:0}} onSubmitCapture={event=>{if(loading || loadError){event.preventDefault();event.stopPropagation();}}}><ProductionSupplyPanel DatePicker={JalaliDatePicker} refreshToken={orders}/></fieldset>}
       <article className="panel table-panel">
         <div className="panel-head">
           <div>

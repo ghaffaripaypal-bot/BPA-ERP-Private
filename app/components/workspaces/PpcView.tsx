@@ -1,4 +1,6 @@
 "use client";
+import {usePlanningWorkspace} from '../PlanningWorkspace';
+import {matchesPlanningScope} from '../../lib/planning-workspace.mjs';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
 import {ReportSourceLink} from '../../components/ReportSourceLink';
@@ -206,10 +208,11 @@ export function PpcView({
   loading?: boolean; loadError?: string; onRetry?: () => void;
   injectionLoading?: boolean; injectionError?: string; injectionRestricted?: boolean; onRetryInjection?: () => void;
 }) {
+  const planning = usePlanningWorkspace();
+  const hasSupplySection = planning?.available.includes("material-needs");
   const effectiveLoading=loading, effectiveError=loadError;
   const retry=()=>onRetry?.();
   const [tab, setTab] = useState("overview");
-  const [mrpPlanFilter, setMrpPlanFilter] = useState("all");
   useEffect(() => {
     const root = document.querySelector(".ppc-page");
     const heading = root?.querySelector("h1");
@@ -221,16 +224,15 @@ export function PpcView({
   }, [tab]);
   const availableItems = items;
   const availableCatalogItems = catalogItems;
-  const activePlans = plans.filter((plan) => plan.status === "active");
+  const activePlans = plans.filter(plan => plan.status === "active" && (!planning || matchesPlanningScope(plan,planning.scope,planning.months)));
   const totalOpenOrders = orders.filter(
-    (order) => order.status === "released",
+    (order) => order.status === "released" && (!planning || matchesPlanningScope(order,planning.scope,planning.months)),
   ).length;
   const [supplyOrders,setSupplyOrders]=useState<any[]|null>(null);
   const [supplyError,setSupplyError]=useState('');
-  useEffect(()=>{const c=new AbortController();void(async()=>{try{const r=await fetch('/api/material-needs',{cache:'no-store',signal:c.signal}),d=await r.json();if(!r.ok||!Array.isArray(d.supplyOrders))throw Error(d.error||'محاسبهٔ تأمین دریافت نشد.');setSupplyOrders(d.supplyOrders);setSupplyError('');}catch(e){if(!c.signal.aborted)setSupplyError(e instanceof Error?e.message:'دریافت انجام نشد.');}})();return()=>c.abort();},[orders]);
+  useEffect(()=>{if(hasSupplySection)return;const c=new AbortController();void(async()=>{try{const r=await fetch('/api/material-needs',{cache:'no-store',signal:c.signal}),d=await r.json();if(!r.ok||!Array.isArray(d.supplyOrders))throw Error(d.error||'محاسبهٔ تأمین دریافت نشد.');setSupplyOrders(d.supplyOrders);setSupplyError('');}catch(e){if(!c.signal.aborted)setSupplyError(e instanceof Error?e.message:'دریافت انجام نشد.');}})();return()=>c.abort();},[orders,hasSupplySection]);
   const allMaterialNeeds=summarizeSupply(supplyOrders||[]);
   if(!supplyOrders||supplyError)allMaterialNeeds.issues.push({lineId:'',itemName:'تأمین',reason:supplyError||'در حال دریافت نیاز واقعی دستورها…'});
-  const materialNeeds=summarizeSupply((supplyOrders||[]).filter(o=>mrpPlanFilter==='all'||o.planId===mrpPlanFilter));
   const materialRows = allMaterialNeeds.filter((row) => row.shortage > 0);
   const plansWithoutBom = activePlans.filter((plan) => {
     const product = catalogProductForPlan(products, plan.productName);
@@ -245,7 +247,7 @@ export function PpcView({
     { id: "overview", label: "نمای کلی" },
     { id: "schedule", label: "زمان‌بندی" },
     { id: "capacity", label: "ظرفیت و پیشرفت" },
-    { id: "mrp", label: "نیاز مواد MRP" },
+    ...(hasSupplySection ? [] : [{id:"mrp",label:"نیاز مواد MRP"}]),
   ];
   return (
     <section className="ppc-page">
@@ -292,11 +294,13 @@ export function PpcView({
           <strong>{formatNumber(totalOpenOrders)}</strong>
           <small>نیازمند پیگیری سرپرست تولید</small>
         </article>
-        <article className="kpi-card">
+        {hasSupplySection
+          ? <article className="kpi-card"><button type="button" className="secondary" onClick={()=>planning?.navigate("material-needs")}>کسری مواد سفارش‌های ابلاغ‌شده</button></article>
+          : <article className="kpi-card">
           <span>کسری مواد (دامنه مستقل MRP)</span>
           <strong>{allMaterialNeeds.issues.length?"نامشخص":formatNumber(materialRows.length)}</strong>
           <small>{allMaterialNeeds.issues.length?"BOM نیازمند اصلاح است؛ کسری کامل محاسبه نشده":"از "+formatNumber(allMaterialNeeds.length)+" قلم BOM فعال"}</small>
-        </article>
+        </article>}
       </section>}
       {plansWithoutBom.length > 0 && (
         <article className="notice">
@@ -404,7 +408,7 @@ export function PpcView({
           </article>
         </section>
       )}
-      {tab === "mrp" && <fieldset disabled={effectiveLoading || Boolean(effectiveError)} style={{border:0,padding:0,margin:0,minWidth:0}} onSubmitCapture={event=>{if(effectiveLoading || effectiveError){event.preventDefault();event.stopPropagation();}}}><ProductionSupplyPanel DatePicker={JalaliDatePicker} refreshToken={orders}/></fieldset>}
+      {tab === "mrp" && !hasSupplySection && <fieldset disabled={effectiveLoading || Boolean(effectiveError)} style={{border:0,padding:0,margin:0,minWidth:0}} onSubmitCapture={event=>{if(effectiveLoading || effectiveError){event.preventDefault();event.stopPropagation();}}}><ProductionSupplyPanel DatePicker={JalaliDatePicker} refreshToken={orders}/></fieldset>}
 
     </section>
   );

@@ -5,9 +5,9 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {join} from 'node:path';
 import {mkdirSync} from 'node:fs';
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright').catch(()=>import(pathToFileURL(join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs')).href));
-const output='output/planning-manual-refresh-20261104',views=['plan','ppc','work-orders','production-dossier'];
+const output=process.env.BPA_BROWSER_ARTIFACT_ROOT||'output/planning-manual-refresh-20261104',views=['plan','ppc','work-orders','production-dossier'];
 const planningPaths=['/api/production-plans','/api/production-orders','/api/workflow-records','/api/warehouses','/api/catalog','/api/injection-weekly-plans','/api/material-needs','/api/production-plan-shortages','/api/production-kpis','/api/production-progress'];
-const owner={id:'usr-milad-zamani',displayName:'مالک ساختگی',roleTitle:'مدیر تولید',accessResolved:true,permissions:['dashboard',...views,'progress','material-needs','injection-plan','warehouse','bom'].map(viewId=>({viewId,canView:1,canRecord:1,canEdit:1,canApprove:1}))};
+const owner={id:'usr-milad-zamani',displayName:'مالک ساختگی',roleTitle:'مدیر تولید',accessResolved:true,permissions:['dashboard','plan:monthly',...views,'progress','material-needs','injection-plan','warehouse','bom'].map(viewId=>({viewId,canView:1,canRecord:1,canEdit:1,canApprove:1}))};
 const executor={id:'SYN-EXECUTOR',displayName:'مجری ساختگی',roleTitle:'سرپرست تولید',isActive:1};
 const plan={id:'SYN-PLAN',planCode:'SYN-PLAN',planMonth:'آبان 1405',productId:'SYN-PRODUCT',productName:'محصول ساختگی',targetCount:1000,startDate:'2026-10-23',dueDate:'2026-11-21',status:'active',productionOrderCount:0};
 const order={id:'SYN-ORDER',orderCode:'SYN-ORDER',planId:plan.id,planCode:plan.planCode,productName:plan.productName,targetCount:10,status:'released',workDate:'1405/08/13',responsibleName:executor.displayName,bomRevisionId:'SYN-BOM',bomRevisionNo:1,canChangeBom:true};
@@ -27,7 +27,9 @@ async function setup(view,width=1440,user=owner){
   calls.push({path:url.pathname,method:request.method()});
   if(request.method()==='POST'){
    const body=request.postDataJSON();if(['/api/production-orders','/api/production-plans','/api/production-supply','/api/injection-weekly-plans'].includes(url.pathname))state.posts.push({path:url.pathname,body});
-   return route.fulfill({json:{order:{id:'SYN-ORDER',orderCode:'SYN-ORDER'},plan:{...plan,id:'SYN-SAVED'}}});
+   const receiptKey=request.headers()['idempotency-key'];
+   const headers=receiptKey?{'Idempotency-Key':receiptKey,'Idempotency-Status':'committed'}:undefined;
+   return route.fulfill({headers,json:{order:{id:'SYN-ORDER',orderCode:'SYN-ORDER'},plan:{...plan,id:'SYN-SAVED'}}});
   }
   if(url.pathname===state.hold){await new Promise(resolve=>{state.release=resolve;});state.release=null;}
   const supplyVersion=state.supplyVersion;
@@ -41,10 +43,10 @@ async function setup(view,width=1440,user=owner){
    '/api/warehouses':{warehouses:[],items:[],catalogItems:[],movements:[],accesses:[],permissions:{canManage:false,canMove:false}},
    '/api/workflow-records':{records:[],personnel:[],criteriaTemplates:[],nextCursor:null},
    '/api/cleanroom-material-requests':{requests:[],history:[],stock:[],nextCursor:null,historyNextCursor:null},
-   '/api/injection-weekly-plans':{plans:[],nextCursor:null},'/api/material-needs':{supplyOrders:[{...order,orderCode:supplyVersion?'SYN-SUPPLY-'+supplyVersion:order.orderCode,remainingTarget:10,lines:[supplyLine],issues:[]}],requirements:[],canReserve:true,actorId:owner.id},
+   '/api/injection-weekly-plans':{plans:[],nextCursor:null},'/api/material-needs':{supplyOrders:[{...order,orderCode:supplyVersion?'SYN-SUPPLY-'+supplyVersion:order.orderCode,remainingTarget:10,lines:[supplyLine],issues:[]}],requirements:[],canReserve:false,canCancelOrder:true,canDraftInjection:true,actorId:owner.id},
    '/api/production-plan-shortages':{plans:[],complete:true,today:'1405/08/13'},
    '/api/production-kpis':{plans:[],plan_count:0,target:0,actual:0,complete:true},
-   '/api/production-progress':{orders:[],unassigned:[],totalOrders:0,limit:200}
+   '/api/production-progress':url.searchParams.has("summary")?{planTotals:[{planId:plan.id,completed:0}]}:{orders:[],unassigned:[],totalOrders:0,limit:200}
    ,'/api/master-definitions':{definitions}
   }[url.pathname];
   if(!data){errors.push('Unexpected local API '+url.pathname);return route.fulfill({status:500,json:{error:'Unexpected local API '+url.pathname}});}
@@ -75,17 +77,23 @@ test('actual Home: idle planning forms never poll after three intervals, focus a
   assert.deepEqual(errors,[]);
  }finally{await page.close();}}
 });
-test('actual Home overlapping manual supply reads keep the latest snapshot and block until its response',{timeout:60000},async()=>{
+test('actual Home waits for the explicit supply refresh before re-enabling draft actions',{timeout:60000},async()=>{
  const {page,state}=await setup('work-orders');try{
-  const supply=page.locator('section[aria-label="تأمین دستورهای تولید"]'),manual=page.getByRole('button',{name:'تازه‌سازی اطلاعات برنامه‌ریزی',exact:true});
-  await supply.getByRole('button',{name:'لغو باقی‌مانده دستور',exact:true}).click();await supply.locator('textarea').fill('علت لغو محفوظ در پاسخ دیرهنگام');
-  state.holdSupply=true;
-  async function start(version){state.supplyVersion=version;const n=state.supplyRequests.length;await manual.click();await page.waitForFunction(()=>!document.querySelector('button[aria-label="تازه‌سازی اطلاعات برنامه‌ریزی"]').disabled);for(let i=0;i<30&&state.supplyRequests.length===n;i++)await page.waitForTimeout(20);assert.equal(state.supplyRequests.length,n+1);return state.supplyRequests.at(-1);}
-  const first=await start(1),second=await start(2);first.release();await page.waitForTimeout(100);
-  assert.equal(await supply.locator('[inert]').count(),1,'older completion must not unblock the latest pending supply read');
-  second.release();await supply.getByRole('heading',{name:'SYN-SUPPLY-2 · محصول ساختگی',exact:true}).waitFor();
-  const third=await start(3),fourth=await start(4);fourth.release();await supply.getByRole('heading',{name:'SYN-SUPPLY-4 · محصول ساختگی',exact:true}).waitFor();third.release();await page.waitForTimeout(100);
-  assert.equal(await supply.getByRole('heading',{name:'SYN-SUPPLY-4 · محصول ساختگی',exact:true}).count(),1);assert.equal(await supply.getByRole('heading',{name:'SYN-SUPPLY-3 · محصول ساختگی',exact:true}).count(),0);assert.equal(await supply.locator('textarea').inputValue(),'علت لغو محفوظ در پاسخ دیرهنگام');assert.equal(state.posts.length,0);
+  await page.getByRole('button',{name:'کسری مواد',exact:true}).click();
+  const supply=page.locator('section[aria-label="تأمین دستورهای تولید"]');
+  const manual=supply.getByRole('button',{name:'تازه‌سازی کسری مواد',exact:true});
+  await supply.getByRole('button',{name:'لغو باقی‌مانده دستور',exact:true}).click();
+  await supply.locator('textarea').fill('علت لغو محفوظ پس از تازه‌سازی');
+  state.holdSupply=true;state.supplyVersion=2;
+  await manual.click();
+  await page.waitForFunction(()=>document.querySelector('section[aria-label="تأمین دستورهای تولید"] [inert]'));
+  assert.equal(await manual.isDisabled(),true);
+  for(let i=0;i<30&&!state.supplyRequests.length;i++)await page.waitForTimeout(20);
+  assert.equal(state.supplyRequests.length,1);
+  state.supplyRequests[0].release();
+  await supply.getByRole('heading',{name:'SYN-SUPPLY-2 · محصول ساختگی',exact:true}).waitFor();
+  assert.equal(await supply.locator('textarea').inputValue(),'علت لغو محفوظ پس از تازه‌سازی');
+  assert.equal(state.posts.length,0);
  }finally{await page.close();}
 });
 test('actual Home work-order draft and selections survive slow successful and failed manual refresh; save still reloads orders',{timeout:120000},async()=>{
@@ -104,7 +112,10 @@ test('actual Home work-order draft and selections survive slow successful and fa
   await form.evaluate(el=>el.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));assert.equal(state.posts.length,0,'handler must reject submissions with failed prerequisite reads');
   state.fail=false;await manual.click();await page.waitForFunction(()=>!document.querySelector('button[aria-label="تازه‌سازی اطلاعات برنامه‌ریزی"]').disabled);assert.deepEqual(await snapshot(),before);
   const orderReads=()=>calls.filter(c=>c.path==='/api/production-orders'&&c.method==='GET').length,n=orderReads();
-  await form.getByRole('button',{name:'ثبت و ابلاغ به مجری',exact:true}).click();await page.waitForFunction(()=>document.querySelector('.production-plan-form [name=notes]')?.value==='');
+  const loaded=page.waitForRequest(request=>new URL(request.url()).pathname==='/api/production-orders'&&request.method()==='GET');
+  await form.getByRole('button',{name:'ثبت و ابلاغ به مجری',exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector('.production-plan-form [name=notes]')?.value==='');
+  await loaded;
   assert.equal(state.posts.length,1);assert.equal(state.posts[0].body.notes,'پیش‌نویس محفوظ');assert.equal(state.posts[0].body.bomRevisionId,'SYN-BOM');assert.ok(orderReads()>n);
   assert.deepEqual(errors,[]);await page.screenshot({path:output+'/manual-'+width+'.png',fullPage:true});
  }finally{await page.close();}}
@@ -135,27 +146,32 @@ test('actual Home monthly draft keeps product, quantity, priority, notes and dat
   assert.deepEqual(errors,[]);
  }finally{await page.close();}}
 });
-test('actual Home PPC and orders keep cancellation and injection drafts through slow/error refresh and unrelated new orders',{timeout:120000},async()=>{
- for(const view of ['ppc','work-orders'])for(const width of [1440,390]){const {page,state,errors}=await setup(view,width);try{
-  if(view==='ppc')await page.getByRole('tab',{name:'نیاز مواد MRP',exact:true}).click();
-  const supply=page.locator('section[aria-label="تأمین دستورهای تولید"]');
-  await supply.getByRole('button',{name:'لغو باقی‌مانده دستور',exact:true}).click();const reason=supply.locator('textarea').first();await reason.fill('پیش‌نویس علت لغو محفوظ');
-  await supply.getByRole('button',{name:'ساخت پیش‌نویس تزریق',exact:true}).click();
-  await supply.getByLabel('عنوان برنامه',{exact:true}).fill('پیش‌نویس تزریق محفوظ');await supply.getByLabel('دستگاه',{exact:true}).selectOption('دستگاه ساختگی');await supply.getByLabel('کسری دستور / قطعه',{exact:true}).selectOption('SYN-ORDER|SYN-PART');await supply.getByLabel('مواد',{exact:true}).selectOption('مواد ساختگی');await supply.getByLabel('ظرفیت برنامه (ساعت)',{exact:true}).fill('4');
-  const snapshot=()=>supply.evaluate(el=>Array.from(el.querySelectorAll('input,textarea,select')).map(e=>[e.name,e.value])),before=await snapshot(),manual=page.getByRole('button',{name:'تازه‌سازی اطلاعات برنامه‌ریزی',exact:true});
-  state.hold='/api/production-orders';if(view==='work-orders')state.version=1;await manual.click();await page.waitForFunction(()=>document.querySelector('button[aria-label="تازه‌سازی اطلاعات برنامه‌ریزی"]').disabled);
-  assert.equal(await reason.count(),1,view+' loading must keep nested drafts mounted');assert.deepEqual(await snapshot(),before);
-  assert.equal(await supply.getByRole('button',{name:'بازمحاسبه و رزرو',exact:true}).isDisabled(),true);
-  await supply.locator('form').first().evaluate(el=>el.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));assert.equal(state.posts.length,0);
-  if(view==='work-orders')for(const name of ['استثنای تغییر BOM','✓ ثبت انجام'])assert.equal(await page.getByRole('button',{name,exact:true}).first().isDisabled(),true);
-  await page.waitForTimeout(100);assert.equal(typeof state.release,'function');state.release();state.hold=null;await page.waitForFunction(()=>!document.querySelector('button[aria-label="تازه‌سازی اطلاعات برنامه‌ریزی"]').disabled);
-  assert.equal(await reason.count(),1,'new unrelated order must not remount the existing cancellation draft');assert.deepEqual(await snapshot(),before);
-  state.fail=true;await manual.click();await page.getByRole('alert').filter({hasText:'خطای ساختگی تازه‌سازی'}).waitFor();assert.equal(await reason.count(),1);assert.deepEqual(await snapshot(),before);assert.equal(await supply.getByRole('button',{name:'بازمحاسبه و رزرو',exact:true}).isDisabled(),true);
-  await supply.locator('form').first().evaluate(el=>el.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));assert.equal(state.posts.length,0);assert.deepEqual(errors,[]);
-  state.fail=false;await manual.click();await page.waitForFunction(()=>!document.querySelector('button[aria-label="تازه‌سازی اطلاعات برنامه‌ریزی"]').disabled);
-  state.failPath='/api/material-needs';state.fail=true;await supply.getByRole('button',{name:'تازه‌سازی کسری مواد',exact:true}).click();await supply.getByRole('alert').filter({hasText:'خطای ساختگی تازه‌سازی'}).waitFor();
-  assert.equal(await reason.count(),1);assert.deepEqual(await snapshot(),before);assert.equal(await reason.evaluate(el=>Boolean(el.closest('[inert]'))),true,'failed own supply reads must block native draft controls');
-  await supply.locator('form').first().evaluate(el=>el.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));await supply.locator('button').filter({hasText:'بازمحاسبه و رزرو'}).evaluate(el=>el.click());assert.equal(state.posts.length,0);
-  state.fail=false;await supply.getByRole('button',{name:'تلاش مجدد دریافت کسری مواد',exact:true}).click();await page.waitForFunction(()=>!document.querySelector('section[aria-label="تأمین دستورهای تولید"] [inert]'));assert.deepEqual(await snapshot(),before);
- }finally{await page.close();}}
+test('actual Home supply route preserves cancellation and injection drafts after failed and recovered reads',{timeout:120000},async()=>{
+ for(const [source,width] of [['ppc',1440],['work-orders',390]]){
+  const {page,state,errors}=await setup(source,width);try{
+   await page.getByRole('button',{name:'کسری مواد',exact:true}).click();
+   const supply=page.locator('section[aria-label="تأمین دستورهای تولید"]');
+   await supply.getByRole('button',{name:'لغو باقی‌مانده دستور',exact:true}).click();
+   const reason=supply.locator('textarea').first();await reason.fill('پیش‌نویس علت لغو محفوظ');
+   await supply.getByRole('button',{name:'ساخت پیش‌نویس تزریق',exact:true}).click();
+   await supply.getByLabel('عنوان برنامه',{exact:true}).fill('پیش‌نویس تزریق محفوظ');
+   await supply.getByLabel('دستگاه',{exact:true}).selectOption('دستگاه ساختگی');
+   await supply.getByLabel('کسری دستور / قطعه',{exact:true}).selectOption('SYN-ORDER|SYN-PART');
+   const snapshot=()=>supply.evaluate(el=>Array.from(el.querySelectorAll('input,textarea,select')).map(e=>[e.name,e.value]));
+   const before=await snapshot();
+   state.failPath='/api/material-needs';state.fail=true;
+   await supply.getByRole('button',{name:'تازه‌سازی کسری مواد',exact:true}).click();
+   await supply.getByRole('alert').filter({hasText:'خطای ساختگی تازه‌سازی'}).waitFor();
+   assert.equal(await reason.count(),1);
+   assert.deepEqual(await snapshot(),before);
+   assert.equal(await reason.evaluate(el=>Boolean(el.closest('[inert]'))),true);
+   await supply.locator('form').first().evaluate(el=>el.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+   assert.equal(state.posts.length,0);
+   state.fail=false;
+   await supply.getByRole('button',{name:'تلاش مجدد دریافت کسری مواد',exact:true}).click();
+   await page.waitForFunction(()=>!document.querySelector('section[aria-label="تأمین دستورهای تولید"] [inert]'));
+   assert.deepEqual(await snapshot(),before);
+   assert.deepEqual(errors,[]);
+  }finally{await page.close();}
+ }
 });

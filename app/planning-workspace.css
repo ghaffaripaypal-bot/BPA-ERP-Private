@@ -1,0 +1,95 @@
+.planning-workspace {
+  min-inline-size: 0;
+  display: grid;
+  gap: 1rem;
+}
+.planning-workspace-header {
+  min-inline-size: 0;
+  padding: clamp(.8rem, 2.4vw, 1.35rem);
+  border: 1px solid var(--line, #d8e2ec);
+  border-radius: .85rem;
+  background: var(--panel, #fff);
+}
+.planning-workspace-header h1 {
+  margin: 0 0 .85rem;
+  font-size: clamp(1.25rem, 2vw, 1.65rem);
+}
+.planning-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .65rem 1rem;
+}
+.planning-controls label {
+  display: grid;
+  gap: .25rem;
+  inline-size: min(100%, 17rem);
+}
+.planning-controls label:nth-child(2) { inline-size: min(100%, 11rem); }
+.planning-controls select { inline-size: 100%; min-block-size: 2.65rem; }
+.planning-sections {
+  margin-block-start: 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+  border-block-end: 1px solid var(--line, #d8e2ec);
+}
+.planning-sections button {
+  background: transparent;
+  border: 0;
+  border-block-end: 3px solid transparent;
+  border-radius: .35rem .35rem 0 0;
+  color: var(--text, #213147);
+  padding: .65rem .85rem;
+  min-block-size: 44px;
+}
+.planning-sections button:hover,
+.planning-sections button[aria-current] {
+  background: var(--surface-soft, #eaf3fc);
+  border-block-end-color: var(--accent, #2766a5);
+}
+.planning-sections .planning-ppc-link { margin-inline-start: auto; }
+.planning-section-content { min-inline-size: 0; }
+.planning-table details { min-inline-size: 0; }
+.planning-table details summary { cursor: pointer; }
+.planning-table [data-label="کسری"] strong { font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) {
+  .planning-controls { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: .55rem; }
+  .planning-controls label, .planning-controls label:nth-child(2) { inline-size: 100%; }
+  .planning-controls button { grid-column: 1 / -1; justify-self: start; }
+  .planning-sections .planning-ppc-link { flex-basis: 100%; text-align: start; margin-inline-start: 0; }
+  .planning-sections button { flex: 1 1 auto; padding-inline: .35rem; }
+}
+
+.planning-section-content .planning-guide {
+  margin-block: .35rem .7rem;
+}
+.planning-section-content .planning-guide summary,
+.planning-progress-report summary {
+  cursor: pointer;
+  font-size: .9rem;
+  font-weight: 600;
+}
+.planning-section-content .planning-check,
+.planning-section-content .planning-purchase-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  width: auto;
+  margin-block: .65rem;
+}
+.planning-section-content .planning-check input[type="checkbox"],
+.planning-section-content .planning-purchase-choice input[type="checkbox"] {
+  appearance: auto;
+  inline-size: 1.1rem;
+  min-inline-size: 1.1rem;
+  block-size: 1.1rem;
+  min-block-size: 1.1rem;
+  margin: 0;
+}
+.planning-table [data-label="قطعه"] details {
+  margin-block-start: .4rem;
+}
+.planning-table td[data-label="کسری"] .table-subline {
+  margin-block-start: .2rem;
+}

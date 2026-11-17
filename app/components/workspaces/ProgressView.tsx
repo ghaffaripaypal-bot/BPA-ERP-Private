@@ -1,4 +1,6 @@
 "use client";
+import {usePlanningWorkspace} from '../PlanningWorkspace';
+import {matchesPlanningScope} from '../../lib/planning-workspace.mjs';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
 import {ReportSourceLink} from '../../components/ReportSourceLink';
@@ -173,11 +175,45 @@ import type {
   ProductionInspectionRow,
   ProductionWasteRow,
 } from "../../lib/production-inspection";
-import type {FactoryUser,ProductionPlanRecord,WorkflowRecord} from './WorkspaceTypes';
+import type {FactoryUser,ProductionOrder,ProductionPlanRecord,WorkflowRecord} from './WorkspaceTypes';
 import {ProductionSupplyPanel,XLSX,loadXlsx,writeRtlWorkbook,ActionDialog,useActionDialog,DataFeedback,readApiJson,navItems,roleVisibleViews,userVisibleViews,IntegerInput,userCan,formatNumber,UserAvatar,allowedWorkflowTypes,persianDateFormatter,jalaliMonths,jalaliWeekdays,jalaliDateCache,jalaliParts,toJalaliString,normalizeJalaliDate,findGregorianDate,JalaliDatePicker,auditWarehouseTabs,auditFinanceTabs,auditPayrollTabs,auditDailyFormTabs,auditInjectionTabs,AuditRouteDirectory} from "./WorkspaceShared";
 import {ProductionKpiScopePanel} from './WorkspacePrivate';
 
 
-export function ProgressView({currentUser,records}: {currentUser?:FactoryUser;plans:ProductionPlanRecord[];records:WorkflowRecord[];loading?:boolean;loadError?:string;onRetry?:()=>void}) {
-  return <section><div className="welcome-row compact"><h1>پیشرفت برنامه‌های تولید</h1></div><ProductionKpiScopePanel currentUser={currentUser} revision={records}/></section>;
+export function ProgressView({currentUser,records,orders,loading,loadError,onRetry}: {
+  currentUser?:FactoryUser;
+  plans:ProductionPlanRecord[];
+  records:WorkflowRecord[];
+  orders?:ProductionOrder[];
+  loading?:boolean;
+  loadError?:string;
+  onRetry?:()=>void;
+}) {
+  const planning=usePlanningWorkspace();
+  const [showReport,setShowReport]=useState(()=>orders===undefined||
+    (typeof location!=="undefined"&&["period","product_id","include_overdue"].some(key=>new URLSearchParams(location.search).has(key))));
+  if(!planning) return <section><div className="welcome-row compact"><h1>پیشرفت برنامه‌های تولید</h1></div><ProductionKpiScopePanel currentUser={currentUser} revision={records}/></section>;
+  const openOrders=orders?.filter(order=>order.status==="released" && matchesPlanningScope(order,planning.scope,planning.months));
+  return <section className="planning-progress">
+    <h2>پیشرفت اجرا</h2>
+    {openOrders && <article className="panel table-panel planning-table">
+      <div className="panel-head"><h3>دستورهای باز</h3><span>{formatNumber(openOrders.length)} دستور</span></div>
+      {loading&&<p role="status">در حال دریافت دستورها…</p>}
+      {loadError&&<p role="alert">{loadError} <button type="button" className="secondary" onClick={onRetry}>تلاش دوباره</button></p>}
+      {!loading&&!loadError&&(openOrders.length ? <div className="table-wrap"><table className="mobile-card-table" aria-label="دستورهای باز"><thead>
+        <tr><th>محصول</th><th>تعداد ابلاغ</th><th>مجری</th><th>آخرین تولید</th><th>جزئیات</th></tr>
+      </thead><tbody>{openOrders.map(order=><tr key={order.id}>
+        <td data-label="محصول">{order.productName}</td>
+        <td data-label="تعداد ابلاغ">{formatNumber(order.targetCount)}</td>
+        <td data-label="مجری">{order.responsibleName}</td>
+        <td data-label="آخرین تولید">{order.actualLastDate?displayDigits(order.actualLastDate):"ثبت نشده"}</td>
+        <td data-label="جزئیات"><details><summary>شناسه و تاریخ ابلاغ</summary><p><bdi>{order.orderCode}</bdi> · {displayDigits(order.workDate)}</p></details></td>
+      </tr>)}</tbody></table></div> : <p>دستور بازی در این انتخاب یافت نشد.</p>)}
+      <button type="button" className="secondary" onClick={()=>planning.navigate("work-orders")}>بازکردن بخش ابلاغ و اقدامات</button>
+    </article>}
+    <details className="panel planning-progress-report" open={showReport} onToggle={event=>setShowReport(event.currentTarget.open)}>
+      <summary>گزارش تحلیلی برنامه و تولید</summary>
+      {showReport&&<ProductionKpiScopePanel currentUser={currentUser} revision={records}/>}
+    </details>
+  </section>;
 }

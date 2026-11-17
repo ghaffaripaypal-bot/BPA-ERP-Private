@@ -1,4 +1,7 @@
 "use client";
+import {usePlanningWorkspace} from '../PlanningWorkspace';
+import {usePlanProgress} from '../usePlanProgress';
+import {matchesPlanningScope} from '../../lib/planning-workspace.mjs';
 import {markFormCommitted} from '../../lib/form-draft-events.mjs';
 import {DraftForm,useDraftState} from "../FormDraft";
 import {authorizedPrint} from '../../lib/access-output-client.mjs';
@@ -92,7 +95,7 @@ import {Time24Picker} from '../../components/Time24Picker';
 import {FormReview,focusReviewTarget,type FormIssue} from "../../components/FormReview";
 import {refreshCommittedRecord,productionExitReview} from "../../lib/form-review.mjs";
 import {formFingerprint,markFormSaved,requestFormContextChange,changeFormSelect,requestWorkspaceChange} from "../../lib/form-context.mjs";
-import {installAppHistory,pushAppLocation,replaceAppLocation} from "../../lib/app-history.mjs";
+import {installAppHistory,observeAppLocation,pushAppLocation,replaceAppLocation} from "../../lib/app-history.mjs";
 import {purchaseReceiptQuantity,purchaseItemsReview,purchaseQuantity,purchaseProgress,purchaseReceiptDraft,purchaseDelayLabel} from "../../lib/purchase-form.mjs";
 import {PurchaseProgress} from "../../components/PurchaseProgress";
 import {PurchaseReceiptEditor,PurchaseReceiptReadback,type PurchaseReceiptState,type PurchaseReceiptInput,type PurchaseDelay} from "../../components/purchase-receipt";
@@ -203,12 +206,17 @@ export function ProductionPlan({
   onRetry: () => void;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
+  const planning=usePlanningWorkspace();
   const materialShortages=useProductionPlanShortages(plans);
+  const canReadProgress=Boolean(planning&&["progress","ppc","reports"].some(view=>permissionAllows(currentUser,view,"view")));
+  const planProgress=usePlanProgress(plans,canReadProgress);
   const [showForm, setShowForm] = useState(false);
-  const [showArchive, setShowArchive] = useState(()=>typeof window!=="undefined"&&!!new URLSearchParams(window.location.search).get("plan"));
+  const [showArchive, setShowArchive] = useState(false);
   const [focusedPlanId,setFocusedPlanId]=useState(()=>typeof window==='undefined'?'':new URLSearchParams(window.location.search).get("plan")||'');
-  useEffect(()=>{const restore=()=>{const id=new URLSearchParams(location.search).get("plan")||'';setFocusedPlanId(id);if(id)setShowArchive(true);};window.addEventListener("popstate",restore);return()=>window.removeEventListener("popstate",restore);},[]);
-  const focusedPlans=focusedPlanId?plans.filter(plan=>plan.id===focusedPlanId):plans;
+  useEffect(()=>observeAppLocation(()=>setFocusedPlanId(new URLSearchParams(location.search).get("plan")||'')),[]);
+  const focusedArchive=Boolean(focusedPlanId&&plans.some(plan=>plan.id===focusedPlanId&&plan.status==="closed"));
+  useEffect(()=>{if(focusedArchive)setShowArchive(true);},[focusedArchive]);
+  const focusedPlans=plans.filter(plan=>focusedPlanId ? plan.id===focusedPlanId : !planning || matchesPlanningScope(plan,planning.scope,planning.months));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [savedCode, setSavedCode] = useState("");
@@ -436,19 +444,42 @@ export function ProductionPlan({
     );
   };
 
+  const listSummary = <section className="kpi-grid plan-kpis">
+        <article className="kpi-card">
+          <span>تعداد برنامه‌های ثبت‌شده</span>
+          <strong>{loading ? "در حال دریافت…" : loadError ? "نامشخص" : formatNumber(plans.length)}</strong>
+          <small>بدون داده نمایشی</small>
+        </article>
+        <article className="kpi-card">
+          <span>ماه آخرین برنامه</span>
+          <strong className="plan-text-value">
+            {latestPlan?.planMonth || "—"}
+          </strong>
+          <small>
+            {latestPlan
+              ? `شروع ${displayDigits(normalizeJalaliDate(latestPlan.startDate))}`
+              : "—"}
+          </small>
+        </article>
+        <article className="kpi-card">
+          <span>مهلت پایان</span>
+          <strong className="plan-text-value">
+            {latestPlan ? displayDigits(normalizeJalaliDate(latestPlan.dueDate)) : "—"}
+          </strong>
+          <small>{latestPlan ? "در انتظار ساخت دستور تولید" : "—"}</small>
+        </article>
+      </section>;
+
   return (
     <section>
       {focusedPlanId&&<p className="notice" role="status">{focusedPlans.length?"برنامه انتخاب‌شده از پیوند منبع":"شناسه برنامه در داده‌های مجاز یافت نشد"} · <bdi>{focusedPlanId}</bdi> <button type="button" className="secondary" onClick={()=>{const url=new URL(location.href);url.searchParams.delete("plan");if(pushAppLocation(window.history.state,"",url.pathname+url.search))setFocusedPlanId('');}}>نمایش همه برنامه‌ها</button></p>}
       <div className="welcome-row compact">
         <div>
-          <p className="eyebrow">از هدف ماهانه تا برنامه اجرایی تولید</p>
-          <h1>برنامه تولید ماهانه</h1>
-          <p className="muted">
-            برنامه پس از پایان مهلت خودکار حذف یا بسته نمی‌شود؛ با وضعیت «سررسید
-            گذشته» باقی می‌ماند و از ویرایش با سابقه می‌توانید مهلت را تمدید
-            کنید.
-          </p>
-          <p className="muted">کسری قطعات بر اساس BOM دقیق، کل موجودی انبارهای فعال و پیش‌تولید مستند محاسبه می‌شود؛ گذشت مهلت به‌تنهایی کسری ایجاد نمی‌کند.</p>
+          {planning ? <h2>برنامهٔ ماهانه</h2> : <h1>برنامه تولید ماهانه</h1>}
+          <details className="planning-guide">
+            <summary>مبنای کسری و سررسید</summary>
+            <p className="muted">کسری ماهانه بر پایهٔ BOM، موجودی انبارهای فعال و پیش‌تولید مستند است. برنامه در سررسید خودکار بسته نمی‌شود و مهلت آن با ثبت سابقه قابل تمدید است.</p>
+          </details>
         </div>
         <div className="page-actions no-print">
           <button
@@ -640,40 +671,16 @@ export function ProductionPlan({
         </DraftForm>
       )}
 
-      <section className="kpi-grid plan-kpis">
-        <article className="kpi-card">
-          <span>تعداد برنامه‌های ثبت‌شده</span>
-          <strong>{loading ? "در حال دریافت…" : loadError ? "نامشخص" : formatNumber(plans.length)}</strong>
-          <small>بدون داده نمایشی</small>
-        </article>
-        <article className="kpi-card">
-          <span>ماه آخرین برنامه</span>
-          <strong className="plan-text-value">
-            {latestPlan?.planMonth || "—"}
-          </strong>
-          <small>
-            {latestPlan
-              ? `شروع ${displayDigits(normalizeJalaliDate(latestPlan.startDate))}`
-              : "—"}
-          </small>
-        </article>
-        <article className="kpi-card">
-          <span>مهلت پایان</span>
-          <strong className="plan-text-value">
-            {latestPlan ? displayDigits(normalizeJalaliDate(latestPlan.dueDate)) : "—"}
-          </strong>
-          <small>{latestPlan ? "در انتظار ساخت دستور تولید" : "—"}</small>
-        </article>
-      </section>
+      {planning ? <details className="planning-guide">
+        <summary>آمار فهرست و آخرین برنامه</summary>
+        {listSummary}
+      </details> : listSummary}
 
       <article className="panel table-panel">
         <div className="panel-head">
           <div>
             <h3>برنامه‌های فعال تولید</h3>
-            <p>
-              در سررسید، برنامه حذف یا بسته نمی‌شود و «سررسید گذشته» می‌ماند؛
-              می‌توانید آن را تمدید یا پس از تعیین تکلیف دستی ببندید.
-            </p>
+
           </div>
           <span className={`badge ${activePlans.length ? "green" : "neutral"}`}>
             {loading
@@ -682,15 +689,16 @@ export function ProductionPlan({
           </span>
         </div>
         <div className="responsive-table">
+          {canReadProgress&&planProgress.error&&<p role="status">{planProgress.error} <button type="button" className="secondary" onClick={planProgress.retry}>تلاش دوباره برای آمار</button></p>}
           <CollectionTable label="برنامه‌های تولید" loading={loading} error={loadError}>
             <thead>
               <tr>
                 <th>کد برنامه / ردیف</th>
                 <th>ماه / محصول</th>
-                <th>تعداد هدف</th>
+                <th>هدف</th>
+                {canReadProgress&&[<th key="completed">تولید ثبت‌شده</th>,<th key="remaining">مانده</th>]}
                 <th title="مرتب‌سازی این ستون بر اساس مهلت پایان برنامه است">کسری قطعات / مهلت پایان</th>
                 <th>بازه برنامه</th>
-                <th>ثبت‌کننده</th>
                 <th>وضعیت</th>
                 {canEditPlan && <th>اقدام</th>}
               </tr>
@@ -699,15 +707,18 @@ export function ProductionPlan({
               {activePlans.length ? (
                 activePlans.map((plan) => {
                   const overdue = planDeadline(plan.dueDate,materialShortages.today).overdue===true;
+                  const declared = planProgress.totals.get(plan.id)?.completed;
+                  const completed = planProgress.loading || planProgress.error || declared===undefined || !Number.isSafeInteger(declared) || declared<0 ? undefined : declared;
                   return (
                     <tr key={plan.id} data-workbench-record={plan.id} tabIndex={-1}>
                       <td>
-                        <b>{plan.planBatchCode || plan.planCode}</b>
-                        <small className="table-subline">
-                          {plan.planBatchCode
-                            ? `ردیف: ${plan.planCode.slice(-2)}`
-                            : "برنامه تک‌محصولی"}
-                        </small>
+                        <b><bdi>{plan.planBatchCode || plan.planCode}</bdi></b>
+                        <details>
+                          <summary>مشخصات برنامه</summary>
+                          <small className="table-subline"><bdi>{plan.planCode}</bdi></small>
+                          <small className="table-subline">ثبت‌کننده: {plan.createdByName || "ثبت نشده"}</small>
+                          <small className="table-subline">{plan.planBatchCode?"ردیف برنامهٔ دوره‌ای":"برنامهٔ تک‌محصولی"}</small>
+                        </details>
                       </td>
                       <td>
                         <b>{plan.productName}</b>
@@ -716,6 +727,10 @@ export function ProductionPlan({
                         </small>
                       </td>
                       <td>{formatNumber(plan.targetCount)}</td>
+                      {canReadProgress&&[
+                        <td key="completed">{completed===undefined?"نامشخص":formatNumber(completed)}</td>,
+                        <td key="remaining">{completed===undefined?"نامشخص":formatNumber(Math.max(0,plan.targetCount-completed))}</td>,
+                      ]}
                       <td data-sort-value={planDeadline(plan.dueDate,materialShortages.today).date}><ProductionPlanShortage dueDate={plan.dueDate} today={materialShortages.today} summary={materialShortages.plans.get(plan.id)} loading={materialShortages.loading} loadingMessage={materialShortages.loadingMessage} error={materialShortages.error}/></td>
                       <td>
                         {displayDigits(normalizeJalaliDate(plan.startDate))}
@@ -723,7 +738,6 @@ export function ProductionPlan({
                           تا {displayDigits(normalizeJalaliDate(plan.dueDate))}
                         </small>
                       </td>
-                      <td>{plan.createdByName}</td>
                       <td>
                         <span
                           className={`status ${overdue ? "pending" : "active"}`}
@@ -757,7 +771,7 @@ export function ProductionPlan({
                 })
               ) : (
                 <tr>
-                  <td colSpan={canEditPlan ? 8 : 7} className="empty-cell">
+                  <td colSpan={(canEditPlan ? 7 : 6)+(canReadProgress?2:0)} className="empty-cell">
                     برنامه فعالی وجود ندارد.
                   </td>
                 </tr>

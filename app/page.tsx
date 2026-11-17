@@ -187,6 +187,8 @@ import type {
   ProductionInspectionRow,
   ProductionWasteRow,
 } from "./lib/production-inspection";
+import {PlanningWorkspace} from './components/PlanningWorkspace';
+import {planningEntry, planningScopeFromUrl, planningViews, withPlanningScope, type PlanningScope, type PlanningView} from './lib/planning-workspace.mjs';
 import type {View,ActionDialogField,ActionDialogOptions,MasterDefinition,ModuleRecord,FactoryUser,RolePermission,ChatMode,BackupHistory,PersonnelRecord,WorkShift,PayrollEntry,AttendanceRecord,PersonnelLeave,PayrollAdvance,PayrollImportBatch,FinanceAccount,FinanceTransaction,ApiToken,AuditEvent,MaintenanceCount,Warehouse,InventoryItem,PackagingStockItem,CleanroomStockItem,InventoryCatalogItem,InventoryMovement,InventoryCardex,TransferPermissions,WarehousePermissions,WarehouseAccess,InventoryCount,InventoryCountLine,InventoryCountHistory,ConsumptionVarianceOrder,ConsumptionVarianceRow,ConsumptionVarianceReport,CatalogProduct,BomRevision,BomLine,FormCorrection,PurchaseRequest,SmsRelayRequest,PurchaseHistory,WarehouseTransfer,QualityRelease,QcTemplateItem,QcTemplate,ProductionCriteriaTemplate,QcInspectionResult,QcInspection,NonconformityHistory,Nonconformity,NcrPerson,MonthlyReportRow,MonthlyReport,MonthlyClosing,MonthlyClosingHistory,UserNotification,InjectionWeeklyPlan,InjectionMaterial,InjectionMaterialRequest,ProductionPlanRecord,ProductionOrder,CleanroomRequestLine,CleanroomMaterialRequest,CleanroomRequestHistory,PackagingSource,PackagingConsumption,PackagingBatch,SterileDispatch,LotTraceEvent,LotTrace,WorkflowRecord,ProductionPersonnel,NavGroup,IntegerInputProps,PerformanceStandard,PayrollTab,DailyFormTab,InjectionTab,IssuedMaterialOrder,MaterialNeedsSnapshot,ActionAlert,ManagementReportTab} from './components/workspaces/WorkspaceTypes';
 import {ProductionSupplyPanel,XLSX,loadXlsx,writeRtlWorkbook,ActionDialog,useActionDialog,DataFeedback,readApiJson,navItems,roleVisibleViews,userVisibleViews,IntegerInput,userCan,formatNumber,UserAvatar,allowedWorkflowTypes,persianDateFormatter,jalaliMonths,jalaliWeekdays,jalaliDateCache,jalaliParts,toJalaliString,normalizeJalaliDate,findGregorianDate,JalaliDatePicker,auditWarehouseTabs,auditFinanceTabs,auditPayrollTabs,auditDailyFormTabs,auditInjectionTabs,AuditRouteDirectory} from "./components/workspaces/WorkspaceShared";
 export {JalaliDatePicker,AuditRouteDirectory} from './components/workspaces/WorkspaceShared';
@@ -2083,6 +2085,7 @@ export default function Home() {
   const [sessionError, setSessionError] = useState("");
   const [sessionAttempt, setSessionAttempt] = useState(0);
   const [view, setView] = useState<View>("dashboard");
+  const [planningScope, setPlanningScope] = useState<PlanningScope>({product:"",month:""});
   const [workbenchFocus,setWorkbenchFocus]=useState({view:"",id:"",token:0});
   const [workbenchFocusState,setWorkbenchFocusState]=useState<"waiting"|"found"|"missing">("waiting");
   const [warehouseSection, setWarehouseSection] = useState("stock");
@@ -2224,6 +2227,7 @@ export default function Home() {
       const params = new URLSearchParams(window.location.search);
       const requested = params.get("view") as View | null;
       setWorkbenchFocus(previous=>({view:requested||"",id:params.get("task")||"",token:previous.token+1}));
+      if (planningViews.some(section=>section===requested)) setPlanningScope(planningScopeFromUrl(window.location.search));
       setQcTab(qcSection(params.get('qc')));
       setPurchaseSection(["requests","new","history"].includes(params.get("purchase")||"")?params.get("purchase")!:"requests");
       setWarehouseSection(auditSection("warehouse", params.get("section") || undefined));
@@ -2979,7 +2983,10 @@ export default function Home() {
           refreshSterileDispatches(),
         ]);
       }
-      if (view === "progress") void refreshWorkflowRecords();
+      if (view === "progress" && userVisibleViews(currentUser).has("progress")) {
+        void refreshWorkflowRecords();
+        if (userVisibleViews(currentUser).has("work-orders")) void refreshProductionOrders();
+      }
       // Alerts own an isolated, complete five-source projection refresh.
       if (view === "ppc") void refreshInjectionWeeklyPlans();
       if (view === "injection-plan") {
@@ -3143,7 +3150,7 @@ export default function Home() {
   if (!loggedIn || !currentUser)
     return (
       <Login sessionExpired={sessionExpired}
-        onSmsLogin={user=>{try{localStorage.setItem('bpa:last-activity:'+user.id,String(Date.now()));}catch{}setSessionExpired(false);setCurrentUser(user);replaceAppLocation({},"","/?view=dashboard");setView("dashboard");setLoggedIn(true);}}
+        onSmsLogin={user=>{try{localStorage.setItem('bpa:last-activity:'+user.id,String(Date.now()));}catch{}setSessionExpired(false);setCurrentUser(user);replaceAppLocation({},"","/?view=dashboard");setView("dashboard");setPlanningScope({product:"",month:""});setLoggedIn(true);}}
         onLogin={async (identity, pin) => {
           try {
             const response = await fetch("/api/auth/login", {
@@ -3165,6 +3172,7 @@ export default function Home() {
             // A fresh login starts from the overview; owner removed the password-change gate.
             replaceAppLocation({}, "", "/?view=dashboard");
             setView("dashboard");
+            setPlanningScope({product:"",month:""});
             setLoggedIn(true);
             return null;
           } catch {
@@ -3189,7 +3197,7 @@ export default function Home() {
       : allowedForms[0] === "qc"
         ? "فرم‌های کنترل کیفیت"
         : "ثبت تولید روزانه";
-  const visibleNavItems = navItems
+  const permittedNavItems = navItems
     .filter(
       (item) =>
         allowedViews.has(item.id) &&
@@ -3199,6 +3207,14 @@ export default function Home() {
     .map((item) =>
       item.id === "forms" ? { ...item, label: roleFormLabel } : item.id === "cleanroom-requests" && currentUser.roleTitle.includes("انبار") ? {...item, group: "انبار" as NavGroup, label: "درخواست‌ها و تحویل به مونتاژ"} : item,
     ).flatMap(item=>item.id==='qc-inspections'?qcSections.map(([section,label])=>({...item,label,qcSection:section})):[{...item,qcSection:''}]);
+  const availablePlanningViews = planningViews.filter(section => allowedViews.has(section));
+  const planningNavEntry = planningEntry(section => allowedViews.has(section));
+  const visibleNavItems = permittedNavItems.flatMap(item => {
+    if (!planningViews.some(section=>section===item.id)) return [item];
+    return item.id === planningNavEntry
+      ? [{...item, label:"برنامه‌ریزی تولید", group:"برنامه‌ریزی و تولید" as NavGroup}]
+      : [];
+  });
   const navGroups: NavGroup[] = [
     "داشبورد",
     "گفت‌وگو",
@@ -3237,7 +3253,10 @@ export default function Home() {
   const activeView: View = !canOpenView(view)
       ? "dashboard"
       : view;
-  const activeNavItem = visibleNavItems.find((item) => item.id === activeView && (!item.qcSection || item.qcSection===qcTab));
+  const activePlanningView = planningViews.find(section => section === activeView);
+  const isActiveNavItem = (id:View, section?:string) =>
+    (id === activeView || (Boolean(activePlanningView) && id === planningNavEntry)) && (!section || section === qcTab);
+  const activeNavItem = visibleNavItems.find(item => isActiveNavItem(item.id, item.qcSection));
   const accessNotice = !canOpenView(view)
     ? "این بخش برای نقش شما مجاز نیست؛ به نمای کلی هدایت شدید."
     : navigationNotice;
@@ -3260,6 +3279,7 @@ export default function Home() {
     } finally {
       replaceAppLocation({}, "", "/");
       setView("dashboard");
+      setPlanningScope({product:"",month:""});
       setWarehouseSection("stock");
       setFinanceSection("ledger");
       setPayrollSection("reconciliation");
@@ -3297,7 +3317,8 @@ export default function Home() {
       : target === "forms" ? auditSection(target, requestedSection) !== dailyFormSection
       : target === "injection-plan" ? auditSection(target, requestedSection) !== injectionSection : false;
     if ((target !== view || sectionChanged) && !(await confirmDiscardUnsavedChanges())) return false;
-    const nextQuery=`?view=${target}${target==='qc-inspections'?`&qc=${auditSection(target, requestedSection)}`:target==='warehouse'&&requestedSection?`&section=${auditSection(target, requestedSection)}`:target==='finance'&&requestedSection?`&finance=${auditSection(target, requestedSection)}`:target==='payroll'&&requestedSection?`&payroll=${auditSection(target, requestedSection)}`:target==='forms'&&requestedSection?`&form=${auditSection(target, requestedSection)}`:target==='injection-plan'&&requestedSection?`&injection=${auditSection(target,requestedSection)}`:''}`;
+    let nextQuery=`?view=${target}${target==='qc-inspections'?`&qc=${auditSection(target, requestedSection)}`:target==='warehouse'&&requestedSection?`&section=${auditSection(target, requestedSection)}`:target==='finance'&&requestedSection?`&finance=${auditSection(target, requestedSection)}`:target==='payroll'&&requestedSection?`&payroll=${auditSection(target, requestedSection)}`:target==='forms'&&requestedSection?`&form=${auditSection(target, requestedSection)}`:target==='injection-plan'&&requestedSection?`&injection=${auditSection(target,requestedSection)}`:''}`;
+    if (planningViews.some(section=>section===target)) nextQuery=withPlanningScope(nextQuery, planningScope);
     if (window.location.search !== nextQuery && !pushAppLocation({}, "", `/${nextQuery}`))return false;
     if(target==='qc-inspections')setQcTab(auditSection(target, requestedSection));
     if(target==='warehouse')setWarehouseSection(auditSection(target, requestedSection));
@@ -3320,6 +3341,19 @@ export default function Home() {
       2600,
     );
     return true;
+  };
+  const selectPlanningScope = async (next: PlanningScope) => {
+    if (next.product === planningScope.product && next.month === planningScope.month) return;
+    const previousLocation = window.location.href;
+    if (!(await confirmDiscardUnsavedChanges()) || previousLocation !== window.location.href) return;
+    const params=new URLSearchParams(window.location.search);
+    const focusedPlan=params.get("view")==="plan"&&params.has("plan");
+    if(focusedPlan)params.delete("plan");
+    const nextQuery=withPlanningScope(params.toString(),next);
+    if(pushAppLocation(window.history.state,"",window.location.pathname+nextQuery+window.location.hash)){
+      setPlanningScope(next);
+      if(focusedPlan)window.dispatchEvent(new Event("bpa:location-applied"));
+    }
   };
   const openProductionFormForOrder = async (orderId: string) => {
     if(view==="forms"&&!(await confirmDiscardUnsavedChanges()))return;
@@ -3425,6 +3459,8 @@ export default function Home() {
   const purchaseHistoryForView = ownedFocusedPurchase
     ? [...ownedPurchaseListHistory, ...ownedFocusedPurchase.history.filter(entry => !ownedPurchaseListHistory.some(saved => saved.id === entry.id))]
     : ownedPurchaseListHistory;
+  const planningRefreshButton = <button type="button" className="secondary" aria-label="تازه‌سازی اطلاعات برنامه‌ریزی" onClick={retryPlanning} disabled={planningLoading}>{planningLoading ? "در حال دریافت اطلاعات…" : "تازه‌سازی اطلاعات برنامه‌ریزی"}</button>;
+  const sectionLoading = <div className="data-feedback loading" role="status" aria-live="polite"><span className="section-loading-spinner"/>در حال دریافت بخش…</div>;
   const content = {
     dashboard: (
       <Dashboard user={currentUser} allowedViews={allowedViews} notices={userNotifications}
@@ -3537,7 +3573,7 @@ export default function Home() {
         onNavigate={navigateTo}
       />
     ),
-    progress: <ProgressView currentUser={currentUser} onRetry={()=>{void refreshPlans();void refreshWorkflowRecords();}} plans={plans} records={workflowRecords} loading={plansLoading || workflowRecordsLoading} loadError={plansLoadError || workflowRecordsError}/>,
+    progress: <ProgressView currentUser={currentUser} onRetry={()=>{void refreshPlans();void refreshWorkflowRecords();if(allowedViews.has("work-orders"))void refreshProductionOrders();}} plans={plans} records={workflowRecords} orders={allowedViews.has("work-orders")?productionOrders:undefined} loading={plansLoading || workflowRecordsLoading || (allowedViews.has("work-orders")&&ordersLoading)} loadError={plansLoadError || workflowRecordsError || (allowedViews.has("work-orders")?ordersLoadError:"")}/>,
     "injection-materials": <InjectionMaterialRequestsPanel currentUser={currentUser}/>,
     "injection-plan": (
       <InjectionWeeklyView
@@ -3981,9 +4017,9 @@ export default function Home() {
                         key={`${item.id}:${item.qcSection}`}
                         aria-label={item.label}
                         title={sidebarCollapsed ? item.label : undefined}
-                        className={activeView === item.id && (!item.qcSection || item.qcSection===qcTab) ? "active" : ""}
+                        className={isActiveNavItem(item.id,item.qcSection) ? "active" : ""}
                         aria-current={
-                          activeView === item.id && (!item.qcSection || item.qcSection===qcTab) ? "page" : undefined
+                          isActiveNavItem(item.id,item.qcSection) ? "page" : undefined
                         }
                         onClick={async (event) => {
                           event.preventDefault();
@@ -4092,11 +4128,16 @@ export default function Home() {
         <div className="content" data-access-scope-root={activeView==='warehouse'?'warehouse:'+warehouseSection:activeView}>
           {workbenchFocus.id&&workbenchFocus.view===view&&<div className="workbench-target-context" role="status"><span>{workbenchFocusState==="found"?"سند مرتبط با کارپوشه مشخص شده است.":workbenchFocusState==="missing"?"سند مرتبط در فهرست دریافت‌شده پیدا نشد؛ ممکن است وضعیت یا دسترسی آن تغییر کرده باشد.":"در حال یافتن سند مرتبط با کارپوشه…"}</span><button type="button" className="secondary" onClick={()=>void navigateTo("dashboard")}>بازگشت به کارهای من</button></div>}
           <span className="navigation-announcer" role="status" aria-live="polite">{activeNavItem?.label}</span>
-          <PageContext item={activeNavItem} notice={accessNotice} onNavigate={(view) => { void navigateTo(view, true); }} />
-          {isManualPlanningView && <div className="form-actions"><button type="button" className="secondary" aria-label="تازه‌سازی اطلاعات برنامه‌ریزی" onClick={retryPlanning} disabled={planningLoading}>{planningLoading ? "در حال دریافت اطلاعات…" : "تازه‌سازی اطلاعات برنامه‌ریزی"}</button></div>}
-          <Suspense fallback={<div className="data-feedback loading" role="status" aria-live="polite"><span className="section-loading-spinner"/>در حال دریافت بخش…</div>}>
-            {content}
-          </Suspense>
+          {!activePlanningView && <PageContext item={activeNavItem} notice={accessNotice} onNavigate={(view) => { void navigateTo(view, true); }} />}
+          {!activePlanningView && isManualPlanningView && <div className="form-actions">{planningRefreshButton}</div>}
+          {activePlanningView
+            ? <PlanningWorkspace key={currentUser.id} view={activePlanningView} available={availablePlanningViews}
+                plans={canOpenView("plan")?plans:[]} orders={canOpenView("work-orders")?productionOrders:[]}
+                scope={planningScope} select={next=>void selectPlanningScope(next)} navigate={(next:PlanningView)=>void navigateTo(next)}
+                notice={accessNotice} actions={isManualPlanningView?planningRefreshButton:undefined}>
+                <Suspense fallback={sectionLoading}>{content}</Suspense>
+              </PlanningWorkspace>
+            : <Suspense fallback={sectionLoading}>{content}</Suspense>}
         </div>
         {inboxOpen&&<div className="notifications-inbox-overlay"><section ref={inboxDialog} className="panel notifications-inbox-dialog" role="dialog" aria-modal="true" aria-label="همهٔ اعلان‌ها"><button type="button" className="secondary" onClick={()=>setInboxOpen(false)}>بستن اعلان‌ها</button><NotificationsInbox key={currentUser.id} notices={userNotifications} onRead={notice=>markNotification(notice as UserNotification)} onReadAll={markAllNotifications} DatePicker={JalaliDatePicker}/></section></div>}
         {newNotification&&<aside className="in-app-notification" aria-live="polite"><button type="button" onClick={()=>{void markNotification(newNotification).catch(reason=>setNavigationNotice(reason instanceof Error?reason.message:"خواندن اعلان انجام نشد."));}}><b>{newNotification.title}</b><span>{newNotification.detail}</span><small>بازکردن مورد مرتبط</small></button><button type="button" aria-label="بستن اعلان تازه" onClick={()=>setNewNotification(null)}>×</button></aside>}
@@ -4114,8 +4155,8 @@ export default function Home() {
             <a
               href={`/?view=${item.id}`}
               key={item.id}
-              className={activeView === item.id ? "active" : ""}
-              aria-current={activeView === item.id ? "page" : undefined}
+              className={isActiveNavItem(item.id,item.qcSection) ? "active" : ""}
+              aria-current={isActiveNavItem(item.id,item.qcSection) ? "page" : undefined}
               onClick={(event) => {
                 event.preventDefault();
                 navigateTo(item.id);

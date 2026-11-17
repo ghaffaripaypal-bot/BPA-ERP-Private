@@ -24,8 +24,10 @@ export async function GET(request: Request) {
     const manager = isProductionManager(user) || user.roleTitle.includes("سرپرست انبارها");
     const stockScope = warehouseStockViewScope(user, manager || isFactoryManager(user));
     const [plans, products, revisions, lines, items, catalog] = await Promise.all([
-      parentPlanVisible ? d1.prepare(`SELECT id,plan_code AS planCode,product_name AS productName,target_count AS targetCount,status
-        FROM production_plans WHERE status='active' ORDER BY plan_code,id`).all() : Promise.resolve({results:[]}),
+      parentPlanVisible ? d1.prepare(`SELECT id,plan_code AS planCode,product_name AS productName,target_count AS targetCount,status,plan_month AS planMonth
+        FROM production_plans p WHERE status='active' OR EXISTS(
+          SELECT 1 FROM production_orders o WHERE o.plan_id=p.id AND o.status='released'
+        ) ORDER BY plan_code,id`).all<{id:string;planMonth:string;status:string}>() : Promise.resolve({results:[]}),
       d1.prepare(`SELECT id,code,name,family,variant,bom_status AS bomStatus,is_active AS isActive
         FROM products ORDER BY code,id`).all(),
       d1.prepare(`SELECT id,product_id AS productId,revision_no AS revisionNo,status
@@ -47,7 +49,8 @@ export async function GET(request: Request) {
     const supplyProjection=await productionSupplyProjection(d1,{warehouseIds:permitted});
     const injectionEligibility=await readInjectionEligibility(d1);
     const purchaseOrders=await decoratePurchaseSupply(d1,supplyProjection.orders,await purchaseReadScope(user,'p'));
-    return Response.json({ parentPlanVisible,actorId:user.id, issuedOrders,supplyOrders:purchaseOrders.map(({allocations,dueDate,manualPriority,priorityRevision,...row}:any)=>({...row,...(parentPlanVisible?{dueDate,manualPriority,priorityRevision}:{}),lines:row.lines.map((line:any)=>({...line,injection:injectionEligibility.get(line.catalogItemId)||{status:'unmapped',molds:[],reason:'هویت کاتالوگ قطعه پیدا نشد.'}}))})),supplyIssues:supplyProjection.issues,canReserve:false,canCancelOrder:managesOrders&&await hasRolePermission(user,'work-orders','record')&&await hasRolePermission(user,'work-orders','delete'),canEditPriority:managesOrders&&await hasRolePermission(user,'work-orders','edit'),canDraftInjection, plans: plans.results, products: products.results, revisions: revisions.results,
+    const authorizedPlanMonths = new Map(plans.results.map(plan=>[plan.id,plan.planMonth]));
+    return Response.json({ parentPlanVisible,actorId:user.id, issuedOrders,supplyOrders:purchaseOrders.map(({allocations,dueDate,manualPriority,priorityRevision,...row}:any)=>({...row,...(parentPlanVisible?{dueDate,manualPriority,priorityRevision,planMonth:authorizedPlanMonths.get(row.planId)}:{}),lines:row.lines.map((line:any)=>({...line,injection:injectionEligibility.get(line.catalogItemId)||{status:'unmapped',molds:[],reason:'هویت کاتالوگ قطعه پیدا نشد.'}}))})),supplyIssues:supplyProjection.issues,canReserve:false,canCancelOrder:managesOrders&&await hasRolePermission(user,'work-orders','record')&&await hasRolePermission(user,'work-orders','delete'),canEditPriority:managesOrders&&await hasRolePermission(user,'work-orders','edit'),canDraftInjection, plans: plans.results.filter(plan=>plan.status==="active"), products: products.results, revisions: revisions.results,
       lines: lines.results, items: items.results,
       catalogItems: catalog.results.map(row => ({...row,
         onHandQty:items.results.filter(item=>item.catalogItemId===row.id).reduce((sum,item)=>sum+Number(item.currentQty||0),0),

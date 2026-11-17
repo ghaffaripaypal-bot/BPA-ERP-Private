@@ -31,6 +31,9 @@ test('renamed warehouse role reads active historical stock without exposing othe
  let result=await read(material,'material-needs');
  assert.deepEqual(result.items.map(({id})=>id),['S']);
  assert.equal(result.catalogItems.find(({id})=>id==='C').onHandQty,100);
+ assert.equal(result.parentPlanVisible,false);
+ assert.ok(result.supplyOrders.length>0);
+ assert.ok(result.supplyOrders.every(order=>!Object.hasOwn(order,'planMonth')));
  const projected=await read(supply,'production-supply?orderId=O1');
  assert.equal(projected.orders[0].lines[0].stock,100);
  assert.equal(projected.canEditPriority,false);
@@ -46,6 +49,8 @@ test('MRP supplies exact mold choices without dropping other needs or writing da
  const api=await load('app/api/material-needs/route.ts'),before=ctx.sql.prepare('SELECT total_changes() n').get().n;
  let response=await api.GET(new Request('http://test/api/material-needs'));assert.equal(response.status,200,await response.clone().text());
  let result=await response.json();assert.ok(result.supplyOrders.length>0);assert.equal(result.supplyOrders[0].lines[0].injection.molds[0].code,'TM01');
+ assert.equal(result.parentPlanVisible,true);
+ assert.equal(result.supplyOrders.find(order=>order.id==='O1')?.planMonth,'1405/08');
  assert.equal(ctx.sql.prepare('SELECT total_changes() n').get().n,before);
  ctx.sql.exec("UPDATE master_definitions SET is_active=0 WHERE code='TM01'");
  response=await api.GET(new Request('http://test/api/material-needs'));result=await response.json();
