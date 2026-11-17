@@ -59,7 +59,7 @@ async function route(name) {
   source=source.replaceAll("'../../../db/daily-work-reports'",JSON.stringify(daily));
   const auth = moduleUrl(`import {permissionAllows} from ${JSON.stringify(new URL('app/lib/access-policy.mjs',root).href)};
     export const requireSessionUser = async () => globalThis.__releaseTest.user;
-    export const hasRolePermission = async (user,view,action='view') => !globalThis.__releaseTest.denied.has(view+':'+action) && (view!=='leave'||(['usr-abdoli','usr-karimi','usr-azizi','usr-ghavamzadeh','usr-yazdan'].includes(user.id)&&['view','record','edit'].includes(action))) && (!(view==='purchase'||view.startsWith('purchase:'))||!user.permissions?.some(row=>row.viewId==='purchase')||permissionAllows(user,view,action));
+    export const hasRolePermission = async (user,view,action='view') => !globalThis.__releaseTest.denied.has(view+':'+action) && (view!=='leave'||(['usr-abdoli','usr-karimi','usr-azizi','usr-ghavamzadeh','usr-yazdan'].includes(user.id)&&['view','record','edit'].includes(action))) && (!(view==='purchase'||view.startsWith('purchase:'))||permissionAllows(user,view,action));
     export const requireRolePermission = async (user,view,action='view') => {if(!await hasRolePermission(user,view,action))throw new Error('ROLE_PERMISSION_DENIED');};
     export const isProductionPlanner = () => true; export const canViewProductionData = () => true; export const roleAllowsWorkflow = (_user,type) => !globalThis.__releaseTest.allowedWorkflowTypes || globalThis.__releaseTest.allowedWorkflowTypes.includes(type);
     export const isProductionManager = () => globalThis.__releaseTest.manager;
@@ -1195,6 +1195,20 @@ async function purchaseFixture(){
  const payload={action:'create',notes:'آزمایش',items:[{catalogItemId:'PUR-TEST-C',itemName:'آزمایشی',quantity:4,unit:'کیلوگرم',warehouseId:'TEST-RAW',supplierName:'',description:'',attachmentData:'r2:attachments/purchase/fixture',attachmentName:'مشخصات.txt'}]};
  return {api,payload};
 }
+test('purchase denies a user with no resolved permissions before reads or writes',async()=>{
+ setup();stock();delete user.permissions;
+ const api=await route('purchase-requests'),before=db.prepare('SELECT total_changes() n').get().n;
+ assert.equal((await api.GET(new Request('http://localhost/api/purchase-requests'))).status,403);
+ assert.equal((await post(api,{action:'create',items:[]})).status,403);
+ assert.equal(db.prepare('SELECT total_changes() n').get().n,before);
+});
+test('purchase denies permissions without a purchase root before reads or writes',async()=>{
+ setup();stock();monthlyRole('reader');user.permissions.push({viewId:'purchase:decision',canView:1});
+ const api=await route('purchase-requests'),before=db.prepare('SELECT total_changes() n').get().n;
+ assert.equal((await api.GET(new Request('http://localhost/api/purchase-requests'))).status,403);
+ assert.equal((await post(api,{action:'create',items:[]})).status,403);
+ assert.equal(db.prepare('SELECT total_changes() n').get().n,before);
+});
 test('purchase decision follows the granted role, not the account identifier',async()=>{
  const {api,payload}=await purchaseFixture(),id=(await(await post(api,payload)).json()).documentId;
  user.id='usr-milad-zamani';purchaseRole('requester');
