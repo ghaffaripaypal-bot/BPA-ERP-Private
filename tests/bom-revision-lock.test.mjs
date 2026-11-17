@@ -37,6 +37,10 @@ test('forged source provenance blocks cloning while an intentional new roll is c
  labelSetup();sql.prepare('UPDATE bom_lines SET notes=? WHERE id=?').run('{invalid json',labelLine);r=await cloneLabel();assert.equal(r.status,409);assert.equal(sql.prepare('SELECT count(*) n FROM bom_revisions').get().n,1);
  labelSetup();sql.exec("UPDATE products SET code='WRONG-PRODUCT' WHERE id='P'");r=await cloneLabel();assert.equal(r.status,409);assert.equal(sql.prepare('SELECT count(*) n FROM bom_revisions').get().n,1);
 });
+test('cloning rejects malformed JSON-like provenance for a new roll but allows ordinary notes',async()=>{
+ for(const notes of ['  {broken','  [broken']){labelSetup({notes:{},quantity:'2',unit:'رول',id:'REAL-NEW-ROLL'});sql.prepare('UPDATE bom_lines SET notes=? WHERE id=?').run(notes,'REAL-NEW-ROLL');const r=await cloneLabel();assert.equal(r.status,409);assert.equal(sql.prepare('SELECT count(*) n FROM bom_revisions').get().n,1);}
+ labelSetup({notes:{},quantity:'2',unit:'رول',id:'REAL-NEW-ROLL'});sql.prepare('UPDATE bom_lines SET notes=? WHERE id=?').run('یادداشت آزاد','REAL-NEW-ROLL');const r=await cloneLabel();assert.equal(r.status,201,await r.clone().text());const line=sql.prepare('SELECT quantity,unit,notes FROM bom_lines WHERE bom_revision_id<>?').get(labelRevision);assert.deepEqual({...line},{quantity:'2',unit:'رول',notes:'یادداشت آزاد'});
+});
 test('the exact approved Stapler 1/1000 source is corrected to one label on clone',async()=>{
  setup(false);sql.exec("DELETE FROM bom_lines WHERE id='L';DELETE FROM bom_revisions WHERE id='R';UPDATE products SET code='STP-60P',name='استپلر 60P' WHERE id='P';INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('C','EL009','لیبل 8*10','رول');INSERT INTO bom_revisions(id,product_id,revision_no,bom_name,status) VALUES('BOM-PDF-20261031-STP-60P-1','P',1,'مرجع','active')");
  const notes={sourceFile:'BOM-Stapler60P.pdf',sourceSha256:'7a0288c60d3551c49f75b905dae6d6cf6220b58122cec5757abb3eb93796455f',page:1,sourceBom:'BOM1',sourceRow:26,quantityBasis:'consumption',sourceQuantity:'1/1000',sourceUnit:'رول'};

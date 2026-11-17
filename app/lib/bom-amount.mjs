@@ -15,7 +15,7 @@ export function safeBomAmount(line,catalogItems=[]){
  const trackedEl009=catalog?.code?.toUpperCase()==='EL009';
  if(trackedEl009&&!legacyEl009&&!line.bomAuthoring&&!['legacy-v1','owner-500-v1'].includes(line.el009LinePolicy))return {valid:false,amount:0,reason:'مبنای زمان ثبت ردیف لیبل مشخص نیست؛ محاسبه متوقف شد.'};
  if(trackedEl009&&!line.bomAuthoring&&isKnownEl009Source(line.id)){
-  let origin;try{origin=typeof line.notes==='string'?JSON.parse(line.notes):line.notes;}catch{}
+  let origin;try{origin=typeof line.notes==='string'?JSON.parse(line.notes):line.notes;}catch{origin=undefined;}
   if(declared!=='رول'||effective!=='رول'||!verifiedEl009Source(line,origin)||normalize(line.quantity).replace(/٫/g,'.')!==normalize(origin?.sourceQuantity).replace(/٫/g,'.'))return {valid:false,amount:0,reason:'مقدار، واحد یا منشأ ردیف لیبل با مرجع تأییدشده تطبیق ندارد.'};
  }
  let conversion=catalog?approvedBomUnitConversion(catalog.code,effective,target):null;
@@ -27,7 +27,7 @@ export function safeBomAmount(line,catalogItems=[]){
  // numeric value still exactly matches that documented source; a genuine
  // roll or a later edited quantity keeps its own explicit unit.
  if(!line.bomAuthoring&&!legacyEl009&&!conversion&&catalog?.code?.toUpperCase()==='EL009'&&effective==='رول'&&target==='رول'){
-  let source;try{source=typeof line.notes==='string'?JSON.parse(line.notes):line.notes;}catch{}
+  let source;try{source=typeof line.notes==='string'?JSON.parse(line.notes):line.notes;}catch{source=undefined;}
   const original=normalize(source?.sourceQuantity).replace(/٫/g,'.');
   const verified=verifiedEl009Source(line,source);
   if(source?.quantityBasis==='pieceCount'&&unit(source?.sourceUnit)==='عدد'&&verified!=='pieceCount')return {valid:false,amount:0,reason:'منشأ و هویت ردیف لیبل برای تبدیل عدد به رول تأیید نشده است.'};
