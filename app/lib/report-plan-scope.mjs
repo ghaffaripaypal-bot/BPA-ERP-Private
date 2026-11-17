@@ -100,13 +100,18 @@ export async function readPlanKpis(db,scope,now=new Date()){
  const data=JSON.parse(snapshot.snapshot);
  if(!Array.isArray(data.plans)||!Array.isArray(data.orders)||!Array.isArray(data.declarations))throw Error('منابع گزارش کامل نیست.');
  const issues=[],plans=[],productOptions=new Map();
+ let unresolvedNamedMembership=false;
  for(const p of data.plans){
   if(scope.product_name&&p.product_name!==scope.product_name)continue;
   const product=planProduct(p,data.orders);
   let month;try{month=sourcePlanMonth(p.plan_month);}catch{if(!scope.product_id||!product.product_id||product.product_id===scope.product_id||product.reasons.length)issues.push({plan_id:p.id,reason:'invalid_plan_month'});continue;}
   if(month!==scope.period&&!(scope.include_overdue&&month<scope.period))continue;
-  if(product.product_id&&!productOptions.has(product.product_id))productOptions.set(product.product_id,{id:product.product_id,name:p.product_name||product.product_id});
   for(const reason of product.reasons)issues.push({plan_id:p.id,reason,product_id:product.product_id,product_resolution:product.product_resolution,product_lineage:product.product_lineage});
+  if(scope.product_name&&(!product.product_id||!product.product_lineage.consistent)){
+   unresolvedNamedMembership=true;
+   continue;
+  }
+  if(product.product_id&&!productOptions.has(product.product_id))productOptions.set(product.product_id,{id:product.product_id,name:p.product_name||product.product_id});
   if(scope.product_id&&product.product_id!==scope.product_id)continue;
   const target=quantity(p.target_count),linked=data.declarations.filter(w=>w.plan_id===p.id),records=[];
   if(target===null)issues.push({plan_id:p.id,reason:'invalid_target_quantity'});
@@ -121,15 +126,17 @@ export async function readPlanKpis(db,scope,now=new Date()){
   plans.push({id:p.id,plan_code:p.plan_code,product_name:p.product_name||'',period:month,product_id:product.product_id,product_resolution:product.product_resolution,product_lineage:product.product_lineage,overdue:month<scope.period,
    target,produced:safeSum(records,'produced'),produced_in_period:safeSum(records,'produced_in_period'),scrap:safeSum(records,'scrap'),today_produced:safeSum(records,'today_produced'),declaration_ids:records.map(w=>w.id)});
  }
- const totals=rows=>({plan_count:rows.length,target:safeSum(rows,'target'),produced:safeSum(rows,'produced'),produced_in_period:safeSum(rows,'produced_in_period'),scrap:safeSum(rows,'scrap'),today_produced:safeSum(rows,'today_produced')});
+ const totals=(rows,unknown=false)=>{
+  const sum=key=>unknown?null:safeSum(rows,key);
+  return {plan_count:rows.length,target:sum('target'),produced:sum('produced'),produced_in_period:sum('produced_in_period'),scrap:sum('scrap'),today_produced:sum('today_produced')};
+ };
  const membershipIssues=new Set(['unresolved_bom_product_id','unresolved_child_bom_product_id','conflicting_child_product_ids','conflicting_plan_order_product_id']);
  const ambiguous=Boolean(scope.product_name&&productOptions.size>1);
  if(ambiguous)issues.push({plan_id:'',reason:'ambiguous_workspace_product'});
- const cohort_complete=!issues.some(i=>i.reason==='invalid_plan_month'||i.reason==='ambiguous_workspace_product'||((scope.product_id||scope.product_name)&&membershipIssues.has(i.reason)));
+ const cohort_complete=!ambiguous&&!unresolvedNamedMembership&&!issues.some(i=>i.reason==='invalid_plan_month'||(scope.product_id&&membershipIssues.has(i.reason)));
  const reportPlans=ambiguous?[]:plans;
- const reportTotals=totals(reportPlans);
- if(ambiguous)Object.assign(reportTotals,{target:null,produced:null,produced_in_period:null,scrap:null,today_produced:null});
- return {scope,as_of_date,complete:issues.length===0,cohort_complete,totals_basis:'known_selected_plans',...reportTotals,overdue:totals(reportPlans.filter(p=>p.overdue)),plans:reportPlans,product_options:[...productOptions.values()],issues,
+ const unknown=Boolean(scope.product_name&&!cohort_complete&&!reportPlans.length);
+ return {scope,as_of_date,complete:issues.length===0,cohort_complete,totals_basis:'known_selected_plans',...totals(reportPlans,unknown),overdue:totals(reportPlans.filter(p=>p.overdue),unknown),plans:reportPlans,product_options:[...productOptions.values()],issues,
   definitions:{target:'هدف کامل برنامه‌های فعال ماه منتخب؛ با گزینه معوقه، برنامه‌های فعال ماه‌های قبل نیز جدا مشخص می‌شوند.',
    produced:'جمع تعداد سالم و ترمیمی ثبت تولید غیرابطال‌شده متصل به شناسه همین برنامه‌ها در تمام تاریخ‌ها؛ خروج اعلامی، نه تأیید QC یا رسید انبار.',
    produced_in_period:'همان برنامه‌ها و همان تعریف تعداد، فقط ثبت‌های تاریخ تولید در ماه منتخب؛ مستقل از جمع کلین‌روم و روزهای بسته‌بندی.',

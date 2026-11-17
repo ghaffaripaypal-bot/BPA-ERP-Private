@@ -52,11 +52,14 @@ for(const [width,restricted] of [[1440,false],[390,false],[390,'material-needs']
     const month=url.searchParams.get('period')||'1405/08',productName=url.searchParams.get('product_name'),productId=url.searchParams.get('product_id')||'';
     const members=plans.filter(plan=>(!(productName||productId)||plan.productName===productName||plan.productId===productId)&&
       (month==='1405/08'?plan.id==='SYN-PLAN-A':plan.id==='SYN-PLAN-B'));
+    const incomplete=productName===plans[1].productName;
+    const unknown=incomplete&&!members.length;
     const rows=members.map(plan=>({id:plan.id,plan_code:plan.planCode,product_name:plan.productName,product_id:plan.productId,
-      period:month,target:plan.targetCount,produced:15,produced_in_period:15,scrap:0,today_produced:0}));
+      period:month,product_lineage:{consistent:true,child_orders:[]},target:plan.targetCount,produced:15,produced_in_period:15,scrap:0,today_produced:0}));
     return route.fulfill({json:{scope:{period:month,product_id:productId,include_overdue:false,...(productName?{product_name:productName}:{})},
-      as_of_date:'1405/08/20',complete:true,cohort_complete:true,plan_count:rows.length,target:rows.reduce((sum,row)=>sum+row.target,0),
-      produced:rows.length*15,produced_in_period:rows.length*15,overdue:{plan_count:0},plans:rows,product_options:[],issues:[],definitions:{}}});
+      as_of_date:'1405/08/20',complete:!incomplete,cohort_complete:!incomplete,plan_count:rows.length,target:unknown?null:rows.reduce((sum,row)=>sum+row.target,0),
+      produced:unknown?null:rows.length*15,produced_in_period:unknown?null:rows.length*15,overdue:{plan_count:0},
+      plans:rows,product_options:[],issues:incomplete?[{plan_id:'SYN-UNKNOWN',reason:'unresolved_bom_product_id'}]:[],definitions:{}}});
    }
    const payload={
     '/api/auth/me':{user:restricted==='progress'?progressOnly:restricted?restrictedUser:user},'/api/notifications':{notifications:[]},'/api/admin/users':{users:[executor]},
@@ -180,8 +183,14 @@ for(const [width,restricted] of [[1440,false],[390,false],[390,'material-needs']
   assert.equal(await report.locator('.scope-controls').count(),0);
   await report.getByText(plans[0].productName,{exact:true}).first().waitFor();
   await scope.getByLabel('محصول',{exact:true}).selectOption(plans[1].productName);
+  await expectReport('1405/08',plans[1].productName);
+  assert.match(await report.locator('.scope-warning').innerText(),/جمع گزارش نامشخص است/);
+  assert.deepEqual(await report.locator('.scope-kpis strong').allTextContents(),['نامشخص','نامشخص','نامشخص','نامشخص']);
   await scope.getByLabel('ماه',{exact:true}).selectOption('1405/09');
   await expectReport('1405/09',plans[1].productName);
+  assert.match(await report.locator('.scope-warning').innerText(),/زیرجمع برنامه‌های با عضویت مشخص/);
+  assert.match(await report.locator('.scope-warning').innerText(),/SYN-UNKNOWN/);
+  assert.equal(await report.locator('.scope-table tbody tr').count(),1);
   assert.equal(await report.getByText(plans[0].productName,{exact:true}).count(),0);
   assert.ok(!(new URL(page.url())).searchParams.has('product_name'));
   await snapshots('progress-report');

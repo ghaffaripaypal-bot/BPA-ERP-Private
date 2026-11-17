@@ -11,7 +11,14 @@ export function validScopedKpiResponse(report,scope){
  const count=v=>Number.isSafeInteger(v)&&v>=0,quantity=v=>v===null||count(v);
  if(!report||!scopeMatches(scope,report.scope)||!count(report.plan_count)||!Array.isArray(report.plans)||report.plans.length!==report.plan_count||!Array.isArray(report.issues)||!Array.isArray(report.product_options)||typeof report.complete!=='boolean'||typeof report.cohort_complete!=='boolean'||!report.definitions||typeof report.as_of_date!=='string'||!count(report.overdue?.plan_count))return false;
  if(!['target','produced','produced_in_period'].every(k=>quantity(report[k])))return false;
- if(scope.product_name&&report.plans.some(p=>p?.product_name!==scope.product_name))return false;
+ if(scope.product_name){
+  const identities=new Set();
+  for(const plan of report.plans){
+   if(plan?.product_name!==scope.product_name||typeof plan.product_id!=='string'||!plan.product_id||plan.product_lineage?.consistent!==true)return false;
+   identities.add(plan.product_id);
+  }
+  if(identities.size>1||(!report.plans.length&&!report.cohort_complete&&['target','produced','produced_in_period'].some(key=>report[key]!==null)))return false;
+ }
  const ids=new Set();return report.plans.every(p=>{if(!p||typeof p.id!=='string'||!p.id||ids.has(p.id)||!['target','produced','produced_in_period','scrap','today_produced'].every(k=>quantity(p[k])))return false;ids.add(p.id);return true;});
 }
 export function scopeLocation(view,scope){return '?'+new URLSearchParams({view,...(view==='reports'?{report:'production'}:{}),...Object.fromEntries(new URLSearchParams(scopeQuery(scope)))});}

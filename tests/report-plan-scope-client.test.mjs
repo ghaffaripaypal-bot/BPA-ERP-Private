@@ -23,10 +23,16 @@ test('default workbook order is newer plan month then stable natural plan code, 
 
 test('workspace scope cannot be satisfied by an unfiltered or differently labeled response',()=>{
  const selection={period:'1405/08',include_overdue:false,product_id:'',product_name:'محصول ویژه'};
- const plan={id:'P',product_name:selection.product_name,period:selection.period,target:1,produced:0,produced_in_period:0,scrap:0,today_produced:0};
+ const plan={id:'P',product_id:'P1',product_lineage:{consistent:true},product_name:selection.product_name,period:selection.period,target:1,produced:0,produced_in_period:0,scrap:0,today_produced:0};
  const report={scope:selection,as_of_date:'1405/08/01',complete:true,cohort_complete:true,plan_count:1,target:1,produced:0,produced_in_period:0,overdue:{plan_count:0},plans:[plan],product_options:[],issues:[],definitions:{target:'هدف'}};
  assert.ok(validScopedKpiResponse(report,selection));
  assert.equal(validScopedKpiResponse({...report,scope:{...selection,product_name:undefined}},selection),false);
  assert.equal(validScopedKpiResponse({...report,plans:[{...plan,product_name:'محصول دیگر'}]},selection),false);
+ assert.equal(validScopedKpiResponse({...report,plans:[{...plan,product_id:null}]},selection),false);
+ assert.equal(validScopedKpiResponse({...report,plans:[{...plan,product_lineage:{consistent:false}}]},selection),false);
+ assert.equal(validScopedKpiResponse({...report,plan_count:2,plans:[plan,{...plan,id:'P2',product_id:'P2'}]},selection),false);
+ const unknown={...report,plans:[],plan_count:0,complete:false,cohort_complete:false};
+ assert.equal(validScopedKpiResponse({...unknown,target:0,produced:0,produced_in_period:0},selection),false);
+ assert.equal(validScopedKpiResponse({...unknown,target:null,produced:null,produced_in_period:null},selection),true);
  assert.equal(new URL(scopeLocation('reports',selection),'https://local').searchParams.get('product_name'),selection.product_name);
 });

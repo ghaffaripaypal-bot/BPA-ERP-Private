@@ -174,3 +174,34 @@ test('workspace name selects the exact documented product in the selected period
   assert.equal((await readPlanKpis(adapter,scope('product_id=OTHER-PRODUCT'))).target,900);
  }finally{d.exec("DELETE FROM production_plans WHERE id='DISTINCT'");}
 });
+
+
+test('named KPI totals exclude missing and conflicting lineage, and never turn an entirely unknown cohort into zero',async()=>{
+ const insert=d.prepare('INSERT INTO production_plans(id,plan_code,plan_month,status,target_count,bom_revision_id,product_name) VALUES(?,?,?,?,?,?,?)');
+ const name='محصول آزمایشی مشترک';
+ insert.run('NAMED-GOOD','NAMED-GOOD','آبان 1405','active',50,'R',name);
+ insert.run('NAMED-MISSING','NAMED-MISSING','آبان 1405','active',80,'',name);
+ insert.run('NAMED-CONFLICT','NAMED-CONFLICT','آبان 1405','active',100,'OTHER',name);
+ d.exec("INSERT INTO production_orders VALUES('NAMED-ORDER','NAMED-CONFLICT','R','released')");
+ for(const [id,produced] of [['NAMED-GOOD',10],['NAMED-MISSING',40],['NAMED-CONFLICT',70]])work.run('W-'+id,id,'production','pending_qc','1405/08/01',produced,0);
+ const selected=scope('period=1405/08&product_name='+encodeURIComponent(name));
+ try{
+  const before=hash(),partial=await readPlanKpis(adapter,selected);
+  assert.deepEqual([partial.plan_count,partial.target,partial.produced,partial.produced_in_period],[1,50,10,10]);
+  assert.deepEqual(partial.plans.map(row=>row.id),['NAMED-GOOD']);
+  assert.deepEqual(partial.product_options.map(row=>row.id),['PRODUCT']);
+  assert.equal(partial.complete,false);
+  assert.equal(partial.cohort_complete,false);
+  assert.ok(partial.issues.some(issue=>issue.plan_id==='NAMED-MISSING'&&issue.reason==='unresolved_bom_product_id'));
+  assert.ok(partial.issues.some(issue=>issue.plan_id==='NAMED-CONFLICT'&&issue.reason==='conflicting_plan_order_product_id'));
+  assert.equal(hash(),before);
+  d.exec("UPDATE production_plans SET status='closed' WHERE id='NAMED-GOOD'");
+  const unknown=await readPlanKpis(adapter,selected);
+  assert.deepEqual([unknown.plan_count,unknown.target,unknown.produced,unknown.produced_in_period,unknown.scrap,unknown.today_produced],[0,null,null,null,null,null]);
+  assert.equal(unknown.overdue.target,null);
+  assert.equal(unknown.cohort_complete,false);
+  assert.equal((await readPlanKpis(adapter,scope('product_id=OTHER-PRODUCT'))).plans.some(plan=>plan.id==='NAMED-CONFLICT'),true,'existing ID-filter authority remains available');
+ }finally{
+  d.exec("DELETE FROM workflow_records WHERE plan_id LIKE 'NAMED-%';DELETE FROM production_orders WHERE id='NAMED-ORDER';DELETE FROM production_plans WHERE id LIKE 'NAMED-%'");
+ }
+});

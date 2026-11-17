@@ -41,7 +41,7 @@ export function ProductionKpiScopePanel({currentUser,revision,planningScope}:{cu
   {exportError&&<p role="alert">{exportError}</p>}
   {ready&&<>
    <p className="scope-effective" data-scope={JSON.stringify(data.scope)}>{displayDigits(caption)}؛ تاریخ امروز: {displayDigits(data.as_of_date)}</p>
-   {!data.complete&&<div className="scope-warning" role="status"><b>{data.cohort_complete?'برخی داده‌های منبع نامشخص‌اند.':'دامنه کامل نیست؛ تعداد و جمع‌های زیر فقط زیرجمع برنامه‌های با عضویت مشخص هستند.'}</b><ul>{data.issues.map((issue:{plan_id:string;record_id?:string;reason:string},i:number)=><li key={i}>{issue.plan_id}{issue.record_id?` / ${issue.record_id}`:''}: {scopeIssueLabel(issue.reason)}</li>)}</ul></div>}
+   {!data.complete&&<div className="scope-warning" role="status"><b>{data.cohort_complete?'برخی داده‌های منبع نامشخص‌اند.':data.scope.product_name&&!data.plans.length?'تعلق هیچ ردیفی به این انتخاب تأیید نشد؛ جمع گزارش نامشخص است.':'دامنه کامل نیست؛ تعداد و جمع‌های زیر فقط زیرجمع برنامه‌های با عضویت مشخص هستند.'}</b><ul>{data.issues.map((issue:{plan_id:string;record_id?:string;reason:string},i:number)=><li key={i}>{issue.plan_id}{issue.record_id?` / ${issue.record_id}`:''}: {scopeIssueLabel(issue.reason)}</li>)}</ul></div>}
    <div className="report-kpis scope-kpis">
     {card(data.cohort_complete?'هدف برنامه‌ها':'هدف برنامه‌های مشخص (جزئی)',data.target,data.definitions.target)}
     {card(data.cohort_complete?'خروج اعلام‌شده تجمعی':'خروج تجمعی برنامه‌های مشخص (جزئی)',data.produced,data.definitions.produced)}
