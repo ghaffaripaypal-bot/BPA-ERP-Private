@@ -23,6 +23,12 @@ const payload={action:'deliver',id:'req',deliveredKg:2,deliveredColorGrams:250,c
 const post=(api,p=payload,key='test-key')=>api.POST(new Request('http://test/api',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(p)}));
 const qty=id=>db.prepare('SELECT current_qty n FROM inventory_items WHERE id=?').get(id).n;
 test('actual material kg and color grams persist separately and convert to actual stock units',async()=>{const api=await setup();const res=await post(api);assert.equal(res.status,201,await res.clone().text());assert.equal(qty('mat'),8000);assert.equal(qty('color'),1.75);const r=(await res.json()).requests[0];assert.equal(r.deliveredColorGrams,250);assert.equal(r.colorWeightKg,0.8);assert.equal(r.deliveredColorItemId,'color');assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,2);});
+test('paged historical injection delivery request report stays readable',async()=>{
+ const api=await setup();
+ const response=await api.GET(new Request('http://test/api?report=1'));
+ assert.equal(response.status,200,await response.clone().text());
+ assert.deepEqual((await response.json()).requests.map(row=>row.requestNo),['REQ']);
+});
 test('requested and approved 25 kg allow actual 22 kg with one audited movement under concurrent delivery',async()=>{
  const api=await setup();
  db.exec("UPDATE inventory_items SET current_qty=100000,lot_number='LOT-TEST-MATERIAL' WHERE id='mat'; UPDATE injection_material_requests SET requested_kg=25,approved_kg=0,status='requested',material_lot='LOT-TEST-MATERIAL' WHERE id='req'");
