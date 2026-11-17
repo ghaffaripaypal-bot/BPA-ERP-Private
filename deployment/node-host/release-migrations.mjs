@@ -69,6 +69,7 @@ function verifyInjectionWeightSchema(database,source){
  }
  const triggers=database.prepare("SELECT name FROM sqlite_schema WHERE type='trigger' AND tbl_name IN ('injection_weight_batches','injection_weight_standards')").all();
  if(triggers.length!==4||triggers.some(row=>!expected.includes(row.name)))throw Error('INJECTION_WEIGHT_SCHEMA_MISMATCH');
+ for(const table of ['injection_weight_batches','injection_weight_standards'])if(database.prepare(`PRAGMA foreign_key_check(${table})`).all().length)throw Error('INJECTION_WEIGHT_SCHEMA_MISMATCH');
 }
 async function apply(database,migrations,sqlDirectory=defaultDirectory){
  database.exec('CREATE TABLE IF NOT EXISTS host_schema_updates(id TEXT PRIMARY KEY,applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');

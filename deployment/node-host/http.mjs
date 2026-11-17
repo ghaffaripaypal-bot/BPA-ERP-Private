@@ -60,9 +60,12 @@ export function createHost({routes,publicDirectory,origin,environment,gateHash,g
    if(requestOrigin&&requestOrigin!==base.origin)return await reply(res,new Response('Origin rejected',{status:403}),method);
    let body;
    if(!['GET','HEAD'].includes(method)){
-    if(Number(req.headers['content-length']||0)>52*1024*1024)throw Object.assign(Error('BODY_TOO_LARGE'),{status:413});
+    const weightEndpoint=url.pathname==='/api/injection-weight-standards',bodyLimit=weightEndpoint?1_400_000:52*1024*1024;
+    const rejectWeightBody=async()=>{res.setHeader('Connection','close');req.resume();await reply(res,Response.json({error:'حجم فایل بیش از حد مجاز است.'},{status:413}),method);};
+    if(Number(req.headers['content-length']||0)>bodyLimit){if(weightEndpoint)return await rejectWeightBody();throw Object.assign(Error('BODY_TOO_LARGE'),{status:413});}
     const chunks=[];let size=0;
-    for await(const chunk of req){size+=chunk.length;if(size>52*1024*1024)throw Object.assign(Error('BODY_TOO_LARGE'),{status:413});chunks.push(chunk);}
+    const stream=weightEndpoint?req.iterator({destroyOnReturn:false}):req;
+    for await(const chunk of stream){size+=chunk.length;if(size>bodyLimit){if(weightEndpoint)return await rejectWeightBody();throw Object.assign(Error('BODY_TOO_LARGE'),{status:413});}chunks.push(chunk);}
     body=Buffer.concat(chunks);
    }
    if(copy&&url.pathname==='/migration-access'){

@@ -56,6 +56,18 @@ test('JK4 publisher stages both markers atomically and preserves physical wareho
 });
 
 const cancellationMigration='0100-finance-transaction-cancellations';
+test('weight migration rejects orphan references before or after its marker without touching rows',async()=>{
+ const {applyAdditiveReleaseMigrations,applyPublisherReleaseMigrations}=await runner();
+ for(const marked of [false,true]){const db=fixture();try{
+  const options={sqlDirectory,...maintenance};await applyAdditiveReleaseMigrations(db,{sqlDirectory});
+  if(marked)await applyPublisherReleaseMigrations(db,options);else db.exec(readFileSync(new URL('drizzle/0134_injection_weight_standards.sql',root),'utf8'));
+  db.exec("PRAGMA foreign_keys=OFF; INSERT INTO injection_weight_batches(id,manifest_hash,source_sha256,source_name,actor_id,actor_name) VALUES('B','h','h','fixture','u','test'); INSERT INTO injection_weight_standards(id,part_id,material_id,mold_code,grams_per_piece,effective_date,revision,batch_id,reason) VALUES('W','MISSING-P','MISSING-M','T',2,'1405/01/01',1,'B','test'); PRAGMA foreign_keys=ON;");
+  assert.equal(db.prepare('PRAGMA foreign_key_check(injection_weight_standards)').all().length,2);
+  await assert.rejects(()=>applyPublisherReleaseMigrations(db,options),/INJECTION_WEIGHT_SCHEMA_MISMATCH/);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM injection_weight_standards WHERE id='W'").get().n,1);
+  assert.equal(!!db.prepare("SELECT 1 FROM host_schema_updates WHERE id='0134-injection-weight-standards'").get(),marked);
+ }finally{db.close();}}
+});
 test('weight migration rejects a preexisting incompatible schema before recording its marker',async()=>{
  const {applyAdditiveReleaseMigrations,applyPublisherReleaseMigrations}=await runner(),db=fixture();
  try{
