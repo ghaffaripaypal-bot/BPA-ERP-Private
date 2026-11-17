@@ -2,7 +2,8 @@
 import {DraftForm} from "../FormDraft";
 import {markFormCommitted} from "../../lib/form-draft-events.mjs";
 import {NumericInput} from '../NumericInput';
-import {formatBusinessDate,formatLocalNumber} from '../../lib/locale-format.mjs';
+import {formatBusinessDate,formatLocalNumber,inputNumber} from '../../lib/locale-format.mjs';
+import {exactQuantityDifference} from '../../lib/purchase-receipts.mjs';
 import {injectionRequestColor,migrateInjectionColorDraft} from '../../lib/injection-request-color.mjs';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
@@ -193,6 +194,47 @@ export function InjectionMaterialRequestsPanel(props: InjectionMaterialRequestsP
 
 type InjectionReturnDeclaration={id:string;workDate:string;materialName:string;reportedBy:string;catalogItemId:string|null;kg:number};
 
+function InjectionReturnForm({row,requests,saving,onSubmit}:{
+  row:InjectionReturnDeclaration;
+  requests:InjectionMaterialRequest[];
+  saving:boolean;
+  onSubmit:(event:FormEvent<HTMLFormElement>,row:InjectionReturnDeclaration)=>void;
+}){
+  const weightId=useId();
+  const [actualKg,setActualKg]=useState(row.kg);
+  const [verified,setVerified]=useState(false);
+  const validWeight=Number.isFinite(actualKg)&&actualKg>0&&actualKg<=1e9;
+  const correction=validWeight&&actualKg!==row.kg;
+  const candidates=validWeight?requests.flatMap(source=>{
+    if(!row.catalogItemId||source.materialCatalogItemId!==row.catalogItemId||source.materialWarehouseValid!==1||
+      source.deliveryOriginalKg==null||!['delivered','in_use'].includes(source.status)||
+      !Number.isFinite(source.deliveredKg)||!Number.isFinite(source.consumedKg))return [];
+    const remainingKg=Number(exactQuantityDifference(source.deliveredKg,source.consumedKg));
+    return remainingKg>=actualKg?[{source,remainingKg}]:[];
+  }):[];
+  return <form className="warehouse-form" onSubmit={event=>onSubmit(event,row)}>
+    <p>{row.materialName} · گزارش {normalizeJalaliDate(row.workDate)} · {row.reportedBy}</p>
+    <p>وزن اعلام‌شده: {formatLocalNumber(row.kg)} کیلوگرم</p>
+    <fieldset disabled={saving}>
+      <label htmlFor={weightId}>وزن واقعی برگشت (کیلوگرم)
+        <NumericInput id={weightId} name="returnedKg" defaultValue={row.kg} required step="any" min={0} max={1e9}
+          onChange={event=>{setActualKg(inputNumber(event.currentTarget.value));setVerified(false);}}/>
+      </label>
+      {correction&&<label>علت اختلاف وزن<textarea name="correctionReason" required maxLength={1000}/></label>}
+      {candidates.length>0&&<>
+        <label>اصل سند تحویل و Lot<select name="materialRequestId" required defaultValue="" onChange={()=>setVerified(false)}>
+          <option value="">سند و Lot واقعی را انتخاب کنید</option>
+          {candidates.map(({source,remainingKg})=><option key={source.id} value={source.id}>{source.requestNo} · {source.materialLot||'Lot ثبت نشده'} · مانده {formatLocalNumber(remainingKg)} کیلوگرم</option>)}
+        </select></label>
+        <label><input type="checkbox" name="verified" required checked={verified} onChange={event=>setVerified(event.currentTarget.checked)}/> وزن برگشتی و سند تحویل را بررسی کردم.</label>
+        <button className="primary" type="submit">تأیید برگشت به مواد اولیه</button>
+      </>}
+      {!validWeight&&<p className="form-hint">وزن واقعی مثبت وارد کنید.</p>}
+      {validWeight&&candidates.length===0&&<p className="form-hint">سند تحویل دارای مانده و هویت معتبر برای این وزن پیدا نشد.</p>}
+    </fieldset>
+  </form>;
+}
+
 function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}: InjectionMaterialRequestsProps) {
   const { openDialog, dialogNode } = useActionDialog();
   const { active: activeDefinitions } = useMasterDefinitions();
@@ -338,12 +380,15 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
     if(saving||!canWarehouse)return;
     const form=new FormData(event.currentTarget);
     const materialRequestId=String(form.get('materialRequestId')||'');
-    if(!materialRequestId)return;
+    const returnedKg=inputNumber(form.get('returnedKg'));
+    const correctionReason=String(form.get('correctionReason')||'').trim();
+    if(!materialRequestId||!form.has('verified')||!Number.isFinite(returnedKg)||returnedKg<=0)return;
+    if(returnedKg!==row.kg&&!correctionReason){setError('علت اختلاف وزن را وارد کنید.');return;}
     setSaving(true);setError('');setReturnNotice('');
     try{
       const response=await operationFetch('/api/injection-material-requests',{
         method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({action:'confirm-report-return',reportId:row.id,materialRequestId,returnedKg:row.kg}),
+        body:JSON.stringify({action:'confirm-report-return',reportId:row.id,materialRequestId,returnedKg,...(correctionReason?{correctionReason}:{})}),
       },currentUser.id);
       const data=await response.json();
       if(!response.ok)throw Error(data.error||'ثبت برگشت انجام نشد.');
@@ -383,20 +428,7 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
       {returnNotice&&<p role="status" className="notice">{returnNotice}</p>}
       {canWarehouse&&returnDeclarations.length>0&&<section className="panel" aria-label="اعلام‌های برگشت مواد">
         <h4>اعلام‌های برگشت مواد منتظر تأیید انباردار</h4>
-        {returnDeclarations.map(row=>{
-          const candidates=requests.filter(source=>Boolean(row.catalogItemId)&&source.materialCatalogItemId===row.catalogItemId&&source.materialWarehouseValid===1&&
-            source.deliveryOriginalKg!=null&&['delivered','in_use'].includes(source.status)&&source.deliveredKg-source.consumedKg+1e-9>=row.kg);
-          return <form key={row.id} className="warehouse-form" onSubmit={event=>void confirmReturn(event,row)}>
-            <p>{row.materialName} · {formatNumber(row.kg)} کیلوگرم · گزارش {normalizeJalaliDate(row.workDate)} · {row.reportedBy}</p>
-            {candidates.length?<fieldset disabled={saving}>
-              <label>اصل سند تحویل و Lot<select name="materialRequestId" required defaultValue=""><option value="">سند و Lot واقعی را انتخاب کنید</option>
-                {candidates.map(source=><option key={source.id} value={source.id}>{source.requestNo} · {source.materialLot||'Lot ثبت نشده'} · مانده {formatNumber(source.deliveredKg-source.consumedKg)} کیلوگرم</option>)}
-              </select></label>
-              <label><input type="checkbox" name="verified" required/> وزن برگشتی و سند تحویل را بررسی کردم.</label>
-              <button className="primary" type="submit">تأیید برگشت به مواد اولیه</button>
-            </fieldset>:<p className="form-hint">سند تحویل دارای مانده و هویت معتبر برای این اعلام پیدا نشد.</p>}
-          </form>;
-        })}
+        {returnDeclarations.map(row=><InjectionReturnForm key={row.id} row={row} requests={requests} saving={saving} onSubmit={confirmReturn}/>)}
       </section>}
       {canCreate && (
         <DraftForm draftId="injection:material-request:new" migrateNativeDraft={migrateInjectionColorDraft} className="warehouse-form" onSubmit={submit}

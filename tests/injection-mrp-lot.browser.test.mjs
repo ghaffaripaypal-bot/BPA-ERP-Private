@@ -107,3 +107,28 @@ test('warehouse approval-only UI selects the exact return delivery and confirms 
   await queue.waitFor({state:'hidden'});
  }finally{await browser.close();}
 });
+
+for(const width of [1440,390])test('warehouse can correct return weight with reason '+width,async()=>{
+ const browser=await chromium.launch({headless:true,channel:'msedge'});
+ try{
+  const page=await browser.newPage({viewport:{width,height:900}});
+  await page.goto(base+'/tests/fixtures/injection-mrp-lot.html?mode=return&low-stock');
+  const queue=page.getByRole('region',{name:'اعلام‌های برگشت مواد'});
+  await queue.getByText(/وزن اعلام‌شده:.*۰٫۲۵/).waitFor();
+  await queue.getByText(/سند تحویل دارای مانده/).waitFor();
+  await queue.getByRole('spinbutton',{name:'وزن واقعی برگشت (کیلوگرم)'}).fill('۰٫۲۰');
+  await queue.getByLabel('اصل سند تحویل و Lot').selectOption('old');
+  await queue.getByLabel('وزن برگشتی و سند تحویل را بررسی کردم.').check();
+  const reason=queue.getByLabel('علت اختلاف وزن');
+  const submit=queue.getByRole('button',{name:'تأیید برگشت به مواد اولیه'});
+  await submit.click();
+  assert.equal((await page.evaluate(()=>window.__warehouseCalls.filter(call=>call.method==='POST'))).length,0);
+  await reason.fill('اختلاف پس از توزین');
+  await submit.click();
+  await queue.waitFor({state:'hidden'});
+  const posts=await page.evaluate(()=>window.__warehouseCalls.filter(call=>call.method==='POST'));
+  assert.equal(posts.length,1);
+  assert.ok(posts[0].key);
+  assert.deepEqual(posts[0].payload,{action:'confirm-report-return',reportId:'SYN-REPORT',materialRequestId:'old',returnedKg:0.2,correctionReason:'اختلاف پس از توزین'});
+ }finally{await browser.close();}
+});
