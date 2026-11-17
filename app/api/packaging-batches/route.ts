@@ -224,7 +224,7 @@ export async function POST(request: Request) {
     if (returnedToAssemblyQty > 0 && !assemblyWarehouse) return Response.json({error:"انبار مونتاژ فعال برای دریافت مرجوعی تعریف نشده است."},{status:400});
     const bomColumns = await d1.prepare("PRAGMA table_info(bom_lines)").all<{name:string}>();
     const catalogColumn = bomColumns.results.some(row=>row.name==='catalog_item_id') ? 'catalog_item_id' : "''";
-    const bomLines = await d1.prepare(`SELECT id, section, item_name as itemName, item_code as itemCode, ${catalogColumn} as catalogItemId, quantity, unit, notes FROM bom_lines WHERE bom_revision_id = ?`).bind(source.bomRevisionId).all<{ id: string; section: string; itemName: string; itemCode: string; catalogItemId: string; quantity: string; unit: string }>();
+    const bomLines = await d1.prepare(`SELECT id, bom_revision_id as bomRevisionId, section, item_name as itemName, item_code as itemCode, ${catalogColumn} as catalogItemId, quantity, unit, notes FROM bom_lines WHERE bom_revision_id = ?`).bind(source.bomRevisionId).all<{ id: string; bomRevisionId:string; section: string; itemName: string; itemCode: string; catalogItemId: string; quantity: string; unit: string }>();
     const split=splitPhysicalPackaging(bomLines.results.filter(isDaneshDeferredLine));
     if(!split.carton.some(line=>packagingMaterialKind(line)==='carton'))return Response.json({error:'ردیف واقعی کارتن در BOM این محصول مشخص نیست؛ مرجع محصول را پیش از مصرف تکمیل کنید.'},{status:409});
     const effectiveBomLines: Array<{id:string;section:string;itemName:string;itemCode:string;catalogItemId:string;quantity:string;unit:string;allowedCatalogIds?:string[];ruleSource?:string}>=split.product;
@@ -234,7 +234,7 @@ export async function POST(request: Request) {
     const handoffCatalog=true?await d1.prepare('SELECT id,code,name,base_unit as baseUnit,is_active as isActive FROM inventory_catalog WHERE is_active=1').all<{id:string;code:string;baseUnit:string}>():{results:[]};
     try{split.carton=validateDeferredPackagingLines(split.carton,packedQty,handoffCatalog.results,source.productName);}catch(error){return Response.json({error:error instanceof Error?error.message:'تعریف مرحله کارتن معتبر نیست.'},{status:409});}
     const bomById = new Map(effectiveBomLines.map((line) => [line.id, line]));
-    const selected: Array<{ bom: { id: string; section: string; itemName: string; itemCode: string; unit: string; allowedCatalogIds?:string[] }; item: { id: string; itemName: string; unit: string; lotNumber: string; currentQty: number; catalogItemId:string;catalogCode:string }; quantity: number }> = [];
+    const selected: Array<{ bom: { id: string; section: string; itemName: string; itemCode: string; unit: string; quantity:string; allowedCatalogIds?:string[] }; item: { id: string; itemName: string; unit: string; lotNumber: string; currentQty: number; catalogItemId:string;catalogCode:string }; quantity: number; basis?:unknown }> = [];
     const seenLines = new Set<string>();
     for (const input of inputConsumptions) {
       const bom = bomById.get(String(input.bomLineId || ""));
@@ -254,7 +254,7 @@ export async function POST(request: Request) {
       const codeMatches=!declaredCode||declaredCode==='/'||(identity?.itemCode?.toUpperCase()===declaredCode&&handoffCatalog.results.filter(c=>c.code.toUpperCase()===declaredCode).length===1);
       const expectedUnit=labelRequirement?.unit||bom.unit;
       if (!identityMatches || !codeMatches || !identity?.catalogActive || (packagingUnit(expectedUnit) && packagingUnit(item.unit) !== packagingUnit(expectedUnit))) return Response.json({error:`هویت یا واحد موجودی «${bom.itemName}» با BOM تطبیق ندارد؛ تبدیل واحد تأییدشده لازم است.`},{status:400});
-      selected.push({ bom, item:{...item,catalogItemId:identity?.catalogItemId||'',catalogCode:identity?.itemCode||''}, quantity });
+      selected.push({ bom, item:{...item,catalogItemId:identity?.catalogItemId||'',catalogCode:identity?.itemCode||''}, quantity, ...(labelRequirement?.conversion?{basis:{bomRevisionId:source.bomRevisionId,bomLineId:bom.id,originalQuantity:bom.quantity,originalUnit:bom.unit,conversion:labelRequirement.conversion,amountApproval:labelRequirement.amountApproval||null}}:{}) });
     }
     if (!selected.length) return Response.json({ error: "حداقل یک قلم بسته‌بندی معتبر ثبت کنید." }, { status: 400 });
     const selectedIds = new Set(selected.map((row) => row.bom.id));
@@ -335,7 +335,7 @@ export async function POST(request: Request) {
           VALUES (?, 'out', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
           .bind(`MOV-${crypto.randomUUID()}`, materialsWarehouse.id, row.item.id, row.item.itemName, row.item.unit, row.quantity,
             row.item.lotNumber, packagingDate, user.displayName, user.id, user.displayName, materialsCustody.keeperUserId, materialsCustody.keeperName || (materialsCustody.keeperUserId === user.id ? user.displayName : ""),
-            batchNo, `مصرف بسته‌بندی برای ${source.productName}`, user.id, user.displayName),
+            batchNo, `مصرف بسته‌بندی برای ${source.productName}${row.basis?'؛ مبنای مصرف: '+JSON.stringify(row.basis):''}`, user.id, user.displayName),
       );
     }
     if (returnedToAssemblyQty > 0 && assemblyWarehouse) {

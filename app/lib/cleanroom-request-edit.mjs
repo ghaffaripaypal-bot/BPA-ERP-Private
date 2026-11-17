@@ -28,7 +28,7 @@ export async function editCleanroomRequest(db,user,input,commit,{allowAll=false,
  if(removed.some(l=>Number(l.delivered_qty)>0))fail('اقلام تحویل‌شده قابل حذف یا تغییر نیستند؛ برگشت قطعه را جداگانه ثبت کنید.',409);
  if(before.status==='delivered'&&(removed.length||add.length))fail('درخواست تکمیل‌شده فقط تاریخ نیاز و توضیحات قابل ویرایش دارد؛ برای اقلام تازه درخواست جدید بسازید.',409);
  if(!keep.length&&!add.length)fail('حداقل یک قلم درخواست باید باقی بماند.');
- const bom=before.bom_revision_id?await list(db,'SELECT id,section,item_name AS itemName,item_code AS itemCode,catalog_item_id AS catalogItemId,unit,quantity FROM bom_lines WHERE bom_revision_id=?',before.bom_revision_id):[];
+ const bom=before.bom_revision_id?await list(db,'SELECT id,bom_revision_id AS bomRevisionId,section,item_name AS itemName,item_code AS itemCode,catalog_item_id AS catalogItemId,unit,quantity,notes FROM bom_lines WHERE bom_revision_id=?',before.bom_revision_id):[];
  const added=[],sourceKeys=new Set(lines.filter(l=>keep.includes(l.id)).map(l=>l.bom_line_id||l.inventory_item_id).filter(Boolean));
  for(const itemId of add){
   if(lines.some(l=>keep.includes(l.id)&&(l.bom_line_id===itemId||l.inventory_item_id===itemId)))fail('قلم تکراری است؛ همان ردیف موجود را حفظ کنید.');
@@ -37,7 +37,7 @@ export async function editCleanroomRequest(db,user,input,commit,{allowAll=false,
   const matched=bom.find(b=>cleanroomMatches(b,{itemName:item.item_name,unit:item.unit,catalogCode:item.catalogCode}));
   if(before.bom_revision_id&&!matched)fail('قطعهٔ تازه با BOM همین درخواست تطابق ندارد.');
   const sourceKey=matched?.id||item.id;if(sourceKeys.has(sourceKey))fail('قطعهٔ تکراری متعلق به همان ردیف منبع است؛ یک ردیف را انتخاب کنید.');sourceKeys.add(sourceKey);
-  const amount=matched?safeBomAmount(matched,[{id:item.catalog_item_id,code:item.catalogCode,baseUnit:item.unit}]):null;
+  const amount=matched?safeBomAmount({...matched,productName:before.product_name},[{id:item.catalog_item_id,code:item.catalogCode,baseUnit:item.unit}]):null;
   if(amount&&!amount.valid)fail('مقدار یا واحد ردیف BOM معتبر نیست؛ ویرایش ثبت نشد.',422);
   added.push({item,matched,quantity:amount?.amount||0});
  }

@@ -57,6 +57,8 @@ test('new marked packaging consumes only labels and actual containers exactly on
   assert.equal(qty('BOX'), 997); assert.equal(qty('CARTON'), 1000); assert.equal(qty('SRC'), 87);
   for (const id of ['BL', 'TY', 'IND', 'PRO', 'J']) assert.equal(qty(id), 1000, id);
   assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM packaging_consumptions').get().n, 4);
+  const labelNote=f.sql.prepare("SELECT notes FROM inventory_movements WHERE item_id='L8' AND movement_type='out'").get().notes;
+  assert.match(labelNote,/۵۰۰/);assert.match(labelNote,/1\.175/);assert.match(labelNote,/تصمیم|تأیید مدیر/);
   assert.match(f.sql.prepare('SELECT notes FROM packaging_batches').get().notes, /مسئول بسته‌بندی|بدون لیبل/);
   assert.equal(JSON.stringify(f.sql.prepare('SELECT * FROM bom_lines ORDER BY id').all()), master);
   const before = f.stock(); const retry = await f.post(input, key); assert.equal(retry.status, 201); assert.equal(retry.headers.get('Idempotency-Status'), 'replayed'); assert.deepEqual(f.stock(), before);
@@ -66,6 +68,13 @@ test('old unversioned form is rejected without rewriting its unmarked source', a
  const f=await fixture(t,false),input=payload();delete input.flowVersion;const before=f.stock();
  const response=await f.post(input);assert.equal(response.status,409);assert.deepEqual(f.stock(),before);
  assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM packaging_batches').get().n,0);
+});
+test('an evidence movement failure rolls back label consumption and batch creation atomically',async t=>{
+ const f=await fixture(t),before=f.stock();
+ f.race(()=>f.sql.exec("CREATE TRIGGER local_stop_label_evidence BEFORE INSERT ON inventory_movements WHEN NEW.item_id='L8' BEGIN SELECT RAISE(ABORT,'LOCAL_LABEL_EVIDENCE_FAILURE'); END"));
+ const r=await f.post(payload());assert.ok(r.status>=400);assert.deepEqual(f.stock(),before);
+ assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM packaging_batches').get().n,0);
+ assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM packaging_consumptions').get().n,0);
 });
 
 test('marked packaging rejects a J label and an already-consumed prepacking line before any deduction', async t => {

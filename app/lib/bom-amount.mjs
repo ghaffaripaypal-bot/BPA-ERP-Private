@@ -1,5 +1,6 @@
 // A conflicting quantity must never silently contribute to a purchasing total.
 import {approvedBomUnitConversion} from './bom-unit-approvals.mjs';
+import {verifiedEl009Source} from './el009-provenance.mjs';
 const normalize=value=>String(value||'').replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/\u200c/g,' ').trim();
 const unit=value=>normalize(value).replace(/\s/g,'').toLowerCase();
 export function safeBomAmount(line,catalogItems=[]){
@@ -20,9 +21,12 @@ export function safeBomAmount(line,catalogItems=[]){
  if(!legacyEl009&&!conversion&&catalog?.code?.toUpperCase()==='EL009'&&effective==='رول'&&target==='رول'){
   let source;try{source=typeof line.notes==='string'?JSON.parse(line.notes):line.notes;}catch{}
   const original=normalize(source?.sourceQuantity).replace(/٫/g,'.');
-  if(!embedded&&source?.quantityBasis==='pieceCount'&&unit(source?.sourceUnit)==='عدد'&&/^\d+(?:\.\d+)?$/.test(original)&&Number(original)===amount)
+  if(!embedded&&source?.quantityBasis==='pieceCount'&&unit(source?.sourceUnit)==='عدد'&&/^\d+(?:\.\d+)?$/.test(original)&&Number(original)===amount){
+   if(verifiedEl009Source(line,source)!=='pieceCount')return {valid:false,amount:0,reason:'منشأ و هویت ردیف لیبل برای تبدیل عدد به رول تأیید نشده است.'};
    conversion=approvedBomUnitConversion(catalog.code,'عدد','رول');
+  }
   if(source?.sourceFile==='BOM-Stapler60P.pdf'&&Number(source?.sourceRow)===26&&source?.sourceQuantity==='1/1000'&&unit(source?.sourceUnit)==='رول'&&amount===1/1000){
+   if(verifiedEl009Source(line,source)!=='consumption')return {valid:false,amount:0,reason:'منشأ و هویت ردیف لیبل استپلر تأیید نشده است.'};
    const approval=approvedBomUnitConversion(catalog.code,'عدد','رول');
    return {valid:true,amount:approval.factor,reason:'',conversion:approval,amountApproval:'تصمیم مدیر ۱۴۰۵/۰۸/۲۶؛ مصرف لیبل محصول ۸×۱۰ برای هر استپلر یک عدد'};
   }

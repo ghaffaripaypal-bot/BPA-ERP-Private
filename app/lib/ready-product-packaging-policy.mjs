@@ -28,7 +28,7 @@ export function readyBomPlan(code,count,bom,catalogItems=[]){
    &&catalog.id===bom.bulkCatalogItemId&&catalog.code===product.code&&rawLine.itemCode==='ITM-E72434FC'
    &&catalogItems.filter(c=>product.bulkCodes.includes(String(c.code).toUpperCase())).length===1;
   if(!auth&&(!catalog||!catalog.isActive||catalogItems.filter(c=>c.code===catalog.code).length!==1||(!renamedForcepsInput&&rawLine.itemCode!==catalog.code)||rawLine.itemName!==catalog.name))throw Error(`نگاشت ردیف «${rawLine.itemName}» به کالای فعال و یکتای انبار کامل نیست؛ محصولات و BOM را اصلاح کنید.`);
-  const parsed=safeBomAmount(rawLine,auth?[]:catalogItems),unit=auth?'عدد':catalog.baseUnit;
+  const parsed=safeBomAmount({...rawLine,bomRevisionId:bom.id,productCode:code},auth?[]:catalogItems),unit=auth?'عدد':catalog.baseUnit;
   if(!parsed.valid||!Number.isFinite(parsed.amount)||parsed.amount<=0||auth&&packagingUnit(rawLine.unit)!=='عدد')throw Error(`مقدار یا واحد BOM ردیف «${rawLine.itemName}» معتبر نیست: ${parsed.reason||'مقدار باید مثبت و واحد تأییدشده باشد.'}`);
   if(!auth&&catalog.id===bom.bulkCatalogItemId){
    if(parsed.amount!==1||unit!=='عدد'||sourceLines.length)throw Error('ردیف محصول آماده در BOM باید دقیقاً یک محصول ورودی برای یک محصول بسته‌بندی باشد؛ مغایرت مرجع را اصلاح کنید.');
