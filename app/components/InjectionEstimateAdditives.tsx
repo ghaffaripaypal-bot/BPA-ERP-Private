@@ -17,6 +17,7 @@ export function InjectionEstimateAdditives({estimate}:{estimate:any}){
    <small className="table-subline">مادهٔ درخواست‌شده: {c.materialRequestedKg==null?'نامشخص':`${recorded(c.materialRequestedKg)} کیلوگرم`} · درصد رنگ درخواست‌شده: {c.percent==null?'نامشخص':recorded(c.percent)} · رنگ درخواست‌شده: {c.requestedKg==null?'نامشخص':`${recorded(c.requestedKg)} کیلوگرم`} · رنگ تحویلی ثبت‌شده: {c.deliveredGrams==null?'نامشخص':`${recorded(c.deliveredGrams)} گرم`}</small>
    {c.ratioStatus==='contradiction'&&<small className="table-subline">هشدار: درصد و مقدار رنگ درخواست با مقدار ماده سازگار نیستند.</small>}
    {c.ratioStatus==='unknown'&&<small className="table-subline">نسبت رنگ به ماده به علت اطلاعات ناکافی قابل بررسی نیست.</small>}
+   <small className="table-subline">وضعیت درخواست رنگ: {c.requestStatus==='recorded'?'ثبت‌شده':c.requestStatus==='none'?'بدون رنگ':'نامشخص'} · وضعیت تحویل رنگ: {c.deliveryStatus==='recorded'?'ثبت‌شده':c.deliveryStatus==='none'?'بدون رنگ':c.deliveryStatus==='contradiction'?'متناقض؛ بررسی لازم است':'نامشخص؛ بررسی لازم است'}</small>
    <small className="table-subline">نرم‌کننده: {s.status==='none'?'ثبت‌شده صفر':s.status==='recorded'?`${recorded(s.grams)} گرم`:'نامشخص'}</small>
   </li>;
  })}</ul></details>;
