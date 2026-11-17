@@ -137,7 +137,8 @@ export async function refreshPurchaseSourceDraft(db,request,user,manager,lineIds
   if(!Array.isArray(lineIds)||!lineIds.length||lineIds.some(id=>typeof id!=='string'||!id)||new Set(lineIds).size!==lineIds.length||lineIds.some(id=>!items.some(item=>item?.lineId===id)))failure('شناسهٔ ردیف‌های باقی‌مانده متعلق به این درخواست نیست یا تکراری است.',400);
   items=items.filter(item=>lineIds.includes(item.lineId));
  }
- const before=await db.prepare('SELECT revision FROM production_supply_revision WHERE id=1').first(),warehouseIds=await purchaseSourceWarehouses(db,user,manager);
+ const before=await db.prepare('SELECT revision FROM production_supply_revision WHERE id=1').first();
+ await purchaseSourceWarehouses(db,user,manager);
  let projection;try{projection=await productionSupplyProjection(db,{stockScope:'all-active'});}catch(error){
   if(error instanceof Error&&/BOM|PRODUCTION_RESERVATION_CONFLICT|دستور تولید پیدا نشد/.test(error.message))failure('نسخهٔ BOM یا مبنای دستور تغییر کرده است؛ ارجاع را بررسی و ردیف نامعتبر را حذف یا درخواست را تعیین تکلیف کنید.');
   throw error;

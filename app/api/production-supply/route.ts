@@ -7,6 +7,8 @@ import {setProductionSupplyPriority} from '../../lib/production-supply-priority.
 import {releaseOrderStatements,productionSupplyProjection} from '../../lib/production-supply.mjs';
 import {maskUncertainSupply,summarizeSupply} from '../../lib/production-supply-summary.mjs';
 const message=(e:unknown)=>e instanceof Error?e.message:'دریافت تأمین دستور انجام نشد.';
+type SupplyLine=Record<string,unknown>;
+type SupplyOrder=Record<string,unknown>&{allocations?:unknown;dueDate?:unknown;manualPriority?:unknown;priorityRevision?:unknown;unresolvedPreproduction?:boolean;lines:SupplyLine[]};
 export async function GET(request:Request){
  try{const user=await requireSessionUser(request);await requireRolePermission(user,'material-needs','view');const db=getRuntimeD1();
   const before=await db.prepare('SELECT (SELECT revision FROM production_supply_revision WHERE id=1) supply,(SELECT revision FROM operation_revision WHERE id=1) operation').first<{supply:number;operation:number}>();
@@ -15,11 +17,11 @@ export async function GET(request:Request){
   const planner=isProductionPlanner(user)&&canReadMonthlyPlan(user);
   const completeStockScope=true;
   const projection=await productionSupplyProjection(db,{orderId:id||'',stockScope:'all-active'});
-  const redact=(line:any,uncertain=false)=>maskUncertainSupply(line,!completeStockScope||uncertain);
+  const redact=(line:SupplyLine,uncertain=false)=>maskUncertainSupply(line,!completeStockScope||uncertain);
   const decorated=await decoratePurchaseSupply(db,projection.orders,await purchaseReadScope(user,'p'));
   const after=await db.prepare('SELECT (SELECT revision FROM production_supply_revision WHERE id=1) supply,(SELECT revision FROM operation_revision WHERE id=1) operation').first<{supply:number;operation:number}>();
   if(before?.supply!==after?.supply||before?.operation!==after?.operation)throw Error('PRODUCTION_RESERVATION_CONFLICT');
-  return Response.json({...projection,completeStockScope,rows:summarizeSupply(decorated).map((row:any)=>redact(row)),orders:decorated.map(({allocations,dueDate,manualPriority,priorityRevision,...row}:any)=>({...row,lines:row.lines.map((line:any)=>redact(line,row.unresolvedPreproduction)),...(canReadMonthlyPlan(user)?{dueDate,manualPriority,priorityRevision}:{})})),canReserve:false,canCancelOrder:planner&&await hasRolePermission(user,'work-orders','record')&&await hasRolePermission(user,'work-orders','delete'),canEditPriority:planner&&await hasRolePermission(user,'work-orders','edit'),basis:'issued-bom-free-stock-and-completed-modules'}, {headers:{'Cache-Control':'private, no-store'}});
+  return Response.json({...projection,completeStockScope,rows:summarizeSupply(decorated).map((row:SupplyLine)=>redact(row)),orders:decorated.map(({dueDate,manualPriority,priorityRevision,...row}:SupplyOrder)=>{delete row.allocations;return {...row,lines:row.lines.map((line:SupplyLine)=>redact(line,row.unresolvedPreproduction)),...(canReadMonthlyPlan(user)?{dueDate,manualPriority,priorityRevision}:{})}}),canReserve:false,canCancelOrder:planner&&await hasRolePermission(user,'work-orders','record')&&await hasRolePermission(user,'work-orders','delete'),canEditPriority:planner&&await hasRolePermission(user,'work-orders','edit'),basis:'issued-bom-free-stock-and-completed-modules'}, {headers:{'Cache-Control':'private, no-store'}});
  }catch(e){if((e as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});const m=message(e);if(m==='PRODUCTION_RESERVATION_CONFLICT')return Response.json({error:'موجودی یا اولویت‌ها تغییر کرده‌اند. کسری مواد را تازه کنید.'},{status:409});return Response.json({error:m},{status:m==='AUTH_REQUIRED'?401:m==='ROLE_PERMISSION_DENIED'?403:500});}
 }
 export async function POST(request:Request){

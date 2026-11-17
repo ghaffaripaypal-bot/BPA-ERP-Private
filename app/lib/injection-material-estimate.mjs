@@ -78,7 +78,7 @@ export async function readInjectionMaterialEstimates(db,projection,eligibility,r
   LEFT JOIN record_operation_details d ON d.record_id=w.id AND d.record_type='production'
   WHERE w.form_type='injection' AND w.result<>'cancelled'`).all()).results;
  const evidence=rows.map(row=>{
-  let gramsPerPiece,detailsColor;try{const injection=JSON.parse(row.details||'{}')?.injection,basis=injection?.consumption;detailsColor=injection?.colorName;if(basis?.version===1)gramsPerPiece=Number(basis.pieceWeightGrams);}catch{}
+  let gramsPerPiece,detailsColor;try{const injection=JSON.parse(row.details||'{}')?.injection,basis=injection?.consumption;detailsColor=injection?.colorName;if(basis?.version===1)gramsPerPiece=Number(basis.pieceWeightGrams);}catch{gramsPerPiece=undefined;detailsColor=undefined;}
   const compatible=eligibility.get(row.partId)?.molds?.some(m=>m.code===row.moldCode);
   const sameMaterial=row.workflowMaterial&&row.workflowMaterial===row.requestMaterial&&row.requestMaterial===row.materialName;
   const num=value=>value!==null&&value!==undefined&&value!==''&&Number.isFinite(Number(value))&&Number(value)>=0?Number(value):null;
