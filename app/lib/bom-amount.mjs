@@ -8,12 +8,28 @@ export function safeBomAmount(line,catalogItems=[]){
  if(!match)return {valid:false,amount:0,reason:'مقدار عددی یا کسر معتبر نیست.'};
  const catalog=catalogItems.find(item=>item.id===line.catalogItemId);
  const declared=unit(line.unit),embedded=unit(match[3]),effective=embedded||declared||unit(catalog?.baseUnit),target=unit(catalog?.baseUnit);
- const conversion=catalog?approvedBomUnitConversion(catalog.code,effective,target):null;
+ const legacyEl009=line.el009Policy==='legacy-v1'&&catalog?.code?.toUpperCase()==='EL009';
+ let conversion=catalog?approvedBomUnitConversion(catalog.code,effective,target):null;
+ if(legacyEl009&&conversion)conversion={...conversion,factor:1,source:'مبنای پیش از سیاست ۵۰۰تایی'};
  if(declared&&embedded&&embedded!==declared&&!(conversion&&declared===target))return {valid:false,amount:0,reason:'واحد نوشته‌شده در مقدار با واحد ردیف متفاوت است.'};
  const amount=Number(match[1])/Number(match[2]||1);
+ // Some imported records were tagged as rolls even though their original
+ // source records a piece count. Apply the conversion only when the stored
+ // numeric value still exactly matches that documented source; a genuine
+ // roll or a later edited quantity keeps its own explicit unit.
+ if(!legacyEl009&&!conversion&&catalog?.code?.toUpperCase()==='EL009'&&effective==='رول'&&target==='رول'){
+  let source;try{source=typeof line.notes==='string'?JSON.parse(line.notes):line.notes;}catch{}
+  const original=normalize(source?.sourceQuantity).replace(/٫/g,'.');
+  if(!embedded&&source?.quantityBasis==='pieceCount'&&unit(source?.sourceUnit)==='عدد'&&/^\d+(?:\.\d+)?$/.test(original)&&Number(original)===amount)
+   conversion=approvedBomUnitConversion(catalog.code,'عدد','رول');
+  if(source?.sourceFile==='BOM-Stapler60P.pdf'&&Number(source?.sourceRow)===26&&source?.sourceQuantity==='1/1000'&&unit(source?.sourceUnit)==='رول'&&amount===1/1000){
+   const approval=approvedBomUnitConversion(catalog.code,'عدد','رول');
+   return {valid:true,amount:approval.factor,reason:'',conversion:approval,amountApproval:'تصمیم مدیر ۱۴۰۵/۰۸/۲۶؛ مصرف لیبل محصول ۸×۱۰ برای هر استپلر یک عدد'};
+  }
+ }
  if(conversion){
   const amountApproval=conversion.code==='EL009'&&normalize(line.productName).replace(/\s/g,'')==='استپلر60P'&&amount===1.175?'تأیید مدیر ۱۴۰۵/۰۷/۳۰؛ مصرف لیبل محصول استپلر یک عدد':null;
-  return {valid:true,amount:amountApproval?1:amount*conversion.factor,reason:'',conversion,...(amountApproval?{amountApproval}:{})};
+  return {valid:true,amount:(amountApproval?1:amount)*conversion.factor,reason:'',conversion,...(amountApproval?{amountApproval}:{})};
  }
  // This is the exact SI mass relationship, not a supplier/packaging factor.
  if(catalog&&effective!==target&&['گرم','کیلوگرم'].includes(effective)&&['گرم','کیلوگرم'].includes(target))return {valid:true,amount:amount*(effective==='گرم'?0.001:1000),reason:'',unitBasis:'SI'};

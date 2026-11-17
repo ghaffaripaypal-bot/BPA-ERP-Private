@@ -59,7 +59,7 @@ export async function supplyForOrder(db,value,supplyOptions={}){
  const catalog=cache?(cache.catalog??=await all(db,'SELECT id,code,name,base_unit baseUnit FROM inventory_catalog WHERE is_active=1')):await all(db,'SELECT id,code,name,base_unit baseUnit FROM inventory_catalog WHERE is_active=1');
  const linked=cache?(cache.bomLinked??=(await all(db,'PRAGMA table_info(bom_lines)')).some(c=>c.name==='catalog_item_id')):(await all(db,'PRAGMA table_info(bom_lines)')).some(c=>c.name==='catalog_item_id');
  const bomKey=order.bomRevisionId+'|'+(linked?1:0);
- const source=cache?.bomLines.has(bomKey)?cache.bomLines.get(bomKey):(await all(db,`SELECT id,section,item_name itemName,item_code itemCode,${linked?'catalog_item_id':"''"} catalogItemId,quantity,unit FROM bom_lines WHERE bom_revision_id=? ORDER BY id`,order.bomRevisionId));
+ const source=cache?.bomLines.has(bomKey)?cache.bomLines.get(bomKey):(await all(db,`SELECT id,section,item_name itemName,item_code itemCode,${linked?'catalog_item_id':"''"} catalogItemId,quantity,unit,notes FROM bom_lines WHERE bom_revision_id=? ORDER BY id`,order.bomRevisionId));
  if(cache&&!cache.bomLines.has(bomKey))cache.bomLines.set(bomKey,source);
  const revision=cache?.bomRevisionNo.has(order.bomRevisionId)?cache.bomRevisionNo.get(order.bomRevisionId):await db.prepare('SELECT revision_no FROM bom_revisions WHERE id=?').bind(order.bomRevisionId).first();
  if(cache&&!cache.bomRevisionNo.has(order.bomRevisionId))cache.bomRevisionNo.set(order.bomRevisionId,revision);

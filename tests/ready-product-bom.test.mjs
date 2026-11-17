@@ -11,7 +11,7 @@ const bom=(lines)=>({id:'R',revisionNo:3,productCode:'PA-BF-18',productActive:tr
 test('selected BOM amounts drive every line, preserve distinct code purposes and round each base-unit line',()=>{
  const b=bom([line('SOURCE','bulk','1'),line('L1','label','1/10','عدد'),line('L2','label','1/100','عدد'),line('BOX','box','1/10'),line('ROLL','roll','0.30/200'),line('WEIGHT','weight','2','گرم')]);
  const p=policy.readyBomPlan('PA-BF-18',101,b,catalog);assert.equal(p.lines.find(l=>l.id==='ROLL').quantity,.1515);assert.equal(p.lines.find(l=>l.id==='WEIGHT').quantity,.202);assert.equal(p.lines.find(l=>l.id==='BOX').quantity,11);assert.equal(p.boxes,11);assert.equal(p.cartons,0);assert.equal(p.lines.filter(l=>l.code==='EL009').length,2);assert.equal(p.sourceLines.length,1);assert.equal(p.lines.some(l=>l.id==='SOURCE'),false);
- const changed=structuredClone(b);changed.lines.find(l=>l.id==='L1').quantity='2/10';assert.equal(policy.readyBomPlan('PA-BF-18',101,changed,catalog).lines.find(l=>l.id==='L1').quantity,20.2);
+ const changed=structuredClone(b);changed.lines.find(l=>l.id==='L1').quantity='2/10';assert.equal(policy.readyBomPlan('PA-BF-18',101,changed,catalog).lines.find(l=>l.id==='L1').quantity,0.0404);
 });
 test('only exact blank-code authenticity is noninventory; its BOM amount is authoritative',()=>{
  const auth={id:'AUTH',itemName:'برچسب اصالت کالا',itemCode:'',catalogItemId:'',quantity:'2',unit:'عدد',section:'بسته‌بندی'};

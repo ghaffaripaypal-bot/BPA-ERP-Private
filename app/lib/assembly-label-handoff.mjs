@@ -59,5 +59,5 @@ export function calculateHandoffLabelQuantity(line, packedQty, catalogItems = []
   const scale = ['عدد', 'جعبه', 'کارتن', 'بسته'].includes(packagingUnit(unit)) ? 1 : 1000;
   const raw = parsed.amount * packedQty, quantity = Math.ceil(raw * scale - Number.EPSILON * Math.max(1, raw * scale) * 4) / scale;
   if (!Number.isFinite(quantity) || quantity <= 0 || quantity > Number.MAX_SAFE_INTEGER) throw new PackagingInputError(`مقدار مصرف «${itemName(line)}» معتبر نیست.`);
-  return { quantity, unit, ...(parsed.conversion ? { conversion: parsed.conversion } : {}) };
+  return { quantity, unit, ...(parsed.conversion ? { conversion: parsed.conversion } : {}), ...(parsed.amountApproval ? { amountApproval: parsed.amountApproval } : {}) };
 }

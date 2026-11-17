@@ -1,7 +1,7 @@
-// Explicit owner answer on 1405/08/01: one label per recorded roll unit for
-// these two codes. This does not rename stock units or rewrite frozen BOMs.
+// Owner 1405/08/26: EL009 has 500 pieces per roll; the earlier EL012 decision
+// is unchanged. This does not rename stock units or rewrite frozen BOMs.
 export const bomUnitApprovals=Object.freeze([
- Object.freeze({code:'EL009',from:'عدد',to:'رول',factor:1,source:'تأیید مدیر ۱۴۰۵/۰۸/۰۱؛ پاسخ ۱ برای ضریب هر رول'}),
+ Object.freeze({code:'EL009',from:'عدد',to:'رول',factor:1/500,source:'تأیید مدیر ۱۴۰۵/۰۸/۲۶؛ هر رول لیبل ۸×۱۰ شامل ۵۰۰ عدد'}),
  Object.freeze({code:'EL012',from:'عدد',to:'رول',factor:1,source:'تأیید مدیر ۱۴۰۵/۰۸/۰۱؛ پاسخ ۱ برای ضریب هر رول'}),
  Object.freeze({code:'EL022',from:'عدد',to:'رول',factor:1/5000,source:'تأیید مدیر ۱۴۰۵/۰۸/۰۱؛ هر رول لیبل پنج‌ونیم در پنج ۵۰۰۰ عدد'}),
  Object.freeze({code:'EC013',from:'عدد',to:'رول',factor:1/10000,source:'تأیید مدیر ۱۴۰۵/۰۸/۰۱؛ هر رول چسب کلیپس ۱۰۰۰۰ عدد و مصرف دانه‌ای در خط'}),

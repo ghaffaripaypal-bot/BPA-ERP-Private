@@ -81,7 +81,7 @@ test('owner-approved label roll consumes recorded stock once while preserving th
  const before=sql.prepare("SELECT * FROM assembly_flow_entities WHERE entity_key='trocar:قطعه نمونه'").get();
  assert.equal(before.stock_status,'unit_or_code_missing');
  await db.batch(await assemblyConversionStatements(db,params));
- assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='OLD'").get().current_qty,13);
+ assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='OLD'").get().current_qty,16.992);
  assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='ASMOUT-MOD-NEW'").get().current_qty,2);
  assert.deepEqual(sql.prepare("SELECT * FROM assembly_flow_entities WHERE entity_key='trocar:قطعه نمونه'").get(),before);
  assert.equal(sql.prepare("SELECT base_unit FROM inventory_catalog WHERE id='P'").get().base_unit,'رول');

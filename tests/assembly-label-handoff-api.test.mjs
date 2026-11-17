@@ -52,7 +52,8 @@ test('new marked packaging consumes only labels and actual containers exactly on
   const f = await fixture(t), master = JSON.stringify(f.sql.prepare('SELECT * FROM bom_lines ORDER BY id').all()), key = crypto.randomUUID(), input = payload();
   const response = await f.post(input, key); assert.equal(response.status, 201, await response.clone().text());
   const qty = id => f.sql.prepare('SELECT current_qty FROM inventory_items WHERE id=?').get(id).current_qty;
-  for (const id of ['L8', 'L4', 'AUTH']) assert.equal(qty(id), 987, id);
+  assert.equal(qty('L8'), 999.974, 'L8 uses 13 labels at 500 per roll');
+  for (const id of ['L4', 'AUTH']) assert.equal(qty(id), 987, id);
   assert.equal(qty('BOX'), 997); assert.equal(qty('CARTON'), 1000); assert.equal(qty('SRC'), 87);
   for (const id of ['BL', 'TY', 'IND', 'PRO', 'J']) assert.equal(qty(id), 1000, id);
   assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM packaging_consumptions').get().n, 4);

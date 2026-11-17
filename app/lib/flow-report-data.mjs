@@ -17,7 +17,7 @@ const fields={
  dispatches:['id','dispatch_no','inventory_item_id','warehouse_id','item_name','unit','quantity','dispatch_date','status'],
  warehouses:['id','code','name','is_active','warehouse_type'],items:['id','catalog_item_id','warehouse_id','item_name','unit','current_qty'],
  reservations:['id','source_type','source_id','warehouse_id','catalog_item_id','item_name','quantity','fulfilled_qty','status'],allocations:['reservation_id','item_id','unit','kind','entity_key','bom_revision_id'],
- revisions:['id','product_id','revision_no'],bom:['id','bom_revision_id','section','item_name','item_code','catalog_item_id','quantity','unit'],catalog:['id','code','name','base_unit','is_active'],
+ revisions:['id','product_id','revision_no'],bom:['id','bom_revision_id','section','item_name','item_code','catalog_item_id','quantity','unit','notes'],catalog:['id','code','name','base_unit','is_active'],el009Policies:['order_id','policy'],
  entities:['version_id','entity_key','name','family','kind','catalog_id','catalog_code','unit','stock_status'],edges:['version_id','parent_key','component_key','quantity'],routes:['record_id','version_id','entity_key'],readyAllocations:['workflow_id','module_id','item_id','quantity'],
  programs:['id','product_name','part_name','target_count','status','start_date','created_at','superseded_by'],injectionLinks:['program_row_id','order_id','bom_revision_id','catalog_item_id'],materialLinks:['request_id','program_row_id'],materialRequests:['id','request_no','requested_kg','delivered_kg','consumed_kg','request_date','delivered_at','status'],
  supplyRequests:['id','request_no','production_order_id','product_name','status','completed_at','created_at'],supplyLines:['id','request_id','bom_line_id','item_name','item_code','inventory_item_id','unit','requested_qty','delivered_qty'],
@@ -67,6 +67,7 @@ function scopeFlowSnapshot(snap,product){
  snap.allocations=pick(snap.allocations,'item_id',itemIds);
  snap.revisions=pick(snap.revisions,'id',revisionIds);
  snap.bom=pick(snap.bom,'bom_revision_id',revisionIds);
+ snap.el009Policies=pick(snap.el009Policies,'order_id',orderIds);
  snap.routes=pick(snap.routes,'record_id',moduleIds);
  snap.readyAllocations=pick(snap.readyAllocations,'workflow_id',declIds);
  snap.injectionLinks=pick(snap.injectionLinks,'program_row_id',programIds);
@@ -95,6 +96,7 @@ export async function readFlowSnapshot(db,rawScope){
  const hasInjectionAllocations=await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='injection_material_allocations'").first();
  const hasPlanSuccessions=await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='injection_plan_successions'").first();
  const hasWorkflowProgramLinks=await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='injection_workflow_program_links'").first();
+ const hasEl009Policy=await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='el009_order_policy'").first();
  const gregorian=v=>v?parseReportDate(v).replaceAll('-','/'):'';
  const range=(x,stamp=false)=>{
   if(stamp)return `((s.fu='' AND s.tu='') OR ((s.fu='' OR datetime(${x})>=s.fu) AND (s.tu='' OR datetime(${x})<s.tu)))`;
@@ -146,6 +148,7 @@ export async function readFlowSnapshot(db,rawScope){
   jsonRows('transfers','scoped_ready_transfers')
  ];
  if(hasWorkflowProgramLinks)arrays.push("'injectionWorkflowPrograms',(SELECT json_group_array(json_object('workflow_record_id',a.workflow_record_id,'program_row_id',a.program_row_id)) FROM injection_workflow_program_links a)");
+ if(hasEl009Policy)arrays.push(jsonRows('el009Policies','el009_order_policy'));
  const result=await db.prepare(`${ctes} SELECT json_object(${arrays.join(',')}) AS snapshot`).bind(scope.product,scope.from,scope.to,gregorian(scope.from),gregorian(scope.to),scope.from?reportDayBounds(scope.from).start:'',scope.to?reportDayBounds(scope.to).end:'',JSON.stringify(readyProducts)).first();
  if(!result?.snapshot)throw Error('FLOW_REPORT_INCOMPLETE');
  return scopeFlowSnapshot(JSON.parse(result.snapshot),scope.product);

@@ -25,11 +25,11 @@ test('an incomplete fraction or expression is never mistaken for an embedded uni
  }
 });
 
-test('the earlier two owner-approved label codes retain their recorded one-to-one roll unit',()=>{
+test('EL009 uses the new 500-label roll while EL012 retains its earlier approval',()=>{
  for(const code of ['EL009','EL012']){
   const result=safeBomAmount({catalogItemId:'LABEL',quantity:'2 عدد',unit:''},[{id:'LABEL',code,baseUnit:'رول'}]);
-  assert.equal(result.valid,true);assert.equal(result.amount,2);
-  assert.equal(result.conversion.code,code);assert.equal(result.conversion.factor,1);
+  assert.equal(result.valid,true);assert.equal(result.amount,code==='EL009'?0.004:2);
+  assert.equal(result.conversion.code,code);assert.equal(result.conversion.factor,code==='EL009'?1/500:1);
  }
  assert.equal(safeBomAmount({catalogItemId:'LABEL',quantity:'2 عدد',unit:''},[{id:'LABEL',code:'EL023',baseUnit:'رول'}]).valid,false);
 });
@@ -44,7 +44,7 @@ test('metric mass is converted exactly and a numeric legacy amount uses its expl
 test('the owner stapler label correction changes the calculation to one and leaves the old BOM value intact',()=>{
  const row={catalogItemId:'L',productName:'استپلر 60P',quantity:'1.175 عدد',unit:'رول'},before=JSON.stringify(row);
  const result=safeBomAmount(row,[{id:'L',code:'EL009',baseUnit:'رول'}]);
- assert.equal(result.valid,true);assert.equal(result.amount,1);assert.ok(result.amountApproval);
+ assert.equal(result.valid,true);assert.equal(result.amount,0.002);assert.ok(result.amountApproval);
  assert.equal(JSON.stringify(row),before);
- assert.equal(safeBomAmount({...row,productName:'محصول دیگر'},[{id:'L',code:'EL009',baseUnit:'رول'}]).amount,1.175);
+ assert.equal(safeBomAmount({...row,productName:'محصول دیگر'},[{id:'L',code:'EL009',baseUnit:'رول'}]).amount,1.175/500);
 });
