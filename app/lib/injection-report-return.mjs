@@ -1,7 +1,6 @@
 import {actualDateError,todayInTehran} from './factory-integrity.mjs';
 import {deliveryAmount,shiftMass,stockQuantity} from './injection-material-delivery.mjs';
 import {compareExactQuantity,exactQuantityDifference,exactQuantitySum} from './purchase-receipts.mjs';
-import {preparePooledInjectionReturn} from './injection-pooled-return.mjs';
 
 const detailsSql=`
  SELECT r.id,r.work_date AS workDate,r.material_name AS materialName,r.created_by_name AS reportedBy,r.created_at AS reportedAt,
@@ -49,10 +48,7 @@ export async function confirmInjectionReportReturn(d1,user,input){
  const declaredKg=deliveryAmount(report.kg,'وزن مواد برگشتی');
  if(declaredKg<=0)return err('وزن اعلامی گزارش برای تأیید برگشت معتبر نیست.');
  if(declaredKg!==kg&&!correctionReason)return err('برای تأیید وزن واقعی متفاوت با اعلام گزارش، علت اختلاف وزن را وارد کنید.');
- const reportFence=d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM (${detailsSql} AND r.id=?) AS report WHERE evidence=? AND catalogItemId=? AND reportedAt=?)
-  AND NOT EXISTS(SELECT 1 FROM audit_events WHERE id=?) THEN 1 ELSE json('INJECTION_RETURN_CONFLICT') END`)
-  .bind(id,report.evidence,report.catalogItemId,report.reportedAt,auditId(id));
- if(pooled)return preparePooledInjectionReturn(d1,user,{report,kg,declaredKg,correctionReason,auditId:auditId(id),reportFence});
+ if(pooled)return err('ثبت برگشت تجمیعی تازه موقتاً متوقف است. رسیدهای قبلی همچنان در دسترس‌اند.',503);
  const source=await d1.prepare(`SELECT r.id,r.request_no AS requestNo,r.status,r.delivered_kg AS deliveredKg,r.consumed_kg AS consumedKg,
   r.delivery_original_kg AS originalKg,r.material_lot AS lot,i.id AS stockId,i.current_qty AS stockQty,i.unit,i.item_name AS itemName,
   i.warehouse_id AS warehouseId,i.catalog_item_id AS catalogItemId
