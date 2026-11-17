@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {laborProduct, laborProductMatches, performanceParticipants, laborSummary, laborPeople, formatLaborTime} from '../app/lib/module-labor.mjs';
+import {canExposeModulePersonCodes} from '../app/lib/module-labor-report-policy.mjs';
 
 test('product filter uses recorded support product and never guesses an unknown association',()=>{
  const support={activityType:'support',activityName:'cleaning',productName:'',operationDetails:JSON.stringify({supportWork:{productName:'P1'}})};
@@ -58,9 +59,13 @@ test('personnel code uniquely labels same-name people consistently across filter
  const records=[{id:'1',operatorPersonnelId:'A',operatorPersonnelNumber:'0012',operatorName:'همنام',actualMinutes:60,helpers:[{verifiedPersonnelId:'B',verifiedPersonnelNumber:'0023',name:'همنام',actualMinutes:30}]},{id:'2',operatorPersonnelId:'A',operatorPersonnelNumber:'0012',operatorName:'نام قبلی',actualMinutes:120},{id:'3',operatorPersonnelId:'C',operatorPersonnelNumber:null,operatorName:'همنام',actualMinutes:20}];
  const options=laborPeople(records),a=options.find(o=>o.value==='id:A'),b=options.find(o=>o.value==='id:B'),c=options.find(o=>o.value==='id:C');
  assert.equal(a.name,'همنام · 0012');assert.equal(b.name,'همنام · 0023');assert.equal(c.name,'همنام · شماره پرسنلی نامشخص');
- assert.deepEqual(performanceParticipants(records,{person:'id:A'}).map(r=>r.name),[a.name,a.name]);assert.equal(performanceParticipants(records,{person:'id:B'})[0].name,b.name);
+ assert.deepEqual(performanceParticipants(records,{person:'id:A'}).map(r=>r.name),['همنام · 0012','نام قبلی · 0012']);assert.equal(performanceParticipants(records,{person:'id:B'})[0].name,b.name);
 });
 
 test('minute-precision time is explicit and never rounds one minute to zero',()=>{
  assert.equal(formatLaborTime(1),'۰:۰۱');assert.equal(formatLaborTime(450),'۷:۳۰');assert.equal(formatLaborTime(600),'۱۰:۰۰');assert.equal(formatLaborTime(null),'نامشخص');
+});
+
+test('personnel codes require both report intent and report view access',()=>{
+ assert.equal(canExposeModulePersonCodes(false,true),false);assert.equal(canExposeModulePersonCodes(true,false),false);assert.equal(canExposeModulePersonCodes(true,true),true);
 });

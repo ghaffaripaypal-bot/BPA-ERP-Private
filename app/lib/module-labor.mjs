@@ -47,8 +47,7 @@ export function laborPeople(records) {
 
 // A team produces one shared quantity.  A helper's time is reported, while
 // output is recorded once and never used to calculate individual performance.
-export function performanceParticipants(records, {person='',labels=laborPeople(records)} = {}) {
-  const labelsById=new Map(labels.map(item=>[item.value,item.name]));
+export function performanceParticipants(records, {person=''} = {}) {
   return records.flatMap(row => {
     const helpers = Array.isArray(row.helpers) ? row.helpers : [];
     const team = helpers.length > 0;
@@ -62,7 +61,7 @@ export function performanceParticipants(records, {person='',labels=laborPeople(r
       const minimum = !team && !support && hours !== null && Number(row.performanceMinPerHour)>0 ? hours * Number(row.performanceMinPerHour) : null;
       const maximum = !team && !support && hours !== null && Number(row.performanceMaxPerHour)>0 ? hours * Number(row.performanceMaxPerHour) : null;
       const result = support ? 'فعالیت جانبی؛ بدون ارزیابی تولید' : team ? 'گروهی؛ بدون ارزیابی فردی' : output===null || minimum===null || maximum===null ? 'بدون استاندارد' : output < minimum ? 'کمتر از حداقل' : output > maximum ? 'بالاتر از حداکثر' : 'داخل بازه';
-      return {row, name:p.personnelId?(labelsById.get(`id:${p.personnelId}`)||`${p.name||'نامشخص'} · شماره پرسنلی نامشخص`):`${p.name||'نامشخص'} · هویت نامشخص`, role:p.role, key:`${row.id}:${p.role}:${p.personnelId || index}`, minutes, hours, output, minimum, maximum, result, team, support};
+      return {row, name:p.personnelId?`${p.name||'نامشخص'} · ${p.personnelNumber||'شماره پرسنلی نامشخص'}`:`${p.name||'نامشخص'} · هویت نامشخص`, role:p.role, key:`${row.id}:${p.role}:${p.personnelId || index}`, minutes, hours, output, minimum, maximum, result, team, support};
     });
   });
 }

@@ -9,8 +9,8 @@ test('person filter distinguishes identical names and unknown legacy records in 
   const page=await browser.newPage();await page.goto(base+'?report=performance&identity=1');await page.locator('.report-kpis').waitFor();
   const select=page.locator('[name=reportPerson]');assert.equal(await select.locator('option').count(),4);
   assert.equal(await select.locator('option[value="id:A"]').innerText(),'همنام · 0012');assert.equal(await select.locator('option[value="id:B"]').innerText(),'همنام · 0023');
-  await select.selectOption('id:A');let rows=page.locator('.management-reports tbody tr');assert.equal(await rows.count(),2);assert.ok((await rows.allInnerTexts()).every(t=>t.includes('همنام · 0012')));
-  let dl=page.waitForEvent('download');await page.getByRole('button',{name:'اکسل کل بازه',exact:true}).click();let book=XLSX.readFile(await (await dl).path());let exported=XLSX.utils.sheet_to_json(book.Sheets['گزارش']);assert.equal(exported.length,2);assert.ok(exported.every(r=>r['پرسنل']==='همنام · 0012'));
+  await select.selectOption('id:A');let rows=page.locator('.management-reports tbody tr');assert.equal(await rows.count(),2);assert.match((await rows.allInnerTexts()).join(' '),/همنام · 0012/);assert.match((await rows.allInnerTexts()).join(' '),/نام قبلی · 0012/);
+  let dl=page.waitForEvent('download');await page.getByRole('button',{name:'اکسل کل بازه',exact:true}).click();let book=XLSX.readFile(await (await dl).path());let exported=XLSX.utils.sheet_to_json(book.Sheets['گزارش']);assert.equal(exported.length,2);assert.deepEqual(exported.map(r=>r['پرسنل']),['همنام · 0012','نام قبلی · 0012']);
   await select.selectOption('id:B');assert.equal(await rows.count(),1);assert.match(await rows.innerText(),/۰:۳۰/);assert.match(await rows.innerText(),/همنام · 0023/);
   dl=page.waitForEvent('download');await page.getByRole('button',{name:'اکسل کل بازه',exact:true}).click();book=XLSX.readFile(await (await dl).path());exported=XLSX.utils.sheet_to_json(book.Sheets['گزارش']);assert.equal(exported[0]['پرسنل'],'همنام · 0023');
   await select.selectOption('unknown');assert.equal(await rows.count(),1);assert.match(await rows.innerText(),/۰:۲۰/);

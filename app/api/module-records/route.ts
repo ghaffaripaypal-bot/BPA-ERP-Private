@@ -6,6 +6,7 @@ import {planModuleExecution,readModuleReceipt,moduleReferenceOptions,reusableMod
 import {assemblyTraceOptions,planAssemblyMarking} from '../../lib/assembly-module-trace.mjs';
 import { getRuntimeD1, RUNTIME_SCHEMA_MISSING, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import {reportWireRows,reportInstantIso} from '../../lib/report-time.mjs';
+import {canExposeModulePersonCodes} from '../../lib/module-labor-report-policy.mjs';
 import {optionalConsumptionStatements,readConsumption as readLegacyConsumption,validateConsumptionPolicy} from '../../lib/production-optional-consumption.mjs';
 import {assemblyConversionStatements,assemblyRouteOptions,mergeAssemblyContext} from '../../lib/assembly-flow.mjs';
 import {performanceStandards} from '../../lib/production-standards.mjs';
@@ -22,7 +23,7 @@ import { helperMinutes } from "../../lib/module-labor.mjs";
 import { ModuleInventoryShortageError } from "../../lib/module-inventory-error.mjs";
 import { getD1 } from "../../../db";
 import { env } from "cloudflare:workers";
-import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { approvedModulePrintContext, buildModuleContext, displayModuleOperations, isRecordOnlyModule, moduleReturnParts, moduleWasteParts, previousModuleSources, decodeModuleDetails, encodeModuleDetails, validateDetailRows } from "../../lib/module-context.mjs";
 import { STAPLER_PRODUCT, STAPLER_STAGES, STAPLER_WIP_ITEMS, stageOutputCode } from "../../lib/stapler-pilot.mjs";
 import { modulesForProduct } from "../../data/factory-source-data";
@@ -358,6 +359,8 @@ export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     await requireRolePermission(user, "module", "view");
+    const reportOnly=new URL(request.url).searchParams.get('report')==='1';
+    const includePersonnelCodes=canExposeModulePersonCodes(reportOnly,reportOnly?await hasRolePermission(user,'reports','view'):false);
     const d1 = getRuntimeD1();
     const defectiveSourcesFor=new URL(request.url).searchParams.get('forcepsDefectiveSources');
     if(defectiveSourcesFor){
@@ -405,15 +408,14 @@ export async function GET(request: Request) {
       .bind(JSON.stringify(records.results.map(record => record.id))).all() : { results: [] };
     // Old records may contain account IDs or an unlinked name in operator_user_id.
     // Only ID and personnel number are needed; never load private profile fields.
-    const candidateIds=[...new Set([...records.results.map(record=>String(record.operatorUserId||'')),...helpers.results.map(helper=>String(helper.personnelId||''))].filter(Boolean))];
+    const candidateIds=includePersonnelCodes?[...new Set([...records.results.map(record=>String(record.operatorUserId||'')),...helpers.results.map(helper=>String(helper.personnelId||''))].filter(Boolean))]:[];
     const personnelIds=candidateIds.length?(await d1.prepare('SELECT id, personnel_no AS personnelNo FROM personnel WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(candidateIds)).all()).results:[];
     const verifiedIds=new Map(personnelIds.map(row=>[String(row.id),String(row.personnelNo||'')]));
     const visibleRecords = await Promise.all(records.results.map(async record => {
       const details = decodeModuleDetails(record.previousModuleReturnDetails);
       let operationDetails=String(record.operationDetails||'{}');try{const operation=JSON.parse(operationDetails);if(operation.forcepsDefect)operation.forcepsDefect={count:operation.forcepsDefect.count};operationDetails=JSON.stringify(operation);}catch{operationDetails='{}';}
-      return { ...record, operatorPersonnelId:verifiedIds.has(String(record.operatorUserId||''))?record.operatorUserId:null, operatorPersonnelNumber:verifiedIds.get(String(record.operatorUserId||''))||null, operationDetails, consumption:await readConsumption(d1,String(record.id)), helpers: helpers.results.filter(helper => helper.recordId === record.id).map(helper=>({...helper,verifiedPersonnelId:verifiedIds.has(String(helper.personnelId||''))?helper.personnelId:null,verifiedPersonnelNumber:verifiedIds.get(String(helper.personnelId||''))||null})), previousModuleReturnDetails: JSON.stringify(details.returns), wasteRows: details.waste };
+      return { ...record, ...(includePersonnelCodes?{operatorPersonnelId:verifiedIds.has(String(record.operatorUserId||''))?record.operatorUserId:null,operatorPersonnelNumber:verifiedIds.get(String(record.operatorUserId||''))||null}:{}), operationDetails, consumption:await readConsumption(d1,String(record.id)), helpers: helpers.results.filter(helper => helper.recordId === record.id).map(helper=>includePersonnelCodes?{...helper,verifiedPersonnelId:verifiedIds.has(String(helper.personnelId||''))?helper.personnelId:null,verifiedPersonnelNumber:verifiedIds.get(String(helper.personnelId||''))||null}:helper), previousModuleReturnDetails: JSON.stringify(details.returns), wasteRows: details.waste };
     }));
-    const reportOnly=new URL(request.url).searchParams.get('report')==='1';
     return Response.json({nextCursor,records:reportOnly?reportWireRows(visibleRecords,['createdAt','supervisorReviewAt']).map(record=>({...record,consumption:record.consumption?{...record.consumption,at:reportInstantIso(record.consumption.at),history:reportWireRows(record.consumption.history||[],['at'])}:record.consumption})):visibleRecords});
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if(error instanceof Error&&'status' in error&&typeof error.status==='number')return Response.json({error:error.message},{status:error.status});
