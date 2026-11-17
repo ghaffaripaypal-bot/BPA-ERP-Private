@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {estimateInjectionMaterials} from '../app/lib/injection-material-estimate.mjs';
+import {estimateInjectionMaterials,injectionColorConsistency} from '../app/lib/injection-material-estimate.mjs';
 import {readInjectionMaterialEstimates} from '../app/lib/injection-material-estimate.mjs';
 import {productionSupplyProjection,reservationStock} from '../app/lib/production-supply.mjs';
 import {readInjectionEligibility} from '../app/lib/injection-mold-catalog.mjs';
@@ -13,6 +13,9 @@ import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
 
 const source={partId:'P',materialId:'M',materialName:'ماده نمونه',gramsPerPiece:2,sourceId:'REC-1',date:'1405/08/01',unit:'کیلوگرم',hasAdditives:false};
+test('requested color ratio uses the request formula and floating tolerance, never invents absent fields',()=>{
+ for(const [base,color,percent,expected] of [[1,.03,3,'consistent'],[1,0,0,'consistent'],[25,.75,3,'consistent'],[1,.03,3+1e-10,'consistent'],[1,.03,3.0001,'contradiction'],[1,0,3,'contradiction'],[1,.03,0,'contradiction'],[1,null,3,'unknown'],[null,.03,3,'unknown'],[0,0,0,'unknown'],[1,-.03,3,'unknown'],[1,.03,null,'unknown']])assert.equal(injectionColorConsistency({requestedKg:base,colorWeightKg:color,colorPercent:percent}),expected,JSON.stringify([base,color,percent]));
+});
 async function loadMaterialNeedsForRole(db){
  globalThis.__estimateReadonlyDb=db;
  const url=new URL('../app/api/material-needs/route.ts',import.meta.url),data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
@@ -46,8 +49,8 @@ test('additive observations display conflicting source names and recorded amount
  const runtime=pathToFileURL(createRequire(import.meta.url).resolve('react/jsx-runtime')).href;
  const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX}}).outputText.replace('"react/jsx-runtime"',JSON.stringify(runtime));
  const {InjectionEstimateAdditives}=await import('data:text/javascript;base64,'+Buffer.from(compiled).toString('base64'));
- const html=renderToStaticMarkup(React.createElement(InjectionEstimateAdditives,{estimate:{additiveObservations:[{date:'1405/08/01',sourceId:'TEST',color:{status:'unknown',producedName:'آبی',requestedName:'قرمز',deliveredName:'سبز',percent:2,requestedKg:.1,deliveredGrams:5},softener:{status:'unknown',grams:null}}]}}));
- for(const value of ['دارای تناقض','آبی','قرمز','سبز','1405','نامشخص'])assert.ok(html.includes(value),value);
+ const html=renderToStaticMarkup(React.createElement(InjectionEstimateAdditives,{estimate:{additiveObservations:[{date:'1405/08/01',color:{status:'unknown',ratioStatus:'contradiction',producedName:'آبی',requestedName:'قرمز',deliveredName:'سبز',materialRequestedKg:1,percent:2.000000001,requestedKg:.1,deliveredGrams:5},softener:{status:'unknown',grams:null}}]}}));
+ for(const value of ['دارای تناقض','سازگار نیستند','آبی','قرمز','سبز','1405','نامشخص','۲.۰۰۰۰۰۰۰۰۱'])assert.ok(html.includes(value),value);
 });
 test('unknown competing part or stock unit makes material balance unknown',()=>{
  let rows=estimateInjectionMaterials({demands:[{orderId:'A',partId:'P',shortage:1000},{orderId:'B',partId:'Q',shortage:100}],evidence:[source],stocks:[{id:'a',materialId:'M',unit:'کیلوگرم',available:3}]});
@@ -87,7 +90,9 @@ test('real database linkage uses output part, recorded mold, material and observ
    assert.equal(changed.status,'estimate',column);assert.equal(changed.requiredKg,.16,column);assert.ok(changed.additives.color.status,column);
    sql.prepare(`UPDATE injection_material_requests SET ${column}=? WHERE id='REQ'`).run(['color_percent','delivered_color_grams'].includes(column)?0:'');
   }
-  sql.exec("UPDATE injection_material_requests SET color_name='آبی',color_percent=3,delivered_color_grams=4,softener_weight_grams=2 WHERE id='REQ';UPDATE workflow_records SET color_name='آبی' WHERE id='REC';UPDATE record_operation_details SET details_json=json_set(details_json,'$.injection.colorName','آبی') WHERE record_id='REC'");
+  sql.exec("UPDATE injection_material_requests SET color_name='آبی',color_percent=3,color_weight_kg=0,delivered_color_grams=4,softener_weight_grams=2 WHERE id='REQ';UPDATE workflow_records SET color_name='آبی' WHERE id='REC';UPDATE record_operation_details SET details_json=json_set(details_json,'$.injection.colorName','آبی') WHERE record_id='REC'");
+  [actualColor]=await readInjectionMaterialEstimates(db,p,await readInjectionEligibility(db),reservationStock);assert.equal(actualColor.status,'estimate');assert.equal(actualColor.requiredKg,.16);assert.equal(actualColor.additives.color.status,'unknown');assert.equal(actualColor.additives.color.ratioStatus,'contradiction');assert.equal(actualColor.additives.color.requestedKg,0);assert.equal(actualColor.additives.color.percent,3);
+  sql.exec("UPDATE injection_material_requests SET color_weight_kg=.03 WHERE id='REQ'");
   [actualColor]=await readInjectionMaterialEstimates(db,p,await readInjectionEligibility(db),reservationStock);assert.equal(actualColor.requiredKg,.16);assert.equal(actualColor.additives.color.status,'recorded');assert.equal(actualColor.additives.color.name,'آبی');assert.equal(actualColor.additives.color.deliveredGrams,4);assert.equal(actualColor.additives.softener.grams,2);
   sql.exec("UPDATE injection_material_requests SET delivered_color_item_id='SECRET-STOCK-ID',delivered_color_lot='SECRET-LOT' WHERE id='REQ'");[actualColor]=await readInjectionMaterialEstimates(db,p,await readInjectionEligibility(db),reservationStock);assert.doesNotMatch(JSON.stringify(actualColor),/SECRET-STOCK-ID|SECRET-LOT|REC|sourceId/);
   const route=await loadMaterialNeedsForRole(db),readBefore=sql.prepare('SELECT total_changes() n').get().n,response=await route.GET(new Request('http://localhost/api/material-needs'));assert.equal(response.status,200,await response.clone().text());const body=await response.json();assert.ok(body.injectionMaterialEstimates.length);assert.doesNotMatch(JSON.stringify(body),/SECRET-STOCK-ID|SECRET-LOT|sourceId|"lotNumber"|"warehouseId"/);assert.equal(sql.prepare('SELECT total_changes() n').get().n,readBefore);

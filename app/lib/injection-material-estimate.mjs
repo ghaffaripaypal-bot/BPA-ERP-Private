@@ -1,3 +1,4 @@
+import {injectionRequestColor} from './injection-request-color.mjs';
 const toKg=(value,unit)=>{
  if(!Number.isFinite(Number(value))||Number(value)<0)return null;
  const u=String(unit||'').trim().replace(/[\s‌]/g,'').toLowerCase();
@@ -6,6 +7,19 @@ const toKg=(value,unit)=>{
  return null;
 };
 const round=value=>Math.round(value*1e9)/1e9;
+// Schema stores requested mass and color mass in kilograms; the request form
+// derives percent from grams. The tolerance is in percentage points and only
+// absorbs floating-point noise, with no business rounding or inferred value.
+export function injectionColorConsistency({requestedKg,colorWeightKg,colorPercent}){
+ const valid=value=>value!==null&&value!==undefined&&value!==''&&Number.isFinite(Number(value))&&Number(value)>=0;
+ if(!valid(requestedKg)||Number(requestedKg)<=0||!valid(colorWeightKg)||!valid(colorPercent))return 'unknown';
+ const weight=Number(colorWeightKg),percent=Number(colorPercent);
+ if((weight===0)!==(percent===0))return 'contradiction';
+ const result=injectionRequestColor(Number(requestedKg),weight*1000);
+ if(!result)return 'unknown';
+ const expected=result.colorPercent,tolerance=1e-9*Math.max(1,Math.abs(expected),Math.abs(percent));
+ return Math.abs(expected-percent)<=tolerance?'consistent':'contradiction';
+}
 // This is an estimate from observed production, never a recipe or a stock write.
 export function estimateInjectionMaterials({demands,evidence,stocks,used=new Map(),competitorsUncertain=false}){
  const partial=demands.map(d=>{
@@ -40,7 +54,7 @@ export async function readInjectionMaterialEstimates(db,projection,eligibility,r
   .map(line=>({orderId:order.id,orderCode:order.orderCode,partId:line.catalogItemId,partName:line.itemName,shortage:line.shortage,stockUncertain:Boolean(line.stockUncertain||order.unresolvedPreproduction)})));
  if(!demands.length)return [];
  const rows=(await db.prepare(`SELECT w.id sourceId,w.work_date date,w.mold_code moldCode,w.material_name workflowMaterial,w.color_name workflowColor,
-  o.catalog_item_id partId,r.material_name requestMaterial,r.color_type colorType,r.color_name colorName,r.color_code colorCode,r.color_percent colorPercent,r.color_weight_kg colorKg,r.softener_weight_grams softenerGrams,
+  o.catalog_item_id partId,r.material_name requestMaterial,r.requested_kg materialRequestedKg,r.color_type colorType,r.color_name colorName,r.color_code colorCode,r.color_percent colorPercent,r.color_weight_kg colorKg,r.softener_weight_grams softenerGrams,
   r.delivered_color_grams deliveredColorGrams,r.delivered_color_item_id deliveredColorItemId,r.delivered_color_name deliveredColorName,r.delivered_color_lot deliveredColorLot,
   i.catalog_item_id materialId,i.item_name materialName,i.unit,c.is_active materialActive,d.details_json details
   FROM workflow_records w JOIN injection_output_receipts o ON o.workflow_record_id=w.id
@@ -59,8 +73,9 @@ export async function readInjectionMaterialEstimates(db,projection,eligibility,r
   const colorNames=new Set([...nonempty,...(delivered?[delivered]:[])]),percent=num(row.colorPercent),requestedKg=num(row.colorKg),deliveredGrams=num(row.deliveredColorGrams),softenerGrams=num(row.softenerGrams);
   const coreKnown=names.every(v=>typeof v==='string')&&percent!==null&&requestedKg!==null&&deliveredGrams!==null;
   const hasColor=nonempty.length>0||Boolean(delivered||row.colorCode||row.colorType||row.deliveredColorItemId||row.deliveredColorLot)||[percent,requestedKg,deliveredGrams].some(v=>v!==null&&v>0);
-  const colorStatus=!coreKnown||colorNames.size>1||hasColor&&nonempty.length!==names.length?'unknown':hasColor?'recorded':'none';
-  const additives={color:{status:colorStatus,name:colorNames.size===1?[...colorNames][0]:null,producedName:row.workflowColor||null,detailsName:detailsColor||null,requestedName:row.colorName||null,deliveredName:delivered||null,code:row.colorCode||null,percent,requestedKg,deliveredGrams},softener:{status:softenerGrams===null?'unknown':softenerGrams===0?'none':'recorded',grams:softenerGrams}};
+  const ratioStatus=injectionColorConsistency({requestedKg:row.materialRequestedKg,colorWeightKg:requestedKg,colorPercent:percent});
+  const colorStatus=!coreKnown||ratioStatus!=='consistent'||colorNames.size>1||hasColor&&(nonempty.length!==names.length||requestedKg===0)?'unknown':hasColor?'recorded':'none';
+  const additives={color:{status:colorStatus,ratioStatus,name:colorNames.size===1?[...colorNames][0]:null,producedName:row.workflowColor||null,detailsName:detailsColor||null,requestedName:row.colorName||null,deliveredName:delivered||null,code:row.colorCode||null,materialRequestedKg:num(row.materialRequestedKg),percent,requestedKg,deliveredGrams},softener:{status:softenerGrams===null?'unknown':softenerGrams===0?'none':'recorded',grams:softenerGrams}};
   return {...row,gramsPerPiece,additives,baseIdentityValid:Boolean(compatible&&sameMaterial&&row.materialActive===1&&toKg(1,row.unit)!==null)};
  });
  const raw=await reservationStock(db,{stockScope:'all-active'}),used=new Map();

@@ -1,4 +1,5 @@
 import {formatStockQuantity as number} from '../lib/stock-quantity.mjs';
+const recorded=(value:number)=>String(value).replace(/\d/g,d=>'۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
 
 // These values are historical observations, not a scaled recipe or a stock write.
 export function InjectionEstimateAdditives({estimate}:{estimate:any}){
@@ -13,8 +14,10 @@ export function InjectionEstimateAdditives({estimate}:{estimate:any}){
    {c.requestedName&&<small className="table-subline">رنگ درخواست‌شده: {c.requestedName}</small>}
    {c.deliveredName&&<small className="table-subline">رنگ تحویلی ثبت‌شده: {c.deliveredName}</small>}
    {c.code&&<small className="table-subline">کد ثبت‌شده: {c.code}</small>}
-   <small className="table-subline">درصد درخواست: {c.percent==null?'نامشخص':number(c.percent)} · مقدار درخواست: {c.requestedKg==null?'نامشخص':`${number(c.requestedKg)} کیلوگرم`} · مقدار تحویلی: {c.deliveredGrams==null?'نامشخص':`${number(c.deliveredGrams)} گرم`}</small>
-   <small className="table-subline">نرم‌کننده: {s.status==='none'?'ثبت‌شده صفر':s.status==='recorded'?`${number(s.grams)} گرم`:'نامشخص'}</small>
+   <small className="table-subline">مادهٔ درخواست‌شده: {c.materialRequestedKg==null?'نامشخص':`${recorded(c.materialRequestedKg)} کیلوگرم`} · درصد رنگ درخواست‌شده: {c.percent==null?'نامشخص':recorded(c.percent)} · رنگ درخواست‌شده: {c.requestedKg==null?'نامشخص':`${recorded(c.requestedKg)} کیلوگرم`} · رنگ تحویلی ثبت‌شده: {c.deliveredGrams==null?'نامشخص':`${recorded(c.deliveredGrams)} گرم`}</small>
+   {c.ratioStatus==='contradiction'&&<small className="table-subline">هشدار: درصد و مقدار رنگ درخواست با مقدار ماده سازگار نیستند.</small>}
+   {c.ratioStatus==='unknown'&&<small className="table-subline">نسبت رنگ به ماده به علت اطلاعات ناکافی قابل بررسی نیست.</small>}
+   <small className="table-subline">نرم‌کننده: {s.status==='none'?'ثبت‌شده صفر':s.status==='recorded'?`${recorded(s.grams)} گرم`:'نامشخص'}</small>
   </li>;
  })}</ul></details>;
 }
