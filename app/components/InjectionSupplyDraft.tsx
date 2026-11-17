@@ -10,7 +10,7 @@ export function InjectionSupplyDraft({orders,DatePicker,onSaved,userId}:{orders:
  const[open,setOpen]=useState(false),[defs,setDefs]=useState<any[]>([]),[lines,setLines]=useDraftState<any[]>('injection-supply', "lines", []),[busy,setBusy]=useState(false),[error,setError]=useState(''),[savedId,setSavedId]=useState('');
  const draftActions=useDraftActions('injection-supply');
  const shortages=orders.flatMap(o=>o.lines.filter((l:any)=>l.shortage>0).map((l:any)=>({...l,order:o,key:o.id+'|'+l.catalogItemId})));
- const candidates=shortages.filter(c=>c.unit==='عدد'&&c.injection?.status==='eligible'&&c.injection.molds?.length),excluded=shortages.filter(c=>!candidates.includes(c));
+ const candidates=shortages.filter(c=>!c.stockUncertain&&!c.order.unresolvedPreproduction&&c.unit==='عدد'&&c.injection?.status==='eligible'&&c.injection.molds?.length),excluded=shortages.filter(c=>!candidates.includes(c));
  const compatibleMolds=(key:string)=>(candidates.find(c=>c.key===key)?.injection?.molds||[]).filter((m:any)=>defs.some(d=>d.category==='mold'&&d.code===m.code&&d.name===m.name&&d.isActive!==0));
  useEffect(()=>{if(!open)return;const c=new AbortController();void fetch('/api/master-definitions',{cache:'no-store',signal:c.signal}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error);setDefs((d.definitions||[]).filter((x:any)=>x.isActive!==0));}).catch(e=>{if(!c.signal.aborted)setError(e.message);});return()=>c.abort();},[open]);
  const masters=(category:string)=>defs.filter(d=>d.category===category);

@@ -10,6 +10,36 @@ test('all-active read counts exact parts across warehouses and documentary pre-p
  }finally{sql.close();}});
 test('all-stock projection does not reallocate the same physical stock to two plans',async()=>{const {sql,db}=setup();try{extraStock(sql);sql.exec("UPDATE inventory_items SET current_qty=100 WHERE id='RAW';UPDATE inventory_items SET current_qty=0 WHERE id='INJ';UPDATE production_orders SET plan_id='PLAN2' WHERE id='O2'");const p=await productionSupplyProjection(db,{stockScope:'all-active'});assert.equal(p.orders[0].lines[0].shortage,0);assert.equal(p.orders[1].lines[0].shortage,30);}finally{sql.close();}});
 test('same name, Lot or a mismatched stock unit cannot satisfy an exact part requirement',async()=>{const {sql,db}=setup();try{extraStock(sql);sql.exec("UPDATE inventory_items SET unit='کیلوگرم',current_qty=999 WHERE id='RAW';UPDATE inventory_items SET catalog_item_id='',current_qty=999 WHERE id='INJ'");const r=await supplyForOrder(db,'O1',{stockScope:'all-active'});assert.equal(r.complete,false);assert.equal(r.lines[0].allocated,0);assert.ok(r.issues.some(i=>/واحد/.test(i.reason)));}finally{sql.close();}});
+test('negative stock and a different QC stage never falsely cover an exact raw requirement',async()=>{
+ const {sql,db}=setup();try{
+  extraStock(sql);sql.exec(`DROP TRIGGER production_reserved_stock_guard; UPDATE inventory_items SET current_qty=-5 WHERE id='RAW';
+   INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name) VALUES('QC-V','HASH','1405/08/01','آزمون','test','آزمون');
+   INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,catalog_id,catalog_code,unit,stock_status) VALUES('QC-V','qc','trocar','کنترل قطعه','qc','C','ET-REAL','عدد','linked');
+   INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES('QC-STOCK','assembly','C','قطعه واقعی','عدد',999);
+   INSERT INTO assembly_flow_stock_entities(item_id,version_id,entity_key) VALUES('QC-STOCK','QC-V','qc');`);
+  const r=await supplyForOrder(db,'O1',{stockScope:'all-active'});
+  assert.equal(r.lines[0].allocated,20);assert.equal(r.lines[0].stockUncertain,true);
+  assert.equal(r.allocations.some(a=>a.itemId==='QC-STOCK'),false);
+  assert.ok(r.issues.some(i=>/منفی/.test(i.reason)));
+ }finally{sql.close();}
+});
+test('finished-goods warehouse is excluded even when catalog identity matches a bulk component',async()=>{
+ const {sql,db}=setup();try{
+  sql.exec(`UPDATE products SET code='ET-REAL' WHERE id='P';
+   INSERT INTO warehouses(id,code,name) VALUES('FIN','WH-FP','محصول نهایی');
+   INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES('FINISHED','FIN','C','قطعه واقعی','عدد',1000)`);
+  const r=await supplyForOrder(db,'O1',{stockScope:'all-active'});
+  assert.equal(r.lines[0].allocated,80);
+  assert.equal(r.lines[0].stock,100);
+  assert.equal(r.allocations.some(a=>a.itemId==='FINISHED'),false);
+  assert.equal(r.lines[0].stockUncertain,undefined);
+  assert.equal(r.complete,true);
+  sql.exec("UPDATE products SET code='DIFFERENT-PRODUCT' WHERE id='P'");
+  const nonProductComponent=await supplyForOrder(db,'O1',{stockScope:'all-active'});
+  assert.equal(nonProductComponent.lines[0].stock,100);
+  assert.equal(nonProductComponent.allocations.some(a=>a.itemId==='FINISHED'),false);
+ }finally{sql.close();}
+});
 test('documentary pre-production with unresolved contents is unknown rather than an asserted exact shortage',async()=>{const {sql,db}=setup();try{extraStock(sql);moduleStock(sql,{rawStatus:'unmapped'});const r=await supplyForOrder(db,'O1',{stockScope:'all-active'});assert.equal(r.complete,false);assert.ok(r.issues.some(i=>/پیش‌تولید/.test(i.reason)));}finally{sql.close();}});
 
 test('documented pre-production can lower shortage bounds but unresolved contents never prove an exact shortage',async()=>{

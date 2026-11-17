@@ -6,6 +6,7 @@ import {minimumCommitmentSnapshotSql} from './purchase-minimum.mjs';
 import {injectionMoldCatalog} from './injection-mold-catalog.mjs';
 import {purchasedOrderQuantity} from './purchase-actual-quantities.mjs';
 import {purchaseShortageOrderQuantity} from './purchase-shortage-presentation.mjs';
+import {isProductionPlanner} from './system-access.mjs';
 const failure=(message,status=409)=>{throw new OperationError(message,status)};
 const isMolded=code=>moldedCodes.has(String(code||'').trim().toUpperCase());
 const moldedCodes=new Set(injectionMoldCatalog.flatMap(m=>m.catalogCodes));
@@ -14,7 +15,7 @@ async function minimumProductionLimits(db,excludeRequest=''){
  const {snapshot}=await db.prepare(minimumCommitmentSnapshotSql).first(),data=JSON.parse(snapshot),keys=new Map();
  for(const request of data.purchases)if(request.id!==excludeRequest&&request.status!=='rejected')for(const item of JSON.parse(request.items))if(item.minimumSource)keys.set(JSON.stringify([item.catalogItemId,item.unit]),item);
  const limits=new Map();if(!keys.size)return limits;
- const projection=await productionSupplyProjection(db);
+ const projection=await productionSupplyProjection(db,{stockScope:'all-active'});
  for(const [key,item] of keys){
   try{
    const shortage=exactQuantitySum(projection.orders.flatMap(order=>order.lines.filter(line=>line.catalogItemId===item.catalogItemId&&line.unit===item.unit).map(line=>line.shortage)));
@@ -27,7 +28,7 @@ async function minimumProductionLimits(db,excludeRequest=''){
 export async function purchaseSourceInstalled(db){return Boolean(await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='purchase_shortage_claims'").first());}
 // Match material-needs stock authority exactly; receiving/purchase rights grant no stock view.
 export async function purchaseSourceWarehouses(db,user,isProductionManager){
- if(isProductionManager||user.roleTitle.includes('سرپرست انبارها')||user.id==='usr-abdoli')return null;
+ if(isProductionManager||user.roleTitle.includes('سرپرست انبارها')||isProductionPlanner(user))return null;
  return (await all(db,'SELECT w.id FROM warehouses w WHERE w.is_active=1 AND (w.keeper_user_id=? OR EXISTS(SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id=w.id AND a.user_id=? AND a.can_view=1))',user.id,user.id)).map(r=>r.id);
 }
 /** @param {any} db @param {any[]} orders @param {{sql:string,args:string[]}} purchaseScope */
@@ -36,7 +37,7 @@ export async function decoratePurchaseSupply(db,orders,purchaseScope={sql:'0',ar
  const coverage=coverageReady?await purchaseCoverageRows(db):null;
  const minimumLimits=await minimumProductionLimits(db);
  return orders.map(order=>({...order,lines:order.lines.map(line=>{
-  const positive=Number(line.shortage)>0,known=Boolean(line.catalogItemId&&line.itemCode&&line.unit),mold=isMolded(line.itemCode);
+  const positive=Number(line.shortage)>0,known=Boolean(line.catalogItemId&&line.itemCode&&line.unit)&&!line.stockUncertain&&!order.unresolvedPreproduction,mold=isMolded(line.itemCode);
   const matches=claims.filter(c=>c.catalog_item_id===line.catalogItemId&&c.unit===line.unit&&c.order_id===order.id&&(c.active===1||coverage?.some(q=>q.request_id===c.id&&q.line_id===c.line_id&&q.order_id===c.order_id&&q.quantity_text!=null&&compareExactQuantity(remainingPurchaseCoverage(q.quantity_text,q.eligible_received_quantity_text??q.received_quantity_text),0)>0)));
   const available=coverage?uncoveredPurchaseQuantity(line.shortage,coverage.filter(c=>c.catalog_item_id===line.catalogItemId&&c.unit===line.unit&&c.order_id===order.id)):{remaining:matches.length?'0':String(line.shortage),legacyBlocked:matches.length>0};
   return {...line,purchaseGlobalUncoveredQuantity:minimumLimits.get(JSON.stringify([line.catalogItemId,line.unit])),purchaseUncoveredQuantity:Number(available.remaining),purchaseCoverageLegacyBlocked:available.legacyBlocked,purchaseEligible:positive&&known&&!mold,purchaseReason:mold?'این قطعه مسیر قالبِ مرجع دارد؛ از پیشنهاد تزریق استفاده کنید.':!positive?'کسری مثبت ندارد.':!known?'هویت یا واحد مرجع معتبر نیست.':'',openPurchases:matches.map(c=>c.visible?{requestId:c.id,requestNo:c.request_no}:{blocked:true})};
@@ -55,12 +56,13 @@ export async function purchaseSourceStatements(db,{id,items,sourceType,user,mana
  if(!canReadSupply)failure('مجوز مشاهده و انتخاب کسری مواد برای این حساب فعال نیست.',403);
  if(!await purchaseSourceInstalled(db))failure('زیرساخت ارجاع کسری هنوز آماده نیست؛ بعداً تلاش کنید.');
  const before=await db.prepare('SELECT revision FROM production_supply_revision WHERE id=1').first();
- const warehouseIds=await purchaseSourceWarehouses(db,user,manager),projection=await productionSupplyProjection(db,{warehouseIds});
+ const warehouseIds=await purchaseSourceWarehouses(db,user,manager);
+ const projection=await productionSupplyProjection(db,{stockScope:'all-active'});
  const revision=before?.revision;
  if(!Number.isInteger(revision)||(await db.prepare('SELECT revision FROM production_supply_revision WHERE id=1').first())?.revision!==revision)failure('مبنای کسری تغییر کرده است؛ تازه‌سازی کنید.');
  const ss=[db.prepare("SELECT CASE WHEN (SELECT revision FROM production_supply_revision WHERE id=1)=? THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END").bind(revision)];
  if(!await purchaseCoverageInstalled(db))failure('زیرساخت پوشش مقداری خرید آماده نیست.');
- const coverage=await purchaseCoverageRows(db,id),factoryProjection=warehouseIds?await productionSupplyProjection(db):projection;
+ const coverage=await purchaseCoverageRows(db,id),factoryProjection=projection;
  const refs=[],coverageProbes=[];
  for(const item of items){
   if(item.sourceType!=='production_shortage'||!item.catalogItemId||!Array.isArray(item.workOrderIds)||!item.workOrderIds.length||item.workOrderIds.some(v=>typeof v!=='string'||!v.trim())||new Set(item.workOrderIds).size!==item.workOrderIds.length)failure('ارجاع دقیق دستور برای هر قلم کسری الزامی است.',400);
@@ -70,7 +72,7 @@ export async function purchaseSourceStatements(db,{id,items,sourceType,user,mana
   let shortage=0;const orderReferences=[],slots=[];
   for(const orderId of [...item.workOrderIds].sort()){
    const order=projection.orders.find(o=>o.id===orderId),line=order?.lines.find(l=>l.catalogItemId===item.catalogItemId&&l.unit===item.unit);
-   if(!order||!line||!(line.shortage>0)||isMolded(line.itemCode))failure('دستور یا مسیر خرید کسری معتبر نیست؛ تازه‌سازی کنید.');
+   if(!order||!line||line.stockUncertain||order.unresolvedPreproduction||!(line.shortage>0)||isMolded(line.itemCode))failure('دستور یا مسیر خرید کسری معتبر نیست؛ تازه‌سازی کنید.');
    shortage+=line.shortage;orderReferences.push({id:order.id,orderCode:order.orderCode});
    const relevant=coverage.filter(c=>c.catalog_item_id===item.catalogItemId&&c.unit===item.unit&&c.order_id===order.id);
    const available=uncoveredPurchaseQuantity(line.shortage,relevant);
@@ -134,7 +136,7 @@ export async function refreshPurchaseSourceDraft(db,request,user,manager,lineIds
   items=items.filter(item=>lineIds.includes(item.lineId));
  }
  const before=await db.prepare('SELECT revision FROM production_supply_revision WHERE id=1').first(),warehouseIds=await purchaseSourceWarehouses(db,user,manager);
- let projection;try{projection=await productionSupplyProjection(db,{warehouseIds});}catch(error){
+ let projection;try{projection=await productionSupplyProjection(db,{stockScope:'all-active'});}catch(error){
   if(error instanceof Error&&/BOM|PRODUCTION_RESERVATION_CONFLICT|دستور تولید پیدا نشد/.test(error.message))failure('نسخهٔ BOM یا مبنای دستور تغییر کرده است؛ ارجاع را بررسی و ردیف نامعتبر را حذف یا درخواست را تعیین تکلیف کنید.');
   throw error;
  }
@@ -146,7 +148,7 @@ export async function refreshPurchaseSourceDraft(db,request,user,manager,lineIds
   let shortage=0;const refs=[],orderCoverage=[];
   for(const orderId of [...item.workOrderIds].sort()){
    const claim=claims.find(c=>c.line_id===item.lineId&&c.order_id===orderId&&c.catalog_item_id===item.catalogItemId&&c.unit===item.unit&&c.active===1),order=projection.orders.find(o=>o.id===orderId),line=order?.lines.find(l=>l.catalogItemId===item.catalogItemId&&l.unit===item.unit);
-   if(!claim||!order||order.bomRevisionId!==claim.bom_revision_id||!line||!(line.shortage>0)||isMolded(line.itemCode))failure('دستور، نسخهٔ BOM، واحد یا کسری مثبت این ارجاع تغییر کرده است؛ ردیف نامعتبر را حذف یا درخواست را تعیین تکلیف کنید.');
+   if(!claim||!order||order.bomRevisionId!==claim.bom_revision_id||!line||line.stockUncertain||order.unresolvedPreproduction||!(line.shortage>0)||isMolded(line.itemCode))failure('دستور، نسخهٔ BOM، واحد یا کسری مثبت این ارجاع تغییر کرده است؛ ردیف نامعتبر را حذف یا درخواست را تعیین تکلیف کنید.');
 
    const available=uncoveredPurchaseQuantity(line.shortage,otherCoverage.filter(c=>c.catalog_item_id===item.catalogItemId&&c.unit===item.unit&&c.order_id===orderId));
    orderCoverage.push({orderId,remainingQuantity:purchaseShortageOrderQuantity(Number(available.remaining),item.unit)});

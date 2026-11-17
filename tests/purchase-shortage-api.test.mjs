@@ -29,6 +29,14 @@ async function sourceLine(ids=['O1','O2'],catalogItemId='C'){const p=await produ
 const linked=(items,key)=>post({action:'create',sourceType:'production_shortage',items},key);
 const count=t=>db.prepare(`SELECT count(*) n FROM ${t}`).get().n;
 
+test('purchase validates the same all-active stock pool as the MRP projection',async()=>{
+ sourceFixture();
+ db.exec("INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES('OTHER-STOCK','W','C','قطعه','عدد',5)");
+ const p=await productionSupplyProjection(adapter,{stockScope:'all-active'});
+ const source={...line,quantity:5,sourceType:'production_shortage',workOrderIds:['O2'],expectedShortage:5,readRevision:p.orders[0].readRevision};
+ const r=await linked([source]);assert.equal(r.status,201,await r.clone().text());
+});
+
 test('POLYMER catalog shortage keeps canonical fractional unit, exact source and pending coverage without physical stock writes',async()=>{
  fixture();
  // Synthetic in-memory source only. POLYMER is a catalog category, never a formula or a new factory master.

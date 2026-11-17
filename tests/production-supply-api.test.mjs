@@ -8,7 +8,41 @@ async function load(path){let s=readFileSync(new URL(path,root),'utf8');s=s.repl
 function fixture(itemCode='ET-REAL'){ctx?.sql.close();ctx={...setup({itemCode}),user:{id:'usr-abdoli',displayName:'عبدلی',roleTitle:'برنامه‌ریزی PPC',permissions:[{viewId:'plan',canView:1},{viewId:'plan:monthly',canView:1}]},denied:false};ctx.sql.exec(`INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-yazdan','supply-yazdan','یزدان','سرپرست تولید');INSERT INTO production_plans(id,plan_code,plan_month,product_name,target_count,start_date,due_date,created_by_user_id,created_by_name) VALUES('PLAN','PLAN','1405/08','تروکار 10 دوقلو',1000,'1405/08/01','1405/08/30','usr-milad-zamani','مدیر');`);}
 const post=(api,body,key=crypto.randomUUID())=>api.POST(new Request('http://test/api/production-supply',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(body)}));
 
-test('renamed warehouse role reads active historical stock without exposing other warehouses or enabling actions',async()=>{
+test('MRP nets stock across authorized active warehouses once for competing orders',async()=>{
+ fixture();
+ ctx.sql.exec(`INSERT INTO warehouses(id,code,name,is_active) VALUES('WHL','WH-LABEL','لیبل',1),('WHOLD','WH-OLD','قدیمی',0);
+ INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number) VALUES
+ ('LABEL','WHL','C','قطعه واقعی','عدد',25,'LABEL-1'),('OLD','WHOLD','C','قطعه واقعی','عدد',500,'OLD-1');`);
+ const api=await load('app/api/material-needs/route.ts');
+ ctx.user={id:'usr-milad-zamani',displayName:'مدیر',roleTitle:'مدیر تولید',permissions:[{viewId:'material-needs',canView:1}]};
+ const before=ctx.sql.prepare('SELECT total_changes() n').get().n;
+ const res=await api.GET(new Request('http://test/api/material-needs'));assert.equal(res.status,200,await res.clone().text());
+ const data=await res.json(),a=data.supplyOrders.find(o=>o.id==='O1').lines[0],b=data.supplyOrders.find(o=>o.id==='O2').lines[0];
+ assert.equal(a.stock,125);assert.equal(a.shortage,0);assert.equal(b.shortage,5);
+ assert.equal(ctx.sql.prepare('SELECT total_changes() n').get().n,before);
+});
+
+test('two users of one permitted role receive the same aggregate without private warehouse details',async()=>{
+ fixture();ctx.sql.exec(`INSERT INTO warehouses(id,code,name,is_active) VALUES('PRIVATE','WH-PRIVATE','خصوصی',1);
+ INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES('PRIVATE-ROW','PRIVATE','C','قطعه واقعی','عدد',25);`);
+ const api=await load('app/api/material-needs/route.ts'),read=async id=>{ctx.user={id,roleTitle:'نقش تست',permissions:[{viewId:'material-needs',canView:1}]};const res=await api.GET(new Request('http://test/api/material-needs'));assert.equal(res.status,200);return res.json();};
+ const first=await read('test-person-a'),second=await read('test-person-b');
+ for(const result of [first,second]){
+  const [a,b]=['O1','O2'].map(id=>result.supplyOrders.find(o=>o.id===id).lines[0]);
+  assert.equal(a.stock,125);assert.equal(a.shortage,0);assert.equal(b.shortage,5);
+  assert.ok(!JSON.stringify(result).includes('WH-PRIVATE'));assert.ok(!JSON.stringify(result).includes('PRIVATE-ROW'));
+ }
+});
+
+test('purchase source warehouse policy follows planning role grants rather than a specific account',async()=>{
+ fixture();const {purchaseSourceWarehouses}=await import('../app/lib/purchase-shortage-source.mjs');
+ const permissions=[{viewId:'plan',canView:1},{viewId:'plan:monthly',canView:1}];
+ for(const id of ['usr-abdoli','second-planner'])assert.equal(await purchaseSourceWarehouses(ctx.db,{id,roleTitle:'برنامه‌ریزی PPC',permissions},false),null);
+ const restricted=await purchaseSourceWarehouses(ctx.db,{id:'usr-abdoli',roleTitle:'نقش بدون دسترسی',permissions:[]},false);
+ assert.deepEqual(restricted,[]);
+});
+
+test('role sees aggregate shortage while raw stock rows of other warehouses remain private',async()=>{
  fixture();
  ctx.sql.exec(`UPDATE warehouses SET code='WH-OLD-TEST' WHERE id='assembly';
   INSERT INTO warehouses(id,code,name,is_active) VALUES
@@ -35,13 +69,15 @@ test('renamed warehouse role reads active historical stock without exposing othe
  assert.ok(result.supplyOrders.length>0);
  assert.ok(result.supplyOrders.every(order=>!Object.hasOwn(order,'planMonth')));
  const projected=await read(supply,'production-supply?orderId=O1');
- assert.equal(projected.orders[0].lines[0].stock,100);
+ assert.equal(projected.orders[0].lines[0].stock,400);
+ assert.ok(!JSON.stringify(projected).includes('unexpected'));
+ assert.ok(!JSON.stringify(projected).includes('خارج از مجوز'));
  assert.equal(projected.canEditPriority,false);
  assert.equal(projected.canCancelOrder,false);
  ctx.user.permissions.pop();
  result=await read(material,'material-needs');
  assert.deepEqual(result.items,[]);
- assert.equal((await read(supply,'production-supply?orderId=O1')).orders[0].lines[0].stock,0);
+ assert.equal((await read(supply,'production-supply?orderId=O1')).orders[0].lines[0].stock,400);
 });
 
 test('MRP supplies exact mold choices without dropping other needs or writing data',async()=>{
@@ -56,14 +92,14 @@ test('MRP supplies exact mold choices without dropping other needs or writing da
  response=await api.GET(new Request('http://test/api/material-needs'));result=await response.json();
  assert.ok(result.supplyOrders[0].lines.length>0);assert.equal(result.supplyOrders[0].lines[0].injection.status,'unavailable');
 });
-test('shortage drafting requires its own grant and complete stock scope independently of reservation',async()=>{
+test('shortage drafting requires its own role grant independently of warehouse detail access',async()=>{
  fixture('ET014');
  const api=await load('app/api/material-needs/route.ts');
  const read=async()=>{const r=await api.GET(new Request('http://test/api/material-needs'));assert.equal(r.status,200,await r.clone().text());return r.json();};
  const root={viewId:'injection-plan',canView:1,canRecord:1};
  const shortage={viewId:'injection-plan:shortage',canView:1};
  ctx.user={id:'test-drafter',displayName:'آزمون',roleTitle:'کارمند اداری',permissions:[root,shortage]};
- assert.equal((await read()).canDraftInjection,false);
+ assert.equal((await read()).canDraftInjection,true);
  ctx.sql.exec("UPDATE warehouses SET keeper_user_id='test-drafter'");
  let result=await read();assert.equal(result.canDraftInjection,true);assert.equal(result.canReserve,false);assert.ok(result.supplyOrders.some(order=>order.id==='O1'));
  ctx.user.permissions=[root];
@@ -95,7 +131,7 @@ test('manager BOM exception on an unstarted order preserves the approved version
 test('supply projection uses issued R1, retires reserve, and preserves authorized cancellation',async()=>{fixture();let api=null;try{api=await load('app/api/production-supply/route.ts');}catch{}assert.ok(api,'Supply API is required');let r=await post(api,{action:'reserve',orderId:'O1'});assert.equal(r.status,410,await r.clone().text());ctx.user={id:'warehouse',displayName:'انباردار',roleTitle:'انباردار'};ctx.sql.exec("UPDATE warehouses SET keeper_user_id='warehouse' WHERE id='clean'");assert.equal((await post(api,{action:'reserve',orderId:'O2'})).status,403);const d=await(await api.GET(new Request('http://test/api/production-supply'))).json();assert.equal(d.orders.find(o=>o.id==='O2').lines[0].shortage,30);assert.ok(!JSON.stringify(d).includes('targetCount":1000'));ctx.user={id:'usr-abdoli',displayName:'عبدلی',roleTitle:'برنامه‌ریزی PPC',permissions:[{viewId:'plan',canView:1},{viewId:'plan:monthly',canView:1}]};r=await post(api,{action:'cancel-order',orderId:'O1',reason:'لغو باقی‌مانده با حفظ سابقه'});assert.equal(r.status,200,await r.clone().text());assert.equal(ctx.sql.prepare("SELECT status FROM production_orders WHERE id='O1'").get().status,'cancelled');assert.equal(ctx.sql.prepare("SELECT COUNT(*) n FROM stock_reservations WHERE source_id='O1' AND status='active'").get().n,0);});
 
 
-test('MRP separates authorized outside-supply stock without changing shortage or disclosing other warehouses',async()=>{
+test('MRP shows aggregate active stock equally by role without revealing hidden warehouse details',async()=>{
  fixture();
  ctx.sql.exec(`UPDATE production_orders SET target_count=130 WHERE id='O1';
  INSERT INTO warehouses(id,code,name,is_active) VALUES('LABEL','WH-LABEL','انبار لیبل',1),('ARCH-LABEL','WH-LABEL-OLD','لیبل غیرفعال',0);
@@ -109,14 +145,17 @@ test('MRP separates authorized outside-supply stock without changing shortage or
  const line=result=>result.supplyOrders.find(order=>order.id==='O1').lines.find(line=>line.catalogItemId==='C');
  ctx.user={id:'usr-milad-zamani',displayName:'مدیر',roleTitle:'مدیر تولید',permissions:[{viewId:'material-needs',canView:1}]};
  const owner=await read();
- assert.deepEqual(owner.supplyWarehouseCodes,['WH-CLEAN','WH-ASSEMBLY']);
- assert.deepEqual(owner.outsideSupplyStock,[{catalogItemId:'C',unit:'عدد',warehouses:[{code:'WH-LABEL',name:'انبار لیبل',quantity:55}]}]);
- assert.equal(line(owner).stock,100);
- assert.equal(line(owner).shortage,30);
+ assert.equal(owner.completeStockScope,true);
+ assert.equal(line(owner).stock,155);
+ assert.equal(line(owner).shortage,null);
+ assert.equal(line(owner).stockUncertain,true);
  ctx.user={id:'synthetic-restricted',roleTitle:'کارمند اداری',permissions:[{viewId:'material-needs',canView:1}]};
  const restricted=await read();
- assert.deepEqual(restricted.outsideSupplyStock,[]);
- assert.equal(line(restricted).stock,0);
- assert.equal(line(restricted).shortage,130);
+ assert.equal(restricted.completeStockScope,true);
+ assert.equal(line(restricted).stock,155);
+ assert.equal(line(restricted).shortage,null);
+ assert.equal(line(restricted).purchaseEligible,false);
  assert.equal(restricted.items.some(item=>item.id==='LABEL-A'),false);
+ assert.ok(!JSON.stringify(restricted).includes('WH-LABEL'));
+ assert.ok(!JSON.stringify(restricted).includes('انبار لیبل'));
 });

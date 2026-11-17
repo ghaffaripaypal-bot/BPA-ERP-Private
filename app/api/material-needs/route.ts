@@ -3,8 +3,8 @@ import {decoratePurchaseSupply} from '../../lib/purchase-shortage-source.mjs';
 import {canReadMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { hasRolePermission, isProductionManager, isProductionPlanner, requireRolePermission, requireSessionUser } from "../../../db/auth";
-import {productionSupplyProjection} from '../../lib/production-supply.mjs';
-import {operationalSupplyWarehouseCodes,outsideSupplyStock} from '../../lib/production-supply-summary.mjs';
+import {productionSupplyProjection,reservationStock} from '../../lib/production-supply.mjs';
+import {readInjectionMaterialEstimates} from '../../lib/injection-material-estimate.mjs';
 import {readInjectionEligibility} from '../../lib/injection-mold-catalog.mjs';
 import {permissionAllows} from '../../lib/access-policy.mjs';
 import {injectionWorkflowScopes} from '../../lib/injection-workflow-policy.mjs';
@@ -44,21 +44,26 @@ export async function GET(request: Request) {
     ]);
     const issuedOrders = parentPlanVisible ? [] : (await d1.prepare(`SELECT id,order_code AS orderCode,product_name AS productName,bom_revision_id AS bomRevisionId,bom_revision_no AS bomRevisionNo,target_count AS targetCount,status
       FROM production_orders WHERE status='released' ORDER BY created_at DESC,id`).all()).results;
-    const permitted=manager||user.id==='usr-abdoli'?null:(await d1.prepare(`SELECT w.id FROM warehouses w WHERE w.is_active=1 AND ${stockScope.sql}`).bind(...stockScope.args).all<{id:string}>()).results.map(r=>r.id);
+    // The material-needs view permission grants aggregate factory shortage,
+    // not the underlying rows or movement access of other warehouses.
+    const completeStockScope=true;
     const canDraftInjection=permissionAllows(user,'injection-plan','record')&&permissionAllows(user,injectionWorkflowScopes.shortage)&&
-      (permitted===null||permitted.length===Number((await d1.prepare('SELECT COUNT(*) AS n FROM warehouses WHERE is_active=1').first<{n:number}>())?.n));
-    const supplyProjection=await productionSupplyProjection(d1,{warehouseIds:permitted});
+      completeStockScope;
+    const estimateRevision=await d1.prepare('SELECT (SELECT revision FROM production_supply_revision WHERE id=1) supply,(SELECT revision FROM operation_revision WHERE id=1) operation').first<{supply:number;operation:number}>();
+    const supplyProjection=await productionSupplyProjection(d1,{stockScope:'all-active'});
     const injectionEligibility=await readInjectionEligibility(d1);
+    const injectionMaterialEstimates=await readInjectionMaterialEstimates(d1,supplyProjection,injectionEligibility,reservationStock);
+    const estimateAfter=await d1.prepare('SELECT (SELECT revision FROM production_supply_revision WHERE id=1) supply,(SELECT revision FROM operation_revision WHERE id=1) operation').first<{supply:number;operation:number}>();
+    if(estimateRevision?.supply!==estimateAfter?.supply||estimateRevision?.operation!==estimateAfter?.operation)throw Error('PRODUCTION_RESERVATION_CONFLICT');
     const purchaseOrders=await decoratePurchaseSupply(d1,supplyProjection.orders,await purchaseReadScope(user,'p'));
     const authorizedPlanMonths = new Map(plans.results.map(plan=>[plan.id,plan.planMonth]));
-    return Response.json({ parentPlanVisible,actorId:user.id, issuedOrders,supplyOrders:purchaseOrders.map(({allocations,dueDate,manualPriority,priorityRevision,...row}:any)=>({...row,...(parentPlanVisible?{dueDate,manualPriority,priorityRevision,planMonth:authorizedPlanMonths.get(row.planId)}:{}),lines:row.lines.map((line:any)=>({...line,injection:injectionEligibility.get(line.catalogItemId)||{status:'unmapped',molds:[],reason:'هویت کاتالوگ قطعه پیدا نشد.'}}))})),supplyIssues:supplyProjection.issues,canReserve:false,canCancelOrder:managesOrders&&await hasRolePermission(user,'work-orders','record')&&await hasRolePermission(user,'work-orders','delete'),canEditPriority:managesOrders&&await hasRolePermission(user,'work-orders','edit'),canDraftInjection, plans: plans.results.filter(plan=>plan.status==="active"), products: products.results, revisions: revisions.results,
+    return Response.json({ parentPlanVisible,actorId:user.id, issuedOrders,injectionMaterialEstimates,supplyOrders:purchaseOrders.map(({allocations,dueDate,manualPriority,priorityRevision,...row}:any)=>({...row,...(parentPlanVisible?{dueDate,manualPriority,priorityRevision,planMonth:authorizedPlanMonths.get(row.planId)}:{}),lines:row.lines.map((line:any)=>({...line,...(!completeStockScope||line.stockUncertain||row.unresolvedPreproduction?{shortage:null,purchaseUncoveredQuantity:null,purchaseGlobalUncoveredQuantity:null,purchaseEligible:false,purchaseReason:'کسری کل برای این سطح دسترسی نامشخص است.'}:{}),injection:injectionEligibility.get(line.catalogItemId)||{status:'unmapped',molds:[],reason:'هویت کاتالوگ قطعه پیدا نشد.'}}))})),supplyIssues:supplyProjection.issues,canReserve:false,canCancelOrder:managesOrders&&await hasRolePermission(user,'work-orders','record')&&await hasRolePermission(user,'work-orders','delete'),canEditPriority:managesOrders&&await hasRolePermission(user,'work-orders','edit'),canDraftInjection, plans: plans.results.filter(plan=>plan.status==="active"), products: products.results, revisions: revisions.results,
       lines: lines.results, items: items.results.map(({id,warehouseId,catalogItemId,itemName,unit,lotNumber,currentQty})=>({id,warehouseId,catalogItemId,itemName,unit,lotNumber,currentQty})),
-      supplyWarehouseCodes: operationalSupplyWarehouseCodes,
-      outsideSupplyStock: outsideSupplyStock(items.results,purchaseOrders),
+      completeStockScope,
       catalogItems: catalog.results.map(row => ({...row,
-        onHandQty:items.results.filter(item=>item.catalogItemId===row.id).reduce((sum,item)=>sum+Number(item.currentQty||0),0),
-      })), stockScope: "permitted-active-warehouses",
-    }, {headers: {"Cache-Control":"private, no-store"}});
+        onHandQty:items.results.filter(item=>item.catalogItemId===row.id&&item.warehouseCode!=='WH-FP').reduce((sum,item)=>sum+Number(item.currentQty||0),0),
+      })), stockScope: "aggregate-active-warehouses-excluding-finished-goods",
+      }, {headers: {"Cache-Control":"private, no-store"}});
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const message=error instanceof Error?error.message:"دریافت اطلاعات کسری مواد انجام نشد.";
     if(message==='PRODUCTION_RESERVATION_CONFLICT')return Response.json({error:'موجودی یا اولویت‌ها تغییر کرده‌اند. کسری مواد را تازه کنید.'},{status:409});

@@ -7,6 +7,13 @@ function fixture(itemCode='ET014'){ctx?.sql.close();ctx={...setup({itemCode}),us
 const body=()=>({action:'create-batch',saveDraft:true,weekLabel:'پیش‌نویس کسری',machineCode:'دستگاه آزمون',lines:[{sourceOrderId:'O1',sourceCatalogItemId:'C',expectedBomRevisionId:'R1',expectedShortage:80,startDate:'1405/08/01',endDate:'1405/08/03',moldCode:'TM01',targetCount:80,materialName:'ABS'}]});
 const post=(handler,p,key=crypto.randomUUID())=>handler.POST(new Request('http://test/api/injection-weekly-plans',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(p)}));
 
+test('injection draft validates shortage net of physical stock in every active warehouse',async()=>{
+ fixture();ctx.sql.exec("INSERT INTO warehouses(id,code,name) VALUES('INJ','WH-INJECTION','تزریق'); INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES('INJ-STOCK','INJ','C','قطعه واقعی','عدد',30)");
+ const input={...body().lines[0],expectedShortage:50,targetCount:50};
+ const statements=await injectionSupplyStatements(ctx.db,[input],ctx.user);
+ await ctx.db.batch(statements);
+});
+
 test('an exact linked draft replay needs the current shortage stage, even with a manual grant',async()=>{
  fixture();const handler=await api(),payload=body(),key=crypto.randomUUID();
  const saved=await post(handler,payload,key);assert.equal(saved.status,201,await saved.clone().text());
@@ -18,7 +25,7 @@ test('an exact linked draft replay needs the current shortage stage, even with a
  assert.equal(ctx.sql.prepare('SELECT COUNT(*) n FROM injection_weekly_plans').get().n,1);
 });
 
-test('completed injection held in its own warehouse stays cleanroom-transit coverage and never hides actual assembly shortage',async()=>{
+test('completed injection stock is counted once and a stale shortage cannot start another program',async()=>{
  fixture();const handler=await api(),id=(await(await post(handler,body())).json()).documentId;
  ctx.sql.prepare("UPDATE injection_weekly_plans SET status='completed' WHERE id=?").run(id);
  ctx.sql.exec(`INSERT INTO warehouses(id,code,name) VALUES('INJ','WH-INJECTION','تزریق');
@@ -28,10 +35,25 @@ test('completed injection held in its own warehouse stays cleanroom-transit cove
  INSERT INTO quality_releases(id,release_no,source_type,source_record_id,target_warehouse_id,item_name,quantity,lot_number,created_by_user_id,created_by_name) VALUES('TRANSIT-Q','TRANSIT-Q','injection','TRANSIT-WF','clean','قطعه واقعی',80,'INJ-LOT','usr-arefnia','عارف‌نیا');
  INSERT INTO injection_output_receipts(workflow_record_id,warehouse_id,catalog_item_id,inventory_item_id,quantity,created_by_user_id,created_by_name) VALUES('TRANSIT-WF','INJ','C','INJ-OUT',80,'usr-arefnia','عارف‌نیا');`);
  ctx.sql.prepare('INSERT INTO injection_material_program_links(request_id,program_row_id,created_by_user_id,created_by_name) VALUES(?,?,?,?)').run('TRANSIT-REQ',id,'usr-arefnia','عارف‌نیا');
- // The input snapshot remains actual shortage80: merely holding output at injection
- // must not make it assembly stock, and open QRL80 prevents scheduling it again.
- await assert.rejects(()=>injectionSupplyStatements(ctx.db,body().lines,ctx.user),/هدف تزریق/);
+ // The factory shortage now includes physical stock in injection; the older
+ // cleanroom-only shortage must be rejected instead of scheduling it twice.
+ await assert.rejects(()=>injectionSupplyStatements(ctx.db,body().lines,ctx.user),/کسری/);
  assert.equal(ctx.sql.prepare("SELECT quantity,status,target_warehouse_id FROM quality_releases WHERE id='TRANSIT-Q'").get().status,'pending_qc');
+});
+
+test('replacement plan does not subtract in-transit output already allocated from injection stock twice',async()=>{
+ fixture();const handler=await api(),id=(await(await post(handler,body())).json()).documentId;
+ ctx.sql.prepare("UPDATE injection_weekly_plans SET status='in_progress' WHERE id=?").run(id);
+ ctx.sql.exec(`INSERT INTO warehouses(id,code,name) VALUES('INJ','WH-INJECTION','تزریق');
+ INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number) VALUES('INJ-OUT','INJ','C','قطعه واقعی','عدد',30,'INJ-LOT');
+ INSERT INTO injection_material_requests(id,request_no,request_date,machine_code,material_item_id,material_name,requested_kg,requested_by_user_id,requested_by_name) VALUES('REQ-PART','REQ-PART','1405/08/01','M','MAT','ABS',1,'usr-arefnia','عارف‌نیا');
+ INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,work_date,product_name,injection_material_request_id,total_count,accepted_count,created_by_user_id,created_by_name) VALUES('WF-PART','injection','','','','1405/08/01','قطعه واقعی','REQ-PART',30,30,'usr-arefnia','عارف‌نیا');
+ INSERT INTO quality_releases(id,release_no,source_type,source_record_id,target_warehouse_id,item_name,quantity,lot_number,created_by_user_id,created_by_name) VALUES('Q-PART','Q-PART','injection','WF-PART','clean','قطعه واقعی',30,'INJ-LOT','usr-arefnia','عارف‌نیا');
+ INSERT INTO injection_output_receipts(workflow_record_id,warehouse_id,catalog_item_id,inventory_item_id,quantity,created_by_user_id,created_by_name) VALUES('WF-PART','INJ','C','INJ-OUT',30,'usr-arefnia','عارف‌نیا');`);
+ ctx.sql.prepare('INSERT INTO injection_material_program_links(request_id,program_row_id,created_by_user_id,created_by_name) VALUES(?,?,?,?)').run('REQ-PART',id,'usr-arefnia','عارف‌نیا');
+ const input={...body().lines[0],expectedShortage:50,targetCount:50};
+ await ctx.db.batch(await injectionSupplyStatements(ctx.db,[input],ctx.user,{supersedingProgramIds:[id]}));
+ await assert.rejects(()=>injectionSupplyStatements(ctx.db,[{...input,targetCount:51}],ctx.user,{supersedingProgramIds:[id]}),/هدف تزریق/);
 });
 
 test('superseded injection keeps old in-transit output without counting its old target twice',async()=>{

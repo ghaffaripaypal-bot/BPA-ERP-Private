@@ -38,7 +38,7 @@ export async function reservationStock(db,{excludeOrderId='',restoredRecordId=''
  const key=stockScope+'|'+restoredRecordId;
  let raw=cache?.rawStock.get(key);
  if(!raw){
-  const stocks=await all(db,`SELECT i.*,w.code warehouse_code,s.entity_key,s.version_id,e.kind flow_kind,m.work_order source_work_order,m.product_name source_product FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id LEFT JOIN assembly_flow_stock_entities s ON s.item_id=i.id LEFT JOIN assembly_flow_entities e ON e.version_id=s.version_id AND e.entity_key=s.entity_key LEFT JOIN module_records m ON i.id='ASMOUT-'||m.id WHERE w.is_active=1 ${stockScope==='all-active'?'':operationalStockFilter} AND (m.id IS NULL OR m.record_mode='operational') ORDER BY i.created_at,i.id`);
+  const stocks=await all(db,`SELECT i.*,w.code warehouse_code,s.entity_key,s.version_id,e.kind flow_kind,m.work_order source_work_order,m.product_name source_product FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id LEFT JOIN assembly_flow_stock_entities s ON s.item_id=i.id LEFT JOIN assembly_flow_entities e ON e.version_id=s.version_id AND e.entity_key=s.entity_key LEFT JOIN module_records m ON i.id='ASMOUT-'||m.id WHERE w.is_active=1 ${stockScope==='all-active'?"AND w.code <> 'WH-FP'":operationalStockFilter} AND (m.id IS NULL OR m.record_mode='operational') ORDER BY i.created_at,i.id`);
   if(!await cachedInstalled(db,cache)) raw={simple:true,stocks:stocks.map(s=>({...s,available:Number(s.current_qty),reserved:0,ownReserved:0}))};
   else{
    const holds=await all(db,`SELECT r.*,a.item_id,a.unit FROM stock_reservations r JOIN production_stock_allocations a ON a.reservation_id=r.id WHERE r.status='active'`);
@@ -100,6 +100,7 @@ export async function supplyForOrder(db,value,supplyOptions={}){
    }
    const line=grouped.get(s.catalog_item_id);
    if(!line)continue;
+   if(Number(s.current_qty)<0){s.supplyIneligible=true;uncertain(line,'موجودی منفی این قطعه نیازمند بررسی است؛ کسری قطعی نیست.');continue;}
    if(!Number.isFinite(Number(s.current_qty))||s.unit!==line.unit){
     uncertain(line,'مقدار یا واحد موجودی قطعه با واحد پایهٔ BOM تطبیق ندارد؛ کسری این قطعه نامشخص است.');
     continue;
@@ -166,7 +167,7 @@ export async function supplyForOrder(db,value,supplyOptions={}){
  for(const line of grouped.values()){
   line.rawRequired=Math.max(0,line.required-line.moduleOffset);
   let left=line.rawRequired,physicalStockCeiling=0;
-  for(const s of stocks.filter(s=>s.catalog_item_id===line.catalogItemId&&s.unit===line.unit&&(!s.flow_kind||s.flow_kind==='raw'))){
+  for(const s of stocks.filter(s=>!s.supplyIneligible&&s.catalog_item_id===line.catalogItemId&&s.unit===line.unit&&(!s.flow_kind||s.flow_kind==='raw'))){
    line.stock+=Number(s.current_qty);physicalStockCeiling+=Math.max(0,Number(s.current_qty));line.reserved+=s.reserved;const q=Math.min(left,s.available);if(q>tolerance){allocations.push({itemId:s.id,warehouseId:s.warehouse_id,catalogItemId:line.catalogItemId,itemName:s.item_name,unit:s.unit,quantity:q,kind:'raw',entityKey:'',available:s.available});line.allocated+=q;left-=q;}
   }
   line.shortage=Math.max(0,left);
