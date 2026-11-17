@@ -114,7 +114,7 @@ import { productionPeriod, periodHasEnded, sameProductionMonth } from "../../lib
 import { containDialogFocus } from "../../lib/dialog-focus.mjs";
 import { cleanroomMatches, validDelivery, deliveryReview } from "../../lib/cleanroom-matching.mjs";
 import { PersonnelPicker } from "../../sections/PersonnelPicker";
-import { helperMinutes, moduleLaborMinutes, moduleParticipants, laborSummary } from "../../lib/module-labor.mjs";
+import { helperMinutes, moduleLaborMinutes, moduleParticipants, laborSummary, laborProduct, laborProductMatches, performanceParticipants } from "../../lib/module-labor.mjs";
 import { definitionRequest } from "../../lib/qc-definition-request.mjs";
 import { displayDigits, reportFilterSummary } from "../../lib/display-format.mjs";
 import {cleanroomProductionQuantity,cleanroomProductionReport,cleanroomReportSheets,cleanroomProductionLot} from '../../lib/cleanroom-production-report.mjs';
@@ -293,13 +293,13 @@ export function ManagementReportsView({
       [
         ...plans.map((row) => row.productName),
         ...workflowRecords.map((row) => row.productName),
-        ...records.map((row) => row.productName),
+        ...records.map((row) => laborProduct(row)),
         ...inspections.map((row) => row.productName),
       ].filter(Boolean),
     ),
   ).sort((a, b) => a.localeCompare(b, "fa"));
   const people = Array.from(
-    new Set(records.map((row) => row.operatorName).filter(Boolean)),
+    new Set(records.flatMap((row) => [row.operatorName,...(row.helpers||[]).map(helper=>helper.name)]).filter(Boolean)),
   ).sort((a, b) => a.localeCompare(b, "fa"));
   const cleanroomReport=cleanroomProductionReport(workflowRecords,{from:fromDate,to:toDate,product});
   const filteredWorkflow = workflowRecords.filter(
@@ -310,9 +310,7 @@ export function ManagementReportsView({
   const filteredModules = records.filter(
     (row) =>
       inRange(row.workDate || row.createdAt) &&
-      (row.activityType || "production") === "production" &&
-      (!product || row.productName === product) &&
-      (!person || row.operatorName === person),
+      laborProductMatches(row,product),
   );
   const injectionRows = filteredWorkflow.filter(
     (row) => row.formType === "injection",
@@ -336,27 +334,12 @@ export function ManagementReportsView({
   const openPurchases = purchaseRequests.filter(
     (row) => OPEN_PURCHASE_STATES.includes(row.status),
   );
-  const laborRows = laborSummary(records.filter(row => inRange(row.workDate || row.createdAt)));
+  const laborRows = laborSummary(records.filter(row => inRange(row.workDate || row.createdAt) && laborProductMatches(row,product)));
   const reportNumber=(value:unknown,signed=false)=>{const n=signed?signedChartNumber(value):chartNumber(value);return n===null?'نامشخص':formatNumber(n);};
   const reportValue=(value:unknown,signed=false)=>(signed?signedChartNumber(value):chartNumber(value))??'نامشخص';
   const reportTotal=(values:unknown[])=>{const known=values.map(chartNumber);return known.some(n=>n===null)?null:known.reduce<number>((sum,n)=>sum+(n??0),0);};
   const materialRemaining=(row:InjectionMaterialRequest)=>{const delivered=chartNumber(row.deliveredKg),consumed=chartNumber(row.consumedKg);return delivered===null||consumed===null?null:Math.max(0,delivered-consumed);};
-  const performanceRows = filteredModules.map((row) => {
-    const minutes=chartNumber(row.actualMinutes);
-    const hours = minutes===null?null:minutes / 60;
-    const output = chartNumber(row.healthyCount);
-    const minimum = hours===null||!row.performanceMinPerHour?null:hours * Number(row.performanceMinPerHour);
-    const maximum = hours===null||!row.performanceMaxPerHour?null:hours * Number(row.performanceMaxPerHour);
-    const result =
-      output===null||minimum===null||maximum===null
-        ? "بدون استاندارد"
-        : output < minimum
-          ? "کمتر از حداقل"
-          : output > maximum
-            ? "بالاتر از حداکثر"
-            : "داخل بازه";
-    return { row, hours, output, minimum, maximum, result };
-  });
+  const performanceRows: Array<{row:ModuleRecord;name:string;role:string;key:string;hours:number|null;output:number|null;minimum:number|null;maximum:number|null;result:string;team:boolean;support:boolean}> = performanceParticipants(filteredModules,{person});
   const exportRows = async () => {
     const XLSX = await loadXlsx();
     if(tab==='cleanroom'){
@@ -451,6 +434,7 @@ export function ManagementReportsView({
                     [
                       "تاریخ",
                       "پرسنل",
+                      "نقش در ثبت",
                       "محصول",
                       "ماژول",
                       "ساعت مفید",
@@ -461,13 +445,14 @@ export function ManagementReportsView({
                       "تأیید",
                     ],
                     ...performanceRows.map(
-                      ({ row, hours, output, minimum, maximum, result }) => [
+                      ({ row, name, role, hours, output, minimum, maximum, result, team, support }) => [
                         row.workDate,
-                        row.operatorName,
-                        row.productName,
-                        row.moduleName,
+                        name,
+                        role,
+                        laborProduct(row)||"محصول نامشخص",
+                        support ? row.activityName || row.moduleName : row.moduleName,
                         hours??"نامشخص",
-                        output??"نامشخص",
+                        output??(team||support?"—":"نامشخص"),
                         minimum??"نامشخص",
                         maximum??"نامشخص",
                         result,
@@ -502,7 +487,7 @@ export function ManagementReportsView({
       XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['شماره','شرح','وضعیت','تاریخ درخواست'],...openPurchases.map(r=>[r.requestNo,r.subject,reportLabel(r.status),reportTimestamp(r.createdAt)])]),'خرید باز لحظه‌ای');
       XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['تاریخ','انبار','کالا','Lot','نوع','مقدار','واحد'],...movements.filter(r=>inRange(r.movementDate||r.createdAt)).map(r=>[r.movementDate,r.warehouseId,r.itemName,r.lotNumber,r.movementType,r.quantity,r.unit])]),'گردش بازه');
     }
-    XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['دامنه','مقدار'],['گزارش',tabs.find(t=>t.id===tab)?.label||tab],['از تاریخ',fromDate||'همه'],['تا تاریخ',toDate||'همه'],['محصول',tab==='inventory'?'شاخص‌های لحظه‌ای انبار':product||'همه'],['قطعهٔ مواد (مستقل از محصول)',tab==='injection'?materialPart||'همه':'—'],['زمان دریافت',formatReportInstant(loadedInstant)]]),'دامنه گزارش');
+    XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['دامنه','مقدار'],['گزارش',tabs.find(t=>t.id===tab)?.label||tab],['از تاریخ',fromDate||'همه'],['تا تاریخ',toDate||'همه'],['محصول',tab==='inventory'?'شاخص‌های لحظه‌ای انبار':product||'همه'],['پرسنل',tab==='performance'?person||'همه':'—'],['قطعهٔ مواد (مستقل از محصول)',tab==='injection'?materialPart||'همه':'—'],['زمان دریافت',formatReportInstant(loadedInstant)]]),'دامنه گزارش');
     await writeRtlWorkbook(
       workbook,
       `BPA-${tab}-${toJalaliString(new Date()).replaceAll("/", "-")}.xlsx`,
@@ -580,7 +565,7 @@ export function ManagementReportsView({
             value={draftTo}
             onChange={setDraftTo}
           />
-          {tab !== "audit" && tab !== "labor" && tab !== "inventory" && (
+          {tab !== "audit" && tab !== "inventory" && (
             <label>
               محصول
               <select
@@ -640,14 +625,14 @@ export function ManagementReportsView({
         <>
           <div className="report-kpis">
             {card("محصول / فعالیت", laborRows.length, "در بازه انتخابی")}
-            {card("نفر-ساعت", laborRows.some(row=>row.hours===null)?null:Math.round(laborRows.reduce((sum, row) => sum + (row.hours??0), 0) * 10) / 10, "جمع زمان اپراتور اصلی و نفرات کمکی")}
+            {card("نفر-ساعت", laborRows.some(row=>row.minutes===null)?null:Math.round(laborRows.reduce((sum, row) => sum + (row.minutes??0), 0) / 60 * 10) / 10, "جمع زمان اپراتور اصلی و نفرات کمکی")}
             {card("تولید مستقیم", laborRows.filter((row) => row.kind === "تولید مستقیم").length, "محصول دارای ثبت")}
             {card("فعالیت جانبی", laborRows.filter((row) => row.kind === "کار جانبی").length, "نظافت، پلیسه‌گیری و تزریق")}
           </div>
           <article className="panel table-panel">
-            <div className="panel-head"><div><h2>نفر-ساعت به تفکیک محصول و فعالیت</h2><p>نفر یکتا تعداد افراد متفاوت در بازه است؛ نام هیچ فردی در این گزارش نمایش داده نمی‌شود. زمان اپراتور اصلی و نفرات کمکی با هم جمع می‌شود؛ تعداد تولید تکرار نمی‌شود. تزریق فقط نفر-ساعت دارد و خروجی و ضایعات آن از فرم تخصصی تزریق خوانده می‌شود.</p></div></div>
+            <div className="panel-head"><div><h2>نفر-ساعت به تفکیک محصول و فعالیت</h2><p>نفر یکتا تعداد افراد متفاوت در بازه است؛ نام هیچ فردی در این گزارش نمایش داده نمی‌شود. زمان اپراتور اصلی و نفرات کمکی با هم جمع می‌شود؛ تعداد تولید تکرار نمی‌شود. محصول فعالیت جانبی فقط در صورت ثبت صریح لحاظ می‌شود؛ محصول ثبت‌نشده نامشخص است. تزریق فقط نفر-ساعت دارد و خروجی و ضایعات آن از فرم تخصصی تزریق خوانده می‌شود.</p></div></div>
             <div className="responsive-table"><ReportTable label="نتایج گزارش" chart={{title:"نفر-ساعت محصول و فعالیت",series:["نفر-ساعت"],rows:Object.fromEntries(laborRows.map(row=>[`${row.kind}-${row.name}`,{label:row.name,unit:"نفر-ساعت",values:[row.hours]}]))}}><thead><tr><th>محصول / فعالیت</th><th>دسته</th><th>نفر یکتا</th><th>نفر-ساعت</th><th>تعداد ثبت</th></tr></thead><tbody>
-              {laborRows.length ? laborRows.map((row) => <tr key={`${row.kind}-${row.name}`} data-chart-key={`${row.kind}-${row.name}`}><td><b>{row.name}</b></td><td>{row.kind}</td><td>{reportNumber(row.uniquePeople)}</td><td>{row.hours===null?"نامشخص":row.hours.toLocaleString("fa-IR")}</td><td>{reportNumber(row.records)}</td></tr>) : <tr><td colSpan={5} className="empty-cell">در بازه انتخابی هنوز ثبت ماژول یا فعالیتی وجود ندارد.</td></tr>}
+              {laborRows.length ? laborRows.map((row) => <tr key={`${row.kind}-${row.name}`} data-chart-key={`${row.kind}-${row.name}`}><td><b>{row.name}</b></td><td>{row.kind}</td><td>{reportNumber(row.uniquePeople)}</td><td>{row.hours===null?"نامشخص":row.hours.toLocaleString("fa-IR",{maximumFractionDigits:2})}</td><td>{reportNumber(row.records)}</td></tr>) : <tr><td colSpan={5} className="empty-cell">در بازه انتخابی هنوز ثبت ماژول یا فعالیتی وجود ندارد.</td></tr>}
             </tbody></ReportTable></div>
           </article>
         </>
@@ -916,7 +901,7 @@ export function ManagementReportsView({
       {tab === "performance" && (
         <>
           <div className="report-kpis">
-            {card("ثبت‌های عملکرد", performanceRows.length, "در بازه انتخابی")}
+            {card("ثبت‌های عملکرد", new Set(performanceRows.map(row=>row.row.id)).size, "در بازه انتخابی")}
             {card(
               "داخل بازه",
               performanceRows.filter((row) => row.result === "داخل بازه")
@@ -941,13 +926,12 @@ export function ManagementReportsView({
               <div>
                 <h2>عملکرد ساعتی اپراتورها</h2>
                 <p>
-                  ضایعات در محاسبه وارد نمی‌شود؛ نتیجه نهایی پس از تأیید سرپرست
-                  معتبر است.
+                  نفر اصلی و کمکی با ساعت مستقل نمایش داده می‌شوند. در کار گروهی خروجی یک‌بار درج می‌شود و به افراد نتیجهٔ عملکرد جداگانه نسبت داده نمی‌شود. فعالیت جانبی با محصول ثبت‌شده نمایش داده می‌شود و خروجی تولید ندارد.
                 </p>
               </div>
             </div>
             <div className="responsive-table">
-              <ReportTable label="نتایج گزارش" chart={{title:"خروجی و بازه استاندارد عملکرد",series:["خروجی", "حداقل", "حداکثر"],rows:Object.fromEntries(performanceRows.map(row=>[row.row.id,{label:`${row.row.operatorName} · ${row.row.productName} · ${row.row.workDate}`,unit:"عدد",values:[row.row.healthyCount,row.row.performanceMinPerHour?row.minimum:null,row.row.performanceMaxPerHour?row.maximum:null]}]))}}>
+              <ReportTable label="نتایج گزارش" chart={{title:"خروجی و بازه استاندارد عملکرد",series:["خروجی", "حداقل", "حداکثر"],rows:Object.fromEntries(performanceRows.map(row=>[row.key,{label:`${row.name} · ${laborProduct(row.row)||'محصول نامشخص'} · ${row.row.workDate}`,unit:"عدد",values:[row.output,row.minimum,row.maximum]}]))}}>
                 <thead>
                   <tr>
                     <th>تاریخ</th>
@@ -962,22 +946,22 @@ export function ManagementReportsView({
                 </thead>
                 <tbody>
                   {performanceRows.map(
-                    ({ row, hours, output, minimum, maximum, result }) => (
-                      <tr key={row.id} data-chart-key={row.id}>
+                    ({ row, name, role, key, hours, output, minimum, maximum, result, team, support }) => (
+                      <tr key={key} data-chart-key={key}>
                         <td>{displayDigits(row.workDate)}</td>
                         <td>
-                          <b>{row.operatorName}</b>
+                          <b>{name} · {role}</b>
                           <small className="table-subline">
-                            {row.productName}
+                            {laborProduct(row)||"محصول نامشخص"}
                           </small>
                         </td>
-                        <td>{row.moduleName}</td>
+                        <td>{support?row.activityName||row.moduleName:row.moduleName}</td>
                         <td>
                           {hours===null?"نامشخص":hours.toLocaleString("fa-IR", {
                             maximumFractionDigits: 2,
                           })}
                         </td>
-                        <td>{reportNumber(output)}</td>
+                        <td>{output===null&&(team||support)?"—":reportNumber(output)}{team&&output!==null&&<small className="table-subline">خروجی گروه</small>}</td>
                         <td>
                           {reportNumber(minimum===null?null:Math.round(minimum))} تا{" "}
                           {reportNumber(maximum===null?null:Math.round(maximum))}
@@ -993,7 +977,7 @@ export function ManagementReportsView({
                           {result}
                         </td>
                         <td>
-                          {row.performanceState === "approved"
+                          {row.performanceState === "not_applicable" || support ? "—" : row.performanceState === "approved"
                             ? "تأییدشده"
                             : row.performanceState === "returned"
                               ? "برگشتی"

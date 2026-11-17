@@ -4,6 +4,23 @@ import {join} from 'node:path';
 import XLSX from 'xlsx-js-style';
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright').catch(async error=>{if(!process.env.USERPROFILE)throw error;return import(pathToFileURL(join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs')).href);});
 const base=(process.env.BPA_REPORT_PREVIEW||'http://127.0.0.1:4173')+'/tests/fixtures/management-reports.html';
+test('person product report and Excel include helpers without repeating team output; product filter also scopes labor',async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true});try{
+  const page=await browser.newPage();await page.goto(base+'?report=performance&team=1');await page.locator('.report-kpis').waitFor();
+  await page.locator('[name=reportProduct]').selectOption('محصول الف');
+  const table=page.locator('.management-reports tbody');
+  assert.match(await table.innerText(),/نفر اصلی/);assert.match(await table.innerText(),/نفر کمکی/);assert.doesNotMatch(await table.innerText(),/اپراتور دیگر/);
+  assert.match(await table.innerText(),/گروهی؛ بدون ارزیابی فردی/);
+  let dl=page.waitForEvent('download');await page.getByRole('button',{name:'اکسل کل بازه',exact:true}).click();let book=XLSX.readFile(await (await dl).path());
+  let rows=XLSX.utils.sheet_to_json(book.Sheets['گزارش']);assert.equal(rows.length,3);assert.deepEqual(rows.map(r=>r['پرسنل']),['نفر اصلی','نفر کمکی','نفر اصلی']);assert.equal(rows[2]['ماژول'],'پاکسازی');assert.notEqual(rows[2]['خروجی'],1250);
+  assert.equal(rows[0]['خروجی'],1250);assert.notEqual(rows[1]['خروجی'],1250);assert.equal(rows[1]['ساعت مفید'],7.5);
+  await page.locator('[name=reportPerson]').selectOption('نفر کمکی');assert.doesNotMatch(await table.innerText(),/نفر اصلی/);assert.match(await table.innerText(),/نفر کمکی/);assert.match(await table.innerText(),/۷[٫.]۵/);
+  dl=page.waitForEvent('download');await page.getByRole('button',{name:'اکسل کل بازه',exact:true}).click();book=XLSX.readFile(await (await dl).path());rows=XLSX.utils.sheet_to_json(book.Sheets['گزارش']);assert.equal(rows.length,1);assert.equal(rows[0]['پرسنل'],'نفر کمکی');assert.equal(rows[0]['ساعت مفید'],7.5);assert.notEqual(rows[0]['خروجی'],1250);assert.equal(XLSX.utils.sheet_to_json(book.Sheets['دامنه گزارش']).find(r=>r['دامنه']==='پرسنل')['مقدار'],'نفر کمکی');
+  await page.goto(base+'?report=labor&team=1');await page.locator('.report-kpis').waitFor();await page.locator('[name=reportProduct]').selectOption('محصول الف');
+  assert.match(await table.innerText(),/محصول الف/);assert.match(await table.innerText(),/پاکسازی/);assert.doesNotMatch(await table.innerText(),/محصول ب/);
+  dl=page.waitForEvent('download');await page.getByRole('button',{name:'اکسل کل بازه',exact:true}).click();book=XLSX.readFile(await (await dl).path());rows=XLSX.utils.sheet_to_json(book.Sheets['گزارش']);assert.equal(rows.length,2);assert.ok(rows.every(r=>r['محصول / فعالیت']!=='محصول ب'));
+ }finally{await browser.close();}
+});
 test('direct report waits for complete data, never invents zero after failure',async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});try{
   const page=await browser.newPage();await page.goto(base);await page.getByText('۲۲',{exact:true}).first().waitFor();

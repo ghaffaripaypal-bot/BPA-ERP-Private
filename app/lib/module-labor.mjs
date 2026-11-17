@@ -18,12 +18,41 @@ export function moduleParticipants(record) {
   return [{ personnelId: record.operatorUserId || "", name: record.operatorName, actualMinutes: Number(record.actualMinutes) || 0 }, ...(record.helpers || [])];
 }
 export function moduleLaborMinutes(record) { return moduleParticipants(record).reduce((sum, row) => sum + Number(row.actualMinutes || 0), 0); }
+// Support entries can carry an explicitly selected product; missing or malformed
+// metadata is never treated as evidence that a product was involved.
+export function laborProduct(row) {
+  if (row.activityType !== 'support') return row.productName || '';
+  try {
+    const details = typeof row.operationDetails === 'string' ? JSON.parse(row.operationDetails || '{}') : row.operationDetails || {};
+    return typeof details.supportWork?.productName === 'string' ? details.supportWork.productName : '';
+  } catch { return ''; }
+}
+export function laborProductMatches(row, product) { return !product || laborProduct(row) === product; }
+
+// A team produces one shared quantity.  A helper's time is reported, while
+// output is recorded once and never used to calculate individual performance.
+export function performanceParticipants(records, {person=''} = {}) {
+  return records.flatMap(row => {
+    const helpers = Array.isArray(row.helpers) ? row.helpers : [];
+    const team = helpers.length > 0;
+    const support = row.activityType === 'support';
+    const people = [{name:row.operatorName, actualMinutes:row.actualMinutes, role:'اصلی'}, ...helpers.map(h=>({...h,role:'کمکی'}))];
+    return people.filter(p => !person || p.name === person).map((p,index) => {
+      const hours = chartNumber(p.actualMinutes) === null ? null : chartNumber(p.actualMinutes) / 60;
+      const isPrimary = p.role === 'اصلی';
+      const output = isPrimary && !support ? chartNumber(row.healthyCount) : null;
+      const minimum = !team && !support && hours !== null && Number(row.performanceMinPerHour)>0 ? hours * Number(row.performanceMinPerHour) : null;
+      const maximum = !team && !support && hours !== null && Number(row.performanceMaxPerHour)>0 ? hours * Number(row.performanceMaxPerHour) : null;
+      const result = support ? 'فعالیت جانبی؛ بدون ارزیابی تولید' : team ? 'گروهی؛ بدون ارزیابی فردی' : output===null || minimum===null || maximum===null ? 'بدون استاندارد' : output < minimum ? 'کمتر از حداقل' : output > maximum ? 'بالاتر از حداکثر' : 'داخل بازه';
+      return {row, name:p.name || 'نامشخص', role:p.role, key:`${row.id}:${p.role}:${p.personnelId || index}`, hours, output, minimum, maximum, result, team, support};
+    });
+  });
+}
 export function laborSummary(records) {
   const groups = new Map();
   for (const row of records) {
     const support = row.activityType === "support";
-    const name = support ? row.activityName || row.moduleName : row.productName;
-    if (!name) continue;
+    const name = support ? row.activityName || row.moduleName || 'فعالیت نامشخص' : row.productName || 'محصول نامشخص';
     const key = `${support ? "support" : "production"}:${name}`;
     const group = groups.get(key) || { name, kind: support ? "کار جانبی" : "تولید مستقیم", minutes: 0, people: new Set(), records: 0 };
     for (const person of [{personnelId:row.operatorUserId||'',name:row.operatorName,actualMinutes:row.actualMinutes},...(row.helpers||[])]) {
@@ -34,6 +63,6 @@ export function laborSummary(records) {
     group.records++;
     groups.set(key, group);
   }
-  return [...groups.values()].map(row => ({ ...row, uniquePeople: row.people.size, hours: row.minutes===null?null:Math.round(row.minutes / 60 * 10) / 10 }))
+  return [...groups.values()].map(row => ({ ...row, uniquePeople: row.people.size, hours: row.minutes===null?null:row.minutes / 60 }))
     .sort((a, b) => (b.minutes??-1) - (a.minutes??-1) || a.name.localeCompare(b.name, "fa"));
 }
