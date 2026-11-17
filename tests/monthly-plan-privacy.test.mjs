@@ -28,7 +28,7 @@ async function load(name){
   source=source.replace(/"\.\.\/_lib"/g,JSON.stringify(data(`export const apiUser=async()=>globalThis.__monthlyPrivacy.user;export const apiJson=(data,status=200)=>Response.json(data,{status});export const options=()=>new Response(null,{status:204});`)));
  source=source.replace(/"cloudflare:workers"/g,JSON.stringify(data('export const env={};'))).replace(/["'](?:\.\.\/)+db\/backups["']/g,JSON.stringify(data('export const backupRecordCount=()=>0; export const createBackupSnapshot=async()=>({}); export const listBackupTables=async()=>[]; export const listStoredBackups=async()=>[]; export const retainLatestBackups=async()=>{};export const storeBackup=async()=>""; export const readBackupHealth=async()=>({});')));
  const auth=data(`export const requireSessionUser=async()=>globalThis.__monthlyPrivacy.user; export const hasRolePermission=async()=>true; export const requireRolePermission=async()=>{}; export const isProductionPlanner=()=>true; export const canViewProductionData=()=>true; export const isProductionManager=()=>true;`);
- const db=data(`export const getD1=()=>({prepare(sql){globalThis.__monthlyPrivacy.queries.push(sql);return {bind(){return this},async all(){return {results:globalThis.__monthlyPrivacy.rows?.(sql)||[]}},async first(){if(sql===globalThis.__monthlyPrivacy.minimumCommitmentSnapshotSql)return {snapshot:JSON.stringify({purchases:[],receipts:[],receiptLines:[]})};return globalThis.__monthlyPrivacy.first?.(sql)||null},async run(){return {meta:{changes:0}}}}},async batch(){return []}}); export const getRuntimeD1=getD1;export {runtimeSchemaErrorMessage} from ${JSON.stringify(new URL('tests/helpers/runtime-schema-errors.mjs',root).href)};`);
+ const db=data(`export const getD1=()=>({prepare(sql){globalThis.__monthlyPrivacy.queries.push(sql);return {bind(){return this},async all(){return {results:globalThis.__monthlyPrivacy.rows?.(sql)||[]}},async first(){if(sql.includes('FROM production_supply_revision')&&sql.includes('FROM operation_revision')){const responses=globalThis.__monthlyPrivacy.revisions;return responses?responses.shift():{supply:1,operation:1}}if(sql===globalThis.__monthlyPrivacy.minimumCommitmentSnapshotSql)return {snapshot:JSON.stringify({purchases:[],receipts:[],receiptLines:[]})};return globalThis.__monthlyPrivacy.first?.(sql)||null},async run(){return {meta:{changes:0}}}}},async batch(){return []}}); export const getRuntimeD1=getD1;export {runtimeSchemaErrorMessage} from ${JSON.stringify(new URL('tests/helpers/runtime-schema-errors.mjs',root).href)};`);
  source=source.replace(/["'](?:\.\.\/)+db(?:\/runtime-schema)?["']/g,JSON.stringify(db)).replace(/["'](?:\.\.\/)+db\/auth["']/g,JSON.stringify(auth)).replace(/["'](?:\.\.\/)+db\/audit["']/g,JSON.stringify(data('export const writeAudit=async()=>{};')));
  source=source.replace(/["']((?:\.\.\/)+lib\/[^"']+\.mjs)["']/g,(_,rel)=>JSON.stringify(new URL(rel,new URL(`app/api/${name}/route.ts`,root)).href));
  return import(data(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));
@@ -56,6 +56,19 @@ test('material needs reveals issued orders and stock only without querying month
  assert.ok(!globalThis.__monthlyPrivacy.queries.some(sql=>sql.includes('FROM production_plans')));
  delete globalThis.__monthlyPrivacy.rows;
  delete globalThis.__monthlyPrivacy.first;
+});
+test('both supply GETs fail closed on absent or changing revisions for ordinary and planning roles',async()=>{
+ for(const name of ['material-needs','production-supply']){
+  const route=await load(name);
+  for(const actor of ['usr-ghavamzadeh','usr-abdoli']){
+   globalThis.__monthlyPrivacy.user=monthlyActor(actor);
+   for(const revisions of [[null],[{supply:1,operation:null}],[{supply:1,operation:1},null],[{supply:1,operation:1},{supply:1,operation:null}],[{supply:1,operation:1},{supply:2,operation:1}],[{supply:1,operation:1},{supply:1,operation:2}]]){
+    globalThis.__monthlyPrivacy.revisions=[...revisions];const response=await route.GET(new Request('http://test/api'));assert.equal(response.status,409,`${name} ${actor} ${JSON.stringify(revisions)}`);assert.equal((await response.json()).rows,undefined);
+   }
+   globalThis.__monthlyPrivacy.revisions=[{supply:1,operation:1},{supply:1,operation:1}];const stable=await route.GET(new Request('http://test/api'));assert.equal(stable.status,200,`${name} ${actor} stable`);
+  }
+ }
+ delete globalThis.__monthlyPrivacy.revisions;
 });
 test('monthly closing cannot expose saved snapshots to other granted accounts',async()=>{
  const route=await load('monthly-closing');globalThis.__monthlyPrivacy.user=monthlyActor('usr-ghavamzadeh');globalThis.__monthlyPrivacy.queries=[];
