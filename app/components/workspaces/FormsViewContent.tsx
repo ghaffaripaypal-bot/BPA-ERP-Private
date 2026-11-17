@@ -441,7 +441,8 @@ export function FormsViewContent({
       row.materialWarehouseValid===1 &&
       Number(row.deliveredKg) > Number(row.consumedKg),
   );
-  const materialPoolKey=(row:InjectionMaterialRequest)=>row.materialCatalogItemId?`catalog:${row.materialCatalogItemId}`:`request:${row.id}`;
+  const materialPoolKey=(row:InjectionMaterialRequest)=>row.returnOriginId?`return:${row.returnOriginId}`:
+    row.materialCatalogItemId?`catalog:${row.materialCatalogItemId}`:`request:${row.id}`;
   const selectedInjectionRequest = injectionMaterialRequests.find(
     (row) => row.id === injectionMaterialRequestId,
   );
@@ -1136,7 +1137,7 @@ export function FormsViewContent({
                     {searchedInjectionPools.map(([key,rows]) => {
                       const {delivered,remaining}=materialDeliverySummary(rows);
                       return <option key={key} value={key}>
-                        {rows[0].materialName} · مجموع تحویل {formatNumber(delivered)} · مانده {formatNumber(remaining)} کیلوگرم
+                        {rows[0].materialName}{rows[0].returnOriginId?` · برگشتی بدون Lot · مرجع ${rows[0].returnOriginId.replace(/^INJECTION-REPORT-RETURN-/,'')}`:''} · مجموع تحویل {formatNumber(delivered)} · مانده {formatNumber(remaining)} کیلوگرم
                       </option>;
                     })}
                   </select>

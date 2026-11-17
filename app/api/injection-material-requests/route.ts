@@ -9,7 +9,7 @@ import { getD1 } from "../../../db";
 import { hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { warehouseActionScope } from "../../../db/warehouse-access";
 
-const fields = `SELECT id, request_no as requestNo, request_date as requestDate, machine_code as machineCode,
+const fields=(includeOrigins=false)=>`SELECT id, request_no as requestNo, request_date as requestDate, machine_code as machineCode,
   mold_code as moldCode, part_name as partName, material_item_id as materialItemId, material_name as materialName,
   material_lot as materialLot, requested_kg as requestedKg, approved_kg as approvedKg, delivered_kg as deliveredKg,
   consumed_kg as consumedKg, delivered_color_grams as deliveredColorGrams, delivered_color_item_id as deliveredColorItemId, delivered_color_name as deliveredColorName, delivered_color_lot as deliveredColorLot, delivery_request_key as deliveryRequestKey, delivery_user_id as deliveryUserId, delivery_original_kg as deliveryOriginalKg, color_type as colorType, color_name as colorName, color_code as colorCode,
@@ -20,7 +20,8 @@ const fields = `SELECT id, request_no as requestNo, request_date as requestDate,
   (SELECT CASE WHEN w.code='WH-RAW' AND w.is_active=1 THEN 1 ELSE 0 END FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id WHERE i.id=injection_material_requests.material_item_id) AS materialWarehouseValid,
   (SELECT program_row_id FROM injection_material_program_links WHERE request_id=injection_material_requests.id) as programRowId,
   (SELECT p.status FROM injection_material_program_links m JOIN injection_weekly_plans p ON p.id=m.program_row_id WHERE m.request_id=injection_material_requests.id) as programStatus,
-  (SELECT c.name FROM injection_material_program_links m JOIN injection_supply_links s ON s.program_row_id=m.program_row_id JOIN inventory_catalog c ON c.id=s.catalog_item_id WHERE m.request_id=injection_material_requests.id) as expectedOutputName FROM injection_material_requests`;
+  (SELECT c.name FROM injection_material_program_links m JOIN injection_supply_links s ON s.program_row_id=m.program_row_id JOIN inventory_catalog c ON c.id=s.catalog_item_id WHERE m.request_id=injection_material_requests.id) as expectedOutputName
+  ${includeOrigins?", (SELECT return_audit_id FROM injection_return_stock_origins o WHERE o.item_id=injection_material_requests.material_item_id) AS returnOriginId":""} FROM injection_material_requests`;
 
 async function ensureSchema() { return getD1(); }
 
@@ -42,10 +43,11 @@ async function rawCustody(d1: D1Database,user: SessionUser,action: "approve" | "
 }
 
 async function data(d1: D1Database,user: SessionUser) {
+  const includeOrigins=Boolean(await d1.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='injection_return_stock_origins'").first());
   const [requests, materials] = await Promise.all([
-    d1.prepare(`${fields} WHERE id IN (SELECT id FROM injection_material_requests ORDER BY created_at DESC LIMIT 250) OR status IN ('delivered','in_use') OR id IN (SELECT m.request_id FROM injection_material_program_links m JOIN injection_weekly_plans p ON p.id=m.program_row_id WHERE p.status IN ('approved','in_progress')) ORDER BY created_at DESC`).all(),
+    d1.prepare(`${fields(includeOrigins)} WHERE id IN (SELECT id FROM injection_material_requests ORDER BY created_at DESC LIMIT 250) OR status IN ('delivered','in_use') OR id IN (SELECT m.request_id FROM injection_material_program_links m JOIN injection_weekly_plans p ON p.id=m.program_row_id WHERE p.status IN ('approved','in_progress')) ORDER BY created_at DESC`).all(),
     d1.prepare(`SELECT i.id, i.item_name as itemName, i.lot_number as lotNumber, i.current_qty as currentQty,
-      i.unit, i.supplier FROM inventory_items i JOIN warehouses w ON w.id = i.warehouse_id
+      i.unit, i.supplier ${includeOrigins?", (SELECT return_audit_id FROM injection_return_stock_origins o WHERE o.item_id=i.id) AS returnOriginId":""} FROM inventory_items i JOIN warehouses w ON w.id = i.warehouse_id
       WHERE w.code = 'WH-RAW' AND w.is_active = 1 ORDER BY i.item_name, i.lot_number`).all(),
   ]);
   const programs=await d1.prepare(`SELECT p.id,p.machine_code AS machineCode,p.mold_code AS moldCode,p.part_name AS partName,p.material_name AS materialName,p.start_date AS startDate,p.end_date AS endDate,
@@ -138,7 +140,7 @@ export async function POST(request: Request) {
         },async()=>Response.json(await data(d1,user)));
       }
       const id = value(payload, "id");
-      const current = await d1.prepare(`${fields} WHERE id = ?`).bind(id).first<Record<string, unknown>>();
+      const current = await d1.prepare(`${fields()} WHERE id = ?`).bind(id).first<Record<string, unknown>>();
       if (!current) return Response.json({ error: "درخواست مواد پیدا نشد." }, { status: 404 });
       if (action === "approve") {
         if(current.status!=="requested")return Response.json({error:"این درخواست قبلاً بررسی شده است؛ فهرست را تازه کنید."},{status:409});

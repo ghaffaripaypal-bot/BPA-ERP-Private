@@ -1,9 +1,10 @@
 import {actualDateError,todayInTehran} from './factory-integrity.mjs';
 import {deliveryAmount,shiftMass,stockQuantity} from './injection-material-delivery.mjs';
 import {compareExactQuantity,exactQuantityDifference,exactQuantitySum} from './purchase-receipts.mjs';
+import {preparePooledInjectionReturn} from './injection-pooled-return.mjs';
 
 const detailsSql=`
- SELECT r.id,r.work_date AS workDate,r.material_name AS materialName,r.created_by_name AS reportedBy,
+ SELECT r.id,r.work_date AS workDate,r.material_name AS materialName,r.created_by_name AS reportedBy,r.created_at AS reportedAt,
   r.injection_material_request_id AS reportSourceId,d.details_json AS evidence,c.id AS catalogItemId,
   json_extract(d.details_json,'$.injection.returnedMaterialKg') AS kg
  FROM workflow_records r JOIN record_operation_details d ON d.record_id=r.id AND json_valid(d.details_json)
@@ -34,18 +35,24 @@ export async function injectionReturnDeclarations(d1){
 export async function confirmInjectionReportReturn(d1,user,input){
  const id=String(input.reportId||'').trim(),requestId=String(input.materialRequestId||'').trim();
  const err=(msg,status=409)=>({response:Response.json({error:msg},{status})});
+ const pooled=input.returnMode==='unknown-lot';
+ if((input.returnMode!==undefined&&!pooled)||(pooled&&requestId))return err('برای برگشت بدون Lot، سند فیزیکی انتخاب نکنید.',400);
  if(!['string','number'].includes(typeof input.returnedKg))return err('وزن برگشت شمارش‌شده را صریح وارد کنید.',400);
  const kg=deliveryAmount(input.returnedKg,'وزن برگشت شمارش‌شده');
  if(input.correctionReason!==undefined&&typeof input.correctionReason!=='string')return err('علت اختلاف وزن معتبر نیست.',400);
  const correctionReason=input.correctionReason?.trim()||'';
  if(correctionReason.length>1000)return err('علت اختلاف وزن حداکثر ۱۰۰۰ نویسه است.',400);
- if(!id||!requestId||kg<=0)return err('گزارش، سند تحویل اصلی و وزن مثبت برگشت را وارد کنید.',400);
+ if(!id||(!pooled&&!requestId)||kg<=0)return err('گزارش و وزن مثبت برگشت را وارد کنید و برای Lot معلوم، سند اصلی را انتخاب کنید.',400);
  if(await d1.prepare("SELECT 1 FROM audit_events WHERE id=?").bind(auditId(id)).first())return err('برگشت این گزارش قبلاً تأیید شده است.');
  const report=await d1.prepare(detailsSql+' AND r.id=?').bind(id).first();
  if(!report?.catalogItemId)return err('گزارش برگشتِ قابل‌تأیید پیدا نشد.');
  const declaredKg=deliveryAmount(report.kg,'وزن مواد برگشتی');
  if(declaredKg<=0)return err('وزن اعلامی گزارش برای تأیید برگشت معتبر نیست.');
  if(declaredKg!==kg&&!correctionReason)return err('برای تأیید وزن واقعی متفاوت با اعلام گزارش، علت اختلاف وزن را وارد کنید.');
+ const reportFence=d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM (${detailsSql} AND r.id=?) AS report WHERE evidence=? AND catalogItemId=? AND reportedAt=?)
+  AND NOT EXISTS(SELECT 1 FROM audit_events WHERE id=?) THEN 1 ELSE json('INJECTION_RETURN_CONFLICT') END`)
+  .bind(id,report.evidence,report.catalogItemId,report.reportedAt,auditId(id));
+ if(pooled)return preparePooledInjectionReturn(d1,user,{report,kg,declaredKg,correctionReason,auditId:auditId(id),reportFence});
  const source=await d1.prepare(`SELECT r.id,r.request_no AS requestNo,r.status,r.delivered_kg AS deliveredKg,r.consumed_kg AS consumedKg,
   r.delivery_original_kg AS originalKg,r.material_lot AS lot,i.id AS stockId,i.current_qty AS stockQty,i.unit,i.item_name AS itemName,
   i.warehouse_id AS warehouseId,i.catalog_item_id AS catalogItemId

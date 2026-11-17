@@ -202,16 +202,18 @@ function InjectionReturnForm({row,requests,saving,onSubmit}:{
 }){
   const weightId=useId();
   const [actualKg,setActualKg]=useState(row.kg);
+  const [unknownLot,setUnknownLot]=useState(false);
   const [verified,setVerified]=useState(false);
   const validWeight=Number.isFinite(actualKg)&&actualKg>0&&actualKg<=1e9;
   const correction=validWeight&&actualKg!==row.kg;
-  const candidates=validWeight?requests.flatMap(source=>{
+  const candidates=validWeight&&!unknownLot?requests.flatMap(source=>{
     if(!row.catalogItemId||source.materialCatalogItemId!==row.catalogItemId||source.materialWarehouseValid!==1||
       source.deliveryOriginalKg==null||!['delivered','in_use'].includes(source.status)||
       !Number.isFinite(source.deliveredKg)||!Number.isFinite(source.consumedKg))return [];
     const remainingKg=Number(exactQuantityDifference(source.deliveredKg,source.consumedKg));
     return remainingKg>=actualKg?[{source,remainingKg}]:[];
   }):[];
+  const canVerify=validWeight&&(unknownLot?Boolean(row.catalogItemId):candidates.length>0);
   return <form className="warehouse-form" onSubmit={event=>onSubmit(event,row)}>
     <p>{row.materialName} · گزارش {normalizeJalaliDate(row.workDate)} · {row.reportedBy}</p>
     <p>وزن اعلام‌شده: {formatLocalNumber(row.kg)} کیلوگرم</p>
@@ -220,17 +222,20 @@ function InjectionReturnForm({row,requests,saving,onSubmit}:{
         <NumericInput id={weightId} name="returnedKg" defaultValue={row.kg} required step="any" min={0} max={1e9}
           onChange={event=>{setActualKg(inputNumber(event.currentTarget.value));setVerified(false);}}/>
       </label>
+      <label><input type="checkbox" name="unknownLot" checked={unknownLot} onChange={event=>{setUnknownLot(event.currentTarget.checked);setVerified(false);}}/> برگشت تجمیعی با Lot نامشخص</label>
+      {unknownLot&&<p className="form-hint">مواد با Lot نامشخص به موجودی مواد اولیه اضافه می‌شوند. کسر از تحویل‌های پیشین صرفاً تسویهٔ دفتری است.</p>}
       {correction&&<label>علت اختلاف وزن<textarea name="correctionReason" required maxLength={1000}/></label>}
-      {candidates.length>0&&<>
+      {candidates.length>0&&
         <label>اصل سند تحویل و Lot<select name="materialRequestId" required defaultValue="" onChange={()=>setVerified(false)}>
           <option value="">سند و Lot واقعی را انتخاب کنید</option>
           {candidates.map(({source,remainingKg})=><option key={source.id} value={source.id}>{source.requestNo} · {source.materialLot||'Lot ثبت نشده'} · مانده {formatLocalNumber(remainingKg)} کیلوگرم</option>)}
-        </select></label>
-        <label><input type="checkbox" name="verified" required checked={verified} onChange={event=>setVerified(event.currentTarget.checked)}/> وزن برگشتی و سند تحویل را بررسی کردم.</label>
+        </select></label>}
+      {canVerify&&<>
+        <label><input type="checkbox" name="verified" required checked={verified} onChange={event=>setVerified(event.currentTarget.checked)}/> {unknownLot?'وزن و مادهٔ برگشتی را بررسی کردم؛ Lot نامشخص است.':'وزن برگشتی و سند تحویل را بررسی کردم.'}</label>
         <button className="primary" type="submit">تأیید برگشت به مواد اولیه</button>
       </>}
       {!validWeight&&<p className="form-hint">وزن واقعی مثبت وارد کنید.</p>}
-      {validWeight&&candidates.length===0&&<p className="form-hint">سند تحویل دارای مانده و هویت معتبر برای این وزن پیدا نشد.</p>}
+      {validWeight&&!canVerify&&<p className="form-hint">{unknownLot?'شناسنامهٔ فعال ماده برای برگشت پیدا نشد.':'سند تحویل دارای مانده و هویت معتبر برای این وزن پیدا نشد.'}</p>}
     </fieldset>
   </form>;
 }
@@ -379,16 +384,17 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
     event.preventDefault();
     if(saving||!canWarehouse)return;
     const form=new FormData(event.currentTarget);
+    const unknownLot=form.has('unknownLot');
     const materialRequestId=String(form.get('materialRequestId')||'');
     const returnedKg=inputNumber(form.get('returnedKg'));
     const correctionReason=String(form.get('correctionReason')||'').trim();
-    if(!materialRequestId||!form.has('verified')||!Number.isFinite(returnedKg)||returnedKg<=0)return;
+    if((!unknownLot&&!materialRequestId)||!form.has('verified')||!Number.isFinite(returnedKg)||returnedKg<=0)return;
     if(returnedKg!==row.kg&&!correctionReason){setError('علت اختلاف وزن را وارد کنید.');return;}
     setSaving(true);setError('');setReturnNotice('');
     try{
       const response=await operationFetch('/api/injection-material-requests',{
         method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({action:'confirm-report-return',reportId:row.id,materialRequestId,returnedKg,...(correctionReason?{correctionReason}:{})}),
+        body:JSON.stringify({action:'confirm-report-return',reportId:row.id,...(unknownLot?{returnMode:'unknown-lot'}:{materialRequestId}),returnedKg,...(correctionReason?{correctionReason}:{})}),
       },currentUser.id);
       const data=await response.json();
       if(!response.ok)throw Error(data.error||'ثبت برگشت انجام نشد.');
@@ -483,7 +489,7 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
                   .filter((item) => Number(item.currentQty) > 0)
                   .map((item) => (
                     <option key={item.id} value={item.id}>
-                      {item.itemName} · Lot {item.lotNumber || "—"} ·{" "}
+                      {item.itemName} · {item.returnOriginId?`برگشتی بدون Lot · مرجع ${item.returnOriginId.replace(/^INJECTION-REPORT-RETURN-/,'')}`:`Lot ${item.lotNumber || "—"}`} ·{" "}
                       {formatNumber(item.currentQty)} {item.unit}
                     </option>
                   ))}

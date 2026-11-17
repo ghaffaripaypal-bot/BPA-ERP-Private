@@ -1209,6 +1209,13 @@ export const auditEvents = sqliteTable("audit_events", {
   index("idx_audit_events_entity_created").on(table.entityType, table.entityId, table.createdAt),
 ]);
 
+export const injectionReturnStockOrigins = sqliteTable("injection_return_stock_origins", {
+  itemId: text("item_id").primaryKey().notNull().references(() => inventoryItems.id, {onDelete:"restrict"}),
+  returnAuditId: text("return_audit_id").notNull().references(() => auditEvents.id, {onDelete:"restrict"}),
+}, table => [
+  index("idx_injection_return_stock_origins_receipt").on(table.returnAuditId),
+]);
+
 export const maintenanceResetTokens = sqliteTable("maintenance_reset_tokens", {
   id: text("id").primaryKey(),
   tokenHash: text("token_hash").notNull().unique(),

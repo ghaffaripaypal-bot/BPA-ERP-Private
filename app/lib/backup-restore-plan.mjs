@@ -51,6 +51,44 @@ function sameRows(left, right, columns) {
 const receiptTables=['purchase_receipts','purchase_receipt_lines'];
 const physicalTables=['inventory_items','inventory_movements'];
 const sameRecords=(a,b)=>sameRows(a,b,[...new Set([...a,...b].flatMap(row=>Object.keys(row)))].sort());
+const returnOriginTable='injection_return_stock_origins';
+async function prepareReturnOrigins(d1,target,current,allowed){
+  const retainedItems=new Set(), live=current?.data?.[returnOriginTable];
+  if(!allowed.includes(returnOriginTable))return {target,retainedItems};
+  const reject=()=>invalid('پشتیبان نباید رسید برگشت بدون Lot، گردش فیزیکی یا تسویهٔ دفتری مرتبط را بازنویسی کند.');
+  if(!Array.isArray(live))reject();
+  if(target?.data&&!Object.hasOwn(target.data,returnOriginTable)&&Array.isArray(target.tables)&&live.length===0){
+    target={...target,tables:[...target.tables,returnOriginTable],data:{...target.data,[returnOriginTable]:[]}};
+  }
+  const saved=target?.data?.[returnOriginTable];
+  if(!Array.isArray(saved)||!sameRecords(live,saved))reject();
+  if(!live.length)return {target,retainedItems};
+  const receiptIds=new Set(live.map(row=>row.return_audit_id)),reportIds=new Set(),requestIds=new Set();
+  for(const row of live)retainedItems.add(row.item_id);
+  const {results:audit}=await d1.prepare(`SELECT DISTINCT a.id,a.entity_id,a.after_data FROM audit_events a
+   JOIN injection_return_stock_origins o ON o.return_audit_id=a.id WHERE a.action='confirm_report_return'`).all();
+  if(audit.length!==receiptIds.size)reject();
+  for(const receipt of audit){
+    const detail=JSON.parse(receipt.after_data);
+    if(detail.physicalLotStatus!=='unknown'||!Array.isArray(detail.settlements))reject();
+    reportIds.add(receipt.entity_id);
+    for(const line of detail.settlements)requestIds.add(line.requestId);
+  }
+  const checks={
+    inventory_items:row=>retainedItems.has(row.id),
+    inventory_movements:row=>retainedItems.has(row.item_id)||receiptIds.has(row.reference_no),
+    injection_material_requests:row=>requestIds.has(row.id),
+    workflow_records:row=>reportIds.has(row.id),
+    record_operation_details:row=>reportIds.has(row.record_id),
+    operation_requests:row=>row.scope==='injection-material:confirm-report-return'&&reportIds.has(row.entity_id),
+  };
+  for(const [name,match] of Object.entries(checks)){
+    if(!allowed.includes(name))continue;
+    if(!Array.isArray(target.data[name])||!Array.isArray(current.data[name])||
+      !sameRecords(current.data[name].filter(match),target.data[name].filter(match)))reject();
+  }
+  return {target,retainedItems};
+}
 function validateReceiptSnapshot(data){
   const fail=()=>invalid('دفتر رسید خرید و موجودی و گردش‌های همان پشتیبان یکسان نیستند.');
   const requests=new Map(data.purchase_requests.map(row=>[row.id,row]));
@@ -81,6 +119,8 @@ function validateReceiptSnapshot(data){
 
 /** Produce a single transaction plan. The caller adds token consumption and audit in the same batch. */
 export async function prepareBackupRestore(d1, target, current, allowed) {
+  const origins=await prepareReturnOrigins(d1,target,current,allowed);
+  target=origins.target;
   target=await prepareInjectionMaterialBackup(d1,target,current,allowed,invalid);
   // Older snapshots predate the optional softener field. Preserve the
   // unknown state without silently erasing any value recorded since then.
@@ -267,8 +307,10 @@ export async function prepareBackupRestore(d1, target, current, allowed) {
       THEN 1 ELSE json('BACKUP_RESTORE_CONFLICT') END`).bind(...currentChunks));
     // HR preflight requires every retained immutable original/decision to be
     // identical in target. Append only missing IDs; never ignore invalid new rows.
-    const retainedKey=assemblyModuleImmutableKeys[name]||injectionOutputRestoreKeys[name]|| (manualAttendanceBackupTables.includes(name)?'id':null);
-    const retainedIds=retainedKey?new Set(current.data[name].map(row=>row[retainedKey])):null;
+    const retainedKey=name===returnOriginTable?'item_id':name==='inventory_items'&&origins.retainedItems.size?'id':
+      assemblyModuleImmutableKeys[name]||injectionOutputRestoreKeys[name]||(manualAttendanceBackupTables.includes(name)?'id':null);
+    const retainedIds=name==='inventory_items'&&origins.retainedItems.size?origins.retainedItems:
+      retainedKey?new Set(current.data[name].map(row=>row[retainedKey])):null;
     let restoredRows=retainedIds?target.data[name].filter(row=>!retainedIds.has(row[retainedKey])):target.data[name];
     // Keep the validated snapshot intact. A closed batch with newly restored
     // immutable processing events is open only inside this atomic insert plan.
@@ -279,7 +321,8 @@ export async function prepareBackupRestore(d1, target, current, allowed) {
   const statements = [
     ...guards,
     d1.prepare('PRAGMA defer_foreign_keys = ON'),
-    ...[...order].reverse().filter(name => changed.has(name)&&!purchaseStageTables.includes(name)&&!manualAttendanceBackupTables.includes(name)&&!Object.hasOwn(injectionOutputRestoreKeys,name)&&!Object.hasOwn(assemblyModuleImmutableKeys,name)).map(name => d1.prepare(`DELETE FROM ${quote(name)}`)),
+    ...[...order].reverse().filter(name => changed.has(name)&&name!==returnOriginTable&&!purchaseStageTables.includes(name)&&!manualAttendanceBackupTables.includes(name)&&!Object.hasOwn(injectionOutputRestoreKeys,name)&&!Object.hasOwn(assemblyModuleImmutableKeys,name)).map(name =>
+      d1.prepare(`DELETE FROM ${quote(name)}${name==='inventory_items'&&origins.retainedItems.size?` WHERE NOT EXISTS(SELECT 1 FROM ${returnOriginTable} o WHERE o.item_id=inventory_items.id)`:''}`)),
     ...inserts,
     ...[...stagedProcessingReleases].map(([id,status])=>d1.prepare('UPDATE quality_releases SET status=? WHERE id=?').bind(status,id)),
     d1.prepare("SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM pragma_foreign_key_check) THEN 1 ELSE json('BACKUP_RESTORE_FOREIGN_KEY_CONFLICT') END"),

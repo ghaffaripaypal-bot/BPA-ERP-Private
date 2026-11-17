@@ -40,6 +40,17 @@ test('allocates oldest matching delivery first without mixing other materials',(
  assert.deepEqual(planInjectionMaterialFifo([selected,old,other],'new',6).allocations,[{requestId:'old',quantity:4},{requestId:'new',quantity:2}]);
 });
 
+test('returned material with unknown supplier Lot stays within its physical receipt cohort',()=>{
+ const known={...row('earlier','A','2026-01-01',10),materialLot:'KNOWN'};
+ const returned={...row('anonymous','A','2026-02-01',3),returnOriginId:'receipt-1'};
+ const otherReturn={...row('other','A','2026-01-02',9),returnOriginId:'receipt-2'};
+ const rows=[known,returned,otherReturn];
+ assert.deepEqual(planInjectionMaterialFifo(rows,'anonymous',2).allocations,[{requestId:'anonymous',quantity:2}]);
+ assert.deepEqual(planInjectionMaterialFifo(rows,'earlier',2).allocations,[{requestId:'earlier',quantity:2}]);
+ assert.throws(()=>planInjectionMaterialFifo(rows,'anonymous',4),/INSUFFICIENT/);
+ assert.throws(()=>planInjectionMaterialRevision(rows,'anonymous',[{requestId:'earlier',quantity:1}],1),/ALLOCATION/);
+});
+
 test('allocation and provenance commit together and stale plans roll back',async()=>{
  const sql=new DatabaseSync(':memory:');
  sql.exec(`CREATE TABLE inventory_items(id TEXT PRIMARY KEY,catalog_item_id TEXT,warehouse_id TEXT);

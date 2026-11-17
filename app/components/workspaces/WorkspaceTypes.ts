@@ -1175,6 +1175,7 @@ export type InjectionMaterial = {
   currentQty: number;
   unit: string;
   supplier: string;
+  returnOriginId?: string | null;
 };
 
 export type InjectionMaterialRequest = {
@@ -1189,6 +1190,7 @@ export type InjectionMaterialRequest = {
   partName: string;
   materialItemId: string;
   materialCatalogItemId?: string;
+  returnOriginId?: string | null;
   materialWarehouseValid?: number;
   materialName: string;
   materialLot: string;
