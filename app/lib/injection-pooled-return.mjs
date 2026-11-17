@@ -14,6 +14,7 @@ const availableSql=`SELECT r.id,r.request_no AS requestNo,r.status,r.delivered_k
  JOIN inventory_catalog c ON c.id=i.catalog_item_id AND c.is_active=1
  LEFT JOIN injection_material_program_links p ON p.request_id=r.id
  WHERE i.catalog_item_id=? AND COALESCE(p.program_row_id,'')=?
+ AND (?='' OR EXISTS(SELECT 1 FROM injection_return_stock_origins o WHERE o.item_id=i.id AND o.return_audit_id=?))
  AND r.status IN ('delivered','in_use') AND r.delivery_original_kg>0 AND r.delivered_kg>r.consumed_kg
  AND (julianday(r.delivered_at)<=julianday(?) OR julianday(r.delivered_at) IS NULL)
  ORDER BY julianday(r.delivered_at),r.id`;
@@ -27,7 +28,7 @@ export async function preparePooledInjectionReturn(d1,user,{report,kg,declaredKg
   FROM warehouses w CROSS JOIN inventory_catalog c WHERE w.code='WH-RAW' AND w.is_active=1 AND c.id=? AND c.is_active=1`).bind(report.catalogItemId).first();
  if(!raw)return err('انبار مواد اولیه یا شناسنامهٔ فعال ماده پیدا نشد.');
  const {programId}=await d1.prepare(programSql).bind(report.id,report.reportSourceId).first();
- const args=[report.catalogItemId,programId,report.reportedAt];
+ const args=[report.catalogItemId,programId,report.returnOriginId,report.returnOriginId,report.reportedAt];
  const {results:rows}=await d1.prepare(availableSql).bind(...args).all();
  if(rows.some(row=>row.deliveryDay==null))return err('ترتیب دفتری به‌دلیل تاریخ نامعتبر یکی از تحویل‌ها مشخص نیست.');
  if(rows.some(row=>![row.deliveredKg,row.consumedKg,row.originalKg].every(n=>Number.isFinite(n)&&n>=0)||row.deliveredKg>row.originalKg)){
@@ -52,7 +53,7 @@ export async function preparePooledInjectionReturn(d1,user,{report,kg,declaredKg
  if(dateError)return err(dateError,400);
  const itemId='ITEM-'+crypto.randomUUID(),movementId='MOV-'+crypto.randomUUID();
  const guard=(condition,...values)=>d1.prepare(`SELECT CASE WHEN ${condition} THEN 1 ELSE json('INJECTION_RETURN_CONFLICT') END`).bind(...values);
- const after={reportId:report.id,reportSourceId:report.reportSourceId,programId,declaredKg,actualKg:kg,correctionReason:correctionReason||null,
+ const after={reportId:report.id,reportSourceId:report.reportSourceId,precedingUnknownReturnReceiptId:report.returnOriginId||null,programId,declaredKg,actualKg:kg,correctionReason:correctionReason||null,
   settlementRule:'book_fifo_only',physicalLotStatus:'unknown',physicalStockItemId:itemId,movementId,movementDate:date,
   materialCatalogId:raw.catalogId,rawQuantity,rawUnit:raw.unit,settlements};
  const statements=[

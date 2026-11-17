@@ -192,7 +192,7 @@ export function InjectionMaterialRequestsPanel(props: InjectionMaterialRequestsP
   return <InjectionMaterialRequestsForUser key={props.currentUser.id} {...props} />;
 }
 
-type InjectionReturnDeclaration={id:string;workDate:string;materialName:string;reportedBy:string;catalogItemId:string|null;kg:number};
+type InjectionReturnDeclaration={id:string;workDate:string;materialName:string;reportedBy:string;catalogItemId:string|null;kg:number;requiresUnknownLot?:boolean};
 
 function InjectionReturnForm({row,requests,saving,onSubmit}:{
   row:InjectionReturnDeclaration;
@@ -202,12 +202,13 @@ function InjectionReturnForm({row,requests,saving,onSubmit}:{
 }){
   const weightId=useId();
   const [actualKg,setActualKg]=useState(row.kg);
-  const [unknownLot,setUnknownLot]=useState(false);
+  const [chooseUnknownLot,setChooseUnknownLot]=useState(false);
+  const unknownLot=Boolean(row.requiresUnknownLot||chooseUnknownLot);
   const [verified,setVerified]=useState(false);
   const validWeight=Number.isFinite(actualKg)&&actualKg>0&&actualKg<=1e9;
   const correction=validWeight&&actualKg!==row.kg;
   const candidates=validWeight&&!unknownLot?requests.flatMap(source=>{
-    if(!row.catalogItemId||source.materialCatalogItemId!==row.catalogItemId||source.materialWarehouseValid!==1||
+    if(source.returnOriginId||!row.catalogItemId||source.materialCatalogItemId!==row.catalogItemId||source.materialWarehouseValid!==1||
       source.deliveryOriginalKg==null||!['delivered','in_use'].includes(source.status)||
       !Number.isFinite(source.deliveredKg)||!Number.isFinite(source.consumedKg))return [];
     const remainingKg=Number(exactQuantityDifference(source.deliveredKg,source.consumedKg));
@@ -222,7 +223,8 @@ function InjectionReturnForm({row,requests,saving,onSubmit}:{
         <NumericInput id={weightId} name="returnedKg" defaultValue={row.kg} required step="any" min={0} max={1e9}
           onChange={event=>{setActualKg(inputNumber(event.currentTarget.value));setVerified(false);}}/>
       </label>
-      <label><input type="checkbox" name="unknownLot" checked={unknownLot} onChange={event=>{setUnknownLot(event.currentTarget.checked);setVerified(false);}}/> برگشت تجمیعی با Lot نامشخص</label>
+      {row.requiresUnknownLot?<p className="form-hint">تحویل این گزارش از برگشتی بدون Lot بوده است.</p>:
+        <label><input type="checkbox" name="unknownLot" checked={unknownLot} onChange={event=>{setChooseUnknownLot(event.currentTarget.checked);setVerified(false);}}/> برگشت تجمیعی با Lot نامشخص</label>}
       {unknownLot&&<p className="form-hint">مواد با Lot نامشخص به موجودی مواد اولیه اضافه می‌شوند. کسر از تحویل‌های پیشین صرفاً تسویهٔ دفتری است.</p>}
       {correction&&<label>علت اختلاف وزن<textarea name="correctionReason" required maxLength={1000}/></label>}
       {candidates.length>0&&
@@ -384,7 +386,7 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
     event.preventDefault();
     if(saving||!canWarehouse)return;
     const form=new FormData(event.currentTarget);
-    const unknownLot=form.has('unknownLot');
+    const unknownLot=row.requiresUnknownLot||form.has('unknownLot');
     const materialRequestId=String(form.get('materialRequestId')||'');
     const returnedKg=inputNumber(form.get('returnedKg'));
     const correctionReason=String(form.get('correctionReason')||'').trim();

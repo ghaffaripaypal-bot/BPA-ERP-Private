@@ -150,3 +150,20 @@ for(const width of [1440,390])test('warehouse confirms known material with unkno
   assert.deepEqual(posts[0].payload,{action:'confirm-report-return',reportId:'SYN-REPORT',returnMode:'unknown-lot',returnedKg:.25});
  }finally{await browser.close();}
 });
+
+test('warehouse cannot assign a known Lot after the report used a marked reissue',async()=>{
+ const browser=await chromium.launch({headless:true,channel:'msedge'});
+ try{
+  const page=await browser.newPage({viewport:{width:390,height:900}});
+  await page.goto(base+'/tests/fixtures/injection-mrp-lot.html?mode=return&marked');
+  const queue=page.getByRole('region',{name:'اعلام‌های برگشت مواد'});
+  await queue.getByText(/تحویل این گزارش از برگشتی بدون Lot/).waitFor();
+  assert.equal(await queue.getByLabel('اصل سند تحویل و Lot').count(),0);
+  await queue.getByLabel('وزن و مادهٔ برگشتی را بررسی کردم؛ Lot نامشخص است.').check();
+  await queue.getByRole('button',{name:'تأیید برگشت به مواد اولیه'}).click();
+  await queue.waitFor({state:'hidden'});
+  const posts=await page.evaluate(()=>window.__warehouseCalls.filter(call=>call.method==='POST'));
+  assert.equal(posts.length,1);
+  assert.deepEqual(posts[0].payload,{action:'confirm-report-return',reportId:'SYN-REPORT',returnMode:'unknown-lot',returnedKg:.25});
+ }finally{await browser.close();}
+});
