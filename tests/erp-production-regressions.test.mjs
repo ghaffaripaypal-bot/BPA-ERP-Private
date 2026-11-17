@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
-import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import ts from "typescript";
 import test from "node:test";
@@ -91,6 +90,12 @@ function seedCleanroomCustody() {
   database.exec("INSERT OR IGNORE INTO factory_users(id,username,display_name,role_title,is_active) VALUES('usr-vahedi','test-vahedi-custody','واحدی','برنامه‌ریزی',1)");
   database.exec("UPDATE warehouses SET keeper_user_id='usr-vahedi',keeper_name='واحدی' WHERE code='WH-CLEAN'");
 }
+async function seedClipOperationalFlow() {
+  database.exec("INSERT INTO warehouses(id,code,name) VALUES('CLIP-W','WH-ASSEMBLY','مونتاژ آزمایشی');INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('CLIP-C','TEST-CLIP-C','کارتریج Large','عدد'),('CLIP-G','TEST-CLIP-G','چسب','عدد')");
+  const rows=['ماژول مونتاژ Large','چسب'];
+  const recipes=[['ماژول مونتاژ Large','کارتریج Large'],['ماژول چسب Large','ماژول مونتاژ Large'],['ماژول چسب Large','چسب']];
+  await importAssemblyFlow(d1(),{cutoff:'1405/07/29',reason:'دادهٔ مصنوعی آزمون مسیر عملیاتی',rows:rows.map(name=>({family:'clips',name,quantity:2000})),codeMap:{'clips:کارتریج Large':'TEST-CLIP-C','clips:چسب':'TEST-CLIP-G'},recipes:recipes.map(([parent,component])=>({family:'clips',parent,component,quantity:1,sourceRow:1}))},{id:'usr-milad-zamani',displayName:'Test only'});
+}
 const payload = () => ({
   operatorName: "Test only", productName: "هموکلیپس Large", moduleName: "ماژول چسب Large",
   totalCount: 10, healthyCount: 9, repairPendingCount: 1, returnedCount: 2, startTime: "08:00", endTime: "09:00",
@@ -119,7 +124,7 @@ test('clip module API supports independent preproduction and compensates extra p
  await setup();try{
   database.exec("INSERT INTO warehouses(id,code,name) VALUES('A','WH-ASSEMBLY','مونتاژ');INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('RAW','EC006','کارتریج کلیپس لارج','عدد'),('BL','EC011','بلیستر لارج','عدد'),('TY','EC016','تایوک چاپدار لارج','عدد'),('GR','EC015','تایوک گرید پیپر','عدد')");
   const pairs=[['کارتریج کلیپس لارج',20,'EC006'],['بلیستر لارج',9,'EC011'],['تایوک چاپدار لارج',8,'EC016'],['تایوک گرید پیپر',7,'EC015']];
-  await importAssemblyFlow(d1(),{cutoff:'1405/07/29',reason:'فقط دادهٔ آزمون مستقل ضایعات',rows:pairs.map(([name,quantity])=>({family:'clips',name,quantity})),codeMap:Object.fromEntries(pairs.map(([n,q,c])=>['clips:'+n,c])),recipes:[['ماژول مونتاژ لارج','کارتریج کلیپس لارج'],['بسته بندی لارج','ماژول مونتاژ لارج'],['بسته بندی لارج','بلیستر لارج'],['بسته بندی لارج','تایوک چاپدار لارج'],['بسته بندی لارج گرید پیپر','تایوک گرید پیپر']].map(([parent,component])=>({family:'clips',parent,component,quantity:1,sourceRow:1}))},{id:'usr-milad-zamani',displayName:'مدیر'});
+  await importAssemblyFlow(d1(),{cutoff:'1405/07/29',reason:'فقط دادهٔ آزمون مستقل ضایعات',rows:pairs.map(([name,quantity])=>({family:'clips',name,quantity})),codeMap:Object.fromEntries(pairs.map(([n,,c])=>['clips:'+n,c])),recipes:[['ماژول مونتاژ لارج','کارتریج کلیپس لارج'],['بسته بندی لارج','ماژول مونتاژ لارج'],['بسته بندی لارج','بلیستر لارج'],['بسته بندی لارج','تایوک چاپدار لارج'],['بسته بندی لارج گرید پیپر','تایوک گرید پیپر']].map(([parent,component])=>({family:'clips',parent,component,quantity:1,sourceRow:1}))},{id:'usr-milad-zamani',displayName:'مدیر'});
   const api=await route('module-records'),waste=count=>[{part:'تایوک گرید پیپر',count,reason:'پارگی',detail:''}],base={operatorName:'Test only',workDate:'1405/07/30',productName:'هموکلیپس Large',moduleName:'ماژول مونتاژ لارج',totalCount:2,healthyCount:2,repairPendingCount:0,repairedCount:0,washingCount:0,downtimeMinutes:0,startTime:'08:00',endTime:'09:00',wasteRows:waste(2)};
   const quantity=id=>database.prepare('SELECT COALESCE(SUM(current_qty),0) n FROM inventory_items WHERE catalog_item_id=?').get(id).n;
   assert.equal(database.prepare('SELECT COUNT(*) n FROM production_orders').get().n,0);
@@ -260,6 +265,7 @@ test('daily output saves against the selected order without hidden CR consumptio
 
 test('QC Excel import is a candidate; entity inspection persists independent visit results and authoritative masters', async()=>{
   await setup();
+  const priorRole = user.roleTitle;
   try {
     database.exec(`INSERT INTO warehouses(id,code,name) VALUES('QC-W','WH-CLEAN','Test');
       INSERT INTO inventory_catalog(id,code,name) VALUES('QC-C','ES013','اسلایدر استپلر');
@@ -282,8 +288,13 @@ test('QC Excel import is a candidate; entity inspection persists independent vis
       stopEvents:[{start:'08:10',end:'08:25',reason:'تنظیم قالب'},{start:'09:10',end:'09:20',reason:'رفع گیر'}],
       visits:[{inspectionDate:'1405/06/20',inspectionTime:'08:00',sampleSize:4},{inspectionDate:'1405/06/20',inspectionTime:'09:00',sampleSize:4}],
       results:[0,1].flatMap(visitNo=>criteria.map(row=>({visitNo,templateItemId:row.id,status:'pass'})))};
+    user.roleTitle='فاقد نقش QC';
+    assert.equal((await post(api,input)).status,403,'non-QC role cannot inspect');
+    user.roleTitle='مسئول QC';
     assert.equal((await post(api,input)).status,400,'draft not usable');
+    user.roleTitle=priorRole;
     assert.equal((await post(api,{action:'approve-template',templateId,sourceReference:'TEST ONLY source reviewed'})).status,201);
+    user.roleTitle='مسئول QC';
     const saved=await post(api,{...input,templateId:'forged',productName:'forged',lotNumber:'forged'});
     assert.equal(saved.status,201,await saved.clone().text());
     const record=database.prepare('SELECT * FROM qc_inspections').get();
@@ -304,11 +315,12 @@ test('QC Excel import is a candidate; entity inspection persists independent vis
     assert.equal(pre.inventory_item_id,'');assert.equal(pre.accepted_qty,8);
     assert.equal(database.prepare('SELECT current_qty FROM inventory_items WHERE id=?').get('QC-S').current_qty,100);
     assert.throws(()=>database.prepare('UPDATE qc_templates SET catalog_item_id=? WHERE id=?').run('OTHER',templateId),/QC_DEFINITION_LOCKED/);
-  } finally { database.close(); }
+  } finally { user.roleTitle=priorRole; database.close(); }
 });
 
 test('imported QC registers without an operator, stock batch or lot and respects separately entered sample counts',async()=>{
   await setup();
+  const priorRole=user.roleTitle;
   try {
     database.exec("INSERT INTO inventory_catalog(id,code,name) VALUES('IMPORTED-PART','ET002','تیغ تروکار سایز 10')");
     database.exec("INSERT INTO warehouses(id,code,name) VALUES('IMP-W','IMP-W','Imported test warehouse'); INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,supplier,current_qty) VALUES('IMP-S','IMP-W','IMPORTED-PART','تیغ تروکار سایز 10','TEST SUPPLIER',1)");
@@ -320,6 +332,7 @@ test('imported QC registers without an operator, stock batch or lot and respects
     assert.equal(created.status,201,await created.clone().text());
     const templateId=(await created.json()).entityId;
     assert.equal((await post(api,{action:'approve-template',templateId,sourceReference:'TEST ONLY source reviewed'})).status,201);
+    user.roleTitle='مسئول QC';
     const criteria=database.prepare('SELECT id FROM qc_template_items WHERE template_id=?').all(templateId);
     const base={action:'inspect-entity',stage:'imported',catalogItemId:'IMPORTED-PART',supplierName:'TEST SUPPLIER',receivedQty:100,
       productionDate:'1405/06/20',visits:[{inspectionDate:'1405/06/20',inspectionTime:'08:00',sampleSize:8}],
@@ -338,11 +351,12 @@ test('imported QC registers without an operator, stock batch or lot and respects
     assert.equal(database.prepare('SELECT source_type FROM quality_nonconformities WHERE inspection_id=?').get(record.id).source_type,'imported');
     assert.equal((await post(api,{...base,sampleSize:8,acceptedQty:9,rejectedQty:0})).status,400);
     assert.equal((await post(api,{...base,supplierName:'FORGED',sampleSize:8,acceptedQty:8,rejectedQty:0})).status,400);
-  } finally { database.close(); }
+  } finally { user.roleTitle=priorRole; database.close(); }
 });
 
 test('ambiguous imported source keeps its own QC identity, then links to catalog without changing history or stock',async()=>{
   await setup();
+  const priorRole=user.roleTitle;
   try{
     database.exec("INSERT INTO warehouses(id,code,name) VALUES('SRC-W','SRC-W','Source warehouse'); INSERT INTO inventory_catalog(id,code,name) VALUES('SRC-C','ET004','شفت سایز 5'); INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,supplier,current_qty) VALUES('SRC-I','SRC-W','SRC-C','شفت سایز 5','SOURCE SUPPLIER',11)");
     const sources=JSON.parse(await readFile(new URL('app/data/qc-source-templates.json',root),'utf8'));
@@ -352,21 +366,24 @@ test('ambiguous imported source keeps its own QC identity, then links to catalog
     assert.equal(created.status,201,await created.clone().text());
     const templateId=(await created.json()).entityId;
     assert.equal((await post(api,{action:'approve-template',templateId,sourceReference:'TEST ONLY independent source'})).status,201);
+    user.roleTitle='مسئول QC';
     const items=database.prepare('SELECT id FROM qc_template_items WHERE template_id=?').all(templateId);
     const payload={action:'inspect-entity',stage:'imported',sourceKey:source.key,supplierName:'SOURCE SUPPLIER',receivedQty:20,productionDate:'1405/06/20',sampleSize:2,acceptedQty:2,rejectedQty:0,visits:[{inspectionDate:'1405/06/20',inspectionTime:'10:00',sampleSize:2}],results:items.map(row=>({visitNo:0,templateItemId:row.id,status:'pass'}))};
     assert.equal((await post(api,payload)).status,201);
     const record=database.prepare('SELECT * FROM qc_inspections').get();
     assert.equal(record.trace_reference,`qc-source:${source.key}`);assert.equal(record.inventory_item_id,'');
     assert.equal(database.prepare('SELECT current_qty FROM inventory_items WHERE id=?').get('SRC-I').current_qty,11);
+    user.roleTitle=priorRole;
     const linked=await post(api,{action:'link-source-catalog',requestId:crypto.randomUUID(),templateId,catalogItemId:'SRC-C'});
     assert.equal(linked.status,201,await linked.clone().text());
+    user.roleTitle='مسئول QC';
     assert.equal(database.prepare('SELECT catalog_item_id FROM qc_source_catalog_links WHERE source_key=?').get(source.key).catalog_item_id,'SRC-C');
     assert.equal(database.prepare('SELECT trace_reference FROM qc_inspections WHERE id=?').get(record.id).trace_reference,record.trace_reference);
     database.exec("INSERT INTO inventory_catalog(id,code,name) VALUES('SRC-OTHER','OTHER','قطعه دیگر'); INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,supplier,current_qty) VALUES('SRC-OTHER-I','SRC-W','SRC-OTHER','قطعه دیگر','OTHER SUPPLIER',5)");
     assert.equal((await post(api,{...payload,supplierName:'OTHER SUPPLIER'})).status,400);
     assert.equal((await post(api,payload)).status,201);
     assert.equal(database.prepare('SELECT current_qty FROM inventory_items WHERE id=?').get('SRC-I').current_qty,11);
-  }finally{database.close();}
+  }finally{user.roleTitle=priorRole;database.close();}
 });
 
 test('valid injection source without a warehouse code can create an independent QC candidate',async()=>{
@@ -389,11 +406,13 @@ test('valid injection source without a warehouse code can create an independent 
 
 test('in-process entity QC persists per-part scrap and repair counts with its real module record',async()=>{
   await setup();
+  const priorRole=user.roleTitle;
   try{
-    await post(await route('module-records'),payload());
+    await seedClipOperationalFlow();
+    const production=await post(await route('module-records'),payload());
+    assert.equal(production.status,201,await production.clone().text());
     const sourceId=database.prepare('SELECT id FROM module_records').get().id;
-    database.exec(`INSERT INTO inventory_catalog(id,code,name) VALUES('PART-GLUE','GLUE','چسب');
-      UPDATE bom_lines SET item_code='GLUE',catalog_item_id='PART-GLUE' WHERE id='L-3';
+    database.exec(`UPDATE bom_lines SET item_code='TEST-CLIP-G',catalog_item_id='CLIP-G' WHERE id='L-3';
       INSERT INTO personnel(id,personnel_no,full_name,job_title) VALUES('OP','OP','Test operator','مونتاژکار');
       INSERT INTO qc_templates(id,name,stage,product_id,product_family,module_pattern,layout_json)
       VALUES('TEST-QC-M','Synthetic test only','in_process','P-CLIP','هموکلیپس','ماژول چسب Large','{"scrapFields":[{"label":"ضایعات چسب"}]}');
@@ -402,20 +421,21 @@ test('in-process entity QC persists per-part scrap and repair counts with its re
     const api=await route('qc-inspections');
     const approved=await post(api,{action:'approve-template',templateId:'TEST-QC-M',sourceReference:'TEST ONLY synthetic'});
     assert.equal(approved.status,201,await approved.clone().text());
+    user.roleTitle='مسئول QC';
     const input={action:'inspect-entity',stage:'in_process',productId:'P-CLIP',moduleName:'ماژول چسب Large',sourceModuleRecordId:sourceId,
       sourceOperatorPersonnelId:'OP',receivedQty:999,rejectedQty:0,repairQty:2,repairCorrectedQty:1,
-      scrapDetails:[{label:'ضایعات چسب',catalogItemId:'PART-GLUE',quantity:3}],
+      scrapDetails:[{label:'ضایعات چسب',catalogItemId:'CLIP-G',quantity:3}],
       visits:[{inspectionDate:'1405/06/20',inspectionTime:'10:00',sampleSize:2}],
       results:[{visitNo:0,templateItemId:'TEST-QC-I',status:'pass'}]};
     const saved=await post(api,input);assert.equal(saved.status,201,await saved.clone().text());
     const data=await(await api.GET(new Request('http://test.invalid?workspace=1'))).json();
     const row=data.inspections[0];assert.equal(row.receivedQty,10);assert.equal(row.repairQty,2);assert.equal(row.repairCorrectedQty,1);
     assert.equal(row.traceReference,`module-record:${sourceId}`);
-    assert.deepEqual(JSON.parse(row.scrapDetails),[{label:'ضایعات چسب',catalogItemId:'PART-GLUE',partName:'چسب',quantity:3}]);
-    for(const bad of [{repairQty:11},{repairCorrectedQty:-1},{scrapDetails:[{label:'ضایعات چسب',catalogItemId:'FOREIGN',quantity:1}]},{scrapDetails:[{label:'ضایعات چسب',catalogItemId:'PART-GLUE',quantity:1.5}]}])
+    assert.deepEqual(JSON.parse(row.scrapDetails),[{label:'ضایعات چسب',catalogItemId:'CLIP-G',partName:'چسب',quantity:3}]);
+    for(const bad of [{repairQty:11},{repairCorrectedQty:-1},{scrapDetails:[{label:'ضایعات چسب',catalogItemId:'FOREIGN',quantity:1}]},{scrapDetails:[{label:'ضایعات چسب',catalogItemId:'CLIP-G',quantity:1.5}]}])
       assert.equal((await post(api,{...input,...bad})).status,400);
     assert.equal(database.prepare('SELECT COUNT(*) n FROM qc_inspections').get().n,1);
-  }finally{database.close();}
+  }finally{user.roleTitle=priorRole;database.close();}
 });
 
 test('stapler packaging records consume parts once and wait for a production declaration',async()=>{
@@ -435,13 +455,19 @@ test('stapler packaging records consume parts once and wait for a production dec
     assert.equal(database.prepare('SELECT COUNT(*) n FROM quality_releases').get().n,0);
     assert.equal(database.prepare('SELECT remaining_quantity n FROM stapler_output_sources').get().n,10);
     assert.equal(database.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,stage.inputs.length);
-    const priorMonthlyUserId=user.id;user.id='usr-milad-zamani';
-    const monthly=await route('monthly-closing');const report=await(await monthly.GET(new Request('http://test.invalid?month='+encodeURIComponent('شهریور 1405')))).json();user.id=priorMonthlyUserId;
+    const monthly=await route('monthly-closing');
+    const monthlyRequest=()=>new Request('http://test.invalid?month='+encodeURIComponent('شهریور 1405'));
+    assert.equal((await monthly.GET(monthlyRequest())).status,403,'no monthly-plan grant must deny the report');
+    user.permissions=[{viewId:'plan',canView:1},{viewId:'plan:monthly',canView:1}];
+    const monthlyResponse=await monthly.GET(monthlyRequest());
+    assert.equal(monthlyResponse.status,200,await monthlyResponse.clone().text());
+    const report=await monthlyResponse.json();
+    delete user.permissions;
     assert.equal(report.report.blockers.pendingOutput,1);
     assert.equal(report.report.materials.length,stage.inputs.length,'imported assembly stock still appears in monthly consumption without a cleanroom request');
     const used=database.prepare("SELECT -SUM(quantity) n FROM inventory_movements WHERE movement_type='production_consume'").get().n;
     assert.equal(report.report.materials.reduce((sum,r)=>sum+r.quantity,0),used);
-  }finally{database.close();}
+  }finally{delete user.permissions;database.close();}
 });
 
 test("module helpers use active Personnel Master snapshots, validate intervals and persist atomically", async () => {
@@ -719,6 +745,7 @@ test("QC draft mapping uses authoritative product identity and cannot promote or
 test("module API saves and reloads independent waste/previous returns without changing old records", async () => {
   await setup();
   try {
+    await seedClipOperationalFlow();
     const handler = await route("module-records");
     const response = await post(handler, payload());
     assert.equal(response.status, 201, await response.clone().text());
@@ -742,6 +769,7 @@ test("module API saves and reloads independent waste/previous returns without ch
 test("module API rejects foreign product/current-module returns and invalid rows, preserving count rules", async () => {
   await setup();
   try {
+    await seedClipOperationalFlow();
     const handler = await route("module-records");
     for (const changed of [
       { previousModuleReturnDetails: [{ ...payload().previousModuleReturnDetails[0], part: "چسب" }] },
@@ -749,7 +777,7 @@ test("module API rejects foreign product/current-module returns and invalid rows
       { wasteRows: [{ ...payload().wasteRows[0], count: 0 }] },
       { totalCount: 11 },
       { repairedCount: 10 },
-    ]) assert.equal((await post(handler, { ...payload(), ...changed })).status, 400);
+    ]) assert.equal((await post(handler, { ...payload(), ...changed })).status, 400,JSON.stringify(changed));
     assert.equal(database.prepare("SELECT COUNT(*) AS n FROM module_records").get().n, 0);
     assert.equal((await post(handler, { ...payload(), totalCount: 610, healthyCount: 610, repairPendingCount: 0 })).status, 201);
   } finally { database.close(); }
@@ -804,6 +832,7 @@ test("LOT API includes inventory-only LOT evidence and follows existing role per
 
 test("QC API needs exact product identity and persists a verified module-record reference", async () => {
   await setup();
+  const priorRole=user.roleTitle;
   try {
     // This QC fixture intentionally does not exercise module-record creation.
     const fixture = payload();
@@ -819,6 +848,7 @@ test("QC API needs exact product identity and persists a verified module-record 
     database.prepare(`INSERT INTO qc_template_items (id,template_id,sort_order,category,criterion,specification,result_type,is_required)
       VALUES ('QC-ITEM-TEST','QC-TEST',1,'test','TEST ONLY','TEST ONLY','pass_fail',1)`).run();
     assert.equal((await post(handler, { action: "approve-template", templateId: "QC-TEST", sourceReference: "TEST ONLY reference" })).status, 201);
+    user.roleTitle='مسئول QC';
     const input = { action: "inspect-independent", stage: "in_process", templateId: "QC-TEST",
       productId: "P-CLIP", productName: "هموکلیپس Large", moduleName: "ماژول چسب Large",
       sourceModuleRecordId: sourceId, sourceOperatorPersonnelId: "PERSON-TEST",
@@ -851,7 +881,7 @@ test("QC API needs exact product identity and persists a verified module-record 
     allowed = true;
     database.prepare("UPDATE qc_templates SET is_active = 0 WHERE id = 'QC-TEST'").run();
     assert.equal((await post(handler, input)).status, 400);
-  } finally { database.close(); }
+  } finally { user.roleTitle=priorRole; database.close(); }
 });
 
 
@@ -917,8 +947,11 @@ test("Stapler module consumption is atomic, idempotent and rejects raced stock",
 
 test("QC recognizes packaging releases sourced by module records as final inspection", async () => {
   await setup();
+  const priorRole=user.roleTitle;
   try {
-    await post(await route("module-records"), payload());
+    await seedClipOperationalFlow();
+    const production=await post(await route("module-records"), payload());
+    assert.equal(production.status,201,await production.clone().text());
     const sourceId = database.prepare("SELECT id FROM module_records").get().id;
     const handler = await route("qc-inspections");
     await handler.GET(new Request("http://test.invalid"));
@@ -931,6 +964,7 @@ test("QC recognizes packaging releases sourced by module records as final inspec
       VALUES ('QC-FINAL-ITEM','QC-FINAL','Test','Test','pass_fail',1)`).run();
     database.prepare("UPDATE qc_templates SET product_id = 'P-CLIP', product_family = (SELECT family FROM products WHERE id = 'P-CLIP') WHERE id = 'QC-FINAL'").run();
     assert.equal((await post(handler, { action: "approve-template", templateId: "QC-FINAL", sourceReference: "TEST ONLY reference" })).status, 201);
+    user.roleTitle='مسئول QC';
     const data = await (await handler.GET(new Request("http://test.invalid"))).json();
     assert.equal(data.releases[0].productId, 'P-CLIP');
     const result = await post(handler, { action: 'inspect-release', sourceReleaseId: 'REL-FINAL', templateId: 'QC-FINAL',
@@ -939,7 +973,7 @@ test("QC recognizes packaging releases sourced by module records as final inspec
     assert.equal(result.status, 201, await result.clone().text());
     assert.equal(database.prepare("SELECT stage FROM qc_inspections").get().stage, 'final');
     assert.equal(database.prepare("SELECT status FROM quality_releases WHERE id='REL-FINAL'").get().status, 'qc_approved');
-  } finally { database.close(); }
+  } finally { user.roleTitle=priorRole; database.close(); }
 });
 
 
@@ -1190,6 +1224,7 @@ test('product QC report saves operations progressively and finalizes only a comp
   const candidates=database.prepare("SELECT id,module_pattern FROM qc_templates WHERE product_id='P-HMC' AND id LIKE 'QCT-SRC-%' ORDER BY module_pattern").all();
   assert.equal(candidates.length,2);
   for(const row of candidates)assert.equal((await post(qc,{action:'approve-template',templateId:row.id,sourceReference:'TEST ONLY FR-QC-02'})).status,201);
+  user.roleTitle='مسئول QC';
   const created=await post(reportApi,{action:'create',requestId:crypto.randomUUID(),productId:'P-HMC',workDate:'1405/07/01',lotNumber:'LOT-HMC'});
   assert.equal(created.status,201,await created.clone().text());
   const draft=await created.json();const reportId=draft.reportId;
@@ -1278,14 +1313,19 @@ test('stapler module edits compensate real inputs and WIP without duplicate net 
   const saved=await post(api,edit);assert.equal(saved.status,200,await saved.clone().text());assert.equal(database.prepare("SELECT current_qty n FROM inventory_items WHERE id='I0'").get().n,700);
   assert.equal(database.prepare("SELECT -SUM(quantity) n FROM inventory_movements WHERE item_id='I0' AND movement_type='production_consume'").get().n,300);
   assert.equal(database.prepare("SELECT current_qty n FROM inventory_items WHERE catalog_item_id='CAT-WIP-STP-PUSHER'").get().n,18);
-  const priorMonthlyUserId=user.id;user.id='usr-milad-zamani';
-  const monthly=await(await(await route('monthly-closing')).GET(new Request('http://test.invalid?month='+encodeURIComponent('شهریور 1405')))).json();user.id=priorMonthlyUserId;
+  const monthlyApi=await route('monthly-closing');
+  const monthlyRequest=()=>new Request('http://test.invalid?month='+encodeURIComponent('شهریور 1405'));
+  assert.equal((await monthlyApi.GET(monthlyRequest())).status,403,'monthly reports require the explicit grant');
+  user.permissions=[{viewId:'plan',canView:1},{viewId:'plan:monthly',canView:1}];
+  const monthlyResponse=await monthlyApi.GET(monthlyRequest());
+  assert.equal(monthlyResponse.status,200,await monthlyResponse.clone().text());
+  const monthly=await monthlyResponse.json();delete user.permissions;
   assert.equal(monthly.report.materials.find(row=>row.itemName===stage.inputs[0].name).quantity,300,'monthly report uses net corrected consumption');
   const lot=database.prepare("SELECT lot_number FROM inventory_items WHERE catalog_item_id='CAT-WIP-STP-PUSHER'").get().lot_number;
   const traceResponse=await(await route('lot-traceability')).GET(new Request('http://test.invalid?lot='+encodeURIComponent(lot)));assert.equal(traceResponse.status,200,await traceResponse.clone().text());const trace=await traceResponse.json();assert.equal(trace.trace.inputs.assemblyParts.find(row=>row.itemName===stage.inputs[0].name).quantity,300);
   const before=database.prepare('SELECT SUM(current_qty) n FROM inventory_items').get().n;
   const bad=await post(api,{...edit,expectedRevision:1,totalCount:1000,healthyCount:1000,repairPendingCount:0});assert.equal(bad.status,500);assert.equal(database.prepare('SELECT SUM(current_qty) n FROM inventory_items').get().n,before);assert.equal(database.prepare('SELECT COUNT(*) n FROM production_record_revisions').get().n,1);
- }finally{database.close();}
+ }finally{delete user.permissions;database.close();}
 });
 
 test('needle robot resolves approved missing WIP identity without inventing a stock balance',async()=>{
@@ -1302,9 +1342,12 @@ test('needle robot resolves approved missing WIP identity without inventing a st
 
 test('new operation scope, independent leak defects and QC pusher scrap are validated on the API',async()=>{
  await setup();try{
+  database.exec("INSERT INTO products(id,code,name,family,variant) VALUES('TROCAR-10','TEST-TROCAR-10','تروکار 10 دوقلو','تروکار','10')");
   const api=await route('module-records');const base={operatorName:'Test only',productName:'تروکار 10',moduleName:'تست نشتی',workDate:'1405/06/20',totalCount:10,healthyCount:8,repairPendingCount:2,startTime:'08:00',endTime:'09:00',defectRows:[{reason:'نشتی کانولا',count:1},{reason:'نشتی اولتراسونیک',count:2}]};
-  const saved=await post(api,base);assert.equal(saved.status,201,await saved.clone().text());const details=JSON.parse(database.prepare('SELECT details_json FROM record_operation_details').get().details_json);assert.deepEqual(details.defectRows,base.defectRows);assert.equal((await post(api,{...base,productName:'هموکلیپس Large'})).status,400);assert.equal((await post(api,{...base,defectRows:[{reason:'نشتی کانولا',count:11}]})).status,400);
-  database.exec("INSERT INTO warehouses(id,code,name) VALUES('STP-W','WH-ASSEMBLY','آزمون مونتاژ');INSERT INTO inventory_catalog(id,code,name) VALUES('C','ES012','پوشر AZ چپ');INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,current_qty) VALUES('I','STP-W','C','پوشر AZ چپ',555);");
+  const saved=await post(api,base);assert.equal(saved.status,201,await saved.clone().text());const details=JSON.parse(database.prepare('SELECT details_json FROM record_operation_details').get().details_json);assert.deepEqual(details.defectRows,base.defectRows);
+  const wrongProduct=await post(api,{...base,productName:'هموکلیپس Large'});assert.equal(wrongProduct.status,422);assert.equal((await wrongProduct.json()).code,'MODULE_OPERATIONAL_ROUTE_REQUIRED');assert.equal(database.prepare('SELECT COUNT(*) AS n FROM module_records').get().n,1);
+  assert.equal((await post(api,{...base,defectRows:[{reason:'نشتی کانولا',count:11}]})).status,400);
+  database.exec("INSERT INTO products(id,code,name,family,variant) VALUES('STP-P','STP-TEST','استپلر 60P','استپلر','60P');INSERT INTO warehouses(id,code,name) VALUES('STP-W','WH-ASSEMBLY','آزمون مونتاژ');INSERT INTO inventory_catalog(id,code,name) VALUES('C','ES012','پوشر AZ چپ');INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,current_qty) VALUES('I','STP-W','C','پوشر AZ چپ',555);");
   const waste=await post(api,{...base,productName:'استپلر 60P',moduleName:'QC پوشر',defectRows:[],wasteRows:[{part:'پوشر سه دندانه چپ',count:2,reason:'شکستگی',detail:''}]});assert.equal(waste.status,201,await waste.clone().text());assert.equal(database.prepare("SELECT current_qty n FROM inventory_items WHERE id='I'").get().n,553);
   const qid=database.prepare("SELECT id FROM module_records WHERE module_name='QC پوشر'").get().id;
   const corrected=await post(api,{action:'update',id:qid,expectedRevision:0,reason:'اصلاح ضایعات فقط در آزمون',workDate:'1405/06/20',totalCount:10,healthyCount:8,repairPendingCount:2,repairedCount:0,washingCount:0,downtimeMinutes:0,startTime:'08:00',endTime:'09:00',wasteRows:[{part:'پوشر سه دندانه چپ',count:3,reason:'شکستگی',detail:''}]});assert.equal(corrected.status,200,await corrected.clone().text());assert.equal(database.prepare("SELECT current_qty n FROM inventory_items WHERE id='I'").get().n,552);
