@@ -9,10 +9,11 @@ import {readFileSync,readdirSync} from 'node:fs';
 import ts from 'typescript';
 import {productionSupplyProjection} from '../app/lib/production-supply.mjs';
 import {decoratePurchaseSupply} from '../app/lib/purchase-shortage-source.mjs';
+import {readMinimumPurchases,minimumPurchaseStatements} from '../app/lib/purchase-minimum.mjs';
 const root=new URL('../',import.meta.url),data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');let db,actor,denied='',beforeCommit,batchTail=Promise.resolve();
 const adapter={prepare(sql){let args=[];return{sql,bind(...v){args=v;return this},async first(){return db.prepare(sql).get(...args)||null},async all(){return{results:db.prepare(sql).all(...args)}},async run(){return db.prepare(sql).run(...args)}}},async batch(ss){const prior=batchTail;let release;batchTail=new Promise(r=>{release=r});await prior;try{if(beforeCommit&&ss.some(s=>s.sql.includes('INSERT INTO operation_requests'))){let f=beforeCommit;beforeCommit=null;f()}db.exec('BEGIN');try{let out=[];for(const s of ss)out.push(await (/^\s*(SELECT|PRAGMA)/.test(s.sql)?s.all():s.run()));db.exec('COMMIT');return out}catch(e){db.exec('ROLLBACK');throw e}}finally{release()}}};
 globalThis.__shortagePurchase={adapter,get actor(){return actor},allow:(v,a)=>`${v}:${a}`!==denied};
-const auth=data(`export const requireSessionUser=async()=>{if(!globalThis.__shortagePurchase.actor)throw Error('AUTH_REQUIRED');return globalThis.__shortagePurchase.actor};export const hasRolePermission=async(u,v,a)=>globalThis.__shortagePurchase.allow(v,a);export const requireRolePermission=async(u,v,a)=>{if(!globalThis.__shortagePurchase.allow(v,a))throw Error('ROLE_PERMISSION_DENIED')};export const canCreatePurchaseRequest=()=>true;export const isProductionManager=u=>u.id==='usr-milad-zamani'||u.roleTitle.includes('مدیر تولید');export const isPurchaser=u=>u.id==='usr-saghian';export const isPurchaseWarehouseReceiver=u=>u.id==='usr-ghavamzadeh';`);
+const auth=data(`export const requireSessionUser=async()=>{if(!globalThis.__shortagePurchase.actor)throw Error('AUTH_REQUIRED');return globalThis.__shortagePurchase.actor};export const hasRolePermission=async(u,v,a)=>globalThis.__shortagePurchase.allow(v,a);export const requireRolePermission=async(u,v,a)=>{if(!globalThis.__shortagePurchase.allow(v,a))throw Error('ROLE_PERMISSION_DENIED')};export const canCreatePurchaseRequest=()=>true;export const isProductionManager=u=>u.id==='usr-milad-zamani'||u.roleTitle.includes('مدیر تولید');export const isProductionPlanner=isProductionManager;export const isPurchaser=u=>u.id==='usr-saghian';export const isPurchaseWarehouseReceiver=u=>u.id==='usr-ghavamzadeh';`);
 const scope=data(ts.transpileModule(readFileSync(new URL('db/purchase-access.ts',root),'utf8').replace("'./auth'",JSON.stringify(auth)),{compilerOptions:{module:ts.ModuleKind.ESNext}}).outputText);
 const warehouseScope=data(ts.transpileModule(readFileSync(new URL('db/warehouse-access.ts',root),'utf8').replace(/(['\"])\.\/auth\1/,JSON.stringify(auth)).replace(/([\"'])\.\.\/app\/lib\/cleanroom-custody\.mjs\1/,JSON.stringify(new URL('app/lib/cleanroom-custody.mjs',root).href)),{compilerOptions:{module:ts.ModuleKind.ESNext}}).outputText);
 async function load(path){let s=readFileSync(new URL(path,root),'utf8').replace(/(['\"])\.\.\/\.\.\/\.\.\/db\/audit\1/,JSON.stringify(data('export const writeAudit=async()=>{}'))).replace(/(['\"])\.\.\/\.\.\/\.\.\/db\/warehouse-access\1/,JSON.stringify(warehouseScope)).replace(/(['"])cloudflare:workers\1/,JSON.stringify(data('export const env={}'))).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/auth\1/,JSON.stringify(auth)).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/purchase-access\1/,JSON.stringify(scope)).replace(/(['"])\.\.\/\.\.\/\.\.\/db(?:\/runtime-schema)?\1/g,JSON.stringify(data('export const getD1=()=>globalThis.__shortagePurchase.adapter;export const getRuntimeD1=getD1;export const runtimeSchemaErrorMessage=()=>null;'))).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/files\1/,JSON.stringify(data('export const storePrivateAttachment=async(c,n,t,d)=>d;'))).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/sms\1/,JSON.stringify(data('export const sendWorkflowSms=async()=>({sent:false});export const workflowSmsDateTime=()=>"test";'))).replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,p)=>JSON.stringify(new URL(p,new URL(path,root)).href));return import(data(ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText))}
@@ -32,7 +33,7 @@ test('partial real transfer of a finished-warehouse purchase makes untraceable p
  custodyFixture();db.exec(`UPDATE warehouses SET code='WH-FP',keeper_user_id='usr-ghavamzadeh' WHERE id='W';
  INSERT INTO products(id,code,name) VALUES('P','BPD-10','تروکار 10 دوقلو');
  INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES('R1','P',1,'active');
- INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,unit,quantity) VALUES('L1','R1','قطعه','EC1','عدد','1');
+ INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,unit,quantity) VALUES('L1','R1','قطعه','EC1','عدد','1'),('L2','R1','دیگر','EC2','عدد','1');
  INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,created_by_user_id,created_by_name) VALUES('O1','DT1','PLAN','PLAN','تروکار 10 دوقلو','R1',1,'1405/08/01',4,'آزمون','test','test')`);
  let projection=await productionSupplyProjection(adapter,{stockScope:'all-active'});
  const source={...line,quantity:2,warehouseId:'W',sourceType:'production_shortage',workOrderIds:['O1'],expectedShortage:4,readRevision:projection.orders[0].readRevision};
@@ -40,14 +41,28 @@ test('partial real transfer of a finished-warehouse purchase makes untraceable p
  db.prepare("UPDATE purchase_requests SET status='purchased' WHERE id=?").run(doc.id);
  actor={id:'usr-ghavamzadeh',displayName:'آزمون',roleTitle:'انباردار کل',permissions:[{viewId:'purchase',canView:1,canRecord:1},{viewId:'purchase:receive',canView:1}]};
  response=await post({action:'mark-received',id:doc.id,receiptLines:[{lineId:stored(doc.id)[0].lineId,quantity:2,lotNumber:'LOT-FP'}]});assert.equal(response.status,200,await response.clone().text());
+ db.exec("INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,min_qty) VALUES('RAW-MIN','RAW','C','قطعه','عدد',0,10)");
+ const basis=await readMinimumPurchases(adapter,null),minimum=basis.rows.find(r=>r.catalogItemId==='C'&&r.warehouseId==='RAW');assert.equal(minimum.eligible,true);
+ const minimumItem={...line,warehouseId:'RAW',quantity:1,minimumSource:minimum.minimumSource};
+ const minimumGuard=await minimumPurchaseStatements(adapter,{items:[minimumItem],warehouseIds:null,requestId:'NEW',canReadSupply:true});
  const itemId=db.prepare("SELECT id FROM inventory_items WHERE warehouse_id='W' AND lot_number='LOT-FP'").get().id;
  response=await genericPost({action:'create',sourceWarehouseId:'W',targetWarehouseId:'RAW',itemId,quantity:1,movementDate:'1405/08/06'});assert.equal(response.status,200,await response.clone().text());const transfer=(await response.json()).documentId;
  response=await genericPost({action:'dispatch',id:transfer,movementDate:'1405/08/06'});assert.equal(response.status,200,await response.clone().text());
- response=await genericPost({action:'receive',id:transfer,movementDate:'1405/08/06'});assert.equal(response.status,200,await response.clone().text());
+ const stale=(await readMinimumPurchases(adapter,null)).rows.find(r=>r.catalogItemId==='C'&&r.warehouseId==='RAW');assert.equal(stale.eligible,true);
+ const receiver=actor,manager={id:'usr-milad-zamani',displayName:'مدیر',roleTitle:'مدیر تولید'},originalBatch=adapter.batch;let injected=false;
+ adapter.batch=async function(statements){if(!injected&&statements.some(s=>s.sql.includes('INSERT INTO operation_requests'))){injected=true;actor=receiver;const received=await genericPost({action:'receive',id:transfer,movementDate:'1405/08/06'});assert.equal(received.status,200,await received.clone().text());actor=manager;}return originalBatch.call(this,statements)};
+ actor=manager;try{response=await post({action:'create',items:[{...line,warehouseId:'RAW',quantity:1,minimumSource:stale.minimumSource}]});assert.equal(response.status,409,await response.clone().text());assert.equal(injected,true);}finally{adapter.batch=originalBatch;}
+ await assert.rejects(adapter.batch(minimumGuard));
+ const nextMinimum=(await readMinimumPurchases(adapter,null)).rows.find(r=>r.catalogItemId==='C'&&r.warehouseId==='RAW');assert.equal(nextMinimum.known,false);assert.equal(nextMinimum.eligible,false);
+ actor={id:'usr-milad-zamani',displayName:'مدیر',roleTitle:'مدیر تولید'};
+ response=await post({action:'create',items:[{...minimumItem,minimumSource:nextMinimum.minimumSource}]});assert.equal(response.status,409,await response.clone().text());
  db.exec("INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,created_by_user_id,created_by_name) VALUES('O2','DT2','PLAN','PLAN','تروکار 10 دوقلو','R1',1,'1405/08/02',2,'آزمون','test','test')");
  projection=await productionSupplyProjection(adapter,{stockScope:'all-active'});const decorated=await decoratePurchaseSupply(adapter,projection.orders),order=decorated.find(o=>o.id==='O1'),other=decorated.find(o=>o.id==='O2');
  assert.equal(order.lines[0].shortage,3);assert.equal(order.lines[0].purchaseUncoveredQuantity,null);assert.equal(order.lines[0].purchaseCoverageUncertain,true);assert.equal(order.lines[0].purchaseEligible,false);
  assert.equal(other.lines[0].shortage,2);assert.equal(other.lines[0].purchaseUncoveredQuantity,null);assert.equal(other.lines[0].purchaseCoverageUncertain,true);assert.equal(other.lines[0].purchaseEligible,false);
+ const supplyApi=await load('app/api/production-supply/route.ts'),supplyResponse=await supplyApi.GET(new Request('http://localhost/api/production-supply'));assert.equal(supplyResponse.status,200,await supplyResponse.clone().text());
+ const apiRows=(await supplyResponse.json()).rows,aggregate=apiRows.find(r=>r.catalogItemId==='C'&&r.unit==='عدد'),unrelated=apiRows.find(r=>r.catalogItemId==='D'&&r.unit==='عدد');assert.equal(aggregate.purchaseCoverageUncertain,true);assert.equal(aggregate.purchaseUncoveredQuantity,null);assert.equal(aggregate.orderCoverage,null);assert.equal(aggregate.purchaseEligible,false);assert.equal(Boolean(unrelated.purchaseCoverageUncertain),false);assert.equal(unrelated.purchaseEligible,true);
+ assert.equal(aggregate.expectedShortage,null);
  actor={id:'usr-milad-zamani',displayName:'مدیر',roleTitle:'مدیر تولید'};
  response=await post({action:'create',sourceType:'production_shortage',items:[{...source,quantity:1,expectedShortage:3,readRevision:projection.orders[0].readRevision}]});assert.equal(response.status,409,await response.clone().text());
  actor={id:'usr-ghavamzadeh',displayName:'آزمون',roleTitle:'انباردار کل',permissions:[{viewId:'purchase',canView:1,canRecord:1},{viewId:'purchase:receive',canView:1}]};
@@ -57,6 +72,26 @@ test('partial real transfer of a finished-warehouse purchase makes untraceable p
  response=await genericPost({action:'receive',id:reverse,movementDate:'1405/08/07'});assert.equal(response.status,200,await response.clone().text());
  projection=await productionSupplyProjection(adapter,{stockScope:'all-active'});const [returned]=await decoratePurchaseSupply(adapter,projection.orders);
  assert.equal(returned.lines[0].shortage,4);assert.equal(returned.lines[0].purchaseUncoveredQuantity,null);assert.equal(returned.lines[0].purchaseEligible,false);
+});
+
+test('a real minimum-source receipt transferred from finished stock blocks automatic but permits manual purchases',async()=>{
+ custodyFixture();db.exec("UPDATE warehouses SET code='WH-FP',keeper_user_id='usr-ghavamzadeh' WHERE id='W'; INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,min_qty) VALUES('FP-MIN','W','C','قطعه','عدد',0,5),('RAW-MIN','RAW','C','قطعه','عدد',0,10)");
+ const initial=await readMinimumPurchases(adapter,null),fp=initial.rows.find(r=>r.catalogItemId==='C'&&r.warehouseId==='W');assert.equal(fp.eligible,true);
+ let response=await post({action:'create',items:[{...line,quantity:2,minimumSource:fp.minimumSource}]});assert.equal(response.status,201,await response.clone().text());const doc=(await response.json()).purchaseRequest;
+ db.prepare("UPDATE purchase_requests SET status='purchased' WHERE id=?").run(doc.id);
+ actor={id:'usr-ghavamzadeh',displayName:'آزمون',roleTitle:'انباردار کل',permissions:[{viewId:'purchase',canView:1,canRecord:1},{viewId:'purchase:receive',canView:1}]};
+ response=await post({action:'mark-received',id:doc.id,receiptLines:[{lineId:stored(doc.id)[0].lineId,quantity:2,lotNumber:'MIN-FP'}]});assert.equal(response.status,200,await response.clone().text());
+ const itemId=db.prepare("SELECT id FROM inventory_items WHERE warehouse_id='W' AND lot_number='MIN-FP'").get().id;
+ response=await genericPost({action:'create',sourceWarehouseId:'W',targetWarehouseId:'RAW',itemId,quantity:1,movementDate:'1405/08/06'});assert.equal(response.status,200,await response.clone().text());const transfer=(await response.json()).documentId;
+ response=await genericPost({action:'dispatch',id:transfer,movementDate:'1405/08/06'});assert.equal(response.status,200,await response.clone().text());
+ const stale=(await readMinimumPurchases(adapter,null)).rows.find(r=>r.catalogItemId==='C'&&r.warehouseId==='RAW');assert.equal(stale.eligible,true);
+ const receiver=actor,manager={id:'usr-milad-zamani',displayName:'مدیر',roleTitle:'مدیر تولید'},originalBatch=adapter.batch;let injected=false;
+ adapter.batch=async function(statements){if(!injected&&statements.some(s=>s.sql.includes('INSERT INTO operation_requests'))){injected=true;actor=receiver;const received=await genericPost({action:'receive',id:transfer,movementDate:'1405/08/06'});assert.equal(received.status,200,await received.clone().text());actor=manager;}return originalBatch.call(this,statements)};
+ actor=manager;try{response=await post({action:'create',items:[{...line,warehouseId:'RAW',quantity:1,minimumSource:stale.minimumSource}]});assert.equal(response.status,409,await response.clone().text());assert.equal(injected,true);}finally{adapter.batch=originalBatch;}
+ const current=await readMinimumPurchases(adapter,null),raw=current.rows.find(r=>r.catalogItemId==='C'&&r.warehouseId==='RAW');assert.equal(raw.known,false);assert.equal(raw.eligible,false);
+ actor={id:'usr-milad-zamani',displayName:'مدیر',roleTitle:'مدیر تولید'};
+ response=await post({action:'create',items:[{...line,warehouseId:'RAW',quantity:1,minimumSource:raw.minimumSource}]});assert.equal(response.status,409,await response.clone().text());
+ response=await post({action:'create',items:[{...line,warehouseId:'RAW',quantity:1}]});assert.equal(response.status,201,await response.clone().text());
 });
 
 function custodyFixture(){fixture();db.exec("INSERT INTO factory_users(id,username,display_name,role_title,pin_hash) VALUES('usr-vahedi','vahedi','واحدی','مسئول انبار کلین‌روم','test');INSERT INTO warehouses(id,code,name,keeper_user_id) VALUES('RAW','WH-RAW','مواد اولیه','usr-ghavamzadeh'),('CLEAN','WH-CLEAN','کلین‌روم','usr-vahedi');");}

@@ -45,6 +45,8 @@ export function minimumOpenCoverage(snapshot,group,excludeRequest='',minimumOnly
 
 export function projectMinimumPurchases(snapshot,warehouseIds=null,excludeRequest=''){
  const rows=[];
+ const warehouseById=new Map(snapshot.warehouses.map(w=>[w.id,w]));
+ const relocated=(snapshot.receiptLines||[]).filter(r=>{const original=warehouseById.get(r.warehouse_id);return (!original||!original.is_active||original.code==='WH-FP')&&(snapshot.transfers||[]).some(t=>t.item_id===r.inventory_item_id&&t.status==='received'&&warehouseById.get(t.target_warehouse_id)?.code!=='WH-FP')});
  for(const master of snapshot.catalog){
   if(!master.is_active||!master.code?.trim()||!master.base_unit?.trim())continue;
   for(const warehouse of snapshot.warehouses.filter(w=>w.is_active&&(!warehouseIds||warehouseIds.includes(w.id)))){
@@ -53,6 +55,7 @@ export function projectMinimumPurchases(snapshot,warehouseIds=null,excludeReques
    const minimum=Math.max(...stock.map(i=>i.min_qty));if(!(minimum>0))continue;
    const row={catalogItemId:master.id,itemCode:master.code,itemName:master.name,unit:master.base_unit,warehouseId:warehouse.id,warehouseName:warehouse.name||warehouse.id,minimumQuantity:minimum,known:true,eligible:true,reason:'',quantity:0,availableQuantity:0,openPurchaseQuantity:0};
    const unknown=reason=>{row.known=false;row.eligible=false;row.reason=reason;rows.push(row)};
+   if(relocated.some(r=>r.catalog_item_id===master.id&&(!r.unit||r.unit===master.base_unit))){unknown('ردیابی انتقال رسید خرید نامشخص است؛ پیش از پیشنهاد خرید بررسی شود.');continue;}
    if(stock.some(i=>i.unit!==master.base_unit||!valid(i.current_qty)||!valid(i.min_qty))){unknown('واحد یا مقدار موجودی/حداقل با مرجع سازگار نیست.');continue;}
    if(snapshot.items.some(i=>i.warehouse_id===warehouse.id&&!i.catalog_item_id&&i.item_name===master.name)){unknown('موجودی قدیمی هم‌نام فاقد شناسه است؛ بررسی مرجع لازم است.');continue;}
    const holds=snapshot.reservations.filter(r=>r.warehouse_id===warehouse.id&&r.status==='active'&&(r.catalog_item_id===master.id||!r.catalog_item_id&&r.item_name===master.name));
@@ -75,7 +78,7 @@ export function projectMinimumPurchases(snapshot,warehouseIds=null,excludeReques
 }
 
 const columns={
- warehouses:['id','name','is_active','keeper_user_id'],
+ warehouses:['id','code','name','is_active','keeper_user_id'],
  inventory_catalog:['id','code','name','base_unit','is_active'],
  inventory_items:['id','warehouse_id','catalog_item_id','item_name','unit','current_qty','min_qty'],
  stock_reservations:['id','warehouse_id','catalog_item_id','item_name','quantity','fulfilled_qty','status'],
@@ -87,8 +90,9 @@ const columns={
  purchase_cleanroom_custody:['receipt_line_id','source_warehouse_id','target_warehouse_id'],
  purchase_cleanroom_handoffs:['transfer_id','receipt_line_id'],
  purchase_cleanroom_counts:['id','transfer_id','quantity_text'],
+ warehouse_transfers:['id','item_id','target_warehouse_id','status'],
 };
-const names=['warehouses','catalog','items','reservations','allocations','purchases','receipts','receiptLines','access','custody','handoffs','counts'];
+const names=['warehouses','catalog','items','reservations','allocations','purchases','receipts','receiptLines','access','custody','handoffs','counts','transfers'];
 export const minimumSnapshotSql=`SELECT json_object(${Object.entries(columns).map(([table,fields],index)=>`'${names[index]}',json((SELECT json_group_array(json_object(${fields.map(f=>`'${f}',${f}`).join(',')})) FROM (SELECT * FROM ${table} ORDER BY rowid)))`).join(',')}) AS snapshot`;
 
 export async function readMinimumPurchases(db,warehouseIds=null,excludeRequest=''){

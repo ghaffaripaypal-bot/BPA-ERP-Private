@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {injectionMoldCatalog} from '../app/lib/injection-mold-catalog.mjs';
+import {summarizeSupply} from '../app/lib/production-supply-summary.mjs';
 const minimum=await import('../app/lib/purchase-minimum.mjs').catch(()=>({}));
 const fixture=()=>({warehouses:[{id:'W',is_active:1}],catalog:[{id:'C',code:'EC1',name:'قطعه',base_unit:'عدد',is_active:1}],items:[{id:'A',warehouse_id:'W',catalog_item_id:'C',item_name:'قطعه',unit:'عدد',current_qty:4,min_qty:10},{id:'B',warehouse_id:'W',catalog_item_id:'C',item_name:'قطعه',unit:'عدد',current_qty:3,min_qty:10}],reservations:[{id:'R',warehouse_id:'W',catalog_item_id:'C',item_name:'قطعه',quantity:5,fulfilled_qty:1,status:'active'}],allocations:[],purchases:[],receipts:[],receiptLines:[]});
 test('minimum groups Lots by exact catalog+unit+warehouse, uses existing maximum minimum and free stock after reservation',()=>{
@@ -31,4 +32,18 @@ test('completed purchase staged before cleanroom count remains covered, not fake
  data.custody=[{receipt_line_id:'RL',target_warehouse_id:'W'}];data.handoffs=[{transfer_id:'T',receipt_line_id:'RL'}];data.counts=[{transfer_id:'T',quantity_text:'4'}];
  const coverage=minimum.minimumOpenCoverage(data,{catalogItemId:'C',itemName:'قطعه',unit:'عدد',warehouseId:'W'});
  assert.equal(coverage.known,true);assert.equal(coverage.quantity,'6');
+});
+test('untraceable relocation fences exact catalog and unit, leaving other identities and units eligible',()=>{
+ const data=fixture();data.warehouses.push({id:'FP',code:'WH-FP',is_active:1});
+ data.receiptLines.push({catalog_item_id:'C',unit:'عدد',warehouse_id:'FP',inventory_item_id:'I'});data.transfers=[{item_id:'I',status:'received',target_warehouse_id:'W'}];
+ let row=minimum.projectMinimumPurchases(data,['W'])[0];assert.equal(row.known,false);assert.equal(row.eligible,false);
+ data.receiptLines[0].unit='کیلوگرم';row=minimum.projectMinimumPurchases(data,['W'])[0];assert.equal(row.known,true);assert.equal(row.eligible,true);
+ data.receiptLines[0].unit='عدد';data.receiptLines[0].catalog_item_id='OTHER';row=minimum.projectMinimumPurchases(data,['W'])[0];assert.equal(row.known,true);assert.equal(row.eligible,true);
+});
+test('summary preserves uncertainty across orders without spreading it to other items or units',()=>{
+ const make=(catalogItemId,unit,uncertain)=>({catalogItemId,unit,itemName:'قطعه',itemCode:catalogItemId,shortage:2,required:2,purchaseUncoveredQuantity:uncertain?null:2,purchaseCoverageUncertain:uncertain,purchaseEligible:!uncertain});
+ const orders=[{id:'O1',orderCode:'A',lines:[make('C','عدد',true),make('C','کیلوگرم',false)]},{id:'O2',orderCode:'B',lines:[make('C','عدد',false),make('D','عدد',false)]}];
+ const rows=summarizeSupply(orders),blocked=rows.find(r=>r.catalogItemId==='C'&&r.unit==='عدد');
+ assert.equal(blocked.shortage,4);assert.equal(blocked.expectedShortage,null);assert.equal(blocked.purchaseUncoveredQuantity,null);assert.equal(blocked.orderCoverage,null);assert.equal(blocked.purchaseEligible,false);
+ for(const row of rows.filter(r=>r!==blocked)){assert.equal(row.purchaseUncoveredQuantity,2);assert.equal(row.purchaseEligible,true);}
 });
