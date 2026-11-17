@@ -8278,6 +8278,13 @@ tbody tr:hover { background: #f1f8fb; }
 .production-preview {
   min-width: 0;
 }
+.order-bom-preview > summary {
+  cursor: pointer;
+  line-height: 1.8;
+}
+.order-bom-preview > summary .revision-chip {
+  margin-inline-start: .65em;
+}
 .production-preview > .form-hint {
   margin-block: 0 10px;
 }

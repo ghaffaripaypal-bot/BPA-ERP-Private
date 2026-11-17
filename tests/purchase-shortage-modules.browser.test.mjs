@@ -8,13 +8,14 @@ test('module source filter preserves one shared shortage and exact purchase draf
   const page=await browser.newPage({viewport:{width,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(30000);
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/tests/fixtures/purchase-shortage-modules.html`,{waitUntil:'commit',timeout:60000});
   const shared=page.getByRole('row').filter({hasText:'SHARED'});await shared.waitFor().catch(async error=>{throw Error(String(error)+' '+JSON.stringify({errors,body:await page.locator('body').innerText()}));});
-  const filter=page.getByLabel('ماژول / مرحلهٔ BOM',{exact:true});await filter.waitFor().catch(async error=>{throw Error(String(error)+' '+JSON.stringify({labels:await page.locator('label').allTextContents(),errors,body:await page.locator('body').innerText()}));});
+  const filter=page.getByLabel('بخش مصرف قطعه',{exact:true});await filter.waitFor().catch(async error=>{throw Error(String(error)+' '+JSON.stringify({labels:await page.locator('label').allTextContents(),errors,body:await page.locator('body').innerText()}));});
   assert.equal(await shared.count(),1);assert.match(await shared.innerText(),/ماژول الف · DT1/);assert.match(await shared.innerText(),/ماژول ب · DT1/);assert.match(await shared.innerText(),/ماژول ج · DT2/);
   assert.equal(await page.getByText('نسخه فعال اشتباه',{exact:true}).count(),0);assert.equal(await shared.getByTitle('مقدار دقیق کسری: 0.7 عدد').count(),1);
   await filter.selectOption('ماژول ب');assert.equal(await shared.count(),1);assert.equal(await page.getByRole('row').filter({hasText:'MEASURED'}).count(),0);
   await shared.getByRole('checkbox').check();await page.getByRole('button',{name:/^ثبت درخواست خرید برای کسری · [۰-۹]+ قلم$/}).click();
   const [draft]=JSON.parse(await page.getByLabel('پیش‌نویس خرید').textContent());assert.equal(draft.quantity,1);assert.equal(draft.expectedShortage,.7);assert.deepEqual(draft.workOrderIds,['O1','O2']);
-  await filter.selectOption('ماژول / مرحله نامشخص');assert.equal(await page.getByRole('row').filter({hasText:'UNKNOWN'}).count(),1);assert.equal(await shared.count(),0);
+  assert.equal(await shared.locator('[title^="BOM "]').count(),0);
+  await filter.selectOption({label:'بخش نامشخص'});assert.equal(await page.getByRole('row').filter({hasText:'UNKNOWN'}).count(),1);assert.equal(await shared.count(),0);
   await page.getByRole('combobox').first().selectOption('O1');assert.equal(await page.getByRole('row').filter({hasText:'UNKNOWN'}).count(),0);
   await page.getByRole('combobox').first().selectOption('all');await filter.selectOption('all');await shared.getByRole('checkbox').uncheck();
   const measured=page.getByRole('row').filter({hasText:'MEASURED'});await measured.getByRole('checkbox').check();await page.getByRole('button',{name:/^ثبت درخواست خرید برای کسری · [۰-۹]+ قلم$/}).click();

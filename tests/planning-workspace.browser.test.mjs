@@ -17,11 +17,12 @@ const plans=[
  {id:'SYN-PLAN-A',planCode:'AP-TEST-A',planMonth:'آبان 1405',productId:'P1',productName:'فورسپس آزمایشی',targetCount:400,startDate:'2026-10-23',dueDate:'2026-11-21',status:'active',productionOrderCount:1},
  {id:'SYN-PLAN-B',planCode:'AP-TEST-B',planMonth:'آذر 1405',productId:'P2',productName:'هندل آزمایشی',targetCount:80,startDate:'2026-11-22',dueDate:'2026-12-21',status:'active',productionOrderCount:1},
 ];
+const privateSource='internal-BOM-source · SHA256: '+'a'.repeat(64);
 const orders=plans.map((plan,index)=>({id:'SYN-ORDER-'+index,orderCode:'DT-TEST-'+index,planId:plan.id,planCode:plan.planCode,
  productName:plan.productName,targetCount:50,status:'released',workDate:'1405/09/01',responsibleName:executor.displayName,bomRevisionId:'R'+index,bomRevisionNo:1,actualLastDate:'1405/08/20'}));
 const shortageOrders=orders.map((order,index)=>({...order,planMonth:plans[index].planMonth,remainingTarget:40,lines:[
  {catalogItemId:'PART',itemName:'قطعه مشترک آزمایشی',itemCode:'PT-TEST',unit:'عدد',shortage:index?40:25,required:40,moduleOffset:0,
-  rawRequired:40,allocated:index?0:15,stock:90,purchaseEligible:true,purchaseUncoveredQuantity:index?40:25}
+  lineIds:[index?'L1':'L0'],rawRequired:40,allocated:index?0:15,stock:90,purchaseEligible:true,purchaseUncoveredQuantity:index?40:25}
 ],issues:[]}));
 
 const progressOnly={id:'SYN-PROGRESS-VIEW',displayName:'ناظر آزمایشی',roleTitle:'انباردار',accessResolved:true,
@@ -66,12 +67,12 @@ for(const [width,restricted] of [[1440,false],[390,false],[390,'material-needs']
     '/api/push':{enabled:false,publicKey:'',subscriptions:[]},'/api/appearance':{preferences:{theme:'light',backgroundKey:''}},
     '/api/production-plans':{plans},'/api/production-orders':{orders,executors:[executor]},
     '/api/catalog':{products:plans.map((plan,index)=>({id:plan.productId,code:'P'+index,name:plan.productName,isActive:1})),
-      revisions:orders.map((order,index)=>({id:order.bomRevisionId,productId:plans[index].productId,revisionNo:1,bomName:'ساخت آزمایشی',status:'active'})),
-      lines:[{id:'L0',bomRevisionId:'R0',itemName:'قطعه مشترک آزمایشی',quantity:1,unit:'عدد'}]},
+      revisions:orders.map((order,index)=>({id:order.bomRevisionId,productId:plans[index].productId,revisionNo:1,bomName:'ساخت آزمایشی',sourceName:privateSource,notes:'شرح مصرف آزمایشی',status:'active'})),
+      lines:[{id:'L0',bomRevisionId:'R0',itemName:'قطعه مشترک آزمایشی',itemCode:'PT-TEST',section:'آماده‌سازی آزمایشی',quantity:1,unit:'عدد'}]},
     '/api/warehouses':{warehouses:[],items:[],catalogItems:[],movements:[],accesses:[],permissions:{canManage:false,canMove:false}},
     '/api/workflow-records':{records:[],personnel:[],criteriaTemplates:[],nextCursor:null},
     '/api/cleanroom-material-requests':{requests:[],history:[],stock:[],nextCursor:null,historyNextCursor:null},
-    '/api/injection-weekly-plans':{plans:[],nextCursor:null},'/api/material-needs':{supplyOrders:restricted?shortageOrders.map(({planMonth,...order})=>order):shortageOrders,actorId:restricted?restrictedUser.id:user.id},
+    '/api/injection-weekly-plans':{plans:[],nextCursor:null},'/api/material-needs':{lines:[{id:'L0',bomRevisionId:'R0',section:'آماده‌سازی آزمایشی'}],supplyOrders:restricted?shortageOrders.map(({planMonth,...order})=>order):shortageOrders,actorId:restricted?restrictedUser.id:user.id},
     '/api/production-plan-shortages':{plans:[],complete:true,today:'1405/08/20'},
     '/api/production-progress':{planTotals:[{planId:plans[0].id,completed:200},{planId:plans[1].id,completed:25}]},
     '/api/master-definitions':{definitions:[]},'/api/purchase-requests':{requests:[],history:[]},'/api/audit-logs':{events:[]}
@@ -124,6 +125,10 @@ for(const [width,restricted] of [[1440,false],[390,false],[390,'material-needs']
   await supplyTable.getByText('قطعه مشترک آزمایشی',{exact:true}).waitFor();
   assert.equal(countSupply(),prior+1);
   assert.match(await supplyTable.locator('td[data-label=کسری]').innerText(),/۲۵/);
+  const sectionFilter=shell.getByLabel('بخش مصرف قطعه',{exact:true});
+  await sectionFilter.selectOption('آماده‌سازی آزمایشی');
+  assert.match(await supplyTable.locator('td[data-label=کسری]').innerText(),/۲۵/);
+  await sectionFilter.selectOption('all');
   assert.match(await supplyTable.locator('td[data-label="موجودی مجاز"]').innerText(),/۹۰/);
   await supplyTable.getByText('جزئیات محاسبه',{exact:true}).click();
   await supplyTable.getByText('DT-TEST-0',{exact:true}).last().waitFor();
@@ -152,7 +157,25 @@ for(const [width,restricted] of [[1440,false],[390,false],[390,'material-needs']
   const draftScenario=form.getByRole('table',{name:'موجودی و کسری قطعات این ابلاغ'});
   await draftScenario.getByText('قطعهٔ پیش‌نمایش آزمایشی',{exact:true}).waitFor();
   assert.ok(requests.some(path=>path.includes('previewTargetCount=20')));
+  const composition=form.locator('details[data-selected-bom-preview]');
+  const summary=composition.locator('summary');
+  await summary.getByText('ترکیب مصرفی این ابلاغ',{exact:true}).waitFor();
+  assert.equal(await composition.evaluate(node=>node.open),false);
+  assert.equal(await form.getByRole('table',{name:'اقلام ترکیب مصرفی'}).count(),0);
+  assert.equal(await shell.getByText(privateSource,{exact:false}).count(),0);
   await snapshots('issuance');
+  await summary.focus();
+  await summary.press('Enter');
+  const contents=composition.getByRole('table',{name:'اقلام ترکیب مصرفی'});
+  await contents.getByText('PT-TEST',{exact:true}).waitFor();
+  assert.equal(await draftScenario.isVisible(),true);
+  await snapshots('issuance-bom-expanded');
+  await summary.click();
+  assert.equal(await composition.evaluate(node=>node.open),false);
+  const issued=shell.locator('[data-workbench-record="SYN-ORDER-0"]');
+  await issued.getByText(/اقلام مصرفی.+نسخه/).click();
+  await issued.getByText(/قطعه مشترک آزمایشی/).waitFor();
+  assert.equal(await shell.getByText(privateSource,{exact:false}).count(),0);
   const progressButton=nav.getByRole('button',{name:'پیشرفت',exact:true});
   await progressButton.click();
   await page.getByRole('button',{name:'ماندن در فرم',exact:true}).click();

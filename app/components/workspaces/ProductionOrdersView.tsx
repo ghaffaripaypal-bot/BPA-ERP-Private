@@ -479,13 +479,12 @@ export function ProductionOrdersView({
             <p className="form-hint">برای دیدن کسری همین ابلاغ، تعداد آن را وارد کنید.</p>}
           {selectedPlan && !hasPlanSection && <OrderPlanShortage dueDate={selectedPlan.dueDate} today={shortages.today} summary={shortages.plans.get(selectedPlan.id)} loading={shortages.loading} loadingMessage={shortages.loadingMessage} error={shortages.error} onRefresh={shortages.retry} bomChanged={Boolean(selectedBomRevisionId&&selectedBomRevisionId!==selectedPlan.bomRevisionId)}/>}
           {selectedBomRevision && (
-            <section className="panel production-preview" dir="rtl" data-selected-bom-preview aria-label="شرح BOM مصرفی انتخاب‌شده" aria-live="polite">
-              <div className="panel-head">
-                <h3>ترکیب مصرفی این ابلاغ</h3>
+            <details className="panel production-preview order-bom-preview" dir="rtl" data-selected-bom-preview>
+              <summary>
+                <strong>ترکیب مصرفی این ابلاغ</strong>
                 <span className="revision-chip">نسخه {formatNumber(selectedBomRevision.revisionNo)} · {selectedBomRevision.status === "active" ? "فعال" : "قابل انتخاب"}</span>
-              </div>
-              <p><b>{selectedBomRevision.bomName || "بدون نام"}</b></p>
-              <p className="form-hint">منبع: {selectedBomRevision.sourceName || "در تعریف BOM ثبت نشده"}</p>
+              </summary>
+              {selectedBomRevision.bomName && <p><b>{selectedBomRevision.bomName}</b></p>}
               <p className="form-hint">مقادیر زیر عین ردیف‌های این نسخه و به‌ازای مبنای تعریف‌شده در BOM هستند؛ مقدار کل ابلاغ نیستند. همین نسخه با ثبت ابلاغ ثابت می‌شود.</p>
               <div className="production-preview-table-wrap">
                 <table className="production-preview-table" aria-label="اقلام ترکیب مصرفی">
@@ -498,7 +497,7 @@ export function ProductionOrdersView({
                   ))}</tbody>
                 </table>
               </div>
-            </section>
+            </details>
           )}
           <label className="full-field note-field">
             توضیحات ابلاغ
@@ -582,7 +581,6 @@ export function ProductionOrdersView({
                       <td>{order.productName}</td>
                       <td>
                         <b>{orderRevision?.bomName || "مرجع BOM در فهرست فعلی یافت نشد"}</b>
-                        {orderRevision && <small className="table-subline">منبع: {orderRevision.sourceName || "در تعریف BOM ثبت نشده"}</small>}
                         <details>
                           <summary>اقلام مصرفی · نسخه {formatNumber(order.bomRevisionNo)}</summary>
                           <ul className="bom-preview">

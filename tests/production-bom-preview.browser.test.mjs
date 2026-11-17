@@ -38,7 +38,9 @@ test('exact selected and frozen BOM consumption is visible at1440/390, with rese
  assert.equal(await picker.inputValue(),'');assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  await page.screenshot({path:`${out}/options-${width}.png`,fullPage:true});
  await picker.selectOption('SYN-R1');const preview=page.locator('[data-selected-bom-preview]');await preview.waitFor();
- assert.match(await preview.innerText(),/مصرف کارتن کوچک آزمایشی/);assert.match(await preview.innerText(),/مرجع تأییدشده آزمایشی/);assert.doesNotMatch(await preview.innerText(),/SYN-R1|شناسه مرجع/);assert.match(await preview.innerText(),/کارتن کوچک آزمایشی/);assert.doesNotMatch(await preview.innerText(),/جعبه جایگزین آزمایشی/);
+ assert.equal(await preview.evaluate(details=>details.open),false);
+ await preview.locator('summary').click();
+ assert.match(await preview.innerText(),/مصرف کارتن کوچک آزمایشی/);assert.doesNotMatch(await preview.textContent(),/مرجع تأییدشده آزمایشی/);assert.doesNotMatch(await preview.innerText(),/SYN-R1|شناسه مرجع/);assert.match(await preview.innerText(),/کارتن کوچک آزمایشی/);assert.doesNotMatch(await preview.innerText(),/جعبه جایگزین آزمایشی/);
  await picker.selectOption('SYN-R2');assert.match(await preview.innerText(),/مصرف جایگزین آزمایشی/);assert.match(await preview.innerText(),/قابل انتخاب/);assert.doesNotMatch(await preview.innerText(),/کارتن کوچک آزمایشی/);
  const monthlySection=page.getByRole('region',{name:'کسری قطعات برنامه ماهانه',exact:true});
  const monthly=monthlySection.getByRole('table');
