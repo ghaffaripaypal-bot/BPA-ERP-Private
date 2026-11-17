@@ -37,7 +37,8 @@ export async function readInjectionMaterialEstimates(db,projection,eligibility,r
   .map(line=>({orderId:order.id,orderCode:order.orderCode,partId:line.catalogItemId,partName:line.itemName,shortage:line.shortage,stockUncertain:Boolean(line.stockUncertain||order.unresolvedPreproduction)})));
  if(!demands.length)return [];
  const rows=(await db.prepare(`SELECT w.id sourceId,w.work_date date,w.mold_code moldCode,w.material_name workflowMaterial,
-  o.catalog_item_id partId,r.material_name requestMaterial,r.color_type colorType,r.color_name colorName,r.color_weight_kg colorKg,r.softener_weight_grams softenerGrams,
+  o.catalog_item_id partId,r.material_name requestMaterial,r.color_type colorType,r.color_name colorName,r.color_code colorCode,r.color_percent colorPercent,r.color_weight_kg colorKg,r.softener_weight_grams softenerGrams,
+  r.delivered_color_grams deliveredColorGrams,r.delivered_color_item_id deliveredColorItemId,r.delivered_color_name deliveredColorName,r.delivered_color_lot deliveredColorLot,
   i.catalog_item_id materialId,i.item_name materialName,i.unit,c.is_active materialActive,d.details_json details
   FROM workflow_records w JOIN injection_output_receipts o ON o.workflow_record_id=w.id
   LEFT JOIN injection_material_requests r ON r.id=w.injection_material_request_id
@@ -49,11 +50,12 @@ export async function readInjectionMaterialEstimates(db,projection,eligibility,r
   let gramsPerPiece;try{const basis=JSON.parse(row.details||'{}')?.injection?.consumption;if(basis?.version===1)gramsPerPiece=Number(basis.pieceWeightGrams);}catch{}
   const compatible=eligibility.get(row.partId)?.molds?.some(m=>m.code===row.moldCode);
   const sameMaterial=row.workflowMaterial&&row.workflowMaterial===row.requestMaterial&&row.requestMaterial===row.materialName;
-  const hasAdditives=!(row.colorType===''&&row.colorName===''&&Number(row.colorKg)===0&&row.softenerGrams!==null&&Number(row.softenerGrams)===0);
+  const zero=value=>value!==null&&value!==undefined&&value!==''&&Number.isFinite(Number(value))&&Number(value)===0;
+  const hasAdditives=!(row.colorType===''&&row.colorName===''&&row.colorCode===''&&zero(row.colorPercent)&&zero(row.colorKg)&&zero(row.softenerGrams)&&zero(row.deliveredColorGrams)&&row.deliveredColorItemId===''&&row.deliveredColorName===''&&row.deliveredColorLot==='');
   return {...row,gramsPerPiece,hasAdditives:hasAdditives||!compatible||!sameMaterial||row.materialActive!==1||toKg(1,row.unit)===null};
  });
  const raw=await reservationStock(db,{stockScope:'all-active'}),used=new Map();
- for(const order of projection.orders)for(const allocation of order.allocations||[])used.set(allocation.itemId,(used.get(allocation.itemId)||0)+Number(allocation.quantity));
+ for(const order of projection.orders)for(const allocation of order.allocations||[]){const own=Number(order.ownReservedByItemId?.get(allocation.itemId)||0);used.set(allocation.itemId,(used.get(allocation.itemId)||0)+Math.max(0,Number(allocation.quantity)-own));}
  const stocks=raw.filter(s=>!s.flow_kind||s.flow_kind==='raw').map(s=>({id:s.id,materialId:s.catalog_item_id,unit:s.unit,available:s.available,uncertain:Number(s.current_qty)<0}));
  for(const e of evidence)if(raw.some(s=>!s.catalog_item_id&&s.item_name===e.materialName&&Number(s.current_qty)!==0))stocks.push({id:'unidentified:'+e.materialId,materialId:e.materialId,unit:'',available:0,uncertain:true});
  return estimateInjectionMaterials({demands,evidence,stocks,used,competitorsUncertain:!projection.complete});

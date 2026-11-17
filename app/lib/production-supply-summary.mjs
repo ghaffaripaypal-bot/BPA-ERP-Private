@@ -1,4 +1,11 @@
 import {purchaseShortageOrderQuantity} from './purchase-shortage-presentation.mjs';
+export function maskUncertainSupply(line,uncertain=false){
+ if(!uncertain&&!line.stockUncertain)return line;
+ return {...line,stockUncertain:true,moduleOffset:null,rawRequired:null,allocated:null,shortage:null,stock:null,reserved:null,
+  physicalStockCeiling:null,preproductionCeiling:null,purchaseUncoveredQuantity:null,purchaseGlobalUncoveredQuantity:null,
+  expectedShortage:null,orderCoverage:null,workOrderIds:null,orderReferences:null,purchaseEligible:false,
+  purchaseReason:'مبنای محاسبه نامشخص است؛ ابتدا موجودی یا پیش‌تولید بررسی شود.'};
+}
 export function summarizeSupply(orders){
  const grouped=new Map(),issues=[];
  for(const order of orders){for(const issue of order.issues||[])issues.push({...issue,orderId:order.id,orderCode:order.orderCode});
@@ -17,7 +24,7 @@ export function summarizeSupply(orders){
    row.stock=Math.max(row.stock,Number(line.stock||0));row.reserved=Math.max(row.reserved,Number(line.reserved||0));
    if(!row.plans.includes(order.orderCode))row.plans.push(order.orderCode);if(!row.products.includes(order.productName))row.products.push(order.productName);if(!row.orderIds.includes(order.id))row.orderIds.push(order.id);grouped.set(key,row);
   }
- }return Object.assign([...grouped.values()].map(row=>({...row,purchaseUncoveredQuantity:purchaseShortageOrderQuantity(Math.min(row.purchaseUncoveredQuantity,row.purchaseGlobalUncoveredQuantity??Infinity),row.unit),purchaseEligible:row.purchaseEligible&&!row.stockUncertain&&row.shortage>0,workOrderIds:row.workOrderIds.sort(),orderReferences:row.orderReferences.sort((a,b)=>a.id.localeCompare(b.id))})),{issues});
+ }return Object.assign([...grouped.values()].map(row=>maskUncertainSupply({...row,purchaseUncoveredQuantity:purchaseShortageOrderQuantity(Math.min(row.purchaseUncoveredQuantity,row.purchaseGlobalUncoveredQuantity??Infinity),row.unit),purchaseEligible:row.purchaseEligible&&!row.stockUncertain&&row.shortage>0,workOrderIds:row.workOrderIds.sort(),orderReferences:row.orderReferences.sort((a,b)=>a.id.localeCompare(b.id))})),{issues});
 }
 
 

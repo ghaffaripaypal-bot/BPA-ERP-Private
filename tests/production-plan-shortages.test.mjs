@@ -41,6 +41,17 @@ test('finished-goods warehouse is excluded even when catalog identity matches a 
  }finally{sql.close();}
 });
 test('documentary pre-production with unresolved contents is unknown rather than an asserted exact shortage',async()=>{const {sql,db}=setup();try{extraStock(sql);moduleStock(sql,{rawStatus:'unmapped'});const r=await supplyForOrder(db,'O1',{stockScope:'all-active'});assert.equal(r.complete,false);assert.ok(r.issues.some(i=>/پیش‌تولید/.test(i.reason)));}finally{sql.close();}});
+test('incorrect unit of a recognized module makes coverage unresolved and prevents exact shortage',async()=>{
+ const {sql,db}=setup();try{
+  extraStock(sql);moduleStock(sql);sql.exec("UPDATE inventory_items SET unit='رول',item_name='نام مخفی 937' WHERE id='MOD'");
+  const r=await supplyForOrder(db,'O1',{stockScope:'all-active'});
+  assert.equal(r.complete,false);assert.equal(r.unresolvedPreproduction,true);
+  assert.ok(!JSON.stringify(r.issues).includes('نام مخفی 937'));
+  sql.exec("UPDATE inventory_items SET current_qty=0.5 WHERE id='MOD'");
+  const fractional=await supplyForOrder(db,'O1',{stockScope:'all-active'});
+  assert.equal(fractional.unresolvedPreproduction,true,'fractional incompatible unit must not round away the ambiguity');
+ }finally{sql.close();}
+});
 
 test('documented pre-production can lower shortage bounds but unresolved contents never prove an exact shortage',async()=>{
  for(const [rawStatus,lower] of [['linked',20],['unmapped',0]]){

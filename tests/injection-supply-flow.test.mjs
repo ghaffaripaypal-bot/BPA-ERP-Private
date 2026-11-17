@@ -13,6 +13,16 @@ test('injection draft validates shortage net of physical stock in every active w
  const statements=await injectionSupplyStatements(ctx.db,[input],ctx.user);
  await ctx.db.batch(statements);
 });
+test('ambiguous preproduction unit blocks injection draft',async()=>{
+ fixture();ctx.sql.exec(`INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name) VALUES('V','H','1405/08/01','آزمون','T','آزمون');
+ INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,catalog_id,catalog_code,unit,stock_status) VALUES('V','raw','trocar','قطعه','raw','C','ET014','عدد','linked'),('V','mod','trocar','ماژول','module','','','عدد','linked');
+ INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row) VALUES('V','mod','raw',1,1);
+ INSERT INTO inventory_items(id,warehouse_id,item_name,item_category,unit,current_qty) VALUES('MOD-UNIT','assembly','ماژول','assembly_module','رول',10);
+ INSERT INTO assembly_flow_stock_entities(item_id,version_id,entity_key) VALUES('MOD-UNIT','V','mod');`);
+ await assert.rejects(()=>injectionSupplyStatements(ctx.db,body().lines,ctx.user),/کسری/);
+ const response=await post(await api(),body());assert.equal(response.status,409,await response.clone().text());
+ assert.equal(ctx.sql.prepare('SELECT COUNT(*) n FROM injection_weekly_plans').get().n,0);
+});
 
 test('an exact linked draft replay needs the current shortage stage, even with a manual grant',async()=>{
  fixture();const handler=await api(),payload=body(),key=crypto.randomUUID();

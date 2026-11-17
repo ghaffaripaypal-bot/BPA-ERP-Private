@@ -6,7 +6,6 @@ import {minimumCommitmentSnapshotSql} from './purchase-minimum.mjs';
 import {injectionMoldCatalog} from './injection-mold-catalog.mjs';
 import {purchasedOrderQuantity} from './purchase-actual-quantities.mjs';
 import {purchaseShortageOrderQuantity} from './purchase-shortage-presentation.mjs';
-import {isProductionPlanner} from './system-access.mjs';
 const failure=(message,status=409)=>{throw new OperationError(message,status)};
 const isMolded=code=>moldedCodes.has(String(code||'').trim().toUpperCase());
 const moldedCodes=new Set(injectionMoldCatalog.flatMap(m=>m.catalogCodes));
@@ -28,7 +27,7 @@ async function minimumProductionLimits(db,excludeRequest=''){
 export async function purchaseSourceInstalled(db){return Boolean(await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='purchase_shortage_claims'").first());}
 // Match material-needs stock authority exactly; receiving/purchase rights grant no stock view.
 export async function purchaseSourceWarehouses(db,user,isProductionManager){
- if(isProductionManager||user.roleTitle.includes('سرپرست انبارها')||isProductionPlanner(user))return null;
+ if(isProductionManager||user.roleTitle.includes('سرپرست انبارها'))return null;
  return (await all(db,'SELECT w.id FROM warehouses w WHERE w.is_active=1 AND (w.keeper_user_id=? OR EXISTS(SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id=w.id AND a.user_id=? AND a.can_view=1))',user.id,user.id)).map(r=>r.id);
 }
 /** @param {any} db @param {any[]} orders @param {{sql:string,args:string[]}} purchaseScope */

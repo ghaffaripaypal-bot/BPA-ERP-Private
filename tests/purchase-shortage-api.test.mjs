@@ -36,6 +36,19 @@ test('purchase validates the same all-active stock pool as the MRP projection',a
  const source={...line,quantity:5,sourceType:'production_shortage',workOrderIds:['O2'],expectedShortage:5,readRevision:p.orders[0].readRevision};
  const r=await linked([source]);assert.equal(r.status,201,await r.clone().text());
 });
+test('planning and purchase rights do not grant an unpermitted destination warehouse',async()=>{
+ sourceFixture();actor={id:'synthetic-planner',displayName:'آزمون',roleTitle:'برنامه‌ریزی PPC',permissions:[{viewId:'plan',canView:1},{viewId:'plan:monthly',canView:1},{viewId:'purchase',canView:1,canRecord:1}]};
+ const source=await sourceLine(),r=await linked([source]);assert.equal(r.status,403,await r.clone().text());
+ assert.equal(count('purchase_requests'),0);
+});
+test('ambiguous preproduction unit blocks purchase from shortage',async()=>{
+ sourceFixture();db.exec(`INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name) VALUES('V','H','1405/08/01','آزمون','T','آزمون');
+ INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,catalog_id,catalog_code,unit,stock_status) VALUES('V','raw','trocar','قطعه','raw','C','EC1','عدد','linked'),('V','mod','trocar','ماژول','module','','','عدد','linked');
+ INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row) VALUES('V','mod','raw',1,1);
+ INSERT INTO inventory_items(id,warehouse_id,item_name,item_category,unit,current_qty) VALUES('MOD-UNIT','W','ماژول','assembly_module','رول',2);
+ INSERT INTO assembly_flow_stock_entities(item_id,version_id,entity_key) VALUES('MOD-UNIT','V','mod');`);
+ const source=await sourceLine(),r=await linked([source]);assert.equal(r.status,409,await r.clone().text());assert.equal(count('purchase_requests'),0);
+});
 
 test('POLYMER catalog shortage keeps canonical fractional unit, exact source and pending coverage without physical stock writes',async()=>{
  fixture();
