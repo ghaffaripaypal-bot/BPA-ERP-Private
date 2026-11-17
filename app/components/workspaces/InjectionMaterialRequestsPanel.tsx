@@ -200,6 +200,7 @@ function InjectionReturnForm({row,requests,saving,onSubmit}:{
   saving:boolean;
   onSubmit:(event:FormEvent<HTMLFormElement>,row:InjectionReturnDeclaration)=>void;
 }){
+  const weightId=useId();
   const [actualKg,setActualKg]=useState(row.kg);
   const [verified,setVerified]=useState(false);
   const validWeight=Number.isFinite(actualKg)&&actualKg>0&&actualKg<=1e9;
@@ -215,8 +216,8 @@ function InjectionReturnForm({row,requests,saving,onSubmit}:{
     <p>{row.materialName} · گزارش {normalizeJalaliDate(row.workDate)} · {row.reportedBy}</p>
     <p>وزن اعلام‌شده: {formatLocalNumber(row.kg)} کیلوگرم</p>
     <fieldset disabled={saving}>
-      <label>وزن واقعی برگشت (کیلوگرم)
-        <NumericInput name="returnedKg" defaultValue={row.kg} required step="any" min={0} max={1e9}
+      <label htmlFor={weightId}>وزن واقعی برگشت (کیلوگرم)
+        <NumericInput id={weightId} name="returnedKg" defaultValue={row.kg} required step="any" min={0} max={1e9}
           onChange={event=>{setActualKg(inputNumber(event.currentTarget.value));setVerified(false);}}/>
       </label>
       {correction&&<label>علت اختلاف وزن<textarea name="correctionReason" required maxLength={1000}/></label>}
