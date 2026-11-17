@@ -72,3 +72,16 @@ test('only one of two already-prepared transactions for one document can write',
  const body=await prepare(f),first=await prepareStockAddendum(f.db,actor,body,f.approval),second=await prepareStockAddendum(f.db,actor,body,f.approval);
  await f.db.batch(first.statements);await assert.rejects(()=>f.db.batch(second.statements));assert.equal(count(f,'inventory_movements'),5);
 });
+
+test('attested transcription records no photograph hash and locks the approved reason',async t=>{
+ const f=await fixture();t.after(()=>f.sql.close());
+ const sourceKind='user-confirmed-transcript-v1',sourceEvidence={label:'رونویسی تأییدشده',imageHash:null},reason=f.payload.reason;
+ const manifest={...f.manifest,sourceKind,sourceEvidence};
+ const approval={...f.approval,manifestSha256:await payloadHash(manifest),sourceKind,sourceEvidenceLabel:sourceEvidence.label,reason};
+ const payload={manifest,reason};
+ assert.deepEqual((await previewStockAddendum(f.db,actor,payload,approval)).sourceEvidence,sourceEvidence);
+ await assert.rejects(()=>previewStockAddendum(f.db,actor,{...payload,reason:'علت ثبت جایگزین نمونه'},approval),/AUDIT_REASON/);
+ const invalid={...manifest,sourceEvidence:{...sourceEvidence,imageHash:'a'.repeat(64)}};
+ const invalidApproval={...approval,manifestSha256:await payloadHash(invalid)};
+ await assert.rejects(()=>previewStockAddendum(f.db,actor,{...payload,manifest:invalid},invalidApproval),/MANIFEST/);
+});
