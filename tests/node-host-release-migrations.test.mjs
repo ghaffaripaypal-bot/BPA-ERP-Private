@@ -40,7 +40,7 @@ test('JK4 publisher stages both markers atomically and preserves physical wareho
   const warehouses=db.prepare('SELECT * FROM warehouses ORDER BY id').all();
   const links=db.prepare('SELECT * FROM warehouse_user_access ORDER BY id').all();
   db.prepare("UPDATE factory_users SET role_title=? WHERE id='usr-vahedi'").run(role);
-  assert.deepEqual((await applyPublisherReleaseMigrations(db,options)).applied,[...jk4Markers,'0131-purchase-receipt-overage']);
+  assert.deepEqual((await applyPublisherReleaseMigrations(db,options)).applied,[...jk4Markers,'0131-purchase-receipt-overage','0132-injection-return-stock-origins','0133-el009-policy','0134-injection-weight-standards']);
   assert.equal(countMarkers(),2);
   assert.equal(db.prepare("SELECT role_title FROM factory_users WHERE id='usr-vahedi'").get().role_title,'انباردار کلین‌روم');
   assert.equal(db.prepare("SELECT COUNT(*) n FROM factory_users WHERE role_title='مدیر کارخانه'").get().n,0);
@@ -56,6 +56,24 @@ test('JK4 publisher stages both markers atomically and preserves physical wareho
 });
 
 const cancellationMigration='0100-finance-transaction-cancellations';
+test('weight standards migration is publisher-gated, additive, packaged and replay-safe',async()=>{
+ const {releaseMigrations,applyAdditiveReleaseMigrations,applyPublisherReleaseMigrations}=await runner(),db=fixture();
+ try{
+  const id='0134-injection-weight-standards';
+  assert.equal(releaseMigrations.find(m=>m.id===id)?.mode,'publisher');
+  assert.equal(readFileSync(new URL('deployment/node-host/release-migrations/0134_injection_weight_standards.sql',root),'utf8'),readFileSync(new URL('drizzle/0134_injection_weight_standards.sql',root),'utf8'));
+  await applyAdditiveReleaseMigrations(db,{sqlDirectory});
+  const before=db.prepare("SELECT * FROM bom_lines WHERE id='L'").get();
+  assert.equal(db.prepare("SELECT 1 FROM sqlite_schema WHERE name='injection_weight_standards'").get(),undefined);
+  await assert.rejects(()=>applyPublisherReleaseMigrations(db,{sqlDirectory,...maintenance,backupVerified:false}),/BACKUP/);
+  assert.equal(db.prepare("SELECT 1 FROM sqlite_schema WHERE name='injection_weight_standards'").get(),undefined);
+  assert.ok((await applyPublisherReleaseMigrations(db,{sqlDirectory,...maintenance})).applied.includes(id));
+  assert.deepEqual(db.prepare("SELECT * FROM bom_lines WHERE id='L'").get(),before);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM injection_weight_standards').get().n,0);
+  assert.deepEqual((await applyPublisherReleaseMigrations(db,{sqlDirectory,...maintenance})).applied,[]);
+  assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
+ }finally{db.close();}
+});
 function seedFinance(db){
  db.exec("INSERT INTO finance_accounts(id,account_type,name,opening_balance,created_by_user_id,created_by_name) VALUES('FIN-OLD','bank','Original finance account',100,'ORIGINAL','Original actor');INSERT INTO finance_transactions(id,account_id,transaction_date,transaction_type,debit,credit,category,entry_source,is_official_invoice,invoice_received,created_by_user_id,created_by_name) VALUES('FIN-RECEIPT','FIN-OLD','1405/07/01','receipt',30,0,'Original category','account',1,0,'ORIGINAL','Original actor'),('FIN-TEHRAN','','1405/07/02','payment',0,20,'','tehran',1,0,'ORIGINAL','Original actor')");
  return ()=>({accounts:db.prepare('SELECT * FROM finance_accounts ORDER BY id').all(),transactions:db.prepare('SELECT * FROM finance_transactions ORDER BY id').all().map(row=>{if(Object.hasOwn(row,'counterparty_id')){assert.equal(row.counterparty_id,null,'Migration must not infer a counterparty for historical rows');const {counterparty_id,...original}=row;return original;}return {...row};})});

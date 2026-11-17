@@ -33,17 +33,18 @@ export function injectionColorDeliveryStatus({grams,colorId,materialId,colorName
  return 'recorded';
 }
 // This is an estimate from observed production, never a recipe or a stock write.
-export function estimateInjectionMaterials({demands,evidence,stocks,used=new Map(),competitorsUncertain=false}){
+export function estimateInjectionMaterials({demands,evidence,standards=[],stocks,used=new Map(),competitorsUncertain=false}){
  const partial=demands.map(d=>{
-  const records=evidence.filter(e=>e.partId===d.partId);
-  const valid=records.length>0&&records.every(e=>e.materialId&&e.sourceId&&e.baseIdentityValid!==false&&/^\d{4}\/\d{2}\/\d{2}$/.test(String(e.date||''))&&e.unit&&toKg(1,e.unit)!==null&&Number.isFinite(e.gramsPerPiece)&&e.gramsPerPiece>0&&Number.isFinite(Number(d.shortage))&&Number(d.shortage)>0&&!d.stockUncertain);
+  const observed=evidence.filter(e=>e.partId===d.partId), approved=standards.filter(e=>e.partId===d.partId);
+  const records=[...observed,...approved];
+  const valid=approved.length<=1&&records.length>0&&records.every(e=>e.materialId&&e.sourceId&&e.baseIdentityValid!==false&&/^\d{4}\/\d{2}\/\d{2}$/.test(String(e.date||''))&&e.unit&&toKg(1,e.unit)!==null&&Number.isFinite(e.gramsPerPiece)&&e.gramsPerPiece>0&&Number.isFinite(Number(d.shortage))&&Number(d.shortage)>0&&!d.stockUncertain);
   const pairs=new Set(records.map(e=>JSON.stringify([e.materialId,e.gramsPerPiece])));
   if(!valid||pairs.size!==1)return {...d,status:'unknown',requiredKg:null,shortageKg:null,reason:'وزن یا اتصال یکتای ماده و قطعه معتبر نیست یا سوابق تعارض دارند.'};
-  const last=[...records].sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(b.sourceId).localeCompare(String(a.sourceId)))[0];
-  const additiveObservations=records.map(e=>({date:e.date,...(e.additives||{color:{status:'unknown'},softener:{status:'unknown'}})}));
+  const last=approved[0]||[...records].sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(b.sourceId).localeCompare(String(a.sourceId)))[0];
+  const additiveObservations=observed.map(e=>({date:e.date,...(e.additives||{color:{status:'unknown'},softener:{status:'unknown'}})}));
   const colorValues=new Set(additiveObservations.map(e=>JSON.stringify([e.color?.producedName,e.color?.requestedName,e.color?.deliveredName,e.color?.percent,e.color?.requestedKg,e.color?.deliveredGrams])));
   const additiveWarning=additiveObservations.some(e=>e.color?.status==='unknown'||e.softener?.status==='unknown')||colorValues.size>1?'اطلاعات رنگ یا افزودنی ناقص یا میان سوابق متفاوت است؛ برای تصمیم بررسی شود.':'';
-  return {...d,status:'estimate',materialId:last.materialId,materialName:last.materialName,requiredKg:round(Number(d.shortage)*last.gramsPerPiece/1000),shortageKg:null,date:last.date,additives:last.additives||{color:{status:'unknown'},softener:{status:'unknown'}},additiveObservations,additiveWarning};
+  return {...d,status:'estimate',sourceKind:approved.length?'approved-standard':'production-observation',materialId:last.materialId,materialName:last.materialName,requiredKg:round(Number(d.shortage)*last.gramsPerPiece/1000),shortageKg:null,date:last.date,additives:last.additives||{color:{status:'unknown'},softener:{status:'unknown'}},additiveObservations,additiveWarning};
  });
  const hasUnknown=competitorsUncertain||partial.some(r=>r.status==='unknown');
  const pools=new Map();
@@ -94,9 +95,16 @@ export async function readInjectionMaterialEstimates(db,projection,eligibility,r
   const additives={color:{status:colorStatus,requestStatus,deliveryStatus,ratioStatus,name:colorNames.size===1?[...colorNames][0]:null,producedName:row.workflowColor||null,detailsName:detailsColor||null,requestedName:row.colorName||null,deliveredName:delivered||null,code:row.colorCode||null,materialRequestedKg:num(row.materialRequestedKg),percent,requestedKg,deliveredGrams},softener:{status:softenerGrams===null?'unknown':softenerGrams===0?'none':'recorded',grams:softenerGrams}};
   return {...row,gramsPerPiece,additives,baseIdentityValid:Boolean(compatible&&sameMaterial&&row.materialActive===1&&toKg(1,row.unit)!==null)};
  });
+ const approvedRows=(await db.prepare(`SELECT s.id sourceId,s.part_id partId,s.material_id materialId,s.mold_code moldCode,
+  s.grams_per_piece gramsPerPiece,s.effective_date date,c.name materialName,c.base_unit unit,c.is_active materialActive
+  FROM injection_weight_standards s JOIN inventory_catalog c ON c.id=s.material_id
+  WHERE s.revision=(SELECT MAX(n.revision) FROM injection_weight_standards n WHERE n.part_id=s.part_id)`).all()).results;
+ const standards=approvedRows.map(row=>({...row,gramsPerPiece:Number(row.gramsPerPiece),baseIdentityValid:Boolean(
+  row.materialActive===1&&toKg(1,row.unit)!==null&&eligibility.get(row.partId)?.status==='eligible'&&
+  eligibility.get(row.partId)?.molds?.some(m=>m.code===row.moldCode))}));
  const raw=await reservationStock(db,{stockScope:'all-active'}),used=new Map();
  for(const order of projection.orders)for(const allocation of order.allocations||[]){const own=Number(order.ownReservedByItemId?.get(allocation.itemId)||0);used.set(allocation.itemId,(used.get(allocation.itemId)||0)+Math.max(0,Number(allocation.quantity)-own));}
  const stocks=raw.filter(s=>!s.flow_kind||s.flow_kind==='raw').map(s=>({id:s.id,materialId:s.catalog_item_id,unit:s.unit,available:s.available,uncertain:Number(s.current_qty)<0}));
  for(const e of evidence)if(raw.some(s=>!s.catalog_item_id&&s.item_name===e.materialName&&Number(s.current_qty)!==0))stocks.push({id:'unidentified:'+e.materialId,materialId:e.materialId,unit:'',available:0,uncertain:true});
- return estimateInjectionMaterials({demands,evidence,stocks,used,competitorsUncertain:!projection.complete});
+ return estimateInjectionMaterials({demands,evidence,standards,stocks,used,competitorsUncertain:!projection.complete});
 }

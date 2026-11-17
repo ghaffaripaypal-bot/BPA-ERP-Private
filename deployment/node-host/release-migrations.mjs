@@ -51,6 +51,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0131-purchase-receipt-overage',file:'0131_purchase_receipt_overage.sql',mode:'publisher'},
  {id:'0132-injection-return-stock-origins',file:'0132_injection_return_stock_origins.sql',mode:'publisher'},
  {id:'0133-el009-policy',file:'0133_el009_policy.sql',mode:'publisher'},
+ {id:'0134-injection-weight-standards',file:'0134_injection_weight_standards.sql',mode:'publisher'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 async function apply(database,migrations,sqlDirectory=defaultDirectory){

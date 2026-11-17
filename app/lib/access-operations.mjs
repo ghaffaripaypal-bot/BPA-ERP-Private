@@ -16,7 +16,7 @@ export function approvalDescription(scope){return approvalDescriptions[scope]||'
 
 // Each destructive action is mapped to its actual owning scope; no role-name bypass.
 export const apiScopes={
- catalog:'bom','master-definitions':'master-definitions',chat:'chat','cleanroom-material-requests':'cleanroom-requests',
+ catalog:'bom','master-definitions':'master-definitions','injection-weight-standards':'master-definitions',chat:'chat','cleanroom-material-requests':'cleanroom-requests',
  'injection-weekly-plans':'injection-plan','module-records':'module','workflow-records':'forms','production-plans':'plan','production-supply':'work-orders',
  finance:'finance','finance-counterparties':'finance','bank-reconciliation':'finance',payroll:'payroll','payroll-attendance':'payroll','personnel-summary':'payroll',
  'leave-entitlement':'leave','manual-attendance':'leave','qc-inspections':'qc-inspections','qc-product-reports':'qc-inspections','qc-trace-forms':'qc-inspections',
