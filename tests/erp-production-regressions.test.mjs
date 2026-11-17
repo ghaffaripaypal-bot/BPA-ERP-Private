@@ -3,6 +3,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import ts from "typescript";
 import test from "node:test";
+import {mainAccessViews, permissionAllows} from '../app/lib/access-policy.mjs';
 import { STAPLER_STAGES, STAPLER_WIP_ITEMS } from '../app/lib/stapler-pilot.mjs';
 import {importAssemblyFlow} from '../app/lib/assembly-flow.mjs';
 import {applyLegacyModuleColumns} from './helpers/module-runtime-columns.mjs';
@@ -46,10 +47,10 @@ function d1() {
   };
 }
 // Test-only DI for transpiled route modules. No production URLs or credentials.
-globalThis.__erpRegression = { d1, user, permission(action) { if (!allowed || (denyApprove && action === "approve") || (denyInjectionEdit && action === "edit")) throw new Error("ROLE_PERMISSION_DENIED"); } };
+globalThis.__erpRegression = { d1, user, permission(actor,view,action='view') { if (!allowed || (denyApprove && action === "approve") || (denyInjectionEdit && action === "edit") || !permissionAllows(actor,view,action)) throw new Error("ROLE_PERMISSION_DENIED"); } };
 const authUrl = url(`export const requireSessionUser = async () => globalThis.__erpRegression.user;
-export const requireRolePermission = async (_user, _view, action) => globalThis.__erpRegression.permission(action);
-export const hasRolePermission = async () => { try { globalThis.__erpRegression.permission(); return true; } catch { return false; } };
+export const requireRolePermission = async (user, view, action) => globalThis.__erpRegression.permission(user,view,action);
+export const hasRolePermission = async (user,view,action) => { try { globalThis.__erpRegression.permission(user,view,action); return true; } catch { return false; } };
 export const roleAllowsWorkflow = () => true;
 export const canViewManagementReports = () => false;
 export const isProductionManager = () => false;
@@ -78,6 +79,7 @@ async function route(name) {
 async function setup() {
   database = new DatabaseSync(":memory:");
   allowed = true; denyApprove = false; executedSql = [];
+  user.permissions=[...mainAccessViews,'warehouse:out','warehouse:injection'].map(viewId=>({viewId,canView:1,canRecord:1,canEdit:1,canApprove:1,canDelete:1,canExport:1,canPrint:1}));
   for (const file of (await readdir(new URL("drizzle/", root))).filter(name => /^\d{4}_.+\.sql$/.test(name)).sort()) database.exec(await readFile(new URL(`drizzle/${file}`, root), "utf8"));
   database.prepare("INSERT INTO products (id,code,name,family,variant) VALUES (?,?,?,?,?)").run("P-CLIP", "TEST-CLIP", "هموکلیپس Large", "هموکلیپس", "Large");
   database.prepare("INSERT INTO bom_revisions (id,product_id,revision_no,status) VALUES (?,?,1,'active')").run("B-CLIP", "P-CLIP");
@@ -261,6 +263,33 @@ test('daily output saves against the selected order without hidden CR consumptio
     const reopened=await(await wf.GET(new Request('http://test.invalid'))).json();assert.equal(reopened.records[0].totalCount,10);
     allowed=false;assert.equal((await progress.GET(new Request('http://test.invalid'))).status,403);
   } finally{allowed=true;database.close();}
+});
+
+test('QC and monthly report require their own explicit scope and action without writes',async()=>{
+  await setup();const previous={...user};
+  try{
+    user.roleTitle='مسئول QC';
+    const qc=await route('qc-inspections');
+    const monthly=await route('monthly-closing');
+    const changes=()=>database.prepare('SELECT total_changes() AS n').get().n;
+    user.permissions=[];
+    let before=changes();
+    assert.equal((await qc.GET(new Request('http://test.invalid'))).status,403,'QC view grant is required');
+    assert.equal((await post(qc,{action:'inspect-entity'})).status,403,'QC view grant is required for recording');
+    assert.equal(changes(),before);
+    user.permissions=[{viewId:'qc-inspections',canView:0,canRecord:1}];
+    before=changes();
+    assert.equal((await post(qc,{action:'inspect-entity'})).status,403,'record without QC view must be denied');
+    assert.equal(changes(),before);
+    user.permissions=[{viewId:'qc-inspections',canView:1,canRecord:0}];
+    before=changes();
+    assert.equal((await post(qc,{action:'inspect-entity'})).status,403,'QC record grant is required');
+    assert.equal(changes(),before);
+    user.permissions=[{viewId:'plan',canView:1},{viewId:'plan:monthly',canView:1}];
+    before=changes();
+    assert.equal((await monthly.GET(new Request('http://test.invalid?month=1405%2F06'))).status,403,'monthly closing view grant is required separately');
+    assert.equal(changes(),before);
+  }finally{Object.assign(user,previous);database.close();}
 });
 
 test('QC Excel import is a candidate; entity inspection persists independent visit results and authoritative masters', async()=>{
@@ -458,7 +487,7 @@ test('stapler packaging records consume parts once and wait for a production dec
     const monthly=await route('monthly-closing');
     const monthlyRequest=()=>new Request('http://test.invalid?month='+encodeURIComponent('شهریور 1405'));
     assert.equal((await monthly.GET(monthlyRequest())).status,403,'no monthly-plan grant must deny the report');
-    user.permissions=[{viewId:'plan',canView:1},{viewId:'plan:monthly',canView:1}];
+    user.permissions.push({viewId:'plan:monthly',canView:1});
     const monthlyResponse=await monthly.GET(monthlyRequest());
     assert.equal(monthlyResponse.status,200,await monthlyResponse.clone().text());
     const report=await monthlyResponse.json();
@@ -1316,10 +1345,10 @@ test('stapler module edits compensate real inputs and WIP without duplicate net 
   const monthlyApi=await route('monthly-closing');
   const monthlyRequest=()=>new Request('http://test.invalid?month='+encodeURIComponent('شهریور 1405'));
   assert.equal((await monthlyApi.GET(monthlyRequest())).status,403,'monthly reports require the explicit grant');
-  user.permissions=[{viewId:'plan',canView:1},{viewId:'plan:monthly',canView:1}];
+  user.permissions.push({viewId:'plan:monthly',canView:1});
   const monthlyResponse=await monthlyApi.GET(monthlyRequest());
   assert.equal(monthlyResponse.status,200,await monthlyResponse.clone().text());
-  const monthly=await monthlyResponse.json();delete user.permissions;
+  const monthly=await monthlyResponse.json();user.permissions=user.permissions.filter(row=>row.viewId!=='plan:monthly');
   assert.equal(monthly.report.materials.find(row=>row.itemName===stage.inputs[0].name).quantity,300,'monthly report uses net corrected consumption');
   const lot=database.prepare("SELECT lot_number FROM inventory_items WHERE catalog_item_id='CAT-WIP-STP-PUSHER'").get().lot_number;
   const traceResponse=await(await route('lot-traceability')).GET(new Request('http://test.invalid?lot='+encodeURIComponent(lot)));assert.equal(traceResponse.status,200,await traceResponse.clone().text());const trace=await traceResponse.json();assert.equal(trace.trace.inputs.assemblyParts.find(row=>row.itemName===stage.inputs[0].name).quantity,300);
