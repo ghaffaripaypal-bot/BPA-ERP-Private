@@ -17,7 +17,7 @@ const catalogItems=[{id:'cat',code:'REAL-CODE',name:'قطعه آزمون',baseUn
 const request={id:'req',requestNo:'MR-TEST',requestDate:'1405/07/30',machineCode:'M',moldCode:'MOLD',partName:'قطعه',materialItemId:'material',materialName:'مواد آزمون',materialLot:'MAT-LOT',requestedKg:5,approvedKg:5,deliveredKg:0,consumedKg:0,colorName:'رنگ درخواستی',colorWeightKg:0.8,colorPercent:0,dryingTemperature:0,dryingDurationMinutes:0,status:'approved'};
 const history={...request,id:'old',requestNo:'MR-OLD',status:'delivered',deliveredKg:3,deliveredColorGrams:null};
 const returnSource={...history,deliveredKg:query.has('low-stock')?.21:history.deliveredKg,deliveryOriginalKg:3,materialCatalogItemId:'SYN-CAT',materialWarehouseValid:1};
-let returnDeclarations=[{id:'SYN-REPORT',workDate:'1405/08/17',materialName:'مواد آزمون',reportedBy:'اپراتور آزمون',catalogItemId:'SYN-CAT',kg:.25}];
+let returnDeclarations=[{id:'SYN-REPORT',workDate:'1405/08/17',materialName:'مواد آزمون',reportedBy:'اپراتور آزمون',catalogItemId:'SYN-CAT',kg:.25,requiresUnknownLot:query.has('marked')}];
 const materials=[{id:'material',itemName:'مواد آزمون',lotNumber:'MAT-LOT',unit:'کیلوگرم',currentQty:50},{id:'color',itemName:'رنگ واقعی',lotNumber:'COLOR-LOT',unit:'گرم',currentQty:500}];
 const calls:{url:string;method:string;payload?:any;key?:string}[]=[];(window as any).__warehouseCalls=calls;
 let deliveryCount=0,mrpCount=0;

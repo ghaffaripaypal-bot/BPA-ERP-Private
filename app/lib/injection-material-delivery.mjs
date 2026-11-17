@@ -1,3 +1,5 @@
+import {compareExactQuantity,exactQuantityDifference} from './purchase-receipts.mjs';
+
 const invalid=message=>{throw Error('INJECTION_INPUT:'+message);};
 export function shiftMass(value,exponent){const [base,power='0']=String(value).split('e');return Number(`${base}e${Number(power)+exponent}`);}
 export function deliveryAmount(value,label){
@@ -23,18 +25,34 @@ export async function deliverInjectionMaterial(d1,current,payload,user,key){
   if(key&&key===current.deliveryRequestKey&&user.id===current.deliveryUserId&&kg===Number(current.deliveryOriginalKg)&&grams===current.deliveredColorGrams&&colorId===current.deliveredColorItemId)return true;
   throw Error('INJECTION_DELIVERY_CONFLICT');
  }
+ const hasReturnOrigins=Boolean(await d1.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='injection_return_stock_origins'").first());
  const readStock=id=>d1.prepare(`SELECT i.id,i.item_name as itemName,i.lot_number as lotNumber,i.current_qty as currentQty,i.warehouse_id as warehouseId,i.unit
+ ${hasReturnOrigins?', (SELECT return_audit_id FROM injection_return_stock_origins o WHERE o.item_id=i.id) AS returnOriginId':''}
  FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id WHERE i.id=? AND w.code='WH-RAW' AND w.is_active=1`).bind(id).first();
  const material=await readStock(current.materialItemId),color=grams>0?await readStock(colorId):null;
  if(!material||(grams>0&&!color))invalid('موجودی فعال مواد یا رنگ در انبار مواد اولیه پیدا نشد.');
  const rows=[{stock:material,quantity:stockQuantity(shiftMass(kg,3),material.unit),label:'تحویل مواد برای برنامه تزریق'}];
  if(color)rows.push({stock:color,quantity:stockQuantity(grams,color.unit),label:'تحویل رنگ برای برنامه تزریق'});
- for(const r of rows)if(r.quantity>Number(r.stock.currentQty))invalid('موجودی مواد یا رنگ برای تحویل کافی نیست.');
+ const exactBalances=new Map();
+ for(const {stock,quantity} of rows){
+  if(quantity>Number(stock.currentQty))invalid('موجودی مواد یا رنگ برای تحویل کافی نیست.');
+  if(!stock.returnOriginId)continue;
+  if(!Number.isFinite(stock.currentQty)||stock.lotNumber!==''||quantity<=0)invalid('هویت یا موجودی برگشتیِ این ردیف معتبر نیست.');
+  const exact=exactQuantityDifference(stock.currentQty,quantity),next=Number(exact);
+  if(next>=stock.currentQty||compareExactQuantity(next,exact)!==0)invalid('کسر وزن تحویل از موجودی برگشتی با این دقت قابل ثبت نیست.');
+  exactBalances.set(stock.id,next);
+ }
  const statements=[d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_material_requests WHERE id=? AND status='approved' AND material_item_id=? AND approved_kg>=?) THEN 1 ELSE json('INJECTION_DELIVERY_CONFLICT') END`).bind(current.id,current.materialItemId,kg)];
  for(const {stock,quantity} of rows)statements.push(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id WHERE i.id=? AND i.current_qty>=? AND i.unit=? AND i.warehouse_id=? AND i.item_name=? AND i.lot_number=? AND w.code='WH-RAW' AND w.is_active=1) THEN 1 ELSE json('INJECTION_DELIVERY_CONFLICT') END`).bind(stock.id,quantity,stock.unit,stock.warehouseId,stock.itemName,stock.lotNumber));
+ for(const {stock} of rows)if(exactBalances.has(stock.id)){
+  statements.push(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_items i JOIN injection_return_stock_origins o ON o.item_id=i.id
+   WHERE i.id=? AND i.current_qty=? AND o.return_audit_id=?) THEN 1 ELSE json('INJECTION_DELIVERY_CONFLICT') END`).bind(stock.id,stock.currentQty,stock.returnOriginId));
+ }
  statements.push(d1.prepare(`UPDATE injection_material_requests SET delivered_kg=?,delivery_original_kg=?,delivered_color_grams=?,delivered_color_item_id=?,delivered_color_name=?,delivered_color_lot=?,delivery_request_key=?,delivery_user_id=?,status='delivered',delivered_by_name=?,delivered_at=CURRENT_TIMESTAMP WHERE id=? AND status='approved'`).bind(kg,kg,grams,colorId,color?.itemName??'',color?.lotNumber??'',key,user.id,user.displayName,current.id));
  for(const {stock,quantity,label} of rows){
-  statements.push(d1.prepare('UPDATE inventory_items SET current_qty=current_qty-?,last_movement_at=? WHERE id=?').bind(quantity,current.requestDate,stock.id));
+  const exact=exactBalances.get(stock.id);
+  statements.push(d1.prepare(exact===undefined?'UPDATE inventory_items SET current_qty=current_qty-?,last_movement_at=? WHERE id=?':
+   'UPDATE inventory_items SET current_qty=?,last_movement_at=? WHERE id=?').bind(exact??quantity,current.requestDate,stock.id));
   statements.push(d1.prepare(`INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,requester_name,deliverer_name,keeper_name,reference_no,notes,created_by_user_id,created_by_name) VALUES(?,'out',?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(`MOV-${crypto.randomUUID()}`,stock.warehouseId,stock.id,stock.itemName,stock.unit,quantity,stock.lotNumber,current.requestDate,current.requestedByName,user.displayName,user.displayName,current.requestNo,label,user.id,user.displayName));
  }
  await d1.batch(statements);return false;

@@ -74,13 +74,19 @@ async function prepareReturnOrigins(d1,target,current,allowed){
     reportIds.add(receipt.entity_id);
     for(const line of detail.settlements)requestIds.add(line.requestId);
   }
+  for(const row of current.data.injection_material_requests||[]){
+    if(retainedItems.has(row.material_item_id))requestIds.add(row.id);
+  }
+  for(const row of current.data.workflow_records||[]){
+    if(requestIds.has(row.injection_material_request_id))reportIds.add(row.id);
+  }
   const checks={
     inventory_items:row=>retainedItems.has(row.id),
     inventory_movements:row=>retainedItems.has(row.item_id)||receiptIds.has(row.reference_no),
-    injection_material_requests:row=>requestIds.has(row.id),
-    workflow_records:row=>reportIds.has(row.id),
+    injection_material_requests:row=>requestIds.has(row.id)||retainedItems.has(row.material_item_id),
+    workflow_records:row=>reportIds.has(row.id)||requestIds.has(row.injection_material_request_id),
     record_operation_details:row=>reportIds.has(row.record_id),
-    operation_requests:row=>row.scope==='injection-material:confirm-report-return'&&reportIds.has(row.entity_id),
+    operation_requests:row=>reportIds.has(row.entity_id),
   };
   for(const [name,match] of Object.entries(checks)){
     if(!allowed.includes(name))continue;

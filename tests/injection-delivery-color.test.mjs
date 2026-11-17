@@ -254,11 +254,35 @@ test('unlotted aggregate injection return makes one physical receipt and books t
  const origin=db.prepare('SELECT item_id,return_audit_id FROM injection_return_stock_origins').get();
  assert.equal(origin.item_id,move[0].item_id);
  assert.throws(()=>db.prepare("UPDATE inventory_items SET lot_number='FAKE' WHERE id=?").run(origin.item_id),/INJECTION_RETURN_PHYSICAL_IDENTITY/);
+ db.prepare(`INSERT INTO injection_material_requests(id,request_no,request_date,machine_code,material_item_id,material_name,material_lot,requested_kg,approved_kg,status,requested_by_user_id,requested_by_name)
+ VALUES('tiny','TINY','1405/08/17','M',?,'مواد','',1,1,'approved','u','متقاضی')`).run(origin.item_id);
+ const itemBefore=qty(origin.item_id);
+ assert.equal((await post(api,{...payload,id:'tiny',deliveredKg:'0.000000000000000001',deliveredColorGrams:0,colorItemId:''},crypto.randomUUID())).status,400);
+ assert.equal(qty(origin.item_id),itemBefore);
+ assert.equal(db.prepare("SELECT status FROM injection_material_requests WHERE id='tiny'").get().status,'approved');
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM inventory_movements WHERE reference_no='TINY'").get().n,0);
+ beforeBatch=()=>db.prepare('UPDATE inventory_items SET current_qty=current_qty+1 WHERE id=?').run(origin.item_id);
+ assert.equal((await post(api,{...payload,id:'tiny',deliveredKg:1,deliveredColorGrams:0,colorItemId:''},crypto.randomUUID())).status,409);
+ assert.equal(qty(origin.item_id),itemBefore+1);
+ assert.equal(db.prepare("SELECT status FROM injection_material_requests WHERE id='tiny'").get().status,'approved');
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM inventory_movements WHERE reference_no='TINY'").get().n,0);
  const audit=JSON.parse(db.prepare('SELECT after_data FROM audit_events WHERE id=?').get(origin.return_audit_id).after_data);
  assert.equal(audit.physicalLotStatus,'unknown');
  assert.equal(audit.physicalStockItemId,origin.item_id);
  assert.deepEqual(audit.settlements.map(line=>[line.requestId,line.bookKg]),[['req',2],['req-b',1]]);
  assert.equal(db.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').get('REPORT').details_json,before);
+ db.prepare(`INSERT INTO injection_material_requests(id,request_no,request_date,machine_code,material_item_id,material_name,material_lot,requested_kg,approved_kg,status,requested_by_user_id,requested_by_name,delivered_kg,delivery_original_kg,delivered_at)
+ VALUES('reissued','REISSUED','1405/08/17','M',?,'مواد','',1,1,'delivered','u','متقاضی',1,1,'2026-11-05 10:00:00')`).run(origin.item_id);
+ db.exec(`INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,product_name,work_date,material_name,injection_material_request_id,created_by_user_id,created_by_name)
+ VALUES('REISSUED-REPORT','injection','','','','قطعه','1405/08/17','مواد','reissued','operator','اپراتور');
+ INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES('REISSUED-REPORT','production','{"injection":{"returnedMaterialKg":0.5,"returnDeclarationVersion":1,"returnMaterialCatalogId":"C"}}');`);
+ const again={action:'confirm-report-return',reportId:'REISSUED-REPORT',returnedKg:0.5};
+ assert.equal((await post(api,{...again,materialRequestId:'req-b'},crypto.randomUUID())).status,409);
+ const q=await api.GET(new Request('http://test/api'));
+ assert.equal((await q.json()).returnDeclarations.find(row=>row.id==='REISSUED-REPORT').requiresUnknownLot,true);
+ assert.equal((await post(api,{...again,returnMode:'unknown-lot'},crypto.randomUUID())).status,201);
+ assert.equal(db.prepare("SELECT delivered_kg FROM injection_material_requests WHERE id='req-b'").get().delivered_kg,1);
+ assert.equal(db.prepare("SELECT delivered_kg FROM injection_material_requests WHERE id='reissued'").get().delivered_kg,0.5);
 });
 test('aggregate injection return cannot settle against a different linked program for the same material',async()=>{
  const api=await setupPooledReportReturn();

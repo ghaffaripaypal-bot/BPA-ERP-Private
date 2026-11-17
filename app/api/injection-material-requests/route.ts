@@ -60,7 +60,7 @@ async function data(d1: D1Database,user: SessionUser) {
     (async()=>await hasRolePermission(user,'warehouse','approve')&&await hasRolePermission(user,'warehouse:injection','approve')&&await rawCustody(d1,user,'approve'))(),
     (async()=>await hasRolePermission(user,'warehouse','edit')&&await hasRolePermission(user,'warehouse:injection','edit')&&await rawCustody(d1,user,'edit'))(),
   ]);
-  return { requests: requests.results, materials: materials.results,programOptions:programs.results,...await injectionOutputOptions(d1),returnDeclarations:canApprove?await injectionReturnDeclarations(d1):[],capabilities:{canCreate,canApprove,canReturn} };
+  return { requests: requests.results, materials: materials.results,programOptions:programs.results,...await injectionOutputOptions(d1),returnDeclarations:canApprove?await injectionReturnDeclarations(d1,includeOrigins):[],capabilities:{canCreate,canApprove,canReturn} };
 }
 
 function value(payload: Record<string, unknown>, key: string) { return String(payload[key] ?? "").trim(); }
