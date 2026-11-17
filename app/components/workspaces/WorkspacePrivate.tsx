@@ -821,7 +821,7 @@ export function calculateMaterialNeeds(
     for (const line of lines.filter(
       (item) => item.bomRevisionId === revision.id,
     )) {
-      const checked = safeBomAmount(line, catalogItems);
+      const checked = safeBomAmount({...line,productName:plan.productName}, catalogItems);
       if (!checked.valid){if(line.catalogItemId)invalidCatalogIds.add(line.catalogItemId);issues.push({lineId:line.id,itemName:line.itemName,reason:checked.reason});continue;}
       if(!checked.amount)continue;
       const perUnit = checked.amount;

@@ -1,1 +1,1 @@
-export function safeBomAmount(line:{quantity:string;unit:string;catalogItemId?:string},catalogItems?:Array<{id:string;baseUnit:string}>):{valid:boolean;amount:number;reason:string};
+export function safeBomAmount(line:{quantity:string;unit:string;catalogItemId?:string;bomAuthoring?:boolean;el009LinePolicy?:string;el009Policy?:string;productName?:string;productCode?:string},catalogItems?:Array<{id:string;baseUnit:string;code?:string}>):{valid:boolean;amount:number;reason:string};

@@ -59,7 +59,7 @@ export async function supplyForOrder(db,value,supplyOptions={}){
  const catalog=cache?(cache.catalog??=await all(db,'SELECT id,code,name,base_unit baseUnit FROM inventory_catalog WHERE is_active=1')):await all(db,'SELECT id,code,name,base_unit baseUnit FROM inventory_catalog WHERE is_active=1');
  const linked=cache?(cache.bomLinked??=(await all(db,'PRAGMA table_info(bom_lines)')).some(c=>c.name==='catalog_item_id')):(await all(db,'PRAGMA table_info(bom_lines)')).some(c=>c.name==='catalog_item_id');
  const bomKey=order.bomRevisionId+'|'+(linked?1:0);
- const source=cache?.bomLines.has(bomKey)?cache.bomLines.get(bomKey):(await all(db,`SELECT id,bom_revision_id bomRevisionId,section,item_name itemName,item_code itemCode,${linked?'catalog_item_id':"''"} catalogItemId,quantity,unit,notes FROM bom_lines WHERE bom_revision_id=? ORDER BY id`,order.bomRevisionId));
+ const source=cache?.bomLines.has(bomKey)?cache.bomLines.get(bomKey):(await all(db,`SELECT b.id,b.bom_revision_id bomRevisionId,b.section,b.item_name itemName,b.item_code itemCode,${linked?'b.catalog_item_id':"''"} catalogItemId,b.quantity,b.unit,b.notes,p.policy el009LinePolicy FROM bom_lines b LEFT JOIN el009_line_policy p ON p.line_id=b.id WHERE b.bom_revision_id=? ORDER BY b.id`,order.bomRevisionId));
  if(cache&&!cache.bomLines.has(bomKey))cache.bomLines.set(bomKey,source);
  const revision=cache?.bomRevisionNo.has(order.bomRevisionId)?cache.bomRevisionNo.get(order.bomRevisionId):await db.prepare('SELECT revision_no FROM bom_revisions WHERE id=?').bind(order.bomRevisionId).first();
  if(cache&&!cache.bomRevisionNo.has(order.bomRevisionId))cache.bomRevisionNo.set(order.bomRevisionId,revision);
@@ -199,6 +199,10 @@ export async function reserveOrderStatements(db,value,user,{revisionDelta=0}={})
  const p=await supplyForOrder(db,value);if(p.status!=='released')throw Error('فقط دستور باز قابل رزرو است.');
  const isNew=typeof value==='object'&&!await db.prepare('SELECT id FROM production_orders WHERE id=?').bind(p.id).first();
  const statements=[db.prepare("SELECT CASE WHEN (SELECT revision FROM production_supply_revision WHERE id=1)=? AND EXISTS(SELECT 1 FROM production_orders WHERE id=? AND bom_revision_id=? AND status='released') THEN 1 ELSE json('PRODUCTION_RESERVATION_CONFLICT') END").bind(p.readRevision+(isNew?1:0)+revisionDelta,p.id,p.bomRevisionId),...await releaseOrderStatements(db,p.id,user,'بازمحاسبهٔ رزرو دستور',false)];
+ for(const line of p.lines.filter(line=>String(line.itemCode||'').toUpperCase()==='EL009'))for(const lineId of line.lineIds){
+  const policy=await db.prepare('SELECT policy FROM el009_line_policy WHERE line_id=?').bind(lineId).first();if(!policy)throw Error('PRODUCTION_RESERVATION_CONFLICT');
+  statements.unshift(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM el009_line_policy WHERE line_id=? AND policy=?) THEN 1 ELSE json('PRODUCTION_RESERVATION_CONFLICT') END").bind(lineId,policy.policy));
+ }
  for(const a of p.allocations){statements.push(db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_items i WHERE i.id=? AND i.unit=? AND i.catalog_item_id=? AND i.current_qty-COALESCE((SELECT SUM(MAX(0,r.quantity-r.fulfilled_qty)) FROM production_stock_allocations pa JOIN stock_reservations r ON r.id=pa.reservation_id WHERE pa.item_id=i.id AND r.status='active'),0)>=?-0.0000001) THEN 1 ELSE json('PRODUCTION_RESERVATION_CONFLICT') END`).bind(a.itemId,a.unit,a.catalogItemId||'',a.quantity),...insertHold(db,p,user,a));}
  statements.push(audit(db,user,'reserve_order',p.id,'رزرو دستور؛ موجودی فیزیکی تغییر نکرد',p));return{statements,projection:p};
 }

@@ -542,7 +542,7 @@ export function BomView({
           required: true,
           validate: (value, values) => {
             if (!linkedCatalogItem) return bomQuantityIssue(value, values.unit || "");
-            const amount = safeBomAmount({...line,quantity:value,unit:values.unit},[linkedCatalogItem]);
+            const amount = safeBomAmount({...line,quantity:value,unit:values.unit,bomAuthoring:true},[linkedCatalogItem]);
             return amount.valid && Number.isFinite(amount.amount) && amount.amount > 0
               ? "" : `مقدار مصرف باید معتبر، متناهی و بزرگ‌تر از صفر باشد. ${amount.reason}`;
           },

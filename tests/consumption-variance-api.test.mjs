@@ -11,7 +11,8 @@ function fixture(){
  db.exec(`CREATE TABLE production_plans(id TEXT,plan_month TEXT);
  CREATE TABLE production_orders(id TEXT,order_code TEXT,plan_id TEXT,product_name TEXT,bom_revision_id TEXT,bom_revision_no INT,work_date TEXT,target_count INT,responsible_name TEXT,status TEXT,created_at TEXT);
  CREATE TABLE workflow_records(id TEXT,form_type TEXT,work_order_code TEXT,total_count INT,accepted_count INT,repaired_count INT,scrap_count INT,result TEXT);
- CREATE TABLE bom_lines(id TEXT,section TEXT,item_name TEXT,item_code TEXT,quantity TEXT,unit TEXT,bom_revision_id TEXT);
+ CREATE TABLE bom_lines(id TEXT,section TEXT,item_name TEXT,item_code TEXT,quantity TEXT,unit TEXT,bom_revision_id TEXT,catalog_item_id TEXT DEFAULT '',notes TEXT DEFAULT '');
+ CREATE TABLE inventory_catalog(id TEXT,code TEXT,base_unit TEXT);CREATE TABLE el009_line_policy(line_id TEXT,policy TEXT);CREATE TABLE el009_order_policy(order_id TEXT,policy TEXT);CREATE TABLE el009_policy_cutover(id TEXT,applied_at TEXT);
  CREATE TABLE assembly_consumptions(item_name TEXT,unit TEXT,quantity REAL,request_line_id TEXT,production_order_id TEXT);
  CREATE TABLE cleanroom_material_request_lines(id TEXT,bom_line_id TEXT);
  CREATE TABLE packaging_batches(id TEXT,packed_qty INT,scrap_qty INT,source_workflow_record_id TEXT);
@@ -20,7 +21,7 @@ function fixture(){
  insert('empty','WO-EMPTY','1405/08/05');insert('accepted','WO-ACCEPTED','1405/08/04');insert('packed','WO-PACKED','1405/08/03');
  db.exec(`INSERT INTO workflow_records VALUES('W1','production','WO-ACCEPTED',12,8,2,2,'passed'),('W2','production','WO-PACKED',0,0,0,0,'passed');
  INSERT INTO packaging_batches VALUES('PK',7,1,'W2');
- INSERT INTO bom_lines VALUES('L','مونتاژ','قطعه','PART','2','عدد','B');`);
+ INSERT INTO bom_lines(id,section,item_name,item_code,quantity,unit,bom_revision_id) VALUES('L','مونتاژ','قطعه','PART','2','عدد','B');`);
  let signedIn=true,allowed=true,reads=0;
  const adapter={prepare(sql){assert.match(sql,/^SELECT /);reads++;const statement=db.prepare(sql);const run=args=>({all:async()=>({results:statement.all(...args)}),first:async()=>statement.get(...args)});return {...run([]),bind:(...args)=>run(args)};}};
  const module={exports:{}};
@@ -33,6 +34,14 @@ function fixture(){
 }
 test('variance defaults to latest actual output instead of newest empty order and reports output on every option',async()=>{
  const f=fixture();try{const {status,data}=await f.get('');assert.equal(status,200);assert.equal(data.selectedId,'accepted');assert.equal(data.report.summary.accepted,10);assert.equal(data.orders.find(o=>o.id==='accepted').acceptedQty,10);assert.equal(data.orders.find(o=>o.id==='packed').packedQty,7);assert.equal(data.orders.find(o=>o.id==='empty').acceptedQty,0);}finally{f.db.close();}
+});
+test('EL009 variance uses a proven current policy and marks mixed old/new activity unknown',async()=>{
+ const f=fixture();try{
+  f.db.exec("ALTER TABLE assembly_consumptions ADD COLUMN created_at TEXT;ALTER TABLE packaging_consumptions ADD COLUMN created_at TEXT;ALTER TABLE workflow_records ADD COLUMN created_at TEXT;ALTER TABLE packaging_batches ADD COLUMN created_at TEXT;INSERT INTO inventory_catalog VALUES('C','EL009','رول');INSERT INTO bom_lines(id,section,item_name,item_code,quantity,unit,bom_revision_id,catalog_item_id,notes) VALUES('EL','بسته‌بندی','لیبل','EL009','1','عدد','B','C','');INSERT INTO el009_line_policy VALUES('EL','owner-500-v1');INSERT INTO el009_order_policy VALUES('accepted','owner-500-v1');INSERT INTO el009_policy_cutover VALUES('owner-500-v1','2026-11-17 12:00:00');INSERT INTO packaging_batches VALUES('PK2',10,0,'W1','2026-11-17 12:01:00');INSERT INTO packaging_consumptions VALUES('EL','لیبل','رول',0.02,'PK2','2026-11-17 12:01:00')");
+  let row=(await f.get('?orderId=accepted')).data.report.rows.find(x=>x.bomLineId==='EL');assert.equal(row.standardQty,0.02);assert.equal(row.varianceQty,0);assert.equal(row.unit,'رول');
+  f.db.exec("UPDATE el009_order_policy SET policy='legacy-v1' WHERE order_id='accepted'");row=(await f.get('?orderId=accepted')).data.report.rows.find(x=>x.bomLineId==='EL');assert.equal(row.status,'unconfigured');assert.equal(row.standardQty,null);assert.equal(row.varianceQty,null);assert.match(row.quantityError,/قابل اثبات نیست/);
+  f.db.exec("DELETE FROM packaging_consumptions WHERE bom_line_id='EL'");row=(await f.get('?orderId=accepted')).data.report.rows.find(x=>x.bomLineId==='EL');assert.equal(row.standardQty,null,'post-cutover output is unknown even without a label movement');
+ }finally{f.db.close();}
 });
 test('packed output alone is eligible, while no output returns an explicit empty state',async()=>{
  const f=fixture();try{f.db.exec("DELETE FROM workflow_records WHERE id='W1'");assert.equal((await f.get('')).data.selectedId,'packed');f.db.exec('DELETE FROM packaging_batches');const {data}=await f.get('');assert.equal(data.selectedId,'');assert.equal(data.report,null);assert.equal(data.orders.length,3);}finally{f.db.close();}

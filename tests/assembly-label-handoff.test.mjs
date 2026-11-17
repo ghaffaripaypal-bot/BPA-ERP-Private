@@ -51,7 +51,7 @@ test('existing authenticity BOM quantity wins without a duplicate or a C-to-J su
 test('marked label quantities use chosen BOM and existing approved stock-unit conversion, never the client count', () => {
   assert.equal(typeof handoff.calculateHandoffLabelQuantity, 'function');
   const catalogs = [{ id: 'C8', code: 'EL009', baseUnit: 'رول' }, { id: 'C4', code: 'EL012', baseUnit: 'رول' }, { id: 'CA', code: 'EL004', baseUnit: 'عدد' }];
-  assert.equal(handoff.calculateHandoffLabelQuantity({ ...line('L8', 'لیبل محصول', 'EL009', '1.175'), catalogItemId: 'C8' }, 13, catalogs, source.productName).quantity, 0.026);
+  assert.equal(handoff.calculateHandoffLabelQuantity({ ...line('L8', 'لیبل محصول', 'EL009', '1.175'), catalogItemId: 'C8',el009LinePolicy:'owner-500-v1' }, 13, catalogs, source.productName).quantity, 0.026);
   assert.equal(handoff.calculateHandoffLabelQuantity({ ...line('L4', 'لیبل چهار تکه', 'EL012'), catalogItemId: 'C4' }, 13, catalogs, source.productName).unit, 'رول');
   assert.equal(handoff.calculateHandoffLabelQuantity({ ...line('AUTH', 'Cلیبل اصالت استپلر', 'EL004', '2'), catalogItemId: 'CA' }, 13, catalogs, source.productName).quantity, 26);
   assert.throws(() => handoff.calculateHandoffLabelQuantity(line('BAD', 'لیبل', '', ''), 13), /ضریب|مقدار/);

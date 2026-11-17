@@ -6,7 +6,7 @@ import {productionEntryAvailability} from '../app/lib/production-entry-availabil
 import {bomReadiness} from '../app/lib/definition-readiness.mjs';
 import {readyCanonicalName,isReadyAuthenticityLine} from '../app/lib/ready-product-identity.mjs';
 const catalog=[{id:'bulk',code:'PA-BF-18',name:'فورسپس سایز ۱۸',baseUnit:'عدد',isActive:1},{id:'label',code:'EL009',name:'لیبل جعبه',baseUnit:'رول',isActive:1},{id:'box',code:'EP049',name:'جعبه فورسپس',baseUnit:'عدد',isActive:1},{id:'roll',code:'EP002',name:'رول بسته‌بندی',baseUnit:'رول',isActive:1},{id:'weight',code:'REAL-W',name:'ماده وزن‌دار',baseUnit:'کیلوگرم',isActive:1}];
-const line=(id,catalogId,quantity,unit='')=>{const c=catalog.find(c=>c.id===catalogId);return{id,catalogItemId:catalogId,itemCode:c?.code||'',itemName:c?.name||'',quantity,unit:unit||c?.baseUnit,section:'بسته‌بندی',notes:''};};
+const line=(id,catalogId,quantity,unit='')=>{const c=catalog.find(c=>c.id===catalogId);return{id,catalogItemId:catalogId,itemCode:c?.code||'',itemName:c?.name||'',quantity,unit:unit||c?.baseUnit,section:'بسته‌بندی',notes:'',el009LinePolicy:'owner-500-v1'};};
 const bom=(lines)=>({id:'R',revisionNo:3,productCode:'PA-BF-18',productActive:true,status:'active',bulkCatalogItemId:'bulk',lines});
 test('selected BOM amounts drive every line, preserve distinct code purposes and round each base-unit line',()=>{
  const b=bom([line('SOURCE','bulk','1'),line('L1','label','1/10','عدد'),line('L2','label','1/100','عدد'),line('BOX','box','1/10'),line('ROLL','roll','0.30/200'),line('WEIGHT','weight','2','گرم')]);

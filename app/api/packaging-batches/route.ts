@@ -224,17 +224,17 @@ export async function POST(request: Request) {
     if (returnedToAssemblyQty > 0 && !assemblyWarehouse) return Response.json({error:"انبار مونتاژ فعال برای دریافت مرجوعی تعریف نشده است."},{status:400});
     const bomColumns = await d1.prepare("PRAGMA table_info(bom_lines)").all<{name:string}>();
     const catalogColumn = bomColumns.results.some(row=>row.name==='catalog_item_id') ? 'catalog_item_id' : "''";
-    const bomLines = await d1.prepare(`SELECT id, bom_revision_id as bomRevisionId, section, item_name as itemName, item_code as itemCode, ${catalogColumn} as catalogItemId, quantity, unit, notes FROM bom_lines WHERE bom_revision_id = ?`).bind(source.bomRevisionId).all<{ id: string; bomRevisionId:string; section: string; itemName: string; itemCode: string; catalogItemId: string; quantity: string; unit: string }>();
+    const bomLines = await d1.prepare(`SELECT b.id, b.bom_revision_id as bomRevisionId, b.section, b.item_name as itemName, b.item_code as itemCode, ${catalogColumn==='catalog_item_id'?'b.catalog_item_id':catalogColumn} as catalogItemId, b.quantity, b.unit, b.notes, lp.policy as el009LinePolicy FROM bom_lines b LEFT JOIN el009_line_policy lp ON lp.line_id=b.id WHERE b.bom_revision_id = ?`).bind(source.bomRevisionId).all<{ id: string; bomRevisionId:string; section: string; itemName: string; itemCode: string; catalogItemId: string; quantity: string; unit: string }>();
     const split=splitPhysicalPackaging(bomLines.results.filter(isDaneshDeferredLine));
     if(!split.carton.some(line=>packagingMaterialKind(line)==='carton'))return Response.json({error:'ردیف واقعی کارتن در BOM این محصول مشخص نیست؛ مرجع محصول را پیش از مصرف تکمیل کنید.'},{status:409});
-    const effectiveBomLines: Array<{id:string;section:string;itemName:string;itemCode:string;catalogItemId:string;quantity:string;unit:string;allowedCatalogIds?:string[];ruleSource?:string}>=split.product;
+    const effectiveBomLines: Array<{id:string;section:string;itemName:string;itemCode:string;catalogItemId:string;quantity:string;unit:string;el009LinePolicy?:string;allowedCatalogIds?:string[];ruleSource?:string}>=split.product;
     const requiredPackagingLines = effectiveBomLines;
     if (!requiredPackagingLines.length) return Response.json({ error: "برای BOM این محصول هیچ قلم بسته‌بندی تعریف نشده است." }, { status: 400 });
     const calculated = calculatePackagingConsumption(requiredPackagingLines, packedQty);
     const handoffCatalog=true?await d1.prepare('SELECT id,code,name,base_unit as baseUnit,is_active as isActive FROM inventory_catalog WHERE is_active=1').all<{id:string;code:string;baseUnit:string}>():{results:[]};
     try{split.carton=validateDeferredPackagingLines(split.carton,packedQty,handoffCatalog.results,source.productName);}catch(error){return Response.json({error:error instanceof Error?error.message:'تعریف مرحله کارتن معتبر نیست.'},{status:409});}
     const bomById = new Map(effectiveBomLines.map((line) => [line.id, line]));
-    const selected: Array<{ bom: { id: string; section: string; itemName: string; itemCode: string; unit: string; quantity:string; allowedCatalogIds?:string[] }; item: { id: string; itemName: string; unit: string; lotNumber: string; currentQty: number; catalogItemId:string;catalogCode:string }; quantity: number; basis?:unknown }> = [];
+    const selected: Array<{ bom: { id: string; section: string; itemName: string; itemCode: string; unit: string; quantity:string; el009LinePolicy?:string; allowedCatalogIds?:string[] }; item: { id: string; itemName: string; unit: string; lotNumber: string; currentQty: number; catalogItemId:string;catalogCode:string }; quantity: number; basis?:unknown }> = [];
     const seenLines = new Set<string>();
     for (const input of inputConsumptions) {
       const bom = bomById.get(String(input.bomLineId || ""));
@@ -317,6 +317,7 @@ export async function POST(request: Request) {
     ];
     for (const row of selected) {
       statements.push(
+        ...(row.item.catalogCode.toUpperCase()==='EL009'?[d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM el009_line_policy WHERE line_id=? AND policy=?) THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END").bind(row.bom.id,row.bom.el009LinePolicy)]:[]),
         await qcStockMovementGuard(d1,row.item.itemName,row.item.lotNumber),
         ...([d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_items i JOIN inventory_catalog c ON c.id=i.catalog_item_id JOIN warehouses w ON w.id=i.warehouse_id
           WHERE i.id=? AND i.warehouse_id=? AND i.item_name=? AND i.lot_number=? AND i.unit=? AND i.catalog_item_id=? AND c.code=? AND c.base_unit=? AND c.is_active=1 AND w.code='WH-PACK' AND w.is_active=1)

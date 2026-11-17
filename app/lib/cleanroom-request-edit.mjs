@@ -28,7 +28,7 @@ export async function editCleanroomRequest(db,user,input,commit,{allowAll=false,
  if(removed.some(l=>Number(l.delivered_qty)>0))fail('اقلام تحویل‌شده قابل حذف یا تغییر نیستند؛ برگشت قطعه را جداگانه ثبت کنید.',409);
  if(before.status==='delivered'&&(removed.length||add.length))fail('درخواست تکمیل‌شده فقط تاریخ نیاز و توضیحات قابل ویرایش دارد؛ برای اقلام تازه درخواست جدید بسازید.',409);
  if(!keep.length&&!add.length)fail('حداقل یک قلم درخواست باید باقی بماند.');
- const bom=before.bom_revision_id?await list(db,'SELECT id,bom_revision_id AS bomRevisionId,section,item_name AS itemName,item_code AS itemCode,catalog_item_id AS catalogItemId,unit,quantity,notes FROM bom_lines WHERE bom_revision_id=?',before.bom_revision_id):[];
+ const bom=before.bom_revision_id?await list(db,'SELECT b.id,b.bom_revision_id AS bomRevisionId,b.section,b.item_name AS itemName,b.item_code AS itemCode,b.catalog_item_id AS catalogItemId,b.unit,b.quantity,b.notes,p.policy el009LinePolicy FROM bom_lines b LEFT JOIN el009_line_policy p ON p.line_id=b.id WHERE b.bom_revision_id=?',before.bom_revision_id):[];
  const added=[],sourceKeys=new Set(lines.filter(l=>keep.includes(l.id)).map(l=>l.bom_line_id||l.inventory_item_id).filter(Boolean));
  for(const itemId of add){
   if(lines.some(l=>keep.includes(l.id)&&(l.bom_line_id===itemId||l.inventory_item_id===itemId)))fail('قلم تکراری است؛ همان ردیف موجود را حفظ کنید.');
@@ -48,6 +48,7 @@ export async function editCleanroomRequest(db,user,input,commit,{allowAll=false,
  statements.push(db.prepare('UPDATE cleanroom_material_requests SET needed_date=?,notes=? WHERE id=?').bind(neededDate,notes,id));
  for(const line of removed)statements.push(db.prepare('INSERT INTO cleanroom_material_request_omissions(line_id,request_id,created_by_user_id,created_by_name) VALUES(?,?,?,?)').bind(line.id,id,user.id,user.displayName),db.prepare("UPDATE stock_reservations SET status='cancelled',updated_at=CURRENT_TIMESTAMP WHERE source_type='cleanroom_request' AND source_id=? AND source_line_id=? AND status='active'").bind(id,line.id));
  for(const {item,matched,quantity}of added){
+  if(String(item.catalogCode||'').toUpperCase()==='EL009')statements.push(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM el009_line_policy WHERE line_id=? AND policy=?) THEN 1 ELSE json('CLEANROOM_EDIT_CONFLICT') END").bind(matched?.id,matched?.el009LinePolicy));
   statements.push(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_items WHERE id=? AND warehouse_id=? AND catalog_item_id=? AND item_name=? AND unit=? AND lot_number=?) THEN 1 ELSE json('CLEANROOM_EDIT_CONFLICT') END").bind(item.id,warehouseId,item.catalog_item_id,item.item_name,item.unit,item.lot_number));
   statements.push(db.prepare('INSERT INTO cleanroom_material_request_lines(id,request_id,bom_line_id,section,item_name,item_code,unit,per_product_qty,requested_qty) VALUES(?,?,?,?,?,?,?,?,0)').bind('CRL-'+crypto.randomUUID(),id,matched?.id||item.id,matched?.section||'',matched?.itemName||item.item_name,matched?.itemCode||item.catalogCode||'',item.unit,quantity));
  }

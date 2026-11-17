@@ -150,7 +150,7 @@ const settings = ["settings/general", "settings/master-definitions", "settings/s
 async function phase3Fixture(options = {}) {
   const f = await fixture(options);
   f.db.exec("PRAGMA query_only=OFF");
-  const additions = { inventory_items: "warehouses", inventory_movements: "warehouses", bom_lines: "catalog", cleanroom_material_requests: "cleanroom-material-requests", cleanroom_material_request_lines: "cleanroom-material-requests", assembly_consumptions: "workflow-records", packaging_consumptions: "packaging-batches", master_definitions: "master-definitions", work_shifts: "payroll" };
+  const additions = { inventory_items: "warehouses", inventory_movements: "warehouses", inventory_catalog:"catalog", bom_lines: "catalog", el009_order_policy:"catalog",el009_line_policy:"catalog",el009_policy_cutover:"catalog",cleanroom_material_requests: "cleanroom-material-requests", cleanroom_material_request_lines: "cleanroom-material-requests", assembly_consumptions: "workflow-records", packaging_consumptions: "packaging-batches", master_definitions: "master-definitions", work_shifts: "payroll" };
   for (const [table, owner] of Object.entries(additions)) {
     const sql = sourceSql(owner);
     const create = sql.find((statement) => new RegExp(`EXISTS ${table}\\s*\\(`).test(statement));
@@ -311,6 +311,38 @@ test("consumption variance uses the explicit order, its BOM and recorded quantit
   assert.equal(unknown.standardQty, null); assert.equal(unknown.varianceQty, null);
   assert.equal((await f.request("reports/consumption-variance")).status, 400);
   assert.deepEqual((await (await f.request("reports/consumption-variance?orderId=missing")).json()).data, []);
+});
+test('EL009 v1 variance applies the evidenced era and refuses mixed activity',()=>{
+ const resource=load(resolve(root,'app/api/v1/_phase3-consumption.ts'),{}).consumptionReport;
+ const row={id:'O:L',orderId:'O',bomLineId:'L',section:'بسته‌بندی',itemName:'لیبل',itemCode:'EL009',quantity:'1',unit:'عدد',productName:'محصول',bomRevisionId:'R',catalogItemId:'C',catalogCode:'EL009',catalogUnit:'رول',el009Policy:'owner-500-v1',el009LinePolicy:'owner-500-v1',el009Cutover:'2026-11-17 12:00:00',packagingBasis:10,packagingBasisMinCreated:'2026-11-17 12:01:00',packagingBasisMaxCreated:'2026-11-17 12:01:00',packagingBasisMissingCreated:0,packagingCount:1,packagingVisible:1,packagingActual:0.02,packagingMinUnit:'رول',packagingMaxUnit:'رول',packagingMinCreated:'2026-11-17 12:01:00',packagingMaxCreated:'2026-11-17 12:01:00',packagingMissingCreated:0};
+ const actual=resource.project(row);assert.equal(actual.standardQty,0.02);assert.equal(actual.varianceQty,0);assert.equal(actual.unit,'رول');
+ const mixed=resource.project({...row,el009Policy:'legacy-v1'});assert.equal(mixed.standardQty,null);assert.equal(mixed.varianceQty,null);assert.equal(mixed.status,'unconfigured');
+ const identityConflict=resource.project({...row,catalogCode:'OTHER'});assert.equal(identityConflict.standardQty,null);assert.equal(identityConflict.status,'unconfigured');
+});
+test('v1 variance excludes cancelled production from both production and packing basis',async()=>{
+ const f=await phase3Fixture();f.db.exec('PRAGMA query_only=OFF');
+ f.insert('workflow_records',{id:'CANCELLED-FLOW',form_type:'production',work_order_code:'ORD1',accepted_count:100,repaired_count:1,result:'cancelled'});
+ f.insert('packaging_batches',{id:'CANCELLED-PACK',source_workflow_record_id:'CANCELLED-FLOW',packed_qty:300});f.db.exec('PRAGMA query_only=ON');
+ const body=await(await f.request(reports[4])).json(),assembly=body.data.find(r=>r.bomLineId==='line1'),packing=body.data.find(r=>r.bomLineId==='line2');
+ assert.equal(assembly.basisQty,11);assert.equal(packing.basisQty,8);
+});
+test('EL009 v1 real SQL tracks current policy and suppresses mixed old/new standard',async()=>{
+ const f=await phase3Fixture();f.db.exec('PRAGMA query_only=OFF');
+ f.insert('inventory_catalog',{id:'EL-C',code:'EL009',name:'لیبل',base_unit:'رول'});
+ f.insert('bom_lines',{id:'EL-L',bom_revision_id:'bom1',section:'بسته‌بندی',item_name:'لیبل',item_code:'EL009',catalog_item_id:'EL-C',quantity:'1',unit:'عدد'});
+ f.insert('el009_order_policy',{order_id:'order1',policy:'owner-500-v1',reason:'test'});f.insert('el009_line_policy',{line_id:'EL-L',policy:'owner-500-v1'});f.insert('el009_policy_cutover',{id:'owner-500-v1',applied_at:'2026-11-17 12:00:00',reason:'test'});
+ f.insert('packaging_consumptions',{id:'EL-PC',packaging_batch_id:'pack1',bom_line_id:'EL-L',inventory_item_id:'stock1',item_name:'لیبل',unit:'رول',quantity:0.016,created_at:'2026-11-17 12:01:00'});
+ f.db.exec("UPDATE packaging_batches SET created_at='2026-11-17 12:01:00' WHERE id='pack1';PRAGMA query_only=ON");let response=await f.request(reports[4]);assert.equal(response.status,200);let line=(await response.json()).data.find(x=>x.bomLineId==='EL-L');assert.equal(line.standardQty,0.016);assert.equal(line.varianceQty,0);
+ f.db.exec("PRAGMA query_only=OFF;UPDATE el009_order_policy SET policy='legacy-v1' WHERE order_id='order1';PRAGMA query_only=ON");response=await f.request(reports[4]);assert.equal(response.status,200);line=(await response.json()).data.find(x=>x.bomLineId==='EL-L');assert.equal(line.standardQty,null);assert.equal(line.varianceQty,null);assert.equal(line.status,'unconfigured');
+});
+test('EL009 v1 with hidden warehouse consumption never reports a false complete standard',async()=>{
+ const f=await phase3Fixture({userId:'supervisor',roleTitle:'سرپرست تولید بسته‌بندی',managePurchase:false});f.db.exec('PRAGMA query_only=OFF');
+ f.db.prepare("INSERT INTO warehouse_user_access VALUES ('w1','supervisor',1)").run();
+ f.insert('inventory_catalog',{id:'EL-C',code:'EL009',name:'لیبل',base_unit:'رول'});f.insert('bom_lines',{id:'EL-L',bom_revision_id:'bom1',section:'بسته‌بندی',item_name:'لیبل',item_code:'EL009',catalog_item_id:'EL-C',quantity:'1',unit:'عدد'});
+ f.insert('el009_order_policy',{order_id:'order1',policy:'owner-500-v1',reason:'test'});f.insert('el009_line_policy',{line_id:'EL-L',policy:'owner-500-v1'});f.insert('el009_policy_cutover',{id:'owner-500-v1',applied_at:'2026-11-17 12:00:00',reason:'test'});
+ f.insert('packaging_consumptions',{id:'EL-PC',packaging_batch_id:'pack1',bom_line_id:'EL-L',inventory_item_id:'stock4',item_name:'لیبل',unit:'رول',quantity:0.016,created_at:'2026-11-17 12:01:00'});
+ f.db.exec("UPDATE packaging_batches SET created_at='2026-11-17 12:01:00' WHERE id='pack1';PRAGMA query_only=ON");
+ const response=await f.request(reports[4]);assert.equal(response.status,200);const line=(await response.json()).data.find(x=>x.bomLineId==='EL-L');assert.equal(line.status,'incomplete_scope');assert.equal(line.standardQty,null);assert.equal(line.actualQty,null);assert.equal(line.varianceQty,null);
 });
 
 test("unit conflicts in recorded consumption cannot become a guessed variance", async () => {

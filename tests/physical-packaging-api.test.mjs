@@ -24,6 +24,23 @@ async function setup(t){const f=fixture(t);await ensureReadyPackingSchema(f.db);
 const receive=(qty=101)=>({action:'receive-carton',flowVersion:PHYSICAL_PACKAGING_VERSION,batchId:'B',receivedQty:qty,discrepancyReason:qty===101?'':'شمارش با دانش تطبیق داده شد'});
 const complete=()=>({action:'complete-carton',flowVersion:PHYSICAL_PACKAGING_VERSION,batchId:'B',completionDate:'1405/08/01',materials:{'L-EP042':'I-EP042'}});
 const options={canUseWarehouse:async id=>['RAW','F'].includes(id)};
+test('older carton recipe loads EL009 cutover policy before future consumption',async t=>{
+ const f=await setup(t);f.sql.exec("UPDATE inventory_items SET warehouse_id='RAW' WHERE id='I-EL009'");
+ const row=f.sql.prepare("SELECT recipe_json FROM packaging_carton_stages WHERE packaging_batch_id='B'").get(),recipe=JSON.parse(row.recipe_json);
+ recipe.lines.push({id:'L-EL009',itemName:'لیبل کارتن',catalogItemId:'C-EL009',itemCode:'EL009',quantity:'1',unit:'عدد'});
+ f.sql.prepare("UPDATE packaging_carton_stages SET recipe_json=? WHERE packaging_batch_id='B'").run(JSON.stringify(recipe));
+ assert.equal((await recordPhysicalPackaging(f.db,user,receive(),req(),options)).status,201);
+ const result=await recordPhysicalPackaging(f.db,user,{...complete(),materials:{...complete().materials,'L-EL009':'I-EL009'}},req(),options);
+ assert.equal(result.status,201,await result.clone().text());assert.equal(f.sql.prepare("SELECT current_qty FROM inventory_items WHERE id='I-EL009'").get().current_qty,999.798);
+ const evidence=f.sql.prepare("SELECT after_data FROM audit_events WHERE action='complete_carton' AND entity_id='B'").get();assert.match(evidence.after_data,/۵۰۰/);assert.match(evidence.after_data,/0\.002/);
+});
+test('carton completion rolls back when label policy disappears after preflight',async t=>{
+ const f=await setup(t);f.sql.exec("UPDATE inventory_items SET warehouse_id='RAW' WHERE id='I-EL009'");
+ const recipe=JSON.parse(f.sql.prepare("SELECT recipe_json FROM packaging_carton_stages WHERE packaging_batch_id='B'").get().recipe_json);
+ recipe.lines.push({id:'L-EL009',itemName:'لیبل کارتن',catalogItemId:'C-EL009',itemCode:'EL009',quantity:'1',unit:'عدد'});f.sql.prepare("UPDATE packaging_carton_stages SET recipe_json=? WHERE packaging_batch_id='B'").run(JSON.stringify(recipe));
+ assert.equal((await recordPhysicalPackaging(f.db,user,receive(),req(),options)).status,201);const before=f.snapshot();f.race(()=>f.sql.exec("DELETE FROM el009_line_policy WHERE line_id='L-EL009'"));
+ const result=await recordPhysicalPackaging(f.db,user,{...complete(),materials:{...complete().materials,'L-EL009':'I-EL009'}},req(),options);assert.equal(result.status,409);assert.equal(f.snapshot(),before);
+});
 
 function physicalApi(f){
  const module={exports:{}},dependencies={'../../../db':{getD1:()=>f.db},'../../../db/auth':{requireSessionUser:async()=>user,requireRolePermission:async()=>{},hasRolePermission:async()=>true},'../../../db/warehouse-access':{warehouseActionScope:async(_db,_user,id)=>options.canUseWarehouse(id)},'../../lib/physical-packaging.mjs':physical,'../../lib/operation-guard.mjs':operationPolicy};

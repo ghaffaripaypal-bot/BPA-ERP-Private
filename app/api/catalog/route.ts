@@ -123,7 +123,7 @@ async function canonicalBomLine(d1: D1Database, payload: Record<string, unknown>
     .bind(catalogItemId).first<CanonicalCatalogItem>();
   if (!item) throw new Error("کالای مرکزی انتخاب‌شده معتبر یا فعال نیست.");
   const selectedUnit = enteredUnit || item.baseUnit || "عدد";
-  const amount=safeBomAmount({catalogItemId:item.id,quantity:asText(payload,"quantity"),unit:selectedUnit},[item]);
+  const amount=safeBomAmount({catalogItemId:item.id,quantity:asText(payload,"quantity"),unit:selectedUnit,bomAuthoring:true},[item]);
   if(!amount.valid || !Number.isFinite(amount.amount) || amount.amount <= 0)throw Object.assign(new Error(`مقدار ردیف BOM باید عدد یا کسر معتبر، متناهی و بزرگ‌تر از صفر باشد. ${amount.reason} واحد پایهٔ این کالا «${item.baseUnit||"عدد"}» است؛ مقدار و واحد را از مرجع معتبر اصلاح کنید.`),{code:"INVALID_QTY"});
   return { catalogItemId: item.id, itemName: item.name, itemCode: item.code, unit: selectedUnit };
 }
@@ -218,7 +218,7 @@ async function readCatalog(d1: D1Database, user?: {id:string}) {
   const [products, revisions, lines] = await Promise.all([
     d1.prepare("SELECT id, code, name, family, variant, bom_status as bomStatus, is_active as isActive, created_at as createdAt FROM products ORDER BY is_active DESC, code").all(),
     d1.prepare("SELECT id, product_id as productId, revision_no as revisionNo, status, bom_name as bomName, source_name as sourceName, notes, created_by_name as createdByName, created_at as createdAt FROM bom_revisions ORDER BY product_id, revision_no DESC").all(),
-    d1.prepare("SELECT id, bom_revision_id as bomRevisionId, section, item_name as itemName, item_code as itemCode, catalog_item_id as catalogItemId, quantity, unit, notes FROM bom_lines ORDER BY section, item_name").all(),
+    d1.prepare("SELECT b.id, b.bom_revision_id as bomRevisionId, b.section, b.item_name as itemName, b.item_code as itemCode, b.catalog_item_id as catalogItemId, b.quantity, b.unit, b.notes, p.policy as el009LinePolicy FROM bom_lines b LEFT JOIN el009_line_policy p ON p.line_id=b.id ORDER BY b.section, b.item_name").all(),
   ]);
   const usedRows=await d1.prepare('SELECT bom_revision_id FROM bom_revision_usage').all<{bom_revision_id:string}>();
   const usedIds=new Set(usedRows.results.map(row=>row.bom_revision_id));
@@ -231,7 +231,7 @@ async function readCatalog(d1: D1Database, user?: {id:string}) {
     const requiresManagementChange=revisions.results.some(raw=>(raw as Record<string,unknown>).productId===p.id&&usedIds.has(String((raw as Record<string,unknown>).id)));
     const revision=revisions.results.find(raw=>(raw as Record<string,unknown>).productId===p.id&&(raw as Record<string,unknown>).status==='active') as Record<string,unknown>|undefined;
     const rows=lines.results.filter(raw=>(raw as Record<string,unknown>).bomRevisionId===revision?.id);
-    const issues=bomReadiness(rows.map(raw=>{const r=raw as Record<string,unknown>;return {id:String(r.id),section:String(r.section||''),itemName:String(r.itemName||''),itemCode:String(r.itemCode||''),catalogItemId:String(r.catalogItemId||''),quantity:String(r.quantity??''),unit:String(r.unit||'')};}),catalog.results,{productCode:String(p.code||'')});
+    const issues=bomReadiness(rows.map(raw=>{const r=raw as Record<string,unknown>;return {id:String(r.id),bomRevisionId:String(r.bomRevisionId||''),section:String(r.section||''),itemName:String(r.itemName||''),itemCode:String(r.itemCode||''),catalogItemId:String(r.catalogItemId||''),quantity:String(r.quantity??''),unit:String(r.unit||''),notes:String(r.notes||''),el009LinePolicy:String(r.el009LinePolicy||'')};}),catalog.results,{productCode:String(p.code||'')});
     return {...p,requiresManagementChange,canCreateRevision:Boolean(p.isActive)&&activeRevisions.length<=1&&(!requiresManagementChange||user?.id===BOM_OWNER_ID),storedBomStatus:p.bomStatus,bomStatus:!rows.length?'needs_source':issues.length||activeRevisions.length!==1?'needs_review':'ready',bomIssueCount:issues.length+(activeRevisions.length>1?1:0)};
   });
   return { products: computed, revisions: decoratedRevisions, lines: lines.results };

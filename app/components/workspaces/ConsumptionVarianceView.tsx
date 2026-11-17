@@ -474,6 +474,7 @@ export function ConsumptionVarianceView() {
                           <small className="table-subline">
                             {row.section || "—"}
                           </small>
+                          {row.quantityError && <small>{row.quantityError}</small>}
                         </td>
                         <td>
                           <b>{row.itemName}</b>
@@ -486,7 +487,7 @@ export function ConsumptionVarianceView() {
                           </small>
                         </td>
                         <td>
-                          {row.perUnitQty
+                          {row.status === "unconfigured" ? "نامشخص" : row.perUnitQty
                             ? `${formatNumber(row.perUnitQty)} ${row.unit}`
                             : row.bomQuantity || "تعریف نشده"}
                         </td>
@@ -495,23 +496,23 @@ export function ConsumptionVarianceView() {
                           {row.status === "unconfigured" ||
                           row.status === "no_basis"
                             ? "—"
-                            : `${formatNumber(row.standardQty)} ${row.unit}`}
+                            : `${formatNumber(row.standardQty ?? 0)} ${row.unit}`}
                         </td>
                         <td>
-                          {formatNumber(row.actualQty)} {row.unit}
+                          {row.actualQty===null?'نامشخص':`${formatNumber(row.actualQty)} ${row.unit}`}
                         </td>
                         <td
                           className={
-                            row.varianceQty > 0
+                            (row.varianceQty ?? 0) > 0
                               ? "red-text"
-                              : row.varianceQty < 0
+                              : (row.varianceQty ?? 0) < 0
                                 ? "green-text"
                                 : ""
                           }
                         >
-                          {row.status === "no_basis"
+                          {row.status === "no_basis" || row.status === "unconfigured"
                             ? "—"
-                            : formatNumber(row.varianceQty)}
+                            : formatNumber(row.varianceQty ?? 0)}
                         </td>
                         <td>
                           {row.variancePercent === null

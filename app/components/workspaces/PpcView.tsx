@@ -287,7 +287,7 @@ export function PpcView({
         onChange={setTab}
       />
       <DataFeedback loading={effectiveLoading} error={effectiveError} onRetry={retry} label="اطلاعات برنامه‌ریزی و تولید"/>
-      {!effectiveLoading&&!effectiveError&&<BomCalculationWarning productIds={plans.filter(p=>p.status==="active").map(p=>catalogProductForPlan(products,p.productName)?.id||"")} revisions={revisions} lines={lines} catalogItems={availableCatalogItems}/>}
+      {!effectiveLoading&&!effectiveError&&<BomCalculationWarning productIds={plans.filter(p=>p.status==="active").map(p=>catalogProductForPlan(products,p.productName)?.id||"")} products={products} revisions={revisions} lines={lines} catalogItems={availableCatalogItems}/>}
       {!effectiveLoading&&!effectiveError&&<section className="kpi-grid plan-kpis">
         <article className="kpi-card">
           <span>دستور باز (همه ابلاغ‌ها)</span>

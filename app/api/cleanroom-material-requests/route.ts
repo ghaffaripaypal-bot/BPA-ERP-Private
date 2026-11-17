@@ -34,9 +34,11 @@ function canView(user: AuthUser) {
   return isProductionManager(user) || isProductionSupervisor(user) || user.roleTitle.includes("انبار کلین‌روم") || user.roleTitle.includes("سرپرست انبارها");
 }
 
-function cleanroomBomQuantity(source: {quantity:string;unit:string}, fromBom: boolean) {
+type CleanroomBomSource={id:string;section:string;itemName:string;itemCode:string;quantity:string;unit:string;catalogItemId?:string;catalogCode?:string;baseUnit?:string;productName?:string;el009LinePolicy?:string};
+function cleanroomBomQuantity(source: CleanroomBomSource, fromBom: boolean) {
   if (!fromBom) return 0;
-  const amount = safeBomAmount(source);
+  if(source.itemCode?.toUpperCase()==='EL009'&&(!source.catalogItemId||source.catalogCode?.toUpperCase()!=='EL009'||!source.baseUnit))throw Object.assign(new Error('هویت لیبل معتبر نیست.'),{code:'INVALID_BOM_QTY'});
+  const amount = safeBomAmount(source,source.catalogItemId&&source.baseUnit?[{id:source.catalogItemId,code:source.catalogCode,baseUnit:source.baseUnit}]:[]);
   if (!amount.valid || !Number.isFinite(amount.amount) || amount.amount <= 0)
     throw Object.assign(new Error("مقدار یا واحد ردیف BOM معتبر نیست؛ ابتدا مرجع را اصلاح کنید."), {code:"INVALID_BOM_QTY"});
   return amount.amount;
@@ -274,24 +276,26 @@ export async function POST(request: Request) {
         const existing = await d1.prepare("SELECT id FROM cleanroom_material_requests WHERE production_order_id = ? AND status <> 'cancelled' LIMIT 1").bind(order.id).first();
         if (existing) return Response.json({ error: "برای این دستور تولید قبلاً درخواست کلین‌روم ثبت شده است." }, { status: 409 });
       }
-      const bomLines = await d1.prepare(`SELECT id, section, item_name as itemName, item_code as itemCode,
-        quantity, unit FROM bom_lines WHERE bom_revision_id = ?`).bind(context?.bomRevisionId || "").all<{ id: string; section: string; itemName: string; itemCode: string; quantity: string; unit: string }>();
+      const bomLines = await d1.prepare(`SELECT b.id,b.bom_revision_id as bomRevisionId,b.section,b.item_name as itemName,b.item_code as itemCode,
+        b.catalog_item_id as catalogItemId,c.code as catalogCode,c.base_unit as baseUnit,b.quantity,b.unit,b.notes,p.policy as el009LinePolicy FROM bom_lines b
+        LEFT JOIN inventory_catalog c ON c.id=b.catalog_item_id LEFT JOIN el009_line_policy p ON p.line_id=b.id WHERE b.bom_revision_id = ?`).bind(context?.bomRevisionId || "").all<CleanroomBomSource>();
       const bomById = new Map(bomLines.results.map((line) => [line.id, line]));
-      const selected = [] as Array<{ source: { id: string; section: string; itemName: string; itemCode: string; quantity: string; unit: string } }>;
+      const selected = [] as Array<{ source: CleanroomBomSource }>;
       for (const line of inputLines) {
         if (line.requestedQty !== undefined)
           return Response.json({error:"درخواست‌کننده تعداد وارد نمی‌کند؛ صفحه را تازه کنید و فقط اقلام را انتخاب کنید."},{status:400});
         const bomLine = bomById.get(String(line.bomLineId || ""));
         if (line.bomLineId && !bomLine) return Response.json({ error: "قطعه انتخاب‌شده متعلق به BOM این محصول یا برنامه نیست." }, { status: 400 });
         const inventoryItemId = String(line.inventoryItemId || "").trim();
-        const stock = await d1.prepare(`SELECT i.id,i.item_name as itemName,i.unit,c.code as catalogCode
+        const stock = await d1.prepare(`SELECT i.id,i.item_name as itemName,i.unit,i.catalog_item_id as catalogItemId,c.code as catalogCode
           FROM inventory_items i LEFT JOIN inventory_catalog c ON c.id=i.catalog_item_id
-          WHERE i.warehouse_id=? AND i.current_qty>0 AND (?='' OR i.id=?)`).bind(cleanroom.id,inventoryItemId,inventoryItemId).all<{id:string;itemName:string;unit:string;catalogCode:string}>();
-        const item = inventoryItemId ? stock.results[0] : bomLine ? stock.results.find(item=>cleanroomMatches(bomLine,item)) : null;
+          WHERE i.warehouse_id=? AND i.current_qty>0 AND (?='' OR i.id=?)`).bind(cleanroom.id,inventoryItemId,inventoryItemId).all<{id:string;itemName:string;unit:string;catalogCode:string;catalogItemId:string}>();
+        const matches=(source:CleanroomBomSource,item:{itemName:string;unit:string;catalogCode:string;catalogItemId:string})=>cleanroomMatches(source,item)||Boolean(source.catalogItemId&&source.catalogItemId===item.catalogItemId&&source.baseUnit===item.unit&&(()=>{try{return cleanroomBomQuantity({...source,productName:context?.productName},true)>0;}catch{return false;}})());
+        const item = inventoryItemId ? stock.results[0] : bomLine ? stock.results.find(item=>matches(bomLine,item)) : null;
         if (!item) return Response.json({error:"قطعه باید از موجودی فعلی کلین‌روم انتخاب شود."},{status:400});
-        const matchedBom = bomLine || (context ? bomLines.results.find(line=>cleanroomMatches(line,item)) : null);
-        if (context && (!matchedBom || !cleanroomMatches(matchedBom,item))) return Response.json({error:"این قلم کلین‌روم در BOM محصول انتخاب‌شده وجود ندارد."},{status:400});
-        selected.push({source:matchedBom || {id:item.id,section:"موجودی کلین‌روم",itemName:item.itemName,itemCode:item.catalogCode || "",quantity:"0",unit:item.unit}});
+        const matchedBom = bomLine || (context ? bomLines.results.find(line=>matches(line,item)) : null);
+        if (context && (!matchedBom || !matches(matchedBom,item))) return Response.json({error:"این قلم کلین‌روم در BOM محصول انتخاب‌شده وجود ندارد."},{status:400});
+        selected.push({source:matchedBom ? {...matchedBom,productName:context?.productName} : {id:item.id,section:"موجودی کلین‌روم",itemName:item.itemName,itemCode:item.catalogCode || "",quantity:"0",unit:item.unit}});
       }
       if (!selected.length || selected.length !== inputLines.length) return Response.json({ error: "همه ردیف‌ها باید قلم معتبر داشته باشند." }, { status: 400 });
       if (new Set(selected.map(row => row.source.id)).size !== selected.length) return Response.json({ error: "قطعه تکراری را در یک ردیف ثبت کنید." }, { status: 400 });
@@ -314,10 +318,11 @@ export async function POST(request: Request) {
       ];
       for (const line of selected) {
         const lineId = `CRL-${crypto.randomUUID()}`;
+        if(line.source.catalogCode?.toUpperCase()==='EL009')statements.push(d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM el009_line_policy WHERE line_id=? AND policy=?) THEN 1 ELSE json('CLEANROOM_DELIVERY_CONFLICT') END").bind(line.source.id,line.source.el009LinePolicy));
         statements.push(d1.prepare(`INSERT INTO cleanroom_material_request_lines (id, request_id, bom_line_id,
           section, item_name, item_code, unit, per_product_qty, requested_qty) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
           .bind(lineId, id, line.source.id, line.source.section, line.source.itemName,
-            line.source.itemCode, line.source.unit || "عدد", cleanroomBomQuantity(line.source, bomById.has(line.source.id)), 0));
+            line.source.itemCode, line.source.baseUnit || line.source.unit || "عدد", cleanroomBomQuantity(line.source, bomById.has(line.source.id)), 0));
 
       }
       statements.push(...notificationStatements(d1, cleanroom.keeperUserId, `cleanroom-request:${id}`, "درخواست جدید قطعات مونتاژ", `${requestNo} ${order ? `برای ${order.productName}` : "به‌صورت عمومی"} ثبت شد.`));

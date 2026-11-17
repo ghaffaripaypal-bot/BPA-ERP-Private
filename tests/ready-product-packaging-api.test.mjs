@@ -61,6 +61,11 @@ test('stock, catalog, LOT and audit race fences roll back every ready packing mu
   assert.equal(f.sql.prepare('SELECT count(*) n FROM packaging_batches').get().n,0,kind);assert.equal(f.sql.prepare('SELECT count(*) n FROM inventory_movements').get().n,0,kind);assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='I-PA-BF-18'").get().n,200,kind);
  }
 });
+test('deleting EL009 line policy after preflight aborts packing before stock or audit writes',async t=>{
+ const f=fixture(t);await ensureReadyPackingSchema(f.db);const before=f.snapshot();
+ f.race(()=>f.sql.exec("DELETE FROM el009_line_policy WHERE line_id='L-EL009'"));
+ const result=await recordReadyPacking(f.db,user,body(),request()).catch(e=>e);assert.equal(result.status,409);assert.equal(f.snapshot(),before);
+});
 test('ready packing rejects unsupported actor, Handle gaps, wrong material, bad date and missing BOM without writes',async t=>{
  const f=fixture(t);await ensureReadyPackingSchema(f.db);const before=f.snapshot();
  for(const [actor,extra] of [[{...user,id:'usr-yazdan'},{}],[user,{productCode:'HPB-L',sourceInventoryItemId:'I-EHL001',widths:{}}],[user,{materials:{...body().materials,'L-EL009':'I-EO863'}}],[user,{packagingDate:'1499/01/01'}],[user,{bomRevisionId:''}],[user,{packedQty:201,authenticityLabelCount:201,widths:{width15:201,width20:0}}]]){const r=await recordReadyPacking(f.db,actor,body(extra),request()).catch(e=>e);assert.ok(r.status>=400&&r.status<500,String(r));assert.equal(f.snapshot(),before);}

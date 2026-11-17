@@ -8,8 +8,12 @@ export function safeBomAmount(line,catalogItems=[]){
  const match=value.match(/^(\d+(?:\.\d+)?)(?:\s*\/\s*([1-9]\d*(?:\.\d+)?))?\s*([\p{L}\s]*)$/u);
  if(!match)return {valid:false,amount:0,reason:'مقدار عددی یا کسر معتبر نیست.'};
  const catalog=catalogItems.find(item=>item.id===line.catalogItemId);
+ const declaredCode=String(line.itemCode||'').trim().toUpperCase();
+ if(!line.bomAuthoring&&((declaredCode==='EL009'&&!catalog)||(catalog?.code?.toUpperCase()==='EL009'&&declaredCode&&!['EL009','/','—','-'].includes(declaredCode))))return {valid:false,amount:0,reason:'هویت کاتالوگ لیبل با ردیف BOM تطبیق ندارد.'};
  const declared=unit(line.unit),embedded=unit(match[3]),effective=embedded||declared||unit(catalog?.baseUnit),target=unit(catalog?.baseUnit);
  const legacyEl009=line.el009Policy==='legacy-v1'&&catalog?.code?.toUpperCase()==='EL009';
+ const trackedEl009=catalog?.code?.toUpperCase()==='EL009';
+ if(trackedEl009&&!legacyEl009&&!line.bomAuthoring&&!['legacy-v1','owner-500-v1'].includes(line.el009LinePolicy))return {valid:false,amount:0,reason:'مبنای زمان ثبت ردیف لیبل مشخص نیست؛ محاسبه متوقف شد.'};
  let conversion=catalog?approvedBomUnitConversion(catalog.code,effective,target):null;
  if(legacyEl009&&conversion)conversion={...conversion,factor:1,source:'مبنای پیش از سیاست ۵۰۰تایی'};
  if(declared&&embedded&&embedded!==declared&&!(conversion&&declared===target))return {valid:false,amount:0,reason:'واحد نوشته‌شده در مقدار با واحد ردیف متفاوت است.'};
@@ -18,7 +22,7 @@ export function safeBomAmount(line,catalogItems=[]){
  // source records a piece count. Apply the conversion only when the stored
  // numeric value still exactly matches that documented source; a genuine
  // roll or a later edited quantity keeps its own explicit unit.
- if(!legacyEl009&&!conversion&&catalog?.code?.toUpperCase()==='EL009'&&effective==='رول'&&target==='رول'){
+ if(!line.bomAuthoring&&!legacyEl009&&!conversion&&catalog?.code?.toUpperCase()==='EL009'&&effective==='رول'&&target==='رول'){
   let source;try{source=typeof line.notes==='string'?JSON.parse(line.notes):line.notes;}catch{}
   const original=normalize(source?.sourceQuantity).replace(/٫/g,'.');
   if(!embedded&&source?.quantityBasis==='pieceCount'&&unit(source?.sourceUnit)==='عدد'&&/^\d+(?:\.\d+)?$/.test(original)&&Number(original)===amount){
@@ -30,6 +34,7 @@ export function safeBomAmount(line,catalogItems=[]){
    const approval=approvedBomUnitConversion(catalog.code,'عدد','رول');
    return {valid:true,amount:approval.factor,reason:'',conversion:approval,amountApproval:'تصمیم مدیر ۱۴۰۵/۰۸/۲۶؛ مصرف لیبل محصول ۸×۱۰ برای هر استپلر یک عدد'};
   }
+  if(line.el009LinePolicy==='legacy-v1'&&!conversion)return {valid:false,amount:0,reason:'منشأ واحد رولِ ردیف قدیمی لیبل مشخص نیست؛ باید بررسی شود.'};
  }
  if(conversion){
   const amountApproval=conversion.code==='EL009'&&normalize(line.productName).replace(/\s/g,'')==='استپلر60P'&&amount===1.175?'تأیید مدیر ۱۴۰۵/۰۷/۳۰؛ مصرف لیبل محصول استپلر یک عدد':null;

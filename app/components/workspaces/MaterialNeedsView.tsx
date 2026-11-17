@@ -273,7 +273,7 @@ export function MaterialNeedsView({
         <ul>{missingBomIssues.map(issue => <li key={issue.lineId}>{issue.itemName} — {issue.reason}</li>)}</ul>
         <a href="?view=bom">تکمیل و انتخاب BOM</a>
       </div>}
-      {!loading&&!loadError&&<BomCalculationWarning productIds={filteredPlans.map(p=>catalogProductForPlan(products,p.productName)?.id||"")} revisions={revisions} lines={lines} catalogItems={availableCatalogItems}/>}
+      {!loading&&!loadError&&<BomCalculationWarning productIds={filteredPlans.map(p=>catalogProductForPlan(products,p.productName)?.id||"")} products={products} revisions={revisions} lines={lines} catalogItems={availableCatalogItems}/>}
       {!loading && !loadError && <div className="report-kpis">
         <article className="panel">
           <span>{parentPlanVisible?"برنامه در محاسبه":"دستور در محاسبه"}</span>

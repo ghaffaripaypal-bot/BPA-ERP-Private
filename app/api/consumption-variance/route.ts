@@ -2,6 +2,7 @@ import {canReadMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
 import { getD1 } from "../../../db";
 import { AuthUser, isProductionManager, requireSessionUser } from "../../../db/auth";
 import { parseBomQuantity } from "../../lib/bom-quantity.mjs";
+import { el009VarianceAmount } from "../../lib/el009-variance-policy.mjs";
 import { isFactoryManager } from "../../lib/system-access.mjs";
 import { permissionAllows } from "../../lib/access-policy.mjs";
 import { existingWarehouseReadIds } from '../../lib/warehouse-settings.mjs';
@@ -65,45 +66,55 @@ export async function GET(request: Request) {
     if (!order) return Response.json({ error: "دستور تولید پیدا نشد." }, { status: 404 });
 
     const [bomLines, production, assemblyActual, packaging, packagingActual] = await Promise.all([
-      d1.prepare(`SELECT id, section, item_name as itemName, item_code as itemCode, quantity, unit
-        FROM bom_lines WHERE bom_revision_id = ? ORDER BY section, item_name`).bind(order.bomRevisionId)
-        .all<{ id: string; section: string; itemName: string; itemCode: string; quantity: string; unit: string }>(),
+      d1.prepare(`SELECT b.id,b.bom_revision_id as bomRevisionId,b.section,b.item_name as itemName,b.item_code as itemCode,b.quantity,b.unit,b.notes,
+        b.catalog_item_id as catalogItemId,c.code as catalogCode,c.base_unit as baseUnit,p.policy as el009LinePolicy
+        FROM bom_lines b LEFT JOIN inventory_catalog c ON c.id=b.catalog_item_id LEFT JOIN el009_line_policy p ON p.line_id=b.id WHERE b.bom_revision_id = ? ORDER BY b.section,b.item_name`).bind(order.bomRevisionId)
+        .all<{ id: string; bomRevisionId:string; section: string; itemName: string; itemCode: string; quantity: string; unit: string;notes:string;catalogItemId:string;catalogCode:string;baseUnit:string;el009LinePolicy:string }>(),
       d1.prepare(`SELECT COALESCE(SUM(total_count), 0) as processed,
         COALESCE(SUM(accepted_count + repaired_count), 0) as accepted,
         COALESCE(SUM(scrap_count), 0) as scrap FROM workflow_records
         WHERE form_type = 'production' AND work_order_code = ? AND COALESCE(result,'') <> 'cancelled'`).bind(order.orderCode)
         .first<{ processed: number; accepted: number; scrap: number }>(),
       d1.prepare(`SELECT l.bom_line_id as bomLineId, MAX(a.item_name) as itemName,
-        MAX(a.unit) as unit, COALESCE(SUM(a.quantity), 0) as actualQty
+        MIN(a.unit) as minUnit, MAX(a.unit) as unit, COALESCE(SUM(a.quantity), 0) as actualQty
         FROM assembly_consumptions a JOIN cleanroom_material_request_lines l ON l.id = a.request_line_id
         WHERE a.production_order_id = ? GROUP BY l.bom_line_id`).bind(order.id)
-        .all<{ bomLineId: string; itemName: string; unit: string; actualQty: number }>(),
+        .all<{ bomLineId: string; itemName: string; minUnit:string; unit: string; actualQty: number }>(),
       d1.prepare(`SELECT COALESCE(SUM(b.packed_qty), 0) as packed,
         COALESCE(SUM(b.scrap_qty), 0) as scrap FROM packaging_batches b
         JOIN workflow_records w ON w.id = b.source_workflow_record_id WHERE w.work_order_code = ? AND COALESCE(w.result,'') <> 'cancelled'`).bind(order.orderCode)
         .first<{ packed: number; scrap: number }>(),
       d1.prepare(`SELECT c.bom_line_id as bomLineId, MAX(c.item_name) as itemName,
-        MAX(c.unit) as unit, COALESCE(SUM(c.quantity), 0) as actualQty
+        MIN(c.unit) as minUnit, MAX(c.unit) as unit, COALESCE(SUM(c.quantity), 0) as actualQty
         FROM packaging_consumptions c JOIN packaging_batches b ON b.id = c.packaging_batch_id
         JOIN workflow_records w ON w.id = b.source_workflow_record_id
         WHERE w.work_order_code = ? AND COALESCE(w.result,'') <> 'cancelled' GROUP BY c.bom_line_id`).bind(order.orderCode)
-        .all<{ bomLineId: string; itemName: string; unit: string; actualQty: number }>(),
+        .all<{ bomLineId: string; itemName: string; minUnit:string; unit: string; actualQty: number }>(),
     ]);
     const assemblyByLine = new Map(assemblyActual.results.map((row) => [row.bomLineId, row]));
     const packagingByLine = new Map(packagingActual.results.map((row) => [row.bomLineId, row]));
+    const el009Rows=bomLines.results.filter(line=>line.catalogCode?.toUpperCase()==='EL009'||line.itemCode?.toUpperCase()==='EL009');
+    const policy=el009Rows.length?await d1.prepare("SELECT p.policy,c.applied_at as cutover FROM el009_order_policy p CROSS JOIN el009_policy_cutover c WHERE p.order_id=? AND c.id='owner-500-v1'").bind(order.id).first<{policy:string;cutover:string}>():null;
+    const activities=el009Rows.length?await d1.prepare(`SELECT l.bom_line_id as lineId,a.created_at FROM assembly_consumptions a JOIN cleanroom_material_request_lines l ON l.id=a.request_line_id WHERE a.production_order_id=?
+      UNION ALL SELECT c.bom_line_id as lineId,c.created_at FROM packaging_consumptions c JOIN packaging_batches b ON b.id=c.packaging_batch_id JOIN workflow_records w ON w.id=b.source_workflow_record_id WHERE w.work_order_code=? AND COALESCE(w.result,'')<>'cancelled'`).bind(order.id,order.orderCode).all<{lineId:string;created_at:string}>():{results:[]};
+    const bases=el009Rows.length?await d1.prepare(`SELECT 'assembly' as stage,w.created_at FROM workflow_records w WHERE w.form_type='production' AND w.work_order_code=? AND COALESCE(w.result,'')<>'cancelled' AND w.accepted_count+w.repaired_count>0
+      UNION ALL SELECT 'packaging' as stage,b.created_at FROM packaging_batches b JOIN workflow_records w ON w.id=b.source_workflow_record_id WHERE w.work_order_code=? AND COALESCE(w.result,'')<>'cancelled' AND b.packed_qty>0`).bind(order.orderCode,order.orderCode).all<{stage:string;created_at:string}>():{results:[]};
     const rows = bomLines.results.filter((line) => stageFor(line) !== "excluded").map((line) => {
       const stage = stageFor(line) as "assembly" | "packaging";
       const actual = (stage === "assembly" ? assemblyByLine : packagingByLine).get(line.id);
       const basisQty = stage === "assembly" ? Number(production?.accepted || 0) : Number(packaging?.packed || 0);
-      const parsedQuantity = parseBomQuantity(line.quantity, line.unit || actual?.unit || "");
+      const isEl009=line.catalogCode?.toUpperCase()==='EL009'||line.itemCode?.toUpperCase()==='EL009';
+      const verified=isEl009&&line.catalogCode?.toUpperCase()==='EL009'&&line.catalogItemId&&line.baseUnit?el009VarianceAmount({line:{...line,productName:order.productName},catalog:{id:line.catalogItemId,code:line.catalogCode,baseUnit:line.baseUnit},policy:policy?.policy,cutover:policy?.cutover,activity:[...activities.results.filter(a=>a.lineId===line.id),...bases.results.filter(a=>a.stage===stage)]}):null;
+      const unitMismatch=Boolean(actual&&(actual.unit!==line.baseUnit||actual.minUnit!==line.baseUnit));
+      const parsedQuantity = isEl009?(verified?.valid&&!unitMismatch?{ok:true,value:verified.amount,error:''}:{ok:false,value:0,error:unitMismatch?'واحد مصرف واقعی با واحد انبار منطبق نیست.':verified?.reason||'هویت یا مبنای لیبل قابل اثبات نیست.'}):parseBomQuantity(line.quantity, line.unit || actual?.unit || "");
       const perUnitQty = parsedQuantity.ok ? parsedQuantity.value : 0;
       const quantityError = parsedQuantity.ok ? "" : parsedQuantity.error;
-      const standardQty = rounded(perUnitQty * basisQty);
-      const actualQty = rounded(Number(actual?.actualQty || 0)); const varianceQty = rounded(actualQty - standardQty);
-      const variancePercent = standardQty > 0 ? Math.round((varianceQty / standardQty) * 1000) / 10 : null;
-      const status = basisQty <= 0 ? "no_basis" : perUnitQty <= 0 ? "unconfigured" : actualQty === 0 && standardQty > 0 ? "missing_actual" : varianceQty > 0.0001 ? "over" : varianceQty < -0.0001 ? "under" : "balanced";
+      const standardQty = parsedQuantity.ok ? rounded(perUnitQty * basisQty) : null;
+      const actualQty = isEl009&&unitMismatch?null:rounded(Number(actual?.actualQty || 0)); const varianceQty = standardQty===null||actualQty===null?null:rounded(actualQty - standardQty);
+      const variancePercent = standardQty!==null&&varianceQty!==null&&standardQty > 0 ? Math.round((varianceQty / standardQty) * 1000) / 10 : null;
+      const status = !parsedQuantity.ok ? "unconfigured" : basisQty <= 0 ? "no_basis" : perUnitQty <= 0 ? "unconfigured" : actualQty === 0 && (standardQty||0) > 0 ? "missing_actual" : (varianceQty||0) > 0.0001 ? "over" : (varianceQty||0) < -0.0001 ? "under" : "balanced";
       return { bomLineId: line.id, stage, section: line.section, itemName: line.itemName, itemCode: line.itemCode,
-        bomQuantity: line.quantity, unit: line.unit || actual?.unit || "واحد", quantityError, perUnitQty, basisQty,
+        bomQuantity: line.quantity, unit: (isEl009?line.baseUnit:line.unit) || actual?.unit || "واحد", quantityError, perUnitQty, basisQty,
         standardQty, actualQty, varianceQty, variancePercent, actualItemName: actual?.itemName || "", status };
     });
     const excludedRows = bomLines.results.filter((line) => stageFor(line) === "excluded").map((line) => ({

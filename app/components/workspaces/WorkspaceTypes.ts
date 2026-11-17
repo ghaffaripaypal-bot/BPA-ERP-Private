@@ -741,11 +741,12 @@ export type ConsumptionVarianceRow = {
   itemCode: string;
   bomQuantity: string;
   unit: string;
+  quantityError?: string;
   perUnitQty: number;
   basisQty: number;
-  standardQty: number;
-  actualQty: number;
-  varianceQty: number;
+  standardQty: number | null;
+  actualQty: number | null;
+  varianceQty: number | null;
   variancePercent: number | null;
   actualItemName: string;
   status:

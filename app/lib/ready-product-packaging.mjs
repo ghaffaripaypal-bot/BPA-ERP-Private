@@ -37,7 +37,7 @@ async function context(db){
  const catalog=(await db.prepare('SELECT id,code,name,base_unit,is_active FROM inventory_catalog').all()).results;
  const masters=(await db.prepare("SELECT id,code,name,is_active FROM products WHERE code IN ('HPB-L','PA-BF-18','PA-BF-23')").all()).results;
  const revisions=(await db.prepare("SELECT r.id,r.product_id AS productId,r.revision_no AS revisionNo,r.status,r.bom_name AS bomName,r.source_name AS sourceName,r.notes FROM bom_revisions r JOIN products p ON p.id=r.product_id WHERE p.code IN ('HPB-L','PA-BF-18','PA-BF-23') ORDER BY r.revision_no DESC,r.id").all()).results;
- const bomLines=(await db.prepare("SELECT l.id,l.bom_revision_id AS bomRevisionId,l.section,l.item_name AS itemName,l.item_code AS itemCode,l.catalog_item_id AS catalogItemId,l.quantity,l.unit,l.notes FROM bom_lines l JOIN bom_revisions r ON r.id=l.bom_revision_id JOIN products p ON p.id=r.product_id WHERE p.code IN ('HPB-L','PA-BF-18','PA-BF-23') ORDER BY l.id").all()).results;
+ const bomLines=(await db.prepare("SELECT l.id,l.bom_revision_id AS bomRevisionId,l.section,l.item_name AS itemName,l.item_code AS itemCode,l.catalog_item_id AS catalogItemId,l.quantity,l.unit,l.notes,lp.policy AS el009LinePolicy FROM bom_lines l JOIN bom_revisions r ON r.id=l.bom_revision_id JOIN products p ON p.id=r.product_id LEFT JOIN el009_line_policy lp ON lp.line_id=l.id WHERE p.code IN ('HPB-L','PA-BF-18','PA-BF-23') ORDER BY l.id").all()).results;
  const warehouses=(await db.prepare("SELECT id,code,name,keeper_user_id AS keeperUserId FROM warehouses WHERE is_active=1 AND (code IN ('WH-PACK','WH-FP','WH-FIN') OR warehouse_type='finished')").all()).results;
  const packs=warehouses.filter(w=>w.code==='WH-PACK'),pack=packs.length===1?packs[0]:null;
  const finals=warehouses.filter(w=>w.code!=='WH-PACK'),preferred=finals.filter(w=>w.code==='WH-FP');
@@ -108,7 +108,7 @@ function bomFence(db,ctx,bom){
  AND (SELECT COUNT(*) FROM bom_lines WHERE bom_revision_id=?)=?
  THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END`).bind(master.id,master.code,master.name,bom.id,bom.productId,bom.revisionNo,bom.bomName,bom.sourceName,bom.notes,bom.productId,bom.id,bom.lines.length);
 }
-function lineFence(db,line){return db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM bom_lines WHERE id=? AND bom_revision_id=? AND section=? AND item_name=? AND item_code=? AND catalog_item_id=? AND quantity=? AND unit=? AND notes=?) THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END`).bind(line.id,line.bomRevisionId,line.section,line.itemName,line.itemCode,line.catalogItemId,line.quantity,line.unit,line.notes);}
+function lineFence(db,line){return db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM bom_lines WHERE id=? AND bom_revision_id=? AND section=? AND item_name=? AND item_code=? AND catalog_item_id=? AND quantity=? AND unit=? AND notes=?) AND EXISTS(SELECT 1 FROM el009_line_policy WHERE line_id=? AND policy=?) THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END`).bind(line.id,line.bomRevisionId,line.section,line.itemName,line.itemCode,line.catalogItemId,line.quantity,line.unit,line.notes,line.id,line.el009LinePolicy);}
 export async function recordReadyPacking(db,user,input,request,{canUseWarehouse=async(_warehouseId)=>true}={}){
  const activeCustody=await physicalPackagingCustody(db,user.id);
  if(!activeCustody||!await canUseWarehouse(activeCustody.id))return Response.json({error:'مجوز مسئولیت انبار بسته‌بندی فعال نیست.'},{status:403});
