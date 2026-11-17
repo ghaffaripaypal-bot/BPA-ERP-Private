@@ -36,6 +36,7 @@ function normalize(input){
   typeof input.sourceName!=='string'||!input.sourceName.trim()||input.sourceName.length>200||/[\\/]/.test(input.sourceName)||[...input.sourceName].some(c=>c.charCodeAt(0)<32)||
   !/^[a-f0-9]{64}$/.test(String(input.sourceSha256||''))||!validJalaliDate(input.effectiveDate)||productionDateKey(input.effectiveDate)!==input.effectiveDate||actualDateError(input.effectiveDate)||
   typeof input.reason!=='string'||input.reason.trim().length<5||input.reason.length>500||!Array.isArray(input.rows)||!input.rows.length||input.rows.length>200)fail('INJECTION_WEIGHT_INVALID');
+ const manual=input.sourceType==='manual';if(input.sourceType!==undefined&&!manual)fail('INJECTION_WEIGHT_INVALID');
  const seen=new Set(),sourceCells=new Set();
  const rows=input.rows.map(row=>{
   if(!row||typeof row.partCode!=='string'||!row.partCode.trim()||typeof row.materialName!=='string'||!row.materialName.trim()||
@@ -43,15 +44,16 @@ function normalize(input){
    typeof row.sourceSheet!=='string'||!row.sourceSheet.trim()||row.sourceSheet.length>100||!Number.isSafeInteger(row.sourceRow)||row.sourceRow<1||row.sourceRow>100000||
    row.note!==undefined&&typeof row.note!=='string')fail('INJECTION_WEIGHT_INVALID');
   const note=String(row.note||'').trim();if(note.length>500||/^[=+@-]/.test(note)||[...note].some(c=>c.charCodeAt(0)<32&&c!=='\n'))fail('INJECTION_WEIGHT_INVALID');
-  const normalized={partCode:row.partCode.trim().toUpperCase(),moldCode:row.moldCode.trim().toUpperCase(),materialName:row.materialName.trim(),gramsPerPiece:row.gramsPerPiece,note,sourceSheet:row.sourceSheet.trim(),sourceRow:row.sourceRow};
+  if(manual&&(typeof row.materialId!=='string'||!row.materialId.trim())||!manual&&row.materialId!==undefined)fail('INJECTION_WEIGHT_INVALID');
+  const normalized={partCode:row.partCode.trim().toUpperCase(),moldCode:row.moldCode.trim().toUpperCase(),materialName:row.materialName.trim(),gramsPerPiece:row.gramsPerPiece,note,sourceSheet:row.sourceSheet.trim(),sourceRow:row.sourceRow,...(manual?{materialId:row.materialId.trim()}:{})};
   const sourceKey=JSON.stringify([normalized.sourceSheet,normalized.sourceRow]);
   if(seen.has(normalized.partCode)||sourceCells.has(sourceKey))fail('INJECTION_WEIGHT_INVALID');seen.add(normalized.partCode);sourceCells.add(sourceKey);return normalized;
  }).sort((a,b)=>a.partCode.localeCompare(b.partCode,'en'));
- return {operationId:input.operationId,sourceName:input.sourceName.trim(),sourceSha256:input.sourceSha256,effectiveDate:input.effectiveDate,reason:input.reason.trim(),rows};
+ return {operationId:input.operationId,sourceName:input.sourceName.trim(),sourceSha256:input.sourceSha256,effectiveDate:input.effectiveDate,reason:input.reason.trim(),rows,...(manual?{sourceType:'manual'}:{})};
 }
 async function existingBatch(db,id){return db.prepare('SELECT id,manifest_hash,actor_id FROM injection_weight_batches WHERE id=?').bind(id).first();}
-async function prepare(db,raw,user){
- authorize(user);const input=normalize(raw),manifestHash=await digest(JSON.stringify(input));
+async function authorizedState(db,user){
+ authorize(user);
  const snapshot=(await db.prepare(stateSql).bind(...snapshotArgs(user)).first())?.value;if(typeof snapshot!=='string')fail('INJECTION_WEIGHT_CONFLICT');
  const state=JSON.parse(snapshot);
  if(!state.user||state.user.role!==user.roleTitle||Number(state.user.active)!==1||state.session?.user!==user.id||state.session.valid!==1)fail('INJECTION_WEIGHT_FORBIDDEN');
@@ -59,12 +61,25 @@ async function prepare(db,raw,user){
  // Re-evaluate current grants from the same snapshot that the transaction later
  // fences. Session-resolved permissions alone may already be stale.
  authorize({...user,permissions:resolveAccess(user.roleTitle,permissionRows(state.roles),permissionRows(state.overrides))});
+ return {state,snapshot};
+}
+export async function readWeightEntryOptions(db,user){
+ const {state}=await authorizedState(db,user);
+ const molds=state.molds.map(m=>({id:m.id,category:'mold',code:m.code,name:m.name,isActive:m.active}));
+ const parts=state.catalog.flatMap(c=>{const value=injectionEligibility({code:c.code,isActive:c.active,baseUnit:c.unit},molds);return value.status==='eligible'&&state.catalog.filter(other=>String(other.code).trim().toUpperCase()===String(c.code).trim().toUpperCase()&&Number(other.active)===1).length===1?[{code:c.code,name:c.name,molds:value.molds.map(m=>({code:m.code,name:m.name}))}]:[];});
+ const materials=state.catalog.filter(c=>Number(c.active)===1&&massUnit(c.unit)).map(c=>({id:c.id,code:c.code,name:c.name,unit:c.unit}));
+ const latest=state.standards.filter(s=>!state.standards.some(other=>other.part===s.part&&other.revision>s.revision));
+ return {parts,materials,standards:latest.map(s=>({partCode:state.catalog.find(c=>c.id===s.part)?.code||'',materialId:s.material,moldCode:s.mold,gramsPerPiece:s.weight,effectiveDate:s.date,revision:s.revision}))};
+}
+async function prepare(db,raw,user){
+ authorize(user);const input=normalize(raw),manifestHash=await digest(JSON.stringify(input));
+ const {state,snapshot}=await authorizedState(db,user);
  const previous=await existingBatch(db,input.operationId);
  if(previous){if(previous.manifest_hash!==manifestHash||previous.actor_id!==user.id)fail('INJECTION_WEIGHT_CONFLICT');return {input,manifestHash,replayed:true};}
  const catalog=state.catalog,molds=state.molds.map(m=>({id:m.id,category:'mold',code:m.code,name:m.name,isActive:m.active}));
  const rows=input.rows.map(row=>{
   const parts=catalog.filter(c=>String(c.code).trim().toUpperCase()===row.partCode&&Number(c.active)===1);
-  const materials=catalog.filter(c=>String(c.name).trim()===row.materialName&&Number(c.active)===1);
+  const materials=catalog.filter(c=>String(c.name).trim()===row.materialName&&Number(c.active)===1&&(!input.sourceType||c.id===row.materialId));
   if(parts.length!==1||materials.length!==1||parts[0].id===materials[0].id||!massUnit(materials[0].unit))fail('INJECTION_WEIGHT_INVALID');
   const part=parts[0],material=materials[0],eligibility=injectionEligibility({code:part.code,isActive:part.active,baseUnit:part.unit},molds);
   if(eligibility.status!=='eligible'||!eligibility.molds.some(m=>m.code===row.moldCode))fail('INJECTION_WEIGHT_INVALID');
@@ -86,7 +101,7 @@ export async function applyWeightStandards(db,input,user){
  const batch=db.prepare('INSERT INTO injection_weight_batches(id,manifest_hash,source_sha256,source_name,actor_id,actor_name) VALUES(?,?,?,?,?,?)').bind(p.input.operationId,p.manifestHash,p.input.sourceSha256,p.input.sourceName,user.id,user.displayName||'');
  const guard=db.prepare(`SELECT CASE WHEN (${stateSql.replace(/ AS value$/, '')})=? THEN 1 ELSE json('INJECTION_WEIGHT_CONFLICT') END`).bind(...snapshotArgs(user),p.snapshot);
  const inserts=p.rows.map(row=>db.prepare(`INSERT INTO injection_weight_standards(id,part_id,material_id,mold_code,grams_per_piece,effective_date,revision,batch_id,reason,note) VALUES(?,?,?,?,?,?,?,?,?,?)`).bind('IWS-'+crypto.randomUUID(),row.partId,row.materialId,row.moldCode,row.gramsPerPiece,p.input.effectiveDate,row.revision,p.input.operationId,p.input.reason,row.note));
- const audit=db.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name) VALUES(?,'injection-weight-standards','apply','injection_weight_batch',?,?,?,?,?,?)`).bind('AUD-'+crypto.randomUUID(),p.input.operationId,p.input.reason,JSON.stringify(p.rows.map(r=>({partId:r.partId,before:r.before}))),JSON.stringify({sourceName:p.input.sourceName,sourceSha256:p.input.sourceSha256,effectiveDate:p.input.effectiveDate,notesAcknowledged:p.rows.some(r=>r.note)?true:false,rows:p.rows.map(row=>{const value={...row};delete value.before;return value;})}),user.id,user.displayName||'');
+ const audit=db.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name) VALUES(?,'injection-weight-standards','apply','injection_weight_batch',?,?,?,?,?,?)`).bind('AUD-'+crypto.randomUUID(),p.input.operationId,p.input.reason,JSON.stringify(p.rows.map(r=>({partId:r.partId,before:r.before}))),JSON.stringify({sourceName:p.input.sourceName,...(p.input.sourceType==='manual'?{sourceKind:'manual',sourceDigest:p.input.sourceSha256}:{sourceSha256:p.input.sourceSha256}),effectiveDate:p.input.effectiveDate,notesAcknowledged:p.rows.some(r=>r.note)?true:false,rows:p.rows.map(row=>{const value={...row};delete value.before;return value;})}),user.id,user.displayName||'');
  const revision=db.prepare('UPDATE operation_revision SET revision=revision+1 WHERE id=1');
  const revisionGuard=db.prepare("SELECT CASE WHEN changes()=1 THEN 1 ELSE json('INJECTION_WEIGHT_CONFLICT') END");
  try{await db.batch([guard,batch,...inserts,revision,revisionGuard,audit]);}catch(error){

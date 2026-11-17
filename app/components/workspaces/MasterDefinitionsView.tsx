@@ -182,6 +182,8 @@ import {QcSourceImport,AuditReport,ManualAttendance,BankReconciliationPanel,Fina
 
 
 import { AssemblyModuleDefinitions } from "../AssemblyModuleDefinitions";
+import { InjectionWeightEntry } from "../InjectionWeightEntry";
+import { isSystemOwner } from "../../lib/system-access.mjs";
 
 export function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUser }) {
   const { openDialog, dialogNode } = useActionDialog();
@@ -205,6 +207,7 @@ export function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUse
     ["marital_status", "وضعیت تأهل"],
     ["scrap_reason", "دلایل ضایعات"],
     ["assembly_module", "تعریف ماژول و اجزای آن"],
+    ...(isSystemOwner(currentUser) && canEdit ? [["injection_weight", "وزن قطعات تزریقی"]] as const : []),
   ] as const;
   const rows = definitions.filter((row) => row.category === category);
   const save = async (event: FormEvent<HTMLFormElement>) => {
@@ -313,7 +316,7 @@ export function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUse
           setEditing(null);
         }}
       />
-      {category === "assembly_module" ? <AssemblyModuleDefinitions userId={currentUser.id}/> : <><DraftForm draftId={`master-definition:${category}:${editing?.id||'new'}`}
+      {category === "injection_weight" ? <InjectionWeightEntry/> : category === "assembly_module" ? <AssemblyModuleDefinitions userId={currentUser.id}/> : <><DraftForm draftId={`master-definition:${category}:${editing?.id||'new'}`}
 
         key={editing?.id || `new-${category}`}
         className="panel warehouse-form"
