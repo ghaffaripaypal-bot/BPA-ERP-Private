@@ -101,6 +101,8 @@ if(activated&&!DB.database.prepare("SELECT 1 FROM host_schema_updates WHERE id='
  throw Error('PRODUCTION_SHARED_POOL_CUTOVER_REQUIRED');
 if(activated&&!DB.database.prepare("SELECT 1 FROM host_schema_updates WHERE id='0131-purchase-receipt-overage'").get())
  throw Error('PURCHASE_RECEIPT_OVERAGE_MIGRATION_REQUIRED');
+if(activated&&!DB.database.prepare("SELECT 1 FROM host_schema_updates WHERE id='0132-injection-return-stock-origins'").get())
+ throw Error('INJECTION_RETURN_ORIGINS_MIGRATION_REQUIRED');
 if(activated&&DB.database.prepare("SELECT COUNT(*) AS count FROM host_schema_updates WHERE id IN ('0128-jk4-role-permissions','0129-jk4-owner-factory-and-stages')").get().count!==2)
  throw Error('JK4_ACCESS_CUTOVER_REQUIRED');
 // Additive factory changes; no historical production or warehouse rows are rewritten.
