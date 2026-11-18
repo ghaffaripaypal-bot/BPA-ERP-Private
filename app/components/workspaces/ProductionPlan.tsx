@@ -6,6 +6,7 @@ import {markFormCommitted} from '../../lib/form-draft-events.mjs';
 import {DraftForm,useDraftState} from "../FormDraft";
 import {authorizedPrint} from '../../lib/access-output-client.mjs';
 
+import {PlanningMaterialOverview} from '../PlanningMaterialOverview';
 import {ProductionPlanShortage,useProductionPlanShortages} from '../ProductionPlanShortage';
 import {planDeadline} from '../../lib/production-plan-deadline.mjs';
 import {loadAlertSources} from '../../lib/alert-sources.mjs';
@@ -676,6 +677,23 @@ export function ProductionPlan({
         {listSummary}
       </details> : listSummary}
 
+      {planning ? <PlanningMaterialOverview
+        plans={activePlans} summaries={materialShortages.plans} loading={materialShortages.loading}
+        error={materialShortages.error} today={materialShortages.today} loadingPlans={loading} planError={loadError}
+        onRetry={()=>{onRetry();materialShortages.retry();}}
+        onPreview={planning.available.includes('work-orders')?()=>planning.navigate('work-orders'):undefined}
+        Table={CollectionTable}
+        progress={canReadProgress?plan=>{
+          const declared=planProgress.totals.get(plan.id)?.completed;
+          const known=!planProgress.loading&&!planProgress.error&&declared!==undefined&&Number.isSafeInteger(declared)&&declared>=0;
+          return <details><summary>پیشرفت ثبت‌شده</summary><small className="table-subline">تولید ثبت‌شده: {known?formatNumber(declared):'نامشخص'}</small><small className="table-subline">مانده: {known?formatNumber(Math.max(0,plan.targetCount-declared)):'نامشخص'}</small>{planProgress.error&&<button type="button" className="secondary" onClick={planProgress.retry}>تلاش دوباره برای آمار</button>}</details>;
+        }:undefined}
+        renderActions={canEditPlan?plan=><details className="row-menu"><summary>اقدامات برنامه</summary><div className="page-actions">
+          <button type="button" className="row-edit" onClick={()=>void editPlan(plan)}>{planDeadline(plan.dueDate,materialShortages.today).overdue?'تمدید / اصلاح':'ویرایش با سابقه'}</button>
+          {planCalendarIssue(plan)&&<button type="button" className="secondary" disabled={saving} onClick={()=>void correctBatchMonth(plan)}>اصلاح ماه برنامه</button>}
+          <button type="button" className="row-delete" onClick={()=>void closePlan(plan)}>بستن برنامه</button>
+        </div></details>:undefined}
+      /> : <>
       <article className="panel table-panel">
         <div className="panel-head">
           <div>
@@ -780,6 +798,7 @@ export function ProductionPlan({
           </CollectionTable>
         </div>
       </article>
+      </>}
       <article className="panel table-panel archive-panel">
         <div className="panel-head">
           <div>

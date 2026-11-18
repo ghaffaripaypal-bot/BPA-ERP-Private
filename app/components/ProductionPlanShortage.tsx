@@ -5,7 +5,7 @@ import {planDeadline} from '../lib/production-plan-deadline.mjs';
 import {todayInTehran} from '../lib/factory-integrity.mjs';
 import {displayDigits} from '../lib/display-format.mjs';
 import {formatStockQuantity} from '../lib/stock-quantity.mjs';
-type ShortageLine={catalogItemId:string;itemName:string;unit:string;shortage:number|null;stock?:number|null;required?:number;shortageMin?:number|null;shortageMax?:number|null};
+type ShortageLine={catalogItemId:string;itemName:string;unit:string;shortage:number|null;stock?:number|null;required?:number;allocated?:number|null;moduleOffset?:number|null;shortageMin?:number|null;shortageMax?:number|null};
 export type PlanShortage={planId:string;complete:boolean;documentedOnly?:boolean;issues?:Array<{reason:string}>;lines:ShortageLine[]};
 type ScenarioInput={planId:string;bomRevisionId:string;targetCount:number};
 type ScenarioSnapshot={key:string;revision:unknown;summary?:PlanShortage;error:string};
@@ -131,8 +131,9 @@ export function ProductionPlanShortage({dueDate,today,summary,loading=false,erro
  const deadline=planDeadline(dueDate,today);
  const known=!loading&&!error&&summary?.complete===true&&Array.isArray(summary.lines)&&summary.lines.every(line=>hasQuantity(line.shortage)&&typeof line.itemName==='string'&&typeof line.unit==='string'&&!!line.unit);
  const shortages=known?summary!.lines.filter(line=>Number(line.shortage)>0):[];
+ const reasons=error?[error]:[...new Set(summary?.issues?.map(issue=>issue.reason).filter(reason=>typeof reason==='string'&&!!reason.trim()))];
  return <div data-plan-material-shortage>
   <small className="table-subline">مهلت پایان: <bdi dir="ltr">{deadline.date?displayDigits(deadline.date):'نامشخص'}</bdi>{deadline.overdue&&' · موعد گذشته'}</small>
-  {loading?<span className="muted" role="status">{loadingMessage||'در حال محاسبهٔ کسری همهٔ برنامه‌های فعال…'}</span>:!known?<><span className="status pending">کسری قطعات: نامشخص</span><small className="table-subline">{error||summary?.issues?.[0]?.reason||'منبع کامل و معتبر کسری قطعات دریافت نشده است.'}</small></>:shortages.length?<><span className="status pending">کسری قطعات</span><ul className="bom-preview">{shortages.map((line,index)=><li key={line.catalogItemId+'|'+line.unit+'|'+index}>{line.itemName}: {formatStockQuantity(line.shortage!)} {line.unit}</li>)}</ul></>:<span className="status active">کسری قطعات ندارد</span>}
+  {loading?<span className="muted" role="status">{loadingMessage||'در حال محاسبهٔ کسری همهٔ برنامه‌های فعال…'}</span>:!known?<><span className="status pending">کسری قطعات: نامشخص</span><ul className="production-preview-reasons">{(reasons.length?reasons:['منبع کامل و معتبر کسری قطعات دریافت نشده است.']).map(reason=><li key={reason}>{reason}</li>)}</ul></>:shortages.length?<><span className="status pending">کسری قطعات</span><ul className="bom-preview">{shortages.map((line,index)=><li key={line.catalogItemId+'|'+line.unit+'|'+index}>{line.itemName}: {formatStockQuantity(line.shortage!)} {line.unit}</li>)}</ul></>:<span className="status active">کسری قطعات ندارد</span>}
  </div>;
 }
