@@ -56,8 +56,6 @@
  .management-reports[data-report=audit] tr:not(.report-expanded)>td[data-label='بخش'],.management-reports[data-report=audit] tr:not(.report-expanded)>td[data-label='عملیات']{display:none}
  .management-reports .collection-pages{position:static;display:flex;flex-wrap:wrap;gap:8px}
  .management-reports .report-updated{align-items:start;font-size:12px}
- .section-tabs[aria-label='بخش‌های عملکرد پرسنل']{display:grid;grid-template-columns:1fr 1fr}
- .section-tabs[aria-label='بخش‌های عملکرد پرسنل'] button{width:auto;min-width:0;padding:8px;font-size:13px;white-space:normal}
  .dr-trend{overflow:auto}.dr-trend svg{min-width:520px}
 }
 @media print{.management-reports .report-filter-panel .row-actions,.management-reports .report-mobile-choice,.management-reports .report-more-cell{display:none}.management-reports .collection-print-table{display:table}.management-reports .report-kpis{display:grid;grid-template-columns:repeat(4,1fr)}.management-reports .report-progress-details{display:none}.management-reports .report-loading{display:none}}

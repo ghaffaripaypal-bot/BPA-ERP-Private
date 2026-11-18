@@ -28,7 +28,7 @@ test('alerts bootstrap does not transfer unrelated editing panels before they ar
   inspect(workspace[0]);
   const unrelated=['WorkspaceViews','PayrollView','WarehouseView','QcInspectionsView','PurchaseView'].map(file=>`app/components/workspaces/${file}.tsx`).filter(file=>closure.has(file));
   assert.deepEqual(unrelated,[],`${name} must not transfer unrelated operational workspaces`);
-  assert.equal(closure.has('app/sections/DailyWorkReports.tsx'),name==='PerformanceReviewView','Only the performance workspace statically needs its actual daily report archive');
+  assert.ok(!closure.has('app/sections/DailyWorkReports.tsx'), 'The daily report archive must load only from Daily Work Reports');
  }
  const privateFile='app/components/workspaces/WorkspacePrivate.tsx';
  assert.ok(entries.some(([,value])=>Object.hasOwn(value.inputs,privateFile)),'Workspace-only helpers must be bundled separately from startup helpers');
