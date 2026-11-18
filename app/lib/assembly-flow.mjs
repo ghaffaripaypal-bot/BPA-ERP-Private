@@ -138,9 +138,9 @@ export async function assemblyConversionStatements(db,p){
  const labelHandoff=route.kind==='ready'&&(!p.restored||Boolean(readLabelHandoff(priorDetails)));
  const deferred=labelHandoff?moduleDeferredInputs(inputs):null;
  if(deferred)inputs=deferred.kept;
- // New stapler packaging uses the packing warehouse only for the owner's
- // exact EO864 indicator. Historic edits retain their recorded source policy.
- const packIndicator=route.family==='stapler'&&route.kind==='ready'&&inputs.some(e=>e.kind==='raw'&&e.catalog_code==='EO864')&&(!p.restored||priorDetails.indicatorWarehouseApproval==='EO864-WH-PACK-14050819');
+ // Only revisions of previously approved records retain the packing source.
+ // New registrations consume every input from the assembly warehouse.
+ const packIndicator=route.family==='stapler'&&route.kind==='ready'&&inputs.some(e=>e.kind==='raw'&&e.catalog_code==='EO864')&&Boolean(p.restored)&&priorDetails.indicatorWarehouseApproval==='EO864-WH-PACK-14050819';
  const packing=packIndicator?await db.prepare("SELECT id FROM warehouses WHERE code='WH-PACK' AND is_active=1").first():null;
  if(packIndicator&&!packing)error('انبار بسته‌بندی فعال برای مصرف اندیکاتور یافت نشد.');
  if(clips){
@@ -209,7 +209,6 @@ export async function assemblyConversionStatements(db,p){
  }
  if(p.captureInputs)return {versionId:options.versionId,entityKey:route.entity_key||'',allocations:captured};
  if(p.preview)return [];
- if(packIndicator&&!p.restored)statements.push(db.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES(?,'module',?) ON CONFLICT(record_id) DO UPDATE SET details_json=json_set(details_json,'$.indicatorWarehouseApproval',?)").bind(p.recordId,JSON.stringify({indicatorWarehouseApproval:'EO864-WH-PACK-14050819'}),'EO864-WH-PACK-14050819'));
  if(!p.restored&&inputs.some(e=>e.ownerSpringApproval)){const identities=Object.fromEntries(inputs.filter(e=>e.ownerSpringApproval).map(e=>[e.entity_key,e.catalog_id]));statements.push(db.prepare("UPDATE record_operation_details SET details_json=json_set(details_json,'$.mandrelSpringApproval',json(?)) WHERE record_id=? AND record_type='module'").bind(JSON.stringify(identities),p.recordId));}
  if(!p.restored&&inputs.some(e=>e.ownerBladeApproval)){const identities=Object.fromEntries(inputs.filter(e=>e.ownerBladeApproval).map(e=>[e.entity_key,e.catalog_id]));statements.push(db.prepare("UPDATE record_operation_details SET details_json=json_set(details_json,'$.bladeFiveApproval',json(?)) WHERE record_id=? AND record_type='module'").bind(JSON.stringify(identities),p.recordId));}
  if(labelHandoff){const marker={rule:DANESH_LABEL_HANDOFF_RULE,source:DANESH_LABEL_HANDOFF_SOURCE,sourceModuleId:p.recordId,deferredInputs:deferred.deferred.map(e=>({entityKey:e.entity_key,name:e.name,catalogCode:e.catalog_code,quantityPerUnit:e.quantity,unit:e.unit}))};

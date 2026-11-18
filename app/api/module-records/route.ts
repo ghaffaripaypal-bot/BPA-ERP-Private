@@ -88,7 +88,7 @@ function effectiveWorkMinutes(startTime: string, endTime: string, downtimeMinute
 
 const normalizeFa = (value: string) => value.trim().replace(/[يى]/g, "ی").replace(/ك/g, "ک").replace(/[\s\u200c]+/g, " ").toLowerCase();
 
-type InventoryPreview = { inputs: Array<{ name: string; unit?: string; requiredQty: number; availableQty: number; cleanroomQty?:number; shortage: number; reusable: boolean }>; output: string; outputQty: number; destination: string; issues: string[] };
+type InventoryPreview = { inputs: Array<{ name: string; unit?: string; requiredQty: number; availableQty: number; shortage: number; reusable: boolean }>; output: string; outputQty: number; destination: string; issues: string[] };
 
 async function staplerInventoryStatements(d1: D1Database, params: {
   recordId: string; moduleName: string; productName: string; totalCount: number; healthyCount: number;
@@ -117,7 +117,7 @@ async function staplerInventoryStatements(d1: D1Database, params: {
     d1.prepare(`SELECT i.id, i.catalog_item_id as catalogItemId, i.item_name as itemName, i.unit,
       i.lot_number as lotNumber, i.current_qty as currentQty, i.warehouse_id as warehouseId, w.code as warehouseCode
       FROM inventory_items i JOIN warehouses w ON w.id = i.warehouse_id
-      WHERE w.code IN ('WH-ASSEMBLY','WH-CLEAN') AND w.is_active = 1 ${repairExclusion} ORDER BY i.created_at, i.id`)
+      WHERE w.code = 'WH-ASSEMBLY' AND w.is_active = 1 ${repairExclusion} ORDER BY i.created_at, i.id`)
       .all<{ id: string; catalogItemId: string; itemName: string; unit: string; lotNumber: string; currentQty: number; warehouseId: string; warehouseCode: string }>(),
     d1.prepare("SELECT id FROM warehouses WHERE code = 'WH-ASSEMBLY' AND is_active = 1").first<{ id: string }>(),
     d1.prepare("SELECT id FROM warehouses WHERE code = 'WH-FP' AND is_active = 1").first<{ id: string }>(),
@@ -148,9 +148,8 @@ async function staplerInventoryStatements(d1: D1Database, params: {
     let remaining = Math.round(input.requiredQty * 1000) / 1000;
     const matchingStock=stockResult.results.filter(stock=>stock.catalogItemId===catalog.id||(!stock.catalogItemId&&acceptedNames.includes(normalizeFa(stock.itemName))));
     const candidates = matchingStock.filter(stock=>stock.warehouseCode==='WH-ASSEMBLY');
-    const cleanroomQty=matchingStock.filter(stock=>stock.warehouseCode==='WH-CLEAN').reduce((sum,stock)=>sum+Number(stock.currentQty),0);
     const availableQty = candidates.reduce((sum, stock) => sum + Number(stock.currentQty), 0);
-    params.preview?.inputs.push({ name: input.name, requiredQty: remaining, availableQty, cleanroomQty, shortage: Math.max(0, remaining - availableQty), reusable: false });
+    params.preview?.inputs.push({ name: input.name, requiredQty: remaining, availableQty, shortage: Math.max(0, remaining - availableQty), reusable: false });
     for (const stock of candidates) {
       if (remaining <= 0) break;
       const used = Math.min(remaining, Number(stock.currentQty));
@@ -174,7 +173,7 @@ async function staplerInventoryStatements(d1: D1Database, params: {
         .bind(`ASC-${crypto.randomUUID()}`, params.recordId, used, params.userId, params.userName, stock.id));
     }
     if (remaining > 0) {
-      const message = `موجودی قابل مصرف «${input.name}» در انبار مونتاژ ${availableQty} عدد است؛ نیاز این ثبت ${input.requiredQty} عدد؛ مانده این کالا در کلین‌روم ${cleanroomQty} عدد است. موجودی کلین‌روم یا آمار عملیات، موجودی این میان‌ساخت نیست؛ ابتدا تحویل یا تولید مرحله قبل را ثبت کنید.`;
+      const message = `موجودی قابل مصرف «${input.name}» در انبار مونتاژ ${availableQty} عدد است؛ نیاز این ثبت ${input.requiredQty} عدد. ابتدا تحویل به مونتاژ یا تولید مرحله قبل را ثبت کنید.`;
       if (params.preview) params.preview.issues.push(message); else throw new ModuleInventoryShortageError(message);
     }
   }

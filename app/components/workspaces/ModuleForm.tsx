@@ -277,7 +277,7 @@ export function ModuleForm({
     setDraftAvailable(Boolean(localStorage.getItem(moduleDraftKey)));
     setPreviousManualDraft(operationalOnly&&Boolean(localStorage.getItem(previousModuleDraftKey)));
   } catch {} }, [moduleDraftKey,operationalOnly,previousModuleDraftKey]);
-  const [inventoryPreview, setInventoryPreview] = useState<{ key: string; inputs: Array<{ name: string; unit?: string; requiredQty: number; availableQty: number; cleanroomQty?:number; shortage: number; reusable: boolean }>; output: string; outputQty: number; destination: string; issues: string[] } | null>(null);
+  const [inventoryPreview, setInventoryPreview] = useState<{ key: string; inputs: Array<{ name: string; unit?: string; requiredQty: number; availableQty: number; shortage: number; reusable: boolean }>; output: string; outputQty: number; destination: string; issues: string[] } | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const previewKey = JSON.stringify({ productName, moduleName: module, totalCount: total, healthyCount: healthy, wasteRows });
   const previewInventory = async () => {
@@ -1105,7 +1105,7 @@ export function ModuleForm({
             <p className="form-hint">این بررسی موجودی را رزرو نمی‌کند؛ هنگام ثبت دوباره کنترل می‌شود.</p>
             {inventoryPreview?.key === previewKey && <>
               {inventoryPreview.issues.map((issue, index) => <p role="alert" className="form-error" key={index}>{issue}</p>)}
-              <div className="table-wrap"><SortableTable><thead><tr><th>قلم</th><th>نیاز</th><th>قابل مصرف در مونتاژ</th><th>کسری</th></tr></thead><tbody>{inventoryPreview.inputs.map((row, index) => <tr key={index}><td>{row.name}<small className="table-subline">{row.unit||'عدد'}</small></td><td>{row.reusable ? "صفر؛ فقط ضایعات" : formatStockQuantity(row.requiredQty)}</td><td>{row.reusable ? "ابزار گردشی" : <>{formatStockQuantity(row.availableQty)}<small className="table-subline">کلین‌روم: {formatStockQuantity(row.cleanroomQty||0)} · نیازمند تحویل</small></>}</td><td>{formatStockQuantity(row.shortage)}</td></tr>)}</tbody></SortableTable></div>
+              <div className="table-wrap"><SortableTable><thead><tr><th>قلم</th><th>نیاز</th><th>قابل مصرف در مونتاژ</th><th>کسری</th></tr></thead><tbody>{inventoryPreview.inputs.map((row, index) => <tr key={index}><td>{row.name}<small className="table-subline">{row.unit||'عدد'}</small></td><td>{row.reusable ? "صفر؛ فقط ضایعات" : formatStockQuantity(row.requiredQty)}</td><td>{row.reusable ? "ابزار گردشی" : formatStockQuantity(row.availableQty)}</td><td>{formatStockQuantity(row.shortage)}</td></tr>)}</tbody></SortableTable></div>
               <p>خروجی: {inventoryPreview.output || "تعیین نشده"} · {formatNumber(inventoryPreview.outputQty)} عدد · {inventoryPreview.destination}</p>
             </>}
           </section>}
