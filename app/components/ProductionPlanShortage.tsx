@@ -5,7 +5,7 @@ import {planDeadline} from '../lib/production-plan-deadline.mjs';
 import {todayInTehran} from '../lib/factory-integrity.mjs';
 import {displayDigits} from '../lib/display-format.mjs';
 import {formatStockQuantity} from '../lib/stock-quantity.mjs';
-type ShortageLine={catalogItemId:string;itemName:string;unit:string;shortage:number|null;stock?:number|null;required?:number;shortageMin?:number|null;shortageMax?:number|null};
+type ShortageLine={catalogItemId:string;itemName:string;unit:string;shortage:number|null;stock?:number|null;required?:number;allocated?:number|null;moduleOffset?:number|null;shortageMin?:number|null;shortageMax?:number|null};
 export type PlanShortage={planId:string;complete:boolean;documentedOnly?:boolean;issues?:Array<{reason:string}>;lines:ShortageLine[]};
 type ScenarioInput={planId:string;bomRevisionId:string;targetCount:number};
 type ScenarioSnapshot={key:string;revision:unknown;summary?:PlanShortage;error:string};
