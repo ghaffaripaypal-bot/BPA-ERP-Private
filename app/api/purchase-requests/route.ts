@@ -17,12 +17,13 @@ import {purchaseActualItems} from '../../lib/purchase-actual-quantities.mjs';
 import {stockResultGuard} from '../../lib/stock-transaction-guard.mjs';
 import {injectionOutputGenericStockGuard,InjectionOutputError} from '../../lib/injection-output-stock.mjs';
 import {purchaseSmsCode} from "../../lib/purchase-sms-result.mjs";
+import {purchaseApprovalAudienceAllows,purchaseApprovalManagerRole,purchaseApprovalOwnerId} from '../../lib/purchase-approval-audience.mjs';
 import {reportPageCursor} from '../../lib/management-report-filters.mjs';
 import {inspectSmsRelay} from "../../lib/sms-diagnostics.mjs";
 import {env} from "cloudflare:workers";
 import {beginOperation,operationErrorResponse} from "../../lib/operation-guard.mjs";
 import {purchaseReadScope} from '../../../db/purchase-access';
-import { canCreatePurchaseRequest, isProductionManager, hasRolePermission, requireRolePermission, requireSessionUser, type AuthUser } from "../../../db/auth";
+import { canCreatePurchaseRequest, isProductionManager, hasRolePermission, permissionsForUser, requireRolePermission, requireSessionUser, type AuthUser } from "../../../db/auth";
 import {purchaseActionStage,purchaseStageAssigned,purchaseStageAllowsAsync,purchaseStageScopes} from '../../lib/purchase-stage-access.mjs';
 import { storePrivateAttachment } from "../../../db/files";
 import { sendWorkflowSms, workflowSmsDateTime } from "../../../db/sms";
@@ -77,6 +78,18 @@ async function addHistory(d1: D1Database, requestId: string, requestNo: string, 
 const text = (payload: Record<string, unknown>, key: string) => String(payload[key] ?? "").trim();
 const canRunPurchaseStage=(user:AuthUser,stage:keyof typeof purchaseStageScopes)=>purchaseStageAllowsAsync(user,stage,(scope:string,action:'view'|'record'|'approve')=>hasRolePermission(user,scope,action));
 const hasBuyerOrReceiver=(user:AuthUser)=>purchaseStageAssigned(user,'buy')||purchaseStageAssigned(user,'receive');
+
+async function purchaseApprovalRecipients(d1: D1Database) {
+  const {results}=await d1.prepare(`SELECT id, username, display_name AS displayName, role_title AS roleTitle,
+    email, mobile, avatar_key AS avatarKey, 0 AS mustChangePin FROM factory_users
+    WHERE is_active=1 AND (id=? OR role_title=?)`).bind(purchaseApprovalOwnerId,purchaseApprovalManagerRole).all<AuthUser>();
+  const resolved=await Promise.all(results.map(async candidate=>{
+    const user={...candidate,permissions:await permissionsForUser(candidate),accessResolved:true};
+    return await purchaseApprovalAudienceAllows(user,(scope:string,action:'view'|'record'|'approve')=>hasRolePermission(user,scope,action))
+      ? {id:user.id,mobile:user.mobile} : null;
+  }));
+  return resolved.filter(recipient=>recipient!==null);
+}
 
 type PurchaseItem = { freeTextVersion?:number; minimumSource?:{warehouseId:string;basis:string}; sourceType?:string; orderQuantities?:{orderId:string;quantity:number}[]; workOrderIds?:string[]; expectedShortage?:number; readRevision?:number; orderReferences?:{id:string;orderCode:string}[]; catalogItemId?: string; itemCode?: string; lineId?: string; snapshotVersion?: number; itemName: string; quantity: number; unit: string; description: string; warehouseId: string; supplierName: string; attachmentUrl: string; attachmentName: string; attachmentType: string; attachmentData: string };
 
@@ -239,7 +252,7 @@ export async function POST(request: Request) {
       coverageConflictProbe=null;
       const statements:D1PreparedStatement[]=[];
       let requestNo=String(current?.requestNo||''),subject=String(current?.subject||'');
-      let smsTarget:{id:string;mobile:string}|null=null;
+      let smsRecipients:{id:string;mobile:string}[]=[];
       const notification=(recipient:string,key:string,title:string,detail:string)=>{if(recipient)statements.push(d1.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view) VALUES(?,?,?,?,?,'purchase')`).bind(`NTF-${crypto.randomUUID()}`,key,recipient,title,detail));};
       const history=(name:string,comment:string)=>statements.push(d1.prepare(`INSERT INTO purchase_request_history(id,purchase_request_id,request_no,action,comment,before_data,after_data,created_by_user_id,created_by_name)
         SELECT ?,id,request_no,?,?,?,json_object('status',status,'subject',subject,'items',items,'notes',notes,'approvalComment',approval_comment,'warehouseId',warehouse_id),?,? FROM purchase_requests WHERE id=?`).bind(`PRH-${crypto.randomUUID()}`,name,comment,JSON.stringify(current||{}),user.id,user.displayName,id));
@@ -291,8 +304,8 @@ export async function POST(request: Request) {
             VALUES(?,?,'pending',?,?,?,?,?,?,'',?,?,?,?,?,1)`).bind(id,requestNo,subject,warehouses.length===1?warehouses[0]:'',suppliers.length===1?suppliers[0]:'',text(payload,'priority')||'normal',JSON.stringify(items),text(payload,'notes'),String(attachment?.name||''),String(attachment?.type||''),stored,user.id,user.displayName));
           statements.push(...sourceStatements);
           history('create','ثبت درخواست خرید');
-          smsTarget=await d1.prepare("SELECT id,mobile FROM factory_users WHERE id='usr-milad-zamani' AND is_active=1 ORDER BY CASE WHEN id='usr-milad-zamani' THEN 0 ELSE 1 END LIMIT 1").first();
-          notification(smsTarget?.id||'',`purchase-approve-${id}-${smsTarget?.id||''}`,'تأیید درخواست خرید',`${requestNo} · ${subject}`);
+          smsRecipients=await purchaseApprovalRecipients(d1);
+          for(const recipient of smsRecipients)notification(recipient.id,`purchase-approve-${id}-${recipient.id}`,'تأیید درخواست خرید',`${requestNo} · ${subject}`);
         }else{
           statements.push(d1.prepare('UPDATE purchase_requests SET subject=?,warehouse_id=?,supplier_name=?,priority=?,items=?,notes=? WHERE id=?').bind(subject,warehouses.length===1?warehouses[0]:'',suppliers.length===1?suppliers[0]:'',text(payload,'priority')||'normal',JSON.stringify(items),text(payload,'notes'),id));
           statements.push(...sourceStatements);
@@ -306,8 +319,11 @@ export async function POST(request: Request) {
         if(action==='reject'&&await purchaseSourceInstalled(d1))statements.push(d1.prepare('UPDATE purchase_shortage_claims SET active=0 WHERE request_id=?').bind(id));
         history(action,text(payload,'approvalComment'));
         if(action==='approve'){
-          smsTarget=await d1.prepare("SELECT id,mobile FROM factory_users WHERE id='usr-saghian' OR username='saghian' ORDER BY CASE WHEN id='usr-saghian' THEN 0 ELSE 1 END LIMIT 1").first();
-          notification(smsTarget?.id||'',`purchase-buy-${id}-${smsTarget?.id||''}`,'درخواست آماده خرید',`${requestNo} · ${subject}`);
+          const buyer=await d1.prepare("SELECT id,mobile FROM factory_users WHERE id='usr-saghian' OR username='saghian' ORDER BY CASE WHEN id='usr-saghian' THEN 0 ELSE 1 END LIMIT 1").first<{id:string;mobile:string}>();
+          if(buyer){
+            smsRecipients=[buyer];
+            notification(buyer.id,`purchase-buy-${id}-${buyer.id}`,'درخواست آماده خرید',`${requestNo} · ${subject}`);
+          }
         }else notification(current!.requestedByUserId,`purchase-rejected-${id}-${current!.requestedByUserId}`,'درخواست خرید رد شد',`${requestNo} · ${text(payload,'approvalComment')||subject}`);
       }else if(action==='await-confirmation'){
         statements.push(d1.prepare("UPDATE purchase_requests SET status='awaiting_confirmation',buyer_user_id=?,buyer_name=? WHERE id=?").bind(user.id,user.displayName,id));
@@ -424,17 +440,29 @@ export async function POST(request: Request) {
       }
       await operation.commit(statements,{id});
       // External SMS is attempted only by the winning commit, never by a replay.
-      let relayRequest:unknown=null;
-      let smsStatus = action==='create'||action==='approve' ? "failed" : "not_requested";
-      if(smsTarget&&(action==='create'||action==='approve')){
-        const created=action==='create';
+      const created=action==='create';
+      const smsEvent=created?'purchase_created':'purchase_approved';
+      const smsResults=await Promise.all(smsRecipients.map(async recipient=>{
+        let sent=false,relayRequest:unknown=null;
         try {
-        const sms=await sendWorkflowSms(smsTarget.mobile,created?`درخواست خرید ${requestNo} توسط ${user.displayName} در ${workflowSmsDateTime()} ثبت شد و منتظر تأیید شماست. اقلام: ${subject}`:`درخواست خرید ${requestNo} در ${workflowSmsDateTime()} توسط ${user.displayName} تأیید شد و برای اقدام خرید به شما ارجاع شد.`,created?'purchase_created':'purchase_approved',purchaseSmsCode(requestNo),purchaseSmsParameters(requestNo,user.displayName,subject));
-        relayRequest='relayRequest' in sms?sms.relayRequest:null;
-        smsStatus=sms.sent?'sent':relayRequest?'pending':'failed';
-        await addHistory(d1,id,requestNo,created?'sms_manager':'sms_buyer',sms.sent?'اطلاع ارسال شد':relayRequest?'ارسال به مرورگر واگذار شد؛ نتیجه ارسال هنوز تأیید نشده است':'ارسال اطلاع ناموفق بود',{},{},user);
+          const smsText=created
+            ? `درخواست خرید ${requestNo} توسط ${user.displayName} در ${workflowSmsDateTime()} ثبت شد و منتظر تأیید شماست. اقلام: ${subject}`
+            : `درخواست خرید ${requestNo} در ${workflowSmsDateTime()} توسط ${user.displayName} تأیید شد و برای اقدام خرید به شما ارجاع شد.`;
+          const sms=await sendWorkflowSms(recipient.mobile,smsText,smsEvent,purchaseSmsCode(requestNo),purchaseSmsParameters(requestNo,user.displayName,subject),created?'server':'browser');
+          sent=sms.sent;
+          relayRequest=!created&&'relayRequest' in sms?sms.relayRequest:null;
         } catch { console.error('PURCHASE_SMS_POST_COMMIT_FAILED',{id,action}); }
-      }
+        const smsComment=sent?'اطلاع ارسال شد':relayRequest?'ارسال به مرورگر واگذار شد؛ نتیجه ارسال هنوز تأیید نشده است':'ارسال اطلاع ناموفق بود';
+        try {
+          await addHistory(d1,id,requestNo,created?'sms_manager':'sms_buyer',smsComment,{},{recipientUserId:recipient.id},user);
+        } catch { console.error('PURCHASE_SMS_HISTORY_FAILED',{id,action}); }
+        return {sent,relayRequest};
+      }));
+      const relayRequest=smsResults[0]?.relayRequest??null;
+      const sentCount=smsResults.filter(result=>result.sent).length;
+      let smsStatus=created||action==='approve'?'failed':'not_requested';
+      if(relayRequest)smsStatus='pending';
+      else if(sentCount)smsStatus=sentCount===smsResults.length?'sent':'partial';
       return respond(id,relayRequest,smsStatus);
     };
     const run=()=>operation.run(async()=>{try{return await perform();}catch(error){if(error instanceof InjectionOutputError)return Response.json({error:error.message},{status:error.status});const known=operationErrorResponse(error);if(known)return known;throw error;}},async(result)=>respond(result.id));

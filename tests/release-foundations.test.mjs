@@ -28,13 +28,16 @@ function monthlyRole(mode='none') {
 }
 // Synthetic roles represent grants that production resolves from role records.
 // Actor identifiers alone do not grant buying, receiving, or decision rights.
-function purchaseRole(mode='requester') {
-  const decision=mode==='decision', buyer=mode==='buy', receiver=mode==='receive';
-  user.permissions=[
+function purchasePermissions(mode='requester') {
+  const decision=mode==='decision';
+  return [
     {viewId:'purchase',canView:1,canRecord:1,canEdit:Number(decision),canApprove:Number(decision)},
     ...(['decision','buy','receive'].map(stage=>({viewId:`purchase:${stage}`,canView:Number(stage===mode)}))),
   ];
-  globalThis.__releaseTest.buyer=buyer;globalThis.__releaseTest.receiver=receiver;
+}
+function purchaseRole(mode='requester') {
+  user.permissions=purchasePermissions(mode);
+  globalThis.__releaseTest.buyer=mode==='buy';globalThis.__releaseTest.receiver=mode==='receive';
 }
 const adapter = {
   prepare(sql) {
@@ -60,6 +63,7 @@ async function route(name) {
   const auth = moduleUrl(`import {permissionAllows} from ${JSON.stringify(new URL('app/lib/access-policy.mjs',root).href)};
     export const requireSessionUser = async () => globalThis.__releaseTest.user;
     export const hasRolePermission = async (user,view,action='view') => !globalThis.__releaseTest.denied.has(view+':'+action) && (view!=='leave'||(['usr-abdoli','usr-karimi','usr-azizi','usr-ghavamzadeh','usr-yazdan'].includes(user.id)&&['view','record','edit'].includes(action))) && (!(view==='purchase'||view.startsWith('purchase:'))||permissionAllows(user,view,action));
+    export const permissionsForUser = async user => globalThis.__releaseTest.recipientPermissions.get(user.id) || [];
     export const requireRolePermission = async (user,view,action='view') => {if(!await hasRolePermission(user,view,action))throw new Error('ROLE_PERMISSION_DENIED');};
     export const isProductionPlanner = () => true; export const canViewProductionData = () => true; export const roleAllowsWorkflow = (_user,type) => !globalThis.__releaseTest.allowedWorkflowTypes || globalThis.__releaseTest.allowedWorkflowTypes.includes(type);
     export const isProductionManager = () => globalThis.__releaseTest.manager;
@@ -70,7 +74,7 @@ async function route(name) {
   const purchaseAccess=moduleUrl(ts.transpileModule(readFileSync(new URL('db/purchase-access.ts',root),'utf8').replace("'./auth'",JSON.stringify(auth)),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText);
   source=source.replaceAll('"../../../db/purchase-access"',JSON.stringify(purchaseAccess)).replaceAll("'../../../db/purchase-access'",JSON.stringify(purchaseAccess));
   source=source.replaceAll('"../../../db/files"',JSON.stringify(moduleUrl('export const storePrivateAttachment=async(c,n,t,d)=>{if(d.includes("FORBIDDEN"))throw Error("FILE_REFERENCE_FORBIDDEN");return d;};')));
-  source=source.replaceAll('"../../../db/sms"',JSON.stringify(moduleUrl('export const sendWorkflowSms=async()=>{globalThis.__releaseTest.smsCalls++;if(globalThis.__releaseTest.smsThrows)throw Error("SMS_NETWORK");return {sent:false,reason:"Test only"};};export const workflowSmsDateTime=()=>"1405/06/21";')));
+  source=source.replaceAll('"../../../db/sms"',JSON.stringify(moduleUrl('export const sendWorkflowSms=async(mobile,message,event,code,params,relayDelivery)=>{const test=globalThis.__releaseTest;test.smsCalls++;test.smsAttempts.push({mobile,event,relayDelivery});if(test.smsThrows)throw Error("SMS_NETWORK");return test.smsResult(mobile,event);};export const workflowSmsDateTime=()=>"1405/06/21";')));
   source=source.replaceAll('"cloudflare:workers"',JSON.stringify(moduleUrl('export const env={get BPA_FILES(){return globalThis.__releaseTest.files;}};')));
   const warehouseAccess = moduleUrl(ts.transpileModule(readFileSync(new URL('db/warehouse-access.ts', root),'utf8').replace('"./auth"',JSON.stringify(auth)).replace('"../app/lib/cleanroom-custody.mjs"',JSON.stringify(new URL('app/lib/cleanroom-custody.mjs',root).href)), { compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022} }).outputText);
   source = source.replaceAll('"../../../db/warehouse-access"', JSON.stringify(warehouseAccess)).replaceAll('"../../../db"', JSON.stringify(moduleUrl('export const getD1 = () => globalThis.__releaseTest.adapter;')))
@@ -89,6 +93,7 @@ function setup() {
   user.id = 'RELEASE-TEST'; user.roleTitle = 'مدیر تولید'; delete user.permissions;
   globalThis.__releaseTest.allowedWorkflowTypes=null;
   globalThis.__releaseTest.buyer=false;globalThis.__releaseTest.receiver=false;globalThis.__releaseTest.smsCalls=0;globalThis.__releaseTest.smsThrows=false;
+  globalThis.__releaseTest.recipientPermissions=new Map();globalThis.__releaseTest.smsAttempts=[];globalThis.__releaseTest.smsResult=()=>({sent:false,reason:'Test only'});
   globalThis.__releaseTest.denied.clear();
   for (const file of readdirSync(new URL('drizzle/', root)).filter(f => /^\d{4}_.+\.sql$/.test(f)).sort()) db.exec(readFileSync(new URL(`drizzle/${file}`, root), 'utf8'));
 }
@@ -1601,6 +1606,46 @@ test('purchase stays committed when SMS transport throws after commit',async()=>
  assert.ok(body.documentId);assert.equal(db.prepare('SELECT COUNT(*) n FROM purchase_requests').get().n,1);
  const replay=await post(api,payload,key);assert.equal(replay.status,201);assert.equal((await replay.json()).documentId,body.documentId);
  assert.equal(db.prepare('SELECT COUNT(*) n FROM purchase_requests').get().n,1);
+});
+
+test('new purchase notifies the active decision audience and sends two server-private SMS exactly once',async()=>{
+ const {api,payload}=await purchaseFixture();
+ const testState=globalThis.__releaseTest;
+ const users=[
+  ['usr-milad-zamani','local-owner','مدیر کارخانه',1,'LOCAL-OWNER-MOBILE','decision'],
+  ['LOCAL-MANAGER','local-manager','مدیر کارخانه',1,'LOCAL-MANAGER-MOBILE','decision'],
+  ['LOCAL-INACTIVE','local-inactive','مدیر کارخانه',0,'LOCAL-INACTIVE-MOBILE','decision'],
+  ['LOCAL-DENIED','local-denied','مدیر کارخانه',1,'LOCAL-DENIED-MOBILE','requester'],
+  ['LOCAL-OTHER','local-other','مدیر تولید',1,'LOCAL-OTHER-MOBILE','decision'],
+ ];
+ const put=db.prepare('INSERT OR REPLACE INTO factory_users(id,username,display_name,role_title,is_active,mobile) VALUES(?,?,?,?,?,?)');
+ for(const [id,username,roleTitle,isActive,mobile,mode] of users){
+  put.run(id,username,username,roleTitle,isActive,mobile);
+  testState.recipientPermissions.set(id,purchasePermissions(mode));
+ }
+ testState.smsResult=()=>({sent:true});
+ const key=crypto.randomUUID(),response=await post(api,payload,key);
+ assert.equal(response.status,201,await response.clone().text());
+ const result=await response.json(),id=result.documentId;
+ assert.deepEqual(db.prepare("SELECT user_id FROM user_notifications WHERE dedupe_key LIKE ? ORDER BY user_id").all(`purchase-approve-${id}-%`).map(row=>row.user_id),['LOCAL-MANAGER','usr-milad-zamani']);
+ assert.deepEqual(testState.smsAttempts.sort((left,right)=>left.mobile.localeCompare(right.mobile)),[
+  {mobile:'LOCAL-MANAGER-MOBILE',event:'purchase_created',relayDelivery:'server'},
+  {mobile:'LOCAL-OWNER-MOBILE',event:'purchase_created',relayDelivery:'server'},
+ ]);
+ assert.equal(result.smsStatus,'sent');
+ assert.equal(result.relayRequest,null);
+ assert.doesNotMatch(JSON.stringify(result),/LOCAL-.*-MOBILE/);
+ const replay=await post(api,payload,key);
+ assert.equal(replay.headers.get('Idempotency-Status'),'replayed');
+ assert.equal((await replay.json()).documentId,id);
+ assert.equal(testState.smsCalls,2);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM purchase_request_history WHERE purchase_request_id=? AND action='sms_manager'").get(id).n,2);
+ db.prepare("UPDATE factory_users SET role_title='ممیز جامع سامانه' WHERE id='usr-milad-zamani'").run();
+ testState.smsResult=mobile=>({sent:mobile==='LOCAL-OWNER-MOBILE'});
+ const partial=await post(api,payload);
+ assert.equal(partial.status,201,await partial.clone().text());
+ assert.equal((await partial.json()).smsStatus,'partial');
+ assert.equal(testState.smsCalls,4);
 });
 
 test('personnel summary enforces read and edit permissions and validates opening balances',async()=>{

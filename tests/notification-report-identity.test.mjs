@@ -1,5 +1,7 @@
 import * as purchaseStageReminders from '../db/purchase-stage-reminders.mjs';
 import * as dailyWorkReport from '../app/lib/daily-work-report.mjs';
+import * as dailyReportRecipient from '../app/lib/daily-report-recipient.mjs';
+import * as purchaseApprovalAudience from '../app/lib/purchase-approval-audience.mjs';
 import * as notificationTarget from '../app/lib/notification-target.mjs';
 import * as monthlyPlanPolicy from '../app/lib/monthly-plan-policy.mjs';
 import * as notificationTime from '../app/lib/notification-time.mjs';
@@ -12,6 +14,8 @@ function fixture(userId='manager',stageVisible=()=>false,purchaseAccess=false){
  const mocks={'../../lib/monthly-plan-policy.mjs':monthlyPlanPolicy,'../../lib/cleanroom-custody.mjs':{activeCleanroomCustody:async()=>null},'../../lib/notification-time.mjs':notificationTime,'../../../db':{getD1:()=>adapter},'../../../db/runtime-schema':{getRuntimeD1:()=>adapter},'../../../db/auth':{isProductionManager:()=>false,requireSessionUser:async()=>({id:userId,roleTitle:'مدیر'}),hasRolePermission:async(_u,view,action)=>view==='daily-reports'||purchaseAccess&&view==='purchase'&&action==='view'},'../../lib/notification-target.mjs':notificationTarget,'../../lib/assigned-notifications.mjs':{pendingAssignments:async()=>[]},'../../lib/injection-workflow-policy.mjs':{injectionExecutorUserId:async()=>''}};
  mocks['../../../db/purchase-review-reminders.mjs']=purchaseReviewReminders;
  mocks['../../lib/daily-work-report.mjs']=dailyWorkReport;
+ mocks['../../lib/daily-report-recipient.mjs']=dailyReportRecipient;
+ mocks['../../lib/purchase-approval-audience.mjs']=purchaseApprovalAudience;
  mocks['../../../db/purchase-stage-reminders.mjs']=purchaseStageReminders;
  mocks['../../../db/purchase-stage-reminders']={currentPurchaseStageReminderForUser:async(_db,_user,key)=>stageVisible(key)};
  const source=ts.transpileModule(readFileSync(new URL('../app/api/notifications/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,m={exports:{}};vm.runInNewContext(source,{module:m,exports:m.exports,require:id=>{if(!(id in mocks))throw Error('Unexpected import '+id);return mocks[id];},URL,Response,Request,Date,Intl,console});return{db,api:m.exports,adapter,writes:()=>writes};

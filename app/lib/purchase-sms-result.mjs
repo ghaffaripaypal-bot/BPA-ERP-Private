@@ -11,6 +11,7 @@ export async function purchaseSmsNotice(data, deliver) {
     catch { return 'ارسال پیامک تأیید نشد. درخواست ثبت شده است؛ آن را دوباره ثبت نکنید.'; }
   }
   if(data.smsStatus==='failed')return 'پیامک ارسال نشد. درخواست ثبت شده است؛ آن را دوباره ثبت نکنید.';
+  if(data.smsStatus==='partial')return 'ارسال پیامک به بعضی گیرندگان تأیید نشد. درخواست ثبت شده است؛ آن را دوباره ثبت نکنید.';
   if(data.smsStatus==='unknown')return 'این درخواست قبلاً ثبت شده است؛ وضعیت پیامک مشخص نیست. دوباره ثبت نکنید.';
   return '';
 }

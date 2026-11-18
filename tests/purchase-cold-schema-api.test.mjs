@@ -15,7 +15,7 @@ let binding, db, adapter, sequence = 0;
 // Authentication, SMS and files are synthetic; primary concurrency uses the unmodified host binding.
 globalThis.__purchaseColdSchema = {get adapter() { return adapter; },
   actor: {id: 'usr-milad-zamani', displayName: 'synthetic manager', roleTitle: 'مدیر تولید'}};
-const auth = data("export const requireSessionUser=async()=>globalThis.__purchaseColdSchema.actor;export const hasRolePermission=async()=>true;export const requireRolePermission=async()=>{};export const canCreatePurchaseRequest=()=>true;export const isProductionManager=()=>true;export const isPurchaser=()=>false;export const isPurchaseWarehouseReceiver=()=>false;");
+const auth = data("export const requireSessionUser=async()=>globalThis.__purchaseColdSchema.actor;export const hasRolePermission=async()=>true;export const requireRolePermission=async()=>{};export const permissionsForUser=async u=>u.id==='usr-milad-zamani'?[{viewId:'purchase',canView:1},{viewId:'purchase:decision',canView:1}]:[];export const canCreatePurchaseRequest=()=>true;export const isProductionManager=()=>true;export const isPurchaser=()=>false;export const isPurchaseWarehouseReceiver=()=>false;");
 const scope = data(ts.transpileModule(readFileSync(new URL('db/purchase-access.ts', root), 'utf8')
   .replace("'./auth'", JSON.stringify(auth)), {compilerOptions: {module: ts.ModuleKind.ESNext}}).outputText);
 // Keep the actual runtime getter/error formatter; only inject its environment DB binding.
