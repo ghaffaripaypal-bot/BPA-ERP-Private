@@ -258,7 +258,8 @@ export async function GET(request: Request) {
         .bind(catalogId).first<{code:string;baseUnit:string;isActive:number}>();
       if(!item)return Response.json({references:[]},{headers:{'Cache-Control':'private, no-store'}});
       const molds=(await db.prepare("SELECT id,category,code,name,is_active AS isActive FROM master_definitions WHERE category='mold' AND is_active=1").all()).results;
-      const references=injectionEligibility(item,molds).molds.flatMap(mold=>findInjectionWorkbookReference(item.code,mold.code)||[]);
+      const references=injectionEligibility(item,molds).molds.flatMap(mold=>
+        typeof mold.code==='string'?findInjectionWorkbookReference(item.code,mold.code)||[]:[]);
       return Response.json({references},{headers:{'Cache-Control':'private, no-store'}});
     }
     if(query.get('alerts')==='1')return Response.json(await readCatalogAlerts(getRuntimeD1()),{headers:{'Cache-Control':'private, no-store'}});
