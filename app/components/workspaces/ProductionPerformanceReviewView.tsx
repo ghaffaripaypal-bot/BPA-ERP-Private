@@ -397,7 +397,10 @@ export function ProductionPerformanceReviewView({
                       </td>
                       <td>
                         {evaluation.minutes[0] === null ? "نامشخص" : `${formatNumber(evaluation.minutes[0])} دقیقه`}
-                        {record.helpers?.map((helper,index)=><small className="table-subline" key={helper.personnelId}>{helper.name} · {evaluation.minutes[index+1] === null ? "نامشخص" : `${formatNumber(evaluation.minutes[index+1])} دقیقه`}</small>)}
+                        {record.helpers?.map((helper,index)=>{
+                          const minutes = evaluation.minutes[index+1];
+                          return <small className="table-subline" key={helper.personnelId}>{helper.name} · {minutes === null ? "نامشخص" : `${formatNumber(minutes)} دقیقه`}</small>;
+                        })}
                       </td>
                       <td>{standard ? `${formatNumber(record.performanceMinPerHour)} تا ${formatNumber(record.performanceMaxPerHour)}` : "—"}</td>
                       <td className="green-text">{evaluation.output === null ? "—" : formatNumber(evaluation.output)}</td>
