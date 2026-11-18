@@ -30,6 +30,26 @@ test('backup UI shows recent Liara archives while keeping controlled local JSON 
   await restore.locator('summary').click();
   assert.equal(await restore.getByRole('button',{name:/پشتیبان‌گیری از وضعیت فعلی/}).isEnabled(),true);
   assert.equal(await restore.getByRole('button',{name:'بازیابی فایل انتخاب‌شده'}).isEnabled(),false);
+  const cards=await restore.locator('article').evaluateAll(elements=>elements.map(card=>({
+   top:card.getBoundingClientRect().top,
+   width:card.getBoundingClientRect().width,
+   content:card.firstElementChild.getBoundingClientRect().width,
+   inner:card.clientWidth-parseFloat(getComputedStyle(card).paddingInlineStart)-parseFloat(getComputedStyle(card).paddingInlineEnd),
+   columns:getComputedStyle(card).gridTemplateColumns,
+  })));
+  assert.equal(cards.length,3);
+  assert.ok(cards.every(card=>card.content>=card.inner-2),'card content uses the available width: '+JSON.stringify(cards));
+  if(width===1440)assert.ok(cards.every(card=>Math.abs(card.top-cards[0].top)<2),'desktop actions are aligned on one row');
+  else assert.ok(cards[0].top<cards[1].top&&cards[1].top<cards[2].top,'mobile actions stack in reading order');
+  const file=restore.getByLabel('انتخاب فایل JSON');
+  assert.equal(await file.evaluate(input=>getComputedStyle(input).display),'block');
+  await file.focus();
+  assert.equal(await file.evaluate(input=>document.activeElement===input),true);
+  const filename='local-recovery-fixture-'+('X'.repeat(150))+'.json';
+  await file.setInputFiles({name:filename,mimeType:'application/json',buffer:Buffer.from(JSON.stringify({system:'BPA ERP',format:'bpa-backup-v1'}))});
+  await restore.getByText(filename,{exact:true}).waitFor();
+  assert.equal(await restore.getByRole('button',{name:'بازیابی فایل انتخاب‌شده'}).isEnabled(),false);
+  assert.deepEqual(writes,[]);
   assert.deepEqual(errors,[]);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
   await page.close();

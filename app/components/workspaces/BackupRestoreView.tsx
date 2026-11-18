@@ -554,10 +554,10 @@ export function BackupRestoreView({ currentUser }: { currentUser: FactoryUser })
           </CollectionTable>
         </div>
       </article>
-      <details className="backup-risk-area">
+      <details className="backup-risk-area backup-json-restore">
         <summary>بازیابی از فایل JSON</summary>
         <p>ابتدا نسخهٔ ایمنی بگیرید. بازیابی، اطلاعات فعلی را با فایل انتخابی جایگزین می‌کند و دو تأیید لازم دارد.</p>
-        <div className="backup-actions">
+        <div className="backup-actions backup-json-actions">
           <article className="panel">
             <div>
               <h3>دانلود خروجی ایمنی</h3>
