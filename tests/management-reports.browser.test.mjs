@@ -98,6 +98,33 @@ test('production review person and status filters scope table and summary withou
  }finally{await browser.close();}
 });
 
+test('production review shows actual ungraded records and team labor without an individual grade or repeated output',async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true});try{
+  const page=await browser.newPage();await page.goto(base+'?review&reviewReported');
+  const solo=page.locator('[data-workbench-record=REVIEW-OPEN]');
+  await solo.waitFor({timeout:5000});
+  assert.match(await solo.innerText(),/بدون استاندارد/);
+  assert.match(await solo.innerText(),/۱۲/);
+  const team=page.locator('[data-workbench-record=REVIEW-TEAM]');
+  assert.match(await team.innerText(),/همکار کمکی/);
+  assert.match(await team.innerText(),/۳۰ دقیقه/);
+  assert.match(await team.innerText(),/بدون ارزیابی فردی/);
+  assert.equal(await team.getByRole('cell',{name:'۳۰',exact:true}).count(),1);
+  assert.equal(await team.getByRole('cell',{name:'۲۰',exact:true}).count(),1);
+  assert.match(await page.locator('[data-workbench-record=REVIEW-SUPPORT]').innerText(),/بدون ارزیابی تولید/);
+  await page.locator('select[name=reviewPerson]').selectOption('همکار کمکی');
+  assert.equal(await page.locator('[data-workbench-record]').count(),1);
+  assert.equal(await team.getByRole('button',{name:'تأیید',exact:true}).count(),0);
+  assert.doesNotMatch(await page.locator('.production-performance-report tbody').last().innerText(),/همکار کمکی/);
+  await page.locator('select[name=reviewStatus]').selectOption('approved');
+  assert.equal(await page.locator('[data-workbench-record]').count(),0);
+  await page.goto(base+'?review&reviewLoadError');
+  await page.getByRole('alert').filter({hasText:'خطای آزمایشی دریافت ثبت‌ها'}).waitFor();
+  await page.goto(base+'?review&reviewDenied');
+  await page.getByRole('status').filter({hasText:'دسترسی مشاهدهٔ ثبت‌های ماژول'}).waitFor();
+ }finally{await browser.close();}
+});
+
 test('monthly scope controls do not pretend to filter the independent order-date supply detail',{timeout:15000},async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});try{
   const page=await browser.newPage();await page.goto(base);await page.locator('.report-kpis').waitFor();

@@ -3907,6 +3907,9 @@ export default function Home() {
       <PerformanceReviewView
         focusRecordId={workbenchFocus.view==="performance"?workbenchFocus.id:""}
         records={records}
+        recordsLoading={recordsLoading}
+        recordsLoadError={recordsLoadError}
+        canLoadRecords={userVisibleViews(currentUser).has("module")}
         currentUser={currentUser}
         onChanged={refreshRecords}
       />
