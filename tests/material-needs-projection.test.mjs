@@ -22,3 +22,23 @@ test('keeper MRP projection is available while general production plans stay for
 test('denied or unauthenticated requests cannot read projection and POST is unavailable',async()=>{const api=await setup();denied=true;assert.equal((await api.GET(req())).status,403);user=null;assert.equal((await api.GET(req())).status,401);assert.equal(api.POST,undefined);});
 test('changing keeper/access and archiving warehouse revokes stock projection immediately',async()=>{const api=await setup();db.exec("UPDATE warehouses SET keeper_user_id='other' WHERE id='own';UPDATE warehouses SET is_active=0 WHERE id='grant'");const d=await(await api.GET(req())).json();assert.deepEqual(d.items,[]);assert.equal(d.catalogItems.find(row=>row.code==='REAL-CODE').onHandQty,0);});
 test('legacy BOM schema without optional catalog identity reads safely without schema writes or guessed links',async()=>{const api=await setup();db.exec('ALTER TABLE bom_lines DROP COLUMN catalog_item_id');const before=db.prepare('SELECT total_changes() n').get().n;const response=await api.GET(req());assert.equal(response.status,200,await response.clone().text());const d=await response.json();assert.equal(d.lines[0].catalogItemId,'');assert.equal(d.lines[0].itemCode,'REAL-CODE');assert.equal(d.lines[0].quantity,'2');assert.equal(db.prepare('SELECT total_changes() n').get().n,before);assert.equal(db.prepare('PRAGMA table_info(bom_lines)').all().some(c=>c.name==='catalog_item_id'),false);});
+
+test('workspace projection keeps issued BOM lineage and allocation while omitting unused detail',async()=>{
+ const api=await setup();
+ db.exec("INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,created_by_user_id,created_by_name) VALUES('issued','DT-SYN','plan','REAL-PLAN','محصول','rev',1,'1405/07/02',100,'test','test','test'); INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES('old-revision','prod',9,'archived'); INSERT INTO bom_lines(id,bom_revision_id,section,item_name,item_code,catalog_item_id,quantity,unit) VALUES('unused','old-revision','بخش نامرتبط','قطعه','REAL-CODE','cat','3','عدد')");
+ const before=db.prepare('SELECT total_changes() n').get().n;
+ const complete=await api.GET(req());
+ assert.equal(complete.status,200,await complete.clone().text());
+ const full=await complete.json();
+ const request=new Request(req(),{headers:{'X-BPA-Material-Projection':'workspace'}});
+ const response=await api.GET(request);
+ assert.equal(response.status,200,await response.clone().text());
+ const workspace=await response.json();
+ for(const key of ['supplyOrders','supplyIssues','injectionMaterialEstimates','canCancelOrder','canEditPriority','canDraftInjection','completeStockScope','actorId'])assert.deepEqual(workspace[key],full[key],key);
+ assert.equal(workspace.supplyOrders.length,1);
+ assert.deepEqual(workspace.lines,[{id:'line',bomRevisionId:'rev',section:'بخش'}]);
+ for(const key of ['items','catalogItems','products','revisions','plans','issuedOrders'])assert.equal(key in workspace,false,key);
+ assert.equal(db.prepare('SELECT total_changes() n').get().n,before);
+ denied=true;
+ assert.equal((await api.GET(request)).status,403);
+});

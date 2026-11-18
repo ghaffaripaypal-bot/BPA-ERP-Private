@@ -2918,10 +2918,11 @@ export default function Home() {
   const isAlertsView=view==='system-alerts';
   const isReportView=view==='reports';
   const isMaterialNeedsView=view==='material-needs';
+  const isMasterDefinitionsView=view==='master-definitions';
   useEffect(() => {
     if (loggedIn && currentUser) {
       if(isAlertsView)return;
-      if(isReportView||isMaterialNeedsView){void refreshNotifications();return;}
+      if(isReportView||isMaterialNeedsView||isMasterDefinitionsView){void refreshNotifications();return;}
       // ورود فقط داده‌های لازم برای نمای کلی را می‌گیرد؛ داده‌های عملیاتی سنگین هنگام بازشدن همان بخش دریافت می‌شوند.
       void Promise.all([
         refreshPlans(),
@@ -2937,6 +2938,7 @@ export default function Home() {
     refreshWarehouses,
     isReportView,
     isMaterialNeedsView,
+    isMasterDefinitionsView,
     isAlertsView,
   ]);
   useEffect(()=>{if(loggedIn&&currentUser&&isAlertsView){void refreshAlerts();void refreshNotifications();}},[loggedIn,currentUser,isAlertsView,refreshAlerts,refreshNotifications]);

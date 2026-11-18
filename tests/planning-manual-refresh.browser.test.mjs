@@ -7,7 +7,7 @@ import {mkdirSync} from 'node:fs';
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright').catch(()=>import(pathToFileURL(join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs')).href));
 const output=process.env.BPA_BROWSER_ARTIFACT_ROOT||'output/planning-manual-refresh-20261104',views=['plan','ppc','work-orders','production-dossier'];
 const planningPaths=['/api/production-plans','/api/production-orders','/api/workflow-records','/api/warehouses','/api/catalog','/api/injection-weekly-plans','/api/material-needs','/api/production-plan-shortages','/api/production-kpis','/api/production-progress'];
-const owner={id:'usr-milad-zamani',displayName:'مالک ساختگی',roleTitle:'مدیر تولید',accessResolved:true,permissions:['dashboard','plan:monthly',...views,'progress','material-needs','injection-plan','warehouse','bom'].map(viewId=>({viewId,canView:1,canRecord:1,canEdit:1,canApprove:1}))};
+const owner={id:'usr-milad-zamani',displayName:'مالک ساختگی',roleTitle:'مدیر تولید',accessResolved:true,permissions:['dashboard','plan:monthly',...views,'progress','material-needs','injection-plan','warehouse','bom','master-definitions'].map(viewId=>({viewId,canView:1,canRecord:1,canEdit:1,canApprove:1}))};
 const executor={id:'SYN-EXECUTOR',displayName:'مجری ساختگی',roleTitle:'سرپرست تولید',isActive:1};
 const plan={id:'SYN-PLAN',planCode:'SYN-PLAN',planMonth:'آبان 1405',productId:'SYN-PRODUCT',productName:'محصول ساختگی',targetCount:1000,startDate:'2026-10-23',dueDate:'2026-11-21',status:'active',productionOrderCount:0};
 const order={id:'SYN-ORDER',orderCode:'SYN-ORDER',planId:plan.id,planCode:plan.planCode,productName:plan.productName,targetCount:10,status:'released',workDate:'1405/08/13',responsibleName:executor.displayName,bomRevisionId:'SYN-BOM',bomRevisionNo:1,canChangeBom:true};
@@ -174,4 +174,14 @@ test('actual Home supply route preserves cancellation and injection drafts after
    assert.deepEqual(errors,[]);
   }finally{await page.close();}
  }
+});
+
+test('actual Home opening master definitions skips unrelated plan and warehouse data',{timeout:60000},async()=>{
+ const {page,calls}=await setup('master-definitions');
+ try{
+  assert.ok(calls.some(c=>c.path==='/api/master-definitions'&&c.method==='GET'));
+  assert.ok(calls.some(c=>c.path==='/api/notifications'&&c.method==='GET'));
+  const unrelated=reads(calls).map(c=>c.path);
+  assert.deepEqual(unrelated,[],'master definitions owns its data and does not load the plan or warehouses');
+ }finally{await page.close();}
 });

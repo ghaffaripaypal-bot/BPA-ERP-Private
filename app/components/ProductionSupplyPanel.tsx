@@ -1,6 +1,6 @@
 "use client";
 import {DraftForm,useDraftState,useDraftActions} from "./FormDraft";
-import {useCallback,useEffect,useRef,useState,type ComponentType} from 'react';
+import {useCallback,useEffect,useMemo,useRef,useState,type ComponentType} from 'react';
 import {MinimumPurchasePanel} from './MinimumPurchasePanel';
 import {InjectionSupplyDraft} from './InjectionSupplyDraft';
 import {InjectionEstimateAdditives} from './InjectionEstimateAdditives';
@@ -40,7 +40,7 @@ export function ProductionSupplyPanel({canCreatePurchase=false,onOpenPurchase,Da
  const refresh=useCallback(async()=>{
   const generation=++refreshGeneration.current;setLoading(true);setError('');
   try{
-   const r=await fetch('/api/material-needs',{cache:'no-store',signal:AbortSignal.timeout(20000)}),d=await r.json();
+   const r=await fetch('/api/material-needs',{cache:'no-store',headers:{'X-BPA-Material-Projection':'workspace'},signal:AbortSignal.timeout(20000)}),d=await r.json();
    if(!r.ok)throw Error(d.error||'دریافت کسری مواد انجام نشد.');
    if(!Array.isArray(d.supplyOrders))throw Error('محاسبهٔ دستورهای ابلاغ‌شده دریافت نشد؛ دوباره تلاش کنید.');
    if(generation!==refreshGeneration.current)return;
@@ -50,13 +50,15 @@ export function ProductionSupplyPanel({canCreatePurchase=false,onOpenPurchase,Da
  },[]);
  useEffect(()=>{void refresh();return()=>{refreshGeneration.current+=1;};},[refresh,refreshToken]);
  useEffect(()=>{collectOrders?.(orders);},[collectOrders,orders]);
- const scopedOrders=planning?orders.filter(order=>matchesPlanningScope(order,planning.scope,planning.months)):orders;
+ const scope=planning?.scope,months=planning?.months;
+ const scopedOrders=useMemo(()=>scope&&months?orders.filter(order=>matchesPlanningScope(order,scope,months)):orders,[orders,scope,months]);
  const currentOrder=scopedOrders.some(order=>order.id===selected)?selected:'all';
- const chosen=currentOrder==='all'?scopedOrders:scopedOrders.filter(order=>order.id===currentOrder);
- const rows=summarizeSupply(chosen);
+ const chosen=useMemo(()=>currentOrder==='all'?scopedOrders:scopedOrders.filter(order=>order.id===currentOrder),[currentOrder,scopedOrders]);
+ const rows=useMemo(()=>summarizeSupply(chosen),[chosen]);
  const selectionKey=(row:any)=>planning?JSON.stringify([rowKey(row),row.workOrderIds]):rowKey(row);
- const moduleSources=supplyModuleSources(chosen,bomLines);
- const moduleOptions=[...new Set([...supplyModuleSources(scopedOrders,bomLines).values()].flatMap(sources=>sources.map(source=>source.section)))].sort((a,b)=>a.localeCompare(b,'fa'));
+ const scopedSources=useMemo(()=>supplyModuleSources(scopedOrders,bomLines),[scopedOrders,bomLines]);
+ const moduleSources=useMemo(()=>chosen===scopedOrders?scopedSources:supplyModuleSources(chosen,bomLines),[chosen,scopedOrders,scopedSources,bomLines]);
+ const moduleOptions=useMemo(()=>[...new Set([...scopedSources.values()].flatMap(sources=>sources.map(source=>source.section)))].sort((a,b)=>a.localeCompare(b,'fa')),[scopedSources]);
  const activeModule=moduleOptions.includes(moduleFilter)?moduleFilter:'all';
  const filtered=rows.filter(r=>!issuesOnly&&(!shortageOnly||!completeStockScope||r.stockUncertain||r.shortage>0)&&`${r.itemName} ${r.itemCode}`.includes(search.trim())&&(activeModule==='all'||moduleSources.get(rowKey(r))?.some(source=>source.section===activeModule)));
  const visibleEligible=filtered.filter(eligible),selectedRows=visibleEligible.filter(r=>purchaseSelection.includes(selectionKey(r)));
