@@ -218,8 +218,8 @@ export let XLSX: typeof import("xlsx-js-style");
 
 export const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
 
-export async function writeRtlWorkbook(workbook: WorkBook, fileName: string, scope?:string) {
-  await downloadErpWorkbook(await loadXlsx(),workbook,fileName,scope);
+export async function writeRtlWorkbook(workbook: WorkBook, fileName: string, scope?:string, accountId?:string) {
+  await downloadErpWorkbook(await loadXlsx(),workbook,fileName,scope,accountId);
 }
 
 export function ActionDialog({
@@ -1097,14 +1097,14 @@ export function JalaliDatePicker({
         {open && (
           <div className="calendar-popover" role="dialog" aria-label={`تقویم ${label}`}>
             <div className="calendar-head">
-              <button type="button" onClick={() => changeMonth(1)}>
+              <button type="button" aria-label="ماه بعد" onClick={() => changeMonth(1)}>
                 ‹
               </button>
               <b>
                 {jalaliMonths[viewMonth - 1]}{" "}
                 {viewYear.toLocaleString("fa-IR", { useGrouping: false })}
               </b>
-              <button type="button" onClick={() => changeMonth(-1)}>
+              <button type="button" aria-label="ماه قبل" onClick={() => changeMonth(-1)}>
                 ›
               </button>
             </div>

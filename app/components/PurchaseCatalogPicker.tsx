@@ -1,10 +1,65 @@
 "use client";
 import {useEffect,useId,useRef,useState} from 'react';
 type Item={id:string;code:string;name:string;baseUnit:string};
-export function PurchaseCatalogPicker({onSelect}:{onSelect:(item:Item)=>void}){
- const [query,setQuery]=useState(''),[items,setItems]=useState<Item[]>([]),[cursor,setCursor]=useState<string|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[active,setActive]=useState(-1);const generation=useRef(0),id=useId();
- useEffect(()=>{const token=++generation.current;setItems([]);setCursor(null);setActive(-1);setError('');setBusy(false);if(query.trim().length<2)return;const controller=new AbortController();const timer=setTimeout(()=>{setBusy(true);void fetch('/api/purchase-catalog?'+new URLSearchParams({q:query}),{signal:controller.signal}).then(async response=>{const data=await response.json();if(!response.ok)throw Error(data.error||'جستجو انجام نشد.');if(token===generation.current){setItems(data.items);setCursor(data.nextCursor);}}).catch(cause=>{if(token===generation.current&&cause.name!=='AbortError')setError(cause.message);}).finally(()=>{if(token===generation.current)setBusy(false);});},250);return()=>{controller.abort();clearTimeout(timer);};},[query]);
- const choose=(item:Item)=>{++generation.current;onSelect(item);setQuery('');setItems([]);setCursor(null);setActive(-1);};
+type FreeName={value:string;onChange:(name:string)=>void};
+export function PurchaseCatalogPicker({onSelect,freeName}:{onSelect:(item:Item)=>void;freeName?:FreeName}){
+ const [search,setSearch]=useState(''),[items,setItems]=useState<Item[]>([]),[cursor,setCursor]=useState<string|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[active,setActive]=useState(-1);const generation=useRef(0),id=useId();
+ const [searched,setSearched]=useState(false);
+ const query=freeName?.value??search,label=freeName?'نام کالا':'جستجوی کالای پایه';
+ const change=freeName?.onChange??setSearch;
+ useEffect(()=>{
+  const token=++generation.current;
+  setItems([]);setCursor(null);setActive(-1);setError('');setBusy(false);setSearched(false);
+  if(query.trim().length<2)return;
+  const controller=new AbortController();
+  const timer=setTimeout(async()=>{
+   if(token!==generation.current)return;
+   setBusy(true);
+   try{
+    const response=await fetch('/api/purchase-catalog?'+new URLSearchParams({q:query}),{signal:controller.signal});
+    const data=await response.json();
+    if(!response.ok)throw Error(data.error||'جستجو انجام نشد.');
+    if(token!==generation.current)return;
+    setItems(data.items);
+    setCursor(data.nextCursor);
+    setSearched(true);
+   }catch(cause){
+    if(token===generation.current&&cause instanceof Error&&cause.name!=='AbortError')setError(cause.message);
+   }finally{
+    if(token===generation.current)setBusy(false);
+   }
+  },250);
+  return()=>{controller.abort();clearTimeout(timer);};
+ },[query]);
+ const closeSuggestions=()=>{++generation.current;setItems([]);setCursor(null);setActive(-1);setError('');setBusy(false);setSearched(false);};
+ const choose=(item:Item)=>{closeSuggestions();onSelect(item);setSearch('');};
  const more=async()=>{if(!cursor||busy)return;const token=generation.current;setBusy(true);try{const response=await fetch('/api/purchase-catalog?'+new URLSearchParams({q:query,cursor}));const data=await response.json();if(!response.ok)throw Error(data.error||'جستجو انجام نشد.');if(token===generation.current){setItems(old=>[...old,...data.items]);setCursor(data.nextCursor);}}catch(cause){if(token===generation.current)setError(cause instanceof Error?cause.message:'جستجو انجام نشد.');}finally{if(token===generation.current)setBusy(false);}};
- return <div style={{minWidth:0,gridColumn:'1 / -1'}}><label htmlFor={id}>جستجوی کالای پایه</label><input id={id} role="combobox" aria-label="جستجوی کالای پایه" aria-autocomplete="list" aria-controls={id+'-list'} aria-expanded={items.length>0} aria-activedescendant={active>=0?id+'-'+active:undefined} autoComplete="off" value={query} placeholder="حداقل دو حرف از نام یا کد" onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='ArrowDown'&&items.length){e.preventDefault();setActive(n=>Math.min(n+1,items.length-1));}else if(e.key==='ArrowUp'&&items.length){e.preventDefault();setActive(n=>Math.max(n-1,0));}else if(e.key==='Enter'){e.preventDefault();if(active>=0&&items[active])choose(items[active]);}else if(e.key==='Escape'){++generation.current;setQuery('');}}}/><div id={id+'-list'} role="listbox" aria-label="نتایج کالای پایه">{items.map((item,index)=><button key={item.id} id={id+'-'+index} type="button" role="option" aria-selected={index===active} onClick={()=>choose(item)} style={{display:'block',width:'100%',textAlign:'right',whiteSpace:'normal',marginTop:4}}><bdi dir="ltr">{item.code}</bdi> — {item.name} — {item.baseUnit}</button>)}</div>{cursor&&<button type="button" disabled={busy} onClick={()=>void more()}>نتایج بیشتر</button>}<small role="status">{busy?'در حال جستجو…':error||(query.trim().length>=2&&!items.length?'نتیجه‌ای یافت نشد.':'')}</small></div>;
+ const canSubmitName='نام واردشده قابل ثبت است.';
+ let status=error|| (searched&&!items.length?'نتیجه‌ای یافت نشد.':'');
+ if(freeName&&error)status=`پیشنهادهای کاتالوگ فعلاً در دسترس نیستند. ${canSubmitName}`;
+ else if(freeName&&status)status+=` ${canSubmitName}`;
+ return <div style={{minWidth:0,gridColumn:freeName?undefined:'1 / -1'}}>
+  <label htmlFor={id}>{label}{freeName&&<span className="field-required" aria-hidden="true"> *</span>}</label>
+  <input id={id} className={freeName?'purchase-item-name':undefined} role="combobox" aria-label={label}
+   aria-autocomplete="list" aria-controls={id+'-list'} aria-expanded={items.length>0}
+   aria-activedescendant={active>=0?id+'-'+active:undefined} autoComplete="off" value={query}
+   placeholder={freeName?'نام کالا':'حداقل دو حرف از نام یا کد'} required={Boolean(freeName)}
+   onChange={e=>{closeSuggestions();change(e.currentTarget.value);}}
+   onKeyDown={e=>{
+    if(e.key==='ArrowDown'&&items.length){e.preventDefault();setActive(n=>Math.min(n+1,items.length-1));}
+    else if(e.key==='ArrowUp'&&items.length){e.preventDefault();setActive(n=>Math.max(n-1,0));}
+    else if(e.key==='Enter'){
+     if(active>=0&&items[active]){e.preventDefault();choose(items[active]);}
+     else if(!freeName)e.preventDefault();
+    }else if(e.key==='Escape'){
+     closeSuggestions();
+     if(!freeName)setSearch('');
+    }
+   }}/>
+  <div id={id+'-list'} role="listbox" aria-label={freeName?'پیشنهادهای کالای موجود':'نتایج کالای پایه'}>
+   {items.map((item,index)=><button key={item.id} id={id+'-'+index} type="button" role="option" aria-selected={index===active} onClick={()=>choose(item)} style={{display:'block',width:'100%',textAlign:'right',whiteSpace:'normal',marginTop:4}}><bdi dir="ltr">{item.code}</bdi> — {item.name} — {item.baseUnit}</button>)}
+  </div>
+  {cursor&&<button type="button" disabled={busy} onClick={()=>void more()}>نتایج بیشتر</button>}
+  <small role="status">{busy?'در حال جستجو…':status}</small>
+ </div>;
 }

@@ -1,3 +1,5 @@
+import {pettyCashLedgerExportScope} from './access-operations.mjs';
+
 export function activeAccessScope(){return typeof document==='undefined'?'':document.querySelector('[data-access-scope-root]')?.getAttribute('data-access-scope-root')||'';}
 export function visibleOutputScopes(){
  if(typeof document==='undefined')return [];
@@ -7,10 +9,12 @@ export function visibleOutputScopes(){
  if(!tables.length&&active)scopes.add(active);
  return [...scopes];
 }
-export async function authorizeOutput(action,scope=undefined,fetcher=fetch){
+export async function authorizeOutput(action,scope=undefined,fetcher=fetch,accountId=undefined){
  const scopes=scope?[scope]:visibleOutputScopes();
  for(const id of scopes){
-  const response=await fetcher('/api/access-operation?'+new URLSearchParams({scope:id,action}),{cache:'no-store'});
+  const query=new URLSearchParams({scope:id,action});
+  if(id===pettyCashLedgerExportScope&&accountId)query.set('accountId',accountId);
+  const response=await fetcher('/api/access-operation?'+query,{cache:'no-store'});
   if(!response.ok)throw new Error('مجوز '+(action==='print'?'چاپ':'خروجی')+' این بخش فعال نیست.');
  }
 }

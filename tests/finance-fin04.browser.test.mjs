@@ -50,6 +50,33 @@ test('FIN04 page controls preserve row balances and Excel exports every filtered
  }finally{await browser.close();await server.close();}
 });
 
+test('petty cash exports an earlier Jalali month through its own account-scoped authorization',{timeout:120000},async()=>{
+ const server=await startPushFixtureServer({dependencyEntries:['react','react-dom/client','react/jsx-runtime','xlsx-js-style','qrcode']});
+ const browser=await chromium.launch({channel:'msedge',headless:true});
+ try{
+  for(const width of [1440,390]){
+   const page=await browser.newPage({viewport:{width,height:1000}});
+   await page.clock.setFixedTime(new Date('2026-11-18T12:00:00Z'));
+   await page.goto(server.url+'/tests/fixtures/finance-ledger.html?scoped-export=1');
+   await page.locator('.finance-ledger-table tbody tr').first().waitFor();
+   await page.locator('.finance-export-period summary').click();
+   await page.getByRole('button',{name:'باز کردن تقویم از تاریخ دفتر',exact:true}).click();
+   const fromCalendar=page.getByRole('dialog',{name:'تقویم از تاریخ دفتر',exact:true});
+   await fromCalendar.getByRole('button',{name:'ماه قبل',exact:true}).click();
+   await fromCalendar.getByRole('button',{name:'۳',exact:true}).click();
+   await page.getByRole('textbox',{name:'تا تاریخ دفتر شمسی',exact:true}).fill('۱۴۰۵/۰۷/۰۳');
+   const pending=page.waitForEvent('download');
+   await page.getByRole('button',{name:'دریافت اکسل دفتر گردش',exact:true}).click();
+   const download=await pending,book=XLSX.read(await fs.readFile(await download.path()),{type:'buffer'});
+   const rows=XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]],{header:1});
+   assert.equal(rows.length,78);
+   assert.ok(rows.slice(3).every(row=>row[1]==='1405/07/03'));
+   assert.match(download.suggestedFilename(),/1405-07-03.*1405-07-03/);
+   await page.close();
+  }
+ }finally{await browser.close();await server.close();}
+});
+
 test('FIN04 default Excel uses every current account/text/category/date match in screen order beyond page one',{timeout:180000},async()=>{
  const server=await startPushFixtureServer({dependencyEntries:['react','react-dom/client','react/jsx-runtime','xlsx-js-style','qrcode']});
  const browser=await chromium.launch({channel:'msedge',headless:true});

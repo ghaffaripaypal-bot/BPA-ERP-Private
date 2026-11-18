@@ -151,3 +151,44 @@ test('BASE14 a single inherited operation override does not revoke sibling opera
  assert.equal((await api.gate.GET(request(actor,'access-operation?scope=warehouse:history&action=print'))).status,200);
  assert.equal((await api.allRoutes.warehouses.GET(request(actor,'warehouses?action=movement-history&purpose=print'))).status,200);
 });
+
+test('petty cash ledger export requires a revocable role grant and the account owner',async()=>{
+ const actor={id:'BASE14-9',role:roles[9],cookie:'bpa_session=SESSION-BASE14-9'};
+ // Use the same grants as the verified finance role, with a local synthetic user.
+ if(!db.database.prepare('SELECT id FROM factory_users WHERE id=?').get(actor.id))account(actor.role,9);
+ const scope='finance:petty-cash-ledger';
+ const check=async (accountId,action='export')=>await api.gate.GET(request(actor,'access-operation?'+new URLSearchParams({scope,action,...(accountId?{accountId}:{})})));
+ const insert=db.database.prepare('INSERT INTO finance_accounts(id,account_type,name,created_by_user_id,created_by_name) VALUES(?,?,?,?,?)');
+ insert.run('ROSTAMI-OWN-PETTY','petty_cash','Synthetic',actor.id,'Synthetic');
+ insert.run('ROSTAMI-OTHER-PETTY','petty_cash','Synthetic','someone-else','Synthetic');
+ insert.run('ROSTAMI-OWN-BANK','bank','Synthetic',actor.id,'Synthetic');
+ const before=()=>db.database.prepare('SELECT total_changes() AS n').get().n;
+ let changes=before();
+ assert.equal((await check('ROSTAMI-OWN-PETTY')).status,403);
+ assert.equal(before(),changes);
+ db.database.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view) VALUES(?,?,?,1)').run('ROSTAMI-PETTY-SCOPE',actor.role,scope);
+ allow(actor,scope,'export');
+ changes=before();
+ assert.equal((await check('ROSTAMI-OWN-PETTY')).status,200);
+ for(const id of ['ROSTAMI-OTHER-PETTY','ROSTAMI-OWN-BANK','MISSING',''])assert.equal((await check(id)).status,403,id);
+ assert.equal((await check('ROSTAMI-OWN-PETTY','print')).status,403);
+ assert.equal((await api.gate.GET(request(actor,'access-operation?scope=finance&action=export'))).status,403);
+ assert.equal(before(),changes,'read-only authorization');
+ db.database.prepare('INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id) VALUES(?,?,0,0,0,0,?)').run(actor.id,scope,actor.id);
+ assert.equal((await check('ROSTAMI-OWN-PETTY')).status,403,'personal denial narrows the role');
+ db.database.prepare('DELETE FROM user_permission_overrides WHERE user_id=? AND view_id=?').run(actor.id,scope);
+ allow(actor,scope,'export',0);
+ assert.equal((await check('ROSTAMI-OWN-PETTY')).status,403,'role revocation takes effect without reload');
+ allow(actor,'finance','export');
+ assert.equal((await check('ROSTAMI-OTHER-PETTY')).status,200,'general finance export holders retain existing ledger access');
+ db.database.prepare("UPDATE role_permissions SET can_view=0 WHERE role_title=? AND view_id='finance'").run(actor.role);
+ assert.equal((await check('ROSTAMI-OWN-PETTY')).status,403,'finance view is always required');
+ db.database.prepare("UPDATE role_permissions SET can_view=1 WHERE role_title=? AND view_id='finance'").run(actor.role);
+ allow(actor,'finance','export',0);
+ const saved=await api.finance.POST(request(actor,'finance',{action:'save-transaction',
+  accountId:'ROSTAMI-OWN-PETTY',ledgerAccountId:'ROSTAMI-OWN-PETTY',transactionDate:'۱۴۰۵/۰۶/۰۱',
+  direction:'credit',credit:100,description:'پرداخت آزمایشی مربوط به ماه پیش'}));
+ assert.equal(saved.status,200,await saved.clone().text());
+ const entry=await saved.json();
+ assert.equal(entry.transactions.find(row=>row.id===entry.documentId).transactionDate,'1405/06/01');
+});
