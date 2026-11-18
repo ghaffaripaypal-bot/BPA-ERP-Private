@@ -2,6 +2,8 @@ import {isSystemOwner} from './system-access.mjs';
 import {permissionAllows,resolveAccess} from './access-policy.mjs';
 import {actualDateError,productionDateKey} from './factory-integrity.mjs';
 import {injectionEligibility} from './injection-mold-catalog.mjs';
+import {reportInstantIso} from './report-time.mjs';
+import {findInjectionWorkbookReference} from './injection-mold-workbook-reference.mjs';
 
 const fail=code=>{throw Error(code);};
 const digest=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),b=>b.toString(16).padStart(2,'0')).join('');
@@ -18,15 +20,19 @@ function validJalaliDate(value){
 
 // Snapshot the actor, permissions and all identity sources under the same SQLite
 // write transaction as the insert. A changed grant, catalog or mold fails closed.
-const stateSql=`SELECT json_object(
+const selectState=standards=>`SELECT json_object(
  'user',(SELECT json_object('id',id,'role',role_title,'active',is_active) FROM factory_users WHERE id=?),
  'session',(SELECT json_object('user',user_id,'valid',CASE WHEN expires_at>CURRENT_TIMESTAMP AND revoked_at='' THEN 1 ELSE 0 END) FROM app_sessions WHERE id=?),
  'roles',json(COALESCE((SELECT json_group_array(json_object('v',view_id,'view',can_view,'record',can_record,'edit',can_edit,'approve',can_approve)) FROM (SELECT * FROM role_permissions WHERE role_title=? ORDER BY view_id)),'[]')),
  'overrides',json(COALESCE((SELECT json_group_array(json_object('v',view_id,'view',can_view,'record',can_record,'edit',can_edit,'approve',can_approve)) FROM (SELECT * FROM user_permission_overrides WHERE user_id=? ORDER BY view_id)),'[]')),
  'catalog',json(COALESCE((SELECT json_group_array(json_object('id',id,'code',code,'name',name,'unit',base_unit,'active',is_active)) FROM (SELECT * FROM inventory_catalog ORDER BY id)),'[]')),
  'molds',json(COALESCE((SELECT json_group_array(json_object('id',id,'code',code,'name',name,'active',is_active)) FROM (SELECT * FROM master_definitions WHERE category='mold' ORDER BY id)),'[]')),
- 'standards',json(COALESCE((SELECT json_group_array(json_object('id',id,'part',part_id,'material',material_id,'mold',mold_code,'weight',grams_per_piece,'date',effective_date,'note',note,'revision',revision)) FROM (SELECT * FROM injection_weight_standards ORDER BY part_id,revision)),'[]'))
+ 'standards',json(COALESCE((SELECT json_group_array(json_object('id',id,'part',part_id,'material',material_id,'mold',mold_code,'weight',grams_per_piece,'date',effective_date,'note',note,'revision',revision)) FROM (${standards})),'[]'))
  ) AS value`;
+const stateSql=selectState('SELECT * FROM injection_weight_standards ORDER BY part_id,revision');
+const entryStateSql=selectState(`SELECT s.* FROM injection_weight_standards s
+ WHERE s.revision=(SELECT MAX(n.revision) FROM injection_weight_standards n WHERE n.part_id=s.part_id)
+ ORDER BY s.part_id`);
 const snapshotArgs=user=>[user.id,user.sessionId,user.roleTitle,user.id];
 function authorize(user){
  if(!user?.id||typeof user.sessionId!=='string'||!user.sessionId||!isSystemOwner(user)||!permissionAllows(user,'master-definitions','edit'))fail('INJECTION_WEIGHT_FORBIDDEN');
@@ -52,9 +58,9 @@ function normalize(input){
  return {operationId:input.operationId,sourceName:input.sourceName.trim(),sourceSha256:input.sourceSha256,effectiveDate:input.effectiveDate,reason:input.reason.trim(),rows,...(manual?{sourceType:'manual'}:{})};
 }
 async function existingBatch(db,id){return db.prepare('SELECT id,manifest_hash,actor_id FROM injection_weight_batches WHERE id=?').bind(id).first();}
-async function authorizedState(db,user){
+async function authorizedState(db,user,sql=stateSql){
  authorize(user);
- const snapshot=(await db.prepare(stateSql).bind(...snapshotArgs(user)).first())?.value;if(typeof snapshot!=='string')fail('INJECTION_WEIGHT_CONFLICT');
+ const snapshot=(await db.prepare(sql).bind(...snapshotArgs(user)).first())?.value;if(typeof snapshot!=='string')fail('INJECTION_WEIGHT_CONFLICT');
  const state=JSON.parse(snapshot);
  if(!state.user||state.user.role!==user.roleTitle||Number(state.user.active)!==1||state.session?.user!==user.id||state.session.valid!==1)fail('INJECTION_WEIGHT_FORBIDDEN');
  const permissionRows=rows=>rows.map(row=>({viewId:row.v,canView:row.view,canRecord:row.record,canEdit:row.edit,canApprove:row.approve}));
@@ -63,32 +69,80 @@ async function authorizedState(db,user){
  authorize({...user,permissions:resolveAccess(user.roleTitle,permissionRows(state.roles),permissionRows(state.overrides))});
  return {state,snapshot};
 }
+const storedCode=value=>String(value).trim().toUpperCase();
+async function readWeightObservations(db,partsById,materialsById){
+ if(!partsById.size)return [];
+ // Bind the exact output receipt and its catalog item; names and estimated
+ // consumption cannot supply a missing part identity or a measured weight.
+ const detailsJson="CASE WHEN json_valid(d.details_json) THEN d.details_json ELSE '{}' END";
+ const basisPath='$.injection.consumption';
+ const rows=(await db.prepare(`SELECT o.catalog_item_id AS partId,w.work_date AS workDate,w.created_at AS createdAt,w.mold_code AS moldCode,
+  json_extract(${detailsJson},'${basisPath}.version') AS basisVersion,
+  json_extract(${detailsJson},'${basisPath}.pieceWeightGrams') AS grams,
+  w.material_name AS workflowMaterial,r.material_name AS requestMaterial,m.item_name AS stockMaterial,m.catalog_item_id AS materialId
+  FROM injection_output_receipts o
+  JOIN workflow_records w ON w.id=o.workflow_record_id AND w.form_type='injection' AND w.result<>'cancelled'
+  JOIN inventory_items i ON i.id=o.inventory_item_id AND i.catalog_item_id=o.catalog_item_id AND i.warehouse_id=o.warehouse_id AND i.unit='عدد'
+  JOIN record_operation_details d ON d.record_id=w.id AND d.record_type='production'
+  LEFT JOIN injection_material_requests r ON r.id=w.injection_material_request_id
+  LEFT JOIN inventory_items m ON m.id=r.material_item_id
+  WHERE o.catalog_item_id IN (SELECT value FROM json_each(?))
+  AND json_type(${detailsJson},'${basisPath}.version')='integer'
+  AND json_type(${detailsJson},'${basisPath}.pieceWeightGrams') IN ('integer','real')`).bind(JSON.stringify([...partsById.keys()])).all()).results;
+ const latest=new Map();
+ for(const row of rows){
+  const part=partsById.get(row.partId);
+  const workDate=productionDateKey(row.workDate),time=reportInstantIso(row.createdAt);
+  if(!part?.molds.some(mold=>mold.code===row.moldCode)||!workDate||!time||row.basisVersion!==1||!Number.isFinite(row.grams)||row.grams<=0||row.grams>1e6)continue;
+  const materialId=materialsById.has(row.materialId)&&row.workflowMaterial&&row.workflowMaterial===row.requestMaterial&&row.requestMaterial===row.stockMaterial?row.materialId:null;
+  const order=workDate+' '+time;
+  const value={partCode:part.code,workDate,moldCode:row.moldCode,materialId,gramsPerPiece:row.grams};
+  let entry=latest.get(row.partId);
+  if(!entry){latest.set(row.partId,{value,order,firstWeight:row.grams,varied:false});continue;}
+  if(entry.firstWeight!==row.grams)entry.varied=true;
+  if(order>entry.order){
+   entry.value=value;entry.order=order;
+  }else if(order===entry.order){
+   for(const field of ['moldCode','materialId','gramsPerPiece'])if(entry.value[field]!==value[field])entry.value[field]=null;
+  }
+ }
+ return [...latest.values()].map(({value,varied})=>({...value,varied}));
+}
+
 export async function readWeightEntryOptions(db,user){
- const {state}=await authorizedState(db,user);
+ const {state}=await authorizedState(db,user,entryStateSql);
  const molds=state.molds.map(m=>({id:m.id,category:'mold',code:m.code,name:m.name,isActive:m.active}));
- const partsById=new Map();
+ const counts=new Map(),materialsById=new Map(),catalogById=new Map(),partsById=new Map();
+ for(const item of state.catalog){
+  catalogById.set(item.id,item);
+  if(Number(item.active)!==1)continue;
+  const code=storedCode(item.code);
+  counts.set(code,(counts.get(code)||0)+1);
+  if(massUnit(item.unit))materialsById.set(item.id,{id:item.id,code:item.code,name:item.name,unit:item.unit});
+ }
  for(const part of state.catalog){
-  if(Number(part.active)!==1||part.unit!=='عدد')continue;
+  if(Number(part.active)!==1||part.unit!=='عدد'||counts.get(storedCode(part.code))!==1)continue;
   const value=injectionEligibility({code:part.code,isActive:part.active,baseUnit:part.unit},molds);
-  if(value.status!=='unmapped'&&state.catalog.filter(other=>String(other.code).trim().toUpperCase()===String(part.code).trim().toUpperCase()&&Number(other.active)===1).length===1)
+  if(value.status!=='unmapped')
    partsById.set(part.id,{code:part.code,name:part.name,molds:value.molds.map(mold=>({code:mold.code,name:mold.name}))});
  }
- const materials=state.catalog.filter(c=>Number(c.active)===1&&massUnit(c.unit)).map(c=>({id:c.id,code:c.code,name:c.name,unit:c.unit}));
- const latest=new Map();
- for(const standard of state.standards){
-  if(partsById.has(standard.part)&&Number(standard.revision)>Number(latest.get(standard.part)?.revision||0))latest.set(standard.part,standard);
- }
- const standards=[...latest.values()].map(standard=>({
+ const standards=state.standards.filter(standard=>partsById.has(standard.part)).map(standard=>({
   partCode:partsById.get(standard.part).code,
   materialId:standard.material,
-  materialName:state.catalog.find(c=>c.id===standard.material)?.name||'',
+  materialName:catalogById.get(standard.material)?.name||'',
   moldCode:standard.mold,
   gramsPerPiece:standard.weight,
   effectiveDate:standard.date,
   revision:standard.revision,
   note:standard.note||'',
  }));
- return {parts:[...partsById.values()],materials,standards};
+ const parts=[...partsById.values()];
+ const workbookReferences=parts.flatMap(part=>part.molds.flatMap(mold=>{
+  const source=findInjectionWorkbookReference(part.code,mold.code);
+  if(!source||source.gramsPerPiece===null)return [];
+  return [{partCode:source.partCode,moldCode:source.moldCode,sourceRow:source.sourceRow,gramsPerPiece:source.gramsPerPiece}];
+ }));
+ return {parts,materials:[...materialsById.values()],standards,workbookReferences,observations:await readWeightObservations(db,partsById,materialsById)};
 }
 async function prepare(db,raw,user){
  authorize(user);const input=normalize(raw),manifestHash=await digest(JSON.stringify(input));

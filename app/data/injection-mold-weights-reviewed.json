@@ -1,0 +1,698 @@
+{
+  "sourceName": "وزن قطعات- ویرایش 05.03.20.xlsx",
+  "sourceSha256": "d1ac9a24181f9b2d711d496b2bd04f4c2cdca0a32e8540bbc2cbe84c585e57d8",
+  "sourceSheet": "Sheet1",
+  "unit": "g",
+  "rows": [
+    {
+      "partCode": "HPA-M",
+      "moldCode": "CM01",
+      "sourceRow": 57,
+      "gramsPerPiece": 0.25,
+      "runnerPerCavityGrams": 0.5,
+      "cavities": 4,
+      "runnerGramsPerShot": 2,
+      "gramsPerShot": 3
+    },
+    {
+      "partCode": "EC004",
+      "moldCode": "CM02",
+      "sourceRow": 58,
+      "gramsPerPiece": 3.97,
+      "runnerPerCavityGrams": 0.98,
+      "cavities": 4,
+      "runnerGramsPerShot": null,
+      "gramsPerShot": null
+    },
+    {
+      "partCode": "EC007",
+      "moldCode": "CM03",
+      "sourceRow": 59,
+      "gramsPerPiece": 0.29,
+      "runnerPerCavityGrams": 0.32,
+      "cavities": 4,
+      "runnerGramsPerShot": null,
+      "gramsPerShot": null
+    },
+    {
+      "partCode": "HPA-L",
+      "moldCode": "CM04",
+      "sourceRow": 60,
+      "gramsPerPiece": null,
+      "runnerPerCavityGrams": 0.5,
+      "cavities": 4,
+      "runnerGramsPerShot": 2,
+      "gramsPerShot": 2.242
+    },
+    {
+      "partCode": "EC005",
+      "moldCode": "CM05",
+      "sourceRow": 61,
+      "gramsPerPiece": 5.2,
+      "runnerPerCavityGrams": 0.935,
+      "cavities": 4,
+      "runnerGramsPerShot": null,
+      "gramsPerShot": 24.57
+    },
+    {
+      "partCode": "EC008",
+      "moldCode": "CM06",
+      "sourceRow": 62,
+      "gramsPerPiece": 0.387,
+      "runnerPerCavityGrams": 0.365,
+      "cavities": 4,
+      "runnerGramsPerShot": 1.46,
+      "gramsPerShot": 2.92
+    },
+    {
+      "partCode": "HPA-XL",
+      "moldCode": "CM07",
+      "sourceRow": 63,
+      "gramsPerPiece": 0.1,
+      "runnerPerCavityGrams": 1.2,
+      "cavities": 4,
+      "runnerGramsPerShot": null,
+      "gramsPerShot": null
+    },
+    {
+      "partCode": "EC006",
+      "moldCode": "CM08",
+      "sourceRow": 64,
+      "gramsPerPiece": 6.05,
+      "runnerPerCavityGrams": 0.99,
+      "cavities": 4,
+      "runnerGramsPerShot": 3.96,
+      "gramsPerShot": 28.17
+    },
+    {
+      "partCode": "EC009",
+      "moldCode": "CM09",
+      "sourceRow": 65,
+      "gramsPerPiece": 0.38,
+      "runnerPerCavityGrams": 0.41,
+      "cavities": 4,
+      "runnerGramsPerShot": null,
+      "gramsPerShot": null
+    },
+    {
+      "partCode": "ETC003",
+      "moldCode": "CM10",
+      "sourceRow": 66,
+      "gramsPerPiece": 1.42,
+      "runnerPerCavityGrams": 0.0506,
+      "cavities": 6,
+      "runnerGramsPerShot": 3.04,
+      "gramsPerShot": 11.72,
+      "runnerConflict": true
+    },
+    {
+      "partCode": "ETC001",
+      "moldCode": "CM12",
+      "sourceRow": 68,
+      "gramsPerPiece": 2.24,
+      "runnerPerCavityGrams": null,
+      "cavities": null,
+      "runnerGramsPerShot": null,
+      "gramsPerShot": null
+    },
+    {
+      "partCode": "ETC004",
+      "moldCode": "CM13",
+      "sourceRow": 69,
+      "gramsPerPiece": 0.22,
+      "runnerPerCavityGrams": 0.715,
+      "cavities": 4,
+      "runnerGramsPerShot": 2.86,
+      "gramsPerShot": 3.82
+    },
+    {
+      "partCode": "ETC002",
+      "moldCode": "CM14",
+      "sourceRow": 70,
+      "gramsPerPiece": 3.63,
+      "runnerPerCavityGrams": 0.0508,
+      "cavities": 6,
+      "runnerGramsPerShot": 3.05,
+      "gramsPerShot": 25.2,
+      "runnerConflict": true
+    },
+    {
+      "partCode": "ETC005",
+      "moldCode": "CM15",
+      "sourceRow": 71,
+      "gramsPerPiece": 0.36,
+      "runnerPerCavityGrams": 0.712,
+      "cavities": 4,
+      "runnerGramsPerShot": 2.85,
+      "gramsPerShot": 4.3
+    },
+    {
+      "partCode": "EJ003",
+      "moldCode": "JM02",
+      "sourceRow": 45,
+      "gramsPerPiece": 0.14,
+      "runnerPerCavityGrams": 0.457,
+      "cavities": 4,
+      "runnerGramsPerShot": 1.83,
+      "gramsPerShot": 2.45
+    },
+    {
+      "partCode": "EJ001",
+      "moldCode": "JM03",
+      "sourceRow": 46,
+      "gramsPerPiece": 1.4,
+      "runnerPerCavityGrams": null,
+      "cavities": 2,
+      "runnerGramsPerShot": null,
+      "gramsPerShot": null
+    },
+    {
+      "partCode": "EJ012",
+      "moldCode": "JM04",
+      "sourceRow": 47,
+      "gramsPerPiece": 0.008,
+      "runnerPerCavityGrams": null,
+      "cavities": 16,
+      "runnerGramsPerShot": null,
+      "gramsPerShot": null
+    },
+    {
+      "partCode": "EJ011",
+      "moldCode": "JM05",
+      "sourceRow": 48,
+      "gramsPerPiece": 0.008,
+      "runnerPerCavityGrams": null,
+      "cavities": 16,
+      "runnerGramsPerShot": null,
+      "gramsPerShot": null
+    },
+    {
+      "partCode": "EJ010",
+      "moldCode": "JM06",
+      "sourceRow": 49,
+      "gramsPerPiece": 0.004,
+      "runnerPerCavityGrams": null,
+      "cavities": 16,
+      "runnerGramsPerShot": null,
+      "gramsPerShot": null
+    },
+    {
+      "partCode": "EJ014",
+      "moldCode": "JM08",
+      "sourceRow": 51,
+      "gramsPerPiece": 0.015,
+      "runnerPerCavityGrams": null,
+      "cavities": 16,
+      "runnerGramsPerShot": null,
+      "gramsPerShot": null
+    },
+    {
+      "partCode": "EJ013",
+      "moldCode": "JM09",
+      "sourceRow": 52,
+      "gramsPerPiece": 0.004,
+      "runnerPerCavityGrams": 0.156,
+      "cavities": 16,
+      "runnerGramsPerShot": 2.51,
+      "gramsPerShot": 2.574
+    },
+    {
+      "partCode": "EJ009",
+      "moldCode": "JM10",
+      "sourceRow": 53,
+      "gramsPerPiece": 0.008,
+      "runnerPerCavityGrams": 0.147,
+      "cavities": 16,
+      "runnerGramsPerShot": 2.36,
+      "gramsPerShot": 2.488
+    },
+    {
+      "partCode": "EJ008",
+      "moldCode": "JM11",
+      "sourceRow": 54,
+      "gramsPerPiece": 0.009,
+      "runnerPerCavityGrams": 0.153,
+      "cavities": 16,
+      "runnerGramsPerShot": 2.45,
+      "gramsPerShot": 2.594
+    },
+    {
+      "partCode": "EJ007",
+      "moldCode": "JM12",
+      "sourceRow": 55,
+      "gramsPerPiece": 0.0056,
+      "runnerPerCavityGrams": 0.154,
+      "cavities": 16,
+      "runnerGramsPerShot": 2.47,
+      "gramsPerShot": 2.56
+    },
+    {
+      "partCode": "ES010",
+      "moldCode": "SM01",
+      "sourceRow": 35,
+      "gramsPerPiece": 2.4,
+      "runnerPerCavityGrams": 5.1,
+      "cavities": 1,
+      "runnerGramsPerShot": 5.1,
+      "gramsPerShot": 7.47
+    },
+    {
+      "partCode": "ES013",
+      "moldCode": "SM02",
+      "sourceRow": 36,
+      "gramsPerPiece": 0.13,
+      "runnerPerCavityGrams": 0.515,
+      "cavities": 4,
+      "runnerGramsPerShot": 2.06,
+      "gramsPerShot": 2.63
+    },
+    {
+      "partCode": "ES012",
+      "moldCode": "SM03",
+      "sourceRow": 37,
+      "gramsPerPiece": 0.025,
+      "runnerPerCavityGrams": 0.16666666666666666,
+      "cavities": 12,
+      "runnerGramsPerShot": 2,
+      "gramsPerShot": 2.3
+    },
+    {
+      "partCode": "ES011",
+      "moldCode": "SM04",
+      "sourceRow": 38,
+      "gramsPerPiece": 0.025,
+      "runnerPerCavityGrams": 0.16666666666666666,
+      "cavities": 12,
+      "runnerGramsPerShot": 2,
+      "gramsPerShot": 2.3
+    },
+    {
+      "partCode": "ES016",
+      "moldCode": "SM05",
+      "sourceRow": 39,
+      "gramsPerPiece": 3.76,
+      "runnerPerCavityGrams": 5.355,
+      "cavities": 2,
+      "runnerGramsPerShot": 10.71,
+      "gramsPerShot": 18.23
+    },
+    {
+      "partCode": "ES017",
+      "moldCode": "SM06",
+      "sourceRow": 40,
+      "gramsPerPiece": 6,
+      "runnerPerCavityGrams": 5.85,
+      "cavities": 2,
+      "runnerGramsPerShot": 11.7,
+      "gramsPerShot": 23.72
+    },
+    {
+      "partCode": "ES025",
+      "moldCode": "SM07",
+      "sourceRow": 41,
+      "gramsPerPiece": 0.5,
+      "runnerPerCavityGrams": 0.75,
+      "cavities": 2,
+      "runnerGramsPerShot": 1.5,
+      "gramsPerShot": 2.5
+    },
+    {
+      "partCode": "ES024",
+      "moldCode": "SM08",
+      "sourceRow": 42,
+      "gramsPerPiece": 3.5,
+      "runnerPerCavityGrams": 3,
+      "cavities": 4,
+      "runnerGramsPerShot": 12,
+      "gramsPerShot": 26
+    },
+    {
+      "partCode": "ET050",
+      "moldCode": "TM01",
+      "sourceRow": 3,
+      "gramsPerPiece": 5.35,
+      "runnerPerCavityGrams": null,
+      "cavities": null,
+      "runnerGramsPerShot": null,
+      "gramsPerShot": null
+    },
+    {
+      "partCode": "ET014",
+      "moldCode": "TM01",
+      "sourceRow": 4,
+      "gramsPerPiece": 5.19,
+      "runnerPerCavityGrams": null,
+      "cavities": null,
+      "runnerGramsPerShot": null,
+      "gramsPerShot": null
+    },
+    {
+      "partCode": "ET016",
+      "moldCode": "TM02",
+      "sourceRow": 6,
+      "gramsPerPiece": 2.34,
+      "runnerPerCavityGrams": null,
+      "cavities": null,
+      "runnerGramsPerShot": null,
+      "gramsPerShot": null
+    },
+    {
+      "partCode": "ET013",
+      "moldCode": "TM03",
+      "sourceRow": 7,
+      "gramsPerPiece": 0.69,
+      "runnerPerCavityGrams": 0.591,
+      "cavities": 8,
+      "runnerGramsPerShot": 4.73,
+      "gramsPerShot": 10.4
+    },
+    {
+      "partCode": "ET021",
+      "moldCode": "TM04",
+      "sourceRow": 8,
+      "gramsPerPiece": 0.51,
+      "runnerPerCavityGrams": null,
+      "cavities": 6,
+      "runnerGramsPerShot": 4.81,
+      "gramsPerShot": 7.96
+    },
+    {
+      "partCode": "ET007",
+      "moldCode": "TM05",
+      "sourceRow": 9,
+      "gramsPerPiece": 6.9,
+      "runnerPerCavityGrams": null,
+      "cavities": null,
+      "runnerGramsPerShot": null,
+      "gramsPerShot": null
+    },
+    {
+      "partCode": "ET006",
+      "moldCode": "TM05",
+      "sourceRow": 10,
+      "gramsPerPiece": 1.73,
+      "runnerPerCavityGrams": null,
+      "cavities": null,
+      "runnerGramsPerShot": null,
+      "gramsPerShot": null
+    },
+    {
+      "partCode": "ET012",
+      "moldCode": "TM06",
+      "sourceRow": 11,
+      "gramsPerPiece": 4.72,
+      "runnerPerCavityGrams": null,
+      "cavities": null,
+      "runnerGramsPerShot": null,
+      "gramsPerShot": null
+    },
+    {
+      "partCode": "ET011",
+      "moldCode": "TM06",
+      "sourceRow": 12,
+      "gramsPerPiece": 3.57,
+      "runnerPerCavityGrams": null,
+      "cavities": null,
+      "runnerGramsPerShot": null,
+      "gramsPerShot": null
+    },
+    {
+      "partCode": "ET028",
+      "moldCode": "TM07",
+      "sourceRow": 13,
+      "gramsPerPiece": 5.7,
+      "runnerPerCavityGrams": 0.85,
+      "cavities": 4,
+      "runnerGramsPerShot": 3.4,
+      "gramsPerShot": 26.13
+    },
+    {
+      "partCode": "ET010",
+      "moldCode": "TM08",
+      "sourceRow": 14,
+      "gramsPerPiece": 4.1,
+      "runnerPerCavityGrams": null,
+      "cavities": null,
+      "runnerGramsPerShot": null,
+      "gramsPerShot": null
+    },
+    {
+      "partCode": "ET009",
+      "moldCode": "TM08",
+      "sourceRow": 15,
+      "gramsPerPiece": 2.58,
+      "runnerPerCavityGrams": null,
+      "cavities": null,
+      "runnerGramsPerShot": null,
+      "gramsPerShot": null
+    },
+    {
+      "partCode": "ET008",
+      "moldCode": "TM08",
+      "sourceRow": 16,
+      "gramsPerPiece": 1.2,
+      "runnerPerCavityGrams": null,
+      "cavities": null,
+      "runnerGramsPerShot": null,
+      "gramsPerShot": null
+    },
+    {
+      "partCode": "ET041",
+      "moldCode": "TM10",
+      "sourceRow": 18,
+      "gramsPerPiece": 0.67,
+      "runnerPerCavityGrams": null,
+      "cavities": null,
+      "runnerGramsPerShot": null,
+      "gramsPerShot": null
+    },
+    {
+      "partCode": "ET039",
+      "moldCode": "TM10",
+      "sourceRow": 18,
+      "gramsPerPiece": 1.05,
+      "runnerPerCavityGrams": null,
+      "cavities": null,
+      "runnerGramsPerShot": null,
+      "gramsPerShot": null
+    },
+    {
+      "partCode": "ET040",
+      "moldCode": "TM10",
+      "sourceRow": 18,
+      "gramsPerPiece": 0.73,
+      "runnerPerCavityGrams": null,
+      "cavities": null,
+      "runnerGramsPerShot": null,
+      "gramsPerShot": null
+    },
+    {
+      "partCode": "ET035",
+      "moldCode": "TM11",
+      "sourceRow": 19,
+      "gramsPerPiece": 0.071,
+      "runnerPerCavityGrams": 0.35,
+      "cavities": 8,
+      "runnerGramsPerShot": 2.79,
+      "gramsPerShot": 3.36
+    },
+    {
+      "partCode": "ET029",
+      "moldCode": "TM13",
+      "sourceRow": 21,
+      "gramsPerPiece": 3.43,
+      "runnerPerCavityGrams": 2.225,
+      "cavities": 4,
+      "runnerGramsPerShot": 9.07,
+      "gramsPerShot": 22.79
+    },
+    {
+      "partCode": "ET031",
+      "moldCode": "TM14",
+      "sourceRow": 22,
+      "gramsPerPiece": 0.28,
+      "runnerPerCavityGrams": 0.3175,
+      "cavities": 8,
+      "runnerGramsPerShot": 2.54,
+      "gramsPerShot": 4.82
+    },
+    {
+      "partCode": "ET023",
+      "moldCode": "TM15",
+      "sourceRow": 23,
+      "gramsPerPiece": 11.35,
+      "runnerPerCavityGrams": 2.88,
+      "cavities": 2,
+      "runnerGramsPerShot": 5.77,
+      "gramsPerShot": 28.27
+    },
+    {
+      "partCode": "ET024",
+      "moldCode": "TM16",
+      "sourceRow": 24,
+      "gramsPerPiece": 14,
+      "runnerPerCavityGrams": 5.5,
+      "cavities": 2,
+      "runnerGramsPerShot": 11,
+      "gramsPerShot": 41
+    },
+    {
+      "partCode": "ET025",
+      "moldCode": "TM17",
+      "sourceRow": 25,
+      "gramsPerPiece": 14.39,
+      "runnerPerCavityGrams": 4.465,
+      "cavities": 2,
+      "runnerGramsPerShot": 8.88,
+      "gramsPerShot": 37.66
+    },
+    {
+      "partCode": "ET026",
+      "moldCode": "TM18",
+      "sourceRow": 26,
+      "gramsPerPiece": 0.8,
+      "runnerPerCavityGrams": 1.6,
+      "cavities": 4,
+      "runnerGramsPerShot": 6.4,
+      "gramsPerShot": 9.61
+    },
+    {
+      "partCode": "ET027",
+      "moldCode": "TM19",
+      "sourceRow": 27,
+      "gramsPerPiece": 0.815,
+      "runnerPerCavityGrams": 1.54,
+      "cavities": 8,
+      "runnerGramsPerShot": 12.35,
+      "gramsPerShot": 18.88
+    },
+    {
+      "partCode": "ET048",
+      "moldCode": "TM20",
+      "sourceRow": 28,
+      "gramsPerPiece": 14.1,
+      "runnerPerCavityGrams": null,
+      "cavities": null,
+      "runnerGramsPerShot": null,
+      "gramsPerShot": null
+    },
+    {
+      "partCode": "ET047",
+      "moldCode": "TM20",
+      "sourceRow": 29,
+      "gramsPerPiece": 14.79,
+      "runnerPerCavityGrams": null,
+      "cavities": null,
+      "runnerGramsPerShot": null,
+      "gramsPerShot": null
+    },
+    {
+      "partCode": "ET046",
+      "moldCode": "TM20",
+      "sourceRow": 30,
+      "gramsPerPiece": 6.325,
+      "runnerPerCavityGrams": null,
+      "cavities": null,
+      "runnerGramsPerShot": null,
+      "gramsPerShot": null
+    },
+    {
+      "partCode": "ET051",
+      "moldCode": "TM21",
+      "sourceRow": 31,
+      "gramsPerPiece": 1.52,
+      "runnerPerCavityGrams": null,
+      "cavities": null,
+      "runnerGramsPerShot": null,
+      "gramsPerShot": null
+    },
+    {
+      "partCode": "ET052",
+      "moldCode": "TM21",
+      "sourceRow": 32,
+      "gramsPerPiece": 1.36,
+      "runnerPerCavityGrams": null,
+      "cavities": null,
+      "runnerGramsPerShot": null,
+      "gramsPerShot": null
+    },
+    {
+      "partCode": "ET053",
+      "moldCode": "TM21",
+      "sourceRow": 33,
+      "gramsPerPiece": 0.018,
+      "runnerPerCavityGrams": null,
+      "cavities": null,
+      "runnerGramsPerShot": null,
+      "gramsPerShot": null
+    },
+    {
+      "partCode": "EOT003",
+      "moldCode": "TOM01",
+      "sourceRow": 73,
+      "gramsPerPiece": 5.2,
+      "runnerPerCavityGrams": 1.192,
+      "cavities": 4,
+      "runnerGramsPerShot": 4.77,
+      "gramsPerShot": 25.61
+    },
+    {
+      "partCode": "EOT001",
+      "moldCode": "TOM02",
+      "sourceRow": 74,
+      "gramsPerPiece": 1.97,
+      "runnerPerCavityGrams": 1.522,
+      "cavities": 4,
+      "runnerGramsPerShot": 6.09,
+      "gramsPerShot": 13.93
+    },
+    {
+      "partCode": "EOT002",
+      "moldCode": "TOM03",
+      "sourceRow": 75,
+      "gramsPerPiece": 10.7,
+      "runnerPerCavityGrams": 13.72,
+      "cavities": 1,
+      "runnerGramsPerShot": 13.72,
+      "gramsPerShot": 24.65
+    }
+  ],
+  "held": [
+    [
+      "JM01",
+      "EJ021"
+    ],
+    [
+      "JM01",
+      "EJ022"
+    ],
+    [
+      "JM01",
+      "EJ023"
+    ],
+    [
+      "TM01",
+      "ET015"
+    ],
+    [
+      "TM02",
+      "ET017"
+    ],
+    [
+      "TM09",
+      "ET043"
+    ],
+    [
+      "TM09",
+      "ET045"
+    ],
+    [
+      "TM12",
+      "ET042"
+    ],
+    [
+      "TM12",
+      "ET044"
+    ]
+  ]
+}

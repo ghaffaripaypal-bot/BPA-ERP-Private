@@ -31,6 +31,55 @@ test('manual weight entry previews and saves a single verified part on desktop a
   assert.equal(await page.getByLabel('وزن یک قطعه (گرم)',{exact:true}).inputValue(),'4.25');
   await page.close();
  });
+ await t.test('actual, manual and workbook weights remain distinct and follow exact precedence',async()=>{
+  const page=await browser.newPage({viewport:{width:1440,height:1000}});
+  const mold={code:'TM01',name:'قالب یک'},material={id:'M1',code:'RAW',name:'مادهٔ ثبت‌شده',unit:'کیلوگرم'};
+  const posts=[];
+  await page.route('**/api/injection-weight-standards',route=>{
+   if(route.request().method()==='GET')return route.fulfill({json:{
+    parts:[{code:'A',name:'قطعه دارای مرجع',molds:[mold]},{code:'B',name:'قطعه دارای سابقه',molds:[mold]},{code:'C',name:'قطعه با تعارض',molds:[mold]},{code:'D',name:'قطعه دارای فایل',molds:[mold]}],
+    materials:[material],
+    standards:[{partCode:'A',materialId:'M1',moldCode:'TM01',gramsPerPiece:4.25,effectiveDate:'1405/08/01',revision:2}],
+    observations:[{partCode:'A',moldCode:'TM01',materialId:'M1',gramsPerPiece:4.5,workDate:'1405/08/02',varied:true},{partCode:'B',moldCode:'TM01',materialId:'M1',gramsPerPiece:2.2,workDate:'1405/08/03',varied:false},{partCode:'C',moldCode:'TM01',materialId:null,gramsPerPiece:null,workDate:'1405/08/04',varied:true}],
+    workbookReferences:[{partCode:'A',moldCode:'TM01',sourceRow:4,gramsPerPiece:5.19},{partCode:'B',moldCode:'TM01',sourceRow:3,gramsPerPiece:5.35},{partCode:'C',moldCode:'TM01',sourceRow:5,gramsPerPiece:0.5},{partCode:'D',moldCode:'TM01',sourceRow:6,gramsPerPiece:0.75}],
+   }});
+   const input=route.request().postDataJSON();posts.push(input);
+   return route.fulfill({json:input.action==='preview'?{previewHash:'review',rows:[{partCode:'B',partName:'قطعه دارای سابقه',materialName:material.name,moldCode:'TM01',gramsPerPiece:2.3,revision:1}],warnings:[]}:{rows:1}});
+  });
+  await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/tests/fixtures/injection-weight-entry.html');
+  const table=page.getByRole('table',{name:'وزن قطعات تزریقی'});
+  await table.waitFor();
+  const manual=table.getByRole('row').filter({hasText:'قطعه دارای مرجع'});
+  const observed=table.getByRole('row').filter({hasText:'قطعه دارای سابقه'});
+  const tied=table.getByRole('row').filter({hasText:'قطعه با تعارض'});
+  assert.match(await manual.innerText(),/4\.25[\s\S]*4\.5/);
+  assert.match(await manual.innerText(),/وزن‌های متفاوت/);
+  assert.match(await observed.innerText(),/2\.2[\s\S]*1405\/08\/03/);
+  assert.match(await tied.innerText(),/تعارض وزن در جدیدترین ثبت‌ها/);
+  assert.match(await manual.innerText(),/5\.19/);
+  const workbook=table.getByRole('row').filter({hasText:'قطعه دارای فایل'});
+  assert.match(await workbook.innerText(),/0\.75/);
+  await workbook.getByRole('button',{name:'تکمیل'}).click();
+  assert.equal(await page.getByLabel('وزن یک قطعه (گرم)',{exact:true}).inputValue(),'0.75');
+  assert.equal(await page.getByLabel('ماده اصلی',{exact:true}).inputValue(),'');
+  await page.getByRole('button',{name:'لغو ویرایش'}).click();
+  await manual.getByRole('button',{name:'ویرایش'}).click();
+  assert.equal(await page.getByLabel('وزن یک قطعه (گرم)',{exact:true}).inputValue(),'4.25');
+  await page.getByRole('button',{name:'لغو ویرایش'}).click();
+  await tied.getByRole('button',{name:'تکمیل'}).click();
+  assert.equal(await page.getByLabel('وزن یک قطعه (گرم)',{exact:true}).inputValue(),'');
+  await page.getByRole('button',{name:'لغو ویرایش'}).click();
+  await observed.getByRole('button',{name:'تکمیل'}).click();
+  assert.equal(await page.getByLabel('وزن یک قطعه (گرم)',{exact:true}).inputValue(),'2.2');
+  assert.equal(await page.getByLabel('ماده اصلی',{exact:true}).inputValue(),'M1');
+  await page.getByLabel('وزن یک قطعه (گرم)',{exact:true}).fill('2.3');
+  await page.getByLabel('دلیل ثبت یا تغییر').fill('تایید وزن قطعه');
+  await page.getByRole('button',{name:'بررسی اطلاعات'}).click();
+  await page.getByRole('button',{name:'ثبت مرجع وزن'}).click();
+  await page.getByText('مرجع وزن ثبت شد.').waitFor();
+  assert.deepEqual(posts.map(x=>[x.partCode,x.gramsPerPiece,x.action]),[['B',2.3,'preview'],['B',2.3,'apply']]);
+  await page.close();
+ });
  for(const width of [1440,390])await t.test('preview, stale form and replay '+width,async()=>{
   const page=await browser.newPage({viewport:{width,height:1000}}),posts=[];let denied=false;
   await page.route('**/api/injection-weight-standards',async route=>{if(route.request().method()==='GET')return route.fulfill({status:denied?403:200,json:denied?{error:'دسترسی وجود ندارد'}:{parts:[{code:'ET014',name:'قطعه آزمایشی',molds:[{code:'TM01',name:'قالب آزمایشی'}]}],materials:[{id:'M1',code:'RAW',name:'ماده آزمایشی',unit:'کیلوگرم'}],standards:[]}});const input=route.request().postDataJSON();posts.push(input);return route.fulfill({json:input.action==='preview'?{previewHash:'preview-token',rows:[{partCode:'ET014',partName:'قطعه آزمایشی',materialName:'ماده آزمایشی',moldCode:'TM01',gramsPerPiece:2.5,revision:1}],warnings:[]}:{replayed:false,rows:1}})});
