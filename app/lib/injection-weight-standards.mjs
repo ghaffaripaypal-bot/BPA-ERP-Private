@@ -66,10 +66,29 @@ async function authorizedState(db,user){
 export async function readWeightEntryOptions(db,user){
  const {state}=await authorizedState(db,user);
  const molds=state.molds.map(m=>({id:m.id,category:'mold',code:m.code,name:m.name,isActive:m.active}));
- const parts=state.catalog.flatMap(c=>{const value=injectionEligibility({code:c.code,isActive:c.active,baseUnit:c.unit},molds);return value.status==='eligible'&&state.catalog.filter(other=>String(other.code).trim().toUpperCase()===String(c.code).trim().toUpperCase()&&Number(other.active)===1).length===1?[{code:c.code,name:c.name,molds:value.molds.map(m=>({code:m.code,name:m.name}))}]:[];});
+ const partsById=new Map();
+ for(const part of state.catalog){
+  if(Number(part.active)!==1||part.unit!=='عدد')continue;
+  const value=injectionEligibility({code:part.code,isActive:part.active,baseUnit:part.unit},molds);
+  if(value.status!=='unmapped'&&state.catalog.filter(other=>String(other.code).trim().toUpperCase()===String(part.code).trim().toUpperCase()&&Number(other.active)===1).length===1)
+   partsById.set(part.id,{code:part.code,name:part.name,molds:value.molds.map(mold=>({code:mold.code,name:mold.name}))});
+ }
  const materials=state.catalog.filter(c=>Number(c.active)===1&&massUnit(c.unit)).map(c=>({id:c.id,code:c.code,name:c.name,unit:c.unit}));
- const latest=state.standards.filter(s=>!state.standards.some(other=>other.part===s.part&&other.revision>s.revision));
- return {parts,materials,standards:latest.map(s=>({partCode:state.catalog.find(c=>c.id===s.part)?.code||'',materialId:s.material,moldCode:s.mold,gramsPerPiece:s.weight,effectiveDate:s.date,revision:s.revision}))};
+ const latest=new Map();
+ for(const standard of state.standards){
+  if(partsById.has(standard.part)&&Number(standard.revision)>Number(latest.get(standard.part)?.revision||0))latest.set(standard.part,standard);
+ }
+ const standards=[...latest.values()].map(standard=>({
+  partCode:partsById.get(standard.part).code,
+  materialId:standard.material,
+  materialName:state.catalog.find(c=>c.id===standard.material)?.name||'',
+  moldCode:standard.mold,
+  gramsPerPiece:standard.weight,
+  effectiveDate:standard.date,
+  revision:standard.revision,
+  note:standard.note||'',
+ }));
+ return {parts:[...partsById.values()],materials,standards};
 }
 async function prepare(db,raw,user){
  authorize(user);const input=normalize(raw),manifestHash=await digest(JSON.stringify(input));

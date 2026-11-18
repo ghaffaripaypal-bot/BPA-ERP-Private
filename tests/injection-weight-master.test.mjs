@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setup} from './helpers/production-supply-db.mjs';
-import {previewWeightStandards,applyWeightStandards} from '../app/lib/injection-weight-standards.mjs';
+import {previewWeightStandards,applyWeightStandards,readWeightEntryOptions} from '../app/lib/injection-weight-standards.mjs';
 
 const actor={id:'OWNER-T',sessionId:'SESSION-T',displayName:'مالک آزمایشی',roleTitle:'ممیز جامع سامانه',permissions:[
  {viewId:'admin',canView:1},{viewId:'admin:system-owner',canView:1},
@@ -17,6 +17,23 @@ function fixture(){
  INSERT INTO master_definitions(id,category,code,name) VALUES('MOLD','mold','TM01','آپرکپ');`);
  return f;
 }
+test('table options expose only the latest exact reference and keep missing mold rows visible',async()=>{
+ const {sql,db}=fixture();try{
+  sql.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('PENDING','ET017','قطعه با قالب تأییدنشده','عدد'),('UNMAPPED','SECTION-NO-MOLD','قطعه خارج از مرجع','عدد')");
+  const first=await previewWeightStandards(db,input,actor);
+  await applyWeightStandards(db,{...input,previewHash:first.previewHash},actor);
+  const replacement={...input,operationId:'OP-2',rows:[{...input.rows[0],gramsPerPiece:2.5,note:'تأیید اندازه‌گیری'}]};
+  const second=await previewWeightStandards(db,replacement,actor);
+  await applyWeightStandards(db,{...replacement,previewHash:second.previewHash,acknowledgeNotes:true},actor);
+  sql.exec("UPDATE inventory_catalog SET is_active=0 WHERE id='MAT'");
+  const options=await readWeightEntryOptions(db,actor);
+  assert.deepEqual(options.parts.find(row=>row.code==='ET017')?.molds,[]);
+  assert.equal(options.parts.some(row=>row.code==='SECTION-NO-MOLD'),false);
+  assert.deepEqual(options.materials,[]);
+  assert.deepEqual(options.standards,[{partCode:'ET014',materialId:'MAT',materialName:'ABS',moldCode:'TM01',gramsPerPiece:2.5,effectiveDate:'1405/08/01',revision:2,note:'تأیید اندازه‌گیری'}]);
+  await assert.rejects(readWeightEntryOptions(db,{...actor,permissions:[]}),/FORBIDDEN/);
+ }finally{sql.close();}
+});
 test('effective date must be a real past Jalali date including correct leap days',async()=>{
  const {sql,db}=fixture();try{
   await previewWeightStandards(db,{...input,effectiveDate:'1403/12/30'},actor);
