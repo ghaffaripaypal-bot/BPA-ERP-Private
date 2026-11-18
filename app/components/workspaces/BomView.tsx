@@ -57,6 +57,7 @@ import {permissionAllows} from "../../lib/access-policy.mjs";
 import {leakTestParts,duplicateProductionOriginal,productionRecordStatus,productionRecordStatusLabels,supportActivities,disassemblyActivity,activityProducts,isSharedTrocar,sharedTrocarName,requestStockLabel} from '../../lib/production-activity.mjs';
 import {GramWeightField,InjectionMachineMoldFields} from "../../components/InjectionEntryFields";
 import {InjectionConsumptionFields} from '../../components/InjectionConsumptionFields';
+import {BomInjectionWorkbookReference} from '../../components/BomInjectionWorkbookReference';
 import {InjectionColorDescriptions,InjectionStopsEditor,InjectionDailySummary} from "../../components/InjectionDailyFields";
 import {InjectionStatsEditor} from '../../sections/InjectionStatsEditor';
 import {IndependentProductionStatistics} from '../../sections/IndependentProductionStatistics';
@@ -902,6 +903,7 @@ export function BomView({
                               نیازمند اتصال
                             </span>
                           )}
+                          {linked&&<BomInjectionWorkbookReference key={linked.id} catalogItemId={linked.id} partCode={linked.code}/>}
                         </td>
                         <td data-label="مقدار مصرف">
                           {displayDigits(row.quantity)} {row.unit || linked?.baseUnit}
@@ -958,6 +960,7 @@ export function BomView({
                   onClick={() => setNewLineCatalogPickerOpen(open => !open)}>
                   {selectedNewLineCatalogItem ? `${selectedNewLineCatalogItem.code} — ${selectedNewLineCatalogItem.name}` : "انتخاب کالای مرکزی یا ثبت قلم دستی"}
                 </button>
+                {selectedNewLineCatalogItem&&<BomInjectionWorkbookReference key={selectedNewLineCatalogItem.id} catalogItemId={selectedNewLineCatalogItem.id} partCode={selectedNewLineCatalogItem.code}/>}
                 {newLineCatalogPickerOpen && <div className="bom-catalog-picker">
                   <input type="search" aria-label="جست‌وجوی کالای مرکزی برای ردیف جدید BOM"
                     placeholder="جست‌وجوی کد، نام یا گروه کالا…" disabled={addingLine}

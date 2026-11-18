@@ -35,6 +35,44 @@ for(const width of [1440,390])for(const linked of [false,true])test(`BOM add/edi
  assert.equal(writes.length,2,'Only the two valid submissions reach the API');assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
 });
 
+test('BOM shows exact workbook detail only on demand and keeps quantity and revisions unchanged',{timeout:90000},async t=>{
+ const server=await startPushFixtureServer({stableRun:true,dependencyEntries:['react','react-dom/client','react/jsx-dev-runtime','xlsx-js-style','qrcode']});t.after(()=>server.close());
+ const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});t.after(()=>browser.close());
+ const page=await browser.newPage({viewport:{width:1440,height:1000}}),reads=[],writes=[];
+ const fixture=structuredClone(data);
+ fixture.catalogItems=[{id:'C',code:'ET014',name:'قطعه مرجع آزمون',baseUnit:'عدد',isActive:1},{id:'D',code:'ET050',name:'قطعه دوم آزمون',baseUnit:'عدد',isActive:1}];
+ Object.assign(fixture.lines[0],{catalogItemId:'C',itemName:fixture.catalogItems[0].name,itemCode:'ET014'});
+ await page.addInitScript(value=>window.__bomQuantityData=value,fixture);
+ await page.route('**/api/master-definitions**',r=>r.fulfill({json:{definitions:[]}}));
+ await page.route('**/api/catalog**',route=>{
+  if(route.request().method()!=='GET'){writes.push(route.request().postDataJSON());return route.fulfill({status:500,json:{error:'Unexpected write'}});}
+  const id=new URL(route.request().url()).searchParams.get('injectionReferenceCatalogId');
+  if(id===null)return route.fulfill({json:fixture});
+  reads.push(id);
+  return route.fulfill({json:{references:[{partCode:id==='C'?'ET014':'ET050',moldCode:'TM01',sourceRow:id==='C'?4:3,gramsPerPiece:id==='C'?5.19:5.35,runnerPerCavityGrams:null,cavities:null,runnerGramsPerShot:null,gramsPerShot:null}]}});
+ });
+ await page.goto(server.url+'/tests/fixtures/bom-quantity-editor.html',{waitUntil:'networkidle'});
+ await selectFixtureProduct(page);
+ const linked=page.getByRole('row').filter({hasText:'قطعه مرجع آزمون'});
+ const quantityBefore=await linked.locator('[data-label="مقدار مصرف"]').innerText();
+ const display=linked.getByText('مرجع وزن تزریق',{exact:true});
+ await display.waitFor();assert.deepEqual(reads,[]);
+ await display.click();await linked.getByText(/هر قطعه ۵٫۱۹ گرم/).waitFor();
+ assert.deepEqual(reads,['C']);
+ assert.equal(await linked.locator('[data-label="مقدار مصرف"]').innerText(),quantityBefore);
+ const add=page.locator('#bom-add-line');
+ await add.getByRole('button',{name:'انتخاب کالای مرکزی یا ثبت قلم دستی',exact:true}).click();
+ await add.getByRole('option').filter({hasText:'ET050'}).click();
+ const formQty=add.locator('[name=quantity]');
+ await formQty.fill('7');
+ assert.deepEqual(reads,['C']);
+ await add.getByText('مرجع وزن تزریق',{exact:true}).click();
+ await add.getByText(/هر قطعه ۵٫۳۵ گرم/).waitFor();
+ assert.deepEqual(reads,['C','D']);
+ assert.equal(await formQty.inputValue(),'7');
+ assert.deepEqual(writes,[]);
+});
+
 test('shared action dialog without a validator keeps its existing submission behavior',{timeout:90000},async t=>{
  const server=await startPushFixtureServer({stableRun:true,dependencyEntries:['react','react-dom/client','react/jsx-dev-runtime','xlsx-js-style','qrcode']});t.after(()=>server.close());
  const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});t.after(()=>browser.close());const page=await browser.newPage();
