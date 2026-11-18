@@ -26,7 +26,7 @@ test('server-private purchase SMS signs and sends directly, without relaying thr
  const source=readFileSync(new URL('../db/sms.ts',import.meta.url),'utf8');
  const {outputText}=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}});
  const settings={SMS_RELAY_URL:'https://relay.test/sms',SMS_RELAY_SECRET:'local-test-key'};
- const module={exports:{}};let calls=0,mode='acknowledged';
+ const smsExports={};let calls=0,mode='acknowledged';
  const fakeFetch=async(url,init)=>{
   calls++;assert.equal(url,settings.SMS_RELAY_URL);assert.equal(init.method,'POST');assert.ok(init.signal instanceof AbortSignal);
   assert.equal(init.headers['X-BPA-Signature'],createHmac('sha256',settings.SMS_RELAY_SECRET).update(`${init.headers['X-BPA-Timestamp']}.${init.body}`).digest('hex'));
@@ -35,8 +35,8 @@ test('server-private purchase SMS signs and sends directly, without relaying thr
   if(mode==='gateway')return new Response('<html>Gateway response</html>',{status:200,headers:{'Content-Type':'text/html'}});
   return Response.json({ok:true});
  };
- new Function('require','exports','fetch',outputText)(name=>{assert.equal(name,'cloudflare:workers');return {env:settings};},module.exports,fakeFetch);
- const send=module.exports.sendWorkflowSms;
+ new Function('require','exports','fetch',outputText)(name=>{assert.equal(name,'cloudflare:workers');return {env:settings};},smsExports,fakeFetch);
+ const send=smsExports.sendWorkflowSms;
  const result=await send('LOCAL-TEST-RECIPIENT','test','purchase_created','123456',{requester:'local'},'server');
  assert.equal(result.sent,true);assert.equal(calls,1);assert.equal(result.relayRequest,undefined);
  mode='gateway';
@@ -53,7 +53,7 @@ test('server-private purchase SMS on the direct provider targets each approver o
  const source=readFileSync(new URL('../db/sms.ts',import.meta.url),'utf8');
  const {outputText}=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}});
  const settings={IP_PANEL_API_TOKEN:'local-test-token',IP_PANEL_SENDER:'09000000000',IP_PANEL_PURCHASE_MANAGER_PATTERN:'local-manager-pattern'};
- const module={exports:{}};const recipients=[],logs=[];
+ const smsExports={};const recipients=[],logs=[];
  const fakeFetch=async(url,init)=>{
   assert.equal(url,'https://edge.ippanel.com/v1/api/send');assert.equal(init.method,'POST');assert.ok(init.signal instanceof AbortSignal);
   const payload=JSON.parse(init.body);
@@ -61,8 +61,8 @@ test('server-private purchase SMS on the direct provider targets each approver o
   assert.equal(payload.recipients.length,1);recipients.push(payload.recipients[0]);
   return payload.recipients[0].endsWith('1')?Response.json({data:{message_outbox_ids:['test-message']}}):new Response('provider payload containing '+payload.recipients[0],{status:503});
  };
- new Function('require','exports','fetch','console',outputText)(name=>{assert.equal(name,'cloudflare:workers');return {env:settings};},module.exports,fakeFetch,{error:(...args)=>logs.push(args)});
- const send=module.exports.sendWorkflowSms;
+ new Function('require','exports','fetch','console',outputText)(name=>{assert.equal(name,'cloudflare:workers');return {env:settings};},smsExports,fakeFetch,{error:(...args)=>logs.push(args)});
+ const send=smsExports.sendWorkflowSms;
  const results=await Promise.all(['09000000001','09000000002'].map(mobile=>send(mobile,'test','purchase_created','123456',{},'server')));
  assert.deepEqual(recipients,['+989000000001','+989000000002']);
  assert.deepEqual(results.map(result=>result.sent),[true,false]);
