@@ -125,10 +125,14 @@ export async function assemblyConversionStatements(db,p){
   const frozenSpring=p.restored&&priorDetails.mandrelSpringApproval?.[e.entity_key];
   if(frozenSpring&&(springCatalog.length!==1||springCatalog[0].id!==frozenSpring))throw Object.assign(Error('هویت فنر ثبت قبلی با کاتالوگ فعال تطابق ندارد؛ اصلاح خودکار متوقف شد.'),{status:409});
   const priorIdentity=springCatalog.length===1&&p.captureInputs&&p.priorSpringCatalogIds?.includes(springCatalog[0].id);
+  const bladeCatalog=e.entity_key==='trocar:تیغ سایز 5'?catalog.filter(c=>c.is_active&&String(c.code).toUpperCase()==='ET001'):[];
+  const frozenBlade=p.restored&&priorDetails.bladeFiveApproval?.[e.entity_key];
+  const priorBladeIdentity=bladeCatalog.length===1&&p.captureInputs&&p.restored&&p.priorSpringCatalogIds?.includes(bladeCatalog[0].id);
+  if(frozenBlade&&(bladeCatalog.length!==1||bladeCatalog[0].id!==frozenBlade))throw Object.assign(Error('هویت تیغ ثبت قبلی با کاتالوگ فعال تطابق ندارد؛ اصلاح خودکار متوقف شد.'),{status:409});
   const mandrelParents=['trocar:ماندرن پلی کربنات سایز 5','trocar:ماندرن استیل سایز 5','trocar:ماندرن سایز 10','trocar:ماندرن استیل سایز 10','trocar:ماندرن سایز 12','trocar:ماندرن استیل سایز 12'];
   const targetSpring=(e.entity_key==='trocar:فنر کلید'&&mandrelParents.includes(route.entity_key)&&((!e.catalog_id&&!e.catalog_code)||e.catalog_code==='ITM-55B210CF'))||(e.entity_key==='trocar:فنر کف بلند'&&route.entity_key==='trocar:ماندرن پلی کربنات سایز 5'&&!e.catalog_id&&!e.catalog_code);
   if(p.restored&&p.captureInputs&&targetSpring&&!priorIdentity)throw Object.assign(Error('هویت فنر در رسید قبلی با مرجع مصوب قابل تطبیق نیست؛ اصلاح خودکار متوقف شد.'),{status:409});
-  return resolveApprovedAssemblyIdentity(e,catalog,{parentKey:route.entity_key,legacyRevision:Boolean(p.restored&&!frozenSpring&&!priorIdentity)});
+  return resolveApprovedAssemblyIdentity(e,catalog,{parentKey:route.entity_key,legacyRevision:Boolean(p.restored&&!frozenSpring&&!priorIdentity&&!frozenBlade&&!priorBladeIdentity)});
  }):[];
  if(useNail)inputs=nailInputs(nailContext,route,inputs);
  const labelHandoff=route.kind==='ready'&&(!p.restored||Boolean(readLabelHandoff(priorDetails)));
@@ -182,7 +186,7 @@ export async function assemblyConversionStatements(db,p){
   });
   const available=candidates.reduce((n,s)=>n+s.current_qty,0);let left=e.need;
   p.preview?.inputs.push({name:e.name,unit:e.unit,requiredQty:e.need,availableQty:available,shortage:Math.max(0,e.need-available),reusable:false});
-  if(available+1e-7<e.need){if(p.preview){p.preview.issues.push(`موجودی ${e.name} کافی نیست.`);continue;}if(needsWash)throw new ModuleInventoryShortageError('شست‌وشوی ماژول کلیپس پرس‌شده را تکمیل کنید؛ ماندهٔ شسته‌شده کافی نیست.');const warehouseName=packIndicator&&e.catalog_code==='EO864'?'بسته‌بندی':'مونتاژ';throw new ModuleInventoryShortageError(`موجودی قابل مصرف «${e.name}» در ${warehouseName} ${available} ${e.unit} است؛ نیاز ${e.need} ${e.unit}.`);}
+  if(available+1e-7<e.need){const code=e.kind==='raw'&&e.catalog_code?` (کد ${e.catalog_code})`:'';if(p.preview){p.preview.issues.push(`موجودی ${e.name}${code} کافی نیست.`);continue;}if(needsWash)throw new ModuleInventoryShortageError('شست‌وشوی ماژول کلیپس پرس‌شده را تکمیل کنید؛ ماندهٔ شسته‌شده کافی نیست.');const warehouseName=packIndicator&&e.catalog_code==='EO864'?'بسته‌بندی':'مونتاژ';throw new ModuleInventoryShortageError(`موجودی قابل مصرف «${e.name}»${code} در ${warehouseName} ${available} ${e.unit} است؛ نیاز ${e.need} ${e.unit}.`);}
   for(const s of candidates){const used=Math.min(left,s.current_qty);if(used<=0)continue;if(s.unit!==e.unit)error(`واحد موجودی ${e.name} تطابق ندارد.`);left-=used;s.current_qty-=used;
    const stockEntityKey=e.kind==='raw'?'':s.entity_key;
    if(p.captureInputs){captured.push({itemId:s.id,warehouseId:s.warehouse_id,itemName:s.item_name,unit:s.unit,quantity:used,lot:s.lot_number,catalogItemId:s.catalog_item_id||'',entityKey:stockEntityKey});if(left<=1e-7)break;continue;}
@@ -207,6 +211,7 @@ export async function assemblyConversionStatements(db,p){
  if(p.preview)return [];
  if(packIndicator&&!p.restored)statements.push(db.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES(?,'module',?) ON CONFLICT(record_id) DO UPDATE SET details_json=json_set(details_json,'$.indicatorWarehouseApproval',?)").bind(p.recordId,JSON.stringify({indicatorWarehouseApproval:'EO864-WH-PACK-14050819'}),'EO864-WH-PACK-14050819'));
  if(!p.restored&&inputs.some(e=>e.ownerSpringApproval)){const identities=Object.fromEntries(inputs.filter(e=>e.ownerSpringApproval).map(e=>[e.entity_key,e.catalog_id]));statements.push(db.prepare("UPDATE record_operation_details SET details_json=json_set(details_json,'$.mandrelSpringApproval',json(?)) WHERE record_id=? AND record_type='module'").bind(JSON.stringify(identities),p.recordId));}
+ if(!p.restored&&inputs.some(e=>e.ownerBladeApproval)){const identities=Object.fromEntries(inputs.filter(e=>e.ownerBladeApproval).map(e=>[e.entity_key,e.catalog_id]));statements.push(db.prepare("UPDATE record_operation_details SET details_json=json_set(details_json,'$.bladeFiveApproval',json(?)) WHERE record_id=? AND record_type='module'").bind(JSON.stringify(identities),p.recordId));}
  if(labelHandoff){const marker={rule:DANESH_LABEL_HANDOFF_RULE,source:DANESH_LABEL_HANDOFF_SOURCE,sourceModuleId:p.recordId,deferredInputs:deferred.deferred.map(e=>({entityKey:e.entity_key,name:e.name,catalogCode:e.catalog_code,quantityPerUnit:e.quantity,unit:e.unit}))};
   statements.push(db.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES(?,'module',?) ON CONFLICT(record_id) DO UPDATE SET details_json=json_set(details_json,'$.labelsDeferred',json(?))").bind(p.recordId,JSON.stringify({labelsDeferred:marker}),JSON.stringify(marker)));
  }

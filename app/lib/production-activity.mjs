@@ -28,6 +28,13 @@ export function requestStockLabel(item) {
 }
 
 export const supportActivities=['نظافت','پلیسه‌گیری','تزریق','دمونتاژ کانولا','دمونتاژ ماندرن','اصلاح پک‌های مرجوعی','دمونتاژ فک فلزی','جا انداختن کارتریج فک دمونتاژی','دمونتاژ استپلر','سایر'];
+export function supportPartSuggestions(activityName, partNames) {
+ const sharedParts = activityName === 'پلیسه‌گیری' ? ['محافظ شفت سایز ۱۰ و ۱۲', 'درب آپر سایز ۱۰ و ۱۲', 'شفت پلی کربنات سایز ۱۰ و ۱۲'] : [];
+ return [...new Set([...sharedParts, ...partNames].filter(Boolean))];
+}
+export function supportSizeSuggestions(activityName) {
+ return ['5', '10', '12', ...(activityName === 'پلیسه‌گیری' ? ['۱۰ و ۱۲'] : []), 'M', 'L', 'XL', 'ندارد'];
+}
 export const supportWorkRequired=name=>['پلیسه‌گیری','اصلاح پک‌های مرجوعی','دمونتاژ فک فلزی','جا انداختن کارتریج فک دمونتاژی'].includes(name);
 export const disassemblyActivity=name=>['دمونتاژ کانولا','دمونتاژ ماندرن'].includes(name);
 export function validateModuleOperation(input,counts,{allowLegacySupport=false,productName=counts.productName??input.productName??'',allowLegacyLeakTests=false}={}) {

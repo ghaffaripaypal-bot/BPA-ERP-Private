@@ -18,6 +18,13 @@ export const contextualAssemblySourceApprovals=Object.freeze([
 const mandrelSpringParents=Object.freeze(['trocar:ماندرن پلی کربنات سایز 5','trocar:ماندرن استیل سایز 5','trocar:ماندرن سایز 10','trocar:ماندرن استیل سایز 10','trocar:ماندرن سایز 12','trocar:ماندرن استیل سایز 12']);
 export function resolveApprovedAssemblyIdentity(entity,catalogItems,{parentKey,legacyRevision=false}={}){
  let resolved=entity,catalog=catalogItems.find(c=>c.id===entity.catalog_id);
+ const bladeParents=['trocar:پیش تولید ماژول 1 سایز 5','trocar:پیش تولید ماژول 1 استیل سایز 5','trocar:مونتاژ تیغ و شفت پلی کربنات سایز 5','trocar:مونتاژ تیغ و شفت استیل سایز 5'];
+ if(!legacyRevision&&bladeParents.includes(parentKey)&&entity.entity_key==='trocar:تیغ سایز 5'&&entity.family==='trocar'&&entity.kind==='raw'&&entity.name==='تیغ سایز 5'&&((!entity.catalog_id&&!entity.catalog_code)||entity.catalog_code==='ITM-FE8B5A0C')){
+  const matches=catalogItems.filter(c=>c.is_active&&String(c.code).toUpperCase()==='ET001');
+  if((!entity.unit||entity.unit==='عدد')&&matches.length===1&&matches[0].base_unit==='عدد'){
+   catalog=matches[0];resolved={...entity,catalog_id:catalog.id,catalog_code:catalog.code,unit:'عدد',stock_status:'linked',ownerBladeApproval:true,ownerBladeRequired:true,identityApproval:{source:'تأیید میلاد ۱۴۰۵/۰۸/۲۷: تیغ مصرفی سایز ۵ کد ET001 است'}};
+  }else return {...entity,stock_status:'unit_or_code_missing',ownerBladeRequired:true};
+ }
  // Owner confirmed the key spring for these exact mandrel stages. Preserve
  // explicitly identified future recipes and old revisions without a marker.
  if(!legacyRevision&&mandrelSpringParents.includes(parentKey)&&entity.entity_key==='trocar:فنر کلید'&&entity.family==='trocar'&&entity.kind==='raw'&&entity.name==='فنر کلید'&&((!entity.catalog_id&&!entity.catalog_code)||entity.catalog_code==='ITM-55B210CF')){

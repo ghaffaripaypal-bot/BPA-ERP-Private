@@ -6,6 +6,26 @@ const db={prepare(q){let a=[];return{bind(...v){a=v;return this},async first(){r
 function fixture(){sql?.close();sql=new DatabaseSync(':memory:');for(const f of readdirSync(new URL('../drizzle/',import.meta.url)).filter(f=>/^\d{4}_.*\.sql$/.test(f)).sort())sql.exec(readFileSync(new URL('../drizzle/'+f,import.meta.url),'utf8'));sql.exec("INSERT INTO warehouses(id,code,name) VALUES('A','WH-ASSEMBLY','مونتاژ'),('C','WH-CLEAN','کلین‌روم');INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('P','PART','قطعه نمونه','عدد');INSERT INTO inventory_items(id,warehouse_id,item_name,unit,catalog_item_id,current_qty) VALUES('OLD','A','قطعه نمونه','عدد','P',17),('CR','C','قطعه نمونه','عدد','P',99);INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,movement_date,created_by_user_id,created_by_name) VALUES('AFTER','production_consume','A','OLD','قطعه نمونه','عدد',-2,'1405/07/30','usr-yazdan','یزدان');");return {cutoff:'1405/07/29',rows:[{itemKey:'trocar:قطعه نمونه',family:'trocar',name:'قطعه نمونه',quantity:20},{itemKey:'trocar:ماندرن سایز 5',family:'trocar',name:'ماندرن سایز 5',quantity:3},{itemKey:'trocar:بسته بندی سایز 5 سینگل',family:'trocar',name:'بسته بندی سایز 5 سینگل',quantity:0}],recipes:[{family:'trocar',parent:'ماندرن سایز 5',component:'قطعه نمونه',quantity:2,sourceRow:2},{family:'trocar',parent:'بسته بندی سایز 5 سینگل',component:'ماندرن سایز 5',quantity:1,sourceRow:3}],codeMap:{'trocar:قطعه نمونه':'PART'},reason:'آزمون نسخه و مبنای مصوب مدیر'};}
 const params={recordId:'MOD-NEW',productName:'تروکار 5',moduleName:'ماندرن سایز 5',totalCount:2,healthyCount:2,workDate:'1405/07/30',userId:'usr-yazdan',userName:'یزدان',wasteRows:[]};
 
+test('trocar 5 reports the exact blade code and consumes only the approved blade and prior stage once',async()=>{
+ const manifest=fixture();
+ sql.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('BLADE-OTHER','ITM-FE8B5A0C','تیغ سایز 5','عدد'),('BLADE-APPROVED','ET001','تیغ تروکار سایز 5','عدد')");
+ manifest.rows.push({family:'trocar',name:'تیغ سایز 5',quantity:0},{family:'trocar',name:'پیش تولید ماژول 1 سایز 5',quantity:0});
+ manifest.codeMap['trocar:تیغ سایز 5']='ITM-FE8B5A0C';
+ manifest.recipes=[{family:'trocar',parent:'پیش تولید ماژول 1 سایز 5',component:'تیغ سایز 5',quantity:1,sourceRow:4},{family:'trocar',parent:'ماندرن سایز 5',component:'پیش تولید ماژول 1 سایز 5',quantity:1,sourceRow:5}];
+ await importAssemblyFlow(db,manifest,owner);
+ sql.exec("INSERT INTO inventory_items(id,warehouse_id,item_name,unit,catalog_item_id,current_qty) VALUES('BLADE-OTHER-STOCK','A','تیغ سایز 5','عدد','BLADE-OTHER',8)");
+ const first={...params,recordId:'PRE',moduleName:'پیش تولید ماژول 1 سایز 5',totalCount:1,healthyCount:1};
+ await assert.rejects(assemblyConversionStatements(db,first),/تیغ سایز 5.*کد ET001.* 0 /);
+ assert.equal(sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='BLADE-OTHER-STOCK'").get().n,8);
+ sql.exec("INSERT INTO inventory_items(id,warehouse_id,item_name,unit,catalog_item_id,current_qty) VALUES('BLADE-APPROVED-STOCK','A','تیغ سایز 5','عدد','BLADE-APPROVED',1)");
+ await db.batch(await assemblyConversionStatements(db,first));
+ assert.equal(sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='BLADE-APPROVED-STOCK'").get().n,0);
+ assert.equal(sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='ASMOUT-PRE'").get().n,1);
+ await db.batch(await assemblyConversionStatements(db,{...params,recordId:'MANDREL',totalCount:1,healthyCount:1}));
+ assert.equal(sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='ASMOUT-PRE'").get().n,0);
+ assert.equal(sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='BLADE-OTHER-STOCK'").get().n,8);
+});
+
 function clipFixture(){
  const manifest=fixture();
  sql.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('B','EC012','بلیستر ایکس لارج','عدد'),('T','EC017','تایوک چاپدار ایکس لارج','عدد'),('G','EC015','تایوک گرید پیپر','عدد')");

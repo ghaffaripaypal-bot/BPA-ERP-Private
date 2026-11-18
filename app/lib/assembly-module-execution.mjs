@@ -72,6 +72,7 @@ export async function planModuleExecution(db,user,p,internal={}){
   for(const waste of p.wasteRows||[]){const line=needed.find(r=>r.name===waste.part);if(!line||!Number.isSafeInteger(waste.count)||waste.count<=0||!Number.isSafeInteger(line.quantity+waste.count))fail('ضایعات باید از ورودی مستقیم همین ماژول و صحیح مثبت باشد.');line.quantity+=waste.count;}
   const stocks=(await reservationStock(db)).filter(s=>s.warehouse_id===assembly.id).map(s=>({...s,available:s.available+(internal.restored?.get(s.id)||0)})),links=await all(db,'SELECT * FROM assembly_module_output_links'),legacy=await all(db,'SELECT s.item_id,e.family,e.name,e.kind,e.stock_status FROM assembly_flow_stock_entities s JOIN assembly_flow_entities e ON e.version_id=s.version_id AND e.entity_key=s.entity_key');
   const catalog=await all(db,'SELECT id,code,name,base_unit,is_active FROM inventory_catalog'),countIdentities=await countedBaselineIdentities(db),countCustody=definition.family==='stapler'&&definition.reusePredecessor==='دمونتاژ کارتریج'?await countedHolderSources(db,{recordId:p.recordId,restoringMovementIds:internal.restoringMovementIds||[]}):[];
+  const flowVersion=!frozen?await db.prepare('SELECT id FROM assembly_flow_versions LIMIT 1').first():null;
   const shortages=[];
   for(const line of needed){
    const names=[line.name,...(state.aliases[line.name]||[])].map(normal),isWip=Boolean(line.moduleId)||!line.catalogItemId&&state.modules.some(m=>m.family===definition.family&&m.name===line.name);
@@ -87,8 +88,16 @@ export async function planModuleExecution(db,user,p,internal={}){
       kind:'raw',unit:line.unit,stock_status:'unit_or_code_missing',catalog_id:'',catalog_code:'',
      },catalog,{parentKey:definition.id});
      if(approved.ownerSpringRequired&&approved.stock_status!=='linked')fail('هویت مصوب فنر در کاتالوگ فعال و یکتا نیست؛ تعریف و موجودی را بازبینی کنید.',409);
+     if(approved.ownerBladeRequired&&approved.stock_status!=='linked')fail('هویت مصوب تیغ سایز ۵ در کاتالوگ فعال و یکتا نیست؛ تعریف و موجودی را بازبینی کنید.',409);
      if(approved.identityApproval&&approved.stock_status==='linked'&&approved.unit===line.unit&&!approved.unitApproval){
       identity={name:line.name,catalogId:approved.catalog_id,code:approved.catalog_code,unit:line.unit};
+     }
+     if(!identity&&flowVersion){
+      const source=await db.prepare("SELECT catalog_id,catalog_code,unit FROM assembly_flow_entities WHERE version_id=? AND entity_key=? AND family=? AND name=? AND kind='raw' AND stock_status='linked'").bind(flowVersion.id,definition.family+':'+line.name,definition.family,line.name).first();
+      if(source?.catalog_id&&source.catalog_code){
+       identity={name:line.name,catalogId:source.catalog_id,code:source.catalog_code,unit:source.unit};
+       statements.push(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM assembly_flow_entities WHERE version_id=? AND entity_key=? AND family=? AND name=? AND kind='raw' AND stock_status='linked' AND catalog_id=? AND catalog_code=? AND unit=?) THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END").bind(flowVersion.id,definition.family+':'+line.name,definition.family,line.name,source.catalog_id,source.catalog_code,source.unit));
+      }
      }
     }
     if(identity){

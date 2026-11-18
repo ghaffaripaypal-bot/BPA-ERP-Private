@@ -29,6 +29,33 @@ function catalogStock(code,name,stockName,quantity){
  sql.prepare('UPDATE inventory_items SET catalog_item_id=? WHERE id=?').run(id,itemId);
  return {id,itemId};
 }
+test('direct raw inputs use the linked assembly route identity without confusing warehouses or unrelated codes',async()=>{
+ for(const [product,moduleName,inputName,code,masterName] of [
+  ['تروکار 10 دوقلو','پیش تولید ماژول 1 سایز 10','تیغ سایز 10','ET002','تیغ تروکار سایز 10'],
+  ['استپلر 60P','مونتاژ هولدر فلزی فایر','هولدر کارتریج استپلر','ES009','هولدر کارتریج استپلر 60P'],
+  ['استپلر 60P','ربات پوشر','تایوک','ES029','تایوک استپلر'],
+ ]){
+  fixture();
+  const chosen=catalogStock(code,masterName,masterName,2);
+  const decoy=catalogStock('OTHER-'+code,inputName,inputName,5);
+  sql.exec("INSERT INTO warehouses(id,code,name) VALUES('OTHER-WH','WH-RAW','انبار دیگر')");
+  sql.prepare("INSERT INTO inventory_items(id,warehouse_id,item_name,unit,current_qty,item_category,catalog_item_id) VALUES('OTHER-STOCK','OTHER-WH',?,'عدد',8,'raw',?)").run(masterName,chosen.id);
+  const state=await readModuleDefinitions(db),modules=structuredClone(state.modules);
+  const definition=modules.find(m=>m.name===moduleName);
+  definition.inputs=[{name:inputName,quantity:1,unit:'عدد',source:'manual'}];
+  sql.prepare('INSERT INTO assembly_module_revisions(id,parent_revision_id,definitions_json,reason,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?)').run('ROUTE-IDENTITY',state.revisionId,JSON.stringify(modules),'آزمون هویت مسیر',user.id,user.displayName);
+  sql.exec("INSERT INTO assembly_module_head(singleton,revision_id) VALUES(1,'ROUTE-IDENTITY'); INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name) VALUES('ROUTE','route','1405/07/29','test','test','test')");
+  sql.prepare("INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,catalog_id,catalog_code,unit,stock_status) VALUES('ROUTE',?,?,?,'raw',?,?,'عدد','linked')").run(definition.family+':'+inputName,definition.family,inputName,chosen.id,code);
+  const p=await params(moduleName,2,{productName:product}),plan=await planModuleExecution(db,user,p);
+  assert.equal(plan.receipt.allocations[0].itemId,chosen.itemId);
+  await db.batch(plan.statements);
+  assert.equal(sql.prepare('SELECT current_qty n FROM inventory_items WHERE id=?').get(chosen.itemId).n,0);
+  assert.equal(sql.prepare('SELECT current_qty n FROM inventory_items WHERE id=?').get(decoy.itemId).n,5);
+  assert.equal(sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='OTHER-STOCK'").get().n,8);
+  sql.prepare("INSERT INTO inventory_catalog(id,code,name,base_unit,is_active) VALUES(?,?,?,'عدد',1)").run('DUPLICATE',code.toLowerCase(),masterName+' تکراری');
+  await assert.rejects(()=>planModuleExecution(db,user,p),e=>e.status===409&&/هویت مصوب/.test(e.message));
+ }
+});
 test('mandrel direct plans use the approved spring identity and do not consume same-name legacy stock',async()=>{
  fixture();const approved=catalogStock('ET022','فنر کلید سایز 5-10-12','فنر کلید',9),wrong=catalogStock('ITM-55B210CF','فنر کلید','فنر کلید',9),bottom=catalogStock('ET020','فنر وسط سایز 5-10-12','فنر وسط',5);
  const state=await readModuleDefinitions(db),modules=structuredClone(state.modules);

@@ -15,3 +15,5 @@ export function validateModuleOperation(input:any,counts:{moduleName:string;tota
 export function duplicateProductionOriginal(record:any,records:any[]):any;
 export function productionRecordStatus(record:any):string;
 export const productionRecordStatusLabels:Record<string,string>;
+export function supportPartSuggestions(activityName: string, partNames: string[]): string[];
+export function supportSizeSuggestions(activityName: string): string[];
