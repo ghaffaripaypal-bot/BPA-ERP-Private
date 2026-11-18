@@ -19,6 +19,25 @@ async function setup(){db?.close();db=new DatabaseSync(':memory:');beforeBatch=n
  s=s.replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,r)=>JSON.stringify(new URL(r,new URL('app/api/injection-material-requests/route.ts',root)).href));
  return import(mod(ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));
 }
+test('daily entry option references are exact, opt-in, read-only and permission checked',async()=>{
+ const api=await setup();
+ db.exec("INSERT INTO master_definitions(id,category,code,name) VALUES('mold-exact','mold','TM01','آپرکپ'); INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('PART','ET014','قطعهٔ آزمون','عدد')");
+ const before=db.prepare('SELECT total_changes() AS n').get().n;
+ const request=new Request('http://test/api',{headers:{'X-BPA-Injection-Workbook':'entry'}});
+ const normal=await api.GET(new Request('http://test/api'));
+ assert.equal(normal.status,200,await normal.clone().text());
+ assert.ok(!(await normal.json()).outputCatalogByMold.TM01[0].workbookReference);
+ const result=await api.GET(request);
+ assert.equal(result.status,200,await result.clone().text());
+ assert.match(result.headers.get('Cache-Control'),/private, no-store/);
+ const options=(await result.json()).outputCatalogByMold.TM01;
+ assert.equal(options[0].id,'PART');
+ assert.equal(options[0].workbookReference.partCode,'ET014');
+ assert.equal(options[0].workbookReference.moldCode,'TM01');
+ assert.equal(db.prepare('SELECT total_changes() AS n').get().n,before);
+ globalThis.__delivery.deniedGrants.add('warehouse:injection:view');
+ assert.equal((await api.GET(request)).status,403);
+});
 const payload={action:'deliver',id:'req',deliveredKg:2,deliveredColorGrams:250,colorItemId:'color'};
 const post=(api,p=payload,key='test-key')=>api.POST(new Request('http://test/api',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(p)}));
 const qty=id=>db.prepare('SELECT current_qty n FROM inventory_items WHERE id=?').get(id).n;

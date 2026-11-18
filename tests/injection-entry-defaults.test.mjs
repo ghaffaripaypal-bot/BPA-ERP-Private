@@ -9,6 +9,13 @@ test('entry defaults use exact injection part plus selected mold, excluding canc
  assert.deepEqual(injectionEntryDefaults(invalid,identity),{});
  assert.deepEqual(injectionEntryDefaults([good],{...identity,partName:''}),{});
 });
+test('captured output identity wins over an injection program label',()=>{
+ const detail=JSON.parse(row().operationDetails);
+ const observed=row({productName:'نام برنامه',operationDetails:JSON.stringify({...detail,outputItemName:identity.partName})});
+ const different=row({operationDetails:JSON.stringify({...detail,outputItemName:'خروجی دیگر'})});
+ assert.equal(injectionEntryDefaults([observed,different],identity).pieceWeightGrams,2.5);
+ assert.deepEqual(injectionEntryDefaults([different],identity),{});
+});
 test('latest means createdAt, with SQLite UTC and ISO offsets, independent of list order and work date',()=>{
  const old=row({id:'old',createdAt:'2026-11-01T13:00:00+03:30',workDate:'1405/08/12',cycleSeconds:9});
  const latest=row({id:'latest',createdAt:'2026-11-01 10:00:00',workDate:'1405/08/01'});

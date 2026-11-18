@@ -15,25 +15,25 @@ function createdTime(value){
  if(date.getUTCFullYear()!==year||date.getUTCMonth()!==month-1||date.getUTCDate()!==day)return NaN;
  return Date.parse(/(?:Z|[+-]\d{2}:\d{2})$/.test(raw)?raw:raw.replace(' ','T')+'Z');
 }
-function consumption(record){
- try{
-  const details=typeof record.operationDetails==='string'?JSON.parse(record.operationDetails):record.operationDetails;
-  const basis=details?.injection?.consumption;
-  return basis&&typeof basis==='object'&&!Array.isArray(basis)&&basis.version===1?basis:null;
- }catch{return null;}
+function operationDetails(record){
+ try{return typeof record.operationDetails==='string'?JSON.parse(record.operationDetails):record.operationDetails;}
+ catch{return null;}
 }
 /** Reuse recorded settings and the existing whole-report runner weight, never production counts.
  * @returns {{pieceWeightGrams?:number,cycleSeconds?:number,runnerScrapKg?:number}}
  */
 export function injectionEntryDefaults(records,{partName,moldCode}){
  if(!partName||!moldCode)return {};
- const candidates=records.filter(row=>row.formType==='injection'&&row.result!=='cancelled'&&row.productName===partName&&row.moldCode===moldCode)
-  .map(row=>({row,time:createdTime(row.createdAt)})).filter(entry=>Number.isFinite(entry.time))
+ const candidates=records.filter(row=>row.formType==='injection'&&row.result!=='cancelled'&&row.moldCode===moldCode)
+  .map(row=>({row,time:createdTime(row.createdAt),details:operationDetails(row)}))
+  .filter(({row,time,details})=>Number.isFinite(time)&&(details?.outputItemName||row.productName)===partName)
   .sort((a,b)=>b.time-a.time||String(b.row.id).localeCompare(String(a.row.id)));
  /** @type {{pieceWeightGrams?:number,cycleSeconds?:number,runnerScrapKg?:number}} */
  const result={};
- for(const {row} of candidates){
-  const basis=consumption(row),piece=numeric(basis?.pieceWeightGrams,true),cycle=numeric(row.cycleSeconds),runner=numeric(basis?.runnerScrapKg);
+ for(const {row,details} of candidates){
+  const captured=details?.injection?.consumption;
+  const basis=captured&&typeof captured==='object'&&!Array.isArray(captured)&&captured.version===1?captured:null;
+  const piece=numeric(basis?.pieceWeightGrams,true),cycle=numeric(row.cycleSeconds),runner=numeric(basis?.runnerScrapKg);
   if(result.pieceWeightGrams===undefined&&piece!==undefined)result.pieceWeightGrams=piece;
   if(result.cycleSeconds===undefined&&cycle!==undefined)result.cycleSeconds=cycle;
   if(result.runnerScrapKg===undefined&&runner!==undefined)result.runnerScrapKg=runner;
