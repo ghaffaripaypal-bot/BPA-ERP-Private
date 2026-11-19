@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 export const identity=Object.freeze({app:'bpa-erp-copy-20261015',origin:'https://erp.evotecmed.com',baselineVersion:'0.41.30',baselineCommit:'1f58620379177f716e4a5ef43929e7740ebcd19f',baselineRelease:'6afe86c58b09cb3d10f4a41c',baselineTag:'v428'});
 // This exception is the owner's explicit instruction for this one release. It
 // does not alter the daily backup jobs or authorize a production DB restore.
-export const ownerBackupWaiver=Object.freeze({protocol:'bpa-manager-overview-backup-waiver-v1',owner:'Milaad',date:'2026-11-19',app:identity.app,origin:identity.origin,version:'0.41.31',baselineRelease:identity.baselineRelease,scope:'this-code-only-publication',instruction:'backup o veleshkon , 21 shekasto baresi kon , ok shod enteshar bede tamum she',dailyBackupJobsUnchanged:true,productionDatabaseRestoreAuthorized:false});
+export const ownerBackupWaiver=Object.freeze({protocol:'bpa-manager-overview-backup-waiver-v1',owner:'Milaad',date:'2026-11-19',app:identity.app,origin:identity.origin,version:'0.41.50',baselineRelease:identity.baselineRelease,scope:'this-code-only-publication',instruction:'backup o veleshkon , 21 shekasto baresi kon , ok shod enteshar bede tamum she',dailyBackupJobsUnchanged:true,productionDatabaseRestoreAuthorized:false});
 export const runtimeSourceAllowlist=Object.freeze(['app/api/manager-overview/route.ts','app/lib/manager-overview-data.d.mts','app/lib/manager-overview-data.mjs','app/lib/manager-overview-navigation.mjs','app/manager-overview.css','app/page.tsx','app/sections/ManagerOverview.tsx','app/sections/RoleWorkbench.tsx','app/components/workspaces/InjectionMaterialRequestsPanel.tsx','app/components/ProductionSupplyPanel.tsx','build/client-support-chunks.mjs','package.json']);
 export const sha256=value=>createHash('sha256').update(value).digest('hex');
 export const sameFileHashes=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(n=>Object.hasOwn(b,n)&&a[n]===b[n]);
@@ -28,8 +28,8 @@ export function assertSource({commit,clean,ancestor,files,sourceHashes,reviewedS
   if(!digest(sourceHashes[file])||sourceHashes[file]!==reviewedSourceHashes[file])fail('SOURCE_HASH');
  }
  if(!same(Object.keys(sourceHashes).sort(),[...files].sort())||!same(Object.keys(reviewedSourceHashes).sort(),[...files].sort()))fail('SOURCE_HASH_SET');
- if(oldPackage.version!==identity.baselineVersion||newPackage.version!=='0.41.31')fail('VERSION_STEP');
- if(!/\bconst\s+APP_VERSION\s*=\s*["']0\.41\.31["']/.test(pageSource??''))fail('VISIBLE_VERSION_STEP');
+ if(oldPackage.version!==identity.baselineVersion||newPackage.version!=='0.41.50')fail('VERSION_STEP');
+ if(!/\bconst\s+APP_VERSION\s*=\s*["']0\.41\.50["']/.test(pageSource??''))fail('VISIBLE_VERSION_STEP');
  const oldRest={...oldPackage},newRest={...newPackage};delete oldRest.version;delete newRest.version;
  if(!same(oldRest,newRest))fail('DEPENDENCY_OR_SCRIPT_DELTA');
  if(!/export\s+async\s+function\s+GET\b/.test(routeSource)||/export\s+(?:async\s+)?function\s+(?:POST|PUT|PATCH|DELETE)\b|export\s*\{[^}]*\b(?:POST|PUT|PATCH|DELETE)\b/.test(routeSource))fail('READ_ONLY_ROUTE');
@@ -47,7 +47,7 @@ export function assertStage({baseline,actual,canonical,config,routeMethods,basel
  if(!same(Object.keys(actual).sort(),Object.keys(canonical).sort())||Object.keys(actual).some(n=>actual[n]!==canonical[n]||!digest(actual[n])))fail('CANONICAL_ARTIFACT');
  for(const name of Object.keys(actual))safeName(name);
  if(!['publication','candidate'].includes(mode))fail('MODE');
- if(!same(Object.keys(config).sort(),['origin','version'])||config.origin!==identity.origin||config.version!==(mode==='publication'?'0.41.31':identity.baselineVersion))fail('PRIVATE_CONFIG');
+ if(!same(Object.keys(config).sort(),['origin','version'])||config.origin!==identity.origin||config.version!==(mode==='publication'?'0.41.50':identity.baselineVersion))fail('PRIVATE_CONFIG');
  const runtimeDelta=Object.keys({...baseline,...actual}).filter(n=>!n.startsWith('public/')&&baseline[n]!==actual[n]).sort();
  if(!same(runtimeDelta,mode==='publication'?['private-config.json','routes.mjs']:['routes.mjs']))fail('RUNTIME_ALLOWLIST');
  const extra=Object.keys(routeMethods).filter(n=>!Object.hasOwn(baselineRouteMethods,n));

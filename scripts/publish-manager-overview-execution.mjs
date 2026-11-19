@@ -35,7 +35,7 @@ export function assertRuntimePreserved(before,after){
 // state machine is shared with independent mocked tests, without credential I/O.
 // There is no polling, implicit dispatch retry, SQL finalization or DB restore.
 export async function dispatchManagerPublication({intent,id,ops}){
- if(intent.mode!=='publication'||intent.publishable!==true||intent.version!=='0.41.31')fail('PUBLICATION_INTENT_REQUIRED');
+ if(intent.mode!=='publication'||intent.publishable!==true||intent.version!=='0.41.50')fail('PUBLICATION_INTENT_REQUIRED');
  await ops.frozen();
  await ops.preflight({ownedLock:false});
  await ops.once('dispatch-started',{id,retry:false});
@@ -58,7 +58,7 @@ export async function dispatchManagerPublication({intent,id,ops}){
  return {id,...response,verified:false};
 }
 export async function verifyManagerPublication({intent,id,ops}){
- if(intent.mode!=='publication'||intent.publishable!==true||intent.version!=='0.41.31')fail('PUBLICATION_INTENT_REQUIRED');
+ if(intent.mode!=='publication'||intent.publishable!==true||intent.version!=='0.41.50')fail('PUBLICATION_INTENT_REQUIRED');
  await ops.frozen({requireFreshBackups:false});
  const dispatch=await ops.read('dispatch-result'),attempt=await ops.read('dispatch-attempt');
  if(dispatch.id!==id||attempt.id!==id||dispatch.sourceID!==attempt.sourceID)fail('EXACT_DISPATCH_REQUIRED');

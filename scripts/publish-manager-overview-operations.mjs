@@ -25,7 +25,7 @@ export function createManagerPublicationOps({directory,intent,id,helpers,frozen,
   const c=await current();
   if(ownedLock){await ownedLocks(binding);await maintenance();assertProvider(c.provider,intent.baseline.provider,{localLock:false,remoteLock:false,maintenance:false});}
   else await baselineProof(c);
-  if(c.history.releases.some(r=>r.message==='BPA04131 '+intent.source.commit))throw Error('MANAGER_EXISTING_RELEASE_NO_DISPATCH_RETRY');
+  if(c.history.releases.some(r=>r.message==='BPA04150 '+intent.source.commit))throw Error('MANAGER_EXISTING_RELEASE_NO_DISPATCH_RETRY');
  }
  async function acquireLocks(){
   const lock={...expected,createdAt:new Date().toISOString()};await fs.mkdir(path.dirname(localLock),{recursive:true});await fs.writeFile(localLock,JSON.stringify(lock),{flag:'wx',mode:0o600});const local=await readBoundLock(localLock,expected);
@@ -36,11 +36,11 @@ export function createManagerPublicationOps({directory,intent,id,helpers,frozen,
   const c=context??await current(),requireCli=createRequire(pathToFileURL(helpers.repo+'/deployment/liara-tools/package.json')),{default:got}=await import(pathToFileURL(requireCli.resolve('got'))),{default:upload}=await import(pathToFileURL(helpers.repo+'/deployment/liara-tools/node_modules/@liara/cli/lib/services/upload.js'));
   const http=got.extend({prefixUrl:'https://api.liara.ir',headers:{Authorization:'Bearer '+c.token},retry:{limit:0},timeout:{request:120000}});const result=await upload(identity.app,http,intent.archive).json();return {sourceID:result.sourceID};
  }
- async function dispatch(sourceID){const c=context??await current(),response=await c.api('/v2/projects/'+identity.app+'/releases',{method:'POST',body:{build:{cache:true,location:'germany'},port:c.provider.config.port,type:c.provider.config.type,message:'BPA04131 '+intent.source.commit,disks:c.provider.config.disks,platformConfig:{},sourceID}}),r=response.release??response;return {releaseId:r._id??r.id??response.releaseID,state:r.state??'SUBMITTED'};}
+ async function dispatch(sourceID){const c=context??await current(),response=await c.api('/v2/projects/'+identity.app+'/releases',{method:'POST',body:{build:{cache:true,location:'germany'},port:c.provider.config.port,type:c.provider.config.type,message:'BPA04150 '+intent.source.commit,disks:c.provider.config.disks,platformConfig:{},sourceID}}),r=response.release??response;return {releaseId:r._id??r.id??response.releaseID,state:r.state??'SUBMITTED'};}
  async function exactRelease(releaseId){
   context=await helpers.context({publicationCapacity:false});const response=await context.api('/v1/releases/'+releaseId),state=response.release??response;
   if(state.state!=='READY')return {releaseId,state:state.state};
-  const records=context.history.releases.filter(r=>r._id===releaseId),message='BPA04131 '+intent.source.commit;
+  const records=context.history.releases.filter(r=>r._id===releaseId),message='BPA04150 '+intent.source.commit;
   if(records.length!==1||records[0].state!=='READY'||records[0].message!==message||!/^v\d+$/.test(records[0].tag)||context.history.currentRelease!==releaseId||context.provider.currentRelease!==releaseId||context.history.releases[0]?._id!==releaseId||context.provider.latest.id!==releaseId||context.provider.latest.tag!==records[0].tag||context.provider.latest.message!==message||context.provider.latest.state!=='READY')throw Error('MANAGER_EXACT_RELEASE_IDENTITY');
   for(const key of ['id','_id'])if(state[key]!==undefined&&state[key]!==releaseId)throw Error('MANAGER_RELEASE_STATE_ID');
   if(state.message!==undefined&&state.message!==message||state.tag!==undefined&&state.tag!==records[0].tag)throw Error('MANAGER_RELEASE_STATE_METADATA');
