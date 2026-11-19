@@ -1,4 +1,4 @@
-import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -13,4 +13,11 @@ export function stageHostMigrationFixture(test) {
     copyFileSync(new URL(source || file, drizzle), join(directory, file));
   }
   return pathToFileURL(directory + sep);
+}
+
+// Fixtures focused on an older migration inherit the unrelated startup schema
+// before taking their preservation snapshot or simulating installed markers.
+export function seed0420AdditiveFixture(database) {
+  for (const file of ['0136_warehouse_stock_locations.sql', '0137_two_stage_leave.sql'])
+    database.exec(readFileSync(new URL(file, drizzle), 'utf8'));
 }

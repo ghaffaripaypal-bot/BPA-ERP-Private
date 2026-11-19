@@ -8,6 +8,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {bomReadiness} from '../app/lib/definition-readiness.mjs';
 import {releaseMigrations,applyAdditiveReleaseMigrations,applyPublisherReleaseMigrations} from '../deployment/node-host/release-migrations.mjs';
 import {buildPdfBomReplacementSql} from '../scripts/build-bom-pdf-replacement.mjs';
+import {seed0420AdditiveFixture} from './helpers/host-migration-fixture.mjs';
 
 const root=new URL('../',import.meta.url);
 const data=JSON.parse(readFileSync(new URL('docs/data/bom-pdf-20261031/definitions.json',root),'utf8'));
@@ -103,6 +104,7 @@ test('the reproducible packaged migration stays publisher-only and ordinary star
  assert.equal(readFileSync(new URL('deployment/node-host/release-migrations/0119_bom_pdf_replacement.sql',root),'utf8'),migration);
  assert.equal(releaseMigrations.find(m=>m.id==='0119-bom-pdf-replacement').mode,'publisher');
  const db=fixture();db.exec(readFileSync(new URL('drizzle/0134_injection_weight_standards.sql',root),'utf8'));db.exec('CREATE TABLE host_schema_updates(id TEXT PRIMARY KEY,applied_at TEXT DEFAULT CURRENT_TIMESTAMP)');
+ seed0420AdditiveFixture(db);
  for(const m of releaseMigrations.filter(m=>!m.id.startsWith('0118-')&&!m.id.startsWith('0119-')))db.prepare('INSERT INTO host_schema_updates(id) VALUES(?)').run(m.id);
  const before=history(db);await applyAdditiveReleaseMigrations(db,{sqlDirectory});
  assert.equal(history(db),before);assert.equal(db.prepare("SELECT status FROM bom_revisions WHERE id='OLD'").get().status,'active');

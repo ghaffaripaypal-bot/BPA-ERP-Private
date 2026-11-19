@@ -52,8 +52,35 @@ export const releaseMigrations=Object.freeze([
  {id:'0132-injection-return-stock-origins',file:'0132_injection_return_stock_origins.sql',mode:'publisher'},
  {id:'0133-el009-policy',file:'0133_el009_policy.sql',mode:'publisher'},
  {id:'0134-injection-weight-standards',file:'0134_injection_weight_standards.sql',mode:'publisher'},
+ {id:'0136-warehouse-stock-locations',file:'0136_warehouse_stock_locations.sql',mode:'additive',atomicGroup:'0420-operational-metadata'},
+ {id:'0137-two-stage-leave',file:'0137_two_stage_leave.sql',mode:'additive',atomicGroup:'0420-operational-metadata'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
+const schema0420={
+ '0136-warehouse-stock-locations':{warehouse_stock_locations:'table'},
+ '0137-two-stage-leave':{personnel_leave_supervisors:'table',idx_leave_supervisors_account:'index',personnel_leave_approvals:'table'},
+};
+function readAdditive0420Definitions(migration,source){
+ const expected=schema0420[migration.id];
+ const definitions=new Map();
+ for(const statement of source.split(';').map(value=>value.trim()).filter(Boolean)){
+  const match=/^CREATE\s+(TABLE|INDEX)\s+IF\s+NOT\s+EXISTS\s+(\w+)\b/i.exec(statement);
+  const name=match?.[2],type=match?.[1].toLowerCase();
+  if(!name||!Object.hasOwn(expected,name)||expected[name]!==type||definitions.has(name))throw Error('RELEASE_0420_SCHEMA_MISMATCH');
+  definitions.set(name,{type,ddl:statement.replace(/^CREATE\s+(TABLE|INDEX)\s+IF\s+NOT\s+EXISTS\s+/i,'CREATE $1 ').replace(/\r\n/g,'\n')});
+ }
+ if(definitions.size!==Object.keys(expected).length)throw Error('RELEASE_0420_SCHEMA_MISMATCH');
+ return definitions;
+}
+function verifyAdditive0420Schema(database,definitions){
+ const read=database.prepare('SELECT sql FROM sqlite_schema WHERE type=? AND name=?');
+ const dependent=database.prepare("SELECT name FROM sqlite_schema WHERE tbl_name=? AND type IN ('index','trigger') AND sql IS NOT NULL");
+ for(const [name,{type,ddl}] of definitions){
+  if(read.get(type,name)?.sql?.replace(/\r\n/g,'\n')!==ddl)throw Error('RELEASE_0420_SCHEMA_MISMATCH');
+  if(type==='table'&&(dependent.all(name).some(row=>!definitions.has(row.name))||database.prepare(`PRAGMA foreign_key_check("${name}")`).all().length))
+   throw Error('RELEASE_0420_SCHEMA_MISMATCH');
+ }
+}
 // Compare the complete stored DDL with the reviewed migration, not just names:
 // this includes columns, keys, references, checks, unique indexes and triggers.
 function verifyInjectionWeightSchema(database,source){
@@ -89,7 +116,12 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
    const installed=group.map(migration=>Boolean(hasMarker.get(migration.id)));
    if(group.length>1&&installed.some(Boolean)&&!installed.every(Boolean))throw Error('PARTIAL_RELEASE_MIGRATION_GROUP');
    for(const [index,migration] of group.entries()){
-    if(installed[index]){if(migration.id==='0134-injection-weight-standards')verifyInjectionWeightSchema(database,contents[index]);continue;}
+    const additive0420=Object.hasOwn(schema0420,migration.id)?readAdditive0420Definitions(migration,contents[index]):null;
+    if(installed[index]){
+     if(migration.id==='0134-injection-weight-standards')verifyInjectionWeightSchema(database,contents[index]);
+     if(additive0420)verifyAdditive0420Schema(database,additive0420);
+     continue;
+    }
     // Execute the entire migration without intervening SQL. In particular,
     // 0087's audit consumes changes() from the immediately preceding UPDATE.
     let executable=contents[index];
@@ -170,6 +202,7 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
      }
     }
     database.exec(executable);
+    if(additive0420)verifyAdditive0420Schema(database,additive0420);
     if(migration.id==='0134-injection-weight-standards')verifyInjectionWeightSchema(database,contents[index]);
     if(migration.id==='0121-api-v1-scopes')for(const [name,defaultValue] of [['scopes',"'[]'"],['expires_at',"''"]]){
      const column=database.prepare('PRAGMA table_xinfo(api_access_tokens)').all().find(c=>c.name===name);
