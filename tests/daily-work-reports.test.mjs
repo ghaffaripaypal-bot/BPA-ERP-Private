@@ -27,7 +27,7 @@ function fixture(){
  const auth={requireSessionUser:async()=>{if(!user)throw Error('AUTH_REQUIRED');return user;},requireRolePermission:async()=>{if(deny)throw Error('ROLE_PERMISSION_DENIED');},hasRolePermission:async(_u,_v,action)=>!deny&&!(action==='approve'&&approveDenied),canCreatePurchaseRequest:()=>true};
  const daily=module('db/daily-work-reports.ts',{'../app/lib/daily-work-report.mjs':fixtureHelpers,'../app/lib/daily-report-penalties.mjs':penalties});
  const mocks={'../../lib/locale-format.mjs':localeFormat,'../../lib/report-time.mjs':reportTime,'../../lib/sterile-case.mjs':sterileCase,'../../lib/report-performance.mjs':performance,'cloudflare:workers':{env:{BPA_FILES:bucket}},'../../../db':{getD1:()=>adapter},'../../../db/auth':auth,'../../../db/daily-work-reports':daily,'../../lib/daily-work-report.mjs':fixtureHelpers,'../../lib/daily-report-recipient.mjs':recipients,'../../lib/operation-payload.mjs':hashes};
- let smsCalls=[],smsResult={sent:true,provider:'test'};const reminders=module('db/daily-report-reminders.ts',{'./sms':{sendWorkflowSms:async(...args)=>{smsCalls.push(args);return smsResult;}},'./daily-work-reports':daily,'../app/lib/daily-work-report.mjs':fixtureHelpers});
+ let smsCalls=[],smsResult={sent:true,provider:'test'};const reminders=module('db/daily-report-reminders.ts',{'./sms':{sendWorkflowSms:async(...args)=>{smsCalls.push(args);return smsResult;}},'./daily-work-reports':daily,'../app/lib/daily-work-report.mjs':fixtureHelpers,'../app/lib/daily-report-penalties.mjs':penalties});
  const api=module('app/api/daily-reports/route.ts',mocks);
  const fileApi=module('app/api/files/route.ts',{...mocks,'../../../db/purchase-access':{purchaseReadScope:async()=>({sql:'1',args:[]})},'../../lib/appearance.mjs':{ownsBackground:()=>false}});
  const today=helpers.tehranDay(new FixtureDate()),base={reportDate:today,title:'عنوان',body:'شرح واقعی آزمایشی محلی',attachments:[],revision:0,requestId:'request-000001',action:'submit'};
@@ -523,5 +523,22 @@ test('daily report approval capability requires the recipient identity and effec
   const before=f.db.prepare('SELECT count(*) n FROM daily_report_approvals').get().n;
   assert.equal((await f.post({action:'approve',id:report.id,requestId:'approval-denied-0001'})).status,403);
   assert.equal(f.db.prepare('SELECT count(*) n FROM daily_report_approvals').get().n,before);
+ }finally{f.db.close();}
+});
+
+test('the report scheduler sends neither a reminder nor a breach for an approved covered day',async()=>{
+ const f=fixture();
+ try{
+  f.db.exec(`CREATE TABLE personnel (id TEXT PRIMARY KEY);
+   CREATE TABLE personnel_leaves(id TEXT PRIMARY KEY,personnel_id TEXT,leave_type TEXT,leave_category TEXT,leave_date TEXT,leave_end_date TEXT,covered_dates TEXT,status TEXT);
+   INSERT INTO personnel VALUES('PERSON-A');
+   INSERT INTO personnel_leaves VALUES('L','PERSON-A','daily','sick','1405/07/27','1405/07/27','["1405/07/27"]','registered');`);
+  await penalties.ensureReportPenaltySchema(f.adapter);
+  f.db.exec("INSERT INTO daily_report_penalty_links(user_id,personnel_id,source) VALUES('usr-a','PERSON-A','verified-local')");
+  await f.reminders.runDailyReportReminders(f.adapter,new Date('2026-10-19T14:40:00.000Z'));
+  assert.equal(f.db.prepare("SELECT COUNT(*) n FROM daily_report_reminders WHERE user_id='usr-a'").get().n,0);
+  await f.daily.runDailyReportDeadlines(f.adapter,new Date('2026-10-19T16:31:30.000Z'));
+  assert.equal(f.db.prepare("SELECT COUNT(*) n FROM daily_report_breaches WHERE user_id='usr-a'").get().n,0);
+  assert.equal(f.db.prepare("SELECT COUNT(*) n FROM daily_report_breaches WHERE user_id='usr-b'").get().n,1);
  }finally{f.db.close();}
 });

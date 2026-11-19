@@ -1,4 +1,4 @@
-import {postDailyReportPenalties} from '../app/lib/daily-report-penalties.mjs';
+import {approvedReportLeaveAvailable,approvedReportLeaveSql,ensureReportPenaltySchema,penaltyJalaliDate,postDailyReportPenalties} from '../app/lib/daily-report-penalties.mjs';
 import {DAILY_REPORT_RECIPIENT,tehranDay,reportDeadline,factoryWorkday,calendarStart,dailyReportPolicy} from '../app/lib/daily-work-report.mjs';
 
 export const dailyReportSchema = [
@@ -62,24 +62,35 @@ export async function ensureReportWorkday(db:D1Database,now=new Date()){
 export async function runDailyReportDeadlines(db:D1Database,now=new Date()) {
   await ensureReportWorkday(db,now);
   const stamp=now.toISOString();
-  const holidays=(await db.prepare('SELECT DISTINCT report_date FROM daily_report_workdays WHERE report_date>=?').bind(calendarStart).all<{report_date:string}>()).results.filter(r=>{const c=factoryWorkday(r.report_date);return c.known&&!c.working;});
+  const workdays=(await db.prepare('SELECT DISTINCT report_date FROM daily_report_workdays WHERE report_date>=?').bind(calendarStart).all<{report_date:string}>()).results;
+  const holidays=workdays.filter(r=>{const c=factoryWorkday(r.report_date);return c.known&&!c.working;});
   if(holidays.length)await db.batch(holidays.map(r=>db.prepare("UPDATE daily_report_workdays SET is_required=0 WHERE report_date=?").bind(r.report_date)));
+  const canCheckLeave=await approvedReportLeaveAvailable(db);
+  if(canCheckLeave)await ensureReportPenaltySchema(db);
+  const dates=JSON.stringify(Object.fromEntries(workdays.map(row=>[row.report_date,penaltyJalaliDate(row.report_date)])));
+  const leaveFilter=(row:'w'|'b')=>{
+    if(!canCheckLeave)return '';
+    const lookup=`(SELECT value FROM json_each(?) WHERE key=${row}.report_date)`;
+    const person=`(SELECT personnel_id FROM daily_report_penalty_links ln WHERE ln.user_id=${row}.user_id)`;
+    return ` AND NOT ${approvedReportLeaveSql(person,lookup)}`;
+  };
+  const leaveArgs=canCheckLeave?[dates,dates]:[];
   await db.batch([
     db.prepare(`INSERT OR IGNORE INTO daily_report_breaches(id,user_id,report_date,deadline_at,detected_at)
       SELECT 'DRB-'||w.user_id||'-'||w.report_date,w.user_id,w.report_date,w.deadline_at,?
       FROM daily_report_workdays w JOIN factory_users u ON u.id=w.user_id AND u.is_active=1
       LEFT JOIN daily_work_reports r ON r.user_id=w.user_id AND r.report_date=w.report_date
-      WHERE w.user_id<>? AND w.is_required=1 AND w.deadline_at<? AND (r.submitted_at IS NULL OR r.submitted_at='' OR r.submitted_at>w.deadline_at)`)
-      .bind(stamp,DAILY_REPORT_RECIPIENT,stamp),
+      WHERE w.user_id<>? AND w.is_required=1 AND w.deadline_at<? AND (r.submitted_at IS NULL OR r.submitted_at='' OR r.submitted_at>w.deadline_at)${leaveFilter('w')}`)
+      .bind(stamp,DAILY_REPORT_RECIPIENT,stamp,...leaveArgs),
     db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view,created_at)
       SELECT 'N-'||b.id,'daily-report-breach:'||b.id,b.user_id,'مهلت گزارش روزانه گذشته است',b.report_date||' — گزارش را ارسال کنید؛ تأخیر ثبت شده است.','daily-reports',?
-      FROM daily_report_breaches b JOIN factory_users u ON u.id=b.user_id AND u.is_active=1 WHERE b.user_id<>?`).bind(stamp,DAILY_REPORT_RECIPIENT),
+      FROM daily_report_breaches b JOIN factory_users u ON u.id=b.user_id AND u.is_active=1 WHERE b.user_id<>?${leaveFilter('b')}`).bind(stamp,DAILY_REPORT_RECIPIENT,...leaveArgs),
     db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view,created_at)
       SELECT 'NM-'||b.report_date,'daily-report-breaches:'||b.report_date,?,?,b.report_date||' — '||group_concat(u.display_name,'، '),'daily-reports',?
       FROM daily_report_breaches b JOIN factory_users u ON u.id=b.user_id AND u.is_active=1
       JOIN daily_report_workdays w ON w.user_id=b.user_id AND w.report_date=b.report_date AND w.is_required=1
       LEFT JOIN daily_work_reports r ON r.user_id=b.user_id AND r.report_date=b.report_date
-      WHERE b.user_id<>? AND b.report_date=? AND (r.status IS NULL OR r.status<>'submitted') AND w.deadline_at<=? GROUP BY b.report_date`).bind(DAILY_REPORT_RECIPIENT,dailyReportPolicy.managerNoticeTitle,stamp,DAILY_REPORT_RECIPIENT,tehranDay(now),new Date(now.getTime()-60_000).toISOString()),
+      WHERE b.user_id<>? AND b.report_date=? AND (r.status IS NULL OR r.status<>'submitted') AND w.deadline_at<=?${leaveFilter('b')} GROUP BY b.report_date`).bind(DAILY_REPORT_RECIPIENT,dailyReportPolicy.managerNoticeTitle,stamp,DAILY_REPORT_RECIPIENT,tehranDay(now),new Date(now.getTime()-60_000).toISOString(),...leaveArgs),
   ]);
   await postDailyReportPenalties(db,now);
 }

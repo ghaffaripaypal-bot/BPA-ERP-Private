@@ -20,8 +20,16 @@ async function realApis(){
  const entitlement=await import(data(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));
  return{...fixture,entitlement};
 }
-for(const width of [1440,390])test(`FIN14 actual payroll UI manual basis to SQLite and known/unknown direct leaves ${width}`,{timeout:180000},async()=>{
- const f=await realApis(),db=f.sql();f.setActor({id:'usr-milad-zamani',displayName:'مدیر آزمون',roleTitle:'آزمون'});
+for(const width of [1440,390])test(`FIN14 actual payroll UI manual basis to SQLite and known/unknown approved leaves ${width}`,{timeout:180000},async()=>{
+ const f=await realApis(),db=f.sql();
+ const owner={id:'usr-milad-zamani',displayName:'مدیر آزمون',roleTitle:'آزمون',permissions:[{viewId:'admin:system-owner',canView:1},{viewId:'factory-manager',canView:1}]};
+ const supervisor={id:'supervisor',displayName:'سرپرست آزمون',roleTitle:'آزمون'};
+ const manager={id:'factory-manager',displayName:'مدیر کارخانه',roleTitle:'مدیر کارخانه',permissions:[{viewId:'factory-manager',canView:1},{viewId:'leave',canView:1,canApprove:1},{viewId:'leave:manage-all',canView:1}]};
+ f.setActor(owner);
+ db.exec(`INSERT INTO factory_users(id,username,display_name,role_title) VALUES
+ ('usr-milad-zamani','owner','مدیر','آزمون'),('supervisor','supervisor','سرپرست','آزمون'),('factory-manager','manager','مدیر کارخانه','مدیر کارخانه');
+ INSERT INTO personnel_leave_supervisors(personnel_id,supervisor_user_id,updated_by_user_id)
+ VALUES('SELF','supervisor','test'),('OTHER','supervisor','test');`);
  const baseline=db.prepare('SELECT COUNT(*) n FROM personnel_leaves').get().n;
  const server=await startPushFixtureServer({dependencyEntries:['react','react-dom/client','react/jsx-runtime','xlsx-js-style','qrcode']}),browser=await chromium.launch({channel:'msedge',headless:true});
  const out=process.env.BPA_BROWSER_ARTIFACT_ROOT||'output/finance-fin02-fin15/fin14/connected';fs.mkdirSync(out,{recursive:true});
@@ -45,12 +53,32 @@ for(const width of [1440,390])test(`FIN14 actual payroll UI manual basis to SQLi
   const policy=db.prepare("SELECT * FROM personnel_leave_entitlements WHERE personnel_id='SELF'").get();assert.equal(policy.opening_minutes,60);assert.equal(policy.annual_minutes,0);assert.equal(policy.carry_minutes,0);assert.equal(policy.effective_from,'1405/07/20');assert.equal(policy.revision,1);
   assert.equal(responses.find(r=>r.path==='/api/leave-entitlement').status,200);
   const form=page.locator('#payroll-leave-form');await form.locator('select[name=personnelId]').selectOption('SELF');await form.locator('input[name=notes]').fill('مازاد متصل آزمون');
-  const saveResponse=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/payroll'&&r.request().method()==='POST');await form.getByRole('button',{name:'ثبت مرخصی',exact:true}).click();await saveResponse;
-  const saved=responses.filter(r=>r.path==='/api/payroll').at(-1);assert.equal(saved.status,200);assert.match(saved.body.operationSummary.warning,/بدون حقوق/);const row=saved.body.leaves.find(l=>l.id===saved.body.operationSummary.id);assert.equal(row.annualMinutes,60);assert.equal(row.unpaidMinutes,480);assert.equal(row.status,'registered');
+  const saveResponse=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/payroll'&&r.request().method()==='POST');await form.getByRole('button',{name:'ارسال درخواست مرخصی',exact:true}).click();await saveResponse;
+  const approve=async note=>{
+    const pending=responses.filter(r=>r.path==='/api/payroll').at(-1);
+    assert.equal(pending.body.operationSummary.status,'pending_supervisor');
+    const id=pending.body.operationSummary.id;
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM personnel_leave_allocations WHERE leave_id=?').get(id).n,0);
+    for(const [actor,label,status] of [[supervisor,'تأیید سرپرست','pending_manager'],[manager,'تأیید نهایی','registered']]){
+      f.setActor(actor);await page.reload();
+      const row=page.locator('.payroll-leave-history tbody tr').filter({hasText:note});
+      await row.waitFor({state:'attached'});
+      if(width===390)await row.getByRole('button',{name:'نمایش جزئیات',exact:true}).click();
+      await row.getByRole('button',{name:label,exact:true}).click();
+      const response=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/payroll'&&r.request().method()==='POST');
+      await page.getByRole('dialog').getByRole('button',{name:'تأیید درخواست',exact:true}).click();
+      assert.equal((await response).status(),200);
+      assert.equal(responses.at(-1).body.operationSummary.status,status);
+    }
+    const result=responses.at(-1);
+    f.setActor(owner);await page.reload();
+    return result;
+  };
+  const saved=await approve('مازاد متصل آزمون');assert.equal(saved.status,200);assert.match(saved.body.operationSummary.warning,/بدون حقوق/);const row=saved.body.leaves.find(l=>l.id===saved.body.operationSummary.id);assert.equal(row.annualMinutes,60);assert.equal(row.unpaidMinutes,480);assert.equal(row.status,'registered');
   await page.locator('.payroll-leave-history').getByText('مازاد متصل آزمون',{exact:true}).waitFor({state:'attached'});
   const allocation=db.prepare('SELECT * FROM personnel_leave_allocations WHERE leave_id=?').get(row.id);assert.equal(allocation.unpaid_minutes,480);assert.equal(allocation.annual_minutes,60);assert.equal(db.prepare('SELECT COUNT(*) n FROM personnel_leaves').get().n,baseline+1);
-  await form.locator('select[name=personnelId]').selectOption('OTHER');await form.locator('input[name=notes]').fill('مانده نامشخص متصل آزمون');const unknownResponse=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/payroll'&&r.request().method()==='POST');await form.getByRole('button',{name:'ثبت مرخصی',exact:true}).click();await unknownResponse;
-  const unknown=responses.filter(r=>r.path==='/api/payroll').at(-1);assert.equal(unknown.status,200);assert.match(unknown.body.operationSummary.warning,/نامشخص/);const unknownRow=unknown.body.leaves.find(l=>l.id===unknown.body.operationSummary.id);assert.equal(unknownRow.annualMinutes,null);assert.equal(unknownRow.unpaidMinutes,null);assert.equal(unknownRow.status,'registered');
+  await form.locator('select[name=personnelId]').selectOption('OTHER');await form.locator('input[name=notes]').fill('مانده نامشخص متصل آزمون');const unknownResponse=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/payroll'&&r.request().method()==='POST');await form.getByRole('button',{name:'ارسال درخواست مرخصی',exact:true}).click();await unknownResponse;
+  const unknown=await approve('مانده نامشخص متصل آزمون');assert.equal(unknown.status,200);assert.match(unknown.body.operationSummary.warning,/نامشخص/);const unknownRow=unknown.body.leaves.find(l=>l.id===unknown.body.operationSummary.id);assert.equal(unknownRow.annualMinutes,null);assert.equal(unknownRow.unpaidMinutes,null);assert.equal(unknownRow.status,'registered');
   await page.locator('.payroll-leave-history').getByText('مانده نامشخص متصل آزمون',{exact:true}).waitFor({state:'attached'});
   await page.waitForFunction(()=>!document.querySelector('#payroll-leave-form fieldset').disabled);
   // content-visibility:auto intentionally leaves offscreen rows unpainted. Scroll

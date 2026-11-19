@@ -29,8 +29,9 @@ async function fixture(id='employee'){
  assert.equal((await get()).status,200);
  db.exec("INSERT INTO personnel(id,personnel_no,full_name,department,job_title,is_active) VALUES('SELF','101','شخص خود','انبار','اپراتور',1),('OTHER','202','شخص دیگر','انبار','اپراتور',1),('PER-HR-007','303','عضو تیم ساختگی','مونتاژ','اپراتور',1),('PER-HR-008','308','عضو تیم ساختگی دوم','مونتاژ','اپراتور',1),('WORKFORCE','404','نیروی ساختگی','تزریق','تزریق کار',1),('INACTIVE','505','شخص بایگانی','انبار','اپراتور',0),('CLEAN-AS','601','مونتاژ کلین','کلین روم','مونتاژکار',1),('CLEAN-INJ','602','تزریق کلین','کلین روم','تزریق کار',1),('CLEAN-QC','603','کنترل کلین','کلین روم','کنترل کیفیت',1),('CLEAN-LEAD','604','سرپرست کلین','کلین روم','سرپرست',1),('OLD-WORK','605','نیروی بایگانی','مونتاژ','مونتاژکار',0)");
  db.prepare("INSERT INTO daily_report_penalty_links(user_id,personnel_id,source) VALUES(?,'SELF','synthetic-local-test')").run(id);
- assert.equal((await post(leave('SELF','1405/07/20'))).status,200);
- assert.equal((await post(leave('PER-HR-007','1405/07/20'))).status,200);
+ db.exec(`INSERT INTO personnel_leaves(id,personnel_id,personnel_name,leave_type,leave_category,leave_date,leave_end_date,covered_dates,created_by_user_id,created_by_name)
+ VALUES('LEGACY-SELF','SELF','شخص خود','daily','annual','1405/07/20','1405/07/20','["1405/07/20"]','usr-milad-zamani','مدیر'),
+ ('LEGACY-TEAM','PER-HR-007','عضو تیم ساختگی','daily','annual','1405/07/20','1405/07/20','["1405/07/20"]','usr-milad-zamani','مدیر')`);
  actor={id,roleTitle:'مدیر تولید',displayName:'فاطمه رستمی'};
 }
 const snapshot=()=>JSON.stringify(['personnel_leaves','personnel_leave_allocations','audit_events','user_notifications'].map(table=>db.prepare('SELECT * FROM '+table+' ORDER BY rowid').all()));
@@ -152,4 +153,86 @@ test('FIN17 edit-only grant retains own update and cancel but does not permit cr
  assert.equal((await post({...leave('PER-HR-007'),action:'update-leave',id:row.id,expectedRevision:row.revision})).status,403);
  let response=await post({...leave('SELF'),action:'update-leave',id:row.id,expectedRevision:row.revision,notes:'ویرایش با مجوز قبلی'});assert.equal(response.status,200,await response.clone().text());
  row=(await response.json()).leaves.find(item=>item.id===row.id);assert.equal((await post({action:'cancel-leave',id:row.id,expectedRevision:row.revision,reason:'اصلاح'})).status,200);
+});
+
+test('new leave waits for the assigned active supervisor and a different manager; no allocation or private leak before final',async()=>{
+ await fixture('employee');
+ db.exec(`INSERT INTO factory_users(id,username,display_name,role_title)
+ VALUES('employee','employee','کارمند','آزمون'),('supervisor','supervisor','سرپرست','آزمون'),('manager','manager','مدیر کارخانه','مدیر کارخانه'),
+ ('outsider','outsider','دیگری','آزمون'),('usr-milad-zamani','owner','مالک','ممیز جامع سامانه')`);
+ const user=(id,roleTitle='آزمون',grants=[])=>({id,roleTitle,displayName:id,permissions:grants.map(([viewId,canApprove=0])=>({viewId,canView:1,canApprove}))});
+ const manager=user('manager','مدیر کارخانه',[['factory-manager'],['leave',1],['leave:manage-all']]);
+ actor=user('employee');
+ denied.add('payroll:edit');
+ const setSupervisor={action:'set-leave-supervisor',personnelId:'SELF',supervisorUserId:'supervisor',expectedSupervisorUserId:''};
+ assert.equal((await post(setSupervisor)).status,403);
+ const create=await post({...leave('SELF','1405/07/23'),notes:'شرح محرمانهٔ درخواست'});
+ assert.equal(create.status,200,await create.clone().text());
+ let row=(await create.json()).leaves.find(r=>r.personnelId==='SELF'&&r.leaveDate==='1405/07/23');
+ const decide=(action='approve-leave',reason)=>post({action,id:row.id,expectedRevision:row.revision,reason});
+ const allocations=()=>db.prepare('SELECT COUNT(*) n FROM personnel_leave_allocations WHERE leave_id=?').get(row.id).n;
+ assert.equal(row.status,'pending_supervisor');
+ assert.equal(row.hasSupervisor,0);
+ assert.equal(allocations(),0);
+ assert.equal((await decide()).status,403);
+ actor=manager;
+ assert.equal((await decide()).status,403);
+ actor=user('usr-milad-zamani','ممیز جامع سامانه',[['admin:system-owner'],['factory-manager'],['leave',1]]);
+ denied.delete('payroll:edit');
+ assert.equal((await post({...setSupervisor,supervisorUserId:'employee'})).status,400);
+ assert.equal((await post(setSupervisor)).status,200);
+ assert.equal((await post(setSupervisor)).status,409);
+ denied.add('payroll:edit');
+ actor=user('outsider');
+ let body=await(await get()).json();
+ assert.equal(body.leaves.some(r=>r.id===row.id),false);
+ assert.equal('supervisors' in body,false);
+ assert.equal((await decide()).status,403);
+ actor=user('supervisor','آزمون',[['factory-manager'],['leave',1]]);
+ body=await(await get()).json();
+ row=body.leaves.find(r=>r.id===row.id);
+ assert.equal(row.canReview,true);
+ assert.equal('supervisorUserId' in row,false);
+ const first=await decide();
+ assert.equal(first.status,200,await first.clone().text());
+ assert.equal((await first.json()).operationSummary.status,'pending_manager');
+ assert.equal(allocations(),0);
+ actor=manager;
+ body=await(await get()).json();
+ row=body.leaves.find(r=>r.id===row.id);
+ assert.equal(row.canReview,true);
+ actor=user('supervisor','آزمون',[['factory-manager'],['leave',1]]);
+ assert.equal((await decide()).status,403);
+ actor=manager;
+ const final=await decide();
+ assert.equal(final.status,200,await final.clone().text());
+ assert.equal((await final.json()).operationSummary.status,'registered');
+ assert.equal(allocations(),1);
+ assert.equal((await decide()).status,409);
+ actor=user('employee');
+ assert.equal((await(await get()).json()).leaves.find(r=>r.id===row.id).status,'registered');
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM user_notifications WHERE user_id='employee' AND dedupe_key LIKE 'leave-result:%'").get().n,1);
+});
+test('stage-one rejection and concurrent supervisor revocation leave the balance and final state untouched',async()=>{
+ await fixture('employee');
+ db.exec(`INSERT INTO factory_users(id,username,display_name,role_title) VALUES
+ ('employee','employee','کارمند','آزمون'),('supervisor','supervisor','سرپرست','آزمون');
+ INSERT INTO personnel_leave_supervisors(personnel_id,supervisor_user_id,updated_by_user_id) VALUES('SELF','supervisor','test');`);
+ actor={id:'employee',displayName:'کارمند',roleTitle:'آزمون'};
+ const response=await post(leave('SELF'));
+ const row=(await response.json()).leaves.find(r=>r.leaveDate==='1405/07/23');
+ const payload={id:row.id,expectedRevision:row.revision,action:'reject-leave',reason:'درخواست ناقص است'};
+ actor={id:'supervisor',displayName:'سرپرست',roleTitle:'آزمون'};
+ const before=snapshot();
+ beforeWrite=()=>db.exec("UPDATE factory_users SET is_active=0 WHERE id='supervisor'");
+ assert.equal((await post(payload)).status,409);
+ assert.equal(snapshot(),before);
+ db.exec("UPDATE factory_users SET is_active=1 WHERE id='supervisor'");
+ assert.equal((await post({...payload,reason:''})).status,400);
+ assert.equal((await post(payload)).status,200);
+ actor={id:'employee',displayName:'کارمند',roleTitle:'آزمون'};
+ const rejected=(await(await get()).json()).leaves.find(r=>r.id===row.id);
+ assert.equal(rejected.status,'rejected');
+ assert.equal(rejected.rejectionReason,payload.reason);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM personnel_leave_allocations WHERE leave_id=?').get(row.id).n,0);
 });

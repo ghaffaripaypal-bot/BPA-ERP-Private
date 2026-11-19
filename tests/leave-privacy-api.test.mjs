@@ -25,38 +25,58 @@ async function fixture(){
  for(const file of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.+\.sql$/.test(f)).sort())db.exec(readFileSync(new URL('drizzle/'+file,root),'utf8'));
  assert.equal((await get()).status,200);
  db.exec(`INSERT INTO personnel(id,personnel_no,full_name) VALUES('SELF','SELF','خود'),('OTHER','OTHER','دیگری');INSERT INTO daily_report_penalty_links(user_id,personnel_id,source) VALUES('employee','SELF','owner-confirmed-test');`);
- assert.equal((await post(leave('SELF'))).status,200);assert.equal((await post(leave('OTHER'))).status,200);
+ db.exec(`INSERT INTO personnel_leaves(id,personnel_id,personnel_name,leave_type,leave_category,leave_date,leave_end_date,covered_dates,created_by_user_id,created_by_name) VALUES
+ ('LEGACY-SELF','SELF','خود','daily','annual','1405/07/20','1405/07/20','["1405/07/20"]','test','test'),
+ ('LEGACY-OTHER','OTHER','دیگری','daily','annual','1405/07/20','1405/07/20','["1405/07/20"]','test','test')`);
  actor={id:'employee',roleTitle:'مدیر تولید',displayName:'فاطمه رستمی'};
 }
 test('employee sees only own linked personnel and leaves despite payroll grants or forged role/name',async()=>{
  await fixture();const body=await (await get()).json();assert.deepEqual(body.personnel.map(p=>p.id),['SELF']);assert.deepEqual(body.leaves.map(l=>l.personnelId),['SELF']);assert.equal(body.permissions.canEditLeaves,true);
 });
 
-test('FIN15 Rostami edits a directly registered leave with before/after audit and rejects a stale revision without approval gate',async()=>{
+test('FIN15 Rostami retains authorized historical correction with audit but a changed date requires two approvals',async()=>{
  await fixture();actor={id:'usr-0a582200-0',displayName:'رستمی',roleTitle:'آزمون'};
  const initial=(await (await get()).json()).leaves.find(row=>row.personnelId==='OTHER');
  assert.equal(initial.status,'registered');
  const payload={...initial,action:'update-leave',expectedRevision:initial.revision,leaveDate:'1405/07/22',leaveEndDate:'1405/07/22',notes:'اصلاح مستقیم آزمون'};
  const response=await post(payload);assert.equal(response.status,200,await response.clone().text());
  const changed=(await response.json()).leaves.find(row=>row.id===initial.id);
- assert.equal(changed.status,'registered');assert.equal(changed.leaveDate,'1405/07/22');
+ assert.equal(changed.status,'pending_supervisor');assert.equal(changed.leaveDate,'1405/07/22');
  const audit=db.prepare("SELECT before_data,after_data FROM audit_events WHERE entity_id=? AND action='update_leave'").get(initial.id);
  assert.equal(JSON.parse(audit.before_data).leaveDate,initial.leaveDate);assert.equal(JSON.parse(audit.after_data).leaveDate,'1405/07/22');
  const before=JSON.stringify(db.prepare('SELECT * FROM personnel_leaves').all());
  assert.equal((await post(payload)).status,409);assert.equal(JSON.stringify(db.prepare('SELECT * FROM personnel_leaves').all()),before);
 });
 
-test('FIN14 direct registered leave allocates known surplus as unpaid and unknown basis stays unknown',async()=>{
+test('FIN14 final approval allocates known surplus as unpaid and unknown basis stays unknown',async()=>{
  await fixture();
  db.exec("INSERT INTO personnel_leave_entitlements(personnel_id,effective_from,opening_minutes,annual_minutes,carry_minutes,revision,updated_by_user_id,updated_by_name) VALUES('SELF','1405/07/19',540,0,0,1,'TEST','TEST')");
- let response=await post(leave('SELF','1405/07/22'));assert.equal(response.status,200,await response.clone().text());
+ db.exec(`INSERT INTO factory_users(id,username,display_name,role_title) VALUES
+ ('supervisor','sup','سرپرست','آزمون'),('factory','mgr','مدیر','مدیر کارخانه');
+ INSERT INTO personnel_leave_supervisors(personnel_id,supervisor_user_id,updated_by_user_id) VALUES('SELF','supervisor','test'),('OTHER','supervisor','test');`);
+ const approve=async person=>{
+  const requester=actor;
+  const created=await post(leave(person,'1405/07/22'));assert.equal(created.status,200);
+  let row=(await created.json()).leaves.find(l=>l.personnelId===person&&l.leaveDate==='1405/07/22');
+  actor={id:'supervisor',roleTitle:'آزمون',displayName:'سرپرست'};
+  const review=await post({action:'approve-leave',id:row.id,expectedRevision:row.revision});
+  assert.equal(review.status,200,await review.clone().text());
+  actor={id:'factory',roleTitle:'مدیر کارخانه',displayName:'مدیر',permissions:[
+   {viewId:'factory-manager',canView:1},{viewId:'leave',canView:1,canApprove:1},{viewId:'leave:manage-all',canView:1}]};
+  row=(await(await get()).json()).leaves.find(r=>r.id===row.id);
+  const accepted=await post({action:'approve-leave',id:row.id,expectedRevision:row.revision});
+  actor=requester;
+  assert.equal(accepted.status,200,await accepted.clone().text());
+  return accepted;
+ };
+ let response=await approve('SELF');
  let data=await response.json(),row=data.leaves.find(l=>l.leaveDate==='1405/07/22');
  assert.equal(row.status,'registered');assert.equal(row.annualMinutes,0);assert.equal(row.unpaidMinutes,540);assert.match(data.operationSummary.warning,/بدون حقوق/);
  assert.equal(data.leaveBalances.find(b=>b.personnelId==='SELF').availableMinutes,0);
  assert.equal((await post({action:'save-payroll',periodLabel:'1405/07',personnelId:'SELF',...completePayrollInputs})).status,200);
  const payroll=(await (await get('')).json()).payrollEntries.find(entry=>entry.personnelId==='SELF');assert.equal(payroll.leaveDays,1,'unpaid day must not consume annual leave again');assert.equal(payroll.leaveMinutes,0);
  actor={id:'usr-0a582200-0',displayName:'رستمی',roleTitle:'آزمون'};
- response=await post(leave('OTHER','1405/07/22'));assert.equal(response.status,200,await response.clone().text());data=await response.json();row=data.leaves.find(l=>l.personnelId==='OTHER'&&l.leaveDate==='1405/07/22');
+ response=await approve('OTHER');data=await response.json();row=data.leaves.find(l=>l.personnelId==='OTHER'&&l.leaveDate==='1405/07/22');
  assert.equal(row.annualMinutes,null);assert.equal(row.unpaidMinutes,null);assert.match(data.operationSummary.warning,/نامشخص/);
 });
 
@@ -88,7 +108,7 @@ test('fixed Rostami and Milad accounts can read and edit others without personne
  await fixture();for(const id of ['usr-0a582200-0','usr-milad-zamani']){actor.id=id;const body=await (await get()).json();assert.deepEqual(new Set(body.personnel.map(p=>p.id)),new Set(['SELF','OTHER']));assert.equal(body.leaves.length,2);assert.equal(body.permissions.canEditLeaves,true);const row=body.leaves.find(l=>l.personnelId==='OTHER');assert.equal((await post({...leave('OTHER'),action:'update-leave',id:row.id,expectedRevision:row.revision,notes:id})).status,200);}
 });
 test('read-only users retain scoped visibility but cannot change leaves',async()=>{
- await fixture();denied.add('leave:record');denied.add('payroll:record');denied.add('payroll:edit');const body=await (await get('')).json();assert.equal(body.permissions.canEditLeaves,false);assert.deepEqual(body.leaves.map(l=>l.personnelId),['SELF']);assert.equal((await post(leave('SELF','1405/07/21'))).status,403);
+ await fixture();denied.add('leave:edit');denied.add('leave:record');denied.add('payroll:record');denied.add('payroll:edit');const body=await (await get('')).json();assert.equal(body.permissions.canEditLeaves,false);assert.deepEqual(body.leaves.map(l=>l.personnelId),['SELF']);assert.equal((await post(leave('SELF','1405/07/21'))).status,403);
 });
 test('shared personnel mapping fails closed even when the user has exactly one link',async()=>{
  await fixture();db.exec(`DROP TABLE daily_report_penalty_links;CREATE TABLE daily_report_penalty_links(user_id TEXT,personnel_id TEXT,source TEXT);INSERT INTO daily_report_penalty_links VALUES('employee','SELF','approved'),('another','SELF','approved');`);const body=await (await get()).json();assert.deepEqual(body.leaves,[]);assert.equal(body.permissions.canEditLeaves,false);

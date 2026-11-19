@@ -78,7 +78,7 @@ test('leave privacy selectors and history enforce own scope, unlinked denial and
    await history.getByRole('button',{name:'ویرایش مرخصی نفر یک 1405/07/01',exact:true}).click();
    await form.locator('input[name=notes]').fill('اصلاح فقط پرونده خود');await form.getByRole('button',{name:'ذخیره ویرایش',exact:true}).click();
    await page.waitForFunction(()=>{const text=document.querySelector('#last-payload')?.textContent;if(!text)return false;const p=JSON.parse(text);return p.action==='update-leave'&&p.personnelId==='P1';});
-  }else if(actor==='unlinked'){assert.notEqual(await form.locator('fieldset').getAttribute('disabled'),null);assert.equal(await form.getByRole('button',{name:'ثبت مرخصی',exact:true}).count(),0);assert.equal(await history.getByRole('button',{name:/ویرایش مرخصی/}).count(),0);}
+  }else if(actor==='unlinked'){assert.notEqual(await form.locator('fieldset').getAttribute('disabled'),null);assert.equal(await form.getByRole('button',{name:'ارسال درخواست مرخصی',exact:true}).count(),0);assert.equal(await history.getByRole('button',{name:/ویرایش مرخصی/}).count(),0);}
   else{assert.equal(text.includes('نفر یک'),true);assert.equal(text.includes('نفر دو'),true);assert.equal(text.includes('توضیح خصوصی دیگری'),true);if(width===390)await history.locator('tbody tr').filter({hasText:'نفر دو'}).getByRole('button',{name:'نمایش جزئیات'}).click();await history.getByRole('button',{name:'ویرایش مرخصی نفر دو 1405/07/01',exact:true}).click();assert.equal(await form.locator('select[name=personnelId]').inputValue(),'P2');}
   await finish(page,errors,`leave-privacy-${actor}-${width}`);
  }}finally{await browser.close();}

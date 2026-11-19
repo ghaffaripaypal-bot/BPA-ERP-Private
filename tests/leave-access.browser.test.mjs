@@ -53,7 +53,7 @@ test('leave view-only and record-only controls stay distinct in the rendered for
   const form=page.locator('#payroll-leave-form');
   const history=page.locator('.payroll-leave-history');
   const edit=page.getByRole('button',{name:/ویرایش مرخصی/,includeHidden:true});
-  const create=form.getByRole('button',{name:'ثبت مرخصی',exact:true});
+  const create=form.getByRole('button',{name:'ارسال درخواست مرخصی',exact:true});
   for(const [mode,canCreate] of [['readonly',false],['leaveRecordOnly',true]]){
    await page.goto(base+'/tests/fixtures/payroll-leave.html?leaveOnly&privacyCases&'+mode);
    await history.getByText('نفر یک',{exact:true}).first().waitFor({state:'attached'});
