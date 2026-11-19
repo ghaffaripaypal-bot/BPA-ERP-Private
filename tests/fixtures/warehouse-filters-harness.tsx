@@ -6,6 +6,7 @@ const roleTitle='ممیز جامع سامانه',user={id:'usr-milad-zamani',dis
 const warehouses=[{id:'A',code:'WH-ASSEMBLY',name:'مونتاژ آزمایشی',isActive:1,warehouseType:'assembly',keeperUserId:user.id},{id:'B',code:'WH-CLEAN',name:'کلین‌روم آزمایشی',isActive:1,warehouseType:'cleanroom',keeperUserId:'other'}];
 const catalogItems=['ولو آزمایشی','هولدر صفر','قطعه فقط کلین‌روم','کالای جدید'].map((name,i)=>({id:'C'+i,code:'TEST-'+i,name,baseUnit:'عدد',isActive:1,category:'آزمایشی',onHandQty:999,reservedQty:0,availableQty:999}));
 const items=[['A',0,5],['A',1,0],['B',0,40],['B',2,9]].map(([warehouseId,index,currentQty],i)=>({id:'I'+i,warehouseId,catalogItemId:'C'+index,itemName:catalogItems[index].name,currentQty,unit:'عدد',lotNumber:'LOCAL',minQty:0,reorderQty:0,supplier:'',barcode:'',lastMovementAt:'1405/08/03'}));
+items.find(item=>item.id==='I3').storageLocation='C9';
 for(let n=0;n<125;n++){catalogItems.push({...catalogItems[0],id:'EX-C'+n,code:'EX-'+n,name:'آزمون صفحه '+n});items.push({...items[0],id:'EX-I'+n,catalogItemId:'EX-C'+n,itemName:'آزمون صفحه '+n});}
 if(new URLSearchParams(location.search).has('aliasFixture')){
  catalogItems.push({...catalogItems[0],id:'CONNECTOR',code:'ES003',name:'رابط فک کوچک'});
@@ -15,6 +16,16 @@ if(new URLSearchParams(location.search).has('aliasFixture')){
  items.push({...connector,id:'OTHER-WAREHOUSE',warehouseId:'B',itemName:'رابط کوچک',currentQty:900});
  items.push({...connector,id:'OTHER-UNIT',itemName:'بسته آزمایشی',unit:'بسته',currentQty:7});
 }
-window.fetch=async(input)=>String(input).startsWith('/api/catalog-identities')?Response.json({catalog:catalogItems,products:[],links:[],canEdit:false}):Response.json({definitions:[],movements:[],total:0});
-function Harness(){const[section,setSection]=useState('stock');const[restricted,setRestricted]=useState(false);const[scopeLimited,setScopeLimited]=useState(false);return <main data-fixture-user={restricted?'restricted':user.id} style={{padding:16}}><nav><button data-scope-shrink onClick={()=>setScopeLimited(true)}>کاهش دسترسی همان حساب</button><button data-restrict onClick={()=>setRestricted(true)}>تغییر حساب آزمایشی</button>{['stock','catalog','in'].map(s=><button data-section={s} onClick={()=>setSection(s)} key={s}>{s}</button>)}</nav><WarehouseView currentUser={restricted?{...user,id:'restricted'}:user} users={[user]} warehouses={restricted||scopeLimited?warehouses.filter(w=>w.id==='A'):warehouses} items={restricted||scopeLimited?items.filter(i=>i.warehouseId==='A'):items} catalogItems={catalogItems} movements={[]} workflowRecords={[]} accesses={[]} permissions={{canManage:true,canCreate:true,canImport:true,canMove:true,recordWarehouseIds:['A','B']}} activeSection={section} onSectionChange={setSection} onChanged={()=>{}}/></main>;}
+window.fetch=async(input,init)=>{
+ if(input==='/api/warehouses'&&init?.method==='POST'){
+  const payload=JSON.parse(init.body);
+  const item=items.find(i=>i.warehouseId===payload.warehouseId&&i.catalogItemId===payload.catalogItemId);
+  if(payload.action!=='set-stock-location'||payload.warehouseId!=='A'||!item||payload.expectedLocation!==(item.storageLocation||''))
+   return Response.json({error:'Invalid location request'},{status:400});
+  item.storageLocation=payload.storageLocation.trim();
+  return Response.json({items:[...items]});
+ }
+ return String(input).startsWith('/api/catalog-identities')?Response.json({catalog:catalogItems,products:[],links:[],canEdit:false}):Response.json({definitions:[],movements:[],total:0});
+};
+function Harness(){const[section,setSection]=useState('stock');const[restricted,setRestricted]=useState(false);const[scopeLimited,setScopeLimited]=useState(false);const [stock,setStock]=useState(items);return <main data-fixture-user={restricted?'restricted':user.id} style={{padding:16}}><nav><button data-scope-shrink onClick={()=>setScopeLimited(true)}>کاهش دسترسی همان حساب</button><button data-restrict onClick={()=>setRestricted(true)}>تغییر حساب آزمایشی</button>{['stock','catalog','in'].map(s=><button data-section={s} onClick={()=>setSection(s)} key={s}>{s}</button>)}</nav><WarehouseView currentUser={restricted?{...user,id:'restricted'}:user} users={[user]} warehouses={restricted||scopeLimited?warehouses.filter(w=>w.id==='A'):warehouses} items={restricted||scopeLimited?stock.filter(i=>i.warehouseId==='A'):stock} catalogItems={catalogItems} movements={[]} workflowRecords={[]} accesses={[]} permissions={{canManage:true,canCreate:true,canImport:true,canMove:true,recordWarehouseIds:['A','B'],stockLocationWarehouseIds:restricted?[]:['A']}} activeSection={section} onSectionChange={setSection} onChanged={result=>result.items&&setStock(result.items)}/></main>;}
 createRoot(document.getElementById('root')!).render(<Harness/>);

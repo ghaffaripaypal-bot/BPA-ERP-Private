@@ -555,6 +555,7 @@ export type Warehouse = {
 
 export type InventoryItem = {
   createdAt?: string;
+  storageLocation?: string;
   outboundLot?: OutboundLotMetadata;
   outboundAvailability?: {status:string;reason:string;physicalQty:number|null;pooledOnHandQty:number|null;pooledReservedQty:number|null;pooledAvailableQty:number|null;maxOutboundQty:number|null};
   id: string;
@@ -650,6 +651,7 @@ export type WarehousePermissions = {
   settingsIds?: string[];
   displayNameIds?: string[];
   reorderIds?: string[];
+  stockLocationWarehouseIds?: string[];
   catalogIds?: string[];
   importWarehouseIds?: string[];
   recordWarehouseIds?: string[];

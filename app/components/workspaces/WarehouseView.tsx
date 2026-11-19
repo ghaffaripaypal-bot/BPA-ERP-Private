@@ -887,6 +887,38 @@ export function WarehouseView({
     setMessage("حداقل موجودی و سفارش پیشنهادی ذخیره شد.");
   };
 
+  const setStockLocation = async (item: InventoryItem, warehouseName: string) => {
+    const values = await openDialog({
+      title: "محل قرارگیری کالا",
+      description: `«${item.itemName}» در «${warehouseName}»`,
+      confirmLabel: "ذخیره محل",
+      fields: [{
+        name: "storageLocation", label: "محل قرارگیری", value: item.storageLocation || "",
+        placeholder: "مثلاً A3", hint: "برای پاک‌کردن محل، مقدار را خالی بگذارید.",
+        validate: value => value.trim().length > 80 ? "محل قرارگیری حداکثر ۸۰ نویسه است." : "",
+      }],
+    });
+    if (!values) return;
+    setMovementError("");
+    setMessage("");
+    try {
+      const response = await fetch("/api/warehouses", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "set-stock-location", warehouseId: item.warehouseId, catalogItemId: item.catalogItemId,
+          storageLocation: values.storageLocation, expectedLocation: item.storageLocation || "",
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw Error(data.error || "ثبت محل کالا انجام نشد.");
+      applyResponse(data);
+      setMessage("محل قرارگیری کالا ذخیره شد.");
+    } catch (error) {
+      setMovementError(readableError(error));
+    }
+  };
+
   const hideInboundLot = movementType === "in" && recordWarehouses.some(warehouse=>warehouse.id===selectedWarehouseId&&warehouse.code==="WH-CONS");
   const selectedMovementItem=stockForMovement.find(item=>item.id===movementItemId);
   const outboundLotItems=sortOutboundLots(stockForMovement.filter(item=>selectedMovementItem
@@ -1088,12 +1120,12 @@ export function WarehouseView({
   if (normalizedStockQuery) {
     for (const item of scopedStockItems) {
       const catalog = catalogById.get(item.catalogItemId);
-      if ([item.itemName, catalog?.name, catalog?.code].some(matchesStockQuery)) {
+      if ([item.itemName, catalog?.name, catalog?.code, item.storageLocation].some(matchesStockQuery)) {
         matchingStockGroups.add(stockGroupKey(item));
       }
     }
   }
-  // Item names identify the whole stock group; lot, barcode and supplier identify physical rows.
+  // Names and locations identify the whole stock group; lot, barcode and supplier identify physical rows.
   const visibleStockItems = normalizedStockQuery
     ? scopedStockItems.filter(item => matchingStockGroups.has(stockGroupKey(item)) ||
       [item.barcode, item.lotNumber, item.supplier].some(matchesStockQuery))
@@ -1228,6 +1260,7 @@ export function WarehouseView({
         warehouses.find((warehouse) => warehouse.id === item.warehouseId)
           ?.name || "—",
       کالا: item.itemName,
+      "محل قرارگیری": item.storageLocation || "",
       بارکد: item.barcode,
       Lot: item.lotNumber,
       موجودی: item.currentQty,
@@ -2421,7 +2454,7 @@ export function WarehouseView({
             <input
               value={stockQuery}
               onChange={(event) => setStockQuery(event.target.value)}
-              placeholder="نام کالا، بارکد، Lot یا تأمین‌کننده"
+              placeholder="نام کالا، محل قرارگیری، بارکد، Lot یا تأمین‌کننده"
             />
           </label>
         </div>
@@ -2505,6 +2538,7 @@ export function WarehouseView({
                 {stockHeader("انبار", "warehouse")}
                 {stockHeader("کد کالا", "item")}
                 {stockHeader("کالا", "item")}
+                <th scope="col">محل قرارگیری</th>
                 {stockHeader("موجودی", "quantity")}
                 {stockHeader("واحد", "unit")}
                 {stockHeader("تأمین‌کننده", "supplier")}
@@ -2525,15 +2559,14 @@ export function WarehouseView({
                     (row) => row.id === item.catalogItemId,
                   );
                   const suppliers = Array.from(item.suppliers.entries());
+                  const warehouseName = warehouses.find(warehouse => warehouse.id === item.warehouseId)?.name || "—";
                   return (
                     <tr
                       key={stockGroupKey(item)}
                     >
                       <td>
                         <b>
-                          {warehouses.find(
-                            (warehouse) => warehouse.id === item.warehouseId,
-                          )?.name || "—"}
+                          {warehouseName}
                         </b>
                       </td>
                       <td>
@@ -2546,6 +2579,17 @@ export function WarehouseView({
                             ? `${formatNumber(item.lots.size)} Lot`
                             : "بدون Lot"}
                         </small>
+                      </td>
+                      <td style={{ maxWidth:"12rem", overflowWrap:"anywhere" }}>
+                        <bdi>{item.storageLocation || "—"}</bdi>
+                        {item.catalogItemId && permissions.stockLocationWarehouseIds?.includes(item.warehouseId) &&
+                          <small className="table-subline">
+                            <button type="button" className="row-edit"
+                              aria-label={`ویرایش محل ${item.itemName} در ${warehouseName}`}
+                              onClick={() => void setStockLocation(item,warehouseName)}>
+                              {item.storageLocation ? "تغییر" : "تعیین"}
+                            </button>
+                          </small>}
                       </td>
                       <td
                         className={
@@ -2604,7 +2648,7 @@ export function WarehouseView({
               ) : (
                 <tr>
                   <td
-                    colSpan={permissions.canManage ? 11 : 10}
+                    colSpan={permissions.canManage ? 12 : 11}
                     className="empty-cell"
                   >
                     {items.length
