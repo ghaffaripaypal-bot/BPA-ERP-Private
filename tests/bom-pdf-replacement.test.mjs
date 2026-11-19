@@ -97,7 +97,7 @@ test('the reproducible packaged migration stays publisher-only and ordinary star
  // New publisher SQL is versioned with the host; older SQL remains in Drizzle.
  for(const m of releaseMigrations){
   const packaged=new URL('deployment/node-host/release-migrations/'+m.file,root);
-  copyFileSync(existsSync(packaged)?packaged:new URL('drizzle/'+m.file,root),join(sqlDirectory,m.file));
+  copyFileSync(existsSync(packaged)?packaged:new URL('drizzle/'+(m.source||m.file),root),join(sqlDirectory,m.file));
  }
  assert.equal(buildPdfBomReplacementSql(data),migration);
  assert.equal(readFileSync(new URL('deployment/node-host/release-migrations/0119_bom_pdf_replacement.sql',root),'utf8'),migration);

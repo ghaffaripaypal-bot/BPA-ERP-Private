@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
-const migration=()=>readFileSync('deployment/node-host/release-migrations/0113_handle_box_master.sql','utf8');
+// prepare-liara-release stages this registered SQL from Drizzle, not a checked-in bundle.
+const migration=()=>readFileSync('drizzle/0113_handle_box_master.sql','utf8');
 function fixture(t){const db=new DatabaseSync(':memory:');t.after(()=>db.close());db.exec(readFileSync('drizzle/0034_inventory_catalog_audit_maintenance.sql','utf8').split('--> statement-breakpoint')[0]);return db;}
 test('source-backed Handle box defines count master once without stock or BOM writes',t=>{const db=fixture(t);db.exec(migration());const rows=db.prepare('SELECT * FROM inventory_catalog').all();assert.equal(rows.length,1);assert.equal(rows[0].code,'EP020');assert.equal(rows[0].name,'جعبه هندل استپلر');assert.equal(rows[0].base_unit,'عدد');assert.match(rows[0].description,/2317/);db.exec(migration());assert.deepEqual(db.prepare('SELECT * FROM inventory_catalog').all(),rows);assert.deepEqual(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r=>r.name),['inventory_catalog']);});
 test('existing matching catalog identity and all its metadata remain untouched',t=>{const db=fixture(t);db.prepare("INSERT INTO inventory_catalog(id,code,name,base_unit,description) VALUES(?,?,?,?,?)").run('OLD','EP020','جعبه هندل استپلر','عدد','historical');const before=db.prepare('SELECT * FROM inventory_catalog').all();db.exec(migration());assert.deepEqual(db.prepare('SELECT * FROM inventory_catalog').all(),before);});
