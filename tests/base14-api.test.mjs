@@ -24,6 +24,9 @@ function account(role,index){const id=role==='ممیز جامع سامانه'?'u
  db.database.prepare('INSERT INTO factory_users(id,username,display_name,role_title,is_active) VALUES(?,?,?,?,1)').run(id,id,'Synthetic',role);
  db.database.prepare("INSERT INTO app_sessions(id,user_id,expires_at) VALUES(?,?,datetime('now','+1 day'))").run('SESSION-'+id,id);
  for(const scope of ['payroll','finance'])db.database.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES(?,?,?,1,1,1,1) ON CONFLICT(role_title,view_id) DO UPDATE SET can_view=1,can_record=1,can_edit=1,can_approve=1').run(id+scope,role,scope);
+ // The seeded auditor has admin:system-owner; its required admin parent is
+ // part of the real account baseline, rather than an implicit ID bypass.
+ if(role==='ممیز جامع سامانه')db.database.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES(?,?,?,1,0,0,0) ON CONFLICT(role_title,view_id) DO UPDATE SET can_view=1').run(id+'admin',role,'admin');
  return {id,role,cookie:'bpa_session=SESSION-'+id};}
 const request=(actor,url,body)=>new Request('http://local/api/'+url,{method:body?'POST':'GET',headers:{cookie:actor.cookie,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
 const allow=(actor,scope,action,value=1)=>db.database.prepare("INSERT INTO access_operation_grants VALUES('role',?,?,?,?) ON CONFLICT DO UPDATE SET allowed=excluded.allowed").run(actor.role,scope,action,value);

@@ -201,7 +201,7 @@ test("owner permissions: unavailable personal grants fail closed before business
   assert.equal(f.statements.some(sql => /FROM inventory_items r/i.test(sql)), false);
 });
 
-test("owner permissions: session entry-point defaults do not widen bearer purchase or module reads", async () => {
+test("owner permissions: universal purchase entry does not widen bearer reads or imply module access", async () => {
   const f = await fixture({ scopes: ["purchase:read", "production:read"] });
   configurePermissions(f, `UPDATE factory_users SET id='usr-azizi';
     UPDATE api_access_tokens SET user_id='usr-azizi';
@@ -211,7 +211,9 @@ test("owner permissions: session entry-point defaults do not widen bearer purcha
   const session = await auth.permissionsForUser(user);
   const bearer = await auth.permissionsForUser(user, undefined, true, false);
   for (const view of ["purchase", "module"]) {
-    assert.equal(session.find(row => row.viewId === view).canView, 1, view);
+    // JK4 removed the account-ID module entry shortcut. Purchase remains a
+    // universal session entry; module now needs an explicit role/user grant.
+    assert.equal(session.find(row => row.viewId === view).canView, Number(view === "purchase"), view);
     assert.equal(bearer.find(row => row.viewId === view).canView, 0, view);
   }
   for (const path of ["purchase-requests", "module-records"]) assert.equal((await f.request(path)).status, 403, path);
@@ -226,13 +228,23 @@ test("owner permissions: a missing or inactive token account cannot read with an
   }
 });
 
-test("owner permissions: an audit role on a non-owner remains closed despite role and personal grants", async () => {
-  const f = await fixture();
+test("owner permissions: auditor title alone grants nothing; explicit grants and denials remain scoped", async () => {
+  // JK4's approved role contract gives a second role holder the same explicit
+  // grants. A title by itself and an old account ID never manufacture one.
+  const f = await fixture({ roleView: 0 });
   configurePermissions(f, `UPDATE factory_users SET role_title='ممیز جامع سامانه';
-    UPDATE role_permissions SET role_title='ممیز جامع سامانه';
-    INSERT INTO user_permission_overrides VALUES ('u1','warehouse',1,1,1,1)`);
+    UPDATE role_permissions SET role_title='ممیز جامع سامانه'`);
   assert.equal((await f.request("inventory-items")).status, 403);
   assert.equal(f.statements.some(sql => /FROM inventory_items r/i.test(sql)), false);
+  configurePermissions(f, "UPDATE role_permissions SET can_view=1 WHERE view_id='warehouse'");
+  assert.equal((await f.request("inventory-items")).status, 200);
+  configurePermissions(f, "INSERT INTO user_permission_overrides VALUES ('u1','warehouse',0,0,0,0)");
+  assert.equal((await f.request("inventory-items")).status, 403);
+  configurePermissions(f, "UPDATE user_permission_overrides SET can_view=1");
+  const permitted = await f.request("inventory-items");
+  assert.equal(permitted.status, 200);
+  assert.deepEqual((await permitted.json()).data.map(row => row.id), ["i1"]);
+  assert.equal((await f.request("inventory-items/i2")).status, 404);
 });
 
 test("all planned warehouse and BOM GETs run real SQL and leave the entire database unchanged", async () => {

@@ -13,6 +13,12 @@ const root=new URL('../',import.meta.url),require=createRequire(import.meta.url)
 const draftFile=new URL('app/components/FormDraft.tsx',root);
 const draftCode=ts.transpileModule(readFileSync(draftFile,'utf8'),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText.replace(/from\s+(['"])([^'"]+)\1/g,(_all,_quote,id)=>'from '+JSON.stringify(id.startsWith('.')?new URL(id,draftFile).href:pathToFileURL(require.resolve(id)).href));
 const draftModule='data:text/javascript;base64,'+Buffer.from(draftCode).toString('base64');
+function actualModule(relative){
+ const file=new URL(relative,root);
+ const source=readFileSync(file,'utf8').replace(/^import\s+['"][^'"]+\.css['"];?\s*$/gm,'');
+ const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText.replace(/from\s+(['"])([^'"]+)\1/g,(_all,_quote,id)=>'from '+JSON.stringify(id.startsWith('.')?new URL(id,file).href:pathToFileURL(require.resolve(id)).href));
+ return 'data:text/javascript;base64,'+Buffer.from(code).toString('base64');
+}
 async function components({bomProductId}={}){
  const file=ts.createSourceFile('page.tsx',readAppPageSource(),ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
  const names=['bomQuantityIssue','BomView','ProductionOrdersView','RequestDraftValues','CleanroomRequestsView'];
@@ -21,6 +27,8 @@ async function components({bomProductId}={}){
  const functions=names.map(name=>file.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text===name).getText(file)).join('\n');
  const prefix=`import React,{useState,useMemo,useEffect,useRef,useId} from ${JSON.stringify(new URL('node_modules/react/index.js',root).href)};
  import {DraftForm,useDraftState as actualUseDraftState,useDraftActions,useDraftCommitter} from ${JSON.stringify(draftModule)};
+ import {DiagnosticReference,useDiagnosticError} from ${JSON.stringify(actualModule('app/components/DiagnosticReference.tsx'))};
+ import {usePlanningWorkspace} from ${JSON.stringify(actualModule('app/components/PlanningWorkspace.tsx'))};
  import {markFormCommitted} from ${JSON.stringify(new URL('app/lib/form-draft-events.mjs',root).href)};
  const selectedProductId=${JSON.stringify(bomProductId||'')};
  const useDraftState=(draftId,field,initial)=>actualUseDraftState(draftId,field,draftId==='bom-context'&&field==='productId'&&selectedProductId?selectedProductId:initial);
