@@ -11,6 +11,8 @@ import {canReadMonthlyPlan} from '../app/lib/monthly-plan-policy.mjs';
 import {roleAllowsView} from '../app/lib/role-policy.mjs';
 import {permissionAllows,resolveAccess,monthlyPlanScope} from '../app/lib/access-policy.mjs';
 import {isProductionPlanner,isFactoryManager} from '../app/lib/system-access.mjs';
+import {parsePlanScope} from '../app/lib/report-plan-scope.mjs';
+import {loadManagerProductionDetails,matchesManagerProductionSnapshot} from '../app/lib/manager-overview-data.mjs';
 
 const root=process.cwd();
 function compile(file,source=fs.readFileSync(file,'utf8'),overrides={}){
@@ -80,4 +82,44 @@ test('every limited fixture role keeps monthly access and the managerial home cl
  assert.equal(canReadMonthlyPlan(elevated),false);
  assert.equal(userVisibleViews(elevated).has('plan'),false);
  assert.doesNotMatch(renderDashboard(elevated),/manager-overview/);
+});
+
+test('fixture declaration sources reconcile monthly and lifetime output after month or product filtering, including a year boundary',async()=>{
+ let fixture;
+ try{
+  globalThis.window={location:{search:''}};
+  fixture=compile(path.join(root,'tests/fixtures/manager-suite-data.ts'));
+ }finally{delete globalThis.window;}
+ const fetcher=async url=>fixture.managerSuiteResponse(new URL(url,'https://fixture.invalid'),'SAMPLE-MANAGER');
+ for(const period of ['1405/08','1405/07','1405/01']){
+  for(const productId of ['', 'SAMPLE-PRODUCT-A','SAMPLE-PRODUCT-B']){
+   const scope=parsePlanScope(new URLSearchParams({period,product_id:productId}));
+   const report=await (await fetcher('/api/production-kpis?'+new URLSearchParams({period,product_id:productId}))).json();
+   const total={produced:0,produced_in_period:0};
+   for(const plan of report.plans){
+    const details=await loadManagerProductionDetails(fetcher,{period,productId,planId:plan.id});
+    assert.deepEqual(new Set(details.records.map(record=>record.id)),new Set(plan.declaration_ids));
+    const lifetime=details.records.reduce((sum,record)=>sum+record.produced,0);
+    const monthly=details.records.filter(record=>record.workDate>=scope.start&&record.workDate<scope.end_exclusive).reduce((sum,record)=>sum+record.produced,0);
+    assert.equal(lifetime,plan.produced,plan.id+' lifetime');
+    assert.equal(monthly,plan.produced_in_period,plan.id+' selected month');
+    assert.ok(details.records.every(record=>record.accepted+record.repaired===record.produced));
+    assert.equal(matchesManagerProductionSnapshot({id:plan.id,productId:plan.product_id,period,target:plan.target,produced:lifetime,producedInPeriod:monthly,declarationIds:plan.declaration_ids},details),true);
+    if(plan.id==='SAMPLE-PLAN-A'){
+     assert.equal(monthly,640);
+     assert.equal(lifetime,760);
+     assert.equal(details.records.length,2);
+     assert.equal(details.records.find(record=>record.workDate<scope.start).produced,120);
+    }
+    total.produced+=lifetime;total.produced_in_period+=monthly;
+   }
+   assert.equal(total.produced,report.produced);
+   assert.equal(total.produced_in_period,report.produced_in_period);
+  }
+ }
+ fixture.setManagerSuiteScenario('empty');
+ const empty=await (await fetcher('/api/production-kpis?period=1405%2F08')).json();
+ assert.deepEqual(empty.plans,[]);
+ assert.equal(empty.produced,0);
+ assert.equal(empty.produced_in_period,0);
 });

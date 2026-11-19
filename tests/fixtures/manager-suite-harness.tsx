@@ -8,7 +8,7 @@ import '../../app/globals.css';
 import '../../app/release-theme.css';
 import '../../app/appearance.css';
 
-let actor=roles.manager,offline=false,theme='light',writeRequests=0;
+let actor=roles.manager,offline=false,theme='light',mockWriteRequests=0;
 const currentUser=()=>managerSuiteUser(actor);
 const purchaseRecord=(index:number,status='pending')=>({id:'P-'+index,requestNo:'DRK-LOCAL-'+index,status,subject:'قطعهٔ نمونهٔ محلی '+index,warehouseId:'W',supplierName:'تأمین‌کنندهٔ نمونه',priority:'normal',items:[{itemName:'قطعهٔ محلی',unit:'عدد',quantity:5}],notes:'',attachmentUrl:'',requestedByUserId:'LOCAL',requestedByName:'ثبت‌کنندهٔ محلی',approvedByName:'',approvedAt:'',purchasedByName:'',purchasedAt:'',receivedByName:'',receivedAt:'',rejectionReason:'',createdAt:'2026-10-02 08:00:00'});
 const allPurchases=()=>Array.from({length:26},(_,index)=>purchaseRecord(index,actor===roles.purchase?(index%2?'purchasing':'approved'):actor===roles.receiver?'purchased':'pending'));
@@ -36,7 +36,7 @@ function workbench(url:URL) {
 window.fetch=async(input,options)=>{
   const url=new URL(typeof input==='string'?input:input instanceof Request?input.url:String(input),location.origin);
   if(url.origin!==location.origin)throw Error('این پیش‌نمایش به سایت اصلی درخواست نمی‌فرستد.');
-  const method=options?.method||'GET';if(method!=='GET')writeRequests++;
+  const method=options?.method||'GET';if(method!=='GET')mockWriteRequests++;
   if(actor===roles.manager&&managerSuiteScenario==='loading'&&['/api/production-kpis','/api/material-needs','/api/manager-overview','/api/workbench'].includes(url.pathname))return new Promise<Response>((_resolve,reject)=>{options?.signal?.addEventListener('abort',()=>reject(options.signal?.reason),{once:true});});
   const response=(data:unknown,status=200)=>Promise.resolve(new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}}));
   const suite=managerSuiteResponse(url,actor.id);if(suite&&actor===roles.manager)return Promise.resolve(suite);
@@ -59,6 +59,6 @@ window.fetch=async(input,options)=>{
 function ScenarioControls({onChange}:{onChange:()=>void}){return <label style={{display:'flex',alignItems:'center',gap:12,padding:'10px 18px',background:'#fff0e5',color:'#19283e',fontSize:13}}>همهٔ داده‌ها و نام‌ها نمونه‌اند · حالت دریافت<select defaultValue={managerSuiteScenario} onChange={event=>{setManagerSuiteScenario(event.target.value);onChange();}}>{[['normal','عادی'],['partial','دادهٔ ناقص'],['empty','موفق و خالی'],['error','خطای دریافت'],['loading','بارگذاری']].map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>;}
 function Fixture(){
   const [role,setRole]=useState('manager'),[token,setToken]=useState(0),[dark,setDark]=useState(false),[failed,setFailed]=useState(false);
-  return <><ScenarioControls onChange={()=>setToken(value=>value+1)}/><div className="fixture-controls" style={{position:'relative',zIndex:400,background:'#fff',color:'#253d4b',padding:'8px 14px',display:'flex',gap:12,alignItems:'center',flexWrap:'wrap',fontSize:12}}><label>نقش آزمون محلی <select value={role} onChange={event=>{actor=roles[event.target.value];setRole(event.target.value);history.replaceState({},'',location.pathname);setToken(value=>value+1);}}>{Object.entries(roles).map(([id,role])=><option key={id} value={id}>{role.roleTitle}</option>)}</select></label><button type="button" onClick={()=>{theme=dark?'light':'dark';setDark(!dark);document.documentElement.dataset.bpaTheme=theme;}}>حالت {dark?'روشن':'تاریک'}</button><button type="button" onClick={()=>{offline=!offline;setFailed(offline);}}>اتصال {failed?'وصل':'قطع'} شود</button><span>پیش‌نمایش محلی؛ نوشتن واقعی صفر · <output data-testid="fixture-writes">{writeRequests}</output></span></div><Home key={role+':'+token}/></>;
+  return <><ScenarioControls onChange={()=>setToken(value=>value+1)}/><div className="fixture-controls" style={{position:'relative',zIndex:400,background:'#fff',color:'#253d4b',padding:'8px 14px',display:'flex',gap:12,alignItems:'center',flexWrap:'wrap',fontSize:12}}><label>نقش آزمون محلی <select value={role} onChange={event=>{actor=roles[event.target.value];setRole(event.target.value);history.replaceState({},'',location.pathname);setToken(value=>value+1);}}>{Object.entries(roles).map(([id,role])=><option key={id} value={id}>{role.roleTitle}</option>)}</select></label><button type="button" onClick={()=>{theme=dark?'light':'dark';setDark(!dark);document.documentElement.dataset.bpaTheme=theme;}}>حالت {dark?'روشن':'تاریک'}</button><button type="button" onClick={()=>{offline=!offline;setFailed(offline);}}>اتصال {failed?'وصل':'قطع'} شود</button><span>نوشتن واقعی صفر · درخواست غیرخواندنی شبیه‌سازی‌شده، شامل ثبت فعالیت: <output data-testid="fixture-writes" data-request-kind="mock-only">{mockWriteRequests}</output></span></div><Home key={role+':'+token}/></>;
 }
 createRoot(document.getElementById('root')!).render(<Fixture/>);
