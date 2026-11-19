@@ -4,8 +4,57 @@ import {dispatchManagerPublication,verifyManagerPublication,readBoundLock,releas
 import {createManagerPublicationOps} from '../scripts/publish-manager-overview-operations.mjs';
 import {verifyManagerArchive} from '../scripts/publish-manager-overview-archive.mjs';
 import {createRequire} from 'node:module';
+import {assertReleaseCounts,assertReleaseGate,releaseSkipInventorySha256} from '../scripts/publish-manager-overview.mjs';
 const intent={mode:'publication',publishable:true,version:'0.41.31'},id='a'.repeat(64),h=sha256('sample');
 const runtime=()=>({schemaSha256:h,migrations:['0150'],fingerprints:{inventory_items:{rows:1,sha256:h}}});
+const completeCounts=()=>({tests:3,pass:3,fail:0,skipped:0,cancelled:0,todo:0});
+test('actual release count guard accepts complete numeric counts and rejects incomplete outcomes',()=>{
+ assert.equal(assertReleaseCounts(completeCounts()),true);
+ assert.equal(assertReleaseCounts({...completeCounts(),tests:1,pass:1}),true);
+ for(const counts of [undefined,null,{}, {tests:0,pass:0,fail:0,skipped:0,cancelled:0},{...completeCounts(),pass:2},{...completeCounts(),fail:1},{...completeCounts(),skipped:1},{...completeCounts(),cancelled:1}])assert.throws(()=>assertReleaseCounts(counts),/INCOMPLETE_RELEASE_GATE/);
+});
+for(const key of ['tests','pass','fail','skipped','cancelled','todo']){
+ test('actual release count guard requires '+key,()=>{const counts=completeCounts();delete counts[key];assert.throws(()=>assertReleaseCounts(counts),/INCOMPLETE_RELEASE_GATE/);});
+ for(const[label,value]of [['undefined',undefined],['null',null],['string','3'],['NaN',NaN],['Infinity',Infinity],['negative Infinity',-Infinity],['negative',-1],['fraction',0.5],['unsafe integer',Number.MAX_SAFE_INTEGER+1],['boolean',true]])test('actual release count guard rejects '+key+' '+label,()=>assert.throws(()=>assertReleaseCounts({...completeCounts(),[key]:value}),/INCOMPLETE_RELEASE_GATE/));
+}
+test('actual release count guard rejects matching nonnumeric counts',()=>assert.throws(()=>assertReleaseCounts({tests:'invalid',pass:'invalid',fail:0,skipped:0,cancelled:0}),/INCOMPLETE_RELEASE_GATE/));
+const countLog=r=>`ℹ tests ${r.tests}\nℹ suites 0\nℹ pass ${r.pass}\nℹ fail ${r.fail}\nℹ cancelled ${r.cancelled}\nℹ skipped ${r.skipped}\nℹ todo ${r.todo}\nℹ duration_ms 12.3\n`;
+async function pinnedSkipFixture(){
+ const root=new URL('../',import.meta.url),inventoryBytes=await fs.readFile(new URL('review/home-reports/ada-final-skip-inventory.json',root)),inventory=JSON.parse(inventoryBytes);
+ const sample=await fs.readFile(new URL('review/home-reports/ada-final-skip-format-probe.utf8.log',root),'utf8'),realLines=new Map(sample.split(/\r?\n/).filter(line=>line.startsWith('﹣ ')).map(line=>[line.match(/^﹣ (.+) \([\d.]+ms\)/)[1],line]));
+ const records=inventory.expectedSkips.map(item=>({title:item.title,file:item.file,reason:item.reason,logLine:realLines.get(item.title)||`﹣ ${item.title} (0.1ms) # ${item.reason||'SKIP'}`})).sort((a,b)=>a.file.localeCompare(b.file)||a.title.localeCompare(b.title));
+ const release={tests:28,pass:1,fail:0,skipped:27,cancelled:0,todo:0,conditionalSkips:records,skipInventorySha256:releaseSkipInventorySha256,skipEvidenceBaseline:identity.baselineCommit};
+ return {release,options:{inventoryBytes,logBytes:Buffer.from(records.map(item=>item.logLine).join('\n')+'\n'+countLog(release))}};
+}
+test('actual CLI gate requires its six numeric counts to match the final raw Node24 summary',async()=>{
+ const release=completeCounts(),options={logBytes:Buffer.from(countLog(release))};assert.equal(await assertReleaseGate(release,options),true);
+ for(const logBytes of [undefined,Buffer.from('no summary'),Buffer.from(countLog({...release,tests:4,pass:4})),Buffer.from(countLog(release).replace('ℹ todo 0\n',''))])await assert.rejects(assertReleaseGate(release,{logBytes}),/RAW_LOG|RAW_SUMMARY/);
+ await assert.rejects(assertReleaseGate({...release,todo:1},options),/INCOMPLETE_RELEASE_GATE/);
+ await assert.rejects(assertReleaseGate(release,{logBytes:Buffer.from('﹣ arbitrary (0.1ms) # SKIP\n'+countLog(release))}),/UNEXPECTED_CONDITIONAL_SKIP/);
+});
+test('only the pinned27 unchanged private-copy skips pass actual source/dependency/condition checks',async()=>{
+ const {release,options}=await pinnedSkipFixture();assert.equal(sha256(options.inventoryBytes),releaseSkipInventorySha256);assert.equal(await assertReleaseGate(release,options),true);
+ const utf16=Buffer.concat([Buffer.from([255,254]),Buffer.from(options.logBytes.toString(),'utf16le')]);assert.equal(await assertReleaseGate(release,{...options,logBytes:utf16}),true);
+});
+for(const [label,mutate]of [
+ ['unknown skip',(r,o)=>{o.logBytes=Buffer.from(o.logBytes.toString()+'﹣ unapproved new case (0.1ms) # SKIP\n');}],
+ ['missing skip',(r,o)=>{o.logBytes=Buffer.from(o.logBytes.toString().split('\n').slice(1).join('\n'));}],
+ ['duplicate skip',(r,o)=>{o.logBytes=Buffer.from(r.conditionalSkips[0].logLine+'\n'+o.logBytes.toString());}],
+ ['changed reason',(r,o)=>{o.logBytes=Buffer.from(o.logBytes.toString().replace(/ # [^\n]+/,' # altered reason'));}],
+ ['receipt mismatch',r=>{r.conditionalSkips[0].file='tests/other.test.mjs';}],
+ ['extra proof field',r=>{r.conditionalSkips[0].invented=true;}],
+ ['wrong inventory digest',r=>{r.skipInventorySha256=sha256('changed');}],
+ ['wrong baseline',r=>{r.skipEvidenceBaseline='a'.repeat(40);}],
+ ['inventory bytes',(r,o)=>{o.inventoryBytes=Buffer.concat([o.inventoryBytes,Buffer.from('\n')]);}],
+ ['current source',(r,o)=>{o.readSource=async()=>Buffer.from('changed');}],
+ ['baseline source',(r,o)=>{o.readSource=async(file,baseline)=>baseline?Buffer.from('changed'):fs.readFile(new URL('../'+file,import.meta.url));}],
+ ['resource condition',(r,o)=>{o.exists=async()=>true;}],
+ ['raw count mismatch',r=>{r.tests=29;r.pass=2;}],
+])test('actual pinned skip gate rejects '+label,async()=>{const {release,options}=await pinnedSkipFixture();mutate(release,options);await assert.rejects(assertReleaseGate(release,options));});
+test('actual gate cannot accept a count-only or partially approved skip receipt',async()=>{
+ for(const skipped of [1,26,28])await assert.rejects(assertReleaseGate({...completeCounts(),tests:3+skipped,skipped},{logBytes:Buffer.from('unused')}),/INCOMPLETE_RELEASE_GATE/);
+ const {release,options}=await pinnedSkipFixture();delete release.conditionalSkips;await assert.rejects(assertReleaseGate(release,options),/EXACT_SKIP_RECORDS/);
+});
 function mock(){const calls=[],records=new Map();return {calls,records,ops:{frozen:async()=>calls.push('frozen'),preflight:async p=>calls.push(p.ownedLock?'owned-preflight':'preflight'),once:async(n,v)=>{if(records.has(n))throw Error('EEXIST');records.set(n,v);calls.push(n);},read:async n=>records.get(n),runtime:async n=>{calls.push('runtime-'+n);return runtime();},acquireLocks:async()=>{calls.push('locks');return {local:h,remote:h};},upload:async()=>{calls.push('upload');return {sourceID:'source-one'};},dispatch:async()=>{calls.push('POST');return {releaseId:'release-one',state:'SUBMITTED'};},exactRelease:async()=>({state:'READY',releaseId:'release-one'}),ownedLocks:async()=>calls.push('owned-locks'),assets:async()=>{calls.push('assets');return {verified:true};},receipt:async()=>{calls.push('receipt');return {id,verified:true,sha256:h};},releaseLocks:async()=>{calls.push('unlock');return {localAbsent:true,remoteAbsent:true};}}};}
 async function dispatched(){const m=mock();await dispatchManagerPublication({intent,id,ops:m.ops});return m;}
 test('publication state machine dispatches once and verifies receipt before releasing owned locks',async()=>{const m=await dispatched();assert.deepEqual(m.calls.slice(0,8),['frozen','preflight','dispatch-started','runtime-baseline','locks','before-dispatch','upload','source-upload']);assert.ok(m.calls.indexOf('owned-preflight')>m.calls.indexOf('upload'));const r=await verifyManagerPublication({intent,id,ops:m.ops});assert.equal(r.verified,true);assert.ok(m.calls.indexOf('receipt')<m.calls.indexOf('unlock'));assert.equal(m.calls.filter(n=>n==='POST').length,1);});

@@ -40,10 +40,52 @@ async function backupProof(dir,{fresh=true}={}){
  if(snapshot.restored!==true||snapshot.localChecks?.integrity!=='ok'||snapshot.localChecks?.foreignKeyViolations!==0)throw Error('INDEPENDENT_SNAPSHOT_RESTORE_READBACK');return {daily,snapshot};
 }
 function localEvidencePath(relative){if(typeof relative!=='string'||!/^review\/home-reports\/[A-Za-z0-9._/-]+$/.test(relative)||relative.split('/').includes('..'))throw Error('EVIDENCE_PATH');return path.join(root,relative);}
+export const releaseSkipInventorySha256='0c3a2d7f5b46037dfe3a58ee1116b1100b66048eabda6b32c3b01c69735a7d57';
+export function assertReleaseCounts(release,{approvedSkipped=0}={}){
+ const fields=['tests','pass','fail','skipped','cancelled','todo'];
+ if(!release||fields.some(key=>!Number.isSafeInteger(release[key])||release[key]<0)||release.tests<=0||release.pass<=0||release.pass+release.skipped!==release.tests||release.fail!==0||release.skipped!==approvedSkipped||release.cancelled!==0||release.todo!==0)throw Error('INCOMPLETE_RELEASE_GATE');
+ return true;
+}
+// Only these 27 unchanged, unavailable private-copy cases may be conditional.
+// The pinned local review file is never packaged or treated as a passing test.
+export async function assertReleaseGate(release,{logBytes,inventoryBytes,readSource,exists}={}){
+ assertReleaseCounts(release,{approvedSkipped:release?.skipped===27?27:0});
+ if(!Buffer.isBuffer(logBytes))throw Error('RELEASE_RAW_LOG_REQUIRED');
+ const log=logBytes.toString(logBytes[0]===255&&logBytes[1]===254?'utf16le':'utf8').replace(/^\uFEFF/,'');
+ const summaries=[...log.matchAll(/^ℹ tests (\d+)\r?\nℹ suites \d+\r?\nℹ pass (\d+)\r?\nℹ fail (\d+)\r?\nℹ cancelled (\d+)\r?\nℹ skipped (\d+)\r?\nℹ todo (\d+)\r?\nℹ duration_ms [\d.]+/gm)],summary=summaries.at(-1);
+ if(!summary||['tests','pass','fail','cancelled','skipped','todo'].some((key,i)=>release[key]!==Number(summary[i+1])))throw Error('RELEASE_RAW_SUMMARY_MISMATCH');
+ const skipLines=log.split(/\r?\n/).filter(line=>line.startsWith('﹣'));
+ if(release.skipped===0){if(skipLines.length||release.conditionalSkips?.length)throw Error('UNEXPECTED_CONDITIONAL_SKIP');return true;}
+ if(release.skipInventorySha256!==releaseSkipInventorySha256||release.skipEvidenceBaseline!==identity.baselineCommit)throw Error('PINNED_SKIP_INVENTORY_REQUIRED');
+ const bytes=inventoryBytes??await fs.readFile(path.join(evidence,'ada-final-skip-inventory.json'));
+ if(sha256(bytes)!==releaseSkipInventorySha256)throw Error('PINNED_SKIP_INVENTORY_CHANGED');
+ const inventory=JSON.parse(bytes),expected=inventory.expectedSkips;
+ if(inventory.baseline!==identity.baselineCommit||inventory.noTestChanges!==true||inventory.forcedPortableEnvironment!==false||!Array.isArray(expected)||expected.length!==27||new Set(expected.map(item=>item.title)).size!==27)throw Error('SKIP_BASELINE_PROOF');
+ if(['BPA_STATS_PORTABLE_FIXTURE','BPA_MODULE_BOOTSTRAP_SOURCE','BPA_MODULE_FIX_SOURCE','BPA_PURCHASE_CUSTODY_SOURCE'].some(key=>Boolean(process.env[key])))throw Error('FORCED_SKIP_ENVIRONMENT');
+ const byTitle=new Map(expected.map(item=>[item.title,item])),seen=new Set(),actual=[];
+ for(const line of skipLines){
+  const match=line.match(/^﹣ (.+) \((\d+(?:\.\d+)?)ms\) # (.*)$/),item=match&&byTitle.get(match[1]);
+  if(!item||match[3]!==String(item.reason||'SKIP')||seen.has(item.title))throw Error('UNKNOWN_DUPLICATE_OR_CHANGED_SKIP');
+  seen.add(item.title);actual.push({title:item.title,file:item.file,reason:item.reason,logLine:line});
+ }
+ const order=(a,b)=>a.file.localeCompare(b.file)||a.title.localeCompare(b.title);actual.sort(order);
+ if(actual.length!==27||!Array.isArray(release.conditionalSkips)||release.conditionalSkips.length!==27||actual.some((item,i)=>{const claimed=release.conditionalSkips[i];return !claimed||Object.keys(claimed).sort().join(',')!=='file,logLine,reason,title'||Object.keys(item).some(key=>claimed[key]!==item[key]);}))throw Error('EXACT_SKIP_RECORDS_REQUIRED');
+ const read=readSource??(async(file,baseline)=>baseline?execFileSync('git',['show',identity.baselineCommit+':'+file],{cwd:root,windowsHide:true}):fs.readFile(path.join(root,file)));
+ const available=exists??(async file=>{try{await fs.access(path.join(root,file));return true;}catch(error){if(error.code==='ENOENT')return false;throw error;}}),checked=new Set(),resources=new Set();
+ for(const item of expected){
+  if(item.sameAsBaseline!==true||!item.conditionSource||item.sourceSha256!==item.baselineSha256||!Array.isArray(item.dependencies)||!Array.isArray(item.availability)||!item.availability.some(resource=>resource.exists===false))throw Error('SKIP_BASELINE_PROOF');
+  for(const proof of [{file:item.file,sourceSha256:item.sourceSha256,baselineSha256:item.baselineSha256,sameAsBaseline:item.sameAsBaseline},...item.dependencies]){
+   if(proof.sameAsBaseline!==true||proof.sourceSha256!==proof.baselineSha256)throw Error('SKIP_SOURCE_DRIFT');
+   if(!checked.has(proof.file)){const current=await read(proof.file,false),baseline=await read(proof.file,true);if(sha256(current)!==proof.sourceSha256||sha256(baseline)!==proof.baselineSha256)throw Error('SKIP_SOURCE_DRIFT');checked.add(proof.file);}
+  }
+  for(const resource of item.availability)if(!resources.has(resource.path)){if(await available(resource.path)!==resource.exists)throw Error('SKIP_CONDITION_CHANGED');resources.add(resource.path);}
+ }
+ return true;
+}
 async function readEvidence(recipe,source,artifactSha256){
- const receipts={};for(const kind of ['build','typecheck','release','browser']){const ref=recipe.evidence?.[kind];if(!ref||!/^[a-f0-9]{64}$/.test(ref.sha256))throw Error('EVIDENCE_REFERENCE_REQUIRED');const f=localEvidencePath(ref.path),bytes=await fs.readFile(f);if(sha256(bytes)!==ref.sha256)throw Error('REVIEW_EVIDENCE_CHANGED');const r=JSON.parse(bytes);if(sha256(await fs.readFile(localEvidencePath(r.log)))!==r.logSha256)throw Error('EVIDENCE_LOG_CHANGED');if(kind==='browser')for(const picture of r.screenshots??[]){if(!/\.(?:png|jpg|jpeg)$/.test(picture.path??'')||sha256(await fs.readFile(localEvidencePath(picture.path)))!==picture.sha256)throw Error('BROWSER_SCREENSHOT_CHANGED');}receipts[kind]=r;}
+ const receipts={};let releaseLog;for(const kind of ['build','typecheck','release','browser']){const ref=recipe.evidence?.[kind];if(!ref||!/^[a-f0-9]{64}$/.test(ref.sha256))throw Error('EVIDENCE_REFERENCE_REQUIRED');const f=localEvidencePath(ref.path),bytes=await fs.readFile(f);if(sha256(bytes)!==ref.sha256)throw Error('REVIEW_EVIDENCE_CHANGED');const r=JSON.parse(bytes),log=await fs.readFile(localEvidencePath(r.log));if(sha256(log)!==r.logSha256)throw Error('EVIDENCE_LOG_CHANGED');if(kind==='release')releaseLog=log;if(kind==='browser')for(const picture of r.screenshots??[]){if(!/\.(?:png|jpg|jpeg)$/.test(picture.path??'')||sha256(await fs.readFile(localEvidencePath(picture.path)))!==picture.sha256)throw Error('BROWSER_SCREENSHOT_CHANGED');}receipts[kind]=r;}
  assertEvidence({receipts,commit:source.commit,runtimeSourceHashes:source.runtimeSourceHashes,artifactSha256});
- if(receipts.release.tests<=0||receipts.release.pass!==receipts.release.tests||receipts.release.fail!==0||receipts.release.skipped!==0)throw Error('INCOMPLETE_RELEASE_GATE');
+ await assertReleaseGate(receipts.release,{logBytes:releaseLog});
  const dist=await manifest(path.join(root,'dist/client'));if(receipts.build.distManifestSha256!==sha256(JSON.stringify(dist)))throw Error('BUILD_DIST_BINDING');return receipts;
 }
 async function validateRecipe(recipe,source){
@@ -79,6 +121,7 @@ async function frozen(directory,id,{requireFreshBackups=true}={}){
  else{if(recipe.backupWaiver!==undefined||recipe.backupDirectory!==intent.backupDirectory)throw Error('INTENT_BACKUP_WAIVER_CHANGED');const {backup:b}=await resolveBackupAuthorization(recipe,dir=>backupProof(dir,{fresh:requireFreshBackups}));if(b.daily.sha256!==intent.backup.dailySha256||b.snapshot.sha256!==intent.backup.snapshotSha256)throw Error('INTENT_BACKUP_CHANGED');}return intent;
 }
 async function execute(command,directory,id){const intent=await frozen(directory,id,{requireFreshBackups:command==='dispatch'}),helpers=await helper(),ops=createManagerPublicationOps({directory,intent,id,helpers,frozen:opts=>frozen(directory,id,opts),baselineProof});if(command==='dispatch')return dispatchManagerPublication({intent,id,ops});return verifyManagerPublication({intent,id,ops});}
+if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1])).href){
 const [command,arg,id]=process.argv.slice(2);
 try{
  if(command==='candidate'&&!arg&&!id)await prepare('candidate');
@@ -87,3 +130,4 @@ try{
  else if(['dispatch','verify'].includes(command)&&arg&&/^[a-f0-9]{64}$/.test(id??''))console.log(JSON.stringify(await execute(command,path.resolve(arg),id)));
  else throw Error('USAGE_CANDIDATE_OR_PREPARE_RECIPE_OR_DISPATCH_REVIEWED_DIRECTORY_ID_OR_VERIFY_DIRECTORY_ID');
 }catch(e){console.error(JSON.stringify({failed:true,error:/^[A-Z][A-Z0-9_]+$/.test(e.message)?e.message:'MANAGER_PUBLICATION_FAILED',rawErrorSuppressed:true,dispatchStateMayBeUncertain:command==='dispatch',automaticRetry:false}));process.exitCode=1;}
+}
