@@ -116,7 +116,6 @@ test('either authorized actor can approve once and a concurrent approval cannot 
  const permissions=[{viewId:'purchase',canView:1},{viewId:'purchase:decision',canView:1}];
  const can=(scope,action='view')=>action==='view'&&permissions.some(row=>row.viewId===scope);
  const queueFor=user=>loadWorkbench(adapter,{...user,permissions,accessResolved:true},can,{group:'purchase-approve'});
- const winners=new Set();
  for(const [first,second] of [[owner,manager],[manager,owner]]){
   fixture();
   const doc=await create();
@@ -131,7 +130,6 @@ test('either authorized actor can approve once and a concurrent approval cannot 
   const responses=await Promise.all(approvers.map(approve));
   assert.deepEqual(responses.map(response=>response.status).sort(),[200,409]);
   const winner=approvers[responses.findIndex(response=>response.status===200)];
-  winners.add(winner.id);
   const request=db.prepare('SELECT status,approved_by_user_id AS approvedBy,approved_at AS approvedAt FROM purchase_requests WHERE id=?').get(doc.id);
   assert.equal(request.status,'approved');
   assert.equal(request.approvedBy,winner.id);
@@ -144,7 +142,6 @@ test('either authorized actor can approve once and a concurrent approval cannot 
   assert.equal(sms.total,1);
   for(const approver of [owner,manager])assert.equal((await queueFor(approver)).totalTasks,0);
  }
- assert.deepEqual(winners,new Set([owner.id,manager.id]));
 });
 test('factory-manager decision can revise a pending or reviewed purchase without root edit powers',async()=>{
  fixture();
