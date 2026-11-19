@@ -96,6 +96,29 @@ function enumerateJalaliRange(startValue: string, endValue: string) {
   return result.length <= 366 ? result : [];
 }
 
+type LeaveDecisionRow = {
+  id:string;
+  personnelId:string;
+  personnelName:string;
+  leaveType:string;
+  leaveCategory:string;
+  leaveDate:string;
+  leaveEndDate:string;
+  durationDays:number;
+  coveredDates:string;
+  startTime:string;
+  endTime:string;
+  minutes:number;
+  notes:string;
+  status:string;
+  createdByName:string;
+  createdAt:string;
+  createdByUserId:string;
+  supervisorUserId:string;
+  rejectionReason:string;
+  hasSupervisor:number;
+};
+
 function leaveOverlap(leave:{id:string;personnelId:string;leaveType:string;leaveDate:string;leaveEndDate:string;startTime:string;endTime:string}) {
   const {id,personnelId,leaveType,leaveDate,leaveEndDate,startTime,endTime}=leave;
   return {sql:`personnel_id=? AND status='registered' AND id!=? AND
@@ -341,7 +364,9 @@ async function responseLeaveData(d1: D1Database, access: Awaited<ReturnType<type
   const visibleLeaves=leaves.results.flatMap(row=>{
     const canReview=canReviewLeave(review,user.id,row);
     if(!visible.has(row.id)&&!canReview)return [];
-    const {supervisorUserId:_,createdByUserId:__,...safe}=row;
+    const safe={...row};
+    delete safe.supervisorUserId;
+    delete safe.createdByUserId;
     return [{...safe,canReview,revision:leaveRevision(row)}];
   });
   return {...scoped,leaves:visibleLeaves,
@@ -478,7 +503,7 @@ export async function POST(request: Request) {
         leave_type as leaveType,leave_category as leaveCategory,leave_date as leaveDate,COALESCE(NULLIF(leave_end_date,''),leave_date) as leaveEndDate,
         duration_days as durationDays,covered_dates as coveredDates,start_time as startTime,end_time as endTime,minutes,notes,status,
         created_by_name as createdByName,created_at as createdAt,created_by_user_id as createdByUserId,${leaveApprovalFields}
-        FROM personnel_leaves WHERE id=?`).bind(id).first<any>();
+        FROM personnel_leaves WHERE id=?`).bind(id).first<LeaveDecisionRow>();
       if(reviewing){
         if(!before)return Response.json({error:"دسترسی بررسی این درخواست فعال نیست."},{status:403});
         if((canAccessLeavePerson(access,before.personnelId)||canAccessLeavePerson(access.write,before.personnelId))&&
@@ -488,7 +513,7 @@ export async function POST(request: Request) {
       if(action!=="save-leave"&&!before)return Response.json({error:"سابقه مرخصی پیدا نشد."},{status:404});
       if(before&&(!["registered",...leavePending].includes(before.status)||text(payload,"expectedRevision")!==leaveRevision(before)))throw Error("LEAVE_CONFLICT");
       const scopeIds=[...new Set([before?.personnelId,action!=="cancel-leave"?text(payload,"personnelId"):""].filter(Boolean))];
-      const statements: D1PreparedStatement[]=reviewing?[leaveReviewAuthorityFence(d1,user,before)]:scopeIds.map(personnelId=>leaveRegistrationFence(d1,user,access.write,personnelId,personnelId===before?.personnelId));
+      const statements: D1PreparedStatement[]=reviewing&&before?[leaveReviewAuthorityFence(d1,user,before)]:scopeIds.map(personnelId=>leaveRegistrationFence(d1,user,access.write,personnelId,personnelId===before?.personnelId));
       if(before)statements.push(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM personnel_leaves WHERE id=?
         AND personnel_id=? AND personnel_name=? AND leave_type=? AND leave_category=? AND leave_date=?
         AND COALESCE(NULLIF(leave_end_date,''),leave_date)=? AND duration_days=? AND covered_dates=?
@@ -496,7 +521,7 @@ export async function POST(request: Request) {
         .bind(id,before.personnelId,before.personnelName,before.leaveType,before.leaveCategory,before.leaveDate,before.leaveEndDate,
           before.durationDays,before.coveredDates,before.startTime,before.endTime,before.minutes,before.notes,before.status));
       let after: Record<string,unknown>;
-      if(reviewing){
+      if(reviewing&&before){
         const reject=action==="reject-leave",reason=text(payload,"reason");
         if(reject&&(!reason||reason.length>500))return Response.json({error:"دلیل رد درخواست را تا ۵۰۰ نویسه وارد کنید."},{status:400});
         const status=reject?"rejected":before.status==="pending_supervisor"?"pending_manager":"registered";

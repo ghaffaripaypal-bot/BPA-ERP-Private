@@ -7,6 +7,6 @@ export function reportPenaltyFence(db:any,personnelId:string,period:string,amoun
 export function reportPenaltyData(db:any):Promise<any[]>;
 export function postDailyReportPenalties(db:any,now?:Date):Promise<any>;
 export function penaltyJalaliDate(date:string):string;
-export function approvedReportLeaveAvailable(db:any):Promise<boolean>;
+export function approvedReportLeaveAvailable(db:D1Database):Promise<boolean>;
 export function approvedReportLeaveSql(personnel:string,date:string):string;
-export function prepareLeavePenaltyRelief(db:any,leave:Record<string,unknown>,now?:Date):Promise<any[]>;
+export function prepareLeavePenaltyRelief(db:D1Database,leave:Record<string,unknown>,now?:Date):Promise<D1PreparedStatement[]>;

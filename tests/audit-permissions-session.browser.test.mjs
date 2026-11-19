@@ -16,9 +16,9 @@ test('approval and leave controls follow capability and login explains the real 
   }
   await page.goto(server.url+'/tests/fixtures/payroll-leave.html?leaveOnly&readonly',{waitUntil:'networkidle'});
   await page.locator('#payroll-leave-form').waitFor();
-  assert.equal(await page.getByRole('button',{name:'ثبت مرخصی',exact:true,includeHidden:true}).count(),0);
+  assert.equal(await page.getByRole('button',{name:'ارسال درخواست مرخصی',exact:true,includeHidden:true}).count(),0);
   await page.goto(server.url+'/tests/fixtures/payroll-leave.html?leaveOnly',{waitUntil:'networkidle'});
-  assert.equal(await page.getByRole('button',{name:'ثبت مرخصی',exact:true}).count(),1);
+  assert.equal(await page.getByRole('button',{name:'ارسال درخواست مرخصی',exact:true}).count(),1);
   await page.goto(server.url+'/tests/fixtures/release-02220-auth.html',{waitUntil:'networkidle'});
   assert.match(await page.locator('.login-card').innerText(),/سه ساعت بی‌فعالیتی/);
   await page.goto(server.url+'/tests/fixtures/active-sessions.html',{waitUntil:'networkidle'});

@@ -1672,7 +1672,7 @@ test('opening and audit roll back together and concurrent updates cannot overwri
  assert.notEqual((await post(api,payload)).status,200);assert.equal(db.prepare('SELECT used_days FROM personnel_leave_openings').get().used_days,12);
 });
 
-test('payroll saves all leave categories, preserves monthly annual consumption and denies view-only writes',async()=>{
+test('payroll accepts all leave categories with no consumption until approval and denies view-only writes',async()=>{
  setup();user.id='usr-milad-zamani';db.exec("INSERT INTO personnel(id,personnel_no,full_name) VALUES('PS-TEST','PS-TEST','پرسنل آزمایشی')");const api=await route('payroll');
  const payload={action:'save-leave',personnelId:'PS-TEST',leaveType:'daily',leaveDate:'1405/07/01',leaveEndDate:'1405/07/01'};
  globalThis.__releaseTest.denied.add('payroll:record');assert.equal((await post(api,payload)).status,403);const view=await(await api.GET(new Request('http://localhost/api/payroll'))).json();assert.equal(view.permissions.canRecord,false);globalThis.__releaseTest.denied.clear();
@@ -1680,7 +1680,7 @@ test('payroll saves all leave categories, preserves monthly annual consumption a
   const date='1405/07/0'+(index+1);const r=await post(api,{...payload,leaveCategory:category,leaveDate:date,leaveEndDate:date});assert.equal(r.status,200,JSON.stringify(await r.json()));
  }
  db.exec("INSERT INTO payroll_entries(id,period_label,personnel_id,personnel_name,created_by_user_id,created_by_name) VALUES('PAYTEST','1405/07','PS-TEST','آزمایش','TEST','TEST')");
- const body=await(await api.GET(new Request('http://localhost/api/payroll'))).json();assert.equal(body.payrollEntries[0].leaveDays,1);assert.equal(body.leaves.length,4);
+ const body=await(await api.GET(new Request('http://localhost/api/payroll'))).json();assert.equal(body.payrollEntries[0].leaveDays,0);assert.equal(body.leaves.length,4);assert.equal(body.leaves.filter(leave=>leave.status==='pending_supervisor').length,3);assert.equal(body.leaves.find(leave=>leave.leaveCategory==='absence').status,'registered');
  assert.equal((await post(api,{...payload,leaveCategory:'unknown'})).status,400);
  assert.equal((await post(api,{...payload,leaveType:'hourly',startTime:'25:00',endTime:'26:00'})).status,400);
 });
@@ -1802,11 +1802,13 @@ test('baseline accepts hours, preserves old minute clients and reports annual co
 test('leave edits and removals update reports, keep audit and deny view-only users and stale changes',async()=>{
  setup();user.id='usr-milad-zamani';db.exec("INSERT INTO personnel(id,personnel_no,full_name) VALUES('PS1','1','آزمایشی')");const api=await route('payroll'),summary=await route('personnel-summary'),req=()=>new Request('http://localhost/api/personnel-summary?personnelId=PS1&from=1405/07/01&to=1405/07/30');
  const payload={action:'save-leave',personnelId:'PS1',leaveCategory:'annual',leaveType:'hourly',leaveDate:'1405/07/01',startTime:'08:00',endTime:'17:00'};
- let response=await post(api,payload);assert.equal(response.status,200);let row=(await response.json()).leaves[0];assert.equal((await(await summary.GET(req())).json()).cumulativeAnnual.days,1);
+ let response=await post(api,payload);assert.equal(response.status,200);let row=(await response.json()).leaves[0];assert.equal(row.status,'pending_supervisor');assert.equal((await(await summary.GET(req())).json()).cumulativeAnnual.days,0);
  const edit={...payload,action:'update-leave',id:row.id,expectedRevision:row.revision,endTime:'10:00'};
  globalThis.__releaseTest.denied.add('payroll:edit');globalThis.__releaseTest.denied.add('payroll:record');assert.equal((await post(api,edit)).status,403);assert.equal((await post(api,{action:'cancel-leave',id:row.id,expectedRevision:row.revision,reason:'آزمایش'})).status,403);globalThis.__releaseTest.denied.clear();
  response=await post(api,edit);assert.equal(response.status,200);row=(await response.json()).leaves[0];assert.equal(row.minutes,120);assert.equal((await post(api,edit)).status,409);
- response=await post(api,{...payload,startTime:'10:00',endTime:'11:00'});assert.equal(response.status,200);assert.equal((await post(api,{...payload,startTime:'09:30',endTime:'10:30'})).status,409);
+  // An adjacent authorized earlier record stays in totals and prevents a new overlap.
+ db.exec(`INSERT INTO personnel_leaves(id,personnel_id,personnel_name,leave_category,leave_type,leave_date,leave_end_date,start_time,end_time,minutes,created_by_user_id,created_by_name) VALUES('PRIOR','PS1','آزمایشی','annual','hourly','1405/07/01','1405/07/01','10:00','11:00',60,'prior','مدیر')`);
+ assert.equal((await post(api,{...payload,startTime:'09:30',endTime:'10:30'})).status,409);
  assert.equal((await post(api,{action:'cancel-leave',id:row.id,expectedRevision:row.revision,reason:''})).status,400);
  assert.equal((await post(api,{action:'cancel-leave',id:row.id,expectedRevision:row.revision,reason:'ثبت اشتباه'})).status,200);
  const report=await(await summary.GET(req())).json();assert.deepEqual(report.cumulativeAnnual,{days:0,minutes:60});assert.equal(db.prepare('SELECT COUNT(*) n FROM personnel_leaves').get().n,2);assert.equal(db.prepare("SELECT status FROM personnel_leaves WHERE id=?").get(row.id).status,'cancelled');
@@ -1820,7 +1822,7 @@ test('leave creation edits and deletion roll back on audit failure and concurren
  let row=(await(await post(api,payload)).json()).leaves[0];fail();
  const edit={...payload,action:'update-leave',id:row.id,expectedRevision:row.revision,leaveDate:'1405/07/02'};
  assert.equal((await post(api,edit)).status,500);assert.equal(db.prepare('SELECT leave_date FROM personnel_leaves').get().leave_date,'1405/07/01');
- assert.equal((await post(api,{action:'cancel-leave',id:row.id,expectedRevision:row.revision,reason:'اشتباه'})).status,500);assert.equal(db.prepare('SELECT status FROM personnel_leaves').get().status,'registered');db.exec('DROP TRIGGER fail_leave_audit');
+ assert.equal((await post(api,{action:'cancel-leave',id:row.id,expectedRevision:row.revision,reason:'اشتباه'})).status,500);assert.equal(db.prepare('SELECT status FROM personnel_leaves').get().status,'pending_supervisor');db.exec('DROP TRIGGER fail_leave_audit');
  beforeBatch=()=>db.prepare("UPDATE personnel_leaves SET notes='OTHER UPDATE' WHERE id=?").run(row.id);assert.equal((await post(api,edit)).status,409);assert.equal(db.prepare('SELECT notes FROM personnel_leaves').get().notes,'OTHER UPDATE');assert.equal(db.prepare('SELECT leave_date FROM personnel_leaves').get().leave_date,'1405/07/01');
 });
 
