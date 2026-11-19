@@ -212,7 +212,7 @@ test('purchase notes reach the effective buyer for the exact request and are abs
  assignStage(null,'usr-milad-zamani');
  const ownerRequest=await (await read()).json();
  assert.equal(ownerRequest.requests[0].buyerNotes,undefined);
- assert.equal(ownerRequest.history.some(row=>row.action==='buyer-note'),false);
+ assert.equal(ownerRequest.history.some(row=>row.action==='buyer-note'||row.comment===pendingNote),false);
 });
 test('manual waiting and actual writes enforce actor record role and assigned buyer while legacy payload remains compatible',async()=>{
  let doc=await buying(),items=stored(doc.id);for(const [id,stage] of [['usr-milad-zamani','decision'],['usr-ghavamzadeh','receive'],['someone',null]]){assignStage(stage,id);for(const action of ['await-confirmation','mark-purchased'])assert.equal((await post({action,id:doc.id,purchasedItems:[{lineId:items[0].lineId,quantity:2}]})).status,403);}

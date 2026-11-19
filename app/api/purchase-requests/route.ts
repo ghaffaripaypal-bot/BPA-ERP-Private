@@ -336,8 +336,9 @@ export async function POST(request: Request) {
       }else if(action==='under-review'){
         statements.push(d1.prepare("UPDATE purchase_requests SET status='under_review' WHERE id=?").bind(id));
         const comment=text(payload,'approvalComment');
-        history(action,comment||'درخواست برای تصمیم بعدی مدیر در حال بررسی قرار گرفت');
-        if(comment&&purchaseCanSendBuyerNote(user))history('buyer-note',comment);
+        const noteForBuyer=comment&&purchaseCanSendBuyerNote(user);
+        history(action,noteForBuyer||!comment?'درخواست برای تصمیم بعدی مدیر در حال بررسی قرار گرفت':comment);
+        if(noteForBuyer)history('buyer-note',comment);
       }else if(action==='approve'||action==='reject'){
         statements.push(d1.prepare('UPDATE purchase_requests SET status=?,approval_comment=?,approved_by_user_id=?,approved_by_name=?,approved_at=CURRENT_TIMESTAMP WHERE id=?').bind(action==='approve'?'approved':'rejected',text(payload,'approvalComment'),user.id,user.displayName,id));
         if(action==='reject'&&await purchaseSourceInstalled(d1))statements.push(d1.prepare('UPDATE purchase_shortage_claims SET active=0 WHERE request_id=?').bind(id));
