@@ -3,22 +3,13 @@ import {createRoot} from 'react-dom/client';
 import Home from '../../app/page';
 import {managerSuiteResponse,managerSuiteScenario,setManagerSuiteScenario} from './manager-suite-data';
 import {workbenchPeriod} from '../../app/lib/workbench-data.mjs';
+import {managerSuiteRoles as roles,managerSuiteUser} from './manager-suite-actors';
 import '../../app/globals.css';
 import '../../app/release-theme.css';
 import '../../app/appearance.css';
 
-const roles:Record<string,{id:string;displayName:string;roleTitle:string;views:string[]}>= {
-  manager:{id:'usr-milad-zamani',displayName:'مدیر نمونهٔ محلی',roleTitle:'ممیز جامع سامانه',views:['purchase','module','performance','qc-inspections','finance','reports','plan','material-needs','work-orders','nonconformities','progress','monthly-closing','chat']},
-  production:{id:'usr-yazdan',displayName:'سرپرست نمونهٔ محلی',roleTitle:'سرپرست تولید',views:['module','work-orders','forms','performance','injection-plan','cleanroom-requests','chat']},
-  qc:{id:'LOCAL-QC',displayName:'QC نمونهٔ محلی',roleTitle:'سرپرست QC',views:['qc-inspections','transfer','nonconformities','chat']},
-  warehouse:{id:'LOCAL-WH',displayName:'انبار نمونهٔ محلی',roleTitle:'مسئول انبار کلین‌روم',views:['warehouse','transfer','cleanroom-requests','chat']},
-  purchase:{id:'usr-saghian',displayName:'خرید نمونهٔ محلی',roleTitle:'مسئول خرید',views:['purchase','chat']},
-  receiver:{id:'usr-ghavamzadeh',displayName:'دریافت نمونهٔ محلی',roleTitle:'مسئول انبار',views:['purchase','warehouse','chat']},
-  finance:{id:'LOCAL-FINANCE',displayName:'مالی نمونهٔ محلی',roleTitle:'مسئول مالی و پرسنل',views:['finance','payroll','chat']},
-};
 let actor=roles.manager,offline=false,theme='light',writeRequests=0;
-const rolePermissions=()=>[...actor.views,'dashboard','profile'].map(viewId=>({roleTitle:actor.roleTitle,viewId,canView:1,canRecord:1,canEdit:1,canApprove:1}));
-const currentUser=()=>({...actor,username:'local.fixture',email:'',mobile:'',avatarKey:'',mustChangePin:0,permissions:rolePermissions()});
+const currentUser=()=>managerSuiteUser(actor);
 const purchaseRecord=(index:number,status='pending')=>({id:'P-'+index,requestNo:'DRK-LOCAL-'+index,status,subject:'قطعهٔ نمونهٔ محلی '+index,warehouseId:'W',supplierName:'تأمین‌کنندهٔ نمونه',priority:'normal',items:[{itemName:'قطعهٔ محلی',unit:'عدد',quantity:5}],notes:'',attachmentUrl:'',requestedByUserId:'LOCAL',requestedByName:'ثبت‌کنندهٔ محلی',approvedByName:'',approvedAt:'',purchasedByName:'',purchasedAt:'',receivedByName:'',receivedAt:'',rejectionReason:'',createdAt:'2026-10-02 08:00:00'});
 const allPurchases=()=>Array.from({length:26},(_,index)=>purchaseRecord(index,actor===roles.purchase?(index%2?'purchasing':'approved'):actor===roles.receiver?'purchased':'pending'));
 const assignedOrder={id:'ORDER-LOCAL',orderCode:'ORD-LOCAL-1',planId:'PLAN',planCode:'PLAN-1',productName:'محصول نمونه',bomRevisionId:'BOM',bomRevisionNo:1,workDate:'1405/07/10',lotNumber:'',targetCount:100,responsibleName:'سرپرست نمونهٔ محلی',status:'released',notes:'',createdAt:'2026-10-02 08:00:00',completedDate:'',completedByName:'',closedAt:''};

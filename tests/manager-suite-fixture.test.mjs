@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {createRequire} from 'node:module';
+import ts from 'typescript';
+import * as React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {canReadScopedKpis} from '../app/lib/report-plan-scope-client.mjs';
+import {canReadMonthlyPlan} from '../app/lib/monthly-plan-policy.mjs';
+import {roleAllowsView} from '../app/lib/role-policy.mjs';
+import {permissionAllows,resolveAccess,monthlyPlanScope} from '../app/lib/access-policy.mjs';
+import {isProductionPlanner,isFactoryManager} from '../app/lib/system-access.mjs';
+
+const root=process.cwd();
+function compile(file,source=fs.readFileSync(file,'utf8'),overrides={}){
+ const localRequire=createRequire(file),mod={exports:{}};
+ const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
+ new Function('require','module','exports',js)(name=>Object.hasOwn(overrides,name)?overrides[name]:name.endsWith('.css')?{}:localRequire(name),mod,mod.exports);
+ return mod.exports;
+}
+function declaration(relative,name){
+ const file=path.join(root,relative),source=fs.readFileSync(file,'utf8'),tree=ts.createSourceFile(file,source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+ const node=tree.statements.find(node=>ts.isFunctionDeclaration(node)&&node.name?.text===name);
+ assert.ok(node,relative+':'+name);
+ return node.getText(tree).replace(/^export /,'');
+}
+function realFunction(relative,name,dependencies){
+ const source=ts.transpileModule(declaration(relative,name),{compilerOptions:{target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React}}).outputText;
+ return new Function(...Object.keys(dependencies),source+'\nreturn '+name)(...Object.values(dependencies));
+}
+const {managerSuiteRoles,managerSuiteUser}=compile(path.join(root,'tests/fixtures/manager-suite-actors.ts'));
+const userVisibleViews=realFunction('app/components/workspaces/WorkspaceShared.tsx','userVisibleViews',{roleAllowsView,canReadMonthlyPlan,permissionAllows,roleVisibleViews:()=>new Set(['dashboard','profile'])});
+const canViewProductionData=realFunction('db/auth.ts','canViewProductionData',{isProductionPlanner,isFactoryManager});
+const Empty=()=>null;
+const {ManagerOverview}=compile(path.join(root,'app/sections/ManagerOverview.tsx'),undefined,{
+ '../components/DetailDrawer':{DetailDrawer:Empty},
+ '../components/ReportSourceLink':{ReportSourceLink:Empty},
+ '../components/SortableTable':{SortableTable:Empty},
+});
+const Dashboard=realFunction('app/page.tsx','Dashboard',{React,ManagerOverview,canReadScopedKpis,DailyReportReminder:Empty,RoleWorkbench:Empty,AuditRouteDirectory:Empty,isQaOwner:()=>false});
+function renderDashboard(user){return renderToStaticMarkup(React.createElement(Dashboard,{user,allowedViews:userVisibleViews(user),notices:[],onOpenManagerReports:()=>{}}));}
+
+test('the actual Dashboard renders the new overview for the fixture manager with explicit monthly permission and production API eligibility',()=>{
+ const user=managerSuiteUser(managerSuiteRoles.manager);
+ assert.equal(canReadMonthlyPlan(user),true);
+ assert.equal(canViewProductionData(user),true);
+ assert.equal(canReadScopedKpis(user),true);
+ assert.equal(userVisibleViews(user).has('reports'),true);
+ assert.match(renderDashboard(user),/class="manager-overview is-home"/);
+ assert.match(renderDashboard(user),/نبض کارخانه/);
+ // Removing the protected scope reproduces the original missing-home failure.
+ const denied={...user,permissions:user.permissions.filter(row=>row.viewId!==monthlyPlanScope)};
+ assert.equal(canReadScopedKpis(denied),false);
+ assert.doesNotMatch(renderDashboard(denied),/manager-overview/);
+});
+test('both actual report modes render for the same permitted fixture account',()=>{
+ const user=managerSuiteUser(managerSuiteRoles.manager);
+ try{
+  for(const [mode,title] of [['production','برنامه و عملکرد تولید'],['obstacles','موانع و پیگیری‌ها']]){
+   globalThis.window={location:{search:'?view=reports&overview='+mode+'&overview_period=1405%2F07'}};
+   const html=renderToStaticMarkup(React.createElement(ManagerOverview,{user,allowedViews:userVisibleViews(user)}));
+   assert.match(html,/class="manager-overview is-report"/);
+   assert.ok(html.includes(title));
+   assert.match(html,/<option value="1405\/07" selected="">/);
+   assert.ok(html.includes('در حال دریافت داده‌های مجاز'));
+  }
+ }finally{delete globalThis.window;}
+});
+test('every limited fixture role keeps monthly access and the managerial home closed, even with an injected planning grant for an execution role',()=>{
+ for(const [key,actor] of Object.entries(managerSuiteRoles)){
+  if(key==='manager')continue;
+  const user=managerSuiteUser(actor);
+  assert.equal(canReadMonthlyPlan(user),false,key);
+  assert.equal(canReadScopedKpis(user),false,key);
+  assert.doesNotMatch(renderDashboard(user),/manager-overview/,key);
+ }
+ const production=managerSuiteUser(managerSuiteRoles.production);
+ const elevated={...production,permissions:resolveAccess(production.roleTitle,[...production.permissions,{viewId:'plan',canView:1},{viewId:monthlyPlanScope,canView:1},{viewId:'reports',canView:1},{viewId:'material-needs',canView:1}])};
+ assert.equal(canReadMonthlyPlan(elevated),false);
+ assert.equal(userVisibleViews(elevated).has('plan'),false);
+ assert.doesNotMatch(renderDashboard(elevated),/manager-overview/);
+});

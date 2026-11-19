@@ -12,7 +12,7 @@ import {canReadScopedKpis} from '../app/lib/report-plan-scope-client.mjs';
 const root=process.cwd(),sourcePath=path.join(root,'app/sections/ManagerOverview.tsx');
 const localRequire=createRequire(sourcePath),Drawer=()=>null;
 const location={mode:'production',period:'1405/08',productId:'',filter:'all',query:''};
-const actor={id:'usr-milad-zamani',displayName:'نام نمونه آزمون',roleTitle:'ممیز جامع سامانه',permissions:[{viewId:'reports',canView:1}]};
+const actor={id:'usr-milad-zamani',displayName:'نام نمونه آزمون',roleTitle:'ممیز جامع سامانه',permissions:[{viewId:'reports',canView:1},{viewId:'plan',canView:1},{viewId:'plan:monthly',canView:1}]};
 const allowed=new Set(['reports','material-needs','plan']);
 const ownerFor=(user,views)=>JSON.stringify([user,[...views].sort(),{production:views.has('reports')&&canReadScopedKpis(user),materials:views.has('material-needs'),tasks:true}]);
 const dataKey=JSON.stringify([ownerFor(actor,allowed),location.period,'']);
