@@ -111,7 +111,7 @@ test('FIN17 team leave update, cancel and retarget cannot bypass own-only writes
  let response=await post(payload);assert.equal(response.status,200,await response.clone().text());assert.equal((await post(payload)).status,409);
  own=(await response.json()).leaves.find(row=>row.id===own.id);
  response=await post({action:'cancel-leave',id:own.id,expectedRevision:own.revision,reason:'اصلاح مجاز'});assert.equal(response.status,200);
- const audit=db.prepare("SELECT action,before_data,after_data FROM audit_events WHERE entity_id=? ORDER BY rowid").all(own.id);assert.equal(audit.length,3);assert.equal(JSON.parse(audit[1].before_data).notes,'');assert.equal(JSON.parse(audit[1].after_data).notes,'اصلاح مجاز خود');
+ const audit=db.prepare("SELECT action,before_data,after_data FROM audit_events WHERE entity_id=? ORDER BY rowid").all(own.id);assert.deepEqual(audit.map(row=>row.action),['update_leave','cancel_leave']);assert.equal(JSON.parse(audit[0].before_data).notes,'');assert.equal(JSON.parse(audit[0].after_data).notes,'اصلاح مجاز خود');
 });
 
 test('FIN17 forged managerial titles and legacy Rostami alias never grant write access to others',async()=>{

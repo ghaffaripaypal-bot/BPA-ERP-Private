@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import{readFileSync,readdirSync}from'node:fs';import{DatabaseSync}from'node:sqlite';import{postDailyReportPenalties,ensureReportPenaltySchema,reportPenaltyAmount,penaltyPeriod,reportPenaltyRial}from'../app/lib/daily-report-penalties.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import{readFileSync,readdirSync}from'node:fs';import{DatabaseSync}from'node:sqlite';import{postDailyReportPenalties,ensureReportPenaltySchema,reportPenaltyAmount,penaltyPeriod,reportPenaltyRial,prepareLeavePenaltyRelief}from'../app/lib/daily-report-penalties.mjs';
 function fixture(){const sql=new DatabaseSync(':memory:');for(const f of readdirSync(new URL('../drizzle/',import.meta.url)).filter(n=>/^\d{4}_.*\.sql$/.test(n)).sort())sql.exec(readFileSync(new URL('../drizzle/'+f,import.meta.url),'utf8'));sql.exec(`INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-azizi','azizi','عزیزی','کمک‌سرپرست تولید'),('usr-milad-zamani','owner','زمانی','مدیر');INSERT INTO personnel(id,personnel_no,full_name) VALUES('PER-HR-005','5','مژگان عزیزی');INSERT INTO payroll_entries(id,period_label,personnel_id,personnel_name,net_pay,gross_pay,total_deductions,created_by_user_id,created_by_name) VALUES('PAY','1405/07','PER-HR-005','مژگان عزیزی',20000000,20000000,0,'test','test');`);const db={prepare(q){let a=[];return{bind(...v){a=v;return this;},async all(){return{results:sql.prepare(q).all(...a)}},async first(){return sql.prepare(q).get(...a)||null},async run(){return{meta:{changes:sql.prepare(q).run(...a).changes}}}}},async batch(st){sql.exec('BEGIN');try{for(const s of st)await s.run();sql.exec('COMMIT')}catch(e){sql.exec('ROLLBACK');throw e}}};return{sql,db,breach(date,user='usr-azizi'){sql.prepare("INSERT INTO daily_report_breaches(id,user_id,report_date,deadline_at,detected_at) VALUES(?,?,?,?,'test')").run(user+date,user,date,date+'T16:30:00.000Z')}}}
 test('monthly penalties increase 200/300/400 thousand toman, reset in next Jalali month and post exactly once to salary',async()=>{const f=fixture();try{for(const d of ['2026-10-19','2026-10-20','2026-10-21','2026-10-24'])f.breach(d);f.breach('2026-10-19','usr-milad-zamani');await postDailyReportPenalties(f.db,new Date('2026-10-24T18:00:00Z'));await postDailyReportPenalties(f.db,new Date('2026-10-24T19:00:00Z'));assert.deepEqual(f.sql.prepare('SELECT ordinal,amount_rial FROM daily_report_penalties ORDER BY report_date').all().map(r=>[r.ordinal,r.amount_rial]),[[1,2000000],[2,3000000],[3,4000000],[1,2000000]]);const p=f.sql.prepare("SELECT * FROM payroll_entries WHERE id='PAY'").get();assert.equal(p.daily_report_fine,9000000);assert.equal(p.total_deductions,9000000);assert.equal(p.net_pay,11000000);assert.equal(await reportPenaltyAmount(f.db,'PER-HR-005','1405/08'),2000000);assert.equal(penaltyPeriod('2026-10-24'),'1405/08');assert.equal(reportPenaltyRial(4),5000000);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM audit_events').get().n,4);}finally{f.sql.close()}});
 test('no retroactive, holiday or owner penalties; an audit failure rolls back both penalty and salary',async()=>{const f=fixture();try{for(const d of ['2026-10-05','2026-10-22','2026-12-23'])f.breach(d);await postDailyReportPenalties(f.db,new Date('2027-01-01T18:00:00Z'));assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM daily_report_penalties').get().n,0);f.breach('2026-10-19');f.sql.exec("CREATE TRIGGER fail_fine BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'test'); END");await assert.rejects(postDailyReportPenalties(f.db,new Date('2026-10-19T18:00:00Z')));assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM daily_report_penalties').get().n,0);assert.equal(f.sql.prepare("SELECT net_pay FROM payroll_entries WHERE id='PAY'").get().net_pay,20000000);}finally{f.sql.close()}});
@@ -40,5 +40,25 @@ test('absence, hourly leave, excluded dates and pending requests do not cancel a
   await postDailyReportPenalties(f.db,new Date('2026-10-21T19:00:00Z'));
   assert.deepEqual(f.sql.prepare("SELECT report_date,status FROM daily_report_penalties ORDER BY report_date").all().map(row=>[row.report_date,row.status]),
    [['2026-10-19','posted'],['2026-10-20','posted'],['2026-10-21','excused_leave']]);
+ }finally{f.sql.close();}
+});
+
+test('final approval batch relieves the fine and prices remaining automatic charges without a phantom first offence',async()=>{
+ const f=fixture();
+ try{
+  for(const date of ['2026-10-19','2026-10-20'])f.breach(date);
+  const now=new Date('2026-10-20T18:00:00Z');
+  await postDailyReportPenalties(f.db,now);
+  const leave={status:'registered',personnelId:'PER-HR-005',leaveType:'daily',leaveCategory:'annual',coveredDates:'["1405/07/27"]'};
+  const adjustments=await prepareLeavePenaltyRelief(f.db,leave,now);
+  const registration=f.db.prepare(`INSERT INTO personnel_leaves(id,personnel_id,personnel_name,leave_type,leave_category,leave_date,created_by_user_id,created_by_name)
+   VALUES('L','PER-HR-005','test','daily','annual','1405/07/27','test','test')`);
+  await f.db.batch([registration,...adjustments]);
+  assert.equal(await reportPenaltyAmount(f.db,'PER-HR-005','1405/07'),2000000);
+  assert.equal(f.sql.prepare("SELECT net_pay FROM payroll_entries WHERE id='PAY'").get().net_pay,18000000);
+  const audit=f.sql.prepare("SELECT before_data,after_data FROM audit_events WHERE action='daily_report_penalty_reprice'").get();
+  assert.deepEqual([JSON.parse(audit.before_data).amountRial,JSON.parse(audit.after_data).amountRial],[3000000,2000000]);
+  await postDailyReportPenalties(f.db,now);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='daily_report_penalty_reprice'").get().n,1);
  }finally{f.sql.close();}
 });

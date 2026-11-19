@@ -51,13 +51,26 @@ function leaveFineRelief(db,row,now,hasPayroll){
  AND (e.period_label<>? OR e.daily_report_fine<>(SELECT COALESCE(SUM(f.amount_rial),0) FROM daily_report_penalties f
  WHERE f.personnel_id=p.personnel_id AND f.period_label=p.period_label AND f.status<>'excused_leave')))`:'');
  const candidateArgs=hasPayroll?[id,person,date,date,currentPeriod]:[id,person,date,date];
- const auditId='AUD-LEAVE-'+id;
+ const auditId='AUD-LEAVE-'+crypto.randomUUID();
  const statements=[db.prepare(`INSERT OR IGNORE INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)
   SELECT ?,'payroll','daily_report_penalty_leave_excused','daily_report_penalty',p.id,'رفع جریمهٔ خودکار به علت مرخصی تأییدشده',
   json_object('amountRial',p.amount_rial,'status',p.status),json_object('amountRial',0,'status','excused_leave'),'system','زمان‌بند گزارش روزانه' ${candidate}`).bind(auditId,...candidateArgs),
   db.prepare(`UPDATE daily_report_penalties SET status='excused_leave' WHERE id=? AND EXISTS (SELECT 1 ${candidate})`).bind(id,...candidateArgs)];
- if(hasPayroll)statements.push(db.prepare(payrollDeltaSql+` AND changes()>0 AND period_label=? AND EXISTS(SELECT 1 FROM daily_report_penalties WHERE id=? AND status='excused_leave')`)
-  .bind(person,period,person,period,person,period,person,period,currentPeriod,id));
+ if(period===currentPeriod){
+  const amount=`${dailyReportPolicy.penalty.firstRial}+${dailyReportPolicy.penalty.stepRial}*
+   (SELECT COUNT(*) FROM daily_report_penalties previous WHERE previous.user_id=p.user_id AND previous.period_label=p.period_label
+    AND previous.status<>'excused_leave' AND previous.ordinal<p.ordinal)`;
+  const changed=`p.personnel_id=? AND p.user_id=? AND p.period_label=? AND p.status='posted'
+   AND EXISTS(SELECT 1 FROM audit_events WHERE id=?) AND ${confirmedPenaltySql} AND p.amount_rial<>(${amount})`;
+  const args=[person,row.user_id,period,auditId];
+  statements.push(db.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)
+   SELECT ?||':'||p.id,'payroll','daily_report_penalty_reprice','daily_report_penalty',p.id,'بازمحاسبهٔ جریمهٔ خودکار پس از اعمال مرخصی',
+   json_object('amountRial',p.amount_rial),json_object('amountRial',${amount}),'system','زمان‌بند گزارش روزانه'
+   FROM daily_report_penalties p WHERE ${changed}`).bind(auditId,...args),
+   db.prepare(`UPDATE daily_report_penalties AS p SET amount_rial=${amount} WHERE ${changed}`).bind(...args));
+ }
+ if(hasPayroll)statements.push(db.prepare(payrollDeltaSql+` AND period_label=? AND EXISTS(SELECT 1 FROM audit_events WHERE id=?)`)
+  .bind(person,period,person,period,person,period,person,period,currentPeriod,auditId));
  statements.push(db.prepare("UPDATE daily_report_breaches SET status=? WHERE user_id=? AND report_date=? AND status<>?")
   .bind(excused,row.user_id,row.report_date,excused));
  return statements;
