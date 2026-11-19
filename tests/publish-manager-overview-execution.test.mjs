@@ -4,7 +4,7 @@ import {dispatchManagerPublication,verifyManagerPublication,readBoundLock,releas
 import {createManagerPublicationOps} from '../scripts/publish-manager-overview-operations.mjs';
 import {verifyManagerArchive} from '../scripts/publish-manager-overview-archive.mjs';
 import {createRequire} from 'node:module';
-import {assertReleaseCounts,assertReleaseGate,releaseSkipInventorySha256} from '../scripts/publish-manager-overview.mjs';
+import {assertReleaseCounts,assertReleaseGate,releaseSkipInventorySha256,assertManager031Gate,manager031Profile,manager031TestFiles} from '../scripts/publish-manager-overview.mjs';
 const intent={mode:'publication',publishable:true,version:'0.41.31'},id='a'.repeat(64),h=sha256('sample');
 const runtime=()=>({schemaSha256:h,migrations:['0150'],fingerprints:{inventory_items:{rows:1,sha256:h}}});
 const completeCounts=()=>({tests:3,pass:3,fail:0,skipped:0,cancelled:0,todo:0});
@@ -54,6 +54,30 @@ for(const [label,mutate]of [
 test('actual gate cannot accept a count-only or partially approved skip receipt',async()=>{
  for(const skipped of [1,26,28])await assert.rejects(assertReleaseGate({...completeCounts(),tests:3+skipped,skipped},{logBytes:Buffer.from('unused')}),/INCOMPLETE_RELEASE_GATE/);
  const {release,options}=await pinnedSkipFixture();delete release.conditionalSkips;await assert.rejects(assertReleaseGate(release,options),/EXACT_SKIP_RECORDS/);
+});
+const scopedRoot=new URL('../',import.meta.url);
+const [scopedFocused,scopedFull,scopedRuntime,scopedFocusedLog,scopedFullLog]=await Promise.all([
+ fs.readFile(new URL('review/home-reports/ada-v2-focused-candidate.receipt.json',scopedRoot),'utf8').then(JSON.parse),
+ fs.readFile(new URL('review/home-reports/ada-final-verify-release-v2.receipt.json',scopedRoot),'utf8').then(JSON.parse),
+ fs.readFile(new URL('review/home-reports/ada-publisher-freeze.json',scopedRoot),'utf8').then(x=>JSON.parse(x).runtimeSourceHashes),
+ fs.readFile(new URL('review/home-reports/ada-v2-focused-candidate.log',scopedRoot)),fs.readFile(new URL('review/home-reports/ada-final-verify-release-v2.log',scopedRoot)),
+]);
+function managerScopeFixture(){
+ const p=manager031Profile,commit='b'.repeat(40),publisherSourceHashes={'scripts/publish-manager-overview.mjs':h,'tests/publish-manager-overview-execution.test.mjs':h},publisherLog=Buffer.from(countLog(completeCounts()));
+ return {profile:p.id,source:{app:p.app,origin:p.origin,version:p.version,baselineCommit:p.baselineCommit,baselineRelease:p.baselineRelease,commit,clean:true,runtimeSourceHashes:structuredClone(scopedRuntime),changedSinceApplication:Object.keys(publisherSourceHashes)},focused:structuredClone(scopedFocused),fullSuite:structuredClone(scopedFull),focusedLog:Buffer.from(scopedFocusedLog),fullLog:Buffer.from(scopedFullLog),publisherLog,publisherSourceHashes,publisher:{...completeCounts(),kind:'manager-publisher-validation',sourceCommit:commit,node:'v24.21.0',complete:true,incomplete:false,exitCode:0,runtimeSha256:p.runtimeSha256,testFiles:['tests/publish-manager-overview-execution.test.mjs','tests/publish-manager-overview.test.mjs'],publisherSourceHashes:{...publisherSourceHashes},logSha256:sha256(publisherLog)}};
+}
+test('exact manager031 profile keeps the real446 focused pass separate from the failed/incomplete full annex',()=>{
+ const x=managerScopeFixture(),result=assertManager031Gate(x);assert.equal(x.focused.testFiles.length,29);assert.deepEqual(x.focused.testFiles,manager031TestFiles);assert.equal(x.fullSuite.exitCode,1);assert.equal(result.focused,'passed');assert.equal(result.fullSuite,'failed-incomplete');assert.equal(result.allTestsPass,false);
+});
+for(const[label,change]of [
+ ['missing profile',x=>delete x.profile],['other scope',x=>x.profile='other'],['other app',x=>x.source.app='other'],['other origin',x=>x.source.origin='https://other.invalid'],['other version',x=>x.source.version='0.41.32'],['other baseline release',x=>x.source.baselineRelease='other'],['other baseline source',x=>x.source.baselineCommit='c'.repeat(40)],
+ ['runtime source mismatch',x=>x.source.runtimeSourceHashes['app/page.tsx']=sha256('changed')],['dirty source',x=>x.source.clean=false],['unrelated delta',x=>x.source.changedSinceApplication.push('db/auth.ts')],
+ ['missing focused',x=>delete x.focused],['missing file coverage',x=>x.focused.testFiles.pop()],['missing original coverage',x=>x.focused.originalCoverage.pop()],['false original coverage',x=>x.focused.originalCoverage[0].allFileTestsPassed=false],['different focused source',x=>x.focused.sourceCommit='c'.repeat(40)],['failed focused',x=>x.focused.exitCode=1],['focused disguised as full',x=>x.focused.kind='release'],['fake full-pass claim on focused',x=>x.focused.fullReleaseGatePass=true],['focused log mismatch',x=>x.focusedLog=Buffer.from('different')],
+ ['missing full annex',x=>delete x.fullSuite],['fake full pass',x=>{x.fullSuite.exitCode=0;x.fullSuite.complete=true;x.fullSuite.passed=true;}],['hidden incomplete full',x=>x.fullSuite.incomplete=false],['other full source',x=>x.fullSuite.sourceCommit='c'.repeat(40)],['full log mismatch',x=>x.fullLog=Buffer.from('changed')],
+ ['missing publisher delta',x=>delete x.publisher],['old publisher validation',x=>x.publisher.sourceCommit=manager031Profile.applicationCommit],['changed publisher hash',x=>x.publisher.publisherSourceHashes['scripts/publish-manager-overview.mjs']=sha256('changed')],['failed publisher delta',x=>x.publisher.exitCode=1],['incomplete publisher delta',x=>x.publisher.complete=false],['publisher log mismatch',x=>x.publisherLog=Buffer.from('changed')],
+])test('scoped publication rejects '+label,()=>{const x=managerScopeFixture();change(x);assert.throws(()=>assertManager031Gate(x));});
+test('manager scoped success cannot satisfy the unchanged default full gate',async()=>{
+ const x=managerScopeFixture();assert.equal(assertManager031Gate(x).allTestsPass,false);await assert.rejects(assertReleaseGate(x.fullSuite,{logBytes:x.fullLog}),/INCOMPLETE_RELEASE_GATE/);
 });
 function mock(){const calls=[],records=new Map();return {calls,records,ops:{frozen:async()=>calls.push('frozen'),preflight:async p=>calls.push(p.ownedLock?'owned-preflight':'preflight'),once:async(n,v)=>{if(records.has(n))throw Error('EEXIST');records.set(n,v);calls.push(n);},read:async n=>records.get(n),runtime:async n=>{calls.push('runtime-'+n);return runtime();},acquireLocks:async()=>{calls.push('locks');return {local:h,remote:h};},upload:async()=>{calls.push('upload');return {sourceID:'source-one'};},dispatch:async()=>{calls.push('POST');return {releaseId:'release-one',state:'SUBMITTED'};},exactRelease:async()=>({state:'READY',releaseId:'release-one'}),ownedLocks:async()=>calls.push('owned-locks'),assets:async()=>{calls.push('assets');return {verified:true};},receipt:async()=>{calls.push('receipt');return {id,verified:true,sha256:h};},releaseLocks:async()=>{calls.push('unlock');return {localAbsent:true,remoteAbsent:true};}}};}
 async function dispatched(){const m=mock();await dispatchManagerPublication({intent,id,ops:m.ops});return m;}
