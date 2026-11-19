@@ -4,3 +4,7 @@ repos:
         - "C:\\Users\\milad\\.beads-planning"
 export:
     auto: true
+routing:
+    mode: maintainer
+import:
+    auto: false

@@ -7,8 +7,8 @@ import {cleanroomKeeperRole,materialsKeeperRole,packagingKeeperRole,warehouseExi
 import {enforceRequestOperation} from '../app/lib/access-operations.mjs';
 import {permissionAllows} from '../app/lib/access-policy.mjs';
 const root=new URL('../',import.meta.url),data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
-let db,actor,writes=0,denied="",strictOperations=false;
-const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)??null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){writes++;return db.prepare(sql).run(...args);}};},async batch(items){db.exec('BEGIN');try{for(const s of items)await (/^\s*(SELECT|PRAGMA)/.test(s.sql)?s.all():s.run());db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}}};
+let db,actor,beforeDispatchCommit,writes=0,denied="",strictOperations=false;
+const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)??null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){writes++;return db.prepare(sql).run(...args);}};},async batch(items){if(beforeDispatchCommit&&items.some(item=>item.sql.includes('TRANSFER_DISPATCH_CONFLICT'))){const hook=beforeDispatchCommit;beforeDispatchCommit=null;await hook();}db.exec('BEGIN');try{for(const s of items)await (/^\s*(SELECT|PRAGMA)/.test(s.sql)?s.all():s.run());db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}}};
 globalThis.__crCustody={adapter,get user(){return actor;},allow(v,a){return `${v}:${a}`!==denied;},
   authorize(request){return strictOperations?enforceRequestOperation(actor,request,permissionAllows):undefined;}};
 
@@ -211,4 +211,22 @@ test('PACKING access administration permits other users only on the exact active
   assert.equal(read(),1);
   assert.equal(db.prepare("SELECT keeper_user_id FROM warehouses WHERE code='PACKING'").get().keeper_user_id,'usr-danesh');
   }finally{strictOperations=false;}
+});
+
+test('independent warehouse dispatches cannot spend the same Lot twice',async()=>{
+ fixture();
+ const create={action:'create',sourceWarehouseId:'clean',targetWarehouseId:'assembly',itemId:'stock',quantity:70,movementDate:'1405/08/01'};
+ const first=await post(transfers,create),second=await post(transfers,create);
+ assert.equal(first.status,200,await first.clone().text());assert.equal(second.status,200,await second.clone().text());
+ const id1=(await first.json()).documentId,id2=(await second.json()).documentId;
+ const dispatch=id=>post(transfers,{action:'dispatch',id,movementDate:'1405/08/01'});
+ let winner;
+ beforeDispatchCommit=async()=>{winner=await dispatch(id2);};
+ const loser=await dispatch(id1);
+ assert.equal(winner?.status,200,winner&&await winner.text());
+ assert.equal(loser.status,409,await loser.text());
+ assert.equal((await dispatch(id2)).status,400);
+ assert.equal(db.prepare("SELECT current_qty n FROM inventory_items WHERE id='stock'").get().n,30);
+ assert.deepEqual(db.prepare("SELECT movement_type,quantity,lot_number FROM inventory_movements").all().map(r=>[r.movement_type,r.quantity,r.lot_number]),[['out',70,'L1']]);
+ assert.equal(db.prepare("SELECT status FROM warehouse_transfers WHERE id=?").get(id1).status,'requested');
 });

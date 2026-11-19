@@ -1,4 +1,5 @@
 export const operationScopes = Object.freeze({
+  '/api/production-orders':{scope:'production-order:create',view:'work-orders'},
   '/api/injection-weekly-plans':{scope:'injection-plan:create',view:'injection-plan'},
   '/api/module-records': {scope:'module:create',view:'module'},
   '/api/workflow-records': {scope:'workflow:create',view:'forms'},

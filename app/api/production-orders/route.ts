@@ -1,9 +1,10 @@
+import {beginOperation,operationErrorResponse} from '../../lib/operation-guard.mjs';
 import {inputNumber} from '../../lib/locale-format.mjs';
 import {readOrderAlerts} from '../../lib/system-alerts-read.mjs';
 import {canReadMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
 import {BOM_OWNER_ID,orderUnstartedSql} from '../../lib/bom-revision-policy.mjs';
 import {productionDateKey,orderCompletionDateError} from '../../lib/factory-integrity.mjs';
-import {reserveOrderStatements,releaseOrderStatements,supplyInstalled} from '../../lib/production-supply.mjs';
+import {releaseOrderStatements} from '../../lib/production-supply.mjs';
 import { getD1 } from "../../../db";
 import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import { hasRolePermission, isProductionPlanner, requireRolePermission, requireSessionUser } from "../../../db/auth";
@@ -78,7 +79,6 @@ export async function POST(request: Request) {
         AND (SELECT COUNT(*) FROM bom_revisions a WHERE a.product_id=r.product_id AND a.status='active')=1`).bind(revisionId,expected).first<{id:string;revisionNo:number}>();
       if(!revision)return Response.json({error:'نسخه جدید باید فعال، یکتا و متعلق به همان محصول باشد.'},{status:409});
       const after={...before,bomRevisionId:revision.id,bomRevisionNo:revision.revisionNo,changeReason};
-      const supply=await supplyInstalled(d1)?await reserveOrderStatements(d1,after,user,{revisionDelta:1}):null;
       await d1.batch([
         d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM production_orders o WHERE o.id=? AND o.bom_revision_id=? AND ${orderUnstartedSql()})
           AND EXISTS(SELECT 1 FROM bom_revisions r JOIN products p ON p.id=r.product_id WHERE r.id=? AND r.revision_no=? AND r.status='active' AND p.is_active=1
@@ -86,7 +86,6 @@ export async function POST(request: Request) {
             AND (SELECT COUNT(*) FROM bom_revisions a WHERE a.product_id=r.product_id AND a.status='active')=1)
           THEN 1 ELSE json('BOM_ORDER_CONFLICT') END`).bind(id,expected,revision.id,revision.revisionNo,expected),
         d1.prepare('UPDATE production_orders SET bom_revision_id=?,bom_revision_no=? WHERE id=? AND bom_revision_id=?').bind(revision.id,revision.revisionNo,id,expected),
-        ...(supply?.statements||[]),
         d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)
           VALUES (?,'production','change-bom','production_order',?,'استثنای تغییر BOM دستور شروع‌نشده با تأیید مدیر',?,?,?,?)`)
           .bind(`AUD-${crypto.randomUUID()}`,id,JSON.stringify(before),JSON.stringify(after),user.id,user.displayName),
@@ -125,6 +124,8 @@ export async function POST(request: Request) {
     }
     await requireRolePermission(user, "work-orders", "record");
     if (!canReadMonthlyPlan(user) || !isProductionPlanner(user)) return Response.json({ error: "خردکردن برنامه و صدور دستور فقط برای مسئول برنامه‌ریزی PPC فعال است." }, { status: 403 });
+    const operation=await beginOperation(d1,request,user.id,'production-order:create',payload);
+    return await operation.run(async()=>{
     const planId = String(payload.planId ?? "").trim();
     const bomRevisionId = String(payload.bomRevisionId ?? "").trim();
     const workDate = String(payload.workDate ?? "").trim();
@@ -154,14 +155,18 @@ export async function POST(request: Request) {
       AND EXISTS(SELECT 1 FROM bom_revisions r JOIN products p ON p.id=r.product_id WHERE r.id=? AND r.status IN ('active','available') AND p.is_active=1 AND EXISTS (SELECT 1 FROM bom_lines l WHERE l.bom_revision_id = r.id))`)
       .bind(id, orderCode, plan.id, plan.planCode, plan.productName, revision.id, revision.revisionNo, workDate,
         effectiveLotNumber, targetCount, responsibleName, String(payload.notes ?? "").trim(), user.id, user.displayName, plan.id, targetCount,revision.id);
-    const supply=await supplyInstalled(d1)?await reserveOrderStatements(d1,{id,orderCode,planId:plan.id,productName:plan.productName,bomRevisionId:revision.id,bomRevisionNo:revision.revisionNo,targetCount,workDate,status:'released'},user):null;
-    await d1.batch([insert,d1.prepare("SELECT CASE WHEN changes()=1 THEN 1 ELSE json('PRODUCTION_RESERVATION_CONFLICT') END"),...(supply?.statements||[]),d1.prepare(`INSERT OR IGNORE INTO user_notifications (id, dedupe_key, user_id, title, detail, target_view)
+    await operation.commit([insert,d1.prepare("SELECT CASE WHEN changes()=1 THEN 1 ELSE json('ORDER_CAPACITY_CONFLICT') END"),d1.prepare(`INSERT OR IGNORE INTO user_notifications (id, dedupe_key, user_id, title, detail, target_view)
       VALUES (?, ?, ?, ?, ?, 'work-orders')`).bind(`NOTIF-${crypto.randomUUID()}`, `production-order:${id}:${responsible.id}`,
-      responsible.id, "دستور تولید جدید از PPC", `${orderCode} · ${plan.productName} · ${targetCount.toLocaleString("fa-IR")} عدد · BOM ${revision.revisionNo}`)]);
+      responsible.id, "دستور تولید جدید از PPC", `${orderCode} · ${plan.productName} · ${targetCount.toLocaleString("fa-IR")} عدد · BOM ${revision.revisionNo}`)],{id});
     const order = await d1.prepare(`${fields} WHERE id = ?`).bind(id).first();
-    return Response.json({ order,supply:supply?.projection }, { status: 201 });
+    return Response.json({ order }, { status: 201 });
+    },async({id})=>{
+      const order=await d1.prepare(`${fields} WHERE id=? AND created_by_user_id=?`).bind(id,user.id).first();
+      return order?Response.json({order}):Response.json({error:'رسید ثبت وجود دارد ولی دستور پیدا نشد.'},{status:409});
+    },'برنامه یا ظرفیت ابلاغ تغییر کرده است؛ فهرست را تازه کنید.');
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
-    if(error instanceof Error && /ORDER_CLOSE_CONFLICT|BOM_ORDER_CONFLICT|PRODUCTION_RESERVATION|malformed JSON/.test(error.message))return Response.json({error:'دستور، رزرو یا درخواست تأمین هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.'},{status:409});
+    const known=operationErrorResponse(error);if(known)return known;
+    if(error instanceof Error && /ORDER_CLOSE_CONFLICT|ORDER_CAPACITY_CONFLICT|BOM_ORDER_CONFLICT|PRODUCTION_RESERVATION|malformed JSON/.test(error.message))return Response.json({error:'دستور یا درخواست تأمین هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.'},{status:409});
     if(error instanceof Error && /^(?:ROLE_)?PERMISSION_DENIED$/.test(error.message))return Response.json({error:'مجوز ثبت دستور تولید ندارید.'},{status:403});
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;

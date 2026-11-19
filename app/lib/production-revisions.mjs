@@ -9,7 +9,6 @@ import {helperMinutes} from './module-labor.mjs';
 import {decodeModuleDetails,encodeModuleDetails,validateDetailRows} from './module-context.mjs';
 import {productionDateKey,actualDateError} from './factory-integrity.mjs';
 import {isStatisticsRecord} from './production-record-mode.mjs';
-import {undoReservationUsageStatements,takeReservedStockStatements,returnReservationQuantityStatements} from './production-supply.mjs';
 
 export const revisionFields = (table,type) => `(SELECT COUNT(*) FROM production_record_revisions v WHERE v.source_type='${type}' AND v.source_id=${table}.id) AS revision,
  (SELECT json_group_array(json_object('revision',revision,'reason',reason,'before',json(before_data),'after',json(after_data),'name',created_by_name,'at',created_at)) FROM production_record_revisions v WHERE v.source_type='${type}' AND v.source_id=${table}.id) AS editHistory`;
@@ -123,13 +122,11 @@ export async function editModuleRecord(d1,user,input,rebuild,commit,resolveConte
   if(identityChanged)statements.push(guard(d1,'NOT EXISTS(SELECT 1 FROM stapler_output_sources WHERE id=? AND declared_quantity+legacy_quantity>0)',[before.id]));
   if(Number(allocated?.qty||0)>after.healthy_count)fail('تعداد سالم کمتر از خروج قبلاً اعلام‌شده است؛ ابتدا سند خروج مرتبط را اصلاح کنید.',409);
   const movements=(await d1.prepare(`SELECT i.*,SUM(m.quantity) AS net FROM inventory_movements m JOIN inventory_items i ON i.id=m.item_id WHERE m.reference_no=? GROUP BY i.id`).bind(before.id).all()).results;
-  statements.push(...await undoReservationUsageStatements(d1,before.id,user,'outputs'));
   const restored=new Map();
   for(const item of movements){
    if(Number(item.net)<0){restored.set(item.id,-Number(item.net));statements.push(...stockAdjustment(d1,user,item,-Number(item.net),after.work_date,before.id,'برگشت مصرف قبلی برای اصلاح آمار ماژول','production_consume'));}
    else if(Number(item.net)>0){if(identityChanged)restored.set(item.id,-Number(item.net));statements.push(...stockAdjustment(d1,user,item,identityChanged?-Number(item.net):after.healthy_count-before.healthy_count,after.work_date,before.id,'اصلاح تعداد یا ماژول خروجی','production_output'));}
   }
-  statements.push(...await undoReservationUsageStatements(d1,before.id,user,'inputs'));
   if(identityChanged)for(const item of movements.filter(r=>Number(r.net)>0)){
    if(Number(item.current_qty)<Number(item.net)||await d1.prepare('SELECT 1 FROM inventory_movements WHERE item_id=? AND reference_no<>? AND quantity<0 LIMIT 1').bind(item.id,before.id).first())fail('خروجی این آمار مصرف یا منتقل شده است؛ ابتدا سند وابسته باید اصلاح شود.',409);
    statements.push(guard(d1,'NOT EXISTS(SELECT 1 FROM inventory_movements WHERE item_id=? AND reference_no<>? AND quantity<0)',[item.id,before.id]));
@@ -180,11 +177,9 @@ export async function editProductionOutput(d1,user,input,commit) {
   if(await d1.prepare("SELECT 1 FROM sqlite_master WHERE name='assembly_ready_allocations'").first()){
    const allocation=await d1.prepare('SELECT * FROM assembly_ready_allocations WHERE workflow_id=?').bind(before.id).first();
    if(allocation){const item=await d1.prepare('SELECT * FROM inventory_items WHERE id=?').bind(allocation.item_id).first();if(!item)fail('موجودی منبع تولید پیدا نشد.',409);
-    const delta=after.total_count-Number(allocation.quantity),order=await d1.prepare('SELECT id FROM production_orders WHERE order_code=? OR id=?').bind(before.work_order_code,before.work_order_code).first();
+    const delta=after.total_count-Number(allocation.quantity);
     statements.push(guard(d1,'EXISTS(SELECT 1 FROM assembly_ready_allocations WHERE workflow_id=? AND quantity=?)',[before.id,allocation.quantity]));
-    if(delta>0)statements.push(...await takeReservedStockStatements(d1,{itemId:item.id,orderId:order?.id||'',quantity:delta,recordId:before.id,user}));
     statements.push(...stockAdjustment(d1,user,item,-delta,after.work_date,before.id,'اصلاح مصرف خروجی کامل ماژول','production_consume'));
-    if(delta<0)statements.push(...await returnReservationQuantityStatements(d1,{recordId:before.id,itemId:item.id,quantity:-delta,user}));
     statements.push(d1.prepare('UPDATE assembly_ready_allocations SET quantity=? WHERE workflow_id=?').bind(after.total_count,before.id));
    }
   }
@@ -248,7 +243,6 @@ export async function cancelDuplicateProduction(d1,user,input,commit){
  const movements=(await d1.prepare('SELECT i.*,SUM(m.quantity) AS net FROM inventory_movements m JOIN inventory_items i ON i.id=m.item_id WHERE m.reference_no=? GROUP BY i.id').bind(id).all()).results;
  if(movements.some(m=>Number(m.net)>0))fail('سند خروجی انبار دارد؛ ابتدا گردش وابسته باید اصلاح شود.',409);
  for(const item of movements)if(Number(item.net)<0)statements.push(...stockAdjustment(d1,user,item,-Number(item.net),before.work_date,id,'برگشت مصرف سند تولید تکراری','production_consume'));
- statements.push(...await undoReservationUsageStatements(d1,id,user));
  const consumed=(await d1.prepare('SELECT request_line_id,item_name,unit,production_order_id,cleanroom_request_id,SUM(quantity) AS qty FROM assembly_consumptions WHERE workflow_record_id=? GROUP BY request_line_id').bind(id).all()).results;
  for(const line of consumed)if(Number(line.qty)>0){
  const item=await d1.prepare('SELECT * FROM inventory_items WHERE id=?').bind('CRASM-'+line.request_line_id).first();

@@ -30,3 +30,14 @@ test('fixed account and role permissions are preserved before writes',async()=>{
  assert.deepEqual(rows(),beforeRows,'denied requests must not change plan or notification rows');
  assert.equal(count('production_plans'),0);assert.equal(count('user_notifications'),0);
 });
+
+test('changing a delivery deadline invalidates existing shared supply snapshots',async()=>{
+ setup();
+ const create=await post(payload());assert.equal(create.status,201,await create.clone().text());
+ const {plan}=await create.json();
+ const revision=()=>sql.prepare('SELECT revision FROM production_supply_revision WHERE id=1').get().revision;
+ const before=revision();
+ const response=await post({...payload(),action:'update',planId:plan.id,dueDate:'2026-10-21'});
+ assert.equal(response.status,200,await response.clone().text());
+ assert.equal(revision(),before+1);
+});

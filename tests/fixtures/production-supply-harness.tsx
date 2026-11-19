@@ -8,8 +8,8 @@ orders[0].lines.push({catalogItemId:'PACK',itemCode:'EP023',itemName:'کارتن
 orders[0].lines.push({catalogItemId:'ROLL',itemCode:'EL022',itemName:'لیبل پنج‌ونیم در پنج',unit:'رول',required:0.00022,moduleOffset:0,rawRequired:0.00022,allocated:0,shortage:0.00022,lineIds:['ROLL']} as any);
 const calls:any[]=[];(window as any).__supplyCalls=calls;
 window.fetch=async(input,init)=>{const url=String(input),payload=init?.body?JSON.parse(String(init.body)):null,method=init?.method||'GET';calls.push({url,method,payload,key:new Headers(init?.headers).get('Idempotency-Key')});
- if(url==='/api/material-needs')return Response.json({supplyOrders:orders,canReserve:true,actorId:'usr-abdoli'});
- if(url==='/api/production-supply')return Response.json({ok:true});
+ if(url==='/api/material-needs')return Response.json({supplyOrders:orders,canReserve:true,canCancelOrder:!new URLSearchParams(location.search).has('readOnly'),canDraftInjection:true,actorId:'usr-abdoli'});
+ if(url==='/api/production-supply'&&method==='POST'&&payload.action==='cancel-order')return Response.json({ok:true});
  if(url==='/api/master-definitions')return Response.json({definitions:[{id:'M',category:'machine',name:'دستگاه واقعی'},{id:'TM01',category:'mold',code:'TM01',name:'آپرکپ'},{id:'TM02',category:'mold',code:'TM02',name:'U'},{id:'MAT',category:'material',name:'ABS'}]});
  if(url==='/api/injection-weekly-plans'&&method==='POST')return Response.json({documentId:'DRAFT-TEST',status:'draft'},{status:201,headers:{'Idempotency-Key':new Headers(init?.headers).get('Idempotency-Key')||'','Idempotency-Status':'committed'}});
  throw Error('Unexpected fixture request '+method+' '+url);

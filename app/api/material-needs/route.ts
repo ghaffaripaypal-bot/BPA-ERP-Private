@@ -2,7 +2,7 @@ import {purchaseReadScope} from '../../../db/purchase-access';
 import {decoratePurchaseSupply} from '../../lib/purchase-shortage-source.mjs';
 import {canReadMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
-import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { hasRolePermission, isProductionManager, isProductionPlanner, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import {productionSupplyProjection} from '../../lib/production-supply.mjs';
 import {readInjectionEligibility} from '../../lib/injection-mold-catalog.mjs';
 import {permissionAllows} from '../../lib/access-policy.mjs';
@@ -16,6 +16,7 @@ export async function GET(request: Request) {
     await requireRolePermission(user, "material-needs", "view");
     const d1 = getRuntimeD1();
     const parentPlanVisible = canReadMonthlyPlan(user);
+    const managesOrders=parentPlanVisible&&isProductionPlanner(user);
     const bomColumns = await d1.prepare("PRAGMA table_info(bom_lines)").all<{name:string}>();
     const catalogColumn = bomColumns.results.some(column=>column.name==='catalog_item_id') ? 'catalog_item_id' : "''";
     const manager = isProductionManager(user) || user.roleTitle.includes("سرپرست انبارها");
@@ -45,7 +46,7 @@ export async function GET(request: Request) {
     const supplyProjection=await productionSupplyProjection(d1,{warehouseIds:permitted});
     const injectionEligibility=await readInjectionEligibility(d1);
     const purchaseOrders=await decoratePurchaseSupply(d1,supplyProjection.orders,await purchaseReadScope(user,'p'));
-    return Response.json({ parentPlanVisible,actorId:user.id, issuedOrders,supplyOrders:purchaseOrders.map(({allocations,...row}:any)=>({...row,lines:row.lines.map((line:any)=>({...line,injection:injectionEligibility.get(line.catalogItemId)||{status:'unmapped',molds:[],reason:'هویت کاتالوگ قطعه پیدا نشد.'}}))})),supplyIssues:supplyProjection.issues,canReserve:parentPlanVisible,canDraftInjection, plans: plans.results, products: products.results, revisions: revisions.results,
+    return Response.json({ parentPlanVisible,actorId:user.id, issuedOrders,supplyOrders:purchaseOrders.map(({allocations,dueDate,manualPriority,priorityRevision,...row}:any)=>({...row,...(parentPlanVisible?{dueDate,manualPriority,priorityRevision}:{}),lines:row.lines.map((line:any)=>({...line,injection:injectionEligibility.get(line.catalogItemId)||{status:'unmapped',molds:[],reason:'هویت کاتالوگ قطعه پیدا نشد.'}}))})),supplyIssues:supplyProjection.issues,canReserve:false,canCancelOrder:managesOrders&&await hasRolePermission(user,'work-orders','record')&&await hasRolePermission(user,'work-orders','delete'),canEditPriority:managesOrders&&await hasRolePermission(user,'work-orders','edit'),canDraftInjection, plans: plans.results, products: products.results, revisions: revisions.results,
       lines: lines.results, items: items.results,
       catalogItems: catalog.results.map(row => ({...row,
         onHandQty:items.results.filter(item=>item.catalogItemId===row.id).reduce((sum,item)=>sum+Number(item.currentQty||0),0),
@@ -53,6 +54,7 @@ export async function GET(request: Request) {
     }, {headers: {"Cache-Control":"private, no-store"}});
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const message=error instanceof Error?error.message:"دریافت اطلاعات کسری مواد انجام نشد.";
+    if(message==='PRODUCTION_RESERVATION_CONFLICT')return Response.json({error:'موجودی یا اولویت‌ها تغییر کرده‌اند. کسری مواد را تازه کنید.'},{status:409});
     return Response.json({error:message==="ROLE_PERMISSION_DENIED"?"دسترسی مشاهده کسری مواد برای شما فعال نیست.":message},
       {status:message==="AUTH_REQUIRED"?401:message==="ROLE_PERMISSION_DENIED"?403:500});
   }

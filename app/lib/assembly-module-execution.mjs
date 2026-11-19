@@ -1,7 +1,7 @@
 import {readModuleDefinitions,moduleSchemaReady,definitionRevisionGuard,AssemblyModuleError} from './assembly-module-store.mjs';
 import {eligibleAssemblyModules} from './assembly-module-eligibility.mjs';
 import {directModuleRequirements,validateAssemblyModuleDefinitions} from './assembly-module-definitions.mjs';
-import {reservationStock,takeReservedStockStatements} from './production-supply.mjs';
+import {reservationStock} from './production-supply.mjs';
 import {stockTransactionGuard,stockResultGuard} from './stock-transaction-guard.mjs';
 import {planAssemblyTraceUse,reverseAssemblyTraceUse} from './assembly-module-trace.mjs';
 import {countedHolderSources,countedBaselineIdentities} from './assembly-count-custody.mjs';
@@ -72,7 +72,7 @@ export async function planModuleExecution(db,user,p,internal={}){
   for(const waste of p.wasteRows||[]){const line=needed.find(r=>r.name===waste.part);if(!line||!Number.isSafeInteger(waste.count)||waste.count<=0||!Number.isSafeInteger(line.quantity+waste.count))fail('ضایعات باید از ورودی مستقیم همین ماژول و صحیح مثبت باشد.');line.quantity+=waste.count;}
   const stocks=(await reservationStock(db)).filter(s=>s.warehouse_id===assembly.id).map(s=>({...s,available:s.available+(internal.restored?.get(s.id)||0)})),links=await all(db,'SELECT * FROM assembly_module_output_links'),legacy=await all(db,'SELECT s.item_id,e.family,e.name,e.kind,e.stock_status FROM assembly_flow_stock_entities s JOIN assembly_flow_entities e ON e.version_id=s.version_id AND e.entity_key=s.entity_key');
   const catalog=await all(db,'SELECT id,code,name,base_unit,is_active FROM inventory_catalog'),countIdentities=await countedBaselineIdentities(db),countCustody=definition.family==='stapler'&&definition.reusePredecessor==='دمونتاژ کارتریج'?await countedHolderSources(db,{recordId:p.recordId,restoringMovementIds:internal.restoringMovementIds||[]}):[];
-  const shortages=[],budget=new Map();
+  const shortages=[];
   for(const line of needed){
    const names=[line.name,...(state.aliases[line.name]||[])].map(normal),isWip=Boolean(line.moduleId)||!line.catalogItemId&&state.modules.some(m=>m.family===definition.family&&m.name===line.name);
    if(line.catalogItemId){const master=catalog.find(c=>c.id===line.catalogItemId);if(!master||master.is_active!==1||master.base_unit!==line.unit||master.name!==line.name)fail('قطعه انتخاب‌شده در کاتالوگ تغییر کرده است؛ تعریف ماژول را بازبینی کنید.');statements.push(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_catalog WHERE id=? AND name=? AND base_unit=? AND is_active=1) THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END").bind(master.id,master.name,master.base_unit));}
@@ -119,9 +119,9 @@ export async function planModuleExecution(db,user,p,internal={}){
     if(item.reuse?.sourceKind==='count_baseline')statements.push(...item.reuse.guards);
     if(countIdentities.has(item.id))statements.push(...countIdentities.get(item.id).guards);
     if(item.reuse&&item.reuse.sourceKind!=='count_baseline'){const alreadyPlanned=claims.filter(c=>c.itemId===item.id).reduce((n,c)=>n+c.quantity,0);statements.push(db.prepare("SELECT CASE WHEN (SELECT COALESCE(SUM(quantity),0) FROM assembly_module_reuse_claims WHERE item_id=?)=? AND ?-(SELECT COALESCE(SUM(quantity),0) FROM assembly_module_reuse_claims WHERE item_id=?)>=? AND (SELECT id FROM assembly_module_receipts WHERE record_id=(SELECT record_id FROM assembly_module_receipts WHERE id=?) ORDER BY revision_no DESC LIMIT 1)=? THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END").bind(item.id,item.reuse.used+alreadyPlanned,item.reuse.capacity,item.id,used,item.reuse.receiptId,item.reuse.receiptId));claims.push({itemId:item.id,sourceReceiptId:item.reuse.receiptId,quantity:used});}
-    statements.push(...await takeReservedStockStatements(db,{itemId:item.id,quantity:used,recordId:p.recordId,user,budget}),stockTransactionGuard(db,item.id,item.warehouse_id,used),stockResultGuard(db,item.id,item.warehouse_id,-used));
+    statements.push(stockTransactionGuard(db,item.id,item.warehouse_id,used),stockResultGuard(db,item.id,item.warehouse_id,-used));
     if(item.reuse&&item.reuse.sourceKind!=='count_baseline'){claims.at(-1).movementId=movementId;statements.push(db.prepare(`SELECT CASE WHEN (${externalReuseSql})=? THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END`).bind(item.id,item.reuse.external));}
-    statements.push(db.prepare('UPDATE inventory_items SET current_qty=current_qty-?,last_movement_at=? WHERE id=? AND warehouse_id=? AND item_name=? AND unit=? AND catalog_item_id=? AND current_qty>=?').bind(used,p.workDate,item.id,item.warehouse_id,item.item_name,item.unit,item.catalog_item_id||'',used),guard(db),movement(db,user,p,item,-used,'production_consume',item.reuse?.sourceKind==='count_baseline'?'انتقال مالکیت هولدر شمارش مصوب؛ ماده خام تازه نیست':item.reuse?'انتقال مالکیت هولدر برگشتی از دمونتاژ؛ ماده خام تازه نیست':'مصرف مستقیم ماژول '+(definition.displayName||definition.name),movementId));
+    statements.push(db.prepare('UPDATE inventory_items SET current_qty=current_qty-?,last_movement_at=? WHERE id=? AND warehouse_id=? AND item_name=? AND unit=? AND catalog_item_id=? AND lot_number=? AND current_qty>=?').bind(used,p.workDate,item.id,item.warehouse_id,item.item_name,item.unit,item.catalog_item_id||'',item.lot_number||'',used),guard(db),movement(db,user,p,item,-used,'production_consume',item.reuse?.sourceKind==='count_baseline'?'انتقال مالکیت هولدر شمارش مصوب؛ ماده خام تازه نیست':item.reuse?'انتقال مالکیت هولدر برگشتی از دمونتاژ؛ ماده خام تازه نیست':'مصرف مستقیم ماژول '+(definition.displayName||definition.name),movementId));
     if(item.reuse&&item.reuse.sourceKind!=='count_baseline')statements.push(db.prepare('INSERT INTO assembly_module_reuse_claims(id,item_id,source_receipt_id,record_id,execution_receipt_id,movement_id,quantity) VALUES(?,?,?,?,?,?,?)').bind(crypto.randomUUID(),item.id,item.reuse.receiptId,p.recordId,receiptId,movementId,used));
     if(!left)break;
    }
