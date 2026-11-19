@@ -107,6 +107,8 @@ import {clearWorkbenchCache} from './lib/workbench-return-cache.mjs';
 import {NotificationsInbox} from "./components/NotificationsInbox";
 import {requestJson} from "./lib/bounded-json-request.mjs";
 import {NotificationCenter} from "./components/NotificationCenter";
+import {ManagerOverview,type ManagerOverviewLocation} from "./sections/ManagerOverview";
+import {managerOverviewUrl} from "./lib/manager-overview-navigation.mjs";
 import {RoleWorkbench,type WorkbenchTask} from "./sections/RoleWorkbench";
 import {workbenchTarget} from "./lib/workbench-navigation.mjs";
 import {AppearanceProvider,AppearanceSettings} from './components/Appearance';
@@ -1199,7 +1201,7 @@ const auditSection = (view: View, section?: string) => {
 
 
 
-function Dashboard({user,allowedViews,onNavigate,onTask,onNotice,onReadAll,onViewAll,notices}: {
+function Dashboard({user,allowedViews,onNavigate,onTask,onNotice,onReadAll,onViewAll,notices,onOpenManagerReports}: {
   user: FactoryUser; allowedViews:Set<View>;
   onNavigate:(view:View,section?:string)=>void;
   onTask:(task:WorkbenchTask)=>void;
@@ -1207,8 +1209,10 @@ function Dashboard({user,allowedViews,onNavigate,onTask,onNotice,onReadAll,onVie
   onReadAll:()=>Promise<void>;
   onViewAll:()=>void;
   notices:UserNotification[];
+  onOpenManagerReports:(location:ManagerOverviewLocation)=>void;
 }) {
-  return <div className="role-workbench"><DailyReportReminder userId={user.id} onOpen={()=>onNavigate('daily-reports')}/><RoleWorkbench key={user.id} user={user} allowedViews={allowedViews}
+  const managerial=allowedViews.has("reports")&&canReadScopedKpis(user);
+  return <div className="role-workbench">{managerial&&<ManagerOverview user={user} allowedViews={allowedViews} home onOpenReports={onOpenManagerReports}/>}<DailyReportReminder userId={user.id} onOpen={()=>onNavigate('daily-reports')}/><RoleWorkbench key={user.id} managerial={managerial} user={user} allowedViews={allowedViews}
     notices={notices} onNavigate={(target,section)=>onNavigate(target as View,section)} onTask={onTask}
     onNotice={notice=>{const original=notices.find(row=>row.id===notice.id);return original?onNotice(original):Promise.reject(new Error('اعلان در دسترس نیست.'));}} onReadAll={onReadAll} onViewAll={onViewAll}
     directory={isQaOwner(user)?<AuditRouteDirectory allowedViews={allowedViews} onNavigate={onNavigate}/>:undefined}/></div>;
@@ -2109,6 +2113,7 @@ export default function Home() {
   const [focusedPurchase, setFocusedPurchase] = useState<{ owner:string;request: PurchaseRequest; history: PurchaseHistory[] } | null>(null);
   const [reportSection, setReportSection] =
     useState<ManagementReportTab>("cleanroom");
+  const [managerReport,setManagerReport]=useState(false);
   const [chatSection, setChatSection] = useState<ChatMode>("direct");
   const [chatNotificationFocus,setChatNotificationFocus]=useState({id:'',token:0});
   const [currentUser, setCurrentUser] = useState<FactoryUser | null>(null);
@@ -2226,6 +2231,7 @@ export default function Home() {
     const applyUrlView = () => {
       const params = new URLSearchParams(window.location.search);
       const requested = params.get("view") as View | null;
+      setManagerReport(params.get("overview")==="production"||params.get("overview")==="obstacles");
       setWorkbenchFocus(previous=>({view:requested||"",id:params.get("task")||"",token:previous.token+1}));
       if (planningViews.some(section=>section===requested)) setPlanningScope(planningScopeFromUrl(window.location.search));
       setQcTab(qcSection(params.get('qc')));
@@ -3293,6 +3299,7 @@ export default function Home() {
       setCleanroomFocusId("");
       setFocusedPurchase(null);
       setReportSection("cleanroom");
+      setManagerReport(false);
       setChatSection("direct");
       setMenuOpen(false);
       setNotificationsOpen(false);
@@ -3330,6 +3337,7 @@ export default function Home() {
     if(target!=='transfer'||announce){setTransferFocusId("");setReleaseFocusId("");}
     if(target!=='cleanroom-requests'||announce)setCleanroomFocusId("");
     setWorkbenchFocus(previous=>({...previous,view:"",id:""}));
+    if(target==='reports')setManagerReport(false);
     setView(target);
     setMenuOpen(false);
     if (!announce) return true;
@@ -3464,6 +3472,7 @@ export default function Home() {
   const content = {
     dashboard: (
       <Dashboard user={currentUser} allowedViews={allowedViews} notices={userNotifications}
+        onOpenManagerReports={async next=>{if(await navigateTo("reports",false)){replaceAppLocation({},"",managerOverviewUrl(next));setManagerReport(true);}}}
         onNavigate={(target,section)=>{void navigateTo(target,true,section);}}
         onTask={task=>{void openWorkbenchTask(task);}}
         onNotice={markNotification} onReadAll={markAllNotifications} onViewAll={()=>setInboxOpen(true)} />
@@ -3875,7 +3884,7 @@ export default function Home() {
       </>
     ),
     reports: (
-      <ManagementReportsView
+      managerReport&&canReadScopedKpis(currentUser)?<ManagerOverview user={currentUser} allowedViews={allowedViews} onLegacyReports={()=>{replaceAppLocation({},"","/?view=reports");setManagerReport(false);}}/>:<>{canReadScopedKpis(currentUser)&&<div className="manager-report-entry"><span>برنامه، خروج اعلامی، کسری مواد و کارهای باز را یکجا بررسی کنید.</span><button type="button" onClick={()=>{if(pushAppLocation({},"","/?view=reports&overview=production"))setManagerReport(true);}}>تولید و پیگیری‌ها ←</button></div>}<ManagementReportsView
         key={reportSection}
         displayClock={displayClock}
         initialTab={reportSection}
@@ -3887,7 +3896,7 @@ export default function Home() {
         movements={inventoryMovements}
         purchaseRequests={purchaseRequests}
         warehouses={warehouses}
-      />
+      /></>
     ),
     "monthly-closing": (
       <MonthlyClosingView
@@ -3950,7 +3959,7 @@ export default function Home() {
   }[activeView];
   return (
     <FormDraftProvider key={currentUser.id} userId={currentUser.id}><AppearanceProvider userId={currentUser.id}><PushProvider userId={currentUser.id} onOpenSettings={()=>navigateTo("profile")}><main
-      className={`app-shell ${sidebarCollapsed ? "sidebar-is-collapsed" : ""}`}
+      className={`app-shell ${activeView==="dashboard"||activeView==="reports"?"manager-suite":""} ${sidebarCollapsed ? "sidebar-is-collapsed" : ""}`}
       dir="rtl"
     >
       <GlobalSelectSearch />
