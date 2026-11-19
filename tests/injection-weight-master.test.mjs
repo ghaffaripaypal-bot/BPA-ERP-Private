@@ -63,7 +63,7 @@ test('weight options show the latest exact production receipt separately from ma
   assert.equal(sql.prepare('SELECT total_changes() n').get().n,before);
   productionWeight(sql,{id:'P-TIE',grams:1.7});
   const tied=(await readWeightEntryOptions(db,actor)).observations.find(row=>row.partCode==='ET014');
-  assert.deepEqual(tied,{partCode:'ET014',moldCode:'TM01',materialId:null,gramsPerPiece:null,workDate:'1405/08/03',varied:true});
+  assert.deepEqual(tied,{partCode:'ET014',moldCode:'TM01',materialId:null,gramsPerPiece:null,workDate:'1405/08/03',varied:true,conflictingReadings:[{moldCode:'TM01',gramsPerPiece:1.5},{moldCode:'TM01',gramsPerPiece:1.7}]});
  }finally{sql.close();}
 });
 

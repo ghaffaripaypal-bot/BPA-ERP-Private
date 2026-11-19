@@ -31,17 +31,25 @@ test('manual weight entry previews and saves a single verified part on desktop a
   assert.equal(await page.getByLabel('وزن یک قطعه (گرم)',{exact:true}).inputValue(),'4.25');
   await page.close();
  });
- await t.test('actual, manual and workbook weights remain distinct and follow exact precedence',async()=>{
+ await t.test('compact table expands exact weight differences and previews and saves only the selected row',async()=>{
   const page=await browser.newPage({viewport:{width:1440,height:1000}});
-  const mold={code:'TM01',name:'قالب یک'},material={id:'M1',code:'RAW',name:'مادهٔ ثبت‌شده',unit:'کیلوگرم'};
+  const mold={code:'TM01',name:'قالب یک'},otherMold={code:'TM02',name:'قالب دو'},material={id:'M1',code:'RAW',name:'مادهٔ ثبت‌شده',unit:'کیلوگرم'};
   const posts=[];
   await page.route('**/api/injection-weight-standards',route=>{
    if(route.request().method()==='GET')return route.fulfill({json:{
-    parts:[{code:'A',name:'قطعه دارای مرجع',molds:[mold]},{code:'B',name:'قطعه دارای سابقه',molds:[mold]},{code:'C',name:'قطعه با تعارض',molds:[mold]},{code:'D',name:'قطعه دارای فایل',molds:[mold]}],
+    parts:[{code:'A',name:'قطعه دارای مرجع',molds:[mold]},{code:'B',name:'قطعه دارای سابقه',molds:[mold]},{code:'C',name:'قطعه با تعارض',molds:[mold]},{code:'D',name:'قطعه دارای فایل',molds:[mold]},{code:'E',name:'نمونه دو قالب',molds:[mold,otherMold]}],
     materials:[material],
-    standards:[{partCode:'A',materialId:'M1',moldCode:'TM01',gramsPerPiece:4.25,effectiveDate:'1405/08/01',revision:2}],
-    observations:[{partCode:'A',moldCode:'TM01',materialId:'M1',gramsPerPiece:4.5,workDate:'1405/08/02',varied:true},{partCode:'B',moldCode:'TM01',materialId:'M1',gramsPerPiece:2.2,workDate:'1405/08/03',varied:false},{partCode:'C',moldCode:'TM01',materialId:null,gramsPerPiece:null,workDate:'1405/08/04',varied:true}],
-    workbookReferences:[{partCode:'A',moldCode:'TM01',sourceRow:4,gramsPerPiece:5.19},{partCode:'B',moldCode:'TM01',sourceRow:3,gramsPerPiece:5.35},{partCode:'C',moldCode:'TM01',sourceRow:5,gramsPerPiece:0.5},{partCode:'D',moldCode:'TM01',sourceRow:6,gramsPerPiece:0.75}],
+    standards:[{partCode:'A',materialId:'M1',moldCode:'TM01',gramsPerPiece:4.25,effectiveDate:'1405/08/01',revision:2},{partCode:'E',materialId:'M1',moldCode:'TM01',gramsPerPiece:11,effectiveDate:'1405/08/01',revision:1}],
+    observations:[
+     {partCode:'A',moldCode:'TM01',materialId:'M1',gramsPerPiece:4.5,workDate:'1405/08/02',varied:true},
+     {partCode:'B',moldCode:'TM01',materialId:'M1',gramsPerPiece:2.2,workDate:'1405/08/03',varied:false},
+     {partCode:'C',moldCode:'TM01',materialId:null,gramsPerPiece:null,workDate:'1405/08/04',varied:true,conflictingReadings:[{moldCode:'TM01',gramsPerPiece:4.4},{moldCode:'TM01',gramsPerPiece:4.6}]},
+     {partCode:'E',moldCode:'TM02',materialId:'M1',gramsPerPiece:12,workDate:'1405/08/02',varied:true,moldObservations:[
+      {partCode:'E',moldCode:'TM01',materialId:'M1',gramsPerPiece:11,workDate:'1405/08/01',varied:false},
+      {partCode:'E',moldCode:'TM02',materialId:'M1',gramsPerPiece:12,workDate:'1405/08/02',varied:false},
+     ]},
+    ],
+    workbookReferences:[{partCode:'A',moldCode:'TM01',sourceRow:4,gramsPerPiece:5.19},{partCode:'B',moldCode:'TM01',sourceRow:3,gramsPerPiece:5.35},{partCode:'C',moldCode:'TM01',sourceRow:5,gramsPerPiece:0.5},{partCode:'D',moldCode:'TM01',sourceRow:6,gramsPerPiece:0.75},{partCode:'E',moldCode:'TM01',sourceRow:7,gramsPerPiece:11},{partCode:'E',moldCode:'TM02',sourceRow:8,gramsPerPiece:13}],
    }});
    const input=route.request().postDataJSON();posts.push(input);
    return route.fulfill({json:input.action==='preview'?{previewHash:'review',rows:[{partCode:'B',partName:'قطعه دارای سابقه',materialName:material.name,moldCode:'TM01',gramsPerPiece:2.3,revision:1}],warnings:[]}:{rows:1}});
@@ -52,13 +60,38 @@ test('manual weight entry previews and saves a single verified part on desktop a
   const manual=table.getByRole('row').filter({hasText:'قطعه دارای مرجع'});
   const observed=table.getByRole('row').filter({hasText:'قطعه دارای سابقه'});
   const tied=table.getByRole('row').filter({hasText:'قطعه با تعارض'});
-  assert.match(await manual.innerText(),/4\.25[\s\S]*4\.5/);
-  assert.match(await manual.innerText(),/وزن‌های متفاوت/);
-  assert.match(await observed.innerText(),/2\.2[\s\S]*1405\/08\/03/);
-  assert.match(await tied.innerText(),/تعارض وزن در جدیدترین ثبت‌ها/);
-  assert.match(await manual.innerText(),/5\.19/);
+  assert.deepEqual(await table.getByRole('columnheader').allTextContents(),['قطعه','قالب','مادهٔ اصلی','وزن فعلی (گرم)','عملیات']);
+  assert.match(await manual.innerText(),/4\.25[\s\S]*مرجع ثبت‌شده/);
+  assert.doesNotMatch(await manual.innerText(),/4\.5|5\.19/);
+  assert.match(await observed.innerText(),/2\.2[\s\S]*آخرین ثبت تولید/);
+  assert.doesNotMatch(await tied.getByRole('cell').nth(2).innerText(),/0\.5/);
+  const disclosure=manual.getByRole('button',{name:'اختلاف وزن',exact:true});
+  assert.equal(await disclosure.getAttribute('aria-expanded'),'false');
+  await disclosure.focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await disclosure.getAttribute('aria-expanded'),'true');
+  const comparison=page.locator('#'+await disclosure.getAttribute('aria-controls'));
+  assert.match(await comparison.innerText(),/مرجع ثبت‌شده[\s\S]*4\.25[\s\S]*1405\/08\/01/);
+  assert.match(await comparison.innerText(),/آخرین ثبت تولید[\s\S]*4\.5[\s\S]*1405\/08\/02/);
+  assert.match(await comparison.innerText(),/فایل وزن قطعات[\s\S]*5\.19[\s\S]*ردیف 4/);
+  await disclosure.click();
+  assert.equal(await comparison.isVisible(),false);
+  const tiedDisclosure=tied.getByRole('button',{name:'اختلاف وزن',exact:true});
+  await tiedDisclosure.click();
+  const tiedComparison=page.locator('#'+await tiedDisclosure.getAttribute('aria-controls'));
+  assert.match(await tiedComparison.innerText(),/4\.4[\s\S]*4\.6[\s\S]*1405\/08\/04/);
+  const separateMolds=table.getByRole('row').filter({hasText:'نمونه دو قالب'});
+  assert.equal(await separateMolds.getByRole('button',{name:'اختلاف وزن'}).count(),0);
+  await separateMolds.getByRole('button',{name:'ویرایش'}).click();
+  await separateMolds.getByLabel('قالب',{exact:true}).selectOption('TM02');
+  assert.equal(await separateMolds.getByLabel('وزن یک قطعه (گرم)',{exact:true}).inputValue(),'12');
+  const secondMoldDisclosure=separateMolds.getByRole('button',{name:'اختلاف وزن',exact:true});
+  await secondMoldDisclosure.click();
+  const secondMoldComparison=page.locator('#'+await secondMoldDisclosure.getAttribute('aria-controls'));
+  assert.match(await secondMoldComparison.innerText(),/مرجع ثبت‌شده\s*ثبت نشده[\s\S]*آخرین ثبت تولید\s*12 گرم[\s\S]*فایل وزن قطعات\s*13 گرم/);
+  await separateMolds.getByRole('button',{name:'لغو ویرایش'}).click();
   const workbook=table.getByRole('row').filter({hasText:'قطعه دارای فایل'});
-  assert.match(await workbook.innerText(),/0\.75/);
+  assert.match(await workbook.innerText(),/0\.75[\s\S]*فایل وزن قطعات/);
   await workbook.getByRole('button',{name:'تکمیل'}).click();
   assert.equal(await page.getByLabel('وزن یک قطعه (گرم)',{exact:true}).inputValue(),'0.75');
   assert.equal(await page.getByLabel('ماده اصلی',{exact:true}).inputValue(),'');
@@ -75,7 +108,7 @@ test('manual weight entry previews and saves a single verified part on desktop a
   await page.getByLabel('وزن یک قطعه (گرم)',{exact:true}).fill('2.3');
   await page.getByLabel('دلیل ثبت یا تغییر').fill('تایید وزن قطعه');
   await page.getByRole('button',{name:'بررسی اطلاعات'}).click();
-  await page.getByRole('button',{name:'ثبت مرجع وزن'}).click();
+  await table.getByRole('button',{name:'ثبت مرجع وزن'}).click();
   await page.getByText('مرجع وزن ثبت شد.').waitFor();
   assert.deepEqual(posts.map(x=>[x.partCode,x.gramsPerPiece,x.action]),[['B',2.3,'preview'],['B',2.3,'apply']]);
   await page.close();

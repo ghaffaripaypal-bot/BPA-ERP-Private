@@ -70,6 +70,27 @@ async function authorizedState(db,user,sql=stateSql){
  return {state,snapshot};
 }
 const storedCode=value=>String(value).trim().toUpperCase();
+function collectWeightObservation(entries,key,value,order){
+ let entry=entries.get(key);
+ if(!entry){
+  entries.set(key,{value:{...value},order,firstWeight:value.gramsPerPiece,varied:false,readings:new Map([[value.moldCode,new Set([value.gramsPerPiece])]])});
+  return;
+ }
+ if(entry.firstWeight!==value.gramsPerPiece)entry.varied=true;
+ if(order>entry.order){
+  entry.value={...value};entry.order=order;
+  entry.readings=new Map([[value.moldCode,new Set([value.gramsPerPiece])]]);
+ }else if(order===entry.order){
+  for(const field of ['moldCode','materialId','gramsPerPiece'])if(entry.value[field]!==value[field])entry.value[field]=null;
+  let weights=entry.readings.get(value.moldCode);
+  if(!weights)entry.readings.set(value.moldCode,weights=new Set());
+  weights.add(value.gramsPerPiece);
+ }
+}
+function describeWeightObservation({value,varied,readings}){
+ const conflictingReadings=[...readings].flatMap(([moldCode,weights])=>[...weights].map(gramsPerPiece=>({moldCode,gramsPerPiece})));
+ return {...value,varied,...(conflictingReadings.length>1?{conflictingReadings:conflictingReadings.sort((a,b)=>a.moldCode.localeCompare(b.moldCode,'en')||a.gramsPerPiece-b.gramsPerPiece)}:{})};
+}
 async function readWeightObservations(db,partsById,materialsById){
  if(!partsById.size)return [];
  // Bind the exact output receipt and its catalog item; names and estimated
@@ -89,7 +110,7 @@ async function readWeightObservations(db,partsById,materialsById){
   WHERE o.catalog_item_id IN (SELECT value FROM json_each(?))
   AND json_type(${detailsJson},'${basisPath}.version')='integer'
   AND json_type(${detailsJson},'${basisPath}.pieceWeightGrams') IN ('integer','real')`).bind(JSON.stringify([...partsById.keys()])).all()).results;
- const latest=new Map();
+ const latest=new Map(),latestByPartMold=new Map();
  for(const row of rows){
   const part=partsById.get(row.partId);
   const workDate=productionDateKey(row.workDate),time=reportInstantIso(row.createdAt);
@@ -97,16 +118,17 @@ async function readWeightObservations(db,partsById,materialsById){
   const materialId=materialsById.has(row.materialId)&&row.workflowMaterial&&row.workflowMaterial===row.requestMaterial&&row.requestMaterial===row.stockMaterial?row.materialId:null;
   const order=workDate+' '+time;
   const value={partCode:part.code,workDate,moldCode:row.moldCode,materialId,gramsPerPiece:row.grams};
-  let entry=latest.get(row.partId);
-  if(!entry){latest.set(row.partId,{value,order,firstWeight:row.grams,varied:false});continue;}
-  if(entry.firstWeight!==row.grams)entry.varied=true;
-  if(order>entry.order){
-   entry.value=value;entry.order=order;
-  }else if(order===entry.order){
-   for(const field of ['moldCode','materialId','gramsPerPiece'])if(entry.value[field]!==value[field])entry.value[field]=null;
+  collectWeightObservation(latest,row.partId,value,order);
+  if(part.molds.length>1){
+   let byMold=latestByPartMold.get(row.partId);
+   if(!byMold)latestByPartMold.set(row.partId,byMold=new Map());
+   collectWeightObservation(byMold,row.moldCode,value,order);
   }
  }
- return [...latest.values()].map(({value,varied})=>({...value,varied}));
+ return [...latest].map(([partId,entry])=>{
+  const moldEntries=latestByPartMold.get(partId);
+  return {...describeWeightObservation(entry),...(moldEntries&&{moldObservations:[...moldEntries.values()].map(describeWeightObservation)})};
+ });
 }
 
 export async function readWeightEntryOptions(db,user){
