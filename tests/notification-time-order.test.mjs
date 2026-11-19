@@ -6,6 +6,7 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import * as targets from '../app/lib/notification-target.mjs';
+import {purchaseBuyerNoteKey} from '../app/lib/purchase-buyer-notes.mjs';
 import * as purchaseReviewReminders from '../db/purchase-review-reminders.mjs';
 
 async function fixture() {
@@ -19,7 +20,7 @@ async function fixture() {
  let writes=0;
  const adapter={prepare(sql){let args=[];return {bind(...values){assert.ok(values.length<=100);args=values;return this;},async all(){return{results:db.prepare(sql).all(...args)};},async first(){return db.prepare(sql).get(...args)||null;},async run(){writes++;return db.prepare(sql).run(...args);}};},async batch(statements){return Promise.all(statements.map(s=>s.run()));}};
  const user={id:'usr-milad-zamani',roleTitle:'مدیر',accessResolved:true,permissions:[{viewId:'purchase:decision',canView:1}]};
- const mocks={'../../lib/cleanroom-custody.mjs':{activeCleanroomCustody:async()=>({id:'w',keeperUserId:user.id})},'../../../db':{getD1:()=>adapter},'../../../db/runtime-schema':{getRuntimeD1:()=>adapter},'../../../db/auth':{isProductionManager:()=>false,requireSessionUser:async()=>user,hasRolePermission:async(actor,view,action)=>view==='purchase:decision'?actor.permissions.some(row=>row.viewId===view&&row.canView===1):['purchase','cleanroom-requests'].includes(view)&&(view!=='purchase'||action!=='approve'||actor.roleTitle!=='مدیر کارخانه')},'../../lib/notification-target.mjs':targets,'../../lib/assigned-notifications.mjs':{pendingAssignments:async()=>[]},'../../lib/injection-workflow-policy.mjs':{injectionExecutorUserId:async()=>''}};
+ const mocks={'../../lib/cleanroom-custody.mjs':{activeCleanroomCustody:async()=>({id:'w',keeperUserId:user.id})},'../../../db':{getD1:()=>adapter},'../../../db/runtime-schema':{getRuntimeD1:()=>adapter},'../../../db/auth':{isProductionManager:()=>false,requireSessionUser:async()=>user,hasRolePermission:async(actor,view,action)=>['purchase:decision','purchase:buy'].includes(view)?actor.permissions.some(row=>row.viewId===view&&row.canView===1):['purchase','cleanroom-requests'].includes(view)&&(view!=='purchase'||action!=='approve'||actor.roleTitle!=='مدیر کارخانه')},'../../lib/notification-target.mjs':targets,'../../lib/assigned-notifications.mjs':{pendingAssignments:async()=>[]},'../../lib/injection-workflow-policy.mjs':{injectionExecutorUserId:async()=>''}};
  mocks['../../../db/purchase-review-reminders.mjs']=purchaseReviewReminders;
  mocks['../../../db/purchase-stage-reminders.mjs']=purchaseStageReminders;
  mocks['../../../db/purchase-stage-reminders']={currentPurchaseStageReminderForUser:async()=>false};
@@ -32,6 +33,26 @@ async function fixture() {
 function saved(f,id,time,isRead=0){purchase(f,id,time);f.db.prepare("INSERT INTO user_notifications(id,dedupe_key,user_id,title,target_view,created_at,is_read) VALUES(?,?,'usr-milad-zamani',?,'purchase',?,?)").run(id,'purchase-approve-'+id+'-usr-milad-zamani',id,time,isRead);}
 function purchase(f,id,time){f.db.prepare("INSERT INTO purchase_requests VALUES(?,?,?,'همکار','pending',?)").run(id,id,id,time);}
 function cleanroom(f,id,time){f.db.prepare("INSERT INTO cleanroom_material_requests VALUES(?,?,'همکار','requested','w',?)").run(id,id,time);}
+
+test('buyer note notification opens the exact readable request and disappears after reassignment or loss of purchase stage',async()=>{
+ const f=await fixture();
+ try{
+  const buyer={...f.user,id:'role-buyer',roleTitle:'کارمند اداری',permissions:[{viewId:'purchase:buy',canView:1}]};
+  purchase(f,'PR-note','2026-11-18 01:00:00');
+  f.db.exec(`ALTER TABLE purchase_requests ADD COLUMN buyer_user_id TEXT NOT NULL DEFAULT '';
+   CREATE TABLE purchase_request_history(id TEXT PRIMARY KEY,purchase_request_id TEXT,action TEXT);`);
+  f.db.exec("UPDATE purchase_requests SET status='approved'; INSERT INTO purchase_request_history VALUES('history-note','PR-note','buyer-note')");
+  const add=f.db.prepare("INSERT INTO user_notifications(id,dedupe_key,user_id,title,target_view) VALUES(?,?,?,?,'purchase')");
+  add.run('correct',purchaseBuyerNoteKey('PR-note','history-note',buyer.id),buyer.id,'توضیح جدید');
+  add.run('wrong-document',purchaseBuyerNoteKey('different','history-note',buyer.id),buyer.id,'توضیح جدید');
+  const read=async user=>Array.from(await f.api.notificationList(f.adapter,user),row=>[row.id,row.targetRecordId]);
+  assert.deepEqual(await read(buyer),[['correct','PR-note']]);
+  assert.deepEqual(await read({...buyer,permissions:[]}),[]);
+  f.db.exec("UPDATE purchase_requests SET buyer_user_id='later-assigned-buyer'");
+  assert.deepEqual(await read(buyer),[]);
+  assert.equal(f.writes(),0);
+ }finally{f.db.close();}
+});
 
 test('read-all never materializes a second cleanroom request event beside its original canonical notice',async()=>{
  const f=await fixture();try{

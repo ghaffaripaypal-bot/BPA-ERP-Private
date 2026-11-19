@@ -1,4 +1,6 @@
 import {permissionAllows,purchaseStageAssigned,purchaseStageScopes} from './access-policy.mjs';
+import {factoryManagerRole} from './jk4-access-names.mjs';
+import {isSystemOwner} from './system-access.mjs';
 
 export {purchaseStageAssigned,purchaseStageScopes};
 export const hasPurchaseStageGrant=(user,stage)=>Boolean(user?.accessResolved||user?.permissions?.some(row=>row.viewId===purchaseStageScopes[stage]));
@@ -21,5 +23,13 @@ export const purchaseActionStage=action=>{
  if(action==='mark-received'||action==='report-receipt-discrepancy')return 'receive';
 };
 export function purchaseCanEditRequest(user,can=(scope,action)=>permissionAllows(user,scope,action)){
- return can('purchase','edit')&&!purchaseStageAssigned(user,'buy')&&!purchaseStageAssigned(user,'receive');
+ return !purchaseStageAssigned(user,'buy')&&!purchaseStageAssigned(user,'receive')&&
+  (can('purchase','edit')||user?.roleTitle===factoryManagerRole&&purchaseStageAllows(user,'decision',can));
+}
+export async function purchaseCanEditRequestAsync(user,can){
+ return !purchaseStageAssigned(user,'buy')&&!purchaseStageAssigned(user,'receive')&&
+  (await can('purchase','edit')||user?.roleTitle===factoryManagerRole&&await purchaseStageAllowsAsync(user,'decision',can));
+}
+export function purchaseCanSendBuyerNote(user){
+ return (isSystemOwner(user)||user?.roleTitle===factoryManagerRole)&&purchaseStageAllows(user,'decision');
 }

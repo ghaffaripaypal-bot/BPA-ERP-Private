@@ -1,5 +1,6 @@
 "use client";
-import {purchaseActionStage,purchaseCanEditRequest,purchaseStageAllows} from '../../lib/purchase-stage-access.mjs';
+import {purchaseActionStage,purchaseCanEditRequest,purchaseCanSendBuyerNote,purchaseStageAllows} from '../../lib/purchase-stage-access.mjs';
+import {purchaseBuyerMayReceiveNote,purchaseBuyerNoteStatuses,purchaseCanAddBuyerNote} from '../../lib/purchase-buyer-notes.mjs';
 import {DraftForm,useDraftState,useDraftCommitter} from "../FormDraft";
 import {markFormCommitted} from "../../lib/form-draft-events.mjs";
 import {authorizedPrint} from '../../lib/access-output-client.mjs';
@@ -180,7 +181,8 @@ import type {
   ProductionInspectionRow,
   ProductionWasteRow,
 } from "../../lib/production-inspection";
-import type {View,ActionDialogField,ActionDialogOptions,MasterDefinition,ModuleRecord,FactoryUser,RolePermission,ChatMode,BackupHistory,PersonnelRecord,WorkShift,PayrollEntry,AttendanceRecord,PersonnelLeave,PayrollAdvance,PayrollImportBatch,FinanceAccount,FinanceTransaction,ApiToken,AuditEvent,MaintenanceCount,Warehouse,InventoryItem,PackagingStockItem,CleanroomStockItem,InventoryCatalogItem,InventoryMovement,InventoryCardex,TransferPermissions,WarehousePermissions,WarehouseAccess,InventoryCount,InventoryCountLine,InventoryCountHistory,ConsumptionVarianceOrder,ConsumptionVarianceRow,ConsumptionVarianceReport,CatalogProduct,BomRevision,BomLine,FormCorrection,PurchaseRequest,SmsRelayRequest,PurchaseHistory,WarehouseTransfer,QualityRelease,QcTemplateItem,QcTemplate,ProductionCriteriaTemplate,QcInspectionResult,QcInspection,NonconformityHistory,Nonconformity,NcrPerson,MonthlyReportRow,MonthlyReport,MonthlyClosing,MonthlyClosingHistory,UserNotification,InjectionWeeklyPlan,InjectionMaterial,InjectionMaterialRequest,ProductionPlanRecord,ProductionOrder,CleanroomRequestLine,CleanroomMaterialRequest,CleanroomRequestHistory,PackagingSource,PackagingConsumption,PackagingBatch,SterileDispatch,LotTraceEvent,LotTrace,WorkflowRecord,ProductionPersonnel,NavGroup,IntegerInputProps,PerformanceStandard,PayrollTab,DailyFormTab,InjectionTab,IssuedMaterialOrder,MaterialNeedsSnapshot,ActionAlert,ManagementReportTab} from './WorkspaceTypes';
+import type {View,ActionDialogField,ActionDialogOptions,MasterDefinition,ModuleRecord,FactoryUser,RolePermission,ChatMode,BackupHistory,PersonnelRecord,WorkShift,PayrollEntry,AttendanceRecord,PersonnelLeave,PayrollAdvance,PayrollImportBatch,FinanceAccount,FinanceTransaction,ApiToken,AuditEvent,MaintenanceCount,Warehouse,InventoryItem,PackagingStockItem,CleanroomStockItem,InventoryCatalogItem,InventoryMovement,InventoryCardex,TransferPermissions,WarehousePermissions,WarehouseAccess,InventoryCount,InventoryCountLine,InventoryCountHistory,ConsumptionVarianceOrder,ConsumptionVarianceRow,ConsumptionVarianceReport,CatalogProduct,BomRevision,BomLine,FormCorrection,PurchaseRequest as BasePurchaseRequest,SmsRelayRequest,PurchaseHistory,WarehouseTransfer,QualityRelease,QcTemplateItem,QcTemplate,ProductionCriteriaTemplate,QcInspectionResult,QcInspection,NonconformityHistory,Nonconformity,NcrPerson,MonthlyReportRow,MonthlyReport,MonthlyClosing,MonthlyClosingHistory,UserNotification,InjectionWeeklyPlan,InjectionMaterial,InjectionMaterialRequest,ProductionPlanRecord,ProductionOrder,CleanroomRequestLine,CleanroomMaterialRequest,CleanroomRequestHistory,PackagingSource,PackagingConsumption,PackagingBatch,SterileDispatch,LotTraceEvent,LotTrace,WorkflowRecord,ProductionPersonnel,NavGroup,IntegerInputProps,PerformanceStandard,PayrollTab,DailyFormTab,InjectionTab,IssuedMaterialOrder,MaterialNeedsSnapshot,ActionAlert,ManagementReportTab} from './WorkspaceTypes';
+type PurchaseRequest=BasePurchaseRequest & {buyerNotes?: {id:string;comment:string;author:string;createdAt:string}[]};
 import {ProductionSupplyPanel,XLSX,loadXlsx,writeRtlWorkbook,ActionDialog,useActionDialog,DataFeedback,readApiJson,navItems,roleVisibleViews,userVisibleViews,IntegerInput,userCan,formatNumber,UserAvatar,allowedWorkflowTypes,persianDateFormatter,jalaliMonths,jalaliWeekdays,jalaliDateCache,jalaliParts,toJalaliString,normalizeJalaliDate,findGregorianDate,JalaliDatePicker,auditWarehouseTabs,auditFinanceTabs,auditPayrollTabs,auditDailyFormTabs,auditInjectionTabs,AuditRouteDirectory} from "./WorkspaceShared";
 import {QcSourceImport,AuditReport,ManualAttendance,BankReconciliationPanel,FinanceCounterpartyPicker,FinanceCounterpartiesPanel,PhysicalPackagingPanel,SterileCasePanel,AssemblyOpeningStock,ComponentProcessing,FlowReconciliationReport,ReadyProductPackaging,InjectionBatchForm,CatalogIdentityPanel,PersonnelSummary,ProductionKpiScopePanel,OperationFeedback,maintenanceTableLabels,emptyProductionInspection,isOperationalQcTemplate,useMasterDefinitions,moldOptions,injectionMaterials,colorOptions,scrapReasonOptions,partsForModule,catalogProductForPlan,qcChecklist,MAX_ATTACHMENT_BYTES,uploadPrivateAttachment,deliverSignedSmsRelay,workflowTabs,formatJalaliDateTime,jalaliMonthHasEnded,jalaliDateRange,PayrollPeriodPicker,JalaliMonthPicker,OperationDetails,effectiveWorkMinutes,parseBomQuantity,bomLineUnit,normalizeMaterialKey,normalizeMaterialUnit,convertMaterialQuantity,calculateMaterialNeeds,isPackagingBomLine} from './WorkspacePrivate';
 
@@ -326,9 +328,6 @@ export function PurchaseView({
   const editingRequestIdRef=useRef<string|null>(null);
   editingRequestIdRef.current=editingRequest?.id||null;
   useEffect(()=>()=>{editingRequestIdRef.current=null;},[]);
-  const [reviewComments, setReviewComments] = useState<Record<string, string>>(
-    {},
-  );
   const [detailRequest, setDetailRequest] = useState<PurchaseRequest | null>(
     null,
   );
@@ -355,6 +354,7 @@ export function PurchaseView({
   }, [initialShowForm]);
   const canApprovePurchase = purchaseStageAllows(currentUser,'decision');
   const canEditPurchase = purchaseCanEditRequest(currentUser);
+  const canSendBuyerNote = purchaseCanSendBuyerNote(currentUser);
   const isManager = canApprovePurchase || canEditPurchase;
   const canRecordPurchase = userCan(currentUser, "purchase", "record");
   const isRequester = canRecordPurchase;
@@ -504,7 +504,7 @@ export function PurchaseView({
   };
   const changeStatus = async (
     request: PurchaseRequest,
-    action: "under-review" | "approve" | "reject" | "start-purchase" | "mark-purchased" | "mark-received" | "await-confirmation",
+    action: "under-review" | "approve" | "reject" | "start-purchase" | "mark-purchased" | "mark-received" | "await-confirmation" | "buyer-note",
     purchasedItems?:PurchasedItemInput[],
   ) => {
     if(saving||uploading||decisionLock.current)return;
@@ -517,6 +517,7 @@ export function PurchaseView({
       id: string;
       lots?: Record<string, string>;
       approvalComment?: string;
+      comment?: string;
       purchasedItems?:PurchasedItemInput[];
     } = { action, id: request.id,...(purchasedItems?{purchasedItems}:{}) };
     let dialogValues:Record<string,string>|null=null;
@@ -524,10 +525,17 @@ export function PurchaseView({
       const decision = await openDialog({draftId:`purchase:decision:${action}:${request.id}`,title: action === "reject" ? "رد درخواست خرید" : action === "under-review" ? "بررسی درخواست خرید" : "تأیید درخواست خرید",
         description: `درخواست ${request.requestNo} · ${request.subject}`,tone: action === "reject" ? "danger" : "default",
         confirmLabel: action === "reject" ? "ثبت رد درخواست" : action === "under-review" ? "ثبت در حال بررسی" : "تأیید و ارسال به خرید",
-        fields: [{name:"reason",label:action === "reject" ? "علت رد درخواست" : action === "under-review" ? "توضیح بررسی (اختیاری)" : "توضیح تأیید (اختیاری)",type:"textarea",required:action === "reject"}]
+        fields: [{name:"reason",label:action === "reject" ? "علت رد درخواست" : action === "under-review" ? canSendBuyerNote?"توضیح مسئول خرید پس از تأیید (اختیاری)":"توضیح بررسی (اختیاری)" : "توضیح تأیید (اختیاری)",type:"textarea",required:action === "reject"}]
       });
       if(!decision)return;
-      dialogValues=decision;payload.approvalComment=decision.reason?.trim() || reviewComments[request.id]?.trim() || "";
+      dialogValues=decision;payload.approvalComment=decision.reason?.trim() || "";
+    }
+    if(action==='buyer-note'){
+      const note=await openDialog({draftId:`purchase:decision:${action}:${request.id}`,title:'توضیح برای مسئول خرید',
+        description: `درخواست ${request.requestNo} · ${request.subject}`,
+        confirmLabel:'ثبت توضیح',fields:[{name:'comment',label:'متن توضیح',type:'textarea',required:true,validate:value=>value.trim().length>2000?'توضیح حداکثر ۲۰۰۰ نویسه است.':''}]});
+      if(!note)return;
+      dialogValues=note;payload.comment=note.comment?.trim();
     }
     if (action === "mark-received") {
       try {purchaseReceiptDraft(request);}catch(cause){setError(cause instanceof Error?cause.message:"اقلام این درخواست قابل خواندن نیستند؛ مرجع درخواست را بررسی کنید.");return;}
@@ -551,13 +559,12 @@ export function PurchaseView({
       throw Error(data.error || "عملیات انجام نشد.");
     }
     markFormCommitted(dialogValues);acceptCommitted(committedPurchase(request,action,data) as PurchaseRequest);
-    const committedMessage=`تغییر وضعیت درخواست ${request.requestNo} با موفقیت ثبت شد.`;
+    const committedMessage=action==='buyer-note'?'توضیح در همین درخواست ثبت شد.':`تغییر وضعیت درخواست ${request.requestNo} با موفقیت ثبت شد.`;
     setMessage(committedMessage);
     void onChanged().catch(()=>setMessage(previous=>previous+" فهرست تازه نشد؛ وضعیت ثبت‌شده حفظ شد."));
     void purchaseSmsNotice(data,deliverSignedSmsRelay).then(smsNotice=>{
       if(smsNotice)setMessage(previous=>previous.includes(request.requestNo)?`${previous} ${smsNotice}`:previous);
     });
-    setReviewComments((comments) => ({ ...comments, [request.id]: "" }));
     return true;
 
     } catch(cause){setError(cause instanceof Error?cause.message:"عملیات انجام نشد.");if(purchasedItems)throw cause;return false;} finally{setSaving(false);}
@@ -1333,6 +1340,7 @@ export function PurchaseView({
                         </>
                       )}
             {canApprovePurchase && !["pending","under_review"].includes(detailRequest.status) && <button type="button" className="secondary" disabled>{detailRequest.status==="rejected"?"درخواست رد شده":"درخواست تأیید شده"}</button>}
+            {canSendBuyerNote&&purchaseCanAddBuyerNote(detailRequest.status)&&<button type="button" className="secondary" disabled={saving||uploading>0} onClick={()=>void changeStatus(detailRequest,'buyer-note')}>توضیح برای مسئول خرید</button>}
           </div>
           <OperationFeedback error={error} message={message}/>
           <PurchaseProgress status={detailRequest.status}/>
@@ -1350,6 +1358,19 @@ export function PurchaseView({
           {(detailRequest.attachmentData || detailRequest.attachmentUrl) && <p><b>پیوست درخواست: </b><PurchaseAttachment data={detailRequest.attachmentData} url={detailRequest.attachmentUrl} name={detailRequest.attachmentName}/></p>}
           {detailLines.some(line=>line.sourceType==="production_shortage")&&<p className="info-note">منبع: کسری تولید · {[...new Set(detailLines.flatMap(line=>line.orderReferences?.map(order=>order.orderCode)||[]))].join("، ")}</p>}
           {detailRequest.notes && <p className="purchase-print-notes"><b>توضیحات درخواست:</b> {detailRequest.notes}</p>}
+          {(canSendBuyerNote||isBuyer&&purchaseBuyerMayReceiveNote(detailRequest,currentUser.id))&&(
+            (detailRequest.approvalComment&&purchaseBuyerNoteStatuses.includes(detailRequest.status)||Boolean(detailRequest.buyerNotes?.length))&&
+            <section className="purchase-history-list no-print" aria-label="توضیحات مسئول خرید">
+              <h4>توضیحات برای مسئول خرید</h4>
+              {detailRequest.approvalComment&&purchaseBuyerNoteStatuses.includes(detailRequest.status)&&<div>
+                <b>{detailRequest.approvedByName}</b><span>{detailRequest.approvalComment}</span>
+                {detailRequest.approvedAt&&<time>{displayDigits(formatJalaliDateTime(detailRequest.approvedAt))}</time>}
+              </div>}
+              {detailRequest.buyerNotes?.map(note=><div key={note.id}>
+                <b>{note.author}</b><span>{note.comment}</span><time>{displayDigits(formatJalaliDateTime(note.createdAt))}</time>
+              </div>)}
+            </section>
+          )}
           {detailLines.some(line => line.attachmentData || line.attachmentUrl || line.attachmentName) && (
             <section className="purchase-attachments no-print" aria-label="پیوست‌های اقلام درخواست">
               <h4>پیوست‌های درخواست</h4>
@@ -1456,9 +1477,9 @@ export function PurchaseView({
         </article>{dialogNode}</DetailDrawer>
       )}
       {(!loading || allRequests.length>0) && (!loadError || allRequests.length>0) && section === "history" && historyPanel}
-      {['create','edit-request','under-review','approve','reject','start-purchase','await-confirmation','mark-purchased','mark-received','report-receipt-discrepancy'].map(action=><OperationRecovery key={action} endpoint="/api/purchase-requests" userId={currentUser.id} action={action}
-        title={{create:'نتیجه ثبت قبلی خرید','edit-request':'نتیجه ویرایش قبلی خرید','under-review':'نتیجه بررسی قبلی خرید',approve:'نتیجه تأیید قبلی خرید',reject:'نتیجه رد قبلی خرید','start-purchase':'نتیجه شروع خرید','await-confirmation':'نتیجه وضعیت منتظر تأیید','mark-purchased':'نتیجه ثبت انجام خرید','mark-received':'نتیجه تحویل قبلی خرید','report-receipt-discrepancy':'نتیجه اعلام قلم تحویل‌نشده'}[action]}
-        canCancel={purchaseActionStage(action)?purchaseStageAllows(currentUser,purchaseActionStage(action)):action==='edit-request'?canEditPurchase:canRecordPurchase}
+      {['create','edit-request','under-review','approve','reject','start-purchase','await-confirmation','mark-purchased','mark-received','report-receipt-discrepancy','buyer-note'].map(action=><OperationRecovery key={action} endpoint="/api/purchase-requests" userId={currentUser.id} action={action}
+        title={{create:'نتیجه ثبت قبلی خرید','edit-request':'نتیجه ویرایش قبلی خرید','under-review':'نتیجه بررسی قبلی خرید',approve:'نتیجه تأیید قبلی خرید',reject:'نتیجه رد قبلی خرید','start-purchase':'نتیجه شروع خرید','await-confirmation':'نتیجه وضعیت منتظر تأیید','mark-purchased':'نتیجه ثبت انجام خرید','mark-received':'نتیجه تحویل قبلی خرید','report-receipt-discrepancy':'نتیجه اعلام قلم تحویل‌نشده','buyer-note':'نتیجه ثبت توضیح خرید'}[action]}
+        canCancel={purchaseActionStage(action)?purchaseStageAllows(currentUser,purchaseActionStage(action)):action==='edit-request'?canEditPurchase:action==='buyer-note'?canSendBuyerNote:canRecordPurchase}
         onResolved={async(result)=>{
           setError('');if(result.status!=='committed')return;
           if(action==='mark-received'){
@@ -1476,7 +1497,7 @@ export function PurchaseView({
             commitDraft(`purchase:request:edit:${result.documentId}`);
             if(editingRequest?.id===result.documentId){markFormSaved(editFormRef.current);setEditingRequest(null);}
           }
-          if(['under-review','approve','reject'].includes(action))commitDraft(`purchase:decision:${action}:${result.documentId}`);
+          if(['under-review','approve','reject','buyer-note'].includes(action))commitDraft(`purchase:decision:${action}:${result.documentId}`);
           setMessage(action==='report-receipt-discrepancy'?'ماندهٔ تحویل‌نشده در اعلان‌های سقاییان ثبت شد.':'رسید عملیات خرید تأیید شد؛ دوباره ثبت نکنید.');
           const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>previous+' '+warning);
         }}/>) }

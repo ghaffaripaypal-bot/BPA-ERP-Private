@@ -8,7 +8,7 @@ const root=new URL('../',import.meta.url),data=s=>'data:text/javascript;base64,'
 const adapter={prepare(sql){let args=[];return{sql,bind(...v){args=v;return this},async first(){return db.prepare(sql).get(...args)||null},async all(){return{results:db.prepare(sql).all(...args)}},async run(){return db.prepare(sql).run(...args)}}},async batch(ss){const prior=batchTail;let release;batchTail=new Promise(r=>{release=r});await prior;try{if(beforeCommit&&ss.some(s=>s.sql.includes('INSERT INTO operation_requests'))){let f=beforeCommit;beforeCommit=null;f()}db.exec('BEGIN');try{let out=[];for(const s of ss)out.push(await (/^\s*(SELECT|PRAGMA)/.test(s.sql)?s.all():s.run()));db.exec('COMMIT');return out}catch(e){db.exec('ROLLBACK');throw e}}finally{release()}}};
 globalThis.__shortagePurchase={adapter,get actor(){return actor},allow:(v,a)=>`${v}:${a}`!==denied};
 const accessPolicy=new URL('app/lib/access-policy.mjs',root).href;
-const auth=data(`import {permissionAllows,purchaseStageAssigned} from ${JSON.stringify(accessPolicy)};export const requireSessionUser=async()=>{if(!globalThis.__shortagePurchase.actor)throw Error('AUTH_REQUIRED');return globalThis.__shortagePurchase.actor};export const hasRolePermission=async(u,v,a)=>globalThis.__shortagePurchase.allow(v,a)&&(!(v==='purchase'||v.startsWith('purchase:'))||permissionAllows(u,v,a));export const requireRolePermission=async(u,v,a)=>{if(!await hasRolePermission(u,v,a))throw Error('ROLE_PERMISSION_DENIED')};export const permissionsForUser=async u=>u.id==='usr-milad-zamani'||u.roleTitle==='مدیر کارخانه'?[{viewId:'purchase',canView:1},{viewId:'purchase:decision',canView:1}]:[];export const canCreatePurchaseRequest=()=>true;export const isProductionManager=u=>u.id==='usr-milad-zamani'||u.roleTitle.includes('مدیر تولید');export const isPurchaser=u=>purchaseStageAssigned(u,'buy');export const isPurchaseWarehouseReceiver=u=>purchaseStageAssigned(u,'receive');`);
+const auth=data(`import {permissionAllows,purchaseStageAssigned} from ${JSON.stringify(accessPolicy)};export const requireSessionUser=async()=>{if(!globalThis.__shortagePurchase.actor)throw Error('AUTH_REQUIRED');return globalThis.__shortagePurchase.actor};export const hasRolePermission=async(u,v,a)=>globalThis.__shortagePurchase.allow(v,a)&&(!(v==='purchase'||v.startsWith('purchase:'))||permissionAllows(u,v,a));export const requireRolePermission=async(u,v,a)=>{if(!await hasRolePermission(u,v,a))throw Error('ROLE_PERMISSION_DENIED')};export const permissionsForUser=async u=>u.roleTitle==='خرید'?[{viewId:'purchase',canView:1,canRecord:1},{viewId:'purchase:buy',canView:1}]:u.id==='usr-milad-zamani'||u.roleTitle==='مدیر کارخانه'?[{viewId:'purchase',canView:1},{viewId:'purchase:decision',canView:1}]:[];export const canCreatePurchaseRequest=()=>true;export const isProductionManager=u=>u.id==='usr-milad-zamani'||u.roleTitle.includes('مدیر تولید');export const isPurchaser=u=>purchaseStageAssigned(u,'buy');export const isPurchaseWarehouseReceiver=u=>purchaseStageAssigned(u,'receive');`);
 const scope=data(ts.transpileModule(readFileSync(new URL('db/purchase-access.ts',root),'utf8').replace("'./auth'",JSON.stringify(auth)),{compilerOptions:{module:ts.ModuleKind.ESNext}}).outputText);
 async function load(path){let s=readFileSync(new URL(path,root),'utf8').replace(/(['"])cloudflare:workers\1/,JSON.stringify(data('export const env={}'))).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/auth\1/,JSON.stringify(auth)).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/purchase-access\1/,JSON.stringify(scope)).replace(/(['"])\.\.\/\.\.\/\.\.\/db(?:\/runtime-schema)?\1/,JSON.stringify(data('export const getD1=()=>globalThis.__shortagePurchase.adapter;export const getRuntimeD1=getD1;export const runtimeSchemaErrorMessage=()=>null;'))).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/files\1/,JSON.stringify(data('export const storePrivateAttachment=async(c,n,t,d)=>d;'))).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/sms\1/,JSON.stringify(data('export const sendWorkflowSms=async()=>({sent:false});export const workflowSmsDateTime=()=>"test";'))).replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,p)=>JSON.stringify(new URL(p,new URL(path,root)).href));return import(data(ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText))}
 // Explicit test-only authenticated actor; no session or original data is used.
@@ -145,6 +145,74 @@ test('either authorized actor can approve once and a concurrent approval cannot 
   for(const approver of [owner,manager])assert.equal((await queueFor(approver)).totalTasks,0);
  }
  assert.deepEqual(winners,new Set([owner.id,manager.id]));
+});
+test('factory-manager decision can revise a pending or reviewed purchase without root edit powers',async()=>{
+ fixture();
+ const doc=await create();
+ const manager={id:'other-factory-manager',roleTitle:'مدیر کارخانه',displayName:'fixture manager'};
+ actor=manager;
+ assignStage('decision',manager.id,1,{edit:0});
+ const edit=async quantity=>post({action:'edit-request',id:doc.id,items:[{...stored(doc.id)[0],quantity}],notes:'مدل را هماهنگ کنید',editComment:'اصلاح مقدار'});
+ let response=await edit(5);
+ assert.equal(response.status,200,await response.clone().text());
+ assert.equal((await response.json()).purchaseRequest.notes,'مدل را هماهنگ کنید');
+ assert.equal(stored(doc.id)[0].quantity,5);
+ assert.equal((await post({action:'under-review',id:doc.id})).status,200);
+ assert.equal((await edit(1)).status,200);
+ assert.equal(stored(doc.id)[0].quantity,1);
+ assignStage('decision',manager.id,0,{edit:0});
+ assert.equal((await edit(6)).status,403);
+ assignStage('decision',manager.id,1,{edit:0});
+ assert.equal((await post({action:'approve',id:doc.id})).status,200);
+ assert.equal((await edit(6)).status,409);
+ assert.equal(stored(doc.id)[0].quantity,1);
+});
+test('purchase notes reach the effective buyer for the exact request and are absent from other scopes',async()=>{
+ fixture();
+ const doc=await create([{...line,itemName:'مانیتور',catalogItemId:undefined}]);
+ db.exec(`INSERT INTO factory_users(id,username,display_name,role_title,is_active)
+ VALUES('buyer-role-peer','another-buyer','Buyer fixture','خرید',1),('usr-saghian','saghian','Historic account','کارمند اداری',1),
+ ('inactive-buyer','inactive-buyer','Inactive buyer fixture','خرید',0)`);
+ actor.roleTitle='مدیر کارخانه';
+ assignStage('decision','other-factory-manager',1,{edit:0});
+ const pendingNote='مدل مانیتور را با مدیر هماهنگ کنید';
+ let response=await post({action:'under-review',id:doc.id,approvalComment:pendingNote});
+ assert.equal(response.status,200,await response.clone().text());
+ assert.equal(n('user_notifications'),0);
+ const read=()=>api.GET(new Request('http://localhost/api/purchase-requests?requestId='+doc.id));
+ assignStage('buy','buyer-role-peer');
+ assert.equal((await (await read()).json()).requests.length,0);
+ assignStage('decision','other-factory-manager',1,{edit:0});
+ const approvalComment='قبل از خرید مدل نهایی را بپرسید';
+ response=await post({action:'approve',id:doc.id,approvalComment});
+ assert.equal(response.status,200,await response.clone().text());
+ const handoff=db.prepare('SELECT user_id,detail FROM user_notifications').all();
+ assert.deepEqual(handoff.map(row=>row.user_id),['buyer-role-peer']);
+ assert.match(handoff[0].detail,/توضیحات/);
+ assert.doesNotMatch(handoff[0].detail,/مدل نهایی/);
+ actor.roleTitle='ممیز جامع سامانه';
+ assignStage('decision','another-owner');
+ actor.permissions.push({viewId:'admin',canView:1},{viewId:'admin:system-owner',canView:1});
+ const key=crypto.randomUUID(),followup='مدل نهایی با نمونه تطبیق داده شود',body={action:'buyer-note',id:doc.id,comment:followup};
+ response=await post(body,key);
+ assert.equal(response.status,200,await response.clone().text());
+ assert.equal((await post(body,key)).headers.get('Idempotency-Status'),'replayed');
+ const notices=db.prepare("SELECT user_id,dedupe_key,detail FROM user_notifications WHERE dedupe_key LIKE 'purchase-buyer-note:%'").all();
+ assert.equal(notices.length,1);
+ assert.equal(notices[0].user_id,'buyer-role-peer');
+ assert.doesNotMatch(notices[0].detail,/مدل نهایی/);
+ assignStage('buy','buyer-role-peer');
+ let purchase=(await (await read()).json()).requests[0];
+ assert.equal(purchase.approvalComment,approvalComment);
+ assert.deepEqual(purchase.buyerNotes.map(note=>note.comment),[followup,pendingNote]);
+ assert.equal((await post(body)).status,403);
+ db.prepare("UPDATE purchase_requests SET buyer_user_id='buyer-role-peer' WHERE id=?").run(doc.id);
+ assignStage('buy','another-buyer');
+ assert.equal((await (await read()).json()).requests[0].buyerNotes,undefined);
+ assignStage(null,'usr-milad-zamani');
+ const ownerRequest=await (await read()).json();
+ assert.equal(ownerRequest.requests[0].buyerNotes,undefined);
+ assert.equal(ownerRequest.history.some(row=>row.action==='buyer-note'),false);
 });
 test('manual waiting and actual writes enforce actor record role and assigned buyer while legacy payload remains compatible',async()=>{
  let doc=await buying(),items=stored(doc.id);for(const [id,stage] of [['usr-milad-zamani','decision'],['usr-ghavamzadeh','receive'],['someone',null]]){assignStage(stage,id);for(const action of ['await-confirmation','mark-purchased'])assert.equal((await post({action,id:doc.id,purchasedItems:[{lineId:items[0].lineId,quantity:2}]})).status,403);}

@@ -14,6 +14,8 @@ import {productionJobHandlers} from '../deployment/node-host/jobs.mjs';
 import {routePushNotice} from '../db/push-routing.mjs';
 import * as dailyReportRecipient from '../app/lib/daily-report-recipient.mjs';
 import * as purchaseApprovalAudience from '../app/lib/purchase-approval-audience.mjs';
+import * as purchaseBuyerNotes from '../app/lib/purchase-buyer-notes.mjs';
+import * as purchaseStageAccess from '../app/lib/purchase-stage-access.mjs';
 
 const manager='usr-milad-zamani',entered='2026-10-01 12:00:00',day3=new Date('2026-10-04T12:00:00Z'),day7=new Date('2026-10-08T12:00:00Z');
 const root=new URL('../',import.meta.url);
@@ -94,6 +96,8 @@ function api(f){
  mocks['../../lib/daily-work-report.mjs']=dailyWorkReport;
  mocks['../../lib/daily-report-recipient.mjs']=dailyReportRecipient;
  mocks['../../lib/purchase-approval-audience.mjs']=purchaseApprovalAudience;
+ mocks['../../lib/purchase-buyer-notes.mjs']=purchaseBuyerNotes;
+ mocks['../../lib/purchase-stage-access.mjs']=purchaseStageAccess;
  const module={exports:{}};vm.runInNewContext(ts.transpileModule(readFileSync(new URL('app/api/notifications/route.ts',root),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{module,exports:module.exports,require:id=>{if(!(id in mocks))throw Error(id);return mocks[id];},Request,Response,Date,Intl,console});return module.exports;
 }
 
