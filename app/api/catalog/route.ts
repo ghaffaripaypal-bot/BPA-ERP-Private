@@ -1,4 +1,6 @@
 import {readCatalogAlerts} from '../../lib/system-alerts-read.mjs';
+import {injectionEligibility} from '../../lib/injection-mold-catalog.mjs';
+import {findInjectionWorkbookReference} from '../../lib/injection-mold-workbook-reference.mjs';
 import {BOM_OWNER_ID,revisionIsUsed,assertEditableBomRevision} from '../../lib/bom-revision-policy.mjs';
 import {bomReadiness} from '../../lib/definition-readiness.mjs';
 import {safeBomAmount} from '../../lib/bom-amount.mjs';
@@ -242,8 +244,28 @@ export async function GET(request: Request) {
   // Product/BOM names feed several permitted production forms. Navigation to
   // the BOM editor is role-controlled in the UI; every mutation is enforced
   // below, while this shared lookup remains available to authenticated users.
-  try { const user=await requireSessionUser(request); if(new URL(request.url).searchParams.get('alerts')==='1')return Response.json(await readCatalogAlerts(getRuntimeD1()),{headers:{'Cache-Control':'private, no-store'}});return Response.json(await readCatalog(getRuntimeD1(),user)); }
-  catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403}); return Response.json({ error: error instanceof Error ? error.message : "دریافت فهرست محصولات انجام نشد." }, { status: error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500 }); }
+  try {
+    const user=await requireSessionUser(request),query=new URL(request.url).searchParams;
+    if(query.has('injectionReferenceCatalogId')){
+      await requireRolePermission(user,'bom','view');
+      const ids=query.getAll('injectionReferenceCatalogId'),catalogId=ids[0];
+      if(ids.length!==1||!catalogId||catalogId.length>120)return Response.json({error:'شناسهٔ کالای مرجع معتبر نیست.'},{status:400});
+      const db=getRuntimeD1();
+      const item=await db.prepare(`SELECT c.code,c.base_unit AS baseUnit,c.is_active AS isActive
+        FROM inventory_catalog c WHERE c.id=? AND c.is_active=1 AND c.base_unit='عدد'
+        AND NOT EXISTS(SELECT 1 FROM inventory_catalog duplicate
+          WHERE duplicate.id<>c.id AND duplicate.is_active=1 AND UPPER(TRIM(duplicate.code))=UPPER(TRIM(c.code)))`)
+        .bind(catalogId).first<{code:string;baseUnit:string;isActive:number}>();
+      if(!item)return Response.json({references:[]},{headers:{'Cache-Control':'private, no-store'}});
+      const molds=(await db.prepare("SELECT id,category,code,name,is_active AS isActive FROM master_definitions WHERE category='mold' AND is_active=1").all()).results;
+      const references=injectionEligibility(item,molds).molds.flatMap(mold=>
+        typeof mold.code==='string'?findInjectionWorkbookReference(item.code,mold.code)||[]:[]);
+      return Response.json({references},{headers:{'Cache-Control':'private, no-store'}});
+    }
+    if(query.get('alerts')==='1')return Response.json(await readCatalogAlerts(getRuntimeD1()),{headers:{'Cache-Control':'private, no-store'}});
+    return Response.json(await readCatalog(getRuntimeD1(),user));
+  }
+  catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403}); return Response.json({ error: error instanceof Error ? error.message : "دریافت فهرست محصولات انجام نشد." }, { status: error instanceof Error&&error.message==='ROLE_PERMISSION_DENIED'?403:error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500 }); }
 }
 
 export async function POST(request: Request) {

@@ -178,6 +178,29 @@ tbody td { border-bottom-color: #e6edf1; }
 .backup-risk-area { margin-block: 28px; border: 1px solid #e5b7b0; border-radius: 12px; background: #fff8f6; padding: 18px; }
 .backup-risk-area > summary { cursor: pointer; color: #913a31; font-weight: 700; padding: 8px; }
 .backup-risk-area .backup-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.backup-json-restore .backup-json-actions { grid-template-columns: minmax(0, 1fr); margin-block-end: 0; }
+.backup-json-restore .backup-json-actions > article { grid-template-columns: minmax(0, 1fr); min-inline-size: 0; }
+.backup-json-restore .backup-json-actions > article > div { min-inline-size: 0; }
+.backup-json-restore .backup-json-actions p { min-height: 0; }
+.backup-json-restore .backup-json-actions :is(button, .backup-file) {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.backup-json-restore .backup-json-actions .backup-file { position: relative; }
+.backup-json-restore .backup-json-actions .backup-file:focus-within { outline: 3px solid var(--blue, #246a9b); outline-offset: 3px; }
+.backup-json-restore .backup-json-actions .backup-file input[type="file"] {
+  display: block;
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+@media (min-width: 1050px) {
+  .backup-json-restore .backup-json-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 .field-required { color: #a82b2b; }
 .module-form .form-actions { border-top: 1px solid var(--line); padding-top: 18px; gap: 20px; }
 .module-form .module-draft-save { margin-inline-end: auto; }

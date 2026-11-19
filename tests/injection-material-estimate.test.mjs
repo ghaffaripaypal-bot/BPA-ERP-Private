@@ -4,6 +4,7 @@ import {estimateInjectionMaterials,injectionColorConsistency,injectionColorDeliv
 import {readInjectionMaterialEstimates} from '../app/lib/injection-material-estimate.mjs';
 import {productionSupplyProjection,reservationStock} from '../app/lib/production-supply.mjs';
 import {readInjectionEligibility} from '../app/lib/injection-mold-catalog.mjs';
+import {findInjectionWorkbookReference} from '../app/lib/injection-mold-workbook-reference.mjs';
 import {setup} from './helpers/production-supply-db.mjs';
 import {previewWeightStandards,applyWeightStandards} from '../app/lib/injection-weight-standards.mjs';
 import {readFileSync} from 'node:fs';
@@ -148,6 +149,24 @@ test('real database linkage uses output part, recorded mold, material and observ
   sql.exec("UPDATE injection_material_requests SET delivered_color_name='آبی' WHERE id='REQ'");
   sql.exec("UPDATE injection_material_requests SET delivered_color_item_id='SECRET-STOCK-ID',delivered_color_lot='SECRET-LOT' WHERE id='REQ'");[actualColor]=await readInjectionMaterialEstimates(db,p,await readInjectionEligibility(db),reservationStock);assert.doesNotMatch(JSON.stringify(actualColor),/SECRET-STOCK-ID|SECRET-LOT|REC|sourceId/);
   const route=await loadMaterialNeedsForRole(db),readBefore=sql.prepare('SELECT total_changes() n').get().n,response=await route.GET(new Request('http://localhost/api/material-needs'));assert.equal(response.status,200,await response.clone().text());const body=await response.json();assert.ok(body.injectionMaterialEstimates.length);assert.doesNotMatch(JSON.stringify(body),/SECRET-STOCK-ID|SECRET-LOT|sourceId|"lotNumber"|"warehouseId"/);assert.equal(sql.prepare('SELECT total_changes() n').get().n,readBefore);
-  sql.exec("UPDATE workflow_records SET material_name='تناقض' WHERE id='REC'");[actualColor]=await readInjectionMaterialEstimates(db,p,await readInjectionEligibility(db),reservationStock);assert.equal(actualColor.status,'unknown');assert.equal(actualColor.requiredKg,null);
+  const exact=findInjectionWorkbookReference('ET014','TM01');
+  assert.equal(rows[0].sourceKind,'production-observation');
+  assert.deepEqual(rows[0].workbookReferences,[exact]);
+  sql.exec("UPDATE record_operation_details SET details_json=json_remove(details_json,'$.injection.consumption.pieceWeightGrams') WHERE record_id='REC'");
+  const beforeFallback=sql.prepare('SELECT total_changes() n').get().n;
+  const withWorkbook=await readInjectionMaterialEstimates(db,p,await readInjectionEligibility(db),reservationStock);
+  assert.equal(withWorkbook[0].sourceKind,'workbook-reference');
+  assert.equal(withWorkbook[0].materialId,'MAT');
+  assert.equal(withWorkbook[0].requiredKg,Math.round(80*exact.gramsPerPiece*1e6)/1e9);
+  assert.equal(sql.prepare('SELECT total_changes() n').get().n,beforeFallback);
+  sql.exec("UPDATE record_operation_details SET details_json=json_set(details_json,'$.injection.consumption.pieceWeightGrams',0) WHERE record_id='REC'");
+  [actualColor]=await readInjectionMaterialEstimates(db,p,await readInjectionEligibility(db),reservationStock);
+  assert.equal(actualColor.status,'unknown');
+  assert.deepEqual(actualColor.workbookReferences,[exact]);
+  sql.exec("UPDATE record_operation_details SET details_json=json_remove(details_json,'$.injection.consumption.pieceWeightGrams') WHERE record_id='REC';UPDATE workflow_records SET material_name='تناقض' WHERE id='REC'");
+  [actualColor]=await readInjectionMaterialEstimates(db,p,await readInjectionEligibility(db),reservationStock);
+  assert.equal(actualColor.status,'unknown');
+  assert.equal(actualColor.requiredKg,null);
+  assert.deepEqual(actualColor.workbookReferences,[exact]);
  }finally{sql.close();}
 });

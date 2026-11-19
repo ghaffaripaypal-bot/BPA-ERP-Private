@@ -5,6 +5,7 @@ import { deliverInjectionMaterial, stockQuantity, shiftMass } from "../../lib/in
 import {injectionSourceOrderGuards} from '../../lib/injection-supply.mjs';
 import {injectionRequestColor} from '../../lib/injection-request-color.mjs';
 import {injectionOutputOptions} from '../../lib/injection-output-options.mjs';
+import {findInjectionWorkbookReference} from '../../lib/injection-mold-workbook-reference.mjs';
 import { getD1 } from "../../../db";
 import { hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { warehouseActionScope } from "../../../db/warehouse-access";
@@ -74,7 +75,12 @@ export async function GET(request: Request) {
       const page=await readReportPage(await ensureSchema(),fields().replace('created_at as createdAt','created_at as createdAt, created_at as pageAt'),'created_at',query,['createdAt','approvedAt','deliveredAt']);
       return Response.json({requests:page.rows,nextCursor:page.nextCursor});
     }
-    return Response.json(await data(await ensureSchema(),user),{headers:{'Cache-Control':'private, no-store'}}); }
+    const result=await data(await ensureSchema(),user);
+    const includeReference=request.headers.get('X-BPA-Injection-Workbook')==='entry';
+    const outputCatalogByMold=includeReference?Object.fromEntries(Object.entries(result.outputCatalogByMold).map(([mold,options])=>[mold,options.map((option:{id:string;code:string;name:string})=>({
+      ...option,workbookReference:findInjectionWorkbookReference(option.code,mold),
+    }))])):result.outputCatalogByMold;
+    return Response.json({...result,outputCatalogByMold},{headers:{'Cache-Control':'private, no-store','Vary':'X-BPA-Injection-Workbook'}}); }
   catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403}); return Response.json({ error: error instanceof Error ? error.message : "دریافت درخواست مواد تزریق انجام نشد." }, { status: error instanceof Error && error.message==='ROLE_PERMISSION_DENIED'?403:error instanceof Error && error.message==='AUTH_REQUIRED'?401:500 }); }
 }
 

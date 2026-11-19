@@ -136,7 +136,7 @@ if(!production){
  }else throw Error('Explicit independent backup mode required');
  const {readBackupReceiptCatalog}=await import('./disk-backups.mjs');
  env.BPA_BACKUP_RECEIPTS={list:()=>readBackupReceiptCatalog(path.join(data,'maintenance/release-receipts'))};
- env.BPA_BACKUP_READER={read:key=>store.read(key)};
+ env.BPA_BACKUP_READER={read:key=>store.read(key),size:key=>store.size(key)};
  if(process.env.BPA_GOOGLE_DRIVE_BACKUP==='1'){
   const {createConfiguredManualBackupDrive}=await import('./drive-backups.mjs');
   env.BPA_BACKUP_DRIVE=createConfiguredManualBackupDrive({config:{clientId:process.env.BPA_GOOGLE_CLIENT_ID,clientSecret:process.env.BPA_GOOGLE_CLIENT_SECRET,refreshToken:process.env.BPA_GOOGLE_REFRESH_TOKEN,folderId:process.env.BPA_GOOGLE_BACKUP_FOLDER_ID},store,directory:data});

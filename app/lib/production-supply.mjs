@@ -38,7 +38,7 @@ export async function reservationStock(db,{excludeOrderId='',restoredRecordId=''
  const key=stockScope+'|'+restoredRecordId;
  let raw=cache?.rawStock.get(key);
  if(!raw){
-  const stocks=await all(db,`SELECT i.*,w.code warehouse_code,s.entity_key,s.version_id,e.kind flow_kind,m.work_order source_work_order,m.product_name source_product FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id LEFT JOIN assembly_flow_stock_entities s ON s.item_id=i.id LEFT JOIN assembly_flow_entities e ON e.version_id=s.version_id AND e.entity_key=s.entity_key LEFT JOIN module_records m ON i.id='ASMOUT-'||m.id WHERE w.is_active=1 ${stockScope==='all-active'?"AND w.code <> 'WH-FP'":operationalStockFilter} AND (m.id IS NULL OR m.record_mode='operational') ORDER BY i.created_at,i.id`);
+  const stocks=await all(db,`SELECT i.*,w.code warehouse_code,s.entity_key,s.version_id,e.kind flow_kind,m.work_order source_work_order,m.product_name source_product FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id LEFT JOIN assembly_flow_stock_entities s ON s.item_id=i.id LEFT JOIN assembly_flow_entities e ON e.version_id=s.version_id AND e.entity_key=s.entity_key LEFT JOIN module_records m ON m.id=CASE WHEN substr(i.id,1,7)='ASMOUT-' THEN substr(i.id,8) END WHERE w.is_active=1 ${stockScope==='all-active'?"AND w.code <> 'WH-FP'":operationalStockFilter} AND (m.id IS NULL OR m.record_mode='operational') ORDER BY i.created_at,i.id`);
   if(!await cachedInstalled(db,cache)) raw={simple:true,stocks:stocks.map(s=>({...s,available:Number(s.current_qty),reserved:0,ownReserved:0}))};
   else{
    const holds=await all(db,`SELECT r.*,a.item_id,a.unit FROM stock_reservations r JOIN production_stock_allocations a ON a.reservation_id=r.id WHERE r.status='active'`);

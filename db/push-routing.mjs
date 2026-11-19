@@ -1,6 +1,7 @@
 import {qcReceiptAllowedSql} from '../app/lib/qc-receipt-policy.mjs';
 import {workbenchTarget} from '../app/lib/workbench-navigation.mjs';
 import {DAILY_REPORT_RECIPIENT} from '../app/lib/daily-work-report.mjs';
+import {purchaseApprovalAudienceAllows,purchaseApprovalPendingStatuses} from '../app/lib/purchase-approval-audience.mjs';
 export async function routePushNotice(db,user,n,can,{executorId='usr-arefnia',ncrOwner=false,globalWarehouse=false}={}){
  const id=String(n.targetRecordId||''),view=String(n.targetView||''),key=String(n.dedupeKey||n.requestKey||n.id||'');if(!key||!await can(view))return null;
  let category='action',current=false;
@@ -42,7 +43,7 @@ export async function routePushNotice(db,user,n,can,{executorId='usr-arefnia',nc
  if(!id)return null;
  if(view==='purchase'){
   const row=await one('SELECT status FROM purchase_requests WHERE id=?',id);if(!row)return null;
-  if(key.startsWith('purchase-approve-')){current=user.id==='usr-milad-zamani'&&['pending','under_review'].includes(row.status)&&await can(view,'approve');category='approval';}
+  if(key.startsWith('purchase-approve-')){current=key===`purchase-approve-${id}-${user.id}`&&purchaseApprovalPendingStatuses.includes(row.status)&&await purchaseApprovalAudienceAllows(user,can);category='approval';}
   else if(key.startsWith('purchase-buy-'))current=user.id==='usr-saghian'&&row.status==='approved'&&await can(view,'record');
   else if(key.startsWith('purchase-receive-')){current=user.id==='usr-ghavamzadeh'&&['purchased','partially_received'].includes(row.status)&&await can(view,'record');category='purchase';}
  }else if(view==='nonconformities'){

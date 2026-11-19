@@ -1,5 +1,7 @@
 import {listFullBackupArtifacts,findFullBackupDownload} from '../../../lib/backup-artifact-catalog.mjs';
 import {canManageMonthlyPlan} from "../../../lib/monthly-plan-policy.mjs";
+import {tehranDay} from "../../../lib/daily-work-report.mjs";
+import {reportInstantIso} from "../../../lib/report-time.mjs";
 import { env } from "cloudflare:workers";
 import { getD1 } from "../../../../db";
 import { writeAudit } from "../../../../db/audit";
@@ -57,9 +59,71 @@ async function storedBackupHistory(d1: D1Database, _files?: R2Bucket) {
   return rows.map(row=>({...row,bytes:null,artifactKind:'legacy-local-json'}));
 }
 
+type FullBackupRow = {
+  id: string;
+  fileName: string;
+  kind: string;
+  createdAt: string;
+  bytes: number;
+  downloadAvailable: boolean;
+};
+type BackupReader = {
+  read: (key: string) => Promise<Uint8Array>;
+  size?: (key: string) => Promise<number | null>;
+};
+
+function backupReader() {
+  return (env as unknown as {BPA_BACKUP_READER?: BackupReader}).BPA_BACKUP_READER;
+}
+
+async function recentLiaraBackups(rows: FullBackupRow[], canDownload: boolean, now = new Date()) {
+  const today = tehranDay(now);
+  const thirdDay = new Date(today + 'T00:00:00Z');
+  thirdDay.setUTCDate(thirdDay.getUTCDate() - 2);
+  const firstDay = thirdDay.toISOString().slice(0, 10);
+  const sorted = rows.flatMap(row => {
+    if (!/^full\/production\/(?:daily|predeploy|manual)-[a-zA-Z0-9._-]+\.bpaenc$/.test(row.fileName)) return [];
+    const iso = reportInstantIso(row.createdAt);
+    if (!iso) return [];
+    const day = tehranDay(new Date(iso));
+    return day >= firstDay && day <= today ? [{...row, createdAt: iso}] : [];
+  }).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
+  const seenFiles = new Set<string>();
+  const recent = sorted.filter(({fileName}) => {
+    if (seenFiles.has(fileName)) return false;
+    seenFiles.add(fileName);
+    return true;
+  });
+
+  const size = backupReader()?.size;
+  let storageUnavailable = !size && recent.length > 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const sizes = recent.length && size ? await Promise.race([
+      Promise.allSettled(recent.map(row => size(row.fileName))),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('BACKUP_STORAGE_TIMEOUT')), 1400);
+      }),
+    ]) : [];
+    // A missing object is an archived audit record, not a recovery option.
+    const fullHistory = recent.flatMap((row, index) => {
+      const result = sizes[index];
+      if (result?.status === 'fulfilled' && result.value === null) return [];
+      const available = result?.status === 'fulfilled' && result.value === row.bytes && row.downloadAvailable;
+      if (!available) storageUnavailable = true;
+      return [{...row, downloadAvailable: available && canDownload}];
+    });
+    return {fullHistory, storageUnavailable};
+  } catch {
+    return {fullHistory: recent.map(row => ({...row, downloadAvailable: false})), storageUnavailable: true};
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function releaseBackupReceipts() {
   const source = (env as unknown as {
-    BPA_BACKUP_RECEIPTS?: {list: () => Promise<Array<{fileName: string; sha256?: string}>>};
+    BPA_BACKUP_RECEIPTS?: {list: () => Promise<Array<FullBackupRow & {sha256?: string}>>};
   }).BPA_BACKUP_RECEIPTS;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -92,18 +156,37 @@ export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     if (!await hasRolePermission(user, "backup", "view")) return Response.json({ error: "دسترسی مشاهده پشتیبان فعال نیست." }, { status: 403 });
-    if (new URL(request.url).searchParams.has("action")) return Response.json({ error: "ساخت یا آماده‌سازی پشتیبان باید با عملیات POST انجام شود." }, { status: 405, headers: { Allow: "POST" } });
-    const downloadId=new URL(request.url).searchParams.get('download');
+    const query = new URL(request.url).searchParams;
+    if (query.has("action")) return Response.json({ error: "ساخت یا آماده‌سازی پشتیبان باید با عملیات POST انجام شود." }, { status: 405, headers: { Allow: "POST" } });
+    const downloadId=query.get('download');
     if(downloadId){
       if(!canManageMonthlyPlan(user))return Response.json({error:'دریافت پشتیبان کامل فقط برای مدیر مجاز است.'},{status:403});
       const item=await findDownloadableBackup(downloadId);if(!item)return Response.json({error:'نسخهٔ قابل دانلود پیدا نشد.'},{status:404});
-      const reader=(env as unknown as {BPA_BACKUP_READER?:{read:(key:string)=>Promise<Uint8Array>}}).BPA_BACKUP_READER;
+      const reader=backupReader();
       if(!reader)return Response.json({error:'فضای دانلود پشتیبان در دسترس نیست؛ فهرست محفوظ است.'},{status:503});
       try{const bytes=await reader.read(item.key);const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes as BufferSource)),b=>b.toString(16).padStart(2,'0')).join('');if(bytes.byteLength!==item.bytes||hash!==item.sha256)throw Error('BACKUP_DOWNLOAD_VERIFY');return new Response(bytes as BodyInit,{headers:{'Content-Type':'application/octet-stream','Content-Disposition':`attachment; filename="${item.key.split('/').pop()}"`,'Cache-Control':'no-store'}});}catch{return Response.json({error:'دانلود پشتیبان کامل نشد؛ نسخه یا فضای ذخیره را بررسی کنید.'},{status:503});}
     }
-    const [listing,health,indexed,{receipts,catalogError}]=await Promise.all([storedBackupHistory(getD1(), (env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES).then(history=>({history,historyError:''}),()=>({history:[],historyError:'دریافت فهرست خروجی‌های JSON انجام نشد؛ دوباره تلاش کنید.'})),readBackupHealth(getD1()),listFullBackupArtifacts(getD1()),releaseBackupReceipts()]);
-    const fullHistory=[...indexed,...receipts.filter(r=>!indexed.some((i:{fileName:string})=>i.fileName===r.fileName)).map(({sha256,...row})=>row)];
-    return Response.json({ ...listing,health,fullHistory,catalogError,manualDriveConfigured:!!manualDrive(),historyArtifactKind:'legacy-local-json',healthArtifactKind:'full-encrypted-backup',
+    const recentOnly = query.get('catalog') === 'liara-recent';
+    const d1 = getD1();
+    const [listing, health, indexed, {receipts, catalogError}] = await Promise.all([
+      recentOnly ? null : storedBackupHistory(d1).then(history => ({history, historyError: ''}), () => ({history: [], historyError: 'دریافت فهرست خروجی‌های JSON انجام نشد؛ دوباره تلاش کنید.'})),
+      readBackupHealth(d1), listFullBackupArtifacts(d1), releaseBackupReceipts(),
+    ]);
+    const indexedFiles = new Set(indexed.map((row: FullBackupRow) => row.fileName));
+    const catalog = [...indexed, ...receipts.filter(row => !indexedFiles.has(row.fileName)).map(receipt => {
+      const row = {...receipt};
+      delete row.sha256;
+      return row;
+    })];
+    if (recentOnly) {
+      const {fullHistory, storageUnavailable} = await recentLiaraBackups(catalog, canManageMonthlyPlan(user));
+      return Response.json({
+        health,
+        fullHistory,
+        catalogError: [catalogError, storageUnavailable ? 'دسترسی به بعضی فایل‌های پشتیبان تأیید نشد؛ دوباره تلاش کنید.' : ''].filter(Boolean).join(' '),
+      }, {headers: {'Cache-Control': 'no-store'}});
+    }
+    return Response.json({ ...listing,health,fullHistory:catalog,catalogError,manualDriveConfigured:!!manualDrive(),historyArtifactKind:'legacy-local-json',healthArtifactKind:'full-encrypted-backup',
       artifactNotice:'سلامت بالا مربوط به پشتیبان کامل رمزگذاری‌شده است؛ فهرست زیر خروجی‌های محلی JSON است و تأیید بکاپ کامل نیست.' });
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const unauthorized = error instanceof Error && error.message === "AUTH_REQUIRED";

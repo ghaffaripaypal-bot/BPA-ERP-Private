@@ -18,8 +18,8 @@ async function fixture() {
  INSERT INTO warehouses VALUES('w',1,'usr-milad-zamani');`);
  let writes=0;
  const adapter={prepare(sql){let args=[];return {bind(...values){assert.ok(values.length<=100);args=values;return this;},async all(){return{results:db.prepare(sql).all(...args)};},async first(){return db.prepare(sql).get(...args)||null;},async run(){writes++;return db.prepare(sql).run(...args);}};},async batch(statements){return Promise.all(statements.map(s=>s.run()));}};
- const user={id:'usr-milad-zamani',roleTitle:'مدیر'};
- const mocks={'../../lib/cleanroom-custody.mjs':{activeCleanroomCustody:async()=>({id:'w',keeperUserId:user.id})},'../../../db':{getD1:()=>adapter},'../../../db/runtime-schema':{getRuntimeD1:()=>adapter},'../../../db/auth':{isProductionManager:()=>false,requireSessionUser:async()=>user,hasRolePermission:async(_u,view)=>['purchase','cleanroom-requests'].includes(view)},'../../lib/notification-target.mjs':targets,'../../lib/assigned-notifications.mjs':{pendingAssignments:async()=>[]},'../../lib/injection-workflow-policy.mjs':{injectionExecutorUserId:async()=>''}};
+ const user={id:'usr-milad-zamani',roleTitle:'مدیر',accessResolved:true,permissions:[{viewId:'purchase:decision',canView:1}]};
+ const mocks={'../../lib/cleanroom-custody.mjs':{activeCleanroomCustody:async()=>({id:'w',keeperUserId:user.id})},'../../../db':{getD1:()=>adapter},'../../../db/runtime-schema':{getRuntimeD1:()=>adapter},'../../../db/auth':{isProductionManager:()=>false,requireSessionUser:async()=>user,hasRolePermission:async(actor,view,action)=>view==='purchase:decision'?actor.permissions.some(row=>row.viewId===view&&row.canView===1):['purchase','cleanroom-requests'].includes(view)&&(view!=='purchase'||action!=='approve'||actor.roleTitle!=='مدیر کارخانه')},'../../lib/notification-target.mjs':targets,'../../lib/assigned-notifications.mjs':{pendingAssignments:async()=>[]},'../../lib/injection-workflow-policy.mjs':{injectionExecutorUserId:async()=>''}};
  mocks['../../../db/purchase-review-reminders.mjs']=purchaseReviewReminders;
  mocks['../../../db/purchase-stage-reminders.mjs']=purchaseStageReminders;
  mocks['../../../db/purchase-stage-reminders']={currentPurchaseStageReminderForUser:async()=>false};
@@ -29,7 +29,7 @@ async function fixture() {
  vm.runInNewContext(source,{module:m,exports:m.exports,require:id=>{if(!(id in mocks))throw Error('Unexpected import '+id);return mocks[id];},URL,Response,Request,Date,Intl,console});
  return {db,adapter,user,api:m.exports,writes:()=>writes};
 }
-function saved(f,id,time,isRead=0){f.db.prepare("INSERT INTO user_notifications(id,dedupe_key,user_id,title,target_view,created_at,is_read) VALUES(?,?,'usr-milad-zamani',?,'purchase',?,?)").run(id,'purchase-approve-'+id+'-usr-milad-zamani',id,time,isRead);}
+function saved(f,id,time,isRead=0){purchase(f,id,time);f.db.prepare("INSERT INTO user_notifications(id,dedupe_key,user_id,title,target_view,created_at,is_read) VALUES(?,?,'usr-milad-zamani',?,'purchase',?,?)").run(id,'purchase-approve-'+id+'-usr-milad-zamani',id,time,isRead);}
 function purchase(f,id,time){f.db.prepare("INSERT INTO purchase_requests VALUES(?,?,?,'همکار','pending',?)").run(id,id,id,time);}
 function cleanroom(f,id,time){f.db.prepare("INSERT INTO cleanroom_material_requests VALUES(?,?,'همکار','requested','w',?)").run(id,id,time);}
 
@@ -127,6 +127,7 @@ test('legacy cleanroom aliases project one exact event with read state while sep
 
 test('different workflow events for one reference retain identical text as separate notices',async()=>{
  const f=await fixture();try{
+  purchase(f,'same','2026-10-20 12:00:00');
   const insert=f.db.prepare("INSERT INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view,created_at) VALUES(?,?,?,'اعلان یکسان','شرح یکسان','purchase','2026-10-20 12:00:00')");
   for(const action of ['approve','rejected'])insert.run(action,`purchase-${action}-same-${f.user.id}`,f.user.id);
   const rows=await f.api.notificationList(f.adapter,f.user);
@@ -139,6 +140,24 @@ test('purchase under review recovers the original manager approval notice withou
  let rows=await f.api.notificationList(f.adapter,f.user);assert.equal(rows.length,1);assert.equal(rows[0].targetRecordId,'review');
  await f.api.POST(new Request('http://local/api/notifications',{method:'POST',body:JSON.stringify({action:'read',id:rows[0].id})}));
  rows=await f.api.notificationList(f.adapter,f.user);assert.equal(rows.length,1);assert.equal(rows[0].isRead,1);assert.equal(f.db.prepare('SELECT COUNT(*) n FROM user_notifications').get().n,1);
+ }finally{f.db.close();}
+});
+
+test('the owner and current factory manager share approval state, with no stale or unauthorized inbox action',async()=>{
+ const f=await fixture();try{
+  const manager={...f.user,id:'manager-with-role',roleTitle:'مدیر کارخانه'};
+  saved(f,'PR-test','2026-10-20 10:00:00');
+  assert.deepEqual(Array.from(await f.api.notificationList(f.adapter,f.user),row=>row.id),['PR-test']);
+  assert.deepEqual(Array.from(await f.api.notificationList(f.adapter,manager),row=>row.id),['PURCHASE-ACTION:PR-test:manager-with-role']);
+  f.db.prepare("INSERT INTO user_notifications(id,dedupe_key,user_id,title,target_view) VALUES('manager-stored','purchase-approve-PR-test-manager-with-role',?,'تأیید','purchase')").run(manager.id);
+  assert.deepEqual(Array.from(await f.api.notificationList(f.adapter,manager),row=>row.id),['manager-stored']);
+  assert.equal((await f.api.notificationList(f.adapter,{...manager,permissions:[]})).length,0);
+  assert.equal((await f.api.notificationList(f.adapter,{...manager,roleTitle:'مدیر خرید'})).length,0);
+  f.db.exec("UPDATE purchase_requests SET status='approved'");
+  assert.equal((await f.api.notificationList(f.adapter,f.user)).length,0);
+  assert.equal((await f.api.notificationList(f.adapter,manager)).length,0);
+  assert.equal(f.writes(),0);
+  assert.equal(f.db.prepare('SELECT COUNT(*) n FROM user_notifications').get().n,2);
  }finally{f.db.close();}
 });
 

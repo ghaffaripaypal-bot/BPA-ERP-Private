@@ -20,6 +20,9 @@ test('second disk verifies downloaded bytes, detects corruption, refuses overwri
  assert.throws(()=>store.target('full/production/../escape.bpaenc'),/KEY_INVALID/);
  for(let day=1;day<=9;day++)await store.upload(file,`full/production/daily-2026-10-${String(day).padStart(2,'0')}T21-00-00.000Z.bpaenc`);
  const key='full/production/precutover-protected.bpaenc',receipt=await store.upload(file,key);
+ assert.equal(await store.size(key),receipt.bytes);
+ assert.equal(await store.size('full/production/not-found.bpaenc'),null);
+ await assert.rejects(store.size('full/production/../escape.bpaenc'),/KEY_INVALID/);
  await assert.rejects(store.upload(file,key),{code:'EEXIST'});
  const downloaded=path.join(root,'download.bpaenc');assert.equal((await store.download(key,downloaded)).sha256,receipt.sha256);
  assert.deepEqual(await fs.readFile(file),await fs.readFile(downloaded));

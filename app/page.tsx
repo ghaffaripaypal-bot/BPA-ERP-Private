@@ -196,7 +196,7 @@ import {ProductionSupplyPanel,XLSX,loadXlsx,writeRtlWorkbook,ActionDialog,useAct
 export {JalaliDatePicker,AuditRouteDirectory} from './components/workspaces/WorkspaceShared';
 
 
-const APP_VERSION = "0.41.28"
+const APP_VERSION = "0.41.30"
 const DailyWorkReports = lazy(() => import('./sections/DailyWorkReports').then(module => ({default: module.DailyWorkReports})));
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
@@ -2924,10 +2924,11 @@ export default function Home() {
   const isAlertsView=view==='system-alerts';
   const isReportView=view==='reports';
   const isMaterialNeedsView=view==='material-needs';
+  const isMasterDefinitionsView=view==='master-definitions';
   useEffect(() => {
     if (loggedIn && currentUser) {
       if(isAlertsView)return;
-      if(isReportView||isMaterialNeedsView){void refreshNotifications();return;}
+      if(isReportView||isMaterialNeedsView||isMasterDefinitionsView){void refreshNotifications();return;}
       // ورود فقط داده‌های لازم برای نمای کلی را می‌گیرد؛ داده‌های عملیاتی سنگین هنگام بازشدن همان بخش دریافت می‌شوند.
       void Promise.all([
         refreshPlans(),
@@ -2943,6 +2944,7 @@ export default function Home() {
     refreshWarehouses,
     isReportView,
     isMaterialNeedsView,
+    isMasterDefinitionsView,
     isAlertsView,
   ]);
   useEffect(()=>{if(loggedIn&&currentUser&&isAlertsView){void refreshAlerts();void refreshNotifications();}},[loggedIn,currentUser,isAlertsView,refreshAlerts,refreshNotifications]);
@@ -3916,6 +3918,9 @@ export default function Home() {
       <PerformanceReviewView
         focusRecordId={workbenchFocus.view==="performance"?workbenchFocus.id:""}
         records={records}
+        recordsLoading={recordsLoading}
+        recordsLoadError={recordsLoadError}
+        canLoadRecords={userVisibleViews(currentUser).has("module")}
         currentUser={currentUser}
         onChanged={refreshRecords}
       />

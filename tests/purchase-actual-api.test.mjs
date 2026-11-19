@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync,readdirSync} from 'node:fs';
 import ts from 'typescript';
+import {loadWorkbench} from '../app/lib/workbench-data.mjs';
 const root=new URL('../',import.meta.url),data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');let db,actor,denied='',beforeCommit,batchTail=Promise.resolve();
 const adapter={prepare(sql){let args=[];return{sql,bind(...v){args=v;return this},async first(){return db.prepare(sql).get(...args)||null},async all(){return{results:db.prepare(sql).all(...args)}},async run(){return db.prepare(sql).run(...args)}}},async batch(ss){const prior=batchTail;let release;batchTail=new Promise(r=>{release=r});await prior;try{if(beforeCommit&&ss.some(s=>s.sql.includes('INSERT INTO operation_requests'))){let f=beforeCommit;beforeCommit=null;f()}db.exec('BEGIN');try{let out=[];for(const s of ss)out.push(await (/^\s*(SELECT|PRAGMA)/.test(s.sql)?s.all():s.run()));db.exec('COMMIT');return out}catch(e){db.exec('ROLLBACK');throw e}}finally{release()}}};
 globalThis.__shortagePurchase={adapter,get actor(){return actor},allow:(v,a)=>`${v}:${a}`!==denied};
 const accessPolicy=new URL('app/lib/access-policy.mjs',root).href;
-const auth=data(`import {permissionAllows,purchaseStageAssigned} from ${JSON.stringify(accessPolicy)};export const requireSessionUser=async()=>{if(!globalThis.__shortagePurchase.actor)throw Error('AUTH_REQUIRED');return globalThis.__shortagePurchase.actor};export const hasRolePermission=async(u,v,a)=>globalThis.__shortagePurchase.allow(v,a)&&(!(v==='purchase'||v.startsWith('purchase:'))||permissionAllows(u,v,a));export const requireRolePermission=async(u,v,a)=>{if(!await hasRolePermission(u,v,a))throw Error('ROLE_PERMISSION_DENIED')};export const canCreatePurchaseRequest=()=>true;export const isProductionManager=u=>u.id==='usr-milad-zamani'||u.roleTitle.includes('مدیر تولید');export const isPurchaser=u=>purchaseStageAssigned(u,'buy');export const isPurchaseWarehouseReceiver=u=>purchaseStageAssigned(u,'receive');`);
+const auth=data(`import {permissionAllows,purchaseStageAssigned} from ${JSON.stringify(accessPolicy)};export const requireSessionUser=async()=>{if(!globalThis.__shortagePurchase.actor)throw Error('AUTH_REQUIRED');return globalThis.__shortagePurchase.actor};export const hasRolePermission=async(u,v,a)=>globalThis.__shortagePurchase.allow(v,a)&&(!(v==='purchase'||v.startsWith('purchase:'))||permissionAllows(u,v,a));export const requireRolePermission=async(u,v,a)=>{if(!await hasRolePermission(u,v,a))throw Error('ROLE_PERMISSION_DENIED')};export const permissionsForUser=async u=>u.id==='usr-milad-zamani'||u.roleTitle==='مدیر کارخانه'?[{viewId:'purchase',canView:1},{viewId:'purchase:decision',canView:1}]:[];export const canCreatePurchaseRequest=()=>true;export const isProductionManager=u=>u.id==='usr-milad-zamani'||u.roleTitle.includes('مدیر تولید');export const isPurchaser=u=>purchaseStageAssigned(u,'buy');export const isPurchaseWarehouseReceiver=u=>purchaseStageAssigned(u,'receive');`);
 const scope=data(ts.transpileModule(readFileSync(new URL('db/purchase-access.ts',root),'utf8').replace("'./auth'",JSON.stringify(auth)),{compilerOptions:{module:ts.ModuleKind.ESNext}}).outputText);
 async function load(path){let s=readFileSync(new URL(path,root),'utf8').replace(/(['"])cloudflare:workers\1/,JSON.stringify(data('export const env={}'))).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/auth\1/,JSON.stringify(auth)).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/purchase-access\1/,JSON.stringify(scope)).replace(/(['"])\.\.\/\.\.\/\.\.\/db(?:\/runtime-schema)?\1/,JSON.stringify(data('export const getD1=()=>globalThis.__shortagePurchase.adapter;export const getRuntimeD1=getD1;export const runtimeSchemaErrorMessage=()=>null;'))).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/files\1/,JSON.stringify(data('export const storePrivateAttachment=async(c,n,t,d)=>d;'))).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/sms\1/,JSON.stringify(data('export const sendWorkflowSms=async()=>({sent:false});export const workflowSmsDateTime=()=>"test";'))).replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,p)=>JSON.stringify(new URL(p,new URL(path,root)).href));return import(data(ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText))}
 // Explicit test-only authenticated actor; no session or original data is used.
@@ -108,6 +109,42 @@ test('weight actual has no added decimal precision cap and canonical unit change
 test('concurrent actual writes admit one immutable result and buyer CAS includes ownership and approval snapshot',async()=>{
  let doc=await buying(),item=stored(doc.id)[0];let results=await Promise.all([4,8].map(quantity=>post({action:'mark-purchased',id:doc.id,purchasedItems:[{lineId:item.lineId,quantity}]})));assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);assert.equal(db.prepare("SELECT count(*) n FROM purchase_request_history WHERE action='mark-purchased'").get().n,1);
  for(const sql of ["UPDATE purchase_requests SET buyer_user_id='someone-else'","UPDATE purchase_requests SET approved_by_user_id='someone-else'","UPDATE purchase_requests SET approved_at='different'"]){doc=await buying();item=stored(doc.id)[0];beforeCommit=()=>db.exec(sql);const r=await post({action:'mark-purchased',id:doc.id,purchasedItems:[{lineId:item.lineId,quantity:4}]});assert.equal(r.status,409,await r.clone().text());assert.equal(stored(doc.id)[0].purchasedQuantity,undefined);assert.equal(db.prepare("SELECT count(*) n FROM purchase_request_history WHERE action='mark-purchased'").get().n,0);}
+});
+test('either authorized actor can approve once and a concurrent approval cannot repeat the buyer handoff',async()=>{
+ const owner={id:'usr-milad-zamani',displayName:'test owner',roleTitle:'ممیز جامع سامانه'};
+ const manager={id:'test-factory-manager',displayName:'test factory manager',roleTitle:'مدیر کارخانه'};
+ const permissions=[{viewId:'purchase',canView:1},{viewId:'purchase:decision',canView:1}];
+ const can=(scope,action='view')=>action==='view'&&permissions.some(row=>row.viewId===scope);
+ const queueFor=user=>loadWorkbench(adapter,{...user,permissions,accessResolved:true},can,{group:'purchase-approve'});
+ const winners=new Set();
+ for(const [first,second] of [[owner,manager],[manager,owner]]){
+  fixture();
+  const doc=await create();
+  db.prepare('INSERT INTO factory_users(id,username,display_name,role_title,mobile) VALUES(?,?,?,?,?)').run('usr-saghian','test-buyer','test buyer','خرید','fixture-sms-destination');
+  for(const approver of [owner,manager])assert.deepEqual((await queueFor(approver)).groups[0].tasks.map(task=>task.id),[doc.id]);
+  const approve=(approver)=>{
+   actor={...approver};
+   assignStage('decision',approver.id,1,{approve:Number(approver===owner)});
+   return post({action:'approve',id:doc.id});
+  };
+  const approvers=[first,second];
+  const responses=await Promise.all(approvers.map(approve));
+  assert.deepEqual(responses.map(response=>response.status).sort(),[200,409]);
+  const winner=approvers[responses.findIndex(response=>response.status===200)];
+  winners.add(winner.id);
+  const request=db.prepare('SELECT status,approved_by_user_id AS approvedBy,approved_at AS approvedAt FROM purchase_requests WHERE id=?').get(doc.id);
+  assert.equal(request.status,'approved');
+  assert.equal(request.approvedBy,winner.id);
+  assert.ok(request.approvedAt);
+  const history=db.prepare("SELECT created_by_user_id AS actor FROM purchase_request_history WHERE purchase_request_id=? AND action='approve'").all(doc.id);
+  assert.deepEqual(history.map(row=>row.actor),[winner.id]);
+  const receipt=db.prepare('SELECT count(*) AS total FROM user_notifications WHERE dedupe_key=?').get(`purchase-buy-${doc.id}-usr-saghian`);
+  assert.equal(receipt.total,1);
+  const sms=db.prepare("SELECT count(*) AS total FROM purchase_request_history WHERE purchase_request_id=? AND action='sms_buyer'").get(doc.id);
+  assert.equal(sms.total,1);
+  for(const approver of [owner,manager])assert.equal((await queueFor(approver)).totalTasks,0);
+ }
+ assert.deepEqual(winners,new Set([owner.id,manager.id]));
 });
 test('manual waiting and actual writes enforce actor record role and assigned buyer while legacy payload remains compatible',async()=>{
  let doc=await buying(),items=stored(doc.id);for(const [id,stage] of [['usr-milad-zamani','decision'],['usr-ghavamzadeh','receive'],['someone',null]]){assignStage(stage,id);for(const action of ['await-confirmation','mark-purchased'])assert.equal((await post({action,id:doc.id,purchasedItems:[{lineId:items[0].lineId,quantity:2}]})).status,403);}

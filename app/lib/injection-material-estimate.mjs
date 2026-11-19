@@ -1,5 +1,6 @@
 import {injectionRequestColor} from './injection-request-color.mjs';
 import {traceableLot} from './factory-integrity.mjs';
+import {findInjectionWorkbookReference} from './injection-mold-workbook-reference.mjs';
 const toKg=(value,unit)=>{
  if(!Number.isFinite(Number(value))||Number(value)<0)return null;
  const u=String(unit||'').trim().replace(/[\s‌]/g,'').toLowerCase();
@@ -45,7 +46,7 @@ export function estimateInjectionMaterials({demands,evidence,standards=[],stocks
   const additiveObservations=observed.map(e=>({date:e.date,...(e.additives||{color:{status:'unknown'},softener:{status:'unknown'}})}));
   const colorValues=new Set(additiveObservations.map(e=>JSON.stringify([e.color?.producedName,e.color?.requestedName,e.color?.deliveredName,e.color?.percent,e.color?.requestedKg,e.color?.deliveredGrams])));
   const additiveWarning=additiveObservations.some(e=>e.color?.status==='unknown'||e.softener?.status==='unknown')||colorValues.size>1?'اطلاعات رنگ یا افزودنی ناقص یا میان سوابق متفاوت است؛ برای تصمیم بررسی شود.':'';
-  return {...d,status:'estimate',sourceKind:approved.length?'approved-standard':'production-observation',referenceWarning:approved[0]?.note?'برای مرجع وزن توضیح ثبت شده است؛ جزئیات را با مالک بررسی کنید.':'',materialId:last.materialId,materialName:last.materialName,requiredKg:round(Number(d.shortage)*last.gramsPerPiece/1000),shortageKg:null,date:last.date,additives:last.additives||{color:{status:'unknown'},softener:{status:'unknown'}},additiveObservations,additiveWarning};
+  return {...d,status:'estimate',sourceKind:approved.length?'approved-standard':last.workbookFallback?'workbook-reference':'production-observation',referenceWarning:approved[0]?.note?'برای مرجع وزن توضیح ثبت شده است؛ جزئیات را با مالک بررسی کنید.':'',materialId:last.materialId,materialName:last.materialName,requiredKg:round(Number(d.shortage)*last.gramsPerPiece/1000),shortageKg:null,date:last.date,additives:last.additives||{color:{status:'unknown'},softener:{status:'unknown'}},additiveObservations,additiveWarning};
  });
  const hasUnknown=competitorsUncertain||partial.some(r=>r.status==='unknown');
  const pools=new Map();
@@ -65,22 +66,34 @@ export function estimateInjectionMaterials({demands,evidence,standards=[],stocks
 
 export async function readInjectionMaterialEstimates(db,projection,eligibility,reservationStock){
  const demands=projection.orders.flatMap(order=>order.lines.filter(line=>eligibility.get(line.catalogItemId)?.status==='eligible'&&line.shortage>0)
-  .map(line=>({orderId:order.id,orderCode:order.orderCode,partId:line.catalogItemId,partName:line.itemName,shortage:line.shortage,stockUncertain:Boolean(line.stockUncertain||order.unresolvedPreproduction)})));
+  .map(line=>{
+   const {catalogCode,molds}=eligibility.get(line.catalogItemId);
+   const workbookReferences=molds.map(mold=>findInjectionWorkbookReference(catalogCode,mold.code)).filter(Boolean);
+   return {orderId:order.id,orderCode:order.orderCode,partId:line.catalogItemId,partName:line.itemName,shortage:line.shortage,
+    stockUncertain:Boolean(line.stockUncertain||order.unresolvedPreproduction),...(workbookReferences.length?{workbookReferences}:{})};
+  }));
  if(!demands.length)return [];
  const rows=(await db.prepare(`SELECT w.id sourceId,w.work_date date,w.mold_code moldCode,w.material_name workflowMaterial,w.color_name workflowColor,
-  o.catalog_item_id partId,r.material_item_id materialStockId,r.material_name requestMaterial,r.requested_kg materialRequestedKg,r.color_type colorType,r.color_name colorName,r.color_code colorCode,r.color_percent colorPercent,r.color_weight_kg colorKg,r.softener_weight_grams softenerGrams,
+  o.catalog_item_id partId,r.material_item_id materialStockId,r.mold_code requestMold,r.material_name requestMaterial,r.requested_kg materialRequestedKg,r.color_type colorType,r.color_name colorName,r.color_code colorCode,r.color_percent colorPercent,r.color_weight_kg colorKg,r.softener_weight_grams softenerGrams,
   r.delivered_color_grams deliveredColorGrams,r.delivered_color_item_id deliveredColorItemId,r.delivered_color_name deliveredColorName,r.delivered_color_lot deliveredColorLot,
   ci.id colorStockId,ci.item_name colorStockName,ci.unit colorStockUnit,
-  i.catalog_item_id materialId,i.item_name materialName,i.unit,c.is_active materialActive,d.details_json details
+  i.catalog_item_id materialId,i.item_name materialName,i.unit,c.is_active materialActive,mw.code materialWarehouseCode,mw.is_active materialWarehouseActive,d.details_json details
   FROM workflow_records w JOIN injection_output_receipts o ON o.workflow_record_id=w.id
   LEFT JOIN injection_material_requests r ON r.id=w.injection_material_request_id
   LEFT JOIN inventory_items i ON i.id=r.material_item_id
   LEFT JOIN inventory_items ci ON ci.id=r.delivered_color_item_id
   LEFT JOIN inventory_catalog c ON c.id=i.catalog_item_id
+  LEFT JOIN warehouses mw ON mw.id=i.warehouse_id
   LEFT JOIN record_operation_details d ON d.record_id=w.id AND d.record_type='production'
   WHERE w.form_type='injection' AND w.result<>'cancelled'`).all()).results;
  const evidence=rows.map(row=>{
-  let gramsPerPiece,detailsColor;try{const injection=JSON.parse(row.details||'{}')?.injection,basis=injection?.consumption;detailsColor=injection?.colorName;if(basis?.version===1)gramsPerPiece=Number(basis.pieceWeightGrams);}catch{gramsPerPiece=undefined;detailsColor=undefined;}
+  let gramsPerPiece,detailsColor,weightMissing=false;
+  try{
+   const injection=JSON.parse(row.details||'{}')?.injection,basis=injection?.consumption;
+   detailsColor=injection?.colorName;
+   if(basis?.version===1)gramsPerPiece=Number(basis.pieceWeightGrams);
+   weightMissing=basis==null||basis?.version===1&&(basis.pieceWeightGrams==null||basis.pieceWeightGrams==='');
+  }catch{/* Unreadable production evidence cannot establish an absent weight. */}
   const compatible=eligibility.get(row.partId)?.molds?.some(m=>m.code===row.moldCode);
   const sameMaterial=row.workflowMaterial&&row.workflowMaterial===row.requestMaterial&&row.requestMaterial===row.materialName;
   const num=value=>value!==null&&value!==undefined&&value!==''&&Number.isFinite(Number(value))&&Number(value)>=0?Number(value):null;
@@ -94,7 +107,7 @@ export async function readInjectionMaterialEstimates(db,projection,eligibility,r
   const deliveryStatus=injectionColorDeliveryStatus({grams:row.deliveredColorGrams,colorId:row.deliveredColorItemId,materialId:row.materialStockId,colorName:row.deliveredColorName,storedName:row.colorStockName,storedUnit:row.colorStockUnit,stockFound:Boolean(row.colorStockId),lot:row.deliveredColorLot});
   const colorStatus=requestStatus==='unknown'||deliveryStatus==='unknown'||deliveryStatus==='contradiction'||colorNames.size>1||requestStatus==='none'&&deliveryStatus==='recorded'?'unknown':requestStatus;
   const additives={color:{status:colorStatus,requestStatus,deliveryStatus,ratioStatus,name:colorNames.size===1?[...colorNames][0]:null,producedName:row.workflowColor||null,detailsName:detailsColor||null,requestedName:row.colorName||null,deliveredName:delivered||null,code:row.colorCode||null,materialRequestedKg:num(row.materialRequestedKg),percent,requestedKg,deliveredGrams},softener:{status:softenerGrams===null?'unknown':softenerGrams===0?'none':'recorded',grams:softenerGrams}};
-  return {...row,gramsPerPiece,additives,baseIdentityValid:Boolean(compatible&&sameMaterial&&row.materialActive===1&&toKg(1,row.unit)!==null)};
+  return {...row,gramsPerPiece,weightMissing,additives,baseIdentityValid:Boolean(compatible&&sameMaterial&&row.materialActive===1&&toKg(1,row.unit)!==null)};
  });
  const approvedRows=(await db.prepare(`SELECT s.id sourceId,s.part_id partId,s.material_id materialId,s.mold_code moldCode,
   s.grams_per_piece gramsPerPiece,s.effective_date date,s.note,c.name materialName,c.base_unit unit,c.is_active materialActive
@@ -103,6 +116,24 @@ export async function readInjectionMaterialEstimates(db,projection,eligibility,r
  const standards=approvedRows.map(row=>({...row,gramsPerPiece:Number(row.gramsPerPiece),baseIdentityValid:Boolean(
   row.materialActive===1&&toKg(1,row.unit)!==null&&eligibility.get(row.partId)?.status==='eligible'&&
   eligibility.get(row.partId)?.molds?.some(m=>m.code===row.moldCode))}));
+ // The workbook only supplies weight. Require independently linked, agreeing
+ // production receipts for this exact part, mold and material, without a known weight.
+ const standardsByPart=new Set(standards.map(row=>row.partId));
+ const evidenceByPart=new Map();
+ for(const observed of evidence){
+  const rows=evidenceByPart.get(observed.partId)||[];
+  rows.push(observed);evidenceByPart.set(observed.partId,rows);
+ }
+ const applied=new Set();
+ for(const demand of demands){
+  if(applied.has(demand.partId)||standardsByPart.has(demand.partId))continue;
+  applied.add(demand.partId);
+  const rows=evidenceByPart.get(demand.partId),first=rows?.[0];
+  if(!first||!rows.every(row=>row.baseIdentityValid&&row.weightMissing&&row.materialWarehouseCode==='WH-RAW'&&row.materialWarehouseActive===1&&row.requestMold===row.moldCode&&row.materialId===first.materialId&&row.moldCode===first.moldCode))continue;
+  const gramsPerPiece=demand.workbookReferences?.find(reference=>reference.moldCode===first.moldCode)?.gramsPerPiece;
+  if(!Number.isFinite(gramsPerPiece)||gramsPerPiece<=0)continue;
+  for(const row of rows){row.gramsPerPiece=gramsPerPiece;row.workbookFallback=true;}
+ }
  const raw=await reservationStock(db,{stockScope:'all-active'}),used=new Map();
  const orphaned=(await db.prepare("SELECT i.catalog_item_id,i.item_name FROM inventory_items i LEFT JOIN warehouses w ON w.id=i.warehouse_id WHERE w.id IS NULL AND i.current_qty<>0").all()).results;
  for(const order of projection.orders)for(const allocation of order.allocations||[]){const own=Number(order.ownReservedByItemId?.get(allocation.itemId)||0);used.set(allocation.itemId,(used.get(allocation.itemId)||0)+Math.max(0,Number(allocation.quantity)-own));}

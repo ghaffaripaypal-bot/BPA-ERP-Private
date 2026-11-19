@@ -1,9 +1,11 @@
 "use client";
 import {DraftForm,useDraftState,useDraftActions} from "./FormDraft";
-import {useCallback,useEffect,useRef,useState,type ComponentType} from 'react';
+import {useCallback,useEffect,useMemo,useRef,useState,type ComponentType} from 'react';
 import {MinimumPurchasePanel} from './MinimumPurchasePanel';
 import {InjectionSupplyDraft} from './InjectionSupplyDraft';
 import {InjectionEstimateAdditives} from './InjectionEstimateAdditives';
+import {InjectionWorkbookReferenceSummary} from './InjectionWorkbookReferenceSummary';
+import type {InjectionWorkbookReference} from '../lib/injection-mold-workbook-reference.mjs';
 import {summarizeSupply} from '../lib/production-supply-summary.mjs';
 import {supplyModuleSources,UNKNOWN_SUPPLY_MODULE} from '../lib/purchase-shortage-modules.mjs';
 import {purchaseShortageDisplay} from '../lib/purchase-shortage-presentation.mjs';
@@ -40,7 +42,7 @@ export function ProductionSupplyPanel({canCreatePurchase=false,onOpenPurchase,Da
  const refresh=useCallback(async()=>{
   const generation=++refreshGeneration.current;setLoading(true);setError('');
   try{
-   const r=await fetch('/api/material-needs',{cache:'no-store',signal:AbortSignal.timeout(20000)}),d=await r.json();
+   const r=await fetch('/api/material-needs',{cache:'no-store',headers:{'X-BPA-Material-Projection':'workspace'},signal:AbortSignal.timeout(20000)}),d=await r.json();
    if(!r.ok)throw Error(d.error||'دریافت کسری مواد انجام نشد.');
    if(!Array.isArray(d.supplyOrders))throw Error('محاسبهٔ دستورهای ابلاغ‌شده دریافت نشد؛ دوباره تلاش کنید.');
    if(generation!==refreshGeneration.current)return;
@@ -50,13 +52,15 @@ export function ProductionSupplyPanel({canCreatePurchase=false,onOpenPurchase,Da
  },[]);
  useEffect(()=>{void refresh();return()=>{refreshGeneration.current+=1;};},[refresh,refreshToken]);
  useEffect(()=>{collectOrders?.(orders);},[collectOrders,orders]);
- const scopedOrders=planning?orders.filter(order=>matchesPlanningScope(order,planning.scope,planning.months)):orders;
+ const scope=planning?.scope,months=planning?.months;
+ const scopedOrders=useMemo(()=>scope&&months?orders.filter(order=>matchesPlanningScope(order,scope,months)):orders,[orders,scope,months]);
  const currentOrder=scopedOrders.some(order=>order.id===selected)?selected:'all';
- const chosen=currentOrder==='all'?scopedOrders:scopedOrders.filter(order=>order.id===currentOrder);
- const rows=summarizeSupply(chosen);
+ const chosen=useMemo(()=>currentOrder==='all'?scopedOrders:scopedOrders.filter(order=>order.id===currentOrder),[currentOrder,scopedOrders]);
+ const rows=useMemo(()=>summarizeSupply(chosen),[chosen]);
  const selectionKey=(row:any)=>planning?JSON.stringify([rowKey(row),row.workOrderIds]):rowKey(row);
- const moduleSources=supplyModuleSources(chosen,bomLines);
- const moduleOptions=[...new Set([...supplyModuleSources(scopedOrders,bomLines).values()].flatMap(sources=>sources.map(source=>source.section)))].sort((a,b)=>a.localeCompare(b,'fa'));
+ const scopedSources=useMemo(()=>supplyModuleSources(scopedOrders,bomLines),[scopedOrders,bomLines]);
+ const moduleSources=useMemo(()=>chosen===scopedOrders?scopedSources:supplyModuleSources(chosen,bomLines),[chosen,scopedOrders,scopedSources,bomLines]);
+ const moduleOptions=useMemo(()=>[...new Set([...scopedSources.values()].flatMap(sources=>sources.map(source=>source.section)))].sort((a,b)=>a.localeCompare(b,'fa')),[scopedSources]);
  const activeModule=moduleOptions.includes(moduleFilter)?moduleFilter:'all';
  const filtered=rows.filter(r=>!issuesOnly&&(!shortageOnly||!completeStockScope||r.stockUncertain||r.shortage>0)&&`${r.itemName} ${r.itemCode}`.includes(search.trim())&&(activeModule==='all'||moduleSources.get(rowKey(r))?.some(source=>source.section===activeModule)));
  const visibleEligible=filtered.filter(eligible),selectedRows=visibleEligible.filter(r=>purchaseSelection.includes(selectionKey(r)));
@@ -128,7 +132,7 @@ export function ProductionSupplyPanel({canCreatePurchase=false,onOpenPurchase,Da
     {canCancelOrder&&<button type="button" className="secondary" disabled={busy} onClick={()=>{setCancelId(o.id);}}>لغو باقی‌مانده دستور</button>}</div>
     {canEditPriority&&priorityDraft?.id===o.id&&<form onSubmit={e=>{e.preventDefault();void savePriority();}}><label>شمارهٔ اولویت<input type="number" min="1" max="1000000" step="1" value={priorityDraft?.value??''} onChange={e=>{const value=e.currentTarget.value;setPriorityDraft(current=>current&&({...current,value}));}} placeholder="خالی برای ترتیب موعد"/></label><p className="muted">شمارهٔ کمتر زودتر بررسی می‌شود. خانهٔ خالی ترتیب موعد تحویل را برمی‌گرداند.</p><button className="primary" disabled={busy}>ذخیرهٔ اولویت تأمین</button><button type="button" className="secondary" onClick={()=>setPriorityDraft(null)}>انصراف</button></form>}
     {canCancelOrder&&cancelId===o.id&&<DraftForm draftId={`production-order-cancel:${cancelId}`} onSubmit={e=>{e.preventDefault();void cancelOrder(o.id);}}><label>علت لغو<textarea required minLength={5} value={reason} onChange={e=>setReason(e.target.value)}/></label><button className="primary" disabled={busy}>تأیید لغو دستور</button><button type="button" className="secondary" onClick={()=>setCancelId('')}>انصراف</button></DraftForm>}</article>)}
-   {injectionMaterialEstimates.some(e=>chosen.some(o=>o.id===e.orderId))&&<details className="panel planning-guide"><summary>برآورد مواد قطعات تزریقی</summary><p>نیاز مادهٔ اصلی از وزن کل قطعه در کسری تعداد، بر اساس مرجع تأییدشده یا سابقهٔ معتبر تخمین زده می‌شود؛ رنگ و نرم‌کننده از وزن کم نمی‌شوند. این عدد BOM مصوب، مصرف واقعی یا مجوز خرید نیست. مقادیر رنگ و نرم‌کننده در جدول مربوط به همان سابقه‌اند و پیش‌بینی مصرف آینده نیستند.</p><div className="table-wrap"><table className="mobile-card-table"><thead><tr><th>دستور و قطعه</th><th>مادهٔ اصلی</th><th>نیاز برآوردی</th><th>کسری برآوردی</th><th>رنگ و افزودنی در سابقه</th><th>مبنای ثبت</th></tr></thead><tbody>{injectionMaterialEstimates.filter(e=>chosen.some(o=>o.id===e.orderId)).map(e=><tr key={e.orderId+'|'+e.partId}><td data-label="دستور و قطعه">{e.orderCode} · {e.partName}</td><td data-label="مادهٔ اصلی">{e.materialName||'نامشخص'}</td><td data-label="نیاز برآوردی">{e.requiredKg==null?'نامشخص':`${number(e.requiredKg)} کیلوگرم`}</td><td data-label="کسری برآوردی">{e.shortageKg==null?'نامشخص':`${number(e.shortageKg)} کیلوگرم`}</td><td data-label="رنگ و افزودنی در سابقه"><InjectionEstimateAdditives estimate={e}/></td><td data-label="مبنای ثبت">{e.date?(e.sourceKind==='approved-standard'?`مرجع وزن ${e.date}`:`آمار تزریق ${e.date}`):'فاقد مبنای معتبر'}{e.referenceWarning&&<small className="table-subline">{e.referenceWarning}</small>}{e.reason&&<small className="table-subline">{e.reason}</small>}</td></tr>)}</tbody></table></div></details>}
+   {injectionMaterialEstimates.some(e=>chosen.some(o=>o.id===e.orderId))&&<details className="panel planning-guide"><summary>برآورد مواد قطعات تزریقی</summary><p>نیاز مادهٔ اصلی از وزن کل قطعه در کسری تعداد، از مرجع تأییدشده یا سابقهٔ معتبر به دست می‌آید. اگر وزن ثبت نشده باشد، تنها با اتصال معتبر قطعه، قالب و ماده در آمار تزریق از وزن مرجع اکسل استفاده می‌شود؛ رنگ و نرم‌کننده از وزن کم نمی‌شوند. این عدد BOM مصوب، مصرف واقعی یا مجوز خرید نیست. مقادیر رنگ و نرم‌کننده در جدول مربوط به همان سابقه‌اند و پیش‌بینی مصرف آینده نیستند.</p><div className="table-wrap"><table className="mobile-card-table"><thead><tr><th>دستور و قطعه</th><th>مادهٔ اصلی</th><th>نیاز برآوردی</th><th>کسری برآوردی</th><th>رنگ و افزودنی در سابقه</th><th>مبنای ثبت</th></tr></thead><tbody>{injectionMaterialEstimates.filter(e=>chosen.some(o=>o.id===e.orderId)).map(e=><tr key={e.orderId+'|'+e.partId}><td data-label="دستور و قطعه">{e.orderCode} · {e.partName}</td><td data-label="مادهٔ اصلی">{e.materialName||'نامشخص'}</td><td data-label="نیاز برآوردی">{e.requiredKg==null?'نامشخص':`${number(e.requiredKg)} کیلوگرم`}</td><td data-label="کسری برآوردی">{e.shortageKg==null?'نامشخص':`${number(e.shortageKg)} کیلوگرم`}</td><td data-label="رنگ و افزودنی در سابقه"><InjectionEstimateAdditives estimate={e}/></td><td data-label="مبنای ثبت">{e.date?(e.sourceKind==='approved-standard'?`مرجع وزن ${e.date}`:e.sourceKind==='workbook-reference'?`وزن مرجع اکسل · اتصال ماده از آمار تزریق ${e.date}`:`آمار تزریق ${e.date}`):'فاقد مبنای معتبر'}{e.referenceWarning&&<small className="table-subline">{e.referenceWarning}</small>}{e.reason&&<small className="table-subline">{e.reason}</small>}{e.workbookReferences?.map((reference:InjectionWorkbookReference)=><small className="table-subline" key={reference.moldCode}><InjectionWorkbookReferenceSummary reference={reference}/></small>)}</td></tr>)}</tbody></table></div></details>}
    {canDraftInjection&&userId&&<InjectionSupplyDraft orders={orders} DatePicker={DatePicker} userId={userId} onSaved={()=>void refresh()}/>}
    {canCreatePurchase&&onOpenPurchase&&(planning
      ? <details className="panel planning-guide"><summary>کسری حداقل موجودی انبار</summary><MinimumPurchasePanel onOpenPurchase={onOpenPurchase}/></details>

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setup} from './helpers/production-supply-db.mjs';
-import {previewWeightStandards,applyWeightStandards} from '../app/lib/injection-weight-standards.mjs';
+import {previewWeightStandards,applyWeightStandards,readWeightEntryOptions} from '../app/lib/injection-weight-standards.mjs';
 
 const actor={id:'OWNER-T',sessionId:'SESSION-T',displayName:'مالک آزمایشی',roleTitle:'ممیز جامع سامانه',permissions:[
  {viewId:'admin',canView:1},{viewId:'admin:system-owner',canView:1},
@@ -17,6 +17,56 @@ function fixture(){
  INSERT INTO master_definitions(id,category,code,name) VALUES('MOLD','mold','TM01','آپرکپ');`);
  return f;
 }
+test('table options expose only the latest exact reference and keep missing mold rows visible',async()=>{
+ const {sql,db}=fixture();try{
+  sql.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('PENDING','ET017','قطعه با قالب تأییدنشده','عدد'),('UNMAPPED','SECTION-NO-MOLD','قطعه خارج از مرجع','عدد')");
+  const first=await previewWeightStandards(db,input,actor);
+  await applyWeightStandards(db,{...input,previewHash:first.previewHash},actor);
+  const replacement={...input,operationId:'OP-2',rows:[{...input.rows[0],gramsPerPiece:2.5,note:'تأیید اندازه‌گیری'}]};
+  const second=await previewWeightStandards(db,replacement,actor);
+  await applyWeightStandards(db,{...replacement,previewHash:second.previewHash,acknowledgeNotes:true},actor);
+  sql.exec("UPDATE inventory_catalog SET is_active=0 WHERE id='MAT'");
+  const options=await readWeightEntryOptions(db,actor);
+  assert.deepEqual(options.parts.find(row=>row.code==='ET017')?.molds,[]);
+  assert.deepEqual(options.workbookReferences,[{partCode:'ET014',moldCode:'TM01',sourceRow:4,gramsPerPiece:5.19}]);
+  assert.equal(options.parts.some(row=>row.code==='SECTION-NO-MOLD'),false);
+  assert.deepEqual(options.materials,[]);
+  assert.deepEqual(options.standards,[{partCode:'ET014',materialId:'MAT',materialName:'ABS',moldCode:'TM01',gramsPerPiece:2.5,effectiveDate:'1405/08/01',revision:2,note:'تأیید اندازه‌گیری'}]);
+  await assert.rejects(readWeightEntryOptions(db,{...actor,permissions:[]}),/FORBIDDEN/);
+ }finally{sql.close();}
+});
+function productionWeight(sql,{id,grams,date='1405/08/03',created='2026-10-25 09:30:00',mold='TM01',result='registered',receipt=true}){
+ sql.prepare("INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,product_name,work_date,mold_code,result,created_by_user_id,created_by_name,created_at) VALUES(?,'injection','','','','قطعه واقعی',?,?,?,'TEST','آزمون',?)").run(id,date,mold,result,created);
+ sql.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES(?,'production',?)").run(id,JSON.stringify({injection:{consumption:{version:1,pieceWeightGrams:grams}}}));
+ if(!receipt)return;
+ const stock='OUT-'+id;
+ sql.prepare("INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit) VALUES(?,'clean','C','قطعه واقعی','عدد')").run(stock);
+ sql.prepare("INSERT INTO injection_output_receipts(workflow_record_id,warehouse_id,catalog_item_id,inventory_item_id,quantity,created_by_user_id,created_by_name) VALUES(?,'clean','C',?,1,'TEST','آزمون')").run(id,stock);
+}
+
+test('weight options show the latest exact production receipt separately from manual reference and detect ties',async()=>{
+ const {sql,db}=fixture();try{
+  productionWeight(sql,{id:'P-OLD',grams:1,date:'1405/08/01',created:'2026-10-26 09:31:00'});
+  productionWeight(sql,{id:'P-NEW',grams:1.5});
+  productionWeight(sql,{id:'P-CANCELLED',grams:8,date:'1405/08/05',result:'cancelled'});
+  productionWeight(sql,{id:'P-WITHOUT-RECEIPT',grams:9,date:'1405/08/06',receipt:false});
+  productionWeight(sql,{id:'P-WRONG-MOLD',grams:10,date:'1405/08/06',mold:'TM03'});
+  productionWeight(sql,{id:'P-BOOLEAN',grams:true,date:'1405/08/06'});
+  productionWeight(sql,{id:'P-STRING',grams:'1.7',date:'1405/08/06'});
+  const preview=await previewWeightStandards(db,input,actor);
+  await applyWeightStandards(db,{...input,previewHash:preview.previewHash},actor);
+  const before=sql.prepare('SELECT total_changes() n').get().n;
+  const options=await readWeightEntryOptions(db,actor);
+  const observation=options.observations.find(row=>row.partCode==='ET014');
+  assert.deepEqual(observation,{partCode:'ET014',moldCode:'TM01',materialId:null,gramsPerPiece:1.5,workDate:'1405/08/03',varied:true});
+  assert.equal(options.standards.find(row=>row.partCode==='ET014').gramsPerPiece,2);
+  assert.equal(sql.prepare('SELECT total_changes() n').get().n,before);
+  productionWeight(sql,{id:'P-TIE',grams:1.7});
+  const tied=(await readWeightEntryOptions(db,actor)).observations.find(row=>row.partCode==='ET014');
+  assert.deepEqual(tied,{partCode:'ET014',moldCode:'TM01',materialId:null,gramsPerPiece:null,workDate:'1405/08/03',varied:true});
+ }finally{sql.close();}
+});
+
 test('effective date must be a real past Jalali date including correct leap days',async()=>{
  const {sql,db}=fixture();try{
   await previewWeightStandards(db,{...input,effectiveDate:'1403/12/30'},actor);

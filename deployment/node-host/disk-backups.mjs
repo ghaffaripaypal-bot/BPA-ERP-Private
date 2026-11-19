@@ -13,6 +13,13 @@ export async function requireSeparateMount(data,backup,mountInfo){
 export class SeparateDiskBackupStore {
  constructor(directory){if(!path.isAbsolute(directory))throw Error('Absolute backup directory required');this.directory=path.resolve(directory);}
  async read(key){const target=this.target(key),stat=await fs.lstat(target);if(!stat.isFile()||stat.isSymbolicLink())throw Error('BACKUP_OBJECT_INVALID');return fs.readFile(target);}
+ async size(key){
+  try{
+   const stat=await fs.lstat(this.target(key));
+   if(!stat.isFile()||stat.isSymbolicLink())throw Error('BACKUP_OBJECT_INVALID');
+   return stat.size;
+  }catch(error){if(error.code==='ENOENT')return null;throw error;}
+ }
  target(key){if(!/^full\/(?:copy|production)\/[a-zA-Z0-9._-]+\.bpaenc$/.test(key))throw Error('BACKUP_OBJECT_KEY_INVALID');const file=path.resolve(this.directory,...key.split('/'));if(!file.startsWith(this.directory+path.sep))throw Error('BACKUP_OBJECT_KEY_INVALID');return file;}
  async upload(file,key){
   const target=this.target(key),sha256=await fileDigest(file),bytes=(await fs.stat(file)).size;

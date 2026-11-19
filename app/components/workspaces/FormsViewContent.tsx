@@ -59,6 +59,7 @@ import {permissionAllows} from "../../lib/access-policy.mjs";
 import {leakTestParts,duplicateProductionOriginal,productionRecordStatus,productionRecordStatusLabels,supportActivities,disassemblyActivity,activityProducts,isSharedTrocar,sharedTrocarName,requestStockLabel} from '../../lib/production-activity.mjs';
 import {GramWeightField,InjectionMachineMoldFields} from "../../components/InjectionEntryFields";
 import {InjectionConsumptionFields} from '../../components/InjectionConsumptionFields';
+import type {InjectionWorkbookReference} from '../../lib/injection-mold-workbook-reference.mjs';
 import {injectionEntryDefaults} from '../../lib/injection-entry-defaults.mjs';
 import {InjectionColorDescriptions,InjectionStopsEditor,InjectionDailySummary} from "../../components/InjectionDailyFields";
 import {InjectionStatsEditor} from '../../sections/InjectionStatsEditor';
@@ -298,7 +299,7 @@ export function FormsViewContent({
   const [injectionRequestSearch,setInjectionRequestSearch]=useState("");
   const [injectionOutputItemName, setInjectionOutputItemName] = useDraftState(`production-workflow:${formType}`, "injectionOutputItemName", "");
   const [injectionOutputChoice,setInjectionOutputChoice]=useDraftState(`production-workflow:${formType}`, "injectionOutputChoice", {requestId:'',moldCode:'',id:''});
-  const [injectionOutputOptions,setInjectionOutputOptions]=useState<Record<string,{id:string;code:string;name:string}[]>>({});
+  const [injectionOutputOptions,setInjectionOutputOptions]=useState<Record<string,{id:string;code:string;name:string;workbookReference?:InjectionWorkbookReference|null}[]>>({});
   const [injectionMultiMolds,setInjectionMultiMolds]=useState<string[]>([]);
   const [injectionWeightReset, setInjectionWeightReset] = useState(0);
   const [injectionMoldChoice,setInjectionMoldChoice]=useDraftState(`production-workflow:${formType}`, "injectionMoldChoice", {requestId:'',value:''});
@@ -467,8 +468,16 @@ export function FormsViewContent({
   const outputChoices=injectionOutputOptions[selectedInjectionMold]||[];
   const singleOutput=selectedInjectionRequest&&(selectedInjectionProgram?!selectedInjectionProgram.outputCatalogId:!selectedInjectionRequest.programRowId)&&!injectionMultiMolds.includes(selectedInjectionMold)&&outputChoices.length===1?outputChoices[0]:null;
   const effectiveInjectionOutputName=selectedInjectionProgram?.outputName||singleOutput?.name||injectionOutputItemName;
-  const injectionContext=JSON.stringify([injectionMaterialRequestId,selectedInjectionProgram?.id||'',selectedInjectionProgram?.partName||selectedInjectionRequest?.partName||'',selectedInjectionMold]);
-  const injectionDefaults=injectionEntryDefaults(records,{partName:selectedInjectionProgram?.partName||selectedInjectionRequest?.partName||'',moldCode:selectedInjectionMold});
+  const exactInjectionOutputId=selectedInjectionProgram?.outputCatalogId||(needsOutputChoice?currentOutputChoice:singleOutput?.id)||'';
+  const exactInjectionOutput=outputChoices.find(option=>option.id===exactInjectionOutputId);
+  const injectionWorkbookReference=exactInjectionOutput?.workbookReference??null;
+  const singleExactOutput=outputChoices.length===1&&exactInjectionOutput&&!injectionMultiMolds.includes(selectedInjectionMold);
+  const workbookCavitySuggestion=singleExactOutput?injectionWorkbookReference?.cavities??'':'';
+  const draftIdentity=[injectionMaterialRequestId,selectedInjectionProgram?.id||'',selectedInjectionProgram?.partName||selectedInjectionRequest?.partName||'',selectedInjectionMold];
+  // Keep the historical draft key only when the mold has a single exact output.
+  const injectionContext=JSON.stringify(singleExactOutput?draftIdentity:[...draftIdentity,exactInjectionOutputId]);
+  const uniqueOutputName=exactInjectionOutput&&outputChoices.filter(option=>option.name===exactInjectionOutput.name).length===1?exactInjectionOutput.name:'';
+  const injectionDefaults=injectionEntryDefaults(records,{partName:uniqueOutputName,moldCode:selectedInjectionMold});
   const injectionCycleValue=injectionCycleDraft?.context===injectionContext?injectionCycleDraft.value:String(injectionDefaults.cycleSeconds??'');
   const workOrderCode =
     formType === "production"
@@ -515,7 +524,7 @@ export function FormsViewContent({
       record.machineCode, record.createdByName, record.planCode, record.materialLot,record.notes,record.operationDetails,String(record.totalCount),String(record.acceptedCount),record.id]
       .some(value => normalizeSelectSearch(String(value || "")).includes(normalizedHistoryQuery))) : productHistory;
   const shownHistoryRecords = filteredHistoryRecords;
-  useEffect(()=>{let gone=false;if(formType==='injection'&&permissionAllows(currentUser,'warehouse:injection'))void fetch('/api/injection-material-requests',{cache:'no-store'}).then(async r=>{if(!r.ok)throw Error('دریافت درخواست‌های تحویل‌شده انجام نشد.');const d=await r.json();if(!gone){setInjectionMaterialRequests(d.requests||[]);setInjectionPrograms(d.programOptions||[]);setInjectionOutputOptions(d.outputCatalogByMold||{});setInjectionMultiMolds(d.outputMoldsRequiringChoice||[]);}}).catch(e=>{if(!gone)setError(e.message);});return()=>{gone=true;};},[formType,currentUser.id,injectionMaterialRefresh]);
+  useEffect(()=>{let gone=false;if(formType==='injection'&&permissionAllows(currentUser,'warehouse:injection'))void fetch('/api/injection-material-requests',{cache:'no-store',headers:{'X-BPA-Injection-Workbook':'entry'}}).then(async r=>{if(!r.ok)throw Error('دریافت درخواست‌های تحویل‌شده انجام نشد.');const d=await r.json();if(!gone){setInjectionMaterialRequests(d.requests||[]);setInjectionPrograms(d.programOptions||[]);setInjectionOutputOptions(d.outputCatalogByMold||{});setInjectionMultiMolds(d.outputMoldsRequiringChoice||[]);}}).catch(e=>{if(!gone)setError(e.message);});return()=>{gone=true;};},[formType,currentUser.id,injectionMaterialRefresh]);
   const requestCorrection = async (record: WorkflowRecord) => {
     const values = await openDialog({
       draftId:`production-correction:workflow:${record.id}`,
@@ -1182,7 +1191,7 @@ export function FormsViewContent({
                   <NumericInput name="cycleSeconds" type="number" min="0" step="0.1" value={injectionCycleValue} onChange={event=>setInjectionCycleDraft({context:injectionContext,value:event.target.value})}/>
                 </label>
               </div>
-              <InjectionConsumptionFields draftScope={injectionContext} key={`material-${injectionContext}-${injectionWeightReset}`} totalCount={total} acceptedCount={accepted} scrapCount={scrap} onTotal={setTotal} initial={{version:1,pieceWeightGrams:injectionDefaults.pieceWeightGrams??'',cavities:'',shots:'',runnerScrapKg:injectionDefaults.runnerScrapKg??0,clumpKg:0}} syncUntouchedInitial maxKg={selectedInjectionRequest ? selectedPoolBalance : undefined}/>
+              <InjectionConsumptionFields draftScope={injectionContext} key={`material-${injectionContext}-${injectionWeightReset}`} totalCount={total} acceptedCount={accepted} scrapCount={scrap} onTotal={setTotal} initial={{version:1,pieceWeightGrams:injectionDefaults.pieceWeightGrams??injectionWorkbookReference?.gramsPerPiece??'',cavities:workbookCavitySuggestion,shots:'',runnerScrapKg:injectionDefaults.runnerScrapKg??0,clumpKg:0}} workbookReference={injectionWorkbookReference} syncUntouchedInitial maxKg={selectedInjectionRequest ? selectedPoolBalance : undefined}/>
               <InjectionColorDescriptions key={`descriptions-${injectionMaterialRequestId}-${injectionWeightReset}`} colorName={selectedInjectionRequest?.colorName||''} masterbatchName={selectedInjectionRequest?.deliveredColorName||''}/>
               <InjectionStopsEditor key={`stops-${injectionWeightReset}`}/>
               <div className="fields three">

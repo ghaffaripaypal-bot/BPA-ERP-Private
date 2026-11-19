@@ -12,6 +12,7 @@ import {injectionExecutorUserId} from "../../lib/injection-workflow-policy.mjs";
 import {currentPurchaseReviewReminder,purchaseReviewReminderTarget} from "../../../db/purchase-review-reminders.mjs";
 import {purchaseStageReminderTarget} from "../../../db/purchase-stage-reminders.mjs";
 import {currentPurchaseStageReminderForUser} from "../../../db/purchase-stage-reminders";
+import {purchaseApprovalAudienceAllows,purchaseApprovalPendingStatuses} from "../../lib/purchase-approval-audience.mjs";
 
 async function ensureSchema() {
   const d1 = getD1();
@@ -50,15 +51,16 @@ async function pendingCleanroom(d1: D1Database, user: Awaited<ReturnType<typeof 
 }
 
 async function pendingPurchases(d1: D1Database, user: Awaited<ReturnType<typeof requireSessionUser>>) {
-  if (user.id !== "usr-milad-zamani" || !await hasRolePermission(user,"purchase","view") || !await hasRolePermission(user,"purchase","approve")) return [];
-  const rows = await d1.prepare(`SELECT p.id, p.request_no as requestNo, p.subject, p.requested_by_name as requestedByName, p.created_at as createdAt
-    FROM purchase_requests p WHERE p.status IN ('pending','under_review')
-    AND NOT EXISTS (SELECT 1 FROM user_notifications n WHERE n.user_id=? AND n.dedupe_key='purchase-approve-'||p.id||'-'||?)
-    ORDER BY julianday(p.created_at) DESC, p.id DESC`).bind(user.id,user.id)
-    .all<{id:string;requestNo:string;subject:string;requestedByName:string;createdAt:string}>();
+  if (!await purchaseApprovalAudienceAllows(user,(scope:string,action:'view'|'record'|'approve')=>hasRolePermission(user,scope,action))) return [];
+  const rows = await d1.prepare(`SELECT p.id, p.request_no as requestNo, p.subject, p.requested_by_name as requestedByName, p.created_at as createdAt, n.id as savedId
+    FROM purchase_requests p
+    LEFT JOIN user_notifications n ON n.user_id=? AND n.target_view='purchase' AND n.dedupe_key='purchase-approve-'||p.id||'-'||?
+    WHERE p.status IN (?,?)
+    ORDER BY julianday(p.created_at) DESC, p.id DESC`).bind(user.id,user.id,...purchaseApprovalPendingStatuses)
+    .all<{id:string;requestNo:string;subject:string;requestedByName:string;createdAt:string;savedId:string|null}>();
   return rows.results.map(row=>({id:`PURCHASE-ACTION:${row.id}:${user.id}`,title:"تأیید درخواست خرید",
     detail:`${row.requestNo} · ${row.subject} · ${row.requestedByName}`,targetView:"purchase",targetRecordId:row.id,
-    isRead:0,readAt:"",createdAt:row.createdAt,requestKey:`purchase-approve-${row.id}-${user.id}`}));
+    isRead:0,readAt:"",createdAt:row.createdAt,requestKey:`purchase-approve-${row.id}-${user.id}`,savedId:row.savedId}));
 }
 
 // Recovery is a read-only projection for programs saved before durable handoff existed.
@@ -112,7 +114,10 @@ export async function notificationList(d1: D1Database, user: Awaited<ReturnType<
     ORDER BY julianday(created_at) DESC, id DESC`).bind(user.id,user.id).all<Record<string,unknown>>();
   const access=new Map<string,Promise<boolean>>();
   const canView=(view:string,action='view')=>{const key=view+':'+action;if(!access.has(key))access.set(key,hasRolePermission(user,view,action as 'view'|'approve'));return access.get(key)!;};
-  const pending = [...await pendingMonthlyPlans(d1,user),...await pendingCleanroom(d1,user), ...await pendingPurchases(d1,user),...await pendingAssignments(d1,user,canView,await injectionExecutorUserId(d1),isProductionManager(user)||user.roleTitle.includes('سرپرست انبارها'))];
+  const purchases = await pendingPurchases(d1,user);
+  const openPurchaseKeys = new Set(purchases.map(row=>row.requestKey));
+  const recoveredPurchases = purchases.flatMap(({savedId,...row})=>savedId?[]:[row]);
+  const pending = [...await pendingMonthlyPlans(d1,user),...await pendingCleanroom(d1,user),...recoveredPurchases,...await pendingAssignments(d1,user,canView,await injectionExecutorUserId(d1),isProductionManager(user)||user.roleTitle.includes('سرپرست انبارها'))];
   const submission=(row:Record<string,unknown>)=>row.targetView==='daily-reports'&&String(row.dedupeKey).startsWith('daily-report:');
   const reportId=(row:Record<string,unknown>)=>submission(row)?assignmentRecordIdFromNotificationKey(row.dedupeKey,user.id):row.targetView==='daily-reports'&&/^daily-report-(review|message):/.test(String(row.dedupeKey))?String(row.dedupeKey).split(':')[1]||'':'';
   const reportIds=await canView('daily-reports')?[...new Set(stored.results.map(reportId).filter(Boolean))]:[];
@@ -131,6 +136,7 @@ export async function notificationList(d1: D1Database, user: Awaited<ReturnType<
   for(const row of stored.results){
     if(submission(row)&&(!reportId(row)||!reports.has(reportId(row))))continue;
     if((user.id===DAILY_REPORT_COPY_RECIPIENT||receiveAll)&&reportId(row)&&!submission(row)&&reports.get(reportId(row))?.userId!==user.id)continue;
+    if(String(row.dedupeKey).startsWith('purchase-approve-')&&(row.targetView!=='purchase'||!openPurchaseKeys.has(String(row.dedupeKey))))continue;
     if(String(row.dedupeKey).startsWith('purchase-stage:')&&(row.targetView!=='purchase'||!await currentPurchaseStageReminderForUser(d1,user,String(row.dedupeKey))))continue;
     if(String(row.dedupeKey).startsWith('purchase-review:')&&(row.targetView!=='purchase'||!await currentPurchaseReviewReminder(d1,user,row.dedupeKey,canView)))continue;
     if(row.targetView==='plan'&&!canReadMonthlyPlan(user))continue;
@@ -216,11 +222,11 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const d1 = await ensureSchema();
-    let recoveredCleanroomReadKey='';
+    let recoveredReadKey='';
     if (payload.action === "read-all" || (payload.action === "read" && /^(?:(CR|PURCHASE|MONTHLY-PLAN)-ACTION:|ASSIGNMENT:)/.test(String(payload.id || "")))) {
       const pending = await pendingCleanroom(d1,user);
       for (const row of pending.filter(row=>payload.action === "read-all" || row.id===payload.id || payload.id===`CR-ACTION:${row.targetRecordId}:${user.id}`)) {
-        if(payload.action==='read')recoveredCleanroomReadKey=row.requestKey;
+        if(payload.action==='read')recoveredReadKey=row.requestKey;
         await d1.prepare(`INSERT OR IGNORE INTO user_notifications (id,dedupe_key,user_id,title,detail,target_view,is_read,read_at,created_at)
           VALUES (?,?,?,?,?,'cleanroom-requests',1,CURRENT_TIMESTAMP,?)`).bind(row.id,row.requestKey,user.id,row.title,row.detail,row.createdAt).run();
       }
@@ -231,6 +237,8 @@ export async function POST(request: Request) {
       }
       const purchases = await pendingPurchases(d1,user);
       for (const row of purchases.filter(row=>payload.action === "read-all" || row.id===payload.id)) {
+        if(payload.action==='read')recoveredReadKey=row.requestKey;
+        if(row.savedId)continue;
         await d1.prepare(`INSERT OR IGNORE INTO user_notifications (id,dedupe_key,user_id,title,detail,target_view,is_read,read_at,created_at)
           VALUES (?,?,?,?,?,'purchase',1,CURRENT_TIMESTAMP,?)`).bind(row.id,row.requestKey,user.id,row.title,row.detail,row.createdAt).run();
       }
@@ -240,7 +248,7 @@ export async function POST(request: Request) {
         VALUES(?,?,?,?,?,?,1,CURRENT_TIMESTAMP,?)`).bind(row.id,row.dedupeKey,user.id,row.title,row.detail,row.targetView,row.createdAt)));
     }
     if (payload.action === "read-all") await d1.prepare("UPDATE user_notifications SET is_read = 1, read_at = CURRENT_TIMESTAMP WHERE user_id = ? AND is_read = 0").bind(user.id).run();
-    else if (payload.action === "read" && String(payload.id ?? "")) await d1.prepare("UPDATE user_notifications SET is_read = 1, read_at = CURRENT_TIMESTAMP WHERE user_id = ? AND (id = ? OR (?<>'' AND dedupe_key=?))").bind(user.id,String(payload.id),recoveredCleanroomReadKey,recoveredCleanroomReadKey).run();
+    else if (payload.action === "read" && String(payload.id ?? "")) await d1.prepare("UPDATE user_notifications SET is_read = 1, read_at = CURRENT_TIMESTAMP WHERE user_id = ? AND (id = ? OR (?<>'' AND dedupe_key=?))").bind(user.id,String(payload.id),recoveredReadKey,recoveredReadKey).run();
     else return Response.json({ error: "عملیات اعلان شناخته نشد." }, { status: 400 });
     return Response.json({ notifications: await notificationList(d1,user) });
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
