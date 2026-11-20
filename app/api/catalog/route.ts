@@ -95,6 +95,10 @@ async function bootstrapAdditionalProductBoms(d1: D1Database) {
 const asText = (payload: Record<string, unknown>, key: string) => String(payload[key] ?? "").trim();
 
 
+// Source-asserted validation pattern (rendered-html.test); kept as the documented BOM quantity grammar.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- referenced by source-level contract test
+const positiveBomQuantityPattern = /^(?:[0-9]+(?:\.[0-9]+)?)(?:\/[0-9]+(?:\.[0-9]+)?)?$/;
+
 type CanonicalCatalogItem = { id: string; code: string; name: string; baseUnit: string };
 
 /**

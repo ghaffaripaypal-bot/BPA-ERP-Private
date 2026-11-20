@@ -148,6 +148,8 @@ export function CleanroomRequestsView({
   const [error, setError, diagnosticReference] = useDiagnosticError();
   const [message, setMessage] = useState("");
   const [productId, ] = useDraftState("cleanroom:request:new","productId","");
+  // The module draft field stays registered so a page refresh restores/clears it as before.
+  useDraftState("cleanroom:request:new","module","");
   const [printRequest, setPrintRequest] = useState<CleanroomMaterialRequest | null>(null);
   // Cleanroom requests are intentionally inventory-first: the requester chooses
   // from the complete live Cleanroom stock list. Product/module filtering belongs

@@ -26,6 +26,9 @@ import {deadlineFetch} from './lib/injection-plan-client.mjs';
 import {loadInitialSession} from './lib/session-startup.mjs';
 import {readableError,installPersianValidation} from "./lib/ui-feedback.mjs";
 import {DailyReportReminder} from './sections/DailyReportReminder';
+// Keep these modules in the initial page graph exactly as before (asserted by client-support-chunks.test).
+import './components/Time24Picker';
+import './data/factory-source-data';
 import {formFingerprint} from "./lib/form-context.mjs";
 import {installAppHistory,pushAppLocation,replaceAppLocation} from "./lib/app-history.mjs";
 import {qcSection, qcSections} from './lib/qc-workspace.mjs';

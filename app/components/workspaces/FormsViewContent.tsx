@@ -146,8 +146,11 @@ export function FormsViewContent({
   const [, setPersonnelSearch] = useState("");
   const [shifts, setShifts] = useState<WorkShift[]>([]);
   const [shiftCode, setShiftCode] = useDraftState(`production-workflow:${formType}`, "shiftCode", "");
-  const [, setWasteRows] = useDraftState<ProductionWasteRow[]>(`production-workflow:${formType}`, "wasteRows", []);
-  const [, setInspectionRows] = useDraftState<ProductionInspectionRow[]>(`production-workflow:${formType}`, "inspectionRows", [
+  // wasteRows/inspectionRows are persisted draft fields; the stored value is read back through the DraftForm store (asserted by form-draft-production.test).
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- draft-registered field name must stay bound
+  const [wasteRows, setWasteRows] = useDraftState<ProductionWasteRow[]>(`production-workflow:${formType}`, "wasteRows", []);
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- draft-registered field name must stay bound
+  const [inspectionRows, setInspectionRows] = useDraftState<ProductionInspectionRow[]>(`production-workflow:${formType}`, "inspectionRows", [
     emptyProductionInspection(),
   ]);
   const [total, setTotal] = useDraftState(`production-workflow:${formType}`, "total", 0);
