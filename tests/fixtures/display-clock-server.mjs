@@ -8,7 +8,7 @@ import ts from 'typescript';
 import react from '@vitejs/plugin-react';
 export async function startDisplayClockFixture({apiHandler}={}){
  const root=fileURLToPath(new URL('../../',import.meta.url)),cacheDir=await mkdtemp(join(tmpdir(),'bpa-display-clock-'));
- const source=await readFile(join(root,'app/page.tsx'),'utf8');
+ const source=(await readFile(join(root,'app/page.tsx'),'utf8')).replace(/\r\n/g,'\n');
  const stateStart=source.indexOf('  const displayClockOwner=useRef'),stateEnd=source.indexOf('  const [sessionExpired',stateStart);
  const tickEnd=source.indexOf('\n\n  useEffect(() => {\n    let active = true;',stateEnd),tickStart=source.lastIndexOf('  useEffect(() => {',tickEnd);
  const markupStart=source.indexOf('<div className="top-date">'),markupEnd=source.indexOf('</div>',markupStart)+6;

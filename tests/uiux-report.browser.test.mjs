@@ -84,8 +84,9 @@ test('PDF findings: real typing, loading, denied access, long collections, QC an
     assert.match(achievement.tooltip,/^هدف: ۱۴۴؛ تولید: ۱۵۰؛ تحقق دقیق: ۱۰۴٫۱۶/,'raw totals retain the six-unit surplus');
     assert.equal(achievement.aria,achievement.tooltip);assert.equal(achievement.bar,'100');assert.equal(achievement.fill,'100%');
     await navigate('ppc-error');await eventually(()=>evaluate(client,"document.querySelector('[role=alert]')!==null"),'PPC failed totals');assert.equal(await evaluate(client,"document.querySelector('.ppc-page tbody')===null"),true,'PPC failures do not become zero production');
-    await navigate('lot');await eventually(()=>evaluate(client,"document.querySelector('[aria-label=\"شماره Lot\"]') !== null"),'Lot input');await type('[aria-label="شماره Lot"]','TD050507001');assert.equal(await evaluate(client,"document.querySelector('[aria-label=\"شماره Lot\"]').value"),'TD050507001');
-    await eventually(()=>evaluate(client,"[...document.querySelectorAll('.lot-recent button')].length===2"),'recent Lots');
+    await navigate('lot');await eventually(()=>evaluate(client,"document.querySelector('[aria-label=\"شماره Lot\"]') !== null"),'Lot input');
+    try{await eventually(()=>evaluate(client,"document.querySelectorAll('.lot-recent button').length===2"),'recent Lots');}catch(error){throw Error(error.message+'; lot-recent='+await evaluate(client,"document.querySelector('.lot-recent')?.innerHTML||document.body.innerText.slice(0,800)"));}
+    await type('[aria-label="شماره Lot"]','TD050507001');assert.equal(await evaluate(client,"document.querySelector('[aria-label=\"شماره Lot\"]').value"),'TD050507001');
     await click('.lot-recent button:nth-of-type(1)');await click('.lot-recent button:nth-of-type(2)');
     await eventually(()=>evaluate(client,"document.body.innerText.includes('دستور آزمایشی')"),'newer Lot response');await new Promise(resolve=>setTimeout(resolve,650));
     assert.equal(await evaluate(client,"document.querySelector('[aria-label=\"شماره Lot\"]').value"),'NEW');assert.equal(await evaluate(client,"document.querySelector('.lot-empty')===null"),true,'old response cannot replace a new trace');

@@ -15,7 +15,7 @@ const skew=Number(new URLSearchParams(location.search).get('skew'))||0;
 window.Date=class extends NativeDate{constructor(...args){super(...(args.length?args:[epoch+skew]));}static now(){return epoch+skew;}};
 const displayClock=createDisplayClock({wallNow:()=>epoch+skew});
 window.clockParity={displayClock,epoch,skew};
-const user={id:'usr-milad-zamani',displayName:'مدیر ساختگی',roleTitle:'مدیر کارخانه'};
+const user={id:'usr-milad-zamani',displayName:'مدیر ساختگی',roleTitle:'مدیر کارخانه',accessResolved:true,permissions:[{viewId:'reports',canView:1,canExport:1},{viewId:'reports:flow',canView:1,canExport:1}]};
 const Picker=({label,value,onChange})=><label>{label}<input value={value} onChange={e=>onChange(e.target.value)}/></label>;
 createRoot(document.getElementById('root')!).render(<>
  <header className="topbar"><ActualDisplayHeader displayClock={displayClock}/></header>

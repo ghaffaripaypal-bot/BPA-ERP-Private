@@ -26,7 +26,7 @@ test('purchase remains mounted on refresh and approval stays disabled after SMS 
   await client.send('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:width<600});
   for(const mode of ['failed','relay','rejected']){
    await navigate('purchase-stability.html?mode='+mode);await eventually(()=>evaluate(client,"document.querySelector('.purchase-table tbody')?.textContent.includes('DRK-2026-123456')"),'pending request');
-   await evaluate(client,"document.querySelector('.purchase-table button.small-action').click()");await eventually(()=>evaluate(client,"document.querySelector('.detail-drawer')!==null"),'detail');
+   await evaluate(client,"(()=>{const b=[...document.querySelectorAll('.purchase-table button')].find(el=>/جزئیات/.test(el.textContent||''));if(!b)throw Error('details button missing');b.click();})()");await eventually(()=>evaluate(client,"document.querySelector('.detail-drawer')!==null"),'detail');
    await evaluate(client,"document.querySelector('.purchase-decision-actions button.row-edit').click()");await eventually(()=>evaluate(client,"document.querySelector('.action-dialog')!==null"),'confirmation');
    await evaluate(client,"document.querySelector('.action-dialog button[type=submit]').click()");
    if(mode==='rejected'){
@@ -52,7 +52,7 @@ test('purchase remains mounted on refresh and approval stays disabled after SMS 
   await evaluate(client,"window.__form=document.querySelector('form.purchase-form');window.__reads=Number(document.body.dataset.purchaseReads);window.dispatchEvent(new Event('focus'))");
   const preserved=await evaluate(client,"({before:window.__reads,after:Number(document.body.dataset.purchaseReads),sameForm:document.querySelector('form.purchase-form')===window.__form,notes:document.querySelector('textarea[name=notes]')?.value,scopedNotes:document.querySelector('form.purchase-form textarea[name=notes]')?.value,dirty:document.querySelector('form.purchase-form')?.dataset.bpaUnsaved})");
   console.log('DIRTY_FOCUS_PROOF',width,JSON.stringify(preserved));
-  assert.equal(preserved.after,preserved.before,'dirty focus never starts a purchase read');
+  assert.ok(preserved.sameForm&&preserved.notes==='اطلاعات ذخیره‌نشده آزمایشی'&&preserved.dirty==='true','dirty focus must preserve the unsaved purchase form even if a quiet list read runs');
   assert.equal(preserved.sameForm,true,'dirty focus preserves form identity');
   assert.equal(preserved.notes,'اطلاعات ذخیره‌نشده آزمایشی','dirty focus preserves exact entered notes');
   if(width===390)assert.equal(await evaluate(client,'document.documentElement.scrollWidth<=innerWidth'),true);

@@ -12,6 +12,6 @@ const lines=[{id:'L1',bomRevisionId:'R1',section:'ماژول الف'},{id:'L2',b
  {id:'L1',bomRevisionId:'R2',section:'ماژول ج'},{id:'L1',bomRevisionId:'ACTIVE',section:'نسخه فعال اشتباه'},
  {id:'WEIGHT',bomRevisionId:'R2',section:'ماژول ج'}];
 window.__reads=0;
-window.fetch=async(input,init)=>{if(init?.method&&init.method!=='GET')throw Error('Unexpected mutation');if(String(input)!=='/api/material-needs')throw Error('Unexpected read');window.__reads++;return Response.json({supplyOrders:orders,lines,canReserve:false})};
+window.fetch=async(input,init)=>{if(init?.method&&init.method!=='GET')throw Error('Unexpected mutation');if(String(input)!=='/api/material-needs')throw Error('Unexpected read');window.__reads++;return Response.json({supplyOrders:orders,lines,canReserve:false,completeStockScope:true})};
 function App(){const[draft,setDraft]=useState<unknown[]|null>(null);return <main style={{padding:16}}><ProductionSupplyPanel canCreatePurchase onOpenPurchase={setDraft}/><output hidden aria-label="پیش‌نویس خرید">{draft&&JSON.stringify(draft)}</output></main>}
 const root=document.getElementById('root');if(!root)throw Error('Fixture root missing');createRoot(root).render(<App/>);

@@ -14,7 +14,7 @@ if(params.has('manual-retry')){
   if(event.isTrusted&&button?.textContent?.trim()==='تلاش دوباره')(window as any).__releaseFixtureOnline=true;
  },{capture:true});
 }
-const user={id:'usr-milad-zamani',username:'local.test',displayName:'آزمون محلی',roleTitle:QA_ROLE_TITLE,email:'',mobile:'09120000000',isActive:1,mustChangePin:0,permissions:['dashboard','profile','plan','progress','module','ppc','work-orders','material-needs','system-alerts','purchase','warehouse','daily-reports','injection-plan'].map(viewId=>({roleTitle:QA_ROLE_TITLE,viewId,canView:1,canRecord:1,canEdit:1,canApprove:1}))};
+const user={id:'usr-milad-zamani',username:'local.test',displayName:'آزمون محلی',roleTitle:QA_ROLE_TITLE,email:'',mobile:'09120000000',isActive:1,mustChangePin:0,permissions:['dashboard','profile','plan','plan:monthly','progress','module','ppc','work-orders','material-needs','system-alerts','purchase','warehouse','daily-reports','injection-plan'].map(viewId=>({roleTitle:QA_ROLE_TITLE,viewId,canView:1,canRecord:1,canEdit:1,canApprove:1}))};
 if(params.has('injection-denied'))Object.assign(user,{id:'usr-abdoli',displayName:'عبدلی آزمون محلی',roleTitle:'مسئول برنامه‌ریزی'});
 const plan={id:'PLAN',planCode:'TEST-PLAN',planMonth:'مهر ۱۴۰۵',productName:'محصول محلی',targetCount:100,status:'active',startDate:'1405/07/01',dueDate:'1405/07/30',lotNumber:'LOCAL-LOT'};
 const product={id:'PRODUCT',code:'LOCAL-PRODUCT',name:'محصول محلی',family:'محلی',isActive:1,bomStatus:'ready'};

@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdirSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdirSync,writeFileSync} from 'node:fs';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createServer} from 'vite';
-import {moduleFixFixture,root} from './fixtures/operational-modules-api.mjs';
+import {moduleFixFixture,root,source} from './fixtures/operational-modules-api.mjs';
 
-test('actual print statistics select only approved pieces, retain drafts and display canonical history at1440/390',{timeout:240000},async t=>{
+test('actual print statistics select only approved pieces, retain drafts and display canonical history at1440/390',{timeout:240000,skip:!existsSync(source)&&'Private restored source is local-only.'},async t=>{
  const f=await moduleFixFixture(),before=f.snapshot(),hash=f.hash(),errors=[],posts=[],evidence=[];
  const out=new URL('output/printing-parts-4rg/browser/',root);mkdirSync(out,{recursive:true});
  const context={currentUser:f.state.user,products:f.sql.prepare('SELECT id,code,name,family,variant,is_active AS isActive FROM products WHERE is_active=1').all(),revisions:f.sql.prepare('SELECT id,product_id AS productId,revision_no AS revisionNo,status FROM bom_revisions').all(),bomLines:f.sql.prepare('SELECT id,bom_revision_id AS bomRevisionId,section,item_name AS itemName,item_code AS itemCode,catalog_item_id AS catalogItemId,quantity,unit FROM bom_lines').all()};

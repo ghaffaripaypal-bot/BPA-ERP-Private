@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
+import {FormDraftProvider} from '../../app/components/FormDraft';
 import {ModuleForm} from '../../app/components/workspaces/ModuleForm';
 import {CleanroomRequestsView} from '../../app/components/workspaces/CleanroomRequestsView';
 import {QcInspectionsView} from '../../app/components/workspaces/QcInspectionsView';
@@ -29,7 +30,11 @@ type StoredRecord = Parameters<typeof ModuleForm>[0]["records"][number] & { enco
 const stored = (): StoredRecord[] => JSON.parse(sessionStorage.getItem("module-regression-records") || "[]");
 window.fetch = async (input, init) => {
   const path = String(input);
-  if (path.startsWith("/api/module-records?optionsFor=")) return Response.json({ active: false, routes: [] });
+  if (path.startsWith("/api/module-records?optionsFor=")) {
+    const product = decodeURIComponent(new URL(path, "http://localhost").searchParams.get("optionsFor") || "");
+    const labels = product.includes("هموکلیپس") ? ["ماژول مونتاژ Large", "ماژول چسب Large"] : product.includes("تروکار") ? ["ماژول ۳"] : ["ربات پوشر"];
+    return Response.json({ active: true, versionId: "LOCAL-TEST", routes: labels.map(label => ({ label, title: label, group: "main", parts: [] })) });
+  }
   if (path === "/api/master-definitions") return Response.json({ definitions: [] });
   if (path === "/api/payroll") return Response.json({ personnel, shifts });
   if (path.startsWith("/api/lot-traceability")) {
@@ -93,4 +98,4 @@ function Harness() {
     {tab === "cleanroom" && <output data-testid="cleanroom-sent-payload">{cleanroomPayload}</output>}
   </main>;
 }
-createRoot(document.getElementById("root")!).render(<Harness />);
+createRoot(document.getElementById("root")!).render(<FormDraftProvider userId={user.id}><Harness /></FormDraftProvider>);

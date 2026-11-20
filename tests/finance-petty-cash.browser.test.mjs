@@ -34,7 +34,7 @@ test('AUD13 petty cash hides reference creation and edits without a reason while
    await page.getByRole('button',{name:'ویرایش پرداخت تهران فاکتور تهران 1',exact:true}).click();
    const tehran=page.getByRole('form',{name:'ثبت پرداخت تهران',exact:true});
    assert.equal(await tehran.locator('[name=counterpartyId]').count(),0);
-   assert.equal(await tehran.getByLabel('طرف حساب',{exact:true}).inputValue(),'طرف آزمایشی 1');
+   assert.equal(await tehran.locator('[name=counterparty]').inputValue(),'طرف آزمایشی 1');
    await tehran.locator('[name=credit]').fill('2000');await tehran.locator('button.primary').click();
    await page.getByRole('dialog').getByLabel('دلیل اصلاح',{exact:true}).waitFor();
    assert.equal(await page.evaluate(()=>window.__writes.length),1);

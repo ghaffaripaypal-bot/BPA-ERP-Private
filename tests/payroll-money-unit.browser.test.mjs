@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import fs from 'node:fs/promises';
 import XLSX from 'xlsx-js-style';
 import {startPushFixtureServer} from './fixtures/push-vite-server.mjs';
+const shown=v=>String(v??'').replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[٬،,]/g,'');
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright').catch(()=>import(pathToFileURL(join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs')).href));
 
 test('actual PayrollView Rial labels and binary import/export at 1440/390',{timeout:180000},async()=>{
@@ -39,14 +40,14 @@ test('actual PayrollView Rial labels and binary import/export at 1440/390',{time
     await page.locator('.form-error').filter({hasText:'واحد ستون'}).waitFor();assert.match(await page.locator('.form-error').innerText(),/جریمه انضباطی.*ریال/);assert.equal(await page.evaluate(()=>window.__writes.length),0);assert.equal(await page.locator('[data-advance-period] label:nth-child(2) select').inputValue(),'7');
    }
    await page.locator('.form-error').screenshot({path:`output/finance-unit96/fix1-screenshots/rejected-${width}.png`});
-   await page.getByRole('tab',{name:'محاسبات دوره',exact:true}).click();await page.locator('#payroll-entry-form h3').filter({hasText:'ویرایش ردیف حقوق'}).waitFor();assert.equal(await page.locator('#payroll-entry-form input[name=baseSalary]').inputValue(),'24000000');assert.equal(await page.locator('#payroll-entry-form textarea[name=notes]').inputValue(),'ردیف انتخابی محفوظ');
+   await page.getByRole('tab',{name:'محاسبات دوره',exact:true}).click();await page.locator('#payroll-entry-form h3').filter({hasText:'ویرایش ردیف حقوق'}).waitFor();assert.equal(shown(await page.locator('#payroll-entry-form input[name=baseSalary]').inputValue()),'24000000');assert.equal(await page.locator('#payroll-entry-form textarea[name=notes]').inputValue(),'ردیف انتخابی محفوظ');
    await page.getByRole('tab',{name:'ورود و مغایرت‌گیری',exact:true}).click();
    await file.setInputFiles({name:'گزارش حقوق 1405.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:bytes});
    await page.locator('.form-error').filter({hasText:'گزارش خروجی حقوق سامانه'}).waitFor();assert.match(await page.locator('.form-error').innerText(),/گزارش.*قالب ورودی/);
    assert.equal(await page.evaluate(()=>window.__writes.length),0);assert.equal(await page.locator('[data-advance-period] label:nth-child(2) select').inputValue(),'7');
    await page.locator('.form-error').screenshot({path:`output/finance-unit96/fix1-screenshots/report-rejected-${width}.png`});
    await page.getByRole('tab',{name:'محاسبات دوره',exact:true}).click();await page.locator('#payroll-entry-form h3').filter({hasText:'ویرایش ردیف حقوق'}).waitFor();
-   assert.equal(await page.locator('#payroll-entry-form input[name=baseSalary]').inputValue(),'24000000');assert.equal(await page.locator('#payroll-entry-form textarea[name=notes]').inputValue(),'ردیف انتخابی محفوظ');
+   assert.equal(shown(await page.locator('#payroll-entry-form input[name=baseSalary]').inputValue()),'24000000');assert.equal(await page.locator('#payroll-entry-form textarea[name=notes]').inputValue(),'ردیف انتخابی محفوظ');
    await page.getByRole('tab',{name:'ورود و مغایرت‌گیری',exact:true}).click();
    const external=XLSX.utils.book_new();XLSX.utils.book_append_sheet(external,XLSX.utils.aoa_to_sheet([['نام و نام خانوادگی','هزینه ناهار (ریال)','جریمه انضباطی (ریال)','حقوق دریافتی (ریال)','ساعات اضافه کاری'],['پرسنل ساختگی',1234567,100000,18000001,1.5]]),'مهر');
    await file.setInputFiles({name:'حقوق خارجی 1405.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:XLSX.write(external,{type:'buffer',bookType:'xlsx'})});await page.waitForFunction(()=>window.__writes.length===1);

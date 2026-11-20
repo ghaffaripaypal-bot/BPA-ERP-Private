@@ -6,7 +6,7 @@ const root=new URL('../../',import.meta.url),data=s=>'data:text/javascript;base6
 const compile=s=>ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 export async function editReturnFixture(){
  const sql=new DatabaseSync(':memory:');for(const file of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.+\.sql$/.test(f)).sort())sql.exec(readFileSync(new URL('drizzle/'+file,root),'utf8'));
- sql.exec(`INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-azizi','local-azizi','آزمون تولید','کمک‌سرپرست تولید'),('usr-vahedi','local-vahedi','آزمون انبار','انبار کلین‌روم');
+ sql.exec(`INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-azizi','local-azizi','آزمون تولید','کمک‌سرپرست تولید'),('usr-yazdan','local-yazdan','آزمون آمار','سرپرست تولید'),('usr-vahedi','local-vahedi','آزمون انبار','انبار کلین‌روم');
  INSERT INTO warehouses(id,code,name,keeper_user_id,keeper_name) VALUES('CLEAN','WH-CLEAN','کلین‌روم','usr-vahedi','آزمون انبار'),('ASM','WH-ASSEMBLY','مونتاژ','','');
  INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('PART','LOCAL-ONLY-PART','قطعه آزمون','عدد'),('MATERIAL','LOCAL-ONLY-MATERIAL','ماده آزمون','کیلوگرم'),('WIP','WIP-STP-60P-LOCAL','میان‌ساخت آزمون','عدد');
  INSERT INTO products(id,code,name) VALUES('PROD','STP-60P','استپلر 60P');

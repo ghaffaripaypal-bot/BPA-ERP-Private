@@ -108,7 +108,7 @@ test('actual Home work-order draft and selections survive slow successful and fa
   await page.waitForTimeout(100);assert.equal(typeof state.release,'function');state.release();state.hold=null;
   await manual.waitFor({state:'visible'});await page.waitForFunction(()=>!document.querySelector('button[aria-label="تازه‌سازی اطلاعات برنامه‌ریزی"]').disabled);
   assert.deepEqual(await snapshot(),before);await page.getByText('SYN-ORDER-1',{exact:true}).first().waitFor();
-  state.fail=true;await manual.click();await page.getByRole('alert').filter({hasText:'خطای ساختگی تازه‌سازی'}).waitFor();assert.deepEqual(await snapshot(),before);assert.equal(await form.getByRole('button',{name:'ثبت و ابلاغ به مجری',exact:true}).isDisabled(),true);
+  state.fail=true;await manual.click();await page.getByRole('alert').filter({hasText:'خطای ساختگی تازه‌سازی'}).first().waitFor();assert.deepEqual(await snapshot(),before);assert.equal(await form.getByRole('button',{name:'ثبت و ابلاغ به مجری',exact:true}).isDisabled(),true);
   await form.evaluate(el=>el.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));assert.equal(state.posts.length,0,'handler must reject submissions with failed prerequisite reads');
   state.fail=false;await manual.click();await page.waitForFunction(()=>!document.querySelector('button[aria-label="تازه‌سازی اطلاعات برنامه‌ریزی"]').disabled);assert.deepEqual(await snapshot(),before);
   const orderReads=()=>calls.filter(c=>c.path==='/api/production-orders'&&c.method==='GET').length,n=orderReads();
@@ -138,7 +138,7 @@ test('actual Home monthly draft keeps product, quantity, priority, notes and dat
   state.hold='/api/production-plans';state.version=1;await manual.click();await page.waitForFunction(()=>document.querySelector('button[aria-label="تازه‌سازی اطلاعات برنامه‌ریزی"]').disabled);
   assert.equal(await form.count(),1);assert.deepEqual(await snapshot(),before);await page.waitForTimeout(100);assert.equal(typeof state.release,'function');state.release();state.hold=null;
   await page.waitForFunction(()=>!document.querySelector('button[aria-label="تازه‌سازی اطلاعات برنامه‌ریزی"]').disabled);assert.deepEqual(await snapshot(),before);
-  state.failPath='/api/production-plans';state.fail=true;await manual.click();await page.getByRole('alert').filter({hasText:'خطای ساختگی تازه‌سازی'}).waitFor();assert.deepEqual(await snapshot(),before);
+  state.failPath='/api/production-plans';state.fail=true;await manual.click();await page.getByRole('alert').filter({hasText:'خطای ساختگی تازه‌سازی'}).first().waitFor();assert.deepEqual(await snapshot(),before);
   state.fail=false;await manual.click();await page.waitForFunction(()=>!document.querySelector('button[aria-label="تازه‌سازی اطلاعات برنامه‌ریزی"]').disabled);assert.deepEqual(await snapshot(),before);
   const beforeReads=calls.filter(c=>c.path==='/api/production-plans'&&c.method==='GET').length;
   await form.getByRole('button',{name:'ثبت برنامه تولید',exact:true}).click();await form.waitFor({state:'hidden'});

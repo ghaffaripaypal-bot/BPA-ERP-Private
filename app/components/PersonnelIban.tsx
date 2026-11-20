@@ -8,6 +8,8 @@ export function PersonnelIban({id,masked,editable=false,showMask=true}:{id?:stri
  const [original,setOriginal]=useState<string|null>(null);
  const [raw,setRaw]=useState<string|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(false);
  const edited=raw!==null&&raw!==original;
+ const wasRaw=useRef(raw);
+ useEffect(()=>{const previous=wasRaw.current;wasRaw.current=raw;if(previous!==null&&raw===null)inputRef.current?.form?.dispatchEvent(new Event('change',{bubbles:true}));},[raw]);
  useEffect(()=>{if(id&&editable)inputRef.current?.form?.dispatchEvent(new Event('change',{bubbles:true}));},[id,editable,raw,original]);
  async function reveal(){setLoading(true);setError('');try{const r=await deadlineFetch(fetch,20000,'پاسخ مشاهده شبا در ۲۰ ثانیه دریافت نشد؛ دوباره تلاش کنید.')('/api/payroll',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'reveal-personnel-iban',id})});const b=await r.json();if(!r.ok)throw Error(b.error||'مشاهده انجام نشد.');setOriginal(b.iban);setRaw(b.iban);}catch(e){setError(e instanceof Error?e.message:'مشاهده انجام نشد.');}finally{setLoading(false);}}
  if(!id)return <input name="iban" dir="ltr" className="no-print" defaultValue=""/>;

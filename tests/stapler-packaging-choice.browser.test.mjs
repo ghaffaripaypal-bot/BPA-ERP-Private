@@ -17,7 +17,7 @@ for(const width of [1440,390])test('selected stapler C or AZ recipe uses21boxes 
    await page.goto(base+'?recipe='+recipe.key);
    await page.getByLabel('محصول مونتاژشده تحویل‌گرفته‌شده برای بسته‌بندی',{exact:true}).selectOption('Q');
    await page.getByLabel('تعداد بسته‌بندی‌شده',{exact:true}).fill('121');
-   const count=page.locator('[name=boxConsumedQty]');assert.equal(await count.inputValue(),'21');assert.equal(await count.getAttribute('readonly'),'');
+   const count=page.locator('[name=boxConsumedQty]');assert.equal(await count.inputValue(),'۲۱');assert.equal(await count.getAttribute('readonly'),'');
    assert.equal(await page.locator('[name=cartonConsumedQty]').count(),0,'Danesh does not consume the deferred carton');
    const box=page.locator('tr').filter({has:page.getByText(recipe.itemName,{exact:true})});assert.equal(await box.count(),1);
    assert.match(await box.locator('[data-label="قلم بسته‌بندی"]').textContent(),new RegExp(recipe.itemCode));

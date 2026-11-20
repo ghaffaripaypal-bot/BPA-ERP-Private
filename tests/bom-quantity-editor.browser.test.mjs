@@ -86,6 +86,6 @@ test('BOM quantity draft clears when changing the selected revision',{timeout:90
  const page=await browser.newPage(),fixture=structuredClone(data);fixture.revisions.push({...fixture.revisions[0],id:'R2',revisionNo:2,status:'available'});
  await page.addInitScript(()=>{try{localStorage.clear();sessionStorage.clear();}catch{}});await page.addInitScript(value=>window.__bomQuantityData=value,fixture);await page.route('**/api/master-definitions**',r=>r.fulfill({json:{definitions:[]}}));
  await page.goto(server.url+'/tests/fixtures/bom-quantity-editor.html',{waitUntil:'networkidle'});await selectFixtureProduct(page);
- await page.locator('#bom-add-line [name=quantity]').fill('9');await page.getByRole('combobox',{name:'انتخاب BOM',exact:true}).selectOption('R2');
+ await page.locator('#bom-add-line [name=quantity]').fill('9');const revision=page.getByRole('combobox',{name:'انتخاب BOM',exact:true});await revision.selectOption('R2');await page.waitForFunction(sel=>document.querySelector(sel)?.value==='R2','[aria-label="انتخاب BOM"]');
  assert.equal(await page.locator('#bom-add-line [name=quantity]').inputValue(),'');assert.equal(await page.locator('#bom-add-line button[type=submit]').isDisabled(),true);
 });

@@ -12,6 +12,7 @@ test('actual WarehouseView combined server filters, URL restoration, date sort a
  const requests=[],errors=[];let delayed=false;
  try{
   const page=await browser.newPage();page.setDefaultTimeout(12000);page.on('pageerror',e=>errors.push(e.message));
+  await page.route('**/api/access-operation**',async route=>route.fulfill({status:200,contentType:'application/json',body:'{"ok":true}'}));
   await page.route('**/api/warehouses?**',async route=>{const url=new URL(route.request().url());requests.push(url.search);const response=await (url.searchParams.get('action')==='movement-history'?api.get(url.searchParams.toString()):api.raw(url.searchParams.toString()));if(delayed&&url.searchParams.get('q')==='گروه اصلی'&&url.searchParams.get('direction')==='asc')await new Promise(r=>setTimeout(r,650));try{await route.fulfill({status:response.status,contentType:'application/json',body:await response.text()});}catch(error){if(!/closed|cancel|Invalid interception|Target/i.test(error.message))throw error;}});
   await fs.mkdir('output/warehouse-ledger-filters98/screenshots',{recursive:true});
   for(const width of [1440,390]){

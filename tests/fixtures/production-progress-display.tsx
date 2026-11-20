@@ -20,5 +20,5 @@ function App(){const[records,setRecords]=useState([{id:'W',acceptedCount:50}]);
   window.__sameProgress=same;window.__changeProgress=change;
   return()=>{if(window.__sameProgress===same)delete window.__sameProgress;if(window.__changeProgress===change)delete window.__changeProgress;};
  },[]);
- return <main style={{padding:16}}><ProductionKpiScopePanel currentUser={{id:'usr-milad-zamani',roleTitle:'مدیر کارخانه'}} revision={records}/></main>}
+ return <main style={{padding:16}}><ProductionKpiScopePanel currentUser={{id:'usr-milad-zamani',roleTitle:'مدیر کارخانه',accessResolved:true,permissions:[{viewId:'plan',canView:1,canRecord:1,canEdit:1,canApprove:1},{viewId:'plan:monthly',canView:1,canRecord:1,canEdit:1,canApprove:1}]}} revision={records}/></main>}
 const root=document.getElementById('root');if(!root)throw Error('Fixture root missing');createRoot(root).render(<App/>);

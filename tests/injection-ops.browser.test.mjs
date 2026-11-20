@@ -1,3 +1,4 @@
+import {selectInjectionDelivery} from './helpers/select-injection-delivery.mjs';
 import test,{before,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'vite';
@@ -28,17 +29,17 @@ for(const width of [1440,390])test('OPS10 explains real delivered materials and 
  const browser=await chromium.launch({headless:true,channel:'msedge'});try{const page=await browser.newPage({viewport:{width,height:1000}});
  await page.goto(base+'/tests/fixtures/injection-daily-details.html?ops10');await page.getByLabel('مواد تحویل‌گرفته‌شده از انبار',{exact:true}).waitFor();
  assert.equal(await page.getByRole('heading',{name:'راهنمای ثبت فرم تزریق',exact:true}).count(),1);
- assert.equal(await page.getByLabel('ماده / Lot',{exact:true}).inputValue(),'ابتدا سند تحویل مواد از انبار را در فهرست بالا انتخاب کنید.');
- await page.getByLabel('مواد تحویل‌گرفته‌شده از انبار',{exact:true}).selectOption('MAT-1');
+ assert.equal(await page.getByLabel('ماده مصرفی',{exact:true}).inputValue(),'ابتدا سند تحویل مواد از انبار را در فهرست بالا انتخاب کنید.');
+ await selectInjectionDelivery(page,'MAT-1');
  const mold=page.getByLabel('قالب',{exact:true}),query=page.getByLabel('جست‌وجوی قالب',{exact:true});
  await query.fill('دوم');assert.equal(await mold.inputValue(),'MOLD-1');assert.equal(await mold.locator('option[value="MOLD-2"]').count(),1);
  await mold.selectOption('MOLD-2');await query.fill('zz-no-result');assert.equal(await mold.inputValue(),'MOLD-2');
  assert.equal(await mold.evaluate(e=>new FormData(e.form).get('moldCode')),'MOLD-2');
  await page.getByRole('button',{name:'پاک‌کردن جست‌وجوی قالب',exact:true}).click();assert.equal(await mold.inputValue(),'MOLD-2');
  await query.fill('MOLD-1');await mold.selectOption('MOLD-1');await query.fill('دوم');await mold.selectOption('MOLD-2');
- await page.getByLabel('مواد تحویل‌گرفته‌شده از انبار',{exact:true}).selectOption('MAT-2');assert.equal(await mold.inputValue(),'MOLD-2');assert.equal(await query.inputValue(),'');await page.getByLabel('مواد تحویل‌گرفته‌شده از انبار',{exact:true}).selectOption('MAT-1');assert.equal(await mold.inputValue(),'MOLD-1');assert.equal(await query.inputValue(),'');
+ await selectInjectionDelivery(page,'MAT-2');assert.equal(await mold.inputValue(),'MOLD-2');assert.equal(await query.inputValue(),'');await selectInjectionDelivery(page,'MAT-1');assert.equal(await mold.inputValue(),'MOLD-1');assert.equal(await query.inputValue(),'');
  assert.equal(await page.getByText('ابتدا درخواست را انتخاب کنید',{exact:true}).count(),0);
- await page.goto(base+'/tests/fixtures/injection-daily-details.html?ops10&archived');await page.getByLabel('مواد تحویل‌گرفته‌شده از انبار',{exact:true}).selectOption('MAT-1');await query.fill('دوم');assert.equal(await mold.inputValue(),'ARCHIVED-MOLD');assert.equal(await mold.evaluate(e=>new FormData(e.form).get('moldCode')),'ARCHIVED-MOLD');await mold.selectOption('MOLD-2');assert.equal(await mold.inputValue(),'MOLD-2');
+ await page.goto(base+'/tests/fixtures/injection-daily-details.html?ops10&archived');await selectInjectionDelivery(page,'MAT-1');await query.fill('دوم');assert.equal(await mold.inputValue(),'ARCHIVED-MOLD');assert.equal(await mold.evaluate(e=>new FormData(e.form).get('moldCode')),'ARCHIVED-MOLD');await mold.selectOption('MOLD-2');assert.equal(await mold.inputValue(),'MOLD-2');
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
  }finally{await browser.close();}
 });

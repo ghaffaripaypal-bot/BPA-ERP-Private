@@ -78,7 +78,7 @@ test("warehouse builds only the active section on desktop and mobile", async t =
     await evaluate(client, `document.querySelector('.warehouse-stock-pagination button').click()`);
     await eventually(() => evaluate(client, `document.querySelectorAll('.warehouse-stock-table tbody tr').length === ${pageSize * 2}`), "second stock page");
     if (width === 390) assert.equal(await evaluate(client, `document.querySelector('.warehouse-stock-table').getBoundingClientRect().height < 15000`), true);
-    await evaluate(client, `(() => { const node=document.querySelector('input[placeholder="نام کالا، بارکد، Lot یا تأمین‌کننده"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(node,'قطعه آزمایشی 4999'); node.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+    await evaluate(client, `(() => { const node=document.querySelector('input[placeholder="نام کالا، محل قرارگیری، بارکد، Lot یا تأمین‌کننده"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(node,'قطعه آزمایشی 4999'); node.dispatchEvent(new Event('input',{bubbles:true})); })()`);
     await eventually(() => evaluate(client, `document.querySelectorAll('.warehouse-stock-table tbody tr').length === 1 && document.querySelector('.warehouse-stock-table tbody')?.textContent.includes('4999')`), "search across all stock rows");
     await evaluate(client, `document.querySelector('[data-section="history"]').click()`);
     await eventually(() => evaluate(client, `document.querySelectorAll('.warehouse-history tbody tr').length === ${pageSize}`), "first history page");
@@ -118,7 +118,7 @@ test("warehouse builds only the active section on desktop and mobile", async t =
     await evaluate(client, `document.querySelector('[data-section="stock"]').click()`);
     await eventually(() => evaluate(client, `document.querySelector('.warehouse-stock-table') !== null`), "stock view remounted");
     await evaluate(client, `document.querySelector('[aria-label="حذف فیلتر جست‌وجوی موجودی"]')?.click()`);
-    await eventually(() => evaluate(client, `document.querySelector('input[placeholder="نام کالا، بارکد، Lot یا تأمین‌کننده"]')?.value === ''`), "stock URL filter cleared for next viewport");
+    await eventually(() => evaluate(client, `document.querySelector('input[placeholder="نام کالا، محل قرارگیری، بارکد، Lot یا تأمین‌کننده"]')?.value === ''`), "stock URL filter cleared for next viewport");
   }
   await evaluate(client, `document.querySelector('[data-section="daily-history"]').click()`);
   await evaluate(client, `[...document.querySelectorAll('[role=tab]')].find(button=>button.textContent.includes('سوابق ثبت‌ها')).click()`);

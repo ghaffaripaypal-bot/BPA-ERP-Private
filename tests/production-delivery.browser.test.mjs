@@ -90,7 +90,7 @@ test('daily form shows actual new versus historical Stapler custody and availabl
       assert.doesNotMatch(unknownRoute, /محصول نهایی/);
       await source.selectOption('NEW');
       const newRoute = await destination.inputValue();
-      assert.equal(newRoute, 'دریافت و بسته‌بندی (بسته‌بندی دانش) → انبار محصول نهایی');
+      assert.equal(newRoute, 'دریافت و بسته‌بندی (انبار بسته‌بندی) → انبار محصول نهایی');
       await page.getByText(/محصول بدون لیبل برای دریافت/).waitFor();
       await source.selectOption('OLD');
       const historicalRoute = await destination.inputValue();

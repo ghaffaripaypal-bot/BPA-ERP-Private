@@ -342,7 +342,8 @@ export function FormsViewContent({
   const draftIdentity=[injectionMaterialRequestId,selectedInjectionProgram?.id||'',selectedInjectionProgram?.partName||selectedInjectionRequest?.partName||'',selectedInjectionMold];
   // Keep the historical draft key only when the mold has a single exact output.
   const injectionContext=JSON.stringify(singleExactOutput?draftIdentity:[...draftIdentity,exactInjectionOutputId]);
-  const uniqueOutputName=exactInjectionOutput&&outputChoices.filter(option=>option.name===exactInjectionOutput.name).length===1?exactInjectionOutput.name:'';
+  const requestPartName=selectedInjectionProgram?.partName||selectedInjectionRequest?.expectedOutputName||selectedInjectionRequest?.partName||'';
+  const uniqueOutputName=exactInjectionOutput&&outputChoices.filter(option=>option.name===exactInjectionOutput.name).length===1?exactInjectionOutput.name:requestPartName;
   const injectionDefaults=injectionEntryDefaults(records,{partName:uniqueOutputName,moldCode:selectedInjectionMold});
   const injectionCycleValue=injectionCycleDraft?.context===injectionContext?injectionCycleDraft.value:String(injectionDefaults.cycleSeconds??'');
   const workOrderCode =

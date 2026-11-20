@@ -244,7 +244,7 @@ export function useUnsavedFormChanges() {
       event.returnValue = "";
     };
     const onPointerDown = (event: Event) => { const form = formFor(event); if (form) rememberBaseline(form); };
-    const onClick = (event: Event) => { if (formFor(event)) window.setTimeout(() => updateDirtyState(event)); };
+    const onClick = (event: Event) => { if (!formFor(event)) return; const later=()=>updateDirtyState(event); requestAnimationFrame(()=>requestAnimationFrame(()=>window.setTimeout(later,0))); };
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("click", onClick, true);
     document.addEventListener("focusin", updateDirtyState, true);

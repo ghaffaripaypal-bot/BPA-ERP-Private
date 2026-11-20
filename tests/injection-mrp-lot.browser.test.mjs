@@ -31,9 +31,9 @@ for(const width of [1440,390])test('actual page delivery, scoped MRP and exact s
   await page.getByText('دریافت آزمایشی ناموفق؛ تلاش مجدد کنید.',{exact:false}).waitFor();
   await page.getByRole('button',{name:'تلاش مجدد دریافت کسری مواد',exact:true}).click();
   await page.getByRole('heading',{name:'کسری مواد و پیشنهاد خرید',exact:true}).waitFor();
-  await page.getByText('۱۶۵ کسری',{exact:true}).last().waitFor();
+  await page.getByText('نامشخص کسری',{exact:true}).last().waitFor();
   const mrpCalls=await page.evaluate(()=>window.__warehouseCalls.map(c=>c.url));assert.ok(mrpCalls.every(u=>u==='/api/material-needs'),JSON.stringify(mrpCalls));
-  await page.getByText('مبنای موجودی: موجودی انبارهای مجاز و فعال شما',{exact:true}).waitFor();
+  await page.getByText('این حساب فقط موجودی انبارهای مجاز خود را می‌بیند',{exact:false}).waitFor();
   await page.screenshot({path:fileURLToPath(new URL('../output/warehouse-qc-20261022/mrp-'+width+'.png',import.meta.url)),fullPage:true});
   await page.goto(base+'/tests/fixtures/injection-mrp-lot.html?mode=lot');
   await page.locator('select[name="warehouseId"]').selectOption('raw');

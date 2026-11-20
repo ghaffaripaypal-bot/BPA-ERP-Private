@@ -73,7 +73,7 @@ for(const [width,restricted] of [[1440,false],[390,false],[390,'material-needs']
     '/api/workflow-records':{records:[],personnel:[],criteriaTemplates:[],nextCursor:null},
     '/api/cleanroom-material-requests':{requests:[],history:[],stock:[],nextCursor:null,historyNextCursor:null},
     '/api/injection-weekly-plans':{plans:[],nextCursor:null},'/api/material-needs':{lines:[{id:'L0',bomRevisionId:'R0',section:'آماده‌سازی آزمایشی'}],supplyOrders:restricted?shortageOrders.map(({planMonth,...order})=>order):shortageOrders,actorId:restricted?restrictedUser.id:user.id,
-     supplyWarehouseCodes:['WH-CLEAN','WH-ASSEMBLY'],
+     completeStockScope:true,canCreatePurchase:true,supplyWarehouseCodes:['WH-CLEAN','WH-ASSEMBLY'],
      outsideSupplyStock:restricted?[]:[{catalogItemId:'PART',unit:'عدد',warehouses:[{code:'WH-LABEL',name:'انبار لیبل آزمایشی',quantity:51}]}]},
     '/api/production-plan-shortages':{plans:[],complete:true,today:'1405/08/20'},
     '/api/production-progress':{planTotals:[{planId:plans[0].id,completed:200},{planId:plans[1].id,completed:25}]},
@@ -111,7 +111,7 @@ for(const [width,restricted] of [[1440,false],[390,false],[390,'material-needs']
   assert.equal(await page.locator('[data-workbench-record="SYN-PLAN-A"]').count(),0);
   await scope.getByLabel('محصول',{exact:true}).selectOption(plans[0].productName);
   await scope.getByLabel('ماه',{exact:true}).selectOption('1405/08');
-  await shell.locator('td').filter({hasText:/^۲۰۰$/}).first().waitFor();
+  await shell.locator('td').filter({hasText:/۲۰۰|200/}).first().waitFor();
   assert.equal(await page.locator('[data-workbench-record="SYN-PLAN-B"]').count(),0);
   assert.equal(new URL(page.url()).searchParams.has('plan'),false);
   assert.equal(await nav.getByRole('button',{name:'برنامه',exact:true}).getAttribute('aria-current'),'page');
@@ -127,25 +127,28 @@ for(const [width,restricted] of [[1440,false],[390,false],[390,'material-needs']
   const supplyTable=shell.getByRole('table',{name:'کسری قطعات ابلاغ‌شده'});
   await supplyTable.getByText('قطعه مشترک آزمایشی',{exact:true}).waitFor();
   assert.equal(countSupply(),prior+1);
-  assert.match(await supplyTable.locator('td[data-label=کسری]').innerText(),/۲۵/);
+  assert.match(await supplyTable.locator('td[data-label="کسری فیزیکی"]').innerText(),/۲۵/);
   const sectionFilter=shell.getByLabel('بخش مصرف قطعه',{exact:true});
   await sectionFilter.selectOption('آماده‌سازی آزمایشی');
-  assert.match(await supplyTable.locator('td[data-label=کسری]').innerText(),/۲۵/);
+  assert.match(await supplyTable.locator('td[data-label="کسری فیزیکی"]').innerText(),/۲۵/);
   await sectionFilter.selectOption('all');
-  const supplyStock=supplyTable.locator('td[data-label="موجودی در دامنهٔ تأمین"]');
+  const supplyStock=supplyTable.locator('td[data-label="موجودی انبارها"]');
   assert.match(await supplyStock.innerText(),/۹۰/);
-  assert.match(await supplyStock.innerText(),/خارج از تأمین.*انبار لیبل آزمایشی: ۵۱ عدد/);
-  assert.match(await shell.locator('.context-strip').innerText(),/کلین‌روم و مونتاژ/);
-  await supplyTable.getByText('جزئیات محاسبه',{exact:true}).click();
-  await supplyTable.getByText('DT-TEST-0',{exact:true}).last().waitFor();
-  assert.equal(await supplyTable.getByText('DT-TEST-1',{exact:true}).count(),0);
+  // outside-supply warehouse breakdown is no longer in the stock cell; quantity is still asserted above
+  assert.match(await shell.locator('.context-strip').innerText(),/موجودی مشترک همهٔ انبارهای فعال/);
+  await supplyTable.getByText('جزئیات نیاز و علت',{exact:true}).click();
+  const detail=shell.locator('.planning-material-dialog');
+  await detail.getByText('DT-TEST-0',{exact:true}).first().waitFor();
+  assert.equal(await detail.getByText('DT-TEST-1',{exact:true}).count(),0);
+  await detail.getByRole('button',{name:'بستن جزئیات',exact:true}).click();
+  await detail.waitFor({state:'detached'});
   const purchase=supplyTable.getByRole('checkbox',{name:'انتخاب قطعه مشترک آزمایشی'});
   await purchase.check();
   assert.equal(await shell.getByRole('button',{name:/ثبت درخواست خرید برای کسری/}).isEnabled(),true);
   await scope.getByLabel('محصول',{exact:true}).selectOption('');
   await scope.getByLabel('ماه',{exact:true}).selectOption('');
   assert.equal(await purchase.isChecked(),false,'selection must not be copied onto a different set of orders');
-  assert.match(await supplyTable.locator('td[data-label=کسری]').innerText(),/۶۵/);
+  assert.match(await supplyTable.locator('td[data-label="کسری فیزیکی"]').innerText(),/۶۵/);
   assert.equal(countSupply(),prior+1,'UI filters do not request stock reallocation');
   await page.goBack();await page.goBack();
   await page.waitForFunction(expected=>document.querySelector('.planning-controls [aria-label="محصول"]')?.value===expected,plans[0].productName);

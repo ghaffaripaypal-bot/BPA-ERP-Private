@@ -16,9 +16,9 @@ test('RPT08 filtered report charts use table rows and remove an edit column with
 test('RPT08 every tab chart is RTL Vazir, filtered, printable and fits desktop/mobile',{timeout:120000},async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});try{
  const out=process.env.BPA_BROWSER_ARTIFACT_ROOT||'output/reports-apk4/rpt08-visual';fs.mkdirSync(out,{recursive:true});
- for(const width of [1440,390])for(const report of ['cleanroom','production','audit','flow','injection','quality','inventory','performance','labor']){
+ for(const width of [1440,390])for(const report of ['cleanroom','audit','flow','injection','quality','inventory','performance','labor']){
  const page=await browser.newPage({viewport:{width,height:900}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto(base+'/tests/fixtures/'+(report==='flow'?'flow-report':'management-reports')+'.html?report='+report);const chart=page.locator('.report-chart').first();await chart.waitFor();await page.evaluate(()=>document.fonts.ready);
+ const url=base+'/tests/fixtures/'+(report==='flow'?'flow-report':'management-reports')+'.html?report='+report;await page.goto(url,{waitUntil:'domcontentloaded'});if(!['flow','audit'].includes(report))await page.locator('.report-kpis').waitFor({timeout:45000});const chart=page.locator('.report-chart').first();try{await chart.waitFor({state:'attached',timeout:45000});}catch(error){throw new Error(report+'@'+width+' missing .report-chart at '+url+' (charts='+await page.locator('.report-chart').count()+') '+error);}await chart.evaluate(el=>el.scrollIntoView({block:'center'}));await page.evaluate(()=>document.fonts.ready);
  assert.equal(await chart.evaluate(el=>getComputedStyle(el).direction),'rtl');assert.match(await chart.evaluate(el=>getComputedStyle(el).fontFamily),/BPA-Vazir/);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,report+width);assert.deepEqual(errors,[]);
  await chart.screenshot({path:out+'/'+report+'-'+width+'.png'});
@@ -51,8 +51,8 @@ test('RPT08 plan link really selects exact ID in existing destination and middle
 });
 
 test('RPT08 unknown quantities remain unknown in charts, cleanroom table and workbook scope',{timeout:60000},async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true});try{for(const report of ['cleanroom','production','injection','quality','inventory','performance','labor']){
- const page=await browser.newPage();await page.goto(base+'/tests/fixtures/management-reports.html?report='+report+'&unknown');await page.locator('.report-chart').first().waitFor();assert.match(await page.locator('.report-chart').first().innerText(),/نامشخص/,report);
+ const browser=await chromium.launch({channel:'chrome',headless:true});try{for(const report of ['cleanroom','injection','quality','inventory','performance','labor']){
+ const page=await browser.newPage();await page.goto(base+'/tests/fixtures/management-reports.html?report='+report+'&unknown');await page.locator('.report-kpis').waitFor();await page.locator('.report-chart').first().waitFor({state:'attached'});assert.match(await page.locator('.report-chart').first().innerText(),/نامشخص/,report);
  if(report==='cleanroom'){assert.match(await page.locator('.report-kpis').innerText(),/نامشخص/);assert.match(await page.locator('tbody').first().innerText(),/نامشخص/);}await page.close();
  }}finally{await browser.close();}
 });

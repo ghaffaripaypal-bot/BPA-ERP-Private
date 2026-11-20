@@ -1,4 +1,5 @@
 import {createRoot} from 'react-dom/client';
+import {FormDraftProvider} from '../../app/components/FormDraft';
 import {PayrollView} from '../../app/components/workspaces/PayrollView';
 import {leaveRevision} from '../../app/lib/payroll-leave.mjs';
 import '../../app/globals.css';
@@ -26,4 +27,4 @@ window.fetch=async(input,init)=>{
  }
  throw Error('Unexpected fixture request '+path);
 };
-createRoot(document.getElementById('root')!).render(<main className="content" style={{padding:16}}><PayrollView leaveOnly/></main>);
+createRoot(document.getElementById('root')!).render(<FormDraftProvider userId="usr-local"><main className="content" style={{padding:16}}><PayrollView leaveOnly/></main></FormDraftProvider>);

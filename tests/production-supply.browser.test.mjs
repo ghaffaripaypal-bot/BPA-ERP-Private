@@ -5,7 +5,7 @@ for(const width of[1440,390])test('exact supply, cancellation and independent in
  const browser=await chromium.launch({headless:true,channel:'msedge'});try{const page=await browser.newPage({viewport:{width,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(base+'/tests/fixtures/production-supply.html');await page.getByText('۵۰ کسری',{exact:true}).waitFor();
  assert.equal(await page.getByRole('button',{name:'بازمحاسبه و رزرو',exact:true}).count(),0);
- await page.getByText('پوشش پیشنهادی دستورها از یک موجودی مشترک محاسبه می‌شود.',{exact:false}).waitFor();
+ await page.getByText('کسری از موجودی مشترک همهٔ انبارهای فعال',{exact:false}).waitFor();
  await page.getByRole('button',{name:'لغو باقی‌مانده دستور',exact:true}).click();
  await page.getByLabel('علت لغو').fill('آزمون لغو روی کپی');
  await page.getByRole('button',{name:'تأیید لغو دستور',exact:true}).click();

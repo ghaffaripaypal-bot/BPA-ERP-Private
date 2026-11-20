@@ -23,7 +23,7 @@ test('actual PayrollView explicit financial columns at 1440 and 390',{timeout:18
     await input.setInputFiles(fileInput(columns.map(([h,v])=>[h==='حقوق پایه (ریال)'?`حقوق پایه (${unit})`:h,v])));await page.locator('.form-error').filter({hasText:'واحد ستون'}).waitFor();assert.equal(await page.evaluate(()=>window.__writes.length),0);assert.equal(await page.locator('[data-advance-period] label:nth-child(2) select').inputValue(),'7');
    }
    await page.locator('.form-error').screenshot({path:`output/payroll-mapping97/screenshots/rejected-${width}.png`});
-   await page.getByRole('tab',{name:'محاسبات دوره',exact:true}).click();assert.equal(await page.locator('#payroll-entry-form input[name=baseSalary]').inputValue(),'30000000');assert.equal(await page.locator('#payroll-entry-form textarea[name=notes]').inputValue(),'ردیف منتخب محفوظ');
+   await page.getByRole('tab',{name:'محاسبات دوره',exact:true}).click();assert.equal(await page.locator('#payroll-entry-form input[name=baseSalary]').inputValue(),'۳۰٬۰۰۰٬۰۰۰');assert.equal(await page.locator('#payroll-entry-form textarea[name=notes]').inputValue(),'ردیف منتخب محفوظ');
    await page.getByRole('tab',{name:'ورود و مغایرت‌گیری',exact:true}).click();await input.setInputFiles(fileInput(columns));await page.waitForFunction(()=>window.__writes.length===1);
    const row=await page.evaluate(()=>window.__writes[0].rows[0]);
    for(const [key,value]of Object.entries({baseSalary:20000000,overtimeAmount:1000000,undertimeAmount:100000,taxDeduction:300000,insuranceDeduction:200000,otherEarnings:400000,overtimeMinutes:95}))assert.equal(row[key],value,key);

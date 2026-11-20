@@ -14,7 +14,7 @@ test('daily production distinguishes unavailable catalog products at desktop and
   await unavailable.locator('summary').click();
   const text=await unavailable.innerText();
   assert.ok(text.includes('Stapler 60') && text.includes('Polymer Clips M'));
-  assert.equal(await page.locator('[data-review-target="exit-order"] option').count(),1);
+  assert.equal(await page.locator('[data-review-target="exit-order"] option[value]:not([value=""])').count(),1);
   await page.close();
  }}finally{await browser.close();}
 });

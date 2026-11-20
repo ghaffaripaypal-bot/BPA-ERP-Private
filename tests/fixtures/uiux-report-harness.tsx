@@ -1,6 +1,6 @@
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment -- synthetic localhost-only harness (window test hooks, partial users); typing it is tracked as follow-up
 // @ts-nocheck -- isolated synthetic records; no production API is called.
-import {useEffect,useState} from 'react';
+import {Suspense,useEffect,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {useUnsavedFormChanges,JalaliDatePicker} from '../../app/page';
 import {LotTraceabilityView} from '../../app/components/workspaces/LotTraceabilityView';
@@ -18,15 +18,15 @@ import '../../app/globals.css';import '../../app/release-theme.css';
 import {scopeFromLocation} from '../../app/lib/report-plan-scope-client.mjs';
 if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');
 const scenario=new URLSearchParams(location.search).get('scenario')||'lot';
-let posts=0;
-const user={id:'usr-milad-zamani',roleTitle:'ممیز جامع سامانه',displayName:'ممیز آزمایشی',permissions:[{roleTitle:'ممیز جامع سامانه',viewId:'purchase',canView:1,canRecord:1,canEdit:1,canApprove:1}]};
+let posts=0,calls=0;
+const user={id:'usr-milad-zamani',roleTitle:'ممیز جامع سامانه',displayName:'ممیز آزمایشی',accessResolved:true,permissions:[{roleTitle:'ممیز جامع سامانه',viewId:'purchase',canView:1,canRecord:1,canEdit:1,canApprove:1},{roleTitle:'ممیز جامع سامانه',viewId:'purchase:decision',canView:1,canRecord:1,canEdit:1,canApprove:1},{roleTitle:'ممیز جامع سامانه',viewId:'plan',canView:1,canRecord:1,canEdit:1,canApprove:1},{roleTitle:'ممیز جامع سامانه',viewId:'plan:monthly',canView:1,canRecord:1,canEdit:1,canApprove:1}]};
 const templates=Array.from({length:110},(_,i)=>({id:`QCT-${i}`,name:`قالب آزمایشی ${i+1}`,stage:'incoming',productPattern:'قطعه آزمایشی',modulePattern:'',sourceType:'',governanceStatus:'Official Controlled Current',ready:1,productId:'',productFamily:'',isActive:1,isLocked:1,items:Array.from({length:10},(_,j)=>({id:`CRI-${i}-${j}`,templateId:`QCT-${i}`,sortOrder:j,category:'مونتاژ',criterion:`مشخصه ${j+1}`,specification:'طبق اکسل رسمی',resultType:'pass_fail',minValue:null,maxValue:null,unit:'',isRequired:1}))}));
 const injectionBatchPlans=[2,1].map(n=>({id:'INJ-'+n,batchId:'BATCH-LOCAL',batchRowNo:n,weekLabel:'هفته آزمون',partName:'قطعه '+n,productName:'قطعه '+n,targetCount:100,machineCode:'TEST-M1',moldCode:'TEST-'+n,replacementMoldCode:'',materialName:'ABS',colorName:'',startDate:'1405/07/21',endDate:'1405/07/27',status:'pending_approval',announcedByName:'آزمایشی',createdAt:'1405/07/21'}));
 const trace=(lot)=>({requestedLot:lot,relatedLots:[lot],productName:'محصول آزمایشی',events:lot==='NEW'?[{id:'order-local',stage:'برنامه اجرایی',date:'1405/07/21',title:'دستور آزمایشی',detail:'وضعیت pending',quantity:10,unit:'عدد',user:'آزمایشی',lot}]:[],totals:{packed:0,finishedStock:0,dispatched:0},inputs:{injectionMaterials:[],assemblyParts:[],packagingMaterials:[]}});
 const ncr={id:'NCR-LOCAL',ncrNo:'NCR-LOCAL',productName:'محصول آزمایشی',lotNumber:'LOT-LOCAL',createdAt:'1405/07/21',sourceType:'assembly',unit:'عدد',rejectedQty:3,status:'awaiting_disposition',reason:'آزمایشی',history:[]};
 const purchase={id:'PR-LOCAL',requestNo:'DRK-LOCAL',subject:'خرید آزمایشی',status:'pending',priority:'normal',items:JSON.stringify([{itemName:'قطعه محلی',quantity:4,unit:'عدد',warehouseId:'WH-LOCAL'}]),notes:'',requestedByName:'ثبت‌کننده آزمایشی',createdAt:'1405/07/21'};
 window.fetch=async(input,init={})=>{
-  const url=String(input);if(!url.startsWith('/api/'))throw Error('External requests forbidden');
+  const url=new URL(String(input),location.origin).pathname+new URL(String(input),location.origin).search;if(!url.startsWith('/api/'))throw Error('External requests forbidden');
   if(url.startsWith('/api/injection-weekly-plans')&&init.method==='POST'){
    const body=JSON.parse(init.body);document.body.dataset.batchPayload=JSON.stringify(body);posts++;document.body.dataset.posts=String(posts);
    const key=new Headers(init.headers).get('Idempotency-Key');if(scenario==='injection-failure')return Response.json({error:'بازهٔ تاریخ معتبر نیست.'},{status:400,headers:{'Idempotency-Key':key,'Idempotency-Status':'rejected'}});
@@ -57,7 +57,7 @@ function Harness(){
 
     {['injection','injection-failure'].includes(scenario)&&<InjectionBatchForm userId="LOCAL-INJECTION" machines={['TEST-M1','TEST-M2']} molds={[['TEST-A','قطعه الف'],['TEST-B','قطعه ب'],['TEST-C','قطعه ج']]} materials={['ABS','PC']} colors={['آبی','قرمز']} busy={batchBusy} setBusy={setBatchBusy} onChanged={()=>new Promise(()=>{})} DatePicker={JalaliDatePicker} defaultDate="1405/07/21"/>}
 
-    {scenario.startsWith('ppc')&&<PpcView currentUser={user} plans={[{id:'PPC-LOCAL',planCode:'AP-LOCAL',planMonth:'مهر 1405',productName:'تروکار آزمایشی',targetCount:144,startDate:'1405/07/01',dueDate:'1405/07/25',status:'active'}]} orders={[]} injectionPlans={[]} records={[]} products={[]} revisions={[]} lines={[]} items={[]} catalogItems={[]} onNavigate={()=>{}}/>}
+    {scenario.startsWith('ppc')&&<Suspense fallback={null}><PpcView currentUser={user} plans={[{id:'PPC-LOCAL',planCode:'AP-LOCAL',planMonth:'مهر 1405',productName:'تروکار آزمایشی',targetCount:144,startDate:'1405/07/01',dueDate:'1405/07/25',status:'active'}]} orders={[]} injectionPlans={[]} records={[]} products={[]} revisions={[]} lines={[]} items={[]} catalogItems={[]} onNavigate={()=>{}}/></Suspense>}
     {scenario==='input'&&<form><label>ورودی کنترل‌شده<input aria-label="ورودی کنترل‌شده" value={value} onChange={e=>setValue(e.currentTarget.value)}/></label></form>}
     {scenario==='ncr'&&<NonconformitiesView onChanged={async()=>{}}/>}
     {scenario==='sterile-draft'&&<><button id="refresh-stock" type="button" onClick={()=>{setStockLoading(true);setTimeout(()=>setStockLoading(false),250);}}>تازه‌سازی موجودی محلی</button><SterileDispatchView currentUser={user} items={[{id:'ITEM-LOCAL',itemName:'محصول آزمایشی',currentQty:10,unit:'عدد',lotNumber:'LOT-LOCAL'}]} dispatches={[]} canCreate={true} loading={stockLoading} onChanged={async()=>{}}/></>}

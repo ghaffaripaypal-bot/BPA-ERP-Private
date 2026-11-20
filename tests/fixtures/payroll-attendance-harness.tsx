@@ -21,9 +21,9 @@ window.fetch=async(input,init)=>{
   if(path==='/api/payroll'&&pagingMode){
     (window as any).__paginationReads.push(String(input));
     const params=new URL(String(input),location.origin).searchParams,page=Number(params.get('page')||'1'),complete=params.get('complete')==='1';
-    return Response.json({personnel:[],shifts:[],payrollEntries:[],attendance:complete?attendance:attendance.slice((page-1)*100,page*100),leaves:[],advances:[],importBatches:[],permissions:{canManage:true,canRecord:true,canEditPersonnel:true},...(complete?{snapshotComplete:true}:{pagination:{page,pageSize:100,hasMore:page<2}})});
+    return Response.json({personnel:[],shifts:[],payrollEntries:[],attendance:complete?attendance:attendance.slice((page-1)*100,page*100),leaves:[],advances:[],importBatches:[],permissions:{canManage:true,canRecord:true,canEditPersonnel:true,canExport:true},...(complete?{snapshotComplete:true}:{pagination:{page,pageSize:100,hasMore:page<2}})});
   }
-  if(path==='/api/payroll')return Response.json({personnel:[],shifts:[],payrollEntries:manualMode?[{id:'PAY-MANUAL',personnelId:'PERSON-1',personnelName:'تردد دستی آزمون',periodLabel:'1405/07',workDays:1,overtimeMinutes:0,undertimeMinutes:0}]:[],attendance:manualMode?manualRows:attendance,leaves:[],advances:[],importBatches:[],permissions:{canManage:true,canRecord:true,canEditPersonnel:true}});
+  if(path==='/api/payroll')return Response.json({personnel:[],shifts:[],payrollEntries:manualMode?[{id:'PAY-MANUAL',personnelId:'PERSON-1',personnelName:'تردد دستی آزمون',periodLabel:'1405/07',workDays:1,overtimeMinutes:0,undertimeMinutes:0}]:[],attendance:manualMode?manualRows:attendance,leaves:[],advances:[],importBatches:[],permissions:{canManage:true,canRecord:true,canEditPersonnel:true,canExport:true}});
   throw Error(`Unexpected fixture request: ${path}`);
 };
 const initialTab=(new URLSearchParams(location.search).get('tab')||'attendance') as Parameters<typeof PayrollView>[0]['initialTab'];

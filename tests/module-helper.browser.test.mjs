@@ -120,6 +120,8 @@ test("module helper controls add, remove, select and submit on desktop and mobil
     await client.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
     await eventually(() => evaluate(client, `document.querySelector('[data-personnel-picker="پرسنل"] button:not(:disabled)') !== null`), "personnel options");
     await evaluate(client, setValueExpression('.module-form select:has(option[value="هموکلیپس Large"])', "هموکلیپس Large"));
+    await eventually(() => evaluate(client, `document.querySelector('select[name="moduleName"]') && !document.querySelector('select[name="moduleName"]').disabled && [...document.querySelector('select[name="moduleName"]').options].some(o=>o.value==="ماژول مونتاژ Large")`), "module options");
+    await evaluate(client, setValueExpression('select[name="moduleName"]', "ماژول مونتاژ Large"));
     await evaluate(client, `document.querySelector('[data-personnel-picker="پرسنل"] .personnel-picker-trigger').click()`);
     await eventually(() => evaluate(client, `document.querySelector('[data-personnel-id="PERSON-1"]') !== null`), "primary picker open");
     await evaluate(client, setValueExpression('[data-personnel-picker="پرسنل"] input[type="search"]', "TEST-1"));
@@ -153,7 +155,7 @@ test("module helper controls add, remove, select and submit on desktop and mobil
     await screenshot(client, `module-helper-${width}.png`);
     await evaluate(client, clickTextExpression("ذخیره پیش‌نویس"));
     await eventually(() => evaluate(client, `document.querySelector('.module-draft-actions')?.textContent.includes('حذف پیش‌نویس')`), "draft actions");
-    assert.equal(await evaluate(client, `JSON.parse(localStorage.getItem('bpa-module-draft-TEST')).total`), 10);
+    assert.equal(await evaluate(client, `JSON.parse(localStorage.getItem('bpa-module-draft-operational-TEST')).total`), 10);
     await evaluate(client, setValueExpression('#module-total-count', "11"));
     await evaluate(client, clickTextExpression("بازیابی پیش‌نویس"));
     await eventually(() => evaluate(client, `document.querySelector('#module-total-count')?.value === '۱۰'`), "draft restored");
@@ -163,7 +165,23 @@ test("module helper controls add, remove, select and submit on desktop and mobil
     await evaluate(client, `document.querySelector('.action-dialog [type="submit"]').click()`);
     await eventually(() => evaluate(client, `!document.querySelector('.module-draft-actions')`), "draft actions removed");
     assert.equal(await evaluate(client, `document.querySelector('.module-layout').inert`), false, "module form must resume after confirmation");
-    assert.equal(await evaluate(client, `localStorage.getItem('bpa-module-draft-TEST')`), null);
+    assert.equal(await evaluate(client, `localStorage.getItem('bpa-module-draft-operational-TEST')`), null);
+    // حذف پیش‌نویس with FormDraftProvider also clears the live form (same as production).
+    await evaluate(client, setValueExpression('.module-form select:has(option[value="هموکلیپس Large"])', "هموکلیپس Large"));
+    await eventually(() => evaluate(client, `document.querySelector('select[name="moduleName"]') && !document.querySelector('select[name="moduleName"]').disabled && [...document.querySelector('select[name="moduleName"]').options].some(o=>o.value==="ماژول مونتاژ Large")`), "module options after draft delete");
+    await evaluate(client, setValueExpression('select[name="moduleName"]', "ماژول مونتاژ Large"));
+    await evaluate(client, `document.querySelector('[data-personnel-picker="پرسنل"] .personnel-picker-trigger').click()`);
+    await eventually(() => evaluate(client, `document.querySelector('[data-personnel-id="PERSON-1"]') !== null`), "primary picker after draft delete");
+    await evaluate(client, `document.querySelector('[data-personnel-id="PERSON-1"]').click()`);
+    await evaluate(client, setValueExpression('#module-total-count', "10"));
+    await evaluate(client, setValueExpression('#module-healthy-count', "10"));
+    await evaluate(client, clickTextExpression("افزودن نفر کمکی"));
+    await eventually(() => evaluate(client, `document.querySelectorAll('.module-helper-card').length === 1`), "helper row after draft delete");
+    await evaluate(client, `document.querySelector('.module-helper-card .personnel-picker-trigger').click()`);
+    await eventually(() => evaluate(client, `document.querySelector('.module-helper-card [data-personnel-id="PERSON-2"]') !== null`), "helper picker after draft delete");
+    await evaluate(client, `document.querySelector('.module-helper-card [data-personnel-id="PERSON-2"]').click()`);
+    await evaluate(client, setValueExpression('.module-helper-card select[aria-label="ساعت شروع کمک"]', "08"));
+    await evaluate(client, setValueExpression('.module-helper-card select[aria-label="دقیقه شروع کمک"]', "30"));
     await evaluate(client, clickTextExpression("ثبت نهایی فرم"));
     await eventually(() => evaluate(client, `JSON.parse(sessionStorage.getItem('module-regression-records')||'[]').some(row=>row.helpers?.length===1)`), "helper submitted with production: " + await evaluate(client, "document.querySelector('.form-review')?.innerText"));
     const record = await evaluate(client, `JSON.parse(sessionStorage.getItem('module-regression-records'))[0]`);
