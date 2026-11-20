@@ -29,7 +29,7 @@ const sources={
 };
 export async function readTehranMonthlyCardex(db,scope,references=[]){
  const fields=Object.entries(sources).map(([key,[table,columns,where='1']])=>
-  `'${key}',(SELECT json_group_array(json_object(${columns.map(column=>`'${column}',t.${column}`).join(',')})) FROM ${table} t WHERE ${where})`);
+  `'${key}',json((SELECT json_group_array(json_object(${columns.map(column=>`'${column}',t.${column}`).join(',')})) FROM ${table} t WHERE ${where}))`);
  const snapshot=await db.prepare(`SELECT json_object(${fields.join(',')}) AS payload`).first();
  if(typeof snapshot?.payload!=='string')throw Error('TEHRAN_REPORT_INCOMPLETE');
  const data=JSON.parse(snapshot.payload);

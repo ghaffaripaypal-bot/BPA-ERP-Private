@@ -24,7 +24,7 @@ const fields={
  waste:['id','workflow_record_id','item_name','quantity','reason'],processing:['release_id','declared_quantity','received_quantity','scrap_quantity','created_at'],processingEvents:['id','release_id','stage','good','scrap','reason','work_date'],
  consumptions:['id','packaging_batch_id','bom_line_id','inventory_item_id','item_name','unit','quantity'],readyEvidence:['packaging_batch_id','product_code','rule_version'],transfers:['id','transfer_no','source_warehouse_id','target_warehouse_id','item_id','item_name','quantity','unit','status','received_at','catalog_item_id','ready_product_code','ready_product_name','source_item_unit']
 };
-const jsonRows=(key,from,where='1')=>`'${key}',(SELECT json_group_array(json_object(${fields[key].map(c=>`'${c}',t.${c}`).join(',')})) FROM ${from} t WHERE ${where})`;
+const jsonRows=(key,from,where='1')=>`'${key}',json((SELECT json_group_array(json_object(${fields[key].map(c=>`'${c}',t.${c}`).join(',')})) FROM ${from} t WHERE ${where}))`;
 
 function idSet(rows,...keys){
  const s=new Set();
