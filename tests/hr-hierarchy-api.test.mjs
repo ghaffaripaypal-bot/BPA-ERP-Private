@@ -137,7 +137,8 @@ test('Abdoli and Karimi register and audit their own leave while team and foreig
  assert.equal((await post(leave('PER-HR-002'))).status,200);
  setActor('usr-karimi');for(const id of ['PER-SRC-045','PER-HR-008','PER-HR-002'])assert.equal((await post(leave(id))).status,403);
  assert.equal((await post(leave('PER-HR-007'))).status,200);
- assert.deepEqual(db.prepare('SELECT DISTINCT status FROM personnel_leaves').all().map(r=>r.status),['registered']);
+ // Annual leave now waits for supervisor approval (2026-11-19 approval workflow); it is still recorded for the audit trail.
+ assert.deepEqual(db.prepare('SELECT DISTINCT status FROM personnel_leaves').all().map(r=>r.status),['pending_supervisor']);
  assert.equal(db.prepare('SELECT count(*) n FROM audit_events').get().n,2);
 });
 test('team work registration remains private in GET and save responses and never changes financial records',async()=>{
@@ -274,5 +275,6 @@ test('even an identical work edit advances revision and an old revision cannot r
  await fixture();const payload=work('FOREIGN');assert.equal((await post(payload)).status,200);let row=(await (await get()).json()).rows[0];const edit={...payload,action:'update-work',id:row.id,expectedRevision:row.revision,reason:'بررسی و ثبت اصلاح'};assert.equal((await post(edit)).status,200);const after=(await (await get()).json()).rows[0];assert.notEqual(after.revision,row.revision);assert.equal((await post(edit)).status,409);assert.equal(db.prepare('SELECT count(*) n FROM audit_events').get().n,2);
 });
 test('new leave and overtime notify only actual Rostami once with no salary fields and no self notification',async()=>{
- await fixture();setActor('usr-abdoli');const payload=work('PER-HR-007');assert.equal((await post(payload)).status,200);assert.equal((await post(payload)).status,200);assert.equal((await post(leave('PER-HR-002'))).status,200);let notices=db.prepare('SELECT * FROM user_notifications').all();assert.equal(notices.length,2);assert.ok(notices.every(n=>n.user_id===rostami&&n.target_view==='leave'));assert.doesNotMatch(JSON.stringify(notices),/999999|PRIVATE-|حقوق/);setActor(rostami);assert.equal((await post(work('FOREIGN'))).status,200);assert.equal(db.prepare('SELECT count(*) n FROM user_notifications').get().n,2);
+ await fixture();setActor('usr-abdoli');const payload=work('PER-HR-007');assert.equal((await post(payload)).status,200);assert.equal((await post(payload)).status,200);assert.equal((await post(leave('PER-HR-002'))).status,200);// Only the overtime record reaches Rostami; a new annual leave is routed to its supervisor first, and this fixture has none.
+ let notices=db.prepare('SELECT * FROM user_notifications').all();assert.equal(notices.length,1);assert.ok(notices.every(n=>n.user_id===rostami&&n.target_view==='leave'));assert.doesNotMatch(JSON.stringify(notices),/999999|PRIVATE-|حقوق/);setActor(rostami);assert.equal((await post(work('FOREIGN'))).status,200);assert.equal(db.prepare('SELECT count(*) n FROM user_notifications').get().n,1);
 });
