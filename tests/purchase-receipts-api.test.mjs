@@ -12,7 +12,7 @@ globalThis.__shortagePurchase={adapter,stageRows:id=>id==='usr-milad-zamani'?[{v
 },allow:(v,a)=>`${v}:${a}`!==denied};
 const auth=data(`export const requireSessionUser=async()=>{if(!globalThis.__shortagePurchase.actor)throw Error('AUTH_REQUIRED');return globalThis.__shortagePurchase.actor};export const hasRolePermission=async(u,v,a)=>globalThis.__shortagePurchase.allow(v,a);export const requireRolePermission=async(u,v,a)=>{if(!globalThis.__shortagePurchase.allow(v,a))throw Error('ROLE_PERMISSION_DENIED')};export const permissionsForUser=async u=>globalThis.__shortagePurchase.stageRows(u.id);export const canCreatePurchaseRequest=()=>true;export const isProductionManager=u=>u.id==='usr-milad-zamani'||u.roleTitle.includes('مدیر تولید');export const isPurchaser=u=>u.id==='usr-saghian';export const isPurchaseWarehouseReceiver=u=>u.id==='usr-ghavamzadeh';`);
 const scope=data(ts.transpileModule(readFileSync(new URL('db/purchase-access.ts',root),'utf8').replace("'./auth'",JSON.stringify(auth)),{compilerOptions:{module:ts.ModuleKind.ESNext}}).outputText);
-async function load(path){let s=readFileSync(new URL(path,root),'utf8').replace(/(['"])cloudflare:workers\1/,JSON.stringify(data('export const env={}'))).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/auth\1/,JSON.stringify(auth)).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/purchase-access\1/,JSON.stringify(scope)).replace(/(['"])\.\.\/\.\.\/\.\.\/db(?:\/runtime-schema)?\1/,JSON.stringify(data('export const getD1=()=>globalThis.__shortagePurchase.adapter;export const getRuntimeD1=getD1;export const runtimeSchemaErrorMessage=()=>null;'))).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/files\1/,JSON.stringify(data('export const storePrivateAttachment=async(c,n,t,d)=>d;'))).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/sms\1/,JSON.stringify(data('export const sendWorkflowSms=async()=>({sent:false});export const workflowSmsDateTime=()=>"test";'))).replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,p)=>JSON.stringify(new URL(p,new URL(path,root)).href));return import(data(ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText))}
+async function load(path){let s=readFileSync(new URL(path,root),'utf8').replace(/(['"])cloudflare:workers\1/,JSON.stringify(data('export const env={}'))).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/auth\1/,JSON.stringify(auth)).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/purchase-access\1/,JSON.stringify(scope)).replace(/(['"])\.\.\/\.\.\/\.\.\/db(?:\/runtime-schema)?\1/,JSON.stringify(data('export const getD1=()=>globalThis.__shortagePurchase.adapter;export const getRuntimeD1=getD1;export const runtimeSchemaErrorMessage=()=>null;'))).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/files\1/,JSON.stringify(data('export const storePrivateAttachment=async(c,n,t,d)=>d;'))).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/sms\1/,JSON.stringify(data('export const sendWorkflowSms=async(mobile,message,kind)=>{(globalThis.__shortagePurchase.sms??=[]).push({mobile,kind});return {sent:false,reason:"test"}};export const workflowSmsDateTime=()=>"test";'))).replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,p)=>JSON.stringify(new URL(p,new URL(path,root)).href));return import(data(ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText))}
 // Explicit test-only authenticated actor; no session or original data is used.
 const api=await load('app/api/purchase-requests/route.ts');
 function fixture(){db?.close();db=new DatabaseSync(':memory:');for(const f of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.+\.sql$/.test(f)).sort())db.exec(readFileSync(new URL('drizzle/'+f,root),'utf8'));db.exec(`INSERT INTO warehouses(id,code,name) VALUES('W','W','انبار');INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('C','EC1','قطعه','عدد'),('D','EC2','دیگر','عدد');`);actor={id:'usr-milad-zamani',displayName:'test manager (mock authenticated)',roleTitle:'مدیر تولید'};denied='';beforeCommit=null}
@@ -289,6 +289,20 @@ test('discrepancy notices follow the request buyer by purchase-stage grant, not 
  db.prepare("UPDATE purchase_requests SET buyer_user_id='usr-buyer-two' WHERE id=?").run(doc.id);
  const ok=await post(payload);assert.equal(ok.status,200,await ok.clone().text());
  assert.deepEqual(db.prepare("SELECT user_id FROM user_notifications WHERE dedupe_key LIKE 'purchase-receipt-discrepancy:%'").all().map(r=>r.user_id),['usr-buyer-two']);
+});
+
+test('buyer SMS diagnostic goes to the active buy-stage account, not a fixed user',async()=>{
+ fixture();
+ db.exec("INSERT INTO factory_users(id,username,display_name,role_title,mobile,is_active) VALUES('usr-nostage','nostage','بدون مرحله','buyer','09110000001',1),('usr-buyer-two','buyer2','خریدار دوم','buyer','09110000002',1),('usr-saghian','buyer','خریدار اول','buyer','09110000003',0)");
+ actor.id='usr-milad-zamani';globalThis.__shortagePurchase.sms=[];
+ const r=await post({action:'test-buyer-sms'});
+ const body=await r.json();
+ assert.equal(r.status,502,JSON.stringify(body));// stub provider reports not sent
+ assert.deepEqual(globalThis.__shortagePurchase.sms.map(x=>x.mobile),['09110000002']);
+ assert.equal(body.recipient,'خریدار دوم');
+ db.exec("UPDATE factory_users SET is_active=0 WHERE id='usr-buyer-two'");globalThis.__shortagePurchase.sms=[];
+ assert.equal((await post({action:'test-buyer-sms'})).status,502);
+ assert.deepEqual(globalThis.__shortagePurchase.sms.map(x=>x.mobile),[''],'no eligible buyer sends to an empty number, never to a fixed account');
 });
 
 test('invalid negative nonfinite nonnumeric duplicate and unknown quantities leave every physical and ledger table untouched',async()=>{

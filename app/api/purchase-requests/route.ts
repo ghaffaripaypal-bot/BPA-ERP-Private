@@ -99,7 +99,7 @@ async function purchaseBuyers(d1:D1Database,assignedBuyer:string) {
     WHERE is_active=1 AND (?='' OR id=?) ORDER BY id`).bind(assignedBuyer,assignedBuyer).all<AuthUser>();
   const resolved=await Promise.all(results.map(async candidate=>{
     const user={...candidate,permissions:await permissionsForUser(candidate),accessResolved:true};
-    return await canRunPurchaseStage(user,'buy')?{id:user.id,mobile:user.mobile}:null;
+    return await canRunPurchaseStage(user,'buy')?{id:user.id,mobile:user.mobile,displayName:user.displayName}:null;
   }));
   return resolved.filter(recipient=>recipient!==null);
 }
@@ -223,8 +223,10 @@ export async function POST(request: Request) {
       if (user.id !== "usr-milad-zamani" || !await hasRolePermission(user, "purchase", "approve")) return Response.json({ error: "اجازه آزمون پیامک خرید برای نقش شما فعال نیست." }, { status: 403 });
       const d1 = getRuntimeD1();
       const isBuyerTest = action === "test-buyer-sms";
+      // The buyer test goes to the first active account that currently holds the buy-stage grant and has a mobile number.
+      const buyerRecipient = isBuyerTest ? (await purchaseBuyers(d1, "")).find(buyer => buyer.mobile) ?? null : null;
       const recipient = isBuyerTest
-        ? await d1.prepare("SELECT mobile FROM factory_users WHERE id = 'usr-saghian' OR username = 'saghian' ORDER BY CASE WHEN id = 'usr-saghian' THEN 0 ELSE 1 END LIMIT 1").first<{ mobile: string }>()
+        ? buyerRecipient
         : await d1.prepare("SELECT mobile FROM factory_users WHERE id = 'usr-milad-zamani' AND is_active = 1 ORDER BY CASE WHEN id = 'usr-milad-zamani' THEN 0 ELSE 1 END LIMIT 1").first<{ mobile: string }>();
       const requestNo = `TEST-${String(Date.now()).slice(-6)}`;
       const message = isBuyerTest
@@ -232,7 +234,7 @@ export async function POST(request: Request) {
         : `درخواست خرید ${requestNo} توسط خانم قوام‌زاده در ${workflowSmsDateTime()} ثبت شد و منتظر تأیید شماست. موضوع: تست پیامک درخواست خرید BPA`;
       const sms = await sendWorkflowSms(recipient?.mobile || "", message, isBuyerTest ? "purchase_approved_test" : "purchase_created_test", requestNo.slice(-6), purchaseSmsParameters(requestNo, "مدیر", "تست پیامک درخواست خرید BPA"));
       const relayRequest = "relayRequest" in sms ? sms.relayRequest : null;
-      return Response.json({ sent: sms.sent, reason: sms.reason || "", provider: "provider" in sms ? sms.provider : "", patternCode: "patternCode" in sms ? sms.patternCode : "", messageId: "messageId" in sms ? sms.messageId : "", relayRequest, message, recipient: isBuyerTest ? "خانم سقاییان" : "مدیر", mobile: recipient?.mobile ? `${recipient.mobile.slice(0, 4)}***${recipient.mobile.slice(-3)}` : "" }, { status: sms.sent || relayRequest ? 200 : 502 });
+      return Response.json({ sent: sms.sent, reason: sms.reason || "", provider: "provider" in sms ? sms.provider : "", patternCode: "patternCode" in sms ? sms.patternCode : "", messageId: "messageId" in sms ? sms.messageId : "", relayRequest, message, recipient: isBuyerTest ? (buyerRecipient?.displayName || "خریدار") : "مدیر", mobile: recipient?.mobile ? `${recipient.mobile.slice(0, 4)}***${recipient.mobile.slice(-3)}` : "" }, { status: sms.sent || relayRequest ? 200 : 502 });
     }
     const reportDiscrepancy=action==='report-receipt-discrepancy';
     const receiptAction=action==='mark-received'||reportDiscrepancy;
