@@ -1194,6 +1194,8 @@ test('cancelled delivery cannot arrive late; recovery cancellation uses approve 
 
 async function purchaseFixture(){
  setup();stock();user.id='usr-milad-zamani';purchaseRole('decision');const api=await route('purchase-requests');await api.GET(new Request('http://localhost/api/test'));
+ // The fixed owner is an approval recipient only through its resolved decision-stage grant.
+ db.prepare("INSERT OR REPLACE INTO factory_users(id,username,display_name,role_title,is_active) VALUES('usr-milad-zamani','owner.test','Owner','ممیز جامع سامانه',1)").run();globalThis.__releaseTest.recipientPermissions.set('usr-milad-zamani',purchasePermissions('decision'));
  // Mobile is already provided by the canonical versioned migrations.
  db.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('TEST-MANAGER','stage.manager','مدیر آزمایشی','مدیر تولید')");
  db.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('PUR-TEST-C','PUR-TEST-C','آزمایشی','کیلوگرم');UPDATE inventory_items SET catalog_item_id='PUR-TEST-C' WHERE id='TEST-STOCK'");
@@ -1226,7 +1228,7 @@ test('purchase decision follows the granted role, not the account identifier',as
 });
 test('purchase review preserves edit, later approval, history and attachments without early SMS, stock or finance',async()=>{
  const {api,payload}=await purchaseFixture();
- db.prepare("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-saghian','saghian','Buyer','خرید')").run();
+ db.prepare("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-saghian','saghian','Buyer','خرید')").run();globalThis.__releaseTest.recipientPermissions.set('usr-saghian',purchasePermissions('buy'));
  const id=(await(await post(api,payload)).json()).documentId,stockBefore=db.prepare('SELECT SUM(current_qty) q FROM inventory_items').get().q;
  const financeTables=db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'finance_%' ORDER BY name").all();
  const financeSnapshot=()=>JSON.stringify(financeTables.map(({name})=>db.prepare(`SELECT * FROM ${name}`).all()));const financeBefore=financeSnapshot();
@@ -1304,7 +1306,7 @@ test('purchase notification target loads an older authorized request without the
 });
 test('purchase creation routes to the fixed owner even when the owner has the audit role',async()=>{
  const {api,payload}=await purchaseFixture();
- db.prepare("INSERT INTO factory_users(id,username,display_name,role_title) VALUES(?,?,?,?)").run('usr-milad-zamani','owner.test','Owner','ممیز جامع سامانه');
+ 
  const id=(await(await post(api,payload)).json()).documentId;
  const notice=db.prepare("SELECT user_id FROM user_notifications WHERE dedupe_key=?").get(`purchase-approve-${id}-usr-milad-zamani`);
  assert.equal(notice.user_id,'usr-milad-zamani');
@@ -1327,7 +1329,7 @@ test('missing purchase notifications recover read-only for authorized approvers 
  data=await(await notices.GET(new Request('http://localhost/api/notifications'))).json();
  assert.equal(data.notifications.length,1);assert.equal(data.notifications[0].isRead,1);assert.equal(data.notifications[0].targetRecordId,id);
  db.exec('DELETE FROM user_notifications');
- globalThis.__releaseTest.denied.add('purchase:approve');
+ globalThis.__releaseTest.denied.add('purchase:decision:view');
  assert.equal((await(await notices.GET(new Request('http://localhost/api/notifications'))).json()).notifications.length,0);
  globalThis.__releaseTest.denied.clear();
  assert.equal((await post(notices,{action:'read-all'})).status,200);
