@@ -34,6 +34,7 @@ import {InjectionMaterialDeliveryDialog} from "../../components/InjectionMateria
 import {withStaplerPackagingRequirements} from "../../lib/stapler-packaging-rules.mjs";
 import {calculatePackagingConsumption,packagingMaterialKind} from '../../lib/packaging-consumption.mjs';
 import {downloadErpWorkbook} from '../../lib/erp-workbook.mjs';
+import {pettyCashLedgerExportScope} from '../../lib/access-operations.mjs';
 import {InjectionPlanCards} from "../../components/InjectionPlanCards";
 import {injectionProgramWindow} from "../../lib/injection-program-window.mjs";
 import "../../injection-workspace.css";
@@ -390,7 +391,9 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
       for(const address of ['B2','D2',...period.rows.flatMap((_,index)=>[`F${index+4}`,`G${index+4}`,`H${index+4}`])]){const cell=sheet[address];if(cell?.t==='n'){cell.z='#,##0';cell.s={...cell.s,numFmt:'#,##0'};}}
       sheet["!bpaHeaderRow"]=2;const book=xlsx.utils.book_new();xlsx.utils.book_append_sheet(book,sheet,"دفتر گردش حساب");
       const rangeLabel=ledgerFrom?`-${ledgerFrom.replaceAll('/','-')}-تا-${ledgerTo.replaceAll('/','-')}`:'';
-      await writeRtlWorkbook(book,`گردش-${selected.name.replace(/[\\/:*?"<>|]/g,"-")}${rangeLabel}${hasLedgerFilters?"-فیلتر":""}.xlsx`);
+      const fileName=`گردش-${selected.name.replace(/[\\/:*?"<>|]/g,"-")}${rangeLabel}${hasLedgerFilters?"-فیلتر":""}.xlsx`;
+      const isPettyCash=selected.accountType==='petty_cash';
+      await writeRtlWorkbook(book,fileName,isPettyCash?pettyCashLedgerExportScope:'finance',isPettyCash?selected.id:undefined);
     } catch(cause) {setError(cause instanceof Error?cause.message:"ساخت خروجی اکسل انجام نشد؛ دوباره تلاش کنید.");}
   };
   const reconcileStatement = async (file?: File) => {
@@ -571,7 +574,21 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
     </>}
     {tab==="transaction"&&permissions.canRecord&&<article className="panel">{transactionForm()}</article>}
     {tab==="ledger"&&<>
-      <article className="panel finance-ledger-heading"><label>انتخاب حساب یا تنخواه<select value={selectedId} disabled={saving || !!editingTransaction} onChange={e=>chooseAccount(e.target.value)}><option value="">انتخاب حساب</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}{a.isActive?"":" (غیرفعال)"}</option>)}</select></label><details className="finance-export-period"><summary>خروجی اکسل حساب و انتخاب دوره</summary><div className="finance-export-fields" inert={!!editingTransaction||undefined}><JalaliDatePicker label="از تاریخ دفتر" value={ledgerFrom} onChange={value=>{if(!editingTransaction)setLedgerFrom(value);}}/><JalaliDatePicker label="تا تاریخ دفتر" value={ledgerTo} onChange={value=>{if(!editingTransaction)setLedgerTo(value);}}/><button className="secondary" type="button" disabled={!!editingTransaction||(!ledgerFrom&&!ledgerTo)} onClick={()=>{setLedgerFrom('');setLedgerTo('');}}>کل دوره</button><button className="secondary" type="button" disabled={!selected || !ready || saving || !!ledgerSelection.error} onClick={()=>void exportLedger()}>دریافت اکسل دفتر گردش</button><button className="secondary" type="button" disabled={!selected || !ready || saving || !!ledgerSelection.error} onClick={()=>void exportLedger()}>دریافت اکسل نتایج فیلتر</button><p className="muted">هر دو خروجی، همهٔ نتایج فیلترهای جاری را با ترتیب دفتر و مستقل از صفحه صادر می‌کنند. تاریخ روی دفتر و خروجی اعمال می‌شود؛ «کل دوره» فقط محدودیت تاریخ را پاک می‌کند. مانده‌های ابتدا و انتهای بازه مربوط به کل حساب‌اند، پیش از فیلتر شرح و دسته.</p></div></details></article>
+      <article className="panel finance-ledger-heading">
+        <label>انتخاب حساب یا تنخواه<select value={selectedId} disabled={saving || !!editingTransaction} onChange={e=>chooseAccount(e.target.value)}><option value="">انتخاب حساب</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}{a.isActive?"":" (غیرفعال)"}</option>)}</select></label>
+        <details className="finance-export-period">
+          <summary>خروجی اکسل حساب و انتخاب دوره</summary>
+          <div className="finance-export-fields" inert={!!editingTransaction||undefined}>
+            <JalaliDatePicker label="از تاریخ دفتر" allowTextInput value={ledgerFrom} onChange={value=>{if(!editingTransaction)setLedgerFrom(value);}}/>
+            <JalaliDatePicker label="تا تاریخ دفتر" allowTextInput value={ledgerTo} onChange={value=>{if(!editingTransaction)setLedgerTo(value);}}/>
+            <button className="secondary" type="button" disabled={!!editingTransaction||(!ledgerFrom&&!ledgerTo)} onClick={()=>{setLedgerFrom('');setLedgerTo('');}}>کل دوره</button>
+            <button className="secondary" type="button" disabled={!selected || !ready || saving || !!ledgerSelection.error} onClick={()=>void exportLedger()}>دریافت اکسل دفتر گردش</button>
+            <button className="secondary" type="button" disabled={!selected || !ready || saving || !!ledgerSelection.error} onClick={()=>void exportLedger()}>دریافت اکسل نتایج فیلتر</button>
+            <p className="muted">برای بازهٔ دلخواه، هر دو تاریخ شمسی را با قالب ۱۴۰۵/۰۶/۰۱ وارد کنید یا از تقویم انتخاب کنید. «کل دوره» محدودیت تاریخ را پاک می‌کند.</p>
+            <p className="muted">اکسل همهٔ نتایج فیلتر را با ترتیب دفتر صادر می‌کند. مانده‌های ابتدا و انتهای بازه مربوط به کل حساب پیش از فیلتر شرح و دسته‌اند.</p>
+          </div>
+        </details>
+      </article>
       {selected&&<><h2>گردش و مانده {selected.name}</h2><p className="muted">مانده و جمع‌های زیر مربوط به کل حساب‌اند.</p><div className="report-kpis">
         {[["موجودی فعلی",selected.balance],["مانده آغازین",selected.openingBalance],["جمع دریافت",ledger.reduce((n,r)=>n+Number(r.debit),0)],["جمع پرداخت",ledger.reduce((n,r)=>n+Number(r.credit),0)]].map(([label,amount])=><article className="panel" key={String(label)}><span>{label}</span><strong className={ready&&Number(amount)<0?"red-text":undefined}>{ready?formatFinanceNumber(amount):"…"}</strong><small>ریال{ready&&Number(amount)<0?" · مانده منفی":""}</small></article>)}
       </div></>}

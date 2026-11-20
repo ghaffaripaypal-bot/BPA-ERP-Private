@@ -38,9 +38,9 @@ export function erpWorkbookBytes(XLSX,book){
  });
  return new Uint8Array(XLSX.CFB.write(archive,{type:'array',fileType:'zip',compression:true}));
 }
-/** @param {any} XLSX @param {any} book @param {string} name @param {string} [scope] */
-export async function downloadErpWorkbook(XLSX,book,name,scope=undefined){
- await authorizeOutput('export',scope);
+/** @param {any} XLSX @param {any} book @param {string} name @param {string} [scope] @param {string} [accountId] */
+export async function downloadErpWorkbook(XLSX,book,name,scope=undefined,accountId=undefined){
+ await authorizeOutput('export',scope,undefined,accountId);
  const bytes=erpWorkbookBytes(XLSX,book),url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
  const anchor=document.createElement('a');anchor.href=url;anchor.download=name;document.body.append(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
 }

@@ -1,8 +1,9 @@
 // Operations are independent grants. An unknown action never becomes approval.
 export const operationFields={delete:'canDelete',export:'canExport',print:'canPrint'};
+export const pettyCashLedgerExportScope='finance:petty-cash-ledger';
 export const deleteScopes=new Set(['chat','bom','master-definitions','plan','module','forms','work-orders','injection-plan','cleanroom-requests','finance','payroll','leave','shift-definitions','qc-inspections','warehouse','warehouse:define','warehouse:access','warehouse:catalog','admin','admin:users','backup']);
 export const outputScopes=new Set(['daily-reports','ppc','module','plan','work-orders','production-dossier','progress','injection-plan','qc-inspections','nonconformities','bom','master-definitions','material-needs','warehouse','inventory-counts','cleanroom-requests','packaging','sterile-dispatch','transfer','purchase','finance','forms','reports','monthly-closing','consumption-variance','lot-traceability','performance','payroll','leave','shift-definitions','system-alerts','admin','backup','warehouse:stock','warehouse:history','warehouse:catalog','packaging:batches','packaging:authenticity','admin:roles','admin:users']);
-export function supportedOperation(scope,action){return scope==='reports:flow'?action==='export':action==='delete'?deleteScopes.has(scope):['export','print'].includes(action)&&outputScopes.has(scope);}
+export function supportedOperation(scope,action){return scope==='reports:flow'||scope===pettyCashLedgerExportScope?action==='export':action==='delete'?deleteScopes.has(scope):['export','print'].includes(action)&&outputScopes.has(scope);}
 export const approvalDescriptions={
  purchase:'تأیید درخواست خرید؛ فقط مسئول مصوب این گردش، بدون انتقال مسئولیت با تغییر نقش.',
  'daily-reports':'بررسی گزارش و پاسخ مدیر؛ بدون امتیازدهی.',
