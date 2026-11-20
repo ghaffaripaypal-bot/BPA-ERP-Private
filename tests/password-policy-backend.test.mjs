@@ -9,6 +9,7 @@ import ts from 'typescript';
 import {SqliteBinding} from '../deployment/node-host/sqlite.mjs';
 import * as monthly from '../app/lib/monthly-plan-policy.mjs';
 import * as access from '../app/lib/access-policy.mjs';
+import * as systemAccess from '../app/lib/system-access.mjs';import * as jk4Names from '../app/lib/jk4-access-names.mjs';
 import * as role from '../app/lib/role-policy.mjs';
 import * as qa from '../app/lib/qa-role.mjs';
 import * as injection from '../app/lib/injection-workflow-policy.mjs';
@@ -31,7 +32,7 @@ async function fixture({id='target',roleTitle='ordinary',finance=false,override=
  if(override)sql.prepare('INSERT INTO user_permission_overrides VALUES(?,?,?,?,?,?)').run(id,'finance',0,0,0,0);
  const audit=[]; const imported=[];
  const observedCrypto={...crypto,getRandomValues:crypto.getRandomValues.bind(crypto),randomUUID:crypto.randomUUID.bind(crypto),subtle:{digest:crypto.subtle.digest.bind(crypto.subtle),deriveBits:crypto.subtle.deriveBits.bind(crypto.subtle),importKey(...args){imported.push(new TextDecoder().decode(args[1]));return crypto.subtle.importKey(...args);}}};
- const mocks={'../app/lib/monthly-plan-policy.mjs':monthly,'../app/lib/access-policy.mjs':access,'../app/lib/role-policy.mjs':role,'../app/lib/qa-role.mjs':qa,'../app/lib/injection-workflow-policy.mjs':injection,'../app/lib/password-policy.mjs':policy,'./runtime-schema':{getRuntimeD1:()=>binding},'./audit':{writeAudit:async(_user,event)=>audit.push(event)}};
+ const mocks={'../app/lib/monthly-plan-policy.mjs':monthly,'../app/lib/access-policy.mjs':access,'../app/lib/system-access.mjs':systemAccess,'../app/lib/jk4-access-names.mjs':jk4Names,'../app/lib/role-policy.mjs':role,'../app/lib/qa-role.mjs':qa,'../app/lib/injection-workflow-policy.mjs':injection,'../app/lib/password-policy.mjs':policy,'./runtime-schema':{getRuntimeD1:()=>binding},'./audit':{writeAudit:async(_user,event)=>audit.push(event)}};
  mocks['./access-operations.mjs']=base14OperationStore;mocks['../app/lib/access-operations.mjs']=base14OperationHttp;
  mocks['./session-management.mjs']=await import('../db/session-management.mjs');
  const module={exports:{}};vm.runInNewContext(ts.transpileModule(await readFile(new URL('../db/auth.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{module,exports:module.exports,require:key=>{if(key==='./access-operations.mjs')return base14OperationStore;if(key==='../app/lib/access-operations.mjs')return base14OperationHttp;if(key==='./api-v1-auth')return loadApiV1Auth(mocks['./runtime-schema']);assert.ok(key in mocks,key);return mocks[key];},crypto:observedCrypto,TextEncoder,Uint8Array,Date,Error});

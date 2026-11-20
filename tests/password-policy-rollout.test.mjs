@@ -12,6 +12,7 @@ import {SqliteBinding} from '../deployment/node-host/sqlite.mjs';
 import * as password from '../app/lib/password-policy.mjs';
 import * as monthly from '../app/lib/monthly-plan-policy.mjs';
 import * as access from '../app/lib/access-policy.mjs';
+import * as systemAccess from '../app/lib/system-access.mjs';import * as jk4Names from '../app/lib/jk4-access-names.mjs';
 import * as role from '../app/lib/role-policy.mjs';
 import * as qa from '../app/lib/qa-role.mjs';
 import * as injection from '../app/lib/injection-workflow-policy.mjs';
@@ -40,7 +41,7 @@ async function fixture({owner=false}={}){
  const id=owner?'usr-milad-zamani':'synthetic';
  sql.prepare('INSERT INTO factory_users(id,username,display_name,role_title,mobile,pin_hash) VALUES(?,?,?,?,?,?)').run(id,'synthetic.user','Synthetic','ordinary','09120000000',createHash('sha256').update('legacy').digest('hex'));
  sql.prepare("INSERT INTO app_sessions(id,user_id,expires_at) VALUES('existing',?,datetime('now','+2 hours'))").run(id);
- const auth=await load('db/auth.ts',{'../app/lib/password-policy.mjs':password,'../app/lib/monthly-plan-policy.mjs':monthly,'../app/lib/access-policy.mjs':access,'../app/lib/role-policy.mjs':role,'../app/lib/qa-role.mjs':qa,'../app/lib/injection-workflow-policy.mjs':injection,'./runtime-schema':{getRuntimeD1:()=>d1},'./audit':{writeAudit:async()=>{}}});
+ const auth=await load('db/auth.ts',{'../app/lib/password-policy.mjs':password,'../app/lib/monthly-plan-policy.mjs':monthly,'../app/lib/access-policy.mjs':access,'../app/lib/system-access.mjs':systemAccess,'../app/lib/jk4-access-names.mjs':jk4Names,'../app/lib/role-policy.mjs':role,'../app/lib/qa-role.mjs':qa,'../app/lib/injection-workflow-policy.mjs':injection,'./runtime-schema':{getRuntimeD1:()=>d1},'./audit':{writeAudit:async()=>{}}});
  const request=(session='existing',path='/api/auth/me',payload)=>new Request('https://erp.invalid'+path,{method:payload?'POST':'GET',headers:{cookie:'bpa_session='+session,origin:'https://erp.invalid','Content-Type':'application/json'},...(payload?{body:JSON.stringify(payload)}:{})});
  const user=await auth.getSessionUser(request());
  return {d1,sql,id,auth,user,request,close:()=>d1.close(),snapshot:()=>JSON.stringify(['factory_users','app_sessions','audit_events','pin_reset_tokens'].map(table=>sql.prepare('SELECT * FROM '+table).all()))};
