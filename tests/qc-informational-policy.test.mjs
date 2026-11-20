@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import ts from 'typescript';
-import {ensureQcReceiptSchema,readQcGracePolicy,qcStockMovementGuard} from '../app/lib/qc-receipt-policy.mjs';
+import {ensureQcReceiptSchema} from '../app/lib/qc-receipt-policy.mjs';
 import {loadWorkbench} from '../app/lib/workbench-data.mjs';
 import {pendingAssignments} from '../app/lib/assigned-notifications.mjs';
 import {buildMonthlyProductionReport} from '../app/lib/monthly-production-report.mjs';

@@ -8,7 +8,7 @@ import { beginOperation, operationErrorResponse } from "../../lib/operation-guar
 import { calculatePackagingConsumption, PackagingInputError, packagingUnit, packagingMaterialKind } from "../../lib/packaging-consumption.mjs";
 import {qcStockMovementGuard,qcMovementErrorResponse,ensureQcReceiptSchema,qcReceiptAllowedSql,effectiveQcStatusSql} from '../../lib/qc-receipt-policy.mjs';
 import {STAPLER_PACKAGING_RULE_SOURCE} from '../../lib/stapler-packaging-rules.mjs';
-import {readLabelHandoff,packagingHandoffLines,isDaneshDeferredLine,calculateHandoffLabelQuantity} from '../../lib/assembly-label-handoff.mjs';
+import {readLabelHandoff,isDaneshDeferredLine,calculateHandoffLabelQuantity} from '../../lib/assembly-label-handoff.mjs';
 import { getD1 } from "../../../db";
 import { stockTransactionGuard, isStockTransactionConflict } from "../../lib/stock-transaction-guard.mjs";
 import { requireRolePermission, requireSessionUser, hasRolePermission } from "../../../db/auth";

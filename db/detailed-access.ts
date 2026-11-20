@@ -1,6 +1,6 @@
 import {operationRows,mergeOperationRows} from './access-operations.mjs';
 import {operationFields,supportedOperation} from '../app/lib/access-operations.mjs';
-import {AuthUser,hasRolePermission,assignedPermissionsForUser,permissionsForUser,isSystemOwner} from './auth';
+import {AuthUser,hasRolePermission,permissionsForUser,isSystemOwner} from './auth';
 import {getRuntimeD1} from './runtime-schema';
 import {accessScopeIds,flowReportScope,isProtectedAccessScope,isRoleOnlyAccessScope,scopeFields,validateAccessRows,resolveAccess,permissionAllows} from '../app/lib/access-policy.mjs';
 import {systemOwnerScope} from '../app/lib/jk4-access-names.mjs';

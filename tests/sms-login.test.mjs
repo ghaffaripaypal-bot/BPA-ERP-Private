@@ -16,7 +16,7 @@ import {roleAllowsView} from '../app/lib/role-policy.mjs';
 import * as qa from '../app/lib/qa-role.mjs';
 import * as injection from '../app/lib/injection-workflow-policy.mjs';
 import * as mfa from '../app/lib/mfa-service.mjs';
-import {totpAt,matchingTotpStep,decryptFactorSecret} from '../app/lib/totp.mjs';
+import {totpAt,decryptFactorSecret} from '../app/lib/totp.mjs';
 async function load(file,mocks){
  mocks={'./session-management.mjs':await import('../db/session-management.mjs'),...mocks};
  const source=await readFile(new URL('../'+file,import.meta.url),'utf8'),module={exports:{}};

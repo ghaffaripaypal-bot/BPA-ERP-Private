@@ -1,5 +1,5 @@
 // @ts-nocheck — synthetic localhost fixture; no business data or live requests.
-import React,{useState} from 'react';
+import{useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {ProductionSupplyPanel} from '../../app/components/ProductionSupplyPanel';
 import '../../app/globals.css';

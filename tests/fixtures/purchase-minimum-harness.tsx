@@ -1,5 +1,5 @@
 // @ts-nocheck — synthetic localhost fixture; no live writes.
-import React,{useState} from 'react';
+import{useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {MinimumPurchasePanel} from '../../app/components/MinimumPurchasePanel';
 import {PurchaseView} from '../../app/components/workspaces/PurchaseView';

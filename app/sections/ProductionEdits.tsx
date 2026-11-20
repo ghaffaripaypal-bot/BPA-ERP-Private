@@ -4,11 +4,9 @@ import {DraftForm} from "../components/FormDraft";
 import {NumericInput} from '../components/NumericInput';
 import {formatBusinessDate,formatLocalNumber} from '../lib/locale-format.mjs';
 import {isStatisticsRecord} from '../lib/production-record-mode.mjs';
-import {SortableTable} from '../components/SortableTable';
 
 import {ModuleRevisionFields,moduleRevisionValues} from './ModuleRevisionFields';
 import {createPortal} from 'react-dom';
-import {Time24Picker} from '../components/Time24Picker';
 import {useEffect,useRef,useState,type ComponentType,type FormEvent} from 'react';
 import {OperationRecovery} from '../components/OperationRecovery';
 import {operationFetch} from '../lib/operation-request.mjs';

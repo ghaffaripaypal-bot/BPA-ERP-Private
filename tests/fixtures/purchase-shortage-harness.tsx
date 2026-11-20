@@ -1,6 +1,6 @@
 // @ts-nocheck localhost-only isolated synthetic fixture.
 import {allocatePurchaseCoverage} from '../../app/lib/purchase-shortage-coverage.mjs';
-import React,{useState} from 'react';import{createRoot}from'react-dom/client';import{ProductionSupplyPanel}from'../../app/components/ProductionSupplyPanel';import {PurchaseView} from '../../app/components/workspaces/PurchaseView';import'../../app/globals.css';import'../../app/release-theme.css';import'../../app/appearance.css';
+import{useState} from 'react';import{createRoot}from'react-dom/client';import{ProductionSupplyPanel}from'../../app/components/ProductionSupplyPanel';import {PurchaseView} from '../../app/components/workspaces/PurchaseView';import'../../app/globals.css';import'../../app/release-theme.css';import'../../app/appearance.css';
 if(!['localhost','127.0.0.1'].includes(location.hostname))throw Error('Local only');
 window.__writes=[];window.__blocked=false;window.__sourceRefreshes=[];window.__refreshError=false;window.__refreshDeferred=false;
 const line=(id,shortage,eligible=true)=>({catalogItemId:id,itemCode:id,itemName:'قطعه '+id,unit:id==='C1'?'متر':'عدد',required:10,moduleOffset:0,rawRequired:10,allocated:10-shortage,shortage,purchaseEligible:eligible,purchaseReason:eligible?'':'مسیر تزریق',openPurchases:[],lineIds:[id]});

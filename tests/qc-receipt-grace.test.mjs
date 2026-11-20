@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import ts from 'typescript';
-import {ensureQcReceiptSchema,readQcGracePolicy,qcStockMovementGuard} from '../app/lib/qc-receipt-policy.mjs';
+import {ensureQcReceiptSchema,qcStockMovementGuard} from '../app/lib/qc-receipt-policy.mjs';
 import {recordProcessing} from '../app/lib/component-processing-ledger.mjs';
 
 const root=new URL('../',import.meta.url),url=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');

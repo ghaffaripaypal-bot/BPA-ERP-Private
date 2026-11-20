@@ -1,6 +1,6 @@
 import {seedLegacyModule} from './assembly-module-legacy-record.mjs';
 import {DatabaseSync} from 'node:sqlite';
-import {readFileSync,copyFileSync,mkdirSync,existsSync} from 'node:fs';
+import {readFileSync,copyFileSync,mkdirSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import ts from 'typescript';
 export const root=new URL('../../',import.meta.url),out=new URL('output/operational-fixes-02273/modules/',root),source=new URL(process.env.BPA_MODULE_FIX_SOURCE||'output/liara-migration/release-0.22.72-offinstance-1792995417978/restored/erp.sqlite',root);

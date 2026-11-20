@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import fs from 'node:fs/promises';import {fileURLToPath} from 'node:url';
 import {SqliteBinding} from '../deployment/node-host/sqlite.mjs';
-import {prepareSourcePlan,databaseBasis,applySourcePlan,digest} from './bom-source-import.mjs';
+import {prepareSourcePlan,databaseBasis,applySourcePlan} from './bom-source-import.mjs';
 const dir=new URL('../output/raw-stock-20261027/',import.meta.url);
 const source=JSON.parse(await fs.readFile(new URL('bom-variants.private.json',dir),'utf8'));
 const cells=JSON.parse(await fs.readFile(new URL('bom-source-cells.private.json',dir),'utf8'));

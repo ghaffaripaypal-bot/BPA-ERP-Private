@@ -1,6 +1,6 @@
 import{providerReadiness,assertArtifactHashes}from'./lib/liara-preparation-tools.mjs';
 import fs from 'node:fs/promises';import path from 'node:path';import{createHash}from'node:crypto';import{fileURLToPath}from'node:url';
-import{snapshotStage}from'./lib/liara-release-intent.mjs';import{recoveryProofScript,reviewedCurrentRecoveryBaseline}from'./lib/liara-release-recovery.mjs';import{assertMaintenanceQuota,assertRollbackCapacity}from'./lib/liara-publication-safety.mjs';import{liaraApi,liaraToken,liaraApp}from'./lib/liara-api.mjs';import{createRequire}from'node:module';import{createReleaseRemote}from'./lib/liara-release-exec.mjs';
+import{snapshotStage}from'./lib/liara-release-intent.mjs';import{recoveryProofScript,reviewedCurrentRecoveryBaseline}from'./lib/liara-release-recovery.mjs';import{liaraApi,liaraToken,liaraApp}from'./lib/liara-api.mjs';import{createRequire}from'node:module';import{createReleaseRemote}from'./lib/liara-release-exec.mjs';
 const require=createRequire(new URL('../deployment/liara-tools/package.json',import.meta.url)),remote=createReleaseRemote({WebSocket:require('ws'),token:await liaraToken()});
 const root=fileURLToPath(new URL('../',import.meta.url)),base=path.join(root,'output/release-022100'),run=path.join(base,'readiness-'+Date.now());await fs.mkdir(run,{mode:0o700});
 const old=JSON.parse(await fs.readFile(path.join(root,'output/release-022100/rollback99-source.json'),'utf8'));

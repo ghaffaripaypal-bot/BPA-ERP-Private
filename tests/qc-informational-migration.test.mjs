@@ -1,6 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {DatabaseSync} from 'node:sqlite';import {readFileSync,readdirSync} from 'node:fs';
 import {releaseMigrations,applyAdditiveReleaseMigrations,applyPublisherReleaseMigrations} from '../deployment/node-host/release-migrations.mjs';
-import {recordProcessing} from '../app/lib/component-processing-ledger.mjs';
 import {seed0420AdditiveFixture} from './helpers/host-migration-fixture.mjs';
 const root=new URL('../',import.meta.url),sqlDirectory=new URL('drizzle/',root),id='0103-qc-informational-processing';
 const options={sqlDirectory,environment:'liara-production',productionEnabled:'0',backupVerified:true};

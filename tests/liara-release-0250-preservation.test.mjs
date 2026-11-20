@@ -7,7 +7,7 @@ import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import * as crypto from 'node:crypto';
 import {createIntent,digestText,releasePaths,requiredMigrations,finalizeRelease,finalizeIntentScript,persistIntent,build0250FinalizerModule} from '../scripts/lib/liara-release-intent.mjs';
-import {releaseMigrations,applyPublisherReleaseMigrations} from '../deployment/node-host/release-migrations.mjs';
+import {applyPublisherReleaseMigrations} from '../deployment/node-host/release-migrations.mjs';
 import {liaraMaintenanceCommand} from '../scripts/lib/liara-maintenance-command.mjs';
 
 const require=createRequire(new URL('../deployment/node-host/package.json',import.meta.url)),Database=require('better-sqlite3');

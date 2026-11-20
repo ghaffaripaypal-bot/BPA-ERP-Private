@@ -1,5 +1,4 @@
 import {readAppPageSource} from './app-page-source.mjs';
-import fs from 'node:fs';
 import ts from 'typescript';
 import React from 'react';
 import {createRequire} from 'node:module';

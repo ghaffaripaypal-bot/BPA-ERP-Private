@@ -7,7 +7,6 @@ import vm from 'node:vm';
 import syncFs from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {createRequire} from 'node:module';
-import {pathToFileURL} from 'node:url';
 import {createIntent,releasePaths,snapshotStage} from '../scripts/lib/liara-release-intent.mjs';
 let preflight={};
 try { preflight=await import('../scripts/lib/reports-readonly-preflight.mjs'); } catch {}

@@ -1,6 +1,6 @@
 import {hasInjectionReturnStockOrigins, ordinaryInventoryOriginSql, isUnknownInjectionReturnStock, injectionReturnStockOriginGuards} from '../../lib/injection-return-stock-origin-guards.mjs';
 import {warehouseGuardSql, withWarehouseDiagnostic} from '../../lib/warehouse-diagnostics.mjs';
-import {inputNumber,canonicalNumericText} from '../../lib/locale-format.mjs';
+import {canonicalNumericText} from '../../lib/locale-format.mjs';
 import {exactTransferAvailability,exactTransferBalance} from '../../lib/warehouse-transfer-exact.mjs';
 import {requiredOutboundStock} from '../../lib/outbound-stock-quantity.mjs';
 import { stockResultGuard } from "../../lib/stock-transaction-guard.mjs";

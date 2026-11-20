@@ -7,10 +7,8 @@ import {
   systemOwnerScope,systemOwnerLabel,factoryManagerRole,factoryManagerScope,
   cleanroomKeeperRole,materialsKeeperRole,packagingKeeperRole,
   cleanroomCustodyScope,materialsCustodyScope,packagingCustodyScope,assemblyCustodyScope,
-  cleanroomCustodyWarehouses,materialsCustodyWarehouses,packagingCustodyWarehouses,assemblyCustodyWarehouses,
+  cleanroomCustodyWarehouses,materialsCustodyWarehouses,packagingCustodyWarehouses,
   custodyScopeForWarehouse,provisionalAccessNames,
-  dailyReportCopyAuthorScope,dailyReportCopyRecipientScope,
-  leaveManageAllScope,injectionExecutorScope,
 } from '../app/lib/jk4-access-names.mjs';
 
 const flags=(viewId,canView=1,canRecord=0,canEdit=0,canApprove=0)=>({viewId,canView,canRecord,canEdit,canApprove});

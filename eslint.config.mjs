@@ -13,6 +13,7 @@ const eslintConfig = defineConfig([
     "dist/**",
     "out/**",
     "build/**",
+    "output/**",
     ".site-package-*/**",
     ".wrangler/tmp/**",
     ".wrangler-upload-fixed/**",

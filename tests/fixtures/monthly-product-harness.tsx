@@ -1,5 +1,5 @@
 // @ts-nocheck -- local synthetic fixture only.
-import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
+import{useState} from 'react';import {createRoot} from 'react-dom/client';
 import {ProductionPlan} from '../../app/components/workspaces/ProductionPlan';
 import {ProgressView} from '../../app/components/workspaces/ProgressView';import '../../app/globals.css';import '../../app/release-theme.css';
 if(location.hostname!=='127.0.0.1')throw Error('Local fixture only');
