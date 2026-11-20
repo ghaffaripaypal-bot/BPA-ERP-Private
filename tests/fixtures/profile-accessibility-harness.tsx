@@ -1,3 +1,4 @@
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment -- synthetic localhost-only harness (window test hooks, partial users); typing it is tracked as follow-up
 // @ts-nocheck
 import {createRoot}from'react-dom/client';import {exportVisibleTablesToExcel} from '../../app/page';
 import {ProfileView} from '../../app/components/workspaces/ProfileView';import{AppearanceProvider}from'../../app/components/Appearance';import{PushProvider}from'../../app/components/PushPreferences';import{CollectionTable}from'../../app/components/CollectionTable';import{SortableTable}from'../../app/components/SortableTable';import{ActionButton,WorkspaceSubnav}from'../../app/components/Workspace';import{RoleWorkbench}from'../../app/sections/RoleWorkbench';import'../../app/globals.css';import'../../app/release-theme.css';import'../../app/appearance.css';import'../../app/design-system.css';

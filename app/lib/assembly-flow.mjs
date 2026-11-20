@@ -111,7 +111,7 @@ export async function assemblyConversionStatements(db,p){
  if(recordOnly&&!p.wasteRows?.length)return p.preview?[]:[db.prepare("UPDATE record_operation_details SET details_json=json_set(details_json,'$.assemblyFlowWasteVersion',?) WHERE record_id=?").bind(options.versionId,p.recordId)];
  const nailContext=/تروکار/.test(p.productName)&&/(?:^|\D)(10|12)(?:\D|$)/.test(normalizeModuleText(p.productName))&&!/اپتیک/.test(p.productName)?await readNailExtension(db,options.versionId):null;
  const prior=p.restored?await db.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').bind(p.recordId).first():null;
- let priorDetails={};try{priorDetails=JSON.parse(prior?.details_json||'{}');}catch{}
+ let priorDetails={};try{priorDetails=JSON.parse(prior?.details_json||'{}');}catch{ /* best-effort: failure is intentionally ignored */ }
  const useNail=Boolean(nailContext&&(!p.restored||(priorDetails.assemblyNailExtension?.rule===nailContext.rule&&priorDetails.assemblyNailExtension?.versionId===options.versionId))&&selected&&(selected.entityKey===nailContext.entity.entity_key||nailContext.parentKeys.includes(selected.entityKey)));
  const route=selected?(await db.prepare('SELECT * FROM assembly_flow_entities WHERE version_id=? AND entity_key=?').bind(options.versionId,selected.entityKey).first()||(useNail&&selected.entityKey===nailContext.entity.entity_key?nailContext.entity:null)):{name:moduleName,kind:'qc'};
  if(!route)error('مسیر مصرف ماژول در نسخهٔ مرجع یافت نشد.');

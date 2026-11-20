@@ -38,7 +38,6 @@ export function PpcView({
   products,
   revisions,
   lines,
-  items,
   catalogItems,
   onNavigate, currentUser,
   loading = false, loadError = "", onRetry,
@@ -72,7 +71,7 @@ export function PpcView({
         button.textContent = "تنظیم و ابلاغ برنامه اجرایی";
     });
   }, [tab]);
-  const availableItems = items;
+  
   const availableCatalogItems = catalogItems;
   const activePlans = plans.filter(plan => plan.status === "active" && (!planning || matchesPlanningScope(plan,planning.scope,planning.months)));
   const totalOpenOrders = orders.filter(

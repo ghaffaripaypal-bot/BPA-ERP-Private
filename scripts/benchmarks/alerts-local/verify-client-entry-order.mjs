@@ -20,7 +20,7 @@ try{
   await page.route('**/api/**',route=>route.abort('blockedbyclient'));
   await page.route('**/__local_blank_entry_order.html',route=>route.fulfill({status:200,contentType:'text/html',body:'<!doctype html><html><body>Public module order check</body></html>'}));
   await page.goto(origin+'/__local_blank_entry_order.html');
-  const result=await page.evaluate(async({target,componentExport})=>{try{const module=await import(target);return{ok:true,exports:Object.keys(module),componentType:componentExport?typeof module[componentExport]:null};}catch(error){return{ok:false,error:String(error),stack:error.stack};}},{target:origin+'/'+file,componentExport});
+  const result=await page.evaluate(async({target,componentExport})=>{try{const mod=await import(target);return{ok:true,exports:Object.keys(mod),componentType:componentExport?typeof mod[componentExport]:null};}catch(error){return{ok:false,error:String(error),stack:error.stack};}},{target:origin+'/'+file,componentExport});
   checks.push({name,file,componentExport,result,api,errors});await context.close();
  }
 }finally{await browser.close();await fs.writeFile(output,JSON.stringify({localOnly:true,codeOnly:true,beforeHydration:true,checks},null,2)+'\n',{flag:'wx'});}

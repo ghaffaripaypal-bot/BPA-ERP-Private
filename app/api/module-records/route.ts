@@ -112,7 +112,7 @@ async function staplerInventoryStatements(d1: D1Database, params: {
 
   const moduleOutputSchema=await d1.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assembly_module_output_links'").first();
   const repairExclusion=moduleOutputSchema?"AND NOT EXISTS (SELECT 1 FROM assembly_module_output_links aml WHERE aml.item_id=i.id AND aml.disposition='repair')":"";
-  const [catalogResult, stockResult, assembly, finished] = await Promise.all([
+  const [catalogResult, stockResult, assembly, ] = await Promise.all([
     d1.prepare("SELECT id, code, name FROM inventory_catalog WHERE is_active = 1").all<{ id: string; code: string; name: string }>(),
     d1.prepare(`SELECT i.id, i.catalog_item_id as catalogItemId, i.item_name as itemName, i.unit,
       i.lot_number as lotNumber, i.current_qty as currentQty, i.warehouse_id as warehouseId, w.code as warehouseCode
@@ -125,7 +125,7 @@ async function staplerInventoryStatements(d1: D1Database, params: {
   if (!assembly) throw new Error("انبار مونتاژ فعال پیدا نشد.");
   for (const stock of stockResult.results) stock.currentQty=Number(stock.currentQty)+(params.restored?.get(stock.id)||0);
   const byCode = new Map(catalogResult.results.map((item) => [item.code, item]));
-  const byName = new Map(catalogResult.results.map((item) => [normalizeFa(item.name), item]));
+  
   const statements: D1PreparedStatement[] = [];
   const traceLots: string[] = [];
 

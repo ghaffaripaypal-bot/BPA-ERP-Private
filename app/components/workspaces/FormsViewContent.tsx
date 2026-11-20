@@ -76,10 +76,8 @@ export function FormsViewContent({
   records,
   products,
   revisions,
-  bomLines,
   personnel,
   productionCriteriaTemplates,
-  warehouses,
   onChanged,
 }: {
   initialFormType?: DailyFormTab;
@@ -145,11 +143,11 @@ export function FormsViewContent({
   const previousOrder=useRef(selectedOrderId),previousFormType=useRef(formType);
   const sourceContext=useRef(JSON.stringify([formType,selectedOrderId]));
   const [operatorPersonnelId, setOperatorPersonnelId] = useDraftState(`production-workflow:${formType}`, "operatorPersonnelId", "");
-  const [personnelSearch, setPersonnelSearch] = useState("");
+  const [, setPersonnelSearch] = useState("");
   const [shifts, setShifts] = useState<WorkShift[]>([]);
   const [shiftCode, setShiftCode] = useDraftState(`production-workflow:${formType}`, "shiftCode", "");
-  const [wasteRows, setWasteRows] = useDraftState<ProductionWasteRow[]>(`production-workflow:${formType}`, "wasteRows", []);
-  const [inspectionRows, setInspectionRows] = useDraftState<ProductionInspectionRow[]>(`production-workflow:${formType}`, "inspectionRows", [
+  const [, setWasteRows] = useDraftState<ProductionWasteRow[]>(`production-workflow:${formType}`, "wasteRows", []);
+  const [, setInspectionRows] = useDraftState<ProductionInspectionRow[]>(`production-workflow:${formType}`, "inspectionRows", [
     emptyProductionInspection(),
   ]);
   const [total, setTotal] = useDraftState(`production-workflow:${formType}`, "total", 0);
@@ -270,14 +268,7 @@ export function FormsViewContent({
         ) ||
         productRevisions.find((revision) => revision.status === "active") ||
         productRevisions[0];
-  const wasteItemOptions = Array.from(
-    new Set(
-      bomLines
-        .filter((line) => line.bomRevisionId === selectedBomRevision?.id)
-        .map((line) => line.itemName.trim())
-        .filter(Boolean),
-    ),
-  );
+  
   const activeShifts = useMemo(
     () => shifts.filter((shift) => Boolean(shift.isActive)),
     [shifts],
@@ -285,13 +276,7 @@ export function FormsViewContent({
   const selectedOperator = personnel.find(
     (person) => person.id === operatorPersonnelId,
   );
-  const visiblePersonnel = personnel.filter((person) => {
-    const query = personnelSearch.trim().toLocaleLowerCase("fa");
-    if (!query) return true;
-    return `${person.fullName} ${person.personnelNo} ${person.department} ${person.jobTitle}`
-      .toLocaleLowerCase("fa")
-      .includes(query);
-  });
+  
   const currentBomRevision = productRevisions.find((revision) => revision.status === "active");
   const criteriaResolution = useMemo(
     () => resolveInProcessCriteria(

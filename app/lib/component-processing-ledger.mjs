@@ -57,7 +57,7 @@ export async function recordProcessing(db,input,user){
   if(progress[index].version!==input.expectedVersion)problem('مانده هم‌زمان تغییر کرده است؛ تازه‌سازی کنید.');
   statements.push(db.prepare('INSERT INTO component_processing_events(id,release_id,stage,expected_version,good,scrap,stage_capacity,reason,work_date,actor_id,actor_name) VALUES(?,?,?,?,?,?,?,?,?,?,?)').bind(input.id,input.releaseId,input.stage,input.expectedVersion,input.good,input.scrap,progress[index].capacity,input.reason.trim(),input.workDate,user.id,user.displayName));
  }
- try{await db.batch(statements);}catch(e){if(matches(await db.prepare('SELECT * FROM component_processing_events WHERE id=?').bind(input.id).first()))return {replayed:true};problem('بچ یا مانده هم‌زمان تغییر کرده است؛ تازه‌سازی کنید.');}
+ try{await db.batch(statements);}catch {if(matches(await db.prepare('SELECT * FROM component_processing_events WHERE id=?').bind(input.id).first()))return {replayed:true};problem('بچ یا مانده هم‌زمان تغییر کرده است؛ تازه‌سازی کنید.');}
  return {replayed:false};
 }
 export function processingProgress(state,context=state.context){return stageState(state,context);}

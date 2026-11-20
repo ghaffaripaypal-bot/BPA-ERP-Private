@@ -17,7 +17,7 @@ async function start(){
  let errors='';child.stderr.on('data',chunk=>{errors+=chunk.toString();});
  for(let i=0;i<40;i++){
   if(child.exitCode!==null)throw Error('Independent process failed to start: '+errors.slice(0,400));
-  try{const response=await fetch(base+'/healthz',{signal:AbortSignal.timeout(1000)});if(response.status===200)return;}catch{}
+  try{const response=await fetch(base+'/healthz',{signal:AbortSignal.timeout(1000)});if(response.status===200)return;}catch{ /* best-effort: failure is intentionally ignored */ }
   await new Promise(resolve=>setTimeout(resolve,200));
  }
  throw Error('Independent process did not become healthy');

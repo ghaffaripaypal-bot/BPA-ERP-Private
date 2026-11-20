@@ -89,7 +89,7 @@ export function ManagementReportsView({
   const [loadedKey,setLoadedKey]=useState('');
   const requestKey=tab==='audit'?`${tab}:${fromDate}:${toDate}`:tab;
   const pending=loading||(!loadError&&loadedKey!==requestKey);
-  const [loadedAt,setLoadedAt]=useState(''),[reload,setReload]=useState(0);
+  const [,setLoadedAt]=useState(''),[reload,setReload]=useState(0);
   const [loadedInstant,setLoadedInstant]=useState<Date|null>(null);
   const [loadedClock,setLoadedClock]=useState<ClockReading|null>(null);
 

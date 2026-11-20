@@ -26,7 +26,7 @@ async function fixture() {
  mocks['../../../db/purchase-stage-reminders']={currentPurchaseStageReminderForUser:async()=>false};
  const source=ts.transpileModule(readFileSync(new URL('../app/api/notifications/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,m={exports:{}};
  // Resolve pure shared helpers while keeping authentication/database boundaries local.
- for(const match of source.matchAll(/require\("(\.\.\/\.\.\/lib\/[^\"]+\.mjs)"\)/g))if(!(match[1] in mocks))mocks[match[1]]=await import(new URL(match[1],new URL('../app/api/notifications/route.ts',import.meta.url)));
+ for(const match of source.matchAll(/require\("(\.\.\/\.\.\/lib\/[^"]+\.mjs)"\)/g))if(!(match[1] in mocks))mocks[match[1]]=await import(new URL(match[1],new URL('../app/api/notifications/route.ts',import.meta.url)));
  vm.runInNewContext(source,{module:m,exports:m.exports,require:id=>{if(!(id in mocks))throw Error('Unexpected import '+id);return mocks[id];},URL,Response,Request,Date,Intl,console});
  return {db,adapter,user,api:m.exports,writes:()=>writes};
 }

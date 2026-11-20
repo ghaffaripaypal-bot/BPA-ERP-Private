@@ -39,10 +39,10 @@ test('actual ModuleForm keeps shortage/conflict drafts and restores every select
    const product=form.locator('select').filter({has:page.locator('option[value="استپلر 60P"]')});
    assert.equal(await product.inputValue(),'');
    await product.selectOption('استپلر 60P');
-   const module=form.locator('select[name="moduleName"]');
-   await module.locator('option[value="تمیزکاری"]').waitFor({state:'attached'});
-   assert.deepEqual(await module.locator('option').evaluateAll(options=>options.map(option=>option.value)),['','ربات پوشر','تمیزکاری']);
-   await module.selectOption('ربات پوشر');
+   const mod=form.locator('select[name="moduleName"]');
+   await mod.locator('option[value="تمیزکاری"]').waitFor({state:'attached'});
+   assert.deepEqual(await mod.locator('option').evaluateAll(options=>options.map(option=>option.value)),['','ربات پوشر','تمیزکاری']);
+   await mod.selectOption('ربات پوشر');
    await form.locator('[data-personnel-picker="پرسنل"] .personnel-picker-trigger').click();
    await page.locator('[data-personnel-id="P"]').click();
    await form.locator('#module-total-count').fill('1');
@@ -72,10 +72,10 @@ test('actual ModuleForm keeps shortage/conflict drafts and restores every select
    });
    await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/tests/fixtures/assembly-module-form.html');
    await page.getByRole('group',{name:'نوع ثبت جدید'}).getByRole('button',{name:'ثبت آمار',exact:true}).click();
-   const form=page.locator('.module-form'),product=form.locator('select').filter({has:page.locator('option[value="فورسپس سایز 18"]')}),module=form.locator('select[name="moduleName"]');
+   const form=page.locator('.module-form'),product=form.locator('select').filter({has:page.locator('option[value="فورسپس سایز 18"]')}),mod=form.locator('select[name="moduleName"]');
    await product.selectOption(width===1440?'فورسپس سایز 18':'فورسپس سایز 23');
    for(const [activity,picker,personId] of [['کنترل کیفیت','نفر کنترل کیفیت','QC'],['چسباندن لیبل','پرسنل','P']]){
-    await module.selectOption(activity);
+    await mod.selectOption(activity);
     assert.match(await form.innerText(),/این ثبت فقط آمار فعالیت و کارکرد است و گردش انبار ندارد/);
     await form.locator(`[data-personnel-picker="${picker}"] .personnel-picker-trigger`).click();
     if(personId==='P')assert.equal(await page.locator('[data-personnel-id="QC"]').count(),0);
@@ -111,12 +111,12 @@ test('actual ModuleForm keeps shortage/conflict drafts and restores every select
    });
    await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/tests/fixtures/assembly-module-form.html?actor='+actor);
    if(actor==='yazdan')await page.getByRole('button',{name:'ثبت با گردش انبار',exact:true}).click();
-   const form=page.locator('.module-form'),product=form.locator('select').filter({has:page.locator('option[value="تروکار 10"]')}),module=form.locator('select[name="moduleName"]');
+   const form=page.locator('.module-form'),product=form.locator('select').filter({has:page.locator('option[value="تروکار 10"]')}),mod=form.locator('select[name="moduleName"]');
    await product.selectOption(width===1440?'تروکار 10':'تروکار 12');
-   await module.locator('option[value="پیش تولید ولو یک تکه"]').waitFor({state:'attached'});
-   assert.equal(await module.locator('option[value="پیش تولید ولو یک تکه"]').count(),1);
+   await mod.locator('option[value="پیش تولید ولو یک تکه"]').waitFor({state:'attached'});
+   assert.equal(await mod.locator('option[value="پیش تولید ولو یک تکه"]').count(),1);
    for(const activity of ['پرس ولو یک‌تکه','پرس ولو چهارتکه','چاپ قطعات']){
-    await module.selectOption(activity);
+    await mod.selectOption(activity);
     assert.match(await form.innerText(),/این فعالیت اطلاعاتی تعداد و کارکرد را ثبت می‌کند و گردش انبار ندارد/);
     assert.equal(await form.getByRole('button',{name:'بررسی مصرف و موجودی پیش از ثبت'}).count(),0);
     if(activity==='چاپ قطعات')await form.getByLabel('قطعهٔ آمار چاپ',{exact:true}).selectOption('ET050');

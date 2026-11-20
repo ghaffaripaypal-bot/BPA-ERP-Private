@@ -127,17 +127,7 @@ function leaveOverlap(leave:{id:string;personnelId:string;leaveType:string;leave
     args:[personnelId,id,leaveDate,leaveEndDate,leaveDate,leaveEndDate,leaveType,endTime,startTime]};
 }
 
-function payrollTotals(payload: Record<string, unknown>) {
-  const calculatedGross = number(payload, "baseSalary") + number(payload, "overtimeAmount")
-    + number(payload, "performanceReward") + number(payload, "otherEarnings");
-  const calculatedDeductions = number(payload, "undertimeAmount") + number(payload, "lunchCost")
-    + number(payload, "disciplinaryFine") + number(payload, "performanceFine") + number(payload, "advanceDeduction")
-    + number(payload, "insuranceDeduction") + number(payload, "taxDeduction") + number(payload, "otherDeductions");
-  const grossPay = number(payload, "grossPay") || calculatedGross;
-  const totalDeductions = number(payload, "totalDeductions") || calculatedDeductions;
-  const netPay = number(payload, "netPay") || Math.max(0, grossPay - totalDeductions);
-  return { grossPay, totalDeductions, netPay };
-}
+
 
 function payrollTotalsForPerson(payload: Record<string, unknown>, person: { agreedSalary?: number; serviceRoute?: string }, periodLabel: string) {
   const daysInMonth = jalaliMonthDays(periodLabel);

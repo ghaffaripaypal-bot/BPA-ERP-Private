@@ -16,6 +16,7 @@ export function parsePlanScope(params,now=new Date()){
  const product_id=params.get('product_id')??'';
  if(product_id.length>120||product_id!==product_id.trim()||[...product_id].some(c=>c.charCodeAt(0)<32||c.charCodeAt(0)===127))throw Error('شناسه محصول معتبر نیست.');
  const product_name=params.get('product_name')??'';
+ // eslint-disable-next-line no-control-regex -- the pattern deliberately matches control characters
  if(params.has('product_name')&&(!product_name.trim()||product_name.length>240||product_id||/[\x00-\x1f\x7f]/u.test(product_name)))throw Error('انتخاب محصول معتبر نیست.');
  return {period:period.key,include_overdue:overdue==='true'||overdue==='1',product_id,...(product_name?{product_name}:{}),
   start:period.start,end_exclusive:period.end,plan_status:'active',

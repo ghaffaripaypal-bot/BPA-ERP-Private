@@ -24,13 +24,13 @@ function fixture(){
  INSERT INTO bom_lines(id,section,item_name,item_code,quantity,unit,bom_revision_id) VALUES('L','مونتاژ','قطعه','PART','2','عدد','B');`);
  let signedIn=true,allowed=true,reads=0;
  const adapter={prepare(sql){assert.match(sql,/^SELECT /);reads++;const statement=db.prepare(sql);const run=args=>({all:async()=>({results:statement.all(...args)}),first:async()=>statement.get(...args)});return {...run([]),bind:(...args)=>run(args)};}};
- const module={exports:{}};
+ const mod={exports:{}};
  new Function('require','module','exports',ts.transpileModule(readFileSync(new URL('../app/api/consumption-variance/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText)(name=>{
   if(name==='../../../db')return{getD1:()=>adapter};
   if(name==='../../../db/auth')return{isProductionManager:()=>allowed,requireSessionUser:async()=>{if(!signedIn)throw Error('AUTH_REQUIRED');return{id:'usr-milad-zamani',roleTitle:allowed?'مدیر کارخانه':'مشاهده'};}};
   return require(name);
- },module,module.exports);
- return{db,get:async query=>{const r=await module.exports.GET(new Request('http://local/api/consumption-variance'+query));return{status:r.status,data:await r.json()};},state:(s,a)=>{signedIn=s;allowed=a;},reads:()=>reads};
+ },mod,mod.exports);
+ return{db,get:async query=>{const r=await mod.exports.GET(new Request('http://local/api/consumption-variance'+query));return{status:r.status,data:await r.json()};},state:(s,a)=>{signedIn=s;allowed=a;},reads:()=>reads};
 }
 test('variance defaults to latest actual output instead of newest empty order and reports output on every option',async()=>{
  const f=fixture();try{const {status,data}=await f.get('');assert.equal(status,200);assert.equal(data.selectedId,'accepted');assert.equal(data.report.summary.accepted,10);assert.equal(data.orders.find(o=>o.id==='accepted').acceptedQty,10);assert.equal(data.orders.find(o=>o.id==='packed').packedQty,7);assert.equal(data.orders.find(o=>o.id==='empty').acceptedQty,0);}finally{f.db.close();}

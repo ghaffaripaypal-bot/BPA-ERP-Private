@@ -18,7 +18,7 @@ async function get(port,url){return await new Promise((yes,no)=>{
 const fromNative=await get(native,'/'),fromProxy=await get(proxy,'/'),index=await fs.readFile(path.join(stage,'public/index.html'));
 if(fromNative.status!==200||fromProxy.status!==200||fromNative.sha256!==fromProxy.sha256||fromProxy.sha256!==sha(index))throw Error('INDEX_ARTIFACT_MISMATCH');
 const html=index.toString();
-const direct=[...html.matchAll(/(?:src|href)="([^\"]+\.(?:js|css))"/g)].map(m=>m[1]);
+const direct=[...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g)].map(m=>m[1]);
 // The fixed workspace preloader embeds reviewed public chunk paths in JSON;
 // these selected code dependencies are not initial src/href attributes yet.
 const workspaceClosure=[...html.matchAll(/"\/?(_next\/static\/chunks\/[A-Za-z0-9_.-]+\.js)"/g)].map(m=>'/'+m[1]);

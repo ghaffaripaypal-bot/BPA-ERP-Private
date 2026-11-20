@@ -31,7 +31,7 @@ const restart=await fetch('https://api.liara.ir/v1/projects/bpa-erp-copy-2026101
 await restart.text();if(!restart.ok)throw Error('Activation restart not confirmed; inspect settings before retrying');
 let active=false;
 for(let attempt=0;attempt<30;attempt++){
- try{const r=await fetch('https://erp.evotecmed.com/api/auth/me',{signal:AbortSignal.timeout(10000)});if(r.status===401){active=true;break;}}catch{}
+ try{const r=await fetch('https://erp.evotecmed.com/api/auth/me',{signal:AbortSignal.timeout(10000)});if(r.status===401){active=true;break;}}catch{ /* best-effort: failure is intentionally ignored */ }
  await new Promise(resolve=>setTimeout(resolve,2000));
 }
 if(!active)throw Error('Activation was requested but the public API is not confirmed active');

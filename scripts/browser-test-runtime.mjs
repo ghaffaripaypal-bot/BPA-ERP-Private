@@ -19,7 +19,7 @@ if (!channel && process.platform === 'win32') {
   for (const [name, executable] of [
     ['msedge', path.join(process.env['ProgramFiles(x86)'] || 'C:/Program Files (x86)', 'Microsoft/Edge/Application/msedge.exe')],
     ['chrome', path.join(process.env.ProgramFiles || 'C:/Program Files', 'Google/Chrome/Application/chrome.exe')],
-  ]) { try { await access(executable); channel = name; break; } catch {} }
+  ]) { try { await access(executable); channel = name; break; } catch { /* best-effort: failure is intentionally ignored */ } }
 }
 if (channel) process.env.BPA_BROWSER_CHANNEL = channel;
 const { chromium } = playwright;

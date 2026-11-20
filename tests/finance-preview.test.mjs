@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-const module = await import('../app/lib/finance-preview.mjs').catch(error => {
+const mod = await import('../app/lib/finance-preview.mjs').catch(error => {
   if(error.code !== 'ERR_MODULE_NOT_FOUND') throw error;
   return {};
 });
 const account = {id:'cash-a',name:'صندوق',balance:1000};
 const base = {direction:'debit',amount:'250',account,counterparty:'طرف الف',transactionDate:'1405/08/05'};
 test('FIN02 pure transaction preview preserves account arithmetic and explicit direction', async t => {
-  assert.equal(typeof module.financeTransactionPreview,'function','preview implementation is missing');
-  const preview=module.financeTransactionPreview;
+  assert.equal(typeof mod.financeTransactionPreview,'function','preview implementation is missing');
+  const preview=mod.financeTransactionPreview;
   for(const [name,input,want] of [
     ['receipt increases account',base,{valid:true,delta:250,projectedBalance:1250,negativeBalance:false,sign:'+',directionLabel:'دریافت'}],
     ['payment decreases account',{...base,direction:'credit'},{valid:true,delta:-250,projectedBalance:750,negativeBalance:false,sign:'−',directionLabel:'پرداخت'}],

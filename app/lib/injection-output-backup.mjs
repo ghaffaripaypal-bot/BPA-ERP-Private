@@ -18,7 +18,7 @@ export function injectionOutputRestoreStaging(target,current){
 /** Physical batch identity, independent of the recorded QC outcome. */
 export function validateInjectionOutputSnapshot(data,invalid,baselineData={}){
  const bad=()=>invalid('رسید تولید تزریق، انتقال شمارشی و موجودی و گردش همان پشتیبان یکسان نیستند.');
- const receipts=data.injection_output_receipts||[],handoffs=data.injection_output_handoffs||[],stock=dictionary(data.inventory_items),movements=dictionary(data.inventory_movements),workflows=dictionary(data.workflow_records),warehouses=dictionary(data.warehouses),catalog=dictionary(data.inventory_catalog),transfers=dictionary(data.warehouse_transfers),releases=dictionary(data.quality_releases);
+ const receipts=data.injection_output_receipts||[],handoffs=data.injection_output_handoffs||[],stock=dictionary(data.inventory_items),movements=dictionary(data.inventory_movements),workflows=dictionary(data.workflow_records),warehouses=dictionary(data.warehouses),catalog=dictionary(data.inventory_catalog),transfers=dictionary(data.warehouse_transfers);
  const receiptIds=new Set(),itemIds=new Set(),handoffIds=new Set(),releaseIds=new Set(),movementIds=new Set(),transferIds=new Set();
  const injectionWarehouses=(data.warehouses||[]).filter(w=>w.code==='WH-INJECTION'),cleanWarehouses=(data.warehouses||[]).filter(w=>w.code==='WH-CLEAN');
  if(receipts.length||injectionWarehouses.length){

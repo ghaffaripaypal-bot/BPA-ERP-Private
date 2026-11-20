@@ -46,6 +46,7 @@ export function tableSearchText(value) {
   return String(value ?? '').normalize('NFKC').replace(/[يى]/g, 'ی').replace(/ك/g, 'ک')
     .replace(/[۰-۹]/g, n => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(n)))
     .replace(/[٠-٩]/g, n => String('٠١٢٣٤٥٦٧٨٩'.indexOf(n)))
+    // eslint-disable-next-line no-misleading-character-class -- zero-width joiner and direction marks are stripped deliberately
     .replace(/[\u200c\u200d\u200e\u200f\u202a-\u202e]/g, ' ')
     .replace(/[٬,]/g, '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('fa-IR');
 }

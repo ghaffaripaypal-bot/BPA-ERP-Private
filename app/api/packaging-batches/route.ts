@@ -19,9 +19,7 @@ function amount(value: unknown) {
   return Math.round((Number(value) || 0) * 1000) / 1000;
 }
 
-function isPackagingBomLine(line: { section: string; itemName: string }) {
-  return /بسته.?بندی|لیبل|جعبه|کارتن|تایوک|Tyvek|پاکت/i.test(`${line.section} ${line.itemName}`);
-}
+
 
 async function ensureSchema() {
   const d1 = getD1();
@@ -231,7 +229,7 @@ export async function POST(request: Request) {
     const requiredPackagingLines = effectiveBomLines;
     if (!requiredPackagingLines.length) return Response.json({ error: "برای BOM این محصول هیچ قلم بسته‌بندی تعریف نشده است." }, { status: 400 });
     const calculated = calculatePackagingConsumption(requiredPackagingLines, packedQty);
-    const handoffCatalog=true?await d1.prepare('SELECT id,code,name,base_unit as baseUnit,is_active as isActive FROM inventory_catalog WHERE is_active=1').all<{id:string;code:string;baseUnit:string}>():{results:[]};
+    const handoffCatalog=await d1.prepare('SELECT id,code,name,base_unit as baseUnit,is_active as isActive FROM inventory_catalog WHERE is_active=1').all<{id:string;code:string;baseUnit:string}>();
     try{split.carton=validateDeferredPackagingLines(split.carton,packedQty,handoffCatalog.results,source.productName);}catch(error){return Response.json({error:error instanceof Error?error.message:'تعریف مرحله کارتن معتبر نیست.'},{status:409});}
     const bomById = new Map(effectiveBomLines.map((line) => [line.id, line]));
     const selected: Array<{ bom: { id: string; section: string; itemName: string; itemCode: string; unit: string; quantity:string; el009LinePolicy?:string; allowedCatalogIds?:string[] }; item: { id: string; itemName: string; unit: string; lotNumber: string; currentQty: number; catalogItemId:string;catalogCode:string }; quantity: number; basis?:unknown }> = [];

@@ -25,7 +25,6 @@ import {deadlineFetch} from './lib/injection-plan-client.mjs';
 import {loadInitialSession} from './lib/session-startup.mjs';
 import {readableError,installPersianValidation} from "./lib/ui-feedback.mjs";
 import {DailyReportReminder} from './sections/DailyReportReminder';
-import {Time24Picker} from './components/Time24Picker';
 import {formFingerprint} from "./lib/form-context.mjs";
 import {installAppHistory,pushAppLocation,replaceAppLocation} from "./lib/app-history.mjs";
 import {qcSection, qcSections} from './lib/qc-workspace.mjs';
@@ -55,9 +54,6 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  modulesForProduct,
-} from "./data/factory-source-data";
 // tests/production-inspection.test.mjs asserts this source text; keep until that test is rewritten.
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 import {OFFICIAL_CRITERIA_GAP_MESSAGE} from "./lib/production-inspection.mjs";
@@ -70,10 +66,6 @@ import {
 import {
   formatBomQuantity,
 } from "./lib/bom-quantity.mjs";
-
-
-
-
 
 
 import {PlanningWorkspace} from './components/PlanningWorkspace';
@@ -91,25 +83,6 @@ const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => (
 
 // These panels are rendered inside the existing workspace Suspense boundary.
 // Keep their editing/import/export code off the authenticated alerts bootstrap.
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 export async function exportVisibleTablesToExcel(viewLabel: string) {
@@ -134,17 +107,6 @@ export async function exportVisibleTablesToExcel(viewLabel: string) {
   await writeRtlWorkbook(workbook, `BPA-${safeLabel}.xlsx`);
   return tables.length;
 }
-
-
-
-
-
-
-
-
-
-
-
 
 
 export function useResponsiveTableCards(viewKey: string) {
@@ -198,7 +160,6 @@ export function useResponsiveTableCards(viewKey: string) {
     };
   }, [viewKey]);
 }
-
 
 
 export function useUnsavedFormChanges() {
@@ -310,102 +271,10 @@ export function useUnsavedFormChanges() {
 }
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 /**
  * API routes normally return JSON.  A Worker/intermediary error page is HTML;
  * parsing it directly hid the real problem behind "Unexpected token '<'".
  */
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 function GlobalSelectSearch() {
@@ -605,9 +474,6 @@ function GlobalSelectSearch() {
 }
 
 
-
-
-
 function PageContext({
   item,
   notice,
@@ -646,96 +512,7 @@ function PageContext({
 }
 
 
-
-
-
-
-
-
 const MasterDefinitionsView = lazy(() => import('./components/workspaces/MasterDefinitionsView').then(module => ({default: module.MasterDefinitionsView})));
-
-
-
-
-
-
-
-
-
-function normalizeModuleText(value: string) {
-  return value
-    .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
-    .replace(/ي/g, "ی")
-    .replace(/ك/g, "ک")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function moduleOrdinal(value: string) {
-  return /ماژول\s*([0-9]+)/.exec(normalizeModuleText(value))?.[1] || "";
-}
-
-function belongsToModule(section: string, moduleName: string) {
-  const normalizedSection = normalizeModuleText(section);
-  const normalizedModule = normalizeModuleText(moduleName);
-  const index = moduleOrdinal(moduleName);
-  if (!index)
-    return (
-      normalizedSection === normalizedModule ||
-      normalizedSection.includes(normalizedModule)
-    );
-  return (
-    new RegExp(`(^|\\D)ماژول\\s*${index}(?![0-9])`).test(normalizedSection) ||
-    normalizedSection === normalizedModule
-  );
-}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-function Time24Input({ name, label }: { name: string; label: string }) {
-  return <Time24Picker name={name} label={label} required/>;
-}
-
-
-
-
-
 
 
 export function Login({
@@ -1073,19 +850,11 @@ export function Login({
 }
 
 
-
-
-
-
-
-
-
 const auditSection = (view: View, section?: string) => {
   if (view === "qc-inspections") return qcSection(section);
   const tabs = view === "warehouse" ? auditWarehouseTabs : view === "finance" ? auditFinanceTabs : view === "payroll" ? auditPayrollTabs : view === "forms" ? auditDailyFormTabs : view === "injection-plan" ? auditInjectionTabs : null;
   return tabs?.find(([id]) => id === section)?.[0] || tabs?.[0]?.[0] || "";
 };
-
 
 
 function Dashboard({user,allowedViews,onNavigate,onTask,onNotice,onReadAll,onViewAll,notices}: {
@@ -1102,13 +871,6 @@ function Dashboard({user,allowedViews,onNavigate,onTask,onNotice,onReadAll,onVie
     onNotice={notice=>{const original=notices.find(row=>row.id===notice.id);return original?onNotice(original):Promise.reject(new Error('اعلان در دسترس نیست.'));}} onReadAll={onReadAll} onViewAll={onViewAll}
     directory={isQaOwner(user)?<AuditRouteDirectory allowedViews={allowedViews} onNavigate={onNavigate}/>:undefined}/></div>;
 }
-
-
-
-function moduleOptionsForProduct(productName: string) {
-  return modulesForProduct(productName).map((module) => module.label);
-}
-
 
 
 export const ModuleForm = lazy(() => import('./components/workspaces/ModuleForm').then(module => ({default: module.ModuleForm})));
@@ -1146,17 +908,6 @@ const bomRows = [
 export const ProductionOrdersView = lazy(() => import('./components/workspaces/ProductionOrdersView').then(module => ({default: module.ProductionOrdersView})));
 
 
-
-
-
-
-
-
-
-
-
-
-
 function isAssemblyBomLine(line: BomLine) {
   const value = `${line.section} ${line.itemName}`;
   return !/مواد اولیه|تزریق|پلیمر|گرانول|مستربچ|پیگمنت|مصرفی|بسته.?بندی|لیبل|جعبه|کارتن|تایوک|Tyvek/i.test(
@@ -1165,7 +916,6 @@ function isAssemblyBomLine(line: BomLine) {
 }
 
 export const CleanroomRequestsView = lazy(() => import('./components/workspaces/CleanroomRequestsView').then(module => ({default: module.CleanroomRequestsView})));
-
 
 
 export const PackagingView = lazy(() => import('./components/workspaces/PackagingView').then(module => ({default: module.PackagingView})));
@@ -1642,8 +1392,7 @@ export const InjectionMaterialRequestsPanel = lazy(() => import('./components/wo
 
 export const FormsView = lazy(() => import('./components/workspaces/FormsView').then(module => ({default: module.FormsView})));
 
-const FormsViewContent = lazy(() => import('./components/workspaces/FormsViewContent').then(module => ({default: module.FormsViewContent})));
-
+lazy(() => import('./components/workspaces/FormsViewContent').then(module => ({default: module.FormsViewContent})));
 
 
 export function MaterialNeedsWorkspace({canCreatePurchase,onOpenPurchase}:{canCreatePurchase:boolean;onOpenPurchase:(items:any[])=>void}){return <ProductionSupplyPanel DatePicker={JalaliDatePicker} canCreatePurchase={canCreatePurchase} onOpenPurchase={onOpenPurchase}/>;}
@@ -1913,21 +1662,6 @@ export const TransfersView = lazy(() => import('./components/workspaces/Transfer
 
 export const PurchaseView = lazy(() => import('./components/workspaces/PurchaseView').then(module => ({default: module.PurchaseView})));
 
-const adminNavGroups: NavGroup[] = [
-    "داشبورد",
-    "گفت‌وگو",
-    "برنامه‌ریزی و تولید",
-    "تولید",
-    "تزریق",
-    "کنترل کیفیت",
-    "انبار",
-    "خرید و تدارکات",
-    "مالی",
-    "حقوق و دستمزد",
-    "تعاریف پایه",
-    "گزارش‌ها",
-    "تنظیمات",
-  ];
 
 export const UserAdminView = lazy(() => import('./components/workspaces/UserAdminView').then(module => ({default: module.UserAdminView})));
 
@@ -1956,7 +1690,6 @@ export const MonthlyClosingView = lazy(() => import('./components/workspaces/Mon
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- retained temporarily while management reports use the replacement view
 const ReportsView = lazy(() => import('./components/workspaces/ReportsView').then(module => ({default: module.ReportsView})));
-
 
 
 export {DeferredManagementReportsView as ManagementReportsView} from './components/workspaces/WorkspaceShared';
@@ -2195,7 +1928,7 @@ export default function Home() {
     [],
   );
   const [purchaseDestinations, setPurchaseDestinations] = useState<Warehouse[]>([]);
-  const [purchaseHistory, setPurchaseHistory] = useState<PurchaseHistory[]>([]);
+  const [, setPurchaseHistory] = useState<PurchaseHistory[]>([]);
   const [purchaseLoading, setPurchaseLoading] = useState(true);
   const [purchaseLoadError, setPurchaseLoadError] = useState("");
   const [transferPermissions, setTransferPermissions] = useState<TransferPermissions>({ recordWarehouseIds: [], approveWarehouseIds: [], canQc: false });
@@ -3041,7 +2774,7 @@ export default function Home() {
   if (!loggedIn || !currentUser)
     return (
       <Login sessionExpired={sessionExpired}
-        onSmsLogin={user=>{try{localStorage.setItem('bpa:last-activity:'+user.id,String(Date.now()));}catch{}setSessionExpired(false);setCurrentUser(user);replaceAppLocation({},"","/?view=dashboard");setView("dashboard");setPlanningScope({product:"",month:""});setLoggedIn(true);}}
+        onSmsLogin={user=>{try{localStorage.setItem('bpa:last-activity:'+user.id,String(Date.now()));}catch{ /* best-effort: failure is intentionally ignored */ }setSessionExpired(false);setCurrentUser(user);replaceAppLocation({},"","/?view=dashboard");setView("dashboard");setPlanningScope({product:"",month:""});setLoggedIn(true);}}
         onLogin={async (identity, pin) => {
           try {
             const response = await fetch("/api/auth/login", {
@@ -3057,7 +2790,7 @@ export default function Home() {
             if(response.ok&&data.secondFactorRequired)return {secondFactorRequired:true,method:data.method||'totp',message:data.message};
             if (!response.ok || !data.user)
               return data.error || "ورود انجام نشد.";
-            try{localStorage.setItem('bpa:last-activity:'+data.user.id,String(Date.now()));}catch{}
+            try{localStorage.setItem('bpa:last-activity:'+data.user.id,String(Date.now()));}catch{ /* best-effort: failure is intentionally ignored */ }
             setSessionExpired(false);
             setCurrentUser(data.user);
             // A fresh login starts from the overview; owner removed the password-change gate.
@@ -3192,7 +2925,7 @@ export default function Home() {
     }
   };
   const navigateTo = async (target: View, announce = true, requestedSection?:string) => {
-    const targetItem = navItems.find((item) => item.id === target);
+    
     if(target==='warehouse') {
       const requested=auditSection(target,requestedSection);
       requestedSection=permissionAllows(currentUser,'warehouse:'+requested)?requested:auditWarehouseTabs.find(([section])=>permissionAllows(currentUser,'warehouse:'+section))?.[0];
@@ -3273,9 +3006,7 @@ export default function Home() {
     replaceAppLocation({},"",workbenchTarget(task));
     setNotificationsOpen(false);
   };
-  const unreadNotifications = userNotifications.filter(
-    (notification) => !notification.isRead,
-  );
+  
   const mutateNotifications=async(action:'read'|'read-all',id?:string)=>{
     const owner=notificationUser.current;
     if(!owner)throw new Error('نشست تغییر کرده است؛ دوباره وارد شوید.');

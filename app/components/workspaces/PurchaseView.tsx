@@ -169,7 +169,7 @@ export function PurchaseView({
   const [requestTo,setRequestTo]=useState(()=>purchaseUrlValue("purchaseTo"));
   useEffect(()=>{
     const url=new URL(window.location.href);if(url.searchParams.get("view")!=="purchase")return;
-    for(const [key,value] of Object.entries({purchaseDelay:requestDelay==='all'?'':requestDelay,purchaseQ:requestQuery,purchaseStatus:requestStatusFilter==="all"?"":requestStatusFilter,purchasePerson:requestPerson,purchaseFrom:requestFrom,purchaseTo:requestTo}))value?url.searchParams.set(key,value):url.searchParams.delete(key);
+    for(const [key,value] of Object.entries({purchaseDelay:requestDelay==='all'?'':requestDelay,purchaseQ:requestQuery,purchaseStatus:requestStatusFilter==="all"?"":requestStatusFilter,purchasePerson:requestPerson,purchaseFrom:requestFrom,purchaseTo:requestTo}))if(value)url.searchParams.set(key,value);else url.searchParams.delete(key);
     replaceAppLocation(window.history.state,"",url.pathname+url.search+url.hash);
   },[requestQuery,requestStatusFilter,requestPerson,requestFrom,requestTo,requestDelay]);
   const requestDateError=reportRangeError(requestFrom,requestTo);

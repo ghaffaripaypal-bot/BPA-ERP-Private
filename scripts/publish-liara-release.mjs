@@ -46,7 +46,7 @@ const {prepareOfflineDependencies}=await import('./lib/liara-offline-dependencie
 if(!reviewedReleaseVersion(artifact.version)||!/^[a-f0-9]{40}$/.test(artifact.commit||''))throw Error('Reviewed release identity required');
 if(JSON.parse(await fs.readFile(path.join(stage,'private-config.json'),'utf8')).version!==artifact.version)throw Error('Reviewed release version differs from prepared code');
 const setEnabled=async value=>{vars.set('BPA_PRODUCTION_ENABLED',value);await api('/v1/projects/update-envs',{method:'POST',body:{project:liaraApp,variables:[...vars].map(([key,value])=>({key,value}))}});await api('/v1/projects/'+liaraApp+'/actions/restart',{method:'POST'});};
-const wait=async status=>{for(let n=0;n<45;n++){try{await probe(status);return;}catch{}await new Promise(r=>setTimeout(r,2000));}throw Error('Production state transition timed out; inspect before retrying');};
+const wait=async status=>{for(let n=0;n<45;n++){try{await probe(status);return;}catch{ /* best-effort: failure is intentionally ignored */ }await new Promise(r=>setTimeout(r,2000));}throw Error('Production state transition timed out; inspect before retrying');};
 const receipt=path.join(output,'code-publication-status.json');
 // Current provider metadata supplies the cap. A newest-first release page must
 // reach yesterday; otherwise today's count is incomplete and maintenance is refused.

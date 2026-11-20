@@ -1,3 +1,4 @@
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment -- synthetic localhost-only harness (window test hooks, partial users); typing it is tracked as follow-up
 // @ts-nocheck — synthetic localhost fixture; no business data or live requests.
 import{useState} from 'react';
 import {createRoot} from 'react-dom/client';

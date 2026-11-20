@@ -24,7 +24,7 @@ await new Promise(r=>setTimeout(r,90000));
 const verifyIndependentBackup=prepared.version==='0.25.0'?async backup=>{const vars=await checkProject(),{downloadAndVerifyPredeployBackup}=await import('./lib/liara-independent-predeploy-backup.mjs');return downloadAndVerifyPredeployBackup({backup,remote,encryptionKey:vars.get('BPA_BACKUP_ENCRYPTION_KEY'),directory:path.join(output,'independent-resume')});}:undefined;
 const migrations=await resumePreparedRelease({intent,verifyIndependentBackup,version:prepared.version==='0.25.0'?prepared.version:undefined,remote,log,assertMaintenance:async()=>{await checkProject();await probe(503);},saveProof:async proof=>{await fs.mkdir(output,{recursive:true});await fs.writeFile(path.join(output,'code-resume-backup.json'),JSON.stringify(proof,null,2),{mode:0o600});},enable:async result=>{await fs.writeFile(path.join(output,'code-release-migrations.json'),JSON.stringify({...result,resumed:true,at:new Date().toISOString()},null,2));await setEnabled('1');}});
 let activeConfirmed=false;
-for(let n=0;n<45;n++){try{await probe(401);activeConfirmed=true;break;}catch{}await new Promise(r=>setTimeout(r,2000));}
+for(let n=0;n<45;n++){try{await probe(401);activeConfirmed=true;break;}catch{ /* best-effort: failure is intentionally ignored */ }await new Promise(r=>setTimeout(r,2000));}
 if(!activeConfirmed)throw Error('Production enable transition unconfirmed; inspect before retrying');
 await fs.writeFile(path.join(output,'code-publication-status.json'),JSON.stringify({version:migrations.version,commit:migrations.commit,intent,active:true,codeOnly:true,resumed:true,backup:migrations.backup,at:new Date().toISOString()},null,2));
 log({version:migrations.version,commit:migrations.commit,intent,active:true,resumed:true});

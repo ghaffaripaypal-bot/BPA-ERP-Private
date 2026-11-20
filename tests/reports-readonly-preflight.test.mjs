@@ -9,7 +9,7 @@ import {execFileSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {createIntent,releasePaths,snapshotStage} from '../scripts/lib/liara-release-intent.mjs';
 let preflight={};
-try { preflight=await import('../scripts/lib/reports-readonly-preflight.mjs'); } catch {}
+try { preflight=await import('../scripts/lib/reports-readonly-preflight.mjs'); } catch { /* best-effort: failure is intentionally ignored */ }
 
 // Break caught: transport errors and host exceptions disappear behind a generic catch.
 test('controlled transport failures retain a typed stage and disclose no raw error',async()=>{
@@ -142,7 +142,7 @@ test('complete controlled staging returns fresh bound readonly proof and saves i
 });
 
 test('source drift and candidate binding drift fail before transport initialization',async()=>{
- for(const beforeRun of [async({source})=>fs.writeFile(source,'changed'),async({repositoryRoot,evidence,files})=>{files['publication-active.json'].binding.runId='foreign';await fs.writeFile(path.join(evidence,'publication-active.json'),JSON.stringify(files['publication-active.json']));}]){
+ for(const beforeRun of [async({source})=>fs.writeFile(source,'changed'),async({evidence,files})=>{files['publication-active.json'].binding.runId='foreign';await fs.writeFile(path.join(evidence,'publication-active.json'),JSON.stringify(files['publication-active.json']));}]){
   await withFixture(async({repositoryRoot,evidence,loadRemote,counts})=>{
    await assert.rejects(()=>runPreflight({repositoryRoot,evidenceDirectory:evidence,loadRemote}),e=>['source-contract','candidate-binding'].includes(e.stage));
    assert.deepEqual(counts(),{commands:0,loaded:0});
@@ -246,7 +246,7 @@ test('substituting any untracked collector bytes fails before transport even whe
 
 test('a matching source hash cannot substitute a modified or untracked source for pinned HEAD',async()=>{
  for(const name of ['audited.mjs','untracked.mjs']){
-  await withFixture(async({repositoryRoot,evidence,source,loadRemote,counts})=>{
+  await withFixture(async({repositoryRoot,evidence,loadRemote,counts})=>{
    const {digest}=await import('../scripts/lib/reports-read-safety.mjs'),file=path.join(evidence,'live-ddl-preflight-contract.json'),contract=JSON.parse(await fs.readFile(file,'utf8'));
    await fs.writeFile(path.join(repositoryRoot,name),'modified-source');contract.sourceFiles[name]=digest('modified-source');await fs.writeFile(file,JSON.stringify(contract));
    await assert.rejects(()=>runPreflight({repositoryRoot,evidenceDirectory:evidence,loadRemote}),e=>e.stage==='source-contract');

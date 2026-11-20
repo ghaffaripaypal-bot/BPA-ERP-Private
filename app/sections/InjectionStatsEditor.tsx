@@ -19,7 +19,7 @@ export function InjectionStatsEditor({record,userId,canEdit,onSaved,DatePicker}:
  useEffect(()=>{if(open&&!draftActions.hydrating&&!draftActions.hasDraft)setCounts({totalCount:Number(record.totalCount),acceptedCount:Number(record.acceptedCount),scrapCount:Number(record.scrapCount)});},[open,record,draftActions.hydrating]);
  const formRef=useRef<HTMLFormElement>(null),busy=useRef(false);busy.current=saving;
  useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),open?1000:30000);return()=>clearInterval(timer);},[open]);
- let injectionDetails:any={};try{injectionDetails=JSON.parse(record.operationDetails||'{}').injection||{};}catch{}
+ let injectionDetails:any={};try{injectionDetails=JSON.parse(record.operationDetails||'{}').injection||{};}catch{ /* best-effort: failure is intentionally ignored */ }
  const window=injectionStatsEditWindow({id:userId},record,now),allowed=canEdit&&window.allowed;
  useEffect(()=>{
   if(!open)return;const previous=document.activeElement as HTMLElement|null,overflow=document.body.style.overflow;document.body.style.overflow='hidden';formRef.current?.querySelector<HTMLElement>('h2')?.focus();

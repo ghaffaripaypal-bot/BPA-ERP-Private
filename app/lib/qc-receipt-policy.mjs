@@ -59,9 +59,9 @@ export async function readQcGracePolicy(d1,now=new Date()){
  * @param {D1Database} d1 @param {string} itemName @param {string} lotNumber
  * @returns {Promise<D1PreparedStatement>}
  */
-export async function qcStockMovementGuard(d1,itemName,lotNumber){return d1.prepare('SELECT 1 AS qc_informational');}
+export async function qcStockMovementGuard(d1,_itemName,_lotNumber){return d1.prepare('SELECT 1 AS qc_informational');}
 /** @param {D1Database} d1 @param {string} itemName @param {string} lotNumber */
-export async function qcPendingTransferGuard(d1,itemName,lotNumber){return d1.prepare('SELECT 1 AS qc_informational');}
+export async function qcPendingTransferGuard(d1,_itemName,_lotNumber){return d1.prepare('SELECT 1 AS qc_informational');}
 export function qcMovementErrorResponse(error){
  if(error instanceof Error&&/malformed JSON/i.test(error.message))return Response.json({error:'وضعیت سند یا موجودی هم‌زمان تغییر کرده است؛ تازه‌سازی کنید. عملیات تکراری ثبت نشد.'},{status:409});
  return null;

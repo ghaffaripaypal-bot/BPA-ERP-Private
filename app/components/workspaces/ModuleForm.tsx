@@ -147,7 +147,7 @@ export function ModuleForm({
   useEffect(() => { try {
     setDraftAvailable(Boolean(localStorage.getItem(moduleDraftKey)));
     setPreviousManualDraft(operationalOnly&&Boolean(localStorage.getItem(previousModuleDraftKey)));
-  } catch {} }, [moduleDraftKey,operationalOnly,previousModuleDraftKey]);
+  } catch { /* best-effort: failure is intentionally ignored */ } }, [moduleDraftKey,operationalOnly,previousModuleDraftKey]);
   const [inventoryPreview, setInventoryPreview] = useState<{ key: string; inputs: Array<{ name: string; unit?: string; requiredQty: number; availableQty: number; shortage: number; reusable: boolean }>; output: string; outputQty: number; destination: string; issues: string[] } | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const previewKey = JSON.stringify({ productName, moduleName: module, totalCount: total, healthyCount: healthy, wasteRows });
@@ -491,7 +491,7 @@ export function ModuleForm({
         error?: string;
       };
       if (!response.ok) throw new Error(data.error || "ثبت فرم انجام نشد.");
-      try { localStorage.removeItem(moduleDraftKey); setDraftAvailable(false); } catch {}
+      try { localStorage.removeItem(moduleDraftKey); setDraftAvailable(false); } catch { /* best-effort: failure is intentionally ignored */ }
       markFormCommitted(draftForm.current);markFormSaved(draftForm.current);
       setSavedId(data.record?.id || "ثبت جدید");
       setSavedConsumption(data.record?.consumption);
@@ -585,10 +585,10 @@ export function ModuleForm({
           <OperationRecovery endpoint="/api/module-records" userId={currentUser.id} onResolved={async(result)=>{
             setError("");
             if(result.status==="committed"){
-              try { localStorage.removeItem(moduleDraftKey);setDraftAvailable(false); } catch {}
+              try { localStorage.removeItem(moduleDraftKey);setDraftAvailable(false); } catch { /* best-effort: failure is intentionally ignored */ }
               setTotal(0);setHealthy(0);setRepairRequired(0);setRepairedCorrected(0);setWashing(0);setPreviousModuleReturn(0);setReturnRows([]);setWasteRows([]);
             }
-            if(result.status==="committed"){markFormCommitted(draftForm.current);setSavedId("ثبت بازیابی‌شده");setSavedConsumption(undefined);try{const response=await fetch("/api/module-records"),data=await response.json();if(response.ok)setSavedConsumption(data.records?.find((record:ModuleRecord)=>record.id===result.documentId)?.consumption);}catch{}setRefreshWarning(await refreshCommittedRecord(onSaved));}
+            if(result.status==="committed"){markFormCommitted(draftForm.current);setSavedId("ثبت بازیابی‌شده");setSavedConsumption(undefined);try{const response=await fetch("/api/module-records"),data=await response.json();if(response.ok)setSavedConsumption(data.records?.find((record:ModuleRecord)=>record.id===result.documentId)?.consumption);}catch{ /* best-effort: failure is intentionally ignored */ }setRefreshWarning(await refreshCommittedRecord(onSaved));}
             else await onSaved();
           }} />
           {savedId&&<div className="module-save-receipt" role="status"><strong>فرم ثبت شد · {savedId}</strong>{statisticsOnly&&(savedConsumption!==undefined?<ProductionConsumptionStatus record={{consumption:savedConsumption}}/>:<p>وضعیت مصرف را از رسید موجود در سوابق بررسی کنید.</p>)}{refreshWarning&&<p>{refreshWarning}</p>}</div>}

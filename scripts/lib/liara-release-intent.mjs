@@ -198,7 +198,7 @@ async function preserve0250({intent,id,receipts,database,applyMigrations,directo
   const again=await verifyRuntime(intent,{directory,environment});if(!again.matched)fail('RUNTIME');
   postconditions(database);
   database.exec('COMMIT');active=false;return {...result,preservingRows:true};
- }catch(error){if(active)try{database.exec('ROLLBACK');}catch{}throw error;}
+ }catch(error){if(active)try{database.exec('ROLLBACK');}catch{ /* best-effort: failure is intentionally ignored */ }throw error;}
  finally{reference?.close();}
 }
 async function finalize025Release({intent,id,database,applyMigrations,backup=intent.backup,directory='/app',receipts='/app/data/maintenance/release-receipts',environment=process.env}){

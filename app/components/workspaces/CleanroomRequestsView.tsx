@@ -62,10 +62,7 @@ function RequestDraftValues({request,onDelivery,onReasons,onCancellation,childre
 }
 export function CleanroomRequestsView({
   currentUser,
-  products,
-  revisions,
   bomLines,
-  orders,
   cleanroomStock,
   requests,
   history,
@@ -150,17 +147,13 @@ export function CleanroomRequestsView({
   const [saving, setSaving] = useState(false);
   const [error, setError, diagnosticReference] = useDiagnosticError();
   const [message, setMessage] = useState("");
-  const [productId, setProductId] = useDraftState("cleanroom:request:new","productId","");
-  const [selectedModule, setSelectedModule] = useDraftState("cleanroom:request:new","module","");
+  const [productId, ] = useDraftState("cleanroom:request:new","productId","");
   const [printRequest, setPrintRequest] = useState<CleanroomMaterialRequest | null>(null);
   // Cleanroom requests are intentionally inventory-first: the requester chooses
   // from the complete live Cleanroom stock list. Product/module filtering belongs
   // to production planning and must not hide valid warehouse items here.
   const selectableStock = cleanroomStock;
-  const changeRequestContext = () => {
-    setRequestRows([{ id: "row-1", inventoryItemId: "" }]);
-    setNextRowNumber(2);
-  };
+  
   const cleanroomItems = cleanroomStock;
   const hasCompleteRequestRows =
     requestRows.length > 0 &&

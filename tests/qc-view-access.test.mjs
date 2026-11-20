@@ -24,9 +24,9 @@ async function fixture(view=1){
  mocks['../../lib/qc-receipt-policy.mjs']=receiptPolicies;
  const routes={};
  for(const name of ['qc-inspections','qc-trace-forms','qc-product-reports','qc-incoming-policies']){
-  const source=await readFile(new URL(`../app/api/${name}/route.ts`,import.meta.url),'utf8'),module={exports:{}};
+  const source=await readFile(new URL(`../app/api/${name}/route.ts`,import.meta.url),'utf8'),mod={exports:{}};
   const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
-  vm.runInNewContext(code,{module,exports:module.exports,require:key=>{if(!(key in mocks))throw Error('Unexpected import '+key);return mocks[key];},crypto,TextEncoder,Uint8Array,Request,Response,Headers,URL,Date,Error,console:{error(){}}});routes[name]=module.exports;
+  vm.runInNewContext(code,{module:mod,exports:mod.exports,require:key=>{if(!(key in mocks))throw Error('Unexpected import '+key);return mocks[key];},crypto,TextEncoder,Uint8Array,Request,Response,Headers,URL,Date,Error,console:{error(){}}});routes[name]=mod.exports;
  }
  return {routes,user,counts:()=>({reads,writes})};
 }

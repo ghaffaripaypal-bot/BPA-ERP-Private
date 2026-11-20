@@ -547,12 +547,8 @@ export function TransfersView({
             <tbody>
               {filteredTransfers.length ? (
                 displayedTransfers.map((transfer) => {
-                  const source = warehouses.find(
-                    (warehouse) => warehouse.id === transfer.sourceWarehouseId,
-                  );
-                  const target = warehouses.find(
-                    (warehouse) => warehouse.id === transfer.targetWarehouseId,
-                  );
+                  
+                  
                   const canDispatch =
                     permissions.recordWarehouseIds.includes(transfer.sourceWarehouseId);
                   const canReceive =

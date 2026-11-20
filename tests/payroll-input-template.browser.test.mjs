@@ -7,7 +7,7 @@ import XLSX from 'xlsx-js-style';
 import {startPushFixtureServer} from './fixtures/push-vite-server.mjs';
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright').catch(()=>import(pathToFileURL(join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs')).href));
 const fileInput=columns=>{const workbook=XLSX.utils.book_new();XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([columns.map(c=>c[0]),columns.map(c=>c[1])]),'مهر');return{name:'حقوق خارجی 1405.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:XLSX.write(workbook,{type:'buffer',bookType:'xlsx'})};};
-const columns=[['نام و نام خانوادگی','شخص ساختگی'],['شماره پرسنلی','MAP97'],['روزهای کارکرد',30],['حقوق دریافتی (ریال)',999],['حقوق پایه (ریال)',20000000],['مبلغ اضافه‌کار (ریال)',1000000],['مبلغ کسرکار (ریال)',100000],['مالیات (ریال)',300000],['کسر بیمه تکمیلی (ریال)',200000],['پاداش تشویقی (ریال)',400000],['ساعات اضافه کاری',95/60]];
+
 test('complete downloadable input template binary roundtrip and absent fields at desktop/mobile',{timeout:180000},async()=>{
  const server=await startPushFixtureServer({dependencyEntries:['react','react-dom/client','react/jsx-runtime','xlsx-js-style','qrcode']}),browser=await chromium.launch({channel:'msedge',headless:true});
  try{

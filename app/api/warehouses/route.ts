@@ -339,7 +339,7 @@ async function readData(d1: D1Database, user?: AuthUser) {
     const reservedQty = (reservations.results as Array<Record<string, unknown>>).filter((reservation) => (!allowedWarehouseIds || allowedWarehouseIds.has(String(reservation.warehouseId))) && (reservation.catalogItemId === row.id || reservation.itemName === row.name)).reduce((sum, reservation) => sum + Number(reservation.reservedQty || 0), 0);
     const onHandQty = related.reduce((sum, item) => sum + Number(item.currentQty || 0), 0);
     const warehouseBalances=[...new Set(related.map(item=>String(item.warehouseId)))].map(warehouseId=>{
-      const own=related.filter(item=>item.warehouseId===warehouseId);
+      
       const reserved=(reservations.results as Array<Record<string,unknown>>).filter(r=>r.warehouseId===warehouseId&&(r.catalogItemId?r.catalogItemId===row.id:r.itemName===row.name)).reduce((sum,r)=>sum+Number(r.reservedQty||0),0);
       return {warehouseId,reservedQty:reserved};
     });

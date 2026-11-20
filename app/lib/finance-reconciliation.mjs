@@ -1,6 +1,6 @@
 export function normalizeFinanceDate(value) {
   const text = String(value ?? '').replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).trim();
-  const match = text.match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?$/);
+  const match = text.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?$/);
   if (!match || +match[2] < 1 || +match[2] > 12 || +match[3] < 1 || +match[3] > 31) throw new Error('تاریخ صورت‌حساب باید به شکل سال/ماه/روز و هم‌تقویم با ثبت سیستم باشد.');
   return `${match[1]}/${match[2].padStart(2,'0')}/${match[3].padStart(2,'0')}`;
 }

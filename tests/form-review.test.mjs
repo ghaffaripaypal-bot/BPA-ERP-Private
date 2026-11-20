@@ -73,8 +73,8 @@ test('a failed refresh after a committed receipt never retries or reports a fail
 
 const source=readFileSync(new URL('../app/components/FormReview.tsx',import.meta.url),'utf8');
 const output=ts.transpileModule(source,{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
-const module={exports:{}};new Function('require','module','exports',output)(createRequire(import.meta.url),module,module.exports);
-const {FormReview,focusReviewTarget}=module.exports;
+const mod={exports:{}};new Function('require','module','exports',output)(createRequire(import.meta.url),mod,mod.exports);
+const {FormReview,focusReviewTarget}=mod.exports;
 test('review markup provides named guidance and non-submit controls, without promising server acceptance',()=>{
   const html=renderToStaticMarkup(React.createElement(FormReview,{issues:[{target:'qc-totals',message:'جمع نمونه‌ها را اصلاح کنید.'}],formRef:{current:null},busy:true}));
   assert.match(html,/aria-label="راهنمای تکمیل فرم"/);assert.match(html,/type="button"/);assert.match(html,/disabled=""/);assert.match(html,/جمع نمونه/);

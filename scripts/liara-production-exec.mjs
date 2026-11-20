@@ -30,7 +30,7 @@ await new Promise((resolve,reject)=>{
  ws.on('message',data=>{
   length+=data.length;if(length>limit){ws.terminate();reject(Error('Production exec output exceeded private limit'));return;}
   chunks.push(Buffer.from(data));const captured=Buffer.concat(chunks).toString();const match=captured.match(/BPA_PRODUCTION_RESULT (\{[^\r\n]+\})[\r\n]/);
-  if(match){try{JSON.parse(match[1]);ws.close();}catch{}}else if(/BPA_FAILURE [^\r\n]+[\r\n]/.test(captured))ws.close();
+  if(match){try{JSON.parse(match[1]);ws.close();}catch{ /* best-effort: failure is intentionally ignored */ }}else if(/BPA_FAILURE [^\r\n]+[\r\n]/.test(captured))ws.close();
  });
  ws.on('error',()=>{clearTimeout(timer);reject(Error('Liara production exec transport failed'));});
  ws.on('close',()=>{clearTimeout(timer);resolve();});

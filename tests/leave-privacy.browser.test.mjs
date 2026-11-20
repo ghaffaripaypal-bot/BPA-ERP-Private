@@ -21,7 +21,7 @@ async function open(browser,width,query){
    const file=path.resolve(pathname.slice(1));
    if(file.startsWith(path.resolve('app')+path.sep)&&/\.(?:tsx?|mjs|css)$/.test(file)&&existsSync(file))return '/app/'+path.relative(path.resolve('app'),file).split(path.sep).join('/');
    for(const route of ['/api/payroll','/api/personnel-summary','/api/master-definitions'])if(pathname===route||pathname.startsWith(route+'/'))return route+(pathname===route?'':'/[redacted]');
-  }catch{}
+  }catch{ /* best-effort: failure is intentionally ignored */ }
   return '[redacted]';
  };
  const number=value=>Number.isInteger(value)&&value>=0&&value<=10000000?value:null;
@@ -51,7 +51,7 @@ async function open(browser,width,query){
     new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Diagnostic DOM unavailable')),2000);}),
    ]);
    documentState={readyState:['loading','interactive','complete'].includes(observed?.readyState)?observed.readyState:null,rootCount:number(observed?.rootCount),payrollCount:number(observed?.payrollCount),errorOverlay:typeof observed?.errorOverlay==='boolean'?observed.errorOverlay:null};
-  }catch{}finally{clearTimeout(timer);}
+  }catch{ /* best-effort: failure is intentionally ignored */ }finally{clearTimeout(timer);}
   try{
    const directory=path.resolve(process.env.BPA_BROWSER_ARTIFACT_ROOT||output);
    if(!directory.startsWith(path.resolve('output')+path.sep))throw new Error('Evidence must stay in output');

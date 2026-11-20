@@ -1,3 +1,4 @@
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment -- synthetic localhost-only harness (window test hooks, partial users); typing it is tracked as follow-up
 // @ts-nocheck -- synthetic localhost-only fixture; never accesses the live ERP.
 import {useState} from 'react';
 import {PurchaseReceiptEditor} from '../app/components/purchase-receipt';

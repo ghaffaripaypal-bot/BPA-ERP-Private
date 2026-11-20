@@ -1150,16 +1150,9 @@ test("uses an inline searchable central warehouse item picker on mobile", async 
 // Preserve master-only regression cases during release integration.
 {
 const { default: assert } = await import("node:assert/strict");
-const { readFile, readdir } = await import("node:fs/promises");
+const { readFile } = await import("node:fs/promises");
 const { default: test } = await import("node:test");
-async function render() {
-  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
-  workerUrl.searchParams.set("test", `${process.pid}-${Date.now()}`);
-  const { default: worker } = await import(workerUrl.href);
-  return worker.fetch(new Request("http://localhost/", { headers: { accept: "text/html" } }), {
-    ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) },
-  }, { waitUntil() {}, passThroughOnException() {} });
-}
+
 test("uses product-specific QC templates to gate warehouse receipt", async () => {
   const [page, qcRoute, qualityRoute, schema, migration, incomingSeedFile] = await Promise.all([
     readAppPageSource(),

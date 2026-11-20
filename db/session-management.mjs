@@ -6,6 +6,7 @@ export const sessionCookieId=request=>(request.headers.get('cookie')||'').split(
 const managementId=(id,userId)=>digest('bpa:session-management:v1:'+userId+':'+id);
 
 export function sessionRequestMetadata(request){
+ // eslint-disable-next-line no-control-regex -- the pattern deliberately matches control characters
  const ua=String(request?.headers.get('user-agent')||'').replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g,'').slice(0,512);
  const platform=String(request?.headers.get('sec-ch-ua-platform')||'').replaceAll('"','');
  const device=/iPad|Macintosh.*Mobile/i.test(ua)?'تبلت iPad':/iPhone/i.test(ua)?'گوشی iPhone':/Android/i.test(ua)||platform==='Android'?'دستگاه Android':/Windows/i.test(ua)||platform==='Windows'?'رایانه ویندوز':/Macintosh|Mac OS X/i.test(ua)||platform==='macOS'?'رایانه Mac':/Linux/i.test(ua)||platform==='Linux'?'رایانه Linux':'';

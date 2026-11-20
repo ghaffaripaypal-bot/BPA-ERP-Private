@@ -1,3 +1,4 @@
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment -- synthetic localhost-only harness (window test hooks, partial users); typing it is tracked as follow-up
 // @ts-nocheck -- isolated synthetic transport; no original database/SMS calls.
 import {createRoot} from 'react-dom/client';import {useState} from 'react';import {PurchaseCleanroomCustody} from '../../app/components/PurchaseCleanroomCustody';import {PurchaseReceiptEditor} from '../../app/components/purchase-receipt';import '../../app/globals.css';import '../../app/release-theme.css';
 if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');

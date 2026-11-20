@@ -6,7 +6,7 @@ import path from 'node:path';
 import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import * as crypto from 'node:crypto';
-import {createIntent,digestText,releasePaths,requiredMigrations,finalizeRelease,finalizeIntentScript,persistIntent,build0250FinalizerModule} from '../scripts/lib/liara-release-intent.mjs';
+import {createIntent,digestText,releasePaths,finalizeRelease,finalizeIntentScript,persistIntent,build0250FinalizerModule} from '../scripts/lib/liara-release-intent.mjs';
 import {applyPublisherReleaseMigrations,releaseMigrations} from '../deployment/node-host/release-migrations.mjs';
 const migrationSource=new Map(releaseMigrations.map(m=>[m.file,m.source||m.file]));
 import {liaraMaintenanceCommand} from '../scripts/lib/liara-maintenance-command.mjs';

@@ -7,11 +7,11 @@ import { createServer } from 'vite';
 import { createPusherFixture } from './pusher-api-fixture.mjs';
 
 async function localPlaywright() {
-  try { return await import('playwright'); } catch {}
+  try { return await import('playwright'); } catch { /* best-effort: failure is intentionally ignored */ }
   const cache = path.join(process.env.LOCALAPPDATA || '', 'npm-cache', '_npx');
   for (const folder of await readdir(cache).catch(() => [])) {
     const candidate = path.join(cache, folder, 'node_modules', 'playwright', 'index.mjs');
-    try { await access(candidate); return await import(pathToFileURL(candidate).href); } catch {}
+    try { await access(candidate); return await import(pathToFileURL(candidate).href); } catch { /* best-effort: failure is intentionally ignored */ }
   }
   return null;
 }

@@ -44,6 +44,14 @@ const eslintConfig = defineConfig([
       "react-hooks/set-state-in-effect": "off",
       // React Compiler در این پروژه فعال نیست و این قانون برای memoهای دستی فعلی اخطار کاذب می‌دهد.
       "react-hooks/preserve-manual-memoization": "off",
+      // Project convention: a leading underscore marks an intentionally unused binding; rest siblings exist only to omit keys.
+      "@typescript-eslint/no-unused-vars": ["error", {
+        argsIgnorePattern: "^_",
+        varsIgnorePattern: "^_",
+        caughtErrorsIgnorePattern: "^_",
+        destructuredArrayIgnorePattern: "^_",
+        ignoreRestSiblings: true,
+      }],
     },
   },
 ]);

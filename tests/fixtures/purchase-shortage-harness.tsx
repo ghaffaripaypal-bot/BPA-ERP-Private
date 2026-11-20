@@ -1,3 +1,4 @@
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment -- synthetic localhost-only harness (window test hooks, partial users); typing it is tracked as follow-up
 // @ts-nocheck localhost-only isolated synthetic fixture.
 import {allocatePurchaseCoverage} from '../../app/lib/purchase-shortage-coverage.mjs';
 import{useState} from 'react';import{createRoot}from'react-dom/client';import{ProductionSupplyPanel}from'../../app/components/ProductionSupplyPanel';import {PurchaseView} from '../../app/components/workspaces/PurchaseView';import'../../app/globals.css';import'../../app/release-theme.css';import'../../app/appearance.css';

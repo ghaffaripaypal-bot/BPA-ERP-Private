@@ -23,7 +23,7 @@ function fence(db,personnelId,raw){return db.prepare(`SELECT CASE WHEN (${snapsh
 function units(row){if(row.leaveType==='hourly'){if(!Number.isSafeInteger(row.minutes)||row.minutes<0)fail('مصرف مرخصی ثبت‌شده معتبر نیست؛ داده باید بررسی شود.',409);return [{date:row.leaveDate,minutes:row.minutes}];}let dates;try{dates=JSON.parse(row.coveredDates||'[]');}catch{dates=[];}if(!Array.isArray(dates)||!dates.length)dates=[row.leaveDate];return [...new Set(dates)].map(date=>({date,minutes:540}));}
 function consumed(rows,policy,excludeId=''){return rows.filter(r=>r.id!==excludeId&&r.status==='registered'&&r.leaveCategory==='annual').reduce((sum,row)=>{
   if(row.leaveType==='hourly'&&row.leaveDate<=policy.effectiveFrom)return sum;
-  let portions=null;if(row.knownBasis===1){try{portions=JSON.parse(row.portions);}catch{}}
+  let portions=null;if(row.knownBasis===1){try{portions=JSON.parse(row.portions);}catch{ /* best-effort: failure is intentionally ignored */ }}
   return sum+(Array.isArray(portions)?portions.filter(p=>p.date>policy.effectiveFrom).reduce((s,p)=>s+p.annualMinutes,0):units(row).filter(p=>p.date>policy.effectiveFrom).reduce((s,p)=>s+p.minutes,0));
 },0);}
 function summary(personnelId,s){if(!s.policy)return{personnelId,known:false,revision:0,effectiveFrom:null,openingMinutes:null,annualMinutes:null,carryMinutes:null,consumedMinutes:null,availableMinutes:null,dayMinutes:540};const used=consumed(s.rows,s.policy);return{personnelId,known:true,...s.policy,consumedMinutes:used,availableMinutes:s.policy.openingMinutes+s.policy.annualMinutes+s.policy.carryMinutes-used,dayMinutes:540};}

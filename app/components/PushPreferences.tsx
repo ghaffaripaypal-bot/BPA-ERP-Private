@@ -33,16 +33,16 @@ export function PushProvider({userId,children,onOpenSettings}:{userId:string;chi
   void (async()=>{
    const data=await requestPushSettings<Settings>();if(!valid())return;setSettings(data);
    if(!capable||!data.configured)return;
-   let known='',owner='';try{known=localStorage.getItem(deviceKey)||'';owner=localStorage.getItem('bpa:push:owner')||'';}catch{}
+   let known='',owner='';try{known=localStorage.getItem(deviceKey)||'';owner=localStorage.getItem('bpa:push:owner')||'';}catch{ /* best-effort: failure is intentionally ignored */ }
    const registration=await pushWait(navigator.serviceWorker.getRegistration('/'));if(!valid())return;
    const subscription=registration?await pushWait(registration.pushManager.getSubscription()):null;if(!valid())return;
    // An unproven/other owner must opt in again. Never move their endpoint silently.
-   if(subscription&&owner!==userId){await pushWait(subscription.unsubscribe());if(!valid())return;known='';try{localStorage.removeItem(deviceKey);localStorage.removeItem('bpa:push:owner');}catch{}}
+   if(subscription&&owner!==userId){await pushWait(subscription.unsubscribe());if(!valid())return;known='';try{localStorage.removeItem(deviceKey);localStorage.removeItem('bpa:push:owner');}catch{ /* best-effort: failure is intentionally ignored */ }}
    else if(subscription&&Notification.permission==='granted'&&data.devices.length>0&&(!known||data.devices.some(device=>device.id===known))){
     await pushWait(registration!.update());if(!valid())return;
     const recovered=await post({action:'subscribe',subscription:subscription.toJSON(),label:navigator.userAgent.includes('Edg/')?'Edge':'مرورگر'});if(!valid())return;rememberDevice(recovered);
    }
-   let offered=false;try{offered=!!localStorage.getItem(offerKey);}catch{}
+   let offered=false;try{offered=!!localStorage.getItem(offerKey);}catch{ /* best-effort: failure is intentionally ignored */ }
    if(!offered&&Notification.permission==='default')setInvite(true);
   })().catch(e=>{if(valid())setError(e instanceof Error?e.message:'دریافت تنظیم اعلان انجام نشد.');}).finally(()=>{if(valid())setLoading(false);});
   return()=>{cancelled=true;active.current=false;};
@@ -61,7 +61,7 @@ export function PushProvider({userId,children,onOpenSettings}:{userId:string;chi
   const registration=await pushWait(navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'none'}));if(!current())return;
   await pushWait(navigator.serviceWorker.ready);if(!current())return;
   let subscription=await pushWait(registration.pushManager.getSubscription());if(!current())return;
-  let owner='';try{owner=localStorage.getItem('bpa:push:owner')||'';}catch{}
+  let owner='';try{owner=localStorage.getItem('bpa:push:owner')||'';}catch{ /* best-effort: failure is intentionally ignored */ }
   if(subscription&&owner!==userId){await pushWait(subscription.unsubscribe());subscription=null;if(!current())return;}
   const created=!subscription;
   if(!subscription){
@@ -80,7 +80,7 @@ export function PushProvider({userId,children,onOpenSettings}:{userId:string;chi
  });
  const revoke=(all=false)=>run(async()=>{
   const data=await post({action:'revoke',...(all?{all:true}:{id:deviceId})});if(!current())return;
-  setSettings(data);setDeviceId('');try{localStorage.removeItem(deviceKey);}catch{}
+  setSettings(data);setDeviceId('');try{localStorage.removeItem(deviceKey);}catch{ /* best-effort: failure is intentionally ignored */ }
   const registration=await pushWait(navigator.serviceWorker.getRegistration('/'));if(!current())return;
   const subscription=registration?await pushWait(registration.pushManager.getSubscription()):null;if(!current())return;
   if(subscription)await pushWait(subscription.unsubscribe());if(current())setMessage(all?'اعلان همهٔ دستگاه‌ها خاموش شد.':'اعلان این دستگاه خاموش شد.');

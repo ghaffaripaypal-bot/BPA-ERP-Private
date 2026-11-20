@@ -5,7 +5,6 @@ import {BOM_OWNER_ID,revisionIsUsed,assertEditableBomRevision} from '../../lib/b
 import {bomReadiness} from '../../lib/definition-readiness.mjs';
 import {safeBomAmount} from '../../lib/bom-amount.mjs';
 import {verifiedEl009Source} from '../../lib/el009-provenance.mjs';
-import { getD1 } from "../../../db";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { writeAudit } from "../../../db/audit";
 import { requireRolePermission, requireSessionUser } from "../../../db/auth";
@@ -95,12 +94,6 @@ async function bootstrapAdditionalProductBoms(d1: D1Database) {
 
 const asText = (payload: Record<string, unknown>, key: string) => String(payload[key] ?? "").trim();
 
-const positiveBomQuantityPattern = /^(?:[0-9]+(?:\.[0-9]+)?)(?:\/[0-9]+(?:\.[0-9]+)?)?$/;
-
-function isPositiveBomQuantity(value: string) {
-  if (!positiveBomQuantityPattern.test(value)) return false;
-  return value.split("/").every((part) => Number.isFinite(Number(part)) && Number(part) > 0);
-}
 
 type CanonicalCatalogItem = { id: string; code: string; name: string; baseUnit: string };
 
@@ -140,70 +133,6 @@ async function assertNoDuplicateBomLine(d1: D1Database, params: { bomRevisionId:
   if (duplicate) throw new Error("این قلم با همین گروه قبلاً در BOM ثبت شده است؛ ردیف موجود را ویرایش کنید.");
 }
 
-async function ensureSchema() {
-  const d1 = getD1();
-  await d1.batch([
-    d1.prepare("CREATE TABLE IF NOT EXISTS products (id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, family TEXT NOT NULL DEFAULT 'تروکار', variant TEXT NOT NULL DEFAULT '', bom_status TEXT NOT NULL DEFAULT 'ready', is_active INTEGER NOT NULL DEFAULT 1, created_by_user_id TEXT NOT NULL DEFAULT 'system', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"),
-    d1.prepare("CREATE TABLE IF NOT EXISTS bom_revisions (id TEXT PRIMARY KEY NOT NULL, product_id TEXT NOT NULL, revision_no INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'active', bom_name TEXT NOT NULL DEFAULT '', source_name TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', created_by_user_id TEXT NOT NULL DEFAULT 'system', created_by_name TEXT NOT NULL DEFAULT 'سیستم', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"),
-    d1.prepare("CREATE TABLE IF NOT EXISTS bom_lines (id TEXT PRIMARY KEY NOT NULL, bom_revision_id TEXT NOT NULL, section TEXT NOT NULL DEFAULT '', item_name TEXT NOT NULL, item_code TEXT NOT NULL DEFAULT '', catalog_item_id TEXT NOT NULL DEFAULT '', quantity TEXT NOT NULL DEFAULT '', unit TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '')"),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_bom_revisions_product_revision ON bom_revisions(product_id, revision_no DESC)"),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_bom_lines_revision ON bom_lines(bom_revision_id)"),
-    d1.prepare("CREATE TABLE IF NOT EXISTS bom_revision_display_labels(bom_revision_id TEXT PRIMARY KEY NOT NULL REFERENCES bom_revisions(id) ON DELETE CASCADE,display_name TEXT NOT NULL,display_notes TEXT NOT NULL DEFAULT '',revision INTEGER NOT NULL CHECK(revision>0),updated_by_user_id TEXT NOT NULL,updated_by_name TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"),
-    d1.prepare(`CREATE TABLE IF NOT EXISTS inventory_catalog (
-      id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL UNIQUE,
-      category TEXT NOT NULL DEFAULT '', base_unit TEXT NOT NULL DEFAULT 'عدد', barcode TEXT NOT NULL DEFAULT '',
-      description TEXT NOT NULL DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1,
-      created_by_user_id TEXT NOT NULL DEFAULT 'system', created_by_name TEXT NOT NULL DEFAULT 'سیستم',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`),
-  ]);
-  const revisionColumns = await d1.prepare("PRAGMA table_info(bom_revisions)").all<{ name: string }>();
-  if (!revisionColumns.results.some((column) => column.name === "bom_name")) {
-    await d1.prepare("ALTER TABLE bom_revisions ADD COLUMN bom_name TEXT NOT NULL DEFAULT ''").run();
-  }
-  const lineColumns = await d1.prepare("PRAGMA table_info(bom_lines)").all<{ name: string }>();
-  if (!lineColumns.results.some((column) => column.name === "catalog_item_id")) {
-    await d1.prepare("ALTER TABLE bom_lines ADD COLUMN catalog_item_id TEXT NOT NULL DEFAULT ''").run();
-  }
-  // Existing source-derived lines remain untouched.  From this version onward,
-  // selecting a central item stores its code/name atomically; this avoids
-  // overwriting authoritative engineering grades during migration.
-  const pdfReplacement = await d1.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='bom_pdf_replacement_runs'").first();
-  // Once the PDF import schema exists, old recipes must never be seeded again,
-  // including an empty/pending database that still needs its product basis.
-  if (pdfReplacement) return d1;
-  const existing = await d1.prepare("SELECT count(*) as total FROM products").first<{ total: number }>();
-  if (!Number(existing?.total)) {
-    for (const source of seedProducts) {
-      const productId = `PRD-${source.code}`;
-      await d1.prepare("INSERT INTO products (id, code, name, family, variant, bom_status, created_by_user_id) VALUES (?, ?, ?, 'تروکار', ?, ?, 'system')").bind(productId, source.code, source.name, source.variant, source.lines ? "ready" : "needs_source").run();
-      if (source.lines) {
-        const revisionId = `BOM-${source.code}-1`;
-        await d1.prepare("INSERT INTO bom_revisions (id, product_id, revision_no, status, source_name, notes) VALUES (?, ?, 1, 'active', ?, 'ورود اولیه از کاردکس‌های ارسالی')").bind(revisionId, productId, source.source || "").run();
-        await d1.batch(source.lines.map(([section, itemName, itemCode, quantity], index) => d1.prepare("INSERT INTO bom_lines (id, bom_revision_id, section, item_name, item_code, quantity, unit) VALUES (?, ?, ?, ?, ?, ?, '')").bind(`LINE-${source.code}-${index + 1}`, revisionId, section, itemName, itemCode, quantity)));
-      }
-    }
-    for (const product of pendingMasterProducts) {
-      await d1.prepare(`INSERT OR IGNORE INTO products
-        (id, code, name, family, variant, bom_status, created_by_user_id)
-        VALUES (?, ?, ?, ?, ?, 'needs_source', 'system')`)
-        .bind(`PRD-${product.code}`, product.code, product.name, product.family, product.variant).run();
-    }
-  }
-  for (const source of additionalProductBoms) {
-    const productId = `PRD-${source.code}`;
-    await d1.prepare(`INSERT OR IGNORE INTO products (id, code, name, family, variant, bom_status, created_by_user_id)
-      VALUES (?, ?, ?, ?, ?, 'ready', 'system')`).bind(productId, source.code, source.name, source.family, source.variant).run();
-    const revisionId = `BOM-${source.code}-1`;
-    await d1.prepare(`INSERT OR IGNORE INTO bom_revisions (id, product_id, revision_no, status, bom_name, source_name, notes)
-      VALUES (?, ?, 1, 'active', 'BOM 1', ?, 'ورود کامل از کاردکس مرجع')`).bind(revisionId, productId, source.source).run();
-    const lineCount = await d1.prepare("SELECT count(*) as total FROM bom_lines WHERE bom_revision_id = ?").bind(revisionId).first<{ total: number }>();
-    if (!Number(lineCount?.total) && !(await revisionIsUsed(d1,revisionId))) await d1.batch(source.lines.map(([section, itemName, itemCode, quantity], index) => d1.prepare("INSERT OR IGNORE INTO bom_lines (id, bom_revision_id, section, item_name, item_code, quantity, unit) VALUES (?, ?, ?, ?, ?, ?, '')").bind(`LINE-${source.code}-${index + 1}`, revisionId, section, itemName, itemCode, quantity)));
-    await d1.prepare("UPDATE products SET bom_status = 'ready' WHERE id = ?").bind(productId).run();
-  }
-  // Central-item links are explicit line edits; never rewrite historic rows during POST.
-  return d1;
-}
 
 async function countProductReferences(d1: D1Database, productName: string) {
   const candidates = ["production_plans", "production_orders", "workflow_records", "qc_inspections"];

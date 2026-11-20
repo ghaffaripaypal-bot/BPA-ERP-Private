@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-let lib={};try{lib=await import('../app/lib/leave-entitlement.mjs');}catch{}
+let lib={};try{lib=await import('../app/lib/leave-entitlement.mjs');}catch{ /* best-effort: failure is intentionally ignored */ }
 function fixture(){const db=new DatabaseSync(':memory:');db.exec(`CREATE TABLE personnel(id TEXT PRIMARY KEY,full_name TEXT);INSERT INTO personnel VALUES('P','آزمایشی');CREATE TABLE personnel_leaves(id TEXT PRIMARY KEY,personnel_id TEXT,leave_category TEXT,leave_type TEXT,leave_date TEXT,covered_dates TEXT DEFAULT '[]',minutes INTEGER DEFAULT 0,status TEXT DEFAULT 'registered');CREATE TABLE audit_events(id TEXT,area TEXT,action TEXT,entity_type TEXT,entity_id TEXT,summary TEXT,before_data TEXT,after_data TEXT,created_by_user_id TEXT,created_by_name TEXT);`);const adapter={prepare(sql){let args=[];return{sql,bind(...values){args=values;return this;},async first(){return db.prepare(sql).get(...args)??null;},async all(){return{results:db.prepare(sql).all(...args)};},async run(){return{meta:{changes:db.prepare(sql).run(...args).changes}};}};},async batch(items){db.exec('BEGIN');try{for(const s of items){if(/^\s*(SELECT|PRAGMA)/i.test(s.sql))await s.all();else await s.run();}db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}}};return{db,adapter};}
 const actor={id:'usr-milad-zamani',displayName:'مدیر آزمون'},basis={personnelId:'P',effectiveFrom:'1405/07/01',openingMinutes:60,annualMinutes:540,carryMinutes:0,expectedRevision:0};
 async function setup(){assert.equal(typeof lib.ensureLeaveEntitlementSchema,'function','new entitlement helper must exist');const f=fixture();await lib.ensureLeaveEntitlementSchema(f.adapter);return f;}

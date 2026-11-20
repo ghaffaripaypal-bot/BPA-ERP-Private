@@ -22,7 +22,7 @@ function searchText(value) {
   .replace(/[\u064B-\u065F\u0670\u0640\u200E\u200F\u202A-\u202E\u2066-\u2069]/g,'')
   .replace(/[\u200C\u200D]/g,' ')
   .replace(/(\d{4})[-/](\d{1,2})(?:[-/](\d{1,2}))?/g,(_,year,month,day)=>year+month.padStart(2,'0')+(day?day.padStart(2,'0'):''))
-  .replace(/[\/\-\u2010-\u2015]/g,'')
+  .replace(/[/\-\u2010-\u2015]/g,'')
   .replace(/\s+/g,' ').trim();
 }
 export function advanceMatchesSearch(advance,person,query,scope='record') {

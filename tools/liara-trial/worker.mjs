@@ -1,3 +1,4 @@
+/* global HTMLRewriter -- Cloudflare Workers runtime global */
 import app from '../../dist/server/index.js';
 
 // This wrapper is bundled only into the isolated Liara trial artifact.

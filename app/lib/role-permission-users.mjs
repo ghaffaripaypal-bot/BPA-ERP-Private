@@ -5,9 +5,6 @@ const actionColumn = {view:'can_view',record:'can_record',edit:'can_edit',approv
 /** SQL expression: the active user has a role or override grant for viewId/action, including the parent view flag. */
 export function hasPermissionSql(userAlias, viewId, action='view') {
   const column = actionColumn[action] || actionColumn.view;
-  const parent = accessParent(viewId);
-  const grant = (source, titleCol, idCol, uid) =>
-    `(SELECT CASE WHEN ${source}.${column}=1 AND ${source}.can_view=1 THEN 1 ELSE 0 END FROM ${idCol} ${source} WHERE ${source}.${titleCol}=${uid} AND ${source}.view_id=?)`;
   // placeholders: override view, role view, parent override, parent role — bound as viewId, viewId, parent, parent
   return `COALESCE(
     (SELECT CASE WHEN o.${column}=1 AND o.can_view=1 THEN 1 ELSE 0 END FROM user_permission_overrides o WHERE o.user_id=${userAlias}.id AND o.view_id=?),
@@ -19,7 +16,7 @@ export function hasPermissionSql(userAlias, viewId, action='view') {
     0)=1`;
 }
 
-export function permissionBind(viewId, action='view') {
+export function permissionBind(viewId, _action='view') {
   const parent = accessParent(viewId);
   return [viewId, viewId, parent, parent];
 }
@@ -32,7 +29,7 @@ export async function usersWithPermission(db, viewId, action='view') {
   return (rows.results || rows).map(row => ({id: row.id, displayName: row.displayName, roleTitle: row.roleTitle}));
 }
 
-export function insertNoticeForPermission(db, {dedupePrefix, title, detail, targetView, viewId, action='view', idFactory, userIdColumn='user_id'}) {
+export function insertNoticeForPermission(db, {viewId, action='view'}) {
   // Helper documentation: callers typically INSERT...SELECT from factory_users with hasPermissionSql.
   return {hasPermissionSql: hasPermissionSql('u', viewId, action), binds: permissionBind(viewId, action)};
 }

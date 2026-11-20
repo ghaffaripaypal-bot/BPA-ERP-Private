@@ -1,25 +1,15 @@
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
-import { createServer as createNetServer } from "node:net";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createServer as createViteServer } from "vite";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const chromePath = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
+
 const evidenceDirectory = process.env.BPA_BROWSER_EVIDENCE_DIR || "";
 
-async function reservePort() {
-  const server = createNetServer();
-  await new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
-  });
-  const address = server.address();
-  await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
-  return typeof address === "object" && address ? address.port : 0;
-}
+
 
 async function eventually(read, description, timeoutMs = 15_000) {
   const deadline = Date.now() + timeoutMs;
@@ -32,42 +22,7 @@ async function eventually(read, description, timeoutMs = 15_000) {
   throw new Error(`Timed out waiting for ${description}; last value: ${String(lastValue)}`);
 }
 
-function connectToPage(webSocketDebuggerUrl) {
-  const socket = new WebSocket(webSocketDebuggerUrl);
-  const pending = new Map();
-  let sequence = 0;
-  socket.addEventListener("message", (event) => {
-    const message = JSON.parse(event.data);
-    if(message.method==='Runtime.exceptionThrown'||message.method==='Log.entryAdded')console.error('BROWSER_EVENT',JSON.stringify(message.params));
-    if (!message.id || !pending.has(message.id)) return;
-    const { resolve, reject } = pending.get(message.id);
-    pending.delete(message.id);
-    if (message.error) reject(new Error(message.error.message));
-    else resolve(message.result);
-  });
-  return {
-    ready: new Promise((resolve, reject) => {
-      socket.addEventListener("open", resolve, { once: true });
-      socket.addEventListener("error", reject, { once: true });
-    }),
-    send(method, params = {}) {
-      const id = ++sequence;
-      return new Promise((resolve, reject) => {
-        pending.set(id, { resolve, reject });
-        socket.send(JSON.stringify({ id, method, params }));
-      });
-    },
-    close() {
-      if (socket.readyState === WebSocket.CLOSED) return Promise.resolve();
-      const closed = new Promise((resolve, reject) => {
-        socket.addEventListener("close", resolve, { once: true });
-        socket.addEventListener("error", reject, { once: true });
-      });
-      if (socket.readyState !== WebSocket.CLOSING) socket.close();
-      return closed;
-    },
-  };
-}
+
 
 async function evaluate(client, expression) {
   const result = await client.send("Runtime.evaluate", {
@@ -107,11 +62,7 @@ const clickTextExpression = (text) => `(() => {
   return true;
 })()`;
 
-async function pointerClick(client, selector) {
-  const point = await evaluate(client, `(() => { const el=document.querySelector(${JSON.stringify(selector)}); if(!el) throw new Error('Missing click target'); el.scrollIntoView({block:'center'}); const r=el.getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`);
-  await client.send("Input.dispatchMouseEvent", {type:"mousePressed",button:"left",clickCount:1,...point});
-  await client.send("Input.dispatchMouseEvent", {type:"mouseReleased",button:"left",clickCount:1,...point});
-}
+
 
 test('Vahedi list exposes all statuses and filters/sorts the complete collection at desktop and mobile widths',async(t)=>{
  let browser,context,client;

@@ -4,7 +4,7 @@ export const qcTraceTemplates=templates;
 
 export function qcTraceTemplateForProduct(product){
  const code=String(product?.code||'').toUpperCase();
- const name=String(product?.name||'');
+ 
  let sheet='';
  if(/^BP[SD]-0?5$/.test(code))sheet='تروکار سایز 5';
  else if(/^BP[SD]-10$/.test(code))sheet='تروکار سایز 10';

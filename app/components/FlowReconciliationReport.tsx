@@ -25,7 +25,7 @@ export function FlowReconciliationReport({user,DatePicker}:{user?:Pick<FactoryUs
  },[allowed,scope.from,scope.to,scope.product,reload]);
  useEffect(()=>{const restore=()=>{const value=initial();setDraft(value);setScope(value);};window.addEventListener('popstate',restore);return()=>window.removeEventListener('popstate',restore);},[]);
  if(!allowed)return null;
- const apply=(next=draft)=>{try{const valid=flowFilter(new URLSearchParams(next));setFilterError('');setScope(valid);setDraft(valid);const url=new URL(location.href);url.searchParams.set('report','flow');for(const [key,value]of Object.entries(valid))value?url.searchParams.set(key,value):url.searchParams.delete(key);pushAppLocation(history.state,'',url.pathname+url.search);}catch(e){setFilterError(e instanceof Error?e.message:'بازه معتبر نیست.');}};
+ const apply=(next=draft)=>{try{const valid=flowFilter(new URLSearchParams(next));setFilterError('');setScope(valid);setDraft(valid);const url=new URL(location.href);url.searchParams.set('report','flow');for(const [key,value]of Object.entries(valid))if(value)url.searchParams.set(key,value);else url.searchParams.delete(key);pushAppLocation(history.state,'',url.pathname+url.search);}catch(e){setFilterError(e instanceof Error?e.message:'بازه معتبر نیست.');}};
  const exportAll=async()=>{
   if(!report||!canExportFlowReport(user))return;
   setExportError('');

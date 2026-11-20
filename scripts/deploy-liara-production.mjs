@@ -30,7 +30,7 @@ if(JSON.parse(await fs.readFile(path.join(stage,'private-config.json'),'utf8')).
 await run(process.execPath,[path.join(root,'deployment/liara-tools/node_modules/@liara/cli/bin/run.js'),'deploy','--account','bpa-erp-migration','--app','bpa-erp-copy-20261015','--platform','docker','--path',stage,'--port','3000','--disks','erp-production:/app/data','--disks','erp-data:/app/backup-volume','--build-location','germany','--no-app-logs','--message','Fresh frozen production snapshot; maintenance until DNS and TLS acceptance']);
 const probe='https://bpa-erp-copy-20261015.liara.run';let healthy=false;
 for(let attempt=0;attempt<20;attempt++){
- try{const r=await fetch(probe+'/healthz',{signal:AbortSignal.timeout(10000)});if(r.status===200&&(await r.json()).environment==='liara-production'){healthy=true;break;}}catch{}
+ try{const r=await fetch(probe+'/healthz',{signal:AbortSignal.timeout(10000)});if(r.status===200&&(await r.json()).environment==='liara-production'){healthy=true;break;}}catch{ /* best-effort: failure is intentionally ignored */ }
  await new Promise(resolve=>setTimeout(resolve,2000));
 }
 if(!healthy)throw Error('Production maintenance container not healthy');

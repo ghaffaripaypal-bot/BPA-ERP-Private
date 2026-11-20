@@ -56,14 +56,14 @@ test('decisions are append-only, audited and do not touch inspections or stock',
 });
 test('policy API enforces edit permission, QC responsibility and same-origin before mutation',async()=>{
  const {sql,d1}=fixture();let allowed=true,role='سرپرست QC';try{
-  const module={exports:{}};
+  const mod={exports:{}};
   const code=ts.transpileModule(readFileSync(new URL('../app/api/qc-incoming-policies/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-  vm.runInNewContext(code,{module,exports:module.exports,Request,Response,URL,Error,require:key=>{
+  vm.runInNewContext(code,{module:mod,exports:mod.exports,Request,Response,URL,Error,require:key=>{
    if(key.includes('runtime-schema'))return {getRuntimeD1:()=>d1};
    if(key.includes('/auth'))return {requireSessionUser:async()=>({...user,roleTitle:role}),requireRolePermission:async()=>{if(!allowed)throw Error('ROLE_PERMISSION_DENIED');},isProductionManager:()=>false};
    if(key.includes('qc-incoming-policy'))return policy;throw Error(key);
   }});
-  const post=(origin='http://test.invalid')=>module.exports.POST(new Request('http://test.invalid/api/qc-incoming-policies',{method:'POST',headers:{origin,'Content-Type':'application/json'},body:JSON.stringify({catalogItemId:'A',status:'required',reason:'قطعه تولید',expectedRevision:0})}));
+  const post=(origin='http://test.invalid')=>mod.exports.POST(new Request('http://test.invalid/api/qc-incoming-policies',{method:'POST',headers:{origin,'Content-Type':'application/json'},body:JSON.stringify({catalogItemId:'A',status:'required',reason:'قطعه تولید',expectedRevision:0})}));
   allowed=false;assert.equal((await post()).status,403);allowed=true;role='اپراتور';assert.equal((await post()).status,403);
   role='سرپرست QC';assert.equal((await post('http://other.invalid')).status,403);
   assert.equal(sql.prepare('SELECT count(*) n FROM qc_incoming_policy_events').get().n,0);

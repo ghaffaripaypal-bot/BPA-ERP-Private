@@ -80,9 +80,9 @@ test('a changed review episode before insertion cannot create a reminder on the 
 test('the production host job creates reminders through the active manager and effective permission resolver',async t=>{
  const f=fixture(t);f.purchase();
  let stageRuns=0;
- const module={exports:{}},mocks={'./purchase-stage-reminders':{runPurchaseStageReminders:async()=>{stageRuns++;return {created:0,attempted:0};}},'./purchase-review-reminders.mjs':reminders,'./auth':{permissionsForUser:async user=>[{viewId:'purchase',canView:Number(!f.denied.has('view')),canApprove:Number(!f.denied.has('approve')),roleTitle:user.roleTitle}],hasRolePermission:async(user,view,action)=>!!user.accessResolved&&user.permissions.some(row=>row.viewId===view&&row[action==='approve'?'canApprove':'canView']===1)}};
- vm.runInNewContext(ts.transpileModule(readFileSync(new URL('db/purchase-review-reminders.ts',root),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{module,exports:module.exports,require:id=>{if(!(id in mocks))throw Error(id);return mocks[id];},Date});
- const applicationJobs={runPurchaseReviewReminders:db=>module.exports.runPurchaseReviewReminders(db,day7)};
+ const mod={exports:{}},mocks={'./purchase-stage-reminders':{runPurchaseStageReminders:async()=>{stageRuns++;return {created:0,attempted:0};}},'./purchase-review-reminders.mjs':reminders,'./auth':{permissionsForUser:async user=>[{viewId:'purchase',canView:Number(!f.denied.has('view')),canApprove:Number(!f.denied.has('approve')),roleTitle:user.roleTitle}],hasRolePermission:async(user,view,action)=>!!user.accessResolved&&user.permissions.some(row=>row.viewId===view&&row[action==='approve'?'canApprove':'canView']===1)}};
+ vm.runInNewContext(ts.transpileModule(readFileSync(new URL('db/purchase-review-reminders.ts',root),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{module:mod,exports:mod.exports,require:id=>{if(!(id in mocks))throw Error(id);return mocks[id];},Date});
+ const applicationJobs={runPurchaseReviewReminders:db=>mod.exports.runPurchaseReviewReminders(db,day7)};
  const jobs=productionJobHandlers({db:f.db,barrier:{run:task=>task()},data:'unused',store:{},applicationJobs});
  f.denied.add('approve');await jobs['purchase-review-reminder']();assert.equal(f.notices().length,0);f.denied.clear();
  f.sql.exec('UPDATE factory_users SET is_active=0');await jobs['purchase-review-reminder']();assert.equal(f.notices().length,0);f.sql.exec('UPDATE factory_users SET is_active=1');
@@ -98,7 +98,7 @@ function api(f){
  mocks['../../lib/purchase-approval-audience.mjs']=purchaseApprovalAudience;
  mocks['../../lib/purchase-buyer-notes.mjs']=purchaseBuyerNotes;
  mocks['../../lib/purchase-stage-access.mjs']=purchaseStageAccess;
- const module={exports:{}};vm.runInNewContext(ts.transpileModule(readFileSync(new URL('app/api/notifications/route.ts',root),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{module,exports:module.exports,require:id=>{if(!(id in mocks))throw Error(id);return mocks[id];},Request,Response,Date,Intl,console});return module.exports;
+ const mod={exports:{}};vm.runInNewContext(ts.transpileModule(readFileSync(new URL('app/api/notifications/route.ts',root),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{module:mod,exports:mod.exports,require:id=>{if(!(id in mocks))throw Error(id);return mocks[id];},Request,Response,Date,Intl,console});return mod.exports;
 }
 
 test('notification API keeps exact purchase links and read state but hides resolved or unauthorized review reminders without writes',async t=>{

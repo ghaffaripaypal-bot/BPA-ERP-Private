@@ -8,11 +8,11 @@ import { buildModuleContext } from '../app/lib/module-context.mjs';
 import { mergeAssemblyContext } from '../app/lib/assembly-flow.mjs';
 
 async function playwrightModule() {
-  try { return await import('playwright'); } catch {}
+  try { return await import('playwright'); } catch { /* best-effort: failure is intentionally ignored */ }
   const cache = path.join(process.env.LOCALAPPDATA || '', 'npm-cache', '_npx');
   for (const folder of await readdir(cache).catch(() => [])) {
     const file = path.join(cache, folder, 'node_modules', 'playwright', 'index.mjs');
-    try { await access(file); return await import(pathToFileURL(file).href); } catch {}
+    try { await access(file); return await import(pathToFileURL(file).href); } catch { /* best-effort: failure is intentionally ignored */ }
   }
   return null;
 }
@@ -55,18 +55,18 @@ test('real ModuleForm keeps size-scoped leaks, canonical valve values and packag
       await page.locator('[data-personnel-picker="پرسنل"] button:not(:disabled)').waitFor();
       await page.locator('.module-form select:has(option[value="تروکار 12 دوقلو"])').selectOption(product);
       assert.equal(await page.locator('.module-form select:has(option[value="تروکار 12 دوقلو"])').inputValue(), product);
-      const module = page.locator('select[name="moduleName"]');
-      await module.locator('option[value="تست عملکرد 1"]').waitFor({ state: 'attached' });
-      assert.equal(await module.locator('optgroup[label="ماژول‌های بسته‌بندی"] option[value="تست عملکرد 1"]').count(), 1);
+      const mod = page.locator('select[name="moduleName"]');
+      await mod.locator('option[value="تست عملکرد 1"]').waitFor({ state: 'attached' });
+      assert.equal(await mod.locator('optgroup[label="ماژول‌های بسته‌بندی"] option[value="تست عملکرد 1"]').count(), 1);
       let aliases = [];
       if (size !== 5) {
         for (const [value, title] of [['پیش تولید ولو یک تکه', 'پیش‌تولید ولو یک‌تکه'], ['پیش تولید ولو 4 تکه', 'پیش‌تولید ولو چهارتکه']]) {
-          const option = module.locator(`option[value="${value}"]`); await option.waitFor({ state: 'attached' });
-          assert.equal(await option.textContent(), title); await module.selectOption(value); assert.equal(await module.inputValue(), value);
+          const option = mod.locator(`option[value="${value}"]`); await option.waitFor({ state: 'attached' });
+          assert.equal(await option.textContent(), title); await mod.selectOption(value); assert.equal(await mod.inputValue(), value);
           aliases.push({ value, title });
         }
       }
-      await module.selectOption('تست نشتی');
+      await mod.selectOption('تست نشتی');
       const leak = page.getByRole('heading', { name: 'آمار مستقل تست نشتی', exact: true }).locator('..');
       await leak.waitFor();
       assert.equal(await leak.locator('input').count(), size === 5 ? 2 : 4);

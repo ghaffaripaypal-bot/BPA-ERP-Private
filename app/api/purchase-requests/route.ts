@@ -56,20 +56,7 @@ function purchaseSmsParameters(requestNo: string, actorName: string, subject = "
   };
 }
 
-async function addPurchaseNotification(
-  d1: D1Database,
-  userId: string,
-  dedupeKey: string,
-  title: string,
-  detail: string,
-) {
-  if (!userId) return;
-  await d1.prepare(`INSERT OR IGNORE INTO user_notifications
-    (id, dedupe_key, user_id, title, detail, target_view)
-    VALUES (?, ?, ?, ?, ?, 'purchase')`)
-    .bind(`NTF-${crypto.randomUUID().slice(0, 12)}`, dedupeKey, userId, title, detail)
-    .run();
-}
+
 
 async function addHistory(d1: D1Database, requestId: string, requestNo: string, action: string, comment: string, before: unknown, after: unknown, user: { id: string; displayName: string }) {
   await d1.prepare(`INSERT INTO purchase_request_history (id, purchase_request_id, request_no, action, comment, before_data, after_data, created_by_user_id, created_by_name)

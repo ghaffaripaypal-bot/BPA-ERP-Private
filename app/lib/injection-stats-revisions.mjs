@@ -69,7 +69,7 @@ export async function editInjectionStats(d1,user,input,commit) {
   statements.push(d1.prepare(`UPDATE quality_releases SET quantity=?,status=?${Object.hasOwn(release,'qc_status')?',qc_status=?':''},qc_by_user_id='',qc_by_name='',qc_comment='',qc_at='',received_by_user_id='',received_by_name='',received_at='' WHERE id=?`).bind(quantity,quantity>0?'pending_qc':'voided',...(Object.hasOwn(release,'qc_status')?[quantity>0?'pending_qc':'']:[]),release.id));
  }
  if(structural){
-  let identity={};try{identity=JSON.parse((await d1.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').bind(before.id).first())?.details_json||'{}');}catch{}
+  let identity={};try{identity=JSON.parse((await d1.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').bind(before.id).first())?.details_json||'{}');}catch{ /* best-effort: failure is intentionally ignored */ }
   const good=releases.find(r=>r.source_type==='injection'),scrap=releases.find(r=>r.source_type==='injection_scrap');
   const itemName=identity.outputItemName||good?.item_name||(scrap?.item_name.endsWith(' - ضایعات')?scrap.item_name.slice(0,-' - ضایعات'.length):'');
   const lot=identity.outputLotNumber??good?.lot_number??scrap?.lot_number;

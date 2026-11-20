@@ -18,7 +18,7 @@ function receiptFixture(status='purchased'){
 }
 
 test('explicit exact approval rounds only one count token and preserves every other raw byte and field',()=>{
- const raw='[ { "itemName":"old", "quantity" : 20.833333, "unit":"عدد", "unknown":9007199254740993, "nested":{"quantity":0.25,"raw":"\\\"quantity\\\":0.1"}}, {"itemName":"weight","quantity":0.1234567,"unit":"kg"} ]';
+ const raw='[ { "itemName":"old", "quantity" : 20.833333, "unit":"عدد", "unknown":9007199254740993, "nested":{"quantity":0.25,"raw":"\\"quantity\\":0.1"}}, {"itemName":"weight","quantity":0.1234567,"unit":"kg"} ]';
  const s=snapshot(request({items:raw})),before=JSON.stringify(s),result=plan(s,approved('P',0,20.833333,21));
  assert.equal(result.changes.length,1);assert.equal(result.changes[0].after.items,raw.replace('20.833333','21'));
  assert.deepEqual(result.changes[0].roundings,[{index:0,from:20.833333,to:21}]);assert.deepEqual(result.changes[0].receiptIds,[]);

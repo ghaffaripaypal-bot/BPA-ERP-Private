@@ -40,13 +40,13 @@ import * as calendar from '../app/lib/factory-work-calendar.mjs';
 test('changing the source policy reaches actual reminder, rule and calculation consumers',()=>{
  const policy=createDailyReportPolicy('19:30');
  const source=ts.transpileModule(readFileSync(new URL('../app/lib/daily-work-report.mjs',import.meta.url),'utf8'),{compilerOptions:{allowJs:true,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
- const module={exports:{}};
- vm.runInNewContext(source,{module,exports:module.exports,Date,Intl,Error,require:id=>{
+ const mod={exports:{}};
+ vm.runInNewContext(source,{module:mod,exports:mod.exports,Date,Intl,Error,require:id=>{
   if(id==='./daily-report-policy.mjs')return {dailyReportPolicy:policy};
   if(id==='./factory-work-calendar.mjs')return calendar;
   throw Error('Unexpected import '+id);
  }});
- const helpers=module.exports;
+ const helpers=mod.exports;
  assert.equal(helpers.reportDeadline('2026-10-06'),'2026-10-06T16:00:00.000Z');
  assert.match(helpers.reportDutyLabels.due,/۱۹:۳۰/);
  assert.match(helpers.dailyReminderMessage('آزمون','2026-10-06'),/۱۹:۳۰/);

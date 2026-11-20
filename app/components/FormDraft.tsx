@@ -12,13 +12,12 @@ export function FormDraftProvider({userId,children}:{userId:string;children:Reac
   return {userId,store(id:string){
    const existing=stores.get(id);if(existing)return existing;
    let local:Storage|undefined;try{local=window.localStorage;}catch{/* IndexedDB remains available in some restricted browsers. */}
-   let value:DraftStore;
    const storage={getItem(key:string){return local?.getItem(key)||null;},setItem(key:string,raw:string){
     const snapshot=JSON.parse(raw);void writeDraftFiles(`${key}:fields`,snapshot).then(()=>{if(value.error())value.acknowledgePersistence();}).catch(()=>{});
     if(!local)throw Error('unavailable');
     try{local.setItem(key,raw);}catch(error){try{local.removeItem(key);local.setItem(key,JSON.stringify({version:1,updatedAt:snapshot.updatedAt,fields:{},native:{},pending:true}));}catch{/* Visible until IndexedDB acknowledges storage. */}throw error;}
    },removeItem(key:string){local?.removeItem(key);void clearDraftFiles(`${key}:fields`).catch(()=>{});}};
-   value=createDraftStore(userId,id,storage);
+   const value:DraftStore=createDraftStore(userId,id,storage);
    const originalCommit=value.commit,originalClear=value.clear,key=value.key;
    value.commit=()=>{originalCommit();void clearDraftFiles(key).catch(()=>{});};
    value.clear=()=>{originalClear();void clearDraftFiles(key).catch(()=>{});};

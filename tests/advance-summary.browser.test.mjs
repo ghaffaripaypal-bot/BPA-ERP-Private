@@ -12,7 +12,7 @@ test('actual PayrollView shares exact advance cohort and guarded authorized draf
  try{
  const page=await browser.newPage(),errors=[];page.setDefaultTimeout(15000);page.on('pageerror',error=>errors.push(error.message));
  const run=expression=>page.evaluate(expression);
- const wait=(expression,label)=>page.waitForFunction(expression,{},{timeout:15000});
+ const wait=(expression)=>page.waitForFunction(expression,{},{timeout:15000});
  const input=async(selector,value)=>{const field=page.locator(selector);if(await field.evaluate(el=>el.tagName)==='SELECT')await field.selectOption(value);else await field.fill(value);};
  const click=selector=>page.locator(selector).click();
  const tab=label=>page.getByRole('tab',{name:label,exact:true}).click();

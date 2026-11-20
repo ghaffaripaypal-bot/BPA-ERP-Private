@@ -40,7 +40,7 @@ export function AuditReport({from,to,displayClock}:{from:string;to:string;displa
   void loadAuditPage(requestFetch(),{signal:controller.signal,params:{...params,...(cursor?{cursor}:{})}}).then(data=>{if(controller.signal.aborted)return;setEvents(data.events);setNextCursor(data.nextCursor);if(data.options)setOptions(data.options);setReady(requestKey);setReceived(displayClock.read());}).catch(reason=>{if(!controller.signal.aborted)setError(reason instanceof Error?reason.message:'دریافت ممیزی انجام نشد.');}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
   return()=>controller.abort();
  },[key,cursor,displayClock]);
- const change=(next:typeof filters)=>{const url=new URL(location.href);for(const [name,value] of Object.entries(next))value?url.searchParams.set(name,value):url.searchParams.delete(name);if(pushAppLocation(window.history.state,'',url.pathname+url.search)){setFilters(next);setSearch(next.q);}};
+ const change=(next:typeof filters)=>{const url=new URL(location.href);for(const [name,value] of Object.entries(next))if(value)url.searchParams.set(name,value);else url.searchParams.delete(name);if(pushAppLocation(window.history.state,'',url.pathname+url.search)){setFilters(next);setSearch(next.q);}};
  const turn=(index:number)=>{setPages(previous=>{const cursors=previous.key===key?[...previous.cursors]:[null];if(index>page)cursors[index]=nextCursor;return{key,cursors,index};});};
  const complete=async(kind:'excel'|'print')=>{
   if(!mounted.current||outputController.current)return;

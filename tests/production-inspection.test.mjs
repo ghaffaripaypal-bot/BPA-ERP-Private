@@ -289,8 +289,7 @@ test("source has no invented Karimi/test-production form and documents the evide
 const { default: assert } = await import("node:assert/strict");
 const { readFile } = await import("node:fs/promises");
 const { default: test } = await import("node:test");
-const { OFFICIAL_CRITERIA_GAP_MESSAGE, applyProductionEditorAction, canonicalizeProductionInspections, choosePersonnelId, resolveInProcessCriteria, validateProductionChildren } = await import("../app/lib/production-inspection.mjs");
-const targetFamilies = ["Trocar", "Stapler", "Polymer Clips"];
+
 test("Production UI/API use stable Personnel Master identity and normalized child rows", async () => {
   // Current owner contract: production output is count-only; Personnel Master
   // identity, visits and parameter child rows belong to the specialized QC form.

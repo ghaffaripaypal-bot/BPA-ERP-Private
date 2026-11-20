@@ -30,7 +30,7 @@ export function validatePurchaseCoverageBackup(data){
   if(!rows.some(r=>r.request_id===receipt.request_id&&r.line_id===receipt.request_line_id&&r.order_id===entry.order_id)){
    const legacy=legacyActual.get(purchaseCoverageLineKey(receipt.request_id,receipt.request_line_id));
    if(legacy&&[legacy.claim.order_id,''].includes(entry.order_id)){evidenceKeys.add(k);continue;}
-   const request=requests.find(r=>r.id===receipt.request_id);let item;try{item=JSON.parse(request.items).find(i=>i.lineId===receipt.request_line_id)}catch{}
+   const request=requests.find(r=>r.id===receipt.request_id);let item;try{item=JSON.parse(request.items).find(i=>i.lineId===receipt.request_line_id)}catch{ /* best-effort: failure is intentionally ignored */ }
    if(entry.order_id!==''||!item||item.actualPurchaseVersion!==1||!(item.purchasedUnallocatedQuantity>0)||!item.catalogItemId||item.catalogItemId!==receipt.catalog_item_id||item.unit!==receipt.unit||!rows.some(r=>r.request_id===receipt.request_id&&r.line_id===receipt.request_line_id))fail();
    purchasedQuantity(item);
    const total=exactQuantitySum(evidence.filter(e=>e.order_id===''&&receipts.some(r=>r.id===e.receipt_line_id&&r.request_id===receipt.request_id&&r.request_line_id===receipt.request_line_id)).map(e=>e.quantity_text));if(compareExactQuantity(total,item.purchasedUnallocatedQuantity)>0)fail();
