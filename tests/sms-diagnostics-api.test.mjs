@@ -12,6 +12,7 @@ const auth={requireSessionUser:async()=>{if(!user)throw Error('AUTH_REQUIRED');r
 new Function('require','module','exports',ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText)(name=>{
  if(name==='cloudflare:workers')return {env:settings};
  if(name==='../../../db/auth')return auth;
+ if(name==='../../../db/runtime-schema')return {getRuntimeD1:()=>{dbCalls++;throw Error('Diagnostic must not initialize or write schema');},RUNTIME_SCHEMA_MISSING:'RUNTIME_SCHEMA_MISSING',runtimeSchemaErrorMessage:(_e,fallback)=>fallback};
  if(name==='../../../db')return {getD1:()=>{dbCalls++;throw Error('Diagnostic must not initialize or write schema');}};
  if(name==='../../../db/sms')return {sendWorkflowSms:()=>assert.fail('Must not send SMS'),workflowSmsDateTime:()=>''};
  if(name==='../../../db/files')return {storePrivateAttachment:()=>assert.fail('Must not save file')};
