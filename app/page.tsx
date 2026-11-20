@@ -12,6 +12,7 @@ import { type PackagingPendingReceipt} from './components/PackagingReceiptPanel'
 import "./injection-workspace.css";
 import {WorkspaceSubnav} from "./components/Workspace";
 import "./design-system.css";
+import "./login.css";
 import "./reports-uiux.css";
 import './components/collection-filter-status.css';
 import {SortableTable} from './components/SortableTable';
@@ -532,6 +533,7 @@ export function Login({
   const [secondFactor,setSecondFactor]=useState<{method:string;message?:string}|null>(null);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [showPin, setShowPin] = useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [recoveryIdentity, setRecoveryIdentity] = useState("");
   const [recoveryContact, setRecoveryContact] = useState("");
@@ -584,122 +586,100 @@ export function Login({
     }
   };
 
-  return (
-    <main className="login-page" dir="rtl">
-      <section className="login-brand">
-        <div className="brand-mark brand-mark-large">
-          <img src="/persian-arsa-logo.png" alt="لوگوی پرشین ارسا" />
-        </div>
-        <div>
-          <p className="eyebrow light">کارخانه پرشین ارسا</p>
-          <h1>EVOTEC</h1>
-          <p className="brand-copy">
-            تولید، کنترل کیفیت، انبار و گزارش مدیریت؛ همه در یک مسیر متصل.
-          </p>
-        </div>
-        <div className="login-flow">
-          <div>
-            <b>۱</b>
-            <span>برنامه ماهانه</span>
-          </div>
-          <i />
-          <div>
-            <b>۲</b>
-            <span>تولید روزانه</span>
-          </div>
-          <i />
-          <div>
-            <b>۳</b>
-            <span>گزارش مدیریت</span>
-          </div>
-        </div>
-      </section>
+  const forgotButton = (
+    <button
+      type="button"
+      className={secondFactor || loginMethod !== "password" ? "lg-link lg-link-block" : "lg-link"}
+      onClick={() => {
+        setRecoveryOpen((open) => !open);
+        setRecoveryStep("request");
+        setRecoveryMessage("");
+      }}
+    >
+      رمز ورود را فراموش کرده‌ام
+    </button>
+  );
+  const passwordLoginVisible = !secondFactor && loginMethod === "password";
 
-      <section className="login-panel">
-        <div
-          className="app-version login-version"
-          dir="ltr"
-          title="نسخه نرم‌افزار BPA ERP"
-        >
-          v{APP_VERSION}
-        </div>
-        <div className="demo-pill">
-          <span /> ورود امن کارکنان BPA
-        </div>
-        <div className="login-card">
-          <div className="mobile-brand">
-            <div className="brand-mark">
-              <img src="/persian-arsa-logo.png" alt="لوگوی پرشین ارسا" />
-            </div>
-            <b>کارخانه پرشین ارسا <small dir="ltr">EVOTEC</small></b>
-          </div>
-          <p className="eyebrow">ورود به سامانه</p>
-          <h2>خوش آمدید</h2>
-          <p className="muted">
-            نام کاربری یا شماره موبایل و رمز ورود شخصی خود را وارد کنید؛ دسترسی‌ها متناسب با نقش شما
-            اعمال می‌شود.
-          </p>
-          {sessionExpired&&<p className="notice" role="status">نشست ورود پایان یافته یا بسته شده است؛ دوباره وارد شوید.</p>}
-          {!secondFactor&&onSmsLogin&&<div className="login-method-tabs" role="group" aria-label="روش ورود"><button type="button" aria-pressed={loginMethod==='password'} disabled={submitting} onClick={()=>{setLoginMethod('password');setError('');}}>ورود با رمز</button><button type="button" aria-pressed={loginMethod==='sms'} disabled={submitting} onClick={()=>{setLoginMethod('sms');setError('');setPin('');}}>ورود پیامکی</button></div>}
-          {!secondFactor&&<form onSubmit={event=>{if(loginMethod==='password')void submit(event);else event.preventDefault();}}>
-            <label>
-              نام کاربری، شماره موبایل یا ایمیل
-              <input
-                value={identity}
-                onChange={(event) => setIdentity(event.target.value)}
-                autoComplete="username"
-                placeholder="نام کاربری یا شماره موبایل ثبت‌شده"
-                required
-              />
-            </label>
-            {loginMethod==='password'&&<label>
-              رمز ورود
-              <input
-                type="password"
-                style={{ textAlign: "right" }}
-                inputMode="numeric"
-                autoComplete="current-password"
-                value={pin}
-                onChange={(event) => setPin(event.target.value)}
-                minLength={6}
-                maxLength={12}
-                required
-              />
-            </label>}
-            {error && <div className="form-error">{readableError(error)}</div>}
-            {loginMethod==='password'&&<button
-              className="primary login-button"
-              type="submit"
-              disabled={!identity.trim() || pin.length < 6 || submitting}
-            >
-              {submitting ? (
-                "در حال ورود…"
-              ) : (
-                <>
-                  ورود به سامانه <span>←</span>
-                </>
-              )}
-            </button>}
-          </form>}
-          {!secondFactor&&loginMethod==='sms'&&onSmsLogin&&<SmsLogin identity={identity} onAuthenticated={onSmsLogin}/>}
-          {secondFactor&&onSmsLogin&&<SecondFactorPrompt method={secondFactor.method} message={secondFactor.message} onAuthenticated={onSmsLogin} onBack={()=>{setSecondFactor(null);setPin('');setError('');}}/>}
-          <button
-            type="button"
-            className="wide-link"
-            onClick={() => {
-              setRecoveryOpen((open) => !open);
-              setRecoveryStep("request");
-              setRecoveryMessage("");
-            }}
-          >
-            رمز ورود را فراموش کرده‌ام
-          </button>
+  return (
+    <div className="lg" dir="rtl">
+      <a className="lg-skip" href="#login-form">پرش به فرم ورود</a>
+      <main className="lg-auth" id="main">
+        <div className="lg-main">
+          <div className="login-card lg-card">
+            <h1 className="lg-title">خوش آمدید</h1>
+            <p className="lg-lede">
+              نام کاربری یا شماره موبایل و رمز ورود شخصی خود را وارد کنید؛ دسترسی‌ها متناسب با نقش شما
+              اعمال می‌شود.
+            </p>
+            {sessionExpired&&<p className="lg-notice" role="status">نشست ورود پایان یافته یا بسته شده است؛ دوباره وارد شوید.</p>}
+            {!secondFactor&&onSmsLogin&&<div className="lg-tabs" role="group" aria-label="روش ورود"><button type="button" className="lg-tab" aria-pressed={loginMethod==='password'} disabled={submitting} onClick={()=>{setLoginMethod('password');setError('');}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.2-8.2M17 6l2 2M14 9l2 2"/></svg>ورود با رمز</button><button type="button" className="lg-tab" aria-pressed={loginMethod==='sms'} disabled={submitting} onClick={()=>{setLoginMethod('sms');setError('');setPin('');}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>ورود پیامکی</button></div>}
+            {!secondFactor&&<form id="login-form" className="lg-form" onSubmit={event=>{if(loginMethod==='password')void submit(event);else event.preventDefault();}}>
+              <div className="lg-field">
+                <label htmlFor="login-identity">نام کاربری، شماره موبایل یا ایمیل</label>
+                <input
+                  id="login-identity"
+                  name="username"
+                  dir="auto"
+                  value={identity}
+                  onChange={(event) => setIdentity(event.target.value)}
+                  autoComplete="username"
+                  spellCheck={false}
+                  autoCapitalize="none"
+                  placeholder="نام کاربری یا شماره موبایل ثبت‌شده"
+                  required
+                />
+              </div>
+              {loginMethod==='password'&&<div className="lg-field">
+                <div className="lg-field-row">
+                  <label htmlFor="login-password">رمز ورود</label>
+                  {forgotButton}
+                </div>
+                <div className="lg-control">
+                  <input
+                    id="login-password"
+                    name="password"
+                    type={showPin ? "text" : "password"}
+                    dir="ltr"
+                    inputMode="numeric"
+                    autoComplete="current-password"
+                    value={pin}
+                    onChange={(event) => setPin(event.target.value)}
+                    minLength={6}
+                    maxLength={12}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="lg-reveal"
+                    aria-label={showPin ? "پنهان کردن رمز" : "نمایش رمز"}
+                    aria-pressed={showPin}
+                    onClick={() => setShowPin((value) => !value)}
+                  >
+                    {showPin
+                      ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9.9 5.2A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17.7 17.7 0 0 1-3.2 4.1M6.6 6.6C3.7 8.5 2 12 2 12s3.6 7 10 7c1.8 0 3.4-.5 4.8-1.3"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/></svg>
+                      : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>}
+                  </button>
+                </div>
+              </div>}
+              {error && <div className="lg-form-error" role="alert">{readableError(error)}</div>}
+              {loginMethod==='password'&&<button
+                className="lg-btn"
+                type="submit"
+                disabled={!identity.trim() || pin.length < 6 || submitting}
+              >
+                {submitting ? "در حال ورود…" : "ورود به سامانه"}
+              </button>}
+            </form>}
+            {!secondFactor&&loginMethod==='sms'&&onSmsLogin&&<SmsLogin identity={identity} onAuthenticated={onSmsLogin}/>}
+            {secondFactor&&onSmsLogin&&<SecondFactorPrompt method={secondFactor.method} message={secondFactor.message} onAuthenticated={onSmsLogin} onBack={()=>{setSecondFactor(null);setPin('');setError('');}}/>}
+            {!passwordLoginVisible&&forgotButton}
           {!recoveryOpen && recoveryMessage && (
             <div className="profile-success">{recoveryMessage}</div>
           )}
           {recoveryOpen &&
             (recoveryStep === "request" ? (
-              <form className="login-recovery" onSubmit={requestRecovery}>
+              <form className="lg-recovery" onSubmit={requestRecovery}>
                 <p>
                   نام کاربری و شماره موبایل ثبت‌شده را وارد کنید تا کد بازیابی
                   برای همان شماره پیامک شود.
@@ -742,7 +722,7 @@ export function Login({
               </form>
             ) : (
               <form
-                className="login-recovery"
+                className="lg-recovery"
                 onSubmit={async (event) => {
                   event.preventDefault();
                   if (recoveryNewPin !== recoveryConfirmPin) {
@@ -845,12 +825,35 @@ export function Login({
                 )}
               </form>
             ))}
-          <p className="demo-note">
-            پس از پنج تلاش ناموفق، ورود برای ۱۵ دقیقه موقتاً قفل می‌شود. پس از سه ساعت بی‌فعالیتی، نشست ورود پایان می‌یابد.
+          <p className="lg-note">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6l-8-3Z"/><path d="M12 8v5M12 16h.01"/></svg>
+            <span>پس از پنج تلاش ناموفق، ورود برای ۱۵ دقیقه موقتاً قفل می‌شود. پس از سه ساعت بی‌فعالیتی، نشست ورود پایان می‌یابد.</span>
           </p>
+          </div>
         </div>
-      </section>
-    </main>
+        <footer className="lg-foot">
+          <span>© ۱۴۰۵ کارخانه پرشین ارسا</span>
+          <div
+            className="app-version login-version"
+            dir="ltr"
+            title="نسخه نرم‌افزار BPA ERP"
+          >
+            v{APP_VERSION}
+          </div>
+        </footer>
+      </main>
+      <aside className="lg-brand" aria-label="درباره سامانه">
+        <div className="lg-brand-top">
+          <img className="lg-logo" src="/login/persian-arsa-logo.webp" alt="لوگوی پرشین ارسا" width={350} height={192} />
+          <div className="lg-hero">
+            <p className="lg-company">کارخانه پرشین ارسا</p>
+            <h2 className="lg-wordmark">
+              <img src="/login/evotec-logo-white.webp" alt="EVOTEC" width={1072} height={196} />
+            </h2>
+          </div>
+        </div>
+      </aside>
+    </div>
   );
 }
 
