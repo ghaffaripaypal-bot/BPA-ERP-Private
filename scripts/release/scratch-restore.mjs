@@ -1,0 +1,170 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {createHash, randomUUID} from 'node:crypto';
+import {pathToFileURL} from 'node:url';
+import {loadCandidate, parseReleaseMessage} from './lib/identity.mjs';
+import {createContext} from './lib/context.mjs';
+import {privateDirectory, verifyPrivate} from './lib/private-backup.mjs';
+import {captureOnlineSnapshot} from './lib/online-snapshot.mjs';
+import {readJson, writeExclusive, assert, remoteCall} from './lib/io.mjs';
+
+const digest = value => createHash('sha256').update(value).digest('hex');
+
+const captureRemote = async (input, captureOnline) => {
+  if (process.getuid() === 0) { process.setgroups([]); process.setgid(1000); process.setuid(1000); }
+  if (process.getuid() !== 1000 || process.getgid() !== 1000) throw Error('RUNTIME_BACKUP_USER_REQUIRED');
+  const fs = require('node:fs/promises'), path = require('node:path');
+  const {packEncryptedBackup} = await import('file:///app/cloud-backups.mjs');
+  const app = JSON.parse(await fs.readFile('/app/private-config.json', 'utf8'));
+  if (app.version !== input.version || process.env.BPA_PRODUCTION_ENABLED !== '1' || process.env.BPA_BACKUP_MODE !== 'separate-disk') throw Error('LIVE_BACKUP_HOST_DRIFT');
+  try { await fs.lstat('/app/data/maintenance/code-only-publication.lock'); throw Error('ACTIVE_PUBLICATION_LOCK'); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  if (!/^[a-f0-9-]{36}$/.test(input.id)) throw Error('SCRATCH_BACKUP_ID_INVALID');
+  const base = '/app/data/backup-work', scratch = path.join(base, 'predeploy-' + input.id);
+  if (path.dirname(scratch) !== base) throw Error('SCRATCH_PATH_INVALID');
+  const parent = await fs.lstat(base);
+  if (!parent.isDirectory() || parent.isSymbolicLink()) throw Error('SCRATCH_PARENT_INVALID');
+  await fs.mkdir(scratch, {mode: 0o700});
+  const key = process.env.BPA_BACKUP_ENCRYPTION_KEY;
+  if (typeof key !== 'string' || Buffer.from(key, 'base64').length !== 32) throw Error('BACKUP_KEY_UNAVAILABLE');
+  let proof, folder;
+  const rejected = [];
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    folder = path.join(scratch, 'snapshot-' + attempt);
+    try { proof = await captureOnline({hostUrl: 'file:///app/', sourceDatabase: '/app/data/runtime/erp.sqlite', sourceObjects: '/app/data/runtime/objects', target: folder}); break; }
+    catch (error) {
+      if (!['SOURCE_DATABASE_CHANGED', 'SOURCE_OBJECTS_CHANGED', 'SOURCE_OBJECT_CHANGED'].includes(error.message)) throw error;
+      rejected.push(error.message);
+    }
+  }
+  if (!proof?.stable) throw Error('ONLINE_SOURCE_NOT_STABLE');
+  const remotePath = path.join(scratch, 'full.bpaenc'), packed = await packEncryptedBackup(folder, remotePath, key);
+  const stat = await fs.lstat(remotePath);
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.uid !== 1000 || stat.size !== packed.bytes) throw Error('SCRATCH_CIPHERTEXT_INVALID');
+  const receipt = {ok: true, id: input.id, createdAt: proof.at, bytes: packed.bytes, sha256: packed.sha256, remotePath, identity: {dev: stat.dev, ino: stat.ino, mtime: stat.mtimeMs, ctime: stat.ctimeMs}, proof, rejected, backupVolumeWrite: false, indexWrite: false};
+  await fs.writeFile(path.join(scratch, 'capture-receipt.json'), JSON.stringify(receipt), {flag: 'wx', mode: 0o600});
+  return receipt;
+};
+
+const readChunk = async (options) => {
+  const fs = require('node:fs/promises'), C = require('node:fs').constants;
+  const {file, bytes, identity, offset, size} = options;
+  if (!/^\/app\/data\/backup-work\/predeploy-[a-f0-9-]{36}\/full\.bpaenc$/.test(file) || !Number.isSafeInteger(offset) || !Number.isSafeInteger(size) || size < 1 || size > 524288 || offset < 0 || offset + size > bytes) throw Error('CHUNK_PATH_OR_BOUNDS_INVALID');
+  const current = await fs.open(file, C.O_RDONLY | C.O_NOFOLLOW);
+  try {
+    const s = await current.stat(), buf = Buffer.alloc(size);
+    if (!s.isFile() || s.dev !== identity.dev || s.ino !== identity.ino || s.size !== bytes || s.mtimeMs !== identity.mtime || s.ctimeMs !== identity.ctime) throw Error('SCRATCH_IDENTITY_CHANGED');
+    let done = 0;
+    while (done < size) {
+      const result = await current.read(buf, done, size - done, offset + done);
+      if (!result.bytesRead) throw Error('SCRATCH_CHUNK_INCOMPLETE');
+      done += result.bytesRead;
+    }
+    return {ok: true, offset, body: buf.toString('base64')};
+  } finally { await current.close(); }
+};
+
+export async function scratchRestore(repo, {resume = false} = {}) {
+  const candidate = await loadCandidate(repo);
+  const initial = await readJson(path.join(candidate.out, 'initial-readonly-preflight.json'));
+  const context = await createContext(repo, {publicationCapacity: false});
+  const live = parseReleaseMessage(context.provider.latest.message);
+  assert(
+    initial.baseline.release === context.provider.currentRelease
+    && initial.baseline.commit === live.commit
+    && context.provider.latest.id === initial.baseline.release
+    && context.provider.latest.state === 'READY'
+    && context.provider.latest.message === initial.baseline.message
+    && context.provider.allRecentTerminal
+    && context.provider.config.zeroDowntime === false
+    && context.provider.configFingerprint === initial.configFingerprint
+    && context.provider.envFingerprint === initial.envFingerprint
+    && context.vars.get('BPA_BACKUP_MODE') === 'separate-disk',
+    'EXACT_ACTIVE_BACKUP_HOST_REQUIRED'
+  );
+  const capturePath = path.join(candidate.out, 'fresh-scratch-capture.json');
+  let capture;
+  if (resume) capture = await readJson(capturePath);
+  else {
+    try { await fs.access(path.join(candidate.out, 'fresh-independent-preflight.json')); throw Error('FRESH_BACKUP_ALREADY_VERIFIED'); }
+    catch (error) { if (error.code !== 'ENOENT' && error.message !== 'FRESH_BACKUP_ALREADY_VERIFIED') throw error; if (error.message === 'FRESH_BACKUP_ALREADY_VERIFIED') throw error; }
+    const id = randomUUID();
+    await writeExclusive(path.join(candidate.out, 'fresh-capture-started.json'), {id, at: new Date().toISOString(), release: initial.baseline.release, version: initial.baseline.version, backupVolumeWrite: false, indexWrite: false, sourceMutation: false});
+    capture = await context.longRemote(remoteCall(captureRemote, {id, version: initial.baseline.version}, ',' + captureOnlineSnapshot.toString()));
+    assert(capture.ok === true && capture.id === id && capture.proof?.stable === true && capture.backupVolumeWrite === false && capture.indexWrite === false, capture.code || 'SCRATCH_CAPTURE_PROOF_INVALID');
+    await writeExclusive(capturePath, capture);
+  }
+  assert(capture.ok === true && capture.proof?.stable === true && capture.remotePath === '/app/data/backup-work/predeploy-' + capture.id + '/full.bpaenc' && /^[a-f0-9-]{36}$/.test(capture.id) && Number.isSafeInteger(capture.bytes) && capture.bytes > 0 && capture.bytes < 512 * 1024 * 1024 && /^[a-f0-9]{64}$/.test(capture.sha256), 'SCRATCH_CAPTURE_METADATA_INVALID');
+  const {dir, sid} = await privateDirectory('scratch-');
+  const ciphertext = path.join(dir, 'full.bpaenc'), restoredDirectory = path.join(dir, 'restore');
+  const handle = await fs.open(ciphertext, 'wx', 0o600);
+  let next = 0, failure;
+  async function worker() {
+    while (!failure) {
+      const offset = next; next += 524288;
+      if (offset >= capture.bytes) return;
+      const params = {file: capture.remotePath, bytes: capture.bytes, identity: capture.identity, offset, size: Math.min(524288, capture.bytes - offset)};
+      try {
+        let result;
+        try { result = await context.remote(remoteCall(readChunk, params)); }
+        catch (error) {
+          if (!['transport', 'timeout', 'missing-result'].includes(error.reason)) throw error;
+          result = await context.remote(remoteCall(readChunk, params));
+        }
+        assert(result.ok === true && result.offset === offset && typeof result.body === 'string', result.code || 'SCRATCH_CHUNK_RESPONSE_INVALID');
+        const data = Buffer.from(result.body, 'base64');
+        assert(data.length === params.size && data.toString('base64') === result.body, 'SCRATCH_CHUNK_DATA_INVALID');
+        let wrote = 0;
+        while (wrote < data.length) {
+          const written = await handle.write(data, wrote, data.length - wrote, offset + wrote);
+          assert(written.bytesWritten > 0, 'SCRATCH_WRITE_FAILED');
+          wrote += written.bytesWritten;
+        }
+      } catch (error) { failure ??= error; }
+    }
+  }
+  try { await Promise.all(Array.from({length: 3}, worker)); if (failure) throw failure; await handle.sync(); }
+  finally { await handle.close(); }
+  const stat = await fs.lstat(ciphertext), buffer = await fs.readFile(ciphertext);
+  assert(stat.isFile() && !stat.isSymbolicLink() && stat.size === capture.bytes && buffer.subarray(0, 8).toString('ascii') === 'BPAFULL1' && digest(buffer) === capture.sha256, 'INDEPENDENT_CIPHERTEXT_DIGEST_MISMATCH');
+  const key = context.vars.get('BPA_BACKUP_ENCRYPTION_KEY');
+  assert(typeof key === 'string' && Buffer.from(key, 'base64').length === 32, 'BACKUP_KEY_UNAVAILABLE');
+  const {restoreEncryptedBackup} = await import(pathToFileURL(path.join(repo, 'deployment/node-host/cloud-backups.mjs')).href);
+  const outcome = await restoreEncryptedBackup(ciphertext, restoredDirectory, key, capture.sha256);
+  const manifestBytes = await fs.readFile(path.join(restoredDirectory, 'manifest.private.json'));
+  const native = JSON.parse(manifestBytes);
+  const rows = native.tables.reduce((total, table) => total + table.rows, 0);
+  assert(outcome.ok === true && outcome.tables === capture.proof.tables && outcome.objects === capture.proof.objects && rows === capture.proof.rows && digest(manifestBytes) === capture.proof.manifestSha256 && native.schemaSha256 === capture.proof.schemaSha256, 'INDEPENDENT_RESTORE_MANIFEST_MISMATCH');
+  const restoredDatabase = path.join(restoredDirectory, 'erp.sqlite');
+  verifyPrivate(dir, sid);
+  const evidence = {
+    format: 'bpa-scratch-independent-v1',
+    version: initial.baseline.version,
+    release: initial.baseline.release,
+    createdAt: capture.createdAt,
+    at: new Date().toISOString(),
+    ciphertext,
+    restoredDatabase,
+    restoredDatabaseSha256: digest(await fs.readFile(restoredDatabase)),
+    bytes: capture.bytes,
+    sha256: capture.sha256,
+    manifestSha256: capture.proof.manifestSha256,
+    tables: outcome.tables,
+    rows,
+    objects: outcome.objects,
+    independent: true,
+    restored: true,
+    integrity: 'ok',
+    foreignKeys: 0,
+    objectsVerified: true,
+    productionRestore: false,
+    proof: capture.proof,
+    backupVolumeWrite: false,
+    indexWrite: false,
+    remotePath: capture.remotePath,
+    configFingerprint: context.provider.configFingerprint,
+    envFingerprint: context.provider.envFingerprint,
+  };
+  await writeExclusive(path.join(candidate.out, 'fresh-independent-preflight.json'), evidence);
+  return {independent: true, restored: true, version: evidence.version, release: evidence.release, bytes: evidence.bytes, tables: evidence.tables, rows, objects: evidence.objects, integrity: 'ok', foreignKeys: 0, backupVolumeWrite: false, indexWrite: false};
+}

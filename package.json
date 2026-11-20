@@ -15,7 +15,7 @@
     "test:browser": "node scripts/test-browser.mjs",
     "test:node-host": "node scripts/test-unit.mjs --node-host-only",
     "verify:release": "pnpm run typecheck && pnpm run build && pnpm run test:unit",
-    "deploy:production": "powershell.exe -NoProfile -File scripts/deploy-liara-current.ps1",
+    "deploy:production": "node scripts/release/cli.mjs",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "db:generate": "drizzle-kit generate",
     "types:generate": "wrangler types --config wrangler.production.jsonc && node scripts/isolate-worker-types.mjs",

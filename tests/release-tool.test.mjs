@@ -1,0 +1,141 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {execFileSync} from 'node:child_process';
+import {releaseCode, releaseMessage, parseReleaseMessage, findGitRoot} from '../scripts/release/lib/identity.mjs';
+import {receiptShapeValid, gatePathAllowed, treeDifferencesAllowed, findReusableGateReceipt, currentNodeMajor} from '../scripts/release/lib/gate-receipt.mjs';
+import {isNode24, resolveNode24} from '../scripts/release/lib/node24.mjs';
+import {classifyBackupNames} from '../scripts/release/lib/archive-check.mjs';
+import {migrationDelta, expectedRuntimeChanges} from '../scripts/release/lib/migrations.mjs';
+import {exactReadyMetadata} from '../scripts/release/lib/metadata-guard.mjs';
+import {classifyPackageAssets, checkAssetObservation, emptySha256} from '../scripts/release/lib/asset-exposure.mjs';
+import {safeProvider} from '../scripts/release/lib/io.mjs';
+import {main} from '../scripts/release/cli.mjs';
+
+test('release message is version-agnostic and parses the live Liara format', () => {
+  const commit = 'a'.repeat(40);
+  assert.equal(releaseCode('0.43.0'), '0430');
+  assert.equal(releaseCode('1.2.10'), '1210');
+  assert.equal(releaseMessage('0.44.1', commit), 'BPA0441 ' + commit);
+  assert.deepEqual(parseReleaseMessage('BPA0441 ' + commit), {code: '0441', commit});
+  assert.throws(() => parseReleaseMessage('release 0.43.0'), /LIVE_RELEASE_MESSAGE_INVALID/);
+  assert.throws(() => releaseCode('0.43'), /RELEASE_VERSION_INVALID/);
+  assert.throws(() => releaseMessage('0.43.0', 'abc'), /RELEASE_COMMIT_INVALID/);
+});
+
+test('gate receipts accept only the documented shape and allowed path drift', () => {
+  const receipt = {schema: 1, gate: 'verify:release', commit: 'b'.repeat(40), tree: 'c'.repeat(40), distSha: 'd'.repeat(64), nodeMajor: '24', tests: {tests: 10, pass: 10, fail: 0, cancelled: 0, skipped: 0}};
+  assert.equal(receiptShapeValid(receipt), true);
+  assert.equal(receiptShapeValid({...receipt, tests: {...receipt.tests, fail: 1}}), false);
+  assert.equal(receiptShapeValid({...receipt, schema: 2}), false);
+  assert.equal(gatePathAllowed('scripts/release/cli.mjs'), true);
+  assert.equal(gatePathAllowed('docs/operations/development-and-deployment.md'), true);
+  assert.equal(gatePathAllowed('scripts/deploy-liara-current.ps1'), true);
+  assert.equal(gatePathAllowed('app/page.tsx'), false);
+  assert.equal(currentNodeMajor('v24.11.0'), '24');
+});
+
+test('reusable gate receipt matches dist, node major, and allowed tree drift', async () => {
+  const repo = findGitRoot();
+  const tree = execFileSync('git', ['rev-parse', 'HEAD^{tree}'], {cwd: repo, encoding: 'utf8'}).trim();
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'bpa-gate-'));
+  const previous = process.env.BPA_RELEASE_GATE_DIR;
+  process.env.BPA_RELEASE_GATE_DIR = directory;
+  try {
+    const receipt = {schema: 1, gate: 'verify:release', commit: 'e'.repeat(40), tree, distSha: 'f'.repeat(64), nodeMajor: '24', tests: {tests: 3, pass: 3, fail: 0, cancelled: 0, skipped: 0}};
+    await fs.writeFile(path.join(directory, 'head.json'), JSON.stringify(receipt));
+    const found = await findReusableGateReceipt(repo, {headTree: tree, nodeMajor: '24', distSha: receipt.distSha});
+    assert.equal(found.exact, true);
+    assert.equal(await findReusableGateReceipt(repo, {headTree: tree, nodeMajor: '24', distSha: '0'.repeat(64)}), null);
+    assert.equal(treeDifferencesAllowed(repo, tree, tree), true);
+  } finally {
+    if (previous === undefined) delete process.env.BPA_RELEASE_GATE_DIR;
+    else process.env.BPA_RELEASE_GATE_DIR = previous;
+    await fs.rm(directory, {recursive: true, force: true});
+  }
+});
+
+test('backup names require one manual pair and well-formed daily pairs', () => {
+  const files = ['manual-abc.bpaenc', 'manual-abc.bpaenc.json', 'daily-2026-11-20.bpaenc', 'daily-2026-11-20.bpaenc.json'];
+  assert.deepEqual(classifyBackupNames(files, 'manual-abc.bpaenc'), {protectedPair: true, dailyPairs: 1});
+  assert.throws(() => classifyBackupNames(['manual-abc.bpaenc', 'manual-abc.bpaenc.json', 'extra.txt'], 'manual-abc.bpaenc'), /EXACT_PROTECTED_PAIR_REQUIRED/);
+  assert.throws(() => classifyBackupNames(['daily-1.bpaenc', 'daily-1.bpaenc.json'], 'manual-missing.bpaenc'), /EXACT_PROTECTED_PAIR_REQUIRED/);
+});
+
+test('migration delta rejects reorder and treats new publisher migrations as a distinct class', () => {
+  const prior = [{id: 'a', mode: 'additive', file: 'a.sql'}];
+  const next = [...prior, {id: 'b', mode: 'additive', file: 'b.sql'}];
+  const delta = migrationDelta(prior, next);
+  assert.deepEqual(delta.ids, ['b']);
+  assert.equal(delta.publisher.length, 0);
+  assert.throws(() => migrationDelta(prior, [{id: 'b', mode: 'additive', file: 'b.sql'}, {id: 'a', mode: 'additive', file: 'a.sql'}]), /MIGRATION_REGISTRY_REORDERED/);
+  assert.throws(() => migrationDelta(next, prior), /UNEXPECTED_MIGRATION_REGISTRY/);
+  const publisher = migrationDelta(prior, [...prior, {id: 'c', mode: 'publisher', file: 'c.sql'}]);
+  assert.deepEqual(publisher.publisher.map(row => row.id), ['c']);
+  const expected = expectedRuntimeChanges(delta);
+  assert.ok(expected.required.includes('private-config.json'));
+  assert.ok(expected.required.includes('release-migrations/b.sql'));
+  assert.ok(expected.allowed.has('routes.mjs'));
+  assert.deepEqual(expectedRuntimeChanges({files: []}).required, ['private-config.json']);
+});
+
+test('release metadata guard is version-agnostic and requires an exact READY history row', () => {
+  const commit = '1'.repeat(40);
+  const releaseId = 'a'.repeat(24);
+  const message = releaseMessage('0.44.0', commit);
+  const row = {_id: releaseId, state: 'READY', message, tag: 'v440'};
+  const history = {releases: [row], currentRelease: releaseId};
+  const provider = {currentRelease: releaseId, latest: {id: releaseId, state: 'READY', message, tag: 'v440'}};
+  const identity = exactReadyMetadata({releaseResponse: {release: {state: 'READY', _id: releaseId, message, tag: 'v440'}}, history, provider, expected: {version: '0.44.0', commit, releaseId}});
+  assert.equal(identity.message, message);
+  assert.equal(identity.version, '0.44.0');
+  assert.throws(() => exactReadyMetadata({releaseResponse: {release: {state: 'READY', _id: releaseId}}, history, provider, expected: {version: '0.43.0', commit, releaseId}}), /HISTORY_IDENTITY_MISMATCH/);
+});
+
+test('hidden package assets are classified without freezing per-version hashes', () => {
+  const ignore = 'a'.repeat(64), manifestSha = 'b'.repeat(64), script = 'c'.repeat(64);
+  const policy = classifyPackageAssets({
+    'public/.assetsignore': ignore,
+    'public/.vite/manifest.json': manifestSha,
+    'public/_next/static/chunk.js': script,
+    'routes.mjs': 'd'.repeat(64),
+  });
+  assert.equal(policy.privateMetadata.length, 2);
+  assert.equal(policy.publicAssets.length, 1);
+  const hidden = checkAssetObservation(policy.privateMetadata[0], {status: 404, bodyBytes: 0, actualSha256: emptySha256}, {path: 'public/.assetsignore', regular: true, noSynlink: true, stableFile: true, actualSha256: ignore});
+  assert.equal(hidden.matches, false);
+  const hiddenOk = checkAssetObservation(policy.privateMetadata[0], {status: 404, bodyBytes: 0, actualSha256: emptySha256}, {path: 'public/.assetsignore', regular: true, noSymlink: true, stableFile: true, actualSha256: ignore});
+  assert.equal(hiddenOk.matches, true);
+  const leaked = checkAssetObservation(policy.privateMetadata[0], {status: 200, bodyBytes: 12, actualSha256: ignore}, {path: 'public/.assetsignore', regular: true, noSymlink: true, stableFile: true, actualSha256: ignore});
+  assert.equal(leaked.matches, false);
+  assert.throws(() => classifyPackageAssets({'public/.secret': ignore, 'public/.assetsignore': ignore, 'public/.vite/manifest.json': manifestSha}), /UNKNOWN_HIDDEN_PACKAGE_ASSET/);
+});
+
+test('Node 24 resolver honors BPA_NODE24 and rejects other majors', () => {
+  assert.equal(isNode24('v24.11.0'), true);
+  assert.equal(isNode24('v26.13.1'), false);
+  if (isNode24(process.version)) {
+    assert.equal(resolveNode24(), process.execPath);
+  } else {
+    assert.throws(() => resolveNode24({env: {PATH: '', BPA_NODE24: process.execPath}, execPath: process.execPath, version: process.version}), /NODE24_REQUIRED/);
+  }
+});
+
+test('safe provider receipts never include account or token fields', () => {
+  const provider = safeProvider({provider: {account: 'ghaffaripaypal', token: 'secret', configFingerprint: 'abc'}, token: 'secret'});
+  assert.equal(provider.account, undefined);
+  assert.equal(provider.token, undefined);
+  assert.equal(provider.configFingerprint, 'abc');
+  assert.ok(!JSON.stringify(provider).includes('secret'));
+});
+
+test('CLI defaults to help and does not dispatch', async () => {
+  const lines = [];
+  const result = await main([], {stdout: line => lines.push(line)});
+  assert.equal(result.command, 'help');
+  assert.match(lines.join('\n'), /does not dispatch/);
+  await assert.rejects(() => main(['dispatch']), /EXACT_ARGUMENTS_REQUIRED/);
+  await assert.rejects(() => main(['all', 'extra']), /EXACT_ARGUMENTS_REQUIRED/);
+});
