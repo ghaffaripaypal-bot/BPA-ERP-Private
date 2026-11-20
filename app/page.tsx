@@ -77,6 +77,7 @@ import {
 
 import {PlanningWorkspace} from './components/PlanningWorkspace';
 import {planningEntry, planningScopeFromUrl, planningViews, withPlanningScope, type PlanningScope, type PlanningView} from './lib/planning-workspace.mjs';
+import {canReadScopedKpis} from './lib/report-plan-scope-client.mjs';
 import type {View,ModuleRecord,FactoryUser,ChatMode,Warehouse,InventoryItem,PackagingStockItem,CleanroomStockItem,InventoryCatalogItem,InventoryMovement,TransferPermissions,WarehousePermissions,WarehouseAccess,CatalogProduct,BomRevision,BomLine,PurchaseRequest,PurchaseHistory,WarehouseTransfer,QualityRelease,ProductionCriteriaTemplate,UserNotification,InjectionWeeklyPlan,ProductionPlanRecord,ProductionOrder,CleanroomMaterialRequest,CleanroomRequestHistory,PackagingSource,PackagingBatch,SterileDispatch,WorkflowRecord,ProductionPersonnel,NavGroup,PayrollTab,DailyFormTab,InjectionTab,ActionAlert,ManagementReportTab} from './components/workspaces/WorkspaceTypes';
 import {ProductionSupplyPanel,loadXlsx,writeRtlWorkbook,useActionDialog,DataFeedback,readApiJson,navItems,userVisibleViews,userCan,formatNumber,UserAvatar,allowedWorkflowTypes,normalizeJalaliDate,JalaliDatePicker,auditWarehouseTabs,auditFinanceTabs,auditPayrollTabs,auditDailyFormTabs,auditInjectionTabs,AuditRouteDirectory} from "./components/workspaces/WorkspaceShared";
 export {JalaliDatePicker,AuditRouteDirectory} from './components/workspaces/WorkspaceShared';
