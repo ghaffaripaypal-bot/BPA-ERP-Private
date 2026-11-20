@@ -23,6 +23,8 @@ const roles=['ادمین سیستم','تاسیسات','سرپرست انباره
 function account(role,index){const id=role==='ممیز جامع سامانه'?'usr-milad-zamani':'BASE14-'+index;
  db.database.prepare('INSERT INTO factory_users(id,username,display_name,role_title,is_active) VALUES(?,?,?,?,1)').run(id,id,'Synthetic',role);
  db.database.prepare("INSERT INTO app_sessions(id,user_id,expires_at) VALUES(?,?,datetime('now','+1 day'))").run('SESSION-'+id,id);
+ // A database built from migrations alone seeds the owner role's protected scope but no `admin` root row.
+ if(role==='ممیز جامع سامانه')db.database.prepare("INSERT OR REPLACE INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES('RPERM-fixture-owner-admin',?,'admin',1,1,1,1)").run(role);
  for(const scope of ['payroll','finance'])db.database.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES(?,?,?,1,1,1,1) ON CONFLICT(role_title,view_id) DO UPDATE SET can_view=1,can_record=1,can_edit=1,can_approve=1').run(id+scope,role,scope);
  return {id,role,cookie:'bpa_session=SESSION-'+id};}
 const request=(actor,url,body)=>new Request('http://local/api/'+url,{method:body?'POST':'GET',headers:{cookie:actor.cookie,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
