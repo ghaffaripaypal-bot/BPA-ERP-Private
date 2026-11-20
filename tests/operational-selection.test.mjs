@@ -57,7 +57,7 @@ test("UX-010 multi-product, multi-plan, and multi-order mutations do not invent 
   const matching=workspaceBinding('ProductionOrdersView','matchingRevisions',{selectedProduct:{id:'fixture-product'},revisions:[{id:'fixture-empty',productId:'fixture-product',status:'active',revisionNo:2},{id:'fixture-approved',productId:'fixture-product',status:'available',revisionNo:1}],lines:[{bomRevisionId:'fixture-approved'}]});
   assert.deepEqual(matching.map(row=>row.id),['fixture-approved'],'empty BOM is excluded while explicitly approved available BOM remains selectable');
   let orderRequests=0;
-  const createOrder=workspaceBinding('ProductionOrdersView','submit',{loading:false,loadError:'',selectedPlan:undefined,setError(){},fetch:()=>{orderRequests++;}});
+  const createOrder=workspaceBinding('ProductionOrdersView','submit',{saving:false,loading:false,loadError:'',selectedPlan:undefined,setError(){},fetch:()=>{orderRequests++;}});
   await createOrder({preventDefault(){}});assert.equal(orderRequests,0);
   assert.equal(workspaceState('BomView','selectedProductId'),'');
   assert.equal(workspaceBinding('BomView','selectedProduct',{products,selectedProductId:''}),undefined);
