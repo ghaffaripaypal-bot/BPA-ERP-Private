@@ -6,9 +6,9 @@ const productionConfig = JSON.parse(
   readFileSync(new URL("../wrangler.production.jsonc", import.meta.url), "utf8"),
 );
 
-test("production Worker keeps a durable CPU guard above observed SSR usage", () => {
+test("production Worker preserves dashboard variables and avoids unsupported Free-plan limits", () => {
   assert.equal(productionConfig.keep_vars, true);
-  assert.equal(productionConfig.limits?.cpu_ms, 1000);
+  assert.equal("limits" in productionConfig, false);
 });
 
 test("production Worker persists invocation logs and sampled traces", () => {
