@@ -150,8 +150,8 @@ export function PayrollView({
   const [leaves, setLeaves] = useState<WorkflowLeave[]>([]);
   const [supervisors,setSupervisors]=useState<LeaveSupervisors>();
   const [supervisorPersonnel,setSupervisorPersonnel]=useState<PersonnelRecord[]>([]);
-  const [supervisorPerson,setSupervisorPerson]=useState("");
-  const [supervisorAccount,setSupervisorAccount]=useState("");
+  const [supervisorPerson,setSupervisorPerson]=useDraftState('payroll-leave-supervisor','personnelId','');
+  const [supervisorAccount,setSupervisorAccount]=useDraftState('payroll-leave-supervisor','supervisorUserId','');
   const [leaveBalances,setLeaveBalances]=useState<EntitlementBalance[]>([]);
   const [canManageLeaveEntitlements,setCanManageLeaveEntitlements]=useState(false);
   const [selectedLeave,setSelectedLeave]=useState<WorkflowLeave|null>(null);
@@ -524,12 +524,12 @@ export function PayrollView({
     }catch(e){setError(e instanceof Error?e.message:"ثبت نتیجهٔ بررسی انجام نشد.");}
   };
   const saveSupervisor=async(event:FormEvent<HTMLFormElement>)=>{
-    event.preventDefault();
+    event.preventDefault();const formElement=event.currentTarget;
     if(!supervisors||!supervisorPerson)return;
     const expected=supervisors.assigned.find(row=>row.personnelId===supervisorPerson)?.supervisorUserId||"";
     try{
       await mutate({action:"set-leave-supervisor",personnelId:supervisorPerson,supervisorUserId:supervisorAccount,expectedSupervisorUserId:expected});
-      setMessage("سرپرست مستقیم مرخصی به‌روز شد.");
+      markFormCommitted(formElement);setMessage("سرپرست مستقیم مرخصی به‌روز شد.");
     }catch(e){setError(e instanceof Error?e.message:"ذخیرهٔ سرپرست انجام نشد.");}
   };
   const savePayroll = async (event: FormEvent<HTMLFormElement>) => {
@@ -1350,7 +1350,7 @@ export function PayrollView({
         <div className="personnel-workspace">
           {tab==="leaves"&&supervisors&&<details className="panel">
             <summary>تعیین سرپرست مستقیم مرخصی</summary>
-            <form className="warehouse-form" onSubmit={saveSupervisor}>
+            <DraftForm draftId="payroll-leave-supervisor" className="warehouse-form" onSubmit={saveSupervisor}>
               <div className="fields">
                 <label>پرسنل<select required value={supervisorPerson} onChange={event=>{
                   const id=event.target.value;setSupervisorPerson(id);
@@ -1363,7 +1363,7 @@ export function PayrollView({
                 </select></label>
               </div>
               <button type="submit" className="primary" disabled={saving||!supervisorPerson}>ذخیرهٔ سرپرست</button>
-            </form>
+            </DraftForm>
           </details>}
           {tab==="leaves"&&<LeaveEntitlement key={leavePersonnel.map(person=>person.id).join('|')} personnel={leavePersonnel} canManage={canManageLeaveEntitlements} embedded initialBalances={leaveBalances} onSaved={()=>void load()}/>}
           <DraftForm draftId={`payroll-leave:${tab}:${selectedLeave?.id||'new'}`} id="payroll-leave-form" key={`${tab}-${selectedLeave?.id||"new"}`} className="panel warehouse-form" onSubmit={saveLeave}>

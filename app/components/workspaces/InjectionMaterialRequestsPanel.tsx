@@ -70,7 +70,7 @@ function InjectionReturnForm({row,requests,saving,onSubmit}:{
     return remainingKg>=actualKg?[{source,remainingKg}]:[];
   }):[];
   const canVerify=validWeight&&(unknownLot?Boolean(row.catalogItemId):candidates.length>0);
-  return <form className="warehouse-form" onSubmit={event=>onSubmit(event,row)}>
+  return <DraftForm draftId={`injection:material-return:${row.id}`} className="warehouse-form" onSubmit={event=>onSubmit(event,row)}>
     <p>{row.materialName} · گزارش {normalizeJalaliDate(row.workDate)} · {row.reportedBy}</p>
     <p>وزن اعلام‌شده: {formatLocalNumber(row.kg)} کیلوگرم</p>
     <fieldset disabled={saving}>
@@ -88,13 +88,13 @@ function InjectionReturnForm({row,requests,saving,onSubmit}:{
           {candidates.map(({source,remainingKg})=><option key={source.id} value={source.id}>{source.requestNo} · {source.materialLot||'Lot ثبت نشده'} · مانده {formatLocalNumber(remainingKg)} کیلوگرم</option>)}
         </select></label>}
       {canVerify&&<>
-        <label><input type="checkbox" name="verified" required checked={verified} onChange={event=>setVerified(event.currentTarget.checked)}/> {unknownLot?'وزن و مادهٔ برگشتی را بررسی کردم؛ Lot نامشخص است.':'وزن برگشتی و سند تحویل را بررسی کردم.'}</label>
+        <label><input type="checkbox" name="verified" data-no-draft required checked={verified} onChange={event=>setVerified(event.currentTarget.checked)}/> {unknownLot?'وزن و مادهٔ برگشتی را بررسی کردم؛ Lot نامشخص است.':'وزن برگشتی و سند تحویل را بررسی کردم.'}</label>
         <button className="primary" type="submit">تأیید برگشت به مواد اولیه</button>
       </>}
       {!validWeight&&<p className="form-hint">وزن واقعی مثبت وارد کنید.</p>}
       {validWeight&&!canVerify&&<p className="form-hint">{unknownLot?'شناسنامهٔ فعال ماده برای برگشت پیدا نشد.':'سند تحویل دارای مانده و هویت معتبر برای این وزن پیدا نشد.'}</p>}
     </fieldset>
-  </form>;
+  </DraftForm>;
 }
 
 function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}: InjectionMaterialRequestsProps) {
@@ -240,7 +240,8 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
   const confirmReturn=async(event:FormEvent<HTMLFormElement>,row:InjectionReturnDeclaration)=>{
     event.preventDefault();
     if(saving||!canWarehouse)return;
-    const form=new FormData(event.currentTarget);
+    const formElement=event.currentTarget;
+    const form=new FormData(formElement);
     const unknownLot=row.requiresUnknownLot||form.has('unknownLot');
     const materialRequestId=String(form.get('materialRequestId')||'');
     const returnedKg=inputNumber(form.get('returnedKg'));
@@ -255,6 +256,7 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
       },currentUser.id);
       const data=await response.json();
       if(!response.ok)throw Error(data.error||'ثبت برگشت انجام نشد.');
+      markFormCommitted(formElement);
       setReturnNotice('برگشت تأیید شد و به انبار مواد اولیه ثبت شد.');
       setReturnDeclarations(list=>list.filter(item=>item.id!==row.id));
       try{await load();}catch{setError('برگشت ثبت شد؛ فهرست را تازه کنید.');}

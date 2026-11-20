@@ -160,7 +160,7 @@ test("connects cleanroom part requests to BOM, inventory, audit history, and not
   assert.match(route, /production_orders/);
   assert.match(route, /bom_lines/);
   assert.match(route, /cleanroomBomQuantity\(line\.source, bomById\.has\(line\.source\.id\)\)/);
-  assert.match(route, /safeBomAmount\(source\)/);
+  assert.match(route, /safeBomAmount\(source,/);
   assert.match(route, /invalidBomLine/);
   assert.doesNotMatch(route, /positiveNumber\(line\.source\.quantity\)/);
   assert.match(route, /current_qty = current_qty -/);
@@ -524,7 +524,7 @@ test("adds PPC planning control and lets the planner revise active plans with au
   assert.match(page, /ProductionSupplyPanel/);
   assert.match(await readFile(new URL('../app/components/ProductionSupplyPanel.tsx',import.meta.url),'utf8'), /نسخهٔ BOM ابلاغ‌شده/);
   assert.match(page, /خردکردن و ابلاغ تولید/);
-  assert.match(page, /const checked = safeBomAmount\(line, catalogItems\)/);
+  assert.match(page, /const checked = safeBomAmount\(\{\.\.\.line,productName:plan\.productName\}, catalogItems\)/);
   assert.match(page, /if \(!checked\.valid\)/);
   assert.equal(safeBomAmount({quantity:"۱/۱۴",unit:"عدد"}).amount, 1/14);
   assert.equal(safeBomAmount({quantity:"2 گرم",unit:"عدد"}).valid, false);
@@ -588,7 +588,7 @@ test("routes purchase workflow notifications through the approved IPPanel patter
   assert.match(sms, /ippanel_edge_retry/); assert.match(sms, /ippanel_api2/); assert.match(sms, /\[502, 503, 504\]/);
   assert.match(sms, /sendWorkflowThroughIranRelay/); assert.match(sms, /code: patternValue, event, patternCode, params/);
   assert.match(sms, /if \(patternCode\) \{[\s\S]*settings\.SMS_RELAY_URL && settings\.SMS_RELAY_SECRET[\s\S]*return sendWorkflowThroughIranRelay/);
-  assert.match(sms, /return sendIpPanelPattern\(settings, mobile, patternValue \|\| message, patternCode, patternParameters\)/);
+  assert.match(sms, /return sendIpPanelPattern\(settings, mobile, patternValue \|\| message, patternCode, patternParameters, relayDelivery === "browser"\)/);
   assert.match(sms, /relayRequest = \{ url: settings\.SMS_RELAY_URL, body, timestamp, signature \}/);
   assert.match(relay, /purchase_created/); assert.match(relay, /purchase_approved/); assert.match(relay, /\$providedParams/); assert.match(relay, /'params' => \$params/);
   assert.match(relay, /\$allowedOrigins = \['https:\/\/kavkanabadi\.site', 'https:\/\/erp\.evotecmed\.com'\]/);
@@ -611,14 +611,18 @@ test("keeps purchase actions role-controlled and separates buyer and warehouse a
   assert.doesNotMatch(auth, /viewId === "purchase" && \(action === "view" \|\| action === "record"\)/);
   assert.doesNotMatch(auth, /if \(isSystemOwner\(user\)\) return true/);
   assert.match(auth, /return permissionAllows/);
-  assert.match(auth, /export function isPurchaser[\s\S]*usr-saghian[\s\S]*export function isPurchaseWarehouseReceiver[\s\S]*usr-ghavamzadeh/);
-  assert.match(purchase, /action==='mark-received'&&!isPurchaseWarehouseReceiver\(user\)/);
+  // JK4: purchase stages are assigned through explicit stage grants, never account ids.
+  assert.match(auth, /export function isPurchaser[\s\S]*purchaseStageAssigned\(user,'buy'\)[\s\S]*export function isPurchaseWarehouseReceiver[\s\S]*purchaseStageAssigned\(user,'receive'\)/);
+  assert.doesNotMatch(auth, /usr-saghian|usr-ghavamzadeh/);
+  // JK4: receipt actions are gated by the receive stage grant (purchaseActionStage -> canRunPurchaseStage), not a fixed receiver account.
+  assert.match(purchase, /const stage=purchaseActionStage\(action\);\s*if\(stage&&!await canRunPurchaseStage\(user,stage\)/);
   assert.doesNotMatch(purchase, /ویرایش درخواست خرید فقط برای مدیر تولید فعال است/);
   assert.doesNotMatch(purchase, /تأیید یا رد خرید فقط برای مدیر تولید فعال است/);
   assert.match(page, /canApprovePurchase/);
   assert.match(purchase, /purchaseReadScope\(user\)/);
-  assert.match(page, /آرشیو خریدهای سقاییان/);
-  assert.match(page, /آرشیو تحویل‌های قوام‌زاده/);
+  // JK4: archive headings follow the assigned purchase stage, not a named person.
+  assert.match(page, /آرشیو اقدام‌های خرید/);
+  assert.match(page, /آرشیو دریافت‌های انبار/);
   assert.match(page, /request\.status === "approved"/);
   assert.match(page, /request\.status === "purchased"/);
   assert.match(page, /isWarehouseReceiver\s*&&\s*canRecordPurchase\s*&&\s*\[\s*"purchased"\s*,\s*"partially_received"\s*\]\.includes\(request\.status\)/);
@@ -688,8 +692,10 @@ test("lets managers switch BOM revisions and manage every dropdown master", asyn
   assert.doesNotMatch(definitions, /DELETE FROM master_definitions WHERE category = 'mold'/);
   assert.match(definitions, /\["department", "PRODUCTION", "تولید"/);
   assert.match(definitions, /\["job_title", "OPERATOR", "اپراتور"/);
-  assert.match(auth, /user\.id === "usr-milad-zamani"/);
-  const listRoleAccessSource = auth.match(/export async function listRoleAccess[\s\S]*?(?=\nexport async function saveRoleAccess)/)?.[0] ?? "";
+  // JK4: system ownership is the protected admin:system-owner scope, never an account id.
+  assert.doesNotMatch(auth, /user\.id === "usr-milad-zamani"/);
+  assert.match(auth, /hasRolePermission\(manager, "admin:roles", "view"\)/);
+  const listRoleAccessSource = auth.match(/export async function listRoleAccess[\s\S]*?(?=\nexport async function createRoleAccess)/)?.[0] ?? "";
   assert.match(listRoleAccessSource, /const d1 = getRuntimeD1\(\)/);
   assert.match(listRoleAccessSource, /SELECT[\s\S]*FROM role_permissions ORDER BY role_title, view_id/);
   assert.doesNotMatch(listRoleAccessSource, /ensureAuthSchema|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|\.run\(|\.batch\(/);
@@ -866,7 +872,8 @@ test("starts locally on Windows and keeps production compatibility settings isol
   assert.match(packageData.scripts.dev, /^cross-env /);
   assert.match(packageData.scripts.build, /^cross-env /);
   assert.match(packageData.scripts.start, /^cross-env /);
-  assert.match(packageData.scripts.test, /^pnpm run typecheck && pnpm run build/);
+  // The full `test` script builds first because the rendered/dist suites inspect dist/.
+  assert.match(packageData.scripts.test, /^pnpm run build && pnpm run typecheck && node scripts\/test-all\.mjs/);
   assert.match(viteConfig, /compatibility_date: "2026-05-22"/);
   assert.match(viteConfig, /command === "serve"/);
   assert.match(page, /<h1>برنامه تولید ماهانه<\/h1>/);
@@ -876,7 +883,7 @@ test("starts locally on Windows and keeps production compatibility settings isol
 test("keeps the notification center available during a fresh local schema startup", async () => {
   const notifications = await readFile(new URL("../app/api/notifications/route.ts", import.meta.url), "utf8");
   const notificationsGet = notifications.match(/export async function GET[\s\S]*?(?=\nexport async function POST)/)?.[0] ?? "";
-  assert.match(notificationsGet, /const d1 = getRuntimeD1\(\)/);
+  assert.match(notificationsGet, /d1 = getRuntimeD1\(\)/);
   assert.match(notificationsGet, /await notificationList\(d1,user\)/);
   assert.match(notifications, /FROM user_notifications WHERE user_id = \?/);
   assert.doesNotMatch(notificationsGet, /syncActionableNotifications|ensureSchema|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|\.run\(|\.batch\(/);
