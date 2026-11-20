@@ -365,14 +365,14 @@ export async function POST(request: Request) {
         statements.push(d1.prepare("UPDATE purchase_requests SET status='purchased',items=?,buyer_user_id=?,buyer_name=?,purchased_at=CURRENT_TIMESTAMP WHERE id=?").bind(payload.purchasedItems===undefined?current!.items:JSON.stringify(actualItems),user.id,user.displayName,id));
         history(action,'ثبت انجام خرید');notification(current!.requestedByUserId,`purchase-receive-${id}-${current!.requestedByUserId}`,'خرید آماده تحویل به انبار',`${requestNo} · ${subject}`);
       }else if(reportDiscrepancy){
-        if(current!.buyerUserId!=='usr-saghian'||!await d1.prepare("SELECT id FROM factory_users WHERE id='usr-saghian' AND is_active=1").first())
+        if(!current!.buyerUserId||!(await purchaseBuyers(d1,current!.buyerUserId)).length)
           return Response.json({error:'خریدار فعال این درخواست برای دریافت اعلان مشخص نیست.'},{status:409});
         await purchaseReceiptReadback(d1,[current]);
         const state=current!.receiptState,{receipts}=state;
         const discrepancies=pendingPurchaseReceiptDiscrepancies(current,state);
         if(!discrepancies.length)return Response.json({error:'قلم تحویل‌نشده‌ای برای اعلام وجود ندارد.'},{status:409});
         statements.push(purchaseReceiptSnapshotGuard(d1,id,receipts));
-        statements.push(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM purchase_requests p JOIN factory_users u ON u.id=p.buyer_user_id WHERE p.id=? AND u.id='usr-saghian' AND u.is_active=1)
+        statements.push(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM purchase_requests p JOIN factory_users u ON u.id=p.buyer_user_id WHERE p.id=? AND u.is_active=1)
           THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(id));
         const episode=receipts.at(-1)?.id??'before-first-receipt';
         statements.push(...purchaseReceiptNotificationStatements(d1,{request:current,user,action,comment:'',episode,discrepancies,manual:true}));
@@ -462,7 +462,7 @@ export async function POST(request: Request) {
         if(completed&&await purchaseSourceInstalled(d1))statements.push(d1.prepare('UPDATE purchase_shortage_claims SET active=0 WHERE request_id=?').bind(id));
         const detail=discrepancyDetails.map(line=>line.detail).join(' · ');
         const comment=`رسید ${receiptNo} · ${completed?'تکمیل دریافت اقلام خرید':'دریافت بخشی از اقلام خرید'}${detail?' · '+detail:''}`;
-        if(discrepancyDetails.length&&current!.buyerUserId==='usr-saghian'){
+        if(discrepancyDetails.length&&current!.buyerUserId&&(await purchaseBuyers(d1,current!.buyerUserId)).length){
           statements.push(...purchaseReceiptNotificationStatements(d1,{request:current,user,action,comment,episode:receiptId,discrepancies:discrepancyDetails}));
         }else history(action,comment);
       }

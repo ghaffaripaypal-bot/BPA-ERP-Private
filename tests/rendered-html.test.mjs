@@ -1,4 +1,4 @@
-import {assertActionDialogIntegerField} from './helpers/action-dialog-assertions.mjs';
+﻿import {assertActionDialogIntegerField} from './helpers/action-dialog-assertions.mjs';
 import {safeBomAmount} from '../app/lib/bom-amount.mjs';
 import {qcReceiptAllowedSql} from '../app/lib/qc-receipt-policy.mjs';
 import {assertBomRowActionLabels,assertBomNewLineWorkflow} from './helpers/bom-workspace-assertions.mjs';
@@ -1054,6 +1054,8 @@ test("keeps new BOM rows searchable, validated, reset between revisions, and loc
 test("keeps the active purchase worklist first and opens the new-request form after commit", async () => {
   const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
   const purchaseView = await readFile(new URL("../app/components/workspaces/PurchaseView.tsx", import.meta.url), "utf8");
+  // Receipt-discrepancy reporting is gated by the receive stage grant and the request buyer, never a fixed account id.
+  assert.doesNotMatch(purchaseView, /usr-saghian/);
   const activeReturn = purchaseView.slice(
     purchaseView.indexOf('<p className="eyebrow">درخواست، تأیید، خرید و رسید انبار</p>'),
   );
