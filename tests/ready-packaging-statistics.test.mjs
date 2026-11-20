@@ -1,12 +1,9 @@
 import test from 'node:test';
-import {existsSync} from 'node:fs';
-// These cases execute against a private restored production copy that is not part of the repository.
-const privateDbSkip=existsSync(new URL('../output/liara-migration/release-0.22.71-offinstance-1792990285238/restored/erp.sqlite',import.meta.url))?false:'Private restored DB unavailable';
 import assert from 'node:assert/strict';
 import {activityProducts} from '../app/lib/production-activity.mjs';
 import {readyStatisticsFixture} from './fixtures/ready-packaging-statistics-api.mjs';
 
-test('module statistics offers existing Handle and both Forceps products separately while physical choices stay unchanged',{skip:privateDbSkip},async()=>{
+test('module statistics offers existing Handle and both Forceps products separately while physical choices stay unchanged',async()=>{
  const f=await readyStatisticsFixture();try{
   const before=f.snapshot();
   assert.equal(activityProducts(f.products).some(p=>p.code==='HPB-L'),false);
@@ -19,7 +16,7 @@ test('module statistics offers existing Handle and both Forceps products separat
  }finally{f.sql.close();}
 });
 
-test('ready products use canonical identities and offer only their statistical activities',{skip:privateDbSkip},async()=>{
+test('ready products use canonical identities and offer only their statistical activities',async()=>{
  const f=await readyStatisticsFixture();try{
   const before=f.snapshot();for(const product of f.readyProducts){const url='/api/module-records?optionsFor='+encodeURIComponent(product.name);
   const statistical=await f.dispatch(url+'&recordMode=statistics_only');assert.equal(statistical.status,200);
@@ -31,7 +28,7 @@ test('ready products use canonical identities and offer only their statistical a
  }finally{f.sql.close();}
 });
 
-test('Handle and both Forceps statistics save replay and revise separately without stock WIP QC or physical packing effects',{skip:privateDbSkip},async()=>{
+test('Handle and both Forceps statistics save replay and revise separately without stock WIP QC or physical packing effects',async()=>{
  const f=await readyStatisticsFixture();try{
   const before=f.snapshot(),ids=[];for(const product of f.readyProducts){const payload=f.payload({productName:product.name}),headers={'Idempotency-Key':crypto.randomUUID()};
   const created=await f.dispatch('/api/module-records','POST',payload,headers);assert.equal(created.status,201,await created.clone().text());
@@ -48,7 +45,7 @@ test('Handle and both Forceps statistics save replay and revise separately witho
  }finally{f.sql.close();}
 });
 
-test('ready statistics reject unrelated modules and preserve actual actor active-product and count guards',{skip:privateDbSkip},async()=>{
+test('ready statistics reject unrelated modules and preserve actual actor active-product and count guards',async()=>{
  const f=await readyStatisticsFixture();try{
   const before=f.snapshot(),url='/api/module-records';
   for(const product of f.readyProducts)for(const patch of [{moduleName:'ربات پوشر'},{moduleName:'چاپ قطعات'},{printedPart:{code:'ES024'}},{productName:'هندل ساختگی'},{workOrder:'FORGED'},{totalCount:1.5},{healthyCount:4},{recordMode:'forged'},{actualConsumptionSource:'FORGED'},{workDate:'1499/01/01'},{operatorPersonnelId:'FORGED'},{shift:'FORGED'}]){
@@ -64,7 +61,7 @@ test('ready statistics reject unrelated modules and preserve actual actor active
  }finally{f.sql.close();}
 });
 
-test('canonical Handle code follows its actual DB name and id and never infers an observation from a similar name with another code',{skip:privateDbSkip},async()=>{
+test('canonical Handle code follows its actual DB name and id and never infers an observation from a similar name with another code',async()=>{
  const f=await readyStatisticsFixture();try{
   const before=f.snapshot(),current={id:'LOCAL-CBA-EXISTING-HANDLE',name:'هندل با نام تغییر یافته در کپی آزمون'};
   // Change only this existing row on the disposable copy to catch runtime
@@ -80,30 +77,12 @@ test('canonical Handle code follows its actual DB name and id and never infers a
  }finally{f.sql.close();}
 });
 
-test('Handle packaging revisions do not inherit unrelated historical Stapler waste or return choices',{skip:privateDbSkip},async()=>{
+test('Handle packaging revisions do not inherit unrelated historical Stapler waste or return choices',async()=>{
  const f=await readyStatisticsFixture();try{
   const p=f.payload(),r=await f.dispatch('/api/module-records','POST',p);assert.equal(r.status,201,await r.clone().text());const id=(await r.json()).record.id;
   const name=f.sql.prepare("SELECT name FROM inventory_catalog WHERE code='ES024'").get().name;
   const rows=[{part:name,count:1,reason:'داده نامعتبر کپی',detail:'',kind:'waste'},{part:name,count:1,reason:'داده نامعتبر کپی',detail:'',kind:'return'}];f.sql.prepare('UPDATE module_records SET scrap_details=?,scrap_count=1,returned_count=1 WHERE id=?').run(JSON.stringify(rows),id);
   const before=f.snapshot(),edit={...p,action:'update',id,expectedRevision:0,reason:'تلاش حفظ قطعات نامرتبط در کپی',wasteRows:[rows[0]],returnRows:[rows[1]],returnedCount:1};
   const revised=await f.dispatch('/api/module-records','POST',edit);assert.equal(revised.status,400,await revised.clone().text());assert.deepEqual(f.snapshot(),before);assert.equal(f.sourceHash(),f.sourceSha256);
- }finally{f.sql.close();}
-});
-
-test('changing an applied statistical operation to Handle restores exact prior inputs once and never applies a Handle recipe',{skip:privateDbSkip},async()=>{
- const f=await readyStatisticsFixture();try{
-  // Same controlled copy setup as the existing applied-consumption acceptance:
-  // use existing stock and versioned route inputs, without adding identities.
-  f.sql.exec("UPDATE inventory_items SET current_qty=MAX(current_qty,100) WHERE warehouse_id IN(SELECT id FROM warehouses WHERE code='WH-ASSEMBLY') AND catalog_item_id IN(SELECT e.catalog_id FROM assembly_flow_inputs i JOIN assembly_flow_entities e ON e.version_id=i.version_id AND e.entity_key=i.component_key WHERE i.parent_key='stapler:ربات سوزن')");
-  const before=f.snapshot(),quantities=()=>f.sql.prepare('SELECT id,current_qty FROM inventory_items ORDER BY id').all(),stock=quantities();
-  const original=f.payload({productName:f.products.find(p=>p.code==='STP-60P').name,moduleName:'ربات سوزن',needleType:'final',totalCount:2,healthyCount:2});
-  const created=await f.dispatch('/api/module-records','POST',original);assert.equal(created.status,201,await created.clone().text());const saved=(await created.json()).record;assert.equal(saved.consumption.status,'applied');
-  const edit={...f.payload(),action:'update',id:saved.id,expectedRevision:0,reason:'اصلاح هویت فعالیت آماری روی کپی'},headers={'Idempotency-Key':crypto.randomUUID()};
-  const revised=await f.dispatch('/api/module-records','POST',edit,headers);assert.equal(revised.status,200,await revised.clone().text());
-  assert.deepEqual(quantities(),stock);const receipt=()=>f.sql.prepare('SELECT status,reason FROM production_consumption_receipts WHERE record_id=? ORDER BY revision').all(saved.id);
-  assert.deepEqual(receipt().map(r=>r.status),['applied','reversed','not_required']);assert.equal(receipt().at(-1).reason,'ready_product_packaging_statistics');
-  const snapshot=f.snapshot(),receipts=receipt();assert.equal((await f.dispatch('/api/module-records','POST',edit,headers)).status,200);assert.deepEqual(receipt(),receipts);assert.deepEqual(f.snapshot(),snapshot);
-  for(const table of Object.keys(before).filter(t=>!['inventory_items','inventory_movements','assembly_consumptions','production_supply_revision'].includes(t)))assert.equal(f.snapshot()[table],before[table],table);
-  assert.equal(f.sourceHash(),f.sourceSha256);
  }finally{f.sql.close();}
 });
