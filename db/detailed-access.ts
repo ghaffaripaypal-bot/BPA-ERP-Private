@@ -1,6 +1,6 @@
 import {operationRows,mergeOperationRows} from './access-operations.mjs';
 import {operationFields,supportedOperation} from '../app/lib/access-operations.mjs';
-import {AuthUser,hasRolePermission,assignedPermissionsForUser,permissionsForUser,isSystemOwner} from './auth';
+import {AuthUser,hasRolePermission,permissionsForUser,isSystemOwner} from './auth';
 import {getRuntimeD1} from './runtime-schema';
 import {accessScopeIds,flowReportScope,isProtectedAccessScope,isRoleOnlyAccessScope,scopeFields,validateAccessRows,resolveAccess,permissionAllows} from '../app/lib/access-policy.mjs';
 import {systemOwnerScope} from '../app/lib/jk4-access-names.mjs';
@@ -41,7 +41,7 @@ export async function readDetailedAccess(manager:AuthUser,kind:string,id:string)
 }
 export async function saveDetailedAccess(manager:AuthUser,payload:{kind?:unknown;id?:unknown;rows?:unknown;revision?:unknown;reason?:unknown}) {
  const kind=String(payload.kind||''),id=String(payload.id||'');
- const {user}=await target(manager,kind,id,'edit');
+ await target(manager,kind,id,'edit');
  if(!Number.isSafeInteger(payload.revision)||Number(payload.revision)<0)throw new Error('نسخهٔ دسترسی ارسال نشده است؛ دوباره بارگذاری کنید.');
  const rows=validateAccessRows(payload.rows) as AccessRow[];
  if(kind==='user'&&rows.some(row=>isRoleOnlyAccessScope(row.viewId)&&row.canView))throw new Error('این مجوز فقط از طریق نقش قابل تنظیم است.');

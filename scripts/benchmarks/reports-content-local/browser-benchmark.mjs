@@ -80,7 +80,7 @@ try{
    page.on('console',message=>{
     if(message.type()!=='error')return;
     runtimeDiagnostics.consoleErrors++;
-    const location=message.location();let consolePath='[unknown]';try{consolePath=new URL(location.url).pathname;}catch{}
+    const location=message.location();let consolePath='[unknown]';try{consolePath=new URL(location.url).pathname;}catch{ /* best-effort: failure is intentionally ignored */ }
     consoleDiagnostics.push({kind:/^Failed to load resource:/.test(message.text())?'resource-load':'console',path:consolePath});
     if(/hydrat|react\.dev\/errors\/(?:418|423|425)/i.test(message.text()))runtimeDiagnostics.hydrationErrors++;
     if(/content.security.policy|violates.*(?:script-src|style-src|font-src)/i.test(message.text()))runtimeDiagnostics.cspConsoleErrors++;
@@ -126,7 +126,7 @@ try{
      const vazirFaces=[...document.fonts].filter(face=>vazirNames.includes(family(face.family))).map(face=>({family:family(face.family),weight:face.weight,style:face.style,status:face.status}));
      const activeStylesheets=[...document.styleSheets].map(sheet=>{
       const media=sheet.media?.mediaText||'',mediaMatches=!media||matchMedia(media).matches;
-      let ruleCount=null;try{ruleCount=sheet.cssRules.length;}catch{}
+      let ruleCount=null;try{ruleCount=sheet.cssRules.length;}catch{ /* best-effort: failure is intentionally ignored */ }
       return{path:sheet.href?new URL(sheet.href).pathname:'[inline]',disabled:sheet.disabled,media,mediaMatches,ruleCount,active:!sheet.disabled&&mediaMatches&&ruleCount>0};
      });
      const primaryFamily=family(computed.fontFamily.split(',')[0]),computedVazir=vazirNames.includes(primaryFamily);
@@ -159,5 +159,6 @@ try{
  const businessAfter=businessFingerprint(),businessUnchanged=businessBefore.digest===businessAfter.digest&&businessBefore.schemaSha256===businessAfter.schemaSha256;
  const expectedRecordedSamples=kinds.length*widths.length*modes.length*repeats;
  await fs.writeFile(path.join(out,'metrics.json'),JSON.stringify({localOnly:true,profile,diagnosticFilters:{kind:kindFilter,mode:modeFilter,width:widthFilter},completedAllCells:samples.length===expectedRecordedSamples,expectedRecordedSamples,recordedSamples:samples.length,serverCold:'unknown; server and OS caches are not cold',cacheProtocol:'cold=fresh context+disabled cache; warm=excluded prime+normal HTTP cache; no Playwright routing',network:profile==='localhost'?'localhost unthrottled':'CDP 8Mbps/80ms after environment decompression relay; not true compressed-wire emulation or live equivalence',proof:'required actual report body completed; displayed aggregate/person rows or exact audit IDs matched that response',sourceUntouched,businessBefore,businessAfter,businessUnchanged,nonbusinessExcludedTables:['app_sessions','host_jobs'],excludedWarmPrimes,samples},null,2));
+ // eslint-disable-next-line no-unsafe-finally -- the verification failure must override the cleanup result
  if(!sourceUntouched||!businessUnchanged)throw Error('Original input or copied business rows/schema changed');
 }

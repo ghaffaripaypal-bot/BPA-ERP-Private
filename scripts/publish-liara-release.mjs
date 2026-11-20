@@ -10,7 +10,7 @@ import {createRequire} from 'node:module';
 import {liaraToken,liaraApi,liaraApp} from './lib/liara-api.mjs';
 import {validateApiV1Backup} from './lib/liara-api-v1-release.mjs';
 import {liaraMaintenanceCommand} from './lib/liara-maintenance-command.mjs';
-import {backupScript} from './lib/liara-release-backup.mjs';
+import {selectBackupScript,assertScratchBound} from './lib/liara-release-backup.mjs';
 import {createReleaseRemote,verifyWithRetries,persistPreparedIntent} from './lib/liara-release-exec.mjs';
 import {reviewedReleaseVersion,snapshotStage,assertStageFrozen,createIntent,persistIntent,persistIntentScript,verifyIntentScript,finalizeIntentScript} from './lib/liara-release-intent.mjs';
 import {recoveryProofScript,recoverOldRuntime,reviewedCurrentRecoveryBaseline} from './lib/liara-release-recovery.mjs';
@@ -20,6 +20,16 @@ if(active.platform!=='liara'||active.app!==liaraApp||active.origin!=='https://er
 const authorizedMaintenanceVersion=maintenanceAuthorization(process.argv.slice(2));
 if(!authorizedMaintenanceVersion)assertMaintenancePublisherAllowed(active);
 const artifact=JSON.parse(await fs.readFile(path.join(output,'code-release.json'),'utf8'));
+// Explicit, version-scoped preservation mode; ordinary releases keep the
+// existing backup and retention behavior unchanged.
+const preserveSetting=process.env.BPA_PRESERVE_PREDEPLOY_04123;
+if(preserveSetting!==undefined&&preserveSetting!=='1')throw Error('BACKUP_PRESERVE_OPTION_INVALID');
+const reserveSetting=process.env.BPA_PREDEPLOY_RESERVE_BYTES;
+if(reserveSetting!==undefined&&(!preserveSetting||!/^[1-9]\d*$/.test(reserveSetting)))throw Error('BACKUP_RESERVE_INVALID');
+const selectedBackupScript=selectBackupScript({version:artifact.version,preserve:preserveSetting==='1',...(reserveSetting!==undefined?{reserveBytes:Number(reserveSetting)}:{})});
+if(preserveSetting==='1')await assertScratchBound();
+// Validate the remote command size before touching the production environment.
+liaraMaintenanceCommand(selectedBackupScript);
 assertMaintenancePublisherAllowed(active,authorizedMaintenanceVersion?{authorizedMaintenanceVersion,artifactVersion:artifact.version}:{});
 if(artifact.containsSeed!==false||artifact.app!==liaraApp||!/^deploy-release-\d+$/.test(artifact.stage))throw Error('Reviewed code-only artifact required');
 // Owner-approved database-only backup is scoped to this exact 0.25.1 release.
@@ -46,7 +56,7 @@ const {prepareOfflineDependencies}=await import('./lib/liara-offline-dependencie
 if(!reviewedReleaseVersion(artifact.version)||!/^[a-f0-9]{40}$/.test(artifact.commit||''))throw Error('Reviewed release identity required');
 if(JSON.parse(await fs.readFile(path.join(stage,'private-config.json'),'utf8')).version!==artifact.version)throw Error('Reviewed release version differs from prepared code');
 const setEnabled=async value=>{vars.set('BPA_PRODUCTION_ENABLED',value);await api('/v1/projects/update-envs',{method:'POST',body:{project:liaraApp,variables:[...vars].map(([key,value])=>({key,value}))}});await api('/v1/projects/'+liaraApp+'/actions/restart',{method:'POST'});};
-const wait=async status=>{for(let n=0;n<45;n++){try{await probe(status);return;}catch{}await new Promise(r=>setTimeout(r,2000));}throw Error('Production state transition timed out; inspect before retrying');};
+const wait=async status=>{for(let n=0;n<45;n++){try{await probe(status);return;}catch{ /* best-effort: failure is intentionally ignored */ }await new Promise(r=>setTimeout(r,2000));}throw Error('Production state transition timed out; inspect before retrying');};
 const receipt=path.join(output,'code-publication-status.json');
 // Current provider metadata supplies the cap. A newest-first release page must
 // reach yesterday; otherwise today's count is incomplete and maintenance is refused.
@@ -71,7 +81,7 @@ try{
 await setEnabled('0');await wait(503);
 // Drain requests from the former instance; avoid overlapping SQLite writers.
 await new Promise(r=>setTimeout(r,90000));
-const backup=acceptedBackup||await remote(backupScript);if(backup.restored!==true)throw Error('Verified predeployment backup required');
+const backup=acceptedBackup||await remote(selectedBackupScript);if(backup.restored!==true)throw Error('Verified predeployment backup required');
 await fs.writeFile(path.join(output,'code-predeployment-backup.json'),JSON.stringify(backup,null,2));
 if(artifact.version==='0.25.0'){
  const {downloadAndVerifyPredeployBackup}=await import('./lib/liara-independent-predeploy-backup.mjs');

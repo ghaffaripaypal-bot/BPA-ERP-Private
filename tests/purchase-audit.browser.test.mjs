@@ -32,7 +32,7 @@ function connect(url) {
     const data = JSON.parse(event.data);
     const callback = pending.get(data.id); if (!callback) return;
     pending.delete(data.id);
-    data.error ? callback.reject(new Error(data.error.message)) : callback.resolve(data.result);
+    if(data.error)callback.reject(new Error(data.error.message));else callback.resolve(data.result);
   });
   return {
     ready: new Promise((resolve, reject) => { socket.addEventListener("open", resolve, { once: true }); socket.addEventListener("error", reject, { once: true }); }),

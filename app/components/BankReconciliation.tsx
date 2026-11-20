@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
 "use client";
 import {DraftForm,useDraftState,useDraftActions} from './FormDraft';
 import {markFormCommitted} from '../lib/form-draft-events.mjs';
@@ -30,6 +31,7 @@ export function BankReconciliationPanel({accounts}:{accounts:Account[]}){
  const [revokeId,setRevokeId]=useState('');
  const revokeDraftId=`bank-revoke:${accountId}:${revokeId||'none'}`;
  const [reason,setReason]=useDraftState(revokeDraftId,'reason','');
+ // eslint-disable-next-line react-hooks/refs -- ref is intentionally synchronized during render so stable callbacks see the latest value; deferring it to an effect would change update timing
  const generation=useRef(0),activeAccount=useRef(accountId);activeAccount.current=accountId;
  useEffect(()=>{const g=++generation.current,controller=new AbortController();setData(null);setError('');setHideImport(false);setManualBank(null);setLedger([]);setPreview(null);setRevokeId('');setBusy(false);if(!accountId){setLoading(false);return()=>controller.abort();}setLoading(true);void request('/api/bank-reconciliation?accountId='+encodeURIComponent(accountId),undefined,controller.signal).then(d=>{if(g!==generation.current||activeAccount.current!==accountId)return;if(d.accountId!==accountId)throw Error('پاسخ مربوط به حساب انتخاب‌شده نیست.');setData(d);if(!settingsDraft.hasDraft){setDays(String(d.settings.dateToleranceDays));setTolerance(String(d.settings.amountTolerance));}}).catch(e=>{if(!controller.signal.aborted&&g===generation.current)setError(e.message);}).finally(()=>{if(g===generation.current)setLoading(false);});return()=>controller.abort();},[accountId,refresh]);
  const current=data?.accountId===accountId?data:null,canEdit=!!current?.permissions.canEdit,canApprove=!!current?.permissions.canApprove;

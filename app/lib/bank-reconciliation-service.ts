@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
 import {BankError, bankAmount, bankCandidates, bankText, normalizeBankImport, validGroup} from "./bank-reconciliation.mjs";
 
 type Row=Record<string,any>;

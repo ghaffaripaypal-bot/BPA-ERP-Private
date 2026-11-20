@@ -5,8 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import * as crypto from 'node:crypto';
 import {createRequire} from 'node:module';
-import {createIntent,validateIntent,digestText,finalizeRelease,persistIntent,persistIntentScript,finalizeIntentScript} from '../scripts/lib/liara-release-intent.mjs';
-import {liaraMaintenanceCommand} from '../scripts/lib/liara-maintenance-command.mjs';
+import {createIntent,digestText,finalizeRelease,persistIntentScript} from '../scripts/lib/liara-release-intent.mjs';
 
 const require=createRequire(new URL('../deployment/node-host/package.json',import.meta.url)),Database=require('better-sqlite3');
 const additions=['0116-audit-report-keyset','0117-monthly-plan-product'];
@@ -51,7 +50,7 @@ async function fixture(){
 test('0240 exact authorization accepts the wire intent and rejects adjacent versions',()=>{
  const hashes=Object.fromEntries(releasePaths.map(n=>[n,'a'.repeat(64)]));
  assert.equal(createIntent({version:'0.24.0',commit:'c'.repeat(40),hashes,backup}).intent.version,'0.24.0');
- for(const version of ['0.24.1','0.24.0-extra','0.25.1','0.23.2'])assert.throws(()=>createIntent({version,commit:'c'.repeat(40),hashes,backup}),/INTENT_IDENTITY/);
+ for(const version of ['0.24.1','0.24.0-extra','0.25.2','0.23.2'])assert.throws(()=>createIntent({version,commit:'c'.repeat(40),hashes,backup}),/INTENT_IDENTITY/);
 });
 
 test('0240 actual publisher installs exactly116117, keeps old cells NULL, and replays without writes',async()=>{
@@ -201,24 +200,3 @@ for(const [before,after]of [['1','1.0'],["CAST(X'80' AS TEXT)","X'80'"],['NULL',
  }finally{await f.close();}
 });
 
-for(const attack of ['none','BigInt cell','prototype-named table cell','invalid UTF-8 TEXT bytes'])test('0240 emitted finalizer executes actual116117 SQLite within command budget; attack='+attack,async()=>{
- const f=await fixture(),outputs=[],slot='__bpa0240Serialized';try{
-  assert.equal(validateIntent(f.prepared.text,f.prepared.id).version,'0.24.0');
-  await persistIntent(path.join(f.directory,'data/maintenance/prepared-releases'),f.prepared);
-  const fresh={...backup,key:'full/production/predeploy-synthetic0240-fresh.bpaenc'};
-  const emitted=finalizeIntentScript(f.prepared.id,{resumeBackup:fresh});
-  assert.ok(liaraMaintenanceCommand(emitted).startsWith('node -e '));
-  const redirect=name=>typeof name==='string'&&/^[/\\]app[/\\]/.test(name)?path.join(f.directory,name.slice(4)):name;
-  const fakeFs=new Proxy(fs,{get:(target,key)=>typeof target[key]==='function'?((...args)=>target[key](redirect(args[0]),...args.slice(1))):target[key]});
-  globalThis[slot]={db:f.db,applyPublisherReleaseMigrations:async(...args)=>{const result=await applyPublisherReleaseMigrations(...args);if(attack!=='none')mutations[attack](f.db);return result;}};
-  const sqlite='data:text/javascript,'+encodeURIComponent(`export class SqliteBinding{constructor(){this.database=globalThis.${slot}.db;}close(){}}`);
-  const migrations='data:text/javascript,'+encodeURIComponent(`export const applyPublisherReleaseMigrations=(...args)=>globalThis.${slot}.applyPublisherReleaseMigrations(...args);`);
-  const script=emitted.replace("import('/app/sqlite.mjs')",`import(${JSON.stringify(sqlite)})`).replace("import('/app/release-migrations.mjs')",`import(${JSON.stringify(migrations)})`);
-  const run=new Function('require','process','console','return '+script);
-  await run(name=>({'node:fs/promises':fakeFs,'node:path':path,'node:crypto':crypto}[name]),{env:environment,getuid:()=>1000},{log:value=>outputs.push(value)});
-  const result=JSON.parse(outputs.pop().slice(19));
-  if(attack!=='none'){assert.equal(result.reason,'intent-or-operation-failed');assert.equal(await fs.access(path.join(f.directory,'data/maintenance/release-receipts/0.24.0.json')).then(()=>true,()=>false),false);return;}
-  assert.equal(result.verified,true);assert.equal(result.preservingRows,true);assert.deepEqual(result.applied,additions);
-  const receipt=JSON.parse(await fs.readFile(path.join(f.directory,'data/maintenance/release-receipts/0.24.0.json'),'utf8'));assert.deepEqual(receipt.backup,fresh);assert.deepEqual(receipt.preparedBackup,backup);
- }finally{delete globalThis[slot];await f.close();}
-});

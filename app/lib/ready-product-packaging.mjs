@@ -139,6 +139,7 @@ export async function recordReadyPacking(db,user,input,request,{canUseWarehouse=
   const date=dateValue(input.packagingDate),lotReview=inheritedPackagingLot(source.lotNumber,input.finalLot);
   if(lotReview.error)fail(lotReview.error);
   const lot=lotReview.lot;
+  // eslint-disable-next-line no-control-regex -- the pattern deliberately matches control characters
   if(lot.length>120||/[\x00-\x1f]/.test(lot))fail('شماره لات ورودی معتبر نیست؛ مرجع موجودی را بررسی کنید.');
   if(input.widths!==undefined&&(!input.widths||!['width15','width20'].every(k=>Number.isSafeInteger(input.widths[k])&&input.widths[k]>=0)||input.widths.width15+input.widths.width20!==plan.count))fail('جزئیات اختیاری عرض رول باید با تعداد محصول تطبیق داشته باشد.');
   if(!input.materials||typeof input.materials!=='object'||Array.isArray(input.materials)||Object.keys(input.materials).length!==materials.length)fail('همهٔ ردیف‌های مصرفی BOM را به موجودی واقعی متصل کنید.');

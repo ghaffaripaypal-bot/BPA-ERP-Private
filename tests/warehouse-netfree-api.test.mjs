@@ -61,3 +61,64 @@ test('read-only per-warehouse grants expose all configured stock without grantin
  actor.permissions=resolveAccess(role,[view]);db.prepare('DELETE FROM warehouse_user_access WHERE user_id=?').run(actor.id);
  const empty=await(await get(api)).json();assert.deepEqual(empty.warehouses,[]);assert.deepEqual(empty.items,[]);
 });
+
+const location=(warehouseId,catalogItemId,storageLocation,expectedLocation='')=>({
+ action:'set-stock-location',warehouseId,catalogItemId,storageLocation,expectedLocation,
+});
+const stockDto=async()=>{
+ const response=await api.GET(new Request('http://localhost/api?section=stock'));
+ assert.equal(response.status,200,await response.clone().text());
+ return response.json();
+};
+const stockLedger=()=>['inventory_items','inventory_movements','stock_reservations'].map(
+ table=>db.prepare(`SELECT * FROM ${table} ORDER BY id`).all(),
+);
+test('stock location is shared across lots, scoped per warehouse and audited without changing stock',async()=>{
+ await netFixture();
+ const before=stockLedger();
+ const manager={id:'manager',displayName:'مدیر آزمون',roleTitle:'مدیر تولید'};
+ const keeper=actor;
+ const initial=await stockDto();
+ assert.ok(initial.permissions.stockLocationWarehouseIds.includes('clean'));
+ assert.ok(initial.items.filter(row=>row.catalogItemId==='c1').every(row=>row.storageLocation===''));
+ const edited=await post(api,location('clean','c1',' A3 '));
+ assert.equal(edited.status,200,await edited.clone().text());
+ assert.equal((await edited.json()).storageLocation,'A3');
+ assert.equal((await post(api,location('assembly','c1','B4'))).status,403);
+ const managed=await stockDto();
+ assert.equal(managed.items.filter(row=>row.catalogItemId==='c1').length,2);
+ assert.ok(managed.items.filter(row=>row.catalogItemId==='c1').every(row=>row.storageLocation==='A3'));
+ actor=manager;
+ assert.equal((await post(api,location('assembly','c1','قفسه B4'))).status,200);
+ assert.equal((await stockDto()).items.find(row=>row.id==='otherwh').storageLocation,'قفسه B4');
+ actor=keeper;
+ assert.equal((await post(api,location('clean','c1','Z9'))).status,409);
+ assert.equal((await post(api,location('clean','c1','A3','A3'))).status,200);
+ assert.equal((await post(api,location('clean','c1','','A3'))).status,200);
+ assert.equal((await stockDto()).items.find(row=>row.id==='stock').storageLocation,'');
+ assert.deepEqual(stockLedger(),before);
+ const audits=db.prepare("SELECT before_data,after_data FROM audit_events WHERE action='set-stock-location' AND created_by_user_id=? ORDER BY rowid").all(keeper.id);
+ assert.deepEqual(audits.map(event=>[JSON.parse(event.before_data).storageLocation,JSON.parse(event.after_data).storageLocation]),[['','A3'],['A3','']]);
+});
+
+test('stock-location rejects missing stock, invalid locations and permission loss before commit',async()=>{
+ await netFixture();
+ const actorId='usr-location-test';
+ const role='انبار کلین‌روم';
+ const edit={viewId:'warehouse',canView:1,canRecord:1,canEdit:1,canApprove:0};
+ actor={id:actorId,displayName:'کاربر آزمون',roleTitle:role,accessResolved:true,permissions:resolveAccess(role,[edit])};
+ db.exec(`INSERT INTO factory_users(id,username,display_name,role_title) VALUES('${actorId}','location-user','آزمون','${role}');
+ INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view,can_edit) VALUES('location-access','clean','${actorId}',1,1);`);
+ assert.equal((await post(api,location('clean','absent','A3'))).status,404);
+ assert.equal((await post(api,location('clean','c1','x'.repeat(81)))).status,400);
+ assert.equal((await post(api,location('clean','c1',{}))).status,400);
+ assert.equal((await post(api,location('clean','c1','A\n3'))).status,400);
+ denied='warehouse:stock:edit';
+ assert.equal((await post(api,location('clean','c1','A3'))).status,403);
+ denied='';
+ let snapshotAfterRevoke;
+ beforeBatch=()=>{db.exec("UPDATE warehouse_user_access SET can_edit=0 WHERE id='location-access'");snapshotAfterRevoke=snapshot();};
+ assert.equal((await post(api,location('clean','c1','A3'))).status,409);
+ assert.deepEqual(snapshot(),snapshotAfterRevoke);
+ assert.deepEqual((await stockDto()).permissions.stockLocationWarehouseIds,[]);
+});

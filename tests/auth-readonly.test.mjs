@@ -49,10 +49,10 @@ async function loadTypeScriptModule(relativePath, mocks) {
     },
     fileName: relativePath,
   }).outputText;
-  const module = { exports: {} };
+  const mod = { exports: {} };
   const context = {
-    module,
-    exports: module.exports,
+    module:mod,
+    exports: mod.exports,
     require(specifier) {
       if (specifier === "./api-v1-auth") return loadApiV1Auth(mocks["./runtime-schema"]);
       if(specifier==='../app/lib/password-policy.mjs')return passwordPolicy;
@@ -73,7 +73,7 @@ async function loadTypeScriptModule(relativePath, mocks) {
     console,
   };
   vm.runInNewContext(compiled, context, { filename: relativePath });
-  return module.exports;
+  return mod.exports;
 }
 
 test("auth runtime reads contain no schema bootstrap, seed, or corrective write", async () => {

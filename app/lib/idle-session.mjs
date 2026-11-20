@@ -7,7 +7,7 @@ export function watchIdleSession({userId,onExpired,documentTarget=document,stora
  let last=now();
  const read=()=>{try{const value=storage.getItem(key);return value?Number(value):last;}catch{return last;}};
  last=read();let sent=0,stopped=false,pending=false;
- const write=stamp=>{last=stamp;try{storage.setItem(key,String(stamp));}catch{}};
+ const write=stamp=>{last=stamp;try{storage.setItem(key,String(stamp));}catch{ /* best-effort: failure is intentionally ignored */ }};
  const expire=()=>{if(stopped)return;stopped=true;onExpired();};
  const sync=async()=>{
   if(stopped)return;

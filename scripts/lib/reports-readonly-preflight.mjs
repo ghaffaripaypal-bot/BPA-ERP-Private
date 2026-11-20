@@ -84,7 +84,7 @@ async function authenticatedRemote(){
 // reads credentials, creates sessions, contacts a host, or executes a release.
 // loadRemote is the authenticated transport boundary, also used by offline tests.
 // Proofs, metadata JSON and database paths are never accepted as caller inputs.
-export async function runFreshHostPreflight({evidenceDirectory,repositoryRoot=ROOT,attempt=null,loadRemote=authenticatedRemote}={}){
+export async function runFreshHostPreflight({evidenceDirectory,repositoryRoot=ROOT,reviewedRoot=ROOT,attempt=null,loadRemote=authenticatedRemote}={}){
  const selected=await atStage('selection',()=>selectLiveProgram(attempt===null?[]:['--attempt='+attempt]));
  const directory=await atStage('candidate-files',async()=>{
   if(typeof evidenceDirectory!=='string'||!path.isAbsolute(evidenceDirectory))throw Error();
@@ -103,7 +103,7 @@ export async function runFreshHostPreflight({evidenceDirectory,repositoryRoot=RO
  await atStage('frozen-stage',()=>assertStageFrozen(files['candidate-pinned.json'].stage,files['candidate-pinned.json'].snapshot));
  await atStage('runtime-tree',()=>assertRuntimeTree(path.join(files['candidate-pinned.json'].stage,'app-code'),files['candidate-pinned.json'].runtime));
  const {contractBytes,contract,collectorBytes}=await atStage('source-contract',async()=>{
-  const template=JSON.parse(await regularBytes(path.join(ROOT,TEMPLATE))),contractBytes=await regularBytes(path.join(directory,'live-ddl-preflight-contract.json')),contract=JSON.parse(contractBytes);
+  const template=JSON.parse(await regularBytes(path.join(reviewedRoot,TEMPLATE))),contractBytes=await regularBytes(path.join(directory,'live-ddl-preflight-contract.json')),contract=JSON.parse(contractBytes);
   const shape=value=>Object.fromEntries(Object.entries(value).filter(([name])=>name!=='sourceFiles'));
   if(!same(shape(template),shape(contract))||!contract.sourceFiles||typeof contract.sourceFiles!=='object'||Array.isArray(contract.sourceFiles))throw Error();
   // A fresh HEAD alone cannot authorize old schema predicates for newly changed
@@ -123,7 +123,7 @@ export async function runFreshHostPreflight({evidenceDirectory,repositoryRoot=RO
    assertAuditedSourceBytes(actual,committed,expected);
   }
   if(offset!==committedBytes.length)throw Error();
-  const collectorBytes=await regularBytes(path.join(ROOT,COLLECTOR)),mirror=await regularBytes(path.join(directory,'live-ddl-preflight-remote.mjs'));
+  const collectorBytes=await regularBytes(path.join(reviewedRoot,COLLECTOR)),mirror=await regularBytes(path.join(directory,'live-ddl-preflight-remote.mjs'));
   if(digest(collectorBytes)!==contract.sourceFiles[COLLECTOR]||digest(mirror)!==digest(collectorBytes))throw Error();
   return {contractBytes,contract,collectorBytes};
  });

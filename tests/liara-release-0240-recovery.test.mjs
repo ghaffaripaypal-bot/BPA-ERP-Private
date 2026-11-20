@@ -32,9 +32,9 @@ async function fixture(t){
  const options={directory,database,environment:{BPA_ENVIRONMENT:'liara-production',BPA_PRODUCTION_ENABLED:'0'},expectedVersion:'0.24.0'};
  return {recovery,options,directory,file,receipt,text,receiptPath:path.join(receipts,receiptFile),digest:hash(text)};
 }
-test('current recovery baseline is exact0240 owner artifact and unknown versions remain closed',()=>{
- assert.deepEqual(production.reviewedCurrentRecoveryBaseline,{version:'0.24.0',commit});
- for(const version of ['0.24.1','0.25.0'])assert.throws(()=>production.recoveryProofScript({expectedVersion:version,enabled:'0'}),/RECOVERY_PROBE_ARGUMENTS/);
+test('current recovery baseline is the exact reviewed 0.25.0 owner artifact and unknown versions remain closed',()=>{
+ assert.deepEqual(production.reviewedCurrentRecoveryBaseline,{version:'0.25.0',commit:'bf15f5700a2f0141462871583f689098a5edbff2'});
+ for(const version of ['0.24.1','0.25.1'])assert.throws(()=>production.recoveryProofScript({expectedVersion:version,enabled:'0'}),/RECOVERY_PROBE_ARGUMENTS/);
 });
 test('named0240 attestation yields explicit historical-waiver provenance without impersonating the stale receipt',async t=>{
  const f=await fixture(t),proof=await f.recovery.captureRecoveryProof(f.options);

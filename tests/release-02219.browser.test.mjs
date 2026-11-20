@@ -10,7 +10,7 @@ test('incoming scope is editable with reasons, updates choices and remains reada
   const page=await browser.newPage({viewport:{width,height:1000}}),errors=[];page.on('pageerror',error=>errors.push(error.message));
   await page.goto('http://127.0.0.1:63338/tests/fixtures/release-02219.html');
   await page.getByRole('heading',{name:'اقلام ورودی',exact:true}).waitFor();
-  const choices=page.getByLabel('قطعه',{exact:true});try{await choices.waitFor({timeout:5000});}catch(e){await page.screenshot({path:'output/release-02219/failure.png',fullPage:true});throw Error(JSON.stringify({errors,body:(await page.locator('body').innerText()).slice(0,3500)}));}assert.equal(await choices.locator('option').filter({hasText:'فرش اداری محلی'}).count(),0);
+  const choices=page.getByLabel('قطعه',{exact:true});try{await choices.waitFor({timeout:5000});}catch {await page.screenshot({path:'output/release-02219/failure.png',fullPage:true});throw Error(JSON.stringify({errors,body:(await page.locator('body').innerText()).slice(0,3500)}));}assert.equal(await choices.locator('option').filter({hasText:'فرش اداری محلی'}).count(),0);
   await page.locator('.qc-incoming-policies summary').click();
   await page.getByLabel('جست‌وجوی نام یا کد کالا',{exact:true}).fill('قطعه تعیین');
   await page.getByRole('button',{name:'تعیین / اصلاح',exact:true}).click();

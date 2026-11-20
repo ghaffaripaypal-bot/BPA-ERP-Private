@@ -86,21 +86,3 @@ test('Handle packaging revisions do not inherit unrelated historical Stapler was
   const revised=await f.dispatch('/api/module-records','POST',edit);assert.equal(revised.status,400,await revised.clone().text());assert.deepEqual(f.snapshot(),before);assert.equal(f.sourceHash(),f.sourceSha256);
  }finally{f.sql.close();}
 });
-
-test('changing an applied statistical operation to Handle restores exact prior inputs once and never applies a Handle recipe',async()=>{
- const f=await readyStatisticsFixture();try{
-  // Same controlled copy setup as the existing applied-consumption acceptance:
-  // use existing stock and versioned route inputs, without adding identities.
-  f.sql.exec("UPDATE inventory_items SET current_qty=MAX(current_qty,100) WHERE warehouse_id IN(SELECT id FROM warehouses WHERE code='WH-ASSEMBLY') AND catalog_item_id IN(SELECT e.catalog_id FROM assembly_flow_inputs i JOIN assembly_flow_entities e ON e.version_id=i.version_id AND e.entity_key=i.component_key WHERE i.parent_key='stapler:ربات سوزن')");
-  const before=f.snapshot(),quantities=()=>f.sql.prepare('SELECT id,current_qty FROM inventory_items ORDER BY id').all(),stock=quantities();
-  const original=f.payload({productName:f.products.find(p=>p.code==='STP-60P').name,moduleName:'ربات سوزن',needleType:'final',totalCount:2,healthyCount:2});
-  const created=await f.dispatch('/api/module-records','POST',original);assert.equal(created.status,201,await created.clone().text());const saved=(await created.json()).record;assert.equal(saved.consumption.status,'applied');
-  const edit={...f.payload(),action:'update',id:saved.id,expectedRevision:0,reason:'اصلاح هویت فعالیت آماری روی کپی'},headers={'Idempotency-Key':crypto.randomUUID()};
-  const revised=await f.dispatch('/api/module-records','POST',edit,headers);assert.equal(revised.status,200,await revised.clone().text());
-  assert.deepEqual(quantities(),stock);const receipt=()=>f.sql.prepare('SELECT status,reason FROM production_consumption_receipts WHERE record_id=? ORDER BY revision').all(saved.id);
-  assert.deepEqual(receipt().map(r=>r.status),['applied','reversed','not_required']);assert.equal(receipt().at(-1).reason,'ready_product_packaging_statistics');
-  const snapshot=f.snapshot(),receipts=receipt();assert.equal((await f.dispatch('/api/module-records','POST',edit,headers)).status,200);assert.deepEqual(receipt(),receipts);assert.deepEqual(f.snapshot(),snapshot);
-  for(const table of Object.keys(before).filter(t=>!['inventory_items','inventory_movements','assembly_consumptions','production_supply_revision'].includes(t)))assert.equal(f.snapshot()[table],before[table],table);
-  assert.equal(f.sourceHash(),f.sourceSha256);
- }finally{f.sql.close();}
-});

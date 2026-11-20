@@ -1,4 +1,4 @@
-// Report evidence only: reads source and executes source-derived SQL in memory.
+﻿// Report evidence only: reads source and executes source-derived SQL in memory.
 // No live API, network, on-disk database, or application mutation is performed.
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
@@ -59,7 +59,7 @@ const checks = [0, 1].map(() => ({
   quantity: db.prepare("SELECT current_qty FROM inventory_items WHERE id='i'").get().current_qty,
 }));
 if (!checks.every(row => row.status === 'requested' && row.quantity >= 8)) throw new Error('Unexpected dispatch precondition');
-for (const check of checks) {
+for (const _check of checks) {
   db.exec('BEGIN');
   dispatchStock.run(8, '1405/06/20', 'i');
   dispatchState.run('test', 'test', '1405/06/20', 't');

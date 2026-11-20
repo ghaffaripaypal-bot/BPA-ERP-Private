@@ -134,7 +134,7 @@ async function actualReceiptSources(db,requestId,item,source){
 }
 
 async function receiptCoverageAllocation(db,requestId,received,payload,source){
- const item=received.item;const actual=purchasedQuantity(item),version=item.actualPurchaseVersion===1;
+ const item=received.item;const version=item.actualPurchaseVersion===1;
  const planned=received.quantityText??received.quantity;
  let extra=0;if(version&&item.purchasedUnallocatedQuantity>0){
   extra=payload?.unallocatedQuantity;
@@ -155,7 +155,7 @@ export async function validatePurchaseCoverageLedger(db){
  for(const row of rows){const total=exactQuantitySum(evidence.filter(e=>e.request_id===row.request_id&&e.request_line_id===row.line_id&&e.order_id===row.order_id).map(e=>e.quantity_text));if(compareExactQuantity(total,row.received_quantity_text)!==0)fail('دفتر تفکیک دریافت خرید با ماندهٔ پوشش یکسان نیست.');}
  for(const e of evidence)if(!rows.some(r=>r.request_id===e.request_id&&r.line_id===e.request_line_id&&r.order_id===e.order_id)){
   const legacy=legacyActual.get(purchaseCoverageLineKey(e.request_id,e.request_line_id));if(legacy&&[legacy.claim.order_id,''].includes(e.order_id))continue;
-  const request=await db.prepare('SELECT * FROM purchase_requests WHERE id=?').bind(e.request_id).first();let item;try{item=JSON.parse(request.items).find(i=>i.lineId===e.request_line_id)}catch{}
+  const request=await db.prepare('SELECT * FROM purchase_requests WHERE id=?').bind(e.request_id).first();let item;try{item=JSON.parse(request.items).find(i=>i.lineId===e.request_line_id)}catch{ /* best-effort: failure is intentionally ignored */ }
   if(e.order_id!==''||!item||item.actualPurchaseVersion!==1||!(item.purchasedUnallocatedQuantity>0)||!item.catalogItemId||item.catalogItemId!==e.receipt_catalog_item_id||item.unit!==e.receipt_unit||!rows.some(r=>r.request_id===e.request_id&&r.line_id===e.request_line_id))fail('تفکیک دریافت خرید فاقد پوشش اصل درخواست است.');
   purchasedQuantity(item);
   const total=exactQuantitySum(evidence.filter(r=>r.request_id===e.request_id&&r.request_line_id===e.request_line_id&&r.order_id==='').map(r=>r.quantity_text));

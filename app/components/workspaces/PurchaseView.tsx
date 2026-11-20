@@ -1,188 +1,63 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
 "use client";
-import {purchaseActionStage,purchaseCanEditRequest,purchaseStageAllows} from '../../lib/purchase-stage-access.mjs';
+import {purchaseActionStage,purchaseCanEditRequest,purchaseCanSendBuyerNote,purchaseStageAllows} from '../../lib/purchase-stage-access.mjs';
+import {purchaseBuyerMayReceiveNote,purchaseBuyerNoteStatuses,purchaseCanAddBuyerNote} from '../../lib/purchase-buyer-notes.mjs';
 import {DraftForm,useDraftState,useDraftCommitter} from "../FormDraft";
 import {markFormCommitted} from "../../lib/form-draft-events.mjs";
 import {authorizedPrint} from '../../lib/access-output-client.mjs';
 
 import {PurchaseCompletionEditor,type PurchasedItemInput} from '../PurchaseCompletionEditor';
 import {purchaseActualDraft,purchaseActualSummary} from '../../lib/purchase-actual-ui.mjs';
-import {loadAlertSources} from '../../lib/alert-sources.mjs';
-import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
-import {ReportSourceLink} from '../../components/ReportSourceLink';
-import LeaveEntitlement from '../../components/LeaveEntitlement';
-import {VarianceOrderPicker} from '../../components/VarianceOrderPicker';
-import type {EntitlementBalance} from '../../lib/leave-entitlement.mjs';
-import {createPayrollResponseGate,payrollFormSnapshot} from "../../lib/payroll-response-state.mjs";
-import {isDaneshDeferredLine} from '../../lib/assembly-label-handoff.mjs';
-import {PHYSICAL_PACKAGING_VERSION,splitPhysicalPackaging} from '../../lib/physical-packaging-policy.mjs';
-import {PAYROLL_INPUT_COLUMNS} from "../../lib/payroll-input-template.mjs";
-import {ManagerDailyLog} from "../../sections/ManagerDailyLog";
-import {loadWarehouseLedgerExport} from '../../lib/warehouse-ledger-export.mjs';
-import {PAYROLL_MONEY_POLICY,PAYROLL_MONEY_COLUMNS,assertPayrollInputTemplate,assertPayrollRialHeaders} from "../../lib/payroll-money-unit.mjs";
-import {readWarehouseLedgerFilters,writeWarehouseLedgerFilters,type WarehouseLedgerFilters} from '../../lib/warehouse-ledger-filters.mjs';
-import {releaseCanReceive} from "../../lib/qc-receipt-policy.mjs";
 import {PurchaseCatalogPicker} from "../../components/PurchaseCatalogPicker";
-import {NewPasswordConditions} from "../../components/NewPasswordConditions";
-import {ActiveSessions} from '../../components/ActiveSessions';
-import {PersonnelIban} from "../../components/PersonnelIban";
-import {dailyReportPolicy} from '../../lib/daily-report-policy.mjs';
-import {flushSync} from "react-dom";
-import {readLabelHandoff,packagingHandoffLines,calculateHandoffLabelQuantity} from '../../lib/assembly-label-handoff.mjs';
-import {productionDeliveryPresentation} from '../../lib/production-delivery-presentation.mjs';
-import {summarizeSupply} from '../../lib/production-supply-summary.mjs';
 import {formatStockQuantity} from '../../lib/stock-quantity.mjs';
-import {productionEntryAvailability} from "../../lib/production-entry-availability.mjs";
-import {canReadMonthlyPlan} from '../../lib/monthly-plan-policy.mjs';
-import {canReadFlowReport} from '../../lib/flow-report-policy.mjs';
-import {PackagingReceiptPanel, type PackagingPendingReceipt} from '../../components/PackagingReceiptPanel';
-import {InjectionMaterialDeliveryDialog} from "../../components/InjectionMaterialDeliveryDialog";
-import {withStaplerPackagingRequirements} from "../../lib/stapler-packaging-rules.mjs";
-import {calculatePackagingConsumption,packagingMaterialKind} from '../../lib/packaging-consumption.mjs';
-import {downloadErpWorkbook} from '../../lib/erp-workbook.mjs';
-import {InjectionPlanCards} from "../../components/InjectionPlanCards";
-import {injectionProgramWindow} from "../../lib/injection-program-window.mjs";
 import "../../injection-workspace.css";
-import {WorkspaceHeading,WorkspaceSubnav,ActionButton} from "../../components/Workspace";
 import "../../design-system.css";
 import "../../reports-uiux.css";
 import {CollectionFilterStatus} from '../../components/CollectionFilterStatus';
 import '../../components/collection-filter-status.css';
 import {SortableTable} from '../../components/SortableTable';
-import {loadReportData,reportSources} from '../../lib/management-report-data.mjs';
-import {createDisplayClock,observeDisplayFetch,bindDisplayClockLifecycle,displayClockLabel} from '../../lib/display-clock.mjs';
-import type {DisplayClock,ClockReading,DisplayClockSample} from '../../lib/display-clock.mjs';
 import {matchesPurchaseList,purchasePersonKey,isPurchaseTerminal,PURCHASE_TERMINAL_STATUSES} from '../../lib/purchase-list-filters.mjs';
-import {reportRangeError,inReportRange} from '../../lib/management-report-filters.mjs';
-import {reportLabel,reportTimestamp} from '../../lib/report-labels.mjs';
-import {formatReportInstant} from '../../lib/report-time.mjs';
-import {ReportTable} from '../../components/ReportTable';
-import {performanceStandards} from '../../lib/production-standards.mjs';
-import DetailedAccessEditor from "../../components/DetailedAccessEditor";
-import {permissionAllows} from "../../lib/access-policy.mjs";
-import {leakTestParts,duplicateProductionOriginal,productionRecordStatus,productionRecordStatusLabels,supportActivities,disassemblyActivity,activityProducts,isSharedTrocar,sharedTrocarName,requestStockLabel} from '../../lib/production-activity.mjs';
-import {GramWeightField,InjectionMachineMoldFields} from "../../components/InjectionEntryFields";
-import {InjectionConsumptionFields} from '../../components/InjectionConsumptionFields';
-import {InjectionColorDescriptions,InjectionStopsEditor,InjectionDailySummary} from "../../components/InjectionDailyFields";
-import {InjectionStatsEditor} from '../../sections/InjectionStatsEditor';
-import {IndependentProductionStatistics} from '../../sections/IndependentProductionStatistics';
-import {RECORD_MODE_STATISTICS,canRecordIndependentStatistics,productionRecordModeForUser,isStatisticsRecord} from '../../lib/production-record-mode.mjs';
-import {DuplicateProductionCancel,ProductionRecordEditor,ProductionEditHistory,PersonnelWorkRecords,ProductionConsumptionStatus,type ProductionConsumption} from '../../sections/ProductionEdits';
-import {canBackgroundRefresh,installBackgroundRefresh} from "../../lib/background-refresh.mjs";
+import {reportRangeError} from '../../lib/management-report-filters.mjs';
 import {committedPurchase,mergeCommittedPurchases,purchaseSnapshotCaughtUp} from "../../lib/purchase-committed-state.mjs";
-import {injectionPlansForTab} from '../../lib/injection-workflow-policy.mjs';
-import {injectionOperationFetch,deadlineFetch} from '../../lib/injection-plan-client.mjs';
-import {loadInitialSession} from '../../lib/session-startup.mjs';
-import {FinanceAmounts,FinanceAmountForm,FinanceAmountSubmit,FinanceTransactionReview} from "../../components/FinanceAmounts";
 import {DetailDrawer} from "../../components/DetailDrawer";
-import {MonthlyRecordValue} from '../../components/MonthlyRecordValue';
 import {CollectionTable} from "../../components/CollectionTable";
-import {LazyDetails} from "../../components/LazyDetails";
-import {readableError,statusText,traceText,installPersianValidation,tableSearchText} from "../../lib/ui-feedback.mjs";
-import {advanceMatchesSearch,summarizePayrollAdvances} from "../../lib/payroll-advance.mjs";
-import {moneyEdit,normalizeFinanceSearch} from "../../lib/money-input.mjs";
-import {financeLedgerWindow} from "../../lib/finance-ledger-window.mjs";
-import {DailyWorkReports,DailyReportReminder} from '../../sections/DailyWorkReports';
-import {leaveCategoryLabels} from "../../lib/personnel-summary.mjs";
-import {sortPersonnel,leaveBalanceLabel,LEAVE_DAY_MINUTES} from "../../lib/payroll-leave.mjs";
 import {purchaseSmsNotice} from "../../lib/purchase-sms-result.mjs";
 import {completeSmsTest} from "../../lib/sms-diagnostics.mjs";
-import { reconcileFinanceRows } from "../../lib/finance-reconciliation.mjs";
-import qcProductionSources from '../../data/qc-production-sources.json';
-import {qcProductionChoices} from '../../lib/qc-entry.mjs';
-import {Time24Picker} from '../../components/Time24Picker';
-import {FormReview,focusReviewTarget,type FormIssue} from "../../components/FormReview";
-import {refreshCommittedRecord,productionExitReview} from "../../lib/form-review.mjs";
-import {formFingerprint,markFormSaved,requestFormContextChange,changeFormSelect,requestWorkspaceChange} from "../../lib/form-context.mjs";
-import {installAppHistory,pushAppLocation,replaceAppLocation} from "../../lib/app-history.mjs";
+import {FormReview,focusReviewTarget} from "../../components/FormReview";
+import {refreshCommittedRecord} from "../../lib/form-review.mjs";
+import {markFormSaved,requestFormContextChange,requestWorkspaceChange} from "../../lib/form-context.mjs";
+import {replaceAppLocation} from "../../lib/app-history.mjs";
 import {purchaseReceiptQuantity,purchaseItemsReview,purchaseQuantity,purchaseProgress,purchaseReceiptDraft,purchaseDelayLabel,purchaseCreateQuantityIssues} from "../../lib/purchase-form.mjs";
 import {PurchaseProgress} from "../../components/PurchaseProgress";
-import {PurchaseReceiptEditor,PurchaseReceiptReadback,type PurchaseReceiptState,type PurchaseReceiptInput,type PurchaseDelay} from "../../components/purchase-receipt";
-import {PurchaseCleanroomCustody} from "../../components/PurchaseCleanroomCustody";
-import {warehouseQuantity,warehouseFormReview,clearDeliveredDraft} from "../../lib/warehouse-form.mjs";
-import {selectCleanroomRequests} from '../../lib/cleanroom-request-list.mjs';
-import {warehouseCatalog} from '../../lib/warehouse-catalog.mjs';
-import {qcSection, qcSections} from '../../lib/qc-workspace.mjs';
-import {injectionStatusLabels,isInjectionExecutor} from '../../lib/injection-workflow-policy.mjs';
-import {ProductionProgressReport} from '../../sections/ProductionProgressReport';
-import {NotificationCenter} from "../../components/NotificationCenter";
-import {RoleWorkbench,type WorkbenchTask} from "../../sections/RoleWorkbench";
-import {workbenchTarget} from "../../lib/workbench-navigation.mjs";
-import {AppearanceProvider,AppearanceSettings} from '../../components/Appearance';
-import {PushProvider,PushPreferences} from '../../components/PushPreferences';
-import {findVisibleWorkbenchTarget} from '../../lib/workbench-focus.mjs';
+import {PurchaseReceiptEditor,PurchaseReceiptReadback,type PurchaseReceiptInput} from "../../components/purchase-receipt";
 import {PurchaseAttachment} from "../../components/PurchaseAttachment";
 import { operationFetch } from "../../lib/operation-request.mjs";
 import { OperationRecovery } from "../../components/OperationRecovery";
-import { isStaplerPilotProduct } from "../../lib/stapler-output.mjs";
-import { productionPeriod, periodHasEnded, sameProductionMonth } from "../../lib/production-period.mjs";
-import { containDialogFocus } from "../../lib/dialog-focus.mjs";
-import { cleanroomMatches, validDelivery, deliveryReview } from "../../lib/cleanroom-matching.mjs";
-import { PersonnelPicker } from "../../sections/PersonnelPicker";
-import { helperMinutes, moduleLaborMinutes, moduleParticipants, laborSummary } from "../../lib/module-labor.mjs";
-import { definitionRequest } from "../../lib/qc-definition-request.mjs";
-import { displayDigits, reportFilterSummary } from "../../lib/display-format.mjs";
-import {cleanroomProductionQuantity,cleanroomProductionReport,cleanroomReportSheets,cleanroomProductionLot} from '../../lib/cleanroom-production-report.mjs';
-import { STAPLER_STAGES } from "../../lib/stapler-pilot.mjs";
-import { roleAllowsView } from "../../lib/role-policy.mjs";
-import { isQaOwner, QA_ROLE_TITLE } from "../../lib/qa-role.mjs";
-import {planCalendarIssue,productionDateKey,OPEN_PURCHASE_STATES,OPEN_CLEANROOM_STATES} from '../../lib/factory-integrity.mjs';
-import {canReadScopedKpis} from '../../lib/report-plan-scope-client.mjs';
-import {LoginMethods,SmsLogin} from '../../components/LoginMethods';
-import {SecondFactorPrompt,SecondFactorSettings} from '../../components/SecondFactor';
-import {watchIdleSession} from '../../lib/idle-session.mjs';
-import {BomCalculationWarning} from '../../components/BomCalculationWarning';
-import {safeBomAmount} from '../../lib/bom-amount.mjs';
-import { bomReadiness } from "../../lib/definition-readiness.mjs";
-import { parseIntegerInput } from "../../lib/integer-input.mjs";
-import { buildModuleContext, moduleReturnParts, moduleWasteParts, modulePartLabel, previousModuleSources, parseReturnDetails, updateDetailRow, qualityYield, belongsToModule as matchesBomModule } from "../../lib/module-context.mjs";
-import {SupportWorkFields,emptySupportWork} from '../../components/SupportWorkFields';
+import { displayDigits } from "../../lib/display-format.mjs";
+import { isQaOwner } from "../../lib/qa-role.mjs";
 import {
   FormEvent,
-  Fragment,
-  InputHTMLAttributes,
-  lazy,
-  ReactNode,
-  Suspense,
   useCallback,
   useEffect,
-  useId,
   useMemo,
   useRef,
   useState,
 } from "react";
-import type { WorkBook } from "xlsx-js-style";
+
+
 import {
-  authoritativeInjectionMolds,
-  isAssemblyPersonnel,
-  modulesForProduct,
-} from "../../data/factory-source-data";
-import {
-  commitSelectValue,
-  filterSelectOptions,
-  nextEnabledOptionIndex,
   normalizeSelectSearch,
-  shouldUseSelectSearch,
 } from "../../lib/select-search.mjs";
-import {
-  extractAttendanceBlockIdentity,
-  isDailyLeaveStatus,
-} from "../../lib/personnel-identity.mjs";
-import {
-  OFFICIAL_CRITERIA_GAP_MESSAGE,
-  applyProductionEditorAction,
-  choosePersonnelId,
-  createProductionInspection,
-  deriveProductionParameterStatus,
-  resolveInProcessCriteria,
-  validateProductionChildren,
-} from "../../lib/production-inspection.mjs";
-import type {
-  ProductionInspectionRow,
-  ProductionWasteRow,
-} from "../../lib/production-inspection";
-import type {View,ActionDialogField,ActionDialogOptions,MasterDefinition,ModuleRecord,FactoryUser,RolePermission,ChatMode,BackupHistory,PersonnelRecord,WorkShift,PayrollEntry,AttendanceRecord,PersonnelLeave,PayrollAdvance,PayrollImportBatch,FinanceAccount,FinanceTransaction,ApiToken,AuditEvent,MaintenanceCount,Warehouse,InventoryItem,PackagingStockItem,CleanroomStockItem,InventoryCatalogItem,InventoryMovement,InventoryCardex,TransferPermissions,WarehousePermissions,WarehouseAccess,InventoryCount,InventoryCountLine,InventoryCountHistory,ConsumptionVarianceOrder,ConsumptionVarianceRow,ConsumptionVarianceReport,CatalogProduct,BomRevision,BomLine,FormCorrection,PurchaseRequest,SmsRelayRequest,PurchaseHistory,WarehouseTransfer,QualityRelease,QcTemplateItem,QcTemplate,ProductionCriteriaTemplate,QcInspectionResult,QcInspection,NonconformityHistory,Nonconformity,NcrPerson,MonthlyReportRow,MonthlyReport,MonthlyClosing,MonthlyClosingHistory,UserNotification,InjectionWeeklyPlan,InjectionMaterial,InjectionMaterialRequest,ProductionPlanRecord,ProductionOrder,CleanroomRequestLine,CleanroomMaterialRequest,CleanroomRequestHistory,PackagingSource,PackagingConsumption,PackagingBatch,SterileDispatch,LotTraceEvent,LotTrace,WorkflowRecord,ProductionPersonnel,NavGroup,IntegerInputProps,PerformanceStandard,PayrollTab,DailyFormTab,InjectionTab,IssuedMaterialOrder,MaterialNeedsSnapshot,ActionAlert,ManagementReportTab} from './WorkspaceTypes';
-import {ProductionSupplyPanel,XLSX,loadXlsx,writeRtlWorkbook,ActionDialog,useActionDialog,DataFeedback,readApiJson,navItems,roleVisibleViews,userVisibleViews,IntegerInput,userCan,formatNumber,UserAvatar,allowedWorkflowTypes,persianDateFormatter,jalaliMonths,jalaliWeekdays,jalaliDateCache,jalaliParts,toJalaliString,normalizeJalaliDate,findGregorianDate,JalaliDatePicker,auditWarehouseTabs,auditFinanceTabs,auditPayrollTabs,auditDailyFormTabs,auditInjectionTabs,AuditRouteDirectory} from "./WorkspaceShared";
-import {QcSourceImport,AuditReport,ManualAttendance,BankReconciliationPanel,FinanceCounterpartyPicker,FinanceCounterpartiesPanel,PhysicalPackagingPanel,SterileCasePanel,AssemblyOpeningStock,ComponentProcessing,FlowReconciliationReport,ReadyProductPackaging,InjectionBatchForm,CatalogIdentityPanel,PersonnelSummary,ProductionKpiScopePanel,OperationFeedback,maintenanceTableLabels,emptyProductionInspection,isOperationalQcTemplate,useMasterDefinitions,moldOptions,injectionMaterials,colorOptions,scrapReasonOptions,partsForModule,catalogProductForPlan,qcChecklist,MAX_ATTACHMENT_BYTES,uploadPrivateAttachment,deliverSignedSmsRelay,workflowTabs,formatJalaliDateTime,jalaliMonthHasEnded,jalaliDateRange,PayrollPeriodPicker,JalaliMonthPicker,OperationDetails,effectiveWorkMinutes,parseBomQuantity,bomLineUnit,normalizeMaterialKey,normalizeMaterialUnit,convertMaterialQuantity,calculateMaterialNeeds,isPackagingBomLine} from './WorkspacePrivate';
+
+
+
+
+
+
+import type {FactoryUser,Warehouse,PurchaseRequest as BasePurchaseRequest,SmsRelayRequest,PurchaseHistory} from './WorkspaceTypes';
+type PurchaseRequest=BasePurchaseRequest & {buyerNotes?: {id:string;comment:string;author:string;createdAt:string}[]};
+import {useActionDialog,DataFeedback,userCan,formatNumber,normalizeJalaliDate,JalaliDatePicker} from "./WorkspaceShared";
+import {OperationFeedback,useMasterDefinitions,uploadPrivateAttachment,deliverSignedSmsRelay,formatJalaliDateTime} from './WorkspacePrivate';
 
 
 type PurchaseItem = {
@@ -207,8 +82,10 @@ function usePurchaseDraftRows(draftId:string,initial:PurchaseItem[]):[PurchaseIt
  const [values,setValues]=useDraftState<PurchaseItem[]|null>(draftId,"rows",null);
  const initialKey=JSON.stringify(initial);
  const source=useRef<{scope:string;initialKey:string;rows:PurchaseItem[]}>({scope:draftId,initialKey,rows:initial});
+ // eslint-disable-next-line react-hooks/refs -- ref is intentionally synchronized during render so stable callbacks see the latest value; deferring it to an effect would change update timing
  if(source.current.scope!==draftId||source.current.initialKey!==initialKey)source.current={scope:draftId,initialKey,rows:initial};
  const authorityKeys=["readRevision","expectedShortage","minimumSource","orderCoverage","orderReferences","purchaseGlobalUncoveredQuantity"] as const;
+ // eslint-disable-next-line react-hooks/refs -- ref is intentionally synchronized during render so stable callbacks see the latest value; deferring it to an effect would change update timing
  const rows=useMemo(()=>(values||initial).map((row,index)=>{const base=source.current.rows.find(candidate=>row.lineId&&candidate.lineId===row.lineId)||initial.find(candidate=>row.lineId&&candidate.lineId===row.lineId)||initial[index];return {...base,...row,...Object.fromEntries(authorityKeys.filter(key=>base&&key in base).map(key=>[key,base[key]]))};}),[values,initialKey,draftId]);
  const setRows:React.Dispatch<React.SetStateAction<PurchaseItem[]>>=update=>{const next=typeof update==='function'?update(rows):update;source.current={scope:draftId,initialKey,rows:next};setValues(next.map(row=>Object.fromEntries(Object.entries(row).filter(([key])=>!(authorityKeys as readonly string[]).includes(key))) as PurchaseItem));};
  return [rows,setRows];
@@ -295,7 +172,7 @@ export function PurchaseView({
   const [requestTo,setRequestTo]=useState(()=>purchaseUrlValue("purchaseTo"));
   useEffect(()=>{
     const url=new URL(window.location.href);if(url.searchParams.get("view")!=="purchase")return;
-    for(const [key,value] of Object.entries({purchaseDelay:requestDelay==='all'?'':requestDelay,purchaseQ:requestQuery,purchaseStatus:requestStatusFilter==="all"?"":requestStatusFilter,purchasePerson:requestPerson,purchaseFrom:requestFrom,purchaseTo:requestTo}))value?url.searchParams.set(key,value):url.searchParams.delete(key);
+    for(const [key,value] of Object.entries({purchaseDelay:requestDelay==='all'?'':requestDelay,purchaseQ:requestQuery,purchaseStatus:requestStatusFilter==="all"?"":requestStatusFilter,purchasePerson:requestPerson,purchaseFrom:requestFrom,purchaseTo:requestTo}))if(value)url.searchParams.set(key,value);else url.searchParams.delete(key);
     replaceAppLocation(window.history.state,"",url.pathname+url.search+url.hash);
   },[requestQuery,requestStatusFilter,requestPerson,requestFrom,requestTo,requestDelay]);
   const requestDateError=reportRangeError(requestFrom,requestTo);
@@ -324,11 +201,9 @@ export function PurchaseView({
   const initialEditRows:PurchaseItem[]=(()=>{try{return editingRequest?JSON.parse(editingRequest.items).map((row:PurchaseItem)=>({...emptyItem,...row,warehouseId:row.warehouseId||editingRequest.warehouseId,supplierName:row.supplierName||editingRequest.supplierName,attachmentUrl:row.attachmentUrl||editingRequest.attachmentUrl})):[{...emptyItem}];}catch{return [{...emptyItem}];}})();
   const [editRows, setEditRows] = usePurchaseDraftRows(`purchase:request:edit:${editingRequest?.id||"none"}`,initialEditRows);
   const editingRequestIdRef=useRef<string|null>(null);
+  // eslint-disable-next-line react-hooks/refs -- ref is intentionally synchronized during render so stable callbacks see the latest value; deferring it to an effect would change update timing
   editingRequestIdRef.current=editingRequest?.id||null;
   useEffect(()=>()=>{editingRequestIdRef.current=null;},[]);
-  const [reviewComments, setReviewComments] = useState<Record<string, string>>(
-    {},
-  );
   const [detailRequest, setDetailRequest] = useState<PurchaseRequest | null>(
     null,
   );
@@ -355,6 +230,7 @@ export function PurchaseView({
   }, [initialShowForm]);
   const canApprovePurchase = purchaseStageAllows(currentUser,'decision');
   const canEditPurchase = purchaseCanEditRequest(currentUser);
+  const canSendBuyerNote = purchaseCanSendBuyerNote(currentUser);
   const isManager = canApprovePurchase || canEditPurchase;
   const canRecordPurchase = userCan(currentUser, "purchase", "record");
   const isRequester = canRecordPurchase;
@@ -504,7 +380,7 @@ export function PurchaseView({
   };
   const changeStatus = async (
     request: PurchaseRequest,
-    action: "under-review" | "approve" | "reject" | "start-purchase" | "mark-purchased" | "mark-received" | "await-confirmation",
+    action: "under-review" | "approve" | "reject" | "start-purchase" | "mark-purchased" | "mark-received" | "await-confirmation" | "buyer-note",
     purchasedItems?:PurchasedItemInput[],
   ) => {
     if(saving||uploading||decisionLock.current)return;
@@ -517,6 +393,7 @@ export function PurchaseView({
       id: string;
       lots?: Record<string, string>;
       approvalComment?: string;
+      comment?: string;
       purchasedItems?:PurchasedItemInput[];
     } = { action, id: request.id,...(purchasedItems?{purchasedItems}:{}) };
     let dialogValues:Record<string,string>|null=null;
@@ -524,10 +401,17 @@ export function PurchaseView({
       const decision = await openDialog({draftId:`purchase:decision:${action}:${request.id}`,title: action === "reject" ? "رد درخواست خرید" : action === "under-review" ? "بررسی درخواست خرید" : "تأیید درخواست خرید",
         description: `درخواست ${request.requestNo} · ${request.subject}`,tone: action === "reject" ? "danger" : "default",
         confirmLabel: action === "reject" ? "ثبت رد درخواست" : action === "under-review" ? "ثبت در حال بررسی" : "تأیید و ارسال به خرید",
-        fields: [{name:"reason",label:action === "reject" ? "علت رد درخواست" : action === "under-review" ? "توضیح بررسی (اختیاری)" : "توضیح تأیید (اختیاری)",type:"textarea",required:action === "reject"}]
+        fields: [{name:"reason",label:action === "reject" ? "علت رد درخواست" : action === "under-review" ? canSendBuyerNote?"توضیح مسئول خرید پس از تأیید (اختیاری)":"توضیح بررسی (اختیاری)" : "توضیح تأیید (اختیاری)",type:"textarea",required:action === "reject"}]
       });
       if(!decision)return;
-      dialogValues=decision;payload.approvalComment=decision.reason?.trim() || reviewComments[request.id]?.trim() || "";
+      dialogValues=decision;payload.approvalComment=decision.reason?.trim() || "";
+    }
+    if(action==='buyer-note'){
+      const note=await openDialog({draftId:`purchase:decision:${action}:${request.id}`,title:'توضیح برای مسئول خرید',
+        description: `درخواست ${request.requestNo} · ${request.subject}`,
+        confirmLabel:'ثبت توضیح',fields:[{name:'comment',label:'متن توضیح',type:'textarea',required:true,validate:value=>value.trim().length>2000?'توضیح حداکثر ۲۰۰۰ نویسه است.':''}]});
+      if(!note)return;
+      dialogValues=note;payload.comment=note.comment?.trim();
     }
     if (action === "mark-received") {
       try {purchaseReceiptDraft(request);}catch(cause){setError(cause instanceof Error?cause.message:"اقلام این درخواست قابل خواندن نیستند؛ مرجع درخواست را بررسی کنید.");return;}
@@ -551,13 +435,12 @@ export function PurchaseView({
       throw Error(data.error || "عملیات انجام نشد.");
     }
     markFormCommitted(dialogValues);acceptCommitted(committedPurchase(request,action,data) as PurchaseRequest);
-    const committedMessage=`تغییر وضعیت درخواست ${request.requestNo} با موفقیت ثبت شد.`;
+    const committedMessage=action==='buyer-note'?'توضیح در همین درخواست ثبت شد.':`تغییر وضعیت درخواست ${request.requestNo} با موفقیت ثبت شد.`;
     setMessage(committedMessage);
     void onChanged().catch(()=>setMessage(previous=>previous+" فهرست تازه نشد؛ وضعیت ثبت‌شده حفظ شد."));
     void purchaseSmsNotice(data,deliverSignedSmsRelay).then(smsNotice=>{
       if(smsNotice)setMessage(previous=>previous.includes(request.requestNo)?`${previous} ${smsNotice}`:previous);
     });
-    setReviewComments((comments) => ({ ...comments, [request.id]: "" }));
     return true;
 
     } catch(cause){setError(cause instanceof Error?cause.message:"عملیات انجام نشد.");if(purchasedItems)throw cause;return false;} finally{setSaving(false);}
@@ -1333,11 +1216,12 @@ export function PurchaseView({
                         </>
                       )}
             {canApprovePurchase && !["pending","under_review"].includes(detailRequest.status) && <button type="button" className="secondary" disabled>{detailRequest.status==="rejected"?"درخواست رد شده":"درخواست تأیید شده"}</button>}
+            {canSendBuyerNote&&purchaseCanAddBuyerNote(detailRequest.status)&&<button type="button" className="secondary" disabled={saving||uploading>0} onClick={()=>void changeStatus(detailRequest,'buyer-note')}>توضیح برای مسئول خرید</button>}
           </div>
           <OperationFeedback error={error} message={message}/>
           <PurchaseProgress status={detailRequest.status}/>
           {isWarehouseReceiver&&canRecordPurchase&&["purchased","partially_received"].includes(detailRequest.status)&&!receiptEditing&&<button type="button" className="primary no-print" disabled={saving||uploading>0} onClick={()=>void changeStatus(detailRequest,"mark-received")}>{detailRequest.status==="partially_received"?"دریافت مانده":"تحویل انبار"}</button>}
-          {isWarehouseReceiver&&canRecordPurchase&&detailRequest.buyerUserId==='usr-saghian'&&["purchased","partially_received"].includes(detailRequest.status)&&!receiptEditing&&detailRequest.receiptState?.lines.some(line=>line.remainingQuantity>0)&&<button type="button" className="secondary no-print" disabled={saving||uploading>0} onClick={()=>void reportUndelivered(detailRequest)}>اعلام تحویل‌نشدن مانده</button>}
+          {isWarehouseReceiver&&canRecordPurchase&&!!detailRequest.buyerUserId&&["purchased","partially_received"].includes(detailRequest.status)&&!receiptEditing&&detailRequest.receiptState?.lines.some(line=>line.remainingQuantity>0)&&<button type="button" className="secondary no-print" disabled={saving||uploading>0} onClick={()=>void reportUndelivered(detailRequest)}>اعلام تحویل‌نشدن مانده</button>}
           {receiptEditing&&["purchased","partially_received"].includes(detailRequest.status)&&<PurchaseReceiptEditor key={`${detailRequest.id}:${detailRequest.receiptState?.receipts.map(row=>row.id).join(",")||"new"}`} request={detailRequest} warehouses={warehouses} busy={saving} onSubmit={(lines,form,stagingWarehouseId)=>submitReceipt(detailRequest,lines,form,stagingWarehouseId)} onCancel={()=>closeReceiptContext(false)}/>}
           <PurchaseReceiptReadback request={detailRequest} warehouses={warehouses} selectedReceiptId={selectedReceiptId} onSelect={setSelectedReceiptId} formatReceivedAt={value=>displayDigits(formatJalaliDateTime(value))}/>
 
@@ -1350,6 +1234,19 @@ export function PurchaseView({
           {(detailRequest.attachmentData || detailRequest.attachmentUrl) && <p><b>پیوست درخواست: </b><PurchaseAttachment data={detailRequest.attachmentData} url={detailRequest.attachmentUrl} name={detailRequest.attachmentName}/></p>}
           {detailLines.some(line=>line.sourceType==="production_shortage")&&<p className="info-note">منبع: کسری تولید · {[...new Set(detailLines.flatMap(line=>line.orderReferences?.map(order=>order.orderCode)||[]))].join("، ")}</p>}
           {detailRequest.notes && <p className="purchase-print-notes"><b>توضیحات درخواست:</b> {detailRequest.notes}</p>}
+          {(canSendBuyerNote||isBuyer&&purchaseBuyerMayReceiveNote(detailRequest,currentUser.id))&&(
+            (detailRequest.approvalComment&&purchaseBuyerNoteStatuses.includes(detailRequest.status)||Boolean(detailRequest.buyerNotes?.length))&&
+            <section className="purchase-history-list no-print" aria-label="توضیحات مسئول خرید">
+              <h4>توضیحات برای مسئول خرید</h4>
+              {detailRequest.approvalComment&&purchaseBuyerNoteStatuses.includes(detailRequest.status)&&<div>
+                <b>{detailRequest.approvedByName}</b><span>{detailRequest.approvalComment}</span>
+                {detailRequest.approvedAt&&<time>{displayDigits(formatJalaliDateTime(detailRequest.approvedAt))}</time>}
+              </div>}
+              {detailRequest.buyerNotes?.map(note=><div key={note.id}>
+                <b>{note.author}</b><span>{note.comment}</span><time>{displayDigits(formatJalaliDateTime(note.createdAt))}</time>
+              </div>)}
+            </section>
+          )}
           {detailLines.some(line => line.attachmentData || line.attachmentUrl || line.attachmentName) && (
             <section className="purchase-attachments no-print" aria-label="پیوست‌های اقلام درخواست">
               <h4>پیوست‌های درخواست</h4>
@@ -1456,9 +1353,9 @@ export function PurchaseView({
         </article>{dialogNode}</DetailDrawer>
       )}
       {(!loading || allRequests.length>0) && (!loadError || allRequests.length>0) && section === "history" && historyPanel}
-      {['create','edit-request','under-review','approve','reject','start-purchase','await-confirmation','mark-purchased','mark-received','report-receipt-discrepancy'].map(action=><OperationRecovery key={action} endpoint="/api/purchase-requests" userId={currentUser.id} action={action}
-        title={{create:'نتیجه ثبت قبلی خرید','edit-request':'نتیجه ویرایش قبلی خرید','under-review':'نتیجه بررسی قبلی خرید',approve:'نتیجه تأیید قبلی خرید',reject:'نتیجه رد قبلی خرید','start-purchase':'نتیجه شروع خرید','await-confirmation':'نتیجه وضعیت منتظر تأیید','mark-purchased':'نتیجه ثبت انجام خرید','mark-received':'نتیجه تحویل قبلی خرید','report-receipt-discrepancy':'نتیجه اعلام قلم تحویل‌نشده'}[action]}
-        canCancel={purchaseActionStage(action)?purchaseStageAllows(currentUser,purchaseActionStage(action)):action==='edit-request'?canEditPurchase:canRecordPurchase}
+      {['create','edit-request','under-review','approve','reject','start-purchase','await-confirmation','mark-purchased','mark-received','report-receipt-discrepancy','buyer-note'].map(action=><OperationRecovery key={action} endpoint="/api/purchase-requests" userId={currentUser.id} action={action}
+        title={{create:'نتیجه ثبت قبلی خرید','edit-request':'نتیجه ویرایش قبلی خرید','under-review':'نتیجه بررسی قبلی خرید',approve:'نتیجه تأیید قبلی خرید',reject:'نتیجه رد قبلی خرید','start-purchase':'نتیجه شروع خرید','await-confirmation':'نتیجه وضعیت منتظر تأیید','mark-purchased':'نتیجه ثبت انجام خرید','mark-received':'نتیجه تحویل قبلی خرید','report-receipt-discrepancy':'نتیجه اعلام قلم تحویل‌نشده','buyer-note':'نتیجه ثبت توضیح خرید'}[action]}
+        canCancel={purchaseActionStage(action)?purchaseStageAllows(currentUser,purchaseActionStage(action)):action==='edit-request'?canEditPurchase:action==='buyer-note'?canSendBuyerNote:canRecordPurchase}
         onResolved={async(result)=>{
           setError('');if(result.status!=='committed')return;
           if(action==='mark-received'){
@@ -1476,7 +1373,7 @@ export function PurchaseView({
             commitDraft(`purchase:request:edit:${result.documentId}`);
             if(editingRequest?.id===result.documentId){markFormSaved(editFormRef.current);setEditingRequest(null);}
           }
-          if(['under-review','approve','reject'].includes(action))commitDraft(`purchase:decision:${action}:${result.documentId}`);
+          if(['under-review','approve','reject','buyer-note'].includes(action))commitDraft(`purchase:decision:${action}:${result.documentId}`);
           setMessage(action==='report-receipt-discrepancy'?'ماندهٔ تحویل‌نشده در اعلان‌های سقاییان ثبت شد.':'رسید عملیات خرید تأیید شد؛ دوباره ثبت نکنید.');
           const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>previous+' '+warning);
         }}/>) }

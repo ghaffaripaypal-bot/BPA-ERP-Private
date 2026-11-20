@@ -1,3 +1,4 @@
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment -- synthetic localhost-only harness (window test hooks, partial users); typing it is tracked as follow-up
 // @ts-nocheck -- localhost-only time contract fixture, never a production session.
 import {createRoot} from 'react-dom/client';
 import {ActualDisplayHeader} from 'virtual:display-clock-header';

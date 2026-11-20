@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
 'use client';
 import {useDraftState} from '../components/FormDraft';
 import {NumericInput} from '../components/NumericInput';
@@ -17,7 +18,7 @@ export function moduleRevisionValues(values:Record<string,FormDataEntryValue>){
  return {...(values.printedPartCode?{printedPart:{code:String(values.printedPartCode)}}:{}),...(values.activityType==='support'&&(supportWork.partName||supportWork.quantity||supportWork.size||supportWork.productName)?{supportWork}:{}),wasteRows:rows('waste'),returnRows:rows('return'),helpers:Array.from({length:Number(values.helperCount||0)},(_,i)=>({personnelId:String(values[`helper-${i}-personnelId`]||''),startTime:String(values[`helper-${i}-startTime`]||''),endTime:String(values[`helper-${i}-endTime`]||''),downtimeMinutes:Number(values[`helper-${i}-downtimeMinutes`]||0)})),...(values.leakTestsJSON?{leakTests:JSON.parse(String(values.leakTestsJSON)),defectRows:JSON.parse(String(values.defectRowsJSON))}:{defectRows:[]})};
 }
 export function ModuleRevisionFields({record,catalog={},DatePicker,userId}:{record:any;catalog?:any;DatePicker:ComponentType<any>;userId:string}){
- let details:any={};try{details=JSON.parse(record.operationDetails||'{}');}catch{}
+ let details:any={};try{details=JSON.parse(record.operationDetails||'{}');}catch{ /* best-effort: failure is intentionally ignored */ }
  const [supportWork,setSupportWork]=useDraftState('', 'supportWork', details.supportWork||emptySupportWork());
  const [printedPartCode,setPrintedPartCode]=useDraftState('', 'printedPartCode', String(details.printedPart?.code||'')),[printCounts,setPrintCounts]=useDraftState<Record<string,number>>('', 'printCounts', {});
  const [product,setProduct]=useDraftState('', 'product', record.productName||''),[module,setModule]=useDraftState('', 'module', record.moduleName||''),[activityType,setActivityType]=useDraftState('', 'activityType', record.activityType||'production'),[activityName,setActivityName]=useDraftState('', 'activityName', record.activityName||''),[waste,setWaste]=useDraftState<any[]>('', 'waste', (record.wasteRows||[]).map((r:any)=>({...r,uiId:crypto.randomUUID()}))),[returns,setReturns]=useDraftState<any[]>('', 'returns', JSON.parse(record.previousModuleReturnDetails||'[]').map((r:any)=>({...r,uiId:crypto.randomUUID()}))),[helpers,setHelpers]=useDraftState<any[]>('', 'helpers', (record.helpers||[]).map((r:any)=>({...r,uiId:crypto.randomUUID()})));

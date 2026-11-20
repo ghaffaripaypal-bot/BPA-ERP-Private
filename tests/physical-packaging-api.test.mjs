@@ -43,10 +43,10 @@ test('carton completion rolls back when label policy disappears after preflight'
 });
 
 function physicalApi(f){
- const module={exports:{}},dependencies={'../../../db':{getD1:()=>f.db},'../../../db/auth':{requireSessionUser:async()=>user,requireRolePermission:async()=>{},hasRolePermission:async()=>true},'../../../db/warehouse-access':{warehouseActionScope:async(_db,_user,id)=>options.canUseWarehouse(id)},'../../lib/physical-packaging.mjs':physical,'../../lib/operation-guard.mjs':operationPolicy};
+ const mod={exports:{}},dependencies={'../../../db':{getD1:()=>f.db},'../../../db/auth':{requireSessionUser:async()=>user,requireRolePermission:async()=>{},hasRolePermission:async()=>true},'../../../db/warehouse-access':{warehouseActionScope:async(_db,_user,id)=>options.canUseWarehouse(id)},'../../lib/physical-packaging.mjs':physical,'../../lib/operation-guard.mjs':operationPolicy};
  const source=ts.transpileModule(readFileSync(new URL('app/api/physical-packaging/route.ts',root),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
- vm.runInNewContext(source,{module,exports:module.exports,require:id=>{if(!(id in dependencies))throw Error('Unexpected import '+id);return dependencies[id];},Request,Response,Error,URL,console});
- return (payload,key=crypto.randomUUID())=>module.exports.POST(new Request('http://local/api/physical-packaging',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(payload)}));
+ vm.runInNewContext(source,{module:mod,exports:mod.exports,require:id=>{if(!(id in dependencies))throw Error('Unexpected import '+id);return dependencies[id];},Request,Response,Error,URL,console});
+ return (payload,key=crypto.randomUUID())=>mod.exports.POST(new Request('http://local/api/physical-packaging',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(payload)}));
 }
 
 test('carton counting and exact replay require current final warehouse custody',async t=>{

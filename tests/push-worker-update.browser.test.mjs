@@ -1,3 +1,4 @@
+/* global destination -- declared by public/sw.js inside the service worker evaluated below */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';

@@ -8,7 +8,7 @@ export async function safePublicationPreflight({checkpoint,inspectHealthy,checkQ
  await assertNoPublicationHalt(checkpoint);
  const before=await inspectHealthy();if(before?.verified!==true)throw Error('HEALTHY_RUNTIME_UNPROVEN');
  try{const quota=await checkQuota();await prepare();return{quota,before,siteInterrupted:false};}
- catch(error){let retained=false;try{const after=await inspectHealthy();retained=after?.verified===true&&JSON.stringify(after)===JSON.stringify(before);}catch{}
+ catch(error){let retained=false;try{const after=await inspectHealthy();retained=after?.verified===true&&JSON.stringify(after)===JSON.stringify(before);}catch{ /* best-effort: failure is intentionally ignored */ }
   const state={halted:true,code:errorCode(error),version:before.version,commit:before.commit,previousRetained:retained,siteInterrupted:false,at:new Date().toISOString()};
   await fs.mkdir(path.dirname(checkpoint),{recursive:true});const temp=checkpoint+'.tmp';await fs.writeFile(temp,JSON.stringify(state,null,2),{mode:0o600});await fs.rename(temp,checkpoint);
   throw Error((retained?state.code:'HEALTHY_RUNTIME_UNPROVEN')+': PUBLICATION_HALTED; previous runtime was not modified');

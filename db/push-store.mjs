@@ -20,6 +20,7 @@ export async function saveSubscription(db,userId,sessionHash,value,label='',base
  const statements=[db.prepare(`INSERT INTO push_subscriptions(id,user_id,endpoint,p256dh,auth,session_hash,device_label) VALUES(?,?,?,?,?,?,?)
  ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id,p256dh=excluded.p256dh,auth=excluded.auth,session_hash=excluded.session_hash,device_label=excluded.device_label,
  enabled_at=CASE WHEN push_subscriptions.enabled=0 OR push_subscriptions.user_id<>excluded.user_id THEN CURRENT_TIMESTAMP ELSE push_subscriptions.enabled_at END,enabled=1,updated_at=CURRENT_TIMESTAMP`)
+ // eslint-disable-next-line no-control-regex -- the pattern deliberately matches control characters
  .bind(crypto.randomUUID(),userId,s.endpoint,s.keys.p256dh,s.keys.auth,sessionHash,String(label).replace(/[\x00-\x1f]/g,'').slice(0,80))];
  if(!old?.enabled){
   // Establish the current backlog as already seen, atomically with device enrollment.

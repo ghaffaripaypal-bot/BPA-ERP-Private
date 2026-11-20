@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 test('publisher freezes reviewed stage and persists independent intent before CLI deployment',async()=>{
  const source=await fs.readFile(new URL('../scripts/publish-liara-release.mjs',import.meta.url),'utf8');
- const offline=source.indexOf('prepare:()=>prepareOfflineDependencies('),snapshot=source.indexOf('await snapshotStage(stage)'),backup=source.indexOf('const backup=await remote'),independent=source.indexOf('await downloadAndVerifyPredeployBackup('),persist=source.indexOf('await persistPreparedIntent({remote,prepared,log})'),freeze=source.indexOf('await assertStageFrozen(stage,snapshot)',persist),deploy=source.indexOf("await run(process.execPath"),finalize=source.indexOf('await remote(finalizeIntentScript(');
+ const offline=source.indexOf('prepare:()=>prepareOfflineDependencies('),snapshot=source.indexOf('await snapshotStage(stage)'),backup=source.indexOf('const backup=acceptedBackup||await remote'),independent=source.indexOf('await downloadAndVerifyPredeployBackup('),persist=source.indexOf('await persistPreparedIntent({remote,prepared,log})'),freeze=source.indexOf('await assertStageFrozen(stage,snapshot)',persist),deploy=source.indexOf("await run(process.execPath"),finalize=source.indexOf('await remote(finalizeIntentScript(');
  for(const [name,index]of Object.entries({offline,snapshot,backup,independent,persist,freeze,deploy,finalize}))assert.ok(index>=0,name+' boundary must exist');
  assert.ok(offline<snapshot&&snapshot<backup&&backup<independent&&independent<persist&&persist<freeze&&freeze<deploy&&deploy<finalize,'independent restored backup, immutable intent and frozen stage must precede deployment/finalization');
  assert.match(source,/if\(artifact\.version==='0\.25\.0'\)/);assert.match(source,/independent\.proof\.restored!==true/);
- assert.match(source,/finalizeIntentScript\(prepared\.id,artifact\.version==='0\.25\.0'\?\{version:artifact\.version\}:undefined\)/);
+ assert.match(source,/finalizeIntentScript\(prepared\.id,\['0\.25\.0','0\.25\.1'\]\.includes\(artifact\.version\)\?\{version:artifact\.version\}:undefined\)/);
  assert.match(source,/BPA_PRODUCTION_ENABLED'\)!=='1'/);
  assert.match(source,/verifyWithRetries/);assert.match(source,/finalizeIntentScript/);
 });

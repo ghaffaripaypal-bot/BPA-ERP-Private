@@ -34,10 +34,10 @@ test('legacy recipient still reads the inbox but needs stored approval authority
 
 test('migrated auditor retains approval of reports addressed to the existing recipient',async t=>{
  const f=await dailyApprovalFixture({approval:null});t.after(()=>f.close());
- // Reproduce the existing production auditor parent grant. Migration 0129
+ // Reproduce the existing production auditor parent grant (0138 also seeds it on fresh databases). Migration 0129
  // supplies the system-owner and daily-report grants under this role.
  f.db.database.exec(`UPDATE factory_users SET role_title='ممیز جامع سامانه' WHERE id='usr-milad-zamani';
-  INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve)
+  INSERT OR REPLACE INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve)
   VALUES('ROLE-AUDITOR-ADMIN','ممیز جامع سامانه','admin',1,1,1,1);`);
  const response=await f.get();assert.equal(response.status,200);assert.equal((await response.json()).canApprove,true);
  assert.equal((await f.post('owner',approval)).status,200);

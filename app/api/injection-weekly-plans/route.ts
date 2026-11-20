@@ -1,4 +1,3 @@
-import { getD1 } from "../../../db";
 import { hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { isQaOwner } from "../../lib/qa-role.mjs";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
@@ -9,7 +8,6 @@ import {canSeeInjectionPlanningQueue,injectionExecutorUserId,injectionWorkflowCa
 import {assignmentStatements,injectionStageNotices} from "../../lib/assigned-notifications.mjs";
 import {injectionSupplyStatements,injectionSourceOrderGuards,InjectionSupplyError} from '../../lib/injection-supply.mjs';
 import {productionSupplyProjection} from '../../lib/production-supply.mjs';
-import {readInjectionEligibility} from '../../lib/injection-mold-catalog.mjs';
 
 const selectFields = `SELECT id, week_label as weekLabel, plan_id as planId, product_name as productName,
   target_count as targetCount, machine_code as machineCode, replacement_mold_code as replacementMoldCode, replacement_target_count as replacementTargetCount, replacement_material_name as replacementMaterialName, replacement_color_name as replacementColorName, mold_code as moldCode, part_name as partName,

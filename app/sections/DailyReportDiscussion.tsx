@@ -8,6 +8,7 @@ type Message={id:string;senderUserId:string;senderName:string;isManager:boolean;
 const messageTime=(value:string)=>{const iso=reportInstantIso(value);return iso?formatReportInstant(iso):'';};
 export function DailyReportDiscussion({reportId,approved,userId,formRef,onBusy,onUnreadChange}:{reportId:string;approved:boolean;userId:string;formRef:RefObject<HTMLFormElement|null>;onBusy:(busy:boolean)=>void;onUnreadChange?:(id:string,count:number)=>void}){
  const [messages,setMessages]=useState<Message[]>([]),[cursor,setCursor]=useState<string|null|undefined>(),[loading,setLoading]=useState(false),[error,setError]=useState(''),[body,setBody]=useDraftState(`daily-report-discussion:${reportId}`, "body", ''),[busy,setBusy]=useState(false);
+ // eslint-disable-next-line react-hooks/refs -- ref is intentionally synchronized during render so stable callbacks see the latest value; deferring it to an effect would change update timing
  const acknowledged=useRef(new Set<string>()),acknowledging=useRef(false),onUnread=useRef(onUnreadChange);onUnread.current=onUnreadChange;
  const generation=useRef(0),attempt=useRef<{body:string;id:string}|null>(null),list=useRef<HTMLDivElement>(null),stick=useRef(true),history=useRef<Message[]>([]),scrollAnchor=useRef<{height:number;top:number}|null>(null);
  const load=useCallback(async(before?:string,scrollToEnd=false)=>{

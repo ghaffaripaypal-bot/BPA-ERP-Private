@@ -103,7 +103,7 @@ export async function finalizeApiV1Release({intent,id,database,applyMigrations,v
     }
     if(!(await verifyRuntime(intent,{directory,environment})).matched)throw Error('RELEASE_0251_RUNTIME');
     database.exec('COMMIT');active=false;
-  } catch(error) {if(active)try{database.exec('ROLLBACK');}catch{}throw error;}
+  } catch(error) {if(active)try{database.exec('ROLLBACK');}catch{ /* best-effort: failure is intentionally ignored */ }throw error;}
   finally {reference?.close();}
   await fs.mkdir(receipts,{recursive:true,mode:0o700});
   const receipt={version:intent.version,commit:intent.commit,backup,preparedBackup:intent.backup,migrations:intent.requiredMigrations,artifactHashes:intent.artifactHashes,intent:id,verified:true,preservingRows:true,at:new Date().toISOString()};

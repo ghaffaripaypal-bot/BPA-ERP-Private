@@ -16,7 +16,7 @@ function visit(value){
  if(typeof value!=='string')return;
  if(value.startsWith('r2:'))references.add(value.slice(3));
  else if(/^(?:profiles|backgrounds)\//.test(value))references.add(value);
- else if(value.startsWith('{')||value.startsWith('[')){try{visit(JSON.parse(value));}catch{}}
+ else if(value.startsWith('{')||value.startsWith('[')){try{visit(JSON.parse(value));}catch{ /* best-effort: failure is intentionally ignored */ }}
 }
 try{
  assert.equal(db.database.pragma('integrity_check',{simple:true}),'ok');assert.equal(db.database.pragma('foreign_key_check').length,0);

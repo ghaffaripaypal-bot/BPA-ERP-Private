@@ -1,5 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {DatabaseSync} from 'node:sqlite';import{readFileSync,readdirSync,mkdtempSync,copyFileSync,mkdirSync,existsSync}from'node:fs';import{join}from'node:path';
 import{releaseMigrations,applyPublisherReleaseMigrations,applyAdditiveReleaseMigrations}from'../deployment/node-host/release-migrations.mjs';
+import{seed0420AdditiveFixture}from'./helpers/host-migration-fixture.mjs';
 const root=new URL('../',import.meta.url),id='0120-injection-output-stock',file='0120_injection_output_stock.sql';
 // Assemble the publisher's real registry sources, including renamed packages such as 0121.
 function publisherFixtureDirectory(parent){mkdirSync(parent,{recursive:true});const directory=mkdtempSync(parent instanceof URL?new URL('migration-sql-',parent):join(parent,'migration-sql-'));for(const migration of releaseMigrations)copyFileSync(new URL('drizzle/'+(migration.source||migration.file),root),join(directory,migration.file));return directory;}
@@ -13,6 +14,7 @@ function fixture(){const db=new DatabaseSync(':memory:');for(const f of readdirS
  INSERT INTO quality_releases(id,release_no,source_type,source_record_id,target_warehouse_id,item_name,quantity,lot_number,created_by_user_id,created_by_name) VALUES('OLD-Q','OLD-Q','injection','OLD-WF','CLEAN','سابقه قدیمی',17,'OLD-LOT','old','قدیمی');
  CREATE TABLE host_schema_updates(id TEXT PRIMARY KEY,applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);`);
  db.exec(readFileSync(new URL('drizzle/0134_injection_weight_standards.sql',root),'utf8'));
+ seed0420AdditiveFixture(db);
  for(const m of releaseMigrations.filter(m=>m.id!==id))db.prepare('INSERT INTO host_schema_updates(id) VALUES(?)').run(m.id);return db;}
 const snapshot=db=>({stocks:db.prepare('SELECT * FROM inventory_items').all(),releases:db.prepare('SELECT * FROM quality_releases').all(),movements:db.prepare('SELECT * FROM inventory_movements').all()});
 test('120 is publisher-only and packages identical SQL; installs exact Vahedi custody with Arefnia view-only, no historical stock changes',async()=>{const db=fixture();try{

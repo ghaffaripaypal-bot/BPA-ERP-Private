@@ -16,6 +16,7 @@ export function parsePlanScope(params,now=new Date()){
  const product_id=params.get('product_id')??'';
  if(product_id.length>120||product_id!==product_id.trim()||[...product_id].some(c=>c.charCodeAt(0)<32||c.charCodeAt(0)===127))throw Error('شناسه محصول معتبر نیست.');
  const product_name=params.get('product_name')??'';
+ // eslint-disable-next-line no-control-regex -- the pattern deliberately matches control characters
  if(params.has('product_name')&&(!product_name.trim()||product_name.length>240||product_id||/[\x00-\x1f\x7f]/u.test(product_name)))throw Error('انتخاب محصول معتبر نیست.');
  return {period:period.key,include_overdue:overdue==='true'||overdue==='1',product_id,...(product_name?{product_name}:{}),
   start:period.start,end_exclusive:period.end,plan_status:'active',
@@ -93,9 +94,9 @@ export async function readPlanKpis(db,scope,now=new Date()){
   SELECT w.id,w.plan_id,w.work_date,w.accepted_count,w.repaired_count,w.scrap_count
   FROM workflow_records w JOIN plans p ON p.id=w.plan_id
   WHERE w.form_type='production' AND w.result<>'cancelled'
- ) SELECT json_object('plans',(SELECT json_group_array(json_object('id',id,'plan_code',plan_code,'plan_month',plan_month,'target_count',target_count,'product_name',product_name,'explicit_product_id',explicit_product_id,'explicit_master_product_id',explicit_master_product_id,'bom_revision_id',bom_revision_id,'parent_product_id',parent_product_id,'parent_bom_product_id',parent_bom_product_id)) FROM plans),
- 'orders',(SELECT json_group_array(json_object('id',id,'plan_id',plan_id,'bom_revision_id',bom_revision_id,'product_id',product_id,'bom_product_id',bom_product_id)) FROM (SELECT * FROM orders ORDER BY id)),
- 'declarations',(SELECT json_group_array(json_object('id',id,'plan_id',plan_id,'work_date',work_date,'accepted_count',accepted_count,'repaired_count',repaired_count,'scrap_count',scrap_count)) FROM declarations)) AS snapshot`).bind().first();
+ ) SELECT json_object('plans',json((SELECT json_group_array(json_object('id',id,'plan_code',plan_code,'plan_month',plan_month,'target_count',target_count,'product_name',product_name,'explicit_product_id',explicit_product_id,'explicit_master_product_id',explicit_master_product_id,'bom_revision_id',bom_revision_id,'parent_product_id',parent_product_id,'parent_bom_product_id',parent_bom_product_id)) FROM plans)),
+ 'orders',json((SELECT json_group_array(json_object('id',id,'plan_id',plan_id,'bom_revision_id',bom_revision_id,'product_id',product_id,'bom_product_id',bom_product_id)) FROM (SELECT * FROM orders ORDER BY id))),
+ 'declarations',json((SELECT json_group_array(json_object('id',id,'plan_id',plan_id,'work_date',work_date,'accepted_count',accepted_count,'repaired_count',repaired_count,'scrap_count',scrap_count)) FROM declarations))) AS snapshot`).bind().first();
  if(!snapshot||typeof snapshot.snapshot!=='string')throw Error('خواندن کامل منابع گزارش انجام نشد.');
  const data=JSON.parse(snapshot.snapshot);
  if(!Array.isArray(data.plans)||!Array.isArray(data.orders)||!Array.isArray(data.declarations))throw Error('منابع گزارش کامل نیست.');

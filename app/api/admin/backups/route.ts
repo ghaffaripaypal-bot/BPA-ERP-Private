@@ -6,7 +6,7 @@ import { env } from "cloudflare:workers";
 import { getD1 } from "../../../../db";
 import { writeAudit } from "../../../../db/audit";
 import { hasRolePermission, requireSessionUser } from "../../../../db/auth";
-import { backupRecordCount, createBackupSnapshot, listBackupTables, listStoredBackups, retainLatestBackups, storeBackup, readBackupHealth, type BackupSnapshot } from "../../../../db/backups";
+import { backupRecordCount, createBackupSnapshot, listBackupTables, retainLatestBackups, storeBackup, readBackupHealth } from "../../../../db/backups";
 import { BackupValidationError, prepareBackupRestore } from "../../../lib/backup-restore-plan.mjs";
 
 async function ensureSchema() {

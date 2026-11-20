@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
 "use client";
 import {markFormCommitted} from '../lib/form-draft-events.mjs';
 import {DraftForm,useDraftState,useDraftActions} from "../components/FormDraft";
@@ -17,9 +18,10 @@ export function InjectionStatsEditor({record,userId,canEdit,onSaved,DatePicker}:
  const draftActions=useDraftActions(`injection-statistics-edit:${record.id}`);
  const [counts,setCounts]=useDraftState(`injection-statistics-edit:${record.id}`, "counts", {totalCount:Number(record.totalCount),acceptedCount:Number(record.acceptedCount),scrapCount:Number(record.scrapCount)});
  useEffect(()=>{if(open&&!draftActions.hydrating&&!draftActions.hasDraft)setCounts({totalCount:Number(record.totalCount),acceptedCount:Number(record.acceptedCount),scrapCount:Number(record.scrapCount)});},[open,record,draftActions.hydrating]);
+ // eslint-disable-next-line react-hooks/refs -- ref is intentionally synchronized during render so stable callbacks see the latest value; deferring it to an effect would change update timing
  const formRef=useRef<HTMLFormElement>(null),busy=useRef(false);busy.current=saving;
  useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),open?1000:30000);return()=>clearInterval(timer);},[open]);
- let injectionDetails:any={};try{injectionDetails=JSON.parse(record.operationDetails||'{}').injection||{};}catch{}
+ let injectionDetails:any={};try{injectionDetails=JSON.parse(record.operationDetails||'{}').injection||{};}catch{ /* best-effort: failure is intentionally ignored */ }
  const window=injectionStatsEditWindow({id:userId},record,now),allowed=canEdit&&window.allowed;
  useEffect(()=>{
   if(!open)return;const previous=document.activeElement as HTMLElement|null,overflow=document.body.style.overflow;document.body.style.overflow='hidden';formRef.current?.querySelector<HTMLElement>('h2')?.focus();

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {moduleFixFixture} from './fixtures/operational-modules-api.mjs';
 
-async function printingFixture(){const f=await moduleFixFixture();f.state.user={...f.state.user,id:'usr-yazdan'};return f;}
+async function printingFixture(){const f=await moduleFixFixture({synthetic:true});f.state.user={...f.state.user,id:'usr-yazdan'};return f;}
 
 const choices=[['تروکار 5','ET014'],['تروکار 10','ET050'],['تروکار 12','ET015'],['تروکار 5','ET028'],['استپلر 60P','ES024'],['استپلر 60P','ES017'],['تروکار 10','ET043'],['تروکار 12','ET045']];
 const payload=(f,productName='تروکار 10')=>{const p=f.payload(productName,'چاپ قطعات');delete p.inventoryPolicy;return p;};

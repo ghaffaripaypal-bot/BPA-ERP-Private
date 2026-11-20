@@ -34,8 +34,12 @@ test('a focused combobox reopens on a second click after choosing an option',{ti
 });
 test('keyboard active options scroll into the visible long-list viewport',{timeout:30000},async()=>{
  const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});try{
-  const page=await browser.newPage();await page.goto(base+'?long');await page.locator('.variance-order').waitFor();const combo=page.getByRole('combobox',{name:'دستور تولید',exact:true});await combo.click();await page.waitForFunction(()=>document.querySelector('[role=listbox]')?.getAttribute('aria-busy')==='false');for(let i=0;i<35;i++)await combo.press('ArrowDown');
-  const visible=await combo.evaluate(input=>{const option=document.getElementById(input.getAttribute('aria-activedescendant')),list=document.querySelector('[role=listbox]');if(!option||!list)return false;const a=option.getBoundingClientRect(),b=list.getBoundingClientRect();return a.top>=b.top&&a.bottom<=b.bottom;});assert.equal(visible,true);
+  const page=await browser.newPage();await page.goto(base+'?long');await page.locator('.variance-order').waitFor();const combo=page.getByRole('combobox',{name:'دستور تولید',exact:true});await combo.click();await page.waitForFunction(()=>{
+   const first=window.varianceOrderSearchResponses?.[0],list=document.querySelector('[role=listbox]');
+   if(first&&!first.ok)throw Error('The fixture first order search failed');
+   return first?.requestIndex===1&&first.ok&&first.status===200&&first.count===50&&window.varianceOrderSearches.length===1&&list?.getAttribute('aria-busy')==='false'&&list.querySelectorAll('[role=option]').length===first.count;
+  });for(let i=0;i<35;i++)await combo.press('ArrowDown');
+  const {visible,activeIndex}=await combo.evaluate(input=>{const option=document.getElementById(input.getAttribute('aria-activedescendant')),list=document.querySelector('[role=listbox]');if(!option||!list)return {visible:false,activeIndex:-1};const a=option.getBoundingClientRect(),b=list.getBoundingClientRect();return {visible:a.top>=b.top&&a.bottom<=b.bottom,activeIndex:[...list.querySelectorAll('[role=option]')].indexOf(option)};});assert.equal(activeIndex,34);assert.equal(visible,true);
  }finally{await browser.close();}
 });
 test('order chooser loads further server pages instead of truncating searchable options',{timeout:30000},async()=>{

@@ -21,7 +21,7 @@ async function open(browser,width,query){
    const file=path.resolve(pathname.slice(1));
    if(file.startsWith(path.resolve('app')+path.sep)&&/\.(?:tsx?|mjs|css)$/.test(file)&&existsSync(file))return '/app/'+path.relative(path.resolve('app'),file).split(path.sep).join('/');
    for(const route of ['/api/payroll','/api/personnel-summary','/api/master-definitions'])if(pathname===route||pathname.startsWith(route+'/'))return route+(pathname===route?'':'/[redacted]');
-  }catch{}
+  }catch{ /* best-effort: failure is intentionally ignored */ }
   return '[redacted]';
  };
  const number=value=>Number.isInteger(value)&&value>=0&&value<=10000000?value:null;
@@ -51,7 +51,7 @@ async function open(browser,width,query){
     new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Diagnostic DOM unavailable')),2000);}),
    ]);
    documentState={readyState:['loading','interactive','complete'].includes(observed?.readyState)?observed.readyState:null,rootCount:number(observed?.rootCount),payrollCount:number(observed?.payrollCount),errorOverlay:typeof observed?.errorOverlay==='boolean'?observed.errorOverlay:null};
-  }catch{}finally{clearTimeout(timer);}
+  }catch{ /* best-effort: failure is intentionally ignored */ }finally{clearTimeout(timer);}
   try{
    const directory=path.resolve(process.env.BPA_BROWSER_ARTIFACT_ROOT||output);
    if(!directory.startsWith(path.resolve('output')+path.sep))throw new Error('Evidence must stay in output');
@@ -78,7 +78,7 @@ test('leave privacy selectors and history enforce own scope, unlinked denial and
    await history.getByRole('button',{name:'ویرایش مرخصی نفر یک 1405/07/01',exact:true}).click();
    await form.locator('input[name=notes]').fill('اصلاح فقط پرونده خود');await form.getByRole('button',{name:'ذخیره ویرایش',exact:true}).click();
    await page.waitForFunction(()=>{const text=document.querySelector('#last-payload')?.textContent;if(!text)return false;const p=JSON.parse(text);return p.action==='update-leave'&&p.personnelId==='P1';});
-  }else if(actor==='unlinked'){assert.notEqual(await form.locator('fieldset').getAttribute('disabled'),null);assert.equal(await form.getByRole('button',{name:'ثبت مرخصی',exact:true}).count(),0);assert.equal(await history.getByRole('button',{name:/ویرایش مرخصی/}).count(),0);}
+  }else if(actor==='unlinked'){assert.notEqual(await form.locator('fieldset').getAttribute('disabled'),null);assert.equal(await form.getByRole('button',{name:'ارسال درخواست مرخصی',exact:true}).count(),0);assert.equal(await history.getByRole('button',{name:/ویرایش مرخصی/}).count(),0);}
   else{assert.equal(text.includes('نفر یک'),true);assert.equal(text.includes('نفر دو'),true);assert.equal(text.includes('توضیح خصوصی دیگری'),true);if(width===390)await history.locator('tbody tr').filter({hasText:'نفر دو'}).getByRole('button',{name:'نمایش جزئیات'}).click();await history.getByRole('button',{name:'ویرایش مرخصی نفر دو 1405/07/01',exact:true}).click();assert.equal(await form.locator('select[name=personnelId]').inputValue(),'P2');}
   await finish(page,errors,`leave-privacy-${actor}-${width}`);
  }}finally{await browser.close();}

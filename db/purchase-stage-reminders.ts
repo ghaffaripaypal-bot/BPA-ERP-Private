@@ -6,8 +6,8 @@ import {createPurchaseStageReminders,currentPurchaseStageReminder,purchaseStageR
 // Snapshot the raw authority as well as evaluating the canonical resolver. The
 // snapshot is rechecked under the claim's write lock, closing the async gap if a
 // role or personal override changes after permissionsForUser returned.
-const accessSnapshot=`json_object('role',(SELECT json_group_array(json_array(view_id,can_view,can_record,can_edit,can_approve)) FROM (SELECT * FROM role_permissions WHERE role_title=u.role_title ORDER BY view_id)),
- 'user',(SELECT json_group_array(json_array(view_id,can_view,can_record,can_edit,can_approve)) FROM (SELECT * FROM user_permission_overrides WHERE user_id=u.id ORDER BY view_id)))`;
+const accessSnapshot=`json_object('role',json((SELECT json_group_array(json_array(view_id,can_view,can_record,can_edit,can_approve)) FROM (SELECT * FROM role_permissions WHERE role_title=u.role_title ORDER BY view_id))),
+ 'user',json((SELECT json_group_array(json_array(view_id,can_view,can_record,can_edit,can_approve)) FROM (SELECT * FROM user_permission_overrides WHERE user_id=u.id ORDER BY view_id))))`;
 type RecipientRow=AuthUser&{accessSnapshot:string};
 export function purchaseStageRecipientResolver(db:D1Database){
  return async(id:string,stage:string)=>{

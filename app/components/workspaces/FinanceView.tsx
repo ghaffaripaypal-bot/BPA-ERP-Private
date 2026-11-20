@@ -1,184 +1,42 @@
 "use client";
 import {DraftForm} from '../FormDraft';
 import {markFormCommitted} from '../../lib/form-draft-events.mjs';
-import {loadAlertSources} from '../../lib/alert-sources.mjs';
-import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
-import {ReportSourceLink} from '../../components/ReportSourceLink';
-import LeaveEntitlement from '../../components/LeaveEntitlement';
-import {VarianceOrderPicker} from '../../components/VarianceOrderPicker';
-import type {EntitlementBalance} from '../../lib/leave-entitlement.mjs';
-import {createPayrollResponseGate,payrollFormSnapshot} from "../../lib/payroll-response-state.mjs";
-import {isDaneshDeferredLine} from '../../lib/assembly-label-handoff.mjs';
-import {PHYSICAL_PACKAGING_VERSION,splitPhysicalPackaging} from '../../lib/physical-packaging-policy.mjs';
-import {PAYROLL_INPUT_COLUMNS} from "../../lib/payroll-input-template.mjs";
-import {ManagerDailyLog} from "../../sections/ManagerDailyLog";
-import {loadWarehouseLedgerExport} from '../../lib/warehouse-ledger-export.mjs';
-import {PAYROLL_MONEY_POLICY,PAYROLL_MONEY_COLUMNS,assertPayrollInputTemplate,assertPayrollRialHeaders} from "../../lib/payroll-money-unit.mjs";
-import {readWarehouseLedgerFilters,writeWarehouseLedgerFilters,type WarehouseLedgerFilters} from '../../lib/warehouse-ledger-filters.mjs';
-import {releaseCanReceive} from "../../lib/qc-receipt-policy.mjs";
-import {PurchaseCatalogPicker} from "../../components/PurchaseCatalogPicker";
-import {NewPasswordConditions} from "../../components/NewPasswordConditions";
-import {ActiveSessions} from '../../components/ActiveSessions';
-import {PersonnelIban} from "../../components/PersonnelIban";
-import {dailyReportPolicy} from '../../lib/daily-report-policy.mjs';
-import {flushSync} from "react-dom";
-import {readLabelHandoff,packagingHandoffLines,calculateHandoffLabelQuantity} from '../../lib/assembly-label-handoff.mjs';
-import {productionDeliveryPresentation} from '../../lib/production-delivery-presentation.mjs';
-import {summarizeSupply} from '../../lib/production-supply-summary.mjs';
-import {formatStockQuantity} from '../../lib/stock-quantity.mjs';
-import {productionEntryAvailability} from "../../lib/production-entry-availability.mjs";
-import {canReadMonthlyPlan} from '../../lib/monthly-plan-policy.mjs';
-import {canReadFlowReport} from '../../lib/flow-report-policy.mjs';
-import {PackagingReceiptPanel, type PackagingPendingReceipt} from '../../components/PackagingReceiptPanel';
-import {InjectionMaterialDeliveryDialog} from "../../components/InjectionMaterialDeliveryDialog";
-import {withStaplerPackagingRequirements} from "../../lib/stapler-packaging-rules.mjs";
-import {calculatePackagingConsumption,packagingMaterialKind} from '../../lib/packaging-consumption.mjs';
-import {downloadErpWorkbook} from '../../lib/erp-workbook.mjs';
 import {pettyCashLedgerExportScope} from '../../lib/access-operations.mjs';
-import {InjectionPlanCards} from "../../components/InjectionPlanCards";
-import {injectionProgramWindow} from "../../lib/injection-program-window.mjs";
 import "../../injection-workspace.css";
-import {WorkspaceHeading,WorkspaceSubnav,ActionButton} from "../../components/Workspace";
+import {WorkspaceSubnav} from "../../components/Workspace";
 import "../../design-system.css";
 import "../../reports-uiux.css";
 import {CollectionFilterStatus} from '../../components/CollectionFilterStatus';
 import '../../components/collection-filter-status.css';
 import {SortableTable} from '../../components/SortableTable';
-import {loadReportData,reportSources} from '../../lib/management-report-data.mjs';
-import {createDisplayClock,observeDisplayFetch,bindDisplayClockLifecycle,displayClockLabel} from '../../lib/display-clock.mjs';
-import type {DisplayClock,ClockReading,DisplayClockSample} from '../../lib/display-clock.mjs';
-import {matchesPurchaseList,purchasePersonKey} from '../../lib/purchase-list-filters.mjs';
-import {reportRangeError,inReportRange} from '../../lib/management-report-filters.mjs';
-import {reportLabel,reportTimestamp} from '../../lib/report-labels.mjs';
-import {formatReportInstant} from '../../lib/report-time.mjs';
-import {ReportTable} from '../../components/ReportTable';
-import {performanceStandards} from '../../lib/production-standards.mjs';
-import DetailedAccessEditor from "../../components/DetailedAccessEditor";
-import {permissionAllows} from "../../lib/access-policy.mjs";
-import {leakTestParts,duplicateProductionOriginal,productionRecordStatus,productionRecordStatusLabels,supportActivities,disassemblyActivity,activityProducts,isSharedTrocar,sharedTrocarName,requestStockLabel} from '../../lib/production-activity.mjs';
-import {GramWeightField,InjectionMachineMoldFields} from "../../components/InjectionEntryFields";
-import {InjectionConsumptionFields} from '../../components/InjectionConsumptionFields';
-import {InjectionColorDescriptions,InjectionStopsEditor,InjectionDailySummary} from "../../components/InjectionDailyFields";
-import {InjectionStatsEditor} from '../../sections/InjectionStatsEditor';
-import {IndependentProductionStatistics} from '../../sections/IndependentProductionStatistics';
-import {RECORD_MODE_STATISTICS,canRecordIndependentStatistics,productionRecordModeForUser,isStatisticsRecord} from '../../lib/production-record-mode.mjs';
-import {DuplicateProductionCancel,ProductionRecordEditor,ProductionEditHistory,PersonnelWorkRecords,ProductionConsumptionStatus,type ProductionConsumption} from '../../sections/ProductionEdits';
-import {canBackgroundRefresh,installBackgroundRefresh} from "../../lib/background-refresh.mjs";
-import {committedPurchase,mergeCommittedPurchases,purchaseSnapshotCaughtUp} from "../../lib/purchase-committed-state.mjs";
-import {injectionPlansForTab} from '../../lib/injection-workflow-policy.mjs';
-import {injectionOperationFetch,deadlineFetch} from '../../lib/injection-plan-client.mjs';
-import {loadInitialSession} from '../../lib/session-startup.mjs';
 import {FinanceAmounts,FinanceAmountForm,FinanceAmountSubmit,FinanceTransactionReview} from "../../components/FinanceAmounts";
-import {DetailDrawer} from "../../components/DetailDrawer";
-import {MonthlyRecordValue} from '../../components/MonthlyRecordValue';
-import {CollectionTable} from "../../components/CollectionTable";
-import {LazyDetails} from "../../components/LazyDetails";
-import {readableError,statusText,traceText,installPersianValidation,tableSearchText} from "../../lib/ui-feedback.mjs";
-import {advanceMatchesSearch,summarizePayrollAdvances} from "../../lib/payroll-advance.mjs";
+import {readableError} from "../../lib/ui-feedback.mjs";
 import {moneyEdit,normalizeFinanceSearch} from "../../lib/money-input.mjs";
 import {financeLedgerWindow,financeLedgerSelection} from "../../lib/finance-ledger-window.mjs";
-import {DailyWorkReports,DailyReportReminder} from '../../sections/DailyWorkReports';
-import {leaveCategoryLabels} from "../../lib/personnel-summary.mjs";
-import {sortPersonnel,leaveBalanceLabel,LEAVE_DAY_MINUTES} from "../../lib/payroll-leave.mjs";
-import {purchaseSmsNotice} from "../../lib/purchase-sms-result.mjs";
-import {completeSmsTest} from "../../lib/sms-diagnostics.mjs";
-import { reconcileFinanceRows } from "../../lib/finance-reconciliation.mjs";
-import qcProductionSources from '../../data/qc-production-sources.json';
-import {qcProductionChoices} from '../../lib/qc-entry.mjs';
-import {Time24Picker} from '../../components/Time24Picker';
-import {FormReview,focusReviewTarget,type FormIssue} from "../../components/FormReview";
-import {refreshCommittedRecord,productionExitReview} from "../../lib/form-review.mjs";
-import {formFingerprint,markFormSaved,requestFormContextChange,changeFormSelect,requestWorkspaceChange} from "../../lib/form-context.mjs";
-import {installAppHistory,pushAppLocation,replaceAppLocation} from "../../lib/app-history.mjs";
-import {purchaseReceiptQuantity,purchaseItemsReview,purchaseQuantity,purchaseProgress,purchaseReceiptDraft,purchaseDelayLabel} from "../../lib/purchase-form.mjs";
-import {PurchaseProgress} from "../../components/PurchaseProgress";
-import {PurchaseReceiptEditor,PurchaseReceiptReadback,type PurchaseReceiptState,type PurchaseReceiptInput,type PurchaseDelay} from "../../components/purchase-receipt";
-import {PurchaseCleanroomCustody} from "../../components/PurchaseCleanroomCustody";
-import {warehouseQuantity,warehouseFormReview,clearDeliveredDraft} from "../../lib/warehouse-form.mjs";
-import {selectCleanroomRequests} from '../../lib/cleanroom-request-list.mjs';
-import {warehouseCatalog} from '../../lib/warehouse-catalog.mjs';
-import {qcSection, qcSections} from '../../lib/qc-workspace.mjs';
-import {injectionStatusLabels,isInjectionExecutor} from '../../lib/injection-workflow-policy.mjs';
-import {ProductionProgressReport} from '../../sections/ProductionProgressReport';
-import {NotificationCenter} from "../../components/NotificationCenter";
-import {RoleWorkbench,type WorkbenchTask} from "../../sections/RoleWorkbench";
-import {workbenchTarget} from "../../lib/workbench-navigation.mjs";
-import {AppearanceProvider,AppearanceSettings} from '../../components/Appearance';
-import {PushProvider,PushPreferences} from '../../components/PushPreferences';
-import {findVisibleWorkbenchTarget} from '../../lib/workbench-focus.mjs';
-import {PurchaseAttachment} from "../../components/PurchaseAttachment";
-import { operationFetch } from "../../lib/operation-request.mjs";
-import { OperationRecovery } from "../../components/OperationRecovery";
-import { isStaplerPilotProduct } from "../../lib/stapler-output.mjs";
-import { productionPeriod, periodHasEnded, sameProductionMonth } from "../../lib/production-period.mjs";
-import { containDialogFocus } from "../../lib/dialog-focus.mjs";
-import { cleanroomMatches, validDelivery, deliveryReview } from "../../lib/cleanroom-matching.mjs";
-import { PersonnelPicker } from "../../sections/PersonnelPicker";
-import { helperMinutes, moduleLaborMinutes, moduleParticipants, laborSummary } from "../../lib/module-labor.mjs";
-import { definitionRequest } from "../../lib/qc-definition-request.mjs";
-import { displayDigits, reportFilterSummary } from "../../lib/display-format.mjs";
-import {cleanroomProductionQuantity,cleanroomProductionReport,cleanroomReportSheets,cleanroomProductionLot} from '../../lib/cleanroom-production-report.mjs';
-import { STAPLER_STAGES } from "../../lib/stapler-pilot.mjs";
-import { roleAllowsView } from "../../lib/role-policy.mjs";
-import { isQaOwner, QA_ROLE_TITLE } from "../../lib/qa-role.mjs";
-import {planCalendarIssue,productionDateKey,OPEN_PURCHASE_STATES,OPEN_CLEANROOM_STATES} from '../../lib/factory-integrity.mjs';
-import {canReadScopedKpis} from '../../lib/report-plan-scope-client.mjs';
-import {LoginMethods,SmsLogin} from '../../components/LoginMethods';
-import {SecondFactorPrompt,SecondFactorSettings} from '../../components/SecondFactor';
-import {watchIdleSession} from '../../lib/idle-session.mjs';
-import {BomCalculationWarning} from '../../components/BomCalculationWarning';
-import {safeBomAmount} from '../../lib/bom-amount.mjs';
-import { bomReadiness } from "../../lib/definition-readiness.mjs";
-import { parseIntegerInput } from "../../lib/integer-input.mjs";
-import { buildModuleContext, moduleReturnParts, moduleWasteParts, modulePartLabel, previousModuleSources, parseReturnDetails, updateDetailRow, qualityYield, belongsToModule as matchesBomModule } from "../../lib/module-context.mjs";
-import {SupportWorkFields,emptySupportWork} from '../../components/SupportWorkFields';
+import {requestWorkspaceChange} from "../../lib/form-context.mjs";
+import {replaceAppLocation} from "../../lib/app-history.mjs";
+import { displayDigits } from "../../lib/display-format.mjs";
 import {
   FormEvent,
   Fragment,
-  InputHTMLAttributes,
-  lazy,
-  ReactNode,
-  Suspense,
-  useCallback,
   useEffect,
   useId,
-  useMemo,
   useRef,
   useState,
 } from "react";
-import type { WorkBook } from "xlsx-js-style";
-import {
-  authoritativeInjectionMolds,
-  isAssemblyPersonnel,
-  modulesForProduct,
-} from "../../data/factory-source-data";
-import {
-  commitSelectValue,
-  filterSelectOptions,
-  nextEnabledOptionIndex,
-  normalizeSelectSearch,
-  shouldUseSelectSearch,
-} from "../../lib/select-search.mjs";
-import {
-  extractAttendanceBlockIdentity,
-  isDailyLeaveStatus,
-} from "../../lib/personnel-identity.mjs";
-import {
-  OFFICIAL_CRITERIA_GAP_MESSAGE,
-  applyProductionEditorAction,
-  choosePersonnelId,
-  createProductionInspection,
-  deriveProductionParameterStatus,
-  resolveInProcessCriteria,
-  validateProductionChildren,
-} from "../../lib/production-inspection.mjs";
-import type {
-  ProductionInspectionRow,
-  ProductionWasteRow,
-} from "../../lib/production-inspection";
-import type {View,ActionDialogField,ActionDialogOptions,MasterDefinition,ModuleRecord,FactoryUser,RolePermission,ChatMode,BackupHistory,PersonnelRecord,WorkShift,PayrollEntry,AttendanceRecord,PersonnelLeave,PayrollAdvance,PayrollImportBatch,FinanceAccount,FinanceTransaction,ApiToken,AuditEvent,MaintenanceCount,Warehouse,InventoryItem,PackagingStockItem,CleanroomStockItem,InventoryCatalogItem,InventoryMovement,InventoryCardex,TransferPermissions,WarehousePermissions,WarehouseAccess,InventoryCount,InventoryCountLine,InventoryCountHistory,ConsumptionVarianceOrder,ConsumptionVarianceRow,ConsumptionVarianceReport,CatalogProduct,BomRevision,BomLine,FormCorrection,PurchaseRequest,SmsRelayRequest,PurchaseHistory,WarehouseTransfer,QualityRelease,QcTemplateItem,QcTemplate,ProductionCriteriaTemplate,QcInspectionResult,QcInspection,NonconformityHistory,Nonconformity,NcrPerson,MonthlyReportRow,MonthlyReport,MonthlyClosing,MonthlyClosingHistory,UserNotification,InjectionWeeklyPlan,InjectionMaterial,InjectionMaterialRequest,ProductionPlanRecord,ProductionOrder,CleanroomRequestLine,CleanroomMaterialRequest,CleanroomRequestHistory,PackagingSource,PackagingConsumption,PackagingBatch,SterileDispatch,LotTraceEvent,LotTrace,WorkflowRecord,ProductionPersonnel,NavGroup,IntegerInputProps,PerformanceStandard,PayrollTab,DailyFormTab,InjectionTab,IssuedMaterialOrder,MaterialNeedsSnapshot,ActionAlert,ManagementReportTab} from './WorkspaceTypes';
-import {ProductionSupplyPanel,XLSX,loadXlsx,writeRtlWorkbook,ActionDialog,useActionDialog,DataFeedback,readApiJson,navItems,roleVisibleViews,userVisibleViews,IntegerInput,userCan,formatNumber,UserAvatar,allowedWorkflowTypes,persianDateFormatter,jalaliMonths,jalaliWeekdays,jalaliDateCache,jalaliParts,toJalaliString,normalizeJalaliDate,findGregorianDate,JalaliDatePicker,auditWarehouseTabs,auditFinanceTabs,auditPayrollTabs,auditDailyFormTabs,auditInjectionTabs,AuditRouteDirectory} from "./WorkspaceShared";
-import {QcSourceImport,AuditReport,ManualAttendance,BankReconciliationPanel,FinanceCounterpartyPicker,FinanceCounterpartiesPanel,PhysicalPackagingPanel,SterileCasePanel,AssemblyOpeningStock,ComponentProcessing,FlowReconciliationReport,ReadyProductPackaging,InjectionBatchForm,CatalogIdentityPanel,PersonnelSummary,ProductionKpiScopePanel,OperationFeedback,maintenanceTableLabels,emptyProductionInspection,isOperationalQcTemplate,useMasterDefinitions,moldOptions,injectionMaterials,colorOptions,scrapReasonOptions,partsForModule,catalogProductForPlan,qcChecklist,MAX_ATTACHMENT_BYTES,uploadPrivateAttachment,deliverSignedSmsRelay,workflowTabs,formatJalaliDateTime,jalaliMonthHasEnded,jalaliDateRange,PayrollPeriodPicker,JalaliMonthPicker,OperationDetails,effectiveWorkMinutes,parseBomQuantity,bomLineUnit,normalizeMaterialKey,normalizeMaterialUnit,convertMaterialQuantity,calculateMaterialNeeds,isPackagingBomLine} from './WorkspacePrivate';
+
+
+
+
+
+
+
+
+
+
+import type {FinanceAccount,FinanceTransaction} from './WorkspaceTypes';
+import {loadXlsx,writeRtlWorkbook,useActionDialog,formatNumber,toJalaliString,JalaliDatePicker,auditFinanceTabs} from "./WorkspaceShared";
+import {BankReconciliationPanel,FinanceCounterpartyPicker,FinanceCounterpartiesPanel} from './WorkspacePrivate';
 
 
 type FinanceLedgerSelector=(ledger:FinanceTransaction[],filters:{accountId:string;search:string;category:string;from:string;to:string})=>FinanceTransaction[];
@@ -188,7 +46,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
   const financeUrlValue=(key:string)=>typeof window==='undefined'?'':new URLSearchParams(window.location.search).get(key)||'';
   const [ledgerSearch,setLedgerSearch]=useState(()=>financeUrlValue('financeQ'));
   const [ledgerCategory,setLedgerCategory]=useState(()=>financeUrlValue('financeCategory'));
-  useEffect(()=>{const url=new URL(window.location.href);if(url.searchParams.get('view')!=='finance')return;for(const [key,value]of Object.entries({financeQ:ledgerSearch,financeCategory:ledgerCategory}))value?url.searchParams.set(key,value):url.searchParams.delete(key);replaceAppLocation(window.history.state,'',url.pathname+url.search+url.hash);},[ledgerSearch,ledgerCategory]);
+  useEffect(()=>{const url=new URL(window.location.href);if(url.searchParams.get('view')!=='finance')return;for(const [key,value]of Object.entries({financeQ:ledgerSearch,financeCategory:ledgerCategory}))if(value)url.searchParams.set(key,value);else url.searchParams.delete(key);replaceAppLocation(window.history.state,'',url.pathname+url.search+url.hash);},[ledgerSearch,ledgerCategory]);
   const [expandedLedger,setExpandedLedger]=useState<Set<string>>(new Set());
   const [ledgerLimit,setLedgerLimit]=useState(10);
   const [ledgerPage,setLedgerPage]=useState(0);
@@ -236,8 +94,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
   const [editingTransaction, setEditingTransaction] = useState<FinanceTransaction | null>(null);
   const [transactionAccountId,setTransactionAccountId]=useState("");
   useEffect(()=>setTransactionAccountId(""),[editingTransaction?.id,selectedId,tab,formKey]);
-  const [reconcileAccountId, setReconcileAccountId] = useState("");
-  const [reconciliation, setReconciliation] = useState<{
+  const [, setReconciliation] = useState<{
     from: string; to: string; bankCount: number; systemCount: number; bankTotal: number; systemTotal: number;
     unmatchedBank: Array<{date:string;amount:number;description:string}>;
     unmatchedSystem: FinanceTransaction[];
@@ -396,73 +253,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
       await writeRtlWorkbook(book,fileName,isPettyCash?pettyCashLedgerExportScope:'finance',isPettyCash?selected.id:undefined);
     } catch(cause) {setError(cause instanceof Error?cause.message:"ساخت خروجی اکسل انجام نشد؛ دوباره تلاش کنید.");}
   };
-  const reconcileStatement = async (file?: File) => {
-    if (!file || !reconcileAccountId) {
-      setError("ابتدا حساب را انتخاب کنید.");
-      return;
-    }
-    setError("");
-    setReconciliation(null);
-    try {
-      const XLSX = await loadXlsx();
-      const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
-      const raw = XLSX.utils.sheet_to_json<unknown[]>(
-        workbook.Sheets[workbook.SheetNames[0]],
-        { header: 1, raw: false, defval: "" },
-      );
-      const headerIndex = raw.findIndex(
-        (row) =>
-          row.some((cell) => /تاریخ|date/i.test(String(cell))) &&
-          row.some((cell) =>
-            /مبلغ|بدهکار|بستانکار|برداشت|واریز|amount/i.test(String(cell)),
-          ),
-      );
-      if (headerIndex < 0)
-        throw new Error("ستون‌های تاریخ و مبلغ در صورت‌حساب پیدا نشد.");
-      const headers = raw[headerIndex].map((cell) => String(cell).trim());
-      const find = (patterns: RegExp[]) =>
-        headers.findIndex((header) =>
-          patterns.some((pattern) => pattern.test(header)),
-        );
-      const dateCol = find([/تاریخ/i, /date/i]);
-      const debitCol = find([/بدهکار/i, /برداشت/i, /debit/i]);
-      const creditCol = find([/بستانکار/i, /واریز/i, /credit/i]);
-      const amountCol = find([/^مبلغ$/i, /amount/i]);
-      const descCol = find([/شرح/i, /توضیح/i, /description/i]);
-      const numeric = (value: unknown) => {
-        const amount = Number(
-          String(value || "0")
-            .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
-            .replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)))
-            .replace(/[,٬\s]/g, ""),
-        );
-        if (!Number.isFinite(amount)) throw new Error("مبلغ نامعتبر در صورت‌حساب؛ مبالغ باید عددی و به ریال باشند.");
-        return amount;
-      };
-      const bankRows = raw
-        .slice(headerIndex + 1)
-        .map((row) => ({
-          date: String(row[dateCol] || "").trim(),
-          amount:
-            debitCol >= 0 || creditCol >= 0
-              ? numeric(row[creditCol]) - numeric(row[debitCol])
-              : numeric(row[amountCol]),
-          description: descCol >= 0 ? String(row[descCol] || "") : "",
-        }))
-        .filter((row) => row.date && row.amount !== 0);
-      const response = await fetch(`/api/finance?accountId=${encodeURIComponent(reconcileAccountId)}`, { cache: "no-store" });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "دریافت گردش کامل حساب انجام نشد.");
-      const systemRows: FinanceTransaction[] = data.transactions || [];
-      setReconciliation(reconcileFinanceRows(bankRows, systemRows));
-    } catch (reconcileError) {
-      setError(
-        reconcileError instanceof Error
-          ? reconcileError.message
-          : "مغایرت‌گیری انجام نشد.",
-      );
-    }
-  };
+  
   const searchDocuments=(rows:FinanceTransaction[],query:string)=>rows.filter(row=>row.status!=='cancelled'&&!row.cancelledAt).filter(row=>normalizeFinanceSearch([row.transactionDate,row.accountName,row.counterparty,row.description,row.referenceNo,row.notes,row.debit,row.credit,row.createdByName].join(" ")).includes(normalizeFinanceSearch(query)));
   const visibleTehran=searchDocuments(tehranPayments,tehranQuery);
   const invoiceSelection=(()=>{try{return {rows:searchDocuments(financeLedgerWindow({openingBalance:0},officialInvoices,invoiceFrom,invoiceTo).rows.reverse(),invoiceQuery),error:""};}catch(cause){return {rows:[] as FinanceTransaction[],error:cause instanceof Error?cause.message:"بازه تاریخ معتبر نیست."};}})();
@@ -595,7 +386,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
       <div className="panel finance-ledger-filters" role="search" aria-label="فیلتر گردش حساب"><label>جست‌وجو در گردش حساب<input type="search" value={ledgerSearch} disabled={!!editingTransaction} onChange={e=>{setLedgerSearch(e.target.value);setLedgerLimit(10);}} placeholder="شرح، طرف حساب، دسته، تاریخ یا شماره سند"/></label><label>دسته‌بندی<select value={ledgerCategory} disabled={!!editingTransaction} onChange={event=>{setLedgerCategory(event.target.value);setLedgerLimit(10);}}><option value="">همه دسته‌ها</option>{Array.from(new Set(ledger.map(row=>row.category))).filter(Boolean).sort((a,b)=>a.localeCompare(b,'fa')).map(category=><option key={category}>{category}</option>)}</select></label><button type="button" className="secondary" disabled={!!editingTransaction||(!hasLedgerFilters)} onClick={()=>{setLedgerSearch("");setLedgerCategory("");setLedgerFrom("");setLedgerTo("");setLedgerLimit(10);}}>پاک‌کردن فیلترها</button><p className="muted">{ready ? <>نمایش {formatFinanceNumber(displayedLedger.length)} ردیف از {formatFinanceNumber(visibleLedger.length)} نتیجهٔ جست‌وجو و {formatFinanceNumber(ledger.length)} گردش این حساب؛ مانده هر ردیف مربوط به کل حساب است؛ هر دو خروجی تمام نتایج همین فیلترها را با ترتیب دفتر، مستقل از صفحه، شامل می‌شوند.</> : "در حال دریافت گردش این حساب…"}</p>{ledgerSelection.error&&<p className="form-error" role="alert">{ledgerSelection.error}</p>}{hasLedgerFilters&&!ledgerSelection.error&&<div className="finance-filter-totals" role="status" aria-busy={!ready}>{ready?<><b>جمع نتایج فیلتر</b><span>{formatFinanceNumber(visibleLedger.length)} گردش</span><span>دریافت: {formatFinanceNumber(visibleLedger.reduce((sum,row)=>sum+Number(row.debit),0))} ریال</span><span>پرداخت: {formatFinanceNumber(visibleLedger.reduce((sum,row)=>sum+Number(row.credit),0))} ریال</span></>:<span>جمع نتایج تا دریافت موفق فهرست در دسترس نیست.</span>}</div>}{editingTransaction&&<p className="muted">ابتدا اصلاح گردش را ذخیره کنید یا انصراف دهید؛ فیلترها هنگام ویرایش ثابت می‌مانند. هنگام دریافت دوباره، ارقام قبلی تا پایان دریافت نمایش داده می‌شوند.</p>}</div>
       <article className="panel table-panel"><div className="panel-head"><div><h3>دفتر گردش حساب{selected?` ${selected.name}`:""}</h3><p>جدیدترین گردش در بالا است؛ مانده هر ردیف پس از همان گردش محاسبه شده است. همه مبالغ به ریال.</p></div></div><div className="responsive-table"><SortableTable className="mobile-card-table finance-ledger-table">
         <thead><tr><th>ردیف</th><th>تاریخ</th><th>طرف حساب</th><th>شرح / دسته</th><th>دریافت</th><th>پرداخت</th><th>مانده</th><th>سند / ثبت‌کننده</th><th>تحویل فاکتور</th><th>عملیات</th></tr></thead>
-        <tbody>{displayedLedger.map((row,index)=><Fragment key={row.id}><tr className={expandedLedger.has(row.id)?"finance-row-expanded":""}><td data-label="ردیف">{formatFinanceNumber(effectiveLedgerPage*ledgerLimit+index+1)}</td><td data-label="تاریخ">{displayDigits(row.transactionDate)}</td><td data-label="طرف حساب">{row.counterparty || "—"}</td><td data-label="شرح / دسته"><b>{row.description}</b>{row.isOfficialInvoice&&<small className="badge blue">فاکتور رسمی</small>}<small className="table-subline">{row.category}</small>{row.notes&&<small className="table-subline">{row.notes}</small>}</td><td data-label="دریافت" className="green-text">{formatFinanceNumber(row.debit)}</td><td data-label="پرداخت" className="red-text">{formatFinanceNumber(row.credit)}</td><td data-label="مانده" className={Number(row.runningBalance)<0?"red-text":undefined}>{formatFinanceNumber(row.runningBalance)}</td><td data-label="سند / ثبت‌کننده">{row.referenceNo || "—"}<small className="table-subline">{row.createdByName}</small></td><td data-label="تحویل فاکتور"><label className="finance-invoice-received"><input type="checkbox" checked={Boolean(row.invoiceReceived)} disabled={!permissions.canManage || row.can_edit===false || saving || deleting || !!editingTransaction} aria-label={`فاکتور دریافت شد؛ ${row.description}؛ ${row.referenceNo || row.id}`} onChange={e=>void mutate({action:"set-invoice-received",id:row.id,expectedRevision:row.revision,invoiceReceived:e.target.checked})}/><span>فاکتور دریافت شد</span></label>{!row.invoiceReceived&&<small className="table-subline">بدون فاکتور</small>}</td><td data-label="عملیات">{permissions.canManage?<div className="finance-row-actions"><button className="secondary" type="button" aria-label={`ویرایش گردش ${row.description}`} disabled={saving} onClick={()=>setEditingTransaction(row)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving || deleting} aria-label={`ابطال گردش ${row.description}`} onClick={()=>void deleteRecord(row,false)}>ابطال</button></div>:"فقط مشاهده"}<button type="button" className="secondary finance-row-toggle" aria-expanded={expandedLedger.has(row.id)} aria-label={`جزئیات گردش ${row.description}`} onClick={()=>setExpandedLedger(previous=>{const next=new Set(previous);next.has(row.id)?next.delete(row.id):next.add(row.id);return next;})}>{expandedLedger.has(row.id)?"بستن جزئیات":"جزئیات بیشتر"}</button></td></tr>{editingTransaction?.id===row.id&&<tr className="finance-edit-row"><td colSpan={10}>{transactionForm(editingTransaction)}</td></tr>}</Fragment>)}
+        <tbody>{displayedLedger.map((row,index)=><Fragment key={row.id}><tr className={expandedLedger.has(row.id)?"finance-row-expanded":""}><td data-label="ردیف">{formatFinanceNumber(effectiveLedgerPage*ledgerLimit+index+1)}</td><td data-label="تاریخ">{displayDigits(row.transactionDate)}</td><td data-label="طرف حساب">{row.counterparty || "—"}</td><td data-label="شرح / دسته"><b>{row.description}</b>{row.isOfficialInvoice&&<small className="badge blue">فاکتور رسمی</small>}<small className="table-subline">{row.category}</small>{row.notes&&<small className="table-subline">{row.notes}</small>}</td><td data-label="دریافت" className="green-text">{formatFinanceNumber(row.debit)}</td><td data-label="پرداخت" className="red-text">{formatFinanceNumber(row.credit)}</td><td data-label="مانده" className={Number(row.runningBalance)<0?"red-text":undefined}>{formatFinanceNumber(row.runningBalance)}</td><td data-label="سند / ثبت‌کننده">{row.referenceNo || "—"}<small className="table-subline">{row.createdByName}</small></td><td data-label="تحویل فاکتور"><label className="finance-invoice-received"><input type="checkbox" checked={Boolean(row.invoiceReceived)} disabled={!permissions.canManage || row.can_edit===false || saving || deleting || !!editingTransaction} aria-label={`فاکتور دریافت شد؛ ${row.description}؛ ${row.referenceNo || row.id}`} onChange={e=>void mutate({action:"set-invoice-received",id:row.id,expectedRevision:row.revision,invoiceReceived:e.target.checked})}/><span>فاکتور دریافت شد</span></label>{!row.invoiceReceived&&<small className="table-subline">بدون فاکتور</small>}</td><td data-label="عملیات">{permissions.canManage?<div className="finance-row-actions"><button className="secondary" type="button" aria-label={`ویرایش گردش ${row.description}`} disabled={saving} onClick={()=>setEditingTransaction(row)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving || deleting} aria-label={`ابطال گردش ${row.description}`} onClick={()=>void deleteRecord(row,false)}>ابطال</button></div>:"فقط مشاهده"}<button type="button" className="secondary finance-row-toggle" aria-expanded={expandedLedger.has(row.id)} aria-label={`جزئیات گردش ${row.description}`} onClick={()=>setExpandedLedger(previous=>{const next=new Set(previous);if(next.has(row.id))next.delete(row.id);else next.add(row.id);return next;})}>{expandedLedger.has(row.id)?"بستن جزئیات":"جزئیات بیشتر"}</button></td></tr>{editingTransaction?.id===row.id&&<tr className="finance-edit-row"><td colSpan={10}>{transactionForm(editingTransaction)}</td></tr>}</Fragment>)}
         {!visibleLedger.length&&<tr><td colSpan={10} className="empty-cell">{ledgerSelection.error?"بازهٔ تاریخ دفتر را اصلاح کنید.":loading?"در حال دریافت گردش…":!ready?"اطلاعات حساب دریافت نشد.":selected?(ledger.length?"گردشی مطابق جست‌وجو پیدا نشد.":"برای این حساب هنوز گردشی ثبت نشده است."):"حساب یا تنخواه را انتخاب کنید."}</td></tr>}</tbody>
       </SortableTable></div><nav className="finance-ledger-pagination" aria-label="صفحه‌بندی دفتر گردش"><label>تعداد ردیف دفتر در صفحه<select aria-label="تعداد ردیف دفتر در صفحه" value={ledgerLimit} disabled={!!editingTransaction} onChange={event=>setLedgerLimit(Number(event.target.value))}>{Array.from(new Set([10,25,50,100,ledgerLimit])).sort((a,b)=>a-b).map(size=><option key={size} value={size}>{formatFinanceNumber(size)}</option>)}</select></label><button className="secondary" type="button" aria-label="اولین صفحه دفتر" disabled={!!editingTransaction||effectiveLedgerPage===0} onClick={()=>setLedgerPage(0)}>اول</button><button className="secondary" type="button" aria-label="صفحه قبلی دفتر" disabled={!!editingTransaction||effectiveLedgerPage===0} onClick={()=>setLedgerPage(effectiveLedgerPage-1)}>قبلی</button><span role="status">صفحه {formatFinanceNumber(effectiveLedgerPage+1)} از {formatFinanceNumber(ledgerPageCount)}</span><button className="secondary" type="button" aria-label="صفحه بعدی دفتر" disabled={!!editingTransaction||effectiveLedgerPage>=ledgerPageCount-1} onClick={()=>setLedgerPage(effectiveLedgerPage+1)}>بعدی</button><button className="secondary" type="button" aria-label="آخرین صفحه دفتر" disabled={!!editingTransaction||effectiveLedgerPage>=ledgerPageCount-1} onClick={()=>setLedgerPage(ledgerPageCount-1)}>آخر</button></nav>{effectiveLedgerPage===0&&displayedLedger.length<visibleLedger.length&&<div className="finance-ledger-more"><button className="secondary" type="button" onClick={()=>setLedgerLimit(limit=>limit+10)}>نمایش ۱۰ گردش دیگر</button></div>}</article>
     </>}

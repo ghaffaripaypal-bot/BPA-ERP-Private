@@ -44,7 +44,7 @@ test('actual purchase receipt editor, partial refresh, trace and recovery at 144
  console.log('launching browser');const browser=await chromium.launch({channel:'msedge',headless:true});t.after(()=>browser.close());
  console.log('browser launched');const page=await browser.newPage({viewport:{width:1440,height:900},timezoneId:'Pacific/Honolulu'}),errors=[];page.on('pageerror',e=>errors.push(e.message));let discard='cancel';page.on('dialog',dialog=>discard==='confirm'?dialog.accept():dialog.dismiss());
  console.log('page created');try{
- const js=s=>page.evaluate(s),wait=(s,label)=>page.waitForFunction(s,undefined,{timeout:30000});
+ const js=s=>page.evaluate(s),wait=(s)=>page.waitForFunction(s,undefined,{timeout:30000});
  const set=async(selector,value)=>{await js(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event('input',{bubbles:true}));})()`);};
  const navigate=async mode=>{console.log('navigate',mode);await page.goto(`${url}/tests/fixtures/purchase-receipt.html?mode=${mode}`,{waitUntil:'commit'});console.log('committed',mode);try{await page.waitForFunction("document.body.innerText.includes('DRK-LOCAL-PUR05')",undefined,{timeout:60000});}catch(e){console.log('BROWSER FAILURE',await page.locator('body').innerText(),errors);throw e;}};
  for(const width of [1440,390]){

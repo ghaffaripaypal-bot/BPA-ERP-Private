@@ -20,7 +20,7 @@ function fixture(){
  const db=new DatabaseSync(':memory:');db.exec('PRAGMA foreign_keys=ON');
  const files=readdirSync(drizzleDirectory).filter(f=>/^\d{4}_.+\.sql$/.test(f)&&f<'0114').sort();
  for(const file of files.filter(f=>f<'0086'))db.exec(readFileSync(new URL(file,drizzleDirectory),'utf8'));
- db.exec(`INSERT INTO factory_users(id,username,display_name,role_title,is_active) VALUES('usr-vahedi','synthetic-migration-keeper','Synthetic keeper','synthetic',1);
+ db.exec(`INSERT INTO factory_users(id,username,display_name,role_title,is_active) VALUES('usr-vahedi','synthetic-migration-keeper','Synthetic keeper','مسئول انبار کلین‌روم',1);
  INSERT INTO warehouses(id,code,name,keeper_user_id,keeper_name,is_active,created_by_user_id) VALUES('SYNTH-W','WH-CLEAN','Synthetic','usr-vahedi','Synthetic keeper',1,'synthetic');
  INSERT INTO personnel(id,personnel_no,full_name) VALUES('SYNTH-P','SYNTH-P','Synthetic person');
  INSERT INTO finance_accounts(id,account_type,name,opening_balance,created_by_user_id,created_by_name) VALUES('SYNTH-F','bank','Synthetic account',125,'synthetic','Synthetic actor');`);

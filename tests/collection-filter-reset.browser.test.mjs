@@ -28,7 +28,7 @@ function connect(url){
     if(data.method==='Runtime.exceptionThrown')errors.push(data.params.exceptionDetails.exception?.description||data.params.exceptionDetails.text);
     if(data.method==='Log.entryAdded'&&data.params.entry.level==='error')errors.push(data.params.entry.text);
     if(!callback)return;
-    pending.delete(data.id);data.error?callback.reject(Error(data.error.message)):callback.resolve(data.result);
+    pending.delete(data.id);if(data.error)callback.reject(Error(data.error.message));else callback.resolve(data.result);
   });
   return {
     errors,

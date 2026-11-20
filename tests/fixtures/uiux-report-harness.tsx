@@ -1,3 +1,4 @@
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment -- synthetic localhost-only harness (window test hooks, partial users); typing it is tracked as follow-up
 // @ts-nocheck -- isolated synthetic records; no production API is called.
 import {useEffect,useState} from 'react';
 import {createRoot} from 'react-dom/client';
@@ -17,7 +18,7 @@ import '../../app/globals.css';import '../../app/release-theme.css';
 import {scopeFromLocation} from '../../app/lib/report-plan-scope-client.mjs';
 if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');
 const scenario=new URLSearchParams(location.search).get('scenario')||'lot';
-let calls=0,posts=0;
+let posts=0;
 const user={id:'usr-milad-zamani',roleTitle:'ممیز جامع سامانه',displayName:'ممیز آزمایشی',permissions:[{roleTitle:'ممیز جامع سامانه',viewId:'purchase',canView:1,canRecord:1,canEdit:1,canApprove:1}]};
 const templates=Array.from({length:110},(_,i)=>({id:`QCT-${i}`,name:`قالب آزمایشی ${i+1}`,stage:'incoming',productPattern:'قطعه آزمایشی',modulePattern:'',sourceType:'',governanceStatus:'Official Controlled Current',ready:1,productId:'',productFamily:'',isActive:1,isLocked:1,items:Array.from({length:10},(_,j)=>({id:`CRI-${i}-${j}`,templateId:`QCT-${i}`,sortOrder:j,category:'مونتاژ',criterion:`مشخصه ${j+1}`,specification:'طبق اکسل رسمی',resultType:'pass_fail',minValue:null,maxValue:null,unit:'',isRequired:1}))}));
 const injectionBatchPlans=[2,1].map(n=>({id:'INJ-'+n,batchId:'BATCH-LOCAL',batchRowNo:n,weekLabel:'هفته آزمون',partName:'قطعه '+n,productName:'قطعه '+n,targetCount:100,machineCode:'TEST-M1',moldCode:'TEST-'+n,replacementMoldCode:'',materialName:'ABS',colorName:'',startDate:'1405/07/21',endDate:'1405/07/27',status:'pending_approval',announcedByName:'آزمایشی',createdAt:'1405/07/21'}));

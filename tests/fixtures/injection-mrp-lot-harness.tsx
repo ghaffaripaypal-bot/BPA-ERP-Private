@@ -1,4 +1,3 @@
-import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {MaterialNeedsWorkspace} from '../../app/page';
 import {InjectionMaterialRequestsPanel} from '../../app/components/workspaces/InjectionMaterialRequestsPanel';

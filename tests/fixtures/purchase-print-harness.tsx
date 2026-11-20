@@ -1,3 +1,4 @@
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment -- synthetic localhost-only harness (window test hooks, partial users); typing it is tracked as follow-up
 // @ts-nocheck -- isolated fixture, no production data or SMS.
 import {createRoot} from 'react-dom/client';import {PurchaseView} from '../../app/components/workspaces/PurchaseView';
 import '../../app/globals.css';import '../../app/release-theme.css';import '../../app/appearance.css';

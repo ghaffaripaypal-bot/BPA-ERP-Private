@@ -2,6 +2,8 @@ import * as base14OperationStore from '../db/access-operations.mjs';
 import * as base14OperationHttp from '../app/lib/access-operations.mjs';
 import {loadApiV1Auth} from './helpers/api-v1-modules.mjs';
 import * as passwordPolicy from '../app/lib/password-policy.mjs';
+import * as systemAccess from '../app/lib/system-access.mjs';
+import * as jk4Names from '../app/lib/jk4-access-names.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {SqliteBinding} from '../deployment/node-host/sqlite.mjs';
@@ -28,8 +30,8 @@ async function fixture({race=false,beforeBatch,failBatch=false,ignoreConsume=fal
  const d1={prepare(text){let actual=binding.prepare(text);const q={get actual(){return actual;},bind(...values){actual=actual.bind(...values);return q;},async first(){const row=await actual.first();if(race&&text.includes('FROM pin_reset_tokens')&&text.includes('codeHash')){if(++reads===2)release();await barrier;}return row;},all(){return actual.all();},run(){return actual.run();}};return q;},batch(queries){const run=queue.then(async()=>{++batches;await beforeBatch?.(sql);return binding.batch(queries.map(q=>q.actual));});queue=run.catch(()=>{});return run;}};
  const mocks={'../app/lib/monthly-plan-policy.mjs':monthly,'../app/lib/access-policy.mjs':access,'../app/lib/role-policy.mjs':role,'../app/lib/qa-role.mjs':qa,'../app/lib/injection-workflow-policy.mjs':injection,'./runtime-schema':{getRuntimeD1:()=>d1},'./audit':{writeAudit:async()=>{}}};
  mocks['./session-management.mjs']=await import('../db/session-management.mjs');
- const module={exports:{}};vm.runInNewContext(ts.transpileModule(await readFile(new URL('../db/auth.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{module,exports:module.exports,require:key=>{if(key==='./access-operations.mjs')return base14OperationStore;if(key==='../app/lib/access-operations.mjs')return base14OperationHttp;if(key==='./api-v1-auth')return loadApiV1Auth(mocks['./runtime-schema']);if(key==='../app/lib/password-policy.mjs')return passwordPolicy;assert.ok(key in mocks);return mocks[key];},crypto,TextEncoder,Uint8Array,Date,Error});
- const auth=module.exports;const token=await auth.requestPinRecovery('synthetic','09120000000');
+ const mod={exports:{}};vm.runInNewContext(ts.transpileModule(await readFile(new URL('../db/auth.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{module:mod,exports:mod.exports,require:key=>{if(key==='./access-operations.mjs')return base14OperationStore;if(key==='../app/lib/access-operations.mjs')return base14OperationHttp;if(key==='./api-v1-auth')return loadApiV1Auth(mocks['./runtime-schema']);if(key==='../app/lib/password-policy.mjs')return passwordPolicy;if(key==='../app/lib/system-access.mjs')return systemAccess;if(key==='../app/lib/jk4-access-names.mjs')return jk4Names;assert.ok(key in mocks);return mocks[key];},crypto,TextEncoder,Uint8Array,Date,Error});
+ const auth=mod.exports;const token=await auth.requestPinRecovery('synthetic','09120000000');
  const snapshot=()=>JSON.stringify([sql.prepare('SELECT * FROM factory_users').all(),sql.prepare('SELECT * FROM pin_reset_tokens').all(),sql.prepare('SELECT * FROM app_sessions').all(),sql.prepare('SELECT * FROM audit_events').all()]);
  return {sql,auth,token,snapshot,reads:()=>reads,batches:()=>batches};
 }

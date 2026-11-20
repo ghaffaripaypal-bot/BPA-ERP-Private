@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
 "use client";
 import {createContext,forwardRef,useCallback,useContext,useEffect,useMemo,useRef,useState,useSyncExternalStore,type ComponentPropsWithoutRef,type Dispatch,type ReactNode,type SetStateAction} from 'react';
 import {createDraftStore,credentialField,type DraftStore} from '../lib/form-draft-store.mjs';
@@ -12,13 +13,12 @@ export function FormDraftProvider({userId,children}:{userId:string;children:Reac
   return {userId,store(id:string){
    const existing=stores.get(id);if(existing)return existing;
    let local:Storage|undefined;try{local=window.localStorage;}catch{/* IndexedDB remains available in some restricted browsers. */}
-   let value:DraftStore;
    const storage={getItem(key:string){return local?.getItem(key)||null;},setItem(key:string,raw:string){
     const snapshot=JSON.parse(raw);void writeDraftFiles(`${key}:fields`,snapshot).then(()=>{if(value.error())value.acknowledgePersistence();}).catch(()=>{});
     if(!local)throw Error('unavailable');
     try{local.setItem(key,raw);}catch(error){try{local.removeItem(key);local.setItem(key,JSON.stringify({version:1,updatedAt:snapshot.updatedAt,fields:{},native:{},pending:true}));}catch{/* Visible until IndexedDB acknowledges storage. */}throw error;}
    },removeItem(key:string){local?.removeItem(key);void clearDraftFiles(`${key}:fields`).catch(()=>{});}};
-   value=createDraftStore(userId,id,storage);
+   const value:DraftStore=createDraftStore(userId,id,storage);
    const originalCommit=value.commit,originalClear=value.clear,key=value.key;
    value.commit=()=>{originalCommit();void clearDraftFiles(key).catch(()=>{});};
    value.clear=()=>{originalClear();void clearDraftFiles(key).catch(()=>{});};
@@ -36,6 +36,7 @@ export function useDraftState<T>(draftId:string,field:string,initial:T|(()=>T)):
  const store=useStore(draftId),base=useMemo(()=>{store?.beginField(field);return typeof initial==='function'?(initial as ()=>T)():initial;},[store,field]),[local,setFallback]=useState(base),fallback=store?base:local;
  useSyncExternalStore(store?.subscribe||emptySubscribe,store?.version||zero,zero);
  const value=store?.get(field),valid=value!==undefined&&(fallback===null||Array.isArray(fallback)?fallback===null||Array.isArray(value):typeof fallback===typeof value);
+ // eslint-disable-next-line react-hooks/refs -- ref is intentionally synchronized during render so stable callbacks see the latest value; deferring it to an effect would change update timing
  const current=(valid?value:fallback) as T,currentRef=useRef(current);currentRef.current=current;
  const set=useCallback<Dispatch<SetStateAction<T>>>(next=>{const result=typeof next==='function'?(next as (value:T)=>T)(currentRef.current):next;if(Object.is(result,currentRef.current))return;currentRef.current=result;if(store)store.set(field,result);else setFallback(result);},[store,field]);
  return [current,set];

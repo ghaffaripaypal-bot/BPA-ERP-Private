@@ -2,6 +2,8 @@ import * as purchaseStageReminders from '../db/purchase-stage-reminders.mjs';
 import * as dailyWorkReport from '../app/lib/daily-work-report.mjs';
 import * as dailyReportRecipient from '../app/lib/daily-report-recipient.mjs';
 import * as purchaseApprovalAudience from '../app/lib/purchase-approval-audience.mjs';
+import * as purchaseBuyerNotes from '../app/lib/purchase-buyer-notes.mjs';
+import * as purchaseStageAccess from '../app/lib/purchase-stage-access.mjs';
 import * as notificationTarget from '../app/lib/notification-target.mjs';
 import * as monthlyPlanPolicy from '../app/lib/monthly-plan-policy.mjs';
 import * as notificationTime from '../app/lib/notification-time.mjs';
@@ -16,6 +18,8 @@ function fixture(userId='manager',stageVisible=()=>false,purchaseAccess=false){
  mocks['../../lib/daily-work-report.mjs']=dailyWorkReport;
  mocks['../../lib/daily-report-recipient.mjs']=dailyReportRecipient;
  mocks['../../lib/purchase-approval-audience.mjs']=purchaseApprovalAudience;
+ mocks['../../lib/purchase-buyer-notes.mjs']=purchaseBuyerNotes;
+ mocks['../../lib/purchase-stage-access.mjs']=purchaseStageAccess;
  mocks['../../../db/purchase-stage-reminders.mjs']=purchaseStageReminders;
  mocks['../../../db/purchase-stage-reminders']={currentPurchaseStageReminderForUser:async(_db,_user,key)=>stageVisible(key)};
  const source=ts.transpileModule(readFileSync(new URL('../app/api/notifications/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,m={exports:{}};vm.runInNewContext(source,{module:m,exports:m.exports,require:id=>{if(!(id in mocks))throw Error('Unexpected import '+id);return mocks[id];},URL,Response,Request,Date,Intl,console});return{db,api:m.exports,adapter,writes:()=>writes};

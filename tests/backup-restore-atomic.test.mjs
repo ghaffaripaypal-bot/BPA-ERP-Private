@@ -116,10 +116,12 @@ async function apiFixture() {
   let source=readFileSync(new URL('app/api/admin/backups/route.ts',root),'utf8')
     .replaceAll('"cloudflare:workers"',JSON.stringify(moduleUrl('export const env = { get BPA_FILES(){return globalThis.__backupRouteTest.files;} };')))
     .replaceAll('"../../../../db"',JSON.stringify(moduleUrl('export const getD1=()=>globalThis.__backupRouteTest.d1;')))
-    .replaceAll('"../../../../db/auth"',JSON.stringify(moduleUrl('export const requireSessionUser=async()=>({id:"usr-milad-zamani",displayName:"test",permissions:[{viewId:"plan",canView:1,canRecord:1},{viewId:"plan:monthly",canView:1,canRecord:1}]});export const hasRolePermission=async()=>true;')))
+    .replaceAll('"../../../../db/auth"',JSON.stringify(moduleUrl('export const requireSessionUser=async()=>({id:"usr-milad-zamani",displayName:"test",roleTitle:"ممیز جامع سامانه",permissions:["plan","plan:monthly"].map(viewId=>({viewId,canView:1,canRecord:1,canEdit:1,canApprove:1,canDelete:1,canExport:1,canPrint:1}))});export const hasRolePermission=async()=>true;')))
     .replaceAll('"../../../../db/audit"',JSON.stringify(moduleUrl('export const writeAudit=async()=>{};')))
     .replaceAll('"../../../../db/backups"',JSON.stringify(engineUrl))
     .replaceAll('"../../../lib/monthly-plan-policy.mjs"',JSON.stringify(new URL('app/lib/monthly-plan-policy.mjs',root).href))
+    .replaceAll('"../../../lib/report-time.mjs"',JSON.stringify(new URL('app/lib/report-time.mjs',root).href))
+    .replaceAll('"../../../lib/daily-work-report.mjs"',JSON.stringify(new URL('app/lib/daily-work-report.mjs',root).href))
     .replaceAll('"../../../lib/backup-restore-plan.mjs"',JSON.stringify(new URL('app/lib/backup-restore-plan.mjs',root).href));
   source=source.replace("'../../../lib/backup-artifact-catalog.mjs'",JSON.stringify(new URL('app/lib/backup-artifact-catalog.mjs',root).href));
   // A data URL has no relative import base; keep all actual helper modules.

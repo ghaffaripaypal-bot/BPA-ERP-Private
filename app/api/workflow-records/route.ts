@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
 import {inputNumber} from '../../lib/locale-format.mjs';
 import {isReadyProduct} from '../../lib/ready-product-identity.mjs';
 import {attachWorkflowOrderIds} from '../../lib/report-source-lineage.mjs';
@@ -19,11 +20,8 @@ import { isStaplerPilotProduct, staplerOutputSources, allocateStaplerOutput } fr
 import { getD1 } from "../../../db";
 import { getRuntimeD1, RUNTIME_SCHEMA_MISSING, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import { isProductionManager, requireRolePermission, requireSessionUser, roleAllowsWorkflow } from "../../../db/auth";
-import {
-  canonicalizeProductionInspections,
-  resolveInProcessCriteria,
-  validateProductionChildren,
-} from "../../lib/production-inspection.mjs";
+
+
 import type {
   ProductionInspectionRow,
   ProductionWasteRow,
@@ -537,7 +535,7 @@ export async function POST(request: Request) {
           };
         })
       : [];
-    let inspections: ProductionInspectionRow[] = Array.isArray(payload.inspections)
+    const inspections: ProductionInspectionRow[] = Array.isArray(payload.inspections)
       ? payload.inspections.map((value) => {
           const row = value && typeof value === "object" ? value as Record<string, unknown> : {};
           return {

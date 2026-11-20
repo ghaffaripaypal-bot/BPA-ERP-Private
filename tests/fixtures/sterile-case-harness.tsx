@@ -1,3 +1,4 @@
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment -- synthetic localhost-only harness (window test hooks, partial users); typing it is tracked as follow-up
 // @ts-nocheck -- synthetic local case; no production credentials or inventory.
 import {createRoot} from 'react-dom/client';
 import {SterileDispatchView} from '../../app/components/workspaces/SterileDispatchView';
@@ -6,7 +7,7 @@ import '../../app/release-theme.css';
 if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local only');
 const required=['exit-form','sterile-request','packing-list','sterile-receipt'];
 const row={id:'CASE-LOCAL',dispatchNo:'ST-LOCAL',warehouseId:'WH-LOCAL',itemName:'تروکار ۱۰ دوقلو آزمایشی',quantity:12,unit:'عدد',lotNumber:'LOCAL-LOT',dispatchDate:'1405/08/01',dispatchTime:'10:30',destinationName:'مرکز استریل آزمایشی',recipientName:'تحویل‌گیرندهٔ آزمایشی',driverName:'رانندهٔ آزمایشی',vehiclePlate:'آزمایشی',status:'dispatched_open',createdByName:'قوام‌زادهٔ آزمایشی'};
-let detail={...row,documents:[],events:[{id:'EVENT-0',eventType:'dispatched',detailsJson:'{}',createdByName:row.createdByName,createdAt:'2026-10-23 07:00:00'}],missingDocuments:[...required]};
+const detail={...row,documents:[],events:[{id:'EVENT-0',eventType:'dispatched',detailsJson:'{}',createdByName:row.createdByName,createdAt:'2026-10-23 07:00:00'}],missingDocuments:[...required]};
 window.fetch=async(input,init={})=>{
  const url=String(input);
  if(url.startsWith('/api/files')&&init.method==='POST')return Response.json({attachment:{data:'r2:attachments/sterile/local-'+crypto.randomUUID()+'.pdf',name:decodeURIComponent(new Headers(init.headers).get('x-file-name')||''),type:'application/pdf',size:25}},{status:201});

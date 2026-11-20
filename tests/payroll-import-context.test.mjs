@@ -1,7 +1,6 @@
 import {readAppPageSource} from './helpers/app-page-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import XLSX from 'xlsx-js-style';

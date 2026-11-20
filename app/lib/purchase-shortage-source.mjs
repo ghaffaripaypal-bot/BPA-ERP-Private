@@ -121,7 +121,7 @@ export function redactPurchaseSourceHistory(history){
  const redact=value=>{
   if(Array.isArray(value))return value.map(redact);
   if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).filter(([key])=>!['workOrderIds','orderReferences','orderQuantities','purchasedOrderQuantities','orderCoverage','receiptAllocationSlots','expectedShortage','readRevision'].includes(key)).map(([key,v])=>[key,redact(v)]));
-  if(typeof value==='string'&&/^[\[{]/.test(value)){try{return JSON.stringify(redact(JSON.parse(value)))}catch{}}
+  if(typeof value==='string'&&/^[[{]/.test(value)){try{return JSON.stringify(redact(JSON.parse(value)))}catch{ /* best-effort: failure is intentionally ignored */ }}
   return value;
  };
  return history.map(row=>({...row,beforeData:redact(row.beforeData),afterData:redact(row.afterData)}));

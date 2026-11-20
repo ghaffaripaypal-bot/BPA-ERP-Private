@@ -1,3 +1,4 @@
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment -- synthetic localhost-only harness (window test hooks, partial users); typing it is tracked as follow-up
 // @ts-nocheck -- real component with local-copy API supplied by the browser test.
 import{createRoot}from'react-dom/client';import {BackupRestoreView} from '../../app/components/workspaces/BackupRestoreView';import'../../app/globals.css';import'../../app/release-theme.css';
 if(!['localhost','127.0.0.1'].includes(location.hostname))throw Error('Local copy only');

@@ -13,6 +13,8 @@ import {currentPurchaseReviewReminder,purchaseReviewReminderTarget} from "../../
 import {purchaseStageReminderTarget} from "../../../db/purchase-stage-reminders.mjs";
 import {currentPurchaseStageReminderForUser} from "../../../db/purchase-stage-reminders";
 import {purchaseApprovalAudienceAllows,purchaseApprovalPendingStatuses} from "../../lib/purchase-approval-audience.mjs";
+import {purchaseBuyerMayReceiveNote,purchaseBuyerNoteTarget} from "../../lib/purchase-buyer-notes.mjs";
+import {purchaseStageAllowsAsync} from "../../lib/purchase-stage-access.mjs";
 
 async function ensureSchema() {
   const d1 = getD1();
@@ -132,11 +134,26 @@ export async function notificationList(d1: D1Database, user: Awaited<ReturnType<
   }
   const cleanroomActions=stored.results.filter(row=>row.targetView==='cleanroom-requests'&&/^(?:cleanroom-request:|CR-ACTION:)/.test(String(row.dedupeKey)));
   const cleanroomCustody=cleanroomActions.length?await activeCleanroomCustody(d1):null;
+  const noteTargets=stored.results.flatMap(row=>{
+    const target=row.targetView==='purchase'?purchaseBuyerNoteTarget(row.dedupeKey,user.id):null;
+    return target?[target.noteId]:[];
+  });
+  const visibleBuyerNotes=new Map<string,string>();
+  if(noteTargets.length&&await purchaseStageAllowsAsync(user,'buy',canView)){
+    const notes=await d1.prepare(`SELECT h.id,p.id AS requestId,p.status,p.buyer_user_id AS buyerUserId
+      FROM purchase_request_history h JOIN purchase_requests p ON p.id=h.purchase_request_id
+      WHERE h.action='buyer-note' AND h.id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(noteTargets)).all<{id:string;requestId:string;status:string;buyerUserId:string}>();
+    for(const note of notes.results)if(purchaseBuyerMayReceiveNote(note,user.id))visibleBuyerNotes.set(note.id,note.requestId);
+  }
   const visible=[];
   for(const row of stored.results){
     if(submission(row)&&(!reportId(row)||!reports.has(reportId(row))))continue;
     if((user.id===DAILY_REPORT_COPY_RECIPIENT||receiveAll)&&reportId(row)&&!submission(row)&&reports.get(reportId(row))?.userId!==user.id)continue;
     if(String(row.dedupeKey).startsWith('purchase-approve-')&&(row.targetView!=='purchase'||!openPurchaseKeys.has(String(row.dedupeKey))))continue;
+    if(String(row.dedupeKey).startsWith('purchase-buyer-note:')){
+      const target=purchaseBuyerNoteTarget(row.dedupeKey,user.id);
+      if(!target||visibleBuyerNotes.get(target.noteId)!==target.requestId||row.targetView!=='purchase')continue;
+    }
     if(String(row.dedupeKey).startsWith('purchase-stage:')&&(row.targetView!=='purchase'||!await currentPurchaseStageReminderForUser(d1,user,String(row.dedupeKey))))continue;
     if(String(row.dedupeKey).startsWith('purchase-review:')&&(row.targetView!=='purchase'||!await currentPurchaseReviewReminder(d1,user,row.dedupeKey,canView)))continue;
     if(row.targetView==='plan'&&!canReadMonthlyPlan(user))continue;
@@ -160,7 +177,7 @@ export async function notificationList(d1: D1Database, user: Awaited<ReturnType<
     ...row,...reportIdentity(row),
     targetRecordType: row.targetView === "transfer" && qualityReleaseIdFromNotificationKey(row.dedupeKey,user.id) ? "quality-release" : "",
     targetRecordId: row.targetView === "plan" ? monthlyPlanRecordIdFromNotificationKey(row.dedupeKey,user.id) : row.targetView === "purchase"
-      ? purchaseStageReminderTarget(row.dedupeKey,user.id)?.purchaseRequestId || purchaseReviewReminderTarget(row.dedupeKey,user.id)?.purchaseRequestId || purchaseRecordIdFromNotificationKey(row.dedupeKey, user.id)
+      ? purchaseBuyerNoteTarget(row.dedupeKey,user.id)?.requestId || purchaseStageReminderTarget(row.dedupeKey,user.id)?.purchaseRequestId || purchaseReviewReminderTarget(row.dedupeKey,user.id)?.purchaseRequestId || purchaseRecordIdFromNotificationKey(row.dedupeKey, user.id)
       : row.targetView === "transfer"
         ? transferRecordIdFromNotificationKey(row.dedupeKey, user.id) || qualityReleaseIdFromNotificationKey(row.dedupeKey,user.id)
         : row.targetView === "cleanroom-requests"

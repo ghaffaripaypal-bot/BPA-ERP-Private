@@ -1,5 +1,5 @@
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment -- synthetic localhost-only harness (window test hooks, partial users); typing it is tracked as follow-up
 // @ts-nocheck
-import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {FormsView} from '../../app/components/workspaces/FormsView';
 import {FormDraftProvider} from '../../app/components/FormDraft';

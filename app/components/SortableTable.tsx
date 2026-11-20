@@ -29,6 +29,7 @@ export function SortableTable({children,rowLimit,...props}:ComponentProps<'table
   }):rows;
   const visibleRows=limitRows(sorted);
   useWorkbookRows(tableRef,enabled?{headings:names,rows:sorted.map(row=>nodes(row.props.children).map(words))}:null);
+  // eslint-disable-next-line react-hooks/immutability -- false positive: handler runs after render and only touches a later-declared setter/DOM node, no render-time mutation
   if(!enabled)return <table {...props} ref={attachRef}>{rowLimit===undefined||!body?children:sections.map(section=>section===body?cloneElement(section,{children:limitRows(rows)}):section)}</table>;
   const nextHead=cloneElement(head!,{children:cloneElement(headerRows[0],{children:headers.map((cell,column)=>{
     const name=names[column],sortable=name&&!/عملیات|اقدام|تاریخچه|پیوست|ویرایش|انتخاب/.test(name);
@@ -36,5 +37,6 @@ export function SortableTable({children,rowLimit,...props}:ComponentProps<'table
     const active=sort?.column===column;
     return cloneElement(cell,{'aria-sort':active?sort.direction===1?'ascending':'descending':'none',children:<button type="button" className="table-sort" onClick={()=>setChosen({column,type:/تاریخ/.test(name)?'date':undefined,direction:active?-sort.direction:/تاریخ/.test(name)?-1:1})}>{cell.props.children}<span aria-hidden="true">{active?sort.direction===1?' ↑':' ↓':' ↕'}</span></button>} as object);
   })})});
+  // eslint-disable-next-line react-hooks/immutability -- false positive: handler runs after render and only touches a later-declared setter/DOM node, no render-time mutation
   return <><div className="table-sort-controls no-print"><label htmlFor={sortId}>مرتب‌سازی جدول</label><select id={sortId} value={sort?.column??''} onChange={e=>{const column=Number(e.target.value);setChosen({column,type:/تاریخ/.test(names[column])?'date':undefined,direction:/تاریخ/.test(names[column])?-1:1});}}><option value="" disabled>انتخاب ستون</option>{names.map((name,column)=>name&&!/عملیات|اقدام|تاریخچه|پیوست|ویرایش|انتخاب/.test(name)&&<option key={column} value={column}>{name}</option>)}</select><button type="button" disabled={!sort} onClick={()=>sort&&setChosen({...sort,direction:-sort.direction})}>{sort?.direction===-1?'نزولی ↓':'صعودی ↑'}</button></div><table {...props} ref={attachRef}>{sections.map((section,i)=>section===head?cloneElement(nextHead,{key:i}):section===body?cloneElement(section,{key:i,children:visibleRows}):section)}</table></>;
 }

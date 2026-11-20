@@ -31,8 +31,8 @@ const episodeSql=`SELECT h.id FROM purchase_request_history h WHERE h.purchase_r
  OR (p.status IN ('purchased','partially_received') AND h.action='mark-purchased' AND h.created_by_user_id='usr-saghian'
  AND p.buyer_user_id='usr-saghian' AND p.purchased_at=h.created_at
  AND json_extract(h.before_data,'$.status') IN ('purchasing','awaiting_confirmation') AND json_extract(h.after_data,'$.status')='purchased'))`;
-const receiptSnapshot=`json_object('headers',(SELECT json_group_array(json_array(id,request_id,receipt_no,operation_key,received_by_user_id,received_by_name,received_at,movement_date)) FROM (SELECT * FROM purchase_receipts WHERE request_id=p.id ORDER BY rowid)),
- 'lines',(SELECT json_group_array(json_array(id,receipt_id,request_id,request_line_id,catalog_item_id,item_code,item_name,unit,warehouse_id,supplier_name,lot_number,quantity,quantity_text,overage_quantity_text,inventory_item_id,movement_id)) FROM (SELECT * FROM purchase_receipt_lines WHERE request_id=p.id ORDER BY rowid)))`;
+const receiptSnapshot=`json_object('headers',json((SELECT json_group_array(json_array(id,request_id,receipt_no,operation_key,received_by_user_id,received_by_name,received_at,movement_date)) FROM (SELECT * FROM purchase_receipts WHERE request_id=p.id ORDER BY rowid))),
+ 'lines',json((SELECT json_group_array(json_array(id,receipt_id,request_id,request_line_id,catalog_item_id,item_code,item_name,unit,warehouse_id,supplier_name,lot_number,quantity,quantity_text,overage_quantity_text,inventory_item_id,movement_id)) FROM (SELECT * FROM purchase_receipt_lines WHERE request_id=p.id ORDER BY rowid))))`;
 const candidates=`SELECT p.*,(${episodeSql}) AS episode_id,${receiptSnapshot} AS receipt_snapshot FROM purchase_requests p WHERE p.status IN ('approved','purchasing','awaiting_confirmation','purchased','partially_received')`;
 export {episodeSql as purchaseStageEpisodeSql};
 const keyFor=(p,stage,cycle)=>`purchase-stage:${encodeURIComponent(p.id)}:${encodeURIComponent(p.episode_id)}:${stage}:${cycle}:${purchaseStageRecipients[stage]}`;

@@ -1,189 +1,73 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
 "use client";
-import {DraftForm,useDraftState,useDraftActions} from '../FormDraft';
+import {DraftForm,useDraftState} from '../FormDraft';
 import {markFormCommitted} from '../../lib/form-draft-events.mjs';
 import {formatBusinessTime,latinDigits} from '../../lib/locale-format.mjs';
 import {NumericInput} from '../NumericInput';
 import {authorizedPrint} from '../../lib/access-output-client.mjs';
 
 import {mergeOperationalRows} from "../../lib/operational-pagination.mjs";
-import {loadAlertSources} from '../../lib/alert-sources.mjs';
-import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
-import {ReportSourceLink} from '../../components/ReportSourceLink';
 import LeaveEntitlement from '../../components/LeaveEntitlement';
-import {VarianceOrderPicker} from '../../components/VarianceOrderPicker';
 import type {EntitlementBalance} from '../../lib/leave-entitlement.mjs';
 import {createPayrollResponseGate,payrollFormSnapshot} from "../../lib/payroll-response-state.mjs";
-import {isDaneshDeferredLine} from '../../lib/assembly-label-handoff.mjs';
-import {PHYSICAL_PACKAGING_VERSION,splitPhysicalPackaging} from '../../lib/physical-packaging-policy.mjs';
 import {PAYROLL_INPUT_COLUMNS} from "../../lib/payroll-input-template.mjs";
-import {ManagerDailyLog} from "../../sections/ManagerDailyLog";
-import {loadWarehouseLedgerExport} from '../../lib/warehouse-ledger-export.mjs';
 import {PAYROLL_MONEY_POLICY,PAYROLL_MONEY_COLUMNS,assertPayrollInputTemplate,assertPayrollRialHeaders} from "../../lib/payroll-money-unit.mjs";
-import {readWarehouseLedgerFilters,writeWarehouseLedgerFilters,type WarehouseLedgerFilters} from '../../lib/warehouse-ledger-filters.mjs';
-import {releaseCanReceive} from "../../lib/qc-receipt-policy.mjs";
-import {PurchaseCatalogPicker} from "../../components/PurchaseCatalogPicker";
-import {NewPasswordConditions} from "../../components/NewPasswordConditions";
-import {ActiveSessions} from '../../components/ActiveSessions';
 import {PersonnelIban} from "../../components/PersonnelIban";
 import {dailyReportPolicy} from '../../lib/daily-report-policy.mjs';
-import {flushSync} from "react-dom";
-import {readLabelHandoff,packagingHandoffLines,calculateHandoffLabelQuantity} from '../../lib/assembly-label-handoff.mjs';
-import {productionDeliveryPresentation} from '../../lib/production-delivery-presentation.mjs';
-import {summarizeSupply} from '../../lib/production-supply-summary.mjs';
-import {formatStockQuantity} from '../../lib/stock-quantity.mjs';
-import {productionEntryAvailability} from "../../lib/production-entry-availability.mjs";
-import {canReadMonthlyPlan} from '../../lib/monthly-plan-policy.mjs';
-import {canReadFlowReport} from '../../lib/flow-report-policy.mjs';
-import {PackagingReceiptPanel, type PackagingPendingReceipt} from '../../components/PackagingReceiptPanel';
-import {InjectionMaterialDeliveryDialog} from "../../components/InjectionMaterialDeliveryDialog";
-import {withStaplerPackagingRequirements} from "../../lib/stapler-packaging-rules.mjs";
-import {calculatePackagingConsumption,packagingMaterialKind} from '../../lib/packaging-consumption.mjs';
-import {downloadErpWorkbook} from '../../lib/erp-workbook.mjs';
-import {InjectionPlanCards} from "../../components/InjectionPlanCards";
-import {injectionProgramWindow} from "../../lib/injection-program-window.mjs";
 import "../../injection-workspace.css";
-import {WorkspaceHeading,WorkspaceSubnav,ActionButton} from "../../components/Workspace";
+import {WorkspaceSubnav} from "../../components/Workspace";
 import "../../design-system.css";
 import "../../reports-uiux.css";
 import {CollectionFilterStatus} from '../../components/CollectionFilterStatus';
 import '../../components/collection-filter-status.css';
 import {SortableTable} from '../../components/SortableTable';
-import {loadReportData,reportSources} from '../../lib/management-report-data.mjs';
-import {createDisplayClock,observeDisplayFetch,bindDisplayClockLifecycle,displayClockLabel} from '../../lib/display-clock.mjs';
-import type {DisplayClock,ClockReading,DisplayClockSample} from '../../lib/display-clock.mjs';
-import {matchesPurchaseList,purchasePersonKey} from '../../lib/purchase-list-filters.mjs';
-import {reportRangeError,inReportRange} from '../../lib/management-report-filters.mjs';
-import {reportLabel,reportTimestamp} from '../../lib/report-labels.mjs';
-import {formatReportInstant} from '../../lib/report-time.mjs';
-import {ReportTable} from '../../components/ReportTable';
-import {performanceStandards} from '../../lib/production-standards.mjs';
-import DetailedAccessEditor from "../../components/DetailedAccessEditor";
-import {permissionAllows} from "../../lib/access-policy.mjs";
-import {leakTestParts,duplicateProductionOriginal,productionRecordStatus,productionRecordStatusLabels,supportActivities,disassemblyActivity,activityProducts,isSharedTrocar,sharedTrocarName,requestStockLabel} from '../../lib/production-activity.mjs';
-import {GramWeightField,InjectionMachineMoldFields} from "../../components/InjectionEntryFields";
-import {InjectionConsumptionFields} from '../../components/InjectionConsumptionFields';
-import {InjectionColorDescriptions,InjectionStopsEditor,InjectionDailySummary} from "../../components/InjectionDailyFields";
-import {InjectionStatsEditor} from '../../sections/InjectionStatsEditor';
-import {IndependentProductionStatistics} from '../../sections/IndependentProductionStatistics';
-import {RECORD_MODE_STATISTICS,canRecordIndependentStatistics,productionRecordModeForUser,isStatisticsRecord} from '../../lib/production-record-mode.mjs';
-import {DuplicateProductionCancel,ProductionRecordEditor,ProductionEditHistory,PersonnelWorkRecords,ProductionConsumptionStatus,type ProductionConsumption} from '../../sections/ProductionEdits';
-import {canBackgroundRefresh,installBackgroundRefresh} from "../../lib/background-refresh.mjs";
-import {committedPurchase,mergeCommittedPurchases,purchaseSnapshotCaughtUp} from "../../lib/purchase-committed-state.mjs";
-import {injectionPlansForTab} from '../../lib/injection-workflow-policy.mjs';
-import {injectionOperationFetch,deadlineFetch} from '../../lib/injection-plan-client.mjs';
-import {loadInitialSession} from '../../lib/session-startup.mjs';
-import {FinanceAmounts,FinanceAmountForm,FinanceAmountSubmit,FinanceTransactionReview} from "../../components/FinanceAmounts";
-import {DetailDrawer} from "../../components/DetailDrawer";
-import {MonthlyRecordValue} from '../../components/MonthlyRecordValue';
+import {PersonnelWorkRecords} from '../../sections/ProductionEdits';
 import {CollectionTable} from "../../components/CollectionTable";
-import {LazyDetails} from "../../components/LazyDetails";
-import {readableError,statusText,traceText,installPersianValidation,tableSearchText} from "../../lib/ui-feedback.mjs";
+import {readableError} from "../../lib/ui-feedback.mjs";
 import {advanceMatchesSearch,summarizePayrollAdvances} from "../../lib/payroll-advance.mjs";
-import {moneyEdit,normalizeFinanceSearch} from "../../lib/money-input.mjs";
-import {financeLedgerWindow} from "../../lib/finance-ledger-window.mjs";
-import {DailyWorkReports,DailyReportReminder} from '../../sections/DailyWorkReports';
+import {moneyEdit} from "../../lib/money-input.mjs";
 import {leaveCategoryLabels} from "../../lib/personnel-summary.mjs";
 import {sortPersonnel,leaveBalanceLabel,LEAVE_DAY_MINUTES} from "../../lib/payroll-leave.mjs";
-import {purchaseSmsNotice} from "../../lib/purchase-sms-result.mjs";
-import {completeSmsTest} from "../../lib/sms-diagnostics.mjs";
-import { reconcileFinanceRows } from "../../lib/finance-reconciliation.mjs";
-import qcProductionSources from '../../data/qc-production-sources.json';
-import {qcProductionChoices} from '../../lib/qc-entry.mjs';
 import {Time24Picker} from '../../components/Time24Picker';
-import {FormReview,focusReviewTarget,type FormIssue} from "../../components/FormReview";
-import {refreshCommittedRecord,productionExitReview} from "../../lib/form-review.mjs";
-import {formFingerprint,markFormSaved,requestFormContextChange,changeFormSelect,requestWorkspaceChange} from "../../lib/form-context.mjs";
-import {installAppHistory,pushAppLocation,replaceAppLocation} from "../../lib/app-history.mjs";
-import {purchaseReceiptQuantity,purchaseItemsReview,purchaseQuantity,purchaseProgress,purchaseReceiptDraft,purchaseDelayLabel} from "../../lib/purchase-form.mjs";
-import {PurchaseProgress} from "../../components/PurchaseProgress";
-import {PurchaseReceiptEditor,PurchaseReceiptReadback,type PurchaseReceiptState,type PurchaseReceiptInput,type PurchaseDelay} from "../../components/purchase-receipt";
-import {PurchaseCleanroomCustody} from "../../components/PurchaseCleanroomCustody";
-import {warehouseQuantity,warehouseFormReview,clearDeliveredDraft} from "../../lib/warehouse-form.mjs";
-import {selectCleanroomRequests} from '../../lib/cleanroom-request-list.mjs';
-import {warehouseCatalog} from '../../lib/warehouse-catalog.mjs';
-import {qcSection, qcSections} from '../../lib/qc-workspace.mjs';
-import {injectionStatusLabels,isInjectionExecutor} from '../../lib/injection-workflow-policy.mjs';
-import {ProductionProgressReport} from '../../sections/ProductionProgressReport';
-import {NotificationCenter} from "../../components/NotificationCenter";
-import {RoleWorkbench,type WorkbenchTask} from "../../sections/RoleWorkbench";
-import {workbenchTarget} from "../../lib/workbench-navigation.mjs";
-import {AppearanceProvider,AppearanceSettings} from '../../components/Appearance';
-import {PushProvider,PushPreferences} from '../../components/PushPreferences';
-import {findVisibleWorkbenchTarget} from '../../lib/workbench-focus.mjs';
-import {PurchaseAttachment} from "../../components/PurchaseAttachment";
-import { operationFetch } from "../../lib/operation-request.mjs";
-import { OperationRecovery } from "../../components/OperationRecovery";
-import { isStaplerPilotProduct } from "../../lib/stapler-output.mjs";
-import { productionPeriod, periodHasEnded, sameProductionMonth } from "../../lib/production-period.mjs";
-import { containDialogFocus } from "../../lib/dialog-focus.mjs";
-import { cleanroomMatches, validDelivery, deliveryReview } from "../../lib/cleanroom-matching.mjs";
-import { PersonnelPicker } from "../../sections/PersonnelPicker";
-import { helperMinutes, moduleLaborMinutes, moduleParticipants, laborSummary } from "../../lib/module-labor.mjs";
-import { definitionRequest } from "../../lib/qc-definition-request.mjs";
-import { displayDigits, reportFilterSummary } from "../../lib/display-format.mjs";
-import {cleanroomProductionQuantity,cleanroomProductionReport,cleanroomReportSheets,cleanroomProductionLot} from '../../lib/cleanroom-production-report.mjs';
-import { STAPLER_STAGES } from "../../lib/stapler-pilot.mjs";
-import { roleAllowsView } from "../../lib/role-policy.mjs";
-import { isQaOwner, QA_ROLE_TITLE } from "../../lib/qa-role.mjs";
-import {planCalendarIssue,productionDateKey,OPEN_PURCHASE_STATES,OPEN_CLEANROOM_STATES} from '../../lib/factory-integrity.mjs';
-import {canReadScopedKpis} from '../../lib/report-plan-scope-client.mjs';
-import {LoginMethods,SmsLogin} from '../../components/LoginMethods';
-import {SecondFactorPrompt,SecondFactorSettings} from '../../components/SecondFactor';
-import {watchIdleSession} from '../../lib/idle-session.mjs';
-import {BomCalculationWarning} from '../../components/BomCalculationWarning';
-import {safeBomAmount} from '../../lib/bom-amount.mjs';
-import { bomReadiness } from "../../lib/definition-readiness.mjs";
-import { parseIntegerInput } from "../../lib/integer-input.mjs";
-import { buildModuleContext, moduleReturnParts, moduleWasteParts, modulePartLabel, previousModuleSources, parseReturnDetails, updateDetailRow, qualityYield, belongsToModule as matchesBomModule } from "../../lib/module-context.mjs";
-import {SupportWorkFields,emptySupportWork} from '../../components/SupportWorkFields';
+import {markFormSaved,requestFormContextChange,requestWorkspaceChange} from "../../lib/form-context.mjs";
+import { displayDigits } from "../../lib/display-format.mjs";
 import {
   FormEvent,
-  Fragment,
-  InputHTMLAttributes,
-  lazy,
-  ReactNode,
-  Suspense,
   useCallback,
   useEffect,
-  useId,
   useMemo,
   useRef,
   useState,
 } from "react";
-import type { WorkBook } from "xlsx-js-style";
+
+
 import {
-  authoritativeInjectionMolds,
-  isAssemblyPersonnel,
-  modulesForProduct,
-} from "../../data/factory-source-data";
-import {
-  commitSelectValue,
-  filterSelectOptions,
-  nextEnabledOptionIndex,
   normalizeSelectSearch,
-  shouldUseSelectSearch,
 } from "../../lib/select-search.mjs";
 import {
   extractAttendanceBlockIdentity,
   isDailyLeaveStatus,
 } from "../../lib/personnel-identity.mjs";
-import {
-  OFFICIAL_CRITERIA_GAP_MESSAGE,
-  applyProductionEditorAction,
-  choosePersonnelId,
-  createProductionInspection,
-  deriveProductionParameterStatus,
-  resolveInProcessCriteria,
-  validateProductionChildren,
-} from "../../lib/production-inspection.mjs";
-import type {
-  ProductionInspectionRow,
-  ProductionWasteRow,
-} from "../../lib/production-inspection";
-import type {View,ActionDialogField,ActionDialogOptions,MasterDefinition,ModuleRecord,FactoryUser,RolePermission,ChatMode,BackupHistory,PersonnelRecord,WorkShift,PayrollEntry,AttendanceRecord,PersonnelLeave,PayrollAdvance,PayrollImportBatch,FinanceAccount,FinanceTransaction,ApiToken,AuditEvent,MaintenanceCount,Warehouse,InventoryItem,PackagingStockItem,CleanroomStockItem,InventoryCatalogItem,InventoryMovement,InventoryCardex,TransferPermissions,WarehousePermissions,WarehouseAccess,InventoryCount,InventoryCountLine,InventoryCountHistory,ConsumptionVarianceOrder,ConsumptionVarianceRow,ConsumptionVarianceReport,CatalogProduct,BomRevision,BomLine,FormCorrection,PurchaseRequest,SmsRelayRequest,PurchaseHistory,WarehouseTransfer,QualityRelease,QcTemplateItem,QcTemplate,ProductionCriteriaTemplate,QcInspectionResult,QcInspection,NonconformityHistory,Nonconformity,NcrPerson,MonthlyReportRow,MonthlyReport,MonthlyClosing,MonthlyClosingHistory,UserNotification,InjectionWeeklyPlan,InjectionMaterial,InjectionMaterialRequest,ProductionPlanRecord,ProductionOrder,CleanroomRequestLine,CleanroomMaterialRequest,CleanroomRequestHistory,PackagingSource,PackagingConsumption,PackagingBatch,SterileDispatch,LotTraceEvent,LotTrace,WorkflowRecord,ProductionPersonnel,NavGroup,IntegerInputProps,PerformanceStandard,PayrollTab,DailyFormTab,InjectionTab,IssuedMaterialOrder,MaterialNeedsSnapshot,ActionAlert,ManagementReportTab} from './WorkspaceTypes';
-import {ProductionSupplyPanel,XLSX,loadXlsx,writeRtlWorkbook,ActionDialog,useActionDialog,DataFeedback,readApiJson,navItems,roleVisibleViews,userVisibleViews,IntegerInput,userCan,formatNumber,UserAvatar,allowedWorkflowTypes,persianDateFormatter,jalaliMonths,jalaliWeekdays,jalaliDateCache,jalaliParts,toJalaliString,normalizeJalaliDate,findGregorianDate,JalaliDatePicker,auditWarehouseTabs,auditFinanceTabs,auditPayrollTabs,auditDailyFormTabs,auditInjectionTabs,AuditRouteDirectory} from "./WorkspaceShared";
-import {QcSourceImport,AuditReport,ManualAttendance,BankReconciliationPanel,FinanceCounterpartyPicker,FinanceCounterpartiesPanel,PhysicalPackagingPanel,SterileCasePanel,AssemblyOpeningStock,ComponentProcessing,FlowReconciliationReport,ReadyProductPackaging,InjectionBatchForm,CatalogIdentityPanel,PersonnelSummary,ProductionKpiScopePanel,OperationFeedback,maintenanceTableLabels,emptyProductionInspection,isOperationalQcTemplate,moldOptions,injectionMaterials,colorOptions,scrapReasonOptions,partsForModule,catalogProductForPlan,qcChecklist,MAX_ATTACHMENT_BYTES,uploadPrivateAttachment,deliverSignedSmsRelay,workflowTabs,formatJalaliDateTime,jalaliMonthHasEnded,jalaliDateRange,PayrollPeriodPicker,JalaliMonthPicker,OperationDetails,effectiveWorkMinutes,parseBomQuantity,bomLineUnit,normalizeMaterialKey,normalizeMaterialUnit,convertMaterialQuantity,calculateMaterialNeeds,isPackagingBomLine} from './WorkspacePrivate';
 
+
+
+
+import type {MasterDefinition,PersonnelRecord,WorkShift,PayrollEntry,AttendanceRecord,PersonnelLeave,PayrollAdvance,PayrollImportBatch,PayrollTab} from './WorkspaceTypes';
+import {loadXlsx,writeRtlWorkbook,useActionDialog,formatNumber,jalaliMonths,toJalaliString,JalaliDatePicker,auditPayrollTabs} from "./WorkspaceShared";
+import {ManualAttendance,PersonnelSummary,formatJalaliDateTime,jalaliDateRange,PayrollPeriodPicker} from './WorkspacePrivate';
+
+
+type WorkflowLeave=PersonnelLeave&{hasSupervisor?:number;canReview?:boolean;rejectionReason?:string};
+type LeaveSupervisors={assigned:{personnelId:string;supervisorUserId:string}[];accounts:{id:string;name:string;role:string}[]};
+const leaveStatusLabel=(leave:WorkflowLeave)=>{
+  switch(leave.status){
+    case "pending_supervisor": return leave.hasSupervisor?"در انتظار تأیید سرپرست":"در انتظار تعیین سرپرست";
+    case "pending_manager": return "در انتظار تأیید نهایی مدیر";
+    case "registered": return "ثبت‌شده";
+    case "rejected": return "رد شده";
+    default: return "لغو شده";
+  }
+};
 
 export function PayrollView({
   initialTab = "reconciliation",
@@ -264,10 +148,14 @@ export function PayrollView({
     return () => media.removeEventListener("change", update);
   }, []);
   useEffect(() => { setAttendanceVisibleCount(attendancePageSize); }, [attendanceQuery, attendancePageSize]);
-  const [leaves, setLeaves] = useState<PersonnelLeave[]>([]);
+  const [leaves, setLeaves] = useState<WorkflowLeave[]>([]);
+  const [supervisors,setSupervisors]=useState<LeaveSupervisors>();
+  const [supervisorPersonnel,setSupervisorPersonnel]=useState<PersonnelRecord[]>([]);
+  const [supervisorPerson,setSupervisorPerson]=useDraftState('payroll-leave-supervisor','personnelId','');
+  const [supervisorAccount,setSupervisorAccount]=useDraftState('payroll-leave-supervisor','supervisorUserId','');
   const [leaveBalances,setLeaveBalances]=useState<EntitlementBalance[]>([]);
   const [canManageLeaveEntitlements,setCanManageLeaveEntitlements]=useState(false);
-  const [selectedLeave,setSelectedLeave]=useState<PersonnelLeave|null>(null);
+  const [selectedLeave,setSelectedLeave]=useState<WorkflowLeave|null>(null);
   const leaveDraftId=`payroll-leave:${tab}:${selectedLeave?.id||'new'}`;
   const [leavePersonId,setLeavePersonId]=useDraftState(leaveDraftId,'personnelId',selectedLeave?.personnelId||'');
   const [leavePersonQuery,setLeavePersonQuery]=useState('');
@@ -330,6 +218,7 @@ export function PayrollView({
   const [refreshingPayroll,setRefreshingPayroll]=useState(false);
   const payrollResponses=useRef(createPayrollResponseGate());
   const advanceContextRef=useRef({advances,entries,periodLabel,personnel,permissions});
+  // eslint-disable-next-line react-hooks/refs -- ref is intentionally synchronized during render so stable callbacks see the latest value; deferring it to an effect would change update timing
   advanceContextRef.current={advances,entries,periodLabel,personnel,permissions};
   const loadAttendanceHistory=async(page:number)=>{
     attendanceHistoryRequest.current?.abort();const controller=new AbortController();attendanceHistoryRequest.current=controller;
@@ -364,7 +253,9 @@ export function PayrollView({
         payrollEntries?: PayrollEntry[];
         dailyReportPenalties?:any[];
         attendance?: AttendanceRecord[];
-        leaves?: PersonnelLeave[];
+        leaves?: WorkflowLeave[];
+        supervisors?:LeaveSupervisors;
+        supervisorPersonnel?:PersonnelRecord[];
         leaveBalances?:EntitlementBalance[];
         canManageLeaveEntitlements?:boolean;
         advances?: PayrollAdvance[];
@@ -385,6 +276,8 @@ export function PayrollView({
       setAttendance(previous=>page>1&&!complete?mergeOperationalRows(previous,data.attendance||[]):data.attendance||[]);
       setPayrollPage(page);setPayrollHasMore(Boolean(data.pagination?.hasMore));setPayrollComplete(complete?Boolean(data.snapshotComplete):page===1&&!data.pagination?.hasMore);
       setLeaves(data.leaves || []);
+      setSupervisors(data.supervisors);
+      setSupervisorPersonnel(data.supervisorPersonnel??[]);
       setLeaveBalances(data.leaveBalances||[]);setCanManageLeaveEntitlements(Boolean(data.canManageLeaveEntitlements));
       setAdvances(data.advances || []);
       setImportBatches(data.importBatches || []);
@@ -427,13 +320,16 @@ export function PayrollView({
         payrollEntries?: PayrollEntry[];
         dailyReportPenalties?:any[];
         attendance?: AttendanceRecord[];
-        leaves?: PersonnelLeave[];
+        leaves?: WorkflowLeave[];
+        supervisors?:LeaveSupervisors;
+        supervisorPersonnel?:PersonnelRecord[];
         leaveBalances?:EntitlementBalance[];
         canManageLeaveEntitlements?:boolean;
         advances?: PayrollAdvance[];
         importBatches?: PayrollImportBatch[];
         permissions?: { canExport?:boolean;canPrint?:boolean;canDelete?:boolean;canManage:boolean; canRecord:boolean; canEditPersonnel:boolean; canEditLeaves:boolean;canCreateLeaves:boolean };
         operationSummary?: {
+          status?:string;
           type?: string;
           totalRows?: number;
           matchedRows?: number;
@@ -457,6 +353,8 @@ export function PayrollView({
       setDailyReportPenalties(data.dailyReportPenalties||[]);
       setAttendance(data.attendance || []);
       setLeaves(data.leaves || []);
+      setSupervisors(data.supervisors);
+      setSupervisorPersonnel(data.supervisorPersonnel??[]);
       setLeaveBalances(data.leaveBalances||[]);setCanManageLeaveEntitlements(Boolean(data.canManageLeaveEntitlements));
       setAdvances(data.advances || []);
       setImportBatches(data.importBatches || []);
@@ -592,6 +490,7 @@ export function PayrollView({
       setLeaveStartDate(todayJalali);
       setLeaveEndDate(todayJalali);
       if(summary?.warning)setMessage(summary.warning);
+      else if(summary?.status==="pending_supervisor")setMessage("درخواست برای تأیید سرپرست ثبت شد.");
     } catch (saveError) {
       setError(
         saveError instanceof Error ? saveError.message : "مرخصی ذخیره نشد.",
@@ -611,6 +510,29 @@ export function PayrollView({
     if(!answer)return;
     try{await mutate({action:"cancel-leave",id:leave.id,expectedRevision:leave.revision,reason:answer.reason});markFormCommitted(answer);setMessage("مرخصی از محاسبات حذف شد؛ سابقه محفوظ است.");if(selectedLeave?.id===leave.id)setSelectedLeave(null);}
     catch(e){setError(e instanceof Error?e.message:"حذف مرخصی انجام نشد.");}
+  };
+  const decideLeave=async(leave:WorkflowLeave,reject:boolean)=>{
+    if(!leave.canReview)return;
+    const answer=await openDialog({draftId:`payroll-review-leave:${leave.id}`,
+      title:reject?"رد درخواست مرخصی":"تأیید درخواست مرخصی",
+      description:`${leave.personnelName} · ${displayDigits(leave.leaveDate)}`,
+      tone:reject?"danger":undefined,confirmLabel:reject?"رد درخواست":"تأیید درخواست",
+      fields:reject?[{name:"reason",label:"دلیل رد",type:"textarea",required:true}]:[]});
+    if(!answer)return;
+    try{
+      const result=await mutate({action:reject?"reject-leave":"approve-leave",id:leave.id,expectedRevision:leave.revision,reason:answer.reason});
+      markFormCommitted(answer);
+      setMessage(result?.warning||(reject?"درخواست رد شد.":result?.status==="registered"?"مرخصی تأیید نهایی شد.":"درخواست برای تأیید نهایی ارسال شد."));
+    }catch(e){setError(e instanceof Error?e.message:"ثبت نتیجهٔ بررسی انجام نشد.");}
+  };
+  const saveSupervisor=async(event:FormEvent<HTMLFormElement>)=>{
+    event.preventDefault();const formElement=event.currentTarget;
+    if(!supervisors||!supervisorPerson)return;
+    const expected=supervisors.assigned.find(row=>row.personnelId===supervisorPerson)?.supervisorUserId||"";
+    try{
+      await mutate({action:"set-leave-supervisor",personnelId:supervisorPerson,supervisorUserId:supervisorAccount,expectedSupervisorUserId:expected});
+      markFormCommitted(formElement);setMessage("سرپرست مستقیم مرخصی به‌روز شد.");
+    }catch(e){setError(e instanceof Error?e.message:"ذخیرهٔ سرپرست انجام نشد.");}
   };
   const savePayroll = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -1225,7 +1147,7 @@ export function PayrollView({
   const filteredAdvances=advances.filter(advance=>missingAdvanceOnly?missingAdvanceIds.has(advance.id):advanceMatchesSearch(advance,advancePeople.get(advance.personnelId),advanceQuery,advanceSearchScope));
   const filteredLeaves=leaves.filter(leave=>
     (tab==="absences"?leave.leaveCategory==="absence":leave.leaveCategory!=="absence")&&
-    (showCancelledLeaves||leave.status==="registered")&&
+    (showCancelledLeaves||leave.status!=="cancelled")&&
     normalizeSelectSearch(`${leave.personnelName} ${personnel.find(p=>p.id===leave.personnelId)?.personnelNo||""} ${leave.leaveDate} ${leave.leaveEndDate} ${leaveCategoryLabels[leave.leaveCategory||"annual"]} ${leave.notes}`).includes(normalizeSelectSearch(leaveQuery)));
   return (
     <section ref={workspaceRef} className="payroll-page">
@@ -1428,10 +1350,27 @@ export function PayrollView({
       {tab === "summary" && <PersonnelSummary personnel={personnel} DatePicker={JalaliDatePicker} onChanged={load}/>}
       {(tab === "leaves" || tab === "absences") && (
         <div className="personnel-workspace">
+          {tab==="leaves"&&supervisors&&<details className="panel">
+            <summary>تعیین سرپرست مستقیم مرخصی</summary>
+            <DraftForm draftId="payroll-leave-supervisor" className="warehouse-form" onSubmit={saveSupervisor}>
+              <div className="fields">
+                <label>پرسنل<select required value={supervisorPerson} onChange={event=>{
+                  const id=event.target.value;setSupervisorPerson(id);
+                  setSupervisorAccount(supervisors.assigned.find(row=>row.personnelId===id)?.supervisorUserId||"");
+                }}><option value="">انتخاب پرسنل</option>{supervisorPersonnel.map(person=><option key={person.id} value={person.id}>{person.fullName} · {person.personnelNo}</option>)}</select></label>
+                <label>حساب سرپرست<select value={supervisorAccount} onChange={event=>setSupervisorAccount(event.target.value)}>
+                  <option value="">بدون سرپرست</option>
+                  {supervisorAccount&&!supervisors.accounts.some(account=>account.id===supervisorAccount)&&<option value={supervisorAccount} disabled>سرپرست غیرفعال</option>}
+                  {supervisors.accounts.map(account=><option key={account.id} value={account.id}>{account.name} · {account.role}</option>)}
+                </select></label>
+              </div>
+              <button type="submit" className="primary" disabled={saving||!supervisorPerson}>ذخیرهٔ سرپرست</button>
+            </DraftForm>
+          </details>}
           {tab==="leaves"&&<LeaveEntitlement key={leavePersonnel.map(person=>person.id).join('|')} personnel={leavePersonnel} canManage={canManageLeaveEntitlements} embedded initialBalances={leaveBalances} onSaved={()=>void load()}/>}
           <DraftForm draftId={`payroll-leave:${tab}:${selectedLeave?.id||'new'}`} id="payroll-leave-form" key={`${tab}-${selectedLeave?.id||"new"}`} className="panel warehouse-form" onSubmit={saveLeave}>
             <fieldset disabled={saving || !(selectedLeave?permissions.canEditLeaves:permissions.canCreateLeaves)}><legend>{selectedLeave?"ویرایش سابقه":tab==="absences"?"غیبت":"مرخصی"}</legend>
-            <div className="panel-head"><div><h3>{selectedLeave?"ویرایش مرخصی / غیبت":tab==="absences"?"ثبت غیبت پرسنل":"ثبت مرخصی پرسنل"}</h3><p>{tab === "absences" ? "غیبت روزانه یا ساعتی در کارکرد ثبت می‌شود؛ از سهمیهٔ مرخصی استحقاقی کم نمی‌شود. مبلغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شود." : "مرخصی روزانه یک روز یا یک بازه است؛ مرخصی ساعتی با شروع و پایان ثبت می‌شود. هر ۹ ساعت، یک روز مصرف استحقاقی محسوب می‌شود."}</p></div></div>
+            <div className="panel-head"><div><h3>{selectedLeave?"ویرایش مرخصی / غیبت":tab==="absences"?"ثبت غیبت پرسنل":"درخواست مرخصی پرسنل"}</h3><p>{tab === "absences" ? "غیبت روزانه یا ساعتی در کارکرد ثبت می‌شود؛ از سهمیهٔ مرخصی استحقاقی کم نمی‌شود. مبلغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شود." : "مرخصی روزانه یک روز یا یک بازه است؛ مرخصی ساعتی با شروع و پایان ثبت می‌شود. پس از تأیید سرپرست و مدیر ثبت قطعی می‌شود."}</p></div></div>
             <div className="fields four">
               <label>جست‌وجوی پرسنل مرخصی<input type="search" aria-label="جست‌وجوی پرسنل مرخصی" placeholder="نام یا کد پرسنلی" value={leavePersonQuery} onChange={event=>setLeavePersonQuery(event.target.value)}/></label>
               <label>پرسنل<select name="personnelId" required value={leavePersonId} onChange={event=>setLeavePersonId(event.target.value)}><option value="">انتخاب پرسنل</option>{leavePersonChoices.map(person=><option key={person.id} value={person.id}>{person.personnelNo?`${person.personnelNo} · `:''}{person.fullName}</option>)}</select></label>
@@ -1442,10 +1381,10 @@ export function PayrollView({
               <label>توضیحات<input name="notes" defaultValue={selectedLeave?.notes||""}/></label>
             </div>
             {leaveType==="daily"&&<div className={`leave-duration-summary ${jalaliDateRange(leaveStartDate,leaveEndDate).length?"valid":"invalid"}`}>{jalaliDateRange(leaveStartDate,leaveEndDate).length?`${formatNumber(jalaliDateRange(leaveStartDate,leaveEndDate).length)} روز پیوسته از ${displayDigits(leaveStartDate)} تا ${displayDigits(leaveEndDate)}`:"تاریخ پایان باید مساوی یا بعد از شروع باشد؛ بازه حداکثر ۳۶۶ روز است."}</div>}
-            <div className="form-actions">{(selectedLeave?permissions.canEditLeaves:permissions.canCreateLeaves)&&<button className="primary" disabled={saving||!canWriteLeavePerson(leavePersonId)}>{selectedLeave?"ذخیره ویرایش":tab==="absences"?"ثبت غیبت":"ثبت مرخصی"}</button>}{selectedLeave&&<button type="button" className="secondary" onClick={()=>void requestWorkspaceChange(workspaceRef.current,()=>{setSelectedLeave(null);})}>انصراف از ویرایش</button>}</div>
+            <div className="form-actions">{(selectedLeave?permissions.canEditLeaves:permissions.canCreateLeaves)&&<button className="primary" disabled={saving||!canWriteLeavePerson(leavePersonId)}>{selectedLeave?"ذخیره ویرایش":tab==="absences"?"ثبت غیبت":"ارسال درخواست مرخصی"}</button>}{selectedLeave&&<button type="button" className="secondary" onClick={()=>void requestWorkspaceChange(workspaceRef.current,()=>{setSelectedLeave(null);})}>انصراف از ویرایش</button>}</div>
           </fieldset></DraftForm>
           <article className="panel table-panel payroll-leave-history">
-            <div className="panel-head"><div><h3>{tab==="absences"?"سوابق غیبت":"مرخصی‌های ثبت‌شده"}</h3><p>{leaveOnly?"فقط سوابق مجاز این حساب نمایش داده می‌شوند؛ ویرایش و حذف با حفظ سابقه و ثبت علت انجام می‌شود.":"ویرایش و حذف، گزارش مصرف را به‌روز می‌کنند؛ مبالغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شوند."}</p></div><span className="badge blue">{formatNumber(filteredLeaves.length)} سابقه</span></div>
+            <div className="panel-head"><div><h3>{tab==="absences"?"سوابق غیبت":"درخواست‌ها و سوابق مرخصی"}</h3><p>{leaveOnly?"فقط سوابق مجاز این حساب نمایش داده می‌شوند؛ ویرایش و حذف با حفظ سابقه و ثبت علت انجام می‌شود.":"ویرایش و حذف، گزارش مصرف را به‌روز می‌کنند؛ مبالغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شوند."}</p></div><span className="badge blue">{formatNumber(filteredLeaves.length)} سابقه</span></div>
             <div className="fields"><label>{tab==='absences'?'جست‌وجوی سوابق غیبت':'جست‌وجوی سوابق مرخصی'}<input type="search" value={leaveQuery} onChange={e=>setLeaveQuery(e.target.value)} placeholder={tab==='absences'?'نام، شماره پرسنلی، تاریخ یا نوع غیبت':'نام، شماره پرسنلی، تاریخ یا نوع مرخصی'}/></label><label><input type="checkbox" checked={showCancelledLeaves} onChange={e=>setShowCancelledLeaves(e.target.checked)}/>نمایش سوابق حذف‌شده</label></div>
             <CollectionFilterStatus resultCount={filteredLeaves.length} loadedCount={leaves.filter(leave=>tab==='absences'?leave.leaveCategory==='absence':leave.leaveCategory!=='absence').length} recordLabel={tab==='absences'?'سابقهٔ غیبت':'سابقهٔ مرخصی'} active={!!leaveQuery.trim()||showCancelledLeaves} onClear={()=>{setLeaveQuery('');setShowCancelledLeaves(false);}}/>
             <div className="responsive-table"><CollectionTable label={tab==="absences"?"سوابق غیبت":"سوابق مرخصی"} pageSize={20} compactMobile searchable={false}><thead><tr><th>ردیف</th><th>بازه</th><th>پرسنل</th><th>نوع</th><th>ساعت</th><th>مدت</th><th>مانده فعلی</th><th>توضیحات</th><th>ثبت‌کننده / وضعیت</th><th>عملیات</th></tr></thead><tbody>
@@ -1455,8 +1394,11 @@ export function PayrollView({
                 <td data-label="نوع">{leaveCategoryLabels[leave.leaveCategory||"annual"]} · {leave.leaveType==="hourly"?"ساعتی":"روزانه"}</td>
                 <td data-label="ساعت">{leave.leaveType==="hourly"?`${leave.startTime} تا ${leave.endTime}`:"تمام روز"}</td>
                 <td data-label="مدت">{leaveBalanceLabel(leave.leaveType==="daily"?leave.durationDays||1:0,leave.leaveType==="hourly"?leave.minutes:0)}{Number(leave.unpaidMinutes)>0&&<small className="table-subline">بدون حقوق: {formatNumber(leave.unpaidMinutes||0)} دقیقه</small>}</td>
-                <td data-label="مانده فعلی">{(()=>{const balance=leaveBalances.find(row=>row.personnelId===leave.personnelId);return balance?.known?`${formatNumber(balance.availableMinutes??0)} دقیقه`:'نامشخص';})()}</td><td data-label="توضیحات">{leave.notes||"—"}</td><td data-label="ثبت‌کننده / وضعیت">{leave.createdByName}<small className="table-subline">{leave.status==="registered"?"ثبت‌شده":"حذف‌شده از محاسبات"}</small></td>
-                <td data-label="عملیات">{canEditLeavePerson(leave.personnelId)&&leave.status==="registered"?<div className="finance-row-actions"><button type="button" className="secondary" disabled={saving} aria-label={`ویرایش مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>editLeave(leave)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving} aria-label={`حذف مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>void cancelLeave(leave)}>حذف</button></div>:"فقط مشاهده"}</td>
+                <td data-label="مانده فعلی">{(()=>{const balance=leaveBalances.find(row=>row.personnelId===leave.personnelId);return balance?.known?`${formatNumber(balance.availableMinutes??0)} دقیقه`:'نامشخص';})()}</td><td data-label="توضیحات">{leave.notes||"—"}{leave.rejectionReason&&<small className="table-subline">دلیل رد · {leave.rejectionReason}</small>}</td><td data-label="ثبت‌کننده / وضعیت">{leave.createdByName}<small className="table-subline">{leaveStatusLabel(leave)}</small></td>
+                <td data-label="عملیات">{leave.canReview?<div className="finance-row-actions">
+                  <button type="button" className="primary" disabled={saving} onClick={()=>void decideLeave(leave,false)}>{leave.status==="pending_manager"?"تأیید نهایی":"تأیید سرپرست"}</button>
+                  <button type="button" className="secondary red-text" disabled={saving} onClick={()=>void decideLeave(leave,true)}>رد درخواست</button>
+                </div>:canEditLeavePerson(leave.personnelId)&&["registered","pending_supervisor","pending_manager"].includes(leave.status)?<div className="finance-row-actions"><button type="button" className="secondary" disabled={saving} aria-label={`ویرایش مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>editLeave(leave)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving} aria-label={`حذف مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>void cancelLeave(leave)}>حذف</button></div>:"فقط مشاهده"}</td>
               </tr>)}
               {!filteredLeaves.length&&<tr><td colSpan={10} className="empty-cell">سابقه‌ای با این فیلتر وجود ندارد.</td></tr>}
             </tbody></CollectionTable></div>
@@ -1498,7 +1440,7 @@ export function PayrollView({
                   <td data-label="توضیحات">{advance.notes||"—"}<small className="table-subline">ثبت‌کننده: {advance.createdByName||"—"}</small></td>
                   <td data-label="عملیات"><div className="row-actions">{permissions.canEditPersonnel&&<button type="button" className="row-edit" disabled={saving} aria-label={`ویرایش مساعده ${advance.advanceNo}`} onClick={()=>editAdvance(advance)}>ویرایش</button>}
                     {missingAdvanceOnly&&missingAdvanceIds.has(advance.id)&&<>
-                      {permissions.canRecord&&Boolean(advancePeople.get(advance.personnelId)?.isActive)?<button type="button" className="secondary" data-create-payroll style={{whiteSpace:"normal",overflowWrap:"normal",minWidth:0,minHeight:44,flex:"1 1 160px"}} disabled={saving} onClick={()=>openAdvancePayroll(advance.id)}>ایجاد پیش‌نویس ردیف حقوق</button>:<small>{!Boolean(advancePeople.get(advance.personnelId)?.isActive)?"ایجاد ردیف حقوق برای پرسنل غیرفعال یا ناموجود مجاز نیست.":"فقط مشاهده؛ برای ایجاد ردیف حقوق مجوز ثبت لازم است."}</small>}
+                      {permissions.canRecord&&Boolean(advancePeople.get(advance.personnelId)?.isActive)?<button type="button" className="secondary" data-create-payroll style={{whiteSpace:"normal",overflowWrap:"normal",minWidth:0,minHeight:44,flex:"1 1 160px"}} disabled={saving} onClick={()=>openAdvancePayroll(advance.id)}>ایجاد پیش‌نویس ردیف حقوق</button>:<small>{!advancePeople.get(advance.personnelId)?.isActive?"ایجاد ردیف حقوق برای پرسنل غیرفعال یا ناموجود مجاز نیست.":"فقط مشاهده؛ برای ایجاد ردیف حقوق مجوز ثبت لازم است."}</small>}
                       {permissions.canEditPersonnel?<button type="button" className="secondary" data-defer-advance style={{whiteSpace:"normal",overflowWrap:"normal",minWidth:0,minHeight:44,flex:"1 1 160px"}} disabled={saving} onClick={()=>editAdvance(advance)}>اصلاح / تعویق اولین دورهٔ کسر</button>:<small>برای اصلاح دورهٔ کسر مجوز ویرایش لازم است.</small>}
                     </>}
                     {permissions.canRecord&&(advance.status==="active"?<><button type="button" className="row-edit" disabled={saving} onClick={()=>void setAdvanceStatus(advance,"settled")}>تسویه</button><button type="button" className="row-delete" disabled={saving} onClick={()=>void setAdvanceStatus(advance,"cancelled")}>لغو</button></>:<button type="button" className="secondary" disabled={saving} onClick={()=>void setAdvanceStatus(advance,"active")}>بازفعال‌سازی</button>)}
@@ -2020,7 +1962,7 @@ export function PayrollView({
       )}
       {tab === "payroll" && (
         <>
-          <article className="panel table-panel"><h3>دفتر جرایم گزارش روزانه</h3><p>از ۲۷ مهر ۱۴۰۵؛ مهلت ساعت {dailyReportPolicy.displayCutoff} روز کاری. {dailyReportPolicy.penalty.label} مبنای ذخیره و محاسبه ریال است.</p><div className="table-wrap"><SortableTable className="mobile-card-table"><thead><tr><th>ردیف</th><th>کاربر / پرسنل</th><th>روز گزارش</th><th>دوره</th><th>نوبت</th><th>جریمه (ریال)</th><th>وضعیت</th></tr></thead><tbody>{dailyReportPenalties.map((f,i)=><tr key={f.id}><td>{formatNumber(i+1)}</td><td>{f.userName}<small className="table-subline">{f.personnelName||"نیازمند اتصال به پرسنل"}</small></td><td>{displayDigits(toJalaliString(new Date(f.reportDate+'T12:00:00Z')))}</td><td>{displayDigits(f.periodLabel)}</td><td>{formatNumber(f.ordinal)}</td><td data-label="جریمه (ریال)">{formatNumber(f.amountRial)}</td><td>{f.status==='posted'?'ثبت در کسورات دوره':'منتظر اتصال پرسنلی'}</td></tr>)}{!dailyReportPenalties.length&&<tr><td colSpan={7}>هنوز جریمه‌ای ثبت نشده است.</td></tr>}</tbody></SortableTable></div></article>
+          <article className="panel table-panel"><h3>دفتر جرایم گزارش روزانه</h3><p>از ۲۷ مهر ۱۴۰۵؛ مهلت ساعت {dailyReportPolicy.displayCutoff} روز کاری. {dailyReportPolicy.penalty.label} مبنای ذخیره و محاسبه ریال است.</p><div className="table-wrap"><SortableTable className="mobile-card-table"><thead><tr><th>ردیف</th><th>کاربر / پرسنل</th><th>روز گزارش</th><th>دوره</th><th>نوبت</th><th>جریمه (ریال)</th><th>وضعیت</th></tr></thead><tbody>{dailyReportPenalties.map((f,i)=><tr key={f.id}><td>{formatNumber(i+1)}</td><td>{f.userName}<small className="table-subline">{f.personnelName||"نیازمند اتصال به پرسنل"}</small></td><td>{displayDigits(toJalaliString(new Date(f.reportDate+'T12:00:00Z')))}</td><td>{displayDigits(f.periodLabel)}</td><td>{formatNumber(f.ordinal)}</td><td data-label="جریمه (ریال)">{formatNumber(f.status==="excused_leave"?0:f.amountRial)}</td><td>{f.status==='excused_leave'?'رفع‌شده به علت مرخصی':f.status==='posted'?'ثبت در کسورات دوره':'منتظر اتصال پرسنلی'}</td></tr>)}{!dailyReportPenalties.length&&<tr><td colSpan={7}>هنوز جریمه‌ای ثبت نشده است.</td></tr>}</tbody></SortableTable></div></article>
           <DraftForm draftId={`payroll-entry:${selectedEntry?.id||'new'}:${periodLabel}`}
             id="payroll-entry-form"
             key={selectedEntry?.id || `new-payroll-${payrollDraftPersonId}`}
@@ -2161,7 +2103,7 @@ export function PayrollView({
                   defaultValue={selectedEntry?.lunchCost || 0}
                 />
               </label>
-              <label>جریمهٔ خودکار گزارش روزانه (ریال)<input readOnly value={formatNumber(dailyReportPenalties.filter(f=>f.personnelId===(selectedEntry?.personnelId||payrollPersonId)&&f.periodLabel===(selectedEntry?.periodLabel||periodLabel)).reduce((n,f)=>n+f.amountRial,0))}/><small>از دفتر جرایم همین ماه؛ علاوه بر جریمهٔ دستی در حقوق نهایی کسر می‌شود.</small></label>
+              <label>جریمهٔ خودکار گزارش روزانه (ریال)<input readOnly value={formatNumber(dailyReportPenalties.filter(f=>f.personnelId===(selectedEntry?.personnelId||payrollPersonId)&&f.periodLabel===(selectedEntry?.periodLabel||periodLabel)&&f.status!=="excused_leave").reduce((n,f)=>n+f.amountRial,0))}/><small>از دفتر جرایم همین ماه؛ علاوه بر جریمهٔ دستی در حقوق نهایی کسر می‌شود.</small></label>
               <label>
                 جریمه انضباطی دستی (ریال)
                 <NumericInput

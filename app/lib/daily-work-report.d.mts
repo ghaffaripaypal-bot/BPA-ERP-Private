@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- declarations for untyped .mjs domain modules; rows and payloads are dynamic ERP records */
 export const DAILY_REPORT_RECIPIENT:string;
 export const DAILY_REPORT_COPY_RECIPIENT:string;
 export const dailyReportCopyAuthorScope:string;

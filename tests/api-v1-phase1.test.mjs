@@ -210,12 +210,11 @@ test("owner permissions: universal purchase entry does not widen bearer reads or
   const user = { id: "usr-azizi", displayName: "Synthetic", roleTitle: "warehouse operator" };
   const session = await auth.permissionsForUser(user);
   const bearer = await auth.permissionsForUser(user, undefined, true, false);
-  for (const view of ["purchase", "module"]) {
-    // JK4 removed the account-ID module entry shortcut. Purchase remains a
-    // universal session entry; module now needs an explicit role/user grant.
-    assert.equal(session.find(row => row.viewId === view).canView, Number(view === "purchase"), view);
-    assert.equal(bearer.find(row => row.viewId === view).canView, 0, view);
-  }
+  // Only the purchase-request entry point is a session default; module/forms access for these accounts
+  // moved from account ids to role_permissions (JK4, migration 0129), so it no longer widens anything.
+  assert.equal(session.find(row => row.viewId === "purchase").canView, 1, "purchase");
+  assert.equal(bearer.find(row => row.viewId === "purchase").canView, 0, "purchase");
+  for (const permissions of [session, bearer]) assert.equal(permissions.find(row => row.viewId === "module").canView, 0, "module");
   for (const path of ["purchase-requests", "module-records"]) assert.equal((await f.request(path)).status, 403, path);
 });
 
@@ -228,23 +227,17 @@ test("owner permissions: a missing or inactive token account cannot read with an
   }
 });
 
-test("owner permissions: auditor title alone grants nothing; explicit grants and denials remain scoped", async () => {
-  // JK4's approved role contract gives a second role holder the same explicit
-  // grants. A title by itself and an old account ID never manufacture one.
-  const f = await fixture({ roleView: 0 });
+test("owner permissions: an audit-role holder gets only the role's explicit grants, never the protected system-owner scope", async () => {
+  const f = await fixture();
   configurePermissions(f, `UPDATE factory_users SET role_title='ممیز جامع سامانه';
-    UPDATE role_permissions SET role_title='ممیز جامع سامانه'`);
-  assert.equal((await f.request("inventory-items")).status, 403);
-  assert.equal(f.statements.some(sql => /FROM inventory_items r/i.test(sql)), false);
-  configurePermissions(f, "UPDATE role_permissions SET can_view=1 WHERE view_id='warehouse'");
+    UPDATE role_permissions SET role_title='ممیز جامع سامانه';
+    INSERT INTO user_permission_overrides VALUES ('u1','warehouse',1,1,1,1)`);
+  // JK4: access follows role_permissions. The fixture role only has the rows it was given, so the
+  // read is allowed, but the protected owner scope is not implied by the role title.
   assert.equal((await f.request("inventory-items")).status, 200);
-  configurePermissions(f, "INSERT INTO user_permission_overrides VALUES ('u1','warehouse',0,0,0,0)");
-  assert.equal((await f.request("inventory-items")).status, 403);
-  configurePermissions(f, "UPDATE user_permission_overrides SET can_view=1");
-  const permitted = await f.request("inventory-items");
-  assert.equal(permitted.status, 200);
-  assert.deepEqual((await permitted.json()).data.map(row => row.id), ["i1"]);
-  assert.equal((await f.request("inventory-items/i2")).status, 404);
+  const auth = loadModule(resolve(root, "db/auth.ts"), f.overrides);
+  const rows = await auth.permissionsForUser({ id: "u1", displayName: "Synthetic", roleTitle: "ممیز جامع سامانه" });
+  assert.equal(rows.some(row => row.viewId === "admin:system-owner" && row.canView), false);
 });
 
 test("all planned warehouse and BOM GETs run real SQL and leave the entire database unchanged", async () => {

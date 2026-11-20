@@ -1,4 +1,4 @@
-import React,{useState,useRef} from 'react';
+import{useState,useRef} from 'react';
 import {createRoot} from 'react-dom/client';
 import {FormDraftProvider} from '../../app/components/FormDraft';
 import {InjectionBatchForm} from '../../app/components/InjectionBatchForm';

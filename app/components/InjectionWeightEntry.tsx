@@ -7,7 +7,7 @@ type Mold={code:string;name:string};
 type Part={code:string;name:string;molds:Mold[]};
 type Material={id:string;code:string;name:string;unit:string};
 type Standard={partCode:string;materialId:string;materialName?:string;moldCode:string;gramsPerPiece:number;effectiveDate:string;revision:number;note?:string};
-type Observation={partCode:string;moldCode:string|null;materialId:string|null;gramsPerPiece:number|null;workDate:string;varied:boolean};
+type Observation={partCode:string;moldCode:string|null;materialId:string|null;gramsPerPiece:number|null;workDate:string;varied:boolean;conflictingReadings?:Array<{moldCode:string;gramsPerPiece:number}>;moldObservations?:Observation[]};
 type WorkbookWeight={partCode:string;moldCode:string;sourceRow:number;gramsPerPiece:number};
 type Options={parts:Part[];materials:Material[];standards:Standard[];observations?:Observation[];workbookReferences?:WorkbookWeight[]};
 type WeightInput={mode:'manual';action:'preview'|'apply';operationId:string;partCode:string;moldCode:string;materialId:string;materialName:string;gramsPerPiece:number;effectiveDate:string;reason:string;note:string;previewHash?:string;acknowledgeNotes?:boolean};
@@ -15,10 +15,25 @@ type Preview={previewHash:string;rows:Array<{partCode:string;partName:string;mat
 
 const endpoint='/api/injection-weight-standards';
 const draftId='injection-weight-manual';
+const weightSources={standard:'مرجع ثبت‌شده',production:'آخرین ثبت تولید',workbook:'فایل وزن قطعات'};
 const latin=(value:string)=>value.replace(/[۰-۹]/g,c=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))).replace(/[٠-٩]/g,c=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(c))).replaceAll('٫','.');
 function today(){
  const fields=Object.fromEntries(new Intl.DateTimeFormat('en-US-u-ca-persian-nu-latn',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));
  return fields.year+'/'+fields.month+'/'+fields.day;
+}
+function weightEvidence(moldCode:string|undefined,standard:Standard|undefined,observation:Observation|undefined,workbookWeights:WorkbookWeight[]){
+ const reference=standard?.moldCode===moldCode?standard:undefined;
+ const actual=observation?.moldObservations?.find(row=>row.moldCode===moldCode)||
+  (observation?.moldCode===moldCode?observation:undefined);
+ const productionWeights=actual?.gramsPerPiece==null
+  ?actual?.conflictingReadings?.filter(row=>row.moldCode===moldCode).map(row=>row.gramsPerPiece)||[]
+  :[actual.gramsPerPiece];
+ const workbook=workbookWeights.find(row=>row.moldCode===moldCode);
+ const disagreement=new Set([reference?.gramsPerPiece,...productionWeights,workbook?.gramsPerPiece].filter(value=>value!==undefined)).size>1;
+ const current=reference?{grams:reference.gramsPerPiece,source:weightSources.standard}
+  :actual?.gramsPerPiece!=null?{grams:actual.gramsPerPiece,source:weightSources.production}
+  :!actual&&workbook?{grams:workbook.gramsPerPiece,source:weightSources.workbook}:undefined;
+ return {reference,actual,productionWeights,workbook,current,disagreement};
 }
 
 export function InjectionWeightEntry(){
@@ -33,6 +48,7 @@ export function InjectionWeightEntry(){
  const [note,setNote]=useDraftState(draftId,'note','');
  const [operationId,setOperationId]=useDraftState(draftId,'operationId','');
  const [ack,setAck]=useState(false),[preview,setPreview]=useState<{response:Preview;input:WeightInput}|null>(null);
+ const [expanded,setExpanded]=useState<Set<string>>(()=>new Set());
  const selected=options?.parts.find(part=>part.code===partCode);
  const standards=useMemo(()=>new Map(options?.standards.map(row=>[row.partCode,row])),[options]);
  const observations=useMemo(()=>new Map(options?.observations?.map(row=>[row.partCode,row])),[options]);
@@ -61,15 +77,19 @@ export function InjectionWeightEntry(){
   return()=>controller.abort();
  },[]);
 
- function startEdit(part:Part,current:Standard|undefined,knownMold:Mold|undefined,observation:Observation|undefined,workbook:WorkbookWeight|undefined){
+ function fillMold(code:string,evidence:ReturnType<typeof weightEvidence>){
+  setMoldCode(code);
+  setMaterialId(evidence.reference?.materialId||evidence.actual?.materialId||'');
+  setWeight(String(evidence.current?.grams??''));
+  setNote(evidence.reference?.note||'');
+ }
+ function startEdit(part:Part,code:string,evidence:ReturnType<typeof weightEvidence>){
   invalidate();
   setPartCode(part.code);
-  setMoldCode(current?.moldCode||knownMold?.code||'');
-  setMaterialId(current?.materialId||observation?.materialId||'');
-  setWeight(String(current?.gramsPerPiece??(observation?observation.gramsPerPiece:workbook?.gramsPerPiece)??''));
+  fillMold(code,evidence);
   setDate(today());
   setReason('');
-  setNote(current?.note||'');
+  if(evidence.disagreement)setExpanded(previous=>new Set(previous).add(part.code));
  }
  async function finishSave(replayed:boolean){
   draft.commit();
@@ -117,23 +137,31 @@ export function InjectionWeightEntry(){
   <DraftForm draftId={draftId} onSubmit={inspect} className="warehouse-form">
    <fieldset disabled={busy} style={{border:0,padding:0,margin:0,minWidth:0}}>
     <div className="responsive-table">
-     <table aria-label="وزن قطعات تزریقی" style={{minWidth:'59rem'}}>
-      <thead><tr><th scope="col">قطعه</th><th scope="col">قالب</th><th scope="col">مادهٔ اصلی</th><th scope="col">وزن مرجع (گرم)</th><th scope="col">آخرین وزن ثبت‌شده در تولید (گرم)</th><th scope="col">وزن فایل (گرم)</th><th scope="col">تاریخ و نسخهٔ مرجع</th><th scope="col">عملیات</th></tr></thead>
+     <table aria-label="وزن قطعات تزریقی" style={{minWidth:'44rem'}}>
+      <thead><tr><th scope="col">قطعه</th><th scope="col">قالب</th><th scope="col">مادهٔ اصلی</th><th scope="col">وزن فعلی (گرم)</th><th scope="col">عملیات</th></tr></thead>
       <tbody>
-       {options.parts.map(part=>{
+       {options.parts.map((part,index)=>{
         const current=standards.get(part.code);
         const observation=observations.get(part.code);
         const workbookWeights=workbookByPart.get(part.code)||[];
         const onlyWorkbook=workbookWeights.length===1?workbookWeights[0]:undefined;
         const sourcedMold=current?.moldCode||observation?.moldCode||onlyWorkbook?.moldCode;
         const knownMold=sourcedMold?part.molds.find(mold=>mold.code===sourcedMold):part.molds.length===1?part.molds[0]:undefined;
-        const workbook=knownMold?workbookWeights.find(row=>row.moldCode===knownMold.code):undefined;
-        const material=materials.get(current?.materialId||observation?.materialId||'');
         const editing=part.code===selected?.code;
+        const rowMoldCode=editing?moldCode:current?.moldCode||knownMold?.code||'';
+        const evidence=weightEvidence(rowMoldCode,current,observation,workbookWeights);
+        const {reference,actual,productionWeights,workbook,disagreement}=evidence;
+        const material=materials.get(reference?.materialId||actual?.materialId||'');
+        const detailsId='injection-weight-detail-'+index;
+        const showDifference=disagreement&&expanded.has(part.code);
         return <Fragment key={part.code}>
          <tr>
           <th scope="row">{part.name}<small className="table-subline"><bdi>{part.code}</bdi></small></th>
-          <td>{editing?<select aria-label="قالب" value={moldCode} required onChange={e=>{invalidate();setMoldCode(e.target.value);}}>
+          <td>{editing?<select aria-label="قالب" value={moldCode} required onChange={e=>{
+           const code=e.target.value;
+           invalidate();
+           fillMold(code,weightEvidence(code,current,observation,workbookWeights));
+          }}>
            <option value=""></option>
            {moldCode&&!part.molds.some(mold=>mold.code===moldCode)&&<option value={moldCode} disabled>{moldCode} · غیرفعال</option>}
            {part.molds.map(mold=><option key={mold.code} value={mold.code}>{mold.name} · {mold.code}</option>)}
@@ -142,46 +170,52 @@ export function InjectionWeightEntry(){
            <option value=""></option>
            {materialId&&!materials.has(materialId)&&<option value={materialId} disabled>{current?.materialName||'مادهٔ ثبت‌شده'} · غیرفعال</option>}
            {options.materials.map(item=><option key={item.id} value={item.id}>{item.name} · {item.code} · {item.unit}</option>)}
-          </select>:material?<>{material.name}<small className="table-subline"><bdi>{material.code}</bdi></small></>:current?.materialName||null}</td>
-          <td>{editing?<input aria-label="وزن یک قطعه (گرم)" inputMode="decimal" dir="ltr" style={{width:'8ch'}} value={weight} required onChange={e=>{invalidate();setWeight(e.target.value);}} />:current?.gramsPerPiece}</td>
-          <td>{observation&&<>
-           {observation.gramsPerPiece===null?<small className="table-subline">تعارض وزن در جدیدترین ثبت‌ها</small>:<bdi>{observation.gramsPerPiece}</bdi>}
-           <small className="table-subline"><bdi>{observation.workDate}</bdi>{observation.moldCode&&<> · <bdi>{observation.moldCode}</bdi></>}</small>
-           {observation.varied&&observation.gramsPerPiece!==null&&<small className="table-subline">وزن‌های متفاوت در سوابق</small>}
-          </>}</td>
-          <td>{workbookWeights.map(row=><div key={row.moldCode}>
-           <bdi>{row.gramsPerPiece}</bdi><small className="table-subline">ردیف {row.sourceRow} · <bdi>{row.moldCode}</bdi></small>
-           {observation?.moldCode===row.moldCode&&observation.gramsPerPiece!==null&&observation.gramsPerPiece!==row.gramsPerPiece&&<small className="table-subline">متفاوت با وزن تولید</small>}
-          </div>)}</td>
-          <td>{current&&<><bdi>{current.effectiveDate}</bdi><small className="table-subline">نسخهٔ {current.revision}</small>{current.note&&<small className="table-subline">{current.note}</small>}</>}</td>
+          </select>:material?<>{material.name}<small className="table-subline"><bdi>{material.code}</bdi></small></>:reference?.materialName||null}</td>
+          <td>{editing
+           ?<input aria-label="وزن یک قطعه (گرم)" inputMode="decimal" dir="ltr" style={{width:'8ch'}} value={weight} required onChange={e=>{invalidate();setWeight(e.target.value);}} />
+           :evidence.current&&<><bdi>{evidence.current.grams}</bdi><small className="table-subline">{evidence.current.source}</small></>}
+           {!editing&&!evidence.current&&actual?.gramsPerPiece===null&&<small className="table-subline">وزن تولید نامشخص</small>}
+           {disagreement&&<button type="button" className="secondary" aria-expanded={showDifference} aria-controls={detailsId} onClick={()=>setExpanded(previous=>{
+            const next=new Set(previous);
+            if(next.has(part.code))next.delete(part.code);else next.add(part.code);
+            return next;
+           })}>اختلاف وزن</button>}
+          </td>
           <td>{editing
            ?<button type="button" className="secondary" onClick={()=>{draft.clear();invalidate();}}>لغو ویرایش</button>
            :part.molds.length
-            ?<button type="button" className="secondary" disabled={Boolean(selected)||draft.hydrating} onClick={()=>startEdit(part,current,knownMold,observation,workbook)}>{current?'ویرایش':'تکمیل'}</button>
+            ?<button type="button" className="secondary" disabled={Boolean(selected)||draft.hydrating} onClick={()=>startEdit(part,rowMoldCode,evidence)}>{current?'ویرایش':'تکمیل'}</button>
             :<small className="muted">قالب معتبر لازم است</small>}</td>
          </tr>
-         {editing&&<tr><td colSpan={8}>
+         {disagreement&&<tr hidden={!showDifference}><td colSpan={5} id={detailsId}>
+          <div className="fields three">
+           <div><strong>{weightSources.standard}</strong><small className="table-subline">{reference?<><bdi>{reference.gramsPerPiece}</bdi> گرم · <bdi>{reference.effectiveDate}</bdi> · نسخهٔ {reference.revision}</>:'ثبت نشده'}</small>{reference?.note&&<small className="table-subline">{reference.note}</small>}</div>
+           <div><strong>{weightSources.production}</strong><small className="table-subline">{productionWeights.length?<><bdi>{productionWeights.join(' / ')}</bdi> گرم · <bdi>{actual?.workDate}</bdi></>:'ثبت نشده'}</small>{productionWeights.length>1&&<small className="table-subline">ثبت‌های هم‌زمان با وزن متفاوت</small>}</div>
+           <div><strong>{weightSources.workbook}</strong><small className="table-subline">{workbook?<><bdi>{workbook.gramsPerPiece}</bdi> گرم · ردیف {workbook.sourceRow}</>:'در فایل موجود نیست'}</small></div>
+          </div>
+         </td></tr>}
+         {editing&&<tr><td colSpan={5}>
           <div className="fields three">
            <label>تاریخ مؤثر<input aria-label="تاریخ مؤثر" dir="ltr" value={date} required onChange={e=>{invalidate();setDate(e.target.value);}} /></label>
            <label>دلیل ثبت یا تغییر<input aria-label="دلیل ثبت یا تغییر" value={reason} minLength={5} maxLength={500} required onChange={e=>{invalidate();setReason(e.target.value);}} /></label>
            <label>توضیحات (اختیاری)<input value={note} maxLength={500} onChange={e=>{invalidate();setNote(e.target.value);}} /></label>
           </div>
           <div className="form-actions"><button type="submit" className="secondary">{busy?'در حال بررسی…':'بررسی اطلاعات'}</button></div>
+          {preview&&<div className="panel" aria-label="پیش‌نمایش مرجع وزن">
+           <h4>پیش‌نمایش مرجع وزن</h4>
+           {preview.response.rows.map(row=><p key={row.partCode}><strong>{row.partName} · {row.partCode}</strong> — {row.gramsPerPiece} گرم، {row.materialName}، قالب {row.moldCode}، نسخه {row.revision}</p>)}
+           {preview.response.warnings.length>0&&<label><input type="checkbox" checked={ack} onChange={e=>setAck(e.target.checked)} /> توضیحات را خواندم و تأیید می‌کنم.</label>}
+           <div className="form-actions"><button type="button" className="primary" disabled={preview.response.warnings.length>0&&!ack} onClick={()=>void save()}>ثبت مرجع وزن</button></div>
+          </div>}
          </td></tr>}
         </Fragment>;
        })}
-       {!options.parts.length&&<tr><td colSpan={8}>قطعهٔ تزریقی قابل ثبت یافت نشد.</td></tr>}
+       {!options.parts.length&&<tr><td colSpan={5}>قطعهٔ تزریقی قابل ثبت یافت نشد.</td></tr>}
       </tbody>
      </table>
     </div>
    </fieldset>
   </DraftForm>
   {error&&<p role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
-  {preview&&<div className="panel" aria-label="پیش‌نمایش مرجع وزن">
-   <h4>پیش‌نمایش مرجع وزن</h4>
-   {preview.response.rows.map(row=><p key={row.partCode}><strong>{row.partName} · {row.partCode}</strong> — {row.gramsPerPiece} گرم، {row.materialName}، قالب {row.moldCode}، نسخه {row.revision}</p>)}
-   {preview.response.warnings.length>0&&<label><input type="checkbox" disabled={busy} checked={ack} onChange={e=>setAck(e.target.checked)} /> توضیحات را خواندم و تأیید می‌کنم.</label>}
-   <div className="form-actions"><button type="button" className="primary" disabled={busy||preview.response.warnings.length>0&&!ack} onClick={()=>void save()}>ثبت مرجع وزن</button></div>
-  </div>}
  </section>;
 }

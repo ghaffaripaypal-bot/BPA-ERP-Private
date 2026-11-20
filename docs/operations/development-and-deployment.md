@@ -9,7 +9,7 @@ pnpm install
 pnpm test
 ```
 
-در Worktree جدید معمولاً Dependencyها جدا نصب می‌شوند. Worktree فقط برای تغییر موازی یا پرریسک ساخته شود؛ برنامه‌ریزی و بررسی ساده می‌تواند در Task بدون تغییر کد انجام شود.
+برای هر تغییر اجرایی یک worktree جدا روی شاخهٔ codex/... بسازید. وابستگی‌ها در worktree تازه معمولاً جدا نصب می‌شوند. بررسی خواندنی می‌تواند در checkout موجود انجام شود.
 
 ## قبل از Commit
 
@@ -30,25 +30,33 @@ git status --short
 
 برای آزمون‌های میزبان مستقل از `pnpm test:node-host` استفاده کن. اجراکننده پیش از آزمون، SQLite بومی و Sharp را با همان Node بررسی می‌کند. در پوشهٔ تازه، وابستگی‌های قفل‌شدهٔ `deployment/node-host` را نصب می‌کند و اگر فایل بومی آماده باز نشود، نصب استاندارد npm با اسکریپت‌های ساخت را اجرا می‌کند. اگر بررسی نهایی شکست بخورد، آزمون با خطا متوقف می‌شود.
 
-## انتشار Cloudflare
+## انتشار Production روی Liara
 
-انتشار فقط وقتی درخواست شامل Deploy است:
-
-### قانون نسخه انتشار
-
-- هر Deploy به Production باید Patch Version را دقیقاً یک واحد افزایش دهد.
-- توسعه، تست یا Commit محلی بدون Deploy موجب افزایش نسخه نمی‌شود.
-- گزارش درخواست تأیید Deploy باید نسخه جاری Production و نسخه پیشنهادی را اعلام کند.
-- پس از Deploy، Smoke زنده باید نسخه جدید قابل‌مشاهده را تأیید کند.
+`master` تنها شاخهٔ مجاز انتشار است. فقط وقتی درخواست شامل انتشار است، برای یک نسخهٔ تازه از checkout تمیز و همگام با GitHub دستور زیر را اجرا کنید.
 
 ```powershell
-pnpm test
-pnpm exec wrangler deploy --config wrangler.production.jsonc --keep-vars
+pnpm run deploy:production
 ```
 
-`--keep-vars` برای حفظ تنظیمات محیطی فعلی مهم است. بعد از Deploy، Commit، نسخه Package، شناسه Deployment و نسخه نمایش‌داده‌شده در سایت ثبت و جریان درخواستی Live تست شود.
+1. در یک checkout اختصاصی انتشار، `master` را با `git pull --ff-only` به‌روز کنید. وقتی `master` در پوشهٔ اصلی checkout است، یک clone جدا با همان remote GitHub برای انتشار استفاده کنید. یک شاخه را به‌زور هم‌زمان در دو worktree همان مخزن checkout نکنید. پوشهٔ `C:\Users\milad\Documents\BPA ERP` فقط برای همگام‌سازی و مشاهده است.
+2. درست پیش از انتشار، تنها روی `master` نسخهٔ `package.json` و `APP_VERSION` را به مقدار یکسان افزایش دهید. افزایش معمول یک patch است. هدفی مانند افزایش minor نیازمند تصمیم صریح مالک است. نسخهٔ فعال و پیشنهاد را تطبیق دهید، افزایش نسخه را commit کنید و `master` را به GitHub بفرستید تا checkout و remote روی همان commit باشند.
+3. اسکریپت `scripts/deploy-liara-current.ps1` شاخهٔ `master`، پاکی فایل‌های ثبت‌شده و ثبت‌نشده، commit دقیق روی remote و نسخهٔ Live را قبل از ساخت و دوباره قبل از فراخوانی ناشر بررسی می‌کند. در این مخزن remote مرجع `github` است. clone با فقط `origin` همان شاخهٔ `origin/master` را می‌سنجد. اگر هر دو باشند باید هم‌نظر باشند. نسخهٔ محلی باید از Live جدیدتر باشد. اگر GitHub یا نسخهٔ معتبر سایت در دسترس نیست، انتشار متوقف می‌شود.
+   رسید گیت انتشار: پس از موفقیت کامل `pnpm run verify:release` (typecheck، build و آزمون واحد)، اسکریپت رسیدی در `output/release-gate/<commit>.json` می‌نویسد که از Git بیرون است و commit، tree، نسخه، نسخهٔ Node، شمار آزمون‌ها و اثر انگشت `dist` را نگه می‌دارد. در تلاش مجدد انتشار، اگر commit تمیز و همگام با GitHub است و رسیدی با همان tree موجود است، گیت دوباره اجرا نمی‌شود و پیام `reusing gate receipt` چاپ می‌شود. تفاوت فقط در `scripts/deploy-liara-current.ps1`، `scripts/release-gate-dist-fingerprint.mjs`، `tests/deploy-*.guard.test.ps1` و `docs/**` هم مجاز است. رسید باید با همان major نسخهٔ Node و همان اثر انگشت `dist` بخواند و بدون آزمون ناموفق باشد؛ در غیر این صورت گیت کامل مثل قبل اجرا می‌شود. پیش‌بررسی‌ها، بسته‌بندی و بررسی دوبارهٔ پیش از ناشر همیشه اجرا می‌شوند. برای اجرای اجباری گیت از `pnpm run deploy:production -ForceGate` استفاده کنید.
 
-برای پوسته Client-driven فعلی ERP، Build باید `dist/client/index.html` تولید کند و تنظیم `assets.run_worker_first` در Production برابر `false` بماند تا Navigationهای صفحه بدون SSR و CPU Worker سرو شوند. قبل از Release، تست Platform و Dry-run باید وجود این Asset و Dynamic ماندن Routeهای API را تأیید کنند؛ افزایش `limits.cpu_ms` فقط پس از تأیید Paid بودن Plan مجاز است.
+4. پس از تأیید انتشار و بررسی زنده، commit دقیق منتشرشده، نسخه و رسید انتشار را ثبت کنید. تگ `vX.Y.Z` را روی همان commit بزنید و `master` و تگ را به GitHub بفرستید. اگر رسید مخزن در commit بعدی ثبت شده است، تگ همچنان روی commit واقعی انتشار می‌ماند. سپس در پوشهٔ اصلی `git pull --ff-only` اجرا کنید.
+
+### مسیر واقعی انتشار از ۰٫۴۱٫۲۳ تا ۰٫۴۳٫۰
+
+اسکریپت `deploy-liara-current.ps1` و ناشر عمومی `publish-liara-release.mjs` هنوز در مخزن هستند اما نسخه‌های ۰٫۴۱٫۲۳ تا ۰٫۴۳٫۰ با مسیر زیر منتشر شده‌اند. این مسیر در Git نیست و برای هر نسخه یک پوشهٔ مستقل بیرون از مخزن دارد: `C:\Users\milad\Documents\Codex\2026-11-06\https-chatgpt-com-share-6aed8fb2-4f9c\release-<نسخه>` (نمونهٔ کامل: `release-0430`، قالب پیشین: `release-0420`). ابزار مشترک (`common.mjs`) در `C:\Users\milad\.openmausbot\workspaces\5096…\erp-shortage-ui-20261118\release-review\next-ui-04128` است. حساب فعال لیارا باید `ghaffaripaypal` باشد.
+
+1. `preflight-<نسخه>.mjs`: خواندن‌محور. نسخهٔ Live، پیام نسخهٔ پایه (`BPA<نسخه> <commit>`)، پیکربندی و محیط، ظرفیت و سهمیهٔ انتشار، سلامت، شمار نشانگرهای مهاجرت و آرشیو دستی محافظت‌شده روی دیسک بکاپ را می‌سنجد. بررسی زمان اجرا با `runtime-chunked.mjs` تکه‌تکه انجام می‌شود، چون یک اسکریپت یکپارچه از سقف درخواست لیارا بزرگ‌تر است.
+2. ساخت با Node 24 (`build-candidate-<نسخه>.ps1`) از یک worktree تمیز و جدا از `master`، سپس `seal-stage.mjs`: بستهٔ منبع، اثر انگشت فایل‌ها و آرشیو بازگشت (نسخهٔ قبلی) را در `candidate-seal-<commit>.json` مهر می‌کند و تغییر مجاز زمان اجرا، تغییر مجاز طرح و ثبت مهاجرت‌ها را دقیق مقایسه می‌کند.
+3. `scratch-restore-<نسخه>.mjs`: بکاپ آنلاین رمزگذاری‌شدهٔ تازه از دیتابیس Live (بدون نوشتن روی دیسک بکاپ و بدون تغییر نمایه)، انتقال به پوشهٔ خصوصی `.codex\private-backup-preservation` و بازیابی مستقل با بررسی یکپارچگی و کلید خارجی. حداکثر عمر بکاپ تا انتشار ۹۰ دقیقه است. اگر `pwsh.exe` نصب نباشد، یک نسخهٔ `powershell.exe` با نام `pwsh.exe` در PATH همان فرایند قرار می‌گیرد.
+4. `rehearse-<نسخه>.mjs`: مهاجرت‌های افزایشی (`mode: 'additive'` در `deployment/node-host/release-migrations.mjs`) را روی کپی بازیابی‌شده اجرا می‌کند و فقط تغییرهای مورد انتظار (نشانگر مهاجرت و ردیف‌های مجاز) را می‌پذیرد، بازاجرا بی‌اثر است و فایل اصلی دست‌نخورده می‌ماند. مهاجرت‌هایی با حالت `publisher` در این مسیر اجرا نمی‌شوند. مهاجرت ۰۱۳۸ برای همین به حالت افزایشی (فقط INSERT و idempotent) درآمد.
+5. `freeze-publisher.ps1` ناشر نهایی (`deploy-<نسخه>.mjs`) را با commit و مهر دقیق می‌سازد. سپس به ترتیب: `node deploy-<نسخه>.mjs prepare`، `dispatch <id>`، `status <id>` و `verify <id>`. dispatch قفل انتشار محلی و راه‌دور، بارگذاری یک‌باره و ساخت یک release با پیام `BPA<نسخه> <commit>` را انجام می‌دهد و هرگز تکرار نمی‌شود. اگر `verify` به دلیل تغییر مجاز داده توسط خود برنامه (مثلاً کار زمان‌بند پس از راه‌اندازی) متوقف شود، پس از بررسی و ثبت دلیل، قفل‌ها با `release-locks-<نسخه>.mjs` آزاد می‌شوند.
+6. پس از انتشار: `protected-after-<نسخه>.mjs`، بررسی زنده، تگ `vX.Y.Z` روی commit منتشرشده، `git push` تگ و `git pull --ff-only` در پوشهٔ اصلی.
+
+آزمون بدون شبکه و انتشار برای محافظ اسکریپت با `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/deploy-liara-current.guard.test.ps1` قابل اجراست.
 
 ## عملیات حساس
 
@@ -60,7 +68,7 @@ pnpm exec wrangler deploy --config wrangler.production.jsonc --keep-vars
 
 ## Git
 
-Branchهای Codex با پیشوند `codex/` ساخته شوند. Push یا Merge به `master` بعد از تست و وقتی درخواست شامل همگام‌سازی Remote است انجام شود.
+کار را در worktree جدا با شاخهٔ `codex/...` شروع کنید. درست پیش از ادغام، آخرین `master` را بگیرید و با merge یا rebase همان مبنا را وارد شاخهٔ کار کنید. آزمون‌ها باید روی نتیجهٔ این همگام‌سازی اجرا شوند. سپس با Git در `master` ادغام کنید. شاخه‌ها و worktreeهای دارای کار ادغام‌نشده برای ادامه حفظ می‌شوند. پس از تأیید ادغام و حفظ خروجی‌های یکتا، worktree تمیز را با `git worktree remove` بردارید و `git worktree prune` اجرا کنید.
 
 ## مالکیت خصوصی رسید انتشار در میزبان لیارا
 

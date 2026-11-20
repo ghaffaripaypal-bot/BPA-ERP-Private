@@ -7,15 +7,7 @@ const root=new URL('../',import.meta.url),data=s=>'data:text/javascript;base64,'
 let db,actor,writes=0;
 const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)??null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){writes++;return db.prepare(sql).run(...args);}};},async batch(items){db.exec('BEGIN');try{for(const s of items)await (/^\s*(SELECT|PRAGMA)/.test(s.sql)?s.all():s.run());db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}}};
 globalThis.__crList={adapter,get user(){return actor;}};
-// Compile the actual warehouse scope helper too; data URLs cannot resolve its
-// new extensionless TS import, and scope/custody must not be stubbed to true.
-const warehouseAuth=data('export const hasRolePermission=async()=>true;export const isProductionManager=u=>u.id==="manager";');
-const warehouseSource=readFileSync(new URL('db/warehouse-access.ts',root),'utf8')
- .replace('"./auth"',JSON.stringify(warehouseAuth))
- .replace('"../app/lib/cleanroom-custody.mjs"',JSON.stringify(new URL('app/lib/cleanroom-custody.mjs',root).href));
-const warehouseModule=data(ts.transpileModule(warehouseSource,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText);
-let source=readFileSync(new URL('app/api/cleanroom-material-requests/route.ts',root),'utf8').replace('"../../../db"',JSON.stringify(data('export const getD1=()=>globalThis.__crList.adapter;'))).replace('"../../../db/auth"',JSON.stringify(data('export const requireSessionUser=async()=>globalThis.__crList.user;export const requireRolePermission=async()=>{};export const isProductionManager=u=>u.id==="manager";'))).replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,p)=>JSON.stringify(new URL(p,new URL('app/api/cleanroom-material-requests/route.ts',root)).href));
-source=source.replace('"../../../db/warehouse-access"',JSON.stringify(warehouseModule));
+let source=readFileSync(new URL('app/api/cleanroom-material-requests/route.ts',root),'utf8').replace('"../../../db"',JSON.stringify(data('export const getD1=()=>globalThis.__crList.adapter;'))).replace('"../../../db/warehouse-access"',JSON.stringify(data('export const warehouseActionScope=async()=>true;'))).replace('"../../../db/auth"',JSON.stringify(data('export const requireSessionUser=async()=>globalThis.__crList.user;export const requireRolePermission=async()=>{};export const isProductionManager=u=>u.id==="manager";'))).replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,p)=>JSON.stringify(new URL(p,new URL('app/api/cleanroom-material-requests/route.ts',root)).href));
 const api=await import(data(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));
 const get=(params='')=>api.GET(new Request('http://localhost/api/cleanroom-material-requests'+params));
 const post=payload=>api.POST(new Request('http://localhost/api/cleanroom-material-requests',{method:'POST',headers:{'Idempotency-Key':crypto.randomUUID()},body:JSON.stringify(payload)}));

@@ -5,7 +5,6 @@ import {canReadMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
 import {BOM_OWNER_ID,orderUnstartedSql} from '../../lib/bom-revision-policy.mjs';
 import {productionDateKey,orderCompletionDateError} from '../../lib/factory-integrity.mjs';
 import {releaseOrderStatements} from '../../lib/production-supply.mjs';
-import { getD1 } from "../../../db";
 import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import { hasRolePermission, isProductionPlanner, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import {isFactoryManager} from '../../lib/system-access.mjs';

@@ -5,38 +5,14 @@ import {normalizeTextSql} from '../../lib/production-period.mjs';
 import {planCalendarIssue} from '../../lib/factory-integrity.mjs';
 import {productionPeriod} from '../../lib/production-period.mjs';
 import { roleAllowsView } from "../../lib/role-policy.mjs";
-import { getD1 } from "../../../db";
 import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import { canViewProductionData, isProductionPlanner, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { writeAudit } from "../../../db/audit";
 
-const createTableSql = `CREATE TABLE IF NOT EXISTS production_plans (
-  id TEXT PRIMARY KEY NOT NULL,
-  plan_code TEXT NOT NULL UNIQUE,
-  plan_batch_code TEXT NOT NULL DEFAULT '',
-  plan_month TEXT NOT NULL,
-  product_name TEXT NOT NULL,
-  product_id TEXT REFERENCES products(id) ON DELETE RESTRICT,
-  bom_revision_id TEXT NOT NULL DEFAULT '',
-  bom_revision_no INTEGER NOT NULL DEFAULT 0,
-  target_count INTEGER NOT NULL,
-  start_date TEXT NOT NULL,
-  due_date TEXT NOT NULL,
-  lot_number TEXT NOT NULL DEFAULT '',
-  priority TEXT NOT NULL DEFAULT 'normal',
-  status TEXT NOT NULL DEFAULT 'active',
-  notes TEXT NOT NULL DEFAULT '',
-  created_by_user_id TEXT NOT NULL,
-  created_by_name TEXT NOT NULL,
-  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-)`;
-
-const createDateIndexSql = `CREATE INDEX IF NOT EXISTS idx_production_plans_created_at
-ON production_plans(created_at DESC)`;
-
 const productIdRequired = "شناسه محصول الزامی است؛ فرم را تازه کنید و محصول را از فهرست انتخاب کنید.";
 const productIdInvalid = "محصول انتخاب‌شده موجود و فعال نیست؛ فهرست محصولات را تازه کنید.";
 async function selectedProduct(d1: D1Database, value: unknown) {
+  // eslint-disable-next-line no-control-regex -- the pattern deliberately matches control characters
   if (typeof value !== 'string' || !value || value !== value.trim() || value.length > 120 || /[\x00-\x1f\x7f]/.test(value)) throw new Error(productIdRequired);
   const product = await d1.prepare('SELECT id,name FROM products WHERE id=? AND is_active=1').bind(value).first<{id:string;name:string}>();
   if (!product) throw new Error(productIdInvalid);
@@ -47,26 +23,7 @@ function productGuard(d1: D1Database, product: {id:string;name:string}) {
     THEN 1 ELSE json('MONTHLY_PRODUCT_CHANGED') END`).bind(product.id,product.name);
 }
 
-async function ensureSchema() {
-  const d1 = getD1();
-  await d1.batch([
-    d1.prepare(createTableSql),
-    d1.prepare(createDateIndexSql),
-    d1.prepare(`CREATE TABLE IF NOT EXISTS user_notifications (
-      id TEXT PRIMARY KEY NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL,
-      title TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', target_view TEXT NOT NULL DEFAULT 'dashboard',
-      is_read INTEGER NOT NULL DEFAULT 0, read_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`),
-  ]);
-  const columns = await d1.prepare("PRAGMA table_info(production_plans)").all<{ name: string }>();
-  if (!columns.results.some((column) => column.name === "plan_batch_code")) {
-    await d1.prepare("ALTER TABLE production_plans ADD COLUMN plan_batch_code TEXT NOT NULL DEFAULT ''").run();
-  }
-  if (!columns.results.some((column) => column.name === "product_id")) {
-    await d1.prepare("ALTER TABLE production_plans ADD COLUMN product_id TEXT REFERENCES products(id) ON DELETE RESTRICT").run();
-  }
-  return d1;
-}
+
 
 const selectFields = `SELECT id, plan_code as planCode, plan_batch_code as planBatchCode, plan_month as planMonth,
   product_name as productName, product_id as productId, bom_revision_id as bomRevisionId, bom_revision_no as bomRevisionNo, target_count as targetCount, start_date as startDate,

@@ -1,3 +1,4 @@
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment -- synthetic localhost-only harness (window test hooks, partial users); typing it is tracked as follow-up
 // @ts-nocheck -- localhost-only synthetic output; forbids every mutation.
 import {createRoot} from 'react-dom/client';
 import {ConsumptionVarianceView} from '../../app/components/workspaces/ConsumptionVarianceView';
@@ -12,15 +13,17 @@ const orders=[
 if(new URLSearchParams(location.search).has('long'))orders.push(...Array.from({length:80},(_,i)=>({...orders[1],id:'LONG-'+i,orderCode:'WO-LONG-'+i,productName:'محصول فهرست بلند '+i})));
 window.varianceCalls=[];
 window.varianceOrderSearches=[];
+// Test-only completion evidence; no response payload, delay or product behavior changes.
+window.varianceOrderSearchResponses=[];
 let orderSearchFailures=new URLSearchParams(location.search).has('searchErrorOnce')?1:0;
 window.fetch=async(input,init={})=>{
  if(init.method&&init.method!=='GET')throw Error('No fixture mutations');
  const url=new URL(String(input),location.origin);if(url.pathname!=='/api/consumption-variance')throw Error('Unexpected API '+url.pathname);
  if(url.searchParams.get('ordersOnly')==='1'){
-  window.varianceOrderSearches.push(url.search);const q=tableSearchText(url.searchParams.get('q')||''),outputOnly=url.searchParams.get('outputOnly')!=='0';
-  if(orderSearchFailures-->0)return Response.json({error:'خطای آزمایشی جستجوی دستورها'},{status:503});
+  const requestIndex=window.varianceOrderSearches.push(url.search);const q=tableSearchText(url.searchParams.get('q')||''),outputOnly=url.searchParams.get('outputOnly')!=='0';
+  if(orderSearchFailures-->0){const response=Response.json({error:'خطای آزمایشی جستجوی دستورها'},{status:503});window.varianceOrderSearchResponses.push({requestIndex,ok:response.ok,status:response.status,count:0});return response;}
   const matches=orders.filter(o=>(!outputOnly||o.acceptedQty>0||o.packedQty>0)&&tableSearchText(`${o.orderCode} ${o.productName} ${o.workDate}`).includes(q));
-  const start=Number(url.searchParams.get('cursor')||0),page=matches.slice(start,start+50);await new Promise(r=>setTimeout(r,20));return Response.json({orders:page,nextCursor:start+50<matches.length?String(start+50):null});
+  const start=Number(url.searchParams.get('cursor')||0),page=matches.slice(start,start+50);await new Promise(r=>setTimeout(r,20));const response=Response.json({orders:page,nextCursor:start+50<matches.length?String(start+50):null});window.varianceOrderSearchResponses.push({requestIndex,ok:response.ok,status:response.status,count:page.length});return response;
  }
  const id=url.searchParams.get('orderId')||'ACCEPTED';window.varianceCalls.push(id);
  await new Promise(resolve=>setTimeout(resolve,id==='PACKED'?140:20));

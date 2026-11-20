@@ -1,4 +1,4 @@
-import React,{useState} from 'react';
+import{useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {InjectionWeeklyView} from '../../app/components/workspaces/InjectionWeeklyView';
 import '../../app/globals.css';import '../../app/release-theme.css';import '../../app/appearance.css';import '../../app/design-system.css';import '../../app/injection-workspace.css';

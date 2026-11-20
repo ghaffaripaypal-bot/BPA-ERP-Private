@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
 'use client';
 import {markFormCommitted} from '../lib/form-draft-events.mjs';
 import {DraftForm,useDraftActions,useDraftState,useFormDraftOwner} from "../components/FormDraft";
@@ -28,6 +29,7 @@ export function PersonnelWorkRecords({DatePicker}:{DatePicker:ComponentType<any>
  const {hydrating:restoringDraft}=useDraftActions(newWorkDraft);
  const groupAvailable=newWorkType==='overtime'&&data.personnel.length>1;
  const group=groupAvailable&&groupMode;
+ // eslint-disable-next-line react-hooks/refs -- ref is intentionally synchronized during render so stable callbacks see the latest value; deferring it to an effect would change update timing
  const key=useRef(crypto.randomUUID()),submittingWork=useRef(false),newWorkForm=useRef<HTMLFormElement>(null),editForm=useRef<HTMLFormElement>(null),busy=useRef(false);busy.current=saving;
  const load=async()=>{setLoading(true);try{const r=await timed('/api/payroll?scope=work',{cache:'no-store'}),d=await r.json();if(!r.ok)throw Error(d.error||'دریافت کارکرد انجام نشد.');setData(d);}catch(e){setError(e instanceof Error?e.message:'دریافت کارکرد انجام نشد.');}finally{setLoading(false);}};
  useEffect(()=>{void load();},[]);

@@ -7,18 +7,18 @@ let allowed=true,signedIn=true,reads=0;
 const adapter={prepare(sql){assert.match(sql,/^SELECT /);reads++;return{
  bind(...args){return{all:async()=>({results:db.prepare(sql).all(...args)})};}
  };}};
-const module={exports:{}};
+const mod={exports:{}};
 new Function('require','module','exports',ts.transpileModule(fs.readFileSync(new URL('../app/api/audit-log/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText)(name=>{
  if(name==='../../../db/auth')return{requireSessionUser:async()=>{if(!signedIn)throw Error('AUTH_REQUIRED');return{id:'LOCAL'};},hasRolePermission:async()=>allowed};
  if(name==='../../../db/audit')return{ensureAuditSchema:async()=>adapter};return require(name);
-},module,module.exports);
+},mod,mod.exports);
 test('audit authorization precedes data reads and rejects malformed cursor',async()=>{
- signedIn=false;assert.equal((await module.exports.GET(new Request('https://local/api/audit-log'))).status,401);
- signedIn=true;allowed=false;assert.equal((await module.exports.GET(new Request('https://local/api/audit-log'))).status,403);assert.equal(reads,0);
- allowed=true;assert.equal((await module.exports.GET(new Request('https://local/api/audit-log?cursor=bad'))).status,400);assert.equal(reads,0);
+ signedIn=false;assert.equal((await mod.exports.GET(new Request('https://local/api/audit-log'))).status,401);
+ signedIn=true;allowed=false;assert.equal((await mod.exports.GET(new Request('https://local/api/audit-log'))).status,403);assert.equal(reads,0);
+ allowed=true;assert.equal((await mod.exports.GET(new Request('https://local/api/audit-log?cursor=bad'))).status,400);assert.equal(reads,0);
 });
 test('audit API reaches all 601 old events by date, beyond the newest page, with no writes',async()=>{
  let cursor=null,count=0;const ids=new Set();do{const q=new URLSearchParams({report:'1',from:'1405/06/10',to:'1405/06/10',pageSize:'100'});if(cursor)q.set('cursor',cursor);
- const response=await module.exports.GET(new Request('https://local/api/audit-log?'+q));assert.equal(response.status,200);const data=await response.json();assert.equal(data.events.some(r=>r.id==='new'),false);data.events.forEach(r=>ids.add(r.id));count+=data.events.length;cursor=data.nextCursor;
+ const response=await mod.exports.GET(new Request('https://local/api/audit-log?'+q));assert.equal(response.status,200);const data=await response.json();assert.equal(data.events.some(r=>r.id==='new'),false);data.events.forEach(r=>ids.add(r.id));count+=data.events.length;cursor=data.nextCursor;
  }while(cursor);assert.equal(count,601);assert.equal(ids.size,601);assert.equal(db.prepare('SELECT COUNT(*) AS n FROM audit_events').get().n,602);
 });

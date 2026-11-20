@@ -1,4 +1,5 @@
 import {sendWorkflowSms} from './sms';
+import {approvedReportLeaveAvailable,approvedReportLeaveSql,ensureReportPenaltySchema,penaltyJalaliDate} from '../app/lib/daily-report-penalties.mjs';
 import {ensureReportWorkday} from './daily-work-reports';
 import {DAILY_REPORT_RECIPIENT,tehranDay,reportDeadline,factoryWorkday,dailyReminderMessage} from '../app/lib/daily-work-report.mjs';
 export async function ensureReportReminderSchema(db:D1Database){await db.prepare(`CREATE TABLE IF NOT EXISTS daily_report_reminders(
@@ -8,9 +9,12 @@ export async function ensureReportReminderSchema(db:D1Database){await db.prepare
 type Recipient={id:string;name:string;mobile:string};
 async function deliver(db:D1Database,recipient:Recipient,date:string,now:Date,testKey=''){
  const kind=testKey?'test:'+testKey:'reminder',id=crypto.randomUUID(),stamp=now.toISOString();
+ const canCheckLeave=!testKey&&await approvedReportLeaveAvailable(db);
+ const leaveSql=canCheckLeave?` AND NOT ${approvedReportLeaveSql('(SELECT personnel_id FROM daily_report_penalty_links WHERE user_id=?)','?')}`:'';
+ const jalali=penaltyJalaliDate(date),leaveArgs=canCheckLeave?[recipient.id,jalali,jalali]:[];
  const claim=await db.prepare(`INSERT OR IGNORE INTO daily_report_reminders(id,user_id,report_date,kind,status,attempted_at)
- SELECT ?,?,?,?,'sending',? WHERE ?=1 OR NOT EXISTS(SELECT 1 FROM daily_work_reports WHERE user_id=? AND report_date=? AND status='submitted')`)
- .bind(id,recipient.id,date,kind,stamp,Number(!!testKey),recipient.id,date).run();
+ SELECT ?,?,?,?,'sending',? WHERE ?=1 OR (NOT EXISTS(SELECT 1 FROM daily_work_reports WHERE user_id=? AND report_date=? AND status='submitted')${leaveSql})`)
+ .bind(id,recipient.id,date,kind,stamp,Number(!!testKey),recipient.id,date,...leaveArgs).run();
  if(!claim.meta.changes)return {sent:false,skipped:true};
  // Never automatically retry a claimed SMS: a timeout can follow actual provider acceptance.
  let result:{sent:boolean;reason?:string;provider?:string};
@@ -29,6 +33,7 @@ export async function runDailyReportReminders(db:D1Database,now=new Date()){
  }
  if(!calendar.working||now<start||now>=new Date(reportDeadline(date)))return {eligible:false,attempted:0};
  await ensureReportWorkday(db,now);await ensureReportReminderSchema(db);
+ if(await approvedReportLeaveAvailable(db))await ensureReportPenaltySchema(db);
  const rows=await db.prepare(`SELECT u.id,u.display_name AS name,u.mobile FROM factory_users u
  JOIN daily_report_workdays w ON w.user_id=u.id AND w.report_date=? AND w.is_required=1
  WHERE u.is_active=1 AND u.id<>? AND NOT EXISTS(SELECT 1 FROM daily_work_reports r WHERE r.user_id=u.id AND r.report_date=? AND r.status='submitted')

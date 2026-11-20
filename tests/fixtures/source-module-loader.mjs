@@ -7,7 +7,7 @@ import ts from 'typescript';
 // Resolve the real TS/TSX dependency graph for isolated component render tests.
 export function loadSourceModule(url,{overrides={},globals={},extra='',cache=new Map()}={}) {
  const key=String(url);if(cache.has(key))return cache.get(key).exports;
- const localRequire=createRequire(url),module={exports:{}};cache.set(key,module);
+ const localRequire=createRequire(url),mod={exports:{}};cache.set(key,mod);
  const source=readFileSync(url,'utf8')+extra;
  const require=name=>{
   if(Object.hasOwn(overrides,name))return overrides[name];
@@ -19,6 +19,6 @@ export function loadSourceModule(url,{overrides={},globals={},extra='',cache=new
   if(/\.tsx?$/.test(target.pathname))return loadSourceModule(target,{overrides,globals,cache});
   return localRequire(fileURLToPath(target));
  };
- vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText,{module,exports:module.exports,require,console,AbortController,Request,Response,Headers,URL,Intl,Date,Event,CustomEvent,setTimeout,clearTimeout,...globals},{filename:String(url)});
- return module.exports;
+ vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText,{module:mod,exports:mod.exports,require,console,AbortController,Request,Response,Headers,URL,Intl,Date,Event,CustomEvent,setTimeout,clearTimeout,...globals},{filename:String(url)});
+ return mod.exports;
 }

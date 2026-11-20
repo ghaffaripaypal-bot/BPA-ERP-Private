@@ -32,7 +32,7 @@ for(const sql of ["UPDATE protected_data SET value=2","UPDATE purchase_requests 
  test('AC06 an unexpected trigger write rolls back the entire migration: '+sql,()=>{
  assert.equal(typeof migration.createPurchaseMigrationDryRun,'function');const db=fixture();try{
  db.exec(`CREATE TRIGGER unexpected_write AFTER UPDATE ON purchase_requests BEGIN ${sql};END`);const plan=migration.createPurchaseMigrationDryRun(db,options);assert.throws(()=>migration.applyPurchaseMigration(db,plan,{actorId:'usr-milad-zamani'}),/preserv|UNEXPECTED/i);
- assert.equal(JSON.parse(db.prepare('SELECT items FROM purchase_requests').get().items)[0].quantity,.001);assert.equal(db.prepare('SELECT notes FROM purchase_requests').get().notes,'keep exact');assert.equal(db.prepare('SELECT revision FROM operation_revision').get().revision,0);assert.equal(db.prepare('SELECT count(*) n FROM purchase_request_history').get().n,0);assert.equal(db.prepare('SELECT value FROM protected_data').get().value,.12345678901234567);
+ assert.equal(JSON.parse(db.prepare('SELECT items FROM purchase_requests').get().items)[0].quantity,.001);assert.equal(db.prepare('SELECT notes FROM purchase_requests').get().notes,'keep exact');assert.equal(db.prepare('SELECT revision FROM operation_revision').get().revision,0);assert.equal(db.prepare('SELECT count(*) n FROM purchase_request_history').get().n,0);assert.equal(db.prepare('SELECT value FROM protected_data').get().value,0.12345678901234566);
  }finally{db.close();}
 });
 test('AC06 no eligible changes means no UPDATE, no audit and no marker data',()=>{

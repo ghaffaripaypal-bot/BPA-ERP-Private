@@ -1,6 +1,6 @@
 import {reservationStock} from './production-supply.mjs';
 
-const authSql=`SELECT json_object('user',(SELECT json_object('role',role_title,'active',is_active) FROM factory_users WHERE id=?),'role',(SELECT json_group_array(json_object('view',view_id,'v',can_view,'r',can_record,'e',can_edit,'a',can_approve)) FROM (SELECT * FROM role_permissions WHERE role_title=? ORDER BY view_id)),'override',(SELECT json_group_array(json_object('view',view_id,'v',can_view,'r',can_record,'e',can_edit,'a',can_approve)) FROM (SELECT * FROM user_permission_overrides WHERE user_id=? ORDER BY view_id))) AS value`;
+const authSql=`SELECT json_object('user',json((SELECT json_object('role',role_title,'active',is_active) FROM factory_users WHERE id=?)),'role',json((SELECT json_group_array(json_object('view',view_id,'v',can_view,'r',can_record,'e',can_edit,'a',can_approve)) FROM (SELECT * FROM role_permissions WHERE role_title=? ORDER BY view_id))),'override',json((SELECT json_group_array(json_object('view',view_id,'v',can_view,'r',can_record,'e',can_edit,'a',can_approve)) FROM (SELECT * FROM user_permission_overrides WHERE user_id=? ORDER BY view_id)))) AS value`;
 async function checkedPermission(db,user){
  const value=(await db.prepare(authSql).bind(user.id,user.roleTitle,user.id).first())?.value,auth=value?JSON.parse(value):null;
  const grant=auth?.override?.find(r=>r.view==='warehouse')||auth?.role?.find(r=>r.view==='warehouse');

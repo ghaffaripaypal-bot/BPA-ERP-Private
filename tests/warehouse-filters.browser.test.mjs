@@ -16,6 +16,28 @@ test('WH-04 actual warehouse filters: fresh all, chips, URL Back, invalid scope 
   assert.equal(await select.inputValue(),'all','fresh entry must not silently choose keeper warehouse');
   const body=p.locator('.warehouse-stock-table tbody');assert.ok((await p.locator('body').innerText()).includes('همهٔ انبارهای مجاز'));
   assert.equal(await body.locator('tr').count(),width===390?20:100);
+  const stockTable=p.locator('.warehouse-stock-table');
+  await stockTable.getByRole('columnheader',{name:'محل قرارگیری',exact:true}).waitFor();
+  const stockSearch=p.getByLabel('جست‌وجوی موجودی',{exact:true});
+  await stockSearch.fill('ولو آزمایشی');
+  const editLocation=stockTable.getByRole('button',{name:'ویرایش محل ولو آزمایشی در مونتاژ آزمایشی',exact:true});
+  await editLocation.click();
+  const locationField=p.getByPlaceholder('مثلاً A3',{exact:true});
+  await locationField.fill('A3');
+  await p.getByRole('button',{name:'ذخیره محل'}).click();
+  await p.getByText('محل قرارگیری کالا ذخیره شد.',{exact:true}).waitFor();
+  await stockSearch.fill('A3');
+  assert.equal(await body.locator('tr').count(),1);
+  await body.getByText('A3',{exact:true}).waitFor();
+  await editLocation.click();
+  assert.equal(await locationField.inputValue(),'A3');
+  await locationField.fill('');
+  await p.getByRole('button',{name:'ذخیره محل'}).click();
+  await body.getByText('موردی مطابق جست‌وجو پیدا نشد.',{exact:true}).waitFor();
+  await stockSearch.fill('C9');
+  await body.getByText('C9',{exact:true}).waitFor();
+  assert.equal(await stockTable.getByRole('button',{name:/ویرایش محل/}).count(),0);
+  await stockSearch.fill('');
   await p.evaluate(()=>window.dispatchEvent(new Event('beforeprint')));assert.equal(await body.locator('tr').count(),129);await p.pdf({path:out+`/all-${width}.pdf`,format:'A4',printBackground:true});await p.evaluate(()=>window.dispatchEvent(new Event('afterprint')));await p.waitForFunction(n=>document.querySelectorAll('.warehouse-stock-table tbody tr').length===n,width===390?20:100);
   // Print cancel lifecycle: no PDF call; beforeprint expands and afterprint restores screen pagination.
   await p.evaluate(()=>window.dispatchEvent(new Event('beforeprint')));assert.equal(await body.locator('tr').count(),129);
@@ -27,7 +49,7 @@ test('WH-04 actual warehouse filters: fresh all, chips, URL Back, invalid scope 
   await p.evaluate(()=>history.back());await p.waitForFunction(()=>new URLSearchParams(location.search).get('stockWarehouse')==='B');await p.waitForFunction(()=>document.querySelector('select').value==='B');assert.equal(new URL(p.url()).searchParams.get('foo'),'keep');
   await p.goto(base+'?stockWarehouse=B&stockQuery='+encodeURIComponent('فقط'));await select.waitFor();await p.waitForFunction(()=>document.querySelector('select').value==='B');assert.ok((await body.innerText()).includes('قطعه فقط کلین‌روم'));
   const download= p.waitForEvent('download');await p.getByRole('button',{name:'خروجی Excel موجودی',exact:true}).click();const d=await download;await d.saveAs(out+`/filtered-${width}.xlsx`);
-  const XLSX=(await import('xlsx')).default;const wb=XLSX.readFile(out+`/filtered-${width}.xlsx`);const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);assert.equal(rows.length,1);assert.equal(rows[0]['کالا'],'قطعه فقط کلین‌روم');
+  const XLSX=(await import('xlsx')).default;const wb=XLSX.readFile(out+`/filtered-${width}.xlsx`);const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);assert.equal(rows.length,1);assert.equal(rows[0]['کالا'],'قطعه فقط کلین‌روم');assert.equal(rows[0]['محل قرارگیری'],'C9');
   await p.evaluate(()=>window.dispatchEvent(new Event('beforeprint')));assert.equal(await body.locator('tr').count(),1);await p.pdf({path:out+`/filtered-${width}.pdf`,format:'A4',printBackground:true});await p.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
   await p.screenshot({path:out+`/filtered-${width}.png`,fullPage:true});await p.getByLabel('جست‌وجوی موجودی',{exact:true}).fill('هیچ نتیجه');await p.getByRole('button',{name:'نمایش همه انبارهای مجاز',exact:true}).click();assert.equal(await select.inputValue(),'all');assert.equal(await p.getByLabel('جست‌وجوی موجودی',{exact:true}).inputValue(),'');
   const allDownload=p.waitForEvent('download');await p.getByRole('button',{name:'خروجی Excel موجودی',exact:true}).click();await (await allDownload).saveAs(out+`/all-${width}.xlsx`);const allBook=XLSX.readFile(out+`/all-${width}.xlsx`);assert.equal(XLSX.utils.sheet_to_json(allBook.Sheets[allBook.SheetNames[0]]).length,129);
@@ -45,7 +67,7 @@ test('WH-04 actual warehouse filters: fresh all, chips, URL Back, invalid scope 
   await p.goto(base+'?aliasFixture&stockWarehouse=A&stockQuery='+encodeURIComponent('رابط کوچک'));
   const search=p.getByLabel('جست‌وجوی موجودی',{exact:true});await search.waitFor();
   const connector=body.locator('tr').filter({hasText:'ES003'});await connector.waitFor();
-  const balance=async()=>Number((await connector.locator('td').nth(3).innerText()).replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٬,]/g,''));
+  const balance=async()=>Number((await connector.locator('td').nth(4).innerText()).replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٬,]/g,''));
   assert.equal(await balance(),1540,'alias search must include all matching stock by warehouse, catalog and unit');
   const aliasDownload=p.waitForEvent('download');await p.getByRole('button',{name:'خروجی Excel موجودی',exact:true}).click();await (await aliasDownload).saveAs(out+`/alias-${width}.xlsx`);
   const aliasBook=XLSX.readFile(out+`/alias-${width}.xlsx`);const aliasRows=XLSX.utils.sheet_to_json(aliasBook.Sheets[aliasBook.SheetNames[0]]);assert.equal(aliasRows.length,4);assert.equal(aliasRows.reduce((n,r)=>n+r['موجودی'],0),1540);assert.equal(new Set(aliasRows.map(r=>r['انبار'])).size,1);

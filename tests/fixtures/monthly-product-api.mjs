@@ -12,12 +12,8 @@ export function monthlyFixture({pre117=false}={}){
  // Same late runtime columns supplied by the host's auth bootstrap.
  for(const name of ['mobile','avatar_key'])if(!raw.prepare('PRAGMA table_info(factory_users)').all().some(c=>c.name===name))raw.exec(`ALTER TABLE factory_users ADD COLUMN ${name} TEXT NOT NULL DEFAULT ''`);
  raw.exec(`INSERT INTO factory_users(id,username,display_name,role_title,is_active) VALUES
- ('usr-milad-zamani','synthetic-owner','مالک آزمایشی','مدیر آزمون برنامه',1),('usr-abdoli','synthetic-planner','برنامه‌ریز آزمایشی','مسئول برنامه‌ریزی',1),('outsider','synthetic-other','کاربر آزمایشی','بدون دسترسی آزمون',1);
- -- JK4 uses explicit plan:monthly grants, never these synthetic account IDs.
- INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES
- ('SYN-PERM','مدیر آزمون برنامه','plan',1,1,1,1),('SYN-MONTH','مدیر آزمون برنامه','plan:monthly',1,1,1,1),
- ('SYN-ABD','مسئول برنامه‌ریزی','plan',1,0,0,0),('SYN-ABD-MONTH','مسئول برنامه‌ریزی','plan:monthly',1,0,0,0)
- ON CONFLICT(role_title,view_id) DO UPDATE SET can_view=excluded.can_view,can_record=excluded.can_record,can_edit=excluded.can_edit,can_approve=excluded.can_approve;
+ ('usr-milad-zamani','synthetic-owner','مالک آزمایشی','ممیز جامع سامانه',1),('usr-abdoli','synthetic-planner','برنامه‌ریز آزمایشی','مسئول برنامه‌ریزی',1),('outsider','synthetic-other','کاربر آزمایشی','نقش بدون دسترسی برنامه',1);
+ INSERT OR REPLACE INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES('SYN-OWNER-ADMIN','ممیز جامع سامانه','admin',1,1,1,1),('SYN-PERM','ممیز جامع سامانه','plan',1,1,1,1),('SYN-ABD','مسئول برنامه‌ریزی','plan',1,0,0,0);
  INSERT INTO app_sessions(id,user_id,expires_at) VALUES('SYN-owner','usr-milad-zamani','2099-01-01'),('SYN-abdoli','usr-abdoli','2099-01-01'),('SYN-other','outsider','2099-01-01');
  INSERT INTO products(id,code,name,is_active) VALUES('SYN-A','SYN-A','نام مشترک',1),('SYN-B','SYN-B','نام مشترک',1),('SYN-INACTIVE','SYN-INACTIVE','غیرفعال آزمایشی',0);
  INSERT INTO bom_revisions(id,product_id,revision_no) VALUES('SYN-RA','SYN-A',1),('SYN-RB','SYN-B',1);`);

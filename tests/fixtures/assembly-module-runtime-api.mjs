@@ -18,14 +18,13 @@ export function assemblyRuntimeFixture(){
  }
  for(const file of readdirSync(new URL('drizzle/',root)).filter(name=>/^\d{4}_.+\.sql$/.test(name)).sort())sql.exec(readFileSync(new URL('drizzle/'+file,root),'utf8'));
  for(const[name,type]of[['email',"TEXT NOT NULL DEFAULT ''"],['mobile',"TEXT NOT NULL DEFAULT ''"],['avatar_key',"TEXT NOT NULL DEFAULT ''"]])if(!sql.prepare('PRAGMA table_info(factory_users)').all().some(row=>row.name===name))sql.exec(`ALTER TABLE factory_users ADD COLUMN ${name} ${type}`);
- for(const[id,role]of[['usr-yazdan','سرپرست تولید'],['usr-milad-zamani','مدیر تولید'],['test-denied','نقش آزمون بدون دسترسی']]){
+ for(const[id,role]of[['usr-yazdan','سرپرست تولید'],['usr-milad-zamani','ممیز جامع سامانه'],['test-denied','نقش آزمون بدون دسترسی']]){
   sql.prepare('INSERT OR REPLACE INTO factory_users(id,username,display_name,role_title,is_active) VALUES(?,?,?,?,1)').run(id,id,'آزمون محلی',role);
   sql.prepare("INSERT INTO app_sessions(id,user_id,expires_at) VALUES(?,?,datetime('now','+1 day'))").run('test-session-'+id,id);
   for(const view of['module','master-definitions'])sql.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES(?,?,?,?,?,?,0) ON CONFLICT(role_title,view_id) DO UPDATE SET can_view=excluded.can_view,can_record=excluded.can_record,can_edit=excluded.can_edit').run('TEST-'+id+view,role,view,1,Number(id==='usr-yazdan'),Number(id==='usr-yazdan'));
  }
- // Reset fixtures need the current explicit owner/production-manager capabilities.
- // A legacy account ID and the title مدیر تولید alone no longer authorize reset.
- for(const view of ['admin','admin:system-owner','factory-manager'])sql.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES(?,?,?,?,0,0,0) ON CONFLICT(role_title,view_id) DO UPDATE SET can_view=excluded.can_view').run('TEST-reset-'+view,'مدیر تولید',view,1);
+ // JK4: the system owner is the audit role holding the protected owner scope on an admin root (production manager = owner + factory-manager scope).
+ for(const view of['admin','admin:system-owner','factory-manager'])sql.prepare('INSERT OR REPLACE INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES(?,?,?,1,1,1,1)').run('TEST-owner-'+view,'ممیز جامع سامانه',view);
  sql.exec("INSERT INTO warehouses(id,code,name) VALUES('TEST-AM','WH-ASSEMBLY','مونتاژ آزمون')");
  sql.exec("INSERT INTO personnel(id,personnel_no,full_name,is_active) VALUES('TEST-PERSON','TEST-PERSON','اپراتور آزمون',1); INSERT OR IGNORE INTO work_shifts(id,code,name,start_time,end_time,is_active) VALUES('TEST-SHIFT','1','شیفت آزمون','08:00','16:00',1)");
  for(const[id,name,family]of[['TEST-STP','استپلر 60P','استپلر'],['TEST-TRO','تروکار 12','تروکار'],['TEST-CLIPS','کلیپس L','کلیپس']])sql.prepare('INSERT INTO products(id,code,name,family,is_active) VALUES(?,?,?,?,1)').run(id,id,name,family);

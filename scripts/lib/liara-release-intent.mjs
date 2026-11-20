@@ -198,7 +198,7 @@ async function preserve0250({intent,id,receipts,database,applyMigrations,directo
   const again=await verifyRuntime(intent,{directory,environment});if(!again.matched)fail('RUNTIME');
   postconditions(database);
   database.exec('COMMIT');active=false;return {...result,preservingRows:true};
- }catch(error){if(active)try{database.exec('ROLLBACK');}catch{}throw error;}
+ }catch(error){if(active)try{database.exec('ROLLBACK');}catch{ /* best-effort: failure is intentionally ignored */ }throw error;}
  finally{reference?.close();}
 }
 async function finalize025Release({intent,id,database,applyMigrations,backup=intent.backup,directory='/app',receipts='/app/data/maintenance/release-receipts',environment=process.env}){
@@ -271,24 +271,25 @@ export async function finalizeRelease({intent,id,database,applyMigrations,backup
 export function build0250FinalizerModule(){
  return "import fs from 'node:fs/promises';import path from 'node:path';import {createHash} from 'node:crypto';\nconst digestText="+digestText.toString()+';\n'+[validateBackup,verifyRuntime,clone025Production,clone025Database,preserve0250,finalize025Release].map(f=>f.toString()).join('\n')+'\nexport {finalize025Release as finalizeRelease};\n';
 }
-function remoteLibrary(functions=[validateBackup,validateIntent,loadIntent,verifyRuntime,finalizeRelease],version){
+function remoteLibrary(functions=[validateBackup,validateIntent,loadIntent,verifyRuntime,finalizeRelease],version,historical){
  const migrationIds="releasePaths.filter(p=>p.startsWith('release-migrations/')).map(p=>p.slice(19,-4).replaceAll('_','-'))";
  // Share the verified filename metadata on the wire. Refuse serialization if a
  // future migration breaks the current exact id/filename correspondence.
- if(JSON.stringify(releasePaths.filter(p=>p.startsWith('release-migrations/')).map(p=>p.slice(19,-4).replaceAll('_','-')))!==JSON.stringify(requiredMigrations))throw Error('SERIALIZED_MIGRATIONS');
+ if(!historical&&JSON.stringify(releasePaths.filter(p=>p.startsWith('release-migrations/')).map(p=>p.slice(19,-4).replaceAll('_','-')))!==JSON.stringify(requiredMigrations))throw Error('SERIALIZED_MIGRATIONS');
  const contract=version?`const pinnedVersion=${JSON.stringify(version)};function intentContract(version){if(version!==pinnedVersion)throw Error('INTENT_IDENTITY');return {paths:releasePaths,migrations:requiredMigrations};}`:`const historical0240=${JSON.stringify(historical0240)},historical0250=${JSON.stringify(historical0250)};${intentContract.toString()}`;
  functions=[validateApiV1Backup,...functions.filter(fn=>fn!==validateApiV1Backup)];
  const require=createRequire(import.meta.url),esbuild=require(require.resolve('esbuild',{paths:[path.dirname(require.resolve('wrangler/package.json'))]}));
  const names=functions.map(f=>f.name),body=functions.map(f=>f===finalizeRelease?f.toString().replace("if(intent.version==='0.25.0')return finalize025Release({intent,id,database,applyMigrations,backup,directory,receipts,environment});",''):f.toString()).join('\n');
  const compact=esbuild.transformSync('const Bpa0250=(()=>{'+body+'\nreturn {'+names.join(',')+'};})()',{minify:true,target:'node22'}).code;
- return `const fs=require('node:fs/promises'),path=require('node:path'),{createHash}=require('node:crypto');const releasePaths=${JSON.stringify(releasePaths)},requiredMigrations=${migrationIds},intentDirectory=${JSON.stringify(intentDirectory)};const digestText=${digestText.toString()},reviewedReleaseVersion=${reviewedReleaseVersion.toString()};${contract}${compact};const {${names.join(',')}}=Bpa0250;`;
+ return `const fs=require('node:fs/promises'),path=require('node:path'),{createHash}=require('node:crypto');const releasePaths=${JSON.stringify(historical?historical.paths:releasePaths)},requiredMigrations=${historical?JSON.stringify(historical.migrations):migrationIds},intentDirectory=${JSON.stringify(intentDirectory)};const digestText=${digestText.toString()},reviewedReleaseVersion=${reviewedReleaseVersion.toString()};${contract}${compact};const {${names.join(',')}}=Bpa0250;`;
 }
-function privateScript(body,functions,version){return `(async()=>{${remoteLibrary(functions,version)}if(process.env.BPA_ENVIRONMENT!=='liara-production'||process.env.BPA_PRODUCTION_ENABLED!=='0')return console.log('BPA_RELEASE_RESULT '+JSON.stringify({matched:false,reason:'maintenance-environment'}));if(process.getuid()===0){process.setgroups([]);process.setgid(1000);process.setuid(1000);}${body}})().catch(()=>{console.log('BPA_RELEASE_RESULT '+JSON.stringify({matched:false,reason:'intent-or-operation-failed'}));process.exitCode=1;});`;}
+function privateScript(body,functions,version,historical){return `(async()=>{${remoteLibrary(functions,version,historical)}if(process.env.BPA_ENVIRONMENT!=='liara-production'||process.env.BPA_PRODUCTION_ENABLED!=='0')return console.log('BPA_RELEASE_RESULT '+JSON.stringify({matched:false,reason:'maintenance-environment'}));if(process.getuid()===0){process.setgroups([]);process.setgid(1000);process.setuid(1000);}${body}})().catch(()=>{console.log('BPA_RELEASE_RESULT '+JSON.stringify({matched:false,reason:'intent-or-operation-failed'}));process.exitCode=1;});`;}
 // Persistence validates the same complete intent/backup contract, but never runs
 // runtime verification or finalization. Omit only those unused serialized helpers
 // so added migration hashes cannot overflow the unchanged authenticated budget.
 export function persistIntentScript(prepared){
- const script=privateScript(`const result=await persistIntent(intentDirectory,${JSON.stringify({id:prepared.id,text:prepared.text})});console.log('BPA_RELEASE_RESULT '+JSON.stringify(result));`,[validateBackup,validateIntent,persistIntent],prepared.intent.version==='0.25.1'?'0.25.1':undefined);
+ const version=prepared.intent?.version??(()=>{try{return JSON.parse(prepared.text)?.version;}catch{return undefined;}})();
+ const script=privateScript(`const result=await persistIntent(intentDirectory,${JSON.stringify({id:prepared.id,text:prepared.text})});console.log('BPA_RELEASE_RESULT '+JSON.stringify(result));`,[validateBackup,validateIntent,persistIntent],version==='0.25.1'?'0.25.1':undefined,version==='0.25.1'?undefined:intentContract(version));
  const require=createRequire(import.meta.url),esbuild=require(require.resolve('esbuild',{paths:[path.dirname(require.resolve('wrangler/package.json'))]}));
  // Compact the complete wire operation with the standard build tool. Intent
  // string contents and every validator remain intact; the7000-byte gate stays.
@@ -298,11 +299,11 @@ export function verifyIntentScript(id){if(!/^[a-f0-9]{64}$/.test(id))throw Error
 export function finalizeIntentScript(id,{resumeBackup,version}={}){
  if(!/^[a-f0-9]{64}$/.test(id))throw Error('INTENT_DIGEST');
  if(resumeBackup){if(version==='0.25.1')validateApiV1Backup(resumeBackup);else validateBackup(resumeBackup);}
- if(version!==undefined&&!['0.25.0','0.25.1'].includes(version))throw Error('FINALIZER_VERSION');
- const modern=['0.25.0','0.25.1'].includes(version);
+ if(version!==undefined&&!['0.23.1','0.24.0','0.25.0','0.25.1'].includes(version))throw Error('FINALIZER_VERSION');
+ const modern=['0.25.0','0.25.1'].includes(version),legacyPinned=['0.23.1','0.24.0'].includes(version);
  return privateScript(`const id=${JSON.stringify(id)},intent=await loadIntent(intentDirectory,id),match=await verifyRuntime(intent);if(!match.matched)return console.log('BPA_RELEASE_RESULT '+JSON.stringify(match));
- if(${modern?"intent.version!=="+JSON.stringify(version):"['0.25.0','0.25.1'].includes(intent.version)"})throw Error('FINALIZER_VERSION');
+ if(${modern||legacyPinned?"intent.version!=="+JSON.stringify(version):"['0.25.0','0.25.1'].includes(intent.version)"})throw Error('FINALIZER_VERSION');
  ${modern?"const {finalizeRelease}=await import('/app/release-"+(version==='0.25.1'?'0251':'0250')+"-finalizer.mjs');":''}
  const {SqliteBinding}=await import('/app/sqlite.mjs'),{applyPublisherReleaseMigrations}=await import('/app/release-migrations.mjs'),db=new SqliteBinding('/app/data/runtime/erp.sqlite');
- try{const result=await finalizeRelease({intent,id,database:db.database,applyMigrations:applyPublisherReleaseMigrations${resumeBackup?',backup:'+JSON.stringify(resumeBackup):''}});console.log('BPA_RELEASE_RESULT '+JSON.stringify(result));}finally{db.close();}`,modern?[validateBackup,validateIntent,loadIntent,verifyRuntime]:undefined);
+ try{const result=await finalizeRelease({intent,id,database:db.database,applyMigrations:applyPublisherReleaseMigrations${resumeBackup?',backup:'+JSON.stringify(resumeBackup):''}});console.log('BPA_RELEASE_RESULT '+JSON.stringify(result));}finally{db.close();}`,modern?[validateBackup,validateIntent,loadIntent,verifyRuntime]:undefined,undefined,legacyPinned?intentContract(version):undefined);
 }

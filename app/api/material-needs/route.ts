@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
 import {purchaseReadScope} from '../../../db/purchase-access';
 import {decoratePurchaseSupply} from '../../lib/purchase-shortage-source.mjs';
 import {canReadMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";

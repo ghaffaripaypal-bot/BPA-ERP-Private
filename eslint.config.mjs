@@ -13,6 +13,7 @@ const eslintConfig = defineConfig([
     "dist/**",
     "out/**",
     "build/**",
+    "output/**",
     ".site-package-*/**",
     ".wrangler/tmp/**",
     ".wrangler-upload-fixed/**",
@@ -43,6 +44,36 @@ const eslintConfig = defineConfig([
       "react-hooks/set-state-in-effect": "off",
       // React Compiler در این پروژه فعال نیست و این قانون برای memoهای دستی فعلی اخطار کاذب می‌دهد.
       "react-hooks/preserve-manual-memoization": "off",
+      // Project convention: a leading underscore marks an intentionally unused binding; rest siblings exist only to omit keys.
+      "@typescript-eslint/no-unused-vars": ["error", {
+        argsIgnorePattern: "^_",
+        varsIgnorePattern: "^_",
+        caughtErrorsIgnorePattern: "^_",
+        destructuredArrayIgnorePattern: "^_",
+        ignoreRestSiblings: true,
+      }],
+    },
+  },
+  {
+    // These project components render a native <input>; nesting them inside <label> labels the control.
+    rules: {
+      "jsx-a11y/label-has-associated-control": ["error", {
+        controlComponents: ["NumericInput", "IntegerInput", "Time24Picker", "DatePicker", "JalaliDatePicker", "PersonnelIban"],
+        depth: 4,
+      }],
+    },
+  },
+  {
+    // Test harnesses and helpers are never shipped; they intentionally use loose fixture typing and
+    // simulate hook/ref/global behavior that the application rules would flag.
+    files: ["tests/fixtures/**", "tests/helpers/**"],
+    rules: {
+      "@typescript-eslint/no-explicit-any": "off",
+      "react/prop-types": "off",
+      "react-hooks/refs": "off",
+      "react-hooks/immutability": "off",
+      "react-hooks/globals": "off",
+      "react-hooks/purity": "off",
     },
   },
 ]);

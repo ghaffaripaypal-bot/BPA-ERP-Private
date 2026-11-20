@@ -9,6 +9,7 @@ import ts from 'typescript';
 import {SqliteBinding} from '../deployment/node-host/sqlite.mjs';
 import * as monthly from '../app/lib/monthly-plan-policy.mjs';
 import * as access from '../app/lib/access-policy.mjs';
+import * as systemAccess from '../app/lib/system-access.mjs';import * as jk4Names from '../app/lib/jk4-access-names.mjs';
 import * as role from '../app/lib/role-policy.mjs';
 import * as qa from '../app/lib/qa-role.mjs';
 import * as injection from '../app/lib/injection-workflow-policy.mjs';
@@ -31,14 +32,14 @@ async function fixture({id='target',roleTitle='ordinary',finance=false,override=
  if(override)sql.prepare('INSERT INTO user_permission_overrides VALUES(?,?,?,?,?,?)').run(id,'finance',0,0,0,0);
  const audit=[]; const imported=[];
  const observedCrypto={...crypto,getRandomValues:crypto.getRandomValues.bind(crypto),randomUUID:crypto.randomUUID.bind(crypto),subtle:{digest:crypto.subtle.digest.bind(crypto.subtle),deriveBits:crypto.subtle.deriveBits.bind(crypto.subtle),importKey(...args){imported.push(new TextDecoder().decode(args[1]));return crypto.subtle.importKey(...args);}}};
- const mocks={'../app/lib/monthly-plan-policy.mjs':monthly,'../app/lib/access-policy.mjs':access,'../app/lib/role-policy.mjs':role,'../app/lib/qa-role.mjs':qa,'../app/lib/injection-workflow-policy.mjs':injection,'../app/lib/password-policy.mjs':policy,'./runtime-schema':{getRuntimeD1:()=>binding},'./audit':{writeAudit:async(_user,event)=>audit.push(event)}};
+ const mocks={'../app/lib/monthly-plan-policy.mjs':monthly,'../app/lib/access-policy.mjs':access,'../app/lib/system-access.mjs':systemAccess,'../app/lib/jk4-access-names.mjs':jk4Names,'../app/lib/role-policy.mjs':role,'../app/lib/qa-role.mjs':qa,'../app/lib/injection-workflow-policy.mjs':injection,'../app/lib/password-policy.mjs':policy,'./runtime-schema':{getRuntimeD1:()=>binding},'./audit':{writeAudit:async(_user,event)=>audit.push(event)}};
  mocks['./access-operations.mjs']=base14OperationStore;mocks['../app/lib/access-operations.mjs']=base14OperationHttp;
  mocks['./session-management.mjs']=await import('../db/session-management.mjs');
- const module={exports:{}};vm.runInNewContext(ts.transpileModule(await readFile(new URL('../db/auth.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{module,exports:module.exports,require:key=>{if(key==='./access-operations.mjs')return base14OperationStore;if(key==='../app/lib/access-operations.mjs')return base14OperationHttp;if(key==='./api-v1-auth')return loadApiV1Auth(mocks['./runtime-schema']);assert.ok(key in mocks,key);return mocks[key];},crypto:observedCrypto,TextEncoder,Uint8Array,Date,Error});
+ const mod={exports:{}};vm.runInNewContext(ts.transpileModule(await readFile(new URL('../db/auth.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{module:mod,exports:mod.exports,require:key=>{if(key==='./access-operations.mjs')return base14OperationStore;if(key==='../app/lib/access-operations.mjs')return base14OperationHttp;if(key==='./api-v1-auth')return loadApiV1Auth(mocks['./runtime-schema']);assert.ok(key in mocks,key);return mocks[key];},crypto:observedCrypto,TextEncoder,Uint8Array,Date,Error});
  const user=()=>sql.prepare('SELECT id,username,display_name as displayName,role_title as roleTitle,email,mobile,must_change_pin as mustChangePin FROM factory_users WHERE id=?').get(id);
  const manager={id:'synthetic-admin',roleTitle:'admin',accessResolved:true,permissions:[{viewId:'admin',canView:1,canEdit:1}]};
  const snapshot=()=>JSON.stringify(sql.prepare('SELECT * FROM factory_users ORDER BY id').all());
- return {sql,auth:module.exports,user,manager,old,audit,imported,snapshot,close:()=>sql.close()};
+ return {sql,auth:mod.exports,user,manager,old,audit,imported,snapshot,close:()=>sql.close()};
 }
 function weak(min){return error=>{assert.equal(error.message,'WEAK_PASSWORD');assert.equal(error.passwordPolicy.minLength,min);assert.equal(error.passwordPolicy.code,'WEAK_PASSWORD');return true;};}
 test('admin create rejects weak before credential hash/write/audit; accepts exact six',async()=>{const f=await fixture();try{const p={username:'new.synthetic',displayName:'New',roleTitle:'ordinary',newPin:'abcde'};const before=f.snapshot();await assert.rejects(f.auth.adminSaveUser(f.manager,p),weak(6));assert.equal(f.snapshot(),before);assert.equal(f.imported.length,0);assert.equal(f.audit.length,0);await f.auth.adminSaveUser(f.manager,{...p,newPin:ordinary});assert.equal(f.sql.prepare('SELECT must_change_pin FROM factory_users WHERE username=?').get(p.username).must_change_pin,0);}finally{f.close();}});

@@ -7,9 +7,8 @@ import { getRuntimeD1 } from "./runtime-schema";
 import {sessionRequestMetadata} from './session-management.mjs';
 import { writeAudit } from "./audit";
 import { roleAllowsView } from "../app/lib/role-policy.mjs";
-import { isQaOwner, QA_ROLE_TITLE } from "../app/lib/qa-role.mjs";
 import { isFactoryManager, isSystemOwner, isProductionManager, isProductionPlanner } from "../app/lib/system-access.mjs";
-import { systemOwnerScope, factoryManagerScope } from "../app/lib/jk4-access-names.mjs";
+import { systemOwnerScope } from "../app/lib/jk4-access-names.mjs";
 import { apiReadScopeViews, isApiReadScope } from "./api-v1-auth";
 
 export type AuthUser = {

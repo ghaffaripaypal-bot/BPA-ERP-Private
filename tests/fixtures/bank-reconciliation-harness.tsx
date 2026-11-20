@@ -1,4 +1,3 @@
-import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {BankReconciliationPanel} from '../../app/components/BankReconciliation';
 import '../../app/globals.css';

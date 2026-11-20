@@ -61,3 +61,12 @@ test('public text assets negotiate gzip without changing decoded content, HEAD, 
  const updated=source+'/* updated public bytes */';await fs.writeFile(path.join(directory,name.slice(1)),updated);const future=new Date(Date.now()+2000);await fs.utimes(path.join(directory,name.slice(1)),future,future);
  const refreshed=await fetch(base+name,{headers:{'Accept-Encoding':'gzip'}});assert.equal(await refreshed.text(),updated,'compressed cache invalidates after a changed artifact');
 });
+
+test('public static files get exact image and font content types, not octet-stream',async t=>{
+ const directory=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-mime-'));t.after(()=>fs.rm(directory,{recursive:true,force:true}));
+ const files={'a.webp':'image/webp','b.avif':'image/avif','c.jpg':'image/jpeg','d.jpeg':'image/jpeg','e.gif':'image/gif','f.woff2':'font/woff2','g.woff':'font/woff','h.ttf':'font/ttf','i.svg':'image/svg+xml','j.png':'image/png','K.WEBP':'image/webp','l.unknownext':'application/octet-stream'};
+ for(const name of Object.keys(files))await fs.writeFile(path.join(directory,name),Buffer.alloc(64,7));
+ const server=createHost({routes:{},publicDirectory:directory,origin:'http://localhost',environment:'liara-production'});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const base='http://127.0.0.1:'+server.address().port;
+ for(const [name,type] of Object.entries(files)){const response=await fetch(base+'/'+name);assert.equal(response.status,200,name);assert.equal(response.headers.get('content-type'),type,name);await response.arrayBuffer();}
+});

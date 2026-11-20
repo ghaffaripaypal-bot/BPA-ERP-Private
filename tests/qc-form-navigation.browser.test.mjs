@@ -15,7 +15,7 @@ async function eventually(read){
 }
 function connect(url){
   const socket=new WebSocket(url),pending=new Map();let sequence=0;
-  socket.addEventListener('message',event=>{const message=JSON.parse(event.data),request=pending.get(message.id);if(message.method==='Runtime.exceptionThrown')console.error(message.params.exceptionDetails.exception?.description);if(!request)return;pending.delete(message.id);message.error?request.reject(Error(message.error.message)):request.resolve(message.result);});
+  socket.addEventListener('message',event=>{const message=JSON.parse(event.data),request=pending.get(message.id);if(message.method==='Runtime.exceptionThrown')console.error(message.params.exceptionDetails.exception?.description);if(!request)return;pending.delete(message.id);if(message.error)request.reject(Error(message.error.message));else request.resolve(message.result);});
   return {ready:new Promise((resolve,reject)=>{socket.addEventListener('open',resolve,{once:true});socket.addEventListener('error',reject,{once:true});}),send(method,params={}){return new Promise((resolve,reject)=>{const id=++sequence;pending.set(id,{resolve,reject});socket.send(JSON.stringify({id,method,params}));});},close(){socket.close();}};
 }
 async function evaluate(client,expression){const result=await client.send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(result.exceptionDetails)throw Error(result.exceptionDetails.exception?.description||'Browser evaluation failed');return result.result.value;}

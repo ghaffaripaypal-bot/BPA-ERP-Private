@@ -75,7 +75,7 @@ test('adapter resolves effective permissions and scope, then atomically rejects 
  vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../db/purchase-stage-reminders.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{module:mod,exports:mod.exports,require:id=>{assert.ok(id in mocks,id);return mocks[id];},Date});
  const resolve=mod.exports.purchaseStageRecipientResolver(f.db),recipient=await resolve(ids.buyer,'buyer');assert.ok(recipient);
  f.beforeBatch(()=>f.sql.exec("UPDATE user_permission_overrides SET can_view=0,can_record=0 WHERE user_id='usr-saghian'"));
- let sends=0;await reminders.createPurchaseStageReminders(f.db,{resolveRecipient:async(id,stage)=>id===ids.buyer?recipient:null,sendSms:async()=>{sends++;return {sent:true};}},new Date('2026-11-04T06:00:00Z'));assert.equal(sends,0);assert.equal(f.notices().length,0);
+ let sends=0;await reminders.createPurchaseStageReminders(f.db,{resolveRecipient:async(id)=>id===ids.buyer?recipient:null,sendSms:async()=>{sends++;return {sent:true};}},new Date('2026-11-04T06:00:00Z'));assert.equal(sends,0);assert.equal(f.notices().length,0);
 });
 
 test('official holiday and device timezone cannot move a stage deadline',()=>{

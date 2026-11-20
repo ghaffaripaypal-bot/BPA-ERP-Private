@@ -41,6 +41,13 @@ Treat repository files and current live evidence as authoritative. Memory and ol
 - For every commit, include its actual short hash in the report to Milad and record the full commit hash and evidence in the related Beads issue.
 - Report separately: local code state, automated tests, deployment state, and live verification state.
 
+## مرجع Git و مسیر انتشار
+
+- `master` تنها مرجع پروژه است. پوشهٔ `C:\Users\milad\Documents\BPA ERP` آینهٔ `master` است و محل کدنویسی مستقیم نیست.
+- هر کار اجرایی در worktree جدا با شاخهٔ `codex/...` انجام شود. پیش از انتشار، آخرین `master` را با merge یا rebase بگیرد، تست شود و سپس در `master` ادغام شود. worktree ادغام‌شده پس از حفظ خروجی‌های یکتا و بررسی وضعیت پاک حذف شود.
+- انتشار Production فقط با مجوز، از checkout تمیز شاخهٔ `master` و از مسیر `pnpm run deploy:production` انجام شود. افزایش نسخه فقط روی `master` و درست پیش از انتشار انجام شود. نسخه باید از نسخهٔ فعال سایت جدیدتر باشد. بررسی شاخه، پاکی، همگامی با GitHub و نسخهٔ فعال را دور نزنید.
+- پیش از انتشار commit نسخهٔ آماده روی `master` با GitHub همگام شود. بعد از موفقیت، commit دقیق منتشرشده و شواهد آن را ثبت کنید، روی همان commit تگ `vX.Y.Z` بزنید، `master` و تگ را به GitHub بفرستید و پوشهٔ اصلی را با `git pull --ff-only` به‌روز کنید. [روال عملیاتی](docs/operations/development-and-deployment.md)
+
 ## Deployment boundary
 
 Deployment, production-data mutation, backup restore, operational reset, SMS sending, and credential rotation are distinct actions. Perform them only when the request includes that action and follow `docs/operations/development-and-deployment.md`.

@@ -30,7 +30,7 @@ test('FIN17 fixed all-person writers search name and Persian code without choosi
   await select.selectOption('TEAM');await search.fill('۰۰۱۲۳');
   assert.equal(await select.inputValue(),'TEAM');assert.equal(await form.locator('input[name=notes]').inputValue(),'پیش‌نویس محفوظ');
   assert.ok((await select.innerText()).includes('00123 · شخص خود'));assert.equal(await select.locator('option[value=INACTIVE]').count(),0);
-  await form.getByRole('button',{name:'ثبت مرخصی',exact:true}).click();await page.waitForFunction(()=>window.__leaveWrites.length===1);
+  await form.getByRole('button',{name:'ارسال درخواست مرخصی',exact:true}).click();await page.waitForFunction(()=>window.__leaveWrites.length===1);
   const payload=await page.evaluate(()=>window.__leaveWrites[0]);assert.equal(payload.personnelId,'TEAM');assert.equal(payload.notes,'پیش‌نویس محفوظ');assert.equal(await select.inputValue(),'');
   const history=page.locator('.payroll-leave-history');if(width===390)await history.locator('tbody tr').filter({hasText:'شخص بایگانی'}).getByRole('button',{name:'نمایش جزئیات'}).click();
   await history.getByRole('button',{name:/ویرایش مرخصی شخص بایگانی/}).click();assert.equal(await select.inputValue(),'INACTIVE');
@@ -41,7 +41,7 @@ test('FIN17 fixed all-person writers search name and Persian code without choosi
 test('FIN17 edit-only permission enables own historical edit without exposing new registration',{timeout:60000},async()=>{
  const browser=await chromium.launch({headless:true,channel:process.env.BPA_BROWSER_CHANNEL||'msedge'});
  try{const page=await browser.newPage();await page.goto(base+'?actor=editonly');const form=page.locator('#payroll-leave-form');await form.waitFor();
-  assert.notEqual(await form.locator('fieldset').getAttribute('disabled'),null);assert.equal(await form.getByRole('button',{name:'ثبت مرخصی',exact:true}).count(),0);
+  assert.notEqual(await form.locator('fieldset').getAttribute('disabled'),null);assert.equal(await form.getByRole('button',{name:'ارسال درخواست مرخصی',exact:true}).count(),0);
   await page.getByRole('button',{name:/ویرایش مرخصی شخص خود/}).click();assert.equal(await form.locator('fieldset').getAttribute('disabled'),null);
   await form.locator('input[name=notes]').fill('اصلاح با مجوز قبلی');await form.getByRole('button',{name:'ذخیره ویرایش',exact:true}).click();await page.waitForFunction(()=>window.__leaveWrites.length===1);
   assert.equal((await page.evaluate(()=>window.__leaveWrites[0])).action,'update-leave');

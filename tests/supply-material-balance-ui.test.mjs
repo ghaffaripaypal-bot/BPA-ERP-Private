@@ -6,10 +6,10 @@ import ts from 'typescript';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 const file=new URL('../app/components/SupplyMaterialBalance.tsx',import.meta.url);
-const module={exports:{}};
-new Function('require','module','exports',ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText)(createRequire(file),module,module.exports);
+const mod={exports:{}};
+new Function('require','module','exports',ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText)(createRequire(file),mod,mod.exports);
 const row={unit:'عدد',required:100,moduleOffset:20,rawRequired:80,allocated:50,shortage:30,purchaseUncoveredQuantity:20,openPurchases:[{requestId:'SYN-P',requestNo:'BUY-TEST'}]};
-const render=(component,overrides={},completeStockScope=true)=>renderToStaticMarkup(React.createElement(module.exports[component],{row:{...row,...overrides},completeStockScope}));
+const render=(component,overrides={},completeStockScope=true)=>renderToStaticMarkup(React.createElement(mod.exports[component],{row:{...row,...overrides},completeStockScope}));
 test('physical shortage and open purchase remainder have independent labeled amounts and units',()=>{
  const balance=render('SupplyMaterialBalance'),purchase=render('SupplyPurchaseBalance');
  assert.match(balance,/کسری فیزیکی<\/dt><dd>۳۰ عدد/);

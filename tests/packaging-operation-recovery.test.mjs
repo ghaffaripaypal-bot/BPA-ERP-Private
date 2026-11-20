@@ -10,7 +10,7 @@ const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.
 for(const [scope,warehouseId] of [['packaging:receive','WH-PACK'],['packaging:carton:receive-carton','WH-FP'],['packaging:carton:complete-carton','WH-FP']])test(scope+' recovery checks live custody and queries only the acting user',async()=>{
  const actor={id:warehouseId==='WH-FP'?'usr-ghavamzadeh':'delegated-operator'},operations=[];
  let assigned=false,record=true;
- const module={exports:{}};
+ const mod={exports:{}};
  const mocks={
   '../../../db':{getD1:()=>({})},
   '../../../db/auth':{
@@ -30,10 +30,10 @@ for(const [scope,warehouseId] of [['packaging:receive','WH-PACK'],['packaging:ca
    cancelOperation:async(_db,id)=>{operations.push(['cancel',id]);return {status:'cancelled'};},
   },
  };
- vm.runInNewContext(compiled,{module,exports:module.exports,require:id=>{assert.ok(id in mocks,id);return mocks[id];},Request,Response,URL,Object,Error});
+ vm.runInNewContext(compiled,{module:mod,exports:mod.exports,require:id=>{assert.ok(id in mocks,id);return mocks[id];},Request,Response,URL,Object,Error});
  const fields={scope,requestKey:'fixture-operation-1',payloadHash:'a'.repeat(64),userId:'someone-else'};
- const url='http://localhost/api/operation-requests',get=()=>module.exports.GET(new Request(url+'?'+new URLSearchParams(fields)));
- const cancel=()=>module.exports.POST(new Request(url,{method:'POST',body:JSON.stringify(fields)}));
+ const url='http://localhost/api/operation-requests',get=()=>mod.exports.GET(new Request(url+'?'+new URLSearchParams(fields)));
+ const cancel=()=>mod.exports.POST(new Request(url,{method:'POST',body:JSON.stringify(fields)}));
  assert.equal((await get()).status,403);assert.deepEqual(operations,[]);
  assigned=true;record=false;assert.equal((await get()).status,403);assert.deepEqual(operations,[]);
  record=true;assert.equal((await get()).status,200);assert.equal((await cancel()).status,200);

@@ -40,7 +40,10 @@ function fixture({without102 = false} = {}) {
   db = binding.database;
   for (const file of readdirSync(new URL('drizzle/', root)).filter(file => /^\d{4}_.+\.sql$/.test(file)).sort()) {
     if (without102 && file.startsWith('0102_')) continue;
-    db.exec(readFileSync(new URL('drizzle/' + file, root), 'utf8'));
+    const sqlText = readFileSync(new URL('drizzle/' + file, root), 'utf8');
+    // Later migrations (0106, 0112, 0131...) extend the receipt tables; a cold database without 0102 cannot have them either.
+    if (without102 && /purchase_receipt_lines|purchase_receipt/.test(sqlText)) continue;
+    db.exec(sqlText);
   }
   db.exec("" +
     "INSERT INTO warehouses(id,code,name) VALUES('W','W','synthetic warehouse');" +
