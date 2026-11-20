@@ -1294,7 +1294,7 @@ test('purchase notification target loads an older authorized request without the
  const exact=(await(await api.GET(new Request(`http://localhost/api/purchase-requests?requestId=${encodeURIComponent(oldId)}`))).json()).requests;
  assert.equal(exact.length,1);
  assert.equal(exact[0].id,oldId);
- db.prepare("INSERT INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view) VALUES(?,?,?,?,?,'purchase')").run('NOTICE-OLD',`purchase-approve-${oldId}-${user.id}`,user.id,'تأیید درخواست خرید','درخواست قدیمی');
+ db.prepare("INSERT OR REPLACE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view) VALUES(?,?,?,?,?,'purchase')").run('NOTICE-OLD',`purchase-approve-${oldId}-${user.id}`,user.id,'تأیید درخواست خرید','درخواست قدیمی');
  const notificationApi=await route('notifications');
  const notices=(await(await notificationApi.GET(new Request('http://localhost/api/notifications'))).json()).notifications;
  assert.equal(notices.find(notice=>notice.id==='NOTICE-OLD')?.targetRecordId,oldId);
