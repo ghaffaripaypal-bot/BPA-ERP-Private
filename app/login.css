@@ -63,7 +63,7 @@
 .lg .lg-btn,.lg .sms-login-panel .secondary,.lg .second-factor-prompt .login-button{appearance:none;inline-size:100%;border:0;border-radius:8px;min-block-size:52px;padding:0 16px;font-size:16px;font-weight:700;cursor:pointer;background:var(--lg-teal-600);color:#fff;display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:0 1px 0 rgba(255,255,255,.15) inset,0 6px 16px -8px rgba(22,115,134,.7);transition:background-color .15s,transform .1s;touch-action:manipulation}
 .lg .lg-btn:hover:not(:disabled),.lg .sms-login-panel .secondary:hover:not(:disabled),.lg .second-factor-prompt .login-button:hover:not(:disabled){background:var(--lg-teal-700);color:#fff}
 .lg .lg-btn:active:not(:disabled),.lg .sms-login-panel .secondary:active:not(:disabled),.lg .second-factor-prompt .login-button:active:not(:disabled){transform:translateY(1px)}
-.lg .lg-btn:disabled,.lg .sms-login-panel .secondary:disabled,.lg .second-factor-prompt .login-button:disabled{cursor:not-allowed;background:#9fb4bb;color:#fff;box-shadow:none;opacity:1}
+.lg .lg-btn:disabled,.lg .sms-login-panel .secondary:disabled,.lg .second-factor-prompt .login-button:disabled{cursor:not-allowed;background:var(--lg-teal-600);color:#fff;box-shadow:none;opacity:.55}
 .lg .lg-btn:focus-visible,.lg .sms-login-panel button:focus-visible,.lg .second-factor-prompt button:focus-visible{outline-color:var(--lg-navy-900);outline-offset:3px}
 
 /* SMS panel (SmsLogin component) */

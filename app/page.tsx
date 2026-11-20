@@ -604,7 +604,7 @@ export function Login({
   return (
     <div className="lg" dir="rtl">
       <a className="lg-skip" href="#login-form">پرش به فرم ورود</a>
-      <main className="lg-auth" id="main">
+      <main className="lg-auth" id="main" aria-label="ورود امن کارکنان BPA">
         <div className="lg-main">
           <div className="login-card lg-card">
             <h1 className="lg-title">خوش آمدید</h1>
@@ -679,7 +679,7 @@ export function Login({
           )}
           {recoveryOpen &&
             (recoveryStep === "request" ? (
-              <form className="lg-recovery" onSubmit={requestRecovery}>
+              <form className="login-recovery lg-recovery" onSubmit={requestRecovery}>
                 <p>
                   نام کاربری و شماره موبایل ثبت‌شده را وارد کنید تا کد بازیابی
                   برای همان شماره پیامک شود.
@@ -722,7 +722,7 @@ export function Login({
               </form>
             ) : (
               <form
-                className="lg-recovery"
+                className="login-recovery lg-recovery"
                 onSubmit={async (event) => {
                   event.preventDefault();
                   if (recoveryNewPin !== recoveryConfirmPin) {
