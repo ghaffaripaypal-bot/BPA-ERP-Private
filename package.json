@@ -14,7 +14,7 @@
     "test:unit": "node scripts/test-unit.mjs",
     "test:browser": "node scripts/test-browser.mjs",
     "test:node-host": "node scripts/test-unit.mjs --node-host-only",
-    "verify:release": "pnpm run typecheck && pnpm run test:unit && pnpm run build",
+    "verify:release": "pnpm run typecheck && pnpm run build && pnpm run test:unit",
     "deploy:production": "powershell.exe -NoProfile -File scripts/deploy-liara-current.ps1",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "db:generate": "drizzle-kit generate",
