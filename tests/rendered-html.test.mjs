@@ -1,4 +1,4 @@
-﻿import {assertActionDialogIntegerField} from './helpers/action-dialog-assertions.mjs';
+import {assertActionDialogIntegerField} from './helpers/action-dialog-assertions.mjs';
 import {safeBomAmount} from '../app/lib/bom-amount.mjs';
 import {qcReceiptAllowedSql} from '../app/lib/qc-receipt-policy.mjs';
 import {assertBomRowActionLabels,assertBomNewLineWorkflow} from './helpers/bom-workspace-assertions.mjs';

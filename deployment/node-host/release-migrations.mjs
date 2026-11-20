@@ -54,6 +54,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0134-injection-weight-standards',file:'0134_injection_weight_standards.sql',mode:'publisher'},
  {id:'0136-warehouse-stock-locations',file:'0136_warehouse_stock_locations.sql',mode:'additive',atomicGroup:'0420-operational-metadata'},
  {id:'0137-two-stage-leave',file:'0137_two_stage_leave.sql',mode:'additive',atomicGroup:'0420-operational-metadata'},
+ {id:'0138-owner-admin-root',file:'0138_owner_admin_root.sql',mode:'publisher'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 const schema0420={
