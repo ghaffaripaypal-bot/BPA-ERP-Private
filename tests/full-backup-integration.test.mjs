@@ -94,7 +94,9 @@ test('manual Drive endpoint requires owner and record permission; errors are exp
  const {folder,db}=await fixture(t),calls=[];
  const item={id:'MANUAL-COPY-SOURCE',runId:'',kind:'daily',key:'full/production/daily-2026-11-06T00-00-00.000Z.bpaenc',bytes:100,sha256:'a'.repeat(64),createdAt:'2026-11-06T00:00:00.000Z',tableCount:1,recordCount:1,objectCount:0};
  await recordVerifiedBackupArtifact(db,item);
- const state={db,user:{id:'usr-milad-zamani',displayName:'synthetic'},record:true,drive:{copy:async value=>{calls.push(value);return {verified:true,bytes:value.bytes,sha256:value.sha256};}}};
+ // JK4: backup copy needs the system-owner role with the explicit monthly-plan grant, not a user id.
+ const owner={id:'usr-milad-zamani',displayName:'synthetic',roleTitle:'ممیز جامع سامانه',permissions:['plan','plan:monthly'].map(viewId=>({viewId,canView:1,canRecord:1,canEdit:1,canApprove:1,canDelete:1,canExport:1,canPrint:1}))};
+ const state={db,user:{...owner},record:true,drive:{copy:async value=>{calls.push(value);return {verified:true,bytes:value.bytes,sha256:value.sha256};}}};
  globalThis.__manualDriveRoute=state;t.after(()=>{delete globalThis.__manualDriveRoute;});
  const outfile=path.join(folder,'manual-drive-route.mjs');
  await esbuild.build({entryPoints:[path.join(root,'app/api/admin/backups/route.ts')],outfile,bundle:true,format:'esm',platform:'node',logLevel:'silent',plugins:[{name:'manual-drive-bindings',setup(build){
@@ -103,7 +105,7 @@ test('manual Drive endpoint requires owner and record permission; errors are exp
  }}]});
  const route=await import(pathToFileURL(outfile));
  const post=(id=item.id)=>route.POST(new Request('https://copy/api/admin/backups',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'copy-drive',id})}));
- state.user.id='someone-else';assert.equal((await post()).status,403);state.user.id='usr-milad-zamani';state.record=false;assert.equal((await post()).status,403);state.record=true;
+ state.user={id:'someone-else',displayName:'synthetic',roleTitle:'مدیر تولید',permissions:[]};assert.equal((await post()).status,403);state.user={...owner};state.record=false;assert.equal((await post()).status,403);state.record=true;
  assert.equal(calls.length,0);assert.equal((await post('../unindexed')).status,404);
  const before=db.database.prepare('SELECT total_changes() n').get().n;
  const response=await post();assert.equal(response.status,200);assert.equal((await response.json()).verified,true);assert.deepEqual(calls[0],{key:item.key,bytes:item.bytes,sha256:item.sha256});
