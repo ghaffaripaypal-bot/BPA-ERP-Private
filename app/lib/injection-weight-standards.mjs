@@ -21,8 +21,8 @@ function validJalaliDate(value){
 // Snapshot the actor, permissions and all identity sources under the same SQLite
 // write transaction as the insert. A changed grant, catalog or mold fails closed.
 const selectState=standards=>`SELECT json_object(
- 'user',(SELECT json_object('id',id,'role',role_title,'active',is_active) FROM factory_users WHERE id=?),
- 'session',(SELECT json_object('user',user_id,'valid',CASE WHEN expires_at>CURRENT_TIMESTAMP AND revoked_at='' THEN 1 ELSE 0 END) FROM app_sessions WHERE id=?),
+ 'user',json((SELECT json_object('id',id,'role',role_title,'active',is_active) FROM factory_users WHERE id=?)),
+ 'session',json((SELECT json_object('user',user_id,'valid',CASE WHEN expires_at>CURRENT_TIMESTAMP AND revoked_at='' THEN 1 ELSE 0 END) FROM app_sessions WHERE id=?)),
  'roles',json(COALESCE((SELECT json_group_array(json_object('v',view_id,'view',can_view,'record',can_record,'edit',can_edit,'approve',can_approve)) FROM (SELECT * FROM role_permissions WHERE role_title=? ORDER BY view_id)),'[]')),
  'overrides',json(COALESCE((SELECT json_group_array(json_object('v',view_id,'view',can_view,'record',can_record,'edit',can_edit,'approve',can_approve)) FROM (SELECT * FROM user_permission_overrides WHERE user_id=? ORDER BY view_id)),'[]')),
  'catalog',json(COALESCE((SELECT json_group_array(json_object('id',id,'code',code,'name',name,'unit',base_unit,'active',is_active)) FROM (SELECT * FROM inventory_catalog ORDER BY id)),'[]')),
