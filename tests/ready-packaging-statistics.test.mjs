@@ -1,9 +1,12 @@
 import test from 'node:test';
+import {existsSync} from 'node:fs';
+// These cases execute against a private restored production copy that is not part of the repository.
+const privateDbSkip=existsSync(new URL('../output/liara-migration/release-0.22.71-offinstance-1792990285238/restored/erp.sqlite',import.meta.url))?false:'Private restored DB unavailable';
 import assert from 'node:assert/strict';
 import {activityProducts} from '../app/lib/production-activity.mjs';
 import {readyStatisticsFixture} from './fixtures/ready-packaging-statistics-api.mjs';
 
-test('module statistics offers existing Handle and both Forceps products separately while physical choices stay unchanged',async()=>{
+test('module statistics offers existing Handle and both Forceps products separately while physical choices stay unchanged',{skip:privateDbSkip},async()=>{
  const f=await readyStatisticsFixture();try{
   const before=f.snapshot();
   assert.equal(activityProducts(f.products).some(p=>p.code==='HPB-L'),false);
@@ -16,7 +19,7 @@ test('module statistics offers existing Handle and both Forceps products separat
  }finally{f.sql.close();}
 });
 
-test('ready products use canonical identities and offer only their statistical activities',async()=>{
+test('ready products use canonical identities and offer only their statistical activities',{skip:privateDbSkip},async()=>{
  const f=await readyStatisticsFixture();try{
   const before=f.snapshot();for(const product of f.readyProducts){const url='/api/module-records?optionsFor='+encodeURIComponent(product.name);
   const statistical=await f.dispatch(url+'&recordMode=statistics_only');assert.equal(statistical.status,200);
@@ -28,7 +31,7 @@ test('ready products use canonical identities and offer only their statistical a
  }finally{f.sql.close();}
 });
 
-test('Handle and both Forceps statistics save replay and revise separately without stock WIP QC or physical packing effects',async()=>{
+test('Handle and both Forceps statistics save replay and revise separately without stock WIP QC or physical packing effects',{skip:privateDbSkip},async()=>{
  const f=await readyStatisticsFixture();try{
   const before=f.snapshot(),ids=[];for(const product of f.readyProducts){const payload=f.payload({productName:product.name}),headers={'Idempotency-Key':crypto.randomUUID()};
   const created=await f.dispatch('/api/module-records','POST',payload,headers);assert.equal(created.status,201,await created.clone().text());
@@ -45,7 +48,7 @@ test('Handle and both Forceps statistics save replay and revise separately witho
  }finally{f.sql.close();}
 });
 
-test('ready statistics reject unrelated modules and preserve actual actor active-product and count guards',async()=>{
+test('ready statistics reject unrelated modules and preserve actual actor active-product and count guards',{skip:privateDbSkip},async()=>{
  const f=await readyStatisticsFixture();try{
   const before=f.snapshot(),url='/api/module-records';
   for(const product of f.readyProducts)for(const patch of [{moduleName:'ربات پوشر'},{moduleName:'چاپ قطعات'},{printedPart:{code:'ES024'}},{productName:'هندل ساختگی'},{workOrder:'FORGED'},{totalCount:1.5},{healthyCount:4},{recordMode:'forged'},{actualConsumptionSource:'FORGED'},{workDate:'1499/01/01'},{operatorPersonnelId:'FORGED'},{shift:'FORGED'}]){
@@ -61,7 +64,7 @@ test('ready statistics reject unrelated modules and preserve actual actor active
  }finally{f.sql.close();}
 });
 
-test('canonical Handle code follows its actual DB name and id and never infers an observation from a similar name with another code',async()=>{
+test('canonical Handle code follows its actual DB name and id and never infers an observation from a similar name with another code',{skip:privateDbSkip},async()=>{
  const f=await readyStatisticsFixture();try{
   const before=f.snapshot(),current={id:'LOCAL-CBA-EXISTING-HANDLE',name:'هندل با نام تغییر یافته در کپی آزمون'};
   // Change only this existing row on the disposable copy to catch runtime
@@ -77,7 +80,7 @@ test('canonical Handle code follows its actual DB name and id and never infers a
  }finally{f.sql.close();}
 });
 
-test('Handle packaging revisions do not inherit unrelated historical Stapler waste or return choices',async()=>{
+test('Handle packaging revisions do not inherit unrelated historical Stapler waste or return choices',{skip:privateDbSkip},async()=>{
  const f=await readyStatisticsFixture();try{
   const p=f.payload(),r=await f.dispatch('/api/module-records','POST',p);assert.equal(r.status,201,await r.clone().text());const id=(await r.json()).record.id;
   const name=f.sql.prepare("SELECT name FROM inventory_catalog WHERE code='ES024'").get().name;
@@ -87,7 +90,7 @@ test('Handle packaging revisions do not inherit unrelated historical Stapler was
  }finally{f.sql.close();}
 });
 
-test('changing an applied statistical operation to Handle restores exact prior inputs once and never applies a Handle recipe',async()=>{
+test('changing an applied statistical operation to Handle restores exact prior inputs once and never applies a Handle recipe',{skip:privateDbSkip},async()=>{
  const f=await readyStatisticsFixture();try{
   // Same controlled copy setup as the existing applied-consumption acceptance:
   // use existing stock and versioned route inputs, without adding identities.
