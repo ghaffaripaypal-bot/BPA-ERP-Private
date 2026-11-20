@@ -231,9 +231,9 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
 export async function applyAdditiveReleaseMigrations(database,{sqlDirectory}={}){
  return apply(database,releaseMigrations.filter(m=>m.mode==='additive'),sqlDirectory);
 }
-export async function applyPublisherReleaseMigrations(database,{sqlDirectory,environment,productionEnabled,backupVerified}={}){
+export async function applyPublisherReleaseMigrations(database,{sqlDirectory,environment,productionEnabled,backupVerified,migrations=releaseMigrations}={}){
  if(environment!=='liara-production')throw Error('RELEASE_MIGRATIONS_PRODUCTION_REQUIRED');
  if(productionEnabled!=='0')throw Error('RELEASE_MIGRATIONS_MAINTENANCE_REQUIRED');
  if(backupVerified!==true)throw Error('RELEASE_MIGRATIONS_VERIFIED_BACKUP_REQUIRED');
- return apply(database,releaseMigrations,sqlDirectory);
+ return apply(database,migrations,sqlDirectory);
 }

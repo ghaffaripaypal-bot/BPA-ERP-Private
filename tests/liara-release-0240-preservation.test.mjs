@@ -51,7 +51,7 @@ async function fixture(){
 test('0240 exact authorization accepts the wire intent and rejects adjacent versions',()=>{
  const hashes=Object.fromEntries(releasePaths.map(n=>[n,'a'.repeat(64)]));
  assert.equal(createIntent({version:'0.24.0',commit:'c'.repeat(40),hashes,backup}).intent.version,'0.24.0');
- for(const version of ['0.24.1','0.24.0-extra','0.25.1','0.23.2'])assert.throws(()=>createIntent({version,commit:'c'.repeat(40),hashes,backup}),/INTENT_IDENTITY/);
+ for(const version of ['0.24.1','0.24.0-extra','0.25.2','0.23.2'])assert.throws(()=>createIntent({version,commit:'c'.repeat(40),hashes,backup}),/INTENT_IDENTITY/);
 });
 
 test('0240 actual publisher installs exactly116117, keeps old cells NULL, and replays without writes',async()=>{
@@ -206,7 +206,7 @@ for(const attack of ['none','BigInt cell','prototype-named table cell','invalid 
   assert.equal(validateIntent(f.prepared.text,f.prepared.id).version,'0.24.0');
   await persistIntent(path.join(f.directory,'data/maintenance/prepared-releases'),f.prepared);
   const fresh={...backup,key:'full/production/predeploy-synthetic0240-fresh.bpaenc'};
-  const emitted=finalizeIntentScript(f.prepared.id,{resumeBackup:fresh});
+  const emitted=finalizeIntentScript(f.prepared.id,{resumeBackup:fresh,version:'0.24.0'});
   assert.ok(liaraMaintenanceCommand(emitted).startsWith('node -e '));
   const redirect=name=>typeof name==='string'&&/^[/\\]app[/\\]/.test(name)?path.join(f.directory,name.slice(4)):name;
   const fakeFs=new Proxy(fs,{get:(target,key)=>typeof target[key]==='function'?((...args)=>target[key](redirect(args[0]),...args.slice(1))):target[key]});

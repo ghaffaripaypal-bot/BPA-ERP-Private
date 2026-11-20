@@ -7,13 +7,17 @@ import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import * as crypto from 'node:crypto';
 import {createIntent,digestText,releasePaths,requiredMigrations,finalizeRelease,finalizeIntentScript,persistIntent,build0250FinalizerModule} from '../scripts/lib/liara-release-intent.mjs';
-import {applyPublisherReleaseMigrations} from '../deployment/node-host/release-migrations.mjs';
+import {applyPublisherReleaseMigrations,releaseMigrations} from '../deployment/node-host/release-migrations.mjs';
+const migrationSource=new Map(releaseMigrations.map(m=>[m.file,m.source||m.file]));
 import {liaraMaintenanceCommand} from '../scripts/lib/liara-maintenance-command.mjs';
 
 const require=createRequire(new URL('../deployment/node-host/package.json',import.meta.url)),Database=require('better-sqlite3');
 const environment={BPA_ENVIRONMENT:'liara-production',BPA_PRODUCTION_ENABLED:'0'};
 const backup={restored:true,key:'full/production/predeploy-synthetic0250.bpaenc',sha256:'b'.repeat(64)};
 const additions=['0118-bom-revision-source-columns','0119-bom-pdf-replacement','0120-injection-output-stock'];
+// The 0.25.0 release is historical: later registry migrations belong to newer intents.
+const historical0250=createIntent({version:'0.25.0',commit:'c'.repeat(40),hashes:Object.fromEntries(releasePaths.map(n=>[n,'a'.repeat(64)])),backup}).intent.requiredMigrations;
+const applyHistorical=(database,options)=>applyPublisherReleaseMigrations(database,{...options,migrations:releaseMigrations.filter(m=>historical0250.includes(m.id))});
 async function fixture(t,{DatabaseType=Database,wal=false}={}){
  const prefix=path.join(os.tmpdir(),'bpa-0250-'),directory=await fs.mkdtemp(prefix),db=new DatabaseType(wal?path.join(directory,'wal.sqlite'):':memory:');
  if(wal)db.exec('PRAGMA journal_mode=WAL');
@@ -30,19 +34,19 @@ async function fixture(t,{DatabaseType=Database,wal=false}={}){
  INSERT INTO "private legacy" VALUES(1,9007199254740993,X'0001FF',CAST(X'80' AS TEXT));`);
  for(const d of [...new Map(packet.definitions.map(d=>[d.productCode,d])).values()])if(!db.prepare('SELECT 1 FROM products WHERE code=?').get(d.productCode))db.prepare('INSERT INTO products(id,code,name) VALUES(?,?,?)').run('SYN-'+d.productCode,d.productCode,d.productName);
  for(const [code,r]of new Map(packet.definitions.flatMap(d=>d.rows).filter(r=>r.catalogCode).map(r=>[r.catalogCode,r])))db.prepare('INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,?,?)').run('SYN-'+code,code,r.catalogName,r.catalogBaseUnit);
- for(const id of requiredMigrations.filter(id=>!additions.includes(id)))db.prepare('INSERT INTO host_schema_updates(id,applied_at) VALUES(?,?)').run(id,'2000-01-01 00:00:00');
+ for(const id of historical0250.filter(id=>!additions.includes(id)))db.prepare('INSERT INTO host_schema_updates(id,applied_at) VALUES(?,?)').run(id,'2000-01-01 00:00:00');
  const hashes={};
- for(const name of releasePaths){const body=name==='private-config.json'?JSON.stringify({version:'0.25.0'}):name==='release-0250-finalizer.mjs'?build0250FinalizerModule():name.startsWith('release-migrations/')?await fs.readFile(new URL('../drizzle/'+path.basename(name),import.meta.url)):Buffer.from(name);await fs.mkdir(path.dirname(path.join(directory,name)),{recursive:true});await fs.writeFile(path.join(directory,name),body);hashes[name]=digestText(body);}
+ for(const name of releasePaths){const body=name==='private-config.json'?JSON.stringify({version:'0.25.0'}):name==='release-0250-finalizer.mjs'?build0250FinalizerModule():name.startsWith('release-migrations/')?await fs.readFile(new URL('../drizzle/'+migrationSource.get(path.basename(name)),import.meta.url)):Buffer.from(name);await fs.mkdir(path.dirname(path.join(directory,name)),{recursive:true});await fs.writeFile(path.join(directory,name),body);hashes[name]=digestText(body);}
  // Exercise preservation even before the public version gate is implemented.
- const intent={protocol:1,app:'bpa-erp-copy-20261015',version:'0.25.0',commit:'c'.repeat(40),artifactHashes:hashes,backup,requiredMigrations:[...requiredMigrations]},text=JSON.stringify(intent),id=digestText(text),receipts=path.join(directory,'receipts');
+ const {intent,text,id}=createIntent({version:'0.25.0',commit:'c'.repeat(40),hashes,backup}),receipts=path.join(directory,'receipts');
  const options={intent,id,database:db,directory,receipts,environment};
- return {db,directory,hashes,intent,id,text,receipts,run:(applyMigrations=(database,options)=>applyPublisherReleaseMigrations(database,{...options,sqlDirectory:path.join(directory,'release-migrations')}))=>finalizeRelease({...options,applyMigrations})};
+ return {db,directory,hashes,intent,id,text,receipts,run:(applyMigrations=(database,options)=>applyHistorical(database,{...options,sqlDirectory:path.join(directory,'release-migrations')}))=>finalizeRelease({...options,applyMigrations})};
 }
 
 test('0250 exact reviewed intent is supported without accepting adjacent versions',()=>{
  const hashes=Object.fromEntries(releasePaths.map(n=>[n,'a'.repeat(64)]));
  assert.equal(createIntent({version:'0.25.0',commit:'c'.repeat(40),hashes,backup}).intent.version,'0.25.0');
- for(const version of ['0.25.1','0.25','0.25.0-extra','0.26.0'])assert.throws(()=>createIntent({version,commit:'c'.repeat(40),hashes,backup}),/INTENT_IDENTITY/);
+ for(const version of ['0.25','0.25.0-extra','0.25.2','0.26.0'])assert.throws(()=>createIntent({version,commit:'c'.repeat(40),hashes,backup}),/INTENT_IDENTITY/);
 });
 for(const [version,count,max]of [['0.24.0',40,117],['0.23.1',38,115]])test(version+' keeps an independent historical intent boundary despite candidate120',()=>{
  const hashes=Object.fromEntries(releasePaths.map(n=>[n,'a'.repeat(64)])),prepared=createIntent({version,commit:'c'.repeat(40),hashes,backup});
@@ -88,7 +92,7 @@ for(const [name,sql]of [
  ['unrelated schema','CREATE TABLE unexpected_payload(id TEXT)'],
 ])test('0250 rejects and rolls back '+name,async t=>{
  const f=await fixture(t),before=f.db.serialize();
- await assert.rejects(f.run(async(database,options)=>{const result=await applyPublisherReleaseMigrations(database,{...options,sqlDirectory:path.join(f.directory,'release-migrations')});database.exec(sql);return result;}),/RELEASE_0250/);
+ await assert.rejects(f.run(async(database,options)=>{const result=await applyHistorical(database,{...options,sqlDirectory:path.join(f.directory,'release-migrations')});database.exec(sql);return result;}),/RELEASE_0250/);
  assert.ok(f.db.serialize().equals(before),'all migration changes must roll back');
  assert.equal(await fs.access(path.join(f.receipts,'0.25.0.json')).then(()=>true,()=>false),false);
 });
@@ -127,7 +131,7 @@ test('0250 emitted finalizer remains within the unchanged authenticated transpor
  assert.ok(liaraMaintenanceCommand(finalizeIntentScript(f.id,{version:'0.25.0'})).startsWith('node -e '));
 });
 test('0250 permits only generated clocks on the exact newly authorized rows across SQL execution seconds',async t=>{
- const f=await fixture(t);assert.equal((await f.run(async(database,options)=>{await new Promise(resolve=>setTimeout(resolve,1100));return applyPublisherReleaseMigrations(database,{...options,sqlDirectory:path.join(f.directory,'release-migrations')});})).preservingRows,true);
+ const f=await fixture(t);assert.equal((await f.run(async(database,options)=>{await new Promise(resolve=>setTimeout(resolve,1100));return applyHistorical(database,{...options,sqlDirectory:path.join(f.directory,'release-migrations')});})).preservingRows,true);
 });
 test('0250 candidate cannot inherit the historical owner backup waiver',()=>{
  const hashes=Object.fromEntries(releasePaths.map(n=>[n,'a'.repeat(64)]));
@@ -138,7 +142,7 @@ for(const attack of ['none','private row','module bytes'])test('0250 actual seri
  await persistIntent(path.join(f.directory,'data/maintenance/prepared-releases'),{id:f.id,text:f.text});
  const redirect=name=>typeof name==='string'&&/^[/\\]app[/\\]/.test(name)?path.join(f.directory,name.slice(4)):name;
  const fakeFs=new Proxy(fs,{get:(target,key)=>typeof target[key]==='function'?((...args)=>target[key](redirect(args[0]),...args.slice(1))):target[key]});
- let applied=false;globalThis[slot]={db:f.db,apply:async(database,options)=>{applied=true;const result=await applyPublisherReleaseMigrations(database,{...options,sqlDirectory:path.join(f.directory,'release-migrations')});if(attack==='private row')database.exec('UPDATE "private legacy" SET amount=9007199254740992');return result;}};
+ let applied=false;globalThis[slot]={db:f.db,apply:async(database,options)=>{applied=true;const result=await applyHistorical(database,{...options,sqlDirectory:path.join(f.directory,'release-migrations')});if(attack==='private row')database.exec('UPDATE "private legacy" SET amount=9007199254740992');return result;}};
  t.after(()=>{delete globalThis[slot];});
  if(attack==='module bytes')await fs.appendFile(path.join(f.directory,'release-0250-finalizer.mjs'),'\nglobalThis.'+slot+'.untrusted=true;\n');
  const emitted=finalizeIntentScript(f.id,{version:'0.25.0',resumeBackup:fresh});assert.doesNotThrow(()=>liaraMaintenanceCommand(emitted));

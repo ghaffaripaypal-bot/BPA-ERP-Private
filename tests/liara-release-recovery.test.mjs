@@ -90,7 +90,7 @@ test('a dispatched rollout with delayed provider outcome never enables identical
 });
 
 test('reviewed97 uses its independently frozen28-path contract and accepted commit without candidate manifests',async t=>{
- assert.deepEqual(recovery.reviewedCurrentRecoveryBaseline,{version:'0.24.0',commit:'0c17b63f7812275386775fdbe6296cc01063e6a5'});
+ assert.deepEqual(recovery.reviewedCurrentRecoveryBaseline,{version:'0.25.0',commit:'bf15f5700a2f0141462871583f689098a5edbff2'});
  const options=await fixture(t,{version:'0.22.97'}),before=await recovery.captureRecoveryProof(options);assert.equal(before.version,'0.22.97');assert.equal(before.commit,reviewed97Commit);assert.equal(Object.keys(before.artifactHashes).length,28);assert.deepEqual(Object.keys(before.artifactHashes).sort(),old97Paths.slice().sort());let enabled=0;const result=await recovery.recoverOldRuntime({before,readCurrent:()=>recovery.captureRecoveryProof(options),enable:async()=>{enabled++;}});assert.equal(result.recovered,true);assert.equal(enabled,1);assert.equal(options.database.readonly,true);
  await fs.writeFile(path.join(options.directory,'release-migrations/0105_physical_packaging_stages.sql'),'unreviewed candidate');await assert.rejects(()=>recovery.captureRecoveryProof(options),/RECOVERY_RUNTIME_HASH/);
 });
@@ -154,7 +154,7 @@ test('serialized reviewed99 proof fits the authenticated command budget and reje
 
 test('accepted100 retains its immutable historical36-file113-migration recovery contract',async t=>{
  const options=await fixture(t,{version:'0.22.100'}),before=await recovery.captureRecoveryProof(options);
- assert.deepEqual(recovery.reviewedCurrentRecoveryBaseline,{version:'0.24.0',commit:'0c17b63f7812275386775fdbe6296cc01063e6a5'});
+ assert.deepEqual(recovery.reviewedCurrentRecoveryBaseline,{version:'0.25.0',commit:'bf15f5700a2f0141462871583f689098a5edbff2'});
  assert.equal(before.commit,reviewed100Commit);assert.equal(Object.keys(before.artifactHashes).length,36);assert.deepEqual(Object.keys(before.artifactHashes).sort(),[...old99Paths].sort());
  assert.doesNotThrow(()=>liaraMaintenanceCommand(recovery.recoveryProofScript({expectedVersion:'0.22.100',enabled:'0'})));
  let enabled=0;assert.equal((await recovery.recoverOldRuntime({before,readCurrent:()=>recovery.captureRecoveryProof(options),enable:async()=>{enabled++;}})).recovered,true);assert.equal(enabled,1);
@@ -165,7 +165,7 @@ test('accepted100 retains its immutable historical36-file113-migration recovery 
 
 test('accepted0231 retains its independent38-path115-migration historical recovery contract',async t=>{
  const options=await fixture(t,{version:'0.23.1'}),before=await recovery.captureRecoveryProof(options);
- assert.deepEqual(recovery.reviewedCurrentRecoveryBaseline,{version:'0.24.0',commit:'0c17b63f7812275386775fdbe6296cc01063e6a5'});
+ assert.deepEqual(recovery.reviewedCurrentRecoveryBaseline,{version:'0.25.0',commit:'bf15f5700a2f0141462871583f689098a5edbff2'});
  assert.equal(before.commit,reviewed0231Commit);assert.equal(before.verified,true);assert.equal(options.database.readonly,true);
  assert.equal(Object.keys(before.artifactHashes).length,38);assert.deepEqual(Object.keys(before.artifactHashes).sort(),[...old0231Paths].sort());
  let enabled=0,probes=0;const enable=async()=>{enabled++;},readCurrent=async()=>{probes++;return recovery.captureRecoveryProof(options);};
