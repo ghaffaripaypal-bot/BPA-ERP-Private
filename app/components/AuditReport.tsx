@@ -20,6 +20,7 @@ export function AuditReport({from,to,displayClock}:{from:string;to:string;displa
  const read=()=>{const q=new URLSearchParams(window.location.search);return{area:q.get('area')||'',user:q.get('user')||'',q:q.get('q')||''};};
  const [filters,setFilters]=useState(()=>typeof window==='undefined'?{area:'',user:'',q:''}:read());
  const [search,setSearch]=useState(filters.q),[revision,setRevision]=useState(0);
+ // eslint-disable-next-line react-hooks/refs -- ref is intentionally synchronized during render so stable callbacks see the latest value; deferring it to an effect would change update timing
  const key=JSON.stringify({from,to,...filters,revision}),activeKey=useRef(key);activeKey.current=key;
  const [pages,setPages]=useState<{key:string;cursors:(string|null)[];index:number}>({key:'',cursors:[null],index:0});
  const page=pages.key===key?pages.index:0,cursor=pages.key===key?pages.cursors[page]:null;

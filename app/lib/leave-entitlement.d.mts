@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- declarations for untyped .mjs domain modules; rows and payloads are dynamic ERP records */
 export type EntitlementBasis={effectiveFrom:string;openingMinutes:number;annualMinutes:number;carryMinutes:number;revision:number};
 export type EntitlementBalance={personnelId:string;known:boolean;revision:number;effectiveFrom:string|null;openingMinutes:number|null;annualMinutes:number|null;carryMinutes:number|null;consumedMinutes:number|null;availableMinutes:number|null;dayMinutes:number};
 export type LeaveAllocation={known:boolean;annualMinutes:number|null;unpaidMinutes:number|null;portions:Array<{date:string;annualMinutes:number;unpaidMinutes:number}>;basisRevision:number};

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
 'use client';
 import {markFormCommitted} from '../lib/form-draft-events.mjs';
 import {DraftForm} from "../components/FormDraft";
@@ -40,6 +41,7 @@ export function ProductionEditHistory({record}:{record:any}) {
 }
 export function ProductionRecordEditor({record,type,userId,onSaved,DatePicker,catalog}:{record:any;type:'module'|'workflow';userId:string;onSaved:()=>Promise<void>;DatePicker:ComponentType<any>;catalog?:any}) {
  const [open,setOpen]=useState(false),[saving,setSaving]=useState(false),[error,setError]=useState('');
+ // eslint-disable-next-line react-hooks/refs -- ref is intentionally synchronized during render so stable callbacks see the latest value; deferring it to an effect would change update timing
  const formRef=useRef<HTMLFormElement>(null),busy=useRef(false);busy.current=saving;
  useEffect(()=>{if(!open)return;const previous=document.activeElement as HTMLElement|null,overflow=document.body.style.overflow;document.body.style.overflow='hidden';const form=formRef.current;form?.querySelector<HTMLElement>('h2')?.focus();
   const keys=(event:KeyboardEvent)=>{if(event.key==='Escape'&&!busy.current){event.preventDefault();setOpen(false);}if(event.key==='Tab'&&form){const fields=Array.from(form.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex="0"]')).filter(e=>e.getClientRects().length);const first=fields[0],last=fields.at(-1);if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}}};document.addEventListener('keydown',keys);return()=>{document.removeEventListener('keydown',keys);document.body.style.overflow=overflow;if(previous?.isConnected)previous.focus();};},[open]);

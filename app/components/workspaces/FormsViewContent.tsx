@@ -775,6 +775,7 @@ export function FormsViewContent({
       </div>}
       <WorkspaceSubnav label="ثبت و سوابق تولید" items={[{id:"entry",label:"ثبت جدید"},{id:"history",label:`سوابق ثبت‌ها (${formatNumber(filteredHistoryRecords.length)})`}]} active={workspacePane} onChange={pane=>{if(!saving)setWorkspacePane(pane);}}/>
       <div className="bpa-pane" hidden={workspacePane!=="entry"} role="tabpanel" aria-label="ثبت جدید">
+      {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- intentional full navigation to a root query view; the app history layer does not use Next router links */}
       {formType === "injection" && <p className="notice"><a href="/?view=injection-materials">درخواست روزانه مواد، پیگیری تأیید و تحویل انبار ←</a></p>}
 
       {!userCan(currentUser, "forms", "record") ? <p className="notice">دسترسی شما به این فرم فقط مشاهده است. ثبت جدید برای این نقش فعال نیست.</p> : formType === "production" && modeHydrating ? <p role="status">در حال بررسی پیش‌نویس تولید…</p> : formType === "production" && statisticsOnly ? <IndependentProductionStatistics formRef={exitForm} onSavingChange={setSaving} products={products} userId={currentUser.id} onSaved={onChanged} DatePicker={JalaliDatePicker} today={toJalaliString(new Date())}/> : formType === "production" &&

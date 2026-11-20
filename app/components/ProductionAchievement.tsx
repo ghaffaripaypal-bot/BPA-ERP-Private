@@ -10,6 +10,7 @@ export function ProductionAchievement({target,produced,complete=true}:{target:nu
  if(!progress)return <span className="scope-progress-unknown">نامشخص</span>;
  const hasSurplus=produced!>target!,surplus=progress.surplusPercent||Number(((produced!-target!)/target!*100).toPrecision(15));
  const tooltip=`هدف: ${number(target!)}؛ تولید: ${number(produced!)}؛ تحقق دقیق: ${number(progress.exactPercent)}٪`;
+ // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- keyboard-focusable element that exposes its tooltip via aria-describedby
  return <span className="scope-progress" tabIndex={0} aria-describedby={tooltipId}>
   <span className="scope-progress-value">{number(progress.percent)}٪</span>
   {hasSurplus&&<span className="scope-surplus-badge" role="status" aria-label="هشدار: تولید از هدف برنامه بیشتر است">مازاد <bdi dir="ltr">+{number(surplus)}٪</bdi></span>}

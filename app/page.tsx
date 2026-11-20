@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
 "use client";
 import {FormDraftProvider,DraftForm} from './components/FormDraft';
 import {markFormCommitted} from './lib/form-draft-events.mjs';
@@ -261,6 +262,7 @@ export function useUnsavedFormChanges() {
   }, []);
 
   const discardUnsavedFormChanges = useCallback(() => {
+    // eslint-disable-next-line react-hooks/immutability -- false positive: handler runs after render and only touches a later-declared setter/DOM node, no render-time mutation
     for(const form of dirtyForms.current)form.dataset.bpaUnsaved="false";
     dirtyForms.current.clear();
     if(stateNotification.current)window.clearTimeout(stateNotification.current);
@@ -1607,6 +1609,7 @@ export function SystemAlertsView({
   const completeSnapshot = useMemo(() => {
     if (loading || loadError) return null;
     const clock = displayClock?.read();
+    // eslint-disable-next-line react-hooks/purity -- per-render timestamp snapshot is intentional here
     return {alerts, epochMs: clock?.epochMs ?? Date.now(), clock: clock ? {...clock} : null};
   }, [alerts, loading, loadError, displayClock]);
   const [previousSnapshot, setPreviousSnapshot] = useState(completeSnapshot);

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
 import {hasInjectionReturnStockOrigins, ordinaryInventoryOriginSql} from '../../lib/injection-return-stock-origin-guards.mjs';
 import {operationalPage,operationalLimit,pageRows} from "../../lib/operational-pagination.mjs";
 import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";

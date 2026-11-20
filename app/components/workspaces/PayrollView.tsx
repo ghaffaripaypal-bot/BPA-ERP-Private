@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
 "use client";
 import {DraftForm,useDraftState} from '../FormDraft';
 import {markFormCommitted} from '../../lib/form-draft-events.mjs';
@@ -217,6 +218,7 @@ export function PayrollView({
   const [refreshingPayroll,setRefreshingPayroll]=useState(false);
   const payrollResponses=useRef(createPayrollResponseGate());
   const advanceContextRef=useRef({advances,entries,periodLabel,personnel,permissions});
+  // eslint-disable-next-line react-hooks/refs -- ref is intentionally synchronized during render so stable callbacks see the latest value; deferring it to an effect would change update timing
   advanceContextRef.current={advances,entries,periodLabel,personnel,permissions};
   const loadAttendanceHistory=async(page:number)=>{
     attendanceHistoryRequest.current?.abort();const controller=new AbortController();attendanceHistoryRequest.current=controller;

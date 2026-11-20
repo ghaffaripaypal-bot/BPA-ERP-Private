@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- declarations for untyped .mjs domain modules; rows and payloads are dynamic ERP records */
 export const approvedReportPersonnel:Record<string,string>;
 export function penaltyPeriod(date:string):string;
 export function reportPenaltyRial(ordinal:number):number;

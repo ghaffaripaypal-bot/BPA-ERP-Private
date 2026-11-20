@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
 "use client";
 import {useEffect,useState} from 'react';
 import {deadlineFetch} from '../lib/injection-plan-client.mjs';

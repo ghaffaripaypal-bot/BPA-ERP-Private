@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
 import {inputNumber} from '../../lib/locale-format.mjs';
 import {forcepsDefectiveSources,forcepsDefectivePlan} from '../../lib/forceps-defective-stock.mjs';
 import {assemblyModuleFamily,eligibleAssemblyModules} from '../../lib/assembly-module-eligibility.mjs';

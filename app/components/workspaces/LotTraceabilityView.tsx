@@ -163,6 +163,7 @@ export function LotTraceabilityView() {
             Lot محصول را جستجو کنید تا برنامه، تزریق، مونتاژ، QC، بسته‌بندی،
             موجودی نهایی و خروج از کارخانه یکجا نمایش داده شود.
           </p>
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- intentional full navigation to a root query view; the app history layer does not use Next router links */}
           <p className="form-hint">این صفحه برای جست‌وجوی سوابق Lot است. برای ثبت دستی شناسنامهٔ ردیابی، <a href="/?view=qc-inspections&qc=trace_form">فرم شناسایی ردیابی محصول</a> را باز کنید.</p>
         </div>
 

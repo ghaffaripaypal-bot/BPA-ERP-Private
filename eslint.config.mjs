@@ -58,7 +58,7 @@ const eslintConfig = defineConfig([
     // These project components render a native <input>; nesting them inside <label> labels the control.
     rules: {
       "jsx-a11y/label-has-associated-control": ["error", {
-        controlComponents: ["NumericInput", "IntegerInput", "Time24Picker", "DatePicker", "JalaliDatePicker"],
+        controlComponents: ["NumericInput", "IntegerInput", "Time24Picker", "DatePicker", "JalaliDatePicker", "PersonnelIban"],
         depth: 4,
       }],
     },

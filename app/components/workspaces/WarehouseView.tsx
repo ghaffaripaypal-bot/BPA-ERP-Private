@@ -166,6 +166,7 @@ export function WarehouseView({
     const url=new URL(window.location.href);
     url.search=writeWarehouseLedgerFilters(url.searchParams,next,'ledger').toString();
     if(url.href!==window.location.href)window.history[replace?'replaceState':'pushState'](window.history.state,'',url);
+    // eslint-disable-next-line react-hooks/immutability -- false positive: handler runs after render and only touches a later-declared setter/DOM node, no render-time mutation
     setHistoryUrlError("");setHistoryPage(0);setHistoryFilters(next);
   };
   const updateHistoryFilters=(patch:Partial<WarehouseLedgerFilters>)=>writeHistoryFilters({...historyFilters,...patch});
@@ -194,6 +195,7 @@ export function WarehouseView({
   const historySizeChosen=useRef(false);
   const historyDetailButton=useRef<HTMLButtonElement|null>(null);
   const historyExportRows=useRef<InventoryMovement[]>([]);
+  // eslint-disable-next-line react-hooks/refs -- ref is intentionally synchronized during render so stable callbacks see the latest value; deferring it to an effect would change update timing
   const historyExportKey=useRef('');historyExportKey.current=JSON.stringify([currentUser.id,historyFilters]);
   useEffect(()=>{if(!historyDetail)return;const close=(e:KeyboardEvent)=>{if(e.key==='Escape'){setHistoryDetail(null);historyDetailButton.current?.focus();}};window.addEventListener('keydown',close);return()=>window.removeEventListener('keydown',close);},[historyDetail]);
   useEffect(() => {

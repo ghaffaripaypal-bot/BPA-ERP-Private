@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
 "use client";
 import {formatBusinessDate,formatEventTime,latinDigits} from '../../lib/locale-format.mjs';
 import "../../injection-workspace.css";

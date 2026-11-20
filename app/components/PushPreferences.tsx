@@ -16,6 +16,7 @@ export function PushProvider({userId,children,onOpenSettings}:{userId:string;chi
  const [pending,setPending]=useDraftState<Partial<Preferences>|null>('settings:push','preferences',null),draft=useDraftActions('settings:push');
  const [settings,setSettings]=useState(defaults),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[supported,setSupported]=useState(false),[permission,setPermission]=useState('default'),[deviceId,setDeviceId]=useState(''),[error,setError]=useState(''),[message,setMessage]=useState(''),[invite,setInvite]=useState(false),[loadVersion,setLoadVersion]=useState(0);
  const active=useRef(true),inFlight=useRef(false),currentUser=useRef(userId),deviceKey=`bpa:push:device:${userId}`,offerKey=`bpa:push:offered:${userId}`;
+ // eslint-disable-next-line react-hooks/refs -- ref is intentionally synchronized during render so stable callbacks see the latest value; deferring it to an effect would change update timing
  currentUser.current=userId;
  const current=()=>active.current&&currentUser.current===userId;
  const post=async(payload:unknown)=>{if(!current())throw Error('PUSH_CONTEXT_CHANGED');return requestPushSettings<Settings>(payload);};

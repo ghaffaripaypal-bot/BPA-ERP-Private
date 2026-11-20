@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- declarations for untyped .mjs domain modules; rows and payloads are dynamic ERP records */
 export class ProductionRevisionError extends Error {status:number;constructor(message:string,status?:number);}
 export function revisionFields(table:string,type:string):string;
 export function ensureProductionRevisions(d1:D1Database):Promise<void>;

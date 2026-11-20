@@ -100,6 +100,7 @@ export function BomView({
   const catalogLinkDraftId=`bom-catalog-links:${activeRevision?.id||'none'}`;
   const catalogLinkDraftActions=useDraftActions(catalogLinkDraftId);
   const [catalogLinkDrafts,setCatalogLinkDrafts]=useDraftState<Record<string,string>>(catalogLinkDraftId,'links',{});
+  // eslint-disable-next-line react-hooks/refs -- ref is intentionally synchronized during render so stable callbacks see the latest value; deferring it to an effect would change update timing
   const catalogLinkDraftRef=useRef(catalogLinkDrafts);catalogLinkDraftRef.current=catalogLinkDrafts;
   const [newLineCatalogItemId, setNewLineCatalogItemId] = useDraftState(addLineDraftId,'catalogItemId',"");
   const [addLineUnit, setAddLineUnit] = useDraftState(addLineDraftId,'unit',"");

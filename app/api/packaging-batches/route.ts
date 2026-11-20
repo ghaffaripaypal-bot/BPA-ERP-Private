@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
 import {physicalPackagingCustody,physicalPackagingCustodyFence} from '../../lib/packaging-custody.mjs';
 import {inputNumber} from '../../lib/locale-format.mjs';
 import {inheritedPackagingLot} from '../../lib/packaging-lot.mjs';

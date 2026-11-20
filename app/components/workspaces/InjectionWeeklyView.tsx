@@ -368,6 +368,7 @@ export function InjectionWeeklyView({
         <label>علت تغییر تاریخ<textarea name="editComment" required /></label><div className="form-actions"><button className="primary" disabled={saving}>ذخیره تاریخ</button><button type="button" disabled={saving} onClick={()=>setDateEditing(null)}>انصراف</button></div>
       </DraftForm></section>}
       {canManual && injectionTab==='schedule' && !editing && !dateEditing && <InjectionBatchForm userId={currentUser.id} machines={machines} molds={activeMolds} materials={activeMaterials} colors={activeColors} busy={saving} setBusy={setSaving} onChanged={onChanged} onSaved={plans=>setCommittedPlans(rows=>[...rows,...plans as InjectionWeeklyPlan[]])} DatePicker={JalaliDatePicker} defaultDate={today}/>}
+      {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- intentional full navigation to a root query view; the app history layer does not use Next router links */}
       {canShortage && !canManual && injectionTab==='schedule' && !editing && <p className="info-note">پیش‌نویس جدید را از <a href="/?view=material-needs">کسری واقعی مواد</a> بسازید؛ سپس آن را اینجا بررسی و برای تأیید ارسال کنید.</p>}
       {injectionTab === "schedule" && editing && canEditNotice(editing) && (
         <details className="injection-create panel" open={Boolean(editing)}><summary>{editing ? "ویرایش برنامهٔ تزریق" : "＋ برنامهٔ جدید تزریق"}</summary><DraftForm draftId={`injection-weekly:${editing?.id||"new"}`}

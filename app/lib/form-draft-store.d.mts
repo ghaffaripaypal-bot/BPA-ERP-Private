@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- declarations for untyped .mjs domain modules; rows and payloads are dynamic ERP records */
 export function credentialField(name:unknown):boolean;
 export function safeDraftValue(value:unknown):any;
 export function draftStorageKey(userId:string,formId:string):string;

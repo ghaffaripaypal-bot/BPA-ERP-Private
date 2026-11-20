@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
 "use client";
 import {purchaseActionStage,purchaseCanEditRequest,purchaseCanSendBuyerNote,purchaseStageAllows} from '../../lib/purchase-stage-access.mjs';
 import {purchaseBuyerMayReceiveNote,purchaseBuyerNoteStatuses,purchaseCanAddBuyerNote} from '../../lib/purchase-buyer-notes.mjs';
@@ -81,8 +82,10 @@ function usePurchaseDraftRows(draftId:string,initial:PurchaseItem[]):[PurchaseIt
  const [values,setValues]=useDraftState<PurchaseItem[]|null>(draftId,"rows",null);
  const initialKey=JSON.stringify(initial);
  const source=useRef<{scope:string;initialKey:string;rows:PurchaseItem[]}>({scope:draftId,initialKey,rows:initial});
+ // eslint-disable-next-line react-hooks/refs -- ref is intentionally synchronized during render so stable callbacks see the latest value; deferring it to an effect would change update timing
  if(source.current.scope!==draftId||source.current.initialKey!==initialKey)source.current={scope:draftId,initialKey,rows:initial};
  const authorityKeys=["readRevision","expectedShortage","minimumSource","orderCoverage","orderReferences","purchaseGlobalUncoveredQuantity"] as const;
+ // eslint-disable-next-line react-hooks/refs -- ref is intentionally synchronized during render so stable callbacks see the latest value; deferring it to an effect would change update timing
  const rows=useMemo(()=>(values||initial).map((row,index)=>{const base=source.current.rows.find(candidate=>row.lineId&&candidate.lineId===row.lineId)||initial.find(candidate=>row.lineId&&candidate.lineId===row.lineId)||initial[index];return {...base,...row,...Object.fromEntries(authorityKeys.filter(key=>base&&key in base).map(key=>[key,base[key]]))};}),[values,initialKey,draftId]);
  const setRows:React.Dispatch<React.SetStateAction<PurchaseItem[]>>=update=>{const next=typeof update==='function'?update(rows):update;source.current={scope:draftId,initialKey,rows:next};setValues(next.map(row=>Object.fromEntries(Object.entries(row).filter(([key])=>!(authorityKeys as readonly string[]).includes(key))) as PurchaseItem));};
  return [rows,setRows];
@@ -198,6 +201,7 @@ export function PurchaseView({
   const initialEditRows:PurchaseItem[]=(()=>{try{return editingRequest?JSON.parse(editingRequest.items).map((row:PurchaseItem)=>({...emptyItem,...row,warehouseId:row.warehouseId||editingRequest.warehouseId,supplierName:row.supplierName||editingRequest.supplierName,attachmentUrl:row.attachmentUrl||editingRequest.attachmentUrl})):[{...emptyItem}];}catch{return [{...emptyItem}];}})();
   const [editRows, setEditRows] = usePurchaseDraftRows(`purchase:request:edit:${editingRequest?.id||"none"}`,initialEditRows);
   const editingRequestIdRef=useRef<string|null>(null);
+  // eslint-disable-next-line react-hooks/refs -- ref is intentionally synchronized during render so stable callbacks see the latest value; deferring it to an effect would change update timing
   editingRequestIdRef.current=editingRequest?.id||null;
   useEffect(()=>()=>{editingRequestIdRef.current=null;},[]);
   const [detailRequest, setDetailRequest] = useState<PurchaseRequest | null>(

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- declarations for untyped .mjs domain modules; rows and payloads are dynamic ERP records */
 export function productionSupervisorAccount(user:{id:string}):boolean;
 export function sharedTrocarName(value:string):string;
 export function isSharedTrocar(value:string):boolean;

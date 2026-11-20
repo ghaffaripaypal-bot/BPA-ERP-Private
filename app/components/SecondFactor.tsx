@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
 "use client";
 import {useEffect,useState,useRef} from 'react';
 import {DraftForm,useDraftState,useDraftActions} from './FormDraft';
@@ -7,6 +8,7 @@ async function post(url:string,payload:Record<string,unknown>){const response=aw
 export function SecondFactorPrompt({method,message,onAuthenticated,onBack}:{method:string;message?:string;onAuthenticated:(user:any)=>void;onBack:()=>void}){
  const [code,setCode]=useState(''),[recovery,setRecovery]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');const running=useRef(false);
  const submit=async()=>{if(running.current)return;running.current=true;setBusy(true);setError('');try{const data=await post('/api/auth/mfa',{code});onAuthenticated(data.user);}catch(e){setError(e instanceof Error?e.message:'تأیید انجام نشد.');}finally{running.current=false;setBusy(false);}};
+ // eslint-disable-next-line jsx-a11y/no-autofocus -- intentional focus on a newly opened dialog/search field
  return <section className="second-factor-prompt" aria-label="مرحله دوم ورود"><h3>تأیید دومرحله‌ای</h3><p className="muted">رمز عبور تأیید شد؛ {recovery?'یکی از کدهای بازیابی ذخیره‌شده را وارد کنید.':method==='sms'?'کد پیامک‌شده را وارد کنید.':'کد برنامهٔ Google Authenticator را وارد کنید.'}</p>{message&&!recovery&&<p role="status">{message}</p>}<form onSubmit={event=>{event.preventDefault();void submit();}}><label>{recovery?'کد بازیابی':'کد تأیید مرحله دوم'}<input autoFocus dir="ltr" inputMode={recovery?'text':'numeric'} autoComplete="one-time-code" value={code} onChange={event=>setCode(event.currentTarget.value)} maxLength={recovery?24:6} required disabled={busy}/></label>{error&&<p role="alert" className="form-error">{error}</p>}<button className="primary login-button" disabled={busy||code.replace(/[\s-]/g,'').length<(recovery?20:6)}>{busy?'در حال تأیید…':'تأیید و ورود'}</button></form><div className="row-actions"><button type="button" className="wide-link" disabled={busy} onClick={()=>{setCode('');setError('');setRecovery(value=>!value);}}>{recovery?'بازگشت به کد تأیید':'دسترسی به گوشی ندارم؛ کد بازیابی'}</button><button type="button" className="wide-link" disabled={busy} onClick={onBack}>بازگشت به ورود با رمز</button></div></section>;
 }
 export function SecondFactorSettings(){

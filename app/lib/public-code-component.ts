@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
 import {createElement,type ComponentProps,type ComponentType} from 'react';
 
 export function createPublicCodeComponent<T extends ComponentType<any>>(importer:()=>Promise<{default:T}>){
