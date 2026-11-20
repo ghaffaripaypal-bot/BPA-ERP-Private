@@ -8,7 +8,7 @@ import {promisify} from 'node:util';
 import {createHash,createHmac,timingSafeEqual,randomBytes} from 'node:crypto';
 import {avatarResponse} from './avatar.mjs';
 import {eventTimeResponse} from './event-wire-time.mjs';
-const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.webmanifest':'application/manifest+json','.ttf':'font/ttf','.woff2':'font/woff2','.woff':'font/woff','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'};
+const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.webmanifest':'application/manifest+json','.ttf':'font/ttf','.woff2':'font/woff2','.woff':'font/woff','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon','.webp':'image/webp','.avif':'image/avif','.jpg':'image/jpeg','.jpeg':'image/jpeg','.gif':'image/gif','.txt':'text/plain; charset=utf-8','.map':'application/json'};
 const equal=(a,b)=>{const x=Buffer.from(a),y=Buffer.from(b);return x.length===y.length&&timingSafeEqual(x,y);};
 const gzip=promisify(gzipCallback);
 function acceptsGzip(header=''){
@@ -103,7 +103,7 @@ export function createHost({routes,publicDirectory,origin,environment,gateHash,g
    // Query-view navigation uses the root shell; never expose arbitrary missing files.
    if(!stat?.isFile())return await reply(res,new Response('Not found',{status:404}),method);
    const actual=await fs.realpath(file);if(!actual.startsWith(root+path.sep))return await reply(res,new Response('',{status:404}),method);
-   const bytes=await fs.readFile(actual),extension=path.extname(file),headers={'Content-Type':mime[extension]||'application/octet-stream','Cache-Control':/[.-][a-zA-Z0-9_-]{8,}\.(js|css)$/.test(file)?'public, max-age=31536000, immutable':'no-cache'};
+   const bytes=await fs.readFile(actual),extension=path.extname(file),headers={'Content-Type':mime[extension.toLowerCase()]||'application/octet-stream','Cache-Control':/[.-][a-zA-Z0-9_-]{8,}\.(js|css)$/.test(file)?'public, max-age=31536000, immutable':'no-cache'};
    if(name==='/sw.js'){headers['Cache-Control']='no-store';headers['Service-Worker-Allowed']='/';}
    let payload=bytes;
    // Public static assets use a bounded cache, separate from private streams above.
