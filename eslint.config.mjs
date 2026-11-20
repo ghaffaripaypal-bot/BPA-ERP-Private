@@ -54,6 +54,28 @@ const eslintConfig = defineConfig([
       }],
     },
   },
+  {
+    // These project components render a native <input>; nesting them inside <label> labels the control.
+    rules: {
+      "jsx-a11y/label-has-associated-control": ["error", {
+        controlComponents: ["NumericInput", "IntegerInput", "Time24Picker", "DatePicker", "JalaliDatePicker"],
+        depth: 4,
+      }],
+    },
+  },
+  {
+    // Test harnesses and helpers are never shipped; they intentionally use loose fixture typing and
+    // simulate hook/ref/global behavior that the application rules would flag.
+    files: ["tests/fixtures/**", "tests/helpers/**"],
+    rules: {
+      "@typescript-eslint/no-explicit-any": "off",
+      "react/prop-types": "off",
+      "react-hooks/refs": "off",
+      "react-hooks/immutability": "off",
+      "react-hooks/globals": "off",
+      "react-hooks/purity": "off",
+    },
+  },
 ]);
 
 export default eslintConfig;
