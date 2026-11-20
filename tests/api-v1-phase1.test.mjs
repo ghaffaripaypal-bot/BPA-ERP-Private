@@ -210,10 +210,11 @@ test("owner permissions: session entry-point defaults do not widen bearer purcha
   const user = { id: "usr-azizi", displayName: "Synthetic", roleTitle: "warehouse operator" };
   const session = await auth.permissionsForUser(user);
   const bearer = await auth.permissionsForUser(user, undefined, true, false);
-  for (const view of ["purchase", "module"]) {
-    assert.equal(session.find(row => row.viewId === view).canView, 1, view);
-    assert.equal(bearer.find(row => row.viewId === view).canView, 0, view);
-  }
+  // Only the purchase-request entry point is a session default; module/forms access for these accounts
+  // moved from account ids to role_permissions (JK4, migration 0129), so it no longer widens anything.
+  assert.equal(session.find(row => row.viewId === "purchase").canView, 1, "purchase");
+  assert.equal(bearer.find(row => row.viewId === "purchase").canView, 0, "purchase");
+  for (const permissions of [session, bearer]) assert.equal(permissions.find(row => row.viewId === "module").canView, 0, "module");
   for (const path of ["purchase-requests", "module-records"]) assert.equal((await f.request(path)).status, 403, path);
 });
 
@@ -226,13 +227,17 @@ test("owner permissions: a missing or inactive token account cannot read with an
   }
 });
 
-test("owner permissions: an audit role on a non-owner remains closed despite role and personal grants", async () => {
+test("owner permissions: an audit-role holder gets only the role's explicit grants, never the protected system-owner scope", async () => {
   const f = await fixture();
   configurePermissions(f, `UPDATE factory_users SET role_title='ممیز جامع سامانه';
     UPDATE role_permissions SET role_title='ممیز جامع سامانه';
     INSERT INTO user_permission_overrides VALUES ('u1','warehouse',1,1,1,1)`);
-  assert.equal((await f.request("inventory-items")).status, 403);
-  assert.equal(f.statements.some(sql => /FROM inventory_items r/i.test(sql)), false);
+  // JK4: access follows role_permissions. The fixture role only has the rows it was given, so the
+  // read is allowed, but the protected owner scope is not implied by the role title.
+  assert.equal((await f.request("inventory-items")).status, 200);
+  const auth = loadModule(resolve(root, "db/auth.ts"), f.overrides);
+  const rows = await auth.permissionsForUser({ id: "u1", displayName: "Synthetic", roleTitle: "ممیز جامع سامانه" });
+  assert.equal(rows.some(row => row.viewId === "admin:system-owner" && row.canView), false);
 });
 
 test("all planned warehouse and BOM GETs run real SQL and leave the entire database unchanged", async () => {
