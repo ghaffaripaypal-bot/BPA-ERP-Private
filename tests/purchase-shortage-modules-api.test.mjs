@@ -11,7 +11,7 @@ test('read-only material-needs API provides issued BOM sources while shared-stoc
   const url=new URL('../app/api/material-needs/route.ts',import.meta.url);let source=readFileSync(url,'utf8');
   source=source.replace("'../../../db/purchase-access'",JSON.stringify(mod('export const purchaseReadScope=async()=>({sql:"0",args:[]});')))
    .replace('"../../../db/runtime-schema"',JSON.stringify(mod('export const getRuntimeD1=()=>globalThis.__moduleSourceDb;')))
-   .replace('"../../../db/auth"',JSON.stringify(mod('export const requireSessionUser=async()=>({id:"manager",roleTitle:"مدیر"});export const requireRolePermission=async()=>{};export const isProductionManager=()=>true;')))
+   .replace('"../../../db/auth"',JSON.stringify(mod('export const requireSessionUser=async()=>({id:"manager",roleTitle:"مدیر"});export const requireRolePermission=async()=>{};export const isProductionManager=()=>true;export const isProductionPlanner=()=>true;export const hasRolePermission=async()=>true;')))
    .replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,path)=>JSON.stringify(new URL(path,url).href));
   const api=await import(mod(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));
   const before=sql.prepare('SELECT total_changes() n').get().n,response=await api.GET(new Request('http://test/api/material-needs'));
