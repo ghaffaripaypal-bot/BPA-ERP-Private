@@ -25,7 +25,21 @@ if (channel) process.env.BPA_BROWSER_CHANNEL = channel;
 const { chromium } = playwright;
 const launch = chromium.launch.bind(chromium);
 const artifacts = process.env.BPA_BROWSER_ARTIFACT_ROOT && path.resolve(process.env.BPA_BROWSER_ARTIFACT_ROOT);
+// Vite's dev client reports a closed HMR WebSocket when a fixture server runs
+// without HMR. That is fixture noise, never an application error, so listeners
+// for page errors and console messages do not see it.
+const hmrNoise = /WebSocket closed without opened|failed to connect to websocket/i;
+function quietHmr(page) {
+  const on = page.on.bind(page);
+  page.on = (event, listener) => {
+    if (event === 'pageerror') return on(event, error => { if (!hmrNoise.test(String(error?.message ?? error))) listener(error); });
+    if (event === 'console') return on(event, message => { if (!hmrNoise.test(message.text())) listener(message); });
+    return on(event, listener);
+  };
+  return page;
+}
 function wrapPage(page) {
+  quietHmr(page);
   if (!artifacts) return page;
   const screenshot = page.screenshot.bind(page);
   page.screenshot = async (options = {}) => {

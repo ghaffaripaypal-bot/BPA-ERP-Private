@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {createServer} from 'vite';import {fileURLToPath} from 'node:url';import {mkdir,copyFile,readFile} from 'node:fs/promises';import {createHash} from 'node:crypto';
 import {SqliteBinding} from '../deployment/node-host/sqlite.mjs';import {productionSupplyProjection} from '../app/lib/production-supply.mjs';import {formatStockQuantity} from '../app/lib/stock-quantity.mjs';
-test('real copied issued BOM shows four pins per stapler and only held issues on desktop and mobile',async t=>{
+test('real copied issued BOM shows four pins per stapler and only held issues on desktop and mobile',{skip:"Needs private issued BOM SQLite (BPA_BOM_STAGE_SOURCE / output/items1-4-copy/source.sqlite); not available in CI."},async t=>{
  const root=fileURLToPath(new URL('../',import.meta.url)),source=process.env.BPA_BOM_STAGE_SOURCE||root+'output/items1-4-copy/source.sqlite';
  const digest=bytes=>createHash('sha256').update(bytes).digest('hex'),before=digest(await readFile(source));
  assert.equal(before,'6bf9e4cd2b1d12309d29e92c8eaa1e94e7b294308a4e6e81ed6f7b3d769cec3c','Requires the issued read-only source from source-proof.private.json');

@@ -12,10 +12,11 @@ for(const width of [1440,390])test(`PDF count-only recipes, independent choices 
  const server=await startPushFixtureServer({dependencyEntries:['react','react-dom/client','react/jsx-dev-runtime','xlsx-js-style','qrcode']});t.after(()=>server.close());
  const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});t.after(()=>browser.close());
  const page=await browser.newPage({viewport:{width,height:1000}}),errors=[],writes=[];page.on('pageerror',e=>errors.push(e.message));
- await page.addInitScript(data=>window.__bomQuantityData=data,data);
+ await page.addInitScript(()=>{try{localStorage.clear();sessionStorage.clear();}catch{}});await page.addInitScript(data=>window.__bomQuantityData=data,data);
  await page.route('**/api/master-definitions**',r=>r.fulfill({json:{definitions:[]}}));
  await page.route('**/api/catalog',r=>{if(r.request().method()==='POST')writes.push(r.request().postDataJSON());return r.fulfill({json:data})});
  await page.goto(server.url+'/tests/fixtures/bom-quantity-editor.html',{waitUntil:'networkidle'});
+ {const node=page.locator('.bom-tree .tree-node').filter({hasText:'تروکار 10 دوقلو'});if(await node.isVisible())await node.click({force:true});else{await page.locator('.bom-product-picker-toggle').click();await page.getByRole('option').filter({hasText:'تروکار 10 دوقلو'}).click();}}
  const picker=page.getByRole('combobox',{name:'انتخاب BOM',exact:true});
  assert.deepEqual(await picker.locator('option').evaluateAll(options=>options.map(o=>o.value)),definitions.map(d=>d.id));
  for(const d of definitions){
@@ -25,7 +26,7 @@ for(const width of [1440,390])test(`PDF count-only recipes, independent choices 
  await picker.selectOption(definitions[0].id);
  const source=definitions[0].rows.find(r=>r.name==='قفل کانولا');
  const row=page.getByRole('row').filter({has:page.getByText(source.catalogName,{exact:true})});
- await row.getByRole('button',{name:'ویرایش',exact:true}).click();
+ await row.getByRole('button',{name:/^ویرایش /}).click();
  const dialog=page.getByRole('dialog');assert.equal(await dialog.locator('[name=quantity]').inputValue(),'4');
  assert.equal(source.unit,'عدد');
  assert.ok((await row.textContent()).includes('عدد'));

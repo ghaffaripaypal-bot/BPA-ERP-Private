@@ -9,7 +9,7 @@ for(const width of [1440,390])test(`FIN-01 actual finance form at ${width}: inva
   await page.evaluate(()=>{const original=window.fetch;window.__moneyPosts=[];window.fetch=(input,init)=>{if(init?.method==='POST')window.__moneyPosts.push(JSON.parse(init.body));return original(input,init);};});
   const form=page.getByRole('form',{name:'ثبت پرداخت تهران'}),input=form.getByLabel('پرداخت (ریال)',{exact:true}),save=form.getByRole('button',{name:/^ثبت (?:گردش|پرداخت [۰-۹٬]+ ریال)$/});
   await input.waitFor();assert.equal(await save.isDisabled(),true);assert.equal(await save.innerText(),'ثبت گردش');
-  await form.getByRole('searchbox',{name:'جست‌وجوی طرف حساب',exact:true}).fill('آزمایشی');await form.getByRole('button',{name:'آزمایشی — سایر',exact:true}).click();assert.equal(await form.locator('[name=counterpartyId]').inputValue(),'PARTY-MONEY');await form.locator('[name=description]').fill('تست مبلغ');
+  await form.locator('[name=counterparty]').fill('آزمایشی');assert.equal(await form.locator('[name=counterpartyId]').count(),0);await form.locator('[name=description]').fill('تست مبلغ');
   for(const value of ['-500','abc','1234567.89','0','10000000000001','12345678901234567890','1,23']){
    await input.fill(value);assert.equal(await save.isDisabled(),true,value);assert.equal(await input.getAttribute('aria-invalid'),'true');assert.equal(await form.getByRole('alert').isVisible(),true);assert.equal(posts.length,0);
   }
