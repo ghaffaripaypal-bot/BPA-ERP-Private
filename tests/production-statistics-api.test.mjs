@@ -11,7 +11,7 @@ import ts from 'typescript';
 import {qcLookups,resolveEntityInspection} from '../app/lib/qc-workspace-data.mjs';
 import {assemblyReadySources,allocateAssemblyReady} from '../app/lib/assembly-flow.mjs';
 import {reservationStock} from '../app/lib/production-supply.mjs';
-import {staplerOutputSources,allocateStaplerOutput} from '../app/lib/stapler-output.mjs';
+import {staplerOutputSources} from '../app/lib/stapler-output.mjs';
 import {buildFlowReport} from '../app/lib/flow-report.mjs';
 import {readFlowSnapshot} from '../app/lib/flow-report-data.mjs';
 const root=new URL('../',import.meta.url),source=new URL('output/liara-migration/release-0.22.70-offinstance-1792970450644/restored/erp.sqlite',root);
