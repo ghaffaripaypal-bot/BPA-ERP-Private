@@ -64,7 +64,7 @@ const readChunk = async (options) => {
   } finally { await current.close(); }
 };
 
-export async function scratchRestore(repo, {resume = false} = {}) {
+async function assertBackupHost(repo) {
   const candidate = await loadCandidate(repo);
   const initial = await readJson(path.join(candidate.out, 'initial-readonly-preflight.json'));
   const context = await createContext(repo, {publicationCapacity: false});
@@ -82,21 +82,27 @@ export async function scratchRestore(repo, {resume = false} = {}) {
     && context.vars.get('BPA_BACKUP_MODE') === 'separate-disk',
     'EXACT_ACTIVE_BACKUP_HOST_REQUIRED'
   );
+  return {candidate, initial, context};
+}
+
+async function captureScratch(candidate, initial, context, {resume = false} = {}) {
   const capturePath = path.join(candidate.out, 'fresh-scratch-capture.json');
-  let capture;
-  if (resume) capture = await readJson(capturePath);
-  else {
-    try { await fs.access(path.join(candidate.out, 'fresh-independent-preflight.json')); throw Error('FRESH_BACKUP_ALREADY_VERIFIED'); }
-    catch (error) { if (error.code !== 'ENOENT' && error.message !== 'FRESH_BACKUP_ALREADY_VERIFIED') throw error; if (error.message === 'FRESH_BACKUP_ALREADY_VERIFIED') throw error; }
-    const id = randomUUID();
-    await writeExclusive(path.join(candidate.out, 'fresh-capture-started.json'), {id, at: new Date().toISOString(), release: initial.baseline.release, version: initial.baseline.version, backupVolumeWrite: false, indexWrite: false, sourceMutation: false});
-    capture = await context.longRemote(remoteCall(captureRemote, {id, version: initial.baseline.version}, ',' + captureOnlineSnapshot.toString()));
-    assert(capture.ok === true && capture.id === id && capture.proof?.stable === true && capture.backupVolumeWrite === false && capture.indexWrite === false, capture.code || 'SCRATCH_CAPTURE_PROOF_INVALID');
-    await writeExclusive(capturePath, capture);
-  }
+  if (resume) return readJson(capturePath);
+  const id = randomUUID();
+  await writeExclusive(path.join(candidate.out, 'fresh-capture-started.json'), {id, at: new Date().toISOString(), release: initial.baseline.release, version: initial.baseline.version, backupVolumeWrite: false, indexWrite: false, sourceMutation: false});
+  const capture = await context.longRemote(remoteCall(captureRemote, {id, version: initial.baseline.version}, ',' + captureOnlineSnapshot.toString()));
+  assert(capture.ok === true && capture.id === id && capture.proof?.stable === true && capture.backupVolumeWrite === false && capture.indexWrite === false, capture.code || 'SCRATCH_CAPTURE_PROOF_INVALID');
+  await writeExclusive(capturePath, capture);
+  return capture;
+}
+
+function assertCaptureMetadata(capture) {
   assert(capture.ok === true && capture.proof?.stable === true && capture.remotePath === '/app/data/backup-work/predeploy-' + capture.id + '/full.bpaenc' && /^[a-f0-9-]{36}$/.test(capture.id) && Number.isSafeInteger(capture.bytes) && capture.bytes > 0 && capture.bytes < 512 * 1024 * 1024 && /^[a-f0-9]{64}$/.test(capture.sha256), 'SCRATCH_CAPTURE_METADATA_INVALID');
+}
+
+async function transferCiphertext(context, capture) {
   const {dir, sid} = await privateDirectory('scratch-');
-  const ciphertext = path.join(dir, 'full.bpaenc'), restoredDirectory = path.join(dir, 'restore');
+  const ciphertext = path.join(dir, 'full.bpaenc');
   const handle = await fs.open(ciphertext, 'wx', 0o600);
   let next = 0, failure;
   async function worker() {
@@ -127,8 +133,68 @@ export async function scratchRestore(repo, {resume = false} = {}) {
   finally { await handle.close(); }
   const stat = await fs.lstat(ciphertext), buffer = await fs.readFile(ciphertext);
   assert(stat.isFile() && !stat.isSymbolicLink() && stat.size === capture.bytes && buffer.subarray(0, 8).toString('ascii') === 'BPAFULL1' && digest(buffer) === capture.sha256, 'INDEPENDENT_CIPHERTEXT_DIGEST_MISMATCH');
+  verifyPrivate(dir, sid);
+  return {dir, sid, ciphertext};
+}
+
+function backupSummary(evidence) {
+  return {backedUp: true, sha256: evidence.sha256, bytes: evidence.bytes, ciphertext: evidence.ciphertext, tables: evidence.tables, rows: evidence.rows, objects: evidence.objects, restored: false, backupVolumeWrite: false, indexWrite: false};
+}
+
+export async function encryptedBackup(repo, {resume = false} = {}) {
+  const {candidate, initial, context} = await assertBackupHost(repo);
+  const receiptPath = path.join(candidate.out, 'fresh-encrypted-backup.json');
+  let existing = null;
+  try { existing = await readJson(receiptPath); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  if (existing) {
+    assert(existing.format === 'bpa-scratch-encrypted-backup-v1' && existing.sha256 && existing.ciphertext, 'ENCRYPTED_BACKUP_RECEIPT_INVALID');
+    const stat = await fs.lstat(existing.ciphertext);
+    assert(stat.isFile() && !stat.isSymbolicLink() && stat.size === existing.bytes && digest(await fs.readFile(existing.ciphertext)) === existing.sha256, 'ENCRYPTED_BACKUP_CIPHERTEXT_CHANGED');
+    return backupSummary(existing);
+  }
+  const capture = await captureScratch(candidate, initial, context, {resume});
+  assertCaptureMetadata(capture);
+  const {ciphertext} = await transferCiphertext(context, capture);
+  const evidence = {
+    format: 'bpa-scratch-encrypted-backup-v1',
+    version: initial.baseline.version,
+    release: initial.baseline.release,
+    createdAt: capture.createdAt,
+    at: new Date().toISOString(),
+    ciphertext,
+    bytes: capture.bytes,
+    sha256: capture.sha256,
+    manifestSha256: capture.proof.manifestSha256,
+    tables: capture.proof.tables,
+    rows: capture.proof.rows,
+    objects: capture.proof.objects,
+    independent: false,
+    restored: false,
+    productionRestore: false,
+    proof: capture.proof,
+    backupVolumeWrite: false,
+    indexWrite: false,
+    remotePath: capture.remotePath,
+    configFingerprint: context.provider.configFingerprint,
+    envFingerprint: context.provider.envFingerprint,
+  };
+  await writeExclusive(receiptPath, evidence);
+  return backupSummary(evidence);
+}
+
+export async function scratchRestore(repo, {resume = false} = {}) {
+  const {candidate, initial, context} = await assertBackupHost(repo);
+  try { await fs.access(path.join(candidate.out, 'fresh-independent-preflight.json')); throw Error('FRESH_BACKUP_ALREADY_VERIFIED'); }
+  catch (error) { if (error.code !== 'ENOENT' && error.message !== 'FRESH_BACKUP_ALREADY_VERIFIED') throw error; if (error.message === 'FRESH_BACKUP_ALREADY_VERIFIED') throw error; }
+  const backed = await encryptedBackup(repo, {resume});
+  const ciphertext = backed.ciphertext;
+  const capture = await readJson(path.join(candidate.out, 'fresh-scratch-capture.json'));
+  assertCaptureMetadata(capture);
+  assert(capture.sha256 === backed.sha256 && capture.bytes === backed.bytes, 'ENCRYPTED_BACKUP_CAPTURE_MISMATCH');
   const key = context.vars.get('BPA_BACKUP_ENCRYPTION_KEY');
   assert(typeof key === 'string' && Buffer.from(key, 'base64').length === 32, 'BACKUP_KEY_UNAVAILABLE');
+  const restoredDirectory = path.join(path.dirname(ciphertext), 'restore');
   const {restoreEncryptedBackup} = await import(pathToFileURL(path.join(repo, 'deployment/node-host/cloud-backups.mjs')).href);
   const outcome = await restoreEncryptedBackup(ciphertext, restoredDirectory, key, capture.sha256);
   const manifestBytes = await fs.readFile(path.join(restoredDirectory, 'manifest.private.json'));
@@ -136,7 +202,6 @@ export async function scratchRestore(repo, {resume = false} = {}) {
   const rows = native.tables.reduce((total, table) => total + table.rows, 0);
   assert(outcome.ok === true && outcome.tables === capture.proof.tables && outcome.objects === capture.proof.objects && rows === capture.proof.rows && digest(manifestBytes) === capture.proof.manifestSha256 && native.schemaSha256 === capture.proof.schemaSha256, 'INDEPENDENT_RESTORE_MANIFEST_MISMATCH');
   const restoredDatabase = path.join(restoredDirectory, 'erp.sqlite');
-  verifyPrivate(dir, sid);
   const evidence = {
     format: 'bpa-scratch-independent-v1',
     version: initial.baseline.version,

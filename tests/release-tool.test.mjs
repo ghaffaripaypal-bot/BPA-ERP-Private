@@ -12,7 +12,7 @@ import {migrationDelta, expectedRuntimeChanges} from '../scripts/release/lib/mig
 import {exactReadyMetadata} from '../scripts/release/lib/metadata-guard.mjs';
 import {classifyPackageAssets, checkAssetObservation, emptySha256} from '../scripts/release/lib/asset-exposure.mjs';
 import {safeProvider} from '../scripts/release/lib/io.mjs';
-import {main} from '../scripts/release/cli.mjs';
+import {main, parseArgs} from '../scripts/release/cli.mjs';
 
 test('release message is version-agnostic and parses the live Liara format', () => {
   const commit = 'a'.repeat(40);
@@ -138,4 +138,89 @@ test('CLI defaults to help and does not dispatch', async () => {
   assert.match(lines.join('\n'), /does not dispatch/);
   await assert.rejects(() => main(['dispatch']), /EXACT_ARGUMENTS_REQUIRED/);
   await assert.rejects(() => main(['all', 'extra']), /EXACT_ARGUMENTS_REQUIRED/);
+});
+
+
+function stubReleaseSteps({migrations = []} = {}) {
+  const calls = [];
+  const prepared = {ready: true, id: 'ab'.repeat(32), commit: 'c'.repeat(40)};
+  const record = (name, result) => async () => {
+    calls.push(name);
+    return result;
+  };
+  return {
+    calls,
+    prepared,
+    steps: {
+      preflight: record('preflight', {candidate: {version: '0.44.0'}, baseline: {commit: 'd'.repeat(40)}}),
+      build: record('build', {stage: 'output/release-stage'}),
+      seal: record('seal', {id: 's'.repeat(64), startupMigrationIds: migrations, proof: {startupMigrationIds: migrations}}),
+      backup: record('backup', {backedUp: true, sha256: 'b'.repeat(64)}),
+      scratchRestore: record('scratchRestore', {independent: true, restored: true}),
+      rehearse: record('rehearse', {ok: true}),
+      prepare: record('prepare', prepared),
+      dispatch: record('dispatch', {state: 'SUBMITTED', id: prepared.id}),
+      verify: record('verify', {locksReleased: true, id: prepared.id}),
+    },
+  };
+}
+
+test('deploy --dry-run with no new migrations stops after prepare and never dispatches', async () => {
+  const {calls, steps} = stubReleaseSteps({migrations: []});
+  const result = await main(['deploy', '--dry-run'], {stdout() {}, steps});
+  assert.equal(result.stoppedAfter, 'prepare');
+  assert.equal(result.dispatched, false);
+  assert.equal(result.migrations, false);
+  assert.deepEqual(calls, ['preflight', 'build', 'seal', 'backup', 'prepare']);
+});
+
+test('deploy --stop-after-prepare is an alias of --dry-run', async () => {
+  const {calls, steps} = stubReleaseSteps({migrations: ['m1']});
+  const result = await main(['--stop-after-prepare', 'deploy'], {stdout() {}, steps});
+  assert.equal(result.stoppedAfter, 'prepare');
+  assert.equal(result.dispatched, false);
+  assert.deepEqual(calls, ['preflight', 'build', 'seal', 'backup', 'scratchRestore', 'rehearse', 'prepare']);
+});
+
+test('all is deploy with stop-after-prepare', async () => {
+  const {calls, steps} = stubReleaseSteps({migrations: []});
+  const result = await main(['all'], {stdout() {}, steps});
+  assert.equal(result.command, 'all');
+  assert.equal(result.stoppedAfter, 'prepare');
+  assert.deepEqual(calls, ['preflight', 'build', 'seal', 'backup', 'prepare']);
+});
+
+test('deploy without new migrations runs backup, prepare, dispatch, and verify', async () => {
+  const {calls, steps, prepared} = stubReleaseSteps({migrations: []});
+  const result = await main(['deploy'], {stdout() {}, steps});
+  assert.equal(result.command, 'deploy');
+  assert.equal(result.migrations, false);
+  assert.equal(result.dispatched.id, prepared.id);
+  assert.equal(result.verified.locksReleased, true);
+  assert.deepEqual(calls, ['preflight', 'build', 'seal', 'backup', 'prepare', 'dispatch', 'verify']);
+});
+
+test('deploy with new migrations also scratch-restores and rehearses', async () => {
+  const {calls, steps} = stubReleaseSteps({migrations: ['20261121-example']});
+  const result = await main(['deploy'], {stdout() {}, steps});
+  assert.equal(result.migrations, true);
+  assert.deepEqual(calls, ['preflight', 'build', 'seal', 'backup', 'scratchRestore', 'rehearse', 'prepare', 'dispatch', 'verify']);
+});
+
+test('deploy stops when a phase throws and does not continue', async () => {
+  const {calls, steps} = stubReleaseSteps({migrations: []});
+  steps.seal = async () => {
+    calls.push('seal');
+    throw Error('SEAL_FAILED');
+  };
+  await assert.rejects(() => main(['deploy'], {stdout() {}, steps}), /SEAL_FAILED/);
+  assert.deepEqual(calls, ['preflight', 'build', 'seal']);
+});
+
+test('parseArgs lets pnpm deploy:production forward a subcommand after the baked-in deploy', () => {
+  assert.deepEqual(parseArgs([]), {command: 'help', id: undefined, extra: [], flags: new Set()});
+  assert.deepEqual(parseArgs(['deploy', '--dry-run']), {command: 'deploy', id: undefined, extra: [], flags: new Set(['stop-after-prepare'])});
+  assert.deepEqual(parseArgs(['deploy', 'build', '--force-gate']), {command: 'build', id: undefined, extra: [], flags: new Set(['force-gate'])});
+  const id = 'ab'.repeat(32);
+  assert.deepEqual(parseArgs(['deploy', 'dispatch', id]), {command: 'dispatch', id, extra: [], flags: new Set()});
 });

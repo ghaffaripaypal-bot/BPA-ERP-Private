@@ -37,19 +37,44 @@ async function frozen(repo, candidate) {
   return {id, proof};
 }
 
-async function independentlyRestored(candidate, initial) {
+function hasNewMigrations(proof) {
+  return Array.isArray(proof.startupMigrationIds) && proof.startupMigrationIds.length > 0;
+}
+
+async function assertPrivateCiphertext(receipt, initial, error = 'FRESH_ENCRYPTED_BACKUP_REQUIRED') {
   const now = new Date();
-  const restored = await readJson(path.join(candidate.out, 'fresh-independent-preflight.json'));
-  const age = now - Date.parse(restored.createdAt), restoreAge = now - Date.parse(restored.at);
+  const age = now - Date.parse(receipt.createdAt), receiptAge = now - Date.parse(receipt.at);
   const today = new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit'}).format(now);
-  const pathBase = path.resolve(os.homedir(), '.codex'), local = path.resolve(restored.ciphertext || '');
+  const pathBase = path.resolve(os.homedir(), '.codex'), local = path.resolve(receipt.ciphertext || '');
   const relative = path.relative(pathBase, local);
-  assert(restored.format === 'bpa-scratch-independent-v1' && restored.release === initial.baseline.release && restored.version === initial.baseline.version && restored.configFingerprint === initial.configFingerprint && restored.envFingerprint === initial.envFingerprint && new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit'}).format(new Date(restored.createdAt)) === today && restored.proof?.stable === true && restored.proof?.manifestSha256 === restored.manifestSha256 && Number.isSafeInteger(restored.proof?.dataVersion) && restored.restored === true && restored.independent === true && restored.objectsVerified === true && restored.integrity === 'ok' && restored.foreignKeys === 0 && restored.productionRestore === false && restored.backupVolumeWrite === false && restored.indexWrite === false && Number.isSafeInteger(restored.tables) && restored.tables > 0 && Number.isSafeInteger(restored.objects) && restored.objects >= 0, 'FRESH_SOURCE_AND_INDEPENDENT_RESTORE_REQUIRED');
-  assert(Number.isFinite(age) && age >= 0 && age <= 90 * 60000 && Number.isFinite(restoreAge) && restoreAge >= 0 && restoreAge <= 90 * 60000, 'FRESH_OFFVOLUME_BACKUP_REQUIRED');
-  assert(relative && !relative.startsWith('..') && !path.isAbsolute(relative) && /^[a-f0-9]{64}$/.test(restored.sha256 || '') && /^[a-f0-9]{64}$/.test(restored.manifestSha256 || ''), 'PRIVATE_ARCHIVE_LOCATION_OR_DIGEST_INVALID');
+  assert(receipt.release === initial.baseline.release && receipt.version === initial.baseline.version && receipt.configFingerprint === initial.configFingerprint && receipt.envFingerprint === initial.envFingerprint && new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit'}).format(new Date(receipt.createdAt)) === today && receipt.proof?.stable === true && receipt.proof?.manifestSha256 === receipt.manifestSha256 && Number.isSafeInteger(receipt.proof?.dataVersion) && receipt.productionRestore === false && receipt.backupVolumeWrite === false && receipt.indexWrite === false && Number.isSafeInteger(receipt.tables) && receipt.tables > 0 && Number.isSafeInteger(receipt.objects) && receipt.objects >= 0, error);
+  assert(Number.isFinite(age) && age >= 0 && age <= 90 * 60000 && Number.isFinite(receiptAge) && receiptAge >= 0 && receiptAge <= 90 * 60000, 'FRESH_OFFVOLUME_BACKUP_REQUIRED');
+  assert(relative && !relative.startsWith('..') && !path.isAbsolute(relative) && /^[a-f0-9]{64}$/.test(receipt.sha256 || '') && /^[a-f0-9]{64}$/.test(receipt.manifestSha256 || ''), 'PRIVATE_ARCHIVE_LOCATION_OR_DIGEST_INVALID');
   const stat = await fs.lstat(local);
-  assert(stat.isFile() && !stat.isSymbolicLink() && stat.size === restored.bytes && hash(await fs.readFile(local)) === restored.sha256, 'INDEPENDENT_CIPHERTEXT_HASH_CHANGED');
-  return {sha256: restored.sha256, manifestSha256: restored.manifestSha256, restoreAt: restored.at, capturedAt: restored.createdAt, tables: restored.tables, rows: restored.rows, objects: restored.objects, dayTehran: today, soleLiaraArchive: {id: initial.backup.id, key: initial.backup.archiveKey, sha256: initial.backup.sha256, bytes: initial.backup.bytes}};
+  assert(stat.isFile() && !stat.isSymbolicLink() && stat.size === receipt.bytes && hash(await fs.readFile(local)) === receipt.sha256, 'INDEPENDENT_CIPHERTEXT_HASH_CHANGED');
+  return today;
+}
+
+function backupIntentFields(receipt, initial, today, extra = {}) {
+  return {sha256: receipt.sha256, manifestSha256: receipt.manifestSha256, capturedAt: receipt.createdAt, tables: receipt.tables, rows: receipt.rows, objects: receipt.objects, dayTehran: today, soleLiaraArchive: {id: initial.backup.id, key: initial.backup.archiveKey, sha256: initial.backup.sha256, bytes: initial.backup.bytes}, ...extra};
+}
+
+async function independentlyRestored(candidate, initial) {
+  const restored = await readJson(path.join(candidate.out, 'fresh-independent-preflight.json'));
+  assert(restored.format === 'bpa-scratch-independent-v1' && restored.restored === true && restored.independent === true && restored.objectsVerified === true && restored.integrity === 'ok' && restored.foreignKeys === 0, 'FRESH_SOURCE_AND_INDEPENDENT_RESTORE_REQUIRED');
+  const today = await assertPrivateCiphertext(restored, initial, 'FRESH_SOURCE_AND_INDEPENDENT_RESTORE_REQUIRED');
+  return backupIntentFields(restored, initial, today, {restoreAt: restored.at});
+}
+
+async function encryptedBackedUp(candidate, initial) {
+  const receipt = await readJson(path.join(candidate.out, 'fresh-encrypted-backup.json'));
+  assert(receipt.format === 'bpa-scratch-encrypted-backup-v1' && receipt.restored === false && receipt.independent === false, 'FRESH_ENCRYPTED_BACKUP_REQUIRED');
+  const today = await assertPrivateCiphertext(receipt, initial);
+  return backupIntentFields(receipt, initial, today, {backedUpAt: receipt.at, independentlyRestored: false});
+}
+
+async function preparedBackup(candidate, initial, proof) {
+  return hasNewMigrations(proof) ? independentlyRestored(candidate, initial) : encryptedBackedUp(candidate, initial);
 }
 
 function exactBaseline(context, initial, candidate) {
@@ -120,8 +145,10 @@ export async function prepare(repo) {
   const [seal, tools, context] = await Promise.all([frozen(repo, candidate), publisherHashes(repo), createContext(repo)]);
   const initial = await readJson(path.join(candidate.out, 'initial-readonly-preflight.json'));
   exactBaseline(context, initial, candidate);
-  const [backup, before] = await Promise.all([independentlyRestored(candidate, initial), readOnlyRuntime(context, initial), noLocks(repo, context), stillProtected(context, initial)]);
-  const rehearsal = await reviewedRehearsal(candidate, seal.id, backup, {...initial, manifestSha256: seal.proof.manifestSha256});
+  const [backup, before] = await Promise.all([preparedBackup(candidate, initial, seal.proof), readOnlyRuntime(context, initial), noLocks(repo, context), stillProtected(context, initial)]);
+  const rehearsal = hasNewMigrations(seal.proof)
+    ? await reviewedRehearsal(candidate, seal.id, backup, {...initial, manifestSha256: seal.proof.manifestSha256})
+    : {skipped: true, reason: 'NO_NEW_MIGRATIONS', startupMigrationIds: []};
   const intent = {protocol: 'bpa-erp-guarded-additive', at: new Date().toISOString(), version: candidate.version, commit: candidate.commit, sealId: seal.id, archiveSha256: seal.proof.archiveSha256, manifestSha256: seal.proof.manifestSha256, publisherHashes: tools, previous: initial.baseline, provider: safeProvider(context), backup, before, rehearsal};
   const id = hash(JSON.stringify(intent));
   await writeExclusive(path.join(candidate.out, 'prepared-deployment-intent.json'), {id, intent});
@@ -133,7 +160,12 @@ async function getIntent(repo, candidate, id) {
   assert(id === prepared.id && hash(JSON.stringify(prepared.intent)) === id && prepared.intent.commit === candidate.commit, 'EXACT_PREPARED_INTENT_REQUIRED');
   const [seal, tools] = await Promise.all([frozen(repo, candidate), publisherHashes(repo)]);
   assert(seal.proof.archiveSha256 === prepared.intent.archiveSha256 && seal.proof.manifestSha256 === prepared.intent.manifestSha256 && same(tools, prepared.intent.publisherHashes), 'INTENT_ARTIFACT_OR_EXECUTABLE_DRIFT');
-  assert(same(await readJson(path.join(candidate.out, 'additive-rehearsal-' + candidate.commit + '.json')), prepared.intent.rehearsal), 'REHEARSAL_RECEIPT_DRIFT');
+  if (prepared.intent.rehearsal?.skipped === true) {
+    assert(prepared.intent.rehearsal.reason === 'NO_NEW_MIGRATIONS' && Array.isArray(prepared.intent.rehearsal.startupMigrationIds) && prepared.intent.rehearsal.startupMigrationIds.length === 0 && !hasNewMigrations(seal.proof), 'REHEARSAL_SKIP_INVALID');
+  } else {
+    assert(same(await readJson(path.join(candidate.out, 'additive-rehearsal-' + candidate.commit + '.json')), prepared.intent.rehearsal), 'REHEARSAL_RECEIPT_DRIFT');
+    assert(hasNewMigrations(seal.proof), 'REHEARSAL_PRESENT_WITHOUT_NEW_MIGRATIONS');
+  }
   return {intent: prepared.intent, proof: seal.proof, sealId: seal.id};
 }
 
@@ -143,7 +175,7 @@ export async function dispatch(repo, id) {
   const initial = await readJson(path.join(candidate.out, 'initial-readonly-preflight.json'));
   exactBaseline(context, initial, candidate);
   await noLocks(repo, context);
-  assert(same(await independentlyRestored(candidate, initial), intent.backup), 'PREPARED_BACKUP_CHANGED');
+  assert(same(await preparedBackup(candidate, initial, proof), intent.backup), 'PREPARED_BACKUP_CHANGED');
   const lock = {id, version: candidate.version, commit: candidate.commit, at: new Date().toISOString()};
   await writeExclusive(path.join(candidate.out, 'dispatch-started.json'), {...lock, retry: false});
   await fs.mkdir(path.dirname(path.join(repo, localLockName)), {recursive: true});
@@ -160,7 +192,7 @@ export async function dispatch(repo, id) {
   const uploaded = await upload(candidate.app, boundedUpload, proof.archive).json();
   assert(typeof uploaded.sourceID === 'string' && /^[a-zA-Z0-9-]+\.tar\.gz$/.test(uploaded.sourceID), 'SOURCE_ID_UNCONFIRMED');
   await writeExclusive(path.join(candidate.out, 'source-upload.json'), {...lock, sourceID: uploaded.sourceID, archiveSha256: intent.archiveSha256});
-  const [, latest, verifiedBackup] = await Promise.all([getIntent(repo, candidate, id), createContext(repo), independentlyRestored(candidate, initial), localLockState(repo, lock, candidate)]);
+  const [, latest, verifiedBackup] = await Promise.all([getIntent(repo, candidate, id), createContext(repo), preparedBackup(candidate, initial, proof), localLockState(repo, lock, candidate)]);
   assert(same(verifiedBackup, intent.backup), 'PREPARED_BACKUP_CHANGED');
   exactBaseline(latest, initial, candidate);
   const [before, lockRead] = await Promise.all([readOnlyRuntime(latest, initial), remoteGuard(latest, 'read', lock), stillProtected(latest, initial)]);
@@ -246,7 +278,9 @@ export async function verify(repo, id) {
     publicProof(candidate.origin, proof.files, context.remote, counts),
     coherentInitialShell(proof),
   ]);
-  const schemaVerified = after.schemaSha256 === intent.rehearsal.afterSchemaSha256 && same(after.migrations, intent.rehearsal.afterMarkers);
+  const schemaVerified = intent.rehearsal?.skipped === true
+    ? after.schemaSha256 === intent.before.schemaSha256 && same(after.migrations, intent.before.migrations)
+    : after.schemaSha256 === intent.rehearsal.afterSchemaSha256 && same(after.migrations, intent.rehearsal.afterMarkers);
   await writeExclusive(path.join(candidate.out, 'post-release-check-' + Date.now() + '.json'), {schemaVerified, assetsVerified: assets.verified, assetFailures: assets.failures, shell, integrity: after.integrity, foreignKeyViolations: after.foreignKeyViolations, markers: after.migrations});
   assert(after.integrity === 'ok' && after.foreignKeyViolations === 0 && schemaVerified && assets.verified === true, 'POST_RELEASE_VERIFICATION_FAILED');
   assert(same(Object.keys(after.fingerprints).sort(), Object.keys(pre.runtime.fingerprints).sort()), 'FINGERPRINT_SCOPE_CHANGED');

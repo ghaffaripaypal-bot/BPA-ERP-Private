@@ -116,5 +116,5 @@ export async function sealCandidate(repo) {
   const seal = {id: hash(JSON.stringify(proof)), proof};
   const receipt = path.join(candidate.out, 'candidate-seal-' + candidate.commit + '.json');
   await writeExclusive(receipt, seal);
-  return {sealed: true, id: seal.id, receipt, archive: proof.archive, archiveSha256: proof.archiveSha256, manifestSha256, counts: proof.counts, changedRuntime, providerWrites: false};
+  return {sealed: true, id: seal.id, receipt, archive: proof.archive, archiveSha256: proof.archiveSha256, manifestSha256, counts: proof.counts, changedRuntime, startupMigrationIds: delta.ids, providerWrites: false};
 }
