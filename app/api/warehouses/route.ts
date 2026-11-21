@@ -19,6 +19,7 @@ import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-sch
 import { writeAudit } from "../../../db/audit";
 import { AuthUser, hasRolePermission, requireRolePermission, isProductionManager, requireSessionUser } from "../../../db/auth";
 import {isFactoryManager} from '../../lib/system-access.mjs';
+import {mixedCatalogIdentity,canRetryInitialImport,initialImportCompensationPlan,applyInitialImportCompensation} from '../../lib/warehouse-initial-import.mjs';
 
 const selectWarehouses = `SELECT id, code, name, warehouse_type as warehouseType,
   keeper_user_id as keeperUserId, keeper_name as keeperName, is_active as isActive,
@@ -774,9 +775,19 @@ export async function POST(request: Request) {
       if (warehouse.code === 'WH-CLEAN' ? !await canManageCleanroomCustody(d1,user,warehouseId) :
           !global&&(warehouse.code==='WH-INJECTION'||!await warehouseSettingTarget(d1,user,warehouseId,'record'))) return Response.json({error:"مجوز ورود اولیه در این انبار فعال نیست."},{status:403});
       const existing = await d1.prepare("SELECT count(*) as total FROM inventory_items WHERE warehouse_id = ?").bind(warehouseId).first<{ total: number }>();
-      if (Number(existing?.total)) return Response.json({ error: "برای این انبار قبلاً موجودی ثبت شده است. برای جلوگیری از دوباره‌کاری، ورودهای بعدی را از فرم «ورود کالا» ثبت کنید." }, { status: 400 });
+      const completedAudit = await d1.prepare("SELECT 1 AS ok FROM audit_events WHERE area = 'inventory' AND action = 'import_initial_committed' AND entity_id = ? LIMIT 1").bind(warehouseId).first();
+      const laterMovement = await d1.prepare("SELECT 1 AS ok FROM inventory_movements WHERE warehouse_id = ? AND movement_type <> 'initial_import' LIMIT 1").bind(warehouseId).first();
+      const retryState = canRetryInitialImport({existingCount: Number(existing?.total || 0), completedAudit: Boolean(completedAudit), laterMovement: Boolean(laterMovement)});
+      if (retryState.blocked) return Response.json({ error: "برای این انبار قبلاً موجودی ثبت شده است. برای جلوگیری از دوباره‌کاری، ورودهای بعدی را از فرم «ورود کالا» ثبت کنید." }, { status: 400 });
+      if (retryState.retry) {
+        await d1.batch([
+          d1.prepare("DELETE FROM inventory_movements WHERE warehouse_id = ? AND movement_type = 'initial_import'").bind(warehouseId),
+          d1.prepare("DELETE FROM inventory_items WHERE warehouse_id = ?").bind(warehouseId),
+        ]);
+      }
       const referenceNo = `EXCEL-INITIAL-${Date.now()}`;
       const statements: D1PreparedStatement[] = [];
+      const createdItemIds: string[] = [];
       const catalogRows = await d1.prepare("SELECT id, name, code FROM inventory_catalog").all<{ id: string; name: string; code: string }>();
       const catalogByName = new Map(catalogRows.results.map((row) => [row.name, row.id]));
       const catalogByCode = new Map(catalogRows.results.map((row) => [row.code, row.id]));
@@ -788,16 +799,19 @@ export async function POST(request: Request) {
         if (!itemName || quantity < 0) continue;
         const itemCode = (text(row, "itemCode") || text(row, "barcode")).toUpperCase().replace(/[^A-Z0-9-]/g, "");
         if (!itemCode) return Response.json({ error: `کد کالای «${itemName}» در فایل وارد نشده است. کد انبار آنلاین را در ستون «کد کالا» انتخاب کنید.` }, { status: 400 });
+        const identity = mixedCatalogIdentity(itemCode, itemName, catalogByCode, catalogByName);
+        if (!identity.ok) return Response.json({ error: identity.error }, { status: 400 });
         const itemId = `ITEM-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
         const unit = text(row, "unit") || "عدد";
         const supplier = text(row, "supplier");
         const lot = text(row, "lotNumber");
-        let catalogItemId = catalogByCode.get(itemCode) || catalogByName.get(itemName);
+        let catalogItemId = identity.catalogItemId;
         if (!catalogItemId) {
           catalogItemId = `CAT-${crypto.randomUUID().slice(0, 10).toUpperCase()}`; catalogByName.set(itemName, catalogItemId); catalogByCode.set(itemCode, catalogItemId);
           statements.push(d1.prepare(`INSERT INTO inventory_catalog (id, code, name, category, base_unit, barcode, created_by_user_id, created_by_name)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(catalogItemId, itemCode, itemName, text(row, "itemCategory"), unit, text(row, "barcode"), user.id, user.displayName));
         }
+        createdItemIds.push(itemId);
         statements.push(d1.prepare(`INSERT INTO inventory_items (id, warehouse_id, catalog_item_id, item_name, barcode, item_category, unit, supplier, lot_number, current_qty, min_qty, last_movement_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`).bind(itemId, warehouseId, catalogItemId, itemName, text(row, "barcode"), text(row, "itemCategory"), unit, supplier, lot, quantity, movementDate));
         if (quantity > 0) statements.push(d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, supplier, lot_number, movement_date,
@@ -810,11 +824,19 @@ export async function POST(request: Request) {
         accepted++;
       }
       if (!accepted) return Response.json({ error: "هیچ ردیف معتبر دارای نام کالا و مقدار بیشتر از صفر پیدا نشد." }, { status: 400 });
-      for (let start = 0; start < statements.length; start += 100) {
-        const scopeFence=!global&&warehouse.code!=='WH-CLEAN'
-          ? [warehouseSettingFence(d1,user,warehouseId,{action:'record'})] : [];
-        await d1.batch([...scopeFence,...statements.slice(start, start + 100)]);
+      try {
+        for (let start = 0; start < statements.length; start += 100) {
+          const scopeFence=!global&&warehouse.code!=='WH-CLEAN'
+            ? [warehouseSettingFence(d1,user,warehouseId,{action:'record'})] : [];
+          await d1.batch([...scopeFence,...statements.slice(start, start + 100)]);
+        }
+      } catch (importError) {
+        try { await applyInitialImportCompensation(d1, initialImportCompensationPlan({referenceNo, warehouseId, itemIds: createdItemIds})); } catch {}
+        throw importError;
       }
+      await d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)
+        VALUES (?,'inventory','import_initial_committed','warehouse',?,?,?,?,?,?)`)
+        .bind(`AUD-${crypto.randomUUID()}`, warehouseId, `${accepted} ردیف موجودی اولیه از Excel ثبت شد`, '', JSON.stringify({ referenceNo, movementDate, accepted }), user.id, user.displayName).run();
       await writeAudit(user, { area: "inventory", action: "import_initial", entityType: "warehouse", entityId: warehouseId, summary: `${accepted} ردیف موجودی اولیه از Excel ثبت شد`, after: { referenceNo, movementDate, accepted } });
       return Response.json({ ...(await readData(d1, user)), imported: accepted, referenceNo }, { status: 201 });
     }
