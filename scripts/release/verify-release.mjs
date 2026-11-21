@@ -105,7 +105,7 @@ async function loadResume(repo, resumeFrom, selected, since, inventory) {
   const previous = selectFocusedTests({changedFiles: listChangedFiles(repo, since, resumeFrom), unitTests: inventory.unit, browserTests: inventory.browser});
   const subset = (now, before) => now.every(file => before.includes(file));
   const sameSelection = JSON.stringify(previous) === JSON.stringify(selected);
-  if (!sameSelection && !(rerunUnit.size && subset(selected.unit, previous.unit) && subset(selected.browser, previous.browser))) throw Error('RESUME_SELECTION_CHANGED');
+  if (!sameSelection && !(rerunUnit.size && subset(selected.unit, [...previous.unit, ...rerunUnit]) && subset(selected.browser, previous.browser))) throw Error('RESUME_SELECTION_CHANGED');
   let unitCounts = {tests: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0};
   if (selected.unit.length) {
     unitCounts = parseTapCounts(await fs.readFile(path.join(repo, 'output/release-gate/focused-unit.tap'), 'utf8'));
