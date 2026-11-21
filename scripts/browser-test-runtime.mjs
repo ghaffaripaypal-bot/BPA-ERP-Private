@@ -1,4 +1,5 @@
-import { access, mkdir } from 'node:fs/promises';
+import { access, mkdir, mkdtemp } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -36,12 +37,31 @@ function quietHmr(page) {
   page.on = (event, listener) => {
     if (event === 'pageerror') return on(event, error => { if (!hmrNoise.test(String(error?.message ?? error))) listener(error); });
     if (event === 'console') return on(event, message => { if (!hmrNoise.test(message.text())) listener(message); });
+    if (event === 'download') return on(event, download => listener(remoteDownload(download)));
     return on(event, listener);
   };
   return page;
 }
+// A shared (connected) browser cannot expose download.path(); save a local copy instead.
+let remoteDownloadPatched = false;
+function remoteDownload(download) {
+  if (!sharedEndpoint || !download || remoteDownloadPatched) return download;
+  Object.getPrototypeOf(download).path = async function () {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'bpa-download-'));
+    const target = path.join(directory, this.suggestedFilename() || 'download');
+    await this.saveAs(target);
+    return target;
+  };
+  remoteDownloadPatched = true;
+  return download;
+}
 function wrapPage(page) {
   quietHmr(page);
+  const waitForEvent = page.waitForEvent.bind(page);
+  page.waitForEvent = async (event, ...rest) => {
+    const value = await waitForEvent(event, ...rest);
+    return event === 'download' ? remoteDownload(value) : value;
+  };
   if (!artifacts) return page;
   const screenshot = page.screenshot.bind(page);
   page.screenshot = async (options = {}) => {
