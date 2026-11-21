@@ -51,7 +51,7 @@ import {
 
 
 
-import type {ModuleRecord,FactoryUser,PersonnelRecord,WorkShift,CatalogProduct,BomRevision,BomLine} from './WorkspaceTypes';
+import type {ModuleRecord,FactoryUser,PersonnelRecord,WorkShift,CatalogProduct,BomRevision,BomLine,FormCorrection} from './WorkspaceTypes';
 import {useActionDialog,IntegerInput,userCan,formatNumber,toJalaliString,JalaliDatePicker} from "./WorkspaceShared";
 import {AssemblyOpeningStock,ComponentProcessing,OperationFeedback,useMasterDefinitions,scrapReasonOptions,OperationDetails,effectiveWorkMinutes} from './WorkspacePrivate';
 
@@ -141,6 +141,7 @@ export function ModuleForm({
   ]);
   const [wasteRows, setWasteRows] = useDraftState<Array<{ part: string; count: number; reason: string; detail: string }>>(moduleDraftId, "wasteRows", []);
   const [savedId, setSavedId] = useState("");
+  const [formCorrections,setFormCorrections]=useState<FormCorrection[]>([]);
   const [savedConsumption,setSavedConsumption]=useState<ProductionConsumption|null|undefined>(undefined);
   const [refreshWarning,setRefreshWarning]=useState("");
   const [draftNotice, setDraftNotice] = useState("");
@@ -514,6 +515,7 @@ export function ModuleForm({
     }
   };
 
+  useEffect(()=>{let gone=false;void fetch("/api/form-corrections",{cache:"no-store"}).then(async r=>{if(!r.ok)return;const data=await r.json() as {corrections?:FormCorrection[]};if(!gone)setFormCorrections(data.corrections||[]);}).catch(()=>{});return()=>{gone=true;};},[savedId]);
   const requestModuleCorrection = async (record: ModuleRecord) => {
     const values = await openDialog({
       draftId:`production-correction:module:${record.id}`,
@@ -546,12 +548,12 @@ export function ModuleForm({
         correctionData: { details: values.details },
       }),
     });
-    const data = (await response.json()) as { error?: string };
+    const data = (await response.json()) as { error?: string; corrections?: FormCorrection[] };
     if (!response.ok) {
       setError(data.error || "ثبت اصلاحیه انجام نشد.");
       return;
     }
-    markFormCommitted(values);setSavedId("اصلاحیه با سابقه ثبت شد");
+    if(data.corrections)setFormCorrections(data.corrections);markFormCommitted(values);setSavedId("اصلاحیه با سابقه ثبت شد");
     window.setTimeout(() => setSavedId(""), 4000);
   };
 
@@ -1105,7 +1107,7 @@ export function ModuleForm({
                   <tr key={record.id}>
                     <td>{displayDigits(record.workDate)}</td>
                     <td>
-                      <b>{record.moduleName}</b>{isStatisticsRecord(record)&&<ProductionConsumptionStatus record={record}/>}<OperationDetails value={record.operationDetails} /><ProductionEditHistory record={record}/>
+                      <b>{record.moduleName}</b>{isStatisticsRecord(record)&&<ProductionConsumptionStatus record={record}/>}<OperationDetails value={record.operationDetails} /><ProductionEditHistory record={record} corrections={formCorrections} sourceType="module"/>
                     </td>
                     <td>{record.operatorName}{record.helpers?.map(helper => <small className="table-subline" key={helper.personnelId}>کمکی: {helper.name} · {formatBusinessTime(helper.startTime)} تا {formatBusinessTime(helper.endTime)} · {formatNumber(helper.actualMinutes)} دقیقه</small>)}</td>
                     <td>{formatNumber(record.totalCount)}</td>

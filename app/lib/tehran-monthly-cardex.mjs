@@ -153,6 +153,7 @@ export function buildTehranMonthlyCardex(data,scope,references=[]){
  }
  for(const batch of batches){
   if(batch.status==='cancelled')continue;
+  if(!inMonth(batch.packaging_date,batch.id,'production'))continue;
   const event={id:'packaging:'+batch.id,kind:'packaging',sourceId:batch.id,document:batch.batch_no,date:dateOf(batch.packaging_date),productName:batch.product_name||'نامشخص',
    quantity:batch.conflict?null:number(batch.packed_qty,true,true),unit:'عدد',bomRevisionId:batch.bom_revision_id||'',bomRevisionNo:batch.bom_revision_no};
   const revision=one(rows(data,'revisions'),'id',event.bomRevisionId),product=revision&&one(rows(data,'products'),'id',revision.product_id);
@@ -174,7 +175,7 @@ export function buildTehranMonthlyCardex(data,scope,references=[]){
     ...rows(data,'readyAllocations').filter(row=>row.workflow_id===batch.source_workflow_record_id).map(row=>row.module_id)];
    for(const id of sources){const prior=moduleEvents.get(id);if(prior){prior.quantity=null;event.quantity=null;issue('PACKAGING_CHAIN_CONFLICT',batch.id,'بسته‌بندی کامل قدیمی و ثبت بسته‌بندی جدید به یک زنجیره متصل‌اند؛ شمارش قطعی متوقف شد.');}}
   }
-  if(inMonth(batch.packaging_date,batch.id,'production'))production.push(event);
+  production.push(event);
  }
  // A final receipt is not production. A missing primary packaging event makes
  // scope incomplete instead of manufacturing a date/count from the receipt.

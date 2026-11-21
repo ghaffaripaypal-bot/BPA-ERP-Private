@@ -39,7 +39,11 @@ async function ensureSchema() {
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`).run();
   await d1.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_master_definitions_category_code ON master_definitions(category, code)").run();
-  await d1.batch(seeds.map(([category, code, name, sort]) => d1.prepare(`INSERT OR IGNORE INTO master_definitions (id, category, code, name, sort_order) VALUES (?, ?, ?, ?, ?)`)
+  await d1.prepare(`CREATE TABLE IF NOT EXISTS master_definition_removed_seeds (
+    id TEXT PRIMARY KEY NOT NULL, removed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`).run();
+  const removed=new Set(((await d1.prepare("SELECT id FROM master_definition_removed_seeds").all()).results||[]).map(row=>String((row as {id:string}).id)));
+  await d1.batch(seeds.filter(([category, code]) => !removed.has(`MASTER-${category}-${code}`)).map(([category, code, name, sort]) => d1.prepare(`INSERT OR IGNORE INTO master_definitions (id, category, code, name, sort_order) VALUES (?, ?, ?, ?, ?)`)
     .bind(`MASTER-${category}-${code}`, category, code, name, sort)));
   // ورود یک‌باره‌ی فهرست مرجع قالب‌ها: رکوردهای قدیمی بایگانی می‌شوند تا سوابق عملیاتی پاک نشود.
   await d1.prepare("CREATE TABLE IF NOT EXISTS app_schema_migrations (id TEXT PRIMARY KEY NOT NULL, applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
@@ -109,6 +113,7 @@ export async function POST(request: Request) {
       const id = String(payload.id || ""); if (!id) return Response.json({ error: "شناسه تعریف الزامی است." }, { status: 400 });
       const existing = await d1.prepare("SELECT category, code, name FROM master_definitions WHERE id = ?").bind(id).first<{ category: string; code: string; name: string }>();
       if (!existing) return Response.json({ error: "تعریف موردنظر پیدا نشد." }, { status: 404 });
+      if (id.startsWith("MASTER-")) await d1.prepare("INSERT OR IGNORE INTO master_definition_removed_seeds (id) VALUES (?)").bind(id).run();
       await d1.prepare("DELETE FROM master_definitions WHERE id = ?").bind(id).run();
       await writeAudit(user, { area: "master_data", action: "delete", entityType: existing.category, entityId: id, summary: `حذف تعریف پایه «${existing.name}»`, before: existing });
     } else return Response.json({ error: "عملیات ناشناخته است." }, { status: 400 });

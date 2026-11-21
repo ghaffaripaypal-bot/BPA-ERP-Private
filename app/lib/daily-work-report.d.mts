@@ -9,7 +9,7 @@ export function validReportDate(value:unknown):boolean;
 export function reportDeadline(date:string):string;
 export function displayReportDate(date:string):string;
 export function parseReportDate(value:unknown):string;
-export function reportDutyStatus(duty:{isRequired:number;deadlineAt:string}|null|undefined,report:{status:string;submittedAt:string}|null|undefined,now?:Date):string;
+export function reportDutyStatus(duty:{isRequired:number;deadlineAt:string}|null|undefined,report:{status:string;submittedAt:string}|null|undefined,now?:Date,options?:{onApprovedLeave?:boolean}):string;
 export const reportDutyLabels:Record<string,string>;
 export function normalizeDailyReport(payload:Record<string,unknown>):{title:string;body:string;attachments:DailyAttachment[]};
 

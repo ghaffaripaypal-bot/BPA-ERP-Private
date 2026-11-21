@@ -17,7 +17,8 @@ export async function buildMonthlyProductionReport(d1, planMonth) {
     FROM assembly_module_receipts r JOIN module_records m ON m.id=r.record_id,json_each(r.receipt_json,'$.allocations') a
     WHERE r.revision_no=(SELECT MAX(latest.revision_no) FROM assembly_module_receipts latest WHERE latest.record_id=r.record_id)
       AND COALESCE(json_extract(r.receipt_json,'$.status'),'')<>'cancelled' AND json_extract(a.value,'$.kind')='direct'`:"";
-  const [plans,workflows,modules,packaging,quality,assembly,packMaterials,unresolved,openCleanroom,openInjection,lowStock,openPurchases,pendingOutput,defectMovements]=await Promise.all([
+  const cartonStages=(await query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='packaging_carton_stages'")).length>0;
+  const [plans,workflows,modules,packaging,quality,assembly,packMaterials,unresolved,openCleanroom,openInjection,lowStock,openPurchases,pendingOutput,defectMovements,openCarton]=await Promise.all([
     query(`SELECT id,product_name AS productName,target_count AS targetCount,status FROM production_plans WHERE ${normalizeTextSql('plan_month')}=?`,[latinDigits(planMonth).trim()]),
     query(`SELECT id,product_name AS productName,form_type AS formType,accepted_count AS acceptedCount,repaired_count AS repairedCount,scrap_count AS scrapCount,material_kg AS materialKg,material_name AS materialName FROM workflow_records WHERE ${inPeriodSql('work_date')}`,args),
     query(`SELECT id,product_name AS productName,module_name AS moduleName,healthy_count AS healthyCount,scrap_count AS scrapCount,${detailsField} AS operationDetails FROM module_records WHERE ${inPeriodSql('work_date')}`,args),
@@ -40,7 +41,8 @@ export async function buildMonthlyProductionReport(d1, planMonth) {
     query('SELECT COUNT(*) AS total FROM inventory_items WHERE min_qty>0 AND current_qty<=min_qty'),
     query(`SELECT COUNT(*) AS total FROM purchase_requests WHERE ${openStateSql('purchase')}`),
     query(`SELECT COUNT(*) AS total FROM stapler_output_sources WHERE remaining_quantity>0 AND ${inPeriodSql('work_date')}`,args),
-    operationDetails?query(`SELECT v.id,v.reference_no,v.movement_type,v.item_id,v.warehouse_id,v.unit,v.quantity,v.lot_number FROM inventory_movements v JOIN module_records m ON m.id=v.reference_no WHERE ${inPeriodSql('m.work_date')}`,args):Promise.resolve([])
+    operationDetails?query(`SELECT v.id,v.reference_no,v.movement_type,v.item_id,v.warehouse_id,v.unit,v.quantity,v.lot_number FROM inventory_movements v JOIN module_records m ON m.id=v.reference_no WHERE ${inPeriodSql('m.work_date')}`,args):Promise.resolve([]),
+    cartonStages?query(`SELECT COUNT(*) AS total FROM packaging_carton_stages s JOIN packaging_batches b ON b.id=s.packaging_batch_id WHERE s.completed_at='' AND ${inPeriodSql('b.packaging_date')}`,args):Promise.resolve([{total:0}])
   ]);
   const sum=(rows,key)=>rows.reduce((n,row)=>n+Number(row[key]||0),0);
   const names=[...new Set([...plans,...workflows,...modules,...packaging,...quality].map(r=>r.productName).filter(Boolean))];
@@ -69,7 +71,7 @@ export async function buildMonthlyProductionReport(d1, planMonth) {
     const found=materials.find(m=>m.source==='تزریق'&&m.productName===r.productName&&m.itemName===r.materialName);
     if(found)found.quantity+=Number(r.materialKg);else materials.push({productName:r.productName,itemName:r.materialName||'ماده ثبت‌نشده',unit:'kg',quantity:Number(r.materialKg),source:'تزریق'});
   }
-  const blockers={pendingReceipt:quality.filter(r=>releaseCanReceive(r.status)).length,pendingQc:quality.filter(r=>['pending_qc','qc_approved'].includes(r.status)).length,openNcr:sum(quality,'openNcr'),openCleanroom:Number(openCleanroom[0]?.total||0),openInjection:Number(openInjection[0]?.total||0),unresolvedSources:Number(unresolved[0]?.total||0),pendingOutput:Number(pendingOutput[0]?.total||0)};
+  const blockers={pendingReceipt:quality.filter(r=>releaseCanReceive(r.status)).length+Number(openCarton[0]?.total||0),pendingQc:quality.filter(r=>['pending_qc','qc_approved'].includes(r.status)).length,openNcr:sum(quality,'openNcr'),openCleanroom:Number(openCleanroom[0]?.total||0),openInjection:Number(openInjection[0]?.total||0),unresolvedSources:Number(unresolved[0]?.total||0),pendingOutput:Number(pendingOutput[0]?.total||0)};
   return {planMonth,period,evidenceVersion:1,recordCounts:{production:workflows.filter(r=>r.formType==='production').length,injection:workflows.filter(r=>r.formType==='injection').length,
     packaging:packaging.length+quality.filter(r=>['module_stapler_packaging','packaging_stapler'].includes(r.sourceType)).length,
     finalReceived:quality.filter(r=>['packaging','module_stapler_packaging','packaging_stapler'].includes(r.sourceType)&&r.status==='received').length},planStates:plans.map(p=>({id:p.id,status:p.status})),rows,materials,

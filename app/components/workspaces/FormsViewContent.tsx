@@ -58,7 +58,7 @@ import type {
   ProductionInspectionRow,
   ProductionWasteRow,
 } from "../../lib/production-inspection";
-import type {FactoryUser,WorkShift,Warehouse,InventoryItem,CatalogProduct,BomRevision,BomLine,ProductionCriteriaTemplate,InjectionMaterialRequest,ProductionPlanRecord,ProductionOrder,CleanroomMaterialRequest,WorkflowRecord,ProductionPersonnel,DailyFormTab} from './WorkspaceTypes';
+import type {FactoryUser,WorkShift,Warehouse,InventoryItem,CatalogProduct,BomRevision,BomLine,ProductionCriteriaTemplate,InjectionMaterialRequest,ProductionPlanRecord,ProductionOrder,CleanroomMaterialRequest,WorkflowRecord,ProductionPersonnel,DailyFormTab,FormCorrection} from './WorkspaceTypes';
 import {useActionDialog,IntegerInput,userCan,formatNumber,allowedWorkflowTypes,toJalaliString,normalizeJalaliDate,JalaliDatePicker} from "./WorkspaceShared";
 import {emptyProductionInspection,scrapReasonOptions,catalogProductForPlan,qcChecklist,workflowTabs,OperationDetails} from './WorkspacePrivate';
 
@@ -186,6 +186,7 @@ export function FormsViewContent({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [savedId, setSavedId] = useState("");
+  const [formCorrections,setFormCorrections]=useState<FormCorrection[]>([]);
   const selectedOrder =
     productionOrders.find(
       (order) => order.id === selectedOrderId && order.status === "released",
@@ -392,6 +393,7 @@ export function FormsViewContent({
       .some(value => normalizeSelectSearch(String(value || "")).includes(normalizedHistoryQuery))) : productHistory;
   const shownHistoryRecords = filteredHistoryRecords;
   useEffect(()=>{let gone=false;if(formType==='injection'&&permissionAllows(currentUser,'warehouse:injection'))void fetch('/api/injection-material-requests',{cache:'no-store',headers:{'X-BPA-Injection-Workbook':'entry'}}).then(async r=>{if(!r.ok)throw Error('دریافت درخواست‌های تحویل‌شده انجام نشد.');const d=await r.json();if(!gone){setInjectionMaterialRequests(d.requests||[]);setInjectionPrograms(d.programOptions||[]);setInjectionOutputOptions(d.outputCatalogByMold||{});setInjectionMultiMolds(d.outputMoldsRequiringChoice||[]);}}).catch(e=>{if(!gone)setError(e.message);});return()=>{gone=true;};},[formType,currentUser.id,injectionMaterialRefresh]);
+  useEffect(()=>{let gone=false;void fetch("/api/form-corrections",{cache:"no-store"}).then(async r=>{if(!r.ok)return;const data=await r.json() as {corrections?:FormCorrection[]};if(!gone)setFormCorrections(data.corrections||[]);}).catch(()=>{});return()=>{gone=true;};},[savedId]);
   const requestCorrection = async (record: WorkflowRecord) => {
     const values = await openDialog({
       draftId:`production-correction:workflow:${record.id}`,
@@ -420,11 +422,12 @@ export function FormsViewContent({
         correctionData: { details: values.details || "" },
       }),
     });
-    const data = (await response.json()) as { error?: string };
+    const data = (await response.json()) as { error?: string; corrections?: FormCorrection[] };
     if (!response.ok) {
       setError(data.error || "ثبت اصلاحیه انجام نشد.");
       return;
     }
+    if(data.corrections)setFormCorrections(data.corrections);
     markFormCommitted(values);setSavedId("اصلاحیه با سابقه ثبت شد");
     window.setTimeout(() => setSavedId(""), 4000);
   };
@@ -1391,7 +1394,7 @@ export function FormsViewContent({
                           final: "کنترل نهایی",
                         }[record.qcStage] ??
                           record.qcStage)}
-                      <OperationDetails value={record.operationDetails} /><ProductionEditHistory record={record}/>
+                      <OperationDetails value={record.operationDetails} /><ProductionEditHistory record={record} corrections={formCorrections} sourceType="workflow"/>
                     </td>
                     <td>{formatNumber(record.totalCount)}</td>
                     <td className={record.formType === "production" ? "" : "green-text"}>
@@ -1404,7 +1407,7 @@ export function FormsViewContent({
                     </td>
                     <td>{record.createdByName}</td><td>{isStatisticsRecord(record)?<>{record.result==='cancelled'&&<span className="badge blue">ابطال‌شده</span>}<ProductionConsumptionStatus record={record}/></>:<span className="badge blue">{productionRecordStatusLabels[productionRecordStatus(record)]||productionRecordStatus(record)}</span>}</td>
                     <td>
-                      {record.result==='cancelled'?<ProductionEditHistory record={record}/>:record.formType==='injection'?<InjectionStatsEditor record={record} userId={currentUser.id} canEdit={userCan(currentUser,'forms','edit')} onSaved={onChanged} DatePicker={JalaliDatePicker}/>:record.formType==='production'&&userCan(currentUser,'forms','edit')?<ProductionRecordEditor record={record} type="workflow" userId={currentUser.id} onSaved={onChanged} DatePicker={JalaliDatePicker}/>:isManager||record.createdByName===currentUser.displayName?<button type="button" className="row-edit" onClick={()=>void requestCorrection(record)}>ثبت اصلاحیه</button>:"—"}
+                      {record.result==='cancelled'?<ProductionEditHistory record={record} corrections={formCorrections} sourceType="workflow"/>:record.formType==='injection'?<InjectionStatsEditor record={record} userId={currentUser.id} canEdit={userCan(currentUser,'forms','edit')} onSaved={onChanged} DatePicker={JalaliDatePicker}/>:record.formType==='production'&&userCan(currentUser,'forms','edit')?<ProductionRecordEditor record={record} type="workflow" userId={currentUser.id} onSaved={onChanged} DatePicker={JalaliDatePicker}/>:isManager||record.createdByUserId===currentUser.id?<button type="button" className="row-edit" onClick={()=>void requestCorrection(record)}>ثبت اصلاحیه</button>:"—"}
                       {userCan(currentUser,'forms','edit')&&duplicateProductionOriginal(record,visibleRecords.filter(row=>isStatisticsRecord(row)===isStatisticsRecord(record)))&&<DuplicateProductionCancel record={record} original={duplicateProductionOriginal(record,visibleRecords.filter(row=>isStatisticsRecord(row)===isStatisticsRecord(record)))} userId={currentUser.id} onSaved={onChanged}/>}
                     </td>
                   </tr>

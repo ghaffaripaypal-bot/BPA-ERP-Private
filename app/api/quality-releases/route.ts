@@ -178,6 +178,10 @@ export async function POST(request: Request) {
         : null;
       if(!sourceDate)sourceDate=await d1.prepare('SELECT work_date AS workDate FROM workflow_records WHERE id=?').bind(current.sourceRecordId).first<{workDate:string}>();
       if(sourceDate&&productionDateKey(date)<productionDateKey(sourceDate.workDate))return Response.json({error:'تاریخ دریافت انبار نمی‌تواند پیش از تاریخ واقعی تولید باشد.'},{status:400});
+      if(!processing.inactive&&!processing.grandfathered){
+        const lastOp=await d1.prepare('SELECT MAX(work_date) AS workDate FROM component_processing_events WHERE release_id=?').bind(id).first<{workDate:string}>();
+        if(lastOp?.workDate&&productionDateKey(date)<productionDateKey(lastOp.workDate))return Response.json({error:'تاریخ دریافت انبار نمی‌تواند پیش از تاریخ تکمیل عملیات الزامی باشد.'},{status:400});
+      }
       const statements: D1PreparedStatement[] = [...(readyPin?[readyPin.fence(existing?.id||'')]:[]),d1.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM quality_releases q WHERE q.id = ? AND q.quantity=? AND q.item_name=? AND q.lot_number=? AND q.target_warehouse_id=? AND q.unit=? AND ${qcReceiptAllowedSql('q')}
         AND ${physicalReceiptLineageAvailableSql('q')}
         AND NOT EXISTS(SELECT 1 FROM quality_nonconformities n JOIN quality_releases original ON original.id=n.source_release_id WHERE n.id=q.source_record_id AND n.followup_release_id=q.id AND original.status='received'))

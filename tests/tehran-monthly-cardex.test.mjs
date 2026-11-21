@@ -231,3 +231,13 @@ test('malformed deferred provenance cannot be interpreted as historical complete
  data.legacyPackingIds=[{id:'SYN-MOD'}];data.details=[{record_id:'SYN-MOD',details_json:'"invalid-scalar"'}];
  const result=report(data);assert.equal(result.production[0].quantity,null);assert.equal(result.production[0].PC.kg,null);
 });
+
+test('packaging source warnings stay inside the requested Tehran month',()=>{
+ const data=fixture();
+ data.batches.push({...data.batches[0],id:'ABAN-BAD',batch_no:'ABAN-BAD',packaging_date:'1405/08/02',source_workflow_record_id:'MISSING',source_release_id:'MISSING'});
+ const mehr=buildTehranMonthlyCardex(data,parseTehranMonth(new URLSearchParams('month=1405/07')),[ref]);
+ assert.equal(mehr.issues.some(row=>row.sourceId==='ABAN-BAD'),false);
+ assert.equal(mehr.production.some(row=>row.sourceId==='ABAN-BAD'),false);
+ const aban=buildTehranMonthlyCardex(data,parseTehranMonth(new URLSearchParams('month=1405/08')),[ref]);
+ assert.equal(aban.issues.some(row=>row.sourceId==='ABAN-BAD'&&row.code==='PACKAGING_SOURCE_UNKNOWN'),true);
+});
