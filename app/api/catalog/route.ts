@@ -360,12 +360,23 @@ export async function POST(request: Request) {
     } else if (action === "update-line") {
       const lineId = asText(payload, "lineId"); const itemName = asText(payload, "itemName");
       if (!lineId || !itemName) return Response.json({ error: "شرح قلم الزامی است." }, { status: 400 });
-      const current = await d1.prepare("SELECT bom_revision_id as bomRevisionId FROM bom_lines WHERE id = ?").bind(lineId).first<{ bomRevisionId: string }>();
+      const current = await d1.prepare("SELECT bom_revision_id as bomRevisionId, quantity, unit, notes FROM bom_lines WHERE id = ?").bind(lineId).first<{ bomRevisionId: string; quantity: string; unit: string; notes: string }>();
       if (!current) return Response.json({ error: "ردیف BOM پیدا نشد." }, { status: 404 });
       await assertEditableBomRevision(d1,current.bomRevisionId);
       const line = await canonicalBomLine(d1, payload);
+      const notes = Object.prototype.hasOwnProperty.call(payload, "notes") ? asText(payload, "notes") : String(current.notes ?? "");
+      let quantity = asText(payload, "quantity");
+      let unit = line.unit;
+      if (line.catalogItemId && unit && String(current.unit || "").trim() && unit !== String(current.unit).trim() && quantity === String(current.quantity ?? "").trim()) {
+        const catalog = await d1.prepare("SELECT id, code, name, base_unit as baseUnit FROM inventory_catalog WHERE id = ? AND is_active = 1 LIMIT 1").bind(line.catalogItemId).first<CanonicalCatalogItem>();
+        if (catalog && unit === String(catalog.baseUnit || "").trim()) {
+          const converted = safeBomAmount({ catalogItemId: catalog.id, itemCode: catalog.code, quantity: String(current.quantity ?? ""), unit: String(current.unit ?? ""), bomAuthoring: true }, [catalog]);
+          if (converted.valid && Number.isFinite(converted.amount) && converted.amount > 0 && (converted.conversion || converted.unitBasis === "SI")) quantity = String(converted.amount);
+          else { unit = String(current.unit); quantity = String(current.quantity ?? ""); }
+        }
+      }
       await assertNoDuplicateBomLine(d1, { bomRevisionId: current.bomRevisionId, section: asText(payload, "section"), catalogItemId: line.catalogItemId, itemName: line.itemName, exceptId: lineId });
-      await d1.prepare("UPDATE bom_lines SET section = ?, item_name = ?, item_code = ?, catalog_item_id = ?, quantity = ?, unit = ?, notes = ? WHERE id = ?").bind(asText(payload, "section"), line.itemName, line.itemCode, line.catalogItemId, asText(payload, "quantity"), line.unit, asText(payload, "notes"), lineId).run();
+      await d1.prepare("UPDATE bom_lines SET section = ?, item_name = ?, item_code = ?, catalog_item_id = ?, quantity = ?, unit = ?, notes = ? WHERE id = ?").bind(asText(payload, "section"), line.itemName, line.itemCode, line.catalogItemId, quantity, unit, notes, lineId).run();
     } else if (action === "delete-line") {
       const lineId = asText(payload, "lineId"); if (!lineId) return Response.json({ error: "ردیف BOM مشخص نیست." }, { status: 400 });
       const current=await d1.prepare('SELECT bom_revision_id AS bomRevisionId FROM bom_lines WHERE id=?').bind(lineId).first<{bomRevisionId:string}>();

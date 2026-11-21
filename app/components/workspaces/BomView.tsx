@@ -416,6 +416,7 @@ export function BomView({
         catalogItemId: line.catalogItemId,
         quantity: values.quantity,
         unit: values.unit,
+        notes: line.notes,
       });
       markFormCommitted(values);
       setNotice("ردیف BOM ویرایش شد.");
@@ -444,6 +445,17 @@ export function BomView({
     const catalogItem = catalogItems.find((item) => item.id === catalogItemId);
     setCatalogLinkDrafts((drafts) => ({ ...drafts, [line.id]: catalogItemId }));
     try {
+      let quantity = line.quantity;
+      let unit = catalogItem?.baseUnit || line.unit || "";
+      if (catalogItem?.baseUnit && catalogItem.baseUnit !== line.unit) {
+        const amount = safeBomAmount({ ...line, catalogItemId, bomAuthoring: true }, [catalogItem]);
+        if (amount.valid && Number.isFinite(amount.amount) && amount.amount > 0 && (amount.conversion || amount.unitBasis === "SI")) {
+          quantity = String(amount.amount);
+          unit = catalogItem.baseUnit;
+        } else {
+          unit = line.unit;
+        }
+      }
       await mutate({
         action: "update-line",
         lineId: line.id,
@@ -451,8 +463,8 @@ export function BomView({
         itemName: catalogItem?.name || line.itemName,
         itemCode: catalogItem?.code || line.itemCode,
         catalogItemId,
-        quantity: line.quantity,
-        unit: catalogItem?.baseUnit || "",
+        quantity,
+        unit,
         notes: line.notes,
       });
       const next={...catalogLinkDraftRef.current};delete next[line.id];setCatalogLinkDrafts(next);
