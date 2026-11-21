@@ -9,27 +9,14 @@ import {ReportTable} from '../../components/ReportTable';
 import {readableError} from "../../lib/ui-feedback.mjs";
 import { displayDigits } from "../../lib/display-format.mjs";
 import { isQaOwner } from "../../lib/qa-role.mjs";
+import {hasIndividualStandard,performanceIneligibilityLabel,performanceIneligibilityReason,performanceReviewState} from "../../lib/assembly-performance-review.mjs";
 import {
   useEffect,
   useState,
 } from "react";
-
-
-
-
-
-
-
-
-
-
 import type {ModuleRecord,FactoryUser} from './WorkspaceTypes';
 import {formatNumber,JalaliDatePicker} from "./WorkspaceShared";
 
-
-const hasIndividualStandard = (record: ModuleRecord) =>
-  record.activityType !== "support" && !record.helpers?.length &&
-  Number(record.performanceMaxPerHour) > 0;
 
 const recordedMinutes = (record: ModuleRecord) => [
   chartNumber(record.actualMinutes),
@@ -69,7 +56,7 @@ export function ProductionPerformanceReviewView({
   const filteredRecords = records.filter(record =>
     (!focusedReview || record.id === focusedReview) &&
     (!reviewPerson || record.operatorName === reviewPerson || record.helpers?.some(helper => helper.name === reviewPerson)) &&
-    (!reviewStatus || (hasIndividualStandard(record) ? record.performanceState : "not_applicable") === reviewStatus) &&
+    (!reviewStatus || performanceReviewState(record) === reviewStatus) &&
     inReportRange(record.workDate, reviewFrom, reviewTo),
   );
   const performanceRecords = filteredRecords.filter(hasIndividualStandard);
@@ -182,6 +169,7 @@ export function ProductionPerformanceReviewView({
         <label>وضعیت بررسی<select name="reviewStatus" value={reviewStatus} onChange={e=>setReviewStatus(e.target.value)}><option value="">همه وضعیت‌ها</option><option value="pending_supervisor">در انتظار سرپرست</option><option value="approved">تأییدشده</option><option value="returned">برگشتی</option><option value="not_applicable">بدون ارزیابی فردی</option></select></label>
         <button type="button" className="secondary" onClick={()=>{setReviewFrom('');setReviewTo('');setReviewPerson('');setReviewStatus('');}}>پاک‌کردن فیلترهای عملکرد</button>
         {reviewRangeError&&<p className="form-error" role="alert">{reviewRangeError}</p>}
+        <p className="form-hint">«بدون ارزیابی فردی» یعنی ثبت گروهی، فعالیت جانبی، یا بدون استاندارد ساعتی است و تأیید نمی‌خواهد. «در انتظار سرپرست» فقط برای ثبت فردی دارای استاندارد است؛ سرپرست تولید با دکمهٔ تأیید یا برگشت وضعیت را مشخص می‌کند و تا تأیید نشود در جمع ماهانه نمی‌آید.</p>
       </div>}
       {!canLoadRecords&&<p className="panel" role="status">برای این بخش دسترسی مشاهدهٔ ثبت‌های ماژول لازم است.</p>}
       {canLoadRecords&&recordsLoading&&<p role="status">در حال دریافت ثبت‌های ماژول…</p>}
@@ -276,7 +264,7 @@ export function ProductionPerformanceReviewView({
                         >
                           {stateLabel(record.performanceState)}
                         </span>}
-                        {!standard&&"—"}
+                        {!standard&&<span className="muted">{performanceIneligibilityLabel(performanceIneligibilityReason(record))||"بدون ارزیابی فردی"}</span>}
                         {standard && record.supervisorReviewName && (
                           <small className="table-subline">
                             {record.supervisorReviewName}

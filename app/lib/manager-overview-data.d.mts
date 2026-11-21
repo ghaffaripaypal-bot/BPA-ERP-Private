@@ -1,12 +1,13 @@
 export type ManagerSectionStatus = 'ready'|'partial'|'denied'|'error';
 export type ManagerScope = {period:string;productId:string};
 export type ManagerIssue = {plan_id?:string;record_id?:string;reason:string};
+export type ManagerUnlinkedPeriodProduction={produced:number;record_count:number;module_healthy:number;module_record_count:number;complete:boolean};
 export type ManagerProductionRow = {id:string;code:string;productName:string;productId:string|null;period:string;target:number|null;produced:number|null;producedInPeriod:number|null;remaining:number|null;achievement:number|null;declarationIds:string[];issues:ManagerIssue[]};
 export type ManagerMaterialRow = {id:string;catalogItemId:string;code:string;name:string;unit:string;required:number|null;allocated:number|null;shortage:number|null;unknown:boolean;orderIds:string[];orderCodes:string[];products:string[];reason:null;responsible:null;dueDate:null};
 export type ManagerTaskRow = {id:string;groupId:string;label:string;detail:string;status:string;targetView:string;section:string;targetRecordType:string;createdAt:string;dueDate:string;deadlineAt:string|null;overdue:boolean;responsible:null;reason:null};
 export type ManagerOverview = {
  scope:ManagerScope;userId:string;generatedAt:string;
- production:{status:ManagerSectionStatus;message:string;rows:ManagerProductionRow[];products:{id:string;name:string}[];stats:{planCount:number|null;target:number|null;produced:number|null;remaining:number|null;achievement:number|null};definitions:Record<string,string>;issues:ManagerIssue[]};
+ production:{status:ManagerSectionStatus;message:string;rows:ManagerProductionRow[];products:{id:string;name:string}[];stats:{planCount:number|null;target:number|null;produced:number|null;remaining:number|null;achievement:number|null};unlinkedPeriodProduction?:ManagerUnlinkedPeriodProduction|null;definitions:Record<string,string>;issues:ManagerIssue[]};
  materials:{status:ManagerSectionStatus;message:string;rows:ManagerMaterialRow[];stats:{shortageRows:number|null;unknownRows:number|null}};
  tasks:{status:ManagerSectionStatus;message:string;rows:ManagerTaskRow[];stats:{open:number|null;overdue:number|null;noDeadline:number|null};today:string};
 };

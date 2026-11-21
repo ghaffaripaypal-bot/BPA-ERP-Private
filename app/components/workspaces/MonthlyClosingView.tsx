@@ -191,6 +191,9 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
           برنامه: row.target,
           تولید: row.production,
           وضعیت_ثبت_تولید:row.recordCounts?(row.recordCounts.production?'ثبت‌شده':'ثبت نشده'):'پوشش ثبت در گزارش قدیمی مشخص نیست',
+          مونتاژ_سالم: row.moduleHealthy ?? 0,
+          وضعیت_ثبت_مونتاژ:row.recordCounts?(row.recordCounts.modules?'ثبت‌شده':'ثبت نشده'):'نامشخص در گزارش قدیمی',
+          ضایعات_قطعات_مونتاژ: row.modulePartScrap ?? 0,
           تزریق_سالم: row.injectionAccepted,
           وضعیت_ثبت_تزریق:row.recordCounts?(row.recordCounts.injection?'ثبت‌شده':'ثبت نشده'):'نامشخص در گزارش قدیمی',
           بسته_بندی: row.packed,
@@ -318,7 +321,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
               <small>تزریق، مونتاژ و بسته‌بندی</small>
             </article>
           </div>
-          <p className="form-hint">تولید و مصرف بر اساس تاریخ سند همین ماه محاسبه می‌شود؛ خروج اعلام‌شده به معنی تأیید QC نیست. «ثبت نشده» یعنی سندی برای آن مرحله نداریم، نه اینکه مقدار واقعی صفر است. ضایعات قطعات ماژول با ضایعات محصول جمع نمی‌شود.</p>
+          <p className="form-hint">تولید و مصرف بر اساس تاریخ سند همین ماه محاسبه می‌شود؛ خروج اعلام‌شده به معنی تأیید QC نیست. «ثبت نشده» یعنی سندی برای آن مرحله نداریم، نه اینکه مقدار واقعی صفر است. ستون مونتاژ، تعداد سالم و ضایعات قطعات همان ماژول‌هاست و با خروج اعلامی محصول یا ضایعات محصول جمع نمی‌شود.</p>
           {report.evidenceVersion!==1&&<p className="notice">پوشش ثبت مراحل در این تصویر تاریخی ذخیره نشده است؛ اعداد قبلی حفظ شده‌اند و با اطلاعات امروز جایگزین نشده‌اند.</p>}
           <div className="monthly-blockers">
             {[["درخواست تزریق باز",report.blockers.openInjection],["مصرف با منبع نامشخص",report.blockers.unresolvedSources],["خروجی ماژول اعلام‌نشده",report.blockers.pendingOutput]].map(([label,count])=><article className={`panel ${count ? "blocked" : "clear"}`} key={String(label)}><b>{formatNumber(Number(count || 0))}</b><span>{label}</span></article>)}
@@ -369,9 +372,11 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
                     <th>ردیف</th>
                     <th>محصول</th>
                     <th>برنامه</th>
-                    <th>تولید ثبت‌شده</th>
-                    <th>تزریق سالم / ضایعات</th>
-                    <th>بسته‌بندی / ضایعات</th>
+                    <th>تولید ثبت‌شده محصول</th>
+                    <th>مونتاژ سالم</th>
+                    <th>ضایعات قطعات مونتاژ</th>
+                    <th>تزریق: سالم / ضایعات</th>
+                    <th>بسته‌بندی: تعداد / ضایعات</th>
                     <th>محصول نهایی</th>
                     <th>ثبت مصرف</th>
                     <th>مانده</th>
@@ -389,9 +394,15 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
                       <td>
                         <MonthlyRecordValue value={row.production} records={row.recordCounts?.production}/>
                         <small className="table-subline">
-                          ضایعات <MonthlyRecordValue value={row.productionScrap} records={row.recordCounts?.production}/>
+                          ضایعات محصول <MonthlyRecordValue value={row.productionScrap} records={row.recordCounts?.production}/>
                         </small>
                         {Number(row.forcepsProductDefects)>0 && <small className="table-subline">فورسپس معیوب در کنترل کیفیت: {formatNumber(row.forcepsProductDefects ?? 0)}</small>}
+                      </td>
+                      <td>
+                        <MonthlyRecordValue value={row.moduleHealthy ?? 0} records={row.recordCounts?.modules}/>
+                      </td>
+                      <td className="red-text">
+                        <MonthlyRecordValue value={row.modulePartScrap ?? 0} records={row.recordCounts?.modules}/>
                       </td>
                       <td>
                         <MonthlyRecordValue value={row.injectionAccepted} records={row.recordCounts?.injection}/> /{" "}

@@ -47,6 +47,8 @@ export function ProductionKpiScopePanel({currentUser,revision,planningScope}:{cu
     {card(data.cohort_complete?'خروج اعلام‌شده تجمعی':'خروج تجمعی برنامه‌های مشخص (جزئی)',data.produced,data.definitions.produced)}
     {card('تولید اعلام‌شده در ماه',data.produced_in_period,data.definitions.produced_in_period)}
     {card('مانده برنامه',scopeRemaining(data.target,data.produced,data.cohort_complete),data.definitions.produced)}
+    {data.unlinked_period_production&&(data.unlinked_period_production.record_count>0||data.unlinked_period_production.module_record_count>0)&&card('آمار تولید بدون اتصال به برنامه',data.unlinked_period_production.produced,'ثبت آمار محصول در همین ماه که به شناسه برنامه وصل نشده است؛ با خروج اعلامی برنامه‌ها جمع نمی‌شود.')}
+    {data.unlinked_period_production&&data.unlinked_period_production.module_record_count>0&&card('سالم ماژول‌های مونتاژ',data.unlinked_period_production.module_healthy,'جمع تعداد سالم ثبت‌های ماژول در همین ماه؛ خروجی مرحله‌ای است و محصول نهایی نیست.')}
    </div>
    <ProductionPlanProgress plans={defaultScopePlans(data.plans)}/>
    <div className="scope-achievement">تحقق دامنه: <ProductionAchievement target={data.target} produced={data.produced} complete={data.cohort_complete}/></div>

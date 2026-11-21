@@ -54,10 +54,11 @@ export async function buildMonthlyProductionReport(d1, planMonth) {
     const production=sum(productionRecords,'acceptedCount')+sum(productionRecords,'repairedCount');
     const modulePackaging=releases.filter(r=>['module_stapler_packaging','packaging_stapler'].includes(r.sourceType));
     const finalReceipts=releases.filter(r=>['packaging','module_stapler_packaging','packaging_stapler'].includes(r.sourceType)&&r.status==='received');
+    const moduleRows=modules.filter(r=>r.productName===productName);
     const recordCounts={plans:plans.filter(r=>r.productName===productName).length,production:productionRecords.length,injection:injections.length,
-      packaging:batches.length+modulePackaging.length,packagingScrap:batches.length,finalReceived:finalReceipts.length,
+      packaging:batches.length+modulePackaging.length,packagingScrap:batches.length,finalReceived:finalReceipts.length,modules:moduleRows.length,
       materialEntries:assembly.filter(r=>r.productName===productName).length+packMaterials.filter(r=>r.productName===productName).length+injections.filter(r=>Number(r.materialKg)>0).length};
-    return {productName,target,production,productionScrap:sum(productionRecords,'scrapCount'),modulePartScrap:sum(modules.filter(r=>r.productName===productName),'scrapCount'),forcepsProductDefects:sum(defects.filter(d=>d.valid&&d.module.productName===productName).map(d=>({count:d.receipt.count})),'count'),
+    return {productName,target,production,productionScrap:sum(productionRecords,'scrapCount'),moduleHealthy:sum(moduleRows,'healthyCount'),modulePartScrap:sum(moduleRows,'scrapCount'),forcepsProductDefects:sum(defects.filter(d=>d.valid&&d.module.productName===productName).map(d=>({count:d.receipt.count})),'count'),
       injectionAccepted:sum(injections,'acceptedCount'),injectionScrap:sum(injections,'scrapCount'),
       packed:sum(batches,'packedQty')+sum(releases.filter(r=>r.sourceType==='module_stapler_packaging'||r.sourceType==='packaging_stapler'),'quantity'),
       packagingScrap:sum(batches,'scrapQty'),finalReceived:sum(releases.filter(r=>['packaging','module_stapler_packaging','packaging_stapler'].includes(r.sourceType)&&r.status==='received'),'quantity'),
@@ -72,6 +73,6 @@ export async function buildMonthlyProductionReport(d1, planMonth) {
   return {planMonth,period,evidenceVersion:1,recordCounts:{production:workflows.filter(r=>r.formType==='production').length,injection:workflows.filter(r=>r.formType==='injection').length,
     packaging:packaging.length+quality.filter(r=>['module_stapler_packaging','packaging_stapler'].includes(r.sourceType)).length,
     finalReceived:quality.filter(r=>['packaging','module_stapler_packaging','packaging_stapler'].includes(r.sourceType)&&r.status==='received').length},planStates:plans.map(p=>({id:p.id,status:p.status})),rows,materials,
-    totals:{target:sum(rows,'target'),production:sum(rows,'production'),packed:sum(rows,'packed'),finalReceived:sum(rows,'finalReceived'),scrap:sum(rows,'productionScrap')+sum(rows,'injectionScrap')+sum(rows,'packagingScrap'),modulePartScrap:sum(rows,'modulePartScrap'),forcepsProductDefects:sum(rows,'forcepsProductDefects')},
+    totals:{target:sum(rows,'target'),production:sum(rows,'production'),packed:sum(rows,'packed'),finalReceived:sum(rows,'finalReceived'),scrap:sum(rows,'productionScrap')+sum(rows,'injectionScrap')+sum(rows,'packagingScrap'),moduleHealthy:sum(rows,'moduleHealthy'),modulePartScrap:sum(rows,'modulePartScrap'),forcepsProductDefects:sum(rows,'forcepsProductDefects')},
     blockers,warnings:{lowStock:Number(lowStock[0]?.total||0),openPurchases:Number(openPurchases[0]?.total||0),invalidForcepsDefectReceipts:defects.filter(d=>!d.valid).length},readyToClose:rows.length>0&&![blockers.pendingReceipt,blockers.openCleanroom,blockers.openInjection,blockers.unresolvedSources,blockers.pendingOutput].some(Boolean)};
 }

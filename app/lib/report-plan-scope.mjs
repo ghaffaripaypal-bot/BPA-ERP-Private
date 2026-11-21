@@ -148,3 +148,56 @@ export async function readPlanKpis(db,scope,now=new Date()){
    unknown:'مقدار یا تاریخ نامعتبر، نامشخص برمی‌گردد و با صفر جایگزین نمی‌شود.',
    completeness:'جمع‌ها فقط مربوط به برنامه‌های با عضویت مشخص هستند؛ cohort_complete=false یعنی عضویت برخی سوابق نامشخص و جمع ارائه‌شده جزئی است. complete=false وجود مسئله در هویت، تاریخ یا مقدار منبع را نشان می‌دهد.'}};
 }
+
+async function tableExists(db,name){
+ const row=await db.prepare("SELECT 1 AS ok FROM sqlite_master WHERE type='table' AND name=?").bind(name).first();
+ return Boolean(row&&row.ok);
+}
+
+function matchesProductScope(scope,row,allowedNames){
+ if(!scope.product_id)return true;
+ if(row.product_id&&row.product_id===scope.product_id)return true;
+ return Boolean(row.product_name&&allowedNames.has(row.product_name));
+}
+
+/** Independent/unlinked product statistics and module-stage healthy counts for the same month and product scope.
+ *  These are not added to plan-linked produced totals. */
+export async function readUnlinkedPeriodProduction(db,scope){
+ const empty={produced:0,record_count:0,module_healthy:0,module_record_count:0,complete:true};
+ if(!await tableExists(db,'workflow_records'))return {...empty,complete:false};
+ const allowedNames=new Set();
+ if(scope.product_id&&await tableExists(db,'products')){
+  const product=await db.prepare('SELECT name FROM products WHERE id=?').bind(scope.product_id).first();
+  if(product?.name)allowedNames.add(product.name);
+ }
+ const columnRows=await db.prepare("SELECT name FROM pragma_table_info('workflow_records')").bind().all();
+ const columns=new Set((columnRows.results||[]).map(row=>row.name));
+ const hasName=columns.has('product_name');
+ const hasDetails=await tableExists(db,'record_operation_details');
+ const productionSql=`SELECT w.id,w.work_date,w.accepted_count,w.repaired_count,${hasName?'w.product_name':'NULL AS product_name'},${hasDetails?"(SELECT json_extract(d.details_json,'$.productId') FROM record_operation_details d WHERE d.record_id=w.id)":'NULL'} AS product_id
+  FROM workflow_records w WHERE w.form_type='production' AND COALESCE(w.result,'')<>'cancelled' AND TRIM(COALESCE(w.plan_id,''))=''`;
+ const production=await db.prepare(productionSql).bind().all();
+ let produced=0,record_count=0,complete=true;
+ for(const row of production.results||[]){
+  const date=productionDate(row.work_date);
+  if(!date||date<scope.start||date>=scope.end_exclusive)continue;
+  if(!matchesProductScope(scope,row,allowedNames))continue;
+  const accepted=quantity(row.accepted_count),repaired=quantity(row.repaired_count);
+  const count=accepted===null||repaired===null||!Number.isSafeInteger(accepted+repaired)?null:accepted+repaired;
+  if(count===null){complete=false;continue;}
+  produced+=count;record_count+=1;
+ }
+ let module_healthy=0,module_record_count=0;
+ if(await tableExists(db,'module_records')){
+  const modules=await db.prepare('SELECT product_name AS product_name,work_date,healthy_count FROM module_records').bind().all();
+  for(const row of modules.results||[]){
+   const date=productionDate(row.work_date);
+   if(!date||date<scope.start||date>=scope.end_exclusive)continue;
+   if(!matchesProductScope(scope,{product_name:row.product_name,product_id:null},allowedNames))continue;
+   const healthy=quantity(row.healthy_count);
+   if(healthy===null){complete=false;continue;}
+   module_healthy+=healthy;module_record_count+=1;
+  }
+ }
+ return {produced,record_count,module_healthy,module_record_count,complete};
+}
