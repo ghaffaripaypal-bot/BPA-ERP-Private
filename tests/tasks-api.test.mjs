@@ -1,0 +1,224 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync,readdirSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import ts from 'typescript';
+import {TASK_SCHEMA_STATEMENTS,taskMigrationSql} from '../app/lib/task-schema.mjs';
+import {releaseMigrations} from '../deployment/node-host/release-migrations.mjs';
+
+const root=new URL('../',import.meta.url),moduleUrl=text=>'data:text/javascript;base64,'+Buffer.from(text).toString('base64');
+let db,actor,denied,audits;
+const adapter={prepare(sql){let args=[];return {sql,bind(...values){args=values;return this;},async first(){return db.prepare(sql).get(...args)??null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){return {meta:{changes:db.prepare(sql).run(...args).changes}};}};},
+ async batch(statements){db.exec('BEGIN');try{const results=[];for(const row of statements)results.push(/^\s*(SELECT|PRAGMA)/i.test(row.sql)?await row.all():await row.run());db.exec('COMMIT');return results;}catch(error){db.exec('ROLLBACK');throw error;}}};
+globalThis.__tasks={adapter,get user(){return actor;},can:(view,action)=>!denied.has(view+':'+action),audit:event=>audits.push(event)};
+const routeUrl=new URL('app/api/tasks/route.ts',root);
+const source=readFileSync(routeUrl,'utf8')
+ .replace('"../../../db"',JSON.stringify(moduleUrl('export const getD1=()=>globalThis.__tasks.adapter;')))
+ .replace('"../../../db/auth"',JSON.stringify(moduleUrl("export const requireSessionUser=async()=>{if(!globalThis.__tasks.user)throw Error('AUTH_REQUIRED');return globalThis.__tasks.user;};export const requireRolePermission=async(u,v,a='view')=>{if(!globalThis.__tasks.can(v,a))throw Error('ROLE_PERMISSION_DENIED');};")))
+ .replace('"../../../db/audit"',JSON.stringify(moduleUrl('export const writeAudit=async(u,e)=>globalThis.__tasks.audit(e);')))
+ .replace('"../../lib/system-access.mjs"',JSON.stringify(moduleUrl('export const isSystemOwner=u=>Boolean(u?.owner);export const isFactoryManager=u=>Boolean(u?.factoryManager);')))
+ .replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,path)=>JSON.stringify(new URL(path,routeUrl).href));
+const api=await import(moduleUrl(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));
+const store=await import('../app/lib/task-store.mjs');
+const users={fm:{id:'u-fm',displayName:'مدیر کارخانه',roleTitle:'مدیر کارخانه',factoryManager:true},pm:{id:'u-pm',displayName:'مدیر تولید',roleTitle:'مدیر تولید'},
+ sup:{id:'u-sup',displayName:'سرپرست تولید',roleTitle:'سرپرست تولید'},op:{id:'u-op',displayName:'اپراتور',roleTitle:'اپراتور'},out:{id:'u-out',displayName:'بیرونی',roleTitle:'انباردار'}};
+const as=key=>{actor=users[key];};
+const get=async query=>{const response=await api.GET(new Request('http://local.invalid/api/tasks?'+new URLSearchParams(query)));return {status:response.status,body:await response.json()};};
+const post=async payload=>{const response=await api.POST(new Request('http://local.invalid/api/tasks',{method:'POST',body:JSON.stringify(payload)}));return {status:response.status,body:await response.json()};};
+
+function setup(){
+ db?.close();db=new DatabaseSync(':memory:');denied=new Set();audits=[];store.resetTaskSchemaCache();
+ for(const file of readdirSync(new URL('drizzle/',root)).filter(file=>/^\d{4}_.+\.sql$/.test(file)).sort())db.exec(readFileSync(new URL('drizzle/'+file,root),'utf8'));
+ db.exec(`INSERT INTO factory_users(id,username,display_name,role_title,is_active) VALUES
+  ('u-fm','fm','مدیر کارخانه','مدیر کارخانه',1),('u-pm','pm','مدیر تولید','مدیر تولید',1),('u-sup','sup','سرپرست تولید','سرپرست تولید',1),
+  ('u-op','op','اپراتور','اپراتور',1),('u-out','out','بیرونی','انباردار',1);
+ INSERT INTO personnel(id,personnel_no,full_name,department,job_title,is_active) VALUES
+  ('P-FM','1','مدیر کارخانه','مدیریت','مدیر',1),('P-PM','2','مدیر تولید','تولید','مدیر',1),('P-SUP','3','سرپرست تولید','تولید','سرپرست',1),
+  ('P-OP','4','اپراتور','تولید','اپراتور',1),('P-OUT','5','بیرونی','انبار','انباردار',1);
+ INSERT INTO daily_report_penalty_links(user_id,personnel_id,source) VALUES('u-fm','P-FM','t'),('u-pm','P-PM','t'),('u-sup','P-SUP','t'),('u-op','P-OP','t'),('u-out','P-OUT','t');
+ INSERT INTO hr_positions(id,title,parent_id,is_final_approver) VALUES('POS-FM','مدیر کارخانه','',1),('POS-PM','مدیر تولید','POS-FM',0),('POS-SUP','سرپرست تولید','POS-PM',0),('POS-OP','اپراتور تزریق','POS-SUP',0),('POS-OUT','انباردار','',0);
+ INSERT INTO hr_position_assignments(id,position_id,personnel_id) VALUES('A1','POS-FM','P-FM'),('A2','POS-PM','P-PM'),('A3','POS-SUP','P-SUP'),('A4','POS-OP','P-OP'),('A5','POS-OUT','P-OUT');`);
+}
+async function seedTask(extra={}){
+ as('pm');
+ const project=await post({action:'create-project',title:'راه‌اندازی خط تزریق ۲',memberUserIds:['u-sup','u-op']});
+ assert.equal(project.status,200,JSON.stringify(project.body));
+ const task=await post({action:'create-task',projectId:project.body.result,title:'جبران تأخیر دستور تولید MO-3307',assigneePositionId:'POS-OP',checklist:['تنظیم قالب'],...extra});
+ assert.equal(task.status,200,JSON.stringify(task.body));
+ return {projectId:project.body.result,taskId:task.body.result};
+}
+
+test('0141 is additive, registered for the host release, and matches the runtime schema',()=>{
+ const lf=value=>value.replace(/\r\n/g,'\n'),sql=lf(readFileSync(new URL('drizzle/0141_tasks_projects.sql',root),'utf8'));
+ assert.equal(sql,taskMigrationSql());
+ assert.equal(lf(readFileSync(new URL('deployment/node-host/release-migrations/0141_tasks_projects.sql',root),'utf8')),sql);
+ assert.deepEqual(releaseMigrations.find(row=>row.id==='0141-tasks-projects'),{id:'0141-tasks-projects',file:'0141_tasks_projects.sql',mode:'additive'});
+ for(const statement of TASK_SCHEMA_STATEMENTS)assert.match(statement,/^CREATE (UNIQUE )?(TABLE|INDEX) IF NOT EXISTS (task|idx_task)/);
+ assert.doesNotMatch(sql,/\b(ALTER|DROP|DELETE|UPDATE|INSERT)\b/i);
+ setup();
+ const before=db.prepare("SELECT name,sql FROM sqlite_schema WHERE name NOT LIKE 'task%' AND name NOT LIKE 'idx_task%' ORDER BY name").all();
+ db.exec(sql);db.exec(sql);
+ assert.deepEqual(db.prepare("SELECT name,sql FROM sqlite_schema WHERE name NOT LIKE 'task%' AND name NOT LIKE 'idx_task%' ORDER BY name").all(),before);
+});
+
+test('creating a task by position adds the org-chart supervisor as follower and opens one task conversation',async()=>{
+ setup();
+ const {taskId,projectId}=await seedTask();
+ const followers=db.prepare('SELECT user_id,reason FROM task_followers WHERE task_id=? ORDER BY user_id').all(taskId).map(row=>[row.user_id,row.reason]);
+ assert.deepEqual(followers,[['u-pm','creator'],['u-sup','supervisor']]);
+ const conversation=db.prepare('SELECT c.id,c.type FROM conversations c JOIN tasks t ON t.conversation_id=c.id WHERE t.id=?').get(taskId);
+ assert.equal(conversation.type,'task');
+ assert.deepEqual(db.prepare('SELECT user_id FROM conversation_members WHERE conversation_id=? ORDER BY user_id').all(conversation.id).map(row=>row.user_id),['u-op','u-pm','u-sup']);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM user_notifications WHERE user_id='u-op' AND target_view='tasks' AND dedupe_key LIKE 'task-assigned:%'").get().n,1);
+ as('op');
+ const overview=await get({scope:'overview'});
+ assert.equal(overview.status,200);
+ assert.equal(overview.body.counters.open,1);
+ assert.equal(overview.body.tasks[0].assigneePositionTitle,'اپراتور تزریق');
+ assert.equal(overview.body.tasks[0].mine,true);
+ assert.equal(overview.body.projects[0].id,projectId);
+ assert.ok(audits.some(event=>event.action==='create-task'&&event.entityId===taskId));
+});
+
+test('visibility follows the org chart and fails closed for outsiders and denied roles',async()=>{
+ setup();
+ const {taskId,projectId}=await seedTask();
+ as('out');
+ assert.equal((await get({scope:'task',taskId})).status,404);
+ assert.equal((await post({action:'update-task',taskId,status:'done'})).status,404);
+ assert.equal((await get({scope:'project',projectId})).status,404);
+ assert.equal((await get({scope:'overview'})).body.tasks.length,0);
+ as('fm');
+ const detail=await get({scope:'task',taskId});
+ assert.equal(detail.status,200);assert.equal(detail.body.access.edit,true);
+ as('sup');
+ assert.equal((await get({scope:'task',taskId})).body.access.edit,true);
+ denied.add('dashboard:tasks:view');
+ assert.equal((await get({scope:'overview'})).status,403);
+ assert.equal((await post({action:'create-task',title:'x'})).status,403);
+});
+
+test('assignee moves a card to done, a plain follower cannot, and stale revisions conflict',async()=>{
+ setup();
+ const {taskId}=await seedTask();
+ as('pm');
+ assert.equal((await post({action:'set-followers',taskId,followerUserIds:['u-out']})).status,200);
+ as('out');
+ assert.equal((await get({scope:'task',taskId})).status,200);
+ assert.equal((await post({action:'update-task',taskId,status:'done'})).status,403);
+ as('op');
+ const moved=await post({action:'move-task',taskId,status:'done',expectedRevision:1});
+ assert.equal(moved.status,200,JSON.stringify(moved.body));
+ const row=db.prepare('SELECT status,completed_by_user_id,revision FROM tasks WHERE id=?').get(taskId);
+ assert.deepEqual([row.status,row.completed_by_user_id,row.revision],['done','u-op',2]);
+ assert.equal((await post({action:'update-task',taskId,status:'doing',expectedRevision:1})).status,409);
+ const undo=await post({action:'update-task',taskId,status:'todo',expectedRevision:2});
+ assert.equal(undo.status,200);
+ assert.equal(db.prepare('SELECT completed_at FROM tasks WHERE id=?').get(taskId).completed_at,'');
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM user_notifications WHERE user_id='u-pm' AND dedupe_key LIKE 'task-done:%'").get().n,1);
+});
+
+test('checklist, links and validation keep who and when',async()=>{
+ setup();
+ const {taskId}=await seedTask();
+ as('sup');
+ const item=await post({action:'add-checklist',taskId,title:'تولید ۱۸۰ عدد',assigneeUserId:'u-op'});
+ assert.equal(item.status,200);
+ as('op');
+ assert.equal((await post({action:'toggle-checklist',itemId:item.body.result})).status,200);
+ const row=db.prepare('SELECT is_done,done_by_name,done_at FROM task_checklist_items WHERE id=?').get(item.body.result);
+ assert.equal(row.is_done,1);assert.equal(row.done_by_name,'اپراتور');assert.ok(row.done_at);
+ as('sup');
+ assert.equal((await post({action:'add-link',taskId,kind:'production-order',refId:'MO-3307',label:'دستور تولید'})).status,200);
+ assert.equal((await post({action:'add-link',taskId,kind:'unknown',refId:'X'})).status,400);
+ assert.equal((await post({action:'update-task',taskId,dueDate:'1405/09/03'})).status,400);
+ assert.equal((await post({action:'create-task',title:'',assigneeUserId:'u-op'})).status,400);
+ assert.equal((await post({action:'create-task',title:'دو مسئول',assigneeUserId:'u-op',assigneePositionId:'POS-OP'})).status,400);
+ const detail=await get({scope:'task',taskId});
+ assert.equal(detail.body.task.links[0].refId,'MO-3307');
+ assert.equal(detail.body.checklist.length,2);
+ assert.ok(detail.body.events.some(event=>event.action==='checklist-done'));
+});
+
+test('progress reports feed the daily report and position mentions reach holders as followers',async()=>{
+ setup();
+ const {taskId}=await seedTask();
+ as('op');
+ const report=await post({action:'add-report',taskId,body:'امروز ۲ از ۴ کالیبره شد @مدیر کارخانه',progressPercent:'۵۰',mentions:[{kind:'position',id:'POS-FM'}]});
+ assert.equal(report.status,200,JSON.stringify(report.body));
+ const daily=await get({scope:'daily'});
+ assert.equal(daily.body.items.length,1);assert.equal(daily.body.items[0].progressPercent,50);
+ as('sup');assert.equal((await get({scope:'daily',userId:'u-op'})).status,200);
+ as('out');assert.equal((await get({scope:'daily',userId:'u-op'})).status,403);
+ as('op');
+ assert.equal((await post({action:'add-report',taskId,body:'گزارش شخصی',addToDaily:false})).status,200);
+ assert.equal((await get({scope:'daily'})).body.items.length,1);
+ as('fm');
+ const box=await get({scope:'inbox'});
+ assert.equal(box.body.unseenMentions,1);
+ assert.equal(box.body.mentions[0].source,'task-report');
+ assert.equal(box.body.mentions[0].viaPositionTitle,'مدیر کارخانه');
+ assert.equal(db.prepare("SELECT reason FROM task_followers WHERE task_id=? AND user_id='u-fm'").get(taskId).reason,'mention');
+ assert.equal((await post({action:'mentions-seen',mentionIds:[box.body.mentions[0].id]})).status,200);
+ assert.equal((await get({scope:'inbox',unseen:'1'})).body.mentions.length,0);
+ assert.equal((await get({scope:'task',taskId})).body.task.progress,50);
+});
+
+test('chat mentions widen only task conversations',async()=>{
+ setup();
+ const {taskId}=await seedTask();
+ const conversationId=db.prepare('SELECT conversation_id id FROM tasks WHERE id=?').get(taskId).id;
+ db.exec(`INSERT INTO conversations(id,type,title,created_by_user_id,created_by_name) VALUES('G1','group','گروه تولید','u-pm','مدیر تولید');
+  INSERT INTO conversation_members(id,conversation_id,user_id) VALUES('m1','G1','u-pm'),('m2','G1','u-sup');`);
+ const context=await store.taskContext(adapter,users.pm);
+ assert.equal(await store.recordChatMentions(adapter,context,{conversationId:'G1',messageId:'MSG-1',body:'@بیرونی سلام',mentions:[{kind:'user',id:'u-out'},{kind:'user',id:'u-sup'}]}),1);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM conversation_members WHERE conversation_id='G1' AND user_id='u-out'").get().n,0);
+ assert.equal(await store.recordChatMentions(adapter,context,{conversationId,messageId:'MSG-2',body:'@بیرونی لطفاً بررسی کن',mentions:[{kind:'user',id:'u-out'}]}),1);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM conversation_members WHERE conversation_id=? AND user_id='u-out'").get(conversationId).n,1);
+ const mention=db.prepare("SELECT source,message_id,task_id FROM task_mentions WHERE user_id='u-out'").get();
+ assert.deepEqual([mention.source,mention.message_id,mention.task_id],['chat','MSG-2',taskId]);
+});
+
+test('escalation climbs supervisor, manager and factory manager once each and reminders can be snoozed',async()=>{
+ setup();
+ const {taskId}=await seedTask();
+ const today=new Date('2026-11-22T08:00:00Z');
+ db.prepare("UPDATE tasks SET due_date='2026-11-20' WHERE id=?").run(taskId);
+ let summary=await store.runTaskEscalations(adapter,today);
+ assert.equal(db.prepare('SELECT escalation_level FROM tasks WHERE id=?').get(taskId).escalation_level,1);
+ assert.deepEqual(db.prepare("SELECT user_id FROM task_reminders WHERE kind='escalation' ORDER BY user_id").all().map(row=>row.user_id),['u-sup']);
+ db.prepare("UPDATE tasks SET due_date='2026-11-17' WHERE id=?").run(taskId);
+ summary=await store.runTaskEscalations(adapter,today);
+ assert.equal(db.prepare('SELECT escalation_level FROM tasks WHERE id=?').get(taskId).escalation_level,3);
+ assert.deepEqual(db.prepare("SELECT user_id,level FROM task_reminders WHERE kind='escalation' AND dedupe_key LIKE '%2026-11-17%' ORDER BY level").all().map(row=>[row.user_id,row.level]),[['u-pm',2],['u-fm',3]],'raw due-date edits keep the reached level; the API resets it');
+ const count=db.prepare('SELECT COUNT(*) n FROM task_reminders').get().n;
+ await store.runTaskEscalations(adapter,today);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM task_reminders').get().n,count,'second run must not duplicate reminders');
+ assert.ok(summary.checked>=1);
+ as('op');
+ let box=await get({scope:'inbox'});
+ const overdue=box.body.reminders.find(row=>row.kind==='overdue');
+ assert.ok(overdue);
+ assert.equal((await post({action:'reminder-act',reminderId:overdue.id,choice:'later'})).status,200);
+ box=await get({scope:'inbox'});
+ assert.equal(box.body.reminders.some(row=>row.id===overdue.id),false);
+ as('sup');
+ const escalated=(await get({scope:'inbox'})).body.reminders.find(row=>row.kind==='escalation');
+ assert.equal((await post({action:'reminder-act',reminderId:escalated.id,choice:'done'})).status,200);
+ assert.equal(db.prepare('SELECT status FROM tasks WHERE id=?').get(taskId).status,'todo','an escalation acknowledgement must not complete the task');
+ as('op');
+ assert.equal((await post({action:'reminder-act',reminderId:escalated.id,choice:'done'})).status,404);
+});
+
+test('project escalation settings are validated and only the owner manages them',async()=>{
+ setup();
+ const {projectId}=await seedTask();
+ as('op');
+ assert.equal((await post({action:'update-project',projectId,escalation:[{target:'supervisor',afterDays:2}]})).status,403);
+ as('pm');
+ assert.equal((await post({action:'update-project',projectId,escalation:[{target:'manager',afterDays:2},{target:'supervisor',afterDays:1}]})).status,400);
+ assert.equal((await post({action:'update-project',projectId,escalation:[{target:'supervisor',afterDays:2},{target:'factory-manager',afterDays:4}]})).status,200);
+ const project=(await get({scope:'project',projectId})).body.project;
+ assert.deepEqual(project.escalation,[{target:'supervisor',afterDays:2},{target:'factory-manager',afterDays:4}]);
+ assert.equal(project.members.length,3);
+});

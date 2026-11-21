@@ -18,7 +18,8 @@ export const accessSections = {
  'daily-reports': [['copy-author',dailyReportCopyAuthorLabel],['copy-recipient',dailyReportCopyRecipientLabel],['receive-all',dailyReportReceiveAllLabel]],
  leave: [['manage-all',leaveManageAllLabel],['workforce',leaveWorkforceLabel],['registration-workforce',leaveRegistrationWorkforceLabel],['direct-team',leaveDirectTeamLabel]],
  module: [['assembly-wash',assemblyWashLabel]],
- bom: [['owner',bomOwnerLabel]]
+ bom: [['owner',bomOwnerLabel]],
+ dashboard: [['tasks','وظایف و پروژه‌ها']]
 };
 export const flowReportScope='reports:flow';
 export const monthlyPlanScope='plan:monthly';
