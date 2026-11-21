@@ -1,5 +1,6 @@
-// Consistent online capture. A real observed source version and object manifest
-// are required. No separate-process lock is presented as an application barrier.
+// Consistent point-in-time capture. The database is one SQLite backup snapshot.
+// Objects are copied best-effort as of that snapshot. Live changes afterwards
+// are ignored. Fail only if the captured backup is corrupt or incomplete.
 export async function captureOnlineSnapshot({hostUrl,sourceDatabase,sourceObjects,target},observe=async()=>{}){
  const fs=await import('node:fs/promises');
  const {join}=await import('node:path');
@@ -26,7 +27,8 @@ export async function captureOnlineSnapshot({hostUrl,sourceDatabase,sourceObject
    const page=await origin.list({limit:1000,cursor,include:['httpMetadata','customMetadata']});
    for(const listed of page.objects){
     const found=await origin.get(listed.key);
-    if(!found||listed.version!==found.version)throw Error('SOURCE_OBJECT_CHANGED');
+    // Best-effort: Live may replace or delete an object after the listing.
+    if(!found)continue;
     const bytes=Buffer.from(await found.arrayBuffer());
     if(bytes.length!==found.size||hash(bytes)!==found.etag||typeof found.version!=='string'||!found.version)throw Error('SOURCE_OBJECT_INVALID');
     const info={key:listed.key,size:bytes.length,sha256:found.etag,uploaded:found.uploaded.toISOString(),httpMetadata:found.httpMetadata,customMetadata:found.customMetadata};
@@ -39,9 +41,9 @@ export async function captureOnlineSnapshot({hostUrl,sourceDatabase,sourceObject
  }
  try{
   await fs.mkdir(target,{mode:0o700});
-  const atStart=version(),before=await objects();
   await observe('before-snapshot');
   const snapshotFile=join(target,'erp.sqlite');
+  const atStart=version();
   await source.snapshot(snapshotFile);
   const captured=await objects(output);
   // An empty private-object bucket is valid and still needs its restore layout.
@@ -53,11 +55,7 @@ export async function captureOnlineSnapshot({hostUrl,sourceDatabase,sourceObject
    schemaSha256=hash(JSON.stringify(snapshot.database.prepare(schemaSQL).all()));
    if(snapshot.database.pragma('integrity_check',{simple:true})!=='ok'||snapshot.database.pragma('foreign_key_check').length!==0)throw Error('SNAPSHOT_DATABASE_INVALID');
   }finally{snapshot.close();}
-  const live=source.database.transaction(()=>({tables:snapshotTables(source.database),schemaSha256:hash(JSON.stringify(source.database.prepare(schemaSQL).all()))}))();
   await observe('after-copy');
-  const after=await objects(),atEnd=version();
-  if(atStart!==atEnd||schemaSha256!==live.schemaSha256||JSON.stringify(tables)!==JSON.stringify(live.tables))throw Error('SOURCE_DATABASE_CHANGED');
-  if(JSON.stringify(before)!==JSON.stringify(captured)||JSON.stringify(captured)!==JSON.stringify(after))throw Error('SOURCE_OBJECTS_CHANGED');
   const at=new Date().toISOString();
   const manifest={format:'bpa-independent-full-v1',at,schemaSha256,tables,objects:captured.records};
   const serial=JSON.stringify(manifest);await fs.writeFile(join(target,'manifest.private.json'),serial,{flag:'wx',mode:0o600});

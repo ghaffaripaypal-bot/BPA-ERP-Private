@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
+import {pathToFileURL} from 'node:url';
 import {releaseCode, releaseMessage, parseReleaseMessage, findGitRoot} from '../scripts/release/lib/identity.mjs';
 import {receiptShapeValid, gatePathAllowed, treeDifferencesAllowed, findReusableGateReceipt, currentNodeMajor} from '../scripts/release/lib/gate-receipt.mjs';
 import {isNode24, resolveNode24} from '../scripts/release/lib/node24.mjs';
@@ -13,6 +14,7 @@ import {exactReadyMetadata} from '../scripts/release/lib/metadata-guard.mjs';
 import {classifyPackageAssets, checkAssetObservation, emptySha256} from '../scripts/release/lib/asset-exposure.mjs';
 import {safeProvider} from '../scripts/release/lib/io.mjs';
 import {main, parseArgs} from '../scripts/release/cli.mjs';
+import {captureOnlineSnapshot} from '../scripts/release/lib/online-snapshot.mjs';
 
 test('release message is version-agnostic and parses the live Liara format', () => {
   const commit = 'a'.repeat(40);
@@ -224,3 +226,52 @@ test('parseArgs lets pnpm deploy:production forward a subcommand after the baked
   const id = 'ab'.repeat(32);
   assert.deepEqual(parseArgs(['deploy', 'dispatch', id]), {command: 'dispatch', id, extra: [], flags: new Set()});
 });
+
+test('online snapshot stays valid when Live changes after a consistent capture', async (t) => {
+  const {SqliteBinding} = await import('../deployment/node-host/sqlite.mjs');
+  const {FileBucket} = await import('../deployment/node-host/files.mjs');
+  const {verifyFullBackup} = await import('../deployment/node-host/backup.mjs');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bpa-online-snap-'));
+  const dbFile = path.join(dir, 'erp.sqlite');
+  const objectsDir = path.join(dir, 'objects');
+  const target = path.join(dir, 'target');
+  const live = new SqliteBinding(dbFile);
+  let snapshot;
+  t.after(async () => {
+    try { snapshot?.close(); } catch {}
+    try { live.close(); } catch {}
+    await fs.rm(dir, {recursive: true, force: true});
+  });
+  await live.exec("CREATE TABLE items(id TEXT PRIMARY KEY, n INTEGER); INSERT INTO items VALUES ('a', 1);");
+  const liveObjects = new FileBucket(objectsDir);
+  await liveObjects.put('keep.txt', Buffer.from('keep-v1'));
+  const hostUrl = new URL('./', pathToFileURL(path.join(process.cwd(), 'deployment', 'node-host', 'package.json'))).href;
+  const proof = await captureOnlineSnapshot({
+    hostUrl,
+    sourceDatabase: dbFile,
+    sourceObjects: objectsDir,
+    target,
+  }, async (phase) => {
+    if (phase !== 'after-copy') return;
+    live.database.prepare('INSERT INTO items VALUES (?, ?)').run('b', 2);
+    live.database.prepare('UPDATE items SET n = ? WHERE id = ?').run(99, 'a');
+    await liveObjects.put('added-after.txt', Buffer.from('new'));
+    await liveObjects.put('keep.txt', Buffer.from('keep-v2'));
+  });
+  assert.equal(proof.stable, true);
+  assert.equal(proof.integrity, 'ok');
+  assert.equal(proof.fk, 0);
+  assert.equal(proof.tables, 1);
+  assert.equal(proof.rows, 1);
+  assert.equal(proof.objects, 1);
+  const validated = await verifyFullBackup(target);
+  assert.equal(validated.ok, true);
+  assert.equal(validated.tables, 1);
+  assert.equal(validated.objects, 1);
+  snapshot = new SqliteBinding(path.join(target, 'erp.sqlite'), {readonly: true});
+  assert.deepEqual(snapshot.database.prepare('SELECT id, n FROM items ORDER BY id').all(), [{id: 'a', n: 1}]);
+  const restored = new FileBucket(path.join(target, 'objects'));
+  assert.equal(Buffer.from(await (await restored.get('keep.txt')).arrayBuffer()).toString(), 'keep-v1');
+  assert.equal(await restored.get('added-after.txt'), null);
+});
+
