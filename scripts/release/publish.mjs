@@ -122,8 +122,8 @@ async function noLocks(repo, context) {
   assert((await remoteGuard(context, 'absent')).ok === true, 'EXISTING_REMOTE_PUBLICATION_LOCK');
 }
 
-async function stillProtected(context, initial) {
-  const result = await context.remote(archiveCheckCommand(initial.backup));
+async function stillProtected(context, initial, expectedLock) {
+  const result = await context.remote(archiveCheckCommand({...initial.backup, expectedLock}));
   assert(result.verified === true && result.pairs === 1 && result.archiveSha256 === initial.backup.sha256 && result.mountsSeparate === true, 'SOLE_LIARA_BACKUP_CHANGED');
   return result;
 }
@@ -195,7 +195,7 @@ export async function dispatch(repo, id) {
   const [, latest, verifiedBackup] = await Promise.all([getIntent(repo, candidate, id), createContext(repo), preparedBackup(candidate, initial, proof), localLockState(repo, lock, candidate)]);
   assert(same(verifiedBackup, intent.backup), 'PREPARED_BACKUP_CHANGED');
   exactBaseline(latest, initial, candidate);
-  const [before, lockRead] = await Promise.all([readOnlyRuntime(latest, initial), remoteGuard(latest, 'read', lock), stillProtected(latest, initial)]);
+  const [before, lockRead] = await Promise.all([readOnlyRuntime(latest, initial), remoteGuard(latest, 'read', lock), stillProtected(latest, initial, lock)]);
   assert(lockRead.ok === true && lockRead.id === id, 'REMOTE_LOCK_CHANGED');
   assert(before.schemaSha256 === intent.before.schemaSha256 && same(before.migrations, intent.before.migrations), 'DATABASE_SCHEMA_OR_MIGRATION_DRIFT');
   await writeExclusive(path.join(candidate.out, 'immediate-pre-dispatch.json'), {id, at: new Date().toISOString(), provider: safeProvider(latest), runtime: before});

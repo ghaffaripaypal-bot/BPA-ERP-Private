@@ -8,7 +8,7 @@ import {pathToFileURL} from 'node:url';
 import {releaseCode, releaseMessage, parseReleaseMessage, findGitRoot} from '../scripts/release/lib/identity.mjs';
 import {receiptShapeValid, gatePathAllowed, treeDifferencesAllowed, findReusableGateReceipt, currentNodeMajor} from '../scripts/release/lib/gate-receipt.mjs';
 import {isNode24, resolveNode24} from '../scripts/release/lib/node24.mjs';
-import {classifyBackupNames} from '../scripts/release/lib/archive-check.mjs';
+import {classifyBackupNames, publicationLockConflict} from '../scripts/release/lib/archive-check.mjs';
 import {migrationDelta, expectedRuntimeChanges} from '../scripts/release/lib/migrations.mjs';
 import {exactReadyMetadata} from '../scripts/release/lib/metadata-guard.mjs';
 import {classifyPackageAssets, checkAssetObservation, emptySha256} from '../scripts/release/lib/asset-exposure.mjs';
@@ -276,3 +276,12 @@ test('online snapshot stays valid when Live changes after a consistent capture',
   assert.equal(await restored.get('added-after.txt'), null);
 });
 
+
+test('archive check accepts only this dispatch\'s matching remote lock', () => {
+  const lock = {id: 'a'.repeat(64), commit: 'b'.repeat(40), version: '0.44.0'};
+  assert.equal(publicationLockConflict(lock, lock), false);
+  assert.equal(publicationLockConflict(lock, undefined), true);
+  assert.equal(publicationLockConflict(lock, {...lock, id: 'c'.repeat(64)}), true);
+  assert.equal(publicationLockConflict(lock, {...lock, commit: 'd'.repeat(40)}), true);
+  assert.equal(publicationLockConflict(lock, {...lock, version: '0.43.0'}), true);
+});

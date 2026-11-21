@@ -1,3 +1,7 @@
+export function publicationLockConflict(row, expected) {
+  return !expected || row.id !== expected.id || row.commit !== expected.commit || row.version !== expected.version;
+}
+
 export function classifyBackupNames(files, manualName) {
   if (!manualName || !files.includes(manualName) || !files.includes(manualName + '.json')) throw Error('EXACT_PROTECTED_PAIR_REQUIRED');
   const others = files.filter(name => name !== manualName && name !== manualName + '.json');
@@ -14,7 +18,8 @@ export const archiveCheckSource = `async function archiveCheck(input){
  const mounts=(await fs.readFile('/proc/self/mountinfo','utf8')).split('\\n').map(s=>s.split(' '));
  const dataMount=mounts.find(x=>x[4]==='/app/data'),backupMount=mounts.find(x=>x[4]==='/app/backup-volume');
  if(!dataMount||!backupMount||(dataMount[2]===backupMount[2]&&dataMount[3]===backupMount[3]))throw Error('BACKUP_MOUNT_NOT_SEPARATE');
- try{await fs.lstat('/app/data/maintenance/code-only-publication.lock');throw Error('EXISTING_REMOTE_LOCK');}catch(e){if(e.code!=='ENOENT')throw e}
+ const publicationLockConflict=${publicationLockConflict.toString()};
+ try{const row=JSON.parse(await fs.readFile('/app/data/maintenance/code-only-publication.lock','utf8'));if(publicationLockConflict(row,input.expectedLock))throw Error('EXISTING_REMOTE_LOCK');}catch(e){if(e.code!=='ENOENT')throw e}
  const files=(await fs.readdir(dir)).sort();
  const others=files.filter(f=>f!==name&&f!==name+'.json');
  if(!files.includes(name)||!files.includes(name+'.json')||others.some(f=>!/^daily-[0-9A-Za-z.-]+\\.bpaenc(\\.json)?$/.test(f)||!others.includes(f.endsWith('.json')?f.slice(0,-5):f+'.json')))throw Error('EXACT_PROTECTED_PAIR_REQUIRED');
