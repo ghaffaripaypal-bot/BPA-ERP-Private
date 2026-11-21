@@ -85,3 +85,7 @@ export function workbenchFocus(groups,allowedViews,today,now){
  const authorized=groups.filter(group=>allowedViews.has(group.view));
  return {total:authorized.reduce((sum,g)=>sum+Math.max(0,Number(g.total)||0),0),actions:workbenchOrderedTasks(groups,allowedViews,today,now).slice(0,3)};
 }
+
+export function workbenchSelectedGroup(groups,selectedId){
+ return Array.isArray(groups)&&groups.some(group=>group.id===selectedId&&Number(group.total)>0)?selectedId:'';
+}

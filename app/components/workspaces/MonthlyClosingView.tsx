@@ -16,6 +16,7 @@ import {
   FormEvent,
   useCallback,
   useEffect,
+  useRef,
   useState,
 } from "react";
 
@@ -31,6 +32,7 @@ import {
 import type {MonthlyReport,MonthlyClosing,MonthlyClosingHistory} from './WorkspaceTypes';
 import {loadXlsx,writeRtlWorkbook,useActionDialog,formatNumber,normalizeJalaliDate} from "./WorkspaceShared";
 import {jalaliMonthHasEnded} from './WorkspacePrivate';
+import {monthlyCloseHasVariance,monthlyReportExportName,monthlyReportExportReady} from '../../lib/monthly-close-variance.mjs';
 
 
 export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<void> }) {
@@ -45,7 +47,9 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const loadSeq=useRef(0);
   const load = useCallback(async (month = "") => {
+    const requestId=++loadSeq.current;
     setLoading(true);
     setError("");
     try {
@@ -63,23 +67,26 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
         permissions?: { canClose: boolean };
         error?: string;
       };
+      if (requestId!==loadSeq.current) return;
       if (!response.ok)
         throw new Error(data.error || "گزارش ماهانه دریافت نشد.");
       setMonths(data.months || []);
-      setSelectedMonth(data.selectedMonth || "");
+      setSelectedMonth(data.selectedMonth || month || "");
       setReport(data.report || null);
       setError(data.reportError || "");
       setClosings(data.closings || []);
       setHistory(data.history || []);
       setCanClose(Boolean(data.permissions?.canClose));
     } catch (loadError) {
+      if (requestId!==loadSeq.current) return;
+      setReport(null);
       setError(
         loadError instanceof Error
           ? loadError.message
           : "گزارش ماهانه دریافت نشد.",
       );
     } finally {
-      setLoading(false);
+      if (requestId===loadSeq.current) setLoading(false);
     }
   }, []);
   useEffect(() => {
@@ -179,7 +186,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
     await onChanged();
   };
   const exportMonth = async () => {
-    if (!report) return;
+    if (!report||!monthlyReportExportReady(report,selectedMonth,loading)) return;
     const XLSX = await loadXlsx();
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(
@@ -223,17 +230,10 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
     );
     writeRtlWorkbook(
       workbook,
-      `BPA-Month-${selectedMonth.replaceAll("/", "-")}.xlsx`,
+      monthlyReportExportName(report),
     );
   };
-  const varianceExists = Boolean(
-    report?.rows.some(
-      (row) =>
-        row.remaining > 0 ||
-        row.packed !== row.production ||
-        row.finalReceived !== row.packed,
-    ),
-  );
+  const varianceExists = Boolean(report?.rows.some((row) => monthlyCloseHasVariance(row)));
   const monthEnded = jalaliMonthHasEnded(selectedMonth);
   return (
     <section className="monthly-close-page">
@@ -250,7 +250,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
           <button
             className="secondary"
             onClick={exportMonth}
-            disabled={!report}
+            disabled={!monthlyReportExportReady(report,selectedMonth,loading)}
           >
             خروجی Excel
           </button>
@@ -266,6 +266,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
             value={selectedMonth}
             onChange={(event) => {
               setSelectedMonth(event.target.value);
+              setReport(null);
               void load(event.target.value);
             }}
           >

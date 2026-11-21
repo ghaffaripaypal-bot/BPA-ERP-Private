@@ -32,3 +32,10 @@ test('focus is a short preview and cannot invent tasks from a count or expose un
  assert.equal(focus.actions.length,3);assert.equal(focus.total,99);assert.equal(focus.actions.some(r=>r.task.id==='0'),false);
  assert.equal(navigation.workbenchFocus([],new Set(),'1405/07/28').actions.length,0);
 });
+
+test('a finished workbench group is not kept as the active filter',()=>{
+ const groups=[{id:'purchase-buy',total:0,tasks:[]},{id:'quality-receive',total:2,tasks:[{id:'open'}]}];
+ assert.equal(navigation.workbenchSelectedGroup(groups,'purchase-buy'),'');
+ assert.equal(navigation.workbenchSelectedGroup(groups,'quality-receive'),'quality-receive');
+ assert.equal(navigation.workbenchSelectedGroup(groups,''),'');
+});

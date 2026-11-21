@@ -1,6 +1,7 @@
 import {canReadMonthlyPlan,canManageMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
 import { productionPeriod, periodHasEnded, normalizeTextSql, latinDigits, sameProductionMonth, productionMonthForDate, jalaliMonths } from "../../lib/production-period.mjs";
 import { buildMonthlyProductionReport as buildReport } from "../../lib/monthly-production-report.mjs";
+import { monthlyCloseHasVariance } from "../../lib/monthly-close-variance.mjs";
 import { getD1 } from "../../../db";
 import { hasRolePermission, requireSessionUser } from "../../../db/auth";
 
@@ -56,7 +57,7 @@ export async function POST(request: Request) {
       const revision = await d1.prepare("SELECT revision FROM operation_revision WHERE id=1").first<{ revision: number }>();
       const report = await buildReport(d1, planMonth); if (!report.rows.length) return Response.json({ error: "برای این ماه برنامه یا آمار تولید ثبت نشده است." }, { status: 400 });
       if (!report.readyToClose) return Response.json({ error: `ماه قابل بستن نیست: ${report.blockers.pendingReceipt} بچ دریافت‌نشده، ${report.blockers.openCleanroom} درخواست کلین‌روم، ${report.blockers.openInjection} درخواست تزریق، ${report.blockers.pendingOutput} خروجی اعلام‌نشده و ${report.blockers.unresolvedSources} مصرف با منبع نامشخص باز است.` }, { status: 400 });
-      const hasVariance = report.rows.some((row) => row.remaining > 0 || row.packed !== row.production || row.finalReceived !== row.packed);
+      const hasVariance = report.rows.some((row) => monthlyCloseHasVariance(row));
       const varianceNotes = value(payload, "varianceNotes"); if (hasVariance && !varianceNotes) return Response.json({ error: "برای اختلاف برنامه، تولید، بسته‌بندی یا محصول نهایی توضیح مغایرت ثبت کنید." }, { status: 400 });
       const id = existing?.id || `MCL-${crypto.randomUUID().slice(0, 10).toUpperCase()}`; const closeNo = `MC-${String(Date.now()).slice(-9)}-${crypto.randomUUID().slice(0,4)}`;
       const statements: D1PreparedStatement[] = existing ? [

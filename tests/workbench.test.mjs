@@ -278,3 +278,19 @@ test('QC KPI and drilldown assign UTC inspection instants to Tehran day with exc
  const detail=await loadWorkbench(state.adapter,user('QC','QC'),permission,{...options,metric:'qc-inspections'});assert.equal(detail.detail.total,1);assert.equal(detail.detail.rows[0].id,'IN');assert.equal(state.writes,0);
  }finally{state.db.close();}
 });
+
+test('finance details exclude the opposite movement type',async()=>{
+ const state=setup();
+ try{
+  state.db.exec("INSERT INTO finance_transactions(id,account_id,transaction_date,transaction_type,debit,credit,description,created_by_user_id,created_by_name) VALUES('IN','A','1405/07/10','receipt',50,0,'دریافت','LOCAL','محلی'),('OUT','A','1405/07/10','payment',0,20,'پرداخت','LOCAL','محلی')");
+  const receipts=await loadWorkbench(state.adapter,user('LOCAL'),can('finance:view'),{now,metric:'finance-receipts'});
+  assert.equal(receipts.detail.total,1);
+  assert.deepEqual(receipts.detail.rows.map(row=>row.id),['IN']);
+  assert.equal(receipts.detail.rows[0].value,50);
+  const expenses=await loadWorkbench(state.adapter,user('LOCAL'),can('finance:view'),{now,metric:'finance-expenses'});
+  assert.equal(expenses.detail.total,1);
+  assert.deepEqual(expenses.detail.rows.map(row=>row.id),['OUT']);
+  assert.equal(expenses.detail.rows[0].value,20);
+  assert.equal(state.writes,0);
+ }finally{state.db.close();}
+});

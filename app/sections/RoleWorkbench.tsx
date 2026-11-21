@@ -4,7 +4,7 @@ import {readWorkbenchCache,writeWorkbenchCache} from '../lib/workbench-return-ca
 import {requestJson} from '../lib/bounded-json-request.mjs';
 import {readableError} from "../lib/ui-feedback.mjs";
 import {useCallback,useEffect,useRef,useState,type ReactNode} from 'react';
-import {workbenchShortcuts,workbenchStatusLabels,workbenchDisplayDate,workbenchFocus,workbenchOrderedTasks} from '../lib/workbench-navigation.mjs';
+import {workbenchShortcuts,workbenchStatusLabels,workbenchDisplayDate,workbenchFocus,workbenchOrderedTasks,workbenchSelectedGroup} from '../lib/workbench-navigation.mjs';
 import '../workbench.css';
 
 export type WorkbenchTask={id:string;groupId:string;label:string;detail:string;status:string;createdAt:string;dueDate:string;targetView:string;section:string;targetRecordType:string};
@@ -55,7 +55,7 @@ export function RoleWorkbench({user,allowedViews,notices,onNavigate,onTask,onNot
     try {
       const result=await requestJson<Data>(`/api/workbench?period=${period}&part=tasks&filter=${taskFilter}`,{cache:'no-store',signal:next.signal});
       if(result.userId!==user.id)throw new Error('نشست تغییر کرده است؛ دوباره وارد شوید.');
-      if(token===generation.current){setDataOwner(scope);writeWorkbenchCache(scope,`${period}:tasks:${taskFilter}`,result);setData(result);setSelectedGroup(current=>result.groups.some(group=>group.id===current)?current:'');}
+      if(token===generation.current){setDataOwner(scope);writeWorkbenchCache(scope,`${period}:tasks:${taskFilter}`,result);setData(result);setSelectedGroup(current=>workbenchSelectedGroup(result.groups,current));}
     }catch(reason){if(token===generation.current&&!next.signal.aborted)setError(reason instanceof Error?reason.message:'دریافت کارپوشه انجام نشد.');}
     finally {if(token===generation.current)setLoading(false);}
   },[period,user.id,taskFilter,scope]);
@@ -106,7 +106,8 @@ export function RoleWorkbench({user,allowedViews,notices,onNavigate,onTask,onNot
   };
   useEffect(()=>{setSelectedMetric(null);setMetricDetail(null);return()=>{++detailGeneration.current;detailController.current?.abort();};},[period,user.id,scope]);
   const shortcuts=workbenchShortcuts(user,allowedViews);
-  const visibleGroups=current?.groups.filter(group=>group.total>0&&(!selectedGroup||selectedGroup===group.id))||[];
+  const activeGroup=workbenchSelectedGroup(current?.groups||[],selectedGroup);
+  const visibleGroups=current?.groups.filter(group=>group.total>0&&(!activeGroup||activeGroup===group.id))||[];
   const visibleNotices=sortNotificationsNewestFirst(notices.filter(notice=>allowedViews.has(notice.targetView))).slice(0,4);
   const pending=current?.totalTasks??null;
   const primary=shortcuts[0];
@@ -136,7 +137,7 @@ export function RoleWorkbench({user,allowedViews,notices,onNavigate,onTask,onNot
       <section className="panel role-home-tasks" aria-labelledby="workbench-tasks-title" aria-busy={loading}>
         <div className="role-home-panel-head"><div><p className="eyebrow">{focus&&focus.actions.length>0?'صف کامل، جدا از کارت‌های بالا':'منتظر اقدام شما'}</p><h2 id="workbench-tasks-title">کارهای باز <span className="role-home-count">{pending===null?'در حال دریافت…':number(pending)}</span></h2></div><small>{focus&&focus.actions.length>0?'این فهرست همهٔ کارهای باز است، نه فقط کارت‌های بالا. ':''}خواندن اعلان، کار را نمی‌بندد.</small></div>
         {taskFilter!=='all'&&<p>فیلتر مهلت: {taskFilter==='overdue'?'مهلت گذشته':'مهلت امروز'} <button type="button" onClick={()=>setTaskFilter('all')}>نمایش همهٔ کارها</button></p>}
-        {current&&current.groups.some(group=>group.total>0)&&<div className="role-home-filters" role="group" aria-label="فیلتر کارهای باز"><button type="button" aria-pressed={!selectedGroup} onClick={()=>setSelectedGroup('')}>همه <span>{number(current.totalTasks)}</span></button>{current.groups.filter(group=>group.total>0).map(group=><button type="button" key={group.id} aria-pressed={selectedGroup===group.id} onClick={()=>setSelectedGroup(group.id)}>{group.title}<span>{number(group.total)}</span></button>)}</div>}
+        {current&&current.groups.some(group=>group.total>0)&&<div className="role-home-filters" role="group" aria-label="فیلتر کارهای باز"><button type="button" aria-pressed={!activeGroup} onClick={()=>setSelectedGroup('')}>همه <span>{number(current.totalTasks)}</span></button>{current.groups.filter(group=>group.total>0).map(group=><button type="button" key={group.id} aria-pressed={activeGroup===group.id} onClick={()=>setSelectedGroup(group.id)}>{group.title}<span>{number(group.total)}</span></button>)}</div>}
         {!current&&loading&&<div className="role-home-skeleton" role="status" aria-label="در حال دریافت کارهای مجاز شما">{[1,2,3].map(id=><div key={id}/>)}</div>}
         {current&&!visibleGroups.length&&<div className="role-home-empty"><b>کار منتظر اقدام ثبت نشده است.</b><span>میانبرها برای ثبت جدید و مشاهدهٔ سوابق در دسترس‌اند.</span></div>}
         {shownQueue.length>0&&<ul className="role-home-ordered">{shownQueue.map((item:TimedTask)=>{const task=item.task as WorkbenchTask;return <li key={`${task.groupId}:${task.id}`} className={`tone-${homeTone(item)}`}><button type="button" onClick={()=>onTask(task)} aria-label={`بازکردن ${task.label}`}><i className="role-home-dot" aria-hidden="true"/><div className="role-home-task-copy"><b>{task.label}</b><span>{task.detail}</span><small>{timingText(item)}</small></div><div className="role-home-task-meta"><span className="role-home-status">{workbenchStatusLabels[task.status as keyof typeof workbenchStatusLabels]||task.status}</span><span aria-hidden="true">←</span></div></button></li>;})}</ul>}

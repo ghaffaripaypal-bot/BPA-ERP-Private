@@ -10,6 +10,8 @@ export class InventoryAdjustmentError extends Error {
  constructor(message,status=422){super(message);this.status=status;}
 }
 const fail=(message,status)=>{throw new InventoryAdjustmentError(message,status)};
+const integerUnits=new Set(['عدد','کارتن','بسته','ست']);
+export function inventoryAdjustmentRequiresInteger(unit){return integerUnits.has(String(unit||'').trim());}
 const identitySql=`SELECT json_object('id',i.id,'warehouseId',i.warehouse_id,'catalogItemId',i.catalog_item_id,
  'itemName',i.item_name,'barcode',i.barcode,'lotNumber',i.lot_number,'unit',i.unit,'quantity',i.current_qty,
  'code',c.code,'catalogName',c.name,'catalogUnit',c.base_unit,'catalogActive',c.is_active,
@@ -37,6 +39,7 @@ async function inspect(db,user,payload){
  const item=JSON.parse(raw.snapshot);
  if(!item.catalogActive||!item.warehouseActive||!String(item.code||'').trim()||item.unit!==item.catalogUnit)fail('کالا یا انبار فعال و کددار نیست، یا واحد ردیف با کاتالوگ مطابقت ندارد.');
  if(!Number.isFinite(item.quantity)||item.quantity<0)fail('مانده ردیف قابل اصلاح نیست.');
+ if(inventoryAdjustmentRequiresInteger(item.unit)&&!Number.isSafeInteger(request.quantity))fail('برای کالای شمارشی مقدار اصلاح باید عدد صحیح باشد.');
  if(item.warehouseType==='finished'&&request.direction==='increase')fail('ورود محصول نهایی باید از مسیر دریافت بچ تأییدشده انجام شود.');
  const protectedGuard=await injectionOutputGenericStockGuard(db,item.id);
  const reservations=await db.prepare(reservationsSql).bind(item.warehouseId).first();
