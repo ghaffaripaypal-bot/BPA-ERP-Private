@@ -63,6 +63,9 @@ export function leaveScopeFence(db, user, access, personnelId, purpose = 'leave'
 
 export const canAccessLeavePerson = (access, personnelId) => Boolean(access.all || (Array.isArray(access.personnelIds) ? access.personnelIds.includes(personnelId) : access.personnelId && access.personnelId === personnelId));
 
+// Write scope for default leave/attendance: own person, leave-registration grants, or workforce. Team visibility alone is not enough.
+export const canWriteLeavePerson = (access, personnelId) => Boolean(access.all || (access.canEdit && personnelId && (access.personnelId === personnelId || (access.leaveGrantIds||[]).includes(personnelId) || (access.workforceIds||[]).includes(personnelId))));
+
 // Leave registration is narrower than team visibility and other HR operations.
 /** @param {{id?:string}} [user] */
 export function leaveRegistrationAccess(readAccess, canWrite, user = undefined) {
