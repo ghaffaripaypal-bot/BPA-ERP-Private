@@ -99,6 +99,74 @@ test('malformed history, wrong actor, mismatched canonical stamp and future date
  for(const statement of ["UPDATE purchase_request_history SET before_data='{bad'","UPDATE purchase_request_history SET before_data='{}',created_by_user_id='wrong-person'","UPDATE purchase_request_history SET before_data='{\"status\":\"pending\"}',created_by_user_id='usr-milad-zamani'; UPDATE purchase_requests SET approved_at='2026-10-18 06:00:00'","UPDATE purchase_requests SET approved_at='2027-03-24 06:00:00'; UPDATE purchase_request_history SET created_at='2027-03-24 06:00:00'"]){f.sql.exec(statement);await f.run();assert.equal(f.sent.length,0);}
 });
 
+function staff(sql,id,role,active=1){sql.prepare('INSERT INTO factory_users(id,username,display_name,role_title,mobile,is_active) VALUES(?,?,?,?,?,?)').run(id,id,id,role,'09120000000',active);}
+function approvedRequest(sql,id,requestNo,approver,stamp='2026-10-17 06:00:00'){
+ const items=JSON.stringify([{lineId:'L-1',itemName:'قطعه',unit:'عدد',quantity:10,warehouseId:'WH-1'}]);
+ sql.prepare(`INSERT INTO purchase_requests(id,request_no,status,subject,requested_by_user_id,requested_by_name,items,approved_at,approved_by_user_id,purchased_at,buyer_user_id,receipt_tracking_version) VALUES(?,?,'approved','قطعه','other','همکار',?,?,?,'','usr-saghian',1)`).run(id,requestNo,items,stamp,approver);
+ sql.prepare(`INSERT INTO purchase_request_history(id,purchase_request_id,request_no,action,before_data,after_data,created_at,created_by_user_id,created_by_name) VALUES(?,?,?,'approve',?,?,?,?,?)`).run('approval-'+id,id,requestNo,JSON.stringify({status:'pending'}),JSON.stringify({status:'approved'}),stamp,approver,approver);
+}
+function messages(sent,userId){return sent.filter(row=>row.user.id===userId).map(row=>row.message);}
+
+test('factory manager approval starts the same buyer and manager workday reminders as Milad, and an unrelated approver does not',async t=>{
+ const f=fixture(t);f.purchase();
+ assert.equal(f.sql.prepare("SELECT role_title AS role FROM factory_users WHERE id='usr-milad-zamani'").get().role,'مدیر');
+ assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM role_permissions r JOIN factory_users u ON u.role_title=r.role_title WHERE u.id='usr-milad-zamani' AND ((r.view_id='purchase:decision' AND r.can_view=1) OR (r.view_id='purchase' AND r.can_approve=1))").get().n,0);
+ staff(f.sql,'usr-factory-manager-fixture','مدیر کارخانه',0);
+ f.sql.exec("DELETE FROM role_permissions WHERE role_title='مدیر کارخانه' AND view_id IN ('purchase','purchase:decision')");
+ assert.equal(f.sql.prepare("SELECT is_active AS active FROM factory_users WHERE id='usr-factory-manager-fixture'").get().active,0);
+ assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM role_permissions WHERE role_title='مدیر کارخانه' AND ((view_id='purchase:decision' AND can_view=1) OR (view_id='purchase' AND can_approve=1))").get().n,0);
+ approvedRequest(f.sql,'P-FM','DRK-FM','usr-factory-manager-fixture');
+ staff(f.sql,'usr-unrelated-approver-fixture','نقش نامرتبط');
+ f.sql.exec(`INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES
+ ('RPERM-fx-no-purchase','نقش نامرتبط','purchase',1,1,1,0),
+ ('RPERM-fx-no-decision','نقش نامرتبط','purchase:decision',0,0,0,1),
+ ('RPERM-fx-no-reports','نقش نامرتبط','reports',1,0,0,1)`);
+ f.sql.exec(`INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id) VALUES
+ ('usr-unrelated-approver-fixture','purchase',1,1,1,0,'usr-milad-zamani'),
+ ('usr-unrelated-approver-fixture','purchase:decision',0,0,0,1,'usr-milad-zamani')`);
+ approvedRequest(f.sql,'P-NO','DRK-NO','usr-unrelated-approver-fixture');
+ await f.run('2026-10-20T06:00:00Z');
+ const buyerDay3=messages(f.sent,ids.buyer);
+ assert.equal(buyerDay3.length,2);
+ assert.ok(buyerDay3.every(message=>message.includes('3 روز کاری')));
+ assert.ok(buyerDay3.some(message=>message.includes('DRK-1'))&&buyerDay3.some(message=>message.includes('DRK-FM')));
+ assert.equal(messages(f.sent,ids.manager).length,0);
+ assert.equal(f.sent.some(row=>row.message.includes('DRK-NO')||row.user.id==='usr-factory-manager-fixture'||row.user.id==='usr-unrelated-approver-fixture'),false);
+ await f.run('2026-10-26T06:00:00Z');
+ const managerDay7=messages(f.sent,ids.manager);
+ assert.equal(managerDay7.length,2);
+ assert.ok(managerDay7.every(message=>message.includes('7 روز کاری')));
+ assert.ok(managerDay7.some(message=>message.includes('DRK-1'))&&managerDay7.some(message=>message.includes('DRK-FM')));
+ assert.equal(f.sent.some(row=>row.message.includes('DRK-NO')),false);
+ assert.equal(f.notices().some(notice=>notice.detail.includes('DRK-NO')),false);
+ assert.ok(f.sent.filter(row=>row.user.id===ids.buyer).every(row=>row.event==='purchase_stage_reminder_buyer'));
+ assert.ok(f.sent.filter(row=>row.user.id===ids.manager).every(row=>row.event==='purchase_stage_reminder_manager'));
+});
+
+test('purchase decision view or purchase approve grant starts the reminder clock for a non-manager approver',async t=>{
+ const f=fixture(t);
+ staff(f.sql,'usr-decision-grant-fixture','نقش نامرتبط تصمیم');
+ staff(f.sql,'usr-purchase-approve-fixture','نقش نامرتبط تأیید');
+ f.sql.exec(`INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id) VALUES
+ ('usr-decision-grant-fixture','purchase:decision',1,0,0,0,'usr-milad-zamani')`);
+ f.sql.exec(`INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES
+ ('RPERM-fx-approve','نقش نامرتبط تأیید','purchase',0,0,0,1)`);
+ approvedRequest(f.sql,'P-GD','DRK-GD','usr-decision-grant-fixture');
+ approvedRequest(f.sql,'P-GA','DRK-GA','usr-purchase-approve-fixture');
+ await f.run('2026-10-20T06:00:00Z');
+ const buyerDay3=messages(f.sent,ids.buyer);
+ assert.equal(buyerDay3.length,2);
+ assert.ok(buyerDay3.every(message=>message.includes('3 روز کاری')));
+ assert.ok(buyerDay3.some(message=>message.includes('DRK-GD'))&&buyerDay3.some(message=>message.includes('DRK-GA')));
+ assert.equal(messages(f.sent,ids.manager).length,0);
+ await f.run('2026-10-26T06:00:00Z');
+ const managerDay7=messages(f.sent,ids.manager);
+ assert.equal(managerDay7.length,2);
+ assert.ok(managerDay7.every(message=>message.includes('7 روز کاری')));
+ assert.ok(managerDay7.some(message=>message.includes('DRK-GD'))&&managerDay7.some(message=>message.includes('DRK-GA')));
+ assert.ok(f.sent.every(row=>row.user.id===ids.buyer||row.user.id===ids.manager));
+});
+
 test('new approval episode at the same second supersedes old reminder with its own durable dedupe',async t=>{
  const f=fixture(t);f.purchase();await f.run();const key=f.notices()[0].dedupe_key;
  f.history('rejected','reject','approved','rejected','2026-10-17 06:00:00',ids.manager);
