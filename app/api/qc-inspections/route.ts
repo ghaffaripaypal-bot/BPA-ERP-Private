@@ -1,4 +1,5 @@
 import {inputNumber} from '../../lib/locale-format.mjs';
+import {ncrReinspectionDisposition} from '../../lib/ncr-reinspection.mjs';
 import { validateQcVisits } from "../../lib/qc-visits.mjs";
 import { validateQcResults } from "../../lib/qc-workspace.mjs";
 import { validateQcStops } from "../../lib/qc-stops.mjs";
@@ -402,16 +403,17 @@ export async function POST(request: Request) {
       qc_by_name = ?, qc_comment = ?, qc_at = CURRENT_TIMESTAMP WHERE id = ? AND (status='pending_qc' OR (status='received' AND qc_status='pending_qc'))`)
       .bind(overall === "pass" ? "qc_approved" : "qc_rejected",overall === "pass" ? "qc_approved" : "qc_rejected", user.id, user.displayName,
         `${inspectionNo} · ${String(template.name)}${notes ? ` · ${notes}` : ""}`, sourceReleaseId));
-    const existingNcr = sourceReleaseId ? await d1.prepare(`SELECT id, ncr_no as ncrNo FROM quality_nonconformities
-      WHERE followup_release_id = ? LIMIT 1`).bind(sourceReleaseId).first<{ id: string; ncrNo: string }>() : null;
+    const existingNcr = sourceReleaseId ? await d1.prepare(`SELECT id, ncr_no as ncrNo, rejected_qty as rejectedQty FROM quality_nonconformities
+      WHERE followup_release_id = ? LIMIT 1`).bind(sourceReleaseId).first<{ id: string; ncrNo: string; rejectedQty: number }>() : null;
     if (existingNcr && (overall === "fail" || finalizeRelease)) {
+      const disposition = ncrReinspectionDisposition({overall, existingRejectedQty: existingNcr.rejectedQty, receivedQty});
       statements.push(
-        d1.prepare(`UPDATE quality_nonconformities SET status = ?, inspection_id = ?, rejected_qty = ?, updated_at = CURRENT_TIMESTAMP,
-          closed_by_name = ?, closed_at = CASE WHEN ? = 'pass' THEN CURRENT_TIMESTAMP ELSE '' END WHERE id = ?`)
-          .bind(overall === "pass" ? "closed_released" : "reopened", inspectionId, rejectedQty, overall === "pass" ? user.displayName : "", overall, existingNcr.id),
+        d1.prepare(`UPDATE quality_nonconformities SET status = ?, inspection_id = ?, rejected_qty = ?, followup_release_id = CASE WHEN ? THEN '' ELSE followup_release_id END, updated_at = CURRENT_TIMESTAMP,
+          closed_by_name = ?, closed_at = CASE WHEN ? THEN CURRENT_TIMESTAMP ELSE '' END WHERE id = ?`)
+          .bind(disposition.status, inspectionId, overall === "pass" ? disposition.rejectedQty : rejectedQty, disposition.clearFollowup ? 1 : 0, disposition.closed ? user.displayName : "", disposition.closed ? 1 : 0, existingNcr.id),
         d1.prepare(`INSERT INTO quality_nonconformity_history (id, ncr_id, action, detail, created_by_user_id, created_by_name)
           VALUES (?, ?, 'reinspection', ?, ?, ?)`).bind(`NCH-${crypto.randomUUID().slice(0, 10)}`, existingNcr.id,
-            `${inspectionNo} · کنترل مجدد ${overall === "pass" ? "قبول و پرونده بسته شد" : "مردود و برای تعیین تکلیف برگشت"}`, user.id, user.displayName),
+            `${inspectionNo} · کنترل مجدد ${disposition.closed ? "قبول و پرونده بسته شد" : overall === "pass" ? `قبول شد؛ ${disposition.rejectedQty} ${unit} باقی‌مانده برای تعیین تکلیف باز است` : "مردود و برای تعیین تکلیف برگشت"}`, user.id, user.displayName),
       );
     } else if (overall === "fail") {
       const ncrId = `NCR-${crypto.randomUUID().slice(0, 10).toUpperCase()}`; const ncrNo = `NC-${String(Date.now()).slice(-9)}`;
