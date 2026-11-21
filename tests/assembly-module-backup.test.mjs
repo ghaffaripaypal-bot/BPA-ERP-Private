@@ -155,7 +155,7 @@ for(const kind of ['receipt','brand','late foreign key'])test('reset '+kind+' fa
  let injected=false;
  const d1={prepare(sql){let args=[];return{sql,bind(...v){args=v;return this;},async all(){return{results:db.prepare(sql).all(...args)};},async first(){return db.prepare(sql).get(...args)||null;},async run(){return db.prepare(sql).run(...args);}};},async batch(ss){if(!injected&&ss.some(s=>s.sql==='DELETE FROM module_records')){injected=true;db.exec(kind==='receipt'?"INSERT INTO assembly_module_receipts VALUES('QC-R')":kind==='brand'?"INSERT INTO assembly_module_brand_marks VALUES('R')":"CREATE TABLE retained_child(id TEXT REFERENCES finance_transactions(id));INSERT INTO retained_child VALUES('KEEP')");}db.exec('BEGIN IMMEDIATE');try{for(const s of ss)await s.run();db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}}};
  globalThis.__assemblyReset={d1};
- let source=readFileSync(new URL('../app/api/admin/system-maintenance/route.ts',import.meta.url),'utf8')
+ let source=readFileSync(new URL('../app/api/admin/system-maintenance/route.ts',import.meta.url),'utf8').replace('"../../../lib/maintenance-reset-snapshot.mjs"',JSON.stringify(new URL('../app/lib/maintenance-reset-snapshot.mjs',import.meta.url).href))
  .replace('"../../../../db"',JSON.stringify(mod('export const getD1=()=>globalThis.__assemblyReset.d1;')))
  .replace('"../../../../db/auth"',JSON.stringify(mod("export const requireSessionUser=async()=>({id:'TEST',displayName:'TEST'});export const hasRolePermission=async()=>true;")))
  .replace('"../../../../db/audit"',JSON.stringify(mod('export const writeAudit=async()=>{};')))

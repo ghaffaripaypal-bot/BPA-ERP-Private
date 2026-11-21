@@ -141,7 +141,7 @@ test('maintenance backup includes receipt ledger and late nonfinance reset failu
  CREATE TABLE factory_users(id TEXT PRIMARY KEY);INSERT INTO factory_users VALUES('AUTH-KEEP');
  CREATE TABLE inventory_catalog(id TEXT PRIMARY KEY);INSERT INTO inventory_catalog VALUES('C');
  CREATE TRIGGER revision_stock_delete AFTER DELETE ON inventory_items BEGIN UPDATE operation_revision SET revision=revision+1 WHERE id=1;UPDATE production_supply_revision SET revision=revision+1 WHERE id=1;END;
- CREATE TRIGGER revision_stock_insert AFTER INSERT ON inventory_items BEGIN UPDATE operation_revision SET revision=revision+1 WHERE id=1;UPDATE production_supply_revision SET revision=revision+1 WHERE id=1;END;`);globalThis.__receiptReset={d1};let source=readFileSync(new URL('../app/api/admin/system-maintenance/route.ts',import.meta.url),'utf8')
+ CREATE TRIGGER revision_stock_insert AFTER INSERT ON inventory_items BEGIN UPDATE operation_revision SET revision=revision+1 WHERE id=1;UPDATE production_supply_revision SET revision=revision+1 WHERE id=1;END;`);globalThis.__receiptReset={d1};let source=readFileSync(new URL('../app/api/admin/system-maintenance/route.ts',import.meta.url),'utf8').replace('"../../../lib/maintenance-reset-snapshot.mjs"',JSON.stringify(new URL('../app/lib/maintenance-reset-snapshot.mjs',import.meta.url).href))
  .replace('"../../../../db"',JSON.stringify(mod('export const getD1=()=>globalThis.__receiptReset.d1;')))
  .replace('"../../../../db/auth"',JSON.stringify(mod("export const requireSessionUser=async()=>({id:'TEST',displayName:'TEST'});export const hasRolePermission=async()=>true;")))
  .replace('"../../../../db/audit"',JSON.stringify(mod('export const writeAudit=async()=>{};')))

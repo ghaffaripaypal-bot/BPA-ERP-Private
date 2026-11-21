@@ -89,7 +89,10 @@ async function loadResume(repo, resumeFrom, selected, since, inventory) {
   const browserSet = new Set(selected.browser);
   const changedBrowser = new Set();
   const rerunUnit = new Set();
+  const changedUnit = [];
   for (const name of changed) {
+    const unitMatch = name.match(/^tests\/([^/]+\.test\.mjs)$/);
+    if (unitMatch && !unitMatch[1].endsWith('.browser.test.mjs')) { changedUnit.push(unitMatch[1]); continue; }
     const match = name.match(/^tests\/([^/]+\.browser\.test\.mjs)$/);
     if (match && browserSet.has(match[1])) { changedBrowser.add(match[1]); continue; }
     if (gatePathAllowed(name)) continue;
@@ -97,6 +100,8 @@ async function loadResume(repo, resumeFrom, selected, since, inventory) {
     if (!units) throw Error('RESUME_CHANGE_NOT_ALLOWED');
     for (const file of units) rerunUnit.add(file);
   }
+  // A changed unit test is accepted only when this resume reruns it.
+  if (changedUnit.some(file => !rerunUnit.has(file))) throw Error('RESUME_CHANGE_NOT_ALLOWED');
   const previous = selectFocusedTests({changedFiles: listChangedFiles(repo, since, resumeFrom), unitTests: inventory.unit, browserTests: inventory.browser});
   const subset = (now, before) => now.every(file => before.includes(file));
   const sameSelection = JSON.stringify(previous) === JSON.stringify(selected);
