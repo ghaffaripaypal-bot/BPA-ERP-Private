@@ -1,5 +1,7 @@
 import {actualDateError} from './factory-integrity.mjs';
-import {canManageAllLeaves,canRegisterAllPersonnelHr,resolveLeaveAccess,canAccessLeavePerson,leaveScopeFence,newHrRecordNotification} from './leave-access.mjs';
+import {canManageAllLeaves,canRegisterAllPersonnelHr,resolveLeaveAccess,canAccessLeavePerson,leaveScopeFence,newHrRecordNotification,registersHrImmediately} from './leave-access.mjs';
+import {leaveReviewContext,isAssignedLeaveSupervisor} from './leave-approval.mjs';
+import {workApprovalFields,workPendingStatus,workApprovalInsert,canReviewWork,workReviewAuthorityFence,workDecisionStatement,workReviewNotice} from './hr-org.mjs';
 
 export class PersonnelWorkError extends Error {
   constructor(message,status=400) { super(message);this.status=status; }
@@ -11,15 +13,22 @@ export async function canRecordPersonnelWork(d1,user) {
 }
 const revisionColumns=['id','personnel_id','personnel_name','work_type','work_date','start_time','end_time','minutes','notes','request_key','created_by_user_id','created_by_name','created_at'];
 const revisionCount="(SELECT COUNT(*) FROM audit_events a WHERE a.entity_type='personnel_work' AND a.action='update_work' AND a.entity_id=personnel_work_records.id)";
-const workRevision = row => JSON.stringify([...revisionColumns.filter(key=>key!=='request_key'&&key!=='created_by_user_id').map(key=>row[key]),Number(row.editCount||0)]);
-const workResponse = row => ({id:row.id,personnelId:row.personnel_id,personnelName:row.personnel_name,workType:row.work_type,workDate:row.work_date,startTime:row.start_time,endTime:row.end_time,minutes:row.minutes,notes:row.notes,createdByName:row.created_by_name,createdAt:row.created_at,revision:workRevision(row)});
+const workStatus = row => row.status||'registered';
+const workRevision = row => JSON.stringify([...revisionColumns.filter(key=>key!=='request_key'&&key!=='created_by_user_id').map(key=>row[key]),workStatus(row),Number(row.editCount||0)]);
+const workSelect = `SELECT *,${revisionCount} AS editCount,${workApprovalFields} FROM personnel_work_records`;
+const workResponse = row => ({id:row.id,personnelId:row.personnel_id,personnelName:row.personnel_name,workType:row.work_type,workDate:row.work_date,startTime:row.start_time,endTime:row.end_time,minutes:row.minutes,notes:row.notes,status:workStatus(row),supervisorUserId:row.supervisorUserId||'',rejectionReason:row.rejectionReason||'',createdByName:row.created_by_name,createdAt:row.created_at,revision:workRevision(row)});
 
 export async function workRecordData(d1,user) {
   const scope=await resolveLeaveAccess(d1,user,true,'overtime');
   const missionScope=await resolveLeaveAccess(d1,user,true,'mission');
   const personnel=(await d1.prepare('SELECT id,full_name AS fullName,personnel_no AS personnelNo FROM personnel WHERE is_active=1 ORDER BY CAST(personnel_no AS INTEGER),full_name').all()).results.filter(row=>canAccessLeavePerson(scope,row.id));
   const missionPersonnel=personnel.filter(row=>canAccessLeavePerson(missionScope,row.id));
-  const rows=(await d1.prepare(`SELECT *,${revisionCount} AS editCount FROM personnel_work_records ORDER BY work_date DESC,created_at DESC,id`).all()).results.filter(row=>canAccessLeavePerson(row.work_type==='mission'?missionScope:scope,row.personnel_id)).map(workResponse);
+  const context=await leaveReviewContext(d1,user);
+  const rows=(await d1.prepare(`${workSelect} ORDER BY work_date DESC,created_at DESC,id`).all()).results.filter(row=>canAccessLeavePerson(row.work_type==='mission'?missionScope:scope,row.personnel_id)).map(row=>{
+    const view=workResponse(row);
+    view.canReview=canReviewWork(context,user.id,{...view,createdByUserId:row.created_by_user_id});
+    return view;
+  });
   return {personnel,missionPersonnel,rows,permissions:{canRecord:Boolean(scope.canEdit),canEdit:canManageAllLeaves(user),canRecordMission:canRecordMission(user)}};
 }
 
@@ -45,14 +54,18 @@ function workScopeFence(d1,user,person,before=null) {
   return d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM personnel WHERE id=? AND full_name=? AND (is_active=1 OR id=?))
     THEN 1 ELSE json('PERSONNEL_WORK_CONFLICT') END`).bind(...args);
 }
-function workInsertStatements(d1,user,person,key,{date,type,start,end,minutes,notes}) {
+async function workInsertStatements(d1,user,person,key,{date,type,start,end,minutes,notes}) {
   const id='PWORK-'+crypto.randomUUID();
+  const registrarIsSupervisor=type==='overtime'&&await isAssignedLeaveSupervisor(d1,user.id,person.id);
+  const status=registersHrImmediately(user,type)?'registered':workPendingStatus(type,registrarIsSupervisor);
+  const row={id,personnelId:person.id,createdByUserId:user.id};
   return [
     leaveScopeFence(d1,user,person.scope,person.id,type),
     workScopeFence(d1,user,person),
     d1.prepare('INSERT INTO personnel_work_records(id,personnel_id,personnel_name,work_type,work_date,start_time,end_time,minutes,notes,request_key,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').bind(id,person.id,person.name,type,date,start,end,minutes,notes,key,user.id,user.displayName),
-    d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,after_data,created_by_user_id,created_by_name) VALUES(?,'personnel','record_work','personnel_work',?,'ثبت کارکرد؛ بدون محاسبه خودکار حقوق',?,?,?)`).bind(crypto.randomUUID(),id,JSON.stringify({personnelId:person.id,type,date,start,end,minutes,notes}),user.id,user.displayName),
-    ...(type==='overtime'?newHrRecordNotification(d1,user,'overtime',id):[]),
+    d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,after_data,created_by_user_id,created_by_name) VALUES(?,'personnel','record_work','personnel_work',?,'ثبت کارکرد؛ بدون محاسبه خودکار حقوق',?,?,?)`).bind(crypto.randomUUID(),id,JSON.stringify({personnelId:person.id,type,date,start,end,minutes,notes,status}),user.id,user.displayName),
+    ...workApprovalInsert(d1,id,status,user),
+    ...(status==='registered'&&type==='overtime'?newHrRecordNotification(d1,user,'overtime',id):status==='registered'?[]:[workReviewNotice(d1,row,status,user.id)]),
   ];
 }
 function matchesWork(row,user,personId,{date,type,start,end,notes}) {
@@ -64,7 +77,7 @@ export async function saveWorkRecord(d1,user,input) {
   const prior=await d1.prepare('SELECT * FROM personnel_work_records WHERE request_key=?').bind(key).first();
   if(prior){if(!matchesWork(prior,user,person.id,values))fail('شناسه ثبت با اطلاعات متفاوت تکرار شده است.',409);return;}
   try {
-    await d1.batch(workInsertStatements(d1,user,person,key,values));
+    await d1.batch(await workInsertStatements(d1,user,person,key,values));
   } catch(error) {
     if(String(error).includes('malformed JSON'))fail('دسترسی یا سابقه کارکرد هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.',409);
     // Concurrent retries can both pass preflight. The unique key rolls the losing
@@ -103,7 +116,7 @@ export async function saveGroupOvertime(d1,user,input) {
   };
   const prior=await read();if(prior.length){checkReplay(prior);return receipt;}
   try {
-    await d1.batch(people.flatMap((person,index)=>workInsertStatements(d1,user,person,prefix+index,values)));
+    await d1.batch((await Promise.all(people.map((person,index)=>workInsertStatements(d1,user,person,prefix+index,values)))).flat());
   } catch(error) {
     if(String(error).includes('malformed JSON'))fail('دسترسی یا سابقه کارکرد هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.',409);
     if(!String(error).includes('UNIQUE constraint failed: personnel_work_records.request_key'))throw error;
@@ -116,7 +129,7 @@ export async function updateWorkRecord(d1,user,input) {
   if(!canManageAllLeaves(user))fail('دسترسی ویرایش کارکرد فعال نیست.',403);
   const id=String(input.id||''),reason=String(input.reason||'').trim();
   if(reason.length<3||reason.length>1000)fail('دلیل ویرایش کارکرد را وارد کنید.');
-  const before=await d1.prepare(`SELECT *,${revisionCount} AS editCount FROM personnel_work_records WHERE id=?`).bind(id).first();
+  const before=await d1.prepare(`${workSelect} WHERE id=?`).bind(id).first();
   if(!before)fail('سابقه کارکرد پیدا نشد.',404);
   if(String(input.expectedRevision||'')!==workRevision(before))fail('سابقه کارکرد تغییر کرده است؛ فهرست را تازه کنید.',409);
   const {date,type,start,end,minutes,notes}=workValues(input),person=await scopedPerson(d1,user,input,before);
@@ -130,4 +143,28 @@ export async function updateWorkRecord(d1,user,input) {
     d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name) VALUES(?,'personnel','update_work','personnel_work',?,?,?,?,?,?)`).bind(crypto.randomUUID(),id,'ویرایش کارکرد: '+reason,JSON.stringify(workResponse(before)),JSON.stringify(after),user.id,user.displayName),
   ];
   try {await d1.batch(statements);}catch(error){if(String(error).includes('malformed JSON'))fail('سابقه کارکرد هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.',409);throw error;}
+}
+
+
+export async function decideWorkRecord(d1,user,input,reject=false){
+  const id=String(input.id||''),reason=String(input.reason||'').trim();
+  if(reject&&(!reason||reason.length>500))fail('دلیل رد درخواست را تا ۵۰۰ نویسه وارد کنید.');
+  const before=await d1.prepare(`${workSelect} WHERE id=?`).bind(id).first();
+  if(!before)fail('سابقه کارکرد پیدا نشد.',404);
+  if(before.work_type!=='overtime')fail('فقط اضافه‌کاری وارد مسیر تأیید می‌شود.');
+  if(!['pending_supervisor','pending_manager'].includes(workStatus(before)))fail('این سابقه در انتظار بررسی نیست.');
+  if(String(input.expectedRevision||'')!==workRevision(before))fail('سابقه کارکرد تغییر کرده است؛ فهرست را تازه کنید.',409);
+  const view={...workResponse(before),createdByUserId:before.created_by_user_id};
+  const context=await leaveReviewContext(d1,user);
+  if(!canReviewWork(context,user.id,view))fail('دسترسی بررسی این اضافه‌کاری فعال نیست.',403);
+  const status=reject?'rejected':before.status==='pending_supervisor'?'pending_manager':'registered';
+  const statements=[
+    workReviewAuthorityFence(d1,user,view),
+    d1.prepare(`SELECT CASE WHEN COALESCE((SELECT status FROM personnel_work_approvals r WHERE r.work_id=?),'registered')=? THEN 1 ELSE json('PERSONNEL_WORK_CONFLICT') END`).bind(id,workStatus(before)),
+    workDecisionStatement(d1,user,view,reject,reason),
+    d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name) VALUES(?,'personnel',?,'personnel_work',?,?,?,?,?,?)`)
+      .bind(crypto.randomUUID(),reject?'reject_work':'approve_work',id,reject?'رد اضافه‌کاری':'تأیید اضافه‌کاری',JSON.stringify(workResponse(before)),JSON.stringify({...workResponse(before),status,rejectionReason:reason}),user.id,user.displayName),
+    workReviewNotice(d1,view,status,user.id),
+  ];
+  try{await d1.batch(statements);}catch(error){if(String(error).includes('malformed JSON'))fail('سابقه کارکرد هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.',409);throw error;}
 }

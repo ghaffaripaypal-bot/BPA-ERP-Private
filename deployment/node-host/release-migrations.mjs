@@ -55,6 +55,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0136-warehouse-stock-locations',file:'0136_warehouse_stock_locations.sql',mode:'additive',atomicGroup:'0420-operational-metadata'},
  {id:'0137-two-stage-leave',file:'0137_two_stage_leave.sql',mode:'additive',atomicGroup:'0420-operational-metadata'},
  {id:'0138-owner-admin-root',file:'0138_owner_admin_root.sql',mode:'additive'},
+ {id:'0139-hr-org-tree',file:'0139_hr_org_tree.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 const schema0420={

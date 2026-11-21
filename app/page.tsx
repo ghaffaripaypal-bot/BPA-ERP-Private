@@ -1711,6 +1711,7 @@ export {DeferredManagementReportsView as ManagementReportsView} from './componen
 export const FinanceView = lazy(() => import('./components/workspaces/FinanceView').then(module => ({default: module.FinanceView})));
 
 export const PayrollView = lazy(() => import('./components/workspaces/PayrollView').then(module => ({default: module.PayrollView})));
+export const OrgChartView = lazy(() => import('./components/workspaces/OrgChartView').then(module => ({default: module.OrgChartView})));
 
 export const BackupRestoreView = lazy(() => import('./components/workspaces/BackupRestoreView').then(module => ({default: module.BackupRestoreView})));
 
@@ -3596,6 +3597,7 @@ export default function Home() {
       pushAppLocation({}, "", `/?view=payroll&payroll=${section}`);
     }} />,
     leave: <PayrollView initialTab="leaves" leaveOnly />,
+    "org-chart": <OrgChartView />,
     'daily-reports': <DailyWorkReports DatePicker={JalaliDatePicker} user={currentUser} focus={workbenchFocus.view==='daily-reports'?workbenchFocus:undefined} />,
     "shift-definitions": <PayrollView initialTab="shifts" />,
     admin: (

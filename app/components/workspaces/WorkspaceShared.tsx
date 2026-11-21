@@ -463,6 +463,7 @@ export const navItems: { id: View; label: string; icon: string; group: NavGroup 
     group: "حقوق و دستمزد",
   },
   {id:"leave",label:"مرخصی و غیبت پرسنل",icon:"◷",group:"حقوق و دستمزد"},
+  {id:"org-chart",label:"چارت سازمانی و سرپرستان",icon:"◷",group:"حقوق و دستمزد"},
   {
     id: "shift-definitions",
     label: "تعریف شیفت‌ها",
@@ -603,6 +604,7 @@ export function userVisibleViews(user: FactoryUser): Set<View> {
     views.add("profile");
     if(views.has("inventory-counts") && permissionAllows(user,"inventory-counts","approve"))views.add("inventory-adjustments");
     if(permissionAllows(user,"warehouse:injection"))views.add("injection-materials");
+    if(views.has("leave")||views.has("payroll"))views.add("org-chart");
     return views;
   }
   // Missing permission data must fail closed. Dashboard and profile are the
