@@ -193,6 +193,8 @@ export async function runVerifyRelease(repo, argv = process.argv.slice(2)) {
   const env = {
     ...process.env,
     WRANGLER_LOG_PATH: process.env.WRANGLER_LOG_PATH || path.join(repo, '.wrangler/wrangler.log'),
+    // Release gate rule: browser tests run one file at a time (parallel jobs caused load timeouts in 0.48).
+    BPA_BROWSER_JOBS: process.env.BPA_BROWSER_JOBS || '1',
     PATH: path.dirname(node) + path.delimiter + (process.env.PATH || ''),
   };
   const started = Date.now();
