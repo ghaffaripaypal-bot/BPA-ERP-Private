@@ -12,6 +12,9 @@ function setup(){
  sql.exec(`
   CREATE TABLE personnel(id TEXT PRIMARY KEY, is_active INTEGER, department TEXT, job_title TEXT);
   CREATE TABLE daily_report_penalty_links(user_id TEXT, personnel_id TEXT);
+  CREATE TABLE hr_register_grants(personnel_id TEXT NOT NULL, registrar_user_id TEXT NOT NULL, can_register_leave INTEGER NOT NULL DEFAULT 0, can_register_overtime INTEGER NOT NULL DEFAULT 0, updated_by_user_id TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (personnel_id, registrar_user_id));
+  CREATE TABLE personnel_leave_supervisors(personnel_id TEXT PRIMARY KEY, supervisor_user_id TEXT NOT NULL, updated_by_user_id TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+  CREATE TABLE factory_users(id TEXT PRIMARY KEY, is_active INTEGER DEFAULT 1);
  `);
  const people=[
   ['usr-abdoli','PER-HR-002'],

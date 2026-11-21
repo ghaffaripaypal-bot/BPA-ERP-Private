@@ -27,7 +27,26 @@ export function hrOrgSchemaStatements(db){
       final_user_id TEXT NOT NULL DEFAULT '',
       final_reviewed_at TEXT NOT NULL DEFAULT '',
       rejection_reason TEXT NOT NULL DEFAULT '')`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS personnel_leave_supervisors (
+      personnel_id TEXT PRIMARY KEY REFERENCES personnel(id),
+      supervisor_user_id TEXT NOT NULL REFERENCES factory_users(id),
+      updated_by_user_id TEXT NOT NULL,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_leave_supervisors_account ON personnel_leave_supervisors(supervisor_user_id, personnel_id)"),
+    db.prepare(`CREATE TABLE IF NOT EXISTS personnel_leave_approvals (
+      leave_id TEXT PRIMARY KEY REFERENCES personnel_leaves(id),
+      supervisor_user_id TEXT NOT NULL DEFAULT '',
+      supervisor_approved_at TEXT NOT NULL DEFAULT '',
+      final_user_id TEXT NOT NULL DEFAULT '',
+      final_reviewed_at TEXT NOT NULL DEFAULT '',
+      rejection_reason TEXT NOT NULL DEFAULT '')`),
   ];
+}
+
+export async function ensureHrOrgSchema(db){
+  for(const statement of hrOrgSchemaStatements(db)){
+    if(statement.run) await statement.run();
+  }
 }
 
 async function exec(db,sql,args=[]){
@@ -83,11 +102,13 @@ export async function backfillHrOrgDefaults(db){
 }
 
 export async function grantedPersonnelIds(db,userId,kind){
+  await ensureHrOrgSchema(db);
   const column=kind==='overtime'?'can_register_overtime':'can_register_leave';
   return (await all(db,`SELECT personnel_id AS id FROM hr_register_grants WHERE registrar_user_id=? AND ${column}=1`,[userId])).map(row=>String(row.id));
 }
 
 export async function visibleOrgPersonnelIds(db,userId){
+  await ensureHrOrgSchema(db);
   const granted=await all(db,'SELECT personnel_id AS id FROM hr_register_grants WHERE registrar_user_id=?',[userId]);
   const supervised=await all(db,`SELECT s.personnel_id AS id FROM personnel_leave_supervisors s WHERE s.supervisor_user_id=? AND ${validSupervisor}`,[userId]);
   return [...new Set([...granted,...supervised].map(row=>String(row.id)))];

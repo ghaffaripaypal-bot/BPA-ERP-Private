@@ -292,7 +292,11 @@ test('even an identical work edit advances revision and an old revision cannot r
 test('new leave and overtime notify only actual Rostami once with no salary fields and no self notification',async()=>{
  await fixture();setActor(manager);const payload=work('FOREIGN');assert.equal((await post(payload)).status,200);assert.equal((await post(payload)).status,200);
  setActor('usr-abdoli');assert.equal((await post(leave('PER-HR-002'))).status,200);
- let notices=db.prepare('SELECT * FROM user_notifications').all();assert.equal(notices.length,1);assert.ok(notices.every(n=>n.user_id===rostami&&n.target_view==='leave'));assert.doesNotMatch(JSON.stringify(notices),/999999|PRIVATE-|حقوق/);setActor(rostami);assert.equal((await post(work('PER-HR-001'))).status,200);assert.equal(db.prepare('SELECT count(*) n FROM user_notifications').get().n,1);
+ assert.equal(db.prepare("SELECT status FROM personnel_leaves WHERE personnel_id='PER-HR-002' ORDER BY rowid DESC LIMIT 1").get().status,'pending_supervisor');
+ let notices=db.prepare('SELECT * FROM user_notifications').all();
+ assert.equal(notices.filter(n=>String(n.dedupe_key||'').startsWith('hr-record:')).length,0);
+ assert.doesNotMatch(JSON.stringify(notices),/999999|PRIVATE-|حقوق/);
+ setActor(rostami);assert.equal((await post(work('PER-HR-001'))).status,200);assert.equal(db.prepare("SELECT count(*) n FROM user_notifications WHERE user_id=?").get(rostami).n,0);
  setActor('usr-abdoli');assert.equal((await post(work('PER-HR-007'))).status,200);
  assert.equal(db.prepare('SELECT status FROM personnel_work_approvals WHERE work_id=(SELECT id FROM personnel_work_records WHERE personnel_id=? ORDER BY rowid DESC LIMIT 1)').get('PER-HR-007').status,'pending_supervisor');
 });

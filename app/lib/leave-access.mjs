@@ -16,7 +16,7 @@ const assemblyInjectionWorkforce = "is_active=1 AND (department IN ('مونتا�
 const hasWorkforceScope = (user, purpose) => user?.id === 'usr-azizi' && ['leave','overtime','mission'].includes(purpose);
 const hasLeaveRegistrationWorkforceScope = (user,purpose) => ['usr-azizi','usr-yazdan'].includes(user?.id) && ['leave-registration','managed-leave'].includes(purpose);
 export function registersHrImmediately(user, purpose='leave'){
-  if(canManageAllLeaves(user)||canRegisterAllPersonnelHr(user))return true;
+  if(canRegisterAllPersonnelHr(user))return true;
   if(purpose==='overtime'||purpose==='mission')return hasWorkforceScope(user,purpose);
   return hasWorkforceScope(user,'leave')||hasLeaveRegistrationWorkforceScope(user,'leave-registration');
 }
