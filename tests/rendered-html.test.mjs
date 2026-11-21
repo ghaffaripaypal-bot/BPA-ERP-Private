@@ -66,7 +66,7 @@ test("keeps monthly planning independent from BOM and Lot", async () => {
   assert.match(page, /const activeProducts = products\.filter/);
   assert.match(page, /BOM و Lot در\s+گردش تولید و بسته‌بندی تعیین می‌شوند/);
   assert.doesNotMatch(page, /<label>Lot محصول<input value=\{line\.lotNumber\}/);
-  assert.match(planRoute, /lot_number = ''/);
+  assert.doesNotMatch(planRoute, /UPDATE production_plans SET[^;]*lot_number = ''/);
 });
 
 test("fails closed at PPC, MRP, and production-order boundaries without an active populated BOM", async () => {

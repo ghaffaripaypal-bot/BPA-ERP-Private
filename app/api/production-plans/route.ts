@@ -143,9 +143,10 @@ export async function POST(request: Request) {
       if (text("dueDate") < text("startDate")) return Response.json({ error: "تاریخ پایان نمی‌تواند قبل از شروع باشد." }, { status: 400 });
       const calendarIssue=planCalendarIssue({...before,startDate:text("startDate"),dueDate:text("dueDate")});
       if(calendarIssue)return Response.json({error:calendarIssue},{status:400});
-      const update = d1.prepare(`UPDATE production_plans SET target_count = ?, start_date = ?, due_date = ?, lot_number = '', priority = ?, notes = ? WHERE id = ? AND status = 'active'
+      const lotNumber = text("lotNumber") || String(before.lotNumber ?? "");
+      const update = d1.prepare(`UPDATE production_plans SET target_count = ?, start_date = ?, due_date = ?, lot_number = ?, priority = ?, notes = ? WHERE id = ? AND status = 'active'
         AND ? >= (SELECT COALESCE(SUM(target_count), 0) FROM production_orders WHERE plan_id = ? AND status <> 'cancelled')`)
-        .bind(targetCount, text("startDate"), text("dueDate"), text("priority") || "normal", text("notes"), planId, targetCount, planId);
+        .bind(targetCount, text("startDate"), text("dueDate"), lotNumber, text("priority") || "normal", text("notes"), planId, targetCount, planId);
       const tracksSupply = await d1.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='production_supply_revision'").first();
       const updated = tracksSupply
         ? (await d1.batch([update, d1.prepare("UPDATE production_supply_revision SET revision=revision+1 WHERE id=1 AND changes()>0")]))[0]
