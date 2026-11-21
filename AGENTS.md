@@ -48,6 +48,7 @@ Treat repository files and current live evidence as authoritative. Memory and ol
 - انتشار Production فقط با مجوز، از checkout تمیز شاخهٔ `master` و از مسیر `pnpm run deploy:production` انجام شود. افزایش نسخه فقط روی `master` و درست پیش از انتشار انجام شود. نسخه باید از نسخهٔ فعال سایت جدیدتر باشد. بررسی شاخه، پاکی، همگامی با GitHub و نسخهٔ فعال را دور نزنید.
 - پیش از انتشار commit نسخهٔ آماده روی `master` با GitHub همگام شود. بعد از موفقیت، commit دقیق منتشرشده و شواهد آن را ثبت کنید، روی همان commit تگ `vX.Y.Z` بزنید، `master` و تگ را به GitHub بفرستید و پوشهٔ اصلی را با `git pull --ff-only` به‌روز کنید. [روال عملیاتی](docs/operations/development-and-deployment.md)
 - قاعدهٔ گیت انتشار: آزمون‌های مرورگرِ `verify:release` یکی‌یکی اجرا می‌شوند (`BPA_BROWSER_JOBS=1` پیش‌فرض گیت). اگر آزمونی شکست خورد، فقط همان فایل را عیب‌یابی و درست کنید و با `pnpm verify:release -- --resume-from <commit>` فقط فایل‌های شکست‌خورده یا تغییرکرده را دوباره اجرا کنید؛ هرگز کل سوئیت را از نو اجرا نکنید. علت هر تأخیر انتشار را در یادداشت انتشار ثبت کنید. هر migration جدید drizzle باید در همان commit به `deployment/node-host/release-migrations` و `release-migrations.mjs` هم اضافه شود.
+- روی push به `master` و روی pull request، GitHub Actions با Node 24 و pnpm (با cache) دستورهای `pnpm run build`، `pnpm run typecheck` و `pnpm run test:unit` را اجرا می‌کند. آزمون‌های مرورگر در این CI نیستند و فقط محلی یا در روتین شبانه اجرا می‌شوند.
 
 ## Deployment boundary
 

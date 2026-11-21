@@ -1,16 +1,15 @@
-name: ERP checks
+name: CI
 on:
   push:
-    branches: [codex/production-warehouse-20261027]
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
+    branches: [master]
+  pull_request:
+    branches: [master]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: bpa-erp-liara-production
-  cancel-in-progress: false
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -19,12 +18,16 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.24.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '24.21.0'
-      - run: npm install --global pnpm@11.24.0
+          node-version: '24'
+          cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: npm --prefix deployment/node-host ci --no-audit --no-fund
       # A fresh checkout has no dist/server import for the Worker type checker.
       - run: pnpm run build
-      - run: pnpm run typecheck && pnpm run test:unit
+      - run: pnpm run typecheck
+      - run: pnpm run test:unit
