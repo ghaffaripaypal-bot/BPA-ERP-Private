@@ -62,7 +62,8 @@ test("owner sees purchases pending warehouse receipt; only receiver opens the re
       if (profileDirectory) {
         const resolved = path.resolve(profileDirectory);
         if (path.dirname(resolved) !== profileParent || !path.basename(resolved).startsWith("bpa-purchase-audit-")) throw Error("Unsafe profile cleanup path");
-        await rm(resolved, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+        // Antivirus browser-profile protection (ESET) can deny deleting a just-closed Chromium profile; that is cleanup, not a test result.
+        await rm(resolved, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(error => { if (!["EPERM","EBUSY"].includes(error?.code)) throw error; console.warn("profile cleanup deferred: " + error.code); });
       }
     } finally {await vite.close();}
   });
