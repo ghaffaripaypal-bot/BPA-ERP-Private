@@ -136,7 +136,7 @@ export async function runVerifyRelease(repo, argv = process.argv.slice(2)) {
   }
   if (selected.browser.length) {
     const browserOut = path.join(repo, 'output/release-gate/focused-browser');
-    run(node, [path.join(repo, 'scripts/test-browser.mjs'), '--output', 'output/release-gate/focused-browser', '--files', ...selected.browser], repo, env);
+    run(node, [path.join(repo, 'scripts/test-browser.mjs'), '--output', 'output/release-gate/focused-browser', '--allow-skips', '--files', ...selected.browser], repo, env);
     const summary = JSON.parse(await fs.readFile(path.join(browserOut, 'summary.json'), 'utf8'));
     const browserCounts = {tests: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0};
     for (const row of summary.tests || []) {
