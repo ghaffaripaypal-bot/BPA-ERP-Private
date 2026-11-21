@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import "./theme-tokens.css";
 import "./globals.css";
 import "./release-theme.css";
 import "./appearance.css";
@@ -18,5 +19,5 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="fa" dir="rtl"><head><style>{`.session-loading{min-height:100vh;display:grid;place-content:center;gap:18px;text-align:center;margin:0;background:#f4f7fb;color:#172b3f;font-family:BPA-Vazir,sans-serif}.session-loading>img{width:72px;margin:auto}.startup-alert-placeholder{display:none}.startup-alert-placeholder.alert-skeleton{display:block;width:min(560px,85vw);padding:20px;text-align:right}.startup-alert-placeholder p{margin:0 0 16px}.startup-alert-placeholder i{display:block;height:18px;border-radius:8px;background:#dfe7ef;margin:12px 0}.startup-alert-placeholder i:last-child{height:88px}.session-loading:has(.startup-alert-placeholder.alert-skeleton)>b{display:none}`}</style></head><body>{children}<script dangerouslySetInnerHTML={{__html:`if(new URLSearchParams(location.search).get('view')==='system-alerts'){document.querySelector('[data-startup-alert]')?.classList.add('alert-skeleton')}`}}/></body></html>;
+  return <html lang="fa" dir="rtl"><head><style>{`.session-loading{min-height:100vh;display:grid;place-content:center;gap:18px;text-align:center;margin:0;background:#eef0f3;color:#19283e;font-family:BPA-Vazir,sans-serif}.session-loading>img{width:72px;margin:auto}.startup-alert-placeholder{display:none}.startup-alert-placeholder.alert-skeleton{display:block;width:min(560px,85vw);padding:20px;text-align:right}.startup-alert-placeholder p{margin:0 0 16px}.startup-alert-placeholder i{display:block;height:18px;border-radius:8px;background:#d1d7e0;margin:12px 0}.startup-alert-placeholder i:last-child{height:88px}.session-loading:has(.startup-alert-placeholder.alert-skeleton)>b{display:none}`}</style></head><body>{children}<script dangerouslySetInnerHTML={{__html:`if(new URLSearchParams(location.search).get('view')==='system-alerts'){document.querySelector('[data-startup-alert]')?.classList.add('alert-skeleton')}`}}/></body></html>;
 }

@@ -5,7 +5,7 @@
 .management-reports .report-workspace-tabs{display:flex;overflow-x:auto;gap:4px;padding:6px;background:var(--surface,#fff);border:1px solid var(--border,#d8e4eb);border-radius:12px;min-height:58px}
 .management-reports .report-workspace-tabs button{display:block;flex:1;min-width:100px;padding:10px 8px;min-height:44px;border-radius:7px;white-space:nowrap;font-size:13px}
 .management-reports .report-workspace-tabs button small,.management-reports .report-workspace-tabs button b{display:none}
-.management-reports .report-workspace-tabs button.active{background:#176d80;color:#fff;box-shadow:none}
+.management-reports .report-workspace-tabs button.active{background:var(--accent);color:var(--on-accent);box-shadow:none}
 .management-reports .report-updated{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;margin:0;min-height:44px}
 .management-reports .report-filter-panel{background:var(--surface,#fff);padding:14px;border:1px solid var(--border,#d8e4eb);border-radius:12px}
 .management-reports .report-global-filters{box-shadow:none;border:0;padding:0;margin:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
@@ -21,7 +21,7 @@
 .management-reports .collection-tools{gap:10px}.management-reports .collection-tools input{min-width:140px}
 .management-reports .collection-table table thead th{position:sticky;top:0;z-index:1}
 .management-reports .report-mobile-choice{display:none}
-.management-reports button:focus-visible,.management-reports select:focus-visible{outline:3px solid #cc6b26;outline-offset:3px}
+.management-reports button:focus-visible,.management-reports select:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
 .management-reports bdi{unicode-bidi:isolate;direction:ltr;overflow-wrap:anywhere}
 .management-reports .report-progress-details{padding:12px 16px;background:var(--surface,#fff);border:1px solid var(--border,#d8e4eb);border-radius:10px}
 .management-reports .report-progress-details>summary{cursor:pointer;font-weight:bold;min-height:44px}

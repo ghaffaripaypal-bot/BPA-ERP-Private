@@ -4,10 +4,10 @@
 @font-face{font-family:"BPA-Login";font-weight:800;font-style:normal;font-display:swap;src:url("/login/vazirmatn-login-ExtraBold.woff2") format("woff2")}
 
 .lg{
-  --lg-navy-900:#0c2840;--lg-navy-800:#103251;--lg-blue-500:#2870a5;
-  --lg-teal-600:#167386;--lg-teal-700:#0f5f6f;
-  --lg-panel:#eef0f3;--lg-surface:#fff;--lg-ink:#0f2233;--lg-ink-2:#2b3d4f;--lg-muted:#4a5b6c;
-  --lg-line:#7f8d9b;--lg-line-soft:#d9dee4;--lg-signal:#b4232c;
+  --lg-navy-900:#17263f;--lg-navy-800:#20324d;--lg-blue-500:#a83b13;
+  --lg-teal-600:#a83b13;--lg-teal-700:#8a2f0e;
+  --lg-panel:#eef0f3;--lg-surface:#fff;--lg-ink:#19283e;--lg-ink-2:#505e70;--lg-muted:#505e70;
+  --lg-line:#7b8797;--lg-line-soft:#cbd1da;--lg-signal:#9a3227;
   --lg-font:"BPA-Login","BPA-Vazir",Vazirmatn,Tahoma,system-ui,sans-serif;
   display:grid;grid-template-columns:1fr;min-block-size:100vh;min-block-size:100dvh;
   font-family:var(--lg-font);font-size:16px;line-height:1.7;color:var(--lg-ink);background:var(--lg-panel);
@@ -55,7 +55,7 @@
 }
 .lg input::placeholder{color:#5f6f7e;opacity:1}
 .lg input:hover:not(:disabled){border-color:#5f6f7e}
-.lg input:focus,.lg input:focus-visible{outline:none;border-color:var(--lg-teal-600);box-shadow:0 0 0 3px rgba(22,115,134,.28)}
+.lg input:focus,.lg input:focus-visible{outline:none;border-color:var(--lg-teal-600);box-shadow:0 0 0 3px rgba(168,59,19,.28)}
 .lg input:disabled{background:#f3f5f7;color:#5f6f7e}
 .lg-control input{padding-inline-end:52px}
 .lg .lg-reveal{position:absolute;inset-block:4px;inset-inline-end:4px;inline-size:44px;min-block-size:0;padding:0;border:0;background:transparent;border-radius:6px;display:grid;place-items:center;color:var(--lg-muted);cursor:pointer;box-shadow:none}
@@ -69,7 +69,7 @@
 .lg .lg-form-error,.lg .form-error{margin:0;padding:10px 14px;border-radius:8px;background:#fdecee;border:1px solid #e0a0a6;color:#8f1a22;font-size:14px;font-weight:700;line-height:1.8}
 
 /* primary action (password submit, SMS request/verify, MFA confirm) */
-.lg .lg-btn,.lg .sms-login-panel .secondary,.lg .second-factor-prompt .login-button{appearance:none;inline-size:100%;border:0;border-radius:8px;min-block-size:52px;padding:0 16px;font-size:16px;font-weight:700;cursor:pointer;background:var(--lg-teal-600);color:#fff;display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:0 1px 0 rgba(255,255,255,.15) inset,0 6px 16px -8px rgba(22,115,134,.7);transition:background-color .15s,transform .1s;touch-action:manipulation}
+.lg .lg-btn,.lg .sms-login-panel .secondary,.lg .second-factor-prompt .login-button{appearance:none;inline-size:100%;border:0;border-radius:8px;min-block-size:52px;padding:0 16px;font-size:16px;font-weight:700;cursor:pointer;background:var(--lg-teal-600);color:#fff;display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:0 1px 0 rgba(255,255,255,.15) inset,0 6px 16px -8px rgba(168,59,19,.7);transition:background-color .15s,transform .1s;touch-action:manipulation}
 .lg .lg-btn:hover:not(:disabled),.lg .sms-login-panel .secondary:hover:not(:disabled),.lg .second-factor-prompt .login-button:hover:not(:disabled){background:var(--lg-teal-700);color:#fff}
 .lg .lg-btn:active:not(:disabled),.lg .sms-login-panel .secondary:active:not(:disabled),.lg .second-factor-prompt .login-button:active:not(:disabled){transform:translateY(1px)}
 .lg .lg-btn:disabled,.lg .sms-login-panel .secondary:disabled,.lg .second-factor-prompt .login-button:disabled{cursor:not-allowed;background:var(--lg-teal-600);color:#fff;box-shadow:none;opacity:.55}

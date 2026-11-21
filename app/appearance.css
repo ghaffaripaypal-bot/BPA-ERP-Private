@@ -3,7 +3,7 @@
 html[data-bpa-background=true] body::before{content:'';position:fixed;inset:0;z-index:-1;background-image:linear-gradient(rgb(255 255 255 / 58%),rgb(255 255 255 / 58%)),var(--bpa-background-image);background-size:cover;background-position:center;pointer-events:none}
 html[data-bpa-background=true] body{background:transparent;isolation:isolate}
 html[data-bpa-background=true] :is(.main-area,.content){background:transparent}
-html[data-bpa-theme=dark]{color-scheme:dark;--surface:#202937;--border:#3a4558;--ink:#e6ebf3;--muted:#acb8c9;--line:#3a4558;--paper:#202937;--canvas:#141b25;--green:#85cbd6;--green-2:#9fd6df;--mint:#273f4a;--blue:#98c5ff;--amber:#edc382;--red:#ffabb0;--surface-shadow:0 4px 20px rgb(0 0 0 / 15%);background:var(--canvas)}
+html[data-bpa-theme=dark]{color-scheme:dark;background:var(--canvas)}
 html[data-bpa-theme=dark] body{background:var(--canvas);color:var(--ink)}
 html[data-bpa-theme=dark][data-bpa-background=true] body{background:transparent}
 html[data-bpa-theme=dark][data-bpa-background=true] body::before{background-image:linear-gradient(rgb(15 21 31 / 78%),rgb(15 21 31 / 78%)),var(--bpa-background-image)}
@@ -31,18 +31,18 @@ html[data-bpa-theme=dark] .content .responsive-table th{background:#293446}
 html[data-bpa-theme=dark] .content .responsive-table td::before,html[data-bpa-theme=dark] .content .mobile-card-table td::before{color:var(--muted)}
 html[data-bpa-theme=dark] .content input:not([type=checkbox]):not([type=radio]):not([type=hidden]),html[data-bpa-theme=dark] .content select,html[data-bpa-theme=dark] .content textarea{background:#18212e;color:var(--ink);border-color:#46536a}
 html[data-bpa-theme=dark] .content :is(input,textarea)::placeholder{color:#acb8c9}
-html[data-bpa-theme=dark] .primary{background:#26768c;color:white}
+html[data-bpa-theme=dark] .primary{background:var(--accent);color:var(--on-accent)}
 html[data-bpa-theme=dark] :is(.ghost,.row-edit,.text-button,.select-search-dialog>footer button){background:#293b4b;color:#c8e6f3;border-color:var(--line)}
 html[data-bpa-theme=dark] :is(.error,.field-error){color:#ffb3b6;background:#492c33;border-color:#82545a}
 html[data-bpa-theme=dark] :is(.notification-target-row,.select-search-results>button.selected,.select-search-results>button:hover){background:#304b58;color:#e2f5f8}
 @media print{html[data-bpa-background=true] body::before{display:none}html[data-bpa-theme=dark]{color-scheme:light;--ink:#172b3f;--muted:#536b7a;--paper:white;--canvas:white;--line:#dce6ec}html[data-bpa-theme=dark] body,html[data-bpa-theme=dark] body :is(.panel,.stat-card,.kpi-card,.table-wrap,table,thead,tbody,tr,td,th,input,select,textarea){background:white!important;color:#172b3f!important;border-color:#dce6ec!important}.in-app-notification{display:none}}
 
 
-html[data-bpa-theme=dark] .chat-minimal :is(.chat-create-button,.chat-send-button){background:#26768c;color:white}
+html[data-bpa-theme=dark] .chat-minimal :is(.chat-create-button,.chat-send-button){background:var(--accent);color:var(--on-accent)}
 html[data-bpa-theme=dark] .chat-minimal .chat-conversation-meta i{background:var(--mint);color:var(--ink)}
 
 /* Keyboard focus remains visible against both theme surfaces. */
-html[data-bpa-theme=dark] :is(button,a,input,select,textarea,summary,[tabindex]):focus-visible{outline:3px solid #9fd6ff;outline-offset:3px}
+html[data-bpa-theme=dark] :is(button,a,input,select,textarea,summary,[tabindex]):focus-visible{outline:3px solid var(--focus);outline-offset:3px}
 html[data-bpa-theme=dark] .green-text{color:#a8dfc0!important}html[data-bpa-theme=dark] .red-text{color:#ffb4b9!important}
 html[data-bpa-theme=dark] :is(.bpa-status-info,.bpa-status-success){background:#243e4a;color:#d9eef6;border-color:#688493}html[data-bpa-theme=dark] .bpa-status-warning{background:#403621;color:#ffe0a6;border-color:#9e885b}html[data-bpa-theme=dark] .bpa-status-error{background:#492c33;color:#ffc7cb;border-color:#9b6770}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto!important}*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
@@ -52,10 +52,10 @@ html[data-bpa-theme=dark] :is(.calendar-trigger,.calendar-trigger:hover){backgro
 html[data-bpa-theme=dark] :is(.qc-finalize-check,.form-hint){background:#273848;color:#d0e6f3;border-color:#688493}
 html[data-bpa-theme=dark] .qc-finalize-check :is(b,small){color:#ffe0a6}
 html[data-bpa-theme=dark] .management-reports .report-scope{background:transparent;color:var(--muted)}
-html[data-bpa-theme=dark] .workflow-tabs>button.active b{background:#26768c;color:white}
+html[data-bpa-theme=dark] .workflow-tabs>button.active b{background:var(--accent);color:var(--on-accent)}
 html[data-bpa-theme=dark] .workflow-link-strip :is(span,b){color:var(--ink)}
 html[data-bpa-theme=dark] .workflow-link-strip{background:#273848;border-color:var(--line)}
-html[data-bpa-theme=dark] .management-reports .report-filter-panel .row-actions>button:not(.secondary){background:#26768c;color:white}
-html[data-bpa-theme=dark] .profile-workspace .backup-file{background:#26768c;color:white}
+html[data-bpa-theme=dark] .management-reports .report-filter-panel .row-actions>button:not(.secondary){background:var(--accent);color:var(--on-accent)}
+html[data-bpa-theme=dark] .profile-workspace .backup-file{background:var(--accent);color:var(--on-accent)}
 html[data-bpa-theme=dark] .content .secondary:is(:hover,:focus-visible){background:#304b58;color:#dcf6fa;border-color:#85cbd6}
 html[data-bpa-theme=dark] .warehouse-stock-pagination :is(span,small){color:var(--muted)}

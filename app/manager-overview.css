@@ -1,5 +1,5 @@
 /* Approved navy / orange / soft gray language, scoped to the home/report suite. */
-.app-shell.manager-suite,.manager-overview{--manager-bg:#eef0f3;--manager-surface:#fff;--manager-ink:#19283e;--manager-muted:#505e70;--manager-line:#cbd1da;--manager-brand:#a83b13;--manager-soft:#fff0e5;--manager-navy:#17263f;--manager-selected:#fbb06b;--manager-track:#d1d7e0;--manager-control:#7b8797;color:var(--manager-ink)}
+.app-shell.manager-suite,.manager-overview{--manager-bg:var(--bg);--manager-surface:var(--surface);--manager-ink:var(--ink);--manager-muted:var(--muted);--manager-line:var(--line);--manager-brand:var(--accent);--manager-soft:var(--accent-soft);--manager-navy:var(--navy);--manager-selected:var(--selected);--manager-track:var(--track);--manager-control:var(--control);color:var(--manager-ink)}
 .app-shell.manager-suite{--ink:var(--manager-ink);--muted:var(--manager-muted);--paper:var(--manager-surface);--canvas:var(--manager-bg);--line:var(--manager-line);--green:var(--manager-brand);--mint:var(--manager-soft);background:var(--manager-bg)}
 .app-shell.manager-suite .sidebar{background:var(--manager-navy)}
 .app-shell.manager-suite .sidebar :is(.sidebar-brand small,.sidebar-version){color:#cad2de}
@@ -127,7 +127,7 @@
 .manager-suite .role-home-activity-disclosure{margin-bottom:20px;border:1px solid var(--manager-line);border-radius:10px;background:var(--manager-surface);color:var(--manager-muted);padding:14px 18px;font-size:13px}
 .manager-suite .role-home-activity-disclosure>summary{cursor:pointer;min-height:28px;line-height:2}
 .manager-suite .role-home-activity-disclosure .role-home-summary{border:0;box-shadow:none;margin:14px 0 0;padding:12px 0}
-html[data-bpa-theme=dark] :is(.app-shell.manager-suite,.manager-overview){--manager-bg:#161f2c;--manager-surface:#202c3e;--manager-ink:#f5f7fb;--manager-muted:#cad2df;--manager-line:#536178;--manager-brand:#ffb376;--manager-soft:#493629;--manager-track:#536178;--manager-control:#94a1b5}
+html[data-bpa-theme=dark] :is(.app-shell.manager-suite,.manager-overview){--manager-bg:var(--bg);--manager-surface:var(--surface);--manager-ink:var(--ink);--manager-muted:var(--muted);--manager-line:var(--line);--manager-brand:var(--accent);--manager-soft:var(--accent-soft);--manager-track:var(--track);--manager-control:var(--control)}
 html[data-bpa-theme=dark] .app-shell.manager-suite .topbar{background:var(--manager-surface)}
 html[data-bpa-theme=dark] .app-shell.manager-suite .primary{color:#19283e}
 html[data-bpa-theme=dark] .manager-overview .manager-primary{color:#19283e}
