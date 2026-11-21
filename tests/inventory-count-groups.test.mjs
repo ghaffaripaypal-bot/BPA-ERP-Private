@@ -30,3 +30,18 @@ test('historical signed system balance remains visible; zero yields positive var
  for(const systemQty of [null,'',NaN]){const unknown=groupInventoryCountLines([{...row,systemQty}],{})[0];assert.equal(unknown.systemQty,null);assert.equal(unknown.varianceQty,null);}
  const invalidActual=groupInventoryCountLines([{...row,actualQty:-1}],{})[0];assert.equal(invalidActual.actualQty,null);assert.equal(invalidActual.counted,0);
 });
+
+test('count variance cards never add quantities that use different units',async()=>{
+ const {varianceQuantityByUnit,formatVarianceQuantityByUnit}=await module();
+ const lines=[
+  {actualQty:12,varianceQty:2,unit:'کیلوگرم'},
+  {actualQty:20,varianceQty:10,unit:'عدد'},
+  {actualQty:5,varianceQty:0,unit:'عدد'},
+  {actualQty:1,varianceQty:-3,unit:'عدد'},
+ ];
+ assert.deepEqual(varianceQuantityByUnit(lines,'increase'),[{unit:'کیلوگرم',qty:2},{unit:'عدد',qty:10}]);
+ assert.deepEqual(varianceQuantityByUnit(lines,'decrease'),[{unit:'عدد',qty:3}]);
+ assert.equal(formatVarianceQuantityByUnit(lines,'increase',String),'2 کیلوگرم، 10 عدد');
+ assert.equal(formatVarianceQuantityByUnit(lines,'decrease',String),'3 عدد');
+ assert.equal(formatVarianceQuantityByUnit([],'increase',String),'0');
+});

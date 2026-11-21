@@ -3,6 +3,7 @@
 import {DraftForm,useDraftState} from '../FormDraft';
 import {markFormCommitted} from '../../lib/form-draft-events.mjs';
 import {formatBusinessTime,latinDigits} from '../../lib/locale-format.mjs';
+import {isValidJalaliDate} from '../../lib/production-period.mjs';
 import {NumericInput} from '../NumericInput';
 import {authorizedPrint} from '../../lib/access-output-client.mjs';
 
@@ -873,8 +874,9 @@ export function PayrollView({
       const summary = await mutate({ action: "import-payroll", periodLabel: importPeriod, selectedPeriod:periodLabel,filePeriod:importPeriod,periodConfirmed:importPeriod!==periodLabel,sourceFile: file.name, rows });
       if (importPeriod !== periodLabel) setPeriodLabel(importPeriod);
       const unmatchedDetail = summary?.unmatched?.length ? ` موارد بی‌تطبیق: ${summary.unmatched.join("، ")}` : "";
+      const omittedPayroll = Number(summary?.omittedRows || 0);
       setMessage(
-        `${formatNumber(summary?.matchedRows || 0)} نفر از ${formatNumber(summary?.totalRows || rows.length)} ردیف فایل حقوق ثبت شدند؛ ${formatNumber(summary?.unmatchedRows || 0)} ردیف بی‌تطبیق بود.${unmatchedDetail}`,
+        `${formatNumber(summary?.matchedRows || 0)} نفر از ${formatNumber(summary?.totalRows || rows.length)} ردیف فایل حقوق ثبت شدند؛ ${formatNumber(summary?.unmatchedRows || 0)} ردیف بی‌تطبیق بود.${unmatchedDetail}${omittedPayroll ? ` ${formatNumber(omittedPayroll)} ردیف انتهای فایل به‌خاطر سقف ورود پردازش نشد؛ فایل را چندبخشی کنید.` : ""}`,
       );
     } catch (importError) {
       setError(importError instanceof Error ? importError.message : "ورود فایل حقوق انجام نشد.");
@@ -923,6 +925,9 @@ export function PayrollView({
             String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)),
           );
           if (!/^\d{4}\/\d{2}\/\d{2}$/.test(workDate)) continue;
+          if (!isValidJalaliDate(workDate)) {
+            throw new Error(`تاریخ نامعتبر در فایل حضور: ${workDate}. این روز در تقویم وجود ندارد.`);
+          }
           rows.push({
             deviceCode,
             personnelName,
@@ -974,6 +979,9 @@ export function PayrollView({
               .replaceAll("-", "/")
               .slice(0, 10);
             if (!/^1[34]\d{2}\/\d{2}\/\d{2}$/.test(workDate)) continue;
+            if (!isValidJalaliDate(workDate)) {
+              throw new Error(`تاریخ نامعتبر در فایل حضور: ${workDate}. این روز در تقویم وجود ندارد.`);
+            }
             rows.push({
               deviceCode: String(value(row, columns.deviceCode) || "").trim(),
               personnelName: String(value(row, columns.personnelName) || "").trim(),
@@ -1002,8 +1010,9 @@ export function PayrollView({
         sourceFile: file.name,
         rows,
       });
+      const omittedAttendance = Number(summary?.omittedRows || 0);
       setMessage(
-        `${formatNumber(summary?.matchedRows || 0)} ردیف از ${formatNumber(summary?.totalRows || rows.length)} رکورد اثر انگشت به پرونده پرسنلی متصل شد؛ ${formatNumber(summary?.unmatchedRows || 0)} ردیف بی‌تطبیق است.`,
+        `${formatNumber(summary?.matchedRows || 0)} ردیف از ${formatNumber(summary?.totalRows || rows.length)} رکورد اثر انگشت به پرونده پرسنلی متصل شد؛ ${formatNumber(summary?.unmatchedRows || 0)} ردیف بی‌تطبیق است.${omittedAttendance ? ` ${formatNumber(omittedAttendance)} ردیف انتهای فایل به‌خاطر سقف ورود پردازش نشد؛ فایل را چندبخشی کنید.` : ""}`,
       );
     } catch (importError) {
       setError(

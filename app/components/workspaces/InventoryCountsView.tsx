@@ -2,6 +2,7 @@
 import {DraftForm,useDraftState,useDraftActions} from "../FormDraft";
 import {markFormCommitted} from "../../lib/form-draft-events.mjs";
 import {formatBusinessDate} from '../../lib/locale-format.mjs';
+import {formatVarianceQuantityByUnit} from '../../lib/inventory-count-groups.mjs';
 import {authorizedPrint} from '../../lib/access-output-client.mjs';
 
 import "../../injection-workspace.css";
@@ -130,12 +131,6 @@ export function InventoryCountsView({
   const varianceLines = selectedLines.filter(
     (line) => line.actualQty !== null && Number(line.varianceQty) !== 0,
   );
-  const varianceIncrease = varianceLines
-    .filter((line) => Number(line.varianceQty) > 0)
-    .reduce((sum, line) => sum + Number(line.varianceQty), 0);
-  const varianceDecrease = varianceLines
-    .filter((line) => Number(line.varianceQty) < 0)
-    .reduce((sum, line) => sum + Math.abs(Number(line.varianceQty)), 0);
   const statusLabel = (status: InventoryCount["status"]) =>
     status === "draft"
       ? "پیش‌نویس شمارش"
@@ -525,14 +520,14 @@ export function InventoryCountsView({
             <article className="panel">
               <span>مغایرت افزایشی</span>
               <strong className="green-text">
-                {showComparison ? formatNumber(varianceIncrease) : "—"}
+                {showComparison ? formatVarianceQuantityByUnit(selectedLines, 'increase', formatNumber) : "—"}
               </strong>
               <small>پس از ارسال قابل مشاهده است</small>
             </article>
             <article className="panel">
               <span>مغایرت کاهشی</span>
               <strong className="red-text">
-                {showComparison ? formatNumber(varianceDecrease) : "—"}
+                {showComparison ? formatVarianceQuantityByUnit(selectedLines, 'decrease', formatNumber) : "—"}
               </strong>
               <small>پس از ارسال قابل مشاهده است</small>
             </article>

@@ -103,18 +103,23 @@ export async function POST(request: Request) {
       const batchCode=text('batchCode'),planMonth=text('planMonth'),reason=text('reason'),expectedMonth=text('expectedMonth');
       if(!batchCode||!reason||!expectedMonth)return Response.json({error:'برنامه، ماه قبلی و علت اصلاح الزامی است.'},{status:400});
       let period;try{period=productionPeriod(planMonth);}catch{return Response.json({error:'ماه اصلاح‌شده معتبر نیست.'},{status:400});}
-      const before=await d1.prepare(`${selectFields} WHERE plan_batch_code=?`).bind(batchCode).all<Record<string,unknown>>();
+      let before=await d1.prepare(`${selectFields} WHERE plan_batch_code=?`).bind(batchCode).all<Record<string,unknown>>();
+      const byBatch=before.results.length>0;
+      if(!byBatch){
+        before=await d1.prepare(`${selectFields} WHERE plan_code=? AND trim(COALESCE(plan_batch_code,''))=''`).bind(batchCode).all<Record<string,unknown>>();
+      }
       if(!before.results.length)return Response.json({error:'برنامهٔ ماهانه پیدا نشد.'},{status:404});
       if(before.results.some(p=>p.planMonth!==expectedMonth))return Response.json({error:'ماه برنامه هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.'},{status:409});
       if(before.results.some(p=>planCalendarIssue({...p,planMonth})))return Response.json({error:'ماه پیشنهادی با بازهٔ اجرای ردیف‌ها یکسان نیست؛ تاریخ‌ها را جداگانه با علت بررسی کنید.'},{status:400});
       const closed=await d1.prepare(`SELECT 1 FROM monthly_closings WHERE status='closed' AND ${normalizeTextSql("plan_month")} IN (?,?) LIMIT 1`).bind(latinDigits(expectedMonth),latinDigits(planMonth)).first();
       if(closed)return Response.json({error:'یکی از ماه‌ها بسته شده است؛ ابتدا با مجوز و ثبت علت بازگشایی کنید. تصویر ماه بسته بازنویسی نشد.'},{status:409});
+      const identitySql=byBatch?"plan_batch_code=?":"plan_code=? AND trim(COALESCE(plan_batch_code,''))=''";
       await d1.batch([
-        d1.prepare(`SELECT CASE WHEN (SELECT COUNT(*) FROM production_plans WHERE plan_batch_code=?)=?
-          AND NOT EXISTS(SELECT 1 FROM production_plans WHERE plan_batch_code=? AND (plan_month<>? OR start_date<? OR due_date>=?))
+        d1.prepare(`SELECT CASE WHEN (SELECT COUNT(*) FROM production_plans WHERE ${identitySql})=?
+          AND NOT EXISTS(SELECT 1 FROM production_plans WHERE ${identitySql} AND (plan_month<>? OR start_date<? OR due_date>=?))
           AND NOT EXISTS(SELECT 1 FROM monthly_closings WHERE status='closed' AND ${normalizeTextSql('plan_month')} IN (?,?))
           THEN 1 ELSE json('PLAN_MONTH_CONFLICT') END`).bind(batchCode,before.results.length,batchCode,expectedMonth,period.start,period.end,latinDigits(expectedMonth),latinDigits(planMonth)),
-        d1.prepare("UPDATE production_plans SET plan_month=? WHERE plan_batch_code=? AND plan_month=?").bind(planMonth,batchCode,expectedMonth),
+        d1.prepare(`UPDATE production_plans SET plan_month=? WHERE ${identitySql} AND plan_month=?`).bind(planMonth,batchCode,expectedMonth),
         d1.prepare(`INSERT INTO audit_events (id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)
           VALUES (?,'ppc','correct_plan_month','production_plan_batch',?,?,?,?,?,?)`)
           .bind(`AUD-${crypto.randomUUID()}`,batchCode,`اصلاح ماه برنامه ${batchCode}: ${reason}`,JSON.stringify(before.results),JSON.stringify({planMonth,reason,ids:before.results.map(p=>p.id)}),user.id,user.displayName),

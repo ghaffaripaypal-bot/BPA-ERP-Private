@@ -35,6 +35,24 @@ export function groupInventoryCountLines(lines,draft={},warehouseId=''){
 /** Zero is unambiguous for each physical line. Nonzero aggregate allocation is
  * deliberately absent: the existing per-ID editor remains its only input path.
  */
+export function varianceQuantityByUnit(lines,direction){
+ const totals=new Map();
+ for(const line of lines){
+  if(line.actualQty===null||line.actualQty===undefined)continue;
+  const qty=Number(line.varianceQty);
+  if(!Number.isFinite(qty)||qty===0)continue;
+  if(direction==='increase'&&!(qty>0))continue;
+  if(direction==='decrease'&&!(qty<0))continue;
+  const unit=String(line.unit||'').trim()||'واحد';
+  totals.set(unit,(totals.get(unit)||0)+Math.abs(qty));
+ }
+ return [...totals].map(([unit,qty])=>({unit,qty}));
+}
+export function formatVarianceQuantityByUnit(lines,direction,formatNumber){
+ const parts=varianceQuantityByUnit(lines,direction);
+ if(!parts.length)return formatNumber(0);
+ return parts.map(part=>`${formatNumber(part.qty)} ${part.unit}`).join('، ');
+}
 export function zeroInventoryCountDraft(lines,draft={}){
  const next={...draft};
  for(const line of lines)next[line.id]={actualQty:'0',notes:draft[line.id]?.notes??line.notes??''};

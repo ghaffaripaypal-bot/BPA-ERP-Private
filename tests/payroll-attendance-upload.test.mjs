@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import XLSX from 'xlsx-js-style';
 import {extractAttendanceBlockIdentity} from '../app/lib/personnel-identity.mjs';
+import {isValidJalaliDate} from '../app/lib/production-period.mjs';
 
 const source=readFileSync(new URL('../app/components/workspaces/PayrollView.tsx',import.meta.url),'utf8');
 const ast=ts.createSourceFile('PayrollView.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
@@ -16,7 +17,7 @@ const code=ts.transpileModule(declarations.join('\n')+'\nglobalThis.runImport=im
 
 async function upload(matrix,{rejectLoader=false}={}){
  const state={posts:[],saving:false,error:'',loads:0};
- const context=vm.createContext({Intl,Error,extractAttendanceBlockIdentity,periodLabel:'1405/07',
+ const context=vm.createContext({Intl,Error,extractAttendanceBlockIdentity,isValidJalaliDate,periodLabel:'1405/07',
   // A cold page has not populated the optional shared XLSX preload.
   XLSX:undefined,loadXlsx:async()=>{state.loads++;await Promise.resolve();if(rejectLoader)throw Error('بارگیری ابزار فایل انجام نشد');return XLSX;},
   setSaving:value=>{state.saving=value;},setError:value=>{state.error=value;},setMessage:()=>{},setPeriodLabel:()=>{},formatNumber:String,
@@ -56,4 +57,11 @@ test('AUD12 shift definitions appear in payroll navigation rather than base defi
  let initializer;function find(node){if(ts.isVariableDeclaration(node)&&node.name.getText(ast)==='navItems')initializer=node.initializer.getText(ast);ts.forEachChild(node,find);}find(ast);
  const nav=vm.runInNewContext(ts.transpileModule('globalThis.result='+initializer,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText+';result');
  assert.equal(nav.find(item=>item.id==='shift-definitions').group,'حقوق و دستمزد');
+});
+
+test('impossible Mehr 31 in a flat attendance sheet is rejected and submits nothing',async()=>{
+ const state=await upload([['شماره پرسنلی','نام و نام خانوادگی','تاریخ','ورود','خروج','کارکرد'],['TEST-ONLY','پرسنل ساختگی','۱۴۰۵/۰۷/۳۱','07:00','17:00','09:00']]);
+ assert.match(state.error,/1405\/07\/31/);
+ assert.equal(state.posts.length,0);
+ assert.equal(state.saving,false);
 });

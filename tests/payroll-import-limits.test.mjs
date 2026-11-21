@@ -1,0 +1,56 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import {pathToFileURL} from 'node:url';
+import {importRowWindow,ATTENDANCE_IMPORT_ROW_LIMIT,PAYROLL_IMPORT_ROW_LIMIT} from '../app/lib/import-row-window.mjs';
+
+async function actualPayrollApi(){
+ const file=new URL('./erp-production-regressions.test.mjs',import.meta.url);
+ let support=readFileSync(file,'utf8').split('\ntest(')[0];
+ support=support.replace('const root = new URL("../", import.meta.url);',`const root = new URL(${JSON.stringify(new URL('../',import.meta.url).href)});`)
+  .replace(/from (["'])(\.\.?\/[^"']+)\1/g,(_match,_quote,path)=>'from '+JSON.stringify(new URL(path,file).href))
+  .replace('from "typescript"','from '+JSON.stringify(pathToFileURL(createRequire(import.meta.url).resolve('typescript')).href));
+ return import('data:text/javascript;base64,'+Buffer.from(support+'\nexport {setup,route,post};export const sql=()=>database;').toString('base64'));
+}
+
+test('import caps keep the leading rows and report omitted tails for payroll and attendance',()=>{
+ assert.equal(PAYROLL_IMPORT_ROW_LIMIT,5000);
+ assert.equal(ATTENDANCE_IMPORT_ROW_LIMIT,10000);
+ const payroll=importRowWindow(Array.from({length:5001},(_,i)=>({id:i})),PAYROLL_IMPORT_ROW_LIMIT);
+ assert.equal(payroll.rows.length,5000);
+ assert.equal(payroll.omittedRows,1);
+ assert.equal(payroll.rows[0].id,0);
+ assert.equal(payroll.rows[4999].id,4999);
+ const attendance=importRowWindow(Array.from({length:10000},(_,i)=>({id:i})),ATTENDANCE_IMPORT_ROW_LIMIT);
+ assert.equal(attendance.rows.length,10000);
+ assert.equal(attendance.omittedRows,0);
+ assert.deepEqual(importRowWindow(null,PAYROLL_IMPORT_ROW_LIMIT),{rows:[],omittedRows:0});
+});
+
+test('payroll and attendance import routes record omittedRows instead of silently dropping the file tail',()=>{
+ const source=readFileSync(new URL('../app/api/payroll/route.ts',import.meta.url),'utf8');
+ assert.match(source,/importRowWindow\(payload\.rows, ATTENDANCE_IMPORT_ROW_LIMIT\)/);
+ assert.match(source,/importRowWindow\(payload\.rows, PAYROLL_IMPORT_ROW_LIMIT\)/);
+ assert.match(source,/omittedRows/);
+ assert.equal((source.match(/type: "attendance-import".*omittedRows/s)||[]).length,1);
+ assert.equal((source.match(/type: "payroll-import".*omittedRows/s)||[]).length,1);
+});
+
+test('attendance import rejects an impossible Mehr 31 date and writes no attendance',async()=>{
+ const fixture=await actualPayrollApi();await fixture.setup();const db=fixture.sql();
+ try{
+  const api=await fixture.route('payroll');await api.GET(new Request('http://test.invalid/api/payroll'));
+  db.exec("INSERT INTO personnel(id,personnel_no,full_name,agreed_salary,is_active) VALUES('ATT-DATE','ATT-DATE','شخص ساختگی',0,1)");
+  const before=db.prepare('SELECT count(*) n FROM attendance_records').get().n;
+  const response=await fixture.post(api,{
+    action:'import-attendance',
+    periodLabel:'1405/07',
+    sourceFile:'synthetic.xlsx',
+    rows:[{deviceCode:'ATT-DATE',personnelName:'شخص ساختگی',workDate:'1405/07/31',weekday:'',status:'حاضر'}],
+  });
+  assert.equal(response.status,400);
+  assert.match((await response.json()).error,/1405\/07\/31/);
+  assert.equal(db.prepare('SELECT count(*) n FROM attendance_records').get().n,before);
+ }finally{db.close();}
+});

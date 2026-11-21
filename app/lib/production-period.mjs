@@ -37,6 +37,13 @@ export function jalaliMonthDays(value){
   }
   return monthDaysCache.get(key);
 }
+export function isValidJalaliDate(value){
+  const key=latinDigits(value).trim().replaceAll('-','/');
+  if(!/^1[34]\d{2}\/(0[1-9]|1[0-2])\/(0[1-9]|[12]\d|3[01])$/.test(key))return false;
+  const days=jalaliMonthDays(key.slice(0,7));
+  const day=Number(key.slice(8));
+  return days!==null && day>=1 && day<=days;
+}
 export function normalizeTextSql(expression){
   let sql=`trim(${expression})`;
   for(const digits of ['۰۱۲۳۴۵۶۷۸۹','٠١٢٣٤٥٦٧٨٩'])for(let i=0;i<10;i++)sql=`replace(${sql},'${digits[i]}','${i}')`;

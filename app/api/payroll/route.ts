@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
 import {inputNumber,latinDigits} from '../../lib/locale-format.mjs';
-import {jalaliMonthDays} from '../../lib/production-period.mjs';
+import {jalaliMonthDays,isValidJalaliDate} from '../../lib/production-period.mjs';
+import {importRowWindow,ATTENDANCE_IMPORT_ROW_LIMIT,PAYROLL_IMPORT_ROW_LIMIT} from '../../lib/import-row-window.mjs';
 import {operationalPage,operationalLimit,pageRows} from "../../lib/operational-pagination.mjs";
 import {mergePayrollImport} from "../../lib/payroll-input-template.mjs";
 import {payrollImportReceiptDetail} from '../../lib/payroll-import-receipt.mjs';
@@ -633,12 +634,14 @@ export async function POST(request: Request) {
       await writeAudit(user, { area: "payroll", action: "set_advance_status", entityType: "payroll_advance", entityId: id,
         summary: `وضعیت مساعده ${String(before.advance_no)} تغییر کرد`, before, after: { status } });
     } else if (action === "import-attendance") {
-      const rows = Array.isArray(payload.rows) ? payload.rows.slice(0, 10000) as Array<Record<string, unknown>> : [];
+      const {rows, omittedRows} = importRowWindow(payload.rows, ATTENDANCE_IMPORT_ROW_LIMIT) as {rows: Array<Record<string, unknown>>; omittedRows: number};
       if (!rows.length) return Response.json({ error: "ردیف معتبری از فایل حضور‌وغیاب پیدا نشد." }, { status: 400 });
       const personnel = await d1.prepare("SELECT id, personnel_no as personnelNo, full_name as fullName, agreed_salary as agreedSalary, service_route as serviceRoute FROM personnel").all<{ id: string; personnelNo: string; fullName: string; agreedSalary:number; serviceRoute:string }>();
       const unmatched = new Set<string>(); let matchedRows = 0;
       const statements: D1PreparedStatement[]=[];
       const datedRows=rows.filter((row)=>String(row.workDate||'').trim());
+      const invalidDates=[...new Set(datedRows.map((row)=>String(row.workDate||'').trim()).filter((date)=>!isValidJalaliDate(date)))];
+      if(invalidDates.length)return Response.json({error:`تاریخ نامعتبر در فایل حضور: ${invalidDates.slice(0,5).join('، ')}. این روز در تقویم وجود ندارد.`},{status:400});
       for(const row of datedRows) {
         const deviceCode = String(row.deviceCode || row.personnelName || "").trim();
         const person = findPersonnelIdentityMatch(personnel.results, deviceCode, row.personnelName);
@@ -668,12 +671,12 @@ export async function POST(request: Request) {
         unmatched_rows, detail_json, created_by_user_id, created_by_name) VALUES (?, 'attendance', ?, ?, ?, ?, ?, ?, ?, ?)`)
         .bind(batchId, text(payload, "periodLabel"), text(payload, "sourceFile"), datedRows.length, matchedRows, unmatchedRows,
           JSON.stringify([...unmatched].slice(0, 100)), user.id, user.displayName).run();
-      operationSummary = { type: "attendance-import", totalRows: datedRows.length, matchedRows, unmatchedRows, unmatched: [...unmatched].slice(0, 20) };
+      operationSummary = { type: "attendance-import", totalRows: datedRows.length, matchedRows, unmatchedRows, omittedRows, unmatched: [...unmatched].slice(0, 20) };
       await writeAudit(user, { area: "payroll", action: "import_attendance", entityType: "attendance", entityId: text(payload, "sourceFile"),
         summary: `${datedRows.length} ردیف حضور‌وغیاب وارد شد؛ ${matchedRows} ردیف تطبیق یافت`,
         after: { rows: datedRows.length, matchedRows, unmatchedRows, sourceFile: text(payload, "sourceFile") } });
     } else if (action === "import-payroll") {
-      const rows = Array.isArray(payload.rows) ? payload.rows.slice(0, 5000) as Array<Record<string, unknown>> : [];
+      const {rows, omittedRows} = importRowWindow(payload.rows, PAYROLL_IMPORT_ROW_LIMIT) as {rows: Array<Record<string, unknown>>; omittedRows: number};
       const periodLabel = text(payload, "periodLabel");
       const validPeriod=(value:string)=>/^1[34]\d{2}\/(0[1-9]|1[0-2])$/.test(value);
       const filePeriod=text(payload,"filePeriod"),selectedPeriod=text(payload,"selectedPeriod");
@@ -771,7 +774,7 @@ export async function POST(request: Request) {
         throw importError;
       }
       for(const change of importedBankChanges)await writeAudit(user,{area:"payroll",action:"update_personnel_bank_import",entityType:"personnel",entityId:change.id,summary:"ویرایش اطلاعات بانکی از فایل حقوق",before:change.before,after:change.after});
-      operationSummary = { type: "payroll-import", totalRows: rows.length, matchedRows, unmatchedRows, unmatched: [...unmatched].slice(0, 20) };
+      operationSummary = { type: "payroll-import", totalRows: rows.length, matchedRows, unmatchedRows, omittedRows, unmatched: [...unmatched].slice(0, 20) };
       await writeAudit(user, { area: "payroll", action: "import_payroll", entityType: "payroll_import", entityId: batchId,
         summary: `فایل حقوق ${periodLabel}: ${matchedRows} ردیف تطبیق و ثبت شد`,
         after: { sourceFile: text(payload, "sourceFile"), totalRows: rows.length, matchedRows, unmatchedRows } });

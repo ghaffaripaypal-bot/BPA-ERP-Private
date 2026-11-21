@@ -188,10 +188,10 @@ export function managerAttentionItems(overview){
  return items;
 }
 
-/** Empty state is only for successful sections with no concrete follow-ups; errors stay unknown, not "all clear". */
+/** Empty state is only for fully ready sections with no concrete follow-ups; errors and partial data stay unknown, not "all clear". */
 export function managerAttentionIsEmpty(overview,items=managerAttentionItems(overview)){
  if(!overview||items.length)return false;
  const statuses=['production','materials','tasks'].map(key=>overview[key]?.status);
- if(statuses.some(status=>status==='error'||status==='denied'))return false;
- return statuses.some(status=>status==='ready'||status==='partial');
+ if(statuses.some(status=>status==='error'||status==='denied'||status==='partial'))return false;
+ return statuses.some(status=>status==='ready');
 }

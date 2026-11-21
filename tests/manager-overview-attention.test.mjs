@@ -66,3 +66,13 @@ test('overall achievement is declared output over target and stays null when a p
  assert.equal(failed.production.stats.achievement,null);
  assert.equal(failed.production.stats.produced,null);
 });
+
+test('attention does not claim all-clear when a section is only partial or incomplete',()=>{
+ const partial=overview({
+  production:{status:'partial',message:'اطلاعات منبع ناقص است',rows:[],stats:{planCount:null,target:null,produced:null,remaining:null,achievement:null}},
+  materials:{status:'partial',rows:[],stats:{shortageRows:null,unknownRows:null}},
+  tasks:{status:'ready',rows:[]},
+ });
+ assert.deepEqual(managerAttentionItems(partial),[]);
+ assert.equal(managerAttentionIsEmpty(partial),false);
+});

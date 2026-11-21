@@ -304,9 +304,10 @@ export async function POST(request: Request) {
         ];
         for (const line of lines.results) {
           const variance = Math.round(Number(line.varianceQty) * 1000) / 1000;
+          if (variance === 0) continue;
           statements.push(d1.prepare("UPDATE inventory_items SET current_qty = ?, last_movement_at = ? WHERE id = ? AND warehouse_id = ?")
             .bind(Number(line.actualQty), current.countDate, line.inventoryItemId, current.warehouseId));
-          if (variance !== 0) statements.push(d1.prepare(`INSERT INTO inventory_movements
+          statements.push(d1.prepare(`INSERT INTO inventory_movements
             (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, lot_number, movement_date,
             requester_user_id, requester_name, deliverer_user_id, deliverer_name, keeper_user_id, keeper_name,
             reference_no, notes, created_by_user_id, created_by_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', '', '', ?, ?, ?, ?, ?, ?)`)
