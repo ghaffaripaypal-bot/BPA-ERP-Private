@@ -3,6 +3,7 @@ import {inputNumber,latinDigits} from '../../lib/locale-format.mjs';
 import {jalaliMonthDays} from '../../lib/production-period.mjs';
 import {operationalPage,operationalLimit,pageRows} from "../../lib/operational-pagination.mjs";
 import {mergePayrollImport} from "../../lib/payroll-input-template.mjs";
+import {payrollImportReceiptDetail} from '../../lib/payroll-import-receipt.mjs';
 import {maskPersonnelIban,isMaskedPersonnelBank} from "../../lib/personnel-bank.mjs";
 import {ensureReportPenaltySchema,reportPenaltyAmount,reportPenaltyFence,reportPenaltyData,prepareLeavePenaltyRelief} from '../../lib/daily-report-penalties.mjs';
 import {canRecordPersonnelWork,workRecordData,saveWorkRecord,saveGroupOvertime,readGroupOvertimeReceipt,updateWorkRecord,PersonnelWorkError} from '../../lib/personnel-work.mjs';
@@ -729,12 +730,22 @@ export async function POST(request: Request) {
             number(row, "otherDeductions"), calculated.serviceCost, grossPay, totalDeductions, netPay,
             String(row.notes ?? `ورود از ${text(payload, "sourceFile")}`), user.id, user.displayName,automatic));
       }
-      for (let index = 0; index < statements.length; index += 60) await d1.batch(statements.slice(index, index + 60));
       const batchId = `IMP-${crypto.randomUUID()}`; const unmatchedRows = rows.length - matchedRows;
       await d1.prepare(`INSERT INTO payroll_import_batches (id, import_type, period_label, source_file, total_rows, matched_rows,
         unmatched_rows, detail_json, created_by_user_id, created_by_name) VALUES (?, 'payroll', ?, ?, ?, ?, ?, ?, ?, ?)`)
         .bind(batchId, periodLabel, text(payload, "sourceFile"), rows.length, matchedRows, unmatchedRows,
-          JSON.stringify([...unmatched].slice(0, 100)), user.id, user.displayName).run();
+          payrollImportReceiptDetail({status: 'pending', unmatched}), user.id, user.displayName).run();
+      try {
+        for (let index = 0; index < statements.length; index += 60) await d1.batch(statements.slice(index, index + 60));
+        await d1.prepare("UPDATE payroll_import_batches SET detail_json = ? WHERE id = ?")
+          .bind(payrollImportReceiptDetail({status: 'complete', unmatched}), batchId).run();
+      } catch (importError) {
+        try {
+          await d1.prepare("UPDATE payroll_import_batches SET detail_json = ? WHERE id = ?")
+            .bind(payrollImportReceiptDetail({status: 'failed', unmatched, error: 'ثبت ردیف‌های حقوق ناتمام ماند'}), batchId).run();
+        } catch {}
+        throw importError;
+      }
       for(const change of importedBankChanges)await writeAudit(user,{area:"payroll",action:"update_personnel_bank_import",entityType:"personnel",entityId:change.id,summary:"ویرایش اطلاعات بانکی از فایل حقوق",before:change.before,after:change.after});
       operationSummary = { type: "payroll-import", totalRows: rows.length, matchedRows, unmatchedRows, unmatched: [...unmatched].slice(0, 20) };
       await writeAudit(user, { area: "payroll", action: "import_payroll", entityType: "payroll_import", entityId: batchId,
