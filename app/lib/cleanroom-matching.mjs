@@ -1,9 +1,15 @@
 import {warehouseQuantity} from './warehouse-form.mjs';
 const normalize = value => String(value || "").replace(/ي/g,"ی").replace(/ك/g,"ک").replace(/[۰-۹]/g, x=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(x))).replace(/\s+/g," ").trim();
+function realCode(value) {
+  const code=normalize(value);
+  return code.length>1 && code!=="بدون کد" ? code : "";
+}
 export function cleanroomMatches(line, item) {
   if (normalize(line.unit) !== normalize(item.unit)) return false;
-  const code=normalize(line.itemCode);
-  return normalize(line.itemName) === normalize(item.itemName) || (code.length>1 && code!=="بدون کد" && code.toUpperCase() === normalize(item.catalogCode).toUpperCase());
+  const nameMatch = normalize(line.itemName) === normalize(item.itemName);
+  const lineCode=realCode(line.itemCode), itemCode=realCode(item.catalogCode);
+  if (lineCode && itemCode) return nameMatch && lineCode.toUpperCase() === itemCode.toUpperCase();
+  return nameMatch;
 }
 /** @param {any} request @param {any[]} stock @param {any} draft */
 export function deliveryReview(request, stock, draft) {
