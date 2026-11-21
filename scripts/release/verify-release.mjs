@@ -105,14 +105,15 @@ async function loadResume(repo, resumeFrom, selected, since, inventory) {
   const previous = selectFocusedTests({changedFiles: listChangedFiles(repo, since, resumeFrom), unitTests: inventory.unit, browserTests: inventory.browser});
   const subset = (now, before) => now.every(file => before.includes(file));
   const sameSelection = JSON.stringify(previous) === JSON.stringify(selected);
-  if (!sameSelection && !(rerunUnit.size && subset(selected.unit, [...previous.unit, ...rerunUnit]) && subset(selected.browser, previous.browser))) throw Error('RESUME_SELECTION_CHANGED');
+  if (!sameSelection && !(rerunUnit.size && subset(selected.unit, [...previous.unit, ...rerunUnit]))) throw Error('RESUME_SELECTION_CHANGED');
+  // Browser files that are newly selected have no reusable result and always run.
   let unitCounts = {tests: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0};
   if (selected.unit.length) {
     unitCounts = parseTapCounts(await fs.readFile(path.join(repo, 'output/release-gate/focused-unit.tap'), 'utf8'));
     if (unitCounts.tests <= 0 || unitCounts.fail !== 0 || unitCounts.cancelled !== 0) throw Error('RESUME_UNIT_RESULTS_INVALID');
   }
   const summary = JSON.parse(await fs.readFile(path.join(repo, 'output/release-gate/focused-browser/summary.json'), 'utf8'));
-  if (!selected.browser.every(file => (summary.files || []).includes(file)) || JSON.stringify([...(summary.files || [])].sort()) !== JSON.stringify([...previous.browser].sort())) throw Error('RESUME_BROWSER_SELECTION_CHANGED');
+  if (JSON.stringify([...(summary.files || [])].sort()) !== JSON.stringify([...previous.browser].sort())) throw Error('RESUME_BROWSER_SELECTION_CHANGED');
   const kept = [];
   for (const row of summary.tests || []) {
     if (!row.passed || changedBrowser.has(row.file) || !browserSet.has(row.file)) continue;
