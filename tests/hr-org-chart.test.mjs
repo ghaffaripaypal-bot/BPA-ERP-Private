@@ -71,8 +71,9 @@ test('empty grants keep overtime registrars on self only and the org tree stays 
  assert.equal(db.prepare("SELECT COUNT(*) n FROM personnel_leave_supervisors").get().n,0);
  const tree=await (await get('org-chart')).json();
  assert.ok(Array.isArray(tree.people)&&tree.people.length>0);
- assert.ok(tree.people.every(person=>Array.isArray(person.grants)&&person.grants.length===0));
- assert.equal(tree.unassigned.length,tree.people.length);
+ assert.ok(Array.isArray(tree.positions)&&tree.positions.some(row=>row.id==='POS-FACTORY-MANAGER'&&row.isFinalApprover));
+ assert.ok(tree.people.every(person=>Array.isArray(person.grants)&&person.grants.length===0&&!person.supervisorUserId));
+ assert.equal(tree.unassigned.length,0);
  actor=user('usr-abdoli');
  assert.equal((await post(work('PER-HR-007'),'work')).status,403);
  assert.equal((await post(leave('PER-HR-002'))).status,200);

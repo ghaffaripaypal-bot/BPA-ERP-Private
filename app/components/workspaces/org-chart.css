@@ -5,6 +5,7 @@
 .org-chart .legend{display:flex;flex-wrap:wrap;gap:12px 20px;margin:0;padding:0;list-style:none;font-size:.95rem}
 .org-chart .legend i{display:inline-block;inline-size:10px;block-size:10px;border-radius:50%;margin-inline-end:6px;vertical-align:middle}
 .org-chart .legend .rep{background:var(--navy)}
+.org-chart .legend .mgr-dot{background:var(--navy);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 50%,transparent)}
 .org-chart .legend .grant{background:var(--accent)}
 .org-chart .workspace{display:grid;gap:16px;grid-template-columns:minmax(0,1.4fr) minmax(18rem,.8fr)}
 @media (max-width:900px){.org-chart .workspace{grid-template-columns:1fr}}
@@ -16,7 +17,9 @@
 .org-chart .tree{margin:0;padding:0;list-style:none}
 .org-chart .tree ul{margin:0;padding:0;padding-inline-start:1.1rem;list-style:none;border-inline-start:1px solid var(--line)}
 .org-chart .node-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:4px 0}
+.org-chart .node.vacant .person{border-style:dashed;border-color:var(--line)}
 .org-chart .person{display:flex;align-items:center;gap:8px;border:1px solid transparent;background:transparent;color:inherit;border-radius:8px;padding:6px 8px;text-align:start;min-block-size:44px}
+.org-chart .person.static{cursor:default}
 .org-chart .person:hover{background:var(--accent-soft)}
 .org-chart .person[aria-current=true]{background:var(--selected-soft);outline:2px solid var(--accent);color:var(--on-selected)}
 .org-chart .avatar{inline-size:36px;block-size:36px;flex:none;border-radius:50%;background:var(--navy);color:var(--on-navy);display:grid;place-items:center;font-size:.75rem;font-weight:700}
@@ -28,7 +31,8 @@
 .org-chart .role.mgr{background:var(--navy);color:var(--on-navy);border-color:var(--navy)}
 .org-chart .unassigned{display:flex;flex-wrap:wrap;gap:8px}
 .org-chart .inspector label{display:grid;gap:4px;margin-block-end:10px;font-weight:500}
-.org-chart .inspector select,.org-chart .inspector input[type=search]{min-block-size:44px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
+.org-chart .inspector label.check{display:flex;align-items:center;gap:8px;font-weight:500;min-block-size:44px}
+.org-chart .inspector select,.org-chart .inspector input[type=search],.org-chart .inspector input[type=text],.org-chart .inspector input:not([type=checkbox]){min-block-size:44px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
 .org-chart .grants{display:grid;gap:8px;margin-block-end:12px}
 .org-chart .grant-row{display:grid;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
 .org-chart .grant-row b{font-weight:600}

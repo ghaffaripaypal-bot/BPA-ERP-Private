@@ -18,7 +18,7 @@ import {ensureLeaveEntitlementSchema,prepareLeaveAllocation,leaveEntitlementSumm
 import {manualAttendanceImportFence,decorateManualAttendance} from "../../lib/manual-attendance.mjs";
 
 import {leavePending,leaveSupervisors,leaveReviewContext,canReviewLeave,leaveApprovalFields,leaveReviewAuthorityFence,leaveDecisionStatement,saveLeaveSupervisor,leaveReviewNotice,isAssignedLeaveSupervisor} from "../../lib/leave-approval.mjs";
-import {hrOrgSchemaStatements,orgTreeData,saveOrgNode} from "../../lib/hr-org.mjs";
+import {archiveOrgPosition,ensureHrPositions,hrOrgSchemaStatements,orgTreeData,saveOrgNode,saveOrgPosition,savePositionGrants} from "../../lib/hr-org.mjs";
 import { advanceRevision } from "../../lib/payroll-advance.mjs";
 import { parseIntegerInput } from "../../lib/integer-input.mjs";
 
@@ -268,6 +268,7 @@ async function ensureSchema() {
   await ensureReportPenaltySchema(d1);
   await ensureLeaveEntitlementSchema(d1);
   await d1.batch(hrOrgSchemaStatements(d1));
+  await ensureHrPositions(d1);
   return d1;
 }
 
@@ -423,6 +424,24 @@ export async function POST(request: Request) {
       const canEdit=await hasRolePermission(user,'payroll','edit')||canManageAllLeaves(user);
       if(!canEdit)return Response.json({error:'دسترسی ویرایش چارت سازمانی فعال نیست.'},{status:403});
       const result=await saveOrgNode(d1,user,payload);
+      if(!result.ok)return Response.json({error:result.error},{status:result.status});
+      return Response.json(await orgTreeData(d1,user,true));
+    }
+    if(action==='save-org-position'){
+      const d1=await ensureSchema();
+      const canEdit=await hasRolePermission(user,'payroll','edit')||canManageAllLeaves(user);
+      if(!canEdit)return Response.json({error:'دسترسی ویرایش چارت سازمانی فعال نیست.'},{status:403});
+      const result=await saveOrgPosition(d1,user,payload);
+      if(!result.ok)return Response.json({error:result.error},{status:result.status});
+      const grants=await savePositionGrants(d1,user,payload.grants,payload.holderIds||payload.holders||[]);
+      if(!grants.ok)return Response.json({error:grants.error},{status:grants.status});
+      return Response.json({...(await orgTreeData(d1,user,true)),savedPositionId:result.positionId});
+    }
+    if(action==='archive-org-position'){
+      const d1=await ensureSchema();
+      const canEdit=await hasRolePermission(user,'payroll','edit')||canManageAllLeaves(user);
+      if(!canEdit)return Response.json({error:'دسترسی ویرایش چارت سازمانی فعال نیست.'},{status:403});
+      const result=await archiveOrgPosition(d1,user,payload.positionId);
       if(!result.ok)return Response.json({error:result.error},{status:result.status});
       return Response.json(await orgTreeData(d1,user,true));
     }

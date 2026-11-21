@@ -1,5 +1,10 @@
 import {isFactoryManager,isProductionManager} from './system-access.mjs';
 import {permissionAllows} from './access-policy.mjs';
+import {
+  canFinalizeByOrg,ensureHrPositions,hasOccupiedSupervisorSql,isAssignedPositionSupervisor,
+  isResolvableFinalApproverSql,isUserSupervisorOfSql,resolvableFinalApproverExistsSql,
+  supervisedPersonnelIds,supervisorNoticeSelectSql,
+} from './hr-position-tree.mjs';
 
 export const leavePending = ['pending_supervisor','pending_manager'];
 export const canFinalizeLeaves = user => isProductionManager(user)||(isFactoryManager(user)&&permissionAllows(user,'leave','approve'));
@@ -18,11 +23,16 @@ export const validSupervisor=`EXISTS(SELECT 1 FROM factory_users u WHERE u.id=s.
  AND ${notSubject('s.supervisor_user_id','s.personnel_id')}`;
 
 export async function leaveReviewContext(db,user){
- const [subjects,team]=await Promise.all([
+ await ensureHrPositions(db);
+ const [subjects,team,orgFinal]=await Promise.all([
   db.prepare('SELECT personnel_id AS personnelId FROM daily_report_penalty_links WHERE user_id=?').bind(user.id).all(),
-  db.prepare(`SELECT s.personnel_id AS personnelId FROM personnel_leave_supervisors s WHERE s.supervisor_user_id=? AND ${validSupervisor}`).bind(user.id).all()
+  supervisedPersonnelIds(db,user.id),
+  canFinalizeByOrg(db,user),
  ]);
- return {subjectIds:new Set(subjects.results.map(x=>x.personnelId)),teamIds:new Set(team.results.map(x=>x.personnelId)),final:canFinalizeLeaves(user)};
+ const subjectIds=new Set((subjects.results||subjects).map(x=>x.personnelId));
+ const teamIds=new Set(team);
+ const final=orgFinal===null?canFinalizeLeaves(user):orgFinal;
+ return {subjectIds,teamIds,final};
 }
 export function canReviewLeave(context,userId,leave){
  if(context.subjectIds.has(leave.personnelId)||(!context.subjectIds.size&&leave.createdByUserId===userId))return false;
@@ -32,16 +42,31 @@ export function canReviewLeave(context,userId,leave){
 export const leaveApprovalFields=/* SQL */`
  COALESCE((SELECT supervisor_user_id FROM personnel_leave_approvals r WHERE r.leave_id=personnel_leaves.id),'') AS supervisorUserId,
  COALESCE((SELECT rejection_reason FROM personnel_leave_approvals r WHERE r.leave_id=personnel_leaves.id),'') AS rejectionReason,
- EXISTS(SELECT 1 FROM personnel_leave_supervisors s WHERE s.personnel_id=personnel_leaves.personnel_id AND ${validSupervisor}) AS hasSupervisor`;
+ ${hasOccupiedSupervisorSql('personnel_leaves.personnel_id')} AS hasSupervisor`;
+
+function bindSupervisorFence(userId,personnelId){
+ const marked=isUserSupervisorOfSql('\u0001','\u0002');
+ const args=[];
+ let i=0;
+ while(i<marked.length){
+  const one=marked.indexOf('\u0001',i);
+  const two=marked.indexOf('\u0002',i);
+  if(one<0&&two<0)break;
+  if(two<0||(one>=0&&one<two)){args.push(userId);i=one+1;}
+  else {args.push(personnelId);i=two+1;}
+ }
+ return args;
+}
 
 export function leaveReviewAuthorityFence(db,user,leave){
  const actor=`EXISTS(SELECT 1 FROM factory_users u WHERE u.id=? AND u.role_title=? AND u.is_active=1)
  AND EXISTS(SELECT 1 FROM personnel p WHERE p.id=? AND p.is_active=1)
  AND ${notSubject('?','?')}`;
  const stage=leave.status==='pending_supervisor'
-  ?`EXISTS(SELECT 1 FROM personnel_leave_supervisors s WHERE s.personnel_id=? AND s.supervisor_user_id=? AND ${validSupervisor})`
-  :`EXISTS(SELECT 1 FROM personnel_leave_approvals WHERE leave_id=? AND supervisor_user_id<>? AND supervisor_user_id<>'' AND supervisor_approved_at<>'')`;
- const args=leave.status==='pending_supervisor'?[leave.personnelId,user.id]:[leave.id,user.id];
+  ?isUserSupervisorOfSql('?','?')
+  :`EXISTS(SELECT 1 FROM personnel_leave_approvals WHERE leave_id=? AND supervisor_user_id<>? AND supervisor_user_id<>'' AND supervisor_approved_at<>'')
+    AND ((${resolvableFinalApproverExistsSql} AND ${isResolvableFinalApproverSql('?')}) OR (NOT ${resolvableFinalApproverExistsSql}))`;
+ const args=leave.status==='pending_supervisor'?bindSupervisorFence(user.id,leave.personnelId):[leave.id,user.id,user.id,user.id];
  return db.prepare(`SELECT CASE WHEN ${actor} AND ${stage} THEN 1 ELSE json('LEAVE_CONFLICT') END`)
   .bind(user.id,user.roleTitle,leave.personnelId,user.id,leave.personnelId,...args);
 }
@@ -55,9 +80,9 @@ export function leaveDecisionStatement(db,user,leave,reject,reason){
   .bind(user.id,reason,leave.id);
 }
 
-
 export async function isAssignedLeaveSupervisor(db,userId,personnelId){
- return Boolean(await db.prepare(`SELECT 1 FROM personnel_leave_supervisors s WHERE s.personnel_id=? AND s.supervisor_user_id=? AND ${validSupervisor}`).bind(personnelId,userId).first());
+ await ensureHrPositions(db);
+ return isAssignedPositionSupervisor(db,userId,personnelId);
 }
 export async function saveLeaveSupervisor(db,user,payload){
  const person=String(payload.personnelId??'').trim(),sup=String(payload.supervisorUserId??'').trim();
@@ -89,16 +114,18 @@ export async function saveLeaveSupervisor(db,user,payload){
 
 export function leaveReviewNotice(db,leave,stage,actorId){
  if(stage==='pending_supervisor')return db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view)
-  SELECT 'NTF-'||s.supervisor_user_id||'-'||?,'leave-review:'||?||':'||s.supervisor_user_id,
-  s.supervisor_user_id,'درخواست مرخصی در انتظار تأیید سرپرست','برای بررسی به مرخصی پرسنل بروید.','leave'
-  FROM personnel_leave_supervisors s WHERE s.personnel_id=? AND ${validSupervisor}`).bind(leave.id,leave.id,leave.personnelId);
+  SELECT 'NTF-'||src.user_id||'-'||?,'leave-review:'||?||':'||src.user_id,
+  src.user_id,'درخواست مرخصی در انتظار تأیید سرپرست','برای بررسی به مرخصی پرسنل بروید.','leave'
+  FROM (${supervisorNoticeSelectSql('?')}) src`).bind(leave.id,leave.id,leave.personnelId,leave.personnelId);
  if(stage==='pending_manager')return db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view)
   SELECT 'NTF-MGR-'||u.id||'-'||?,'leave-final:'||?||':'||u.id,
   u.id,'درخواست مرخصی در انتظار تأیید نهایی','برای بررسی به مرخصی پرسنل بروید.','leave'
   FROM factory_users u WHERE u.is_active=1 AND u.id<>? AND ${notSubject('u.id','?')}
-  AND EXISTS(SELECT 1 FROM role_permissions p WHERE p.role_title=u.role_title AND p.view_id IN ('admin:system-owner','factory-manager') AND p.can_view=1)
-  AND COALESCE((SELECT o.can_approve FROM user_permission_overrides o WHERE o.user_id=u.id AND o.view_id='leave'),
-   (SELECT p.can_approve FROM role_permissions p WHERE p.role_title=u.role_title AND p.view_id='leave'),0)=1`).bind(leave.id,leave.id,actorId,leave.personnelId);
+  AND ((${resolvableFinalApproverExistsSql} AND ${isResolvableFinalApproverSql('u.id')})
+    OR (NOT ${resolvableFinalApproverExistsSql} AND EXISTS(SELECT 1 FROM role_permissions p WHERE p.role_title=u.role_title AND p.view_id IN ('admin:system-owner','factory-manager') AND p.can_view=1)
+      AND COALESCE((SELECT o.can_approve FROM user_permission_overrides o WHERE o.user_id=u.id AND o.view_id='leave'),
+       (SELECT p.can_approve FROM role_permissions p WHERE p.role_title=u.role_title AND p.view_id='leave'),0)=1))`)
+  .bind(leave.id,leave.id,actorId,leave.personnelId);
  return db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view)
   SELECT 'NTF-LEAVE-'||u.id||'-'||?,'leave-result:'||?||':'||u.id,
   u.id,?,'نتیجهٔ درخواست را در بخش مرخصی ببینید.','leave' FROM factory_users u WHERE u.is_active=1 AND
