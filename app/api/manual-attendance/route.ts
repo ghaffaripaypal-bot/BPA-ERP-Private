@@ -1,6 +1,6 @@
 import {getD1} from "../../../db";
 import {requireRolePermission,requireSessionUser} from "../../../db/auth";
-import {canManageAllLeaves,resolveLeaveAccess,canAccessLeavePerson,leaveScopeFence} from "../../lib/leave-access.mjs";
+import {canManageAllLeaves,resolveLeaveAccess,canAccessLeavePerson,canWriteLeavePerson,leaveScopeFence} from "../../lib/leave-access.mjs";
 import {validSummaryDate} from "../../lib/personnel-summary.mjs";
 import {ManualAttendanceError,validateManualAttendance,attendanceSourceFence,decorateManualAttendance} from "../../lib/manual-attendance.mjs";
 
@@ -38,7 +38,7 @@ export async function POST(request:Request){try{
  const access=await resolveLeaveAccess(db,user,true);
  if(action==='request'){
   const row=validateManualAttendance(p);
-  if(!access.canEdit||!canAccessLeavePerson(access,row.personnelId))throw new ManualAttendanceError('مجوز درخواست تردد این پرسنل را ندارید.',403);
+  if(!access.canEdit||!canWriteLeavePerson(access,row.personnelId))throw new ManualAttendanceError('مجوز درخواست تردد این پرسنل را ندارید.',403);
   const person=await db.prepare('SELECT id,full_name AS fullName FROM personnel WHERE id=?').bind(row.personnelId).first<{id:string;fullName:string}>();if(!person)throw new ManualAttendanceError('پرسنل پیدا نشد.',404);
   const source=row.kind==='device-correction'?await db.prepare('SELECT * FROM attendance_records WHERE id=? AND personnel_id=? AND work_date=?').bind(row.sourceId,row.personnelId,row.workDate).first<Record<string,unknown>>():null;
   if(row.kind==='device-correction'&&(!source||p.sourceRevision!==JSON.stringify(source)))throw new ManualAttendanceError('اصل تردد تغییر کرده؛ فهرست را تازه کنید.',409);
