@@ -38,3 +38,10 @@ html[data-bpa-theme=dark] .dr-reminder{background:#273b45;color:var(--ink);borde
 @media print{.dr-threshold-controls,.dr-report-filters,.dr-performance .no-print{display:none!important}.dr-performance{display:block}.dr-performance>.dr-card{margin:12px 0;break-inside:avoid}.dr-overall-trend svg{max-height:220px}.dr-sparkline{width:100px}.dr-performance details{display:none}.dr-people-table{display:table;width:100%}.dr-people-table thead{display:table-header-group}.dr-people-table tbody{display:table-row-group}.dr-people-table tr{display:table-row}.dr-people-table th,.dr-people-table td{display:table-cell}.dr-people-table td:before{display:none}}
 
 .dr-performance .dr-people-table tbody tr{content-visibility:visible;contain-intrinsic-size:none}
+.dr-task-feed{border:1px solid var(--line,#e2e8f0);border-radius:12px;padding:10px 12px;background:color-mix(in srgb,var(--accent,#2563eb) 5%,transparent);display:grid;gap:8px}
+.dr-task-feed-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px}
+.dr-task-feed ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.dr-task-feed li{display:grid;grid-template-columns:1fr auto;gap:2px 8px;font-size:13px}
+.dr-task-feed li p{grid-column:1/-1;margin:0;color:var(--muted,#475569);white-space:pre-wrap}
+.dr-task-feed-title{font-weight:700}
+.dr-task-feed time{color:var(--muted,#64748b);font-size:12px}

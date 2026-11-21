@@ -3,7 +3,8 @@ import {formatNotificationDateTime,sortNotificationsNewestFirst} from '../lib/no
 import {readWorkbenchCache,writeWorkbenchCache} from '../lib/workbench-return-cache.mjs';
 import {requestJson} from '../lib/bounded-json-request.mjs';
 import {readableError} from "../lib/ui-feedback.mjs";
-import {useCallback,useEffect,useRef,useState,type ReactNode} from 'react';
+import {Suspense,lazy,useCallback,useEffect,useRef,useState,type ReactNode} from 'react';
+const HomeTasks=lazy(()=>import('./HomeTasks'));
 import {workbenchShortcuts,workbenchStatusLabels,workbenchDisplayDate,workbenchFocus,workbenchOrderedTasks,workbenchSelectedGroup} from '../lib/workbench-navigation.mjs';
 import '../workbench.css';
 
@@ -16,11 +17,11 @@ function HomeMark({tone}:{tone:string}){const common={width:16,height:16,viewBox
 type MetricDetail={metric:string;rows:{id:string;date:string;label:string;value:number}[];total:number;nextOffset:number|null};
 type Data={userId:string;range:{mode:string;today:string;start:string;end:string};groups:Group[];totalTasks:number;metrics:Metric[];generatedAt:string;filter?:string;page:{group:string;offset:number;nextOffset:number|null}|null};
 type Notice={id:string;title:string;detail:string;targetView:string;isRead:number|boolean;createdAt:string;targetRecordId?:string};
-type Props={user:{id:string;displayName:string;roleTitle:string};allowedViews:Set<string>;notices:Notice[];onNavigate:(view:string,section?:string)=>void;onTask:(task:WorkbenchTask)=>void;onNotice:(notice:Notice)=>void|Promise<void>;onReadAll?:()=>void|Promise<void>;onViewAll?:()=>void;directory?:ReactNode;managerial?:boolean};
+type Props={user:{id:string;displayName:string;roleTitle:string};allowedViews:Set<string>;notices:Notice[];onNavigate:(view:string,section?:string)=>void;onTask:(task:WorkbenchTask)=>void;onNotice:(notice:Notice)=>void|Promise<void>;onReadAll?:()=>void|Promise<void>;onViewAll?:()=>void;directory?:ReactNode;managerial?:boolean;onOpenTask?:(taskId:string)=>void;onOpenAssistant?:()=>void};
 const number=(value:number)=>value.toLocaleString('fa-IR',{maximumFractionDigits:1});
 const displayDate=workbenchDisplayDate;
 
-export function RoleWorkbench({user,allowedViews,notices,onNavigate,onTask,onNotice,onReadAll,onViewAll,directory,managerial=false}:Props) {
+export function RoleWorkbench({user,allowedViews,notices,onNavigate,onTask,onNotice,onReadAll,onViewAll,directory,managerial=false,onOpenTask,onOpenAssistant}:Props) {
   const scope=JSON.stringify([user,[...allowedViews].sort()]);
   const [dataOwner,setDataOwner]=useState(scope);
   const [metricsOwner,setMetricsOwner]=useState(scope);
@@ -136,6 +137,7 @@ export function RoleWorkbench({user,allowedViews,notices,onNavigate,onTask,onNot
     <div className="role-home-grid">
       <section className="panel role-home-tasks" aria-labelledby="workbench-tasks-title" aria-busy={loading}>
         <div className="role-home-panel-head"><div><p className="eyebrow">{focus&&focus.actions.length>0?'صف کامل، جدا از کارت‌های بالا':'منتظر اقدام شما'}</p><h2 id="workbench-tasks-title">کارهای باز <span className="role-home-count">{pending===null?'در حال دریافت…':number(pending)}</span></h2></div><small>{focus&&focus.actions.length>0?'این فهرست همهٔ کارهای باز است، نه فقط کارت‌های بالا. ':''}خواندن اعلان، کار را نمی‌بندد.</small></div>
+        {allowedViews.has('tasks')&&onOpenTask&&<Suspense fallback={null}><HomeTasks onOpenTask={onOpenTask} onOpenTasks={()=>onNavigate('tasks')} onOpenAssistant={()=>onOpenAssistant?.()}/></Suspense>}
         {taskFilter!=='all'&&<p>فیلتر مهلت: {taskFilter==='overdue'?'مهلت گذشته':'مهلت امروز'} <button type="button" onClick={()=>setTaskFilter('all')}>نمایش همهٔ کارها</button></p>}
         {current&&current.groups.some(group=>group.total>0)&&<div className="role-home-filters" role="group" aria-label="فیلتر کارهای باز"><button type="button" aria-pressed={!activeGroup} onClick={()=>setSelectedGroup('')}>همه <span>{number(current.totalTasks)}</span></button>{current.groups.filter(group=>group.total>0).map(group=><button type="button" key={group.id} aria-pressed={activeGroup===group.id} onClick={()=>setSelectedGroup(group.id)}>{group.title}<span>{number(group.total)}</span></button>)}</div>}
         {!current&&loading&&<div className="role-home-skeleton" role="status" aria-label="در حال دریافت کارهای مجاز شما">{[1,2,3].map(id=><div key={id}/>)}</div>}

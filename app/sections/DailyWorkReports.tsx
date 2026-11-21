@@ -15,6 +15,8 @@ import type {ReportPerformanceData} from '../lib/report-performance.mjs';
 import {requestJson} from '../lib/bounded-json-request.mjs';
 import {createReportTabLoader} from '../lib/report-tab-loading.mjs';
 import {pushAppLocation,observeAppLocation} from '../lib/app-history.mjs';
+import {permissionAllows} from '../lib/access-policy.mjs';
+import {TaskDailyFeed} from './TaskDailyFeed';
 
 type User={id:string;displayName:string;roleTitle:string;permissions?:Array<{viewId:string;canView:number|boolean}>};
 type Report=ReportReview&{id:string;userId:string;reportDate:string;authorName:string;authorRole:string;title:string;body:string;attachments:DailyAttachment[];status:string;submittedAt:string;seenAt:string;revision:number;discussionUnreadCount?:number};
@@ -148,6 +150,7 @@ export function DailyWorkReports({user,focus,DatePicker,performanceOnly=false}:{
         <div className="dr-meta"><div><small>گزارش‌دهنده</small><b>{user.displayName}</b></div><div><small>نقش</small><b>{user.roleTitle}</b></div><div><small>تاریخ گزارش</small><b>{displayReportDate(date)}</b></div></div>
         <label className="dr-label">عنوان کوتاه <small>اختیاری</small><input name="reportTitle" value={title} maxLength={180} disabled={readOnly||busy} onChange={e=>setTitle(e.target.value)}/></label>
         <label className="dr-label">شرح گزارش <small>الزامی</small><textarea name="reportBody" value={body} maxLength={12000} disabled={readOnly||busy} onChange={e=>setBody(e.target.value)} placeholder="کارهای انجام‌شده، نتیجه و موضوعاتی که نیاز به پیگیری دارند…"/></label>
+        {permissionAllows(user,'dashboard:tasks')&&<TaskDailyFeed date={date} onInsert={readOnly?undefined:text=>setBody(current=>current.trim()?`${current.trimEnd()}\n${text}`:text)}/>}
         <p className="dr-hint">{num(body.length)} از ۱۲٬۰۰۰ نویسه · متن آزاد؛ آمار تولید و QC در فرم‌های تخصصی ثبت می‌شوند.</p>
         <div className="dr-label">پیوست گزارش <small>اختیاری · تا ۱۰ فایل</small></div>
         {!readOnly&&<label className="dr-upload"><span><b>{uploading?'در حال بارگذاری…':'عکس یا فایل مرتبط را اضافه کن'}</b><small>حداکثر ۵۰ مگابایت برای هر فایل</small></span><span className="dr-file-button">انتخاب فایل</span><input type="file" multiple disabled={busy||uploading} onChange={e=>{void upload(e.target.files);e.target.value='';}}/></label>}

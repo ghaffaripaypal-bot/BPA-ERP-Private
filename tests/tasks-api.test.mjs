@@ -276,3 +276,19 @@ test('chat send records @position mentions for the assistant inbox without faili
  const bad=await send({conversationId,body:'منشن خراب',mentions:Array.from({length:30},(_,i)=>({kind:'user',id:'x'+i}))});
  assert.equal(bad.status,200);assert.ok(db.prepare("SELECT COUNT(*) n FROM conversation_messages WHERE body='منشن خراب'").get().n===1);
 });
+
+test('home scope gives «کارهای من» counters and only the user\'s open tasks, overdue first',async()=>{
+ setup();
+ const {taskId}=await seedTask();
+ as('op');
+ const home=await get({scope:'home'});
+ assert.equal(home.status,200);
+ assert.equal(home.body.counters.open,1);
+ assert.deepEqual(home.body.tasks.map(task=>task.id),[taskId]);
+ assert.equal(home.body.totalOpen,1);
+ assert.match(home.body.today,/^\d{4}-\d{2}-\d{2}$/);
+ assert.equal((await post({action:'update-task',taskId,status:'done'})).status,200);
+ assert.equal((await get({scope:'home'})).body.tasks.length,0);
+ as('out');
+ assert.equal((await get({scope:'home'})).body.tasks.length,0);
+});

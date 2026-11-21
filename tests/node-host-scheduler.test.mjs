@@ -40,3 +40,22 @@ test('manager deadline summary becomes due at 20:01 Tehran and precedes optional
  const jobs=s.due(Date.parse('2026-10-19T16:31:00Z'));assert.ok(jobs.some(j=>j.kind==='report-deadline'));
  assert.ok(jobs.findIndex(j=>j.kind==='report-deadline')<jobs.findIndex(j=>j.kind==='push'));
 });
+
+test('task escalations run hourly during Tehran working hours only when the bundle provides them',{skip:!DurableScheduler&&'Install deployment/node-host dependencies'},async()=>{
+ const scheduler=Object.create(DurableScheduler.prototype);scheduler.handlers={};
+ assert.equal(scheduler.due(Date.parse('2026-11-22T08:00:00Z')).some(job=>job.kind==='task-escalation'),false);
+ scheduler.handlers['task-escalation']=()=>{};
+ const job=at=>scheduler.due(Date.parse(at)).find(job=>job.kind==='task-escalation');
+ assert.equal(job('2026-11-22T03:29:00Z'),undefined);
+ assert.equal(job('2026-11-22T03:30:00Z')?.id,'task-escalation:2026-11-22T03');
+ assert.equal(job('2026-11-22T08:00:00Z').id,job('2026-11-22T08:59:59Z').id);
+ assert.equal(job('2026-11-22T17:00:00Z'),undefined);
+ const {productionJobHandlers}=await import('../deployment/node-host/jobs.mjs');
+ const calls=[],barrier={run:fn=>fn()};
+ const base={db:{},bucket:{},barrier,data:'.',store:{},encryptionKey:'k'};
+ assert.equal('task-escalation' in productionJobHandlers({...base,applicationJobs:{}}),false);
+ const handlers=productionJobHandlers({...base,applicationJobs:{runTaskEscalations:db=>{calls.push(db);return {escalated:0};}}});
+ await handlers['task-escalation']();assert.equal(calls.length,1);
+ const bundle=(await import('node:fs')).readFileSync(new URL('../scripts/lib/liara-application-bundles.mjs',import.meta.url),'utf8');
+ assert.match(bundle,/import \{runTaskEscalations\} from '\.\/db\/task-escalations\.ts'/);
+});

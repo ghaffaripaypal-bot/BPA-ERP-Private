@@ -12,6 +12,7 @@ export function productionJobHandlers({db,bucket,barrier,data,store,encryptionKe
   'report-reminder':()=>barrier.run(()=>applicationJobs.runDailyReportReminders(db)),
   'report-deadline':()=>barrier.run(()=>applicationJobs.runDailyReportDeadlines(db)),
   'purchase-review-reminder':()=>barrier.run(()=>applicationJobs.runPurchaseReviewReminders(db)),
+  ...(applicationJobs.runTaskEscalations?{'task-escalation':()=>barrier.run(()=>applicationJobs.runTaskEscalations(db))}:{}),
   'daily-backup':async()=>{
    const tracking=applicationJobs.fullBackupJobs;
    if(!tracking)throw Error('FULL_BACKUP_TRACKING_REQUIRED');

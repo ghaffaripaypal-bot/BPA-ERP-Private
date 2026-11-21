@@ -198,3 +198,10 @@
 .mcard.reminder.overdue,.mcard.reminder.escalation{border-inline-start:4px solid var(--danger)}
 .mcard.reminder.due{border-inline-start:4px solid var(--blue)}
 @media(max-width:760px){.chat-minimal .backpill{top:72px}.chat-assistant-cards{padding:12px}.chat-minimal .chat-assistant-head{flex-wrap:wrap}}
+.role-home-tasks-block{display:grid;gap:10px;margin-bottom:14px}
+.role-home-tasks-block .nt-strip{grid-template-columns:repeat(4,minmax(0,1fr))}
+.role-home-tasks-block .nt-strip>button{min-height:64px;padding:10px 12px}
+.role-home-tasks-block .nt-strip>button b{font-size:22px}
+.role-home-tasks-block .nt-strip i{font-weight:900;font-size:16px}
+.role-home-tasks-title{margin:4px 0 0;font-size:14px;display:flex;align-items:center;gap:8px}
+@media(max-width:1100px){.role-home-tasks-block .nt-strip{grid-template-columns:1fr 1fr}}

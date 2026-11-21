@@ -871,7 +871,7 @@ const auditSection = (view: View, section?: string) => {
 };
 
 
-function Dashboard({user,allowedViews,onNavigate,onTask,onNotice,onReadAll,onViewAll,notices,onOpenManagerReports}: {
+function Dashboard({user,allowedViews,onNavigate,onTask,onNotice,onReadAll,onViewAll,notices,onOpenManagerReports,onOpenTask,onOpenAssistant}: {
   user: FactoryUser; allowedViews:Set<View>;
   onNavigate:(view:View,section?:string)=>void;
   onTask:(task:WorkbenchTask)=>void;
@@ -880,9 +880,10 @@ function Dashboard({user,allowedViews,onNavigate,onTask,onNotice,onReadAll,onVie
   onViewAll:()=>void;
   notices:UserNotification[];
   onOpenManagerReports:(location:ManagerOverviewLocation)=>void;
+  onOpenTask?:(taskId:string)=>void; onOpenAssistant?:()=>void;
 }) {
   const managerial=allowedViews.has("reports")&&canReadScopedKpis(user);
-  return <div className="role-workbench">{managerial&&<ManagerOverview user={user} allowedViews={allowedViews} home onOpenReports={onOpenManagerReports}/>}<DailyReportReminder userId={user.id} onOpen={()=>onNavigate('daily-reports')}/><RoleWorkbench key={user.id} managerial={managerial} user={user} allowedViews={allowedViews}
+  return <div className="role-workbench">{managerial&&<ManagerOverview user={user} allowedViews={allowedViews} home onOpenReports={onOpenManagerReports}/>}<DailyReportReminder userId={user.id} onOpen={()=>onNavigate('daily-reports')}/><RoleWorkbench key={user.id} managerial={managerial} user={user} allowedViews={allowedViews} onOpenTask={onOpenTask} onOpenAssistant={onOpenAssistant}
     notices={notices} onNavigate={(target,section)=>onNavigate(target as View,section)} onTask={onTask}
     onNotice={notice=>{const original=notices.find(row=>row.id===notice.id);return original?onNotice(original):Promise.reject(new Error('اعلان در دسترس نیست.'));}} onReadAll={onReadAll} onViewAll={onViewAll}
     directory={isQaOwner(user)?<AuditRouteDirectory allowedViews={allowedViews} onNavigate={onNavigate}/>:undefined}/></div>;
@@ -3137,7 +3138,9 @@ export default function Home() {
         onOpenManagerReports={async next=>{if(await navigateTo("reports",false)){replaceAppLocation({},"",managerOverviewUrl(next));setManagerReport(true);}}}
         onNavigate={(target,section)=>{void navigateTo(target,true,section);}}
         onTask={task=>{void openWorkbenchTask(task);}}
-        onNotice={markNotification} onReadAll={markAllNotifications} onViewAll={()=>setInboxOpen(true)} />
+        onNotice={markNotification} onReadAll={markAllNotifications} onViewAll={()=>setInboxOpen(true)}
+        onOpenTask={taskId=>{setTaskFocus(current=>({taskId,token:current.token+1}));void navigateTo("tasks");}}
+        onOpenAssistant={()=>{setChatNotificationFocus(current=>({id:"assistant",token:current.token+1}));void navigateTo("chat");}} />
     ),
     chat: (
       <Suspense

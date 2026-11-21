@@ -35,6 +35,14 @@ export async function GET(request: Request) {
     const query = new URL(request.url).searchParams;
     const scope = query.get("scope") || "overview";
     if (scope === "counters") return Response.json({ counters: await taskCounters(db, context) });
+    if (scope === "home") {
+      // «کارهای من» on the dashboard: counters plus the few open tasks that need the user first.
+      const [counters, tasks] = await Promise.all([taskCounters(db, context), listTasks(db, context, { scope: "mine" })]);
+      type Row = { status: string; mine: boolean; isOverdue: boolean; dueToday: boolean; dueDate: string };
+      const open = (tasks as Row[]).filter((task) => task.status !== "done" && task.mine)
+        .sort((a, b) => Number(b.isOverdue) - Number(a.isOverdue) || Number(b.dueToday) - Number(a.dueToday) || (a.dueDate || "9999").localeCompare(b.dueDate || "9999"));
+      return Response.json({ counters, tasks: open.slice(0, 6), totalOpen: open.length, today: tehranDay() });
+    }
     if (scope === "directory") return Response.json(await directory(db));
     if (scope === "inbox") return Response.json(await inbox(db, context, { unseenOnly: query.get("unseen") === "1" }));
     if (scope === "task") return Response.json(await taskDetail(db, context, query.get("taskId") || ""));
