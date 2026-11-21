@@ -345,6 +345,7 @@ export const navItems: { id: View; label: string; icon: string; group: NavGroup 
     icon: "⌂",
     group: "داشبورد",
   },
+  { id: "tasks", label: "وظایف و پروژه‌ها", icon: "☑", group: "داشبورد" },
   { id: "chat", label: "گفت‌وگوی سازمانی", icon: "◌", group: "گفت‌وگو" },
   { id: "daily-reports", label: "گزارش کار روزانه", icon: "▤", group: "داشبورد" },
   {
@@ -602,6 +603,7 @@ export function userVisibleViews(user: FactoryUser): Set<View> {
     );
     views.add("dashboard");
     views.add("profile");
+    if(permissionAllows(user,"dashboard:tasks"))views.add("tasks");
     if(views.has("inventory-counts") && permissionAllows(user,"inventory-counts","approve"))views.add("inventory-adjustments");
     if(permissionAllows(user,"warehouse:injection"))views.add("injection-materials");
     if(views.has("leave")||views.has("payroll"))views.add("org-chart");

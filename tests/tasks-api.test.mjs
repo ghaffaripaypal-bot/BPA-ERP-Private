@@ -222,3 +222,22 @@ test('project escalation settings are validated and only the owner manages them'
  assert.deepEqual(project.escalation,[{target:'supervisor',afterDays:2},{target:'factory-manager',afterDays:4}]);
  assert.equal(project.members.length,3);
 });
+
+test('task bell notifications open the exact task or conversation', async()=>{
+ const {assignmentRecordIdFromNotificationKey:target}=await import('../app/lib/notification-target.mjs');
+ const dates=await import('../app/lib/task-dates.mjs');
+ setup();as('pm');
+ const taskId=(await post({action:'create-task',title:'هدف اعلان',assigneeUserId:'u-op'})).body.result;
+ const assigned=db.prepare("SELECT dedupe_key k FROM user_notifications WHERE user_id='u-op' AND dedupe_key LIKE 'task-assigned:%'").get().k;
+ assert.equal(target(assigned,'u-op'),taskId);
+ as('op');assert.equal((await post({action:'update-task',taskId,status:'done'})).status,200);
+ const done=db.prepare("SELECT dedupe_key k FROM user_notifications WHERE user_id='u-pm' AND dedupe_key LIKE 'task-done:%'").get().k;
+ assert.equal(target(done,'u-pm'),taskId);
+ assert.equal(target(`task-mention:task-report:${taskId}:TRP-1:u-sup`,'u-sup'),taskId);
+ assert.equal(target('task-mention:chat:CNV-1:MSG-1:u-sup','u-sup'),'CNV-1');
+ assert.equal(target(`task-escalation:${taskId}:2026-11-20:1:u-sup`,'u-sup'),taskId);
+ assert.equal(dates.isoToJalali('2026-11-22'),'1405/09/01');
+ assert.equal(dates.jalaliToIso('۱۴۰۵/۰۹/۰۳'),'2026-11-24');
+ assert.equal(dates.jalaliToIso('1405/13/01'),'');
+ assert.equal(dates.dueLabel('2026-11-21','2026-11-22'),'۱ روز از مهلت گذشته');
+});

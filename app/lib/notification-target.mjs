@@ -53,6 +53,9 @@ export function assignmentRecordIdFromNotificationKey(dedupeKey,userId) {
   if(key.startsWith('chat-room:'))return key.split(':')[1]||'';
   if(key.startsWith('injection-material:'))return key.split(':')[2]||'';
   if(key.startsWith('injection:'))return key.split(':')[2]||'';
+  if(/^task-(assigned|done|escalation):/.test(key))return key.split(':')[1]||'';
+  // task-mention:<source>:<conversation for chat | task for reports>:<item>:<user>
+  if(key.startsWith('task-mention:'))return key.split(':')[2]||'';
   return '';
 }
 

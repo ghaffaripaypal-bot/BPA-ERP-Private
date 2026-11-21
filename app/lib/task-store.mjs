@@ -368,9 +368,9 @@ export async function updateTask(db,context,payload){
  if(completing)statements.push(db.prepare(`UPDATE task_reminders SET status='done',acted_at=CURRENT_TIMESTAMP WHERE task_id=? AND status<>'done'`).bind(task.id));
  if(newAssignees.length){
   for(const userId of await supervisorUserIdsForAssignee(db,{userId:next.assignee_user_id,positionId:next.assignee_position_id}))statements.push(followerStatement(db,task.id,userId,'supervisor',actor.id));
-  for(const userId of newAssignees)statements.push(notifyStatement(db,{key:`task-assigned:${task.id}:${userId}:${task.revision+1}`,userId,title:`وظیفه به شما سپرده شد: ${next.title}`,detail:`از طرف ${actor.displayName}`}));
+  for(const userId of newAssignees)statements.push(notifyStatement(db,{key:`task-assigned:${task.id}:r${task.revision+1}:${userId}`,userId,title:`وظیفه به شما سپرده شد: ${next.title}`,detail:`از طرف ${actor.displayName}`}));
  }
- if(completing&&task.created_by_user_id!==actor.id)statements.push(notifyStatement(db,{key:`task-done:${task.id}:${task.revision+1}`,userId:task.created_by_user_id,title:`انجام شد: ${next.title}`,detail:`توسط ${actor.displayName}`}));
+ if(completing&&task.created_by_user_id!==actor.id)statements.push(notifyStatement(db,{key:`task-done:${task.id}:r${task.revision+1}:${task.created_by_user_id}`,userId:task.created_by_user_id,title:`انجام شد: ${next.title}`,detail:`توسط ${actor.displayName}`}));
  const results=await db.batch(statements);
  if(!results[0]?.meta?.changes)fail(409,'این وظیفه هم‌زمان تغییر کرده است؛ صفحه را تازه کنید.','TASK_REVISION_CONFLICT');
  if(newAssignees.length||changes.includes('عنوان'))await syncTaskConversation(db,task.id,actor);
@@ -466,7 +466,7 @@ export function mentionStatements(db,{recipients,actor,source,conversationId='',
  for(const [userId,positionId] of recipients){
   statements.push(db.prepare(`INSERT OR IGNORE INTO task_mentions(id,user_id,actor_user_id,actor_name,source,conversation_id,message_id,task_id,report_id,via_position_id,excerpt)
    VALUES(?,?,?,?,?,?,?,?,?,?,?)`).bind(newId('TMN'),userId,actor.id,actor.displayName,source,conversationId,messageId,taskId,reportId,positionId,String(excerpt).slice(0,300)));
-  statements.push(notifyStatement(db,{key:`task-mention:${source}:${messageId||reportId}:${userId}`,userId,title:`${actor.displayName} شما را منشن کرد`,detail:title||String(excerpt).slice(0,120),view:source==='chat'?'chat':'tasks'}));
+  statements.push(notifyStatement(db,{key:`task-mention:${source}:${source==='chat'?conversationId:taskId}:${messageId||reportId}:${userId}`,userId,title:`${actor.displayName} شما را منشن کرد`,detail:title||String(excerpt).slice(0,120),view:source==='chat'?'chat':'tasks'}));
  }
  return statements;
 }

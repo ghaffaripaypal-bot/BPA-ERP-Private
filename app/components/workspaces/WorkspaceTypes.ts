@@ -24,6 +24,7 @@ import type {
 export type View =
   | "dashboard"
   | "daily-reports"
+  | "tasks"
   | "chat"
   | "ppc"
   | "module"

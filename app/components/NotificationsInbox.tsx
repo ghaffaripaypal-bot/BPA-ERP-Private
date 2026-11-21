@@ -5,7 +5,7 @@ import type {NotificationNotice} from './NotificationCenter';
 import {parseReportDate} from '../lib/daily-work-report.mjs';
 import './notifications-inbox.css';
 
-const modules:Record<string,string>={purchase:'خرید','cleanroom-requests':'کلین‌روم',plan:'برنامهٔ ماهانه','work-orders':'دستور تولید','daily-reports':'گزارش روزانه',transfer:'حوالهٔ انبار','injection-plan':'برنامهٔ تزریق','injection-materials':'مواد تزریق',nonconformities:'عدم انطباق',chat:'گفتگو',dashboard:'سامانه'};
+const modules:Record<string,string>={purchase:'خرید','cleanroom-requests':'کلین‌روم',plan:'برنامهٔ ماهانه','work-orders':'دستور تولید','daily-reports':'گزارش روزانه',transfer:'حوالهٔ انبار','injection-plan':'برنامهٔ تزریق','injection-materials':'مواد تزریق',nonconformities:'عدم انطباق',chat:'گفتگو',tasks:'وظایف',dashboard:'سامانه'};
 type Props={notices:NotificationNotice[];onRead:(notice:NotificationNotice)=>void|Promise<void>;onReadAll:()=>void|Promise<void>;DatePicker?:ComponentType<{label:string;value:string;onChange:(value:string)=>void;allowTextInput?:boolean}>};
 export function NotificationsInbox({notices,onRead,onReadAll,DatePicker}:Props){
   const [rows,setRows]=useState<NotificationNotice[]>([]),[cursor,setCursor]=useState<string|null>(null);

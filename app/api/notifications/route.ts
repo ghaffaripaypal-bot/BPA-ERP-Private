@@ -101,7 +101,7 @@ function visibleNotificationActions(rows:Record<string,unknown>[]){
     const read=selected.isRead?selected:row.isRead?row:previous.isRead?previous:null;
     events.set(identity,{...selected,isRead:read?1:0,readAt:read?.readAt||selected.readAt});
   }
-  const modules:Record<string,string>={purchase:'خرید','cleanroom-requests':'کلین‌روم',plan:'برنامهٔ ماهانه','work-orders':'دستور تولید','daily-reports':'گزارش روزانه',transfer:'حوالهٔ انبار','injection-plan':'برنامهٔ تزریق','injection-materials':'مواد تزریق',nonconformities:'عدم انطباق',chat:'گفتگو'};
+  const modules:Record<string,string>={purchase:'خرید','cleanroom-requests':'کلین‌روم',plan:'برنامهٔ ماهانه','work-orders':'دستور تولید','daily-reports':'گزارش روزانه',transfer:'حوالهٔ انبار','injection-plan':'برنامهٔ تزریق','injection-materials':'مواد تزریق',nonconformities:'عدم انطباق',chat:'گفتگو',tasks:'وظایف'};
   return sortNotificationsNewestFirst([...events.values()].map(row=>{
     const title=typeof row.title==='string'?row.title.trim():'',detail=typeof row.detail==='string'?row.detail.trim():'';
     return {...row,title:title||`اعلان ${modules[String(row.targetView)]||'سامانه'}`,detail:detail||(row.targetRecordId?`شناسهٔ مرجع: ${row.targetRecordId}`:'متن توضیحی برای این اعلان ثبت نشده است.')};
@@ -115,7 +115,7 @@ export async function notificationList(d1: D1Database, user: Awaited<ReturnType<
     AND NOT (?='usr-milad-zamani' AND (title='بچ منتظر تأیید QC' OR dedupe_key LIKE 'daily-report-sms:%'))
     ORDER BY julianday(created_at) DESC, id DESC`).bind(user.id,user.id).all<Record<string,unknown>>();
   const access=new Map<string,Promise<boolean>>();
-  const canView=(view:string,action='view')=>{const key=view+':'+action;if(!access.has(key))access.set(key,hasRolePermission(user,view,action as 'view'|'approve'));return access.get(key)!;};
+  const canView=(view:string,action='view')=>{if(view==='tasks')view='dashboard:tasks';const key=view+':'+action;if(!access.has(key))access.set(key,hasRolePermission(user,view,action as 'view'|'approve'));return access.get(key)!;};
   const purchases = await pendingPurchases(d1,user);
   const openPurchaseKeys = new Set(purchases.map(row=>row.requestKey));
   const recoveredPurchases = purchases.flatMap(({savedId,...row})=>savedId?[]:[row]);

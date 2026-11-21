@@ -15,6 +15,8 @@ import "./design-system.css";
 import "./login.css";
 import "./reports-uiux.css";
 import './components/collection-filter-status.css';
+import "./tasks.css";
+import {useTaskNavCounters,TaskNavBadges} from './components/TaskNavBadges';
 import {SortableTable} from './components/SortableTable';
 import {createDisplayClock,observeDisplayFetch,bindDisplayClockLifecycle,displayClockLabel} from './lib/display-clock.mjs';
 import type {DisplayClock,DisplayClockSample} from './lib/display-clock.mjs';
@@ -86,6 +88,7 @@ export {JalaliDatePicker,AuditRouteDirectory} from './components/workspaces/Work
 const APP_VERSION = "0.48.0"
 const DailyWorkReports = lazy(() => import('./sections/DailyWorkReports').then(module => ({default: module.DailyWorkReports})));
 const LazyChatView = lazy(() => import("./sections/chat-view"));
+const LazyTasksView = lazy(() => import("./sections/TasksView"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
 
@@ -1749,6 +1752,7 @@ export default function Home() {
   const [managerReport,setManagerReport]=useState(false);
   const [chatSection, setChatSection] = useState<ChatMode>("direct");
   const [chatNotificationFocus,setChatNotificationFocus]=useState({id:'',token:0});
+  const [taskFocus,setTaskFocus]=useState({taskId:'',token:0});
   const [currentUser, setCurrentUser] = useState<FactoryUser | null>(null);
   const [users, setUsers] = useState<FactoryUser[]>([]);
   const [productionExecutors, setProductionExecutors] = useState<FactoryUser[]>(
@@ -2784,6 +2788,8 @@ export default function Home() {
     find();const timer=window.setTimeout(()=>{if(!completed)setWorkbenchFocusState("missing");},12000);
     return()=>{observer.disconnect();window.clearTimeout(timer);container?.querySelectorAll("[data-workbench-record].notification-target-row").forEach(row=>row.classList.remove("notification-target-row"));};
   },[loggedIn,view,workbenchFocus.id,workbenchFocus.view,workbenchFocus.token]);
+  // Sidebar badges (green open / red overdue). Declared before the early returns below.
+  const taskNavCounters = useTaskNavCounters(Boolean(loggedIn && currentUser && permissionAllows(currentUser,"dashboard:tasks")), view);
 
   if (sessionError)
     return (
@@ -3069,6 +3075,7 @@ export default function Home() {
     setNewNotification(null);setInboxOpen(false);
     if(notification.targetView==='plan'&&notification.targetRecordId)setWorkbenchFocus(current=>({view:'plan',id:notification.targetRecordId!,token:current.token+1}));
     if(notification.targetView==='chat'&&notification.targetRecordId)setChatNotificationFocus(current=>({id:notification.targetRecordId!,token:current.token+1}));
+    if(notification.targetView==='tasks'&&notification.targetRecordId)setTaskFocus(current=>({taskId:notification.targetRecordId!,token:current.token+1}));
     if(notification.targetView==='daily-reports'&&notification.targetRecordId)setWorkbenchFocus(current=>({view:'daily-reports',id:notification.targetRecordId!,token:current.token+1}));
     if(notification.targetView==='injection-plan')setInjectionSection(currentUser.id==='usr-yazdan'?'approval':'schedule');
     if(notification.targetView==='warehouse'&&String(notification.dedupeKey||notification.requestKey||'').includes('injection-material:'))setWarehouseSection('injection');
@@ -3156,6 +3163,12 @@ export default function Home() {
           initialConversationId={chatNotificationFocus.id}
           focusToken={chatNotificationFocus.token}
         />
+      </Suspense>
+    ),
+    tasks: (
+      <Suspense fallback={sectionLoading}>
+        <LazyTasksView currentUser={currentUser} focus={taskFocus.taskId?taskFocus:undefined}
+          onOpenConversation={conversationId=>{if(conversationId!=='assistant')setChatNotificationFocus(current=>({id:conversationId,token:current.token+1}));void navigateTo("chat");}} />
       </Suspense>
     ),
     ppc: (
@@ -3709,6 +3722,7 @@ export default function Home() {
                         <span aria-hidden="true">{item.icon}</span>
                         {!compactDesktop && item.label}
                         {item.id === "forms" && !isManager && <i>فرم من</i>}
+                        {item.id === "tasks" && !compactDesktop && <TaskNavBadges counters={taskNavCounters} />}
                       </a>
                     ))}
                   </div>
@@ -3836,6 +3850,7 @@ export default function Home() {
             >
               <span>{item.icon}</span>
               <span className="mobile-nav-label">{item.label}</span>
+              {item.id === "tasks" && <TaskNavBadges counters={taskNavCounters} compact />}
             </a>
           ))}
         </nav>
