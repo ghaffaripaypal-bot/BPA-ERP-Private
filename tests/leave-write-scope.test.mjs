@@ -4,6 +4,7 @@ import {readFileSync,readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import ts from 'typescript';
 import {resolveLeaveAccess,scopeLeaveResponse,payrollLeaveWriteValues,attendanceLeaveWriteValues} from '../app/lib/leave-access.mjs';
+import {backfillHrOrgDefaults} from '../app/lib/hr-org.mjs';
 
 const root=new URL('../',import.meta.url),moduleUrl=text=>'data:text/javascript;base64,'+Buffer.from(text).toString('base64');
 let db,actor,denied,beforeWrite;
@@ -33,6 +34,12 @@ async function fixture(id='employee'){
  VALUES('LEGACY-SELF','SELF','شخص خود','daily','annual','1405/07/20','1405/07/20','["1405/07/20"]','usr-milad-zamani','مدیر'),
  ('LEGACY-TEAM','PER-HR-007','عضو تیم ساختگی','daily','annual','1405/07/20','1405/07/20','["1405/07/20"]','usr-milad-zamani','مدیر')`);
  actor={id,roleTitle:'مدیر تولید',displayName:'فاطمه رستمی'};
+ db.exec(`INSERT OR IGNORE INTO factory_users(id,username,display_name,role_title,is_active) VALUES
+  ('usr-abdoli','abdoli','عبدلی','آزمون',1),
+  ('usr-karimi','karimi','کریمی','آزمون',1),
+  ('usr-azizi','azizi','عزیزی','کمک‌سرپرست تولید',1),
+  ('usr-yazdan','yazdan','یزدان','آزمون',1)`);
+ await backfillHrOrgDefaults(adapter);
 }
 const snapshot=()=>JSON.stringify(['personnel_leaves','personnel_leave_allocations','audit_events','user_notifications'].map(table=>db.prepare('SELECT * FROM '+table+' ORDER BY rowid').all()));
 

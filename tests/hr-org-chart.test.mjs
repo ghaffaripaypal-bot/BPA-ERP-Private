@@ -1,0 +1,216 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync,readdirSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import ts from 'typescript';
+import {backfillHrOrgDefaults,LEGACY_OVERTIME_TEAMS} from '../app/lib/hr-org.mjs';
+
+const root=new URL('../',import.meta.url),moduleUrl=text=>'data:text/javascript;base64,'+Buffer.from(text).toString('base64');
+let db,actor,denied,beforeWrite;
+const adapter={prepare(sql){let args=[];return {sql,bind(...values){args=values;return this;},async first(){return db.prepare(sql).get(...args)??null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){return {meta:{changes:db.prepare(sql).run(...args).changes}};}};},async batch(statements){
+ if(beforeWrite&&statements.some(row=>/INSERT INTO personnel_leaves|UPDATE personnel_leaves|INSERT INTO personnel_work_records|UPDATE personnel_work_records/.test(row.sql))){const hook=beforeWrite;beforeWrite=null;hook();}
+ db.exec('BEGIN');try{const results=[];for(const row of statements)results.push(/^\s*(SELECT|PRAGMA)/i.test(row.sql)?await row.all():await row.run());db.exec('COMMIT');return results;}catch(error){db.exec('ROLLBACK');throw error;}
+}};
+globalThis.__org47={adapter,get user(){return actor;},can:(view,action)=>!denied.has(view+':'+action)};
+let source=readFileSync(new URL('app/api/payroll/route.ts',root),'utf8')
+ .replace('"../../../db"',JSON.stringify(moduleUrl('export const getD1=()=>globalThis.__org47.adapter;')))
+ .replace('"../../../db/auth"',JSON.stringify(moduleUrl("export const requireSessionUser=async()=>globalThis.__org47.user;export const hasRolePermission=async(u,v,a='view')=>globalThis.__org47.can(v,a);export const requireRolePermission=async(u,v,a)=>{if(!await hasRolePermission(u,v,a))throw Error('ROLE_PERMISSION_DENIED');};")))
+ .replace('"../../../db/audit"',JSON.stringify(moduleUrl('export const writeAudit=async()=>{};')))
+ .replace('"../../../db/personnel-source.mjs"',JSON.stringify(moduleUrl('export const authoritativePersonnel=[];export const personnelAssemblyEligible=()=>false;')))
+ .replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,path)=>JSON.stringify(new URL(path,new URL('app/api/payroll/route.ts',root)).href));
+const api=await import(moduleUrl(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));
+const get=(scope='leaves')=>api.GET(new Request('http://local.invalid/api/payroll'+(scope?'?scope='+scope:'')));
+const post=(payload,scope='leaves')=>api.POST(new Request('http://local.invalid/api/payroll?scope='+scope,{method:'POST',body:JSON.stringify(payload)}));
+const leave=(personnelId,extra={})=>({action:'save-leave',personnelId,leaveType:'daily',leaveCategory:'annual',leaveDate:'1405/08/01',...extra});
+const work=(personnelId,extra={})=>({action:'save-work',personnelId,workType:'overtime',workDate:'1405/08/01',startTime:'16:00',endTime:'18:00',notes:'شرح واقعی اضافه‌کار',requestKey:crypto.randomUUID(),...extra});
+const user=(id,roleTitle='آزمون',extra={})=>({id,roleTitle,displayName:id,...extra});
+
+function schema(){
+ db?.close();db=new DatabaseSync(':memory:');denied=new Set();beforeWrite=null;
+ actor=user('usr-milad-zamani','ممیز جامع سامانه');
+ for(const file of readdirSync(new URL('drizzle/',root)).filter(file=>/^\d{4}_.+\.sql$/.test(file)).sort())db.exec(readFileSync(new URL('drizzle/'+file,root),'utf8'));
+}
+function seedPeople(){
+ db.exec(`INSERT INTO factory_users(id,username,display_name,role_title,is_active)
+  VALUES('usr-milad-zamani','owner','میلاد زمانی','مدیر کارخانه',1),
+        ('usr-abdoli','abdoli','سکینه عبدلی','آزمون',1),
+        ('usr-karimi','karimi','خاطره کریمی','آزمون',1),
+        ('usr-azizi','azizi','عزیزی','کمک‌سرپرست تولید',1),
+        ('employee','employee','کارمند','آزمون',1);
+  INSERT INTO personnel(id,personnel_no,full_name,department,job_title,is_active)
+  VALUES('PER-HR-002','102','سکینه عبدلی','اداری','سرپرست',1),
+        ('PER-HR-007','107','خاطره کریمی','اداری','سرپرست',1),
+        ('PER-HR-008','108','عضو تیم کریمی','مونتاژ','اپراتور',1),
+        ('PER-HR-011','111','زهرا منصوری','مونتاژ','اپراتور',1),
+        ('PER-HR-015','115','عضو دیگر','مونتاژ','اپراتور',1),
+        ('PER-SRC-045','145','منبع تیم','مونتاژ','اپراتور',1),
+        ('PER-PAHLAVAN','130','احسان پهلوان زاده','مونتاژ','اپراتور',1),
+        ('ASSEMBLY','201','نیروی مونتاژ','مونتاژ','مونتاژکار',1),
+        ('AZIZI','205','عزیزی','مونتاژ','اپراتور',1),
+        ('FOREIGN','999','خارج از تیم','اداری','اپراتور',1);
+  INSERT INTO daily_report_penalty_links(user_id,personnel_id,source) VALUES
+   ('usr-abdoli','PER-HR-002','test'),('usr-karimi','PER-HR-007','test'),
+   ('usr-azizi','AZIZI','test'),('employee','PER-HR-008','test'),
+   ('usr-milad-zamani','FOREIGN','test');`);
+}
+
+test('0139 migration creates grant and work-approval tables and can run twice',()=>{
+ schema();
+ assert.equal(db.prepare("SELECT name FROM sqlite_schema WHERE name='hr_register_grants'").get()?.name,'hr_register_grants');
+ assert.equal(db.prepare("SELECT name FROM sqlite_schema WHERE name='personnel_work_approvals'").get()?.name,'personnel_work_approvals');
+ const again=readFileSync(new URL('drizzle/0139_hr_org_tree.sql',root),'utf8');
+ db.exec(again);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM hr_register_grants").get().n,0);
+});
+
+test('legacy overtime team ids become overtime grants only, never a hard-coded runtime list, and leave stays own-only until granted',async()=>{
+ schema();seedPeople();
+ assert.equal('usr-abdoli' in (LEGACY_OVERTIME_TEAMS||{}),true);
+ await backfillHrOrgDefaults(adapter);
+ const grants=db.prepare('SELECT registrar_user_id AS u,personnel_id AS p,can_register_leave AS leave,can_register_overtime AS ot FROM hr_register_grants ORDER BY u,p').all();
+ const overtime=grants.filter(row=>row.ot && row.p!=='PER-PAHLAVAN');
+ assert.deepEqual(overtime.map(row=>row.u+':'+row.p).sort(),[
+  'usr-abdoli:PER-HR-007','usr-abdoli:PER-HR-011','usr-abdoli:PER-HR-015',
+  'usr-karimi:PER-HR-008','usr-karimi:PER-HR-011','usr-karimi:PER-HR-015','usr-karimi:PER-SRC-045',
+ ].sort());
+ assert.ok(overtime.every(row=>row.leave===0));
+ actor=user('usr-abdoli');denied=new Set();
+ assert.equal((await post(work('PER-HR-007'),'work')).status,200);
+ assert.equal((await post(work('FOREIGN'),'work')).status,403);
+ assert.equal((await post(leave('PER-HR-007'))).status,403);
+ assert.equal((await post(leave('PER-HR-002'))).status,200);
+ const access=readFileSync(new URL('app/lib/leave-access.mjs',root),'utf8');
+ assert.doesNotMatch(access,/directTeams/);
+ assert.doesNotMatch(access,/PER-SRC-045/);
+});
+test('a uniquely named Pahlevanzadeh is assigned Abdoli as supervisor and both may register, without hard-coding a live id',async()=>{
+ schema();seedPeople();
+ await backfillHrOrgDefaults(adapter);
+ const person=db.prepare("SELECT id FROM personnel WHERE replace(replace(full_name,'‌',''),' ','') LIKE '%پهلوانزاده%'").get();
+ assert.equal(person.id,'PER-PAHLAVAN');
+ assert.equal(db.prepare('SELECT supervisor_user_id AS id FROM personnel_leave_supervisors WHERE personnel_id=?').get(person.id)?.id,'usr-abdoli');
+ const grants=db.prepare('SELECT registrar_user_id AS u,can_register_leave AS leave,can_register_overtime AS ot FROM hr_register_grants WHERE personnel_id=? ORDER BY u').all(person.id);
+ assert.deepEqual(grants.map(row=>({u:row.u,leave:row.leave,ot:row.ot})),[{u:'usr-abdoli',leave:1,ot:1},{u:'usr-karimi',leave:1,ot:1}]);
+ assert.doesNotMatch(readFileSync(new URL('drizzle/0139_hr_org_tree.sql',root),'utf8'),/PER-PAHLAVAN/);
+ assert.doesNotMatch(readFileSync(new URL('app/lib/hr-org.mjs',root),'utf8'),/PER-PAHLAVAN/);
+});
+
+test('Pahlevanzadeh seed is a no-op when the name is ambiguous or a supervisor already exists',async()=>{
+ schema();seedPeople();
+ db.exec("INSERT INTO personnel(id,personnel_no,full_name,is_active) VALUES('PER-PAHLAVAN-2','131','علی پهلوان‌زاده',1)");
+ await backfillHrOrgDefaults(adapter);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM personnel_leave_supervisors WHERE personnel_id LIKE 'PER-PAHLAVAN%'").get().n,0);
+ db.exec("DELETE FROM personnel WHERE id='PER-PAHLAVAN-2'");
+ db.prepare('INSERT INTO personnel_leave_supervisors(personnel_id,supervisor_user_id,updated_by_user_id) VALUES(?,?,?)').run('PER-PAHLAVAN','usr-karimi','usr-milad-zamani');
+ await backfillHrOrgDefaults(adapter);
+ assert.equal(db.prepare('SELECT supervisor_user_id AS id FROM personnel_leave_supervisors WHERE personnel_id=?').get('PER-PAHLAVAN').id,'usr-karimi');
+});
+
+test('leave registered by the assigned supervisor skips to the manager and that supervisor cannot finalize it',async()=>{
+ schema();seedPeople();
+ await backfillHrOrgDefaults(adapter);
+ actor=user('usr-abdoli');
+ const created=await post(leave('PER-PAHLAVAN'));
+ assert.equal(created.status,200,await created.clone().text());
+ const row=(await created.json()).leaves.find(item=>item.personnelId==='PER-PAHLAVAN'&&item.leaveDate==='1405/08/01');
+ assert.equal(row.status,'pending_manager');
+ assert.equal((await post({action:'approve-leave',id:row.id,expectedRevision:row.revision})).status,403);
+ actor=user('usr-milad-zamani','مدیر کارخانه',{permissions:[{viewId:'leave',canView:1,canApprove:1},{viewId:'factory-manager',canView:1}]});
+ const approved=await post({action:'approve-leave',id:row.id,expectedRevision:row.revision});
+ assert.equal(approved.status,200,await approved.clone().text());
+ assert.equal((await approved.json()).leaves.find(item=>item.id===row.id).status,'registered');
+});
+
+test('a register-only teammate sends leave to the supervisor first, then the manager',async()=>{
+ schema();seedPeople();
+ await backfillHrOrgDefaults(adapter);
+ actor=user('usr-karimi');
+ const created=await post(leave('PER-PAHLAVAN'));
+ assert.equal(created.status,200,await created.clone().text());
+ let row=(await created.json()).leaves.find(item=>item.personnelId==='PER-PAHLAVAN'&&item.leaveDate==='1405/08/01');
+ assert.equal(row.status,'pending_supervisor');
+ actor=user('usr-abdoli');
+ const mid=await post({action:'approve-leave',id:row.id,expectedRevision:row.revision});
+ assert.equal(mid.status,200,await mid.clone().text());
+ row=(await mid.json()).leaves.find(item=>item.id===row.id);
+ assert.equal(row.status,'pending_manager');
+ actor=user('usr-milad-zamani','مدیر کارخانه',{permissions:[{viewId:'leave',canView:1,canApprove:1},{viewId:'factory-manager',canView:1}]});
+ const done=await post({action:'approve-leave',id:row.id,expectedRevision:row.revision});
+ assert.equal(done.status,200,await done.clone().text());
+ assert.equal((await done.json()).leaves.find(item=>item.id===row.id).status,'registered');
+});
+test('overtime follows the same two-stage path and mission stays immediately registered',async()=>{
+ schema();seedPeople();
+ await backfillHrOrgDefaults(adapter);
+ actor=user('usr-karimi');
+ const waiting=await post(work('PER-PAHLAVAN'),'work');
+ assert.equal(waiting.status,200,await waiting.clone().text());
+ let row=(await waiting.json()).rows.find(item=>item.personnelId==='PER-PAHLAVAN');
+ assert.equal(row.status,'pending_supervisor');
+ actor=user('usr-abdoli');
+ const mid=await post({action:'approve-work',id:row.id,expectedRevision:row.revision},'work');
+ assert.equal(mid.status,200,await mid.clone().text());
+ row=(await mid.json()).rows.find(item=>item.id===row.id);
+ assert.equal(row.status,'pending_manager');
+ actor=user('usr-milad-zamani','مدیر کارخانه',{permissions:[{viewId:'leave',canView:1,canApprove:1,canRecord:1},{viewId:'factory-manager',canView:1}]});
+ const done=await post({action:'approve-work',id:row.id,expectedRevision:row.revision},'work');
+ assert.equal(done.status,200,await done.clone().text());
+ assert.equal((await done.json()).rows.find(item=>item.id===row.id).status,'registered');
+ actor=user('usr-abdoli');
+ const skipped=await post(work('PER-PAHLAVAN'),'work');
+ assert.equal(skipped.status,200,await skipped.clone().text());
+ assert.equal((await skipped.json()).rows.find(item=>item.personnelId==='PER-PAHLAVAN'&&item.status==='pending_manager').status,'pending_manager');
+ actor=user('usr-azizi');
+ const mission=await post({...work('ASSEMBLY'),workType:'mission'},'work');
+ assert.equal(mission.status,200,await mission.clone().text());
+ assert.equal((await mission.json()).rows.find(item=>item.personnelId==='ASSEMBLY').status,'registered');
+});
+
+test('absence still registers immediately without a supervisor',async()=>{
+ schema();seedPeople();
+ actor=user('usr-abdoli');
+ const response=await post(leave('PER-HR-002',{leaveCategory:'absence'}));
+ assert.equal(response.status,200,await response.clone().text());
+ assert.equal((await response.json()).leaves.find(item=>item.personnelId==='PER-HR-002'&&item.leaveCategory==='absence').status,'registered');
+});
+
+test('Azizi can still register workforce leave without an org grant',async()=>{
+ schema();seedPeople();
+ actor=user('usr-azizi');
+ const response=await post(leave('ASSEMBLY'));
+ assert.equal(response.status,200,await response.clone().text());
+});
+
+test('managers can move a person, change the supervisor, and set who may register, and the tree API exposes the result',async()=>{
+ schema();seedPeople();
+ await backfillHrOrgDefaults(adapter);
+ actor=user('usr-milad-zamani','مدیر کارخانه');
+ const tree=await(await get('org-chart')).json();
+ assert.equal(tree.permissions.canEdit,true);
+ const pahlavan=tree.people.find(row=>row.fullName.includes('پهلوان'));
+ assert.equal(pahlavan.supervisorUserId,'usr-abdoli');
+ const moved=await post({action:'save-org-node',personnelId:pahlavan.id,supervisorUserId:'usr-karimi',expectedSupervisorUserId:'usr-abdoli',grants:[
+  {registrarUserId:'usr-karimi',canRegisterLeave:true,canRegisterOvertime:true},
+  {registrarUserId:'usr-abdoli',canRegisterLeave:true,canRegisterOvertime:false},
+ ]},'org-chart');
+ assert.equal(moved.status,200,await moved.clone().text());
+ const after=await(await get('org-chart')).json();
+ const row=after.people.find(item=>item.id===pahlavan.id);
+ assert.equal(row.supervisorUserId,'usr-karimi');
+ assert.deepEqual(row.grants.map(item=>({u:item.registrarUserId,leave:Number(item.canRegisterLeave),ot:Number(item.canRegisterOvertime)})).sort((a,b)=>a.u.localeCompare(b.u)),[
+  {u:'usr-abdoli',leave:1,ot:0},{u:'usr-karimi',leave:1,ot:1},
+ ]);
+ actor=user('usr-abdoli');
+ assert.equal((await post(work('PER-PAHLAVAN'),'work')).status,403);
+ assert.equal((await post(leave('PER-PAHLAVAN'))).status,200);
+});
+
+test('a supervisor cannot be assigned to themselves and stale tree writes conflict',async()=>{
+ schema();seedPeople();
+ await backfillHrOrgDefaults(adapter);
+ actor=user('usr-milad-zamani','مدیر کارخانه');
+ assert.equal((await post({action:'save-org-node',personnelId:'PER-HR-002',supervisorUserId:'usr-abdoli',expectedSupervisorUserId:'',grants:[]},'org-chart')).status,400);
+ const first=await post({action:'save-org-node',personnelId:'FOREIGN',supervisorUserId:'usr-abdoli',expectedSupervisorUserId:'',grants:[]},'org-chart');
+ assert.equal(first.status,200,await first.clone().text());
+ assert.equal((await post({action:'save-org-node',personnelId:'FOREIGN',supervisorUserId:'usr-karimi',expectedSupervisorUserId:'',grants:[]},'org-chart')).status,409);
+});

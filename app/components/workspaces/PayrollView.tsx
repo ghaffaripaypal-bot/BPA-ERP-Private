@@ -491,6 +491,7 @@ export function PayrollView({
       setLeaveEndDate(todayJalali);
       if(summary?.warning)setMessage(summary.warning);
       else if(summary?.status==="pending_supervisor")setMessage("درخواست برای تأیید سرپرست ثبت شد.");
+      else if(summary?.status==="pending_manager")setMessage("چون ثبت‌کننده سرپرست این فرد است، درخواست مستقیم برای تأیید مدیر ارسال شد.");
     } catch (saveError) {
       setError(
         saveError instanceof Error ? saveError.message : "مرخصی ذخیره نشد.",
@@ -1350,23 +1351,7 @@ export function PayrollView({
       {tab === "summary" && <PersonnelSummary personnel={personnel} DatePicker={JalaliDatePicker} onChanged={load}/>}
       {(tab === "leaves" || tab === "absences") && (
         <div className="personnel-workspace">
-          {tab==="leaves"&&supervisors&&<details className="panel">
-            <summary>تعیین سرپرست مستقیم مرخصی</summary>
-            <DraftForm draftId="payroll-leave-supervisor" className="warehouse-form" onSubmit={saveSupervisor}>
-              <div className="fields">
-                <label>پرسنل<select required value={supervisorPerson} onChange={event=>{
-                  const id=event.target.value;setSupervisorPerson(id);
-                  setSupervisorAccount(supervisors.assigned.find(row=>row.personnelId===id)?.supervisorUserId||"");
-                }}><option value="">انتخاب پرسنل</option>{supervisorPersonnel.map(person=><option key={person.id} value={person.id}>{person.fullName} · {person.personnelNo}</option>)}</select></label>
-                <label>حساب سرپرست<select value={supervisorAccount} onChange={event=>setSupervisorAccount(event.target.value)}>
-                  <option value="">بدون سرپرست</option>
-                  {supervisorAccount&&!supervisors.accounts.some(account=>account.id===supervisorAccount)&&<option value={supervisorAccount} disabled>سرپرست غیرفعال</option>}
-                  {supervisors.accounts.map(account=><option key={account.id} value={account.id}>{account.name} · {account.role}</option>)}
-                </select></label>
-              </div>
-              <button type="submit" className="primary" disabled={saving||!supervisorPerson}>ذخیرهٔ سرپرست</button>
-            </DraftForm>
-          </details>}
+          {tab==="leaves"&&<p className="form-hint">سرپرست مستقیم، جابه‌جایی افراد در درخت و تعیین کسانی که می‌توانند برای هر فرد مرخصی یا اضافه‌کاری ثبت کنند در <a href="/?view=org-chart">چارت سازمانی و سرپرستان</a> ویرایش می‌شود. اگر ثبت‌کننده همان سرپرست باشد، درخواست مستقیم به مدیر می‌رود.</p>}
           {tab==="leaves"&&<LeaveEntitlement key={leavePersonnel.map(person=>person.id).join('|')} personnel={leavePersonnel} canManage={canManageLeaveEntitlements} embedded initialBalances={leaveBalances} onSaved={()=>void load()}/>}
           <DraftForm draftId={`payroll-leave:${tab}:${selectedLeave?.id||'new'}`} id="payroll-leave-form" key={`${tab}-${selectedLeave?.id||"new"}`} className="panel warehouse-form" onSubmit={saveLeave}>
             <fieldset disabled={saving || !(selectedLeave?permissions.canEditLeaves:permissions.canCreateLeaves)}><legend>{selectedLeave?"ویرایش سابقه":tab==="absences"?"غیبت":"مرخصی"}</legend>

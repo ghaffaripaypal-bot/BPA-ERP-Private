@@ -13,8 +13,8 @@ export async function leaveSupervisors(db){
  return {assigned:assigned.results,accounts:accounts.results};
 }
 
-const notSubject=(userSql,personSql)=>`NOT EXISTS(SELECT 1 FROM daily_report_penalty_links li WHERE li.user_id=${userSql} AND li.personnel_id=${personSql})`;
-const validSupervisor=`EXISTS(SELECT 1 FROM factory_users u WHERE u.id=s.supervisor_user_id AND u.is_active=1)
+export const notSubject=(userSql,personSql)=>`NOT EXISTS(SELECT 1 FROM daily_report_penalty_links li WHERE li.user_id=${userSql} AND li.personnel_id=${personSql})`;
+export const validSupervisor=`EXISTS(SELECT 1 FROM factory_users u WHERE u.id=s.supervisor_user_id AND u.is_active=1)
  AND ${notSubject('s.supervisor_user_id','s.personnel_id')}`;
 
 export async function leaveReviewContext(db,user){
@@ -55,6 +55,10 @@ export function leaveDecisionStatement(db,user,leave,reject,reason){
   .bind(user.id,reason,leave.id);
 }
 
+
+export async function isAssignedLeaveSupervisor(db,userId,personnelId){
+ return Boolean(await db.prepare(`SELECT 1 FROM personnel_leave_supervisors s WHERE s.personnel_id=? AND s.supervisor_user_id=? AND ${validSupervisor}`).bind(personnelId,userId).first());
+}
 export async function saveLeaveSupervisor(db,user,payload){
  const person=String(payload.personnelId??'').trim(),sup=String(payload.supervisorUserId??'').trim();
  const expected=String(payload.expectedSupervisorUserId??'').trim();

@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>چارت سازمانی و مسیر تأیید</title>
+  <link rel="stylesheet" href="/app/theme-tokens.css">
+  <style>
+    body{margin:0;font-family:Vazirmatn,Tahoma,sans-serif;background:var(--bg);color:var(--ink);line-height:1.7}
+    main{padding:20px;display:grid;gap:16px}
+    .tabs{display:flex;gap:8px;flex-wrap:wrap}
+    .tabs button[aria-selected="true"]{background:var(--accent);color:var(--on-accent)}
+    .panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px}
+    .tree{list-style:none;padding:0}
+    .person{min-height:44px}
+    :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+    label{display:grid;gap:4px;margin-block-end:8px}
+    #last-payload{white-space:pre-wrap}
+  </style>
+</head>
+<body>
+  <main>
+    <h1>چارت سازمانی و سرپرستان</h1>
+    <div class="tabs" role="tablist" aria-label="بخش‌های درخت و تأیید">
+      <button type="button" role="tab" id="tab-tree" aria-controls="screen-tree" aria-selected="true">چارت سازمانی</button>
+      <button type="button" role="tab" id="tab-leave" aria-controls="screen-leave" aria-selected="false">ثبت مرخصی برای تیم</button>
+      <button type="button" role="tab" id="tab-work" aria-controls="screen-work" aria-selected="false">مسیر تأیید اضافه‌کاری</button>
+    </div>
+
+    <section class="panel" id="screen-tree" role="tabpanel" aria-labelledby="tab-tree">
+      <p>جای هر فرد در درخت و مجوز ثبت از همین صفحه ویرایش می‌شود.</p>
+      <label>جست‌وجوی پرسنل در درخت<input id="tree-search" type="search" placeholder="جست‌وجوی نام یا کد پرسنلی"></label>
+      <ul class="tree" role="tree" aria-label="چارت سازمانی">
+        <li>
+          <div role="treeitem" aria-expanded="true">
+            <button type="button" class="person" data-id="PER-HR-002" data-supervisor="" data-name="سکینه عبدلی">سکینه عبدلی</button>
+            <ul role="group">
+              <li><div role="treeitem"><button type="button" class="person" data-id="PER-PAHLAVAN" data-supervisor="usr-abdoli" data-name="احسان پهلوان‌زاده" aria-current="true">احسان پهلوان‌زاده</button></div></li>
+            </ul>
+          </div>
+        </li>
+      </ul>
+      <aside>
+        <h2>ویرایش فرد</h2>
+        <p id="selected-name">احسان پهلوان‌زاده</p>
+        <label>سرپرست مستقیم
+          <select id="supervisor" aria-label="سرپرست مستقیم">
+            <option value="">بدون سرپرست</option>
+            <option value="usr-abdoli" selected>سکینه عبدلی</option>
+            <option value="usr-karimi">خاطره کریمی</option>
+          </select>
+        </label>
+        <fieldset>
+          <legend>چه کسانی می‌توانند برای این فرد ثبت کنند</legend>
+          <label><input type="checkbox" id="grant-abdoli-leave" checked> ثبت مرخصی عبدلی</label>
+          <label><input type="checkbox" id="grant-abdoli-ot" checked> ثبت اضافه‌کاری عبدلی</label>
+          <label><input type="checkbox" id="grant-karimi-leave" checked> ثبت مرخصی کریمی</label>
+          <label><input type="checkbox" id="grant-karimi-ot" checked> ثبت اضافه‌کاری کریمی</label>
+        </fieldset>
+        <button type="button" class="primary" id="save-tree">ذخیرهٔ تغییرات درخت</button>
+      </aside>
+    </section>
+
+    <section class="panel" id="screen-leave" role="tabpanel" hidden aria-labelledby="tab-leave">
+      <p class="form-hint">اگر ثبت‌کننده همان سرپرست باشد، درخواست مستقیم به مدیر می‌رود.</p>
+      <form id="team-leave">
+        <label>پرسنل
+          <select name="personnelId" aria-label="پرسنل مرخصی">
+            <option value="PER-PAHLAVAN">احسان پهلوان‌زاده</option>
+          </select>
+        </label>
+        <button type="submit">ارسال درخواست مرخصی</button>
+      </form>
+    </section>
+
+    <section class="panel" id="screen-work" role="tabpanel" hidden aria-labelledby="tab-work">
+      <table>
+        <thead><tr><th>پرسنل</th><th>وضعیت</th><th>عملیات</th></tr></thead>
+        <tbody>
+          <tr>
+            <td>احسان پهلوان‌زاده</td>
+            <td>در انتظار تأیید سرپرست</td>
+            <td>
+              <button type="button" id="approve-work">تأیید</button>
+              <button type="button" id="reject-work">رد</button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+    <pre id="last-payload">{}</pre>
+  </main>
+  <script>
+    const payload = (data) => { document.getElementById('last-payload').textContent = JSON.stringify(data); };
+    const show = (name) => {
+      for (const tab of document.querySelectorAll('[role=tab]')) {
+        const on = tab.id === 'tab-' + name;
+        tab.setAttribute('aria-selected', String(on));
+        document.getElementById(tab.getAttribute('aria-controls')).hidden = !on;
+      }
+    };
+    document.getElementById('tab-tree').onclick = () => show('tree');
+    document.getElementById('tab-leave').onclick = () => show('leave');
+    document.getElementById('tab-work').onclick = () => show('work');
+    document.querySelectorAll('.person').forEach((button) => button.addEventListener('click', () => {
+      document.querySelectorAll('.person').forEach((item) => item.removeAttribute('aria-current'));
+      button.setAttribute('aria-current', 'true');
+      document.getElementById('selected-name').textContent = button.dataset.name;
+      document.getElementById('supervisor').value = button.dataset.supervisor || '';
+    }));
+    document.getElementById('save-tree').onclick = () => payload({
+      action: 'save-org-node',
+      personnelId: document.querySelector('.person[aria-current=true]').dataset.id,
+      supervisorUserId: document.getElementById('supervisor').value,
+      grants: [
+        {registrarUserId: 'usr-abdoli', canRegisterLeave: document.getElementById('grant-abdoli-leave').checked, canRegisterOvertime: document.getElementById('grant-abdoli-ot').checked},
+        {registrarUserId: 'usr-karimi', canRegisterLeave: document.getElementById('grant-karimi-leave').checked, canRegisterOvertime: document.getElementById('grant-karimi-ot').checked},
+      ],
+    });
+    document.getElementById('team-leave').onsubmit = (event) => {
+      event.preventDefault();
+      payload({action: 'save-leave', personnelId: event.target.personnelId.value, status: 'pending_manager'});
+    };
+    document.getElementById('approve-work').onclick = () => payload({action: 'approve-work', id: 'PWORK-1'});
+    document.getElementById('reject-work').onclick = () => payload({action: 'reject-work', id: 'PWORK-1', reason: 'نقص شرح'});
+  </script>
+</body>
+</html>

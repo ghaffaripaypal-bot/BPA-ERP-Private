@@ -1,5 +1,6 @@
 import {permissionAllows} from './access-policy.mjs';
 import {leaveManageAllScope} from './jk4-access-names.mjs';
+import {grantedPersonnelIds,visibleOrgPersonnelIds} from './hr-org.mjs';
 
 // Existing account-scoped entitlement settings and correction authority.
 // Rostami's actual account ID was verified read-only against factory_users on
@@ -9,51 +10,55 @@ export const hasAllPersonnelHrScope = user => Boolean(user && permissionAllows(u
 export const canRegisterAllPersonnelHr = user => hasAllPersonnelHrScope(user)
   && permissionAllows(user,'leave','record') && permissionAllows(user,'leave','approve');
 
-// Approved direct teams, matched only by verified account and master personnel IDs.
-const directTeams = {
-  'usr-abdoli': ['PER-HR-007', 'PER-HR-011', 'PER-HR-015'],
-  'usr-karimi': ['PER-HR-008', 'PER-SRC-045', 'PER-HR-011', 'PER-HR-015'],
-};
-
 // Master classifications verified against the .66 restored copy. Clean-room
 // supervisors, QC and services are not assembly/injection workforce.
 const assemblyInjectionWorkforce = "is_active=1 AND (department IN ('مونتاژ','تزریق') OR (department='کلین روم' AND job_title IN ('مونتاژکار','تزریق کار')))";
 const hasWorkforceScope = (user, purpose) => user?.id === 'usr-azizi' && ['leave','overtime','mission'].includes(purpose);
-const hasLeaveRegistrationWorkforceScope = (user,purpose) => ['usr-azizi','usr-yazdan'].includes(user?.id) && purpose==='leave-registration';
+const hasLeaveRegistrationWorkforceScope = (user,purpose) => ['usr-azizi','usr-yazdan'].includes(user?.id) && ['leave-registration','managed-leave'].includes(purpose);
+export function registersHrImmediately(user, purpose='leave'){
+  if(canManageAllLeaves(user)||canRegisterAllPersonnelHr(user))return true;
+  if(purpose==='overtime'||purpose==='mission')return hasWorkforceScope(user,purpose);
+  return hasWorkforceScope(user,'leave')||hasLeaveRegistrationWorkforceScope(user,'leave-registration');
+}
 
 export async function resolveLeaveAccess(db, user, canEdit, purpose = 'leave') {
-  if (canManageAllLeaves(user)) return { all: true, personnelId: '', personnelIds: [], canEdit: Boolean(canEdit) };
+  if (canManageAllLeaves(user)) return { all: true, personnelId: '', personnelIds: [], leaveGrantIds: [], canEdit: Boolean(canEdit) };
   if (['managed-leave','leave-registration','overtime','mission'].includes(purpose) && hasAllPersonnelHrScope(user)) {
-    return { all: true, personnelId: '', personnelIds: [], canEdit: Boolean(canEdit && canRegisterAllPersonnelHr(user)) };
+    return { all: true, personnelId: '', personnelIds: [], leaveGrantIds: [], canEdit: Boolean(canEdit && canRegisterAllPersonnelHr(user)) };
   }
-  if (!user?.id) return { all: false, personnelId: '', personnelIds: [], canEdit: false };
+  if (!user?.id) return { all: false, personnelId: '', personnelIds: [], leaveGrantIds: [], canEdit: false };
   const rows = (await db.prepare(`SELECT p.id AS personnelId FROM daily_report_penalty_links l
     LEFT JOIN personnel p ON p.id=l.personnel_id WHERE l.user_id=?`).bind(user.id).all()).results;
   // Both directions must be unique, even if a damaged legacy table lost its constraints.
   const personnelId = rows.length === 1 ? String(rows[0].personnelId || '') : '';
   const owners = personnelId ? (await db.prepare('SELECT user_id FROM daily_report_penalty_links WHERE personnel_id=?').bind(personnelId).all()).results : [];
   const own = owners.length === 1 ? personnelId : '';
-  const team = own ? directTeams[user.id] || [] : [];
-  const conditions = team.length ? [`id IN (${team.map(() => '?').join(',')})`] : [];
+  const conditions = [];
   if (own && (hasWorkforceScope(user,purpose)||hasLeaveRegistrationWorkforceScope(user,purpose))) conditions.push(`(${assemblyInjectionWorkforce})`);
-  const existingTeam = conditions.length ? (await db.prepare(`SELECT id FROM personnel WHERE ${conditions.join(' OR ')}`).bind(...team).all()).results.map(row => String(row.id)) : [];
-  const personnelIds = own ? [...new Set([own, ...existingTeam])] : [];
-  return { all: false, personnelId: own, personnelIds, canEdit: Boolean(canEdit && own) };
+  const workforceIds = conditions.length ? (await db.prepare(`SELECT id FROM personnel WHERE ${conditions.join(' OR ')}`).all()).results.map(row => String(row.id)) : [];
+  const leaveGrantIds = own ? await grantedPersonnelIds(db,user.id,'leave') : [];
+  const overtimeGrantIds = own ? await grantedPersonnelIds(db,user.id,'overtime') : [];
+  const visibleIds = own ? await visibleOrgPersonnelIds(db,user.id) : [];
+  const extras = purpose==='overtime' ? overtimeGrantIds : purpose==='mission' ? [] : purpose==='leave-registration' ? leaveGrantIds : visibleIds;
+  const personnelIds = own ? [...new Set([own, ...workforceIds, ...extras])] : [];
+  return { all: false, personnelId: own, personnelIds, leaveGrantIds, workforceIds, canEdit: Boolean(canEdit && own) };
 }
 
 // Recheck live master membership and unique ownership in the same transaction
 // as a write, so reclassification/archive cannot authorize a stale request.
 export function leaveScopeFence(db, user, access, personnelId, purpose = 'leave') {
   if (access.all) return db.prepare('SELECT 1');
-  const ids = [access.personnelId, ...(directTeams[user.id] || [])];
-  const membership = `id IN (${ids.map(() => '?').join(',')})${hasWorkforceScope(user,purpose) ? ` OR (${assemblyInjectionWorkforce})` : ''}`;
+  const grantColumn = purpose==='overtime' ? 'can_register_overtime' : 'can_register_leave';
+  const grantSql = purpose==='mission' ? '0' : `EXISTS(SELECT 1 FROM hr_register_grants g WHERE g.registrar_user_id=? AND g.personnel_id=? AND g.${grantColumn}=1)`;
+  const workforce = hasWorkforceScope(user,purpose) ? ` OR (${assemblyInjectionWorkforce})` : '';
+  const grantBinds = purpose==='mission' ? [] : [user.id,personnelId];
   return db.prepare(`SELECT CASE WHEN
     (SELECT COUNT(*) FROM daily_report_penalty_links WHERE user_id=?)=1
     AND EXISTS(SELECT 1 FROM daily_report_penalty_links l JOIN personnel p ON p.id=l.personnel_id WHERE l.user_id=? AND l.personnel_id=?)
     AND (SELECT COUNT(*) FROM daily_report_penalty_links WHERE personnel_id=?)=1
-    AND EXISTS(SELECT 1 FROM personnel WHERE id=? AND (${membership}))
+    AND EXISTS(SELECT 1 FROM personnel WHERE id=? AND (id=?${workforce} OR ${grantSql}))
     THEN 1 ELSE json('HR_SCOPE_CONFLICT') END`)
-    .bind(user.id,user.id,access.personnelId,access.personnelId,personnelId,...ids);
+    .bind(user.id,user.id,access.personnelId,access.personnelId,personnelId,access.personnelId,...grantBinds);
 }
 
 export const canAccessLeavePerson = (access, personnelId) => Boolean(access.all || (Array.isArray(access.personnelIds) ? access.personnelIds.includes(personnelId) : access.personnelId && access.personnelId === personnelId));
@@ -61,28 +66,34 @@ export const canAccessLeavePerson = (access, personnelId) => Boolean(access.all 
 // Leave registration is narrower than team visibility and other HR operations.
 /** @param {{id?:string}} [user] */
 export function leaveRegistrationAccess(readAccess, canWrite, user = undefined) {
-  const personnelIds = readAccess.all || !readAccess.personnelId ? [] : canWrite&&hasLeaveRegistrationWorkforceScope(user,'leave-registration') ? readAccess.personnelIds : [readAccess.personnelId];
-  return {all: readAccess.all, personnelId: readAccess.personnelId, personnelIds,
+  const personnelIds = readAccess.all || !readAccess.personnelId ? [] : [...new Set([
+    readAccess.personnelId,
+    ...(canWrite ? (readAccess.leaveGrantIds||[]) : []),
+    ...(canWrite&&hasLeaveRegistrationWorkforceScope(user,'leave-registration') ? (readAccess.workforceIds||readAccess.personnelIds||[]) : []),
+  ])];
+  return {all: readAccess.all, personnelId: readAccess.personnelId, personnelIds, leaveGrantIds: readAccess.leaveGrantIds||[],
     canEdit: Boolean(canWrite && (readAccess.all || personnelIds.length))};
 }
 
 export function leaveRegistrationFence(db, user, access, personnelId, allowInactive = false) {
   const target = 'EXISTS(SELECT 1 FROM personnel WHERE id=? AND (is_active=1 OR ?=1))';
   if (access.all) return db.prepare(`SELECT CASE WHEN ${target} THEN 1 ELSE json('HR_SCOPE_CONFLICT') END`).bind(personnelId, Number(allowInactive));
+  const grant='EXISTS(SELECT 1 FROM hr_register_grants g WHERE g.registrar_user_id=? AND g.personnel_id=? AND g.can_register_leave=1)';
   if(hasLeaveRegistrationWorkforceScope(user,'leave-registration'))return db.prepare(`SELECT CASE WHEN
     (SELECT COUNT(*) FROM daily_report_penalty_links WHERE user_id=?)=1
     AND EXISTS(SELECT 1 FROM daily_report_penalty_links l JOIN personnel p ON p.id=l.personnel_id WHERE l.user_id=? AND l.personnel_id=?)
     AND (SELECT COUNT(*) FROM daily_report_penalty_links WHERE personnel_id=?)=1
-    AND EXISTS(SELECT 1 FROM personnel WHERE id=? AND ((id=? AND (is_active=1 OR ?=1)) OR (${assemblyInjectionWorkforce})))
+    AND EXISTS(SELECT 1 FROM personnel WHERE id=? AND (((id=? AND (is_active=1 OR ?=1)) OR (${assemblyInjectionWorkforce}) OR ${grant})))
     THEN 1 ELSE json('HR_SCOPE_CONFLICT') END`)
-    .bind(user.id,user.id,access.personnelId,access.personnelId,personnelId,access.personnelId,Number(allowInactive));
+    .bind(user.id,user.id,access.personnelId,access.personnelId,personnelId,access.personnelId,Number(allowInactive),user.id,personnelId);
   return db.prepare(`SELECT CASE WHEN
     (SELECT COUNT(*) FROM daily_report_penalty_links WHERE user_id=?)=1
-    AND EXISTS(SELECT 1 FROM daily_report_penalty_links WHERE user_id=? AND personnel_id=?)
+    AND EXISTS(SELECT 1 FROM daily_report_penalty_links l JOIN personnel p ON p.id=l.personnel_id WHERE l.user_id=? AND l.personnel_id=?)
     AND (SELECT COUNT(*) FROM daily_report_penalty_links WHERE personnel_id=?)=1
     AND ${target}
-    THEN 1 ELSE json('HR_SCOPE_CONFLICT') END`)
-    .bind(user.id,user.id,personnelId,personnelId,personnelId,Number(allowInactive));
+    AND (id_ok)
+    THEN 1 ELSE json('HR_SCOPE_CONFLICT') END`.replace('id_ok',`(?=? OR ${grant})`))
+    .bind(user.id,user.id,access.personnelId,access.personnelId,personnelId,Number(allowInactive),personnelId,access.personnelId,user.id,personnelId);
 }
 
 export function newHrRecordNotification(db, user, kind, id) {
