@@ -333,6 +333,13 @@ test("detail and pagination use stable IDs; malformed queries and SQL injection 
   assert.equal((await f.request("settings/roles")).status, 403);
 });
 
+test("self-issued cursors may exceed ordinary filter length but other query values stay capped", async () => {
+  const f = await fixture();
+  assert.equal((await f.request("inventory-items?cursor=" + "i".repeat(201))).status, 200);
+  assert.equal((await f.request("inventory-items?cursor=" + "i".repeat(2049))).status, 400);
+  assert.equal((await f.request("inventory-items?warehouseId=" + "w".repeat(201))).status, 400);
+});
+
 test("material needs uses explicit revision and quantity, preserves fractions, and never invents unknown consumption", async () => {
   const f = await fixture();
   const response = await f.request("material-needs?bomRevisionId=b1&targetCount=8");

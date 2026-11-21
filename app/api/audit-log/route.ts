@@ -2,7 +2,7 @@ import {reportWireRows} from '../../lib/report-time.mjs';
 import {canReadMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
 import { ensureAuditSchema } from "../../../db/audit";
 import { hasRolePermission, requireSessionUser } from "../../../db/auth";
-import {auditPageQuery} from '../../lib/management-report-filters.mjs';
+import {auditInstantSql,auditPageQuery} from '../../lib/management-report-filters.mjs';
 
 export async function GET(request: Request) {
   try {
@@ -17,7 +17,7 @@ export async function GET(request: Request) {
     // operational audit store; this read-only list only needs its summary.
     const rows=await d1.prepare(`SELECT id,area,action,entity_type AS entityType,entity_id AS entityId,summary,
       created_by_name AS createdByName,created_at AS createdAt FROM audit_events ${query.where}${scope?`${query.where?' AND':' WHERE'} ${scope}`:''}
-      ORDER BY created_at DESC,id DESC LIMIT ?`).bind(...query.args,query.size+1).all<{id:string;createdAt:string}>();
+      ORDER BY ${auditInstantSql()} DESC,id DESC LIMIT ?`).bind(...query.args,query.size+1).all<{id:string;createdAt:string}>();
     const events=rows.results.slice(0,query.size),last=events.at(-1);
     // Options obey the same confidential-entity exclusion as every page/export.
     const options=!url.searchParams.has('cursor')?await d1.prepare(`SELECT DISTINCT area,created_by_name AS user FROM audit_events ${scope?'WHERE '+scope:''} ORDER BY area,created_by_name`).bind().all<{area:string;user:string}>():null;

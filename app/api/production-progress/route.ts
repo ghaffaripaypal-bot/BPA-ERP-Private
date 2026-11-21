@@ -1,3 +1,4 @@
+import {requiredBomQty} from "../../lib/bom-quantity.mjs";
 import {canReadMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
 import {progressFilter} from '../../lib/management-report-filters.mjs';
 import {getD1} from "../../../db";
@@ -45,7 +46,7 @@ export async function GET(request:Request) {
       return {...row,remainingQty:Math.max(0,planned-produced),productionPercent:planned>0?produced/planned*100:null,
         supplyRequests:supply.results.filter(s=>s.orderId===row.id),
         components:components.results.filter(c=>c.orderId===row.id).map(c=>{
-          const per=Number(c.perProductQty),required=Number.isFinite(per)&&per>0&&planned>0?per*planned:null;
+          const required=requiredBomQty(c.perProductQty,c.unit,planned);
           return {...c,requiredQty:required,remainingQty:required==null?null:Math.max(0,required-Number(c.suppliedQty)),supplyPercent:required==null?null:Number(c.suppliedQty)/required*100};
         })};
     });

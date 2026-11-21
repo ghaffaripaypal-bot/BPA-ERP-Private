@@ -1,5 +1,6 @@
 import {listFullBackupArtifacts,findFullBackupDownload} from '../../../lib/backup-artifact-catalog.mjs';
 import {canManageMonthlyPlan} from "../../../lib/monthly-plan-policy.mjs";
+import {ensureMaintenanceResetTokenSchema} from "../../../lib/maintenance-reset-snapshot.mjs";
 import {tehranDay} from "../../../lib/daily-work-report.mjs";
 import {reportInstantIso} from "../../../lib/report-time.mjs";
 import { env } from "cloudflare:workers";
@@ -14,7 +15,8 @@ async function ensureSchema() {
   await d1.batch([
     d1.prepare(`CREATE TABLE IF NOT EXISTS maintenance_reset_tokens (
       id TEXT PRIMARY KEY NOT NULL, token_hash TEXT NOT NULL UNIQUE, requested_by_user_id TEXT NOT NULL,
-      expires_at TEXT NOT NULL, used_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      expires_at TEXT NOT NULL, used_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      snapshot_json TEXT NOT NULL DEFAULT ''
     )`),
     d1.prepare(`CREATE TABLE IF NOT EXISTS maintenance_backup_history (
       id TEXT PRIMARY KEY NOT NULL, action TEXT NOT NULL, file_name TEXT NOT NULL DEFAULT '',
@@ -25,6 +27,7 @@ async function ensureSchema() {
     )`),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_maintenance_backup_history_created ON maintenance_backup_history(created_at)"),
   ]);
+  await ensureMaintenanceResetTokenSchema(d1);
   return d1;
 }
 

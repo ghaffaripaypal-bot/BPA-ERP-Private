@@ -1,4 +1,5 @@
 import {canManageMonthlyPlan} from "../../../lib/monthly-plan-policy.mjs";
+import {ensureMaintenanceResetTokenSchema,fingerprintGrew,operationalFingerprint,parseFingerprint,serializeFingerprint} from "../../../lib/maintenance-reset-snapshot.mjs";
 import { getD1 } from "../../../../db";
 import { writeAudit } from "../../../../db/audit";
 import { hasRolePermission, requireSessionUser } from "../../../../db/auth";
@@ -17,12 +18,7 @@ const transactionTables = [
 ] as const;
 
 async function ensureSchema() {
-  const d1 = getD1();
-  await d1.prepare(`CREATE TABLE IF NOT EXISTS maintenance_reset_tokens (
-    id TEXT PRIMARY KEY NOT NULL, token_hash TEXT NOT NULL UNIQUE, requested_by_user_id TEXT NOT NULL,
-    expires_at TEXT NOT NULL, used_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  )`).run();
-  return d1;
+  return ensureMaintenanceResetTokenSchema(getD1());
 }
 
 async function digest(value: string) {
@@ -59,8 +55,9 @@ export async function GET(request: Request) {
     const results: Array<{ results: unknown[] }> = [];
     for (const table of tables) results.push(await d1.prepare(`SELECT * FROM ${table}`).all());
     const token = `${crypto.randomUUID()}${crypto.randomUUID()}`;
-    await d1.prepare(`INSERT INTO maintenance_reset_tokens (id, token_hash, requested_by_user_id, expires_at)
-      VALUES (?, ?, ?, datetime('now', '+30 minutes'))`).bind(`RST-${crypto.randomUUID()}`, await digest(token), user.id).run();
+    const fingerprint = await operationalFingerprint(d1, tables);
+    await d1.prepare(`INSERT INTO maintenance_reset_tokens (id, token_hash, requested_by_user_id, expires_at, snapshot_json)
+      VALUES (?, ?, ?, datetime('now', '+30 minutes'), ?)`).bind(`RST-${crypto.randomUUID()}`, await digest(token), user.id, serializeFingerprint(fingerprint)).run();
     const data = Object.fromEntries(tables.map((table, index) => [table, results[index].results || []]));
     return Response.json({
       backup: { system: "BPA ERP", exportedAt: new Date().toISOString(), exportedBy: user.displayName, schemaVersion: 34, data },
@@ -84,9 +81,13 @@ export async function POST(request: Request) {
     const d1 = await ensureSchema();
     const moduleReceiptSchema=await d1.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assembly_module_receipts'").first();
     if(moduleReceiptSchema&&(await d1.prepare('SELECT 1 FROM assembly_module_receipts LIMIT 1').first()||await d1.prepare('SELECT 1 FROM assembly_module_trace_pairs LIMIT 1').first()||await d1.prepare('SELECT 1 FROM assembly_module_brand_marks LIMIT 1').first()))return Response.json({error:'رسید مصرف مستقیم و ردیابی ماژول وجود دارد؛ پاک‌سازی عمومی این سوابق و موجودی مجاز نیست.'},{status:409});
-    const stored = await d1.prepare(`SELECT id FROM maintenance_reset_tokens WHERE token_hash = ? AND requested_by_user_id = ?
-      AND used_at = '' AND expires_at > CURRENT_TIMESTAMP LIMIT 1`).bind(await digest(token), user.id).first<{ id: string }>();
+    const stored = await d1.prepare(`SELECT id, snapshot_json AS snapshotJson FROM maintenance_reset_tokens WHERE token_hash = ? AND requested_by_user_id = ?
+      AND used_at = '' AND expires_at > CURRENT_TIMESTAMP LIMIT 1`).bind(await digest(token), user.id).first<{ id: string; snapshotJson?: string }>();
     if (!stored) return Response.json({ error: "مجوز پاک‌سازی منقضی یا قبلاً استفاده شده است؛ دوباره پشتیبان بگیرید." }, { status: 400 });
+    const tablesNow = await existingTables(d1);
+    const current = await operationalFingerprint(d1, tablesNow);
+    const previous = parseFingerprint(stored.snapshotJson);
+    if (!previous.length || fingerprintGrew(previous, current)) return Response.json({ error: "از زمان تهیه نسخه ایمنی، داده عملیاتی جدید ثبت شده است؛ ابتدا دوباره پشتیبان بگیرید." }, { status: 409 });
     const before = await counts(d1);
     const tables = await existingTables(d1);
     // Cancellation history and its original rows are one reset unit even if other

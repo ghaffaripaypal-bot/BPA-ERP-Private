@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   formatBomQuantity,
   parseBomQuantity,
+  requiredBomQty,
 } from "../app/lib/bom-quantity.mjs";
 
 test("parses Latin and Persian BOM quantities with decimals and fractions", () => {
@@ -46,4 +47,12 @@ test("handles empty and zero values explicitly", () => {
   const zeroDenominator = parseBomQuantity("1/0", "عدد");
   assert.equal(zeroDenominator.ok, false);
   assert.equal(zeroDenominator.code, "zero-denominator");
+});
+
+test("required BOM quantity keeps fractional standards such as 1/6", () => {
+  assert.equal(requiredBomQty("1/6", "کیلوگرم", 60), 10);
+  assert.equal(requiredBomQty("۱/۶", "کیلوگرم", 60), 10);
+  assert.equal(requiredBomQty("2", "عدد", 5), 10);
+  assert.equal(requiredBomQty("abc", "عدد", 5), null);
+  assert.equal(requiredBomQty("1/6", "کیلوگرم", 0), null);
 });

@@ -26,3 +26,9 @@ export function formatBomQuantity(
 ):
   | (Extract<BomQuantityResult, { ok: true }> & { display: string })
   | Extract<BomQuantityResult, { ok: false }>;
+
+export function requiredBomQty(
+  perProductQty: unknown,
+  expectedUnit: unknown,
+  plannedQty: unknown,
+): number | null;

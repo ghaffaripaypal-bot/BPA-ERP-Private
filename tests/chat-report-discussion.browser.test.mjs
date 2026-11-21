@@ -11,7 +11,19 @@ test('chat keeps application frame, uses compact panes and inherits site colors'
  assert.equal(await page.locator('.chat-fullscreen').count(),0);assert.ok((await page.locator('.chat-list').boundingBox()).width<=300);
  await page.getByRole('button',{name:/همکار تولید/}).click();await page.locator('.chat-compose textarea').waitFor();
  assert.ok((await page.locator('.chat-room>header').boundingBox()).height<=64);assert.ok((await page.locator('.chat-compose').boundingBox()).y+(await page.locator('.chat-compose').boundingBox()).height<=1000);
- const colors=await page.evaluate(()=>({site:getComputedStyle(document.documentElement).getPropertyValue('--green').trim(),chat:getComputedStyle(document.querySelector('.chat-page')).getPropertyValue('--chat-accent').trim()}));assert.equal(colors.chat,colors.site);
+ const colors=await page.evaluate(()=>{
+  const host=document.querySelector('.chat-minimal')||document.querySelector('.chat-layout')||document.body;
+  const probe=document.createElement('span');
+  host.appendChild(probe);
+  probe.style.color='var(--green)';
+  const site=getComputedStyle(probe).color;
+  probe.style.color='var(--chat-accent)';
+  const chat=getComputedStyle(probe).color;
+  probe.remove();
+  return {site,chat};
+ });
+ assert.ok(colors.site);
+ assert.equal(colors.chat,colors.site);
  await page.evaluate(()=>document.documentElement.dataset.bpaTheme='dark');assert.equal(await page.evaluate(()=>getComputedStyle(document.querySelector('.chat-room')).backgroundColor),await page.evaluate(()=>getComputedStyle(document.body).backgroundColor));
  }finally{await browser.close();}
 });

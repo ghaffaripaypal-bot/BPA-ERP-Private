@@ -101,6 +101,7 @@ export function ProfileView({
       const data = (await response.json()) as {
         user?: FactoryUser;
         error?: string;
+        warning?: string;
       };
       if (!response.ok || !data.user)
         throw new Error(data.error || "ذخیره تغییرات انجام نشد.");
@@ -109,8 +110,12 @@ export function ProfileView({
       setCurrentPin("");
       setNewPin("");
       setConfirmPin("");
-      setAvatarData("");
-      setMessage("اطلاعات حساب شما ذخیره شد.");
+      if (data.warning) {
+        setError(data.warning);
+      } else {
+        setAvatarData("");
+        setMessage("اطلاعات حساب شما ذخیره شد.");
+      }
     } catch (saveError) {
       setError(
         saveError instanceof Error

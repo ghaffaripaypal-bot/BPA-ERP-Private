@@ -57,10 +57,14 @@ async function permit(principal: ApiPrincipal, resource: Resource) {
   return { ...principal, existingWarehouseReadIds: existingWarehouseReadIds(access) };
 }
 
+export function queryParamMaxLength(key: string) {
+  return key === "cursor" ? 2048 : 200;
+}
+
 function queryOptions(url: URL, resource: Resource, extra: string[] = []) {
   const allowed = new Set(["limit", "cursor", ...Object.keys(resource.filters ?? {}), ...extra, ...(resource.date ? ["from", "to"] : [])]);
   for (const [key, value] of url.searchParams) {
-    if (!allowed.has(key) || url.searchParams.getAll(key).length !== 1 || !value || value.length > 200) throw new ApiError(400, "INVALID_QUERY");
+    if (!allowed.has(key) || url.searchParams.getAll(key).length !== 1 || !value || value.length > queryParamMaxLength(key)) throw new ApiError(400, "INVALID_QUERY");
   }
   if (resource.requiredParams?.some((name) => !url.searchParams.get(name)?.trim())) throw new ApiError(400, "REQUIRED_QUERY");
   const size = url.searchParams.get("limit") ?? "100";

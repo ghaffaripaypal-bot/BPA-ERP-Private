@@ -87,3 +87,9 @@ export function formatBomQuantity(value, expectedUnit) {
     display: [parsed.quantityText, parsed.unit].filter(Boolean).join(" "),
   };
 }
+
+export function requiredBomQty(perProductQty, unit, plannedQty){
+ const parsed=parseBomQuantity(perProductQty, unit);
+ const planned=Number(plannedQty);
+ return parsed.ok&&Number.isFinite(parsed.value)&&parsed.value>0&&Number.isFinite(planned)&&planned>0?parsed.value*planned:null;
+}

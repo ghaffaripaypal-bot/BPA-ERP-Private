@@ -1232,6 +1232,7 @@ export const maintenanceResetTokens = sqliteTable("maintenance_reset_tokens", {
   expiresAt: text("expires_at").notNull(),
   usedAt: text("used_at").notNull().default(""),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  snapshotJson: text("snapshot_json").notNull().default(""),
 });
 
 export const conversations = sqliteTable("conversations", {

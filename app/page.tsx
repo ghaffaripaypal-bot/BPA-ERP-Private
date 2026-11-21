@@ -2935,31 +2935,34 @@ export default function Home() {
   const logout = async () => {
     if (!(await confirmDiscardUnsavedChanges())) return;
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
-    } finally {
-      replaceAppLocation({}, "", "/");
-      setView("dashboard");
-      setPlanningScope({product:"",month:""});
-      setWarehouseSection("stock");
-      setFinanceSection("ledger");
-      setPayrollSection("reconciliation");
-      setDailyFormSection("production");
-      setProductionOrderFocusId("");
-      setInjectionSection("schedule");
-      setPurchaseSection("requests");
-      setPurchaseFocusId("");
-      setTransferFocusId("");
-      setReleaseFocusId("");
-      setCleanroomFocusId("");
-      setFocusedPurchase(null);
-      setReportSection("cleanroom");
-      setManagerReport(false);
-      setChatSection("direct");
-      setMenuOpen(false);
-      setNotificationsOpen(false);
-      setLoggedIn(false);
-      setCurrentUser(null);
+      const response = await fetch("/api/auth/logout", { method: "POST", cache: "no-store" });
+      if (!response.ok) throw new Error("خروج از سامانه تأیید نشد؛ نشست هنوز فعال است.");
+    } catch (error) {
+      setNavigationNotice(error instanceof Error ? error.message : "خروج از سامانه تأیید نشد؛ نشست هنوز فعال است.");
+      return;
     }
+    replaceAppLocation({}, "", "/");
+    setView("dashboard");
+    setPlanningScope({product:"",month:""});
+    setWarehouseSection("stock");
+    setFinanceSection("ledger");
+    setPayrollSection("reconciliation");
+    setDailyFormSection("production");
+    setProductionOrderFocusId("");
+    setInjectionSection("schedule");
+    setPurchaseSection("requests");
+    setPurchaseFocusId("");
+    setTransferFocusId("");
+    setReleaseFocusId("");
+    setCleanroomFocusId("");
+    setFocusedPurchase(null);
+    setReportSection("cleanroom");
+    setManagerReport(false);
+    setChatSection("direct");
+    setMenuOpen(false);
+    setNotificationsOpen(false);
+    setLoggedIn(false);
+    setCurrentUser(null);
   };
   const navigateTo = async (target: View, announce = true, requestedSection?:string) => {
     

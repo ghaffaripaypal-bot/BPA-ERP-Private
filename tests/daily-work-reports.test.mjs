@@ -27,12 +27,12 @@ function fixture(){
  const auth={requireSessionUser:async()=>{if(!user)throw Error('AUTH_REQUIRED');return user;},requireRolePermission:async()=>{if(deny)throw Error('ROLE_PERMISSION_DENIED');},hasRolePermission:async(_u,_v,action)=>!deny&&!(action==='approve'&&approveDenied),canCreatePurchaseRequest:()=>true};
  const daily=module('db/daily-work-reports.ts',{'../app/lib/daily-work-report.mjs':fixtureHelpers,'../app/lib/daily-report-penalties.mjs':penalties});
  const mocks={'../../lib/locale-format.mjs':localeFormat,'../../lib/report-time.mjs':reportTime,'../../lib/sterile-case.mjs':sterileCase,'../../lib/report-performance.mjs':performance,'cloudflare:workers':{env:{BPA_FILES:bucket}},'../../../db':{getD1:()=>adapter},'../../../db/auth':auth,'../../../db/daily-work-reports':daily,'../../lib/daily-work-report.mjs':fixtureHelpers,'../../lib/daily-report-recipient.mjs':recipients,'../../lib/operation-payload.mjs':hashes,'../../lib/daily-report-penalties.mjs':penalties};
- let smsCalls=[],smsResult={sent:true,provider:'test'};const reminders=module('db/daily-report-reminders.ts',{'./sms':{sendWorkflowSms:async(...args)=>{smsCalls.push(args);return smsResult;}},'./daily-work-reports':daily,'../app/lib/daily-work-report.mjs':fixtureHelpers,'../app/lib/daily-report-penalties.mjs':penalties});
+ let smsCalls=[],smsResult={sent:true,provider:'test'},smsError=null;const reminders=module('db/daily-report-reminders.ts',{'./sms':{sendWorkflowSms:async(...args)=>{smsCalls.push(args);if(smsError)throw smsError;return smsResult;}},'./daily-work-reports':daily,'../app/lib/daily-work-report.mjs':fixtureHelpers,'../app/lib/daily-report-penalties.mjs':penalties});
  const api=module('app/api/daily-reports/route.ts',mocks);
  const fileApi=module('app/api/files/route.ts',{...mocks,'../../../db/purchase-access':{purchaseReadScope:async()=>({sql:'1',args:[]})},'../../lib/appearance.mjs':{ownsBackground:()=>false}});
  const today=helpers.tehranDay(new FixtureDate()),base={reportDate:today,title:'عنوان',body:'شرح واقعی آزمایشی محلی',attachments:[],revision:0,requestId:'request-000001',action:'submit'};
  const request=(body)=>new Request('http://test/api/daily-reports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
- return {db,adapter,daily,reminders,smsCalls,setSmsResult:r=>{smsResult=r;},api,fileApi,files,today,base,post:body=>api.POST(request({...base,...body})),get:query=>api.GET(new Request('http://test/api/daily-reports'+(query||''))),setUser:value=>{user=value;},deny:()=>{deny=true;},denyApproval:()=>{approveDenied=true;},race:run=>{hook=run;}};
+ return {db,adapter,daily,reminders,smsCalls,setSmsResult:r=>{smsError=null;smsResult=r;},setSmsError:e=>{smsError=e;},api,fileApi,files,today,base,post:body=>api.POST(request({...base,...body})),get:query=>api.GET(new Request('http://test/api/daily-reports'+(query||''))),setUser:value=>{user=value;},deny:()=>{deny=true;},denyApproval:()=>{approveDenied=true;},race:run=>{hook=run;}};
 }
 test('submitted daily reports go once to both currently granted factory recipients and retain primary ownership',async()=>{
  const f=fixture();
@@ -262,6 +262,19 @@ test('18 Tehran reminder sends only to active missing/draft reporters once acros
  assert.equal(f.db.prepare('SELECT user_id FROM daily_report_reminders').get().user_id,'usr-b');
  for(const date of ['2026-10-22T14:30:00Z','2026-10-23T14:30:00Z','2026-12-23T14:30:00Z','2026-10-19T16:30:00Z'])assert.equal((await f.reminders.runDailyReportReminders(f.adapter,new Date(date))).attempted,0);
  const g=fixture();g.setSmsResult({sent:false,reason:'blocked'});await g.reminders.runDailyReportReminders(g.adapter,at);await g.reminders.runDailyReportReminders(g.adapter,at);assert.equal(g.smsCalls.length,2);assert.equal(g.db.prepare('SELECT count(*) n FROM user_notifications').get().n,0);assert.equal(g.db.prepare("SELECT count(*) n FROM daily_report_reminders WHERE status='failed' AND reason='blocked'").get().n,2);
+});
+test('unknown SMS transport is recorded as unknown and is not retried as a failure',async()=>{
+ const f=fixture(),at=new Date('2026-10-19T14:30:00Z');
+ await f.daily.ensureDailyReportSchema(f.adapter);
+ await f.post({reportDate:'2026-10-19'});
+ f.setSmsError(new Error('timeout'));
+ const first=await f.reminders.runDailyReportReminders(f.adapter,at);
+ assert.equal(first.attempted,1);assert.equal(first.accepted,0);assert.equal(f.smsCalls.length,1);
+ assert.equal(f.db.prepare("SELECT status,reason FROM daily_report_reminders WHERE user_id='usr-b'").get().status,'unknown');
+ assert.equal(f.db.prepare("SELECT reason FROM daily_report_reminders WHERE user_id='usr-b'").get().reason,'transport_outcome_unknown');
+ await f.reminders.runDailyReportReminders(f.adapter,at);
+ assert.equal(f.smsCalls.length,1);
+ assert.equal(f.db.prepare("SELECT count(*) n FROM daily_report_reminders WHERE status='failed'").get().n,0);
 });
 test('manager is exempt in roster and cannot be added to duty; owner-only SMS test uses own number and idempotency',async()=>{
  const f=fixture();f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'زمانی',roleTitle:'مدیر'});

@@ -2,6 +2,7 @@ import {createRoot} from 'react-dom/client';
 import {AppearanceProvider,AppearanceSettings} from '../../app/components/Appearance';
 import '../../app/appearance.css';
 import ChatView from '../../app/sections/chat-view';
+import '../../app/theme-tokens.css';
 import '../../app/globals.css';
 import '../../app/release-theme.css';
 import './chat-redesign-preview.css';
