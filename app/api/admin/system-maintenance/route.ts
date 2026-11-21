@@ -82,7 +82,7 @@ export async function POST(request: Request) {
     const moduleReceiptSchema=await d1.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assembly_module_receipts'").first();
     if(moduleReceiptSchema&&(await d1.prepare('SELECT 1 FROM assembly_module_receipts LIMIT 1').first()||await d1.prepare('SELECT 1 FROM assembly_module_trace_pairs LIMIT 1').first()||await d1.prepare('SELECT 1 FROM assembly_module_brand_marks LIMIT 1').first()))return Response.json({error:'رسید مصرف مستقیم و ردیابی ماژول وجود دارد؛ پاک‌سازی عمومی این سوابق و موجودی مجاز نیست.'},{status:409});
     const stored = await d1.prepare(`SELECT id, snapshot_json AS snapshotJson FROM maintenance_reset_tokens WHERE token_hash = ? AND requested_by_user_id = ?
-      AND used_at = '' AND expires_at > CURRENT_TIMESTAMP LIMIT 1`).bind(await digest(token), user.id).first<{ id: string; snapshotJson?: string }>();
+      AND used_at = '' AND expires_at > CURRENT_TIMESTAMP LIMIT 1`).bind(await digest(token), user.id).first() as { id: string; snapshotJson?: string } | null;
     if (!stored) return Response.json({ error: "مجوز پاک‌سازی منقضی یا قبلاً استفاده شده است؛ دوباره پشتیبان بگیرید." }, { status: 400 });
     const tablesNow = await existingTables(d1);
     const current = await operationalFingerprint(d1, tablesNow);

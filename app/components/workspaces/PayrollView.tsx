@@ -340,6 +340,7 @@ export function PayrollView({
           warning?:string;
           advanceNo?: string;
           installmentAmount?: number;
+          omittedRows?: number;
         };
         error?: string;
       };

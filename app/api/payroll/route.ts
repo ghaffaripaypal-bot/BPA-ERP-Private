@@ -432,10 +432,10 @@ export async function POST(request: Request) {
       const canEdit=await hasRolePermission(user,'payroll','edit')||canManageAllLeaves(user);
       if(!canEdit)return Response.json({error:'دسترسی ویرایش چارت سازمانی فعال نیست.'},{status:403});
       const result=await saveOrgPosition(d1,user,payload);
-      if(!result.ok)return Response.json({error:result.error},{status:result.status});
+      if(!result.ok){const failed=result as {error?:string;status?:number};return Response.json({error:failed.error},{status:failed.status});}
       const grants=await savePositionGrants(d1,user,payload.grants,payload.holderIds||payload.holders||[]);
       if(!grants.ok)return Response.json({error:grants.error},{status:grants.status});
-      return Response.json({...(await orgTreeData(d1,user,true)),savedPositionId:result.positionId});
+      return Response.json({...(await orgTreeData(d1,user,true)),savedPositionId:(result as {positionId?:string}).positionId});
     }
     if(action==='archive-org-position'){
       const d1=await ensureSchema();

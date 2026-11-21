@@ -99,7 +99,7 @@ export async function GET(request:Request) {
       users=all.results.map(row=>({...row,...effectiveReportDuty(row.id,date,row.isRequired===null?null:row)}));
     }
     const leaveIds=await approvedLeaveUserIds(db,[user.id,...(users as {id:string}[]).map(row=>row.id)],date);
-    if(manager)roster=(users as {id:string}[]).map(row=>({...row,dutyStatus:reportDutyStatus(row,row,new Date(),{onApprovedLeave:leaveIds.has(row.id)})}));
+    if(manager)roster=(users as {id:string;isRequired:number;deadlineAt:string;status:string;submittedAt:string}[]).map(row=>({...row,dutyStatus:reportDutyStatus(row,row,new Date(),{onApprovedLeave:leaveIds.has(row.id)})}));
     const visibleReports=[...rows.results.slice(0,50),...(mine?[mine]:[]),...(focused?[focused]:[])],reportIds=[...new Set(visibleReports.map(r=>r.id))];
     const unread=reportIds.length?(await db.prepare(`SELECT m.report_id AS reportId,COUNT(*) AS count FROM daily_report_messages m
       JOIN daily_report_approvals a ON a.report_id=m.report_id
