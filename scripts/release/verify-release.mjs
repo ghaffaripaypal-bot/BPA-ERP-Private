@@ -3,7 +3,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {findGitRoot, git, assertCleanMaster} from './lib/identity.mjs';
-import {currentNodeMajor} from './lib/gate-receipt.mjs';
+import {createHash} from 'node:crypto';
+import {currentNodeMajor, gatePathAllowed} from './lib/gate-receipt.mjs';
 import {resolveNode24} from './lib/node24.mjs';
 import {
   listChangedFiles,
@@ -13,16 +14,17 @@ import {
 } from './lib/focused-tests.mjs';
 
 export function parseVerifyArgs(argv) {
-  const options = {since: undefined, until: 'HEAD', dryRun: false, printOnly: false};
+  const options = {since: undefined, until: 'HEAD', dryRun: false, printOnly: false, resumeFrom: undefined};
   for (let index = 0; index < argv.length; index++) {
     const flag = argv[index];
     if (flag === '--since') options.since = argv[++index];
     else if (flag === '--until') options.until = argv[++index];
     else if (flag === '--dry-run') options.dryRun = true;
     else if (flag === '--print-only') options.printOnly = true;
+    else if (flag === '--resume-from') options.resumeFrom = argv[++index];
     else throw Error('EXACT_ARGUMENTS_REQUIRED');
   }
-  if ((options.since !== undefined && !options.since) || !options.until) throw Error('EXACT_ARGUMENTS_REQUIRED');
+  if ((options.since !== undefined && !options.since) || !options.until || (options.resumeFrom !== undefined && !/^[a-f0-9]{7,40}$/.test(options.resumeFrom))) throw Error('EXACT_ARGUMENTS_REQUIRED');
   return options;
 }
 
@@ -58,7 +60,50 @@ function printSummary(counts) {
   }
 }
 
-async function writeGateReceipt(repo, node, counts) {
+// --resume-from <commit>: reuse a failed gate run of <commit> when the only changes since then are
+// browser test files the gate selected (or gate-allowed release paths). Build and typecheck always rerun.
+// Unit results are reused only if that run's focused-unit.tap passed; browser files are reused only if they
+// passed and their source hash is unchanged. Every other selected browser file is rerun.
+async function loadResume(repo, resumeFrom, selected, since, inventory) {
+  const previous = selectFocusedTests({changedFiles: listChangedFiles(repo, since, resumeFrom), unitTests: inventory.unit, browserTests: inventory.browser});
+  if (JSON.stringify(previous) !== JSON.stringify(selected)) throw Error('RESUME_SELECTION_CHANGED');
+  const changed = git(repo, 'diff', '--name-only', '--no-renames', resumeFrom, 'HEAD').split(/\r?\n/).filter(Boolean);
+  const browserSet = new Set(selected.browser);
+  const changedBrowser = new Set();
+  for (const name of changed) {
+    const match = name.match(/^tests\/([^/]+\.browser\.test\.mjs)$/);
+    if (match && browserSet.has(match[1])) changedBrowser.add(match[1]);
+    else if (!gatePathAllowed(name)) throw Error('RESUME_CHANGE_NOT_ALLOWED');
+  }
+  let unitCounts = {tests: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0};
+  if (selected.unit.length) {
+    unitCounts = parseTapCounts(await fs.readFile(path.join(repo, 'output/release-gate/focused-unit.tap'), 'utf8'));
+    if (unitCounts.tests <= 0 || unitCounts.fail !== 0 || unitCounts.cancelled !== 0) throw Error('RESUME_UNIT_RESULTS_INVALID');
+  }
+  const summary = JSON.parse(await fs.readFile(path.join(repo, 'output/release-gate/focused-browser/summary.json'), 'utf8'));
+  if (JSON.stringify([...(summary.files || [])].sort()) !== JSON.stringify([...selected.browser].sort())) throw Error('RESUME_BROWSER_SELECTION_CHANGED');
+  const kept = [];
+  for (const row of summary.tests || []) {
+    if (!row.passed || changedBrowser.has(row.file)) continue;
+    const current = createHash('sha256').update(await fs.readFile(path.join(repo, 'tests', row.file))).digest('hex');
+    if (current === row.sourceSha256) kept.push(row);
+  }
+  const keptFiles = new Set(kept.map(row => row.file));
+  return {resumeFrom, unitCounts, kept, rerun: selected.browser.filter(file => !keptFiles.has(file))};
+}
+
+function browserRowCounts(rows) {
+  const browserCounts = {tests: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0};
+  for (const row of rows) {
+    browserCounts.tests += Number(row.tests || 0);
+    browserCounts.skipped += Number(row.skipped || 0);
+    if (row.passed) browserCounts.pass += Number(row.tests || 0) - Number(row.skipped || 0);
+    else if (row.timedOut || row.exit !== 0) browserCounts.fail += Math.max(1, Number(row.tests || 0) - Number(row.skipped || 0));
+  }
+  return browserCounts;
+}
+
+async function writeGateReceipt(repo, node, counts, resume = null) {
   const commit = assertCleanMaster(repo);
   const tree = git(repo, 'rev-parse', '--verify', 'HEAD^{tree}');
   const pkg = JSON.parse(await fs.readFile(path.join(repo, 'package.json'), 'utf8'));
@@ -87,6 +132,7 @@ async function writeGateReceipt(repo, node, counts) {
       skipped: counts.skipped,
     },
     completedAt: new Date().toISOString(),
+    ...(resume ? {resumedFrom: resume.resumeFrom, rerunBrowserFiles: resume.rerun, reusedBrowserFiles: resume.kept.length} : {}),
   };
   const directory = process.env.BPA_RELEASE_GATE_DIR || path.join(repo, 'output/release-gate');
   await fs.mkdir(directory, {recursive: true});
@@ -123,8 +169,11 @@ export async function runVerifyRelease(repo, argv = process.argv.slice(2)) {
   run(node, [path.join(repo, 'node_modules/typescript/bin/tsc'), '--noEmit'], repo, env);
   console.log('typecheck ok, starting focused tests');
 
+  const resume = options.resumeFrom ? await loadResume(repo, options.resumeFrom, selected, since, inventory) : null;
+  if (resume) console.log(JSON.stringify({resumedFrom: resume.resumeFrom, reusedBrowserFiles: resume.kept.length, rerunBrowserFiles: resume.rerun}));
   let counts = {tests: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0};
-  if (selected.unit.length) {
+  if (resume) counts = addCounts(counts, resume.unitCounts);
+  else if (selected.unit.length) {
     const tapDirectory = path.join(repo, 'output/release-gate');
     await fs.mkdir(tapDirectory, {recursive: true});
     const tapFile = path.join(tapDirectory, 'focused-unit.tap');
@@ -134,9 +183,12 @@ export async function runVerifyRelease(repo, argv = process.argv.slice(2)) {
     run(node, [...testArgs, ...selected.unit.map(file => path.join('tests', file))], repo, env);
     counts = addCounts(counts, parseTapCounts(await fs.readFile(tapFile, 'utf8')));
   }
-  if (selected.browser.length) {
-    const browserOut = path.join(repo, 'output/release-gate/focused-browser');
-    run(node, [path.join(repo, 'scripts/test-browser.mjs'), '--output', 'output/release-gate/focused-browser', '--allow-skips', '--files', ...selected.browser], repo, env);
+  const browserFiles = resume ? resume.rerun : selected.browser;
+  const browserDir = resume ? 'output/release-gate/focused-browser-resume' : 'output/release-gate/focused-browser';
+  if (resume) counts = addCounts(counts, browserRowCounts(resume.kept));
+  if (browserFiles.length) {
+    const browserOut = path.join(repo, browserDir);
+    run(node, [path.join(repo, 'scripts/test-browser.mjs'), '--output', browserDir, '--allow-skips', '--files', ...browserFiles], repo, env);
     const summary = JSON.parse(await fs.readFile(path.join(browserOut, 'summary.json'), 'utf8'));
     const browserCounts = {tests: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0};
     for (const row of summary.tests || []) {
@@ -152,7 +204,7 @@ export async function runVerifyRelease(repo, argv = process.argv.slice(2)) {
   console.log('focusedGateDurationMs ' + (Date.now() - started));
   if (counts.fail !== 0 || counts.cancelled !== 0 || counts.tests <= 0 || counts.pass <= 0) throw Error('RELEASE_VERIFICATION_FAILED');
   let receipt = null;
-  if (!options.dryRun) receipt = await writeGateReceipt(repo, node, counts);
+  if (!options.dryRun) receipt = await writeGateReceipt(repo, node, counts, resume);
   return {ok: true, command: 'verify:release', plan, counts, receipt, dryRun: options.dryRun, durationMs: Date.now() - started};
 }
 
