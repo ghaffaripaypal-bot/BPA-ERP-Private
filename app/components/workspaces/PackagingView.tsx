@@ -45,6 +45,7 @@ export function PackagingView({
   currentUser,
   sources,
   batches,
+  authenticityBatches,
   bomLines,
   warehouses,
   inventoryItems,
@@ -56,6 +57,7 @@ export function PackagingView({
   canRecordInWarehouse?: boolean;
   packagingStockItems?: PackagingStockItem[];
   batches: PackagingBatch[];
+  authenticityBatches?: PackagingBatch[];
   bomLines: BomLine[];
   warehouses: Warehouse[];
   inventoryItems: InventoryItem[];
@@ -73,6 +75,12 @@ export function PackagingView({
     Record<string, { inventoryItemId: string; quantity: string }>
   >("packaging:batch:new","materials",{});
   const [authenticityBatchId, setAuthenticityBatchId] = useState("");
+  const [authenticityQuery, setAuthenticityQuery] = useState("");
+  const authenticityOptions = (authenticityBatches ?? batches).filter((batch) => {
+    const query = authenticityQuery.trim();
+    if (!query) return true;
+    return [batch.batchNo, batch.productName, batch.finalLot].some((value) => String(value || "").includes(query));
+  });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -94,7 +102,7 @@ export function PackagingView({
   );
   const canCreate =
     canRecordInWarehouse && userCan(currentUser, "packaging", "record") && permissionAllows(currentUser,"packaging:batches","record");
-  const authenticityBatch = batches.find(
+  const authenticityBatch = (authenticityBatches ?? batches).find(
     (batch) => batch.id === authenticityBatchId,
   );
   const printAuthenticityRequest = () => {
@@ -455,7 +463,17 @@ export function PackagingView({
             </p>
           </div>
         </div>
-        <div className="fields two">
+        <div className="fields three">
+          <label>
+            جستجوی بچ یا Lot
+            <input
+              type="search"
+              value={authenticityQuery}
+              onChange={(event) => setAuthenticityQuery(event.target.value)}
+              placeholder="شماره بچ، محصول یا Lot"
+              aria-label="جستجوی بچ یا Lot برای چاپ اصالت"
+            />
+          </label>
           <label>
             بچ بسته‌بندی
             <select
@@ -463,7 +481,7 @@ export function PackagingView({
               onChange={(event) => setAuthenticityBatchId(event.target.value)}
             >
               <option value="">انتخاب محصول و Lot دریافت‌شده</option>
-              {batches.map((batch) => (
+              {authenticityOptions.map((batch) => (
                 <option value={batch.id} key={batch.id}>
                   {batch.batchNo} · {batch.productName} · Lot {batch.finalLot}
                 </option>

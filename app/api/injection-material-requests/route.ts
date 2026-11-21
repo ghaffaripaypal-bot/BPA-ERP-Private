@@ -46,7 +46,7 @@ async function rawCustody(d1: D1Database,user: SessionUser,action: "approve" | "
 async function data(d1: D1Database,user: SessionUser) {
   const includeOrigins=Boolean(await d1.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='injection_return_stock_origins'").first());
   const [requests, materials] = await Promise.all([
-    d1.prepare(`${fields(includeOrigins)} WHERE id IN (SELECT id FROM injection_material_requests ORDER BY created_at DESC LIMIT 250) OR status IN ('delivered','in_use') OR id IN (SELECT m.request_id FROM injection_material_program_links m JOIN injection_weekly_plans p ON p.id=m.program_row_id WHERE p.status IN ('approved','in_progress')) ORDER BY created_at DESC`).all(),
+    d1.prepare(`${fields(includeOrigins)} WHERE id IN (SELECT id FROM injection_material_requests ORDER BY created_at DESC LIMIT 250) OR status IN ('requested','approved','delivered','in_use') OR id IN (SELECT m.request_id FROM injection_material_program_links m JOIN injection_weekly_plans p ON p.id=m.program_row_id WHERE p.status IN ('approved','in_progress')) ORDER BY created_at DESC`).all(),
     d1.prepare(`SELECT i.id, i.item_name as itemName, i.lot_number as lotNumber, i.current_qty as currentQty,
       i.unit, i.supplier ${includeOrigins?", (SELECT return_audit_id FROM injection_return_stock_origins o WHERE o.item_id=i.id) AS returnOriginId":""} FROM inventory_items i JOIN warehouses w ON w.id = i.warehouse_id
       WHERE w.code = 'WH-RAW' AND w.is_active = 1 ORDER BY i.item_name, i.lot_number`).all(),

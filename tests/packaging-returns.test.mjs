@@ -175,3 +175,40 @@ test('assembly release lot and the exact selected physical row remain pinned unt
   const r=await post(api);assert.equal(r.status,409,mode+': '+await r.clone().text());assert.equal(snapshot(),raced,mode);
  }
 });
+
+
+test('authenticity list includes batches that have aged off the recent 200-row table',async()=>{
+ const api=await fixture();
+ const insert=db.prepare("INSERT INTO packaging_batches(id,batch_no,source_release_id,source_workflow_record_id,source_inventory_item_id,product_name,bom_revision_id,bom_revision_no,source_lot,final_lot,packed_qty,scrap_qty,packaging_date,created_by_user_id,created_by_name,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
+ for(let i=0;i<201;i+=1){
+  const id='OLD-'+String(i).padStart(3,'0');
+  const created='2020-01-01 '+String(Math.floor(i/60)).padStart(2,'0')+':'+String(i%60).padStart(2,'0')+':00';
+  insert.run(id,id,'Q','WF','SRC','محصول','BR',1,'SOURCE-LOT','LOT-'+id,1,0,'1400/01/01','PK-TEST','قدیمی',created);
+ }
+ const data=await (await api.GET(new Request('http://test.invalid'))).json();
+ assert.equal(data.batches.length,200);
+ const authenticityIds=data.authenticityBatches.map(row=>row.id);
+ assert.ok(authenticityIds.includes('OLD-000'),'oldest batch must remain selectable for authenticity print');
+ assert.ok(authenticityIds.length>=201);
+ assert.equal(data.batches.some(row=>row.id==='OLD-000'),false);
+});
+
+test('previously received pack warehouse batch without a counted receipt stays in the receive queue and completes without double stock',async()=>{
+ const api=await fixture();
+ user.id='usr-danesh';
+ db.exec("DELETE FROM packaging_receipts;UPDATE inventory_items SET catalog_item_id='CAT-P',current_qty=100 WHERE id='SRC';UPDATE quality_releases SET status='received' WHERE id='Q'");
+ const data=await (await api.GET(new Request('http://test.invalid'))).json();
+ const pending=data.pendingReceipts.find(row=>row.id==='Q');
+ assert.ok(pending,'received batch missing a counted receipt must appear in the receive queue');
+ assert.equal(pending.canReceive,true);
+ const beforeQty=db.prepare("SELECT current_qty q FROM inventory_items WHERE id='SRC'").get().q;
+ const r=await post(api,{action:'receive',sourceReleaseId:'Q',receivedQty:100});
+ assert.equal(r.status,201,await r.clone().text());
+ assert.equal(db.prepare('SELECT received_qty q FROM packaging_receipts WHERE source_release_id=\'Q\'').get().q,100);
+ assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='SRC'").get().q,beforeQty);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+ const after=await (await api.GET(new Request('http://test.invalid'))).json();
+ assert.equal(after.pendingReceipts.some(row=>row.id==='Q'),false);
+ const replay=await post(api,{action:'receive',sourceReleaseId:'Q',receivedQty:100});
+ assert.equal(replay.status,409);
+});

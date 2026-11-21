@@ -5,6 +5,7 @@ import {isFactoryManager} from '../../lib/system-access.mjs';
 import { isStockTransactionConflict } from "../../lib/stock-transaction-guard.mjs";
 import {injectionOutputGenericStockGuard,InjectionOutputError} from '../../lib/injection-output-stock.mjs';
 import {inventoryCountLineSelect} from '../../lib/inventory-count-groups.mjs';
+import {inventoryCountListSelectSql} from '../../lib/inventory-count-list.mjs';
 import {existingWarehouseReadIds,historicalWarehouseActionAllowed,historicalWarehouseActionFence} from '../../lib/warehouse-settings.mjs';
 
 
@@ -101,15 +102,16 @@ async function readData(d1: D1Database, user: AuthUser) {
   const warehouseIds = await allowedWarehouseIds(d1, user);
   if (!warehouseIds.length) return { counts: [], lines: [], history: [], permissions: { canManage: false } };
   const placeholders = warehouseIds.map(() => "?").join(",");
-  const [counts, lines, history] = await Promise.all([
-    d1.prepare(`${countFields} WHERE c.warehouse_id IN (${placeholders}) ORDER BY c.updated_at DESC LIMIT 100`).bind(...warehouseIds).all<Record<string, unknown>>(),
+  const counts = await d1.prepare(inventoryCountListSelectSql(countFields, placeholders)).bind(...warehouseIds, ...warehouseIds).all<Record<string, unknown>>();
+  const countIds = counts.results.map((row) => String(row.id));
+  const countPlaceholders = countIds.map(() => "?").join(",");
+  const [lines, history] = countIds.length ? await Promise.all([
     d1.prepare(`${inventoryCountLineSelect}
-      WHERE c.warehouse_id IN (${placeholders}) ORDER BY l.item_name, l.lot_number`).bind(...warehouseIds).all<Record<string, unknown>>(),
+      WHERE c.id IN (${countPlaceholders}) ORDER BY l.item_name, l.lot_number`).bind(...countIds).all<Record<string, unknown>>(),
     d1.prepare(`SELECT h.id, h.count_id as countId, h.action, h.detail,
       h.created_by_name as createdByName, h.created_at as createdAt
-      FROM inventory_count_history h JOIN inventory_counts c ON c.id = h.count_id
-      WHERE c.warehouse_id IN (${placeholders}) ORDER BY h.created_at DESC LIMIT 300`).bind(...warehouseIds).all<Record<string, unknown>>(),
-  ]);
+      FROM inventory_count_history h WHERE h.count_id IN (${countPlaceholders}) ORDER BY h.created_at DESC`).bind(...countIds).all<Record<string, unknown>>(),
+  ]) : [{ results: [] }, { results: [] }];
   const approvalIds: string[] = [];
   const recordIds: string[] = [];
   for (const warehouseId of warehouseIds) {

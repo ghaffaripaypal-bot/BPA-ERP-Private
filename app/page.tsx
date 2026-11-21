@@ -1971,6 +1971,7 @@ export default function Home() {
   const [packagingBatches, setPackagingBatches] = useState<PackagingBatch[]>(
     [],
   );
+  const [packagingAuthenticityBatches, setPackagingAuthenticityBatches] = useState<PackagingBatch[]>([]);
   const [sterileUntraceableCount,setSterileUntraceableCount]=useState(0);
   const [sterileDispatchItems, setSterileDispatchItems] = useState<
     InventoryItem[]
@@ -2461,6 +2462,7 @@ export default function Home() {
       canRecord?:boolean;
       packagingItems?: PackagingStockItem[];
       batches?: PackagingBatch[];
+      authenticityBatches?: PackagingBatch[];
     };
     if(background && !canBackgroundRefresh(document))return;
       if (response.ok) {
@@ -2469,6 +2471,7 @@ export default function Home() {
       setPackagingStockItems(data.packagingItems ?? []);
       setPackagingSources(data.sources ?? []);
       setPackagingBatches(data.batches ?? []);
+      setPackagingAuthenticityBatches(data.authenticityBatches ?? data.batches ?? []);
     } else {
       setPackagingRecorderId(null);
     }
@@ -3395,6 +3398,7 @@ export default function Home() {
         pendingReceipts={packagingPendingReceipts}
         canRecordInWarehouse={packagingRecorderId === currentUser.id}
         batches={packagingBatches}
+        authenticityBatches={packagingAuthenticityBatches}
         bomLines={bomLines}
         warehouses={warehouses}
         inventoryItems={inventoryItems}
