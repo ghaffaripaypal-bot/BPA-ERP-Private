@@ -17,7 +17,7 @@ import {purchaseReceiptNotificationStatements} from '../../lib/purchase-receipt-
 import {purchaseActualItems} from '../../lib/purchase-actual-quantities.mjs';
 import {stockResultGuard} from '../../lib/stock-transaction-guard.mjs';
 import {injectionOutputGenericStockGuard,InjectionOutputError} from '../../lib/injection-output-stock.mjs';
-import {purchaseSmsCode} from "../../lib/purchase-sms-result.mjs";
+import {purchaseSmsBrowserPendingComment,purchaseSmsCode,purchaseSmsHandoffComments} from "../../lib/purchase-sms-result.mjs";
 import {purchaseApprovalAudienceAllows,purchaseApprovalManagerRole,purchaseApprovalOwnerId} from '../../lib/purchase-approval-audience.mjs';
 import {purchaseBuyerNoteStatuses,purchaseBuyerNoteKey,purchaseCanAddBuyerNote,readPurchaseBuyerNotes} from '../../lib/purchase-buyer-notes.mjs';
 import {reportPageCursor} from '../../lib/management-report-filters.mjs';
@@ -250,6 +250,21 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const action = text(payload, "action");
+    if (action === "record-sms-handoff") {
+      const handoffId = text(payload, "id");
+      const outcome = text(payload, "outcome");
+      const comment = outcome === "accepted" ? purchaseSmsHandoffComments.accepted : outcome === "failed" ? purchaseSmsHandoffComments.failed : "";
+      if (!handoffId || !comment) return Response.json({ error: "نتیجه ارسال قابل ثبت نیست." }, { status: 400 });
+      if (!await canRunPurchaseStage(user, "decision")) return Response.json({ error: "مجوز این عملیات خرید فعال نیست." }, { status: 403 });
+      const d1 = getRuntimeD1();
+      const scope = await purchaseReadScope(user);
+      const current = await d1.prepare(`SELECT id, request_no AS requestNo FROM purchase_requests WHERE id=? AND (${scope.sql})`).bind(handoffId, ...scope.args).first<{ id: string; requestNo: string }>();
+      if (!current || current.id !== handoffId) return Response.json({ error: "به این درخواست خرید دسترسی ندارید." }, { status: 404 });
+      const pending = await d1.prepare(`SELECT action FROM purchase_request_history WHERE purchase_request_id=? AND created_by_user_id=? AND action IN ('sms_buyer','sms_manager') AND comment=? ORDER BY created_at DESC LIMIT 1`).bind(handoffId, user.id, purchaseSmsBrowserPendingComment).first<{ action: string }>();
+      if (!pending || (pending.action !== "sms_buyer" && pending.action !== "sms_manager")) return Response.json({ error: "نتیجه این ارسال قابل ثبت نیست." }, { status: 409 });
+      await addHistory(d1, current.id, current.requestNo, pending.action, comment, {}, { handoff: outcome }, user);
+      return Response.json({ documentId: current.id, recorded: outcome });
+    }
     if (action === "test-manager-sms" || action === "test-buyer-sms") {
       if (user.id !== "usr-milad-zamani" || !await hasRolePermission(user, "purchase", "approve")) return Response.json({ error: "اجازه آزمون پیامک خرید برای نقش شما فعال نیست." }, { status: 403 });
       const d1 = getRuntimeD1();
@@ -513,7 +528,7 @@ export async function POST(request: Request) {
           sent=sms.sent;
           relayRequest=!created&&'relayRequest' in sms?sms.relayRequest:null;
         } catch { console.error('PURCHASE_SMS_POST_COMMIT_FAILED',{id,action}); }
-        const smsComment=sent?'اطلاع ارسال شد':relayRequest?'ارسال به مرورگر واگذار شد؛ نتیجه ارسال هنوز تأیید نشده است':'ارسال اطلاع ناموفق بود';
+        const smsComment=sent?'اطلاع ارسال شد':relayRequest?purchaseSmsBrowserPendingComment:'ارسال اطلاع ناموفق بود';
         try {
           await addHistory(d1,id,requestNo,created?'sms_manager':'sms_buyer',smsComment,{},{recipientUserId:recipient.id},user);
         } catch { console.error('PURCHASE_SMS_HISTORY_FAILED',{id,action}); }

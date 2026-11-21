@@ -404,7 +404,16 @@ export async function deliverSignedSmsRelay(relayRequest?: SmsRelayRequest | nul
       `ارسال از رله ایران انجام نشد (${response.status}): ${detail}`,
     );
   }
-  return true;
+  let acknowledgement: { ok?: boolean } | null = null;
+  try {
+    acknowledgement = JSON.parse(responseText) as { ok?: boolean };
+  } catch {
+    acknowledgement = null;
+  }
+  if (acknowledgement?.ok !== true) {
+    throw new Error(`ارسال از رله ایران تأیید نشد (${response.status})`);
+  }
+  return acknowledgement;
 }
 
 export const workflowTabs: {

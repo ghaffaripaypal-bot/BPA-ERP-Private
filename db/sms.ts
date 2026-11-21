@@ -136,12 +136,20 @@ export async function sendWorkflowSms(mobile: string, message: string, event: st
   const timestamp = Math.floor(Date.now() / 1000).toString();
   const body = JSON.stringify({ mobile, message, event });
   const signature = await hmacSha256Hex(settings.SMS_RELAY_SECRET, `${timestamp}.${body}`);
-  const response = await fetch(settings.SMS_RELAY_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-BPA-Timestamp": timestamp, "X-BPA-Signature": signature }, body });
+  const response = await fetch(settings.SMS_RELAY_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-BPA-Timestamp": timestamp, "X-BPA-Signature": signature },
+    body,
+    signal: AbortSignal.timeout(25000),
+    redirect: "error",
+  });
   if (!response.ok) {
-    const responseText = (await response.text()).slice(0, 500);
-    console.error("WORKFLOW_SMS_FAILED", { event, status: response.status, response: responseText });
+    await response.text().catch(() => "");
+    console.error("WORKFLOW_SMS_FAILED", { event, status: response.status });
     const fallback = await sendIpPanelWebservice(settings, mobile, message);
-    return fallback.sent ? fallback : { sent: false, reason: `${fallback.reason};relay_http_${response.status}`, patternCode };
+    return fallback.sent === true ? fallback : { sent: false, reason: `${fallback.reason};relay_http_${response.status}`, patternCode };
   }
-  return { sent: true, reason: "", provider: "relay" };
+  const acknowledgement = (await response.json().catch(() => null)) as { ok?: boolean } | null;
+  if (acknowledgement?.ok === true) return { sent: true, reason: "", provider: "relay" };
+  return { sent: false, reason: "relay_unconfirmed", provider: "relay" };
 }
