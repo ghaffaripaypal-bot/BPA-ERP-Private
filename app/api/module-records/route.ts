@@ -415,11 +415,12 @@ export async function GET(request: Request) {
     const preparedRecords = records.results.map(record => {
       const details = decodeModuleDetails(record.previousModuleReturnDetails);
       let operationDetails=String(record.operationDetails||'{}');try{const operation=JSON.parse(operationDetails);if(operation.forcepsDefect)operation.forcepsDefect={count:operation.forcepsDefect.count};operationDetails=JSON.stringify(operation);}catch{operationDetails='{}';}
-      return { ...record, operationDetails, previousModuleReturnDetails: JSON.stringify(details.returns), wasteRows: details.waste };
+      return { operationDetails, previousModuleReturnDetails: JSON.stringify(details.returns), wasteRows: details.waste };
     });
-    const consumptions=await readModuleListConsumptions(d1,preparedRecords);
-    const visibleRecords = preparedRecords.map(record => ({
+    const consumptions=await readModuleListConsumptions(d1,records.results.map((record,index)=>({...record,...preparedRecords[index]})));
+    const visibleRecords = records.results.map((record,index) => ({
       ...record,
+      ...preparedRecords[index],
       ...(includePersonnelCodes?{operatorPersonnelId:verifiedIds.has(String(record.operatorUserId||''))?record.operatorUserId:null,operatorPersonnelNumber:verifiedIds.get(String(record.operatorUserId||''))||null}:{}),
       consumption:consumptions.get(String(record.id))||null,
       helpers: helpers.results.filter(helper => helper.recordId === record.id).map(helper=>includePersonnelCodes?{...helper,verifiedPersonnelId:verifiedIds.has(String(helper.personnelId||''))?helper.personnelId:null,verifiedPersonnelNumber:verifiedIds.get(String(helper.personnelId||''))||null}:helper),
